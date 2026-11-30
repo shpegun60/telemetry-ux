@@ -229,24 +229,19 @@ FocusScope {
             return false
         let values = dropped
         if (payload.from === "device") {
-            if (!provider || typeof provider.addWatchPaths !== "function" || typeof provider.watchBindings !== "function") {
+            if (!provider || typeof provider.addWatchPaths !== "function" || typeof provider.watchPaths !== "function") {
                 tell(qsTr("Add these to the Watchlist first; the Plot draws what the Watchlist reads."), "refusal")
                 return false
             }
             provider.addWatchPaths(dropped)
-            // The Watchlist's values under what was dropped, as it names them:
-            // group/endpoint.member[i], a name's own "/ . [ ] \" escaped.
-            const escaped = name => String(name).replace(/[\/.\[\]\\]/g, "\\$&")
-            values = []
-            for (const binding of provider.watchBindings()) {
-                const member = typeof binding.member === "string" ? binding.member : ""
-                const group = typeof binding.group === "string" ? binding.group : ""
-                const path = (group.length === 0 ? "" : escaped(group) + "/") + escaped(binding.name)
-                           + (member.length === 0 ? "" : member.startsWith("[") ? member : "." + member)
-                if (dropped.some(at => path === at || path.startsWith(at + "/") || path.startsWith(at + ".")
-                                       || path.startsWith(at + "[")))
-                    values.push(path)
-            }
+            // The Watchlist's values under what was dropped, as it names them
+            // and the Plot keys them: every group, the endpoint, the member
+            // (group/…/endpoint.member[i]). Made again from a row's group and
+            // name, a nested group's own "/" came out escaped as a name's.
+            values = provider.watchPaths().filter(path => dropped.some(at => path === at
+                                                                       || path.startsWith(at + "/")
+                                                                       || path.startsWith(at + ".")
+                                                                       || path.startsWith(at + "[")))
         }
         // Text is passed over and counted; the rest go on as one step of the
         // history - all of them or none, never cut at the sixteenth curve.

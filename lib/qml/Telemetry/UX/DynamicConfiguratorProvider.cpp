@@ -1654,8 +1654,12 @@ struct DynamicConfiguratorProvider::Impl {
 					if (serviceDone && serviceDone->first)
 						responses.noteUpdate();
 					// A refused Apply's draft stays in view, as sent, until
-					// the read after it (WL-9 C4).
-					if (!rereadNow)
+					// the read after it (WL-9 C4). The same Field read again
+					// takes its new values in place: a reset made the table
+					// delete its rows a turn later, and a frame drawn in
+					// between showed them beside the new root (DT-2).
+					if (!rereadNow && !(readDone.value_or(false) && !restoreDraft && !applyDone &&
+					                    values.refreshSnapshot(state->view)))
 						values.resetSnapshot(state->view);
 					responses.resetServiceResponse(state->view);
 					values.dropUpdate();
@@ -2944,6 +2948,17 @@ void DynamicConfiguratorProvider::pollWatch()
 QAbstractItemModel* DynamicConfiguratorProvider::watchlist() const
 {
 	return d->watch.model();
+}
+
+QStringList DynamicConfiguratorProvider::watchPaths() const
+{
+	QStringList paths;
+	if (const auto* model = d->watch.model()) {
+		paths.reserve(model->rowCount());
+		for (int row = 0; row < model->rowCount(); ++row)
+			paths << model->index(row, 0).data(WatchlistModel::NameRole).toString();
+	}
+	return paths;
 }
 
 QObject* DynamicConfiguratorProvider::watchRows() const

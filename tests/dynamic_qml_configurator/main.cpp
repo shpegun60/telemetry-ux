@@ -18,7 +18,28 @@
 #include <QtQuickControls2/QQuickStyle>
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
+#include <functional>
 #include <stdexcept>
+
+// Calls a function at each emission of a signal named at run time: the
+// TableView's layoutChanged(), whose class is private to Qt Quick.
+class SignalHook final : public QObject {
+	Q_OBJECT
+public:
+	SignalHook(QObject* sender, const char* signature, std::function<void()> call) : call_(std::move(call))
+	{
+		const auto at = sender ? sender->metaObject()->indexOfSignal(QMetaObject::normalizedSignature(signature)) : -1;
+		connected_ = at >= 0 && QObject::connect(sender, sender->metaObject()->method(at), this,
+		                                         metaObject()->method(metaObject()->indexOfSlot("fire()")));
+	}
+	bool connected() const { return connected_; }
+public Q_SLOTS:
+	void fire() { call_(); }
+
+private:
+	std::function<void()> call_;
+	bool connected_ = false;
+};
 
 using namespace dynamic_qml_fixture;
 
@@ -881,11 +902,15 @@ static void fieldReadJourney()
 	const auto second = QTime::currentTime().second();
 	CHECK(until([&] { return QTime::currentTime().second() != second; }));
 	device.config.gain = 2.5f;
+	// The same Field read again keeps its rows: the values change in place,
+	// with no reset (DT-2).
+	QSignalSpy resets(config.values(), &QAbstractItemModel::modelReset);
 	click(*window, *control(panel, "refreshButton"), panel);
 	h.pump();
 	CHECK(until([&] { return scalar(config.values(), "gain") == QStringLiteral("2.5"); }));
 	for (int round = 0; round < 6; ++round)
 		CHECK(names(settled(QStringLiteral("valueRow"))) == once);
+	CHECK(resets.isEmpty());
 	const auto again = readWords.match(status());
 	CHECK(again.hasMatch() && again.captured(1) != first.captured(1));
 	CHECK(details->property("statusFlashes").toInt() == flashes + 1);
@@ -910,7 +935,7 @@ static void fieldReadJourney()
 
 // The same first Read where the host gives no schema: Details shows the
 // Field's definition, then the table of values in its place - one row per
-// member on the first press and on the second, never twice.
+// member on the first press and on every press after it, never twice.
 static void fieldReadFromDefinition()
 {
 	Harness h;
@@ -942,17 +967,51 @@ static void fieldReadFromDefinition()
 	                       QStringLiteral("gain"), QStringLiteral("precise"), QStringLiteral("limit"),
 	                       QStringLiteral("mode"), QStringLiteral("samples")};
 	const auto definition = settled(QStringLiteral("endpointRow"));
-	for (int press = 0; press < 2; ++press) {
+	// DT-2: a reset of the values leaves the table's old rows to be deleted on
+	// a later turn, and a frame drawn before then showed them beside the new
+	// root ("Config, Config, serial, …") - in about one second read of three
+	// on the client. Every press after the first is such a second read: it
+	// takes its values in place, with no reset, and no layout of the table
+	// draws a row twice - right after a reset's layout the old rows are always
+	// still there, so this shows the fault on every read, where a frame
+	// shows it only when one is drawn in that turn.
+	constexpr int presses = 30;
+	int wrongReads = 0, doubledLayouts = 0;
+	QSignalSpy resets(config.values(), &QAbstractItemModel::modelReset);
+	// Hidden while the definition shows: found as an object, not on screen.
+	auto* valueTable = details->findChild<QQuickItem*>(QStringLiteral("valueTree"));
+	CHECK(valueTable);
+	SignalHook layouts(valueTable, "layoutChanged()", [&] {
+		QStringList shown;
+		for (const auto& line : tableRows(details, QStringLiteral("valueRow")))
+			shown << line.section(QLatin1Char('|'), 0, 0);
+		const auto all = shown.join(QStringLiteral(", "));
+		const auto count = shown.size();
+		shown.removeDuplicates();
+		if (shown.size() != count && ++doubledLayouts == 1)
+			std::fprintf(stderr, "a layout drew a row twice: %s\n", qPrintable(all));
+	});
+	CHECK(layouts.connected());
+	for (int press = 0; press < presses; ++press) {
 		// Every frame drawn: the definition as it was, or the values.
 		FrameWatch watch{*window, details, once, press == 0 ? definition : once};
+		resets.clear();
 		click(*window, *control(details, "refreshButton"), details);
 		h.pump();
 		CHECK(until([&] { return settled(QStringLiteral("valueRow")) == once; }));
-		for (int round = 0; round < 6; ++round)
+		for (int round = 0; round < (press < 2 ? 6 : 1); ++round)
 			CHECK(settled(QStringLiteral("valueRow")) == once);
 		CHECK(settled(QStringLiteral("endpointRow")).isEmpty());
-		CHECK(watch.rightThroughout());
+		CHECK(press == 0 || resets.isEmpty());
+		if (!watch.rightThroughout()) {
+			++wrongReads;
+			std::fprintf(stderr, "read %d had a wrong frame\n", press + 1);
+		}
 	}
+	std::printf("Dynamic QML Field reads with a wrong frame: %d of %d, layouts with a row twice: %d\n", wrongReads,
+	            presses, doubledLayouts);
+	CHECK(doubledLayouts == 0);
+	CHECK(wrongReads == 0);
 	root.reset();
 	events();
 	CHECK(warnings == 0);
@@ -1675,3 +1734,5 @@ int main(int argc, char** argv)
 	std::printf("Dynamic QML provider checks=%u warnings=%u\n", checks, warnings);
 	return 0;
 }
+
+#include "main.moc"

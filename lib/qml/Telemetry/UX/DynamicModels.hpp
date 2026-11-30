@@ -327,6 +327,16 @@ public:
 	// values it was sent with, "as they were").
 	void resetShape(const telemetry::runtime::RuntimeSchema& schema, TypeId type, Section section,
 	                const QHash<QString, QString>& shown = {});
+	// The same Field read again (DT-2): every loaded row takes its value from
+	// the view's newer snapshot in place, with no reset, so a table keeps its
+	// rows, folds and delegates and only its cells change - a reset made a
+	// table delete its old rows a turn later, and a frame drawn in between
+	// showed them beside the new root. Compares with what noteUpdate() kept,
+	// as a reset does, and emits refreshing() before the changed rows say so.
+	// False, and nothing changes, when the rows are not this view's Field
+	// values outside a draft, or a loaded row's place now holds another kind
+	// of value; the caller then resets.
+	bool refreshSnapshot(const WorkbenchView& view);
 	// Whether the rows are a structure-only state.
 	[[nodiscard]] bool shape() const noexcept;
 	// The table the next rows are shown in, when their source does not say
@@ -413,6 +423,10 @@ Q_SIGNALS:
 	void staleChanged();
 	void deepestChanged();
 	void shapeChanged();
+	// refreshSnapshot() is giving the rows a new read's values: what a host
+	// times the flash of the changed cells from (UpdatedRole), as it does
+	// from a reset.
+	void refreshing();
 
 private:
 	struct Impl;
