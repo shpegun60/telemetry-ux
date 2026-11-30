@@ -410,6 +410,10 @@ public:
 	// step.
 	Q_INVOKABLE QVariantList watchBindings() const;
 	Q_INVOKABLE QVariantMap addWatchBindings(const QVariantList& bindings);
+	// Every row's path in row order, as the Watchlist names it and the live
+	// Plot and the recording key it: "demo/adc/channel1/Samples[3]",
+	// "device/Config.Gain" (the one path grammar, PathGrammar.hpp).
+	Q_INVOKABLE QStringList watchPaths() const;
 	// Watches, or stops watching, every Field the Watchlist can hold at or
 	// under each index, in tree order, as one step: {status: ok, refused,
 	// invalid, stale or capacity, changed, unchanged, fields, room, serial}.

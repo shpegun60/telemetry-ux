@@ -2516,3 +2516,47 @@ Checks: every UX suite against SDK `489ae5e`; `tests/dynamic_watchlist`
 `tests/device_files` (a v3.0 header refused in the SDK's words),
 `tests/presentation_metadata` (hints drawn by the Dynamic provider in QML) and
 `tests/web_element/SSR.mjs` (no `createStaticProvider` export).
+
+## Details keeps its rows on a second Read; the Plot keys a dropped group by its full path (DT-2, November 2026)
+
+**What was wrong.** A Read of the Field Details already showed reset the
+values model (`ValueModel::resetSnapshot`). A reset makes a `TreeView` rebuild
+with every row's delegate released as not reusable, and Qt Quick deletes such a
+delegate a turn later (`deleteLater`), leaving it in the scene until then. A
+frame drawn in that turn showed the old rows beside the new root: "Config,
+Config, Gain, Enabled, SamplePeriodMs" for one frame, in about one second Read
+of three on the client. At the table's own layout right after the reset the old
+rows were there every time (39 of 39 second Reads on the client's check).
+
+**What changed.**
+- `ValueModel::refreshSnapshot(const WorkbenchView&)`: the same Field read
+  again takes the view's newer snapshot in place. Every loaded row is found
+  again (its node, its value, its typed text) and announced with
+  `dataChanged`; nothing is reset, so the table keeps its rows, folds, current
+  row and delegates. It returns false, and changes nothing, when the rows are
+  not that view's Field values outside a draft, or when a loaded row's place
+  now holds another kind of value, name or number of children; the caller then
+  resets as before. It compares with what `noteUpdate()` kept, as a reset does:
+  the rows first stop saying they changed, the new signal
+  `ValueModel::refreshing()` is emitted, then the changed rows say so
+  (`UpdatedRole`), so each changed cell flashes once.
+- `DynamicConfiguratorProvider` calls it for a finished Read (not a Read that
+  restores a refused draft, not after an Apply) and resets otherwise.
+- `EndpointPanel` takes `refreshing()` as it takes a reset for the cells'
+  flash; the status line's flash is decided a turn after the action ends,
+  when the line's text has caught up (it did only because a reset made it
+  read again).
+- Every other reset still rebuilds the table; the rows a reset leaves to be
+  deleted are hidden at `modelAboutToBeReset`, as a table hides a row it keeps
+  for reuse, so no frame draws them beside the new ones.
+- `DynamicConfiguratorProvider::watchPaths()`: every Watchlist row's path in row
+  order, as the Watchlist names it and the live Plot keys it. `TracePlot` takes
+  the values under a dropped path from it. It made them again from a row's
+  group and name, and escaped a nested group's own "/" as a name's
+  (`demo\/adc/Config.RateHz` for `demo/adc/Config.RateHz`), so a nested
+  group's values never matched.
+
+Checks: `tests/dynamic_qml_configurator` (`fieldReadFromDefinition` reads the
+Field 30 times and watches every frame and every layout of the table: no row
+twice, no reset on a second Read; the Field read journey's second Read asserts
+no reset and still flashes the changed cell once).

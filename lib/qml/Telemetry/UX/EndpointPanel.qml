@@ -384,11 +384,18 @@ Pane {
         if (providerBusy) {
             readArmed = false
             wasBusy = true
+            statusSettled.stop()
         } else if (wasBusy) {
             wasBusy = false
-            flashStatus()
+            statusSettled.restart()
         }
     }
+    // The flash reads the status line as the finished action left it: the
+    // provider's one change notice moves busy and the line together, and the
+    // line's binding may not have caught up when busy is told first (it did
+    // only because a reset of the values made it read again; a Read of the
+    // same Field now keeps its rows).
+    Timer { id: statusSettled; interval: 0; onTriggered: panel.flashStatus() }
     Timer { id: readTimer; interval: 0; onTriggered: panel.readSelection() }
     function readSelection() {
         if (!readArmed)
@@ -886,6 +893,11 @@ Pane {
         // Nothing stays open across a reset: the table's expanded set would
         // outlive the rows it was made for and show a section's rows twice.
         // What the user had open is kept by path and opened again afterwards.
+        // Nor does a row stay drawn: after a reset the table deletes every
+        // row's delegate a turn later, and a frame drawn in between showed
+        // them beside the rows made after it (DT-2). They are hidden now, as
+        // the table hides a row it keeps for reuse; the rows made after the
+        // reset the table shows itself.
         Connections {
             target: tree.model
             ignoreUnknownSignals: true
@@ -895,6 +907,9 @@ Pane {
                     if (tree.isExpanded(r))
                         tree.collapse(r)
                 tree.noteBusy = false
+                for (const child of tree.contentItem.children)
+                    if (child.visible && child.treeView === tree)
+                        child.visible = false
             }
         }
 
@@ -1852,12 +1867,17 @@ Pane {
     Timer { id: responseRevision; interval: 0; onTriggered: ++panel.responseRowsRevision }
     Connections {
         target: panel.provider.values
+        ignoreUnknownSignals: true
         function onModelReset() {
             ++panel.valueModelRevision
             panel.valuesResetAt = Date.now()
             rootFetch.restart()
             Qt.callLater(function() { if (valueTree) valueTree.forceLayout() })
         }
+        // The same Field read again: its rows stay and take the new values
+        // in place (ValueModel::refreshSnapshot); the changed cells flash
+        // from now, as after a reset.
+        function onRefreshing() { panel.valuesResetAt = Date.now() }
         // After the change settles: a view that fetches rows while it takes its
         // root index would otherwise re-evaluate that very binding.
         function onRowsInserted() { valueRevision.restart() }

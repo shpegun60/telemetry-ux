@@ -1629,6 +1629,50 @@ struct ValueModel::Impl {
 		return QString(QChar(0x2013));
 	}
 
+	// A loaded row read again from a newer snapshot (refreshSnapshot): its
+	// node there and, for a row with a value of its own, the row as made from
+	// it now. A range row folds its array's elements and has no node of its
+	// own: it keeps its array's.
+	struct Reread {
+		Row* row = nullptr;
+		ins::NodeHandle handle{};
+		std::unique_ptr<Row> fresh;
+	};
+
+	// The loaded rows from row down, found again in next at handle; false
+	// when a place now holds another kind of value, another name or another
+	// number of children - the caller resets instead.
+	bool reread(const Reader& next, Row& row, const ins::NodeHandle& handle, std::vector<Reread>& out) const
+	{
+		if (row.valueRange) {
+			out.push_back({&row, handle, nullptr});
+			for (std::size_t at = 0; at < row.children.size(); ++at) {
+				const auto element = next.child(handle, static_cast<std::uint32_t>(row.rangeFirst + at));
+				if (!element || !reread(next, *row.children[at], element.value, out))
+					return false;
+			}
+			return true;
+		}
+		auto fresh = valueRow(next, handle);
+		if (!fresh || fresh->typeId != row.typeId || fresh->name != row.name || fresh->type != row.type ||
+		    fresh->aggregate != row.aggregate || fresh->scalar != row.scalar || fresh->elements != row.elements ||
+		    fresh->totalChildren != row.totalChildren || row.children.size() > fresh->totalChildren)
+			return false;
+		out.push_back({&row, handle, std::move(fresh)});
+		for (std::size_t at = 0; at < row.children.size(); ++at) {
+			auto& child = *row.children[at];
+			if (child.valueRange) {
+				if (!reread(next, child, handle, out))
+					return false;
+				continue;
+			}
+			const auto node = next.child(handle, static_cast<std::uint32_t>(at));
+			if (!node || !reread(next, child, node.value, out))
+				return false;
+		}
+		return true;
+	}
+
 	// One row of a type and everything under it, from the schema alone,
 	// appended under parent; budget counts the rows still allowed.
 	void shapeRows(const telemetry::runtime::RuntimeSchema& schema, TypeId id, QString name, QVariantList path,
@@ -2092,6 +2136,68 @@ void ValueModel::resetShape(const telemetry::runtime::RuntimeSchema& schema, Typ
 		Q_EMIT shapeChanged();
 	if (deepestBefore != impl_->deepestDepth)
 		Q_EMIT deepestChanged();
+}
+
+bool ValueModel::refreshSnapshot(const WorkbenchView& view)
+{
+	auto& d = *impl_;
+	// Only a Field's values from this very view, outside a draft: a request,
+	// a response, a snapshot, a draft and a structure-only state reset.
+	if (changing() || d.shape || d.tree.roots.size() != 1 || d.inspector.view != &view || d.inspector.inspector ||
+	    d.inspector.workbench || d.inspector.response || d.inspector.snapshot || d.inspector.draft ||
+	    d.sectionOverride.value_or(Section::Value) != Section::Value)
+		return false;
+	const Reader next{nullptr, nullptr, true, false, &view, nullptr, nullptr};
+	if (next.requestEditor() || next.editing() || !next.isCurrent())
+		return false;
+	const auto snapshot = next.snapshotInfo();
+	const auto root = next.root();
+	if (!snapshot.ready || snapshot.admission != d.admission || !root)
+		return false;
+	// Every loaded row is found again before anything changes.
+	std::vector<Impl::Reread> reread;
+	reread.reserve(static_cast<std::size_t>(d.tree.rows.size()));
+	if (!d.reread(next, *d.tree.roots.front(), root.value, reread))
+		return false;
+	const ChangeGuard guard{d.tree.changing};
+	d.inspector = next;
+	d.revision = snapshot.revision;
+	for (auto& item : reread) {
+		item.row->handle = item.handle;
+		if (!item.fresh)
+			continue;
+		item.row->value = std::move(item.fresh->value);
+		item.row->editorText = std::move(item.fresh->editorText);
+		item.row->canonicalText = std::move(item.fresh->canonicalText);
+	}
+	// Every loaded branch's rows, announced for roles (all of them when empty).
+	const auto announce = [this](const QList<int>& roles) {
+		const auto range = [&](const QModelIndex& parent, const std::vector<std::unique_ptr<Row>>& rows) {
+			if (!rows.empty())
+				Q_EMIT dataChanged(index(0, 0, parent), index(static_cast<int>(rows.size()) - 1, 0, parent), roles);
+		};
+		range({}, impl_->tree.roots);
+		for (const auto* row : std::as_const(impl_->tree.rows))
+			range(createIndex(row->row, 0, row->token), row->children);
+	};
+	// What noteUpdate() kept is what the values are compared with. The cells
+	// first stop saying they changed, the host times the flash from here,
+	// then the rows that changed say so (UpdatedRole): each flashes once.
+	auto previous = std::exchange(d.updatePending, false) ? std::move(d.previous) : QHash<QString, QString>{};
+	d.previous.clear();
+	announce({UpdatedRole});
+	Q_EMIT refreshing();
+	d.previous = std::move(previous);
+	// As a reset: the values sent last, the notes and the stale mark go.
+	const bool wasStale = d.stale;
+	d.baseline.clear();
+	d.notes.clear();
+	d.stale = false;
+	d.staleNote.clear();
+	announce({});
+	if (wasStale)
+		Q_EMIT staleChanged();
+	return true;
 }
 
 bool ValueModel::shape() const noexcept
