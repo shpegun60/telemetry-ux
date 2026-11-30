@@ -1,14 +1,11 @@
 // Application-owned demo connection, one supplied SDK client, one view. MIT.
-import {DeviceClient, EncodedBackend, Status} from 'telemetry-sdk/client';
+import {EncodedBackend, Status} from 'telemetry-sdk/client';
 import {DynamicClient} from 'telemetry-sdk/dynamic';
 import {parseDescriptor} from 'telemetry-sdk/runtime';
 import {createDynamicProvider, mountConfigurator} from 'telemetry-ux/web';
-import * as sdk from './generated/js/device.js';
-import {mountDevice} from './generated/ui/DevicePage.js';
 import {bindWebSocket} from 'telemetry-ux/transports/websocket';
 
 const element = document.querySelector('#configurator');
-const mode = document.querySelector('#mode');
 const connectButton = document.querySelector('#connect-demo');
 const disconnectButton = document.querySelector('#disconnect-demo');
 const detachButton = document.querySelector('#detach-view');
@@ -22,7 +19,6 @@ const sockets = new Set();
 function controls()
 {
 	connectButton.disabled = connecting;
-	mode.disabled = connecting;
 	disconnectButton.disabled = !connecting && !sockets.size && (!connection || connection.retired);
 	detachButton.disabled = !connection;
 	detachButton.textContent = connection?.view ? 'Hide view' : 'Show view';
@@ -148,7 +144,6 @@ async function connect()
 	const owner = {revision : ++revision, abort : new AbortController(), retired : false};
 	candidate = owner;
 	connecting = true;
-	const selectedMode = mode.value;
 	controls();
 	try {
 		const old = connection;
@@ -203,36 +198,21 @@ async function connect()
 			throw Error('Unsupported demonstration transport.');
 		}
 		current(owner);
-		const descriptorReply =
-		    await fetch(selectedMode === 'static' ? '/schema-header.bin' : '/descriptor.bin',
-		                {signal : owner.abort.signal});
+		const descriptorReply = await fetch('/descriptor.bin', {signal : owner.abort.signal});
 		if (!descriptorReply.ok)
 			throw Error('The local demo Descriptor is unavailable.');
 		const descriptor = new Uint8Array(await descriptorReply.arrayBuffer());
 		current(owner);
 		const header = descriptor.subarray(0, 64);
-		let client, install;
-		if (selectedMode === 'static') {
-			client =
-			    new DeviceClient({backend, matchesHeader : sdk.matchesHeader, timeoutMs : 5000});
-			owner.client = client;
-			if (!client.openSession(session, header))
-				throw Error('Static schema admission refused.');
-			install = () => mountDevice(element, {client});
-		} else {
-			client = new DynamicClient({backend, timeoutMs : 5000});
-			owner.client = client;
-			if (client.admit(parseDescriptor(descriptor), header, session) !== Status.Ok)
-				throw Error('Dynamic schema admission refused.');
-			const provider = createDynamicProvider({client});
-			owner.provider = provider;
-			install = () => ({provider, unmount : mountConfigurator(element, {provider}).unmount});
-		}
+		const client = new DynamicClient({backend, timeoutMs : 5000});
+		owner.client = client;
+		if (client.admit(parseDescriptor(descriptor), header, session) !== Status.Ok)
+			throw Error('Dynamic schema admission refused.');
 		// Each connection gets a fresh presentation owner. Never transfer
-		// drafts, bindings or pending requests between sessions or modes.
-		const page = install();
-		owner.provider = page.provider;
-		owner.view = page;
+		// drafts, bindings or pending requests between sessions.
+		const provider = createDynamicProvider({client});
+		owner.provider = provider;
+		owner.view = {provider, unmount : mountConfigurator(element, {provider}).unmount};
 		// The application discovers capabilities for this admitted session. The
 		// provider owns no connection or timer and never assumes ReadMany support.
 		const capabilityReply = await fetch('/capabilities/read-many.bin', {signal : owner.abort.signal});
@@ -263,9 +243,7 @@ async function connect()
 		old?.view?.unmount();
 		connection = owner;
 		candidate = undefined;
-		status.textContent = selectedMode === 'static'
-		                         ? 'Connected · static generated SDK · simulated device'
-		                         : 'Connected · runtime Descriptor · simulated device';
+		status.textContent = 'Connected · runtime Descriptor · simulated device';
 	} catch (error) {
 		retire(owner);
 		owner.view?.unmount();

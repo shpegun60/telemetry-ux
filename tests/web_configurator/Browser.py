@@ -28,7 +28,7 @@ def main():
     server = module.create_server(args.device, args.public_root, output / 'peer')
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    report = dict(passed=False, hardware=False, checks=0, static=False, dynamic=False,
+    report = dict(passed=False, hardware=False, checks=0, dynamic=False,
                   errors=[], warnings=[], requests=[], modes={}, screenshots={})
 
     def check(condition, message):
@@ -44,7 +44,7 @@ def main():
             browser = playwright.chromium.launch()
             report['browser'] = dict(name='Chromium', version=browser.version)
             try:
-                for mode in ('static', 'dynamic'):
+                for mode in ('dynamic',):
                     server.peer.line('reset')
                     start_checks = report['checks']
                     page = browser.new_page(viewport={'width': 1360, 'height': 1000})
@@ -54,7 +54,6 @@ def main():
                     requests = []
                     page.on('request', lambda request: requests.append(request.url))
                     page.goto('http://127.0.0.1:' + str(server.server_port), wait_until='networkidle')
-                    page.locator('#mode').select_option(mode)
                     page.locator('#connect-demo').click()
                     expect(page.locator('#demo-status')).to_contain_text('Connected')
                     view = page.locator('[data-role="configurator"]')
@@ -227,8 +226,8 @@ def main():
                     idle()
                     expect(row('value', ['gain'])).to_have_text('3.25')
                     check(state()['writes'] == writes + 1, 'Reconnect performs no automatic mutation')
-                    check(any('/descriptor.bin' in request for request in requests) == (mode == 'dynamic'),
-                          'Static mode uses only the observed header, without downloading a Descriptor')
+                    check(any('/descriptor.bin' in request for request in requests),
+                          'The Dynamic client reads the device Descriptor')
                     check(not report['errors'] and not report['warnings'], 'Browser console must stay clean')
                     # Actual Watchlist buttons -> one existing SDK FIFO -> native
                     # ReadMany. This complements deterministic provider-clock tests.

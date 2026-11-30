@@ -2,7 +2,7 @@
 // what they are, writes that say what happened, a held refused text, one
 // last-action line, the Name cap, the kinds' glyphs and guides, the change
 // mark. A real WatchlistPanel and WatchRows over the fixture of section F - the
-// demo device and the enum device.Mode - with a fake provider that formats
+// demo device and the enum device/Mode - with a fake provider that formats
 // with the real watch_format, refuses Gain above 10, answers when told and
 // counts reads. At 100 % and 125 %; exact pixels at 100 %. No network or device
 // I/O. MIT.
@@ -170,23 +170,23 @@ public:
 			values.append(value);
 		};
 		const QStringList config{QStringLiteral("struct (3)")};
-		add("measure.Voltage", 1, 0, typeOf(WatchScalar::F32, 4), floatBits(230), false, {QStringLiteral("f32")});
-		add("measure.Current", 2, 0, typeOf(WatchScalar::F32, 4), floatBits(2), false, {QStringLiteral("f32")});
-		add("measure.Power", 3, 0, typeOf(WatchScalar::F32, 4), floatBits(460), false, {QStringLiteral("f32")});
-		add("measure.Counter", 4, 0, typeOf(WatchScalar::U64, 8), 9096, false, {QStringLiteral("u64")});
-		add("device.Config.Gain", 5, 1, typeOf(WatchScalar::F32, 4), floatBits(3), true, config + QStringList{QStringLiteral("f32")});
-		add("device.Config.Enabled", 5, 2, typeOf(WatchScalar::Boolean, 1), 0, true, config + QStringList{QStringLiteral("bool")}, "bool");
-		add("device.Config.SamplePeriodMs", 5, 3, typeOf(WatchScalar::U32, 4), 333, true, config + QStringList{QStringLiteral("u32")});
-		add("device.Mode", 6, 0, typeOf(WatchScalar::U8, 1, true), 2, true, {QStringLiteral("enum (3)")}, "enum");
-		add("device.Threshold", 7, 0, typeOf(WatchScalar::U8, 1), 100, true, {QStringLiteral("u8")});
-		add("signals.Signal01", 8, 0, typeOf(WatchScalar::F64, 8), doubleBits(230), false, {QStringLiteral("f64")});
-		add("signals.Signal02", 9, 0, typeOf(WatchScalar::F64, 8), doubleBits(231), false, {QStringLiteral("f64")});
+		add("measure/Voltage", 1, 0, typeOf(WatchScalar::F32, 4), floatBits(230), false, {QStringLiteral("f32")});
+		add("measure/Current", 2, 0, typeOf(WatchScalar::F32, 4), floatBits(2), false, {QStringLiteral("f32")});
+		add("measure/Power", 3, 0, typeOf(WatchScalar::F32, 4), floatBits(460), false, {QStringLiteral("f32")});
+		add("measure/Counter", 4, 0, typeOf(WatchScalar::U64, 8), 9096, false, {QStringLiteral("u64")});
+		add("device/Config.Gain", 5, 1, typeOf(WatchScalar::F32, 4), floatBits(3), true, config + QStringList{QStringLiteral("f32")});
+		add("device/Config.Enabled", 5, 2, typeOf(WatchScalar::Boolean, 1), 0, true, config + QStringList{QStringLiteral("bool")}, "bool");
+		add("device/Config.SamplePeriodMs", 5, 3, typeOf(WatchScalar::U32, 4), 333, true, config + QStringList{QStringLiteral("u32")});
+		add("device/Mode", 6, 0, typeOf(WatchScalar::U8, 1, true), 2, true, {QStringLiteral("enum (3)")}, "enum");
+		add("device/Threshold", 7, 0, typeOf(WatchScalar::U8, 1), 100, true, {QStringLiteral("u8")});
+		add("signals/Signal01", 8, 0, typeOf(WatchScalar::F64, 8), doubleBits(230), false, {QStringLiteral("f64")});
+		add("signals/Signal02", 9, 0, typeOf(WatchScalar::F64, 8), doubleBits(231), false, {QStringLiteral("f64")});
 		for (int row = 0; row < values.size(); ++row)
 			model.appendRow(new QStandardItem);
 		refill();
 		rows.setSource(&model);
 		connect(&tick, &QTimer::timeout, this, [this] {
-			const int row = rowOf(QStringLiteral("measure.Counter"));
+			const int row = rowOf(QStringLiteral("measure/Counter"));
 			if (row >= 0)
 				device(row, values[row].bits + 1);
 		});
@@ -390,7 +390,7 @@ public:
 		std::memcpy(&number, &bits, 4);
 		writing = false;
 		at = double(QDateTime::currentMSecsSinceEpoch());
-		const bool gain = value.path == QLatin1String("device.Config.Gain");
+		const bool gain = value.path == QLatin1String("device/Config.Gain");
 		if (mode == QLatin1String("lost")) {
 			value.writeState = QStringLiteral("unconfirmed");
 			kind = QStringLiteral("unconfirmed");
@@ -758,11 +758,11 @@ void run(const QString& output, double points, int& screens)
 	resize(v, 560);
 	CHECK(near(sx(shown(v.content, "refreshWatchButton")), padding));
 	{
-		auto* name = shown(rowOf(v.list, QStringLiteral("measure.Voltage")), "watchRowName");
+		auto* name = shown(rowOf(v.list, QStringLiteral("measure/Voltage")), "watchRowName");
 		CHECK(near(sx(name), padding));
 		auto* header = shown(v.content, "watchColumnName");
 		CHECK(near(sx(header) + prop(header, "leftPadding"), padding));
-		auto* fill = shown(rowOf(v.list, QStringLiteral("measure.Voltage")), "watchRowFill");
+		auto* fill = shown(rowOf(v.list, QStringLiteral("measure/Voltage")), "watchRowFill");
 		CHECK(near(sx(fill), 0) && near(sx(fill, fill->width()), v.window->width()));
 		CHECK(!named(v.list, "kindIcon"));  // 13: the list has no glyph
 	}
@@ -780,15 +780,15 @@ void run(const QString& output, double points, int& screens)
 
 	// ---- 1. rw on every row of a Field, in the Field's colour ----
 	{
-		auto* config = rowOf(v.list, QStringLiteral("device.Config"));
+		auto* config = rowOf(v.list, QStringLiteral("device/Config"));
 		const double rwX = sx(shown(config, "watchRowAccess"));
-		for (const char* path : {"device.Config.Gain", "device.Config.Enabled", "device.Config.SamplePeriodMs"}) {
+		for (const char* path : {"device/Config.Gain", "device/Config.Enabled", "device/Config.SamplePeriodMs"}) {
 			auto* row = rowOf(v.list, QString::fromLatin1(path));
 			auto* access = shown(row, "watchRowAccess");
 			CHECK(text(access) == QStringLiteral("rw") && near(sx(access), rwX));
 		}
 		CHECK(!named(rowOf(v.list, QStringLiteral("device")), "watchRowAccess"));
-		const auto spoken = eval(rowOf(v.list, QStringLiteral("device.Config.Gain")), QStringLiteral("Accessible.name")).toString();
+		const auto spoken = eval(rowOf(v.list, QStringLiteral("device/Config.Gain")), QStringLiteral("Accessible.name")).toString();
 		CHECK(spoken.contains(QStringLiteral("member of Config")) && spoken.contains(QStringLiteral("read and write")));
 	}
 
@@ -796,19 +796,19 @@ void run(const QString& output, double points, int& screens)
 	{
 		const auto icon = [&](const char* path) { return shown(rowOf(v.list, QString::fromLatin1(path)), "kindIcon"); };
 		CHECK(icon("measure")->property("name").toString() == QStringLiteral("group"));
-		CHECK(icon("device.Config")->property("name").toString() == QStringLiteral("struct"));
-		CHECK(icon("device.Config.Gain")->property("name").toString() == QStringLiteral("value"));
-		CHECK(icon("device.Mode")->property("name").toString() == QStringLiteral("value"));
-		CHECK(near(sx(icon("device.Config")), sx(icon("device.Mode"))));
+		CHECK(icon("device/Config")->property("name").toString() == QStringLiteral("struct"));
+		CHECK(icon("device/Config.Gain")->property("name").toString() == QStringLiteral("value"));
+		CHECK(icon("device/Mode")->property("name").toString() == QStringLiteral("value"));
+		CHECK(near(sx(icon("device/Config")), sx(icon("device/Mode"))));
 		CHECK(near(sx(icon("measure")), sx(icon("device"))));
-		CHECK(near(sx(icon("device.Config")) - sx(icon("device")), indent));
+		CHECK(near(sx(icon("device/Config")) - sx(icon("device")), indent));
 		const auto weight = [&](const char* path) {
 			return shown(rowOf(v.list, QString::fromLatin1(path)), "watchRowLeaf")->property("font").value<QFont>().weight();
 		};
 		CHECK(weight("measure") == QFont::DemiBold && weight("device") == QFont::DemiBold);
-		for (const char* path : {"device.Config", "device.Config.Gain", "device.Mode", "measure.Voltage"})
+		for (const char* path : {"device/Config", "device/Config.Gain", "device/Mode", "measure/Voltage"})
 			CHECK(weight(path) == QFont::Normal);
-		auto* gainRow = rowOf(v.list, QStringLiteral("device.Config.Gain"));
+		auto* gainRow = rowOf(v.list, QStringLiteral("device/Config.Gain"));
 		const auto guides = all(gainRow, "indentGuide");
 		CHECK(guides.size() == 2);
 		for (int a = 0; a < guides.size(); ++a)
@@ -817,16 +817,16 @@ void run(const QString& output, double points, int& screens)
 			CHECK(near(sx(guides[0]), 14, 0.01) && near(sx(guides[1]), 30, 0.01));
 		CHECK(all(rowOf(v.list, QStringLiteral("measure")), "indentGuide").isEmpty());
 		// Config current: its members carry the brighter guide.
-		auto* config = rowOf(v.list, QStringLiteral("device.Config"));
+		auto* config = rowOf(v.list, QStringLiteral("device/Config"));
 		current(v, config);
 		v.list->forceActiveFocus();
 		settle(80);
 		const auto outline = theme("outline");
-		for (const char* path : {"device.Config.Gain", "device.Config.SamplePeriodMs"}) {
+		for (const char* path : {"device/Config.Gain", "device/Config.SamplePeriodMs"}) {
 			const auto lines = all(rowOf(v.list, QString::fromLatin1(path)), "indentGuide");
 			CHECK(lines.size() == 2 && color(lines[1]) == outline && color(lines[0]) != outline);
 		}
-		const auto mode = all(rowOf(v.list, QStringLiteral("device.Mode")), "indentGuide");
+		const auto mode = all(rowOf(v.list, QStringLiteral("device/Mode")), "indentGuide");
 		CHECK(mode.size() == 1 && color(mode[0]) != outline);
 	}
 	shot(v, output, QStringLiteral("watch-wl9-tree-560%1.png").arg(suffix));
@@ -835,19 +835,19 @@ void run(const QString& output, double points, int& screens)
 	{
 		const auto word = [&](const char* path) { return text(shown(rowOf(v.list, QString::fromLatin1(path)), "watchValueWord")); };
 		const auto code = [&](const char* path) { return text(shown(rowOf(v.list, QString::fromLatin1(path)), "watchValueCode")); };
-		CHECK(word("device.Config.Enabled") + code("device.Config.Enabled") == QStringLiteral("false (0)"));
-		CHECK(word("device.Mode") + code("device.Mode") == QStringLiteral("Idle (2)"));
+		CHECK(word("device/Config.Enabled") + code("device/Config.Enabled") == QStringLiteral("false (0)"));
+		CHECK(word("device/Mode") + code("device/Mode") == QStringLiteral("Idle (2)"));
 		look.setFormat(QStringLiteral("dec"));
 		settle(80);
-		CHECK(word("device.Config.Enabled") + code("device.Config.Enabled") == QStringLiteral("false (0)"));
-		CHECK(word("device.Mode") + code("device.Mode") == QStringLiteral("Idle (2)"));
+		CHECK(word("device/Config.Enabled") + code("device/Config.Enabled") == QStringLiteral("false (0)"));
+		CHECK(word("device/Mode") + code("device/Mode") == QStringLiteral("Idle (2)"));
 		look.setFormat(QStringLiteral("hex"));
 		settle(80);
-		CHECK(word("device.Config.Enabled") + code("device.Config.Enabled") == QStringLiteral("false (0x00)"));
-		CHECK(word("device.Mode") + code("device.Mode") == QStringLiteral("Idle (0x02)"));
+		CHECK(word("device/Config.Enabled") + code("device/Config.Enabled") == QStringLiteral("false (0x00)"));
+		CHECK(word("device/Mode") + code("device/Mode") == QStringLiteral("Idle (0x02)"));
 		look.setFormat(QStringLiteral("original"));
 		settle(80);
-		auto* modeRow = rowOf(v.list, QStringLiteral("device.Mode"));
+		auto* modeRow = rowOf(v.list, QStringLiteral("device/Mode"));
 		auto* codeText = shown(modeRow, "watchValueCode");
 		CHECK(color(codeText) == theme("textSecondary"));
 		CHECK(near(sx(codeText, codeText->width()), sx(shown(modeRow, "watchValueBox"), prop(v.panel, "valueColumn"))));
@@ -861,31 +861,31 @@ void run(const QString& output, double points, int& screens)
 		// list), less than the word and its code need.
 		{
 			look.modeNames[2] = QStringLiteral("IdleWaitingForTrigger");
-			look.fill(look.rowOf(QStringLiteral("device.Mode")));
+			look.fill(look.rowOf(QStringLiteral("device/Mode")));
 			showTree(v, false);
 			QMetaObject::invokeMethod(v.panel, "forgetMeasured");
 			resize(v, 120);
 			settle(120);
 			CHECK(prop(v.panel, "valueColumn") <= prop(v.panel, "listWidth") * 0.4 + 1 &&
 			      prop(v.panel, "valueColumn") + 20 < prop(v.panel, "valueSeen"));
-			auto* narrow = rowOf(v.list, QStringLiteral("device.Mode"));
+			auto* narrow = rowOf(v.list, QStringLiteral("device/Mode"));
 			auto* longWord = shown(narrow, "watchValueWord");
 			auto* wholeCode = shown(narrow, "watchValueCode");
 			CHECK(longWord->property("truncated").toBool() && text(wholeCode) == QStringLiteral(" (2)"));
 			CHECK(near(wholeCode->width(), wholeCode->property("implicitWidth").toDouble(), 0.5));
 			CHECK(near(sx(wholeCode, wholeCode->width()), sx(shown(narrow, "watchValueBox"), prop(v.panel, "valueColumn"))));
 			look.modeNames[2] = QStringLiteral("Idle");
-			look.fill(look.rowOf(QStringLiteral("device.Mode")));
+			look.fill(look.rowOf(QStringLiteral("device/Mode")));
 			QMetaObject::invokeMethod(v.panel, "forgetMeasured");
 			resize(v, 560);
 			showTree(v, true);
 		}
 		// 3. A float in every form.
-		const int gain = look.rowOf(QStringLiteral("device.Config.Gain"));
+		const int gain = look.rowOf(QStringLiteral("device/Config.Gain"));
 		look.values[gain].bits = floatBits(0.1f);
 		look.fill(gain);
 		settle();
-		const auto value = [&]() { return text(shown(rowOf(v.list, QStringLiteral("device.Config.Gain")), "watchValueText")); };
+		const auto value = [&]() { return text(shown(rowOf(v.list, QStringLiteral("device/Config.Gain")), "watchValueText")); };
 		CHECK(value() == QStringLiteral("0.1"));
 		look.setFormat(QStringLiteral("dec"));
 		settle();
@@ -898,10 +898,10 @@ void run(const QString& output, double points, int& screens)
 		look.fill(gain);
 		settle();
 		// 4. Folded Config: words without codes.
-		auto* config = rowOf(v.list, QStringLiteral("device.Config"));
+		auto* config = rowOf(v.list, QStringLiteral("device/Config"));
 		QMetaObject::invokeMethod(&look.rows, "setExpanded", Q_ARG(int, config->property("index").toInt()), Q_ARG(bool, false));
 		settle(80);
-		CHECK(text(shown(rowOf(v.list, QStringLiteral("device.Config")), "watchRowSummary"))
+		CHECK(text(shown(rowOf(v.list, QStringLiteral("device/Config")), "watchRowSummary"))
 		      == QStringLiteral("{Gain 3, Enabled false, SamplePeriodMs 333}"));
 		QMetaObject::invokeMethod(&look.rows, "setExpanded", Q_ARG(int, config->property("index").toInt()), Q_ARG(bool, true));
 		settle(80);
@@ -909,7 +909,7 @@ void run(const QString& output, double points, int& screens)
 
 	// ---- 5. Line 2 whole; 19. Enter refused, no trap ----
 	{
-		auto* period = edit(v, QStringLiteral("device.Config.SamplePeriodMs"));
+		auto* period = edit(v, QStringLiteral("device/Config.SamplePeriodMs"));
 		QTest::keyClick(v.window, Qt::Key_A, Qt::ControlModifier);
 		typeText(v.window, "123455555555555");
 		auto* cell = cellOf(period);
@@ -928,11 +928,11 @@ void run(const QString& output, double points, int& screens)
 		key(v.window, Qt::Key_Escape);
 		CHECK(!period->property("editing").toBool() && look.writes.isEmpty() && v.list->hasActiveFocus());
 		// Again, and a click on another row leaves it: held, struck.
-		period = edit(v, QStringLiteral("device.Config.SamplePeriodMs"));
+		period = edit(v, QStringLiteral("device/Config.SamplePeriodMs"));
 		QTest::keyClick(v.window, Qt::Key_A, Qt::ControlModifier);
 		typeText(v.window, "123455555555555");
-		click(v.window, shown(rowOf(v.list, QStringLiteral("measure.Voltage")), "watchRowLeaf"));
-		period = rowOf(v.list, QStringLiteral("device.Config.SamplePeriodMs"));
+		click(v.window, shown(rowOf(v.list, QStringLiteral("measure/Voltage")), "watchRowLeaf"));
+		period = rowOf(v.list, QStringLiteral("device/Config.SamplePeriodMs"));
 		CHECK(!period->property("editing").toBool() && look.writes.isEmpty());
 		auto* held = shown(period, "valueHeldText");
 		CHECK(text(held) == QStringLiteral("123455555555555") && held->property("font").value<QFont>().strikeOut());
@@ -943,30 +943,30 @@ void run(const QString& output, double points, int& screens)
 		lineTwoWhole(v, period, 2, exact);
 		shot(v, output, QStringLiteral("watch-wl9-held-560%1.png").arg(suffix));
 		resize(v, 320);
-		period = rowOf(v.list, QStringLiteral("device.Config.SamplePeriodMs"));
+		period = rowOf(v.list, QStringLiteral("device/Config.SamplePeriodMs"));
 		lineTwoWhole(v, period, 3, exact);
 		shot(v, output, QStringLiteral("watch-wl9-held-320%1.png").arg(suffix));
 		resize(v, 1200);
-		period = rowOf(v.list, QStringLiteral("device.Config.SamplePeriodMs"));
+		period = rowOf(v.list, QStringLiteral("device/Config.SamplePeriodMs"));
 		lineTwoWhole(v, period, 2, exact);
 		resize(v, 560);
 		// Esc on the row drops it.
-		period = rowOf(v.list, QStringLiteral("device.Config.SamplePeriodMs"));
+		period = rowOf(v.list, QStringLiteral("device/Config.SamplePeriodMs"));
 		current(v, period);
 		v.list->forceActiveFocus();
 		settle();
 		key(v.window, Qt::Key_Escape);
-		CHECK(!named(rowOf(v.list, QStringLiteral("device.Config.SamplePeriodMs")), "valueHeldText"));
+		CHECK(!named(rowOf(v.list, QStringLiteral("device/Config.SamplePeriodMs")), "valueHeldText"));
 		// 19 again in a u8 row: "300", Enter and Ctrl+Enter refused, then Tab
 		// leaves, holds it and opens the next writable cell.
-		auto* threshold = edit(v, QStringLiteral("device.Threshold"));
+		auto* threshold = edit(v, QStringLiteral("device/Threshold"));
 		QTest::keyClick(v.window, Qt::Key_A, Qt::ControlModifier);
 		typeText(v.window, "300");
 		key(v.window, Qt::Key_Return);
 		key(v.window, Qt::Key_Return, Qt::ControlModifier);
 		CHECK(threshold->property("editing").toBool() && look.writes.isEmpty());
 		key(v.window, Qt::Key_Tab);
-		threshold = rowOf(v.list, QStringLiteral("device.Threshold"));
+		threshold = rowOf(v.list, QStringLiteral("device/Threshold"));
 		CHECK(!threshold->property("editing").toBool() && look.writes.isEmpty());
 		CHECK(text(shown(threshold, "valueHeldText")) == QStringLiteral("300"));
 		CHECK(!threshold->hasActiveFocus() || !named(threshold, "scalarEditor"));
@@ -974,7 +974,7 @@ void run(const QString& output, double points, int& screens)
 			CHECK(v.window->activeFocusItem()->objectName() != QLatin1String("scalarEditor") ||
 			      !threshold->isAncestorOf(v.window->activeFocusItem()));
 		key(v.window, Qt::Key_Escape);
-		look.dropWatchHeld(look.rowOf(QStringLiteral("device.Threshold")));
+		look.dropWatchHeld(look.rowOf(QStringLiteral("device/Threshold")));
 		settle();
 	}
 
@@ -982,52 +982,52 @@ void run(const QString& output, double points, int& screens)
 	{
 		const auto writes = [&]() { return look.writes.size(); };
 		int base = writes();
-		auto* gain = edit(v, QStringLiteral("device.Config.Gain"));
+		auto* gain = edit(v, QStringLiteral("device/Config.Gain"));
 		QTest::keyClick(v.window, Qt::Key_A, Qt::ControlModifier);
 		typeText(v.window, "2");
 		key(v.window, Qt::Key_Return);
-		CHECK(writes() == base + 1 && look.writes.last() == QStringLiteral("device.Config.Gain = 2"));
+		CHECK(writes() == base + 1 && look.writes.last() == QStringLiteral("device/Config.Gain = 2"));
 		// The same text again writes nothing; Esc writes nothing.
-		gain = edit(v, QStringLiteral("device.Config.Gain"));
+		gain = edit(v, QStringLiteral("device/Config.Gain"));
 		key(v.window, Qt::Key_Return);
 		CHECK(writes() == base + 1);
-		gain = edit(v, QStringLiteral("device.Config.Gain"));
+		gain = edit(v, QStringLiteral("device/Config.Gain"));
 		QTest::keyClick(v.window, Qt::Key_A, Qt::ControlModifier);
 		typeText(v.window, "4");
 		key(v.window, Qt::Key_Escape);
 		CHECK(writes() == base + 1 && !gain->property("editing").toBool());
 		// Tab writes once and opens the next writable row.
-		gain = edit(v, QStringLiteral("device.Config.Gain"));
+		gain = edit(v, QStringLiteral("device/Config.Gain"));
 		QTest::keyClick(v.window, Qt::Key_A, Qt::ControlModifier);
 		typeText(v.window, "5");
 		key(v.window, Qt::Key_Tab);
 		CHECK(writes() == base + 2);
-		CHECK(rowOf(v.list, QStringLiteral("device.Config.Enabled"))->property("editing").toBool());
+		CHECK(rowOf(v.list, QStringLiteral("device/Config.Enabled"))->property("editing").toBool());
 		// A choice writes once.
 		key(v.window, Qt::Key_Space);
 		key(v.window, Qt::Key_Down);
 		key(v.window, Qt::Key_Return);
-		CHECK(writes() == base + 3 && look.writes.last() == QStringLiteral("device.Config.Enabled = true"));
+		CHECK(writes() == base + 3 && look.writes.last() == QStringLiteral("device/Config.Enabled = true"));
 		// A click away writes once.
-		gain = edit(v, QStringLiteral("device.Config.Gain"));
+		gain = edit(v, QStringLiteral("device/Config.Gain"));
 		QTest::keyClick(v.window, Qt::Key_A, Qt::ControlModifier);
 		typeText(v.window, "6");
-		click(v.window, shown(rowOf(v.list, QStringLiteral("measure.Voltage")), "watchRowLeaf"));
-		CHECK(writes() == base + 4 && look.writes.last() == QStringLiteral("device.Config.Gain = 6"));
+		click(v.window, shown(rowOf(v.list, QStringLiteral("measure/Voltage")), "watchRowLeaf"));
+		CHECK(writes() == base + 4 && look.writes.last() == QStringLiteral("device/Config.Gain = 6"));
 		// Tab with "abc" in a u8 row writes nothing, holds it and moves on.
-		auto* threshold = edit(v, QStringLiteral("device.Threshold"));
+		auto* threshold = edit(v, QStringLiteral("device/Threshold"));
 		QTest::keyClick(v.window, Qt::Key_A, Qt::ControlModifier);
 		typeText(v.window, "abc");
 		key(v.window, Qt::Key_Tab);
-		threshold = rowOf(v.list, QStringLiteral("device.Threshold"));
+		threshold = rowOf(v.list, QStringLiteral("device/Threshold"));
 		CHECK(writes() == base + 4 && text(shown(threshold, "valueHeldText")) == QStringLiteral("abc"));
 		key(v.window, Qt::Key_Escape);
-		look.dropWatchHeld(look.rowOf(QStringLiteral("device.Threshold")));
-		const int enabled = look.rowOf(QStringLiteral("device.Config.Enabled"));
+		look.dropWatchHeld(look.rowOf(QStringLiteral("device/Threshold")));
+		const int enabled = look.rowOf(QStringLiteral("device/Config.Enabled"));
 		look.values[enabled].bits = 0;
 		look.values[enabled].writeState.clear();
 		look.fill(enabled);
-		const int gainRow = look.rowOf(QStringLiteral("device.Config.Gain"));
+		const int gainRow = look.rowOf(QStringLiteral("device/Config.Gain"));
 		look.values[gainRow].bits = floatBits(3);
 		look.values[gainRow].writeState.clear();
 		look.values[gainRow].changedAt = 0;
@@ -1038,7 +1038,7 @@ void run(const QString& output, double points, int& screens)
 	// ---- 6. A refused value is held; 8. write feedback; 9. one line ----
 	{
 		look.readMs = 0;
-		auto* gain = edit(v, QStringLiteral("device.Config.Gain"));
+		auto* gain = edit(v, QStringLiteral("device/Config.Gain"));
 		// The cell and the line count their flashes; earlier writes flashed too.
 		const int flashed = cellOf(gain)->property("flashes").toInt();
 		const double timeFlashed = prop(v.panel, "writeTimeFlashes");
@@ -1046,7 +1046,7 @@ void run(const QString& output, double points, int& screens)
 		typeText(v.window, "345");
 		key(v.window, Qt::Key_Return);
 		settle(80);
-		gain = rowOf(v.list, QStringLiteral("device.Config.Gain"));
+		gain = rowOf(v.list, QStringLiteral("device/Config.Gain"));
 		auto* held = shown(gain, "valueHeldText");
 		CHECK(text(held) == QStringLiteral("345") && held->property("font").value<QFont>().strikeOut());
 		CHECK(color(held) == theme("error") && named(gain, "valueHeldGlyph"));
@@ -1056,7 +1056,7 @@ void run(const QString& output, double points, int& screens)
 		CHECK(cellOf(gain)->property("flashes").toInt() == flashed);
 		auto* line = shown(v.content, "watchWriteOutcome");
 		CHECK(text(line).startsWith(QStringLiteral("Write refused ")) &&
-		      text(line).endsWith(QStringLiteral(" · device.Config.Gain = 345 · the device does not take this value · it holds 3")));
+		      text(line).endsWith(QStringLiteral(" · device/Config.Gain = 345 · the device does not take this value · it holds 3")));
 		CHECK(named(v.content, "watchWriteGlyph") && color(line) == theme("textPrimary"));
 		CHECK(prop(v.panel, "writeTimeFlashes") == timeFlashed);
 		// One line for one refused write: a row at one line 2 (560 px).
@@ -1067,7 +1067,7 @@ void run(const QString& output, double points, int& screens)
 		// Polling: no read of its own.
 		look.startWatch();
 		settle();
-		gain = edit(v, QStringLiteral("device.Config.Gain"));
+		gain = edit(v, QStringLiteral("device/Config.Gain"));
 		CHECK(text(named(gain, "scalarEditor")) == QStringLiteral("345"));
 		key(v.window, Qt::Key_Return);  // the held text written again, refused again
 		settle(80);
@@ -1076,38 +1076,38 @@ void run(const QString& output, double points, int& screens)
 		settle();
 		// Out of view and back: still held.
 		for (int at = 0; at < 40; ++at)
-			look.addRow(QStringLiteral("signals.Extra%1").arg(at, 2, 10, QLatin1Char('0')), 100 + quint32(at),
+			look.addRow(QStringLiteral("signals/Extra%1").arg(at, 2, 10, QLatin1Char('0')), 100 + quint32(at),
 			            typeOf(WatchScalar::F64, 8), doubleBits(at), QStringLiteral("f64"));
 		resize(v, 560, 300);
 		QMetaObject::invokeMethod(v.list, "positionViewAtEnd");
 		settle(80);
 		QMetaObject::invokeMethod(v.list, "positionViewAtBeginning");
 		settle(80);
-		gain = rowOf(v.list, QStringLiteral("device.Config.Gain"));
+		gain = rowOf(v.list, QStringLiteral("device/Config.Gain"));
 		CHECK(text(shown(gain, "valueHeldText")) == QStringLiteral("345"));
 		look.removeFrom(11);
 		resize(v, 560);
 		// F2 opens it selected; Esc keeps it; Esc on the row drops it.
-		gain = edit(v, QStringLiteral("device.Config.Gain"));
+		gain = edit(v, QStringLiteral("device/Config.Gain"));
 		auto* editor = shown(gain, "scalarEditor");
 		CHECK(text(editor) == QStringLiteral("345") && editor->property("selectedText").toString() == QStringLiteral("345"));
 		key(v.window, Qt::Key_Escape);
-		gain = rowOf(v.list, QStringLiteral("device.Config.Gain"));
+		gain = rowOf(v.list, QStringLiteral("device/Config.Gain"));
 		CHECK(text(shown(gain, "valueHeldText")) == QStringLiteral("345"));
 		shot(v, output, QStringLiteral("watch-wl9-refused-560%1.png").arg(suffix));
 		key(v.window, Qt::Key_Escape);
-		gain = rowOf(v.list, QStringLiteral("device.Config.Gain"));
+		gain = rowOf(v.list, QStringLiteral("device/Config.Gain"));
 		CHECK(!named(gain, "valueHeldText") && near(gain->height(), tok("rowHeight"), 0.5));
 		CHECK(text(shown(gain, "watchValueText")) == QStringLiteral("3"));
 
 		// 8. Feedback with the reply held a second: the typed value at once, quiet,
 		// a progress line from 400 ms, then a flash and the time.
 		look.replyMs = 1000;
-		gain = edit(v, QStringLiteral("device.Config.Gain"));
+		gain = edit(v, QStringLiteral("device/Config.Gain"));
 		QTest::keyClick(v.window, Qt::Key_A, Qt::ControlModifier);
 		typeText(v.window, "2");
 		key(v.window, Qt::Key_Return);
-		gain = rowOf(v.list, QStringLiteral("device.Config.Gain"));
+		gain = rowOf(v.list, QStringLiteral("device/Config.Gain"));
 		auto* pending = shown(gain, "valuePending");
 		// Quiet: the secondary colour, or the selection's on a focused one.
 		CHECK(text(pending) == QStringLiteral("2"));
@@ -1115,19 +1115,19 @@ void run(const QString& output, double points, int& screens)
 		shown(v.content, "watchMoreButton")->forceActiveFocus(Qt::TabFocusReason);
 		settle(0);
 		CHECK(color(pending) == theme("textSecondary"));
-		CHECK(text(shown(v.content, "watchWriteOutcome")) == QStringLiteral("Writing device.Config.Gain = 2…"));
+		CHECK(text(shown(v.content, "watchWriteOutcome")) == QStringLiteral("Writing device/Config.Gain = 2…"));
 		auto* progress = named(gain, "valueProgress");
 		CHECK(progress && !progress->property("shown").toBool());
 		QTest::qWait(520);
 		CHECK(progress->property("shown").toBool());
 		QTest::qWait(600);
 		settle(80);
-		gain = rowOf(v.list, QStringLiteral("device.Config.Gain"));
+		gain = rowOf(v.list, QStringLiteral("device/Config.Gain"));
 		CHECK(cellOf(gain)->property("flashes").toInt() == flashed + 1);
 		line = shown(v.content, "watchWriteOutcome");
 		{
 			const auto words = text(line);
-			CHECK(words.startsWith(QStringLiteral("Wrote ")) && words.endsWith(QStringLiteral(" · device.Config.Gain = 2 · read back 2")));
+			CHECK(words.startsWith(QStringLiteral("Wrote ")) && words.endsWith(QStringLiteral(" · device/Config.Gain = 2 · read back 2")));
 			CHECK(QTime::fromString(words.mid(6, 8), QStringLiteral("HH:mm:ss")).isValid());
 		}
 		CHECK(prop(v.panel, "writeTimeFlashes") == timeFlashed + 1 && color(line) == theme("textSecondary"));
@@ -1138,12 +1138,12 @@ void run(const QString& output, double points, int& screens)
 		QTest::qWait(650);  // past the flash
 		// Read back otherwise: the warning glyph in the cell and the line, no flash.
 		look.mode = QStringLiteral("differs");
-		gain = edit(v, QStringLiteral("device.Config.Gain"));
+		gain = edit(v, QStringLiteral("device/Config.Gain"));
 		QTest::keyClick(v.window, Qt::Key_A, Qt::ControlModifier);
 		typeText(v.window, "345");
 		key(v.window, Qt::Key_Return);
 		settle(80);
-		gain = rowOf(v.list, QStringLiteral("device.Config.Gain"));
+		gain = rowOf(v.list, QStringLiteral("device/Config.Gain"));
 		CHECK(named(gain, "watchReadBackGlyph") && text(shown(gain, "watchValueText")) == QStringLiteral("10"));
 		CHECK(cellOf(gain)->property("flashes").toInt() == flashed + 1);
 		CHECK(named(v.content, "watchWriteWarning") && text(shown(v.content, "watchWriteOutcome")).endsWith(QStringLiteral(" · the device reads back 10")));
@@ -1154,37 +1154,37 @@ void run(const QString& output, double points, int& screens)
 		v.list->forceActiveFocus();
 		settle();
 		key(v.window, Qt::Key_Escape);
-		CHECK(!named(rowOf(v.list, QStringLiteral("device.Config.Gain")), "watchReadBackGlyph"));
+		CHECK(!named(rowOf(v.list, QStringLiteral("device/Config.Gain")), "watchReadBackGlyph"));
 		// With reduced motion nothing flashes; the words change.
 		QMetaObject::invokeMethod(v.window, "reduce", Q_ARG(QVariant, true));
-		gain = edit(v, QStringLiteral("device.Config.Gain"));
+		gain = edit(v, QStringLiteral("device/Config.Gain"));
 		QTest::keyClick(v.window, Qt::Key_A, Qt::ControlModifier);
 		typeText(v.window, "3");
 		key(v.window, Qt::Key_Return);
 		settle(80);
-		CHECK(cellOf(rowOf(v.list, QStringLiteral("device.Config.Gain")))->property("flashes").toInt() == flashed + 1);
+		CHECK(cellOf(rowOf(v.list, QStringLiteral("device/Config.Gain")))->property("flashes").toInt() == flashed + 1);
 		CHECK(prop(v.panel, "writeTimeFlashes") == timeFlashed + 1);
-		CHECK(text(shown(v.content, "watchWriteOutcome")).endsWith(QStringLiteral(" · device.Config.Gain = 3 · read back 3")));
+		CHECK(text(shown(v.content, "watchWriteOutcome")).endsWith(QStringLiteral(" · device/Config.Gain = 3 · read back 3")));
 		QMetaObject::invokeMethod(v.window, "reduce", Q_ARG(QVariant, false));
 
 		// 9. One last-action line: a removal after a write, then a write.
 		const auto both = [&]() { return named(v.content, "watchWriteOutcome") && named(v.content, "watchNotice"); };
 		CHECK(named(v.content, "watchWriteOutcome") && !both());
-		current(v, rowOf(v.list, QStringLiteral("signals.Signal02")));
+		current(v, rowOf(v.list, QStringLiteral("signals/Signal02")));
 		v.list->forceActiveFocus();
 		settle();
 		key(v.window, Qt::Key_Delete);
-		CHECK(!both() && text(shown(v.content, "watchNotice")) == QStringLiteral("Removed signals.Signal02"));
+		CHECK(!both() && text(shown(v.content, "watchNotice")) == QStringLiteral("Removed signals/Signal02"));
 		CHECK(named(v.content, "undoNoticeLink"));
 		click(v.window, shown(v.content, "undoNoticeLink"));
-		CHECK(!both() && look.rowOf(QStringLiteral("signals.Signal02")) >= 0);
-		gain = edit(v, QStringLiteral("device.Config.Gain"));
+		CHECK(!both() && look.rowOf(QStringLiteral("signals/Signal02")) >= 0);
+		gain = edit(v, QStringLiteral("device/Config.Gain"));
 		QTest::keyClick(v.window, Qt::Key_A, Qt::ControlModifier);
 		typeText(v.window, "2");
 		key(v.window, Qt::Key_Return);
 		settle(80);
 		CHECK(!both() && text(shown(v.content, "watchWriteOutcome")).endsWith(QStringLiteral("read back 2")));
-		const int g = look.rowOf(QStringLiteral("device.Config.Gain"));
+		const int g = look.rowOf(QStringLiteral("device/Config.Gain"));
 		look.values[g].bits = floatBits(3);
 		look.values[g].writeState.clear();
 		look.values[g].changedAt = 0;
@@ -1199,7 +1199,7 @@ void run(const QString& output, double points, int& screens)
 	// it; a valid value written clears it, the value the device holds too. The
 	// held text's tooltip says the way back (the designer's confirmation).
 	{
-		const QString path = QStringLiteral("device.Config.Gain");
+		const QString path = QStringLiteral("device/Config.Gain");
 		const int g = look.rowOf(path);
 		const auto latin = [](const char* typed) { return QString::fromLatin1(typed); };
 		const auto refuse = [&](const char* typed, const char* holds) {
@@ -1306,7 +1306,7 @@ void run(const QString& output, double points, int& screens)
 		// A held text wider than the Value column reaches over the name's
 		// tail: a double-click there opens it too.
 		{
-			const QString threshold = QStringLiteral("device.Threshold");
+			const QString threshold = QStringLiteral("device/Threshold");
 			edit(v, threshold);
 			QTest::keyClick(v.window, Qt::Key_A, Qt::ControlModifier);
 			typeText(v.window, "123455555555555");
@@ -1372,7 +1372,7 @@ void run(const QString& output, double points, int& screens)
 	// ---- 12. The Name cap; 14. give-way; 21. Dec width ----
 	{
 		resize(v, 1200);
-		auto* voltage = rowOf(v.list, QStringLiteral("measure.Voltage"));
+		auto* voltage = rowOf(v.list, QStringLiteral("measure/Voltage"));
 		const double nameSeen = prop(v.panel, "nameSeen");
 		const double valueLeft = sx(shown(voltage, "watchValueBox")) - sx(v.list);
 		CHECK(near(valueLeft, std::max(nameSeen + gap, 24 * body) + gap, 1));
@@ -1431,11 +1431,11 @@ void run(const QString& output, double points, int& screens)
 		CHECK(types >= 9);
 		// 21. The longest Dec an f64 has, at 560 px: whole, names at their floor.
 		resize(v, 560);
-		look.addRow(QStringLiteral("signals.Tiny"), 60, typeOf(WatchScalar::F64, 8), doubleBits(-2.2250738585072014e-308),
+		look.addRow(QStringLiteral("signals/Tiny"), 60, typeOf(WatchScalar::F64, 8), doubleBits(-2.2250738585072014e-308),
 		            QStringLiteral("f64"));
 		look.setFormat(QStringLiteral("dec"));
 		settle(150);
-		auto* tiny = rowOf(v.list, QStringLiteral("signals.Tiny"));
+		auto* tiny = rowOf(v.list, QStringLiteral("signals/Tiny"));
 		auto* tinyValue = shown(tiny, "watchValueText");
 		CHECK(text(tinyValue) == QStringLiteral("-2.2250738585072014e-308") && !tinyValue->property("truncated").toBool());
 		for (int row = 0; row < v.list->property("count").toInt(); ++row) {
@@ -1566,11 +1566,14 @@ void run(const QString& output, double points, int& screens)
 		CHECK(rowOf(v.list, QStringLiteral("plant/area/drive/line/converter/inverter/metrology/harmonics/phaseA/band_from_2000_Hz_to_4000_Hz_above_the_carrier"))
 		          ->property("isGroup").toBool());
 		shot(v, output, QStringLiteral("watch-tree-chains-560%1.png").arg(suffix));
-		// A fold an older project saved in the dotted form names its node in
-		// the "/" form once the node is there; the node is folded.
+		// A fold names its node in the one grammar; the older dotted form
+		// names nothing and folds nothing.
 		{
 			const QString spectrum = QStringLiteral("metrology/harmonics/phaseA/Spectrum");
 			look.rows.setFolded({QStringLiteral("metrology.harmonics.phaseA.Spectrum")});
+			settle(80);
+			CHECK(rowOf(v.list, spectrum)->property("expanded").toBool());
+			look.rows.setFolded({spectrum});
 			settle(80);
 			CHECK(look.rows.folded() == QStringList{spectrum});
 			CHECK(!rowOf(v.list, spectrum)->property("expanded").toBool());
@@ -1595,26 +1598,26 @@ void run(const QString& output, double points, int& screens)
 		look.startWatch();
 		look.tick.start();
 		QTest::qWait(350);
-		auto* counter = rowOf(v.list, QStringLiteral("measure.Counter"));
+		auto* counter = rowOf(v.list, QStringLiteral("measure/Counter"));
 		CHECK(named(counter, "watchChangeMark") && color(shown(counter, "watchValueText")) == theme("info"));
 		look.tick.stop();
 		QTest::qWait(1350);
-		CHECK(!named(rowOf(v.list, QStringLiteral("measure.Counter")), "watchChangeMark"));
+		CHECK(!named(rowOf(v.list, QStringLiteral("measure/Counter")), "watchChangeMark"));
 		// One change: marked for a second, clear by 1.3 s.
 		{
-			const int at = look.rowOf(QStringLiteral("measure.Counter"));
+			const int at = look.rowOf(QStringLiteral("measure/Counter"));
 			look.device(at, look.values[at].bits + 1);
 		}
 		QTest::qWait(900);
-		CHECK(named(rowOf(v.list, QStringLiteral("measure.Counter")), "watchChangeMark"));
+		CHECK(named(rowOf(v.list, QStringLiteral("measure/Counter")), "watchChangeMark"));
 		QTest::qWait(400);
-		CHECK(!named(rowOf(v.list, QStringLiteral("measure.Counter")), "watchChangeMark"));
+		CHECK(!named(rowOf(v.list, QStringLiteral("measure/Counter")), "watchChangeMark"));
 		CHECK(!named(rowOf(v.list, QStringLiteral("measure")), "watchChangeMark"));
 		// Folded measure carries it, with how many change.
 		auto* measure = rowOf(v.list, QStringLiteral("measure"));
 		QMetaObject::invokeMethod(&look.rows, "setExpanded", Q_ARG(int, measure->property("index").toInt()), Q_ARG(bool, false));
 		settle(60);
-		const int row = look.rowOf(QStringLiteral("measure.Counter"));
+		const int row = look.rowOf(QStringLiteral("measure/Counter"));
 		look.device(row, look.values[row].bits + 1);
 		settle(80);
 		measure = rowOf(v.list, QStringLiteral("measure"));
@@ -1624,8 +1627,8 @@ void run(const QString& output, double points, int& screens)
 		QMetaObject::invokeMethod(&look.rows, "setExpanded", Q_ARG(int, measure->property("index").toInt()), Q_ARG(bool, true));
 		settle(60);
 		// Never on the row being edited.
-		auto* period = edit(v, QStringLiteral("device.Config.SamplePeriodMs"));
-		const int p = look.rowOf(QStringLiteral("device.Config.SamplePeriodMs"));
+		auto* period = edit(v, QStringLiteral("device/Config.SamplePeriodMs"));
+		const int p = look.rowOf(QStringLiteral("device/Config.SamplePeriodMs"));
 		look.device(p, 334);
 		settle(60);
 		CHECK(!named(period, "watchChangeMark"));

@@ -37,7 +37,6 @@ def main():
     parser.add_argument('--sdk-prefix',required=True,type=Path)
     parser.add_argument('--sdk-package',type=Path)
     parser.add_argument('--sdk-root',type=Path,default=ROOT.parent/'telemetry-sdk')
-    parser.add_argument('--codegen-python',required=True)
     parser.add_argument('--browser-python',required=True)
     parser.add_argument('--node',required=True)
     parser.add_argument('--tsc',required=True,type=Path)
@@ -78,7 +77,7 @@ def main():
 
     try:
         tools={}
-        for name in ('node','codegen_python','browser_python','cxx','cmake','ninja'):
+        for name in ('node','browser_python','cxx','cmake','ninja'):
             path=Path(shutil.which(str(getattr(args,name))) or getattr(args,name)).absolute()
             check(path.is_file(),'Missing tool '+str(path)); tools[name]=path
         environment['PATH']=os.pathsep.join((str(tools['node'].parent),str(tools['cxx'].parent),environment.get('PATH','')))
@@ -103,13 +102,6 @@ def main():
         run('native-descriptor',[device,'--descriptor',output/'descriptor.bin'])
         public=output/'public'; public.mkdir()
         (public/'package.json').write_text('{"private":true,"type":"module"}\n',encoding='utf8')
-        run('installed-codegen-identity',[tools['codegen_python'],'-c',
-            'import json,tools.telemetry_codegen as c; print(json.dumps(dict(version=c.__version__,path=c.__file__)))'])
-        identity=json.loads((output/'installed-codegen-identity.log').read_text(encoding='utf8'))
-        check(identity['version']=='0.1.0' and 'site-packages' in Path(identity['path']).parts,'Require matching installed codegen')
-        report['codegen']=identity
-        run('generate',[tools['codegen_python'],'-m','tools.telemetry_codegen','generate',output/'descriptor.bin',
-            '--targets','js','--structural-metadata','--wire-editing','--namespace','web_demo_api','--output',public/'generated'])
         dist=output/'dist'; dist.mkdir()
         def pack(name,root):
             packed=json.loads(run('pack-'+name,[tools['node'],args.npm_js,'pack','--json','--ignore-scripts',
@@ -136,17 +128,17 @@ def main():
               'Controlled publication barriers and bounded driver cleanup')
         report['publication_barriers']=barriers
         provider=json.loads(run('installed-session-providers',[tools['node'],public/'Provider.mjs',device]).strip().splitlines()[-1])
-        check(provider.get('passed') and provider.get('checks',0)>=697 and provider.get('scenarios',0)>=33,'Provider assertion floor')
+        check(provider.get('passed') and provider.get('checks',0)>=357 and provider.get('scenarios',0)>=17,'Provider assertion floor')
         report['providers']=provider
         shutil.copy2(ROOT/'tests/web_configurator/Provider.mjs',public/'LegacyProvider.mjs')
         legacy=json.loads(run('unchanged-low-level-providers',[tools['node'],public/'LegacyProvider.mjs',
-            '--device',device,'--descriptor',output/'descriptor.bin','--generated',public/'generated/js']).strip().splitlines()[-1])
-        check(legacy.get('passed') and legacy.get('checks',0)>=1305,'Existing low-level provider regression')
+            '--device',device,'--descriptor',output/'descriptor.bin']).strip().splitlines()[-1])
+        check(legacy.get('passed') and legacy.get('checks',0)>=659,'Existing low-level provider regression')
         report['legacy_providers']=legacy
         run('chromium-real-websocket',[tools['browser_python'],'-B',HERE/'Browser.py','--device',device,
             '--public-root',public,'--data-dir',output/'browser'])
         browser=json.loads((output/'browser/summary.json').read_text(encoding='utf8'))
-        check(browser.get('passed') and set(browser.get('modes',{}))=={'static','dynamic'} and browser.get('checks',0)>=134,'Both browser modes and assertion floor')
+        check(browser.get('passed') and set(browser.get('modes',{}))=={'dynamic'} and browser.get('checks',0)>=67,'Dynamic browser journey and assertion floor')
         report['browser']=browser
         report['source_sha256_after']=sources()
         report['installed_cpp_sha256_after']=inventory(sdk)

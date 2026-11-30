@@ -18,25 +18,8 @@ await session.close(); // The application owns this decision.
 It does not infer an arbitrary STM32 server, authentication scheme or safe remote
 cleanup from a URL. See the [SDK connection contract](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/ConnectionSession.md).
 
-For Static mode, pass generated context once when connecting:
-
-```js
-import {connectStatic, demoWebSocket} from 'telemetry-sdk';
-import {mountConfigurator} from 'telemetry-ux/web';
-import * as sdk from './generated/js/device.js';
-import {structuralMetadata} from './generated/js/device.metadata.js';
-
-const session = await connectStatic({sdk, metadata: structuralMetadata,
-    transport: demoWebSocket(location.origin)});
-const view = mountConfigurator(document.querySelector('#device'), {session});
-```
-
-Generate this UI context with `--structural-metadata --wire-editing`. Structural
-metadata supplies generic UI descriptions, while preservation-aware codecs keep
-unchanged NaN payload bits during Field edits. Neither option is required for
-ordinary typed reads. A mismatching Static schema refuses connection; there is
-no implicit Dynamic fallback. The SDK exposes its generated module as read-only
-context, never its internal client or transport backend.
+The view takes a Dynamic Session only. A Static Session (`connectStatic`) is
+refused: the SDK's Static clients serve host code, not the GUI.
 
 ## Independent views and ownership
 

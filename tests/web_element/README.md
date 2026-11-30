@@ -27,8 +27,8 @@ lifecycle must invoke no host close/invalidate/cancel or operation. The one real
 button click is counted separately. Reentrant presentation is checked after its
 coalesced microtask, including an ABA reconnect with the same provider.
 
-These checks do not claim new native SDK operation coverage. The real Static and
-Dynamic SDK/native browser journeys remain in [web_configurator](../web_configurator/README.md).
+These checks do not claim new native SDK operation coverage. The real Dynamic
+SDK/native browser journeys remain in [web_configurator](../web_configurator/README.md).
 Receipts preserve actual browser/version/counts, source and installed-package
 hashes, tool identities and before/after equality. Unexpected browser warnings
 and page errors fail the suite.
@@ -40,7 +40,7 @@ CSS loading and real `::part` styling in Chromium. Shadow replacement and
 reconnection must preserve host-owned slot content without extra operations.
 An optional Watchlist fixture checks the standalone view's exact U64 text,
 explicit owner clock, pending-state controls, Stop and retired row buttons.
-This fixture tests presentation only; actual Static and Dynamic ReadMany
+This fixture tests presentation only; actual Dynamic ReadMany
 execution belongs to the native provider suite.
 
 The Batch presentation fixture covers ordered mixed items, explicit permission,

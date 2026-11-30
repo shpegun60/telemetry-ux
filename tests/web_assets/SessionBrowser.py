@@ -29,7 +29,7 @@ def main():
     server = module.create_server(args.device, args.public_root, output / 'peer')
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    report = dict(passed=False, hardware=False, checks=0, static=False, dynamic=False,
+    report = dict(passed=False, hardware=False, checks=0, dynamic=False,
                   errors=[], warnings=[], modes={})
 
     def check(condition, message):
@@ -58,7 +58,7 @@ def main():
             browser = playwright.chromium.launch()
             report['browser'] = dict(name='Chromium', version=browser.version)
             try:
-                for mode in ('static', 'dynamic'):
+                for mode in ('dynamic',):
                     lease_idle()
                     server.peer.line('reset')
                     start = report['checks']
@@ -69,7 +69,6 @@ def main():
                     requests = []
                     page.on('request', lambda request: requests.append(urlsplit(request.url).path))
                     page.goto('http://127.0.0.1:' + str(server.server_port))
-                    page.locator('#mode').select_option(mode)
                     page.locator('#connect').click()
                     expect(page.locator('#connection-status')).to_have_text('ready')
                     left, right = page.locator('#left'), page.locator('#right')

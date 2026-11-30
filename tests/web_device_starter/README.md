@@ -15,9 +15,8 @@ Command, Service, lost acknowledgement, uncertainty, explicit reconnect, no repl
 ReadMany Watchlist, a four-item mixed Batch, stale-value suppression and terminal close.
 With `--exported`, the runner verifies and relocates `www/`, then serves only those
 runtime files. It checks missing browser assets and keeps the copied bundle immutable.
-The default Dynamic preparation needs no generated modules, and forcing unavailable
-Static mode must fail before any bootstrap, socket or fallback. Static is exercised as well when the
-prepared application contains generated files. It records browser diagnostics,
+Preparation needs no generated modules, and the page offers one client, the
+Dynamic Session. It records browser diagnostics,
 source/executable hashes and screenshots in `summary.json` and sibling files.
 Native process exit and stderr are checked after shutdown, including sanitized builds.
 

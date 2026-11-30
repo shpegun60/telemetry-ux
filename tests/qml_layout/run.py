@@ -94,7 +94,7 @@ def main():
         search_binary = output / 'build' / ('telemetry_qml_search_providers.exe' if os.name == 'nt' else 'telemetry_qml_search_providers')
         search_text = run('search-providers', [search_binary])
         search_match = re.search(r'QML search native-provider checks=(\d+) warnings=0', search_text)
-        if not search_match or int(search_match[1]) < 29:
+        if not search_match or int(search_match[1]) < 18:
             raise RuntimeError('missing native-provider search contract')
         report['search_providers'] = dict(checks=int(search_match[1]), executable_sha256=digest(search_binary))
         bulk_binary = output / 'build' / ('telemetry_qml_bulk_selection.exe' if os.name == 'nt' else 'telemetry_qml_bulk_selection')

@@ -2,7 +2,7 @@
 
 The own-device starter can prepare a self-contained browser tree and an optional
 C++17 Flash asset table in the same command that builds its small native Model.
-Dynamic mode needs no generated SDK. The browser keeps the existing Session,
+It needs no generated SDK: the page discovers the device. The browser keeps the existing Session,
 Configurator, Watchlist and Batch; there is no second page implementation or FIFO.
 
 ## Create, prepare and try it
@@ -61,16 +61,10 @@ Edit and Apply + readback. The native Model normalizes `periodMs` from 1 to 10;
 only the separate readback publishes the applied value. Commands, Services and
 polling use the same connection. Disconnect/reconnect never replay a mutation.
 
-## Static is an explicit option
+## One client
 
-Add `--codegen-python /path/to/python-with-telemetry-codegen-core` to prepare
-Static alongside Dynamic mode. Preparation creates one small
-`static-context.js` module for the selected build. With Static enabled it loads
-the generated SDK and structural metadata. Without Static it has no generated
-module imports and reports an explicit error if Static is selected by application
-code. There is no fallback from an unavailable or mismatching Static SDK to Dynamic.
-
-Both modes use the same maintained `DeviceApp.js` and view. Application files,
+The page has one client, the Dynamic Session; there is no Static mode to prepare.
+It uses the maintained `DeviceApp.js` and view. Application files,
 including the local favicon, are explicitly exported. The existing exporter
 keeps its local-reference checks; conditional missing imports and inline asset
 URLs are not silently ignored.

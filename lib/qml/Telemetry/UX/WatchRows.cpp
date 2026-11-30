@@ -59,7 +59,6 @@ QVector<WatchRows::Step> WatchRows::steps(const QString& path)
 	const int n = static_cast<int>(path.size());
 	int start = 0;
 	int i = 0;
-	bool slashed = false;
 	while (i < n) {
 		const QChar c = path.at(i);
 		if (c == QLatin1Char('\\')) {
@@ -68,7 +67,6 @@ QVector<WatchRows::Step> WatchRows::steps(const QString& path)
 			// A group: the steps before a "/" (the one grammar).
 			if (i > start)
 				out.append({start, i, true});
-			slashed = true;
 			start = ++i;
 		} else if (c == QLatin1Char('.')) {
 			if (i > start)
@@ -82,20 +80,12 @@ QVector<WatchRows::Step> WatchRows::steps(const QString& path)
 				close = n - 1;
 			out.append({i, close + 1});
 			start = i = close + 1;
-		} else if (c == QLatin1Char(' ') && QStringView(path).mid(i).startsWith(QLatin1String(" / "))) {
-			if (i > start)
-				out.append({start, i});
-			start = i += 3;
 		} else {
 			++i;
 		}
 	}
 	if (start < n)
 		out.append({start, n});
-	// A path with no "/" (dotted, or the Static provider's): its first step
-	// is the group.
-	if (!slashed && out.size() > 1)
-		out.first().group = true;
 	return out;
 }
 
@@ -788,40 +778,11 @@ void WatchRows::walk(const Shape& shape, int node, QVector<int>& rows) const
 	}
 }
 
-bool WatchRows::migrateFolds(const Shape& shape)
-{
-	if (folded_.isEmpty())
-		return false;
-	// A node's path as a project saved it before the one grammar: no "/",
-	// the names joined by ".", unescaped ("device/Config" -> "device.Config").
-	QHash<QString, QString> older;
-	for (qsizetype i = 1; i < shape.nodes.size(); ++i) {
-		const auto& path = shape.nodes.at(i).path;
-		if (path_grammar::slashed(path))
-			older.insert(path_grammar::unescaped(QString(path).replace(QLatin1Char('/'), QLatin1Char('.'))), path);
-	}
-	bool changed = false;
-	for (const auto& saved : QStringList(folded_.cbegin(), folded_.cend())) {
-		const auto now = path_grammar::slashed(saved) ? QString{} : older.value(saved);
-		if (now.isEmpty())
-			continue;
-		folded_.remove(saved);
-		folded_.insert(now);
-		changed = true;
-	}
-	return changed;
-}
-
 void WatchRows::reset()
 {
 	const int before = count();
 	beginResetModel();
 	shape_ = build();
-	// A dotted fold of an older project names its node in the "/" form now.
-	if (tree_ && migrateFolds(shape_)) {
-		shape_ = build();
-		foldsMigrated_ = true;
-	}
 	identities_.clear();
 	identities_.reserve(shape_.rows.size());
 	for (const int node : std::as_const(shape_.rows))
@@ -833,8 +794,6 @@ void WatchRows::reset()
 		rowOfNode_[shape_.rows.at(row)] = static_cast<int>(row);
 	setCount(before);
 	pruneSelection();
-	if (std::exchange(foldsMigrated_, false))
-		Q_EMIT foldedChanged();
 }
 
 void WatchRows::refresh()
@@ -846,19 +805,11 @@ void WatchRows::refresh()
 	refreshing_ = true;
 	do {
 		again_ = false;
-		auto shape = build();
-		// A dotted fold of an older project names its node in the "/" form now.
-		if (tree_ && migrateFolds(shape)) {
-			shape = build();
-			foldsMigrated_ = true;
-		}
-		apply(std::move(shape));
+		apply(build());
 	} while (again_);
 	refreshing_ = false;
 	if (std::exchange(selectionMoved_, false))
 		Q_EMIT selectionChanged();
-	if (std::exchange(foldsMigrated_, false))
-		Q_EMIT foldedChanged();
 }
 
 namespace {

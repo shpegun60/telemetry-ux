@@ -141,40 +141,45 @@ struct Mirror {
 
 void steps()
 {
-	auto at = Rows::steps(QStringLiteral("device.Calib.Phase[2].Offset"));
+	auto at = Rows::steps(QStringLiteral("device/Calib.Phase[2].Offset"));
 	CHECK(at.size() == 5);
 	CHECK(at[2].start == 13 && at[2].end == 18);
 	CHECK(at[3].start == 18 && at[3].end == 21);
 	CHECK(at[4].start == 22 && at[4].end == 28);
-	at = Rows::steps(QStringLiteral("data.Samples[3]"));
+	at = Rows::steps(QStringLiteral("data/Samples[3]"));
 	CHECK(at.size() == 3 && at[2].start == 12 && at[2].end == 15);
+	// Only "/", "." and "[" separate steps: the older "Catalog / Name" label
+	// has no separator of its own, its "/" is a group's.
 	at = Rows::steps(QStringLiteral("Catalog / Name"));
-	CHECK(at.size() == 2 && at[0].end == 7 && at[1].start == 10);
+	CHECK(at.size() == 2 && at[0].group && !at[1].group);
+	// A dotted key of the older grammar has no group step.
+	at = Rows::steps(QStringLiteral("device.Calib.Gain"));
+	CHECK(at.size() == 3 && !at[0].group);
 	CHECK(Rows::steps(QStringLiteral("Field10")).size() == 1);
 	CHECK(Rows::steps(QString{}).isEmpty());
-	CHECK(Rows::steps(QStringLiteral("data.Samples[0 … 255]")).size() == 3);
+	CHECK(Rows::steps(QStringLiteral("data/Samples[0 … 255]")).size() == 3);
 
-	CHECK(Rows::pathLess(QStringLiteral("a.S[9]"), QStringLiteral("a.S[10]")));
-	CHECK(!Rows::pathLess(QStringLiteral("a.S[10]"), QStringLiteral("a.S[9]")));
-	CHECK(Rows::pathLess(QStringLiteral("a.S[09]"), QStringLiteral("a.S[10]")));
-	CHECK(Rows::pathLess(QStringLiteral("Device.a"), QStringLiteral("device.b")));
-	CHECK(Rows::pathLess(QStringLiteral("device.a"), QStringLiteral("device.ab")));
+	CHECK(Rows::pathLess(QStringLiteral("a/S[9]"), QStringLiteral("a/S[10]")));
+	CHECK(!Rows::pathLess(QStringLiteral("a/S[10]"), QStringLiteral("a/S[9]")));
+	CHECK(Rows::pathLess(QStringLiteral("a/S[09]"), QStringLiteral("a/S[10]")));
+	CHECK(Rows::pathLess(QStringLiteral("Device.a"), QStringLiteral("device/b")));
+	CHECK(Rows::pathLess(QStringLiteral("device/a"), QStringLiteral("device/ab")));
 	CHECK(!Rows::pathLess(QStringLiteral("x"), QStringLiteral("x")));
 }
 
 void listView()
 {
 	auto source = sourceModel();
-	add(*source, 0, QStringLiteral("device.Voltage"), key(3, 0), QStringLiteral("230"));
-	add(*source, 1, QStringLiteral("data.Samples[10]"), key(7, 11));
-	add(*source, 2, QStringLiteral("data.Samples[9]"), key(7, 10));
+	add(*source, 0, QStringLiteral("device/Voltage"), key(3, 0), QStringLiteral("230"));
+	add(*source, 1, QStringLiteral("data/Samples[10]"), key(7, 11));
+	add(*source, 2, QStringLiteral("data/Samples[9]"), key(7, 10));
 	source->item(0)->setData(7, LeafStart);
 	Rows rows;
 	QAbstractItemModelTester tester(&rows, QAbstractItemModelTester::FailureReportingMode::Fatal);
 	rows.setSource(source.get());
 	CHECK(rows.count() == 3);
-	CHECK(names(rows) == QStringList({QStringLiteral("device.Voltage"), QStringLiteral("data.Samples[10]"),
-	                                  QStringLiteral("data.Samples[9]")}));
+	CHECK(names(rows) == QStringList({QStringLiteral("device/Voltage"), QStringLiteral("data/Samples[10]"),
+	                                  QStringLiteral("data/Samples[9]")}));
 	for (int row = 0; row < 3; ++row) {
 		CHECK(role(rows, row, Rows::SourceRowRole).toInt() == row);
 		CHECK(role(rows, row, Rows::DepthRole).toInt() == 0);
@@ -196,14 +201,14 @@ void listView()
 	// The rows move into place, without a reset: a row being edited keeps
 	// its delegate.
 	CHECK(resets.isEmpty() && !moved.isEmpty());
-	CHECK(names(rows) == QStringList({QStringLiteral("data.Samples[9]"), QStringLiteral("data.Samples[10]"),
-	                                  QStringLiteral("device.Voltage")}));
+	CHECK(names(rows) == QStringList({QStringLiteral("data/Samples[9]"), QStringLiteral("data/Samples[10]"),
+	                                  QStringLiteral("device/Voltage")}));
 	CHECK(role(rows, 0, Rows::SourceRowRole).toInt() == 2);
 	// Added while sorted: in its place, without a reset.
 	QSignalSpy inserted(&rows, &QAbstractItemModel::rowsInserted);
-	add(*source, 3, QStringLiteral("data.Count"), key(6, 0));
+	add(*source, 3, QStringLiteral("data/Count"), key(6, 0));
 	CHECK(resets.isEmpty() && inserted.count() == 1);
-	CHECK(name(rows, 0) == QStringLiteral("data.Count"));
+	CHECK(name(rows, 0) == QStringLiteral("data/Count"));
 	// A value read: its row, nothing else.
 	QSignalSpy changed(&rows, &QAbstractItemModel::dataChanged);
 	source->item(0)->setData(QStringLiteral("231"), Text);
@@ -212,10 +217,10 @@ void listView()
 	CHECK(changed[0][2].value<QList<int>>() == QList<int>({Rows::TextRole}));
 	rows.setSorted(false);
 	// Back to the order added, by moves too.
-	CHECK(resets.isEmpty() && names(rows) == QStringList({QStringLiteral("device.Voltage"),
-	                                                      QStringLiteral("data.Samples[10]"),
-	                                                      QStringLiteral("data.Samples[9]"),
-	                                                      QStringLiteral("data.Count")}));
+	CHECK(resets.isEmpty() && names(rows) == QStringList({QStringLiteral("device/Voltage"),
+	                                                      QStringLiteral("data/Samples[10]"),
+	                                                      QStringLiteral("data/Samples[9]"),
+	                                                      QStringLiteral("data/Count")}));
 }
 
 // What a nested row belongs to, for a screen reader (WL-2c): its parent's
@@ -223,9 +228,9 @@ void listView()
 void parentLabels()
 {
 	auto source = sourceModel();
-	add(*source, 0, QStringLiteral("device.Calib.Phase[2].Offset"), key(1, 1));
-	add(*source, 1, QStringLiteral("data.M[3][2]"), key(2, 7));
-	add(*source, 2, QStringLiteral("device.Config.Gain"), key(3, 1));
+	add(*source, 0, QStringLiteral("device/Calib.Phase[2].Offset"), key(1, 1));
+	add(*source, 1, QStringLiteral("data/M[3][2]"), key(2, 7));
+	add(*source, 2, QStringLiteral("device/Config.Gain"), key(3, 1));
 	Rows rows;
 	rows.setTree(true);
 	rows.setSource(source.get());
@@ -235,12 +240,12 @@ void parentLabels()
 				return role(rows, row, Rows::ParentLabelRole).toString();
 		return QStringLiteral("?");
 	};
-	CHECK(labelOf("device.Calib.Phase[2].Offset") == QStringLiteral("Phase[2]"));
-	CHECK(labelOf("device.Calib.Phase[2]") == QStringLiteral("Phase"));
-	CHECK(labelOf("device.Calib.Phase") == QStringLiteral("Calib"));
-	CHECK(labelOf("data.M[3][2]") == QStringLiteral("M[3]"));
-	CHECK(labelOf("device.Config.Gain") == QStringLiteral("Config"));
-	CHECK(labelOf("device.Calib").isEmpty() && labelOf("device").isEmpty());
+	CHECK(labelOf("device/Calib.Phase[2].Offset") == QStringLiteral("Phase[2]"));
+	CHECK(labelOf("device/Calib.Phase[2]") == QStringLiteral("Phase"));
+	CHECK(labelOf("device/Calib.Phase") == QStringLiteral("Calib"));
+	CHECK(labelOf("data/M[3][2]") == QStringLiteral("M[3]"));
+	CHECK(labelOf("device/Config.Gain") == QStringLiteral("Config"));
+	CHECK(labelOf("device/Calib").isEmpty() && labelOf("device").isEmpty());
 	rows.setTree(false);
 	for (int row = 0; row < rows.count(); ++row)
 		CHECK(role(rows, row, Rows::ParentLabelRole).toString().isEmpty());
@@ -254,13 +259,13 @@ std::unique_ptr<QStandardItemModel> treeSource()
 {
 	auto source = sourceModel();
 	const QStringList configTypes{QStringLiteral("struct (3)"), QStringLiteral("f32")};
-	add(*source, 0, QStringLiteral("data.Samples[7]"), key(7, 8), QStringLiteral("498"),
+	add(*source, 0, QStringLiteral("data/Samples[7]"), key(7, 8), QStringLiteral("498"),
 	    {QStringLiteral("u16[64]"), QStringLiteral("u16")});
-	add(*source, 1, QStringLiteral("device.Config.Enabled"), key(5, 2), QStringLiteral("true"),
+	add(*source, 1, QStringLiteral("device/Config.Enabled"), key(5, 2), QStringLiteral("true"),
 	    {QStringLiteral("struct (3)"), QStringLiteral("bool")});
-	add(*source, 2, QStringLiteral("device.Voltage"), key(3, 0), QStringLiteral("230"), {QStringLiteral("u16")});
-	add(*source, 3, QStringLiteral("device.Config.Gain"), key(5, 1), QStringLiteral("1.5"), configTypes);
-	add(*source, 4, QStringLiteral("data.Samples[3]"), key(7, 4), QStringLiteral("512"),
+	add(*source, 2, QStringLiteral("device/Voltage"), key(3, 0), QStringLiteral("230"), {QStringLiteral("u16")});
+	add(*source, 3, QStringLiteral("device/Config.Gain"), key(5, 1), QStringLiteral("1.5"), configTypes);
+	add(*source, 4, QStringLiteral("data/Samples[3]"), key(7, 4), QStringLiteral("512"),
 	    {QStringLiteral("u16[64]"), QStringLiteral("u16")});
 	return source;
 }
@@ -273,11 +278,11 @@ void treeView()
 	rows.setSource(source.get());
 	rows.setTree(true);
 	// Descriptor order: by Field, then the value's place in it.
-	CHECK(names(rows) == QStringList({QStringLiteral("device"), QStringLiteral("device.Voltage"),
-	                                  QStringLiteral("device.Config"), QStringLiteral("device.Config.Gain"),
-	                                  QStringLiteral("device.Config.Enabled"), QStringLiteral("data"),
-	                                  QStringLiteral("data.Samples"), QStringLiteral("data.Samples[3]"),
-	                                  QStringLiteral("data.Samples[7]")}));
+	CHECK(names(rows) == QStringList({QStringLiteral("device"), QStringLiteral("device/Voltage"),
+	                                  QStringLiteral("device/Config"), QStringLiteral("device/Config.Gain"),
+	                                  QStringLiteral("device/Config.Enabled"), QStringLiteral("data"),
+	                                  QStringLiteral("data/Samples"), QStringLiteral("data/Samples[3]"),
+	                                  QStringLiteral("data/Samples[7]")}));
 	const QStringList kinds{QStringLiteral("group"), QStringLiteral("value"), QStringLiteral("struct"),
 	                        QStringLiteral("value"), QStringLiteral("value"), QStringLiteral("group"),
 	                        QStringLiteral("array"), QStringLiteral("value"), QStringLiteral("value")};
@@ -346,7 +351,7 @@ void treeView()
 	CHECK(rows.count() == 7);
 	CHECK(role(rows, 2, Rows::TextRole).toString() == QStringLiteral("{Gain 1.5, Enabled true}"));
 	CHECK(!role(rows, 2, Rows::ExpandedRole).toBool());
-	CHECK(rows.folded() == QStringList({QStringLiteral("device.Config")}));
+	CHECK(rows.folded() == QStringList({QStringLiteral("device/Config")}));
 	CHECK(rows.setExpanded(3, false));
 	CHECK(role(rows, 3, Rows::TextRole).toString().isEmpty());  // a group gives its count instead
 	CHECK(rows.count() == 4);
@@ -365,13 +370,13 @@ void treeView()
 	// Added under a folded node: the node opens, only the new rows come in.
 	inserted.clear();
 	removed.clear();
-	add(*source, 5, QStringLiteral("device.Config.Mode"), key(5, 3), QStringLiteral("High"),
+	add(*source, 5, QStringLiteral("device/Config.Mode"), key(5, 3), QStringLiteral("High"),
 	    {QStringLiteral("struct (3)"), QStringLiteral("enum High, Low")});
 	CHECK(resets.isEmpty() && removed.isEmpty());
 	CHECK(rows.folded() == QStringList({QStringLiteral("data")}));
-	CHECK(names(rows) == QStringList({QStringLiteral("device"), QStringLiteral("device.Voltage"),
-	                                  QStringLiteral("device.Config"), QStringLiteral("device.Config.Gain"),
-	                                  QStringLiteral("device.Config.Enabled"), QStringLiteral("device.Config.Mode"),
+	CHECK(names(rows) == QStringList({QStringLiteral("device"), QStringLiteral("device/Voltage"),
+	                                  QStringLiteral("device/Config"), QStringLiteral("device/Config.Gain"),
+	                                  QStringLiteral("device/Config.Enabled"), QStringLiteral("device/Config.Mode"),
 	                                  QStringLiteral("data")}));
 	CHECK(inserted.count() == 1 && inserted[0][1].toInt() == 3 && inserted[0][2].toInt() == 5);
 
@@ -381,41 +386,41 @@ void treeView()
 	source->removeRows(2, 1);  // Gain (now source row 2)
 	source->removeRows(3, 1);  // Mode (now source row 3)
 	CHECK(resets.isEmpty());
-	CHECK(names(rows) == QStringList({QStringLiteral("device"), QStringLiteral("device.Voltage"),
+	CHECK(names(rows) == QStringList({QStringLiteral("device"), QStringLiteral("device/Voltage"),
 	                                  QStringLiteral("data")}));
 	CHECK(role(rows, 0, Rows::LeavesRole).toInt() == 1);
 	// The fold of a node that went stays for when it comes back.
-	rows.setFolded({QStringLiteral("device.Config")});
-	add(*source, 0, QStringLiteral("device.Config.Gain"), key(5, 1), QStringLiteral("1"), configTypesFor());
+	rows.setFolded({QStringLiteral("device/Config")});
+	add(*source, 0, QStringLiteral("device/Config.Gain"), key(5, 1), QStringLiteral("1"), configTypesFor());
 	CHECK(rows.folded().isEmpty());  // added: shown
 	rows.collapseAll();
 	CHECK(names(rows) == QStringList({QStringLiteral("device"), QStringLiteral("data")}));
-	CHECK(rows.revealPath(QStringLiteral("device.Config.Gain")) == 3);
-	CHECK(rows.folded() == QStringList({QStringLiteral("data"), QStringLiteral("data.Samples")}));
+	CHECK(rows.revealPath(QStringLiteral("device/Config.Gain")) == 3);
+	CHECK(rows.folded() == QStringList({QStringLiteral("data"), QStringLiteral("data/Samples")}));
 	CHECK(rows.reveal(3) == 6);  // data.Samples[3], source row 3
 	CHECK(rows.folded().isEmpty());
 	rows.collapseAll();
 	rows.expandAll();
 	CHECK(rows.count() == 8);
-	CHECK(rows.revealPath(QStringLiteral("nothing.here")) == -1);
+	CHECK(rows.revealPath(QStringLiteral("nothing/here")) == -1);
 	CHECK(rows.reveal(99) == -1);
 }
 
-// The Static provider's names and no watch keys: order as added.
-void staticNames()
+// Paths and no watch keys: order as added.
+void unkeyedNames()
 {
 	auto source = sourceModel(false);
-	add(*source, 0, QStringLiteral("measure / Voltage"), 0);
-	add(*source, 1, QStringLiteral("config / Gain"), 0);
-	add(*source, 2, QStringLiteral("measure / Current"), 0);
+	add(*source, 0, QStringLiteral("measure/Voltage"), 0);
+	add(*source, 1, QStringLiteral("config/Gain"), 0);
+	add(*source, 2, QStringLiteral("measure/Current"), 0);
 	Rows rows;
 	QAbstractItemModelTester tester(&rows, QAbstractItemModelTester::FailureReportingMode::Fatal);
 	rows.setTree(true);
 	rows.setSource(source.get());
-	CHECK(names(rows) == QStringList({QStringLiteral("measure"), QStringLiteral("measure / Voltage"),
-	                                  QStringLiteral("measure / Current"), QStringLiteral("config"),
-	                                  QStringLiteral("config / Gain")}));
-	CHECK(role(rows, 1, Rows::LeafStartRole).toInt() == 10);
+	CHECK(names(rows) == QStringList({QStringLiteral("measure"), QStringLiteral("measure/Voltage"),
+	                                  QStringLiteral("measure/Current"), QStringLiteral("config"),
+	                                  QStringLiteral("config/Gain")}));
+	CHECK(role(rows, 1, Rows::LeafStartRole).toInt() == 8);
 	CHECK(!role(rows, 1, Rows::NestedRole).toBool());
 	QSignalSpy resets(&rows, &QAbstractItemModel::modelReset);
 	QSignalSpy removed(&rows, &QAbstractItemModel::rowsRemoved);
@@ -423,17 +428,17 @@ void staticNames()
 	// The value and its group, in one removal.
 	CHECK(resets.isEmpty() && removed.count() == 1);
 	CHECK(removed[0][1].toInt() == 3 && removed[0][2].toInt() == 4);
-	CHECK(names(rows) == QStringList({QStringLiteral("measure"), QStringLiteral("measure / Voltage"),
-	                                  QStringLiteral("measure / Current")}));
+	CHECK(names(rows) == QStringList({QStringLiteral("measure"), QStringLiteral("measure/Voltage"),
+	                                  QStringLiteral("measure/Current")}));
 	// A group's place follows its first value: removing it moves the group,
 	// row by row, never resetting.
-	add(*source, 1, QStringLiteral("config / Gain"), 0);
+	add(*source, 1, QStringLiteral("config/Gain"), 0);
 	CHECK(names(rows).at(3) == QStringLiteral("config"));
 	QSignalSpy moved(&rows, &QAbstractItemModel::rowsMoved);
-	source->removeRows(0, 1);  // measure / Voltage
+	source->removeRows(0, 1);  // measure/Voltage
 	CHECK(resets.isEmpty() && moved.count() == 1);
-	CHECK(names(rows) == QStringList({QStringLiteral("config"), QStringLiteral("config / Gain"),
-	                                  QStringLiteral("measure"), QStringLiteral("measure / Current")}));
+	CHECK(names(rows) == QStringList({QStringLiteral("config"), QStringLiteral("config/Gain"),
+	                                  QStringLiteral("measure"), QStringLiteral("measure/Current")}));
 	{
 		Rows fresh;
 		fresh.setTree(true);
@@ -459,10 +464,10 @@ QList<int> ints(const QVariantList& list)
 void selection()
 {
 	auto source = sourceModel();
-	add(*source, 0, QStringLiteral("device.Voltage"), key(1, 0), QStringLiteral("230"));
-	add(*source, 1, QStringLiteral("device.Config.Gain"), key(2, 1), QStringLiteral("1.5"));
-	add(*source, 2, QStringLiteral("device.Config.Enabled"), key(2, 2), QStringLiteral("true"));
-	add(*source, 3, QStringLiteral("data.Count"), key(3, 0), QStringLiteral("7"));
+	add(*source, 0, QStringLiteral("device/Voltage"), key(1, 0), QStringLiteral("230"));
+	add(*source, 1, QStringLiteral("device/Config.Gain"), key(2, 1), QStringLiteral("1.5"));
+	add(*source, 2, QStringLiteral("device/Config.Enabled"), key(2, 2), QStringLiteral("true"));
+	add(*source, 3, QStringLiteral("data/Count"), key(3, 0), QStringLiteral("7"));
 	Rows rows;
 	QAbstractItemModelTester tester(&rows, QAbstractItemModelTester::FailureReportingMode::Fatal);
 	rows.setSource(source.get());
@@ -488,35 +493,35 @@ void selection()
 	rows.selectRange(2, true);
 	CHECK(ints(rows.selectedRows()) == QList<int>({0, 1, 2, 3}));
 	CHECK(rows.selectedLines(true) ==
-	      QStringLiteral("device.Voltage\ndevice.Config.Gain\ndevice.Config.Enabled\ndata.Count"));
+	      QStringLiteral("device/Voltage\ndevice/Config.Gain\ndevice/Config.Enabled\ndata/Count"));
 	rows.clearSelection();
 	CHECK(rows.selectedCount() == 0 && rows.selectedSourceRows().isEmpty());
 	// A reading moves nothing; a row added before keeps the selection on its row.
 	rows.select(2);
 	source->item(2)->setData(QStringLiteral("false"), Text);
-	add(*source, 0, QStringLiteral("data.First"), key(4, 0));
-	CHECK(ints(rows.selectedRows()) == QList<int>({3}) && name(rows, 3) == QStringLiteral("device.Config.Enabled"));
+	add(*source, 0, QStringLiteral("data/First"), key(4, 0));
+	CHECK(ints(rows.selectedRows()) == QList<int>({3}) && name(rows, 3) == QStringLiteral("device/Config.Enabled"));
 	// The row removed leaves the selection.
 	changed.clear();
 	source->removeRow(3);
 	CHECK(rows.selectedCount() == 0 && changed.count() == 1);
-	add(*source, 3, QStringLiteral("device.Config.Enabled"), key(2, 2), QStringLiteral("true"));
+	add(*source, 3, QStringLiteral("device/Config.Enabled"), key(2, 2), QStringLiteral("true"));
 	// In the tree a node is every value under it, each once, in the order shown.
 	rows.setTree(true);
-	CHECK(names(rows) == QStringList({QStringLiteral("device"), QStringLiteral("device.Voltage"),
-	                                  QStringLiteral("device.Config"), QStringLiteral("device.Config.Gain"),
-	                                  QStringLiteral("device.Config.Enabled"), QStringLiteral("data"),
-	                                  QStringLiteral("data.Count"), QStringLiteral("data.First")}));
+	CHECK(names(rows) == QStringList({QStringLiteral("device"), QStringLiteral("device/Voltage"),
+	                                  QStringLiteral("device/Config"), QStringLiteral("device/Config.Gain"),
+	                                  QStringLiteral("device/Config.Enabled"), QStringLiteral("data"),
+	                                  QStringLiteral("data/Count"), QStringLiteral("data/First")}));
 	rows.select(2);             // device.Config
 	rows.select(3, true);       // and its Gain: still once
 	rows.select(6, true);       // data.Count
 	CHECK(ints(rows.selectedSourceRows()) == QList<int>({2, 3, 4}));
 	CHECK(rows.selectedLines(false) ==
-	      QStringLiteral("device.Config.Gain = 1.5\ndevice.Config.Enabled = true\ndata.Count = 7"));
+	      QStringLiteral("device/Config.Gain = 1.5\ndevice/Config.Enabled = true\ndata/Count = 7"));
 	// A fold hides what it covers: those rows leave; folding everything
 	// selected away selects the node folded.
 	rows.setExpanded(2, false);
-	CHECK(ints(rows.selectedRows()) == QList<int>({2, 4}) && name(rows, 4) == QStringLiteral("data.Count"));
+	CHECK(ints(rows.selectedRows()) == QList<int>({2, 4}) && name(rows, 4) == QStringLiteral("data/Count"));
 	rows.select(4);  // device.Config folded: row 3 is data, row 4 its Count
 	rows.setExpanded(3, false);
 	CHECK(ints(rows.selectedRows()) == QList<int>({3}) && name(rows, 3) == QStringLiteral("data"));
@@ -526,22 +531,22 @@ void selection()
 	// nodes above them opened.
 	rows.select(2);  // device.Config
 	rows.setTree(false);
-	CHECK(rows.selectedLines(true) == QStringLiteral("device.Config.Gain\ndevice.Config.Enabled"));
+	CHECK(rows.selectedLines(true) == QStringLiteral("device/Config.Gain\ndevice/Config.Enabled"));
 	rows.setTree(true);
 	rows.setExpanded(2, false);  // device.Config folded: its values leave
-	CHECK(rows.selectedCount() == 1 && name(rows, 2) == QStringLiteral("device.Config") && rows.isSelected(2));
+	CHECK(rows.selectedCount() == 1 && name(rows, 2) == QStringLiteral("device/Config") && rows.isSelected(2));
 	rows.setTree(false);
 	rows.selectRange(0);   // no anchor in the list: data.First alone
 	rows.select(3, true);  // and device.Config.Enabled
 	rows.setTree(true);    // device.Config opened again to show it
 	CHECK(rows.folded().isEmpty() &&
-	      rows.selectedLines(true) == QStringLiteral("device.Config.Enabled\ndata.First"));
+	      rows.selectedLines(true) == QStringLiteral("device/Config.Enabled\ndata/First"));
 	// Folding everything over what is selected selects the nodes folded,
 	// whichever way the fold comes (here a project's folds).
 	rows.select(3);  // device.Config.Gain
 	rows.select(7, true);  // data.First
-	rows.setFolded({QStringLiteral("device.Config"), QStringLiteral("data")});
-	CHECK(rows.selectedLines(true) == QStringLiteral("device.Config.Gain\ndevice.Config.Enabled\ndata.Count\ndata.First"));
+	rows.setFolded({QStringLiteral("device/Config"), QStringLiteral("data")});
+	CHECK(rows.selectedLines(true) == QStringLiteral("device/Config.Gain\ndevice/Config.Enabled\ndata/Count\ndata/First"));
 	CHECK(rows.selectedCount() == 2);
 	rows.expandAll();
 	// A selection of every value kept to the list and back keeps the folds
@@ -569,7 +574,7 @@ void heldChanges()
 		for (const bool held : {false, true}) {
 			auto source = sourceModel();
 			for (int at = 0; at < 1024; ++at)
-				add(*source, at, QStringLiteral("g%1.F%2.V%3").arg(at % 8).arg(at / 64).arg(at), key(at / 64 + 1, at),
+				add(*source, at, QStringLiteral("g%1/F%2.V%3").arg(at % 8).arg(at / 64).arg(at), key(at / 64 + 1, at),
 				    QString::number(at));
 			Rows rows;
 			rows.setTree(tree);
@@ -618,15 +623,15 @@ void heldChanges()
 	// are rebuilt at the end, not only told.
 	{
 		auto source = sourceModel();
-		add(*source, 0, QStringLiteral("a.X"), key(1, 0));
-		add(*source, 1, QStringLiteral("b.Y"), key(2, 0));
+		add(*source, 0, QStringLiteral("a/X"), key(1, 0));
+		add(*source, 1, QStringLiteral("b/Y"), key(2, 0));
 		Rows rows;
 		rows.setTree(true);
 		rows.setSource(source.get());
 		rows.select(1);  // a.X
 		{
 			Rows::Changes hold{rows};
-			source->item(0)->setData(QStringLiteral("c.X"), Name);
+			source->item(0)->setData(QStringLiteral("c/X"), Name);
 			CHECK(rows.selectedRows().isEmpty() && rows.sourceRows(0).isEmpty());  // held: answers nothing
 		}
 		Rows fresh;
@@ -636,8 +641,8 @@ void heldChanges()
 	}
 	// Nested pairs: the rows follow at the outer end only.
 	auto source = sourceModel();
-	add(*source, 0, QStringLiteral("a.X"), key(1, 0));
-	add(*source, 1, QStringLiteral("a.Y"), key(2, 0));
+	add(*source, 0, QStringLiteral("a/X"), key(1, 0));
+	add(*source, 1, QStringLiteral("a/Y"), key(2, 0));
 	Rows rows;
 	rows.setSource(source.get());
 	rows.beginChanges();
@@ -646,7 +651,7 @@ void heldChanges()
 	rows.endChanges();
 	CHECK(rows.count() == 2);
 	rows.endChanges();
-	CHECK(rows.count() == 1 && name(rows, 0) == QStringLiteral("a.Y"));
+	CHECK(rows.count() == 1 && name(rows, 0) == QStringLiteral("a/Y"));
 }
 
 // Any sequence of adds, removals, reads, folds and switches leaves the rows
@@ -657,13 +662,13 @@ void randomSequences()
 	QList<quint64> keys;
 	for (quint32 field = 1; field <= 4; ++field) {
 		// Interleaved: a group's place moves with what it holds.
-		paths << QStringLiteral("g%1.Whole%2").arg(field % 2).arg(field);
+		paths << QStringLiteral("g%1/Whole%2").arg(field % 2).arg(field);
 		keys << key(field, 0);
 	}
 	for (quint32 leaf = 1; leaf <= 6; ++leaf) {
-		paths << QStringLiteral("g1.Table.Row[%1].Value").arg(leaf);
+		paths << QStringLiteral("g1/Table.Row[%1].Value").arg(leaf);
 		keys << key(9, leaf);
-		paths << QStringLiteral("g2.Config.M%1").arg(leaf);
+		paths << QStringLiteral("g2/Config.M%1").arg(leaf);
 		keys << key(11, leaf);
 	}
 	const auto seed = static_cast<quint32>(QDateTime::currentMSecsSinceEpoch());
@@ -767,7 +772,7 @@ int main(int argc, char** argv)
 	listView();
 	treeView();
 	parentLabels();
-	staticNames();
+	unkeyedNames();
 	selection();
 	heldChanges();
 	randomSequences();

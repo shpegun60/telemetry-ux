@@ -89,17 +89,14 @@ struct Device {
 	}
 };
 inline Device device;
-inline constexpr telemetry::FieldTable deviceFields{
-    telemetry::field<&Device::read, &Device::write>("Config", device),
-    telemetry::field<&Device::readTable>("Table", device)};
-inline constexpr telemetry::CommandTable controlCommands{
-    telemetry::command<&Device::reset>("Reset", device),
-    telemetry::command<&Device::setEnabled>("SetEnabled", device)};
-inline constexpr telemetry::ServiceTable controlServices{telemetry::service<&Device::scale>("Scale", device)};
-inline constexpr telemetry::FieldCatalogTable fields{telemetry::group("device", deviceFields)};
-inline constexpr telemetry::CommandCatalogTable commands{telemetry::group("control", controlCommands)};
-inline constexpr telemetry::ServiceCatalogTable services{telemetry::group("control", controlServices)};
-inline constexpr telemetry::Model model{fields, commands, services};
+inline constexpr telemetry::Model model{
+    telemetry::group("device",
+        telemetry::field<&Device::read, &Device::write>("Config", device),
+        telemetry::field<&Device::readTable>("Table", device)),
+    telemetry::group("control",
+        telemetry::command<&Device::reset>("Reset", device),
+        telemetry::command<&Device::setEnabled>("SetEnabled", device),
+        telemetry::service<&Device::scale>("Scale", device))};
 inline constexpr telemetry::descriptor::Descriptor descriptor{model};
 inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();
 } // namespace demo

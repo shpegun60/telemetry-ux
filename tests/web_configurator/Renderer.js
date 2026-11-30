@@ -24,7 +24,7 @@ export async function runRendererChecks()
 		call : false
 	});
 	let state = Object.freeze({
-		mode : 'static',
+		mode : 'dynamic',
 		current : true,
 		session : 91,
 		endpoints,

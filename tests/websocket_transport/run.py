@@ -48,7 +48,6 @@ def main():
     parser.add_argument('--build-dir', type=Path, required=True)
     parser.add_argument('--sdk-prefix', type=Path, required=True)
     parser.add_argument('--sdk-package', type=Path, required=True)
-    parser.add_argument('--codegen-python', required=True)
     parser.add_argument('--browser-python', required=True)
     parser.add_argument('--node', required=True)
     parser.add_argument('--tsc', type=Path, required=True)
@@ -118,7 +117,7 @@ def main():
 
     try:
         tools = {name: tool(getattr(args, name)) for name in
-                 ('node', 'codegen_python', 'browser_python', 'cxx', 'cmake', 'ninja')}
+                 ('node', 'browser_python', 'cxx', 'cmake', 'ninja')}
         report['tools'] = {name: dict(path=str(path), sha256=digest(path)) for name, path in tools.items()}
         environment['PATH'] = os.pathsep.join((str(tools['node'].parent), str(tools['cxx'].parent),
                                              environment.get('PATH', '')))
@@ -176,32 +175,9 @@ def main():
             check(any(Path(item['path']).name == 'libtelemetry_encoded_server.a'
                       for item in report['archive_instrumentation']), 'Instrumented native server archive missing')
         run('native-descriptor', [device, '--descriptor', output / 'descriptor.bin'])
-        codegen_script = '''import hashlib,json
-from importlib.metadata import distribution
-import tools.telemetry_codegen as c
-result=dict(version=c.__version__,path=c.__file__,distributions={})
-for name in ('telemetry-codegen-core','telemetry-ux-codegen'):
-    dist=distribution(name)
-    files={str(p):hashlib.sha256(dist.locate_file(p).read_bytes()).hexdigest()
-        for p in dist.files if dist.locate_file(p).is_file() and str(p).endswith(('.py','.js','.ts','.json','.in','.txt','METADATA','entry_points.txt'))}
-    result['distributions'][name]=dict(version=dist.version,files_sha256=files)
-print(json.dumps(result))
-'''
-        run('installed-codegen-identity', [tools['codegen_python'], '-c', codegen_script])
-        codegen_identity = json.loads((output / 'installed-codegen-identity.log').read_text())
-        check(codegen_identity['version'] == '0.1.0' and
-              'site-packages' in Path(codegen_identity['path']).parts,
-              'Generation must use the installed matching SDK core distribution')
-        check(all(row['version'] == '0.1.0' for row in codegen_identity['distributions'].values()),
-              'Both installed generator distributions must have the matching development version')
-        report['codegen'] = codegen_identity
         public = output / 'public'
         public.mkdir()
         (public / 'package.json').write_text('{"private":true,"type":"module"}\n', encoding='utf8')
-        run('generate-static-sdk', [tools['codegen_python'], '-m', 'tools.telemetry_codegen',
-            'generate', output / 'descriptor.bin', '--targets', 'js', '--structural-metadata',
-            '--ux-starter', 'web',
-            '--namespace', 'web_demo_api', '--output', public / 'generated'])
         dist = output / 'dist'
         dist.mkdir()
         packed = json.loads(run('pack-ux', [tools['node'], npm, 'pack', '--json',
@@ -239,23 +215,18 @@ print(json.dumps(result))
             ROOT / 'tests/web_configurator/Browser.py', '--device', device,
             '--public-root', public, '--data-dir', output / 'http-browser'])
         http = json.loads((output / 'http-browser/summary.json').read_text(encoding='utf8'))
-        check(http.get('passed') and http.get('static') and http.get('dynamic'),
-              'Both unchanged HTTP browser journeys must pass')
+        check(http.get('passed') and http.get('dynamic'),
+              'The unchanged HTTP browser journey must pass')
         report['http_browser'] = http
         run('browser-websocket-native-model', [tools['browser_python'], '-B', HERE / 'browser.py',
             '--device', device, '--public-root', public, '--data-dir', output / 'ws-browser'])
         browser = json.loads((output / 'ws-browser/summary.json').read_text(encoding='utf8'))
-        check(browser.get('passed') and browser.get('static') and browser.get('dynamic') and
-              browser.get('checks', 0) >= 88 and
-              all(browser.get('batches', {}).get(mode, {}).get('websocket_requests') == 1 and
-                  browser['batches'][mode].get('native_exchanges') == 1 and
-                  len(browser['batches'][mode].get('statuses', [])) == 4
-                  for mode in ('static', 'dynamic')),
-              'Both installed WebSocket browser journeys and real mixed Batch must pass')
+        batch = browser.get('batches', {}).get('dynamic', {})
+        check(browser.get('passed') and browser.get('dynamic') and
+              browser.get('checks', 0) >= 52 and batch.get('websocket_requests') == 1 and
+              batch.get('native_exchanges') == 1 and len(batch.get('statuses', [])) == 4,
+              'The installed WebSocket browser journey and real mixed Batch must pass')
         report['browser'] = browser
-        run('installed-codegen-identity-after', [tools['codegen_python'], '-c', codegen_script])
-        report['codegen_after'] = json.loads((output/'installed-codegen-identity-after.log').read_text())
-        check(report['codegen'] == report['codegen_after'], 'Installed generator changed')
         check(all(digest(Path(item['path'])) == item['sha256'] for item in report['tools'].values()),
               'Tool executable changed during qualification')
         report['source_sha256_after'] = sources()

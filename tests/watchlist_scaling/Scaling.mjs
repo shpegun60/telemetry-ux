@@ -3,10 +3,8 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {readFile} from 'node:fs/promises';
-import {connectStatic, connectDynamic, EncodedBackend} from 'telemetry-sdk';
+import {connectDynamic, EncodedBackend} from 'telemetry-sdk';
 import {createSessionProvider} from 'telemetry-ux/web';
-import * as sdk from './generated/js/device.js';
-import {structuralMetadata} from './generated/js/device.metadata.js';
 import {publication, waitForPublication, finishDriver} from './Publication.mjs';
 
 const [executable] = process.argv.slice(2);
@@ -26,7 +24,8 @@ const flush = async () => {
 };
 const results = [];
 
-for (const mode of ['static', 'dynamic']) {
+{
+	const mode = 'dynamic';
 	const child = spawn(executable, [], {stdio : [ 'pipe', 'pipe', 'pipe' ]});
 	let waiter, errors = '', active = 0, peak = 0, sessionId = 16;
 	let manyCount = 0, holdMany = 0, failMany = 0, release, capabilityLimits;
@@ -134,11 +133,7 @@ for (const mode of ['static', 'dynamic']) {
 		}
 	};
 	const clock = {now : () => 0, setTimeout : () => undefined, clearTimeout() {}};
-	const session =
-	    mode === 'static'
-	        ? await connectStatic(
-	              {sdk, metadata : structuralMetadata, transport : profile, clock, maxPending : 3})
-	        : await connectDynamic({transport : profile, clock, maxPending : 3});
+	const session = await connectDynamic({transport : profile, clock, maxPending : 3});
 	const watch = createSessionProvider({session});
 	const peer = createSessionProvider(
 	    {session, endpoint : {category : 'command', catalog : 'control', name : 'Accepted'}});

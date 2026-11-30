@@ -1,7 +1,7 @@
 # Compatibility qualification
 
 `workflows/ci.yml` runs the current UX consumers against the same immutable SDK
-commit recorded in `release-pair.json`. The four SDK defaults must match that
+commit recorded in `release-pair.json`. The three SDK defaults must match that
 canonical pair; the identity check rejects drift between them. These are current
 consumer checks, not a claim that new UX APIs work with an older SDK. There is
 one implementation of each consumer suite.
@@ -10,17 +10,17 @@ An explicit full SDK/UX pair supplied through `workflow_call` overrides the
 normal SDK default for that run. The separately pinned `setup-apt` action is a
 CI helper, not the SDK library installed by the consumers.
 
-`workflows/release-pair.yml` calls those same six jobs with the SDK commit in
+`workflows/release-pair.yml` calls those same four jobs with the SDK commit in
 `release-pair.json` and the exact UX PR head (or pushed main commit). This covers
-Inspector, generated/static QML, browser providers/WebSocket, Python codegen on
-Windows/Linux, and the independently installed pure Qt view. The aggregate
+Inspector, the Dynamic QML Configurator, browser providers/WebSocket and the
+independently installed pure Qt view. The aggregate
 **Exact SDK + UX integration** fails if any job fails, is cancelled or is skipped.
 
 The `exact-release-pair` artifact records the selected inputs, not a success
 claim. The aggregate check supplies the result; each consumer retains its own
 actual command logs, installed package identities and qualification receipts.
 
-Update `sdkRevision` and all four `ci.yml` SDK defaults together after reviewing
+Update `sdkRevision` and all three `ci.yml` SDK defaults together after reviewing
 and testing a new joint delivery. A moving SDK `main` is never silently
 substituted for a recorded commit. A successful old
 compatibility profile alone does not qualify the selected release pair. Add the

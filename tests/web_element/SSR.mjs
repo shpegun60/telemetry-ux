@@ -12,7 +12,7 @@ assert.equal(typeof api.mountCommandPanel, 'function');
 assert.equal(typeof api.mountServicePanel, 'function');
 assert.equal(typeof api.mountWatchlist, 'function');
 assert.equal(typeof api.mountBatchEditor, 'function');
-assert.equal(typeof api.createStaticProvider, 'function');
+assert.equal(typeof api.createStaticProvider, 'undefined');
 assert.equal(typeof api.createDynamicProvider, 'function');
 assert.throws(() => api.defineConfiguratorElement(), TypeError);
 assert.equal(typeof globalThis.HTMLElement, 'undefined');

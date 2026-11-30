@@ -40,12 +40,12 @@ def main():
             browser = playwright.chromium.launch()
             report['browser'] = dict(name='Chromium', version=browser.version)
             try:
-                for mode in ('static', 'dynamic'):
+                for mode in ('dynamic',):
                     start = report['checks']
                     page = browser.new_page(viewport={'width': 1400, 'height': 1000})
                     page.on('pageerror', lambda error: report['errors'].append(str(error)))
                     page.on('console', lambda msg: report['warnings'].append(msg.text) if msg.type in ('warning', 'error') else None)
-                    page.goto('http://127.0.0.1:' + str(server.server_port) + '/?mode=' + mode)
+                    page.goto('http://127.0.0.1:' + str(server.server_port) + '/')
                     expect(page.locator('body')).to_have_attribute('data-ready', 'true')
                     check(page.evaluate('scaling.invalidMounts') == [True] * 3, 'Invalid polling options reject before mounting DOM')
                     automatic = page.locator('#automatic')

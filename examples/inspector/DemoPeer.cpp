@@ -317,67 +317,87 @@ namespace inspector_qml {
 namespace {
 
 demo::Device device;
-constexpr telemetry::FieldTable measureFields{
-    telemetry::field<&demo::Device::voltage>("Voltage", device)};
-constexpr telemetry::FieldTable deviceFields{
+// The demo device as a group tree: measure, device (its Fields and the
+// Identity Service), data, and control with the Calibrate Command.
+constexpr auto measureGroup = telemetry::group(
+    "measure",
+    telemetry::field<&demo::Device::voltage>("Voltage", device));
+constexpr auto deviceGroup = telemetry::group(
+    "device",
     telemetry::field<&demo::Device::counter>("Counter", device),
     telemetry::field<&demo::Device::offset>("Offset", device),
-    telemetry::field<&demo::Device::mode>("Mode", device)};
-constexpr telemetry::FieldTable dataFields{
+    telemetry::field<&demo::Device::mode>("Mode", device),
+    telemetry::service<&demo::Device::identity>("Identity", device));
+constexpr auto dataGroup = telemetry::group(
+    "data",
     telemetry::field<&demo::Device::samples>("Samples", device),
     telemetry::field<&demo::Device::empty>("Empty", device),
-    telemetry::field<&demo::Device::nested>("Nested", device)};
-constexpr telemetry::FieldCatalogTable fields{telemetry::group("measure", measureFields),
-                                              telemetry::group("device", deviceFields),
-                                              telemetry::group("data", dataFields)};
-constexpr telemetry::CommandTable controlCommands{
-    telemetry::command<&demo::Device::calibrate>("Calibrate", device)};
-constexpr telemetry::CommandCatalogTable commands{telemetry::group("control", controlCommands)};
-constexpr telemetry::ServiceTable deviceServices{
-    telemetry::service<&demo::Device::identity>("Identity", device)};
-constexpr telemetry::ServiceCatalogTable services{telemetry::group("device", deviceServices)};
-constexpr telemetry::Model model{fields, commands, services};
+    telemetry::field<&demo::Device::nested>("Nested", device));
+constexpr auto controlGroup = telemetry::group(
+    "control",
+    telemetry::command<&demo::Device::calibrate>("Calibrate", device));
+constexpr telemetry::Model model{measureGroup, deviceGroup, dataGroup, controlGroup};
 constexpr telemetry::descriptor::Descriptor nativeDescriptor{model};
 constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<nativeDescriptor>();
 
 demo::WatchDevice watchDevice;
 #define WATCH_FIELD(method, name, I)                                                               \
 	telemetry::field<&demo::WatchDevice::method<I>>(name "_" #I, watchDevice)
-constexpr telemetry::FieldTable wideFields{
-    WATCH_FIELD(wide, "U64", 0), WATCH_FIELD(wide, "U64", 1), WATCH_FIELD(wide, "U64", 2),
-    WATCH_FIELD(wide, "U64", 3), WATCH_FIELD(wide, "U64", 4), WATCH_FIELD(wide, "U64", 5),
-    WATCH_FIELD(wide, "U64", 6), WATCH_FIELD(wide, "U64", 7)};
-constexpr telemetry::FieldTable signedFields{
-    WATCH_FIELD(signedWide, "S64", 0), WATCH_FIELD(signedWide, "S64", 1),
-    WATCH_FIELD(signedWide, "S64", 2), WATCH_FIELD(signedWide, "S64", 3),
-    WATCH_FIELD(signedWide, "S64", 4), WATCH_FIELD(signedWide, "S64", 5),
-    WATCH_FIELD(signedWide, "S64", 6), WATCH_FIELD(signedWide, "S64", 7)};
-constexpr telemetry::FieldTable flagFields{
-    WATCH_FIELD(flag, "Bool", 0), WATCH_FIELD(flag, "Bool", 1), WATCH_FIELD(flag, "Bool", 2),
-    WATCH_FIELD(flag, "Bool", 3)};
-constexpr telemetry::FieldTable enumFields{
-    WATCH_FIELD(mode, "Enum", 0), WATCH_FIELD(mode, "Enum", 1), WATCH_FIELD(mode, "Enum", 2),
-    WATCH_FIELD(mode, "Enum", 3)};
-constexpr telemetry::FieldTable realFields{WATCH_FIELD(real, "F32", 0), WATCH_FIELD(real, "F32", 1),
-                                           WATCH_FIELD(real, "F32", 2),
-                                           WATCH_FIELD(real, "F32", 3)};
-constexpr telemetry::FieldTable preciseFields{
-    WATCH_FIELD(precise, "F64", 0), WATCH_FIELD(precise, "F64", 1), WATCH_FIELD(precise, "F64", 2),
-    WATCH_FIELD(precise, "F64", 3)};
+constexpr auto wideGroup = telemetry::group(
+    "wide",
+    WATCH_FIELD(wide, "U64", 0),
+    WATCH_FIELD(wide, "U64", 1),
+    WATCH_FIELD(wide, "U64", 2),
+    WATCH_FIELD(wide, "U64", 3),
+    WATCH_FIELD(wide, "U64", 4),
+    WATCH_FIELD(wide, "U64", 5),
+    WATCH_FIELD(wide, "U64", 6),
+    WATCH_FIELD(wide, "U64", 7));
+constexpr auto signedGroup = telemetry::group(
+    "signed",
+    WATCH_FIELD(signedWide, "S64", 0),
+    WATCH_FIELD(signedWide, "S64", 1),
+    WATCH_FIELD(signedWide, "S64", 2),
+    WATCH_FIELD(signedWide, "S64", 3),
+    WATCH_FIELD(signedWide, "S64", 4),
+    WATCH_FIELD(signedWide, "S64", 5),
+    WATCH_FIELD(signedWide, "S64", 6),
+    WATCH_FIELD(signedWide, "S64", 7));
+constexpr auto flagsGroup = telemetry::group(
+    "flags",
+    WATCH_FIELD(flag, "Bool", 0),
+    WATCH_FIELD(flag, "Bool", 1),
+    WATCH_FIELD(flag, "Bool", 2),
+    WATCH_FIELD(flag, "Bool", 3));
+constexpr auto modesGroup = telemetry::group(
+    "modes",
+    WATCH_FIELD(mode, "Enum", 0),
+    WATCH_FIELD(mode, "Enum", 1),
+    WATCH_FIELD(mode, "Enum", 2),
+    WATCH_FIELD(mode, "Enum", 3));
+constexpr auto realGroup = telemetry::group(
+    "real",
+    WATCH_FIELD(real, "F32", 0),
+    WATCH_FIELD(real, "F32", 1),
+    WATCH_FIELD(real, "F32", 2),
+    WATCH_FIELD(real, "F32", 3));
+constexpr auto preciseGroup = telemetry::group(
+    "precise",
+    WATCH_FIELD(precise, "F64", 0),
+    WATCH_FIELD(precise, "F64", 1),
+    WATCH_FIELD(precise, "F64", 2),
+    WATCH_FIELD(precise, "F64", 3));
 #undef WATCH_FIELD
-constexpr telemetry::FieldCatalogTable watchFields{
-    telemetry::group("measure", measureFields), telemetry::group("device", deviceFields),
-    telemetry::group("data", dataFields),       telemetry::group("wide", wideFields),
-    telemetry::group("signed", signedFields),   telemetry::group("flags", flagFields),
-    telemetry::group("modes", enumFields),      telemetry::group("real", realFields),
-    telemetry::group("precise", preciseFields)};
-constexpr telemetry::Model watchModel{watchFields, commands, services};
+constexpr telemetry::Model watchModel{measureGroup, deviceGroup,  dataGroup,   wideGroup,
+                                      signedGroup,  flagsGroup,   modesGroup,  realGroup,
+                                      preciseGroup, controlGroup};
 constexpr telemetry::descriptor::Descriptor watchDescriptor{watchModel};
 constexpr auto watchDescriptorBytes = telemetry::descriptor::packDescriptor<watchDescriptor>();
 
 // Optional host qualification profile. Existing demo Descriptor bytes remain
 // unchanged unless explicitly selected by the caller.
-constexpr telemetry::FieldTable extendedFields{
+constexpr auto scalingGroup = telemetry::group(
+    "scaling",
     telemetry::field<&demo::WatchDevice::wide<0>>("Value_0", watchDevice),
     telemetry::field<&demo::WatchDevice::wide<1>>("Value_1", watchDevice),
     telemetry::field<&demo::WatchDevice::wide<2>>("Value_2", watchDevice),
@@ -442,53 +462,58 @@ constexpr telemetry::FieldTable extendedFields{
     telemetry::field<&demo::WatchDevice::wide<61>>("Value_61", watchDevice),
     telemetry::field<&demo::WatchDevice::wide<62>>("Value_62", watchDevice),
     telemetry::field<&demo::WatchDevice::wide<63>>("Value_63", watchDevice),
-    telemetry::field<&demo::WatchDevice::wide<64>>("Value_64", watchDevice)};
-constexpr telemetry::FieldCatalogTable extendedCatalogs{
-    telemetry::group("scaling", extendedFields)};
-constexpr telemetry::Model extendedModel{extendedCatalogs, commands, services};
+    telemetry::field<&demo::WatchDevice::wide<64>>("Value_64", watchDevice));
+constexpr telemetry::Model extendedModel{scalingGroup, controlGroup, deviceGroup};
 constexpr telemetry::descriptor::Descriptor extendedDescriptor{extendedModel};
 constexpr auto extendedDescriptorBytes =
     telemetry::descriptor::packDescriptor<extendedDescriptor>();
 
 demo::WritableDevice writablePrototype;
+// The writable peer binds its own device, so its groups are made from the
+// device they bind: one Model type for the prototype and every peer.
+constexpr auto writableDevice(demo::WritableDevice& owner) noexcept
+{
+	return telemetry::group(
+	    "device",
+	    telemetry::field<&demo::WritableDevice::read, &demo::WritableDevice::write>("Config", owner)
 #ifdef TELEMETRY_TEST_BULK_WRITABLE
-constexpr telemetry::FieldTable writableFields{
-    telemetry::field<&demo::WritableDevice::read, &demo::WritableDevice::write>("Config",
-                                                                                writablePrototype),
-    telemetry::field<&demo::WritableDevice::readSetpoint, &demo::WritableDevice::writeSetpoint>(
-        "Setpoint", writablePrototype),
-    telemetry::field<&demo::WritableDevice::readSignedZero32, &demo::WritableDevice::writeSignedZero32>(
-        "SignedZero32", writablePrototype),
-    telemetry::field<&demo::WritableDevice::readSignedZero64, &demo::WritableDevice::writeSignedZero64>(
-        "SignedZero64", writablePrototype)};
-#else
-constexpr telemetry::FieldTable writableFields{
-    telemetry::field<&demo::WritableDevice::read, &demo::WritableDevice::write>("Config",
-                                                                                writablePrototype)};
+	        ,
+	    telemetry::field<&demo::WritableDevice::readSetpoint, &demo::WritableDevice::writeSetpoint>(
+	        "Setpoint", owner),
+	    telemetry::field<&demo::WritableDevice::readSignedZero32, &demo::WritableDevice::writeSignedZero32>(
+	        "SignedZero32", owner),
+	    telemetry::field<&demo::WritableDevice::readSignedZero64, &demo::WritableDevice::writeSignedZero64>(
+	        "SignedZero64", owner)
 #endif
+	);
+}
+constexpr auto writableControl(demo::WritableDevice& owner) noexcept
+{
+	return telemetry::group(
+	    "control", telemetry::command<&demo::WritableDevice::execute>("Execute", owner),
+	    telemetry::command<&demo::WritableDevice::accept>("Accept", owner),
+	    telemetry::command<&demo::WritableDevice::ping>("Ping", owner),
+	    telemetry::command<&demo::WritableDevice::emptyCommand>("Empty", owner));
+}
+// The Services have a group of their own: Ping and Empty name a Command too.
+constexpr auto writableService(demo::WritableDevice& owner) noexcept
+{
+	return telemetry::group(
+	    "service", telemetry::service<&demo::WritableDevice::transform>("Transform", owner),
+	    telemetry::service<&demo::WritableDevice::reject>("Reject", owner),
+	    telemetry::service<&demo::WritableDevice::pingService>("Ping", owner),
+	    telemetry::service<&demo::WritableDevice::emptyService>("Empty", owner));
+}
 #ifdef TELEMETRY_TEST_BULK_WRITABLE
 // Test-only peer: one writable configuration and 65 independent scalar Fields.
-constexpr telemetry::FieldCatalogTable writableCatalogs{telemetry::group("device", writableFields),
-                                                         telemetry::group("scaling", extendedFields)};
+constexpr telemetry::Model writablePrototypeModel{writableDevice(writablePrototype), scalingGroup,
+                                                  writableControl(writablePrototype),
+                                                  writableService(writablePrototype)};
 #else
-constexpr telemetry::FieldCatalogTable writableCatalogs{telemetry::group("device", writableFields)};
+constexpr telemetry::Model writablePrototypeModel{writableDevice(writablePrototype),
+                                                  writableControl(writablePrototype),
+                                                  writableService(writablePrototype)};
 #endif
-constexpr telemetry::CommandTable writableCommands{
-    telemetry::command<&demo::WritableDevice::execute>("Execute", writablePrototype),
-    telemetry::command<&demo::WritableDevice::accept>("Accept", writablePrototype),
-    telemetry::command<&demo::WritableDevice::ping>("Ping", writablePrototype),
-    telemetry::command<&demo::WritableDevice::emptyCommand>("Empty", writablePrototype)};
-constexpr telemetry::CommandCatalogTable writableCommandCatalogs{
-    telemetry::group("control", writableCommands)};
-constexpr telemetry::ServiceTable writableServices{
-    telemetry::service<&demo::WritableDevice::transform>("Transform", writablePrototype),
-    telemetry::service<&demo::WritableDevice::reject>("Reject", writablePrototype),
-    telemetry::service<&demo::WritableDevice::pingService>("Ping", writablePrototype),
-    telemetry::service<&demo::WritableDevice::emptyService>("Empty", writablePrototype)};
-constexpr telemetry::ServiceCatalogTable writableServiceCatalogs{
-    telemetry::group("control", writableServices)};
-constexpr telemetry::Model writablePrototypeModel{writableCatalogs, writableCommandCatalogs,
-                                                  writableServiceCatalogs};
 constexpr telemetry::descriptor::Descriptor writableDescriptor{writablePrototypeModel};
 constexpr auto writableDescriptorBytes =
     telemetry::descriptor::packDescriptor<writableDescriptor>();
@@ -500,37 +525,13 @@ struct DemoPeer::Impl {
 	bool readMany = false;
 	bool extended = false;
 	demo::WritableDevice device;
-	decltype(writableFields) fields{
-	    telemetry::field<&demo::WritableDevice::read, &demo::WritableDevice::write>("Config",
-	                                                                                device)
 #ifdef TELEMETRY_TEST_BULK_WRITABLE
-	    ,
-	    telemetry::field<&demo::WritableDevice::readSetpoint, &demo::WritableDevice::writeSetpoint>(
-	        "Setpoint", device),
-	    telemetry::field<&demo::WritableDevice::readSignedZero32, &demo::WritableDevice::writeSignedZero32>(
-	        "SignedZero32", device),
-	    telemetry::field<&demo::WritableDevice::readSignedZero64, &demo::WritableDevice::writeSignedZero64>(
-	        "SignedZero64", device)
+	decltype(writablePrototypeModel) writableModel{writableDevice(device), scalingGroup,
+	                                               writableControl(device), writableService(device)};
+#else
+	decltype(writablePrototypeModel) writableModel{writableDevice(device), writableControl(device),
+	                                               writableService(device)};
 #endif
-	};
-	decltype(writableCatalogs) catalogs{telemetry::group("device", fields)
-#ifdef TELEMETRY_TEST_BULK_WRITABLE
-	                                    , telemetry::group("scaling", extendedFields)
-#endif
-	};
-	decltype(writableCommands) commands{
-	    telemetry::command<&demo::WritableDevice::execute>("Execute", device),
-	    telemetry::command<&demo::WritableDevice::accept>("Accept", device),
-	    telemetry::command<&demo::WritableDevice::ping>("Ping", device),
-	    telemetry::command<&demo::WritableDevice::emptyCommand>("Empty", device)};
-	decltype(writableCommandCatalogs) commandCatalogs{telemetry::group("control", commands)};
-	decltype(writableServices) services{
-	    telemetry::service<&demo::WritableDevice::transform>("Transform", device),
-	    telemetry::service<&demo::WritableDevice::reject>("Reject", device),
-	    telemetry::service<&demo::WritableDevice::pingService>("Ping", device),
-	    telemetry::service<&demo::WritableDevice::emptyService>("Empty", device)};
-	decltype(writableServiceCatalogs) serviceCatalogs{telemetry::group("control", services)};
-	decltype(writablePrototypeModel) writableModel{catalogs, commandCatalogs, serviceCatalogs};
 	alignas(std::max_align_t) std::array<
 	    std::byte, std::max({model.maxScratch(), writablePrototypeModel.maxScratch(),
 	                         watchModel.maxScratch(), extendedModel.maxScratch()})> scratch{};

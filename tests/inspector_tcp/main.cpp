@@ -52,20 +52,17 @@ bool await(Predicate predicate, int milliseconds = 10000)
 	return predicate();
 }
 
-QModelIndex endpoint(ui::EndpointModel& model, int category, quint32 id)
+// An endpoint anywhere in the group tree.
+QModelIndex endpoint(ui::EndpointModel& model, int category, quint32 id, const QModelIndex& parent = {})
 {
-	for (int root = 0; root < model.rowCount(); ++root) {
-		const auto group = model.index(root, 0);
-		for (int catalog = 0; catalog < model.rowCount(group); ++catalog) {
-			const auto parent = model.index(catalog, 0, group);
-			for (int row = 0; row < model.rowCount(parent); ++row) {
-				const auto index = model.index(row, 0, parent);
-				const auto metadata = model.endpoint(index);
-				if (metadata.value("category").toInt() == category &&
-				    metadata.value("id").toUInt() == id)
-					return index;
-			}
-		}
+	for (int row = 0; row < model.rowCount(parent); ++row) {
+		const auto index = model.index(row, 0, parent);
+		const auto metadata = model.endpoint(index);
+		if (!metadata.isEmpty() && metadata.value("category").toInt() == category &&
+		    metadata.value("id").toUInt() == id)
+			return index;
+		if (const auto found = endpoint(model, category, id, index); found.isValid())
+			return found;
 	}
 	return {};
 }
@@ -82,20 +79,17 @@ QModelIndex named(ui::ValueModel& model, const QModelIndex& parent, const QStrin
 	return {};
 }
 
-QModelIndex namedEndpoint(ui::EndpointModel& model, int category, const QString& name)
+QModelIndex namedEndpoint(ui::EndpointModel& model, int category, const QString& name,
+                          const QModelIndex& parent = {})
 {
-	for (int root = 0; root < model.rowCount(); ++root) {
-		const auto group = model.index(root, 0);
-		for (int catalog = 0; catalog < model.rowCount(group); ++catalog) {
-			const auto parent = model.index(catalog, 0, group);
-			for (int row = 0; row < model.rowCount(parent); ++row) {
-				const auto index = model.index(row, 0, parent);
-				const auto metadata = model.endpoint(index);
-				if (metadata.value("category").toInt() == category &&
-				    metadata.value("name").toString() == name)
-					return index;
-			}
-		}
+	for (int row = 0; row < model.rowCount(parent); ++row) {
+		const auto index = model.index(row, 0, parent);
+		const auto metadata = model.endpoint(index);
+		if (!metadata.isEmpty() && metadata.value("category").toInt() == category &&
+		    metadata.value("name").toString() == name)
+			return index;
+		if (const auto found = namedEndpoint(model, category, name, index); found.isValid())
+			return found;
 	}
 	return {};
 }
@@ -121,7 +115,8 @@ struct Client {
 			std::fprintf(stderr, "Connection status: %s\n", qPrintable(controller.statusText()));
 			CHECK(false);
 		}
-		CHECK(peer.hasClient() && endpoints.rowCount() == 3 && !controller.busy());
+		// The writable demo's three groups, or the plain demo's four.
+		CHECK(peer.hasClient() && (endpoints.rowCount() == 3 || endpoints.rowCount() == 4) && !controller.busy());
 		CHECK(controller.tcpHost() == QStringLiteral("127.0.0.1") &&
 		      controller.tcpPort() == peer.port());
 		++connections;
@@ -169,8 +164,9 @@ void realSocketReads()
 	for (const auto index : indices)
 		CHECK(index == 1); // LIST must discover Descriptor after the decoy file.
 	CHECK(peer.fieldReads() == 0 && !client.controller.canRefresh());
+	// The demo tree's control/Calibrate (group 3) and device/Identity (group 1).
 	for (const int category : {2, 3}) {
-		CHECK(client.controller.selectEndpoint(endpoint(client.endpoints, category, 0)));
+		CHECK(client.controller.selectEndpoint(endpoint(client.endpoints, category, category == 2 ? 0x30000u : 0x10000u)));
 		CHECK(!client.controller.canRefresh() && !client.controller.refresh());
 	}
 	CHECK(peer.fieldReads() == 0);
@@ -198,14 +194,18 @@ void realSocketReads()
 	peer.setReplyFragmentBytes(127);
 	client.read(131072);
 	const auto array = client.values.index(0, 0);
-	CHECK(client.values.data(array, ui::ValueModel::ChildCountRole).toUInt() == 16384);
+	// A long array shows ranges of 128, each fetched when opened.
+	CHECK(client.values.data(array, ui::ValueModel::ItemCountRole).toUInt() == 16384);
+	CHECK(client.values.data(array, ui::ValueModel::ChildCountRole).toUInt() == 128);
 	CHECK(client.values.rowCount(array) == 0);
+	client.values.fetchMore(array);
+	CHECK(client.values.rowCount(array) == 128);
 	for (int page = 0; page < 3; ++page) {
-		client.values.fetchMore(array);
-		CHECK(client.values.rowCount(array) == (page + 1) * 128);
-		CHECK(client.values
-		          .data(client.values.index(page * 128 + 127, 0, array), ui::ValueModel::ValueRole)
-		          .toString() == QString::number(page * 128 + 127));
+		const auto range = client.values.index(page, 0, array);
+		client.values.fetchMore(range);
+		CHECK(client.values.rowCount(range) == 128);
+		CHECK(client.values.data(client.values.index(127, 0, range), ui::ValueModel::ValueRole).toString() ==
+		      QString::number(page * 128 + 127));
 	}
 	client.read(131073);
 	CHECK(client.values.rowCount() == 1 && !client.values.hasChildren(client.values.index(0, 0)));
@@ -303,7 +303,7 @@ void descriptorReplacement()
 	      !client.values.data(oldValue).isValid());
 	const auto changed = endpoint(client.endpoints, 1, 0);
 	CHECK(client.endpoints.endpoint(changed).value("path").toString() ==
-	      QStringLiteral("monitor.Voltage"));
+	      QStringLiteral("monitor/Voltage"));
 	client.read(0);
 	const auto ua = named(client.values, client.values.index(0, 0), QStringLiteral("Ua"));
 	CHECK(ua.isValid());
@@ -814,8 +814,8 @@ void commandSocketOutcomes()
 		const auto origin = client.controller.inspector().session();
 		const auto outcome = client.controller.commandOutcome();
 		CHECK(outcome.startsWith(accepted
-		                             ? QStringLiteral("Last Command control.Accept · Accepted")
-		                             : QStringLiteral("Last Command control.Execute · Executed")));
+		                             ? QStringLiteral("Last Command control/Accept · Accepted")
+		                             : QStringLiteral("Last Command control/Execute · Executed")));
 		CHECK(!outcome.contains(QStringLiteral("OutcomeUnknown")) &&
 		      !outcome.contains(QStringLiteral("Previous session")));
 		const auto next = command(client.endpoints,
@@ -872,7 +872,7 @@ void commandSocketOutcomes()
 		CHECK(finished.count() == 1 && finished.first().size() == 2);
 		CHECK(!finished.first()[0].toBool() && !finished.first()[1].toBool());
 		const auto outcome = client.controller.commandOutcome();
-		CHECK(outcome.startsWith(QStringLiteral("Last Command control.Execute · OutcomeUnknown")) &&
+		CHECK(outcome.startsWith(QStringLiteral("Last Command control/Execute · OutcomeUnknown")) &&
 		      !outcome.contains(QStringLiteral("Pending")));
 		client.controller.disconnectDevice();
 		CHECK(finished.count() == 1 && client.controller.commandOutcome() == outcome &&
@@ -939,8 +939,8 @@ void serviceSocketOutcomes()
 		      peer.fieldWrites() == 0);
 		const auto origin = client.controller.inspector().session();
 		const auto outcome = client.controller.serviceOutcome();
-		CHECK(outcome.startsWith(rejected ? QStringLiteral("Last Service control.Reject")
-		                                  : QStringLiteral("Last Service control.Transform")));
+		CHECK(outcome.startsWith(rejected ? QStringLiteral("Last Service service/Reject")
+		                                  : QStringLiteral("Last Service service/Transform")));
 		CHECK(!outcome.contains(QStringLiteral("Accepted")) &&
 		      !outcome.contains(QStringLiteral("OutcomeUnknown")) &&
 		      !outcome.contains(QStringLiteral("Previous session")));
@@ -966,12 +966,17 @@ void serviceSocketOutcomes()
 			CHECK(responseValue(QStringLiteral("Offset")) ==
 			      QStringLiteral("-9223372036854775808"));
 			const auto samples = named(responses, responses.index(0, 0), QStringLiteral("Samples"));
+			// 300 values as ranges of 128, each fetched when opened.
 			CHECK(samples.isValid() &&
-			      responses.data(samples, ui::ValueModel::ChildCountRole).toUInt() == 300);
+			      responses.data(samples, ui::ValueModel::ItemCountRole).toUInt() == 300 &&
+			      responses.data(samples, ui::ValueModel::ChildCountRole).toUInt() == 3);
 			CHECK(responses.rowCount(samples) == 0 && responses.canFetchMore(samples));
 			responses.fetchMore(samples);
-			CHECK(responses.rowCount(samples) == 128);
-			CHECK(responses.data(responses.index(0, 0, samples), ui::ValueModel::ValueRole)
+			CHECK(responses.rowCount(samples) == 3);
+			const auto firstRange = responses.index(0, 0, samples);
+			responses.fetchMore(firstRange);
+			CHECK(responses.rowCount(firstRange) == 128);
+			CHECK(responses.data(responses.index(0, 0, firstRange), ui::ValueModel::ValueRole)
 			          .toString() == QStringLiteral("254"));
 			const QPersistentModelIndex oldResponse{responses.index(0, 0)};
 			// Editing the next request cannot alter the owned previous response.
@@ -994,10 +999,14 @@ void serviceSocketOutcomes()
 			      QStringLiteral("18446744073709551614"));
 			const auto retained =
 			    named(responses, responses.index(0, 0), QStringLiteral("Samples"));
-			for (int page = 0; page < 3 && responses.canFetchMore(retained); ++page)
+			if (responses.canFetchMore(retained))
 				responses.fetchMore(retained);
-			CHECK(responses.rowCount(retained) == 300 && !responses.canFetchMore(retained));
-			CHECK(responses.data(responses.index(299, 0, retained), ui::ValueModel::ValueRole)
+			CHECK(responses.rowCount(retained) == 3 && !responses.canFetchMore(retained));
+			const auto lastRange = responses.index(2, 0, retained);
+			if (responses.canFetchMore(lastRange))
+				responses.fetchMore(lastRange);
+			CHECK(responses.rowCount(lastRange) == 44 && !responses.canFetchMore(lastRange));
+			CHECK(responses.data(responses.index(43, 0, lastRange), ui::ValueModel::ValueRole)
 			          .toString() == QStringLiteral("553"));
 		}
 		client.controller.disconnectDevice();
@@ -1047,7 +1056,7 @@ void serviceSocketOutcomes()
 		      !finished.first()[0].toBool() && !finished.first()[1].toBool());
 		const auto outcome = client.controller.serviceOutcome();
 		CHECK(
-		    outcome.startsWith(QStringLiteral("Last Service control.Transform · OutcomeUnknown")) &&
+		    outcome.startsWith(QStringLiteral("Last Service service/Transform · OutcomeUnknown")) &&
 		    !outcome.contains(QStringLiteral("Pending")));
 		client.controller.disconnectDevice();
 		CHECK(finished.count() == 1 && client.controller.serviceOutcome() == outcome &&

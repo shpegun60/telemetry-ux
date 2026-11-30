@@ -2,22 +2,19 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
-import {pathToFileURL} from 'node:url';
-import {resolve} from 'node:path';
 import {createInterface} from 'node:readline';
 import {DynamicClient} from 'telemetry-sdk/dynamic';
 import {parseDescriptor} from 'telemetry-sdk/runtime';
-import {EncodedBackend, DeviceClient, Status} from 'telemetry-sdk/client';
-import {createDynamicProvider, createStaticProvider} from 'telemetry-ux/web';
+import {EncodedBackend, Status} from 'telemetry-sdk/client';
+import {createDynamicProvider} from 'telemetry-ux/web';
 const options =
     Object.fromEntries(Array.from({length : (process.argv.length - 2) / 2},
                                   (_, i) => [process.argv[2 + i * 2], process.argv[3 + i * 2]]));
-assert.deepEqual(Object.keys(options).sort(), [ '--descriptor', '--device', '--generated' ]);
-const sdk = await import(pathToFileURL(resolve(options['--generated'], 'device.js')));
-const {structuralMetadata} =
-    await import(pathToFileURL(resolve(options['--generated'], 'device.metadata.js')));
+assert.deepEqual(Object.keys(options).sort(), [ '--descriptor', '--device' ]);
 const descriptor = await readFile(options['--descriptor']);
 const schema = parseDescriptor(descriptor);
+const fingerprint = '0x' + schema.fingerprint.toString(16).padStart(16, '0');
+const config = schema.fields.find(row => row.name === 'Config');
 let checks = 0;
 
 function eq(a, b)
@@ -26,7 +23,8 @@ function eq(a, b)
 	assert.deepEqual(a, b);
 }
 
-for (const mode of ['dynamic', 'static']) {
+{
+	const mode = 'dynamic';
 	let clockNow = 0;
 	// Explicit owner-driven SDK time: wall-clock/event-loop load never chooses
 	// whether a test times out before or after transport handoff.
@@ -72,24 +70,17 @@ for (const mode of ['dynamic', 'static']) {
 		}
 		return reply;
 	}, {readMany : true, batch : true});
-	const client =
-	    mode === 'dynamic'
-	        ? new DynamicClient({backend, clock, timeoutMs : 1000, maxPending : 1})
-	        : new DeviceClient({backend, clock, timeoutMs : 1000, matchesHeader : sdk.matchesHeader, maxPending : 1});
-	eq(mode === 'dynamic' ? client.admit(schema, descriptor.subarray(0, 64), 17)
-	                      : client.openSession(17, descriptor.subarray(0, 64)),
-	   mode === 'dynamic' ? Status.Ok : true);
-	const configId = structuralMetadata.endpoints.find(row => row.category === 1 && row.name === 'Config').id;
+	const client = new DynamicClient({backend, clock, timeoutMs : 1000, maxPending : 1});
+	eq(client.admit(schema, descriptor.subarray(0, 64), 17), Status.Ok);
+	const configId = config.id;
 	const presentation = {format: 'telemetry-presentation', version: 1,
-		fingerprint: structuralMetadata.fingerprint, entries: [
+		fingerprint, entries: [
 			{category: 1, id: configId, role: 'value', path: [], label: 'Configuration'},
 			{category: 1, id: configId, role: 'value', path: ['large'], label: 'Exact counter',
 			 unit: 'ticks', minimum: '-9223372036854775808', maximum: '18446744073709551615'},
 			{category: 1, id: configId, role: 'value', path: ['nested','matrix',1,1], label: 'Nested sample'}
 		]};
-	const make = overlay => mode === 'dynamic'
-	              ? createDynamicProvider({client, presentation: overlay})
-	              : createStaticProvider({client, metadata : structuralMetadata, sdk, presentation: overlay});
+	const make = overlay => createDynamicProvider({client, presentation: overlay});
 	const p = make(presentation);
 	eq(frames, 0); // Loading hints never reads a device or admits a new client.
 	eq(p.snapshot().endpoints.find(row => row.id === configId && row.category === 1).presentation.label, 'Configuration');
@@ -161,9 +152,8 @@ for (const mode of ['dynamic', 'static']) {
 	eq(p.setText([ 'gain' ], '4.25', oldRevision), true);
 	// Real core capacity refusal before an event-loop activation preserves both
 	// existing Field snapshot and draft. No fake result or backend is involved.
-	const bound = mode === 'dynamic' ? client.bind('FieldRead', 0).endpoint : undefined;
-	const externalRead =
-	    mode === 'dynamic' ? client.readField(bound) : client.read(sdk.control.fields.Config);
+	const bound = client.bind('FieldRead', 0).endpoint;
+	const externalRead = client.readField(bound);
 	assert(externalRead.requestId > 0);
 	checks++;
 	eq(p.refresh(), false);
@@ -204,10 +194,17 @@ for (const mode of ['dynamic', 'static']) {
 	// Edit another leaf through the real provider and inspect the actual
 	// FieldWrite packet before the native Model consumes it. The provider
 	// must not quiet an untouched NaN or lose a signed zero.
-	const config =
-	    structuralMetadata.endpoints.find(row => row.category === 1 && row.name === 'Config');
-	const configType = structuralMetadata.types[config.valueType];
-	const offset = name => configType.members.find(row => row.name === name).wireOffset;
+	// A struct's members lie one after another on the wire.
+	const configType = schema.types[config.typeId];
+	const offset = name => {
+		let at = 0;
+		for (const member of configType.members) {
+			if (member.name === name)
+				return at;
+			at += schema.types[member.typeId].wireBytes;
+		}
+		throw Error('No member ' + name);
+	};
 	const f32Offset = offset('f32'), f64Offset = offset('zero'), gainOffset = offset('gain');
 	const profiles = [
 		{f32 : 0x7fc12345, f64 : 0x7ff8123456789abcn, text : 'NaN'},
@@ -259,8 +256,7 @@ for (const mode of ['dynamic', 'static']) {
 			// QueueFull must retain the draft's original wire seed as well
 			// as its visible text. The unrelated typed read uses the same FIFO.
 			const before = writes;
-			const read = mode === 'dynamic' ? client.readField(bound)
-			                                : client.read(sdk.control.fields.Config);
+			const read = client.readField(bound);
 			eq(read.requestId > 0, true);
 			eq(p.apply(), false);
 			eq(p.snapshot().hasDraft, true);
@@ -304,41 +300,6 @@ for (const mode of ['dynamic', 'static']) {
 	zeroView.setUint32(f32Offset, 0x80000000, true);
 	zeroView.setBigUint64(f64Offset, 0x8000000000000000n, true);
 	await applied(negativeZero);
-	if (mode === 'static') {
-		// An older generated SDK is still readable. Missing preserving
-		// support must explicitly refuse Apply, without falling back to
-		// the ordinary encoder that loses signaling-NaN representations.
-		const {encodePreserving, ...legacyWrite} = sdk.control.fields.Config.write;
-		eq(typeof encodePreserving, 'function');
-		const legacySdk = {
-			...sdk,
-			control : {
-				...sdk.control,
-				fields : {
-					...sdk.control.fields,
-					Config : {...sdk.control.fields.Config, write : legacyWrite}
-				}
-			}
-		};
-		const legacy =
-		    createStaticProvider({client, metadata : structuralMetadata, sdk : legacySdk});
-		eq(legacy.select(endpoint('Config').key), true);
-		eq(legacy.refresh(), true);
-		await done(legacy);
-		eq(legacy.snapshot().hasValue, true);
-		eq(legacy.setWritesEnabled(true), true);
-		eq(legacy.beginEdit(), true);
-		eq(legacy.setText([ 'gain' ], '7.5', legacy.snapshot().revision), true);
-		const before = frames;
-		eq(legacy.apply(), false);
-		eq(legacy.snapshot().hasDraft, true);
-		eq(legacy.snapshot().busy, false);
-		assert.match(legacy.snapshot().error, /Unsupported.*--wire-editing/);
-		checks++;
-		eq(frames, before);
-		legacy.invalidate();
-	}
-
 	eq(p.select(endpoint('Accepted', 2).key), true);
 	eq(p.snapshot().hasDraft, true);
 	eq(p.rows([], {source : 'draft'}).kind, 'void');
@@ -400,23 +361,15 @@ for (const mode of ['dynamic', 'static']) {
 	// accidentally hide a permission carried across admission.
 	async function readmit(session) {
 		const previous = client.session;
-		if (mode === 'dynamic')
-			client.invalidate();
-		else
-			client.resetSession();
+		client.invalidate();
 		const ack = await new Promise(resolve => {
 			waiter = resolve;
 			peer.stdin.write('session ' + session + '\n');
 		});
 		eq(JSON.parse(ack).session, session);
-		if (mode === 'dynamic') {
-			eq(client.confirmQuiescence({session : previous, txReleased : true,
-			                            oldFramesExcluded : true, remoteSessionClosed : true}), true);
-			eq(client.admit(schema, descriptor.subarray(0, 64), session), Status.Ok);
-		} else {
-			eq(client.confirmSessionClosed(previous), true);
-			eq(client.openSession(session, descriptor.subarray(0, 64)), true);
-		}
+		eq(client.confirmQuiescence({session : previous, txReleased : true,
+		                            oldFramesExcluded : true, remoteSessionClosed : true}), true);
+		eq(client.admit(schema, descriptor.subarray(0, 64), session), Status.Ok);
 	}
 	await readmit(18);
 	eq(p.sync(), true);
@@ -486,8 +439,7 @@ for (const mode of ['dynamic', 'static']) {
 	eq(Object.isFrozen(p.snapshot().watch), true);
 	eq(Object.isFrozen(p.snapshot().watch.rows[0]), true);
 	const knownRows = p.snapshot().watch.rows;
-	const competing = mode === 'dynamic' ? client.readField(client.bind('FieldRead', 0).endpoint)
-	                                      : client.read(sdk.control.fields.Config);
+	const competing = client.readField(client.bind('FieldRead', 0).endpoint);
 	eq(p.refreshWatch(), false);
 	await competing;
 	await done();
@@ -675,8 +627,7 @@ for (const mode of ['dynamic', 'static']) {
 	eq(p.selectBatch(wideItem), true);
 	eq(p.rows([], {source : 'batchResponse'}).rows[0].text, '18446744073709551615');
 	const priorBatchValue = p.rows([], {source : 'batchResponse'});
-	const batchCompeting = mode === 'dynamic' ? client.readField(client.bind('FieldRead', 0).endpoint)
-	                                           : client.read(sdk.control.fields.Config);
+	const batchCompeting = client.readField(client.bind('FieldRead', 0).endpoint);
 	eq(p.executeBatch(), false);
 	await batchCompeting;
 	await done();
@@ -831,8 +782,7 @@ for (const mode of ['dynamic', 'static']) {
 		await new Promise(resolve => setTimeout(resolve, 1));
 	eq(typeof release, 'function'); // Actual request handoff and peer execution occurred.
 	p.invalidate();
-	if (mode === 'dynamic') client.invalidate();
-	else client.invalidateAdmission();
+	client.invalidate();
 	clockNow = 999;
 	client.process();
 	await Promise.resolve();

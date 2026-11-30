@@ -64,13 +64,13 @@ public:
 	Model()
 	{
 		const QStringList samples{QStringLiteral("u16[64]"), QStringLiteral("u16")};
-		put(0, QStringLiteral("data.Samples[7]"), 7, 8, QStringLiteral("498"), samples, false);
-		put(1, QStringLiteral("device.Config.Enabled"), 5, 2, QStringLiteral("true"),
+		put(0, QStringLiteral("data/Samples[7]"), 7, 8, QStringLiteral("498"), samples, false);
+		put(1, QStringLiteral("device/Config.Enabled"), 5, 2, QStringLiteral("true"),
 		    {QStringLiteral("struct (3)"), QStringLiteral("bool")}, true);
-		put(2, QStringLiteral("device.Voltage"), 3, 0, QStringLiteral("230"), {QStringLiteral("u16")}, false);
-		put(3, QStringLiteral("device.Config.Gain"), 5, 1, QStringLiteral("1.5"),
+		put(2, QStringLiteral("device/Voltage"), 3, 0, QStringLiteral("230"), {QStringLiteral("u16")}, false);
+		put(3, QStringLiteral("device/Config.Gain"), 5, 1, QStringLiteral("1.5"),
 		    {QStringLiteral("struct (3)"), QStringLiteral("f32")}, true);
-		put(4, QStringLiteral("data.Samples[3]"), 7, 4, QStringLiteral("512"), samples, false);
+		put(4, QStringLiteral("data/Samples[3]"), 7, 4, QStringLiteral("512"), samples, false);
 	}
 };
 
@@ -91,10 +91,10 @@ public:
 	Q_INVOKABLE QVariantMap check(const QString& text) const
 	{
 		const auto typed = text.trimmed();
-		if (typed == QStringLiteral("device.Config.Gain"))
-			return {{"status", "adds"}, {"message", "Adds device.Config.Gain"}, {"adds", 1}, {"already", 0}, {"row", -1}};
-		if (typed == QStringLiteral("control.Execute"))
-			return {{"status", "error"}, {"message", "control.Execute is a Command. Only Fields can be watched."}};
+		if (typed == QStringLiteral("device/Config.Gain"))
+			return {{"status", "adds"}, {"message", "Adds device/Config.Gain"}, {"adds", 1}, {"already", 0}, {"row", -1}};
+		if (typed == QStringLiteral("control/Execute"))
+			return {{"status", "error"}, {"message", "control/Execute is a Command. Only Fields can be watched."}};
 		return {{"status", typed.isEmpty() ? "empty" : "missing"}, {"message", typed.isEmpty() ? "" : typed + " is not on this device."}};
 	}
 	Q_INVOKABLE QVariantList candidates(const QString& text) const
@@ -111,21 +111,21 @@ public:
 			return {entry("device.", "", 3, true, false), entry("signals.", "", 2, true, false)};
 		if (text == QStringLiteral("device."))
 		{
-			auto config = entry("device.Config", "struct (3)", 3, true, false);
+			auto config = entry("device/Config", "struct (3)", 3, true, false);
 			config.insert("next", ".");
-			return {entry("device.Voltage", "u16", 1, false, true), config};
+			return {entry("device/Voltage", "u16", 1, false, true), config};
 		}
-		if (text == QStringLiteral("device.Config.") || text == QStringLiteral("device.Config.G"))
-			return {entry("device.Config.Gain", "f32", 1, false, false)};
+		if (text == QStringLiteral("device/Config.") || text == QStringLiteral("device/Config.G"))
+			return {entry("device/Config.Gain", "f32", 1, false, false)};
 		return {};
 	}
 	Q_INVOKABLE QVariantMap addPaths(const QStringList& lines)
 	{
 		addedLines = lines;
 		// A path the device lacks is kept as a row that says so (WL-4c).
-		if (lines == QStringList{QStringLiteral("device.Nope")})
+		if (lines == QStringList{QStringLiteral("device/Nope")})
 			return {{"status", "ok"}, {"added", 0}, {"already", 0},
-			        {"missing", QVariantList{QStringLiteral("device.Nope")}}, {"refused", QVariantList{}}};
+			        {"missing", QVariantList{QStringLiteral("device/Nope")}}, {"refused", QVariantList{}}};
 		return {{"status", "ok"}, {"added", int(lines.size())}, {"already", 0},
 		        {"missing", QVariantList{}}, {"refused", QVariantList{}}};
 	}
@@ -588,17 +588,17 @@ int main(int argc, char** argv)
 			QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
 			settle();
 			CHECK(QGuiApplication::clipboard()->text() ==
-			      QStringLiteral("device.Config.Gain = 1.5\ndevice.Config.Enabled = true"));
+			      QStringLiteral("device/Config.Gain = 1.5\ndevice/Config.Enabled = true"));
 			CHECK(textOf(content, "watchNotice") == QStringLiteral("Copied 2 values"));
 			CHECK(!named(content, "undoNoticeLink"));
 			QTest::keyClick(window, Qt::Key_C, Qt::AltModifier | Qt::ShiftModifier);
 			settle();
-			CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("device.Config.Gain\ndevice.Config.Enabled"));
+			CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("device/Config.Gain\ndevice/Config.Enabled"));
 			list->setProperty("currentIndex", 1);  // Voltage
 			QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
 			settle();
-			CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("device.Voltage = 230"));
-			CHECK(textOf(content, "watchNotice") == QStringLiteral("Copied device.Voltage"));
+			CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("device/Voltage = 230"));
+			CHECK(textOf(content, "watchNotice") == QStringLiteral("Copied device/Voltage"));
 
 			// The Device tree's keys: Left folds, then steps out; Right opens,
 			// then steps in. Folded, a node shows its values in brief.
@@ -658,12 +658,12 @@ int main(int argc, char** argv)
 			// A row in above it: the list hands its current row the focus
 			// again, and the row keeps it in its editor.
 			QSignalSpy resets(&rows, &QAbstractItemModel::modelReset);
-			model.put(0, QStringLiteral("device.Count"), 4, 0, QStringLiteral("9"), {QStringLiteral("u32")}, false);
+			model.put(0, QStringLiteral("device/Count"), 4, 0, QStringLiteral("9"), {QStringLiteral("u32")}, false);
 			settle();
 			CHECK(resets.isEmpty());
 			CHECK(gain->property("editing").toBool());
 			CHECK(gain->property("index").toInt() == 4);
-			model.removeRows(1, 1);  // data.Samples[7]
+			model.removeRows(1, 1);  // data/Samples[7]
 			settle();
 			CHECK(gain->property("editing").toBool());
 			model.setData(model.index(3, 0), QStringLiteral("1.25"), Text);  // Gain read meanwhile
@@ -684,7 +684,7 @@ int main(int argc, char** argv)
 			CHECK(calls.writes == 1 && calls.writeRow == 3 && calls.writeText == QStringLiteral("2"));
 			// WL-5: a write the device confirmed reads quietly; one it reads
 			// back otherwise stands out.
-			fixture->setProperty("watchWriteOutcome", QStringLiteral("Wrote device.Config.Gain = 2 · read back 2."));
+			fixture->setProperty("watchWriteOutcome", QStringLiteral("Wrote device/Config.Gain = 2 · read back 2."));
 			fixture->setProperty("watchWriteKind", QStringLiteral("confirmed"));
 			settle();
 			auto* outcome = shown(content, "watchWriteOutcome");
@@ -706,23 +706,23 @@ int main(int argc, char** argv)
 						return at;
 				return -1;
 			};
-			const auto voltage = rowNamed(QStringLiteral("device.Voltage"));
+			const auto voltage = rowNamed(QStringLiteral("device/Voltage"));
 			CHECK(voltage >= 0);
 			list->setProperty("currentIndex", voltage);
 			list->forceActiveFocus();
 			key(window, Qt::Key_F2);
-			CHECK(textOf(content, "watchWriteOutcome") == QStringLiteral("device.Voltage is read only.") &&
+			CHECK(textOf(content, "watchWriteOutcome") == QStringLiteral("device/Voltage is read only.") &&
 			      !named(content, "watchAllowChanges"));
 			fixture->setProperty("canWriteWatch", false);
 			fixture->setProperty("allowMutations", false);
 			settle();
-			const auto gainRow = rowNamed(QStringLiteral("device.Config.Gain"));
+			const auto gainRow = rowNamed(QStringLiteral("device/Config.Gain"));
 			CHECK(gainRow >= 0);
 			list->setProperty("currentIndex", gainRow);
 			list->forceActiveFocus();
 			key(window, Qt::Key_F2);
 			CHECK(textOf(content, "watchWriteOutcome") ==
-			      QStringLiteral("Changes are off. Allow changes to write device.Config.Gain."));
+			      QStringLiteral("Changes are off. Allow changes to write device/Config.Gain."));
 			click(window, shown(content, "watchAllowChanges"));
 			CHECK(fixture->property("allowMutations").toBool() && !named(content, "watchAllowChanges") &&
 			      !named(content, "watchWriteOutcome"));
@@ -739,7 +739,7 @@ int main(int argc, char** argv)
 			// Said with Undo, as the Device tree says it.
 			auto* removedLine = named(content, "watchNotice");
 			CHECK(removedLine && removedLine->property("text").toString() ==
-			                         QStringLiteral("Removed 2 values of device.Config"));
+			                         QStringLiteral("Removed 2 values of device/Config"));
 			click(window, named(content, "undoNoticeLink"));
 			CHECK(calls.undos == 1 &&
 			      removedLine->property("text").toString() == QStringLiteral("Undone: Remove 2 values from the Watchlist"));
@@ -756,7 +756,7 @@ int main(int argc, char** argv)
 			list->forceActiveFocus();
 			key(window, Qt::Key_Delete);
 			CHECK(calls.removed == QList<int>({2}));
-			CHECK(removedLine->property("text").toString() == QStringLiteral("Removed device.Voltage"));
+			CHECK(removedLine->property("text").toString() == QStringLiteral("Removed device/Voltage"));
 
 			// Several rows (WL-2c). Keys move and select; Shift extends from
 			// the anchor, Ctrl moves the cursor alone, Ctrl+Space toggles.
@@ -792,7 +792,7 @@ int main(int argc, char** argv)
 						if (leaf(list, row) == QStringLiteral("Config") && ++nodes) {
 							auto* remove = anyNamed(item, "removeWatchButton");
 							CHECK(remove && remove->property("what").toString() ==
-							                    QStringLiteral("Remove the %1 values of device.Config")
+							                    QStringLiteral("Remove the %1 values of device/Config")
 							                        .arg(item->property("leaves").toInt()));
 						}
 					}
@@ -1025,51 +1025,51 @@ int main(int argc, char** argv)
 			shot(window, argc, argv, QStringLiteral("watch-add-720"));
 			key(window, Qt::Key_Down);
 			key(window, Qt::Key_Down);
-			key(window, Qt::Key_Return);  // device.Config, a struct: its members next
-			CHECK(addField->property("text").toString() == QStringLiteral("device.Config."));
+			key(window, Qt::Key_Return);  // device/Config, a struct: its members next
+			CHECK(addField->property("text").toString() == QStringLiteral("device/Config."));
 			typeText(window, "Gain");
 			settle();
-			CHECK(textOf(content, "watchAddCheck") == QStringLiteral("Adds device.Config.Gain"));
+			CHECK(textOf(content, "watchAddCheck") == QStringLiteral("Adds device/Config.Gain"));
 			key(window, Qt::Key_Return);
-			CHECK(calls.addedLines == QStringList({QStringLiteral("device.Config.Gain")}));
+			CHECK(calls.addedLines == QStringList({QStringLiteral("device/Config.Gain")}));
 			CHECK(addField->property("text").toString().isEmpty() && addField->hasActiveFocus());
-			CHECK(textOf(content, "watchNotice") == QStringLiteral("Added device.Config.Gain"));
+			CHECK(textOf(content, "watchNotice") == QStringLiteral("Added device/Config.Gain"));
 			CHECK(named(content, "undoNoticeLink"));
 			// A Command is refused in words, and Enter adds nothing.
-			typeText(window, "control.Execute");
+			typeText(window, "control/Execute");
 			settle();
 			CHECK(textOf(content, "watchAddCheck") ==
-			      QStringLiteral("control.Execute is a Command. Only Fields can be watched."));
+			      QStringLiteral("control/Execute is a Command. Only Fields can be watched."));
 			calls.addedLines.clear();
 			key(window, Qt::Key_Return);
 			CHECK(calls.addedLines.isEmpty());
 			QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
 			key(window, Qt::Key_Delete);
 			// Several lines pasted, as copied from the Watchlist: added at once.
-			QGuiApplication::clipboard()->setText(QStringLiteral("device.Config.Gain = 1.5\ndevice.Voltage = 230\n"));
+			QGuiApplication::clipboard()->setText(QStringLiteral("device/Config.Gain = 1.5\ndevice/Voltage = 230\n"));
 			QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
 			settle();
-			CHECK(calls.addedLines == QStringList({QStringLiteral("device.Config.Gain = 1.5"), QStringLiteral("device.Voltage = 230")}));
+			CHECK(calls.addedLines == QStringList({QStringLiteral("device/Config.Gain = 1.5"), QStringLiteral("device/Voltage = 230")}));
 			CHECK(textOf(content, "watchNotice") == QStringLiteral("Added 2"));
 			// A path this device lacks: said quietly, and Enter keeps it as a row.
-			typeText(window, "device.Nope");
+			typeText(window, "device/Nope");
 			settle();
 			auto* nopeCheck = named(content, "watchAddCheck");
-			CHECK(nopeCheck->property("text").toString() == QStringLiteral("device.Nope is not on this device."));
+			CHECK(nopeCheck->property("text").toString() == QStringLiteral("device/Nope is not on this device."));
 			key(window, Qt::Key_Return);
-			CHECK(calls.addedLines == QStringList({QStringLiteral("device.Nope")}));
-			CHECK(textOf(content, "watchNotice") == QStringLiteral("Added device.Nope, not on this device"));
+			CHECK(calls.addedLines == QStringList({QStringLiteral("device/Nope")}));
+			CHECK(textOf(content, "watchNotice") == QStringLiteral("Added device/Nope, not on this device"));
 			CHECK(addField->property("text").toString().isEmpty() && named(content, "undoNoticeLink"));
 			// Half typed, the suggestions going on from it: Enter takes the first,
 			// never keeps the half as a row the device lacks.
 			// Enter at once, before the suggestions settle: made again first.
 			calls.addedLines.clear();
-			for (const char* at = "device.Config.G"; *at; ++at)
+			for (const char* at = "device/Config.G"; *at; ++at)
 				QTest::keyClick(window, *at);
 			key(window, Qt::Key_Return);
-			CHECK(calls.addedLines.isEmpty() && addField->property("text").toString() == QStringLiteral("device.Config.Gain"));
+			CHECK(calls.addedLines.isEmpty() && addField->property("text").toString() == QStringLiteral("device/Config.Gain"));
 			key(window, Qt::Key_Return);
-			CHECK(calls.addedLines == QStringList({QStringLiteral("device.Config.Gain")}));
+			CHECK(calls.addedLines == QStringList({QStringLiteral("device/Config.Gain")}));
 			key(window, Qt::Key_Escape);
 			CHECK(named(content, "watchAddRest"));
 			window->setWidth(480);
@@ -1081,9 +1081,9 @@ int main(int argc, char** argv)
 			settle();
 			CHECK(!rows.tree() && list->property("count").toInt() == 5);
 			const int current = list->property("currentIndex").toInt();
-			CHECK(current >= 0 && rowShown(list, current)->property("name").toString() == QStringLiteral("device.Config.Gain"));
+			CHECK(current >= 0 && rowShown(list, current)->property("name").toString() == QStringLiteral("device/Config.Gain"));
 			// A row for a path this device lacks: a quiet word, no value, no access.
-			model.put(5, QStringLiteral("device.Nope"), 0, 0, QString{}, {QString{}}, false);
+			model.put(5, QStringLiteral("device/Nope"), 0, 0, QString{}, {QString{}}, false);
 			model.item(5)->setData(QStringLiteral("Missing"), Status);
 			model.item(5)->setData(QString{}, Access);
 			model.item(5)->setData(QString{}, TypeText);
@@ -1100,7 +1100,7 @@ int main(int argc, char** argv)
 			// Many rows in a short panel: the list takes the room and scrolls,
 			// the "+" row stays in view under it.
 			for (int at = 0; at < 40; ++at)
-				model.put(model.rowCount(), QStringLiteral("data.Samples[%1]").arg(100 + at), 7, quint32(101 + at),
+				model.put(model.rowCount(), QStringLiteral("data/Samples[%1]").arg(100 + at), 7, quint32(101 + at),
 				          QStringLiteral("1"), {QStringLiteral("u16[64]"), QStringLiteral("u16")}, false);
 			settle();
 			CHECK(list->height() + 1 < list->property("contentHeight").toReal());

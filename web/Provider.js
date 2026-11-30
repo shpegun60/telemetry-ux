@@ -1,7 +1,7 @@
 /* Explicit-provider presentation over existing Telemetry SDK clients.
  * Authors: Ruslan Kovtun (shpegun60), codexAi. SPDX-License-Identifier: MIT.
  */
-import {Batch, Status, inspectReadManyCapability} from 'telemetry-sdk/client';
+import {Status, inspectReadManyCapability} from 'telemetry-sdk/client';
 import {encodeValue} from 'telemetry-sdk/runtime';
 import {compilePresentation} from './Presentation.js';
 
@@ -218,87 +218,6 @@ function parseScalar(types, type, input)
 	if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(input))
 		fail('Enter a number');
 	return Number(input);
-}
-
-function staticAdapter({client, metadata, sdk})
-{
-	if (!client || !sdk || !metadata || metadata.format !== 'telemetry-structural-metadata' ||
-	    metadata.version !== 1 || typeof sdk.fingerprint !== 'bigint' ||
-	    BigInt(metadata.fingerprint) !== sdk.fingerprint)
-		fail('Matching generated SDK and structural metadata v1 are required');
-	const endpoints = metadata.endpoints.map(row => {
-		const category = [ '', 'fields', 'commands', 'services' ][row.category];
-		const binding = sdk[row.groupSymbol]?.[category]?.[row.symbol];
-		if (!binding || binding.id !== row.id ||
-		    (row.category === 1 ? binding.read?.fingerprint : binding.fingerprint) !==
-		        sdk.fingerprint)
-			fail('Generated endpoint does not match structural metadata');
-		return {...row, catalog : row.catalogName, binding};
-	});
-	return {
-		mode : 'static',
-		client,
-		identity : () =>
-		    ({ready : client.ready === true, session : client.session, schema : metadata}),
-		describe : () => ({types : metadata.types, endpoints}),
-		validate(id, value) {
-		    const codec = sdk.codecs?.['Type_' + id];
-		    if (!codec || typeof codec.encode !== 'function')
-			    fail('Generated value codec is missing');
-		    codec.encode(value);
-		},
-		submit(endpoint, operation, value, originalPayload) {
-		    if (operation === 'read')
-			    return client.read(endpoint.binding);
-		    if (operation === 'write') {
-			    const write = endpoint.binding.write;
-			    if (typeof write?.encodePreserving !== 'function')
-				    fail(
-				        'Unsupported: regenerate the SDK with --wire-editing for safe Field editing');
-			    return client.write(
-			        {...write, encode : edited => write.encodePreserving(edited, originalPayload)},
-			        value);
-		    }
-		    if (operation === 'command')
-			    return client.command(endpoint.binding, value);
-		    return client.service(endpoint.binding, value);
-		},
-		readMany(capability, endpoints) {
-		    if (typeof client.bindReadMany !== 'function' || typeof client.readMany !== 'function')
-			    fail('ReadMany is unavailable in this SDK');
-		    const bound = client.bindReadMany(capability, endpoints.map(row => row.binding));
-		    if (bound.status !== Status.Ok)
-			    fail(names.get(bound.status) || 'ReadMany binding refused');
-		    return client.readMany(bound.binding);
-		},
-		manyResult(result) {
-		    return {operation : result, items : result.value};
-		},
-		batch(capability, items) {
-		    if (typeof client.batch !== 'function')
-			    fail('Batch is unavailable in this SDK');
-		    const requests = items.map(item => {
-			    const binding = item.endpoint.binding;
-			    return item.operation === 'read'      ? Batch.read(binding)
-			           : item.operation === 'write'   ? Batch.write(binding, item.request)
-			           : item.operation === 'command' ? Batch.command(binding, item.request)
-			                                          : Batch.service(binding, item.request);
-		    });
-		    return client.batch(capability, requests);
-		},
-		batchResult(result) {
-		    return {operation : result, valueStatus : result.valueStatus, items : result.items};
-		},
-		result(result) {
-		    return {
-			    operation : result,
-			    valueStatus : result.status === Status.CodecError ? 'InvalidPayload'
-			                  : result.value !== undefined        ? 'Ok'
-			                                                      : 'NoValue',
-			    value : result.value
-		    };
-		}
-	};
 }
 
 function dynamicDescription(schema)
@@ -1754,11 +1673,6 @@ function presentation(adapter, inputLimits, hooks = {}, overlay)
 	return provider;
 }
 
-export function createStaticProvider(options)
-{
-	return presentation(staticAdapter(options), options.limits, {}, options.presentation);
-}
-
 export function createDynamicProvider(options)
 {
 	return presentation(dynamicAdapter(options), options.limits, {}, options.presentation);
@@ -1830,69 +1744,51 @@ function connectionSnapshot(session)
 /** Borrow a Session; this provider owns presentation state and no device lifecycle. */
 export function createSessionProvider({session, limits, endpoint, presentation: overlay} = {})
 {
-	if (!session || !['static', 'dynamic'].includes(session.mode) ||
+	if (!session || session.mode !== 'dynamic' ||
 	    [ 'subscribe', 'read', 'writePreserving', 'command', 'service' ].some(
 	        name => typeof session[name] !== 'function'))
 		fail('An existing ConnectionSession with preserving Field editing is required');
 	const selector = endpointSelector(endpoint);
 	let disposed = false, queued = false, controls, unsubscribe;
 	let savedKey, savedFingerprint, selectorPending = selector !== undefined;
-	const base =
-	    session.mode === 'static'
-	        ? staticAdapter({client : session, metadata : session.metadata, sdk : session.sdk})
-	        : {
-		          mode : 'dynamic',
-		          describe : dynamicDescription,
-		          validate(id, value, schema) {
-		              encodeValue(schema, id, value);
-		          }
-	          };
 	const adapter = {
-		mode : session.mode,
+		mode : 'dynamic',
 		identity : () => ({
 			ready : !disposed && session.ready === true,
 			session : session.session,
-			schema : session.mode === 'static' ? session.metadata : session.schema
+			schema : session.schema
 		}),
-		describe : base.describe,
-		validate : base.validate,
+		describe : dynamicDescription,
+		validate(id, value, schema) {
+		    encodeValue(schema, id, value);
+		},
 		capabilities : () => session.capabilities,
 		submit(row, operation, value, originalPayload) {
-		    const target = session.mode === 'static' ? row.binding : row.id;
-		    return operation === 'read'    ? session.read(target)
-		           : operation === 'write' ? session.writePreserving(target, value, originalPayload)
-		                                   : session[operation](target, value);
+		    return operation === 'read'    ? session.read(row.id)
+		           : operation === 'write' ? session.writePreserving(row.id, value, originalPayload)
+		                                   : session[operation](row.id, value);
 		},
 		result : result => (
 		    {operation : result.rawResult, valueStatus : result.valueStatus, value : result.value}),
 		readMany(capability, endpoints) {
 		    if (typeof session.readMany !== 'function')
 			    fail('Unsupported: ReadMany is unavailable in this Session');
-		    return session.readMany(
-		        capability, endpoints.map(row => session.mode === 'static' ? row.binding : row.id));
+		    return session.readMany(capability, endpoints.map(row => row.id));
 		},
 		manyResult : result => ({operation : result.rawResult, items : result.items}),
 		batch(capability, items) {
 		    if (typeof session.batch !== 'function')
 			    fail('Unsupported: Batch is unavailable in this Session');
-		    const requests = items.map(item => {
-			    if (session.mode === 'dynamic')
-				    return {
-					    operation : {
-						    read : 'FieldRead',
-						    write : 'FieldWrite',
-						    command : 'Command',
-						    service : 'Service'
-					    }[item.operation],
-					    id : item.endpoint.id,
-					    value : item.request
-				    };
-			    const binding = item.endpoint.binding;
-			    return item.operation === 'read'      ? Batch.read(binding)
-			           : item.operation === 'write'   ? Batch.write(binding, item.request)
-			           : item.operation === 'command' ? Batch.command(binding, item.request)
-			                                          : Batch.service(binding, item.request);
-		    });
+		    const requests = items.map(item => ({
+			    operation : {
+				    read : 'FieldRead',
+				    write : 'FieldWrite',
+				    command : 'Command',
+				    service : 'Service'
+			    }[item.operation],
+			    id : item.endpoint.id,
+			    value : item.request
+		    }));
 		    return session.batch(capability, requests);
 		},
 		batchResult : result =>

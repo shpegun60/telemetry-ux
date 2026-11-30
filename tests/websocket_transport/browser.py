@@ -49,7 +49,7 @@ def main():
     server.peer.line = controlled_line
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    report = dict(passed=False, hardware=False, checks=0, static=False, dynamic=False,
+    report = dict(passed=False, hardware=False, checks=0, dynamic=False,
                   errors=[], warnings=[], modes={}, batches={}, greetings={}, screenshots={})
 
     def check(condition, message):
@@ -78,7 +78,7 @@ def main():
             browser = playwright.chromium.launch()
             report['browser'] = dict(name='Chromium', version=browser.version)
             try:
-                for mode in ('static', 'dynamic'):
+                for mode in ('dynamic',):
                     lease_idle()
                     server.peer.line('reset')
                     wire_requests.clear()
@@ -101,7 +101,6 @@ def main():
                         socket.on('framereceived', received)
                     page.on('websocket', socket_open)
                     page.goto('http://127.0.0.1:'+str(server.server_port), wait_until='networkidle')
-                    page.locator('#mode').select_option(mode)
                     page.locator('#connect-demo').click()
                     expect(page.locator('#demo-status')).to_contain_text('Connected')
                     view = page.locator('[data-role="configurator"]')
@@ -307,8 +306,8 @@ def main():
                     expect(outcome('command')).to_contain_text('Accepted')
                     check('OutcomeUnknown' not in outcome('command').inner_text() and state() == known,
                           'A known Accepted outcome survives remote closure without re-execution')
-                    check(any('/descriptor.bin' in url for url in requests) == (mode == 'dynamic'),
-                          'Static mode never downloads the Descriptor body')
+                    check(any('/descriptor.bin' in url for url in requests),
+                          'The Dynamic client reads the device Descriptor')
                     check(not any('/exchange' in url or '/demo/connect' in url for url in requests),
                           'WebSocket mode has no HTTP exchange fallback')
                     check(not report['errors'] and not report['warnings'], 'Actual browser journeys have no diagnostics')
@@ -371,14 +370,12 @@ def main():
                 check(not page.locator('[data-role="configurator"]').count(), 'A second JSON greeting is not a binary reply')
                 page.close()
                 server._greet = original_greet
-                for mode, resource, body in [('static', 'schema-header.bin', bytes(64)),
-                                             ('dynamic', 'descriptor.bin', b'bad')]:
+                for resource, body in [('descriptor.bin', b'bad')]:
                     page = browser.new_page()
                     page.on('pageerror', lambda error: report['errors'].append(str(error)))
                     page.goto('http://127.0.0.1:'+str(server.server_port), wait_until='networkidle')
                     page.route('**/'+resource, lambda route, request, value=body: route.fulfill(
                         status=200, content_type='application/octet-stream', body=value))
-                    page.locator('#mode').select_option(mode)
                     page.locator('#connect-demo').click()
                     expect(page.locator('#demo-status')).to_contain_text('Demo connection failed:')
                     lease_idle()

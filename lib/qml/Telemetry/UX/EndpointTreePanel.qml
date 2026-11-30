@@ -580,8 +580,8 @@ Pane {
         default: return qsTr("%L1 of %L2 values watched").arg(tally.watched).arg(tally.total)
         }
     }
-    // A row's path as the Watchlist names it: "device.Config.Gain",
-    // "data.Samples[3]"; from the model where it has one.
+    // A row's path as the Watchlist names it: "device/Config.Gain",
+    // "data/Samples[3]"; from the model where it has one.
     function rowPath(index) {
         if (searchSource && typeof searchSource.pathOf === "function") {
             const path = searchSource.pathOf(index)
@@ -732,12 +732,13 @@ Pane {
         const item = nameModel.items.get(index.row)
         return item && item.model && item.model.name !== undefined ? String(item.model.name) : ""
     }
-    // Dotted path from the root, as typed into the search: "measure.Voltage".
+    // The names from the root joined with "/", for a model with no pathOf:
+    // "measure/Voltage".
     function pathOf(index) {
         const parts = []
         for (let i = index; i && i.valid && parts.length < searchDepthLimit; i = i.parent)
             parts.unshift(nameOf(i))
-        return parts.join(".")
+        return parts.join("/")
     }
     // Every Field under a group that the Watchlist accepts, in tree order.
     // The walk is bounded: depth 64 and 4096 visited rows; a walk cut short

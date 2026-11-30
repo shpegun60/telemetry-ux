@@ -68,6 +68,4 @@ EncodedBackend and Encoded dispatcher with a deterministic owner clock. Coverage
 
 QML warnings remain failures. The sanitizer profile uses only the existing narrow
 upstream Qt software-texture exception (`QSGRenderContext::textureForFactory`);
-an independent application-leak process must still be rejected. See the existing
-[static-provider gate](../static_qml_configurator/README.md) for its Qt source
-provenance. No board, Ethernet, UART or DMA qualification is implied.
+an independent application-leak process must still be rejected. No board, Ethernet, UART or DMA qualification is implied.

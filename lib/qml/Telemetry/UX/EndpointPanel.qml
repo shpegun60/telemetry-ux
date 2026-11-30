@@ -533,7 +533,7 @@ Pane {
     property int columnEpoch: 0
 
     // The tail of a path, after its last "/" or "." a backslash does not
-    // escape: "device/Config" -> "Config" (an older "device.Config" too),
+    // escape: "device/Config" -> "Config", "device/Config.Gain" -> "Gain",
     // "power\.meter/Voltage" -> "Voltage"; a name's own escapes dropped.
     function lastSegment(path, fallback) {
         let cut = -1

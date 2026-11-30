@@ -87,8 +87,7 @@ The first command creates application sources only. Preparation needs the usual
 C++20, CMake 3.21+, Ninja, Node/npm and Python tools; the SDK prefix needs `core`,
 `encoded_server`, `batch_server`. Run `serve.py` with a Python environment that
 contains `websockets==15.0.1`. Its localhost address is printed at startup.
-The generated README gives tool overrides and an optional installed code-generator
-interpreter for Static mode. Dynamic mode requires no generator.
+The generated README gives tool overrides. The project requires no generator.
 
 Change `examples/web_device_starter/native/Device.hpp` for your Model and its
 `index.html` / `DeviceApp.js` for the page. Build/package/generated output goes

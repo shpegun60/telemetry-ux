@@ -1,7 +1,7 @@
 # Session provider acceptance
 
 `run.py` packs SDK and UX, installs both tarballs into an isolated consumer, and
-strictly typechecks the public Session mounting journey against generated SDK
+strictly typechecks the public Session mounting journey against the SDK's
 types. Supply `--sdk-package` to reuse an independently qualified SDK package.
 The output directory must be fresh; reusing an old report invalidates its success.
 
@@ -9,7 +9,7 @@ The suite builds the existing `examples/web_demo/native` Model against an
 installed C++ SDK and uses the installed generator with `--wire-editing`. It
 does not duplicate the native descriptor, model, or Encoded protocol.
 
-`Provider.mjs` tests Static and Dynamic real Sessions, one FIFO, independent
+`Provider.mjs` tests the real Dynamic Session, one FIFO, independent
 endpoint selectors and drafts, QueueFull refusal, accepted sibling invalidation,
 explicit headless invalidation, exact U64/S64/unknown enum/signed-zero values,
 untouched NaN payload bytes, automatic disconnect/reconnect, disposal, and pending
@@ -52,7 +52,7 @@ in both modes for independent selection, one explicit native read, historical
 facts after disconnect, no reconnect replay, and terminal close behavior.
 
 Required runner options match `tests/web_configurator/run.py`: installed C++
-`--sdk-prefix`, installed `--codegen-python`, Playwright/websockets
+`--sdk-prefix`, Playwright/websockets
 `--browser-python`, `--node`, `--npm-js`, `--tsc`, `--cxx`, `--cmake`, and `--ninja`.
 Optional `--sanitize` enables address and undefined-behavior checks for the
 existing native peer on a supporting toolchain.

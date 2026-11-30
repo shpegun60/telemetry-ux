@@ -318,8 +318,7 @@ int main(int argc, char** argv)
 	}
 	auto& endpoints = *qobject_cast<ui::EndpointModel*>(controller.endpoints());
 	auto& values = *qobject_cast<ui::ValueModel*>(controller.values());
-	const auto catalog = endpoints.index(0, 0, endpoints.index(0, 0));
-	CHECK(controller.selectEndpoint(endpoints.index(0, 0, catalog)));
+	CHECK(controller.selectEndpoint(endpoint(endpoints, QStringLiteral("Config"))));
 	CHECK(controller.refresh());
 	CHECK(await([&] {
 		return !controller.busy();

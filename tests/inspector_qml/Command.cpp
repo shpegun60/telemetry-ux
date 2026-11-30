@@ -146,7 +146,7 @@ int main(int argc, char** argv)
 	          .toString() == QStringLiteral("0"));
 	CHECK(controller.executeCommand()); // Unchanged canonical arguments are valid.
 	CHECK(controller.commandOutcome().startsWith(
-	    QStringLiteral("Last Command control.Execute · Pending")));
+	    QStringLiteral("Last Command control/Execute · Pending")));
 	CHECK(!controller.executeCommand());
 	CHECK(await([&] {
 		return completed.count() == 1 && !controller.busy();
@@ -156,7 +156,7 @@ int main(int argc, char** argv)
 	      controller.demoAcceptedCount() == 0);
 	CHECK(controller.demoCommandGain() == 0 && controller.demoCommandCounter() == 0);
 	CHECK(controller.commandOutcome().startsWith(
-	          QStringLiteral("Last Command control.Execute · Executed")) &&
+	          QStringLiteral("Last Command control/Execute · Executed")) &&
 	      reads.count() == 0);
 	const auto executedOutcome = controller.commandOutcome();
 	select(QStringLiteral("Accept"));
@@ -166,13 +166,13 @@ int main(int argc, char** argv)
 	controller.setWritesEnabled(true);
 	CHECK(controller.canExecute() && controller.executeCommand());
 	CHECK(controller.commandOutcome().startsWith(
-	    QStringLiteral("Last Command control.Accept · Pending")));
+	    QStringLiteral("Last Command control/Accept · Pending")));
 	CHECK(await([&] {
 		return completed.count() == 2 && !controller.busy();
 	}));
 	CHECK(!completed.last()[0].toBool() && completed.last()[1].toBool());
 	CHECK(controller.commandOutcome().startsWith(
-	    QStringLiteral("Last Command control.Accept · Accepted")));
+	    QStringLiteral("Last Command control/Accept · Accepted")));
 	CHECK(controller.demoCommandCount() == 2 && controller.demoExecutedCount() == 1 &&
 	      controller.demoAcceptedCount() == 1);
 	for (const auto& name : {QStringLiteral("Ping"), QStringLiteral("Empty")}) {
@@ -182,13 +182,13 @@ int main(int argc, char** argv)
 		const auto count = completed.count();
 		CHECK(controller.canExecute() && controller.executeCommand());
 		CHECK(controller.commandOutcome().startsWith(
-		    QStringLiteral("Last Command control.%1 · Pending").arg(name)));
+		    QStringLiteral("Last Command control/%1 · Pending").arg(name)));
 		CHECK(await([&] {
 			return completed.count() == count + 1 && !controller.busy();
 		}));
 		CHECK(completed.last()[0].toBool() && !completed.last()[1].toBool());
 		CHECK(controller.commandOutcome().startsWith(
-		    QStringLiteral("Last Command control.%1 · Executed").arg(name)));
+		    QStringLiteral("Last Command control/%1 · Executed").arg(name)));
 	}
 	CHECK(controller.demoCommandCount() == 4 && reads.count() == 0);
 
@@ -234,7 +234,7 @@ int main(int argc, char** argv)
 	CHECK(controller.demoCommandCount() == 5 && controller.demoCommandGain() == 4.25f &&
 	      controller.demoCommandCounter() == UINT64_C(18446744073709551614));
 	CHECK(controller.commandOutcome().startsWith(
-	    QStringLiteral("Last Command control.Execute · Executed")));
+	    QStringLiteral("Last Command control/Execute · Executed")));
 	CHECK(reads.count() == 0 && !warnings);
 
 	controller.setDropReplies(true);
@@ -244,12 +244,12 @@ int main(int argc, char** argv)
 	controller.disconnectDevice();
 	CHECK(completed.count() == 6 && !completed.last()[0].toBool() && !completed.last()[1].toBool());
 	CHECK(controller.commandOutcome().startsWith(
-	          QStringLiteral("Last Command control.Execute · OutcomeUnknown")) &&
+	          QStringLiteral("Last Command control/Execute · OutcomeUnknown")) &&
 	      !controller.busy());
 	CHECK(controller.connectWritableDemo());
 	CHECK(controller.commandOutcome().startsWith(QStringLiteral("Previous session")) &&
 	      controller.commandOutcome().contains(
-	          QStringLiteral("Last Command control.Execute · OutcomeUnknown")));
+	          QStringLiteral("Last Command control/Execute · OutcomeUnknown")));
 	QTest::qWait(30);
 	CHECK(controller.demoCommandCount() == 0 && completed.count() == 6); // No replay.
 	const auto history = controller.commandOutcome();
@@ -262,7 +262,7 @@ int main(int argc, char** argv)
 	controller.setWritesEnabled(true);
 	CHECK(controller.executeCommand());
 	CHECK(controller.commandOutcome().startsWith(
-	          QStringLiteral("Last Command control.Ping · Pending")) &&
+	          QStringLiteral("Last Command control/Ping · Pending")) &&
 	      !controller.commandOutcome().contains(QStringLiteral("Previous session")));
 	controller.disconnectDevice(); // No process/handoff occurred.
 	CHECK(completed.count() == 7 && !completed.last()[0].toBool() && !completed.last()[1].toBool());
@@ -288,7 +288,7 @@ int main(int argc, char** argv)
 	CHECK(notifications == 1 && reentrant.demoCommandCount() == 0);
 	CHECK(reentrant.commandOutcome().contains(QStringLiteral("Previous session")) &&
 	      reentrant.commandOutcome().contains(
-	          QStringLiteral("Last Command control.Accept · Accepted")));
+	          QStringLiteral("Last Command control/Accept · Accepted")));
 	auto* deleted = new ui::InspectorController;
 	CHECK(deleted->connectWritableDemo());
 	auto& deletedEndpoints = *qobject_cast<ui::EndpointModel*>(deleted->endpoints());

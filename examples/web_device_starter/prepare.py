@@ -30,7 +30,6 @@ def main():
     parser.add_argument('--cmake', default='cmake')
     parser.add_argument('--ninja', default='ninja')
     parser.add_argument('--cxx', default='g++')
-    parser.add_argument('--codegen-python', help='Optional Python with matching installed telemetry-codegen-core for Static mode')
     parser.add_argument('--sanitize', action='store_true', help='Enable supported native Clang/GCC ASan/UBSan checks')
     parser.add_argument('--export-web', choices=('files', 'cpp'),
                         help='Export self-contained browser assets under output/www; cpp adds a Flash asset table')
@@ -48,9 +47,8 @@ def main():
     extra_assets = {}
     if args.web_asset:
         exporter = runpy.run_path(str(ROOT / 'tools/export_web_assets.py'))
-        managed = {'index.html', 'deviceapp.js', 'favicon.svg', 'starter-options.js',
-                   'static-context.js', 'package.json', 'package-lock.json', 'assets.json',
-                   'telemetry_web_assets.hpp', 'generated', 'node_modules', 'vendor'}
+        managed = {'index.html', 'deviceapp.js', 'favicon.svg', 'package.json', 'package-lock.json',
+                   'assets.json', 'telemetry_web_assets.hpp', 'node_modules', 'vendor'}
         names, parent_names, total = set(), set(), 0
         try:
             if len(args.web_asset) > web_max_files:
@@ -145,33 +143,11 @@ def main():
             destination = public / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(payload)
-        (public / 'starter-options.js').write_text(
-            'export const staticAvailable = ' + ('true' if args.codegen_python else 'false') + ';\n', encoding='utf8')
-        if args.codegen_python:
-            run('generate', [executable(args.codegen_python), '-m', 'tools.telemetry_codegen', 'generate',
-                output / 'descriptor.bin', '--targets', 'js', '--structural-metadata', '--wire-editing',
-                '--namespace', 'my_device', '--output', public / 'generated'])
-            static_context = '''// Generated optional Static context; application UI stays shared. MIT.
-export async function loadStaticContext() {
-    const sdk = await import('./generated/js/device.js');
-    const {structuralMetadata: metadata} = await import('./generated/js/device.metadata.js');
-    return {sdk, metadata};
-}
-'''
-        else:
-            static_context = '''// Dynamic-only preparation has no generated SDK dependencies. MIT.
-export async function loadStaticContext() {
-    throw new Error('Static mode needs generated files. Run prepare.py with --codegen-python, or choose Dynamic.');
-}
-'''
-        (public / 'static-context.js').write_text(static_context, encoding='utf8')
         if args.export_web:
             command = [sys.executable, '-B', ROOT / 'tools/export_web_assets.py',
                        '--public-root', public, '--output', output / 'www',
                        '--max-bytes', str(web_max_bytes), '--max-files', str(web_max_files)]
-            assets = ['index.html', 'DeviceApp.js', 'favicon.svg', 'starter-options.js', 'static-context.js']
-            if args.codegen_python:
-                assets += ['generated/js/device.js', 'generated/js/device.metadata.js']
+            assets = ['index.html', 'DeviceApp.js', 'favicon.svg']
             assets += extra_assets
             for asset in assets:
                 command += ['--asset', asset]
@@ -192,7 +168,7 @@ export async function loadStaticContext() {
         for package in report['packages'].values():
             if digest(Path(package['path'])) != package['sha256']:
                 raise RuntimeError('Package input changed during preparation')
-        report.update(passed=True, static_generated=bool(args.codegen_python), device_sha256=digest(device),
+        report.update(passed=True, device_sha256=digest(device),
                       descriptor_sha256=digest(output / 'descriptor.bin'))
         print('Prepared ' + str(output))
         print('Start: python ' + str(HERE / 'serve.py') + ' --prepared ' + str(output) +

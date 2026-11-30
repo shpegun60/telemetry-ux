@@ -780,7 +780,7 @@ void watchPaths()
 	said = check("device/Config");
 	CHECK(said.value("status") == "adds" && said.value("adds").toInt() == 21);
 	CHECK(check("control/Execute").value("message") == "control/Execute is a Command. Only Fields can be watched.");
-	CHECK(check("control/Transform").value("message") == "control/Transform is a Service. Only Fields can be watched.");
+	CHECK(check("service/Transform").value("message") == "service/Transform is a Service. Only Fields can be watched.");
 	CHECK(check("device/Nope").value("status") == "missing");
 	CHECK(check("device/Config.Gainn").value("status") == "error" &&
 	      check("device/Config.Gainn").value("message").toString().contains("Did you mean Gain?"));
@@ -965,7 +965,8 @@ void batchPaths()
 	QStringList pings;
 	for (const auto& candidate : picks(provider->batchPathCandidates(QStringLiteral("Pi"))))
 		pings << candidate.toMap().value("completion").toString() + QLatin1Char('/') + candidate.toMap().value("section").toString();
-	CHECK(pings.contains("command control/Ping/Commands") && pings.contains("service control/Ping/Services"));
+	// Each path is one endpoint now, so a completion needs no kind word.
+	CHECK(pings.contains("control/Ping/Commands") && pings.contains("service/Ping/Services"));
 	const auto piHeadings = headings(provider->batchPathCandidates(QStringLiteral("Pi")));
 	CHECK(piHeadings.contains("Commands 1") && piHeadings.contains("Services 1") &&
 	      piHeadings.indexOf("Commands 1") < piHeadings.indexOf("Services 1"));
@@ -977,8 +978,10 @@ void batchPaths()
 	CHECK(words.size() == 1 && words.first().toMap().value("path") == "device/Setpoint" &&
 	      !words.first().toMap().value("typeText").toString().isEmpty() &&
 	      !words.first().toMap().value("typeText").toString().contains("write-only"));
-	const auto under = provider->batchPathCandidates(QStringLiteral("control."));
-	CHECK(picks(under).size() == 8 && headings(under).size() == 2 && headings(under).first().startsWith("Commands"));
+	// A group's endpoints in the one grammar; a dotted start is no path.
+	const auto under = provider->batchPathCandidates(QStringLiteral("control/"));
+	CHECK(picks(under).size() == 4 && headings(under) == QStringList({"Commands 4"}));
+	CHECK(picks(provider->batchPathCandidates(QStringLiteral("control."))).isEmpty());
 	for (const auto& candidate : under)
 		if (candidate.toMap().value("path") == "control/Execute")
 			CHECK(candidate.toMap().value("input").toBool() && candidate.toMap().value("section") == "Commands");
@@ -1014,7 +1017,7 @@ void batchPaths()
 	CHECK(items({QStringLiteral("command control/Ping")}) == 1);
 	connection.disconnect();
 
-	// A Command that takes input, on the demo whose control.Calibrate takes
+	// A Command that takes input, on the demo whose control/Calibrate takes
 	// reference (f32): added at its initial values, set on the item (BA-4b);
 	// values typed after its path are refused in words.
 	inspector_qml::TcpDemoServer plain;

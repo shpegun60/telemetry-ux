@@ -197,8 +197,7 @@ public:
 	[[nodiscard]] int commandTotal() const noexcept;
 	[[nodiscard]] int serviceTotal() const noexcept;
 	[[nodiscard]] int deepestGroup() const noexcept;
-	// The device's group names as a flat descriptor names them: what a
-	// dotted key of an older project is read against (PathGrammar.hpp).
+	// The device's group paths, unescaped: "power/metrology/harmonics".
 	[[nodiscard]] QSet<QString> groupNames() const;
 	// Resolve the current model index without retaining one across a reset.
 	bool matchesEndpoint(const QModelIndex& index, int category, std::uint32_t id) const;

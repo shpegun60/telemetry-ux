@@ -48,10 +48,8 @@ bool await(const std::function<bool()>& done)
 	return done();
 }
 
-constexpr telemetry::FieldCatalogTable fields{};
-constexpr telemetry::CommandCatalogTable commands{};
-constexpr telemetry::ServiceCatalogTable services{};
-constexpr telemetry::Model model{fields, commands, services};
+// A device with no endpoints: one empty group.
+constexpr telemetry::Model model{telemetry::group("device")};
 const std::array<std::byte, 1> note{std::byte{42}};
 const resource::BytesFile noteFile{note};
 const auto files = resource::filesystem(resource::file("/note.bin", noteFile));

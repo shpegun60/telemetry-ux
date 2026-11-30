@@ -40,18 +40,11 @@ struct Device {
 };
 
 inline Device device;
-inline constexpr telemetry::FieldTable fields{
-    telemetry::field<&Device::read, &Device::write>("Config", device)};
-inline constexpr telemetry::CommandTable commands{
-    telemetry::command<&Device::reset>("Reset", device)};
-inline constexpr telemetry::ServiceTable services{
-    telemetry::service<&Device::inspect>("Inspect", device)};
-inline constexpr telemetry::FieldCatalogTable fieldCatalogs{telemetry::group("device", fields)};
-inline constexpr telemetry::CommandCatalogTable commandCatalogs{
-    telemetry::group("device", commands)};
-inline constexpr telemetry::ServiceCatalogTable serviceCatalogs{
-    telemetry::group("device", services)};
-inline constexpr telemetry::Model model{fieldCatalogs, commandCatalogs, serviceCatalogs};
+inline constexpr telemetry::Model model{
+    telemetry::group("device",
+        telemetry::field<&Device::read, &Device::write>("Config", device),
+        telemetry::command<&Device::reset>("Reset", device),
+        telemetry::service<&Device::inspect>("Inspect", device))};
 inline constexpr telemetry::descriptor::Descriptor descriptor{model};
 inline constexpr auto bytes = telemetry::descriptor::packDescriptor<descriptor>();
 } // namespace own_device

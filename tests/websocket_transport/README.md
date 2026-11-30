@@ -1,8 +1,8 @@
 # Installed WebSocket carrier and browser journeys
 
 This offline gate builds the existing application-owned native Model against an
-installed SDK 0.1.0 prefix. It generates a static SDK with installed core/UX Python
-packages, packs/installs the real npm packages outside both repositories, and
+installed SDK 0.1.0 prefix, packs/installs the real npm packages outside both
+repositories, and
 uses Chromium against the localhost HTTP/WebSocket host. No SDK source fallback,
 device, firmware, UART or DMA is involved.
 
@@ -11,7 +11,7 @@ python3 -B tests/websocket_transport/run.py \
   --build-dir /external/websocket-gcc \
   --sdk-prefix /external/installed-sdk \
   --sdk-package /external/telemetry-sdk-0.1.0.tgz \
-  --codegen-python /external/codegen-venv/bin/python \
+\
   --browser-python /external/browser-venv/bin/python \
   --node /external/node/bin/node --tsc /external/typescript/lib/tsc.js
 ```
@@ -29,8 +29,8 @@ binary identity, screenshots and separate results for each scope.
   native I/O and real WebSocket clients. It does not claim native Model execution.
 - The maintained HTTP browser journeys run unchanged, preserving the original
   transport behavior and renderer checks.
-- `browser.py` uses the actual persistent native dispatcher in Static and Dynamic
-  modes. It checks exact integers, real normalization/readback, Command
+- `browser.py` uses the actual persistent native dispatcher with the Dynamic
+  client. It checks exact integers, real normalization/readback, Command
   Accepted/Executed, Service refusal/response, hide/show without I/O, lost-reply
   uncertainty and explicit reconnect without replay. Greeting faults are labeled
   test-only host transport hooks and prove candidate cleanup before admission.

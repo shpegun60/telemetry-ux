@@ -13,9 +13,8 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-APP = ['index.html', 'app.js', 'generated/js/device.js', 'generated/js/device.metadata.js',
-       'generated/ui/DevicePage.js']
-SESSION_APP = ['index.html', 'SessionDemo.js', 'generated/js/device.js', 'generated/js/device.metadata.js']
+APP = ['index.html', 'app.js']
+SESSION_APP = ['index.html', 'SessionDemo.js']
 
 
 def sha(data):
@@ -229,8 +228,8 @@ def main():
                     browser_script, '--device', args.device.resolve(),
                     '--public-root', b, '--data-dir', output / 'browser'])
             browser = json.loads((output / 'browser/summary.json').read_text(encoding='utf8'))
-            if (not browser.get('passed') or not browser.get('static') or
-                    not browser.get('dynamic') or browser.get('checks', 0) < (38 if args.session_demo else 88) or
+            if (not browser.get('passed') or
+                    not browser.get('dynamic') or browser.get('checks', 0) < (20 if args.session_demo else 52) or
                     browser.get('errors') or browser.get('warnings') or
                     browser.get('native_exit') != 0 or browser.get('native_stderr')):
                 raise RuntimeError('Relocated runtime did not pass actual warning-free browser journeys')

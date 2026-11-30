@@ -1,7 +1,6 @@
-// Search against actual static/dynamic provider implementations. MIT.
+// Search against the actual Dynamic provider implementation. MIT.
 #include <Telemetry/UX/QmlTypes.hpp>
 #include "../dynamic_qml_configurator/Fixture.hpp"
-#include <Telemetry/UX/StaticConfiguratorProvider.hpp>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlError>
@@ -9,11 +8,9 @@
 #include <QQuickWindow>
 #include <QQuickStyle>
 #include <QTest>
-#include <functional>
 
 using namespace dynamic_qml_fixture;
 namespace ux = telemetry::ux;
-static std::function<void()> staticChanged;
 
 static QQuickItem* findItem(QQuickItem* root, const char* name)
 {
@@ -103,58 +100,6 @@ int main(int argc, char** argv)
         CHECK(!findRow(window->contentItem(), QStringLiteral("Config")) && !p.connected());
         CHECK(status->property("text").toString() == QStringLiteral("Nothing matches “Config”."));
         delete window;
-    }
-    {
-        QObject api;
-        api.setProperty("ready", true);
-        ux::StaticConfiguratorBinding binding;
-        binding.api = &api;
-        ux::StaticType type;
-        type.id = 0; type.kind = ux::StaticTypeKind::Scalar; type.scalarCode = 6;
-        binding.types.append(type);
-        ux::StaticEndpoint entry;
-        entry.category = 1; entry.id = 0; entry.catalog = QStringLiteral("measure");
-        entry.name = QStringLiteral("Voltage"); entry.valueType = 0; entry.readable = true;
-        binding.endpoints.append(entry);
-        entry.id = 1; entry.name = QStringLiteral("Current");
-        binding.endpoints.append(entry);
-        binding.ready = +[](QObject* obj) { return obj->property("ready").toBool(); };
-        binding.session = +[](QObject*) { return quint32(1); };
-        binding.connect = +[](QObject*, QObject*, std::function<void()> changed,
-                              std::function<void(QString, QVariantMap)>) { staticChanged = std::move(changed); };
-        ux::StaticConfiguratorProvider p{binding};
-        CHECK(p.connected());
-        auto* window = load(engine, &p);
-        CHECK(window);
-        QTest::qWait(100);
-        auto* query = findItem(window->contentItem(), "endpointSearch");
-        auto* status = findItem(window->contentItem(), "endpointSearchStatus");
-        CHECK(query && status && query->setProperty("text", QStringLiteral("measure.Voltage")));
-        QTest::qWait(250);
-        CHECK(status->property("text").toString() == QStringLiteral("1 match"));
-        CHECK(!findRow(window->contentItem(), QStringLiteral("Current")));
-        auto* row = findRow(window->contentItem(), QStringLiteral("Voltage"));
-        CHECK(row);
-        activate(window, row);
-        CHECK(p.selectedEndpointIndex().isValid());
-        const auto selected = p.selectedEndpointIndex();
-        QTest::qWait(150);
-        api.setProperty("ready", false);
-        CHECK(!p.connected());
-        CHECK(query->setProperty("text", QStringLiteral("measure.Current")));
-        QTest::qWait(250);
-        auto* offlineRow = findRow(window->contentItem(), QStringLiteral("Current"));
-        CHECK(offlineRow && !findRow(window->contentItem(), QStringLiteral("Voltage")));
-        activate(window, offlineRow);
-        CHECK(p.selectedEndpointIndex().isValid() && p.selectedEndpointIndex() != selected);
-        const auto offlineSelected = p.selectedEndpointIndex();
-        CHECK(!p.connected());
-        CHECK(bool(staticChanged));
-        staticChanged();
-        QTest::qWait(250);
-        CHECK(!p.connected() && p.selectedEndpointIndex() == offlineSelected);
-        delete window;
-        staticChanged = {};
     }
     CHECK(warnings == 0);
     std::printf("QML search native-provider checks=%u warnings=%u\n", checks, warnings);

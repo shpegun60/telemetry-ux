@@ -40,8 +40,7 @@ input. That caption appears when the prepared float differs from the edited
 text, or when validation needs attention. It does not report device acceptance.
 U64/S64 and enum codes remain exact strings throughout editing.
 
-Providers without these optional roles retain the text editor. This does not
-claim typed-editor parity for every older Static provider.
+Providers without these optional roles retain the text editor.
 
 ## Outcome emphasis
 

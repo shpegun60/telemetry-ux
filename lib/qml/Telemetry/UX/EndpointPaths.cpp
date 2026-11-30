@@ -19,16 +19,6 @@ bool pathLike(const QString& text)
 	return text.contains(QLatin1Char('.')) || text.contains(QLatin1Char('[')) || text.contains(QLatin1Char('/'));
 }
 
-// The device's group names, as its entries name them.
-QSet<QString> groupsOf(const QVector<EndpointEntry>& list)
-{
-	QSet<QString> groups;
-	for (const auto& entry : list)
-		if (!entry.group.isEmpty())
-			groups.insert(entry.group);
-	return groups;
-}
-
 bool isWordStart(QChar previous, QChar at)
 {
 	return (previous.isLower() && at.isUpper()) || (previous.isLetter() && at.isDigit()) ||
@@ -130,7 +120,7 @@ Pick resolve(const QString& line, const QVector<EndpointEntry>& list)
 	// names it when it names a Command or a Service and nothing else; the
 	// rest are values, which are set on the item, not here (BA-4b).
 	if (const auto gap = text.indexOf(QRegularExpression(QStringLiteral("\\s"))); gap > 0) {
-		const auto target = path_grammar::canonical(text.left(gap), groupsOf(list));
+		const auto target = text.left(gap);
 		bool callable = false, other = false;
 		const bool targetIsPath = pathLike(target);
 		for (const auto& entry : list) {
@@ -157,12 +147,6 @@ Pick resolve(const QString& line, const QVector<EndpointEntry>& list)
 		return category == 0 || entry.category == category;
 	};
 	const bool isPath = pathLike(text);
-	// A key of an older project ("device.Config.Gain") read as the path it
-	// names ("device/Config.Gain").
-	if (isPath) {
-		text = path_grammar::canonical(text, groupsOf(list));
-		pick.path = text;
-	}
 	if (isPath) {
 		for (const auto& entry : list)
 			if (wanted(entry) && entry.path == text)

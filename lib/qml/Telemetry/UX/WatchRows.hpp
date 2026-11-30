@@ -20,9 +20,9 @@
  * a value moves no row; the nodes it shows in are told once per event-loop
  * turn.
  *
- * The source's roles are found by name, so the Static provider's model and a
- * QML ListModel work as the dynamic one does; a role a source does not have
- * reads as nothing. Qt only.
+ * The source's roles are found by name, so a QML ListModel works as the
+ * Dynamic provider's model does; a role a source does not have reads as
+ * nothing. Qt only.
  */
 #ifndef TELEMETRY_UX_WATCH_ROWS_HPP
 #define TELEMETRY_UX_WATCH_ROWS_HPP
@@ -203,9 +203,8 @@ public:
 	// A path's steps as the tree shows them (PathGrammar.hpp):
 	// "metrology/harmonics/Calib.Phase[2].Offset" is metrology, harmonics,
 	// Calib, Phase, [2], Offset, the first two groups (a "/" follows them); a
-	// backslash keeps the character after it in its step. An older dotted
-	// path ("device.Calib.Gain") and the Static provider's "Catalog / Name"
-	// have no "/": their first step is the group. Each step is its [start, end).
+	// backslash keeps the character after it in its step. Each step is its
+	// [start, end).
 	struct Step {
 		int start = 0;
 		int end = 0;
@@ -249,11 +248,6 @@ private:
 	// browser's compact folders do (the review's 14.3); split again when a
 	// second child comes.
 	static void joinChains(Shape& shape);
-	// A fold an older project saved in the dotted form ("device.Config")
-	// rewritten to its node's path in the "/" form once the node is there;
-	// true when one was.
-	bool migrateFolds(const Shape& shape);
-	bool foldsMigrated_ = false;
 	void walk(const Shape& shape, int node, QVector<int>& rows) const;
 	// Brings the shown rows to the source's present shape, row by row. A
 	// change asked for while it is under way is made right after it.

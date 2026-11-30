@@ -6,7 +6,7 @@ the reference WebSocket server are reused unchanged. The normal demo profile
 remains OFF; its actual Descriptor SHA-256 is checked against the qualified
 default bytes before the scaling profile is built.
 
-`Scaling.mjs` uses actual Static and Dynamic connection Sessions and checks
+`Scaling.mjs` uses the actual Dynamic connection Session and checks
 0/1/32/33/65 selected Fields. A 65-Field host list produces ordered ReadMany
 requests of 32, 32 and 1 IDs, or 65 sequential FieldRead requests in explicitly
 selected Individual mode. It verifies exact U64 text, an Unavailable item in the
@@ -43,7 +43,7 @@ A one-millisecond requested interval is not a guarantee of 1,000 complete
 device cycles per second: each cycle waits for its bounded sequential requests.
 
 Run `run.py` with fresh external `--build-dir`, an installed C++ `--sdk-prefix`,
-matching packed SDK or `--sdk-root`, installed `--codegen-python`, Playwright and
+matching packed SDK or `--sdk-root`, Playwright and
 websockets `--browser-python`, `--node`, `--npm-js`, `--cxx`, `--cmake` and
 `--ninja`. `--sanitize` instruments the native peer on a supporting compiler.
 The runner records commands, hashes and source/installed-package stability.

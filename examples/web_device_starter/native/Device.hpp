@@ -47,17 +47,12 @@ struct Device {
 };
 
 inline Device device;
-inline constexpr telemetry::FieldTable fields{
-	telemetry::field<&Device::readConfig, &Device::writeConfig>("Config", device),
-	telemetry::field<&Device::serialNumber>("SerialNumber", device)};
-inline constexpr telemetry::CommandTable commands{
-	telemetry::command<&Device::reset>("Reset", device)};
-inline constexpr telemetry::ServiceTable services{
-	telemetry::service<&Device::scale>("Scale", device)};
-inline constexpr telemetry::FieldCatalogTable fieldCatalogs{telemetry::group("device", fields)};
-inline constexpr telemetry::CommandCatalogTable commandCatalogs{telemetry::group("device", commands)};
-inline constexpr telemetry::ServiceCatalogTable serviceCatalogs{telemetry::group("device", services)};
-inline constexpr telemetry::Model model{fieldCatalogs, commandCatalogs, serviceCatalogs};
+inline constexpr telemetry::Model model{
+    telemetry::group("device",
+        telemetry::field<&Device::readConfig, &Device::writeConfig>("Config", device),
+        telemetry::field<&Device::serialNumber>("SerialNumber", device),
+        telemetry::command<&Device::reset>("Reset", device),
+        telemetry::service<&Device::scale>("Scale", device))};
 inline constexpr telemetry::descriptor::Descriptor descriptor{model};
 static_assert(descriptor.valid());
 inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();

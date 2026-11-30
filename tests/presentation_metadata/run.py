@@ -184,7 +184,7 @@ def main():
                 if len(found) != 1:
                     raise RuntimeError('Expected one instrumented SDK archive: ' + name)
                 archives.extend(found)
-            for name in ('libtelemetry_ux_configurator.a', 'libtelemetry_ux_static_configurator.a',
+            for name in ('libtelemetry_ux_configurator.a',
                          'libtelemetry_ux_dynamic_configurator.a', 'libtelemetry_ux_qt_connection.a'):
                 found = list(prefix.rglob(name))
                 if len(found) != 1:

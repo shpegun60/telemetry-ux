@@ -75,19 +75,14 @@ Enable changes, choose **Edit**, set `periodMs` to 1 and press **Apply + readbac
 The device clamps it to 10, which appears only after the separate readback. Reset
 and Scale use the same Session/FIFO. Changes require user opt-in.
 
-Dynamic is the default and needs no generator. Static is disabled until its files
-have been prepared. To enable the Static option, add
-`--codegen-python /path/to/python-with-telemetry-codegen-core` to the preparation
-command. The matching installed `telemetry-codegen-core` generates exact DTO/Codec
-and structural metadata with preserving-write support. Static validates the
-observed header against that generated SDK and never falls back to Dynamic.
-Keep your application code outside the generator-owned output directory.
+The page discovers the device through its Descriptor (the Dynamic Session) and
+needs no generator.
 
 ## Export deploy files or a Flash table
 
 Add `--export-web files` to preparation for a self-contained `www/` tree, or
 `--export-web cpp` for those same files plus `www/telemetry_web_assets.hpp`.
-Dynamic-only preparation needs no codegen or generated modules. Run
+Preparation needs no generated modules. Run
 `serve.py --prepared /external/my-device --exported` to test only those exported
 files with the existing host server and native Model. No Node or Python is needed
 on a device that serves the resulting bytes.

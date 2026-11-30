@@ -169,8 +169,6 @@ def create_server(device, public_root, data_dir, port=0, *, leases=False):
                 self.reply(204, b'')
             elif self.path == '/descriptor.bin':
                 self.reply(200, peer.descriptor.read_bytes())
-            elif self.path == '/schema-header.bin':
-                self.reply(200, peer.descriptor.read_bytes()[:64])
             elif self.path == '/demo/transport':
                 self.reply(200, json.dumps(self.server.transport).encode('ascii'), 'application/json')
             elif self.path == '/demo/state':

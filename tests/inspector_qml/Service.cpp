@@ -217,7 +217,7 @@ int main(int argc, char** argv)
 	      QStringLiteral("Response"));
 	CHECK(value(response, QStringLiteral("Gain")) == QStringLiteral("0") &&
 	      value(response, QStringLiteral("Counter")) == QStringLiteral("0"));
-	CHECK(controller.serviceResponseEndpoint() == QStringLiteral("control.Transform"));
+	CHECK(controller.serviceResponseEndpoint() == QStringLiteral("service/Transform"));
 	const QPersistentModelIndex oldCounter = member(response, QStringLiteral("Counter"));
 	CHECK(!response.data(oldCounter, ui::ValueModel::EditableRole).toBool());
 	CHECK(!controller.setScalarText(oldCounter, QStringLiteral("9")));
@@ -294,16 +294,17 @@ int main(int argc, char** argv)
 	CHECK(args.data(member(args, QStringLiteral("Gain")), ui::ValueModel::EditorTextRole)
 	          .toString() == QStringLiteral("25"));
 	const auto samples = member(response, QStringLiteral("Samples"));
+	// 300 values as ranges of 128, each fetched when opened.
 	CHECK(samples.isValid() &&
-	      response.data(samples, ui::ValueModel::ChildCountRole).toInt() == 300 &&
+	      response.data(samples, ui::ValueModel::ItemCountRole).toInt() == 300 &&
+	      response.data(samples, ui::ValueModel::ChildCountRole).toInt() == 3 &&
 	      response.rowCount(samples) == 0);
 	response.fetchMore(samples);
-	CHECK(response.rowCount(samples) == 128);
-	response.fetchMore(samples);
-	CHECK(response.rowCount(samples) == 256);
-	response.fetchMore(samples);
-	CHECK(response.rowCount(samples) == 300 && !response.canFetchMore(samples));
-	CHECK(response.data(response.index(299, 0, samples), ui::ValueModel::ValueRole).toString() ==
+	CHECK(response.rowCount(samples) == 3 && !response.canFetchMore(samples));
+	const auto lastRange = response.index(2, 0, samples);
+	response.fetchMore(lastRange);
+	CHECK(response.rowCount(lastRange) == 44 && !response.canFetchMore(lastRange));
+	CHECK(response.data(response.index(43, 0, lastRange), ui::ValueModel::ValueRole).toString() ==
 	      QStringLiteral("553"));
 	const QPersistentModelIndex copied = member(response, QStringLiteral("Counter"));
 	const auto screenshot = app.arguments().indexOf(QStringLiteral("--screenshot"));
@@ -326,7 +327,7 @@ int main(int argc, char** argv)
 	      response.rowCount() == 0);
 	CHECK(controller.connectWritableDemo());
 	CHECK(controller.serviceOutcome().startsWith(QStringLiteral("Previous session")) &&
-	      controller.serviceOutcome().contains(QStringLiteral("Last Service control.Transform")));
+	      controller.serviceOutcome().contains(QStringLiteral("Last Service service/Transform")));
 	select(QStringLiteral("Reject"));
 	call();
 	CHECK(!finished.last()[0].toBool() && !finished.last()[1].toBool() && response.rowCount() == 0);
@@ -349,14 +350,14 @@ int main(int argc, char** argv)
 	controller.disconnectDevice();
 	CHECK(finished.count() == 7 && !finished.last()[0].toBool() && !finished.last()[1].toBool());
 	CHECK(controller.serviceOutcome().startsWith(
-	          QStringLiteral("Last Service control.Transform · OutcomeUnknown")) &&
+	          QStringLiteral("Last Service service/Transform · OutcomeUnknown")) &&
 	      response.rowCount() == 0);
 	CHECK(controller.connectWritableDemo());
 	QTest::qWait(30);
 	CHECK(controller.demoServiceCount() == 0 && finished.count() == 7 &&
 	      controller.serviceOutcome().startsWith(QStringLiteral("Previous session")) &&
 	      controller.serviceOutcome().contains(
-	          QStringLiteral("Last Service control.Transform · OutcomeUnknown")));
+	          QStringLiteral("Last Service service/Transform · OutcomeUnknown")));
 	const auto history = controller.serviceOutcome();
 	select(QStringLiteral("Reject"));
 	controller.setWritesEnabled(false);

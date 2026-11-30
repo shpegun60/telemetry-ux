@@ -236,9 +236,9 @@ DescriptorContent::Problem DescriptorContent::check(const QByteArray& bytes)
 			value |= static_cast<quint32>(static_cast<quint8>(bytes[at + i])) << (8 * i);
 		return value;
 	};
-	// The header as the SDK's parser lays it out: "TDS3", version 3, minor 0
-	// or 1 (v3.1: type names, attributes, a group tree), a header of 64 bytes,
-	// flags (bit 0 the v3.1 group tree), then the whole file's size.
+	// The header as the SDK's parser lays it out: "TDS3", version 3, minor 1
+	// (v3.1; minor 0, v3.0, is refused as the SDK refuses it), a header of 64
+	// bytes, flags (bit 0 the group tree), then the whole file's size.
 	constexpr quint16 version = 3;
 	constexpr qsizetype headerBytes = 64;
 	if (size == 0)
@@ -254,11 +254,13 @@ DescriptorContent::Problem DescriptorContent::check(const QByteArray& bytes)
 		return {Kind::Version, -1, u16(4)};
 	if (size < headerBytes)
 		return {Kind::EndsEarly, size};
+	if (u16(6) == 0)
+		return {Kind::OldMinor, 6};
 	if (u16(6) > 1)
 		return {Kind::Layout, 6};
 	if (u16(8) != headerBytes)
 		return {Kind::Layout, 8};
-	if (u16(10) > (u16(6) == 1 ? 1 : 0))
+	if (u16(10) > 1)
 		return {Kind::Layout, 10};
 	const qint64 declared = u32(12);
 	if (declared > size)
@@ -273,6 +275,7 @@ DescriptorContent::Problem DescriptorContent::check(const QByteArray& bytes)
 	if (!required && required.status != rt::Status::Capacity)
 		return {required.error == rt::ParseError::Fingerprint ? Kind::Fingerprint
 		        : required.error == rt::ParseError::Limit     ? Kind::Limit
+		        : required.error == rt::ParseError::Version   ? Kind::OldMinor
 		                                                      : Kind::Layout};
 	std::vector<rt::RuntimeType> types(required.requirements.types);
 	std::vector<rt::RuntimeMember> members(required.requirements.members);
@@ -315,6 +318,9 @@ QString DescriptorContent::phrase(const Problem& problem)
 		case Problem::Layout:
 			return problem.at >= 0 ? tr("its bytes are not laid out as a descriptor (at byte %L1)").arg(problem.at)
 			                       : tr("its bytes are not laid out as a descriptor");
+		case Problem::OldMinor:
+			// The SDK's own words, as its C++, JavaScript and Python decoders say them.
+			return QString::fromUtf8(rt::versionRefusal.data(), static_cast<qsizetype>(rt::versionRefusal.size()));
 		case Problem::None:
 			break;
 	}

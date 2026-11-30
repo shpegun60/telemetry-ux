@@ -115,7 +115,8 @@ public:
 	// own counts); anything else is bytes not laid out as a descriptor, at the
 	// byte where that shows when the header says it.
 	struct Problem {
-		enum Kind { None, Empty, TooLarge, Version, EndsEarly, Fingerprint, Layout, Limit };
+		// OldMinor: a descriptor v3.0 (header minor 0), which the SDK no longer reads.
+		enum Kind { None, Empty, TooLarge, Version, EndsEarly, Fingerprint, Layout, Limit, OldMinor };
 		Kind kind = None;
 		// The byte: where the file ends early, or where its layout breaks; -1 when not known.
 		qint64 at = -1;

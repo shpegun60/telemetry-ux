@@ -30,13 +30,11 @@ struct Device {
 	std::array<f::Empty, 4097> empty() const noexcept { return {}; }
 };
 inline Device device;
-inline constexpr telemetry::FieldTable fields{
-    telemetry::field<&Device::flag>("Flag", device),
-    telemetry::field<&Device::mode>("Mode", device),
-    telemetry::field<&Device::empty>("ManyEmpty", device)};
-inline constexpr telemetry::FieldCatalogTable catalogs{telemetry::group("local", fields)};
-inline constexpr telemetry::ServiceCatalogTable<> services{};
-inline constexpr telemetry::Model model{catalogs, telemetry::emptyCommands, services};
+inline constexpr telemetry::Model model{
+    telemetry::group("local",
+        telemetry::field<&Device::flag>("Flag", device),
+        telemetry::field<&Device::mode>("Mode", device),
+        telemetry::field<&Device::empty>("ManyEmpty", device))};
 inline constexpr telemetry::descriptor::Descriptor descriptor{model};
 inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();
 

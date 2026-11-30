@@ -1,5 +1,9 @@
 # Generator source provenance
 
+The QML emitters and the `telemetry-ux-codegen` package described here were
+removed in November 2026 with the Static GUI ([the last section](#everything-old-out-the-static-gui-flat-fixtures-v30-and-the-old-path-grammar-r4-november-2026)).
+This record stays as history.
+
 The QML emitters were moved from `shpegun60/telemetry`, revision
 `4d7afbb48476b5e73c179105f89d6f639bd7bf9c`, directory
 `tools/telemetry_codegen/generators`, into `python/telemetry_ux_codegen`.
@@ -2419,3 +2423,96 @@ operation's outcome from the real provider, into a LogModel),
 `tests/qml_layout/LogLines.cpp` (new: the lines as drawn - a Command, a
 refused write, a Service, a grouped warning opened and its resolution, the
 give-way at 320 px; `log-lines-*.png`).
+
+## Everything old out: the static GUI, flat fixtures, v3.0 and the old path grammar (R4, November 2026)
+
+The owner's decisions of 21 and 26 November 2026: one way to describe and to
+address a device, and descriptor v3.1 only. No project uses the library yet,
+so nothing is migrated or converted; a host that used any of the following
+changes as each part says. The pinned SDK is `telemetry-sdk` main `489ae5e`
+(the group tree is the only public Model, `makeId` is internal, decoders
+refuse v3.0).
+
+**The Static GUI is gone; the GUI is Dynamic only.** Removed:
+`StaticConfiguratorProvider`, `StaticConfiguratorBinding.hpp`,
+`StaticConfigurator.md`, the CMake target and package component
+`TelemetryUX::static_configurator`; the `telemetry-ux-codegen` Python package
+(`python/telemetry_ux_codegen`, `setup.py`, `pyproject.toml`, `MANIFEST.in`),
+which supplied the SDK generator's `--targets qml` and `--ux-starter web|qml`;
+`examples/codegen_qml`, `tests/codegen_qml`, `tests/static_qml_configurator`
+and `tests/web_starter`. In the browser: `createStaticProvider`, its adapter and
+the Static branch of `createSessionProvider` (a Session whose `mode` is not
+`dynamic` is refused with a `TypeError`), the demos' Static/Dynamic choice, the
+own-device starter's `--codegen-python`, `starter-options.js` and
+`static-context.js`, and the demo server's `/schema-header.bin`. The SDK's
+Static C++, JavaScript and TypeScript clients and its generator stay; they serve
+host code, not the GUI.
+
+- A Qt host that built `StaticConfiguratorProvider{device_api::qml::configuratorBinding(api)}`
+  admits the device's Descriptor with an SDK Workbench and gives the view a
+  `DynamicConfiguratorProvider` over a `DynamicConfiguratorBinding`, or over
+  `QtConnectionBinding` for an SDK Qt Session ([Dynamic provider](doc/DynamicConfigurator.md)).
+  `find_package(TelemetryUX COMPONENTS static_configurator)` no longer finds
+  anything; ask for `dynamic_configurator` or `qt_connection`.
+- A browser host that imported the generated `ui/DevicePage.js` (`mountDevice`)
+  or called `createStaticProvider({client, metadata, sdk})` connects with
+  `connectDynamic({transport})` and mounts `mountConfigurator(host, {session})`,
+  or keeps its admitted `DynamicClient` and calls `createDynamicProvider({client})`.
+  `PresentationState.mode` is always `'dynamic'`; the view's mode badge says
+  "Dynamic Descriptor".
+- CI: the jobs "Installed codegen (ubuntu-24.04)" and "Installed codegen
+  (windows-2022)" are gone, and "Installed generated QML example (Linux)" is
+  now "Installed Dynamic QML Configurator (Linux)". The web jobs build no
+  generator wheels; the browser suites run the Dynamic journey only, with their
+  assertion floors lowered to what that journey proves.
+
+**Fixtures and examples are group trees.** Every flat `Model{fields, commands,
+services}`, catalog table and `group(name, table)` in this repository became
+`Model{group(name, items...)...}`: `examples/inspector/DemoPeer.cpp`,
+`examples/dynamic_qml/Device.hpp`, `examples/structured_client/Device.hpp`,
+`examples/web_demo/native/Model.hpp`, `examples/web_device_starter/native/Device.hpp`,
+`tests/device_files` (`main.cpp`, `event_log.cpp`, `panel.cpp`),
+`tests/dynamic_qml_configurator/Fixture.hpp`, `tests/dynamic_watchlist/main.cpp`,
+`tests/endpoint_previews` (`main.cpp`, `model.cpp`),
+`tests/inspector_qml/WatchlistFailures.cpp` and `tests/qml_layout`
+(`DetailsLayout.cpp`, `DeviceTreeKinds.cpp`). A group's number is now its place
+in the one tree, shared by the three kinds, so a Command or a Service in a group
+after the Fields' groups has a new ID: in the Inspector's demo `control/Calibrate`
+is group 3, and the writable peer's Services moved into a group of their own,
+`service`, because a tree's names are unique in a group and `Ping` and `Empty`
+name a Command too. A peer that binds its own device makes its groups from a
+function of that device (`writableDevice(owner)`), so the prototype and every
+peer share one Model type. The web demo's default Descriptor changed with the
+tree; `tests/watchlist_scaling` holds its new hash.
+
+**Descriptor v3.1 only.** `DescriptorContent::check()` refuses a header with
+minor 0 as `Problem::OldMinor` at byte 6, in the SDK's words: "Descriptor v3.0
+is not supported: this SDK reads descriptor v3.1 only"
+(`telemetry::runtime::versionRefusal`); any header flag but the group tree's is
+refused at byte 10. No fixture, golden or check here holds v3.0 bytes.
+
+**One path grammar, no older keys.** Paths are `group/.../endpoint`, then
+`.member` and `[i]`. Removed from `PathGrammar.hpp`: `parseDotted`, `parseAny`,
+`canonical`, `canonicalPrefix`, `compose` and `groupName`. The Watchlist
+(`resolvePath`, `valuePaths`, `binding`, `pathCandidates`), the Batch's finder
+and the "+" completion read the one grammar only: `device.Config.Gain` is not a
+path ("Write a path such as device/Config.Gain or data/Samples[3].") and a
+dotted start completes to nothing. `WatchRows` no longer rewrites folds saved
+in the dotted form (`migrateFolds` is gone) and no longer splits a
+`Catalog / Name` label; the Device tree's fallback path for a model without
+`pathOf` joins names with `/`. A project or Watchlist state saved with dotted
+keys is not translated: rewrite its keys by hand, `device.Config.Gain` as
+`device/Config.Gain`, a nested group as `power/meter/Voltage`.
+
+Kept on purpose: the `\` escapes of a name that holds a path character. A
+group tree's names never do, but the SDK still decodes a flat v3.1 descriptor
+(header flags 0), whose names may, and writes such a path escaped
+(`power\.meter/Voltage`); the UX reads it the same way.
+
+Checks: every UX suite against SDK `489ae5e`; `tests/dynamic_watchlist`
+(`nestedGroups`: the one grammar over nested groups, dotted keys refused),
+`tests/qml_layout/DeviceTreeGroups.cpp` (dotted keys parse as nothing),
+`tests/dynamic_watchlist/watch_rows.cpp` (steps of the one grammar only),
+`tests/device_files` (a v3.0 header refused in the SDK's words),
+`tests/presentation_metadata` (hints drawn by the Dynamic provider in QML) and
+`tests/web_element/SSR.mjs` (no `createStaticProvider` export).
