@@ -148,9 +148,10 @@ void steps()
 	CHECK(at[4].start == 22 && at[4].end == 28);
 	at = Rows::steps(QStringLiteral("data/Samples[3]"));
 	CHECK(at.size() == 3 && at[2].start == 12 && at[2].end == 15);
-	// Only "/", "." and "[" separate steps; the older "Catalog / Name" is one.
+	// Only "/", "." and "[" separate steps: the older "Catalog / Name" label
+	// has no separator of its own, its "/" is a group's.
 	at = Rows::steps(QStringLiteral("Catalog / Name"));
-	CHECK(at.size() == 1 && !at[0].group);
+	CHECK(at.size() == 2 && at[0].group && !at[1].group);
 	// A dotted key of the older grammar has no group step.
 	at = Rows::steps(QStringLiteral("device.Calib.Gain"));
 	CHECK(at.size() == 3 && !at[0].group);
@@ -239,12 +240,12 @@ void parentLabels()
 				return role(rows, row, Rows::ParentLabelRole).toString();
 		return QStringLiteral("?");
 	};
-	CHECK(labelOf("device.Calib.Phase[2].Offset") == QStringLiteral("Phase[2]"));
-	CHECK(labelOf("device.Calib.Phase[2]") == QStringLiteral("Phase"));
-	CHECK(labelOf("device.Calib.Phase") == QStringLiteral("Calib"));
-	CHECK(labelOf("data.M[3][2]") == QStringLiteral("M[3]"));
-	CHECK(labelOf("device.Config.Gain") == QStringLiteral("Config"));
-	CHECK(labelOf("device.Calib").isEmpty() && labelOf("device").isEmpty());
+	CHECK(labelOf("device/Calib.Phase[2].Offset") == QStringLiteral("Phase[2]"));
+	CHECK(labelOf("device/Calib.Phase[2]") == QStringLiteral("Phase"));
+	CHECK(labelOf("device/Calib.Phase") == QStringLiteral("Calib"));
+	CHECK(labelOf("data/M[3][2]") == QStringLiteral("M[3]"));
+	CHECK(labelOf("device/Config.Gain") == QStringLiteral("Config"));
+	CHECK(labelOf("device/Calib").isEmpty() && labelOf("device").isEmpty());
 	rows.setTree(false);
 	for (int row = 0; row < rows.count(); ++row)
 		CHECK(role(rows, row, Rows::ParentLabelRole).toString().isEmpty());
@@ -492,7 +493,7 @@ void selection()
 	rows.selectRange(2, true);
 	CHECK(ints(rows.selectedRows()) == QList<int>({0, 1, 2, 3}));
 	CHECK(rows.selectedLines(true) ==
-	      QStringLiteral("device/Voltage\ndevice.Config.Gain\ndevice.Config.Enabled\ndata.Count"));
+	      QStringLiteral("device/Voltage\ndevice/Config.Gain\ndevice/Config.Enabled\ndata/Count"));
 	rows.clearSelection();
 	CHECK(rows.selectedCount() == 0 && rows.selectedSourceRows().isEmpty());
 	// A reading moves nothing; a row added before keeps the selection on its row.
@@ -516,7 +517,7 @@ void selection()
 	rows.select(6, true);       // data.Count
 	CHECK(ints(rows.selectedSourceRows()) == QList<int>({2, 3, 4}));
 	CHECK(rows.selectedLines(false) ==
-	      QStringLiteral("device/Config.Gain = 1.5\ndevice.Config.Enabled = true\ndata.Count = 7"));
+	      QStringLiteral("device/Config.Gain = 1.5\ndevice/Config.Enabled = true\ndata/Count = 7"));
 	// A fold hides what it covers: those rows leave; folding everything
 	// selected away selects the node folded.
 	rows.setExpanded(2, false);
@@ -530,7 +531,7 @@ void selection()
 	// nodes above them opened.
 	rows.select(2);  // device.Config
 	rows.setTree(false);
-	CHECK(rows.selectedLines(true) == QStringLiteral("device/Config.Gain\ndevice.Config.Enabled"));
+	CHECK(rows.selectedLines(true) == QStringLiteral("device/Config.Gain\ndevice/Config.Enabled"));
 	rows.setTree(true);
 	rows.setExpanded(2, false);  // device.Config folded: its values leave
 	CHECK(rows.selectedCount() == 1 && name(rows, 2) == QStringLiteral("device/Config") && rows.isSelected(2));
@@ -539,13 +540,13 @@ void selection()
 	rows.select(3, true);  // and device.Config.Enabled
 	rows.setTree(true);    // device.Config opened again to show it
 	CHECK(rows.folded().isEmpty() &&
-	      rows.selectedLines(true) == QStringLiteral("device/Config.Enabled\ndata.First"));
+	      rows.selectedLines(true) == QStringLiteral("device/Config.Enabled\ndata/First"));
 	// Folding everything over what is selected selects the nodes folded,
 	// whichever way the fold comes (here a project's folds).
 	rows.select(3);  // device.Config.Gain
 	rows.select(7, true);  // data.First
 	rows.setFolded({QStringLiteral("device/Config"), QStringLiteral("data")});
-	CHECK(rows.selectedLines(true) == QStringLiteral("device/Config.Gain\ndevice.Config.Enabled\ndata.Count\ndata.First"));
+	CHECK(rows.selectedLines(true) == QStringLiteral("device/Config.Gain\ndevice/Config.Enabled\ndata/Count\ndata/First"));
 	CHECK(rows.selectedCount() == 2);
 	rows.expandAll();
 	// A selection of every value kept to the list and back keeps the folds

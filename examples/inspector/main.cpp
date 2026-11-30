@@ -239,9 +239,9 @@ int main(int argc, char** argv)
 			    });
 		    });
 		QTimer::singleShot(0, &controller, [&] {
+			// The first group's first Field: the writable demo's device/Config.
 			auto* model = controller.endpoints();
-			const auto catalog = model->index(0, 0, model->index(0, 0));
-			if (!controller.selectEndpoint(model->index(0, 0, catalog)) || !controller.refresh())
+			if (!controller.selectEndpoint(model->index(0, 0, model->index(0, 0))) || !controller.refresh())
 				app.exit(26);
 		});
 		QTimer::singleShot(15000, &app, [&] {
@@ -315,10 +315,9 @@ int main(int argc, char** argv)
 			if (!controller.connected() || smokeReadStarted)
 				return;
 			smokeReadStarted = true;
+			// The first group's first Field: the demo's measure/Voltage.
 			auto* model = controller.endpoints();
-			const auto fieldGroup = model->index(0, 0);
-			const auto catalog = model->index(0, 0, fieldGroup);
-			if (!controller.selectEndpoint(model->index(0, 0, catalog)) || !controller.refresh())
+			if (!controller.selectEndpoint(model->index(0, 0, model->index(0, 0))) || !controller.refresh())
 				app.exit(4);
 		};
 		QObject::connect(&controller, &inspector_qml::InspectorController::stateChanged, &app,

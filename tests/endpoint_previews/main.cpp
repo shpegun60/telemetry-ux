@@ -55,7 +55,8 @@ struct Parsed {
 	std::array<rt::RuntimeType, 32> types{};
 	std::array<rt::RuntimeMember, 8> members{};
 	std::array<rt::RuntimeEnumEntry, 16> enums{};
-	std::array<rt::RuntimeCatalog, 8> catalogs{};
+	// One catalog per group and kind in a tree.
+	std::array<rt::RuntimeCatalog, 16> catalogs{};
 	std::array<rt::RuntimeEndpoint, 128> endpoints{};
 	rt::RuntimeSchemaWorkspace workspace{types, members, enums, catalogs, endpoints};
 	rt::RuntimeSchema schema;

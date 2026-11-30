@@ -282,7 +282,7 @@ void endpointInvalidationChecks()
 			for (const auto role : roles)
 				CHECK(!endpoints.data(index, role).isValid());
 		CHECK(endpoints.endpoint(field).isEmpty());
-		CHECK(resets.isEmpty() && endpoints.rowCount() == 3 && fixture->packets == 0);
+		CHECK(resets.isEmpty() && endpoints.rowCount() == 4 && fixture->packets == 0);
 	}
 }
 
@@ -388,9 +388,12 @@ void controllerChecks()
 	CHECK(insertReentries == 1 && values->rowCount(sampleRoot) == 128);
 	CHECK(dataReentries == 1 &&
 	      values->data(sampleRoot, ui::ValueModel::LoadedCountRole).toInt() == 128);
-	CHECK(value(*values, values->index(127, 0, sampleRoot)) == QStringLiteral("127"));
 	QObject::disconnect(insertGuard);
 	QObject::disconnect(dataGuard);
+	// A long array's rows are ranges of 128; the first holds 0 ... 127.
+	const auto firstRange = values->index(0, 0, sampleRoot);
+	values->fetchMore(firstRange);
+	CHECK(value(*values, values->index(127, 0, firstRange)) == QStringLiteral("127"));
 	CHECK(controller.selectEndpoint(endpoint(*endpoints, 1, 65536)));
 
 	controller.setReplyDelay(100);
@@ -461,13 +464,13 @@ void controllerChecks()
 	CHECK(file.write(descriptor) == descriptor.size());
 	file.close();
 	CHECK(controller.loadDescriptor(QUrl::fromLocalFile(file.fileName())));
-	CHECK(!controller.connected() && endpoints->rowCount() == 3);
+	CHECK(!controller.connected() && endpoints->rowCount() == 4);
 	bool nativePathLoaded = false;
 	const auto nativePath = QDir::toNativeSeparators(file.fileName());
 	CHECK(QMetaObject::invokeMethod(&controller, "openDescriptorPath", Qt::DirectConnection,
 	                                Q_RETURN_ARG(bool, nativePathLoaded),
 	                                Q_ARG(QString, nativePath)));
-	CHECK(nativePathLoaded && !controller.connected() && endpoints->rowCount() == 3);
+	CHECK(nativePathLoaded && !controller.connected() && endpoints->rowCount() == 4);
 	CHECK(controller.selectEndpoint(endpoint(*endpoints, 1, 65536)));
 	CHECK(!controller.refresh() && !controller.busy() && !controller.canRefresh() &&
 	      controller.inspector().pending() == 0);

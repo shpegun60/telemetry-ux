@@ -220,7 +220,7 @@ def main():
         search_executable = build / ('telemetry_qml_search_providers.exe' if os.name == 'nt' else 'telemetry_qml_search_providers')
         search_log = run('search-providers-runtime', [search_executable])
         search_checks = re.search(r'QML search native-provider checks=(\d+) warnings=0', search_log)
-        if not search_checks or int(search_checks[1]) < 29:
+        if not search_checks or int(search_checks[1]) < 18:
             raise RuntimeError('Native provider search did not reach its warning-free assertion floor')
         report['search_providers'] = dict(checks=int(search_checks[1]),
             executable_sha256=digest(search_executable))

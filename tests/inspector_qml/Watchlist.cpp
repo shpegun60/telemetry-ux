@@ -116,7 +116,7 @@ void formattingChecks()
 	std::array<rt::RuntimeType, 128> types{};
 	std::array<rt::RuntimeMember, 256> members{};
 	std::array<rt::RuntimeEnumEntry, 32> enums{};
-	std::array<rt::RuntimeCatalog, 16> catalogs{};
+	std::array<rt::RuntimeCatalog, 64> catalogs{};
 	std::array<rt::RuntimeEndpoint, 64> endpoints{};
 	rt::RuntimeSchemaWorkspace metadata{types, members, enums, catalogs, endpoints};
 	const auto parsed = rt::RuntimeSchema::parse(peer.descriptor(), metadata);
