@@ -1,4 +1,4 @@
-export {createDynamicProvider, createStaticProvider, createSessionProvider} from './Provider.js';
+export {createDynamicProvider, createSessionProvider} from './Provider.js';
 export {
 	mountConfigurator,
 	mountFieldEditor,

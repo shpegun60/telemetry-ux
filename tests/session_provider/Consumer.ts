@@ -1,5 +1,5 @@
 /* Installed public Session -> UX programmer journey. SPDX-License-Identifier: MIT. */
-import {connectStatic, connectDynamic} from 'telemetry-sdk';
+import {connectDynamic} from 'telemetry-sdk';
 import type {ConnectionProfile} from 'telemetry-sdk/session';
 import {
 	createSessionProvider,
@@ -13,19 +13,14 @@ import {
 import type {
 	SessionPresentationState, PresentationProvider, BatchPresentationProvider} from
 	'telemetry-ux/web';
-import * as sdk from './generated/js/device.js';
-import {structuralMetadata} from './generated/js/device.metadata.js';
 
 export async function windows(transport: ConnectionProfile, host: HTMLElement)
 {
-	const stat = await connectStatic({sdk, metadata : structuralMetadata, transport});
-	const generated: typeof sdk = stat.sdk as typeof sdk;
-	void generated;
 	const dyn = await connectDynamic({transport});
-	const full = mountConfigurator(host, {session : stat});
+	const full = mountConfigurator(host, {session : dyn});
 	const field = mountFieldEditor(
 	    host,
-	    {session : stat, endpoint : {category : 'field', catalog : 'control', name : 'Config'}});
+	    {session : dyn, endpoint : {category : 'field', catalog : 'control', name : 'Config'}});
 	const command = mountCommandPanel(host, {session : dyn, endpoint : {category : 2, id : 1}});
 	const service = mountServicePanel(
 	    host,
@@ -57,7 +52,7 @@ export async function windows(transport: ConnectionProfile, host: HTMLElement)
 	provider.refreshWatch();
 	provider.executeBatch();
 	const watch = mountWatchlist(host, {session : dyn});
-	const batch = mountBatchEditor(host, {session : stat});
+	const batch = mountBatchEditor(host, {session : dyn});
 	const running: boolean = state.watch.running;
 	const itemStatus: string|undefined = state.batch.items[0]?.status;
 	provider.setWatchIndividual(true);
@@ -68,7 +63,7 @@ export async function windows(transport: ConnectionProfile, host: HTMLElement)
 	// @ts-expect-error optional operations stay bounded to known operation names
 	provider.addBatch('writeMany');
 	// @ts-expect-error selectors are endpoint categories, not arbitrary strings
-	createSessionProvider({session : stat, endpoint : {category : 'anything', id : 0}});
+	createSessionProvider({session : dyn, endpoint : {category : 'anything', id : 0}});
 	// @ts-expect-error scalar text remains exact text
 	provider.setText([ 'large' ], 9007199254740993, state.revision);
 	// @ts-expect-error immutable state

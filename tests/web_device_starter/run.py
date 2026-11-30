@@ -138,8 +138,7 @@ def main():
             browser = playwright.chromium.launch()
             report['browser_version'] = browser.version
             try:
-                modes = ('dynamic', 'static') if receipt.get('static_generated') else ('dynamic',)
-                for mode in modes:
+                for mode in ('dynamic',):
                     start = report['checks']
                     page = browser.new_page(viewport={'width':1280, 'height':1100})
                     requests, sockets = [], []
@@ -151,22 +150,9 @@ def main():
                         dict(url=response.url, status=response.status)) if response.status >= 400 and
                         response.request.resource_type in ('document', 'script', 'stylesheet', 'image', 'font') else None)
                     page.goto('http://127.0.0.1:' + str(server.server_port))
-                    check(page.locator('#mode option[value="static"]').is_disabled() == (not receipt.get('static_generated')), 'Static option matches actual generated files')
-                    if not receipt.get('static_generated'):
-                        page.wait_for_load_state('networkidle')
-                        check(not (public / 'generated').exists(), 'Default Dynamic application contains no generated DTO module tree')
-                        check('import(' not in (public / 'static-context.js').read_text(encoding='utf8'),
-                              'Dynamic-only context contains no conditional generated-module imports')
-                        before_static = native()
-                        request_count, socket_count = len(requests), len(sockets)
-                        page.evaluate('document.getElementById("mode").value="static"')
-                        page.locator('#connect').click()
-                        expect(page.locator('#error')).to_contain_text('Static mode needs generated files')
-                        expect(page.locator('#connect')).to_be_enabled()
-                        check(native() == before_static, 'Forced unsupported Static never acquires a Session or invokes an endpoint')
-                        check(len(requests) == request_count and len(sockets) == socket_count,
-                              'Forced unsupported Static performs no HTTP/bootstrap/WebSocket or Dynamic fallback')
-                    page.locator('#mode').select_option(mode)
+                    page.wait_for_load_state('networkidle')
+                    check(not page.locator('#mode').count(), 'The page offers one client, the Dynamic one')
+                    check(not (public / 'generated').exists(), 'The application contains no generated DTO module tree')
                     if args.extra_json:
                         extra = page.evaluate('''async name => {
                             const response = await fetch('./' + name);

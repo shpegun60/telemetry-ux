@@ -26,7 +26,7 @@ export async function runElementChecks()
 		await Promise.resolve();
 	};
 
-	function fixture(name, mode = 'static', hooks = {})
+	function fixture(name, mode = 'dynamic', hooks = {})
 	{
 		const counters = {subscriptions : 0, unsubscriptions : 0, io : 0, lifecycle : 0, snapshots : 0};
 		const listeners = new Set();
@@ -116,7 +116,7 @@ export async function runElementChecks()
 		      'import does not register');
 		const early = host();
 		let reentrantConstructor;
-		const earlyProvider = fixture('Before registration', 'static', {
+		const earlyProvider = fixture('Before registration', 'dynamic', {
 			subscribe() {
 			    reentrantConstructor = defineConfiguratorElement();
 			}
@@ -157,7 +157,7 @@ export async function runElementChecks()
 		check(element.provider === null, 'new element starts without provider');
 		document.body.append(element);
 		check(views(element).length === 0, 'connect before provider does not mount');
-		const first = fixture('First static');
+		const first = fixture('First');
 		element.provider = first.provider;
 		check(views(element).length === 1 && first.counters.subscriptions === 1,
 		      'provider assignment to connected element mounts synchronously');
@@ -217,7 +217,7 @@ export async function runElementChecks()
 		document.body.append(removeHost);
 		let lateRead;
 		let removeOnce = true;
-		const removing = fixture('Remove inside subscribe', 'static', {
+		const removing = fixture('Remove inside subscribe', 'dynamic', {
 			subscribe() {
 			    if (removeOnce) {
 				    removeOnce = false;
@@ -240,7 +240,7 @@ export async function runElementChecks()
 		const replacingHost = host();
 		document.body.append(replacingHost);
 		const replacement = fixture('Replacement current', 'dynamic');
-		const replacing = fixture('Retired during subscribe', 'static', {
+		const replacing = fixture('Retired during subscribe', 'dynamic', {
 			subscribe(listener, state) {
 			    listener(state);
 			    replacingHost.provider = replacement.provider;
@@ -261,7 +261,7 @@ export async function runElementChecks()
 		document.body.append(unsubscribeHost);
 		const final = fixture('Unsubscribe selected final', 'dynamic');
 		const skipped = fixture('Superseded before mount');
-		const previous = fixture('Unsubscribe previous', 'static', {
+		const previous = fixture('Unsubscribe previous', 'dynamic', {
 			unsubscribe() {
 			    unsubscribeHost.provider = final.provider;
 			}
@@ -279,7 +279,7 @@ export async function runElementChecks()
 		const unsubscribeRemoveHost = host();
 		document.body.append(unsubscribeRemoveHost);
 		const afterRemoval = fixture('Retained after unsubscribe removal', 'dynamic');
-		const removingPrevious = fixture('Previous removes during unsubscribe', 'static', {
+		const removingPrevious = fixture('Previous removes during unsubscribe', 'dynamic', {
 			unsubscribe() {
 			    unsubscribeRemoveHost.remove();
 			}
@@ -300,7 +300,7 @@ export async function runElementChecks()
 		const abaHost = host();
 		document.body.append(abaHost);
 		let bounce = true;
-		const aba = fixture('Remove and reconnect in subscribe', 'static', {
+		const aba = fixture('Remove and reconnect in subscribe', 'dynamic', {
 			subscribe() {
 			    if (bounce) {
 				    bounce = false;
@@ -318,7 +318,7 @@ export async function runElementChecks()
 		      'all lifecycle operations preserve the application panel');
 
 		// Three independently mounted panels share one host-owned provider and selection.
-		const shared = fixture('Shared selection', 'static', {actions : {
+		const shared = fixture('Shared selection', 'dynamic', {actions : {
 			refresh : true, beginEdit : true, cancelEdit : true,
 			apply : true, execute : true, call : true
 		}});
@@ -720,7 +720,7 @@ export async function runElementChecks()
 					hasDraft : false,
 					hasResponse : false,
 					connection : sessionProvider ? {
-						mode : 'static',
+						mode : 'dynamic',
 						session : 17,
 						state : phase.disposed || phase.current ? 'ready' : 'disconnected',
 						ready : Boolean(phase.disposed || phase.current)

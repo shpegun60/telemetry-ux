@@ -169,7 +169,8 @@ void modelChecks()
 	CHECK(endpoints.roleNames().value(Qt::DisplayRole) == QByteArrayLiteral("display"));
 	CHECK(values.roleNames().value(Qt::DisplayRole) == QByteArrayLiteral("display"));
 	endpoints.rebuild(fixture->inspector);
-	CHECK(endpointResets.count() == 1 && endpoints.rowCount() == 3);
+	// The demo is a group tree: measure, device, data and control.
+	CHECK(endpointResets.count() == 1 && endpoints.rowCount() == 4);
 	CHECK(endpoints.columnCount() == 1 && endpoints.endpoint({}).isEmpty());
 	const std::array<std::uint32_t, 7> ids{0, 65536, 65537, 65538, 131072, 131073, 131074};
 	for (const auto id : ids) {
@@ -183,8 +184,9 @@ void modelChecks()
 		CHECK(!metadata.value("path").toString().isEmpty());
 		CHECK(!endpoints.parent(index).isValid() || endpoints.parent(index).model() == &endpoints);
 	}
-	CHECK(endpoint(endpoints, 2, 0).isValid());
-	CHECK(endpoint(endpoints, 3, 0).isValid());
+	// control/Calibrate (group 3) and device/Identity (group 1).
+	CHECK(endpoint(endpoints, 2, 0x30000).isValid());
+	CHECK(endpoint(endpoints, 3, 0x10000).isValid());
 	CHECK(fixture->packets == 0 && !fixture->inspector.nextPacket());
 	ui::EndpointModel foreign;
 	foreign.rebuild(fixture->inspector);
@@ -231,7 +233,9 @@ void modelChecks()
 	fixture->read(131072);
 	values.resetSnapshot(fixture->inspector);
 	const auto array = values.index(0, 0);
-	CHECK(values.data(array, ui::ValueModel::ChildCountRole).toUInt() == 16384);
+	// A long array shows ranges of 128, each fetched when opened.
+	CHECK(values.data(array, ui::ValueModel::ChildCountRole).toUInt() == 128);
+	CHECK(values.data(array, ui::ValueModel::ItemCountRole).toUInt() == 16384);
 	CHECK(values.data(array, ui::ValueModel::LoadedCountRole).toInt() == 0);
 	CHECK(values.rowCount(array) == 0 && values.canFetchMore(array));
 	const int previousInsertions = inserted.count();
@@ -239,14 +243,12 @@ void modelChecks()
 	CHECK(values.rowCount(array) == 128 && inserted.count() == previousInsertions + 1);
 	CHECK(values.data(array, ui::ValueModel::LoadedCountRole).toInt() == 128);
 	CHECK(inserted.last().at(1).toInt() == 0 && inserted.last().at(2).toInt() == 127);
-	CHECK(value(values, values.index(127, 0, array)) == QStringLiteral("127"));
-	while (values.canFetchMore(array)) {
-		const auto before = values.rowCount(array);
-		values.fetchMore(array);
-		CHECK(values.rowCount(array) == before + 128);
-	}
-	CHECK(values.rowCount(array) == 16384);
-	CHECK(value(values, values.index(16383, 0, array)) == QStringLiteral("16383"));
+	CHECK(!values.canFetchMore(array));
+	const auto lastRange = values.index(127, 0, array);
+	CHECK(values.rowCount(lastRange) == 0 && values.canFetchMore(lastRange));
+	values.fetchMore(lastRange);
+	CHECK(values.rowCount(lastRange) == 128);
+	CHECK(value(values, values.index(127, 0, lastRange)) == QStringLiteral("16383"));
 	CHECK(fixture->workspace.reset() == rt::Status::Ok);
 	CHECK(!values.data(array).isValid() && !values.canFetchMore(array));
 	CHECK(endpoints.endpoint(endpoint(endpoints, 1, 0)).isEmpty());
@@ -298,10 +300,10 @@ void controllerChecks()
 	QSignalSpy finished{&controller, &ui::InspectorController::readFinished};
 	QSignalSpy state{&controller, &ui::InspectorController::stateChanged};
 	CHECK(controller.connectDemo() && controller.connected());
-	CHECK(state.count() > 0 && endpoints->rowCount() == 3);
-	CHECK(controller.selectEndpoint(endpoint(*endpoints, 2, 0)));
+	CHECK(state.count() > 0 && endpoints->rowCount() == 4);
+	CHECK(controller.selectEndpoint(endpoint(*endpoints, 2, 0x30000)));
 	CHECK(!controller.refresh() && !controller.canRefresh());
-	CHECK(controller.selectEndpoint(endpoint(*endpoints, 3, 0)));
+	CHECK(controller.selectEndpoint(endpoint(*endpoints, 3, 0x10000)));
 	CHECK(!controller.refresh() && !controller.canRefresh());
 	CHECK(controller.inspector().pending() == 0 && !controller.busy());
 	CHECK(controller.selectEndpoint(endpoint(*endpoints, 1, 65536)));
@@ -820,7 +822,8 @@ void independentProviderBridgeChecks()
 	CHECK(reader->selectEndpoint(oldIndex));
 	CHECK(reader->refresh());
 	caller->setAllowMutations(true);
-	CHECK(caller->selectEndpoint(endpoint(*services, 3, 0)));
+	// The writable demo's service/Transform (group 2).
+	CHECK(caller->selectEndpoint(endpoint(*services, 3, 0x20000)));
 	CHECK(caller->canCallService() && caller->callService());
 	CHECK(controller.inspector().pending() == 2);
 	QSignalSpy facts{&controller, &ui::InspectorController::configuratorOperationFinished};

@@ -97,16 +97,20 @@ struct Device {
 };
 inline Device device;
 #define DEMO_SIGNAL(n) telemetry::field<&Device::signal>("Signal" #n, device)
-inline constexpr telemetry::FieldTable measureFields{
-    telemetry::field<&Device::voltage>("Voltage", device), telemetry::field<&Device::current>("Current", device),
-    telemetry::field<&Device::power>("Power", device), telemetry::field<&Device::counter>("Counter", device),
-    telemetry::field<&Device::samples>("Samples", device)};
-inline constexpr telemetry::FieldTable deviceFields{
-    telemetry::field<&Device::readConfig, &Device::writeConfig>("Config", device),
-    telemetry::field<&Device::readMode, &Device::writeMode>("Mode", device)};
-// 65 Fields: two that "volt" finds, then Signal0 ... Signal62.
-inline constexpr telemetry::FieldTable signalFields{
-    telemetry::field<&Device::signal>("BusVolts", device), telemetry::field<&Device::signal>("CellVoltMin", device),
+// signals: 65 Fields, two that "volt" finds, then Signal0 ... Signal62.
+inline constexpr telemetry::Model model{
+    telemetry::group("measure",
+        telemetry::field<&Device::voltage>("Voltage", device),
+        telemetry::field<&Device::current>("Current", device),
+        telemetry::field<&Device::power>("Power", device),
+        telemetry::field<&Device::counter>("Counter", device),
+        telemetry::field<&Device::samples>("Samples", device)),
+    telemetry::group("device",
+        telemetry::field<&Device::readConfig, &Device::writeConfig>("Config", device),
+        telemetry::field<&Device::readMode, &Device::writeMode>("Mode", device)),
+    telemetry::group("signals",
+        telemetry::field<&Device::signal>("BusVolts", device),
+        telemetry::field<&Device::signal>("CellVoltMin", device),
     DEMO_SIGNAL(0), DEMO_SIGNAL(1), DEMO_SIGNAL(2), DEMO_SIGNAL(3), DEMO_SIGNAL(4), DEMO_SIGNAL(5), DEMO_SIGNAL(6),
     DEMO_SIGNAL(7), DEMO_SIGNAL(8), DEMO_SIGNAL(9), DEMO_SIGNAL(10), DEMO_SIGNAL(11), DEMO_SIGNAL(12), DEMO_SIGNAL(13),
     DEMO_SIGNAL(14), DEMO_SIGNAL(15), DEMO_SIGNAL(16), DEMO_SIGNAL(17), DEMO_SIGNAL(18), DEMO_SIGNAL(19), DEMO_SIGNAL(20),
@@ -115,21 +119,16 @@ inline constexpr telemetry::FieldTable signalFields{
     DEMO_SIGNAL(35), DEMO_SIGNAL(36), DEMO_SIGNAL(37), DEMO_SIGNAL(38), DEMO_SIGNAL(39), DEMO_SIGNAL(40), DEMO_SIGNAL(41),
     DEMO_SIGNAL(42), DEMO_SIGNAL(43), DEMO_SIGNAL(44), DEMO_SIGNAL(45), DEMO_SIGNAL(46), DEMO_SIGNAL(47), DEMO_SIGNAL(48),
     DEMO_SIGNAL(49), DEMO_SIGNAL(50), DEMO_SIGNAL(51), DEMO_SIGNAL(52), DEMO_SIGNAL(53), DEMO_SIGNAL(54), DEMO_SIGNAL(55),
-    DEMO_SIGNAL(56), DEMO_SIGNAL(57), DEMO_SIGNAL(58), DEMO_SIGNAL(59), DEMO_SIGNAL(60), DEMO_SIGNAL(61), DEMO_SIGNAL(62)};
+    DEMO_SIGNAL(56), DEMO_SIGNAL(57), DEMO_SIGNAL(58), DEMO_SIGNAL(59), DEMO_SIGNAL(60), DEMO_SIGNAL(61), DEMO_SIGNAL(62)),
+    telemetry::group("control",
+        telemetry::command<&Device::setEnabled>("SetEnabled", device),
+        telemetry::command<&Device::reset>("Reset", device),
+        telemetry::command<&Device::setVoltage>("SetVoltage", device),
+        telemetry::service<&Device::scale>("Scale", device))};
 #undef DEMO_SIGNAL
-inline constexpr telemetry::CommandTable controlCommands{
-    telemetry::command<&Device::setEnabled>("SetEnabled", device), telemetry::command<&Device::reset>("Reset", device),
-    telemetry::command<&Device::setVoltage>("SetVoltage", device)};
-inline constexpr telemetry::ServiceTable controlServices{telemetry::service<&Device::scale>("Scale", device)};
-inline constexpr telemetry::FieldCatalogTable fields{telemetry::group("measure", measureFields),
-                                                      telemetry::group("device", deviceFields),
-                                                      telemetry::group("signals", signalFields)};
-inline constexpr telemetry::CommandCatalogTable commands{telemetry::group("control", controlCommands)};
-inline constexpr telemetry::ServiceCatalogTable services{telemetry::group("control", controlServices)};
-inline constexpr telemetry::Model model{fields, commands, services};
-// Built without type names (a v3.0 descriptor, as a device built with
-// TELEMETRY_TYPE_NAMES 0 sends): the kinds' own words, "struct (3)" and
-// "enum (3)", stay covered here; DeviceTreeNamed.cpp has the names.
+// Built without type names (as a device built with TELEMETRY_TYPE_NAMES 0
+// sends them): the kinds' own words, "struct (3)" and "enum (3)", stay
+// covered here; DeviceTreeNamed.cpp has the names.
 inline constexpr auto descriptor = telemetry::descriptor::withoutTypeNames(model);
 inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();
 } // namespace demo

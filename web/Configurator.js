@@ -945,7 +945,7 @@ function mountPresentation(element, provider, categoryFilter, now)
 		root.dataset.mode = state.mode;
 		root.dataset.selected = state.selected?.key || '';
 		root.setAttribute('aria-busy', String(state.busy));
-		mode.textContent = state.mode === 'static' ? 'Static SDK' : 'Dynamic Descriptor';
+		mode.textContent = 'Dynamic Descriptor';
 		renderWatchlist();
 		permissionInput.checked = state.writesEnabled;
 		permissionInput.disabled = state.busy || !state.current;

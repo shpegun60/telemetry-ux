@@ -43,13 +43,13 @@ def main():
             browser = playwright.chromium.launch()
             report['browser'] = dict(name='Chromium', version=browser.version)
             try:
-                for mode in ('static', 'dynamic'):
+                for mode in ('dynamic',):
                     start = report['checks']
                     server.peer.line('reset')
                     page = browser.new_page(viewport={'width':1440,'height':1100})
                     page.on('pageerror', lambda error: report['errors'].append(str(error)))
                     page.on('console', lambda msg: report['warnings'].append(msg.text) if msg.type in ('warning','error') else None)
-                    page.goto('http://127.0.0.1:' + str(server.server_port) + '/?mode=' + mode)
+                    page.goto('http://127.0.0.1:' + str(server.server_port) + '/')
                     expect(page.locator('body')).to_have_attribute('data-ready','true')
                     a,b,full,command,service = (page.locator('#'+name) for name in ('field-a','field-b','full','command','service'))
                     def action(view,name): return view.locator('[data-action="'+name+'"]')
@@ -296,7 +296,7 @@ def main():
                     demo=browser.new_page(viewport={'width':1440,'height':1000})
                     demo.on('pageerror',lambda error:report['errors'].append(str(error)))
                     demo.goto('http://127.0.0.1:'+str(server.server_port)+'/demo.html')
-                    demo.locator('#mode').select_option(mode); demo.locator('#connect').click()
+                    demo.locator('#connect').click()
                     expect(demo.locator('#connection-status')).to_have_text('ready')
                     left,right=demo.locator('#left'),demo.locator('#right')
                     before=state()

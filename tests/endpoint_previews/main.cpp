@@ -36,24 +36,18 @@ inline constexpr auto names = [] {
 }();
 template<std::size_t... I>
 constexpr auto scalars(std::index_sequence<I...>) {
-	return telemetry::FieldTable{telemetry::field<&Owner::scalar>(names[I].data(), owner)...};
+	return telemetry::group("scalars", telemetry::field<&Owner::scalar>(names[I].data(), owner)...);
 }
 template<std::size_t... I>
 constexpr auto blocks(std::index_sequence<I...>) {
-	return telemetry::FieldTable{telemetry::field<&Owner::block>(names[I].data(), owner)...};
+	return telemetry::group("blocks", telemetry::field<&Owner::block>(names[I].data(), owner)...);
 }
-inline constexpr auto scalarFields = scalars(std::make_index_sequence<70>{});
-inline constexpr auto blockFields = blocks(std::make_index_sequence<40>{});
-inline constexpr telemetry::FieldTable specialFields{
-    telemetry::field<&Owner::empty>("Empty", owner),
-    telemetry::field<&Owner::tooLarge>("Oversized", owner),
-    telemetry::field<&Owner::mode>("Mode", owner),
-    telemetry::field<&Owner::flag>("Bool", owner)};
-inline constexpr telemetry::FieldCatalogTable fields{
-    telemetry::group("scalars", scalarFields), telemetry::group("blocks", blockFields),
-    telemetry::group("special", specialFields)};
-inline constexpr telemetry::ServiceCatalogTable<> noServices{};
-inline constexpr telemetry::Model model{fields, telemetry::emptyCommands, noServices};
+inline constexpr telemetry::Model model{
+    scalars(std::make_index_sequence<70>{}), blocks(std::make_index_sequence<40>{}),
+    telemetry::group("special", telemetry::field<&Owner::empty>("Empty", owner),
+                     telemetry::field<&Owner::tooLarge>("Oversized", owner),
+                     telemetry::field<&Owner::mode>("Mode", owner),
+                     telemetry::field<&Owner::flag>("Bool", owner))};
 inline constexpr telemetry::descriptor::Descriptor descriptor{model};
 inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();
 struct Parsed {

@@ -1,5 +1,5 @@
 // Public programmer journey; the existing demo owns all transport/model bytes. MIT.
-import {connectStatic, connectDynamic, demoWebSocket} from 'telemetry-sdk';
+import {connectDynamic, demoWebSocket} from 'telemetry-sdk';
 import {
 	createSessionProvider,
 	mountConfigurator,
@@ -9,15 +9,10 @@ import {
 	mountWatchlist,
 	mountBatchEditor
 } from 'telemetry-ux/web';
-import * as sdk from './generated/js/device.js';
-import {structuralMetadata} from './generated/js/device.metadata.js';
 
-const mode = new URL(location.href).searchParams.get('mode') || 'static';
 const transport = demoWebSocket(location.origin, {enableReadMany : true, enableBatch : true});
-const session =
-    mode === 'static'
-        ? await connectStatic({sdk, metadata : structuralMetadata, transport, timeoutMs : 5000})
-        : await connectDynamic({transport, timeoutMs : 5000});
+const session = await connectDynamic({transport, timeoutMs : 5000});
+const configId = session.schema.fields.find(row => row.name === 'Config').id;
 const field = {
 	category : 'field',
 	catalog : 'control',
@@ -58,19 +53,17 @@ window.suite = {
 	providers,
 	borrowed,
 	invalidMounts,
-	mode,
+	mode : 'dynamic',
 	async seedNaN() {
-	    const target = mode === 'static' ? sdk.control.fields.Config : sdk.control.fields.Config.id;
-	    const before = await session.read(target);
+	    const before = await session.read(configId);
 	    before.value.f32 = NaN;
 	    before.value.zero = -0;
-	    const result = await session.write(target, before.value);
+	    const result = await session.write(configId, before.value);
 	    providers.a.invalidateData('Host initialized NaN fixture');
 	    return result.succeeded;
 	},
 	async hasNaN() {
-	    const target = mode === 'static' ? sdk.control.fields.Config : sdk.control.fields.Config.id;
-	    const result = await session.read(target);
+	    const result = await session.read(configId);
 	    return result.valueStatus === 'Ok' && Number.isNaN(result.value.f32) &&
 	           Object.is(result.value.zero, -0);
 	},

@@ -1,8 +1,6 @@
 // Reference-server connection owner; the shared views own presentation only. MIT.
-import {connectDynamic, connectStatic, demoWebSocket} from 'telemetry-sdk';
+import {connectDynamic, demoWebSocket} from 'telemetry-sdk';
 import {mountConfigurator} from 'telemetry-ux/web';
-import * as sdk from './generated/js/device.js';
-import {structuralMetadata} from './generated/js/device.metadata.js';
 
 const get = id => document.getElementById(id);
 const transport = demoWebSocket(location.origin, {enableReadMany : true, enableBatch : true});
@@ -10,7 +8,6 @@ let session, unsubscribe, views = [], working = false, ownerError = '';
 
 function state()
 {
-	get('mode').disabled = working || !!session && session.state !== 'closed';
 	get('connect').disabled = working || !!session && session.state !== 'closed';
 	get('disconnect').disabled = working || !session || session.state !== 'ready';
 	get('reconnect').disabled = working || !session || session.state === 'closed';
@@ -48,10 +45,7 @@ get('connect').addEventListener(
 	             for (const view of views)
 		             view.unmount();
 	             views = [];
-	             session =
-	                 get('mode').value === 'static'
-	                     ? await connectStatic({sdk, metadata : structuralMetadata, transport})
-	                     : await connectDynamic({transport});
+	             session = await connectDynamic({transport});
 	             unsubscribe = session.subscribe(state);
 	             try {
 		             for (const id of ['left', 'right'])

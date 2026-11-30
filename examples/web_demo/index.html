@@ -35,11 +35,6 @@
 <main>
   <header class="host-header">
     <h1>Telemetry Configurator</h1>
-    <label for="mode">Client</label>
-    <select id="mode">
-      <option value="dynamic">Dynamic · device Descriptor</option>
-      <option value="static">Static · generated SDK</option>
-    </select>
     <button id="connect-demo">Connect demo</button>
     <button id="disconnect-demo" disabled>Disconnect</button>
     <button id="detach-view" disabled>Hide view</button>
@@ -47,7 +42,7 @@
   <p id="demo-status" role="status" aria-live="polite">Connect the local demonstration device.</p>
   <div id="configurator"></div>
   <p class="host-note">Simulated values from a persistent native Telemetry Model, not a physical device.
-    Each mode uses one SDK client and its existing FIFO. Changes require an explicit opt-in.
+    One Dynamic SDK client and its existing FIFO. Changes require an explicit opt-in.
     Accepted work and an unknown outcome are displayed separately from confirmed execution.</p>
 </main>
 <script type="module" src="./app.js"></script>

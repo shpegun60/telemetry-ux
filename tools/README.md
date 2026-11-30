@@ -25,16 +25,12 @@ python tools/export_web_assets.py `
   --public-root C:/build/telemetry/public `
   --output C:/build/telemetry/firmware-www `
   --asset index.html --asset app.js `
-  --asset generated/js/device.js `
-  --asset generated/js/device.metadata.js `
-  --asset generated/ui/DevicePage.js `
   --cpp
 ```
 
 The output directory must not exist. Nothing is deleted or overwritten. Choose
 application assets explicitly; tests, declarations, generators, package-manager
-metadata and unrelated source files are not copied. A dynamic-only application
-can omit the generated files if its own app does not import them.
+metadata and unrelated source files are not copied.
 
 The tool copies the supported installed `telemetry-sdk` and `telemetry-ux` runtime
 module closure and licenses under `vendor/`. It preserves the SDK's relative
@@ -45,8 +41,7 @@ the documented installed-package paths from `examples/web_demo/index.html`.
 This is a deploy copier for that ESM layout, not a JavaScript bundler.
 
 The prepared [Session demo](../examples/session_web/README.md) is also supported.
-Select `index.html`, `SessionDemo.js`, `generated/js/device.js` and
-`generated/js/device.metadata.js` as application assets. Its explicit
+Select `index.html` and `SessionDemo.js` as application assets. Its explicit
 `telemetry-sdk` root import-map entry opts into the fixed SDK `web/index.js`,
 `web/Session.js` and `web/WebSocketConnection.js` files. Without that root entry,
 the existing client/carrier export closure stays unchanged and includes none of
@@ -118,8 +113,8 @@ The runner checks refusal paths, two deterministic relocated exports from actual
 installed packages, every manifest hash, and unchanged input hashes. Optional
 host compilation executes table lookups; optional Cortex-M7 compilation checks
 the generated header without claiming firmware linking, Flash size or physical
-network operation. Supplying both browser arguments runs the real Static and
-Dynamic browser journeys against the relocated files and the native dispatcher:
+network operation. Supplying both browser arguments runs the real Dynamic
+browser journeys against the relocated files and the native dispatcher:
 read/edit/write/readback, mixed Batch, late replies and reconnect, with strict
 browser diagnostics. The browser environment needs the pinned Playwright and
 websockets dependencies used by the existing WebSocket gate. CI runs this

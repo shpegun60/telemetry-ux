@@ -3,15 +3,17 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {readFile} from 'node:fs/promises';
-import {connectStatic, connectDynamic, EncodedBackend, Status} from 'telemetry-sdk';
+import {connectDynamic, EncodedBackend, Status} from 'telemetry-sdk';
 import {descriptorFingerprint, parseDescriptor} from 'telemetry-sdk/runtime';
 import {createSessionProvider} from 'telemetry-ux/web';
-import * as sdk from './generated/js/device.js';
-import {structuralMetadata} from './generated/js/device.metadata.js';
 import {publication, waitForPublication, finishDriver} from './Publication.mjs';
 
 const [executable] = process.argv.slice(2);
 const descriptor = new Uint8Array(await readFile(new URL('./descriptor.bin', import.meta.url)));
+const schema = parseDescriptor(descriptor);
+// The demo's endpoints by name; every one is in the control group.
+const id = (rows, name) => rows.find(row => row.name === name).id;
+const configId = id(schema.fields, 'Config'), acceptedId = id(schema.commands, 'Accepted');
 let checks = 0, scenarios = 0;
 const eq = (a, b, why = '') => {
 	checks++;
@@ -27,7 +29,8 @@ const flush = async () => {
 };
 const results = [];
 
-for (const mode of ['static', 'dynamic']) {
+{
+	const mode = 'dynamic';
 	const child = spawn(executable, [], {stdio : [ 'pipe', 'pipe', 'pipe' ]});
 	let pending, errors = '', active = 0, peak = 0, packets = 0, generation = 16;
 	let hold = false, release, transformRead, lastWritten, closes = 0, opens = 0;
@@ -126,20 +129,15 @@ for (const mode of ['static', 'dynamic']) {
 		}
 	};
 	const clock = {now : () => 0, setTimeout : () => undefined, clearTimeout() {}};
-	const session =
-	    mode === 'static'
-	        ? await connectStatic(
-	              {sdk, metadata : structuralMetadata, transport : profile, clock, maxPending : 3})
-	        : await connectDynamic({transport : profile, clock, maxPending : 3});
-	const binding = object => mode === 'static' ? object : object.id;
+	const session = await connectDynamic({transport : profile, clock, maxPending : 3});
 	const config = {category : 'field', catalog : 'control', name : 'Config'};
 	const presentation = {format: 'telemetry-presentation', version: 1,
 		fingerprint: '0x' + session.fingerprint.toString(16).padStart(16, '0'), entries: [
-			{category: 1, id: sdk.control.fields.Config.id, role: 'value', path: ['large'], label: 'Total', unit: 'ticks', maximum: '18446744073709551615'}
+			{category: 1, id: configId, role: 'value', path: ['large'], label: 'Total', unit: 'ticks', maximum: '18446744073709551615'}
 		]};
 	const p = createSessionProvider({session, endpoint : config, presentation});
 	const q = createSessionProvider(
-	    {session, endpoint : {category : 1, id : sdk.control.fields.Config.id}, presentation});
+	    {session, endpoint : {category : 1, id : configId}, presentation});
 	const r = createSessionProvider(
 	    {session, endpoint : {category : 'service', catalog : 'control', name : 'Inspect'}});
 	const all = [ p, q, r ];
@@ -286,7 +284,7 @@ for (const mode of ['static', 'dynamic']) {
 		// Capacity rejection is an actual Session/core refusal and sends no mutation.
 		hold = true;
 		const pendingReads =
-		    Array.from({length : 3}, () => session.read(binding(sdk.control.fields.Config)));
+		    Array.from({length : 3}, () => session.read(configId));
 		yes(pendingReads.every(request => request.requestId > 0));
 		await held();
 		const before = packets;
@@ -322,10 +320,17 @@ for (const mode of ['static', 'dynamic']) {
 		scenarios++;
 		// Real read payloads carry selected valid float encodings. Editing another
 		// leaf must preserve every untouched wire byte, through the Session API.
-		const metadataEndpoint =
-		    structuralMetadata.endpoints.find(e => e.category === 1 && e.name === 'Config');
-		const type = structuralMetadata.types[metadataEndpoint.valueType];
-		const offset = name => type.members.find(member => member.name === name).wireOffset;
+		const type = schema.types[schema.fields.find(row => row.id === configId).typeId];
+		// A struct's members lie one after another on the wire.
+		const offset = name => {
+			let at = 0;
+			for (const member of type.members) {
+				if (member.name === name)
+					return at;
+				at += schema.types[member.typeId].wireBytes;
+			}
+			throw Error('No member ' + name);
+		};
 		for (const [f32, f64] of [[ 0x7fa12345, 0x7ff0123456789abcn ],
 		                          [ 0xffa12345, 0xfff0123456789abcn ],
 		                          [ 0x80000000, 0x8000000000000000n ]]) {
@@ -373,7 +378,7 @@ for (const mode of ['static', 'dynamic']) {
 		eq(r.snapshot().hasResponse, false);
 		eq(p.select(endpoint(p, 'Config', 1).key), true);
 		await read(p);
-		await session.command(binding(sdk.control.commands.Accepted));
+		await session.command(acceptedId);
 		eq(p.snapshot().hasValue, true,
 		   'Direct headless work is an explicit coordination boundary');
 		p.invalidateData('Host mutation completed');
@@ -545,7 +550,7 @@ for (const mode of ['static', 'dynamic']) {
 		edit(q, 'gain', '7.');
 		hold = true;
 		const fillers =
-		    Array.from({length : 3}, () => session.read(binding(sdk.control.fields.Config)));
+		    Array.from({length : 3}, () => session.read(configId));
 		await held();
 		const refusedBefore = packets;
 		eq(batch.executeBatch(), false);
@@ -692,7 +697,7 @@ for (const mode of ['static', 'dynamic']) {
 		eq(packets, beforeUncertain);
 		eq(peak, 1, 'All optional operations use the original physical FIFO');
 
-		if (mode === 'dynamic') {
+		{
 			scenarios++;
 			// Reuse the actual native Descriptor, with one same-width endpoint
 			// name change and the SDK's own exported fingerprint/parser helpers.
@@ -748,7 +753,7 @@ for (const mode of ['static', 'dynamic']) {
 		stopDisposed();
 		await session.reconnect();
 		await flush();
-		const other = session.read(binding(sdk.control.fields.Config));
+		const other = session.read(configId);
 		eq((await other).valueStatus, 'Ok');
 		eq(peak, 1);
 		yes(packets > 15);

@@ -3,7 +3,7 @@
 Implemented for Session-backed Dynamic Qt providers on 14 November 2026. The
 presentation below records the design and its bounds. Maintained checks and
 their coverage are described in [the test guide](../tests/endpoint_previews/README.md).
-Static and third-party providers retain their existing text-editor fallback.
+Third-party providers retain their existing text-editor fallback.
 
 ## UX design
 

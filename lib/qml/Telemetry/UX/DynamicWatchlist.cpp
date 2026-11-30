@@ -102,14 +102,6 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		return (group.isEmpty() ? path_grammar::escaped(name) : path_grammar::endpoint(writtenGroup(group), name)) +
 		       member;
 	}
-	// Every group the Fields are in; a group may hold dots ("power.meter").
-	QSet<QString> groupNames() const
-	{
-		QSet<QString> out;
-		for (const auto& shape : fields)
-			out.insert(shape.group);
-		return out;
-	}
 	// Rows whose path has no device yet are numbered from here.
 	mutable quint64 nextUnresolved = 1;
 	// The Watchlist itself, while it lives: rows are found again from here.
@@ -1624,12 +1616,11 @@ QString words(const char* text)
 struct PathParts {
 	QString group, name, member;
 };
-// A path's group, Field and member, in the one grammar ("device/Config.Gain")
-// or an older project's dotted key ("device.Config.Gain"), read against the
-// device's groups (PathGrammar.hpp).
-std::optional<PathParts> splitPath(const QString& text, const QSet<QString>& groups = {})
+// A path's group, Field and member in the one grammar ("device/Config.Gain",
+// PathGrammar.hpp).
+std::optional<PathParts> splitPath(const QString& text)
 {
-	const auto parsed = path_grammar::parseAny(text, groups);
+	const auto parsed = path_grammar::parse(text);
 	if (!parsed)
 		return std::nullopt;
 	PathParts parts;
@@ -1645,7 +1636,7 @@ DynamicWatchlist::PathResolution DynamicWatchlist::resolvePath(const QString& te
 	auto p = d;
 	PathResolution out;
 	const auto typed = text.trimmed();
-	const auto parts = splitPath(typed, p->groupNames());
+	const auto parts = splitPath(typed);
 	if (!parts) {
 		out.error = words("Write a path such as device/Config.Gain or data/Samples[3].");
 		return out;
@@ -1742,7 +1733,7 @@ QStringList DynamicWatchlist::valuePaths(const QString& text) const
 {
 	auto p = d;
 	QStringList out;
-	const auto parts = splitPath(text.trimmed(), p->groupNames());
+	const auto parts = splitPath(text.trimmed());
 	if (!parts || !canTellHoldable())
 		return out;
 	quint32 found = 0;
@@ -1780,9 +1771,8 @@ QVector<DynamicWatchlist::PathCandidate> DynamicWatchlist::pathCandidates(const 
 	QVector<PathCandidate> out;
 	if (!canTellHoldable() || limit <= 0)
 		return out;
-	// A dotted start of an older key ("device.Con") reads as the "/" path it
-	// begins ("device/Con"); the candidates are always in the one grammar.
-	const auto typed = path_grammar::canonicalPrefix(text.trimmed(), p->groupNames());
+	// The candidates are in the one grammar, and so is what is typed.
+	const auto typed = text.trimmed();
 	const auto starts = [](const QString& name, QStringView word) {
 		return name.startsWith(word, Qt::CaseInsensitive);
 	};
@@ -1969,8 +1959,7 @@ QVariantMap DynamicWatchlist::binding(int row) const
 	const auto key = p->model.key(row);
 	if (row >= 0 && row < p->model.count() && watch_key::isUnresolved(key)) {
 		// A row without a device is saved by the path it was given.
-		const auto parts = splitPath(p->model.data(p->model.index(row, 0), WatchlistModel::NameRole).toString(),
-		                             p->groupNames());
+		const auto parts = splitPath(p->model.data(p->model.index(row, 0), WatchlistModel::NameRole).toString());
 		if (!parts)
 			return {};
 		QVariantMap saved{{QStringLiteral("group"), parts->group}, {QStringLiteral("name"), parts->name}};

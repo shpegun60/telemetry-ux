@@ -7,24 +7,20 @@ They also expose scalar Watchlists and ordered Mixed Batch. The reference profil
 opts into ReadMany and Batch separately; discovered capability records follow
 each admission, with no implicit Individual fallback or mutation replay.
 
-Prepare that demo's installed SDK/native helper and generated JavaScript context,
-then install the matching SDK/UX npm tarballs into an external public directory.
+Prepare that demo's installed SDK and native helper, then install the matching SDK/UX npm tarballs into an external public directory.
 Use the package pair that includes Session-preserving writes and the Session UX
 adapter; the development `0.1.0` label alone does not identify the source revision.
 
 ```sh
 npm install --prefix /external/session-demo --offline --ignore-scripts \
   /path/to/telemetry-sdk-0.1.0.tgz /path/to/telemetry-ux-0.1.0.tgz
-# Generate /external/session-demo/generated with the existing native Descriptor:
-telemetry-codegen generate /external/descriptor.bin --targets js \
-  --structural-metadata --wire-editing --output /external/session-demo/generated
 cp examples/session_web/index.html examples/session_web/SessionDemo.js /external/session-demo/
 /external/host-env/bin/python -m pip install websockets==15.0.1
 /external/host-env/bin/python examples/web_demo/serve_ws.py --device /external/native-demo/telemetry_web_demo_peer \
   --public-root /external/session-demo --data-dir /external/session-state --port 8080
 ```
 
-Open `http://127.0.0.1:8080`. Select Dynamic or Static and connect. Choose different
+Open `http://127.0.0.1:8080` and connect. Choose different
 endpoints in the two views; reads and mutations use the same FIFO. A write in one
 view marks the other view's data stale. Disconnect leaves historical operation
 outcomes visible. Reconnect is explicit and never replays a mutation. Close ends

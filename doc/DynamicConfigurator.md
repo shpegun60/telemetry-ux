@@ -8,8 +8,8 @@ It does not use the JavaScript Session or introduce a native connection manager.
 ## Build and embed
 
 Install the matching SDK with `workbench` plus the components your transport uses.
-Build UX with the provider explicitly enabled; pure Qt/static installations do
-not require the SDK:
+Build UX with the provider explicitly enabled; a pure Qt installation of the view
+does not require the SDK:
 
 ```sh
 cmake -S /path/to/telemetry-ux -B /external/ux-build -G Ninja \
@@ -178,7 +178,7 @@ indexes from that provider's `endpoints` model. Its result map has `status`
 `unsupported`, and `capacity`. `ok` can include skipped items; other statuses
 publish none. A successful group is published in one Qt model change. All
 indexes and the session must still be current at the publication boundary;
-retirement after that boundary is drained normally. Static schema navigation
+retirement after that boundary is drained normally. Schema navigation
 is available offline, but adding watches requires an admitted connection.
 The 32-Field bound applies to a ReadMany request, not the watch list.
 

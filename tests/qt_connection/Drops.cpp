@@ -248,8 +248,9 @@ unsigned dropsAtAnyDepth()
 	DCHECK(restored.value("missing").toList() == QVariantList{2});
 	DCHECK(names(provider->watchlist()) == (QStringList{QStringLiteral("power/metrology/harmonics/phaseA/H3"),
 	                                                    QStringLiteral("adc/Config.Gain"), QStringLiteral("power/old/nested/X")}));
-	// The dotted key of an older project reads against the groups.
-	DCHECK(provider->checkWatchPath(QStringLiteral("adc.Config.mode")).value("adds").toInt() == 1);
+	// The one grammar only: a dotted key of the older one adds nothing.
+	DCHECK(provider->checkWatchPath(QStringLiteral("adc/Config.mode")).value("adds").toInt() == 1);
+	DCHECK(provider->checkWatchPath(QStringLiteral("adc.Config.mode")).value("adds").toInt() == 0);
 	provider->clearWatch();
 	DCHECK(provider->watchCount() == 0);
 

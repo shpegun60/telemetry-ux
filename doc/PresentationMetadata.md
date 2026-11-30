@@ -36,8 +36,8 @@ No default value is inferred or written.
 ```
 
 The identity, Field ID and member above are examples. Use your own schema's
-fingerprint and numeric endpoint ID, available from the generated structural
-metadata or the connected Session. Do not copy an example fingerprint into a
+fingerprint and numeric endpoint ID, available from the connected Session or
+the Details pane. Do not copy an example fingerprint into a
 different device's document. The fingerprint is an exact 64-bit schema identity,
 written as `0x` followed by 16 lowercase hexadecimal digits.
 
@@ -102,7 +102,7 @@ auto* measurements = presentation.createProvider();
 The binding shares the parsed document with its existing and future providers.
 It does not create another connection, client or timer. Advanced applications
 can call the same `setPresentation(const QByteArray&)` method directly on a
-`DynamicConfiguratorProvider` or `StaticConfiguratorProvider`.
+`DynamicConfiguratorProvider`.
 
 `setPresentation()` returns `false` for a malformed replacement, leaves the old
 document intact and sets `presentationError()`. An empty `QByteArray` clears the

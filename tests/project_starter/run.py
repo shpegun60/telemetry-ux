@@ -412,7 +412,7 @@ def main():
             prepared = configured_web.with_name(configured_web.name + '-prepared')
             prepared_report = json.loads((prepared / 'prepared.json').read_text(encoding='utf8'))
             check(prepared_report['passed'], 'Generated wrapper prepares the complete native/browser application')
-            check(not prepared_report['static_generated'], 'Created Dynamic project needs no generator')
+            check('static_generated' not in prepared_report, 'Created project needs no generator')
             check(prepared_report.get('web_export', {}).get('mode') == 'cpp',
                   'Created project exports actual Flash-ready browser assets without its producer')
             run('web-cpp-assets', [sys.executable, '-B', ROOT / 'tests/web_assets/run.py',

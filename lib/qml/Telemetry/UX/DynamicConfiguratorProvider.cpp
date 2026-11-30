@@ -2593,12 +2593,9 @@ QVariantList DynamicConfiguratorProvider::batchPathCandidates(const QString& tex
 		    {QStringLiteral("container"), false}};
 	};
 	// What the text names, kind by kind, best first: a path by its start, a
-	// name word by word. A dotted start of an older key reads as the path it
-	// begins.
+	// name word by word.
 	const bool isPath = typed.contains(QLatin1Char('.')) || typed.contains(QLatin1Char('[')) ||
 	                    typed.contains(QLatin1Char('/'));
-	if (isPath)
-		typed = path_grammar::canonicalPrefix(typed, p->endpoints.groupNames());
 	const auto terms = typed.split(QLatin1Char(' '), Qt::SkipEmptyParts);
 	// Empty, eight of each kind to look through; typed, what fits a list.
 	const int limit = typed.isEmpty() ? 8 : 40;

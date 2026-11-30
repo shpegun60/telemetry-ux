@@ -1,7 +1,6 @@
 // Shared metadata vectors, real native execution and installed QML rendering. MIT.
 #include "Fixture.hpp"
 #include <Telemetry/UX/PresentationOverlay.hpp>
-#include <Telemetry/UX/StaticConfiguratorProvider.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
@@ -95,117 +94,6 @@ static void parser(const QString& fileName)
 	          .contains(QStringLiteral("18446744073709551615")));
 }
 
-struct StaticApi : QObject {
-	unsigned issued = 0;
-	bool ready = true;
-	QVariant value = QStringLiteral("18446744073709551615");
-};
-
-static StaticConfiguratorBinding staticBinding(StaticApi& api)
-{
-	StaticConfiguratorBinding binding;
-	binding.api = &api;
-	binding.fingerprint = QStringLiteral("0x0123456789abcdef");
-	binding.types.append(StaticType{});
-	StaticType scalar;
-	scalar.id = 1;
-	scalar.kind = StaticTypeKind::Scalar;
-	scalar.scalarCode = 8;
-	binding.types.append(scalar);
-	StaticEndpoint field;
-	field.id = 9;
-	field.category = 1;
-	field.catalog = "measure";
-	field.name = "RawCounter";
-	field.valueType = 1;
-	field.readable = field.writable = true;
-	field.cached = +[](QObject* self) {
-		return static_cast<StaticApi*>(self)->value;
-	};
-	field.cachedValid = +[](QObject*) {
-		return true;
-	};
-	field.cachedPayload = +[](QObject*) {
-		return QByteArray(8, '\0');
-	};
-	field.validate = +[](const QVariant& value, QString&) {
-		bool ok = false;
-		value.toString().toULongLong(&ok);
-		return ok;
-	};
-	field.writePreserving = +[](QObject* self, const QVariant&, const QByteArray&) {
-		++static_cast<StaticApi*>(self)->issued;
-		return QStringLiteral("write");
-	};
-	binding.endpoints.append(field);
-	binding.ready = +[](QObject* self) {
-		return static_cast<StaticApi*>(self)->ready;
-	};
-	binding.session = +[](QObject*) {
-		return quint32{1};
-	};
-	return binding;
-}
-
-static int role(QAbstractItemModel& model, const char* name)
-{
-	const auto names = model.roleNames();
-	for (auto it = names.begin(); it != names.end(); ++it)
-		if (it.value() == name)
-			return it.key();
-	return -1;
-}
-
-static void staticPresentation()
-{
-	StaticApi api;
-	StaticConfiguratorProvider provider(staticBinding(api));
-	provider.setAllowMutations(true);
-	auto* endpoints = provider.endpoints();
-	const auto index = endpoints->index(0, 0, endpoints->index(0, 0));
-	provider.selectEndpoint(index);
-	const auto metadata = overlay("0x0123456789abcdef", {entry(1, 9, "value", {},
-	                                                           {{"label", "Total count"},
-	                                                            {"unit", "ticks"},
-	                                                            {"minimum", "100"},
-	                                                            {"step", "10"},
-	                                                            {"help", "Plain <b>text</b>"}})});
-	QSignalSpy changed(provider.values(), &QAbstractItemModel::dataChanged);
-	CHECK(provider.setPresentation(metadata));
-	CHECK(provider.presentationError().isEmpty() && api.issued == 0);
-	CHECK(!changed.isEmpty());
-	CHECK(endpoints->data(index, role(*endpoints, "name")) == QStringLiteral("Total count"));
-	CHECK(provider.selectedEndpointIndex() == index); // Label changes do not alter identity.
-	CHECK(provider.selection().contains(QStringLiteral("RawCounter")));
-	const auto value = provider.values()->index(0, 0);
-	CHECK(provider.values()->data(value, role(*provider.values(), "value")) ==
-	      QStringLiteral("18446744073709551615 ticks"));
-	CHECK(provider.values()
-	          ->data(value, role(*provider.values(), "detail"))
-	          .toString()
-	          .contains(QStringLiteral("Advisory only: minimum 100")));
-	CHECK(provider.values()
-	          ->data(value, role(*provider.values(), "detail"))
-	          .toString()
-	          .contains(QStringLiteral("Plain <b>text</b>")));
-	provider.beginEdit();
-	CHECK(provider.editing());
-	const auto editIndex = provider.values()->index(0, 0);
-	CHECK(provider.values()->data(editIndex, role(*provider.values(), "editorText")) ==
-	      QStringLiteral("18446744073709551615"));
-	CHECK(provider.setScalarText(editIndex, QStringLiteral("4")));
-	CHECK(provider.canApply()); // Advisory minimum/step never become a second validator.
-	CHECK(!provider.setPresentation("{}") && !provider.presentationError().isEmpty());
-	CHECK(provider.values()->data(editIndex, role(*provider.values(), "editorText")) == "4");
-	CHECK(api.issued == 0);
-	provider.cancelEdit();
-	CHECK(provider.setPresentation(
-	    overlay("0xffffffffffffffff", {entry(1, 9, "value", {}, {{"label", "Wrong"}})})));
-	CHECK(endpoints->data(index, role(*endpoints, "name")) == "RawCounter");
-	CHECK(provider.setPresentation({}));
-	CHECK(provider.presentationError().isEmpty());
-}
-
 static void dynamicPresentation()
 {
 	auto storage = std::make_shared<Backing>();
@@ -235,11 +123,12 @@ static void dynamicPresentation()
 	CHECK(scalar(second.values(), "serial") == "18446744073709551615");
 	const auto samples = member(first.values(), "samples");
 	first.values()->fetchMore(samples);
-	CHECK(first.values()->rowCount(samples) == 128);
-	first.values()->fetchMore(samples);
-	CHECK(first.values()->rowCount(samples) == 256);
-	CHECK(first.values()->data(first.values()->index(128, 0, samples), ValueModel::ValueRole) ==
-	      "0 V");
+	// A long array shows ranges of 128, each fetched when opened.
+	CHECK(first.values()->rowCount(samples) == 3);
+	const auto range = first.values()->index(1, 0, samples);
+	first.values()->fetchMore(range);
+	CHECK(first.values()->rowCount(range) == 128);
+	CHECK(first.values()->data(first.values()->index(0, 0, range), ValueModel::ValueRole) == "0 V");
 	first.setAllowMutations(true);
 	CHECK(first.beginEdit());
 	CHECK(first.values()->data(member(first.values(), "Serial count"),
@@ -286,13 +175,18 @@ static bool containsText(QQuickItem* item, const QString& text)
 
 static void qmlPresentation()
 {
-	StaticApi api;
-	StaticConfiguratorProvider provider(staticBinding(api));
-	provider.selectEndpoint(provider.endpoints()->index(0, 0, provider.endpoints()->index(0, 0)));
+	auto storage = std::make_shared<Backing>();
+	const auto fingerprint =
+	    QStringLiteral("0x%1").arg(storage->schema.fingerprint(), 16, 16, QLatin1Char('0'));
+	Binding binding(storage->owner, storage, nullptr, fingerprint);
+	Provider provider(&binding);
+	select(provider, "Serial");
 	CHECK(provider.setPresentation(overlay(
-	    "0x0123456789abcdef",
-	    {entry(1, 9, "value", {},
+	    fingerprint,
+	    {entry(1, 1, "value", {},
 	           {{"label", "Total counter"}, {"unit", "ticks"}, {"help", "<b>plain help</b>"}})})));
+	CHECK(provider.refresh());
+	storage->pump(binding);
 	QQmlEngine engine;
 	engine.rootContext()->setContextProperty(QStringLiteral("presentationProvider"), &provider);
 	QQmlComponent component(&engine);
@@ -316,9 +210,16 @@ Window { width: 900; height: 500; visible: true
 		QTest::qWait(5);
 	CHECK(containsText(window->contentItem(), QStringLiteral("18446744073709551615 ticks")));
 	CHECK(containsText(window->contentItem(), QStringLiteral("Total counter")));
-	CHECK(api.issued == 0);
+	// Rendering the hints sends nothing more.
+	CHECK(storage->packets == 1);
 	window->close();
+	object.reset();
 	events();
+	binding.retire();
+	storage->owner.close();
+	storage->owner.process(storage->now);
+	binding.poll();
+	CHECK(binding.drained());
 }
 
 #if defined(__GNUC__)
@@ -350,7 +251,6 @@ int main(int argc, char** argv)
 	});
 	CHECK(argc > 1);
 	parser(QString::fromLocal8Bit(argv[1]));
-	staticPresentation();
 	dynamicPresentation();
 	qmlPresentation();
 	CHECK(warnings == 0);

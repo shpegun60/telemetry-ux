@@ -97,8 +97,7 @@ a u8 cell (H 19), each row's kind glyph (the kinds design's J 10) and "-";
 
 The designer's review of 20 November 2026 (section 14, part A) is held by
 four programs. `DeviceTreeGroups.cpp` checks the path grammar's helpers
-(`group/…/endpoint.member[i]`, escapes, older dotted keys read against the
-groups) and drives the Device tree over a model shaped as a group tree will be
+(`group/…/endpoint.member[i]`, escapes; older dotted keys parse as nothing) and drives the Device tree over a model shaped as a group tree will be
 - groups inside groups, `typeName` on some Fields: the opening rule (seven
 top-level groups or fewer open one level, eight open nothing), subgroups first,
 counts in words that give way from the right with "in N groups" in the

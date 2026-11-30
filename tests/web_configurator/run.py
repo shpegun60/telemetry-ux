@@ -44,7 +44,6 @@ def main():
     parser.add_argument('--build-dir', type=Path, required=True)
     parser.add_argument('--sdk-prefix', type=Path, required=True)
     parser.add_argument('--sdk-package', type=Path, required=True)
-    parser.add_argument('--codegen-python', required=True)
     parser.add_argument('--browser-python', required=True)
     parser.add_argument('--node', required=True)
     parser.add_argument('--tsc', type=Path, required=True)
@@ -94,7 +93,7 @@ def main():
 
     try:
         tools = {name: tool(getattr(args, name)) for name in
-                 ('node', 'codegen_python', 'browser_python', 'cxx', 'cmake', 'ninja')}
+                 ('node', 'browser_python', 'cxx', 'cmake', 'ninja')}
         report['tools'] = {name: dict(path=str(path), sha256=digest(path)) for name, path in tools.items()}
         environment['PATH'] = os.pathsep.join((str(tools['node'].parent), str(tools['cxx'].parent),
                                              environment.get('PATH', '')))
@@ -138,32 +137,9 @@ def main():
         device = output / 'native' / ('telemetry_web_demo_peer.exe' if os.name == 'nt' else 'telemetry_web_demo_peer')
         check(device.is_file(), 'Native peer executable was not built')
         run('native-descriptor', [device, '--descriptor', output / 'descriptor.bin'])
-        codegen_script = '''import hashlib,json
-from importlib.metadata import distribution
-import tools.telemetry_codegen as c
-result=dict(version=c.__version__,path=c.__file__,distributions={})
-for name in ('telemetry-codegen-core','telemetry-ux-codegen'):
-    dist=distribution(name)
-    files={str(p):hashlib.sha256(dist.locate_file(p).read_bytes()).hexdigest()
-        for p in dist.files if dist.locate_file(p).is_file() and str(p).endswith(('.py','.js','.ts','.json','.in','.txt','METADATA','entry_points.txt'))}
-    result['distributions'][name]=dict(version=dist.version,files_sha256=files)
-print(json.dumps(result))
-'''
-        run('installed-codegen-identity', [tools['codegen_python'], '-c', codegen_script])
-        codegen_identity = json.loads((output / 'installed-codegen-identity.log').read_text())
-        check(codegen_identity['version'] == '0.1.0' and
-              'site-packages' in Path(codegen_identity['path']).parts,
-              'Generation must use the installed matching SDK core distribution')
-        check(all(row['version'] == '0.1.0' for row in codegen_identity['distributions'].values()),
-              'Both installed generator distributions must have the matching development version')
-        report['codegen'] = codegen_identity
         public = output / 'public'
         public.mkdir()
         (public / 'package.json').write_text('{"private":true,"type":"module"}\n', encoding='utf8')
-        run('generate-static-sdk', [tools['codegen_python'], '-m', 'tools.telemetry_codegen',
-            'generate', output / 'descriptor.bin', '--targets', 'js', '--structural-metadata',
-            '--ux-starter', 'web',
-            '--namespace', 'web_demo_api', '--output', public / 'generated'])
         dist = output / 'dist'
         dist.mkdir()
         packed = json.loads(run('pack-ux', [tools['node'], npm, 'pack', '--json',
@@ -188,17 +164,16 @@ print(json.dumps(result))
             run('syntax-' + name.replace('.js', ''), [tools['node'], '--check',
                 public / 'node_modules/telemetry-ux/web' / name])
         provider_output = run('installed-providers-real-native', [tools['node'], public / 'Provider.mjs',
-            '--device', device, '--descriptor', output / 'descriptor.bin',
-            '--generated', public / 'generated/js'])
+            '--device', device, '--descriptor', output / 'descriptor.bin'])
         provider = json.loads(provider_output.strip().splitlines()[-1])
-        check(provider.get('passed') and provider.get('checks', 0) >= 1305,
+        check(provider.get('passed') and provider.get('checks', 0) >= 659,
               'Installed providers must pass the maintained native and failure controls')
         report['providers'] = provider
         run('browser-real-native-model', [tools['browser_python'], '-B', HERE / 'Browser.py',
             '--device', device, '--public-root', public, '--data-dir', output / 'browser'])
         browser = json.loads((output / 'browser/summary.json').read_text(encoding='utf8'))
-        check(browser.get('passed') and browser.get('static') and browser.get('dynamic'),
-              'Both installed-provider browser journeys must pass')
+        check(browser.get('passed') and browser.get('dynamic'),
+              'The installed-provider browser journey must pass')
         report['browser'] = browser
         report['device'] = dict(path=str(device), sha256=digest(device))
         report['source_sha256_after'] = sources()

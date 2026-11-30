@@ -268,15 +268,15 @@ python -B prepare.py --sdk-prefix /installed/sdk --sdk-package /packages/telemet
 ```
 
 Pass --cmake, --ninja, --cxx, --node or --npm-cli to prepare.py if tools are not
-on PATH. Optional --codegen-python enables Static mode with the matching installed
-core generator. Dynamic mode needs no generator. By default preparation writes
+on PATH. The page discovers the device through its Descriptor and needs no
+generator. By default preparation writes
 to a fresh sibling `<project-directory>-prepared`; your application sources are
-separate from native builds, installed runtime packages and generated DTOs.
+separate from native builds and installed runtime packages.
 
 For deployable browser files add --export-web files, or --export-web cpp for the
 same files plus a C++17 Flash asset table. Output is <prepared>/www/ with a
 MIME/length/SHA-256 manifest; pass --web-max-bytes and --web-max-files to enforce
-your target's runtime budgets. Dynamic export needs no generated SDK. All
+your target's runtime budgets. The export needs no generated SDK. All
 exporter code is included in this project; no producer checkout is needed.
 Add --web-asset hints/presentation.json for each extra file under
 examples/web_device_starter/. Names are source-relative, stay the same in www/,

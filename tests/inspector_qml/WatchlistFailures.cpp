@@ -107,17 +107,18 @@ struct Device {
 };
 
 Device prototype;
-constexpr telemetry::FieldTable fields{
-    telemetry::field<&Device::read, &Device::write>("Value", prototype),
-    telemetry::field<&Device::other>("Other", prototype)};
-constexpr telemetry::FieldCatalogTable catalogs{telemetry::group("device", fields)};
-constexpr telemetry::CommandTable commands{
-    telemetry::command<&Device::execute>("Execute", prototype)};
-constexpr telemetry::CommandCatalogTable commandCatalogs{telemetry::group("control", commands)};
-constexpr telemetry::ServiceTable services{
-    telemetry::service<&Device::transform>("Transform", prototype)};
-constexpr telemetry::ServiceCatalogTable serviceCatalogs{telemetry::group("control", services)};
-constexpr telemetry::Model model{catalogs, commandCatalogs, serviceCatalogs};
+// Each peer binds its own device: the groups are made from the device they bind.
+constexpr auto deviceGroup(Device& owner) noexcept
+{
+	return telemetry::group("device", telemetry::field<&Device::read, &Device::write>("Value", owner),
+	                        telemetry::field<&Device::other>("Other", owner));
+}
+constexpr auto controlGroup(Device& owner) noexcept
+{
+	return telemetry::group("control", telemetry::command<&Device::execute>("Execute", owner),
+	                        telemetry::service<&Device::transform>("Transform", owner));
+}
+constexpr telemetry::Model model{deviceGroup(prototype), controlGroup(prototype)};
 constexpr telemetry::descriptor::Descriptor descriptor{model};
 constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();
 
@@ -129,14 +130,7 @@ public:
 	bool dropNext = false, holdNext = false;
 	QByteArray held;
 	unsigned requests = 0;
-	decltype(fields) boundFields{telemetry::field<&Device::read, &Device::write>("Value", device),
-	                             telemetry::field<&Device::other>("Other", device)};
-	decltype(catalogs) boundCatalogs{telemetry::group("device", boundFields)};
-	decltype(commands) boundCommands{telemetry::command<&Device::execute>("Execute", device)};
-	decltype(commandCatalogs) boundCommandCatalogs{telemetry::group("control", boundCommands)};
-	decltype(services) boundServices{telemetry::service<&Device::transform>("Transform", device)};
-	decltype(serviceCatalogs) boundServiceCatalogs{telemetry::group("control", boundServices)};
-	decltype(model) boundModel{boundCatalogs, boundCommandCatalogs, boundServiceCatalogs};
+	decltype(model) boundModel{deviceGroup(device), controlGroup(device)};
 	alignas(std::max_align_t) std::array<std::byte, model.maxScratch()> scratch{};
 	telemetry::Workspace workspace{scratch};
 	resource::BytesFile descriptorFile{descriptorBytes};

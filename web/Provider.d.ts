@@ -1,10 +1,8 @@
 /* Explicit-provider presentation over Telemetry SDK. SPDX-License-Identifier: MIT. */
-import type {ByteInput, DeviceClient} from 'telemetry-sdk/client';
+import type {ByteInput} from 'telemetry-sdk/client';
 import type {DynamicClient} from 'telemetry-sdk/dynamic';
 import type {PresentationHints, PresentationOverlay} from './Presentation.js';
-import type {
-	StaticConnectionSession, DynamicConnectionSession, SessionSnapshot} from
-	'telemetry-sdk/session';
+import type {DynamicConnectionSession, SessionSnapshot} from 'telemetry-sdk/session';
 
 export type ValuePath = readonly(string|number)[];
 export type ValueSource = 'value'|'draft'|'response';
@@ -42,7 +40,7 @@ export interface PresentationOutcome {
 	readonly historical: boolean;
 }
 export interface PresentationState {
-	readonly mode: 'static'|'dynamic';
+	readonly mode: 'dynamic';
 	readonly current: boolean;
 	readonly session: number;
 	readonly endpoints: readonly PresentationEndpoint[];
@@ -202,41 +200,6 @@ export interface BatchPresentationProvider extends WatchPresentationProvider {
 	executeBatch(): boolean;
 }
 
-// Compatible with the optional generated StructuralMetadata v1 module. The UX
-// receives its graph, never parses a Descriptor or owns an SDK RuntimeSchema.
-export interface StructuralTypeInput {
-	readonly id: number;
-	readonly kind: number;
-	readonly wireBytes: number;
-	/** A v3.1 enum's or struct's name. */
-	readonly name?: string;
-}
-export interface StructuralEndpointInput {
-	readonly category: 1|2|3;
-	readonly id: number;
-	readonly catalogName: string;
-	readonly groupSymbol: string;
-	readonly symbol: string;
-	readonly name: string;
-	readonly valueType: number;
-	readonly requestType: number;
-	readonly responseType: number;
-	readonly capabilities: number;
-}
-export interface StructuralInput {
-	readonly format: 'telemetry-structural-metadata';
-	readonly version: 1;
-	readonly fingerprint: string;
-	readonly types: readonly StructuralTypeInput[];
-	readonly endpoints: readonly StructuralEndpointInput[];
-}
-export function createStaticProvider(options: {
-	readonly client: DeviceClient; readonly metadata : StructuralInput; readonly sdk : {
-		readonly fingerprint : bigint; readonly codecs : object
-	};
-	readonly limits?: PresentationLimits;
-	readonly presentation?: PresentationOverlay;
-}): BatchPresentationProvider;
 export function createDynamicProvider(
     options: {readonly client: DynamicClient; readonly limits?: PresentationLimits; readonly presentation?: PresentationOverlay;}):
     BatchPresentationProvider;
@@ -250,7 +213,7 @@ export type SessionEndpointSelector =
 > ;
 export interface SessionProviderOptions {
 	readonly presentation?: PresentationOverlay;
-	readonly session: StaticConnectionSession|DynamicConnectionSession;
+	readonly session: DynamicConnectionSession;
 	readonly limits?: PresentationLimits;
 	/** Resolve one endpoint without I/O. Reconnect restores selection only for an unchanged fingerprint. */
 	readonly endpoint?: SessionEndpointSelector;

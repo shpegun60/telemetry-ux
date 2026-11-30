@@ -1,30 +1,27 @@
 /* A host supplies its provider; the element owns presentation only. MIT. */
 import {
 	defineConfiguratorElement,
-	createStaticProvider,
 	createDynamicProvider,
 	mountFieldEditor, mountCommandPanel, mountServicePanel, mountWatchlist, mountBatchEditor,
 	type TelemetryConfiguratorElement,
 	type PresentationProvider
 } from 'telemetry-ux/web';
 
-declare const staticProvider: ReturnType<typeof createStaticProvider>;
 declare const dynamicProvider: ReturnType<typeof createDynamicProvider>;
 const Constructor = defineConfiguratorElement();
 const element = document.createElement('telemetry-configurator');
-element.provider = staticProvider;
 element.provider = dynamicProvider;
 element.provider = null;
 const typed: TelemetryConfiguratorElement = new Constructor();
 const provider: PresentationProvider|null = typed.provider;
 const custom = new (defineConfiguratorElement('application-settings'))();
-custom.provider = staticProvider;
+custom.provider = dynamicProvider;
 const shadow = new (defineConfiguratorElement('shadow-settings', {shadow : true}))();
 shadow.provider = dynamicProvider;
 for (const mount of [mountFieldEditor, mountCommandPanel, mountServicePanel])
-	mount(document.createElement('section'), {provider : staticProvider}).unmount();
+	mount(document.createElement('section'), {provider : dynamicProvider}).unmount();
 mountWatchlist(document.createElement('section'), {provider : dynamicProvider, now : () => 1000}).unmount();
-mountBatchEditor(document.createElement('section'), {provider : staticProvider}).unmount();
+mountBatchEditor(document.createElement('section'), {provider : dynamicProvider}).unmount();
 document.body.append(custom);
 const selected = document.querySelector('telemetry-configurator');
 if (selected)

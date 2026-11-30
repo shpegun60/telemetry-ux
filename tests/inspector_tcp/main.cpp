@@ -52,20 +52,17 @@ bool await(Predicate predicate, int milliseconds = 10000)
 	return predicate();
 }
 
-QModelIndex endpoint(ui::EndpointModel& model, int category, quint32 id)
+// An endpoint anywhere in the group tree.
+QModelIndex endpoint(ui::EndpointModel& model, int category, quint32 id, const QModelIndex& parent = {})
 {
-	for (int root = 0; root < model.rowCount(); ++root) {
-		const auto group = model.index(root, 0);
-		for (int catalog = 0; catalog < model.rowCount(group); ++catalog) {
-			const auto parent = model.index(catalog, 0, group);
-			for (int row = 0; row < model.rowCount(parent); ++row) {
-				const auto index = model.index(row, 0, parent);
-				const auto metadata = model.endpoint(index);
-				if (metadata.value("category").toInt() == category &&
-				    metadata.value("id").toUInt() == id)
-					return index;
-			}
-		}
+	for (int row = 0; row < model.rowCount(parent); ++row) {
+		const auto index = model.index(row, 0, parent);
+		const auto metadata = model.endpoint(index);
+		if (!metadata.isEmpty() && metadata.value("category").toInt() == category &&
+		    metadata.value("id").toUInt() == id)
+			return index;
+		if (const auto found = endpoint(model, category, id, index); found.isValid())
+			return found;
 	}
 	return {};
 }
@@ -82,20 +79,17 @@ QModelIndex named(ui::ValueModel& model, const QModelIndex& parent, const QStrin
 	return {};
 }
 
-QModelIndex namedEndpoint(ui::EndpointModel& model, int category, const QString& name)
+QModelIndex namedEndpoint(ui::EndpointModel& model, int category, const QString& name,
+                          const QModelIndex& parent = {})
 {
-	for (int root = 0; root < model.rowCount(); ++root) {
-		const auto group = model.index(root, 0);
-		for (int catalog = 0; catalog < model.rowCount(group); ++catalog) {
-			const auto parent = model.index(catalog, 0, group);
-			for (int row = 0; row < model.rowCount(parent); ++row) {
-				const auto index = model.index(row, 0, parent);
-				const auto metadata = model.endpoint(index);
-				if (metadata.value("category").toInt() == category &&
-				    metadata.value("name").toString() == name)
-					return index;
-			}
-		}
+	for (int row = 0; row < model.rowCount(parent); ++row) {
+		const auto index = model.index(row, 0, parent);
+		const auto metadata = model.endpoint(index);
+		if (!metadata.isEmpty() && metadata.value("category").toInt() == category &&
+		    metadata.value("name").toString() == name)
+			return index;
+		if (const auto found = namedEndpoint(model, category, name, index); found.isValid())
+			return found;
 	}
 	return {};
 }
@@ -121,7 +115,8 @@ struct Client {
 			std::fprintf(stderr, "Connection status: %s\n", qPrintable(controller.statusText()));
 			CHECK(false);
 		}
-		CHECK(peer.hasClient() && endpoints.rowCount() == 3 && !controller.busy());
+		// The writable demo's three groups, or the plain demo's four.
+		CHECK(peer.hasClient() && (endpoints.rowCount() == 3 || endpoints.rowCount() == 4) && !controller.busy());
 		CHECK(controller.tcpHost() == QStringLiteral("127.0.0.1") &&
 		      controller.tcpPort() == peer.port());
 		++connections;

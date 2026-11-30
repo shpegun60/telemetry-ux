@@ -1,13 +1,8 @@
 // One Session owns connection and execution. The Configurator owns presentation. MIT.
-import {connectDynamic, connectStatic, demoWebSocket} from 'telemetry-sdk';
+import {connectDynamic, demoWebSocket} from 'telemetry-sdk';
 import {mountConfigurator} from 'telemetry-ux/web';
-import {staticAvailable} from './starter-options.js';
-import {loadStaticContext} from './static-context.js';
 
 const element = id => document.getElementById(id);
-element('mode').querySelector('[value="static"]').disabled = !staticAvailable;
-element('mode').title = staticAvailable ? 'Both SDK modes are prepared'
-                                        : 'Static mode requires prepare.py --codegen-python';
 // This starter implements the reference-server contract documented in README.md.
 const transport = demoWebSocket(location.origin, {enableReadMany : true, enableBatch : true});
 let session, view, unsubscribe, working = false;
@@ -15,7 +10,6 @@ let session, view, unsubscribe, working = false;
 function render()
 {
 	const exists = session && session.state !== 'closed';
-	element('mode').disabled = working || exists;
 	element('connect').disabled = working || exists;
 	element('disconnect').disabled = working || !session?.ready;
 	element('reconnect').disabled = working || !exists || session.ready;
@@ -41,14 +35,9 @@ async function run(action)
 }
 
 element('connect').onclick = () => run(async () => {
-	let sdk, metadata;
-	if (element('mode').value === 'static') {
-		({sdk, metadata} = await loadStaticContext());
-	}
 	view?.unmount();
 	unsubscribe?.();
-	session =
-	    sdk ? await connectStatic({sdk, metadata, transport}) : await connectDynamic({transport});
+	session = await connectDynamic({transport});
 	unsubscribe = session.subscribe(render);
 	try {
 		view = mountConfigurator(element('device'), {session});

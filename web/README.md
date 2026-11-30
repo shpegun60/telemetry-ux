@@ -2,8 +2,8 @@
 
 For a ready SDK connection, start with
 [`mountConfigurator(element, {session})`](../doc/SessionProvider.md). It owns one
-local presentation and follows Session lifecycle automatically. Static Sessions
-also supply generated structural metadata and wire-editing codecs. Independent
+local presentation and follows Session lifecycle automatically. The Session is
+a Dynamic one (`connectDynamic`); the view is Dynamic only. Independent
 views share the Session's existing FIFO; unmounting does not close or cancel it.
 Accepted peer mutations invalidate cached values and lock stale drafts until an
 explicit cancel/restart. The same Session provider now exposes Watchlist and
@@ -22,15 +22,9 @@ driven by the mounted Session view's timer after Start, or explicitly by the
 application's `tickWatch(now)` calls for advanced providers, as described below.
 
 Use `createDynamicProvider({client})` with an already admitted SDK DynamicClient.
-Use `createStaticProvider({client, metadata: structuralMetadata, sdk})` with an
-already admitted DeviceClient, generated `device.js` exports and its matching
-opt-in `device.metadata.js` module. The generated module fingerprint must match
-the metadata. Both providers expose the same `PresentationProvider` contract in
-[Provider.d.ts](Provider.d.ts); neither provider constructs another client.
-Generate editable static Fields with `--wire-editing`; `--ux-starter web`
-enables this SDK helper automatically. Older generated modules remain readable,
-but applying a Field without the preserving helper reports `Unsupported` rather
-than silently re-encoding untouched floating-point values.
+It exposes the `PresentationProvider` contract in [Provider.d.ts](Provider.d.ts)
+and constructs no other client. There is no Static provider: the SDK's Static
+JavaScript and TypeScript clients serve host code, not this view.
 
 Subscribe after creating the provider, then render `provider.snapshot()` once.
 `subscribe(listener)` returns an unsubscribe function and subsequently delivers
@@ -108,8 +102,6 @@ expanded nodes, depth 64 and 1,048,576 wire bytes for one selected value. Type
 preflight happens before value initialization or copying, including zero-byte
 arrays. Exceeding a limit reports an editor error instead of allocating the DTO.
 Rows remain lazy even though the SDK and provider own a complete selected value.
-The supplied metadata and generated codec module are trusted application code;
-the static adapter is not a replacement Descriptor validator.
 
 Unmounting the renderer only removes presentation subscriptions and DOM. The
 host retains responsibility for every client, transport and pending operation.
@@ -128,9 +120,8 @@ Use one already-open, exclusively borrowed browser socket for complete binary
 Encoded messages. Bootstrap and admission belong to the application:
 
 ```js
-import {DeviceClient} from 'telemetry-sdk/client';
+import {DynamicClient} from 'telemetry-sdk/dynamic';
 import {bindWebSocket} from 'telemetry-ux/transports/websocket';
-import {matchesHeader} from './generated/js/device.js';
 
 const port = bindWebSocket(openSocket, {
     onDisconnect() {
@@ -140,7 +131,7 @@ const port = bindWebSocket(openSocket, {
         openSocket.close();
     }
 });
-const client = new DeviceClient({backend: port.backend, matchesHeader});
+const client = new DynamicClient({backend: port.backend});
 // Admit the independently checked schema/header and session, then create provider.
 ```
 
@@ -193,7 +184,7 @@ defineConfiguratorElement();
 document.querySelector('telemetry-configurator').provider = provider;
 ```
 
-`provider` is the host's already-created Static or Dynamic presentation provider.
+`provider` is the host's already-created Dynamic presentation provider.
 It is a JavaScript property, not an HTML attribute or a connection URL. The
 default tag has TypeScript DOM typing. A custom name can use the returned
 constructor: `const Settings = defineConfiguratorElement('device-settings')`.
@@ -256,7 +247,7 @@ remove the view's timer. Start uses `performance.now()` by default. Applications
 pass the same clock as `now: () => ownerTimeMs` to the mount function. Capability
 admission remains a host decision, not an automatic fallback inferred by the UI.
 
-The built-in Static and Dynamic providers implement this optional contract for
+The built-in Dynamic providers implement this optional contract for
 distinct readable scalar/enum Fields (wire values at most eight bytes), without
 an artificial 32-row host limit. ReadMany splits a full cycle into ordered chunks
 that respect the remote item/request/reply budgets, with at most 32 Fields in a

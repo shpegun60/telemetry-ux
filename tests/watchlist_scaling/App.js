@@ -1,15 +1,9 @@
 // Public installed Session mounts over the unchanged reference WebSocket server. MIT.
-import {connectStatic, connectDynamic, demoWebSocket} from 'telemetry-sdk';
+import {connectDynamic, demoWebSocket} from 'telemetry-sdk';
 import {createSessionProvider, mountWatchlist} from 'telemetry-ux/web';
-import * as sdk from './generated/js/device.js';
-import {structuralMetadata} from './generated/js/device.metadata.js';
 
-const mode = new URL(location.href).searchParams.get('mode') || 'static';
 const transport = demoWebSocket(location.origin, {enableReadMany : true});
-const session =
-    mode === 'static'
-        ? await connectStatic({sdk, metadata : structuralMetadata, transport, timeoutMs : 5000})
-        : await connectDynamic({transport, timeoutMs : 5000});
+const session = await connectDynamic({transport, timeoutMs : 5000});
 const automatic = mountWatchlist(document.querySelector('#automatic'), {session});
 const manual = mountWatchlist(document.querySelector('#manual'), {session, autoPoll : false});
 const invalidMounts = [];

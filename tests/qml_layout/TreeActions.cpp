@@ -65,7 +65,7 @@ public:
         QStringList parts;
         for (auto i = index; i.isValid(); i = i.parent())
             parts.prepend(i.data(NameRole).toString());
-        return parts.join(QLatin1Char('.'));
+        return parts.join(QLatin1Char('/'));
     }
 };
 
@@ -139,8 +139,8 @@ int main(int argc, char** argv) {
 
         // The path is read through the named role, root first, dotted.
         CHECK(evaluate(panel, QStringLiteral("pathOf(searchSource.index(1, 0, searchSource.index(0, 0, searchSource.index(1, 0))))")).toString()
-              == QStringLiteral("device.config.Offset"));
-        CHECK(model.pathOf(offset) == QStringLiteral("device.config.Offset"));
+              == QStringLiteral("device/config/Offset"));
+        CHECK(model.pathOf(offset) == QStringLiteral("device/config/Offset"));
 
         const auto openOn = [&](const QString& name) {
             auto* row = rowNamed(window->contentItem(), name);
@@ -161,15 +161,15 @@ int main(int argc, char** argv) {
         CHECK(menuItem("endpointMenuDetails")->isEnabled());
         click(window, menuItem("endpointMenuWatch"));
         CHECK(!menu->property("visible").toBool());
-        CHECK(watched(provider) == QStringList{QStringLiteral("measure.Voltage")});
-        CHECK(status->property("text").toString() == QStringLiteral("Watching measure.Voltage."));
+        CHECK(watched(provider) == QStringList{QStringLiteral("measure/Voltage")});
+        CHECK(status->property("text").toString() == QStringLiteral("Watching measure/Voltage."));
         CHECK(provider->property("selections").toInt() == 0);
         // The ticked marks are a separate selection and stay untouched.
         CHECK(evaluate(panel, QStringLiteral("watchMarks.length")).toInt() == 0);
         openOn(QStringLiteral("Voltage"));
         click(window, menuItem("endpointMenuWatch"));
         CHECK(watched(provider).size() == 1);
-        CHECK(status->property("text").toString() == QStringLiteral("measure.Voltage is already watched."));
+        CHECK(status->property("text").toString() == QStringLiteral("measure/Voltage is already watched."));
 
         // A group: Watch this group adds every Field under it, nested, in tree order.
         openOn(QStringLiteral("device"));
@@ -177,8 +177,8 @@ int main(int argc, char** argv) {
         CHECK(menuItem("endpointMenuWatchGroup")->isEnabled());
         CHECK(!menuItem("endpointMenuDetails")->isEnabled());
         click(window, menuItem("endpointMenuWatchGroup"));
-        CHECK(watched(provider) == (QStringList{QStringLiteral("measure.Voltage"), QStringLiteral("device.config.Gain"),
-                                                QStringLiteral("device.config.Offset"), QStringLiteral("device.Name")}));
+        CHECK(watched(provider) == (QStringList{QStringLiteral("measure/Voltage"), QStringLiteral("device/config/Gain"),
+                                                QStringLiteral("device/config/Offset"), QStringLiteral("device/Name")}));
         CHECK(status->property("text").toString().startsWith(QStringLiteral("Watching 3 from device;")));
         // A group with only a Command offers the action and says why nothing happened.
         const int before = provider->property("submissions").toInt();
@@ -198,8 +198,8 @@ int main(int argc, char** argv) {
         QGuiApplication::clipboard()->clear();
         openOn(QStringLiteral("Current"));
         click(window, menuItem("endpointMenuCopyPath"));
-        CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("measure.Current"));
-        CHECK(status->property("text").toString() == QStringLiteral("Copied measure.Current."));
+        CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("measure/Current"));
+        CHECK(status->property("text").toString() == QStringLiteral("Copied measure/Current."));
         // ...and so do Ctrl+C and Alt+Shift+C on the keyboard's current row.
         {
             auto* keys = qobject_cast<QItemSelectionModel*>(tree->property("selectionModel").value<QObject*>());
@@ -210,11 +210,11 @@ int main(int argc, char** argv) {
             QGuiApplication::clipboard()->clear();
             QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
             settle();
-            CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("measure.Voltage"));
+            CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("measure/Voltage"));
             QGuiApplication::clipboard()->clear();
             QTest::keyClick(window, Qt::Key_C, Qt::AltModifier | Qt::ShiftModifier);
             settle();
-            CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("measure.Voltage"));
+            CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("measure/Voltage"));
         }
 
         // The Menu key and Shift+F10 open the menu on the keyboard's current row.
@@ -289,7 +289,7 @@ int main(int argc, char** argv) {
         CHECK(provider->property("selectedEndpointIndex").value<QModelIndex>() == currentField);
         CHECK(current() == shown(panel, currentField));
         CHECK(searchStatus->property("text").toString() == QStringLiteral("1 of 1 matches"));
-        CHECK(!watched(provider).contains(QStringLiteral("measure.Current")));
+        CHECK(!watched(provider).contains(QStringLiteral("measure/Current")));
         // Down enters the tree at the match; Space watches it there.
         QTest::keyClick(window, Qt::Key_Down);
         settle();
@@ -413,9 +413,9 @@ int main(int argc, char** argv) {
         openOn(QStringLiteral("Voltage"));
         CHECK(menuItem("endpointMenuWatchAll")->isEnabled());
         click(window, menuItem("endpointMenuWatchAll"));
-        CHECK(watched(provider) == (QStringList{QStringLiteral("measure.Voltage"), QStringLiteral("measure.Current"),
-                                                QStringLiteral("device.config.Gain"), QStringLiteral("device.config.Offset"),
-                                                QStringLiteral("device.Name")}));
+        CHECK(watched(provider) == (QStringList{QStringLiteral("measure/Voltage"), QStringLiteral("measure/Current"),
+                                                QStringLiteral("device/config/Gain"), QStringLiteral("device/config/Offset"),
+                                                QStringLiteral("device/Name")}));
         CHECK(status->property("text").toString().startsWith(QStringLiteral("Watching 5 from the device;")));
         CHECK(provider->setProperty("watchActive", true));
         openOn(QStringLiteral("Voltage"));

@@ -1,8 +1,8 @@
 # Browser Configurator with a native demo device
 
-This application selects either a generated static SDK or a runtime Descriptor
-client, then mounts the same browser Configurator. The host owns its one client,
-admission and connection. The view and generated page own presentation only.
+This application reads the device's runtime Descriptor with one Dynamic SDK
+client, then mounts the browser Configurator. The host owns its client,
+admission and connection. The view owns presentation only.
 
 The native helper keeps one actual Telemetry Model alive between requests.
 Configuration writes clamp `gain` to 10, so Apply reads back a value that can
@@ -26,9 +26,8 @@ zeros, not device defaults, and FieldWrite replaces the entire value. There is n
 rollback, automatic replay or exactly-once guarantee.
 
 Prepare an installed SDK 0.1.0 prefix containing `core`, `encoded_server` and
-`batch_server`, matching SDK/UX npm tarballs, and a generator environment containing
-both matching `telemetry-codegen-core` and `telemetry-ux-codegen` distributions.
-From this repo:
+`batch_server` and matching SDK/UX npm tarballs. No generator is needed. From
+this repo:
 
 ```sh
 cmake -S examples/web_demo/native -B /external/native-demo -G Ninja \
@@ -38,14 +37,12 @@ mkdir -p /external/browser-demo
 npm install --prefix /external/browser-demo --ignore-scripts --no-audit --no-fund \
   /path/to/telemetry-sdk-0.1.0.tgz /path/to/telemetry-ux-0.1.0.tgz
 /external/native-demo/telemetry_web_demo_peer --descriptor /external/descriptor.bin
-/external/codegen-env/bin/telemetry-codegen generate /external/descriptor.bin --targets js \
-  --structural-metadata --ux-starter web --output /external/browser-demo/generated
 cp examples/web_demo/app.js examples/web_demo/index.html /external/browser-demo/
 python3 examples/web_demo/serve.py --device /external/native-demo/telemetry_web_demo_peer \
   --public-root /external/browser-demo --data-dir /external/demo-state --port 8080
 ```
 
-Open `http://127.0.0.1:8080`, choose a client mode and click **Connect demo**.
+Open `http://127.0.0.1:8080` and click **Connect demo**.
 Select a Field and press **Read**. To write, enable changes, press **Edit**, change
 text and click **Apply + readback**. Commands and Services create their request
 forms automatically. Their initial zeros are local editor values, not device
@@ -55,8 +52,8 @@ same data and execution boundaries.
 
 The HTTP adapter forwards complete TEQ1 messages to the SDK dispatcher and
 performs no Telemetry encoding, scheduling or retries. It listens on localhost
-and supports one demo session at a time. Static mode obtains only the observed
-64-byte header; dynamic mode downloads and parses the Descriptor through the SDK.
+and supports one demo session at a time. The client downloads and parses the
+Descriptor through the SDK.
 The example's routes are an application transport, not a firmware HTTP server.
 No physical device, Ethernet, UART or DMA is involved.
 
@@ -94,9 +91,8 @@ session bootstrap or after admission became invalid. A failed Connect cleans its
 candidate socket even if no SDK client was created. The carrier only detaches
 its own listeners; socket closure is not automatic proof of remote quiescence.
 
-For your own application, import the generated `mountDevice` entry page, supply
-your admitted client and use your chosen transport. Keep user code outside the
-generator's owned output directory. The existing Watchlist and mixed Batch views
+For your own application, create a Dynamic provider over your admitted client and
+use your chosen transport. The existing Watchlist and mixed Batch views
 use the same provider and client; your host supplies the optional remote
 capabilities and drives the Watchlist clock. These host/native demonstrations
 do not qualify an STM32 HTTP/WebSocket transport.

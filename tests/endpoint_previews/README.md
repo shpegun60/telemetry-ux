@@ -128,8 +128,7 @@ canonical readouts use 9/17 significant digits for round trip; the GUI can retai
 the entered `0.1` while showing the F32 encoded readout `0.100000001`. Overflow
 and underflow are rejected by the existing typed conversion before submission.
 No promise is made that zero initial arguments are device defaults. This slice
-adds Dynamic provider metadata/editors; it does not claim matching Static
-provider dropdown or background-preview support.
+adds Dynamic provider metadata/editors.
 
 ## Maintained tests
 

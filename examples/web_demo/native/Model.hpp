@@ -161,27 +161,30 @@ struct Device {
 inline Device device{};
 inline telemetry::OwnerSlot<Device> unavailableDevice{};
 
-inline constexpr telemetry::FieldTable controlFields{
+// The device as a group tree: control holds the Fields, Commands and Services
+// a host edits and runs, diagnostics the Fields it watches.
+inline constexpr auto control = telemetry::group(
+    "control",
     telemetry::field<&Device::read, &Device::write>("Config", device),
-    telemetry::field<&Device::read>("ReadOnly", device)};
-inline constexpr telemetry::FieldTable diagnosticFields{
+    telemetry::field<&Device::read>("ReadOnly", device),
+    telemetry::command<&Device::setConfig>("SetConfig", device),
+    telemetry::command<&Device::accepted>("Accepted", device),
+    telemetry::command<&Device::reset>("Reset", device),
+    telemetry::service<&Device::echo>("Echo", device),
+    telemetry::service<&Device::inspect>("Inspect", device),
+    telemetry::service<&Device::ping>("Ping", device),
+    telemetry::service<&Device::empty>("Empty", device));
+inline constexpr auto diagnostics = telemetry::group(
+    "diagnostics",
     telemetry::field<&Device::readCounters>("Counters", device),
     telemetry::field<&Device::wide>("Wide", device),
     telemetry::field<&Device::signedWide>("Signed", device),
     telemetry::field<&Device::mode>("Mode", device),
-    telemetry::field<&Device::wide>("Unavailable", unavailableDevice)};
-inline constexpr telemetry::CommandTable commands{
-    telemetry::command<&Device::setConfig>("SetConfig", device),
-    telemetry::command<&Device::accepted>("Accepted", device),
-    telemetry::command<&Device::reset>("Reset", device)};
-inline constexpr telemetry::ServiceTable services{
-    telemetry::service<&Device::echo>("Echo", device),
-    telemetry::service<&Device::inspect>("Inspect", device),
-    telemetry::service<&Device::ping>("Ping", device),
-    telemetry::service<&Device::empty>("Empty", device)};
+    telemetry::field<&Device::wide>("Unavailable", unavailableDevice));
 #ifdef TELEMETRY_UX_WATCHLIST_SCALING
-// Optional host-test catalog; the default demo Descriptor is unchanged.
-inline constexpr telemetry::FieldTable scalingFields{
+// Optional host-test group; the default demo Descriptor is unchanged.
+inline constexpr auto scaling = telemetry::group(
+    "scaling",
     telemetry::field<&Device::wide>("Field00", device),
     telemetry::field<&Device::wide>("Field01", device),
     telemetry::field<&Device::wide>("Field02", device),
@@ -246,19 +249,11 @@ inline constexpr telemetry::FieldTable scalingFields{
     telemetry::field<&Device::wide>("Field61", device),
     telemetry::field<&Device::wide>("Field62", device),
     telemetry::field<&Device::wide>("Field63", device),
-    telemetry::field<&Device::wide>("Field64", device)};
-inline constexpr telemetry::FieldCatalogTable fieldCatalogs{
-    telemetry::group("control", controlFields), telemetry::group("diagnostics", diagnosticFields),
-    telemetry::group("scaling", scalingFields)};
+    telemetry::field<&Device::wide>("Field64", device));
+inline constexpr telemetry::Model model{control, diagnostics, scaling};
 #else
-inline constexpr telemetry::FieldCatalogTable fieldCatalogs{
-    telemetry::group("control", controlFields), telemetry::group("diagnostics", diagnosticFields)};
+inline constexpr telemetry::Model model{control, diagnostics};
 #endif
-inline constexpr telemetry::CommandCatalogTable commandCatalogs{
-    telemetry::group("control", commands)};
-inline constexpr telemetry::ServiceCatalogTable serviceCatalogs{
-    telemetry::group("control", services)};
-inline constexpr telemetry::Model model{fieldCatalogs, commandCatalogs, serviceCatalogs};
 inline constexpr telemetry::descriptor::Descriptor descriptor{model};
 static_assert(descriptor.valid());
 inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();

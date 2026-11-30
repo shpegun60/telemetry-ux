@@ -5,8 +5,6 @@
 It has no Telemetry SDK, transport, client, FIFO, Descriptor parser or snapshot
 ownership. The host owns a non-null QObject provider and its models for the
 entire view lifetime. The existing InspectorController is one dynamic provider. The optional
-[StaticConfiguratorProvider](StaticConfigurator.md) borrows a generated typed
-API through a separately generated binding and implements the same view contract.
 
 ```qml
 import Telemetry.UX
@@ -95,8 +93,7 @@ Actions retain the existing provider signatures:
   shows its `note` role ("Not applied · device holds 3") under it.
 - **No Edit button.** A Field's values are editable while it has been read,
   is writable and changes are allowed (`ValueModel::setEditOffer`, which the
-  Dynamic provider and the Inspector example keep up to date; the Static
-  provider's `editable` role does the same). Cancel and the accent Apply show
+  Dynamic provider and the Inspector example keep up to date). Cancel and the accent Apply show
   only while a draft exists; Read hides meanwhile. Execute and Call are the
   accent action of a Command and a Service.
 - **A Field picked with changes allowed is read once** by Details, so its cells
@@ -195,8 +192,7 @@ Actions retain the existing provider signatures:
   endpoint and any open draft untouched and sending no request. The map holds
   `status` (`ok`, `refused`, `stale` or `invalid`) and the counts `added`,
   `duplicate`, `unsupported` and `capacity`.
-- **The Device tree's watch boxes.** Both providers have them, Dynamic and Static
-  alike:
+- **The Device tree's watch boxes.** The Dynamic provider has them:
   - `watchState(QModelIndex) -> int`:
     - `-1` when nothing at or under a row can be watched (a Command, a Service, a
       Field the Watchlist cannot hold, a stale index);
@@ -234,12 +230,11 @@ Actions retain the existing provider signatures:
   - Nothing is answered until it can be: without a current session, or while
     the Watchlist cannot tell which Fields it holds, `watchState` is `-1` and
     no empty answer is kept. A read into Details does not hold the boxes.
-  - The first question after the tree changes builds `WatchCoverage`:
-    - in Dynamic, one walk collects the Field ids, the Watchlist is asked once
-      which of them it can hold (a scalar, or a struct's or array's number of
-      values), and a second walk builds the coverage; it stops at every
-      endpoint, so value rows are never walked;
-    - in Static, one walk builds it.
+  - The first question after the tree changes builds `WatchCoverage`: one walk
+    collects the Field ids, the Watchlist is asked once which of them it can
+    hold (a scalar, or a struct's or array's number of values), and a second
+    walk builds the coverage; it stops at every endpoint, so value rows are
+    never walked.
 
     After that each question is a hash lookup, and a change of the Watchlist
     costs one pass over the tree. An index the walk did not see (a tree since
@@ -258,8 +253,7 @@ Pass the index immediately to an owner that validates it. A pending decision
 must retain a persistent index and invalidate it on model/session changes;
 keeping a plain index in JavaScript across a reset is insufficient.
 
-The built-in providers report `selectionRequiresDiscard` even for invalid input.
-Static conservatively reports it after editing back to an initial value. A fresh
+The built-in providers report `selectionRequiresDiscard` even for invalid input. A fresh
 same-endpoint selection preserves its draft; a stale or cancelled request can
 still be explicitly prepared again. This property does not authorize an Apply,
 Execute or Call, and the library does not show a discard dialog automatically.
@@ -275,9 +269,9 @@ host remains responsible for lifetime checks, default Cancel and focus return.
 The [device-tree contract](../../../../doc/ENDPOINT_PREVIEWS.md) describes the
 Session-backed Dynamic presentation. `QtConnectionBinding::createProvider()`
 attaches the existing Session's preview cache automatically; hosts do not create
-another client, queue or owner loop. Providers without this optional capability,
-including the generated Static provider, retain the existing metadata/text
-fallback and do not show a background-preview toggle.
+another client, queue or owner loop. Providers without this optional capability
+retain the existing metadata/text fallback and do not show a background-preview
+toggle.
 
 Selecting a Field exposes its wire type, access and byte size through
 `selectionInfo`. `definitions` projects the selected branch of `endpoints`, with
@@ -334,8 +328,8 @@ shown then, so every cycle reads one list. An addition between two cycles is rea
 at once, a removal waits for the timer; an empty list polls nothing and says so.
 Each `WatchFrame` carries the `membership` its read was planned from, so a recorder
 files it under the list it asked for. The read mode and the interval still wait
-for polling to stop. A provider without `watchChangesWhilePolling` (the Static
-one) keeps its rows while it polls. An open draft
+for polling to stop. A provider without `watchChangesWhilePolling` keeps its rows
+while it polls. An open draft
 (a Field edit, or the request editor a selected Command or Service opens) does not
 hold the Watchlist: a watch read never touches it. Requests interleave in the
 session's one ordered FIFO: the Watchlist keeps at most one portion (up to 32
@@ -373,12 +367,6 @@ is `id | leaf << 32`. A Field read for its values is at most 64 KiB
 `{group, name, member}` (member as `RuntimeSchema::resolve` reads it: `Gain`,
 `[3]`, `Phase[2].Offset`), and `addWatchBindings(list)` puts such rows back in
 one change: `{status, added, duplicate, capacity, missing: [positions]}`.
-
-The generated Static provider uses Individual FieldRead cycles instead. Its open
-Field or Command/Service request draft prevents Watchlist reads, foreground actions
-wait for the current cycle, and an accepted mutation stops polling. It supports
-0–60000 ms, with a 10 ms cooperative timer for continuous mode, and the same
-8192-Field host limit. See the [Static provider contract](StaticConfigurator.md).
 
 The view consumes `readFinished(bool published)` and model `modelReset()`
 signals to restore the first visible expansion. Models support their normal Qt
@@ -423,8 +411,8 @@ change the device made to them in between is overwritten). The outcome says
 what was written and what reads back: "Wrote device.Config.Gain = 2 · read
 back 2.", "…; the device reads back 2.5." or "…; it could not be read back.".
 The row's editor says what Write all covers.
-The Static provider does not expose this method or `canWriteWatch`; the shared
-view therefore leaves its rows read-only.
+A provider that does not expose this method or `canWriteWatch` leaves its rows
+read-only in the shared view.
 
 The shared `WatchlistPanel` draws the row family's columns (Name, Value, Type,
 rw, Status, ×), each at one x on every row (WL-9): Value, Type and Status are
@@ -473,8 +461,8 @@ One kind of history, `UndoHistory` (C++, and a QML type `registerQmlTypes()`
 keeps linked), over a `QUndoStack`. A host makes one for its workspace -
 `UndoHistory {}` - and gives it to whatever should record into it:
 
-- **Providers.** `history` (read and write) on `DynamicConfiguratorProvider` and
-  `StaticConfiguratorProvider` is null by default: nothing is recorded and there
+- **Providers.** `history` (read and write) on `DynamicConfiguratorProvider`
+  is null by default: nothing is recorded and there
   is no Undo. With one, every change of the Watchlist a user makes is one step:
   the tree's boxes (`setWatchMany`), `addWatch`, `addWatchMany`,
   `addWatchPaths`, `removeWatch`, `removeWatchRows` and `clearWatch`; in Dynamic
@@ -528,8 +516,7 @@ keeps linked), over a `QUndoStack`. A host makes one for its workspace -
   device.Old.Gain is not on this device; it is back as a missing row." A step
   that finds nothing left to change is skipped and leaves the history, one
   press one step: "Skipped: Add device.Old to the Watchlist; device.Old is no
-  longer in the Watchlist." Dynamic's steps work while the Watchlist polls;
-  Static's wait for it to stop.
+  longer in the Watchlist." The steps work while the Watchlist polls.
 - **Merging.** Steps of one merge key within two seconds of each other merge:
   the earliest state before, the latest after, the newest words and serial.
   Back where they started, the step goes. The Watchlist's format choices merge,
@@ -881,8 +868,7 @@ refused during publication. A queued connection per frame would create another
 unbounded queue. The host keeps the provider/session alive through accepted-work
 drain, then flushes its storage before switching project or closing. Destroying
 an arbitrary provider does not independently guarantee recording durability.
-The first implementation covers Dynamic Watch sources; Static Watch capture
-is not provided. SDK/UX acquire no SQL dependency or second device FIFO.
+It covers Dynamic Watch sources. SDK/UX acquire no SQL dependency or second device FIFO.
 
 `WatchlistPanel.startHandler(polling)` and `stopHandler()` optionally delegate
 explicit actions to a host workflow. `operationActive` keeps Stop available while

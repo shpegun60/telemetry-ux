@@ -109,7 +109,7 @@ def main():
         if args.sanitize:
             flags += ' -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer'
             # The same narrowly named upstream software-texture exception used by
-            # the existing installed static-provider gate; no application frames.
+            # the installed Qt view gates; no application frames.
             suppression = output / 'qt-software-textures.lsan'
             suppression.write_text('leak:QSGRenderContext::textureForFactory\n', encoding='ascii')
             environment.update(ASAN_OPTIONS='detect_leaks=1:halt_on_error=1',

@@ -367,8 +367,6 @@ void grammar()
 	CHECK(pg::unescaped(QStringLiteral("power\\.meter")) == QStringLiteral("power.meter"));
 	CHECK(pg::groupPath({QStringLiteral("metrology"), QStringLiteral("harmonics")}) == QStringLiteral("metrology/harmonics"));
 	CHECK(pg::endpoint(QStringLiteral("metrology/harmonics"), QStringLiteral("H3")) == QStringLiteral("metrology/harmonics/H3"));
-	CHECK(pg::compose(QStringLiteral("device"), QStringLiteral("Config"), QStringLiteral(".Gain")) == QStringLiteral("device/Config.Gain"));
-	CHECK(pg::compose(QStringLiteral("power.meter"), QStringLiteral("Voltage"), {}) == QStringLiteral("power\\.meter/Voltage"));
 	{
 		const auto parts = pg::parse(QStringLiteral("metrology/harmonics/phaseA/Spectrum.Window"));
 		CHECK(parts && parts->segments == (QStringList{QStringLiteral("metrology"), QStringLiteral("harmonics"), QStringLiteral("phaseA")}));
@@ -386,34 +384,8 @@ void grammar()
 	}
 	CHECK(!pg::parse(QStringLiteral("device.Config.Gain")));
 	CHECK(!pg::parse(QStringLiteral("a//b")) && !pg::parse(QStringLiteral("/b")) && !pg::parse(QStringLiteral("a/")));
-	// An older project's dotted key, read against the groups: the longest one
-	// it starts with, then the endpoint, then the members (15.1).
-	const QSet<QString> groups{QStringLiteral("power"), QStringLiteral("power.meter"), QStringLiteral("device"),
-	                           QStringLiteral("adc/channel1")};
-	{
-		const auto parts = pg::parseDotted(QStringLiteral("power.meter.Voltage"), groups);
-		CHECK(parts && parts->group == QStringLiteral("power.meter") && parts->name == QStringLiteral("Voltage"));
-	}
-	{
-		const auto parts = pg::parseAny(QStringLiteral("device.Config.Gain"), groups);
-		CHECK(parts && parts->group == QStringLiteral("device") && parts->name == QStringLiteral("Config") &&
-		      parts->member == QStringLiteral(".Gain"));
-	}
-	{
-		// A flat group that holds a "/" keeps its key resolvable.
-		const auto parts = pg::parseAny(QStringLiteral("adc/channel1.Gain"), groups);
-		CHECK(parts && parts->group == QStringLiteral("adc/channel1") && parts->name == QStringLiteral("Gain"));
-	}
-	{
-		const auto parts = pg::parseAny(QStringLiteral("device/Config.Gain"), groups);
-		CHECK(parts && parts->group == QStringLiteral("device") && parts->name == QStringLiteral("Config"));
-	}
-	CHECK(pg::canonical(QStringLiteral("device.Config.Gain"), groups) == QStringLiteral("device/Config.Gain"));
-	CHECK(pg::canonical(QStringLiteral("power.meter.Voltage"), groups) == QStringLiteral("power\\.meter/Voltage"));
-	CHECK(pg::canonical(QStringLiteral("device/Config.Gain"), groups) == QStringLiteral("device/Config.Gain"));
-	CHECK(pg::canonical(QStringLiteral("nothing.Here"), groups) == QStringLiteral("nothing.Here"));
-	CHECK(pg::canonicalPrefix(QStringLiteral("device.Con"), groups) == QStringLiteral("device/Con"));
-	CHECK(pg::canonicalPrefix(QStringLiteral("dev"), groups) == QStringLiteral("dev"));
+	// The older dotted keys are not read: they parse as nothing.
+	CHECK(!pg::parse(QStringLiteral("power.meter.Voltage")) && !pg::parse(QStringLiteral("device.Con")));
 	CHECK(pg::leafStart(QStringLiteral("device/Config.Gain")) == 14);
 	CHECK(pg::leafStart(QStringLiteral("data/Samples[3]")) == 12);
 	CHECK(pg::leafStart(QStringLiteral("power\\.meter/Voltage")) == 13);

@@ -97,11 +97,9 @@ struct Device {
 	}
 } device;
 
-constexpr telemetry::FieldTable localFields{telemetry::field<&Device::read>("Value", device)};
-constexpr telemetry::FieldCatalogTable fields{telemetry::group("test", localFields)};
-constexpr telemetry::CommandCatalogTable commands{};
-constexpr telemetry::ServiceCatalogTable services{};
-constexpr telemetry::Model model{fields, commands, services};
+constexpr telemetry::Model model{
+    telemetry::group("test",
+        telemetry::field<&Device::read>("Value", device))};
 constexpr telemetry::descriptor::Descriptor descriptor{model};
 constexpr auto packed = telemetry::descriptor::packDescriptor<descriptor>();
 
@@ -149,11 +147,11 @@ struct Rich {
 	}
 } rich;
 
-constexpr telemetry::FieldTable richTable{telemetry::field<&Rich::readBig>("Big", rich),
-                                          telemetry::field<&Rich::readPair>("Pair", rich),
-                                          telemetry::field<&Rich::readSamples>("Samples", rich)};
-constexpr telemetry::FieldCatalogTable richFields{telemetry::group("rich", richTable)};
-constexpr telemetry::Model richModel{richFields, commands, services};
+constexpr telemetry::Model richModel{
+    telemetry::group("rich",
+        telemetry::field<&Rich::readBig>("Big", rich),
+        telemetry::field<&Rich::readPair>("Pair", rich),
+        telemetry::field<&Rich::readSamples>("Samples", rich))};
 constexpr telemetry::descriptor::Descriptor richDescriptor{richModel};
 constexpr auto richPacked = telemetry::descriptor::packDescriptor<richDescriptor>();
 alignas(32) std::array<std::byte, richModel.maxScratch() + 1> richScratch{};
@@ -192,10 +190,10 @@ struct Wide {
 	}
 } wide;
 
-constexpr telemetry::FieldTable wideTable{telemetry::field<&Wide::readCounts>("Counts", wide),
-                                          telemetry::field<&Wide::readPairs>("Pairs", wide)};
-constexpr telemetry::FieldCatalogTable wideFields{telemetry::group("wide", wideTable)};
-constexpr telemetry::Model wideModel{wideFields, commands, services};
+constexpr telemetry::Model wideModel{
+    telemetry::group("wide",
+        telemetry::field<&Wide::readCounts>("Counts", wide),
+        telemetry::field<&Wide::readPairs>("Pairs", wide))};
 constexpr telemetry::descriptor::Descriptor wideDescriptor{wideModel};
 constexpr auto widePacked = telemetry::descriptor::packDescriptor<wideDescriptor>();
 alignas(32) std::array<std::byte, wideModel.maxScratch() + 1> wideScratch{};
@@ -212,9 +210,9 @@ struct Long {
 	}
 } longest;
 
-constexpr telemetry::FieldTable longTable{telemetry::field<&Long::readBytes>("Bytes", longest)};
-constexpr telemetry::FieldCatalogTable longFields{telemetry::group("long", longTable)};
-constexpr telemetry::Model longModel{longFields, commands, services};
+constexpr telemetry::Model longModel{
+    telemetry::group("long",
+        telemetry::field<&Long::readBytes>("Bytes", longest))};
 constexpr telemetry::descriptor::Descriptor longDescriptor{longModel};
 constexpr auto longPacked = telemetry::descriptor::packDescriptor<longDescriptor>();
 alignas(32) std::array<std::byte, longModel.maxScratch() + 1> longScratch{};
@@ -256,13 +254,11 @@ Deep0 readDeep() noexcept
 
 constexpr Names<20> deepNames{'d'};
 template<std::size_t... I>
-constexpr auto deepTable(std::index_sequence<I...>)
+constexpr auto deepGroup(std::index_sequence<I...>)
 {
-	return telemetry::FieldTable{telemetry::field<&readDeep>(deepNames.text[I])...};
+	return telemetry::group("deep", telemetry::field<&readDeep>(deepNames.text[I])...);
 }
-constexpr auto deepFields = deepTable(std::make_index_sequence<20>{});
-constexpr telemetry::FieldCatalogTable deepCatalogs{telemetry::group("deep", deepFields)};
-constexpr telemetry::Model deepModel{deepCatalogs, commands, services};
+constexpr telemetry::Model deepModel{deepGroup(std::make_index_sequence<20>{})};
 constexpr telemetry::descriptor::Descriptor deepDescriptor{deepModel};
 constexpr auto deepPacked = telemetry::descriptor::packDescriptor<deepDescriptor>();
 
@@ -280,13 +276,11 @@ std::array<float, waveLength> readWave() noexcept
 
 constexpr Names<waveCount> waveNames{'w'};
 template<std::size_t... I>
-constexpr auto waveTable(std::index_sequence<I...>)
+constexpr auto waveGroup(std::index_sequence<I...>)
 {
-	return telemetry::FieldTable{telemetry::field<&readWave<I>>(waveNames.text[I])...};
+	return telemetry::group("waves", telemetry::field<&readWave<I>>(waveNames.text[I])...);
 }
-constexpr auto waveFields = waveTable(std::make_index_sequence<waveCount>{});
-constexpr telemetry::FieldCatalogTable waveCatalogs{telemetry::group("waves", waveFields)};
-constexpr telemetry::Model waveModel{waveCatalogs, commands, services};
+constexpr telemetry::Model waveModel{waveGroup(std::make_index_sequence<waveCount>{})};
 constexpr telemetry::descriptor::Descriptor waveDescriptor{waveModel};
 constexpr auto wavePacked = telemetry::descriptor::packDescriptor<waveDescriptor>();
 alignas(32) std::array<std::byte, waveModel.maxScratch() + 1> waveScratch{};
@@ -2547,9 +2541,8 @@ void valuesCodec(const QString& folder)
 	CHECK(waiting && !waiting->valid() && waiting->needsDescriptor() && waiting->fingerprint() == descriptor.fingerprint());
 	CHECK(waiting->fields()->rowCount() == 0 && waiting->textOfAll(QStringLiteral("text")).isEmpty());
 	// Only a descriptor with its fingerprint is taken.
-	static constexpr telemetry::FieldTable otherFields{telemetry::field<&Device::read>("Other", device)};
-	static constexpr telemetry::FieldCatalogTable otherCatalogs{telemetry::group("test", otherFields)};
-	static constexpr telemetry::Model otherModel{otherCatalogs, commands, services};
+	static constexpr telemetry::Model otherModel{
+	    telemetry::group("test", telemetry::field<&Device::read>("Other", device))};
 	static constexpr telemetry::descriptor::Descriptor otherDescriptor{otherModel};
 	static constexpr auto otherPacked = telemetry::descriptor::packDescriptor<otherDescriptor>();
 	const auto other = write(QStringLiteral("loose/other.bin"),
@@ -2628,11 +2621,19 @@ void descriptorWords(const QString& folder)
 	auto header = good;
 	header[8] = 32;
 	CHECK(words(header) == QStringLiteral("its bytes are not laid out as a descriptor (at byte 8)"));
-	// Descriptor v3.1: a device that names its types (Mode, Pair, Rich) says
-	// minor 1 and reads; this one has none and stays v3.0. A minor past 1, and
-	// a header flag other than the group tree's, are not read.
+	// Descriptor v3.1 only: every device's says minor 1 and the group tree's
+	// flag, and reads. A v3.0 descriptor (minor 0) is refused in the SDK's
+	// words; a minor past 1, and a header flag other than the group tree's,
+	// are not read.
 	const auto named = bytesOf(richPacked);
-	CHECK(good[6] == 0 && named[6] == 1 && named[7] == 0 && DescriptorContent::check(named).kind == Kind::None);
+	CHECK(good[6] == 1 && good[10] == 1 && named[6] == 1 && named[7] == 0 &&
+	      DescriptorContent::check(named).kind == Kind::None);
+	auto older = good;
+	older[6] = 0;
+	CHECK(DescriptorContent::check(older).kind == Kind::OldMinor && DescriptorContent::check(older).at == 6);
+	CHECK(words(older) == QStringLiteral("Descriptor v3.0 is not supported: this SDK reads descriptor v3.1 only"));
+	DescriptorContent fromOlder(older);
+	CHECK(!fromOlder.valid() && fromOlder.error() == words(older));
 	auto minor = named;
 	minor[6] = 2;
 	CHECK(words(minor) == QStringLiteral("its bytes are not laid out as a descriptor (at byte 6)"));

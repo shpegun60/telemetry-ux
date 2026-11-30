@@ -36,12 +36,10 @@ struct Device {
 	Config config() const noexcept { return {}; }
 };
 inline Device device;
-inline constexpr telemetry::FieldTable fields{
-    telemetry::field<&Device::counter>("Counter", device),
-    telemetry::field<&Device::config>("Config", device)};
-inline constexpr telemetry::FieldCatalogTable catalogs{telemetry::group("device", fields)};
-inline constexpr telemetry::ServiceCatalogTable<> services{};
-inline constexpr telemetry::Model model{catalogs, telemetry::emptyCommands, services};
+inline constexpr telemetry::Model model{
+    telemetry::group("device",
+        telemetry::field<&Device::counter>("Counter", device),
+        telemetry::field<&Device::config>("Config", device))};
 inline constexpr telemetry::descriptor::Descriptor descriptor{model};
 inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();
 constexpr quint32 config = 1, leaves = 302;
@@ -77,12 +75,12 @@ struct Device {
 	Small small() const noexcept { return {}; }
 };
 inline Device device;
-inline constexpr telemetry::FieldTable fields{
-    telemetry::field<&Device::counter>("Counter", device), telemetry::field<&Device::left>("Left", device),
-    telemetry::field<&Device::right>("Right", device), telemetry::field<&Device::small>("Small", device)};
-inline constexpr telemetry::FieldCatalogTable catalogs{telemetry::group("device", fields)};
-inline constexpr telemetry::ServiceCatalogTable<> services{};
-inline constexpr telemetry::Model model{catalogs, telemetry::emptyCommands, services};
+inline constexpr telemetry::Model model{
+    telemetry::group("device",
+        telemetry::field<&Device::counter>("Counter", device),
+        telemetry::field<&Device::left>("Left", device),
+        telemetry::field<&Device::right>("Right", device),
+        telemetry::field<&Device::small>("Small", device))};
 inline constexpr telemetry::descriptor::Descriptor descriptor{model};
 inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();
 constexpr quint32 left = 1, right = 2, small = 3;
@@ -105,22 +103,18 @@ struct Schema {
 };
 } // namespace twin
 
-// Groups whose names hold dots (WL-8): power.Total, then power.meter.Voltage
-// and power.meter.Current.
-namespace dotted {
+// Nested groups: power/Total, then power/meter/Voltage and power/meter/Current.
+namespace nested {
 struct Device {
 	std::uint32_t total() const noexcept { return 1; }
 	std::uint32_t voltage() const noexcept { return 230; }
 	std::uint32_t current() const noexcept { return 5; }
 };
 inline Device device;
-inline constexpr telemetry::FieldTable power{telemetry::field<&Device::total>("Total", device)};
-inline constexpr telemetry::FieldTable meter{telemetry::field<&Device::voltage>("Voltage", device),
-                                             telemetry::field<&Device::current>("Current", device)};
-inline constexpr telemetry::FieldCatalogTable catalogs{telemetry::group("power", power),
-                                                       telemetry::group("power.meter", meter)};
-inline constexpr telemetry::ServiceCatalogTable<> services{};
-inline constexpr telemetry::Model model{catalogs, telemetry::emptyCommands, services};
+inline constexpr telemetry::Model model{telemetry::group(
+    "power", telemetry::group("meter", telemetry::field<&Device::voltage>("Voltage", device),
+                              telemetry::field<&Device::current>("Current", device)),
+    telemetry::field<&Device::total>("Total", device))};
 inline constexpr telemetry::descriptor::Descriptor descriptor{model};
 inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();
 
@@ -129,7 +123,8 @@ struct Schema {
 	std::array<rt::RuntimeType, 16> types{};
 	std::array<rt::RuntimeMember, 8> members{};
 	std::array<rt::RuntimeEnumEntry, 4> enums{};
-	std::array<rt::RuntimeCatalog, 4> catalogs{};
+	// One catalog per group and kind in a tree.
+	std::array<rt::RuntimeCatalog, 16> catalogs{};
 	std::array<rt::RuntimeEndpoint, 8> endpoints{};
 	rt::RuntimeSchemaWorkspace workspace{types, members, enums, catalogs, endpoints};
 	rt::RuntimeSchema schema;
@@ -140,7 +135,7 @@ struct Schema {
 		schema = parsed.schema;
 	}
 };
-} // namespace dotted
+} // namespace nested
 
 namespace {
 unsigned checks = 0;
@@ -150,6 +145,7 @@ unsigned checks = 0;
 		if (!(__VA_ARGS__)) {                                                                      \
 			std::fprintf(stderr, "Dynamic Watchlist check %u line %d: %s\n", checks, __LINE__,     \
 			             #__VA_ARGS__);                                                            \
+			std::fflush(stderr);                                                                   \
 			std::abort();                                                                          \
 		}                                                                                          \
 	} while (false)
@@ -414,8 +410,8 @@ struct Peer {
 	quint32 memberField = 0;
 	// Set for the twin schema; batchLimits set: the device has Batch.
 	std::shared_ptr<twin::Schema> twin;
-	// Set for the dotted schema: groups whose names hold dots.
-	std::shared_ptr<dotted::Schema> dotted;
+	// Set for the nested schema: groups inside a group.
+	std::shared_ptr<nested::Schema> nested;
 	std::optional<ux::WatchlistSource::Limits> batchLimits;
 	QHash<quint32, unsigned> valueSizes{{twin::left, 605}, {twin::right, 605}, {twin::small, 4}};
 	using Fields = std::vector<std::pair<quint32, std::vector<std::uint32_t>>>;
@@ -435,9 +431,9 @@ struct Peer {
 		source.capability = [this]() -> std::optional<ux::WatchlistSource::Limits> {
 			return supported ? std::optional{limits} : std::nullopt;
 		};
-		// The dotted schema's Field ids carry their catalog: every one is held.
+		// The nested schema's Field ids carry their group: every one is held.
 		source.fieldBytes = [this](quint32 id) -> std::optional<unsigned> {
-			return id < 100 || dotted ? std::optional<unsigned>{8} : std::nullopt;
+			return id < 100 || nested ? std::optional<unsigned>{8} : std::nullopt;
 		};
 		source.readMany = [this](std::span<const std::uint32_t> ids,
 		                         ux::WatchlistSource::Completion done) {
@@ -466,8 +462,8 @@ struct Peer {
 				return {cl::Status::Ok, {}};
 			};
 		}
-		if (schema || twin || dotted) {
-			source.schema = [this] { return schema ? schema->schema : twin ? twin->schema : dotted->schema; };
+		if (schema || twin || nested) {
+			source.schema = [this] { return schema ? schema->schema : twin ? twin->schema : nested->schema; };
 			source.readMembers = [this](quint32 field, std::span<const std::uint32_t> leaves,
 			                            ux::WatchlistSource::Completion done) -> cl::Submission {
 				CHECK(current && !busy && !completion && !leaves.empty() && leaves.size() <= std::size_t(ux::watchlistRowLimit));
@@ -1461,14 +1457,13 @@ void pathResolution()
 	CHECK(watch.pathCandidates("device/Config.samples[", 0).isEmpty());
 }
 
-// A group whose name holds dots ("power.meter"): in the one grammar its dot is
-// escaped ("power\.meter/Voltage"); an older dotted key is read with the
-// longest group it starts with, then the Field (WL-8, the review's 15.1).
-void dottedGroups()
+// Nested groups in the one grammar: "/" joins the groups and the Field, and
+// a dotted key of the older grammar names nothing.
+void nestedGroups()
 {
 	QObject owner;
 	Peer peer;
-	peer.dotted = std::make_shared<dotted::Schema>();
+	peer.nested = std::make_shared<nested::Schema>();
 	ux::DynamicWatchlist watch(&owner);
 	watch.setSource(peer.source());
 	const auto paths = [&](const char* text) {
@@ -1477,39 +1472,35 @@ void dottedGroups()
 			out << c.path;
 		return out;
 	};
-	auto r = watch.resolvePath(QStringLiteral("power\\.meter/Voltage"));
-	CHECK(r.error.isEmpty() && r.entries.size() == 1 && r.entries[0].name == "power\\.meter/Voltage" &&
+	auto r = watch.resolvePath(QStringLiteral("power/meter/Voltage"));
+	CHECK(r.error.isEmpty() && r.entries.size() == 1 && r.entries[0].name == "power/meter/Voltage" &&
 	      ux::watch_key::isWhole(r.entries[0].key));
 	const auto voltage = r.entries[0].key;
-	// The older key names the same value, written in the one grammar.
-	r = watch.resolvePath(QStringLiteral("power.meter.Voltage"));
-	CHECK(r.error.isEmpty() && r.entries.size() == 1 && r.entries[0].key == voltage &&
-	      r.entries[0].name == "power\\.meter/Voltage");
 	r = watch.resolvePath(QStringLiteral("power/Total"));
 	CHECK(r.error.isEmpty() && r.entries.size() == 1 && ux::watch_key::isWhole(r.entries[0].key) &&
 	      r.entries[0].key != voltage);
-	r = watch.resolvePath(QStringLiteral("power.Total"));
-	CHECK(r.error.isEmpty() && r.entries.size() == 1 && r.entries[0].name == "power/Total");
-	r = watch.resolvePath(QStringLiteral("power\\.meter/Nope"));
-	CHECK(r.missing && r.error == "power\\.meter/Nope is not on this device.");
-	r = watch.resolvePath(QStringLiteral("power.meter.Nope"));
-	CHECK(r.missing && r.error == "power.meter.Nope is not on this device.");
-	// One segment at a time: the groups that go on from what is typed,
-	// escaped, then a group's Fields.
-	CHECK(paths("pow") == QStringList({"power/", "power\\.meter/"}));
-	CHECK(paths("power/") == QStringList({"power/Total"}));
-	CHECK(paths("power\\.") == QStringList({"power\\.meter/"}));
-	CHECK(paths("power\\.meter/") == QStringList({"power\\.meter/Voltage", "power\\.meter/Current"}));
-	CHECK(paths("power\\.meter/C") == QStringList({"power\\.meter/Current"}));
-	// An older dotted start reads as the "/" path it begins.
-	CHECK(paths("power.meter.") == QStringList({"power\\.meter/Voltage", "power\\.meter/Current"}));
-	// Added by the path, saved by its group and name, as before.
-	CHECK(watch.addEntries(watch.resolvePath("power\\.meter/Current").entries).value("added").toInt() == 1);
-	CHECK(watch.binding(0) == QVariantMap({{"group", "power.meter"}, {"name", "Current"}}));
-	// Kept without the Field (an older key), saved by the same group.
-	CHECK(watch.addEntries({watch.missingEntry("power.meter.Frequency")}).value("added").toInt() == 1);
+	// The older dotted keys are not read: they name nothing on this device.
+	for (const auto* older : {"power.meter.Voltage", "power.Total", "power/meter.Voltage"}) {
+		r = watch.resolvePath(QString::fromLatin1(older));
+		CHECK(r.entries.isEmpty() || r.missing);
+		CHECK(!r.error.isEmpty());
+	}
+	r = watch.resolvePath(QStringLiteral("power/meter/Nope"));
+	CHECK(r.missing && r.error == "power/meter/Nope is not on this device.");
+	// One segment at a time: the groups that go on from what is typed, then a
+	// group's Fields.
+	CHECK(paths("pow") == QStringList({"power/"}));
+	CHECK(paths("power/").contains("power/meter/") && paths("power/").contains("power/Total"));
+	CHECK(paths("power/meter/") == QStringList({"power/meter/Voltage", "power/meter/Current"}));
+	CHECK(paths("power/meter/C") == QStringList({"power/meter/Current"}));
+	CHECK(paths("power.meter.").isEmpty());
+	// Added by the path, saved by its group and name.
+	CHECK(watch.addEntries(watch.resolvePath("power/meter/Current").entries).value("added").toInt() == 1);
+	CHECK(watch.binding(0) == QVariantMap({{"group", "power/meter"}, {"name", "Current"}}));
+	// Kept without the Field, saved by the same group.
+	CHECK(watch.addEntries({watch.missingEntry("power/meter/Frequency")}).value("added").toInt() == 1);
 	watch.rebindRows();
-	CHECK(watch.binding(1) == QVariantMap({{"group", "power.meter"}, {"name", "Frequency"}}));
+	CHECK(watch.binding(1) == QVariantMap({{"group", "power/meter"}, {"name", "Frequency"}}));
 }
 
 void memberPlan()
@@ -2320,7 +2311,7 @@ int main(int argc, char** argv)
 	schedulingAndReentrancy();
 	replaceSourceDuringPublication();
 	pathResolution();
-	dottedGroups();
+	nestedGroups();
 	missingRows();
 	memberPlan();
 	memberFanOut();
