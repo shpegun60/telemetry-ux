@@ -1685,8 +1685,11 @@ void DynamicBatch::poll()
 	// The values the item pane showed while it ran, for the cells that
 	// changed: once its item's transfer is in, or the run is over. Between
 	// transfers an item still waiting keeps its pane as Execute left it.
+	// A stop that makes its refused item current leaves the pane to that
+	// choice, on the next turn: never the waiting item's definition first.
 	const bool selectedHere = p->selected >= transfer.first && p->selected < transfer.first + transfer.count;
-	if (ended || selectedHere) {
+	const bool choosing = stopping && current && whole && failedAt >= 0;
+	if ((ended && !choosing) || selectedHere) {
 		p->values.noteUpdate();
 		p->responses.noteUpdate();
 		p->showItem();
