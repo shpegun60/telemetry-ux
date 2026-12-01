@@ -85,6 +85,14 @@ public:
 	Q_INVOKABLE QModelIndexList found() const;
 	// The row's name (a shown row or a source row), from the name role.
 	Q_INVOKABLE QString nameOf(const QModelIndex& index) const;
+	// The find rule itself, for a list that finds as the tree does (the "+"
+	// rows' PathCompletion, WL-10b): a text's segments, split at every "/"
+	// and "." a backslash does not escape, unescaped, none empty; and where
+	// they match a path given as its segments - the last in the path's last
+	// segment (the row's own name), the others in order, with gaps, in the
+	// segments above it, case ignored. The place in the last segment, or -1.
+	[[nodiscard]] static QStringList findSegments(const QString& text);
+	[[nodiscard]] static qsizetype findIn(const QStringList& query, const QStringList& pathSegments);
 	// The names from the root to the row, joined: "device/Config".
 	Q_INVOKABLE QString namePath(const QModelIndex& index, const QString& separator = QStringLiteral("/")) const;
 	// The source row at such a path of names, its rows fetched on the way;

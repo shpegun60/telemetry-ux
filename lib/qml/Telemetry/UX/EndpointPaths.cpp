@@ -116,10 +116,20 @@ Pick resolve(const QString& line, const QVector<EndpointEntry>& list)
 		if (category)
 			text = text.mid(space + 1).trimmed();
 	}
+	// "path = value": a write of a Field, or of a value inside one (WL-10b).
+	if (const auto equals = text.indexOf(QLatin1Char('=')); equals > 0) {
+		const auto before = text.left(equals).trimmed();
+		if (!before.isEmpty() && !before.contains(QRegularExpression(QStringLiteral("\\s")))) {
+			pick.value = text.mid(equals + 1).trimmed();
+			pick.hasValue = true;
+			text = before;
+		}
+	}
 	// Words after a Command's or a Service's path or name: the first word
 	// names it when it names a Command or a Service and nothing else; the
-	// rest are values, which are set on the item, not here (BA-4b).
-	if (const auto gap = text.indexOf(QRegularExpression(QStringLiteral("\\s"))); gap > 0) {
+	// rest are its values in the item's own form, "value=2 factor=3"
+	// (WL-10b). After a Field's path, "name=value" words write its members.
+	if (const auto gap = text.indexOf(QRegularExpression(QStringLiteral("\\s"))); gap > 0 && !pick.hasValue) {
 		const auto target = text.left(gap);
 		bool callable = false, other = false;
 		const bool targetIsPath = pathLike(target);
@@ -131,7 +141,8 @@ Pick resolve(const QString& line, const QVector<EndpointEntry>& list)
 			if (named)
 				(entry.category == 1 ? other : callable) = true;
 		}
-		if (callable && !other) {
+		if ((callable && !other) ||
+		    (other && !callable && targetIsPath && text.mid(gap + 1).contains(QLatin1Char('=')))) {
 			pick.tail = text.mid(gap + 1).trimmed();
 			pick.hasTail = true;
 			text = target;
@@ -140,7 +151,7 @@ Pick resolve(const QString& line, const QVector<EndpointEntry>& list)
 	pick.path = text;
 	if (text.contains(QLatin1Char('='))) {
 		pick.status = QStringLiteral("error");
-		pick.message = tr("A Batch item found by name reads. To write a value, add the Field, then make it a write on the item.");
+		pick.message = tr("Write it as path = value: %1").arg(line.trimmed());
 		return pick;
 	}
 	const auto wanted = [category](const EndpointEntry& entry) {
@@ -190,10 +201,9 @@ Pick resolve(const QString& line, const QVector<EndpointEntry>& list)
 		pick.message = tr("%1 takes no input; remove \"%2\".").arg(entry.path, pick.tail);
 		return pick;
 	}
-	// Values are set on the item, where they start at zero (BA-4b).
-	if (entry.category != 1 && pick.hasTail && !pick.tail.isEmpty()) {
+	if (entry.category != 1 && pick.hasValue) {
 		pick.status = QStringLiteral("error");
-		pick.message = tr("Set values on the item, not here: remove \"%1\".").arg(pick.tail);
+		pick.message = tr("%1 is a %2: give its values after it, as name=value.").arg(entry.path, kindWord(entry.category));
 		return pick;
 	}
 	pick.status = QStringLiteral("adds");

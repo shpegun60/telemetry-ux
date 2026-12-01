@@ -117,6 +117,9 @@ public:
 	// Its colour's place in the plot palette: the first free one when it was
 	// first plotted, kept for the path.
 	Q_INVOKABLE int colorIndex(const QString& path) const { return colors_.value(path, -1); }
+	// The colour place the next curve takes: the first free one (WL-10b's
+	// "+ Value" shows it before Enter).
+	Q_INVOKABLE int nextColorIndex() const { return freeColor(); }
 	// The newest reading's number, or undefined when it brought none.
 	Q_INVOKABLE QVariant latest(const QString& path) const;
 	Q_INVOKABLE int count(const QString& path) const;

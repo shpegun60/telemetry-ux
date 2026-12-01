@@ -1,17 +1,32 @@
-// The Watchlist's and the Batch's "+" rows completing in the one grammar
-// (WL-10a, the owner's screenshot of 21 November 2026: picking a group wrote
-// "measure/."), by the mouse and the keys, through the real provider of a
-// real TCP connection to the demo peer serving a group tree in place of its
-// own descriptor (the checks read nothing from the device). In both rows:
-// a group gives "measure/" and lists what it holds; a subgroup the same one
-// level down (demo/adc/channel1, as the client's emulator has it); an
-// endpoint gives its whole path; "." and "[" follow only an endpoint whose
-// value has members or elements; a member and an element complete and are
-// added. The demo peer has no Batch, so the Batch's row is given a provider
-// that is the real one with a Batch: its candidates and words, "unsupported"
-// read as "adds", and what the row adds recorded. MIT.
+// One add-by-path for the Watchlist, the Batch and the Plot, and a group that
+// brings everything (WL-10b, DD-2), through the real provider of a real TCP
+// connection to the demo peer serving a group tree in place of its own
+// descriptor and admitting a Batch (the checks read nothing from the
+// device). PathCompletion in each target: browsing a level groups first,
+// then Fields, Commands, Services; finding as the Device tree finds, with the
+// same rows and order for harm/h3; Tab one segment for a group, a subgroup,
+// an endpoint, a member and an element; the check line's counts by kind and
+// its way. Then the three "+" rows as a user drives them: control/ + Enter
+// adds all of control, the suggestion row's glyph, path label (whole
+// segments dropping), type, rw and note, refusals in words, no-match, a
+// pasted line or lines adding at once, a click away adding nothing,
+// Ctrl+Backspace and Esc; the Batch's inline arguments and path = value, its
+// rows' glyph and verb, Ctrl+C copying rows that paste back, changes off; the
+// Plot's "+ Value" with the next curve's colour and its new Plot offered,
+// off with its reason. DD-2: a group dropped on the Batch counts by kind
+// before the release, brings every Field, Command and Service, one Undo,
+// "Keep only the reads", the badge, the status line and Execute's tooltip
+// naming what acts; a refused drop says why after the release in all three
+// targets. Screenshots of each add row at 280 and 1,200 px, the mixed drop
+// and the Execute guard. MIT.
+#include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
+#include <Telemetry/UX/DynamicModels.hpp>
+#include <Telemetry/UX/PathCompletion.hpp>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
+#include <Telemetry/UX/TreeFilter.hpp>
+#include <Telemetry/UX/UndoHistory.hpp>
+#include <Telemetry/UX/WatchTraces.hpp>
 #include <Telemetry/UX/WatchlistModel.hpp>
 #include <integration/qt/ConnectionSession.hpp>
 #include <telemetry/Telemetry.hpp>
@@ -19,8 +34,12 @@
 #include "TcpDemoServer.hpp"
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtCore/QMimeData>
+#include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
-#include <QtQml/QJSValue>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlEngine>
@@ -28,6 +47,7 @@
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
 #include <QtTest/QTest>
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <functional>
@@ -69,8 +89,9 @@ inline std::array<c::Point, 3> points() noexcept { return {}; }
 inline ts::CommandResult reset() noexcept { return ts::CommandResult::Executed; }
 inline c::ScaleResult scale(const c::ScaleRequest& request) noexcept { return {request.value * request.factor}; }
 
-// The client's emulator in small: measure, device and signals first, a
-// subgroup chain demo/adc/channel1, and control's Command and Service.
+// The client's emulator in small, and a mixed group: control holds a
+// subgroup, a Field, a Command and a Service; actions only Commands; power
+// a deep tree for harm/h3 and a converter for "con".
 inline constexpr auto measureBranch =
     ts::group("measure", ts::field<&value<1>>("Voltage"), ts::field<&value<2>>("Current"), ts::field<&value<3>>("Power"));
 inline constexpr auto deviceBranch =
@@ -78,8 +99,16 @@ inline constexpr auto deviceBranch =
 inline constexpr auto signalsBranch = ts::group("signals", ts::field<&samples>("Samples"), ts::field<&points>("Points"));
 inline constexpr auto demoBranch =
     ts::group("demo", ts::group("adc", ts::group("channel1", ts::field<&value<5>>("Gain")), ts::field<&value<6>>("Offset")));
-inline constexpr auto controlBranch = ts::group("control", ts::command<&reset>("Reset"), ts::service<&scale>("Scale"));
-inline constexpr ts::Model model{measureBranch, deviceBranch, signalsBranch, demoBranch, controlBranch};
+inline constexpr auto controlBranch =
+    ts::group("control", ts::group("limits", ts::field<&value<7>>("Low"), ts::field<&value<8>>("High")),
+              ts::field<&value<9>>("Enabled"), ts::command<&reset>("Reset"), ts::service<&scale>("Scale"));
+inline constexpr auto actionsBranch = ts::group("actions", ts::command<&reset>("Start"), ts::command<&reset>("Stop"));
+inline constexpr auto powerBranch = ts::group(
+    "power",
+    ts::group("metrology", ts::group("harmonics", ts::group("phaseA", ts::field<&value<10>>("H3"), ts::field<&value<11>>("H5")),
+                                     ts::group("phaseB", ts::field<&value<12>>("H3"), ts::field<&value<13>>("H5")))),
+    ts::group("converter", ts::field<&value<14>>("Duty")));
+inline constexpr ts::Model model{measureBranch, deviceBranch, signalsBranch, demoBranch, controlBranch, actionsBranch, powerBranch};
 inline constexpr telemetry::descriptor::Descriptor descriptor{model};
 inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();
 } // namespace completion_fixture
@@ -87,6 +116,7 @@ inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<de
 namespace {
 namespace ux = telemetry::ux;
 namespace host = telemetry::integration::qt;
+using Target = ux::PathCompletion::Target;
 int checks = 0, warnings = 0;
 void check(bool condition, const char* expression, int line)
 {
@@ -95,12 +125,24 @@ void check(bool condition, const char* expression, int line)
 		throw std::runtime_error(std::string(expression) + " (line " + std::to_string(line) + ")");
 }
 #define CHECK(x) check(bool(x), #x, __LINE__)
+// A comparison of texts or lists of texts that says both sides when it fails.
+QString shownAs(const QString& value) { return value; }
+QString shownAs(const QStringList& value) { return value.join(QStringLiteral(" | ")); }
+#define SAME(a, b)                                                                                            \
+	do {                                                                                                      \
+		const auto left_ = (a);                                                                               \
+		const auto right_ = (b);                                                                              \
+		if (!(left_ == right_))                                                                               \
+			std::fprintf(stderr, "line %d:\n  got  [%s]\n  want [%s]\n", __LINE__, qPrintable(shownAs(left_)), \
+			             qPrintable(shownAs(right_)));                                                       \
+		check(left_ == right_, #a " == " #b, __LINE__);                                                       \
+	} while (false)
 
-bool waitFor(const std::function<bool()>& ready)
+bool waitFor(const std::function<bool()>& ready, int ms = 5000)
 {
 	QElapsedTimer clock;
 	clock.start();
-	while (!ready() && clock.elapsed() < 5000)
+	while (!ready() && clock.elapsed() < ms)
 		QTest::qWait(5);
 	return ready();
 }
@@ -111,14 +153,14 @@ void settle(int rounds = 6)
 		QTest::qWait(25);
 	}
 }
-void collect(QQuickItem* root, const QString& name, QList<QQuickItem*>& out)
+void collect(QQuickItem* root, const QString& name, QList<QQuickItem*>& out, bool visibleOnly = true)
 {
-	if (!root || !root->isVisible())
+	if (!root || (visibleOnly && !root->isVisible()))
 		return;
 	if (root->objectName() == name)
 		out.append(root);
 	for (auto* child : root->childItems())
-		collect(child, name, out);
+		collect(child, name, out, visibleOnly);
 }
 QQuickItem* need(QQuickItem* root, const QString& name)
 {
@@ -128,39 +170,83 @@ QQuickItem* need(QQuickItem* root, const QString& name)
 		throw std::runtime_error("no visible " + name.toStdString());
 	return found.first();
 }
+QQuickItem* any(QQuickItem* root, const QString& name)
+{
+	QList<QQuickItem*> found;
+	collect(root, name, found, false);
+	return found.isEmpty() ? nullptr : found.first();
+}
+bool shown(QQuickItem* root, const QString& name)
+{
+	QList<QQuickItem*> found;
+	collect(root, name, found);
+	return !found.isEmpty();
+}
+QPoint centre(QQuickItem* item)
+{
+	return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+}
+QString text(QQuickItem* item)
+{
+	return item ? item->property("text").toString() : QString{};
+}
+QVariantMap item(const char* kind, const char* path)
+{
+	return {{QStringLiteral("kind"), QString::fromLatin1(kind)}, {QStringLiteral("path"), QString::fromLatin1(path)}};
+}
+// A drag from the Device tree as a platform delivers it to a window.
+QMimeData* payload(const QVariantList& items)
+{
+	auto* data = new QMimeData;
+	QJsonArray list;
+	QStringList written;
+	for (const auto& entry : items) {
+		list.append(QJsonObject::fromVariantMap(entry.toMap()));
+		written << entry.toMap().value(QStringLiteral("path")).toString();
+	}
+	const QJsonObject object{{QStringLiteral("from"), QStringLiteral("device")}, {QStringLiteral("items"), list},
+	                         {QStringLiteral("paths"), QJsonArray::fromStringList(written)}};
+	data->setData(QStringLiteral("application/x-telemetry-paths"), QJsonDocument(object).toJson(QJsonDocument::Compact));
+	data->setText(written.join(QLatin1Char('\n')));
+	return data;
+}
+void enter(QQuickWindow* window, QPoint at, QMimeData* data)
+{
+	QDragEnterEvent entered(QPointF(at), Qt::CopyAction, data, Qt::LeftButton, Qt::NoModifier);
+	QCoreApplication::sendEvent(window, &entered);
+	QDragMoveEvent moved(QPointF(at), Qt::CopyAction, data, Qt::LeftButton, Qt::NoModifier);
+	QCoreApplication::sendEvent(window, &moved);
+	QTest::qWait(60);
+}
+bool drop(QQuickWindow* window, QPoint at, QMimeData* data)
+{
+	QDropEvent dropped(QPointF(at), Qt::CopyAction, data, Qt::LeftButton, Qt::NoModifier);
+	QCoreApplication::sendEvent(window, &dropped);
+	QTest::qWait(60);
+	QDragLeaveEvent left;
+	QCoreApplication::sendEvent(window, &left);
+	QTest::qWait(30);
+	return dropped.isAccepted();
+}
 
-// One "+" row in the window, by its prefix ("watchAdd", "batchAdd").
+// One "+" row in the window, by its prefix ("watchAdd", "batchAdd", "plotAdd").
 struct AddRow {
 	QQuickWindow* window = nullptr;
 	QQuickItem* row = nullptr;
 	QString prefix;
-	QQuickItem* field() const { return need(row, prefix + QStringLiteral("Field")); }
+	QQuickItem* field() const { return any(row, prefix + QStringLiteral("Field")); }
 	QString text() const { return field()->property("text").toString(); }
-	QString checkLine() const { return row->property("check").toMap().value(QStringLiteral("message")).toString(); }
+	ux::PathCompletion* model() const { return qobject_cast<ux::PathCompletion*>(row->property("completion").value<QObject*>()); }
+	QStringList paths() const { return model()->paths(); }
+	int highlighted() const { return row->property("highlighted").toInt(); }
 	// The line under the field as shown: empty while hidden.
-	QString shownLine() const
+	QString line() const
 	{
 		QList<QQuickItem*> found;
 		collect(row, prefix + QStringLiteral("Check"), found);
 		return found.isEmpty() ? QString{} : found.first()->property("text").toString();
 	}
-	QVariantList candidates() const { return row->property("candidates").toList(); }
-	// The suggestions' paths, headings left out.
-	QStringList paths() const
-	{
-		QStringList out;
-		for (const auto& c : candidates())
-			if (!c.toMap().value(QStringLiteral("heading")).toBool())
-				out << c.toMap().value(QStringLiteral("path")).toString();
-		return out;
-	}
-	QVariantMap candidate(const QString& path) const
-	{
-		for (const auto& c : candidates())
-			if (!c.toMap().value(QStringLiteral("heading")).toBool() && c.toMap().value(QStringLiteral("path")) == path)
-				return c.toMap();
-		return {};
-	}
+	bool refusedLine() const { return shown(row, prefix + QStringLiteral("CheckGlyph")); }
 	bool popupOpen() const
 	{
 		auto* popup = row->findChild<QObject*>(prefix + QStringLiteral("Popup"));
@@ -168,12 +254,18 @@ struct AddRow {
 	}
 	void begin() const
 	{
+		QMetaObject::invokeMethod(row, "begin");
+		settle();
+		CHECK(field()->hasActiveFocus());
+	}
+	void clickRest() const
+	{
 		auto* rest = need(row, prefix + QStringLiteral("Rest"));
 		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, rest->mapToScene(QPointF(4, rest->height() / 2)).toPoint());
 		settle();
 		CHECK(field()->hasActiveFocus());
 	}
-	// The field emptied, then the keys typed into it, the suggestions made.
+	// The field emptied, then the keys typed into it, the list made.
 	void type(const QString& keys) const
 	{
 		QMetaObject::invokeMethod(row, "clear");
@@ -186,31 +278,35 @@ struct AddRow {
 			QTest::keyClick(window, ch);
 		settle(8);
 	}
-	// A click on the suggestion of this path, as a user picks it.
+	// The suggestion of this path, as drawn.
+	QQuickItem* candidate(const QString& path) const
+	{
+		QList<QQuickItem*> rows;
+		collect(window->contentItem(), prefix + QStringLiteral("Candidate"), rows);
+		for (auto* item : rows)
+			if (item->property("path").toString() == path)
+				return item;
+		return nullptr;
+	}
 	void pick(const QString& path) const
 	{
 		CHECK(popupOpen());
-		QList<QQuickItem*> rows;
-		collect(window->contentItem(), prefix + QStringLiteral("Candidate"), rows);
-		QQuickItem* hit = nullptr;
-		for (auto* item : rows) {
-			// The delegate's modelData is the adapter's JS object.
-			const auto data = item->property("modelData");
-			const auto shown = data.canConvert<QJSValue>() ? data.value<QJSValue>().property(QStringLiteral("path")).toString()
-			                                               : data.toMap().value(QStringLiteral("path")).toString();
-			if (shown == path)
-				hit = item;
-		}
+		auto* hit = candidate(path);
 		if (!hit)
-			throw std::runtime_error("no suggestion " + path.toStdString() + " among " + paths().join(QLatin1Char(' ')).toStdString() +
-			                         " (" + std::to_string(rows.size()) + " rows shown)");
+			throw std::runtime_error("no suggestion " + path.toStdString() + " among " +
+			                         paths().join(QLatin1Char(' ')).toStdString());
 		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, hit->mapToScene(QPointF(hit->width() / 3, hit->height() / 2)).toPoint());
 		settle(8);
 	}
-	void key(Qt::Key which) const
+	void key(Qt::Key which, Qt::KeyboardModifiers modifiers = Qt::NoModifier) const
 	{
-		QTest::keyClick(window, which);
+		QTest::keyClick(window, which, modifiers);
 		settle(8);
+	}
+	void paste(const QString& clip) const
+	{
+		QGuiApplication::clipboard()->setText(clip);
+		key(Qt::Key_V, Qt::ControlModifier);
 	}
 };
 } // namespace
@@ -230,16 +326,128 @@ int main(int argc, char** argv)
 		inspector_qml::TcpDemoServer peer;
 		peer.setDescriptorOverride(QByteArray(reinterpret_cast<const char*>(completion_fixture::descriptorBytes.data()),
 		                                      qsizetype(completion_fixture::descriptorBytes.size())));
+		// A Batch admitted for this descriptor: the provider has one to add to
+		// (nothing is executed here).
+		peer.setBatchFingerprint(completion_fixture::descriptor.fingerprint());
 		CHECK(peer.listen());
 		host::ConnectionSession connection;
 		ux::QtConnectionBinding presentation{&connection};
 		auto* provider = presentation.createProvider();
+		ux::UndoHistory history;
+		provider->setHistory(&history);
 		CHECK(connection.connectTcpReference(QStringLiteral("127.0.0.1"), peer.port()));
 		if (!waitFor([&] { return connection.ready(); }))
 			std::fprintf(stderr, "Path completion admission: %s\n", qPrintable(connection.lastError()));
 		CHECK(connection.ready());
-		CHECK(waitFor([&] { return provider->connected() && provider->endpoints()->rowCount() == 5; }));
+		CHECK(waitFor([&] { return provider->connected() && provider->endpoints()->rowCount() == 7; }));
+		CHECK(waitFor([&] { return provider->batchSupported(); }));
+		presentation.setMutationsAllowed(true);
+		provider->setAllowMutations(true);
+		CHECK(provider->allowMutations());
+		const auto W = Target::Watchlist, B = Target::Batch, P = Target::Plot;
+		const QString H3a = QStringLiteral("power/metrology/harmonics/phaseA/H3");
+		const QString H3b = QStringLiteral("power/metrology/harmonics/phaseB/H3");
 
+		// ---- PathCompletion, one model for every target ----
+		ux::PathCompletion model;
+		model.setSource(provider);
+		const auto rows = [&](Target target, const QString& text) {
+			model.setTarget(target);
+			model.setText(text);
+			return model.paths();
+		};
+		const auto role = [&](int row, const char* name) { return model.get(row).value(QString::fromLatin1(name)); };
+		// The top, groups first; the Watchlist and the Plot list what holds a
+		// value, the Batch every kind (actions holds only Commands).
+		const QStringList top{QStringLiteral("measure"), QStringLiteral("device"), QStringLiteral("signals"),
+		                      QStringLiteral("demo"), QStringLiteral("control"), QStringLiteral("power")};
+		SAME(rows(W, QString{}), top);
+		SAME(rows(P, QString{}), top);
+		SAME(rows(B, QString{}), (QStringList{QStringLiteral("measure"), QStringLiteral("device"), QStringLiteral("signals"),
+		                                       QStringLiteral("demo"), QStringLiteral("control"), QStringLiteral("actions"),
+		                                       QStringLiteral("power")}));
+		CHECK(role(0, "kind") == QStringLiteral("group") && role(0, "completion") == QStringLiteral("measure/"));
+		// A level: its subgroups, then Fields, Commands, Services, tree order;
+		// it names its group whole, so nothing is highlighted.
+		SAME(rows(B, QStringLiteral("control/")), (QStringList{QStringLiteral("control/limits"), QStringLiteral("control/Enabled"),
+		                                                       QStringLiteral("control/Reset"), QStringLiteral("control/Scale")}));
+		CHECK(model.exact() == QStringLiteral("control") && model.exactKind() == QStringLiteral("group") && model.best() == -1 &&
+		      model.browsing());
+		// The kinds as blocks: a rule on the first row of each kind after the first.
+		CHECK(!role(0, "kindRunStart").toBool() && role(1, "kindRunStart").toBool() && role(2, "kindRunStart").toBool() &&
+		      role(3, "kindRunStart").toBool());
+		CHECK(role(2, "kind") == QStringLiteral("command") && role(3, "kind") == QStringLiteral("service"));
+		SAME(role(0, "typeText").toString(), QStringLiteral("2 Fields"));
+		CHECK(role(3, "access").toString().isEmpty());
+		CHECK(role(3, "spoken").toString().startsWith(QStringLiteral("Scale, Service, takes ")) &&
+		      role(3, "spoken").toString().endsWith(QStringLiteral(", in control")));
+		SAME(rows(W, QStringLiteral("control/")), (QStringList{QStringLiteral("control/limits"), QStringLiteral("control/Enabled")}));
+		SAME(role(1, "access").toString(), QStringLiteral("r-"));
+		// Finding as the tree finds: groups first, then the Fields; the best
+		// match highlighted while the text names nothing whole.
+		SAME(rows(B, QStringLiteral("con")), (QStringList{QStringLiteral("control"), QStringLiteral("power/converter"),
+		                                                  QStringLiteral("device/Config")}));
+		CHECK(model.best() == 0 && model.exact().isEmpty());
+		// A kind word narrows the Batch to that kind; a name that starts with
+		// the term before one that only holds it.
+		SAME(rows(B, QStringLiteral("command s")), (QStringList{QStringLiteral("actions/Start"), QStringLiteral("actions/Stop"),
+		                                                        QStringLiteral("control/Reset")}));
+		// harm/h3: the same rows and order in every target (and the tree, below).
+		for (const auto target : {W, B, P})
+			SAME(rows(target, QStringLiteral("harm/h3")), (QStringList{H3a, H3b}));
+		// Tab one segment: a group, a subgroup, an endpoint, a member, an element.
+		model.setTarget(W);
+		SAME(model.complete(QStringLiteral("meas")), QStringLiteral("measure/"));
+		SAME(model.complete(QStringLiteral("demo/")), QStringLiteral("demo/adc/"));
+		SAME(model.complete(QStringLiteral("device/Set")), QStringLiteral("device/Setpoint"));
+		SAME(model.complete(QStringLiteral("device/Config")), QStringLiteral("device/Config."));
+		SAME(model.complete(QStringLiteral("device/Config.Ga")), QStringLiteral("device/Config.Gain"));
+		SAME(model.complete(QStringLiteral("signals/Samples")), QStringLiteral("signals/Samples["));
+		SAME(rows(W, QStringLiteral("signals/Samples[")), QStringList{QStringLiteral("signals/Samples[0 … 7]")});
+		SAME(role(0, "completion").toString(), QStringLiteral("signals/Samples["));
+		SAME(rows(W, QStringLiteral("device/Config.")), (QStringList{QStringLiteral("device/Config.Gain"), QStringLiteral("device/Config.Enabled"),
+		                                                              QStringLiteral("device/Config.Taps")}));
+		CHECK(role(2, "next") == QStringLiteral("[") && role(2, "kind") == QStringLiteral("array"));
+		SAME(model.exact(), QStringLiteral("device/Config"));
+		// Ctrl+Backspace, up one segment.
+		SAME(model.up(QStringLiteral("power/metrology/")), QStringLiteral("power/"));
+		SAME(model.up(QStringLiteral("device/Config.Gain")), QStringLiteral("device/Config."));
+		SAME(model.up(QStringLiteral("measure")), QString{});
+		// At most `limit` rows; total counts them all.
+		model.setLimit(2);
+		CHECK(rows(B, QString{}).size() == 2 && model.total() == 7);
+		model.setLimit(50);
+		// What Enter would do, counted by kind, before Enter, and the way on.
+		model.setTarget(B);
+		auto said = model.check(QStringLiteral("control/"));
+		SAME(said.value(QStringLiteral("words")).toString(), QStringLiteral("Enter adds 5 items from control: 3 reads · 1 Command · 1 Service"));
+		SAME(said.value(QStringLiteral("way")).toString(), QStringLiteral("Down picks one"));
+		SAME(model.check(QStringLiteral("control")).value(QStringLiteral("way")).toString(), QStringLiteral("Tab opens it"));
+		SAME(model.check(QStringLiteral("harm/H99")).value(QStringLiteral("words")).toString(),
+		     QStringLiteral("Nothing on this device matches \"harm/H99\"."));
+		model.setTarget(W);
+		SAME(model.check(QStringLiteral("measure")).value(QStringLiteral("words")).toString(), QStringLiteral("Enter adds 3 values from measure"));
+		said = model.check(QStringLiteral("device/Config"));
+		SAME(said.value(QStringLiteral("words")).toString(), QStringLiteral("Enter adds 6 values of device/Config"));
+		SAME(said.value(QStringLiteral("way")).toString(), QStringLiteral("Tab lists its members"));
+		said = model.check(QStringLiteral("control/Reset"));
+		SAME(said.value(QStringLiteral("words")).toString(),
+		     QStringLiteral("control/Reset is a Command: the Watchlist takes Fields. Add it to the Batch."));
+		CHECK(!said.value(QStringLiteral("quiet")).toBool() && said.value(QStringLiteral("enter")) == QStringLiteral("none"));
+		said = model.check(QStringLiteral("nope/Thing"));
+		SAME(said.value(QStringLiteral("words")).toString(), QStringLiteral("Not on this device · Enter keeps it as a row"));
+		CHECK(said.value(QStringLiteral("quiet")).toBool() && said.value(QStringLiteral("enter")) == QStringLiteral("add"));
+		SAME(model.check(QStringLiteral("control")).value(QStringLiteral("words")).toString(),
+		     QStringLiteral("Enter adds 3 values from control · 1 Command and 1 Service are not values"));
+		model.setTarget(P);
+		said = model.check(QStringLiteral("measure"));
+		SAME(said.value(QStringLiteral("words")).toString(), QStringLiteral("Enter plots 3 values from measure · 16 free curves of 16"));
+		CHECK(said.value(QStringLiteral("colorIndex")).toInt() == 0);
+		SAME(model.check(QStringLiteral("control/Reset")).value(QStringLiteral("words")).toString(),
+		     QStringLiteral("control/Reset is a Command: the Plot draws values."));
+		model.setSource(nullptr);
+
+		// ---- The window: the Device tree beside one panel at a time ----
 		QQmlEngine engine;
 		engine.rootContext()->setContextProperty(QStringLiteral("completionProvider"), provider);
 		QQmlComponent component(&engine);
@@ -249,43 +457,29 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Telemetry.UX
 ApplicationWindow {
-    width: 560; height: 640; visible: true
+    width: 1560; height: 720; visible: true
     color: Theme.surfaceWindow
     font.pointSize: Type.body
-    // The real provider as a device with a Batch would answer: the demo peer
-    // has none, so "unsupported" reads as "adds"; what the row adds is kept.
-    QtObject {
-        id: batchShim
-        objectName: "batchShim"
-        readonly property bool batchSupported: true
-        readonly property bool batchPending: false
-        property var added: []
-        function checkBatchPath(text) {
-            const out = completionProvider.checkBatchPath(text)
-            if (out.status === "unsupported")
-                out.status = "adds"
-            return out
-        }
-        function batchPathCandidates(text) { return completionProvider.batchPathCandidates(text) }
-        function addBatchPaths(lines) {
-            added = added.concat([lines.join("\n")])
-            return { status: "ok", added: lines.length, first: 1, serial: 0,
-                     items: lines.map(line => ({ path: line, what: line })) }
-        }
-    }
-    function batchAdded() { return batchShim.added }
-    ColumnLayout {
+    property real panelWidth: 1200
+    property int shown: 0
+    RowLayout {
         anchors.fill: parent
-        anchors.margins: Type.padding
         spacing: 0
-        WatchAddRow { objectName: "watchAddRow"; provider: completionProvider; Layout.fillWidth: true }
-        // Room for the Watchlist's suggestions under its row.
-        Item { Layout.preferredHeight: 230 }
-        BatchAddRow { objectName: "batchAddRow"; provider: batchShim; Layout.fillWidth: true }
-        Item { Layout.fillHeight: true }
+        EndpointTreePanel { objectName: "addTree"; provider: completionProvider; Layout.fillHeight: true; Layout.preferredWidth: 300 }
+        StackLayout {
+            objectName: "addStack"
+            currentIndex: shown
+            Layout.preferredWidth: panelWidth
+            Layout.maximumWidth: panelWidth
+            Layout.fillHeight: true
+            WatchlistPanel { objectName: "addWatch"; provider: completionProvider; collapsible: false }
+            BatchPanel { objectName: "addBatch"; provider: completionProvider }
+            TracePlot { objectName: "addPlot"; traces: completionProvider.watchTraces; provider: completionProvider }
+        }
+        Item { Layout.fillWidth: true }
     }
 }
-)qml", QUrl(QStringLiteral("path-completion.qml")));
+)qml", QUrl(QStringLiteral("add-by-path.qml")));
 		if (!component.isReady())
 			std::fprintf(stderr, "%s\n", qPrintable(component.errorString()));
 		CHECK(component.isReady());
@@ -293,184 +487,379 @@ ApplicationWindow {
 		auto* window = qobject_cast<QQuickWindow*>(object.get());
 		CHECK(window && QTest::qWaitForWindowExposed(window));
 		settle();
-		const auto shot = [&](const QString& name) {
-			CHECK(window->grabWindow().save(QDir(output).filePath(name + QStringLiteral(".png"))));
+		auto* root = window->contentItem();
+		auto* treePanel = need(root, QStringLiteral("addTree"));
+		auto* watchPanel = any(root, QStringLiteral("addWatch"));
+		auto* batchPanel = any(root, QStringLiteral("addBatch"));
+		auto* plotPanel = any(root, QStringLiteral("addPlot"));
+		CHECK(watchPanel && batchPanel && plotPanel);
+		const auto show = [&](int which, qreal width) {
+			window->setProperty("shown", which);
+			window->setProperty("panelWidth", width);
+			settle(10);
 		};
-		// No completion ever writes the old grammar's step after a group.
-		const auto oneGrammar = [](const QString& text) { return !text.contains(QStringLiteral("/.")) && !text.contains(QStringLiteral("/[")); };
+		// The panel's add row with its list, as a picture: the panel and the
+		// room under it where the list opens.
+		const auto shot = [&](QQuickItem* panel, const QString& name) {
+			const qreal ratio = window->devicePixelRatio();
+			const auto image = window->grabWindow();
+			const QRectF at = panel->mapRectToScene(QRectF(0, 0, panel->width(), panel->height()));
+			const QRect crop(int(at.x() * ratio), 0, int(at.width() * ratio), image.height());
+			CHECK(image.copy(crop).save(QDir(output).filePath(name + QStringLiteral(".png"))));
+		};
 
-		// ---- The Watchlist's "+" ----
-		AddRow watch{window, need(window->contentItem(), QStringLiteral("watchAddRow")), QStringLiteral("watchAdd")};
-		watch.begin();
-		// An empty field lists the root's groups that hold values; control
-		// holds none.
-		CHECK(watch.popupOpen());
-		CHECK(watch.paths() == (QStringList{QStringLiteral("measure/"), QStringLiteral("device/"), QStringLiteral("signals/"),
-		                                    QStringLiteral("demo/")}));
-		// A group: "measure/", never "measure/.", and its Fields listed.
-		watch.type(QStringLiteral("meas"));
-		CHECK(watch.paths().first() == QStringLiteral("measure/"));
-		const auto measure = watch.candidate(QStringLiteral("measure/"));
-		CHECK(measure.value(QStringLiteral("container")).toBool() && measure.value(QStringLiteral("next")).toString().isEmpty());
-		watch.pick(QStringLiteral("measure/"));
-		CHECK(watch.text() == QStringLiteral("measure/"));
-		CHECK(watch.paths() == (QStringList{QStringLiteral("measure/Voltage"), QStringLiteral("measure/Current"),
-		                                    QStringLiteral("measure/Power")}));
-		CHECK(watch.popupOpen());
-		CHECK(!watch.shownLine().contains(QStringLiteral("Write a path")));
-		shot(QStringLiteral("path-completion-watchlist-group"));
-		// The same by the keys: Down to the group, Enter goes into it.
-		watch.type(QStringLiteral("meas"));
+		// The Device tree's find gives the same rows, in the same order.
+		{
+			auto* search = need(treePanel, QStringLiteral("endpointSearch"));
+			search->setProperty("text", QStringLiteral("harm/h3"));
+			QMetaObject::invokeMethod(treePanel, "applyFind");
+			settle(10);
+			auto* filter = treePanel->findChild<ux::TreeFilter*>(QStringLiteral("endpointTreeFilter"));
+			CHECK(filter);
+			QStringList found;
+			for (const auto& at : filter->found())
+				found << filter->value(at, QStringLiteral("path")).toString();
+			SAME(found, (QStringList{H3a, H3b}));
+			search->setProperty("text", QString{});
+			QMetaObject::invokeMethod(treePanel, "applyFind");
+			settle();
+		}
+
+		// ---- The Watchlist's "+ Add a path" ----
+		show(0, 1200);
+		AddRow watch{window, need(watchPanel, QStringLiteral("watchAddRow")), QStringLiteral("watchAdd")};
+		watch.clickRest();
+		// An empty field lists nothing until Down, which lists the top.
+		CHECK(!watch.popupOpen());
 		watch.key(Qt::Key_Down);
-		CHECK(watch.row->property("highlighted").toInt() == 0);
-		watch.key(Qt::Key_Return);
-		CHECK(watch.text() == QStringLiteral("measure/") && watch.paths().size() == 3);
-		// Tab completes the common part the same way.
-		watch.type(QStringLiteral("mea"));
+		CHECK(watch.popupOpen() && watch.paths() == top && watch.highlighted() == 0);
+		watch.key(Qt::Key_Escape);
+		CHECK(!watch.popupOpen() && watch.field()->hasActiveFocus());
+		// Half typed: the best match is highlighted and the line speaks for it.
+		watch.type(QStringLiteral("meas"));
+		CHECK(watch.popupOpen() && watch.highlighted() == 0 && watch.paths().first() == QStringLiteral("measure"));
+		SAME(watch.line(), QStringLiteral("Enter adds 3 values from measure · Tab opens it"));
+		// The ghost shows what Tab writes; Tab writes it and lists the level.
+		SAME(text(need(watch.row, QStringLiteral("watchAddGhost"))), QStringLiteral("ure/"));
 		watch.key(Qt::Key_Tab);
-		CHECK(watch.text() == QStringLiteral("measure/"));
-		// A subgroup, one level a pick: demo/ -> demo/adc/ -> demo/adc/channel1/.
+		CHECK(watch.text() == QStringLiteral("measure/") && watch.highlighted() == -1);
+		SAME(watch.paths(), (QStringList{QStringLiteral("measure/Voltage"), QStringLiteral("measure/Current"), QStringLiteral("measure/Power")}));
+		SAME(watch.line(), QStringLiteral("Enter adds 3 values from measure · Down picks one"));
+		shot(watchPanel, QStringLiteral("add-row-watchlist-1200"));
+		// Enter on a group named whole adds every value under it.
+		watch.key(Qt::Key_Return);
+		CHECK(provider->watchCount() == 3 && watch.text().isEmpty());
+		SAME(need(watchPanel, QStringLiteral("watchNotice"))->property("message").toString(), QStringLiteral("Added 3 values from measure"));
+		// A subgroup one level a click; a member: "." and its values listed.
 		watch.type(QStringLiteral("demo/"));
-		CHECK(watch.paths() == QStringList{QStringLiteral("demo/adc/")});
-		watch.pick(QStringLiteral("demo/adc/"));
-		CHECK(watch.text() == QStringLiteral("demo/adc/"));
-		CHECK(watch.paths() == (QStringList{QStringLiteral("demo/adc/channel1/"), QStringLiteral("demo/adc/Offset")}));
-		watch.pick(QStringLiteral("demo/adc/channel1/"));
-		CHECK(watch.text() == QStringLiteral("demo/adc/channel1/"));
-		CHECK(watch.paths() == QStringList{QStringLiteral("demo/adc/channel1/Gain")});
-		// An endpoint: its whole path, nothing after a scalar; Enter adds it.
-		watch.pick(QStringLiteral("demo/adc/channel1/Gain"));
-		CHECK(watch.text() == QStringLiteral("demo/adc/channel1/Gain") && !watch.popupOpen());
-		watch.key(Qt::Key_Return);
-		CHECK(provider->watchCount() == 1 && watch.text().isEmpty());
-		// A member: a struct's Field gets "." and lists its members.
+		SAME(watch.paths(), QStringList{QStringLiteral("demo/adc")});
+		watch.pick(QStringLiteral("demo/adc"));
+		SAME(watch.text(), QStringLiteral("demo/adc/"));
+		SAME(watch.paths(), (QStringList{QStringLiteral("demo/adc/channel1"), QStringLiteral("demo/adc/Offset")}));
 		watch.type(QStringLiteral("device/"));
-		CHECK(watch.paths() == (QStringList{QStringLiteral("device/Config"), QStringLiteral("device/Setpoint")}));
-		CHECK(watch.candidate(QStringLiteral("device/Config")).value(QStringLiteral("next")) == QStringLiteral("."));
-		CHECK(watch.candidate(QStringLiteral("device/Setpoint")).value(QStringLiteral("next")).toString().isEmpty());
 		watch.pick(QStringLiteral("device/Config"));
-		CHECK(watch.text() == QStringLiteral("device/Config."));
-		CHECK(watch.paths() == (QStringList{QStringLiteral("device/Config.Gain"), QStringLiteral("device/Config.Enabled"),
-		                                    QStringLiteral("device/Config.Taps")}));
-		// A member that is an array gets "[".
-		CHECK(watch.candidate(QStringLiteral("device/Config.Taps")).value(QStringLiteral("next")) == QStringLiteral("["));
+		SAME(watch.text(), QStringLiteral("device/Config."));
+		SAME(watch.paths(), (QStringList{QStringLiteral("device/Config.Gain"), QStringLiteral("device/Config.Enabled"),
+		                                 QStringLiteral("device/Config.Taps")}));
 		watch.pick(QStringLiteral("device/Config.Gain"));
-		CHECK(watch.text() == QStringLiteral("device/Config.Gain"));
-		watch.key(Qt::Key_Return);
-		CHECK(provider->watchCount() == 2);
-		// A scalar Field: its path alone.
-		watch.type(QStringLiteral("device/Set"));
-		watch.pick(QStringLiteral("device/Setpoint"));
-		CHECK(watch.text() == QStringLiteral("device/Setpoint"));
-		// An element: an array's Field gets "[" and lists its elements; the
-		// index typed, Enter adds it.
-		watch.type(QStringLiteral("signals/"));
-		CHECK(watch.candidate(QStringLiteral("signals/Samples")).value(QStringLiteral("next")) == QStringLiteral("["));
-		watch.pick(QStringLiteral("signals/Samples"));
-		CHECK(watch.text() == QStringLiteral("signals/Samples["));
-		CHECK(watch.paths() == QStringList{QStringLiteral("signals/Samples[0 … 7]")});
-		watch.pick(QStringLiteral("signals/Samples[0 … 7]"));
-		CHECK(watch.text() == QStringLiteral("signals/Samples["));
-		watch.more(QStringLiteral("3]"));
-		CHECK(watch.text() == QStringLiteral("signals/Samples[3]"));
-		watch.key(Qt::Key_Return);
-		CHECK(provider->watchCount() == 3);
-		// An element that is a struct: its members after the index.
-		watch.type(QStringLiteral("signals/Points[1]."));
-		CHECK(watch.paths() == (QStringList{QStringLiteral("signals/Points[1].x"), QStringLiteral("signals/Points[1].y")}));
-		watch.pick(QStringLiteral("signals/Points[1].y"));
-		CHECK(watch.text() == QStringLiteral("signals/Points[1].y"));
+		CHECK(watch.text() == QStringLiteral("device/Config.Gain") && !watch.popupOpen());
+		SAME(watch.line(), QStringLiteral("Enter adds device/Config.Gain"));
+		// Ctrl+Backspace: up one segment.
+		watch.key(Qt::Key_Backspace, Qt::ControlModifier);
+		SAME(watch.text(), QStringLiteral("device/Config."));
+		watch.more(QStringLiteral("Gain"));
 		watch.key(Qt::Key_Return);
 		CHECK(provider->watchCount() == 4);
-		const QStringList watched{QStringLiteral("demo/adc/channel1/Gain"), QStringLiteral("device/Config.Gain"),
-		                          QStringLiteral("signals/Samples[3]"), QStringLiteral("signals/Points[1].y")};
-		for (int row = 0; row < watched.size(); ++row)
-			CHECK(provider->watchlist()->index(row, 0).data(ux::WatchlistModel::NameRole).toString() == watched[row]);
-		CHECK(oneGrammar(watch.text()));
-		QTest::keyClick(window, Qt::Key_Escape);
-		QTest::keyClick(window, Qt::Key_Escape);
+		// The suggestion row: glyph, path label, type in two tones, rw, note.
+		watch.type(QStringLiteral("device/"));
+		auto* config = watch.candidate(QStringLiteral("device/Config"));
+		CHECK(config);
+		CHECK(any(config, QStringLiteral("kindIcon"))->property("kind") == QStringLiteral("struct"));
+		CHECK(any(config, QStringLiteral("watchAddCandidatePath"))->property("path") == QStringLiteral("device/Config"));
+		CHECK(any(config, QStringLiteral("watchAddCandidateType"))->property("typeText").toString().endsWith(QStringLiteral("Config")));
+		SAME(text(any(config, QStringLiteral("watchAddCandidateAccess"))), QStringLiteral("rw"));
+		SAME(text(any(config, QStringLiteral("watchAddCandidateNote"))), QStringLiteral("1 of 6 watched"));
+		// Refusals in words, with the glyph; Enter adds nothing.
+		watch.type(QStringLiteral("control/Reset"));
+		SAME(watch.line(), QStringLiteral("control/Reset is a Command: the Watchlist takes Fields. Add it to the Batch."));
+		CHECK(watch.refusedLine());
+		watch.key(Qt::Key_Return);
+		CHECK(provider->watchCount() == 4 && watch.text() == QStringLiteral("control/Reset"));
+		// No match: the list closes; Enter keeps it as a row.
+		watch.type(QStringLiteral("nope/Thing"));
+		CHECK(!watch.popupOpen() && !watch.refusedLine());
+		SAME(watch.line(), QStringLiteral("Not on this device · Enter keeps it as a row"));
+		// A click away keeps the text and adds nothing.
+		watch.type(QStringLiteral("device/Setpoint"));
+		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(need(treePanel, QStringLiteral("endpointTree"))));
 		settle();
+		CHECK(provider->watchCount() == 4 && watch.text() == QStringLiteral("device/Setpoint"));
+		// Esc closes the list, then empties the field.
+		watch.begin();
+		watch.type(QStringLiteral("dev"));
+		CHECK(watch.popupOpen());
+		watch.key(Qt::Key_Escape);
+		CHECK(!watch.popupOpen() && watch.text() == QStringLiteral("dev"));
+		watch.key(Qt::Key_Escape);
+		CHECK(watch.text().isEmpty());
+		// A pasted line naming one thing adds at once; several lines too.
+		watch.begin();
+		watch.paste(QStringLiteral("device/Setpoint"));
+		CHECK(provider->watchCount() == 5 && watch.text().isEmpty());
+		watch.paste(QStringLiteral("demo/adc/Offset\nsignals/Samples[2]"));
+		CHECK(provider->watchCount() == 7 && watch.text().isEmpty());
+		// A line naming nothing whole is inserted only.
+		watch.paste(QStringLiteral("dem"));
+		CHECK(watch.text() == QStringLiteral("dem") && provider->watchCount() == 7);
+		// Narrow, a long path drops whole segments, its leaf whole - never
+		// cut by characters.
+		show(0, 280);
+		const auto widest = watch.row->property("popupMaxWidth");
+		watch.row->setProperty("popupMaxWidth", 170);
+		watch.begin();
+		watch.type(QStringLiteral("harm/h3"));
+		CHECK(watch.popupOpen());
+		auto* deep = watch.candidate(H3a);
+		CHECK(deep);
+		auto* deepLabel = any(deep, QStringLiteral("watchAddCandidatePath"));
+		CHECK(deepLabel->property("elided").toBool() && deepLabel->property("leafFits").toBool());
+		SAME(text(any(deepLabel, QStringLiteral("pathLabelLeaf"))), QStringLiteral("H3"));
+		CHECK(text(any(deepLabel, QStringLiteral("pathLabelPrefix"))).contains(QStringLiteral("…")));
+		watch.row->setProperty("popupMaxWidth", widest);
+		watch.type(QStringLiteral("dev"));
+		shot(watchPanel, QStringLiteral("add-row-watchlist-280"));
+		watch.key(Qt::Key_Escape);
+		watch.key(Qt::Key_Escape);
 
-		// ---- The Batch's "+": the same rule, every kind it takes ----
-		AddRow batch{window, need(window->contentItem(), QStringLiteral("batchAddRow")), QStringLiteral("batchAdd")};
-		const auto added = [&] {
-			QVariant list;
-			QMetaObject::invokeMethod(window, "batchAdded", Q_RETURN_ARG(QVariant, list));
-			return list.toStringList();
-		};
-		batch.begin();
-		// Down in an empty field: the root's groups first, each saying what
-		// it holds, a group of Commands among them.
-		batch.key(Qt::Key_Down);
-		CHECK(batch.popupOpen());
-		CHECK(batch.paths().mid(0, 5) == (QStringList{QStringLiteral("measure/"), QStringLiteral("device/"), QStringLiteral("signals/"),
-		                                              QStringLiteral("demo/"), QStringLiteral("control/")}));
-		CHECK(batch.candidate(QStringLiteral("measure/")).value(QStringLiteral("typeText")) == QStringLiteral("3 Fields"));
-		CHECK(batch.candidate(QStringLiteral("control/")).value(QStringLiteral("typeText")) == QStringLiteral("1 Command, 1 Service"));
-		shot(QStringLiteral("path-completion-batch-root"));
-		QTest::keyClick(window, Qt::Key_Escape);
-		settle();
-		// A group: "measure/" and its Fields listed.
-		batch.type(QStringLiteral("meas"));
-		CHECK(batch.paths().first() == QStringLiteral("measure/"));
-		CHECK(batch.candidate(QStringLiteral("measure/")).value(QStringLiteral("next")).toString().isEmpty());
-		batch.pick(QStringLiteral("measure/"));
-		CHECK(batch.text() == QStringLiteral("measure/"));
-		CHECK(batch.paths() == (QStringList{QStringLiteral("measure/Voltage"), QStringLiteral("measure/Current"),
-		                                    QStringLiteral("measure/Power")}));
-		CHECK(added().isEmpty());
-		shot(QStringLiteral("path-completion-batch-group"));
-		// A subgroup by Enter: the group highlighted goes in, one level a press.
-		batch.type(QStringLiteral("demo/"));
-		CHECK(batch.paths().first() == QStringLiteral("demo/adc/"));
-		CHECK(batch.checkLine() == QStringLiteral("Enter goes into demo/adc/."));
-		batch.key(Qt::Key_Return);
-		CHECK(batch.text() == QStringLiteral("demo/adc/") && added().isEmpty());
-		CHECK(batch.paths() == (QStringList{QStringLiteral("demo/adc/channel1/"), QStringLiteral("demo/adc/channel1/Gain"),
-		                                    QStringLiteral("demo/adc/Offset")}));
-		batch.key(Qt::Key_Return);
-		CHECK(batch.text() == QStringLiteral("demo/adc/channel1/") && added().isEmpty());
-		// An endpoint: its whole path; Enter adds it.
-		batch.pick(QStringLiteral("demo/adc/channel1/Gain"));
-		CHECK(batch.text() == QStringLiteral("demo/adc/channel1/Gain") && !batch.popupOpen());
-		batch.key(Qt::Key_Return);
-		CHECK(added() == QStringList{QStringLiteral("demo/adc/channel1/Gain")});
-		CHECK(batch.text().isEmpty());
-		// A struct's Field is the Batch's item: picked, it is its path; "."
-		// typed after it lists its members, one of which adds a read of it.
-		batch.type(QStringLiteral("device/"));
-		batch.pick(QStringLiteral("device/Config"));
-		CHECK(batch.text() == QStringLiteral("device/Config"));
-		batch.more(QStringLiteral("."));
-		CHECK(batch.paths() == (QStringList{QStringLiteral("device/Config.Gain"), QStringLiteral("device/Config.Enabled"),
-		                                    QStringLiteral("device/Config.Taps")}));
-		CHECK(batch.candidate(QStringLiteral("device/Config.Taps")).value(QStringLiteral("next")) == QStringLiteral("["));
-		batch.pick(QStringLiteral("device/Config.Gain"));
-		CHECK(batch.text() == QStringLiteral("device/Config.Gain"));
-		batch.key(Qt::Key_Return);
-		CHECK(added().size() == 2 && added().last() == QStringLiteral("device/Config.Gain"));
-		// An element: "[" typed lists them, the index typed, Enter adds.
-		batch.type(QStringLiteral("signals/Samples["));
-		CHECK(batch.paths() == QStringList{QStringLiteral("signals/Samples[0 … 7]")});
-		batch.pick(QStringLiteral("signals/Samples[0 … 7]"));
-		CHECK(batch.text() == QStringLiteral("signals/Samples["));
-		batch.more(QStringLiteral("3]"));
-		CHECK(batch.text() == QStringLiteral("signals/Samples[3]"));
-		batch.key(Qt::Key_Return);
-		CHECK(added().size() == 3 && added().last() == QStringLiteral("signals/Samples[3]"));
-		// An element that is a struct, by the keys: Down to a member, Enter adds.
-		batch.type(QStringLiteral("signals/Points[2]."));
-		CHECK(batch.paths() == (QStringList{QStringLiteral("signals/Points[2].x"), QStringLiteral("signals/Points[2].y")}));
-		batch.key(Qt::Key_Down);
-		batch.key(Qt::Key_Down);
-		batch.key(Qt::Key_Return);
-		CHECK(added().size() == 4 && added().last() == QStringLiteral("signals/Points[2].y"));
-		// A group of Commands and Services lists them; a Command adds as is.
+		// ---- The Batch's "+ Add a Field, Command or Service" ----
+		show(1, 1200);
+		need(batchPanel, QStringLiteral("batchToggle"))->setProperty("checked", true);
+		settle(6);
+		AddRow batch{window, need(batchPanel, QStringLiteral("batchAddRow")), QStringLiteral("batchAdd")};
+		batch.clickRest();
 		batch.type(QStringLiteral("control/"));
-		CHECK(batch.paths() == (QStringList{QStringLiteral("control/Reset"), QStringLiteral("control/Scale")}));
-		batch.pick(QStringLiteral("control/Reset"));
-		CHECK(batch.text() == QStringLiteral("control/Reset"));
-		CHECK(oneGrammar(batch.text()));
+		// It names control whole: nothing highlighted, Enter adds all of it.
+		CHECK(batch.popupOpen() && batch.highlighted() == -1);
+		SAME(batch.line(), QStringLiteral("Enter adds 5 items from control: 3 reads · 1 Command · 1 Service · Down picks one"));
+		CHECK(shown(window->contentItem(), QStringLiteral("batchAddKindRule")));
+		shot(batchPanel, QStringLiteral("add-row-batch-1200"));
+		batch.key(Qt::Key_Return);
+		CHECK(provider->batchCount() == 5 && batch.text().isEmpty());
+		auto* notice = need(batchPanel, QStringLiteral("batchAddNotice"));
+		SAME(notice->property("message").toString(), QStringLiteral("Added 5 items from control: 3 reads · 1 Command · 1 Service"));
+		CHECK(shown(batchPanel, QStringLiteral("undoNoticeLink")));
+		CHECK(shown(batchPanel, QStringLiteral("batchKeepReads")));
+		// The rows say what each does, by glyph and verb.
+		QList<QQuickItem*> batchRows;
+		collect(batchPanel, QStringLiteral("batchRow"), batchRows);
+		std::sort(batchRows.begin(), batchRows.end(), [](QQuickItem* a, QQuickItem* b) { return a->y() < b->y(); });
+		QStringList verbs, glyphs;
+		for (auto* row : batchRows) {
+			verbs << text(any(row, QStringLiteral("batchRowVerb")));
+			glyphs << any(row, QStringLiteral("batchRowGlyph"))->property("kind").toString();
+		}
+		SAME(verbs, (QStringList{QStringLiteral("Read"), QStringLiteral("Read"), QStringLiteral("Read"), QStringLiteral("Execute"),
+		                         QStringLiteral("Call")}));
+		SAME(glyphs, (QStringList{QStringLiteral("value"), QStringLiteral("value"), QStringLiteral("value"), QStringLiteral("command"),
+		                          QStringLiteral("service")}));
+		// Until a run the status line and Execute's tooltip name what acts.
+		SAME(text(need(batchPanel, QStringLiteral("batchOutcomeLabel"))),
+		     QStringLiteral("Not executed yet · 5 items · runs 1 Command · calls 1 Service"));
+		SAME(batchPanel->property("executeTip").toString(),
+		     QStringLiteral("Sends 5 items in order: runs 1 Command and calls 1 Service. This cannot be undone."));
+		// "Keep only the reads": the addition's Command and Service out, one step.
+		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(need(batchPanel, QStringLiteral("batchKeepReads"))));
+		settle();
+		CHECK(provider->batchCount() == 3);
+		SAME(text(need(batchPanel, QStringLiteral("batchOutcomeLabel"))), QStringLiteral("Not executed yet"));
+		CHECK(history.undo() && provider->batchCount() == 5);
+		// One Undo takes the whole addition back.
+		CHECK(history.undo() && provider->batchCount() == 0);
+		// Inline arguments in the row's own form; a wrong name refused in words.
+		batch.begin();
+		batch.type(QStringLiteral("control/Scale value=2 factor=3"));
+		CHECK(batch.line().startsWith(QStringLiteral("Enter adds a call of Service control/Scale as item 1, with value 2 and factor 3")));
+		batch.key(Qt::Key_Return);
+		CHECK(provider->batchCount() == 1);
+		batch.type(QStringLiteral("control/Scale gain=2"));
+		SAME(batch.line(), QStringLiteral("control/Scale takes value and factor, not gain."));
+		CHECK(batch.refusedLine());
+		batch.key(Qt::Key_Return);
+		CHECK(provider->batchCount() == 1);
+		// path = value: a write of the Field with that value set.
+		batch.type(QStringLiteral("device/Config.Gain = 2"));
+		CHECK(batch.line().startsWith(QStringLiteral("Enter adds a write of device/Config as item 2")));
+		batch.key(Qt::Key_Return);
+		batch.type(QStringLiteral("measure/Voltage"));
+		batch.key(Qt::Key_Return);
+		CHECK(provider->batchCount() == 3);
+		// Ctrl+C copies every item in that form; a Batch pastes into a Batch.
+		auto* list = need(batchPanel, QStringLiteral("batchList"));
+		list->forceActiveFocus();
+		QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+		settle();
+		const auto copied = QGuiApplication::clipboard()->text();
+		CHECK(copied.startsWith(QStringLiteral("control/Scale value=2 factor=3\ndevice/Config ")));
+		CHECK(copied.contains(QStringLiteral("Gain=2")) && copied.endsWith(QStringLiteral("\nmeasure/Voltage")));
+		CHECK(provider->clearBatch() && provider->batchCount() == 0);
+		batch.begin();
+		batch.paste(copied);
+		CHECK(provider->batchCount() == 3);
+		SAME(provider->batchLines().join(QLatin1Char('\n')), copied);
+		// A click away never adds: a stray click must not schedule a Command.
+		batch.type(QStringLiteral("control/Reset"));
+		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(need(treePanel, QStringLiteral("endpointTree"))));
+		settle();
+		CHECK(provider->batchCount() == 3 && batch.text() == QStringLiteral("control/Reset"));
+		// Changes off: a group's reads join, what acts is left out, in words
+		// with "Allow changes".
+		CHECK(provider->clearBatch());
+		provider->setAllowMutations(false);
+		batch.begin();
+		batch.type(QStringLiteral("control/"));
+		SAME(batch.line(), QStringLiteral("Changes are off: Enter adds the 3 reads; 1 Command and 1 Service left out. · Down picks one"));
+		CHECK(shown(batch.row, QStringLiteral("batchAddAllowChanges")));
+		batch.key(Qt::Key_Return);
+		CHECK(provider->batchCount() == 3);
+		SAME(notice->property("message").toString(),
+		     QStringLiteral("Added 3 items from control: 3 reads · 1 Command and 1 Service left out: changes are off"));
+		CHECK(shown(batchPanel, QStringLiteral("batchAllowChanges")) && !shown(batchPanel, QStringLiteral("batchKeepReads")));
+		// At 280 px.
+		show(1, 280);
+		batch.begin();
+		batch.type(QStringLiteral("con"));
+		CHECK(batch.popupOpen() && batch.highlighted() == 0);
+		shot(batchPanel, QStringLiteral("add-row-batch-280"));
+		batch.key(Qt::Key_Escape);
+		batch.key(Qt::Key_Escape);
+		CHECK(provider->clearBatch());
+		provider->setAllowMutations(true);
+
+		// ---- DD-2: a group dropped on the Batch brings everything ----
+		show(1, 1200);
+		auto* tree = qobject_cast<ux::EndpointModel*>(provider->endpoints());
+		CHECK(tree);
+		// The badge counts by kind; what acts in the primary text with its glyph.
+		{
+			QVariant counts;
+			CHECK(QMetaObject::invokeMethod(treePanel, "badgeCounts", Q_RETURN_ARG(QVariant, counts),
+			                                Q_ARG(QVariant, QVariant::fromValue(tree->indexOfGroupPath(QStringLiteral("control")))),
+			                                Q_ARG(QVariant, QVariant::fromValue(QVariantList{}))));
+			const auto map = counts.toMap();
+			CHECK(map.value(QStringLiteral("fields")).toInt() == 3 && map.value(QStringLiteral("commands")).toInt() == 1 &&
+			      map.value(QStringLiteral("services")).toInt() == 1);
+			auto* badge = treePanel->findChild<QQuickItem*>(QStringLiteral("dragBadge"));
+			CHECK(badge);
+			QMetaObject::invokeMethod(badge, "makeCounted", Q_ARG(QVariant, QStringLiteral("group")), Q_ARG(QVariant, QStringLiteral("control")),
+			                          Q_ARG(QVariant, QString{}), Q_ARG(QVariant, counts));
+			settle();
+			SAME(text(any(badge, QStringLiteral("dragBadgeFields"))), QStringLiteral("3 Fields"));
+			SAME(text(any(badge, QStringLiteral("dragBadgeCommands"))), QStringLiteral("1 Command"));
+			SAME(text(any(badge, QStringLiteral("dragBadgeServices"))), QStringLiteral("1 Service"));
+		}
+		// The menu and Ctrl+B words name the Commands and Services too.
+		{
+			QVariant words;
+			const auto plan = provider->dropPlan({item("group", "control")}, QStringLiteral("batch"));
+			CHECK(QMetaObject::invokeMethod(treePanel, "actionText", Q_RETURN_ARG(QVariant, words), Q_ARG(QVariant, plan),
+			                                Q_ARG(QVariant, QStringLiteral("batch"))));
+			SAME(words.toString(), QStringLiteral("Add 5 items to the Batch · 1 Command · 1 Service"));
+		}
+		auto* listColumn = need(batchPanel, QStringLiteral("batchListColumn"));
+		const auto batchAt = centre(listColumn);
+		std::unique_ptr<QMimeData> mixed(payload({item("group", "control")}));
+		enter(window, batchAt, mixed.get());
+		SAME(text(need(batchPanel, QStringLiteral("batchDropText"))),
+		     QStringLiteral("Drop to add 5 items as items 1-5: 3 reads · 1 Command · 1 Service"));
+		drop(window, batchAt, mixed.get());
+		CHECK(provider->batchCount() == 5);
+		SAME(notice->property("message").toString(), QStringLiteral("Added 5 items from control: 3 reads · 1 Command · 1 Service"));
+		CHECK(shown(batchPanel, QStringLiteral("batchKeepReads")) && shown(batchPanel, QStringLiteral("undoNoticeLink")));
+		shot(batchPanel, QStringLiteral("batch-mixed-drop"));
+		// The guard where it matters: Execute's tooltip, the status line.
+		QTest::mouseMove(window, centre(need(batchPanel, QStringLiteral("executeBatchButton"))));
+		QTest::qWait(1000);
+		settle();
+		shot(batchPanel, QStringLiteral("batch-execute-guard"));
+		QTest::mouseMove(window, centre(listColumn));
+		// One Undo takes the whole drop.
+		CHECK(history.undo() && provider->batchCount() == 0);
+		// A refused drop says why after the release: changes off, Commands only.
+		provider->setAllowMutations(false);
+		std::unique_ptr<QMimeData> calls(payload({item("group", "actions")}));
+		enter(window, batchAt, calls.get());
+		CHECK(!drop(window, batchAt, calls.get()));
+		CHECK(provider->batchCount() == 0);
+		SAME(notice->property("message").toString(), QStringLiteral("Changes are off. Allow changes to add a Command or a Service."));
+		CHECK(shown(batchPanel, QStringLiteral("batchAddNoticeGlyph")) && shown(batchPanel, QStringLiteral("batchAllowChanges")));
+		provider->setAllowMutations(true);
+		// The Watchlist: a Command refused, said after the release.
+		show(0, 1200);
+		const auto watchAt = centre(need(watchPanel, QStringLiteral("watchlistView")));
+		std::unique_ptr<QMimeData> command(payload({item("command", "control/Reset")}));
+		enter(window, watchAt, command.get());
+		CHECK(!drop(window, watchAt, command.get()));
+		SAME(need(watchPanel, QStringLiteral("watchNotice"))->property("message").toString(),
+		     QStringLiteral("Commands and Services are not values; the Watchlist takes Fields."));
+
+		// ---- The Plot's "+ Value" ----
+		show(2, 1200);
+		const auto watchedBefore = provider->watchCount();
+		const auto plotAt = centre(plotPanel);
+		enter(window, plotAt, command.get());
+		CHECK(!drop(window, plotAt, command.get()));
+		SAME(text(need(plotPanel, QStringLiteral("plotNoticeText"))), QStringLiteral("Commands and Services are not values; the Plot draws Fields."));
+		auto* chip = need(plotPanel, QStringLiteral("plotAddChip"));
+		CHECK(chip->isEnabled());
+		// Insert with the Plot focused opens it.
+		plotPanel->forceActiveFocus();
+		QTest::keyClick(window, Qt::Key_Insert);
+		settle();
+		AddRow plot{window, need(plotPanel, QStringLiteral("plotAddRow")), QStringLiteral("plotAdd")};
+		CHECK(plot.field()->hasActiveFocus());
+		plot.type(QStringLiteral("measure/"));
+		SAME(plot.line(), QStringLiteral("Enter plots 3 values from measure · 16 free curves of 16 · Down picks one"));
+		CHECK(shown(plot.row, QStringLiteral("plotAddCheckColor")));
+		shot(plotPanel, QStringLiteral("add-row-plot-1200"));
+		plot.key(Qt::Key_Return);
+		auto* traces = qobject_cast<ux::WatchTraces*>(provider->watchTraces());
+		CHECK(traces && traces->plotted().size() == 3 && provider->watchCount() == watchedBefore);
+		// What it plots shows in the list: "on Plot" after the curve's colour.
+		plot.begin();
+		plot.type(QStringLiteral("measure/"));
+		auto* voltage = plot.candidate(QStringLiteral("measure/Voltage"));
+		CHECK(voltage);
+		SAME(text(any(voltage, QStringLiteral("plotAddCandidateNote"))), QStringLiteral("on Plot"));
+		plot.type(QStringLiteral("control/Reset"));
+		SAME(plot.line(), QStringLiteral("control/Reset is a Command: the Plot draws values."));
+		CHECK(plot.refusedLine());
+		// Past 8 curves: the warning, and a new Plot offered, off with its reason.
+		plot.type(QStringLiteral("power"));
+		plot.key(Qt::Key_Return);
+		CHECK(traces->plotted().size() == 8);
+		plot.begin();
+		plot.type(QStringLiteral("device/Config"));
+		CHECK(plot.line().contains(QStringLiteral("past 8 curves colours are hard to tell apart")));
+		auto* newPlot = need(plotPanel, QStringLiteral("plotAddNewPlot"));
+		CHECK(!newPlot->isEnabled() && shown(plotPanel, QStringLiteral("plotAddNewPlotWhy")));
+		plot.key(Qt::Key_Return, Qt::ControlModifier);
+		CHECK(traces->plotted().size() == 8);
+		CHECK(text(need(plotPanel, QStringLiteral("plotNoticeText"))).startsWith(QStringLiteral("A new Plot needs several Plots")));
+		plot.key(Qt::Key_Escape);
+		plot.key(Qt::Key_Escape);
+		CHECK(!chip->property("open").toBool());
+		show(2, 280);
+		plot.begin();
+		plot.type(QStringLiteral("dev"));
+		// Narrow, the legend scrolls its chips but keeps the open row in view.
+		{
+			auto* scroll = need(plotPanel, QStringLiteral("plotLegendScroll"));
+			const auto at = plot.field()->mapRectToItem(scroll, QRectF(0, 0, plot.field()->width(), plot.field()->height()));
+			CHECK(at.top() >= -1 && at.bottom() <= scroll->height() + 1);
+		}
+		shot(plotPanel, QStringLiteral("add-row-plot-280"));
+		plot.key(Qt::Key_Escape);
+		plot.key(Qt::Key_Escape);
 
 		object.reset();
 		connection.disconnect();

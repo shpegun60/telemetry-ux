@@ -40,17 +40,21 @@ struct Pick {
 	// The line named a value inside matches.first(), a Field read whole.
 	bool member = false;
 	QString path;  // the line's path, without a leading kind word
-	// What follows a Command's or a Service's path or name, "value=2"; empty
-	// without any. Values are set on the item, so a tail is refused (BA-4b).
+	// What follows a Command's or a Service's path or name, "value=2
+	// factor=3", or a Field's, "Gain=2 mode=Run": its values in the item's
+	// own line form (WL-10b); empty without any.
 	QString tail;
 	bool hasTail = false;
+	// "path = value": the value a Field (or a value inside it) is written.
+	QString value;
+	bool hasValue = false;
 };
 
 // category 0 when the line does not say; a kind word first chooses one (see
-// kindCategory). A Command or a Service followed by anything after a space
-// (Pick::tail) is refused: its values are set on the item. A "path = value"
-// line naming a Field is refused: the item is made a write instead. A
-// write-only Field is added as a write.
+// kindCategory). What follows a Command's or a Service's path after a space
+// is its values (Pick::tail), as is "name=value" after a Field's path; a
+// "path = value" line gives a Field's value (Pick::value). A Command that
+// takes no input refuses values. A write-only Field is added as a write.
 [[nodiscard]] Pick resolve(const QString& line, const QVector<EndpointEntry>& list);
 
 // The category a leading kind word chooses: 1 for "read", "field" or

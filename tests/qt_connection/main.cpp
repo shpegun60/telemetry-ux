@@ -1,4 +1,5 @@
 // Installed owner and reusable UI: real TCP, single FIFO, no replay. MIT.
+#include <Telemetry/UX/PathCompletion.hpp>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <Telemetry/UX/TrendHistory.hpp>
@@ -748,7 +749,7 @@ void memberWatchBoxes()
 	      dataProvider->checkWatchPath(QStringLiteral("data/Samples")).value("message").toString().contains(QStringLiteral("room for %1").arg(QLocale().toString(ux::watchlistRowLimit))));
 	CHECK(dataProvider->addWatchPaths({QStringLiteral("data/Samples")}).value("status") == "capacity" &&
 	      dataProvider->watchCount() == 0);
-	CHECK(dataProvider->checkWatchPath(QStringLiteral("data/Samples[300]")).value("message") == "Adds data/Samples[300]");
+	CHECK(dataProvider->checkWatchPath(QStringLiteral("data/Samples[300]")).value("message") == "Enter adds data/Samples[300]");
 	const auto range = child(samples, QStringLiteral("[256 … 511]"));
 	CHECK(range.isValid() && dataProvider->watchState(range) == Qt::Unchecked);
 	result = dataProvider->setWatchMany(one(range), true);
@@ -775,20 +776,27 @@ void watchPaths()
 	connect(connection, peer);
 	const auto check = [&](const char* text) { return provider->checkWatchPath(QString::fromUtf8(text)); };
 	auto said = check("device/Config.Gain");
-	CHECK(said.value("status") == "adds" && said.value("message") == "Adds device/Config.Gain" &&
+	CHECK(said.value("status") == "adds" && said.value("message") == "Enter adds device/Config.Gain" &&
 	      said.value("adds").toInt() == 1);
 	said = check("device/Config");
 	CHECK(said.value("status") == "adds" && said.value("adds").toInt() == 21);
-	CHECK(check("control/Execute").value("message") == "control/Execute is a Command. Only Fields can be watched.");
-	CHECK(check("service/Transform").value("message") == "service/Transform is a Service. Only Fields can be watched.");
+	CHECK(check("control/Execute").value("message") == "control/Execute is a Command: the Watchlist takes Fields. Add it to the Batch.");
+	CHECK(check("service/Transform").value("message") == "service/Transform is a Service: the Watchlist takes Fields. Add it to the Batch.");
+	// A group adds every value under it (WL-10b).
+	CHECK(check("device").value("status") == "adds" && check("device/").value("adds").toInt() > 21);
 	CHECK(check("device/Nope").value("status") == "missing");
 	CHECK(check("device/Config.Gainn").value("status") == "error" &&
 	      check("device/Config.Gainn").value("message").toString().contains("Did you mean Gain?"));
 	CHECK(check("Gain").value("status") == "error" && check("  ").value("status") == "empty");
-	// Candidates come from the descriptor, in its order.
-	const auto candidates = provider->watchPathCandidates(QStringLiteral("device/Config."));
-	CHECK(!candidates.isEmpty() && candidates.first().toMap().value("path") == "device/Config.Gain");
-	CHECK(provider->watchPathCandidates(QStringLiteral("gain")).size() >= 1);
+	// What the "+" row lists is PathCompletion's, from the descriptor, in its order.
+	ux::PathCompletion completion;
+	completion.setSource(provider);
+	completion.setText(QStringLiteral("device/Config."));
+	CHECK(!completion.paths().isEmpty() && completion.paths().first() == "device/Config.Gain");
+	// Found as the Device tree finds: by a segment of the name.
+	completion.setText(QStringLiteral("Conf"));
+	CHECK(completion.paths().contains(QStringLiteral("device/Config")));
+	completion.setSource(nullptr);
 	// Pasted lines: a path, a copied "path = value", a struct for all its
 	// values, one not on this device, a Command; one change, Undo takes it back.
 	auto added = provider->addWatchPaths({QStringLiteral("device/Config.Gain = 1.5"), QStringLiteral("device/SignedZero32\t-0"),
@@ -923,78 +931,42 @@ void batchPaths()
 	CHECK(none.value("status") == "error" && none.value("message") == "control/Ping takes no input; remove \"now\".");
 	// A kind word in the plural chooses as the singular does.
 	CHECK(check("commands Ping").value("operation") == "command" && check("Services ping").value("operation") == "service");
-	CHECK(check("Nope").value("status") == "missing" && check("Nope").value("message") == "Nothing on this device is named Nope.");
-	CHECK(check("device/Nope").value("message") == "device/Nope is not on this device.");
-	CHECK(check("device/Setpoint = 3").value("status") == "error");
-	// Suggestions under the headings Fields, Commands and Services, in that
-	// order, each with its count (BA-4b), a name matched word by word; before
-	// them the groups the text goes on to, as the Watchlist's "+" lists them
-	// (WL-10a): "dev" offers "device/", which steps no further than its "/".
-	const auto picks = [](const QVariantList& candidates) {
-		QVariantList out;
-		for (const auto& candidate : candidates)
-			if (!candidate.toMap().value("heading").toBool())
-				out << candidate;
-		return out;
+	CHECK(check("Nope").value("status") == "missing" && check("Nope").value("message") == "Nothing on this device matches \"Nope\".");
+	CHECK(check("device/Nope").value("message") == "Nothing on this device matches \"device/Nope\".");
+	// "path = value" writes a Field (WL-10b): understood as a write, refused
+	// here only because this device has no Batch.
+	CHECK(check("device/Setpoint = 3").value("status") == "unsupported" &&
+	      check("device/Setpoint = 3").value("operation") == "write");
+	// What the "+" row lists is PathCompletion's (WL-10b): groups first, then
+	// Fields, Commands, Services, as the Device tree finds.
+	ux::PathCompletion completion;
+	completion.setSource(provider);
+	completion.setTarget(ux::PathCompletion::Target::Batch);
+	const auto rows = [&](const QString& text) {
+		completion.setText(text);
+		return completion.paths();
 	};
-	const auto headings = [](const QVariantList& candidates) {
-		QStringList out;
-		for (const auto& candidate : candidates)
-			if (candidate.toMap().value("heading").toBool())
-				out << candidate.toMap().value("path").toString() + QLatin1Char(' ') +
-				           QString::number(candidate.toMap().value("count").toInt());
-		return out;
-	};
-	const auto groups = provider->batchPathCandidates(QStringLiteral("dev"));
-	CHECK(groups.size() > 2);
-	const auto device = groups.first().toMap();
-	CHECK(device.value("path") == "device/" && device.value("completion") == "device/" && device.value("kindCode") == "group" &&
-	      device.value("container").toBool() && device.value("next").toString().isEmpty() &&
-	      device.value("typeText").toString().contains("Field"));
-	CHECK(groups.at(1).toMap().value("heading").toBool() && groups.at(1).toMap().value("path") == "Fields" &&
-	      groups.at(1).toMap().value("completion") == "field dev");
-	for (const auto& candidate : groups.mid(1))
-		CHECK(!candidate.toMap().value("container").toBool() && candidate.toMap().value("kindCode") != "group");
-	CHECK(picks(groups).at(1).toMap().value("path").toString().startsWith("device/"));
+	CHECK(!rows(QStringLiteral("dev")).isEmpty() && completion.get(0).value("kind") == "group" &&
+	      completion.get(0).value("path") == "device" && completion.get(0).value("completion") == "device/" &&
+	      completion.get(0).value("typeText").toString().contains("Field"));
 	// Inside a struct Field: its members, each a read of the Field.
-	const auto members = picks(provider->batchPathCandidates(QStringLiteral("device/Config.")));
+	const auto members = rows(QStringLiteral("device/Config."));
 	CHECK(!members.isEmpty());
-	for (const auto& candidate : members)
-		CHECK(candidate.toMap().value("path").toString().startsWith("device/Config.") &&
-		      candidate.toMap().value("kindCode") == "member" && candidate.toMap().value("operation") == "read");
-	QStringList pings;
-	for (const auto& candidate : picks(provider->batchPathCandidates(QStringLiteral("Pi"))))
-		pings << candidate.toMap().value("completion").toString() + QLatin1Char('/') + candidate.toMap().value("section").toString();
-	// Each path is one endpoint now, so a completion needs no kind word.
-	CHECK(pings.contains("control/Ping/Commands") && pings.contains("service/Ping/Services"));
-	const auto piHeadings = headings(provider->batchPathCandidates(QStringLiteral("Pi")));
-	CHECK(piHeadings.contains("Commands 1") && piHeadings.contains("Services 1") &&
-	      piHeadings.indexOf("Commands 1") < piHeadings.indexOf("Services 1"));
+	for (const auto& path : members)
+		CHECK(path.startsWith("device/Config."));
+	const auto pings = rows(QStringLiteral("Pi"));
+	CHECK(pings.contains("control/Ping") && pings.contains("service/Ping") &&
+	      pings.indexOf("control/Ping") < pings.indexOf("service/Ping"));
 	// A kind word lists that kind only.
-	CHECK(headings(provider->batchPathCandidates(QStringLiteral("commands Pi"))) == QStringList({"Commands 1"}));
-	CHECK(picks(provider->batchPathCandidates(QStringLiteral("command Pi"))).first().toMap().value("completion") ==
-	      "command control/Ping");
-	const auto words = picks(provider->batchPathCandidates(QStringLiteral("dev set")));
-	CHECK(words.size() == 1 && words.first().toMap().value("path") == "device/Setpoint" &&
-	      !words.first().toMap().value("typeText").toString().isEmpty() &&
-	      !words.first().toMap().value("typeText").toString().contains("write-only"));
-	// A group's endpoints in the one grammar; a dotted start is no path.
-	const auto under = provider->batchPathCandidates(QStringLiteral("control/"));
-	CHECK(picks(under).size() == 4 && headings(under) == QStringList({"Commands 4"}));
-	CHECK(picks(provider->batchPathCandidates(QStringLiteral("control."))).isEmpty());
-	for (const auto& candidate : under)
-		if (candidate.toMap().value("path") == "control/Execute")
-			CHECK(candidate.toMap().value("input").toBool() && candidate.toMap().value("section") == "Commands");
-	// Empty: up to eight of each kind, the heading saying how many there are.
-	const auto empty = provider->batchPathCandidates(QString{});
-	CHECK(headings(empty).size() == 3);
-	for (const auto& candidate : empty)
-		if (candidate.toMap().value("heading").toBool())
-			CHECK(candidate.toMap().value("shown").toInt() <= 8 &&
-			      candidate.toMap().value("shown").toInt() == std::min(8, candidate.toMap().value("count").toInt()));
-	// A half-typed name: Enter takes the first suggestion, said quietly.
-	const auto partial = check("Setp");
-	CHECK(partial.value("status") == "partial" && partial.value("message") == "Enter takes device/Setpoint.");
+	CHECK(rows(QStringLiteral("command Pi")).contains("control/Ping") && !completion.paths().contains("service/Ping"));
+	CHECK(completion.get(0).value("completion").toString().startsWith("command "));
+	// A group's endpoints, each a Command here.
+	CHECK(rows(QStringLiteral("control/")).size() == 4);
+	for (int at = 0; at < completion.rowCount(); ++at)
+		CHECK(completion.get(at).value("kind") == "command");
+	// Half typed: the best match is the first, highlighted for Enter.
+	CHECK(rows(QStringLiteral("Setp")).first() == "device/Setpoint" && completion.best() == 0);
+	completion.setSource(nullptr);
 	// A value inside the Field must be one.
 	CHECK(check("device/Config.Gian").value("status") == "error" &&
 	      check("device/Config.Gian").value("message").toString().contains("Did you mean Gain?"));
@@ -1002,8 +974,7 @@ void batchPaths()
 	const auto added = provider->addBatchPaths({QStringLiteral("device/Setpoint"), QStringLiteral("Nope")});
 	CHECK(added.value("status") == "refused" && added.value("added").toInt() == 0 &&
 	      added.value("refused").toList().size() == 2 && provider->batchCount() == 0);
-	CHECK(added.value("message") ==
-	      "Nothing added: line 1, device/Setpoint: This device has no Batch. (and one more line)");
+	CHECK(added.value("message") == "Not added: line 1, device/Setpoint - This device has no Batch. · 2 of 2 lines refused");
 	CHECK(provider->addBatchPaths({QStringLiteral("device/Setpoint")}).value("message") == "This device has no Batch.");
 	// A Field is read whole: a struct, any of its members, or the struct with
 	// all of them is one item; a group is one per Field; a Command one.
@@ -1018,8 +989,8 @@ void batchPaths()
 	connection.disconnect();
 
 	// A Command that takes input, on the demo whose control/Calibrate takes
-	// reference (f32): added at its initial values, set on the item (BA-4b);
-	// values typed after its path are refused in words.
+	// reference (f32): added at its initial values, or at those typed after
+	// its path in the item's own form (WL-10b).
 	inspector_qml::TcpDemoServer plain;
 	CHECK(plain.listen());
 	host::ConnectionSession second;
@@ -1032,22 +1003,21 @@ void batchPaths()
 	      typed.value("path") == "control/Calibrate");
 	for (const auto* text : {"control/Calibrate reference=1.5", "Calibrate reference=0x3fc00000"}) {
 		typed = line(text);
-		CHECK(typed.value("status") == "error" && !typed.contains("arguments") &&
-		      typed.value("message") == QStringLiteral("Set values on the item, not here: remove \"%1\".")
-		                                    .arg(QString::fromUtf8(text).section(QLatin1Char(' '), 1)));
+		CHECK(typed.value("status") == "unsupported" && typed.value("operation") == "command" &&
+		      typed.value("path") == "control/Calibrate");
 	}
-	// Suggestions: the named signature in the right column, under Commands;
-	// no argument after the path.
-	const auto found = calibrate->batchPathCandidates(QStringLiteral("Calib"));
+	// Listed as a Command, its signature in the type column.
+	ux::PathCompletion calibrateRows;
+	calibrateRows.setSource(calibrate);
+	calibrateRows.setTarget(ux::PathCompletion::Target::Batch);
+	calibrateRows.setText(QStringLiteral("Calib"));
 	bool signature = false;
-	for (const auto& candidate : found)
-		signature = signature || (candidate.toMap().value("path") == "control/Calibrate" &&
-		                          candidate.toMap().value("typeText") == "(reference: f32)" &&
-		                          candidate.toMap().value("section") == "Commands" &&
-		                          !candidate.toMap().contains("follow") && !candidate.toMap().contains("continues"));
+	for (int at = 0; at < calibrateRows.rowCount(); ++at)
+		signature = signature || (calibrateRows.get(at).value("path") == "control/Calibrate" &&
+		                          calibrateRows.get(at).value("kind") == "command" &&
+		                          calibrateRows.get(at).value("typeText").toString().startsWith("("));
 	CHECK(signature);
-	for (const auto& candidate : calibrate->batchPathCandidates(QStringLiteral("control/Calibrate ")))
-		CHECK(candidate.toMap().value("kindCode") != "argument");
+	calibrateRows.setSource(nullptr);
 	second.disconnect();
 }
 

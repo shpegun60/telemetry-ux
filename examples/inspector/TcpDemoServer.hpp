@@ -44,6 +44,12 @@ public:
 	void setDescriptorChunkBytes(qsizetype bytes);
 	void setNextReplyOverride(QByteArray bytes);
 	void setWritableDemo(bool writable);
+	// Admit a Batch (TBM1) for a Descriptor of this fingerprint: the file
+	// table gains /telemetry/session.bin and /telemetry/batch.bin, the
+	// capability naming the session the client binds. A check's provider then
+	// has a Batch to add to; the demo dispatches no Batch, so such a check
+	// never executes one. 0 admits none.
+	void setBatchFingerprint(quint64 fingerprint);
 #ifdef TELEMETRY_TEST_BULK_WRITABLE
 	QByteArray lastWritePayload() const;
 #endif

@@ -1,11 +1,10 @@
-// The Batch's "+" row (BA-1, BA-4b), by keyboard: a half-typed path takes its
-// first suggestion, a Field is added as a read, a name two endpoints share
-// opens the suggestions, one that takes input is added at its initial values,
-// the suggestions sit under the headings Fields, Commands and Services that
-// the keys skip and a click narrows to, values typed after a path are refused,
-// a refusal is said in the error colour, several pasted lines go in one call,
-// and the row is off while the Batch runs. A fixture provider stands in for
-// the device. MIT.
+// The Batch panel around its "+" row (BA-1, BA-4c): several pasted lines go
+// in one call, said with their step; a refused paste in the error colour
+// with the glyph; Escape and Down between the row and the list; the rows,
+// their glyph and verb, the menu, the drag to reorder, the status line; the
+// row off while the Batch runs; a click away adding nothing (WL-10b). What
+// the row lists and says is PathCompletion's over a real provider
+// (PathCompletion.cpp); this fixture provider is no completion source. MIT.
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QtCore/QDir>
 #include <QtGui/QColor>
@@ -149,9 +148,10 @@ public:
 		}
 		const int first = count + 1;
 		count += int(lines.size());
-		// The provider's step (UR-1): one serial per addition.
+		// The provider's step (UR-1): one serial per addition, and its words.
 		return {{"status", "ok"}, {"added", int(lines.size())}, {"items", items}, {"first", first},
-		        {"serial", 100 + int(added.size())}};
+		        {"serial", 100 + int(added.size())}, {"reads", int(lines.size())},
+		        {"message", QStringLiteral("Added %1 items as items %2-%3: %1 reads").arg(lines.size()).arg(first).arg(count)}};
 	}
 };
 
@@ -259,145 +259,40 @@ int main(int argc, char** argv)
 			auto* field = shown(content, "batchAddField");
 			CHECK(field->hasActiveFocus());
 
-			// Half typed, Enter at once: the first suggestion is added, never
-			// only written into the field.
+			// No completion source: typed text lists nothing and Enter adds nothing.
 			QSignalSpy said(named(content, "batchAddRow"), SIGNAL(added(QString, bool, int)));
-			typeText(window, "device.Vo", false);
+			typeText(window, "device.Vo");
 			key(window, Qt::Key_Return);
-			// The row says what it added, and the step it recorded (UR-1).
-			CHECK(calls.added.size() == 1 && calls.added.first() == QStringList({QStringLiteral("device.Voltage")}));
+			CHECK(calls.added.isEmpty() && said.count() == 0);
+			clearField(window);
+			// Pasted lines: one call, in order, said with the step it recorded (UR-1).
+			QGuiApplication::clipboard()->setText(QStringLiteral("device.Voltage\ncommand control.Ping\n"));
+			key(window, Qt::Key_V, Qt::ControlModifier);
+			CHECK(calls.added.size() == 1 &&
+			      calls.added.last() == QStringList({QStringLiteral("device.Voltage"), QStringLiteral("command control.Ping")}));
 			CHECK(said.count() == 1 && said.first().at(1).toBool() && said.first().at(2).toInt() == 101);
-			CHECK(textOf(content, "batchAddNotice") == QStringLiteral("Added a read of device.Voltage as item 1."));
+			CHECK(textOf(content, "batchAddNotice") == QStringLiteral("Added 2 items as items 1-2: 2 reads"));
 			CHECK(field->property("text").toString().isEmpty() && field->hasActiveFocus());
 			const auto noticeQuiet = shown(content, "batchAddNotice")->property("color");
-
-			// A name half typed: said quietly, its best match highlighted, and
-			// Enter adds that one.
-			typeText(window, "Volt");
-			auto* line = shown(content, "batchAddCheck");
-			CHECK(line->property("text").toString() == QStringLiteral("Enter takes measure.Voltage."));
-			const auto quiet = line->property("color");
-			auto* popup = window->findChild<QObject*>(QStringLiteral("batchAddPopup"));
-			CHECK(popup && popup->property("visible").toBool() && row->property("highlighted").toInt() == 1);
-			key(window, Qt::Key_Return);
-			CHECK(calls.added.size() == 2 && calls.added.last() == QStringList({QStringLiteral("measure.Voltage")}));
-			CHECK(field->property("text").toString().isEmpty() && field->hasActiveFocus() && !popup->property("visible").toBool());
-			shot(window, argc, argv, QStringLiteral("batch-add-added-760"));
-			// A whole path, with the list open on longer ones: the path typed is
-			// added, not the first suggestion.
-			typeText(window, "measure.Voltage");
-			CHECK(popup->property("visible").toBool());
-			key(window, Qt::Key_Return);
-			CHECK(calls.added.size() == 3 && calls.added.last() == QStringList({QStringLiteral("measure.Voltage")}));
-			// With the list shut, and by the keypad's Enter.
-			typeText(window, "device.Voltage");
-			CHECK(!popup->property("visible").toBool());
-			key(window, Qt::Key_Enter);
-			CHECK(calls.added.size() == 4 && calls.added.last() == QStringList({QStringLiteral("device.Voltage")}));
-			// Right after an add, the keys elsewhere and the row begun again by
-			// a click: Enter still adds.
-			shown(content, "batchList")->forceActiveFocus();
-			settle();
-			CHECK(!field->hasActiveFocus());
-			auto* rest = shown(content, "batchAddRest");
-			QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
-			                  rest->mapToScene(QPointF(rest->width() / 2, rest->height() / 2)).toPoint());
-			settle();
-			CHECK(field->hasActiveFocus());
-			typeText(window, "device.Voltage");
-			key(window, Qt::Key_Return);
-			CHECK(calls.added.size() == 5 && calls.added.last() == QStringList({QStringLiteral("device.Voltage")}));
-
-			// A name two endpoints share: the suggestions under their kinds'
-			// headings, Enter takes the first one that is not a heading.
-			typeText(window, "Ping");
-			CHECK(textOf(content, "batchAddCheck") == QStringLiteral("2 endpoints are named Ping. Down to choose."));
-			CHECK(shown(content, "batchAddCheck")->property("color") == quiet);
-			key(window, Qt::Key_Escape);  // the popup the suggestions opened
-			// Enter with the list shut shows the two to choose from.
-			key(window, Qt::Key_Return);
-			CHECK(popup->property("visible").toBool() && calls.added.size() == 5);
-			CHECK(row->property("highlighted").toInt() == 1);
-			// The keys skip the headings: Down to the Service, Up back.
-			key(window, Qt::Key_Down);
-			CHECK(row->property("highlighted").toInt() == 3);
-			key(window, Qt::Key_Down);
-			CHECK(row->property("highlighted").toInt() == 3);
-			key(window, Qt::Key_Up);
-			CHECK(row->property("highlighted").toInt() == 1);
-			shot(window, argc, argv, QStringLiteral("batch-add-choose-760"));
-			// Enter adds the highlighted one.
-			key(window, Qt::Key_Return);
-			CHECK(calls.added.size() == 6 && calls.added.last() == QStringList({QStringLiteral("command control.Ping")}));
-			CHECK(field->property("text").toString().isEmpty());
-
-			// One that takes input is added at its initial values (BA-4b).
-			typeText(window, "control.Execute");
-			CHECK(textOf(content, "batchAddCheck").startsWith(QStringLiteral("Adds Command control.Execute as item 2, with ")));
-			key(window, Qt::Key_Return);
-			CHECK(calls.added.size() == 7 && calls.added.last() == QStringList({QStringLiteral("control.Execute")}));
-			CHECK(field->property("text").toString().isEmpty() && field->hasActiveFocus());
-
-			// Values typed after a path: refused in words, in the error colour.
-			typeText(window, "control.Scale value=2");
-			line = shown(content, "batchAddCheck");
-			CHECK(line->property("text").toString() == QStringLiteral("Set values on the item, not here: remove \"value=2\"."));
-			CHECK(line->property("color") != quiet);
-			key(window, Qt::Key_Return);
-			CHECK(calls.added.size() == 7);
-			// Ctrl+Enter is nothing more: no Details to fill.
-			QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
-			settle();
-			CHECK(calls.added.size() == 7);
-			clearField(window);
-
-			// A heading's click writes its kind word before the text: that
-			// kind only.
-			typeText(window, "Pi");
-			CHECK(popup->property("visible").toBool());
-			const auto candidates = row->property("candidates").toList();
-			CHECK(candidates.size() == 4 && candidates.at(2).toMap().value("heading").toBool());
-			CHECK(QMetaObject::invokeMethod(row, "choose", Q_ARG(QVariant, QVariant(2))));
-			settle();
-			CHECK(field->property("text").toString() == QStringLiteral("service Pi") && popup->property("visible").toBool());
-			CHECK(row->property("candidates").toList().size() == 2);
-			shot(window, argc, argv, QStringLiteral("batch-add-headings-760"));
-			// Enter after the click: that kind's best match is added.
-			CHECK(row->property("highlighted").toInt() == 1);
-			key(window, Qt::Key_Return);
-			CHECK(calls.added.size() == 8 && calls.added.last() == QStringList({QStringLiteral("service control.Ping")}));
-			CHECK(field->property("text").toString().isEmpty() && field->hasActiveFocus());
-			// On an empty field, Down lists the first of each kind.
-			key(window, Qt::Key_Down);
-			CHECK(popup->property("visible").toBool() && row->property("highlighted").toInt() == 1);
-			key(window, Qt::Key_Escape);
-
+			CHECK(!named(content, "batchAddNoticeGlyph"));
 			// The item just added is the current one, its row saying it.
 			auto* list = shown(content, "batchList");
 			CHECK(list->property("count").toInt() == calls.count &&
 			      list->property("currentIndex").toInt() == list->property("count").toInt() - 1);
-
-			// A refusal in the error colour; Enter adds nothing.
-			typeText(window, "Nope");
-			line = shown(content, "batchAddCheck");
-			CHECK(line->property("text").toString() == QStringLiteral("Nothing on this device is named Nope."));
-			CHECK(line->property("color") != quiet);
-			key(window, Qt::Key_Return);
-			CHECK(calls.added.size() == 8);
-			clearField(window);
-
-			// Pasted lines: one call, in order.
-			QGuiApplication::clipboard()->setText(QStringLiteral("device.Voltage\ncommand control.Ping\n"));
-			key(window, Qt::Key_V, Qt::ControlModifier);
-			CHECK(calls.added.size() == 9 &&
-			      calls.added.last() == QStringList({QStringLiteral("device.Voltage"), QStringLiteral("command control.Ping")}));
-			CHECK(textOf(content, "batchAddNotice") == QStringLiteral("Added 2 items as items 9 to 10."));
-			// A refused paste: nothing added, the line named, in the error colour.
+			for (int more = 0; more < 4; ++more) {
+				QGuiApplication::clipboard()->setText(QStringLiteral("device.Voltage\nmeasure.Voltage"));
+				key(window, Qt::Key_V, Qt::ControlModifier);
+			}
+			CHECK(calls.added.size() == 5 && calls.count == 10);
+			shot(window, argc, argv, QStringLiteral("batch-add-added-760"));
+			// A refused paste: nothing added, the line named, in the error colour
+			// with the glyph.
 			QGuiApplication::clipboard()->setText(QStringLiteral("device.Voltage\nNope\n"));
 			key(window, Qt::Key_V, Qt::ControlModifier);
 			CHECK(textOf(content, "batchAddNotice") ==
 			      QStringLiteral("Nothing added: line 2, Nope: Nothing on this device is named Nope."));
-			CHECK(shown(content, "batchAddNotice")->property("color") != noticeQuiet);
+			CHECK(shown(content, "batchAddNotice")->property("color") != noticeQuiet && named(content, "batchAddNoticeGlyph"));
+			CHECK(calls.count == 10);
 			// Escape on an empty field: back to the list, never a hidden field.
 			key(window, Qt::Key_Escape);
 			CHECK(!field->hasActiveFocus() && shown(content, "batchList")->hasActiveFocus());
@@ -421,7 +316,7 @@ int main(int argc, char** argv)
 			// Shift+F10: the row's menu - move, Read | Write, remove.
 			key(window, Qt::Key_F10, Qt::ShiftModifier);
 			auto* menu = window->findChild<QObject*>(QStringLiteral("batchRowMenu"));
-			CHECK(menu && menu->property("visible").toBool() && menu->property("count").toInt() == 7);
+			CHECK(menu && menu->property("visible").toBool() && menu->property("count").toInt() == 10);
 			shot(window, argc, argv, QStringLiteral("batch-row-menu-760"));
 			key(window, Qt::Key_Escape);
 			CHECK(!menu->property("visible").toBool());
@@ -434,7 +329,7 @@ int main(int argc, char** argv)
 			                                                                      QStringLiteral("measure.Voltage")})))));
 			settle();
 			CHECK(dropped.toBool() && calls.added.last() == QStringList({QStringLiteral("device.Voltage"), QStringLiteral("measure.Voltage")}));
-			CHECK(textOf(content, "batchAddNotice") == QStringLiteral("Added 2 items as items 11 to 12."));
+			CHECK(textOf(content, "batchAddNotice") == QStringLiteral("Added 2 items as items 11-12: 2 reads"));
 			settle();
 
 			// BA-4c. One line per item, Type.rowHeight tall: the number, the
@@ -452,7 +347,9 @@ int main(int argc, char** argv)
 				CHECK(qRound(rows[at]->height()) == rowHeight && qRound(rows[at]->y()) == at * rowHeight);
 				CHECK(textOf(rows[at], "batchRowNumber") == QString::number(at + 1));
 				auto* kind = shown(rows[at], "batchRowKind");
-				CHECK(kind->property("text").toString() == QStringLiteral("read"));
+				// The glyph and the verb (DD-2).
+				CHECK(kind->property("text").toString() == QStringLiteral("Read"));
+				CHECK(shown(kind, "batchRowGlyph")->property("kind").toString() == QStringLiteral("value"));
 				const auto x = kind->mapToItem(list, QPointF()).x();
 				CHECK(kindX < 0 || qFuzzyCompare(kindX + 1, x + 1));
 				kindX = x;
@@ -553,9 +450,8 @@ int main(int argc, char** argv)
 			settle();
 			CHECK(row->isEnabled() && field->hasActiveFocus());
 
-			// One commit rule for the "+" field: a click away adds what the
-			// line names, as Enter does; a line that names nothing stays, its
-			// line saying why in Enter's words; Escape empties the field.
+			// A click away never adds (WL-10b): a stray click must not schedule a
+			// Command. The text stays for Enter; Escape empties the field.
 			const int before = int(calls.added.size());
 			const auto clickAway = [&]() {
 				auto* first = rowsOf(list).value(0);
@@ -566,35 +462,16 @@ int main(int argc, char** argv)
 			};
 			typeText(window, "device.Voltage");
 			clickAway();
-			CHECK(!field->hasActiveFocus());
-			CHECK(calls.added.size() == before + 1 && calls.added.last() == QStringList({QStringLiteral("device.Voltage")}));
-			CHECK(field->property("text").toString().isEmpty());
+			CHECK(!field->hasActiveFocus() && calls.added.size() == before);
+			CHECK(field->property("text").toString() == QStringLiteral("device.Voltage"));
+			shot(window, argc, argv, QStringLiteral("batch-add-left-760"));
 			CHECK(QMetaObject::invokeMethod(row, "begin"));
 			settle();
-			typeText(window, "Nope");
-			key(window, Qt::Key_Return);
-			const QString refused = shown(content, "batchAddCheck")->property("text").toString();
-			CHECK(refused == QStringLiteral("Nothing on this device is named Nope.") && calls.added.size() == before + 1);
-			clickAway();
-			CHECK(!field->hasActiveFocus() && calls.added.size() == before + 1);
-			CHECK(field->property("text").toString() == QStringLiteral("Nope"));
-			CHECK(shown(content, "batchAddCheck")->property("text").toString() == refused);
-			shot(window, argc, argv, QStringLiteral("batch-add-left-refused-760"));
-			// Unchanged (empty) text: a click away adds nothing.
-			CHECK(QMetaObject::invokeMethod(row, "begin"));
-			settle();
-			clearField(window);
-			clickAway();
-			CHECK(calls.added.size() == before + 1);
-			// Escape cancels: the typed text goes, nothing is added.
-			CHECK(QMetaObject::invokeMethod(row, "begin"));
-			settle();
-			typeText(window, "device.Voltage");
 			key(window, Qt::Key_Escape);
 			if (field->hasActiveFocus())
 				key(window, Qt::Key_Escape);
 			CHECK(!field->hasActiveFocus() && field->property("text").toString().isEmpty());
-			CHECK(calls.added.size() == before + 1);
+			CHECK(calls.added.size() == before);
 			// DD-3: rows dropped from the Device tree are selected and revealed: the new last row
 			// is current, with no TypeError from the drop's deferred step.
 			{

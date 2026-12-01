@@ -9,6 +9,7 @@
 #include <integration/tcp/Server.hpp>
 #include <resource/BytesFile.hpp>
 #include <resource/FileSystem.hpp>
+#include <wire/BatchWire.hpp>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtNetwork/QTcpServer>
@@ -55,11 +56,36 @@ struct TcpDemoServer::Impl {
 		}
 	};
 
+	// The session a client binds (written once), and the Batch capability
+	// read after it, naming that session.
+	struct Connection;
+	struct SessionFile {
+		Connection* owner;
+		resource::FileSize size() const noexcept
+		{
+			return 4;
+		}
+		resource::WriteResult write(resource::Cursor cursor, resource::Input bytes, bool final) noexcept;
+	};
+	struct BatchFile {
+		const Connection* owner;
+		resource::FileSize size() const noexcept
+		{
+			return telemetry::protocol::encoded::batch::capabilityBytes;
+		}
+		resource::ReadResult read(resource::Cursor cursor, resource::Output output) const noexcept;
+	};
+
 	struct Connection {
 		DemoPeer peer;
 		File decoy, descriptor;
 		std::string path;
 		resource::FileSystem<2> files;
+		quint64 fingerprint = 0;
+		std::uint32_t session = 0;
+		SessionFile sessionFile{this};
+		BatchFile batchFile{this};
+		resource::FileSystem<4> batchFiles;
 		std::array<std::byte, 65568> rx{}, tx{};
 		std::unique_ptr<tcp::Server> server;
 		QByteArray pending, requestPrefix, reply;
@@ -68,14 +94,19 @@ struct TcpDemoServer::Impl {
 		bool closeAfterReply = false;
 
 		Connection(QByteArray bytes, const QString& name, qsizetype chunk, bool writable,
-		           bool rejectWrites)
+		           bool rejectWrites, quint64 batchFingerprint = 0)
 		    : peer(writable), decoy{QByteArrayLiteral("Telemetry demo version 1"), 256},
 		      descriptor{std::move(bytes), chunk}, path(name.toUtf8().toStdString()),
 		      files(resource::filesystem(resource::file("/device/version.bin", decoy),
-		                                 resource::file(std::string_view{path}, descriptor)))
+		                                 resource::file(std::string_view{path}, descriptor))),
+		      fingerprint(batchFingerprint),
+		      batchFiles(resource::filesystem(resource::file("/device/version.bin", decoy),
+		                                      resource::file(std::string_view{path}, descriptor),
+		                                      resource::file("/telemetry/session.bin", sessionFile),
+		                                      resource::file("/telemetry/batch.bin", batchFile)))
 		{
 			peer.setRejectWrites(rejectWrites);
-			server = peer.makeTcpServer(files.view(), rx, tx);
+			server = peer.makeTcpServer(fingerprint ? batchFiles.view() : files.view(), rx, tx);
 		}
 	};
 
@@ -85,6 +116,7 @@ struct TcpDemoServer::Impl {
 	QTimer writer;
 	std::unique_ptr<Connection> connection;
 	QByteArray descriptorOverride, previousEncodedReply;
+	quint64 batchFingerprint = 0;
 #ifdef TELEMETRY_TEST_BULK_WRITABLE
 	QByteArray lastWritePayload;
 #endif
@@ -150,7 +182,7 @@ struct TcpDemoServer::Impl {
 			++totalConnections;
 			socket = candidate;
 			connection = std::make_unique<Connection>(descriptorBytes(), descriptorPath,
-			                                          descriptorChunk, writableDemo, rejectWrites);
+			                                          descriptorChunk, writableDemo, rejectWrites, batchFingerprint);
 			const auto admitted = generation;
 			QObject::connect(candidate, &QTcpSocket::readyRead, owner, [this, admitted] {
 				if (generation == admitted)
@@ -436,6 +468,36 @@ void TcpDemoServer::setDescriptorChunkBytes(qsizetype bytes)
 void TcpDemoServer::setNextReplyOverride(QByteArray bytes)
 {
 	impl_->replyOverride = std::move(bytes);
+}
+
+resource::WriteResult TcpDemoServer::Impl::SessionFile::write(resource::Cursor cursor, resource::Input bytes,
+                                                            bool final) noexcept
+{
+	if (cursor != 0 || !final || bytes.size() != 4 || owner->session)
+		return {resource::Status::InvalidData, cursor};
+	std::uint32_t session = 0;
+	for (unsigned i = 0; i < 4; ++i)
+		session |= std::uint32_t(std::to_integer<unsigned>(bytes[i])) << (8 * i);
+	owner->session = session;
+	return {resource::Status::Ok, 4, 4, true};
+}
+
+resource::ReadResult TcpDemoServer::Impl::BatchFile::read(resource::Cursor cursor, resource::Output output) const noexcept
+{
+	namespace batch = telemetry::protocol::encoded::batch;
+	std::array<std::byte, batch::capabilityBytes> bytes{};
+	batch::Capability record;
+	record.session = owner->session;
+	record.fingerprint = owner->fingerprint;
+	if (!owner->session || !batch::writeCapability(bytes, record))
+		return {resource::Status::InvalidData, cursor};
+	return resource::BytesFile{resource::Input{bytes}}.read(cursor, output);
+}
+
+void TcpDemoServer::setBatchFingerprint(quint64 fingerprint)
+{
+	impl_->retire();
+	impl_->batchFingerprint = fingerprint;
 }
 
 void TcpDemoServer::setWritableDemo(bool writable)

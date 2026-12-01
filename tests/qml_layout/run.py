@@ -130,7 +130,7 @@ def main():
         # The Watchlist's tree and row editor and the Batch's "+" row, built
         # since WL-2 and BA-1 but not run here until LP-1; and the live Plot.
         for name, binary_name, pattern, least in (
-                ('watch-tree', 'telemetry_qml_watch_tree', r'Watch tree checks=(\d+) warnings=0', 240),
+                ('watch-tree', 'telemetry_qml_watch_tree', r'Watch tree checks=(\d+) warnings=0', 230),
                 # The Watchlist design of 20 November 2026 (WL-9, section H):
                 # words and codes, the commit rules, held refused texts, write
                 # feedback, one last-action line, the Name cap, the change mark.
@@ -154,10 +154,11 @@ def main():
                 # Part B (nested groups, scoped type names, the ceilings,
                 # attributes skipped) and the tree's side of section 16.
                 ('device-tree-named', 'telemetry_qml_device_tree_named', r'Device tree named checks=(\d+) warnings=0', 150),
-                # WL-10a: the Watchlist's and the Batch's "+" complete a
-                # group, a subgroup, an endpoint, a member and an element in
-                # the one grammar, through a real provider and connection.
-                ('path-completion', 'telemetry_qml_path_completion', r'Path completion checks=(\d+) warnings=0', 90),
+                # WL-10b and DD-2: one add-by-path for the Watchlist, the
+                # Batch and the Plot over PathCompletion, and a group that
+                # brings everything to the Batch, through a real provider and
+                # connection with a Batch.
+                ('path-completion', 'telemetry_qml_path_completion', r'Path completion checks=(\d+) warnings=0', 190),
                 # LG-1: a line names its target and its outcome - a Command
                 # run, a refused write, a Service, a grouped warning and its
                 # resolution - severity by glyph, the source column at 360 px.

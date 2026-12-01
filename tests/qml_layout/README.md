@@ -132,15 +132,27 @@ context line, and on labels exactly as wide as their implicit width, the
 Batch's old sizing that showed the fault. The Log shows no path label yet
 (LG-1 brings one).
 
-`PathCompletion.cpp` holds WL-10a (the owner's screenshot: picking a group in
-the Watchlist's "+" wrote "measure/.") through the real provider of a TCP
-connection to the demo peer serving a group tree: in the Watchlist's and the
-Batch's "+", by the mouse and the keys, a group gives "measure/" and lists what
-it holds, a subgroup the same one level down (`demo/adc/channel1`), an endpoint
-its whole path, "." and "[" only after a struct's or an array's Field or
-member, and a member and an element complete and are added
-(`path-completion-*.png`). The demo peer has no Batch: the Batch's row is given
-the real provider's candidates and words with "unsupported" read as "adds".
+`PathCompletion.cpp` holds WL-10b and DD-2 (WL-10a's group fix kept) through
+the real provider of a TCP connection to the demo peer serving a group tree
+and admitting a Batch for it (`TcpDemoServer::setBatchFingerprint`; nothing is
+executed): PathCompletion in each target - the top and a level, groups first,
+then Fields, Commands, Services; finding as the Device tree finds, the same
+rows and order for `harm/h3` as the tree's find; Tab one segment for a group,
+a subgroup, an endpoint, a member and an element; Ctrl+Backspace; the check
+line's counts by kind and its way. Then the three "+" rows driven by the keys
+and the mouse: `control/` + Enter adds all of control, the suggestion row's
+glyph, path label (whole segments dropping), type, rw and note, refusals in
+words with the glyph, no match, pasted lines adding at once, a click away
+adding nothing, Esc; the Batch's inline values (`control/Scale value=2
+factor=3`, a wrong name refused), `path = value`, Ctrl+Shift+C copying the
+items that paste back, changes off with "Allow changes", the rows' glyph and
+verb, the status line and Execute's tooltip naming the Commands and Services,
+"Keep only the reads" and one Undo; DD-2's badge counts, menu words, a group
+dropped on the Batch with its words before the release; a refused drop said
+after the release in all three targets; the Plot's "+ Value" with Insert, the
+next curve's colour, "on Plot", past 8 curves and Ctrl+Enter off with its
+reason. Screenshots: `add-row-{watchlist,batch,plot}-{1200,280}.png`,
+`batch-mixed-drop.png`, `batch-execute-guard.png`.
 
 `LogLines.cpp` draws the Log's lines (LG-1) as a host's list does, a
 `LogLine` in an `ItemDelegate` over a real `LogModel` and `ProblemsModel`: a

@@ -159,6 +159,17 @@ Pane {
         }
         return String(treeFilter.value(index, "typeText") || "")
     }
+    // A group's counts by kind for the badge (DD-2), when one group is
+    // dragged; null otherwise.
+    function badgeCounts(index, picked) {
+        if (picked.length > 1 || !index || !index.valid)
+            return null
+        if (treeFilter.value(index, "isEndpoint") === true || treeFilter.value(index, "previewChild") === true)
+            return null
+        return { fields: Number(treeFilter.value(index, "fieldCount") || 0),
+                 commands: Number(treeFilter.value(index, "commandCount") || 0),
+                 services: Number(treeFilter.value(index, "serviceCount") || 0) }
+    }
     // The section-16 actions from the keyboard and the row menu, on the
     // picked rows: what each would do, counted, and doing it.
     function dropPlanFor(index, target) {
@@ -218,7 +229,14 @@ Pane {
                  : count === 1 ? qsTr("Add 1 value to the Watchlist") : qsTr("Add %L1 values to the Watchlist").arg(count)
         if (target === "plot")
             return count === 1 ? qsTr("Plot 1 value") : qsTr("Plot %L1 values").arg(count)
-        return count === 1 ? qsTr("Add 1 item to the Batch") : qsTr("Add %L1 items to the Batch").arg(count)
+        // The Batch names what acts (DD-2): "Add 27 items to the Batch · 3 Commands · 1 Service".
+        const kinds = plan.kinds || {}
+        const parts = [count === 1 ? qsTr("Add 1 item to the Batch") : qsTr("Add %L1 items to the Batch").arg(count)]
+        if (kinds.commands > 0)
+            parts.push(kinds.commands === 1 ? qsTr("1 Command") : qsTr("%L1 Commands").arg(kinds.commands))
+        if (kinds.services > 0)
+            parts.push(kinds.services === 1 ? qsTr("1 Service") : qsTr("%L1 Services").arg(kinds.services))
+        return parts.join(" · ")
     }
     // What a row's drag carried before section 16 (LP-1g3): an endpoint's
     // path, or every endpoint's under a group, in the tree's order, at any
@@ -1986,10 +2004,11 @@ Pane {
                         const picked = panel.pickedFor(sourceIndex)
                         endpointDelegate.dragged = picked.map(panel.dropItem).filter(item => item !== null)
                         const first = endpointDelegate.dragged.length > 0 ? endpointDelegate.dragged[0] : null
-                        dragBadge.make(first ? (first.kind === "field" ? endpointDelegate.shownKind
+                        dragBadge.makeCounted(first ? (first.kind === "field" ? endpointDelegate.shownKind
                                                 : first.kind === "member" || first.kind === "element" ? endpointDelegate.shownKind
                                                 : first.kind) : "",
-                                       first ? first.path : "", panel.badgeDetail(sourceIndex, picked))
+                                       first ? first.path : "", panel.badgeDetail(sourceIndex, picked),
+                                       panel.badgeCounts(sourceIndex, picked))
                     }
                 }
                 DragHandler {

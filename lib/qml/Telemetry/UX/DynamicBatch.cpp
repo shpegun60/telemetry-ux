@@ -1044,6 +1044,35 @@ bool DynamicBatch::remove(int row)
 	return true;
 }
 
+bool DynamicBatch::removeMany(const QList<quint64>& uids, const QString& words)
+{
+	auto p = d;
+	if (!p->editable() || uids.isEmpty())
+		return false;
+	QVariantMap before;
+	std::vector<BatchRow> kept;
+	const auto& held = p->model.rows();
+	for (std::size_t at = 0; at < held.size(); ++at) {
+		if (uids.contains(held[at].uid))
+			before.insert(Impl::key(held[at]), Impl::fragment(int(at), held[at]));
+		else
+			kept.push_back(held[at]);
+	}
+	if (before.isEmpty())
+		return false;
+	p->lastSerial = 0;
+	p->publishing = true;
+	p->selected = -1;
+	p->responses.clear();
+	p->clearItem();
+	p->snapshot.invalidate();
+	p->model.replace(std::move(kept));
+	p->finishPublication();
+	p->record(words, std::move(before), {});
+	p->signal();
+	return true;
+}
+
 bool DynamicBatch::move(int row, int delta)
 {
 	if (delta != -1 && delta != 1)
@@ -1294,9 +1323,24 @@ QString DynamicBatch::status() const
 	// Never empty: what to do with an empty Batch, and that it has not run.
 	if (!d->status.isEmpty())
 		return d->status;
-	return d->model.rows().empty()
-	           ? batchSaid("Add Fields, Commands and Services; Execute Batch sends them in one request, in order.")
-	           : batchSaid("Not executed yet");
+	const auto& rows = d->model.rows();
+	if (rows.empty())
+		return batchSaid("Add Fields, Commands and Services; Execute Batch sends them in one request, in order.");
+	// Until a run, what acts is named (DD-2): a drop may wait an hour for Execute.
+	int commands = 0, services = 0;
+	for (const auto& row : rows) {
+		commands += row.operation == client::Operation::Command;
+		services += row.operation == client::Operation::Service;
+	}
+	if (commands + services == 0)
+		return batchSaid("Not executed yet");
+	QStringList parts{batchSaid("Not executed yet"),
+	                  rows.size() == 1 ? batchSaid("1 item") : batchSaid("%L1 items").arg(rows.size())};
+	if (commands)
+		parts << (commands == 1 ? batchSaid("runs 1 Command") : batchSaid("runs %L1 Commands").arg(commands));
+	if (services)
+		parts << (services == 1 ? batchSaid("calls 1 Service") : batchSaid("calls %L1 Services").arg(services));
+	return parts.join(QStringLiteral(" · "));
 }
 
 bool DynamicBatch::attention() const
@@ -1405,7 +1449,7 @@ bool DynamicBatch::replace(int row, BatchRow value, const QString& words)
 	return true;
 }
 
-QString DynamicBatch::lineOf(const runtime::RuntimeSchema& schema, TypeId type, const QByteArray& bytes)
+QString DynamicBatch::lineOf(const runtime::RuntimeSchema& schema, TypeId type, const QByteArray& bytes, bool scalarsOnly)
 {
 	if (type == 0 || bytes.isEmpty() || !schema.valid())
 		return {};
@@ -1425,8 +1469,12 @@ QString DynamicBatch::lineOf(const runtime::RuntimeSchema& schema, TypeId type, 
 	QStringList parts;
 	const auto members = schema.members(type);
 	for (std::uint32_t at = 0; at < members.size(); ++at)
-		if (const auto member = view.value.member(at))
+		if (const auto member = view.value.member(at)) {
+			const auto* kind = schema.type(member.value.typeId());
+			if (scalarsOnly && !(kind && (kind->kind == TypeKind::Scalar || kind->kind == TypeKind::Enum)))
+				continue;
 			parts << schema_text::text(members[at].name) + QLatin1Char('=') + one(member.value);
+		}
 	return parts.join(QLatin1Char(' '));
 }
 } // namespace telemetry::ux

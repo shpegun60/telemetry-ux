@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstring>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -1151,6 +1152,8 @@ struct DynamicConfiguratorProvider::Impl {
 
 	// The device polling was started on, by its descriptor fingerprint.
 	QString pollDevice;
+	// The device's name in the "+" rows' words; empty says "this device".
+	QString deviceName;
 	// Polling that only a lost link stopped begins again on the same device,
 	// the same descriptor fingerprint (WL-8); another device forgets it.
 	void resumeWatch()
@@ -1232,9 +1235,10 @@ struct DynamicConfiguratorProvider::Impl {
 	}
 
 	// A Batch row for an endpoint found by name or path (BA-1): a Field
-	// read, or a write of a write-only one; a Command or a Service. A request
-	// starts at its initial values, set on the item (BA-4b).
-	std::optional<BatchRow> pathRow(const EndpointEntry& entry) const
+	// read, or a write of a write-only one (or of any writable one when
+	// write is asked: "path = value", WL-10b); a Command or a Service. A
+	// request starts at its initial values (BA-4b).
+	std::optional<BatchRow> pathRow(const EndpointEntry& entry, bool write = false) const
 	{
 		if (!selectable() || !state)
 			return {};
@@ -1242,7 +1246,7 @@ struct DynamicConfiguratorProvider::Impl {
 		row.id = entry.id;
 		row.session = state->view.session();
 		row.name = entry.path;
-		if (entry.category == 1 && entry.readable) {
+		if (entry.category == 1 && entry.readable && !write) {
 			const auto bound = state->view.bindField(row.id);
 			if (!bound)
 				return {};
@@ -2357,12 +2361,6 @@ QString operationWord(const EndpointEntry& entry)
 	       : entry.category == 2 ? QStringLiteral("command") : QStringLiteral("service");
 }
 
-cl::Operation operationOf(const EndpointEntry& entry)
-{
-	return writeOnly(entry) ? cl::Operation::FieldWrite : entry.category == 1 ? cl::Operation::FieldRead
-	       : entry.category == 2 ? cl::Operation::Command : cl::Operation::Service;
-}
-
 // What adding an endpoint does, in words: "a read of x", "a write of x",
 // "Command x", "a call of Service x".
 QString addedWhat(const EndpointEntry& entry)
@@ -2431,53 +2429,158 @@ QString refusalText(DynamicBatch::Refusal refusal, int count, int limit)
 	}
 	return {};
 }
-} // namespace
 
-// The line as one endpoint the Batch can add, or why not. The kind of a
-// Command or Service and whether it takes input are taken from its bound
-// endpoint, which holds whatever the tree's labels do not yet.
-QVariantMap DynamicConfiguratorProvider::checkBatchPath(const QString& text) const
+// "value and factor", "a, b and c".
+QString joinAnd(const QStringList& parts)
 {
-	auto p = d;
+	if (parts.size() <= 1)
+		return parts.join(QString{});
+	return parts.mid(0, parts.size() - 1).join(QStringLiteral(", ")) + batchWords(" and ") + parts.last();
+}
+
+// "23 reads · 1 write · 3 Commands · 1 Service": what joins the Batch, by kind.
+QString kindParts(int reads, int writes, int commands, int services)
+{
+	QStringList parts;
+	if (reads)
+		parts << (reads == 1 ? batchWords("1 read") : batchWords("%L1 reads").arg(reads));
+	if (writes)
+		parts << (writes == 1 ? batchWords("1 write") : batchWords("%L1 writes").arg(writes));
+	if (commands)
+		parts << (commands == 1 ? batchWords("1 Command") : batchWords("%L1 Commands").arg(commands));
+	if (services)
+		parts << (services == 1 ? batchWords("1 Service") : batchWords("%L1 Services").arg(services));
+	return parts.join(QStringLiteral(" · "));
+}
+
+// "1 write, 3 Commands and 1 Service": what changes off left out.
+QString actsWords(int writes, int commands, int services)
+{
+	QStringList parts;
+	if (writes)
+		parts << (writes == 1 ? batchWords("1 write") : batchWords("%L1 writes").arg(writes));
+	if (commands)
+		parts << (commands == 1 ? batchWords("1 Command") : batchWords("%L1 Commands").arg(commands));
+	if (services)
+		parts << (services == 1 ? batchWords("1 Service") : batchWords("%L1 Services").arg(services));
+	return joinAnd(parts);
+}
+
+// The group a typed text names whole, "power" or "power/", as the tree
+// writes it; empty when it names none (WL-10b).
+QString groupNamed(const QString& text, const QVector<EndpointEntry>& list)
+{
+	auto typed = text.trimmed();
+	if (typed.endsWith(QLatin1Char('/')) && !typed.endsWith(QStringLiteral("\\/")))
+		typed.chop(1);
+	if (typed.isEmpty())
+		return {};
+	QString found;
+	for (const auto& entry : list) {
+		const auto& path = entry.path;
+		if (path.size() <= typed.size() || path.at(typed.size()) != QLatin1Char('/'))
+			continue;
+		if (path.startsWith(typed))
+			return typed;
+		if (found.isEmpty() && path.startsWith(typed, Qt::CaseInsensitive))
+			found = path.left(typed.size());
+	}
+	return found;
+}
+
+// Every endpoint under a group at any depth, in tree order.
+QVector<EndpointEntry> underGroup(const QString& group, const QVector<EndpointEntry>& list)
+{
+	QVector<EndpointEntry> out;
+	const auto prefix = group + QLatin1Char('/');
+	for (const auto& entry : list)
+		if (entry.path.startsWith(prefix))
+			out.push_back(entry);
+	return out;
+}
+
+// A group's own name: "phaseA" of "power/metrology/phaseA".
+QString leafName(const QString& group)
+{
+	return path_grammar::unescaped(QStringView(group).mid(path_grammar::lastSeparator(group, QLatin1Char('/')) + 1));
+}
+
+// Values typed with an item in its own line form, "value=2 factor=3" (a
+// request of one value takes the value alone), set into its request at
+// their places; why not, in words (WL-10b). Missing ones keep their initial
+// values.
+QString setValues(const rt::RuntimeSchema& schema, TypeId type, QByteArray& bytes, const QString& path, const QString& tail)
+{
+	const auto arguments = request_arguments::arguments(schema, type);
+	QStringList names;
+	for (const auto& argument : arguments)
+		if (!argument.name.isEmpty())
+			names << argument.name;
+	static const QRegularExpression space(QStringLiteral("\\s+"));
+	for (const auto& token : tail.split(space, Qt::SkipEmptyParts)) {
+		const auto equals = token.indexOf(QLatin1Char('='));
+		const auto name = equals < 0 ? QString{} : token.left(equals).trimmed();
+		const auto value = equals < 0 ? token : token.mid(equals + 1).trimmed();
+		const request_arguments::Argument* argument = nullptr;
+		for (const auto& candidate : arguments)
+			if ((!name.isEmpty() && candidate.name.compare(name, Qt::CaseInsensitive) == 0) ||
+			    (name.isEmpty() && arguments.size() == 1))
+				argument = &candidate;
+		if (!argument)
+			return names.isEmpty() ? batchWords("%1 takes no named values, not %2.").arg(path, name.isEmpty() ? token : name)
+			                       : batchWords("%1 takes %2, not %3.").arg(path, joinAnd(names), name.isEmpty() ? token : name);
+		if (!argument->scalar)
+			return batchWords("%1 of %2 is %3: set it on the item.").arg(argument->name, path, argument->typeText);
+		auto text = value;
+		// An enum by its name.
+		for (qsizetype at = 0; at < argument->choices.size() && at < argument->codes.size(); ++at)
+			if (argument->choices.at(at).compare(value, Qt::CaseInsensitive) == 0)
+				text = QString::number(argument->codes.at(at));
+		const auto encoded = watch_format::encode(text, argument->value);
+		if (!encoded.error.isEmpty())
+			return batchWords("%1: %2").arg(argument->name.isEmpty() ? path : argument->name, encoded.error);
+		if (encoded.value.size == 0 || qsizetype(argument->offset) + encoded.value.size > bytes.size())
+			return batchWords("%1 of %2 does not take %3.").arg(argument->name, path, value);
+		std::memcpy(bytes.data() + argument->offset, encoded.value.bytes.data(), encoded.value.size);
+	}
+	return {};
+}
+
+// One typed line as the item it adds, or why not, in the "+" row's words
+// (checkBatchPath and addBatchPaths read a line alike).
+template<class P>
+QVariantMap batchLine(const P& p, const QString& device, const QString& text, std::optional<BatchRow>* made)
+{
 	QVariantMap out{{QStringLiteral("status"), QStringLiteral("empty")}, {QStringLiteral("message"), QString{}},
-	                {QStringLiteral("path"), QString{}}, {QStringLiteral("operation"), QString{}},
-	                {QStringLiteral("item"), 0}, {QStringLiteral("also"), 0}};
+	                {QStringLiteral("words"), QString{}}, {QStringLiteral("path"), QString{}},
+	                {QStringLiteral("operation"), QString{}}, {QStringLiteral("item"), 0}, {QStringLiteral("also"), 0},
+	                {QStringLiteral("allow"), false}};
 	if (text.trimmed().isEmpty())
 		return out;
 	const auto say = [&out](const QString& status, const QString& message) {
 		out[QStringLiteral("status")] = status;
 		out[QStringLiteral("message")] = message;
+		out[QStringLiteral("words")] = message;
 		return out;
 	};
-	if (p->batch.pending())
+	if (p.batch.pending())
 		return say(QStringLiteral("busy"), batchWords("The Batch is running. Add when its reply is in."));
-	const auto list = p->endpoints.endpointList();
+	const auto list = p.endpoints.endpointList();
 	if (list.isEmpty())
-		return say(QStringLiteral("busy"), p->current() ? batchWords("The device is changing; try again in a moment.")
-		                                                : batchWords("Connect to a device to add to the Batch."));
+		return say(QStringLiteral("busy"), p.current() ? batchWords("The device is changing; try again in a moment.")
+		                                               : batchWords("Connect to a device to add to the Batch."));
 	auto pick = endpoint_paths::resolve(text, list);
 	out[QStringLiteral("path")] = pick.path;
-	if (pick.status == QStringLiteral("missing")) {
-		// Half typed: what the suggestions go on to is taken by Enter.
-		QVariantMap first;
-		for (const auto& next : batchPathCandidates(text))
-			if (!next.toMap().value(QStringLiteral("heading")).toBool()) {
-				first = next.toMap();
-				break;
-			}
-		if (!first.isEmpty()) {
-			const auto name = first.value(QStringLiteral("completion")).toString();
-			out[QStringLiteral("path")] = name;
-			return say(QStringLiteral("partial"), first.value(QStringLiteral("container")).toBool()
-			                                          ? batchWords("Enter goes into %1.").arg(name)
-			                                          : batchWords("Enter takes %1.").arg(name));
-		}
-	}
+	const auto nothing = [&] {
+		return say(QStringLiteral("missing"), batchWords("Nothing on %1 matches \"%2\".").arg(device, pick.path));
+	};
+	if (pick.status == QStringLiteral("missing"))
+		return nothing();
 	if (pick.status == QStringLiteral("adds") && pick.member) {
 		// A value inside the Field must be one.
-		const auto values = p->watch.resolvePath(pick.path, false);
+		const auto values = p.watch.resolvePath(pick.path, false);
 		if (values.missing)
-			return say(QStringLiteral("missing"), batchWords("%1 is not on this device.").arg(pick.path));
+			return nothing();
 		if (!values.error.isEmpty())
 			return say(QStringLiteral("error"), values.error);
 	}
@@ -2486,17 +2589,42 @@ QVariantMap DynamicConfiguratorProvider::checkBatchPath(const QString& text) con
 	const auto& entry = pick.matches.first();
 	out[QStringLiteral("path")] = entry.path;
 	out[QStringLiteral("operation")] = operationWord(entry);
-	if (!p->batch.supported())
+	const bool write = entry.category == 1 && (pick.hasValue || pick.hasTail);
+	if (write)
+		out[QStringLiteral("operation")] = QStringLiteral("write");
+	if (write && !entry.writable)
+		return say(QStringLiteral("error"), batchWords("%1 is read-only: the Batch can't write it.").arg(entry.path));
+	if (!p.batch.supported())
 		return say(QStringLiteral("unsupported"), batchWords("This device has no Batch."));
-	auto row = p->pathRow(entry);
+	auto row = p.pathRow(entry, write);
 	if (!row)
 		return say(QStringLiteral("busy"), batchWords("Wait for the current read or write to finish, then add."));
-	const auto refusal = p->batch.refusal({&*row, 1});
-	if (refusal != DynamicBatch::Refusal::None)
-		return say(refusalStatus(refusal), refusalText(refusal, p->batch.count(), p->batch.itemLimit()));
-	const int item = p->batch.count() + 1;
+	// The values typed with it, in the item's own form.
+	if (pick.hasValue || pick.hasTail) {
+		auto values = pick.tail;
+		if (pick.hasValue) {
+			auto member = pick.member ? pick.path.mid(entry.path.size()) : QString{};
+			if (member.startsWith(QLatin1Char('.')))
+				member.remove(0, 1);
+			if (member.contains(QLatin1Char('.')) || member.contains(QLatin1Char('[')))
+				return say(QStringLiteral("error"), batchWords("Set %1 on the item: here a write sets the Field's own values.").arg(pick.path));
+			values = member.isEmpty() ? pick.value : member + QLatin1Char('=') + pick.value;
+		}
+		const auto why = setValues(p.batch.schema(), row->requestType, row->request, entry.path, values);
+		if (!why.isEmpty())
+			return say(QStringLiteral("error"), why);
+	}
+	const auto refusal = p.batch.refusal({&*row, 1});
+	if (refusal != DynamicBatch::Refusal::None) {
+		auto refused = say(refusalStatus(refusal), refusal == DynamicBatch::Refusal::Permission && write
+		                                               ? batchWords("Changes are off. Allow changes to add a write.")
+		                                               : refusalText(refusal, p.batch.count(), p.batch.itemLimit()));
+		refused[QStringLiteral("allow")] = refusal == DynamicBatch::Refusal::Permission;
+		return refused;
+	}
+	const int item = p.batch.count() + 1;
 	int also = 0;
-	if (const auto* items = p->batch.model())
+	if (const auto* items = p.batch.model())
 		for (std::size_t at = 0; at < items->rows().size() && !also; ++at) {
 			const auto& held = items->rows()[at];
 			if (held.id == row->id && held.operation == row->operation && held.session == row->session &&
@@ -2505,335 +2633,204 @@ QVariantMap DynamicConfiguratorProvider::checkBatchPath(const QString& text) con
 		}
 	out[QStringLiteral("item")] = item;
 	out[QStringLiteral("also")] = also;
-	QString message = pick.member ? batchWords("A Batch reads whole Fields: adds a read of %1 as item %L2").arg(entry.path).arg(item)
-	                              : batchWords("Adds %1 as item %L2").arg(addedWhat(entry)).arg(item);
-	message += startingValues(p->batch, *row);
-	if (entry.category != 1)
-		message += entry.category == 2 ? batchWords("; it runs when the Batch is executed")
-		                               : batchWords("; it is called when the Batch is executed");
+	const bool command = entry.category == 2, service = entry.category == 3;
+	out[QStringLiteral("adds")] = QVariantMap{{QStringLiteral("reads"), int(entry.category == 1 && !write && !writeOnly(entry))},
+	                                          {QStringLiteral("writes"), int(entry.category == 1 && (write || writeOnly(entry)))},
+	                                          {QStringLiteral("commands"), int(command)},
+	                                          {QStringLiteral("services"), int(service)}};
+	const auto what = write ? batchWords("a write of %1").arg(entry.path) : addedWhat(entry);
+	auto message = pick.member && !write
+	                   ? batchWords("Enter adds a read of %1 as item %L2: a Batch reads whole Fields").arg(entry.path).arg(item)
+	                   : batchWords("Enter adds %1 as item %L2").arg(what).arg(item);
+	message += startingValues(p.batch, *row);
+	if (command || service)
+		message += command ? batchWords("; it runs when the Batch is executed")
+		                   : batchWords("; it is called when the Batch is executed");
 	if (also)
 		message += batchWords("; it is item %L1 too").arg(also);
-	return say(QStringLiteral("adds"), message + QLatin1Char('.'));
+	if (made)
+		*made = row;
+	return say(QStringLiteral("adds"), message);
 }
 
-QVariantList DynamicConfiguratorProvider::batchPathCandidates(const QString& text) const
+// A group named whole: every Field, Command and Service under it, in tree
+// order, all of them (DD-2); with changes off its reads come and what acts
+// - writes, Commands, Services - is left out, in words.
+template<class P>
+QVariantMap batchGroup(const P& p, bool allowed, const QString& group, const QVector<EndpointEntry>& list,
+                       std::vector<BatchRow>* made)
+{
+	QVariantMap out{{QStringLiteral("status"), QStringLiteral("adds")}, {QStringLiteral("path"), group},
+	                {QStringLiteral("operation"), QStringLiteral("group")}, {QStringLiteral("allow"), false},
+	                {QStringLiteral("from"), leafName(group)}, {QStringLiteral("item"), 0}, {QStringLiteral("also"), 0}};
+	const auto say = [&out](const QString& status, const QString& message) {
+		out[QStringLiteral("status")] = status;
+		out[QStringLiteral("message")] = message;
+		out[QStringLiteral("words")] = message;
+		return out;
+	};
+	if (!p.batch.supported())
+		return say(QStringLiteral("unsupported"), batchWords("This device has no Batch."));
+	int reads = 0, writes = 0, commands = 0, services = 0, outWrites = 0, outCommands = 0, outServices = 0;
+	std::vector<BatchRow> rows;
+	for (const auto& entry : underGroup(group, list)) {
+		const bool acts = entry.category != 1 || writeOnly(entry);
+		if (acts && !allowed) {
+			outWrites += entry.category == 1;
+			outCommands += entry.category == 2;
+			outServices += entry.category == 3;
+			continue;
+		}
+		auto row = p.pathRow(entry);
+		if (!row)
+			return say(QStringLiteral("busy"), batchWords("Wait for the current read or write to finish, then add."));
+		rows.push_back(*row);
+		reads += entry.category == 1 && !writeOnly(entry);
+		writes += entry.category == 1 && writeOnly(entry);
+		commands += entry.category == 2;
+		services += entry.category == 3;
+	}
+	const auto from = leafName(group);
+	const auto leftOut = actsWords(outWrites, outCommands, outServices);
+	out[QStringLiteral("adds")] = QVariantMap{{QStringLiteral("reads"), reads}, {QStringLiteral("writes"), writes},
+	                                          {QStringLiteral("commands"), commands}, {QStringLiteral("services"), services}};
+	out[QStringLiteral("leftOut")] = leftOut;
+	if (rows.empty()) {
+		if (!leftOut.isEmpty()) {
+			auto refused = say(QStringLiteral("permission"), batchWords("Changes are off. Allow changes to add a Command or a Service."));
+			refused[QStringLiteral("allow")] = true;
+			return refused;
+		}
+		return say(QStringLiteral("error"), batchWords("Nothing in %1 can be added to the Batch.").arg(from));
+	}
+	const auto refusal = p.batch.refusal(rows);
+	if (refusal != DynamicBatch::Refusal::None)
+		return say(refusalStatus(refusal), refusalText(refusal, p.batch.count(), p.batch.itemLimit()));
+	out[QStringLiteral("item")] = p.batch.count() + 1;
+	const int total = int(rows.size());
+	QString message;
+	if (leftOut.isEmpty())
+		message = (total == 1 ? batchWords("Enter adds 1 item from %2: %3") : batchWords("Enter adds %L1 items from %2: %3"))
+		              .arg(total)
+		              .arg(from, kindParts(reads, writes, commands, services));
+	else {
+		message = reads == 1 ? batchWords("Changes are off: Enter adds the read; %1 left out.").arg(leftOut)
+		                     : batchWords("Changes are off: Enter adds the %L1 reads; %2 left out.").arg(reads).arg(leftOut);
+		out[QStringLiteral("allow")] = true;
+	}
+	if (made)
+		*made = std::move(rows);
+	return say(QStringLiteral("adds"), message);
+}
+} // namespace
+
+QString DynamicConfiguratorProvider::deviceName() const
+{
+	return d->deviceName;
+}
+
+void DynamicConfiguratorProvider::setDeviceName(const QString& name)
+{
+	if (d->deviceName == name)
+		return;
+	d->deviceName = name;
+	Q_EMIT stateChanged();
+}
+
+QVariantMap DynamicConfiguratorProvider::checkBatchPath(const QString& text) const
 {
 	auto p = d;
-	QVariantList out;
-	const auto list = p->endpoints.endpointList();
-	if (list.isEmpty())
-		return out;
-	auto typed = text.trimmed();
-	// A leading kind word lists that kind only, as it narrows the line:
-	// "command ", "fields ", "read " (BA-4b).
-	int category = 0;
-	QString keyword;
-	const auto space = typed.indexOf(QLatin1Char(' '));
-	if (space > 0) {
-		category = endpoint_paths::kindCategory(typed.left(space));
-		if (category) {
-			keyword = typed.left(space) + QLatin1Char(' ');
-			typed = typed.mid(space + 1).trimmed();
-		}
+	const auto device = p->deviceName.isEmpty() ? batchWords("this device") : p->deviceName;
+	if (!p->batch.pending() && !text.trimmed().isEmpty()) {
+		const auto list = p->endpoints.endpointList();
+		if (const auto group = groupNamed(text, list); !group.isEmpty())
+			return batchGroup(*p, allowMutations(), group, list, nullptr);
 	}
-	QHash<QString, int> kinds;  // endpoints a path names
-	for (const auto& entry : list)
-		++kinds[entry.path];
-	const auto* items = p->batch.model();
-	const auto session = p->current() ? p->state->view.session() : 0;
-	const auto inBatch = [items, session](const EndpointEntry& entry) {
-		int count = 0;
-		const auto operation = operationOf(entry);
-		for (std::size_t at = 0; items && at < items->rows().size(); ++at) {
-			const auto& held = items->rows()[at];
-			count += held.id == entry.id && held.operation == operation && held.session == session;
-		}
-		return count;
-	};
-	const auto sectionWord = [](int kind) {
-		return kind == 1 ? batchWords("Fields") : kind == 2 ? batchWords("Commands") : batchWords("Services");
-	};
-	const auto candidate = [&](const EndpointEntry& entry) {
-		const bool shared = kinds.value(entry.path) > 1;
-		const bool input = entry.category != 1 && p->takesInput(entry);
-		const int count = inBatch(entry);
-		// The right column: a Field's type ("write-only" beside it), "no
-		// input", or the signature with the names, "(enabled: bool)".
-		auto typeText = entry.category == 1 ? (writeOnly(entry) ? batchWords("%1  write-only").arg(entry.typeText)
-		                                                         : entry.typeText)
-		                : entry.category == 2 && !input ? batchWords("no input") : entry.typeText;
-		if (input) {
-			const auto schema = p->batch.schema();
-			// A flat schema names an endpoint by its catalog and its own
-			// name; a group tree by its path, which is unique there.
-			const auto group = entry.group.toUtf8();
-			const auto name = entry.name.toUtf8();
-			const auto path = entry.path.toUtf8();
-			const std::string_view inGroup{group.constData(), std::size_t(group.size())};
-			const std::string_view named{name.constData(), std::size_t(name.size())};
-			const auto* endpoint = !schema.groupTree() ? (entry.category == 2 ? schema.findCommand(inGroup, named)
-			                                                                  : schema.findService(inGroup, named))
-			                       : schema.findEndpoint(std::string_view{path.constData(), std::size_t(path.size())});
-			if (endpoint && static_cast<int>(endpoint->category) != entry.category)
-				endpoint = nullptr;
-			if (endpoint) {
-				typeText = request_arguments::signatureText(schema, endpoint->typeId);
-				if (entry.category == 3 && endpoint->responseTypeId)
-					typeText += QStringLiteral(" -> ") + schema_text::typeText(schema, endpoint->responseTypeId);
-			}
-		}
-		const auto completion = shared ? operationWord(entry) + QLatin1Char(' ') + entry.path : keyword + entry.path;
-		return QVariantMap{
-		    {QStringLiteral("path"), completion},
-		    {QStringLiteral("completion"), completion},
-		    {QStringLiteral("kind"), endpoint_paths::kindWord(entry.category)},
-		    {QStringLiteral("kindCode"), operationWord(entry)},
-		    {QStringLiteral("typeText"), typeText},
-		    {QStringLiteral("operation"), operationWord(entry)},
-		    {QStringLiteral("input"), input},
-		    {QStringLiteral("note"), count == 1 ? batchWords("in Batch")
-		                             : count > 1 ? batchWords("%L1 in Batch").arg(count) : QString{}},
-		    {QStringLiteral("section"), sectionWord(entry.category)},
-		    {QStringLiteral("container"), false}};
-	};
-	// What the text names, kind by kind, best first: a path by its start, a
-	// name word by word.
-	const bool isPath = typed.contains(QLatin1Char('.')) || typed.contains(QLatin1Char('[')) ||
-	                    typed.contains(QLatin1Char('/'));
-	const auto terms = typed.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-	// Empty, eight of each kind to look through; typed, what fits a list.
-	const int limit = typed.isEmpty() ? 8 : 40;
-	// The one grammar of the Watchlist's "+" (WL-10a), first: the groups that
-	// go on from the text, one level at a time ("dem" offers "demo/", "demo/"
-	// offers "demo/adc/"), each holding something of the kind asked; picking
-	// one writes its path with its "/" and lists what it holds. Then, inside
-	// a Field, its members and elements, as the Watchlist lists them: one of
-	// them adds a read of the whole Field.
-	if (terms.size() <= 1) {
-		const auto starts = [](const QString& name, const QString& word) {
-			return name.startsWith(word, Qt::CaseInsensitive);
-		};
-		// The next unescaped "/" of a written group path at or after from.
-		const auto nextSlash = [](const QString& written, qsizetype from) -> qsizetype {
-			for (qsizetype i = 0; i < written.size(); ++i) {
-				if (written.at(i) == QLatin1Char('\\')) {
-					++i;
-					continue;
-				}
-				if (written.at(i) == QLatin1Char('/') && i >= from)
-					return i;
-			}
-			return -1;
-		};
-		QStringList steps;
-		QHash<QString, std::array<int, 4>> held;  // by kind, under each step
-		for (const auto& entry : list) {
-			if (category != 0 && entry.category != category)
-				continue;
-			const auto slash = path_grammar::lastSeparator(entry.path, QLatin1Char('/'));
-			if (slash <= 0)
-				continue;
-			const auto written = entry.path.left(slash);
-			if (written.size() < typed.size() || !starts(written, typed))
-				continue;
-			const auto cut = nextSlash(written, typed.size());
-			const auto step = cut < 0 ? written : written.left(cut);
-			if (!steps.contains(step))
-				steps.append(step);
-			if (entry.category >= 1 && entry.category <= 3)
-				++held[step][std::size_t(entry.category)];
-		}
-		for (const auto& step : std::as_const(steps)) {
-			const auto& count = held[step];
-			QStringList holds;
-			if (count[1])
-				holds << (count[1] == 1 ? batchWords("1 Field") : batchWords("%L1 Fields").arg(count[1]));
-			if (count[2])
-				holds << (count[2] == 1 ? batchWords("1 Command") : batchWords("%L1 Commands").arg(count[2]));
-			if (count[3])
-				holds << (count[3] == 1 ? batchWords("1 Service") : batchWords("%L1 Services").arg(count[3]));
-			const auto path = step + QLatin1Char('/');
-			out.append(QVariantMap{{QStringLiteral("path"), path},
-			                       {QStringLiteral("completion"), keyword + path},
-			                       {QStringLiteral("kind"), batchWords("group")},
-			                       {QStringLiteral("kindCode"), QStringLiteral("group")},
-			                       {QStringLiteral("typeText"), holds.join(QStringLiteral(", "))},
-			                       {QStringLiteral("values"), count[1]},
-			                       {QStringLiteral("container"), true}});
-			if (out.size() >= limit)
-				break;
-		}
-		// Inside a Field: "device/Config." lists its members, "signals/Samples["
-		// its elements.
-		const auto slash = path_grammar::lastSeparator(typed, QLatin1Char('/'));
-		qsizetype step = -1;
-		for (qsizetype i = slash + 1; slash >= 0 && i < typed.size() && step < 0; ++i) {
-			if (typed.at(i) == QLatin1Char('\\'))
-				++i;
-			else if (typed.at(i) == QLatin1Char('.') || typed.at(i) == QLatin1Char('['))
-				step = i;
-		}
-		if (step > slash + 1 && (category == 0 || category == 1)) {
-			const auto fieldPath = typed.left(step);
-			const auto field = std::find_if(list.cbegin(), list.cend(), [&](const EndpointEntry& entry) {
-				return entry.category == 1 && entry.aggregate && entry.path == fieldPath;
-			});
-			if (field != list.cend())
-				for (const auto& c : p->watch.pathCandidates(typed, limit)) {
-					if (c.path.size() <= fieldPath.size() || !c.path.startsWith(fieldPath) ||
-					    (c.path.at(fieldPath.size()) != QLatin1Char('.') && c.path.at(fieldPath.size()) != QLatin1Char('[')))
-						continue;
-					out.append(QVariantMap{{QStringLiteral("path"), c.path},
-					                       {QStringLiteral("completion"), keyword + c.path},
-					                       {QStringLiteral("kindCode"), QStringLiteral("member")},
-					                       {QStringLiteral("typeText"), c.typeText},
-					                       {QStringLiteral("operation"), operationWord(*field)},
-					                       {QStringLiteral("values"), int(c.values)},
-					                       {QStringLiteral("container"), c.container},
-					                       {QStringLiteral("next"), c.next}});
-				}
-		}
-	}
-	for (int kind = 1; kind <= 3; ++kind) {
-		if (category != 0 && category != kind)
-			continue;
-		std::vector<const EndpointEntry*> found;
-		if (typed.isEmpty()) {
-			for (const auto& entry : list)
-				if (entry.category == kind)
-					found.push_back(&entry);
-		} else if (isPath) {
-			for (const auto& entry : list)
-				if (entry.category == kind && entry.path.startsWith(typed, Qt::CaseInsensitive))
-					found.push_back(&entry);
-		} else {
-			for (int rank = 0; rank <= 2; ++rank)
-				for (const auto& entry : list)
-					if (entry.category == kind && endpoint_paths::nameRank(entry.path, terms) == rank)
-						found.push_back(&entry);
-		}
-		if (found.empty())
-			continue;
-		const int shown = std::min(int(found.size()), limit);
-		// The heading: a click writes its kind word before the text.
-		const auto word = kind == 1 ? QStringLiteral("field") : kind == 2 ? QStringLiteral("command") : QStringLiteral("service");
-		out.append(QVariantMap{
-		    {QStringLiteral("heading"), true},
-		    {QStringLiteral("path"), sectionWord(kind)},
-		    {QStringLiteral("completion"), word + QLatin1Char(' ') + typed},
-		    {QStringLiteral("word"), word},
-		    {QStringLiteral("category"), kind},
-		    {QStringLiteral("count"), int(found.size())},
-		    {QStringLiteral("shown"), shown},
-		    {QStringLiteral("container"), false}});
-		for (int at = 0; at < shown; ++at)
-			out.append(candidate(*found[std::size_t(at)]));
-	}
-	return out;
+	return batchLine(*p, device, text, nullptr);
 }
-
-namespace {
-// What a list of dropped or typed lines asks the Batch for. A Field is read
-// and written whole, so a struct, any of its members, or the struct with all
-// its members is one item; the first appearance fixes the order. A group
-// names every Field in it. Commands and Services are one item each.
-struct BatchLine {
-	QString text;
-	int line = 0;
-};
-
-QVector<BatchLine> planBatchLines(const QStringList& lines, const QVector<EndpointEntry>& list, int& total)
-{
-	QVector<BatchLine> out;
-	QSet<QString> seen;
-	total = 0;
-	for (const auto& text : lines) {
-		if (text.trimmed().isEmpty())
-			continue;
-		++total;
-		const auto pick = endpoint_paths::resolve(text, list);
-		if (pick.status == QStringLiteral("adds") && pick.matches.size() == 1) {
-			const auto& entry = pick.matches.first();
-			if (entry.category == 1) {
-				if (seen.contains(entry.path))
-					continue;
-				seen.insert(entry.path);
-			}
-			out.push_back({text, total});
-			continue;
-		}
-		const auto group = text.trimmed();
-		if (pick.status == QStringLiteral("missing")) {
-			bool any = false;
-			for (const auto& entry : list)
-				if (entry.category == 1 && (entry.group.compare(group, Qt::CaseInsensitive) == 0 ||
-				                            entry.path.startsWith(group + QLatin1Char('/'), Qt::CaseInsensitive))) {
-					any = true;
-					if (!seen.contains(entry.path)) {
-						seen.insert(entry.path);
-						out.push_back({entry.path, total});
-					}
-				}
-			if (any)
-				continue;
-		}
-		out.push_back({text, total});
-	}
-	return out;
-}
-
-} // namespace
 
 QVariantMap DynamicConfiguratorProvider::addBatchPaths(const QStringList& lines)
 {
 	auto p = d;
 	QVariantMap result{{QStringLiteral("status"), QStringLiteral("refused")}, {QStringLiteral("added"), 0},
 	                   {QStringLiteral("refused"), QVariantList{}}, {QStringLiteral("message"), QString{}},
-	                   {QStringLiteral("items"), QVariantList{}}, {QStringLiteral("first"), 0}};
+	                   {QStringLiteral("items"), QVariantList{}}, {QStringLiteral("first"), 0},
+	                   {QStringLiteral("calls"), QVariantList{}}, {QStringLiteral("leftOut"), QString{}}};
+	const auto device = p->deviceName.isEmpty() ? batchWords("this device") : p->deviceName;
+	const auto list = p->endpoints.endpointList();
+	const bool allowed = allowMutations();
 	std::vector<BatchRow> rows;
 	QVariantList refused, items;
-	int line = 0, firstRefused = 0;
-	QString firstPath, firstReason;
-	int total = 0;
-	const auto plan = planBatchLines(lines, p->endpoints.endpointList(), total);
-	for (const auto& step : plan) {
-		const auto& text = step.text;
-		line = step.line;
-		// Each line is read as it would be checked, so a line says the same in
-		// both places.
-		const auto check = checkBatchPath(text);
-		const auto status = check.value(QStringLiteral("status")).toString();
-		const auto pick = endpoint_paths::resolve(text, p->endpoints.endpointList());
-		auto row = status == QStringLiteral("adds") && pick.matches.size() == 1 ? p->pathRow(pick.matches.first())
-		                                                                       : std::nullopt;
-		if (!row) {
-			const auto path = check.value(QStringLiteral("path")).toString();
-			const auto reason = status == QStringLiteral("partial")
-			                        ? batchWords("%1 is not on this device.").arg(text.trimmed())
-			                        : check.value(QStringLiteral("message")).toString();
-			refused.append(QVariantMap{{QStringLiteral("line"), line}, {QStringLiteral("path"), path},
-			                           {QStringLiteral("reason"), reason}});
-			if (!firstRefused) {
-				firstRefused = line;
-				firstPath = text.trimmed();
-				firstReason = reason;
+	int total = 0, firstRefused = 0, groups = 0;
+	int outWrites = 0, outCommands = 0, outServices = 0;
+	QString firstPath, firstReason, from;
+	// A Field is read once, however many of its members a paste names.
+	QSet<QString> reads;
+	const auto refuse = [&](int line, const QString& text, const QString& reason) {
+		refused.append(QVariantMap{{QStringLiteral("line"), line}, {QStringLiteral("path"), text.trimmed()},
+		                           {QStringLiteral("reason"), reason}});
+		if (!firstRefused) {
+			firstRefused = line;
+			firstPath = text.trimmed();
+			firstReason = reason;
+		}
+	};
+	const auto take = [&](BatchRow row, const QString& what) {
+		if (row.operation == cl::Operation::FieldRead) {
+			if (reads.contains(row.name))
+				return;
+			reads.insert(row.name);
+		}
+		items.append(QVariantMap{{QStringLiteral("path"), row.name},
+		                         {QStringLiteral("operation"), row.operation == cl::Operation::FieldRead ? QStringLiteral("read")
+		                                                       : row.operation == cl::Operation::FieldWrite ? QStringLiteral("write")
+		                                                       : row.operation == cl::Operation::Command ? QStringLiteral("command")
+		                                                                                                 : QStringLiteral("service")},
+		                         {QStringLiteral("what"), what}});
+		rows.push_back(std::move(row));
+	};
+	for (const auto& text : lines) {
+		if (text.trimmed().isEmpty())
+			continue;
+		++total;
+		const auto group = p->batch.pending() ? QString{} : groupNamed(text, list);
+		if (!group.isEmpty()) {
+			++groups;
+			from = leafName(group);
+			std::vector<BatchRow> made;
+			const auto check = batchGroup(*p, allowed, group, list, &made);
+			if (check.value(QStringLiteral("status")).toString() != QLatin1String("adds")) {
+				refuse(total, text, check.value(QStringLiteral("message")).toString());
+				continue;
+			}
+			if (!allowed)
+				for (const auto& entry : underGroup(group, list)) {
+					outWrites += entry.category == 1 && writeOnly(entry);
+					outCommands += entry.category == 2;
+					outServices += entry.category == 3;
+				}
+			for (auto& row : made) {
+				const auto what = row.name;
+				take(std::move(row), what);
 			}
 			continue;
 		}
-		items.append(QVariantMap{{QStringLiteral("path"), pick.matches.first().path},
-		                         {QStringLiteral("operation"), operationWord(pick.matches.first())},
-		                         {QStringLiteral("what"), addedWhat(pick.matches.first()) + startingValues(p->batch, *row)}});
-		rows.push_back(*row);
+		std::optional<BatchRow> row;
+		const auto check = batchLine(*p, device, text, &row);
+		if (!row) {
+			refuse(total, text, check.value(QStringLiteral("message")).toString());
+			continue;
+		}
+		take(*row, row->name + startingValues(p->batch, *row));
 	}
 	result[QStringLiteral("refused")] = refused;
 	// Every line or none: a Batch is a recipe, and one step left out changes it.
 	if (!refused.isEmpty()) {
 		auto message = total == 1 ? firstReason
-		                         : batchWords("Nothing added: line %L1, %2: %3").arg(firstRefused).arg(firstPath, firstReason);
-		if (refused.size() == 2)
-			message += batchWords(" (and one more line)");
-		else if (refused.size() > 2)
-			message += batchWords(" (and %L1 more lines)").arg(refused.size() - 1);
+		                          : batchWords("Not added: line %L1, %2 - %3").arg(firstRefused).arg(firstPath, firstReason);
+		if (total > 1)
+			message += refused.size() == 1 ? batchWords(" · 1 of %L1 lines refused").arg(total)
+			                               : batchWords(" · %L1 of %L2 lines refused").arg(refused.size()).arg(total);
 		result[QStringLiteral("message")] = message;
 		return result;
 	}
@@ -2845,16 +2842,53 @@ QVariantMap DynamicConfiguratorProvider::addBatchPaths(const QStringList& lines)
 	if (refusal != DynamicBatch::Refusal::None) {
 		result[QStringLiteral("status")] = refusalStatus(refusal);
 		result[QStringLiteral("message")] = refusalText(refusal, p->batch.count(), p->batch.itemLimit());
+		result[QStringLiteral("allow")] = refusal == DynamicBatch::Refusal::Permission;
 		return result;
 	}
+	int counts[4] = {0, 0, 0, 0};  // reads, writes, Commands, Services
+	for (const auto& row : rows)
+		++counts[row.operation == cl::Operation::FieldRead ? 0 : row.operation == cl::Operation::FieldWrite ? 1
+		         : row.operation == cl::Operation::Command ? 2 : 3];
 	const int first = p->batch.count() + 1;
-	const auto count = rows.size();
+	const auto count = int(rows.size());
+	const auto single = count == 1 && total == 1 && groups == 0
+	                        ? items.first().toMap().value(QStringLiteral("what")).toString() : QString{};
 	if (!p->batch.add(std::move(rows)))
 		return result;
+	QVariantList calls;
+	if (const auto* model = p->batch.model())
+		for (std::size_t at = std::size_t(first - 1); at < model->rows().size(); ++at)
+			if (model->rows()[at].operation == cl::Operation::Command || model->rows()[at].operation == cl::Operation::Service)
+				calls.append(model->rows()[at].uid);
+	const auto parts = kindParts(counts[0], counts[1], counts[2], counts[3]);
+	const auto leftOut = actsWords(outWrites, outCommands, outServices);
+	QString message;
+	if (!single.isEmpty()) {
+		const auto& one = items.first().toMap();
+		const auto op = one.value(QStringLiteral("operation")).toString();
+		const auto what = op == QLatin1String("read") ? batchWords("a read of %1") : op == QLatin1String("write") ? batchWords("a write of %1")
+		                  : op == QLatin1String("command") ? batchWords("Command %1") : batchWords("a call of Service %1");
+		message = batchWords("Added %1 as item %L2").arg(what.arg(single)).arg(first);
+	} else if (groups == 1 && total == 1)
+		message = (count == 1 ? batchWords("Added 1 item from %2: %3") : batchWords("Added %L1 items from %2: %3"))
+		              .arg(count)
+		              .arg(from, parts);
+	else
+		message = batchWords("Added %L1 items as items %L2-%L3: %4").arg(count).arg(first).arg(first + count - 1).arg(parts);
+	if (!leftOut.isEmpty())
+		message += batchWords(" · %1 left out: changes are off").arg(leftOut);
 	result[QStringLiteral("status")] = QStringLiteral("ok");
-	result[QStringLiteral("added")] = static_cast<int>(count);
+	result[QStringLiteral("added")] = count;
 	result[QStringLiteral("items")] = items;
 	result[QStringLiteral("first")] = first;
+	result[QStringLiteral("reads")] = counts[0];
+	result[QStringLiteral("writes")] = counts[1];
+	result[QStringLiteral("commands")] = counts[2];
+	result[QStringLiteral("services")] = counts[3];
+	result[QStringLiteral("calls")] = calls;
+	result[QStringLiteral("leftOut")] = leftOut;
+	result[QStringLiteral("allow")] = !leftOut.isEmpty();
+	result[QStringLiteral("message")] = message;
 	result[QStringLiteral("serial")] = p->batch.lastSerial();
 	return result;
 }
@@ -2862,9 +2896,97 @@ QVariantMap DynamicConfiguratorProvider::addBatchPaths(const QStringList& lines)
 int DynamicConfiguratorProvider::batchItemCount(const QStringList& lines) const
 {
 	auto p = d;
-	int total = 0;
-	return int(planBatchLines(lines, p->endpoints.endpointList(), total).size());
+	const auto list = p->endpoints.endpointList();
+	const bool allowed = allowMutations();
+	QSet<QString> reads;
+	int count = 0;
+	const auto read = [&](const QString& path) {
+		if (!reads.contains(path)) {
+			reads.insert(path);
+			++count;
+		}
+	};
+	for (const auto& text : lines) {
+		if (text.trimmed().isEmpty())
+			continue;
+		if (const auto group = groupNamed(text, list); !group.isEmpty()) {
+			for (const auto& entry : underGroup(group, list)) {
+				if (entry.category == 1 && !writeOnly(entry))
+					read(entry.path);
+				else if (allowed)
+					++count;
+			}
+			continue;
+		}
+		const auto pick = endpoint_paths::resolve(text, list);
+		if (pick.status == QStringLiteral("adds") && pick.matches.size() == 1 && pick.matches.first().category == 1 &&
+		    !pick.hasValue && !pick.hasTail && !writeOnly(pick.matches.first()))
+			read(pick.matches.first().path);
+		else
+			++count;
+	}
+	return count;
 }
+
+QVariantMap DynamicConfiguratorProvider::removeBatchItems(const QVariantList& uids, const QString& words)
+{
+	auto p = d;
+	QList<quint64> wanted;
+	for (const auto& uid : uids)
+		wanted << uid.toULongLong();
+	int commands = 0, services = 0, writes = 0, reads = 0;
+	if (const auto* model = p->batch.model())
+		for (const auto& row : model->rows())
+			if (wanted.contains(row.uid)) {
+				commands += row.operation == cl::Operation::Command;
+				services += row.operation == cl::Operation::Service;
+				writes += row.operation == cl::Operation::FieldWrite;
+				reads += row.operation == cl::Operation::FieldRead;
+			}
+	const int removed = commands + services + writes + reads;
+	const auto said = !words.isEmpty() ? words
+	                  : batchWords("Remove %1 from the Batch").arg(reads ? kindParts(reads, writes, commands, services)
+	                                                                     : actsWords(writes, commands, services));
+	if (removed == 0 || !p->batch.removeMany(wanted, said))
+		return {{QStringLiteral("status"), QStringLiteral("refused")}, {QStringLiteral("removed"), 0}, {QStringLiteral("serial"), 0}};
+	return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("removed"), removed},
+	        {QStringLiteral("serial"), p->batch.lastSerial()}};
+}
+
+QStringList DynamicConfiguratorProvider::batchLines() const
+{
+	QStringList out;
+	if (const auto* model = d->batch.model())
+		for (const auto& row : model->rows()) {
+			// Only what the row's form can carry: a struct's or array's
+			// members inside a request start at zero again when pasted.
+			const auto line = row.operation == cl::Operation::FieldRead
+			                      ? QString{}
+			                      : DynamicBatch::lineOf(d->batch.schema(), row.requestType, row.request, true);
+			if (line.isEmpty())
+				out << row.name;
+			else if (row.operation == cl::Operation::FieldWrite && !line.contains(QLatin1Char('=')))
+				out << row.name + QStringLiteral(" = ") + line;
+			else
+				out << row.name + QLatin1Char(' ') + line;
+		}
+	return out;
+}
+
+QVariantMap DynamicConfiguratorProvider::batchKinds() const
+{
+	int counts[4] = {0, 0, 0, 0};
+	int items = 0;
+	if (const auto* model = d->batch.model())
+		for (const auto& row : model->rows()) {
+			++items;
+			++counts[row.operation == cl::Operation::FieldRead ? 0 : row.operation == cl::Operation::FieldWrite ? 1
+			         : row.operation == cl::Operation::Command ? 2 : 3];
+		}
+	return {{QStringLiteral("items"), items}, {QStringLiteral("reads"), counts[0]}, {QStringLiteral("writes"), counts[1]},
+	        {QStringLiteral("commands"), counts[2]}, {QStringLiteral("services"), counts[3]}};
+}
+
 
 bool DynamicConfiguratorProvider::removeBatch(int row)
 {
@@ -3182,19 +3304,108 @@ QString words(const char* text)
 }
 } // namespace
 
+namespace {
+// "3 Commands and 1 Service", "1 Command": what a target leaves out.
+QString callsWords(int commands, int services)
+{
+	const auto count = [](int n, const char* one, const char* many) {
+		return n == 1 ? QCoreApplication::translate("DynamicConfiguratorProvider", one)
+		              : QCoreApplication::translate("DynamicConfiguratorProvider", many).arg(QLocale().toString(n));
+	};
+	QStringList parts;
+	if (commands > 0)
+		parts << count(commands, "1 Command", "%1 Commands");
+	if (services > 0)
+		parts << count(services, "1 Service", "%1 Services");
+	return parts.join(QCoreApplication::translate("DynamicConfiguratorProvider", " and "));
+}
+} // namespace
+
 QVariantMap DynamicConfiguratorProvider::checkWatchPath(const QString& text) const
 {
 	auto p = d;
 	QVariantMap out{{QStringLiteral("status"), QStringLiteral("empty")}, {QStringLiteral("message"), QString{}},
-	                {QStringLiteral("adds"), 0}, {QStringLiteral("already"), 0}, {QStringLiteral("row"), -1}};
+	                {QStringLiteral("words"), QString{}}, {QStringLiteral("adds"), 0}, {QStringLiteral("already"), 0},
+	                {QStringLiteral("row"), -1}};
 	const auto typed = pathOfLine(text);
 	if (typed.isEmpty())
 		return out;
 	const auto say = [&](const QString& status, const QString& message) {
 		out[QStringLiteral("status")] = status;
 		out[QStringLiteral("message")] = message;
+		out[QStringLiteral("words")] = message;
 		return out;
 	};
+	const auto device = p->deviceName.isEmpty() ? words("this device") : p->deviceName;
+	const int room = watchLimit() - watchCount();
+	// A large addition says what polling it costs: the last cycle's time
+	// per value, for every value then watched (the pace line's figure).
+	const auto polling = [&](int adds) {
+		if (adds <= 1024)
+			return QString{};
+		const auto pace = p->watch.pace();
+		if (pace.cycles <= 0 || pace.values <= 0 || pace.lastCycleMs <= 0)
+			return QString{};
+		const double seconds = pace.lastCycleMs / pace.values * (pace.values + adds) / 1000.0;
+		return words(" · polling them takes about %1 s a cycle").arg(QLocale().toString(seconds, 'f', 1));
+	};
+	const auto list = p->current() && !p->updating ? p->endpoints.endpointList() : QVector<EndpointEntry>{};
+	if (!list.isEmpty()) {
+		// A group: every value under it (WL-10b).
+		if (const auto group = groupNamed(typed, list); !group.isEmpty()) {
+			int adds = 0, already = 0, commands = 0, services = 0;
+			WatchKey firstWatched = 0;
+			for (const auto& entry : underGroup(group, list)) {
+				if (entry.category != 1) {
+					commands += entry.category == 2;
+					services += entry.category == 3;
+					continue;
+				}
+				if (!entry.readable)
+					continue;
+				const auto resolved = p->watch.resolvePath(entry.path, false);
+				if (resolved.missing || !resolved.error.isEmpty())
+					continue;
+				adds += int(resolved.adds);
+				already += int(resolved.already);
+				if (!firstWatched && resolved.already)
+					firstWatched = resolved.firstWatched;
+			}
+			const auto from = leafName(group);
+			out[QStringLiteral("adds")] = adds;
+			out[QStringLiteral("already")] = already;
+			if (adds + already == 0)
+				return say(QStringLiteral("error"), words("Nothing in %1 can be watched: it holds no value the Watchlist reads.").arg(from));
+			if (adds == 0) {
+				const auto* model = qobject_cast<const WatchlistModel*>(p->watch.model());
+				out[QStringLiteral("row")] = model ? model->rowOf(firstWatched) : -1;
+				return say(QStringLiteral("watched"), words("Everything in %1 is already watched").arg(from));
+			}
+			if (adds > room)
+				return say(QStringLiteral("error"), words("Can't add %L1 values: the Watchlist has room for %L2 more of its %L3.")
+				                                        .arg(adds)
+				                                        .arg(room)
+				                                        .arg(watchLimit()));
+			auto message = adds == 1 ? words("Enter adds 1 value from %1").arg(from)
+			                         : words("Enter adds %L1 values from %2").arg(adds).arg(from);
+			if (already > 0)
+				message += words(" · %L1 already watched").arg(already);
+			if (const auto left = callsWords(commands, services); !left.isEmpty())
+				message += (commands + services == 1 ? words(" · %1 is not a value") : words(" · %1 are not values")).arg(left);
+			return say(QStringLiteral("adds"), message + polling(adds));
+		}
+		// A Command or a Service, or a Field it cannot read, named whole.
+		for (const auto& entry : list) {
+			if (entry.path.compare(typed, Qt::CaseInsensitive) != 0)
+				continue;
+			if (entry.category == 2)
+				return say(QStringLiteral("error"), words("%1 is a Command: the Watchlist takes Fields. Add it to the Batch.").arg(entry.path));
+			if (entry.category == 3)
+				return say(QStringLiteral("error"), words("%1 is a Service: the Watchlist takes Fields. Add it to the Batch.").arg(entry.path));
+			if (entry.category == 1 && !entry.readable)
+				return say(QStringLiteral("error"), words("%1 is write-only: the Watchlist can't read it.").arg(entry.path));
+		}
+	}
 	const auto resolved = p->watch.resolvePath(typed, false);
 	// No device to look it up on: kept as a row that says so (WL-8).
 	if (resolved.offline && !p->current()) {
@@ -3202,27 +3413,22 @@ QVariantMap DynamicConfiguratorProvider::checkWatchPath(const QString& text) con
 			out[QStringLiteral("row")] = p->watch.unboundRow(typed);
 			return say(QStringLiteral("watched"), words("%1 is already in the Watchlist.").arg(typed));
 		}
-		const int room = watchLimit() - watchCount();
 		if (room < 1)
 			return say(QStringLiteral("error"), words("The Watchlist is full: %L1 values.").arg(watchLimit()));
-		return say(QStringLiteral("missing"),
-		           words("No device. Enter keeps it; it is read on a device that has it."));
+		return say(QStringLiteral("missing"), words("No device: Enter keeps the path; it is read on a device that has it."));
 	}
 	if (resolved.missing && p->watch.unboundRow(typed) >= 0) {
 		out[QStringLiteral("row")] = p->watch.unboundRow(typed);
-		return say(QStringLiteral("watched"), words("%1 is already in the Watchlist; it is not on this device.").arg(typed));
+		return say(QStringLiteral("watched"), words("%1 is already in the Watchlist; it is not on %2.").arg(typed, device));
 	}
 	if (resolved.missing)
-		return say(QStringLiteral("missing"),
-		           words("Not on this device. Enter adds it anyway; it is read on a device that has it."));
+		return say(QStringLiteral("missing"), words("Not on %1 · Enter keeps it as a row").arg(device));
 	if (!resolved.error.isEmpty())
 		return say(QStringLiteral("error"), resolved.error);
 	out[QStringLiteral("adds")] = static_cast<int>(resolved.adds);
 	out[QStringLiteral("already")] = static_cast<int>(resolved.already);
-	const int room = watchLimit() - watchCount();
 	if (static_cast<int>(resolved.adds) > room)
-		return say(QStringLiteral("error"), words("%1 adds %L2 values; the Watchlist has room for %L3 more of its %L4.")
-		                                        .arg(typed)
+		return say(QStringLiteral("error"), words("Can't add %L1 values: the Watchlist has room for %L2 more of its %L3.")
 		                                        .arg(resolved.adds)
 		                                        .arg(room)
 		                                        .arg(watchLimit()));
@@ -3233,13 +3439,12 @@ QVariantMap DynamicConfiguratorProvider::checkWatchPath(const QString& text) con
 		                                          ? words("%1 is already watched.").arg(typed)
 		                                          : words("Every value of %1 is already watched.").arg(typed));
 	}
-	const auto adds = resolved.adds == 1 && resolved.already == 0 && !typed.contains(QLatin1String(" "))
-	                      ? words("Adds %1").arg(typed)
-	                      : words("Adds %L1 values of %2").arg(resolved.adds).arg(typed);
-	if (resolved.already == 0)
-		return say(QStringLiteral("adds"), adds);
-	return say(QStringLiteral("adds"), resolved.already == 1 ? words("%1; 1 more is watched already.").arg(adds)
-	                                                         : words("%1; %L2 more are watched already.").arg(adds).arg(resolved.already));
+	auto message = resolved.adds == 1 && resolved.already == 0 && !typed.contains(QLatin1String(" "))
+	                   ? words("Enter adds %1").arg(typed)
+	                   : words("Enter adds %L1 values of %2").arg(resolved.adds).arg(typed);
+	if (resolved.already > 0)
+		message += words(" · %L1 already watched").arg(resolved.already);
+	return say(QStringLiteral("adds"), message + polling(int(resolved.adds)));
 }
 
 namespace {
@@ -3254,6 +3459,9 @@ struct DropSet {
 	bool calls = false;          // a Command or Service picked by itself
 	QString from;                // the one picked row's name ("power"), else empty
 	QString firstPath;
+	// The Batch's (DD-2): what joins it by kind, and the writes changes
+	// off left out (Commands and Services left out are counted above).
+	int reads = 0, writes = 0, joinCommands = 0, joinServices = 0, outWrites = 0;
 };
 
 int categoryOfKind(const QString& kind)
@@ -3262,7 +3470,7 @@ int categoryOfKind(const QString& kind)
 	       : kind == QLatin1String("group") ? 0 : 1;
 }
 
-DropSet expandDrop(const QVariantList& items, const QVector<EndpointEntry>& list, bool batch)
+DropSet expandDrop(const QVariantList& items, const QVector<EndpointEntry>& list, bool batch, bool allowed = true)
 {
 	DropSet out;
 	// The tree's order of every endpoint, and of the paths below one.
@@ -3319,10 +3527,22 @@ DropSet expandDrop(const QVariantList& items, const QVector<EndpointEntry>& list
 			for (const auto& entry : list) {
 				if (!under(entry.path, pick.path))
 					continue;
-				if (entry.category == 1 && !held.contains(entry.path)) {
+				const bool writes = entry.category == 1 && !entry.readable && entry.writable;
+				// The Batch takes everything under a group, all enabled (DD-2);
+				// with changes off what acts is left out, in words.
+				if (batch && entry.category == 1 && writes && !allowed) {
+					++out.outWrites;
+				} else if (entry.category == 1 && !held.contains(entry.path)) {
 					held.insert(entry.path);
 					out.lines << entry.path;
 					++out.fields;
+					writes ? ++out.writes : ++out.reads;
+				} else if (entry.category == 2 && batch && allowed) {
+					out.lines << entry.path;
+					++out.joinCommands;
+				} else if (entry.category == 3 && batch && allowed) {
+					out.lines << entry.path;
+					++out.joinServices;
 				} else if (entry.category == 2) {
 					++out.commands;
 				} else if (entry.category == 3) {
@@ -3336,6 +3556,7 @@ DropSet expandDrop(const QVariantList& items, const QVector<EndpointEntry>& list
 				held.insert(pick.path);
 				out.lines << pick.path;
 				++out.fields;
+				++out.reads;
 			}
 			continue;
 		}
@@ -3343,6 +3564,7 @@ DropSet expandDrop(const QVariantList& items, const QVector<EndpointEntry>& list
 		if (batch) {
 			out.lines << pick.path;
 			out.calls = true;
+			category == 2 ? ++out.joinCommands : ++out.joinServices;
 		} else {
 			category == 2 ? ++out.commands : ++out.services;
 		}
@@ -3352,20 +3574,6 @@ DropSet expandDrop(const QVariantList& items, const QVector<EndpointEntry>& list
 	return out;
 }
 
-// "3 Commands and 1 Service", "1 Command": what a drop left out.
-QString callsWords(int commands, int services)
-{
-	const auto count = [](int n, const char* one, const char* many) {
-		return n == 1 ? QCoreApplication::translate("DynamicConfiguratorProvider", one)
-		              : QCoreApplication::translate("DynamicConfiguratorProvider", many).arg(QLocale().toString(n));
-	};
-	QStringList parts;
-	if (commands > 0)
-		parts << count(commands, "1 Command", "%1 Commands");
-	if (services > 0)
-		parts << count(services, "1 Service", "%1 Services");
-	return parts.join(QCoreApplication::translate("DynamicConfiguratorProvider", " and "));
-}
 } // namespace
 
 QVariantMap DynamicConfiguratorProvider::dropPlan(const QVariantList& items, const QString& target) const
@@ -3380,7 +3588,8 @@ QVariantMap DynamicConfiguratorProvider::dropPlan(const QVariantList& items, con
 		return out;
 	const bool batch = target == QLatin1String("batch");
 	const bool plot = target == QLatin1String("plot");
-	const auto set = expandDrop(items, p->endpoints.endpointList(), batch);
+	const bool allowed = allowMutations();
+	const auto set = expandDrop(items, p->endpoints.endpointList(), batch, allowed);
 	const auto leftOut = callsWords(set.commands, set.services);
 	out[QStringLiteral("from")] = set.from;
 	out[QStringLiteral("lines")] = set.lines;
@@ -3395,10 +3604,15 @@ QVariantMap DynamicConfiguratorProvider::dropPlan(const QVariantList& items, con
 		return set.from.isEmpty() ? text : words("%1 from %2").arg(text, set.from);
 	};
 	if (batch) {
+		const auto leftOutBatch = actsWords(set.outWrites, set.commands, set.services);
+		out[QStringLiteral("leftOut")] = leftOutBatch;
+		out[QStringLiteral("allow")] = !leftOutBatch.isEmpty();
+		out[QStringLiteral("kinds")] = QVariantMap{{QStringLiteral("reads"), set.reads}, {QStringLiteral("writes"), set.writes},
+		                                           {QStringLiteral("commands"), set.joinCommands},
+		                                           {QStringLiteral("services"), set.joinServices}};
 		if (set.lines.isEmpty())
-			return refuse(set.commands + set.services > 0
-			                  ? words("A group never adds its Commands or Services to the Batch; pick them by themselves.")
-			                  : QString{});
+			return refuse(!leftOutBatch.isEmpty() ? words("Changes are off. Allow changes to add a Command or a Service.")
+			                                      : QString{});
 		const int count = batchItemCount(set.lines);
 		const int limit = p->batch.itemLimit();
 		const int room = limit - p->batch.count();
@@ -3423,10 +3637,12 @@ QVariantMap DynamicConfiguratorProvider::dropPlan(const QVariantList& items, con
 				if (!again.isEmpty())
 					break;
 			}
-		auto text = count == 1 ? words("Drop to add 1 item to the Batch")
-		                       : words("Drop to add %L1 items to the Batch").arg(count);
-		if (!leftOut.isEmpty())
-			text += words(" · %1 left out").arg(leftOut);
+		const int first = p->batch.count() + 1;
+		const auto parts = kindParts(set.reads, set.writes, set.joinCommands, set.joinServices);
+		auto text = count == 1 ? words("Drop to add 1 item as item %L1: %2").arg(first).arg(parts)
+		                       : words("Drop to add %L1 items as items %L2-%L3: %4").arg(count).arg(first).arg(first + count - 1).arg(parts);
+		if (!leftOutBatch.isEmpty())
+			text += words(" · %1 left out: changes are off").arg(leftOutBatch);
 		if (!again.isEmpty())
 			text += words(" · %1 is in the Batch already").arg(again);
 		out[QStringLiteral("status")] = QStringLiteral("ok");
@@ -3546,12 +3762,24 @@ QVariantMap DynamicConfiguratorProvider::dropOn(const QVariantList& items, const
 		plan[QStringLiteral("added")] = added.value(QStringLiteral("added"));
 		plan[QStringLiteral("serial")] = added.value(QStringLiteral("serial"));
 		plan[QStringLiteral("first")] = added.value(QStringLiteral("first"));
+		plan[QStringLiteral("calls")] = added.value(QStringLiteral("calls"));
 		const int count = added.value(QStringLiteral("added")).toInt();
-		plan[QStringLiteral("message")] =
-		    added.value(QStringLiteral("status")).toString() != QLatin1String("ok")
-		        ? added.value(QStringLiteral("message")).toString()
-		        : tail(count == 1 ? words("Added 1 item to the Batch") : words("Added %L1 items to the Batch").arg(count),
-		               " · %1 left out");
+		if (added.value(QStringLiteral("status")).toString() != QLatin1String("ok")) {
+			plan[QStringLiteral("message")] = added.value(QStringLiteral("message")).toString();
+			plan[QStringLiteral("allow")] = added.value(QStringLiteral("allow"));
+			return plan;
+		}
+		// "Added 27 items from power: 23 reads · 3 Commands · 1 Service".
+		const auto parts = kindParts(added.value(QStringLiteral("reads")).toInt(), added.value(QStringLiteral("writes")).toInt(),
+		                             added.value(QStringLiteral("commands")).toInt(), added.value(QStringLiteral("services")).toInt());
+		auto text = count == 1 && lines.size() == 1 ? added.value(QStringLiteral("message")).toString()
+		            : !from.isEmpty() ? (count == 1 ? words("Added 1 item from %2: %3") : words("Added %L1 items from %2: %3"))
+		                                    .arg(count).arg(from, parts)
+		                              : words("Added %L1 items to the Batch: %2").arg(count).arg(parts);
+		const auto leftOutBatch = plan.value(QStringLiteral("leftOut")).toString();
+		if (!leftOutBatch.isEmpty())
+			text += words(" · %1 left out: changes are off").arg(leftOutBatch);
+		plan[QStringLiteral("message")] = text;
 		return plan;
 	}
 	if (status == QLatin1String("held")) {
@@ -3601,19 +3829,24 @@ QVariantMap DynamicConfiguratorProvider::dropOn(const QVariantList& items, const
 	return plan;
 }
 
-QVariantList DynamicConfiguratorProvider::watchPathCandidates(const QString& text) const
-{
-	QVariantList out;
-	for (const auto& c : d->watch.pathCandidates(text, 50))
-		out.append(QVariantMap{{QStringLiteral("path"), c.path},       {QStringLiteral("typeText"), c.typeText},
-		                       {QStringLiteral("values"), c.values},   {QStringLiteral("container"), c.container},
-		                       {QStringLiteral("watched"), c.watched}, {QStringLiteral("next"), c.next}});
-	return out;
-}
-
-QVariantMap DynamicConfiguratorProvider::addWatchPaths(const QStringList& lines)
+QVariantMap DynamicConfiguratorProvider::addWatchPaths(const QStringList& given)
 {
 	auto p = d;
+	// A group gives every value under it (WL-10b), as its Fields.
+	QStringList lines;
+	QString fromGroup;
+	const auto list = p->current() && !p->updating ? p->endpoints.endpointList() : QVector<EndpointEntry>{};
+	for (const auto& line : given) {
+		const auto group = list.isEmpty() ? QString{} : groupNamed(pathOfLine(line), list);
+		if (group.isEmpty()) {
+			lines << line;
+			continue;
+		}
+		fromGroup = leafName(group);
+		for (const auto& entry : underGroup(group, list))
+			if (entry.category == 1 && entry.readable)
+				lines << entry.path;
+	}
 	QVariantMap result{{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("added"), 0},
 	                   {QStringLiteral("already"), 0}, {QStringLiteral("missing"), QVariantList{}},
 	                   {QStringLiteral("refused"), QVariantList{}}};
@@ -3659,6 +3892,8 @@ QVariantMap DynamicConfiguratorProvider::addWatchPaths(const QStringList& lines)
 	result[QStringLiteral("missing")] = missing;
 	result[QStringLiteral("refused")] = refused;
 	result[QStringLiteral("already")] = already;
+	if (given.size() == 1 && !fromGroup.isEmpty())
+		result[QStringLiteral("from")] = fromGroup;
 	if (add.isEmpty())
 		return result;
 	// All of them or none, as a tree box: a part would leave the paste half done.
@@ -4960,6 +5195,171 @@ bool DynamicConfiguratorProvider::setScalarText(const QModelIndex& index, const 
 	                  : QStringLiteral("Invalid exact scalar value - draft unchanged");
 	p->notify();
 	return valid;
+}
+
+// The Plot's "+ Value" (WL-10b): a typed path as the rows a drop of it
+// would carry - a group, an endpoint, a value inside one.
+namespace {
+template<class P>
+QVariantList plotItems(const P& p, const QString& typed, QString& refusal)
+{
+	const auto list = p.endpoints.endpointList();
+	if (const auto group = groupNamed(typed, list); !group.isEmpty())
+		return {QVariantMap{{QStringLiteral("kind"), QStringLiteral("group")}, {QStringLiteral("path"), group}}};
+	for (const auto& entry : list) {
+		if (entry.path.compare(typed, Qt::CaseInsensitive) != 0)
+			continue;
+		if (entry.category == 2) {
+			refusal = words("%1 is a Command: the Plot draws values.").arg(entry.path);
+			return {};
+		}
+		if (entry.category == 3) {
+			refusal = words("%1 is a Service: the Plot draws values.").arg(entry.path);
+			return {};
+		}
+		if (!entry.readable) {
+			refusal = words("%1 is write-only: the Plot can't read it.").arg(entry.path);
+			return {};
+		}
+		return {QVariantMap{{QStringLiteral("kind"), QStringLiteral("field")}, {QStringLiteral("path"), entry.path}}};
+	}
+	const auto resolved = p.watch.resolvePath(typed, false);
+	if (resolved.missing) {
+		refusal = words("Nothing on %1 matches \"%2\".").arg(p.deviceName.isEmpty() ? words("this device") : p.deviceName, typed);
+		return {};
+	}
+	if (!resolved.error.isEmpty()) {
+		refusal = resolved.error;
+		return {};
+	}
+	return {QVariantMap{{QStringLiteral("kind"), QStringLiteral("member")}, {QStringLiteral("path"), typed}}};
+}
+} // namespace
+
+QVariantMap DynamicConfiguratorProvider::checkPlotPath(const QString& text) const
+{
+	auto p = d;
+	QVariantMap out{{QStringLiteral("status"), QStringLiteral("empty")}, {QStringLiteral("message"), QString{}},
+	                {QStringLiteral("words"), QString{}}, {QStringLiteral("count"), 0}, {QStringLiteral("colorIndex"), -1}};
+	const auto typed = pathOfLine(text);
+	if (typed.isEmpty())
+		return out;
+	const auto say = [&](const QString& status, const QString& message) {
+		out[QStringLiteral("status")] = status;
+		out[QStringLiteral("message")] = message;
+		out[QStringLiteral("words")] = message;
+		return out;
+	};
+	if (!p->current() || p->updating || p->endpoints.changing())
+		return say(QStringLiteral("refused"), words("Connect to a device to plot its values."));
+	const int plotted = int(p->traces.plotted().size());
+	const int free = WatchTraces::limit - plotted;
+	if (free <= 0)
+		return say(QStringLiteral("refused"), words("This Plot is full: take a curve off with ×."));
+	QString refusal;
+	const auto items = plotItems(*p, typed, refusal);
+	if (items.isEmpty())
+		return say(QStringLiteral("refused"), refusal);
+	const auto plan = dropPlan(items, QStringLiteral("plot"));
+	if (plan.value(QStringLiteral("status")).toString() != QLatin1String("ok"))
+		return say(QStringLiteral("refused"), plan.value(QStringLiteral("refusal")).toString());
+	const auto values = plan.value(QStringLiteral("values")).toStringList();
+	const int count = int(values.size());
+	const auto from = plan.value(QStringLiteral("from")).toString();
+	const bool group = items.first().toMap().value(QStringLiteral("kind")).toString() == QLatin1String("group");
+	out[QStringLiteral("count")] = count;
+	out[QStringLiteral("values")] = values;
+	out[QStringLiteral("colorIndex")] = p->traces.nextColorIndex();
+	// Past 8 curves a ninth hue is no longer told apart (dataviz): a new
+	// Plot takes them (Ctrl+Enter, with several Plots).
+	out[QStringLiteral("newPlot")] = plotted + count > 8;
+	auto message = count == 1 ? words("Enter plots %1").arg(values.first())
+	               : group ? words("Enter plots %L1 values from %2").arg(count).arg(from)
+	                       : words("Enter plots %L1 values of %2").arg(count).arg(typed);
+	message += words(" · %L1 free curves of %L2").arg(free).arg(WatchTraces::limit);
+	if (plotted + count > 8)
+		message += words(" · past 8 curves colours are hard to tell apart");
+	return say(QStringLiteral("adds"), message);
+}
+
+QVariantMap DynamicConfiguratorProvider::plotPaths(const QStringList& lines)
+{
+	auto p = d;
+	QVariantList items;
+	for (const auto& line : lines) {
+		const auto typed = pathOfLine(line);
+		if (typed.isEmpty())
+			continue;
+		QString refusal;
+		const auto found = plotItems(*p, typed, refusal);
+		if (found.isEmpty())
+			return {{QStringLiteral("status"), QStringLiteral("refused")}, {QStringLiteral("added"), 0},
+			        {QStringLiteral("serial"), 0},
+			        {QStringLiteral("message"), lines.size() == 1 ? refusal
+			                                                      : words("Not plotted: %1 - %2").arg(typed, refusal)}};
+		items << found;
+	}
+	return dropOn(items, QStringLiteral("plot"));
+}
+
+QVector<PathCompletionSource::Endpoint> DynamicConfiguratorProvider::completionEndpoints() const
+{
+	QVector<Endpoint> out;
+	if (!d->current() || d->updating)
+		return out;
+	for (const auto& entry : d->endpoints.endpointList())
+		out.push_back({entry.category, entry.path, entry.typeText, entry.readable, entry.writable, entry.aggregate});
+	return out;
+}
+
+QVector<PathCompletionSource::Member> DynamicConfiguratorProvider::completionMembers(const QString& typed, int limit) const
+{
+	QVector<Member> out;
+	for (const auto& c : d->watch.pathCandidates(typed, limit))
+		out.push_back({c.path, c.typeText, c.next, c.container});
+	return out;
+}
+
+PathCompletionSource::Note DynamicConfiguratorProvider::completionNote(int target, const QString& path, int category) const
+{
+	auto p = d;
+	Note note;
+	if (target == Watchlist) {
+		if (category != 1)
+			return note;
+		const auto resolved = p->watch.resolvePath(path, false);
+		if (resolved.missing || !resolved.error.isEmpty() || resolved.already == 0)
+			return note;
+		note.words = resolved.adds == 0 ? words("watched")
+		                                : words("%L1 of %L2 watched").arg(resolved.already).arg(resolved.already + resolved.adds);
+	} else if (target == Batch) {
+		int held = 0;
+		if (const auto* model = p->batch.model())
+			for (const auto& row : model->rows())
+				held += row.name == path && !row.historical;
+		note.words = held == 1 ? words("in Batch") : held > 1 ? words("%L1 in Batch").arg(held) : QString{};
+	} else if (p->traces.isPlotted(path)) {
+		note.words = words("on Plot");
+		note.colorIndex = p->traces.colorIndex(path);
+	}
+	return note;
+}
+
+QVariantMap DynamicConfiguratorProvider::completionCheck(int target, const QString& text) const
+{
+	auto out = target == Watchlist ? checkWatchPath(text) : target == Batch ? checkBatchPath(text) : checkPlotPath(text);
+	const auto status = out.value(QStringLiteral("status")).toString();
+	// How the row says it, and what Enter does: adds, keeps a row for a path
+	// this device lacks (the Watchlist), shows the row already watched, or
+	// nothing - the line says why.
+	const bool adds = status == QLatin1String("adds");
+	const bool kept = target == Watchlist && status == QLatin1String("missing");
+	const bool watched = target == Watchlist && status == QLatin1String("watched");
+	out[QStringLiteral("quiet")] = adds || kept || watched;
+	out[QStringLiteral("enter")] = adds || kept ? QStringLiteral("add") : watched ? QStringLiteral("reveal") : QStringLiteral("none");
+	if (!out.contains(QStringLiteral("words")))
+		out[QStringLiteral("words")] = out.value(QStringLiteral("message"));
+	return out;
 }
 
 BatchItemDetails::BatchItemDetails(DynamicConfiguratorProvider* provider)

@@ -1,7 +1,12 @@
 // One ordered recipe over the host provider; no client, timer or byte codec.
 // The header with its status line, then the list of items beside (720 px and
 // wider) or above the selected item's pane, which is Details' (EndpointPanel)
-// word for word (Details layout spec §8). MIT.
+// word for word (Details layout spec §8). Each item says what it does by
+// glyph and verb (Read, Write, Execute, Call); until a run the status line
+// and Execute's tooltip name the Commands and Services it would run (DD-2).
+// A group dropped or added brings everything under it; its notice offers
+// Undo and "Keep only the reads". Ctrl+C copies items in the "+" row's own
+// form, so a Batch pastes into a Batch. MIT.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -72,8 +77,10 @@ Pane {
     }
     readonly property real kindWidth: {
         void captionFont.font
-        return Math.ceil(Math.max(captionFont.advanceWidth(kindWord("read")), captionFont.advanceWidth(kindWord("write")),
-                                  captionFont.advanceWidth(kindWord("command")), captionFont.advanceWidth(kindWord("service")),
+        return Math.ceil(Math.max(Type.iconSize + Type.tight + Math.max(captionFont.advanceWidth(kindWord("read")),
+                                                                         captionFont.advanceWidth(kindWord("write")),
+                                                                         captionFont.advanceWidth(kindWord("command")),
+                                                                         captionFont.advanceWidth(kindWord("service"))),
                                   captionFont.advanceWidth(qsTr("Operation"))))
     }
     property real outcomeSeen: 0
@@ -90,12 +97,46 @@ Pane {
     readonly property real itemX: kindX + kindWidth + Type.columnGap
     // Whether the items can be moved now: by the keys, the menu or a drag.
     readonly property bool canReorder: !provider.busy && !provider.batchPending && provider.batchCount > 1
-    // An item's kind in the list's column, in the design's words.
+    // An item's verb in the Operation column, Details' verbs (DD-2): what it
+    // does, beside its glyph.
     function kindWord(operation) {
-        return operation === "read" ? qsTr("read")
-             : operation === "write" ? qsTr("write")
-             : operation === "command" ? qsTr("command")
-             : operation === "service" ? qsTr("service") : operation
+        return operation === "read" ? qsTr("Read")
+             : operation === "write" ? qsTr("Write")
+             : operation === "command" ? qsTr("Execute")
+             : operation === "service" ? qsTr("Call") : operation
+    }
+    // The glyph beside it: a value's ring for a read or a write, the
+    // Command's arrow, the Service's two.
+    function kindGlyph(operation) {
+        return operation === "command" ? "command" : operation === "service" ? "service" : "value"
+    }
+    // What the Batch holds by kind, where the provider says (DD-2's guard).
+    readonly property var kinds: {
+        void providerRevision
+        return provider && provider.batchKinds ? provider.batchKinds : ({})
+    }
+    readonly property int acts: (kinds.commands || 0) + (kinds.services || 0)
+    // Execute's tooltip: what it sends, and the Commands and Services it runs.
+    readonly property string executeTip: acts > 0
+        ? qsTr("Sends %L1 items in order: %2. This cannot be undone.").arg(kinds.items || provider.batchCount).arg(actsWords())
+        : qsTr("Sends every item in one request, in order. This cannot be undone.")
+    // "runs 4 Commands and calls 1 Service"
+    function actsWords() {
+        const parts = []
+        if (kinds.commands > 0)
+            parts.push(kinds.commands === 1 ? qsTr("runs 1 Command") : qsTr("runs %L1 Commands").arg(kinds.commands))
+        if (kinds.services > 0)
+            parts.push(kinds.services === 1 ? qsTr("calls 1 Service") : qsTr("calls %L1 Services").arg(kinds.services))
+        return parts.join(qsTr(" and "))
+    }
+    // An item in the "+" row's own form: "device/Config", "device/Setpoint = 3",
+    // "control/Scale value=2 factor=3" - a Batch pastes into a Batch.
+    function lineOf(name, operation, line) {
+        if (line.length === 0)
+            return name
+        if (operation === "write" && line.indexOf("=") < 0)
+            return name + " = " + line
+        return name + " " + line
     }
     // The status line, never empty: the provider's words, or what to do.
     readonly property string statusText: {
@@ -153,7 +194,7 @@ Pane {
                 ToolTip.text: qsTr("Remove every item. Ctrl+Z puts them back.")
                 Accessible.description: ToolTip.text
                 onClicked: {
-                    batchNotice.text = ""
+                    panel.tell("", 0, false)
                     panel.provider.clearBatch()
                 }
             }
@@ -171,10 +212,10 @@ Pane {
                 TextMetrics { id: sendingWords; font: executeBatch.font; text: qsTr("Sending…") }
                 ToolTip.visible: hovered
                 ToolTip.delay: 700
-                ToolTip.text: qsTr("Sends every item in one request, in order. This cannot be undone.")
+                ToolTip.text: panel.executeTip
                 Accessible.description: ToolTip.text
                 onClicked: {
-                    batchNotice.text = ""
+                    panel.tell("", 0, false)
                     panel.provider.executeBatch()
                 }
             }
@@ -274,7 +315,7 @@ Pane {
                 // Narrow: the header, up to eight rows, the "+" row and its
                 // notice; then the list scrolls.
                 SplitView.preferredHeight: listHeader.height + Math.min(Math.max(items.count, 1), 8) * Type.rowHeight
-                                           + batchAdd.height + (batchNotice.visible ? batchNotice.height + Type.tight : 0)
+                                           + batchAdd.height + (batchNoticeRow.visible ? batchNoticeRow.height + Type.tight : 0)
                 SplitView.minimumHeight: batchSplit.sideBySide ? 0 : Type.rowHeight * 4
                 ColumnLayout {
                     anchors.fill: parent
@@ -334,7 +375,7 @@ Pane {
                         // As tall as its rows up to the room left, so the "+"
                         // row stands directly under the last item.
                         readonly property real room: Math.max(Type.rowHeight, listColumn.height - listHeader.height - batchAdd.height
-                                                              - (batchNotice.visible ? batchNotice.height + Type.tight : 0))
+                                                              - (batchNoticeRow.visible ? batchNoticeRow.height + Type.tight : 0))
                         Layout.preferredHeight: Math.min(contentHeight, room)
                         model: panel.provider.batchItems
                         clip: true
@@ -376,6 +417,11 @@ Pane {
                         Keys.onPressed: event => {
                             if (event.key === Qt.Key_Insert && batchAdd.visible) {
                                 batchAdd.begin()
+                                event.accepted = true
+                            } else if (event.matches(StandardKey.Copy) || (event.key === Qt.Key_C
+                                       && (event.modifiers & Qt.ControlModifier) && (event.modifiers & Qt.ShiftModifier))) {
+                                // Ctrl+C the current item, Ctrl+Shift+C every item.
+                                panel.copyItems(event.modifiers & Qt.ShiftModifier ? -1 : items.currentIndex)
                                 event.accepted = true
                             } else if ((event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) || event.key === Qt.Key_Menu) {
                                 if (items.currentIndex >= 0)
@@ -518,13 +564,26 @@ Pane {
                                     horizontalAlignment: Text.AlignRight
                                     Layout.preferredWidth: panel.numberWidth
                                 }
-                                Label {
+                                // The glyph and the verb: what the item does.
+                                Row {
                                     objectName: "batchRowKind"
-                                    textFormat: Text.PlainText
-                                    text: panel.kindWord(item.operation)
-                                    font.pointSize: Type.caption
-                                    color: item.current ? Theme.selectedForeground : Theme.textSecondary
+                                    readonly property string text: panel.kindWord(item.operation)
+                                    spacing: Type.tight
                                     Layout.preferredWidth: panel.kindWidth
+                                    KindIcon {
+                                        objectName: "batchRowGlyph"
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        kind: panel.kindGlyph(item.operation)
+                                        color: item.current ? Theme.selectedForeground : Theme.textSecondary
+                                    }
+                                    Label {
+                                        objectName: "batchRowVerb"
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        textFormat: Text.PlainText
+                                        text: panel.kindWord(item.operation)
+                                        font.pointSize: Type.caption
+                                        color: item.current ? Theme.selectedForeground : Theme.textSecondary
+                                    }
                                 }
                                 // The path in the one path label (the review's
                                 // 14.3): its groups muted and its leaf bright,
@@ -683,8 +742,9 @@ Pane {
                         plusWidth: panel.numberWidth
                         plusAlignment: Text.AlignRight
                         textX: panel.kindX
-                        onAdded: notice => {
-                            batchNotice.text = notice
+                        onAddedWith: result => {
+                            panel.tell(result.notice || "", result.serial || 0, result.refused === true,
+                                       result.calls || [], batchAdd.lastMixed, result.allow === true)
                             // The new item is the current one, in view; the
                             // keys stay in the row for the next.
                             if (!batchAdd.lastRefused)
@@ -699,20 +759,82 @@ Pane {
                                 items.currentIndex = items.count - 1
                         }
                     }
-                    // What the row last did, in words: a refusal in the error
-                    // colour.
-                    Label {
-                        id: batchNotice
-                        objectName: "batchAddNotice"
-                        visible: batchAdd.visible && text.length > 0
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        color: batchAdd.lastRefused ? Theme.error : Theme.textSecondary
-                        font.pointSize: Type.caption
+                    // What the last addition, drop or copy did, in words, with
+                    // its Undo; after a mixed group "Keep only the reads", and
+                    // "Allow changes" when changes off left something out. A
+                    // refusal with the glyph, in the error colour.
+                    RowLayout {
+                        id: batchNoticeRow
+                        objectName: "batchAddNoticeRow"
+                        visible: batchAdd.visible && batchNotice.text.length > 0
                         Layout.fillWidth: true
                         Layout.topMargin: Type.tight
                         Layout.leftMargin: panel.kindX
                         Layout.rightMargin: Type.padding
+                        spacing: Type.tight
+                        ErrorGlyph {
+                            objectName: "batchAddNoticeGlyph"
+                            visible: panel.noticeRefused
+                        }
+                        // The words, then the links; a link that has no room
+                        // goes to the next line, never over the words.
+                        Flow {
+                            id: noticeFlow
+                            Layout.fillWidth: true
+                            spacing: Type.tight
+                            UndoNotice {
+                                id: batchNotice
+                                objectName: "batchAddNotice"
+                                width: Math.min(implicitWidth, noticeFlow.width)
+                                history: panel.provider && panel.provider.history ? panel.provider.history : null
+                                kinds: ["batch.items"]
+                                color: panel.noticeRefused ? Theme.error : Theme.textSecondary
+                                onMessageChanged: if (message !== panel.noticeSaid) { panel.noticeCalls = []; panel.noticeAllow = false }
+                            }
+                            Row {
+                                visible: panel.noticeCalls.length > 0 && panel.noticeMixed
+                                spacing: Type.tight
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "·"
+                                    color: Theme.textMuted
+                                    font.pointSize: Type.caption
+                                    Accessible.ignored: true
+                                }
+                                // One click where crossing out each Command would take several (DD-2).
+                                LinkButton {
+                                    id: keepReads
+                                    objectName: "batchKeepReads"
+                                    visible: panel.noticeCalls.length > 0 && panel.noticeMixed
+                                    text: qsTr("Keep only the reads")
+                                    font.pointSize: Type.caption
+                                    enabled: !panel.provider.batchPending && !panel.provider.busy
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 700
+                                    ToolTip.text: qsTr("Remove this addition's Commands and Services. Ctrl+Z puts them back.")
+                                    onClicked: panel.keepOnlyReads()
+                                }
+                            }
+                            Row {
+                                visible: panel.noticeAllow && panel.provider.allowMutations === false
+                                spacing: Type.tight
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "·"
+                                    color: Theme.textMuted
+                                    font.pointSize: Type.caption
+                                    Accessible.ignored: true
+                                }
+                                LinkButton {
+                                    id: allowChanges
+                                    objectName: "batchAllowChanges"
+                                    visible: panel.noticeAllow && panel.provider.allowMutations === false
+                                    text: qsTr("Allow changes")
+                                    font.pointSize: Type.caption
+                                    onClicked: panel.provider.allowMutations = true
+                                }
+                            }
+                        }
                     }
                     // The room under the list stays empty; nothing is pinned
                     // to the bottom.
@@ -763,10 +885,18 @@ Pane {
                         const payload = payloadOf(drop)
                         const refused = batchDrop.refused
                         const planned = batchDrop.plan !== null
+                        const why = planned && refused ? batchDrop.plan.refusal || "" : ""
+                        const allow = planned && refused && batchDrop.plan.allow === true
                         count = 0
                         plan = null
                         if (planned) {
-                            if (!refused && panel.dropItems(payload.items))
+                            // A refusal stays said after the release (no silent failure).
+                            if (refused) {
+                                if (why.length > 0)
+                                    panel.tell(why, 0, true, [], false, allow)
+                                return
+                            }
+                            if (panel.dropItems(payload.items))
                                 drop.acceptProposedAction()
                             return
                         }
@@ -913,7 +1043,10 @@ Pane {
         const result = provider.dropOn(dropped, "batch")
         const ok = result.status === "ok" && result.added > 0
         batchAdd.lastRefused = !ok
-        batchNotice.text = result.message || result.refusal || ""
+        const kinds = result.kinds || {}
+        const calls = ok && result.calls && result.calls.length > 0 ? Array.from(result.calls) : []
+        tell(result.message || result.refusal || "", ok ? result.serial || 0 : 0, !ok, calls,
+             calls.length > 0 && (kinds.reads || 0) + (kinds.writes || 0) > 0, result.allow === true)
         if (ok)
             Qt.callLater(() => {
                 expanded.checked = true
@@ -928,7 +1061,8 @@ Pane {
         const result = batchAdd.adapter.add(paths)
         if (!result)
             return false
-        batchNotice.text = result.notice
+        tell(result.notice || "", result.serial || 0, result.refused === true, result.calls || [], batchAdd.lastMixed,
+             result.allow === true)
         if (result.clear)
             Qt.callLater(() => {
                 expanded.checked = true
@@ -936,6 +1070,59 @@ Pane {
                 items.positionViewAtEnd()
             })
         return result.clear === true
+    }
+    // What the notice says and offers: the step to undo, a refusal, the
+    // last addition's Commands and Services (Keep only the reads), whether
+    // changes off left something out (Allow changes).
+    property bool noticeRefused: false
+    property var noticeCalls: []
+    property bool noticeMixed: false
+    property bool noticeAllow: false
+    property string noticeSaid: ""
+    function tell(words, serial, refused, calls, mixed, allow) {
+        noticeSaid = words
+        noticeRefused = refused === true
+        noticeCalls = calls && calls.length > 0 ? Array.from(calls) : []
+        noticeMixed = mixed === true
+        noticeAllow = allow === true
+        batchNotice.say(words, serial || 0)
+    }
+    // "Keep only the reads": the last addition's Commands and Services out,
+    // in one step to undo.
+    function keepOnlyReads() {
+        if (noticeCalls.length === 0 || typeof provider.removeBatchItems !== "function")
+            return false
+        const result = provider.removeBatchItems(noticeCalls, "")
+        if (!result || result.status !== "ok")
+            return false
+        tell(result.removed === 1 ? qsTr("Removed 1 Command or Service; the reads stay")
+                                  : qsTr("Removed %L1 Commands and Services; the reads stay").arg(result.removed),
+             result.serial || 0, false)
+        return true
+    }
+    // Ctrl+C: the item at row in the "+" row's own form, or every item (row
+    // -1), one per line.
+    function copyItems(row) {
+        const model = provider.batchItems
+        if (!model || items.count === 0)
+            return false
+        // The provider's lines, every item's; a host's own list, the rows made.
+        const all = typeof provider.batchLines === "function" ? provider.batchLines() : null
+        const lines = []
+        const first = row < 0 ? 0 : row
+        const last = row < 0 ? items.count - 1 : row
+        for (let at = first; at <= last && at >= 0; ++at) {
+            const shown = all ? null : items.itemAtIndex(at)
+            if (all && at < all.length)
+                lines.push(all[at])
+            else if (shown)
+                lines.push(lineOf(shown.name, shown.operation, shown.line))
+        }
+        if (lines.length === 0)
+            return false
+        Clipboard.setText(lines.join("\n"))
+        tell(lines.length === 1 ? qsTr("Copied %1").arg(lines[0]) : qsTr("Copied %L1 items").arg(lines.length), 0, false)
+        return true
     }
     // An item dragged from one place to another (BA-4c): one step where the
     // provider moves to a place, else one place at a time.
@@ -1009,6 +1196,19 @@ Pane {
             enabled: !!rowMenu.detail && rowMenu.detail.switchable === true && !rowMenu.detail.busy
                      && rowMenu.detail.allowMutations === true && rowMenu.detail.operation === "read"
             onTriggered: rowMenu.detail.setOperation("write")
+        }
+        MenuSeparator {}
+        MenuItem {
+            objectName: "batchMenuCopy"
+            text: qsTr("Copy (Ctrl+C)")
+            enabled: rowMenu.row >= 0
+            onTriggered: panel.copyItems(rowMenu.row)
+        }
+        MenuItem {
+            objectName: "batchMenuCopyAll"
+            text: qsTr("Copy all items (Ctrl+Shift+C)")
+            enabled: panel.provider.batchCount > 0
+            onTriggered: panel.copyItems(-1)
         }
         MenuSeparator {}
         MenuItem {

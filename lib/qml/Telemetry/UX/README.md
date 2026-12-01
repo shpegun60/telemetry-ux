@@ -165,23 +165,45 @@ Actions retain the existing provider signatures:
   digit past the type's width is refused in words); a number's editor opens in
   hex on a row shown in hex. A provider without `watchFormat` shows its rows'
   `text` and no format controls.
-- **The "+" row (WL-4b), Dynamic.** A path typed or pasted under the last row,
-  as Live Expressions' "Add new expression". `checkWatchPath(text) ->
-  QVariantMap` says what Enter would add, in words: `{status: adds, watched,
-  missing, error or empty, message, adds, already, row}` ("Adds 21 values of
-  device.Config", "device.Config.Gainn: did you mean Gain?", "control.Execute
-  is a Command. Only Fields can be watched.", "device.Key is write only, so it
-  can't be watched."). `watchPathCandidates(text) -> QVariantList` lists what
-  may come next, at most 50 `{path, typeText, values, container, watched}`:
-  groups, a group's Fields, a struct's members, an array's elements
-  (`data.Samples[0 … 63]`), then paths whose last step holds the word typed.
-  `addWatchPaths(QStringList) -> QVariantMap` adds what each line names - a
+- **The "+" rows (WL-4b, WL-10b), Dynamic.** One row for the Watchlist's
+  "+ Add a path", the Batch's "+ Add a Field, Command or Service" and the
+  Plot's "+ Value" (`PathAddRow.qml` with the adapters `WatchAddRow.qml`,
+  `BatchAddRow.qml`, `PlotAddChip.qml`), over one C++ model, `PathCompletion`
+  (`QAbstractListModel`, a `QML_ELEMENT`): `source` (a provider that
+  implements `PathCompletionSource`), `target` (`Watchlist`, `Batch`,
+  `Plot`: the mask), `text`, `limit` (50), read-only `total`, `exact` (what
+  the text names whole), `exactKind`, `best` (the row the keys start on, only
+  while the text names nothing whole) and `browsing`. Roles: `kind` (KindIcon's
+  name), `category`, `path`, `completion` (what Tab and a click write), `next`
+  ("/", ".", "["), `typeText`, `typeScope`, `typeName`, `counts`, `access`
+  (rw, r-, -w), `note` ("watched", "1 of 6 watched", "in Batch", "on Plot"),
+  `colorIndex`, `runs`, `kindRunStart`, `spoken`. Invokables: `check(text)`
+  (the source's words with the way on: "Tab opens it", "Tab lists its
+  members", "Down picks one"), `complete(text)` (Tab: one segment) and
+  `up(text)` (Ctrl+Backspace). Browsing - empty, or the text ending at a
+  separator - lists that level: groups, then Fields (or a Field's members and
+  elements), Commands, Services, tree order; finding is the Device tree's
+  find (`TreeFilter::findIn`), the exact path first, then each kind, a name
+  that starts with the last term before one that only holds it. The row's
+  keys: Tab or Right at the end completes, else Tab leaves; Enter adds the
+  highlighted row, else what the text names (a group: everything under it in
+  the target's mask); Ctrl+Backspace up a segment; Esc closes the list, then
+  empties the field; a click away keeps the text and never adds; a pasted
+  line that names one thing, or several lines, add at once. The line under
+  the field says what Enter would do, counted by kind, before Enter; a
+  refusal with the error glyph and words. `checkWatchPath(text) ->
+  QVariantMap` is the Watchlist's words: `{status: adds, watched, missing,
+  error or empty, message (= words), adds, already, row}` ("Enter adds 3
+  values from measure", "Enter adds 6 values of device/Config",
+  "control/Reset is a Command: the Watchlist takes Fields. Add it to the
+  Batch.", "Not on this device · Enter keeps it as a row"; `deviceName`, which
+  a host sets, replaces "this device"). `addWatchPaths(QStringList) ->
+  QVariantMap` adds what each line names - a group for every value under it, a
   path, a struct or array for all its values, or a line copied from the
   Watchlist (`path = value`, `path<Tab>value`) - as one step of the
   provider's `history` (see Undo and Redo): `{status, added, already, missing:
-  [paths], refused: [{path, reason}], serial}`. The panel shows the row (`WatchAddRow.qml`) where a provider has
-  all three; Insert, or Down from the last row, edits it; Tab completes the
-  common prefix; several pasted lines are added at once.
+  [paths], refused: [{path, reason}], from (a group's name), serial}`. Insert,
+  or Down from the last row, edits it.
 - `removeWatchRows(QVariantList of rows) -> QVariantMap` (both providers)
   stops watching several rows as one step; the panel uses it for a node's ×
   and Delete. `{status: ok, invalid or refused, changed, serial}`. Without it

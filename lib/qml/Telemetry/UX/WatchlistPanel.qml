@@ -389,10 +389,9 @@ Pane {
     // without them, by "Watch the selected Field".
     readonly property bool treeBoxes: typeof provider.watchState === "function" &&
                                       typeof provider.setWatchMany === "function"
-    // The "+" row, where a provider resolves typed paths (WL-4b).
-    readonly property bool addAvailable: typeof provider.addWatchPaths === "function" &&
-                                         typeof provider.watchPathCandidates === "function" &&
-                                         typeof provider.checkWatchPath === "function"
+    // The "+" row, where a provider adds typed paths (WL-4b); what it lists
+    // and says is PathCompletion's (WL-10b).
+    readonly property bool addAvailable: typeof provider.addWatchPaths === "function"
 
     // The rows as shown, from the provider: one per value with its whole
     // path, or grouped by path - group, Field, member - folding as the Device
@@ -3322,9 +3321,17 @@ Pane {
             let payload = null
             try { payload = JSON.parse(drop.getDataAsString("application/x-telemetry-paths")) } catch (e) {}
             const refused = watchDrop.refused
+            const why = refused ? watchDrop.words : ""
             count = 0
             plan = null
-            if (!refused && panel.dropPaths(payload))
+            // A refusal stays said after the release, on the notice line
+            // (no silent failure).
+            if (refused) {
+                if (why.length > 0)
+                    panel.say(why, 0)
+                return
+            }
+            if (panel.dropPaths(payload))
                 drop.acceptProposedAction()
         }
         Rectangle {
