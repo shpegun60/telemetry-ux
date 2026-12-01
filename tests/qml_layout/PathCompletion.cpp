@@ -43,9 +43,11 @@
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlEngine>
+#include <QtQml/QQmlExpression>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
+#include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 #include <algorithm>
 #include <array>
@@ -185,6 +187,16 @@ bool shown(QQuickItem* root, const QString& name)
 QPoint centre(QQuickItem* item)
 {
 	return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+}
+// A QML expression in an item's own scope: its attached properties, the
+// module's singletons ("Motion.reduced = true").
+QVariant eval(QObject* scope, const QString& expression)
+{
+	QQmlExpression e(qmlContext(scope), scope, expression);
+	const auto value = e.evaluate();
+	if (e.hasError())
+		throw std::runtime_error(e.error().toString().toStdString());
+	return value;
 }
 QString text(QQuickItem* item)
 {
@@ -769,9 +781,21 @@ ApplicationWindow {
 		const auto batchAt = centre(listColumn);
 		std::unique_ptr<QMimeData> mixed(payload({item("group", "control")}));
 		enter(window, batchAt, mixed.get());
-		SAME(text(need(batchPanel, QStringLiteral("batchDropText"))),
-		     QStringLiteral("Drop to add 5 items as items 1-5: 3 reads · 1 Command · 1 Service"));
+		// DD-1: the "+" row is the landing slot - where and how many by kind,
+		// the parts that act with their glyphs; the whole sentence its detail.
+		{
+			auto* landing = need(batchPanel, QStringLiteral("batchAddLanding"));
+			SAME(text(need(landing, QStringLiteral("batchAddLandingText"))), QStringLiteral("items 1-5: 3 reads"));
+			QList<QQuickItem*> acts;
+			collect(landing, QStringLiteral("batchAddLandingActs"), acts);
+			CHECK(acts.size() == 2 && text(acts[0]) == QStringLiteral("1 Command") && text(acts[1]) == QStringLiteral("1 Service"));
+			SAME(need(batchPanel, QStringLiteral("batchAddRow"))->property("landingDetail").toString(),
+			     QStringLiteral("Drop to add 5 items as items 1-5: 3 reads · 1 Command · 1 Service"));
+			CHECK(!shown(batchPanel, QStringLiteral("batchDropText")) && shown(batchPanel, QStringLiteral("batchDropFrame")));
+			shot(batchPanel, QStringLiteral("batch-landing-slot"));
+		}
 		drop(window, batchAt, mixed.get());
+		CHECK(!shown(batchPanel, QStringLiteral("batchDropFrame")));
 		CHECK(provider->batchCount() == 5);
 		SAME(notice->property("message").toString(), QStringLiteral("Added 5 items from control: 3 reads · 1 Command · 1 Service"));
 		CHECK(shown(batchPanel, QStringLiteral("batchKeepReads")) && shown(batchPanel, QStringLiteral("undoNoticeLink")));
@@ -793,6 +817,182 @@ ApplicationWindow {
 		SAME(notice->property("message").toString(), QStringLiteral("Changes are off. Allow changes to add a Command or a Service."));
 		CHECK(shown(batchPanel, QStringLiteral("batchAddNoticeGlyph")) && shown(batchPanel, QStringLiteral("batchAllowChanges")));
 		provider->setAllowMutations(true);
+
+		// ---- BA-5: a Batch longer than one transfer ----
+		// The demo admits 32 items, 4,096 request bytes and a 64 KiB reply in
+		// one transfer; nothing is executed here (the client's check runs one).
+		{
+			// One paste reads a Field once; a recipe may read it again, item by item.
+			const auto addPairs = [&](int pairs) {
+				int added = 0;
+				for (int at = 0; at < pairs; ++at)
+					added += provider->addBatchPaths({QStringLiteral("device/Setpoint"), QStringLiteral("measure/Voltage")})
+					             .value(QStringLiteral("added")).toInt();
+				return added;
+			};
+			CHECK(addPairs(35) == 70 && provider->batchCount() == 70);
+			auto* toggle = need(batchPanel, QStringLiteral("batchToggle"));
+			toggle->setProperty("checked", true);
+			settle(10);
+			SAME(toggle->property("countText").toString(), QStringLiteral("70 items · 3 transfers"));
+			const auto transfers = provider->batchTransfers();
+			CHECK(transfers.size() == 3);
+			const auto second = transfers.value(1).toMap();
+			CHECK(second.value(QStringLiteral("first")).toInt() == 33 && second.value(QStringLiteral("last")).toInt() == 64 &&
+			      second.value(QStringLiteral("state")).toString() == QStringLiteral("draft"));
+			SAME(second.value(QStringLiteral("why")).toString(),
+			     QStringLiteral("Transfer 2 ends at item 64: the device takes 32 items in one transfer."));
+			SAME(provider->batchStatus(),
+			     QStringLiteral("Not executed yet · values from different transfers are read at different moments"));
+			SAME(batchPanel->property("executeTip").toString(),
+			     QStringLiteral("Sends 70 items in 3 transfers, in order. This cannot be undone."));
+			SAME(batchPanel->property("limitsWords").toString(),
+			     QStringLiteral("This device takes up to 32 items, 4,096 request bytes and 65,535 reply bytes in one "
+			                    "transfer. The Batch holds 1,024 items at most."));
+			// Each transfer opens with its header, the first too: its items and its state.
+			QList<QQuickItem*> headers;
+			collect(batchPanel, QStringLiteral("batchTransferHeader"), headers);
+			CHECK(!headers.isEmpty());
+			SAME(text(need(headers.first(), QStringLiteral("batchTransferTitle"))), QStringLiteral("Transfer 1 of 3 · items 1-32"));
+			SAME(text(need(headers.first(), QStringLiteral("batchTransferState"))), QString(QChar(0x2013)));
+			CHECK(eval(headers.first(), QStringLiteral("Accessible.role === Accessible.Heading")).toBool());
+			// An item says its transfer.
+			QList<QQuickItem*> rows;
+			collect(batchPanel, QStringLiteral("batchRow"), rows);
+			CHECK(!rows.isEmpty());
+			SAME(eval(rows.first(), QStringLiteral("Accessible.name")).toString(),
+			     QStringLiteral("Item 1, transfer 1 of 3, Read device/Setpoint, not run yet"));
+			shot(batchPanel, QStringLiteral("batch-70-transfers"));
+			// The second transfer's header in view.
+			auto* list = need(batchPanel, QStringLiteral("batchList"));
+			list->setProperty("contentY", 28.0 * 22); // rows 29-32, then transfer 2s header
+			settle(6);
+			shot(batchPanel, QStringLiteral("batch-70-transfers-boundary"));
+			list->setProperty("contentY", 0);
+			// The Batch holds 1,024 items at most, refused in words beyond.
+			toggle->setProperty("checked", false);
+			CHECK(addPairs(477) == 954);
+			toggle->setProperty("checked", true);
+			CHECK(provider->batchCount() == 1024);
+			const auto past = provider->checkBatchPath(QStringLiteral("measure/Current"));
+			CHECK(past.value(QStringLiteral("status")).toString() == QStringLiteral("full"));
+			SAME(past.value(QStringLiteral("message")).toString(), QStringLiteral("The Batch holds 1,024 items at most. Remove one first."));
+			SAME(toggle->property("countText").toString(), QStringLiteral("1,024 items · 32 transfers"));
+			CHECK(provider->clearBatch() && provider->batchCount() == 0);
+			settle();
+			SAME(toggle->property("countText").toString(), QStringLiteral("0 items"));
+		}
+
+		// ---- Part A's leftover: Ctrl+B from the tree offers "Keep only the reads" ----
+		{
+			QVariant done;
+			CHECK(QMetaObject::invokeMethod(treePanel, "dropOnTarget", Q_RETURN_ARG(QVariant, done),
+			                                Q_ARG(QVariant, QVariantList{item("group", "control")}), Q_ARG(QVariant, QStringLiteral("batch"))));
+			settle();
+			CHECK(provider->batchCount() == 5 && shown(treePanel, QStringLiteral("treeKeepReads")));
+			CHECK(QMetaObject::invokeMethod(treePanel, "keepOnlyReads", Q_RETURN_ARG(QVariant, done)) && done.toBool());
+			settle();
+			CHECK(provider->batchCount() == 3 && !shown(treePanel, QStringLiteral("treeKeepReads")));
+			SAME(need(treePanel, QStringLiteral("endpointWatchSelectionStatus"))->property("message").toString(),
+			     QStringLiteral("Removed 2 Commands and Services from the Batch; the reads stay"));
+			CHECK(history.undo() && provider->batchCount() == 5);
+			CHECK(provider->clearBatch());
+		}
+
+		// ---- DD-1: motion that explains, and none with reduced motion ----
+		{
+			auto* batchRow = need(batchPanel, QStringLiteral("batchAddRow"));
+			auto* enterAnimation = batchRow->findChild<QObject*>(QStringLiteral("batchAddLandingEnter"));
+			CHECK(enterAnimation);
+			// The badge's picture, for the ghost a refusal draws.
+			auto* badge = treePanel->findChild<QQuickItem*>(QStringLiteral("dragBadge"));
+			CHECK(badge);
+			QMetaObject::invokeMethod(badge, "make", Q_ARG(QVariant, QStringLiteral("group")), Q_ARG(QVariant, QStringLiteral("actions")),
+			                          Q_ARG(QVariant, QStringLiteral("2 Commands")));
+			CHECK(waitFor([&] { return !badge->property("image").toUrl().isEmpty(); }));
+			const auto badged = [&](const QVariantList& items) {
+				auto* data = payload(items);
+				auto object = QJsonDocument::fromJson(data->data(QStringLiteral("application/x-telemetry-paths"))).object();
+				object.insert(QStringLiteral("badge"), QJsonObject{{QStringLiteral("url"), badge->property("image").toUrl().toString()},
+				                                                   {QStringLiteral("width"), badge->width()},
+				                                                   {QStringLiteral("height"), badge->height()}});
+				data->setData(QStringLiteral("application/x-telemetry-paths"), QJsonDocument(object).toJson(QJsonDocument::Compact));
+				return data;
+			};
+			// The source row of a drag: the tree's "actions" row.
+			const auto sourceRow = [&]() -> QQuickItem* {
+				QList<QQuickItem*> rows;
+				collect(treePanel, QStringLiteral("endpointRow"), rows);
+				for (auto* row : rows)
+					if (row->property("pathText").toString() == QStringLiteral("actions"))
+						return row;
+				return nullptr;
+			};
+			const auto ghosts = [&] { return eval(batchPanel, QStringLiteral("DropGhost.made")).toInt(); };
+			for (const bool reduced : {false, true}) {
+				eval(batchPanel, reduced ? QStringLiteral("Motion.reduced = true") : QStringLiteral("Motion.reduced = false"));
+				settle();
+				CHECK(batchPanel->property("reducedMotion").toBool() == reduced &&
+				      batchRow->property("reducedMotion").toBool() == reduced);
+				// Hover enters: the slot rises in, or appears at once.
+				QSignalSpy entering(enterAnimation, SIGNAL(runningChanged(bool)));
+				std::unique_ptr<QMimeData> reads(payload({item("group", "measure")}));
+				enter(window, batchAt, reads.get());
+				CHECK(shown(batchPanel, QStringLiteral("batchAddLanding")));
+				CHECK(reduced ? entering.isEmpty() : !entering.isEmpty());
+				SAME(text(need(batchPanel, QStringLiteral("batchAddLandingText"))), QStringLiteral("items 1-3: 3 reads"));
+				if (!reduced)
+					shot(batchPanel, QStringLiteral("batch-landing-reads"));
+				// Accepted: the new rows settle in as one block.
+				const int settledBefore = batchPanel->property("settleStarts").toInt();
+				CHECK(drop(window, batchAt, reads.get()));
+				settle();
+				CHECK(provider->batchCount() == 3);
+				const int settled = batchPanel->property("settleStarts").toInt() - settledBefore;
+				CHECK(reduced ? settled == 0 : settled == 3);
+				CHECK(!batchRow->property("landing").toBool());
+				// The source rows carried: their fill lifts in, at once with reduced motion.
+				QVariant done;
+				CHECK(QMetaObject::invokeMethod(treePanel, "liftCarried", Q_RETURN_ARG(QVariant, done),
+				                                Q_ARG(QVariant, QVariantList{QStringLiteral("actions")})));
+				auto* source = sourceRow();
+				CHECK(source && source->property("carried").toBool());
+				CHECK(source->property("carryMoving").toBool() == !reduced);
+				if (reduced)
+					CHECK(need(source, QStringLiteral("endpointRowCarried"))->opacity() == 1.0);
+				// Refused in this window: the source draws the ghost back to the row,
+				// then the fill fades; with reduced motion no ghost, the words say it.
+				provider->setAllowMutations(false);
+				std::unique_ptr<QMimeData> calls(badged({item("group", "actions")}));
+				const int before = ghosts();
+				enter(window, batchAt, calls.get());
+				CHECK(shown(batchPanel, QStringLiteral("batchAddLandingGlyph")));
+				SAME(text(need(batchPanel, QStringLiteral("batchAddLandingText"))),
+				     QStringLiteral("Changes are off. Allow changes to add a Command or a Service."));
+				if (!reduced)
+					shot(batchPanel, QStringLiteral("batch-landing-refused"));
+				CHECK(!drop(window, batchAt, calls.get()));
+				CHECK(ghosts() == before); // the target leaves the return to the source
+				SAME(notice->property("message").toString(), QStringLiteral("Changes are off. Allow changes to add a Command or a Service."));
+				CHECK(QMetaObject::invokeMethod(treePanel, "dragEnded", Q_RETURN_ARG(QVariant, done),
+				                                Q_ARG(QVariant, QVariant::fromValue(static_cast<QObject*>(source))),
+				                                Q_ARG(QVariant, 0)));
+				CHECK(ghosts() == before + (reduced ? 0 : 1));
+				CHECK(waitFor([&] { return !source->property("carried").toBool(); }, 1500));
+				// Refused from another window: the ghost shrinks where it was released.
+				eval(batchPanel, QStringLiteral("Motion.dragWindow = null"));
+				std::unique_ptr<QMimeData> elsewhere(badged({item("group", "actions")}));
+				enter(window, batchAt, elsewhere.get());
+				CHECK(!drop(window, batchAt, elsewhere.get()));
+				CHECK(ghosts() == before + (reduced ? 0 : 2));
+				provider->setAllowMutations(true);
+				CHECK(provider->clearBatch());
+				settle(12);
+			}
+			// Back to the system's setting.
+			eval(batchPanel, QStringLiteral("Motion.reduced = undefined"));
+			CHECK(!eval(batchPanel, QStringLiteral("Motion.overridden")).toBool());
+		}
 		// The Watchlist: a Command refused, said after the release.
 		show(0, 1200);
 		const auto watchAt = centre(need(watchPanel, QStringLiteral("watchlistView")));

@@ -1966,6 +1966,21 @@ Pane {
             // created until the engine closed. The client's emulated-device
             // check failed 21 runs in 60 that way.
             cacheBuffer: 0
+            // Rows a drop or the "+" row adds settle in as one block (DD-1):
+            // up 4 px and in, on the render thread; at once with reduced motion.
+            add: Transition {
+                objectName: "watchlistSettle"
+                enabled: !panel.reducedMotion
+                ParallelAnimation {
+                    OpacityAnimator { from: 0; to: 1; duration: Motion.settle; easing.type: Easing.OutCubic }
+                    YAnimator {
+                        from: ViewTransition.destination.y + 4
+                        to: ViewTransition.destination.y
+                        duration: Motion.settle
+                        easing.type: Easing.OutCubic
+                    }
+                }
+            }
             model: !panel.open ? null : panel.rows ? panel.rows : panel.provider.watchlist
             // The keyboard: arrows move the current row, Delete removes it,
             // F2 or Enter writes a writable one.
@@ -3106,6 +3121,13 @@ Pane {
             Layout.minimumHeight: implicitHeight
             Layout.preferredHeight: implicitHeight
             provider: panel.provider
+            reducedMotion: panel.reducedMotion
+            // The landing slot while a drag hovers the Watchlist (DD-1).
+            landing: watchDrop.containsDrag && (watchDrop.plan !== null || watchDrop.count > 0)
+            landingWhere: watchDrop.landingWhere
+            landingParts: watchDrop.landingParts
+            landingRefusal: watchDrop.refused ? watchDrop.words : ""
+            landingDetail: watchDrop.words
             onAdded: (notice, undoable, serial) => {
                 panel.say(notice, serial)
                 // The last value added, its parents opened, in view.
@@ -3298,6 +3320,31 @@ Pane {
         readonly property bool refused: !!plan && (plan.status === "refused" || plan.status === "empty")
         readonly property string words: plan ? (refused ? plan.refusal : plan.words)
             : count === 1 ? qsTr("Drop to add to the Watchlist") : qsTr("Drop to add %L1 to the Watchlist").arg(count)
+        // The "+" row's landing slot (DD-1): where - at the end, or under
+        // the group in the Tree view - and how many.
+        readonly property string landingWhere: {
+            if (refused || (plan && plan.status === "held"))
+                return ""
+            const from = plan && typeof plan.from === "string" ? plan.from : ""
+            return panel.treeView && from.length > 0 ? qsTr("under %1").arg(from) : qsTr("at the end")
+        }
+        readonly property var landingParts: {
+            if (refused)
+                return []
+            if (plan && plan.status === "held")
+                return [{ text: plan.words || "", kind: "" }]
+            // The values new to the Watchlist; those watched already are said apart.
+            const values = plan ? (typeof plan.joins === "number" ? plan.joins : plan.count || 0) : count
+            const from = plan && typeof plan.from === "string" && !panel.treeView ? plan.from : ""
+            const parts = []
+            const valueWords = values === 1 ? qsTr("1 value") : qsTr("%L1 values").arg(values)
+            parts.push({ text: from.length > 0 ? qsTr("%1 from %2").arg(valueWords).arg(from) : valueWords, kind: "" })
+            if (plan && plan.already > 0)
+                parts.push({ text: qsTr("%L1 already watched").arg(plan.already), kind: "" })
+            if (plan && typeof plan.leftOut === "string" && plan.leftOut.length > 0)
+                parts.push({ text: qsTr("%1 left out").arg(plan.leftOut), kind: "" })
+            return parts
+        }
         onEntered: (drag) => {
             let payload = null
             try { payload = JSON.parse(drag.getDataAsString("application/x-telemetry-paths")) } catch (e) {}
@@ -3329,6 +3376,8 @@ Pane {
             if (refused) {
                 if (why.length > 0)
                     panel.say(why, 0)
+                // The badge's ghost returns to its source (DD-1).
+                DropGhost.refused(watchDrop, watchDrop.Window.window, drop.x, drop.y, payload, panel.reducedMotion)
                 return
             }
             if (panel.dropPaths(payload))
@@ -3341,7 +3390,10 @@ Pane {
             color: "transparent"
             border.width: 2
             border.color: watchDrop.refused ? Theme.error : Theme.focusRing
+            // Its words stand in the "+" row's landing slot (DD-1); without
+            // the row they stay centred here.
             Row {
+                visible: !addRow.visible
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: Type.padding

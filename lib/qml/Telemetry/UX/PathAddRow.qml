@@ -75,6 +75,8 @@ FocusScope {
     readonly property bool landingRefused: landingRefusal.length > 0
     // Shown while landing, and while it fades after.
     readonly property bool landingShown: landing || slotLeave.running
+    // The slot's content is moving (for checks: never with reduced motion).
+    readonly property bool landingMoving: slotEnter.running || slotLeave.running
     onLandingChanged: {
         if (landing) {
             slotLeave.stop()
@@ -562,11 +564,13 @@ FocusScope {
                 }
                 ParallelAnimation {
                     id: slotEnter
+                    objectName: addRow.namePrefix + "LandingEnter"
                     YAnimator { target: slot; from: 4; to: 0; duration: Motion.enter; easing.type: Easing.OutCubic }
                     OpacityAnimator { target: slot; from: 0; to: 1; duration: Motion.enter; easing.type: Easing.OutCubic }
                 }
                 OpacityAnimator {
                     id: slotLeave
+                    objectName: addRow.namePrefix + "LandingLeave"
                     target: slot
                     to: 0
                     duration: Motion.leave

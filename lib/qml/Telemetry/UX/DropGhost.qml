@@ -11,6 +11,8 @@ import QtQuick
 
 QtObject {
     id: ghosts
+    // How many ghosts were drawn (for checks: none with reduced motion).
+    property int made: 0
     readonly property Component ghost: Component {
         Image {
             id: shown
@@ -58,8 +60,10 @@ QtObject {
         if (!root || !badge)
             return null
         const made = ghost.createObject(root, { source: badge.url, x: x, y: y, width: badge.width, height: badge.height })
-        if (made)
+        if (made) {
+            ++ghosts.made
             made.vanishNow()
+        }
         return made
     }
     // The ghost travelling from (fromX, fromY) to (toX, toY) in root; done() after.
@@ -71,9 +75,10 @@ QtObject {
         }
         const made = ghost.createObject(root, { source: badge.url, x: fromX, y: fromY, width: badge.width,
                                                 height: badge.height, toX: toX, toY: toY, done: done })
-        if (made)
+        if (made) {
+            ++ghosts.made
             made.travelNow()
-        else if (typeof done === "function")
+        } else if (typeof done === "function")
             done()
         return made
     }

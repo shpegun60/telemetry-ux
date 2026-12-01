@@ -197,30 +197,48 @@ FocusScope {
     // picked at any depth; from the Watchlist the values are its rows. All
     // or nothing: more values than free curves refuse the drop and leave
     // the Watchlist untouched.
+    // count: the new curves a drop it takes would draw (DD-1's landing chips).
     function dropPlan(payload) {
         if (payload && payload.from === "device" && Array.isArray(payload.items) && provider
             && typeof provider.dropPlan === "function") {
             const plan = provider.dropPlan(payload.items, "plot")
             const refused = plan.status !== "ok"
-            return { refused: refused, words: refused ? plan.refusal : plan.words }
+            return { refused: refused, words: refused ? plan.refusal : plan.words, count: refused ? 0 : plan.count || 0 }
         }
         const paths = payload && payload.paths ? Array.from(payload.paths) : []
         if (!traces || paths.length === 0)
-            return { refused: true, words: "" }
+            return { refused: true, words: "", count: 0 }
         if (payload.from === "device")
-            return { refused: false, words: dropWords(payload) }
+            return { refused: false, words: dropWords(payload), count: paths.length }
         const fresh = paths.filter(path => !traces.isPlotted(path))
         const room = traceLimit - plotted.length
         if (fresh.length === 0)
-            return { refused: true, words: paths.length === 1 ? qsTr("%1 is on the Plot already.").arg(paths[0])
-                                                              : qsTr("These %L1 values are on the Plot already.").arg(paths.length) }
+            return { refused: true, count: 0, words: paths.length === 1 ? qsTr("%1 is on the Plot already.").arg(paths[0])
+                                                                        : qsTr("These %L1 values are on the Plot already.").arg(paths.length) }
         if (fresh.length > room)
-            return { refused: true, words: qsTr("Can't plot %L1 values: this Plot has %L2 free curves of its %L3.")
-                                               .arg(fresh.length).arg(room).arg(traceLimit) }
-        return { refused: false, words: dropWords(payload) }
+            return { refused: true, count: 0, words: qsTr("Can't plot %L1 values: this Plot has %L2 free curves of its %L3.")
+                                                         .arg(fresh.length).arg(room).arg(traceLimit) }
+        return { refused: false, words: dropWords(payload), count: fresh.length }
+    }
+    // The colours the next count curves take: the free palette places, in order.
+    function nextColors(count) {
+        const used = {}
+        if (traces)
+            for (const path of plotted)
+                used[traces.colorIndex(path)] = true
+        const out = []
+        for (let place = 0; place < curveColors.length && out.length < count; ++place)
+            if (!used[place])
+                out.push(curveColors[place])
+        return out
     }
     readonly property int traceLimit: 16
+    // The chips a drop is about to add settle in (DD-1): from the count now on, for a moment.
+    property int settleFrom: 1 << 30
+    property double settleUntil: 0
     function dropPaths(payload) {
+        settleFrom = plotted.length
+        settleUntil = Date.now() + 600
         // Rows picked in the Device tree: the provider plots them, with
         // their values joining the Watchlist, as one step.
         if (payload && payload.from === "device" && Array.isArray(payload.items) && provider
@@ -301,6 +319,8 @@ FocusScope {
     property alias following: view.following
     property alias spanSeconds: view.spanSeconds
     readonly property var plotted: traces ? traces.plotted : []
+    // Nothing moves (DD-1): Windows' "Animation effects", or the host's choice.
+    property bool reducedMotion: Motion.reduced
     readonly property alias view: view
     // The chips read their values four times a second, however fast the
     // readings come.
@@ -1195,6 +1215,11 @@ FocusScope {
                             required property string modelData
                             required property int index
                             objectName: "plotChip"
+                            // A drop's new curves come in as one block (DD-1); the
+                            // legend's flow places them, so only their opacity moves.
+                            Component.onCompleted: if (!plot.reducedMotion && index >= plot.settleFrom && Date.now() < plot.settleUntil)
+                                chipSettle.start()
+                            OpacityAnimator { id: chipSettle; target: chip; from: 0; to: 1; duration: Motion.settle; easing.type: Easing.OutCubic }
                             readonly property string path: modelData
                             readonly property color curve: {
                                 plot.traces ? plot.traces.appearanceRevision : 0
@@ -1398,6 +1423,10 @@ FocusScope {
                         visible: plot.adds
                         plot: plot
                         provider: plot.provider
+                        reducedMotion: plot.reducedMotion
+                        // Where a drop's curves land (DD-1): their colours, then "+9".
+                        landingCount: plotDrop.containsDrag ? plotDrop.count : 0
+                        landingColors: plotDrop.containsDrag && plotDrop.count > 0 ? plot.nextColors(Math.min(3, plotDrop.count)) : []
                         available: legend.width
                         // Opened below rows the legend scrolls past: brought into view.
                         onOpenChanged: if (open) Qt.callLater(() => {
@@ -2307,6 +2336,9 @@ FocusScope {
         property string words: ""
         // A drop the Plot cannot take is explained on the frame, then refused.
         property bool refused: false
+        // The new curves a drop it takes would draw: the "+ Value" chip's
+        // landing chips (DD-1).
+        property int count: 0
         onEntered: (drag) => {
             let payload = null
             try { payload = JSON.parse(drag.getDataAsString("application/x-telemetry-paths")) } catch (e) {}
@@ -2318,8 +2350,9 @@ FocusScope {
             const plan = plot.dropPlan(payload)
             refused = plan.refused
             words = plan.words
+            count = plan.refused ? 0 : plan.count || 0
         }
-        onExited: { words = ""; refused = false }
+        onExited: { words = ""; refused = false; count = 0 }
         onDropped: (drop) => {
             let payload = null
             try { payload = JSON.parse(drop.getDataAsString("application/x-telemetry-paths")) } catch (e) {}
@@ -2327,11 +2360,13 @@ FocusScope {
             const why = words
             words = ""
             refused = false
+            count = 0
             // A refusal stays said after the release, on the notice line
-            // (no silent failure).
+            // (no silent failure); the badge's ghost returns (DD-1).
             if (wasRefused) {
                 if (why.length > 0)
                     plot.tell(why, "refusal")
+                DropGhost.refused(plotDrop, plotDrop.Window.window, drop.x, drop.y, payload, plot.reducedMotion)
                 return
             }
             if (plot.dropPaths(payload))

@@ -603,6 +603,8 @@ Pane {
                             readonly property bool notRun: outcome === "–"
                             // A stop left it unsent (BA-5): muted and italic, never a failure.
                             readonly property bool notSent: model.notSent === true
+                            // Settling in after a drop (for checks: never with reduced motion).
+                            readonly property bool settling: settleIn.running
                             // Its transfer, while there are two or more (BA-5).
                             readonly property var transfer: {
                                 void panel.providerRevision
@@ -621,8 +623,10 @@ Pane {
                             // block (DD-1), the slot back to "+"; nothing moves with
                             // reduced motion.
                             Component.onCompleted: {
-                                if (!panel.reducedMotion && item.index >= panel.settleFrom && Date.now() < panel.settleUntil)
+                                if (!panel.reducedMotion && item.index >= panel.settleFrom && Date.now() < panel.settleUntil) {
+                                    ++panel.settleStarts
                                     settleIn.start()
+                                }
                             }
                             ParallelAnimation {
                                 id: settleIn
@@ -1233,6 +1237,8 @@ Pane {
     // made from the count now on, for a moment.
     property int settleFrom: 1 << 30
     property double settleUntil: 0
+    // How many rows have settled in so far (for checks).
+    property int settleStarts: 0
     function armSettle() {
         settleFrom = provider.batchCount || 0
         settleUntil = Date.now() + 600
