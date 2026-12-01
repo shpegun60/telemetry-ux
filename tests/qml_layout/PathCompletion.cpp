@@ -850,17 +850,26 @@ ApplicationWindow {
 			     QStringLiteral("This device takes up to 32 items, 4,096 request bytes and 65,535 reply bytes in one "
 			                    "transfer. The Batch holds 1,024 items at most."));
 			// Each transfer opens with its header, the first too: its items and its state.
+			// The list makes its section items in no set order: found by their section.
 			QList<QQuickItem*> headers;
 			collect(batchPanel, QStringLiteral("batchTransferHeader"), headers);
-			CHECK(!headers.isEmpty());
-			SAME(text(need(headers.first(), QStringLiteral("batchTransferTitle"))), QStringLiteral("Transfer 1 of 3 · items 1-32"));
-			SAME(text(need(headers.first(), QStringLiteral("batchTransferState"))), QString(QChar(0x2013)));
-			CHECK(eval(headers.first(), QStringLiteral("Accessible.role === Accessible.Heading")).toBool());
+			QQuickItem* first = nullptr;
+			for (auto* header : headers)
+				if (header->property("section").toString() == QStringLiteral("1"))
+					first = header;
+			CHECK(first);
+			SAME(text(need(first, QStringLiteral("batchTransferTitle"))), QStringLiteral("Transfer 1 of 3 · items 1-32"));
+			SAME(text(need(first, QStringLiteral("batchTransferState"))), QString(QChar(0x2013)));
+			CHECK(eval(first, QStringLiteral("Accessible.role === Accessible.Heading")).toBool());
 			// An item says its transfer.
 			QList<QQuickItem*> rows;
 			collect(batchPanel, QStringLiteral("batchRow"), rows);
-			CHECK(!rows.isEmpty());
-			SAME(eval(rows.first(), QStringLiteral("Accessible.name")).toString(),
+			QQuickItem* itemOne = nullptr;
+			for (auto* row : rows)
+				if (row->property("index").toInt() == 0)
+					itemOne = row;
+			CHECK(itemOne);
+			SAME(eval(itemOne, QStringLiteral("Accessible.name")).toString(),
 			     QStringLiteral("Item 1, transfer 1 of 3, Read device/Setpoint, not run yet"));
 			shot(batchPanel, QStringLiteral("batch-70-transfers"));
 			// The second transfer's header in view.
