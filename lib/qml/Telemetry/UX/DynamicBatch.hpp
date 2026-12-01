@@ -140,6 +140,10 @@ public:
 	// The most items this device takes in one Batch (at most 32); 0 when it has no Batch.
 	[[nodiscard]] int itemLimit() const;
 	bool remove(int row);
+	// The items with these uids out as one step, in words ("Remove 3
+	// Commands and 1 Service from the Batch": a mixed drop's "Keep only the
+	// reads", DD-2). false when none is held.
+	bool removeMany(const QList<quint64>& uids, const QString& words);
 	bool move(int row, int delta);
 	// The item at row to place to, the others closing up (a drag, BA-4c): one
 	// step, merged with the item's other moves as move() is.
@@ -183,7 +187,9 @@ public:
 	int count() const;
 	int selection() const;
 	// The status line, never empty (Details layout §8): "Add Fields,
-	// Commands and Services; …" for an empty Batch, "Not executed yet",
+	// Commands and Services; …" for an empty Batch, "Not executed yet" -
+	// naming what acts until a run, "Not executed yet · 29 items · runs 4
+	// Commands · calls 1 Service" (DD-2) -
 	// "Sending 3 items in one request…", "Executed 14:02:11 · 3 of 3 done",
 	// "Executed 14:02:11 · 2 of 3 done · item 3 refused its arguments", or
 	// why a run failed as a whole, in words (BA-4c).

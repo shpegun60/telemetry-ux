@@ -189,22 +189,37 @@ std::optional<TreeFilter::Run> TreeFilter::textHit(const QModelIndex& source) co
 	}
 	// Several: the last in the row's own name, the others in order, with
 	// gaps, in the segments of the path above it.
-	const auto& last = segments_.last();
-	const auto at = name.indexOf(last, 0, Qt::CaseInsensitive);
-	if (at < 0)
-		return std::nullopt;
 	auto path = pathSegments(source);
 	if (!path.isEmpty())
-		path.removeLast();
+		path.last() = name;
+	const auto at = findIn(segments_, path);
+	if (at < 0)
+		return std::nullopt;
+	return Run{false, at, segments_.last().size()};
+}
+
+QStringList TreeFilter::findSegments(const QString& text)
+{
+	return segmentsOf(text);
+}
+
+qsizetype TreeFilter::findIn(const QStringList& query, const QStringList& pathSegments)
+{
+	if (query.isEmpty() || pathSegments.isEmpty())
+		return -1;
+	const auto at = pathSegments.last().indexOf(query.last(), 0, Qt::CaseInsensitive);
+	if (at < 0)
+		return -1;
 	qsizetype k = 0;
-	for (qsizetype s = 0; s + 1 < segments_.size(); ++s) {
-		while (k < path.size() && !path.at(k).contains(segments_.at(s), Qt::CaseInsensitive))
+	const auto above = pathSegments.size() - 1;
+	for (qsizetype s = 0; s + 1 < query.size(); ++s) {
+		while (k < above && !pathSegments.at(k).contains(query.at(s), Qt::CaseInsensitive))
 			++k;
-		if (k == path.size())
-			return std::nullopt;
+		if (k == above)
+			return -1;
 		++k;
 	}
-	return Run{false, at, last.size()};
+	return at;
 }
 
 bool TreeFilter::hit(const QModelIndex& source) const

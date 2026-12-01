@@ -6,6 +6,7 @@
  */
 #include "TcpDemoServer.hpp"
 #include "DemoPeer.hpp"
+#include <integration/tcp/EncodedProfile.hpp>
 #include <integration/tcp/Server.hpp>
 #include <resource/BytesFile.hpp>
 #include <resource/FileSystem.hpp>
@@ -61,6 +62,7 @@ struct TcpDemoServer::Impl {
 		std::string path;
 		resource::FileSystem<2> files;
 		std::array<std::byte, 65568> rx{}, tx{};
+		std::optional<tcp::EncodedProfile> profile;
 		std::unique_ptr<tcp::Server> server;
 		QByteArray pending, requestPrefix, reply;
 		qsizetype replyOffset = 0;
@@ -68,14 +70,19 @@ struct TcpDemoServer::Impl {
 		bool closeAfterReply = false;
 
 		Connection(QByteArray bytes, const QString& name, qsizetype chunk, bool writable,
-		           bool rejectWrites)
+		           bool rejectWrites, quint64 batchFingerprint = 0)
 		    : peer(writable), decoy{QByteArrayLiteral("Telemetry demo version 1"), 256},
 		      descriptor{std::move(bytes), chunk}, path(name.toUtf8().toStdString()),
 		      files(resource::filesystem(resource::file("/device/version.bin", decoy),
 		                                 resource::file(std::string_view{path}, descriptor)))
 		{
 			peer.setRejectWrites(rejectWrites);
-			server = peer.makeTcpServer(files.view(), rx, tx);
+			if (batchFingerprint) {
+				profile.emplace(input(descriptor.bytes), batchFingerprint);
+				server = peer.makeTcpServer(*profile, rx, tx);
+			} else {
+				server = peer.makeTcpServer(files.view(), rx, tx);
+			}
 		}
 	};
 
@@ -92,6 +99,7 @@ struct TcpDemoServer::Impl {
 	std::optional<QByteArray> replyOverride;
 	qsizetype fragmentBytes = 0, closeRequestBytes = 0, closeReplyBytes = 0, descriptorChunk = 256;
 	int fragmentInterval = 0, replyDelay = 0;
+	quint64 batchFingerprint = 0;
 	bool descriptorOverridden = false, dropEncoded = false, prependPrevious = false,
 	     unavailable = false, writableDemo = false, rejectWrites = false;
 	quint64 generation = 0, totalRequests = 0, totalReads = 0, totalWrites = 0,
@@ -150,7 +158,7 @@ struct TcpDemoServer::Impl {
 			++totalConnections;
 			socket = candidate;
 			connection = std::make_unique<Connection>(descriptorBytes(), descriptorPath,
-			                                          descriptorChunk, writableDemo, rejectWrites);
+			                                          descriptorChunk, writableDemo, rejectWrites, batchFingerprint);
 			const auto admitted = generation;
 			QObject::connect(candidate, &QTcpSocket::readyRead, owner, [this, admitted] {
 				if (generation == admitted)
@@ -436,6 +444,12 @@ void TcpDemoServer::setDescriptorChunkBytes(qsizetype bytes)
 void TcpDemoServer::setNextReplyOverride(QByteArray bytes)
 {
 	impl_->replyOverride = std::move(bytes);
+}
+
+void TcpDemoServer::setBatchFingerprint(quint64 fingerprint)
+{
+	impl_->retire();
+	impl_->batchFingerprint = fingerprint;
 }
 
 void TcpDemoServer::setWritableDemo(bool writable)

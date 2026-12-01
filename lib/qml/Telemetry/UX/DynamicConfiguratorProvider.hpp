@@ -1,6 +1,7 @@
 // Independent Qt panel over one borrowed native view. Ruslan Kovtun, codexAi. MIT.
 #pragma once
 #include "DynamicConfiguratorBinding.hpp"
+#include "PathCompletion.hpp"
 #include "UndoHistory.hpp"
 #include "WatchSample.hpp"
 #include "WatchFrame.hpp"
@@ -97,8 +98,15 @@ private:
 	DynamicConfiguratorProvider* provider_;
 };
 
-class DynamicConfiguratorProvider final : public QObject {
+class DynamicConfiguratorProvider final : public QObject, public PathCompletionSource {
 	Q_OBJECT
+	Q_INTERFACES(telemetry::ux::PathCompletionSource)
+	// The device's name for the "+" rows' words ("Not on Emulated device");
+	// empty says "this device". The host sets it.
+	Q_PROPERTY(QString deviceName READ deviceName WRITE setDeviceName NOTIFY stateChanged)
+	// What the Batch holds by kind, for the guard before Execute (DD-2):
+	// {items, reads, writes, commands, services}.
+	Q_PROPERTY(QVariantMap batchKinds READ batchKinds NOTIFY stateChanged)
 	Q_PROPERTY(QAbstractItemModel* endpoints READ endpoints CONSTANT)
 	Q_PROPERTY(bool previewsSupported READ previewsSupported NOTIFY stateChanged)
 	// The Device tree's previews (PV-2): how often a cycle reads the Fields in
@@ -245,39 +253,55 @@ public:
 	Q_INVOKABLE bool clearBatch();
 	Q_INVOKABLE bool selectBatch(int row);
 	Q_INVOKABLE bool executeBatch();
-	// Adding to the Batch by name or path (BA-1): a Field is read (a
+	// Adding to the Batch by name or path (BA-1, WL-10b): a Field is read (a
 	// write-only one written), a Command runs and a Service is called, its
-	// request at its initial values, set on the item (BA-4b).
-	// checkBatchPath: {status: adds; partial (half typed - Enter takes the
-	// first suggestion, path); choose; missing; error; unsupported (no Batch
-	// on this device); permission
-	// (changes are off); previous (items of an earlier connection held); busy;
-	// full; or empty; message; path; operation;
-	// item (the place it would take); also (an item that already has it, 0 if
-	// none)}.
+	// request at its initial values or at those typed after it in its own
+	// form ("control/Scale value=2 factor=3"); "path = value" writes a Field
+	// (a value inside one: the Field with it set). A group brings every
+	// Field, Command and Service under it, in tree order (DD-2); with
+	// changes off its reads come and its Commands and Services are left out,
+	// in words. What the "+" row lists is PathCompletion's.
+	// checkBatchPath: {status: adds; missing; error; unsupported (no Batch
+	// on this device); permission (changes are off); previous (items of an
+	// earlier connection held); busy; full; or empty; message (= words); path;
+	// operation; item (the place it would take); also (an item that already
+	// has it, 0 if none); adds {reads, writes, commands, services}; allow
+	// (changes are off: "Allow changes" lifts it)}.
 	Q_INVOKABLE QVariantMap checkBatchPath(const QString& text) const;
-	// What may follow typed text, under the headings Fields, Commands and
-	// Services, in that order (BA-4b): a heading is {heading: true, path (the
-	// kind's word, "Commands"), completion ("command "), category, count
-	// (found), shown}; a candidate is {path, completion (what to put in the
-	// field), kind, kindCode, typeText, operation, input, note, section}.
-	// Before them, in the Watchlist's grammar (WL-10a): the groups the text
-	// goes on to, one level at a time, {path "demo/adc/", completion,
-	// kindCode "group", typeText (what it holds, "2 Fields, 1 Command"),
-	// values (its Fields), container true}; and inside a Field its members
-	// and elements, {path, completion, kindCode "member", typeText, container,
-	// next ("." or "[" into a container)}, each adding a read of the Field.
-	// Empty text lists up to eight of each kind. A leading kind word ("field",
-	// "command", "service", singular or plural; "read") lists that kind only.
-	Q_INVOKABLE QVariantList batchPathCandidates(const QString& text) const;
 	// Every line, in order, or none, as one step: {status: ok, refused,
 	// unsupported, permission, previous, busy or full; added; first (the first
 	// new item); items: [{path, operation, what}]; refused: [{line, path,
-	// reason}]; message; serial (the step's, 0 when none was recorded)}.
+	// reason}]; message (what was added, or why not, in words); reads,
+	// writes, commands, services (added, by kind); calls (the uids of the
+	// Commands and Services added); leftOut (left out with changes off, in
+	// words); serial (the step's, 0 when none was recorded)}.
 	Q_INVOKABLE QVariantMap addBatchPaths(const QStringList& lines);
 	// How many items addBatchPaths would add for these lines: a Field once
 	// however many of its members are named, a group as its Fields.
 	Q_INVOKABLE int batchItemCount(const QStringList& lines) const;
+	// The items of the Batch with these uids out, as one step in words
+	// ("Keep only the reads": a mixed drop's Commands and Services, DD-2):
+	// {status: ok or refused, removed, serial}.
+	Q_INVOKABLE QVariantMap removeBatchItems(const QVariantList& uids, const QString& words = {});
+	QVariantMap batchKinds() const;
+	// Every item in the "+" row's own form, one per item (Ctrl+C, WL-10b):
+	// "device/Config", "device/Setpoint = 3", "adc/Config Gain=2 mode=Run",
+	// "control/Scale value=2 factor=3" - a Batch pastes into a Batch.
+	Q_INVOKABLE QStringList batchLines() const;
+	QString deviceName() const;
+	void setDeviceName(const QString& name);
+	// The Plot's "+ Value" (WL-10b): what a typed path would plot, in words,
+	// and plotting it - its values join the Watchlist and the Plot in one
+	// step, as a drop does: {status: adds or refused, words, count, values,
+	// colorIndex (the next curve's colour place)}; plotPaths answers as
+	// dropOn does.
+	Q_INVOKABLE QVariantMap checkPlotPath(const QString& text) const;
+	Q_INVOKABLE QVariantMap plotPaths(const QStringList& lines);
+	// PathCompletionSource: what the "+" rows list and say.
+	QVector<Endpoint> completionEndpoints() const override;
+	QVector<Member> completionMembers(const QString& typed, int limit) const override;
+	Note completionNote(int target, const QString& path, int category) const override;
+	QVariantMap completionCheck(int target, const QString& text) const override;
 	QAbstractItemModel* watchlist() const;
 	QObject* watchRows() const;
 	QObject* watchTraces() const;
@@ -333,13 +357,12 @@ public:
 	// watched rows that were shown in a format of their own, as
 	// watchOwnFormatCount counts them, serial}.
 	Q_INVOKABLE QVariantMap resetWatchFormats();
-	// The Watchlist's "+" row (WL-4b). What a typed path would add, in words
-	// for the line under it: {status: "adds", "watched", "missing", "error"
-	// or "empty", message, adds, already, row (a watched value's row, or -1)}.
+	// The Watchlist's "+" row (WL-4b, WL-10b). What a typed path would add,
+	// in words for the line under it: {status: "adds", "watched",
+	// "missing", "error" or "empty", message (= words), adds, already, row
+	// (a watched value's row, or -1)}. A group adds every value under it.
+	// What the row lists is PathCompletion's.
 	Q_INVOKABLE QVariantMap checkWatchPath(const QString& text) const;
-	// What may come next in a typed path, at most 50:
-	// [{path, typeText, values, container, watched}], descriptor order.
-	Q_INVOKABLE QVariantList watchPathCandidates(const QString& text) const;
 	// Adds what each line names - a path ("device.Config.Gain", or a struct or
 	// array for all its values) or a line copied from the Watchlist
 	// ("path = value", "path<Tab>value") - as one step: {status: ok, capacity

@@ -3322,9 +3322,17 @@ Pane {
             let payload = null
             try { payload = JSON.parse(drop.getDataAsString("application/x-telemetry-paths")) } catch (e) {}
             const refused = watchDrop.refused
+            const why = refused ? watchDrop.words : ""
             count = 0
             plan = null
-            if (!refused && panel.dropPaths(payload))
+            // A refusal stays said after the release, on the notice line
+            // (no silent failure).
+            if (refused) {
+                if (why.length > 0)
+                    panel.say(why, 0)
+                return
+            }
+            if (panel.dropPaths(payload))
                 drop.acceptProposedAction()
         }
         Rectangle {

@@ -44,6 +44,10 @@ public:
 	void setDescriptorChunkBytes(qsizetype bytes);
 	void setNextReplyOverride(QByteArray bytes);
 	void setWritableDemo(bool writable);
+	// Serve the Descriptor through the profile that admits a Batch and
+	// ReadMany, their capabilities naming this fingerprint (the override's):
+	// a check's provider then has a Batch to add to. 0 serves none.
+	void setBatchFingerprint(quint64 fingerprint);
 #ifdef TELEMETRY_TEST_BULK_WRITABLE
 	QByteArray lastWritePayload() const;
 #endif

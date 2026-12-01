@@ -36,8 +36,21 @@ FocusScope {
     // A provider's WatchTraces (provider.watchTraces); null shows nothing.
     property var traces: null
     // The provider, optional: with it, values dropped from the Device tree
-    // join the Watchlist first, so they are read and plotted (LP-1g3).
+    // join the Watchlist first, so they are read and plotted (LP-1g3), and
+    // "+ Value" plots a path typed (WL-10b).
     property var provider: null
+    // "+ Value" is offered: a live Plot over a provider that plots paths.
+    readonly property bool adds: !recording && !!provider && typeof provider.plotPaths === "function"
+    // Insert with the Plot focused, or a host's command: "+ Value" opens.
+    function addValue() {
+        if (adds)
+            addChip.begin()
+        return adds
+    }
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Insert && event.modifiers === Qt.NoModifier && plot.addValue())
+            event.accepted = true
+    }
     // The measurements (analysis, M): a table of every curve over the time
     // in view, or from the reference to the end, in place of the chips.
     property bool measuring: false
@@ -1152,7 +1165,7 @@ FocusScope {
             Flickable {
                 id: legendScroll
                 objectName: "plotLegendScroll"
-                visible: plot.plotted.length > 0 && !plot.measuring
+                visible: (plot.plotted.length > 0 || plot.adds) && !plot.measuring
                 Layout.fillWidth: true
                 Layout.leftMargin: Type.padding
                 Layout.rightMargin: Type.padding
@@ -1377,6 +1390,14 @@ FocusScope {
                                              : plot.cursorInView ? qsTr("%1, %2 at %3").arg(chip.path).arg(chip.shown).arg(plot.clockText(view.cursorUtcMs))
                                                                  : qsTr("%1, %2, latest reading").arg(chip.path).arg(chip.shown)
                         }
+                    }
+                    // "+ Value" (WL-10b): the last chip; a path typed plots it.
+                    PlotAddChip {
+                        id: addChip
+                        visible: plot.adds
+                        plot: plot
+                        provider: plot.provider
+                        available: legend.width
                     }
                 }
             }
@@ -2298,9 +2319,17 @@ FocusScope {
             let payload = null
             try { payload = JSON.parse(drop.getDataAsString("application/x-telemetry-paths")) } catch (e) {}
             const wasRefused = refused
+            const why = words
             words = ""
             refused = false
-            if (!wasRefused && plot.dropPaths(payload))
+            // A refusal stays said after the release, on the notice line
+            // (no silent failure).
+            if (wasRefused) {
+                if (why.length > 0)
+                    plot.tell(why, "refusal")
+                return
+            }
+            if (plot.dropPaths(payload))
                 drop.acceptProposedAction()
         }
         Rectangle {

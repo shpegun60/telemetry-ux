@@ -1,21 +1,29 @@
-// A "+" row that takes a typed or pasted path, completes it from the device's
-// descriptor and adds what it names on Enter: the Watchlist's (WatchAddRow)
-// and the Batch's (BatchAddRow) are this row with an adapter of their own.
-// At rest it is "+ <restText>"; a click, Insert or Down from the last row
-// edits it. The line under it says in words what Enter would do. Several
-// pasted lines are added at once. Presentation only: the adapter's provider
-// resolves and adds. MIT.
+// The one "+" row for every target (WL-10b): the Watchlist's "+ Add a path",
+// the Batch's "+ Add a Field, Command or Service" and the Plot's "+ Value"
+// are this row with an adapter of their own - its rest text, its target (the
+// mask: what PathCompletion lists), its add and its words. One behaviour for
+// all three.
 //
-// The adapter: check(text) -> {status, message, ...}; candidates(text) ->
-// [{path, completion?, kind?, typeText, note?, watched?, container, next?,
-// values?, section?}] - next: the step a container's path takes when picked,
-// "." or "[", none for a group, whose path ends in "/" - with headings among
-// them where an adapter groups its
-// candidates - {heading: true, path (the heading's words), completion (what
-// a click writes), count, shown} - which the keys skip (the Batch's Fields,
-// Commands and Services); add(lines) -> {notice, undoable, serial, clear} (serial: the
-// step the addition recorded, 0 when none); enter(text) -> true
-// when it handled Enter itself (before the row adds).
+// At rest it is "+ <restText>"; a click, Insert or Down from the last row
+// edits it. Typing lists, 80 ms after the last key: an empty field or one
+// ending at a separator lists that level, groups first, then Fields,
+// Commands, Services; anything else finds as the Device tree does. The best
+// match is highlighted only while the text names nothing whole, so
+// "control/" + Enter adds all of control. Tab (or Right at the end) writes
+// the highlighted path, or the common start, one segment - "power/",
+// "device/Config.", "signals/Samples[" - and lists its children; with
+// nothing to complete it leaves the field. Enter adds the highlighted row,
+// else what the text names. Ctrl+Backspace goes up one segment; Esc closes
+// the list, then empties the field. A click away keeps the text and never
+// adds. A pasted line that names one thing, or several lines, add at once.
+// The line under the field says what Enter would do, with counts by kind,
+// before Enter; a refusal in words with the glyph. Presentation only: the
+// adapter's provider resolves and adds. MIT.
+//
+// The adapter: add(lines) -> {notice, undoable, serial, clear, refused,
+// calls, allow, reads} (serial: the step the addition recorded, 0 when
+// none); reveal(check) for a value already watched; ctrlEnter(check) ->
+// true when it handled Ctrl+Enter (the Plot's new Plot).
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -23,6 +31,10 @@ import QtQuick.Layouts
 FocusScope {
     id: addRow
     required property var adapter
+    // The provider: a PathCompletionSource (the Dynamic provider); a host's
+    // own lists nothing.
+    property var provider: null
+    property int target: PathCompletion.Watchlist
     // The children's objectNames: prefix + "Rest", "Field", "Popup",
     // "Candidates", "Candidate", "Check".
     property string namePrefix: "pathAdd"
@@ -30,28 +42,10 @@ FocusScope {
     property string placeholderText: ""
     property string accessibleName: ""
     property string accessibleDescription: ""
-    // Statuses said in the quiet colour; the others are refusals.
-    property var quietStatuses: ["adds"]
-    // Statuses on which Enter adds the typed line.
-    property var addStatuses: ["adds"]
-    // Statuses still said while the suggestions go on from the text; with
-    // hideWhileTyping false every status is said at once.
-    property var typingStatuses: ["adds"]
-    property bool hideWhileTyping: true
-    // The suggestions' widest; a full-width field need not make them so.
-    property real popupMaxWidth: Number.POSITIVE_INFINITY
-    // The suggestions open by themselves on an empty field; without it, Down
-    // opens them (the Batch's first of each kind).
-    property bool openOnEmpty: true
-    // Enter adds at once (the Batch): the highlighted suggestion, else the
-    // best match, else what the line names - never only filling the field.
-    // Without it, Enter on a suggestion fills the field for a second Enter.
-    property bool enterAdds: false
-    // The best match is highlighted as the suggestions come (the Batch), so
-    // the row shows what Enter takes.
-    property bool highlightBest: false
-    // The highlight was moved by the keys: Enter takes it over the line.
-    property bool pickedByKeys: false
+    // The list's widest: it keeps 46 × the body size in a wide panel.
+    property real popupMaxWidth: Type.bodyPixels * 46
+    // The Plot's curve colours, by palette place, for its notes and check line.
+    property var curveColors: []
     // Where the "+" stands and how wide its column is, and where the words
     // and the field start: by default the "+" in one indent step, the words
     // after it. A list with columns (the Batch's) puts the "+" in its
@@ -60,32 +54,88 @@ FocusScope {
     property real plusWidth: Type.indent
     property int plusAlignment: Text.AlignHCenter
     property real textX: plusX + plusWidth + Type.tight
+    // Words the adapter adds at the end of the check line.
+    property string checkTail: ""
+    // A refusal said while the field is still empty ("This Plot is full").
+    property string idleWords: ""
     // Says what an addition did, on the panel's notice line, and the step it
-    // recorded (UR-1), 0 when none.
+    // recorded (UR-1), 0 when none; result is the adapter's whole answer.
     signal added(string notice, bool undoable, int serial)
+    signal addedWith(var result)
     // Up from the field: back to the rows.
     signal leaveUp()
     property bool editing: false
     activeFocusOnTab: !editing
     onActiveFocusChanged: if (activeFocus && !editing) begin()
-    property var check: ({ status: "empty", message: "" })
     readonly property alias text: field.text
-    readonly property bool typing: checkLine.typing
-    function recheck() {
-        check = editing && field.text.trim().length > 0 ? adapter.check(field.text)
-                                                        : ({ status: "empty", message: "" })
-    }
-    // A moment after the last key: the words and the candidates, not on every key.
-    Timer { id: settleTimer; interval: 80; onTriggered: { addRow.refresh(); addRow.recheck() } }
-    property var candidates: []
+    readonly property alias completion: completion
+    // The row the keys are on, -1 for the text; moved by the keys or the
+    // pointer (pickedByKeys) it stays until the text changes.
     property int highlighted: -1
+    property bool pickedByKeys: false
+    // The list was shut by Esc: it opens again with the next key.
+    property bool listShut: false
+    // What Enter would do, for the line under the field.
+    property var check: ({ status: "empty", words: "" })
+    // The type column of the list: as wide as the widest type seen, growing only.
+    property real typeColumn: 0
+    property real noteColumn: 0
     implicitHeight: column.implicitHeight
     implicitWidth: column.implicitWidth
 
+    PathCompletion {
+        id: completion
+        objectName: addRow.namePrefix + "Completion"
+        source: addRow.provider
+        target: addRow.target
+        onListed: {
+            // Listed again for the same text (the notes changed): a row the
+            // keys moved to stays.
+            if (addRow.keepPick && addRow.highlighted < completion.total) {
+                addRow.keepPick = false
+            } else {
+                addRow.keepPick = false
+                addRow.pickedByKeys = false
+                addRow.highlighted = completion.best
+            }
+            addRow.recheck()
+            addRow.place()
+        }
+    }
+    // The text the rows are for: set a moment after the last key.
+    Timer { id: settleTimer; interval: 80; onTriggered: addRow.settle() }
+    property bool keepPick: false
+    function settle() {
+        settleTimer.stop()
+        if (completion.text === field.text) {
+            keepPick = pickedByKeys
+            completion.refresh()
+        }
+        else
+            completion.text = field.text
+    }
+    // The text's rows made now (Enter, Tab and the arrows never decide on an older text).
+    function flush() {
+        if (settleTimer.running || completion.text !== field.text)
+            settle()
+    }
+    function rowAt(index) {
+        return index >= 0 && index < completion.total && index < listView.count ? completion.get(index) : null
+    }
+    // The line speaks for the highlighted row if there is one, else for the text.
+    function recheck() {
+        if (!editing || field.text.trim().length === 0) {
+            check = { status: "empty", words: "" }
+            return
+        }
+        const row = rowAt(highlighted)
+        check = completion.check(row ? row.path : field.text)
+    }
     function begin() {
         editing = true
+        listShut = false
         field.forceActiveFocus()
-        refresh()
+        settle()
     }
     function finish() {
         popup.close()
@@ -94,11 +144,17 @@ FocusScope {
     }
     function clear() {
         field.text = ""
-        refresh()
-        recheck()
+        settle()
     }
-    // Turned off (a Batch runs): the suggestions close; turned on again, the
-    // field takes the keys back if it had them.
+    // The line as an adapter writes it; the rows follow it.
+    function setText(value) {
+        field.text = value
+        field.cursorPosition = value.length
+        listShut = false
+        settle()
+    }
+    // Turned off (a Batch runs): the list closes; turned on again, the field
+    // takes the keys back if it had them.
     property bool resumeEditing: false
     onEnabledChanged: {
         if (!enabled) {
@@ -109,169 +165,91 @@ FocusScope {
             field.forceActiveFocus()
         }
     }
-    // A heading among the candidates: never highlighted, never added.
-    function isHeading(c) {
-        return c !== undefined && c !== null && c.heading === true
-    }
-    // The first candidate that is not a heading, from index on in step (+1
-    // or -1); -1 when there is none.
-    function pickFrom(index, step) {
-        for (let at = index; at >= 0 && at < candidates.length; at += step)
-            if (!isHeading(candidates[at]))
-                return at
-        return -1
-    }
-    function firstPick() {
-        return pickFrom(0, 1)
-    }
-    // "Commands, 2 found", or "Fields, 8 of 120 shown".
-    function headingName(c) {
-        return c.shown !== undefined && c.shown < c.count ? qsTr("%1, %L2 of %L3 shown").arg(c.path).arg(c.shown).arg(c.count)
-                                                          : qsTr("%1, %L2 found").arg(c.path).arg(c.count || 0)
-    }
-    function candidateName(index) {
-        const c = candidates[index]
-        if (!c)
-            return ""
-        if (isHeading(c))
-            return headingName(c)
-        return [completionOf(c), c.kind || "", c.typeText || "", c.note || ""].filter(part => part.length > 0).join(", ")
-    }
-    function refresh() {
-        candidates = editing ? adapter.candidates(field.text) : []
-        highlighted = -1
-        pickedByKeys = false
-        const typed = field.text.trim()
-        if (highlightBest && editing && typed.length > 0)
-            highlighted = firstPick()
-        const picks = candidates.filter(c => !isHeading(c))
-        if (editing && picks.length > 0 && field.activeFocus && (openOnEmpty || typed.length > 0)
-                && !(picks.length === 1 && completionOf(picks[0]) === typed)) {
+    // Open while there are rows to pick, closed on no match, on Esc, and
+    // when the one row is the text itself.
+    function place() {
+        const one = listView.count === 1 && rowAt(0) && rowAt(0).completion === field.text
+        const typedSomething = field.text.length > 0 || downAsked
+        if (editing && field.activeFocus && listView.count > 0 && !listShut && typedSomething && !one) {
             popup.place()
             popup.open()
-        }
-        else
+        } else {
             popup.close()
+        }
     }
-    // What a candidate puts in the field.
-    function completionOf(c) {
-        return c.completion || c.path
+    // Down in an empty field lists the top level.
+    property bool downAsked: false
+    // Tab: the highlighted row, else the common start, one segment.
+    function completeText() {
+        flush()
+        const row = rowAt(highlighted)
+        return row ? row.completion : completion.complete(field.text)
     }
-    // The suggestions opened on the first of them, for Enter to take.
-    function offer() {
-        if (firstPick() < 0)
-            return false
-        popup.place()
-        popup.open()
-        highlighted = firstPick()
-        return true
-    }
-    // A container's path with the step into it, only the one it declares
-    // (WL-10a): a struct's ".", an array's "["; a group's path already ends
-    // in its "/" and declares none ("measure/", never "measure/.").
-    function into(c) {
-        const path = completionOf(c)
-        const next = typeof c.next === "string" ? c.next : ""
-        return next.length === 0 || path.endsWith(next) ? path : path + next
-    }
-    // A candidate chosen: a container gets "." or "[" and the next step's
-    // candidates; a heading writes its kind word before the text and lists
-    // that kind; a value fills the field, waiting for Enter.
     function choose(index) {
-        const c = candidates[index]
-        if (!c)
+        const row = rowAt(index)
+        if (!row)
             return
-        let text = completionOf(c)
-        const range = text.indexOf(" … ")
-        if (range >= 0)
-            text = text.substring(0, text.lastIndexOf("[") + 1)
-        else if (c.container)
-            text = into(c)
-        field.text = text
-        field.cursorPosition = text.length
-        refresh()
-        recheck()
-        if (!c.container && !isHeading(c))
-            popup.close()
-    }
-    // The candidates' common prefix, for Tab.
-    function common() {
-        if (candidates.length === 0)
-            return field.text
-        const picks = candidates.filter(c => !isHeading(c))
-        if (picks.length === 0)
-            return field.text
-        // One container left: into it.
-        if (picks.length === 1 && picks[0].container && completionOf(picks[0]).indexOf(" … ") < 0)
-            return into(picks[0])
-        const typed = field.text.trim()
-        const starting = picks.map(c => completionOf(c))
-                                   .filter(path => path.startsWith(typed) && path.indexOf(" … ") < 0)
-        if (starting.length === 0)
-            return field.text
-        let prefix = starting[0]
-        for (const path of starting)
-            while (!path.startsWith(prefix))
-                prefix = prefix.substring(0, prefix.length - 1)
-        return prefix.length > field.text.length ? prefix : field.text
-    }
-    // A suggestion taken by Enter: a heading narrows to its kind and a
-    // container is stepped into, as a click does; anything else is added.
-    function take(index) {
-        const c = candidates[index]
-        if (!c)
-            return false
-        if (isHeading(c) || c.container) {
-            choose(index)
-            return true
-        }
-        popup.close()
-        add([completionOf(c)])
-        return true
-    }
-    // Enter where it adds at once (enterAdds): a suggestion the keys moved
-    // to; else the endpoint the line names; else, for a half-typed name or
-    // one two endpoints share, the highlighted or first suggestion. A line
-    // that names nothing says why and adds nothing.
-    function enterAdd() {
-        const picked = popup.visible && highlighted >= 0 ? highlighted : -1
-        if (pickedByKeys && picked >= 0)
-            return take(picked)
-        const status = check.status
-        if (addStatuses.indexOf(status) >= 0) {
-            popup.close()
-            add([field.text])
-            return true
-        }
-        // Two endpoints share the name and the list is shut: show them first.
-        if (status === "choose" && !popup.visible)
-            return offer()
-        if (status === "partial" || status === "choose" || (status === "missing" && candidates.length > 0)) {
-            const at = highlighted >= 0 ? highlighted : firstPick()
-            return at >= 0 ? take(at) : false
-        }
-        return false
-    }
-    // The line as an adapter writes it; the suggestions follow it.
-    function setText(value) {
-        field.text = value
-        field.cursorPosition = value.length
-        refresh()
-        recheck()
+        setText(row.completion)
     }
     // Adds what the field names, or every pasted line.
     function add(lines) {
         const result = adapter.add(lines)
         if (!result)
-            return
+            return false
         if (result.notice && result.notice.length > 0)
             addRow.added(result.notice, result.undoable === true,
                          typeof result.serial === "number" ? result.serial : 0)
+        addRow.addedWith(result)
         if (result.clear === true) {
             field.text = ""
-            refresh()
+            popup.close()
+            settle()
+        } else {
+            recheck()
         }
-        recheck()
+        return result.clear === true
+    }
+    // Enter: the highlighted row, else what the text names; nothing named,
+    // the line says why and nothing is added.
+    function enter(ctrl) {
+        flush()
+        const row = rowAt(highlighted)
+        const said = completion.check(row ? row.path : field.text)
+        if (ctrl && typeof adapter.ctrlEnter === "function" && adapter.ctrlEnter(said))
+            return
+        if (row) {
+            if (said.enter === "add")
+                add([row.path])
+            else if (said.enter === "reveal" && typeof adapter.reveal === "function")
+                adapter.reveal(said)
+            check = said
+            return
+        }
+        if (field.text.trim().length === 0)
+            return
+        if (said.enter === "add")
+            add([field.text])
+        else if (said.enter === "reveal" && typeof adapter.reveal === "function")
+            adapter.reveal(said)
+        else
+            check = said
+    }
+    // A pasted line that names one thing, or several lines: added at once;
+    // anything else is inserted only.
+    function pasted(text) {
+        const lines = text.split(/\r?\n|\r/).map(line => line.trim()).filter(line => line.length > 0)
+        if (lines.length > 1) {
+            add(lines)
+            return true
+        }
+        if (lines.length === 1 && field.text.length === 0) {
+            const said = completion.check(lines[0])
+            if (said.status === "adds") {
+                add(lines)
+                return true
+            }
+        }
+        return false
     }
 
     ColumnLayout {
@@ -284,7 +262,7 @@ FocusScope {
             Layout.preferredHeight: Type.rowHeight
             Rectangle {
                 anchors.fill: parent
-                color: !addRow.editing && restHover.hovered ? Theme.stateHover : "transparent"
+                color: !addRow.editing && restHover.hovered && addRow.enabled ? Theme.stateHover : "transparent"
             }
             HoverHandler { id: restHover; enabled: !addRow.editing }
             TapHandler { enabled: !addRow.editing; onTapped: addRow.begin() }
@@ -297,7 +275,7 @@ FocusScope {
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: addRow.plusAlignment
                 text: "+"
-                color: Theme.textSecondary
+                color: addRow.enabled ? Theme.textSecondary : Theme.textDisabled
                 font.pointSize: Type.body
                 Accessible.ignored: true
             }
@@ -305,9 +283,11 @@ FocusScope {
                 objectName: addRow.namePrefix + "Rest"
                 visible: !addRow.editing
                 x: addRow.textX
+                width: Math.max(0, parent.width - x - Type.padding)
                 anchors.verticalCenter: parent.verticalCenter
                 text: addRow.restText
-                color: Theme.textMuted
+                elide: Text.ElideRight
+                color: addRow.enabled ? Theme.textMuted : Theme.textDisabled
                 font.pointSize: Type.body
             }
             TextField {
@@ -323,120 +303,126 @@ FocusScope {
                 font.family: Type.fixedFamily
                 placeholderText: addRow.placeholderText
                 inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                // A path is code: left to right in a mirrored layout too.
+                LayoutMirroring.enabled: false
                 Accessible.name: addRow.accessibleName
-                // The highlighted suggestion while arrowing through them,
-                // else what Enter would do.
-                Accessible.description: addRow.highlighted >= 0 ? addRow.candidateName(addRow.highlighted)
-                                        : addRow.check.message && addRow.check.message.length > 0
-                                        ? addRow.check.message : addRow.accessibleDescription
+                // The highlighted row while arrowing through them, else what Enter would do.
+                Accessible.description: {
+                    const row = addRow.highlighted >= 0 ? addRow.rowAt(addRow.highlighted) : null
+                    return row ? row.spoken : checkLine.text.length > 0 ? checkLine.text : addRow.accessibleDescription
+                }
                 onTextEdited: {
-                    // Several lines pasted: added at once, not into the field.
+                    addRow.listShut = false
+                    // Lines dropped or typed in at once: added at once.
                     if (text.indexOf("\n") >= 0 || text.indexOf("\r") >= 0) {
-                        const lines = text.split(/\r?\n|\r/).map(line => line.trim()).filter(line => line.length > 0)
+                        const all = text
                         text = ""
-                        if (lines.length > 0)
-                            addRow.add(lines)
+                        addRow.pasted(all)
                         return
                     }
                     settleTimer.restart()
                 }
+                // The next segment Tab would write, after the caret.
+                Text {
+                    id: ghost
+                    objectName: addRow.namePrefix + "Ghost"
+                    readonly property string next: {
+                        void completion.total
+                        void addRow.highlighted
+                        if (!addRow.editing || field.cursorPosition !== field.text.length || field.text.length === 0)
+                            return ""
+                        const row = addRow.rowAt(addRow.highlighted)
+                        const whole = row ? row.completion : completion.text === field.text ? completion.complete(field.text) : ""
+                        return whole.length > field.text.length && whole.toLowerCase().startsWith(field.text.toLowerCase())
+                               ? whole.substring(field.text.length) : ""
+                    }
+                    visible: next.length > 0 && field.activeFocus
+                    x: field.positionToRectangle(field.text.length).x + 1
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: next
+                    font: field.font
+                    color: Theme.textMuted
+                    Accessible.ignored: true
+                }
                 Keys.onPressed: event => {
-                    if (event.key === Qt.Key_Down) {
-                        // An empty field lists what there is first (the Batch's
-                        // first of each kind).
-                        if (addRow.candidates.length === 0 && text.trim().length === 0)
-                            addRow.candidates = addRow.adapter.candidates(text)
-                        if (!popup.visible && addRow.candidates.length > 0) {
-                            popup.place()
-                            popup.open()
+                    const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+                    if (event.matches(StandardKey.Paste)) {
+                        if (addRow.pasted(Clipboard.text()))
+                            event.accepted = true
+                        return
+                    }
+                    if (event.key === Qt.Key_Down || event.key === Qt.Key_PageDown) {
+                        addRow.flush()
+                        if (!popup.visible) {
+                            addRow.downAsked = true
+                            addRow.listShut = false
+                            addRow.place()
                         }
-                        // The headings are skipped.
-                        const next = addRow.pickFrom(addRow.highlighted + 1, 1)
-                        if (next >= 0) {
-                            addRow.highlighted = next
+                        if (listView.count > 0) {
+                            const step = event.key === Qt.Key_PageDown ? 8 : 1
+                            addRow.highlighted = Math.min(listView.count - 1, addRow.highlighted + step)
                             addRow.pickedByKeys = true
+                            addRow.recheck()
                         }
                         event.accepted = true
-                    } else if (event.key === Qt.Key_Up) {
-                        const previous = addRow.highlighted > 0 ? addRow.pickFrom(addRow.highlighted - 1, -1) : -1
-                        if (previous >= 0) {
-                            addRow.highlighted = previous
+                    } else if (event.key === Qt.Key_Up || event.key === Qt.Key_PageUp) {
+                        if (addRow.highlighted > 0) {
+                            const step = event.key === Qt.Key_PageUp ? 8 : 1
+                            addRow.highlighted = Math.max(0, addRow.highlighted - step)
                             addRow.pickedByKeys = true
-                        } else if (addRow.highlighted >= 0) {
+                        } else if (addRow.highlighted === 0) {
+                            // Up from the first row: back to the text.
                             addRow.highlighted = -1
-                            addRow.pickedByKeys = false
-                        }
-                        else {
+                            addRow.pickedByKeys = true
+                        } else {
+                            // Up from the text: back to the rows.
                             popup.close()
                             addRow.leaveUp()
                         }
+                        addRow.recheck()
                         event.accepted = true
                     } else if (event.key === Qt.Key_Backtab) {
-                        // Leaving backwards: the suggestions go with the field.
+                        // Leaving backwards: the list goes with the field; never adds.
                         popup.close()
                         event.accepted = false
-                    } else if (event.key === Qt.Key_Tab && (popup.visible || addRow.common() !== text)) {
-                        text = addRow.common()
-                        cursorPosition = text.length
-                        addRow.refresh()
+                    } else if (event.key === Qt.Key_Tab
+                               || (event.key === Qt.Key_Right && cursorPosition === text.length && !ctrl)) {
+                        const next = addRow.completeText()
+                        if (next !== text) {
+                            addRow.setText(next)
+                            event.accepted = true
+                        } else {
+                            // Nothing to complete: Tab leaves the field (no trap), never adds.
+                            if (event.key === Qt.Key_Tab)
+                                popup.close()
+                            event.accepted = false
+                        }
+                    } else if (event.key === Qt.Key_Backspace && ctrl) {
+                        addRow.setText(addRow.completion.up(text))
                         event.accepted = true
                     } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                        // Typed since the suggestions were made: make them again,
-                        // so Enter never decides on the text before.
-                        if (settleTimer.running) {
-                            settleTimer.stop()
-                            if (addRow.enterAdds) {
-                                addRow.refresh()
-                            } else {
-                                addRow.candidates = addRow.adapter.candidates(text)
-                                addRow.highlighted = -1
-                            }
-                        }
-                        addRow.recheck()
-                        if (addRow.enterAdds) {
-                            addRow.enterAdd()
-                        } else if (popup.visible && addRow.highlighted >= 0) {
-                            addRow.choose(addRow.highlighted)
-                        } else if (addRow.adapter.enter(text)) {
-                            // the adapter did what Enter means for it
-                        } else if (addRow.check.status === "missing" && checkLine.typing) {
-                            // A path the suggestions go on from is half typed, not
-                            // one a device lacks: Enter takes the first of them.
-                            addRow.choose(addRow.firstPick())
-                        } else if (addRow.addStatuses.indexOf(addRow.check.status) >= 0) {
-                            addRow.add([text])
-                        }
+                        addRow.enter(ctrl)
                         event.accepted = true
                     } else if (event.key === Qt.Key_Escape) {
-                        // Where a click away adds (enterAdds), Escape cancels:
-                        // the field empties as it was before.
                         if (popup.visible) {
                             popup.close()
+                            addRow.listShut = true
                         } else {
-                            if (addRow.enterAdds)
-                                addRow.clear()
+                            addRow.clear()
                             addRow.finish()
                         }
                         event.accepted = true
                     }
                 }
+                // Focus gone: the text stays and nothing is added (a stray
+                // click must never schedule a Command).
                 onActiveFocusChanged: {
-                    // Focus gone elsewhere with a line that names one endpoint:
-                    // added as Enter adds it (enterAdds). Anything else stays
-                    // in the field, its line saying why.
-                    if (!activeFocus && addRow.enterAdds && addRow.editing && text.trim().length > 0) {
-                        if (settleTimer.running) {
-                            settleTimer.stop()
-                            addRow.refresh()
-                        }
-                        addRow.recheck()
-                        if (addRow.addStatuses.indexOf(addRow.check.status) >= 0) {
-                            popup.close()
-                            addRow.add([text])
-                        }
+                    if (!activeFocus) {
+                        popup.close()
+                        addRow.downAsked = false
+                        if (text.length === 0)
+                            addRow.editing = false
                     }
-                    if (!activeFocus && !popup.visible && text.length === 0)
-                        addRow.editing = false
                 }
             }
             Popup {
@@ -445,14 +431,14 @@ FocusScope {
                 // Under the field and its line, or above when the window has no room.
                 function place() {
                     const below = addRow.Window.height - field.mapToItem(null, 0, field.height).y
-                    const under = field.height + (checkLine.visible ? checkLine.height : 0)
+                    const under = field.height + (checkRow.visible ? checkRow.height : 0)
                     y = below >= under + height + Type.tight ? under : -height
                 }
                 onAboutToShow: place()
                 margins: 0
                 x: field.x
                 width: Math.min(addRow.popupMaxWidth, Math.max(Type.bodyPixels * 18, field.width))
-                height: Math.min(addRow.candidates.length, 8) * Type.rowHeight + topPadding + bottomPadding
+                height: Math.min(listView.count, 8) * Type.rowHeight + topPadding + bottomPadding
                 padding: 1
                 focus: false
                 closePolicy: Popup.CloseOnPressOutsideParent
@@ -463,131 +449,105 @@ FocusScope {
                     radius: Type.radius
                 }
                 contentItem: ListView {
-                    id: candidateList
+                    id: listView
                     objectName: addRow.namePrefix + "Candidates"
                     clip: true
-                    model: addRow.candidates
+                    model: completion
                     currentIndex: addRow.highlighted
+                    highlightFollowsCurrentItem: false
+                    onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                    delegate: Item {
-                        id: candidate
-                        objectName: addRow.namePrefix + "Candidate"
-                        required property var modelData
-                        required property int index
-                        width: candidateList.width
-                        height: Type.rowHeight
-                        readonly property bool heading: addRow.isHeading(modelData)
-                        readonly property bool group: !heading && (modelData.path.endsWith(".") || modelData.kindCode === "group")
-                        readonly property bool chosen: index === addRow.highlighted
-                        // A word after the path: "watched", "in Batch".
-                        readonly property string note: typeof modelData.note === "string" && modelData.note.length > 0
-                                                       ? modelData.note : modelData.watched === true ? qsTr("watched") : ""
-                        // A group by what it holds: the adapter's words (the
-                        // Batch counts every kind), else its Fields.
-                        readonly property string detail: candidate.group
-                            ? (typeof modelData.typeText === "string" && modelData.typeText.length > 0 ? modelData.typeText
-                               : modelData.values === undefined ? qsTr("group")
-                               : modelData.values === 1 ? qsTr("1 Field") : qsTr("%L1 Fields").arg(modelData.values))
-                            // Under a heading the kind goes without saying.
-                            : [modelData.section !== undefined ? "" : modelData.kind || "", modelData.typeText || ""]
-                                  .filter(part => part.length > 0).join("  ")
-                        Rectangle {
-                            anchors.fill: parent
-                            color: candidate.chosen ? Theme.stateSelected : pick.hovered ? Theme.stateHover : "transparent"
-                        }
-                        HoverHandler { id: pick }
-                        TapHandler {
-                            onTapped: addRow.choose(candidate.index)
-                            onDoubleTapped: if (!candidate.modelData.container && !candidate.heading)
-                                addRow.add([addRow.completionOf(candidate.modelData)])
-                        }
-                        // A heading: "Commands  2", a click shows that kind only.
-                        RowLayout {
-                            visible: candidate.heading
-                            anchors.fill: parent
-                            anchors.leftMargin: Type.padding
-                            anchors.rightMargin: Type.padding
-                            spacing: Type.spacing
-                            Text {
-                                textFormat: Text.PlainText
-                                text: candidate.modelData.path
-                                font.pointSize: Type.caption
-                                font.weight: Type.headingWeight
-                                color: Theme.textSecondary
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                textFormat: Text.PlainText
-                                text: candidate.modelData.shown !== undefined && candidate.modelData.shown < candidate.modelData.count
-                                      ? qsTr("%L1 of %L2").arg(candidate.modelData.shown).arg(candidate.modelData.count)
-                                      : qsTr("%L1").arg(candidate.modelData.count || 0)
-                                font.pointSize: Type.caption
-                                color: Theme.textMuted
-                            }
-                            PlainToolTip {
-                                visible: candidate.heading && pick.hovered
-                                delay: 700
-                                text: qsTr("Show only %1 - or type \"%2 \" first").arg(candidate.modelData.path).arg(candidate.modelData.word || "")
-                            }
-                        }
-                        RowLayout {
-                            visible: !candidate.heading
-                            anchors.fill: parent
-                            anchors.leftMargin: Type.padding
-                            anchors.rightMargin: Type.padding
-                            spacing: Type.spacing
-                            Text {
-                                Layout.fillWidth: true
-                                textFormat: Text.PlainText
-                                elide: Text.ElideMiddle
-                                font.family: Type.fixedFamily
-                                font.weight: candidate.group ? Type.headingWeight : Font.Normal
-                                color: candidate.chosen ? Theme.selectedForeground : Theme.textSecondary
-                                text: candidate.modelData.path
-                            }
-                            Text {
-                                visible: candidate.note.length > 0
-                                textFormat: Text.PlainText
-                                text: candidate.note
-                                font.pointSize: Type.caption
-                                color: candidate.chosen ? Theme.selectedForeground : Theme.textMuted
-                            }
-                            Text {
-                                textFormat: Text.PlainText
-                                text: candidate.detail
-                                font.family: candidate.group ? Qt.application.font.family : Type.fixedFamily
-                                font.pointSize: Type.caption
-                                color: candidate.chosen ? Theme.selectedForeground : Theme.textMuted
-                            }
-                        }
-                        Accessible.role: candidate.heading ? Accessible.Heading : Accessible.ListItem
-                        Accessible.name: candidate.heading ? addRow.headingName(candidate.modelData)
-                            : [candidate.modelData.path, candidate.detail, candidate.note]
-                                .filter(part => (part || "").length > 0).join(", ")
+                    delegate: PathAddRowCandidate {
+                        width: listView.width
+                        row: addRow
                     }
                 }
             }
         }
-        // What Enter would do, or why not, in words.
-        Label {
-            id: checkLine
-            objectName: addRow.namePrefix + "Check"
-            readonly property bool typing: addRow.candidates.some(c => !addRow.isHeading(c)
-                                                                  && addRow.completionOf(c).startsWith(field.text.trim())
-                                                                  && addRow.completionOf(c) !== field.text.trim())
-            visible: addRow.editing && text.length > 0
-                     && !(addRow.hideWhileTyping && typing && addRow.typingStatuses.indexOf(addRow.check.status) < 0)
-            // The suggestions sit under this line: they follow it.
-            onVisibleChanged: if (popup.visible) popup.place()
-            onHeightChanged: if (popup.visible) popup.place()
+        // What Enter would do, or why not, in words; a refusal with the glyph.
+        RowLayout {
+            id: checkRow
+            objectName: addRow.namePrefix + "CheckRow"
+            visible: addRow.editing && checkLine.text.length > 0
             Layout.fillWidth: true
             Layout.leftMargin: addRow.textX
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            text: addRow.check.message || ""
-            font.pointSize: Type.caption
-            color: addRow.quietStatuses.indexOf(addRow.check.status) >= 0 ? Theme.textSecondary : Theme.error
+            spacing: Type.tight
+            readonly property bool idle: field.text.length === 0 && addRow.idleWords.length > 0
+            readonly property bool refused: idle || (addRow.check.quiet === false && addRow.check.status !== "empty")
+            // The list sits under this line: it follows it.
+            onVisibleChanged: if (popup.visible) popup.place()
+            onHeightChanged: if (popup.visible) popup.place()
+            ErrorGlyph {
+                objectName: addRow.namePrefix + "CheckGlyph"
+                visible: checkRow.refused
+                Layout.alignment: Qt.AlignTop
+                Layout.topMargin: Math.max(0, (checkMetrics.height - height) / 2)
+            }
+            // The next curve's colour, before Enter (the Plot).
+            Rectangle {
+                objectName: addRow.namePrefix + "CheckColor"
+                readonly property int place: typeof addRow.check.colorIndex === "number" ? addRow.check.colorIndex : -1
+                visible: !checkRow.refused && place >= 0 && place < addRow.curveColors.length
+                color: visible ? addRow.curveColors[place] : "transparent"
+                implicitWidth: 8
+                implicitHeight: 8
+                Layout.alignment: Qt.AlignTop
+                Layout.topMargin: Math.max(0, (checkMetrics.height - 8) / 2)
+                Accessible.ignored: true
+            }
+            Label {
+                id: checkLine
+                objectName: addRow.namePrefix + "Check"
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: {
+                    if (checkRow.idle)
+                        return addRow.idleWords
+                    const words = addRow.check.words || addRow.check.message || ""
+                    if (words.length === 0)
+                        return ""
+                    const parts = [words]
+                    if (!checkRow.refused && addRow.check.way && addRow.check.way.length > 0)
+                        parts.push(addRow.check.way)
+                    if (completion.total > completion.limit && addRow.listView.count > 0)
+                        parts.push(qsTr("%L1 of %L2 shown · type more of the path").arg(addRow.listView.count).arg(completion.total))
+                    if (addRow.checkTail.length > 0)
+                        parts.push(addRow.checkTail)
+                    return parts.join(" · ")
+                }
+                font.pointSize: Type.caption
+                color: checkRow.refused ? Theme.error : Theme.textSecondary
+                FontMetrics { id: checkMetrics; font: checkLine.font }
+            }
+            // Changes are off: one click lets the row's words come true.
+            LinkButton {
+                objectName: addRow.namePrefix + "AllowChanges"
+                visible: addRow.check.allow === true && !!addRow.provider && addRow.provider.allowMutations === false
+                Layout.alignment: Qt.AlignTop
+                font.pointSize: Type.caption
+                text: qsTr("Allow changes")
+                onClicked: {
+                    addRow.provider.allowMutations = true
+                    field.forceActiveFocus()
+                    addRow.settle()
+                }
+            }
         }
     }
+    readonly property alias listView: listView
+    Connections {
+        target: addRow.provider && typeof addRow.provider.stateChanged === "function" ? addRow.provider : null
+        ignoreUnknownSignals: true
+        // The device or what is held changed under the text: the rows and
+        // their notes, and what Enter would do, again.
+        function onStateChanged() {
+            if (addRow.editing && popup.visible && !settleTimer.running)
+                refreshTimer.restart()
+            else if (addRow.editing)
+                addRow.recheck()
+        }
+    }
+    Timer { id: refreshTimer; interval: 200; onTriggered: if (addRow.editing) completion.refresh() }
 }

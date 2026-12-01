@@ -20,6 +20,7 @@ class FileSystemView;
 
 namespace telemetry::integration::tcp {
 class Server;
+class EncodedProfile;
 }
 
 namespace inspector_qml {
@@ -48,6 +49,11 @@ public:
 	// and buffers. It must be destroyed before any of them.
 	std::unique_ptr<telemetry::integration::tcp::Server>
 	makeTcpServer(resource::FileSystemView files, telemetry::client::Output rx,
+	              telemetry::client::Output tx);
+	// The same over the profile that admits a Batch (TBM1) and ReadMany, its
+	// files the profile's: what a check's Batch needs from a peer.
+	std::unique_ptr<telemetry::integration::tcp::Server>
+	makeTcpServer(telemetry::integration::tcp::EncodedProfile& profile, telemetry::client::Output rx,
 	              telemetry::client::Output tx);
 	// A valid request produces a correlated reply, including Model refusals.
 	// Envelope, session, overlap or capacity refusal returns zero bytes.

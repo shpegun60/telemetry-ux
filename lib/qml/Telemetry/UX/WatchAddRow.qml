@@ -1,39 +1,29 @@
-// The Watchlist's "+" row (WL-4b), as Live Expressions' "Add new expression":
-// a path typed or pasted, completed from the device's descriptor, added on
-// Enter - PathAddRow with the Watchlist's words and rules. A path the device
-// lacks is kept as a row (WL-4c), and so is one typed with no device (WL-8);
-// one already watched shows its row. Several
-// pasted lines are added at once, "path = value" lines copied from the
-// Watchlist included. Presentation only: the provider resolves and adds. MIT.
+// The Watchlist's "+ Add a path" (WL-4b, WL-10b): PathAddRow with the
+// Watchlist's mask and words. It lists what holds a value - groups, Fields,
+// a Field's members and elements; Enter on a group adds every value under
+// it, on a struct all its values. A path the device lacks is kept as a row
+// (WL-4c), and so is one typed with no device (WL-8); one already watched
+// shows its row. A Command, a Service or a write-only Field typed is
+// refused in words. Several pasted lines are added at once, "path = value"
+// lines copied from the Watchlist included. Presentation only: the provider
+// resolves and adds. MIT.
 import QtQuick
 
 PathAddRow {
     id: watchAdd
     objectName: "watchAddRow"
     namePrefix: "watchAdd"
-    required property var provider
+    target: PathCompletion.Watchlist
     // Enter on a value already watched: show its row (a source row).
     signal reveal(int row, string notice)
     restText: qsTr("Add a path")
     placeholderText: qsTr("device/Config.Gain, data/Samples[3]")
     accessibleName: qsTr("Add a path to the Watchlist")
-    accessibleDescription: qsTr("Type or paste paths, one per line. Down opens suggestions; Enter adds.")
-    quietStatuses: ["adds", "watched", "missing"]
-    addStatuses: ["adds", "missing"]
-    typingStatuses: ["adds", "watched"]
+    accessibleDescription: qsTr("Type or paste paths, one per line. Tab completes a segment; Enter adds; a group adds every value under it.")
     adapter: QtObject {
-        function check(text) {
-            return watchAdd.provider.checkWatchPath(text)
-        }
-        function candidates(text) {
-            return watchAdd.provider.watchPathCandidates(text)
-        }
-        function enter(text) {
-            if (watchAdd.check.status !== "watched")
-                return false
-            watchAdd.reveal(watchAdd.check.row, watchAdd.check.message)
+        function reveal(check) {
+            watchAdd.reveal(check.row, check.words || check.message || "")
             watchAdd.clear()
-            return true
         }
         function add(lines) {
             const result = watchAdd.provider.addWatchPaths(lines)
@@ -52,7 +42,8 @@ PathAddRow {
             else if (lines.length === 1 && kept === 1)
                 parts.push(qsTr("Added %1, not on this device").arg(first))
             else if (added > 0)
-                parts.push(lines.length === 1 && added === 1 ? qsTr("Added %1").arg(first)
+                parts.push(lines.length === 1 && added === 1 && !result.from ? qsTr("Added %1").arg(first)
+                           : lines.length === 1 && result.from ? qsTr("Added %L1 values from %2").arg(added).arg(result.from)
                            : lines.length === 1 ? qsTr("Added %L1 values of %2").arg(added).arg(first)
                            : qsTr("Added %L1").arg(added))
             if (result.already > 0)
@@ -70,7 +61,8 @@ PathAddRow {
                 notice: parts.join(" · "),
                 undoable: added > 0 || kept > 0,
                 serial: typeof result.serial === "number" ? result.serial : 0,
-                clear: added > 0 || kept > 0 || (result.already > 0 && parts.length === 1)
+                clear: added > 0 || kept > 0 || (result.already > 0 && parts.length === 1),
+                refused: !(added > 0 || kept > 0) && result.status !== "ok"
             }
         }
     }
