@@ -389,10 +389,9 @@ Pane {
     // without them, by "Watch the selected Field".
     readonly property bool treeBoxes: typeof provider.watchState === "function" &&
                                       typeof provider.setWatchMany === "function"
-    // The "+" row, where a provider resolves typed paths (WL-4b).
-    readonly property bool addAvailable: typeof provider.addWatchPaths === "function" &&
-                                         typeof provider.watchPathCandidates === "function" &&
-                                         typeof provider.checkWatchPath === "function"
+    // The "+" row, where a provider adds typed paths (WL-4b); what it lists
+    // and says is PathCompletion's (WL-10b).
+    readonly property bool addAvailable: typeof provider.addWatchPaths === "function"
 
     // The rows as shown, from the provider: one per value with its whole
     // path, or grouped by path - group, Field, member - folding as the Device

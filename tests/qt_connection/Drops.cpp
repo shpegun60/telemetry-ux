@@ -7,6 +7,7 @@
 // Watchlist, the Plot and the Batch at any depth, one Undo per drop; then the
 // panels, dragged over with a real drag's events: the frames' words, a
 // refusal in words, colour and glyph, the drag's badge. MIT.
+#include <Telemetry/UX/PathCompletion.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <Telemetry/UX/UndoHistory.hpp>
 #include <Telemetry/UX/WatchlistModel.hpp>
@@ -136,13 +137,6 @@ QVariantMap item(const char* kind, const char* path)
 {
 	return {{QStringLiteral("kind"), QString::fromLatin1(kind)}, {QStringLiteral("path"), QString::fromLatin1(path)}};
 }
-QStringList paths(const QVariantList& candidates)
-{
-	QStringList out;
-	for (const auto& candidate : candidates)
-		out << candidate.toMap().value(QStringLiteral("path")).toString();
-	return out;
-}
 QStringList names(QAbstractItemModel* list)
 {
 	QStringList out;
@@ -218,19 +212,26 @@ unsigned dropsAtAnyDepth()
 	DCHECK(tree && tree->indexOfGroupPath(QStringLiteral("power/metrology/harmonics/phaseA")).isValid());
 
 	// ---- The Watchlist on a group tree (14.3, 14.4 item 5) ----
-	// Completion one segment per Tab, at any depth.
-	DCHECK(paths(provider->watchPathCandidates(QStringLiteral("po"))) == QStringList{QStringLiteral("power/")});
-	DCHECK(paths(provider->watchPathCandidates(QStringLiteral("power/"))) ==
-	       (QStringList{QStringLiteral("power/metrology/"), QStringLiteral("power/meter/")}));
-	const auto metrology = provider->watchPathCandidates(QStringLiteral("power/metrology/"));
-	DCHECK(paths(metrology) == (QStringList{QStringLiteral("power/metrology/harmonics/"), QStringLiteral("power/metrology/Config")}));
-	DCHECK(metrology.first().toMap().value(QStringLiteral("values")).toInt() == 4 &&
-	       metrology.first().toMap().value(QStringLiteral("container")).toBool());
-	DCHECK(paths(provider->watchPathCandidates(QStringLiteral("power/metrology/harmonics/phaseA/S"))) ==
+	// Completion one segment per Tab, at any depth (PathCompletion, WL-10b).
+	ux::PathCompletion completion;
+	completion.setSource(provider);
+	const auto listed = [&](const QString& text) {
+		completion.setText(text);
+		return completion.paths();
+	};
+	DCHECK(listed(QStringLiteral("po")) == QStringList{QStringLiteral("power")});
+	DCHECK(completion.complete(QStringLiteral("po")) == QStringLiteral("power/"));
+	DCHECK(listed(QStringLiteral("power/")) == (QStringList{QStringLiteral("power/metrology"), QStringLiteral("power/meter")}));
+	DCHECK(listed(QStringLiteral("power/metrology/")) ==
+	       (QStringList{QStringLiteral("power/metrology/harmonics"), QStringLiteral("power/metrology/Config")}));
+	DCHECK(completion.get(0).value(QStringLiteral("typeText")) == QStringLiteral("4 Fields") &&
+	       completion.get(0).value(QStringLiteral("completion")) == QStringLiteral("power/metrology/harmonics/"));
+	DCHECK(listed(QStringLiteral("power/metrology/harmonics/phaseA/S")) ==
 	       QStringList{QStringLiteral("power/metrology/harmonics/phaseA/Spectrum")});
+	completion.setSource(nullptr);
 	DCHECK(provider->checkWatchPath(QStringLiteral("power/metrology/harmonics/phaseA/Spectrum.window")).value("adds").toInt() == 1);
 	DCHECK(provider->checkWatchPath(QStringLiteral("power/metrology/Clear")).value("message").toString() ==
-	       QStringLiteral("power/metrology/Clear is a Command. Only Fields can be watched."));
+	       QStringLiteral("power/metrology/Clear is a Command: the Watchlist takes Fields. Add it to the Batch."));
 	// Saved by the group's path; an older project's flat binding reopens; a
 	// group this device lacks is kept, its path written as a tree's.
 	auto added = provider->addWatchPaths({QStringLiteral("power/metrology/harmonics/phaseA/H3"), QStringLiteral("adc/Config.Gain")});
@@ -300,8 +301,9 @@ unsigned dropsAtAnyDepth()
 	plan = provider->dropPlan({item("field", "power/metrology/harmonics/phaseA/H3")}, QStringLiteral("plot"));
 	DCHECK(plan.value("words") == QStringLiteral("Drop to plot power/metrology/harmonics/phaseA/H3"));
 
-	// The Batch: one item per Field under a group; a Command only when
-	// picked by itself; this device has no Batch, which is said.
+	// The Batch: everything under a group (DD-2) - here with changes off, so
+	// its reads, its Command left out in words; a Command picked by itself;
+	// this device has no Batch, which is said.
 	plan = provider->dropPlan({item("group", "power")}, QStringLiteral("batch"));
 	DCHECK(plan.value("lines").toStringList() ==
 	       (QStringList{QStringLiteral("power/metrology/harmonics/phaseA/H3"), QStringLiteral("power/metrology/harmonics/phaseA/Spectrum"),

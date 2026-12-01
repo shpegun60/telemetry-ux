@@ -7,7 +7,6 @@
 #include "DemoPeer.hpp"
 
 #include <integration/encoded/Dispatcher.hpp>
-#include <integration/tcp/EncodedProfile.hpp>
 #include <integration/tcp/Server.hpp>
 #include <telemetry/Telemetry.hpp>
 #include <telemetry/descriptor/Descriptor.hpp>
@@ -616,14 +615,6 @@ DemoPeer::makeTcpServer(resource::FileSystemView files, telemetry::client::Outpu
 	    : impl_->readMany ? watchModel.view()
 	                      : model.view(),
 	    impl_->workspace, files, rx, tx);
-}
-
-std::unique_ptr<telemetry::integration::tcp::Server>
-DemoPeer::makeTcpServer(telemetry::integration::tcp::EncodedProfile& profile, telemetry::client::Output rx,
-                        telemetry::client::Output tx)
-{
-	return std::make_unique<telemetry::integration::tcp::Server>(
-	    impl_->writable ? impl_->writableModel.view() : model.view(), impl_->workspace, profile, rx, tx);
 }
 
 std::size_t DemoPeer::dispatch(telemetry::client::Input request, telemetry::client::Output reply,

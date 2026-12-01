@@ -504,10 +504,10 @@ void itemValues()
 	batch.setHistory(&history);
 	const auto line = [&batch](int row) { return role(batch, row, ux::BatchListModel::LineRole).toString(); };
 	// The status line is never empty: what to do with an empty Batch, then
-	// that it has not run.
+	// that it has not run, naming what acts until a run (DD-2).
 	CHECK(batch.status() == QStringLiteral("Add Fields, Commands and Services; Execute Batch sends them in one request, in order."));
 	CHECK(batch.add(serviceRow(peer)));
-	CHECK(batch.status() == QStringLiteral("Not executed yet"));
+	CHECK(batch.status() == QStringLiteral("Not executed yet · 1 item · calls 1 Service"));
 	// Before its run the item's outcome is "–", and its response shows its
 	// whole structure with "–" in every value.
 	CHECK(role(batch, 0, ux::BatchListModel::OutcomeRole).toString() == QStringLiteral("\u2013"));

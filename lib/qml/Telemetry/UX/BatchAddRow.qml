@@ -40,7 +40,7 @@ PathAddRow {
             const added = result.added || 0
             const ok = result.status === "ok" && added > 0
             batchAdd.lastRefused = !ok && (result.message || "").length > 0
-            batchAdd.lastCalls = ok && Array.isArray(result.calls) ? result.calls : []
+            batchAdd.lastCalls = ok && result.calls && result.calls.length > 0 ? Array.from(result.calls) : []
             batchAdd.lastMixed = ok && batchAdd.lastCalls.length > 0 && (result.reads || 0) + (result.writes || 0) > 0
             batchAdd.lastAllow = result.allow === true
             // One step to undo (UR-1); serial is the step's.

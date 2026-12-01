@@ -1449,7 +1449,7 @@ bool DynamicBatch::replace(int row, BatchRow value, const QString& words)
 	return true;
 }
 
-QString DynamicBatch::lineOf(const runtime::RuntimeSchema& schema, TypeId type, const QByteArray& bytes)
+QString DynamicBatch::lineOf(const runtime::RuntimeSchema& schema, TypeId type, const QByteArray& bytes, bool scalarsOnly)
 {
 	if (type == 0 || bytes.isEmpty() || !schema.valid())
 		return {};
@@ -1469,8 +1469,12 @@ QString DynamicBatch::lineOf(const runtime::RuntimeSchema& schema, TypeId type, 
 	QStringList parts;
 	const auto members = schema.members(type);
 	for (std::uint32_t at = 0; at < members.size(); ++at)
-		if (const auto member = view.value.member(at))
+		if (const auto member = view.value.member(at)) {
+			const auto* kind = schema.type(member.value.typeId());
+			if (scalarsOnly && !(kind && (kind->kind == TypeKind::Scalar || kind->kind == TypeKind::Enum)))
+				continue;
 			parts << schema_text::text(members[at].name) + QLatin1Char('=') + one(member.value);
+		}
 	return parts.join(QLatin1Char(' '));
 }
 } // namespace telemetry::ux

@@ -21,7 +21,7 @@ ApplicationWindow {
         property bool batchAttention: false
         readonly property bool batchSupported: true
         readonly property bool busy: false
-        readonly property bool allowMutations: true
+        property bool allowMutations: true
         readonly property var batchItems: batchAddItems
         // The selected item as Details shows it: nothing selected here.
         readonly property QtObject batchItem: QtObject {

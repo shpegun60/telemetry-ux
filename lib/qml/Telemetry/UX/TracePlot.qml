@@ -1169,8 +1169,9 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.leftMargin: Type.padding
                 Layout.rightMargin: Type.padding
-                Layout.preferredHeight: Math.min(legend.implicitHeight, plot.oneChipRow ? Type.controlHeight
-                                                                                        : 3 * Type.controlHeight + 2 * Type.spacing)
+                Layout.preferredHeight: Math.min(legend.implicitHeight, (plot.oneChipRow ? Type.controlHeight
+                                                                                         : 3 * Type.controlHeight + 2 * Type.spacing)
+                                                                        + (addChip.open ? addChip.implicitHeight + Type.spacing : 0))
                 readonly property bool scrolls: legend.implicitHeight > height + 0.5
                 contentWidth: width
                 contentHeight: legend.implicitHeight
@@ -1398,6 +1399,10 @@ FocusScope {
                         plot: plot
                         provider: plot.provider
                         available: legend.width
+                        // Opened below rows the legend scrolls past: brought into view.
+                        onOpenChanged: if (open) Qt.callLater(() => {
+                            legendScroll.contentY = Math.max(0, Math.min(addChip.y, legend.implicitHeight - legendScroll.height))
+                        })
                     }
                 }
             }

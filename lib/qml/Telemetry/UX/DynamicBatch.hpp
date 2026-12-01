@@ -180,8 +180,11 @@ public:
 	// A row made another operation of the same endpoint (Read | Write), as
 	// one step in words ("Make item 2 a write"); its uid stays.
 	bool replace(int row, BatchRow value, const QString& words);
-	// "value=2 factor=0.1", "3", "{Gain 1, …}": a request's values in one line.
-	[[nodiscard]] static QString lineOf(const runtime::RuntimeSchema& schema, TypeId type, const QByteArray& bytes);
+	// "value=2 factor=0.1", "3", "{Gain 1, …}": a request's values in one line;
+	// scalarsOnly leaves out a struct's or array's members, which the "+"
+	// row's form cannot carry (WL-10b's copy).
+	[[nodiscard]] static QString lineOf(const runtime::RuntimeSchema& schema, TypeId type, const QByteArray& bytes,
+	                                    bool scalarsOnly = false);
 	bool canExecute() const;
 	bool execute();
 	int count() const;

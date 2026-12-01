@@ -2004,7 +2004,7 @@ Pane {
                         const picked = panel.pickedFor(sourceIndex)
                         endpointDelegate.dragged = picked.map(panel.dropItem).filter(item => item !== null)
                         const first = endpointDelegate.dragged.length > 0 ? endpointDelegate.dragged[0] : null
-                        dragBadge.make(first ? (first.kind === "field" ? endpointDelegate.shownKind
+                        dragBadge.makeCounted(first ? (first.kind === "field" ? endpointDelegate.shownKind
                                                 : first.kind === "member" || first.kind === "element" ? endpointDelegate.shownKind
                                                 : first.kind) : "",
                                        first ? first.path : "", panel.badgeDetail(sourceIndex, picked),

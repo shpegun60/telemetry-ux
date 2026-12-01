@@ -2560,3 +2560,73 @@ Checks: `tests/dynamic_qml_configurator` (`fieldReadFromDefinition` reads the
 Field 30 times and watches every frame and every layout of the table: no row
 twice, no reset on a second Read; the Field read journey's second Read asserts
 no reset and still flashes the changed cell once).
+
+## One add-by-path for the Watchlist, the Batch and the Plot; a group brings everything (WL-10b, DD-2, December 2026)
+
+The designer's spec of 30 November 2026, part A, with the owner's decisions
+of the same day.
+
+**What hosts see.**
+- `PathCompletion` (new, `QML_ELEMENT`, `Telemetry/UX/PathCompletion.hpp`): one
+  completion model for every "+" row. A provider implements
+  `PathCompletionSource` (`DynamicConfiguratorProvider` does, through
+  `Q_INTERFACES`): its endpoints in tree order, the values inside a Field, each
+  row's note and what Enter would do with a text. `PathAddRow` draws it;
+  `WatchAddRow`, `BatchAddRow` and the new `PlotAddChip` are adapters (rest
+  text, target, add, words). The switches `quietStatuses`, `addStatuses`,
+  `typingStatuses`, `hideWhileTyping`, `openOnEmpty`, `enterAdds` and
+  `highlightBest` are gone: one behaviour. The adapter contract is now
+  `add(lines)`, `reveal(check)` and `ctrlEnter(check)`; `candidates(text)`,
+  `check(text)` and `enter(text)` are gone, and so are the Batch's kind
+  headings.
+- Removed: `DynamicConfiguratorProvider::watchPathCandidates` and
+  `batchPathCandidates`. A host that listed candidates itself uses a
+  `PathCompletion` with the provider as its source. `WatchlistPanel` offers
+  its "+" row wherever the provider has `addWatchPaths`.
+- `checkWatchPath` and `checkBatchPath` keep their keys (`message` is also
+  `words`) and say "Enter adds …" with counts by kind. A group named whole
+  ("power" or "power/") is an answer of its own: the Watchlist adds every value
+  under it, the Batch every Field, Command and Service. `addWatchPaths` and
+  `addBatchPaths` take a group as a line. The Batch's "partial" status is gone
+  (the row highlights the best match instead) and a name is no longer matched
+  word by word ("dev set"): the row finds as the Device tree does.
+- Values in the Batch's add row: `control/Scale value=2 factor=3` sets the
+  request (missing ones stay at zero; a wrong name is refused, "control/Scale
+  takes value and factor, not gain."); `path = value` writes a Field, or the
+  Field with one of its own members set. `endpoint_paths::Pick` gains `value`
+  and `hasValue`; a Command's tail is no longer refused.
+- New on the provider: `checkPlotPath(text)` and `plotPaths(lines)` (the
+  Plot's "+ Value": its values join the Watchlist and the Plot in one step, as
+  a drop does), `removeBatchItems(uids, words)` (one step), `batchLines()` (the
+  copy form; a struct's or array's members inside a request are not carried
+  and start at zero when pasted), `batchKinds`, `deviceName` (a host's name
+  for the device in the words; empty says "this device").
+  `DynamicBatch::removeMany`, `DynamicBatch::lineOf(..., scalarsOnly)`,
+  `WatchTraces::nextColorIndex()`, `TreeFilter::findSegments` and `findIn`
+  (the tree's find rule, shared).
+- DD-2: a group dropped, added, pasted or sent with Ctrl+B brings every
+  Field, Command and Service under it into the Batch, all enabled, in tree
+  order, as one step. `dropPlan(…, "batch")` gains `kinds` {reads, writes,
+  commands, services}, `leftOut` and `allow`; `dropOn` gains `calls` (the uids
+  of the Commands and Services it added). With changes off the reads come and
+  what acts is left out, said with "Allow changes". The Batch's rows show a
+  glyph and Details' verb (Read, Write, Execute, Call); until a run the status
+  line names what acts ("Not executed yet · 5 items · runs 1 Command · calls 1
+  Service") and Execute's tooltip repeats it (`BatchPanel.executeTip`). The
+  notice offers Undo and "Keep only the reads". Ctrl+C copies the current item
+  in the add row's own form, Ctrl+Shift+C every item. The drag badge counts a
+  group by kind, the parts that act in the primary text with their glyph
+  (`DragBadge.make(kind, path, detail, counts)`).
+- Three faults: a refused drop now says why on the target's notice line after
+  the release (Watchlist, Batch, Plot); the Batch no longer adds when its field
+  loses focus; suggestions use `PathLabel`, dropping whole segments.
+- `TcpDemoServer::setBatchFingerprint` admits a Batch for a check (session.bin
+  and batch.bin in its file table); the demo dispatches no Batch.
+
+Left for part B (DD-1, BA-5): the landing slot and motion, transfers past one
+request, the 1,024-item ceiling; the Batch header still says "of 32 items".
+
+Checks: `tests/qml_layout/PathCompletion.cpp` (199 checks, every behaviour
+above through a real provider and connection with a Batch), `BatchAdd.cpp`
+and `WatchTree.cpp` (the panels with fixture providers that are no completion
+source), `tests/qt_connection` (`watchPaths`, `batchPaths`, `Drops.cpp`).

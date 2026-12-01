@@ -337,7 +337,8 @@ FocusScope {
                                ? whole.substring(field.text.length) : ""
                     }
                     visible: next.length > 0 && field.activeFocus
-                    x: field.positionToRectangle(field.text.length).x + 1
+                    // After the caret, which stands at the end while it shows.
+                    x: field.cursorRectangle.x + 1
                     anchors.verticalCenter: parent.verticalCenter
                     text: next
                     font: field.font
@@ -435,6 +436,11 @@ FocusScope {
                     y = below >= under + height + Type.tight ? under : -height
                 }
                 onAboutToShow: place()
+                // A new list measures its columns afresh.
+                onClosed: {
+                    addRow.typeColumn = 0
+                    addRow.noteColumn = 0
+                }
                 margins: 0
                 x: field.x
                 width: Math.min(addRow.popupMaxWidth, Math.max(Type.bodyPixels * 18, field.width))

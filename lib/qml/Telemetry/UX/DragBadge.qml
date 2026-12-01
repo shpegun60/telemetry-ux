@@ -38,7 +38,11 @@ Rectangle {
         return result.saveToFile(name.replace(/^file:\/\/\//, "")) ? name : ""
     }
     // Grabs what it shows now; made() carries the image's url.
-    function make(kind, path, detail, counts) {
+    function make(kind, path, detail) {
+        makeCounted(kind, path, detail, null)
+    }
+    // The same, a group's counts by kind under the path (DD-2).
+    function makeCounted(kind, path, detail, counts) {
         badge.kind = kind
         badge.path = path
         badge.detail = detail

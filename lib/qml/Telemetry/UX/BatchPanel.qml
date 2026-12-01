@@ -117,7 +117,7 @@ Pane {
     }
     readonly property int acts: (kinds.commands || 0) + (kinds.services || 0)
     // Execute's tooltip: what it sends, and the Commands and Services it runs.
-    readonly property string executeWords: acts > 0
+    readonly property string executeTip: acts > 0
         ? qsTr("Sends %L1 items in order: %2. This cannot be undone.").arg(kinds.items || provider.batchCount).arg(actsWords())
         : qsTr("Sends every item in one request, in order. This cannot be undone.")
     // "runs 4 Commands and calls 1 Service"
@@ -212,7 +212,7 @@ Pane {
                 TextMetrics { id: sendingWords; font: executeBatch.font; text: qsTr("Sending…") }
                 ToolTip.visible: hovered
                 ToolTip.delay: 700
-                ToolTip.text: panel.executeWords
+                ToolTip.text: panel.executeTip
                 Accessible.description: ToolTip.text
                 onClicked: {
                     panel.tell("", 0, false)
@@ -776,52 +776,65 @@ Pane {
                             objectName: "batchAddNoticeGlyph"
                             visible: panel.noticeRefused
                         }
-                        UndoNotice {
-                            id: batchNotice
-                            objectName: "batchAddNotice"
-                            Layout.fillWidth: !keepReads.visible && !allowChanges.visible
-                            Layout.maximumWidth: batchNoticeRow.width
-                            history: panel.provider && panel.provider.history ? panel.provider.history : null
-                            kinds: ["batch.items"]
-                            color: panel.noticeRefused ? Theme.error : Theme.textSecondary
-                            onMessageChanged: if (message !== panel.noticeSaid) { panel.noticeCalls = []; panel.noticeAllow = false }
+                        // The words, then the links; a link that has no room
+                        // goes to the next line, never over the words.
+                        Flow {
+                            id: noticeFlow
+                            Layout.fillWidth: true
+                            spacing: Type.tight
+                            UndoNotice {
+                                id: batchNotice
+                                objectName: "batchAddNotice"
+                                width: Math.min(implicitWidth, noticeFlow.width)
+                                history: panel.provider && panel.provider.history ? panel.provider.history : null
+                                kinds: ["batch.items"]
+                                color: panel.noticeRefused ? Theme.error : Theme.textSecondary
+                                onMessageChanged: if (message !== panel.noticeSaid) { panel.noticeCalls = []; panel.noticeAllow = false }
+                            }
+                            Row {
+                                visible: panel.noticeCalls.length > 0 && panel.noticeMixed
+                                spacing: Type.tight
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "·"
+                                    color: Theme.textMuted
+                                    font.pointSize: Type.caption
+                                    Accessible.ignored: true
+                                }
+                                // One click where crossing out each Command would take several (DD-2).
+                                LinkButton {
+                                    id: keepReads
+                                    objectName: "batchKeepReads"
+                                    visible: panel.noticeCalls.length > 0 && panel.noticeMixed
+                                    text: qsTr("Keep only the reads")
+                                    font.pointSize: Type.caption
+                                    enabled: !panel.provider.batchPending && !panel.provider.busy
+                                    ToolTip.visible: hovered
+                                    ToolTip.delay: 700
+                                    ToolTip.text: qsTr("Remove this addition's Commands and Services. Ctrl+Z puts them back.")
+                                    onClicked: panel.keepOnlyReads()
+                                }
+                            }
+                            Row {
+                                visible: panel.noticeAllow && panel.provider.allowMutations === false
+                                spacing: Type.tight
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "·"
+                                    color: Theme.textMuted
+                                    font.pointSize: Type.caption
+                                    Accessible.ignored: true
+                                }
+                                LinkButton {
+                                    id: allowChanges
+                                    objectName: "batchAllowChanges"
+                                    visible: panel.noticeAllow && panel.provider.allowMutations === false
+                                    text: qsTr("Allow changes")
+                                    font.pointSize: Type.caption
+                                    onClicked: panel.provider.allowMutations = true
+                                }
+                            }
                         }
-                        Label {
-                            visible: keepReads.visible
-                            text: "·"
-                            color: Theme.textMuted
-                            font.pointSize: Type.caption
-                            Accessible.ignored: true
-                        }
-                        // One click where crossing out each Command would take several (DD-2).
-                        LinkButton {
-                            id: keepReads
-                            objectName: "batchKeepReads"
-                            visible: panel.noticeCalls.length > 0 && panel.noticeMixed
-                            text: qsTr("Keep only the reads")
-                            font.pointSize: Type.caption
-                            enabled: !panel.provider.batchPending && !panel.provider.busy
-                            ToolTip.visible: hovered
-                            ToolTip.delay: 700
-                            ToolTip.text: qsTr("Remove this addition's Commands and Services. Ctrl+Z puts them back.")
-                            onClicked: panel.keepOnlyReads()
-                        }
-                        Label {
-                            visible: allowChanges.visible
-                            text: "·"
-                            color: Theme.textMuted
-                            font.pointSize: Type.caption
-                            Accessible.ignored: true
-                        }
-                        LinkButton {
-                            id: allowChanges
-                            objectName: "batchAllowChanges"
-                            visible: panel.noticeAllow && panel.provider.allowMutations === false
-                            text: qsTr("Allow changes")
-                            font.pointSize: Type.caption
-                            onClicked: panel.provider.allowMutations = true
-                        }
-                        Item { Layout.fillWidth: keepReads.visible || allowChanges.visible }
                     }
                     // The room under the list stays empty; nothing is pinned
                     // to the bottom.
@@ -1031,7 +1044,7 @@ Pane {
         const ok = result.status === "ok" && result.added > 0
         batchAdd.lastRefused = !ok
         const kinds = result.kinds || {}
-        const calls = ok && Array.isArray(result.calls) ? result.calls : []
+        const calls = ok && result.calls && result.calls.length > 0 ? Array.from(result.calls) : []
         tell(result.message || result.refusal || "", ok ? result.serial || 0 : 0, !ok, calls,
              calls.length > 0 && (kinds.reads || 0) + (kinds.writes || 0) > 0, result.allow === true)
         if (ok)
@@ -1069,7 +1082,7 @@ Pane {
     function tell(words, serial, refused, calls, mixed, allow) {
         noticeSaid = words
         noticeRefused = refused === true
-        noticeCalls = Array.isArray(calls) ? calls : []
+        noticeCalls = calls && calls.length > 0 ? Array.from(calls) : []
         noticeMixed = mixed === true
         noticeAllow = allow === true
         batchNotice.say(words, serial || 0)

@@ -277,8 +277,13 @@ old values and old-session recipes cannot become current or run automatically.
 
 The provider exposes `batchSupported`, `batchItems`, `batchCount`, `batchPending`,
 `canExecuteBatch`, `batchStatus`, `batchSelection` and `batchItem`. Its
-invokables are `checkBatchPath(text)`, `batchPathCandidates(text)` and
-`addBatchPaths(lines)` (the **+** row), `removeBatch(row)`, `moveBatch(row,
+invokables are `checkBatchPath(text)` and `addBatchPaths(lines)` (the **+**
+row, whose list is `PathCompletion`'s; a group brings every Field, Command
+and Service under it, `name=value` after a Command's path sets its values,
+`path = value` writes a Field), `removeBatchItems(uids, words)` ("Keep only
+the reads": several items out in one step), `batchLines()` (every item in the
+row's own form, what Ctrl+C copies), `batchKinds` (`{items, reads, writes,
+commands, services}`, the guard before Execute), `removeBatch(row)`, `moveBatch(row,
 delta)` (delta -1/+1), `moveBatchTo(row, to)` (a drag: one item to another
 place, one undo step), `clearBatch()`, `selectBatch(row)` and `executeBatch()`.
 Operation names are `read`, `write`, `command` and `service`. `batchFinished()`

@@ -971,9 +971,10 @@ int main(int argc, char** argv)
 			settle();
 			CHECK(panel->property("viewInBar").toBool() && !treeItem->property("shown").toBool());
 
-			// The "+" row (WL-4b): Down past the last row edits it; typing
-			// completes from the provider; Enter on a candidate fills the
-			// field, on the path adds it; pasted lines go in at once.
+			// The "+" row (WL-4b): Down past the last row edits it; pasted
+			// lines go in at once; Esc leaves it. What it lists and says is
+			// PathCompletion's over a real provider (WL-10b, PathCompletion.cpp):
+			// this fixture is no completion source, so the row lists nothing.
 			window->setWidth(720);
 			settle();
 			CHECK(named(content, "watchAddRow") && named(content, "watchAddRest"));
@@ -982,94 +983,20 @@ int main(int argc, char** argv)
 			key(window, Qt::Key_Down);
 			auto* addField = named(content, "watchAddField");
 			CHECK(addField && addField->hasActiveFocus() && !named(content, "watchAddRest"));
-			// A top-level group, whose path ends in "." already, goes in with
-			// one dot: by Enter, by Tab, and by a click.
-			typeText(window, "d");
-			settle();
-			key(window, Qt::Key_Down);
-			key(window, Qt::Key_Return);
-			CHECK(addField->property("text").toString() == QStringLiteral("device."));
-			addField->setProperty("text", QString());
-			typeText(window, "de");
-			settle();
-			key(window, Qt::Key_Tab);
-			CHECK(addField->property("text").toString() == QStringLiteral("device."));
-			addField->setProperty("text", QString());
-			typeText(window, "s");
-			settle();
-			{
-				// The popup's rows live in the window's overlay, under its content item.
-				QQuickItem* second = nullptr;
-				const std::function<void(QQuickItem*)> find = [&](QQuickItem* item) {
-					if (item->objectName() == QLatin1String("watchAddCandidate") && item->isVisible() &&
-					    item->property("index").toInt() == 1)
-						second = item;
-					for (auto* child : item->childItems())
-						find(child);
-				};
-				find(window->contentItem());
-				CHECK(second != nullptr);
-				if (second) {
-					const auto at = second->mapToScene(QPointF(second->width() / 2, second->height() / 2)).toPoint();
-					QTest::mouseClick(window, Qt::LeftButton, {}, at);
-					settle();
-				}
-				CHECK(addField->property("text").toString() == QStringLiteral("signals."));
-			}
-			addField->setProperty("text", QString());
-			settle();
-			typeText(window, "device.");
-			settle();
-			auto* addPopup = window->findChild<QObject*>(QStringLiteral("watchAddPopup"));
-			CHECK(addPopup && addPopup->property("visible").toBool());
 			shot(window, argc, argv, QStringLiteral("watch-add-720"));
-			key(window, Qt::Key_Down);
-			key(window, Qt::Key_Down);
-			key(window, Qt::Key_Return);  // device/Config, a struct: its members next
-			CHECK(addField->property("text").toString() == QStringLiteral("device/Config."));
-			typeText(window, "Gain");
-			settle();
-			CHECK(textOf(content, "watchAddCheck") == QStringLiteral("Adds device/Config.Gain"));
-			key(window, Qt::Key_Return);
-			CHECK(calls.addedLines == QStringList({QStringLiteral("device/Config.Gain")}));
-			CHECK(addField->property("text").toString().isEmpty() && addField->hasActiveFocus());
-			CHECK(textOf(content, "watchNotice") == QStringLiteral("Added device/Config.Gain"));
-			CHECK(named(content, "undoNoticeLink"));
-			// A Command is refused in words, and Enter adds nothing.
-			typeText(window, "control/Execute");
-			settle();
-			CHECK(textOf(content, "watchAddCheck") ==
-			      QStringLiteral("control/Execute is a Command. Only Fields can be watched."));
-			calls.addedLines.clear();
-			key(window, Qt::Key_Return);
-			CHECK(calls.addedLines.isEmpty());
-			QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
-			key(window, Qt::Key_Delete);
 			// Several lines pasted, as copied from the Watchlist: added at once.
 			QGuiApplication::clipboard()->setText(QStringLiteral("device/Config.Gain = 1.5\ndevice/Voltage = 230\n"));
 			QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
 			settle();
 			CHECK(calls.addedLines == QStringList({QStringLiteral("device/Config.Gain = 1.5"), QStringLiteral("device/Voltage = 230")}));
 			CHECK(textOf(content, "watchNotice") == QStringLiteral("Added 2"));
-			// A path this device lacks: said quietly, and Enter keeps it as a row.
+			CHECK(addField->property("text").toString().isEmpty() && addField->hasActiveFocus());
+			// A click away, or Enter with nothing the row can name: nothing added.
+			calls.addedLines.clear();
 			typeText(window, "device/Nope");
 			settle();
-			auto* nopeCheck = named(content, "watchAddCheck");
-			CHECK(nopeCheck->property("text").toString() == QStringLiteral("device/Nope is not on this device."));
 			key(window, Qt::Key_Return);
-			CHECK(calls.addedLines == QStringList({QStringLiteral("device/Nope")}));
-			CHECK(textOf(content, "watchNotice") == QStringLiteral("Added device/Nope, not on this device"));
-			CHECK(addField->property("text").toString().isEmpty() && named(content, "undoNoticeLink"));
-			// Half typed, the suggestions going on from it: Enter takes the first,
-			// never keeps the half as a row the device lacks.
-			// Enter at once, before the suggestions settle: made again first.
-			calls.addedLines.clear();
-			for (const char* at = "device/Config.G"; *at; ++at)
-				QTest::keyClick(window, *at);
-			key(window, Qt::Key_Return);
-			CHECK(calls.addedLines.isEmpty() && addField->property("text").toString() == QStringLiteral("device/Config.Gain"));
-			key(window, Qt::Key_Return);
-			CHECK(calls.addedLines == QStringList({QStringLiteral("device/Config.Gain")}));
+			CHECK(calls.addedLines.isEmpty());
 			key(window, Qt::Key_Escape);
 			CHECK(named(content, "watchAddRest"));
 			window->setWidth(480);

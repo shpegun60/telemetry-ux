@@ -45,19 +45,31 @@ Item {
     readonly property real rwWidth: Math.ceil(rwMetrics.advanceWidth("rw"))
     readonly property real noteOwn: note.length > 0 ? Math.ceil(noteMetrics.advanceWidth) + (swatched ? 8 + Type.tight : 0) : 0
     readonly property real noteFull: Math.max(row.noteColumn, noteOwn)
-    onTypeOwnChanged: if (typeOwn > row.typeColumn) row.typeColumn = typeOwn
-    onNoteOwnChanged: if (noteOwn > row.noteColumn) row.noteColumn = noteOwn
+    // The columns grow after the rows are laid out, never inside a binding.
+    function growColumns() {
+        if (typeOwn > row.typeColumn)
+            row.typeColumn = typeOwn
+        if (noteOwn > row.noteColumn)
+            row.noteColumn = noteOwn
+    }
+    onTypeOwnChanged: Qt.callLater(growColumns)
+    onNoteOwnChanged: Qt.callLater(growColumns)
+    Component.onCompleted: Qt.callLater(growColumns)
     function need(withNote, withRw, typeWidth) {
         return pathX + pathLabel.implicitWidth + (typeWidth > 0 ? gap + typeWidth : 0)
              + (withRw ? gap + rwWidth : 0) + (withNote && noteFull > 0 ? gap + noteFull : 0)
     }
+    // The order things give way: the note, rw, the type's scopes; then
+    // path segments, the type keeping its own width; last the type elides.
+    // The columns line up while the room holds them.
     readonly property bool showNote: noteFull > 0 && need(true, true, typeFull) <= end
     readonly property bool showRw: need(false, true, typeFull) <= end
-    readonly property bool shortScopes: need(false, false, typeFull) > end
+    readonly property bool shortScopes: need(false, false, typeOwn) > end
+    readonly property real typeWanted: shortScopes ? typeShort : need(false, false, typeFull) <= end ? typeFull : typeOwn
     // Laid out from the right: note, rw, type; the path label takes the rest.
     readonly property real noteX: end - (showNote ? noteFull : 0)
     readonly property real rwX: noteX - (showNote ? gap : 0) - (showRw ? rwWidth : 0)
-    readonly property real typeWidth: Math.max(0, Math.min(shortScopes ? typeShort : typeFull,
+    readonly property real typeWidth: Math.max(0, Math.min(typeWanted,
                                                            rwX - (showRw ? gap : 0) - gap - pathX - pathLabel.shortestWidth))
     readonly property real typeX: rwX - (showRw ? gap : 0) - typeWidth
 
