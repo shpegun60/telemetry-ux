@@ -121,7 +121,9 @@ Pane {
     // section header of its own state and time. A host's list has none.
     readonly property var transfers: {
         void providerRevision
-        return provider && Array.isArray(provider.batchTransfers) ? provider.batchTransfers : []
+        // A QVariantList arrives as a sequence, not an Array: copied into one.
+        const list = provider ? provider.batchTransfers : null
+        return list && typeof list.length === "number" ? Array.from(list) : []
     }
     readonly property int transferCount: transfers.length
     readonly property var limits: {

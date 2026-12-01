@@ -695,6 +695,8 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			     batchSaid("Stopped before transfer %L1 of %L2: %3").arg(at + 1).arg(total).arg(statusText(sent.status)),
 			     run->transfers[std::size_t(at)].first);
 		}
+		if (ended)
+			showItem();
 		finishPublication();
 		signal();
 		if (ended && finished)
@@ -1656,12 +1658,17 @@ void DynamicBatch::poll()
 		p->status = batchSaid("Sending transfer %L1 of %L2…").arg(at + 2).arg(total);
 		p->attention = false;
 	}
-	// The values the item pane showed while it ran, for the cells that changed.
-	p->values.noteUpdate();
-	p->responses.noteUpdate();
-	p->showItem();
-	p->values.dropUpdate();
-	p->responses.dropUpdate();
+	// The values the item pane showed while it ran, for the cells that
+	// changed: once its item's transfer is in, or the run is over. Between
+	// transfers an item still waiting keeps its pane as Execute left it.
+	const bool selectedHere = p->selected >= transfer.first && p->selected < transfer.first + transfer.count;
+	if (ended || selectedHere) {
+		p->values.noteUpdate();
+		p->responses.noteUpdate();
+		p->showItem();
+		p->values.dropUpdate();
+		p->responses.dropUpdate();
+	}
 	if (said) {
 		// Under way, or stopped: said above.
 	} else if (total > 1) {
