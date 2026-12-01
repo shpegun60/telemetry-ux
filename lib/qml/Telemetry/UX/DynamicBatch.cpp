@@ -656,6 +656,28 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		scheduleSend(at, placeholder, QDateTime::currentMSecsSinceEpoch() + 2000, 0);
 	}
 
+	// The item with this uid made current on the next turn, as a click makes
+	// it, while it is still held and nothing else runs.
+	void selectLater(quint64 uid)
+	{
+		const auto weak = weak_from_this();
+		QTimer::singleShot(0, &deferredContext, [weak, uid] {
+			const auto p = weak.lock();
+			if (!p || p->request || p->publishing || p->model.changing() || p->responses.changing() ||
+			    p->values.changing())
+				return;
+			const auto& rows = p->model.rows();
+			const auto found = std::find_if(rows.begin(), rows.end(), [uid](const BatchRow& row) { return row.uid == uid; });
+			if (found == rows.end())
+				return;
+			p->publishing = true;
+			p->selected = int(found - rows.begin());
+			p->showItem();
+			p->finishPublication();
+			p->signal();
+		});
+	}
+
 	void scheduleSend(int at, std::shared_ptr<Request> placeholder, qint64 deadline, int delay)
 	{
 		const auto weak = weak_from_this();
@@ -1645,8 +1667,10 @@ void DynamicBatch::poll()
 			            .arg(failedAt + 1)
 			            .arg(row.name, why(row).sentence),
 			        failedAt);
-			// The refused item is the current one, its pane showing why.
-			p->selected = failedAt;
+			// The refused item becomes the current one, its pane showing why:
+			// on the next turn, as a click would choose it, never inside the
+			// completion's publication.
+			p->selectLater(p->model.rows()[std::size_t(failedAt)].uid);
 		}
 	} else if (more) {
 		// The next transfer goes on the next turn of the event loop: the
