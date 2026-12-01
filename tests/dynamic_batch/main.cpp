@@ -5,6 +5,7 @@
 #include "../helpers/UndoKinds.hpp"
 #include <QtTest/QAbstractItemModelTester>
 #include <QtTest/QSignalSpy>
+#include <QtTest/QTest>
 #include <utility>
 
 namespace ux = telemetry::ux;
@@ -799,6 +800,10 @@ void transfersInOrder()
 	CHECK(!batch.add(row) && !batch.remove(0) && !batch.execute() && !batch.clear());
 	peer.finish();
 	batch.poll();
+	// The next transfer goes on the next turn of the event loop (the session
+	// refuses one made inside its own completion); the Batch stays pending.
+	CHECK(batch.pending() && peer.calls == 1 && !batch.add(row));
+	f::events();
 	CHECK(batch.pending() && peer.calls == 2 && peer.submitted.size() == 32 && peer.finishes == 0);
 	CHECK(batch.status() == QStringLiteral("Sending transfer 2 of 3…") && batch.transfers()[0].state == T::State::Done &&
 	      batch.transfers()[0].at > 0 && batch.transfers()[1].state == T::State::Sending);
@@ -806,9 +811,11 @@ void transfersInOrder()
 	      role(batch, 40, M::OutcomeRole).toString() == QStringLiteral("Sending…"));
 	peer.finish();
 	batch.poll();
+	f::events();
 	CHECK(peer.calls == 3 && peer.submitted.size() == 6 && peer.finishes == 0);
 	peer.finish();
 	batch.poll();
+	f::events();
 	CHECK(!batch.pending() && peer.finishes == 1 && !batch.attention() &&
 	      batch.status().startsWith(QStringLiteral("Executed ")) &&
 	      batch.status().contains(QStringLiteral(" in 3 transfers over ")) &&
@@ -821,10 +828,12 @@ void transfersInOrder()
 	CHECK(batch.execute());
 	peer.finish();
 	batch.poll();
+	f::events();
 	peer.refuseAt = 7;
 	peer.finish();
 	peer.refuseAt = -1;
 	batch.poll();
+	f::events();
 	CHECK(!batch.pending() && peer.calls == 5 && peer.finishes == 2 && batch.attention());
 	CHECK(batch.status() ==
 	      QStringLiteral("Stopped after transfer 2 of 3: item 40, device/Serial, was not read · items 65-70 not sent"));
@@ -850,13 +859,34 @@ void transfersInOrder()
 	batch.poll();
 	CHECK(!batch.pending() && peer.finishes == 3 && batch.status().contains(QStringLiteral(" in 1 transfer over ")) &&
 	      batch.status().contains(QStringLiteral(" · 70 of 70 done")) && batch.resumeFrom() == -1);
-	// A transfer the session refuses at once stops the run before it.
+	// A busy session (its own turn, a full queue) is tried again, and the
+	// transfer goes once it takes it.
 	CHECK(batch.execute());
-	peer.refusal = cl::Status::QueueFull;
+	peer.refusal = cl::Status::Busy;
 	peer.finish();
 	batch.poll();
+	const auto triedBefore = peer.calls;
+	f::events();
+	QTest::qWait(60);
+	CHECK(batch.pending() && peer.calls > triedBefore && peer.finishes == 3 &&
+	      batch.status() == QStringLiteral("Sending transfer 2 of 3…"));
 	peer.refusal = cl::Status::Ok;
-	CHECK(!batch.pending() && peer.finishes == 4 && batch.resumeFrom() == 32 &&
+	CHECK(QTest::qWaitFor([&] { return peer.busy; }, 1000) && batch.transfers()[1].state == T::State::Sending);
+	peer.finish();
+	batch.poll();
+	f::events();
+	peer.finish();
+	batch.poll();
+	f::events();
+	CHECK(!batch.pending() && peer.finishes == 4 && batch.status().contains(QStringLiteral(" in 3 transfers over ")));
+	// A transfer the session refuses outright stops the run before it.
+	CHECK(batch.execute());
+	peer.refusal = cl::Status::InvalidArgument;
+	peer.finish();
+	batch.poll();
+	f::events();
+	peer.refusal = cl::Status::Ok;
+	CHECK(!batch.pending() && peer.finishes == 5 && batch.resumeFrom() == 32 &&
 	      batch.status().startsWith(QStringLiteral("Stopped before transfer 2 of 3: ")) &&
 	      batch.status().endsWith(QStringLiteral(" · items 33-70 not sent")) &&
 	      batch.transfers()[1].state == T::State::NotSent);

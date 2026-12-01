@@ -6,6 +6,7 @@
 #include <QtCore/QDateTime>
 #include <QtCore/QPointer>
 #include <QtCore/QTime>
+#include <QtCore/QTimer>
 #include <algorithm>
 #include <initializer_list>
 #include <utility>
@@ -638,6 +639,66 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		run->resume = resume;
 		status = first >= 0 ? why + batchSaid(" · %1 not sent").arg(itemsWords(first, last)) : why;
 		attention = true;
+	}
+
+	// The run's transfer at, sent on the next turn of the event loop: the
+	// session refuses a request made from inside its own completion (Busy).
+	// While it says Busy, or its queue is full, it is tried again for up to
+	// two seconds; then the run stops before it. Until it goes, a placeholder
+	// keeps the Batch pending.
+	void queueSend(int at)
+	{
+		auto placeholder = std::make_shared<Request>();
+		placeholder->storage = source.storage;
+		placeholder->session = source.session ? source.session() : 0;
+		placeholder->transfer = at;
+		request = placeholder;
+		scheduleSend(at, placeholder, QDateTime::currentMSecsSinceEpoch() + 2000, 0);
+	}
+
+	void scheduleSend(int at, std::shared_ptr<Request> placeholder, qint64 deadline, int delay)
+	{
+		const auto weak = weak_from_this();
+		QTimer::singleShot(delay, &deferredContext, [weak, at, placeholder = std::move(placeholder), deadline] {
+			if (const auto p = weak.lock())
+				p->trySend(at, placeholder, deadline);
+		});
+	}
+
+	void trySend(int at, const std::shared_ptr<Request>& placeholder, qint64 deadline)
+	{
+		// Something since (a stop, a reset) took its place.
+		if (request != placeholder || !run || at <= 0 || at >= int(run->transfers.size()))
+			return;
+		if (publishing || model.changing() || responses.changing() || values.changing()) {
+			scheduleSend(at, placeholder, deadline, 10);
+			return;
+		}
+		const int total = int(run->transfers.size());
+		publishing = true;
+		bool ended = true;
+		if (!current() || placeholder->storage != source.storage || !source.session ||
+		    source.session() != placeholder->session) {
+			request.reset();
+			stop(at - 1, batchSaid("Stopped after transfer %L1 of %L2: the connection ended").arg(at).arg(total), -1);
+		} else if (const auto sent = send(at); sent) {
+			ended = false;
+		} else if ((sent.status == client::Status::Busy || sent.status == client::Status::QueueFull) &&
+		           QDateTime::currentMSecsSinceEpoch() < deadline) {
+			request = placeholder;
+			finishPublication();
+			scheduleSend(at, placeholder, deadline, 20);
+			return;
+		} else {
+			request.reset();
+			stop(at - 1,
+			     batchSaid("Stopped before transfer %L1 of %L2: %3").arg(at + 1).arg(total).arg(statusText(sent.status)),
+			     run->transfers[std::size_t(at)].first);
+		}
+		finishPublication();
+		signal();
+		if (ended && finished)
+			finished();
 	}
 
 	// A row as a "batch.items" fragment: its place and the row itself.
@@ -1586,16 +1647,14 @@ void DynamicBatch::poll()
 			p->selected = failedAt;
 		}
 	} else if (more) {
-		const auto next = p->send(at + 1);
+		// The next transfer goes on the next turn of the event loop: the
+		// session refuses a request made from inside its own completion
+		// (Busy). Until then the Batch stays pending.
+		p->queueSend(at + 1);
 		said = true;
-		if (next) {
-			p->status = batchSaid("Sending transfer %L1 of %L2…").arg(at + 2).arg(total);
-			p->attention = false;
-			ended = false;
-		} else {
-			p->stop(at, batchSaid("Stopped before transfer %L1 of %L2: %3").arg(at + 2).arg(total).arg(statusText(next.status)),
-			        run.transfers[std::size_t(at) + 1].first);
-		}
+		ended = false;
+		p->status = batchSaid("Sending transfer %L1 of %L2…").arg(at + 2).arg(total);
+		p->attention = false;
 	}
 	// The values the item pane showed while it ran, for the cells that changed.
 	p->values.noteUpdate();
