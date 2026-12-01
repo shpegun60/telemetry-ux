@@ -1481,6 +1481,14 @@ Pane {
             // The Batch changed under the row: what Enter would do may too.
             if (batchAdd.editing)
                 batchAdd.recheck()
+            // The provider chose the current item (a stopped run's refused
+            // item, BA-5): the list follows, in view, so the pane and its
+            // folds are that item's.
+            const chosen = typeof panel.provider.batchSelection === "number" ? panel.provider.batchSelection : -1
+            if (chosen >= 0 && chosen < items.count && chosen !== items.currentIndex) {
+                items.currentIndex = chosen
+                items.positionViewAtIndex(chosen, ListView.Contain)
+            }
         }
     }
 }
