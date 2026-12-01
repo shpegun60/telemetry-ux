@@ -1485,10 +1485,14 @@ Pane {
             // item, BA-5): the list follows, in view, so the pane and its
             // folds are that item's.
             const chosen = typeof panel.provider.batchSelection === "number" ? panel.provider.batchSelection : -1
-            if (chosen >= 0 && chosen < items.count && chosen !== items.currentIndex) {
+            const stopped = panel.resumeFrom > 0 && panel.resumeFrom !== panel.resumeShown
+            panel.resumeShown = panel.resumeFrom
+            if (chosen >= 0 && chosen < items.count && (chosen !== items.currentIndex || stopped)) {
                 items.currentIndex = chosen
                 items.positionViewAtIndex(chosen, ListView.Contain)
             }
         }
     }
+    // The stop last brought into view (its "Execute from" item).
+    property int resumeShown: 0
 }
