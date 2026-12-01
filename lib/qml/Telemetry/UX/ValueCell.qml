@@ -134,7 +134,7 @@ Item {
     property bool updated: false
     property double updatedAt: 0
     // No fading: the value simply shows.
-    property bool reducedMotion: false
+    property bool reducedMotion: Motion.reduced
     // How many times the cell has flashed, for a host's check.
     property int flashes: 0
     readonly property bool flashing: flashAnimation.running
@@ -458,7 +458,7 @@ Item {
                     target: flashFill
                     from: 0.4
                     to: 0
-                    duration: 600
+                    duration: Motion.flash
                     easing.type: Easing.OutQuad
                 }
             }

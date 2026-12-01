@@ -32,8 +32,11 @@ PathAddRow {
     accessibleName: qsTr("Add to the Batch")
     accessibleDescription: qsTr("Type a name or a path. Tab completes a segment; Enter adds the highlighted one, or everything in a group. Values follow a Command's path as name=value; path = value writes a Field.")
     enabled: usable && provider.batchPending !== true
+    // Just before an addition: the panel notes where new rows begin, so they settle in (DD-1).
+    signal adding()
     adapter: QtObject {
         function add(lines) {
+            batchAdd.adding()
             const result = batchAdd.provider.addBatchPaths(lines)
             if (!result)
                 return null

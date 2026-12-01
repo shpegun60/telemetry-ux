@@ -18,7 +18,7 @@ Basic.ProgressBar {
     property bool running: true
     property int thickness: 4
     // A still segment instead of the moving sweep.
-    property bool reducedMotion: false
+    property bool reducedMotion: Motion.reduced
     // What is happening, for screen readers: "Downloading events.log".
     property string description: ""
     property string valueText: ""

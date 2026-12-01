@@ -128,6 +128,17 @@ class DynamicConfiguratorProvider final : public QObject, public PathCompletionS
 	Q_PROPERTY(QString batchStatus READ batchStatus NOTIFY stateChanged)
 	// The status line asks for attention: a run failed, or an item was not done.
 	Q_PROPERTY(bool batchAttention READ batchAttention NOTIFY stateChanged)
+	// A Batch longer than one transfer (BA-5). Its transfers as shown, each
+	// {index, first, last (items, from 1), count, state ("draft", "waiting",
+	// "sending", "done", "stopped", "notSent"), stateText ("–", "sending…",
+	// "done 14:02:11.231", "stopped", "not sent"), at ("14:02:11.231" or
+	// ""), why (where it ends and why, in words)}; empty with no Batch.
+	Q_PROPERTY(QVariantList batchTransfers READ batchTransfers NOTIFY stateChanged)
+	// What one transfer of this device takes: {items, requestBytes,
+	// replyBytes, most (the items a Batch holds, 1,024)}; empty with no Batch.
+	Q_PROPERTY(QVariantMap batchLimits READ batchLimits NOTIFY stateChanged)
+	// The item a stopped run goes on from (from 1: "Execute from item 40"); 0 when none.
+	Q_PROPERTY(int batchResumeFrom READ batchResumeFrom NOTIFY stateChanged)
 	Q_PROPERTY(QAbstractItemModel* watchlist READ watchlist CONSTANT)
 	// The Watchlist's rows as shown: a list of whole paths or a tree grouped
 	// by path (a WatchRows over watchlist). Made here, so a host needs no
@@ -246,6 +257,9 @@ public:
 	int batchSelection() const;
 	QString batchStatus() const;
 	bool batchAttention() const;
+	QVariantList batchTransfers() const;
+	QVariantMap batchLimits() const;
+	int batchResumeFrom() const;
 	Q_INVOKABLE bool removeBatch(int row);
 	Q_INVOKABLE bool moveBatch(int row, int delta);
 	// The item at row dragged to place to (BA-4c): one undo step.
@@ -253,6 +267,11 @@ public:
 	Q_INVOKABLE bool clearBatch();
 	Q_INVOKABLE bool selectBatch(int row);
 	Q_INVOKABLE bool executeBatch();
+	// The items from row (from 0) to the end, in transfers made afresh: a
+	// stopped run's "Execute from item 40", the row menu's "Execute from
+	// here" (BA-5). Never a step, as Execute.
+	Q_INVOKABLE bool executeBatchFrom(int row);
+	Q_INVOKABLE bool canExecuteBatchFrom(int row) const;
 	// Adding to the Batch by name or path (BA-1, WL-10b): a Field is read (a
 	// write-only one written), a Command runs and a Service is called, its
 	// request at its initial values or at those typed after it in its own

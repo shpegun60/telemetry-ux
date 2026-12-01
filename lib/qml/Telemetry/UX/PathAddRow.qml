@@ -58,6 +58,46 @@ FocusScope {
     property string checkTail: ""
     // A refusal said while the field is still empty ("This Plot is full").
     property string idleWords: ""
+    // The landing slot (DD-1): while a drag hovers the target, this row is
+    // where things land - same place, same height, so nothing moves. It says
+    // where ("items 3-29", "at the end") and how many by kind; the parts
+    // that act stand out with their glyph. A refusal says why, with the
+    // glyph, in the error colour. The content rises in and fades out;
+    // reduced motion shows it at once.
+    property bool landing: false
+    property string landingWhere: ""
+    // [{text, kind: "" | "command" | "service"}]: the counts by kind.
+    property var landingParts: []
+    property string landingRefusal: ""
+    // The whole sentence, for a screen reader and the tooltip.
+    property string landingDetail: ""
+    property bool reducedMotion: Motion.reduced
+    readonly property bool landingRefused: landingRefusal.length > 0
+    // Shown while landing, and while it fades after.
+    readonly property bool landingShown: landing || slotLeave.running
+    onLandingChanged: {
+        if (landing) {
+            slotLeave.stop()
+            if (reducedMotion) {
+                slot.y = 0
+                slot.opacity = 1
+            } else {
+                slotEnter.restart()
+            }
+        } else if (!reducedMotion) {
+            slotEnter.stop()
+            slotLeave.restart()
+        }
+    }
+    // "items 3-29: 23 reads": where, then the quiet parts; the parts that act
+    // follow with their glyphs.
+    function slotWords(where, parts) {
+        const quiet = (parts || []).filter(part => part.kind !== "command" && part.kind !== "service")
+                                   .map(part => part.text).join(" · ")
+        if (where.length > 0 && quiet.length > 0)
+            return qsTr("%1: %2").arg(where).arg(quiet)
+        return where.length > 0 ? where : quiet
+    }
     // Says what an addition did, on the panel's notice line, and the step it
     // recorded (UR-1), 0 when none; result is the adapter's whole answer.
     signal added(string notice, bool undoable, int serial)
@@ -269,6 +309,7 @@ FocusScope {
             Text {
                 id: plus
                 objectName: addRow.namePrefix + "Plus"
+                visible: !addRow.landingShown
                 x: addRow.plusX
                 width: addRow.plusWidth
                 height: parent.height
@@ -281,7 +322,7 @@ FocusScope {
             }
             Text {
                 objectName: addRow.namePrefix + "Rest"
-                visible: !addRow.editing
+                visible: !addRow.editing && !addRow.landingShown
                 x: addRow.textX
                 width: Math.max(0, parent.width - x - Type.padding)
                 anchors.verticalCenter: parent.verticalCenter
@@ -294,6 +335,8 @@ FocusScope {
                 id: field
                 objectName: addRow.namePrefix + "Field"
                 visible: addRow.editing
+                // Under the landing slot it keeps the keys, unseen.
+                opacity: addRow.landingShown ? 0 : 1
                 x: addRow.textX
                 width: Math.max(0, parent.width - x)
                 anchors.verticalCenter: parent.verticalCenter
@@ -424,6 +467,110 @@ FocusScope {
                         if (text.length === 0)
                             addRow.editing = false
                     }
+                }
+            }
+            // The landing slot (DD-1): "↳" where the "+" stands, then where
+            // the drop lands and how many by kind, or why not.
+            Item {
+                id: slot
+                objectName: addRow.namePrefix + "Landing"
+                visible: addRow.landingShown
+                width: parent.width
+                height: parent.height
+                Accessible.role: Accessible.StaticText
+                Accessible.name: addRow.landingDetail.length > 0 ? addRow.landingDetail
+                               : addRow.landingRefused ? addRow.landingRefusal : landingWords.text
+                Rectangle {
+                    anchors.fill: parent
+                    color: Theme.surface
+                    Accessible.ignored: true
+                }
+                Text {
+                    objectName: addRow.namePrefix + "LandingMark"
+                    x: addRow.plusX
+                    width: addRow.plusWidth
+                    height: parent.height
+                    verticalAlignment: Text.AlignVCenter
+                    horizontalAlignment: addRow.plusAlignment
+                    text: "↳"
+                    color: addRow.landingRefused ? Theme.error : Theme.focusRing
+                    font.pointSize: Type.body
+                    Accessible.ignored: true
+                }
+                Row {
+                    id: landingRow
+                    x: addRow.textX
+                    width: Math.max(0, parent.width - x - Type.padding)
+                    height: parent.height
+                    spacing: Type.tight
+                    clip: implicitWidth > width
+                    ErrorGlyph {
+                        objectName: addRow.namePrefix + "LandingGlyph"
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: addRow.landingRefused
+                    }
+                    Label {
+                        id: landingWords
+                        objectName: addRow.namePrefix + "LandingText"
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        // Where, then the quiet counts; a refusal whole.
+                        text: addRow.landingRefused ? addRow.landingRefusal : addRow.slotWords(addRow.landingWhere, addRow.landingParts)
+                        width: Math.min(implicitWidth, landingRow.width - (addRow.landingRefused ? Type.iconSize + Type.tight : 0))
+                        elide: Text.ElideRight
+                        font.pointSize: Type.caption
+                        color: addRow.landingRefused ? Theme.error : Theme.textSecondary
+                        Accessible.ignored: true
+                    }
+                    // The parts that act - "→ 3 Commands", "⇄ 1 Service" - in the
+                    // primary text with their glyphs: the one place they stand out.
+                    Repeater {
+                        model: addRow.landingRefused ? [] : addRow.landingParts.filter(part => part.kind === "command" || part.kind === "service")
+                        delegate: Row {
+                            required property var modelData
+                            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                            spacing: Type.tight
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "·"
+                                color: Theme.textMuted
+                                font.pointSize: Type.caption
+                                Accessible.ignored: true
+                            }
+                            KindIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                kind: modelData.kind
+                                color: Theme.textPrimary
+                            }
+                            Label {
+                                objectName: addRow.namePrefix + "LandingActs"
+                                anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
+                                text: modelData.text
+                                font.pointSize: Type.caption
+                                color: Theme.textPrimary
+                                Accessible.ignored: true
+                            }
+                        }
+                    }
+                }
+                HoverHandler { id: slotHover }
+                PlainToolTip {
+                    visible: slotHover.hovered && addRow.landingDetail.length > 0
+                    text: addRow.landingDetail
+                    delay: 700
+                }
+                ParallelAnimation {
+                    id: slotEnter
+                    YAnimator { target: slot; from: 4; to: 0; duration: Motion.enter; easing.type: Easing.OutCubic }
+                    OpacityAnimator { target: slot; from: 0; to: 1; duration: Motion.enter; easing.type: Easing.OutCubic }
+                }
+                OpacityAnimator {
+                    id: slotLeave
+                    target: slot
+                    to: 0
+                    duration: Motion.leave
+                    easing.type: Easing.InCubic
                 }
             }
             Popup {

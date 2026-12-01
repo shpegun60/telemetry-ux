@@ -19,7 +19,7 @@ Pane {
     id: panel
     required property var provider
     // No flashes and no moving progress line: the words still change.
-    property bool reducedMotion: false
+    property bool reducedMotion: Motion.reduced
     // A column's title, at its column's x.
     component ColumnTitle: Label {
         anchors.verticalCenter: parent.verticalCenter
@@ -1787,7 +1787,7 @@ Pane {
                     target: writeTime
                     from: 1
                     to: 0
-                    duration: 600
+                    duration: Motion.flash
                     easing.type: Easing.InQuad
                 }
             }

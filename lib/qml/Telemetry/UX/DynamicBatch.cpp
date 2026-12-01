@@ -3,6 +3,7 @@
 #include "ScalarEditor.hpp"
 #include "SchemaText.hpp"
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDateTime>
 #include <QtCore/QPointer>
 #include <QtCore/QTime>
 #include <algorithm>
@@ -103,7 +104,8 @@ bool failed(const BatchRow& row)
 {
 	const auto& result = row.result;
 	if (result.isEmpty())
-		return row.status != QStringLiteral("Draft") && row.status != QStringLiteral("Pending") && !row.sent.isNull();
+		return row.status != QStringLiteral("Draft") && row.status != QStringLiteral("Pending") &&
+		       row.status != QStringLiteral("Waiting") && row.status != QStringLiteral("NotSent") && !row.sent.isNull();
 	const auto valueStatus = result.value(QStringLiteral("valueStatus")).toString();
 	if (valueStatus == QStringLiteral("InvalidPayload") || valueStatus == QStringLiteral("TypeMismatch"))
 		return true;
@@ -127,7 +129,10 @@ QString outcomeWords(const BatchRow& row)
 {
 	if (row.historical)
 		return batchSaid("earlier connection");
-	if (row.status == QStringLiteral("Draft") || row.sent.isNull())
+	// A run stopped before its transfer (BA-5).
+	if (row.status == QStringLiteral("NotSent"))
+		return batchSaid("Not sent");
+	if (row.status == QStringLiteral("Draft") || row.status == QStringLiteral("Waiting") || row.sent.isNull())
 		return QString(QChar(0x2013));
 	if (row.status == QStringLiteral("Pending"))
 		return batchSaid("Sending…");
@@ -279,6 +284,10 @@ QVariant BatchListModel::data(const QModelIndex& index, int role) const
 			return failed(row);
 		case OutcomeRole:
 			return outcomeWords(row);
+		case TransferRole:
+			return std::size_t(index.row()) < transfers_.size() ? transfers_[std::size_t(index.row())] : 1;
+		case NotSentRole:
+			return !row.historical && row.status == QStringLiteral("NotSent");
 		default:
 			return {};
 	}
@@ -286,11 +295,35 @@ QVariant BatchListModel::data(const QModelIndex& index, int role) const
 
 QHash<int, QByteArray> BatchListModel::roleNames() const
 {
-	return {{NameRole, "name"},     {OperationRole, "operation"}, {EndpointIdRole, "endpointId"},
-	        {StatusRole, "status"}, {HasValueRole, "hasValue"},   {HistoricalRole, "historical"},
-	        {ResultRole, "result"},  {LineRole, "line"},           {ChangedRole, "changed"},
-	        {AtRole, "at"},          {UidRole, "uid"},             {FailedRole, "failed"},
-	        {OutcomeRole, "outcome"}};
+	return {{NameRole, "name"},       {OperationRole, "operation"}, {EndpointIdRole, "endpointId"},
+	        {StatusRole, "status"},   {HasValueRole, "hasValue"},   {HistoricalRole, "historical"},
+	        {ResultRole, "result"},    {LineRole, "line"},           {ChangedRole, "changed"},
+	        {AtRole, "at"},            {UidRole, "uid"},             {FailedRole, "failed"},
+	        {OutcomeRole, "outcome"},  {TransferRole, "transfer"},   {NotSentRole, "notSent"}};
+}
+
+void BatchListModel::setTransfers(std::vector<int> transfers)
+{
+	if (changing_ || transfers == transfers_)
+		return;
+	// The rows whose transfer moved, as one range.
+	int first = -1, last = -1;
+	const auto count = int(rows_.size());
+	for (int at = 0; at < count; ++at) {
+		const auto was = std::size_t(at) < transfers_.size() ? transfers_[std::size_t(at)] : 1;
+		const auto now = std::size_t(at) < transfers.size() ? transfers[std::size_t(at)] : 1;
+		if (was != now) {
+			if (first < 0)
+				first = at;
+			last = at;
+		}
+	}
+	transfers_ = std::move(transfers);
+	if (first < 0)
+		return;
+	changing_ = true;
+	Q_EMIT dataChanged(index(first, 0), index(last, 0), {TransferRole});
+	changing_ = false;
 }
 
 bool BatchListModel::changing() const noexcept
@@ -331,11 +364,24 @@ void BatchListModel::setValueGuard(std::function<bool()> guard)
 }
 
 struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
+	// One transfer in flight: its rows as sent, by uid, and the transfer's
+	// place in the run's list.
 	struct Request {
 		std::shared_ptr<void> storage;
 		quint32 session = 0;
 		std::vector<BatchRow> rows;
+		std::vector<quint64> uids;
+		int transfer = 0;
 		std::optional<BatchCompletion> completion;
+	};
+	// A run (BA-5): the list as it ran, by uid; its transfers - those an
+	// "Execute from" kept of the run before it, then its own from first; the
+	// one in flight; when it started; and the row a stop would go on from.
+	struct Run {
+		std::vector<quint64> uids;
+		std::vector<BatchTransfer> transfers;
+		int first = 0, current = -1, resume = -1;
+		qint64 started = 0;
 	};
 
 	BatchSource source;
@@ -368,6 +414,8 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 	integration::workbench::RequestEditor editor{draftMemory, commitMemory};
 	ValueModel values;
 	int editSerial = 0;
+	// The last run, kept while the list is as it ran (BA-5).
+	std::optional<Run> run;
 
 	Impl()
 	    : snapshot(responseMemory, {this, +[](const void* p) noexcept {
@@ -404,11 +452,192 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 
 	void signal()
 	{
+		// Each row's transfer, for the list's sections (BA-5).
+		publishTransfers();
 		if (notify)
 			notify();
 		// Whether a step can be taken may have changed with the request.
 		if (history)
 			history->refresh();
+	}
+
+	// What one transfer takes: the device's capability within this library's
+	// one request (32 items, 4,096 request bytes, a 64 KiB reply).
+	std::optional<BatchSource::Limits> limits() const
+	{
+		const auto limits = current() && source.capability ? source.capability() : std::nullopt;
+		if (!limits)
+			return std::nullopt;
+		return BatchSource::Limits{std::min(32u, limits->items), std::min(4096u, limits->requestBytes),
+		                           std::min(unsigned(responseMemory.size()), limits->replyBytes)};
+	}
+
+	// An item's bytes in a transfer: 8 request bytes and 12 reply bytes of
+	// its own beside its payloads, after the transfer's 2 of each.
+	static quint64 requestBytes(const BatchRow& row)
+	{
+		return 8 + quint64(row.request.size());
+	}
+	static quint64 replyBytes(const BatchRow& row)
+	{
+		return 12 + quint64(row.responseBytes);
+	}
+	// Whether an item goes in a transfer at all, alone.
+	static bool fits(const BatchRow& row, const BatchSource::Limits& limits)
+	{
+		return limits.items > 0 && 2 + requestBytes(row) <= limits.requestBytes &&
+		       2 + replyBytes(row) <= limits.replyBytes;
+	}
+
+	// The rows from on as consecutive transfers in list order: one closes
+	// when the next item would pass the item limit, the request bytes or the
+	// reply bytes. An item that fits no transfer goes alone (it is refused
+	// before it joins).
+	static std::vector<BatchTransfer> split(const std::vector<BatchRow>& rows, int from,
+	                                        const BatchSource::Limits& limits)
+	{
+		std::vector<BatchTransfer> out;
+		BatchTransfer open;
+		open.first = from;
+		quint64 tx = 2, rx = 2;
+		for (int at = from; at < int(rows.size()); ++at) {
+			const auto& row = rows[std::size_t(at)];
+			auto end = BatchTransfer::End::Last;
+			if (open.count > 0) {
+				if (unsigned(open.count) + 1 > limits.items)
+					end = BatchTransfer::End::Items;
+				else if (tx + requestBytes(row) > limits.requestBytes)
+					end = BatchTransfer::End::Request;
+				else if (rx + replyBytes(row) > limits.replyBytes)
+					end = BatchTransfer::End::Reply;
+			}
+			if (end != BatchTransfer::End::Last) {
+				open.end = end;
+				out.push_back(open);
+				open = BatchTransfer{};
+				open.first = at;
+				tx = rx = 2;
+			}
+			++open.count;
+			tx += requestBytes(row);
+			rx += replyBytes(row);
+		}
+		if (open.count > 0)
+			out.push_back(open);
+		return out;
+	}
+
+	std::vector<quint64> uids() const
+	{
+		std::vector<quint64> out;
+		out.reserve(model.rows().size());
+		for (const auto& row : model.rows())
+			out.push_back(row.uid);
+		return out;
+	}
+
+	// The last run's transfers while the list is as it ran; else those
+	// Execute would make now.
+	std::vector<BatchTransfer> shown() const
+	{
+		if (run && run->uids == uids())
+			return run->transfers;
+		const auto limits = this->limits();
+		return limits ? split(model.rows(), 0, *limits) : std::vector<BatchTransfer>{};
+	}
+
+	void publishTransfers()
+	{
+		if (model.changing())
+			return;
+		std::vector<int> of(model.rows().size(), 1);
+		const auto transfers = shown();
+		for (std::size_t at = 0; at < transfers.size(); ++at)
+			for (int row = transfers[at].first; row < transfers[at].first + transfers[at].count; ++row)
+				if (row >= 0 && std::size_t(row) < of.size())
+					of[std::size_t(row)] = int(at) + 1;
+		model.setTransfers(std::move(of));
+	}
+
+	// Sends the run's transfer at: its rows as they stand, which then say
+	// they are being sent. The request is not changed when it is refused.
+	client::Submission send(int at)
+	{
+		auto& transfer = run->transfers[std::size_t(at)];
+		auto request = std::make_shared<Request>();
+		request->storage = source.storage;
+		request->session = source.session();
+		request->transfer = at;
+		const auto& held = model.rows();
+		std::array<BatchSource::Request, 32> inputs{};
+		const auto count = std::min(transfer.count, int(inputs.size()));
+		for (int i = 0; i < count; ++i) {
+			const auto& row = held[std::size_t(transfer.first + i)];
+			request->rows.push_back(row);
+			request->uids.push_back(row.uid);
+		}
+		for (std::size_t i = 0; i < request->rows.size(); ++i) {
+			const auto& row = request->rows[i];
+			inputs[i] = {row.operation, row.id,
+			             {reinterpret_cast<const std::byte*>(row.request.constData()), std::size_t(row.request.size())}};
+		}
+		request->rows.shrink_to_fit();
+		this->request = request;
+		const auto submitted =
+		    source.submit(std::span{inputs}.first(request->rows.size()), BatchSource::Completion{request, &request->completion});
+		if (!submitted) {
+			this->request.reset();
+			return submitted;
+		}
+		run->current = at;
+		transfer.state = BatchTransfer::State::Sending;
+		const auto time = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));
+		auto rows = model.rows();
+		for (int i = 0; i < count; ++i) {
+			auto& row = rows[std::size_t(transfer.first + i)];
+			row.sent = row.request.isNull() ? QByteArray("") : row.request;
+			row.at = time;
+			row.status = QStringLiteral("Pending");
+			row.result.clear();
+			row.response.clear();
+			row.hasValue = false;
+		}
+		model.replace(std::move(rows));
+		return submitted;
+	}
+
+	// "items 65-70", "item 70".
+	static QString itemsWords(int first, int last)
+	{
+		return first == last ? batchSaid("item %L1").arg(first + 1) : batchSaid("items %L1-%L2").arg(first + 1).arg(last + 1);
+	}
+
+	// A run stopped after (or before) the transfer at: the transfers after it
+	// are not sent, nor their items. The words: what stopped it, then the
+	// items left; the row to go on from.
+	void stop(int at, const QString& why, int resume)
+	{
+		auto rows = model.rows();
+		int first = -1, last = -1;
+		for (std::size_t later = std::size_t(at) + 1; later < run->transfers.size(); ++later) {
+			auto& transfer = run->transfers[later];
+			transfer.state = BatchTransfer::State::NotSent;
+			for (int row = transfer.first; row < transfer.first + transfer.count && row < int(rows.size()); ++row) {
+				auto& item = rows[std::size_t(row)];
+				item.status = QStringLiteral("NotSent");
+				item.sent = QByteArray();
+				item.result.clear();
+				item.response.clear();
+				item.hasValue = false;
+				if (first < 0)
+					first = row;
+				last = row;
+			}
+		}
+		model.replace(std::move(rows));
+		run->resume = resume;
+		status = first >= 0 ? why + batchSaid(" · %1 not sent").arg(itemsWords(first, last)) : why;
+		attention = true;
 	}
 
 	// A row as a "batch.items" fragment: its place and the row itself.
@@ -573,9 +802,9 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			}
 			in.push_back({fragment.value(QStringLiteral("at")).toInt(), std::move(row)});
 		}
-		if (rows.size() + std::size_t(in.size()) > 32)
+		if (rows.size() + std::size_t(in.size()) > std::size_t(DynamicBatch::mostItems))
 			return {UndoOutcome::Kind::Skipped,
-			        QCoreApplication::translate("DynamicBatch", "the Batch holds 32 items at most")};
+			        QCoreApplication::translate("DynamicBatch", "the Batch holds %L1 items at most").arg(DynamicBatch::mostItems)};
 		std::sort(in.begin(), in.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 		for (auto& [at, row] : in) {
 			rows.insert(rows.begin() + std::clamp(at, 0, int(rows.size())), std::move(row));
@@ -601,32 +830,33 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		return {note.isEmpty() ? UndoOutcome::Kind::Done : UndoOutcome::Kind::Partial, note};
 	}
 
-	bool budgets(const BatchRow* candidate = nullptr) const
+	// The Batch from row on goes in transfers: at most mostItems in all, and
+	// every item small enough for a transfer of its own.
+	bool budgets(int from = 0) const
 	{
-		return budget(candidate, candidate ? 1 : 0) == DynamicBatch::Refusal::None;
+		const auto limits = this->limits();
+		const auto& rows = model.rows();
+		if (!limits || rows.size() > std::size_t(DynamicBatch::mostItems))
+			return false;
+		for (auto at = std::size_t(std::max(0, from)); at < rows.size(); ++at)
+			if (!fits(rows[at], *limits))
+				return false;
+		return true;
 	}
 
-	// The item and byte budgets with candidates added: None, Items or Bytes;
-	// Session when the device says nothing of its limits.
+	// The candidates beside the items held (BA-5): Items past mostItems,
+	// Bytes for an item no transfer of this device takes, else None; Session
+	// when the device says nothing of its limits.
 	DynamicBatch::Refusal budget(const BatchRow* candidates, qsizetype count) const
 	{
-		const auto limits = current() && source.capability ? source.capability() : std::nullopt;
+		const auto limits = this->limits();
 		if (!limits)
 			return DynamicBatch::Refusal::Session;
-		quint64 tx = 2, rx = 2;
-		const auto add = [&](const BatchRow& row) {
-			tx += 8 + quint64(row.request.size());
-			rx += 12 + quint64(row.responseBytes);
-		};
-		for (const auto& row : model.rows())
-			add(row);
-		for (qsizetype at = 0; at < count; ++at)
-			add(candidates[at]);
-		const auto items = model.rows().size() + std::size_t(count);
-		if (items > 32 || items > limits->items)
+		if (model.rows().size() + std::size_t(count) > std::size_t(DynamicBatch::mostItems))
 			return DynamicBatch::Refusal::Items;
-		if (tx > 4096 || tx > limits->requestBytes || rx > responseMemory.size() || rx > limits->replyBytes)
-			return DynamicBatch::Refusal::Bytes;
+		for (qsizetype at = 0; at < count; ++at)
+			if (!fits(candidates[at], *limits))
+				return DynamicBatch::Refusal::Bytes;
 		return DynamicBatch::Refusal::None;
 	}
 
@@ -988,8 +1218,23 @@ DynamicBatch::Refusal DynamicBatch::refusal(std::span<const BatchRow> rows) cons
 
 int DynamicBatch::itemLimit() const
 {
-	const auto limits = d->current() && d->source.capability ? d->source.capability() : std::nullopt;
-	return limits ? int(std::min(32u, limits->items)) : 0;
+	return d->limits() ? mostItems : 0;
+}
+
+std::optional<BatchSource::Limits> DynamicBatch::transferLimits() const
+{
+	return d->limits();
+}
+
+std::vector<BatchTransfer> DynamicBatch::transfers() const
+{
+	return d->shown();
+}
+
+int DynamicBatch::resumeFrom() const
+{
+	const auto& run = d->run;
+	return run && !d->request && run->resume >= 0 && run->resume < count() && run->uids == d->uids() ? run->resume : -1;
 }
 
 bool DynamicBatch::add(std::vector<BatchRow> rows)
@@ -1129,6 +1374,7 @@ bool DynamicBatch::clear()
 	p->model.replace({});
 	p->status.clear();
 	p->attention = false;
+	p->run.reset();
 	p->finishPublication();
 	if (!before.isEmpty())
 		p->record(QCoreApplication::translate("DynamicBatch", "Clear the Batch"), std::move(before), {});
@@ -1150,67 +1396,84 @@ bool DynamicBatch::select(int row)
 	return true;
 }
 
-bool DynamicBatch::canExecute() const
+bool DynamicBatch::canExecute(int from) const
 {
 	const auto p = d;
-	if (!p->editable() || !count() || !p->budgets() || !p->source.submit || !p->source.session)
+	if (!p->editable() || from < 0 || from >= count() || !p->budgets(from) || !p->source.submit || !p->source.session)
 		return false;
-	for (const auto& row : p->model.rows())
+	const auto& rows = p->model.rows();
+	for (auto at = std::size_t(from); at < rows.size(); ++at) {
+		const auto& row = rows[at];
 		if (row.session != p->source.session() || row.historical ||
 		    (row.operation != client::Operation::FieldRead && !p->permitted()))
+			return false;
+	}
+	// The items before it, kept as they ran, must be of this connection too.
+	for (auto at = std::size_t(0); at < std::size_t(from); ++at)
+		if (rows[at].session != p->source.session() || rows[at].historical)
 			return false;
 	return true;
 }
 
-bool DynamicBatch::execute()
+bool DynamicBatch::execute(int from)
 {
 	auto p = d;
-	if (!canExecute())
+	if (!canExecute(from))
 		return false;
-	auto request = std::make_shared<Impl::Request>();
-	request->storage = p->source.storage;
-	request->session = p->source.session();
-	request->rows = p->model.rows();
-	std::array<BatchSource::Request, 32> inputs{};
-	for (std::size_t i = 0; i < request->rows.size(); ++i) {
-		const auto& row = request->rows[i];
-		inputs[i] = {row.operation,
-		             row.id,
-		             {reinterpret_cast<const std::byte*>(row.request.constData()),
-		              std::size_t(row.request.size())}};
+	// The run's transfers: from the whole list's first item, made afresh; from
+	// a later one, those shown before it kept - the one it falls in cut short
+	// there - and the rest made afresh (BA-5).
+	Impl::Run run;
+	run.uids = p->uids();
+	if (from > 0)
+		for (auto kept : p->shown()) {
+			if (kept.first >= from)
+				break;
+			if (kept.first + kept.count > from) {
+				kept.count = from - kept.first;
+				kept.end = BatchTransfer::End::Resume;
+			}
+			run.transfers.push_back(kept);
+		}
+	run.first = int(run.transfers.size());
+	for (auto transfer : Impl::split(p->model.rows(), from, *p->limits())) {
+		transfer.state = BatchTransfer::State::Waiting;
+		run.transfers.push_back(transfer);
 	}
+	run.started = QDateTime::currentMSecsSinceEpoch();
+	const auto previous = std::exchange(p->run, run);
 	p->publishing = true;
-	p->request = request;
-	const auto submitted = p->source.submit(std::span{inputs}.first(request->rows.size()),
-	                                        BatchSource::Completion{request, &request->completion});
+	// The selected item's tables stay as they were while the Batch runs.
+	const auto valuesShown = p->values.shownTexts();
+	const auto responsesShown = p->responses.shownTexts();
+	const bool valuesHeld = p->values.rowCount() > 0;
+	// The items from on wait for their transfers; nothing is left of their last run.
+	const auto before = p->model.rows();
+	auto rows = before;
+	for (auto at = std::size_t(from); at < rows.size(); ++at) {
+		auto& row = rows[at];
+		row.status = QStringLiteral("Waiting");
+		row.sent = QByteArray();
+		row.at.clear();
+		row.result.clear();
+		row.response.clear();
+		row.hasValue = false;
+	}
+	p->model.replace(std::move(rows));
+	const auto submitted = p->send(run.first);
 	if (!submitted) {
-		p->request.reset();
+		// Refused at once: the items stay as they were.
+		p->model.replace(before);
+		p->run = previous;
 		p->status = statusText(submitted.status);
 		p->attention = true;
 		p->finishPublication();
 		p->signal();
 		return false;
 	}
-	const auto at = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));
-	for (auto& row : request->rows) {
-		row.sent = row.request.isNull() ? QByteArray("") : row.request;
-		row.at = at;
-	}
-	auto rows = request->rows;
-	for (auto& row : rows) {
-		row.status = QStringLiteral("Pending");
-		row.result.clear();
-		row.response.clear();
-		row.hasValue = false;
-	}
-	// The selected item's tables stay as they were while the Batch runs.
-	const auto valuesShown = p->values.shownTexts();
-	const auto responsesShown = p->responses.shownTexts();
-	const bool valuesHeld = p->values.rowCount() > 0;
 	p->responses.clear();
 	p->clearItem();
 	p->snapshot.invalidate();
-	p->model.replace(std::move(rows));
 	if (p->selected >= 0 && p->selected < int(p->model.rows().size())) {
 		const auto& row = p->model.rows()[std::size_t(p->selected)];
 		const auto schema = p->source.schema ? p->source.schema() : runtime::RuntimeSchema{};
@@ -1223,8 +1486,11 @@ bool DynamicBatch::execute()
 		if (row.operation == client::Operation::Service && schema.type(row.responseType))
 			p->responses.resetShape(schema, row.responseType, ValueModel::Section::Response, responsesShown);
 	}
-	p->status = request->rows.size() == 1 ? batchSaid("Sending 1 item in one request…")
-	                                        : batchSaid("Sending %L1 items in one request…").arg(request->rows.size());
+	const auto sending = p->run->transfers[std::size_t(p->run->first)].count;
+	p->status = p->run->transfers.size() > 1
+	                ? batchSaid("Sending transfer %L1 of %L2…").arg(p->run->first + 1).arg(p->run->transfers.size())
+	            : sending == 1 ? batchSaid("Sending 1 item in one request…")
+	                           : batchSaid("Sending %L1 items in one request…").arg(sending);
 	p->attention = false;
 	p->finishPublication();
 	p->signal();
@@ -1236,20 +1502,29 @@ void DynamicBatch::poll()
 	auto p = d;
 	if (p->publishing || p->model.changing() || p->responses.changing() || p->values.changing())
 		return;
-	if (!p->request || !p->request->completion)
+	if (!p->request || !p->request->completion || !p->run)
 		return;
 	const auto request = p->request;
 	const auto completion = std::move(*request->completion);
 	p->publishing = true;
 	const bool current = p->current() && p->source.storage == request->storage &&
 	                     p->source.session && p->source.session() == request->session;
-	auto rows = request->rows;
-	bool checked = completion.count == int(rows.size());
-	for (std::size_t i = 0; checked && i < rows.size(); ++i)
-		checked = completion.rows[i].id == rows[i].id &&
-		          completion.rows[i].operation == rows[i].operation;
-	for (std::size_t i = 0; i < rows.size(); ++i) {
-		auto& row = rows[i];
+	auto& run = *p->run;
+	const int at = request->transfer;
+	const int total = int(run.transfers.size());
+	auto& transfer = run.transfers[std::size_t(at)];
+	const auto& sent = request->rows;
+	bool checked = completion.count == int(sent.size());
+	for (std::size_t i = 0; checked && i < sent.size(); ++i)
+		checked = completion.rows[i].id == sent[i].id &&
+		          completion.rows[i].operation == sent[i].operation;
+	// The transfer's items in the list, found by uid; the others stay.
+	auto rows = p->model.rows();
+	for (std::size_t i = 0; i < sent.size(); ++i) {
+		const auto place = std::size_t(transfer.first) + i;
+		if (place >= rows.size() || rows[place].uid != request->uids[i])
+			continue;
+		auto& row = rows[place];
 		row.response.clear();
 		row.hasValue = false;
 		row.result.clear();
@@ -1272,16 +1547,67 @@ void DynamicBatch::poll()
 			row.status = completion.status == client::Status::Ok ? batchSaid("No checked outcome")
 			                                                      : itemStatusText(completion.status);
 	}
+	transfer.at = completion.at > 0 ? completion.at : QDateTime::currentMSecsSinceEpoch();
 	p->model.replace(std::move(rows));
 	p->request.reset();
+	const bool whole = completion.status == client::Status::Ok && completion.succeeded && checked;
+	// The transfer's first item not done: a refusal stops the run before the
+	// next transfer (BA-5), which is not sent.
+	int failedAt = -1;
+	for (int row = transfer.first; row < transfer.first + transfer.count && row < p->model.rowCount(); ++row)
+		if (failed(p->model.rows()[std::size_t(row)])) {
+			failedAt = row;
+			break;
+		}
+	const bool more = at + 1 < total;
+	const bool stopping = more && (!whole || failedAt >= 0 || !current);
+	transfer.state = !whole || stopping ? BatchTransfer::State::Stopped : BatchTransfer::State::Done;
+	const auto wholeWords = completion.status == client::Status::Ok
+	                            ? batchSaid("The reply checked no item; the items may have run.")
+	                            : statusText(completion.status);
+	// Whether the run ended here, and whether its words are said already.
+	bool ended = true, said = stopping;
+	if (stopping) {
+		if (!current) {
+			p->stop(at, batchSaid("Stopped after transfer %L1 of %L2: the connection ended").arg(at + 1).arg(total), -1);
+		} else if (!whole) {
+			p->stop(at, batchSaid("Stopped at transfer %L1 of %L2: %3").arg(at + 1).arg(total).arg(wholeWords),
+			        transfer.first);
+		} else {
+			const auto& row = p->model.rows()[std::size_t(failedAt)];
+			p->stop(at,
+			        batchSaid("Stopped after transfer %L1 of %L2: item %L3, %4, %5")
+			            .arg(at + 1)
+			            .arg(total)
+			            .arg(failedAt + 1)
+			            .arg(row.name, why(row).sentence),
+			        failedAt);
+			// The refused item is the current one, its pane showing why.
+			p->selected = failedAt;
+		}
+	} else if (more) {
+		const auto next = p->send(at + 1);
+		said = true;
+		if (next) {
+			p->status = batchSaid("Sending transfer %L1 of %L2…").arg(at + 2).arg(total);
+			p->attention = false;
+			ended = false;
+		} else {
+			p->stop(at, batchSaid("Stopped before transfer %L1 of %L2: %3").arg(at + 2).arg(total).arg(statusText(next.status)),
+			        run.transfers[std::size_t(at) + 1].first);
+		}
+	}
 	// The values the item pane showed while it ran, for the cells that changed.
 	p->values.noteUpdate();
 	p->responses.noteUpdate();
 	p->showItem();
 	p->values.dropUpdate();
 	p->responses.dropUpdate();
-	// "Executed 14:02:11 · 3 of 3 done", or the first item not done and why.
-	if (completion.status == client::Status::Ok && completion.succeeded && checked) {
+	if (said) {
+		// Under way, or stopped: said above.
+	} else if (total > 1) {
+		// "Executed 14:02:11 in 3 transfers over 27 ms · 70 of 70 done · values
+		// from different transfers are up to 21 ms apart" (BA-5).
 		const auto& held = p->model.rows();
 		int done = 0, first = -1;
 		for (std::size_t i = 0; i < held.size(); ++i)
@@ -1289,8 +1615,36 @@ void DynamicBatch::poll()
 				++done;
 			else if (first < 0)
 				first = int(i);
-		const auto at = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));
-		p->status = batchSaid("Executed %1 · %L2 of %L3 done").arg(at).arg(done).arg(int(held.size()));
+		qint64 low = 0, high = 0;
+		for (const auto& each : run.transfers)
+			if (each.at > 0) {
+				low = low == 0 ? each.at : std::min(low, each.at);
+				high = std::max(high, each.at);
+			}
+		const int ran = total - run.first;
+		const auto end = QDateTime::fromMSecsSinceEpoch(transfer.at).toString(QStringLiteral("HH:mm:ss"));
+		const auto over = std::max<qint64>(0, transfer.at - run.started);
+		QStringList parts{ran == 1 ? batchSaid("Executed %1 in 1 transfer over %L2 ms").arg(end).arg(over)
+		                           : batchSaid("Executed %1 in %L2 transfers over %L3 ms").arg(end).arg(ran).arg(over),
+		                  batchSaid("%L1 of %L2 done").arg(done).arg(int(held.size()))};
+		if (!whole)
+			parts << wholeWords;
+		if (high > low)
+			parts << batchSaid("values from different transfers are up to %L1 ms apart").arg(high - low);
+		if (first >= 0)
+			parts << batchSaid("item %L1 %2").arg(first + 1).arg(why(held[std::size_t(first)]).sentence);
+		p->status = parts.join(QStringLiteral(" · "));
+		p->attention = !whole || first >= 0;
+	} else if (whole) {
+		const auto& held = p->model.rows();
+		int done = 0, first = -1;
+		for (std::size_t i = 0; i < held.size(); ++i)
+			if (itemDone(held[i].result))
+				++done;
+			else if (first < 0)
+				first = int(i);
+		const auto time = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));
+		p->status = batchSaid("Executed %1 · %L2 of %L3 done").arg(time).arg(done).arg(int(held.size()));
 		if (first >= 0)
 			p->status += batchSaid(" · item %L1 %2").arg(first + 1).arg(why(held[std::size_t(first)]).sentence);
 		if (completion.valueStatus == QStringLiteral("InvalidPayload") ||
@@ -1298,13 +1652,13 @@ void DynamicBatch::poll()
 			p->status += batchSaid(" · some values in the reply could not be read");
 		p->attention = first >= 0;
 	} else {
-		p->status = completion.status == client::Status::Ok ? batchSaid("The reply checked no item; the items may have run.")
-		                                                    : statusText(completion.status);
+		p->status = wholeWords;
 		p->attention = true;
 	}
 	p->finishPublication();
 	p->signal();
-	if (p->finished)
+	// The run's end, once: not between its transfers.
+	if (ended && p->finished)
 		p->finished();
 }
 
@@ -1332,14 +1686,19 @@ QString DynamicBatch::status() const
 		commands += row.operation == client::Operation::Command;
 		services += row.operation == client::Operation::Service;
 	}
+	// Not one instant (BA-5): said where it applies, before a run.
+	const auto apart = d->shown().size() > 1 ? batchSaid("values from different transfers are read at different moments")
+	                                         : QString{};
 	if (commands + services == 0)
-		return batchSaid("Not executed yet");
+		return apart.isEmpty() ? batchSaid("Not executed yet") : batchSaid("Not executed yet · %1").arg(apart);
 	QStringList parts{batchSaid("Not executed yet"),
 	                  rows.size() == 1 ? batchSaid("1 item") : batchSaid("%L1 items").arg(rows.size())};
 	if (commands)
 		parts << (commands == 1 ? batchSaid("runs 1 Command") : batchSaid("runs %L1 Commands").arg(commands));
 	if (services)
 		parts << (services == 1 ? batchSaid("calls 1 Service") : batchSaid("calls %L1 Services").arg(services));
+	if (!apart.isEmpty())
+		parts << apart;
 	return parts.join(QStringLiteral(" · "));
 }
 
