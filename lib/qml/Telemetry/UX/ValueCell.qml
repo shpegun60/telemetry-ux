@@ -134,7 +134,9 @@ Item {
     property bool updated: false
     property double updatedAt: 0
     // No fading: the value simply shows.
-    property bool reducedMotion: false
+    // Motion's when the host registered the module's C++ types; a bare cell or
+    // line works without them.
+    property bool reducedMotion: typeof Motion !== "undefined" && Motion.reduced
     // How many times the cell has flashed, for a host's check.
     property int flashes: 0
     readonly property bool flashing: flashAnimation.running
@@ -458,7 +460,7 @@ Item {
                     target: flashFill
                     from: 0.4
                     to: 0
-                    duration: 600
+                    duration: 400 // Motion.flash
                     easing.type: Easing.OutQuad
                 }
             }

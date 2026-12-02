@@ -55,8 +55,13 @@ public:
 		FailedRole,
 		// The Outcome column's words: "–" before a run, "Read", "Written",
 		// "Executed", "Done", "Accepted, not confirmed", "Refused", "No
-		// reply", with ", changed since" when the values changed after it.
-		OutcomeRole
+		// reply", "Not sent", with ", changed since" when the values changed
+		// after it.
+		OutcomeRole,
+		// BA-5: the transfer the item goes in, from 1 (the list's section),
+		// and whether a stop left it unsent.
+		TransferRole,
+		NotSentRole
 	};
 	Q_ENUM(Role)
 	int rowCount(const QModelIndex& parent = {}) const override;
@@ -68,11 +73,31 @@ public:
 	// One row changed in place: its roles say so, the list is not reset.
 	void update(int row, BatchRow value);
 	void setValueGuard(std::function<bool()> guard);
+	// Each row's transfer, from 1 (BA-5); the rows whose transfer moved say so.
+	void setTransfers(std::vector<int> transfers);
 
 private:
 	std::vector<BatchRow> rows_;
+	std::vector<int> transfers_;
 	bool changing_ = false;
 	std::function<bool()> valueGuard_;
+};
+
+// One transfer of a Batch (BA-5): the rows [first, first + count), why it
+// ends where it does, and how it went. A Batch longer than the device takes
+// in one transfer runs as consecutive transfers in list order.
+struct BatchTransfer {
+	// Where it ends: at the last item; before the item that would pass the
+	// device's item, request-byte or reply-byte limit; or before the item a
+	// run was executed from.
+	enum class End { Last, Items, Request, Reply, Resume };
+	enum class State { Draft, Waiting, Sending, Done, Stopped, NotSent };
+	int first = 0, count = 0;
+	End end = End::Last;
+	State state = State::Draft;
+	// When its reply came, ms since the epoch; 0 before.
+	qint64 at = 0;
+	bool operator==(const BatchTransfer&) const = default;
 };
 
 struct BatchCompletion {
@@ -89,6 +114,8 @@ struct BatchCompletion {
 	bool succeeded = false;
 	int count = 0;
 	std::array<Row, 32> rows{};
+	// When the reply came, ms since the epoch; 0 says "when it was polled".
+	qint64 at = 0;
 };
 
 // The completion slot contains owned bytes/facts only. The native callback
@@ -137,8 +164,22 @@ public:
 	[[nodiscard]] Refusal refusal(std::span<const BatchRow> rows) const;
 	// All of rows after the others, in order, as one change; none if any is refused.
 	bool add(std::vector<BatchRow> rows);
-	// The most items this device takes in one Batch (at most 32); 0 when it has no Batch.
+	// The most items a Batch holds (BA-5): it runs as as many transfers as
+	// its items need.
+	static constexpr int mostItems = 1024;
+	// mostItems when this device has a Batch; 0 when it has none.
 	[[nodiscard]] int itemLimit() const;
+	// What one transfer takes on this device: its batch.bin capability within
+	// what one request of this library carries (32 items, 4,096 request bytes,
+	// 65,536 reply bytes); none when it has no Batch.
+	[[nodiscard]] std::optional<BatchSource::Limits> transferLimits() const;
+	// The Batch's transfers as shown (BA-5): the last run's while the list is
+	// as it ran - its states and reply times - else as Execute would make them
+	// now, each Draft. Empty for an empty Batch or a device with none.
+	[[nodiscard]] std::vector<BatchTransfer> transfers() const;
+	// The row a stopped run would go on from ("Execute from item 40"); -1
+	// when none, and once the list changes.
+	[[nodiscard]] int resumeFrom() const;
 	bool remove(int row);
 	// The items with these uids out as one step, in words ("Remove 3
 	// Commands and 1 Service from the Batch": a mixed drop's "Keep only the
@@ -185,8 +226,11 @@ public:
 	// row's form cannot carry (WL-10b's copy).
 	[[nodiscard]] static QString lineOf(const runtime::RuntimeSchema& schema, TypeId type, const QByteArray& bytes,
 	                                    bool scalarsOnly = false);
-	bool canExecute() const;
-	bool execute();
+	// Execute from row on (0: the whole Batch): its items in transfers made
+	// afresh, one after another; a transfer with an item not done stops the
+	// run before the next one, whose items are said not sent (BA-5).
+	bool canExecute(int from = 0) const;
+	bool execute(int from = 0);
 	int count() const;
 	int selection() const;
 	// The status line, never empty (Details layout §8): "Add Fields,
@@ -195,7 +239,13 @@ public:
 	// Commands · calls 1 Service" (DD-2) -
 	// "Sending 3 items in one request…", "Executed 14:02:11 · 3 of 3 done",
 	// "Executed 14:02:11 · 2 of 3 done · item 3 refused its arguments", or
-	// why a run failed as a whole, in words (BA-4c).
+	// why a run failed as a whole, in words (BA-4c). With two transfers or
+	// more (BA-5): "Sending transfer 2 of 3…", "Executed 14:02:11 in 3
+	// transfers over 27 ms · 70 of 70 done · values from different transfers
+	// are up to 21 ms apart", "Stopped after transfer 2 of 3: item 40,
+	// device/Config, refused its value · items 65-70 not sent"; before a run
+	// it ends "· values from different transfers are read at different
+	// moments".
 	QString status() const;
 	// Why an item that ran was not done, in words: whether the device
 	// refused it; the item pane's words ("arguments refused"), the status

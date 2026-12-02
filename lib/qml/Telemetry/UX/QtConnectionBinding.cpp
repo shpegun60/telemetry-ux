@@ -3,6 +3,7 @@
 #include "DynamicWatchlist.hpp"
 #include "DynamicBatch.hpp"
 #include "EndpointPreviews.hpp"
+#include <QtCore/QDateTime>
 #include <QtCore/QThread>
 #include <algorithm>
 #include <memory>
@@ -70,6 +71,8 @@ BatchSource batchSource(integration::qt::ConnectionSession* value)
 		    std::span{requests}.first(items.size()),
 		    [done = std::move(done), origin](const bt::BatchResult& result) noexcept {
 			    BatchCompletion out;
+			    // When the reply came, to the millisecond: a transfer's values share it (BA-5).
+			    out.at = QDateTime::currentMSecsSinceEpoch();
 			    out.status = result.operation.status;
 			    out.succeeded = result.operation.succeeded();
 			    out.valueStatus = batchValueStatus(result.valueStatus);

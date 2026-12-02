@@ -365,6 +365,10 @@ ApplicationWindow {
 	auto* words = find(watch, QStringLiteral("watchlistDropText"));
 	DCHECK(frame && frame->isVisible() && words);
 	DCHECK(words->property("text").toString() == QStringLiteral("Drop to add 24 values from metrology · 1 already watched"));
+	// The words stand in the "+" row's landing slot (DD-1): where, and how many.
+	auto* slot = find(watch, QStringLiteral("watchAddLandingText"));
+	DCHECK(slot && slot->isVisible() && !words->isVisible());
+	DCHECK(slot->property("text").toString() == QStringLiteral("at the end: 24 values from metrology · 1 already watched · 1 Command left out"));
 	const auto themeColor = [&](const char* name) {
 		QQmlComponent probe(&engine);
 		probe.setData(QByteArray("import QtQuick\nimport Telemetry.UX\nQtObject { property color c: Theme.") + name + "}", QUrl());
@@ -411,7 +415,8 @@ ApplicationWindow {
 	enter(window, listAt, calls.get());
 	DCHECK(words->property("text").toString() == QStringLiteral("Commands and Services are not values; the Watchlist takes Fields."));
 	DCHECK(frame->property("border").value<QObject*>()->property("color").value<QColor>() == themeColor("error"));
-	DCHECK(find(frame, QStringLiteral("errorGlyph")) && find(frame, QStringLiteral("errorGlyph"))->isVisible());
+	DCHECK(find(watch, QStringLiteral("watchAddLandingGlyph")) && find(watch, QStringLiteral("watchAddLandingGlyph"))->isVisible());
+	DCHECK(slot->property("text").toString() == QStringLiteral("Commands and Services are not values; the Watchlist takes Fields."));
 	drop(window, listAt, calls.get());
 	DCHECK(provider->watchCount() == 29);
 	DCHECK(!frame->isVisible());

@@ -2343,6 +2343,103 @@ bool DynamicConfiguratorProvider::batchAttention() const
 	return d->batch.attention();
 }
 
+QVariantList DynamicConfiguratorProvider::batchTransfers() const
+{
+	const auto transfers = d->batch.transfers();
+	const auto limits = d->batch.transferLimits();
+	QVariantList out;
+	const int total = int(transfers.size());
+	for (int at = 0; at < total; ++at) {
+		const auto& transfer = transfers[std::size_t(at)];
+		const int last = transfer.first + transfer.count;
+		const auto time = transfer.at > 0 ? QDateTime::fromMSecsSinceEpoch(transfer.at).toString(QStringLiteral("HH:mm:ss.zzz"))
+		                                  : QString{};
+		QString state, stateText;
+		switch (transfer.state) {
+			case BatchTransfer::State::Draft:
+				state = QStringLiteral("draft");
+				stateText = QString(QChar(0x2013));
+				break;
+			case BatchTransfer::State::Waiting:
+				state = QStringLiteral("waiting");
+				stateText = QString(QChar(0x2013));
+				break;
+			case BatchTransfer::State::Sending:
+				state = QStringLiteral("sending");
+				stateText = tr("sending…");
+				break;
+			case BatchTransfer::State::Done:
+				state = QStringLiteral("done");
+				stateText = tr("done %1").arg(time);
+				break;
+			case BatchTransfer::State::Stopped:
+				state = QStringLiteral("stopped");
+				stateText = tr("stopped");
+				break;
+			case BatchTransfer::State::NotSent:
+				state = QStringLiteral("notSent");
+				stateText = tr("not sent");
+				break;
+		}
+		// Why it ends there, for the header's tooltip.
+		QString why;
+		switch (transfer.end) {
+			case BatchTransfer::End::Last:
+				why = tr("Transfer %L1 ends with the last item.").arg(at + 1);
+				break;
+			case BatchTransfer::End::Items:
+				why = tr("Transfer %L1 ends at item %L2: the device takes %L3 items in one transfer.")
+				          .arg(at + 1)
+				          .arg(last)
+				          .arg(limits ? limits->items : 0);
+				break;
+			case BatchTransfer::End::Request:
+				why = tr("Transfer %L1 ends at item %L2: its request would pass the device's %L3 bytes.")
+				          .arg(at + 1)
+				          .arg(last)
+				          .arg(limits ? limits->requestBytes : 0);
+				break;
+			case BatchTransfer::End::Reply:
+				why = tr("Transfer %L1 ends at item %L2: its reply would pass the device's %L3 bytes.")
+				          .arg(at + 1)
+				          .arg(last)
+				          .arg(limits ? limits->replyBytes : 0);
+				break;
+			case BatchTransfer::End::Resume:
+				why = tr("Transfer %L1 ends at item %L2: the run after it was executed from item %L3.")
+				          .arg(at + 1)
+				          .arg(last)
+				          .arg(last + 1);
+				break;
+		}
+		out.push_back(QVariantMap{{QStringLiteral("index"), at + 1},
+		                          {QStringLiteral("first"), transfer.first + 1},
+		                          {QStringLiteral("last"), last},
+		                          {QStringLiteral("count"), transfer.count},
+		                          {QStringLiteral("state"), state},
+		                          {QStringLiteral("stateText"), stateText},
+		                          {QStringLiteral("at"), time},
+		                          {QStringLiteral("why"), why}});
+	}
+	return out;
+}
+
+QVariantMap DynamicConfiguratorProvider::batchLimits() const
+{
+	const auto limits = d->batch.transferLimits();
+	if (!limits)
+		return {};
+	return {{QStringLiteral("items"), limits->items},
+	        {QStringLiteral("requestBytes"), limits->requestBytes},
+	        {QStringLiteral("replyBytes"), limits->replyBytes},
+	        {QStringLiteral("most"), DynamicBatch::mostItems}};
+}
+
+int DynamicConfiguratorProvider::batchResumeFrom() const
+{
+	return d->batch.resumeFrom() + 1;
+}
+
 namespace {
 QString batchWords(const char* text)
 {
@@ -2408,7 +2505,7 @@ QString refusalStatus(DynamicBatch::Refusal refusal)
 
 QString refusalText(DynamicBatch::Refusal refusal, int count, int limit)
 {
-	const bool empty = count == 0;
+	limit = limit > 0 ? limit : DynamicBatch::mostItems;
 	switch (refusal) {
 		case DynamicBatch::Refusal::Busy:
 			return batchWords("The Batch is running. Add when its reply is in.");
@@ -2418,12 +2515,12 @@ QString refusalText(DynamicBatch::Refusal refusal, int count, int limit)
 			return batchWords("The Batch holds items of an earlier connection, which are never sent again. Clear it first.");
 		case DynamicBatch::Refusal::Permission:
 			return batchWords("Changes are off. Allow changes to add a Command or a Service.");
+		// The Batch runs as transfers (BA-5): its one ceiling is its length.
 		case DynamicBatch::Refusal::Items:
-			return count >= limit ? batchWords("The Batch holds %L1 items, all this device takes. Remove one first.").arg(count)
-			                      : batchWords("The Batch takes %L1 more; this device takes %L2 items in all.").arg(limit - count).arg(limit);
+			return count >= limit ? batchWords("The Batch holds %L1 items at most. Remove one first.").arg(limit)
+			                      : batchWords("The Batch takes %L1 more: the Batch holds %L2 items at most.").arg(limit - count).arg(limit);
 		case DynamicBatch::Refusal::Bytes:
-			return empty ? batchWords("That is more than one Batch can carry on this device.")
-			             : batchWords("That would make the Batch longer than the device takes. Remove an item first.");
+			return batchWords("That item is larger than one transfer of this device carries.");
 		case DynamicBatch::Refusal::None:
 			break;
 	}
@@ -3020,13 +3117,23 @@ bool DynamicConfiguratorProvider::selectBatch(int row)
 
 bool DynamicConfiguratorProvider::executeBatch()
 {
+	return executeBatchFrom(0);
+}
+
+bool DynamicConfiguratorProvider::executeBatchFrom(int row)
+{
 	auto p = d;
-	if (!p->batch.execute())
+	if (!p->batch.execute(row))
 		return false;
 	// Never a step: the first Ctrl+Z says so instead (UR-1).
 	if (p->undoHistory)
 		p->undoHistory->noteIrreversible(tr("The Batch was run on the device; Undo does not take back what it sent."));
 	return true;
+}
+
+bool DynamicConfiguratorProvider::canExecuteBatchFrom(int row) const
+{
+	return d->batch.canExecute(row);
 }
 
 void DynamicConfiguratorProvider::setBatchSource(BatchSource source)
@@ -3620,10 +3727,10 @@ QVariantMap DynamicConfiguratorProvider::dropPlan(const QVariantList& items, con
 		if (limit <= 0)
 			return refuse(words("This device has no Batch."));
 		if (count > room)
-			return refuse(words("Can't add %L1 items: the Batch has room for %L2 more of its %L3.")
+			return refuse(words("Can't add %L1 items: the Batch holds %L2 items at most and has room for %L3 more.")
 			                  .arg(count)
-			                  .arg(room)
-			                  .arg(limit));
+			                  .arg(limit)
+			                  .arg(room));
 		// An item may repeat an earlier one (a recipe may); the first is named.
 		QString again;
 		if (const auto* model = p->batch.model())
@@ -3648,6 +3755,10 @@ QVariantMap DynamicConfiguratorProvider::dropPlan(const QVariantList& items, con
 		out[QStringLiteral("status")] = QStringLiteral("ok");
 		out[QStringLiteral("words")] = text;
 		out[QStringLiteral("again")] = again;
+		// Where the drop lands, for the "+" row's landing slot (DD-1).
+		out[QStringLiteral("first")] = first;
+		out[QStringLiteral("where")] = count == 1 ? words("item %L1").arg(first)
+		                                          : words("items %L1-%L2").arg(first).arg(first + count - 1);
 		return out;
 	}
 	// The Watchlist and the Plot take values only.

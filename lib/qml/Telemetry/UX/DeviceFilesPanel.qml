@@ -31,7 +31,7 @@ Pane {
 
     required property var files
     required property var transfers
-    property bool reducedMotion: false
+    property bool reducedMotion: Motion.reduced
     // A host Explorer can provide its own compact section header and actions.
     property bool headerShown: true
     // Transfers under the list; a host that gives them a dock of their own

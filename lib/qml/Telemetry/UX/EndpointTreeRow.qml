@@ -82,6 +82,23 @@ TreeViewDelegate {
     // In the extended selection a drag and the drop keys act on (the
     // designer's section 16.2); drawn as the selection is.
     property bool picked: false
+    // Carried by a drag of rows (DD-1): a "carried" fill lifts in; the row
+    // stays put - a drag copies. It fades when the drag ends; with reduced
+    // motion it comes and goes at once.
+    property bool carried: false
+    property bool reducedMotion: Motion.reduced
+    // The carried fill is lifting or fading (for checks: never with reduced motion).
+    readonly property bool carryMoving: carryLift.running || carryFade.running
+    onCarriedChanged: {
+        carryLift.stop()
+        carryFade.stop()
+        if (reducedMotion)
+            carryFill.opacity = carried ? 1 : 0
+        else if (carried)
+            carryLift.start()
+        else if (carryFill.opacity > 0)
+            carryFade.start()
+    }
     // Measured texts, so the panel can size its columns to them: each label's
     // own width, reported again when the row is reused or the panel asks. A
     // type counts only on a Field's row: a signature runs over its own row.
@@ -239,6 +256,19 @@ TreeViewDelegate {
              : treeRow.highlighted ? Theme.stateSelectedInactive
              : treeRow.hovered ? Theme.stateHover
              : treeRow.tableMode && treeRow.row % 2 === 1 ? treeRow.palette.alternateBase : "transparent"
+        // The carried fill (DD-1), over the row's own.
+        Rectangle {
+            id: carryFill
+            objectName: "endpointRowCarried"
+            anchors.fill: parent
+            color: Theme.stateSelectedInactive
+            border.width: 1
+            border.color: Theme.outline
+            opacity: 0
+            Accessible.ignored: true
+            OpacityAnimator { id: carryLift; objectName: "endpointRowLift"; target: carryFill; from: 0; to: 1; duration: Motion.lift; easing.type: Easing.OutCubic }
+            OpacityAnimator { id: carryFade; objectName: "endpointRowFade"; target: carryFill; to: 0; duration: Motion.fade; easing.type: Easing.InCubic }
+        }
         // Indent guides (as Details'): one 1 px line under each ancestor's
         // chevron; the current branch's brighter, the one thing the cursor
         // moves. One step for the whole tree, so a branch's guide runs straight.

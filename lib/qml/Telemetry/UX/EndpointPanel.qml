@@ -32,7 +32,7 @@ Pane {
     // its own (the Batch, whose run is one) turns this one off.
     property bool progressShown: true
     // No fading and no flashes: the status line still says what happened.
-    property bool reducedMotion: false
+    property bool reducedMotion: Motion.reduced
     // What Details sends is never undone (UR-1). A host with an UndoRouter
     // gives these words to the area that holds the panel -
     // `UndoScope.refusal: details.undoRefusal` - so Ctrl+Z there outside a
@@ -1426,7 +1426,7 @@ Pane {
                             target: statusTime
                             from: 1
                             to: 0
-                            duration: 600
+                            duration: Motion.flash
                             easing.type: Easing.InQuad
                         }
                     }

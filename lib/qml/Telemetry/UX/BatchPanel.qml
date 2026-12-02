@@ -15,7 +15,7 @@ Pane {
     id: panel
     required property var provider
     // No fading and no flashes, here and in the item's pane.
-    property bool reducedMotion: false
+    property bool reducedMotion: Motion.reduced
     // The folds of every item's values, by item (uid), for the panel's life.
     FoldMemory { id: batchFolds }
     property int providerRevision: 0
@@ -116,10 +116,55 @@ Pane {
         return provider && provider.batchKinds ? provider.batchKinds : ({})
     }
     readonly property int acts: (kinds.commands || 0) + (kinds.services || 0)
-    // Execute's tooltip: what it sends, and the Commands and Services it runs.
-    readonly property string executeTip: acts > 0
-        ? qsTr("Sends %L1 items in order: %2. This cannot be undone.").arg(kinds.items || provider.batchCount).arg(actsWords())
-        : qsTr("Sends every item in one request, in order. This cannot be undone.")
+    // The Batch's transfers (BA-5): a Batch longer than the device takes in
+    // one runs as consecutive transfers; with two or more each opens with a
+    // section header of its own state and time. A host's list has none.
+    readonly property var transfers: {
+        void providerRevision
+        // A QVariantList arrives as a sequence, not an Array: copied into one.
+        const list = provider ? provider.batchTransfers : null
+        return list && typeof list.length === "number" ? Array.from(list) : []
+    }
+    readonly property int transferCount: transfers.length
+    readonly property var limits: {
+        void providerRevision
+        return provider && provider.batchLimits ? provider.batchLimits : ({})
+    }
+    // "Execute from item 40" after a stopped run; 0 when none.
+    readonly property int resumeFrom: {
+        void providerRevision
+        return provider && typeof provider.batchResumeFrom === "number" ? provider.batchResumeFrom : 0
+    }
+    // An item's transfer as its section header shows it, null when there is one transfer.
+    function transferOf(row) {
+        if (transferCount < 2)
+            return null
+        for (let at = 0; at < transfers.length; ++at)
+            if (row + 1 >= transfers[at].first && row + 1 <= transfers[at].last)
+                return transfers[at]
+        return null
+    }
+    // Execute's tooltip: what it sends - in how many transfers - and the
+    // Commands and Services it runs.
+    readonly property string executeTip: {
+        const items = kinds.items || provider.batchCount
+        if (transferCount > 1)
+            return acts > 0 ? qsTr("Sends %L1 items in %L2 transfers, in order: %3. This cannot be undone.").arg(items).arg(transferCount).arg(actsWords())
+                            : qsTr("Sends %L1 items in %L2 transfers, in order. This cannot be undone.").arg(items).arg(transferCount)
+        return acts > 0 ? qsTr("Sends %L1 items in order: %2. This cannot be undone.").arg(items).arg(actsWords())
+                        : qsTr("Sends every item in one request, in order. This cannot be undone.")
+    }
+    // The header's count: "70 items · 3 transfers"; one transfer draws nothing new.
+    readonly property string countWords: {
+        const count = provider.batchCount || 0
+        const items = count === 1 ? qsTr("1 item") : qsTr("%L1 items").arg(count)
+        return transferCount > 1 ? qsTr("%1 · %L2 transfers").arg(items).arg(transferCount) : items
+    }
+    // What one transfer of this device takes, for the count's tooltip.
+    readonly property string limitsWords: limits.items > 0
+        ? qsTr("This device takes up to %L1 items, %L2 request bytes and %L3 reply bytes in one transfer. The Batch holds %L4 items at most.")
+              .arg(limits.items).arg(limits.requestBytes).arg(limits.replyBytes).arg(limits.most || 1024)
+        : ""
     // "runs 4 Commands and calls 1 Service"
     function actsWords() {
         const parts = []
@@ -167,8 +212,8 @@ Pane {
         anchors.topMargin: Type.groupSpacing
         anchors.bottomMargin: Type.groupSpacing
         spacing: 0
-        // The header (BA-4c): the fold with "3 of 32 items", Clear flat
-        // beside it, Execute Batch the accent ending on R.
+        // The header (BA-4c, BA-5): the fold with "70 items · 3 transfers",
+        // Clear flat beside it, Execute Batch the accent ending on R.
         RowLayout {
             objectName: "batchHeader"
             Layout.fillWidth: true
@@ -180,8 +225,12 @@ Pane {
                 id: expanded
                 objectName: "batchToggle"
                 text: qsTr("Batch")
-                countText: qsTr("%L1 of %L2 items").arg(panel.provider.batchCount).arg(32)
+                countText: panel.countWords
                 checked: false
+                ToolTip.visible: hovered && panel.limitsWords.length > 0
+                ToolTip.delay: 700
+                ToolTip.text: panel.limitsWords
+                Accessible.description: panel.limitsWords
             }
             Button {
                 objectName: "clearBatchButton"
@@ -275,9 +324,25 @@ Pane {
                     target: batchStatusTime
                     from: 1
                     to: 0
-                    duration: 600
+                    duration: Motion.flash
                     easing.type: Easing.InQuad
                 }
+            }
+            // A run stopped by a refusal goes on from the refused item, in
+            // transfers made afresh (BA-5); the row menu's "Execute from here"
+            // does the same from any item.
+            LinkButton {
+                objectName: "batchResume"
+                visible: panel.resumeFrom > 0
+                Layout.alignment: Qt.AlignTop
+                font.pointSize: Type.caption
+                text: qsTr("Execute from item %L1").arg(panel.resumeFrom)
+                enabled: panel.canExecuteFrom(panel.resumeFrom - 1, panel.providerRevision)
+                ToolTip.visible: hovered
+                ToolTip.delay: 700
+                ToolTip.text: qsTr("Sends items %L1 to %L2 again, in transfers made afresh. This cannot be undone.")
+                              .arg(panel.resumeFrom).arg(panel.provider.batchCount)
+                onClicked: panel.executeFrom(panel.resumeFrom - 1)
             }
         }
         // The list beside the item's pane from 720 px; narrower, the list
@@ -387,6 +452,69 @@ Pane {
                         // The current item is the one in the pane; the row draws
                         // its own square fill (§7), so there is no highlight.
                         highlightFollowsCurrentItem: false
+                        // A Batch of two transfers or more (BA-5): each opens with
+                        // its header, the first too; one transfer draws nothing new.
+                        section.property: panel.transferCount > 1 ? "transfer" : ""
+                        section.criteria: ViewSection.FullString
+                        section.delegate: Item {
+                            id: header
+                            objectName: "batchTransferHeader"
+                            required property string section
+                            readonly property var transfer: {
+                                void panel.providerRevision
+                                const at = Number(section) - 1
+                                return at >= 0 && at < panel.transfers.length ? panel.transfers[at] : null
+                            }
+                            readonly property string title: !transfer ? ""
+                                : items.width >= 360 ? qsTr("Transfer %L1 of %L2 · items %L3-%L4").arg(transfer.index).arg(panel.transferCount)
+                                                           .arg(transfer.first).arg(transfer.last)
+                                : qsTr("Transfer %L1 of %L2 · %L3-%L4").arg(transfer.index).arg(panel.transferCount)
+                                      .arg(transfer.first).arg(transfer.last)
+                            width: items.width
+                            height: Type.rowHeight
+                            Accessible.role: Accessible.Heading
+                            Accessible.name: transfer ? qsTr("%1, %2").arg(title).arg(transfer.stateText) : ""
+                            Accessible.description: transfer ? transfer.why : ""
+                            HoverHandler { id: headerHover }
+                            PlainToolTip {
+                                visible: headerHover.hovered && !!header.transfer
+                                text: header.transfer ? header.transfer.why : ""
+                                delay: 700
+                            }
+                            Label {
+                                id: headerTitle
+                                objectName: "batchTransferTitle"
+                                x: Type.padding
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.min(implicitWidth, parent.width - Type.padding * 2 - headerState.implicitWidth - Type.spacing * 2)
+                                textFormat: Text.PlainText
+                                text: header.title
+                                elide: Text.ElideRight
+                                font.pointSize: Type.caption
+                                color: Theme.textSecondary
+                            }
+                            // A 1 px rule from the words to the state.
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                x: headerTitle.x + headerTitle.width + Type.spacing
+                                width: Math.max(0, headerState.x - Type.spacing - x)
+                                height: 1
+                                color: Theme.outlineVariant
+                                Accessible.ignored: true
+                            }
+                            Label {
+                                id: headerState
+                                objectName: "batchTransferState"
+                                anchors.right: parent.right
+                                anchors.rightMargin: Type.padding + Type.rowHeight * 2 + Type.columnGap
+                                anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
+                                text: header.transfer ? header.transfer.stateText : ""
+                                font.family: Type.fixedFamily
+                                font.pointSize: Type.caption
+                                color: Theme.textMuted
+                            }
+                        }
                         onCurrentIndexChanged: if (currentIndex >= 0 && currentIndex !== panel.provider.batchSelection)
                             panel.provider.selectBatch(currentIndex)
                         // Down from the last item, or Insert, goes to the "+" row.
@@ -441,7 +569,7 @@ Pane {
                             visible: items.dragMoves
                             z: 3
                             x: 0
-                            y: Math.max(0, items.dragSlot * Type.rowHeight - 1)
+                            y: Math.max(0, panel.slotY(items.dragSlot, items.contentHeight) - 1)
                             width: items.width
                             height: 2
                             color: Theme.accent
@@ -475,14 +603,38 @@ Pane {
                                 : status === "Pending" ? qsTr("Sending…")
                                 : status + (changed ? qsTr(", changed since") : "")
                             readonly property bool notRun: outcome === "–"
+                            // A stop left it unsent (BA-5): muted and italic, never a failure.
+                            readonly property bool notSent: model.notSent === true
+                            // Settling in after a drop (for checks: never with reduced motion).
+                            readonly property bool settling: settleIn.running
+                            // Its transfer, while there are two or more (BA-5).
+                            readonly property var transfer: {
+                                void panel.providerRevision
+                                return panel.transferOf(index)
+                            }
                             width: items.width
                             height: Type.rowHeight
                             opacity: items.dragFrom === index ? 0.55 : 1
                             Accessible.role: Accessible.ListItem
                             Accessible.name: [qsTr("Item %L1").arg(item.index + 1),
+                                              item.transfer ? qsTr("transfer %L1 of %L2").arg(item.transfer.index).arg(panel.transferCount) : "",
                                               panel.kindWord(item.operation) + " " + item.name,
                                               item.line, item.notRun ? qsTr("not run yet") : item.outcome]
                                              .filter(part => part.length > 0).join(", ")
+                            // Added by the last drop or "+": the rows settle in as one
+                            // block (DD-1), the slot back to "+"; nothing moves with
+                            // reduced motion.
+                            Component.onCompleted: {
+                                if (!panel.reducedMotion && item.index >= panel.settleFrom && Date.now() < panel.settleUntil) {
+                                    ++panel.settleStarts
+                                    settleIn.start()
+                                }
+                            }
+                            ParallelAnimation {
+                                id: settleIn
+                                YAnimator { target: rowLine; from: 4; to: 0; duration: Motion.settle; easing.type: Easing.OutCubic }
+                                OpacityAnimator { target: rowLine; from: 0; to: 1; duration: Motion.settle; easing.type: Easing.OutCubic }
+                            }
                             HoverHandler { id: rowHover }
                             TapHandler {
                                 // A click takes the keys to the list, as the Watchlist's
@@ -524,7 +676,7 @@ Pane {
                                     if (!active || items.dragFrom < 0)
                                         return
                                     const at = item.mapToItem(items.contentItem, centroid.position.x, centroid.position.y)
-                                    items.dragSlot = Math.max(0, Math.min(items.count, Math.round(at.y / Type.rowHeight)))
+                                    items.dragSlot = panel.slotAt(at.y)
                                 }
                                 onCanceled: {
                                     items.dragFrom = -1
@@ -549,10 +701,13 @@ Pane {
                                 visible: item.focused
                                 Accessible.ignored: true
                             }
+                            // Not anchored: its y and opacity settle a new row in.
                             RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: Type.padding
-                                anchors.rightMargin: Type.padding
+                                id: rowLine
+                                x: Type.padding
+                                y: 0
+                                width: Math.max(0, parent.width - Type.padding * 2)
+                                height: parent.height
                                 spacing: Type.columnGap
                                 Label {
                                     objectName: "batchRowNumber"
@@ -672,10 +827,10 @@ Pane {
                                             textFormat: Text.PlainText
                                             text: item.outcome
                                             font.pointSize: Type.caption
-                                            font.italic: item.changed && !item.notRun
+                                            font.italic: (item.changed && !item.notRun) || item.notSent
                                             color: item.failed && !item.historical ? Theme.error
                                                  : item.current ? Theme.selectedForeground
-                                                 : item.notRun || item.changed || item.historical ? Theme.textMuted
+                                                 : item.notRun || item.changed || item.historical || item.notSent ? Theme.textMuted
                                                  : Theme.textSecondary
                                             horizontalAlignment: Text.AlignRight
                                             elide: Text.ElideRight
@@ -742,6 +897,15 @@ Pane {
                         plusWidth: panel.numberWidth
                         plusAlignment: Text.AlignRight
                         textX: panel.kindX
+                        reducedMotion: panel.reducedMotion
+                        // The landing slot while a drag hovers the Batch (DD-1).
+                        landing: batchDrop.containsDrag && (batchDrop.plan !== null || batchDrop.count > 0)
+                        landingWhere: batchDrop.landingWhere
+                        landingParts: batchDrop.landingParts
+                        landingRefusal: batchDrop.refused ? (batchDrop.plan.refusal || "") : ""
+                        landingDetail: batchDrop.plan ? (batchDrop.refused ? batchDrop.plan.refusal || "" : batchDrop.plan.words || "")
+                                                      : batchDrop.dropWords
+                        onAdding: panel.armSettle()
                         onAddedWith: result => {
                             panel.tell(result.notice || "", result.serial || 0, result.refused === true,
                                        result.calls || [], batchAdd.lastMixed, result.allow === true)
@@ -854,6 +1018,33 @@ Pane {
                     // a refusal explained, then refused.
                     property var plan: null
                     readonly property bool refused: !!plan && plan.status !== "ok"
+                    // The landing slot's words (DD-1): where - "items 3-29" -
+                    // and how many by kind, the Commands and Services apart.
+                    readonly property string landingWhere: {
+                        if (plan && !refused && typeof plan.where === "string")
+                            return plan.where
+                        const first = (panel.provider.batchCount || 0) + 1
+                        return !plan && count > 0 ? (count === 1 ? qsTr("item %L1").arg(first)
+                                                                 : qsTr("items %L1-%L2").arg(first).arg(first + count - 1)) : ""
+                    }
+                    readonly property var landingParts: {
+                        if (!plan || refused)
+                            return !plan && count > 0 ? [{ text: count === 1 ? qsTr("1 item") : qsTr("%L1 items").arg(count), kind: "" }] : []
+                        const kinds = plan.kinds || {}
+                        const parts = []
+                        if (kinds.reads > 0)
+                            parts.push({ text: kinds.reads === 1 ? qsTr("1 read") : qsTr("%L1 reads").arg(kinds.reads), kind: "" })
+                        if (kinds.writes > 0)
+                            parts.push({ text: kinds.writes === 1 ? qsTr("1 write") : qsTr("%L1 writes").arg(kinds.writes), kind: "" })
+                        if (kinds.commands > 0)
+                            parts.push({ text: kinds.commands === 1 ? qsTr("1 Command") : qsTr("%L1 Commands").arg(kinds.commands), kind: "command" })
+                        if (kinds.services > 0)
+                            parts.push({ text: kinds.services === 1 ? qsTr("1 Service") : qsTr("%L1 Services").arg(kinds.services), kind: "service" })
+                        return parts
+                    }
+                    readonly property string dropWords: plan ? (refused ? plan.refusal : plan.words)
+                        : count === 1 ? qsTr("Drop to add 1 item to the Batch")
+                        : qsTr("Drop to add %L1 items to the Batch").arg(count)
                     function payloadOf(event) {
                         let payload = null
                         try { payload = JSON.parse(event.getDataAsString("application/x-telemetry-paths")) } catch (e) {}
@@ -890,29 +1081,22 @@ Pane {
                         count = 0
                         plan = null
                         if (planned) {
-                            // A refusal stays said after the release (no silent failure).
+                            // A refusal stays said after the release (no silent
+                            // failure); the badge's ghost returns (DD-1).
                             if (refused) {
                                 if (why.length > 0)
                                     panel.tell(why, 0, true, [], false, allow)
+                                DropGhost.refused(batchDrop, batchDrop.Window.window, drop.x, drop.y, payload, panel.reducedMotion)
                                 return
                             }
+                            panel.armSettle()
                             if (panel.dropItems(payload.items))
                                 drop.acceptProposedAction()
                             return
                         }
+                        panel.armSettle()
                         if (panel.dropPaths(pathsOf(drop)))
                             drop.acceptProposedAction()
-                    }
-                    // Where the items will go: a 2 px line after the last one.
-                    Rectangle {
-                        objectName: "batchDropInsertion"
-                        visible: batchDrop.containsDrag && !batchDrop.refused
-                        x: Type.padding
-                        width: parent.width - Type.padding * 2
-                        height: 2
-                        y: Math.min(parent.height - height, items.y + Math.min(items.contentHeight, items.height))
-                        color: Theme.focusRing
-                        Accessible.ignored: true
                     }
                     Rectangle {
                         objectName: "batchDropFrame"
@@ -921,7 +1105,10 @@ Pane {
                         color: "transparent"
                         border.width: 2
                         border.color: batchDrop.refused ? Theme.error : Theme.focusRing
+                        // Its words stand in the "+" row's landing slot; a host
+                        // without one keeps them centred here.
                         Row {
+                            visible: !batchAdd.visible
                             anchors.horizontalCenter: parent.horizontalCenter
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: Type.padding
@@ -965,7 +1152,16 @@ Pane {
                            ? "item:" + items.currentItem.model.uid : ""
                 readonly property var item: panel.provider.batchItem
                 provider: item
-                infoPrefix: item && item.item > 0 ? qsTr("Item %L1 · ").arg(item.item) : ""
+                // "Item 33 · Transfer 2 of 3, done 14:02:11.231 · ": its transfer
+                // and that transfer's time, so the values sharing an instant show (BA-5).
+                readonly property var transfer: {
+                    void panel.providerRevision
+                    return item && item.item > 0 ? panel.transferOf(item.item - 1) : null
+                }
+                infoPrefix: !item || item.item <= 0 ? ""
+                    : transfer ? qsTr("Item %L1 · Transfer %L2 of %L3, %4 · ").arg(item.item).arg(transfer.index)
+                                     .arg(panel.transferCount).arg(transfer.stateText)
+                    : qsTr("Item %L1 · ").arg(item.item)
                 emptyText: qsTr("Choose an item to see its values here.")
                 contextHelp: item && item.serviceSelected
                     ? qsTr("Request values start at zero, not at device defaults. Execute Batch calls it with the other items, in order.")
@@ -1031,6 +1227,57 @@ Pane {
         running: panel.provider.batchPending === true
         reducedMotion: panel.reducedMotion
         description: panel.statusText
+        // Two transfers or more: it fills by the transfers done (BA-5).
+        progress: {
+            if (panel.transferCount < 2 || !panel.pending)
+                return -1
+            const done = panel.transfers.filter(transfer => transfer.state === "done" || transfer.state === "stopped").length
+            return done / panel.transferCount
+        }
+    }
+    // The rows a drop or the "+" row is about to add settle in (DD-1): those
+    // made from the count now on, for a moment.
+    property int settleFrom: 1 << 30
+    property double settleUntil: 0
+    // How many rows have settled in so far (for checks).
+    property int settleStarts: 0
+    function armSettle() {
+        settleFrom = provider.batchCount || 0
+        settleUntil = Date.now() + 600
+    }
+    // The gap a dragged item would drop into, from a y in the list's
+    // content: before the row under it, or after it past its middle. The
+    // section headers (BA-5) take room of their own.
+    function slotAt(y) {
+        let row = items.indexAt(items.width / 2, y)
+        if (row < 0) {
+            // On a header, or past the last item.
+            const below = items.indexAt(items.width / 2, y + Type.rowHeight)
+            return below >= 0 ? below : y <= 0 ? 0 : items.count
+        }
+        const shown = items.itemAtIndex(row)
+        return shown && y > shown.y + shown.height / 2 ? row + 1 : row
+    }
+    // The y of the gap before row, in the list's content.
+    function slotY(slot, height) {
+        void height
+        if (slot < 0)
+            return 0
+        const shown = items.itemAtIndex(Math.min(slot, items.count - 1))
+        if (!shown)
+            return slot * Type.rowHeight
+        return slot >= items.count ? shown.y + shown.height : shown.y
+    }
+    // "Execute from item 40" and "Execute from here" (BA-5).
+    function canExecuteFrom(row, revision) {
+        void revision
+        return row >= 0 && !pending && typeof provider.canExecuteBatchFrom === "function" && provider.canExecuteBatchFrom(row)
+    }
+    function executeFrom(row) {
+        if (!canExecuteFrom(row, providerRevision))
+            return false
+        tell("", 0, false)
+        return provider.executeBatchFrom(row)
     }
     // Paths dropped on the list, added as the "+" row adds them; said on its
     // notice line.
@@ -1181,6 +1428,15 @@ Pane {
             onTriggered: panel.moveCurrent(1)
         }
         MenuSeparator {}
+        // This item to the end, in transfers made afresh (BA-5): what a
+        // stopped run's "Execute from item 40" does, from any item.
+        MenuItem {
+            objectName: "batchMenuExecuteFrom"
+            text: qsTr("Execute from here")
+            enabled: rowMenu.idle && panel.canExecuteFrom(rowMenu.row, panel.providerRevision)
+            onTriggered: panel.executeFrom(rowMenu.row)
+        }
+        MenuSeparator {}
         // Read | Write, as the switch in the item's pane: each offered when
         // it changes the item.
         MenuItem {
@@ -1225,6 +1481,18 @@ Pane {
             // The Batch changed under the row: what Enter would do may too.
             if (batchAdd.editing)
                 batchAdd.recheck()
+            // The provider chose the current item (a stopped run's refused
+            // item, BA-5): the list follows, in view, so the pane and its
+            // folds are that item's.
+            const chosen = typeof panel.provider.batchSelection === "number" ? panel.provider.batchSelection : -1
+            const stopped = panel.resumeFrom > 0 && panel.resumeFrom !== panel.resumeShown
+            panel.resumeShown = panel.resumeFrom
+            if (chosen >= 0 && chosen < items.count && (chosen !== items.currentIndex || stopped)) {
+                items.currentIndex = chosen
+                items.positionViewAtIndex(chosen, ListView.Contain)
+            }
         }
     }
+    // The stop last brought into view (its "Execute from" item).
+    property int resumeShown: 0
 }

@@ -169,11 +169,11 @@ def main():
         report['watch_rows'] = dict(checks=int(rows_checks[1]), executable_sha256=digest(rows_executable))
         batch_executable = build / ('telemetry_dynamic_batch_check.exe' if os.name == 'nt' else 'telemetry_dynamic_batch_check')
         batch_log = run('batch-presentation-runtime', [batch_executable], env=headless_environment)
-        batch_checks = re.search(r'Dynamic Batch checks=(\d+) no_native_callback_signals=1 bounded_items=32', batch_log)
+        batch_checks = re.search(r'Dynamic Batch checks=(\d+) no_native_callback_signals=1 bounded_items=1024 transfer_items=32', batch_log)
         if not batch_checks or int(batch_checks[1]) < 239:
             raise RuntimeError('Controlled Batch presentation did not reach its assertion floor')
         report['batch_presentation'] = dict(checks=int(batch_checks[1]),
-            executable_sha256=digest(batch_executable), bounded_items=32,
+            executable_sha256=digest(batch_executable), bounded_items=1024, transfer_items=32,
             signals_in_native_callback=False, execution_source='controlled')
         preview_executable = build / ('telemetry_endpoint_previews_check.exe' if os.name == 'nt' else 'telemetry_endpoint_previews_check')
         preview_log = run('endpoint-preview-runtime', [preview_executable], env=headless_environment)

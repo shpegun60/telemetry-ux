@@ -1,7 +1,7 @@
 # One provider-neutral renderer, linked directly without a runtime plugin. MIT.
 # Qt 6.12 places it under /qt/qml, a default import path.
 # Theme (colour roles) and Type (the type scale) are singletons a host may set.
-set_source_files_properties(Theme.qml Type.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(Theme.qml Type.qml DropGhost.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(telemetry_ux_configurator STATIC NO_PLUGIN NO_CACHEGEN
     URI Telemetry.UX VERSION 1.0
     DEPENDENCIES QtQuick QtQuick.Shapes
@@ -13,7 +13,7 @@ qt_add_qml_module(telemetry_ux_configurator STATIC NO_PLUGIN NO_CACHEGEN
               ValuesView.qml ValuesRow.qml FindBar.qml TextPane.qml TablePane.qml CapabilityView.qml
               JsonView.qml UnsavedChangesDialog.qml IconToolButton.qml FileEditTools.qml ValueCell.qml FoldMemory.qml
               UndoNotice.qml UndoButtons.qml KindIcon.qml ErrorGlyph.qml PathLabel.qml KindsMenuItem.qml
-              TypeLabel.qml DragBadge.qml LogLine.qml
+              TypeLabel.qml DragBadge.qml DropGhost.qml LogLine.qml
               OUTPUT_TARGETS _telemetry_ux_qml_objects)
 add_library(TelemetryUX::configurator ALIAS telemetry_ux_configurator)
 set_target_properties(telemetry_ux_configurator PROPERTIES EXPORT_NAME configurator)
@@ -23,12 +23,17 @@ target_sources(telemetry_ux_configurator PRIVATE PresentationOverlay.cpp Present
     PathGrammar.cpp PathGrammar.hpp PathCompletion.cpp PathCompletion.hpp
     DeviceBytes.cpp DeviceBytes.hpp WatchCoverage.cpp WatchCoverage.hpp EventLog.cpp EventLog.hpp WatchKey.hpp
     WatchRows.cpp WatchRows.hpp WatchTraces.cpp WatchTraces.hpp TraceView.cpp TraceView.hpp ValueWords.hpp
-    UndoStep.cpp UndoStep.hpp UndoHistory.cpp UndoHistory.hpp UndoScope.cpp UndoScope.hpp UndoRouter.cpp UndoRouter.hpp)
+    UndoStep.cpp UndoStep.hpp UndoHistory.cpp UndoHistory.hpp UndoScope.cpp UndoScope.hpp UndoRouter.cpp UndoRouter.hpp
+    Motion.cpp Motion.hpp)
 target_compile_features(telemetry_ux_configurator PUBLIC cxx_std_17)
 target_include_directories(telemetry_ux_configurator PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../..>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(telemetry_ux_configurator PUBLIC Qt6::Quick Qt6::QuickControls2)
+# Motion reads Windows' "Animation effects" (SystemParametersInfo).
+if(WIN32)
+    target_link_libraries(telemetry_ux_configurator PRIVATE user32)
+endif()
 
 # Qt supplies resource object targets through the backing target's link interface.
 # Install their objects as well as the archive so a relocated consumer needs no
@@ -46,13 +51,13 @@ install(FILES Configurator.qml FieldEditor.qml CommandPanel.qml ServicePanel.qml
     ValuesView.qml ValuesRow.qml FindBar.qml TextPane.qml TablePane.qml CapabilityView.qml
     JsonView.qml UnsavedChangesDialog.qml IconToolButton.qml FileEditTools.qml ValueCell.qml FoldMemory.qml
     UndoNotice.qml UndoButtons.qml KindIcon.qml ErrorGlyph.qml PathLabel.qml KindsMenuItem.qml
-    TypeLabel.qml DragBadge.qml LogLine.qml
+    TypeLabel.qml DragBadge.qml DropGhost.qml LogLine.qml
     "${CMAKE_CURRENT_BINARY_DIR}/qmldir"
     "${CMAKE_CURRENT_BINARY_DIR}/telemetry_ux_configurator.qmltypes"
     DESTINATION "${TELEMETRY_UX_QML_INSTALL_DIR}/Telemetry/UX")
 install(FILES PresentationOverlay.hpp TrendHistory.hpp FileContent.hpp FileTextModels.hpp HexView.hpp QmlTypes.hpp Clipboard.hpp
     WatchSample.hpp WatchFrame.hpp JsonContent.hpp TreeFilter.hpp ToolIcon.hpp DeviceBytes.hpp WatchCoverage.hpp EventLog.hpp WatchKey.hpp WatchRows.hpp WatchTraces.hpp TraceView.hpp
-    UndoStep.hpp UndoHistory.hpp UndoScope.hpp UndoRouter.hpp PathGrammar.hpp PathCompletion.hpp
+    UndoStep.hpp UndoHistory.hpp UndoScope.hpp UndoRouter.hpp PathGrammar.hpp PathCompletion.hpp Motion.hpp
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")
 
 # Runtime providers are a separate optional export. A pure Qt consumer of the

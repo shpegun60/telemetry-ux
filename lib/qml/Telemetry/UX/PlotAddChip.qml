@@ -42,24 +42,79 @@ FocusScope {
     Accessible.name: full ? qsTr("Add a value to the Plot, %L1 of %L2 curves").arg(plotted).arg(limit) : qsTr("Add a value to the Plot")
     Accessible.onPressAction: begin()
 
+    // While a drop the Plot takes hovers it (DD-1): the chip is where the new
+    // curves land - up to three hollow chips in the colours they will take,
+    // then "+9". The count of curves, and their colours in palette order.
+    property int landingCount: 0
+    property var landingColors: []
+    property bool reducedMotion: Motion.reduced
+    readonly property bool landing: landingCount > 0 && !open
+    readonly property bool landingMoving: landingEnter.running
+    onLandingChanged: {
+        if (landing && !reducedMotion)
+            landingEnter.restart()
+        else if (landing)
+            landingRow.opacity = 1
+    }
     // At rest: the chip.
     Rectangle {
         id: rest
         objectName: "plotAddChipRest"
         visible: !chip.open
-        implicitWidth: restText.implicitWidth + Type.padding * 2
+        implicitWidth: (chip.landing ? landingRow.implicitWidth : restText.implicitWidth) + Type.padding * 2
         height: Type.chipHeight
         radius: height / 2
         color: restHover.hovered && chip.usable ? Theme.stateHover : "transparent"
-        border.width: chip.activeFocus ? 2 : 1
-        border.color: chip.activeFocus ? Theme.focusRing : Theme.outlineVariant
+        border.width: chip.activeFocus || chip.landing ? 2 : 1
+        border.color: chip.activeFocus || chip.landing ? Theme.focusRing : Theme.outlineVariant
         Label {
             id: restText
+            visible: !chip.landing
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: chip.full ? qsTr("+ Value · %L1 of %L2").arg(chip.plotted).arg(chip.limit) : qsTr("+ Value")
             font.pointSize: Type.caption
             color: chip.usable ? Theme.textSecondary : Theme.textDisabled
+        }
+        Row {
+            id: landingRow
+            objectName: "plotAddChipLanding"
+            visible: chip.landing
+            anchors.centerIn: parent
+            spacing: Type.tight
+            Accessible.role: Accessible.StaticText
+            Accessible.name: chip.landingCount === 1 ? qsTr("1 new curve") : qsTr("%L1 new curves").arg(chip.landingCount)
+            Repeater {
+                model: chip.landingColors.slice(0, 3)
+                delegate: Rectangle {
+                    required property var modelData
+                    objectName: "plotAddChipLandingCurve"
+                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                    width: Type.bodyPixels * 1.6
+                    height: Math.round(Type.chipHeight * 0.5)
+                    radius: height / 2
+                    color: "transparent"
+                    border.width: 2
+                    border.color: modelData
+                    Accessible.ignored: true
+                }
+            }
+            Label {
+                objectName: "plotAddChipLandingMore"
+                visible: chip.landingCount > 3
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: qsTr("+%L1").arg(chip.landingCount - 3)
+                font.pointSize: Type.caption
+                color: Theme.textSecondary
+                Accessible.ignored: true
+            }
+            ParallelAnimation {
+                id: landingEnter
+                objectName: "plotAddChipLandingEnter"
+                YAnimator { target: landingRow; from: (rest.height - landingRow.height) / 2 + 4; to: (rest.height - landingRow.height) / 2; duration: Motion.enter; easing.type: Easing.OutCubic }
+                OpacityAnimator { target: landingRow; from: 0; to: 1; duration: Motion.enter; easing.type: Easing.OutCubic }
+            }
         }
         HoverHandler { id: restHover }
         TapHandler { onTapped: chip.begin() }

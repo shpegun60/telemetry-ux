@@ -5,6 +5,7 @@
 #include "../helpers/UndoKinds.hpp"
 #include <QtTest/QAbstractItemModelTester>
 #include <QtTest/QSignalSpy>
+#include <QtTest/QTest>
 #include <utility>
 
 namespace ux = telemetry::ux;
@@ -23,6 +24,8 @@ struct Peer {
 	ux::BatchSource::Completion completion;
 	std::vector<ux::BatchRow> submitted;
 	unsigned calls = 0, notifications = 0, finishes = 0;
+	// The item of the next reply the device refuses, by its place in the transfer; -1 none.
+	int refuseAt = -1;
 
 	ux::BatchSource source()
 	{
@@ -109,6 +112,13 @@ struct Peer {
 			row.hasValue = values && input.operation == cl::Operation::FieldRead;
 			if (row.hasValue)
 				row.payload = QByteArray(payloadBytes, payloadBytes == 8 ? char(0xff) : char(0));
+			// The device refuses this one item and goes on with the others.
+			if (i == refuseAt) {
+				row.result[QStringLiteral("succeeded")] = false;
+				row.result[QStringLiteral("endpointStatus")] = 1;
+				row.hasValue = false;
+				row.payload.clear();
+			}
 		}
 		auto done = std::exchange(completion, {});
 		busy = false;
@@ -216,14 +226,18 @@ void boundedAdmissionAndHistory()
 	ux::DynamicBatch batch;
 	peer.attach(batch);
 	const auto row = readRow(peer);
-	peer.limits = {32, 18, 42}; // Exactly two repeated U64 reads.
-	CHECK(batch.add(row) && batch.add(row) && !batch.add(row) && batch.count() == 2 &&
-	      peer.calls == 0);
+	peer.limits = {32, 18, 42}; // Exactly two repeated U64 reads in one transfer.
+	CHECK(batch.add(row) && batch.add(row) && batch.add(row) && batch.count() == 3 &&
+	      batch.transfers().size() == 2 && peer.calls == 0); // A third opens a second transfer (BA-5).
 	CHECK(batch.clear());
 	peer.limits = {32, 4096, 65536};
+	// The Batch holds 1,024 items at most, in transfers of 32.
+	CHECK(batch.add(std::vector<ux::BatchRow>(1024, row)) && batch.count() == 1024 && !batch.add(row) &&
+	      batch.refusal({&row, 1}) == ux::DynamicBatch::Refusal::Items && batch.transfers().size() == 32);
+	CHECK(batch.clear());
 	for (unsigned i = 0; i < 32; ++i)
 		CHECK(batch.add(row));
-	CHECK(!batch.add(row) && batch.count() == 32);
+	CHECK(batch.count() == 32 && batch.transfers().size() == 1);
 	CHECK(batch.execute());
 	peer.current = false;
 	batch.retire();
@@ -369,14 +383,24 @@ void severalRows()
 	CHECK(batch.refusal(std::vector<ux::BatchRow>{row, row}) == ux::DynamicBatch::Refusal::None);
 	CHECK(batch.add(std::vector<ux::BatchRow>{row, row}) && batch.count() == 2 && batch.selection() == 1);
 	CHECK(resets.count() == 1);  // one change for both
-	peer.limits = {32, 18, 42}; // Two repeated U64 reads fit; a third does not.
-	CHECK(batch.refusal({&row, 1}) == ux::DynamicBatch::Refusal::Bytes && !batch.add(std::vector<ux::BatchRow>{row}) &&
-	      batch.count() == 2 && !batch.canAdd(row));
+	// Two repeated U64 reads fit one transfer; a third opens another (BA-5),
+	// where its request would pass the device's bytes.
+	peer.limits = {32, 18, 42};
+	CHECK(batch.refusal({&row, 1}) == ux::DynamicBatch::Refusal::None && batch.add(std::vector<ux::BatchRow>{row}) &&
+	      batch.count() == 3 && batch.transfers().size() == 2 &&
+	      batch.transfers()[0].end == ux::BatchTransfer::End::Request);
+	// One read alone passes the request bytes: no transfer takes it.
+	peer.limits = {32, 9, 42};
+	CHECK(batch.refusal({&row, 1}) == ux::DynamicBatch::Refusal::Bytes && !batch.canAdd(row) && !batch.canExecute());
 	CHECK(batch.clear());
 	peer.limits = {2, 4096, 65536};
 	const std::vector<ux::BatchRow> three{row, row, row};
-	CHECK(batch.refusal(three) == ux::DynamicBatch::Refusal::Items && !batch.add(three) && batch.count() == 0 &&
-	      batch.itemLimit() == 2);
+	CHECK(batch.refusal(three) == ux::DynamicBatch::Refusal::None && batch.add(three) && batch.count() == 3 &&
+	      batch.itemLimit() == ux::DynamicBatch::mostItems && batch.transferLimits()->items == 2 &&
+	      batch.transfers().size() == 2 && batch.transfers()[0].end == ux::BatchTransfer::End::Items);
+	CHECK(batch.refusal(std::vector<ux::BatchRow>(1022, row)) == ux::DynamicBatch::Refusal::Items &&
+	      batch.refusal(std::vector<ux::BatchRow>(1021, row)) == ux::DynamicBatch::Refusal::None);
+	CHECK(batch.clear());
 	auto stranger = row;
 	stranger.session = peer.session + 1;
 	const std::vector<ux::BatchRow> mixed{row, stranger};
@@ -740,6 +764,145 @@ void batchUndoKinds()
 	CHECK(batch.add(named("device/H")) && batch.lastSerial() == 0);
 }
 
+// A Batch longer than one transfer (BA-5): 70 items run as three transfers
+// in list order, each with its own state and reply time; a refusal in the
+// second stops the run before the third, whose items are not sent, and
+// "Execute from" goes on from the refused item in transfers made afresh.
+void transfersInOrder()
+{
+	using T = ux::BatchTransfer;
+	using M = ux::BatchListModel;
+	Peer peer;
+	ux::DynamicBatch batch;
+	peer.attach(batch);
+	const auto row = readRow(peer);
+	CHECK(batch.add(std::vector<ux::BatchRow>(70, row)) && batch.count() == 70 && peer.calls == 0);
+	auto shown = batch.transfers();
+	CHECK(shown.size() == 3 && shown[0].first == 0 && shown[0].count == 32 && shown[0].end == T::End::Items &&
+	      shown[1].first == 32 && shown[1].count == 32 && shown[2].first == 64 && shown[2].count == 6 &&
+	      shown[2].end == T::End::Last && shown[0].state == T::State::Draft && shown[0].at == 0);
+	// Each item names its transfer, the list's section.
+	CHECK(role(batch, 0, M::TransferRole).toInt() == 1 && role(batch, 39, M::TransferRole).toInt() == 2 &&
+	      role(batch, 69, M::TransferRole).toInt() == 3);
+	CHECK(batch.status() == QStringLiteral("Not executed yet · values from different transfers are read at different moments"));
+	// The reply bytes close a transfer before item 32: fifteen U64 reads fill 2 + 15 × 20 bytes.
+	peer.limits = {32, 4096, 302};
+	shown = batch.transfers();
+	CHECK(shown.size() == 5 && shown[0].count == 15 && shown[0].end == T::End::Reply);
+	CHECK(batch.select(0) && role(batch, 15, M::TransferRole).toInt() == 2); // any change publishes the sections
+	peer.limits = {32, 4096, 65536};
+	// The whole Batch: three transfers, one after another; one end.
+	CHECK(batch.execute() && batch.pending() && peer.calls == 1 && peer.submitted.size() == 32);
+	CHECK(batch.status() == QStringLiteral("Sending transfer 1 of 3…") &&
+	      batch.transfers()[0].state == T::State::Sending && batch.transfers()[1].state == T::State::Waiting);
+	CHECK(role(batch, 0, M::OutcomeRole).toString() == QStringLiteral("Sending…") &&
+	      role(batch, 40, M::OutcomeRole).toString() == QString(QChar(0x2013)) && !role(batch, 40, M::FailedRole).toBool());
+	CHECK(!batch.add(row) && !batch.remove(0) && !batch.execute() && !batch.clear());
+	peer.finish();
+	batch.poll();
+	// The next transfer goes on the next turn of the event loop (the session
+	// refuses one made inside its own completion); the Batch stays pending.
+	CHECK(batch.pending() && peer.calls == 1 && !batch.add(row));
+	f::events();
+	CHECK(batch.pending() && peer.calls == 2 && peer.submitted.size() == 32 && peer.finishes == 0);
+	CHECK(batch.status() == QStringLiteral("Sending transfer 2 of 3…") && batch.transfers()[0].state == T::State::Done &&
+	      batch.transfers()[0].at > 0 && batch.transfers()[1].state == T::State::Sending);
+	CHECK(role(batch, 0, M::OutcomeRole).toString() == QStringLiteral("Read") &&
+	      role(batch, 40, M::OutcomeRole).toString() == QStringLiteral("Sending…"));
+	peer.finish();
+	batch.poll();
+	f::events();
+	CHECK(peer.calls == 3 && peer.submitted.size() == 6 && peer.finishes == 0);
+	peer.finish();
+	batch.poll();
+	f::events();
+	CHECK(!batch.pending() && peer.finishes == 1 && !batch.attention() &&
+	      batch.status().startsWith(QStringLiteral("Executed ")) &&
+	      batch.status().contains(QStringLiteral(" in 3 transfers over ")) &&
+	      batch.status().contains(QStringLiteral(" · 70 of 70 done")));
+	for (const auto& each : batch.transfers())
+		CHECK(each.state == T::State::Done && each.at > 0);
+	CHECK(batch.resumeFrom() == -1);
+	// A refusal in transfer 2 (item 40, the eighth of it): the device goes on
+	// within the transfer, the run stops before transfer 3.
+	CHECK(batch.execute());
+	peer.finish();
+	batch.poll();
+	f::events();
+	peer.refuseAt = 7;
+	peer.finish();
+	peer.refuseAt = -1;
+	batch.poll();
+	f::events();
+	CHECK(!batch.pending() && peer.calls == 5 && peer.finishes == 2 && batch.attention());
+	CHECK(batch.status() ==
+	      QStringLiteral("Stopped after transfer 2 of 3: item 40, device/Serial, was not read · items 65-70 not sent"));
+	shown = batch.transfers();
+	CHECK(shown[0].state == T::State::Done && shown[1].state == T::State::Stopped && shown[1].at > 0 &&
+	      shown[2].state == T::State::NotSent && shown[2].at == 0);
+	CHECK(role(batch, 39, M::FailedRole).toBool() && role(batch, 40, M::OutcomeRole).toString() == QStringLiteral("Read"));
+	CHECK(role(batch, 64, M::OutcomeRole).toString() == QStringLiteral("Not sent") && role(batch, 64, M::NotSentRole).toBool() &&
+	      !role(batch, 64, M::FailedRole).toBool() && !role(batch, 64, M::HasValueRole).toBool());
+	// The refused item is the current one; the run goes on from it.
+	CHECK(batch.selection() == 39 && batch.resumeFrom() == 39);
+	// Execute from item 40: items 40-70 in transfers made afresh, the ones
+	// before it kept as they ran.
+	CHECK(batch.canExecute(39) && batch.execute(39) && peer.calls == 6 && peer.submitted.size() == 31);
+	shown = batch.transfers();
+	CHECK(shown.size() == 3 && shown[0].state == T::State::Done && shown[1].count == 7 &&
+	      shown[1].end == T::End::Resume && shown[1].state == T::State::Stopped && shown[2].first == 39 &&
+	      shown[2].count == 31 && shown[2].state == T::State::Sending);
+	CHECK(batch.status() == QStringLiteral("Sending transfer 3 of 3…") &&
+	      role(batch, 0, M::OutcomeRole).toString() == QStringLiteral("Read") &&
+	      role(batch, 39, M::OutcomeRole).toString() == QStringLiteral("Sending…"));
+	peer.finish();
+	batch.poll();
+	CHECK(!batch.pending() && peer.finishes == 3 && batch.status().contains(QStringLiteral(" in 1 transfer over ")) &&
+	      batch.status().contains(QStringLiteral(" · 70 of 70 done")) && batch.resumeFrom() == -1);
+	// A busy session (its own turn, a full queue) is tried again, and the
+	// transfer goes once it takes it.
+	CHECK(batch.execute());
+	peer.refusal = cl::Status::Busy;
+	peer.finish();
+	batch.poll();
+	const auto triedBefore = peer.calls;
+	f::events();
+	QTest::qWait(60);
+	CHECK(batch.pending() && peer.calls > triedBefore && peer.finishes == 3 &&
+	      batch.status() == QStringLiteral("Sending transfer 2 of 3…"));
+	peer.refusal = cl::Status::Ok;
+	CHECK(QTest::qWaitFor([&] { return peer.busy; }, 1000) && batch.transfers()[1].state == T::State::Sending);
+	peer.finish();
+	batch.poll();
+	f::events();
+	peer.finish();
+	batch.poll();
+	f::events();
+	CHECK(!batch.pending() && peer.finishes == 4 && batch.status().contains(QStringLiteral(" in 3 transfers over ")));
+	// A transfer the session refuses outright stops the run before it.
+	CHECK(batch.execute());
+	peer.refusal = cl::Status::InvalidArgument;
+	peer.finish();
+	batch.poll();
+	f::events();
+	peer.refusal = cl::Status::Ok;
+	CHECK(!batch.pending() && peer.finishes == 5 && batch.resumeFrom() == 32 &&
+	      batch.status().startsWith(QStringLiteral("Stopped before transfer 2 of 3: ")) &&
+	      batch.status().endsWith(QStringLiteral(" · items 33-70 not sent")) &&
+	      batch.transfers()[1].state == T::State::NotSent);
+	// A change of the list forgets the run: its transfers made afresh, no resume.
+	CHECK(batch.remove(0) && batch.resumeFrom() == -1 && batch.transfers()[0].state == T::State::Draft &&
+	      batch.transfers().size() == 3 && batch.transfers()[2].count == 5);
+	// One transfer draws nothing new: its words are a single request's.
+	CHECK(batch.clear() && batch.add(std::vector<ux::BatchRow>(3, row)) && batch.transfers().size() == 1 &&
+	      batch.status() == QStringLiteral("Not executed yet") && batch.execute() &&
+	      batch.status() == QStringLiteral("Sending 3 items in one request…"));
+	peer.finish();
+	batch.poll();
+	CHECK(batch.status().startsWith(QStringLiteral("Executed ")) && batch.status().endsWith(QStringLiteral(" · 3 of 3 done")) &&
+	      !batch.status().contains(QStringLiteral("transfer")));
+}
+
 int main(int argc, char** argv)
 {
 	QCoreApplication app(argc, argv);
@@ -753,7 +916,8 @@ int main(int argc, char** argv)
 	externalModelInvalidation();
 	busySessionKeepsBatch();
 	severalRows();
+	transfersInOrder();
 	batchUndoKinds();
-	std::printf("Dynamic Batch checks=%u no_native_callback_signals=1 bounded_items=32\n",
+	std::printf("Dynamic Batch checks=%u no_native_callback_signals=1 bounded_items=1024 transfer_items=32\n",
 	            f::checks);
 }

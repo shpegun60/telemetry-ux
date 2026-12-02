@@ -18,7 +18,9 @@ Basic.ProgressBar {
     property bool running: true
     property int thickness: 4
     // A still segment instead of the moving sweep.
-    property bool reducedMotion: false
+    // Motion's when the host registered the module's C++ types; a bare cell or
+    // line works without them.
+    property bool reducedMotion: typeof Motion !== "undefined" && Motion.reduced
     // What is happening, for screen readers: "Downloading events.log".
     property string description: ""
     property string valueText: ""

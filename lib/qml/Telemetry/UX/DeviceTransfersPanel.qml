@@ -12,7 +12,7 @@ Pane {
     padding: 0
 
     required property var transfers
-    property bool reducedMotion: false
+    property bool reducedMotion: Motion.reduced
     // In a dock of its own: the whole height, and a line when there is nothing.
     property bool fill: false
     readonly property int count: transferList.count

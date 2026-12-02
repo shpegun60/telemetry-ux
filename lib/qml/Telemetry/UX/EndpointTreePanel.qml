@@ -198,13 +198,78 @@ Pane {
     function dropOnTarget(items, target) {
         const result = provider.dropOn(items, target)
         const words = result.message || result.refusal || ""
+        batchCalls = []
         if (result.status === "refused" || result.status === "empty" || !(result.added > 0)) {
             if (words.length > 0)
                 say(words, words, false)
             return true
         }
+        // A mixed group added to the Batch (Ctrl+B, the menu): "Keep only the
+        // reads" on this line too, as on the Batch's own (DD-2).
+        const kinds = result.kinds || {}
+        if (target === "batch" && Array.isArray(result.calls) && result.calls.length > 0
+                && (kinds.reads || 0) + (kinds.writes || 0) > 0) {
+            batchCalls = Array.from(result.calls)
+            batchCallsSaid = words
+        }
         say(words, words, typeof result.serial === "number" ? result.serial : 0)
         return true
+    }
+    // The last Ctrl+B's Commands and Services (their uids) while its words
+    // stand on the line, for "Keep only the reads".
+    property var batchCalls: []
+    property string batchCallsSaid: ""
+    function keepOnlyReads() {
+        if (batchCalls.length === 0 || !provider || typeof provider.removeBatchItems !== "function")
+            return false
+        const result = provider.removeBatchItems(batchCalls, "")
+        batchCalls = []
+        if (!result || result.status !== "ok")
+            return false
+        const words = result.removed === 1 ? qsTr("Removed 1 Command or Service from the Batch; the reads stay")
+                                           : qsTr("Removed %L1 Commands and Services from the Batch; the reads stay").arg(result.removed)
+        say(words, words, result.serial || 0)
+        return true
+    }
+    // A drag of rows (DD-1): the rows it carries show so while it lasts; a
+    // drop refused in this window sends the badge's ghost back to the row
+    // it came from, then the fill fades.
+    property bool reducedMotion: Motion.reduced
+    property bool carrying: false
+    property var carriedPaths: []
+    property int carryRefusals: 0
+    function liftCarried(paths) {
+        carriedPaths = Array.isArray(paths) ? paths.slice() : []
+        carrying = carriedPaths.length > 0
+        carryRefusals = Motion.refusalSerial
+        Motion.dragWindow = Window.window
+    }
+    function endCarry() {
+        carrying = false
+        carriedPaths = []
+    }
+    function dragEnded(row, dropAction) {
+        const window = Window.window
+        if (Motion.dragWindow === window)
+            Motion.dragWindow = null
+        const refusedHere = dropAction === Qt.IgnoreAction && Motion.refusalSerial !== carryRefusals
+                            && Motion.refusalWindow === window
+        const root = window ? window.contentItem : null
+        const badge = { url: String(dragBadge.image), width: dragBadge.width, height: dragBadge.height }
+        if (!refusedHere || reducedMotion || !root || !row || badge.url.length === 0) {
+            endCarry()
+            return
+        }
+        const from = root.mapFromGlobal(Motion.refusalPoint.x, Motion.refusalPoint.y)
+        const to = row.mapToItem(root, Type.padding, 0)
+        const view = endpointTree.mapToItem(root, 0, 0)
+        // The source row out of view: the ghost goes where it was released.
+        if (to.y + row.height < view.y || to.y > view.y + endpointTree.height) {
+            DropGhost.vanishAt(root, from.x, from.y, badge)
+            endCarry()
+            return
+        }
+        DropGhost.travelTo(root, from.x, from.y, to.x, to.y, badge, () => panel.endCarry())
     }
     function plotPicked(index) {
         const items = dropItems(index)
@@ -1985,13 +2050,22 @@ Pane {
                 // The keys held at the press: a click picks with them.
                 property int pressModifiers: Qt.NoModifier
                 picked: panel.isPicked(sourceIndex, panel.pickRevision)
+                // Carried by the drag under way (DD-1): its fill lifts in.
+                carried: panel.carrying && panel.carriedPaths.indexOf(pathText) >= 0
+                reducedMotion: panel.reducedMotion
                 Drag.dragType: Drag.Automatic
                 Drag.supportedActions: Qt.CopyAction
                 Drag.active: endpointDrag.active
                 Drag.imageSource: dragBadge.image
+                // The badge rides along, so a target in another window can
+                // draw its ghost where a refused drop was released.
                 Drag.mimeData: ({"application/x-telemetry-paths": JSON.stringify({from: "device", items: endpointDelegate.dragged,
-                                                                                   paths: endpointDelegate.draggedPaths}),
+                                                                                   paths: endpointDelegate.draggedPaths,
+                                                                                   badge: {url: String(dragBadge.image),
+                                                                                           width: dragBadge.width,
+                                                                                           height: dragBadge.height}}),
                                 "text/plain": endpointDelegate.draggedPaths.join("\n")})
+                Drag.onDragFinished: dropAction => panel.dragEnded(endpointDelegate, dropAction)
                 // What is picked is taken at the press, before the drag
                 // starts, and its badge made.
                 PointHandler {
@@ -2000,6 +2074,8 @@ Pane {
                     onActiveChanged: {
                         if (!active)
                             return
+                        // A press never finds a fill left from a drag before.
+                        panel.endCarry()
                         endpointDelegate.pressModifiers = pressPoint.point.modifiers
                         const picked = panel.pickedFor(sourceIndex)
                         endpointDelegate.dragged = picked.map(panel.dropItem).filter(item => item !== null)
@@ -2015,6 +2091,8 @@ Pane {
                     id: endpointDrag
                     target: null
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    // The lift: the picked rows show they are carried.
+                    onActiveChanged: if (active) panel.liftCarried(endpointDelegate.draggedPaths)
                 }
                 tableMode: true
                 nameColumnWidth: endpointTree.width
@@ -2181,7 +2259,11 @@ Pane {
             UndoNotice {
                 id: watchNotice
                 objectName: "endpointWatchSelectionStatus"
-                anchors.fill: parent
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.right: treeKeepReads.visible ? treeKeepReads.left : parent.right
+                anchors.rightMargin: treeKeepReads.visible ? Type.tight : 0
                 // Reserved, blank when idle.
                 visible: true
                 history: panel.history
@@ -2189,6 +2271,23 @@ Pane {
                 color: panel.palette.text
                 standIn: panel.watchApi && panel.watchLocked ? panel.pollingShort : ""
                 standInDetail: panel.pollingFull
+            }
+            // After Ctrl+B added a mixed group to the Batch: one click takes
+            // its Commands and Services out again, while its words stand (DD-2).
+            LinkButton {
+                id: treeKeepReads
+                objectName: "treeKeepReads"
+                visible: panel.batchCalls.length > 0 && watchNotice.message === panel.batchCallsSaid
+                         && watchNotice.standIn.length === 0
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                font.pointSize: Type.caption
+                text: qsTr("Keep only the reads")
+                enabled: !!panel.provider && panel.provider.batchPending !== true
+                ToolTip.visible: hovered
+                ToolTip.delay: 700
+                ToolTip.text: qsTr("Remove this addition's Commands and Services from the Batch. Ctrl+Z puts them back.")
+                onClicked: panel.keepOnlyReads()
             }
         }
     }
