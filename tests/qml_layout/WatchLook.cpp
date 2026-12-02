@@ -1425,6 +1425,13 @@ void run(const QString& output, double points, int& screens)
 			if (type->property("truncated").toBool()) {
 				auto* name = shown(item, "watchRowName");
 				const double natural = name->property("naturalWidth").toDouble();
+				if (name->width() < std::min(natural, nameFloor) - 1)
+					std::fprintf(stderr,
+					             "320 px row %d: name '%s' width %.2f natural %.2f floor %.2f; type '%s' width %.2f implicit %.2f; "
+					             "typeColumn %.2f typeLeast %.2f deficit %.2f valueX %.2f listWidth %.2f\n",
+					             row, qPrintable(text(name)), name->width(), natural, nameFloor, qPrintable(text(type)),
+					             type->width(), type->implicitWidth(), prop(v.panel, "typeColumn"), prop(v.panel, "typeLeast"),
+					             item->property("deficit").toDouble(), prop(v.panel, "valueX"), prop(v.panel, "listWidth"));
 				CHECK(name->width() >= std::min(natural, nameFloor) - 1);
 			}
 		}
