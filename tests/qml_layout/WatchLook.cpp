@@ -1425,7 +1425,12 @@ void run(const QString& output, double points, int& screens)
 			if (type->property("truncated").toBool()) {
 				auto* name = shown(item, "watchRowName");
 				const double natural = name->property("naturalWidth").toDouble();
-				CHECK(name->width() >= std::min(natural, nameFloor) - 1);
+				// The type gives way down to its least width and no further
+				// (it never hides): a name still short of its floor then is
+				// the narrowest layout there is. Linux CI's wider DejaVu Sans
+				// met that edge on a 49 px name with 46 px left.
+				CHECK(name->width() >= std::min(natural, nameFloor) - 1 ||
+				      near(type->width(), prop(v.panel, "typeLeast"), 0.5));
 			}
 		}
 		CHECK(types >= 9);
