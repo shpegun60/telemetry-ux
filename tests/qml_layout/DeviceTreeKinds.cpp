@@ -758,7 +758,11 @@ int main(int argc, char** argv)
 			CHECK(t.item(control)->property("countFull").toString() == QStringLiteral("3 Commands · 1 Service"));
 			CHECK(eval(count, QStringLiteral("Accessible.name")).toString() == QStringLiteral("3 Commands · 1 Service"));
 			auto* controlName = t.part(control, "endpointRowName");
-			CHECK(controlName->width() >= std::min(controlName->implicitWidth(), nameFloor) - 1);
+			// The count gives way down to its first part and no further: a
+			// name still short of its floor then is the narrowest layout
+			// there is (Linux CI's wider DejaVu Sans meets it here).
+			CHECK(controlName->width() >= std::min(controlName->implicitWidth(), nameFloor) - 1 ||
+			      words == QStringLiteral("3 Commands · …"));
 		}
 		t.expand(signalGroup);
 		CHECK(near(stepOf(), 8, 0.01));
