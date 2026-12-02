@@ -992,6 +992,19 @@ static void fieldReadFromDefinition()
 			std::fprintf(stderr, "a layout drew a row twice: %s\n", qPrintable(all));
 	});
 	CHECK(layouts.connected());
+	// DT-3: the first Read drew the root alone, closed, for a frame drawn
+	// before the next turn restored its folds - about one run in five. What
+	// the next frame shows is settled when the read finishes: the table laid
+	// out right then must hold every row, on every press, the first included.
+	auto* valueSlot = details->findChild<QQuickItem*>(QStringLiteral("valueTableSlot"));
+	CHECK(valueSlot);
+	int shortAtFinish = 0;
+	const auto atFinish = QObject::connect(&config, &Provider::readFinished, &config, [&](bool) {
+		QMetaObject::invokeMethod(valueTable, "forceLayout");
+		const int rows = valueTable->property("rows").toInt();
+		if (valueSlot->isVisible() && rows != int(once.size()) && ++shortAtFinish == 1)
+			std::fprintf(stderr, "a read finished with %d of %d rows laid out\n", rows, int(once.size()));
+	});
 	for (int press = 0; press < presses; ++press) {
 		// Every frame drawn: the definition as it was, or the values.
 		FrameWatch watch{*window, details, once, press == 0 ? definition : once};
@@ -1008,10 +1021,13 @@ static void fieldReadFromDefinition()
 			std::fprintf(stderr, "read %d had a wrong frame\n", press + 1);
 		}
 	}
-	std::printf("Dynamic QML Field reads with a wrong frame: %d of %d, layouts with a row twice: %d\n", wrongReads,
-	            presses, doubledLayouts);
+	QObject::disconnect(atFinish);
+	std::printf("Dynamic QML Field reads with a wrong frame: %d of %d, layouts with a row twice: %d, "
+	            "reads finished short: %d\n",
+	            wrongReads, presses, doubledLayouts, shortAtFinish);
 	CHECK(doubledLayouts == 0);
 	CHECK(wrongReads == 0);
+	CHECK(shortAtFinish == 0);
 	root.reset();
 	events();
 	CHECK(warnings == 0);
