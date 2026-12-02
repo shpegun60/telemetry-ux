@@ -1359,7 +1359,9 @@ int main(int argc, char** argv)
 		// groups, Enter shows one; whole segments drop when narrow.
 		{
 			window->setProperty("mode", QStringLiteral("details"));
-			window->setWidth(420);
+			// Wide enough for the whole path in any font: at 420 px Linux's
+			// wider DejaVu Sans already dropped a segment.
+			window->setWidth(560);
 			window->setHeight(520);
 			showKind(kinds[0]);
 			const auto path = QStringLiteral("power/metrology/harmonics/phaseA/Spectrum");
@@ -1383,7 +1385,7 @@ int main(int argc, char** argv)
 			                            QStringLiteral("/phaseA")}));
 			CHECK(title->property("spokenName").toString() == QStringLiteral("Spectrum, in power, metrology, harmonics, phaseA"));
 			CHECK(!title->property("elided").toBool());
-			shot(window, output, QStringLiteral("details-breadcrumb-420"));
+			shot(window, output, QStringLiteral("details-breadcrumb-560"));
 			// The keyboard: one stop, the arrows between the groups, Enter shows one.
 			title->forceActiveFocus(Qt::TabFocusReason);
 			settle();

@@ -205,9 +205,11 @@ Pane {
             return true
         }
         // A mixed group added to the Batch (Ctrl+B, the menu): "Keep only the
-        // reads" on this line too, as on the Batch's own (DD-2).
+        // reads" on this line too, as on the Batch's own (DD-2). A list
+        // inside the provider's map reaches JavaScript as a sequence, not an
+        // Array: Array.isArray() is false for it, so its length is asked.
         const kinds = result.kinds || {}
-        if (target === "batch" && Array.isArray(result.calls) && result.calls.length > 0
+        if (target === "batch" && result.calls && result.calls.length > 0
                 && (kinds.reads || 0) + (kinds.writes || 0) > 0) {
             batchCalls = Array.from(result.calls)
             batchCallsSaid = words
@@ -239,7 +241,8 @@ Pane {
     property var carriedPaths: []
     property int carryRefusals: 0
     function liftCarried(paths) {
-        carriedPaths = Array.isArray(paths) ? paths.slice() : []
+        // A list from C++ is a sequence, not an Array: taken by its length.
+        carriedPaths = paths && paths.length > 0 ? Array.from(paths) : []
         carrying = carriedPaths.length > 0
         carryRefusals = Motion.refusalSerial
         Motion.dragWindow = Window.window
