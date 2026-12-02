@@ -851,6 +851,12 @@ ApplicationWindow {
 			                    "transfer. The Batch holds 1,024 items at most."));
 			// Each transfer opens with its header, the first too: its items and its state.
 			// The list makes its section items in no set order: found by their section.
+			// It makes them only in view, and 70 added items may leave it
+			// anywhere (the first header was missing on one Windows run): at
+			// its top first.
+			auto* list = need(batchPanel, QStringLiteral("batchList"));
+			QMetaObject::invokeMethod(list, "positionViewAtBeginning");
+			settle(6);
 			QList<QQuickItem*> headers;
 			collect(batchPanel, QStringLiteral("batchTransferHeader"), headers);
 			QQuickItem* first = nullptr;
@@ -873,7 +879,6 @@ ApplicationWindow {
 			     QStringLiteral("Item 1, transfer 1 of 3, Read device/Setpoint, not run yet"));
 			shot(batchPanel, QStringLiteral("batch-70-transfers"));
 			// The second transfer's header in view.
-			auto* list = need(batchPanel, QStringLiteral("batchList"));
 			list->setProperty("contentY", 28.0 * 22); // rows 29-32, then transfer 2s header
 			settle(6);
 			shot(batchPanel, QStringLiteral("batch-70-transfers-boundary"));
