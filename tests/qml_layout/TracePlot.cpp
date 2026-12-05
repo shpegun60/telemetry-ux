@@ -745,6 +745,14 @@ int main(int argc, char** argv)
 			CHECK(traces.points(voltage) == 1 && !named(content, "plotChipPointsShow"));
 			CHECK(history.undoText() == QStringLiteral("Change the points of %1").arg(voltage));
 			traces.setPoints(voltage, 0);
+			// NT-1: the chip's menu copies the curve's path, as every window does.
+			QGuiApplication::clipboard()->clear();
+			QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
+			                  chipName->mapToScene(QPointF(chipName->width() / 2, chipName->height() / 2)).toPoint());
+			settle(300);
+			click(window, shown(content, "plotChipCopyPath"));
+			settle(200);
+			CHECK(QGuiApplication::clipboard()->text() == voltage && !named(content, "plotChipCopyPath"));
 			// The graph's menu (right-click): every curve's points.
 			const auto graph = view->property("plotArea").toRectF();
 			QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,

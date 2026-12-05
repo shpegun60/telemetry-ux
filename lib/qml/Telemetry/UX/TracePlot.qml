@@ -1294,6 +1294,9 @@ FocusScope {
                                         if (event.key === Qt.Key_Delete) {
                                             plot.traces.unplot(chip.path)
                                             event.accepted = true
+                                        } else if (event.key === Qt.Key_C && event.modifiers === (Qt.AltModifier | Qt.ShiftModifier)) {
+                                            Clipboard.setText(chip.path)
+                                            event.accepted = true
                                         } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
                                             chipMenu.path = chip.path
                                             chipMenu.popup(curveMark, 0, curveMark.height)
@@ -2111,6 +2114,12 @@ FocusScope {
             objectName: "plotChipFocus"
             text: view.focusedPath === chipMenu.path ? qsTr("Unfocus") : qsTr("Focus")
             onTriggered: view.focusedPath = view.focusedPath === chipMenu.path ? "" : chipMenu.path
+        }
+        // The curve's path, as every window copies one (NT-1).
+        MenuItem {
+            objectName: "plotChipCopyPath"
+            text: qsTr("Copy path") + "\t" + qsTr("Alt+Shift+C")
+            onTriggered: Clipboard.setText(chipMenu.path)
         }
         MenuSeparator {}
         ButtonGroup { id: pointModes }

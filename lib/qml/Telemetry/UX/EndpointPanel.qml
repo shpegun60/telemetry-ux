@@ -751,11 +751,26 @@ Pane {
             openMenu(view, row)
             return true
         }
+        if (event.key === Qt.Key_C && event.modifiers === (Qt.AltModifier | Qt.ShiftModifier)) {
+            const path = copyablePath(view, row)
+            if (path.length > 0)
+                Clipboard.setText(path)
+            return true
+        }
         return false
+    }
+    // A value row's whole path in the one grammar (adc/Config.Gain[2]), as
+    // every window copies one (NT-1); "" on the rows of a request or a reply,
+    // which name no endpoint.
+    function copyablePath(view, row) {
+        const cell = view ? view.itemAtCell(Qt.point(0, row)) : null
+        const path = cell && typeof cell.pathText === "string" ? cell.pathText : ""
+        return path.indexOf(": ") >= 0 ? "" : path
     }
     function openMenu(view, row) {
         rowMenu.view = view
         rowMenu.row = row
+        rowMenu.path = copyablePath(view, row)
         rowMenu.popup()
     }
     Menu {
@@ -763,6 +778,18 @@ Pane {
         objectName: "detailsRowMenu"
         property var view: null
         property int row: -1
+        property string path: ""
+        MenuItem {
+            objectName: "treeMenuCopyPath"
+            visible: rowMenu.path.length > 0
+            height: visible ? implicitHeight : 0
+            text: qsTr("Copy path") + "\t" + qsTr("Alt+Shift+C")
+            onTriggered: Clipboard.setText(rowMenu.path)
+        }
+        MenuSeparator {
+            visible: rowMenu.path.length > 0
+            height: visible ? implicitHeight : 0
+        }
         MenuItem {
             objectName: "treeMenuExpandAll"
             text: qsTr("Expand all under\t*")
