@@ -36,6 +36,7 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QLocale>
 #include <QtCore/QJsonObject>
 #include <QtCore/QMimeData>
 #include <QtGui/QClipboard>
@@ -326,6 +327,9 @@ struct AddRow {
 int main(int argc, char** argv)
 {
 	QGuiApplication app(argc, argv);
+	// The words below are English with its digit groups ("1,024 items"); Linux
+	// CI runs in the C locale, which writes "1024".
+	QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
 	QQuickStyle::setStyle(QStringLiteral("Basic"));
 	telemetry::ux::registerQmlTypes();
 	qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& text) {
