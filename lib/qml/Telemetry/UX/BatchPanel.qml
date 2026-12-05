@@ -623,9 +623,13 @@ Pane {
                                              .filter(part => part.length > 0).join(", ")
                             // Added by the last drop or "+": the rows settle in as one
                             // block (DD-1), the slot back to "+"; nothing moves with
-                            // reduced motion.
+                            // reduced motion. Once a row: the list may make a row's
+                            // item twice while it takes the new rows in, and the
+                            // second would start the row's fade over.
                             Component.onCompleted: {
-                                if (!panel.reducedMotion && item.index >= panel.settleFrom && Date.now() < panel.settleUntil) {
+                                if (!panel.reducedMotion && item.index >= panel.settleFrom && Date.now() < panel.settleUntil
+                                        && !panel.settled[item.index]) {
+                                    panel.settled[item.index] = true
                                     ++panel.settleStarts
                                     settleIn.start()
                                 }
@@ -1241,9 +1245,12 @@ Pane {
     property double settleUntil: 0
     // How many rows have settled in so far (for checks).
     property int settleStarts: 0
+    // The rows of this addition that have started settling, by index.
+    property var settled: ({})
     function armSettle() {
         settleFrom = provider.batchCount || 0
         settleUntil = Date.now() + 600
+        settled = {}
     }
     // The gap a dragged item would drop into, from a y in the list's
     // content: before the row under it, or after it past its middle. The

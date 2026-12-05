@@ -35,7 +35,12 @@ Rectangle {
         const dir = StandardPaths.writableLocation(StandardPaths.TempLocation).toString()
         badge.slot = (badge.slot + 1) % 8
         const name = dir + "/telemetry-ux-drag-" + badge.token + "-" + badge.slot + ".png"
-        return result.saveToFile(name.replace(/^file:\/\/\//, "")) ? name : ""
+        // The url's path: "/tmp/…" on Linux and macOS, "C:/…" on Windows
+        // (its "/C:/…" without the first slash).
+        let file = decodeURIComponent(name.replace(/^file:\/\//, ""))
+        if (/^\/[A-Za-z]:\//.test(file))
+            file = file.slice(1)
+        return result.saveToFile(file) ? name : ""
     }
     // Grabs what it shows now; made() carries the image's url.
     function make(kind, path, detail) {

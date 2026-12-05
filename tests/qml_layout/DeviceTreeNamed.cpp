@@ -18,6 +18,7 @@
 #include <integration/encoded/Backend.hpp>
 #include <telemetry/Telemetry.hpp>
 #include <telemetry/descriptor/Descriptor.hpp>
+#include <QtCore/QLocale>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QItemSelectionModel>
@@ -587,7 +588,9 @@ int main(int argc, char** argv)
 			      tsv.contains(QStringLiteral("\tadc::Config\n")));
 			// A host's ceiling, in words.
 			const auto limit = ux::DescriptorContent::phrase({ux::DescriptorContent::Problem::Limit});
-			CHECK(limit.contains(QStringLiteral("255 levels")) && limit.contains(QStringLiteral("4,096 bytes")));
+			// In the locale's digits: "4,096" in English, "4096" in Linux CI's C locale.
+			CHECK(limit.contains(QStringLiteral("255 levels")) &&
+			      limit.contains(QLocale().toString(4096) + QStringLiteral(" bytes")));
 		}
 
 		// ---- The host's ceilings: deeper and longer than the SDK builds by default ----

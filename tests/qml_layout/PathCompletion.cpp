@@ -36,6 +36,7 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QLocale>
 #include <QtCore/QJsonObject>
 #include <QtCore/QMimeData>
 #include <QtGui/QClipboard>
@@ -326,6 +327,9 @@ struct AddRow {
 int main(int argc, char** argv)
 {
 	QGuiApplication app(argc, argv);
+	// The words below are English with its digit groups ("1,024 items"); Linux
+	// CI runs in the C locale, which writes "1024".
+	QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
 	QQuickStyle::setStyle(QStringLiteral("Basic"));
 	telemetry::ux::registerQmlTypes();
 	qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& text) {
@@ -851,6 +855,12 @@ ApplicationWindow {
 			                    "transfer. The Batch holds 1,024 items at most."));
 			// Each transfer opens with its header, the first too: its items and its state.
 			// The list makes its section items in no set order: found by their section.
+			// It makes them only in view, and 70 added items may leave it
+			// anywhere (the first header was missing on one Windows run): at
+			// its top first.
+			auto* list = need(batchPanel, QStringLiteral("batchList"));
+			QMetaObject::invokeMethod(list, "positionViewAtBeginning");
+			settle(6);
 			QList<QQuickItem*> headers;
 			collect(batchPanel, QStringLiteral("batchTransferHeader"), headers);
 			QQuickItem* first = nullptr;
@@ -873,7 +883,6 @@ ApplicationWindow {
 			     QStringLiteral("Item 1, transfer 1 of 3, Read device/Setpoint, not run yet"));
 			shot(batchPanel, QStringLiteral("batch-70-transfers"));
 			// The second transfer's header in view.
-			auto* list = need(batchPanel, QStringLiteral("batchList"));
 			list->setProperty("contentY", 28.0 * 22); // rows 29-32, then transfer 2s header
 			settle(6);
 			shot(batchPanel, QStringLiteral("batch-70-transfers-boundary"));

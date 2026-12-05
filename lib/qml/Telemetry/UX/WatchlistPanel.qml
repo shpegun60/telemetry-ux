@@ -681,8 +681,9 @@ Pane {
         say(result.message || result.refusal || "", added > 0 && typeof result.serial === "number" ? result.serial : 0)
         if (!rows)
             return added > 0
-        if (result.status === "held" && Array.isArray(result.rows) && result.rows.length > 0) {
-            const shown = result.rows.map(source => rows.reveal(source)).filter(row => row >= 0)
+        // A list inside the provider's map is a sequence, not an Array.
+        if (result.status === "held" && result.rows && result.rows.length > 0) {
+            const shown = Array.from(result.rows).map(source => rows.reveal(source)).filter(row => row >= 0)
             if (shown.length > 0)
                 selectShown(shown)
             return false
