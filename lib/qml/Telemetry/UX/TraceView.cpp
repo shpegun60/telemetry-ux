@@ -16,6 +16,9 @@
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
 #include <QtQuick/QQuickWindow>
+#include <QtQuick/QSGRendererInterface>
+#include <QtCore/QThread>
+#include <functional>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -102,6 +105,23 @@ QString valueText(double value, double step)
 		value = 0;
 	return QString::number(value, 'f', decimals);
 }
+} // namespace
+
+namespace {
+// The layer over the curves: replays what compose() recorded for it.
+class TraceOverlay final : public QQuickPaintedItem {
+public:
+	TraceOverlay(QQuickItem* parent, std::function<void(QPainter*)> draw)
+	    : QQuickPaintedItem(parent), draw_(std::move(draw))
+	{
+		setAntialiasing(true);
+		setOpaquePainting(false);
+	}
+	void paint(QPainter* painter) override { draw_(painter); }
+
+private:
+	std::function<void(QPainter*)> draw_;
+};
 } // namespace
 
 TraceView::TraceView(QQuickItem* parent) : QQuickPaintedItem(parent)
@@ -1993,8 +2013,105 @@ void TraceView::tick()
 	update();
 }
 
+void TraceView::update()
+{
+	composeWanted_ = true;
+	polish();
+	QQuickPaintedItem::update();
+}
+
+void TraceView::updatePolish()
+{
+	if (composeWanted_)
+		compose();
+}
+
+void TraceView::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry)
+{
+	QQuickPaintedItem::geometryChange(newGeometry, oldGeometry);
+	if (newGeometry.size() != oldGeometry.size()) {
+		if (curvesLayer_) {
+			curvesLayer_->setSize(newGeometry.size());
+			overLayer_->setSize(newGeometry.size());
+		}
+		update();
+	}
+}
+
+void TraceView::itemChange(ItemChange change, const ItemChangeData& value)
+{
+	QQuickPaintedItem::itemChange(change, value);
+	if (change == ItemSceneChange)
+		chooseLayers();
+	if (change == ItemSceneChange || change == ItemDevicePixelRatioHasChanged)
+		update();
+}
+
 void TraceView::paint(QPainter* painter)
 {
+	// A paint nobody polished for - a new size or a window's first frame -
+	// composes here, as every paint did before PL-2.
+	const qreal ratio = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+	if (composeWanted_ || under_.empty() || composedSize_ != size() || !qFuzzyCompare(composedRatio_, ratio))
+		compose();
+	under_.replay(painter);
+	// Without the GPU layers - the software scene graph - all three here.
+	if (!layered()) {
+		if (curveList_)
+			paintCurves(painter, *curveList_);
+		over_.replay(painter);
+	}
+}
+
+bool TraceView::layered() const
+{
+	return curvesLayer_ && curvesLayer_->isVisible();
+}
+
+void TraceView::chooseLayers()
+{
+	// The GPU strokes the curves wherever the scene graph has one (PL-2). The
+	// layers are made the first time a window with a GPU takes the item - a
+	// QQuickRhiItem on the software scene graph warns that it cannot work -
+	// and stacked under every child the host gave the view. Until then, and
+	// on the software scene graph, paint() draws all three layers itself.
+	// QT_QUICK_BACKEND=software shows in the backend's name, not always in
+	// graphicsApi().
+	const bool gpu = window() && QQuickWindow::graphicsApi() != QSGRendererInterface::Software &&
+	                 QQuickWindow::sceneGraphBackend() != QLatin1String("software");
+	if (gpu && !curvesLayer_) {
+		const auto children = childItems();
+		curvesLayer_ = new TraceCurves(this);
+		overLayer_ = new TraceOverlay(this, [this](QPainter* painter) { over_.replay(painter); });
+		if (!children.isEmpty()) {
+			curvesLayer_->stackBefore(children.front());
+			overLayer_->stackBefore(children.front());
+		}
+		curvesLayer_->setSize(size());
+		overLayer_->setSize(size());
+	}
+	if (curvesLayer_) {
+		curvesLayer_->setVisible(gpu);
+		overLayer_->setVisible(gpu);
+	}
+}
+
+void TraceView::handLayers()
+{
+	if (!layered())
+		return;
+	curvesLayer_->setCurves(curveList_);
+	overLayer_->update();
+}
+
+void TraceView::compose()
+{
+	composeWanted_ = false;
+	composedSize_ = size();
+	composedRatio_ = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+	under_.clear();
+	over_.clear();
+	TraceFrame* painter = &under_;
 	const Range shownBefore = shown_;
 	const QFontMetricsF metrics(font_);
 	const qreal pad = std::max<qreal>(4, std::round(metrics.height() * 0.3));
@@ -2314,14 +2431,16 @@ void TraceView::paint(QPainter* painter)
 	}
 	int points = 0, raw = 0, curves = 0, dots = 0;
 	const double pixels = area.width() * ratio;
-	painter->save();
-	painter->setClipRect(numbersArea);
+	// The curves as data (PL-2): stroked by the GPU layer, or by paintCurves()
+	// where the scene graph has no GPU.
+	TraceCurveList curveList;
+	QRectF curveClip = numbersArea;
 	for (const auto& path : std::as_const(numbers)) {
 		const auto* readings = traces_->readings(path);
 		if (!readings || readings->empty())
 			continue;
 		if (const auto* lane = inLaneOf(path))
-			painter->setClipRect(lane->rect);
+			curveClip = lane->rect;
 		auto from = std::lower_bound(readings->begin(), readings->end(), left,
 		                             [](const TraceReading& r, qint64 at) { return r.ns < at; });
 		if (from != readings->begin())
@@ -2337,20 +2456,18 @@ void TraceView::paint(QPainter* painter)
 		const double k = traces_->multiplier(path), b = traces_->offset(path);
 		const auto drawn = [k, b](double v) { return std::clamp(k * v + b, -valueLimit, valueLimit); };
 		// The focused curve stands out.
-		QPen pen(color, path == focusedPath_ ? 2.6 : 1.8);
-		pen.setCapStyle(Qt::RoundCap);
-		pen.setJoinStyle(Qt::RoundJoin);
-		painter->setPen(pen);
+		TraceCurve curve;
+		curve.color = color;
+		curve.width = path == focusedPath_ ? 2.6 : 1.8;
+		curve.clip = curveClip;
+		curve.dotRing = dotRingColor_;
 		const bool step = traces_->categorical(path);
 		++curves;
 		QVector<QPointF> line;
 		const auto flush = [&] {
-			if (line.size() == 1) {
-				// A lone reading: a dot, so it is seen.
-				painter->drawPoint(line.front());
-			} else if (line.size() > 1) {
-				painter->drawPolyline(line.constData(), int(line.size()));
-			}
+			// A lone reading stays a run of one: a dot, so it is seen.
+			if (!line.isEmpty())
+				curve.lines.push_back(line);
 			points += int(line.size());
 			line.clear();
 		};
@@ -2381,9 +2498,6 @@ void TraceView::paint(QPainter* painter)
 			// reading, never closer than 6 px to the last one - a dot the
 			// line's own width would vanish into it.
 			if (traces_->pointsShown(path)) {
-				painter->save();
-				painter->setPen(QPen(dotRingColor_, 1));
-				painter->setBrush(color);
 				qreal lastX = -1e9;
 				for (auto it = from; it != to; ++it) {
 					if (std::isnan(it->value) || it->ns < left || it->ns > right)
@@ -2391,11 +2505,10 @@ void TraceView::paint(QPainter* painter)
 					const qreal x = xOf(it->ns);
 					if (x - lastX < 6)
 						continue;
-					painter->drawEllipse(QPointF(x, yOf(drawn(it->value))), 2.5, 2.5);
+					curve.dots.push_back(QPointF(x, yOf(drawn(it->value))));
 					lastX = x;
 					++dots;
 				}
-				painter->restore();
 			}
 		} else {
 			// Per pixel column: from its lowest to its highest reading, joined
@@ -2404,7 +2517,7 @@ void TraceView::paint(QPainter* painter)
 			// highest and last covers, at a small part of the cost: stroking
 			// such a line, thousands of columns long, took a second a curve.
 			const int columns = std::max(1, int(std::ceil(area.width() * ratio)));
-			const qreal thick = pen.widthF();
+			const qreal thick = curve.width;
 			int column = -1;
 			double low = 0, high = 0, last = 0;
 			std::optional<qreal> joined; // the column before's last, none after a break
@@ -2425,15 +2538,8 @@ void TraceView::paint(QPainter* painter)
 				points += 4;
 			};
 			const auto flushBars = [&] {
-				if (!bars.isEmpty()) {
-					painter->save();
-					painter->setRenderHint(QPainter::Antialiasing, false);
-					painter->setPen(Qt::NoPen);
-					painter->setBrush(color);
-					painter->drawRects(bars.constData(), int(bars.size()));
-					painter->restore();
-					bars.clear();
-				}
+				curve.bars += bars;
+				bars.clear();
 				joined.reset();
 			};
 			for (auto it = from; it != to; ++it) {
@@ -2469,15 +2575,19 @@ void TraceView::paint(QPainter* painter)
 					break;
 			}
 			if (last != to && !std::isnan(last->value) && last->ns >= left && last->ns <= right) {
-				painter->save();
-				painter->setPen(QPen(color, 1.5));
-				painter->setBrush(Qt::NoBrush);
-				painter->drawEllipse(QPointF(xOf(last->ns), yOf(drawn(last->value))), 2.5, 2.5);
-				painter->restore();
+				curve.end = QPointF(xOf(last->ns), yOf(drawn(last->value)));
 				++ends;
 			}
 		}
+		curveList.push_back(std::move(curve));
 	}
+	curveList_ = std::make_shared<const TraceCurveList>(std::move(curveList));
+	// Above the curves (PL-2): the lanes, the reference and the cursor, the
+	// box - a layer of its own, with the state it draws in recorded again.
+	painter = &over_;
+	painter->setRenderHint(QPainter::Antialiasing, true);
+	painter->setFont(font_);
+	painter->save();
 	painter->setClipRect(area);
 	for (auto& lane : numberLanes) {
 		const auto leaf = lastStep(lane.path);
@@ -2740,6 +2850,12 @@ void TraceView::paint(QPainter* painter)
 		QMetaObject::invokeMethod(this, &TraceView::viewChanged, Qt::QueuedConnection);
 	if (changed || following_ || behindChanged || linesMoved || dotsChanged || lanesChanged)
 		QMetaObject::invokeMethod(this, &TraceView::drawn, Qt::QueuedConnection);
+	// The layers take the new frame on the GUI thread; a compose in paint()
+	// (the render thread, the GUI thread held) hands them over after the sync.
+	if (QThread::currentThread() == thread())
+		handLayers();
+	else
+		QMetaObject::invokeMethod(this, &TraceView::handLayers, Qt::QueuedConnection);
 }
 QString TraceView::gapCaptionAt(qreal x) const
 {

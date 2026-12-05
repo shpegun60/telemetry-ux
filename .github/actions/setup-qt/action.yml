@@ -4,7 +4,7 @@ name: Install the project's Qt
 description: Qt 6.12 LTS for Linux desktop with the system libraries Qt Gui needs, on CMAKE_PREFIX_PATH and PATH.
 inputs:
   modules:
-    description: Qt add-on modules, space separated (for example qtserialport)
+    description: Qt add-on modules beside qtcanvaspainter, which is always installed; space separated (for example qtserialport)
     required: false
     default: ''
 runs:
@@ -23,7 +23,8 @@ runs:
         host: linux
         target: desktop
         arch: linux_gcc_64
-        modules: ${{ inputs.modules }}
+        # Qt Canvas Painter: the Plot's curves are drawn by the GPU (PL-2).
+        modules: qtcanvaspainter ${{ inputs.modules }}
         cache: true
     - name: Find Qt through CMake, and every library Qt Gui needs
       shell: bash

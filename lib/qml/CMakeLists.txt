@@ -3,7 +3,7 @@ if(TARGET TelemetryUX::configurator)
     return()
 endif()
 
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Qml Quick QuickControls2)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Qml Quick QuickControls2 CanvasPainter)
 qt_standard_project_setup(REQUIRES 6.12)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)

@@ -3,7 +3,8 @@
 Create a complete application from the maintained examples, then edit your own
 Model and window. This optional host tool copies a small allowlist of application
 templates; it does not generate DTOs or introduce another code generator.
-Both Qt targets require CMake 3.25+, Ninja and a matching C++20 Qt 6.12+ kit.
+Both Qt targets require CMake 3.25+, Ninja and a matching C++20 Qt 6.12+ kit with the
+Qt Canvas Painter add-on.
 
 ## Qt Creator: connect to a device
 
