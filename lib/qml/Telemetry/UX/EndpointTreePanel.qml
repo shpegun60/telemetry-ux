@@ -924,6 +924,8 @@ Pane {
     // reads (a write-only one writes), a Command or a Service is called; a
     // row inside a Field reads its Field and returns the part. "" on a group.
     function codeFor(index, form) {
+        if (!index || !index.valid)
+            return ""
         const path = rowPath(index)
         if (path.length === 0 || isGroup(index))
             return ""
