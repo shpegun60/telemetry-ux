@@ -2635,16 +2635,24 @@ void TraceView::compose()
 	for (int lane = 0; lane < lanes.size(); ++lane)
 		named << lanes[lane];
 	const auto laneName = laneNames(named);
+	// A lane's name in text ink beside a short line in its curve's colour:
+	// the swatch carries identity, the words stay readable on any hue (NT-1).
+	const qreal swatch = std::round(metrics.averageCharWidth() * 1.5);
 	for (auto& lane : numberLanes) {
 		const auto leaf = laneName.value(lane.path);
-		const qreal w = std::min(metrics.horizontalAdvance(leaf) + pad * 2, area.width() / 2);
+		const qreal w = std::min(swatch + pad + metrics.horizontalAdvance(leaf) + pad * 2, area.width() / 2);
 		lane.nameRect = QRectF(area.left() + 2, lane.rect.top() + 2, w, metrics.height());
 		QColor fill = chipColor_;
 		fill.setAlphaF(0.85);
 		painter->fillRect(lane.nameRect, fill);
-		painter->setPen(curveColor(lane.path));
-		painter->drawText(lane.nameRect.adjusted(pad, 0, -pad, 0), Qt::AlignLeft | Qt::AlignVCenter,
-		                  metrics.elidedText(leaf, Qt::ElideMiddle, w - pad * 2));
+		const qreal mid = std::round(lane.nameRect.center().y());
+		QPen mark(curveColor(lane.path), 2);
+		mark.setCapStyle(Qt::FlatCap);
+		painter->setPen(mark);
+		painter->drawLine(QPointF(lane.nameRect.left() + pad, mid), QPointF(lane.nameRect.left() + pad + swatch, mid));
+		painter->setPen(laneTextColor_);
+		painter->drawText(lane.nameRect.adjusted(pad + swatch + pad, 0, -pad, 0), Qt::AlignLeft | Qt::AlignVCenter,
+		                  metrics.elidedText(leaf, Qt::ElideMiddle, std::max<qreal>(0, w - swatch - pad * 3)));
 	}
 	QStringList laneLabels, laneStates;
 	const qreal inset = std::max<qreal>(2, std::round(laneH * 0.15));

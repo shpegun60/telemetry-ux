@@ -1311,15 +1311,21 @@ FocusScope {
                                         }
                                     }
                                 }
-                                Text {
+                                // The path as every panel shows it (NT-1): when room is
+                                // short whole segments drop and the nearest parent stays,
+                                // so phaseA/H3 and phaseB/H3 still read apart. Text inks
+                                // only: the swatch before it carries the curve's colour.
+                                PathLabel {
                                     id: chipName
                                     objectName: "plotChipName"
                                     Layout.maximumWidth: Type.bodyPixels * 18
-                                    textFormat: Text.PlainText
-                                    elide: Text.ElideMiddle
-                                    color: Theme.textPrimary
+                                    Layout.fillHeight: true
                                     font.pointSize: Type.body
-                                    text: chip.path
+                                    path: chip.path
+                                    prefixObjectName: "plotChipNamePrefix"
+                                    leafObjectName: "plotChipNameLeaf"
+                                    // The chip's own tooltip says the whole path and the click.
+                                    toolTipEnabled: false
                                     HoverHandler { id: nameHover }
                                     // A click focuses the curve: the values fit it.
                                     TapHandler {

@@ -4,6 +4,7 @@
 // line once there is. Every size follows the type scale. MIT.
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 
 Pane {
@@ -33,6 +34,55 @@ Pane {
                 displayText: currentIndex < 0 ? qsTr("Choose a watched Field") : currentText
                 enabled: count > 0
                 onActivated: panel.history.row = currentIndex
+                // The Field's path as every panel shows it (NT-1): whole
+                // segments drop when room is short, the nearest parent stays.
+                contentItem: Item {
+                    implicitWidth: choice.currentIndex < 0 ? chooseText.implicitWidth : chosenPath.implicitWidth
+                    implicitHeight: chosenPath.implicitHeight
+                    Text {
+                        id: chooseText
+                        visible: choice.currentIndex < 0
+                        anchors.fill: parent
+                        verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        font: choice.font
+                        color: choice.enabled ? Theme.textPrimary : Theme.textDisabled
+                        text: choice.displayText
+                    }
+                    PathLabel {
+                        id: chosenPath
+                        objectName: "trendFieldPath"
+                        visible: choice.currentIndex >= 0
+                        anchors.fill: parent
+                        font: choice.font
+                        path: choice.currentIndex < 0 ? "" : choice.currentText
+                        toolTipEnabled: true
+                    }
+                }
+                delegate: Basic.ItemDelegate {
+                    id: fieldRow
+                    required property var model
+                    required property int index
+                    objectName: "trendFieldRow"
+                    width: ListView.view.width
+                    implicitHeight: Type.rowHeight
+                    verticalPadding: Type.tight
+                    horizontalPadding: Type.padding
+                    text: model[choice.textRole]
+                    highlighted: choice.highlightedIndex === index
+                    hoverEnabled: choice.hoverEnabled
+                    contentItem: PathLabel {
+                        path: fieldRow.text
+                        font: choice.font
+                        leafWeight: choice.currentIndex === fieldRow.index ? Font.DemiBold : Font.Normal
+                        // The inks the style's own row would use, the prefix muted.
+                        prefixColor: fieldRow.highlighted ? fieldRow.palette.highlightedText : Theme.textMuted
+                        leafColor: fieldRow.highlighted ? fieldRow.palette.highlightedText : fieldRow.palette.text
+                        prefixObjectName: "trendFieldRowPrefix"
+                        leafObjectName: "trendFieldRowLeaf"
+                    }
+                }
                 Connections {
                     target: panel.history
                     function onRowChanged() { choice.currentIndex = panel.history.row }

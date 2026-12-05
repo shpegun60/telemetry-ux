@@ -260,7 +260,7 @@ int main(int argc, char** argv)
 		settle(400);
 		CHECK(!named(content, "plotEmpty"));
 		const auto chips = all(content, "plotChipName");
-		CHECK(chips.size() == 2 && chips[0]->property("text").toString() == QStringLiteral("device.Voltage"));
+		CHECK(chips.size() == 2 && chips[0]->property("path").toString() == QStringLiteral("device.Voltage"));
 		const auto values = all(content, "plotChipValue");
 		CHECK(values.size() == 2 && values[0]->property("text").toString() == QStringLiteral("7.25") &&
 		      values[1]->property("text").toString() == QStringLiteral("true"));
@@ -1809,7 +1809,7 @@ int main(int argc, char** argv)
 			for (auto* chip : all(content, "plotChip")) {
 				auto* name = named(chip, "plotChipName");
 				auto* value = named(chip, "plotChipValue");
-				if (name && value && name->property("text").toString() == QStringLiteral("device.Voltage"))
+				if (name && value && name->property("path").toString() == QStringLiteral("device.Voltage"))
 					since = value->property("text").toString().startsWith(QStringLiteral("not read since "));
 			}
 			CHECK(since);
@@ -2299,7 +2299,7 @@ int main(int argc, char** argv)
 			// (which moved the reference) is undone.
 			const auto voltsChip = [&] {
 				for (auto* name : all(content, "plotChipName"))
-					if (name->property("text").toString() == volts)
+					if (name->property("path").toString() == volts)
 						return name;
 				throw std::runtime_error("no chip for rig.Voltage");
 			};
@@ -2665,7 +2665,7 @@ int main(int argc, char** argv)
 			CHECK(atRight.isValid() && speed && atRight.toDouble() != speed->back().value);
 			bool edge = false;
 			for (auto* chip : all(content, "plotChip"))
-				if (auto* name = named(chip, "plotChipName"); name && name->property("text").toString() == QStringLiteral("run.Speed"))
+				if (auto* name = named(chip, "plotChipName"); name && name->property("path").toString() == QStringLiteral("run.Speed"))
 					edge = named(chip, "plotChipValue")->property("text").toString() ==
 					       QString::number(atRight.toDouble(), 'g', 6).replace(QLatin1Char('-'), QChar(0x2212));
 			CHECK(edge);
