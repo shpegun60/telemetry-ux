@@ -19,7 +19,7 @@ target_compile_features(telemetry_device_files_panel PRIVATE cxx_std_20)
 target_compile_definitions(telemetry_device_files_panel PRIVATE QT_NO_KEYWORDS QT_NO_FOREACH)
 # Test: keys sent through the window, as typed, so a window's shortcuts see them.
 target_link_libraries(telemetry_device_files_panel PRIVATE TelemetryUX::qt_connection
-    Telemetry::tcp_server Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+    Telemetry::tcp_server Telemetry::resource_adapter Qt6::Quick Qt6::QuickControls2 Qt6::Test)
 qt_import_qml_plugins(telemetry_device_files_panel)
 
 qt_add_executable(telemetry_event_log_check event_log.cpp)

@@ -7,8 +7,10 @@
 #include <Telemetry/UX/FileContent.hpp>
 #include <Telemetry/UX/HexView.hpp>
 #include <Telemetry/UX/QmlTypes.hpp>
+#include <Telemetry/UX/TelemetryCodecs.hpp>
 #include <Telemetry/UX/ToolIcon.hpp>
 #include <integration/tcp/Server.hpp>
+#include <integration/telemetry/v3/ValuesFile.hpp>
 #include <resource/BytesFile.hpp>
 #include <telemetry/descriptor/Descriptor.hpp>
 #include <QAccessible>
@@ -106,6 +108,28 @@ const resource::BytesFile largeFile{largeBytes};
 const auto table = resource::filesystem(resource::file("/telemetry/descriptor.bin", descriptorFile),
                                         resource::file("/logs/events.csv", eventsFile),
                                         resource::file("/logs/large.bin", largeFile));
+
+// values.bin as the device serves it, for the Viewer's Values view.
+alignas(32) std::array<std::byte, model.maxScratch() + 1> valuesScratch{};
+telemetry::Workspace valuesWorkspace{valuesScratch};
+const resource::telemetry::v3::ValuesFile valuesFile{descriptor, valuesWorkspace};
+
+QByteArray valuesBytes()
+{
+	QByteArray bytes;
+	std::array<std::byte, 4096> piece{};
+	resource::Cursor cursor = 0;
+	for (int guard = 0; guard < 100; ++guard) {
+		const auto result = valuesFile.read(cursor, piece);
+		if (result.status != resource::Status::Ok)
+			return {};
+		bytes.append(reinterpret_cast<const char*>(piece.data()), static_cast<qsizetype>(result.written));
+		cursor = result.next;
+		if (result.eof)
+			return bytes;
+	}
+	return {};
+}
 
 class Peer {
 public:
@@ -1584,6 +1608,49 @@ int main(int argc, char** argv)
 	files.setCopyFolder({});
 	QAccessible::setActive(false);
 	QAccessible::installUpdateHandler(previousHandler);
+
+	// DV-1: the Viewer's Descriptor and Values views draw the Device tree's
+	// rows - a group at the top with no family level above it, its kind's icon
+	// before its name, its count in its family's word.
+	{
+		telemetry::ux::OpenFiles open;
+		telemetry::ux::installTelemetryCodecs(open);
+		CHECK(QDir(folder.path()).mkpath(QStringLiteral("dv1/telemetry")));
+		const auto descriptorPath = folder.filePath(QStringLiteral("dv1/telemetry/descriptor.bin"));
+		const auto valuesPath = folder.filePath(QStringLiteral("dv1/telemetry/values.bin"));
+		const auto save = [](const QString& path, const QByteArray& bytes) {
+			QFile file(path);
+			return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+		};
+		CHECK(save(descriptorPath,
+		           QByteArray(reinterpret_cast<const char*>(packed.data()), static_cast<qsizetype>(packed.size()))));
+		const auto values = valuesBytes();
+		CHECK(values.startsWith("TVL3") && save(valuesPath, values));
+		open.open(descriptorPath, QStringLiteral("/telemetry/descriptor.bin"));
+		open.open(valuesPath, QStringLiteral("/telemetry/values.bin"));
+		const auto modeBefore = viewer->property("mode");
+		viewer->setProperty("mode", QStringLiteral("decoded"));
+
+		auto* shownDescriptor = open.contentFor(descriptorPath);
+		CHECK(shownDescriptor && shownDescriptor->decoded());
+		viewer->setProperty("content", QVariant::fromValue<QObject*>(shownDescriptor));
+		QQuickItem* group = nullptr;
+		CHECK(await([&] { return (group = delegateWhere(root, "descriptorRow", "name", QStringLiteral("test"))) != nullptr; }));
+		auto* kind = visualChild(group, QStringLiteral("descriptorRowKind"));
+		CHECK(kind && kind->isVisible() && kind->property("name").toString() == QStringLiteral("group"));
+		CHECK(visualChild(group, QStringLiteral("descriptorRowCount"))->property("text").toString() == QStringLiteral("1 Field"));
+
+		auto* shownValues = open.contentFor(valuesPath);
+		CHECK(shownValues && shownValues->decoded());
+		viewer->setProperty("content", QVariant::fromValue<QObject*>(shownValues));
+		CHECK(await([&] { return (group = delegateWhere(root, "valuesRow", "name", QStringLiteral("test"))) != nullptr; }));
+		kind = visualChild(group, QStringLiteral("valuesRowKind"));
+		CHECK(kind && kind->isVisible() && kind->property("name").toString() == QStringLiteral("group"));
+
+		viewer->setProperty("content", QVariant::fromValue<QObject*>(&viewerContent));
+		viewer->setProperty("mode", modeBefore);
+		CHECK(await([&] { return !delegateWhere(root, "valuesRow", "name", QStringLiteral("test")); }));
+	}
 
 	// Disconnected: back to the words.
 	session.disconnect();

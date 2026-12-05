@@ -1,5 +1,6 @@
-// One row of the Descriptor tree: the name, its type and its access in fixed
-// columns; a category or group carries its count where access would be. The
+// One row of the Descriptor tree, as the Device tree draws it (DV-1): its kind's
+// icon, the name, its type - a named one in two tones - and its access in fixed
+// columns; a group carries its count where access would be. The
 // current row is highlighted, and framed while the tree has the keyboard. MIT.
 //
 // The Basic style is imported here only, where the row customises its look.
@@ -21,18 +22,16 @@ TreeViewDelegate {
     required property string accessMark
     required property int count
     required property int category
-    // The count in its category's word, as the header counts.
-    readonly property string countText: category === 1 ? (count === 1 ? qsTr("1 Command") : qsTr("%1 Commands").arg(count))
-        : category === 2 ? (count === 1 ? qsTr("1 Service") : qsTr("%1 Services").arg(count))
-        : (count === 1 ? qsTr("1 Field") : qsTr("%1 Fields").arg(count))
+    // The Device tree's kind, for the icon: "group", "value", "struct", "array",
+    // "command", "service".
+    required property string shownKind
+    // A group's count in its families' words: "7 Fields · 1 Command".
+    required property string countText
 
     property real typeWidth: 160
     property real accessWidth: 120
     property bool accessShown: true
-    // A category's bare number; a group's count in its kind's word.
-    readonly property string headingCount: kind === "category" ? qsTr("%L1").arg(count) : countText
-
-    readonly property bool container: kind === "category" || kind === "group"
+    readonly property bool container: kind === "group"
     readonly property color textColor: highlighted ? Theme.selectedForeground : Theme.textPrimary
     readonly property color detailColor: highlighted ? Theme.selectedForeground : Theme.textSecondary
     readonly property string mark: accessMark
@@ -53,6 +52,13 @@ TreeViewDelegate {
 
     contentItem: RowLayout {
         spacing: Type.padding
+        KindIcon {
+            objectName: "descriptorRowKind"
+            kind: row.shownKind
+            color: row.detailColor
+            Layout.leftMargin: -Type.spacing
+            Layout.rightMargin: -Type.tight
+        }
         Label {
             Layout.fillWidth: true
             textFormat: Text.PlainText
@@ -67,18 +73,16 @@ TreeViewDelegate {
             visible: row.container
             font.pointSize: Type.caption
             color: row.highlighted ? Theme.selectedForeground : Theme.textMuted
-            text: row.headingCount
+            text: row.countText
         }
-        Label {
+        // A named type in two tones, its scope muted, as the Device tree writes it.
+        TypeLabel {
             objectName: "descriptorRowType"
             visible: !row.container
             Layout.preferredWidth: row.typeWidth
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            font.family: Type.fixedFamily
-            font.pointSize: Type.caption
-            color: row.detailColor
-            text: row.typeText
+            typeText: row.typeText
+            nameColor: row.detailColor
+            scopeColor: row.highlighted ? Theme.selectedForeground : Theme.textMuted
         }
         // The Field's access, letter by letter, a dash for what it lacks.
         Row {

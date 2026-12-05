@@ -158,6 +158,41 @@ alignas(32) std::array<std::byte, richModel.maxScratch() + 1> richScratch{};
 telemetry::Workspace richWorkspace{richScratch};
 const resource::telemetry::v3::ValuesFile richValues{richDescriptor, richWorkspace};
 
+// Groups that nest (DV-1), a group's own Field named before its subgroup.
+struct Nest {
+	float volts = 231.5f;
+	std::uint32_t mode = 7;
+	std::uint16_t count = 3;
+
+	float readVolts() noexcept
+	{
+		return volts;
+	}
+
+	std::uint32_t readMode() noexcept
+	{
+		return mode;
+	}
+
+	std::uint16_t readCount() noexcept
+	{
+		return count;
+	}
+} nest;
+
+constexpr telemetry::Model nestModel{
+    telemetry::group("plant",
+        telemetry::field<&Nest::readMode>("Mode", nest),
+        telemetry::group("meter",
+            telemetry::field<&Nest::readVolts>("Volts", nest),
+            telemetry::field<&Rich::readPair>("Pair", rich))),
+    telemetry::group("aux", telemetry::field<&Nest::readCount>("Count", nest))};
+constexpr telemetry::descriptor::Descriptor nestDescriptor{nestModel};
+constexpr auto nestPacked = telemetry::descriptor::packDescriptor<nestDescriptor>();
+alignas(32) std::array<std::byte, nestModel.maxScratch() + 1> nestScratch{};
+telemetry::Workspace nestWorkspace{nestScratch};
+const resource::telemetry::v3::ValuesFile nestValues{nestDescriptor, nestWorkspace};
+
 // Names "w000", "w001", ... for a table made from a pack: each one a whole array.
 template<std::size_t Count>
 struct Names {
@@ -2342,17 +2377,21 @@ void descriptorCodec(const QString& folder)
 	CHECK(fields == 17 && names.contains(QStringLiteral("fingerprint")) && names.contains(QStringLiteral("endpoints")));
 	CHECK(regions.front().toMap().value(QStringLiteral("length")).toInt() == 64);
 
-	// The tree: Fields › test › Value, with its type and access.
+	// The tree as the Device tree draws it (DV-1): test › Value, no family level
+	// above the groups, its path in the one grammar, its kind for the icon.
+	using Tree = telemetry::ux::DescriptorTreeModel;
 	auto* model = decoded->endpoints();
 	CHECK(model->rowCount() == 1);
-	const auto category = model->index(0, 0);
-	CHECK(model->data(category).toString() == QStringLiteral("Fields"));
-	const auto group = model->index(0, 0, category);
+	const auto group = model->index(0, 0);
 	const auto value = model->index(0, 0, group);
 	CHECK(model->data(group).toString() == QStringLiteral("test") && model->data(value).toString() == QStringLiteral("Value"));
-	CHECK(decoded->pathOf(value) == QStringLiteral("test.Value"));
+	CHECK(model->data(group, Tree::KindRole).toString() == QStringLiteral("group") &&
+	      model->data(group, Tree::ShownKindRole).toString() == QStringLiteral("group") &&
+	      model->data(group, Tree::CountTextRole).toString() == QStringLiteral("1 Field") &&
+	      model->data(value, Tree::ShownKindRole).toString() == QStringLiteral("value"));
+	CHECK(decoded->pathOf(value) == QStringLiteral("test/Value"));
 	CHECK(decoded->rowOf(value) == QStringLiteral("Value\tu32\tread"));
-	CHECK(decoded->textOfAll(QStringLiteral("tsv")).contains(QStringLiteral("test.Value\tendpoint\tu32\tread")));
+	CHECK(decoded->textOfAll(QStringLiteral("tsv")).contains(QStringLiteral("test/Value\tendpoint\tu32\tread")));
 	// An endpoint's JSON: its type and access by name, members (none here) apart.
 	CHECK(decoded->textOf(value, QStringLiteral("json")).contains(QStringLiteral("\"access\": \"read\"")));
 	CHECK(decoded->textOf(value, QStringLiteral("json")).contains(QStringLiteral("\"Value\"")) &&
@@ -2364,7 +2403,7 @@ void descriptorCodec(const QString& folder)
 	// a find that keeps it, and is gone - naming nothing - once it is hidden.
 	const QPersistentModelIndex kept(value);
 	CHECK(decoded->setFilter(QStringLiteral("val")) == 1 && model->rowCount() == 1);
-	CHECK(kept.isValid() && decoded->pathOf(kept) == QStringLiteral("test.Value") &&
+	CHECK(kept.isValid() && decoded->pathOf(kept) == QStringLiteral("test/Value") &&
 	      decoded->matches(kept) && !decoded->matches(model->index(0, 0)));
 	CHECK(decoded->setFilter(QStringLiteral("nothing here")) == 0 && model->rowCount() == 0);
 	CHECK(!kept.isValid() && decoded->textOf(kept, QStringLiteral("text")).isEmpty() &&
@@ -2486,8 +2525,8 @@ void valuesCodec(const QString& folder)
 	QStringList paths;
 	for (const auto& entry : values->regions())
 		paths << entry.toMap().value(QStringLiteral("path")).toString();
-	CHECK(paths.contains(QStringLiteral("header › fingerprint")) && paths.contains(QStringLiteral("test.Value")) &&
-	      paths.contains(QStringLiteral("test.Value › status")) && paths.contains(QStringLiteral("test.Value › value")));
+	CHECK(paths.contains(QStringLiteral("header › fingerprint")) && paths.contains(QStringLiteral("test/Value")) &&
+	      paths.contains(QStringLiteral("test/Value › status")) && paths.contains(QStringLiteral("test/Value › value")));
 
 	auto* fields = values->fields();
 	CHECK(fields->rowCount() == 1 && fields->data(fields->index(0, 0)).toString() == QStringLiteral("test"));
@@ -2495,10 +2534,10 @@ void valuesCodec(const QString& folder)
 	CHECK(fields->data(row, ValuesTreeModel::ValueRole).toString() == QStringLiteral("42") &&
 	      fields->data(row, ValuesTreeModel::TypeRole).toString() == QStringLiteral("u32") &&
 	      !fields->data(row, ValuesTreeModel::ChangedRole).toBool());
-	CHECK(values->pathOf(row) == QStringLiteral("test.Value") && values->valueOf(row) == QStringLiteral("42") &&
+	CHECK(values->pathOf(row) == QStringLiteral("test/Value") && values->valueOf(row) == QStringLiteral("42") &&
 	      values->rowOf(row) == QStringLiteral("Value\t42\tu32"));
 	CHECK(values->textOf(row, QStringLiteral("text")) == QStringLiteral("Value = 42\n"));
-	CHECK(values->textOfAll(QStringLiteral("tsv")) == QStringLiteral("path\tvalue\ttype\ntest.Value\t42\tu32\n"));
+	CHECK(values->textOfAll(QStringLiteral("tsv")) == QStringLiteral("path\tvalue\ttype\ntest/Value\t42\tu32\n"));
 	CHECK(values->textOfAll(QStringLiteral("json")).contains(QStringLiteral("\"Value\": 42")));
 	CHECK(values->valueOf(fields->index(0, 0)).isEmpty() && values->textOf(QModelIndex(), QStringLiteral("text")).isEmpty());
 
@@ -3091,7 +3130,7 @@ void valuesFormatting()
 	CHECK(json.contains(QStringLiteral("\"Big\": \"18446744073709551615\"")) &&
 	      json.contains(QStringLiteral("\"mode\": 1")) && json.contains(QStringLiteral("\"voltage\": 230.5")) &&
 	      json.contains(QStringLiteral("\"Samples\": [")));
-	CHECK(values.textOfAll(QStringLiteral("tsv")).contains(QStringLiteral("rich.Pair.mode\tRun (1)\t")));
+	CHECK(values.textOfAll(QStringLiteral("tsv")).contains(QStringLiteral("rich/Pair.mode\tRun (1)\t")));
 	CHECK(values.textOf(pair, QStringLiteral("text")) == QStringLiteral("Pair\n  voltage = 230.5\n  mode = Run (1)\n"));
 	// Opened, the rows come, filled from the shown snapshot.
 	fields->fetchMore(pair);
@@ -3101,7 +3140,7 @@ void valuesFormatting()
 	const auto mode = fields->index(1, 0, pair);
 	CHECK(value(voltage) == QStringLiteral("230.5") && numeric(voltage));
 	CHECK(value(mode) == QStringLiteral("Run (1)") && !numeric(mode));
-	CHECK(values.pathOf(mode) == QStringLiteral("rich.Pair.mode"));
+	CHECK(values.pathOf(mode) == QStringLiteral("rich/Pair.mode"));
 	CHECK(value(fields->index(0, 0, samples)) == QStringLiteral("-1"));
 	CHECK(values.textOf(samples, QStringLiteral("text")) == QStringLiteral("Samples = [-1, 0, 2]\n"));
 	CHECK(values.textOfAll(QStringLiteral("json")) == json);
@@ -3150,12 +3189,12 @@ void lazyValues()
 		CHECK(values.setFilter(QStringLiteral("256 …")) == 0 && values.setFilter(QString()) == 0);
 		// Copy of a range: its elements, from the data, opened or not.
 		const auto rangeTsv = values.textOf(range(1), QStringLiteral("tsv"));
-		CHECK(rangeTsv.contains(QStringLiteral("wide.Counts[300]\t300\tu16")) &&
-		      !rangeTsv.contains(QStringLiteral("wide.Counts[255]")) && !rangeTsv.contains(QStringLiteral("wide.Counts[512]")));
-		CHECK(values.textOf(field(0), QStringLiteral("tsv")).contains(QStringLiteral("wide.Counts[599]\t599\tu16")));
+		CHECK(rangeTsv.contains(QStringLiteral("wide/Counts[300]\t300\tu16")) &&
+		      !rangeTsv.contains(QStringLiteral("wide/Counts[255]")) && !rangeTsv.contains(QStringLiteral("wide/Counts[512]")));
+		CHECK(values.textOf(field(0), QStringLiteral("tsv")).contains(QStringLiteral("wide/Counts[599]\t599\tu16")));
 		fields->fetchMore(range(2));
 		CHECK(fields->rowCount(range(2)) == 88 && name(fields, element(2, 87)) == QStringLiteral("[599]") &&
-		      value(fields, element(2, 87)) == QStringLiteral("599") && values.pathOf(element(2, 87)) == QStringLiteral("wide.Counts[599]"));
+		      value(fields, element(2, 87)) == QStringLiteral("599") && values.pathOf(element(2, 87)) == QStringLiteral("wide/Counts[599]"));
 		// A newer snapshot reaches every made element, through the ranges.
 		wide.counts[599] = 9999;
 		CHECK(values.update(readWhole(wideValues)).isEmpty());
@@ -3189,7 +3228,7 @@ void lazyValues()
 		CHECK(name(fields, shownPairs) == QStringLiteral("Pairs") && fields->rowCount(shownPairs) == 2 &&
 		      fields->rowCount(fields->index(1, 0, shownPairs)) == 44);
 		const auto modeTsv = values.textOf(shownPairs, QStringLiteral("tsv"));
-		CHECK(modeTsv.contains(QStringLiteral("wide.Pairs[299].mode\tRun (1)\t")) &&
+		CHECK(modeTsv.contains(QStringLiteral("wide/Pairs[299].mode\tRun (1)\t")) &&
 		      !modeTsv.contains(QStringLiteral("voltage")) && !modeTsv.contains(QStringLiteral("Counts")));
 		CHECK(values.setFilter(QString()) == 0);
 	}
@@ -3265,7 +3304,7 @@ void lazyDescriptor()
 	const auto openMs = clock.elapsed();
 	CHECK(decoded.valid() && decoded.fieldCount() == 20);
 	auto* model = decoded.endpoints();
-	const auto group = model->index(0, 0, model->index(0, 0));
+	const auto group = model->index(0, 0);
 	CHECK(model->data(group).toString() == QStringLiteral("deep") && model->rowCount(group) == 20);
 	const auto first = model->index(0, 0, group);
 	CHECK(model->data(first).toString() == QStringLiteral("d000"));
@@ -3273,7 +3312,7 @@ void lazyDescriptor()
 	model->fetchMore(first);
 	CHECK(model->rowCount(first) == 4 && !model->canFetchMore(first));
 	const auto a = model->index(0, 0, first);
-	CHECK(model->data(a).toString() == QStringLiteral("a") && decoded.pathOf(a) == QStringLiteral("deep.d000.a") &&
+	CHECK(model->data(a).toString() == QStringLiteral("a") && decoded.pathOf(a) == QStringLiteral("deep/d000.a") &&
 	      model->rowCount(a) == 0 && model->hasChildren(a));
 
 	// Copy of an endpoint not opened: its whole member tree, and no rows made.
@@ -3283,7 +3322,7 @@ void lazyDescriptor()
 	const auto copyOneMs = clock.elapsed();
 	CHECK(lines.count(QLatin1Char('\n')) == 1 + 54612 && model->rowCount(second) == 0 && decoded.copyNote().isEmpty());
 	// The last column is the named type (v3.1); an f32 has none.
-	CHECK(decoded.textOf(second, QStringLiteral("tsv")).contains(QStringLiteral("deep.d001.a.a.a.a.a.a.a.x\tmember\tf32\t\t\n")));
+	CHECK(decoded.textOf(second, QStringLiteral("tsv")).contains(QStringLiteral("deep/d001.a.a.a.a.a.a.a.x\tmember\tf32\t\t\n")));
 	CHECK(decoded.textOf(second, QStringLiteral("json")).contains(QStringLiteral("\"members\"")));
 
 	// Find by path into members not made: the way there made, one match. The
@@ -3309,6 +3348,82 @@ void lazyDescriptor()
 	            static_cast<long long>(deepPacked.size()), static_cast<long long>(openMs), static_cast<long long>(copyOneMs),
 	            static_cast<long long>(findMs), static_cast<long long>(copyAllMs));
 	CHECK(openMs < 500 && findMs < 5000 && copyAllMs < 10000);
+}
+
+// Groups at any depth (DV-1): the Descriptor and Values views draw the Device
+// tree's shape - one tree of groups, subgroups first, "/" paths, each row's
+// kind - and a changed Field counts on every group above it.
+void nestedTrees()
+{
+	using telemetry::ux::DescriptorContent;
+	using telemetry::ux::DescriptorTreeModel;
+	using telemetry::ux::ValuesContent;
+	using telemetry::ux::ValuesTreeModel;
+	DescriptorContent decoded(bytesOf(nestPacked));
+	CHECK(decoded.valid() && decoded.fieldCount() == 4 && decoded.groupCount() == 3);
+	auto* rows = decoded.endpoints();
+	const auto text = [](const QAbstractItemModel* m, const QModelIndex& at, int role = Qt::DisplayRole) {
+		return m->data(at, role).toString();
+	};
+	CHECK(rows->rowCount() == 2 && text(rows, rows->index(0, 0)) == QStringLiteral("plant") &&
+	      text(rows, rows->index(1, 0)) == QStringLiteral("aux"));
+	const auto plant = rows->index(0, 0);
+	const auto meter = rows->index(0, 0, plant);
+	CHECK(text(rows, meter) == QStringLiteral("meter") &&
+	      text(rows, meter, DescriptorTreeModel::KindRole) == QStringLiteral("group") &&
+	      text(rows, meter, DescriptorTreeModel::ShownKindRole) == QStringLiteral("group"));
+	CHECK(text(rows, rows->index(1, 0, plant)) == QStringLiteral("Mode") &&
+	      decoded.pathOf(rows->index(1, 0, plant)) == QStringLiteral("plant/Mode") &&
+	      text(rows, rows->index(1, 0, plant), DescriptorTreeModel::ShownKindRole) == QStringLiteral("value"));
+	CHECK(text(rows, plant, DescriptorTreeModel::CountTextRole) == QStringLiteral("3 Fields in 1 group") &&
+	      text(rows, meter, DescriptorTreeModel::CountTextRole) == QStringLiteral("2 Fields"));
+	const auto pair = rows->index(1, 0, meter);
+	CHECK(decoded.pathOf(pair) == QStringLiteral("plant/meter/Pair") &&
+	      text(rows, pair, DescriptorTreeModel::ShownKindRole) == QStringLiteral("struct"));
+	rows->fetchMore(pair);
+	CHECK(rows->rowCount(pair) == 2 && decoded.pathOf(rows->index(0, 0, pair)) == QStringLiteral("plant/meter/Pair.voltage"));
+
+	ValuesContent values(readWhole(nestValues), bytesOf(nestPacked));
+	CHECK(values.valid() && values.summary() == QStringLiteral("4 Fields in 3 groups"));
+	auto* fields = values.fields();
+	const auto vPlant = fields->index(0, 0);
+	const auto vAux = fields->index(1, 0);
+	const auto vMeter = fields->index(0, 0, vPlant);
+	CHECK(fields->rowCount() == 2 && text(fields, vMeter) == QStringLiteral("meter") &&
+	      text(fields, vMeter, ValuesTreeModel::ShownKindRole) == QStringLiteral("group") &&
+	      fields->data(vMeter, ValuesTreeModel::CountRole).toInt() == 2 &&
+	      fields->data(vPlant, ValuesTreeModel::CountRole).toInt() == 3);
+	// Each Field's value is its own, whatever order the file gives them in.
+	const auto vMode = fields->index(1, 0, vPlant);
+	const auto vVolts = fields->index(0, 0, vMeter);
+	const auto vCount = fields->index(0, 0, vAux);
+	CHECK(text(fields, vMode) == QStringLiteral("Mode") && text(fields, vMode, ValuesTreeModel::ValueRole) == QStringLiteral("7") &&
+	      values.pathOf(vMode) == QStringLiteral("plant/Mode"));
+	CHECK(values.pathOf(vVolts) == QStringLiteral("plant/meter/Volts") &&
+	      text(fields, vVolts, ValuesTreeModel::ValueRole) == QStringLiteral("231.5") &&
+	      text(fields, vVolts, ValuesTreeModel::ShownKindRole) == QStringLiteral("value"));
+	CHECK(values.pathOf(vCount) == QStringLiteral("aux/Count") && text(fields, vCount, ValuesTreeModel::ValueRole) == QStringLiteral("3"));
+	const auto vPair = fields->index(1, 0, vMeter);
+	CHECK(text(fields, vPair, ValuesTreeModel::ShownKindRole) == QStringLiteral("struct"));
+	fields->fetchMore(vPair);
+	CHECK(fields->rowCount(vPair) == 2 && values.pathOf(fields->index(0, 0, vPair)) == QStringLiteral("plant/meter/Pair.voltage") &&
+	      text(fields, fields->index(0, 0, vPair), ValuesTreeModel::ShownKindRole) == QStringLiteral("value"));
+	const auto tsv = values.textOfAll(QStringLiteral("tsv"));
+	CHECK(tsv.contains(QStringLiteral("plant/meter/Volts\t231.5\tf32\n")) && tsv.contains(QStringLiteral("aux/Count\t3\tu16\n")) &&
+	      tsv.contains(QStringLiteral("plant/Mode\t7\tu32\n")));
+	CHECK(values.textOfAll(QStringLiteral("text")).contains(QStringLiteral("plant\n  meter\n    Volts = 231.5\n")));
+	// Find by the path.
+	CHECK(values.setFilter(QStringLiteral("meter/Volts")) == 1 && values.setFilter(QString()) == 0);
+	// A changed Field counts on its group and on every group above it.
+	nest.volts = 232.0f;
+	CHECK(values.update(readWhole(nestValues)).isEmpty() && values.changedCount() == 1);
+	CHECK(fields->data(vVolts, ValuesTreeModel::ChangedRole).toBool() &&
+	      fields->data(vMeter, ValuesTreeModel::ChangedFieldsRole).toInt() == 1 &&
+	      fields->data(vPlant, ValuesTreeModel::ChangedFieldsRole).toInt() == 1 &&
+	      fields->data(vAux, ValuesTreeModel::ChangedFieldsRole).toInt() == 0);
+	CHECK(values.update(readWhole(nestValues)).isEmpty() &&
+	      fields->data(vPlant, ValuesTreeModel::ChangedFieldsRole).toInt() == 0);
+	nest.volts = 231.5f;
 }
 
 // Ten megabytes of values open, take a snapshot, find and copy within bounds.
@@ -4316,6 +4431,7 @@ int main(int argc, char** argv)
 	valuesFormatting();
 	lazyValues();
 	lazyDescriptor();
+	nestedTrees();
 	bigValues();
 	jsonCodec(folder.path());
 	capabilityCodec(folder.path());

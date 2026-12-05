@@ -1,6 +1,8 @@
 // The values codec's view: which descriptor the file was written with (its
 // fingerprint, with Copy), what it holds, and every Field as a tree with its
-// value - group, Field, a struct's members, an array's elements. The tree
+// value, in the Device tree's shape (DV-1) - groups at any depth, subgroups
+// first, a Field, a struct's members, an array's elements, each with its
+// kind's icon; paths "group/sub/Field.member[2]". The tree
 // opens folded; what is below a row is made when it is opened, and a long
 // array opens as ranges of 256 - [0 … 255], [256 … 511], … - as Eclipse shows
 // one, so a file of megabytes opens at once and any element is a few levels down. Live reads
@@ -594,6 +596,8 @@ FocusScope {
                 typeShown: view.typeShown
                 accessWidth: view.accessWidth
                 access: typeof model.access === "string" ? model.access : ""
+                kindShown: true
+                shownKind: typeof model.shownKind === "string" ? model.shownKind : ""
                 onContextMenuRequested: function(index, x, y) { view.openMenu(index, this, x, y) }
             }
             ScrollBar.vertical: ScrollBar {}

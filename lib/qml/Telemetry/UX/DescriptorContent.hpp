@@ -18,6 +18,7 @@
 #include <QtCore/QObject>
 #include <QtCore/QVariantList>
 #include "TreeFilter.hpp"
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -26,30 +27,40 @@
 #include <vector>
 
 namespace telemetry::ux {
-// Fields, Commands and Services, their groups, their endpoints, and the members
-// of a struct type below its endpoint. Members are made when their row is first
+// The descriptor's groups as one tree, as the Device tree draws them (DV-1):
+// subgroups first, then a group's Fields, Commands and Services, and the
+// members of a struct type below its endpoint. Members are made when their row is first
 // opened: a descriptor of any size opens at once.
 class DescriptorTreeModel final : public QAbstractItemModel {
 	Q_OBJECT
 public:
 	enum Role {
 		NameRole = Qt::UserRole + 1,
-		KindRole,   // "category", "group", "endpoint", "member"
+		KindRole,   // "group", "endpoint", "member"
 		TypeRole,   // the type in words: "u32", "f32[8]", "struct (3)", "(bool)"
 		AccessRole, // a Field's access in words, "read, write"; empty for a call
-		CountRole,    // endpoints below a category or group
+		CountRole,    // endpoints at any depth below a group
 		CategoryRole, // 0 Fields, 1 Commands, 2 Services
-		PathRole,     // the names below the category joined by "."
-		AccessMarkRole // a Field's access as the Device tree marks it: "rw", "r-", "-w", "--"
+		PathRole,     // "group/sub/Endpoint.member[2]", the one path grammar
+		AccessMarkRole, // a Field's access as the Device tree marks it: "rw", "r-", "-w", "--"
+		// The Device tree's kind for its icon: "group", "value", "struct",
+		// "array", "command", "service".
+		ShownKindRole,
+		// A group's count in its families' words: "7 Fields · 1 Command".
+		CountTextRole
 	};
 	Q_ENUM(Role)
 
 	struct Node {
-		// path: the names below the category joined by "." ("measure.Voltage");
-		// a nested group's by "/" ("demo/adc.Config"). typeName: the named
+		// path: groups and the endpoint joined by "/", members by "."
+		// ("demo/adc/Config.Gain"), as PathGrammar writes it. typeName: the named
 		// type the row shows ("adc::Config"), for copies and exports.
-		QString name, kind, type, access, path, mark, typeName;
+		QString name, kind, type, access, path, mark, typeName, shownKind;
 		int count = 0;
+		// A group's endpoints at any depth below it, by family.
+		std::array<int, 3> counts{};
+		// The groups below it, at any depth, that hold something.
+		int groups = 0;
 		// 0 Fields, 1 Commands, 2 Services: the word a count is in.
 		int category = 0;
 		// Its place among its parent's children.

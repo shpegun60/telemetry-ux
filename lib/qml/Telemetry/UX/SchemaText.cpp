@@ -146,6 +146,15 @@ QString typeText(const rt::RuntimeSchema& schema, TypeId id)
 	return QStringLiteral("?");
 }
 
+QString valueKind(const rt::RuntimeSchema& schema, TypeId id)
+{
+	const auto* type = schema.type(id);
+	return !type                            ? QStringLiteral("value")
+	       : type->kind == TypeKind::Struct ? QStringLiteral("struct")
+	       : type->kind == TypeKind::Array  ? QStringLiteral("array")
+	                                        : QStringLiteral("value");
+}
+
 QString typeName(const rt::RuntimeSchema& schema, TypeId id)
 {
 	return text(schema.typeName(id));

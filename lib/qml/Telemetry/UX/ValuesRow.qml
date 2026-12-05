@@ -1,6 +1,7 @@
 // One row of the Values tree, and of the JSON tree: the name, the value and
 // the type in fixed columns; a group carries its Field count where a value
-// would be. A value that changed in the latest snapshot is marked with a
+// would be. In the Values tree a row leads with its kind's icon and writes a
+// named type in two tones, as the Device tree does (DV-1). A value that changed in the latest snapshot is marked with a
 // 2 px line in the info colour and drawn in it - not a dot, which reads as the
 // Watchlist's OK; a Field the device could not give says so. A long
 // array opens as ranges of 256, "[0 … 255]", "[256 … 511]", … - as Eclipse
@@ -27,6 +28,10 @@ TreeViewDelegate {
     required property int count
     required property bool numeric
     required property int changedFields
+    // The Device tree's kind, for the icon - "group", "value", "struct",
+    // "array"; kindShown keeps its slot, so a range's name lines up.
+    property string shownKind: ""
+    property bool kindShown: false
     // The Field's access, letter by letter; empty on other rows.
     property string access: ""
     property real accessWidth: 0
@@ -67,6 +72,14 @@ TreeViewDelegate {
 
     contentItem: RowLayout {
         spacing: Type.padding
+        KindIcon {
+            objectName: "valuesRowKind"
+            visible: row.kindShown
+            kind: row.shownKind
+            color: row.detailColor
+            Layout.leftMargin: -Type.spacing
+            Layout.rightMargin: -Type.tight
+        }
         Label {
             Layout.fillWidth: true
             textFormat: Text.PlainText
@@ -103,16 +116,14 @@ TreeViewDelegate {
         }
         // A wider gap: "230 f32" must not read as one word.
         Item { visible: !row.group; Layout.preferredWidth: 8 }
-        Label {
+        // A named type in two tones, its scope muted, as the Device tree writes it.
+        TypeLabel {
             objectName: "valuesRowType"
             visible: row.typeShown && !row.group
             Layout.preferredWidth: row.typeWidth
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            font.family: Type.fixedFamily
-            font.pointSize: Type.caption
-            color: row.detailColor
-            text: row.typeText
+            typeText: row.typeText
+            nameColor: row.detailColor
+            scopeColor: row.highlighted ? Theme.selectedForeground : Theme.textMuted
             HoverHandler { id: typeHover }
             ToolTip.visible: typeHover.hovered && truncated
             ToolTip.text: row.typeText

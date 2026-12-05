@@ -504,60 +504,6 @@ struct Reader {
 	}
 };
 
-// A descriptor's groups as one tree (14.1). A group tree (v3.1, its group
-// records) gives them as they are: every family lists the same groups in
-// pre-order, each naming its parent, with that family's endpoints of the
-// group. A flat (v3.0) descriptor's catalogs are one level: the same-named
-// catalogs of the three families one group, the groups in the order the
-// families first name them (the Fields', then the Commands', then the
-// Services'). A tree of top-level groups only reads the same either way.
-GroupOutline outlineOf(const Reader& source)
-{
-	GroupOutline outline;
-	constexpr std::array<Category, 3> families{Category::Field, Category::Command, Category::Service};
-	const auto groups = source.catalogs(Category::Field);
-	const bool tree = std::any_of(groups.begin(), groups.end(), [](const auto& group) {
-		return group.parent != telemetry::runtime::noParentGroup;
-	});
-	if (tree) {
-		outline.groups.reserve(groups.size());
-		for (std::size_t g = 0; g < groups.size(); ++g)
-			outline.groups.push_back({text(groups[g].name),
-			                          groups[g].parent < g ? static_cast<int>(groups[g].parent) : -1, {}});
-		for (std::size_t family = 0; family < families.size(); ++family) {
-			const auto count = source.endpoints(families[family]).size();
-			const auto catalogs = source.catalogs(families[family]);
-			for (std::size_t g = 0; g < catalogs.size() && g < outline.groups.size(); ++g)
-				for (std::uint32_t i = 0; i < catalogs[g].endpointCount; ++i) {
-					const auto at = std::uint64_t{catalogs[g].firstEndpoint} + i;
-					if (at >= count)
-						break;
-					outline.groups[g].endpoints[family].push_back(static_cast<std::size_t>(at));
-				}
-		}
-		return outline;
-	}
-	QHash<QString, std::size_t> byName;
-	for (std::size_t family = 0; family < families.size(); ++family) {
-		const auto count = source.endpoints(families[family]).size();
-		for (const auto& catalog : source.catalogs(families[family])) {
-			const auto name = text(catalog.name);
-			auto found = byName.constFind(name);
-			if (found == byName.cend()) {
-				found = byName.insert(name, outline.groups.size());
-				outline.groups.push_back({name, -1, {}});
-			}
-			auto& group = outline.groups[found.value()];
-			for (std::uint32_t i = 0; i < catalog.endpointCount; ++i) {
-				const auto at = std::uint64_t{catalog.firstEndpoint} + i;
-				if (at >= count)
-					break;
-				group.endpoints[family].push_back(static_cast<std::size_t>(at));
-			}
-		}
-	}
-	return outline;
-}
 
 std::unique_ptr<Row> valueRow(const Reader& inspector, const ins::NodeHandle& handle)
 {
@@ -977,7 +923,7 @@ void EndpointModel::rebuildSource(const Inspector* inspector, const Workbench* w
 		impl_->fieldTotal = static_cast<int>(endpoints[0].size());
 		impl_->commandTotal = static_cast<int>(endpoints[1].size());
 		impl_->serviceTotal = static_cast<int>(endpoints[2].size());
-		const auto outline = outlineOf(impl_->inspector);
+		const auto outline = groupOutline(impl_->inspector);
 		// An endpoint's row under its group: its family's kind, its path in
 		// the one grammar (group/endpoint).
 		const auto endpointRow = [&](Row* group, std::size_t family, std::size_t at) {
