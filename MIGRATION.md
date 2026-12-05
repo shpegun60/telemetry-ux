@@ -2630,3 +2630,45 @@ Checks: `tests/qml_layout/PathCompletion.cpp` (199 checks, every behaviour
 above through a real provider and connection with a Batch), `BatchAdd.cpp`
 and `WatchTree.cpp` (the panels with fixture providers that are no completion
 source), `tests/qt_connection` (`watchPaths`, `batchPaths`, `Drops.cpp`).
+
+## Every status in plain words from one table; a developer view names the protocol's term (S4-F, December 2026)
+
+C++, new:
+- `status_words` (`StatusWords.hpp`, dynamic configurator): `why()`, `term()`
+  and `said()` for a client status, for the device's refusal (dispatch, then
+  the endpoint's code read for the operation) and for a whole outcome. `why()`
+  is a plain clause ("the device did not answer in time"), `term()` the
+  protocol's name ("client Timeout (7)", "dispatch NotFound (4)",
+  "FieldWrite ReadOnly (2)", an unnamed code as "dispatch 12"), `said()` the
+  clause with the term in brackets while the developer view is on. Success
+  (and a Command's Accepted) has neither.
+- `file_status_words` (`FileStatusWords.hpp`, Qt connection): the same for a
+  device file service's `resource::Status` ("resource InvalidFile (1)").
+- `Wording` (`Wording.hpp`, a QML singleton in `Telemetry.UX`): the developer
+  view's one switch for the process, `protocolTerms`, off by default; from C++
+  `Wording::showTerms()` / `termsShown()` / `withTerm()`. It applies to texts
+  made after it changes.
+
+Texts that changed:
+- Details, the Log, the Batch's status line, the file list, file transfers and
+  a live file take their clauses from the table. Details' "no reply in time"
+  is now "the device did not answer in time"; the connection's own queue is
+  "the connection was busy", an endpoint's Busy "the device was busy"; a
+  refusal the table has no name for is "the device refused it", never a number.
+- The Batch's status line for a failure it gives no advice for: "The Batch
+  failed: <why>." instead of "The Batch failed (status N).".
+- A Watchlist row without a value: status "Refused: <why>" when the device
+  answered no, "Failed: <why>" when no usable answer came, instead of "Field
+  refused (dispatch D, endpoint E)". `WatchlistPanel` shows "Refused" or
+  "Failed" in the cell and the whole status in its tooltip.
+- A file write the device refused: the table's clause ("the device refused the
+  content" for InvalidData) instead of "the device refused it (code N)".
+- Kept: the Batch's advice for a lost reply, a busy device and a timeout, the
+  transfer states that are not protocol statuses, and the technical strings
+  hosts and checks read (`provider.status`, a Batch row's status key).
+
+Checks: `tests/dynamic_qml_configurator` (`--case words`: every client status
+and every endpoint code of every operation in plain words with a distinct
+term, the developer view from C++ and through the QML singleton, a real
+Service refusal in the Log with its term), `tests/device_files` (every file
+service status), `tests/qt_connection` (a refused Watchlist row).

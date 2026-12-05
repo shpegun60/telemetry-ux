@@ -538,7 +538,8 @@ struct Peer {
 				row.itemStatus = refused ? 3 : 0;
 				row.valueStatus = refused ? -1 : 0;
 				if (refused) {
-					row.status = QStringLiteral("Field refused (dispatch 0, endpoint 3)");
+					// As QtConnectionBinding words a refused read (S4-F).
+					row.status = QStringLiteral("Refused: it is unavailable on the device");
 				} else {
 					const std::array<std::byte, 2> bytes{std::byte(leaf & 0xff), std::byte(leaf >> 8)};
 					CHECK(row.value.assign(bytes.data(), 2));
@@ -2134,8 +2135,9 @@ void batchMembers()
 		peer.finishBatch(cl::Status::Ok, 1); watch.poll(); events();
 		auto* model = watch.model();
 		CHECK(!watch.active() && watch.status() == "ReadMany complete - 4 values");
+		// In plain words, its endpoint status 3 a read's Unavailable (S4-F).
 		CHECK(model->data(model->index(1, 0), ux::WatchlistModel::StatusRole).toString() ==
-		      "Field refused (dispatch 0, endpoint 3)");
+		      "Refused: it is unavailable on the device");
 		CHECK(frames.size() == 3 && frames[1].native.endpoint == 3 && frames[0].native.endpoint == 0 &&
 		      frames[1].phase == ux::WatchCompletionPhase::Current);
 

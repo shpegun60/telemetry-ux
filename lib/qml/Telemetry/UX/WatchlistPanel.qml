@@ -812,8 +812,12 @@ Pane {
         case "ReadError": return qsTr("Read error")
         case "MalformedReply": return qsTr("Bad reply")
         }
-        if (status.startsWith("SubmissionRefused"))
+        // "Refused: <why>", "Failed: <why>": the word here, the why in the
+        // row's tooltip (S4-F).
+        if (status.startsWith("SubmissionRefused") || status.startsWith("Refused:"))
             return qsTr("Refused")
+        if (status.startsWith("Failed:"))
+            return qsTr("Failed")
         if (/time(d)?\s*out/i.test(status))
             return qsTr("Timed out")
         return status

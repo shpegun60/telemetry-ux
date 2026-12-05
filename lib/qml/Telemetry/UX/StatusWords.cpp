@@ -1,0 +1,228 @@
+/*
+ * @file StatusWords.cpp
+ * @brief The one table of a session's statuses in plain words (S4-F).
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ */
+#include "StatusWords.hpp"
+#include "Wording.hpp"
+#include <QtCore/QCoreApplication>
+
+namespace telemetry::ux::status_words {
+namespace {
+struct Entry {
+	const char* words; // the plain clause, translated in the "StatusWords" context
+	const char* name;  // the protocol's name, never translated
+};
+
+QString translated(const char* text)
+{
+	return text && *text ? QCoreApplication::translate("StatusWords", text) : QString();
+}
+
+// Every enumerator, so a new one fails to compile quietly into "refused".
+Entry clientEntry(client::Status status)
+{
+	switch (status) {
+		case client::Status::Ok:
+			return {"", "Ok"};
+		case client::Status::QueueFull:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the connection was busy"), "QueueFull"};
+		case client::Status::PayloadFull:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the request was too large to send"), "PayloadFull"};
+		case client::Status::NotAdmitted:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the connection does not allow it"), "NotAdmitted"};
+		case client::Status::ReadOnly:
+			return {QT_TRANSLATE_NOOP("StatusWords", "changes are off on this connection"), "ReadOnly"};
+		case client::Status::Closed:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the connection was closed"), "Closed"};
+		case client::Status::Cancelled:
+			return {QT_TRANSLATE_NOOP("StatusWords", "it was cancelled"), "Cancelled"};
+		case client::Status::Timeout:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the device did not answer in time"), "Timeout"};
+		case client::Status::SessionLost:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the connection dropped"), "SessionLost"};
+		case client::Status::OutcomeUnknown:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the reply was lost, and it may have run"), "OutcomeUnknown"};
+		case client::Status::MalformedReply:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the device's reply was not a valid answer"), "MalformedReply"};
+		case client::Status::TransportError:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the connection dropped"), "TransportError"};
+		case client::Status::CodecError:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the reply could not be read"), "CodecError"};
+		case client::Status::BufferTooSmall:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the reply was too large to take"), "BufferTooSmall"};
+		case client::Status::InvalidArgument:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the request was not valid"), "InvalidArgument"};
+		case client::Status::Busy:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the connection was busy"), "Busy"};
+		case client::Status::RecoveryRequired:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the connection has to be opened again"), "RecoveryRequired"};
+		case client::Status::IdsExhausted:
+			return {QT_TRANSLATE_NOOP("StatusWords", "too many requests were waiting"), "IdsExhausted"};
+		case client::Status::Unsupported:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the connection does not support it"), "Unsupported"};
+	}
+	return {QT_TRANSLATE_NOOP("StatusWords", "the request did not complete"), nullptr};
+}
+
+constexpr const char* refused = QT_TRANSLATE_NOOP("StatusWords", "the device refused it");
+constexpr const char* notFound = QT_TRANSLATE_NOOP("StatusWords", "the device does not have it");
+constexpr const char* unavailable = QT_TRANSLATE_NOOP("StatusWords", "it is unavailable on the device");
+constexpr const char* busy = QT_TRANSLATE_NOOP("StatusWords", "the device was busy");
+constexpr const char* failed = QT_TRANSLATE_NOOP("StatusWords", "it failed on the device");
+
+// The router's answer (DispatchStatus): the same for every operation.
+Entry dispatchEntry(std::uint8_t code)
+{
+	switch (code) {
+		case 0:
+			return {"", "Ok"};
+		case 4:
+			return {notFound, "NotFound"};
+		case 5:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the device could not read the request"), "InvalidPayload"};
+		case 6:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the answer was too large for the device"), "BufferTooSmall"};
+		case 7:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the device had too little memory to run it"), "WorkspaceTooSmall"};
+		case 8:
+			return {QT_TRANSLATE_NOOP("StatusWords", "the device reported an internal error"), "InternalError"};
+		case 9:
+			return {unavailable, "Unavailable"};
+		default:
+			return {refused, nullptr};
+	}
+}
+
+// The endpoint's answer, whose codes each operation numbers its own way
+// (RpcMailboxV1 section 5; a read's are a ReadMany item's).
+Entry endpointEntry(client::Operation operation, std::uint8_t code)
+{
+	switch (operation) {
+		case client::Operation::FieldWrite:
+			switch (code) {
+				case 0: return {"", "Applied"};
+				case 1: return {notFound, "NotFound"};
+				case 2: return {QT_TRANSLATE_NOOP("StatusWords", "it is read-only on the device"), "ReadOnly"};
+				case 3: return {QT_TRANSLATE_NOOP("StatusWords", "the device does not take this value"), "InvalidValue"};
+				case 4: return {busy, "Busy"};
+				case 5: return {unavailable, "Unavailable"};
+				default: break;
+			}
+			break;
+		case client::Operation::Command:
+			switch (code) {
+				case 0: return {"", "Executed"};
+				case 1: return {"", "Accepted"};
+				case 2: return {notFound, "NotFound"};
+				case 3: return {unavailable, "Unavailable"};
+				case 4: return {QT_TRANSLATE_NOOP("StatusWords", "the device expects other arguments"), "ArgumentCountMismatch"};
+				case 5: return {QT_TRANSLATE_NOOP("StatusWords", "the device does not take these arguments"), "InvalidValue"};
+				case 6: return {busy, "Busy"};
+				case 7: return {failed, "Failed"};
+				default: break;
+			}
+			break;
+		case client::Operation::Service:
+			switch (code) {
+				case 0: return {"", "Ok"};
+				case 1: return {QT_TRANSLATE_NOOP("StatusWords", "the device does not take these request values"), "InvalidArgument"};
+				case 2: return {unavailable, "Unavailable"};
+				case 3: return {busy, "Busy"};
+				case 4: return {failed, "Failed"};
+				default: break;
+			}
+			break;
+		case client::Operation::FieldRead:
+		case client::Operation::ReadMany:
+			switch (code) {
+				case 0: return {"", "Ok"};
+				case 1: return {notFound, "NotFound"};
+				case 2: return {QT_TRANSLATE_NOOP("StatusWords", "the device cannot send this type"), "UnsupportedType"};
+				case 3: return {unavailable, "Unavailable"};
+				case 4: return {QT_TRANSLATE_NOOP("StatusWords", "the device could not read it"), "ReadError"};
+				default: break;
+			}
+			break;
+		case client::Operation::Batch:
+		case client::Operation::Resource:
+			// No endpoint of their own: 0 is no refusal, any other code an unnamed one.
+			if (code == 0)
+				return {"", "Ok"};
+			break;
+	}
+	return {refused, nullptr};
+}
+
+const char* operationName(client::Operation operation)
+{
+	switch (operation) {
+		case client::Operation::FieldWrite: return "FieldWrite";
+		case client::Operation::Command: return "Command";
+		case client::Operation::Service: return "Service";
+		case client::Operation::FieldRead: return "FieldRead";
+		case client::Operation::ReadMany: return "ReadMany";
+		case client::Operation::Batch: return "Batch";
+		case client::Operation::Resource: return "Resource";
+	}
+	return "endpoint";
+}
+
+// "client Timeout (7)"; an unnamed code keeps its number: "dispatch 12".
+QString termOf(const char* scope, const Entry& entry, unsigned code)
+{
+	return entry.name ? QStringLiteral("%1 %2 (%3)").arg(QLatin1String(scope), QLatin1String(entry.name)).arg(code)
+	                  : QStringLiteral("%1 %2").arg(QLatin1String(scope)).arg(code);
+}
+} // namespace
+
+QString why(client::Status status)
+{
+	return translated(clientEntry(status).words);
+}
+
+QString term(client::Status status)
+{
+	return status == client::Status::Ok ? QString() : termOf("client", clientEntry(status), static_cast<unsigned>(status));
+}
+
+QString said(client::Status status)
+{
+	return Wording::withTerm(why(status), term(status));
+}
+
+QString why(client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode)
+{
+	return dispatchCode != 0 ? translated(dispatchEntry(dispatchCode).words) : translated(endpointEntry(operation, endpointCode).words);
+}
+
+QString term(client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode)
+{
+	if (dispatchCode != 0)
+		return termOf("dispatch", dispatchEntry(dispatchCode), dispatchCode);
+	const auto entry = endpointEntry(operation, endpointCode);
+	return entry.words && *entry.words ? termOf(operationName(operation), entry, endpointCode) : QString();
+}
+
+QString said(client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode)
+{
+	return Wording::withTerm(why(operation, dispatchCode, endpointCode), term(operation, dispatchCode, endpointCode));
+}
+
+QString why(client::Status status, client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode)
+{
+	return status != client::Status::Ok ? why(status) : why(operation, dispatchCode, endpointCode);
+}
+
+QString term(client::Status status, client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode)
+{
+	return status != client::Status::Ok ? term(status) : term(operation, dispatchCode, endpointCode);
+}
+
+QString said(client::Status status, client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode)
+{
+	return Wording::withTerm(why(status, operation, dispatchCode, endpointCode),
+	                         term(status, operation, dispatchCode, endpointCode));
+}
+} // namespace telemetry::ux::status_words

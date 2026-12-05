@@ -14,6 +14,8 @@
 #include <Telemetry/UX/FileContent.hpp>
 #include <Telemetry/UX/FileTextModels.hpp>
 #include <Telemetry/UX/TelemetryCodecs.hpp>
+#include <Telemetry/UX/FileStatusWords.hpp>
+#include <Telemetry/UX/Wording.hpp>
 #include "../helpers/UndoKinds.hpp"
 #include <integration/tcp/Server.hpp>
 #include <integration/telemetry/v3/IdentityFile.hpp>
@@ -21,6 +23,8 @@
 #include <resource/BytesFile.hpp>
 #include <telemetry/descriptor/Descriptor.hpp>
 #include <telemetry/descriptor/Format.hpp>
+#include <QtCore/QSet>
+#include <QtCore/QRegularExpression>
 #include <wire/BatchWire.hpp>
 #include <wire/IdentityWire.hpp>
 #include <wire/ReadManyWire.hpp>
@@ -4393,6 +4397,32 @@ int main(int argc, char** argv)
 	CHECK(DeviceFileTransfers::figures(98304, 131072, 43008, 1.2, true) ==
 	      QStringLiteral("96 / 128\u00a0KiB · 42\u00a0KiB/s · about 5 s left"));
 	CHECK(DeviceFileTransfers::figures(143360, 131072, 0, -1, false).contains(QStringLiteral("growing")));
+	// S4-F: every answer of the device's file service in plain words from one
+	// table - no numbers, no enumerator names - each with its own term, which
+	// the developer view puts after the words.
+	{
+		namespace words = telemetry::ux::file_status_words;
+		const QRegularExpression plain(QStringLiteral("^[a-z][a-z ',-]*[a-z]$"));
+		QSet<QString> terms;
+		for (unsigned code = 0; code <= static_cast<unsigned>(resource::Status::InternalError); ++code) {
+			const auto status = static_cast<resource::Status>(code);
+			const auto why = words::why(status);
+			const auto term = words::term(status);
+			if (status == resource::Status::Ok) {
+				CHECK(why.isEmpty() && term.isEmpty());
+				continue;
+			}
+			CHECK(plain.match(why).hasMatch() && term.startsWith(QStringLiteral("resource ")) &&
+			      term.endsWith(QStringLiteral(" (%1)").arg(code)) && !terms.contains(term));
+			terms.insert(term);
+		}
+		CHECK(words::why(resource::Status(40)) == QStringLiteral("the device refused it") &&
+		      words::term(resource::Status(40)) == QStringLiteral("resource 40"));
+		telemetry::ux::Wording::showTerms(true);
+		CHECK(words::said(resource::Status::InvalidFile) == QStringLiteral("the device has no such file [resource InvalidFile (1)]"));
+		telemetry::ux::Wording::showTerms(false);
+		CHECK(words::said(resource::Status::InvalidFile) == QStringLiteral("the device has no such file"));
+	}
 
 	Peer peer{withDescriptor.view()};
 	qt::ConnectionSession session;

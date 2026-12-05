@@ -9,6 +9,8 @@
 #include "DescriptorContent.hpp"
 #include "DeviceBytes.hpp"
 #include "DeviceFileTransfers.hpp"
+#include "FileStatusWords.hpp"
+#include "StatusWords.hpp"
 #include "ValuesContent.hpp"
 #include <integration/files/Client.hpp>
 #include <QtCore/QLocale>
@@ -82,50 +84,16 @@ struct DeviceFilesModel::Node {
 };
 
 namespace {
-// Why a request did not complete, in words; the number stays out of the text.
+// Why a request did not complete, or why the device refused it: the one
+// table's words (S4-F), the protocol's term in the developer view.
 QString clientWords(client::Status status)
 {
-	switch (status) {
-		case client::Status::Timeout:
-			return DeviceFilesModel::tr("the device did not answer in time");
-		case client::Status::Closed:
-		case client::Status::SessionLost:
-		case client::Status::TransportError:
-			return DeviceFilesModel::tr("the connection dropped");
-		case client::Status::Busy:
-		case client::Status::QueueFull:
-			return DeviceFilesModel::tr("the connection was busy");
-		case client::Status::Cancelled:
-			return DeviceFilesModel::tr("it was cancelled");
-		case client::Status::MalformedReply:
-		case client::Status::CodecError:
-			return DeviceFilesModel::tr("the device's reply was not a valid answer");
-		case client::Status::NotAdmitted:
-		case client::Status::Unsupported:
-			return DeviceFilesModel::tr("this connection cannot read files");
-		default:
-			return DeviceFilesModel::tr("the request did not complete");
-	}
+	return status_words::said(status);
 }
 
-// Why the device refused a request, in words.
 QString deviceWords(resource::Status status)
 {
-	switch (status) {
-		case resource::Status::InvalidFile:
-			return DeviceFilesModel::tr("the device has no such file");
-		case resource::Status::NotReadable:
-			return DeviceFilesModel::tr("the device does not allow reading it");
-		case resource::Status::InvalidCursor:
-		case resource::Status::CursorExpired:
-			return DeviceFilesModel::tr("the device lost its place in the list");
-		case resource::Status::BufferTooSmall:
-			return DeviceFilesModel::tr("the device's answer did not fit");
-		case resource::Status::InternalError:
-			return DeviceFilesModel::tr("the device reported an internal error");
-		default:
-			return DeviceFilesModel::tr("the device refused it");
-	}
+	return file_status_words::said(status);
 }
 
 // The access as ls writes it - read, write, and "s" when the device keeps
@@ -167,7 +135,7 @@ QString failure(const files::Result<Reply>& result)
 	if (result.operation.status != client::Status::Ok)
 		return clientWords(result.operation.status);
 	if (!result.parsed)
-		return DeviceFilesModel::tr("the device's reply was not a valid answer");
+		return status_words::said(client::Status::MalformedReply);
 	return deviceWords(result.reply.status);
 }
 } // namespace

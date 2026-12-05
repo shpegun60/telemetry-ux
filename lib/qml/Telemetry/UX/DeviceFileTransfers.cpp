@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: MIT
  */
 #include "DeviceFileTransfers.hpp"
+#include "FileStatusWords.hpp"
+#include "StatusWords.hpp"
 #include "DeviceBytes.hpp"
 #include "DeviceFilesModel.hpp"
 #include "FileContent.hpp"
@@ -838,8 +840,7 @@ QString readFailure(files::ReadState state, client::Status clientStatus)
 		case files::ReadState::Stalled:
 			return DeviceFileTransfers::tr("the device stopped sending the file");
 		default:
-			return clientStatus == client::Status::Timeout ? DeviceFileTransfers::tr("the device did not answer in time")
-			                                               : DeviceFileTransfers::tr("the connection dropped");
+			return status_words::said(clientStatus == client::Status::Ok ? client::Status::SessionLost : clientStatus);
 	}
 }
 
@@ -854,9 +855,7 @@ QString writeFailure(files::WriteState state, client::Status clientStatus, resou
 		case files::WriteState::SizeMismatch:
 			return DeviceFileTransfers::tr("the device's file is not this copy's size");
 		case files::WriteState::Refused:
-			return deviceStatus == resource::Status::InvalidData
-			           ? DeviceFileTransfers::tr("the device refused the content")
-			           : DeviceFileTransfers::tr("the device refused it (code %1)").arg(static_cast<int>(deviceStatus));
+			return file_status_words::said(deviceStatus);
 		case files::WriteState::Malformed:
 			return DeviceFileTransfers::tr("the device's answers were not valid");
 		case files::WriteState::Stalled:
@@ -864,9 +863,7 @@ QString writeFailure(files::WriteState state, client::Status clientStatus, resou
 		default:
 			if (clientStatus == client::Status::ReadOnly)
 				return DeviceFileTransfers::tr("it is one of the connection's own files");
-			return clientStatus == client::Status::Timeout || clientStatus == client::Status::OutcomeUnknown
-			           ? DeviceFileTransfers::tr("the device did not answer in time")
-			           : DeviceFileTransfers::tr("the connection dropped");
+			return status_words::said(clientStatus == client::Status::Ok ? client::Status::SessionLost : clientStatus);
 	}
 }
 } // namespace
