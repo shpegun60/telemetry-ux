@@ -308,11 +308,19 @@ Item {
         TapHandler { enabled: label.interactive && label.leafLink; onTapped: label.segmentActivated(label.path) }
     }
     HoverHandler { id: labelHover; enabled: label.toolTipEnabled }
-    PlainToolTip {
-        objectName: "pathLabelToolTip"
-        visible: label.toolTipEnabled && labelHover.hovered && (label.elided || label.toolTipDetail.length > 0)
-        // Broken after each "/", so a long path wraps between its groups.
-        text: label.path.replace(/\//g, "/​") + (label.toolTipDetail.length > 0 ? "\n" + label.toolTipDetail : "")
-        delay: 700
+    // Made only while the pointer is on the label: a list of paths would
+    // otherwise carry an idle tooltip - a Popup - on every row it makes.
+    Loader {
+        anchors.fill: parent
+        active: label.toolTipEnabled && labelHover.hovered && (label.elided || label.toolTipDetail.length > 0)
+        sourceComponent: Item {
+            PlainToolTip {
+                objectName: "pathLabelToolTip"
+                visible: true
+                // Broken after each "/", so a long path wraps between its groups.
+                text: label.path.replace(/\//g, "/​") + (label.toolTipDetail.length > 0 ? "\n" + label.toolTipDetail : "")
+                delay: 700
+            }
+        }
     }
 }
