@@ -143,8 +143,7 @@ TreeViewDelegate {
     }
     // The kind the row shows: its model's, or worked out for a model without
     // one (the designer's rule for third-party trees).
-    readonly property string shownKind: kind === "category" ? "group"
-        : kind.length > 0 ? kind
+    readonly property string shownKind: kind.length > 0 ? kind
         : !isEndpoint && !previewChild ? "group"
         : category === 2 ? "command"
         : category === 3 ? "service"

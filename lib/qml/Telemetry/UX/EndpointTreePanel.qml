@@ -1056,7 +1056,7 @@ Pane {
             if (endpointTree.depth(r) <= base)
                 break
             const inner = kindAt(r)
-            if ((inner === "category" || inner === "group") && !endpointTree.isExpanded(r) && hasChildrenAt(r))
+            if (inner === "group" && !endpointTree.isExpanded(r) && hasChildrenAt(r))
                 endpointTree.expand(r)
         }
         endpointTree.forceLayout()
@@ -1144,7 +1144,7 @@ Pane {
         // opens Details.
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && plain) {
             const kind = kindAt(row)
-            if ((kind === "category" || kind === "group") && branch)
+            if (kind === "group" && branch)
                 endpointTree.toggleExpanded(row)
             else
                 requestSelection(source)
@@ -1321,7 +1321,7 @@ Pane {
             return false
         setCurrentRow(row)
         const kind = kindAt(row)
-        if (kind !== "category" && kind !== "group")
+        if (kind !== "group")
             requestSelection(sourceOf(shown))
         return true
     }

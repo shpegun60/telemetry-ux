@@ -3024,6 +3024,21 @@ int main(int argc, char** argv)
 			      warning.endsWith(QStringLiteral(" are no longer kept; measured from there.")));
 		}
 
+		// NT-1: lanes that read alike take the step above them - twins in
+		// nested groups read "channel1/Ready" and "channel2/Ready", not
+		// "Ready" twice; a lane alone keeps its leaf.
+		{
+			const auto one = QStringLiteral("adc/channel1/Ready"), two = QStringLiteral("adc/channel2/Ready"),
+			           alone = QStringLiteral("adc/Mode");
+			traces.setPaths(8, {{11, one}, {12, two}, {13, alone}}, {{one, true}, {two, true}, {alone, true}});
+			traces.append(frame(ux::WatchTraces::nowNs() + 661'000'000'000,
+			                    {{11, 0, bits(S::Boolean, 1, 1)}, {12, 0, bits(S::Boolean, 1, 0)}, {13, 0, bits(S::U8, 1, 2)}}));
+			CHECK(traces.plot(one).isEmpty() && traces.plot(two).isEmpty() && traces.plot(alone).isEmpty());
+			settle(400);
+			CHECK(shown(content, "plotView")->property("laneLabels").toStringList() ==
+			      QStringList({QStringLiteral("channel1/Ready"), QStringLiteral("channel2/Ready"), QStringLiteral("Mode")}));
+		}
+
 		// At most 65,536 readings, and ten minutes, a value.
 		traces.setPaths(3, {{5, QStringLiteral("device.Fast")}, {6, QStringLiteral("device.Slow")}});
 		const qint64 start = ux::WatchTraces::nowNs();
@@ -3032,7 +3047,7 @@ int main(int argc, char** argv)
 		CHECK(traces.count(QStringLiteral("device.Fast")) == int(ux::WatchTraces::keptReadings));
 		std::size_t sum = 0;
 		for (const auto& path : {"device.Voltage", "device.Ready", "device.Config.Gain", "device.Mode", "device.Name", "device.Label",
-		                         "device.Fast"})
+		                         "device.Fast", "adc/channel1/Ready", "adc/channel2/Ready", "adc/Mode"})
 			sum += std::size_t(traces.count(QString::fromLatin1(path)));
 		CHECK(traces.total() == sum);
 		for (int i = 0; i < 700; ++i)

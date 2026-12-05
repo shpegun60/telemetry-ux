@@ -135,6 +135,10 @@
 		// 6. Indent guides: a row at depth d draws d of them; the current branch's is outline.
 		rig.select(0);
 		rig.key(Qt::Key_Asterisk);
+		// NT-1: a screen reader hears what holds a cell - an element is in
+		// its array, a member in its struct or element.
+		CHECK(str(rig.row(rig.rowOfPath(QStringLiteral("Calib.Taps[3]"))), "desc").contains(QStringLiteral("in Calib.Taps")) &&
+		      str(rig.row(rig.rowOfPath(QStringLiteral("Calib.Phase[1].Offset"))), "desc").contains(QStringLiteral("in Calib.Phase[1]")));
 		{
 			const auto head = rig.row(0);
 			CHECK(head.value("guides").toList().isEmpty());

@@ -998,8 +998,11 @@ Pane {
         Accessible.name: cellName
         Accessible.expandable: hasChildren
         Accessible.expanded: expanded
+        // What holds the cell, by its last "." or "[": "Calib.Phase[2]" is in
+        // "Calib.Phase", "Config.Gain" in "Config".
+        readonly property int parentEnd: Math.max(cellPath.lastIndexOf("."), cellPath.lastIndexOf("["))
         readonly property string accessibleText: [cellType, summaryShown.length > 0 ? summaryShown : cellValue,
-            depth >= 1 && cellPath.indexOf(".") > 0 ? qsTr("in %1").arg(cellPath.substring(0, cellPath.lastIndexOf("."))) : "",
+            depth >= 1 && parentEnd > 0 ? qsTr("in %1").arg(cellPath.substring(0, parentEnd)) : "",
             unsentWords, cellHint].filter(function(part) { return part.length > 0 }).join("\n")
         Accessible.description: accessibleText
         readonly property real measuredValue: valueCell.item && typeof valueCell.item.textWidth === "number" ? valueCell.item.textWidth : 0

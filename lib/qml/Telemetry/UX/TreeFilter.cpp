@@ -228,10 +228,7 @@ bool TreeFilter::hit(const QModelIndex& source) const
 		return false;
 	if (childRole_ >= 0 && source.data(childRole_).toBool())
 		return false;
-	// An older model's category row ("Fields") names every row below it.
 	const auto kind = kindRole_ >= 0 ? source.data(kindRole_).toString() : QString{};
-	if (kind == QLatin1String("category"))
-		return false;
 	if (kindsOn()) {
 		// Only the endpoints of the kinds chosen; a group never.
 		const int family = categoryRole_ >= 0 ? source.data(categoryRole_).toInt()
