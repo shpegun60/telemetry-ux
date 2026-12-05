@@ -1763,6 +1763,7 @@ Pane {
             TextField {
                 id: searchInput
                 objectName: "endpointSearch"
+                Accessible.name: qsTr("Find in the device tree")
                 Layout.fillWidth: true
                 placeholderText: qsTr("Find by name, path or type (Ctrl+F)")
                 maximumLength: 256
@@ -1994,6 +1995,7 @@ Pane {
                 function onRowHeightChanged() { Qt.callLater(function() { if (endpointTree) endpointTree.forceLayout() }) }
             }
             objectName: "endpointTree"
+            Accessible.name: qsTr("Device tree")
             // A mouse drag takes a row to the Watchlist, the Plot or the Batch
             // (LP-1g3); the wheel and the scroll bar scroll.
             acceptedButtons: Qt.NoButton

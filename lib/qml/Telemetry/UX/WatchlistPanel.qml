@@ -1942,6 +1942,7 @@ Pane {
                 panel.writeRefusalChanges = false
             }
             objectName: "watchlistView"
+            Accessible.name: qsTr("Watchlist")
             Layout.fillWidth: true
             // A mouse drag takes rows onto the Plot or elsewhere (LP-1g3), as
             // in a file manager; the wheel, a touchpad and the scroll bar
