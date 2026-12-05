@@ -13,13 +13,13 @@
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick/QQuickPaintedItem>
 #include "TraceFrame.hpp"
-#include "TraceCurves.hpp"
 #include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
 
 namespace telemetry::ux {
+class TraceCurves;
 class WatchTraces;
 
 // Draws the plotted values of a WatchTraces: the grid, the time of day under

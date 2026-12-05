@@ -13,6 +13,7 @@
 #include <QtGui/QPainter>
 #include <QtGui/QPen>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace telemetry::ux {
@@ -81,6 +82,27 @@ private:
 	void record(std::function<void(QPainter*)> op) { ops_.push_back(std::move(op)); }
 	std::vector<std::function<void(QPainter*)>> ops_;
 };
+
+// One curve as the Plot draws it, in item coordinates: raw polylines, or a bar
+// per pixel column once there are more readings than pixels; its measurement
+// dots; the open circle that ends a value no longer watched.
+struct TraceCurve {
+	QColor color;
+	qreal width = 1.8;
+	// The numbers' area, or the curve's lane while stacked.
+	QRectF clip;
+	// Each run between gaps; a run of one reading is a dot the pen's width.
+	std::vector<QVector<QPointF>> lines;
+	QVector<QRectF> bars;
+	QVector<QPointF> dots;
+	QColor dotRing;
+	std::optional<QPointF> end;
+};
+using TraceCurveList = std::vector<TraceCurve>;
+
+// The curves with QPainter, as TraceView drew them before PL-2: the software
+// scene graph has no GPU, and the checks run on it.
+void paintCurves(QPainter* painter, const TraceCurveList& curves);
 } // namespace telemetry::ux
 
 #endif

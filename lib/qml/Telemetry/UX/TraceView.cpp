@@ -1,5 +1,6 @@
 // The live Plot's drawing: plotted values over time of day (LP-1). MIT.
 #include "TraceView.hpp"
+#include "TraceCurves.hpp"
 #include "PathGrammar.hpp"
 #include "WatchTraces.hpp"
 #include <QtCore/QDateTime>

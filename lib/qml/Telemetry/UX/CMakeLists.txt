@@ -29,7 +29,10 @@ target_compile_features(telemetry_ux_configurator PUBLIC cxx_std_17)
 target_include_directories(telemetry_ux_configurator PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../..>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-target_link_libraries(telemetry_ux_configurator PUBLIC Qt6::Quick Qt6::QuickControls2 Qt6::CanvasPainter)
+target_link_libraries(telemetry_ux_configurator PUBLIC Qt6::Quick Qt6::QuickControls2)
+# Private: Qt Canvas Painter links Qt6::Widgets publicly, and QT_WIDGETS_LIB in a
+# consumer makes QtTest take its QGuiApplication for a QApplication.
+target_link_libraries(telemetry_ux_configurator PRIVATE Qt6::CanvasPainter)
 # Motion reads Windows' "Animation effects" (SystemParametersInfo).
 if(WIN32)
     target_link_libraries(telemetry_ux_configurator PRIVATE user32)
