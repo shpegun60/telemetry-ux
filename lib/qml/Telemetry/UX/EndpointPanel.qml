@@ -1562,6 +1562,10 @@ Pane {
                                 model: panel.provider.definitions; rootIndex: definitionRoot
                                 activeFocusOnTab: true
                                 selectionModel: ItemSelectionModel { model: metadataTree.model }
+                                // Tab leaves the view and the arrows move within it, as in any
+                                // grid; TableView itself would step through every cell first (S4-E).
+                                Keys.onTabPressed: metadataTree.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+                                Keys.onBacktabPressed: metadataTree.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
                                 delegate: DetailRow {
                                     id: metadataDelegate
                                     objectName: "endpointRow"
@@ -1621,6 +1625,10 @@ Pane {
                                 panel.openCurrent(valueTree, event)
                         }
                         selectionModel: ItemSelectionModel { model: valueTree.model }
+                        // Tab leaves the view and the arrows move within it, as in any
+                        // grid; TableView itself would step through every cell first (S4-E).
+                        Keys.onTabPressed: valueTree.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onBacktabPressed: valueTree.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
                         delegate: DetailRow {
                             id: valueDelegate
                             objectName: "valueRow"
@@ -1789,6 +1797,10 @@ Pane {
                         activeFocusOnTab: true
                         Keys.onPressed: function(event) { event.accepted = panel.treeKey(responseTree, event) }
                         selectionModel: ItemSelectionModel { model: responseTree.model }
+                        // Tab leaves the view and the arrows move within it, as in any
+                        // grid; TableView itself would step through every cell first (S4-E).
+                        Keys.onTabPressed: responseTree.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onBacktabPressed: responseTree.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
                         delegate: DetailRow {
                             id: responseDelegate
                             objectName: "responseRow"

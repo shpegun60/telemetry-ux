@@ -306,6 +306,10 @@ FocusScope {
             focus: true
             keyNavigationEnabled: true
             selectionModel: ItemSelectionModel { model: table.model }
+            // Tab leaves the view and the arrows move within it, as in any
+            // grid; TableView itself would step through every cell first (S4-E).
+            Keys.onTabPressed: table.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+            Keys.onBacktabPressed: table.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
             // Only while the table is shown: a hidden tab keeps no cells.
             model: pane.visible ? pane.rows : null
             columnWidthProvider: function(column) {

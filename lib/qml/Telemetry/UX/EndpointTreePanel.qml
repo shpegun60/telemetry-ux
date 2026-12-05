@@ -2025,6 +2025,10 @@ Pane {
             // selection. Only an explicit click/Enter asks the provider.
             activeFocusOnTab: true
             selectionModel: ItemSelectionModel { model: endpointTree.model }
+            // Tab leaves the view and the arrows move within it, as in any
+            // grid; TableView itself would step through every cell first (S4-E).
+            Keys.onTabPressed: endpointTree.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+            Keys.onBacktabPressed: endpointTree.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
             Connections {
                 target: endpointTree.selectionModel
                 function onCurrentChanged() {
