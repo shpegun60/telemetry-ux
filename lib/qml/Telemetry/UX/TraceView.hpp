@@ -12,11 +12,14 @@
 #include <QtGui/QFont>
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick/QQuickPaintedItem>
+#include "TraceFrame.hpp"
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
 
 namespace telemetry::ux {
+class TraceCurves;
 class WatchTraces;
 
 // Draws the plotted values of a WatchTraces: the grid, the time of day under
@@ -368,9 +371,17 @@ public:
 	bool stackFits() const { return stackFits_; }
 	QVariantList numberLanes() const { return numberLanesShown_; }
 
+	// Replays the frame updatePolish() composed (PL-2); composes it here only
+	// when no polish came before, as a paint of a new size can.
 	void paint(QPainter* painter) override;
+	// Every change that redraws asks for a frame to be composed before the
+	// next sync, on the GUI thread; hides QQuickItem::update() in this class.
+	void update();
 
 protected:
+	void updatePolish() override;
+	void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
+	void itemChange(ItemChange change, const ItemChangeData& value) override;
 	bool event(QEvent* event) override;
 	void mousePressEvent(QMouseEvent* event) override;
 	void mouseMoveEvent(QMouseEvent* event) override;
@@ -420,7 +431,28 @@ private:
 	void leaveAll();
 	void tick();
 	void schedule();
+	// Everything paint() drew until PL-2: reads the rings, fits the axes, lays
+	// out the lanes and records the drawing; the state it keeps for hit tests
+	// and the host is written here, on the GUI thread.
+	void compose();
+	// Whether the GPU layers draw the curves and what goes over them.
+	bool layered() const;
+	// Shows the layers when the window's scene graph has a GPU.
+	void chooseLayers();
+	// Gives the layers the frame compose() made.
+	void handLayers();
 
+	// The frame in three layers: under the curves (the grid, the labels, the
+	// gaps), the curves as data, and over them (the lanes, the cursor, the box).
+	TraceFrame under_, over_;
+	std::shared_ptr<const TraceCurveList> curveList_;
+	TraceCurves* curvesLayer_ = nullptr;
+	QQuickPaintedItem* overLayer_ = nullptr;
+	// A frame is wanted: set by update(), cleared once composed; and the size
+	// and pixel ratio the frame was composed for.
+	bool composeWanted_ = true;
+	QSizeF composedSize_;
+	qreal composedRatio_ = 0;
 	QPointer<WatchTraces> traces_;
 	QTimer frames_;
 	qreal spanSeconds_ = 60;

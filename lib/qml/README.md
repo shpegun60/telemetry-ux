@@ -6,7 +6,10 @@ The [provider contract](Telemetry/UX/README.md) describes the required presentat
 properties and methods. The existing Inspector controller is one provider; a user
 can supply another QObject with that contract.
 
-Build only the view with Qt 6.12 or newer, without an SDK installation:
+Build only the view with Qt 6.12 or newer and its Qt Canvas Painter add-on (the
+Plot strokes its curves with it on the GPU; Maintenance Tool: Qt 6.12 > Additional
+Libraries > Qt Canvas Painter; aqt: `--modules qtcanvaspainter`), without an SDK
+installation:
 
 ```sh
 cmake -S . -B /external/telemetry-ux-view -G Ninja \

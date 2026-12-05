@@ -22,7 +22,7 @@ target_sources(telemetry_ux_configurator PRIVATE PresentationOverlay.cpp Present
     Clipboard.cpp Clipboard.hpp JsonContent.cpp JsonContent.hpp TreeFilter.cpp TreeFilter.hpp ToolIcon.cpp ToolIcon.hpp
     PathGrammar.cpp PathGrammar.hpp PathCompletion.cpp PathCompletion.hpp
     DeviceBytes.cpp DeviceBytes.hpp WatchCoverage.cpp WatchCoverage.hpp EventLog.cpp EventLog.hpp WatchKey.hpp
-    WatchRows.cpp WatchRows.hpp WatchTraces.cpp WatchTraces.hpp TraceView.cpp TraceView.hpp ValueWords.hpp
+    WatchRows.cpp WatchRows.hpp WatchTraces.cpp WatchTraces.hpp TraceView.cpp TraceView.hpp TraceFrame.hpp TraceCurves.cpp TraceCurves.hpp ValueWords.hpp
     UndoStep.cpp UndoStep.hpp UndoHistory.cpp UndoHistory.hpp UndoScope.cpp UndoScope.hpp UndoRouter.cpp UndoRouter.hpp
     Motion.cpp Motion.hpp)
 target_compile_features(telemetry_ux_configurator PUBLIC cxx_std_17)
@@ -30,6 +30,9 @@ target_include_directories(telemetry_ux_configurator PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../..>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(telemetry_ux_configurator PUBLIC Qt6::Quick Qt6::QuickControls2)
+# Private: Qt Canvas Painter links Qt6::Widgets publicly, and QT_WIDGETS_LIB in a
+# consumer makes QtTest take its QGuiApplication for a QApplication.
+target_link_libraries(telemetry_ux_configurator PRIVATE Qt6::CanvasPainter)
 # Motion reads Windows' "Animation effects" (SystemParametersInfo).
 if(WIN32)
     target_link_libraries(telemetry_ux_configurator PRIVATE user32)
