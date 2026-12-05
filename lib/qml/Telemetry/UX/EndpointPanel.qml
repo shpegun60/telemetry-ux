@@ -1586,6 +1586,15 @@ Pane {
                                     function onModelReset() { fieldRoot.restart() }
                                 }
                                 Component.onCompleted: fieldRoot.restart()
+                                // Taken away by its Loader, the table loses its context at
+                                // once but is deleted later, and a row still being made
+                                // finishes into a layout of its own: on a stopped Batch run
+                                // a rebuild queued just before the table went then asked
+                                // the dead context for row 0 ("TableView: failed loading
+                                // index: 0", BA-6). Without a delegate that rebuild leaves
+                                // the table empty. The model stays: taking it away under a
+                                // row being made warns of its own.
+                                Component.onDestruction: delegate = null
                                 Timer {
                                     id: fieldRoot
                                     interval: 0
