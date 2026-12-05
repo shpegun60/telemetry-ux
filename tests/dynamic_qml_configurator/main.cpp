@@ -766,9 +766,19 @@ static void serviceResponseJourney()
 	CHECK(shaped);
 	CHECK(status() == QStringLiteral("Not called yet"));
 	CHECK(!visibleItem(panel, QStringLiteral("emptyResponseLabel")));
+	// Line 2 ends with the ID in both forms (NT-1): "group:entry" and the
+	// packed word on the wire.
+	const auto idWords = [&] {
+		const auto info = config.selectionInfo();
+		const auto text = info.value(QStringLiteral("idText")).toString();
+		const auto wire = info.value(QStringLiteral("idWire")).toString();
+		const bool shaped = QRegularExpression(QStringLiteral("^\\d+:\\d+$")).match(text).hasMatch() &&
+		                    QRegularExpression(QStringLiteral("^0x[0-9a-f]{8}$")).match(wire).hasMatch();
+		return shaped ? QStringLiteral(" \u00b7 ID %1 (%2)").arg(text, wire) : QStringLiteral(" \u00b7 no ID");
+	};
 	CHECK(control(panel, "endpointSelectionInfo")->property("text").toString() ==
 	      QStringLiteral("Service \u00b7 (dynamic_qml_fixture::ScaleRequest) -> dynamic_qml_fixture::ScaleResult "
-	                     "\u00b7 8-byte request"));
+	                     "\u00b7 8-byte request") + idWords());
 	CHECK(edit(config, "value", "0"));
 	CHECK(edit(config, "factor", "0"));
 	auto* call = control(panel, "callServiceButton");
@@ -810,7 +820,7 @@ static void serviceResponseJourney()
 	events();
 	CHECK(control(panel, "noArgumentsLabel")->property("text").toString() == QStringLiteral("No request values."));
 	CHECK(control(panel, "noResponseLabel")->property("text").toString() == QStringLiteral("No response values."));
-	CHECK(control(panel, "endpointSelectionInfo")->property("text").toString() == QStringLiteral("Service \u00b7 () -> ()"));
+	CHECK(control(panel, "endpointSelectionInfo")->property("text").toString() == QStringLiteral("Service \u00b7 () -> ()") + idWords());
 	CHECK(!visibleItem(panel, QStringLiteral("responseRow")) && !visibleItem(panel, QStringLiteral("valueRow")));
 	CHECK(status() == QStringLiteral("Not called yet"));
 	root.reset();
