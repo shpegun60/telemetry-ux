@@ -264,6 +264,11 @@ public:
 	Q_INVOKABLE bool moveBatch(int row, int delta);
 	// The item at row dragged to place to (BA-4c): one undo step.
 	Q_INVOKABLE bool moveBatchTo(int row, int to);
+	// A copy of the item at row right below it (BA-7): {status, message,
+	// serial}; status "ok", or a refusal's ("full", "busy", ...) with its words.
+	Q_INVOKABLE QVariantMap duplicateBatch(int row);
+	// Whether duplicateBatch(row) would be taken, and if not why, in words.
+	Q_INVOKABLE QVariantMap checkDuplicateBatch(int row) const;
 	Q_INVOKABLE bool clearBatch();
 	Q_INVOKABLE bool selectBatch(int row);
 	Q_INVOKABLE bool executeBatch();

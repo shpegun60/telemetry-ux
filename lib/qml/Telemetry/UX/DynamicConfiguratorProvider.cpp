@@ -3103,6 +3103,33 @@ bool DynamicConfiguratorProvider::moveBatchTo(int row, int to)
 	return p->batch.moveTo(row, to);
 }
 
+QVariantMap DynamicConfiguratorProvider::checkDuplicateBatch(int row) const
+{
+	const auto refusal = d->batch.duplicateRefusal(row);
+	if (refusal == DynamicBatch::Refusal::None)
+		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("message"), QString{}}};
+	return {{QStringLiteral("status"), refusalStatus(refusal)},
+	        {QStringLiteral("message"), refusalText(refusal, d->batch.count(), d->batch.itemLimit())}};
+}
+
+QVariantMap DynamicConfiguratorProvider::duplicateBatch(int row)
+{
+	auto p = d;
+	auto out = checkDuplicateBatch(row);
+	out[QStringLiteral("serial")] = 0;
+	if (out.value(QStringLiteral("status")).toString() != QLatin1String("ok"))
+		return out;
+	const auto* model = p->batch.model();
+	const auto name = model && row >= 0 && row < int(model->rows().size()) ? model->rows()[std::size_t(row)].name : QString{};
+	if (!p->batch.duplicate(row))
+		return {{QStringLiteral("status"), QStringLiteral("busy")},
+		        {QStringLiteral("message"), batchWords("The Batch is running. Add when its reply is in.")},
+		        {QStringLiteral("serial"), 0}};
+	out[QStringLiteral("message")] = batchWords("Duplicated %1 as item %L2").arg(name).arg(row + 2);
+	out[QStringLiteral("serial")] = p->batch.lastSerial();
+	return out;
+}
+
 bool DynamicConfiguratorProvider::clearBatch()
 {
 	auto p = d;

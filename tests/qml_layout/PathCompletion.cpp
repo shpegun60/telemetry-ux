@@ -917,6 +917,27 @@ ApplicationWindow {
 			CHECK(provider->clearBatch());
 		}
 
+		// ---- BA-7: Duplicate, from the row's menu and with Ctrl+D ----
+		{
+			CHECK(provider->addBatchPaths({QStringLiteral("device/Setpoint")}).value(QStringLiteral("added")).toInt() == 1);
+			settle();
+			auto* duplicateItem = batchPanel->findChild<QObject*>(QStringLiteral("batchMenuDuplicate"));
+			CHECK(duplicateItem && duplicateItem->property("text").toString() == QStringLiteral("Duplicate (Ctrl+D)"));
+			QVariant done;
+			CHECK(QMetaObject::invokeMethod(batchPanel, "duplicateItem", Q_RETURN_ARG(QVariant, done), Q_ARG(QVariant, 0)) &&
+			      done.toBool());
+			settle();
+			CHECK(provider->batchCount() == 2 &&
+			      provider->batchLines() == QStringList({QStringLiteral("device/Setpoint"), QStringLiteral("device/Setpoint")}));
+			SAME(notice->property("message").toString(), QStringLiteral("Duplicated device/Setpoint as item 2"));
+			list->forceActiveFocus();
+			QTest::keyClick(window, Qt::Key_D, Qt::ControlModifier);
+			settle();
+			CHECK(provider->batchCount() == 3 && list->property("currentIndex").toInt() == 2);
+			CHECK(history.undo() && provider->batchCount() == 2);
+			CHECK(provider->clearBatch());
+		}
+
 		// ---- DD-1: motion that explains, and none with reduced motion ----
 		{
 			auto* batchRow = need(batchPanel, QStringLiteral("batchAddRow"));

@@ -234,6 +234,8 @@ void boundedAdmissionAndHistory()
 	// The Batch holds 1,024 items at most, in transfers of 32.
 	CHECK(batch.add(std::vector<ux::BatchRow>(1024, row)) && batch.count() == 1024 && !batch.add(row) &&
 	      batch.refusal({&row, 1}) == ux::DynamicBatch::Refusal::Items && batch.transfers().size() == 32);
+	// A full Batch takes no copy either (BA-7).
+	CHECK(batch.duplicateRefusal(0) == ux::DynamicBatch::Refusal::Items && !batch.duplicate(0) && batch.count() == 1024);
 	CHECK(batch.clear());
 	for (unsigned i = 0; i < 32; ++i)
 		CHECK(batch.add(row));
@@ -738,6 +740,26 @@ void batchUndoKinds()
 		now += 10000;
 		CHECK(batch.moveTo(4, 1) && history.count() == dragSteps + 1 &&
 		      order() == QStringList({"device/B", "device/F", "device/C", "device/D", "device/E"}));
+		CHECK(history.undo() && order() == before);
+		// Duplicate (BA-7): a copy right below, a new uid, not run, current;
+		// one step that Undo takes away and Redo puts back in its place.
+		now += 10000;
+		CHECK(!batch.duplicate(-1) && !batch.duplicate(5));
+		CHECK(batch.duplicateRefusal(1) == ux::DynamicBatch::Refusal::None);
+		// count() holds the drag's undone step as well, which a new step drops.
+		CHECK(history.canRedo());
+		CHECK(batch.duplicate(1) && !history.canRedo() &&
+		      history.undoText() == QStringLiteral("Duplicate device/C in the Batch") &&
+		      batch.lastSerial() == history.undoSerial());
+		CHECK(order() == QStringList({"device/B", "device/C", "device/C", "device/D", "device/E", "device/F"}));
+		{
+			const auto& all = batch.model()->rows();
+			CHECK(all[2].uid != all[1].uid && all[2].operation == all[1].operation && all[2].request == all[1].request &&
+			      all[2].status == QStringLiteral("Draft") && !all[2].hasValue && all[2].sent.isNull());
+		}
+		CHECK(batch.selection() == 2);
+		CHECK(history.undo() && order() == before);
+		CHECK(history.redo() && order() == QStringList({"device/B", "device/C", "device/C", "device/D", "device/E", "device/F"}));
 		CHECK(history.undo() && order() == before);
 	}
 	CHECK(batch.clear() && history.undoText() == QStringLiteral("Clear the Batch") && batch.count() == 0);

@@ -551,6 +551,10 @@ Pane {
                                 // Ctrl+C the current item, Ctrl+Shift+C every item.
                                 panel.copyItems(event.modifiers & Qt.ShiftModifier ? -1 : items.currentIndex)
                                 event.accepted = true
+                            } else if (event.key === Qt.Key_D && (event.modifiers & Qt.ControlModifier)
+                                       && !(event.modifiers & (Qt.ShiftModifier | Qt.AltModifier))) {
+                                panel.duplicateItem(items.currentIndex)
+                                event.accepted = true
                             } else if ((event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) || event.key === Qt.Key_Menu) {
                                 if (items.currentIndex >= 0)
                                     panel.openRowMenu(items.currentIndex, items.currentItem)
@@ -1407,6 +1411,20 @@ Pane {
         provider.selectBatch(at + delta)
         return true
     }
+    // A copy of the item at row right below it, current (BA-7): add a Field,
+    // duplicate it and make the first a write - a write and its read-back.
+    function duplicateItem(row) {
+        if (row < 0 || typeof provider.duplicateBatch !== "function")
+            return false
+        const result = provider.duplicateBatch(row)
+        const ok = result.status === "ok"
+        tell(result.message || "", ok ? result.serial || 0 : 0, !ok)
+        if (ok) {
+            items.currentIndex = row + 1
+            provider.selectBatch(row + 1)
+        }
+        return ok
+    }
     // The row's menu, on the row it was opened for, which becomes the current one.
     function openRowMenu(row, at) {
         if (row < 0)
@@ -1433,6 +1451,14 @@ Pane {
             text: qsTr("Move down (Alt+Down)")
             enabled: rowMenu.idle && rowMenu.row >= 0 && rowMenu.row + 1 < panel.provider.batchCount
             onTriggered: panel.moveCurrent(1)
+        }
+        // A copy right below (BA-7); offered whenever the Batch can take one,
+        // and a refusal says why on the notice line.
+        MenuItem {
+            objectName: "batchMenuDuplicate"
+            text: qsTr("Duplicate (Ctrl+D)")
+            enabled: rowMenu.idle && rowMenu.row >= 0
+            onTriggered: panel.duplicateItem(rowMenu.row)
         }
         MenuSeparator {}
         // This item to the end, in transfers made afresh (BA-5): what a
