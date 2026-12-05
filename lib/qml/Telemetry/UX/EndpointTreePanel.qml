@@ -909,6 +909,27 @@ Pane {
         const walk = candidatesUnder(searchSource.index(-1, -1))
         return watchIndexes(walk.indexes, "the device", true, walk.limited)
     }
+    // An endpoint's ID, {idText: "1:0", idWire: "0x00010000"}, or null on a
+    // group and on the rows inside a Field (NT-1).
+    function idOf(index) {
+        if (!searchSource || typeof searchSource.endpoint !== "function" || !index || !index.valid)
+            return null
+        const info = searchSource.endpoint(index)
+        return info && typeof info.idText === "string" && info.idText.length > 0 ? info : null
+    }
+    // Both forms, for a client written by hand: "1:0 0x00010000".
+    function copyId(index) {
+        const info = idOf(index)
+        if (!info)
+            return false
+        const text = info.idText + " " + info.idWire
+        clipboardHelper.text = text
+        clipboardHelper.selectAll()
+        clipboardHelper.copy()
+        clipboardHelper.text = ""
+        say(qsTr("Copied the ID %1.").arg(text), "", 0)
+        return true
+    }
     function copyPath(index) {
         const path = rowPath(index)
         if (path.length === 0)
@@ -1668,6 +1689,12 @@ Pane {
             text: "Copy path\tCtrl+C"
             onTriggered: { const target = panel.menuTarget(); if (target) panel.copyPath(target) }
         }
+        MenuItem {
+            objectName: "endpointMenuCopyId"
+            text: qsTr("Copy ID")
+            enabled: endpointMenu.targetIsEndpoint && panel.idOf(panel.menuTarget()) !== null
+            onTriggered: { const target = panel.menuTarget(); if (target) panel.copyId(target) }
+        }
         // Folding, as Details' menu has it, with the keys beside.
         MenuSeparator {}
         MenuItem {
@@ -2112,6 +2139,8 @@ Pane {
                 rightClearance: panel.scrollInset
                 kind: typeof model.kind === "string" ? model.kind : ""
                 category: typeof model.category === "number" ? model.category : 0
+                idText: typeof model.idText === "string" ? model.idText : ""
+                idWire: typeof model.idWire === "string" ? model.idWire : ""
                 countParts: !isEndpoint && !previewChild ? panel.countParts(model) : []
                 countFull: !isEndpoint && !previewChild ? panel.countFull(model) : ""
                 indentStep: panel.indentStep

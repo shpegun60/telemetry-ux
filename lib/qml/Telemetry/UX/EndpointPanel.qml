@@ -140,10 +140,13 @@ Pane {
         ? qsTr("You are editing a draft. Apply writes it once, then reads the device again. Floating-point values show the exact encoded value below the input.")
         : qsTr("The type and structure come from the Descriptor. Read reads the Field; expanding its definition does not send requests.")
 
-    // Line 2: the selection in words, "Field · f32 · 4 bytes · read only".
+    // Line 2: the selection in words, "Field · f32 · 4 bytes · read only",
+    // and its ID in both forms, for a client written by hand (NT-1).
+    readonly property string idWords: typeof selectionInfo.idText === "string" && selectionInfo.idText.length > 0
+        ? qsTr("ID %1 (%2)").arg(selectionInfo.idText).arg(selectionInfo.idWire) : ""
     readonly property string selectionLine: {
         if (typeof selectionInfo.detail === "string" && selectionInfo.detail.length > 0)
-            return infoPrefix + selectionInfo.detail
+            return infoPrefix + [selectionInfo.detail, idWords].filter(part => part.length > 0).join(" · ")
         const parts = [selectedCategory === 2 ? qsTr("Command") : selectedCategory === 3 ? qsTr("Service") : qsTr("Field")]
         if (typeof selectionInfo.typeText === "string" && selectionInfo.typeText.length > 0)
             parts.push(selectionInfo.typeText)
@@ -152,6 +155,8 @@ Pane {
         if (selectedCategory === 1 && typeof selectionInfo.readable === "boolean" && typeof selectionInfo.writable === "boolean")
             parts.push(selectionInfo.readable && selectionInfo.writable ? qsTr("read and write")
                 : selectionInfo.readable ? qsTr("read only") : selectionInfo.writable ? qsTr("write only") : qsTr("no access"))
+        if (idWords.length > 0)
+            parts.push(idWords)
         return infoPrefix + parts.join(" · ")
     }
     // The status line: {text, failed, tip}, the state said once. A provider

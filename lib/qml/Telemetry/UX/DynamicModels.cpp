@@ -194,6 +194,18 @@ bool previewEligible(const Row& row)
 	       row.previewFieldBytes <= EndpointPreviews::fieldBytesLimit;
 }
 
+// An endpoint's ID (NT-1): "1:0", group and entry as the SDK packs them
+// (group << 16 | entry), and the packed form the wire carries, "0x00010000".
+QString idText(std::uint32_t id)
+{
+	return QStringLiteral("%1:%2").arg(id >> 16).arg(id & 0xffffu);
+}
+
+QString idWire(std::uint32_t id)
+{
+	return QStringLiteral("0x%1").arg(id, 8, 16, QLatin1Char('0'));
+}
+
 // The row in words, for its tooltip and a screen reader - never internal ids:
 // "Field · f32 · 4 bytes · read only", "Command · (bool) · 1-byte argument",
 // "Service · (f32, f32) -> f32 · 8-byte request".
@@ -1106,6 +1118,8 @@ QVariantMap EndpointModel::endpoint(const QModelIndex& index) const
 	                      : QString{};
 	return {
 	    {QStringLiteral("id"), row->endpointId},     {QStringLiteral("category"), row->category},
+	    {QStringLiteral("idText"), idText(row->endpointId)}, {QStringLiteral("idWire"), idWire(row->endpointId)},
+	    {QStringLiteral("fingerprint"), impl_->fingerprint},
 	    {QStringLiteral("readable"), row->readable}, {QStringLiteral("writable"), row->writable},
 	    {QStringLiteral("name"), row->name},         {QStringLiteral("path"), row->path},
 	    {QStringLiteral("typeId"), row->typeId},     {QStringLiteral("typeText"), row->type},
@@ -1352,6 +1366,10 @@ QVariant EndpointModel::data(const QModelIndex& index, int role) const
 			return row->typeName;
 		case TypeSpokenRole:
 			return row->typeSpoken;
+		case IdTextRole:
+			return row->endpoint ? idText(row->endpointId) : QString{};
+		case IdWireRole:
+			return row->endpoint ? idWire(row->endpointId) : QString{};
 		case PreviewReasonRole:
 			return impl_->expansionLimited(*row)
 			           ? tr("Tree preview expansion is limited to 4096 rows. Open Details to inspect this value.")
@@ -1381,7 +1399,7 @@ QHash<int, QByteArray> EndpointModel::roleNames() const
 	        {TypeNamesRole, "typeNames"},   {FieldCountRole, "fieldCount"},
 	        {CommandCountRole, "commandCount"}, {ServiceCountRole, "serviceCount"},
 	        {GroupCountRole, "groupCount"}, {TypeNameRole, "typeName"},
-	        {TypeSpokenRole, "typeSpoken"}};
+	        {TypeSpokenRole, "typeSpoken"}, {IdTextRole, "idText"}, {IdWireRole, "idWire"}};
 }
 
 QString EndpointModel::pathOf(const QModelIndex& index) const
