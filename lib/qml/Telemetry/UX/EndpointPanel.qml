@@ -460,18 +460,25 @@ Pane {
     Timer {
         id: rootFetch
         interval: 0
-        onTriggered: {
-            // Rows fetched under a root the table has not taken yet would be
-            // shown twice once it does.
-            if (typeof valueTree === "undefined" || !valueTree || panel.viewCaughtUp(valueTree))
-                panel.fetchRoot(panel.provider.values, panel.headed)
-            if (typeof responseTree === "undefined" || !responseTree || panel.viewCaughtUp(responseTree))
-                panel.fetchRoot(panel.provider.responses, true)
-            if (typeof valueTree !== "undefined" && valueTree && !panel.showMetadata)
-                panel.restoreFolds(valueTree)
-            if (typeof responseTree !== "undefined" && responseTree && responseSection.hasRows)
-                panel.restoreFolds(responseTree)
-        }
+        onTriggered: panel.settleTables()
+    }
+    // The root's rows fetched and the folds restored. A model reset asks for
+    // it on the next turn (its rows cannot be fetched while it resets); the
+    // end of a read does it at once, before a frame can draw the new root
+    // alone (DT-3: the first Read of a struct Field showed "Config" closed
+    // for a frame, in about one run of five).
+    function settleTables() {
+        rootFetch.stop()
+        // Rows fetched under a root the table has not taken yet would be
+        // shown twice once it does.
+        if (typeof valueTree === "undefined" || !valueTree || panel.viewCaughtUp(valueTree))
+            panel.fetchRoot(panel.provider.values, panel.headed)
+        if (typeof responseTree === "undefined" || !responseTree || panel.viewCaughtUp(responseTree))
+            panel.fetchRoot(panel.provider.responses, true)
+        if (typeof valueTree !== "undefined" && valueTree && !panel.showMetadata)
+            panel.restoreFolds(valueTree)
+        if (typeof responseTree !== "undefined" && responseTree && responseSection.hasRows)
+            panel.restoreFolds(responseTree)
     }
 
     // A section's heading row is its table's header: the section's name in
@@ -1899,7 +1906,7 @@ Pane {
         function onReadFinished(published) {
             ++panel.valueModelRevision
             if (published) {
-                rootFetch.restart()
+                panel.settleTables()
                 Qt.callLater(function() { if (valueTree) valueTree.forceLayout() })
             }
         }
