@@ -260,7 +260,7 @@ int main(int argc, char** argv)
 		settle(400);
 		CHECK(!named(content, "plotEmpty"));
 		const auto chips = all(content, "plotChipName");
-		CHECK(chips.size() == 2 && chips[0]->property("text").toString() == QStringLiteral("device.Voltage"));
+		CHECK(chips.size() == 2 && chips[0]->property("path").toString() == QStringLiteral("device.Voltage"));
 		const auto values = all(content, "plotChipValue");
 		CHECK(values.size() == 2 && values[0]->property("text").toString() == QStringLiteral("7.25") &&
 		      values[1]->property("text").toString() == QStringLiteral("true"));
@@ -745,6 +745,14 @@ int main(int argc, char** argv)
 			CHECK(traces.points(voltage) == 1 && !named(content, "plotChipPointsShow"));
 			CHECK(history.undoText() == QStringLiteral("Change the points of %1").arg(voltage));
 			traces.setPoints(voltage, 0);
+			// NT-1: the chip's menu copies the curve's path, as every window does.
+			QGuiApplication::clipboard()->clear();
+			QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
+			                  chipName->mapToScene(QPointF(chipName->width() / 2, chipName->height() / 2)).toPoint());
+			settle(300);
+			click(window, shown(content, "plotChipCopyPath"));
+			settle(200);
+			CHECK(QGuiApplication::clipboard()->text() == voltage && !named(content, "plotChipCopyPath"));
 			// The graph's menu (right-click): every curve's points.
 			const auto graph = view->property("plotArea").toRectF();
 			QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
@@ -1809,7 +1817,7 @@ int main(int argc, char** argv)
 			for (auto* chip : all(content, "plotChip")) {
 				auto* name = named(chip, "plotChipName");
 				auto* value = named(chip, "plotChipValue");
-				if (name && value && name->property("text").toString() == QStringLiteral("device.Voltage"))
+				if (name && value && name->property("path").toString() == QStringLiteral("device.Voltage"))
 					since = value->property("text").toString().startsWith(QStringLiteral("not read since "));
 			}
 			CHECK(since);
@@ -2299,7 +2307,7 @@ int main(int argc, char** argv)
 			// (which moved the reference) is undone.
 			const auto voltsChip = [&] {
 				for (auto* name : all(content, "plotChipName"))
-					if (name->property("text").toString() == volts)
+					if (name->property("path").toString() == volts)
 						return name;
 				throw std::runtime_error("no chip for rig.Voltage");
 			};
@@ -2665,7 +2673,7 @@ int main(int argc, char** argv)
 			CHECK(atRight.isValid() && speed && atRight.toDouble() != speed->back().value);
 			bool edge = false;
 			for (auto* chip : all(content, "plotChip"))
-				if (auto* name = named(chip, "plotChipName"); name && name->property("text").toString() == QStringLiteral("run.Speed"))
+				if (auto* name = named(chip, "plotChipName"); name && name->property("path").toString() == QStringLiteral("run.Speed"))
 					edge = named(chip, "plotChipValue")->property("text").toString() ==
 					       QString::number(atRight.toDouble(), 'g', 6).replace(QLatin1Char('-'), QChar(0x2212));
 			CHECK(edge);
@@ -3024,6 +3032,21 @@ int main(int argc, char** argv)
 			      warning.endsWith(QStringLiteral(" are no longer kept; measured from there.")));
 		}
 
+		// NT-1: lanes that read alike take the step above them - twins in
+		// nested groups read "channel1/Ready" and "channel2/Ready", not
+		// "Ready" twice; a lane alone keeps its leaf.
+		{
+			const auto one = QStringLiteral("adc/channel1/Ready"), two = QStringLiteral("adc/channel2/Ready"),
+			           alone = QStringLiteral("adc/Mode");
+			traces.setPaths(8, {{11, one}, {12, two}, {13, alone}}, {{one, true}, {two, true}, {alone, true}});
+			traces.append(frame(ux::WatchTraces::nowNs() + 661'000'000'000,
+			                    {{11, 0, bits(S::Boolean, 1, 1)}, {12, 0, bits(S::Boolean, 1, 0)}, {13, 0, bits(S::U8, 1, 2)}}));
+			CHECK(traces.plot(one).isEmpty() && traces.plot(two).isEmpty() && traces.plot(alone).isEmpty());
+			settle(400);
+			CHECK(shown(content, "plotView")->property("laneLabels").toStringList() ==
+			      QStringList({QStringLiteral("channel1/Ready"), QStringLiteral("channel2/Ready"), QStringLiteral("Mode")}));
+		}
+
 		// At most 65,536 readings, and ten minutes, a value.
 		traces.setPaths(3, {{5, QStringLiteral("device.Fast")}, {6, QStringLiteral("device.Slow")}});
 		const qint64 start = ux::WatchTraces::nowNs();
@@ -3032,7 +3055,7 @@ int main(int argc, char** argv)
 		CHECK(traces.count(QStringLiteral("device.Fast")) == int(ux::WatchTraces::keptReadings));
 		std::size_t sum = 0;
 		for (const auto& path : {"device.Voltage", "device.Ready", "device.Config.Gain", "device.Mode", "device.Name", "device.Label",
-		                         "device.Fast"})
+		                         "device.Fast", "adc/channel1/Ready", "adc/channel2/Ready", "adc/Mode"})
 			sum += std::size_t(traces.count(QString::fromLatin1(path)));
 		CHECK(traces.total() == sum);
 		for (int i = 0; i < 700; ++i)

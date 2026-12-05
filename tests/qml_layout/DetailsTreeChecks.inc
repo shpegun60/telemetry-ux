@@ -135,6 +135,10 @@
 		// 6. Indent guides: a row at depth d draws d of them; the current branch's is outline.
 		rig.select(0);
 		rig.key(Qt::Key_Asterisk);
+		// NT-1: a screen reader hears what holds a cell - an element is in
+		// its array, a member in its struct or element.
+		CHECK(str(rig.row(rig.rowOfPath(QStringLiteral("Calib.Taps[3]"))), "desc").contains(QStringLiteral("in Calib.Taps")) &&
+		      str(rig.row(rig.rowOfPath(QStringLiteral("Calib.Phase[1].Offset"))), "desc").contains(QStringLiteral("in Calib.Phase[1]")));
 		{
 			const auto head = rig.row(0);
 			CHECK(head.value("guides").toList().isEmpty());
@@ -272,14 +276,27 @@
 		rig.call("select", rig.rowOf(QStringLiteral("Calib")));
 		rig.key(Qt::Key_Asterisk);
 		CHECK(rig.call("rowCount").toInt() == 25 && rig.call("rowCount").toInt() <= 2000);
-		// The row menu: Shift+F10 with its three entries; Collapse all restores the defaults.
+		// The row menu: Shift+F10 with Copy path, a separator and the three
+		// fold entries; Collapse all restores the defaults.
 		rig.key(Qt::Key_F10, Qt::ShiftModifier);
 		{
 			const auto menu = rig.call("menuInfo").toMap();
-			CHECK(menu.value("visible").toBool() && menu.value("count").toInt() == 3);
+			CHECK(menu.value("visible").toBool() && menu.value("count").toInt() == 5);
 		}
 		QTest::keyClick(window, Qt::Key_Escape);
 		settle();
+		// NT-1: a value row's whole path in the one grammar, from the menu and
+		// from Alt+Shift+C, as every window copies one.
+		QGuiApplication::clipboard()->clear();
+		rig.key(Qt::Key_F10, Qt::ShiftModifier);
+		rig.call("menuTrigger", QStringLiteral("treeMenuCopyPath"));
+		settle();
+		CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("device.Config.Calib"));
+		QTest::keyClick(window, Qt::Key_Escape);
+		settle();
+		QGuiApplication::clipboard()->clear();
+		rig.key(Qt::Key_C, Qt::AltModifier | Qt::ShiftModifier);
+		CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("device.Config.Calib"));
 		rig.call("menuTrigger", QStringLiteral("treeMenuCollapseAll"));
 		CHECK(rig.call("rowCount").toInt() == 5 && rig.row(0).value("expanded").toBool());
 

@@ -850,6 +850,53 @@ int main(int argc, char** argv)
 		CHECK(copied(voltage) == QStringLiteral("measure/Voltage"));
 		CHECK(copied(t.at(QStringLiteral("device/Config/Gain"))) == QStringLiteral("device/Config.Gain"));
 		CHECK(copied(control) == QStringLiteral("control"));
+		// NT-1: an endpoint's ID in both forms, "1:0 0x00010000" (group <<
+		// 16 | entry, as the SDK packs it); none on a group or a member.
+		const auto idOf = [&](const QModelIndex& index) {
+			QVariant info;
+			CHECK(QMetaObject::invokeMethod(t.panel, "idOf", Q_RETURN_ARG(QVariant, info), Q_ARG(QVariant, QVariant::fromValue(index))));
+			const auto map = info.toMap();
+			return map.isEmpty() ? QString() : map.value(QStringLiteral("idText")).toString() + QLatin1Char(' ') +
+			                                       map.value(QStringLiteral("idWire")).toString();
+		};
+		{
+			const auto shownId = idOf(voltage);
+			const auto forms = shownId.split(QLatin1Char(' '));
+			const auto parts = forms.value(0).split(QLatin1Char(':'));
+			CHECK(forms.size() == 2 && parts.size() == 2 && forms[1].size() == 10 && forms[1].startsWith(QStringLiteral("0x")));
+			CHECK(forms.value(1).mid(2).toUInt(nullptr, 16) == ((parts.value(0).toUInt() << 16) | parts.value(1).toUInt()));
+			CHECK(voltage.data(ux::EndpointModel::IdTextRole).toString() == forms.value(0) &&
+			      voltage.data(ux::EndpointModel::IdWireRole).toString() == forms.value(1));
+			CHECK(idOf(control).isEmpty() && idOf(t.at(QStringLiteral("device/Config/Gain"))).isEmpty());
+			auto* copyId = menu->findChild<QObject*>(QStringLiteral("endpointMenuCopyId"));
+			CHECK(copyId && copyId->property("text").toString() == QStringLiteral("Copy ID"));
+			QGuiApplication::clipboard()->clear();
+			QVariant done;
+			CHECK(QMetaObject::invokeMethod(t.panel, "copyId", Q_RETURN_ARG(QVariant, done), Q_ARG(QVariant, QVariant::fromValue(voltage))));
+			CHECK(done.toBool() && QGuiApplication::clipboard()->text() == shownId);
+		}
+		// NT-1: Copy as code, in the forms the SDK accepts: a Field reads, a
+		// Command is called, a member reads its Field; a group has none.
+		{
+			const auto code = [&](const QModelIndex& index, const char* form) {
+				QVariant text;
+				CHECK(QMetaObject::invokeMethod(t.panel, "codeFor", Q_RETURN_ARG(QVariant, text), Q_ARG(QVariant, QVariant::fromValue(index)),
+				                                Q_ARG(QVariant, QString::fromLatin1(form))));
+				return text.toString();
+			};
+			const auto command = t.at(QStringLiteral("control/SetEnabled"));
+			const auto gain = t.at(QStringLiteral("device/Config/Gain"));
+			CHECK(code(voltage, "device") == QStringLiteral("telemetry::read<model, \"measure/Voltage\">()"));
+			CHECK(code(voltage, "static") == QStringLiteral("device.read<\"measure/Voltage\">(cb)"));
+			CHECK(code(voltage, "typescript") == QStringLiteral("await device.read('measure/Voltage')"));
+			CHECK(code(voltage, "dynamic") == QStringLiteral("client.endpoint(\"measure/Voltage\").handle.read(cb)"));
+			CHECK(code(command, "device") == QStringLiteral("telemetry::call<model, \"control/SetEnabled\">()"));
+			CHECK(code(command, "dynamic") == QStringLiteral("client.endpoint(\"control/SetEnabled\").handle.call(request, cb)"));
+			CHECK(code(gain, "typescript") == QStringLiteral("await device.read('device/Config.Gain')"));
+			CHECK(code(control, "device").isEmpty());
+			CHECK(menu->findChild<QObject*>(QStringLiteral("endpointMenuCopyCode")) &&
+			      menu->findChild<QObject*>(QStringLiteral("endpointMenuCode_device")));
+		}
 		// Collapse all: every branch folded, the four groups alone.
 		t.makeCurrent(voltage);
 		t.view->forceActiveFocus();

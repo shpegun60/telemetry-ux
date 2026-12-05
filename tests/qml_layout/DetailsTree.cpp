@@ -4,6 +4,7 @@
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QRegularExpression>
+#include <QtGui/QClipboard>
 #include <QtGui/QColor>
 #include <QtGui/QFont>
 #include <QtGui/QGuiApplication>

@@ -107,7 +107,11 @@ FocusScope {
     // Up from the field: back to the rows.
     signal leaveUp()
     property bool editing: false
-    activeFocusOnTab: !editing
+    // While editing the field is the Tab stop, not the row. The row stays one
+    // until the field has the keys: Qt refuses (and warns) to drop the flag
+    // from the item that has the active focus, as the row does when Tab
+    // reaches it and begin() starts the edit.
+    activeFocusOnTab: !editing || (activeFocus && !field.activeFocus)
     onActiveFocusChanged: if (activeFocus && !editing) begin()
     readonly property alias text: field.text
     readonly property alias completion: completion

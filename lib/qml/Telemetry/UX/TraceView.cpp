@@ -1,9 +1,9 @@
 // The live Plot's drawing: plotted values over time of day (LP-1). MIT.
 #include "TraceView.hpp"
 #include "TraceCurves.hpp"
-#include "PathGrammar.hpp"
 #include "WatchTraces.hpp"
 #include <QtCore/QDateTime>
+#include <QtCore/QHash>
 #include <QtCore/QSaveFile>
 #include <QtCore/QUrl>
 #include <QtCore/QLocale>
@@ -28,12 +28,51 @@
 
 namespace telemetry::ux {
 namespace {
-// A lane's name: its path's last step after a "/" or a ".", an element with
-// its array's name ("Samples[3]").
-QString lastStep(const QString& path)
+// Each lane's name (NT-1): its path's last step after a "/" or a ".", an
+// element with its array's name ("Samples[3]"), and as many steps above it as
+// tell it from the other lanes - "channel1/Gain" beside "channel2/Gain"; the
+// nearest parent tells twins apart, as PathLabel keeps it longest.
+QHash<QString, QString> laneNames(const QStringList& paths)
 {
-	return path.mid(std::max(path_grammar::lastSeparator(path, QLatin1Char('/')),
-	                         path_grammar::lastSeparator(path, QLatin1Char('.'))) + 1);
+	// Where each step starts: the path's start, and after an unescaped "/" or ".".
+	QHash<QString, QVector<qsizetype>> starts;
+	QHash<QString, qsizetype> taken;
+	for (const auto& path : paths) {
+		QVector<qsizetype> at{0};
+		for (qsizetype i = 0; i < path.size(); ++i) {
+			if (path[i] == QLatin1Char('\\'))
+				++i;
+			else if (path[i] == QLatin1Char('/') || path[i] == QLatin1Char('.'))
+				at.push_back(i + 1);
+		}
+		starts.insert(path, at);
+		taken.insert(path, 1);
+	}
+	const auto name = [&](const QString& path) {
+		const auto& at = starts[path];
+		return path.mid(at[std::max<qsizetype>(0, at.size() - taken[path])]);
+	};
+	// Lanes that read alike each take one step more, until none do or no
+	// step is left.
+	for (bool grew = true; grew;) {
+		grew = false;
+		QHash<QString, QStringList> alike;
+		for (const auto& path : paths)
+			alike[name(path)] << path;
+		for (auto group = alike.cbegin(); group != alike.cend(); ++group) {
+			if (group.value().size() < 2)
+				continue;
+			for (const auto& path : group.value())
+				if (taken[path] < starts[path].size()) {
+					++taken[path];
+					grew = true;
+				}
+		}
+	}
+	QHash<QString, QString> names;
+	for (const auto& path : paths)
+		names.insert(path, name(path));
+	return names;
 }
 constexpr qint64 msNs = 1'000'000;
 constexpr qint64 dayMs = 86'400'000;
@@ -2590,16 +2629,30 @@ void TraceView::compose()
 	painter->setFont(font_);
 	painter->save();
 	painter->setClipRect(area);
+	QStringList named;
+	for (const auto& lane : numberLanes)
+		named << lane.path;
+	for (int lane = 0; lane < lanes.size(); ++lane)
+		named << lanes[lane];
+	const auto laneName = laneNames(named);
+	// A lane's name in text ink beside a short line in its curve's colour:
+	// the swatch carries identity, the words stay readable on any hue (NT-1).
+	const qreal swatch = std::round(metrics.averageCharWidth() * 1.5);
 	for (auto& lane : numberLanes) {
-		const auto leaf = lastStep(lane.path);
-		const qreal w = std::min(metrics.horizontalAdvance(leaf) + pad * 2, area.width() / 2);
+		const auto leaf = laneName.value(lane.path);
+		const qreal w = std::min(swatch + pad + metrics.horizontalAdvance(leaf) + pad * 2, area.width() / 2);
 		lane.nameRect = QRectF(area.left() + 2, lane.rect.top() + 2, w, metrics.height());
 		QColor fill = chipColor_;
 		fill.setAlphaF(0.85);
 		painter->fillRect(lane.nameRect, fill);
-		painter->setPen(curveColor(lane.path));
-		painter->drawText(lane.nameRect.adjusted(pad, 0, -pad, 0), Qt::AlignLeft | Qt::AlignVCenter,
-		                  metrics.elidedText(leaf, Qt::ElideMiddle, w - pad * 2));
+		const qreal mid = std::round(lane.nameRect.center().y());
+		QPen mark(curveColor(lane.path), 2);
+		mark.setCapStyle(Qt::FlatCap);
+		painter->setPen(mark);
+		painter->drawLine(QPointF(lane.nameRect.left() + pad, mid), QPointF(lane.nameRect.left() + pad + swatch, mid));
+		painter->setPen(laneTextColor_);
+		painter->drawText(lane.nameRect.adjusted(pad + swatch + pad, 0, -pad, 0), Qt::AlignLeft | Qt::AlignVCenter,
+		                  metrics.elidedText(leaf, Qt::ElideMiddle, std::max<qreal>(0, w - swatch - pad * 3)));
 	}
 	QStringList laneLabels, laneStates;
 	const qreal inset = std::max<qreal>(2, std::round(laneH * 0.15));
@@ -2610,8 +2663,8 @@ void TraceView::compose()
 		separator.setCosmetic(true);
 		painter->setPen(separator);
 		painter->drawLine(QPointF(row.left(), std::round(row.top()) + 0.5), QPointF(row.right(), std::round(row.top()) + 0.5));
-		// Its leaf name in the value labels' column.
-		const auto leaf = lastStep(path);
+		// Its name in the value labels' column.
+		const auto leaf = laneName.value(path);
 		laneLabels << leaf;
 		painter->save();
 		painter->setClipping(false);

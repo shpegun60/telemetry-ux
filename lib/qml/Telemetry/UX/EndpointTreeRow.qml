@@ -68,6 +68,11 @@ TreeViewDelegate {
     // The row's path for its tooltip's first line ("device/Config"), and an
     // enum's names for its last.
     property string pathText: ""
+    // An endpoint's ID (NT-1): "1:0" and the wire's "0x00010000"; empty on
+    // groups and on the rows inside a Field.
+    property string idText: ""
+    property string idWire: ""
+    readonly property string idLine: idText.length > 0 ? qsTr("ID %1 · %2 on the wire").arg(idText).arg(idWire) : ""
     property string typeNames: ""
     // A find in progress: where the text matched this row, {in: "name" or
     // "type", start, length}, or empty. The run is marked: info, underlined.
@@ -143,8 +148,7 @@ TreeViewDelegate {
     }
     // The kind the row shows: its model's, or worked out for a model without
     // one (the designer's rule for third-party trees).
-    readonly property string shownKind: kind === "category" ? "group"
-        : kind.length > 0 ? kind
+    readonly property string shownKind: kind.length > 0 ? kind
         : !isEndpoint && !previewChild ? "group"
         : category === 2 ? "command"
         : category === 3 ? "service"
@@ -206,7 +210,7 @@ TreeViewDelegate {
         .filter(function(part) { return part.length > 0 }).join("\n")
     // The name's tooltip (family A10): the path, then the row in words, an
     // enum's names, and what its value says.
-    readonly property string toolTipText: [pathText.length > 0 ? pathText : name, hint, typeNames, shownValue, stateText, previewReason]
+    readonly property string toolTipText: [pathText.length > 0 ? pathText : name, hint, idLine, typeNames, shownValue, stateText, previewReason]
         .filter(function(part) { return part.length > 0 }).join("\n")
     readonly property color secondaryColor: highlighted ? palette.highlightedText
         : failed ? Theme.warning : Theme.textSecondary

@@ -546,6 +546,10 @@ Pane {
                             if (event.key === Qt.Key_Insert && batchAdd.visible) {
                                 batchAdd.begin()
                                 event.accepted = true
+                            } else if (event.key === Qt.Key_C && event.modifiers === (Qt.AltModifier | Qt.ShiftModifier)) {
+                                // The item's path alone, as the Watchlist's Alt+Shift+C (NT-1).
+                                panel.copyPath(items.currentIndex)
+                                event.accepted = true
                             } else if (event.matches(StandardKey.Copy) || (event.key === Qt.Key_C
                                        && (event.modifiers & Qt.ControlModifier) && (event.modifiers & Qt.ShiftModifier))) {
                                 // Ctrl+C the current item, Ctrl+Shift+C every item.
@@ -1425,6 +1429,14 @@ Pane {
         }
         return ok
     }
+    // The item's path, as every window copies one (NT-1).
+    function copyPath(row) {
+        const shown = row >= 0 ? items.itemAtIndex(row) : null
+        if (!shown || typeof shown.name !== "string" || shown.name.length === 0)
+            return false
+        Clipboard.setText(shown.name)
+        return true
+    }
     // The row's menu, on the row it was opened for, which becomes the current one.
     function openRowMenu(row, at) {
         if (row < 0)
@@ -1492,6 +1504,12 @@ Pane {
             text: qsTr("Copy (Ctrl+C)")
             enabled: rowMenu.row >= 0
             onTriggered: panel.copyItems(rowMenu.row)
+        }
+        MenuItem {
+            objectName: "batchMenuCopyPath"
+            text: qsTr("Copy path (Alt+Shift+C)")
+            enabled: rowMenu.row >= 0
+            onTriggered: panel.copyPath(rowMenu.row)
         }
         MenuItem {
             objectName: "batchMenuCopyAll"

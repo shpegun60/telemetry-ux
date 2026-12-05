@@ -909,6 +909,67 @@ Pane {
         const walk = candidatesUnder(searchSource.index(-1, -1))
         return watchIndexes(walk.indexes, "the device", true, walk.limited)
     }
+    // An endpoint's ID, {idText: "1:0", idWire: "0x00010000"}, or null on a
+    // group and on the rows inside a Field (NT-1).
+    function idOf(index) {
+        if (!searchSource || typeof searchSource.endpoint !== "function" || !index || !index.valid)
+            return null
+        const info = searchSource.endpoint(index)
+        return info && typeof info.idText === "string" && info.idText.length > 0 ? info : null
+    }
+    // The row as code (NT-1), in the forms the SDK accepts for its path
+    // (doc/user/API-CHEATSHEET.md): "device" (the firmware's own model),
+    // "static" (the generated C++ client), "typescript" (the generated
+    // TypeScript client) or "dynamic" (the Dynamic C++ client). A Field
+    // reads (a write-only one writes), a Command or a Service is called; a
+    // row inside a Field reads its Field and returns the part. "" on a group.
+    function codeFor(index, form) {
+        if (!index || !index.valid)
+            return ""
+        const path = rowPath(index)
+        if (path.length === 0 || isGroup(index))
+            return ""
+        const info = searchSource && typeof searchSource.endpoint === "function" ? searchSource.endpoint(index) : ({})
+        const endpoint = info && typeof info.category === "number"
+        const category = endpoint ? info.category : 1
+        const op = category !== 1 ? "call" : endpoint && info.readable === false && info.writable === true ? "write" : "read"
+        const quoted = "\"" + path.replace(/\\/g, "\\\\").replace(/"/g, "\\\"") + "\""
+        const single = "'" + path.replace(/\\/g, "\\\\").replace(/'/g, "\\'") + "'"
+        if (form === "device")
+            return "telemetry::" + op + "<model, " + quoted + ">(" + (op === "write" ? "value" : "") + ")"
+        if (form === "static")
+            return "device." + op + "<" + quoted + ">(" + (op === "write" ? "value, cb" : op === "read" ? "cb" : "") + ")"
+        if (form === "typescript")
+            return "await device." + op + "(" + single + (op === "write" ? ", value" : "") + ")"
+        if (form === "dynamic")
+            return "client.endpoint(" + quoted + ").handle." + op + "("
+                   + (op === "write" ? "payload, cb" : op === "call" ? "request, cb" : "cb") + ")"
+        return ""
+    }
+    function copyCode(index, form) {
+        const code = codeFor(index, form)
+        if (code.length === 0)
+            return false
+        clipboardHelper.text = code
+        clipboardHelper.selectAll()
+        clipboardHelper.copy()
+        clipboardHelper.text = ""
+        say(qsTr("Copied %1.").arg(code), "", 0)
+        return true
+    }
+    // Both forms, for a client written by hand: "1:0 0x00010000".
+    function copyId(index) {
+        const info = idOf(index)
+        if (!info)
+            return false
+        const text = info.idText + " " + info.idWire
+        clipboardHelper.text = text
+        clipboardHelper.selectAll()
+        clipboardHelper.copy()
+        clipboardHelper.text = ""
+        say(qsTr("Copied the ID %1.").arg(text), "", 0)
+        return true
+    }
     function copyPath(index) {
         const path = rowPath(index)
         if (path.length === 0)
@@ -1056,7 +1117,7 @@ Pane {
             if (endpointTree.depth(r) <= base)
                 break
             const inner = kindAt(r)
-            if ((inner === "category" || inner === "group") && !endpointTree.isExpanded(r) && hasChildrenAt(r))
+            if (inner === "group" && !endpointTree.isExpanded(r) && hasChildrenAt(r))
                 endpointTree.expand(r)
         }
         endpointTree.forceLayout()
@@ -1144,7 +1205,7 @@ Pane {
         // opens Details.
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && plain) {
             const kind = kindAt(row)
-            if ((kind === "category" || kind === "group") && branch)
+            if (kind === "group" && branch)
                 endpointTree.toggleExpanded(row)
             else
                 requestSelection(source)
@@ -1321,7 +1382,7 @@ Pane {
             return false
         setCurrentRow(row)
         const kind = kindAt(row)
-        if (kind !== "category" && kind !== "group")
+        if (kind !== "group")
             requestSelection(sourceOf(shown))
         return true
     }
@@ -1668,6 +1729,42 @@ Pane {
             text: "Copy path\tCtrl+C"
             onTriggered: { const target = panel.menuTarget(); if (target) panel.copyPath(target) }
         }
+        Menu {
+            id: copyCodeMenu
+            objectName: "endpointMenuCopyCode"
+            title: qsTr("Copy as code")
+            enabled: endpointMenu.target !== undefined && !endpointMenu.targetIsGroup
+            MenuItem {
+                objectName: "endpointMenuCode_device"
+                text: qsTr("Device (C++)")
+                enabled: panel.codeFor(panel.menuTarget(), "device").length > 0
+                onTriggered: { const target = panel.menuTarget(); if (target) panel.copyCode(target, "device") }
+            }
+            MenuItem {
+                objectName: "endpointMenuCode_static"
+                text: qsTr("Static client (C++)")
+                enabled: panel.codeFor(panel.menuTarget(), "static").length > 0
+                onTriggered: { const target = panel.menuTarget(); if (target) panel.copyCode(target, "static") }
+            }
+            MenuItem {
+                objectName: "endpointMenuCode_typescript"
+                text: qsTr("Static client (TypeScript)")
+                enabled: panel.codeFor(panel.menuTarget(), "typescript").length > 0
+                onTriggered: { const target = panel.menuTarget(); if (target) panel.copyCode(target, "typescript") }
+            }
+            MenuItem {
+                objectName: "endpointMenuCode_dynamic"
+                text: qsTr("Dynamic client (C++)")
+                enabled: panel.codeFor(panel.menuTarget(), "dynamic").length > 0
+                onTriggered: { const target = panel.menuTarget(); if (target) panel.copyCode(target, "dynamic") }
+            }
+        }
+        MenuItem {
+            objectName: "endpointMenuCopyId"
+            text: qsTr("Copy ID")
+            enabled: endpointMenu.targetIsEndpoint && panel.idOf(panel.menuTarget()) !== null
+            onTriggered: { const target = panel.menuTarget(); if (target) panel.copyId(target) }
+        }
         // Folding, as Details' menu has it, with the keys beside.
         MenuSeparator {}
         MenuItem {
@@ -1763,6 +1860,7 @@ Pane {
             TextField {
                 id: searchInput
                 objectName: "endpointSearch"
+                Accessible.name: qsTr("Find in the device tree")
                 Layout.fillWidth: true
                 placeholderText: qsTr("Find by name, path or type (Ctrl+F)")
                 maximumLength: 256
@@ -1994,6 +2092,7 @@ Pane {
                 function onRowHeightChanged() { Qt.callLater(function() { if (endpointTree) endpointTree.forceLayout() }) }
             }
             objectName: "endpointTree"
+            Accessible.name: qsTr("Device tree")
             // A mouse drag takes a row to the Watchlist, the Plot or the Batch
             // (LP-1g3); the wheel and the scroll bar scroll.
             acceptedButtons: Qt.NoButton
@@ -2025,6 +2124,10 @@ Pane {
             // selection. Only an explicit click/Enter asks the provider.
             activeFocusOnTab: true
             selectionModel: ItemSelectionModel { model: endpointTree.model }
+            // Tab leaves the view and the arrows move within it, as in any
+            // grid; TableView itself would step through every cell first (S4-E).
+            Keys.onTabPressed: endpointTree.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+            Keys.onBacktabPressed: endpointTree.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
             Connections {
                 target: endpointTree.selectionModel
                 function onCurrentChanged() {
@@ -2106,6 +2209,8 @@ Pane {
                 rightClearance: panel.scrollInset
                 kind: typeof model.kind === "string" ? model.kind : ""
                 category: typeof model.category === "number" ? model.category : 0
+                idText: typeof model.idText === "string" ? model.idText : ""
+                idWire: typeof model.idWire === "string" ? model.idWire : ""
                 countParts: !isEndpoint && !previewChild ? panel.countParts(model) : []
                 countFull: !isEndpoint && !previewChild ? panel.countFull(model) : ""
                 indentStep: panel.indentStep

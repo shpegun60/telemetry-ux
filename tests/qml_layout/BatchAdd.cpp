@@ -316,9 +316,12 @@ int main(int argc, char** argv)
 			// Shift+F10: the row's menu - move, Read | Write, remove.
 			key(window, Qt::Key_F10, Qt::ShiftModifier);
 			auto* menu = window->findChild<QObject*>(QStringLiteral("batchRowMenu"));
-			// Thirteen with "Execute from here" and its rule (BA-5) and Duplicate
-			// (BA-7); a host's list without executeBatchFrom has it off.
-			CHECK(menu && menu->property("visible").toBool() && menu->property("count").toInt() == 13);
+			// Fourteen with "Execute from here" and its rule (BA-5), Duplicate
+			// (BA-7) and Copy path (NT-1); a host's list without
+			// executeBatchFrom has it off.
+			CHECK(menu && menu->property("visible").toBool() && menu->property("count").toInt() == 14);
+			auto* copyPath = window->findChild<QObject*>(QStringLiteral("batchMenuCopyPath"));
+			CHECK(copyPath && copyPath->property("enabled").toBool());
 			auto* executeFrom = window->findChild<QObject*>(QStringLiteral("batchMenuExecuteFrom"));
 			CHECK(executeFrom && !executeFrom->property("enabled").toBool());
 			auto* duplicate = window->findChild<QObject*>(QStringLiteral("batchMenuDuplicate"));

@@ -556,6 +556,10 @@ FocusScope {
             activeFocusOnTab: true
             focus: true
             selectionModel: ItemSelectionModel { model: tree.model }
+            // Tab leaves the view and the arrows move within it, as in any
+            // grid; TableView itself would step through every cell first (S4-E).
+            Keys.onTabPressed: tree.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+            Keys.onBacktabPressed: tree.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
             columnWidthProvider: function() { return Math.max(1, tree.width) }
             onWidthChanged: Qt.callLater(function() { if (tree) tree.forceLayout() })
             Keys.onPressed: function(event) {

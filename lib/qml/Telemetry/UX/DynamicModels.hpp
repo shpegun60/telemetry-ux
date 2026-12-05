@@ -221,7 +221,13 @@ public:
 		// The row's type as a screen reader says it, own name first:
 		// "struct Config in adc, 3 members"; empty on groups, Commands and
 		// Services.
-		TypeSpokenRole
+		TypeSpokenRole,
+		// An endpoint's ID (NT-1), for someone who writes a client by hand:
+		// "1:0" (group:entry) and the packed form the wire carries,
+		// "0x00010000"; empty on groups and on the rows inside a Field. IDs
+		// change with the model; the descriptor's fingerprint says which.
+		IdTextRole,
+		IdWireRole
 	};
 	Q_ENUM(Role)
 

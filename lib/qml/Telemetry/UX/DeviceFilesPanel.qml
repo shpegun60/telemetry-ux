@@ -538,6 +538,10 @@ Pane {
             model: panel.files
             activeFocusOnTab: true
             selectionModel: ItemSelectionModel { model: fileTree.model }
+            // Tab leaves the view and the arrows move within it, as in any
+            // grid; TableView itself would step through every cell first (S4-E).
+            Keys.onTabPressed: fileTree.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+            Keys.onBacktabPressed: fileTree.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
             // The selection is the model's (the panel's gestures): the view's
             // own would take Ctrl+click for itself. It keeps only the current row.
             selectionBehavior: TableView.SelectionDisabled

@@ -140,10 +140,13 @@ Pane {
         ? qsTr("You are editing a draft. Apply writes it once, then reads the device again. Floating-point values show the exact encoded value below the input.")
         : qsTr("The type and structure come from the Descriptor. Read reads the Field; expanding its definition does not send requests.")
 
-    // Line 2: the selection in words, "Field · f32 · 4 bytes · read only".
+    // Line 2: the selection in words, "Field · f32 · 4 bytes · read only",
+    // and its ID in both forms, for a client written by hand (NT-1).
+    readonly property string idWords: typeof selectionInfo.idText === "string" && selectionInfo.idText.length > 0
+        ? qsTr("ID %1 (%2)").arg(selectionInfo.idText).arg(selectionInfo.idWire) : ""
     readonly property string selectionLine: {
         if (typeof selectionInfo.detail === "string" && selectionInfo.detail.length > 0)
-            return infoPrefix + selectionInfo.detail
+            return infoPrefix + [selectionInfo.detail, idWords].filter(part => part.length > 0).join(" · ")
         const parts = [selectedCategory === 2 ? qsTr("Command") : selectedCategory === 3 ? qsTr("Service") : qsTr("Field")]
         if (typeof selectionInfo.typeText === "string" && selectionInfo.typeText.length > 0)
             parts.push(selectionInfo.typeText)
@@ -152,6 +155,8 @@ Pane {
         if (selectedCategory === 1 && typeof selectionInfo.readable === "boolean" && typeof selectionInfo.writable === "boolean")
             parts.push(selectionInfo.readable && selectionInfo.writable ? qsTr("read and write")
                 : selectionInfo.readable ? qsTr("read only") : selectionInfo.writable ? qsTr("write only") : qsTr("no access"))
+        if (idWords.length > 0)
+            parts.push(idWords)
         return infoPrefix + parts.join(" · ")
     }
     // The status line: {text, failed, tip}, the state said once. A provider
@@ -751,11 +756,26 @@ Pane {
             openMenu(view, row)
             return true
         }
+        if (event.key === Qt.Key_C && event.modifiers === (Qt.AltModifier | Qt.ShiftModifier)) {
+            const path = copyablePath(view, row)
+            if (path.length > 0)
+                Clipboard.setText(path)
+            return true
+        }
         return false
+    }
+    // A value row's whole path in the one grammar (adc/Config.Gain[2]), as
+    // every window copies one (NT-1); "" on the rows of a request or a reply,
+    // which name no endpoint.
+    function copyablePath(view, row) {
+        const cell = view ? view.itemAtCell(Qt.point(0, row)) : null
+        const path = cell && typeof cell.pathText === "string" ? cell.pathText : ""
+        return path.indexOf(": ") >= 0 ? "" : path
     }
     function openMenu(view, row) {
         rowMenu.view = view
         rowMenu.row = row
+        rowMenu.path = copyablePath(view, row)
         rowMenu.popup()
     }
     Menu {
@@ -763,6 +783,18 @@ Pane {
         objectName: "detailsRowMenu"
         property var view: null
         property int row: -1
+        property string path: ""
+        MenuItem {
+            objectName: "treeMenuCopyPath"
+            visible: rowMenu.path.length > 0
+            height: visible ? implicitHeight : 0
+            text: qsTr("Copy path") + "\t" + qsTr("Alt+Shift+C")
+            onTriggered: Clipboard.setText(rowMenu.path)
+        }
+        MenuSeparator {
+            visible: rowMenu.path.length > 0
+            height: visible ? implicitHeight : 0
+        }
         MenuItem {
             objectName: "treeMenuExpandAll"
             text: qsTr("Expand all under\t*")
@@ -998,8 +1030,11 @@ Pane {
         Accessible.name: cellName
         Accessible.expandable: hasChildren
         Accessible.expanded: expanded
+        // What holds the cell, by its last "." or "[": "Calib.Phase[2]" is in
+        // "Calib.Phase", "Config.Gain" in "Config".
+        readonly property int parentEnd: Math.max(cellPath.lastIndexOf("."), cellPath.lastIndexOf("["))
         readonly property string accessibleText: [cellType, summaryShown.length > 0 ? summaryShown : cellValue,
-            depth >= 1 && cellPath.indexOf(".") > 0 ? qsTr("in %1").arg(cellPath.substring(0, cellPath.lastIndexOf("."))) : "",
+            depth >= 1 && parentEnd > 0 ? qsTr("in %1").arg(cellPath.substring(0, parentEnd)) : "",
             unsentWords, cellHint].filter(function(part) { return part.length > 0 }).join("\n")
         Accessible.description: accessibleText
         readonly property real measuredValue: valueCell.item && typeof valueCell.item.textWidth === "number" ? valueCell.item.textWidth : 0
@@ -1559,6 +1594,10 @@ Pane {
                                 model: panel.provider.definitions; rootIndex: definitionRoot
                                 activeFocusOnTab: true
                                 selectionModel: ItemSelectionModel { model: metadataTree.model }
+                                // Tab leaves the view and the arrows move within it, as in any
+                                // grid; TableView itself would step through every cell first (S4-E).
+                                Keys.onTabPressed: metadataTree.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+                                Keys.onBacktabPressed: metadataTree.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
                                 delegate: DetailRow {
                                     id: metadataDelegate
                                     objectName: "endpointRow"
@@ -1618,6 +1657,10 @@ Pane {
                                 panel.openCurrent(valueTree, event)
                         }
                         selectionModel: ItemSelectionModel { model: valueTree.model }
+                        // Tab leaves the view and the arrows move within it, as in any
+                        // grid; TableView itself would step through every cell first (S4-E).
+                        Keys.onTabPressed: valueTree.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onBacktabPressed: valueTree.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
                         delegate: DetailRow {
                             id: valueDelegate
                             objectName: "valueRow"
@@ -1786,6 +1829,10 @@ Pane {
                         activeFocusOnTab: true
                         Keys.onPressed: function(event) { event.accepted = panel.treeKey(responseTree, event) }
                         selectionModel: ItemSelectionModel { model: responseTree.model }
+                        // Tab leaves the view and the arrows move within it, as in any
+                        // grid; TableView itself would step through every cell first (S4-E).
+                        Keys.onTabPressed: responseTree.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onBacktabPressed: responseTree.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
                         delegate: DetailRow {
                             id: responseDelegate
                             objectName: "responseRow"

@@ -1294,6 +1294,9 @@ FocusScope {
                                         if (event.key === Qt.Key_Delete) {
                                             plot.traces.unplot(chip.path)
                                             event.accepted = true
+                                        } else if (event.key === Qt.Key_C && event.modifiers === (Qt.AltModifier | Qt.ShiftModifier)) {
+                                            Clipboard.setText(chip.path)
+                                            event.accepted = true
                                         } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
                                             chipMenu.path = chip.path
                                             chipMenu.popup(curveMark, 0, curveMark.height)
@@ -1311,15 +1314,21 @@ FocusScope {
                                         }
                                     }
                                 }
-                                Text {
+                                // The path as every panel shows it (NT-1): when room is
+                                // short whole segments drop and the nearest parent stays,
+                                // so phaseA/H3 and phaseB/H3 still read apart. Text inks
+                                // only: the swatch before it carries the curve's colour.
+                                PathLabel {
                                     id: chipName
                                     objectName: "plotChipName"
                                     Layout.maximumWidth: Type.bodyPixels * 18
-                                    textFormat: Text.PlainText
-                                    elide: Text.ElideMiddle
-                                    color: Theme.textPrimary
+                                    Layout.fillHeight: true
                                     font.pointSize: Type.body
-                                    text: chip.path
+                                    path: chip.path
+                                    prefixObjectName: "plotChipNamePrefix"
+                                    leafObjectName: "plotChipNameLeaf"
+                                    // The chip's own tooltip says the whole path and the click.
+                                    toolTipEnabled: false
                                     HoverHandler { id: nameHover }
                                     // A click focuses the curve: the values fit it.
                                     TapHandler {
@@ -2105,6 +2114,12 @@ FocusScope {
             objectName: "plotChipFocus"
             text: view.focusedPath === chipMenu.path ? qsTr("Unfocus") : qsTr("Focus")
             onTriggered: view.focusedPath = view.focusedPath === chipMenu.path ? "" : chipMenu.path
+        }
+        // The curve's path, as every window copies one (NT-1).
+        MenuItem {
+            objectName: "plotChipCopyPath"
+            text: qsTr("Copy path") + "\t" + qsTr("Alt+Shift+C")
+            onTriggered: Clipboard.setText(chipMenu.path)
         }
         MenuSeparator {}
         ButtonGroup { id: pointModes }
