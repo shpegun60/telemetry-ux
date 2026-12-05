@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: MIT
  */
 #include "DescriptorContent.hpp"
+#include "DynamicModels.hpp"
+#include "PathGrammar.hpp"
 #include "SchemaText.hpp"
 #include <telemetry/descriptor/Format.hpp>
 #include <telemetry/runtime/RuntimeSchema.hpp>
@@ -120,6 +122,22 @@ QVariant DescriptorTreeModel::data(const QModelIndex& index, int role) const
 			return at->path;
 		case AccessMarkRole:
 			return at->mark;
+		case ShownKindRole:
+			return at->shownKind;
+		case CountTextRole: {
+			QStringList parts;
+			if (at->counts[0] > 0)
+				parts << (at->counts[0] == 1 ? tr("1 Field") : tr("%L1 Fields").arg(at->counts[0]));
+			if (at->counts[1] > 0)
+				parts << (at->counts[1] == 1 ? tr("1 Command") : tr("%L1 Commands").arg(at->counts[1]));
+			if (at->counts[2] > 0)
+				parts << (at->counts[2] == 1 ? tr("1 Service") : tr("%L1 Services").arg(at->counts[2]));
+			const auto words = parts.join(QStringLiteral(" · "));
+			// With the groups under it, as the Device tree words it: "23 Fields · 1 Command in 6 groups".
+			if (words.isEmpty() || at->groups <= 0)
+				return words;
+			return tr("%1 in %2").arg(words, at->groups == 1 ? tr("1 group") : tr("%L1 groups").arg(at->groups));
+		}
 		default:
 			return {};
 	}
@@ -129,7 +147,7 @@ QHash<int, QByteArray> DescriptorTreeModel::roleNames() const
 {
 	return {{NameRole, "name"},   {KindRole, "kind"},         {TypeRole, "typeText"}, {AccessRole, "access"},
 	        {CountRole, "count"}, {CategoryRole, "category"}, {PathRole, "path"},
-	        {AccessMarkRole, "accessMark"}};
+	        {AccessMarkRole, "accessMark"}, {ShownKindRole, "shownKind"}, {CountTextRole, "countText"}};
 }
 
 namespace {
@@ -367,92 +385,89 @@ DescriptorContent::DescriptorContent(const QByteArray& bytes, QObject* parent)
 	fingerprint_ = QStringLiteral("0x") +
 	               QStringLiteral("%1").arg(schema.fingerprint(), 16, 16, QLatin1Char('0')).toUpper();
 	types_ = static_cast<int>(required.requirements.types);
-	// A group tree (v3.1) lists its groups in every family, each naming its
-	// parent: they nest here as they do on the device, and a family shows
-	// only the groups that hold something of it. Counted once.
-	const bool tree = schema.groupTree();
-	if (tree)
-		groups_ = static_cast<int>(schema.groups().size());
-	// Categories, groups and endpoints now; members when a row is opened.
+	// One tree of groups for every family, as the Device tree draws it (DV-1):
+	// the same outline, a group's subgroups first, then its Fields, Commands
+	// and Services; a group holding nothing at any depth left out. Members are
+	// made when a row is opened.
+	const auto outline = groupOutline(schema);
+	constexpr std::array<descriptor::Category, 3> families{descriptor::Category::Field, descriptor::Category::Command,
+	                                                       descriptor::Category::Service};
+	const std::array<decltype(schema.endpoints(descriptor::Category::Field)), 3> all{
+	    schema.endpoints(families[0]), schema.endpoints(families[1]), schema.endpoints(families[2])};
+	for (std::size_t c = 0; c < families.size(); ++c)
+		counts_[c] = static_cast<int>(all[c].size());
 	auto root = std::make_unique<Node>();
-	const struct {
-		descriptor::Category category;
-		QString name;
-	} categories[] = {{descriptor::Category::Field, tr("Fields")},
-	                  {descriptor::Category::Command, tr("Commands")},
-	                  {descriptor::Category::Service, tr("Services")}};
-	for (std::size_t c = 0; c < 3; ++c) {
-		const auto category = categories[c].category;
-		const auto all = schema.endpoints(category);
-		counts_[c] = static_cast<int>(all.size());
-		if (all.empty())
-			continue;
-		auto categoryNode = std::make_unique<Node>();
-		categoryNode->name = categories[c].name;
-		categoryNode->path = categoryNode->name;
-		categoryNode->category = static_cast<int>(c);
-		categoryNode->kind = QStringLiteral("category");
-		categoryNode->count = counts_[c];
-		categoryNode->parent = root.get();
-		categoryNode->row = static_cast<int>(root->children.size());
-		const auto catalogs = schema.catalogs(category);
-		// Each catalog's node, made in pre-order; a tree's are placed under
-		// their parents once every group holds what it has.
-		std::vector<std::unique_ptr<Node>> made(catalogs.size());
-		for (std::size_t g = 0; g < catalogs.size(); ++g) {
-			const auto& catalog = catalogs[g];
-			if (!tree)
-				++groups_;
-			auto group = std::make_unique<Node>();
-			group->name = text(catalog.name);
-			// A nested group's path is its groups' "/" path ("demo/adc").
-			const auto* above = tree && catalog.parent < g ? made[catalog.parent].get() : nullptr;
-			group->path = above ? above->path + QLatin1Char('/') + group->name : group->name;
-			group->category = static_cast<int>(c);
-			group->kind = QStringLiteral("group");
-			group->count = static_cast<int>(catalog.endpointCount);
-			for (const auto& endpoint : all.subspan(catalog.firstEndpoint, catalog.endpointCount)) {
+	std::vector<std::unique_ptr<Node>> made(outline.groups.size());
+	for (std::size_t g = 0; g < outline.groups.size(); ++g) {
+		const auto& group = outline.groups[g];
+		auto node = std::make_unique<Node>();
+		node->name = group.name;
+		const auto* above = group.parent >= 0 && static_cast<std::size_t>(group.parent) < g
+		                        ? made[static_cast<std::size_t>(group.parent)].get()
+		                        : nullptr;
+		node->path = above ? above->path + QLatin1Char('/') + path_grammar::escaped(node->name)
+		                   : path_grammar::escaped(node->name);
+		node->kind = QStringLiteral("group");
+		node->shownKind = QStringLiteral("group");
+		for (std::size_t c = 0; c < families.size(); ++c) {
+			const auto category = families[c];
+			for (const auto at : group.endpoints[c]) {
+				if (at >= all[c].size())
+					continue;
+				const auto& endpoint = all[c][at];
 				auto item = std::make_unique<Node>();
 				item->name = text(endpoint.name);
-				item->path = group->path + QLatin1Char('.') + item->name;
+				item->path = path_grammar::endpoint(node->path, item->name);
 				item->kind = QStringLiteral("endpoint");
+				item->shownKind = category == descriptor::Category::Command   ? QStringLiteral("command")
+				                  : category == descriptor::Category::Service ? QStringLiteral("service")
+				                                                              : schema_text::valueKind(schema, endpoint.typeId);
 				item->type = typeOf(category, schema, endpoint);
 				item->typeName = typeNameOf(category, schema, endpoint);
 				item->access = accessText(category, endpoint);
 				item->mark = accessMark(category, endpoint);
-				item->parent = group.get();
-				item->row = static_cast<int>(group->children.size());
 				item->category = static_cast<int>(c);
 				item->typeId = endpoint.typeId;
 				item->expandable = hasMembers(schema, endpoint.typeId);
-				group->children.push_back(std::move(item));
+				item->parent = node.get();
+				item->row = static_cast<int>(node->children.size());
+				node->children.push_back(std::move(item));
+				++node->counts[c];
 			}
-			made[g] = std::move(group);
 		}
-		// Everything a group holds counted, deepest first; a group with none
-		// of this family under it is left out.
-		for (auto g = made.size(); tree && g-- > 0;)
-			if (catalogs[g].parent < g && made[catalogs[g].parent])
-				made[catalogs[g].parent]->count += made[g]->count;
-		std::vector<Node*> placed(made.size(), nullptr);
-		for (std::size_t g = 0; g < made.size(); ++g) {
-			if (tree && made[g]->count == 0)
-				continue;
-			Node* under = tree && catalogs[g].parent < g && placed[catalogs[g].parent] ? placed[catalogs[g].parent]
-			                                                                           : categoryNode.get();
-			auto& group = made[g];
-			// Subgroups first, as the Device tree shows them: before the
-			// endpoints the group already holds.
-			auto at = under->children.begin();
-			while (at != under->children.end() && (*at)->kind == QStringLiteral("group"))
-				++at;
-			group->parent = under;
-			placed[g] = group.get();
-			under->children.insert(at, std::move(group));
-			for (int row = 0; row < static_cast<int>(under->children.size()); ++row)
-				under->children[static_cast<std::size_t>(row)]->row = row;
-		}
-		root->children.push_back(std::move(categoryNode));
+		made[g] = std::move(node);
+	}
+	// Everything a group holds counted, deepest first.
+	for (auto g = made.size(); g-- > 0;) {
+		const auto parent = outline.groups[g].parent;
+		if (parent >= 0 && static_cast<std::size_t>(parent) < g)
+			for (std::size_t c = 0; c < families.size(); ++c)
+				made[static_cast<std::size_t>(parent)]->counts[c] += made[g]->counts[c];
+	}
+	// The groups shown: those that hold something.
+	groups_ = 0;
+	std::vector<Node*> placed(made.size(), nullptr);
+	for (std::size_t g = 0; g < made.size(); ++g) {
+		auto& group = made[g];
+		group->count = group->counts[0] + group->counts[1] + group->counts[2];
+		if (group->count == 0)
+			continue;
+		const auto parent = outline.groups[g].parent;
+		Node* under = parent >= 0 && static_cast<std::size_t>(parent) < g && placed[static_cast<std::size_t>(parent)]
+		                  ? placed[static_cast<std::size_t>(parent)]
+		                  : root.get();
+		// Subgroups first: before the endpoints the group already holds.
+		auto at = under->children.begin();
+		while (at != under->children.end() && (*at)->kind == QStringLiteral("group"))
+			++at;
+		group->parent = under;
+		placed[g] = group.get();
+		++groups_;
+		for (Node* up = under; up && up != root.get(); up = up->parent)
+			++up->groups;
+		under->children.insert(at, std::move(group));
+		for (int row = 0; row < static_cast<int>(under->children.size()); ++row)
+			under->children[static_cast<std::size_t>(row)]->row = row;
 	}
 	tree_.setRoot(std::move(root));
 	regions_ = headerRegions(input);
@@ -474,6 +489,7 @@ void DescriptorContent::populate(Node& node)
 		child->type = typeText(schema, member.typeId);
 		child->typeName = schema_text::typeName(schema, member.typeId);
 		child->category = node.category;
+		child->shownKind = schema_text::valueKind(schema, member.typeId);
 		child->typeId = member.typeId;
 		child->expandable = hasMembers(schema, member.typeId);
 		rows.push_back(std::move(child));

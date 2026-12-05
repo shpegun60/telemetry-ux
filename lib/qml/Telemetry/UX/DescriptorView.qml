@@ -1,6 +1,9 @@
 // The descriptor codec's view: which descriptor this is (its fingerprint, with
-// Copy), how much it describes, and every endpoint as a tree - category, group,
-// endpoint, a struct's members - with its type and access. The tree opens
+// Copy), how much it describes, and every endpoint as a tree in the Device
+// tree's shape (DV-1) - groups at any depth, subgroups first, then a group's
+// Fields, Commands and Services, a struct's members - each row with its kind's
+// icon, its type (a named one in two tones) and its access; paths in the one
+// grammar, "group/sub/Endpoint.member[2]". The tree opens
 // folded, and a struct's members are made when it is opened, so a descriptor
 // of megabytes opens at once. Find narrows the tree to the matches and their
 // parents. Copy takes a node's path, its value line, or its whole subtree as

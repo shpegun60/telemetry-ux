@@ -50,7 +50,8 @@ namespace schema_text {
 struct RowBudget;
 }
 
-// Groups, their Fields, and the members and elements of a Field's value. What
+// Groups at any depth as the Device tree draws them (DV-1), their Fields, and
+// the members and elements of a Field's value. What
 // is below a Field is made when its row is first opened; once made, a row
 // stays, and only values, marks and availability change.
 class ValuesTreeModel final : public QAbstractItemModel {
@@ -64,16 +65,19 @@ public:
 		UnavailableRole, // the device served this Field without a value
 		ChangedRole,     // differs from the snapshot shown before
 		CountRole,       // Fields in a group
-		PathRole,        // "group.Field.member[2]"
+		PathRole,        // "group/sub/Field.member[2]"
 		NumericRole,     // a number: shown right-aligned
 		FindRole,        // the name Find looks in: none for a range
 		ChangedFieldsRole, // a group's Fields whose bytes the latest snapshot changed
-		AccessRole        // a Field's access, "rw", "r-", "-w" or "--"; empty below it
+		AccessRole,       // a Field's access, "rw", "r-", "-w" or "--"; empty below it
+		ShownKindRole     // the Device tree's kind, for the icon: "group", "value",
+		                  // "struct", "array"; empty for a range
 	};
 	Q_ENUM(Role)
 
 	struct Node {
-		QString name, kind, type, value, path, access;
+		QString name, kind, type, value, path, access, shownKind;
+		// A group's Fields at any depth, and how many the latest snapshot changed.
 		int count = 0, row = 0, changedFields = 0;
 		bool unavailable = false, changed = false;
 		// How the value goes into JSON: 0 text, 1 number, 2 true/false; and

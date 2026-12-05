@@ -568,19 +568,18 @@ int main(int argc, char** argv)
 			      viewA.textOfAll(QStringLiteral("tsv")) == viewB.textOfAll(QStringLiteral("tsv")));
 		}
 
-		// ---- The Descriptor view: nested groups, the typeName export ----
+		// ---- The Descriptor view: the Device tree's shape (DV-1), the typeName export ----
 		{
 			ux::DescriptorContent tree(hexFixture(QStringLiteral("tree.hex")));
 			CHECK(tree.valid() && tree.groupCount() == 4);
 			auto* rows = tree.endpoints();
-			const auto fields = rows->index(0, 0);
-			CHECK(rows->data(fields).toString() == QStringLiteral("Fields"));
-			const auto adcRow = rows->index(0, 0, fields);
+			// The groups at the top, no family level above them; subgroups first.
+			const auto adcRow = rows->index(0, 0);
 			CHECK(rows->data(adcRow).toString() == QStringLiteral("adc"));
 			const auto channel = rows->index(0, 0, adcRow);
 			CHECK(rows->data(channel).toString() == QStringLiteral("channel1") &&
 			      rows->data(channel, ux::DescriptorTreeModel::KindRole).toString() == QStringLiteral("group"));
-			CHECK(tree.pathOf(rows->index(0, 0, channel)) == QStringLiteral("adc/channel1.Gain"));
+			CHECK(tree.pathOf(rows->index(0, 0, channel)) == QStringLiteral("adc/channel1/Gain"));
 			const auto json = tree.textOfAll(QStringLiteral("json"));
 			CHECK(json.contains(QStringLiteral("\"typeName\": \"adc::Config\"")));
 			const auto tsv = tree.textOfAll(QStringLiteral("tsv"));

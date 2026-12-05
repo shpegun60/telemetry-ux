@@ -27,6 +27,9 @@ QString text(std::string_view view);
 // "adc::Config[4]"; an unnamed one by its kind and size, "struct (3)",
 // "enum (2)" (the designer's review of 20 November 2026, 14.2).
 QString typeText(const runtime::RuntimeSchema& schema, TypeId id);
+// The Device tree's kind of a value of this type, for its icon: "struct",
+// "array" or "value" - every tree that draws values says it alike (DV-1).
+QString valueKind(const runtime::RuntimeSchema& schema, TypeId id);
 // A named enum's or struct's name, "adc::Config"; empty for any other type.
 QString typeName(const runtime::RuntimeSchema& schema, TypeId id);
 // The type with its kind and size, for a tooltip, Details' line 2 and the

@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: MIT
  */
 #include "ValuesContent.hpp"
+#include "DynamicModels.hpp"
+#include "PathGrammar.hpp"
 #include "SchemaText.hpp"
 #include <integration/telemetry/v3/ValuesReader.hpp>
 #include <telemetry/runtime/DynamicValueView.hpp>
@@ -17,6 +19,7 @@
 #include <QtCore/QStringList>
 #include <algorithm>
 #include <functional>
+#include <unordered_map>
 #include <utility>
 
 namespace telemetry::ux {
@@ -161,6 +164,8 @@ QVariant ValuesTreeModel::data(const QModelIndex& index, int role) const
 			return at->changedFields;
 		case AccessRole:
 			return at->access;
+		case ShownKindRole:
+			return at->shownKind;
 		case PathRole:
 			// A range's rows are its array's: it has no path of its own.
 			return at->kind == QStringLiteral("range") ? QString{} : at->path;
@@ -179,7 +184,7 @@ QHash<int, QByteArray> ValuesTreeModel::roleNames() const
 	return {{NameRole, "name"},   {KindRole, "kind"},         {TypeRole, "typeText"},
 	        {ValueRole, "value"}, {UnavailableRole, "unavailable"}, {ChangedRole, "changed"},
 	        {CountRole, "count"}, {PathRole, "path"},           {NumericRole, "numeric"},
-	        {ChangedFieldsRole, "changedFields"}, {AccessRole, "access"}};
+	        {ChangedFieldsRole, "changedFields"}, {AccessRole, "access"}, {ShownKindRole, "shownKind"}};
 }
 
 // ---- The content ----------------------------------------------------------
@@ -564,26 +569,35 @@ QString ValuesContent::adopt(const QByteArray& descriptor)
 		    .arg(groupsOf(parsed->schema.fingerprint()), fingerprintGroups_);
 	const auto& schema = parsed->schema;
 
-	// Groups and their Fields, as the descriptor orders them - the file's order.
-	// What is below a Field waits for its row to be opened.
+	// The Device tree's groups (DV-1): one tree at any depth, a group's
+	// subgroups first, then its Fields; a group with no Field at any depth
+	// left out. fieldNodes is in the descriptor's endpoint order - the file's
+	// order. What is below a Field waits for its row to be opened.
 	auto root = std::make_unique<Node>();
-	std::vector<Node*> fieldNodes, groupNodes;
-	int groups = 0;
 	const auto fields = schema.endpoints(descriptor::Category::Field);
-	for (const auto& catalog : schema.catalogs(descriptor::Category::Field)) {
-		++groups;
+	const auto outline = groupOutline(schema);
+	std::vector<Node*> fieldNodes(fields.size(), nullptr), groupNodes;
+	std::vector<std::unique_ptr<Node>> made(outline.groups.size());
+	for (std::size_t g = 0; g < outline.groups.size(); ++g) {
+		const auto& group = outline.groups[g];
+		const auto parent = group.parent >= 0 && static_cast<std::size_t>(group.parent) < g
+		                        ? made[static_cast<std::size_t>(group.parent)].get()
+		                        : nullptr;
 		auto groupNode = std::make_unique<Node>();
-		groupNode->name = schema_text::text(catalog.name);
+		groupNode->name = group.name;
 		groupNode->kind = QStringLiteral("group");
-		groupNode->path = groupNode->name;
-		groupNode->count = static_cast<int>(catalog.endpointCount);
-		auto& group = attach(*root, std::move(groupNode));
-		groupNodes.push_back(&group);
-		for (const auto& endpoint : fields.subspan(catalog.firstEndpoint, catalog.endpointCount)) {
+		groupNode->shownKind = QStringLiteral("group");
+		groupNode->path = parent ? parent->path + QLatin1Char('/') + path_grammar::escaped(group.name)
+		                         : path_grammar::escaped(group.name);
+		for (const auto at : group.endpoints[0]) {
+			if (at >= fields.size() || fieldNodes[at])
+				continue;
+			const auto& endpoint = fields[at];
 			auto fieldNode = std::make_unique<Node>();
 			fieldNode->name = schema_text::text(endpoint.name);
 			fieldNode->kind = QStringLiteral("field");
-			fieldNode->path = group.path + QLatin1Char('.') + fieldNode->name;
+			fieldNode->shownKind = schema_text::valueKind(schema, endpoint.typeId);
+			fieldNode->path = path_grammar::endpoint(groupNode->path, fieldNode->name);
 			fieldNode->type = schema_text::typeText(schema, endpoint.typeId);
 			{
 				const bool read = endpoint.capabilities & static_cast<std::uint8_t>(descriptor::Capability::Readable);
@@ -593,10 +607,42 @@ QString ValuesContent::adopt(const QByteArray& descriptor)
 			}
 			fieldNode->typeId = endpoint.typeId;
 			fieldNode->total = childCount(schema, endpoint.typeId);
-			fieldNode->field = static_cast<int>(fieldNodes.size());
-			fieldNodes.push_back(&attach(group, std::move(fieldNode)));
+			fieldNode->field = static_cast<int>(at);
+			fieldNodes[at] = &attach(*groupNode, std::move(fieldNode));
+			++groupNode->count;
 		}
+		made[g] = std::move(groupNode);
 	}
+	// A Field no group names: not a descriptor this program reads.
+	if (std::find(fieldNodes.begin(), fieldNodes.end(), nullptr) != fieldNodes.end())
+		return tr("its descriptor is not one this program reads");
+	// Every Field a group holds at any depth counted, deepest first.
+	for (auto g = made.size(); g-- > 0;) {
+		const auto parent = outline.groups[g].parent;
+		if (parent >= 0 && static_cast<std::size_t>(parent) < g)
+			made[static_cast<std::size_t>(parent)]->count += made[g]->count;
+	}
+	std::vector<Node*> placed(made.size(), nullptr);
+	for (std::size_t g = 0; g < made.size(); ++g) {
+		auto& group = made[g];
+		if (group->count == 0)
+			continue;
+		const auto parent = outline.groups[g].parent;
+		Node* under = parent >= 0 && static_cast<std::size_t>(parent) < g && placed[static_cast<std::size_t>(parent)]
+		                  ? placed[static_cast<std::size_t>(parent)]
+		                  : root.get();
+		// Subgroups first: before the Fields the group already holds.
+		auto at = under->children.begin();
+		while (at != under->children.end() && (*at)->kind == QStringLiteral("group"))
+			++at;
+		group->parent = under;
+		placed[g] = group.get();
+		groupNodes.push_back(group.get());
+		under->children.insert(at, std::move(group));
+		for (int row = 0; row < static_cast<int>(under->children.size()); ++row)
+			under->children[static_cast<std::size_t>(row)]->row = row;
+	}
+	const auto groups = static_cast<int>(groupNodes.size());
 
 	// Every token's place is fixed by the descriptor: the hex view's regions.
 	const auto input = bytesOf(original_);
@@ -690,7 +736,8 @@ QString ValuesContent::show(const QByteArray& bytes)
 		return now.status != then.status || now.payload.size() != then.payload.size() ||
 		       !std::equal(now.payload.begin(), now.payload.end(), then.payload.begin());
 	};
-	std::vector<int> changedInGroup(static_cast<std::size_t>(groupCount_), 0);
+	// A changed Field counts on every group above it.
+	std::unordered_map<const Node*, int> changedInGroup;
 	int unavailable = 0;
 	for (std::size_t i = 0; i < entries.size(); ++i) {
 		auto& field = *fieldNodes_[i];
@@ -711,8 +758,8 @@ QString ValuesContent::show(const QByteArray& bytes)
 			writer.set(field, QStringLiteral("?"), 0);
 		}
 		if (differs(i)) {
-			if (field.parent && field.parent->row >= 0 && field.parent->row < groupCount_)
-				++changedInGroup[static_cast<std::size_t>(field.parent->row)];
+			for (const Node* up = field.parent; up && up->kind == QStringLiteral("group"); up = up->parent)
+				++changedInGroup[up];
 			if (!field.changed) {
 				field.changed = true;
 				marked_.push_back(&field);
@@ -725,7 +772,8 @@ QString ValuesContent::show(const QByteArray& bytes)
 		}
 	}
 	for (auto* group : groupNodes_) {
-		const auto count = changedInGroup[static_cast<std::size_t>(group->row)];
+		const auto found = changedInGroup.find(group);
+		const auto count = found == changedInGroup.end() ? 0 : found->second;
 		if (group->changedFields != count) {
 			group->changedFields = count;
 			touched.push_back(group);
@@ -795,6 +843,7 @@ void ValuesContent::populate(Node& node)
 		auto child = std::make_unique<Node>();
 		child->name = schema_text::text(members[i].name);
 		child->kind = QStringLiteral("member");
+		child->shownKind = schema_text::valueKind(schema, members[i].typeId);
 		child->path = node.path + QLatin1Char('.') + child->name;
 		child->type = schema_text::typeText(schema, members[i].typeId);
 		child->typeId = members[i].typeId;
@@ -852,11 +901,13 @@ void ValuesContent::makeElements(Node& under, std::uint32_t first, std::uint32_t
 	std::vector<Node*> noMarks;
 	Writer writer{schema, true, ignored, noMarks};
 	const auto elementType = schema_text::typeText(schema, type->relatedTypeId);
+	const auto elementKind = schema_text::valueKind(schema, type->relatedTypeId);
 	const auto elementCount = childCount(schema, type->relatedTypeId);
 	for (auto i = first; i < first + count; ++i) {
 		auto child = std::make_unique<Node>();
 		child->name = QStringLiteral("[%1]").arg(i);
 		child->kind = QStringLiteral("element");
+		child->shownKind = elementKind;
 		child->path = under.path + child->name;
 		child->type = elementType;
 		child->typeId = type->relatedTypeId;
