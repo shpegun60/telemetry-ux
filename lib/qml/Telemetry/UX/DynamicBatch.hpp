@@ -189,6 +189,12 @@ public:
 	// The item at row to place to, the others closing up (a drag, BA-4c): one
 	// step, merged with the item's other moves as move() is.
 	bool moveTo(int row, int to);
+	// A copy of the item at row right below it (BA-7): its path, Read or
+	// Write and the request it holds, not yet run, selected; one step
+	// ("Duplicate device/Config in the Batch"). Refused as add() refuses.
+	bool duplicate(int row);
+	// Why duplicate(row) would be refused; None when it would not.
+	[[nodiscard]] Refusal duplicateRefusal(int row) const;
 	bool clear();
 	// Where the Batch's changes go as steps (UR-1): add, remove, move and
 	// Clear, as "batch.items" by uid with each row's place and the row itself

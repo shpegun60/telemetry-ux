@@ -1440,6 +1440,52 @@ bool DynamicBatch::moveTo(int row, int to)
 	return true;
 }
 
+DynamicBatch::Refusal DynamicBatch::duplicateRefusal(int row) const
+{
+	if (!d->editable())
+		return Refusal::Busy;
+	if (row < 0 || row >= count())
+		return Refusal::Items;
+	const auto& rows = d->model.rows();
+	return refusal(std::span<const BatchRow>(&rows[std::size_t(row)], 1));
+}
+
+bool DynamicBatch::duplicate(int row)
+{
+	auto p = d;
+	if (duplicateRefusal(row) != Refusal::None)
+		return false;
+	p->lastSerial = 0;
+	p->publishing = true;
+	auto rows = p->model.rows();
+	// The item as it would be added: its request and line kept, nothing of a
+	// run - not sent, no reply, no outcome.
+	BatchRow copy = rows[std::size_t(row)];
+	copy.uid = p->nextUid++;
+	copy.status = QStringLiteral("Draft");
+	copy.response.clear();
+	copy.result.clear();
+	copy.hasValue = false;
+	copy.sent = QByteArray{};
+	copy.at.clear();
+	copy.request = QByteArray(copy.request.constData(), copy.request.size());
+	const int at = row + 1;
+	rows.insert(rows.begin() + at, copy);
+	p->selected = at;
+	p->responses.clear();
+	p->clearItem();
+	p->snapshot.invalidate();
+	p->model.replace(std::move(rows));
+	p->showItem();
+	p->status.clear();
+	p->attention = false;
+	p->finishPublication();
+	p->record(QCoreApplication::translate("DynamicBatch", "Duplicate %1 in the Batch").arg(copy.name), {},
+	          {{Impl::key(copy), Impl::fragment(at, copy)}});
+	p->signal();
+	return true;
+}
+
 bool DynamicBatch::clear()
 {
 	auto p = d;
