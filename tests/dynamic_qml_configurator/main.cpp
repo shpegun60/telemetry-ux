@@ -22,6 +22,7 @@
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
 #include <functional>
+#include <memory>
 #include <stdexcept>
 
 // Calls a function at each emission of a signal named at run time: the
@@ -1803,6 +1804,59 @@ static void statusWordsTable()
 	}
 }
 
+// LP-2: more Plots on one Watchlist's readings - each its own curves,
+// colours, looks, points and steps; the readings shared, counted once, and
+// every Plot told when they grow.
+static void severalPlots()
+{
+	using telemetry::ux::TraceReading;
+	using telemetry::ux::UndoHistory;
+	using telemetry::ux::WatchTraces;
+	const QString a = QStringLiteral("device/A"), b = QStringLiteral("device/B");
+	WatchTraces first;
+	auto owner = std::make_unique<QObject>();
+	auto* second = first.newPlot(owner.get());
+	CHECK(second && second->parent() == owner.get() && QQmlEngine::objectOwnership(second) == QQmlEngine::CppOwnership);
+	QSignalSpy firstGrew(&first, &WatchTraces::appended), secondGrew(second, &WatchTraces::appended);
+	first.setRecorded(a, {{1, 1.0}, {2, 2.0}}, false);
+	second->setRecorded(b, {{1, 5.0}}, false);
+	events();
+	// One ring per path, whichever Plot was given it.
+	CHECK(first.readings(a) && first.readings(a) == second->readings(a) && second->count(b) == 1 && first.count(b) == 1);
+	CHECK(first.total() == 3 && second->total() == 3 && firstGrew.count() >= 1 && secondGrew.count() >= 1);
+	// Each its own curves and colours.
+	UndoHistory firstSteps, secondSteps;
+	first.setHistory(&firstSteps);
+	second->setHistory(&secondSteps);
+	CHECK(first.plot(a).isEmpty());
+	CHECK(second->plot(b).isEmpty() && second->plot(a).isEmpty());
+	CHECK(first.plotted() == QStringList{a} && second->plotted() == (QStringList{b, a}));
+	CHECK(first.colorIndex(a) == 0 && second->colorIndex(b) == 0 && second->colorIndex(a) == 1);
+	CHECK(!first.isPlotted(b) && first.plottedAnywhere(b) && second->plottedAnywhere(a));
+	CHECK(second->setAppearance(a, QStringLiteral("#3366cc"), 2, 0) && first.color(a).isEmpty() && second->color(a) == QStringLiteral("#3366cc"));
+	second->setStacked(true);
+	CHECK(second->stacked() && !first.stacked());
+	// Each its own steps: undoing the second's leaves the first as it was.
+	CHECK(firstSteps.count() == 1 && secondSteps.count() == 4);
+	CHECK(secondSteps.undo() && secondSteps.undo() && second->color(a).isEmpty() && !second->stacked());
+	CHECK(secondSteps.undo() && second->plotted() == QStringList{b} && first.plotted() == QStringList{a});
+	// What a project keeps, per Plot.
+	const auto kept = second->capture();
+	CHECK(kept.value(QStringLiteral("plotted")).toStringList() == QStringList{b});
+	CHECK(first.restore({{QStringLiteral("plotted"), QStringList{b, a}}}) && first.plotted() == (QStringList{b, a}) &&
+	      second->plotted() == QStringList{b});
+	// clear() given to one empties the shared rings; the curves stay.
+	second->clear();
+	events();
+	CHECK(first.count(a) == 0 && first.total() == 0 && first.plotted() == (QStringList{b, a}));
+	// A Plot closed: the others go on being told.
+	owner.reset();
+	firstGrew.clear();
+	first.setRecorded(a, {{3, 3.0}}, false);
+	events();
+	CHECK(firstGrew.count() == 1 && first.count(a) == 1 && !first.plottedAnywhere(QStringLiteral("device/C")));
+}
+
 int main(int argc, char** argv)
 {
 	QGuiApplication application(argc, argv);
@@ -1817,6 +1871,8 @@ int main(int argc, char** argv)
 	const auto selectedCase = caseAt >= 0 ? arguments.value(caseAt + 1) : QString{};
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("words"))
 		statusWordsTable();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("plots"))
+		severalPlots();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("discard"))
 		selectionDiscardContract();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("independent"))

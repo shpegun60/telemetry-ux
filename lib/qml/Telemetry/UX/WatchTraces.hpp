@@ -12,6 +12,7 @@
 #include <QtCore/QVariant>
 #include <QtQml/qqmlregistration.h>
 #include <deque>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -35,7 +36,8 @@ struct TraceReading {
 // removed from the Watchlist keeps its readings; watched again, it goes on in
 // the same ring. Which values the Plot shows, and their colours, live here
 // too, so the Watchlist's menu and the Plot agree. Fed on the GUI thread by
-// the provider's completed reads; one appended() per event-loop turn.
+// the provider's completed reads; one appended() per event-loop turn. More
+// Plots share the rings (newPlot, LP-2), each with its own curves.
 class WatchTraces final : public QObject {
 	Q_OBJECT
 	QML_ELEMENT
@@ -67,18 +69,28 @@ public:
 	static constexpr int limit = 16;
 
 	explicit WatchTraces(QObject* parent = nullptr);
+	~WatchTraces() override;
+	// Another Plot on the same readings (LP-2): its own curves, colours,
+	// looks, points, stacking and steps, every ring shared - a value drawn in
+	// two Plots costs its readings once. Owned by parent (C++ ownership).
+	// Frames, paths, recordings and clear() given to any of them reach all,
+	// and every one hears appended().
+	Q_INVOKABLE telemetry::ux::WatchTraces* newPlot(QObject* parent);
+	// Whether path is on this Plot or on another on the same readings: the
+	// cap keeps a value plotted anywhere to the last.
+	[[nodiscard]] bool plottedAnywhere(const QString& path) const;
 
 	// The paths the next frames' rows are: a row's series (its Field id and
 	// its leaf, WatchFrameRow) to the value's path, for one membership of the
 	// Watchlist. The provider gives them again when the membership changes,
 	// at the time of the frame that brought the change (0: now): a value
 	// that left or came back breaks its line just before it.
-	[[nodiscard]] quint64 membership() const noexcept { return membership_; }
+	[[nodiscard]] quint64 membership() const noexcept { return store_->membership; }
 	void setPaths(quint64 membership, QHash<quint64, QString> paths, QHash<QString, bool> categorical = {}, qint64 at = 0);
 	// An enum value's state names by code, for its lane and its chip (LP-1d).
 	void setStates(const QString& path, QHash<qint64, QString> names);
 	// Every reading kept, over every ring.
-	[[nodiscard]] std::size_t total() const noexcept { return total_; }
+	[[nodiscard]] std::size_t total() const noexcept { return store_->total; }
 	// A completed read: each of its rows appended to its value's ring.
 	void append(const WatchFrame& frame);
 
@@ -89,15 +101,15 @@ public:
 	Q_INVOKABLE QString stateText(const QString& path, const QVariant& value) const;
 	// The time origin every reading's ns is measured against, as this PC's
 	// clock: utcMs at monotonicNs (the first frame's stamp).
-	[[nodiscard]] WatchTimestamp anchor() const noexcept { return anchor_; }
+	[[nodiscard]] WatchTimestamp anchor() const noexcept { return store_->anchor; }
 	// The newest reading's time over every ring, or 0 before the first.
-	[[nodiscard]] qint64 newestNs() const noexcept { return newestNs_; }
+	[[nodiscard]] qint64 newestNs() const noexcept { return store_->newestNs; }
 	// A steady-clock now, the frames' own clock.
 	[[nodiscard]] static qint64 nowNs() noexcept;
 
 	QStringList plotted() const { return plotted_; }
 	int plotLimit() const noexcept { return limit; }
-	quint64 revision() const noexcept { return revision_; }
+	quint64 revision() const noexcept { return store_->revision; }
 
 	// Puts path on the Plot: empty when done, else why not, in words. One
 	// step: "Plot device.Voltage".
@@ -148,7 +160,7 @@ public:
 	// CSV, box zoom, the lanes) sees one time base. A zero anchor takes the
 	// path back to the shared one. A path with none is as it always was.
 	void setRecordedAnchor(const QString& path, const WatchTimestamp& anchor);
-	[[nodiscard]] WatchTimestamp recordedAnchor(const QString& path) const { return anchors_.value(path, anchor_); }
+	[[nodiscard]] WatchTimestamp recordedAnchor(const QString& path) const { return store_->anchors.value(path, store_->anchor); }
 	// What is added to a reading's own time to get the one readings() holds:
 	// 0 for a path with no anchor of its own; subtract it to get a reading's
 	// own time back.
@@ -157,7 +169,7 @@ public:
 	// or kept at its time of day (the default: the Plot's axis). The view
 	// that draws the traces sets it with its own axis.
 	void setAxisFromStart(bool fromStart);
-	[[nodiscard]] bool axisFromStart() const noexcept { return axisFromStart_; }
+	[[nodiscard]] bool axisFromStart() const noexcept { return store_->axisFromStart; }
 
 	// A curve's look (LP-1f), kept for its path whether it is plotted or not:
 	// its own colour ("#rrggbb", or "" for its palette place), and the
@@ -202,9 +214,9 @@ public:
 	};
 	void breakAll(PauseReason reason = PauseReason::Stopped);
 	// The last 1,024 pauses, oldest first.
-	[[nodiscard]] const std::deque<Pause>& pauses() const noexcept { return pauses_; }
+	[[nodiscard]] const std::deque<Pause>& pauses() const noexcept { return store_->pauses; }
 	// Whether path is in the Watchlist now; one that left keeps its readings.
-	Q_INVOKABLE bool watched(const QString& path) const { return watched_.contains(path); }
+	Q_INVOKABLE bool watched(const QString& path) const { return store_->watched.contains(path); }
 	// This PC's time of path's newest reading with a value, NaN when none.
 	Q_INVOKABLE double lastReadUtcMs(const QString& path) const;
 	// Why path cannot be plotted, or empty: a value whose readings are not a
@@ -242,14 +254,28 @@ private:
 	void enforceCap();
 	void announce();
 
-	QHash<QString, Trace> traces_;
-	QHash<QString, WatchTimestamp> anchors_;
-	bool axisFromStart_ = false;
-	QHash<quint64, QString> paths_;
-	QSet<QString> watched_;
-	std::deque<Pause> pauses_;
-	QHash<QString, bool> categorical_;
-	QHash<QString, QHash<qint64, QString>> states_;
+	// The readings and what they are, shared by every Plot made from one
+	// WatchTraces (newPlot).
+	struct Store {
+		QHash<QString, Trace> traces;
+		QHash<QString, WatchTimestamp> anchors;
+		bool axisFromStart = false;
+		QHash<quint64, QString> paths;
+		QSet<QString> watched;
+		std::deque<Pause> pauses;
+		QHash<QString, bool> categorical;
+		QHash<QString, QHash<qint64, QString>> states;
+		WatchTimestamp anchor;
+		quint64 membership = ~quint64{0};
+		qint64 newestNs = 0;
+		std::size_t total = 0;
+		quint64 revision = 0;
+		bool announcing = false;
+		// Every Plot on these readings.
+		QList<QPointer<WatchTraces>> views;
+	};
+	WatchTraces(std::shared_ptr<Store> store, QObject* parent);
+	std::shared_ptr<Store> store_;
 	QStringList plotted_;
 	QHash<QString, int> colors_;
 	struct Appearance {
@@ -265,12 +291,6 @@ private:
 	UndoFunctions target_;
 	// Set while restore() works: what it changes is no step.
 	bool quiet_ = false;
-	WatchTimestamp anchor_;
-	quint64 membership_ = ~quint64{0};
-	qint64 newestNs_ = 0;
-	std::size_t total_ = 0;
-	quint64 revision_ = 0;
-	bool announcing_ = false;
 };
 } // namespace telemetry::ux
 #endif

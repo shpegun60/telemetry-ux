@@ -2699,3 +2699,14 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   descriptor <fingerprint>" when the descriptor is known.
 - `EndpointPanel`: line 2's tooltip shows, besides line 2, "The ID is for
   descriptor <fingerprint>; it changes when the device's model changes."
+## More Plots on one Watchlist's readings (LP-2 part A, December 2026)
+
+- `WatchTraces::newPlot(parent)` makes another Plot on the same readings: its
+  own curves, colours, looks, points, stacking, history and capture/restore;
+  the rings, paths, pauses and recordings shared. Owned by `parent` (C++
+  ownership). Readings or `clear()` given to any Plot reach all, and every
+  one hears `appended()`. The 16-curve limit is per Plot.
+- `plottedAnywhere(path)`: on this Plot or another on the same readings. The
+  memory cap keeps a value plotted anywhere to the last.
+- `TracePlot` and `TraceView` are unchanged: give a `TracePlot` the new
+  object as its `traces`.
