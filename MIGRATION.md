@@ -2791,3 +2791,14 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   not watched and, where the device has a Batch, to add the saved values that
   differ to it; a row's menu writes its saved value back directly, a
   selection's go to the Batch. Stop comparing ends it.
+
+## The TelemetryDark style ships with the panels (DS-4, December 2026)
+
+- The Qt Quick Controls style `TelemetryDark`, until now the client's, is a
+  module of the library: target `TelemetryUX::style` (in the same export as
+  `TelemetryUX::configurator`), URI `TelemetryDark`, version 2.15, static, no
+  plugin, under `:/qt/qml/TelemetryDark`, installed beside `Telemetry/UX` with
+  its QML and `qmldir`. Link it and call `QQuickStyle::setStyle("TelemetryDark")`
+  with `Basic` as the fallback before the first window.
+- A host that kept its own copy of the style removes it and links
+  `TelemetryUX::style`; the panels work in any style, sized and coloured by it.

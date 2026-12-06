@@ -145,8 +145,11 @@ def main():
         report['installed_sha256_before'] = inventory(prefix)
         configs = sorted(prefix.rglob('TelemetryUXConfig.cmake'))
         exports = sorted(prefix.rglob('TelemetryUXTargets.cmake'))
-        qmldirs = sorted(prefix.rglob('qmldir'))
-        check(len(configs) == len(exports) == len(qmldirs) == 1, 'Require one installed UX package and QML module')
+        # The view's module and its style's (DS-4), each with its own qmldir.
+        qmldirs = sorted(path for path in prefix.rglob('qmldir') if path.parent.name == 'UX')
+        styles = sorted(path for path in prefix.rglob('qmldir') if path.parent.name == 'TelemetryDark')
+        check(len(configs) == len(exports) == len(qmldirs) == len(styles) == 1 and
+              len(list(prefix.rglob('qmldir'))) == 2, 'Require one installed UX package, its QML module and its style')
         exported = exports[0].read_text(encoding='utf-8')
         check('add_library(TelemetryUX::configurator STATIC IMPORTED)' in exported, 'Public static view target is missing')
         check('QmlPrivate' not in exported and 'qmlcache' not in exported,
@@ -163,6 +166,11 @@ def main():
         check(not re.search(r'^\s*(?:optional\s+)?plugin\s', module, re.MULTILINE),
               'Pure view unexpectedly requires a runtime plugin')
         check('prefer :/qt/qml/Telemetry/UX/' in module, 'The module left the standard /qt/qml resource prefix')
+        style = styles[0].read_text(encoding='utf-8')
+        check('module TelemetryDark' in style and 'Button 2.15 Button.qml' in style and 'prefer :/qt/qml/TelemetryDark/' in style
+              and not re.search(r'^\s*(?:optional\s+)?plugin\s', style, re.MULTILINE),
+              'The installed style changed its URI, its controls, its resource prefix or needs a plugin')
+        check('add_library(TelemetryUX::style STATIC IMPORTED)' in exported, 'The public style target is missing')
         check(any(path.endswith('share/telemetry-ux/LICENSE') for path in report['installed_sha256_before']),
               'Installed view license is missing')
         report['module'] = dict(uri='Telemetry.UX', version='1.0', package_version='0.1.0',

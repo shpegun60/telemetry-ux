@@ -35,6 +35,23 @@ Configurator {
 }
 ```
 
+The panels are designed for the `TelemetryDark` Qt Quick Controls style, which
+ships beside them as its own module (`TelemetryUX::style`, URI `TelemetryDark`):
+compact controls on the shared colour roles and type scale. Link it and select
+it before the first window:
+
+```cmake
+target_link_libraries(my_app PRIVATE TelemetryUX::configurator TelemetryUX::style Qt6::QuickControls2)
+```
+
+```cpp
+QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
+QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
+```
+
+Without it the panels still work in any style; their sizes and colours are
+then that style's.
+
 The module is static and directly linked. It requires no plugin import macro,
 runtime environment variable, manual engine import path or Telemetry SDK provider.
 Qt resource objects are part of the installed CMake target. The QML source and
