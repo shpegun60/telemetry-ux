@@ -2773,3 +2773,21 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   when any value has limits, Low and High. Copy the Watchlist as a table in
   the panel's menu takes every value. A tab or a line break inside a text
   becomes a space.
+
+## A parameter set from the Watchlist (S6-A and S6-B, December 2026)
+
+- `WatchlistModel::writableText(row)`: the row's last reading as a write
+  takes it, in no number format; "" when nothing was read.
+- `DynamicConfiguratorProvider`: `saveWatchSet(file, rows)` writes the values
+  of rows (every row when none is given) that can be written and have been
+  read as `path = value` lines under `#` lines naming the device and the time;
+  `loadWatchSet(file)` reads one to compare with (`watchSet`, `watchSetName`),
+  skipping blank and `#` lines and counting a line with no ` = ` as ignored;
+  `clearWatchSet()`; `watchSetEntry(row)` gives `{saved, current, differs}`;
+  `watchSetMissing()` the set's paths not watched. Each answers in words.
+- `WatchlistPanel`: ⋯ > Save values as a parameter set… and Compare with a
+  parameter set… (file dialogs); while a set is compared with, a Saved column
+  after Value and "Not as saved" in Status, ⋯ offers to watch the set's values
+  not watched and, where the device has a Batch, to add the saved values that
+  differ to it; a row's menu writes its saved value back directly, a
+  selection's go to the Batch. Stop comparing ends it.

@@ -22,6 +22,10 @@
 #include <QtCore/QTime>
 #include <QtCore/QPersistentModelIndex>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QSaveFile>
+#include <QtCore/QUrl>
 #include <QtCore/QLocale>
 #include <QtCore/QScopedValueRollback>
 #include <QtCore/QPointer>
@@ -522,6 +526,12 @@ struct DynamicConfiguratorProvider::Impl {
 	};
 	QHash<QString, Limit> limits;
 	static constexpr int limitsKept = 4096;
+	// The parameter set compared with (S6-A), in its file's order.
+	QStringList setPaths;
+	QHash<QString, QString> setValues;
+	QString setName;
+	static constexpr int setKept = 65536;
+	static constexpr qint64 setBytes = 8 * 1024 * 1024;
 	static QVariantMap limitValue(const Limit& limit)
 	{
 		QVariantMap value;
@@ -4407,6 +4417,176 @@ QVariantMap DynamicConfiguratorProvider::setWatchLimits(const QVariantList& rows
 	result[QStringLiteral("status")] = QStringLiteral("ok");
 	p->notify();
 	return result;
+}
+
+QVariantMap DynamicConfiguratorProvider::saveWatchSet(const QUrl& file, const QVariantList& rows)
+{
+	auto p = d;
+	QVariantMap result{{QStringLiteral("status"), QStringLiteral("refused")}, {QStringLiteral("saved"), 0},
+	                   {QStringLiteral("skipped"), 0}};
+	const auto* model = qobject_cast<const WatchlistModel*>(p->watch.model());
+	const auto local = file.isLocalFile() ? file.toLocalFile() : QString{};
+	if (!model || local.isEmpty()) {
+		result[QStringLiteral("message")] = tr("Choose a file on this computer.");
+		return result;
+	}
+	QVector<int> chosen;
+	for (const auto& row : rows) {
+		bool ok = false;
+		const int at = row.toInt(&ok);
+		if (!ok || at < 0 || at >= model->count()) {
+			result[QStringLiteral("message")] = tr("That row is not in the Watchlist.");
+			return result;
+		}
+		chosen << at;
+	}
+	if (rows.isEmpty())
+		for (int at = 0; at < model->count(); ++at)
+			chosen << at;
+	QStringList lines{QStringLiteral("# Telemetry parameter set"),
+	                  QStringLiteral("# device: %1").arg(deviceName().isEmpty() ? tr("not named") : deviceName()),
+	                  QStringLiteral("# saved: %1").arg(QDateTime::currentDateTime().toString(Qt::ISODate))};
+	QSet<QString> seen;
+	int saved = 0, skipped = 0;
+	for (const int at : std::as_const(chosen)) {
+		const auto index = model->index(at, 0);
+		const auto path = index.data(WatchlistModel::NameRole).toString();
+		if (seen.contains(path))
+			continue;
+		seen.insert(path);
+		const auto text = model->writableText(at);
+		if (!index.data(WatchlistModel::WritableRole).toBool() || text.isEmpty()) {
+			++skipped;
+			continue;
+		}
+		lines << path + QStringLiteral(" = ") + text;
+		++saved;
+	}
+	result[QStringLiteral("skipped")] = skipped;
+	if (saved == 0) {
+		result[QStringLiteral("message")] = tr("Nothing to save: no value here can be written and has been read.");
+		return result;
+	}
+	QSaveFile out(local);
+	if (!out.open(QIODevice::WriteOnly | QIODevice::Text) || out.write((lines.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8()) < 0 ||
+	    !out.commit()) {
+		result[QStringLiteral("message")] = tr("%1 could not be written: %2").arg(QFileInfo(local).fileName(), out.errorString());
+		return result;
+	}
+	result[QStringLiteral("status")] = QStringLiteral("ok");
+	result[QStringLiteral("saved")] = saved;
+	result[QStringLiteral("message")] =
+	    skipped > 0 ? tr("Saved %L1 values to %2 · %L3 left out: not writable or not read").arg(saved).arg(QFileInfo(local).fileName()).arg(skipped)
+	                : tr("Saved %L1 values to %2").arg(saved).arg(QFileInfo(local).fileName());
+	return result;
+}
+
+QVariantMap DynamicConfiguratorProvider::loadWatchSet(const QUrl& file)
+{
+	auto p = d;
+	QVariantMap result{{QStringLiteral("status"), QStringLiteral("refused")}, {QStringLiteral("values"), 0},
+	                   {QStringLiteral("ignored"), 0}};
+	const auto local = file.isLocalFile() ? file.toLocalFile() : QString{};
+	const auto name = QFileInfo(local).fileName();
+	QFile in(local);
+	if (local.isEmpty() || !in.open(QIODevice::ReadOnly | QIODevice::Text)) {
+		result[QStringLiteral("message")] = local.isEmpty() ? tr("Choose a file on this computer.")
+		                                                    : tr("%1 could not be read: %2").arg(name, in.errorString());
+		return result;
+	}
+	if (in.size() > Impl::setBytes) {
+		result[QStringLiteral("message")] = tr("%1 is larger than a parameter set can be (8 MB).").arg(name);
+		return result;
+	}
+	QStringList paths;
+	QHash<QString, QString> values;
+	int ignored = 0;
+	for (const auto& raw : QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'))) {
+		const auto line = raw.trimmed();
+		if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
+			continue;
+		const auto at = line.indexOf(QStringLiteral(" = "));
+		const auto path = at > 0 ? line.left(at).trimmed() : QString{};
+		const auto value = at > 0 ? line.mid(at + 3).trimmed() : QString{};
+		if (path.isEmpty() || value.isEmpty()) {
+			++ignored;
+			continue;
+		}
+		if (!values.contains(path))
+			paths << path;
+		values.insert(path, value);
+		if (paths.size() > Impl::setKept) {
+			result[QStringLiteral("message")] = tr("%1 has more values than a parameter set can hold (%L2).").arg(name).arg(Impl::setKept);
+			return result;
+		}
+	}
+	result[QStringLiteral("ignored")] = ignored;
+	if (paths.isEmpty()) {
+		result[QStringLiteral("message")] = tr("%1 has no \"path = value\" line.").arg(name);
+		return result;
+	}
+	p->setPaths = paths;
+	p->setValues = values;
+	p->setName = name;
+	p->notify();
+	result[QStringLiteral("status")] = QStringLiteral("ok");
+	result[QStringLiteral("values")] = int(paths.size());
+	result[QStringLiteral("message")] =
+	    ignored > 0 ? tr("Comparing with %1: %L2 values · %L3 lines not read").arg(name).arg(paths.size()).arg(ignored)
+	                : tr("Comparing with %1: %L2 values").arg(name).arg(paths.size());
+	return result;
+}
+
+void DynamicConfiguratorProvider::clearWatchSet()
+{
+	auto p = d;
+	if (p->setName.isEmpty() && p->setPaths.isEmpty())
+		return;
+	p->setPaths.clear();
+	p->setValues.clear();
+	p->setName.clear();
+	p->notify();
+}
+
+QVariantMap DynamicConfiguratorProvider::watchSet() const
+{
+	QVariantMap out;
+	for (auto at = d->setValues.cbegin(); at != d->setValues.cend(); ++at)
+		out.insert(at.key(), at.value());
+	return out;
+}
+
+QString DynamicConfiguratorProvider::watchSetName() const
+{
+	return d->setName;
+}
+
+QVariantMap DynamicConfiguratorProvider::watchSetEntry(int row) const
+{
+	const auto* model = qobject_cast<const WatchlistModel*>(d->watch.model());
+	if (!model || d->setPaths.isEmpty() || row < 0 || row >= model->count())
+		return {};
+	const auto path = model->index(row, 0).data(WatchlistModel::NameRole).toString();
+	const auto current = model->writableText(row);
+	QVariantMap entry{{QStringLiteral("current"), current}, {QStringLiteral("differs"), false}};
+	if (const auto saved = d->setValues.constFind(path); saved != d->setValues.cend()) {
+		entry.insert(QStringLiteral("saved"), saved.value());
+		entry.insert(QStringLiteral("differs"), !current.isEmpty() && current != saved.value());
+	}
+	return entry;
+}
+
+QStringList DynamicConfiguratorProvider::watchSetMissing() const
+{
+	const auto* model = qobject_cast<const WatchlistModel*>(d->watch.model());
+	QSet<QString> watched;
+	for (int row = 0; model && row < model->count(); ++row)
+		watched.insert(model->index(row, 0).data(WatchlistModel::NameRole).toString());
+	QStringList missing;
+	for (const auto& path : d->setPaths)
+		if (!watched.contains(path))
+			missing << path;
+	return missing;
 }
 
 bool DynamicConfiguratorProvider::restoreWatchLimits(const QVariantMap& limits)

@@ -13,6 +13,8 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QEventLoop>
 #include <QtCore/QTimer>
+#include <QtCore/QFile>
+#include <QtCore/QTemporaryDir>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -2385,6 +2387,137 @@ ApplicationWindow {
 	connection.disconnect();
 }
 
+// A parameter set (S6): the values that can be written saved as "path =
+// value" lines; a set read back and compared - a Saved column, "Not as
+// saved" in Status, the set's values not watched - its differences added to
+// the Batch, one written back directly; refusals in words.
+void watchParameterSet()
+{
+	inspector_qml::TcpDemoServer peer;
+	peer.setWritableDemo(true);
+	CHECK(peer.listen());
+	host::ConnectionSession connection;
+	ux::QtConnectionBinding presentation{&connection};
+	presentation.setMutationsAllowed(true);
+	auto* provider = presentation.createProvider();
+	connect(connection, peer);
+	provider->setWatchIndividual(true);
+	provider->setAllowMutations(true);
+	const auto setpointPath = QStringLiteral("device/Setpoint");
+	CHECK(provider->addWatchPaths({setpointPath, QStringLiteral("scaling/Value_0")}).value("added").toInt() == 2);
+	provider->refreshWatch();
+	CHECK(await([&] { return !provider->watchActive() && !provider->watchPending(); }));
+	auto* model = provider->watchlist();
+	const auto rowOf = [&](const QString& path) {
+		for (int row = 0; row < model->rowCount(); ++row)
+			if (model->index(row, 0).data(ux::WatchlistModel::NameRole).toString() == path)
+				return row;
+		return -1;
+	};
+	const int setpoint = rowOf(setpointPath);
+	CHECK(setpoint >= 0 && model->index(setpoint, 0).data(ux::WatchlistModel::WritableRole).toBool());
+	const auto current = qobject_cast<ux::WatchlistModel*>(model)->writableText(setpoint);
+	CHECK(!current.isEmpty());
+	QTemporaryDir folder;
+	CHECK(folder.isValid());
+	// Saved: the writable value read, under the lines that name it; the
+	// read-only one left out and counted.
+	const auto savedFile = folder.filePath(QStringLiteral("saved.params"));
+	const auto saved = provider->saveWatchSet(QUrl::fromLocalFile(savedFile));
+	CHECK(saved.value("status") == "ok" && saved.value("saved").toInt() == 1 && saved.value("skipped").toInt() == 1);
+	CHECK(saved.value("message").toString() == QStringLiteral("Saved 1 values to saved.params · 1 left out: not writable or not read"));
+	QFile written(savedFile);
+	CHECK(written.open(QIODevice::ReadOnly | QIODevice::Text));
+	const auto lines = QString::fromUtf8(written.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+	CHECK(lines.size() == 4 && lines.at(0) == QStringLiteral("# Telemetry parameter set") && lines.at(1).startsWith(QStringLiteral("# device: ")) &&
+	      lines.at(2).startsWith(QStringLiteral("# saved: ")) && lines.at(3) == setpointPath + QStringLiteral(" = ") + current);
+	written.close();
+	CHECK(provider->saveWatchSet(QUrl(QStringLiteral("https://example.invalid/set.params"))).value("message") ==
+	      QStringLiteral("Choose a file on this computer."));
+	// Read back: compared with, nothing differs yet.
+	CHECK(provider->loadWatchSet(QUrl::fromLocalFile(savedFile)).value("status") == "ok" && provider->watchSetName() == QStringLiteral("saved.params"));
+	CHECK(!provider->watchSetEntry(setpoint).value("differs").toBool() && provider->watchSetEntry(setpoint).value("saved") == current);
+	// Another set: a value that differs, one not watched, a line not read.
+	const auto otherFile = folder.filePath(QStringLiteral("other.params"));
+	{
+		QFile other(otherFile);
+		CHECK(other.open(QIODevice::WriteOnly | QIODevice::Text));
+		other.write("# by hand\n\ndevice/Setpoint = 77\ndata/Nope = 1\nnot a line\n");
+	}
+	const auto loaded = provider->loadWatchSet(QUrl::fromLocalFile(otherFile));
+	CHECK(loaded.value("status") == "ok" && loaded.value("values").toInt() == 2 && loaded.value("ignored").toInt() == 1);
+	CHECK(loaded.value("message").toString() == QStringLiteral("Comparing with other.params: 2 values · 1 lines not read"));
+	CHECK(provider->watchSetEntry(setpoint).value("saved") == QStringLiteral("77") && provider->watchSetEntry(setpoint).value("differs").toBool());
+	CHECK(provider->watchSetMissing() == QStringList{QStringLiteral("data/Nope")});
+	// Refused, in words, and the set compared with stays.
+	CHECK(provider->loadWatchSet(QUrl::fromLocalFile(folder.filePath(QStringLiteral("none.params")))).value("status") == "refused");
+	{
+		QFile empty(folder.filePath(QStringLiteral("empty.params")));
+		CHECK(empty.open(QIODevice::WriteOnly | QIODevice::Text));
+		empty.write("# nothing\n");
+	}
+	CHECK(provider->loadWatchSet(QUrl::fromLocalFile(folder.filePath(QStringLiteral("empty.params")))).value("message") ==
+	      QStringLiteral("empty.params has no \"path = value\" line."));
+	CHECK(provider->watchSetName() == QStringLiteral("other.params"));
+
+	QQmlApplicationEngine engine;
+	engine.rootContext()->setContextProperty(QStringLiteral("testProvider"), provider);
+	QQmlComponent component(&engine);
+	component.setData(R"qml(
+import QtQuick
+import QtQuick.Controls
+import Telemetry.UX
+ApplicationWindow {
+    width: 900; height: 360; visible: true
+    WatchlistPanel { objectName: "panel"; anchors.fill: parent; provider: testProvider; collapsible: false }
+}
+)qml", QUrl(QStringLiteral("watch-set.qml")));
+	CHECK(component.isReady());
+	std::unique_ptr<QObject> object(component.create());
+	auto* window = qobject_cast<QQuickWindow*>(object.get());
+	CHECK(window && QTest::qWaitForWindowExposed(window));
+	auto* panel = window->findChild<QObject*>(QStringLiteral("panel"));
+	auto* root = window->contentItem();
+	auto* list = control(root, QStringLiteral("watchlistView"));
+	const auto cell = [&](int row, const QString& name) -> QString {
+		QQuickItem* item = nullptr;
+		QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, row));
+		auto* found = item ? visual(item, name) : nullptr;
+		return found ? found->property("text").toString() : QString();
+	};
+	CHECK(control(root, QStringLiteral("watchColumn_saved"))->property("text").toString() == QStringLiteral("Saved"));
+	CHECK(await([&] { return cell(setpoint, QStringLiteral("watchRow_saved")) == QStringLiteral("77") &&
+	                         cell(setpoint, QStringLiteral("watchRowStatus")) == QStringLiteral("Not as saved"); }));
+	const auto arguments = QCoreApplication::arguments();
+	const auto shot = arguments.indexOf(QStringLiteral("--watch-set-screenshot"));
+	if (shot >= 0 && shot + 1 < arguments.size())
+		CHECK(window->grabWindow().save(arguments[shot + 1]));
+	// Its differences to the Batch, as lines it writes.
+	QVariantList all;
+	auto* rows = panel->property("rows").value<QObject*>();
+	CHECK(QMetaObject::invokeMethod(rows, "allSourceRows", Q_RETURN_ARG(QVariantList, all)));
+	QVariant differences;
+	CHECK(QMetaObject::invokeMethod(panel, "setDifferences", Q_RETURN_ARG(QVariant, differences), Q_ARG(QVariant, QVariant(all))) &&
+	      differences.toStringList() == QStringList{setpointPath + QStringLiteral(" = 77")});
+	// This device has no Batch: the set offers none, and asking adds nothing.
+	// (The lines above are what a Batch reads; a device with one is not in
+	// this suite.)
+	CHECK(!provider->batchSupported() && !panel->property("setBatch").toBool());
+	CHECK(QMetaObject::invokeMethod(panel, "batchDifferences", Q_ARG(QVariant, QVariant(all))) && provider->batchLines().isEmpty());
+	// One value written back directly: as saved, nothing differs.
+	QSignalSpy finished(provider, &ux::DynamicConfiguratorProvider::watchWriteFinished);
+	CHECK(provider->writeWatch(setpoint, QStringLiteral("77")));
+	CHECK(await([&] { return finished.count() == 1; }) && finished.last().at(0).toBool());
+	CHECK(await([&] { return !provider->watchSetEntry(setpoint).value("differs").toBool() &&
+	                         cell(setpoint, QStringLiteral("watchRowStatus")).isEmpty(); }));
+	// Stopped: the Saved column goes.
+	provider->clearWatchSet();
+	CHECK(provider->watchSetName().isEmpty() && provider->watchSetEntry(setpoint).isEmpty());
+	CHECK(await([&] { return !visual(root, QStringLiteral("watchColumn_saved")); }));
+	object.reset();
+	connection.disconnect();
+}
+
 // Drags onto the Plot and the Watchlist (LP-1g3): what a Watchlist row and a
 // Device tree row carry, and what a drop of them does - a Watchlist row's
 // values plot; a Device tree Field joins the Watchlist and plots; a group
@@ -3145,6 +3278,7 @@ int main(int argc, char** argv)
 	watchRowsToPlot();
 	watchColumns();
 	watchLimits();
+	watchParameterSet();
 	dragOntoPlot();
 	checks += dropsAtAnyDepth();
 	presentationPanels();

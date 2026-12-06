@@ -14,11 +14,15 @@
 // marks a reading outside them: the value in the warning colour, and
 // "Above 50" or "Below 0" in its Status. Copy as table (Ctrl+Shift+C)
 // puts the rows on the clipboard tab-separated, a title line first, for a
-// spreadsheet (S3-D).
+// spreadsheet (S3-D). A parameter set (S6): ⋯ saves the values that can be
+// written as "path = value" lines, or compares the Watchlist with a saved
+// set - a Saved column, "Not as saved" in Status - and writes a saved value
+// back, one row directly or many through the Batch.
 // Presentation only: the caller owns the provider and all I/O. MIT.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic as Basic
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Templates as T
 
@@ -1020,7 +1024,50 @@ Pane {
     // They give way first, all together, before rw: shown only while the
     // deepest name keeps 7.2 body heights with them.
     readonly property var columnsChosen: rows && rows.columns !== undefined ? rows.columns : []
-    TextMetrics { id: extraTitleMetrics; font.family: panel.font.family; font.pointSize: Type.caption; text: qsTr("Mean") }
+    // ---- S6: a parameter set ----
+    readonly property bool setAvailable: provider && typeof provider.loadWatchSet === "function"
+    readonly property string setName: setAvailable && provider.watchSetName ? provider.watchSetName : ""
+    readonly property var setValues: setAvailable && provider.watchSet ? provider.watchSet : ({})
+    // The set's values go to the Batch only where the device has one.
+    readonly property bool setBatch: batchAvailable && provider.batchSupported === true
+    // Every column after Value: Saved while a set is compared with, then the chosen.
+    readonly property var columnsShown: {
+        const shown = setName.length > 0 ? ["saved"] : []
+        for (let i = 0; i < columnsChosen.length; ++i)
+            shown.push(columnsChosen[i])
+        return shown
+    }
+    // "path = value" for each value of sources that is not as the set has it.
+    function setDifferences(sources) {
+        const out = []
+        if (!setAvailable || setName.length === 0 || !rows)
+            return out
+        const cells = rows.cells(sources)
+        for (let i = 0; i < cells.length; ++i) {
+            const entry = provider.watchSetEntry(sources[i])
+            if (entry.differs === true)
+                out.push(cells[i].path + " = " + entry.saved)
+        }
+        return out
+    }
+    // The saved values of sources that differ, as one Batch step to execute.
+    function batchDifferences(sources) {
+        const lines = setBatch ? setDifferences(sources) : []
+        if (lines.length === 0)
+            return
+        const result = provider.addBatchPaths(lines)
+        say(result.status === "ok" ? qsTr("Added %Ln saved values to the Batch; execute it to write them", "", lines.length)
+                                   : (result.message || qsTr("The saved values were not added to the Batch.")),
+            result.serial || 0)
+    }
+    function watchMissing() {
+        const missing = provider.watchSetMissing()
+        if (missing.length === 0)
+            return
+        const result = provider.addWatchPaths(missing)
+        say(result.message || "", result.serial || 0)
+    }
+    TextMetrics { id: extraTitleMetrics; font.family: panel.font.family; font.pointSize: Type.caption; text: qsTr("Saved") }
     TextMetrics { id: ageMetrics; font.family: panel.font.family; font.pointSize: panel.font.pointSize; text: "59.9 min" }
     readonly property real statColumn: Math.ceil(Math.max(Type.bodyPixels * 3, extraTitleMetrics.advanceWidth, statSeen))
     readonly property real ageColumn: Math.ceil(Math.max(Type.bodyPixels * 3, ageMetrics.advanceWidth))
@@ -1029,8 +1076,8 @@ Pane {
     }
     readonly property real extrasFull: {
         let room = 0
-        for (let i = 0; i < columnsChosen.length; ++i)
-            room += extraWidth(columnsChosen[i]) + columnGap
+        for (let i = 0; i < columnsShown.length; ++i)
+            room += extraWidth(columnsShown[i]) + columnGap
         return count > 0 ? room : 0
     }
     readonly property real extrasWidth: extrasFull > 0
@@ -1042,10 +1089,10 @@ Pane {
         if (extrasWidth <= 0)
             return -1
         let at = 0
-        for (let i = 0; i < columnsChosen.length; ++i) {
-            if (columnsChosen[i] === name)
+        for (let i = 0; i < columnsShown.length; ++i) {
+            if (columnsShown[i] === name)
                 return at
-            at += extraWidth(columnsChosen[i]) + columnGap
+            at += extraWidth(columnsShown[i]) + columnGap
         }
         return -1
     }
@@ -1724,7 +1771,14 @@ Pane {
             readonly property bool individual: !choosable || panel.provider.watchIndividual === true
             // Whether any value is shown other than as Original, as the menu opens.
             property bool formatsDiffer: false
-            onAboutToShow: formatsDiffer = panel.formatsDiffer()
+            // A set compared with: its values not watched, and those that differ.
+            property int setMissing: 0
+            property int setDiffering: 0
+            onAboutToShow: {
+                formatsDiffer = panel.formatsDiffer()
+                setMissing = panel.setName.length > 0 ? panel.provider.watchSetMissing().length : 0
+                setDiffering = panel.setName.length > 0 && panel.rows ? panel.setDifferences(panel.rows.allSourceRows()).length : 0
+            }
             // As wide as its widest item, whatever the style's own width; the
             // plain items keep the check column, so every label lines up.
             readonly property real widestItem: {
@@ -1849,6 +1903,59 @@ Pane {
                 enabled: panel.count > 0 && panel.rows !== null && typeof panel.rows.allSourceRows === "function"
                 text: qsTr("Copy the Watchlist as a table")
                 onTriggered: panel.copyTable(panel.rows.allSourceRows())
+            }
+            // S6: a parameter set.
+            MenuSeparator {
+                visible: panel.setAvailable
+                height: visible ? implicitHeight : 0
+            }
+            MenuItem {
+                objectName: "watchSetSave"
+                visible: panel.setAvailable
+                height: visible ? implicitHeight : 0
+                leftPadding: moreMenu.checkColumn
+                enabled: visible && panel.count > 0
+                text: panel.selectedCount >= 2 ? qsTr("Save %Ln values as a parameter set\u2026", "", panel.selectedCount)
+                                               : qsTr("Save values as a parameter set\u2026")
+                onTriggered: setSaveDialog.open()
+            }
+            MenuItem {
+                objectName: "watchSetCompare"
+                visible: panel.setAvailable
+                height: visible ? implicitHeight : 0
+                leftPadding: moreMenu.checkColumn
+                text: qsTr("Compare with a parameter set\u2026")
+                onTriggered: setOpenDialog.open()
+            }
+            MenuItem {
+                objectName: "watchSetMissing"
+                visible: panel.setName.length > 0 && moreMenu.setMissing > 0
+                height: visible ? implicitHeight : 0
+                leftPadding: moreMenu.checkColumn
+                enabled: visible && !panel.changeLocked
+                text: qsTr("Watch the set's %Ln values not watched", "", moreMenu.setMissing)
+                onTriggered: panel.watchMissing()
+            }
+            MenuItem {
+                objectName: "watchSetBatch"
+                visible: panel.setName.length > 0 && panel.setBatch
+                height: visible ? implicitHeight : 0
+                leftPadding: moreMenu.checkColumn
+                enabled: visible && moreMenu.setDiffering > 0
+                text: qsTr("Add the %Ln saved values that differ to the Batch", "", moreMenu.setDiffering)
+                onTriggered: panel.batchDifferences(panel.rows.allSourceRows())
+            }
+            MenuItem {
+                objectName: "watchSetStop"
+                visible: panel.setName.length > 0
+                height: visible ? implicitHeight : 0
+                leftPadding: moreMenu.checkColumn
+                text: qsTr("Stop comparing with %1").arg(panel.setName)
+                onTriggered: {
+                    const name = panel.setName
+                    panel.provider.clearWatchSet()
+                    panel.say(qsTr("No longer comparing with %1").arg(name), 0)
+                }
             }
             MenuItem {
                 objectName: "watchResetFormats"
@@ -2115,7 +2222,7 @@ Pane {
                 horizontalAlignment: Text.AlignRight
             }
             Repeater {
-                model: panel.extrasWidth > 0 ? panel.columnsChosen : []
+                model: panel.extrasWidth > 0 ? panel.columnsShown : []
                 ColumnTitle {
                     id: extraTitle
                     required property string modelData
@@ -2123,9 +2230,10 @@ Pane {
                     x: panel.extrasX + panel.extraOffset(modelData)
                     width: panel.extraWidth(modelData)
                     horizontalAlignment: Text.AlignRight
-                    text: modelData === "minimum" ? qsTr("Min") : modelData === "maximum" ? qsTr("Max")
+                    text: modelData === "saved" ? qsTr("Saved") : modelData === "minimum" ? qsTr("Min") : modelData === "maximum" ? qsTr("Max")
                         : modelData === "mean" ? qsTr("Mean") : qsTr("Age")
-                    readonly property string words: modelData === "minimum" ? qsTr("The smallest reading of the last 10 minutes")
+                    readonly property string words: modelData === "saved" ? qsTr("The value in %1").arg(panel.setName)
+                        : modelData === "minimum" ? qsTr("The smallest reading of the last 10 minutes")
                         : modelData === "maximum" ? qsTr("The largest reading of the last 10 minutes")
                         : modelData === "mean" ? qsTr("The mean of the readings of the last 10 minutes")
                         : qsTr("The time since the last reading")
@@ -2550,6 +2658,7 @@ Pane {
                 readonly property real reading: typeof model.sampleValue === "number" ? model.sampleValue : NaN
                 readonly property int beyond: panel.beyondOf(limit, reading)
                 readonly property string statusText: beyond !== 0 ? panel.beyondWords(limit, beyond)
+                    : ok && setDiffers ? qsTr("Not as saved")
                     : ok || quiet || (nested && !missing) || isGroup ? "" : panel.statusWord(status)
                 readonly property string waitingText: waiting ? panel.statusWord(status === "" ? "Not read" : status) : ""
                 // rw on every row of a Field, its members and elements included,
@@ -3184,8 +3293,13 @@ Pane {
                                               && panel.plotTraces && panel.extrasTick >= 0
                                               ? panel.plotTraces.recent(watchRow.name) : null
                 readonly property bool recentStates: recent !== null && panel.plotTraces.categorical(watchRow.name)
+                // S6: how the value compares with the set, read again with
+                // every reading and every set.
+                readonly property var setEntry: panel.setName.length > 0 && watchRow.sourceRow >= 0 && !watchRow.isGroup
+                                                ? (watchRow.text, panel.setValues, panel.provider.watchSetEntry(watchRow.sourceRow)) : null
+                readonly property bool setDiffers: setEntry !== null && setEntry.differs === true
                 Repeater {
-                    model: watchRow.recent !== null ? panel.columnsChosen : []
+                    model: panel.extrasWidth > 0 && watchRow.sourceRow >= 0 && !watchRow.isGroup ? panel.columnsShown : []
                     Text {
                         id: extraCell
                         required property string modelData
@@ -3196,12 +3310,19 @@ Pane {
                         verticalAlignment: Text.AlignVCenter
                         horizontalAlignment: Text.AlignRight
                         font.family: modelData === "age" ? panel.font.family : Type.fixedFamily
+                        font.italic: modelData === "saved" && watchRow.setDiffers
                         font.pointSize: panel.font.pointSize
                         textFormat: Text.PlainText
                         elide: Text.ElideLeft
-                        color: watchRow.active ? Theme.selectedForeground : modelData === "age" ? watchRow.muted : Theme.textSecondary
+                        color: watchRow.active ? Theme.selectedForeground
+                             : modelData === "saved" && watchRow.setDiffers ? Theme.warning
+                             : modelData === "age" ? watchRow.muted : Theme.textSecondary
                         text: {
+                            if (modelData === "saved")
+                                return watchRow.setEntry && watchRow.setEntry.saved !== undefined ? watchRow.setEntry.saved : ""
                             const recent = watchRow.recent
+                            if (!recent)
+                                return ""
                             if (modelData === "age")
                                 return recent.lastUtcMs !== undefined ? panel.ageText(Date.now() - recent.lastUtcMs) : ""
                             if (watchRow.recentStates || !recent.count)
@@ -3283,7 +3404,7 @@ Pane {
                     textFormat: Text.PlainText
                     text: watchRow.statusText
                     color: watchRow.active ? Theme.selectedForeground
-                         : watchRow.problem || watchRow.beyond !== 0 ? Theme.warning
+                         : watchRow.problem || watchRow.beyond !== 0 || watchRow.setDiffers ? Theme.warning
                          : watchRow.missing ? Theme.textSecondary : watchRow.muted
                     font.pointSize: Type.caption
                     elide: Text.ElideRight
@@ -3480,6 +3601,28 @@ Pane {
     // So are the two views, in the menu.
     ButtonGroup { id: viewItems; exclusive: true }
 
+    // S6: where a parameter set is saved, and the one compared with.
+    FileDialog {
+        id: setSaveDialog
+        objectName: "watchSetSaveDialog"
+        fileMode: FileDialog.SaveFile
+        title: qsTr("Save values as a parameter set")
+        nameFilters: [qsTr("Parameter sets (*.params)"), qsTr("Text files (*.txt)")]
+        defaultSuffix: "params"
+        onAccepted: {
+            const result = panel.provider.saveWatchSet(selectedFile, panel.selectedCount >= 2 ? panel.rows.selectedSourceRows() : [])
+            panel.say(result.message || "", 0)
+        }
+    }
+    FileDialog {
+        id: setOpenDialog
+        objectName: "watchSetOpenDialog"
+        fileMode: FileDialog.OpenFile
+        title: qsTr("Compare with a parameter set")
+        nameFilters: [qsTr("Parameter sets (*.params *.txt)"), qsTr("All files (*)")]
+        onAccepted: panel.say(panel.provider.loadWatchSet(selectedFile).message || "", 0)
+    }
+
     // Limits (S4-H): Low and High for a value, or every value of a selection;
     // either may stay empty. Opened with what the value has; Enter applies,
     // Esc leaves it, Clear takes them off; a refusal is said under the fields.
@@ -3587,8 +3730,11 @@ Pane {
         property int many: 0
         // The values the Plot item would take.
         property int plotCount: 0
+        // A selection's values not as the set has them.
+        property int setDiffering: 0
         onAboutToShow: {
             many = panel.onSelection(panel.menuRow) ? panel.rows.selectedSourceRows().length : 0
+            setDiffering = many > 0 ? panel.setDifferences(panel.sourcesAt(panel.menuRow)).length : 0
             const values = panel.plotTraces && panel.rows ? panel.rows.plotValues(panel.menuRow) : []
             plotCount = values.filter(value => value.number).length
         }
@@ -3667,6 +3813,24 @@ Pane {
             height: visible ? implicitHeight : 0
             text: qsTr("Add to Batch") + "\t" + qsTr("Ctrl+B")
             onTriggered: panel.batchRows(panel.menuRow)
+        }
+        // S6: a value not as the set has it: written back directly, or, for a
+        // selection, its saved values as one Batch step.
+        MenuItem {
+            id: savedItem
+            objectName: "watchRowWriteSaved"
+            readonly property bool one: rowMenu.many === 0 && rowMenu.item !== null && rowMenu.item.setDiffers
+            visible: panel.setName.length > 0 && (one || rowMenu.many > 0)
+            height: visible ? implicitHeight : 0
+            enabled: one ? rowMenu.item.writable === true && !panel.changeLocked : rowMenu.setDiffering > 0 && panel.setBatch
+            text: one ? qsTr("Write the saved value (%1)").arg(rowMenu.item.setEntry.saved)
+                      : qsTr("Add %Ln saved values to the Batch", "", rowMenu.setDiffering)
+            onTriggered: {
+                if (one)
+                    panel.writeRow(rowMenu.item, rowMenu.item.setEntry.saved)
+                else
+                    panel.batchDifferences(panel.sourcesAt(panel.menuRow))
+            }
         }
         // S4-H: a low and a high a reading should stay within.
         MenuItem {
