@@ -10,7 +10,9 @@
 // value, stays held in it, struck, with what the device holds under it.
 // Columns in ⋯ adds Min, Max, Mean and Age after Value (S4-H), over the
 // readings the Plot keeps - the last ten minutes - and the time since the
-// last one; they give way first as the panel narrows.
+// last one; they give way first as the panel narrows. A row's Limits…
+// marks a reading outside them: the value in the warning colour, and
+// "Above 50" or "Below 0" in its Status.
 // Presentation only: the caller owns the provider and all I/O. MIT.
 import QtQuick
 import QtQuick.Controls
@@ -1044,6 +1046,52 @@ Pane {
             at += extraWidth(columnsChosen[i]) + columnGap
         }
         return -1
+    }
+    // ---- S4-H: a value's limits ----
+    readonly property bool limitsAvailable: provider && typeof provider.setWatchLimits === "function"
+    readonly property var limits: limitsAvailable && provider.watchLimits ? provider.watchLimits : ({})
+    function openLimits(row) {
+        const item = row >= 0 ? watchList.itemAtIndex(row) : null
+        if (!limitsAvailable || !item)
+            return
+        limitsForm.row = row
+        limitsForm.many = onSelection(row) ? sourcesAt(row).length : 0
+        limitsForm.path = item.name
+        const own = limits[item.name]
+        limitsForm.refusal = ""
+        lowField.text = own && own.low !== undefined ? statText(own.low) : ""
+        highField.text = own && own.high !== undefined ? statText(own.high) : ""
+        limitsForm.open()
+        lowField.forceActiveFocus(Qt.PopupFocusReason)
+        lowField.selectAll()
+    }
+    // Low and High as typed: a number, a comma taken for the point; empty is
+    // no bound (null); undefined for anything else.
+    function typedBound(typed) {
+        const t = typed.trim().replace(",", ".")
+        if (t.length === 0)
+            return null
+        const n = Number(t)
+        return isFinite(n) ? n : undefined
+    }
+    function applyLimits(clear) {
+        const low = clear ? null : typedBound(lowField.text), high = clear ? null : typedBound(highField.text)
+        if (low === undefined || high === undefined) {
+            limitsForm.refusal = qsTr("Type a number for Low or High, or leave it empty.")
+            return
+        }
+        const sources = sourcesAt(limitsForm.row)
+        let result = null
+        const serial = notice.recording(() => { result = provider.setWatchLimits(sources, low, high) })
+        if (!result || result.status === "refused") {
+            limitsForm.refusal = result && result.message ? result.message : qsTr("The limits were not set.")
+            return
+        }
+        limitsForm.close()
+        watchList.forceActiveFocus()
+        if (result.status === "ok")
+            say(low === null && high === null ? qsTr("Limits cleared for %1").arg(limitsForm.what)
+                                              : qsTr("Limits set for %1").arg(limitsForm.what), serial)
     }
     function setColumn(name, on) {
         if (!rows || rows.columns === undefined)
@@ -2418,7 +2466,15 @@ Pane {
                 // its word in the value's tooltip and the row's description.
                 // A value inside a Field shares its Field's word, but one its
                 // device lacks says so itself.
-                readonly property string statusText: ok || quiet || (nested && !missing) || isGroup ? "" : panel.statusWord(status)
+                // S4-H: past its value's limits, the reading is marked.
+                readonly property var limit: panel.limits[watchRow.name]
+                readonly property real reading: typeof model.sampleValue === "number" ? model.sampleValue : NaN
+                readonly property int beyond: limit === undefined || isNaN(reading) ? 0
+                    : limit.high !== undefined && reading > limit.high ? 1
+                    : limit.low !== undefined && reading < limit.low ? -1 : 0
+                readonly property string statusText: beyond > 0 ? qsTr("Above %1").arg(panel.statText(limit.high))
+                    : beyond < 0 ? qsTr("Below %1").arg(panel.statText(limit.low))
+                    : ok || quiet || (nested && !missing) || isGroup ? "" : panel.statusWord(status)
                 readonly property string waitingText: waiting ? panel.statusWord(status === "" ? "Not read" : status) : ""
                 // rw on every row of a Field, its members and elements included,
                 // in the Field's own colour (WL-9 A1). Groups have none.
@@ -2541,6 +2597,7 @@ Pane {
                 // The value's colour: the change mark's info, a reading's
                 // primary, else muted; the selection's foreground on a focused one.
                 readonly property color valueInk: active ? Theme.selectedForeground
+                                                : beyond !== 0 ? Theme.warning
                                                 : changeMarked ? Theme.info : ok ? Theme.textPrimary : muted
                 // One line, plus the cell's caption while it has something to say.
                 readonly property real valueHeight: cellLoader.visible && cellLoader.item
@@ -3150,7 +3207,7 @@ Pane {
                     textFormat: Text.PlainText
                     text: watchRow.statusText
                     color: watchRow.active ? Theme.selectedForeground
-                         : watchRow.problem ? Theme.warning
+                         : watchRow.problem || watchRow.beyond !== 0 ? Theme.warning
                          : watchRow.missing ? Theme.textSecondary : watchRow.muted
                     font.pointSize: Type.caption
                     elide: Text.ElideRight
@@ -3173,10 +3230,10 @@ Pane {
                     Text {
                         anchors.centerIn: parent
                         visible: watchRow.statusText.length > 0
-                        text: watchRow.problem ? "!" : "·"
+                        text: watchRow.problem || watchRow.beyond !== 0 ? "!" : "·"
                         font.bold: true
                         color: watchRow.active ? Theme.selectedForeground
-                             : watchRow.problem ? Theme.warning : Theme.textSecondary
+                             : watchRow.problem || watchRow.beyond !== 0 ? Theme.warning : Theme.textSecondary
                     }
                     HoverHandler { id: glyphHover }
                     PlainToolTip {
@@ -3347,6 +3404,102 @@ Pane {
     // So are the two views, in the menu.
     ButtonGroup { id: viewItems; exclusive: true }
 
+    // Limits (S4-H): Low and High for a value, or every value of a selection;
+    // either may stay empty. Opened with what the value has; Enter applies,
+    // Esc leaves it, Clear takes them off; a refusal is said under the fields.
+    // One step each, with Undo.
+    Popup {
+        id: limitsForm
+        objectName: "watchLimitsForm"
+        property int row: -1
+        property int many: 0
+        property string path: ""
+        property string refusal: ""
+        readonly property string what: many > 0 ? qsTr("%Ln values", "", many) : path
+        x: Math.round(Math.max(0, (panel.width - width) / 2))
+        y: Math.round(Math.min(panel.height - height, Type.rowHeight * 3))
+        padding: Type.padding
+        focus: true
+        background: Rectangle {
+            color: Theme.surface
+            radius: Type.radius
+            border.color: Theme.outline
+        }
+        contentItem: ColumnLayout {
+            spacing: Type.spacing
+            Label {
+                objectName: "watchLimitsTitle"
+                Layout.fillWidth: true
+                Layout.maximumWidth: 360
+                text: qsTr("Limits of %1").arg(limitsForm.what)
+                textFormat: Text.PlainText
+                elide: Text.ElideMiddle
+                color: Theme.textPrimary
+            }
+            RowLayout {
+                spacing: Type.spacing
+                Label { text: qsTr("Low"); color: Theme.textSecondary }
+                TextField {
+                    id: lowField
+                    objectName: "watchLimitLow"
+                    Layout.preferredWidth: 110
+                    selectByMouse: true
+                    placeholderText: qsTr("none")
+                    inputMethodHints: Qt.ImhFormattedNumbersOnly
+                    Accessible.name: qsTr("Low limit")
+                    onAccepted: panel.applyLimits(false)
+                    onTextEdited: limitsForm.refusal = ""
+                }
+                Label { text: qsTr("High"); color: Theme.textSecondary }
+                TextField {
+                    id: highField
+                    objectName: "watchLimitHigh"
+                    Layout.preferredWidth: 110
+                    selectByMouse: true
+                    placeholderText: qsTr("none")
+                    inputMethodHints: Qt.ImhFormattedNumbersOnly
+                    Accessible.name: qsTr("High limit")
+                    onAccepted: panel.applyLimits(false)
+                    onTextEdited: limitsForm.refusal = ""
+                }
+            }
+            Label {
+                objectName: "watchLimitsRefusal"
+                visible: limitsForm.refusal.length > 0
+                Layout.fillWidth: true
+                text: limitsForm.refusal
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: Theme.error
+            }
+            RowLayout {
+                spacing: Type.spacing
+                Button {
+                    objectName: "watchLimitsClear"
+                    flat: true
+                    text: qsTr("Clear")
+                    onClicked: panel.applyLimits(true)
+                }
+                Item { Layout.fillWidth: true }
+                Button {
+                    objectName: "watchLimitsCancel"
+                    flat: true
+                    text: qsTr("Cancel")
+                    onClicked: {
+                        limitsForm.close()
+                        watchList.forceActiveFocus()
+                    }
+                }
+                Button {
+                    objectName: "watchLimitsApply"
+                    highlighted: true
+                    text: qsTr("Apply")
+                    onClicked: panel.applyLimits(false)
+                }
+            }
+        }
+    }
+
     // A row's menu (right-click, the Menu key or Shift+F10): its number
     // format, which a node gives every value under it, and removing it.
     Menu {
@@ -3438,6 +3591,15 @@ Pane {
             height: visible ? implicitHeight : 0
             text: qsTr("Add to Batch") + "\t" + qsTr("Ctrl+B")
             onTriggered: panel.batchRows(panel.menuRow)
+        }
+        // S4-H: a low and a high a reading should stay within.
+        MenuItem {
+            objectName: "watchRowLimits"
+            visible: panel.limitsAvailable
+            height: visible ? implicitHeight : 0
+            enabled: rowMenu.item !== null && !rowMenu.item.isGroup
+            text: rowMenu.many > 0 ? qsTr("Limits of %Ln values\u2026", "", rowMenu.many) : qsTr("Limits\u2026")
+            onTriggered: panel.openLimits(panel.menuRow)
         }
         MenuSeparator {}
         MenuItem {

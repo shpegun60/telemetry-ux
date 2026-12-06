@@ -31,7 +31,9 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -513,6 +515,60 @@ struct DynamicConfiguratorProvider::Impl {
 		ownCountedMembership = watch.membership();
 		return ownCount;
 	}
+	// A value's limits (S4-H), by path; NaN for a bound not set.
+	struct Limit {
+		double low = std::numeric_limits<double>::quiet_NaN();
+		double high = std::numeric_limits<double>::quiet_NaN();
+	};
+	QHash<QString, Limit> limits;
+	static constexpr int limitsKept = 4096;
+	static QVariantMap limitValue(const Limit& limit)
+	{
+		QVariantMap value;
+		if (!std::isnan(limit.low))
+			value.insert(QStringLiteral("low"), limit.low);
+		if (!std::isnan(limit.high))
+			value.insert(QStringLiteral("high"), limit.high);
+		return value;
+	}
+	// A bound as given: a finite number, or null or nothing for none.
+	static bool bound(const QVariant& value, double& out)
+	{
+		out = std::numeric_limits<double>::quiet_NaN();
+		if (!value.isValid() || value.isNull())
+			return true;
+		const auto type = value.metaType().id();
+		if (type != QMetaType::Double && type != QMetaType::Int && type != QMetaType::LongLong && type != QMetaType::Float &&
+		    type != QMetaType::UInt && type != QMetaType::ULongLong)
+			return false;
+		out = value.toDouble();
+		return std::isfinite(out);
+	}
+	// A saved limit: {low, high}, at least one, low below high.
+	static std::optional<Limit> parseLimit(const QVariant& value)
+	{
+		if (value.metaType().id() != QMetaType::QVariantMap)
+			return std::nullopt;
+		const auto map = value.toMap();
+		for (auto at = map.cbegin(); at != map.cend(); ++at)
+			if (at.key() != QStringLiteral("low") && at.key() != QStringLiteral("high"))
+				return std::nullopt;
+		Limit limit;
+		if (!bound(map.value(QStringLiteral("low")), limit.low) || !bound(map.value(QStringLiteral("high")), limit.high) ||
+		    (std::isnan(limit.low) && std::isnan(limit.high)) ||
+		    (!std::isnan(limit.low) && !std::isnan(limit.high) && !(limit.low < limit.high)))
+			return std::nullopt;
+		return limit;
+	}
+	// Limits as a "watch.limits" state: each path given that has some.
+	QVariantMap limitState(const QStringList& paths) const
+	{
+		QVariantMap state;
+		for (const auto& path : paths)
+			if (const auto own = limits.constFind(path); own != limits.cend())
+				state.insert(path, limitValue(own.value()));
+		return state;
+	}
 	QHash<QString, WatchNumberFormat> pathFormats() const
 	{
 		const auto* model = qobject_cast<const WatchlistModel*>(watch.model());
@@ -938,7 +994,22 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		if (!q)
 			return {UndoOutcome::Kind::Skipped, DynamicConfiguratorProvider::tr("the Watchlist is gone")};
+		if (kind == QStringLiteral("watch.limits"))
+			return applyLimits(state, keys);
 		return kind == QStringLiteral("watch.format") ? applyFormats(state, keys) : applyRows(state, keys);
+	}
+
+	// The limits a step names, back as it says; every other path's stay.
+	UndoOutcome applyLimits(const QVariantMap& state, const QStringList& keys)
+	{
+		for (const auto& key : keys) {
+			if (const auto limit = state.contains(key) ? parseLimit(state.value(key)) : std::nullopt)
+				limits.insert(key, *limit);
+			else
+				limits.remove(key);
+		}
+		notify();
+		return {};
 	}
 
 	// The formats a step names, back as it says; every other path's stays.
@@ -4275,6 +4346,84 @@ QVariantMap DynamicConfiguratorProvider::watchRowFormats() const
 	for (auto at = formats.cbegin(); at != formats.cend(); ++at)
 		saved.insert(at.key(), watch_format::name(at.value()));
 	return saved;
+}
+
+QVariantMap DynamicConfiguratorProvider::watchLimits() const
+{
+	QVariantMap saved;
+	for (auto at = d->limits.cbegin(); at != d->limits.cend(); ++at)
+		saved.insert(at.key(), Impl::limitValue(at.value()));
+	return saved;
+}
+
+QVariantMap DynamicConfiguratorProvider::setWatchLimits(const QVariantList& rows, const QVariant& low, const QVariant& high)
+{
+	auto p = d;
+	QVariantMap result{{QStringLiteral("status"), QStringLiteral("refused")}};
+	const auto* model = qobject_cast<const WatchlistModel*>(p->watch.model());
+	Impl::Limit limit;
+	if (!model || !Impl::bound(low, limit.low) || !Impl::bound(high, limit.high)) {
+		result[QStringLiteral("message")] = tr("Type a number for Low or High, or leave it empty.");
+		return result;
+	}
+	if (!std::isnan(limit.low) && !std::isnan(limit.high) && !(limit.low < limit.high)) {
+		result[QStringLiteral("message")] = tr("Low must be below High.");
+		return result;
+	}
+	QStringList paths;
+	for (const auto& row : rows) {
+		bool ok = false;
+		const int at = row.toInt(&ok);
+		if (!ok || at < 0 || at >= model->count()) {
+			result[QStringLiteral("message")] = tr("That row is not in the Watchlist.");
+			return result;
+		}
+		if (const auto path = model->index(at, 0).data(WatchlistModel::NameRole).toString(); !paths.contains(path))
+			paths << path;
+	}
+	const bool clear = std::isnan(limit.low) && std::isnan(limit.high);
+	if (paths.isEmpty() || (!clear && p->limits.size() + paths.size() > Impl::limitsKept + p->limitState(paths).size())) {
+		result[QStringLiteral("message")] = paths.isEmpty() ? tr("Choose a value first.")
+		                                                    : tr("The Watchlist keeps limits for %L1 values.").arg(Impl::limitsKept);
+		return result;
+	}
+	const auto before = p->limitState(paths);
+	for (const auto& path : std::as_const(paths)) {
+		if (clear)
+			p->limits.remove(path);
+		else
+			p->limits.insert(path, limit);
+	}
+	const auto after = p->limitState(paths);
+	if (after == before) {
+		result[QStringLiteral("status")] = QStringLiteral("unchanged");
+		return result;
+	}
+	// Each Apply its own step: a limit is typed, never stepped through.
+	const auto what = paths.size() == 1 ? paths.first() : tr("%L1 values").arg(paths.size());
+	result[QStringLiteral("serial")] =
+	    p->recordWatch(clear ? tr("Clear the limits of %1").arg(what) : tr("Set the limits of %1").arg(what), QStringLiteral("watch.limits"),
+	                   before, after);
+	result[QStringLiteral("status")] = QStringLiteral("ok");
+	p->notify();
+	return result;
+}
+
+bool DynamicConfiguratorProvider::restoreWatchLimits(const QVariantMap& limits)
+{
+	auto p = d;
+	if (limits.size() > Impl::limitsKept)
+		return false;
+	QHash<QString, Impl::Limit> parsed;
+	for (auto at = limits.cbegin(); at != limits.cend(); ++at) {
+		const auto limit = Impl::parseLimit(at.value());
+		if (at.key().isEmpty() || !limit)
+			return false;
+		parsed.insert(at.key(), *limit);
+	}
+	p->limits = std::move(parsed);
+	p->notify();
+	return true;
 }
 
 bool DynamicConfiguratorProvider::setWatchRowFormats(const QVariantMap& formats)
