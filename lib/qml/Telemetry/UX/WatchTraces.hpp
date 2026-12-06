@@ -207,12 +207,17 @@ public:
 	// the time not read is never drawn as if it were.
 	// Why nothing was read for a while (LP-1g): the Watchlist stopped, or
 	// the device gone. From the break to the next reading; to 0 while it lasts.
-	enum class PauseReason : quint8 { Stopped, Disconnected };
+	// NotRecorded: between two runs of a recording shown one after another
+	// (TR-4), from one run's last reading to the next run's first.
+	enum class PauseReason : quint8 { Stopped, Disconnected, NotRecorded };
 	struct Pause {
 		qint64 fromNs = 0, toNs = 0;
 		PauseReason reason = PauseReason::Stopped;
 	};
 	void breakAll(PauseReason reason = PauseReason::Stopped);
+	// A recording's own pauses in place of the live ones (TR-4): the gaps
+	// between the runs it shows, in time order, each ended (toNs set).
+	void setRecordedPauses(std::deque<Pause> pauses);
 	// The last 1,024 pauses, oldest first.
 	[[nodiscard]] const std::deque<Pause>& pauses() const noexcept { return store_->pauses; }
 	// Whether path is in the Watchlist now; one that left keeps its readings.

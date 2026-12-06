@@ -2710,3 +2710,12 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   memory cap keeps a value plotted anywhere to the last.
 - `TracePlot` and `TraceView` are unchanged: give a `TracePlot` the new
   object as its `traces`.
+
+## A recording's gaps between runs (TR-4 part 1, December 2026)
+
+- `WatchTraces::PauseReason::NotRecorded` and `setRecordedPauses(pauses)`: a
+  recording shown run after run gives the time between two runs as pauses,
+  in place of the live ones.
+- `TraceView` draws them as bands captioned "No recording 20:36–22:14" (the
+  seconds too when both ends fall in one minute); `gapWordsAt(x)` gives the
+  words of any band drawn at x.

@@ -332,6 +332,8 @@ public:
 	// The words of a gap band too narrow to carry its caption, at x (the
 	// view's own pixels); empty elsewhere.
 	Q_INVOKABLE QString gapCaptionAt(qreal x) const;
+	// The words of any gap band drawn at x, captioned or not; empty elsewhere.
+	Q_INVOKABLE QString gapWordsAt(qreal x) const;
 	// A plotted value over that range, from its readings as read (never
 	// k x value + b). A number: {count, failed, min, max, minUtcMs, maxUtcMs,
 	// mean, peakToPeak, deviation}; a state: {count, failed, changes,
@@ -550,7 +552,7 @@ private:
 	QRectF valuesArea_;
 	int drawnDots_ = 0, drawnGaps_ = 0, drawnEnds_ = 0;
 	struct NarrowGap { qreal x0, x1; QString words; };
-	std::vector<NarrowGap> narrowGaps_;
+	std::vector<NarrowGap> narrowGaps_, drawnGapWords_;
 	QColor gapColor_{0x15, 0x1d, 0x27};
 	qint64 narrowSinceNs_ = 0;
 	// Per path: drawn per pixel rather than raw, for the hysteresis.
