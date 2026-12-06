@@ -785,6 +785,13 @@ std::optional<WatchNumberFormat> WatchlistModel::rowFormat(int row) const
 	return row >= 0 && row < count_ ? rows_[row].format : std::nullopt;
 }
 
+QString WatchlistModel::writableText(int row) const
+{
+	if (row < 0 || row >= count_ || rows_[row].status != QStringLiteral("Ok"))
+		return {};
+	return canonicalText(rows_[row].value);
+}
+
 WatchValueType WatchlistModel::valueType(int row) const
 {
 	return row >= 0 && row < count_ ? rows_[row].value.type : WatchValueType{};

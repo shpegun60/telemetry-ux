@@ -6,6 +6,7 @@
 #include "WatchSample.hpp"
 #include "WatchFrame.hpp"
 #include <QtCore/QAbstractItemModel>
+#include <QtCore/QUrl>
 #include <memory>
 
 namespace telemetry::ux {
@@ -193,6 +194,10 @@ class DynamicConfiguratorProvider final : public QObject, public PathCompletionS
 	// high: 50}}, a bound not set absent. Kept for paths not watched now too,
 	// as row formats are; a reading outside them is marked in its row.
 	Q_PROPERTY(QVariantMap watchLimits READ watchLimits NOTIFY stateChanged)
+	// A parameter set the Watchlist is compared with (S6-A): {path: value}
+	// as its file has them, and the file's name; empty when none.
+	Q_PROPERTY(QVariantMap watchSet READ watchSet NOTIFY stateChanged)
+	Q_PROPERTY(QString watchSetName READ watchSetName NOTIFY stateChanged)
 	Q_PROPERTY(int watchLimit READ watchLimit CONSTANT)
 	// Where the Watchlist's changes go as steps to undo (UR-1): rows added and
 	// removed ("watch.rows", by path, with their places and own formats) and
@@ -384,6 +389,25 @@ public:
 	// Saved limits back, as a project puts them: no step. false, and nothing
 	// changed, for a map that is not limits.
 	Q_INVOKABLE bool restoreWatchLimits(const QVariantMap& limits);
+	// A parameter set (S6-A): the values of rows (every row when none is
+	// given) that can be written and have been read, as "path = value" lines
+	// in no number format - the lines a Batch, the "+" row and a set file
+	// read alike - under "#" lines naming the device and the time. {status:
+	// ok or refused, saved, skipped (not writable or not read), message}.
+	Q_INVOKABLE QVariantMap saveWatchSet(const QUrl& file, const QVariantList& rows = {});
+	// Reads a set to compare the Watchlist with; blank and "#" lines are
+	// skipped, a line with no " = " is counted as ignored. {status: ok or
+	// refused, values, ignored, message}.
+	Q_INVOKABLE QVariantMap loadWatchSet(const QUrl& file);
+	Q_INVOKABLE void clearWatchSet();
+	QVariantMap watchSet() const;
+	QString watchSetName() const;
+	// How the value in row compares with the set: {saved (the set's value,
+	// absent when it has none), current (as a write takes it), differs};
+	// empty without a set.
+	Q_INVOKABLE QVariantMap watchSetEntry(int row) const;
+	// The set's paths the Watchlist does not watch, in the file's order.
+	Q_INVOKABLE QStringList watchSetMissing() const;
 	// Whether any watched value is shown other than as Original: the
 	// Watchlist's format, or a row's own that is not Original.
 	Q_INVOKABLE bool watchFormatsDiffer() const;

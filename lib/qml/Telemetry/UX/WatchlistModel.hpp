@@ -169,6 +169,9 @@ public:
 	[[nodiscard]] WatchValueType valueType(int row) const;
 	// The row's last reading as it is shown, in its format: "Idle (2)".
 	[[nodiscard]] QString shownText(int row) const;
+	// The row's last reading as a write takes it, in no number format:
+	// "1.5", "-2", "true"; "" when it has no value read (S6-A).
+	[[nodiscard]] QString writableText(int row) const;
 	// What a typed text writes, in the row's format: "2" for "2.0" in an f32
 	// row, "Idle (0x02)" for "2" in an enum row shown in hex; text itself when
 	// it is no value of the row's type.
