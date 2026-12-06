@@ -204,6 +204,19 @@ QString refusedText(const client::ResultView& result)
 	           : QStringLiteral("Failed: %1").arg(status_words::said(result.status));
 }
 
+// A reading's time: when its reply arrived (PL-2 b), which the storage holds
+// while it hands that reply to the client - however late the GUI thread got
+// round to it; the time now when there is none (a timeout, a refusal made
+// before sending). UTC goes back by the same amount.
+WatchTimestamp replyStamp(const integration::qt::ConnectionStorage* storage)
+{
+	const auto now = WatchTimestamp::now();
+	const auto arrival = storage ? storage->deliveringArrivalNs : 0;
+	if (arrival <= 0 || arrival > now.monotonicNs)
+		return now;
+	return {arrival, now.utcMs - (now.monotonicNs - arrival) / 1000000};
+}
+
 WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 {
 	using Session = integration::qt::ConnectionSession;
@@ -271,12 +284,13 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 		}
 		const WatchSourceSnapshot origin{storage->inspector.session(), storage->schema.fingerprint(), storage->schema.generation()};
 		return session->readMany(
-		    ids, [done = std::move(done), frozen = std::move(frozen), origin](const rm::ReadManyResult& result) noexcept {
+		    ids, [done = std::move(done), frozen = std::move(frozen), origin, at = storage.get()](
+		             const rm::ReadManyResult& result) noexcept {
 			    WatchlistCompletion out;
 			    out.rows = *frozen;
 			    out.source = origin;
 			    out.native = watchStatus(result.operation, int(result.valueStatus));
-			    out.completed = WatchTimestamp::now();
+			    out.completed = replyStamp(at);
 			    out.status = result.operation.status;
 			    if (out.status == client::Status::Ok &&
 			        (!result.operation.succeeded() || result.valueStatus != rm::ValueStatus::Ok))
@@ -338,12 +352,12 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 			return {client::Status::NotAdmitted, {}};
 		const WatchSourceSnapshot origin{storage->inspector.session(), storage->schema.fingerprint(), storage->schema.generation()};
 		return session->readFieldValue(
-		    field, [done = std::move(done), rows = std::move(rows), plan = std::move(plan), origin](
+		    field, [done = std::move(done), rows = std::move(rows), plan = std::move(plan), origin, at = storage.get()](
 		               const integration::dynamic::DynamicResult& result) noexcept {
 			    WatchlistCompletion out;
 			    out.source = origin;
 			    out.native = watchStatus(result.operation, int(result.valueStatus));
-			    out.completed = WatchTimestamp::now();
+			    out.completed = replyStamp(at);
 			    out.status = result.operation.status;
 			    if (result.operation.succeeded() && !result.hasValue())
 				    out.status = client::Status::CodecError;
@@ -410,11 +424,11 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 		return session->batch(
 		    std::span{requests}.first(fields.size()),
 		    [done = std::move(done), rows = std::move(rows), plan = std::move(plan), parts = std::move(parts),
-		     origin](const bt::BatchResult& result) noexcept {
+		     origin, at = storage.get()](const bt::BatchResult& result) noexcept {
 			    WatchlistCompletion out;
 			    out.source = origin;
 			    out.native = watchStatus(result.operation, int(result.valueStatus));
-			    out.completed = WatchTimestamp::now();
+			    out.completed = replyStamp(at);
 			    out.status = result.operation.status;
 			    out.members = std::move(*rows);
 			    out.count = int(out.members.size());
@@ -463,12 +477,12 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 		if (!type.valid()) return {client::Status::NotAdmitted, {}};
 		const WatchSourceSnapshot origin{storage->inspector.session(), storage->schema.fingerprint(), storage->schema.generation()};
 		return session->readFieldValue(
-		    id, [id, type, origin, done = std::move(done)](
+		    id, [id, type, origin, at = storage.get(), done = std::move(done)](
 		            const integration::dynamic::DynamicResult& result) noexcept {
 			    WatchlistCompletion out;
 			    out.source = origin;
 			    out.native = watchStatus(result.operation, int(result.valueStatus));
-			    out.completed = WatchTimestamp::now();
+			    out.completed = replyStamp(at);
 			    out.rows[0].value.type = type;
 			    out.rows[0].itemStatus = result.operation.endpointStatus;
 			    out.rows[0].valueStatus = qint32(result.valueStatus);
