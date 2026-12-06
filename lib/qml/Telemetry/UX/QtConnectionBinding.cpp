@@ -1,5 +1,6 @@
 // One session-owned view registry with automatic retirement and rebinding. MIT.
 #include "QtConnectionBinding.hpp"
+#include "StatusWords.hpp"
 #include "DynamicWatchlist.hpp"
 #include "DynamicBatch.hpp"
 #include "EndpointPreviews.hpp"
@@ -191,9 +192,16 @@ bool planLeaves(const integration::qt::ConnectionStorage& storage, WatchLeaves& 
 	}
 	return true;
 }
+// A row with no value: "Refused: " when the device answered no, "Failed: "
+// when no answer came or it could not be read - the statuses the Watchlist
+// words as "Refused" and "Failed" - and why, from the one table (S4-F), for
+// the row's tooltip.
 QString refusedText(const client::ResultView& result)
 {
-	return QStringLiteral("Field refused (dispatch %1, endpoint %2)").arg(result.dispatch).arg(result.endpointStatus);
+	return result.status == client::Status::Ok
+	           ? QStringLiteral("Refused: %1")
+	                 .arg(status_words::said(result.operation, result.dispatch, result.endpointStatus))
+	           : QStringLiteral("Failed: %1").arg(status_words::said(result.status));
 }
 
 // A reading's time: when its reply arrived (PL-2 b), which the storage holds
@@ -481,11 +489,7 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 			    out.status = result.operation.status;
 			    out.count = 1;
 			    out.rows[0].id = id;
-			    out.rows[0].status =
-			        result.hasValue() ? QStringLiteral("Ok")
-			                          : QStringLiteral("Field refused (dispatch %1, endpoint %2)")
-			                                .arg(result.operation.dispatch)
-			                                .arg(result.operation.endpointStatus);
+			    out.rows[0].status = result.hasValue() ? QStringLiteral("Ok") : refusedText(result.operation);
 			    if (result.operation.succeeded() && !result.hasValue())
 				    out.status = client::Status::CodecError;
 			    if (result.hasValue()) {

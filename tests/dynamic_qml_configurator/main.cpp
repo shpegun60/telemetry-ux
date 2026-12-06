@@ -2,11 +2,14 @@
 #include "Fixture.hpp"
 #include "../helpers/UndoKinds.hpp"
 #include <Telemetry/UX/EventLog.hpp>
+#include <Telemetry/UX/StatusWords.hpp>
+#include <Telemetry/UX/Wording.hpp>
 #include <Telemetry/UX/WatchKey.hpp>
 #include <Telemetry/UX/WatchTraces.hpp>
 #include <Telemetry/UX/WatchLeaves.hpp>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QPointer>
+#include <QtCore/QSet>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QTime>
 #include <QtGui/QGuiApplication>
@@ -1330,6 +1333,13 @@ static void operationOutcomes()
 	CHECK(log.count() == 7 && log.errorCount() == 1);
 	CHECK(log.newest() == QStringLiteral("device/Inspect (0)  refused · the device does not take these request values"));
 	CHECK(log.index(6).data(LogModel::LineRole).toString() == QStringLiteral("device/Reset  executed"));
+	// The developer view (S4-F): the same refusal names the protocol's term.
+	telemetry::ux::Wording::showTerms(true);
+	CHECK(provider.callService());
+	h.pump();
+	telemetry::ux::Wording::showTerms(false);
+	CHECK(told.size() == 16 &&
+	      value(15, "text") == QStringLiteral("refused · the device does not take these request values [Service InvalidArgument (1)]"));
 }
 
 // Without a Watchlist source nothing can be watched yet: no box, no reason,
@@ -1706,6 +1716,84 @@ static void undoHistoryCore()
 	CHECK(provider.history() == nullptr && assigned.count() == 2);
 }
 
+// S4-F: every status in plain words from one table - none without words, no
+// numbers and no enumerator names in them - each with its own protocol term,
+// and the developer view (Wording, one switch from C++ or QML) adding the term.
+static void statusWordsTable()
+{
+	namespace words = telemetry::ux::status_words;
+	using telemetry::ux::Wording;
+	using Status = telemetry::client::Status;
+	using Operation = telemetry::client::Operation;
+	const QRegularExpression plain(QStringLiteral("^[a-z][a-z ',-]*[a-z]$"));
+	Wording::showTerms(false);
+	QSet<QString> terms;
+	for (unsigned code = 0; code <= static_cast<unsigned>(Status::Unsupported); ++code) {
+		const auto status = static_cast<Status>(code);
+		const auto why = words::why(status);
+		const auto term = words::term(status);
+		if (status == Status::Ok) {
+			CHECK(why.isEmpty() && term.isEmpty());
+			continue;
+		}
+		const bool shaped = plain.match(why).hasMatch() && term.startsWith(QStringLiteral("client ")) &&
+		                    term.endsWith(QStringLiteral(" (%1)").arg(code)) && !terms.contains(term);
+		if (!shaped)
+			std::fprintf(stderr, "client status %u: \"%s\" [%s]\n", code, qPrintable(why), qPrintable(term));
+		CHECK(shaped);
+		CHECK(!why.contains(term.section(QLatin1Char(' '), 1, 1)));
+		terms.insert(term);
+		CHECK(words::said(status) == why);
+	}
+	CHECK(words::why(Status::Timeout) == QStringLiteral("the device did not answer in time"));
+	// The device's refusals: the router's, then each operation's own codes.
+	for (unsigned code = 0; code < 16; ++code) {
+		for (const auto operation : {Operation::FieldWrite, Operation::Command, Operation::Service, Operation::FieldRead,
+		                             Operation::ReadMany, Operation::Batch, Operation::Resource}) {
+			const auto why = words::why(operation, 0, std::uint8_t(code));
+			const auto term = words::term(operation, 0, std::uint8_t(code));
+			const bool success = code == 0 || (operation == Operation::Command && code == 1);
+			const bool shaped = success ? why.isEmpty() && term.isEmpty() : plain.match(why).hasMatch() && !term.isEmpty();
+			if (!shaped)
+				std::fprintf(stderr, "operation %u code %u: \"%s\" [%s]\n", unsigned(operation), code, qPrintable(why),
+				             qPrintable(term));
+			CHECK(shaped);
+		}
+		const auto why = words::why(Operation::FieldWrite, std::uint8_t(code), 0);
+		CHECK(code == 0 ? why.isEmpty() : plain.match(why).hasMatch());
+	}
+	CHECK(words::why(Operation::FieldWrite, 0, 3) == QStringLiteral("the device does not take this value") &&
+	      words::term(Operation::FieldWrite, 0, 3) == QStringLiteral("FieldWrite InvalidValue (3)"));
+	CHECK(words::why(Operation::Command, 0, 6) == QStringLiteral("the device was busy") &&
+	      words::term(Operation::Command, 0, 6) == QStringLiteral("Command Busy (6)"));
+	CHECK(words::why(Operation::Service, 4, 1) == QStringLiteral("the device does not have it") &&
+	      words::term(Operation::Service, 4, 1) == QStringLiteral("dispatch NotFound (4)"));
+	CHECK(words::why(Operation::Service, 12, 0) == QStringLiteral("the device refused it") &&
+	      words::term(Operation::Service, 12, 0) == QStringLiteral("dispatch 12"));
+	CHECK(words::why(Operation::FieldWrite, 0, 40) == QStringLiteral("the device refused it") &&
+	      words::term(Operation::FieldWrite, 0, 40) == QStringLiteral("FieldWrite 40"));
+	// The client's status before the device's.
+	CHECK(words::why(Status::Timeout, Operation::FieldWrite, 0, 3) == words::why(Status::Timeout));
+	CHECK(words::why(Status::Ok, Operation::FieldWrite, 0, 3) == words::why(Operation::FieldWrite, 0, 3));
+	// The developer view: the term after the words, from C++ and from QML.
+	Wording::showTerms(true);
+	CHECK(words::said(Status::Timeout) == QStringLiteral("the device did not answer in time [client Timeout (7)]"));
+	CHECK(words::said(Operation::FieldWrite, 0, 2) == QStringLiteral("it is read-only on the device [FieldWrite ReadOnly (2)]"));
+	CHECK(words::said(Operation::Command, 0, 1).isEmpty());
+	Wording::showTerms(false);
+	CHECK(words::said(Status::Timeout) == QStringLiteral("the device did not answer in time"));
+	QQmlEngine engine;
+	auto* wording = engine.singletonInstance<Wording*>("Telemetry.UX", "Wording");
+	CHECK(wording && !wording->property("protocolTerms").toBool());
+	if (wording) {
+		QSignalSpy changed(wording, &Wording::protocolTermsChanged);
+		CHECK(wording->setProperty("protocolTerms", true) && Wording::termsShown() && changed.count() == 1);
+		CHECK(wording->setProperty("protocolTerms", true) && changed.count() == 1);
+		Wording::showTerms(false);
+		CHECK(!wording->property("protocolTerms").toBool() && changed.count() == 2);
+	}
+}
+
 int main(int argc, char** argv)
 {
 	QGuiApplication application(argc, argv);
@@ -1718,6 +1806,8 @@ int main(int argc, char** argv)
 	const auto arguments = application.arguments();
 	const auto caseAt = arguments.indexOf(QStringLiteral("--case"));
 	const auto selectedCase = caseAt >= 0 ? arguments.value(caseAt + 1) : QString{};
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("words"))
+		statusWordsTable();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("discard"))
 		selectionDiscardContract();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("independent"))

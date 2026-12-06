@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "DeviceFileLive.hpp"
+#include "StatusWords.hpp"
 #include "DeviceFilesModel.hpp"
 #include "FileContent.hpp"
 #include <integration/files/Client.hpp>
@@ -289,7 +290,7 @@ void DeviceFileLive::poll()
 			break;
 		default:
 			if (status == client::Status::Timeout) {
-				problem_ = tr("the device did not answer in time");
+				problem_ = status_words::said(status);
 			} else {
 				problem_ = tr("not connected");
 				waiting_ = true;
