@@ -362,6 +362,7 @@ void HexView::moveTo(qint64 offset, bool extend)
 	nibble_ = 0;
 	if (!extend)
 		anchor_ = offset;
+	differenceStart_ = differenceEnd_ = -1;
 	ensureVisible(offset);
 	setNotice({});
 	changed();
@@ -375,9 +376,58 @@ void HexView::selectRange(qint64 start, qint64 length)
 	const auto end = start + std::min<qint64>(length, bytes_.size() - start) - 1;
 	anchor_ = start;
 	cursor_ = end;
+	differenceStart_ = differenceEnd_ = -1;
 	ensureVisible(start, true);
 	setNotice({});
 	changed();
+}
+
+QString HexView::nextDifference(bool forward)
+{
+	if (!content_ || bytes_.isEmpty())
+		return tr("No file is open.");
+	const auto differs = [this](qint64 at) { return content_->isEdited(at) || content_->differsFromReference(at); };
+	const qint64 size = bytes_.size();
+	const qint64 low = std::clamp<qint64>(std::min(cursor_, anchor_), 0, size - 1);
+	const qint64 high = std::clamp<qint64>(std::max(cursor_, anchor_), 0, size - 1);
+	const bool selected = cursor_ != anchor_ || (low == differenceStart_ && high == differenceEnd_);
+	qint64 start = 0, end = 0;
+	if (forward) {
+		// After a selection, or from the cursor; past a run begun before.
+		qint64 at = selected ? high + 1 : low;
+		if (at > 0 && at < size && differs(at - 1))
+			while (at < size && differs(at))
+				++at;
+		while (at < size && !differs(at))
+			++at;
+		if (at >= size) {
+			const auto words = tr("No difference after the cursor.");
+			setNotice(words);
+			return words;
+		}
+		start = end = at;
+		while (end + 1 < size && differs(end + 1))
+			++end;
+	} else {
+		// Before the run the selection or the cursor is in.
+		qint64 at = low;
+		while (at >= 0 && differs(at))
+			--at;
+		while (at >= 0 && !differs(at))
+			--at;
+		if (at < 0) {
+			const auto words = tr("No difference before the cursor.");
+			setNotice(words);
+			return words;
+		}
+		start = end = at;
+		while (start > 0 && differs(start - 1))
+			--start;
+	}
+	selectRange(start, end - start + 1);
+	differenceStart_ = start;
+	differenceEnd_ = end;
+	return {};
 }
 
 void HexView::selectAll()
@@ -1175,6 +1225,9 @@ void HexView::keyPressEvent(QKeyEvent* event)
 				return;
 			}
 			copy(textPane_ ? QStringLiteral("text") : QStringLiteral("hex"));
+			break;
+		case Qt::Key_F8:
+			nextDifference(!extend);
 			break;
 		case Qt::Key_Menu: {
 			const auto at = columns(bytesPerRow_, textColumn_);

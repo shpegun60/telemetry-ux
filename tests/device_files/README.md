@@ -184,6 +184,12 @@ over localhost TCP to the SDK's native server. No board.
   - **Editing:** nothing until Edit; two hex digits write a byte, the first the
     high one, a letter in the text column one; typing writes in place without
     copying the file; one Ctrl+Z per run of typing, Ctrl+Y; saved to disk.
+  - **Next and Previous difference** (F8, Shift+F8): each run of edited bytes
+    selected in turn, from inside a run the next one, from the end the one
+    before, a run of one byte passed by the next press; past the last, before
+    the first and with nothing changed, said in words. From a host's menu
+    (`FileViewer`): Next difference to a byte other than the device's, in Hex;
+    Find opening the table's own; Go to offered in Hex and not in a table.
   - **Paste over the bytes:** hex in the hex column, UTF-8 in the text column,
     never past a selection or the file's end, each message, bad hex refused,
     one step to undo each; **Replace:** a first press finds, the next writes

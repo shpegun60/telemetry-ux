@@ -110,6 +110,10 @@ FocusScope {
     Component.onDestruction: retiring = true
 
     function focusContent() { if (!retiring) tree.forceActiveFocus() }
+    function openFind() {
+        findField.forceActiveFocus()
+        findField.selectAll()
+    }
     function current() { return tree.selectionModel.currentIndex }
     function copyAs(format, whole) {
         const text = whole ? view.decoded.textOfAll(format) : view.decoded.textOf(view.current(), format)

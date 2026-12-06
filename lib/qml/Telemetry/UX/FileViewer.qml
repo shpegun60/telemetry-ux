@@ -124,6 +124,9 @@ Pane {
     // Restore the device's version: asked with how many bytes go back, edits
     // not saved included; one step, so Undo takes it back.
     readonly property bool restorable: !!content && content.hasReference && content.referenceDiffers > 0
+    // Bytes edited and not saved, or other than the device's as read: Next
+    // and Previous difference (F8, Shift+F8) have somewhere to go.
+    readonly property bool differences: !!content && (content.editedBytes > 0 || (content.hasReference && content.referenceDiffers > 0))
     function askRestore() {
         if (viewer.ready && viewer.restorable)
             restoreDialog.open()
@@ -140,6 +143,33 @@ Pane {
             return
         viewer.mode = "hex"
         hexPane.openReplace()
+    }
+    // Find and Go to, from a menu, in the view in front: Find in every view,
+    // Go to (an offset, a line) in Hex and Text.
+    readonly property bool findable: shownMode.length > 0
+    readonly property bool goable: shownMode === "hex" || shownMode === "text"
+    function openFind() {
+        if (shownMode === "hex")
+            hexPane.openFind()
+        else if (shownMode === "text")
+            textPane.openFind()
+        else if (shownMode === "table")
+            tablePane.openFind()
+        else if (shownMode === "decoded" && decodedView.item && decodedView.item.openFind)
+            decodedView.item.openFind()
+    }
+    function openGoTo() {
+        if (shownMode === "hex")
+            hexPane.openGoTo()
+        else if (shownMode === "text")
+            textPane.openGoto()
+    }
+    // Next and Previous difference, from a menu: in Hex, where they are drawn.
+    function nextDifference(forward) {
+        if (!viewer.ready)
+            return ""
+        viewer.mode = "hex"
+        return hexPane.nextDifference(forward)
     }
     // Save a copy as…: what the tab shows, edits not saved included.
     function saveCopy() {
