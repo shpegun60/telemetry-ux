@@ -1325,6 +1325,34 @@ void TraceView::autoLane(const QString& path)
 	update();
 }
 
+QString TraceView::setValueRange(qreal low, qreal high, const QString& path)
+{
+	if (!hasNumbers_)
+		return tr("No numbers are plotted.");
+	if (!std::isfinite(low) || !std::isfinite(high) || low < -valueLimit || high > valueLimit)
+		return tr("Type a number in From and in To.");
+	if (!(high - low > std::max(std::abs(low), std::abs(high)) * 1e-12 + 1e-300))
+		return tr("From must be below To.");
+	const Range range{low, high};
+	if (!numberLanes_.empty()) {
+		QHash<QString, Range> next;
+		for (const auto& lane : numberLanes_)
+			if (path.isEmpty() || lane.path == path)
+				next.insert(lane.path, range);
+		if (next.isEmpty())
+			return tr("%1 has no lane of numbers.").arg(path);
+		remember(true);
+		laneManual_.insert(next);
+	} else {
+		remember(true);
+		valueAuto_ = false;
+		manual_ = range;
+	}
+	Q_EMIT viewChanged();
+	update();
+	return {};
+}
+
 void TraceView::zoomValuesAt(qreal factor, QPointF at)
 {
 	pointerY_ = at.y();
