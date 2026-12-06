@@ -167,7 +167,10 @@ def main():
               'Pure view unexpectedly requires a runtime plugin')
         check('prefer :/qt/qml/Telemetry/UX/' in module, 'The module left the standard /qt/qml resource prefix')
         style = styles[0].read_text(encoding='utf-8')
-        check('module TelemetryDark' in style and 'Button 2.15 Button.qml' in style and 'prefer :/qt/qml/TelemetryDark/' in style
+        # Qt Quick Controls imports a style without a version; the controls are
+        # listed at the module's major version.
+        check('module TelemetryDark' in style and bool(re.search(r'^Button 2\.\d+ Button\.qml$', style, re.MULTILINE))
+              and 'prefer :/qt/qml/TelemetryDark/' in style
               and not re.search(r'^\s*(?:optional\s+)?plugin\s', style, re.MULTILINE),
               'The installed style changed its URI, its controls, its resource prefix or needs a plugin')
         check('add_library(TelemetryUX::style STATIC IMPORTED)' in exported, 'The public style target is missing')
