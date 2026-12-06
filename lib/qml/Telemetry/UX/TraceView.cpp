@@ -2441,6 +2441,7 @@ void TraceView::compose()
 	// curves, captioned with what and when where the words fit (LP-1g).
 	int gaps = 0, ends = 0;
 	narrowGaps_.clear();
+	drawnGapWords_.clear();
 	if (traces_) {
 		painter->save();
 		painter->setClipRect(area);
@@ -2457,8 +2458,19 @@ void TraceView::compose()
 			painter->fillRect(band, gapColor_);
 			++gaps;
 			const auto at = QDateTime::fromMSecsSinceEpoch(qint64(utcOf(pause.fromNs))).toString(QStringLiteral("HH:mm:ss"));
-			const auto words = pause.reason == WatchTraces::PauseReason::Disconnected ? tr("Disconnected %1").arg(at)
-			                                                                          : tr("Watchlist stopped %1").arg(at);
+			// Between two runs of a recording (TR-4): the hours nothing was
+			// recorded, the second shown when both ends fall in one minute.
+			const auto span = [&] {
+				const auto from = QDateTime::fromMSecsSinceEpoch(qint64(utcOf(pause.fromNs)));
+				const auto till = QDateTime::fromMSecsSinceEpoch(qint64(utcOf(to)));
+				const auto form = from.toString(QStringLiteral("HH:mm")) == till.toString(QStringLiteral("HH:mm"))
+				                      ? QStringLiteral("HH:mm:ss") : QStringLiteral("HH:mm");
+				return tr("No recording %1\u2013%2").arg(from.toString(form), till.toString(form));
+			};
+			const auto words = pause.reason == WatchTraces::PauseReason::NotRecorded    ? span()
+			                   : pause.reason == WatchTraces::PauseReason::Disconnected ? tr("Disconnected %1").arg(at)
+			                                                                            : tr("Watchlist stopped %1").arg(at);
+			drawnGapWords_.push_back({x0, x1, words});
 			if (metrics.horizontalAdvance(words) + 2 * pad <= band.width()) {
 				painter->setPen(labelColor_);
 				painter->setFont(font_);
@@ -2911,6 +2923,14 @@ void TraceView::compose()
 	else
 		QMetaObject::invokeMethod(this, &TraceView::handLayers, Qt::QueuedConnection);
 }
+QString TraceView::gapWordsAt(qreal x) const
+{
+	for (const auto& gap : drawnGapWords_)
+		if (x >= gap.x0 && x <= gap.x1)
+			return gap.words;
+	return {};
+}
+
 QString TraceView::gapCaptionAt(qreal x) const
 {
 	for (const auto& gap : narrowGaps_)

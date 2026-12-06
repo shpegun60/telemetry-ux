@@ -844,6 +844,27 @@ int main(int argc, char** argv)
 				QTest::mouseMove(window, QPoint(4, 4));
 				settle(100);
 			}
+			// A recording shown run after run (TR-4): the time between two runs a
+			// band captioned with its hours, in place of the live pauses.
+			{
+				const std::deque<ux::WatchTraces::Pause> live(traces.pauses().begin(), traces.pauses().end());
+				const auto now = ux::WatchTraces::nowNs();
+				traces.setRecordedPauses({{now - 5'000'000'000, now - 1'000'000'000, ux::WatchTraces::PauseReason::NotRecorded}});
+				settle(300);
+				CHECK(traces.pauses().size() == 1 && view->property("drawnGaps").toInt() == 1);
+				const auto area = view->property("plotArea").toRectF();
+				QString words;
+				for (double x = area.left(); x < area.right() && words.isEmpty(); x += 1)
+					CHECK(QMetaObject::invokeMethod(view, "gapWordsAt", Q_RETURN_ARG(QString, words), Q_ARG(qreal, x)));
+				const QRegularExpression said(QStringLiteral("^No recording \\d\\d:\\d\\d(:\\d\\d)?\u2013\\d\\d:\\d\\d(:\\d\\d)?$"));
+				if (!said.match(words).hasMatch())
+					std::fprintf(stderr, "gap words: %s\n", qPrintable(words));
+				CHECK(said.match(words).hasMatch());
+				shot(window, argc, argv, QStringLiteral("trace-plot-run-gap-760"));
+				traces.setRecordedPauses(live);
+				settle(200);
+				CHECK(traces.pauses().size() == live.size());
+			}
 			// Delete on a chip's settings button takes that curve off.
 			auto* settingsButton = all(content, "plotChipSettings").first();
 			settingsButton->forceActiveFocus(Qt::TabFocusReason);

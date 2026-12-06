@@ -500,6 +500,15 @@ void WatchTraces::breakAll(PauseReason reason)
 	}
 }
 
+void WatchTraces::setRecordedPauses(std::deque<Pause> pauses)
+{
+	while (pauses.size() > 1024)
+		pauses.pop_front();
+	store_->pauses = std::move(pauses);
+	++store_->revision;
+	announce();
+}
+
 double WatchTraces::lastReadUtcMs(const QString& path) const
 {
 	const auto it = store_->traces.constFind(path);
