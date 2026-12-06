@@ -2107,6 +2107,133 @@ ApplicationWindow {
 	connection.disconnect();
 }
 
+// The Watchlist's optional columns (S4-H): Min, Max, Mean and Age after
+// Value, over the readings the Plot keeps; chosen through the rows, so a host
+// keeps them; a bool or an enum has its age only; they give way first.
+void watchColumns()
+{
+	inspector_qml::TcpDemoServer peer;
+	CHECK(peer.listen());
+	host::ConnectionSession connection;
+	ux::QtConnectionBinding presentation{&connection};
+	auto* provider = presentation.createProvider();
+	connect(connection, peer);
+	provider->setWatchIndividual(true);
+	// A u64 at its maximum, an enum, and a float: none, a state, a number.
+	for (const auto& name : {QStringLiteral("Counter"), QStringLiteral("Mode")}) {
+		const auto field = endpoint(provider->endpoints(), name);
+		CHECK(field.isValid() && provider->addWatchMany({QVariant::fromValue(field)}).value("added").toInt() == 1);
+	}
+	CHECK(provider->addWatchPaths({QStringLiteral("measure/Voltage.Ua")}).value("added").toInt() == 1);
+	// A few reads, so each value has readings to sum up.
+	for (int read = 0; read < 3; ++read) {
+		provider->refreshWatch();
+		CHECK(await([&] { return !provider->watchActive() && !provider->watchPending(); }));
+	}
+	auto* traces = qobject_cast<ux::WatchTraces*>(provider->watchTraces());
+	CHECK(traces);
+
+	QQmlApplicationEngine engine;
+	engine.rootContext()->setContextProperty(QStringLiteral("testProvider"), provider);
+	QQmlComponent component(&engine);
+	component.setData(R"qml(
+import QtQuick
+import QtQuick.Controls
+import Telemetry.UX
+ApplicationWindow {
+    width: 900; height: 360; visible: true
+    WatchlistPanel { objectName: "panel"; anchors.fill: parent; provider: testProvider; collapsible: false }
+}
+)qml", QUrl(QStringLiteral("watch-columns.qml")));
+	CHECK(component.isReady());
+	std::unique_ptr<QObject> object(component.create());
+	auto* window = qobject_cast<QQuickWindow*>(object.get());
+	CHECK(window && QTest::qWaitForWindowExposed(window));
+	auto* panel = window->findChild<QObject*>(QStringLiteral("panel"));
+	auto* rows = panel ? panel->property("rows").value<QObject*>() : nullptr;
+	CHECK(rows && rows->property("columns").toStringList().isEmpty());
+	auto* root = window->contentItem();
+	CHECK(!visual(root, QStringLiteral("watchColumn_minimum")));
+	// Kept in their own order, each once, the unknown left out.
+	rows->setProperty("columns", QStringList{QStringLiteral("age"), QStringLiteral("mean"), QStringLiteral("minimum"),
+	                                         QStringLiteral("mean"), QStringLiteral("unit")});
+	CHECK(rows->property("columns").toStringList() ==
+	      (QStringList{QStringLiteral("minimum"), QStringLiteral("mean"), QStringLiteral("age")}));
+	auto* valueTitle = control(root, QStringLiteral("watchColumnValue"));
+	auto* minimumTitle = control(root, QStringLiteral("watchColumn_minimum"));
+	auto* meanTitle = control(root, QStringLiteral("watchColumn_mean"));
+	auto* ageTitle = control(root, QStringLiteral("watchColumn_age"));
+	auto* typeTitle = control(root, QStringLiteral("watchColumnType"));
+	const auto left = [](QQuickItem* item) { return item->mapToScene(QPointF(0, 0)).x(); };
+	const auto right = [&](QQuickItem* item) { return left(item) + item->width(); };
+	CHECK(minimumTitle->property("text").toString() == QStringLiteral("Min") && meanTitle->property("text").toString() == QStringLiteral("Mean") &&
+	      ageTitle->property("text").toString() == QStringLiteral("Age"));
+	CHECK(right(valueTitle) < left(minimumTitle) && right(minimumTitle) < left(meanTitle) && right(meanTitle) < left(ageTitle) &&
+	      right(ageTitle) < left(typeTitle));
+	CHECK(!visual(root, QStringLiteral("watchColumn_maximum")));
+	// Each value's numbers, as WatchTraces sums its kept readings up.
+	const auto pathOf = [&](int row) { return provider->watchlist()->index(row, 0).data(ux::WatchlistModel::NameRole).toString(); };
+	const auto cellOf = [&](int row, const QString& column) -> QQuickItem* {
+		auto* list = control(root, QStringLiteral("watchlistView"));
+		QQuickItem* item = nullptr;
+		QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, row));
+		return item ? visual(item, QStringLiteral("watchRow_") + column) : nullptr;
+	};
+	// Counter is a u64 at its maximum, which no double holds exactly: its
+	// readings carry no number, so it has neither statistics nor an age.
+	int numbers = 0, states = 0, none = 0;
+	for (int row = 0; row < 3; ++row) {
+		const auto path = pathOf(row);
+		const auto recent = traces->recent(path);
+		CHECK(traces->count(path) >= 3);
+		auto* minimum = cellOf(row, QStringLiteral("minimum"));
+		auto* mean = cellOf(row, QStringLiteral("mean"));
+		auto* age = cellOf(row, QStringLiteral("age"));
+		CHECK(minimum && mean && age);
+		if (!minimum || !mean || !age)
+			continue;
+		if (recent.value(QStringLiteral("count")).toLongLong() == 0) {
+			++none;
+			CHECK(minimum->property("text").toString().isEmpty() && mean->property("text").toString().isEmpty() &&
+			      age->property("text").toString().isEmpty());
+			continue;
+		}
+		CHECK(QRegularExpression(QStringLiteral("^\\d+\\.\\d s$")).match(age->property("text").toString()).hasMatch());
+		if (traces->categorical(path)) {
+			++states;
+			CHECK(minimum->property("text").toString().isEmpty() && mean->property("text").toString().isEmpty());
+			continue;
+		}
+		++numbers;
+		// Six significant digits: the float 230.1f shows as 230.1.
+		const double low = recent.value(QStringLiteral("minimum")).toDouble();
+		CHECK(minimum->property("text").toString() == QString::number(low, 'g', 6) &&
+		      mean->property("text").toString() == QString::number(recent.value(QStringLiteral("mean")).toDouble(), 'g', 6));
+	}
+	if (numbers < 1 || states < 1 || none != 1)
+		std::fprintf(stderr, "watch columns: numbers %d, states %d, none %d\n", numbers, states, none);
+	CHECK(numbers >= 1 && states >= 1 && none == 1);
+	const auto arguments = QCoreApplication::arguments();
+	const auto shot = arguments.indexOf(QStringLiteral("--watch-columns-screenshot"));
+	if (shot >= 0 && shot + 1 < arguments.size())
+		CHECK(window->grabWindow().save(arguments[shot + 1]));
+	// The menu's own way: Age off, Max on.
+	QMetaObject::invokeMethod(panel, "setColumn", Q_ARG(QVariant, QStringLiteral("age")), Q_ARG(QVariant, false));
+	QMetaObject::invokeMethod(panel, "setColumn", Q_ARG(QVariant, QStringLiteral("maximum")), Q_ARG(QVariant, true));
+	CHECK(rows->property("columns").toStringList() ==
+	      (QStringList{QStringLiteral("minimum"), QStringLiteral("maximum"), QStringLiteral("mean")}));
+	CHECK(await([&] { return visual(root, QStringLiteral("watchColumn_maximum")) && !visual(root, QStringLiteral("watchColumn_age")); }));
+	// Too narrow: they give way, all together, and the menu says so.
+	window->setWidth(360);
+	CHECK(await([&] { return !visual(root, QStringLiteral("watchColumn_minimum")) && panel->property("extrasHidden").toBool(); }));
+	window->setWidth(900);
+	CHECK(await([&] { return visual(root, QStringLiteral("watchColumn_minimum")) && !panel->property("extrasHidden").toBool(); }));
+	rows->setProperty("columns", QStringList{});
+	CHECK(await([&] { return !visual(root, QStringLiteral("watchColumn_minimum")); }));
+	object.reset();
+	connection.disconnect();
+}
+
 // Drags onto the Plot and the Watchlist (LP-1g3): what a Watchlist row and a
 // Device tree row carry, and what a drop of them does - a Watchlist row's
 // values plot; a Device tree Field joins the Watchlist and plots; a group
@@ -2860,6 +2987,7 @@ int main(int argc, char** argv)
 	watchRowWriteUnknown();
 	watchRowSignedZero();
 	watchRowsToPlot();
+	watchColumns();
 	dragOntoPlot();
 	checks += dropsAtAnyDepth();
 	presentationPanels();

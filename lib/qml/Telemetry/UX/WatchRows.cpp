@@ -228,6 +228,24 @@ void WatchRows::setSorted(bool sorted)
 	Q_EMIT sortedChanged();
 }
 
+QStringList WatchRows::knownColumns()
+{
+	return {QStringLiteral("minimum"), QStringLiteral("maximum"), QStringLiteral("mean"), QStringLiteral("age")};
+}
+
+void WatchRows::setColumns(const QStringList& columns)
+{
+	// In their own order, each once, the unknown left out.
+	QStringList next;
+	for (const auto& known : knownColumns())
+		if (columns.contains(known))
+			next << known;
+	if (next == columns_)
+		return;
+	columns_ = next;
+	Q_EMIT columnsChanged();
+}
+
 QStringList WatchRows::folded() const
 {
 	QStringList paths(folded_.cbegin(), folded_.cend());

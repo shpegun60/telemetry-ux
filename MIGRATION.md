@@ -2719,3 +2719,19 @@ service status), `tests/qt_connection` (a refused Watchlist row).
 - `TraceView` draws them as bands captioned "No recording 20:36–22:14" (the
   seconds too when both ends fall in one minute); `gapWordsAt(x)` gives the
   words of any band drawn at x.
+
+## Min, Max, Mean and Age in the Watchlist (S4-H part A, December 2026)
+
+- `WatchRows.columns`: the optional columns shown after Value, in their own
+  order - `"minimum"`, `"maximum"`, `"mean"`, `"age"`; any other name is left
+  out. How the Watchlist is shown, as `tree` and `sorted` are: a host keeps it
+  with its view.
+- `WatchTraces::recent(path)`: over the readings of a path kept (the last ten
+  minutes) that carry a number, `{count, minimum, maximum, mean, lastUtcMs}`;
+  `{count: 0}` with no number kept, empty for a path never read.
+- `WatchlistPanel`: ⋯ > Columns turns each on and off (Columns (no room) while
+  they give way). Min, Max and Mean are right-aligned in the value's face, six
+  significant digits; Age is the time since the last reading that carried a
+  number, read again twice a second. A bool or an enum shows its age only; a
+  value whose readings carry no number (an integer past 2^53 either way, a
+  text) shows none of them. They give way first, all together, before rw.

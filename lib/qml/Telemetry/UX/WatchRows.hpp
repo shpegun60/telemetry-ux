@@ -52,6 +52,10 @@ class WatchRows : public QAbstractListModel {
 	Q_PROPERTY(bool sorted READ sorted WRITE setSorted NOTIFY sortedChanged)
 	// The paths of the tree's folded nodes.
 	Q_PROPERTY(QStringList folded READ folded WRITE setFolded NOTIFY foldedChanged)
+	// The optional columns shown after Value (S4-H), in their order:
+	// "minimum", "maximum", "mean", "age"; any other name is dropped. How
+	// the Watchlist is shown, as tree and sorted are: a host keeps it.
+	Q_PROPERTY(QStringList columns READ columns WRITE setColumns NOTIFY columnsChanged)
 	Q_PROPERTY(int count READ count NOTIFY countChanged)
 	// The rows selected (WL-2c), nodes and values alike.
 	Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
@@ -119,6 +123,10 @@ public:
 	void setSorted(bool sorted);
 	QStringList folded() const;
 	void setFolded(const QStringList& paths);
+	QStringList columns() const { return columns_; }
+	void setColumns(const QStringList& columns);
+	// Every optional column, in its order.
+	static QStringList knownColumns();
 	int count() const noexcept { return static_cast<int>(shape_.rows.size()); }
 
 	// Folds or opens the branch at row; false when row is not a branch.
@@ -219,6 +227,7 @@ Q_SIGNALS:
 	void treeChanged();
 	void sortedChanged();
 	void foldedChanged();
+	void columnsChanged();
 	void countChanged();
 	void selectionChanged();
 
@@ -306,6 +315,7 @@ private:
 	static constexpr int unfoldForSelection = 64;
 	bool tree_ = false;
 	bool sorted_ = false;
+	QStringList columns_;
 	QSet<QString> folded_;
 	Shape shape_;
 	QVector<int> rowOfNode_;
