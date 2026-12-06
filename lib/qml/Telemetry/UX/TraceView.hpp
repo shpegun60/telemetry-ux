@@ -256,6 +256,10 @@ public:
 	Q_INVOKABLE void autoValues();
 	// One stacked lane fitted again (its Auto chip).
 	Q_INVOKABLE void autoLane(const QString& path);
+	// The values by hand, to typed numbers (S3-E): the shared axis; stacked,
+	// the lane of path, or every number lane when path is empty. One step
+	// for Back. Empty, or why not in words.
+	Q_INVOKABLE QString setValueRange(qreal low, qreal high, const QString& path = {});
 
 	bool cursorShown() const { return cursorShown_; }
 	qreal cursorUtcMs() const;

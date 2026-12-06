@@ -2719,3 +2719,13 @@ service status), `tests/qt_connection` (a refused Watchlist row).
 - `TraceView` draws them as bands captioned "No recording 20:36–22:14" (the
   seconds too when both ends fall in one minute); `gapWordsAt(x)` gives the
   words of any band drawn at x.
+
+## The values between two typed numbers (S3-E, December 2026)
+
+- `TraceView::setValueRange(low, high, path)`: the shared value axis by hand to
+  exact numbers; stacked, the lane of `path`, or every number lane when `path`
+  is empty. One step for Back; an empty string, or why not in words.
+- `TracePlot`: Value range… in the graph menu (Range of every lane… when
+  stacked) and Value range… or Lane range… in a number's chip menu open a small
+  form, From and To, prefilled with what is shown; Enter applies, Esc leaves it,
+  a refusal is said under the fields. Auto (A) fits the values again.

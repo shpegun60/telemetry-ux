@@ -1976,6 +1976,13 @@ FocusScope {
             enabled: !view.valueAuto
             onTriggered: view.autoValues()
         }
+        // Typed numbers for the values: the shared axis, or every lane.
+        MenuItem {
+            objectName: "plotMenuValueRange"
+            text: view.numberLanes.length > 0 ? qsTr("Range of every lane\u2026") : qsTr("Value range\u2026")
+            enabled: view.numberLanes.length > 0 || view.valueHigh > view.valueLow
+            onTriggered: valueRange.openFor("")
+        }
         MenuItem {
             objectName: "plotMenuBack"
             text: qsTr("Go back") + "	" + qsTr("Backspace")
@@ -2097,6 +2104,124 @@ FocusScope {
         }
     }
 
+    // Value range (S3-E): the values between two typed numbers - the shared
+    // axis, a lane (path), or every lane. Opened with what is shown; Enter
+    // applies, Esc leaves it; a refusal is said under the fields. Auto or a
+    // double-click on the value labels fits them again; Back undoes it.
+    Popup {
+        id: valueRange
+        objectName: "plotValueRange"
+        property string path: ""
+        property string refusal: ""
+        parent: view
+        x: Math.round(Math.max(0, (view.width - width) / 2))
+        y: Math.round(view.plotArea.y + Type.padding)
+        padding: Type.padding
+        focus: true
+        // "12.5", "-0.003", "1e+21": as JavaScript writes a number, six digits.
+        function numberText(value) {
+            return String(Number(Number(value).toPrecision(6)))
+        }
+        // A typed number, a comma taken for the decimal point; NaN when it is not one.
+        function typedNumber(typed) {
+            const t = typed.trim().replace(",", ".")
+            return t.length === 0 ? NaN : Number(t)
+        }
+        function openFor(target) {
+            path = target
+            refusal = ""
+            let low = view.valueLow, high = view.valueHigh
+            const lanes = view.numberLanes
+            for (let i = 0; i < lanes.length; ++i)
+                if (lanes[i].path === target || (target.length === 0 && i === 0)) {
+                    low = lanes[i].low
+                    high = lanes[i].high
+                }
+            fromField.text = numberText(low)
+            toField.text = numberText(high)
+            open()
+            fromField.forceActiveFocus(Qt.PopupFocusReason)
+            fromField.selectAll()
+        }
+        function apply() {
+            const low = typedNumber(fromField.text), high = typedNumber(toField.text)
+            const why = isNaN(low) || isNaN(high) ? qsTr("Type a number in From and in To.") : view.setValueRange(low, high, path)
+            if (why.length > 0) {
+                refusal = why
+                return
+            }
+            close()
+        }
+        background: Rectangle {
+            color: Theme.surface
+            radius: Type.radius
+            border.color: Theme.outline
+        }
+        contentItem: ColumnLayout {
+            spacing: Type.spacing
+            Label {
+                objectName: "plotValueRangeTitle"
+                Layout.fillWidth: true
+                Layout.maximumWidth: 360
+                text: valueRange.path.length > 0 ? qsTr("Range of %1").arg(valueRange.path)
+                    : view.numberLanes.length > 0 ? qsTr("Range of every lane") : qsTr("Value range")
+                textFormat: Text.PlainText
+                elide: Text.ElideMiddle
+                color: Theme.textPrimary
+            }
+            RowLayout {
+                spacing: Type.spacing
+                Label { text: qsTr("From"); color: Theme.textSecondary }
+                TextField {
+                    id: fromField
+                    objectName: "plotValueFrom"
+                    Layout.preferredWidth: 110
+                    selectByMouse: true
+                    inputMethodHints: Qt.ImhFormattedNumbersOnly
+                    Accessible.name: qsTr("From")
+                    onAccepted: valueRange.apply()
+                    onTextEdited: valueRange.refusal = ""
+                }
+                Label { text: qsTr("To"); color: Theme.textSecondary }
+                TextField {
+                    id: toField
+                    objectName: "plotValueTo"
+                    Layout.preferredWidth: 110
+                    selectByMouse: true
+                    inputMethodHints: Qt.ImhFormattedNumbersOnly
+                    Accessible.name: qsTr("To")
+                    onAccepted: valueRange.apply()
+                    onTextEdited: valueRange.refusal = ""
+                }
+            }
+            Label {
+                objectName: "plotValueRangeRefusal"
+                visible: valueRange.refusal.length > 0
+                Layout.fillWidth: true
+                text: valueRange.refusal
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: Theme.error
+            }
+            RowLayout {
+                spacing: Type.spacing
+                Item { Layout.fillWidth: true }
+                Button {
+                    objectName: "plotValueCancel"
+                    flat: true
+                    text: qsTr("Cancel")
+                    onClicked: valueRange.close()
+                }
+                Button {
+                    objectName: "plotValueApply"
+                    highlighted: true
+                    text: qsTr("Apply")
+                    onClicked: valueRange.apply()
+                }
+            }
+        }
+    }
+
     // One menu for a chip: what it was opened on.
     Menu {
         id: chipMenu
@@ -2120,6 +2245,15 @@ FocusScope {
             objectName: "plotChipCopyPath"
             text: qsTr("Copy path") + "\t" + qsTr("Alt+Shift+C")
             onTriggered: Clipboard.setText(chipMenu.path)
+        }
+        // A number's values to typed limits: its lane when stacked, else the
+        // shared axis it is drawn on.
+        MenuItem {
+            objectName: "plotChipValueRange"
+            visible: plot.traces !== null && chipMenu.path.length > 0 && !plot.traces.categorical(chipMenu.path)
+            height: visible ? implicitHeight : 0
+            text: view.numberLanes.length > 0 ? qsTr("Lane range\u2026") : qsTr("Value range\u2026")
+            onTriggered: valueRange.openFor(view.numberLanes.length > 0 ? chipMenu.path : "")
         }
         MenuSeparator {}
         ButtonGroup { id: pointModes }
