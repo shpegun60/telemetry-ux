@@ -3,7 +3,9 @@
 //
 // The host gives `content`, a FileContent. Keys: Ctrl+F find (Enter / F3 next,
 // Shift+Enter / Shift+F3 previous), Ctrl+G go to, Ctrl+E select a block,
-// Ctrl+Shift+C copy as, Ctrl+C copy, Ctrl+A select all, Esc collapses the
+// Ctrl+Shift+C copy as, Ctrl+C copy, Ctrl+A select all, F8 and Shift+F8 the
+// next and the previous difference (bytes not saved, or not the device's
+// as read), Esc collapses the
 // selection or closes a bar. Editing is off until Edit: then hex digits (or
 // letters in the text column) write over the bytes, Ctrl+V pastes over them,
 // Ctrl+H replaces what Find finds - Ctrl+Z and Ctrl+Y undo and redo through
@@ -108,6 +110,9 @@ FocusScope {
         replaceResult.outcome = grid.outcome
     }
     function paste() { return grid.paste() }
+    function nextDifference(forward) { return grid.nextDifference(forward) }
+    function openFind() { openBar("find") }
+    function openGoTo() { openBar("goto") }
     // Why the last save did not happen; empty after one that did.
     property string saveProblem: ""
     // A copy of a device's file: Save writes this computer's copy, never the device's.
@@ -175,6 +180,17 @@ FocusScope {
         // Only while the hex view has the keyboard; without Edit it says why.
         enabled: pane.visible && pane.activeFocus && !!pane.content && grid.size > 0
         onActivated: pane.openReplace()
+    }
+    Shortcut {
+        sequence: "F8"
+        // In the find bar too; the grid answers F8 itself as well.
+        enabled: pane.visible && pane.activeFocus && grid.size > 0
+        onActivated: grid.nextDifference(true)
+    }
+    Shortcut {
+        sequence: "Shift+F8"
+        enabled: pane.visible && pane.activeFocus && grid.size > 0
+        onActivated: grid.nextDifference(false)
     }
     Shortcut {
         sequence: "Ctrl+G"

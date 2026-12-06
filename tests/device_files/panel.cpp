@@ -504,6 +504,67 @@ void type(QObject* target, const QString& text)
 	}
 }
 
+// Next and Previous difference (F8, Shift+F8): the runs of bytes edited and
+// not saved, one after another, each selected; past the last and before the
+// first, said in words; none with nothing changed.
+void hexDifferences(const QString& folder)
+{
+	using telemetry::ux::FileContent;
+	using telemetry::ux::HexView;
+	const auto path = folder + QStringLiteral("/differences.bin");
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write("0123456789ABCDEF") == 16);
+	}
+	FileContent content;
+	content.setLocalFile(path);
+	HexView view;
+	view.setSize(QSizeF(3000, 600));
+	view.setContent(&content);
+	view.moveTo(0);
+	CHECK(view.nextDifference(true) == QStringLiteral("No difference after the cursor.") && view.cursor() == 0);
+	content.setEditing(true);
+	view.moveTo(2);
+	type(&view, QStringLiteral("4142"));
+	view.moveTo(10);
+	type(&view, QStringLiteral("5A"));
+	content.setEditing(false);
+	CHECK(content.editedBytes() == 3);
+	view.moveTo(0);
+	CHECK(view.nextDifference(true).isEmpty() && view.selectionStart() == 2 && view.selectionLength() == 2);
+	press(&view, Qt::Key_F8);
+	CHECK(view.selectionStart() == 10 && view.selectionLength() == 0 && view.cursor() == 10);
+	CHECK(view.nextDifference(true) == QStringLiteral("No difference after the cursor.") &&
+	      view.notice() == QStringLiteral("No difference after the cursor.") && view.cursor() == 10);
+	press(&view, Qt::Key_F8, Qt::ShiftModifier);
+	CHECK(view.selectionStart() == 2 && view.selectionLength() == 2);
+	CHECK(view.nextDifference(false) == QStringLiteral("No difference before the cursor."));
+	// From a run's first byte, that run; from inside one, the next; from the
+	// file's end, the one before.
+	view.moveTo(2);
+	CHECK(view.nextDifference(true).isEmpty() && view.selectionStart() == 2 && view.selectionLength() == 2);
+	view.moveTo(3);
+	CHECK(view.nextDifference(true).isEmpty() && view.cursor() == 10);
+	view.moveTo(15);
+	CHECK(view.nextDifference(false).isEmpty() && view.cursor() == 10);
+	// A run of one byte landed on is passed by the next F8, a cursor put
+	// there by hand is not.
+	view.moveTo(10);
+	CHECK(view.nextDifference(true).isEmpty() && view.cursor() == 10);
+	CHECK(!view.nextDifference(true).isEmpty() && view.cursor() == 10);
+	// The first byte of the file is a run at the cursor too.
+	content.setEditing(true);
+	view.moveTo(0);
+	type(&view, QStringLiteral("39"));
+	content.setEditing(false);
+	view.moveTo(0);
+	CHECK(view.nextDifference(true).isEmpty() && view.cursor() == 0 && view.selectionLength() == 0);
+	CHECK(view.nextDifference(true).isEmpty() && view.selectionStart() == 2);
+	content.discard();
+	view.moveTo(0);
+	CHECK(view.nextDifference(true) == QStringLiteral("No difference after the cursor."));
+}
+
 // Editing in the grid: nothing until Edit; then two hex digits write a byte
 // and move on, a letter in the text column writes one; one Ctrl+Z takes back
 // what was typed in one go, Ctrl+Y brings it back; the status says a byte at
@@ -791,6 +852,7 @@ int main(int argc, char** argv)
 	hexView();
 	asyncMatchLifetime();
 	hexEditing(folder.path());
+	hexDifferences(folder.path());
 	hexReplacing(folder.path());
 	toolIcons();
 	toolReasons();
@@ -1358,10 +1420,33 @@ int main(int argc, char** argv)
 	CHECK(await([&] { return !child(root, "restoreDeviceDialog")->property("visible").toBool(); }));
 	viewer->setProperty("reloadable", false);
 	CHECK(!readAgainLink->property("visible").toBool());
+	// Next difference from a host's menu: the first byte, other than the
+	// device's, selected in Hex, where Go to is offered too.
+	{
+		const auto before = viewer->property("mode");
+		CHECK(viewer->property("differences").toBool());
+		QVariant words;
+		CHECK(QMetaObject::invokeMethod(viewer, "nextDifference", Q_RETURN_ARG(QVariant, words), Q_ARG(QVariant, true)));
+		CHECK(words.toString().isEmpty() && viewer->property("shownMode").toString() == QStringLiteral("hex"));
+		CHECK(viewer->property("findable").toBool() && viewer->property("goable").toBool());
+		viewer->setProperty("mode", before);
+	}
 	viewerContent.setCodecs(nullptr, nullptr);
 	viewerContent.setReferenceLookup(nullptr);
 	CHECK(viewerContent.reload());
 	CHECK(await([&] { return !child(root, "fileViewerCodecProblem")->property("visible").toBool(); }));
+	// Find from a host's menu opens the table's own; a table has no Go to.
+	CHECK(!viewer->property("differences").toBool());
+	{
+		const auto before = viewer->property("mode");
+		viewer->setProperty("mode", QStringLiteral("table"));
+		CHECK(viewer->property("shownMode").toString() == QStringLiteral("table") &&
+		      viewer->property("findable").toBool() && !viewer->property("goable").toBool());
+		CHECK(QMetaObject::invokeMethod(viewer, "openFind"));
+		CHECK(child(root, "tableFind")->property("visible").toBool());
+		CHECK(QMetaObject::invokeMethod(child(root, "tableFind"), "close"));
+		viewer->setProperty("mode", before);
+	}
 	// The file's actions are in its ⋯ menu, in the two places' words (FL-1e):
 	// Read again from the device, for a device's file; Save a copy as…, which
 	// writes what the tab shows itself (its dialog is not opened here) - the

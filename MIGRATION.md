@@ -2802,3 +2802,20 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   with `Basic` as the fallback before the first window.
 - A host that kept its own copy of the style removes it and links
   `TelemetryUX::style`; the panels work in any style, sized and coloured by it.
+
+## Next and Previous difference, Find and Go to from a menu (H-2 follow-ups, December 2026)
+
+- `HexView::nextDifference(forward = true)`: selects the next run of bytes
+  that are edited and not saved or differ from the device's bytes as read -
+  forwards from the cursor (a run that starts there included, one it is
+  inside or that was just selected passed), backwards from the selection's
+  start; no wrapping round. Returns "" when it found one, otherwise why not
+  in words, also shown as the notice. F8 and Shift+F8 call it, in the grid
+  and anywhere in `HexPane` (its find bar too).
+- `FileViewer.differences` says there is somewhere to go, and
+  `FileViewer.nextDifference(forward)` switches to Hex and goes there.
+- `FileViewer.openFind()` opens the Find of the view in front (Hex, Text,
+  Table, or a codec's view), `FileViewer.openGoTo()` the Go to of Hex or
+  Text; `findable` and `goable` say whether each has somewhere to act, for a
+  host's Edit menu. `HexPane.openFind()`/`openGoTo()`, `TablePane.openFind()`
+  and `openFind()` on the Descriptor, Values and JSON views are what they call.

@@ -36,6 +36,10 @@ FocusScope {
     readonly property bool hasCurrent: tree.currentRow >= 0
 
     function focusContent() { tree.forceActiveFocus() }
+    function openFind() {
+        findField.forceActiveFocus()
+        findField.selectAll()
+    }
     function current() { return tree.selectionModel.currentIndex }
     // Copies the current node (or everything shown) in a format: "text", "json", "tsv".
     function copyAs(format, whole) {

@@ -153,6 +153,13 @@ public:
 	// Go to (Ctrl+G): "0x1F4", "1F4h", "500", "+16", "-0x10", "end", "end-16".
 	// Empty when the cursor moved there; otherwise why not, in words.
 	Q_INVOKABLE QString goTo(const QString& expression);
+	// Next difference (F8) and, backwards, Previous (Shift+F8): the next run
+	// of bytes that are edited and not saved, or differ from the device's
+	// bytes as read (H-2b-2), selected. Forwards from the cursor - a run that
+	// starts there included, one it is inside or that is selected passed;
+	// backwards from the selection's start, its run passed. No wrapping round.
+	// Empty when there is one; otherwise why not, in words, as the notice.
+	Q_INVOKABLE QString nextDifference(bool forward = true);
 	// Select a block (Ctrl+E): a start and a length, or a start and an end
 	// (inclusive), each in the forms goTo takes. Empty when selected.
 	Q_INVOKABLE QString selectBlock(const QString& start, const QString& lengthOrEnd, bool isEnd);
@@ -270,6 +277,9 @@ private:
 	bool textColumn_ = true, decimalOffsets_ = false, textPane_ = false, bigEndian_ = false;
 	bool headingHovered_ = false;
 	qint64 topRow_ = 0, cursor_ = 0, anchor_ = 0;
+	// The run nextDifference selected last: one byte selected reads as none,
+	// so a run of one byte is told from a cursor by this.
+	qint64 differenceStart_ = -1, differenceEnd_ = -1;
 	// Which of the cursor byte's hex digits the next one typed writes.
 	int nibble_ = 0;
 	QString notice_;

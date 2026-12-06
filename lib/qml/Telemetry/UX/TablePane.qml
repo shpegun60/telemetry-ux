@@ -58,6 +58,7 @@ FocusScope {
         findBar.message = found.message
         showCell(found.row, found.column)
     }
+    function openFind() { findBar.open() }
     function copyCell() {
         const at = current()
         if (at.valid)

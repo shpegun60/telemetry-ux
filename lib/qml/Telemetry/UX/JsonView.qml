@@ -27,6 +27,10 @@ FocusScope {
     property alias findText: findField.text
 
     function focusContent() { tree.forceActiveFocus() }
+    function openFind() {
+        findField.forceActiveFocus()
+        findField.selectAll()
+    }
     function current() { return tree.selectionModel.currentIndex }
     // Find what the field holds now: the matches counted, the tree shown to them.
     function applyFind() {
