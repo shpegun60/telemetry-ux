@@ -72,7 +72,14 @@ TreeViewDelegate {
     // groups and on the rows inside a Field.
     property string idText: ""
     property string idWire: ""
-    readonly property string idLine: idText.length > 0 ? qsTr("ID %1 · %2 on the wire").arg(idText).arg(idWire) : ""
+    // The descriptor the ID is for, "0x3F2A..."; its first four digits are
+    // said, as the Viewer says a fingerprint ("3f2a…").
+    property string idFingerprint: ""
+    readonly property string idFingerprintStart: idFingerprint.length === 0 ? ""
+        : idFingerprint.replace(/^0x/i, "").substring(0, 4).toLowerCase()
+    readonly property string idLine: idText.length === 0 ? ""
+        : idFingerprintStart.length > 0 ? qsTr("ID %1 · %2 on the wire · descriptor %3…").arg(idText).arg(idWire).arg(idFingerprintStart)
+        : qsTr("ID %1 · %2 on the wire").arg(idText).arg(idWire)
     property string typeNames: ""
     // A find in progress: where the text matched this row, {in: "name" or
     // "type", start, length}, or empty. The run is marked: info, underlined.

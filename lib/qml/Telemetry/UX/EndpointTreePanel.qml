@@ -958,11 +958,36 @@ Pane {
         return true
     }
     // Both forms, for a client written by hand: "1:0 0x00010000".
+    // The row's request in the Encoded wire's bytes (NT-1), for a client
+    // written by hand: what the operation is, how many bytes.
+    function requestOf(index) {
+        if (!index || !index.valid || isGroup(index) || !searchSource || typeof searchSource.requestHex !== "function")
+            return ""
+        return searchSource.requestHex(index)
+    }
+    function copyRequest(index) {
+        const hex = requestOf(index)
+        if (hex.length === 0)
+            return false
+        clipboardHelper.text = hex
+        clipboardHelper.selectAll()
+        clipboardHelper.copy()
+        clipboardHelper.text = ""
+        say(qsTr("Copied the request, %L1 bytes. Its session and request number are 1; a client sends its own.")
+            .arg((hex.length + 1) / 3), "", 0)
+        return true
+    }
+    // The descriptor the IDs are for (NT-1), "" while not connected.
+    readonly property string descriptorFingerprint: searchSource && typeof searchSource.fingerprint === "string"
+                                                    ? searchSource.fingerprint : ""
     function copyId(index) {
         const info = idOf(index)
         if (!info)
             return false
+        // With the descriptor it is for: an ID changes with the device's model.
         const text = info.idText + " " + info.idWire
+                     + (typeof info.fingerprint === "string" && info.fingerprint.length > 0
+                        ? " descriptor " + info.fingerprint : "")
         clipboardHelper.text = text
         clipboardHelper.selectAll()
         clipboardHelper.copy()
@@ -1760,6 +1785,12 @@ Pane {
             }
         }
         MenuItem {
+            objectName: "endpointMenuCopyRequest"
+            text: qsTr("Copy as request")
+            enabled: endpointMenu.targetIsEndpoint && panel.requestOf(panel.menuTarget()).length > 0
+            onTriggered: { const target = panel.menuTarget(); if (target) panel.copyRequest(target) }
+        }
+        MenuItem {
             objectName: "endpointMenuCopyId"
             text: qsTr("Copy ID")
             enabled: endpointMenu.targetIsEndpoint && panel.idOf(panel.menuTarget()) !== null
@@ -2211,6 +2242,7 @@ Pane {
                 category: typeof model.category === "number" ? model.category : 0
                 idText: typeof model.idText === "string" ? model.idText : ""
                 idWire: typeof model.idWire === "string" ? model.idWire : ""
+                idFingerprint: panel.descriptorFingerprint
                 countParts: !isEndpoint && !previewChild ? panel.countParts(model) : []
                 countFull: !isEndpoint && !previewChild ? panel.countFull(model) : ""
                 indentStep: panel.indentStep

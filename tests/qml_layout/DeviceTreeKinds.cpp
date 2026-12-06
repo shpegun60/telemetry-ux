@@ -5,6 +5,7 @@
 // group of 65 Fields. Check 15 (contrast) is tests/theme_contrast's. No
 // network or device I/O. MIT.
 #include <Telemetry/UX/DynamicModels.hpp>
+#include <Telemetry/UX/PresentationOverlay.hpp>
 #include <integration/encoded/Backend.hpp>
 #include <telemetry/Telemetry.hpp>
 #include <telemetry/descriptor/Descriptor.hpp>
@@ -874,6 +875,56 @@ int main(int argc, char** argv)
 			QVariant done;
 			CHECK(QMetaObject::invokeMethod(t.panel, "copyId", Q_RETURN_ARG(QVariant, done), Q_ARG(QVariant, QVariant::fromValue(voltage))));
 			CHECK(done.toBool() && QGuiApplication::clipboard()->text() == shownId);
+			// The descriptor the ID is for: an ID changes with the device's model,
+			// so the row's tooltip says its first digits and Copy ID copies it whole.
+			const auto print = QStringLiteral("0x3F2A1B9C0D4E5F60");
+			t.model->setPresentation(ux::PresentationOverlay{}, print, true);
+			settle();
+			CHECK(t.model->fingerprint() == print && t.panel->property("descriptorFingerprint").toString() == print);
+			CHECK(t.item(voltage)->property("toolTipText").toString().contains(
+			    QStringLiteral("ID %1 · %2 on the wire · descriptor 3f2a\u2026").arg(forms.value(0), forms.value(1))));
+			QGuiApplication::clipboard()->clear();
+			CHECK(QMetaObject::invokeMethod(t.panel, "copyId", Q_RETURN_ARG(QVariant, done), Q_ARG(QVariant, QVariant::fromValue(voltage))));
+			CHECK(done.toBool() && QGuiApplication::clipboard()->text() == shownId + QStringLiteral(" descriptor ") + print);
+			t.model->setPresentation(ux::PresentationOverlay{}, QString(), true);
+			settle();
+			CHECK(!t.item(voltage)->property("toolTipText").toString().contains(QStringLiteral("descriptor")));
+		}
+		// NT-1: Copy as request - the Encoded request's bytes in hex, for a
+		// client written by hand: a Field reads (operation 4, nothing sent, its
+		// value's size expected back), a Command is called with its arguments
+		// zero; session and request number 1; a group has none.
+		{
+			const auto request = [&](const QModelIndex& index) {
+				QVariant text;
+				CHECK(QMetaObject::invokeMethod(t.panel, "requestOf", Q_RETURN_ARG(QVariant, text),
+				                                Q_ARG(QVariant, QVariant::fromValue(index))));
+				return text.toString();
+			};
+			const auto word = [](const QStringList& bytes, int at) {
+				quint32 value = 0;
+				for (int i = 3; i >= 0; --i)
+					value = (value << 8) | bytes.value(at + i).toUInt(nullptr, 16);
+				return value;
+			};
+			const auto read = request(voltage).split(QLatin1Char(' '));
+			const auto info = t.model->endpoint(voltage);
+			CHECK(read.size() == 32 && read.mid(0, 8).join(QLatin1Char(' ')) == QStringLiteral("54 45 51 31 01 00 04 00") &&
+			      word(read, 8) == 1 && word(read, 12) == 1 && word(read, 16) == info.value(QStringLiteral("id")).toUInt() &&
+			      word(read, 20) == 0 && word(read, 24) == info.value(QStringLiteral("wireBytes")).toUInt());
+			const auto setEnabled = t.at(QStringLiteral("control/SetEnabled"));
+			const auto call = request(setEnabled).split(QLatin1Char(' '));
+			const auto arguments = t.model->endpoint(setEnabled).value(QStringLiteral("wireBytes")).toUInt();
+			CHECK(call.size() == int(32 + arguments) && call.value(6) == QStringLiteral("02") && word(call, 20) == arguments &&
+			      word(call, 24) == 0);
+			CHECK(request(control).isEmpty());
+			auto* copyRequest = menu->findChild<QObject*>(QStringLiteral("endpointMenuCopyRequest"));
+			CHECK(copyRequest && copyRequest->property("text").toString() == QStringLiteral("Copy as request"));
+			QGuiApplication::clipboard()->clear();
+			QVariant done;
+			CHECK(QMetaObject::invokeMethod(t.panel, "copyRequest", Q_RETURN_ARG(QVariant, done),
+			                                Q_ARG(QVariant, QVariant::fromValue(voltage))));
+			CHECK(done.toBool() && QGuiApplication::clipboard()->text() == read.join(QLatin1Char(' ')));
 		}
 		// NT-1: Copy as code, in the forms the SDK accepts: a Field reads, a
 		// Command is called, a member reads its Field; a group has none.

@@ -144,6 +144,11 @@ Pane {
     // and its ID in both forms, for a client written by hand (NT-1).
     readonly property string idWords: typeof selectionInfo.idText === "string" && selectionInfo.idText.length > 0
         ? qsTr("ID %1 (%2)").arg(selectionInfo.idText).arg(selectionInfo.idWire) : ""
+    // The descriptor the ID is for (NT-1): an ID changes when the device's
+    // model changes, so line 2's tooltip says which model it belongs to.
+    readonly property string idNote: idWords.length > 0 && typeof selectionInfo.fingerprint === "string"
+        && selectionInfo.fingerprint.length > 0
+        ? qsTr("The ID is for descriptor %1; it changes when the device's model changes.").arg(selectionInfo.fingerprint) : ""
     readonly property string selectionLine: {
         if (typeof selectionInfo.detail === "string" && selectionInfo.detail.length > 0)
             return infoPrefix + [selectionInfo.detail, idWords].filter(part => part.length > 0).join(" · ")
@@ -1396,8 +1401,8 @@ Pane {
                         PlainToolTip {
                             objectName: "endpointSelectionInfoToolTip"
                             delay: 700
-                            visible: infoHover.hovered && selectionInfoLabel.truncated
-                            text: panel.selectionLine
+                            visible: infoHover.hovered && (selectionInfoLabel.truncated || panel.idNote.length > 0)
+                            text: panel.idNote.length > 0 ? panel.selectionLine + "\n" + panel.idNote : panel.selectionLine
                         }
                     }
                 }

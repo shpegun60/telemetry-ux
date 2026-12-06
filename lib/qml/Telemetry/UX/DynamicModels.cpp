@@ -19,6 +19,7 @@
 #include <QtCore/QLocale>
 #include <QtCore/QPointer>
 #include <QtCore/QString>
+#include <wire/EncodedWire.hpp>
 
 #include <algorithm>
 #include <array>
@@ -745,11 +746,19 @@ bool EndpointModel::changing() const noexcept
 	return impl_->tree.changing;
 }
 
+QString EndpointModel::fingerprint() const
+{
+	return impl_->fingerprint;
+}
+
 void EndpointModel::setPresentation(const PresentationOverlay& overlay, const QString& fingerprint,
                                     bool notify)
 {
 	impl_->presentation = overlay;
+	const bool changed = impl_->fingerprint != fingerprint;
 	impl_->fingerprint = fingerprint;
+	if (changed)
+		Q_EMIT fingerprintChanged();
 	if (!notify)
 		return;
 	QVector<QModelIndex> indices;
@@ -1076,6 +1085,44 @@ QVariantMap EndpointModel::endpoint(const QModelIndex& index) const
 	    {QStringLiteral("responseTypeId"), row->responseTypeId},
 	    {QStringLiteral("responseTypeText"), row->responseTypeText},
 	    {QStringLiteral("responseWireBytes"), row->responseWireBytes}};
+}
+
+QString EndpointModel::requestHex(const QModelIndex& index) const
+{
+	namespace ew = telemetry::protocol::encoded;
+	const auto* row = impl_->tree.at(this, index);
+	if (!row || !row->endpoint || !impl_->current())
+		return {};
+	ew::Header header;
+	header.session = 1;
+	header.requestId = 1;
+	header.endpoint = row->endpointId;
+	std::uint32_t payload = 0;
+	if (row->category == static_cast<int>(Category::Field)) {
+		const bool read = row->readable || !row->writable;
+		header.operation = read ? ew::Operation::FieldRead : ew::Operation::FieldWrite;
+		header.expectedResponseBytes = read ? row->wireBytes : 0;
+		payload = read ? 0 : row->wireBytes;
+	} else if (row->category == static_cast<int>(Category::Command)) {
+		header.operation = ew::Operation::Command;
+		payload = row->wireBytes;
+	} else {
+		header.operation = ew::Operation::Service;
+		header.expectedResponseBytes = row->responseWireBytes;
+		payload = row->wireBytes;
+	}
+	header.payloadBytes = payload;
+	std::vector<std::byte> bytes(ew::headerBytes + payload);
+	if (ew::writeHeader(bytes, header) != ew::Status::Ok)
+		return {};
+	QString text;
+	text.reserve(int(bytes.size()) * 3);
+	for (const auto byte : bytes) {
+		if (!text.isEmpty())
+			text += QLatin1Char(' ');
+		text += QStringLiteral("%1").arg(std::to_integer<unsigned>(byte), 2, 16, QLatin1Char('0'));
+	}
+	return text;
 }
 
 bool EndpointModel::isGroup(const QModelIndex& index) const
