@@ -161,6 +161,9 @@ class EndpointModel final : public QAbstractItemModel {
 	// The tree's indent step is chosen for a name at this depth plus 2 (a
 	// Field and one member level), once per descriptor.
 	Q_PROPERTY(int deepestGroup READ deepestGroup NOTIFY totalsChanged)
+	// The descriptor the IDs are for ("0x3F2A..."): they change when the
+	// device's model changes (NT-1). Empty while not connected.
+	Q_PROPERTY(QString fingerprint READ fingerprint NOTIFY fingerprintChanged)
 public:
 	enum Role {
 		NameRole = Qt::UserRole + 1,
@@ -227,7 +230,11 @@ public:
 		// "0x00010000"; empty on groups and on the rows inside a Field. IDs
 		// change with the model; the descriptor's fingerprint says which.
 		IdTextRole,
-		IdWireRole
+		IdWireRole,
+		// What the Device tree's ID column says (NT-1): an endpoint's "1:0", a
+		// group's number - the group part of the endpoints directly in it -
+		// and nothing for a group with none of its own or a row in a Field.
+		ColumnIdRole
 	};
 	Q_ENUM(Role)
 
@@ -253,6 +260,12 @@ public:
 	Q_INVOKABLE QVariant previewDemandField(const QModelIndex& index) const;
 	Q_INVOKABLE bool previewOnlyChange(const QList<int>& roles) const;
 	Q_INVOKABLE QVariantMap endpoint(const QModelIndex& index) const;
+	// The endpoint's request as the Encoded wire carries it, in hex ("54 45 51
+	// 31 01 00 04 00 ..."), for a client written by hand (NT-1): a Field read
+	// (a write-only Field written), a Command or a Service called, the values
+	// zero; session and request number 1, which a real client replaces. ""
+	// for a row that is not an endpoint.
+	Q_INVOKABLE QString requestHex(const QModelIndex& index) const;
 	Q_INVOKABLE bool isGroup(const QModelIndex& index) const;
 	// What PathRole holds; empty for an invalid or stale index.
 	Q_INVOKABLE QString pathOf(const QModelIndex& index) const;
@@ -270,6 +283,7 @@ public:
 	[[nodiscard]] int commandTotal() const noexcept;
 	[[nodiscard]] int serviceTotal() const noexcept;
 	[[nodiscard]] int deepestGroup() const noexcept;
+	[[nodiscard]] QString fingerprint() const;
 	// The device's group paths, unescaped: "power/metrology/harmonics".
 	[[nodiscard]] QSet<QString> groupNames() const;
 	// Resolve the current model index without retaining one across a reset.
@@ -296,6 +310,7 @@ public:
 Q_SIGNALS:
 	void widestFieldTypeChanged();
 	void totalsChanged();
+	void fingerprintChanged();
 
 private:
 	struct Impl;

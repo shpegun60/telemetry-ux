@@ -2685,3 +2685,17 @@ service status), `tests/qt_connection` (a refused Watchlist row).
 - Measured with the client's `measure_stamps.py` (16 waves at 10 ms, the
   Plot on the GUI thread in the offscreen renderer): a reply stamped late by
   at most 13.7-15.3 ms before, 0.86-0.88 ms after; none over 5 ms after.
+
+## The ID's descriptor, Copy as request and an ID column (NT-1, December 2026)
+
+- `EndpointModel`: `fingerprint` (property, the descriptor the IDs are for),
+  `requestHex(index)` (the endpoint's Encoded v1 request in hex: a Field read
+  - a write-only one written - a Command or Service called, values zero,
+  session and request number 1) and `ColumnIdRole` (`columnId`: an
+  endpoint's "1:0", a group's number).
+- `EndpointTreePanel`: `idColumnShown` (default false) shows the ID column at
+  the right edge; the column headers' menu and the row menu switch it. The
+  row menu gains Copy as request. Copy ID now copies "1:0 0x00010000
+  descriptor <fingerprint>" when the descriptor is known.
+- `EndpointPanel`: line 2's tooltip shows, besides line 2, "The ID is for
+  descriptor <fingerprint>; it changes when the device's model changes."

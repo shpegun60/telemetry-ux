@@ -1317,7 +1317,8 @@ int main(int argc, char** argv)
 				if (line2->property("truncated").toBool()) {
 					// A tooltip is a popup: a child object, not a child item.
 					auto* tip = line2->findChild<QObject*>(QStringLiteral("endpointSelectionInfoToolTip"));
-					CHECK(tip && tip->property("text").toString() == line2->property("text").toString());
+					// Line 2 whole, then the descriptor the ID is for when there is one (NT-1).
+					CHECK(tip && tip->property("text").toString().startsWith(line2->property("text").toString()));
 				}
 				// Nothing overlaps: the title and the actions, the heading's labels.
 				auto* actions = need(panel, "endpointSelectionActions");

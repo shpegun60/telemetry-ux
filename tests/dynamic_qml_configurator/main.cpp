@@ -733,7 +733,8 @@ static QQuickItem* detailsOf(QQuickItem* scope)
 // flashing once.
 static void serviceResponseJourney()
 {
-	Harness h;
+	// Known by its descriptor, so line 2 can say which one its IDs are for.
+	Harness h{QStringLiteral("0x5EEDF1A9C0FFEE11")};
 	giveSchema(h);
 	Provider config{h.binding.get()}, value{h.binding.get()};
 	select(config, "Config");
@@ -782,6 +783,14 @@ static void serviceResponseJourney()
 	CHECK(control(panel, "endpointSelectionInfo")->property("text").toString() ==
 	      QStringLiteral("Service \u00b7 (dynamic_qml_fixture::ScaleRequest) -> dynamic_qml_fixture::ScaleResult "
 	                     "\u00b7 8-byte request") + idWords());
+	// Its tooltip names the descriptor the ID is for: IDs change with the model.
+	{
+		const auto print = config.selectionInfo().value(QStringLiteral("fingerprint")).toString();
+		auto* tip = control(panel, "endpointSelectionInfo")->findChild<QObject*>(QStringLiteral("endpointSelectionInfoToolTip"));
+		CHECK(!print.isEmpty() && tip &&
+		      tip->property("text").toString().endsWith(
+		          QStringLiteral("\nThe ID is for descriptor %1; it changes when the device's model changes.").arg(print)));
+	}
 	CHECK(edit(config, "value", "0"));
 	CHECK(edit(config, "factor", "0"));
 	auto* call = control(panel, "callServiceButton");
