@@ -2672,3 +2672,16 @@ and every endpoint code of every operation in plain words with a distinct
 term, the developer view from C++ and through the QML singleton, a real
 Service refusal in the Log with its term), `tests/device_files` (every file
 service status), `tests/qt_connection` (a refused Watchlist row).
+
+## A Watchlist reading is timed by its reply's arrival (PL-2 b, December 2026)
+
+- Needs SDK 7894a02 or later (`ConnectionStorage::deliveringArrivalNs`; the
+  TCP link reads on a thread of its own). CI and the release pair pin it.
+- `WatchlistCompletion::completed` (a frame's time, which the Plot and the
+  recording place readings at) is now when the reply's last byte arrived, as
+  the SDK holds it while it hands the reply over - not when the GUI thread
+  ran the callback. With no arrival (a timeout, a refusal before sending) it
+  is the time now, as before. UTC goes back by the same amount.
+- Measured with the client's `measure_stamps.py` (16 waves at 10 ms, the
+  Plot on the GUI thread in the offscreen renderer): a reply stamped late by
+  at most 13.7-15.3 ms before, 0.86-0.88 ms after; none over 5 ms after.
