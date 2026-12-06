@@ -5,6 +5,7 @@
 // group of 65 Fields. Check 15 (contrast) is tests/theme_contrast's. No
 // network or device I/O. MIT.
 #include <Telemetry/UX/DynamicModels.hpp>
+#include <Telemetry/UX/PresentationOverlay.hpp>
 #include <integration/encoded/Backend.hpp>
 #include <telemetry/Telemetry.hpp>
 #include <telemetry/descriptor/Descriptor.hpp>
@@ -874,6 +875,114 @@ int main(int argc, char** argv)
 			QVariant done;
 			CHECK(QMetaObject::invokeMethod(t.panel, "copyId", Q_RETURN_ARG(QVariant, done), Q_ARG(QVariant, QVariant::fromValue(voltage))));
 			CHECK(done.toBool() && QGuiApplication::clipboard()->text() == shownId);
+			// The descriptor the ID is for: an ID changes with the device's model,
+			// so the row's tooltip says its first digits and Copy ID copies it whole.
+			const auto print = QStringLiteral("0x3F2A1B9C0D4E5F60");
+			t.model->setPresentation(ux::PresentationOverlay{}, print, true);
+			settle();
+			CHECK(t.model->fingerprint() == print && t.panel->property("descriptorFingerprint").toString() == print);
+			CHECK(t.item(voltage)->property("toolTipText").toString().contains(
+			    QStringLiteral("ID %1 · %2 on the wire · descriptor 3f2a\u2026").arg(forms.value(0), forms.value(1))));
+			QGuiApplication::clipboard()->clear();
+			CHECK(QMetaObject::invokeMethod(t.panel, "copyId", Q_RETURN_ARG(QVariant, done), Q_ARG(QVariant, QVariant::fromValue(voltage))));
+			CHECK(done.toBool() && QGuiApplication::clipboard()->text() == shownId + QStringLiteral(" descriptor ") + print);
+			t.model->setPresentation(ux::PresentationOverlay{}, QString(), true);
+			settle();
+			CHECK(!t.item(voltage)->property("toolTipText").toString().contains(QStringLiteral("descriptor")));
+		}
+		// NT-1: the optional ID column - off by default, at the right edge when
+		// on: an endpoint's "1:0", its group's number on the group's row; it
+		// gives way first when the panel narrows; the row menu switches it.
+		{
+			CHECK(!t.panel->property("idColumnShown").toBool() && t.panel->property("idColumn").toReal() == 0);
+			const auto cellText = [&](const QModelIndex& index) {
+				auto* row = t.item(index);
+				auto* cell = row ? row->findChild<QQuickItem*>(QStringLiteral("endpointRowId")) : nullptr;
+				return cell && cell->isVisible() ? cell->property("text").toString() : QString();
+			};
+			CHECK(cellText(voltage).isEmpty());
+			auto* idColumnItem = menu->findChild<QObject*>(QStringLiteral("endpointMenuIdColumn"));
+			CHECK(idColumnItem && idColumnItem->property("text").toString() == QStringLiteral("Show IDs in a column") &&
+			      !idColumnItem->property("checked").toBool());
+			CHECK(t.panel->setProperty("idColumnShown", true));
+			settle();
+			const auto width = t.panel->property("idColumn").toReal();
+			CHECK(width > 0 && idColumnItem->property("checked").toBool());
+			const auto voltageId = voltage.data(ux::EndpointModel::IdTextRole).toString();
+			CHECK(cellText(voltage) == voltageId);
+			const auto setEnabled = t.at(QStringLiteral("control/SetEnabled"));
+			const auto groupNumber = QString::number(t.model->endpoint(setEnabled).value(QStringLiteral("id")).toUInt() >> 16);
+			CHECK(control.data(ux::EndpointModel::ColumnIdRole).toString() == groupNumber && cellText(control) == groupNumber);
+			CHECK(t.at(QStringLiteral("device/Config/Gain")).data(ux::EndpointModel::ColumnIdRole).toString().isEmpty());
+			auto* title = named(t.panel, QStringLiteral("endpointColumnHeader_id"));
+			CHECK(title && title->property("text").toString() == QStringLiteral("ID"));
+			// The cell's right edge is the row's: nothing after it.
+			auto* access = named(t.panel, QStringLiteral("endpointColumnHeader_3"));
+			CHECK(!title || !access || access->x() + access->width() <= title->x());
+			t.shot(output, QStringLiteral("device-tree-kinds-id-column.png"));
+			// Narrow: the ID column goes first, the tooltip keeps the ID.
+			const auto wide = t.window->width();
+			t.window->resize(240, t.window->height());
+			settle(120);
+			CHECK(t.panel->property("idColumn").toReal() == 0 && t.panel->property("idColumnShown").toBool());
+			CHECK(t.item(voltage)->property("toolTipText").toString().contains(QStringLiteral("ID ") + voltageId));
+			t.window->resize(wide, t.window->height());
+			settle(120);
+			CHECK(t.panel->property("idColumn").toReal() == width);
+			CHECK(QMetaObject::invokeMethod(idColumnItem, "click"));
+			settle();
+			CHECK(!t.panel->property("idColumnShown").toBool() && t.panel->property("idColumn").toReal() == 0 &&
+			      cellText(voltage).isEmpty());
+		}
+		// NT-1: Copy as request - the Encoded request's bytes in hex, for a
+		// client written by hand: a Field reads (operation 4, nothing sent, its
+		// value's size expected back), a Command is called with its arguments
+		// zero; session and request number 1; a group has none.
+		{
+			const auto request = [&](const QModelIndex& index) {
+				QVariant text;
+				CHECK(QMetaObject::invokeMethod(t.panel, "requestOf", Q_RETURN_ARG(QVariant, text),
+				                                Q_ARG(QVariant, QVariant::fromValue(index))));
+				return text.toString();
+			};
+			const auto word = [](const QStringList& bytes, int at) {
+				quint32 value = 0;
+				for (int i = 3; i >= 0; --i)
+					value = (value << 8) | bytes.value(at + i).toUInt(nullptr, 16);
+				return value;
+			};
+			const auto read = request(voltage).split(QLatin1Char(' '));
+			const auto info = t.model->endpoint(voltage);
+			CHECK(read.size() == 32 && read.mid(0, 8).join(QLatin1Char(' ')) == QStringLiteral("54 45 51 31 01 00 04 00") &&
+			      word(read, 8) == 1 && word(read, 12) == 1 && word(read, 16) == info.value(QStringLiteral("id")).toUInt() &&
+			      word(read, 20) == 0 && word(read, 24) == info.value(QStringLiteral("wireBytes")).toUInt());
+			const auto setEnabled = t.at(QStringLiteral("control/SetEnabled"));
+			const auto call = request(setEnabled).split(QLatin1Char(' '));
+			const auto arguments = t.model->endpoint(setEnabled).value(QStringLiteral("wireBytes")).toUInt();
+			CHECK(call.size() == int(32 + arguments) && call.value(6) == QStringLiteral("02") && word(call, 20) == arguments &&
+			      word(call, 24) == 0);
+			CHECK(request(control).isEmpty());
+			// The SDK's own parser takes them as the request they say they are.
+			const auto parsed = [](const QStringList& hex) {
+				std::vector<std::byte> bytes;
+				for (const auto& one : hex)
+					bytes.push_back(std::byte(one.toUInt(nullptr, 16)));
+				return telemetry::protocol::encoded::parse(bytes);
+			};
+			const auto readParsed = parsed(read);
+			const auto callParsed = parsed(call);
+			CHECK(readParsed && !readParsed.header.reply &&
+			      readParsed.header.operation == telemetry::protocol::encoded::Operation::FieldRead &&
+			      readParsed.header.endpoint == info.value(QStringLiteral("id")).toUInt() && readParsed.payload.empty());
+			CHECK(callParsed && callParsed.header.operation == telemetry::protocol::encoded::Operation::Command &&
+			      callParsed.payload.size() == arguments);
+			auto* copyRequest = menu->findChild<QObject*>(QStringLiteral("endpointMenuCopyRequest"));
+			CHECK(copyRequest && copyRequest->property("text").toString() == QStringLiteral("Copy as request"));
+			QGuiApplication::clipboard()->clear();
+			QVariant done;
+			CHECK(QMetaObject::invokeMethod(t.panel, "copyRequest", Q_RETURN_ARG(QVariant, done),
+			                                Q_ARG(QVariant, QVariant::fromValue(voltage))));
+			CHECK(done.toBool() && QGuiApplication::clipboard()->text() == read.join(QLatin1Char(' ')));
 		}
 		// NT-1: Copy as code, in the forms the SDK accepts: a Field reads, a
 		// Command is called, a member reads its Field; a group has none.

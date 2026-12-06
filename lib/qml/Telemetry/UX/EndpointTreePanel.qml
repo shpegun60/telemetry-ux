@@ -491,24 +491,35 @@ Pane {
     // scopes are measured on a depth-3 row, 2 Value on a depth-2 row as
     // the kinds design had it, 4 the indent step at the descriptor's depth.
     readonly property real rowRoom: roomAt(2)
+    // The optional ID column (NT-1): off by default; a host may keep the
+    // user's choice. It gives way first, before rw, and the row's tooltip
+    // keeps the ID whatever the column does.
+    property bool idColumnShown: false
+    TextMetrics { id: idMetrics; font.family: Type.fixedFamily; font.pointSize: Type.caption; text: "000:000" }
+    readonly property real idFull: Math.ceil(idMetrics.advanceWidth)
+    readonly property real idColumn: idColumnShown
+        && roomAt(3) - (idFull + columnGap) - (accessFull + columnGap) - (typeWide + columnGap)
+           - (valueWanted > 0 ? valueWanted + columnGap : 0) >= Type.bodyPixels * 7.2 ? idFull : 0
+    readonly property real idPart: idColumn > 0 ? idColumn + columnGap : 0
     readonly property real valueWanted: valueColumnShown
         ? Math.max(Math.round(Type.bodyPixels * 4.2), Math.min(valueSeen, Math.round(Type.bodyPixels * 16.5), endpointTree.width * 0.4))
         : 0
     // 1. rw gives way first: shown while a depth-3 name keeps 7.2 body heights with it.
-    readonly property real accessColumn: roomAt(3) - (accessFull + columnGap) - (typeWide + columnGap)
+    readonly property real accessColumn: roomAt(3) - idPart - (accessFull + columnGap) - (typeWide + columnGap)
         - (valueWanted > 0 ? valueWanted + columnGap : 0) >= Type.bodyPixels * 7.2 ? accessFull : 0
     readonly property real accessPart: accessColumn > 0 ? accessColumn + columnGap : 0
     // 2. Value narrows to its least before a name drops below its floor.
     readonly property real valueColumn: valueColumnShown
         ? Math.max(Math.round(Type.bodyPixels * 4.2),
-                   Math.min(valueWanted, rowRoom - accessPart - (typeFull + columnGap) - columnGap - Type.nameFloor))
+                   Math.min(valueWanted, rowRoom - idPart - accessPart - (typeFull + columnGap) - columnGap - Type.nameFloor))
         : 0
     // Previews off: W, always. On: what the names leave, never under three characters.
     readonly property real typeColumn: !valueColumnShown ? typeFull
         : Math.max(Math.ceil(leastTypeMetrics.advanceWidth),
-                   Math.min(typeFull, rowRoom - accessPart - (valueColumn + columnGap) - Type.nameFloor - columnGap))
+                   Math.min(typeFull, rowRoom - idPart - accessPart - (valueColumn + columnGap) - Type.nameFloor - columnGap))
     // The columns' left edges in the tree's coordinates, right to left.
-    readonly property real accessLeft: endpointTree.width - scrollInset - accessColumn
+    readonly property real idLeft: endpointTree.width - scrollInset - idColumn
+    readonly property real accessLeft: idLeft - (idColumn > 0 ? columnGap : 0) - accessColumn
     readonly property real typeLeft: accessLeft - (accessColumn > 0 ? columnGap : 0) - typeColumn
     readonly property real valueLeft: typeLeft - (typeColumn > 0 ? columnGap : 0) - valueColumn
     // 4. One indent step for the whole tree (Details' rule): 16 px while a
@@ -958,11 +969,36 @@ Pane {
         return true
     }
     // Both forms, for a client written by hand: "1:0 0x00010000".
+    // The row's request in the Encoded wire's bytes (NT-1), for a client
+    // written by hand: what the operation is, how many bytes.
+    function requestOf(index) {
+        if (!index || !index.valid || isGroup(index) || !searchSource || typeof searchSource.requestHex !== "function")
+            return ""
+        return searchSource.requestHex(index)
+    }
+    function copyRequest(index) {
+        const hex = requestOf(index)
+        if (hex.length === 0)
+            return false
+        clipboardHelper.text = hex
+        clipboardHelper.selectAll()
+        clipboardHelper.copy()
+        clipboardHelper.text = ""
+        say(qsTr("Copied the request, %L1 bytes. Its session and request number are 1; a client sends its own.")
+            .arg((hex.length + 1) / 3), "", 0)
+        return true
+    }
+    // The descriptor the IDs are for (NT-1), "" while not connected.
+    readonly property string descriptorFingerprint: searchSource && typeof searchSource.fingerprint === "string"
+                                                    ? searchSource.fingerprint : ""
     function copyId(index) {
         const info = idOf(index)
         if (!info)
             return false
+        // With the descriptor it is for: an ID changes with the device's model.
         const text = info.idText + " " + info.idWire
+                     + (typeof info.fingerprint === "string" && info.fingerprint.length > 0
+                        ? " descriptor " + info.fingerprint : "")
         clipboardHelper.text = text
         clipboardHelper.selectAll()
         clipboardHelper.copy()
@@ -1760,6 +1796,20 @@ Pane {
             }
         }
         MenuItem {
+            objectName: "endpointMenuCopyRequest"
+            text: qsTr("Copy as request")
+            enabled: endpointMenu.targetIsEndpoint && panel.requestOf(panel.menuTarget()).length > 0
+            onTriggered: { const target = panel.menuTarget(); if (target) panel.copyRequest(target) }
+        }
+        // The column's switch, from the keyboard too (Shift+F10 on a row).
+        MenuItem {
+            objectName: "endpointMenuIdColumn"
+            text: qsTr("Show IDs in a column")
+            checkable: true
+            checked: panel.idColumnShown
+            onTriggered: { panel.idColumnShown = checked; checked = Qt.binding(function() { return panel.idColumnShown }) }
+        }
+        MenuItem {
             objectName: "endpointMenuCopyId"
             text: qsTr("Copy ID")
             enabled: endpointMenu.targetIsEndpoint && panel.idOf(panel.menuTarget()) !== null
@@ -2066,6 +2116,37 @@ Pane {
                 }
             }
             ColumnTitle {
+                objectName: "endpointColumnHeader_id"
+                visible: panel.idColumn > 0
+                x: panel.idLeft
+                width: panel.idColumn
+                horizontalAlignment: Text.AlignRight
+                font.family: Type.fixedFamily
+                text: qsTr("ID")
+                HoverHandler { id: idTitleHover }
+                PlainToolTip {
+                    visible: idTitleHover.hovered
+                    text: qsTr("The ID a client sends: group:entry, a group's number on its row. It changes when the device's model changes.")
+                    delay: 700
+                }
+            }
+            // The headers' own menu: which optional columns show (NT-1).
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                onTapped: function(point) { headerMenu.popup(point.position.x, point.position.y) }
+            }
+            Menu {
+                id: headerMenu
+                objectName: "endpointHeaderMenu"
+                MenuItem {
+                    objectName: "endpointHeaderMenuIdColumn"
+                    text: qsTr("ID column")
+                    checkable: true
+                    checked: panel.idColumnShown
+                    onTriggered: { panel.idColumnShown = checked; checked = Qt.binding(function() { return panel.idColumnShown }) }
+                }
+            }
+            ColumnTitle {
                 objectName: "endpointColumnHeader_3"
                 visible: panel.accessColumn > 0
                 x: panel.accessLeft
@@ -2205,12 +2286,15 @@ Pane {
                 valueColumnWidth: panel.valueColumn
                 typeColumnWidth: panel.typeColumn
                 accessColumnWidth: panel.accessColumn
+                idColumnWidth: panel.idColumn
+                columnId: typeof model.columnId === "string" ? model.columnId : ""
                 columnGap: panel.columnGap
                 rightClearance: panel.scrollInset
                 kind: typeof model.kind === "string" ? model.kind : ""
                 category: typeof model.category === "number" ? model.category : 0
                 idText: typeof model.idText === "string" ? model.idText : ""
                 idWire: typeof model.idWire === "string" ? model.idWire : ""
+                idFingerprint: panel.descriptorFingerprint
                 countParts: !isEndpoint && !previewChild ? panel.countParts(model) : []
                 countFull: !isEndpoint && !previewChild ? panel.countFull(model) : ""
                 indentStep: panel.indentStep

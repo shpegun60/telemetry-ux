@@ -745,11 +745,19 @@ bool EndpointModel::changing() const noexcept
 	return impl_->tree.changing;
 }
 
+QString EndpointModel::fingerprint() const
+{
+	return impl_->fingerprint;
+}
+
 void EndpointModel::setPresentation(const PresentationOverlay& overlay, const QString& fingerprint,
                                     bool notify)
 {
 	impl_->presentation = overlay;
+	const bool changed = impl_->fingerprint != fingerprint;
 	impl_->fingerprint = fingerprint;
+	if (changed)
+		Q_EMIT fingerprintChanged();
 	if (!notify)
 		return;
 	QVector<QModelIndex> indices;
@@ -1078,6 +1086,54 @@ QVariantMap EndpointModel::endpoint(const QModelIndex& index) const
 	    {QStringLiteral("responseWireBytes"), row->responseWireBytes}};
 }
 
+QString EndpointModel::requestHex(const QModelIndex& index) const
+{
+	const auto* row = impl_->tree.at(this, index);
+	if (!row || !row->endpoint || !impl_->current())
+		return {};
+	// The Encoded v1 request header (the SDK's wire/EncodedWire.hpp, which this
+	// library does not link; device-tree-kinds parses these bytes with it):
+	// 32 bytes, little-endian - "TEQ1", version 1, not a reply, operation,
+	// dispatch 0, session, request number, endpoint, payload bytes, response
+	// bytes expected, endpoint status 0, three zero bytes - then the payload.
+	std::uint8_t operation = 4; // FieldRead
+	std::uint32_t payload = 0, expected = 0;
+	if (row->category == static_cast<int>(Category::Field)) {
+		const bool read = row->readable || !row->writable;
+		operation = read ? 4 : 1; // FieldRead : FieldWrite
+		expected = read ? row->wireBytes : 0;
+		payload = read ? 0 : row->wireBytes;
+	} else if (row->category == static_cast<int>(Category::Command)) {
+		operation = 2;
+		payload = row->wireBytes;
+	} else {
+		operation = 3; // Service
+		expected = row->responseWireBytes;
+		payload = row->wireBytes;
+	}
+	std::vector<std::uint8_t> bytes(32 + std::size_t(payload), 0);
+	const auto store = [&bytes](std::size_t at, std::uint32_t value) {
+		for (unsigned i = 0; i < 4; ++i)
+			bytes[at + i] = std::uint8_t((value >> (8 * i)) & 0xffu);
+	};
+	store(0, 0x31514554u); // "TEQ1"
+	bytes[4] = 1;
+	bytes[6] = operation;
+	store(8, 1);  // session
+	store(12, 1); // request number
+	store(16, row->endpointId);
+	store(20, payload);
+	store(24, expected);
+	QString text;
+	text.reserve(int(bytes.size()) * 3);
+	for (const auto byte : bytes) {
+		if (!text.isEmpty())
+			text += QLatin1Char(' ');
+		text += QStringLiteral("%1").arg(unsigned(byte), 2, 16, QLatin1Char('0'));
+	}
+	return text;
+}
+
 bool EndpointModel::isGroup(const QModelIndex& index) const
 {
 	const auto* row = impl_->tree.at(this, index);
@@ -1316,6 +1372,16 @@ QVariant EndpointModel::data(const QModelIndex& index, int role) const
 			return row->endpoint ? idText(row->endpointId) : QString{};
 		case IdWireRole:
 			return row->endpoint ? idWire(row->endpointId) : QString{};
+		case ColumnIdRole: {
+			if (row->endpoint)
+				return idText(row->endpointId);
+			if (row->previewOwner || row->previewChild || row->valueRange)
+				return QString{};
+			for (const auto& child : row->children)
+				if (child->endpoint)
+					return QString::number(child->endpointId >> 16);
+			return QString{};
+		}
 		case PreviewReasonRole:
 			return impl_->expansionLimited(*row)
 			           ? tr("Tree preview expansion is limited to 4096 rows. Open Details to inspect this value.")
@@ -1345,7 +1411,8 @@ QHash<int, QByteArray> EndpointModel::roleNames() const
 	        {TypeNamesRole, "typeNames"},   {FieldCountRole, "fieldCount"},
 	        {CommandCountRole, "commandCount"}, {ServiceCountRole, "serviceCount"},
 	        {GroupCountRole, "groupCount"}, {TypeNameRole, "typeName"},
-	        {TypeSpokenRole, "typeSpoken"}, {IdTextRole, "idText"}, {IdWireRole, "idWire"}};
+	        {TypeSpokenRole, "typeSpoken"}, {IdTextRole, "idText"}, {IdWireRole, "idWire"},
+	        {ColumnIdRole, "columnId"}};
 }
 
 QString EndpointModel::pathOf(const QModelIndex& index) const

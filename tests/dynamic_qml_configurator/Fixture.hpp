@@ -240,6 +240,13 @@ struct Harness {
 		device = {};
 		binding->setMutationsAllowed(true);
 	}
+	// A device known by its descriptor's fingerprint, as a connection gives one.
+	explicit Harness(QString fingerprint)
+	    : binding(std::make_unique<Binding>(storage->owner, storage, nullptr, std::move(fingerprint)))
+	{
+		device = {};
+		binding->setMutationsAllowed(true);
+	}
 
 	~Harness()
 	{
