@@ -189,10 +189,15 @@ class DynamicConfiguratorProvider final : public QObject, public PathCompletionS
 	// something else (the Watchlist's Fields or the tree changed), and the most
 	// Fields the Watchlist holds.
 	Q_PROPERTY(int watchRevision READ watchRevision NOTIFY stateChanged)
+	// A value's limits (S4-H), by path: {"device/Config.Gain": {low: 0,
+	// high: 50}}, a bound not set absent. Kept for paths not watched now too,
+	// as row formats are; a reading outside them is marked in its row.
+	Q_PROPERTY(QVariantMap watchLimits READ watchLimits NOTIFY stateChanged)
 	Q_PROPERTY(int watchLimit READ watchLimit CONSTANT)
 	// Where the Watchlist's changes go as steps to undo (UR-1): rows added and
 	// removed ("watch.rows", by path, with their places and own formats) and
-	// number formats chosen ("watch.format"), the live Plot's curves
+	// number formats chosen ("watch.format"), values' limits
+	// ("watch.limits"), the live Plot's curves
 	// (watchTraces' "plot.*") and the Batch's items ("batch.items"). A host
 	// makes one UndoHistory and gives it; null, the default, records nothing.
 	Q_PROPERTY(telemetry::ux::UndoHistory* history READ history WRITE setHistory NOTIFY historyChanged)
@@ -371,6 +376,14 @@ public:
 	// "hex"}, as a project saves them; setWatchRowFormats puts them back, for
 	// rows watched now and rows added later.
 	Q_INVOKABLE QVariantMap watchRowFormats() const;
+	QVariantMap watchLimits() const;
+	// Gives the values of rows limits, as one step: low and high a number,
+	// or null for no bound; both null clears them. {status: ok, unchanged or
+	// refused, message (why not, in words), serial}.
+	Q_INVOKABLE QVariantMap setWatchLimits(const QVariantList& rows, const QVariant& low, const QVariant& high);
+	// Saved limits back, as a project puts them: no step. false, and nothing
+	// changed, for a map that is not limits.
+	Q_INVOKABLE bool restoreWatchLimits(const QVariantMap& limits);
 	// Whether any watched value is shown other than as Original: the
 	// Watchlist's format, or a row's own that is not Original.
 	Q_INVOKABLE bool watchFormatsDiffer() const;

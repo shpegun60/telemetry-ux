@@ -2735,3 +2735,19 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   number, read again twice a second. A bool or an enum shows its age only; a
   value whose readings carry no number (an integer past 2^53 either way, a
   text) shows none of them. They give way first, all together, before rw.
+
+## A value's limits in the Watchlist (S4-H part C, December 2026)
+
+- `DynamicConfiguratorProvider.watchLimits`: by path, `{low, high}`, a bound
+  not set absent; kept for paths not watched now too, as row formats are.
+- `setWatchLimits(rows, low, high)`: low and high a number or null; both null
+  clears them. One step of the new kind `"watch.limits"` (declared in
+  `UndoHistory`), each Apply its own. `{status: ok, unchanged or refused,
+  message, serial}`; refused in words: "Low must be below High.", "Type a
+  number for Low or High, or leave it empty.".
+- `restoreWatchLimits(map)`: a project's limits back, no step; false, and
+  nothing changed, for a map that is not limits.
+- `WatchlistPanel`: a row's menu has Limits…, a small form with Low and High
+  (either may stay empty), Clear, Cancel and Apply. A reading outside its
+  limits shows its value in the warning colour and "Above 50" or "Below 0" in
+  Status.

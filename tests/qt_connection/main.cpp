@@ -2234,6 +2234,132 @@ ApplicationWindow {
 	connection.disconnect();
 }
 
+// A value's limits (S4-H): kept by path, one step each with Undo; a reading
+// past them is marked in its row ("Above 100", "Below 300"); the Limits form
+// from the row menu; refusals in words; a project's limits put back.
+void watchLimits()
+{
+	inspector_qml::TcpDemoServer peer;
+	CHECK(peer.listen());
+	host::ConnectionSession connection;
+	ux::QtConnectionBinding presentation{&connection};
+	auto* provider = presentation.createProvider();
+	connect(connection, peer);
+	provider->setWatchIndividual(true);
+	ux::UndoHistory history;
+	provider->setHistory(&history);
+	const auto ua = QStringLiteral("measure/Voltage.Ua");
+	CHECK(provider->addWatchPaths({QStringLiteral("device/Mode"), ua}).value("added").toInt() == 2);
+	provider->refreshWatch();
+	CHECK(await([&] { return !provider->watchActive() && !provider->watchPending(); }));
+	CHECK(provider->watchLimits().isEmpty());
+	int uaRow = -1;
+	for (int row = 0; row < provider->watchlist()->rowCount(); ++row)
+		if (provider->watchlist()->index(row, 0).data(ux::WatchlistModel::NameRole).toString() == ua)
+			uaRow = row;
+	CHECK(uaRow >= 0);
+	const auto status = [](const QVariantMap& result) { return result.value(QStringLiteral("status")).toString(); };
+	const auto message = [](const QVariantMap& result) { return result.value(QStringLiteral("message")).toString(); };
+	// Refusals, in words; nothing changed, no step.
+	const int added = history.undoSerial();
+	auto refused = provider->setWatchLimits({uaRow}, 5.0, 2.0);
+	CHECK(status(refused) == QStringLiteral("refused") && message(refused) == QStringLiteral("Low must be below High."));
+	refused = provider->setWatchLimits({uaRow}, QStringLiteral("a"), QVariant());
+	CHECK(status(refused) == QStringLiteral("refused") && message(refused) == QStringLiteral("Type a number for Low or High, or leave it empty."));
+	refused = provider->setWatchLimits({99}, 0.0, 1.0);
+	CHECK(status(refused) == QStringLiteral("refused") && message(refused) == QStringLiteral("That row is not in the Watchlist."));
+	CHECK(provider->watchLimits().isEmpty() && history.undoSerial() == added);
+
+	QQmlApplicationEngine engine;
+	engine.rootContext()->setContextProperty(QStringLiteral("testProvider"), provider);
+	engine.rootContext()->setContextProperty(QStringLiteral("testHistory"), &history);
+	QQmlComponent component(&engine);
+	component.setData(R"qml(
+import QtQuick
+import QtQuick.Controls
+import Telemetry.UX
+ApplicationWindow {
+    width: 900; height: 360; visible: true
+    WatchlistPanel { objectName: "panel"; anchors.fill: parent; provider: testProvider; collapsible: false }
+    UndoRouter { workspace: testHistory }
+}
+)qml", QUrl(QStringLiteral("watch-limits.qml")));
+	CHECK(component.isReady());
+	std::unique_ptr<QObject> object(component.create());
+	auto* window = qobject_cast<QQuickWindow*>(object.get());
+	CHECK(window && QTest::qWaitForWindowExposed(window));
+	auto* panel = window->findChild<QObject*>(QStringLiteral("panel"));
+	auto* root = window->contentItem();
+	auto* list = control(root, QStringLiteral("watchlistView"));
+	const auto statusOf = [&](int row) {
+		QQuickItem* item = nullptr;
+		QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, row));
+		auto* label = item ? visual(item, QStringLiteral("watchRowStatus")) : nullptr;
+		return label ? label->property("text").toString() : QString();
+	};
+	// 230.1 against 0 to 100: above, said in its Status.
+	auto set = provider->setWatchLimits({uaRow}, 0.0, 100.0);
+	if (status(set) != QStringLiteral("ok") || set.value(QStringLiteral("serial")).toInt() <= 0)
+		std::fprintf(stderr, "watch limits: status %s, message %s, serial %d\n", qPrintable(status(set)), qPrintable(message(set)),
+		             set.value(QStringLiteral("serial")).toInt());
+	CHECK(status(set) == QStringLiteral("ok") && set.value(QStringLiteral("serial")).toInt() > 0);
+	CHECK(provider->watchLimits() ==
+	      (QVariantMap{{ua, QVariantMap{{QStringLiteral("low"), 0.0}, {QStringLiteral("high"), 100.0}}}}));
+	CHECK(history.undoText() == QStringLiteral("Set the limits of measure/Voltage.Ua"));
+	CHECK(await([&] { return statusOf(uaRow) == QStringLiteral("Above 100"); }));
+	const auto arguments = QCoreApplication::arguments();
+	const auto shot = arguments.indexOf(QStringLiteral("--watch-limits-screenshot"));
+	if (shot >= 0 && shot + 1 < arguments.size())
+		CHECK(window->grabWindow().save(arguments[shot + 1]));
+	CHECK(status(provider->setWatchLimits({uaRow}, 0.0, 100.0)) == QStringLiteral("unchanged"));
+	// Undo takes them off, Redo puts them back.
+	CHECK(history.undo() && provider->watchLimits().isEmpty());
+	CHECK(await([&] { return statusOf(uaRow).isEmpty(); }));
+	CHECK(history.redo() && provider->watchLimits().contains(ua));
+	// A low bound alone: below.
+	CHECK(status(provider->setWatchLimits({uaRow}, 300.0, QVariant())) == QStringLiteral("ok"));
+	CHECK(await([&] { return statusOf(uaRow) == QStringLiteral("Below 300"); }));
+	// Cleared: one step that says so.
+	CHECK(status(provider->setWatchLimits({uaRow}, QVariant(), QVariant())) == QStringLiteral("ok") && provider->watchLimits().isEmpty());
+	CHECK(history.undoText() == QStringLiteral("Clear the limits of measure/Voltage.Ua"));
+	// The form, from the row's menu: typed with a comma, Enter applies.
+	CHECK(QMetaObject::invokeMethod(panel, "openLimits", Q_ARG(QVariant, uaRow)));
+	auto* low = control(root, QStringLiteral("watchLimitLow"));
+	auto* high = control(root, QStringLiteral("watchLimitHigh"));
+	CHECK(low && high && low->property("text").toString().isEmpty() &&
+	      control(root, QStringLiteral("watchLimitsTitle"))->property("text").toString() == QStringLiteral("Limits of ") + ua);
+	high->setProperty("text", QStringLiteral("x"));
+	QMetaObject::invokeMethod(panel, "applyLimits", Q_ARG(QVariant, false));
+	CHECK(await([&] {
+		auto* said = visual(root, QStringLiteral("watchLimitsRefusal"));
+		return said && said->property("text").toString() == QStringLiteral("Type a number for Low or High, or leave it empty.");
+	}));
+	low->setProperty("text", QStringLiteral("10"));
+	high->setProperty("text", QStringLiteral("200,5"));
+	low->forceActiveFocus(Qt::TabFocusReason);
+	QTest::keyClick(window, Qt::Key_Return);
+	CHECK(await([&] { return !visual(root, QStringLiteral("watchLimitLow")); }));
+	CHECK(provider->watchLimits() ==
+	      (QVariantMap{{ua, QVariantMap{{QStringLiteral("low"), 10.0}, {QStringLiteral("high"), 200.5}}}}));
+	CHECK(await([&] { return statusOf(uaRow) == QStringLiteral("Above 200.5"); }));
+	// Opened again: what the value has.
+	CHECK(QMetaObject::invokeMethod(panel, "openLimits", Q_ARG(QVariant, uaRow)));
+	CHECK(control(root, QStringLiteral("watchLimitLow"))->property("text").toString() == QStringLiteral("10") &&
+	      control(root, QStringLiteral("watchLimitHigh"))->property("text").toString() == QStringLiteral("200.5"));
+	QTest::keyClick(window, Qt::Key_Escape);
+	CHECK(await([&] { return !visual(root, QStringLiteral("watchLimitLow")); }));
+	// A project's limits back, no step; malformed ones refused, nothing changed.
+	const int steps = history.undoSerial();
+	CHECK(provider->restoreWatchLimits({{ua, QVariantMap{{QStringLiteral("low"), 1.0}}}}) && history.undoSerial() == steps);
+	CHECK(await([&] { return statusOf(uaRow).isEmpty(); }));
+	CHECK(!provider->restoreWatchLimits({{ua, QVariantMap{{QStringLiteral("low"), 5.0}, {QStringLiteral("high"), 1.0}}}}));
+	CHECK(!provider->restoreWatchLimits({{ua, QVariantMap{{QStringLiteral("low"), QStringLiteral("a")}}}}));
+	CHECK(!provider->restoreWatchLimits({{ua, QVariantMap{}}}));
+	CHECK(provider->watchLimits() == (QVariantMap{{ua, QVariantMap{{QStringLiteral("low"), 1.0}}}}));
+	object.reset();
+	connection.disconnect();
+}
+
 // Drags onto the Plot and the Watchlist (LP-1g3): what a Watchlist row and a
 // Device tree row carry, and what a drop of them does - a Watchlist row's
 // values plot; a Device tree Field joins the Watchlist and plots; a group
@@ -2815,6 +2941,7 @@ void watchUndoKinds()
 		return QVariant(QVariantMap{{QStringLiteral("format"), provider->watchFormat()},
 		                            {QStringLiteral("rows"), provider->watchRowFormats()}});
 	};
+	const auto limits = [&] { return QVariant(provider->watchLimits()); };
 	// The start of every case: three rows on the writable demo, one with a
 	// format of its own, and no step.
 	const auto start = [&] {
@@ -2822,7 +2949,7 @@ void watchUndoKinds()
 			attach(peer);
 		provider->clearWatch();
 		provider->setWatchFormat(QStringLiteral("original"));
-		CHECK(provider->setWatchRowFormats({}));
+		CHECK(provider->setWatchRowFormats({}) && provider->restoreWatchLimits({}));
 		CHECK(provider->addWatchPaths({QStringLiteral("scaling/Value_0"), QStringLiteral("device/Config.Gain"),
 		                               QStringLiteral("scaling/Value_1")})
 		          .value("added")
@@ -2871,8 +2998,12 @@ void watchUndoKinds()
 	formatCase("choose the Watchlist's format", [&] { CHECK(provider->chooseWatchFormat(QStringLiteral("hex"))); });
 	formatCase("a row's own format", [&] { CHECK(provider->setWatchRowFormat({0, 2}, QStringLiteral("dec"))); });
 	formatCase("reset the formats", [&] { CHECK(provider->resetWatchFormats().value("status") == "ok"); });
+	// Limits are kept by path: the device gone or changed takes nothing from them.
+	cases.push_back({QStringLiteral("watch.limits"), QStringLiteral("set two values' limits"), &history, start, [&] {
+		                 CHECK(provider->setWatchLimits({0, 2}, 0.0, 10.0).value("status") == "ok");
+	                 }, limits, away, back, elsewhere, done});
 	const auto report = undo_kinds::run(QStringLiteral("qt_connection"), cases);
-	CHECK(report.cases == 9 && report.disconnects == 9 && report.descriptors == 9);
+	CHECK(report.cases == 10 && report.disconnects == 10 && report.descriptors == 10);
 	std::printf("Qt Session UndoKinds cases=%d disconnects=%d descriptors=%d\n", report.cases, report.disconnects,
 	            report.descriptors);
 
@@ -2988,6 +3119,7 @@ int main(int argc, char** argv)
 	watchRowSignedZero();
 	watchRowsToPlot();
 	watchColumns();
+	watchLimits();
 	dragOntoPlot();
 	checks += dropsAtAnyDepth();
 	presentationPanels();
