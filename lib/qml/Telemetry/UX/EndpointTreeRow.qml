@@ -46,6 +46,10 @@ TreeViewDelegate {
     property real valueColumnWidth: 150
     property real typeColumnWidth: 85
     property real accessColumnWidth: 70
+    // The optional ID column at the right edge (NT-1), 0 while it is off or
+    // gives way; what it says: an endpoint's "1:0", a group's number.
+    property real idColumnWidth: 0
+    property string columnId: ""
     // The row family's columns, placed from the right edge (family_spec A2):
     // a width of 0 leaves a column out. rightClearance keeps the marks clear of
     // the vertical scroll bar.
@@ -368,7 +372,10 @@ TreeViewDelegate {
                 // In the content item's coordinates: its right edge, then each
                 // column's left edge, right to left.
                 readonly property real rightEdge: treeRow.width - treeRow.leftPadding - treeRow.rightClearance
-                readonly property real accessX: rightEdge - treeRow.accessColumnWidth
+                // The ID column takes the right edge; the rest ends a gap before it.
+                readonly property real idX: rightEdge - treeRow.idColumnWidth
+                readonly property real columnsRight: treeRow.idColumnWidth > 0 ? idX - treeRow.columnGap : rightEdge
+                readonly property real accessX: columnsRight - treeRow.accessColumnWidth
                 readonly property real typeX: accessX - (treeRow.accessColumnWidth > 0 ? treeRow.columnGap : 0)
                                               - treeRow.typeColumnWidth
                 readonly property real valueX: typeX - (treeRow.typeColumnWidth > 0 ? treeRow.columnGap : 0)
@@ -381,17 +388,17 @@ TreeViewDelegate {
                 // moves its start left only as far as its own name allows:
                 // first the name down to its floor, only then the type elides.
                 readonly property real typeRight: treeRow.accessColumnWidth > 0 && treeRow.accessMark !== ""
-                    ? typeX + treeRow.typeColumnWidth : rightEdge
+                    ? typeX + treeRow.typeColumnWidth : columnsRight
                 readonly property real leftLimit: valueTaken ? valueX + treeRow.valueColumnWidth + treeRow.columnGap
                     : nameX + Math.min(tableName.implicitWidth, Type.nameFloor) + treeRow.columnGap
                 readonly property real typeLeft: Math.max(leftLimit, Math.min(typeX, typeRight - tableType.implicitWidth))
                 readonly property real nameRight: treeRow.container
-                    ? rightEdge - (tableCount.visible ? tableCount.implicitWidth + treeRow.columnGap : 0)
+                    ? columnsRight - (tableCount.visible ? tableCount.implicitWidth + treeRow.columnGap : 0)
                     : (valueTaken ? valueX : typeLeft) - treeRow.columnGap
                 // A group's count gives way before its name drops below its
                 // floor: whole parts from the right, "· …" marking the cut;
                 // the first part always stays.
-                readonly property real countRoom: rightEdge - nameX - Math.min(tableName.implicitWidth, Type.nameFloor)
+                readonly property real countRoom: columnsRight - nameX - Math.min(tableName.implicitWidth, Type.nameFloor)
                                                   - treeRow.columnGap
                 readonly property string countShown: {
                     const parts = treeRow.countParts || []
@@ -457,7 +464,7 @@ TreeViewDelegate {
                     objectName: "endpointRowCount"
                     visible: treeRow.container && cells.countShown.length > 0
                     anchors.right: parent.left
-                    anchors.rightMargin: -cells.rightEdge
+                    anchors.rightMargin: -cells.columnsRight
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     font.pointSize: Type.caption
@@ -525,6 +532,25 @@ TreeViewDelegate {
                         text: treeRow.typeText
                         delay: 700
                     }
+                }
+                // The ID, when its column is on (NT-1): in the fixed font, as rw,
+                // flush right so the entries line up; a group's number muted.
+                Label {
+                    id: tableId
+                    objectName: "endpointRowId"
+                    visible: treeRow.idColumnWidth > 0 && treeRow.columnId.length > 0
+                    x: cells.idX
+                    width: treeRow.idColumnWidth
+                    anchors.verticalCenter: parent.verticalCenter
+                    horizontalAlignment: Text.AlignRight
+                    elide: Text.ElideLeft
+                    textFormat: Text.PlainText
+                    text: treeRow.columnId
+                    font.family: Type.fixedFamily
+                    font.pointSize: Type.caption
+                    color: treeRow.selectedActive ? treeRow.selectedText
+                        : treeRow.container ? Theme.textMuted : Theme.textSecondary
+                    Accessible.name: treeRow.container ? qsTr("Group %1").arg(treeRow.columnId) : qsTr("ID %1").arg(treeRow.columnId)
                 }
                 // The Field's access, letter by letter, a dash for what it lacks.
                 Item {

@@ -733,7 +733,8 @@ static QQuickItem* detailsOf(QQuickItem* scope)
 // flashing once.
 static void serviceResponseJourney()
 {
-	Harness h;
+	// Known by its descriptor, so line 2 can say which one its IDs are for.
+	Harness h{QStringLiteral("0x5EEDF1A9C0FFEE11")};
 	giveSchema(h);
 	Provider config{h.binding.get()}, value{h.binding.get()};
 	select(config, "Config");

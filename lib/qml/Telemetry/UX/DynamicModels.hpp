@@ -230,7 +230,11 @@ public:
 		// "0x00010000"; empty on groups and on the rows inside a Field. IDs
 		// change with the model; the descriptor's fingerprint says which.
 		IdTextRole,
-		IdWireRole
+		IdWireRole,
+		// What the Device tree's ID column says (NT-1): an endpoint's "1:0", a
+		// group's number - the group part of the endpoints directly in it -
+		// and nothing for a group with none of its own or a row in a Field.
+		ColumnIdRole
 	};
 	Q_ENUM(Role)
 
