@@ -224,6 +224,11 @@ public:
 	Q_INVOKABLE bool watched(const QString& path) const { return store_->watched.contains(path); }
 	// This PC's time of path's newest reading with a value, NaN when none.
 	Q_INVOKABLE double lastReadUtcMs(const QString& path) const;
+	// What the Watchlist's optional columns show (S4-H), over the readings
+	// of path kept (the last ten minutes) that carry a number: {count,
+	// minimum, maximum, mean}, and lastUtcMs as lastReadUtcMs gives it.
+	// {count: 0} with no number kept; empty for a path never read.
+	Q_INVOKABLE QVariantMap recent(const QString& path) const;
 	// Why path cannot be plotted, or empty: a value whose readings are not a
 	// number, a bool or an enum (text). A drop passes such a value over and
 	// plots the rest.

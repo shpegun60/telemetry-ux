@@ -523,6 +523,31 @@ double WatchTraces::lastReadUtcMs(const QString& path) const
 	return std::numeric_limits<double>::quiet_NaN();
 }
 
+QVariantMap WatchTraces::recent(const QString& path) const
+{
+	const auto it = store_->traces.constFind(path);
+	if (it == store_->traces.cend())
+		return {};
+	qint64 count = 0;
+	double low = 0, high = 0, sum = 0;
+	for (const auto& reading : it->readings) {
+		if (!std::isfinite(reading.value))
+			continue;
+		low = count ? std::min(low, reading.value) : reading.value;
+		high = count ? std::max(high, reading.value) : reading.value;
+		sum += reading.value;
+		++count;
+	}
+	QVariantMap out{{QStringLiteral("count"), count}};
+	if (count) {
+		out.insert(QStringLiteral("minimum"), low);
+		out.insert(QStringLiteral("maximum"), high);
+		out.insert(QStringLiteral("mean"), sum / double(count));
+		out.insert(QStringLiteral("lastUtcMs"), lastReadUtcMs(path));
+	}
+	return out;
+}
+
 QString WatchTraces::refusal(const QString& path) const
 {
 	const auto it = store_->traces.constFind(path);

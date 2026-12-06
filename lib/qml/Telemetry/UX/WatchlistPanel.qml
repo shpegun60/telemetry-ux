@@ -8,6 +8,9 @@
 // once and List | Tree move into ⋯ (WL-9, the designer's of 20 November 2026).
 // A value is written in its row; a text the device refuses, or that is no
 // value, stays held in it, struck, with what the device holds under it.
+// Columns in ⋯ adds Min, Max, Mean and Age after Value (S4-H), over the
+// readings the Plot keeps - the last ten minutes - and the time since the
+// last one; they give way first as the panel narrows.
 // Presentation only: the caller owns the provider and all I/O. MIT.
 import QtQuick
 import QtQuick.Controls
@@ -887,6 +890,12 @@ Pane {
     property bool accessSeen: false
     property real nameSeen: 0
     property int deepestSeen: 0
+    // The widest Min, Max or Mean text shown (S4-H), growing only.
+    property real statSeen: 0
+    function noteStat(width) {
+        if (width > statSeen)
+            statSeen = width
+    }
     property real valuePending: 0
     property real typePending: 0
     property real statusPending: 0
@@ -929,7 +938,7 @@ Pane {
         valuePending = typePending = statusPending = namePending = typeShortPending = 0
         deepestPending = 0
         accessPending = false
-        valueSeen = typeSeen = statusSeen = numberSeen = nameSeen = typeShortSeen = 0
+        valueSeen = typeSeen = statusSeen = numberSeen = nameSeen = typeShortSeen = statSeen = 0
         deepestSeen = 0
         accessSeen = false
         ++measureEpoch
@@ -987,15 +996,90 @@ Pane {
         return treeView ? Type.padding + (depth + 1) * Type.indent + Type.iconSize + Type.spacing : Type.padding
     }
     // Where Value starts when the Name column fills: everything after it is
-    // as wide as it is, × ending on R.
-    function fillValueX(access, status, type) {
+    // as wide as it is, × ending on R. extras: the optional columns' room,
+    // their gaps included.
+    function fillValueX(access, status, type, extras) {
         return listWidth - removeColumnWidth - columnGap
             - (status > 0 ? status + columnGap : 0) - (access > 0 ? access + columnGap : 0)
-            - (type > 0 ? type + columnGap : 0) - valueColumn
+            - (type > 0 ? type + columnGap : 0) - (extras > 0 ? extras : 0) - valueColumn
     }
-    // The room for names on the deepest row shown, with these columns.
-    function deepestRoom(access, status, type) {
-        return fillValueX(access, status, type) - columnGap - nameXAt(treeView ? deepestSeen : 0)
+    // The room for names on the deepest row shown, with these columns (the
+    // optional ones as shown unless given).
+    function deepestRoom(access, status, type, extras) {
+        return fillValueX(access, status, type, extras === undefined ? extrasWidth : extras) - columnGap
+            - nameXAt(treeView ? deepestSeen : 0)
+    }
+    // ---- S4-H: Min, Max, Mean and Age after Value ----
+    // Chosen in ⋯ > Columns, kept by the rows (WatchRows.columns) so a host
+    // keeps them with the view. Numbers right-aligned in the Value's face;
+    // as wide as the widest text shown, growing only, at least their title.
+    // They give way first, all together, before rw: shown only while the
+    // deepest name keeps 7.2 body heights with them.
+    readonly property var columnsChosen: rows && rows.columns !== undefined ? rows.columns : []
+    TextMetrics { id: extraTitleMetrics; font.family: panel.font.family; font.pointSize: Type.caption; text: qsTr("Mean") }
+    TextMetrics { id: ageMetrics; font.family: panel.font.family; font.pointSize: panel.font.pointSize; text: "59.9 min" }
+    readonly property real statColumn: Math.ceil(Math.max(Type.bodyPixels * 3, extraTitleMetrics.advanceWidth, statSeen))
+    readonly property real ageColumn: Math.ceil(Math.max(Type.bodyPixels * 3, ageMetrics.advanceWidth))
+    function extraWidth(name) {
+        return name === "age" ? ageColumn : statColumn
+    }
+    readonly property real extrasFull: {
+        let room = 0
+        for (let i = 0; i < columnsChosen.length; ++i)
+            room += extraWidth(columnsChosen[i]) + columnGap
+        return count > 0 ? room : 0
+    }
+    readonly property real extrasWidth: extrasFull > 0
+        && deepestRoom(accessFull, statusFull, typeWideColumn, extrasFull) >= Type.bodyPixels * 7.2 ? extrasFull : 0
+    // Whether an optional column is chosen but gives way for room.
+    readonly property bool extrasHidden: extrasFull > 0 && extrasWidth === 0
+    // An optional column's x after Value's end and its gap; -1 when not shown.
+    function extraOffset(name) {
+        if (extrasWidth <= 0)
+            return -1
+        let at = 0
+        for (let i = 0; i < columnsChosen.length; ++i) {
+            if (columnsChosen[i] === name)
+                return at
+            at += extraWidth(columnsChosen[i]) + columnGap
+        }
+        return -1
+    }
+    function setColumn(name, on) {
+        if (!rows || rows.columns === undefined)
+            return
+        const next = columnsChosen.filter(known => known !== name)
+        if (on)
+            next.push(name)
+        rows.columns = next
+    }
+    // A statistic as the column shows it: an integer whole, else six digits.
+    function statText(value) {
+        if (typeof value !== "number" || !isFinite(value))
+            return ""
+        return Number.isInteger(value) && Math.abs(value) < 1e15 ? String(value) : String(Number(value.toPrecision(6)))
+    }
+    // The time since the last reading: "0.4 s", "12 s", "4.5 min", "2 h"; "" with none.
+    function ageText(ms) {
+        if (typeof ms !== "number" || !isFinite(ms))
+            return ""
+        const seconds = Math.max(0, ms) / 1000
+        if (seconds < 10)
+            return qsTr("%1 s").arg(seconds.toFixed(1))
+        if (seconds < 60)
+            return qsTr("%1 s").arg(Math.floor(seconds))
+        if (seconds < 3600)
+            return qsTr("%1 min").arg((seconds / 60).toFixed(seconds < 600 ? 1 : 0))
+        return qsTr("%1 h").arg((seconds / 3600).toFixed(seconds < 36000 ? 1 : 0))
+    }
+    // Their numbers are read again twice a second while any is shown.
+    property int extrasTick: 0
+    Timer {
+        objectName: "watchExtrasTimer"
+        interval: 500
+        repeat: true
+        running: panel.visible && panel.extrasWidth > 0 && panel.plotTraces !== null
+        onTriggered: ++panel.extrasTick
     }
     readonly property real accessColumn: accessFull > 0 && deepestRoom(accessFull, statusFull, typeWideColumn) >= Type.bodyPixels * 7.2
                                          ? accessFull : 0
@@ -1007,8 +1091,9 @@ Pane {
     // path never puts every value far from its name (the review's 14.3,
     // which amends WL-9's "the cap never elides a name").
     readonly property real nameCap: Math.max(Type.bodyPixels * 24, Math.min(nameSeen + columnGap, Type.bodyPixels * 40))
-    readonly property real valueX: Math.max(nameXAt(0), Math.min(fillValueX(accessColumn, statusColumn, typeColumn), nameCap + columnGap))
-    readonly property real typeX: valueX + valueColumn + columnGap
+    readonly property real valueX: Math.max(nameXAt(0), Math.min(fillValueX(accessColumn, statusColumn, typeColumn, extrasWidth), nameCap + columnGap))
+    readonly property real extrasX: valueX + valueColumn + columnGap
+    readonly property real typeX: extrasX + extrasWidth
     readonly property real accessX: typeX + (typeColumn > 0 ? typeColumn + columnGap : 0)
     readonly property real statusX: accessX + (accessColumn > 0 ? accessColumn + columnGap : 0)
     // × follows the last shown column; the spare room of a wide dock lies after it.
@@ -1624,6 +1709,25 @@ Pane {
                 text: qsTr("Sort by name")
                 onTriggered: panel.setSorted(!panel.sorted)
             }
+            // S4-H: the optional columns after Value.
+            Menu {
+                id: columnsMenu
+                objectName: "watchColumnsMenu"
+                enabled: panel.rows !== null && panel.rows.columns !== undefined
+                title: panel.extrasHidden ? qsTr("Columns (no room)") : qsTr("Columns")
+                Repeater {
+                    model: [{name: "minimum", text: qsTr("Min")}, {name: "maximum", text: qsTr("Max")},
+                            {name: "mean", text: qsTr("Mean")}, {name: "age", text: qsTr("Age")}]
+                    MenuItem {
+                        required property var modelData
+                        objectName: "watchColumnItem_" + modelData.name
+                        checkable: true
+                        checked: panel.columnsChosen.indexOf(modelData.name) >= 0
+                        text: modelData.text
+                        onTriggered: panel.setColumn(modelData.name, !panel.columnsChosen.includes(modelData.name))
+                    }
+                }
+            }
             MenuItem {
                 objectName: "watchResetFormats"
                 visible: panel.formatsResettable
@@ -1887,6 +1991,31 @@ Pane {
                 width: panel.valueColumn
                 text: qsTr("Value")
                 horizontalAlignment: Text.AlignRight
+            }
+            Repeater {
+                model: panel.extrasWidth > 0 ? panel.columnsChosen : []
+                ColumnTitle {
+                    id: extraTitle
+                    required property string modelData
+                    objectName: "watchColumn_" + modelData
+                    x: panel.extrasX + panel.extraOffset(modelData)
+                    width: panel.extraWidth(modelData)
+                    horizontalAlignment: Text.AlignRight
+                    text: modelData === "minimum" ? qsTr("Min") : modelData === "maximum" ? qsTr("Max")
+                        : modelData === "mean" ? qsTr("Mean") : qsTr("Age")
+                    readonly property string words: modelData === "minimum" ? qsTr("The smallest reading of the last 10 minutes")
+                        : modelData === "maximum" ? qsTr("The largest reading of the last 10 minutes")
+                        : modelData === "mean" ? qsTr("The mean of the readings of the last 10 minutes")
+                        : qsTr("The time since the last reading")
+                    Accessible.name: modelData === "minimum" ? qsTr("Minimum") : modelData === "maximum" ? qsTr("Maximum") : text
+                    Accessible.description: words
+                    HoverHandler { id: extraTitleHover }
+                    PlainToolTip {
+                        visible: extraTitleHover.hovered
+                        delay: 700
+                        text: extraTitle.words
+                    }
+                }
             }
             ColumnTitle {
                 objectName: "watchColumnType"
@@ -2913,6 +3042,41 @@ Pane {
                         onOpenChanged: watchRow.cellOpen = open
                         onTabbed: function(forward) { panel.openNextWritable(watchRow.index, forward) }
                         onFinished: function(byKey) { if (byKey) watchList.forceActiveFocus() }
+                    }
+                }
+                // S4-H: Min, Max, Mean and Age of a value, from the readings
+                // the Plot keeps; nothing on a node above values. A bool or
+                // an enum has its age only.
+                readonly property var recent: panel.extrasWidth > 0 && watchRow.sourceRow >= 0 && !watchRow.isGroup
+                                              && panel.plotTraces && panel.extrasTick >= 0
+                                              ? panel.plotTraces.recent(watchRow.name) : null
+                readonly property bool recentStates: recent !== null && panel.plotTraces.categorical(watchRow.name)
+                Repeater {
+                    model: watchRow.recent !== null ? panel.columnsChosen : []
+                    Text {
+                        id: extraCell
+                        required property string modelData
+                        objectName: "watchRow_" + modelData
+                        x: watchRow.valueLeft + panel.valueColumn + panel.columnGap + panel.extraOffset(modelData)
+                        width: panel.extraWidth(modelData)
+                        height: Type.rowHeight
+                        verticalAlignment: Text.AlignVCenter
+                        horizontalAlignment: Text.AlignRight
+                        font.family: modelData === "age" ? panel.font.family : Type.fixedFamily
+                        font.pointSize: panel.font.pointSize
+                        textFormat: Text.PlainText
+                        elide: Text.ElideLeft
+                        color: watchRow.active ? Theme.selectedForeground : modelData === "age" ? watchRow.muted : Theme.textSecondary
+                        text: {
+                            const recent = watchRow.recent
+                            if (modelData === "age")
+                                return recent.lastUtcMs !== undefined ? panel.ageText(Date.now() - recent.lastUtcMs) : ""
+                            if (watchRow.recentStates || !recent.count)
+                                return ""
+                            return panel.statText(recent[modelData])
+                        }
+                        onTextChanged: if (modelData !== "age") panel.noteStat(implicitWidth)
+                        Accessible.ignored: true
                     }
                 }
                 // A named type in two tones, its scope muted; "…::" while
