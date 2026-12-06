@@ -591,6 +591,50 @@ int main(int argc, char** argv)
 			      !view->property("referenceShown").toBool());
 			QTest::keyClick(window, Qt::Key_A);
 			settle(150);
+			// S3-E. Value range in the graph menu: the values between two typed
+			// numbers, the time left as it is; a refusal said under the fields;
+			// a comma taken for the decimal point; A fits them again.
+			{
+				const auto centre = view->mapToScene(view->property("plotArea").toRectF().center()).toPoint();
+				QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, centre);
+				settle(300);
+				auto* graphMenu = window->findChild<QObject*>(QStringLiteral("plotGraphMenu"));
+				auto* rangeItem = shown(content, "plotMenuValueRange");
+				CHECK(graphMenu && rangeItem && rangeItem->property("text").toString() == QStringLiteral("Value range\u2026") &&
+				      rangeItem->property("enabled").toBool());
+				if (rangeItem)
+					QMetaObject::invokeMethod(rangeItem, "triggered");
+				if (graphMenu)
+					QMetaObject::invokeMethod(graphMenu, "close");
+				settle(250);
+				auto* from = shown(content, "plotValueFrom");
+				auto* to = shown(content, "plotValueTo");
+				CHECK(from && to && from->hasActiveFocus() && !from->property("text").toString().isEmpty() &&
+				      shown(content, "plotValueRangeTitle")->property("text").toString() == QStringLiteral("Value range"));
+				if (from && to) {
+					from->setProperty("text", QStringLiteral("5"));
+					to->setProperty("text", QStringLiteral("2"));
+					click(window, shown(content, "plotValueApply"));
+					settle(150);
+					auto* refusal = shown(content, "plotValueRangeRefusal");
+					CHECK(refusal && refusal->property("text").toString() == QStringLiteral("From must be below To.") &&
+					      view->property("valueAuto").toBool());
+					shot(window, argc, argv, QStringLiteral("trace-plot-value-range-refused-760"));
+					from->setProperty("text", QStringLiteral("-2,5"));
+					to->setProperty("text", QStringLiteral("12"));
+					from->forceActiveFocus(Qt::TabFocusReason);
+					QTest::keyClick(window, Qt::Key_Return);
+					settle(250);
+				}
+				CHECK(!named(content, "plotValueFrom") && !view->property("valueAuto").toBool() &&
+				      view->property("valueLow").toDouble() == -2.5 && view->property("valueHigh").toDouble() == 12.0 &&
+				      view->property("spanSeconds").toDouble() == spanBefore && shown(content, "plotAuto"));
+				shot(window, argc, argv, QStringLiteral("trace-plot-value-range-760"));
+				view->forceActiveFocus(Qt::TabFocusReason);
+				QTest::keyClick(window, Qt::Key_A);
+				settle(150);
+				CHECK(view->property("valueAuto").toBool());
+			}
 			// A click on a chip's name fits the values to that curve alone:
 			// Voltage, 1 to 8, not Gain's -100 to 100.
 			auto* voltageName = all(content, "plotChipName").first();
@@ -1317,6 +1361,52 @@ int main(int argc, char** argv)
 			QTest::keyClick(window, Qt::Key_A);
 			settle(250);
 			CHECK(view->property("valueAuto").toBool());
+			// S3-E. A chip's Lane range: that lane between two typed numbers,
+			// the other left fitted; the graph menu's Range of every lane.
+			{
+				const auto second = lane(1).value(QStringLiteral("path")).toString();
+				auto* chipMenu = window->findChild<QObject*>(QStringLiteral("plotChipMenu"));
+				CHECK(chipMenu && QMetaObject::invokeMethod(chipMenu, "openFor", Q_ARG(QVariant, second)));
+				settle(300);
+				auto* laneItem = shown(content, "plotChipValueRange");
+				CHECK(laneItem && laneItem->property("text").toString() == QStringLiteral("Lane range\u2026"));
+				if (laneItem)
+					QMetaObject::invokeMethod(laneItem, "triggered");
+				if (chipMenu)
+					QMetaObject::invokeMethod(chipMenu, "close");
+				settle(250);
+				auto* from = shown(content, "plotValueFrom");
+				auto* to = shown(content, "plotValueTo");
+				CHECK(from && to && shown(content, "plotValueRangeTitle")->property("text").toString() == QStringLiteral("Range of ") + second);
+				if (from && to) {
+					from->setProperty("text", QStringLiteral("0"));
+					to->setProperty("text", QStringLiteral("10"));
+					click(window, shown(content, "plotValueApply"));
+					settle(250);
+				}
+				CHECK(lane(1).value(QStringLiteral("low")).toDouble() == 0.0 && lane(1).value(QStringLiteral("high")).toDouble() == 10.0 &&
+				      lane(1).value(QStringLiteral("manual")).toBool() && !lane(0).value(QStringLiteral("manual")).toBool());
+				shot(window, argc, argv, QStringLiteral("trace-plot-lane-range-760"));
+				// Every lane at once, from the graph menu; Backspace undoes it.
+				QString why;
+				CHECK(QMetaObject::invokeMethod(view, "setValueRange", Q_RETURN_ARG(QString, why), Q_ARG(qreal, -1.0), Q_ARG(qreal, 1.0),
+				                                Q_ARG(QString, QString())) && why.isEmpty());
+				settle(200);
+				bool every = true;
+				for (int i = 0; i < view->property("numberLanes").toList().size(); ++i)
+					every = every && lane(i).value(QStringLiteral("low")).toDouble() == -1.0 && lane(i).value(QStringLiteral("high")).toDouble() == 1.0;
+				CHECK(every);
+				view->forceActiveFocus(Qt::TabFocusReason);
+				QTest::keyClick(window, Qt::Key_Backspace);
+				settle(250);
+				CHECK(lane(1).value(QStringLiteral("high")).toDouble() == 10.0 && !lane(0).value(QStringLiteral("manual")).toBool());
+				CHECK(QMetaObject::invokeMethod(view, "setValueRange", Q_RETURN_ARG(QString, why), Q_ARG(qreal, 0.0), Q_ARG(qreal, 1.0),
+				                                Q_ARG(QString, QStringLiteral("device.NoSuch"))) &&
+				      why == QStringLiteral("device.NoSuch has no lane of numbers."));
+				QTest::keyClick(window, Qt::Key_A);
+				settle(250);
+				CHECK(view->property("valueAuto").toBool());
+			}
 			// Too short for a 40 px lane each: one axis again, and L says why.
 			const int tall = window->height();
 			window->setHeight(170);
