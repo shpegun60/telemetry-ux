@@ -1,6 +1,8 @@
 // The Watchlist's readings kept in memory for the live Plot (LP-1). MIT.
 #include "WatchTraces.hpp"
+#include <QtCore/QCoreApplication>
 #include <QtCore/QMetaObject>
+#include <QtQml/QJSEngine>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QScopedValueRollback>
 #include <QtCore/QSet>
@@ -67,12 +69,38 @@ std::optional<double> plotValue(const WatchValueBits& value) noexcept
 	return bits <= exact ? std::optional<double>(double(bits)) : std::nullopt;
 }
 
-WatchTraces::WatchTraces(QObject* parent)
-    : QObject(parent),
+WatchTraces::WatchTraces(QObject* parent) : WatchTraces(std::make_shared<Store>(), parent) {}
+
+WatchTraces::WatchTraces(std::shared_ptr<Store> store, QObject* parent)
+    : QObject(parent), store_(std::move(store)),
       target_([this](const QString& kind, const QVariantMap& state,
                      const QStringList& keys) { return apply(kind, state, keys); },
               [] { return QString{}; })
-{}
+{
+	store_->views.append(this);
+}
+
+WatchTraces::~WatchTraces()
+{
+	store_->views.removeAll(this);
+	store_->views.removeAll(nullptr);
+}
+
+WatchTraces* WatchTraces::newPlot(QObject* parent)
+{
+	auto* plot = new WatchTraces(store_, parent);
+	// The caller's parent owns it, never QML's collector.
+	QJSEngine::setObjectOwnership(plot, QJSEngine::CppOwnership);
+	return plot;
+}
+
+bool WatchTraces::plottedAnywhere(const QString& path) const
+{
+	for (const auto& view : std::as_const(store_->views))
+		if (view && view->plotted_.contains(path))
+			return true;
+	return false;
+}
 
 void WatchTraces::setHistory(UndoHistory* history)
 {
@@ -207,7 +235,7 @@ void WatchTraces::setPaths(quint64 membership, QHash<quint64, QString> paths, QH
 	// A value that leaves the Watchlist, or comes back to it, breaks its
 	// line there: the time it was not read is not drawn as if it were.
 	QSet<QString> before, after;
-	for (const auto& path : std::as_const(paths_))
+	for (const auto& path : std::as_const(store_->paths))
 		before.insert(path);
 	for (const auto& path : std::as_const(paths))
 		after.insert(path);
@@ -215,37 +243,37 @@ void WatchTraces::setPaths(quint64 membership, QHash<quint64, QString> paths, QH
 	// after the break, never before it.
 	const auto when = at ? at - 1 : nowNs();
 	bool broke = false;
-	for (auto it = traces_.begin(); it != traces_.end(); ++it)
+	for (auto it = store_->traces.begin(); it != store_->traces.end(); ++it)
 		if (before.contains(it.key()) != after.contains(it.key()) && !it->readings.empty() &&
 		    !std::isnan(it->readings.back().value)) {
 			push(*it, {std::max(when, it->readings.back().ns), noValue});
 			broke = true;
 		}
-	membership_ = membership;
-	watched_ = std::move(after);
-	paths_ = std::move(paths);
-	categorical_ = std::move(categorical);
+	store_->membership = membership;
+	store_->watched = std::move(after);
+	store_->paths = std::move(paths);
+	store_->categorical = std::move(categorical);
 	if (broke) {
-		++revision_;
+		++store_->revision;
 		announce();
 	}
 }
 
 void WatchTraces::append(const WatchFrame& frame)
 {
-	if (!anchor_.monotonicNs && frame.completed.monotonicNs)
-		anchor_ = frame.completed;
+	if (!store_->anchor.monotonicNs && frame.completed.monotonicNs)
+		store_->anchor = frame.completed;
 	const auto ns = frame.completed.monotonicNs;
 	const int rows = std::clamp(frame.count, 0, int(frame.rows.size()));
 	bool any = false;
 	for (int i = 0; i < rows; ++i) {
 		const auto& row = frame.rows[std::size_t(i)];
-		const auto path = paths_.value(quint64(row.id) | quint64(row.leaf) << 32);
+		const auto path = store_->paths.value(quint64(row.id) | quint64(row.leaf) << 32);
 		if (path.isEmpty())
 			continue;
-		auto& trace = traces_[path];
+		auto& trace = store_->traces[path];
 		const auto& type = row.value.type;
-		trace.categorical = categorical_.value(path, type.scalar == WatchScalar::Boolean || type.enumeration);
+		trace.categorical = store_->categorical.value(path, type.scalar == WatchScalar::Boolean || type.enumeration);
 		// Another type for the same path (another device): a new line.
 		if (type.valid() && trace.type.valid() &&
 		    (type.typeId != trace.type.typeId || type.scalar != trace.type.scalar || type.enumeration != trace.type.enumeration) &&
@@ -261,12 +289,12 @@ void WatchTraces::append(const WatchFrame& frame)
 		return;
 	// Reading again: the pause ends at this reading. A drained read is the
 	// last of the old run, not the first of a new one.
-	if (!pauses_.empty() && !pauses_.back().toNs && frame.phase != WatchCompletionPhase::Drained)
-		pauses_.back().toNs = std::max(ns, pauses_.back().fromNs);
-	if (total_ > keptTotal)
+	if (!store_->pauses.empty() && !store_->pauses.back().toNs && frame.phase != WatchCompletionPhase::Drained)
+		store_->pauses.back().toNs = std::max(ns, store_->pauses.back().fromNs);
+	if (store_->total > keptTotal)
 		enforceCap();
-	newestNs_ = std::max(newestNs_, ns);
-	++revision_;
+	store_->newestNs = std::max(store_->newestNs, ns);
+	++store_->revision;
 	announce();
 }
 
@@ -280,10 +308,10 @@ void WatchTraces::push(Trace& trace, const TraceReading& reading)
 		readings.insert(std::upper_bound(readings.begin(), readings.end(), reading.ns,
 		                                 [](qint64 at, const TraceReading& r) { return at < r.ns; }),
 		                reading);
-	++total_;
+	++store_->total;
 	while (readings.size() > keptReadings || (readings.size() > 1 && readings.back().ns - readings.front().ns > keptNs)) {
 		readings.pop_front();
-		--total_;
+		--store_->total;
 	}
 }
 
@@ -293,16 +321,16 @@ void WatchTraces::push(Trace& trace, const TraceReading& reading)
 void WatchTraces::enforceCap()
 {
 	QSet<QString> watched;
-	for (const auto& path : std::as_const(paths_))
+	for (const auto& path : std::as_const(store_->paths))
 		watched.insert(path);
-	while (total_ > keptTotal) {
+	while (store_->total > keptTotal) {
 		Trace* victim = nullptr;
 		int rank = 3;
 		qint64 oldest = std::numeric_limits<qint64>::max();
-		for (auto it = traces_.begin(); it != traces_.end(); ++it) {
+		for (auto it = store_->traces.begin(); it != store_->traces.end(); ++it) {
 			if (it->readings.empty())
 				continue;
-			const int r = !watched.contains(it.key()) ? 0 : !plotted_.contains(it.key()) ? 1 : 2;
+			const int r = !watched.contains(it.key()) ? 0 : !plottedAnywhere(it.key()) ? 1 : 2;
 			if (r < rank || (r == rank && it->readings.front().ns < oldest)) {
 				victim = &*it;
 				rank = r;
@@ -311,41 +339,46 @@ void WatchTraces::enforceCap()
 		}
 		if (!victim)
 			break;
-		const auto drop = std::min<std::size_t>(victim->readings.size(), std::max<std::size_t>(512, total_ - keptTotal));
+		const auto drop = std::min<std::size_t>(victim->readings.size(), std::max<std::size_t>(512, store_->total - keptTotal));
 		victim->readings.erase(victim->readings.begin(), victim->readings.begin() + qsizetype(drop));
-		total_ -= drop;
+		store_->total -= drop;
 	}
 }
 
+// Every Plot on the readings hears it, once a turn; the application carries
+// the call, so it comes whichever Plot asked and is gone by then.
 void WatchTraces::announce()
 {
-	if (announcing_)
+	if (store_->announcing)
 		return;
-	announcing_ = true;
+	store_->announcing = true;
 	QMetaObject::invokeMethod(
-	    this,
-	    [this] {
-		    announcing_ = false;
-		    Q_EMIT appended();
+	    QCoreApplication::instance(),
+	    [store = store_] {
+		    store->announcing = false;
+		    const auto views = store->views;
+		    for (const auto& view : views)
+			    if (view)
+				    Q_EMIT view->appended();
 	    },
 	    Qt::QueuedConnection);
 }
 
 const std::deque<TraceReading>* WatchTraces::readings(const QString& path) const
 {
-	const auto it = traces_.constFind(path);
-	return it == traces_.cend() ? nullptr : &it->readings;
+	const auto it = store_->traces.constFind(path);
+	return it == store_->traces.cend() ? nullptr : &it->readings;
 }
 
 void WatchTraces::setStates(const QString& path, QHash<qint64, QString> names)
 {
-	states_.insert(path, std::move(names));
+	store_->states.insert(path, std::move(names));
 }
 
 QString WatchTraces::stateText(const QString& path, const QVariant& value) const
 {
-	const auto it = traces_.constFind(path);
-	if (it == traces_.cend() || !it->categorical || !value.isValid())
+	const auto it = store_->traces.constFind(path);
+	if (it == store_->traces.cend() || !it->categorical || !value.isValid())
 		return {};
 	const double number = value.toDouble();
 	if (std::isnan(number))
@@ -353,8 +386,8 @@ QString WatchTraces::stateText(const QString& path, const QVariant& value) const
 	if (it->type.scalar == WatchScalar::Boolean && !it->type.enumeration)
 		return number != 0 ? QStringLiteral("true") : QStringLiteral("false");
 	const auto code = qint64(number);
-	const auto names = states_.constFind(path);
-	if (names != states_.cend())
+	const auto names = store_->states.constFind(path);
+	if (names != store_->states.cend())
 		if (const auto name = names->constFind(code); name != names->cend())
 			return *name;
 	return tr("Code %1").arg(code);
@@ -362,8 +395,8 @@ QString WatchTraces::stateText(const QString& path, const QVariant& value) const
 
 bool WatchTraces::categorical(const QString& path) const
 {
-	const auto it = traces_.constFind(path);
-	return it != traces_.cend() && it->categorical;
+	const auto it = store_->traces.constFind(path);
+	return it != store_->traces.cend() && it->categorical;
 }
 
 QString WatchTraces::plot(const QString& path)
@@ -450,32 +483,32 @@ void WatchTraces::breakAll(PauseReason reason)
 {
 	const auto now = nowNs();
 	// One pause for one silence: a disconnect while stopped stays "stopped".
-	if (newestNs_ && (pauses_.empty() || pauses_.back().toNs)) {
-		pauses_.push_back({std::max(now, newestNs_), 0, reason});
-		if (pauses_.size() > 1024)
-			pauses_.pop_front();
+	if (store_->newestNs && (store_->pauses.empty() || store_->pauses.back().toNs)) {
+		store_->pauses.push_back({std::max(now, store_->newestNs), 0, reason});
+		if (store_->pauses.size() > 1024)
+			store_->pauses.pop_front();
 	}
 	bool broke = false;
-	for (auto it = traces_.begin(); it != traces_.end(); ++it)
+	for (auto it = store_->traces.begin(); it != store_->traces.end(); ++it)
 		if (!it->readings.empty() && !std::isnan(it->readings.back().value)) {
 			push(*it, {std::max(now, it->readings.back().ns), noValue});
 			broke = true;
 		}
 	if (broke) {
-		++revision_;
+		++store_->revision;
 		announce();
 	}
 }
 
 double WatchTraces::lastReadUtcMs(const QString& path) const
 {
-	const auto it = traces_.constFind(path);
-	if (it == traces_.cend())
+	const auto it = store_->traces.constFind(path);
+	if (it == store_->traces.cend())
 		return std::numeric_limits<double>::quiet_NaN();
 	for (auto reading = it->readings.crbegin(); reading != it->readings.crend(); ++reading)
 		if (!std::isnan(reading->value)) {
 			// Its own run's clock: the reading as that run recorded it.
-			const auto own = anchors_.value(path, anchor_);
+			const auto own = store_->anchors.value(path, store_->anchor);
 			return double(own.utcMs) + double(reading->ns - it->shift - own.monotonicNs) / 1e6;
 		}
 	return std::numeric_limits<double>::quiet_NaN();
@@ -483,8 +516,8 @@ double WatchTraces::lastReadUtcMs(const QString& path) const
 
 QString WatchTraces::refusal(const QString& path) const
 {
-	const auto it = traces_.constFind(path);
-	if (it == traces_.cend() || it->readings.empty() || it->type.valid())
+	const auto it = store_->traces.constFind(path);
+	if (it == store_->traces.cend() || it->readings.empty() || it->type.valid())
 		return {};
 	return tr("%1 is text; only numbers, booleans and enums are plotted.").arg(path);
 }
@@ -603,29 +636,29 @@ void WatchTraces::setRecorded(const QString& path, std::vector<TraceReading> rea
 {
 	if (path.isEmpty())
 		return;
-	auto& trace = traces_[path];
-	total_ -= trace.readings.size();
+	auto& trace = store_->traces[path];
+	store_->total -= trace.readings.size();
 	trace.shift = shiftNs(path);
 	if (trace.shift)
 		for (auto& reading : readings)
 			reading.ns += trace.shift;
 	trace.readings.assign(readings.begin(), readings.end());
-	total_ += trace.readings.size();
+	store_->total += trace.readings.size();
 	// A type the decoder already turned into these numbers: one that plots.
 	trace.type = {1, states ? WatchScalar::S64 : WatchScalar::F64, 8, states};
 	trace.categorical = states;
-	categorical_.insert(path, states);
-	watched_.insert(path);
+	store_->categorical.insert(path, states);
+	store_->watched.insert(path);
 	if (!trace.readings.empty())
-		newestNs_ = std::max(newestNs_, trace.readings.back().ns);
-	++revision_;
+		store_->newestNs = std::max(store_->newestNs, trace.readings.back().ns);
+	++store_->revision;
 	announce();
 }
 
 void WatchTraces::appendRecorded(const QString& path, const std::vector<TraceReading>& readings)
 {
-	const auto it = traces_.find(path);
-	if (it == traces_.end() || readings.empty())
+	const auto it = store_->traces.find(path);
+	if (it == store_->traces.end() || readings.empty())
 		return;
 	auto& kept = it->readings;
 	for (auto reading : readings) {
@@ -638,35 +671,35 @@ void WatchTraces::appendRecorded(const QString& path, const std::vector<TraceRea
 			                             [](qint64 at, const TraceReading& r) { return at < r.ns; }),
 			            reading);
 	}
-	total_ += readings.size();
-	newestNs_ = std::max(newestNs_, kept.back().ns);
-	++revision_;
+	store_->total += readings.size();
+	store_->newestNs = std::max(store_->newestNs, kept.back().ns);
+	++store_->revision;
 	announce();
 }
 
 void WatchTraces::setAnchor(const WatchTimestamp& anchor)
 {
-	anchor_ = anchor;
+	store_->anchor = anchor;
 	rebase();
-	++revision_;
+	++store_->revision;
 	announce();
 }
 
 qint64 WatchTraces::shiftNs(const QString& path) const
 {
-	const auto it = anchors_.constFind(path);
-	if (it == anchors_.cend() || !anchor_.monotonicNs)
+	const auto it = store_->anchors.constFind(path);
+	if (it == store_->anchors.cend() || !store_->anchor.monotonicNs)
 		return 0;
 	// Its own start onto the shown run's; at its time of day, by the clocks.
-	qint64 shift = anchor_.monotonicNs - it->monotonicNs;
-	if (!axisFromStart_)
-		shift += (it->utcMs - anchor_.utcMs) * 1'000'000;
+	qint64 shift = store_->anchor.monotonicNs - it->monotonicNs;
+	if (!store_->axisFromStart)
+		shift += (it->utcMs - store_->anchor.utcMs) * 1'000'000;
 	return shift;
 }
 
 void WatchTraces::rebase()
 {
-	for (auto it = traces_.begin(); it != traces_.end(); ++it) {
+	for (auto it = store_->traces.begin(); it != store_->traces.end(); ++it) {
 		const auto want = shiftNs(it.key());
 		if (want == it->shift)
 			continue;
@@ -675,47 +708,47 @@ void WatchTraces::rebase()
 			reading.ns += delta;
 		it->shift = want;
 	}
-	newestNs_ = 0;
-	for (const auto& trace : std::as_const(traces_))
+	store_->newestNs = 0;
+	for (const auto& trace : std::as_const(store_->traces))
 		if (!trace.readings.empty())
-			newestNs_ = std::max(newestNs_, trace.readings.back().ns);
+			store_->newestNs = std::max(store_->newestNs, trace.readings.back().ns);
 }
 
 void WatchTraces::setRecordedAnchor(const QString& path, const WatchTimestamp& anchor)
 {
 	if (anchor.monotonicNs == 0 && anchor.utcMs == 0) {
-		if (anchors_.remove(path) == 0)
+		if (store_->anchors.remove(path) == 0)
 			return;
 	} else {
-		const auto it = anchors_.constFind(path);
-		if (it != anchors_.cend() && it->monotonicNs == anchor.monotonicNs && it->utcMs == anchor.utcMs)
+		const auto it = store_->anchors.constFind(path);
+		if (it != store_->anchors.cend() && it->monotonicNs == anchor.monotonicNs && it->utcMs == anchor.utcMs)
 			return;
-		anchors_.insert(path, anchor);
+		store_->anchors.insert(path, anchor);
 	}
 	rebase();
-	++revision_;
+	++store_->revision;
 	announce();
 }
 
 void WatchTraces::setAxisFromStart(bool fromStart)
 {
-	if (fromStart == axisFromStart_)
+	if (fromStart == store_->axisFromStart)
 		return;
-	axisFromStart_ = fromStart;
-	if (anchors_.isEmpty())
+	store_->axisFromStart = fromStart;
+	if (store_->anchors.isEmpty())
 		return;
 	rebase();
-	++revision_;
+	++store_->revision;
 	announce();
 }
 
 void WatchTraces::clear()
 {
-	pauses_.clear();
-	traces_.clear();
-	total_ = 0;
-	newestNs_ = 0;
-	++revision_;
+	store_->pauses.clear();
+	store_->traces.clear();
+	store_->total = 0;
+	store_->newestNs = 0;
+	++store_->revision;
 	announce();
 }
 } // namespace telemetry::ux

@@ -2685,3 +2685,15 @@ service status), `tests/qt_connection` (a refused Watchlist row).
 - Measured with the client's `measure_stamps.py` (16 waves at 10 ms, the
   Plot on the GUI thread in the offscreen renderer): a reply stamped late by
   at most 13.7-15.3 ms before, 0.86-0.88 ms after; none over 5 ms after.
+
+## More Plots on one Watchlist's readings (LP-2 part A, December 2026)
+
+- `WatchTraces::newPlot(parent)` makes another Plot on the same readings: its
+  own curves, colours, looks, points, stacking, history and capture/restore;
+  the rings, paths, pauses and recordings shared. Owned by `parent` (C++
+  ownership). Readings or `clear()` given to any Plot reach all, and every
+  one hears `appended()`. The 16-curve limit is per Plot.
+- `plottedAnywhere(path)`: on this Plot or another on the same readings. The
+  memory cap keeps a value plotted anywhere to the last.
+- `TracePlot` and `TraceView` are unchanged: give a `TracePlot` the new
+  object as its `traces`.
