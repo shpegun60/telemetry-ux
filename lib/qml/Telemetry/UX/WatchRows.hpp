@@ -177,6 +177,12 @@ public:
 	Q_INVOKABLE QVariantList selectedSourceRows() const;
 	// lines() over the selection, each value once.
 	Q_INVOKABLE QString selectedLines(bool paths) const;
+	// Every source row in the order shown, those under a folded node too.
+	Q_INVOKABLE QVariantList allSourceRows() const;
+	// What a table takes of source rows (S3-D), in the order given: {path,
+	// value (as the row shows it), type, access, status (the source's
+	// word), sampleValue}.
+	Q_INVOKABLE QVariantList cells(const QVariantList& sources) const;
 	// What the Plot (LP-1) is given for row: the values at and under it, or
 	// the selection's when row is in it, each once and in the order shown,
 	// as {path, number}. number is false for a value of no number type read as

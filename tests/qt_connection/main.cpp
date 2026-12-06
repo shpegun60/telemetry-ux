@@ -17,6 +17,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QLocale>
+#include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
 #include <QtQml/QQmlApplicationEngine>
@@ -2356,6 +2357,30 @@ ApplicationWindow {
 	CHECK(!provider->restoreWatchLimits({{ua, QVariantMap{{QStringLiteral("low"), QStringLiteral("a")}}}}));
 	CHECK(!provider->restoreWatchLimits({{ua, QVariantMap{}}}));
 	CHECK(provider->watchLimits() == (QVariantMap{{ua, QVariantMap{{QStringLiteral("low"), 1.0}}}}));
+	// Copy as table (S3-D): a title line, then a line a value, tab-separated;
+	// the optional columns chosen and, with limits on any value, Low and High.
+	auto* rows = panel->property("rows").value<QObject*>();
+	CHECK(rows && rows->setProperty("columns", QStringList{QStringLiteral("mean")}));
+	QVariantList all;
+	CHECK(QMetaObject::invokeMethod(rows, "allSourceRows", Q_RETURN_ARG(QVariantList, all)) && all.size() == 2);
+	QVariant table;
+	CHECK(QMetaObject::invokeMethod(panel, "tableText", Q_RETURN_ARG(QVariant, table), Q_ARG(QVariant, QVariant(all))));
+	const auto lines = table.toString().split(QLatin1Char('\n'));
+	const auto expected = QStringList{
+	    QStringLiteral("Name\tValue\tType\trw\tStatus\tMean\tLow\tHigh"),
+	    QStringLiteral("device/Mode\tUnknown (-2)\tdemo::Mode\tr-\tOK\t\t\t"),
+	    QStringLiteral("measure/Voltage.Ua\t230.1\tf32\tr-\tOK\t230.1\t1\t")};
+	if (lines != expected)
+		std::fprintf(stderr, "watch table:\n%s\n", qPrintable(table.toString()));
+	CHECK(lines == expected);
+	// Ctrl+Shift+C on a row: its line under the titles, on the clipboard.
+	window->requestActivate();
+	CHECK(QTest::qWaitForWindowActive(window));
+	CHECK(list->setProperty("currentIndex", uaRow));
+	list->forceActiveFocus(Qt::TabFocusReason);
+	CHECK(await([&] { return list->hasActiveFocus(); }));
+	QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+	CHECK(await([&] { return QGuiApplication::clipboard()->text() == expected.first() + QLatin1Char('\n') + expected.last(); }));
 	object.reset();
 	connection.disconnect();
 }
