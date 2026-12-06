@@ -10,6 +10,8 @@
 #include "PathGrammar.hpp"
 #include "ScalarEditor.hpp"
 #include "ScalarEditorMetadata.hpp"
+#include "StatusWords.hpp"
+#include "Wording.hpp"
 #include "WatchCoverage.hpp"
 #include "WatchRows.hpp"
 #include "WatchTraces.hpp"
@@ -283,51 +285,22 @@ QString said(const char* text)
 	return QCoreApplication::translate("DynamicConfiguratorProvider", text);
 }
 
-// Why an action did not finish, in words for "Couldn't read: <why>.".
+// Why an action did not finish, in words for "Couldn't read: <why>." - from
+// the one table (S4-F), with the protocol's term in the developer view.
 QString whyText(const ins::OperationResult& result)
 {
-	switch (result.status) {
-		case cl::Status::Ok:
-			break;
-		case cl::Status::OutcomeUnknown:
-			return said("the reply was lost, and it may have run");
-		case cl::Status::Timeout:
-			return said("no reply in time");
-		case cl::Status::QueueFull:
-		case cl::Status::Busy:
-			return said("the device was busy");
-		case cl::Status::Cancelled:
-			return said("it was cancelled");
-		case cl::Status::CodecError:
-			return said("the reply could not be read");
-		default:
-			return said("the session refused it (status %1)").arg(static_cast<unsigned>(result.status));
-	}
-	if (result.dispatch != 0)
-		return said("the device refused it");
-	const auto code = result.endpointStatus;
-	switch (result.operation) {
-		case cl::Operation::FieldWrite:
-			return code == 2   ? said("it is read-only on the device")
-			       : code == 3 ? said("the device does not take this value")
-			       : code == 4 ? said("the device was busy")
-			       : code == 5 ? said("it is unavailable")
-			                   : said("the device refused it");
-		case cl::Operation::Command:
-			return code == 4 || code == 5 ? said("the device does not take these arguments")
-			       : code == 6            ? said("the device was busy")
-			       : code == 3            ? said("it is unavailable")
-			       : code == 7            ? said("it failed on the device")
-			                              : said("the device refused it");
-		case cl::Operation::Service:
-			return code == 1   ? said("the device does not take these request values")
-			       : code == 2 ? said("it is unavailable")
-			       : code == 3 ? said("the device was busy")
-			       : code == 4 ? said("it failed on the device")
-			                   : said("the device refused it");
-		default:
-			return said("the device refused it");
-	}
+	return status_words::said(result.status, result.operation, result.dispatch, result.endpointStatus);
+}
+
+// The same for a Field written as a whole: refused for its value, it is its
+// values the device does not take (WL-9 C4), the device not saying which.
+QString valuesWhyText(const ins::OperationResult& result)
+{
+	if (result.status == cl::Status::Ok && result.operation == cl::Operation::FieldWrite && result.dispatch == 0 &&
+	    result.endpointStatus == 3)
+		return Wording::withTerm(said("the device does not take these values"),
+		                         status_words::term(result.status, result.operation, result.dispatch, result.endpointStatus));
+	return whyText(result);
 }
 
 QString clockText()
@@ -1404,9 +1377,9 @@ struct DynamicConfiguratorProvider::Impl {
 				logText = (same ? said("written · read back %1") : said("written · the device reads back %1"))
 				              .arg(shown(back));
 			} else if (written) {
-				const auto why = !result.refreshCompleted                  ? said("no reply in time")
+				const auto why = !result.refreshCompleted                  ? status_words::why(cl::Status::Timeout)
 				                 : !result.refresh.operation.succeeded() ? whyText(result.refresh.operation)
-				                                                         : said("the reply could not be read");
+				                                                         : status_words::why(cl::Status::CodecError);
 				watchWrite = said("Wrote %1 · %2 = %3 · not read back: %4").arg(at, writeName, intended, why);
 				watchWriteKind = rowState = QStringLiteral("unconfirmed");
 				logResult = QStringLiteral("doubt");
@@ -1503,9 +1476,7 @@ struct DynamicConfiguratorProvider::Impl {
 					// The device refused the Field's write as a whole and does
 					// not say which value it disliked (WL-9 C4): said once here,
 					// no cell blamed; the draft stays and the Field is read once.
-					auto why = whyText(result.write);
-					if (why == said("the device does not take this value"))
-						why = said("the device does not take these values");
+					const auto why = valuesWhyText(result.write);
 					finished(said("Apply refused %1 · %2").arg(clockText(), why), true);
 					rereadNow = !refusedDraft.isEmpty();
 				} else {
@@ -1528,9 +1499,7 @@ struct DynamicConfiguratorProvider::Impl {
 						logged.push_back(outcomeOf(operation, QStringLiteral("doubt"),
 						                           timed(operation, said("written%1 · not read back").arg(counted))));
 					} else if (result.writeCompleted && result.write.status == cl::Status::Ok) {
-						auto why = whyText(result.write);
-						if (!one && why == said("the device does not take this value"))
-							why = said("the device does not take these values");
+						const auto why = one ? whyText(result.write) : valuesWhyText(result.write);
 						operation.text = timed(operation, said("refused · %1").arg(why));
 						logged.push_back(outcomeOf(operation, QStringLiteral("refused"), operation.text));
 						// The read after it says what the device holds (WL-9 C4).

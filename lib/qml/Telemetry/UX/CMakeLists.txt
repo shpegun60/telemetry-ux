@@ -24,7 +24,7 @@ target_sources(telemetry_ux_configurator PRIVATE PresentationOverlay.cpp Present
     DeviceBytes.cpp DeviceBytes.hpp WatchCoverage.cpp WatchCoverage.hpp EventLog.cpp EventLog.hpp WatchKey.hpp
     WatchRows.cpp WatchRows.hpp WatchTraces.cpp WatchTraces.hpp TraceView.cpp TraceView.hpp TraceFrame.hpp TraceCurves.cpp TraceCurves.hpp ValueWords.hpp
     UndoStep.cpp UndoStep.hpp UndoHistory.cpp UndoHistory.hpp UndoScope.cpp UndoScope.hpp UndoRouter.cpp UndoRouter.hpp
-    Motion.cpp Motion.hpp)
+    Motion.cpp Motion.hpp Wording.cpp Wording.hpp)
 target_compile_features(telemetry_ux_configurator PUBLIC cxx_std_17)
 target_include_directories(telemetry_ux_configurator PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../..>"
@@ -60,7 +60,7 @@ install(FILES Configurator.qml FieldEditor.qml CommandPanel.qml ServicePanel.qml
     DESTINATION "${TELEMETRY_UX_QML_INSTALL_DIR}/Telemetry/UX")
 install(FILES PresentationOverlay.hpp TrendHistory.hpp FileContent.hpp FileTextModels.hpp HexView.hpp QmlTypes.hpp Clipboard.hpp
     WatchSample.hpp WatchFrame.hpp JsonContent.hpp TreeFilter.hpp ToolIcon.hpp DeviceBytes.hpp WatchCoverage.hpp EventLog.hpp WatchKey.hpp WatchRows.hpp WatchTraces.hpp TraceView.hpp
-    UndoStep.hpp UndoHistory.hpp UndoScope.hpp UndoRouter.hpp PathGrammar.hpp PathCompletion.hpp Motion.hpp
+    UndoStep.hpp UndoHistory.hpp UndoScope.hpp UndoRouter.hpp PathGrammar.hpp PathCompletion.hpp Motion.hpp Wording.hpp
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")
 
 # Runtime providers are a separate optional export. A pure Qt consumer of the
@@ -75,7 +75,8 @@ if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
         WatchlistModel.cpp WatchlistModel.hpp DynamicWatchlist.cpp DynamicWatchlist.hpp
         DynamicBatch.cpp DynamicBatch.hpp EndpointPaths.cpp EndpointPaths.hpp EndpointPreviews.cpp EndpointPreviews.hpp
         SchemaText.cpp SchemaText.hpp ScalarEditorMetadata.hpp WatchLeaves.cpp WatchLeaves.hpp
-        WatchFormat.cpp WatchFormat.hpp ReadPortions.cpp ReadPortions.hpp RequestArguments.cpp RequestArguments.hpp)
+        WatchFormat.cpp WatchFormat.hpp ReadPortions.cpp ReadPortions.hpp RequestArguments.cpp RequestArguments.hpp
+        StatusWords.cpp StatusWords.hpp)
     add_library(TelemetryUX::dynamic_configurator ALIAS telemetry_ux_dynamic_configurator)
     set_target_properties(telemetry_ux_dynamic_configurator PROPERTIES
         EXPORT_NAME dynamic_configurator AUTOMOC ON)
@@ -93,7 +94,7 @@ if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
         DESTINATION "${_telemetry_ux_package_dir}")
     install(FILES DynamicModels.hpp DynamicConfiguratorProvider.hpp DynamicConfiguratorBinding.hpp ScalarEditor.hpp
         WatchlistModel.hpp DynamicWatchlist.hpp DynamicBatch.hpp EndpointPreviews.hpp WatchLeaves.hpp WatchFormat.hpp
-        ReadPortions.hpp RequestArguments.hpp
+        ReadPortions.hpp RequestArguments.hpp StatusWords.hpp
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")
 endif()
 
@@ -106,7 +107,7 @@ if(TELEMETRY_UX_BUILD_QT_CONNECTION)
         DescriptorContent.cpp DescriptorContent.hpp TelemetryCodecs.cpp TelemetryCodecs.hpp
         ValuesContent.cpp ValuesContent.hpp
         DeviceFileLive.cpp DeviceFileLive.hpp CapabilityContent.cpp CapabilityContent.hpp
-        SessionProblems.cpp SessionProblems.hpp)
+        SessionProblems.cpp SessionProblems.hpp FileStatusWords.cpp FileStatusWords.hpp)
     add_library(TelemetryUX::qt_connection ALIAS telemetry_ux_qt_connection)
     set_target_properties(telemetry_ux_qt_connection PROPERTIES EXPORT_NAME qt_connection AUTOMOC ON)
     target_compile_features(telemetry_ux_qt_connection PUBLIC cxx_std_20)
@@ -127,6 +128,6 @@ if(TELEMETRY_UX_BUILD_QT_CONNECTION)
     install(EXPORT TelemetryUXConnectionTargets NAMESPACE TelemetryUX::
         DESTINATION "${_telemetry_ux_package_dir}")
     install(FILES QtConnectionBinding.hpp DeviceFilesModel.hpp DeviceFileTransfers.hpp DescriptorContent.hpp
-        TelemetryCodecs.hpp ValuesContent.hpp DeviceFileLive.hpp CapabilityContent.hpp SessionProblems.hpp
+        TelemetryCodecs.hpp ValuesContent.hpp DeviceFileLive.hpp CapabilityContent.hpp SessionProblems.hpp FileStatusWords.hpp
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")
 endif()

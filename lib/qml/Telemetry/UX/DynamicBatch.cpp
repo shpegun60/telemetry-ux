@@ -2,6 +2,8 @@
 #include "DynamicBatch.hpp"
 #include "ScalarEditor.hpp"
 #include "SchemaText.hpp"
+#include "StatusWords.hpp"
+#include "Wording.hpp"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
 #include <QtCore/QPointer>
@@ -34,20 +36,25 @@ QString batchSaid(const char* text)
 	return QCoreApplication::translate("DynamicBatch", text);
 }
 
-// The status line's words for a run that failed as a whole (BA-4c).
+// The status line's words for a run that failed as a whole (BA-4c): what to
+// do for the statuses that need it, the one table's words for the rest
+// (S4-F), and the protocol's term in the developer view.
 QString statusText(client::Status status)
 {
-	if (status == client::Status::OutcomeUnknown)
-		return batchSaid("The reply was lost: the items may have run. Check the device before executing again.");
-	if (status == client::Status::QueueFull)
-		return batchSaid("The device was busy and ran nothing. Execute the Batch again in a moment.");
-	if (status == client::Status::Timeout)
-		return batchSaid("No reply in time. The items may have run; nothing is sent again by itself.");
-	if (status == client::Status::Cancelled)
-		return batchSaid("The Batch was cancelled before its reply came.");
-	if (status == client::Status::Unsupported)
-		return batchSaid("This connection has no Batch.");
-	return batchSaid("The Batch failed (status %1).").arg(static_cast<unsigned>(status));
+	const auto sentence = [status]() -> QString {
+		if (status == client::Status::OutcomeUnknown)
+			return batchSaid("The reply was lost: the items may have run. Check the device before executing again.");
+		if (status == client::Status::QueueFull)
+			return batchSaid("The device was busy and ran nothing. Execute the Batch again in a moment.");
+		if (status == client::Status::Timeout)
+			return batchSaid("No reply in time. The items may have run; nothing is sent again by itself.");
+		if (status == client::Status::Cancelled)
+			return batchSaid("The Batch was cancelled before its reply came.");
+		if (status == client::Status::Unsupported)
+			return batchSaid("This connection has no Batch.");
+		return batchSaid("The Batch failed: %1.").arg(status_words::why(status));
+	};
+	return Wording::withTerm(sentence(), status_words::term(status));
 }
 
 // An item's word when the run failed as a whole: no checked outcome.
