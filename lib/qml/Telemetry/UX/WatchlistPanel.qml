@@ -755,8 +755,10 @@ Pane {
         say(result.message || result.refusal || "", added && typeof result.serial === "number" ? result.serial : 0)
         return added
     }
-    // The live Plot (LP-1), when the provider has one.
-    readonly property var plotTraces: provider && provider.watchTraces ? provider.watchTraces : null
+    // The Plot the row menu and Ctrl+P put values on: the provider's live
+    // Plot (LP-1), or another a host points it at - the one last used of
+    // several (LP-2, WatchTraces.newPlot).
+    property var plotTraces: provider && provider.watchTraces ? provider.watchTraces : null
     // Puts row's values - the selection's, when row is in it, or every value
     // under a node - on the Plot, or takes them off when each is on it
     // already (Ctrl+P, the row menu), as one step. Text is refused in words.
