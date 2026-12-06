@@ -415,6 +415,35 @@ QString WatchRows::lines(int row, bool paths) const
 	return linesOf(sourceRows(row), paths);
 }
 
+QVariantList WatchRows::allSourceRows() const
+{
+	QVariantList out;
+	if (!settled())
+		return out;
+	for (int row = 0; row < count(); ++row)
+		if (parentRow(row) < 0)
+			out << sourceRows(row);
+	return out;
+}
+
+QVariantList WatchRows::cells(const QVariantList& sources) const
+{
+	QVariantList out;
+	for (const auto& source : sources) {
+		const int row = source.toInt();
+		auto value = sourceData(row, ShownTextRole).toString();
+		if (value.isEmpty())
+			value = sourceData(row, TextRole).toString();
+		out << QVariantMap{{QStringLiteral("path"), sourceData(row, NameRole).toString()},
+		                   {QStringLiteral("value"), value},
+		                   {QStringLiteral("type"), sourceData(row, TypeTextRole).toString()},
+		                   {QStringLiteral("access"), sourceData(row, AccessRole).toString()},
+		                   {QStringLiteral("status"), sourceData(row, StatusRole).toString()},
+		                   {QStringLiteral("sampleValue"), sourceData(row, SampleValueRole)}};
+	}
+	return out;
+}
+
 QString WatchRows::linesOf(const QVariantList& sources, bool paths) const
 {
 	QStringList out;

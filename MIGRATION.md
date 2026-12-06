@@ -2761,3 +2761,15 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   (either may stay empty), Clear, Cancel and Apply. A reading outside its
   limits shows its value in the warning colour and "Above 50" or "Below 0" in
   Status.
+
+## The Watchlist copied as a table (S3-D, December 2026)
+
+- `WatchRows::allSourceRows()`: every source row in the order shown, those
+  under a folded node too; `cells(sources)`: what a table takes of them,
+  `{path, value, type, access, status, sampleValue}`.
+- `WatchlistPanel`: Copy as table (Ctrl+Shift+C, and in a row's menu) puts the
+  row's values, or the selection's, on the clipboard tab-separated: a title
+  line, then Name, Value, Type, rw, Status, the optional columns chosen and,
+  when any value has limits, Low and High. Copy the Watchlist as a table in
+  the panel's menu takes every value. A tab or a line break inside a text
+  becomes a space.

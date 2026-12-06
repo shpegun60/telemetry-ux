@@ -12,7 +12,9 @@
 // readings the Plot keeps - the last ten minutes - and the time since the
 // last one; they give way first as the panel narrows. A row's Limits…
 // marks a reading outside them: the value in the warning colour, and
-// "Above 50" or "Below 0" in its Status.
+// "Above 50" or "Below 0" in its Status. Copy as table (Ctrl+Shift+C)
+// puts the rows on the clipboard tab-separated, a title line first, for a
+// spreadsheet (S3-D).
 // Presentation only: the caller owns the provider and all I/O. MIT.
 import QtQuick
 import QtQuick.Controls
@@ -1093,6 +1095,71 @@ Pane {
             say(low === null && high === null ? qsTr("Limits cleared for %1").arg(limitsForm.what)
                                               : qsTr("Limits set for %1").arg(limitsForm.what), serial)
     }
+    // 1 above the high limit, -1 below the low, 0 within or not a number.
+    function beyondOf(limit, reading) {
+        if (limit === undefined || typeof reading !== "number" || isNaN(reading))
+            return 0
+        return limit.high !== undefined && reading > limit.high ? 1 : limit.low !== undefined && reading < limit.low ? -1 : 0
+    }
+    function beyondWords(limit, beyond) {
+        return beyond > 0 ? qsTr("Above %1").arg(statText(limit.high)) : beyond < 0 ? qsTr("Below %1").arg(statText(limit.low)) : ""
+    }
+    // ---- S3-D: the rows as a table ----
+    // A title line, then a line a value, tab-separated: Name, Value, Type,
+    // rw, Status, the optional columns chosen and, when any of the values
+    // has limits, Low and High. A tab or a line break inside a text becomes
+    // a space.
+    function tableText(sources) {
+        if (!rows || typeof rows.cells !== "function")
+            return ""
+        const cells = rows.cells(sources)
+        if (cells.length === 0)
+            return ""
+        const chosen = Array.from({length: columnsChosen.length}, (unused, i) => columnsChosen[i])
+        const titles = {minimum: qsTr("Min"), maximum: qsTr("Max"), mean: qsTr("Mean"), age: qsTr("Age")}
+        let withLimits = false
+        for (let i = 0; i < cells.length; ++i)
+            withLimits = withLimits || limits[cells[i].path] !== undefined
+        const head = [qsTr("Name"), qsTr("Value"), qsTr("Type"), qsTr("rw"), qsTr("Status")].concat(chosen.map(name => titles[name]))
+        if (withLimits)
+            head.push(qsTr("Low"), qsTr("High"))
+        const clean = text => String(text).replace(/[\t\r\n]+/g, " ")
+        const lines = [head.join("\t")]
+        for (let i = 0; i < cells.length; ++i) {
+            const cell = cells[i]
+            const limit = limits[cell.path]
+            const beyond = beyondOf(limit, cell.sampleValue)
+            const line = [cell.path, cell.value, cell.type, cell.access,
+                          beyond !== 0 ? beyondWords(limit, beyond) : cell.status.length > 0 ? statusWord(cell.status) : ""]
+            const recent = chosen.length > 0 && plotTraces ? plotTraces.recent(cell.path) : null
+            const states = recent !== null && plotTraces.categorical(cell.path)
+            for (const name of chosen) {
+                if (!recent || recent.count === undefined || recent.count === 0)
+                    line.push("")
+                else if (name === "age")
+                    line.push(ageText(Date.now() - recent.lastUtcMs))
+                else
+                    line.push(states ? "" : statText(recent[name]))
+            }
+            if (withLimits)
+                line.push(limit && limit.low !== undefined ? statText(limit.low) : "",
+                          limit && limit.high !== undefined ? statText(limit.high) : "")
+            lines.push(line.map(clean).join("\t"))
+        }
+        return lines.join("\n")
+    }
+    // The table of the source rows given on the clipboard, said.
+    function copyTable(sources) {
+        const text = tableText(sources)
+        if (text.length === 0)
+            return false
+        clipboardHelper.text = text
+        clipboardHelper.selectAll()
+        clipboardHelper.copy()
+        clipboardHelper.text = ""
+        say(qsTr("Copied %Ln values as a table", "", sources.length), 0)
+        return true
+    }
     function setColumn(name, on) {
         if (!rows || rows.columns === undefined)
             return
@@ -1777,6 +1844,13 @@ Pane {
                 }
             }
             MenuItem {
+                objectName: "watchCopyTable"
+                leftPadding: moreMenu.checkColumn
+                enabled: panel.count > 0 && panel.rows !== null && typeof panel.rows.allSourceRows === "function"
+                text: qsTr("Copy the Watchlist as a table")
+                onTriggered: panel.copyTable(panel.rows.allSourceRows())
+            }
+            MenuItem {
                 objectName: "watchResetFormats"
                 visible: panel.formatsResettable
                 height: panel.formatsResettable ? implicitHeight : 0
@@ -2189,7 +2263,8 @@ Pane {
             // whole panel's.
             Keys.onShortcutOverride: event => {
                 if (event.key === Qt.Key_C && currentIndex >= 0 && (event.modifiers === Qt.ControlModifier
-                        || event.modifiers === (Qt.AltModifier | Qt.ShiftModifier)))
+                        || event.modifiers === (Qt.AltModifier | Qt.ShiftModifier)
+                        || event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier)))
                     event.accepted = true
                 if (event.key === Qt.Key_A && event.modifiers === Qt.ControlModifier && panel.selectable
                         && !(currentItem && currentItem.editing))
@@ -2273,6 +2348,10 @@ Pane {
                 }
                 if (event.key === Qt.Key_C && event.modifiers === (Qt.AltModifier | Qt.ShiftModifier)) {
                     event.accepted = panel.copyRows(currentIndex, "paths")
+                    return
+                }
+                if (event.key === Qt.Key_C && event.modifiers === (Qt.ControlModifier | Qt.ShiftModifier)) {
+                    event.accepted = panel.copyTable(panel.sourcesAt(currentIndex))
                     return
                 }
                 // On the live Plot, or off it: the selection, a node's values.
@@ -2469,11 +2548,8 @@ Pane {
                 // S4-H: past its value's limits, the reading is marked.
                 readonly property var limit: panel.limits[watchRow.name]
                 readonly property real reading: typeof model.sampleValue === "number" ? model.sampleValue : NaN
-                readonly property int beyond: limit === undefined || isNaN(reading) ? 0
-                    : limit.high !== undefined && reading > limit.high ? 1
-                    : limit.low !== undefined && reading < limit.low ? -1 : 0
-                readonly property string statusText: beyond > 0 ? qsTr("Above %1").arg(panel.statText(limit.high))
-                    : beyond < 0 ? qsTr("Below %1").arg(panel.statText(limit.low))
+                readonly property int beyond: panel.beyondOf(limit, reading)
+                readonly property string statusText: beyond !== 0 ? panel.beyondWords(limit, beyond)
                     : ok || quiet || (nested && !missing) || isGroup ? "" : panel.statusWord(status)
                 readonly property string waitingText: waiting ? panel.statusWord(status === "" ? "Not read" : status) : ""
                 // rw on every row of a Field, its members and elements included,
@@ -3617,6 +3693,11 @@ Pane {
             objectName: "watchRowCopyPath"
             text: (rowMenu.many > 0 ? qsTr("Copy %Ln paths", "", rowMenu.many) : qsTr("Copy path")) + "\t" + qsTr("Alt+Shift+C")
             onTriggered: panel.copyRows(panel.menuRow, "paths")
+        }
+        MenuItem {
+            objectName: "watchRowCopyTable"
+            text: (rowMenu.many > 0 ? qsTr("Copy %Ln values as a table", "", rowMenu.many) : qsTr("Copy as table")) + "\t" + qsTr("Ctrl+Shift+C")
+            onTriggered: panel.copyTable(panel.sourcesAt(panel.menuRow))
         }
         MenuSeparator {}
         MenuItem {
