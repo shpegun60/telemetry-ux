@@ -2028,8 +2028,9 @@ Pane {
                 checkable: true
                 checked: panel.provider.watchPushAllowed !== false
                 enabled: panel.provider.watchPushOffered === true
-                text: panel.provider.watchPushOffered === true ? qsTr("Let the device push values")
-                                                              : qsTr("Let the device push values (this device does not push)")
+                // Off on a device that does not push; the label stays short, so
+                // the menu keeps its width on a narrow window.
+                text: qsTr("Let the device push values")
                 onTriggered: panel.provider.watchPushAllowed = checked
             }
             MenuSeparator {}

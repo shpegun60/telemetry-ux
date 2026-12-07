@@ -133,7 +133,8 @@ def main():
                     check(action(left, 'refresh').is_disabled(), 'Terminal close disables endpoint actions')
                     check(not any('/node_modules/' in path for path in requests), 'Deployed page requests no package-manager files')
                     for path in ('/vendor/telemetry-sdk/web/index.js', '/vendor/telemetry-sdk/web/Session.js',
-                                 '/vendor/telemetry-sdk/web/WebSocketConnection.js', '/vendor/telemetry-ux/web/Provider.js'):
+                                 '/vendor/telemetry-sdk/web/WebSocketConnection.js', '/vendor/telemetry-sdk/web/push.js',
+                                 '/vendor/telemetry-ux/web/Provider.js'):
                         check(path in requests, 'Deployed required module loaded: ' + path)
                     report['modes'][mode] = dict(checks=report['checks'] - start, state=state(), requests=requests,
                         screenshot_sha256=hashlib.sha256(screenshot.read_bytes()).hexdigest())
