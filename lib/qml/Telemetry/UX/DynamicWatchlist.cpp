@@ -290,8 +290,16 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 			auto value = std::move(push.waiting.front());
 			push.waiting.pop_front();
 			const auto membership = model.membership();
-			const auto& rows = value.members;
-			for (std::size_t at = 0; at < rows.size();) {
+			// Only the Fields watched now: until the watch is made again a
+			// push may still carry one taken out, and a frame names only
+			// Fields of the list it is filed under.
+			std::vector<WatchlistCompletion::Row> rows;
+			rows.reserve(value.members.size());
+			for (auto& row : value.members)
+				if (rowOf(row.id) >= 0)
+					rows.push_back(std::move(row));
+			value.members = std::move(rows);
+			for (std::size_t at = 0; at < value.members.size();) {
 				if (sequence == (std::numeric_limits<qint64>::max)()) {
 					fail(QStringLiteral("Watch completion identities exhausted"));
 					return;
@@ -309,14 +317,14 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 				frame.phase = WatchCompletionPhase::Current;
 				frame.pushed = true;
 				frame.membership = membership;
-				const auto count = (std::min)(std::size_t(32), rows.size() - at);
+				const auto count = (std::min)(std::size_t(32), value.members.size() - at);
 				frame.count = int(count);
 				frame.correlated = true;
 				frame.exact = true;
 				for (std::size_t i = 0; i < count; ++i) {
 					auto& row = frame.rows[i];
-					row.id = rows[at + i].id;
-					copyRow(row, rows[at + i]);
+					row.id = value.members[at + i].id;
+					copyRow(row, value.members[at + i]);
 					if (!exactRow(row))
 						frame.exact = false;
 				}
@@ -2419,7 +2427,8 @@ bool DynamicWatchlist::begin(bool polling)
 	if (polling)
 		p->timer.start();
 	p->next();
-	const bool started = p->cycle || bool(p->request);
+	// Every row pushed by the device: no read to start, and polling runs.
+	const bool started = p->cycle || bool(p->request) || (polling && p->running && p->push.active);
 	if (started && polling)
 		p->resume = true;
 	return started;

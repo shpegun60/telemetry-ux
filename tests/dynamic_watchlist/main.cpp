@@ -2432,12 +2432,30 @@ void pushedRows()
 	old(pushOf({1, 2, 3}, 4000));
 	settle();
 	CHECK(frames.size() == before);
+	// Until the watch is made again, a push may carry a Field taken out:
+	// only the Fields watched are shown and published.
+	watch.remove(0); // Field 2
+	deliver(pushOf({2, 3, 4}, 5000));
+	settle();
+	while (peer.busy) {
+		peer.finish();
+		watch.poll();
+		settle();
+	}
+	std::vector<ux::WatchFrame> pushedSince;
+	for (std::size_t i = before; i < frames.size(); ++i)
+		if (frames[i].pushed)
+			pushedSince.push_back(frames[i]);
+	CHECK(pushedSince.size() == 1 && pushedSince[0].count == 2);
+	CHECK(pushedSince[0].rows[0].id == 3 && pushedSince[0].rows[1].id == 4);
+	wait(400);
+	CHECK(watched.size() == 3 && watched[2] == (std::vector<std::uint32_t>{3, 4, 5}));
 
 	// Off: the watch ends and every row is polled; on again, it is made again.
 	watch.setPushAllowed(false);
 	CHECK(stops == 1 && !watch.pushAllowed() && watch.pace().pushed == 0 && mark(0) == 0);
 	watch.setPushAllowed(true);
-	CHECK(watched.size() == 3 && mark(0) == 1);
+	CHECK(watched.size() == 4 && mark(0) == 1);
 
 	// A refusal: every row polled, the reason kept for the status line.
 	problem = QStringLiteral("the device refused the subscription (code 3)");
@@ -2455,8 +2473,15 @@ void pushedRows()
 	}
 	watch.stop();
 	settle();
+	// A read accepted before the Stop drains first.
+	while (peer.busy) {
+		peer.finish();
+		watch.poll();
+		settle();
+	}
+	// Every row pushed: Start succeeds with no read to send.
 	CHECK(watch.begin(true));
-	CHECK(watched.size() == 4);
+	CHECK(watched.size() == 5 && watch.active() && !peer.busy);
 	watch.stop();
 	CHECK(stops == 3);
 	while (peer.busy) {
