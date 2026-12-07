@@ -293,9 +293,30 @@ Pane {
     // Continuous, yet slower than its own cycles: other requests went first.
     readonly property bool paceCrowded: pacePolling && pace.intervalMs === 0 &&
                                         pace.achievedPeriodMs >= 1.25 * pace.medianCycleMs
+    // Values the device pushes (SUB-1) instead of being polled: how many and
+    // how often; stale when none has come for three periods.
+    readonly property int pacePushed: pacePolling && typeof pace.pushed === "number" ? pace.pushed : 0
+    readonly property bool pushStale: pacePushed > 0 && pace.pushStale === true
+    readonly property string pushRefused: pacePolling && typeof pace.pushRefused === "string" ? pace.pushRefused : ""
+    // A pushed row's words: its tooltip, and what a screen reader hears.
+    readonly property string pushedWords: typeof pace.pushPeriodMs === "number" && pace.pushPeriodMs > 0
+        ? qsTr("Pushed by the device every %1").arg(intervalText(pace.pushPeriodMs)) : qsTr("Pushed by the device")
     readonly property string paceLine: {
         if (!paceKnown || pace.routine !== true)
             return ""
+        if (pacePushed > 0) {
+            if (pushStale)
+                return qsTr("No push for %1: the pushed values may be old").arg(durationText(pace.sincePushMs))
+            const every = intervalText(pace.pushPeriodMs)
+            if (pace.values === 0)
+                return pacePushed === 1 ? qsTr("1 value pushed every %1").arg(every)
+                                        : qsTr("%L1 values pushed every %2").arg(pacePushed).arg(every)
+            if (paceBehind)
+                return qsTr("%L1 pushed every %2; %L3 polled every %4, not %5").arg(pacePushed).arg(every)
+                       .arg(pace.values).arg(intervalText(pace.achievedPeriodMs)).arg(intervalText(pace.intervalMs))
+            return qsTr("%L1 pushed every %2; %L3 polled, a cycle takes %4").arg(pacePushed).arg(every)
+                   .arg(pace.values).arg(durationText(pace.medianCycleMs))
+        }
         const one = pace.values === 1
         const took = durationText(pace.polling ? pace.medianCycleMs : pace.lastCycleMs)
         if (!pace.polling)
@@ -320,6 +341,19 @@ Pane {
         if (!paceKnown)
             return ""
         const lines = []
+        if (pacePushed > 0) {
+            lines.push(pace.values === 0 ? qsTr("The device pushes every value, every %1.").arg(intervalText(pace.pushPeriodMs))
+                       : qsTr("The device pushes %L1 values every %2; the others are polled.").arg(pacePushed)
+                             .arg(intervalText(pace.pushPeriodMs)))
+            if (pace.pushLimit > 0)
+                lines.push(qsTr("It pushes up to %L1 values in one subscription.").arg(pace.pushLimit))
+            if (pace.pushesMissed > 0)
+                lines.push(qsTr("%L1 pushes missed since Start.").arg(pace.pushesMissed))
+            if (pace.values === 0)
+                return lines.join("\n")
+        } else if (pushRefused.length > 0) {
+            lines.push(qsTr("The device refused pushes: %1. Every value is polled.").arg(pushRefused))
+        }
         if (pace.polling && pace.intervalMs === 0)
             lines.push(qsTr("Continuous: each cycle starts when the last one ends, after other requests."))
         else if (paceBehind)
@@ -867,7 +901,7 @@ Pane {
     // The pace beside the interval it qualifies (WL-9 D1), while the bar
     // holds it whole beside every other control; it is the first to leave.
     readonly property bool statusLineShown: (statusShown || readManyAdvice || paceText.length > 0) && statusText.length > 0
-    readonly property bool statusWarns: readManyAdvice || (paceBehind && paceText.length > 0 && statusText === paceText)
+    readonly property bool statusWarns: readManyAdvice || ((paceBehind || pushStale) && paceText.length > 0 && statusText === paceText)
     TextMetrics { id: paceMetrics; font.family: panel.font.family; font.pointSize: Type.caption; text: panel.statusText }
     readonly property bool paceInBar: everyShown && statusLineShown && paceText.length > 0 && statusText === paceText
         && barRoom >= barFull + Type.groupSpacing + Math.ceil(paceMetrics.advanceWidth)
@@ -1988,6 +2022,16 @@ Pane {
                 text: qsTr("Read each Field with FieldRead")
                 onTriggered: panel.provider.watchIndividual = true
             }
+            // Pushes (SUB-1): the device sends what it can instead of being polled.
+            MenuItem {
+                objectName: "watchPushAllowed"
+                checkable: true
+                checked: panel.provider.watchPushAllowed !== false
+                enabled: panel.provider.watchPushOffered === true
+                text: panel.provider.watchPushOffered === true ? qsTr("Let the device push values")
+                                                              : qsTr("Let the device push values (this device does not push)")
+                onTriggered: panel.provider.watchPushAllowed = checked
+            }
             MenuSeparator {}
             MenuItem {
                 objectName: "clearWatchItem"
@@ -2657,7 +2701,10 @@ Pane {
                 readonly property var limit: panel.limits[watchRow.name]
                 readonly property real reading: typeof model.sampleValue === "number" ? model.sampleValue : NaN
                 readonly property int beyond: panel.beyondOf(limit, reading)
+                // 0 polled, 1 pushed by the device, 2 pushed but none for a while (SUB-1).
+                readonly property int pushed: typeof model.pushed === "number" ? model.pushed : 0
                 readonly property string statusText: beyond !== 0 ? panel.beyondWords(limit, beyond)
+                    : pushed === 2 ? qsTr("No update for %1").arg(panel.durationText(panel.pace.sincePushMs))
                     : ok && setDiffers ? qsTr("Not as saved")
                     : ok || quiet || (nested && !missing) || isGroup ? "" : panel.statusWord(status)
                 readonly property string waitingText: waiting ? panel.statusWord(status === "" ? "Not read" : status) : ""
@@ -2783,6 +2830,7 @@ Pane {
                 // primary, else muted; the selection's foreground on a focused one.
                 readonly property color valueInk: active ? Theme.selectedForeground
                                                 : beyond !== 0 ? Theme.warning
+                                                : pushed === 2 ? Theme.textMuted
                                                 : changeMarked ? Theme.info : ok ? Theme.textPrimary : muted
                 // One line, plus the cell's caption while it has something to say.
                 readonly property real valueHeight: cellLoader.visible && cellLoader.item
@@ -2825,6 +2873,7 @@ Pane {
                                          : "",
                                          watchRow.differs ? qsTr("you wrote %1; the device reads back %2").arg(watchRow.writtenText).arg(watchRow.shownText) : "",
                                          watchRow.changeMarked ? qsTr("changed") : "",
+                                         watchRow.pushed === 1 ? panel.pushedWords : "",
                                          watchRow.statusText.length > 0 ? watchRow.statusText : watchRow.waitingText,
                                          watchRow.statusDetail,
                                          watchRow.isValue && watchRow.ownFormat.length > 0
@@ -3186,11 +3235,26 @@ Pane {
                         color: Theme.warning
                         Accessible.ignored: true
                     }
+                    // Pushed by the device (SUB-1): the arrow onto a tray, where the
+                    // read-back glyph would stand; its words in the tooltip.
+                    ToolIcon {
+                        objectName: "watchPushedGlyph"
+                        visible: watchRow.pushed > 0 && !watchRow.differs
+                        width: panel.markSize
+                        height: panel.markSize
+                        readonly property real textStart: valueBox.width - (watchRow.twoTone ? twoToneRow.width : Math.min(valueText.contentWidth, valueBox.width))
+                        x: textStart - Type.spacing - width
+                        y: (Type.rowHeight - height) / 2
+                        name: "download"
+                        color: watchRow.active ? Theme.selectedForeground : watchRow.pushed === 2 ? Theme.warning : Theme.textSecondary
+                        Accessible.ignored: true
+                    }
                     HoverHandler { id: valueHover }
                     PlainToolTip {
                         visible: valueHover.hovered && text.length > 0
                         delay: 700
-                        text: watchRow.differs ? qsTr("You wrote %1; the device reads back %2.").arg(watchRow.writtenText).arg(watchRow.shownText)
+                        text: watchRow.pushed === 1 && !watchRow.differs && !watchRow.unconfirmed ? panel.pushedWords
+                            : watchRow.differs ? qsTr("You wrote %1; the device reads back %2.").arg(watchRow.writtenText).arg(watchRow.shownText)
                             : watchRow.unconfirmed ? qsTr("You wrote %1; it was not read back.").arg(watchRow.writtenText)
                             : watchRow.waitingText.length > 0 ? watchRow.waitingText
                             : (valueText.visible && valueText.truncated) || (twoToneRow.visible && wordText.truncated)

@@ -81,6 +81,8 @@ struct WatchFrame {
     WatchOperation operation = WatchOperation::ReadMany;
     WatchCompletionPhase phase = WatchCompletionPhase::Failed;
     bool urgent = false, correlated = false, exact = false;
+    // A push from the device (SUB-1), recorded as the ReadMany its body is.
+    bool pushed = false;
     int count = 0; // accepted request count, even when the failure returned zero rows
     // Immutable requested order, owned bits. A FieldRead holds one row, or up
     // to 32 values of one struct or array Field: a read of more values is

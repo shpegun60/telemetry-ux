@@ -555,6 +555,20 @@ void WatchlistModel::forgetChanges()
 		rows_[row].compared = false;
 }
 
+void WatchlistModel::setPushed(const QSet<quint32>& fields, bool stale)
+{
+	const quint8 mark = stale ? 2 : 1;
+	for (int row = 0; row < count_; ++row) {
+		auto& r = rows_[row];
+		const quint8 want =
+		    watch_key::isWhole(r.key) && fields.contains(watch_key::field(r.key)) ? mark : quint8{0};
+		if (r.pushed == want)
+			continue;
+		r.pushed = want;
+		Q_EMIT dataChanged(index(row, 0), index(row, 0), {PushedRole});
+	}
+}
+
 watch_format::Parts WatchlistModel::partsOf(const Row& row) const
 {
 	const bool unbound = watch_key::isUnresolved(row.key);
@@ -989,6 +1003,8 @@ QVariant WatchlistModel::data(const QModelIndex& index, int role) const
 			return double(row.writtenAt);
 		case ChangedAtRole:
 			return double(row.changedAt);
+		case PushedRole:
+			return int(row.pushed);
 		case EditorKindRole:
 			return kind;
 		case EditorChoicesRole:
@@ -1044,7 +1060,8 @@ QHash<int, QByteArray> WatchlistModel::roleNames() const
 	        {WriteStateRole, "writeState"},
 	        {WrittenTextRole, "writtenText"},
 	        {WrittenAtRole, "writtenAt"},
-	        {ChangedAtRole, "changedAt"}};
+	        {ChangedAtRole, "changedAt"},
+	        {PushedRole, "pushed"}};
 }
 
 QString WatchlistModel::formatValue(const telemetry::runtime::DynamicValueView& value)

@@ -39,6 +39,10 @@ struct WatchlistCompletion {
 	WatchNativeStatus native;
 	WatchSourceSnapshot source;
 	WatchTimestamp completed;
+	// A push (WatchlistSource::watch): the pushed Fields' rows in members, in
+	// the watch's order; the pushes the device skipped or the link lost since
+	// the one before; completed is when it arrived.
+	quint32 missed = 0;
 };
 
 struct WatchlistSource {
@@ -77,6 +81,25 @@ struct WatchlistSource {
 	std::function<client::Submission(std::span<const BatchField>, Completion)> readBatch;
 	// Optional admitted metadata, copied once on attachment. No read is sent.
 	std::function<runtime::RuntimeSchema()> schema;
+	// Optional (SUB-1, the device's subscribe.bin): whole scalar Fields
+	// pushed by the device instead of polled. pushCapability: how many Fields
+	// one watch takes and its bounds, nullopt when the device pushes nothing.
+	// watch: asks for these Fields every periodMs, replacing a watch already
+	// made; each push arrives at onPush as a completion of its own - rows in
+	// members - on the owner thread, outside every native callback. False when
+	// nothing was asked. stopWatching ends it. watchProblem: why the device
+	// refused the last watch, empty while it pushes or is being asked.
+	struct PushLimits {
+		unsigned items = 0, minPeriodMs = 0, minLeaseMs = 0, maxLeaseMs = 0;
+	};
+	struct PushPlan {
+		unsigned periodMs = 0, leaseMs = 0;
+	};
+	std::function<std::optional<PushLimits>()> pushCapability;
+	std::function<bool(std::span<const std::uint32_t>, PushPlan, std::function<void(WatchlistCompletion)>)>
+	    watch;
+	std::function<void()> stopWatching;
+	std::function<QString()> watchProblem;
 };
 
 // How the Watchlist keeps pace with its interval (WL-6): from the cycles it
@@ -104,6 +127,15 @@ struct WatchPace {
 	quint64 skippedTicks = 0;
 	// Polling reads less often than its interval asks.
 	bool behind = false;
+	// Pushed by the device (SUB-1): the rows it pushes instead of being
+	// polled, every pushPeriodMs; pushLimit, the most one watch takes; the
+	// pushes missed since Start; stale, none for three periods (sincePushMs);
+	// pushRefused, why the device refused them - every row is then polled.
+	int pushed = 0, pushPeriodMs = 0, pushLimit = 0;
+	quint64 pushesMissed = 0;
+	bool pushStale = false;
+	double sincePushMs = 0;
+	QString pushRefused;
 };
 
 // What the Watchlist can hold of a Field: the Field itself (a scalar), or its
@@ -252,6 +284,12 @@ public:
 	int interval() const;
 	void setInterval(int milliseconds);
 	bool begin(bool polling);
+	// Whether polling lets the device push what it can (SUB-1); on unless
+	// switched off. A change takes effect at once while polling.
+	bool pushAllowed() const;
+	void setPushAllowed(bool value);
+	// The attached device pushes: its source offers watch().
+	bool pushOffered() const;
 	// Reads every row once while the Watchlist is not polling (WL-9 C4):
 	// what the device holds after a write, confirmed, refused or of unknown
 	// outcome; a write leaves every value stale, not only its Field's. Not

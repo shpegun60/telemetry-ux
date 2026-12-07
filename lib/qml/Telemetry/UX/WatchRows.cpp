@@ -19,12 +19,12 @@ namespace telemetry::ux {
 namespace {
 
 // The source's roles this model passes on, by name, in Role order from NameRole.
-constexpr std::array<const char*, 28> forwarded{
+constexpr std::array<const char*, 29> forwarded{
     "name", "status", "text", "writable", "sampleValue", "sampleExact", "editorText", "editorKind",
     "editorChoices", "editorChoicesTruncated", "typeText", "access", "leafStart", "writeScope",
     "writeRefusal", "watchKey", "member", "shownText", "format", "valueWord", "valueCode",
-    "heldText", "heldReason", "heldKind", "writeState", "writtenText", "writtenAt", "changedAt"};
-static_assert(forwarded.size() == WatchRows::ChangedAtRole - WatchRows::NameRole + 1,
+    "heldText", "heldReason", "heldKind", "writeState", "writtenText", "writtenAt", "changedAt", "pushed"};
+static_assert(forwarded.size() == WatchRows::PushedRole - WatchRows::NameRole + 1,
               "every forwarded name has its role, in order");
 
 const QString valuePrefix = QStringLiteral("v\x1f");
@@ -1333,6 +1333,8 @@ QVariant WatchRows::nodeData(const Node& node, Role role) const
 		case WrittenAtRole:
 		case ChangedAtRole:
 			return 0.0;
+		case PushedRole:
+			return 0;
 		case FormatRole: {
 			QString shared;
 			bool first = true;
@@ -1400,7 +1402,7 @@ QVariant WatchRows::data(const QModelIndex& index, int role) const
 		default:
 			break;
 	}
-	if (role < NameRole || role > ChangedAtRole)
+	if (role < NameRole || role > PushedRole)
 		return {};
 	if (node.source < 0)
 		return nodeData(node, static_cast<Role>(role));

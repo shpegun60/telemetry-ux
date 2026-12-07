@@ -3332,7 +3332,14 @@ QVariantMap DynamicConfiguratorProvider::watchPace() const
 	        {QStringLiteral("achievedPeriodMs"), pace.achievedPeriodMs},
 	        {QStringLiteral("intervalMs"), pace.intervalMs},
 	        {QStringLiteral("skippedTicks"), qulonglong(pace.skippedTicks)},
-	        {QStringLiteral("behind"), pace.behind}};
+	        {QStringLiteral("behind"), pace.behind},
+	        {QStringLiteral("pushed"), pace.pushed},
+	        {QStringLiteral("pushPeriodMs"), pace.pushPeriodMs},
+	        {QStringLiteral("pushLimit"), pace.pushLimit},
+	        {QStringLiteral("pushesMissed"), qulonglong(pace.pushesMissed)},
+	        {QStringLiteral("pushStale"), pace.pushStale},
+	        {QStringLiteral("sincePushMs"), pace.sincePushMs},
+	        {QStringLiteral("pushRefused"), pace.pushRefused}};
 }
 
 bool DynamicConfiguratorProvider::watchIndividual() const
@@ -3355,6 +3362,22 @@ void DynamicConfiguratorProvider::setWatchIntervalMs(int ms)
 {
 	auto p = d;
 	p->watch.setInterval(ms);
+}
+
+bool DynamicConfiguratorProvider::watchPushAllowed() const
+{
+	return d->watch.pushAllowed();
+}
+
+void DynamicConfiguratorProvider::setWatchPushAllowed(bool allowed)
+{
+	auto p = d;
+	p->watch.setPushAllowed(allowed);
+}
+
+bool DynamicConfiguratorProvider::watchPushOffered() const
+{
+	return d->watch.pushOffered();
 }
 
 bool DynamicConfiguratorProvider::addWatch()
