@@ -2819,3 +2819,35 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   Text; `findable` and `goable` say whether each has somewhere to act, for a
   host's Edit menu. `HexPane.openFind()`/`openGoTo()`, `TablePane.openFind()`
   and `openFind()` on the Descriptor, Values and JSON views are what they call.
+
+## Values pushed by the device in the Watchlist (SUB-1, December 2026)
+
+- Needs SDK 0fa0849 or later (`ConnectionSession::watch()`, the device's
+  `/telemetry/subscribe.bin`).
+- While polling runs, the device pushes the Watchlist's whole scalar Fields
+  (1, 2, 4 or 8 bytes) in row order, as many as one subscription takes, every
+  interval; the other rows are polled as before. Read once never asks for
+  pushes. The watch is made again 300 ms after the rows change, and ends with
+  Stop, a disconnect, a refusal by the device or when switched off.
+- `WatchlistSource` gains optional `pushCapability`, `watch`, `stopWatching`
+  and `watchProblem`; `QtConnectionBinding` supplies them over the session.
+  A source without them is polled as before.
+- A push is shown and published as a `WatchFrame` with operation `ReadMany`
+  and the new `pushed` flag, after the frame of a read in flight, so frames
+  stay in the order of their `sequence` for a recorder.
+- `WatchlistCompletion::missed`: the pushes the device skipped or the link
+  lost before this one.
+- `WatchPace` gains `pushed`, `pushPeriodMs`, `pushLimit`, `pushesMissed`,
+  `pushStale`, `sincePushMs` and `pushRefused`; `DynamicConfiguratorProvider`
+  passes them in `watchPace` and adds `watchPushAllowed` (on by default) and
+  `watchPushOffered`. `DynamicWatchlist` has `pushAllowed()`,
+  `setPushAllowed()` and `pushOffered()`.
+- `WatchlistModel::PushedRole` (and `WatchRows`' `pushed`): 0 polled, 1
+  pushed, 2 pushed but none for three periods (stale).
+- `WatchlistPanel`: a pushed row has the download glyph before its value and
+  "Pushed by the device every 100 ms" in its tooltip and its accessible
+  description; a stale one "No update for ..." in Status. The status line
+  says "24 pushed every 100 ms; 41 polled, a cycle takes 120 ms" (or "65
+  values pushed every 100 ms", or "No push for ..."), its tooltip the device's
+  limit, the pushes missed and a refusal's reason. The ⋯ menu has "Let the
+  device push values".

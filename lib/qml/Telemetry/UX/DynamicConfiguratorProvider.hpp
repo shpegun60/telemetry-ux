@@ -184,6 +184,10 @@ class DynamicConfiguratorProvider final : public QObject, public PathCompletionS
 	    bool watchIndividual READ watchIndividual WRITE setWatchIndividual NOTIFY stateChanged)
 	Q_PROPERTY(
 	    int watchIntervalMs READ watchIntervalMs WRITE setWatchIntervalMs NOTIFY stateChanged)
+	// Device-pushed values (SUB-1): whether polling lets the device push what
+	// it can, and whether the device attached pushes at all.
+	Q_PROPERTY(bool watchPushAllowed READ watchPushAllowed WRITE setWatchPushAllowed NOTIFY stateChanged)
+	Q_PROPERTY(bool watchPushOffered READ watchPushOffered NOTIFY stateChanged)
 	// The smallest interval accepted: 0 reads continuously at low priority.
 	Q_PROPERTY(int watchIntervalMinimumMs READ watchIntervalMinimumMs CONSTANT)
 	// The Device tree's watch boxes: a number that moves whenever a box may show
@@ -358,6 +362,9 @@ public:
 	static constexpr int watchIntervalMinimumMs() noexcept { return 0; }
 	void setWatchIndividual(bool individual);
 	void setWatchIntervalMs(int milliseconds);
+	bool watchPushAllowed() const;
+	void setWatchPushAllowed(bool allowed);
+	bool watchPushOffered() const;
 	Q_INVOKABLE bool addWatch();
 	Q_INVOKABLE bool watchCandidate(const QModelIndex& index) const;
 	Q_INVOKABLE QVariantMap addWatchMany(const QVariantList& sourceIndexes);

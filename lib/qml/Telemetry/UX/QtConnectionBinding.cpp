@@ -5,6 +5,7 @@
 #include "DynamicBatch.hpp"
 #include "EndpointPreviews.hpp"
 #include <QtCore/QDateTime>
+#include <QtCore/QHash>
 #include <QtCore/QThread>
 #include <algorithm>
 #include <memory>
@@ -217,6 +218,35 @@ WatchTimestamp replyStamp(const integration::qt::ConnectionStorage* storage)
 	return {arrival, now.utcMs - (now.monotonicNs - arrival) / 1000000};
 }
 
+// A push's time: when its last byte arrived; the time now when that is not
+// known. UTC goes back by the same amount.
+WatchTimestamp arrivalStamp(qint64 arrivalNs)
+{
+	const auto now = WatchTimestamp::now();
+	if (arrivalNs <= 0 || arrivalNs > now.monotonicNs)
+		return now;
+	return {arrivalNs, now.utcMs - (now.monotonicNs - arrivalNs) / 1000000};
+}
+
+// A ReadMany item's status in the words a row keeps.
+QString itemWords(protocol::encoded::read_many::ItemStatus status, bool hasValue)
+{
+	using Item = protocol::encoded::read_many::ItemStatus;
+	switch (status) {
+		case Item::Ok:
+			return hasValue ? QStringLiteral("Ok") : QStringLiteral("Stale");
+		case Item::NotFound:
+			return QStringLiteral("NotFound");
+		case Item::UnsupportedType:
+			return QStringLiteral("UnsupportedType");
+		case Item::Unavailable:
+			return QStringLiteral("Unavailable");
+		case Item::ReadError:
+			return QStringLiteral("ReadError");
+	}
+	return QStringLiteral("ReadError");
+}
+
 WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 {
 	using Session = integration::qt::ConnectionSession;
@@ -332,6 +362,76 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 			    }
 			    *done = std::move(out);
 		    });
+	};
+	// Pushes (SUB-1): the session's watch() over subscribe.bin. Each push's
+	// items are read as ReadMany's are, with each Field's type found once.
+	source.pushCapability = [session, current]() -> std::optional<WatchlistSource::PushLimits> {
+		const auto capability = current() ? session->pushCapability() : std::nullopt;
+		if (!capability)
+			return std::nullopt;
+		return WatchlistSource::PushLimits{capability->maxItems, capability->minPeriodMs,
+		                                   capability->minLeaseMs, capability->maxLeaseMs};
+	};
+	source.watch = [session, storage, current](std::span<const std::uint32_t> ids,
+	                                           WatchlistSource::PushPlan plan,
+	                                           std::function<void(WatchlistCompletion)> deliver) -> bool {
+		if (!current() || ids.empty() || !deliver)
+			return false;
+		auto types = std::make_shared<QHash<quint32, WatchValueType>>();
+		for (const auto id : ids) {
+			const auto type = watchType(*storage, id);
+			if (!type.valid())
+				return false;
+			types->insert(id, type);
+		}
+		const WatchSourceSnapshot origin{storage->inspector.session(), storage->schema.fingerprint(),
+		                                 storage->schema.generation()};
+		Session::WatchOptions options;
+		options.mode = protocol::encoded::subscribe::Mode::Every;
+		options.periodMs = plan.periodMs;
+		options.leaseMs = plan.leaseMs;
+		return session->watch(
+		    ids, options,
+		    [types, origin, storage, deliver = std::move(deliver)](const integration::encoded::PushEvent& event,
+		                                                           qint64 arrivalNs) {
+			    WatchlistCompletion out;
+			    out.source = origin;
+			    out.missed = event.missed;
+			    out.completed = arrivalStamp(arrivalNs);
+			    out.native.value = qint32(rm::ValueStatus::Ok);
+			    out.members.reserve(event.items.count);
+			    for (const auto item : event.items) {
+				    WatchlistCompletion::Row row;
+				    row.id = item.id;
+				    row.value.type = types->value(item.id);
+				    row.itemStatus = qint32(item.status);
+				    bool has = false;
+				    if (item.status == protocol::encoded::read_many::ItemStatus::Ok) {
+					    const auto view = storage->schema.view(row.value.type.typeId, item.payload);
+					    if (view) {
+						    has = true;
+						    row.valueStatus = qint32(rm::ValueStatus::Ok);
+						    copyWatchValue(row.value, view.value);
+						    row.text = WatchlistModel::formatValue(view.value);
+						    row.sample = WatchlistModel::sampleOf(view.value);
+					    } else {
+						    row.valueStatus = qint32(rm::ValueStatus::InvalidPayload);
+					    }
+				    }
+				    row.status = itemWords(item.status, has);
+				    out.members.push_back(std::move(row));
+			    }
+			    out.count = int(out.members.size());
+			    deliver(std::move(out));
+		    });
+	};
+	source.stopWatching = [session] {
+		if (session)
+			session->stopWatching();
+	};
+	source.watchProblem = [session]() -> QString {
+		return session && session->watchState() == Session::WatchState::Refused ? session->watchProblem()
+		                                                                        : QString{};
 	};
 	// One read of a struct or array Field, answered value by value: each leaf
 	// is found in the reply by the steps WatchLeaves located it with. The

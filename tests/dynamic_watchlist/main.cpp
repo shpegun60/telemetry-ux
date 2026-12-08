@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QByteArray>
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QEventLoop>
 #include <QtCore/QEvent>
 #include <QtTest/QAbstractItemModelTester>
 #include <QtTest/QSignalSpy>
@@ -2290,12 +2292,212 @@ void paceOfPolling()
 	events();
 }
 
+
+// Rows the device pushes (SUB-1): the first Fields up to its limit, at the
+// interval; the rest polled. A push is shown and published as a ReadMany
+// frame after the read in flight; three periods without one mark the rows
+// stale; a change of rows makes the watch again; off, a refusal and Stop end
+// it, and Read once never asks for one.
+void pushedRows()
+{
+	QObject owner;
+	Peer peer;
+	ux::DynamicWatchlist watch(&owner);
+	auto source = peer.source();
+	std::vector<std::vector<std::uint32_t>> watched;
+	ux::WatchlistSource::PushPlan plan{};
+	std::function<void(ux::WatchlistCompletion)> deliver;
+	int stops = 0;
+	QString problem;
+	source.pushCapability = [] {
+		return std::optional<ux::WatchlistSource::PushLimits>{{3, 10, 500, 60000}};
+	};
+	source.watch = [&](std::span<const std::uint32_t> ids, ux::WatchlistSource::PushPlan asked,
+	                   std::function<void(ux::WatchlistCompletion)> to) {
+		watched.emplace_back(ids.begin(), ids.end());
+		plan = asked;
+		deliver = std::move(to);
+		return true;
+	};
+	source.stopWatching = [&] { ++stops; };
+	source.watchProblem = [&] { return problem; };
+	watch.setSource(source);
+	std::vector<ux::WatchFrame> frames;
+	watch.setCompletionObserver([&](const ux::WatchFrame& frame) { frames.push_back(frame); });
+	qint64 now = 1'000'000'000;
+	watch.setClock([&now] { return now; });
+	const auto settle = [] {
+		for (int i = 0; i < 4; ++i)
+			events();
+	};
+	// The watch is made again 300 ms after the rows last changed: the one
+	// place this check lets real time and timers run.
+	const auto wait = [&](int ms) {
+		QElapsedTimer timer;
+		timer.start();
+		while (timer.elapsed() < ms) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+			events();
+		}
+	};
+	auto* model = qobject_cast<ux::WatchlistModel*>(watch.model());
+	const auto mark = [&](int row) {
+		return model->data(model->index(row, 0), ux::WatchlistModel::PushedRole).toInt();
+	};
+	const auto text = [&](int row) {
+		return model->data(model->index(row, 0), ux::WatchlistModel::TextRole).toString();
+	};
+	const auto pushOf = [](std::initializer_list<std::uint32_t> ids, quint64 base, quint32 missed = 0) {
+		ux::WatchlistCompletion push;
+		push.completed = ux::WatchTimestamp::now();
+		push.missed = missed;
+		for (const auto id : ids) {
+			ux::WatchlistCompletion::Row row;
+			row.id = id;
+			row.itemStatus = row.valueStatus = 0;
+			row.value.type = {id, ux::WatchScalar::U64, 8, false};
+			const quint64 bits = base + id;
+			std::array<std::byte, 8> bytes{};
+			for (unsigned i = 0; i != bytes.size(); ++i)
+				bytes[i] = std::byte((bits >> (8 * i)) & 0xff);
+			CHECK(row.value.assign(bytes.data(), 8));
+			row.status = QStringLiteral("Ok");
+			row.text = QString::number(bits);
+			row.sample = ux::WatchSample::ofUnsigned(bits);
+			push.members.push_back(std::move(row));
+		}
+		push.count = int(push.members.size());
+		return push;
+	};
+	fill(watch, 5);
+	watch.setInterval(100);
+	CHECK(watch.pushOffered() && watch.pushAllowed());
+
+	// Read once asks for no watch.
+	CHECK(watch.begin(false));
+	CHECK(watched.empty() && peer.calls.back() == (std::vector<std::uint32_t>{1, 2, 3, 4, 5}));
+	peer.finish();
+	watch.poll();
+	settle();
+	frames.clear();
+
+	// Start: the first three pushed at the interval, the other two polled.
+	CHECK(watch.begin(true));
+	CHECK(watched.size() == 1 && watched[0] == (std::vector<std::uint32_t>{1, 2, 3}));
+	CHECK(plan.periodMs == 100 && plan.leaseMs == 10000);
+	CHECK(peer.calls.back() == (std::vector<std::uint32_t>{4, 5}));
+	CHECK(mark(0) == 1 && mark(1) == 1 && mark(2) == 1 && mark(3) == 0 && mark(4) == 0);
+
+	// A push while the read is out waits for its frame.
+	deliver(pushOf({1, 2, 3}, 1000));
+	CHECK(frames.empty());
+	peer.finish();
+	watch.poll();
+	settle();
+	CHECK(frames.size() == 2 && !frames[0].pushed && frames[1].pushed);
+	CHECK(frames[1].sequence > frames[0].sequence && frames[1].count == 3 &&
+	      frames[1].operation == ux::WatchOperation::ReadMany && frames[1].correlated && frames[1].exact);
+	CHECK(frames[1].rows[0].id == 1 && frames[1].rows[2].id == 3);
+	CHECK(text(0) == QStringLiteral("1001") && text(2) == QStringLiteral("1003"));
+	auto pace = watch.pace();
+	CHECK(pace.pushed == 3 && pace.pushPeriodMs == 100 && pace.pushLimit == 3 && pace.values == 2 &&
+	      pace.pushesMissed == 0 && !pace.pushStale);
+
+	// Between reads a push is published at once; the pushes missed add up.
+	deliver(pushOf({1, 2, 3}, 2000, 2));
+	settle();
+	CHECK(frames.size() == 3 && frames[2].pushed && text(1) == QStringLiteral("2002"));
+	CHECK(watch.pace().pushesMissed == 2);
+
+	// Three periods without a push: stale; the next push clears it.
+	now += 400'000'000;
+	watch.tick();
+	settle();
+	CHECK(watch.pace().pushStale && mark(0) == 2 && mark(3) == 0);
+	deliver(pushOf({1, 2, 3}, 3000));
+	settle();
+	CHECK(!watch.pace().pushStale && mark(0) == 1);
+
+	// A push of a watch made before is dropped; a row taken out makes it again.
+	const auto old = deliver;
+	if (peer.busy) {
+		peer.finish();
+		watch.poll();
+		settle();
+	}
+	watch.remove(0);
+	wait(400);
+	CHECK(watched.size() == 2 && watched[1] == (std::vector<std::uint32_t>{2, 3, 4}));
+	const auto before = frames.size();
+	old(pushOf({1, 2, 3}, 4000));
+	settle();
+	CHECK(frames.size() == before);
+	// Until the watch is made again, a push may carry a Field taken out:
+	// only the Fields watched are shown and published.
+	watch.remove(0); // Field 2
+	deliver(pushOf({2, 3, 4}, 5000));
+	settle();
+	while (peer.busy) {
+		peer.finish();
+		watch.poll();
+		settle();
+	}
+	std::vector<ux::WatchFrame> pushedSince;
+	for (std::size_t i = before; i < frames.size(); ++i)
+		if (frames[i].pushed)
+			pushedSince.push_back(frames[i]);
+	CHECK(pushedSince.size() == 1 && pushedSince[0].count == 2);
+	CHECK(pushedSince[0].rows[0].id == 3 && pushedSince[0].rows[1].id == 4);
+	wait(400);
+	CHECK(watched.size() == 3 && watched[2] == (std::vector<std::uint32_t>{3, 4, 5}));
+
+	// Off: the watch ends and every row is polled; on again, it is made again.
+	watch.setPushAllowed(false);
+	CHECK(stops == 1 && !watch.pushAllowed() && watch.pace().pushed == 0 && mark(0) == 0);
+	watch.setPushAllowed(true);
+	CHECK(watched.size() == 4 && mark(0) == 1);
+
+	// A refusal: every row polled, the reason kept for the status line.
+	problem = QStringLiteral("the device refused the subscription (code 3)");
+	now += 50'000'000;
+	watch.tick();
+	settle();
+	CHECK(stops == 2 && watch.pace().pushed == 0 && watch.pace().pushRefused == problem && mark(0) == 0);
+
+	// Stop ends a watch; Start asks again.
+	problem.clear();
+	while (peer.busy) {
+		peer.finish();
+		watch.poll();
+		settle();
+	}
+	watch.stop();
+	settle();
+	// A read accepted before the Stop drains first.
+	while (peer.busy) {
+		peer.finish();
+		watch.poll();
+		settle();
+	}
+	// Every row pushed: Start succeeds with no read to send.
+	CHECK(watch.begin(true));
+	CHECK(watched.size() == 5 && watch.active() && !peer.busy);
+	watch.stop();
+	CHECK(stops == 3);
+	while (peer.busy) {
+		peer.finish();
+		watch.poll();
+		settle();
+	}
+}
+
 int main(int argc, char** argv)
 {
 	QCoreApplication app(argc, argv);
 	readPortions();
 	batchMembers();
 	paceOfPolling();
+	pushedRows();
 
 	numberFormats();
 	typedEditors();

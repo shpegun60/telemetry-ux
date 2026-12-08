@@ -12,6 +12,7 @@
 #include <QtCore/QThread>
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -145,6 +146,238 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		return clock ? clock() : WatchTimestamp::now().monotonicNs;
 	}
 
+	// Device-pushed values (SUB-1): the whole scalar Fields the device pushes
+	// while polling runs, instead of being polled. Made on Start, made again
+	// (at most every 300 ms) when the rows change, ended by stop, retire, a
+	// refusal and when switched off. A push of an older watch (generation) is
+	// dropped. A push that arrives while a read is in flight waits for that
+	// read's frame: frames are numbered in the order they are published, and
+	// a recorder takes them only in that order.
+	struct Push {
+		bool allowed = true, active = false, stale = false;
+		QSet<quint32> fields;
+		quint64 generation = 0, missed = 0;
+		int periodMs = 0, limit = 0;
+		qint64 lastNs = 0;
+		QString refused;
+		std::deque<WatchlistCompletion> waiting;
+	} push;
+	QTimer pushRemake;
+
+	// A row the device can push: a whole Field of 1, 2, 4 or 8 bytes, as the
+	// source holds it, and no struct or array where the schema is known.
+	bool pushable(WatchKey key) const
+	{
+		if (watch_key::isUnresolved(key) || !watch_key::isWhole(key) || !source.fieldBytes)
+			return false;
+		const auto id = watch_key::field(key);
+		const auto shape = fields.constFind(id);
+		if (shape != fields.cend() && (shape->aggregate || !shape->readable))
+			return false;
+		const auto bytes = source.fieldBytes(id);
+		return bytes && (*bytes == 1 || *bytes == 2 || *bytes == 4 || *bytes == 8);
+	}
+
+	int pushedCount() const
+	{
+		return push.active ? int(push.fields.size()) : 0;
+	}
+
+	// Asks the device for the pushable rows, in row order, as many as one
+	// watch takes; the rest stay polled. Unchanged rows keep the watch made.
+	void remakePush()
+	{
+		if (!running || !push.allowed || !push.refused.isEmpty() || !current() || !source.watch ||
+		    !source.pushCapability) {
+			endPush();
+			return;
+		}
+		const auto limits = source.pushCapability();
+		const unsigned low = limits ? (std::max)(limits->minLeaseMs, 3000u) : 0u;
+		if (!limits || limits->items == 0 || limits->maxLeaseMs < low) {
+			endPush();
+			return;
+		}
+		const unsigned period = (std::max)(limits->minPeriodMs, intervalMs > 0 ? unsigned(intervalMs) : 20u);
+		const unsigned lease = (std::clamp)(10000u, low, limits->maxLeaseMs);
+		const auto most = (std::min)(std::size_t(limits->items), std::size_t(1024));
+		std::vector<std::uint32_t> ids;
+		for (int row = 0; row < model.count() && ids.size() < most; ++row)
+			if (pushable(model.key(row)))
+				ids.push_back(watch_key::field(model.key(row)));
+		if (ids.empty()) {
+			endPush();
+			return;
+		}
+		QSet<quint32> wanted(ids.begin(), ids.end());
+		if (push.active && wanted == push.fields && int(period) == push.periodMs)
+			return;
+		const auto generation = ++push.generation;
+		const std::weak_ptr<Impl> weak = shared_from_this();
+		const bool asked = source.watch(ids, {period, lease}, [weak, generation](WatchlistCompletion value) {
+			if (const auto p = weak.lock())
+				p->pushed(generation, std::move(value));
+		});
+		if (!asked) {
+			endPush();
+			return;
+		}
+		push.active = true;
+		push.fields = std::move(wanted);
+		push.periodMs = int(period);
+		push.limit = int(limits->items);
+		push.lastNs = nowNs();
+		push.stale = false;
+		push.waiting.clear();
+		publishing = true;
+		model.setPushed(push.fields, false);
+		publishing = false;
+		if (cycle)
+			replan = true; // the polled rows changed
+		changed();
+	}
+
+	void endPush()
+	{
+		pushRemake.stop();
+		push.waiting.clear();
+		if (!push.active)
+			return;
+		push.active = false;
+		push.stale = false;
+		push.fields.clear();
+		++push.generation;
+		if (source.stopWatching)
+			source.stopWatching();
+		publishing = true;
+		model.setPushed({}, false);
+		publishing = false;
+		if (cycle)
+			replan = true;
+	}
+
+	// One push of the watch made as generation.
+	void pushed(quint64 generation, WatchlistCompletion value)
+	{
+		if (generation != push.generation || !push.active || !running || !current())
+			return;
+		push.lastNs = nowNs();
+		push.missed += value.missed;
+		// Stale is about pushes coming, not about when they are shown.
+		if (push.stale && !guarded()) {
+			push.stale = false;
+			publishing = true;
+			model.setPushed(push.fields, false);
+			publishing = false;
+			changed();
+		}
+		if (push.waiting.size() >= 256) {
+			push.waiting.pop_front();
+			++push.missed;
+		}
+		push.waiting.push_back(std::move(value));
+		publishPushes();
+	}
+
+	// The pushes waiting, published in arrival order once no read is in
+	// flight: their frames, then their rows.
+	void publishPushes()
+	{
+		if (request || guarded() || reportingCompletion)
+			return;
+		bool any = false;
+		while (!push.waiting.empty() && push.active && current()) {
+			auto value = std::move(push.waiting.front());
+			push.waiting.pop_front();
+			const auto membership = model.membership();
+			// Only the Fields watched now: until the watch is made again a
+			// push may still carry one taken out, and a frame names only
+			// Fields of the list it is filed under.
+			std::vector<WatchlistCompletion::Row> rows;
+			rows.reserve(value.members.size());
+			for (auto& row : value.members)
+				if (rowOf(row.id) >= 0)
+					rows.push_back(std::move(row));
+			value.members = std::move(rows);
+			for (std::size_t at = 0; at < value.members.size();) {
+				if (sequence == (std::numeric_limits<qint64>::max)()) {
+					fail(QStringLiteral("Watch completion identities exhausted"));
+					return;
+				}
+				WatchFrame frame;
+				frame.sequence = ++sequence;
+				frame.cycle = cycleNumber;
+				frame.sourceBinding = sourceBinding;
+				frame.startedNs = value.completed.monotonicNs;
+				frame.completed = value.completed;
+				frame.source = value.source;
+				frame.native = value.native;
+				frame.presentationStatus = qint32(value.status);
+				frame.operation = WatchOperation::ReadMany;
+				frame.phase = WatchCompletionPhase::Current;
+				frame.pushed = true;
+				frame.membership = membership;
+				const auto count = (std::min)(std::size_t(32), value.members.size() - at);
+				frame.count = int(count);
+				frame.correlated = true;
+				frame.exact = true;
+				for (std::size_t i = 0; i < count; ++i) {
+					auto& row = frame.rows[i];
+					row.id = value.members[at + i].id;
+					copyRow(row, value.members[at + i]);
+					if (!exactRow(row))
+						frame.exact = false;
+				}
+				if (!report(frame))
+					return;
+				at += count;
+			}
+			publishing = true;
+			for (auto& row : value.members) {
+				const auto at = rowOf(row.id);
+				if (at >= 0)
+					model.setResult(at, std::move(row.status), std::move(row.text), row.sample, row.value);
+			}
+			publishing = false;
+			any = true;
+		}
+		if (any) {
+			if (push.stale) {
+				push.stale = false;
+				publishing = true;
+				model.setPushed(push.fields, false);
+				publishing = false;
+			}
+			changed();
+		}
+	}
+
+	// On every tick: a refusal ends the watch (every row is polled), and
+	// three periods without a push mark the pushed rows stale.
+	void checkPush()
+	{
+		if (!push.active)
+			return;
+		if (source.watchProblem) {
+			auto problem = source.watchProblem();
+			if (!problem.isEmpty()) {
+				push.refused = std::move(problem);
+				endPush();
+				changed();
+				return;
+			}
+		}
+		const bool stale = nowNs() - push.lastNs > qint64(3) * (std::max)(push.periodMs, 100) * 1000000;
+		if (stale != push.stale) {
+			push.stale = stale;
+			publishing = true;
+			model.setPushed(push.fields, stale);
+			publishing = false;
+			changed();
+		}
+	}
+
+
 	static void keepFive(std::vector<qint64>& last, qint64 value)
 	{
 		last.push_back(value);
@@ -173,14 +406,28 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	// period and whether polling keeps up.
 	void finishPace()
 	{
-		if (!pace.cycleStart)
-			return; // nothing was sent: a list with nothing to read
+		if (!pace.cycleStart) {
+			// Nothing was sent: a list with nothing to read, or one the device
+			// pushes whole - a cycle all the same, so the pace shows.
+			if (push.active) {
+				auto& s = pace.shown;
+				++s.cycles;
+				s.polling = running;
+				s.values = 0;
+				s.readMany = s.batch = s.fieldRead = s.again = 0;
+				s.lastCycleMs = s.medianCycleMs = 0;
+				s.intervalMs = intervalMs;
+				s.achievedPeriodMs = intervalMs;
+				s.behind = false;
+			}
+			return;
+		}
 		const auto took = nowNs() - pace.cycleStart;
 		keepFive(pace.cycles, took);
 		auto& s = pace.shown;
 		++s.cycles;
 		s.polling = running;
-		s.values = model.count();
+		s.values = model.count() - pushedCount();
 		s.readMany = pace.many;
 		s.batch = pace.batch;
 		s.fieldRead = pace.field;
@@ -213,6 +460,8 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		timer.setObjectName(QStringLiteral("dynamicConfiguratorWatchTimer"));
 		retry.setSingleShot(true);
 		retry.setInterval(10);
+		pushRemake.setSingleShot(true);
+		pushRemake.setInterval(300);
 	}
 
 	bool current() const
@@ -278,8 +527,13 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		planMembership = model.membership();
 		std::vector<WatchKey> keys;
 		keys.reserve(std::size_t(model.count()));
-		for (int row = 0; row < model.count(); ++row)
-			keys.push_back(model.key(row));
+		for (int row = 0; row < model.count(); ++row) {
+			const auto key = model.key(row);
+			// The device pushes it: not polled.
+			if (push.active && watch_key::isWhole(key) && push.fields.contains(watch_key::field(key)))
+				continue;
+			keys.push_back(key);
+		}
 		read_portions::Source can;
 		can.individual = individual;
 		can.readMany = bool(source.readMany);
@@ -334,6 +588,8 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	// starts the next cycle now, a removal waits for the timer.
 	void membershipChanged(bool added)
 	{
+		if (running && push.allowed && push.refused.isEmpty())
+			pushRemake.start();
 		if (cycle) {
 			replan = true;
 		} else if (running && added && context) {
@@ -505,6 +761,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 			return;
 		}
 		++sourceBinding;
+		endPush();
 		source = std::move(value);
 		attached = true;
 		const std::weak_ptr<Impl> weak = shared_from_this();
@@ -540,6 +797,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 
 	void retire(bool clearRows)
 	{
+		endPush();
 		running = cycle = quiet = false;
 		urgent.clear();
 		rerun = false;
@@ -788,13 +1046,15 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 			finishPace();
 			// Rows kept for paths this device lacks are never read (WL-4c).
 			const bool readable = model.hasBound();
+			const auto reading = individual ? QStringLiteral("Individual FieldRead") : QStringLiteral("ReadMany");
 			status = model.count() == 0
 			             ? QStringLiteral("Nothing to read. Add a value, or Stop.")
 			             : !readable
 			             ? QStringLiteral("Nothing to read: none of these paths is on this device.")
 			             : QStringLiteral("%1 complete - %2 %3")
-			                   .arg(individual ? QStringLiteral("Individual FieldRead")
-			                                   : QStringLiteral("ReadMany"))
+			                   .arg(!push.active                          ? reading
+			                        : pushedCount() == model.count() ? QStringLiteral("Push")
+			                                                          : QStringLiteral("Push and ") + reading)
 			                   .arg(model.count())
 			                   .arg(rowsWord());
 			changed();
@@ -899,6 +1159,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 
 	void stopFailed(client::Status status)
 	{
+		endPush();
 		if (current())
 			resume = false;
 		running = cycle = false;
@@ -1150,6 +1411,8 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 			}
 			changed();
 		}
+		// Pushes that came while the read was out follow its frame.
+		publishPushes();
 		continueCycle();
 	}
 
@@ -1159,6 +1422,8 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	// shares the session with a continuous one.
 	void tick()
 	{
+		checkPush();
+		publishPushes();
 		if (running && (cycle || request))
 			++pace.shown.skippedTicks;
 		if (guarded() || reportingCompletion || !running || cycle || request || !current())
@@ -1179,6 +1444,10 @@ DynamicWatchlist::DynamicWatchlist(QObject* context) : d(std::make_shared<Impl>(
 	QObject::connect(&d->retry, &QTimer::timeout, context, [weak] {
 		if (auto p = weak.lock())
 			p->next();
+	});
+	QObject::connect(&d->pushRemake, &QTimer::timeout, context, [weak] {
+		if (auto p = weak.lock(); p && !p->guarded())
+			p->remakePush();
 	});
 }
 
@@ -2080,6 +2349,14 @@ WatchPace DynamicWatchlist::pace() const
 	auto shown = d->pace.shown;
 	const auto& status = d->status;
 	shown.routine = status.startsWith(QLatin1String("Reading ")) || status.contains(QLatin1String(" complete - "));
+	const auto& push = d->push;
+	shown.pushed = d->pushedCount();
+	shown.pushPeriodMs = push.active ? push.periodMs : 0;
+	shown.pushLimit = push.limit;
+	shown.pushesMissed = push.missed;
+	shown.pushStale = push.active && push.stale;
+	shown.sincePushMs = push.active ? double(d->nowNs() - push.lastNs) / 1e6 : 0;
+	shown.pushRefused = push.refused;
 	return shown;
 }
 
@@ -2112,6 +2389,9 @@ bool DynamicWatchlist::begin(bool polling)
 		p->resume = true;
 		p->model.forgetChanges();
 		p->timer.start();
+		p->push.refused.clear();
+		p->push.missed = 0;
+		p->remakePush();
 		p->changed();
 		return true;
 	}
@@ -2137,11 +2417,18 @@ bool DynamicWatchlist::begin(bool polling)
 	// The first reading after Start has nothing to compare with (WL-9 E5).
 	if (polling)
 		p->model.forgetChanges();
+	if (polling) {
+		// The device pushes what it can (SUB-1); the plan polls the rest.
+		p->push.refused.clear();
+		p->push.missed = 0;
+		p->remakePush();
+	}
 	if (!p->startCycle()) return false;
 	if (polling)
 		p->timer.start();
 	p->next();
-	const bool started = p->cycle || bool(p->request);
+	// Every row pushed by the device: no read to start, and polling runs.
+	const bool started = p->cycle || bool(p->request) || (polling && p->running && p->push.active);
 	if (started && polling)
 		p->resume = true;
 	return started;
@@ -2198,6 +2485,7 @@ void DynamicWatchlist::stop()
 	auto p = d;
 	if (p->guarded())
 		return;
+	p->endPush();
 	p->running = p->cycle = p->quiet = false;
 	p->resume = false;
 	p->urgent.clear();
@@ -2207,5 +2495,29 @@ void DynamicWatchlist::stop()
 	p->status = p->request ? QStringLiteral("Stopping - draining accepted read")
 	                       : QStringLiteral("Stopped");
 	p->changed();
+}
+
+bool DynamicWatchlist::pushAllowed() const
+{
+	return d->push.allowed;
+}
+
+void DynamicWatchlist::setPushAllowed(bool value)
+{
+	auto p = d;
+	if (p->push.allowed == value || p->guarded())
+		return;
+	p->push.allowed = value;
+	p->push.refused.clear();
+	if (value)
+		p->remakePush();
+	else
+		p->endPush();
+	p->changed();
+}
+
+bool DynamicWatchlist::pushOffered() const
+{
+	return d->current() && d->source.watch && d->source.pushCapability && d->source.pushCapability().has_value();
 }
 } // namespace telemetry::ux

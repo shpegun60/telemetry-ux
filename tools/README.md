@@ -43,7 +43,8 @@ This is a deploy copier for that ESM layout, not a JavaScript bundler.
 The prepared [Session demo](../examples/session_web/README.md) is also supported.
 Select `index.html` and `SessionDemo.js` as application assets. Its explicit
 `telemetry-sdk` root import-map entry opts into the fixed SDK `web/index.js`,
-`web/Session.js` and `web/WebSocketConnection.js` files. Without that root entry,
+`web/Session.js`, `web/WebSocketConnection.js` and `web/push.js` (device-pushed
+values, exported from `web/index.js` since SDK 0fa0849) files. Without that root entry,
 the existing client/carrier export closure stays unchanged and includes none of
 those Session files. The same preflight, byte/file limits and reference checks
 apply before any output is created. Session export also supplies the fixed local

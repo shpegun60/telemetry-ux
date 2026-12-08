@@ -27,6 +27,15 @@ do not infer a handoff from elapsed wall-clock time. They check:
 - Stop/drain, locked membership/mode/interval and retained callback backing.
 - Immediate stale-value guards, old-result rejection and new admission.
 - Exact owned U64/S64/unknown-enum strings and model mutation reentrancy.
+- Values pushed by the device (SUB-1), from a source that offers `watch`: Read
+  once asks for none; Start pushes the first Fields up to the device's limit
+  at the interval and polls the rest; a push that arrives while a read is out
+  is published after that read's frame, numbered after it, as a `ReadMany`
+  frame marked `pushed`; the pushes missed add up; three periods without one
+  mark the pushed rows stale and the next push clears it; a row taken out
+  makes the watch again (the one check that lets real timers run, for the
+  300 ms wait) and a push of the old watch is dropped; switched off, a
+  refusal and Stop end it, and Start asks again.
 
 The test source does not establish native wire correctness or physical hardware
 timing; those require the actual Session/backend and hardware acceptance suites.

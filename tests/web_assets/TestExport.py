@@ -99,7 +99,8 @@ class ExportTests(unittest.TestCase):
         self.write('node_modules/telemetry-sdk/web/index.js',
                    "export * from '../lib/client/web/Client.js';\n"
                    "export * from './Session.js';\n"
-                   "export {demoWebSocket} from './WebSocketConnection.js';\n")
+                   "export {demoWebSocket} from './WebSocketConnection.js';\n"
+                   "export * from './push.js';\n")
         self.write('node_modules/telemetry-sdk/web/Session.js',
                    "import {DeviceClient} from '../lib/client/web/Client.js';\n"
                    "import {DynamicClient} from './DynamicClient.js';\n"
@@ -109,6 +110,9 @@ class ExportTests(unittest.TestCase):
                    "import {connectStatic} from './Session.js';\n"
                    "import {bindWebSocket} from './WebSocketTransport.js';\n"
                    'export const demoWebSocket=()=>connectStatic;\n')
+        self.write('node_modules/telemetry-sdk/web/push.js',
+                   "import {TelemetryFormatError} from './telemetry.js';\n"
+                   'export const isPush=()=>false;\n')
 
     def enable_session(self):
         mapping = json.loads(tool.MAP.search(self.html)[2])
@@ -142,17 +146,18 @@ class ExportTests(unittest.TestCase):
             '/vendor/telemetry-sdk/web/WebSocketTransport.js',
             '/vendor/telemetry-sdk/web/index.js',
             '/vendor/telemetry-sdk/web/Session.js',
-            '/vendor/telemetry-sdk/web/WebSocketConnection.js'})
+            '/vendor/telemetry-sdk/web/WebSocketConnection.js',
+            '/vendor/telemetry-sdk/web/push.js'})
         mapping = json.loads(tool.MAP.search((self.output / 'index.html').read_text())[2])
         self.assertEqual(mapping['imports']['telemetry-sdk'], './vendor/telemetry-sdk/web/index.js')
-        for path in ('web/index.js', 'web/Session.js', 'web/WebSocketConnection.js'):
+        for path in ('web/index.js', 'web/Session.js', 'web/WebSocketConnection.js', 'web/push.js'):
             self.assertEqual((self.output / 'vendor/telemetry-sdk' / path).read_bytes(),
                              (self.public / 'node_modules/telemetry-sdk' / path).read_bytes())
 
     def test_each_missing_session_module_refused_before_output(self):
         self.session_modules()
         self.enable_session()
-        for name in ('index.js', 'Session.js', 'WebSocketConnection.js'):
+        for name in ('index.js', 'Session.js', 'WebSocketConnection.js', 'push.js'):
             with self.subTest(name=name):
                 path = self.public / 'node_modules/telemetry-sdk/web' / name
                 previous = path.read_bytes()

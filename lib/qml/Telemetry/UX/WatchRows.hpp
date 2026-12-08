@@ -93,6 +93,7 @@ public:
 		WrittenTextRole,
 		WrittenAtRole,
 		ChangedAtRole,
+		PushedRole,
 		// This model's own.
 		SourceRowRole,  // the source row, -1 for a node above values
 		DepthRole,      // 0 in the list; the tree's depth

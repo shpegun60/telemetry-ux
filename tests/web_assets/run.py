@@ -190,7 +190,7 @@ def main():
         if any('node_modules' in name or name.endswith(('.d.ts', '.ts')) for name in inventory(b)):
             raise RuntimeError('A development/package-manager path escaped into deploy output')
         extra_sdk_paths = {'vendor/telemetry-sdk/web/' + name for name in
-                           ('index.js', 'Session.js', 'WebSocketConnection.js')}
+                           ('index.js', 'Session.js', 'WebSocketConnection.js', 'push.js')}
         deployed_session_paths = extra_sdk_paths.intersection(inventory(b))
         if deployed_session_paths != (extra_sdk_paths if args.session_demo else set()):
             raise RuntimeError('Session modules must be exported only for the explicit SDK root layout')
