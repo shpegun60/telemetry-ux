@@ -500,7 +500,13 @@ TreeViewDelegate {
                     onImplicitWidthChanged: treeRow.remeasure()
                     HoverHandler { id: tableValueHover }
                     Accessible.description: treeRow.fullDescription
-                    PlainToolTip { visible: tableValueHover.hovered; text: treeRow.fullDescription; delay: 700 }
+                    // Nothing to describe, no tooltip.
+                    PlainToolTip {
+                        objectName: "endpointRowValueToolTip"
+                        visible: tableValueHover.hovered && treeRow.fullDescription.length > 0
+                        text: treeRow.fullDescription
+                        delay: 700
+                    }
                 }
                 // Left at the column's x in the fixed face; never hidden: a
                 // long one moves left into its own row's room, then elides.

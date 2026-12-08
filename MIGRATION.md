@@ -2851,3 +2851,13 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   values pushed every 100 ms", or "No push for ..."), its tooltip the device's
   limit, the pushes missed and a refusal's reason. The ⋯ menu has "Let the
   device push values".
+
+## A tooltip with no text draws nothing (BUG-FF, December 2026)
+
+- `PlainToolTip` and the `TelemetryDark` style's new `ToolTip` hide their
+  background and text while the text is empty. An empty tooltip is a small
+  framed box above its item; the owner saw such a box over the Device tree's
+  find field, its trigger not reproduced. `PlainToolTip` now has a background
+  of its own (the Basic style's look), so the guard holds in any style.
+- `EndpointTreeRow`'s value cell opens its tooltip only when the row has
+  something to say; the tooltip is named `endpointRowValueToolTip`.

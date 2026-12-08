@@ -4,7 +4,8 @@
 # shared colour roles and type scale of Telemetry.UX. MIT.
 set(_telemetry_ux_style_qml
     Button.qml CheckBox.qml ComboBox.qml Dialog.qml DialogButtonBox.qml Menu.qml MenuBar.qml MenuBarItem.qml
-    MenuItem.qml MenuSeparator.qml SpinBox.qml TabButton.qml TextField.qml ToolButton.qml ToolSeparator.qml)
+    MenuItem.qml MenuSeparator.qml SpinBox.qml TabButton.qml TextField.qml ToolButton.qml ToolSeparator.qml
+    ToolTip.qml)
 qt_add_qml_module(telemetry_ux_style STATIC NO_PLUGIN NO_CACHEGEN
     URI TelemetryDark VERSION 2.15
     DEPENDENCIES QtQuick
