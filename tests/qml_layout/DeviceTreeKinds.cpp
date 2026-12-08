@@ -695,6 +695,31 @@ int main(int argc, char** argv)
 			CHECK(rowType->x() >= value->x() + value->width() + gap - 0.5);
 		}
 		CHECK(valued >= 5);
+
+		// BUG-FF: a tooltip with no text draws nothing; an empty one would be a
+		// small framed box above its item, as the owner saw over the find field.
+		// That trigger is not reproduced here (every row describes itself), so
+		// the guard is held on a row's own tooltip opened with no text, and with
+		// text as the control.
+		{
+			auto* value = t.part(t.at(QStringLiteral("control/Reset")), "endpointRowValue");
+			auto* tip = value ? value->findChild<QObject*>(QStringLiteral("endpointRowValueToolTip")) : nullptr;
+			// Opened at once: its 700 ms delay belongs to the hover, not to this check.
+			CHECK(tip && tip->setProperty("delay", 0));
+			const auto drawn = [&](const QString& words) {
+				CHECK(tip->setProperty("text", words) && QMetaObject::invokeMethod(tip, "open"));
+				settle(150);
+				const auto* back = tip->property("background").value<QQuickItem*>();
+				const auto* content = tip->property("contentItem").value<QQuickItem*>();
+				CHECK(tip->property("opened").toBool() && back && content && back->isVisible() == content->isVisible());
+				const bool shown = back->isVisible();
+				CHECK(QMetaObject::invokeMethod(tip, "close"));
+				settle(150);
+				return shown;
+			};
+			CHECK(!drawn(QString()));
+			CHECK(drawn(QStringLiteral("Command")));
+		}
 		t.panel->setProperty("previewValues", false);
 		settle(200);
 
