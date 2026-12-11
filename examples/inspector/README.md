@@ -119,7 +119,7 @@ To export or inspect a reproducible Descriptor:
 "$inspector_exe" --descriptor /tmp/demo-descriptor.bin
 ```
 
-The demo exposes `measure.Voltage`, exact `device.Counter`/`device.Offset`, an
+The demo exposes `measure/Voltage`, exact `device/Counter` and `device/Offset`, an
 unknown signed enum, a 16,384-element array, an empty struct and nested arrays.
 
 ## Read, edit, write and refresh

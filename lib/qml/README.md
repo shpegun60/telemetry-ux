@@ -138,7 +138,7 @@ the toolbar in words. Rows are writable when the provider gives them a `writable
 role and `canWriteWatch` is true; a provider without them shows no editor.
 
 `EndpointTreePanel` includes case-insensitive search by endpoint name or path
-(for example, `measure.Voltage`). Results display their full path; choosing one
+(for example, `measure/Voltage`). Results display their full path; choosing one
 passes its original model index to the provider. Searching only examines the
 existing model and never requests a value or changes the selected endpoint.
 Clear the search to return to the tree. Search scans incrementally and displays
@@ -177,8 +177,8 @@ this group** (every Field under a group, nested, in tree order; at most 4096 row
 are visited; with watch boxes **Watch all in group** or **Stop watching group**,
 as the box shows), **Watch all Fields** (the
 same over the whole tree; `watchAll()` for a host's own menu), **Show details**
-(selects the endpoint, as a click does) and **Copy path** (the dotted path, for
-example `measure.Voltage`). Watching goes straight to the provider's `addWatchMany` and
+(selects the endpoint, as a click does) and **Copy path** (the path, for
+example `measure/Voltage`). Watching goes straight to the provider's `addWatchMany` and
 leaves the ticked marks alone; while the Watchlist polls, the Watch actions are
 disabled (Enter in the search says to stop polling first). In the search, Enter
 watches the first result (a Command, Service or Field the Watchlist cannot hold
