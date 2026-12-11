@@ -46,9 +46,15 @@ TreeViewDelegate {
     text: name
     highlighted: current
 
-    Accessible.name: container ? qsTr("%1, %2").arg(name).arg(countText)
-                               : access.length > 0 ? qsTr("%1, %2, %3").arg(name).arg(typeText).arg(accessWords)
-                               : qsTr("%1, %2").arg(name).arg(typeText)
+    // The kind in words, as the glyph shows it (NT-1).
+    readonly property string kindWord: container ? qsTr("group")
+        : shownKind === "command" ? qsTr("Command")
+        : shownKind === "service" ? qsTr("Service")
+        : kind === "member" ? (name.startsWith("[") ? qsTr("element") : qsTr("member"))
+        : qsTr("Field")
+    Accessible.name: container ? qsTr("%1, %2, %3").arg(name).arg(kindWord).arg(countText)
+                               : access.length > 0 ? qsTr("%1, %2, %3, %4").arg(name).arg(kindWord).arg(typeText).arg(accessWords)
+                               : qsTr("%1, %2, %3").arg(name).arg(kindWord).arg(typeText)
 
     contentItem: RowLayout {
         spacing: Type.padding

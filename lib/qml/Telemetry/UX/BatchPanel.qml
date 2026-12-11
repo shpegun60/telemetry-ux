@@ -105,6 +105,12 @@ Pane {
              : operation === "command" ? qsTr("Execute")
              : operation === "service" ? qsTr("Call") : operation
     }
+    // What the item works on, in the kinds' words (NT-1): the verb alone
+    // does not say whether it is a Field, a Command or a Service.
+    function kindNoun(operation) {
+        return operation === "command" ? qsTr("Command")
+             : operation === "service" ? qsTr("Service") : qsTr("Field")
+    }
     // The glyph beside it: a value's ring for a read or a write, the
     // Command's arrow, the Service's two.
     function kindGlyph(operation) {
@@ -626,7 +632,7 @@ Pane {
                             Accessible.role: Accessible.ListItem
                             Accessible.name: [qsTr("Item %L1").arg(item.index + 1),
                                               item.transfer ? qsTr("transfer %L1 of %L2").arg(item.transfer.index).arg(panel.transferCount) : "",
-                                              panel.kindWord(item.operation) + " " + item.name,
+                                              qsTr("%1 %2 %3").arg(panel.kindWord(item.operation)).arg(panel.kindNoun(item.operation)).arg(item.name),
                                               item.line, item.notRun ? qsTr("not run yet") : item.outcome]
                                              .filter(part => part.length > 0).join(", ")
                             // Added by the last drop or "+": the rows settle in as one

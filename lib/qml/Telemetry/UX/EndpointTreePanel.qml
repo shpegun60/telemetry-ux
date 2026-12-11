@@ -2398,7 +2398,7 @@ Pane {
                 height: Type.rowHeight
                 color: panel.palette.base
                 Accessible.role: Accessible.StaticText
-                Accessible.name: qsTr("In %1").arg(contextLabel.spokenName)
+                Accessible.name: qsTr("In group %1").arg(contextLabel.spokenName)
                 // A click on the line never reaches the row under it.
                 MouseArea {
                     anchors.fill: parent
