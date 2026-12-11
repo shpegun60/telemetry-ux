@@ -8,6 +8,9 @@
 // by its verb - carry the accent. The dialog's is `accented`, not
 // `highlighted`: a button box sets `highlighted` false on its buttons after
 // making them, which would undo a binding there (Qt 6.12).
+// Focus from the keyboard is the focus ring's 2 px frame on every button, a
+// flat one included, and never a change of the label's colour: the palette's
+// highlight is the selection's quiet fill, 2.4:1 on the window.
 import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
@@ -35,7 +38,7 @@ T.Button {
     readonly property color labelColor: !control.enabled ? Theme.textDisabled
         : control.checked ? Theme.selectedForeground
         : control.accented ? Theme.accentForeground
-        : control.flat && !control.down ? (control.visualFocus ? control.palette.highlight : control.palette.windowText)
+        : control.flat && !control.down ? control.palette.windowText
         : control.palette.buttonText
 
     icon.width: Type.iconSize
@@ -57,12 +60,13 @@ T.Button {
         implicitWidth: Math.round(Type.controlHeight * 2.5)
         implicitHeight: Type.controlHeight
         radius: Type.radius
-        visible: !control.flat || control.down || control.checked || control.accented
+        visible: !control.flat || control.down || control.checked || control.accented || control.visualFocus
         color: !control.enabled ? Theme.surfaceDisabled
+             : control.flat && !control.down && !control.checked && !control.accented ? "transparent"
              : control.accented ? (control.down ? Theme.accentPressed : Theme.accent)
              : Color.blend(control.checked ? Theme.stateSelected : control.palette.button,
                            control.palette.mid, control.down ? 0.5 : 0.0)
-        border.color: control.visualFocus ? control.palette.highlight : control.palette.windowText
+        border.color: control.visualFocus ? Theme.focusRing : control.palette.windowText
         border.width: control.visualFocus ? 2 : 0
     }
 }

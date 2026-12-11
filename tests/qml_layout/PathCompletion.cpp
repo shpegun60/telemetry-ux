@@ -880,7 +880,7 @@ ApplicationWindow {
 					itemOne = row;
 			CHECK(itemOne);
 			SAME(eval(itemOne, QStringLiteral("Accessible.name")).toString(),
-			     QStringLiteral("Item 1, transfer 1 of 3, Read device/Setpoint, not run yet"));
+			     QStringLiteral("Item 1, transfer 1 of 3, Read Field device/Setpoint, not run yet"));
 			shot(batchPanel, QStringLiteral("batch-70-transfers"));
 			// The second transfer's header in view.
 			list->setProperty("contentY", 28.0 * 22); // rows 29-32, then transfer 2s header

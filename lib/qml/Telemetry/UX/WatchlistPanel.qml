@@ -2856,7 +2856,7 @@ Pane {
                 readonly property string parentLabel: typeof model.parentLabel === "string" ? model.parentLabel : ""
                 // The List's path is heard leaf first: "Gain, in device, Config".
                 Accessible.name: [panel.treeView ? watchRow.name.substring(nameCell.leafStart) : pathLabel.spokenName,
-                                  watchRow.parentLabel.length === 0 ? ""
+                                  watchRow.parentLabel.length === 0 ? (watchRow.isGroup ? "" : qsTr("Field"))
                                   : watchRow.name.charAt(nameCell.leafStart) === "["
                                     ? qsTr("element of %1").arg(watchRow.parentLabel)
                                     : qsTr("member of %1").arg(watchRow.parentLabel),

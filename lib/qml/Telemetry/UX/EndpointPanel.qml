@@ -829,6 +829,12 @@ Pane {
         // Writes by the restore are not the user's.
         property bool noteBusy: false
         property int seenDeepest: 0
+        // The table takes Tab, so it says which table it is (S4-E).
+        Accessible.role: Accessible.Tree
+        Accessible.name: section === "request" ? qsTr("Request of %1").arg(panel.title)
+                       : section === "response" ? qsTr("Response of %1").arg(panel.title)
+                       : section === "value" ? qsTr("Values of %1").arg(panel.title)
+                       : qsTr("Definition of %1").arg(panel.title)
         property int restoreTries: 0
         readonly property Timer restoreRetry: Timer { interval: 40; onTriggered: panel.restoreFolds(tree) }
         onVisibleChanged: if (visible) rootFetch.restart()
@@ -1031,8 +1037,16 @@ Pane {
         implicitHeight: Math.max(Type.rowHeight, valueCell.implicitHeight)
         text: cellName
         highlighted: current
+        // The kind in words, as the glyph shows it (NT-1): the Field's own
+        // row in the value and definition tables, else a member or an element.
+        readonly property string kindWord: kind === "group" ? qsTr("group")
+            : kind === "command" ? qsTr("Command")
+            : kind === "service" ? qsTr("Service")
+            : depth === 0 && treeView && (treeView.section === "value" || treeView.section === "") ? qsTr("Field")
+            : cellName.startsWith("[") ? qsTr("element")
+            : qsTr("member")
         Accessible.role: Accessible.TreeItem
-        Accessible.name: cellName
+        Accessible.name: qsTr("%1, %2").arg(cellName).arg(kindWord)
         Accessible.expandable: hasChildren
         Accessible.expanded: expanded
         // What holds the cell, by its last "." or "[": "Calib.Phase[2]" is in

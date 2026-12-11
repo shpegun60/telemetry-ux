@@ -63,12 +63,19 @@ TreeViewDelegate {
     highlighted: current
 
     Accessible.role: Accessible.TreeItem
+    // The kind in words, as the glyph shows it (NT-1); a range of elements
+    // has no glyph of its own.
+    readonly property string kindWord: group ? qsTr("group")
+        : kind === "field" ? qsTr("Field")
+        : kind === "element" ? qsTr("element")
+        : kind === "member" ? qsTr("member") : ""
+    readonly property string spokenName: kindWord.length > 0 ? qsTr("%1, %2").arg(name).arg(kindWord) : name
     Accessible.name: kind === "range" ? qsTr("%1, %2").arg(name.replace("…", qsTr("to"))).arg(typeText)
-                   : group ? qsTr("%1, %2").arg(name).arg(valueText)
-                   : unavailable ? qsTr("%1, unavailable, %2").arg(name).arg(typeText)
-                   : value.length === 0 ? qsTr("%1, %2").arg(name).arg(typeText)
-                   : changed ? qsTr("%1, %2, changed, %3").arg(name).arg(value).arg(typeText)
-                   : qsTr("%1, %2, %3").arg(name).arg(value).arg(typeText)
+                   : group ? qsTr("%1, %2").arg(spokenName).arg(valueText)
+                   : unavailable ? qsTr("%1, unavailable, %2").arg(spokenName).arg(typeText)
+                   : value.length === 0 ? qsTr("%1, %2").arg(spokenName).arg(typeText)
+                   : changed ? qsTr("%1, %2, changed, %3").arg(spokenName).arg(value).arg(typeText)
+                   : qsTr("%1, %2, %3").arg(spokenName).arg(value).arg(typeText)
 
     contentItem: RowLayout {
         spacing: Type.padding
