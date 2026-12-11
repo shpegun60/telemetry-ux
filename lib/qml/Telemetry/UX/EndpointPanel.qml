@@ -829,6 +829,12 @@ Pane {
         // Writes by the restore are not the user's.
         property bool noteBusy: false
         property int seenDeepest: 0
+        // The table takes Tab, so it says which table it is (S4-E).
+        Accessible.role: Accessible.Tree
+        Accessible.name: section === "request" ? qsTr("Request of %1").arg(panel.title)
+                       : section === "response" ? qsTr("Response of %1").arg(panel.title)
+                       : section === "value" ? qsTr("Values of %1").arg(panel.title)
+                       : qsTr("Definition of %1").arg(panel.title)
         property int restoreTries: 0
         readonly property Timer restoreRetry: Timer { interval: 40; onTriggered: panel.restoreFolds(tree) }
         onVisibleChanged: if (visible) rootFetch.restart()
