@@ -159,7 +159,7 @@ int checkSerialDevice(QCoreApplication& app, InspectorController& controller,
 					        {"value", value},
 					        {"type", model->data(index, ValueModel::TypeRole).toString()}});
 					    ++scalarCount;
-					    if (field == QStringLiteral("measure.Voltage") &&
+					    if (field == QStringLiteral("measure/Voltage") &&
 					        model->data(index, ValueModel::TypeRole).toString() ==
 					            QStringLiteral("f32")) {
 						    bool valid = false;
@@ -176,9 +176,9 @@ int checkSerialDevice(QCoreApplication& app, InspectorController& controller,
 							    uc = matches(231.2f);
 						    voltage = ua && ub && uc;
 					    }
-					    counter |= field == QStringLiteral("device.Counter") &&
+					    counter |= field == QStringLiteral("device/Counter") &&
 					               value == QStringLiteral("18446744073709551615");
-					    demonstration |= field == QStringLiteral("device.Status") &&
+					    demonstration |= field == QStringLiteral("device/Status") &&
 					                     name == QStringLiteral("demonstration") &&
 					                     value == QStringLiteral("true");
 				    }
@@ -191,7 +191,7 @@ int checkSerialDevice(QCoreApplication& app, InspectorController& controller,
 			    finish(false, QStringLiteral("Snapshot traversal failed"));
 			    return;
 		    }
-		    if (field == QStringLiteral("device.Probe")) {
+		    if (field == QStringLiteral("device/Probe")) {
 			    const QStringList expected{QStringLiteral("1"),    QStringLiteral("-2"),
 			                               QStringLiteral("3"),    QStringLiteral("4"),
 			                               QStringLiteral("5"),    QStringLiteral("-6"),
