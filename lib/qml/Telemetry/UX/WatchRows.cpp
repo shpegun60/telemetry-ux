@@ -19,12 +19,14 @@ namespace telemetry::ux {
 namespace {
 
 // The source's roles this model passes on, by name, in Role order from NameRole.
-constexpr std::array<const char*, 29> forwarded{
+constexpr std::array<const char*, 38> forwarded{
     "name", "status", "text", "writable", "sampleValue", "sampleExact", "editorText", "editorKind",
     "editorChoices", "editorChoicesTruncated", "typeText", "access", "leafStart", "writeScope",
     "writeRefusal", "watchKey", "member", "shownText", "format", "valueWord", "valueCode",
-    "heldText", "heldReason", "heldKind", "writeState", "writtenText", "writtenAt", "changedAt", "pushed"};
-static_assert(forwarded.size() == WatchRows::PushedRole - WatchRows::NameRole + 1,
+    "heldText", "heldReason", "heldKind", "writeState", "writtenText", "writtenAt", "changedAt", "pushed",
+    "unit", "limitsHint", "rangeBeyond", "rangeStatus", "rangeWords", "rangeText", "defaultShort", "defaultWords",
+    "defaultText"};
+static_assert(forwarded.size() == WatchRows::DefaultTextRole - WatchRows::NameRole + 1,
               "every forwarded name has its role, in order");
 
 const QString valuePrefix = QStringLiteral("v\x1f");
@@ -230,7 +232,8 @@ void WatchRows::setSorted(bool sorted)
 
 QStringList WatchRows::knownColumns()
 {
-	return {QStringLiteral("minimum"), QStringLiteral("maximum"), QStringLiteral("mean"), QStringLiteral("age")};
+	return {QStringLiteral("minimum"), QStringLiteral("maximum"), QStringLiteral("mean"), QStringLiteral("age"),
+	        QStringLiteral("range"), QStringLiteral("default")};
 }
 
 void WatchRows::setColumns(const QStringList& columns)
@@ -439,7 +442,8 @@ QVariantList WatchRows::cells(const QVariantList& sources) const
 		                   {QStringLiteral("type"), sourceData(row, TypeTextRole).toString()},
 		                   {QStringLiteral("access"), sourceData(row, AccessRole).toString()},
 		                   {QStringLiteral("status"), sourceData(row, StatusRole).toString()},
-		                   {QStringLiteral("sampleValue"), sourceData(row, SampleValueRole)}};
+		                   {QStringLiteral("sampleValue"), sourceData(row, SampleValueRole)},
+		                   {QStringLiteral("unit"), sourceData(row, UnitRole).toString()}};
 	}
 	return out;
 }
@@ -1402,7 +1406,7 @@ QVariant WatchRows::data(const QModelIndex& index, int role) const
 		default:
 			break;
 	}
-	if (role < NameRole || role > PushedRole)
+	if (role < NameRole || role > DefaultTextRole)
 		return {};
 	if (node.source < 0)
 		return nodeData(node, static_cast<Role>(role));

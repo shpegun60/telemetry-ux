@@ -4259,6 +4259,13 @@ QVariantMap DynamicConfiguratorProvider::watchEditPreview(int row, const QString
 		out[QStringLiteral("error")] = encoded.error;
 		return out;
 	}
+	// The device's range (VL-1), on the number the text encodes - a float's
+	// hex is its bits, so the decimal form is what is compared.
+	if (const auto refusal = model->limitsRefusal(row, watch_format::text(encoded.value, WatchNumberFormat::Dec));
+	    !refusal.isEmpty()) {
+		out[QStringLiteral("error")] = refusal;
+		return out;
+	}
 	const bool hex = watch_format::isHex(typed);
 	const auto shown = watch_format::text(encoded.value, hex ? WatchNumberFormat::Dec : WatchNumberFormat::Hex);
 	if (shown.isEmpty())
@@ -4269,6 +4276,23 @@ QVariantMap DynamicConfiguratorProvider::watchEditPreview(int row, const QString
 	    ? QStringLiteral("= %1 (%2 bits)").arg(shown, type.scalar == WatchScalar::F32 ? QStringLiteral("f32") : QStringLiteral("f64"))
 	    : QStringLiteral("= ") + shown;
 	return out;
+}
+
+QStringList DynamicConfiguratorProvider::watchDefaultLines(const QVariantList& rows) const
+{
+	QStringList lines;
+	const auto* model = qobject_cast<const WatchlistModel*>(d->watch.model());
+	if (!model)
+		return lines;
+	for (const auto& source : rows) {
+		const int row = source.toInt();
+		if (row < 0 || row >= model->count())
+			continue;
+		const auto value = model->defaultText(row);
+		if (!value.isEmpty())
+			lines << model->data(model->index(row, 0), WatchlistModel::NameRole).toString() + QStringLiteral(" = ") + value;
+	}
+	return lines;
 }
 
 QString DynamicConfiguratorProvider::watchFormat() const

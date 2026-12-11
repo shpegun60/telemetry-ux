@@ -7,6 +7,7 @@
 #include "WatchlistModel.hpp"
 #include "PathGrammar.hpp"
 #include "ScalarEditorMetadata.hpp"
+#include "ValueLimitsWords.hpp"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
 #include <QtCore/QSet>
@@ -171,16 +172,65 @@ QString floating(T value, telemetry::runtime::Input bytes)
 }
 } // namespace
 
+struct WatchlistModel::Limits {
+	std::function<telemetry::runtime::RuntimeSchema()> schema;
+	mutable QHash<QString, value_limits::Facts> cache;
+
+	const value_limits::Facts& of(const QString& path) const
+	{
+		static const value_limits::Facts none;
+		if (!schema || path.isEmpty())
+			return none;
+		if (const auto found = cache.constFind(path); found != cache.cend())
+			return *found;
+		const auto current = schema();
+		if (!current.valid())
+			return none;
+		const auto utf8 = path.toUtf8();
+		return *cache.insert(path, value_limits::facts(current, std::string_view(utf8.constData(), std::size_t(utf8.size()))));
+	}
+};
+
 WatchlistModel::WatchlistModel(QObject* parent)
     : QAbstractListModel(parent), metadata_(std::make_unique<detail::ScalarEditorMetadata>())
 {}
 
 WatchlistModel::~WatchlistModel() = default;
 
+void WatchlistModel::setLimits(std::function<telemetry::runtime::RuntimeSchema()> schema)
+{
+	if (!limits_)
+		limits_ = std::make_unique<Limits>();
+	limits_->schema = std::move(schema);
+	limits_->cache.clear();
+	if (count_ && !changing_)
+		Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
+		                   {UnitRole, LimitsHintRole, RangeBeyondRole, RangeStatusRole, RangeWordsRole});
+}
+
+QString WatchlistModel::limitsRefusal(int row, const QString& text) const
+{
+	if (!limits_ || row < 0 || row >= count_)
+		return {};
+	const auto& value = rows_[row];
+	if (value.value.type.enumeration || value.value.type.scalar == WatchScalar::Unknown)
+		return {};
+	return value_limits::checkText(limits_->of(value.name), text, static_cast<ScalarCode>(value.value.type.scalar));
+}
+
+QString WatchlistModel::defaultText(int row) const
+{
+	if (!limits_ || row < 0 || row >= count_ || watch_key::isUnresolved(rows_[row].key))
+		return {};
+	return limits_->of(rows_[row].name).defaultText;
+}
+
 void WatchlistModel::setSchemaMetadata(const telemetry::runtime::RuntimeSchema& schema)
 {
 	if (changing_) return;
 	metadata_->reset(schema);
+	if (limits_)
+		limits_->cache.clear();
 	if (count_)
 		Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
 		                   {EditorKindRole, EditorChoicesRole, EditorChoicesTruncatedRole,
@@ -1005,6 +1055,40 @@ QVariant WatchlistModel::data(const QModelIndex& index, int role) const
 			return double(row.changedAt);
 		case PushedRole:
 			return int(row.pushed);
+		case UnitRole:
+		case LimitsHintRole:
+		case RangeBeyondRole:
+		case RangeStatusRole:
+		case RangeWordsRole:
+		case RangeTextRole:
+		case DefaultShortRole:
+		case DefaultWordsRole:
+		case DefaultTextRole: {
+			if (unbound || !limits_)
+				return role == RangeBeyondRole ? QVariant(0) : QVariant(QString{});
+			const auto& facts = limits_->of(row.name);
+			if (role == UnitRole)
+				return facts.unit;
+			if (role == RangeTextRole)
+				return value_limits::rangeWords(facts, false);
+			if (role == DefaultShortRole)
+				return facts.defaultBare.isEmpty() ? facts.defaultWords : facts.defaultBare;
+			if (role == DefaultWordsRole)
+				return facts.defaultWords;
+			if (role == DefaultTextRole)
+				return facts.defaultText;
+			if (role == LimitsHintRole)
+				return value_limits::hint(facts);
+			auto where = value_limits::Beyond::Within;
+			if (facts.range && row.status == QStringLiteral("Ok") && row.value.size && !row.value.type.enumeration) {
+				const auto code = static_cast<ScalarCode>(row.value.type.scalar);
+				if (const auto bits = value_limits::bitsOf(canonicalText(row.value), code))
+					where = value_limits::beyond(facts, *bits);
+			}
+			if (role == RangeBeyondRole)
+				return int(where);
+			return role == RangeStatusRole ? value_limits::beyondStatus(where) : value_limits::beyondWords(facts, where);
+		}
 		case EditorKindRole:
 			return kind;
 		case EditorChoicesRole:
@@ -1061,7 +1145,16 @@ QHash<int, QByteArray> WatchlistModel::roleNames() const
 	        {WrittenTextRole, "writtenText"},
 	        {WrittenAtRole, "writtenAt"},
 	        {ChangedAtRole, "changedAt"},
-	        {PushedRole, "pushed"}};
+	        {PushedRole, "pushed"},
+	        {UnitRole, "unit"},
+	        {LimitsHintRole, "limitsHint"},
+	        {RangeBeyondRole, "rangeBeyond"},
+	        {RangeStatusRole, "rangeStatus"},
+	        {RangeWordsRole, "rangeWords"},
+	        {RangeTextRole, "rangeText"},
+	        {DefaultShortRole, "defaultShort"},
+	        {DefaultWordsRole, "defaultWords"},
+	        {DefaultTextRole, "defaultText"}};
 }
 
 QString WatchlistModel::formatValue(const telemetry::runtime::DynamicValueView& value)
