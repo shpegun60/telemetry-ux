@@ -1751,6 +1751,7 @@ Pane {
                                 valueItem.maybeFlash()
                             }
                             valueComponent: ValueCell {
+                                id: valueCellItem
                                 objectName: "valueCell"
                                 editorRoom: valueDelegate.valueRoom
                                 name: valueDelegate.name
@@ -1778,9 +1779,19 @@ Pane {
                                 limitsHint: valueDelegate.limitsHint
                                 beyond: valueDelegate.beyond
                                 beyondWords: valueDelegate.beyondWords
-                                unitWidth: panel.widestUnit
+                                // Never narrower than its own unit; the table's
+                                // widest once every cell has said its own, again
+                                // after the table is cleared for another Field.
+                                unitWidth: Math.max(ownUnitWidth, panel.widestUnit)
                                 onOwnUnitWidthChanged: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
                                 Component.onCompleted: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
+                                Connections {
+                                    target: panel
+                                    function onWidestUnitChanged() {
+                                        if (valueCellItem.ownUnitWidth > panel.widestUnit)
+                                            panel.widestUnit = valueCellItem.ownUnitWidth
+                                    }
+                                }
                                 stale: valueDelegate.stale
                                 staleNote: valueDelegate.staleNote
                                 standingNote: valueDelegate.note
