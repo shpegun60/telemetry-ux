@@ -569,6 +569,22 @@ std::unique_ptr<Row> valueRow(const Reader& inspector, const ins::NodeHandle& ha
 struct EndpointModel::Impl {
 	Tree tree;
 	Reader inspector;
+	// The device's declarations (setLimits), by row path.
+	std::function<telemetry::runtime::RuntimeSchema()> limitsSchema;
+	mutable QHash<QString, value_limits::Facts> limitsCache;
+	const value_limits::Facts& limitsOf(const QString& path) const
+	{
+		static const value_limits::Facts none;
+		if (!limitsSchema || path.isEmpty())
+			return none;
+		if (const auto found = limitsCache.constFind(path); found != limitsCache.cend())
+			return *found;
+		const auto schema = limitsSchema();
+		if (!schema.valid())
+			return none;
+		const auto utf8 = path.toUtf8();
+		return *limitsCache.insert(path, value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size()))));
+	}
 	std::uint64_t admission = 0;
 	PresentationOverlay presentation;
 	QString fingerprint;
@@ -772,10 +788,29 @@ void EndpointModel::setPresentation(const PresentationOverlay& overlay, const QS
 	}
 }
 
+void EndpointModel::setLimits(std::function<telemetry::runtime::RuntimeSchema()> schema)
+{
+	impl_->limitsSchema = std::move(schema);
+	impl_->limitsCache.clear();
+	if (changing())
+		return;
+	QVector<QModelIndex> indices;
+	for (auto* row : std::as_const(impl_->tree.rows))
+		indices.append(createIndex(row->row, 0, row->token));
+	const QPointer<EndpointModel> alive(this);
+	for (const auto& index : indices) {
+		if (!alive)
+			return;
+		if (impl_->tree.at(this, index))
+			Q_EMIT dataChanged(index, index, {UnitRole, LimitsHintRole, RangeBeyondRole, RangeWordsRole});
+	}
+}
+
 void EndpointModel::setSchemaMetadata(const telemetry::runtime::RuntimeSchema& schema)
 {
 	if (changing() || !impl_->matchesSchema(schema))
 		return;
+	impl_->limitsCache.clear();
 	impl_->leaves.reset(schema);
 	QVector<QModelIndex> indices;
 	QString widest, widestShort;
@@ -1318,9 +1353,33 @@ QVariant EndpointModel::data(const QModelIndex& index, int role) const
 			           ? row->signature : row->type;
 		case AccessTextRole:
 			return row->accessText;
-		case UnitRole:
-			return row->previewOwner || (row->endpoint && row->category == static_cast<int>(Category::Field))
-			           ? hints.unit : QString{};
+		case UnitRole: {
+			// The device's unit first; a presentation file's where it declares none.
+			if (!(row->previewOwner || (row->endpoint && row->category == static_cast<int>(Category::Field))))
+				return QString{};
+			const auto& facts = impl_->limitsOf(row->previewRange ? QString{} : row->path.isEmpty() ? row->name : row->path);
+			return facts.unit.isEmpty() ? hints.unit : facts.unit;
+		}
+		case LimitsHintRole:
+		case RangeBeyondRole:
+		case RangeWordsRole: {
+			const bool value = row->previewOwner || row->previewChild ||
+			                   (row->endpoint && row->category == static_cast<int>(Category::Field));
+			if (!value || row->previewRange)
+				return role == RangeBeyondRole ? QVariant(0) : QVariant(QString{});
+			const auto& facts = impl_->limitsOf(row->path.isEmpty() ? row->name : row->path);
+			if (role == LimitsHintRole) {
+				const auto hint = value_limits::hint(facts);
+				return hint.isEmpty() && !facts.unit.isEmpty() ? tr("Unit %1").arg(facts.unit) : hint;
+			}
+			auto where = value_limits::Beyond::Within;
+			if (facts.range && row->previewOwner && impl_->previewCurrent() && !row->aggregate) {
+				const auto shown = impl_->previews->value(row->previewFieldId, row->typeId, row->previewOffset);
+				if (const auto bits = value_limits::bitsOf(shown, facts.number))
+					where = value_limits::beyond(facts, *bits);
+			}
+			return role == RangeBeyondRole ? QVariant(int(where)) : QVariant(value_limits::beyondWords(facts, where));
+		}
 		case WireBytesRole:
 			return row->wireBytes;
 		case TypeIdRole:
@@ -1413,7 +1472,8 @@ QHash<int, QByteArray> EndpointModel::roleNames() const
 	        {CommandCountRole, "commandCount"}, {ServiceCountRole, "serviceCount"},
 	        {GroupCountRole, "groupCount"}, {TypeNameRole, "typeName"},
 	        {TypeSpokenRole, "typeSpoken"}, {IdTextRole, "idText"}, {IdWireRole, "idWire"},
-	        {ColumnIdRole, "columnId"}};
+	        {ColumnIdRole, "columnId"}, {LimitsHintRole, "limitsHint"},
+	        {RangeBeyondRole, "rangeBeyond"}, {RangeWordsRole, "rangeWords"}};
 }
 
 QString EndpointModel::pathOf(const QModelIndex& index) const

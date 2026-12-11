@@ -480,6 +480,8 @@ struct DynamicConfiguratorProvider::Impl {
 				paths.insert(quint64(key), path);
 				const bool states = index.data(WatchlistModel::CategoricalRole).toBool();
 				categorical.insert(path, states);
+				// The device's unit for the Plot's chips and Measure (VL-1).
+				traces.setUnit(path, states ? QString{} : index.data(WatchlistModel::UnitRole).toString());
 				// An enum's names by code, from its editor's choices
 				// ("Idle (0)" and "0").
 				if (states) {
@@ -1234,6 +1236,7 @@ struct DynamicConfiguratorProvider::Impl {
 		// The device's range, unit and default for the values and the
 		// request (VL-1); a response has none, no path names its values.
 		values.setLimits([this] { return schema(); }, current() ? selection : QString{}, notify);
+		endpoints.setLimits([this] { return schema(); });
 		responses.setLimits({}, QString{}, notify);
 		values.setPresentation(presentation, fingerprint, category, state ? state->endpointId : 0,
 		                       category == 1 ? QStringLiteral("value") : QStringLiteral("request"),

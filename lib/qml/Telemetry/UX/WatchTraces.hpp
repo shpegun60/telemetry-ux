@@ -89,6 +89,10 @@ public:
 	void setPaths(quint64 membership, QHash<quint64, QString> paths, QHash<QString, bool> categorical = {}, qint64 at = 0);
 	// An enum value's state names by code, for its lane and its chip (LP-1d).
 	void setStates(const QString& path, QHash<qint64, QString> names);
+	// A value's unit as its device declares it (VL-1), for its chip, its
+	// difference and its Measure row; empty where it declares none.
+	void setUnit(const QString& path, const QString& unit);
+	Q_INVOKABLE QString unit(const QString& path) const;
 	// Every reading kept, over every ring.
 	[[nodiscard]] std::size_t total() const noexcept { return store_->total; }
 	// A completed read: each of its rows appended to its value's ring.
@@ -275,6 +279,7 @@ private:
 		std::deque<Pause> pauses;
 		QHash<QString, bool> categorical;
 		QHash<QString, QHash<qint64, QString>> states;
+		QHash<QString, QString> units;
 		WatchTimestamp anchor;
 		quint64 membership = ~quint64{0};
 		qint64 newestNs = 0;

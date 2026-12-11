@@ -2324,6 +2324,9 @@ Pane {
                     typeof model.readable === "boolean" && typeof model.writable === "boolean"
                     ? (model.readable ? "r" : "-") + (model.writable ? "w" : "-") : ""
                 unit: typeof model.unit === "string" ? model.unit : ""
+                limitsHint: typeof model.limitsHint === "string" ? model.limitsHint : ""
+                rangeBeyond: typeof model.rangeBeyond === "number" ? model.rangeBeyond : 0
+                rangeWords: typeof model.rangeWords === "string" ? model.rangeWords : ""
                 previewEligible: model.previewEligible === true
                 previewAggregate: model.previewAggregate === true
                 previewChild: model.previewChild === true

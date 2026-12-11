@@ -31,6 +31,12 @@ TreeViewDelegate {
     // The Device tree's kind, for the icon - "group", "value", "struct",
     // "array"; kindShown keeps its slot, so a range's name lines up.
     property string shownKind: ""
+    // VL-1: the file's descriptor's unit beside the value, its range line in
+    // the tooltip, and a value past its range in the warning ink with its words.
+    property string unit: ""
+    property string limitsHint: ""
+    property int beyond: 0
+    property string beyondWords: ""
     property bool kindShown: false
     // The Field's access, letter by letter; empty on other rows.
     property string access: ""
@@ -114,11 +120,13 @@ TreeViewDelegate {
                 font.pointSize: row.group ? Type.caption : Type.body
                 font.italic: row.unavailable
                 horizontalAlignment: row.group || row.numeric ? Text.AlignRight : Text.AlignLeft
-                color: row.valueColor
-                text: row.valueText
+                color: row.beyond !== 0 && !row.highlighted && !row.group ? Theme.warning : row.valueColor
+                text: !row.group && row.unit.length > 0 && row.valueText.length > 0 ? row.valueText + " " + row.unit : row.valueText
                 HoverHandler { id: valueHover }
-                ToolTip.visible: valueHover.hovered && truncated
-                ToolTip.text: row.valueText
+                ToolTip.visible: valueHover.hovered && ToolTip.text.length > 0
+                ToolTip.text: [truncated ? text : "", row.beyond !== 0 ? row.beyondWords : "", row.limitsHint]
+                    .filter(function(part) { return part.length > 0 }).join("
+")
             }
         }
         // A wider gap: "230 f32" must not read as one word.

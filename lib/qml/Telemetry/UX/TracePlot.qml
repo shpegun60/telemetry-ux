@@ -1011,10 +1011,13 @@ FocusScope {
                         }
                         // Every figure's text. A state gives its reading in words
                         // and no difference.
+                        readonly property string unit: plot.traces && typeof plot.traces.unit === "function" && !states
+                                                       ? plot.traces.unit(path) : ""
                         readonly property var cells: ({
-                            now: states ? (current === undefined ? "–" : plot.traces.stateText(path, current)) : number(current),
+                            now: states ? (current === undefined ? "–" : plot.traces.stateText(path, current))
+                                 : unit.length > 0 && current !== undefined ? number(current) + " " + unit : number(current),
                             delta: states || reference === undefined || current === undefined ? ""
-                                                                                             : plot.deltaText(current - reference),
+                                 : plot.deltaText(current - reference) + (unit.length > 0 ? " " + unit : ""),
                             min: number(stats.min),
                             max: number(stats.max),
                             mean: spread(stats.mean),
@@ -1252,9 +1255,13 @@ FocusScope {
                                 const at = plot.traces.lastReadUtcMs(path)
                                 return isNaN(at) ? qsTr("not read") : qsTr("not read since %1").arg(Qt.formatTime(new Date(at), "HH:mm:ss"))
                             }
-                            // A bool or an enum in words ("true", "Idle"), a number as one.
+                            // A bool or an enum in words ("true", "Idle"), a number as one,
+                            // with the unit its device declares (VL-1) in the text's ink.
                             readonly property string words: plot.traces && current !== undefined ? plot.traces.stateText(path, current) : ""
-                            readonly property string shown: words.length > 0 ? words : plot.valueText(current)
+                            readonly property string unit: plot.traces && typeof plot.traces.unit === "function" ? plot.traces.unit(path) : ""
+                            readonly property string shown: words.length > 0 ? words
+                                : unit.length > 0 && current !== undefined ? plot.valueText(current) + " " + unit
+                                : plot.valueText(current)
                             // Its difference from the reference, once one is pinned.
                             readonly property string delta: {
                                 // A state has no difference: a number does.
@@ -1262,7 +1269,7 @@ FocusScope {
                                     return ""
                                 const reference = view.referenceValue(path)
                                 return reference === undefined || current === undefined ? "Δ –"
-                                                                                        : "Δ " + plot.deltaText(current - reference)
+                                    : "Δ " + plot.deltaText(current - reference) + (unit.length > 0 ? " " + unit : "")
                             }
                             readonly property bool focused: view.focusedPath === path
                             implicitWidth: chipRow.implicitWidth + 2 * Type.padding

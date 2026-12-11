@@ -375,6 +375,19 @@ void WatchTraces::setStates(const QString& path, QHash<qint64, QString> names)
 	store_->states.insert(path, std::move(names));
 }
 
+void WatchTraces::setUnit(const QString& path, const QString& unit)
+{
+	if (unit.isEmpty())
+		store_->units.remove(path);
+	else
+		store_->units.insert(path, unit);
+}
+
+QString WatchTraces::unit(const QString& path) const
+{
+	return store_->units.value(path);
+}
+
 QString WatchTraces::stateText(const QString& path, const QVariant& value) const
 {
 	const auto it = store_->traces.constFind(path);

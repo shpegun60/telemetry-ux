@@ -277,11 +277,13 @@
 		rig.key(Qt::Key_Asterisk);
 		CHECK(rig.call("rowCount").toInt() == 25 && rig.call("rowCount").toInt() <= 2000);
 		// The row menu: Shift+F10 with Copy path, a separator and the three
-		// fold entries; Collapse all restores the defaults.
+		// fold entries, after Reset to default (VL-1), there but hidden on a
+		// value whose device declares no default; Collapse all restores the
+		// defaults.
 		rig.key(Qt::Key_F10, Qt::ShiftModifier);
 		{
 			const auto menu = rig.call("menuInfo").toMap();
-			CHECK(menu.value("visible").toBool() && menu.value("count").toInt() == 5);
+			CHECK(menu.value("visible").toBool() && menu.value("count").toInt() == 6);
 		}
 		QTest::keyClick(window, Qt::Key_Escape);
 		settle();

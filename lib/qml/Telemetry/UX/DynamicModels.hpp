@@ -234,7 +234,14 @@ public:
 		// What the Device tree's ID column says (NT-1): an endpoint's "1:0", a
 		// group's number - the group part of the endpoints directly in it -
 		// and nothing for a group with none of its own or a row in a Field.
-		ColumnIdRole
+		ColumnIdRole,
+		// The device's declarations for a Field's or a value's row (VL-1,
+		// setLimits): the range line for the tooltip, and where its preview
+		// value falls against the range with the words for it. UnitRole
+		// gives the device's unit first.
+		LimitsHintRole,
+		RangeBeyondRole,
+		RangeWordsRole
 	};
 	Q_ENUM(Role)
 
@@ -250,6 +257,9 @@ public:
 	// Copy labels and sizes from the currently admitted schema. No schema or
 	// descriptor views are retained, and metadata publication never sends I/O.
 	void setSchemaMetadata(const telemetry::runtime::RuntimeSchema& schema);
+	// Where the rows' range, unit and default come from (VL-1): the current
+	// schema when asked; an invalid one gives none.
+	void setLimits(std::function<telemetry::runtime::RuntimeSchema()> schema);
 	void setPreviews(EndpointPreviews* previews);
 	// Where the types come from when no previews give them: a Field's rows
 	// under it (its members, as Details shows its definition) are made from
