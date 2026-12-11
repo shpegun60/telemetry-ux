@@ -842,7 +842,10 @@ bool InspectorController::connectSerial(const QString& port, qint32 baud)
 	auto* serial = static_cast<telemetry::integration::qt::SerialTransport*>(transport_.get());
 	serial->setReadManyDiscovery(readManyDiscovery_);
 	bindTransportSignals();
-	serial->connectTo(name, baud);
+	// The device's Encoded profile under the next session: written to its
+	// session.bin (a DeviceServer), or the session an older epoch board names
+	// in read-many.bin; admission takes it from the capability either way.
+	serial->connectToWithEncoded(name, baud, session_ + 1);
 	updating_ = false;
 	notifyState(retiredApply);
 	return true;

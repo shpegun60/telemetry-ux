@@ -2861,3 +2861,14 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   of its own (the Basic style's look), so the guard holds in any style.
 - `EndpointTreeRow`'s value cell opens its tooltip only when the row has
   something to say; the tooltip is named `endpointRowValueToolTip`.
+
+## The Inspector's serial link opens the device's session profile (API-2, December 2026)
+
+- Needs SDK 7b21c7d or later (`SerialTransport::connectToWithEncoded()`).
+- `InspectorController::connectSerial()` asks for the device's Encoded profile
+  under its next session: written to `/telemetry/session.bin` when the device
+  lists it (a firmware built on the SDK's `DeviceServer`), else the session an
+  older epoch board names in `read-many.bin`, else the descriptor alone.
+  Admission takes the session from the capability either way, as before.
+  Boards on the older profile connect unchanged; one on `DeviceServer` (the
+  NUCLEO demo from SDK #90) cannot be read through the old `connectTo()`.
