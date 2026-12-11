@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -61,6 +62,74 @@ inline QString numberText(std::uint64_t bits, ScalarCode code)
 inline bool floating(ScalarCode code)
 {
 	return code == ScalarCode::F32 || code == ScalarCode::F64;
+}
+
+// A number typed or shown as text, as the bits of its type: decimal, an
+// integer's 0x hex, a float in any form from_chars reads and "inf", "-inf",
+// "NaN". Nothing for a bool, a text that is no number of the type, or one
+// past its width - the type's own refusal says that, not the range's.
+inline std::optional<std::uint64_t> bitsOf(const QString& text, ScalarCode code)
+{
+	const QByteArray latin = text.trimmed().toLatin1();
+	const char* first = latin.constData();
+	const char* last = first + latin.size();
+	if (first == last || code == ScalarCode::Bool)
+		return std::nullopt;
+	if (floating(code)) {
+		const auto special = latin.toLower();
+		double value = 0;
+		if (special == "nan" || special == "-nan")
+			value = std::numeric_limits<double>::quiet_NaN();
+		else if (special == "inf" || special == "+inf" || special == "infinity")
+			value = std::numeric_limits<double>::infinity();
+		else if (special == "-inf" || special == "-infinity")
+			value = -std::numeric_limits<double>::infinity();
+		else if (code == ScalarCode::F32) {
+			float narrow = 0;
+			const auto read = std::from_chars(first, last, narrow);
+			if (read.ec != std::errc{} || read.ptr != last)
+				return std::nullopt;
+			return std::uint64_t(std::bit_cast<std::uint32_t>(narrow));
+		} else {
+			const auto read = std::from_chars(first, last, value);
+			if (read.ec != std::errc{} || read.ptr != last)
+				return std::nullopt;
+		}
+		return code == ScalarCode::F32 ? std::uint64_t(std::bit_cast<std::uint32_t>(float(value)))
+		                               : std::bit_cast<std::uint64_t>(value);
+	}
+	const bool isSigned =
+	    code == ScalarCode::S8 || code == ScalarCode::S16 || code == ScalarCode::S32 || code == ScalarCode::S64;
+	const int width = code == ScalarCode::U8 || code == ScalarCode::S8     ? 8
+	                : code == ScalarCode::U16 || code == ScalarCode::S16   ? 16
+	                : code == ScalarCode::U32 || code == ScalarCode::S32   ? 32
+	                                                                       : 64;
+	const std::uint64_t mask = width == 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << width) - 1;
+	if (last - first > 2 && first[0] == '0' && (first[1] == 'x' || first[1] == 'X')) {
+		std::uint64_t value = 0;
+		const auto read = std::from_chars(first + 2, last, value, 16);
+		if (read.ec != std::errc{} || read.ptr != last || (value & ~mask) != 0)
+			return std::nullopt;
+		return value;
+	}
+	if (isSigned) {
+		std::int64_t value = 0;
+		const auto read = std::from_chars(first, last, value);
+		if (read.ec != std::errc{} || read.ptr != last)
+			return std::nullopt;
+		const std::int64_t low =
+		    width == 64 ? std::numeric_limits<std::int64_t>::min() : -(std::int64_t{1} << (width - 1));
+		const std::int64_t high =
+		    width == 64 ? std::numeric_limits<std::int64_t>::max() : (std::int64_t{1} << (width - 1)) - 1;
+		if (value < low || value > high)
+			return std::nullopt;
+		return std::uint64_t(value) & mask;
+	}
+	std::uint64_t value = 0;
+	const auto read = std::from_chars(first + (first[0] == '+' ? 1 : 0), last, value);
+	if (read.ec != std::errc{} || read.ptr != last || (value & ~mask) != 0)
+		return std::nullopt;
+	return value;
 }
 
 // What a device declares for one value.
@@ -267,6 +336,17 @@ inline QString refusal(const Facts& facts)
 inline QString check(const Facts& facts, std::uint64_t bits)
 {
 	return beyond(facts, bits) == Beyond::Within ? QString{} : refusal(facts);
+}
+
+// A typed text checked against the range: empty when the device takes it or
+// the text is no number of the type (the type's own words say that), else
+// the refusal (E1, E2, E5-E8).
+inline QString checkText(const Facts& facts, const QString& text, ScalarCode code)
+{
+	if (!facts.range)
+		return {};
+	const auto bits = bitsOf(text, code);
+	return bits ? check(facts, *bits) : QString{};
 }
 
 // A value and its unit, spoken (A1): "312.4 V"; the value alone without one.

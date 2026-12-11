@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -224,6 +225,33 @@ int main(int argc, char** argv)
 	const auto fixed = vl::facts(schema, "bench/Fixed");
 	SAME(vl::refusal(fixed), "Enter 5; no other value is allowed.");
 	SAME(vl::check(fixed, 5), "");
+
+	// Text to bits in each type, as typed or shown: decimal, hex, floats and
+	// their specials; nothing past the width or for text that is no number.
+	using telemetry::ScalarCode;
+	CHECK(vl::bitsOf(QStringLiteral("2500"), ScalarCode::U32) == std::optional<std::uint64_t>(2500));
+	CHECK(vl::bitsOf(QStringLiteral(" 0x1F "), ScalarCode::U8) == std::optional<std::uint64_t>(0x1F));
+	CHECK(!vl::bitsOf(QStringLiteral("256"), ScalarCode::U8));
+	CHECK(!vl::bitsOf(QStringLiteral("-1"), ScalarCode::U16));
+	CHECK(vl::bitsOf(QStringLiteral("-1"), ScalarCode::S16) == std::optional<std::uint64_t>(0xFFFF));
+	CHECK(!vl::bitsOf(QStringLiteral("-129"), ScalarCode::S8));
+	CHECK(vl::bitsOf(QStringLiteral("18446744073709551615"), ScalarCode::U64) ==
+	      std::optional<std::uint64_t>(std::numeric_limits<std::uint64_t>::max()));
+	CHECK(vl::bitsOf(QStringLiteral("-9223372036854775808"), ScalarCode::S64) ==
+	      std::optional<std::uint64_t>(s64(std::numeric_limits<std::int64_t>::min())));
+	CHECK(vl::bitsOf(QStringLiteral("0.1"), ScalarCode::F32) == std::optional<std::uint64_t>(f32(0.1f)));
+	CHECK(vl::bitsOf(QStringLiteral("1e3"), ScalarCode::F64) == std::optional<std::uint64_t>(f64(1000.0)));
+	CHECK(vl::bitsOf(QStringLiteral("-inf"), ScalarCode::F32) ==
+	      std::optional<std::uint64_t>(f32(-std::numeric_limits<float>::infinity())));
+	CHECK(vl::beyond(gain, *vl::bitsOf(QStringLiteral("NaN"), ScalarCode::F32)) == vl::Beyond::Outside);
+	CHECK(!vl::bitsOf(QStringLiteral("abc"), ScalarCode::F64) && !vl::bitsOf(QStringLiteral(""), ScalarCode::U8));
+	CHECK(!vl::bitsOf(QStringLiteral("1"), ScalarCode::Bool));
+	SAME(vl::checkText(rate, QStringLiteral("20000"), ScalarCode::U32), "Enter a whole number from 100 to 10000 Hz.");
+	SAME(vl::checkText(rate, QStringLiteral("0x3E8"), ScalarCode::U32), "");
+	SAME(vl::checkText(rate, QStringLiteral("twelve"), ScalarCode::U32), "");
+	SAME(vl::checkText(gain, QStringLiteral("10.5"), ScalarCode::F32), "Enter a number from 0 to 10 V/V.");
+	SAME(vl::checkText(trim, QStringLiteral("-101"), ScalarCode::S16), "Enter a whole number from -100 to 100.");
+	SAME(vl::checkText(level, QStringLiteral("999"), ScalarCode::U8), "");
 
 	std::printf("Value limits checks=%d failures=%d warnings=0\n", checks, failures);
 	return failures == 0 ? 0 : 1;

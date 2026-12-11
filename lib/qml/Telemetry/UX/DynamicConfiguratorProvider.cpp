@@ -1,5 +1,6 @@
 // Shared native execution, independent Qt presentation. Ruslan Kovtun, codexAi. MIT.
 #include "DynamicConfiguratorProvider.hpp"
+#include "ValueLimitsWords.hpp"
 #include "RequestArguments.hpp"
 #include "SchemaText.hpp"
 #include "EndpointPreviews.hpp"
@@ -1230,6 +1231,10 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		const auto fingerprint = current() ? binding->fingerprint() : QString{};
 		endpoints.setPresentation(presentation, fingerprint, notify);
+		// The device's range, unit and default for the values and the
+		// request (VL-1); a response has none, no path names its values.
+		values.setLimits([this] { return schema(); }, current() ? selection : QString{}, notify);
+		responses.setLimits({}, QString{}, notify);
 		values.setPresentation(presentation, fingerprint, category, state ? state->endpointId : 0,
 		                       category == 1 ? QStringLiteral("value") : QStringLiteral("request"),
 		                       notify);
@@ -2255,7 +2260,21 @@ QAbstractItemModel* DynamicConfiguratorProvider::endpoints() const
 
 QVariantMap DynamicConfiguratorProvider::selectionInfo() const
 {
-	return d->current() ? d->endpoints.endpoint(d->selectedIndex) : QVariantMap{};
+	if (!d->current())
+		return {};
+	auto info = d->endpoints.endpoint(d->selectedIndex);
+	// A Field's range, unit and default as Details' header says them (VL-1).
+	if (d->category == 1 && !d->selection.isEmpty()) {
+		const auto schema = d->schema();
+		const auto path = d->selection.toUtf8();
+		if (schema.valid()) {
+			const auto segments = value_limits::headerSegments(
+			    value_limits::facts(schema, std::string_view(path.constData(), std::size_t(path.size()))));
+			if (!segments.isEmpty())
+				info.insert(QStringLiteral("limits"), segments);
+		}
+	}
+	return info;
 }
 QAbstractItemModel* DynamicConfiguratorProvider::definitions() const { return &d->definitions; }
 QModelIndex DynamicConfiguratorProvider::definitionRootIndex() const { return d->definitions.rootIndex(); }

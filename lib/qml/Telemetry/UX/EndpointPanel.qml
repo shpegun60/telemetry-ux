@@ -48,6 +48,11 @@ Pane {
     // The header's title: the path. A host that shows something else (the
     // Batch's pane) names it otherwise.
     property string title: provider.selection
+    // The widest unit among the values on show (VL-1): every value cell's
+    // unit slot is that wide, so the digits stand right on one edge and the
+    // units start at one x. Grows while a table shows, back to 0 for another.
+    property real widestUnit: 0
+    onTitleChanged: widestUnit = 0
     // A breadcrumb's group was chosen: the Device tree shows it. A provider
     // that can ask its trees (revealGroup) is asked; a host may also listen.
     signal groupRevealRequested(string path)
@@ -160,6 +165,11 @@ Pane {
         if (selectedCategory === 1 && typeof selectionInfo.readable === "boolean" && typeof selectionInfo.writable === "boolean")
             parts.push(selectionInfo.readable && selectionInfo.writable ? qsTr("read and write")
                 : selectionInfo.readable ? qsTr("read only") : selectionInfo.writable ? qsTr("write only") : qsTr("no access"))
+        // The device's range, unit and default (VL-1), before the ID, so
+        // the ID elides first.
+        if (Array.isArray(selectionInfo.limits))
+            for (let i = 0; i < selectionInfo.limits.length; ++i)
+                parts.push(selectionInfo.limits[i])
         if (idWords.length > 0)
             parts.push(idWords)
         return infoPrefix + parts.join(" · ")
@@ -1712,6 +1722,10 @@ Pane {
                             readonly property var editorChoices: model.editorChoices !== undefined ? model.editorChoices : []
                             readonly property bool choicesTruncated: model.editorChoicesTruncated === true
                             readonly property string takes: typeof model.takes === "string" ? model.takes : ""
+                            readonly property string unit: typeof model.unit === "string" ? model.unit : ""
+                            readonly property string limitsHint: typeof model.limitsHint === "string" ? model.limitsHint : ""
+                            readonly property int beyond: typeof model.beyond === "number" ? model.beyond : 0
+                            readonly property string beyondWords: typeof model.beyondWords === "string" ? model.beyondWords : ""
                             readonly property bool stale: model.stale === true
                             readonly property string staleNote: typeof model.staleNote === "string" ? model.staleNote : ""
                             readonly property bool updated: model.updated === true
@@ -1760,6 +1774,13 @@ Pane {
                                 choicesTruncated: valueDelegate.choicesTruncated
                                 canonicalText: valueDelegate.canonicalText
                                 takes: valueDelegate.takes
+                                unit: valueDelegate.unit
+                                limitsHint: valueDelegate.limitsHint
+                                beyond: valueDelegate.beyond
+                                beyondWords: valueDelegate.beyondWords
+                                unitWidth: panel.widestUnit
+                                onOwnUnitWidthChanged: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
+                                Component.onCompleted: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
                                 stale: valueDelegate.stale
                                 staleNote: valueDelegate.staleNote
                                 standingNote: valueDelegate.note

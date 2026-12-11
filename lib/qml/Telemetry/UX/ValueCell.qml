@@ -54,6 +54,22 @@ Item {
     property string canonicalText: ""
     // What the cell says while its text is no value: "u8 takes 0 to 255."
     property string takes: ""
+    // The device's declarations (VL-1): the unit, in its own slot right of
+    // the value and outside the editor, so the editor grows leftwards and the
+    // unit stays in sight; the range and default while the text is valid
+    // ("Range 100 to 10000 Hz · default 1000"); and where the value shown
+    // falls against the range (-1 below, 1 above, 2 outside: NaN) with its
+    // words, under the closed cell in the warning colour with its glyph.
+    property string unit: ""
+    property string limitsHint: ""
+    property int beyond: 0
+    property string beyondWords: ""
+    // The unit slot's width: the cell's own unit, or the widest of a
+    // column's when its owner sets it, so the units start at one x.
+    readonly property real ownUnitWidth: unit.length > 0 ? Math.ceil(unitMetrics.advanceWidth) : 0
+    property real unitWidth: ownUnitWidth
+    readonly property real unitSlot: unitWidth > 0 && !isAggregate ? unitWidth + Type.groupSpacing : 0
+    readonly property bool outOfRange: beyond !== 0 && !isAggregate
     // Those words, or the type's when the owner gives none.
     readonly property string takesText: takes.length > 0 ? takes : qsTr("Enter a value of type %1.").arg(typeText)
     // How far left of the cell its editor may grow over the owner's spare
@@ -92,7 +108,7 @@ Item {
     // The value's own width, for an owner whose column grows to its widest.
     // Measured from the text, never from the elided label, so a narrow column
     // never reports a narrow value.
-    readonly property real textWidth: isAggregate ? 0 : Math.ceil(shownMetrics.advanceWidth)
+    readonly property real textWidth: isAggregate ? 0 : Math.ceil(shownMetrics.advanceWidth) + unitSlot
     // Nothing opens: changes are off, or the owner is busy. The value stays.
     property bool locked: false
     // Writes text into the row; returns whether the text is a value.
@@ -431,7 +447,30 @@ Item {
         Item {
             id: line
             Layout.fillWidth: true
+            Layout.rightMargin: cell.unitSlot
             implicitHeight: Type.rowHeight
+            // The unit, left-aligned in its slot after the value; never cut
+            // short of its slot, elided past it, whole in the tooltip.
+            Text {
+                id: unitLabel
+                objectName: "valueUnit"
+                visible: cell.unitSlot > 0
+                x: parent.width + Type.groupSpacing
+                width: cell.unitWidth
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: cell.unit
+                elide: Text.ElideRight
+                font.family: Type.fixedFamily
+                color: cell.highlighted ? Theme.selectedForeground : Theme.textSecondary
+                Accessible.ignored: true
+                HoverHandler { id: unitHover }
+                PlainToolTip {
+                    visible: unitHover.hovered && unitLabel.truncated
+                    text: cell.unit
+                }
+                TextMetrics { id: unitMetrics; font: unitLabel.font; text: cell.unit }
+            }
 
             HoverHandler { id: hover; enabled: cell.canOpen && !cell.open && cell.openOnClick }
             TapHandler {
@@ -477,11 +516,14 @@ Item {
                 text: cell.editorKind === "enum" && cell.optionIndex >= 0 && !cell.isAggregate
                       ? cell.options[cell.optionIndex].label : cell.value
                 color: cell.highlighted ? Theme.selectedForeground
-                    : cell.stale || cell.noValue ? Theme.textMuted : cell.changed ? Theme.info : Theme.textPrimary
+                    : cell.stale || cell.noValue ? Theme.textMuted : cell.outOfRange ? Theme.warning
+                    : cell.changed ? Theme.info : Theme.textPrimary
                 font.family: Type.fixedFamily
                 font.italic: cell.stale
                 horizontalAlignment: cell.numeric ? Text.AlignRight : Text.AlignLeft
-                Accessible.description: cell.stale ? qsTr("From an earlier run; the values have changed since.") : ""
+                Accessible.description: [cell.stale ? qsTr("From an earlier run; the values have changed since.") : "",
+                                         cell.outOfRange ? cell.beyondWords : ""]
+                    .filter(function(part) { return part.length > 0 }).join(" ")
                 HoverHandler { id: shownHover }
                 PlainToolTip {
                     visible: shownHover.hovered && (shown.truncated || (cell.stale && cell.staleNote.length > 0))
@@ -627,7 +669,7 @@ Item {
                 // On a 12-unit grid, scaled to the glyph.
                 readonly property real s: width / 12
                 visible: hover.hovered
-                x: parent.width + Math.max(0, (Type.padding * 2 - width) / 2)
+                x: parent.width + cell.unitSlot + Math.max(0, (Type.padding * 2 - width) / 2)
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.round(Type.bodyPixels * 0.9)
                 height: width
@@ -686,7 +728,8 @@ Item {
                     radius: Type.radius
                 }
                 Accessible.name: qsTr("Value for %1").arg(cell.name)
-                Accessible.description: [cell.invalid ? cell.whyInvalid() : cell.detail,
+                Accessible.description: [cell.invalid ? cell.whyInvalid() : [cell.limitsHint, cell.detail]
+                                             .filter(function(part) { return part.length > 0 }).join(". "),
                                          captionBox.closedWords.length > 0 ? "" : caption.truncated ? captionBox.words : "",
                                          cell.extraDescription].filter(function(part) { return part.length > 0 }).join(" ")
                 // The same text as the row's writes nothing (no step to undo).
@@ -816,13 +859,21 @@ Item {
             // Under the closed cell: a held text's reason, Details' "Not
             // changed", or its note.
             readonly property string closedWords: cell.open || cell.pending ? ""
-                : cell.held ? cell.heldReason : cell.refusal.length > 0 ? cell.refusal : cell.standingNote
+                : cell.held ? cell.heldReason : cell.refusal.length > 0 ? cell.refusal
+                : cell.outOfRange && cell.beyondWords.length > 0 ? cell.beyondWords : cell.standingNote
             readonly property bool isError: cell.open ? cell.invalid : (cell.held || refused)
+            // A value the device reported beyond its range: the warning
+            // colour and its glyph, never colour alone.
+            readonly property bool warns: !cell.open && !cell.pending && !cell.held && !refused
+                && cell.outOfRange && cell.beyondWords.length > 0
+            readonly property real glyphSpace: warns ? beyondGlyph.width + Type.spacing : 0
             readonly property string words: {
                 if (cell.open) {
                     if (cell.invalid)
                         return cell.whyInvalid()
                     const parts = []
+                    if (cell.limitsHint.length > 0)
+                        parts.push(cell.limitsHint)
                     if (encoded)
                         parts.push(qsTr("Encoded: %1 (%2)").arg(cell.canonicalText).arg(cell.typeText))
                     if (cell.draftMode && cell.checkPreview.length > 0)
@@ -840,7 +891,7 @@ Item {
             Label {
                 id: caption
                 objectName: "valueCaption"
-                readonly property real natural: Math.ceil(captionMetrics.advanceWidth) + 1
+                readonly property real natural: Math.ceil(captionMetrics.advanceWidth) + 1 + captionBox.glyphSpace
                 readonly property real nearRoom: cell.width + cell.captionRoom
                 readonly property real allRoom: nearRoom + cell.captionRightRoom
                 readonly property bool nearFits: natural <= nearRoom
@@ -853,8 +904,11 @@ Item {
                 elide: Text.ElideRight
                 font.pointSize: Type.caption
                 horizontalAlignment: wraps ? Text.AlignLeft : Text.AlignRight
-                // Errors and held reasons keep the error colour on a selection.
-                color: captionBox.isError ? Theme.error : cell.highlighted ? Theme.selectedForeground : Theme.textSecondary
+                leftPadding: wraps ? captionBox.glyphSpace : 0
+                // Errors and held reasons keep the error colour on a selection;
+                // the warning gives way to the selected foreground (3.6:1).
+                color: captionBox.isError ? Theme.error : cell.highlighted ? Theme.selectedForeground
+                    : captionBox.warns ? Theme.warning : Theme.textSecondary
                 text: captionBox.words
                 Accessible.ignored: true
                 HoverHandler { id: captionHover }
@@ -869,6 +923,14 @@ Item {
                     text: tip
                 }
                 TextMetrics { id: captionMetrics; font: caption.font; text: captionBox.words }
+            }
+            ErrorGlyph {
+                id: beyondGlyph
+                objectName: "valueBeyondGlyph"
+                visible: captionBox.warns
+                color: cell.highlighted ? Theme.selectedForeground : Theme.warning
+                x: caption.wraps ? caption.x : caption.x + caption.width - caption.contentWidth - captionBox.glyphSpace
+                y: Math.max(0, (Math.min(caption.contentHeight, captionMetrics.height) - height) / 2)
             }
         }
         Button {

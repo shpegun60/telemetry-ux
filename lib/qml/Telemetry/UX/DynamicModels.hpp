@@ -383,7 +383,17 @@ public:
 		KindRole,
 		// A quiet line under the value's closed cell (WL-9 C4): "Not applied
 		// · device holds 3" on a value kept after a refused Apply; "" else.
-		NoteRole
+		NoteRole,
+		// The device's declarations for the value (VL-1, setLimits): its
+		// unit ("Hz"), the hint "Range 100 to 10000 Hz · default 1000", its
+		// default in words ("1000 Hz"), and where the value shown falls
+		// against its range (-1 below, 0 within, 1 above, 2 outside: NaN)
+		// with the words for it. Empty, and 0, where it declares nothing.
+		UnitRole,
+		LimitsHintRole,
+		DefaultWordsRole,
+		BeyondRole,
+		BeyondWordsRole
 	};
 	Q_ENUM(Role)
 	// Which table a structure-only state is shown in: a Field's value (with
@@ -497,6 +507,12 @@ public:
 	// The host supplies its admitted schema; only Qt-owned enum choices remain.
 	// Boolean choices need no schema. Unknown enum codes stay editable as text.
 	void setSchemaMetadata(const telemetry::runtime::RuntimeSchema& schema);
+	// Where the rows' range, unit and default come from (VL-1): the current
+	// schema when asked (an invalid one gives none) and the endpoint the rows
+	// belong to ("device/Config"); a row's path follows it. Empty endpoint:
+	// none (a response's rows, which no path names).
+	void setLimits(std::function<telemetry::runtime::RuntimeSchema()> schema, const QString& endpoint,
+	                bool notify = true);
 	QModelIndex index(int row, int column, const QModelIndex& parent = {}) const override;
 	QModelIndex parent(const QModelIndex& index) const override;
 	int rowCount(const QModelIndex& parent = {}) const override;
