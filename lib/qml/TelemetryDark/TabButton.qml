@@ -68,7 +68,9 @@ T.TabButton {
                 anchors.verticalCenter: parent.verticalCenter
                 text: tab.parts[1]
                 font.pointSize: Type.caption
-                color: !tab.enabled ? Theme.textDisabled : Theme.textMuted
+                // Muted on the bar, secondary on the current tab's fill, where
+                // the muted text falls to 4.1:1.
+                color: !tab.enabled ? Theme.textDisabled : tab.checked ? Theme.textSecondary : Theme.textMuted
             }
         }
     }

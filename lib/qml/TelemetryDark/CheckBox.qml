@@ -26,7 +26,9 @@ T.CheckBox {
         radius: 2
         color: control.down ? control.palette.light : control.palette.base
         border.width: control.visualFocus ? 2 : 1
-        border.color: control.visualFocus ? control.palette.highlight : control.palette.mid
+        // The focus ring's own colour: the palette's highlight is the
+        // selection's quiet fill, 2.4:1 on the window, too faint for focus.
+        border.color: control.visualFocus ? Theme.focusRing : control.palette.mid
         // The tick is drawn, as RowCheckBox's is, not taken from Qt's own images.
         Text {
             anchors.centerIn: parent
