@@ -141,6 +141,7 @@ struct Facts {
 	bool hasDefault = false;
 	QString defaultWords; // "1000 Hz", "Run (1)", "true", "[1, 1, 1, 1]"; empty for a struct
 	QString defaultBare;  // the same without the unit, after a range that names it: "1000"
+	QString defaultText;  // the default as an editor takes it: "1000", "1" (an enum's code), "true"
 
 	[[nodiscard]] bool empty() const noexcept
 	{
@@ -184,6 +185,10 @@ inline Facts facts(const runtime::RuntimeSchema& schema, std::string_view path)
 		facts.hasDefault = true;
 		const auto* type = schema.type(limits.type);
 		if (const auto view = schema.view(limits.type, limits.defaultValue); view && type) {
+			if (type->kind == TypeKind::Scalar)
+				facts.defaultText = numberText(littleEndian(limits.defaultValue), type->scalarCode);
+			else if (const auto* underlying = type->kind == TypeKind::Enum ? schema.type(type->relatedTypeId) : nullptr)
+				facts.defaultText = numberText(littleEndian(limits.defaultValue), underlying->scalarCode);
 			if (type->kind == TypeKind::Scalar && type->scalarCode != ScalarCode::Bool) {
 				facts.defaultBare = numberText(littleEndian(limits.defaultValue), type->scalarCode);
 			} else if (type->kind == TypeKind::Scalar || type->kind == TypeKind::Enum) {

@@ -62,6 +62,10 @@ Item {
     // words, under the closed cell in the warning colour with its glyph.
     property string unit: ""
     property string limitsHint: ""
+    // The device's range held to a typed text before it is sent: the
+    // owner's function gives the refusal, or "" when the device takes it.
+    property var limitsCheck: null
+    property string rangeRefusal: ""
     property int beyond: 0
     property string beyondWords: ""
     // The unit slot's width: the cell's own unit, or the widest of a
@@ -254,13 +258,18 @@ Item {
     // The text typed against the row: a draft asks its owner, a live cell
     // writes it (a text that is no value is not taken).
     function check(text) {
+        // A number past the device's range is refused here, before any
+        // write: the same words in Details, the Batch and the Watchlist.
+        rangeRefusal = typeof limitsCheck === "function" ? limitsCheck(text) : ""
         if (draftMode) {
             const verdict = typeof checkText === "function" ? checkText(text) : ({ ok: true })
-            invalid = text === startText ? false : !(verdict && verdict.ok !== false)
-            checkError = verdict && typeof verdict.error === "string" ? verdict.error : ""
-            checkPreview = verdict && typeof verdict.preview === "string" ? verdict.preview : ""
+            const typeOk = verdict && verdict.ok !== false
+            invalid = text === startText ? false : !typeOk || rangeRefusal.length > 0
+            checkError = !typeOk && verdict && typeof verdict.error === "string" ? verdict.error
+                : rangeRefusal.length > 0 ? rangeRefusal : ""
+            checkPreview = typeOk && rangeRefusal.length === 0 && verdict && typeof verdict.preview === "string" ? verdict.preview : ""
         } else if (typeof setText === "function") {
-            invalid = text === editorText ? false : !setText(text)
+            invalid = text === editorText ? false : rangeRefusal.length > 0 || !setText(text)
         }
     }
     // What the editor holds now.
@@ -269,7 +278,7 @@ Item {
     }
     // Why the text is no value, in the words line 2 shows.
     function whyInvalid() {
-        return draftMode && checkError.length > 0 ? checkError : takesText
+        return draftMode && checkError.length > 0 ? checkError : rangeRefusal.length > 0 ? rangeRefusal : takesText
     }
     // Draft mode: the text goes to the owner once, when it is a value that
     // differs from the value the cell was opened on, or any value when it

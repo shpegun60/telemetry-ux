@@ -791,7 +791,22 @@ Pane {
         rowMenu.view = view
         rowMenu.row = row
         rowMenu.path = copyablePath(view, row)
+        // The device's default for the value (VL-1): offered where it is
+        // declared, enabled where the value may change and differs from it.
+        const cell = view ? view.itemAtCell(Qt.point(0, row)) : null
+        rowMenu.defaultText = cell && typeof cell.defaultText === "string" ? cell.defaultText : ""
+        rowMenu.defaultWords = cell && typeof cell.defaultWords === "string" && cell.defaultWords.length > 0
+            ? cell.defaultWords : rowMenu.defaultText
+        rowMenu.canReset = rowMenu.defaultText.length > 0 && !!cell && cell.editable === true && !panel.changesOff
+            && !panel.provider.busy && cell.editorText !== rowMenu.defaultText
         rowMenu.popup()
+    }
+    // Puts the device's default into the value: Details' draft ("Edited, not
+    // applied", nothing sent until Apply) or the Batch item's value.
+    function resetToDefault(view, row, text) {
+        if (!view || text.length === 0)
+            return false
+        return panel.provider.setScalarText(view.modelIndex(Qt.point(0, row)), text)
     }
     Menu {
         id: rowMenu
@@ -799,6 +814,17 @@ Pane {
         property var view: null
         property int row: -1
         property string path: ""
+        property string defaultText: ""
+        property string defaultWords: ""
+        property bool canReset: false
+        MenuItem {
+            objectName: "detailsResetDefault"
+            visible: rowMenu.defaultText.length > 0
+            height: visible ? implicitHeight : 0
+            enabled: rowMenu.canReset
+            text: qsTr("Reset to default (%1)").arg(rowMenu.defaultWords)
+            onTriggered: panel.resetToDefault(rowMenu.view, rowMenu.row, rowMenu.defaultText)
+        }
         MenuItem {
             objectName: "treeMenuCopyPath"
             visible: rowMenu.path.length > 0
@@ -1726,6 +1752,8 @@ Pane {
                             readonly property string limitsHint: typeof model.limitsHint === "string" ? model.limitsHint : ""
                             readonly property int beyond: typeof model.beyond === "number" ? model.beyond : 0
                             readonly property string beyondWords: typeof model.beyondWords === "string" ? model.beyondWords : ""
+                            readonly property string defaultWords: typeof model.defaultWords === "string" ? model.defaultWords : ""
+                            readonly property string defaultText: typeof model.defaultText === "string" ? model.defaultText : ""
                             readonly property bool stale: model.stale === true
                             readonly property string staleNote: typeof model.staleNote === "string" ? model.staleNote : ""
                             readonly property bool updated: model.updated === true
@@ -1804,6 +1832,11 @@ Pane {
                                 locked: panel.changesOff || panel.provider.busy
                                 setText: function(text) {
                                     return panel.provider.setScalarText(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), text)
+                                }
+                                limitsCheck: function(text) {
+                                    const values = panel.provider.values
+                                    return values && typeof values.limitsRefusal === "function"
+                                        ? values.limitsRefusal(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), text) : ""
                                 }
                                 loadMore: function() {
                                     panel.provider.values.fetchMore(valueTree.modelIndex(Qt.point(0, valueDelegate.row)))

@@ -2088,6 +2088,14 @@ void ValueModel::setLimits(std::function<telemetry::runtime::RuntimeSchema()> sc
 	}
 }
 
+QString ValueModel::limitsRefusal(const QModelIndex& index, const QString& text) const
+{
+	const auto* row = impl_->tree.at(this, index);
+	if (!row || !row->scalar || !impl_->current())
+		return {};
+	return value_limits::checkText(impl_->limitsOf(*row), text, row->code);
+}
+
 void ValueModel::setSchemaMetadata(const telemetry::runtime::RuntimeSchema& schema)
 {
 	if (changing())
@@ -2382,6 +2390,8 @@ QVariant ValueModel::data(const QModelIndex& index, int role) const
 			return int(impl_->beyondOf(*row));
 		case BeyondWordsRole:
 			return value_limits::beyondWords(impl_->limitsOf(*row), impl_->beyondOf(*row));
+		case DefaultTextRole:
+			return row->scalar ? impl_->limitsOf(*row).defaultText : QString{};
 		case UpdatedRole:
 			return impl_->updated(*row);
 		case TypeRole:
@@ -2489,7 +2499,8 @@ QHash<int, QByteArray> ValueModel::roleNames() const
 	        {LimitsHintRole, "limitsHint"},
 	        {DefaultWordsRole, "defaultWords"},
 	        {BeyondRole, "beyond"},
-	        {BeyondWordsRole, "beyondWords"}};
+	        {BeyondWordsRole, "beyondWords"},
+	        {DefaultTextRole, "defaultText"}};
 }
 
 QHash<QString, QString> ValueModel::unsentTexts() const

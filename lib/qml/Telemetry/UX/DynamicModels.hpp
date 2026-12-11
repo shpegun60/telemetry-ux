@@ -393,7 +393,10 @@ public:
 		LimitsHintRole,
 		DefaultWordsRole,
 		BeyondRole,
-		BeyondWordsRole
+		BeyondWordsRole,
+		// The default as an editor takes it ("1000", an enum's code,
+		// "true"), for Reset to default; empty where none is declared.
+		DefaultTextRole
 	};
 	Q_ENUM(Role)
 	// Which table a structure-only state is shown in: a Field's value (with
@@ -497,6 +500,11 @@ public:
 	// The rows are a section's own (a request's or a response's), whose root is
 	// the section's heading and not a row; false for a Field's value.
 	Q_INVOKABLE bool sectioned() const;
+	// A text typed into the row's value, held to the device's range before
+	// anything is sent (VL-1): the refusal ("Enter a whole number from 100 to
+	// 10000 Hz."), or empty when the device takes it, declares no range, or
+	// the text is no number of the type (whose own words say so).
+	Q_INVOKABLE QString limitsRefusal(const QModelIndex& index, const QString& text) const;
 	// What PathRole holds; empty for an invalid or stale index.
 	Q_INVOKABLE QString pathOf(const QModelIndex& index) const;
 	[[nodiscard]] int deepest() const noexcept;
