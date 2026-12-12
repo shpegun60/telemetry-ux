@@ -96,6 +96,7 @@ TreeViewDelegate {
         case "identity": return qsTr("Identity. The device's name and ID; Rename writes it.")
         case "session": return qsTr("Session. The protocol's state; the device usually doesn't let it be read.")
         case "capability": return qsTr("Capability. Tells the program how it can talk to the device.")
+        case "modbus": return qsTr("Modbus map. Where a Modbus master reads each value; opens as a table.")
         case "json": return qsTr("JSON. Opens as a tree.")
         case "table": return qsTr("CSV. Opens as a table.")
         case "text": return qsTr("Text. Opens as text.")
@@ -111,6 +112,7 @@ TreeViewDelegate {
         case "identity": return "fileIdentity"
         case "session": return "fileSession"
         case "capability": return "fileCapability"
+        case "modbus": return "fileTable"
         case "json": return "fileJson"
         case "table": return "fileTable"
         case "text": return "fileText"

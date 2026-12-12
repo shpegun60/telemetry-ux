@@ -151,7 +151,14 @@ verb, the status line and Execute's tooltip naming the Commands and Services,
 dropped on the Batch with its words before the release; a refused drop said
 after the release in all three targets; the Plot's "+ Value" with Insert, the
 next curve's colour, "on Plot", past 8 curves and Ctrl+Enter off with its
-reason. Screenshots: `add-row-{watchlist,batch,plot}-{1200,280}.png`,
+reason. Then MB-1c: the demo peer serves the fixture's own Modbus map
+(`modbus::Server` over the Model, `TcpDemoServer::setModbusMap`), and the
+provider joins it - the header in words, a value's line (`device/Config.Gain`
+a holding pair with its range, `measure/Voltage` an input pair,
+`device/Config.Taps[2]` one register), a struct by its first and last address,
+counts under a scope, nothing for a Command, the line in a value's properties,
+and Details' Modbus line for `device/Config`, hidden for a Command.
+Screenshots: `add-row-{watchlist,batch,plot}-{1200,280}.png`,
 `batch-mixed-drop.png`, `batch-execute-guard.png`.
 
 `LogLines.cpp` draws the Log's lines (LG-1) as a host's list does, a

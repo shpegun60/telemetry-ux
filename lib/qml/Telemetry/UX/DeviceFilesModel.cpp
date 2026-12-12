@@ -6,6 +6,7 @@
  */
 #include "DeviceFilesModel.hpp"
 #include "CapabilityContent.hpp"
+#include "ModbusMapContent.hpp"
 #include "DescriptorContent.hpp"
 #include "DeviceBytes.hpp"
 #include "DeviceFileTransfers.hpp"
@@ -858,6 +859,8 @@ DeviceFilesModel::Kind DeviceFilesModel::findKind(const Node* at) const
 			return tr("Session");
 		if (kind == QLatin1String("capability"))
 			return tr("Capability");
+		if (kind == QLatin1String("modbus"))
+			return tr("Modbus map");
 		if (kind == QLatin1String("json"))
 			return tr("JSON");
 		if (kind == QLatin1String("table"))
@@ -875,6 +878,8 @@ DeviceFilesModel::Kind DeviceFilesModel::findKind(const Node* at) const
 		program = QStringLiteral("values");
 	else if (CapabilityContent::names(path))
 		program = QStringLiteral("capability");
+	else if (ModbusMapContent::names(path))
+		program = QStringLiteral("modbus");
 	else if (path == QLatin1String("/telemetry/identity.bin"))
 		program = QStringLiteral("identity");
 	else if (path == QLatin1String("/telemetry/session.bin"))
@@ -887,7 +892,7 @@ DeviceFilesModel::Kind DeviceFilesModel::findKind(const Node* at) const
 		if (codec == QLatin1String("JSON"))
 			return {QStringLiteral("json"), words(QStringLiteral("json")), false};
 		if (!codec.isEmpty() && codec != QLatin1String("Descriptor") && codec != QLatin1String("Values") &&
-		    codec != QLatin1String("Capability"))
+		    codec != QLatin1String("Capability") && codec != QLatin1String("Modbus map"))
 			return {QStringLiteral("codec"), codec, false};
 	}
 	// The formats a view of the program's own opens, by their extension.

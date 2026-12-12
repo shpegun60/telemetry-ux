@@ -50,6 +50,10 @@ public:
 	// has a Batch to add to; the demo dispatches no Batch, so such a check
 	// never executes one. 0 admits none.
 	void setBatchFingerprint(quint64 fingerprint);
+	// Serve these bytes as /telemetry/modbus.bin after the Descriptor, as a
+	// device built with a Modbus map does (MB-1c); empty serves none. A check
+	// writes the map it expects to see joined; it comes last in the file table.
+	void setModbusMap(QByteArray bytes);
 #ifdef TELEMETRY_TEST_BULK_WRITABLE
 	QByteArray lastWritePayload() const;
 #endif

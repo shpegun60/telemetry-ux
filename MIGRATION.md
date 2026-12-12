@@ -2891,3 +2891,44 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   nothing until the text is kept, and leave the keys and the wheel alone on a
   value without a step. `steps` says whether the open value has one.
   `EndpointPanel` (Details, the Batch) and `WatchlistPanel` set it.
+
+## The device's Modbus map in Details (MB-1c, December 2026)
+
+- Needs SDK 081a7f6 or later (`ConnectionSession::modbusMap()`, component
+  `modbus_wire`). `TelemetryUX::dynamic_configurator` now links
+  `Telemetry::modbus_wire`, and its package config looks for it beside
+  `workbench`; any SDK prefix with `qt_connection` has it.
+- `DynamicConfiguratorProvider`: `modbusMapState` ("absent", "reading",
+  "known", "unreadable"), `modbusMapProblem`, `modbusMapSummary` ("unit any ·
+  port 502 · high word first · 31 values") and `modbusMapChanged()`;
+  `modbusLine(path)` for a value or a Field ("Holding 0x0000 · 40001 · FC
+  03/16 · f32 · range 0 to 10 V/V", a struct by its first and last address)
+  and `modbusValues(scope)`. `valueProperties(path)` carries `modbus` when the
+  map serves the path. `QtConnectionBinding` feeds every provider it makes
+  from the session; nothing is read for it.
+- `EndpointPanel` shows the Modbus line under line 2 (`endpointModbusLine`,
+  right-click "Copy Modbus Line"); `ValueProperties` a Modbus row
+  (`valuePropertiesModbus`). A provider without `modbusLine` (the Batch's
+  item) shows neither.
+- `modbus_rows` (`ModbusMapRows.hpp`, internal): the map joined to the
+  descriptor, one row per served value with its path down to the member or
+  element, type, unit, range, default, table, addresses, function codes,
+  served type and scale, access, origin and the mark of a Field past one
+  request - what Details, the Viewer and the export read.
+- The export: `modbusExportName(format)` and `exportModbusMap(scope, file,
+  format)` on the provider, writing `modbus_export` (`ModbusExport.hpp`,
+  internal) - CSV (UTF-8 with a BOM, the unit id and word order on each row)
+  or an Excel workbook of its own making (a Map sheet, then a sheet per table
+  with a bold header, frozen panes and a filter; a zip of stored XML parts).
+  `ModbusExportDialog` (`exportTo(scope)`, `save(file)`, `format`, `folder`,
+  `exported(result)`) asks for the format and the file. The Device tree's row
+  menu gains `endpointMenuExportModbus`, "Export Modbus Map of "<path>"…",
+  only when the device publishes a map; the panel holds the dialog.
+- The Viewer: a "Modbus map" codec (`ModbusMapContent`, `ModbusMapView`) - the
+  rows with the descriptor of the map's fingerprint (beside the file, the
+  connected device's, or one in a device's folder), the entries by Field ID
+  without one, another firmware's map said in the warning colour. The file
+  list names `/telemetry/modbus.bin` "Modbus map" with the table icon.
+- `schema_text::scalarText(ScalarCode)` is public.
+- The Inspector example's `TcpDemoServer::setModbusMap(bytes)` serves a
+  `modbus.bin`.
