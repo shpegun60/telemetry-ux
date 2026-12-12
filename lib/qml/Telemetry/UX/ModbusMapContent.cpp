@@ -9,6 +9,7 @@
 #include "ModbusMapRows.hpp"
 #include "SchemaText.hpp"
 #include <wire/ModbusMapWire.hpp>
+#include <QtCore/QSet>
 #include <QtCore/QLocale>
 #include <QtCore/QVariantMap>
 #include <span>
@@ -79,22 +80,48 @@ ModbusMapContent::ModbusMapContent(const QByteArray& bytes, const QByteArray& de
 		}
 		joinProblem_ = tr("The entries cannot be named: %1.").arg(map.problem);
 	} else {
-		joinProblem_ = tr("The entries are shown by their Field's ID: no descriptor %1 is at hand to name them.")
+		joinProblem_ = tr("The entries are shown by their endpoint's ID: no descriptor %1 is at hand to name them.")
 		                   .arg(fingerprintGroups_);
 	}
-	columns_ = QStringList{tr("Address"), tr("Modicon"),  tr("Table"),     tr("Function codes"), tr("Field ID"),
-	                       tr("Byte"),    tr("Served"),   tr("Scale"),     tr("Registers"),      tr("Access"),
-	                       tr("Origin")};
+	columns_ = QStringList{tr("Address"),  tr("Modicon"), tr("Table"), tr("Function codes"), tr("Endpoint ID"),
+	                       tr("Part"),     tr("Byte"),    tr("Served"), tr("Scale"),         tr("Registers"),
+	                       tr("Access"),   tr("Origin")};
+	// The calls that have a request: their numbers are written with it (MB-1d).
+	QSet<quint64> requests;
+	const auto keyOf = [](const wire::Entry& entry) {
+		return (quint64(entry.category) << 32) | quint64(entry.packedId);
+	};
+	for (std::uint32_t i = 0; i < header.entryCount; ++i)
+		if (const auto entry = wire::entryAt(input, i); entry.part == wire::Part::Request)
+			requests.insert(keyOf(entry));
+	const auto partWords = [](const wire::Entry& entry) {
+		const auto kind = entry.category == wire::Category::Command ? tr("Command") : tr("Service");
+		switch (entry.part) {
+			case wire::Part::Request:
+				return tr("%1 request").arg(kind);
+			case wire::Part::Call:
+				return tr("%1 call number").arg(kind);
+			case wire::Part::Response:
+				return tr("%1 response").arg(kind);
+			case wire::Part::Status:
+				return tr("%1 status").arg(kind);
+			default:
+				return tr("Field value");
+		}
+	};
 	for (std::uint32_t i = 0; i < header.entryCount; ++i) {
 		const auto entry = wire::entryAt(input, i);
 		modbus_rows::Row row;
 		row.table = entry.table;
 		row.registers = entry.registers;
 		row.writable = entry.writable();
+		row.category = entry.category;
+		row.part = entry.part;
+		row.withRequest = requests.contains(keyOf(entry));
 		rows_.push_back(QStringList{modbus_rows::hexAddress(entry.address), QString::number(entry.modicon()),
 		                            modbus_rows::tableWords(entry.table), modbus_rows::functionCodes(row),
 		                            QStringLiteral("0x%1").arg(entry.packedId, 8, 16, QLatin1Char('0')),
-		                            QString::number(entry.byteOffset),
+		                            partWords(entry), QString::number(entry.byteOffset),
 		                            entry.bit() ? tr("bit")
 		                                        : schema_text::scalarText(static_cast<ScalarCode>(entry.servedCode)),
 		                            QString::number(entry.scale, 'g', QLocale::FloatingPointShortest),
