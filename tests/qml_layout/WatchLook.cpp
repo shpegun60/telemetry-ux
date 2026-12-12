@@ -1145,6 +1145,14 @@ void run(const QString& output, double points, int& screens)
 		settle(80);
 		gain = rowOf(v.list, QStringLiteral("device/Config.Gain"));
 		CHECK(named(gain, "watchReadBackGlyph") && text(shown(gain, "watchValueText")) == QStringLiteral("10"));
+		// The mark stands at the Value column's left edge, in its own slot,
+		// and the reading leaves it free: it never moves with the digits.
+		{
+			auto* mark = named(gain, "watchReadBackGlyph");
+			auto* reading = shown(gain, "watchValueText");
+			CHECK(mark && mark->x() == 0 && reading &&
+			      reading->property("leftPadding").toReal() + reading->x() >= mark->width());
+		}
 		CHECK(cellOf(gain)->property("flashes").toInt() == flashed + 1);
 		CHECK(named(v.content, "watchWriteWarning") && text(shown(v.content, "watchWriteOutcome")).endsWith(QStringLiteral(" · the device reads back 10")));
 		CHECK(prop(v.panel, "writeTimeFlashes") == timeFlashed + 1);
