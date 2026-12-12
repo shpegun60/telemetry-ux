@@ -2366,6 +2366,93 @@ void paceOfPolling()
 // frame after the read in flight; three periods without one mark the rows
 // stale; a change of rows makes the watch again; off, a refusal and Stop end
 // it, and Read once never asks for one.
+// A watch the device can take: in row order, as many values as its largest
+// push holds (a value takes 8 bytes and its width), the rest polled; only
+// what changed, with a heartbeat, from a device that pushes only so, and
+// stale only after three heartbeats of silence; nothing pushed from a device
+// that offers no way.
+void pushFitsTheDevice()
+{
+	QObject owner;
+	Peer peer;
+	ux::DynamicWatchlist watch(&owner);
+	auto source = peer.source();
+	std::vector<std::vector<std::uint32_t>> watched;
+	ux::WatchlistSource::PushPlan plan{};
+	std::function<void(ux::WatchlistCompletion)> deliver;
+	ux::WatchlistSource::PushLimits limits{40, 10, 500, 60000, 3 * 16, true, true};
+	source.pushCapability = [&limits] { return std::optional<ux::WatchlistSource::PushLimits>{limits}; };
+	source.watch = [&](std::span<const std::uint32_t> ids, ux::WatchlistSource::PushPlan asked,
+	                   std::function<void(ux::WatchlistCompletion)> to) {
+		watched.emplace_back(ids.begin(), ids.end());
+		plan = asked;
+		deliver = std::move(to);
+		return true;
+	};
+	source.stopWatching = [] {};
+	source.watchProblem = [] { return QString(); };
+	watch.setSource(source);
+	qint64 now = 1'000'000'000;
+	watch.setClock([&now] { return now; });
+	auto* model = qobject_cast<ux::WatchlistModel*>(watch.model());
+	const auto mark = [&](int row) { return model->data(model->index(row, 0), ux::WatchlistModel::PushedRole).toInt(); };
+	fill(watch, 5);
+	watch.setInterval(100);
+	// Room for three values of 8 bytes in a device that names 40: three pushed.
+	CHECK(watch.begin(true));
+	CHECK(watched.size() == 1 && watched[0] == (std::vector<std::uint32_t>{1, 2, 3}));
+	CHECK(!plan.changed && plan.periodMs == 100 && plan.heartbeatMs == 0);
+	CHECK(peer.calls.back() == (std::vector<std::uint32_t>{4, 5}));
+	CHECK(mark(2) == 1 && mark(3) == 0);
+	while (peer.busy) {
+		peer.finish();
+		watch.poll();
+		events();
+	}
+	watch.stop();
+	for (int i = 0; i < 4; ++i)
+		events();
+
+	// Only what changed: the heartbeat is ten periods, at least 1 s.
+	limits = {40, 10, 500, 60000, 0, false, true};
+	CHECK(watch.begin(true));
+	CHECK(watched.size() == 2 && watched[1] == (std::vector<std::uint32_t>{1, 2, 3, 4, 5}));
+	CHECK(plan.changed && plan.heartbeatMs == 1000);
+	while (peer.busy) {
+		peer.finish();
+		watch.poll();
+		events();
+	}
+	// 400 ms of silence is not stale as it would be every period; 3.2 s is.
+	now += 400'000'000;
+	watch.tick();
+	events();
+	CHECK(!watch.pace().pushStale);
+	now += 2'800'000'000;
+	watch.tick();
+	events();
+	CHECK(watch.pace().pushStale);
+	while (peer.busy) {
+		peer.finish();
+		watch.poll();
+		events();
+	}
+	watch.stop();
+	for (int i = 0; i < 4; ++i)
+		events();
+
+	// No way to push: no watch, every row polled.
+	limits = {40, 10, 500, 60000, 0, false, false};
+	CHECK(watch.begin(true));
+	CHECK(watched.size() == 2 && peer.calls.back() == (std::vector<std::uint32_t>{1, 2, 3, 4, 5}));
+	while (peer.busy) {
+		peer.finish();
+		watch.poll();
+		events();
+	}
+	watch.stop();
+}
+
 void pushedRows()
 {
 	QObject owner;
@@ -2566,6 +2653,7 @@ int main(int argc, char** argv)
 	batchMembers();
 	paceOfPolling();
 	pushedRows();
+	pushFitsTheDevice();
 
 	numberFormats();
 	hexBounds();
