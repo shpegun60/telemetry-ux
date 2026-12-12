@@ -406,7 +406,18 @@ public:
 		BeyondWordsRole,
 		// The default as an editor takes it ("1000", an enum's code,
 		// "true"), for Reset to default; empty where none is declared.
-		DefaultTextRole
+		DefaultTextRole,
+		// DT-1: a grid row - up to eight consecutive elements of an array of
+		// scalars, its name their range ("[16…23]") - and its cells, one map
+		// per element as the element's own row would answer: name, value,
+		// editorText, canonicalText, editable, unsent, updated, beyond,
+		// beyondWords, unit, limitsHint, defaultText, editorKind,
+		// editorChoices, typeText, takes, note and path.
+		GridRole,
+		GridCellsRole,
+		// An array, or a range of one, whose rows are grid rows: open, it
+		// carries the offsets over their cells.
+		GridParentRole
 	};
 	Q_ENUM(Role)
 	// Which table a structure-only state is shown in: a Field's value (with
@@ -487,7 +498,7 @@ public:
 	// one value bare ("6") when bare; empty when there are none. texts gives
 	// them by path (texts() or shownTexts()); one it lacks is "–".
 	[[nodiscard]] QString callLine(const QHash<QString, QString>& texts, bool bare = false);
-	// The rows whose value is not yet sent.
+	// The values not yet sent, never the branches holding them.
 	[[nodiscard]] int unsentCount() const;
 	// The values not yet sent, by path, as typed (editorText): a draft's
 	// edited values, kept when the device refuses its Apply (WL-9 C4).
@@ -507,6 +518,9 @@ public:
 	// The row at a dotted path (see PathRole), fetching the batches of members
 	// it lies in; invalid when the path no longer exists.
 	Q_INVOKABLE QModelIndex indexOfPath(const QString& path);
+	// A grid row (DT-1): its elements are its cells, never rows of their own
+	// in a table.
+	Q_INVOKABLE bool isGrid(const QModelIndex& index) const;
 	// The rows are a section's own (a request's or a response's), whose root is
 	// the section's heading and not a row; false for a Field's value.
 	Q_INVOKABLE bool sectioned() const;
@@ -557,6 +571,8 @@ Q_SIGNALS:
 private:
 	struct Impl;
 	std::unique_ptr<Impl> impl_;
+	// Every grid row says its cells changed (DT-1): after its elements' rows did.
+	void announceGrids();
 	void resetSource(const Inspector* inspector, const Workbench* workbench, bool response = false,
 	                 const WorkbenchView* view = nullptr,
 	                 const telemetry::integration::inspector::SnapshotStore* snapshot = nullptr,

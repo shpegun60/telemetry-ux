@@ -123,11 +123,12 @@ static void dynamicPresentation()
 	CHECK(scalar(second.values(), "serial") == "18446744073709551615");
 	const auto samples = member(first.values(), "samples");
 	first.values()->fetchMore(samples);
-	// A long array shows ranges of 128, each fetched when opened.
-	CHECK(first.values()->rowCount(samples) == 3);
-	const auto range = first.values()->index(1, 0, samples);
+	// A long array of scalars shows grid rows of eight (DT-1), each holding
+	// its elements: 300 samples, 38 rows, samples[128] first in row 16.
+	CHECK(first.values()->rowCount(samples) == 38);
+	const auto range = first.values()->index(16, 0, samples);
 	first.values()->fetchMore(range);
-	CHECK(first.values()->rowCount(range) == 128);
+	CHECK(first.values()->rowCount(range) == 8);
 	CHECK(first.values()->data(first.values()->index(0, 0, range), ValueModel::ValueRole) == "0 V");
 	first.setAllowMutations(true);
 	CHECK(first.beginEdit());

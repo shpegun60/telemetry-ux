@@ -76,6 +76,13 @@ QModelIndex named(ui::ValueModel& model, const QModelIndex& parent, const QStrin
 		if (model.data(index, ui::ValueModel::NameRole).toString() == name)
 			return index;
 	}
+	// An element of an array of scalars lies under its grid row (DT-1).
+	for (int row = 0; row < model.rowCount(parent); ++row) {
+		const auto index = model.index(row, 0, parent);
+		if (model.data(index, ui::ValueModel::GridRole).toBool())
+			if (const auto found = named(model, index, name); found.isValid())
+				return found;
+	}
 	return {};
 }
 
@@ -194,18 +201,21 @@ void realSocketReads()
 	peer.setReplyFragmentBytes(127);
 	client.read(131072);
 	const auto array = client.values.index(0, 0);
-	// A long array shows ranges of 128, each fetched when opened.
+	// A long array of scalars shows ranges of 1024, each fetched when opened,
+	// each of grid rows of eight that come with their elements (DT-1).
 	CHECK(client.values.data(array, ui::ValueModel::ItemCountRole).toUInt() == 16384);
-	CHECK(client.values.data(array, ui::ValueModel::ChildCountRole).toUInt() == 128);
+	CHECK(client.values.data(array, ui::ValueModel::ChildCountRole).toUInt() == 16);
 	CHECK(client.values.rowCount(array) == 0);
 	client.values.fetchMore(array);
-	CHECK(client.values.rowCount(array) == 128);
+	CHECK(client.values.rowCount(array) == 16);
 	for (int page = 0; page < 3; ++page) {
 		const auto range = client.values.index(page, 0, array);
 		client.values.fetchMore(range);
 		CHECK(client.values.rowCount(range) == 128);
-		CHECK(client.values.data(client.values.index(127, 0, range), ui::ValueModel::ValueRole).toString() ==
-		      QString::number(page * 128 + 127));
+		const auto grid = client.values.index(127, 0, range);
+		CHECK(client.values.data(grid, ui::ValueModel::GridRole).toBool() && client.values.rowCount(grid) == 8);
+		CHECK(client.values.data(client.values.index(7, 0, grid), ui::ValueModel::ValueRole).toString() ==
+		      QString::number(page * 1024 + 1023));
 	}
 	client.read(131073);
 	CHECK(client.values.rowCount() == 1 && !client.values.hasChildren(client.values.index(0, 0)));
@@ -966,17 +976,16 @@ void serviceSocketOutcomes()
 			CHECK(responseValue(QStringLiteral("Offset")) ==
 			      QStringLiteral("-9223372036854775808"));
 			const auto samples = named(responses, responses.index(0, 0), QStringLiteral("Samples"));
-			// 300 values as ranges of 128, each fetched when opened.
+			// 300 values as 38 grid rows of eight, fetched when opened (DT-1).
 			CHECK(samples.isValid() &&
 			      responses.data(samples, ui::ValueModel::ItemCountRole).toUInt() == 300 &&
-			      responses.data(samples, ui::ValueModel::ChildCountRole).toUInt() == 3);
+			      responses.data(samples, ui::ValueModel::ChildCountRole).toUInt() == 38);
 			CHECK(responses.rowCount(samples) == 0 && responses.canFetchMore(samples));
 			responses.fetchMore(samples);
-			CHECK(responses.rowCount(samples) == 3);
-			const auto firstRange = responses.index(0, 0, samples);
-			responses.fetchMore(firstRange);
-			CHECK(responses.rowCount(firstRange) == 128);
-			CHECK(responses.data(responses.index(0, 0, firstRange), ui::ValueModel::ValueRole)
+			CHECK(responses.rowCount(samples) == 38);
+			const auto firstGrid = responses.index(0, 0, samples);
+			CHECK(responses.rowCount(firstGrid) == 8);
+			CHECK(responses.data(responses.index(0, 0, firstGrid), ui::ValueModel::ValueRole)
 			          .toString() == QStringLiteral("254"));
 			const QPersistentModelIndex oldResponse{responses.index(0, 0)};
 			// Editing the next request cannot alter the owned previous response.
@@ -1001,12 +1010,11 @@ void serviceSocketOutcomes()
 			    named(responses, responses.index(0, 0), QStringLiteral("Samples"));
 			if (responses.canFetchMore(retained))
 				responses.fetchMore(retained);
-			CHECK(responses.rowCount(retained) == 3 && !responses.canFetchMore(retained));
-			const auto lastRange = responses.index(2, 0, retained);
-			if (responses.canFetchMore(lastRange))
-				responses.fetchMore(lastRange);
-			CHECK(responses.rowCount(lastRange) == 44 && !responses.canFetchMore(lastRange));
-			CHECK(responses.data(responses.index(43, 0, lastRange), ui::ValueModel::ValueRole)
+			// 300 values as 38 grid rows (DT-1); the last holds the last four.
+			CHECK(responses.rowCount(retained) == 38 && !responses.canFetchMore(retained));
+			const auto lastGrid = responses.index(37, 0, retained);
+			CHECK(responses.rowCount(lastGrid) == 4 && !responses.canFetchMore(lastGrid));
+			CHECK(responses.data(responses.index(3, 0, lastGrid), ui::ValueModel::ValueRole)
 			          .toString() == QStringLiteral("553"));
 		}
 		client.controller.disconnectDevice();

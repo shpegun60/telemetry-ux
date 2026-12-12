@@ -408,7 +408,9 @@ jobs:
   qml-configurator:
     name: Installed Dynamic QML Configurator (Linux)
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    # 28-31 minutes on main in December 2026; 35 left no room and cut a
+    # passing run off in its last step.
+    timeout-minutes: 50
     env:
       SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '081a7f6e9a8e9c4be9af4397b5a234cda2d9046d' }}
       PYTHONDONTWRITEBYTECODE: "1"

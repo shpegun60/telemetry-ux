@@ -235,7 +235,11 @@ int main(int argc, char** argv)
 	args.fetchMore(requestMatrix);
 	const auto requestRow = args.index(1, 0, requestMatrix);
 	args.fetchMore(requestRow);
-	CHECK(controller.setScalarText(args.index(1, 0, requestRow), QStringLiteral("-17")));
+	// A row of the matrix is an array of scalars: its elements lie under its
+	// one grid row (DT-1).
+	const auto requestGrid = args.index(0, 0, requestRow);
+	CHECK(args.data(requestGrid, ui::ValueModel::GridRole).toBool());
+	CHECK(controller.setScalarText(args.index(1, 0, requestGrid), QStringLiteral("-17")));
 	CHECK(response.data(oldCounter, ui::ValueModel::ValueRole).toString() == QStringLiteral("0"));
 
 	QQmlApplicationEngine engine;
@@ -287,24 +291,25 @@ int main(int argc, char** argv)
 	CHECK(response.rowCount(matrix) == 2);
 	const auto matrixRow = response.index(1, 0, matrix);
 	response.fetchMore(matrixRow);
-	CHECK(response.rowCount(matrixRow) == 2 &&
-	      response.data(response.index(1, 0, matrixRow), ui::ValueModel::ValueRole).toString() ==
+	CHECK(response.rowCount(matrixRow) == 1);
+	const auto matrixGrid = response.index(0, 0, matrixRow);
+	CHECK(response.rowCount(matrixGrid) == 2 &&
+	      response.data(response.index(1, 0, matrixGrid), ui::ValueModel::ValueRole).toString() ==
 	          QStringLiteral("-17"));
-	CHECK(!response.data(response.index(1, 0, matrixRow), ui::ValueModel::EditableRole).toBool());
+	CHECK(!response.data(response.index(1, 0, matrixGrid), ui::ValueModel::EditableRole).toBool());
 	CHECK(args.data(member(args, QStringLiteral("Gain")), ui::ValueModel::EditorTextRole)
 	          .toString() == QStringLiteral("25"));
 	const auto samples = member(response, QStringLiteral("Samples"));
-	// 300 values as ranges of 128, each fetched when opened.
+	// 300 values as 38 grid rows of eight, fetched when opened (DT-1).
 	CHECK(samples.isValid() &&
 	      response.data(samples, ui::ValueModel::ItemCountRole).toInt() == 300 &&
-	      response.data(samples, ui::ValueModel::ChildCountRole).toInt() == 3 &&
+	      response.data(samples, ui::ValueModel::ChildCountRole).toInt() == 38 &&
 	      response.rowCount(samples) == 0);
 	response.fetchMore(samples);
-	CHECK(response.rowCount(samples) == 3 && !response.canFetchMore(samples));
-	const auto lastRange = response.index(2, 0, samples);
-	response.fetchMore(lastRange);
-	CHECK(response.rowCount(lastRange) == 44 && !response.canFetchMore(lastRange));
-	CHECK(response.data(response.index(43, 0, lastRange), ui::ValueModel::ValueRole).toString() ==
+	CHECK(response.rowCount(samples) == 38 && !response.canFetchMore(samples));
+	const auto lastGrid = response.index(37, 0, samples);
+	CHECK(response.rowCount(lastGrid) == 4 && !response.canFetchMore(lastGrid));
+	CHECK(response.data(response.index(3, 0, lastGrid), ui::ValueModel::ValueRole).toString() ==
 	      QStringLiteral("553"));
 	const QPersistentModelIndex copied = member(response, QStringLiteral("Counter"));
 	const auto screenshot = app.arguments().indexOf(QStringLiteral("--screenshot"));
