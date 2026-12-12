@@ -115,6 +115,11 @@ Value number(const rt::DynamicValueView& view, ScalarCode code, bool underlying)
 }
 } // namespace
 
+QString scalarText(ScalarCode code)
+{
+	return scalarName(code);
+}
+
 QString text(std::string_view view)
 {
 	return QString::fromUtf8(view.data(), static_cast<qsizetype>(view.size()));

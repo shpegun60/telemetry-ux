@@ -9,7 +9,7 @@ qt_add_qml_module(telemetry_ux_configurator STATIC NO_PLUGIN NO_CACHEGEN
     QML_FILES Configurator.qml FieldEditor.qml CommandPanel.qml ServicePanel.qml
               EndpointPanel.qml EndpointTreePanel.qml EndpointTreeRow.qml WatchlistPanel.qml PathAddRow.qml PathAddRowCandidate.qml PlotAddChip.qml WatchAddRow.qml BatchAddRow.qml BatchPanel.qml TrendPanel.qml TracePlot.qml PlainToolTip.qml
               Theme.qml Type.qml ProgressLine.qml LinkButton.qml DeviceFileRow.qml DeviceFileAccessLetter.qml DeviceFilesPanel.qml FileViewer.qml
-              HexPane.qml InspectorTable.qml DeviceFileMenu.qml DeviceTransfersPanel.qml RowCheckBox.qml Chevron.qml TreeChevron.qml FoldTitle.qml DeviceFileProperties.qml ValueProperties.qml DescriptorView.qml DescriptorRow.qml
+              HexPane.qml InspectorTable.qml DeviceFileMenu.qml DeviceTransfersPanel.qml RowCheckBox.qml Chevron.qml TreeChevron.qml FoldTitle.qml DeviceFileProperties.qml ValueProperties.qml ModbusExportDialog.qml ModbusMapView.qml DescriptorView.qml DescriptorRow.qml
               ValuesView.qml ValuesRow.qml FindBar.qml TextPane.qml TablePane.qml CapabilityView.qml
               JsonView.qml UnsavedChangesDialog.qml IconToolButton.qml FileEditTools.qml ValueCell.qml FoldMemory.qml
               UndoNotice.qml UndoButtons.qml KindIcon.qml ErrorGlyph.qml PathLabel.qml KindsMenuItem.qml
@@ -50,7 +50,7 @@ install(TARGETS telemetry_ux_configurator ${_telemetry_ux_qml_objects}
 install(FILES Configurator.qml FieldEditor.qml CommandPanel.qml ServicePanel.qml
     EndpointPanel.qml EndpointTreePanel.qml EndpointTreeRow.qml WatchlistPanel.qml PathAddRow.qml WatchAddRow.qml BatchAddRow.qml BatchPanel.qml TrendPanel.qml TracePlot.qml PlainToolTip.qml
     Theme.qml Type.qml ProgressLine.qml LinkButton.qml DeviceFileRow.qml DeviceFileAccessLetter.qml DeviceFilesPanel.qml FileViewer.qml
-    HexPane.qml InspectorTable.qml DeviceFileMenu.qml DeviceTransfersPanel.qml RowCheckBox.qml Chevron.qml TreeChevron.qml FoldTitle.qml DeviceFileProperties.qml ValueProperties.qml DescriptorView.qml DescriptorRow.qml
+    HexPane.qml InspectorTable.qml DeviceFileMenu.qml DeviceTransfersPanel.qml RowCheckBox.qml Chevron.qml TreeChevron.qml FoldTitle.qml DeviceFileProperties.qml ValueProperties.qml ModbusExportDialog.qml ModbusMapView.qml DescriptorView.qml DescriptorRow.qml
     ValuesView.qml ValuesRow.qml FindBar.qml TextPane.qml TablePane.qml CapabilityView.qml
     JsonView.qml UnsavedChangesDialog.qml IconToolButton.qml FileEditTools.qml ValueCell.qml FoldMemory.qml
     UndoNotice.qml UndoButtons.qml KindIcon.qml ErrorGlyph.qml PathLabel.qml KindsMenuItem.qml
@@ -66,8 +66,8 @@ install(FILES PresentationOverlay.hpp TrendHistory.hpp FileContent.hpp FileTextM
 # Runtime providers are a separate optional export. A pure Qt consumer of the
 # view must not start discovering the native SDK or transport components.
 if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
-    if(NOT TARGET Telemetry::workbench)
-        find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS workbench)
+    if(NOT TARGET Telemetry::workbench OR NOT TARGET Telemetry::modbus_wire)
+        find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS workbench modbus_wire)
     endif()
     add_library(telemetry_ux_dynamic_configurator STATIC
         DynamicModels.cpp DynamicModels.hpp DynamicConfiguratorProvider.cpp
@@ -76,7 +76,8 @@ if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
         DynamicBatch.cpp DynamicBatch.hpp EndpointPaths.cpp EndpointPaths.hpp EndpointPreviews.cpp EndpointPreviews.hpp
         SchemaText.cpp SchemaText.hpp ScalarEditorMetadata.hpp ValueLimitsWords.hpp WatchLeaves.cpp WatchLeaves.hpp
         WatchFormat.cpp WatchFormat.hpp ReadPortions.cpp ReadPortions.hpp RequestArguments.cpp RequestArguments.hpp
-        StatusWords.cpp StatusWords.hpp)
+        StatusWords.cpp StatusWords.hpp ModbusMapRows.cpp ModbusMapRows.hpp ModbusExport.cpp ModbusExport.hpp
+        ModbusMapFile.cpp ModbusMapFile.hpp)
     add_library(TelemetryUX::dynamic_configurator ALIAS telemetry_ux_dynamic_configurator)
     set_target_properties(telemetry_ux_dynamic_configurator PROPERTIES
         EXPORT_NAME dynamic_configurator AUTOMOC ON)
@@ -84,8 +85,9 @@ if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
     target_include_directories(telemetry_ux_dynamic_configurator PUBLIC
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../..>"
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+    # modbus_wire: the TMB1 parser the Modbus map's rows are read with (MB-1c).
     target_link_libraries(telemetry_ux_dynamic_configurator PUBLIC
-        TelemetryUX::configurator Telemetry::workbench)
+        TelemetryUX::configurator Telemetry::workbench Telemetry::modbus_wire)
     install(TARGETS telemetry_ux_dynamic_configurator EXPORT TelemetryUXDynamicTargets
         ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
@@ -94,7 +96,7 @@ if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
         DESTINATION "${_telemetry_ux_package_dir}")
     install(FILES DynamicModels.hpp DynamicConfiguratorProvider.hpp DynamicConfiguratorBinding.hpp ScalarEditor.hpp
         WatchlistModel.hpp DynamicWatchlist.hpp DynamicBatch.hpp EndpointPreviews.hpp WatchLeaves.hpp WatchFormat.hpp
-        ReadPortions.hpp RequestArguments.hpp StatusWords.hpp
+        ReadPortions.hpp RequestArguments.hpp StatusWords.hpp ModbusMapFile.hpp
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")
 endif()
 
@@ -107,6 +109,7 @@ if(TELEMETRY_UX_BUILD_QT_CONNECTION)
         DescriptorContent.cpp DescriptorContent.hpp TelemetryCodecs.cpp TelemetryCodecs.hpp
         ValuesContent.cpp ValuesContent.hpp
         DeviceFileLive.cpp DeviceFileLive.hpp CapabilityContent.cpp CapabilityContent.hpp
+        ModbusMapContent.cpp ModbusMapContent.hpp
         SessionProblems.cpp SessionProblems.hpp FileStatusWords.cpp FileStatusWords.hpp)
     add_library(TelemetryUX::qt_connection ALIAS telemetry_ux_qt_connection)
     set_target_properties(telemetry_ux_qt_connection PROPERTIES EXPORT_NAME qt_connection AUTOMOC ON)
@@ -128,6 +131,6 @@ if(TELEMETRY_UX_BUILD_QT_CONNECTION)
     install(EXPORT TelemetryUXConnectionTargets NAMESPACE TelemetryUX::
         DESTINATION "${_telemetry_ux_package_dir}")
     install(FILES QtConnectionBinding.hpp DeviceFilesModel.hpp DeviceFileTransfers.hpp DescriptorContent.hpp
-        TelemetryCodecs.hpp ValuesContent.hpp DeviceFileLive.hpp CapabilityContent.hpp SessionProblems.hpp FileStatusWords.hpp
+        TelemetryCodecs.hpp ValuesContent.hpp DeviceFileLive.hpp CapabilityContent.hpp ModbusMapContent.hpp SessionProblems.hpp FileStatusWords.hpp
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")
 endif()

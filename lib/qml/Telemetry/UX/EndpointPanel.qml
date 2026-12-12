@@ -174,6 +174,16 @@ Pane {
             parts.push(idWords)
         return infoPrefix + parts.join(" · ")
     }
+    // The Modbus line under line 2 (MB-1c): where the device serves this Field
+    // in the Modbus map it publishes - "Holding 0x3000 · 43001 · FC 03/06/16 ·
+    // i16 × 0.1 V · range 0 to 500 V"; a struct by its first and last address.
+    // Empty when the device publishes no map, or none for this Field, and on a
+    // provider without one (the Batch's item).
+    readonly property string modbusLine: {
+        void provider.modbusMapState
+        return selectedCategory === 1 && hasSelection && typeof provider.modbusLine === "function"
+            ? provider.modbusLine(provider.selection) : ""
+    }
     // The status line: {text, failed, tip}, the state said once. A provider
     // that says it (detailsStatus) is taken at its word; otherwise it is made
     // here.
@@ -1523,6 +1533,41 @@ Pane {
                             delay: 700
                             visible: infoHover.hovered && (selectionInfoLabel.truncated || panel.idNote.length > 0)
                             text: panel.idNote.length > 0 ? panel.selectionLine + "\n" + panel.idNote : panel.selectionLine
+                        }
+                    }
+                    // The Modbus line: one line like line 2, the whole of it in the
+                    // tooltip; right-click copies it for a SCADA's configuration.
+                    Label {
+                        id: modbusLineLabel
+                        objectName: "endpointModbusLine"
+                        visible: panel.modbusLine.length > 0
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        font.pointSize: Type.caption
+                        color: Theme.textMuted
+                        text: qsTr("Modbus %1").arg(panel.modbusLine)
+                        Accessible.name: text
+                        Accessible.description: qsTr("Where a Modbus master reads this Field. Right-click to copy.")
+                        HoverHandler { id: modbusHover }
+                        PlainToolTip {
+                            delay: 700
+                            visible: modbusHover.hovered
+                            text: modbusLineLabel.text + "\n" + qsTr("Right-click to copy.")
+                        }
+                        TapHandler {
+                            acceptedButtons: Qt.RightButton
+                            onTapped: modbusMenu.popup()
+                        }
+                        Menu {
+                            id: modbusMenu
+                            objectName: "endpointModbusMenu"
+                            MenuItem {
+                                objectName: "endpointModbusCopy"
+                                text: qsTr("Copy Modbus Line")
+                                onTriggered: Clipboard.setText(panel.modbusLine)
+                            }
                         }
                     }
                 }

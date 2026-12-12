@@ -11,6 +11,7 @@
 #include "DeviceFilesModel.hpp"
 #include "FileContent.hpp"
 #include "JsonContent.hpp"
+#include "ModbusMapContent.hpp"
 #include "ValuesContent.hpp"
 #include <integration/qt/ConnectionSession.hpp>
 #include <integration/qt/ConnectionStorage.hpp>
@@ -160,6 +161,39 @@ void installTelemetryCodecs(OpenFiles& files)
 		    return content;
 	    },
 	    QUrl(QStringLiteral("qrc:/qt/qml/Telemetry/UX/CapabilityView.qml"))});
+
+	// The device's Modbus map (MB-1c): its entries joined to the descriptor it
+	// was made for - one downloaded beside it first, then the connected
+	// device's or one in a device's folder - or shown by their Field's ID.
+	files.addCodec(FileCodec{
+	    QStringLiteral("Modbus map"),
+	    [](const FileIdentity& identity) {
+		    if (ModbusMapContent::signature(identity.head))
+			    return FileMatch::Signature;
+		    return ModbusMapContent::names(identity.devicePath) ? FileMatch::Path : FileMatch::No;
+	    },
+	    [](const QByteArray& bytes, const FileCodecContext& context, QString& error) -> std::unique_ptr<QObject> {
+		    quint64 fingerprint = 0;
+		    QByteArray descriptor;
+		    if (ModbusMapContent::fingerprintOf(bytes, fingerprint)) {
+			    if (!context.localFile.isEmpty()) {
+				    const QFileInfo local(context.localFile);
+				    descriptor =
+				        descriptorBeside(local.dir().filePath(QStringLiteral("descriptor.bin")), fingerprint).bytes;
+			    }
+			    if (descriptor.isEmpty() && context.descriptor)
+				    descriptor = context.descriptor(fingerprint);
+		    }
+		    quint64 connected = 0;
+		    const bool hasConnected = context.connectedFingerprint && context.connectedFingerprint(connected);
+		    auto content = std::make_unique<ModbusMapContent>(bytes, descriptor, hasConnected, connected);
+		    if (!content->valid()) {
+			    error = content->error();
+			    return nullptr;
+		    }
+		    return content;
+	    },
+	    QUrl(QStringLiteral("qrc:/qt/qml/Telemetry/UX/ModbusMapView.qml"))});
 
 	// JSON is no Telemetry format, but a device's files are often JSON.
 	installJsonCodec(files);

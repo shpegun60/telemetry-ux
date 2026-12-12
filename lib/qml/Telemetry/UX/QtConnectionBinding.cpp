@@ -944,6 +944,25 @@ DynamicConfiguratorProvider* QtConnectionBinding::createProvider(QObject* parent
 	}
 	provider->setWatchSource(watchSource(session_));
 	provider->setBatchSource(batchSource(session_));
+	// The device's Modbus map, as the session reads it (MB-1c): published
+	// now and on every change, never read here.
+	if (session_) {
+		const QPointer<integration::qt::ConnectionSession> session(session_);
+		const QPointer<DynamicConfiguratorProvider> fed(provider);
+		const auto publish = [session, fed] {
+			if (!session || !fed)
+				return;
+			using State = integration::qt::ConnectionSession::ModbusMapState;
+			const auto state = session->modbusMapState();
+			const auto words = state == State::Known        ? QStringLiteral("known")
+			                   : state == State::Reading    ? QStringLiteral("reading")
+			                   : state == State::Unreadable ? QStringLiteral("unreadable")
+			                                                : QStringLiteral("absent");
+			fed->setModbusMap(words, session->modbusMap(), session->modbusMapProblem());
+		};
+		publish();
+		QObject::connect(session_, &integration::qt::ConnectionSession::modbusMapChanged, provider, publish);
+	}
 	providers_.removeIf([](const auto& value) {
 		return value.isNull();
 	});

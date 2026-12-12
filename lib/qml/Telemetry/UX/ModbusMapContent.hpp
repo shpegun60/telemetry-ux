@@ -1,0 +1,80 @@
+/*
+ * @file ModbusMapContent.hpp
+ * @brief A device's Modbus map (modbus.bin, TMB1) read for the viewer: its header in words and one row per served value.
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ *
+ * The Modbus map codec of the Device files viewer (MB-1c). The SDK's parser
+ * (wire/ModbusMapWire.hpp) checks the bytes; with the descriptor it was made
+ * for - the connected device's, or one downloaded beside it - each entry is
+ * joined to its value's path, type, unit and range (modbus_rows), the rows the
+ * export writes. Without one the entries still show, by their Field's ID and
+ * byte offset. The file's header and entries are its regions for the hex
+ * view. Nothing here talks to a device.
+ */
+#ifndef TELEMETRY_UX_MODBUS_MAP_CONTENT_HPP
+#define TELEMETRY_UX_MODBUS_MAP_CONTENT_HPP
+#pragma once
+
+#include <QtCore/QByteArray>
+#include <QtCore/QObject>
+#include <QtCore/QString>
+#include <QtCore/QStringList>
+#include <QtCore/QVariantList>
+
+namespace telemetry::ux {
+class ModbusMapContent final : public QObject {
+	Q_OBJECT
+	Q_PROPERTY(bool valid READ valid CONSTANT)
+	Q_PROPERTY(QString error READ error CONSTANT)
+	// "31 values · unit any · port 502 · high word first".
+	Q_PROPERTY(QString summary READ summary CONSTANT)
+	// Whether the rows carry paths: a descriptor of the map's fingerprint was found.
+	Q_PROPERTY(bool joined READ joined CONSTANT)
+	// Why the rows carry no paths, one sentence; empty when joined.
+	Q_PROPERTY(QString joinProblem READ joinProblem CONSTANT)
+	// The descriptor it was made for, in groups of four, and whether that is
+	// the connected device's: "connected", "other", or "" when none is.
+	Q_PROPERTY(QString fingerprintGroups READ fingerprintGroups CONSTANT)
+	Q_PROPERTY(QString binding READ binding CONSTANT)
+	// The column titles, and one list of cells per row in their order.
+	Q_PROPERTY(QStringList columns READ columns CONSTANT)
+	Q_PROPERTY(QVariantList rows READ rows CONSTANT)
+	// The header and every entry, for the hex view.
+	Q_PROPERTY(QVariantList regions READ regions CONSTANT)
+public:
+	// Reads bytes as a TMB1 map; descriptor is the one it was made for when
+	// found (may be empty); connected is the connected device's descriptor
+	// fingerprint, when hasConnected.
+	ModbusMapContent(const QByteArray& bytes, const QByteArray& descriptor, bool hasConnected, quint64 connected,
+	                 QObject* parent = nullptr);
+
+	bool valid() const noexcept { return valid_; }
+	QString error() const { return error_; }
+	QString summary() const { return summary_; }
+	bool joined() const noexcept { return joined_; }
+	QString joinProblem() const { return joinProblem_; }
+	QString fingerprintGroups() const { return fingerprintGroups_; }
+	QString binding() const { return binding_; }
+	QStringList columns() const { return columns_; }
+	QVariantList rows() const { return rows_; }
+	QVariantList regions() const { return regions_; }
+	// The rows as tab-separated lines under their titles, for Copy.
+	Q_INVOKABLE QString text() const;
+
+	// Whether a device path names the map: the protocol's own file.
+	static bool names(const QString& devicePath);
+	// Whether the bytes begin as one: TMB1.
+	static bool signature(const QByteArray& head);
+	// The fingerprint in a map's header, for finding its descriptor; false
+	// when the bytes are too short or not a map.
+	static bool fingerprintOf(const QByteArray& bytes, quint64& fingerprint);
+
+private:
+	bool valid_ = false, joined_ = false;
+	QString error_, summary_, joinProblem_, fingerprintGroups_, binding_;
+	QStringList columns_;
+	QVariantList rows_, regions_;
+};
+} // namespace telemetry::ux
+#endif

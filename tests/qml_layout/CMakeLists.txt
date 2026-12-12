@@ -124,14 +124,17 @@ target_link_libraries(telemetry_qml_device_tree_named PRIVATE TelemetryUX::qt_co
 # through the real provider of a TCP connection to the demo peer serving a
 # group tree.
 find_package(Qt6 6.12 REQUIRED COMPONENTS Network)
-find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS tcp_server)
+# modbus_server: the fixture's own Modbus map, served as modbus.bin (MB-1c).
+find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS tcp_server modbus_server)
 qt_add_executable(telemetry_qml_path_completion PathCompletion.cpp
     ../../examples/inspector/DemoPeer.cpp ../../examples/inspector/TcpDemoServer.cpp)
 target_compile_features(telemetry_qml_path_completion PRIVATE cxx_std_20)
 target_compile_definitions(telemetry_qml_path_completion PRIVATE QT_NO_KEYWORDS QT_NO_FOREACH)
-target_include_directories(telemetry_qml_path_completion PRIVATE ../../examples/inspector)
+# lib/qml: the export's internal header (ModbusExport.hpp), never installed,
+# for reading back the workbook it writes.
+target_include_directories(telemetry_qml_path_completion PRIVATE ../../examples/inspector ../../lib/qml)
 target_link_libraries(telemetry_qml_path_completion PRIVATE TelemetryUX::qt_connection Telemetry::tcp_server
-    Qt6::Network Qt6::Quick Qt6::QuickControls2 Qt6::Test)
+    Telemetry::modbus_server Qt6::Network Qt6::Quick Qt6::QuickControls2 Qt6::Test)
 # The Log's lines (LG-1): a Command, a refused write, a Service, a grouped
 # warning and its resolution, over a real LogModel and ProblemsModel.
 qt_add_executable(telemetry_qml_log_lines LogLines.cpp)

@@ -22,6 +22,8 @@
 
 namespace telemetry::ux::schema_text {
 QString text(std::string_view view);
+// A scalar as typeText writes it: "u16", "i32", "f32", "bool".
+QString scalarText(ScalarCode code);
 // The type in words, short enough for one column: "f32", "u8[16]"; a named
 // enum or struct by its name (descriptor v3.1), "adc::Config",
 // "adc::Config[4]"; an unnamed one by its kind and size, "struct (3)",

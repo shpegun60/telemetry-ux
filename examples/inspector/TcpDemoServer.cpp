@@ -78,14 +78,16 @@ struct TcpDemoServer::Impl {
 
 	struct Connection {
 		DemoPeer peer;
-		File decoy, descriptor;
+		File decoy, descriptor, modbus;
 		std::string path;
 		resource::FileSystem<2> files;
+		resource::FileSystem<3> modbusFiles;
 		quint64 fingerprint = 0;
 		std::uint32_t session = 0;
 		SessionFile sessionFile{this};
 		BatchFile batchFile{this};
 		resource::FileSystem<4> batchFiles;
+		resource::FileSystem<5> batchModbusFiles;
 		std::array<std::byte, 65568> rx{}, tx{};
 		std::unique_ptr<tcp::Server> server;
 		QByteArray pending, requestPrefix, reply;
@@ -94,19 +96,31 @@ struct TcpDemoServer::Impl {
 		bool closeAfterReply = false;
 
 		Connection(QByteArray bytes, const QString& name, qsizetype chunk, bool writable,
-		           bool rejectWrites, quint64 batchFingerprint = 0)
+		           bool rejectWrites, quint64 batchFingerprint = 0, QByteArray modbusBytes = {})
 		    : peer(writable), decoy{QByteArrayLiteral("Telemetry demo version 1"), 256},
-		      descriptor{std::move(bytes), chunk}, path(name.toUtf8().toStdString()),
+		      descriptor{std::move(bytes), chunk}, modbus{std::move(modbusBytes), 256},
+		      path(name.toUtf8().toStdString()),
 		      files(resource::filesystem(resource::file("/device/version.bin", decoy),
 		                                 resource::file(std::string_view{path}, descriptor))),
+		      modbusFiles(resource::filesystem(resource::file("/device/version.bin", decoy),
+		                                       resource::file(std::string_view{path}, descriptor),
+		                                       resource::file("/telemetry/modbus.bin", modbus))),
 		      fingerprint(batchFingerprint),
 		      batchFiles(resource::filesystem(resource::file("/device/version.bin", decoy),
 		                                      resource::file(std::string_view{path}, descriptor),
 		                                      resource::file("/telemetry/session.bin", sessionFile),
-		                                      resource::file("/telemetry/batch.bin", batchFile)))
+		                                      resource::file("/telemetry/batch.bin", batchFile))),
+		      batchModbusFiles(resource::filesystem(resource::file("/device/version.bin", decoy),
+		                                            resource::file(std::string_view{path}, descriptor),
+		                                            resource::file("/telemetry/session.bin", sessionFile),
+		                                            resource::file("/telemetry/batch.bin", batchFile),
+		                                            resource::file("/telemetry/modbus.bin", modbus)))
 		{
 			peer.setRejectWrites(rejectWrites);
-			server = peer.makeTcpServer(fingerprint ? batchFiles.view() : files.view(), rx, tx);
+			const bool map = !modbus.bytes.isEmpty();
+			server = peer.makeTcpServer(fingerprint ? (map ? batchModbusFiles.view() : batchFiles.view())
+			                                        : (map ? modbusFiles.view() : files.view()),
+			                            rx, tx);
 		}
 	};
 
@@ -115,7 +129,7 @@ struct TcpDemoServer::Impl {
 	QPointer<QTcpSocket> socket;
 	QTimer writer;
 	std::unique_ptr<Connection> connection;
-	QByteArray descriptorOverride, previousEncodedReply;
+	QByteArray descriptorOverride, previousEncodedReply, modbusMap;
 	quint64 batchFingerprint = 0;
 #ifdef TELEMETRY_TEST_BULK_WRITABLE
 	QByteArray lastWritePayload;
@@ -181,8 +195,8 @@ struct TcpDemoServer::Impl {
 			++generation;
 			++totalConnections;
 			socket = candidate;
-			connection = std::make_unique<Connection>(descriptorBytes(), descriptorPath,
-			                                          descriptorChunk, writableDemo, rejectWrites, batchFingerprint);
+			connection = std::make_unique<Connection>(descriptorBytes(), descriptorPath, descriptorChunk,
+			                                          writableDemo, rejectWrites, batchFingerprint, modbusMap);
 			const auto admitted = generation;
 			QObject::connect(candidate, &QTcpSocket::readyRead, owner, [this, admitted] {
 				if (generation == admitted)
@@ -498,6 +512,12 @@ void TcpDemoServer::setBatchFingerprint(quint64 fingerprint)
 {
 	impl_->retire();
 	impl_->batchFingerprint = fingerprint;
+}
+
+void TcpDemoServer::setModbusMap(QByteArray bytes)
+{
+	impl_->retire();
+	impl_->modbusMap = std::move(bytes);
 }
 
 void TcpDemoServer::setWritableDemo(bool writable)

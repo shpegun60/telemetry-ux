@@ -2,7 +2,8 @@
 // what its device declares - the path with Copy, the type and access, the
 // unit, the range, the step, the default, and a reading past the range in the
 // warning colour after its glyph (VL-3g, the designer's spec of 12 December
-// 2026). Rows the device does not declare are left out. Non-modal, no actions;
+// 2026), and where a Modbus master reads it when the device publishes a map
+// (MB-1c). Rows the device does not declare are left out. Non-modal, no actions;
 // Esc closes it and the keyboard goes back to the row. MIT.
 import QtQuick
 import QtQuick.Controls
@@ -15,10 +16,10 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    // {path, typeText, accessWords, unit, range, step, defaultWords, beyondWords}
+    // {path, typeText, accessWords, unit, range, step, defaultWords, modbus, beyondWords}
     property var value: ({})
     readonly property string words: [value.path || "", value.typeText || "", value.unit || "", value.range || "",
-                                     value.step || "", value.defaultWords || "", value.beyondWords || ""]
+                                     value.step || "", value.defaultWords || "", value.modbus || "", value.beyondWords || ""]
         .filter(function(part) { return part.length > 0 }).join("\n")
 
     signal closedBack()
@@ -98,6 +99,14 @@ Popup {
         Fact { objectName: "valuePropertiesStep"; visible: text.length > 0; text: properties.value.step || "" }
         Name { visible: (properties.value.defaultWords || "").length > 0; text: qsTr("Default") }
         Fact { objectName: "valuePropertiesDefault"; visible: text.length > 0; text: properties.value.defaultWords || "" }
+        Name { visible: (properties.value.modbus || "").length > 0; text: qsTr("Modbus") }
+        Fact {
+            objectName: "valuePropertiesModbus"
+            visible: text.length > 0
+            elide: Text.ElideNone
+            wrapMode: Text.Wrap
+            text: properties.value.modbus || ""
+        }
         RowLayout {
             Layout.columnSpan: 2
             visible: (properties.value.beyondWords || "").length > 0

@@ -1848,6 +1848,19 @@ Pane {
             enabled: endpointMenu.targetIsEndpoint && panel.idOf(panel.menuTarget()) !== null
             onTriggered: { const target = panel.menuTarget(); if (target) panel.copyId(target) }
         }
+        // What the device's Modbus map serves under this row, saved for
+        // whoever configures the SCADA (MB-1c). Only when the device
+        // publishes a map; a row it serves nothing under says so.
+        MenuItem {
+            objectName: "endpointMenuExportModbus"
+            readonly property string scope: endpointMenu.target ? panel.rowPath(endpointMenu.target) : ""
+            readonly property int count: panel.modbusMapKnown && scope.length > 0 ? panel.provider.modbusValues(scope) : 0
+            visible: panel.modbusMapKnown
+            height: visible ? implicitHeight : 0
+            text: qsTr("Export Modbus Map of \"%1\"…").arg(scope)
+            enabled: count > 0
+            onTriggered: panel.exportModbus(scope)
+        }
         // Folding, as Details' menu has it, with the keys beside.
         MenuSeparator {}
         MenuItem {
@@ -1866,6 +1879,28 @@ Pane {
             objectName: "treeMenuCollapseAll"
             text: qsTr("Collapse all")
             onTriggered: panel.collapseAll()
+        }
+    }
+    // Whether the device publishes a Modbus map the provider can read (MB-1c).
+    readonly property bool modbusMapKnown: provider && provider.modbusMapState === "known"
+    // Opens the export of what the map serves under scope ("" the whole
+    // device). The dialog is made the first time, never for a tree that does
+    // not export.
+    function exportModbus(scope) {
+        modbusExport.active = true
+        if (modbusExport.item)
+            modbusExport.item.exportTo(scope)
+        return modbusExport.item !== null
+    }
+    Loader {
+        id: modbusExport
+        active: false
+        sourceComponent: ModbusExportDialog {
+            provider: panel.provider
+            onExported: function(result) {
+                if (result.saved === true)
+                    panel.say(qsTr("Saved %1 Modbus values to %2.").arg(result.values).arg(result.path), "", 0)
+            }
         }
     }
     // The drag's badge (16.3), made at each press outside the view and
