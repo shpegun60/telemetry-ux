@@ -164,7 +164,7 @@ void installTelemetryCodecs(OpenFiles& files)
 
 	// The device's Modbus map (MB-1c): its entries joined to the descriptor it
 	// was made for - one downloaded beside it first, then the connected
-	// device's or one in a device's folder - or shown by their Field's ID.
+	// device's or one in a device's folder - or shown by their endpoint's ID.
 	files.addCodec(FileCodec{
 	    QStringLiteral("Modbus map"),
 	    [](const FileIdentity& identity) {

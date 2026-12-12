@@ -11,7 +11,10 @@
  * (VL-1), beside the table, the address in both numberings, the function
  * codes, the served type and scale, the access and the origin. Details, the
  * Viewer and the export read the same rows (doc/ModbusMap.md, "The telemetry
- * client"). Internal to the module; not installed.
+ * client"). A Command's or a Service's parts (MB-1d) are rows too, the part
+ * after the endpoint's path: "control/Scale#request.value", "#call",
+ * "#response.result", "#status.number", "#status.code". Internal to the
+ * module; not installed.
  */
 #ifndef TELEMETRY_UX_MODBUS_MAP_ROWS_HPP
 #define TELEMETRY_UX_MODBUS_MAP_ROWS_HPP
@@ -38,14 +41,20 @@ struct Row {
 	double scale = 1.0;
 	std::uint8_t origin = 0;     // 0 automatic, 1 lock, 2 pin
 	bool wide = false;           // its Field takes more than one request reads
-	std::uint32_t packedId = 0;  // the Field's
+	std::uint32_t packedId = 0;  // the endpoint's
 	std::uint32_t byteOffset = 0;
-	QString fieldPath;           // "power/metrology/Voltage"
-	QString path;                // the value's: "adc/Config.gain", "adc/Taps[2]"
-	QString name;                // the last segment: "gain", "[2]", "Voltage"
+	// A Field's value, or a part of a Command or a Service (MB-1d); a call's
+	// number is written alone (FC 06) only when the call has no request.
+	protocol::modbus_map::Category category = protocol::modbus_map::Category::Field;
+	protocol::modbus_map::Part part = protocol::modbus_map::Part::Value;
+	bool withRequest = false;
+	QString fieldPath;           // the endpoint's: "power/metrology/Voltage", "control/Scale"
+	QString path;                // the value's: "adc/Config.gain", "adc/Taps[2]", "control/Scale#call"
+	QString name;                // the last segment: "gain", "[2]", "Voltage", "call number"
 	QString type;                // the value's own type: "f32", "adc::Mode", "bool"
 	QString served;              // what the registers carry: "f32", "u16 × 0.01"
 	QString unit, range, defaultWords;
+	QString note;                // a call part's use: "written with the call number, in one FC 16"
 };
 
 // The map's header in words beside its rows.
@@ -65,7 +74,8 @@ Map read(const runtime::RuntimeSchema& schema, std::span<const std::byte> bytes)
 Map read(const QByteArray& descriptor, std::span<const std::byte> bytes);
 
 // The rows under scope, a path in the one grammar: the Field or member it
-// names and everything inside it, or every Field of a group; "" is all.
+// names and everything inside it, a Command's or a Service's parts, or every
+// endpoint of a group; "" is all.
 QVector<Row> under(const QVector<Row>& rows, const QString& scope);
 
 // Words for the columns.
@@ -80,8 +90,10 @@ QString wordOrderWords(std::uint8_t wordOrder);        // "high word first"
 // Details' Modbus line for the rows of one value or one Field:
 // "Holding 0x3000 · 43001 · FC 03/06/16 · i16 × 0.1 V · range 0 to 500 V";
 // a Field of several values by its first and last address and its count:
-// "Holding 0x0002-0x0009 · 40003-40010 · 8 registers · FC 03/16". Empty for
-// no rows.
+// "Holding 0x0002-0x0009 · 40003-40010 · 8 registers · FC 03/16"; a call per
+// table with its call number and its status: "Holding 0x000a-0x000e · ... ·
+// FC 03/16 · call number 0x000e; Input 0x0010-0x0013 · ... · FC 04 · status
+// 0x0012". Empty for no rows.
 QString line(const QVector<Row>& rows);
 } // namespace telemetry::ux::modbus_rows
 #endif

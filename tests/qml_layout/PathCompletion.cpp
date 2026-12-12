@@ -858,7 +858,22 @@ ApplicationWindow {
 			     QStringLiteral("Holding 0x0005 · 40006 · FC 03/06/16 · u16"));
 			CHECK(provider->modbusValues(QStringLiteral("measure")) == 3 &&
 			      provider->modbusValues(QStringLiteral("device/Config")) == 6);
-			SAME(provider->modbusLine(QStringLiteral("control/Reset")), QString());
+			// MB-1d: a Command and a Service where a master calls them - the
+			// holding registers it writes first, with the call number, then the
+			// input registers it reads, with the status.
+			SAME(provider->modbusLine(QStringLiteral("control/Reset")),
+			     QStringLiteral("Holding 0x0007 · 40008 · FC 03/06/16 · call number; "
+			                    "Input 0x0038–0x0039 · 30057–30058 · 2 registers · FC 04 · status"));
+			SAME(provider->modbusLine(QStringLiteral("control/Scale")),
+			     QStringLiteral("Holding 0x000a–0x000e · 40011–40015 · 5 registers · FC 03/16 · call number 0x000e; "
+			                    "Input 0x003e–0x0041 · 30063–30066 · 4 registers · FC 04 · status 0x0040"));
+			SAME(provider->modbusLine(QStringLiteral("control/Scale#request.value")),
+			     QStringLiteral("Holding 0x000a · 40011 · FC 03/16 · f32"));
+			SAME(provider->modbusLine(QStringLiteral("control/Scale#status.code")),
+			     QStringLiteral("Input 0x0041 · 30066 · FC 04 · u16"));
+			CHECK(provider->modbusValues(QStringLiteral("control")) == 12 &&
+			      provider->modbusValues(QStringLiteral("control/Scale")) == 6 &&
+			      provider->modbusValues(QStringLiteral("actions")) == 6);
 			SAME(provider->valueProperties(QStringLiteral("device/Config.Gain")).value(QStringLiteral("modbus")).toString(),
 			     provider->modbusLine(QStringLiteral("device/Config.Gain")));
 			SAME(provider->valueProperties(QStringLiteral("measure/Voltage")).value(QStringLiteral("modbus")).toString(),
@@ -872,7 +887,15 @@ ApplicationWindow {
 			CHECK(line->isVisible());
 			CHECK(provider->selectEndpoint(endpoints->indexOfPath(QStringLiteral("control/Reset"))));
 			settle();
-			CHECK(!line->isVisible());
+			CHECK(line->isVisible());
+			SAME(line->property("text").toString(),
+			     QStringLiteral("Modbus Holding 0x0007 · 40008 · FC 03/06/16 · call number; "
+			                    "Input 0x0038–0x0039 · 30057–30058 · 2 registers · FC 04 · status"));
+			// The Service's line as Details draws it, for review.
+			CHECK(provider->selectEndpoint(endpoints->indexOfPath(QStringLiteral("control/Scale"))));
+			settle();
+			CHECK(line->isVisible() && line->property("text").toString().contains(QStringLiteral("call number 0x000e")));
+			CHECK(window->grabWindow().save(QDir(output).filePath(QStringLiteral("modbus-details-scale.png"))));
 			show(1, 1200);
 			// The export: a node's values as CSV, the device's as a workbook of
 			// a Map sheet and a sheet per table, read back part by part.
@@ -894,6 +917,27 @@ ApplicationWindow {
 			                                       "read and write,V/V,0 to 10 V/V,,automatic,,any,high word first"));
 			SAME(csvLines.value(4), QStringLiteral("0x0004,40005,Holding register,03/06/16,device/Config.Taps[1],[1],u16,u16,1,1,"
 			                                       "read and write,,,,automatic,,any,high word first"));
+			// A Service's parts, each a row, the part after its path (MB-1d).
+			const QString scalePath = QDir(output).filePath(QStringLiteral("modbus-scale.csv"));
+			const auto scaleCsv = provider->exportModbusMap(QStringLiteral("control/Scale"), QUrl::fromLocalFile(scalePath),
+			                                                QStringLiteral("csv"));
+			CHECK(scaleCsv.value(QStringLiteral("saved")).toBool() && scaleCsv.value(QStringLiteral("values")).toInt() == 6);
+			QFile scaleFile(scalePath);
+			CHECK(scaleFile.open(QIODevice::ReadOnly));
+			const auto scaleLines =
+			    QString::fromUtf8(scaleFile.readAll().mid(3)).split(QStringLiteral("\r\n"), Qt::SkipEmptyParts);
+			CHECK(scaleLines.size() == 7);
+			SAME(scaleLines.value(1), QStringLiteral("0x003e,30063,Input register,04,control/Scale#response.result,result,f32,f32,1,2,"
+			                                         "read only,,,,automatic,the answer to the last call,any,high word first"));
+			SAME(scaleLines.value(3), QStringLiteral("0x0041,30066,Input register,04,control/Scale#status.code,result code,u16,u16,1,1,"
+			                                         "read only,,,,automatic,\"0 none, 1 done, 2 accepted, 3 busy, 4 failed, 5 invalid argument\","
+			                                         "any,high word first"));
+			SAME(scaleLines.value(4), QStringLiteral("0x000a,40011,Holding register,03/16,control/Scale#request.value,value,f32,f32,1,2,"
+			                                         "read and write,,,,automatic,\"written with the call number, in one FC 16\","
+			                                         "any,high word first"));
+			SAME(scaleLines.value(6), QStringLiteral("0x000e,40015,Holding register,03/16,control/Scale#call,call number,u16,u16,1,1,"
+			                                         "read and write,,,,automatic,\"a new number calls it, written with its request\","
+			                                         "any,high word first"));
 			const QString xlsxPath = QDir(output).filePath(QStringLiteral("modbus-device.xlsx"));
 			const auto xlsx = provider->exportModbusMap(QString(), QUrl::fromLocalFile(xlsxPath), QStringLiteral("xlsx"));
 			CHECK(xlsx.value(QStringLiteral("saved")).toBool() &&
@@ -918,7 +962,8 @@ ApplicationWindow {
 				      facts.contains(QStringLiteral("high word first")) && facts.contains(QStringLiteral("the whole device")));
 				const auto holding = QString::fromUtf8(parts[7].bytes);
 				CHECK(holding.contains(QStringLiteral("state=\"frozen\"")) &&
-				      holding.contains(QStringLiteral("<autoFilter ref=\"A1:P7\"/>")) &&
+				      holding.contains(QStringLiteral("<autoFilter ref=\"A1:P13\"/>")) &&
+				      holding.contains(QStringLiteral("control/Scale#call")) &&
 				      holding.contains(QStringLiteral("device/Config.Taps[2]")) &&
 				      holding.contains(QStringLiteral("<c r=\"B2\"><v>40001</v></c>")));
 			}
@@ -958,7 +1003,7 @@ ApplicationWindow {
 			QMetaObject::invokeMethod(dialog, "close");
 			settle();
 			// The Viewer's codec: the same bytes joined to their descriptor,
-			// shown by their Field's ID without one, and a map of another
+			// shown by their endpoint's ID and part without one, and a map of another
 			// firmware said so; its view loads without a warning.
 			const QByteArray descriptorBytes(reinterpret_cast<const char*>(completion_fixture::descriptorBytes.data()),
 			                                 qsizetype(completion_fixture::descriptorBytes.size()));
@@ -977,8 +1022,14 @@ ApplicationWindow {
 			CHECK(foundGain && joined.text().count(QLatin1Char('\n')) == joined.rows().size());
 			ux::ModbusMapContent bare(modbusBytes, QByteArray(), true, fingerprint ^ 1u);
 			CHECK(bare.valid() && !bare.joined() && bare.binding() == QStringLiteral("other") &&
-			      bare.joinProblem().contains(QStringLiteral("by their Field's ID")) &&
-			      bare.rows().size() == joined.rows().size() && bare.columns().contains(QStringLiteral("Field ID")));
+			      bare.joinProblem().contains(QStringLiteral("by their endpoint's ID")) &&
+			      bare.rows().size() == joined.rows().size() && bare.columns().contains(QStringLiteral("Endpoint ID")) &&
+			      bare.columns().contains(QStringLiteral("Part")));
+			bool calledByPart = false;
+			for (const auto& row : bare.rows())
+				calledByPart = calledByPart || (row.toStringList().value(5) == QStringLiteral("Service call number") &&
+				                                row.toStringList().value(3) == QStringLiteral("03/16"));
+			CHECK(calledByPart);
 			ux::ModbusMapContent broken(modbusBytes.left(40), descriptorBytes, false, 0);
 			CHECK(!broken.valid() && broken.error() == QStringLiteral("modbus.bin has a size no map has"));
 			engine.rootContext()->setContextProperty(QStringLiteral("modbusContent"), &joined);

@@ -11,7 +11,9 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QHash>
 #include <QtCore/QLocale>
+#include <QtCore/QSet>
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -55,10 +57,11 @@ struct Leaf {
 	const rt::RuntimeType* type = nullptr;
 };
 
-Leaf leafAt(const rt::RuntimeSchema& schema, const rt::RuntimeEndpoint& endpoint, std::uint32_t offset)
+Leaf leafAt(const rt::RuntimeSchema& schema, const rt::RuntimeEndpoint& endpoint, std::uint32_t offset,
+            TypeId root)
 {
 	Leaf leaf;
-	leaf.type = schema.type(endpoint.typeId);
+	leaf.type = schema.type(root);
 	leaf.name = schema_text::text(endpoint.name);
 	for (int depth = 0; leaf.type && depth < 64; ++depth) {
 		if (leaf.type->kind == TypeKind::Struct) {
@@ -93,8 +96,14 @@ Leaf leafAt(const rt::RuntimeSchema& schema, const rt::RuntimeEndpoint& endpoint
 	return leaf;
 }
 
-QString codesOf(wire::Table table, bool writable, std::uint8_t registers)
+QString codesOf(wire::Table table, bool writable, std::uint8_t registers, wire::Part part, bool withRequest)
 {
+	// A call's request is written only with its number, in one FC 16; its
+	// number alone (FC 06) only when it has no request.
+	if (part == wire::Part::Request)
+		return QStringLiteral("03/16");
+	if (part == wire::Part::Call)
+		return withRequest ? QStringLiteral("03/16") : QStringLiteral("03/06/16");
 	switch (table) {
 		case wire::Table::Coil:
 			return writable ? QStringLiteral("01/05/15") : QStringLiteral("01");
@@ -132,28 +141,44 @@ Map read(const rt::RuntimeSchema& schema, std::span<const std::byte> bytes)
 		map.problem = tr("it was made for another descriptor");
 		return map;
 	}
-	QHash<std::uint32_t, const rt::RuntimeEndpoint*> fields;
-	for (const auto& endpoint : schema.endpoints(descriptor::Category::Field))
-		fields.insert(endpoint.id, &endpoint);
-	QHash<std::uint32_t, QString> paths;
-	// Every table a Field takes, with its span there: a Field past one request
-	// is marked on each of its rows.
+	// Endpoints by category and packed id: a Command and a Field may share an id.
+	const auto keyOf = [](wire::Category category, std::uint32_t id) {
+		return (quint64(category) << 32) | quint64(id);
+	};
+	QHash<quint64, const rt::RuntimeEndpoint*> endpoints;
+	for (const auto category : {descriptor::Category::Field, descriptor::Category::Command,
+	                            descriptor::Category::Service})
+		for (const auto& endpoint : schema.endpoints(category))
+			endpoints.insert(keyOf(static_cast<wire::Category>(category), endpoint.id), &endpoint);
+	QHash<quint64, QString> paths;
+	// The calls that have a request: their numbers are written with it.
+	QSet<quint64> requests;
+	for (std::uint32_t i = 0; i < map.header.entryCount; ++i)
+		if (const auto entry = wire::entryAt(bytes, i); entry.part == wire::Part::Request)
+			requests.insert(keyOf(entry.category, entry.packedId));
+	// Every table an endpoint takes, with its span there: a Field past one
+	// request is marked on each of its rows.
 	QHash<quint64, std::uint32_t> spans;
 	map.rows.reserve(qsizetype(map.header.entryCount));
 	for (std::uint32_t i = 0; i < map.header.entryCount; ++i) {
 		const auto entry = wire::entryAt(bytes, i);
-		const auto found = fields.constFind(entry.packedId);
-		if (found == fields.constEnd()) {
-			map.problem = tr("it names Field 0x%1, which the descriptor lacks")
+		const auto key = keyOf(entry.category, entry.packedId);
+		const auto found = endpoints.constFind(key);
+		if (found == endpoints.constEnd()) {
+			const auto kind = entry.category == wire::Category::Command   ? tr("Command")
+			                  : entry.category == wire::Category::Service ? tr("Service")
+			                                                              : tr("Field");
+			map.problem = tr("it names %1 0x%2, which the descriptor lacks")
+			                  .arg(kind)
 			                  .arg(entry.packedId, 8, 16, QLatin1Char('0'));
 			map.rows.clear();
 			return map;
 		}
 		const auto& endpoint = **found;
-		auto path = paths.value(entry.packedId);
+		auto path = paths.value(key);
 		if (path.isEmpty()) {
 			path = endpointPath(schema, endpoint);
-			paths.insert(entry.packedId, path);
+			paths.insert(key, path);
 		}
 		Row row;
 		row.table = entry.table;
@@ -166,11 +191,50 @@ Map read(const rt::RuntimeSchema& schema, std::span<const std::byte> bytes)
 		row.origin = entry.origin;
 		row.packedId = entry.packedId;
 		row.byteOffset = entry.byteOffset;
+		row.category = entry.category;
+		row.part = entry.part;
+		row.withRequest = requests.contains(key);
 		row.fieldPath = path;
-		const auto leaf = leafAt(schema, endpoint, entry.byteOffset);
-		row.path = path + leaf.suffix;
-		row.name = leaf.name;
-		row.type = leaf.type ? schema_text::typeText(schema, leaf.type->id) : QString{};
+		QString facts; // the path a value's limits are read at; empty for none
+		switch (entry.part) {
+			case wire::Part::Value:
+			case wire::Part::Request: {
+				// A request's members are the call's own path's: "control/Move.speed".
+				const auto leaf = leafAt(schema, endpoint, entry.byteOffset, endpoint.typeId);
+				row.path = path + (entry.part == wire::Part::Request ? QStringLiteral("#request") : QString{}) +
+				           leaf.suffix;
+				row.name = leaf.name;
+				row.type = leaf.type ? schema_text::typeText(schema, leaf.type->id) : QString{};
+				facts = path + leaf.suffix;
+				if (entry.part == wire::Part::Request)
+					row.note = tr("written with the call number, in one FC 16");
+				break;
+			}
+			case wire::Part::Response: {
+				const auto leaf = leafAt(schema, endpoint, entry.byteOffset, endpoint.responseTypeId);
+				row.path = path + QStringLiteral("#response") + leaf.suffix;
+				row.name = leaf.name;
+				row.type = leaf.type ? schema_text::typeText(schema, leaf.type->id) : QString{};
+				row.note = tr("the answer to the last call");
+				break;
+			}
+			case wire::Part::Call:
+				row.path = path + QStringLiteral("#call");
+				row.name = tr("call number");
+				row.type = QStringLiteral("u16");
+				row.note = row.withRequest ? tr("a new number calls it, written with its request")
+				                           : tr("a new number calls it");
+				break;
+			case wire::Part::Status:
+				row.path = path + (entry.byteOffset == 0 ? QStringLiteral("#status.number")
+				                                         : QStringLiteral("#status.code"));
+				row.name = entry.byteOffset == 0 ? tr("last call number") : tr("result code");
+				row.type = QStringLiteral("u16");
+				row.note = entry.byteOffset == 0
+				               ? tr("the number of the last call served")
+				               : tr("0 none, 1 done, 2 accepted, 3 busy, 4 failed, 5 invalid argument");
+				break;
+		}
 		if (entry.bit())
 			row.served = tr("bit");
 		else if (row.scaled)
@@ -179,17 +243,20 @@ Map read(const rt::RuntimeSchema& schema, std::span<const std::byte> bytes)
 			                      scaleText(entry.scale));
 		else
 			row.served = schema_text::scalarText(static_cast<ScalarCode>(entry.scalarCode));
-		const auto utf8 = row.path.toUtf8();
-		const auto facts = value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
-		row.unit = facts.unit;
-		row.range = value_limits::rangeWords(facts);
-		row.defaultWords = facts.defaultWords;
-		spans[(quint64(entry.packedId) << 8) | quint64(entry.table)] += entry.span();
+		if (!facts.isEmpty()) {
+			const auto utf8 = facts.toUtf8();
+			const auto limits =
+			    value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
+			row.unit = limits.unit;
+			row.range = value_limits::rangeWords(limits);
+			row.defaultWords = limits.defaultWords;
+		}
+		spans[(key << 8) | quint64(entry.table)] += entry.span();
 		map.rows.append(std::move(row));
 	}
 	for (auto& row : map.rows) {
-		const auto span = spans.value((quint64(row.packedId) << 8) | quint64(row.table));
-		row.wide = span > (bitTable(row.table) ? requestBits : requestRegisters);
+		const auto span = spans.value((keyOf(row.category, row.packedId) << 8) | quint64(row.table));
+		row.wide = row.part == wire::Part::Value && span > (bitTable(row.table) ? requestBits : requestRegisters);
 	}
 	return map;
 }
@@ -229,7 +296,8 @@ QVector<Row> under(const QVector<Row>& rows, const QString& scope)
 		const bool inside = row.path == scope ||
 		                    (row.path.startsWith(scope) &&
 		                     (row.path.at(scope.size()) == QLatin1Char('.') ||
-		                      row.path.at(scope.size()) == QLatin1Char('['))) ||
+		                      row.path.at(scope.size()) == QLatin1Char('[') ||
+		                      row.path.at(scope.size()) == QLatin1Char('#'))) ||
 		                    (row.fieldPath.startsWith(scope) && row.fieldPath.size() > scope.size() &&
 		                     row.fieldPath.at(scope.size()) == QLatin1Char('/'));
 		if (inside)
@@ -270,7 +338,7 @@ QString tableShort(wire::Table table)
 
 QString functionCodes(const Row& row)
 {
-	return codesOf(row.table, row.writable, row.registers);
+	return codesOf(row.table, row.writable, row.registers, row.part, row.withRequest);
 }
 
 QString accessWords(const Row& row)
@@ -318,9 +386,16 @@ QString line(const QVector<Row>& rows)
 			parts << row.unit;
 		return parts.join(QStringLiteral(" · "));
 	}
-	// One summary per table, in the map's order.
+	// One summary per table, in the map's order; a call's holding registers
+	// first, where a master writes it, then the input registers it reads.
+	const bool call = std::any_of(rows.cbegin(), rows.cend(),
+	                              [](const Row& row) { return row.part != wire::Part::Value; });
+	const auto order = call ? std::array{wire::Table::Holding, wire::Table::Input, wire::Table::Coil,
+	                                     wire::Table::DiscreteInput}
+	                        : std::array{wire::Table::Coil, wire::Table::DiscreteInput, wire::Table::Input,
+	                                     wire::Table::Holding};
 	QStringList tables;
-	for (const auto table : {wire::Table::Coil, wire::Table::DiscreteInput, wire::Table::Input, wire::Table::Holding}) {
+	for (const auto table : order) {
 		std::uint32_t first = 0x10000, last = 0, count = 0;
 		QStringList codes;
 		for (const auto& row : rows) {
@@ -337,17 +412,33 @@ QString line(const QVector<Row>& rows)
 		if (count == 0)
 			continue;
 		std::sort(codes.begin(), codes.end());
+		// A call's number and its status, where a master writes and reads
+		// them; the address only when the table holds more than that part.
+		QStringList marks;
+		for (const auto& row : rows)
+			if (row.table == table && row.part == wire::Part::Call)
+				marks << (first == last ? tr("call number") : tr("call number %1").arg(hexAddress(row.address)));
+		for (const auto& row : rows)
+			if (row.table == table && row.part == wire::Part::Status && row.byteOffset == 0)
+				marks << (first == row.address && last == std::uint32_t(row.address) + 1u
+				              ? tr("status")
+				              : tr("status %1").arg(hexAddress(row.address)));
 		const std::uint32_t modiconBase = table == wire::Table::Coil            ? 1u
 		                                  : table == wire::Table::DiscreteInput ? 10001u
 		                                  : table == wire::Table::Input         ? 30001u
 		                                                                        : 40001u;
-		const auto counted = bitTable(table) ? tr("%n bits", int(count))
-		                                     : tr("%n registers", int(count));
-		tables << QStringList{tableShort(table) + QLatin1Char(' ') + hexAddress(std::uint16_t(first)) +
-		                          QStringLiteral("–") + hexAddress(std::uint16_t(last)),
-		                      QStringLiteral("%1–%2").arg(modiconBase + first).arg(modiconBase + last), counted,
-		                      QStringLiteral("FC ") + codes.join(QLatin1Char('/'))}
-		              .join(QStringLiteral(" · "));
+		QStringList parts;
+		if (first == last) {
+			parts << tableShort(table) + QLatin1Char(' ') + hexAddress(std::uint16_t(first))
+			      << QString::number(modiconBase + first);
+		} else {
+			parts << tableShort(table) + QLatin1Char(' ') + hexAddress(std::uint16_t(first)) + QStringLiteral("–") +
+			             hexAddress(std::uint16_t(last))
+			      << QStringLiteral("%1–%2").arg(modiconBase + first).arg(modiconBase + last)
+			      << (bitTable(table) ? tr("%n bits", int(count)) : tr("%n registers", int(count)));
+		}
+		parts << QStringLiteral("FC ") + codes.join(QLatin1Char('/')) << marks;
+		tables << parts.join(QStringLiteral(" · "));
 	}
 	return tables.join(QStringLiteral("; "));
 }

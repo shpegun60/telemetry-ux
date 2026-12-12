@@ -187,7 +187,7 @@ Pane {
     // provider without one (the Batch's item).
     readonly property string modbusLine: {
         void provider.modbusMapState
-        return selectedCategory === 1 && hasSelection && typeof provider.modbusLine === "function"
+        return selectedCategory >= 1 && hasSelection && typeof provider.modbusLine === "function"
             ? provider.modbusLine(provider.selection) : ""
     }
     // The status line: {text, failed, tip}, the state said once. A provider
@@ -1707,7 +1707,9 @@ Pane {
                         color: Theme.textMuted
                         text: qsTr("Modbus %1").arg(panel.modbusLine)
                         Accessible.name: text
-                        Accessible.description: qsTr("Where a Modbus master reads this Field. Right-click to copy.")
+                        Accessible.description: panel.selectedCategory === 1
+                                                ? qsTr("Where a Modbus master reads this Field. Right-click to copy.")
+                                                : qsTr("Where a Modbus master calls it and reads its answer. Right-click to copy.")
                         HoverHandler { id: modbusHover }
                         PlainToolTip {
                             delay: 700

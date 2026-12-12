@@ -176,7 +176,7 @@ QStringList cells(const modbus_rows::Row& row)
 	        row.range,
 	        row.defaultWords,
 	        modbus_rows::originWords(row.origin),
-	        row.wide ? tr("past one request") : QString{}};
+	        row.wide ? tr("past one request") : row.note};
 }
 
 QByteArray csv(const QVector<modbus_rows::Row>& rows, const Facts& facts)
