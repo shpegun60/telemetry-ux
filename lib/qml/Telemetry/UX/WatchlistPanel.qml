@@ -2907,7 +2907,10 @@ Pane {
                                   : watchRow.isValue ? ""
                                   : watchRow.node === "array" ? qsTr("array, %L1 watched").arg(watchRow.leaves)
                                   : qsTr("struct, %L1 watched").arg(watchRow.leaves),
-                                  watchRow.shownText.length > 0 ? watchRow.shownText : watchRow.isValue ? "–" : "",
+                                  watchRow.shownText.length > 0
+                                      ? (watchRow.unit.length > 0 ? qsTr("%1 %2").arg(watchRow.shownText).arg(watchRow.unit)
+                                                                  : watchRow.shownText)
+                                      : watchRow.isValue ? "–" : "",
                                   watchRow.typeText,
                                   watchRow.accessWords]
                     .filter(part => part.length > 0).join(", ")
@@ -2919,7 +2922,9 @@ Pane {
                                          watchRow.changeMarked ? qsTr("changed") : "",
                                          watchRow.pushed === 1 ? panel.pushedWords : "",
                                          watchRow.statusText.length > 0 ? watchRow.statusText : watchRow.waitingText,
+                                         watchRow.rangeBeyond !== 0 ? watchRow.rangeWords : "",
                                          watchRow.statusDetail,
+                                         watchRow.limitsHint,
                                          watchRow.isValue && watchRow.ownFormat.length > 0
                                              ? qsTr("shown in %1").arg(panel.formatWord(watchRow.ownFormat)) : ""]
                     .filter(part => part.length > 0).join(", ")
@@ -3550,8 +3555,11 @@ Pane {
                     verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
                     text: watchRow.statusText
+                    // A reading past the device's own range warns as loudly
+                    // as one past the user's Limit (VL-3a O).
                     color: watchRow.active ? Theme.selectedForeground
-                         : watchRow.problem || watchRow.beyond !== 0 || watchRow.setDiffers ? Theme.warning
+                         : watchRow.problem || watchRow.beyond !== 0 || watchRow.rangeBeyond !== 0
+                           || watchRow.setDiffers ? Theme.warning
                          : watchRow.missing ? Theme.textSecondary : watchRow.muted
                     font.pointSize: Type.caption
                     elide: Text.ElideRight
@@ -3574,10 +3582,12 @@ Pane {
                     Text {
                         anchors.centerIn: parent
                         visible: watchRow.statusText.length > 0
-                        text: watchRow.problem || watchRow.beyond !== 0 ? "!" : "·"
+                        readonly property bool warns: watchRow.problem || watchRow.beyond !== 0
+                                                      || watchRow.rangeBeyond !== 0
+                        text: warns ? "!" : "·"
                         font.bold: true
                         color: watchRow.active ? Theme.selectedForeground
-                             : watchRow.problem || watchRow.beyond !== 0 ? Theme.warning : Theme.textSecondary
+                             : warns ? Theme.warning : Theme.textSecondary
                     }
                     HoverHandler { id: glyphHover }
                     PlainToolTip {

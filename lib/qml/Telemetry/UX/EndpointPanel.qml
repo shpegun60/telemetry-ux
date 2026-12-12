@@ -1088,9 +1088,17 @@ Pane {
         // What holds the cell, by its last "." or "[": "Calib.Phase[2]" is in
         // "Calib.Phase", "Config.Gain" in "Config".
         readonly property int parentEnd: Math.max(cellPath.lastIndexOf("."), cellPath.lastIndexOf("["))
-        readonly property string accessibleText: [cellType, summaryShown.length > 0 ? summaryShown : cellValue,
+        // The device's declarations of the value (VL-3a): its unit spoken
+        // with it, the range line, and the words of a reading past it.
+        readonly property string valueUnit: valueItem && typeof valueItem.unit === "string" ? valueItem.unit : ""
+        readonly property string valueHint: valueItem && typeof valueItem.limitsHint === "string" ? valueItem.limitsHint : ""
+        readonly property string valueBeyond: valueItem && valueItem.outOfRange === true
+                                              && typeof valueItem.beyondWords === "string" ? valueItem.beyondWords : ""
+        readonly property string spokenValue: valueUnit.length > 0 && cellValue.length > 0 && cellValue !== "\u2013"
+                                              ? qsTr("%1 %2").arg(cellValue).arg(valueUnit) : cellValue
+        readonly property string accessibleText: [cellType, summaryShown.length > 0 ? summaryShown : spokenValue,
             depth >= 1 && parentEnd > 0 ? qsTr("in %1").arg(cellPath.substring(0, parentEnd)) : "",
-            unsentWords, cellHint].filter(function(part) { return part.length > 0 }).join("\n")
+            unsentWords, valueBeyond, cellHint, valueHint].filter(function(part) { return part.length > 0 }).join("\n")
         Accessible.description: accessibleText
         readonly property real measuredValue: valueCell.item && typeof valueCell.item.textWidth === "number" ? valueCell.item.textWidth : 0
         function noteMeasured() {
@@ -1130,7 +1138,8 @@ Pane {
             objectName: cellRow.toolTipName
             delay: 700
             visible: nameHover.hovered && (cellRow.depth >= 1 || nameLabel.truncated) && cellRow.pathText.length > 0
-            text: cellRow.pathText + (cellRow.cellHint.length > 0 ? "\n" + cellRow.cellHint : "")
+            text: [cellRow.pathText, cellRow.cellHint, cellRow.valueHint]
+                .filter(function(part) { return part.length > 0 }).join("\n")
         }
         background: Rectangle {
             objectName: "detailRowFill"
