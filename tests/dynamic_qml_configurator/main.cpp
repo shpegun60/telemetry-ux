@@ -1,6 +1,7 @@
 // Three independent installed QML panels over one actual native client/FIFO. MIT.
 #include "Fixture.hpp"
 #include "../helpers/UndoKinds.hpp"
+#include <Telemetry/UX/ColumnArrangement.hpp>
 #include <Telemetry/UX/EventLog.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
 #include <Telemetry/UX/Wording.hpp>
@@ -1703,8 +1704,45 @@ static void plotUndoKinds()
 	});
 	add("plot.points", "show the points", [&] { traces->setShowPoints(true); });
 	add("plot.stack", "stack the numbers", [&] { traces->setStacked(true); });
+	// Reset Columns (CO-1), the one step the columns record: a step of the
+	// workspace, with no device to lose and no descriptor to change.
+	const auto column = [](const char* id, const char* kind, const char* anchor, bool optional) {
+		return QVariantMap{{QStringLiteral("id"), QString::fromLatin1(id)},
+		                   {QStringLiteral("title"), QString::fromLatin1(id)},
+		                   {QStringLiteral("kind"), QString::fromLatin1(kind)},
+		                   {QStringLiteral("anchor"), QString::fromLatin1(anchor)},
+		                   {QStringLiteral("optional"), optional}};
+	};
+	telemetry::ux::ColumnArrangement columns;
+	columns.setColumns({column("name", "name", "start", false), column("value", "number", "", false),
+	                    column("type", "text", "", true), column("status", "text", "", true),
+	                    column("remove", "action", "end", false)});
+	auto* store = telemetry::ux::ColumnStore::instance();
+	store->setHistory(&history);
+	const auto arranged = [&] {
+		columns.restore({{QStringLiteral("version"), 1},
+		                 {QStringLiteral("order"), QStringList{QStringLiteral("name"), QStringLiteral("status"),
+		                                                       QStringLiteral("value"), QStringLiteral("type"),
+		                                                       QStringLiteral("remove")}},
+		                 {QStringLiteral("widths"), QVariantMap{{QStringLiteral("value"), 9.5}}},
+		                 {QStringLiteral("hidden"), QStringList{QStringLiteral("type")}}});
+		CHECK(columns.touched());
+		history.clear();
+		now += 10000;
+	};
+	undo_kinds::Case resetColumns;
+	resetColumns.kind = QStringLiteral("columns");
+	resetColumns.name = QStringLiteral("reset the columns");
+	resetColumns.history = &history;
+	resetColumns.reset = arranged;
+	resetColumns.act = [&] { CHECK(columns.reset()); };
+	resetColumns.state = [&] { return QVariant(columns.state()); };
+	cases.push_back(resetColumns);
 	const auto report = undo_kinds::run(QStringLiteral("dynamic_qml_configurator"), cases);
-	CHECK(report.cases == 8 && report.disconnects == 8 && report.descriptors == 8);
+	CHECK(report.cases == 9 && report.disconnects == 8 && report.descriptors == 8);
+	arranged();
+	CHECK(columns.reset() && history.undoText() == QStringLiteral("Reset Columns"));
+	store->setHistory(nullptr);
 
 	// The words, and a curve back in its place with its colour.
 	start();
