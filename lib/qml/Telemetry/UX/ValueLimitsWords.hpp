@@ -467,15 +467,15 @@ inline QString checkText(const Facts& facts, const QString& text, ScalarCode cod
 	return bits ? check(facts, *bits) : QString{};
 }
 
-// Every scalar or enum value inside a type whose default the device declares,
-// in the type's order: visit(rowPath, facts, offset, leafType), rowPath as a
-// table names its rows ("factor", "Calib.Phase[2]", "" for a scalar root) and
-// offset where the value starts in the type's wire bytes. endpoint is the
-// path the values hang from ("control/Scale"). At most budget values are
-// looked at, so a request with a long array stays quick.
+// Every scalar or enum value inside a type, in the type's order, with what its
+// device declares: visit(rowPath, facts, offset, leafType), rowPath as a table
+// names its rows ("factor", "Calib.Phase[2]", "" for a scalar root) and offset
+// where the value starts in the type's wire bytes. endpoint is the path the
+// values hang from ("control/Scale"). At most budget values are looked at, so
+// a request with a long array stays quick.
 template<class Visit>
-void forEachDefault(const runtime::RuntimeSchema& schema, const QString& endpoint, TypeId root, Visit&& visit,
-                    int budget = 4096)
+void forEachValue(const runtime::RuntimeSchema& schema, const QString& endpoint, TypeId root, Visit&& visit,
+                  int budget = 4096)
 {
 	const std::function<void(TypeId, const QString&, std::uint32_t, int)> walk =
 	    [&](TypeId id, const QString& row, std::uint32_t offset, int depth) {
@@ -490,9 +490,7 @@ void forEachDefault(const runtime::RuntimeSchema& schema, const QString& endpoin
 			                         : row.startsWith(QLatin1Char('[')) ? endpoint + row
 			                                                            : endpoint + QLatin1Char('.') + row;
 			    const auto utf8 = full.toUtf8();
-			    const auto found = facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
-			    if (!found.defaultText.isEmpty())
-				    visit(row, found, offset, id);
+			    visit(row, facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size()))), offset, id);
 			    return;
 		    }
 		    if (type->kind == TypeKind::Struct) {
@@ -513,6 +511,48 @@ void forEachDefault(const runtime::RuntimeSchema& schema, const QString& endpoin
 		    }
 	    };
 	walk(root, QString{}, 0, 0);
+}
+
+// The values of forEachValue whose default the device declares.
+template<class Visit>
+void forEachDefault(const runtime::RuntimeSchema& schema, const QString& endpoint, TypeId root, Visit&& visit,
+                    int budget = 4096)
+{
+	forEachValue(
+	    schema, endpoint, root,
+	    [&](const QString& row, const Facts& found, std::uint32_t offset, TypeId id) {
+		    if (!found.defaultText.isEmpty())
+			    visit(row, found, offset, id);
+	    },
+	    budget);
+}
+
+// The first value in bytes, a value of type root, outside its device's range
+// (VL-3b): its row ("factor", "" for a scalar root), its text and the words
+// that refuse it; found false when every value is inside, or declares none.
+struct Outside {
+	bool found = false;
+	QString row, text, refusal;
+};
+
+inline Outside firstOutside(const runtime::RuntimeSchema& schema, const QString& endpoint, TypeId root,
+                            std::span<const std::byte> bytes, int budget = 4096)
+{
+	Outside out;
+	forEachValue(
+	    schema, endpoint, root,
+	    [&](const QString& row, const Facts& found, std::uint32_t offset, TypeId leaf) {
+		    if (out.found || !found.range)
+			    return;
+		    const auto* type = schema.type(leaf);
+		    if (!type || type->kind != TypeKind::Scalar || std::size_t(offset) + type->wireBytes > bytes.size())
+			    return;
+		    const auto bits = littleEndian(bytes.subspan(offset, type->wireBytes));
+		    if (beyond(found, bits) != Beyond::Within)
+			    out = {true, row, numberText(bits, type->scalarCode), refusal(found)};
+	    },
+	    budget);
+	return out;
 }
 
 // The device's defaults written over a value's wire bytes (little-endian, as

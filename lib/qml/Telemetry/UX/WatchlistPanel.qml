@@ -1101,11 +1101,26 @@ Pane {
         }
         return out
     }
-    // The saved values of sources that differ, as one Batch step to execute.
+    // The saved values of sources that differ, as one Batch step to execute;
+    // all or nothing when one is outside its device's range (VL-3b W2).
     function batchDifferences(sources) {
         const lines = setBatch ? setDifferences(sources) : []
         if (lines.length === 0)
             return
+        const outside = []
+        if (typeof provider.watchRangeRefusal === "function" && rows) {
+            const cells = rows.cells(sources)
+            for (let i = 0; i < cells.length; ++i) {
+                const entry = provider.watchSetEntry(sources[i])
+                if (entry.differs === true && provider.watchRangeRefusal(sources[i], entry.saved).length > 0)
+                    outside.push(cells[i].path.substring(cells[i].path.lastIndexOf("/") + 1) + " " + entry.saved)
+            }
+        }
+        if (outside.length > 0) {
+            say(qsTr("Not added: %Ln saved values are outside their device's range: %1.", "", outside.length)
+                    .arg(outside.slice(0, 3).join(", ") + (outside.length > 3 ? ", \u2026" : "")), 0)
+            return
+        }
         const result = provider.addBatchPaths(lines)
         say(result.status === "ok" ? qsTr("Added %Ln saved values to the Batch; execute it to write them", "", lines.length)
                                    : (result.message || qsTr("The saved values were not added to the Batch.")),

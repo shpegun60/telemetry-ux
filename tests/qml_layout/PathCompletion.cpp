@@ -77,6 +77,17 @@ struct ScaleResult {
 };
 } // namespace completion
 
+// VL-3b: the ranges every path that sends a value is held to.
+template<>
+struct telemetry::reflection::TypeReflection<completion::ScaleRequest> {
+	static constexpr auto limits =
+	    telemetry::memberLimits(telemetry::range("factor", 0, 10), telemetry::unit("factor", "V/V"));
+};
+template<>
+struct telemetry::reflection::TypeReflection<completion::Config> {
+	static constexpr auto limits = telemetry::memberLimits(telemetry::range("Gain", 0, 10), telemetry::unit("Gain", "V/V"));
+};
+
 namespace completion_fixture {
 namespace ts = telemetry;
 namespace c = completion;
@@ -702,6 +713,68 @@ ApplicationWindow {
 		CHECK(batch.refusedLine());
 		batch.key(Qt::Key_Return);
 		CHECK(provider->batchCount() == 1);
+		// VL-3b (B1): a value past its device's range is refused in the "+"
+		// row in the range's words, and nothing is added.
+		batch.type(QStringLiteral("control/Scale value=2 factor=20"));
+		SAME(batch.line(), QStringLiteral("factor takes 0 to 10 V/V, not 20."));
+		CHECK(batch.refusedLine());
+		batch.key(Qt::Key_Return);
+		CHECK(provider->batchCount() == 1);
+		CHECK(provider->addBatchPaths({QStringLiteral("control/Scale factor=12")}).value(QStringLiteral("added")).toInt() == 0 &&
+		      provider->batchCount() == 1);
+		// VL-3b (X1): an item holding a value past its range - as a loaded
+		// project or a narrowed descriptor can leave one - stops Execute before
+		// anything is sent, all or nothing, the item made current.
+		{
+			auto* item = provider->batchItem();
+			CHECK(item && provider->selectBatch(0));
+			settle();
+			auto* itemValues = qvariant_cast<QAbstractItemModel*>(item->property("values"));
+			CHECK(itemValues);
+			QModelIndex factor;
+			QMetaObject::invokeMethod(itemValues, "indexOfPath", Q_RETURN_ARG(QModelIndex, factor),
+			                          Q_ARG(QString, QStringLiteral("factor")));
+			bool set = false;
+			QMetaObject::invokeMethod(item, "setScalarText", Q_RETURN_ARG(bool, set), Q_ARG(QModelIndex, factor),
+			                          Q_ARG(QString, QStringLiteral("20")));
+			QMetaObject::invokeMethod(item, "closeValue");
+			settle();
+			CHECK(set && provider->batchLines().value(0).contains(QStringLiteral("factor=20")));
+			CHECK(provider->selectBatch(-1) || true);
+			CHECK(!provider->executeBatch());
+			SAME(provider->batchStatus(), QStringLiteral("Not executed: item 1, factor = 20. Enter a number from 0 to 10 V/V."));
+			CHECK(provider->batchSelection() == 0);
+			QMetaObject::invokeMethod(itemValues, "indexOfPath", Q_RETURN_ARG(QModelIndex, factor),
+			                          Q_ARG(QString, QStringLiteral("factor")));
+			QMetaObject::invokeMethod(item, "setScalarText", Q_RETURN_ARG(bool, set), Q_ARG(QModelIndex, factor),
+			                          Q_ARG(QString, QStringLiteral("3")));
+			QMetaObject::invokeMethod(item, "closeValue");
+			settle();
+			CHECK(set && provider->batchLines().value(0).contains(QStringLiteral("factor=3")));
+		}
+		// VL-3b (W1): the Watchlist's write is held to the range whatever
+		// brought the text - typed, saved or a default - before the first
+		// reading too; nothing is sent.
+		{
+			const int before = provider->watchCount();
+			provider->addWatchPaths({QStringLiteral("device/Config.Gain")});
+			settle();
+			auto* watched = qvariant_cast<QAbstractItemModel*>(provider->property("watchlist"));
+			CHECK(watched);
+			const int nameRole = watched->roleNames().key("name", -1);
+			int row = -1;
+			for (int at = 0; at < watched->rowCount(); ++at)
+				if (watched->index(at, 0).data(nameRole).toString() == QStringLiteral("device/Config.Gain"))
+					row = at;
+			CHECK(row >= 0);
+			CHECK(!provider->writeWatch(row, QStringLiteral("20")));
+			CHECK(provider->watchWriteOutcome().contains(
+			    QStringLiteral("Not written: device/Config.Gain = 20. Enter a number from 0 to 10 V/V.")));
+			SAME(provider->watchRangeRefusal(row, QStringLiteral("7.5")), QString());
+			if (provider->watchCount() > before)
+				provider->removeWatch(row);
+			settle();
+		}
 		// path = value: a write of the Field with that value set.
 		batch.type(QStringLiteral("device/Config.Gain = 2"));
 		CHECK(batch.line().startsWith(QStringLiteral("Enter adds a write of device/Config as item 2")));

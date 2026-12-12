@@ -473,6 +473,10 @@ public:
 	// in the row's own format (hex stays hex), held to the range; empty when
 	// it declares none or the text is not a number of the row's type yet.
 	Q_INVOKABLE QString watchEditStep(int row, const QString& text, int direction) const;
+	// A text about to be written to a row - typed, saved or a default - held
+	// to its device's range (VL-3b): the refusal ("Enter a whole number from
+	// 100 to 10000 Hz."), or empty when the device takes it or declares none.
+	Q_INVOKABLE QString watchRangeRefusal(int row, const QString& text) const;
 	// "path = default" for each of the rows whose value has a default the
 	// device declares (VL-1), in their order: a Batch step that writes them.
 	Q_INVOKABLE QStringList watchDefaultLines(const QVariantList& rows) const;
