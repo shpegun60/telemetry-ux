@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONDONTWRITEBYTECODE: "1"
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '7b21c7d34f71f2b46438fb8ca925771cf0675673' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '13cb413bee07f85a09639073016a115355ea49eb' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -136,7 +136,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '7b21c7d34f71f2b46438fb8ca925771cf0675673' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '13cb413bee07f85a09639073016a115355ea49eb' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -410,7 +410,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '7b21c7d34f71f2b46438fb8ca925771cf0675673' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '13cb413bee07f85a09639073016a115355ea49eb' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
