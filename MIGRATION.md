@@ -2935,12 +2935,13 @@ service status), `tests/qt_connection` (a refused Watchlist row).
 
 ## The Modbus map without the device (MB-1c offline, December 2026)
 
-- `ModbusMapFile` (installed, a plain QObject a host makes): `folder` (a
-  device's folder in a project), `deviceName`, and the provider's own
-  `modbusMapState`, `modbusMapProblem`, `modbusMapSummary`, `modbusValues`,
+- `ModbusMapFile` (installed, a plain QObject a host makes): `folder` (the
+  folder the host keeps a device's copies in), `deviceName`, and the provider's
+  own `modbusMapState`, `modbusMapProblem`, `modbusMapSummary`, `modbusValues`,
   `modbusExportName`, `exportModbusMap`, so `ModbusExportDialog` exports from
   either. It reads `telemetry/descriptor.bin` and `telemetry/modbus.bin` in the
-  folder - the paths a Download gives them. `ModbusMapFile::keep(folder,
+  folder. The client's folder is its project's `.telemetry/models/<device>/`,
+  apart from the files a Download brings. `ModbusMapFile::keep(folder,
   descriptor, map, error)` writes them from a connection (an unchanged file
   is left alone; no map removes an old copy).
 - `modbus_rows::read(descriptorBytes, map)` parses the descriptor itself;
