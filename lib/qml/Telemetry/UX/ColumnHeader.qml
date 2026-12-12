@@ -158,14 +158,46 @@ Item {
     }
 
     // ---- the pointer ----
-    HoverHandler {
-        id: hover
-        cursorShape: header.resizing >= 0 || header.dividerAt(point.position.x) >= 0 ? Qt.SizeHorCursor
-                   : header.moving >= 0 ? Qt.ClosedHandCursor : Qt.ArrowCursor
+    // The divider under the pointer, or -1.
+    property int hoveredDivider: -1
+    // The header takes the hover only over its dividers: a HoverHandler over
+    // the whole row would keep it from the panel's titles beneath - their
+    // tooltips and their hover fill. Over a divider: the resize cursor and
+    // what a drag and a double-click do.
+    Repeater {
+        model: header.cells
+        delegate: Item {
+            required property var modelData
+            required property int index
+            objectName: "columnDivider_" + modelData.id
+            visible: modelData.resizable === true
+            x: header.edgeOf(modelData) - header.hitHalf
+            width: header.hitHalf * 2
+            height: header.height
+            HoverHandler {
+                id: dividerHover
+                cursorShape: Qt.SizeHorCursor
+                onHoveredChanged: {
+                    if (hovered)
+                        header.hoveredDivider = index
+                    else if (header.hoveredDivider === index)
+                        header.hoveredDivider = -1
+                }
+            }
+            PlainToolTip {
+                visible: dividerHover.hovered && header.resizing < 0 && header.moving < 0
+                delay: 700
+                text: qsTr("Drag to resize. Double-click to fit.")
+            }
+            // New cells make new zones: the next move finds the hovered one.
+            Component.onDestruction: if (header.hoveredDivider === index) header.hoveredDivider = -1
+        }
     }
     DragHandler {
         id: drag
         objectName: "columnHeaderDrag"
+        // While it runs: sizing, or a title in the hand.
+        cursorShape: header.resizing >= 0 ? Qt.SizeHorCursor : Qt.ClosedHandCursor
         target: null
         yAxis.enabled: false
         dragThreshold: 6
@@ -224,16 +256,12 @@ Item {
         acceptedButtons: Qt.RightButton
         onTapped: function(eventPoint) { header.openMenu(header.cellAt(eventPoint.position.x)) }
     }
-    PlainToolTip {
-        visible: hover.hovered && header.resizing < 0 && header.moving < 0 && header.dividerAt(hover.point.position.x) >= 0
-        delay: 700
-        text: qsTr("Drag to resize. Double-click to fit.")
-    }
 
     // ---- what it draws: a divider, the guide, the lifted title, the caret ----
     Rectangle {
         objectName: "columnHeaderDivider"
-        readonly property int at: header.resizing >= 0 ? header.resizing : hover.hovered ? header.dividerAt(hover.point.position.x) : -1
+        readonly property int at: header.resizing >= 0 ? header.resizing
+                                : header.hoveredDivider < header.cells.length ? header.hoveredDivider : -1
         visible: at >= 0
         x: at >= 0 ? Math.round(header.edgeOf(header.cells[at])) : 0
         width: 1
