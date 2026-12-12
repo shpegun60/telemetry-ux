@@ -2996,3 +2996,34 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   holds (8 bytes and the value's width each); the rest stay polled. A device
   that offers only Changed is asked for Changed with a heartbeat of ten
   periods, at least 1 s, and its rows go stale after three heartbeats.
+
+## Commands and Services on the Modbus map (MB-1d, December 2026)
+
+Needs an SDK with MB-1d: `modbus.bin` version 2, whose entries name the
+endpoint's category and the run's part (`wire/ModbusMapWire.hpp`).
+
+- `modbus_rows::Row` gains `category`, `part` and `withRequest` (whether a
+  call's number is written with its request), and `note`, a call part's use in
+  words. A Command's or a Service's parts are rows of their own, the part after
+  the endpoint's path: `control/Scale#request.value`, `#call`,
+  `#response.result`, `#status.number`, `#status.code`; `fieldPath` is the
+  endpoint's path. A request member's unit and range are read at the call's
+  own path (`control/Move.speed`).
+- `modbus_rows::under(rows, "control/Scale")` takes the call's parts;
+  `functionCodes()` says 03/16 for a request, 03/06/16 for the number of a call
+  without one, 04 for a response and a status.
+- `modbus_rows::line()` for a call: its holding registers first, with the call
+  number, then its input registers, with the status - "Holding 0x000a–0x000e ·
+  40011–40015 · 5 registers · FC 03/16 · call number 0x000e; Input
+  0x003e–0x0041 · 30063–30066 · 4 registers · FC 04 · status 0x0040". A table
+  of one register shows one address ("Holding 0x0007 · 40008 · ..."), and a
+  mark leaves out its address when it is the whole table.
+- `EndpointPanel` shows the Modbus line for a selected Command or Service too;
+  its accessible description says where a master calls it.
+- The export's Note column carries a call part's note ("written with the call
+  number, in one FC 16", the result codes). `modbus_map.py verify --write`
+  never writes a row whose path has a part (`#`).
+- The Viewer's table without a descriptor: the column "Field ID" is
+  "Endpoint ID", followed by a new "Part" column ("Field value", "Service
+  call number", ...). A host that reads the columns by title reads the new
+  names.

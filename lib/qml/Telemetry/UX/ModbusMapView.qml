@@ -3,7 +3,8 @@
 // codes, path, type, served type and scale, access, unit and range - with
 // Copy for the whole table. A map made for another descriptor than the
 // connected device's says so in the warning colour; one whose descriptor is
-// not at hand shows its entries by their Field's ID. MIT.
+// not at hand shows its entries by their endpoint's ID and part. A Command's
+// or a Service's parts (MB-1d) are rows of their own. MIT.
 //
 // FileViewer loads it with `decoded`, a ModbusMapContent.
 import QtQuick
@@ -23,7 +24,7 @@ FocusScope {
     readonly property var characters: ({
         "Address": 8, "Modicon": 8, "Table": 16, "Function codes": 10, "Path": 34, "Name": 12, "Type": 12,
         "Served": 8, "Scale": 7, "Registers": 9, "Access": 14, "Unit": 6, "Range": 20, "Default": 12,
-        "Origin": 10, "Note": 16, "Field ID": 11, "Byte": 6
+        "Origin": 10, "Note": 30, "Endpoint ID": 11, "Part": 22, "Byte": 6
     })
     readonly property var widths: {
         const out = []
