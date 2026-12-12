@@ -50,7 +50,8 @@ Item {
     FontMetrics { id: numbers; font: grid.numberFont }
 
     readonly property int count: offsets ? offsetCount : (cells ? cells.length : 0)
-    readonly property real gap: Type.spacing
+    // The gutter of a table's columns: two long numbers never read as one.
+    readonly property real gap: Type.columnGap
     // The widest number of this row, whole, with the editor's padding on
     // both sides; the table's widest when its owner shares it, so every grid
     // row of a table lays out alike. Measured from the values, not from what
@@ -83,10 +84,10 @@ Item {
     }
     readonly property int lines: offsets ? 1 : (count > 0 ? Math.ceil(count / perLine) : 1)
     // A cell is as wide as eight to a line would make it, never narrower than
-    // its number: fewer to a line keep that width, packed against the value
-    // column's end, rather than spreading the numbers apart.
+    // its number: fewer to a line keep that width, the first columns of the
+    // eight, beside the row's index rather than across the table from it.
     readonly property real cellWidth: Math.max(widest, (room - 7 * gap) / 8)
-    readonly property real blockX: Math.max(0, room - (perLine * cellWidth + (perLine - 1) * gap))
+    readonly property real blockX: 0
     implicitHeight: lines * Type.rowHeight
     // The first element's index, from its name: "[16]" is 16.
     readonly property int firstIndex: count > 0 && !offsets ? parseInt(String(cells[0].name).replace(/[^0-9]/g, "")) : 0
