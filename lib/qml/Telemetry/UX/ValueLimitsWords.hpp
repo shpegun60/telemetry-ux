@@ -476,6 +476,56 @@ inline QString check(const Facts& facts, std::uint64_t bits)
 	return beyond(facts, bits) == Beyond::Within ? QString{} : refusal(facts);
 }
 
+// An integer bound as the Watchlist's Hex form shows a value of its type
+// (E3, E4): "0x", uppercase, zero-padded to the type's width, a signed
+// type's two's complement; empty for a float or a bool.
+inline QString hexText(std::uint64_t bits, ScalarCode code)
+{
+	int digits = 0;
+	switch (code) {
+		case ScalarCode::U8:
+		case ScalarCode::S8: digits = 2; break;
+		case ScalarCode::U16:
+		case ScalarCode::S16: digits = 4; break;
+		case ScalarCode::U32:
+		case ScalarCode::S32: digits = 8; break;
+		case ScalarCode::U64:
+		case ScalarCode::S64: digits = 16; break;
+		default: return {};
+	}
+	const std::uint64_t mask = digits == 16 ? ~std::uint64_t{0} : (std::uint64_t{1} << (4 * digits)) - 1;
+	return QStringLiteral("0x") + QString::number(bits & mask, 16).toUpper().rightJustified(digits, QLatin1Char('0'));
+}
+
+// "0x00000064 to 0x00002710" for an integer range (E4); empty for a float's
+// range or none.
+inline QString rangeHex(const Facts& facts)
+{
+	if (!facts.range)
+		return {};
+	const auto low = hexText(facts.low, facts.number);
+	return low.isEmpty() ? QString{} : words("%1 to %2").arg(low, hexText(facts.high, facts.number));
+}
+
+// The refusal with the bounds in hex as well, for an integer shown in Hex
+// (E3): "Enter a whole number from 100 to 10000 Hz (0x00000064 to
+// 0x00002710)."; without hex, or for a float, refusal(facts).
+inline QString refusal(const Facts& facts, bool hex)
+{
+	const auto both = hex ? rangeHex(facts) : QString{};
+	if (both.isEmpty())
+		return refusal(facts);
+	const bool unit = !facts.unit.isEmpty();
+	const auto low = facts.lowText(), high = facts.highText();
+	if (facts.low == facts.high) {
+		const auto only = hexText(facts.low, facts.number);
+		return unit ? words("Enter %1 %2 (%3); no other value is allowed.").arg(low, facts.unit, only)
+		            : words("Enter %1 (%2); no other value is allowed.").arg(low, only);
+	}
+	return unit ? words("Enter a whole number from %1 to %2 %3 (%4).").arg(low, high, facts.unit, both)
+	            : words("Enter a whole number from %1 to %2 (%3).").arg(low, high, both);
+}
+
 // A typed text checked against the range: empty when the device takes it or
 // the text is no number of the type (the type's own words say that), else
 // the refusal (E1, E2, E5-E8).
@@ -485,6 +535,15 @@ inline QString checkText(const Facts& facts, const QString& text, ScalarCode cod
 		return {};
 	const auto bits = bitsOf(text, code);
 	return bits ? check(facts, *bits) : QString{};
+}
+
+// The same, its refusal with the bounds in hex too when hex (E3).
+inline QString checkText(const Facts& facts, const QString& text, ScalarCode code, bool hex)
+{
+	if (!facts.range)
+		return {};
+	const auto bits = bitsOf(text, code);
+	return bits && beyond(facts, *bits) != Beyond::Within ? refusal(facts, hex) : QString{};
 }
 
 // Every scalar or enum value inside a type, in the type's order, with what its

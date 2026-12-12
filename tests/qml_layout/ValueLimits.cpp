@@ -191,6 +191,18 @@ int main(int argc, char** argv)
 	SAME(vl::beyondStatus(vl::Beyond::Below), "Below range");
 	SAME(vl::spoken(QStringLiteral("2500"), rate), "2500 Hz");
 
+	// E3 and E4 (VL-3): in the Hex form an integer's bounds are said in hex
+	// too, padded to its type's width; a float's are not.
+	SAME(vl::hexText(100, telemetry::ScalarCode::U32), "0x00000064");
+	SAME(vl::hexText(0xFF9C, telemetry::ScalarCode::S16), "0xFF9C");
+	SAME(vl::hexText(0x3F800000, telemetry::ScalarCode::F32), "");
+	SAME(vl::rangeHex(rate), "0x00000064 to 0x00002710");
+	SAME(vl::refusal(rate, true), "Enter a whole number from 100 to 10000 Hz (0x00000064 to 0x00002710).");
+	SAME(vl::refusal(rate, false), "Enter a whole number from 100 to 10000 Hz.");
+	SAME(vl::checkText(rate, QStringLiteral("0x4E20"), telemetry::ScalarCode::U32, true),
+	     "Enter a whole number from 100 to 10000 Hz (0x00000064 to 0x00002710).");
+	SAME(vl::checkText(rate, QStringLiteral("0x3E8"), telemetry::ScalarCode::U32, true), "");
+
 	// A float element: its range and unit apply to every element, its
 	// default is its part of the whole; floats in their shortest text.
 	const auto gainOne = vl::facts(schema, "bench/Config.gains[1]");
@@ -221,6 +233,8 @@ int main(int argc, char** argv)
 	const auto trim = vl::facts(schema, "bench/Config.inner.trim");
 	SAME(vl::hint(trim), "Range -100 to 100 · default -3");
 	SAME(vl::refusal(trim), "Enter a whole number from -100 to 100.");
+	SAME(vl::rangeHex(trim), "0xFF9C to 0x0064");
+	SAME(vl::refusal(trim, true), "Enter a whole number from -100 to 100 (0xFF9C to 0x0064).");
 	CHECK(vl::beyond(trim, std::uint16_t(std::int16_t(-101))) == vl::Beyond::Below);
 	CHECK(vl::beyond(trim, std::uint16_t(std::int16_t(-100))) == vl::Beyond::Within);
 
@@ -300,6 +314,7 @@ int main(int argc, char** argv)
 	// A range of one value.
 	const auto fixed = vl::facts(schema, "bench/Fixed");
 	SAME(vl::refusal(fixed), "Enter 5; no other value is allowed.");
+	SAME(vl::refusal(fixed, true), "Enter 5 (0x0005); no other value is allowed.");
 	SAME(vl::check(fixed, 5), "");
 
 	// Text to bits in each type, as typed or shown: decimal, hex, floats and

@@ -139,6 +139,33 @@ struct Schema {
 };
 } // namespace nested
 
+// A device that declares a range and a unit for one integer: device/Rate,
+// 100 to 10000 Hz (VL-3 E3, E4).
+namespace ranged {
+inline std::uint32_t rate = 1000;
+inline constexpr telemetry::Model model{
+    telemetry::group("device", telemetry::field("Rate", rate).range(100u, 10000u).unit("Hz"))};
+inline constexpr telemetry::descriptor::Descriptor descriptor{model};
+inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();
+
+struct Schema {
+	std::array<std::byte, descriptorBytes.size()> bytes = descriptorBytes;
+	std::array<rt::RuntimeType, 8> types{};
+	std::array<rt::RuntimeMember, 8> members{};
+	std::array<rt::RuntimeEnumEntry, 4> enums{};
+	std::array<rt::RuntimeCatalog, 4> catalogs{};
+	std::array<rt::RuntimeEndpoint, 4> endpoints{};
+	rt::RuntimeSchemaWorkspace workspace{types, members, enums, catalogs, endpoints};
+	rt::RuntimeSchema schema;
+	Schema()
+	{
+		const auto parsed = rt::RuntimeSchema::parse(bytes, workspace);
+		if (!parsed) std::abort();
+		schema = parsed.schema;
+	}
+};
+} // namespace ranged
+
 namespace {
 unsigned checks = 0;
 #define CHECK(...)                                                                                 \
@@ -327,6 +354,31 @@ void numberFormats()
 	CHECK(kept.size() == ux::WatchlistModel::formatLimit && kept.value("kept.Watched") == WatchNumberFormat::Hex);
 	CHECK(!kept.contains(path(ux::WatchlistModel::formatLimit)) && kept.contains(path(ux::WatchlistModel::formatLimit - 1)) &&
 	      kept.contains(path(1)));
+}
+
+// E3 and E4 (VL-3): in the Hex form an integer's Range column and its
+// refusal say the device's bounds in hex, the refusal after the decimal
+// words; another form keeps them decimal, and a change of form tells the
+// Range column.
+void hexBounds()
+{
+	static const ranged::Schema declared;
+	ux::WatchlistModel model;
+	model.setLimits([] { return declared.schema; });
+	CHECK(model.add(ux::WatchEntry::of(0, "device/Rate")));
+	CHECK(model.setResult(0, "Ok", "1000", ux::WatchSample::ofUnsigned(1000), bits(ux::WatchScalar::U32, 4, 1000)));
+	const auto range = [&] { return model.data(model.index(0, 0), ux::WatchlistModel::RangeTextRole).toString(); };
+	CHECK(range() == "100 to 10000");
+	CHECK(model.limitsRefusal(0, "20000") == "Enter a whole number from 100 to 10000 Hz.");
+	QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+	model.setFormat(WatchNumberFormat::Hex);
+	CHECK(changed.count() == 1 && changed.at(0).at(2).value<QList<int>>().contains(ux::WatchlistModel::RangeTextRole));
+	CHECK(range() == "0x00000064 to 0x00002710");
+	CHECK(model.limitsRefusal(0, "20000") == "Enter a whole number from 100 to 10000 Hz (0x00000064 to 0x00002710).");
+	CHECK(model.limitsRefusal(0, "5000").isEmpty());
+	CHECK(model.setRowFormat(0, WatchNumberFormat::Dec));
+	CHECK(changed.count() == 2 && changed.at(1).at(2).value<QList<int>>().contains(ux::WatchlistModel::RangeTextRole));
+	CHECK(range() == "100 to 10000" && model.limitsRefusal(0, "99") == "Enter a whole number from 100 to 10000 Hz.");
 }
 
 void typedEditors()
@@ -2500,6 +2552,7 @@ int main(int argc, char** argv)
 	pushedRows();
 
 	numberFormats();
+	hexBounds();
 	typedEditors();
 	exactCompletionFrames();
 	bulkPublication();
