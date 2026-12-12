@@ -254,7 +254,36 @@ Pane {
     function noteShortType(width) { if (width > typeShortSeen) typeShortSeen = width }
     function resetColumns() { valueSeen = 0; numberSeen = 0; typeSeen = 0; typeShortSeen = 0; ++columnEpoch }
     Connections { target: Type; function onBodyChanged() { panel.resetColumns() } }
+    // ---- CO-1: columns the user arranges (the client's doc/COLUMNS_IN_EVERY_VIEW.md) ----
+    // One arrangement for every section of the panel: Details' by default,
+    // the Batch pane's item by its own key.
+    property string columnsKey: "details"
+    ColumnArrangement {
+        id: columnLayout
+        objectName: "detailColumnLayout"
+        key: panel.columnsKey
+        columns: [
+            {id: "name", title: qsTr("Name"), kind: "name", anchor: "start"},
+            {id: "value", title: qsTr("Value"), kind: "number"},
+            {id: "type", title: qsTr("Type"), kind: "text", optional: true}
+        ]
+    }
+    readonly property var userEms: {
+        void columnLayout.revision
+        return {value: columnLayout.widthEms("value"), type: columnLayout.widthEms("type")}
+    }
+    // A width the user gave, in pixels at this zoom; never past 60 % of the table.
+    function userWidth(id, width) {
+        const ems = userEms[id]
+        return ems > 0 ? Math.min(ems * Type.bodyPixels, width * 0.6) : 0
+    }
+    readonly property string typeVisibility: { void columnLayout.revision; return columnLayout.visibility("type") }
+    // Type before Value, as the user may put it.
+    readonly property bool typeFirst: { void columnLayout.revision; return columnLayout.indexOf("type") < columnLayout.indexOf("value") }
     function valueWidth(width) {
+        const user = userWidth("value", width)
+        if (user > 0)
+            return Math.max(Type.bodyPixels * 4.2, numberSeen, user)
         const most = Math.max(Math.min(Type.bodyPixels * 16.5, width * 0.4), numberSeen)
         return Math.min(Math.max(Type.bodyPixels * 4.2, valueSeen), most)
     }
@@ -270,15 +299,40 @@ Pane {
     // whole column reads "…::Config" while the full names would leave Name
     // less than 7.2 body heights.
     function typeScopesCut(width) {
-        return typeNarrowWidth() < typeWideWidth() && nameRoom(width, typeWideWidth()) < Type.bodyPixels * 7.2
+        return userWidth("type", width) <= 0 && typeNarrowWidth() < typeWideWidth()
+            && nameRoom(width, typeWideWidth()) < Type.bodyPixels * 7.2
     }
-    function typeWidth(width) { return typeScopesCut(width) ? typeNarrowWidth() : typeWideWidth() }
+    function typeWidth(width) {
+        const user = userWidth("type", width)
+        return user > 0 ? Math.max(Type.bodyPixels * 1.5, user) : typeScopesCut(width) ? typeNarrowWidth() : typeWideWidth()
+    }
+    // Type shows while Name keeps 7.2 body heights - or always, or never, as
+    // the user chose in the header's menu.
+    function typeByRoom(width) { return nameRoom(width, typeWidth(width)) >= Type.bodyPixels * 7.2 }
     function typeShown(width) {
-        return nameRoom(width, typeWidth(width)) >= Type.bodyPixels * 7.2
+        return typeVisibility === "shown" ? true : typeVisibility === "hidden" ? false : typeByRoom(width)
     }
-    function typeX(width) { return width - Type.padding - typeWidth(width) }
-    function valueX(width) { return (typeShown(width) ? typeX(width) - Type.columnGap : width - Type.padding) - valueWidth(width) }
-    function nameEnd(width) { return valueX(width) - Type.columnGap }
+    // Value and Type hang from the right edge in the user's order.
+    function typeX(width) {
+        return typeFirst ? width - Type.padding - valueWidth(width) - Type.columnGap - typeWidth(width)
+                         : width - Type.padding - typeWidth(width)
+    }
+    function valueX(width) {
+        return typeFirst ? width - Type.padding - valueWidth(width)
+             : (typeShown(width) ? typeX(width) - Type.columnGap : width - Type.padding) - valueWidth(width)
+    }
+    // Where the first column starts, whichever it is; Name ends a gap before it.
+    function firstX(width) { return typeFirst && typeShown(width) ? typeX(width) : valueX(width) }
+    function nameEnd(width) { return firstX(width) - Type.columnGap }
+    // The header's columns of a table this wide, left to right.
+    function columnCells(width) {
+        const name = {id: "name", x: Type.padding, width: Math.max(0, nameEnd(width) - Type.padding), title: qsTr("Name"),
+                      movable: false, resizable: false}
+        const value = {id: "value", x: valueX(width), width: valueWidth(width), title: qsTr("Value"), movable: true, resizable: true}
+        const type = {id: "type", x: typeX(width), width: typeWidth(width), title: qsTr("Type"), movable: true, resizable: true}
+        const shown = typeShown(width)
+        return !shown ? [name, value] : typeFirst ? [name, type, value] : [name, value, type]
+    }
 
     // The panel's one primary action: Apply, Execute or Call.
     component AccentButton: Button {
@@ -581,6 +635,20 @@ Pane {
             objectName: "tableHeadingRule"
             visible: !heading.bare
             anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.outlineVariant
+        }
+        // CO-1: drag a gap to size Value or Type, a title to swap them,
+        // right-click to hide Type or put the columns back; one Tab stop.
+        ColumnHeader {
+            objectName: "detailColumnHeader"
+            visible: !heading.bare
+            anchors.fill: parent
+            layout: columnLayout
+            cells: panel.columnCells(heading.tableWidth)
+            gap: Type.columnGap
+            guideHeight: heading.view ? heading.view.height : 0
+            fromRight: true
+            automatic: ({type: panel.typeByRoom(heading.tableWidth)})
+            onLeave: if (heading.view) heading.view.forceActiveFocus()
         }
     }
     // ---- Fold memory (spec F): what the user opened, by path ----
@@ -1207,10 +1275,10 @@ Pane {
         property string kind: ""
         // The name's text end, and the room a folded summary or an editor may take left of the value.
         readonly property real nameTextEnd: nameX + Math.min(nameLabel.implicitWidth, Math.max(0, panel.nameEnd(width) - nameX))
-        readonly property real valueRoom: Math.max(0, panel.valueX(width) - Type.tight
+        readonly property real valueRoom: Math.max(0, panel.firstX(width) - Type.tight
             - (nameX + Math.min(nameLabel.implicitWidth, Type.bodyPixels * 3)))
-        readonly property real restRoom: Math.max(0, panel.valueX(width) - (nameTextEnd + Type.columnGap))
-        readonly property real captionRoom: Math.max(0, panel.valueX(width) - nameX)
+        readonly property real restRoom: Math.max(0, panel.firstX(width) - (nameTextEnd + Type.columnGap))
+        readonly property real captionRoom: Math.max(0, panel.firstX(width) - nameX)
         readonly property real captionRightRoom: Math.max(0, width - Type.padding - panel.valueX(width) - panel.valueWidth(width))
         indentation: Type.indent
         leftPadding: 0; rightPadding: 0; topPadding: 0; bottomPadding: 0

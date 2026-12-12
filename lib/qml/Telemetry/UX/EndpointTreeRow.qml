@@ -68,6 +68,9 @@ TreeViewDelegate {
     // gives way; what it says: an endpoint's "1:0", a group's number.
     property real idColumnWidth: 0
     property string columnId: ""
+    // The columns after the name, left to right, as the user arranged them
+    // (CO-1); the default is the row family's.
+    property var columnOrder: ["value", "type", "access", "id"]
     // The row family's columns, placed from the right edge (family_spec A2):
     // a width of 0 leaves a column out. rightClearance keeps the marks clear of
     // the vertical scroll bar.
@@ -390,31 +393,93 @@ TreeViewDelegate {
                 readonly property Item valueLabel: tableValue
                 readonly property Item typeLabel: tableType
                 // In the content item's coordinates: its right edge, then each
-                // column's left edge, right to left.
+                // column's left edge, laid from the right edge in the order
+                // the user arranged (CO-1): the last column ends at the edge.
                 readonly property real rightEdge: treeRow.width - treeRow.leftPadding - treeRow.rightClearance
-                // The ID column takes the right edge; the rest ends a gap before it.
-                readonly property real idX: rightEdge - treeRow.idColumnWidth
-                readonly property real columnsRight: treeRow.idColumnWidth > 0 ? idX - treeRow.columnGap : rightEdge
-                readonly property real accessX: columnsRight - treeRow.accessColumnWidth
-                readonly property real typeX: accessX - (treeRow.accessColumnWidth > 0 ? treeRow.columnGap : 0)
-                                              - treeRow.typeColumnWidth
-                readonly property real valueX: typeX - (treeRow.typeColumnWidth > 0 ? treeRow.columnGap : 0)
-                                               - treeRow.valueColumnWidth
+                function widthOf(id) {
+                    return id === "value" ? treeRow.valueColumnWidth : id === "type" ? treeRow.typeColumnWidth
+                         : id === "access" ? treeRow.accessColumnWidth : id === "id" ? treeRow.idColumnWidth : 0
+                }
+                // The shown columns, left to right, each with its x.
+                readonly property var placed: {
+                    const order = treeRow.columnOrder
+                    const out = []
+                    let x = rightEdge
+                    for (let i = order.length - 1; i >= 0; --i) {
+                        const width = widthOf(order[i])
+                        if (width <= 0)
+                            continue
+                        x -= width
+                        out.unshift({id: order[i], x: x, width: width})
+                        x -= treeRow.columnGap
+                    }
+                    return out
+                }
+                function placeOf(id) {
+                    for (let i = 0; i < placed.length; ++i)
+                        if (placed[i].id === id)
+                            return i
+                    return -1
+                }
+                function xOf(id) {
+                    const at = placeOf(id)
+                    return at >= 0 ? placed[at].x : rightEdge
+                }
+                readonly property real idX: xOf("id")
+                readonly property real accessX: xOf("access")
+                readonly property real typeX: xOf("type")
+                readonly property real valueX: xOf("value")
                 // The glyph after the box slot, the name after the glyph.
                 readonly property real nameX: treeRow.boxSlot + Type.iconSize + Type.spacing
                 // A value this row shows: the type never crosses it.
                 readonly property bool valueTaken: treeRow.valueColumnWidth > 0 && treeRow.valueShown && !treeRow.container
-                // The type runs on over a blank access cell (design D2), and
-                // moves its start left only as far as its own name allows:
-                // first the name down to its floor, only then the type elides.
-                readonly property real typeRight: treeRow.accessColumnWidth > 0 && treeRow.accessMark !== ""
-                    ? typeX + treeRow.typeColumnWidth : columnsRight
-                readonly property real leftLimit: valueTaken ? valueX + treeRow.valueColumnWidth + treeRow.columnGap
-                    : nameX + Math.min(tableName.implicitWidth, Type.nameFloor) + treeRow.columnGap
+                // Whether a column's cell is blank on this row: the type
+                // runs on over a blank cell (design D2) and moves left over
+                // blank ones into its own name's room.
+                function blank(id) {
+                    return id === "value" ? !valueTaken : id === "access" ? treeRow.accessMark === ""
+                         : id === "id" ? treeRow.columnId.length === 0 : treeRow.container
+                }
+                // Where the columns end before the ID column, wherever it stands.
+                readonly property real columnsRight: treeRow.idColumnWidth > 0 && placeOf("id") >= 0
+                    ? Math.max(nameX, idX - treeRow.columnGap) : rightEdge
+                // The type runs right over blank cells, to the next cell that
+                // shows something, the ID column or the edge.
+                readonly property real typeRight: {
+                    const at = placeOf("type")
+                    if (at < 0)
+                        return rightEdge
+                    let end = placed[at].x + placed[at].width
+                    for (let i = at + 1; i < placed.length && placed[i].id !== "id" && blank(placed[i].id); ++i)
+                        end = placed[i].x + placed[i].width
+                    return end
+                }
+                // ... and moves its start left over blank cells, and into its
+                // name's room only as far as the name allows: first the name
+                // down to its floor, only then the type elides.
+                readonly property real leftLimit: {
+                    const at = placeOf("type")
+                    let i = at - 1
+                    while (i >= 0 && blank(placed[i].id))
+                        --i
+                    return i >= 0 ? placed[i].x + placed[i].width + treeRow.columnGap
+                         : nameX + Math.min(tableName.implicitWidth, Type.nameFloor) + treeRow.columnGap
+                }
                 readonly property real typeLeft: Math.max(leftLimit, Math.min(typeX, typeRight - tableType.implicitWidth))
+                // The name ends a gap before the first cell that shows something.
+                readonly property real firstShown: {
+                    for (let i = 0; i < placed.length; ++i) {
+                        const id = placed[i].id
+                        if (id === "type" && !treeRow.container)
+                            return typeLeft
+                        if (!blank(id))
+                            return placed[i].x
+                    }
+                    return rightEdge
+                }
                 readonly property real nameRight: treeRow.container
                     ? columnsRight - (tableCount.visible ? tableCount.implicitWidth + treeRow.columnGap : 0)
-                    : (valueTaken ? valueX : typeLeft) - treeRow.columnGap
+                    : firstShown - treeRow.columnGap
                 // A group's count gives way before its name drops below its
                 // floor: whole parts from the right, "· …" marking the cut;
                 // the first part always stays.

@@ -5,6 +5,7 @@
 // response, a request editor's draft for a Command's arguments and a
 // Service's request - and a Field's definition as Details' provider gives
 // it. MIT.
+#include <Telemetry/UX/ColumnArrangement.hpp>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/DynamicModels.hpp>
 #include "PathLabelChecks.hpp"
@@ -857,10 +858,15 @@ int main(int argc, char** argv)
 				for (auto* guide : guides)
 					CHECK(color(guide) == token("outlineVariant"));
 			}
-			// Tab from Read into the tree: its first row current, with the ring.
+			// Tab from Read: the table's column header first (CO-1, one stop),
+			// then the tree, its first row current, with the ring.
 			auto* read = need(panel, "refreshButton");
 			read->forceActiveFocus(Qt::TabFocusReason);
 			settle(2);
+			QTest::keyClick(window, Qt::Key_Tab);
+			settle(4);
+			auto* columns = need(panel, "detailColumnHeader");
+			CHECK(columns->hasActiveFocus());
 			QTest::keyClick(window, Qt::Key_Tab);
 			settle(4);
 			CHECK(tree->hasActiveFocus() && selection->currentIndex().isValid());
@@ -890,6 +896,62 @@ int main(int argc, char** argv)
 			settle();
 			for (auto* row : all(panel, QStringLiteral("valueRow")))
 				CHECK(!row->property("current").toBool());
+		}
+
+		// CO-1b: Details' columns, hung from the right edge, one arrangement
+		// for every section: Type moved before Value on the heading and every
+		// row from the keys, Value sized by an em, Type hidden from the menu,
+		// Reset; kept under Details' key, apart from the Batch pane's.
+		{
+			fixtures.field(details, true);
+			settle();
+			auto* header = need(panel, "detailColumnHeader");
+			auto* layout = panel->findChild<QObject*>(QStringLiteral("detailColumnLayout"));
+			CHECK(layout && header->property("fromRight").toBool());
+			const auto order = [&] { return layout->property("order").toStringList(); };
+			const auto cellIndex = [&](const char* id) {
+				const auto cells = header->property("cells").toList();
+				for (int i = 0; i < cells.size(); ++i)
+					if (cells.at(i).toMap().value(QStringLiteral("id")) == QLatin1String(id))
+						return i;
+				return -1;
+			};
+			header->forceActiveFocus(Qt::TabFocusReason);
+			settle(2);
+			header->setProperty("focusIndex", cellIndex("type"));
+			QTest::keyClick(window, Qt::Key_Left, Qt::ControlModifier | Qt::ShiftModifier);
+			settle(4);
+			CHECK(order().indexOf(QStringLiteral("type")) < order().indexOf(QStringLiteral("value")));
+			CHECK(need(panel, "tableHeadingType")->x() < need(panel, "tableHeadingValue")->x());
+			auto* gain = rowNamed(panel, "valueRow", QStringLiteral("Gain"));
+			auto* gainType = need(gain, "detailCellType");
+			auto* gainValue = find(gain, QStringLiteral("valueCell"));
+			CHECK(gainValue && gainType->mapToScene(QPointF(gainType->width(), 0)).x() <= gainValue->mapToScene(QPointF(0, 0)).x() + 0.5);
+			shot(window, output, QStringLiteral("details-columns-moved.png"));
+			header->setProperty("focusIndex", cellIndex("value"));
+			QTest::keyClick(window, Qt::Key_Right, Qt::AltModifier);
+			settle(4);
+			double valueEms = -1;
+			QMetaObject::invokeMethod(layout, "widthEms", Q_RETURN_ARG(double, valueEms), Q_ARG(QString, QStringLiteral("value")));
+			CHECK(valueEms > 0);
+			QMetaObject::invokeMethod(header, "openMenu", Q_ARG(QVariant, 1));
+			settle(4);
+			QObject* hideType = find(window->contentItem(), QStringLiteral("columnMenuShow_type"));
+			CHECK(hideType && hideType->property("checked").toBool());
+			QMetaObject::invokeMethod(hideType, "triggered");
+			settle(4);
+			CHECK(!find(panel, QStringLiteral("tableHeadingType")));
+			auto* store = telemetry::ux::ColumnStore::instance();
+			CHECK(!store->layout(QStringLiteral("details")).isEmpty() && store->layout(QStringLiteral("batch.item")).isEmpty());
+			QMetaObject::invokeMethod(header, "openMenu", Q_ARG(QVariant, 1));
+			settle(4);
+			QObject* reset = find(window->contentItem(), QStringLiteral("columnMenuReset"));
+			CHECK(reset && reset->property("enabled").toBool());
+			QMetaObject::invokeMethod(reset, "triggered");
+			settle(4);
+			CHECK(!layout->property("touched").toBool() && store->layout(QStringLiteral("details")).isEmpty() &&
+			      find(panel, QStringLiteral("tableHeadingType")) &&
+			      need(panel, "tableHeadingValue")->x() < need(panel, "tableHeadingType")->x());
 		}
 
 		// The action's result seen (the addendum): busy words, the time and
