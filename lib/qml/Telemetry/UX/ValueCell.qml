@@ -73,6 +73,12 @@ Item {
     // The open value has a step to move by: asked once as it opens.
     readonly property bool steps: open && typeof stepText === "function"
                                   && String(stepText(editorText, 1)).length > 0
+    // The step as the range line says it ("step 0.5"), for the editor's
+    // description (VL-3d K1).
+    readonly property string stepWords: {
+        const found = /(?:^|\u00b7 )[Ss]tep ([^ \u00b7]+)/.exec(limitsHint)
+        return found ? found[1] : ""
+    }
     property string rangeRefusal: ""
     property int beyond: 0
     property string beyondWords: ""
@@ -772,7 +778,9 @@ Item {
                     radius: Type.radius
                 }
                 Accessible.name: qsTr("Value for %1").arg(cell.name)
-                Accessible.description: [cell.invalid ? cell.whyInvalid() : [cell.limitsHint, cell.detail]
+                Accessible.description: [cell.steps && cell.stepWords.length > 0
+                                             ? qsTr("Up and Down change it by %1.").arg(cell.stepWords) : "",
+                                         cell.invalid ? cell.whyInvalid() : [cell.limitsHint, cell.detail]
                                              .filter(function(part) { return part.length > 0 }).join(". "),
                                          captionBox.closedWords.length > 0 ? "" : caption.truncated ? captionBox.words : "",
                                          cell.extraDescription].filter(function(part) { return part.length > 0 }).join(" ")
@@ -797,8 +805,18 @@ Item {
                 Keys.onEscapePressed: function(event) { event.accepted = cell.open; cell.revert() }
                 Keys.onTabPressed: function(event) { cell.keep(false, true); cell.tabbed(true); event.accepted = true }
                 Keys.onBacktabPressed: function(event) { cell.keep(false, true); cell.tabbed(false); event.accepted = true }
-                Keys.onUpPressed: function(event) { event.accepted = cell.stepBy(1) }
-                Keys.onDownPressed: function(event) { event.accepted = cell.stepBy(-1) }
+                // The open editor keeps the keys (VL-3d): Up and Down step by
+                // the device's step and do nothing without one, Page Up and
+                // Page Down ten steps - the table never moves under it.
+                Keys.onUpPressed: function(event) { cell.stepBy(1); event.accepted = true }
+                Keys.onDownPressed: function(event) { cell.stepBy(-1); event.accepted = true }
+                Keys.onPressed: function(event) {
+                    if (event.key !== Qt.Key_PageUp && event.key !== Qt.Key_PageDown)
+                        return
+                    const direction = event.key === Qt.Key_PageUp ? 1 : -1
+                    for (let i = 0; i < 10 && cell.stepBy(direction); ++i) {}
+                    event.accepted = true
+                }
                 onActiveFocusChanged: if (!activeFocus && visible) cell.keep(false, true)
                 // The wheel steps only the editor that has the focus, and only
                 // a value with a step: elsewhere it scrolls the table.
