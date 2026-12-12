@@ -790,10 +790,14 @@ void EndpointModel::setPresentation(const PresentationOverlay& overlay, const QS
 
 void EndpointModel::setLimits(std::function<telemetry::runtime::RuntimeSchema()> schema)
 {
+	// The provider sets it with every presentation: the first source tells
+	// the rows, a later one only replaces it. What was read goes with a new
+	// schema or new rows (setSchemaMetadata, rebuild), never on a click.
+	const bool first = !impl_->limitsSchema;
 	impl_->limitsSchema = std::move(schema);
-	impl_->limitsCache.clear();
-	if (changing())
+	if (!first || changing())
 		return;
+	impl_->limitsCache.clear();
 	QVector<QModelIndex> indices;
 	for (auto* row : std::as_const(impl_->tree.rows))
 		indices.append(createIndex(row->row, 0, row->token));
@@ -956,6 +960,7 @@ void EndpointModel::rebuild(const WorkbenchView& view)
 void EndpointModel::rebuildSource(const Inspector* inspector, const Workbench* workbench,
                                   const WorkbenchView* view)
 {
+	impl_->limitsCache.clear();
 	if (changing())
 		return;
 	impl_->tree.changing = true;
