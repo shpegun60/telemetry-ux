@@ -1947,6 +1947,33 @@ void run(const QString& output, double points, int& screens)
 		QTest::mouseDClick(v.window, Qt::LeftButton, Qt::NoModifier, edge(type).toPoint());
 		settle(60);
 		CHECK(ems("type") < 0 && near(prop(v.panel, "typeColumn"), typeWidth));
+		// Hovered, a title keeps its own hover - its tooltip - under the
+		// header's gestures; a divider takes the hover with the resize cursor.
+		{
+			const auto hovered = [](QObject* item) {
+				for (auto* child : item->children())
+					if (QString::fromLatin1(child->metaObject()->className()).startsWith(QStringLiteral("QQuickHoverHandler")))
+						return child->property("hovered").toBool();
+				return false;
+			};
+			auto* access = shown(v.content, "watchColumnAccess");
+			const auto centre = access->mapToScene(QPointF(access->width() / 2, access->height() / 2)).toPoint();
+			QTest::mouseMove(v.window, centre + QPoint(-2, 0));
+			QTest::mouseMove(v.window, centre);
+			settle(60);
+			CHECK(hovered(access));
+			type = headerCell(header, QStringLiteral("type"));
+			QQuickItem* divider = nullptr;
+			for (auto* item : header->childItems())
+				if (item->objectName() == QStringLiteral("columnDivider_type"))
+					divider = item;
+			CHECK(divider);
+			QTest::mouseMove(v.window, edge(type).toPoint());
+			settle(60);
+			CHECK(hovered(divider) && v.window->cursor().shape() == Qt::SizeHorCursor && !hovered(access));
+			QTest::mouseMove(v.window, QPoint(4, 4));
+			settle(40);
+		}
 		// Value dragged past Type: it lands after it, in the header and on every row.
 		auto value = headerCell(header, QStringLiteral("value"));
 		type = headerCell(header, QStringLiteral("type"));
