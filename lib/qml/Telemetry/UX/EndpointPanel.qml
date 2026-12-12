@@ -731,10 +731,38 @@ Pane {
         view.scheduleActive()
     }
     // Keys for a tree table (spec E); true when the key was taken.
+    // A value's properties beside its row (VL-3g): what its device declares.
+    function showProperties(view, row) {
+        const values = panel.provider.values
+        if (!view || row < 0 || !values || typeof panel.provider.valueProperties !== "function")
+            return false
+        const index = view.modelIndex(Qt.point(0, row))
+        const rowPath = typeof values.pathOf === "function" ? values.pathOf(index) : ""
+        const path = typeof panel.provider.detailsPath === "function" ? panel.provider.detailsPath(rowPath) : rowPath
+        const facts = panel.provider.valueProperties(path)
+        const item = view.itemAtCell(Qt.point(0, row))
+        facts.typeText = item && typeof item.cellType === "string" ? item.cellType : ""
+        facts.beyondWords = item && item.valueItem && item.valueItem.outOfRange === true
+                            && typeof item.valueItem.beyondWords === "string" ? item.valueItem.beyondWords : ""
+        valueProperties.value = facts
+        valueProperties.returnTo = view
+        const at = item ? item.mapToItem(panel, 0, item.height) : Qt.point(0, 0)
+        valueProperties.x = Math.max(0, Math.min(at.x + Type.indent, panel.width - valueProperties.width))
+        valueProperties.y = Math.max(0, Math.min(at.y, panel.height - valueProperties.height))
+        valueProperties.open()
+        return true
+    }
+    ValueProperties {
+        id: valueProperties
+        property var returnTo: null
+        onClosedBack: if (returnTo) returnTo.forceActiveFocus()
+    }
     function treeKey(view, event) {
         const row = view.currentIndexRow()
         if (row < 0)
             return false
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.AltModifier))
+            return panel.showProperties(view, row)
         const branch = panel.rowHasChildren(view, row)
         const open = view.isExpanded(row)
         const plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))
@@ -850,6 +878,13 @@ Pane {
                 if (typeof panel.provider.resetDefaultsUnder === "function")
                     panel.provider.resetDefaultsUnder(rowMenu.valuePath)
             }
+        }
+        MenuItem {
+            objectName: "detailsProperties"
+            visible: !!rowMenu.view && typeof panel.provider.valueProperties === "function"
+            height: visible ? implicitHeight : 0
+            text: qsTr("Properties") + "\t" + qsTr("Alt+Enter")
+            onTriggered: panel.showProperties(rowMenu.view, rowMenu.row)
         }
         MenuItem {
             objectName: "treeMenuCopyPath"

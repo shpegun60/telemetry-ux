@@ -483,6 +483,12 @@ public:
 	// Each of them that differs set to its default, as a typed value is set:
 	// into the draft or the request, nothing sent. Returns how many were set.
 	Q_INVOKABLE int resetDefaultsUnder(const QString& row);
+	// What the device declares for a value by its path ("device/Config.Gain"):
+	// {path, unit, range, step, defaultWords, declared} for its properties
+	// (VL-3g); a value that declares nothing gives declared false.
+	Q_INVOKABLE QVariantMap valueProperties(const QString& path) const;
+	// The path of a row of Details from its PathRole form ("" the root).
+	Q_INVOKABLE QString detailsPath(const QString& row) const;
 	// "path = default" for each of the rows whose value has a default the
 	// device declares (VL-1), in their order: a Batch step that writes them.
 	Q_INVOKABLE QStringList watchDefaultLines(const QVariantList& rows) const;

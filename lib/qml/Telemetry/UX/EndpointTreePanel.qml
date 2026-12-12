@@ -1176,11 +1176,35 @@ Pane {
         endpointTree.collapseRecursively()
     }
     // The keys of the tree (design G): true when the key was taken.
+    // A value's properties beside its row (VL-3g): what its device declares.
+    function showProperties(row) {
+        if (row < 0 || !panel.provider || typeof panel.provider.valueProperties !== "function")
+            return false
+        const cell = endpointTree.itemAtCell(Qt.point(0, row))
+        if (!cell || typeof cell.pathText !== "string" || cell.pathText.length === 0 || cell.container)
+            return false
+        const facts = panel.provider.valueProperties(cell.pathText)
+        facts.typeText = typeof cell.typeText === "string" ? cell.typeText : ""
+        facts.accessWords = typeof cell.accessWords === "string" ? cell.accessWords : ""
+        facts.beyondWords = cell.outOfRange === true && typeof cell.rangeWords === "string" ? cell.rangeWords : ""
+        valueProperties.value = facts
+        const at = cell.mapToItem(panel, 0, cell.height)
+        valueProperties.x = Math.max(0, Math.min(at.x + Type.indent, panel.width - valueProperties.width))
+        valueProperties.y = Math.max(0, Math.min(at.y, panel.height - valueProperties.height))
+        valueProperties.open()
+        return true
+    }
+    ValueProperties {
+        id: valueProperties
+        onClosedBack: endpointTree.forceActiveFocus()
+    }
     function treeKey(event) {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
         const alt = (event.modifiers & Qt.AltModifier) !== 0
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
         const plain = !ctrl && !alt
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && alt && !ctrl)
+            return showProperties(endpointTree.currentRow)
         // Ctrl+F finds, as in the file views; a host's Ctrl+K too.
         if (event.key === Qt.Key_F && ctrl) {
             find()

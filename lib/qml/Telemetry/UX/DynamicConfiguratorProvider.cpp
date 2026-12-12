@@ -4316,6 +4316,37 @@ bool under(const QString& path, const QString& row)
 }
 } // namespace
 
+QVariantMap DynamicConfiguratorProvider::valueProperties(const QString& path) const
+{
+	auto p = d;
+	QVariantMap out{{QStringLiteral("path"), path}, {QStringLiteral("declared"), false}};
+	const auto schema = p->schema();
+	if (!p->current() || !schema.valid() || path.isEmpty())
+		return out;
+	const auto utf8 = path.toUtf8();
+	const auto facts = value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
+	if (facts.empty())
+		return out;
+	out[QStringLiteral("declared")] = true;
+	out[QStringLiteral("unit")] = facts.unit;
+	if (facts.range)
+		out[QStringLiteral("range")] = value_limits::rangeWords(facts);
+	if (facts.hasStep)
+		out[QStringLiteral("step")] =
+		    facts.unit.isEmpty() ? facts.stepText() : QStringLiteral("%1 %2").arg(facts.stepText(), facts.unit);
+	if (facts.hasDefault)
+		out[QStringLiteral("defaultWords")] = facts.defaultWords;
+	return out;
+}
+
+QString DynamicConfiguratorProvider::detailsPath(const QString& row) const
+{
+	const auto& selection = d->selection;
+	if (row.isEmpty())
+		return selection;
+	return row.startsWith(QLatin1Char('[')) ? selection + row : selection + QLatin1Char('.') + row;
+}
+
 QVariantMap DynamicConfiguratorProvider::defaultsUnder(const QString& row) const
 {
 	auto p = d;

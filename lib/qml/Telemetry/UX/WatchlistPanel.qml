@@ -1126,6 +1126,25 @@ Pane {
                                    : (result.message || qsTr("The saved values were not added to the Batch.")),
             result.serial || 0)
     }
+    // A value's properties beside its row (VL-3g).
+    function showProperties(row) {
+        if (!row || typeof provider.valueProperties !== "function")
+            return false
+        const facts = provider.valueProperties(row.name)
+        facts.typeText = row.typeText || ""
+        facts.accessWords = row.accessWords || ""
+        facts.beyondWords = row.rangeBeyond !== 0 ? (row.rangeWords || "") : ""
+        valueProperties.value = facts
+        const at = row.mapToItem(panel, 0, row.height)
+        valueProperties.x = Math.max(0, Math.min(at.x + Type.indent, panel.width - valueProperties.width))
+        valueProperties.y = Math.max(0, Math.min(at.y, panel.height - valueProperties.height))
+        valueProperties.open()
+        return true
+    }
+    ValueProperties {
+        id: valueProperties
+        onClosedBack: watchList.forceActiveFocus()
+    }
     function watchMissing() {
         const missing = provider.watchSetMissing()
         if (missing.length === 0)
@@ -2479,6 +2498,12 @@ Pane {
                 // While a row is edited its keys are the editor's alone.
                 if (editing)
                     return
+                // Alt+Enter: the value's properties, what its device declares (VL-3g).
+                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.AltModifier)
+                        && currentItem !== null && currentItem.isGroup !== true) {
+                    event.accepted = panel.showProperties(currentItem)
+                    return
+                }
                 // Moving selects; Shift extends from the anchor, Ctrl moves
                 // the cursor alone.
                 if (count > 0) {
