@@ -413,6 +413,9 @@ QJsonValue jsonValue(const Node& node)
 struct Data {
 	const rt::RuntimeSchema& schema;
 	schema_text::RowBudget& budget;
+	// A value's declared unit by its path, for the TSV's unit column (VL-3);
+	// null where nothing asks for it.
+	const std::function<QString(const QString&)>* unitOf;
 
 	// A range of an array's elements, each as its own row would write it.
 	QString linesRange(const rt::DynamicValueView& array, std::uint32_t first, std::uint32_t count, int depth) const
@@ -513,7 +516,7 @@ struct Data {
 	{
 		const auto* type = schema.type(view.typeId());
 		if (!type)
-			return budget.take() ? cell(path) + QStringLiteral("\t?\t?\n") : QString{};
+			return budget.take() ? cell(path) + QStringLiteral("\t?\t\t?\n") : QString{};
 		QString out;
 		if (type->kind == TypeKind::Struct) {
 			const auto members = schema.members(view.typeId());
@@ -531,6 +534,7 @@ struct Data {
 		if (!budget.take())
 			return {};
 		return cell(path) + QLatin1Char('\t') + cell(leaf(view).text) + QLatin1Char('\t') +
+		       cell(unitOf ? (*unitOf)(path) : QString{}) + QLatin1Char('\t') +
 		       cell(schema_text::typeText(schema, view.typeId())) + QLatin1Char('\n');
 	}
 };
@@ -1190,7 +1194,7 @@ QString ValuesContent::linesOf(const QModelIndex& index, int depth, bool withSel
 	const auto* at = index.isValid() ? nodeOf(index) : nullptr;
 	if (withSelf && at) {
 		rt::DynamicValueView view;
-		const Data data{schema_->schema, budget};
+		const Data data{schema_->schema, budget, nullptr};
 		const bool whole = wholeShown(index) && viewOf(*at, view);
 		if (at->kind == QStringLiteral("range")) {
 			if (whole)
@@ -1233,7 +1237,7 @@ QJsonValue ValuesContent::jsonOf(const QModelIndex& index, schema_text::RowBudge
 	if (at->unavailable)
 		return budget.take() ? QJsonValue(QJsonValue::Null) : QJsonValue(QJsonValue::Undefined);
 	rt::DynamicValueView view;
-	const Data data{schema_->schema, budget};
+	const Data data{schema_->schema, budget, nullptr};
 	const bool whole = wholeShown(index) && viewOf(*at, view);
 	if (at->kind == QStringLiteral("range")) {
 		QJsonArray array;
@@ -1267,7 +1271,11 @@ QString ValuesContent::tsvOf(const QModelIndex& index, bool withSelf, schema_tex
 	const auto* at = index.isValid() ? nodeOf(index) : nullptr;
 	if (withSelf && at) {
 		rt::DynamicValueView view;
-		const Data data{schema_->schema, budget};
+		// The file's own declarations, from the cache the rows read (VL-1).
+		const std::function<QString(const QString&)> unitOf = [this](const QString& path) {
+			return tree_.limits ? tree_.limits(path, QString()).value(QStringLiteral("unit")).toString() : QString{};
+		};
+		const Data data{schema_->schema, budget, &unitOf};
 		const bool whole = wholeShown(index) && viewOf(*at, view);
 		if (at->kind == QStringLiteral("range")) {
 			if (whole)
@@ -1276,7 +1284,7 @@ QString ValuesContent::tsvOf(const QModelIndex& index, bool withSelf, schema_tex
 			return data.tsv(view, at->path);
 		} else if (at->unavailable || (at->total == 0 && at->kind != QStringLiteral("group"))) {
 			return budget.take() ? cell(at->path) + QLatin1Char('\t') + cell(at->value) + QLatin1Char('\t') +
-			                           cell(at->type) + QLatin1Char('\n')
+			                           cell(unitOf(at->path)) + QLatin1Char('\t') + cell(at->type) + QLatin1Char('\n')
 			                     : QString{};
 		}
 	}
@@ -1309,6 +1317,24 @@ QString ValuesContent::rowOf(const QModelIndex& index) const
 	return cell(at->name) + QLatin1Char('\t') + cell(at->value) + QLatin1Char('\t') + cell(at->type);
 }
 
+namespace {
+// The rows of a TSV copy under their title line: a "unit" column after
+// "value" when any row's value declares a unit (VL-3), dropped otherwise.
+// The rows come with it; a cell holds no tab, so the third is the unit.
+QString tsvTable(const QString& rows)
+{
+	auto lines = rows.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+	const bool units = std::any_of(lines.cbegin(), lines.cend(), [](const QString& line) {
+		return !line.section(QLatin1Char('\t'), 2, 2).isEmpty();
+	});
+	QString out = units ? QStringLiteral("path\tvalue\tunit\ttype\n") : QStringLiteral("path\tvalue\ttype\n");
+	for (const auto& line : std::as_const(lines))
+		out += (units ? line : line.section(QLatin1Char('\t'), 0, 1) + QLatin1Char('\t') + line.section(QLatin1Char('\t'), 3)) +
+		       QLatin1Char('\n');
+	return out;
+}
+} // namespace
+
 QString ValuesContent::textOf(const QModelIndex& index, const QString& format) const
 {
 	const auto* at = nodeOf(index);
@@ -1322,7 +1348,7 @@ QString ValuesContent::textOf(const QModelIndex& index, const QString& format) c
 		return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Indented));
 	}
 	// The note is added after the walk: the walk is what tells whether the bound was reached.
-	auto out = format == QStringLiteral("tsv") ? QStringLiteral("path\tvalue\ttype\n") + tsvOf(index, true, budget)
+	auto out = format == QStringLiteral("tsv") ? tsvTable(tsvOf(index, true, budget))
 	                                           : linesOf(index, 0, true, budget);
 	if ((copyCut_ = budget.cut))
 		out += cutShort() + QLatin1Char('\n');
@@ -1344,7 +1370,7 @@ QString ValuesContent::textOfAll(const QString& format) const
 			object.insert(QStringLiteral("…"), cutShort());
 		return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Indented));
 	}
-	auto out = format == QStringLiteral("tsv") ? QStringLiteral("path\tvalue\ttype\n") + tsvOf({}, false, budget)
+	auto out = format == QStringLiteral("tsv") ? tsvTable(tsvOf({}, false, budget))
 	                                           : linesOf({}, 0, false, budget);
 	if ((copyCut_ = budget.cut))
 		out += cutShort() + QLatin1Char('\n');
