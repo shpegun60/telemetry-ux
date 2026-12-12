@@ -946,11 +946,17 @@ Pane {
     property bool accessSeen: false
     property real nameSeen: 0
     property int deepestSeen: 0
-    // The widest Min, Max or Mean text shown (S4-H), growing only.
+    // The widest Min, Max or Mean text shown (S4-H), growing only. The cells
+    // report while they are made - when the extra columns appear - so the
+    // width changes once, after: extrasFull is still settling then, and a
+    // change inside it would feed back into it (a binding loop).
     property real statSeen: 0
+    property real statPending: 0
     function noteStat(width) {
-        if (width > statSeen)
-            statSeen = width
+        if (width > statSeen && width > statPending) {
+            statPending = width
+            applyMeasured.restart()
+        }
     }
     property real valuePending: 0
     property real typePending: 0
@@ -1007,7 +1013,7 @@ Pane {
     // not report it a second time by itself.
     property int measureEpoch: 0
     function forgetMeasured() {
-        valuePending = typePending = statusPending = namePending = typeShortPending = 0
+        valuePending = typePending = statusPending = namePending = typeShortPending = statPending = 0
         deepestPending = 0
         accessPending = false
         valueSeen = typeSeen = statusSeen = numberSeen = nameSeen = typeShortSeen = statSeen = unitSeen = 0
@@ -1028,6 +1034,7 @@ Pane {
             panel.accessSeen = panel.accessSeen || panel.accessPending
             panel.nameSeen = Math.max(panel.nameSeen, panel.namePending)
             panel.deepestSeen = Math.max(panel.deepestSeen, panel.deepestPending)
+            panel.statSeen = Math.max(panel.statSeen, panel.statPending)
         }
     }
     onCountChanged: if (count === 0) forgetMeasured()
@@ -1237,10 +1244,14 @@ Pane {
     TextMetrics { id: ageMetrics; font.family: panel.font.family; font.pointSize: panel.font.pointSize; text: "59.9 min" }
     readonly property real statColumn: Math.ceil(Math.max(Type.bodyPixels * 3, extraTitleMetrics.advanceWidth, statSeen))
     readonly property real ageColumn: Math.ceil(Math.max(Type.bodyPixels * 3, ageMetrics.advanceWidth))
+    // An extra column's width: the user's, never under its widest number,
+    // else the automatic one. The widest number is read only for a user's
+    // width, so the automatic one follows statColumn alone, as before CO-1.
     function extraWidth(name) {
-        const automatic = name === "age" ? ageColumn : statColumn
-        const least = name === "age" ? ageColumn : Math.max(Math.ceil(statSeen), Type.bodyPixels * 2)
-        return userWidth(name) > 0 ? Math.max(least, userWidth(name)) : automatic
+        const user = userWidth(name)
+        if (user <= 0)
+            return name === "age" ? ageColumn : statColumn
+        return Math.max(name === "age" ? ageColumn : Math.max(Math.ceil(statSeen), Type.bodyPixels * 2), user)
     }
     readonly property real extrasFull: {
         let room = 0
