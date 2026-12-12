@@ -656,6 +656,35 @@ UndoButtons { router: router }
   at all - no boxes, no Add bar, no Watch in its menu - for a second device's
   tree beside the first.
 
+## Columns the user arranges (CO-1)
+
+Every panel with column titles lets the user move, size and hide its columns
+from the titles (the client's `doc/COLUMNS_IN_EVERY_VIEW.md`): drag the gap
+after a title to size its column (before it, where the columns hang from the
+right edge), double-click the gap to give the column back to the panel, drag
+a title to move its column (Esc puts it back), right-click for the optional
+columns, Fit, Move and Reset Columns. The titles are one Tab stop: Left and
+Right go from title to title, Ctrl+Shift+Left/Right move, Alt(+Shift)+Left/
+Right size by one (four) em, Shift+F10 opens the menu, Enter activates the
+title (a sort where the panel sorts), Esc goes back to the rows.
+
+- A column nobody touched stays the panel's own: its automatic width, and
+  shown or hidden by room as before. Numbers never elide - a number column
+  is never narrower than its widest number - and no column takes more than
+  60 % of its panel; a width given to the name column is its cap.
+- **`ColumnStore`** (a singleton, the same object from C++ and QML) keeps
+  every panel's arrangement by key: `watchlist.list`, `watchlist.tree`,
+  `deviceTree`, `details`, `batch.item`, `batch.list`, `files`,
+  `viewer.table.<hash of the headings>` (one per CSV format),
+  `viewer.modbus`, `viewer.values`, `plot.measure`. A host sets `layouts` at
+  start and saves it on `layoutsChanged`; without one nothing outlives the
+  process. With `history` set, Reset Columns is a step of that Undo (kind
+  `columns`); moving and sizing are undone by moving and sizing again.
+- **`ColumnArrangement`** is one panel's model (its columns: id, title,
+  kind, anchor, optional), **`ColumnHeader.qml`** the gestures over the
+  titles a panel draws itself; a panel of the host's own can use both the
+  same way.
+
 ## Theme and Type
 
 Two singletons in `Telemetry.UX` give the panels, and the programs built on them, one
