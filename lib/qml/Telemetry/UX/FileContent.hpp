@@ -71,10 +71,24 @@ public:
 	// empty outside the table.
 	const QString& cell(int row, int column) const noexcept;
 
+	// The columns shown, as the file's columns in their order (CO-1c): the
+	// model's columns are these, the rest are not shown. Empty shows every
+	// column in the file's order. A column outside the file or given twice
+	// refuses the order and changes nothing; a new text shows every column.
+	bool setColumnOrder(std::vector<int> order);
+	const std::vector<int>& columnOrder() const noexcept { return order_; }
+	// The file's column shown at column, or -1.
+	int fileColumn(int column) const noexcept;
+	// The file's own columns, whatever is shown.
+	int fileColumnCount() const noexcept { return static_cast<int>(header_.size()); }
+	const QStringList& fileHeadings() const noexcept { return header_; }
+	bool fileNumeric(int fileColumn) const noexcept;
+
 private:
 	QStringList header_;
 	std::vector<QStringList> rows_;
 	std::vector<bool> numeric_;
+	std::vector<int> order_;
 };
 
 // What a codec knows of a file before it parses it.

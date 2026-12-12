@@ -2290,6 +2290,44 @@ void textAndTable()
 			std::rotate(input.begin(), input.begin() + 3, input.end());
 		}
 	}
+	// The columns shown in the user's order (CO-1c): the file's columns
+	// stay as they are, the shown ones follow the order - cells, headings,
+	// numbers, Copy - the sort stays on its file column and ends when that
+	// column is hidden; a column outside the file or given twice changes
+	// nothing; a new file shows every column again.
+	{
+		FileTableModel source;
+		CHECK(source.setText(QStringLiteral("name,value,unit\nb,2,V\na,1,A\n")));
+		TableRowsModel shown(&source);
+		int fileChanges = 0;
+		QObject::connect(&shown, &TableRowsModel::fileColumnsChanged, &shown, [&] { ++fileChanges; });
+		const auto headings = [&] {
+			QStringList out;
+			for (int c = 0; c < shown.columnCount(); ++c)
+				out << shown.heading(c);
+			return out.join(QLatin1Char('|'));
+		};
+		CHECK(shown.fileColumns().size() == 3 &&
+		      shown.fileColumns().at(1).toMap().value(QStringLiteral("numeric")).toBool() &&
+		      shown.fileColumns().at(2).toMap().value(QStringLiteral("heading")).toString() == QStringLiteral("unit"));
+		shown.sortColumn(1, true);
+		CHECK(shown.cellText(0, 0) == QStringLiteral("b"));
+		CHECK(shown.setColumnOrder({2, 1, 0}) && headings() == QStringLiteral("unit|value|name") &&
+		      shown.numeric(1) && !shown.numeric(0) && shown.fileColumn(0) == 2 && shown.fileColumn(3) == -1);
+		CHECK(shown.sortedColumn() == 1 && shown.descending() && shown.cellText(0, 2) == QStringLiteral("b") &&
+		      shown.cellText(0, 0) == QStringLiteral("V"));
+		CHECK(shown.rowText(0, QStringLiteral("csv")) == QStringLiteral("V,2,b"));
+		CHECK(shown.find(QStringLiteral("A"), true, 0, 0).value(QStringLiteral("column")).toInt() == 0);
+		// Value hidden: its sort ends; the filter reads the shown cells.
+		CHECK(shown.setColumnOrder({0, 2}) && headings() == QStringLiteral("name|unit") && shown.sortedColumn() == -1);
+		CHECK(shown.setFilter(QStringLiteral("2")) == 0 && shown.setFilter(QString()) == 2);
+		CHECK(!shown.setColumnOrder({0, 0}) && !shown.setColumnOrder({3}) && !shown.setColumnOrder({QStringLiteral("x")}) &&
+		      headings() == QStringLiteral("name|unit"));
+		CHECK(shown.setColumnOrder({0, 1, 2}) && source.columnOrder().empty() && headings() == QStringLiteral("name|value|unit"));
+		CHECK(fileChanges == 0);
+		CHECK(shown.setColumnOrder({1}) && source.setText(QStringLiteral("x,y\n1,2\n")) && fileChanges == 1 &&
+		      headings() == QStringLiteral("x|y"));
+	}
 	// The file read again keeps its sort and its filter - the filter field
 	// shows what is applied; a sort past the new file's columns goes.
 	rows.sortBy(1);

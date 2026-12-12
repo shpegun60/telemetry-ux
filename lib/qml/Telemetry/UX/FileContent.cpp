@@ -126,6 +126,7 @@ bool FileTableModel::setText(const QString& text)
 	header_.clear();
 	rows_.clear();
 	numeric_.clear();
+	order_.clear();
 	const bool parsed = parseCsv(text, records) && !records.empty() && !records.front().isEmpty();
 	if (parsed) {
 		header_ = records.front();
@@ -167,7 +168,43 @@ void FileTableModel::clear()
 	header_.clear();
 	rows_.clear();
 	numeric_.clear();
+	order_.clear();
 	endResetModel();
+}
+
+bool FileTableModel::setColumnOrder(std::vector<int> order)
+{
+	std::vector<bool> seen(header_.size(), false);
+	for (const int column : order) {
+		if (column < 0 || column >= fileColumnCount() || seen[static_cast<std::size_t>(column)])
+			return false;
+		seen[static_cast<std::size_t>(column)] = true;
+	}
+	// Every column in the file's order is no order at all.
+	bool identity = static_cast<int>(order.size()) == fileColumnCount();
+	for (std::size_t i = 0; identity && i < order.size(); ++i)
+		identity = order[i] == static_cast<int>(i);
+	if (identity)
+		order.clear();
+	if (order == order_)
+		return true;
+	beginResetModel();
+	order_ = std::move(order);
+	endResetModel();
+	return true;
+}
+
+int FileTableModel::fileColumn(int column) const noexcept
+{
+	if (column < 0 || column >= columnCount())
+		return -1;
+	return order_.empty() ? column : order_[static_cast<std::size_t>(column)];
+}
+
+bool FileTableModel::fileNumeric(int fileColumn) const noexcept
+{
+	return fileColumn >= 0 && fileColumn < static_cast<int>(numeric_.size()) &&
+	       numeric_[static_cast<std::size_t>(fileColumn)];
 }
 
 int FileTableModel::rowCount(const QModelIndex& parent) const
@@ -177,22 +214,25 @@ int FileTableModel::rowCount(const QModelIndex& parent) const
 
 int FileTableModel::columnCount(const QModelIndex& parent) const
 {
-	return parent.isValid() ? 0 : static_cast<int>(header_.size());
+	if (parent.isValid())
+		return 0;
+	return order_.empty() ? static_cast<int>(header_.size()) : static_cast<int>(order_.size());
 }
 
 const QString& FileTableModel::cell(int row, int column) const noexcept
 {
 	static const QString none;
-	if (row < 0 || row >= rowCount() || column < 0 || column >= columnCount())
+	const int file = fileColumn(column);
+	if (row < 0 || row >= rowCount() || file < 0)
 		return none;
-	return rows_[static_cast<std::size_t>(row)].at(column);
+	return rows_[static_cast<std::size_t>(row)].at(file);
 }
 
 QVariant FileTableModel::data(const QModelIndex& index, int role) const
 {
-	if (!index.isValid() || role != Qt::DisplayRole || index.row() >= rowCount() || index.column() >= columnCount())
+	if (!index.isValid() || role != Qt::DisplayRole || index.row() >= rowCount() || fileColumn(index.column()) < 0)
 		return {};
-	return rows_[static_cast<std::size_t>(index.row())].at(index.column());
+	return rows_[static_cast<std::size_t>(index.row())].at(fileColumn(index.column()));
 }
 
 QVariant FileTableModel::headerData(int section, Qt::Orientation orientation, int role) const
@@ -201,12 +241,13 @@ QVariant FileTableModel::headerData(int section, Qt::Orientation orientation, in
 		return {};
 	if (orientation == Qt::Vertical)
 		return section + 1;
-	return section >= 0 && section < header_.size() ? QVariant(header_.at(section)) : QVariant();
+	const int file = fileColumn(section);
+	return file >= 0 ? QVariant(header_.at(file)) : QVariant();
 }
 
 bool FileTableModel::numeric(int column) const
 {
-	return column >= 0 && column < static_cast<int>(numeric_.size()) && numeric_[static_cast<std::size_t>(column)];
+	return fileNumeric(fileColumn(column));
 }
 
 FileContent::FileContent(QObject* parent)

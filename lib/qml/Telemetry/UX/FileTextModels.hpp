@@ -118,10 +118,22 @@ class TableRowsModel final : public QSortFilterProxyModel {
 	Q_PROPERTY(int matchCount READ matchCount NOTIFY matchesChanged)
 	Q_PROPERTY(int matchIndex READ matchIndex NOTIFY matchesChanged)
 	Q_PROPERTY(bool matchesCapped READ matchesCapped NOTIFY matchesChanged)
+	// Every column of the file in its own order, shown or not (CO-1c):
+	// [{heading, numeric}]. A new file changes it; an order does not.
+	Q_PROPERTY(QVariantList fileColumns READ fileColumns NOTIFY fileColumnsChanged)
 public:
 	static constexpr int maxMatches = 100000;
 
 	explicit TableRowsModel(FileTableModel* source, QObject* parent = nullptr);
+
+	QVariantList fileColumns() const;
+	// The columns shown, as the file's columns in their order; an empty list
+	// shows them all. The sort stays on its file column, and ends when that
+	// column is no longer shown. False, and nothing changed, for a column
+	// outside the file or given twice.
+	Q_INVOKABLE bool setColumnOrder(const QVariantList& columns);
+	// The file's column shown at column, or -1.
+	Q_INVOKABLE int fileColumn(int column) const;
 
 	int sortedColumn() const noexcept { return sorted_; }
 	bool descending() const noexcept { return descending_; }
@@ -159,6 +171,7 @@ Q_SIGNALS:
 	void sortChanged();
 	void shownChanged();
 	void matchesChanged();
+	void fileColumnsChanged();
 
 protected:
 	bool lessThan(const QModelIndex& left, const QModelIndex& right) const override;
@@ -178,6 +191,8 @@ private:
 	QString filter_, findText_;
 	int sorted_ = -1;
 	bool descending_ = false, capped_ = false;
+	// An order being applied: the reset it makes is not a new file.
+	bool reordering_ = false;
 	std::vector<std::pair<int, int>> matches_; // shown row, column
 	int current_ = -1;
 	quint64 findRevision_ = 0;

@@ -1412,6 +1412,74 @@ int main(int argc, char** argv)
 	CHECK(await([&] { return child(root, "tableShown")->property("text").toString() == QStringLiteral("1 of 2 rows"); }));
 	child(root, "tableFilter")->setProperty("text", QString());
 	CHECK(await([&] { return child(root, "tableShown")->property("text").toString() == QStringLiteral("2 rows"); }));
+	// The table's columns the user arranges (CO-1c): one arrangement per set
+	// of headings - moved, sized, sorted from a title's Enter, hidden - kept
+	// for the next file with the same headings and not for another.
+	{
+		auto* layout = child(root, "tableColumnLayout");
+		auto* header = child(root, "tableColumnHeader");
+		auto* table = child(root, "fileViewerTable");
+		CHECK(layout && header && table);
+		const auto key = layout->property("key").toString();
+		CHECK(key.startsWith(QStringLiteral("viewer.table.")));
+		const auto cells = [&] { return header->property("cells").toList(); };
+		const auto ids = [&] {
+			QStringList out;
+			for (const auto& cell : cells())
+				out << cell.toMap().value(QStringLiteral("id")).toString();
+			return out.join(QLatin1Char('|'));
+		};
+		const auto widthOf = [&](const QString& id) {
+			for (const auto& cell : cells())
+				if (cell.toMap().value(QStringLiteral("id")).toString() == id)
+					return cell.toMap().value(QStringLiteral("width")).toReal();
+			return -1.0;
+		};
+		CHECK(await([&] { return ids() == QStringLiteral("name|value"); }));
+		bool done = false;
+		CHECK(QMetaObject::invokeMethod(layout, "move", Q_RETURN_ARG(bool, done), Q_ARG(QString, QStringLiteral("value")),
+		                                Q_ARG(int, 0)));
+		CHECK(done && await([&] { return rows->heading(0) == QStringLiteral("value") && ids() == QStringLiteral("value|name"); }));
+		CHECK(rows->cellText(0, 1) == QStringLiteral("Gain") && rows->numeric(0) && !rows->numeric(1));
+		const auto nameBefore = widthOf(QStringLiteral("name"));
+		CHECK(QMetaObject::invokeMethod(layout, "setWidthEms", Q_RETURN_ARG(bool, done),
+		                                Q_ARG(QString, QStringLiteral("name")), Q_ARG(double, 14.0)));
+		CHECK(done && await([&] { return widthOf(QStringLiteral("name")) > nameBefore + 20; }));
+		// Enter on a title sorts by its column, as a click does.
+		CHECK(QMetaObject::invokeMethod(header, "activated", Q_ARG(QString, QStringLiteral("value"))));
+		CHECK(rows->sortedColumn() == 0 && rows->cellText(0, 0) == QStringLiteral("2.5"));
+		rows->clearSort();
+		// Hidden: Value leaves the view and every action on it.
+		CHECK(QMetaObject::invokeMethod(layout, "setShown", Q_RETURN_ARG(bool, done),
+		                                Q_ARG(QString, QStringLiteral("value")), Q_ARG(bool, false)));
+		CHECK(done && await([&] { return table->property("columns").toInt() == 1 && rows->heading(0) == QStringLiteral("name"); }));
+		CHECK(rows->rowText(0, QStringLiteral("tsv")) == QStringLiteral("Gain"));
+		CHECK(QMetaObject::invokeMethod(layout, "setShown", Q_RETURN_ARG(bool, done),
+		                                Q_ARG(QString, QStringLiteral("value")), Q_ARG(bool, true)));
+		CHECK(done && await([&] { return table->property("columns").toInt() == 2 && rows->heading(0) == QStringLiteral("value"); }));
+		// The next file with these headings: the same arrangement.
+		const auto write = [&](const char* name, const char* bytes) {
+			const auto path = folder.filePath(QString::fromLatin1(name));
+			QFile file(path);
+			CHECK(file.open(QIODevice::WriteOnly) && file.write(bytes) > 0);
+			return path;
+		};
+		viewerContent.setLocalFile(write("viewer-2.csv", "name,value\nOffset,1\n"));
+		CHECK(await([&] {
+			return rows->rowCount() == 1 && layout->property("key").toString() == key && rows->heading(0) == QStringLiteral("value");
+		}));
+		// Another set of headings: its own arrangement, the file's order.
+		viewerContent.setLocalFile(write("other.csv", "time,level\n1,2\n"));
+		CHECK(await([&] {
+			return layout->property("key").toString() != key && rows->heading(0) == QStringLiteral("time") &&
+			       ids() == QStringLiteral("time|level");
+		}));
+		viewerContent.setLocalFile(csvPath);
+		CHECK(await([&] { return rows->rowCount() == 2 && rows->heading(0) == QStringLiteral("value"); }));
+		bool reset = false;
+		CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, reset)));
+		CHECK(reset && await([&] { return rows->heading(0) == QStringLiteral("name") && ids() == QStringLiteral("name|value"); }));
+	}
 	CHECK(child(root, "fileViewerFooter")->property("text").toString().endsWith(QStringLiteral("/config/viewer.csv")));
 	CHECK(QMetaObject::invokeMethod(delegate(root, "fileViewerMode_text"), "clicked"));
 	CHECK(viewer->property("shownMode").toString() == QStringLiteral("text"));

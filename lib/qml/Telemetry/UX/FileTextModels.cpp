@@ -336,7 +336,63 @@ TableRowsModel::TableRowsModel(FileTableModel* source, QObject* parent) : QSortF
 		sort(sorted_, descending_ ? Qt::DescendingOrder : Qt::AscendingOrder);
 		Q_EMIT sortChanged();
 		Q_EMIT shownChanged();
+		if (!reordering_)
+			Q_EMIT fileColumnsChanged();
 	});
+}
+
+QVariantList TableRowsModel::fileColumns() const
+{
+	QVariantList out;
+	if (!table_)
+		return out;
+	const auto& headings = table_->fileHeadings();
+	for (int column = 0; column < table_->fileColumnCount(); ++column)
+		out << QVariantMap{{QStringLiteral("heading"), headings.at(column)},
+		                   {QStringLiteral("numeric"), table_->fileNumeric(column)}};
+	return out;
+}
+
+bool TableRowsModel::setColumnOrder(const QVariantList& columns)
+{
+	if (!table_)
+		return false;
+	std::vector<int> order;
+	order.reserve(static_cast<std::size_t>(columns.size()));
+	for (const auto& column : columns) {
+		bool number = false;
+		const int value = column.toInt(&number);
+		if (!number)
+			return false;
+		order.push_back(value);
+	}
+	// The sort follows its file column to where it is shown now, or ends.
+	const int sortedFile = table_->fileColumn(sorted_);
+	const int sortedBefore = sorted_;
+	const bool descendingBefore = descending_;
+	int sortedNow = -1;
+	if (sortedFile >= 0) {
+		if (order.empty())
+			sortedNow = sortedFile;
+		else if (const auto at = std::find(order.begin(), order.end(), sortedFile); at != order.end())
+			sortedNow = static_cast<int>(at - order.begin());
+	}
+	sorted_ = sortedNow;
+	descending_ = sortedNow >= 0 && descending_;
+	reordering_ = true;
+	const bool done = table_->setColumnOrder(std::move(order));
+	reordering_ = false;
+	// A new order resets the rows, which sorts again and says so.
+	if (!done) {
+		sorted_ = sortedBefore;
+		descending_ = descendingBefore;
+	}
+	return done;
+}
+
+int TableRowsModel::fileColumn(int column) const
+{
+	return table_ ? table_->fileColumn(column) : -1;
 }
 
 int TableRowsModel::totalRows() const
