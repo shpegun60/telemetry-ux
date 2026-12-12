@@ -381,8 +381,18 @@ void hexBounds()
 	CHECK(range() == "100 to 10000" && model.limitsRefusal(0, "99") == "Enter a whole number from 100 to 10000 Hz.");
 	// VL-3 V1: a reading past the range names its row; back inside, none.
 	CHECK(model.rangeBeyondNames().isEmpty() && model.rowOfName("device/Rate") == 0 && model.rowOfName("device/Nope") == -1);
+	// The reading that crosses the range tells the row's mark and words, so a
+	// row on screen redraws them.
+	QSignalSpy crossed(&model, &QAbstractItemModel::dataChanged);
 	CHECK(model.setResult(0, "Ok", "20000", ux::WatchSample::ofUnsigned(20000), bits(ux::WatchScalar::U32, 4, 20000)));
 	CHECK(model.rangeBeyondNames() == QStringList{"device/Rate"});
+	CHECK(crossed.count() >= 1);
+	{
+		const auto told = crossed.last().at(2).value<QList<int>>();
+		CHECK(told.contains(ux::WatchlistModel::RangeBeyondRole) && told.contains(ux::WatchlistModel::RangeStatusRole) &&
+		      told.contains(ux::WatchlistModel::RangeWordsRole));
+	}
+	CHECK(model.data(model.index(0, 0), ux::WatchlistModel::RangeStatusRole).toString() == "Above range");
 	CHECK(model.setResult(0, "Ok", "100", ux::WatchSample::ofUnsigned(100), bits(ux::WatchScalar::U32, 4, 100)));
 	CHECK(model.rangeBeyondNames().isEmpty());
 }

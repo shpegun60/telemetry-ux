@@ -497,9 +497,11 @@ void WatchlistModel::invalidateValues()
 		rows_[row].status = QStringLiteral("Stale");
 		rows_[row].text.clear();
 	}
+	// Stale is no reading: nothing past the device's range either.
 	Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
 	                   {StatusRole, TextRole, ShownTextRole, SampleTextRole, SampleValueRole, SampleExactRole,
-	                    StatusCodeRole, EditorTextRole, ValueWordRole, ValueCodeRole});
+	                    StatusCodeRole, EditorTextRole, ValueWordRole, ValueCodeRole, RangeBeyondRole,
+	                    RangeStatusRole, RangeWordsRole});
 }
 
 bool WatchlistModel::setResult(int row, QString status, QString text, WatchSample sample,
@@ -535,10 +537,13 @@ bool WatchlistModel::setResult(int row, QString status, QString text, WatchSampl
 	const bool read = r.status == QStringLiteral("Ok") && r.writeState == QStringLiteral("unconfirmed");
 	if (read)
 		r.writeState.clear();
+	// A new reading can cross the device's range: the row's mark and words
+	// follow it while the row is on screen.
 	QList<int> roles{StatusRole, TextRole, ShownTextRole, SampleRevisionRole, SampleTextRole, SampleEpochRole,
 	                 SampleValueRole, SampleExactRole, StatusCodeRole, EditorTextRole,
 	                 EditorKindRole, EditorChoicesRole, EditorChoicesTruncatedRole,
-	                 TypeTextRole, CategoricalRole, ValueWordRole, ValueCodeRole};
+	                 TypeTextRole, CategoricalRole, ValueWordRole, ValueCodeRole,
+	                 RangeBeyondRole, RangeStatusRole, RangeWordsRole};
 	if (marked)
 		roles.append(ChangedAtRole);
 	if (read)
