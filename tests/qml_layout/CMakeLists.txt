@@ -71,6 +71,10 @@ qt_add_resources(telemetry_qml_value_cell "value-cell-entry" PREFIX "/" BASE "${
 target_compile_features(telemetry_qml_value_cell PRIVATE cxx_std_20)
 target_link_libraries(telemetry_qml_value_cell PRIVATE TelemetryUX::configurator Qt6::Test)
 # One press, one step (UR-1): Ctrl+Z on every place of a window.
+qt_add_executable(telemetry_qml_columns Columns.cpp)
+set_target_properties(telemetry_qml_columns PROPERTIES AUTOMOC ON)
+target_compile_features(telemetry_qml_columns PRIVATE cxx_std_20)
+target_link_libraries(telemetry_qml_columns PRIVATE TelemetryUX::qt_connection Qt6::Test)
 qt_add_executable(telemetry_qml_undo_keys UndoKeys.cpp ScriptSteps.hpp)
 set_target_properties(telemetry_qml_undo_keys PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_undo_keys "undo-keys-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES UndoKeys.qml)

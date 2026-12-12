@@ -141,6 +141,8 @@ def main():
                 ('details-tree', 'telemetry_qml_details_tree', r'Details tree checks=(\d+) warnings=0', 900),
                 ('metadata-tree', 'telemetry_qml_metadata_tree', r'Metadata tree checks=(\d+) warnings=0', 40),
                 ('undo-keys', 'telemetry_qml_undo_keys', r'Undo keys checks=(\d+) warnings=0', 60),
+                # CO-1: columns the user arranges - the model, the store, Reset's undo.
+                ('columns', 'telemetry_qml_columns', r'Columns checks=(\d+) warnings=0', 30),
                 # The Details layout spec's checks 1-16 and the action feedback's
                 # (Details and the Batch at the default body and at 125 %).
                 ('details-layout', 'telemetry_qml_details_layout', r'Details layout checks=(\d+) warnings=0', 1300),

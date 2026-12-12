@@ -26,6 +26,7 @@
 #include <QtQml/QQmlProperty>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
+#include <Telemetry/UX/ColumnArrangement.hpp>
 #include <QtQuickControls2/QQuickStyle>
 #include <QtTest/QTest>
 #include <cmath>
@@ -805,6 +806,31 @@ void lineTwoWhole(View& v, QQuickItem* row, int lines, bool exact)
 		CHECK(bottom <= frameTop + 0.5);
 	}
 	CHECK(sx(caption, caption->width()) <= sx(v.list) + prop(v.panel, "groupRight") + 1);
+}
+
+// CO-1: a header column's cell as the panel gives it, by id.
+QVariantMap headerCell(QQuickItem* header, const QString& id)
+{
+	for (const auto& cell : header->property("cells").toList())
+		if (cell.toMap().value(QStringLiteral("id")).toString() == id)
+			return cell.toMap();
+	return {};
+}
+
+// A press, a drag in steps past the threshold, a release: Qt's test API on
+// the test's own window, never the desktop.
+void dragIn(QQuickWindow* window, QPointF from, QPointF to, bool escape = false)
+{
+	QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from.toPoint());
+	for (int step = 1; step <= 8; ++step) {
+		const auto at = from + (to - from) * (step / 8.0);
+		QTest::mouseMove(window, at.toPoint(), 10);
+	}
+	if (escape)
+		QTest::keyClick(window, Qt::Key_Escape);
+	QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to.toPoint());
+	QCoreApplication::processEvents();
+	QTest::qWait(60);
 }
 
 void run(const QString& output, double points, int& screens)
@@ -1885,6 +1911,106 @@ void run(const QString& output, double points, int& screens)
 		QMetaObject::invokeMethod(v.panel, "revealPath", Q_RETURN_ARG(QVariant, revealed), Q_ARG(QVariant, QStringLiteral("measure/Nope")));
 		CHECK(!revealed.toBool());
 		look.removeFrom(base);
+		resize(v, 560);
+	}
+	// ---- CO-1: the columns the user arranges ----
+	if (exact) {
+		showTree(v, false);
+		resize(v, 900);
+		auto* store = telemetry::ux::ColumnStore::instance();
+		auto* layout = v.panel->findChild<QObject*>(QStringLiteral("watchColumnLayout"));
+		auto* header = shown(v.content, "watchColumnHeader");
+		CHECK(layout && header && headerCell(header, QStringLiteral("name")).value(QStringLiteral("movable")).toBool() == false);
+		const auto order = [&] { return layout->property("order").toStringList(); };
+		const auto ems = [&](const char* id) {
+			double out = -1;
+			QMetaObject::invokeMethod(layout, "widthEms", Q_RETURN_ARG(double, out), Q_ARG(QString, QString::fromLatin1(id)));
+			return out;
+		};
+		const auto at = [&](const QVariantMap& cell, double dx) {
+			return header->mapToScene(QPointF(cell.value(QStringLiteral("x")).toDouble() + dx, header->height() / 2));
+		};
+		const auto edge = [&](const QVariantMap& cell) {
+			return at(cell, cell.value(QStringLiteral("width")).toDouble() + gap / 2);
+		};
+		// A gap dragged 40 px: Type takes the width, in quarter ems; Value
+		// keeps its place; the guide runs down the rows while dragging.
+		auto type = headerCell(header, QStringLiteral("type"));
+		const double typeWidth = type.value(QStringLiteral("width")).toDouble();
+		CHECK(!type.isEmpty() && ems("type") < 0);
+		dragIn(v.window, edge(type), edge(type) + QPointF(40, 0));
+		CHECK(near(ems("type"), std::round((typeWidth + 40) / body * 4) / 4, 0.26) &&
+		      near(prop(v.panel, "typeColumn"), ems("type") * body, 0.75));
+		CHECK(store->layout(QStringLiteral("watchlist.list")).value(QStringLiteral("widths")).toMap().contains(QStringLiteral("type")));
+		// Double-clicked, it fits what it shows again.
+		type = headerCell(header, QStringLiteral("type"));
+		QTest::mouseDClick(v.window, Qt::LeftButton, Qt::NoModifier, edge(type).toPoint());
+		settle(60);
+		CHECK(ems("type") < 0 && near(prop(v.panel, "typeColumn"), typeWidth));
+		// Value dragged past Type: it lands after it, in the header and on every row.
+		auto value = headerCell(header, QStringLiteral("value"));
+		type = headerCell(header, QStringLiteral("type"));
+		const auto typeEnd = at(type, type.value(QStringLiteral("width")).toDouble() - 2);
+		dragIn(v.window, at(value, 8), typeEnd);
+		CHECK(order().indexOf(QStringLiteral("value")) > order().indexOf(QStringLiteral("type")));
+		CHECK(sx(shown(v.content, "watchColumnType")) < sx(shown(v.content, "watchColumnValue")));
+		{
+			auto* row = rowOf(v.list, QStringLiteral("measure/Voltage"));
+			CHECK(near(prop(v.panel, "valueX"), prop(v.panel, "typeX") + prop(v.panel, "typeColumn") + gap) && row);
+		}
+		shot(v, output, QStringLiteral("watch-columns-moved.png"));
+		// The Tree keeps its own arrangement, the List gets its own back.
+		showTree(v, true);
+		CHECK(layout->property("order").toStringList().indexOf(QStringLiteral("value")) == 1);
+		showTree(v, false);
+		header = shown(v.content, "watchColumnHeader");
+		CHECK(order().indexOf(QStringLiteral("value")) > order().indexOf(QStringLiteral("type")));
+		// A drag that Esc ends puts nothing anywhere.
+		const auto before = order();
+		value = headerCell(header, QStringLiteral("value"));
+		dragIn(v.window, at(value, 8), at(headerCell(header, QStringLiteral("name")), 20), true);
+		CHECK(order() == before);
+		// The keys: one Tab stop; Ctrl+Shift+Left moves Value back, Alt+Right
+		// widens it by an em; Esc returns to the rows.
+		header->forceActiveFocus();
+		settle(20);
+		CHECK(header->hasActiveFocus());
+		const int valueCell = [&] {
+			const auto cells = header->property("cells").toList();
+			for (int i = 0; i < cells.size(); ++i)
+				if (cells.at(i).toMap().value(QStringLiteral("id")) == QStringLiteral("value"))
+					return i;
+			return -1;
+		}();
+		header->setProperty("focusIndex", valueCell);
+		key(v.window, Qt::Key_Left, Qt::ControlModifier | Qt::ShiftModifier);
+		CHECK(order().indexOf(QStringLiteral("value")) < order().indexOf(QStringLiteral("type")));
+		const double valueWide = prop(v.panel, "valueColumn");
+		key(v.window, Qt::Key_Right, Qt::AltModifier);
+		CHECK(ems("value") > 0 && prop(v.panel, "valueColumn") >= valueWide);
+		key(v.window, Qt::Key_Escape);
+		CHECK(v.list->hasActiveFocus());
+		// The header's menu: rw hidden, then Reset puts everything back, and
+		// the store forgets the key.
+		auto* menu = v.panel->findChild<QObject*>(QStringLiteral("columnHeaderMenu"));
+		CHECK(menu);
+		QMetaObject::invokeMethod(header, "openMenu", Q_ARG(QVariant, valueCell));
+		settle(60);
+		CHECK(menu->property("visible").toBool());
+		// The menu's items live in the window's overlay.
+		QObject* hideAccess = named(v.window->contentItem(), "columnMenuShow_access");
+		CHECK(hideAccess);
+		QMetaObject::invokeMethod(hideAccess, "triggered");
+		settle(60);
+		CHECK(prop(v.panel, "accessColumn") == 0);
+		QMetaObject::invokeMethod(header, "openMenu", Q_ARG(QVariant, valueCell));
+		settle(60);
+		QObject* reset = named(v.window->contentItem(), "columnMenuReset");
+		CHECK(reset && reset->property("enabled").toBool());
+		QMetaObject::invokeMethod(reset, "triggered");
+		settle(60);
+		CHECK(!layout->property("touched").toBool() && store->layout(QStringLiteral("watchlist.list")).isEmpty() &&
+		      ems("value") < 0 && prop(v.panel, "accessColumn") > 0);
 		resize(v, 560);
 	}
 	screens += 1;
