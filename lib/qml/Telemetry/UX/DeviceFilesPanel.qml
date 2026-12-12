@@ -64,18 +64,98 @@ Pane {
     readonly property string currentName: currentIsFile && currentIndex && currentIndex.valid ? files.data(currentIndex, Qt.DisplayRole) : ""
     readonly property int finishedTransfers: transfers.rowCount() - transfers.activeCount
 
-    // One width per column, shared by the heading and every row.
-    readonly property real sizeWidth: Math.ceil(sizeMetrics.advanceWidth) + 4
+    // ---- CO-1: columns the user arranges (the client's doc/COLUMNS_IN_EVERY_VIEW.md) ----
+    ColumnArrangement {
+        id: columnLayout
+        objectName: "deviceFilesColumnLayout"
+        key: "files"
+        columns: [
+            {id: "name", title: qsTr("Name"), kind: "name", anchor: "start"},
+            {id: "size", title: qsTr("Size"), kind: "number"},
+            {id: "kind", title: qsTr("Kind"), kind: "text", optional: true},
+            {id: "access", title: qsTr("Access"), kind: "glyph", optional: true}
+        ]
+    }
+    // The widths the user gave, in pixels at this zoom; a column never takes
+    // more than 60 % of the list, so a dock made narrower keeps its names.
+    readonly property var userWidths: {
+        void columnLayout.revision
+        const out = {}
+        for (const id of ["name", "size", "kind"]) {
+            const ems = columnLayout.widthEms(id)
+            if (ems > 0)
+                out[id] = id === "name" ? ems * Type.bodyPixels : Math.min(ems * Type.bodyPixels, fileTree.width * 0.6)
+        }
+        return out
+    }
+    // One width per column, shared by the heading and every row: the size
+    // never under its widest number, the kind never under its title.
+    readonly property real sizeWidth: Math.max(Math.ceil(sizeMetrics.advanceWidth) + 4, userWidths.size || 0)
+    readonly property real kindWidth: userWidths.kind > 0
+        ? Math.max(Math.ceil(kindTitleMetrics.advanceWidth) + 4, userWidths.kind)
+        : Math.ceil(Math.max(kindMetrics.advanceWidth, countMetrics.advanceWidth)) + 4
     // What a file is in words, from 360 px; its access as three letters at
-    // every width.
-    readonly property real kindWidth: Math.ceil(Math.max(kindMetrics.advanceWidth,
-                                                         countMetrics.advanceWidth)) + 4
-    readonly property bool kindShown: fileTree.width >= 360
+    // every width - unless the user showed or hid the column.
+    readonly property bool kindByRoom: fileTree.width >= 360
+    readonly property bool kindShown: { void columnLayout.revision; return columnLayout.shownWhen("kind", kindByRoom) }
+    readonly property bool accessShown: { void columnLayout.revision; return columnLayout.shownWhen("access", true) }
     readonly property real markWidth: Math.ceil(markMetrics.advanceWidth) + 2
     TextMetrics { id: sizeMetrics; font.pointSize: Type.caption; text: "888.8 KiB" }
     TextMetrics { id: kindMetrics; font.pointSize: Type.caption; text: qsTr("Capability") }
+    TextMetrics { id: kindTitleMetrics; font.pointSize: Type.caption; text: qsTr("Kind") }
     TextMetrics { id: countMetrics; font.pointSize: Type.caption; text: qsTr("%n files", "", 4096) }
     TextMetrics { id: markMetrics; font.family: Type.fixedFamily; font.pointSize: Type.caption; text: "rws" }
+    // The shown columns in the user's order.
+    readonly property var shownOrder: {
+        void columnLayout.revision
+        return columnLayout.order.filter(function(id) {
+            return id === "kind" ? panel.kindShown : id === "access" ? panel.accessShown : true
+        })
+    }
+    // The access letters keep a gutter of their own before them.
+    function columnWidth(id) {
+        return id === "size" ? sizeWidth : id === "kind" ? kindWidth : id === "access" ? markWidth + Type.padding : 0
+    }
+    // Name takes what the others leave, or less when the user narrowed it;
+    // nameRight is where it ends, from the tree's left edge.
+    readonly property real nameRoom: {
+        let others = 0
+        for (const id of shownOrder)
+            if (id !== "name")
+                others += columnWidth(id) + Type.padding
+        return Math.max(0, fileTree.width - 2 * Type.padding - others)
+    }
+    readonly property real nameWidth: userWidths.name > 0 ? Math.min(nameRoom, Math.max(Type.nameFloor, userWidths.name))
+                                                          : nameRoom
+    readonly property real nameRight: Type.padding + nameWidth
+    // Where each shown column starts, from the tree's left edge: the heading
+    // and every row put their cells there, so a deep row's columns still line
+    // up under a narrowed Name.
+    readonly property var columnX: {
+        const out = {}
+        for (const cell of columnCells)
+            out[cell.id] = cell.x
+        return out
+    }
+    // The header's columns as laid out now, left to right.
+    readonly property var columnCells: {
+        const out = []
+        let x = Type.padding
+        for (const id of shownOrder) {
+            if (id === "name") {
+                out.push({id: id, x: x, width: nameWidth, title: qsTr("Name"), movable: false, resizable: true})
+                x += nameWidth + Type.padding
+                continue
+            }
+            const width = columnWidth(id)
+            const gutter = id === "access" ? Type.padding : 0
+            out.push({id: id, x: x + gutter, width: width - gutter,
+                      title: id === "size" ? qsTr("Size") : id === "kind" ? qsTr("Kind") : qsTr("Access"),
+                      movable: true, resizable: id !== "access"})
+            x += width + Type.padding
+        }
+        return out
+    }
 
     function chosen() {
         if (modelResetting)
@@ -467,33 +547,41 @@ Pane {
             Layout.preferredHeight: heading.implicitHeight + 1
             z: 1
             color: Theme.surfaceWindow
-            RowLayout {
+            // The titles where the rows' cells stand (columnX), at their widths.
+            Item {
                 id: heading
                 objectName: "deviceFilesHeading"
                 visible: fileTree.visible
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                anchors.leftMargin: Type.padding
-                anchors.rightMargin: Type.padding
-                spacing: Type.padding
+                implicitHeight: nameHeading.implicitHeight
 
                 Label {
-                    Layout.fillWidth: true
+                    id: nameHeading
+                    objectName: "deviceFilesNameHeading"
+                    x: Type.padding
+                    width: panel.nameWidth
+                    elide: Text.ElideRight
                     font.pointSize: Type.caption
                     color: Theme.textSecondary
                     text: qsTr("Name")
                 }
                 Label {
-                    Layout.preferredWidth: panel.sizeWidth
+                    objectName: "deviceFilesSizeHeading"
+                    x: panel.columnX.size || 0
+                    width: panel.sizeWidth
                     horizontalAlignment: Text.AlignRight
                     font.pointSize: Type.caption
                     color: Theme.textSecondary
                     text: qsTr("Size")
                 }
                 Label {
+                    objectName: "deviceFilesKindHeading"
                     visible: panel.kindShown
-                    Layout.preferredWidth: panel.kindWidth
+                    x: panel.columnX.kind || 0
+                    width: panel.kindWidth
+                    elide: Text.ElideRight
                     font.pointSize: Type.caption
                     color: Theme.textSecondary
                     text: qsTr("Kind")
@@ -501,8 +589,9 @@ Pane {
                 // The access letters' column, named by its letters.
                 Label {
                     objectName: "deviceFilesAccessHeading"
-                    Layout.preferredWidth: panel.markWidth
-                    Layout.leftMargin: Type.padding
+                    visible: panel.accessShown
+                    x: panel.columnX.access || 0
+                    width: panel.markWidth
                     font.family: Type.fixedFamily
                     font.pointSize: Type.caption
                     color: Theme.textMuted
@@ -513,6 +602,18 @@ Pane {
                     ToolTip.text: qsTr("Access: r can be read, w can be written, s keeps what is written across a restart.")
                     Accessible.name: qsTr("Access")
                 }
+            }
+            // CO-1: drag a gap to size a column, a title to move it,
+            // right-click for the columns; one Tab stop for the keys.
+            ColumnHeader {
+                objectName: "deviceFilesColumnHeader"
+                anchors.fill: parent
+                layout: columnLayout
+                cells: panel.columnCells
+                gap: Type.padding
+                guideHeight: fileTree.height
+                automatic: ({kind: panel.kindByRoom, access: true})
+                onLeave: fileTree.forceActiveFocus()
             }
             Rectangle {
                 anchors.left: parent.left
@@ -632,7 +733,10 @@ Pane {
                 sizeWidth: panel.sizeWidth
                 kindWidth: panel.kindWidth
                 kindShown: panel.kindShown
+                accessShown: panel.accessShown
                 markWidth: panel.markWidth
+                columnX: panel.columnX
+                nameRight: panel.nameRight
                 onRowClicked: function(index, row, modifiers) { panel.rowClicked(index, row, modifiers) }
                 onOpenRequested: function(index) { panel.openIndex(index) }
                 onContextMenuRequested: function(index, x, y) { panel.openMenu(index, this, x, y) }

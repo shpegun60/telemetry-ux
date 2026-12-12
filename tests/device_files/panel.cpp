@@ -38,6 +38,7 @@
 #include <QThread>
 
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -939,6 +940,97 @@ int main(int argc, char** argv)
 	// The columns have titles, and the device has more than system files.
 	CHECK(child(root, "deviceFilesHeading")->property("visible").toBool());
 	CHECK(!child(root, "deviceFilesSystemOnly")->property("visible").toBool());
+
+	// Columns the user arranges (CO-1c): Kind moved before Size, the access
+	// letters hidden, Name narrowed, Size never under its widest number -
+	// every row's cells under the heading's titles, a row inside a folder too -
+	// and Reset puts the panel's own layout back.
+	{
+		auto* panelItem = child(root, "panel");
+		auto* layout = child(root, "deviceFilesColumnLayout");
+		auto* tree = qobject_cast<QQuickItem*>(child(root, "deviceFilesTree"));
+		auto* header = child(root, "deviceFilesColumnHeader");
+		CHECK(layout && tree && header && header->property("activeFocusOnTab").toBool());
+		CHECK(layout->property("key").toString() == QStringLiteral("files"));
+		const QStringList defaults{QStringLiteral("name"), QStringLiteral("size"), QStringLiteral("kind"),
+		                           QStringLiteral("access")};
+		CHECK(layout->property("order").toStringList() == defaults);
+		const auto title = [&](const char* name) { return qobject_cast<QQuickItem*>(child(root, name)); };
+		const auto xIn = [tree](QQuickItem* item) { return item->mapToItem(tree, QPointF{0, 0}).x(); };
+		// Every shown row's `cell` starts where the heading's `heading` does,
+		// and is shown when it is.
+		const auto lined = [&](const char* cell, const char* heading) {
+			QList<QQuickItem*> cells;
+			visualChildren(tree, QString::fromLatin1(cell), cells);
+			auto* top = title(heading);
+			int rows = 0;
+			for (auto* item : cells) {
+				auto* row = item->parentItem();
+				while (row && row->objectName() != QStringLiteral("deviceFileRow"))
+					row = row->parentItem();
+				if (!row || !row->isVisible())
+					continue;
+				++rows;
+				if (item->isVisible() != top->isVisible() || (top->isVisible() && std::abs(xIn(item) - xIn(top)) > 0.5))
+					return false;
+			}
+			return rows >= 3;
+		};
+		const auto allLined = [&] {
+			return lined("deviceFileSize", "deviceFilesSizeHeading") && lined("deviceFileKind", "deviceFilesKindHeading") &&
+			       lined("deviceFileAccess", "deviceFilesAccessHeading");
+		};
+		CHECK(await(allLined));
+		auto* size = title("deviceFilesSizeHeading");
+		auto* kind = title("deviceFilesKindHeading");
+		auto* access = title("deviceFilesAccessHeading");
+		auto* name = title("deviceFilesNameHeading");
+		CHECK(xIn(size) < xIn(kind) && xIn(kind) < xIn(access) && kind->isVisible());
+		// The numbers end at the right edge, the letters last.
+		CHECK(tree->width() - (xIn(access) + access->width()) < 12);
+		const auto sizeWidth = panelItem->property("sizeWidth").toReal();
+		const auto nameWidth = panelItem->property("nameWidth").toReal();
+
+		// Moved: Kind before Size, in the heading and in every row.
+		bool moved = false;
+		CHECK(QMetaObject::invokeMethod(layout, "move", Q_RETURN_ARG(bool, moved), Q_ARG(QString, QStringLiteral("kind")),
+		                                Q_ARG(int, 1)));
+		CHECK(moved && layout->property("order").toStringList() ==
+		                   QStringList({QStringLiteral("name"), QStringLiteral("kind"), QStringLiteral("size"),
+		                                QStringLiteral("access")}));
+		CHECK(await([&] { return xIn(kind) < xIn(size) && allLined(); }));
+
+		// Hidden: the letters go from the heading and the rows; Name takes their room.
+		bool changed = false;
+		CHECK(QMetaObject::invokeMethod(layout, "setShown", Q_RETURN_ARG(bool, changed),
+		                                Q_ARG(QString, QStringLiteral("access")), Q_ARG(bool, false)));
+		CHECK(changed && await([&] { return !access->isVisible() && allLined(); }));
+		CHECK(panelItem->property("nameWidth").toReal() > nameWidth);
+
+		// Narrowed: Name ends sooner and the columns follow it; the room left
+		// stays at the right end.
+		CHECK(QMetaObject::invokeMethod(layout, "setWidthEms", Q_RETURN_ARG(bool, changed),
+		                                Q_ARG(QString, QStringLiteral("name")), Q_ARG(double, 6.0)));
+		CHECK(changed && await([&] { return panelItem->property("nameWidth").toReal() < nameWidth && allLined(); }));
+		CHECK(std::abs(name->width() - panelItem->property("nameWidth").toReal()) < 0.5);
+		const auto nameRight = panelItem->property("nameRight").toReal();
+		CHECK(xIn(kind) > nameRight && xIn(kind) - nameRight < 12);
+		CHECK(xIn(size) + size->width() < tree->width() - 40);
+
+		// Size keeps its widest number: a narrower width changes nothing shown.
+		CHECK(QMetaObject::invokeMethod(layout, "setWidthEms", Q_RETURN_ARG(bool, changed),
+		                                Q_ARG(QString, QStringLiteral("size")), Q_ARG(double, 1.0)));
+		CHECK(await([&] { return std::abs(panelItem->property("sizeWidth").toReal() - sizeWidth) < 0.5 && allLined(); }));
+
+		// Reset: the panel's own order, widths and columns again.
+		bool reset = false;
+		CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, reset)));
+		CHECK(reset && layout->property("order").toStringList() == defaults);
+		CHECK(await([&] {
+			return access->isVisible() && xIn(size) < xIn(kind) && allLined() &&
+			       std::abs(panelItem->property("nameWidth").toReal() - nameWidth) < 0.5;
+		}));
+	}
 
 	// A saved row offers its folder: the host gets the local file.
 	auto* savedRow = delegateWhere(root, "deviceFileTransfer", "index", row);
