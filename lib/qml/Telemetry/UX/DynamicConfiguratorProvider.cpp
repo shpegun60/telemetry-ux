@@ -40,6 +40,7 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <span>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -696,6 +697,28 @@ struct DynamicConfiguratorProvider::Impl {
 	// from before it.
 	QString valuesAt, responseAt;
 	bool valuesFailed = false, responseFailed = false;
+	// The selected request's bytes as it started: at the device's defaults
+	// where it declares them, zero elsewhere. A request that still holds
+	// them is no draft to lose; the editor's own dirty() compares with the
+	// zero request and would ask to discard the defaults.
+	QByteArray requestStart;
+	QByteArray requestBytes() const
+	{
+		QByteArray bytes(int(workbenchPayloadBytes), Qt::Uninitialized);
+		const auto copied =
+		    state->view.copyDraft(std::as_writable_bytes(std::span{bytes.data(), std::size_t(bytes.size())}));
+		if (copied.status != rt::Status::Ok)
+			return {};
+		bytes.truncate(int(copied.value));
+		return bytes;
+	}
+	bool requestChanged() const
+	{
+		if (!state->view.editing())
+			return false;
+		const auto now = requestBytes();
+		return now.isNull() ? state->view.dirty() : now != requestStart;
+	}
 	// The selected request's values set to the device's defaults where it
 	// declares them, through the editor as a typed value is, never sent.
 	void applyRequestDefaults()
@@ -5272,7 +5295,11 @@ bool DynamicConfiguratorProvider::editing() const
 
 bool DynamicConfiguratorProvider::selectionRequiresDiscard() const
 {
-	return d->current() && (d->state->view.dirty() || !d->invalid.isEmpty());
+	if (!d->current())
+		return false;
+	if (!d->invalid.isEmpty())
+		return true;
+	return d->category == 2 || d->category == 3 ? d->requestChanged() : d->state->view.dirty();
 }
 
 bool DynamicConfiguratorProvider::allowMutations() const
@@ -5456,6 +5483,7 @@ bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
 	// December 2026).
 	if (category != 1)
 		p->applyRequestDefaults();
+	p->requestStart = category != 1 ? p->requestBytes() : QByteArray{};
 	// A Service's response shows its structure before any call, "–" in
 	// every value; a Field not read yet shows its definition.
 	p->responses.clear();
