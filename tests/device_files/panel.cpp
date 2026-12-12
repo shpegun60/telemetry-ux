@@ -1891,6 +1891,45 @@ int main(int argc, char** argv)
 		CHECK(await([&] { return (group = delegateWhere(root, "valuesRow", "name", QStringLiteral("test"))) != nullptr; }));
 		kind = visualChild(group, QStringLiteral("valuesRowKind"));
 		CHECK(kind && kind->isVisible() && kind->property("name").toString() == QStringLiteral("group"));
+		// CO-1c: the Values view's columns the user arranges, hung from the
+		// right edge - Type moved before Value, Type hidden, Reset - a Field's
+		// cells under the titles each time, a group's count to the right edge.
+		{
+			auto* valuesTree = qobject_cast<QQuickItem*>(child(root, "valuesTree"));
+			auto* layout = child(root, "valuesColumnLayout");
+			CHECK(valuesTree && layout && child(root, "valuesColumnHeader") &&
+			      layout->property("key").toString() == QStringLiteral("viewer.values"));
+			CHECK(QMetaObject::invokeMethod(valuesTree, "expand", Q_ARG(int, 0)));
+			QQuickItem* field = nullptr;
+			CHECK(await([&] { return (field = delegateWhere(root, "valuesRow", "kind", QStringLiteral("field"))) != nullptr; }));
+			const auto xIn = [valuesTree](QQuickItem* item) { return item->mapToItem(valuesTree, QPointF{}).x(); };
+			const auto title = [&](const char* name) { return qobject_cast<QQuickItem*>(child(root, name)); };
+			// The Field's value cell and type under their titles, or both hidden.
+			const auto lined = [&] {
+				auto* value = visualChild(field, QStringLiteral("valuesRowValue"));
+				auto* type = visualChild(field, QStringLiteral("valuesRowType"));
+				auto* typeTitle = title("valuesTypeHeading");
+				return value && type && std::abs(xIn(value->parentItem()) - xIn(title("valuesValueHeading"))) < 0.5 &&
+				       type->isVisible() == typeTitle->isVisible() &&
+				       (!type->isVisible() || std::abs(xIn(type) - xIn(typeTitle)) < 0.5);
+			};
+			CHECK(await(lined) && xIn(title("valuesValueHeading")) < xIn(title("valuesTypeHeading")));
+			auto* count = visualChild(group, QStringLiteral("valuesRowValue"));
+			CHECK(count && valuesTree->width() - (xIn(count) + count->width()) < 12);
+			bool done = false;
+			CHECK(QMetaObject::invokeMethod(layout, "move", Q_RETURN_ARG(bool, done), Q_ARG(QString, QStringLiteral("type")),
+			                                Q_ARG(int, 1)));
+			CHECK(done && await([&] { return xIn(title("valuesTypeHeading")) < xIn(title("valuesValueHeading")) && lined(); }));
+			CHECK(QMetaObject::invokeMethod(layout, "setShown", Q_RETURN_ARG(bool, done),
+			                                Q_ARG(QString, QStringLiteral("type")), Q_ARG(bool, false)));
+			CHECK(done && await([&] { return !title("valuesTypeHeading")->isVisible() && lined(); }));
+			bool reset = false;
+			CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, reset)));
+			CHECK(reset && await([&] {
+				return title("valuesTypeHeading")->isVisible() &&
+				       xIn(title("valuesValueHeading")) < xIn(title("valuesTypeHeading")) && lined();
+			}));
+		}
 
 		viewer->setProperty("content", QVariant::fromValue<QObject*>(&viewerContent));
 		viewer->setProperty("mode", modeBefore);

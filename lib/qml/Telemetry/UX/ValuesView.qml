@@ -10,7 +10,9 @@
 // never before the last read has ended; Hold keeps what is shown while the
 // reads go on, and shows the newest on release. The values that changed in
 // the latest snapshot are marked. Find narrows the tree; Copy takes a value,
-// a path, or a subtree as text, JSON or TSV. MIT.
+// a path, or a subtree as text, JSON or TSV. Value, Type and rw hang from
+// the right edge; the user moves, sizes and hides them from the header
+// (CO-1). MIT.
 //
 // FileViewer loads it with `decoded`, a ValuesContent, and `content`, the
 // FileContent, whose `live` reads the device's file when there is one. An
@@ -52,17 +54,91 @@ FocusScope {
     readonly property var live: content ? content.live : null
     readonly property bool running: !!live && live.running
 
-    readonly property real valueWidth: Math.min(260, Math.max(Math.round(Type.bodyPixels * 6), width * 0.3))
+    // ---- CO-1: columns the user arranges (the client's doc/COLUMNS_IN_EVERY_VIEW.md) ----
+    ColumnArrangement {
+        id: columnLayout
+        objectName: "valuesColumnLayout"
+        key: "viewer.values"
+        columns: [
+            {id: "name", title: qsTr("Name"), kind: "name", anchor: "start"},
+            {id: "value", title: qsTr("Value"), kind: "number"},
+            {id: "type", title: qsTr("Type"), kind: "text", optional: true},
+            {id: "access", title: qsTr("rw"), kind: "glyph", optional: true}
+        ]
+    }
+    // The widths the user gave, in pixels at this zoom; a column never takes
+    // more than 60 % of the tree.
+    readonly property var userWidths: {
+        void columnLayout.revision
+        const out = {}
+        for (const id of ["value", "type"]) {
+            const ems = columnLayout.widthEms(id)
+            if (ems > 0)
+                out[id] = Math.min(ems * Type.bodyPixels, width * 0.6)
+        }
+        return out
+    }
+    // The value's room (its glyph's 10 px apart): the user's, at least three
+    // body heights, else as before.
+    readonly property real valueWidth: userWidths.value > 0 ? Math.max(Math.round(Type.bodyPixels * 3), userWidths.value)
+                                     : Math.min(260, Math.max(Math.round(Type.bodyPixels * 6), width * 0.3))
     // The widest unit a row has shown, grow-only and capped: the Value
     // column's unit slot, so digits keep one right edge (VL-3c).
     property real unitSeen: 0
     readonly property real unitSlot: unitSeen > 0 ? Math.min(unitSeen, Type.bodyPixels * 5) + Type.groupSpacing : 0
     // Type as narrow as its short words allow, so it stays at most widths;
     // the access two letters under "rw", the first to go (family_spec A3).
-    readonly property real typeWidth: Math.min(Math.round(Type.bodyPixels * 9.6), Math.max(Math.round(Type.bodyPixels * 4.5), width * 0.16))
-    readonly property bool typeShown: width >= Type.bodyPixels * 22
-    readonly property real accessWidth: width >= Type.bodyPixels * 28 ? Math.ceil(accessMetrics.advanceWidth) + 2 : 0
+    readonly property real typeWidth: userWidths.type > 0 ? Math.max(Type.nameFloor, userWidths.type)
+        : Math.min(Math.round(Type.bodyPixels * 9.6), Math.max(Math.round(Type.bodyPixels * 4.5), width * 0.16))
+    // Shown by the room unless the user showed or hid them.
+    readonly property bool typeByRoom: width >= Type.bodyPixels * 22
+    readonly property bool accessByRoom: width >= Type.bodyPixels * 28
+    readonly property bool typeShown: { void columnLayout.revision; return columnLayout.shownWhen("type", typeByRoom) }
+    readonly property real accessWidth: {
+        void columnLayout.revision
+        return columnLayout.shownWhen("access", accessByRoom) ? Math.ceil(accessMetrics.advanceWidth) + 2 : 0
+    }
     TextMetrics { id: accessMetrics; font.family: Type.fixedFamily; font.pointSize: Type.caption; text: "rw" }
+    // The columns right of Name, in the user's order, hung from the tree's
+    // right edge: Value's glyph and a wider gap after it ("230 f32" must not
+    // read as one word). columnX: where each starts, from the tree's left
+    // edge, for the heading and every row; groupLeft: where the first does.
+    readonly property var groupOrder: {
+        void columnLayout.revision
+        return columnLayout.order.filter(function(id) {
+            return id === "value" || (id === "type" && view.typeShown) || (id === "access" && view.accessWidth > 0)
+        })
+    }
+    function columnWidth(id) {
+        return id === "value" ? 10 + valueWidth : id === "type" ? typeWidth : id === "access" ? accessWidth : 0
+    }
+    function gapAfter(id, last) { return last ? 0 : id === "value" ? Type.padding * 2 + 8 : Type.padding }
+    readonly property real groupWidth: {
+        let total = 0
+        for (let i = 0; i < groupOrder.length; ++i)
+            total += columnWidth(groupOrder[i]) + gapAfter(groupOrder[i], i === groupOrder.length - 1)
+        return total
+    }
+    readonly property real groupLeft: tree.width - Type.padding - groupWidth
+    readonly property var columnX: {
+        const out = {}
+        let x = groupLeft
+        for (let i = 0; i < groupOrder.length; ++i) {
+            out[groupOrder[i]] = x
+            x += columnWidth(groupOrder[i]) + gapAfter(groupOrder[i], i === groupOrder.length - 1)
+        }
+        return out
+    }
+    // The header's columns as laid out now, left to right.
+    readonly property var columnCells: {
+        const titles = {value: qsTr("Value"), type: qsTr("Type"), access: qsTr("rw")}
+        const out = [{id: "name", x: Type.padding, width: Math.max(0, groupLeft - Type.padding * 2), title: qsTr("Name"),
+                      movable: false, resizable: false}]
+        for (const id of groupOrder)
+            out.push({id: id, x: columnX[id], width: columnWidth(id), title: titles[id], movable: true,
+                      resizable: id !== "access"})
+        return out
+    }
     // For enabling the menu only; actions read current() when they run.
     readonly property bool hasCurrent: tree.currentRow >= 0
     property alias findText: findField.text
@@ -511,40 +587,68 @@ FocusScope {
             }
         }
 
-        // The columns' titles, at the rows' widths.
-        RowLayout {
+        // The columns' titles where the rows' cells stand (columnX), and over
+        // them the gestures that arrange the columns.
+        Item {
+            objectName: "valuesHeadings"
             visible: view.decoded.valid
             Layout.fillWidth: true
-            Layout.leftMargin: Type.padding
-            Layout.rightMargin: Type.padding
-            spacing: Type.padding
-            Label { Layout.fillWidth: true; text: qsTr("Name"); font.pointSize: Type.caption; color: Theme.textSecondary }
+            Layout.preferredHeight: valueHeading.implicitHeight
             Label {
+                objectName: "valuesNameHeading"
+                x: Type.padding
+                width: Math.max(0, view.groupLeft - Type.padding * 2)
+                elide: Text.ElideRight
+                text: qsTr("Name")
+                font.pointSize: Type.caption
+                color: Theme.textSecondary
+            }
+            Label {
+                id: valueHeading
                 objectName: "valuesValueHeading"
-                Layout.preferredWidth: 10 + view.valueWidth
+                x: view.columnX.value || 0
+                width: 10 + view.valueWidth
                 leftPadding: Type.groupSpacing
                 // Over its numbers, which stand right.
                 horizontalAlignment: Text.AlignRight
+                elide: Text.ElideLeft
                 text: view.decoded.held ? qsTr("Value · held") : qsTr("Value")
                 font.pointSize: Type.caption
                 color: view.decoded.held ? Theme.info : Theme.textSecondary
             }
-            Item { Layout.preferredWidth: 8 }
             Label {
+                objectName: "valuesTypeHeading"
                 visible: view.typeShown
-                Layout.preferredWidth: view.typeWidth
+                x: view.columnX.type || 0
+                width: view.typeWidth
+                elide: Text.ElideRight
                 text: qsTr("Type")
                 font.pointSize: Type.caption
                 color: Theme.textSecondary
             }
             Label {
+                objectName: "valuesAccessHeading"
                 visible: view.accessWidth > 0
-                Layout.preferredWidth: view.accessWidth
+                x: view.columnX.access || 0
+                width: view.accessWidth
                 text: qsTr("rw")
                 font.family: Type.fixedFamily
                 font.pointSize: Type.caption
                 color: Theme.textSecondary
                 Accessible.name: qsTr("Access")
+            }
+            // Drag a gap to size a column, a title to move it, right-click for
+            // the columns and Reset; one Tab stop.
+            ColumnHeader {
+                objectName: "valuesColumnHeader"
+                anchors.fill: parent
+                layout: columnLayout
+                cells: view.columnCells
+                gap: Type.padding
+                fromRight: true
+                guideHeight: tree.height
+                automatic: ({type: view.typeByRoom, access: view.accessByRoom})
+                onLeave: tree.forceActiveFocus()
             }
         }
 
@@ -603,6 +707,9 @@ FocusScope {
                     tree.collapse(tree.currentRow)
             }
             delegate: ValuesRow {
+                columnX: view.columnX
+                groupLeft: view.groupLeft
+                groupWidth: view.groupWidth
                 valueWidth: view.valueWidth
                 unitSlot: view.unitSlot
                 onUnitMeasured: function(width) { if (width > view.unitSeen) view.unitSeen = Math.ceil(width) }

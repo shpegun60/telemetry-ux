@@ -49,6 +49,33 @@ TreeViewDelegate {
     signal unitMeasured(real unitWidth)
     property real typeWidth: 140
     property bool typeShown: true
+    // The view's columns (CO-1): where each starts and where the first does,
+    // from the tree's left edge, and how wide they are together - so the
+    // cells line up with the heading in the user's order at any indent.
+    property var columnX: ({})
+    property real groupLeft: 0
+    property real groupWidth: 0
+    // Without a view's columns (a row on its own), the default order -
+    // Value, Type, rw - hung from the row's right edge as the view does it.
+    function ownWidth(id) { return id === "value" ? 10 + valueWidth : id === "type" ? typeWidth : accessWidth }
+    function ownGap(id, last) { return last ? 0 : id === "value" ? Type.padding * 2 + 8 : Type.padding }
+    readonly property var ownPlace: {
+        const order = ["value"].concat(typeShown ? ["type"] : []).concat(accessWidth > 0 ? ["access"] : [])
+        let total = 0
+        for (let i = 0; i < order.length; ++i)
+            total += ownWidth(order[i]) + ownGap(order[i], i === order.length - 1)
+        const out = {left: width - rightPadding - total, width: total, x: {}}
+        let x = out.left
+        for (let i = 0; i < order.length; ++i) {
+            out.x[order[i]] = x
+            x += ownWidth(order[i]) + ownGap(order[i], i === order.length - 1)
+        }
+        return out
+    }
+    readonly property bool viewPlaced: Object.keys(columnX).length > 0
+    readonly property var placeX: viewPlaced ? columnX : ownPlace.x
+    readonly property real placeLeft: viewPlaced ? groupLeft : ownPlace.left
+    readonly property real placeWidth: viewPlaced ? groupWidth : ownPlace.width
 
     readonly property bool group: kind === "group"
     // A struct's or array's one-line summary while folded; open, its members say it.
@@ -96,31 +123,36 @@ TreeViewDelegate {
                    : qsTr("%1, %2, %3").arg(spokenName).arg(spokenValue).arg(typeText)
     Accessible.description: limitsHint
 
-    contentItem: RowLayout {
-        spacing: Type.padding
-        KindIcon {
-            objectName: "valuesRowKind"
-            visible: row.kindShown
-            kind: row.shownKind
-            color: row.detailColor
-            Layout.leftMargin: -Type.spacing
-            Layout.rightMargin: -Type.tight
-        }
-        Label {
-            Layout.fillWidth: true
-            textFormat: Text.PlainText
-            elide: Text.ElideRight
-            text: row.name
-            color: row.textColor
-            font.weight: row.group ? Type.headingWeight : Font.Normal
+    contentItem: Item {
+        id: cells
+        // The kind's glyph and the name, up to the first column's gap.
+        RowLayout {
+            width: Math.max(0, row.placeLeft - Type.padding - cells.x)
+            height: cells.height
+            spacing: Type.padding
+            KindIcon {
+                objectName: "valuesRowKind"
+                visible: row.kindShown
+                kind: row.shownKind
+                color: row.detailColor
+                Layout.leftMargin: -Type.spacing
+                Layout.rightMargin: -Type.tight
+            }
+            Label {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                text: row.name
+                color: row.textColor
+                font.weight: row.group ? Type.headingWeight : Font.Normal
+            }
         }
         // The value; a changed one is drawn in the info colour. A group's
-        // count spans Value, Type and rw, to the row's right edge.
+        // count spans every column right of Name, to the row's right edge.
         Item {
-            readonly property real groupExtra: 8 + (row.typeShown ? row.typeWidth + Type.padding : 0)
-                                              + (row.accessWidth > 0 ? row.accessWidth + Type.padding : 0)
-            Layout.preferredWidth: 10 + row.valueWidth + (row.group ? groupExtra : 0)
-            Layout.fillHeight: true
+            x: (row.group ? row.placeLeft : (row.placeX.value || 0)) - cells.x
+            width: row.group ? row.placeWidth : 10 + row.valueWidth
+            height: cells.height
             // A reading past the device's range: the warning glyph at the
             // Value column's left edge, which no reading moves (VL-3a O);
             // the ink and the words say it too.
@@ -176,13 +208,13 @@ TreeViewDelegate {
                 Component.onCompleted: if (row.unit.length > 0) row.unitMeasured(advanceWidth)
             }
         }
-        // A wider gap: "230 f32" must not read as one word.
-        Item { visible: !row.group; Layout.preferredWidth: 8 }
         // A named type in two tones, its scope muted, as the Device tree writes it.
         TypeLabel {
             objectName: "valuesRowType"
             visible: row.typeShown && !row.group
-            Layout.preferredWidth: row.typeWidth
+            x: (row.placeX.type || 0) - cells.x
+            width: row.typeWidth
+            anchors.verticalCenter: parent.verticalCenter
             typeText: row.typeText
             nameColor: row.detailColor
             scopeColor: row.highlighted ? Theme.selectedForeground : Theme.textMuted
@@ -193,7 +225,9 @@ TreeViewDelegate {
         Row {
             objectName: "valuesRowAccess"
             visible: row.accessWidth > 0 && !row.group
-            Layout.preferredWidth: row.accessWidth
+            x: (row.placeX.access || 0) - cells.x
+            width: row.accessWidth
+            anchors.verticalCenter: parent.verticalCenter
             readonly property string text: row.access
             Repeater {
                 model: row.access.length
