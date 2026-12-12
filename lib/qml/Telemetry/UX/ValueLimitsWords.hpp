@@ -28,6 +28,26 @@ inline QString words(const char* text)
 	return QCoreApplication::translate("ValueLimits", text);
 }
 
+// A scalar's bits as a number, for what compares readings as numbers (the
+// Plot's chips): exact for every integer up to 2^53 and every float.
+inline double numberOf(std::uint64_t bits, ScalarCode code)
+{
+	switch (code) {
+		case ScalarCode::Bool: return bits ? 1.0 : 0.0;
+		case ScalarCode::U8: return static_cast<std::uint8_t>(bits);
+		case ScalarCode::S8: return std::bit_cast<std::int8_t>(static_cast<std::uint8_t>(bits));
+		case ScalarCode::U16: return static_cast<std::uint16_t>(bits);
+		case ScalarCode::S16: return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(bits));
+		case ScalarCode::U32: return static_cast<std::uint32_t>(bits);
+		case ScalarCode::S32: return std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(bits));
+		case ScalarCode::U64: return static_cast<double>(bits);
+		case ScalarCode::S64: return static_cast<double>(std::bit_cast<std::int64_t>(bits));
+		case ScalarCode::F32: return std::bit_cast<float>(static_cast<std::uint32_t>(bits));
+		case ScalarCode::F64: return std::bit_cast<double>(bits);
+	}
+	return 0.0;
+}
+
 // A scalar's bits as machine text, the way a user types it back: decimal
 // integers, no grouping, "." and an ASCII minus; a float as the shortest text
 // that reads back to the same number in its own width (f32 0.1 is "0.1").
@@ -456,6 +476,56 @@ inline QString check(const Facts& facts, std::uint64_t bits)
 	return beyond(facts, bits) == Beyond::Within ? QString{} : refusal(facts);
 }
 
+// An integer bound as the Watchlist's Hex form shows a value of its type
+// (E3, E4): "0x", uppercase, zero-padded to the type's width, a signed
+// type's two's complement; empty for a float or a bool.
+inline QString hexText(std::uint64_t bits, ScalarCode code)
+{
+	int digits = 0;
+	switch (code) {
+		case ScalarCode::U8:
+		case ScalarCode::S8: digits = 2; break;
+		case ScalarCode::U16:
+		case ScalarCode::S16: digits = 4; break;
+		case ScalarCode::U32:
+		case ScalarCode::S32: digits = 8; break;
+		case ScalarCode::U64:
+		case ScalarCode::S64: digits = 16; break;
+		default: return {};
+	}
+	const std::uint64_t mask = digits == 16 ? ~std::uint64_t{0} : (std::uint64_t{1} << (4 * digits)) - 1;
+	return QStringLiteral("0x") + QString::number(bits & mask, 16).toUpper().rightJustified(digits, QLatin1Char('0'));
+}
+
+// "0x00000064 to 0x00002710" for an integer range (E4); empty for a float's
+// range or none.
+inline QString rangeHex(const Facts& facts)
+{
+	if (!facts.range)
+		return {};
+	const auto low = hexText(facts.low, facts.number);
+	return low.isEmpty() ? QString{} : words("%1 to %2").arg(low, hexText(facts.high, facts.number));
+}
+
+// The refusal with the bounds in hex as well, for an integer shown in Hex
+// (E3): "Enter a whole number from 100 to 10000 Hz (0x00000064 to
+// 0x00002710)."; without hex, or for a float, refusal(facts).
+inline QString refusal(const Facts& facts, bool hex)
+{
+	const auto both = hex ? rangeHex(facts) : QString{};
+	if (both.isEmpty())
+		return refusal(facts);
+	const bool unit = !facts.unit.isEmpty();
+	const auto low = facts.lowText(), high = facts.highText();
+	if (facts.low == facts.high) {
+		const auto only = hexText(facts.low, facts.number);
+		return unit ? words("Enter %1 %2 (%3); no other value is allowed.").arg(low, facts.unit, only)
+		            : words("Enter %1 (%2); no other value is allowed.").arg(low, only);
+	}
+	return unit ? words("Enter a whole number from %1 to %2 %3 (%4).").arg(low, high, facts.unit, both)
+	            : words("Enter a whole number from %1 to %2 (%3).").arg(low, high, both);
+}
+
 // A typed text checked against the range: empty when the device takes it or
 // the text is no number of the type (the type's own words say that), else
 // the refusal (E1, E2, E5-E8).
@@ -465,6 +535,15 @@ inline QString checkText(const Facts& facts, const QString& text, ScalarCode cod
 		return {};
 	const auto bits = bitsOf(text, code);
 	return bits ? check(facts, *bits) : QString{};
+}
+
+// The same, its refusal with the bounds in hex too when hex (E3).
+inline QString checkText(const Facts& facts, const QString& text, ScalarCode code, bool hex)
+{
+	if (!facts.range)
+		return {};
+	const auto bits = bitsOf(text, code);
+	return bits && beyond(facts, *bits) != Beyond::Within ? refusal(facts, hex) : QString{};
 }
 
 // Every scalar or enum value inside a type, in the type's order, with what its
@@ -577,8 +656,34 @@ inline void writeDefaults(const runtime::RuntimeSchema& schema, const QString& e
 }
 
 // A value and its unit, spoken (A1): "312.4 V"; the value alone without one.
+// Q2 (VL-3): a number typed with the value's declared unit after it,
+// "2500 Hz" or "2500Hz": the text without it - the exact unit, case and
+// all, after at most one space, before it a digit, a hex digit or "." - or
+// empty when the text does not end so. A caller tries the text as typed
+// first, so a hex "0x1B" keeps its B. ValueCell.qml's withoutUnit says the
+// same in QML.
+inline QString withoutUnit(const QString& text, const QString& unit)
+{
+	if (unit.isEmpty() || text.size() <= unit.size() || !text.endsWith(unit))
+		return {};
+	auto bare = text.left(text.size() - unit.size());
+	if (bare.endsWith(QLatin1Char(' ')))
+		bare.chop(1);
+	if (bare.isEmpty())
+		return {};
+	const auto last = bare.back();
+	const bool digit = (last >= QLatin1Char('0') && last <= QLatin1Char('9')) ||
+	                   (last >= QLatin1Char('a') && last <= QLatin1Char('f')) ||
+	                   (last >= QLatin1Char('A') && last <= QLatin1Char('F')) || last == QLatin1Char('.');
+	return digit ? bare : QString{};
+}
+
+inline QString spoken(const QString& value, const QString& unit)
+{
+	return unit.isEmpty() || value.isEmpty() ? value : words("%1 %2").arg(value, unit);
+}
 inline QString spoken(const QString& value, const Facts& facts)
 {
-	return facts.unit.isEmpty() || value.isEmpty() ? value : words("%1 %2").arg(value, facts.unit);
+	return spoken(value, facts.unit);
 }
 } // namespace telemetry::ux::value_limits

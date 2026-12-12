@@ -54,7 +54,7 @@ using ux::WatchScalar;
 enum Role {
 	Name = Qt::UserRole + 1, Status, Text, Writable, EditorKind, EditorText, EditorChoices, TypeText, Key, PathTypes,
 	Access, ShownText, Format, ValueWord, ValueCode, HeldText, HeldReason, HeldKind, WriteState, WrittenText,
-	WrittenAt, ChangedAt, WriteScope, Unit, LimitsHint, RangeBeyond, RangeStatus, RangeWords
+	WrittenAt, ChangedAt, WriteScope, Unit, LimitsHint, RangeBeyond, RangeStatus, RangeWords, RangeText, SampleValue
 };
 
 // One watched value of the fixture: its path, where it is on the device, its
@@ -72,8 +72,10 @@ struct Value {
 	double writtenAt = 0, changedAt = 0;
 	bool ownChange = false;
 	// What the device declares (VL-1): the unit, the range line, a reading past it.
-	QString unit, limitsHint, rangeStatus, rangeWords;
+	QString unit, limitsHint, rangeStatus, rangeWords, rangeText;
 	int rangeBeyond = 0;
+	// The reading as a number, for the user's Limits (S4-H); NaN when none.
+	double sample = std::nan("");
 };
 
 ux::WatchValueType typeOf(WatchScalar scalar, quint8 width, bool enumeration = false)
@@ -106,7 +108,7 @@ public:
 		        {WriteState, "writeState"}, {WrittenText, "writtenText"}, {WrittenAt, "writtenAt"},
 		        {ChangedAt, "changedAt"}, {WriteScope, "writeScope"}, {Unit, "unit"},
 		        {LimitsHint, "limitsHint"}, {RangeBeyond, "rangeBeyond"}, {RangeStatus, "rangeStatus"},
-		        {RangeWords, "rangeWords"}};
+		        {RangeWords, "rangeWords"}, {RangeText, "rangeText"}, {SampleValue, "sampleValue"}};
 	}
 };
 
@@ -136,6 +138,7 @@ class Look final : public QObject {
 	Q_PROPERTY(QString watchFormat READ format WRITE setFormat NOTIFY changed)
 	Q_PROPERTY(int watchRevision MEMBER revision NOTIFY changed)
 	Q_PROPERTY(telemetry::ux::UndoHistory* history MEMBER history NOTIFY changed)
+	Q_PROPERTY(QVariantMap watchLimits MEMBER limits NOTIFY changed)
 public:
 	Model model;
 	ux::WatchRows rows;
@@ -145,6 +148,7 @@ public:
 	int interval = 1000, revision = 0;
 	QString status, kind, base;
 	QVariantMap pace;
+	QVariantMap limits;
 	double at = 0;
 	WatchNumberFormat form = WatchNumberFormat::Original;
 	ux::UndoHistory* history = nullptr;
@@ -286,6 +290,9 @@ public:
 		item->setData(value.rangeBeyond, RangeBeyond);
 		item->setData(value.rangeStatus, RangeStatus);
 		item->setData(value.rangeWords, RangeWords);
+		item->setData(value.rangeText, RangeText);
+		if (!std::isnan(value.sample))
+			item->setData(value.sample, SampleValue);
 		item->setData(original, Text);
 		item->setData(value.writable, Writable);
 		item->setData(value.kind, EditorKind);
@@ -526,7 +533,8 @@ public:
 	}
 	// A row whose device declares a unit and a range, its reading past it or not.
 	void addLimitedRow(const QString& path, quint32 field, ux::WatchValueType type, quint64 bits, const QString& typeText,
-	                   const QString& unit, const QString& hint, int beyond, const QString& status, const QString& words)
+	                   const QString& unit, const QString& hint, int beyond, const QString& status, const QString& words,
+	                   const QString& rangeText = {}, double sample = std::nan(""))
 	{
 		Value value;
 		value.path = path;
@@ -539,6 +547,8 @@ public:
 		value.rangeBeyond = beyond;
 		value.rangeStatus = status;
 		value.rangeWords = words;
+		value.rangeText = rangeText;
+		value.sample = sample;
 		values.append(value);
 		model.appendRow(made(value));
 		Q_EMIT changed();
@@ -546,12 +556,50 @@ public:
 	void removeFrom(int row)
 	{
 		while (values.size() > row) {
+			limits.remove(values.last().path);
 			values.removeLast();
 			model.removeRow(model.rowCount() - 1);
 		}
 		Q_EMIT changed();
 	}
 	Q_INVOKABLE void removeWatch(int row) { removeWatchRows({row}); }
+	// The user's Limits by path, as the real provider keeps them; empty bounds clear.
+	Q_INVOKABLE QVariantMap setWatchLimits(const QVariantList& list, const QVariant& low, const QVariant& high)
+	{
+		for (const auto& row : list) {
+			const int at = row.toInt();
+			if (at < 0 || at >= values.size())
+				return {{QStringLiteral("status"), QStringLiteral("refused")}, {QStringLiteral("message"), QStringLiteral("No such row.")}};
+			QVariantMap bounds;
+			if (low.isValid() && !low.isNull())
+				bounds.insert(QStringLiteral("low"), low.toDouble());
+			if (high.isValid() && !high.isNull())
+				bounds.insert(QStringLiteral("high"), high.toDouble());
+			if (bounds.isEmpty())
+				limits.remove(values[at].path);
+			else
+				limits.insert(values[at].path, bounds);
+		}
+		Q_EMIT changed();
+		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("serial"), 1}};
+	}
+	// The row of a watched path, as the real provider finds it (VL-3 V1).
+	Q_INVOKABLE int watchRowOf(const QString& path) const
+	{
+		for (int at = 0; at < values.size(); ++at)
+			if (values[at].path == path)
+				return at;
+		return -1;
+	}
+	// A step of 10 for a value with a unit, nothing for one without (VL-2).
+	Q_INVOKABLE QString watchEditStep(int row, const QString& text, int direction) const
+	{
+		bool number = false;
+		const double now = text.trimmed().toDouble(&number);
+		if (row < 0 || row >= values.size() || values[row].unit.isEmpty() || !number)
+			return {};
+		return QString::number(now + 10.0 * direction);
+	}
 	Q_INVOKABLE void refreshWatch() {}
 	Q_INVOKABLE void startWatch()
 	{
@@ -1752,6 +1800,90 @@ void run(const QString& output, double points, int& screens)
 			if (child->property("text").toString().size() == 1)
 				mark = child;
 		CHECK(mark && mark->property("text").toString() == QStringLiteral("!") && color(mark) == theme("warning"));
+		look.removeFrom(base);
+		resize(v, 560);
+	}
+	// ---- VL-3 L1 and U5 (the designer's spec of 12 December 2026): the
+	// Limits form of one value says what its device declares - the range
+	// with its unit, the unit beside each bound - Up and Down move a bound by
+	// the device's step, and a reading past the user's own Limit says the
+	// bound with its unit ----
+	{
+		const int base = int(look.values.size());
+		const auto path = QStringLiteral("measure/Warm");
+		look.addLimitedRow(path, 42, typeOf(WatchScalar::F32, 4), floatBits(212.5f), QStringLiteral("f32"), QStringLiteral("V"),
+		                   QStringLiteral("Range 0 to 300 V"), 0, QString{}, QString{}, QStringLiteral("0 to 300"), 212.5);
+		resize(v, 1200);
+		QMetaObject::invokeMethod(v.panel, "forgetMeasured");
+		settle(120);
+		auto* warm = rowOf(v.list, path);
+		CHECK(warm);
+		const int at = warm->property("index").toInt();
+		CHECK(QMetaObject::invokeMethod(v.panel, "openLimits", Q_ARG(QVariant, at)));
+		settle(120);
+		const auto found = [&](const char* name) { return v.panel->findChild<QObject*>(QString::fromUtf8(name)); };
+		auto* declared = found("watchLimitsDeviceRange");
+		CHECK(declared && declared->property("visible").toBool() &&
+		      declared->property("text").toString() == QStringLiteral("The device declares 0 to 300 V."));
+		CHECK(color(qobject_cast<QQuickItem*>(declared)) == theme("textSecondary"));
+		auto* lowUnit = found("watchLimitUnitLow");
+		auto* highUnit = found("watchLimitUnitHigh");
+		CHECK(lowUnit && highUnit && lowUnit->property("visible").toBool() && lowUnit->property("text").toString() == QStringLiteral("V") &&
+		      highUnit->property("text").toString() == QStringLiteral("V"));
+		auto* low = qobject_cast<QQuickItem*>(found("watchLimitLow"));
+		auto* high = qobject_cast<QQuickItem*>(found("watchLimitHigh"));
+		CHECK(low && high && low->property("text").toString().isEmpty() && high->property("text").toString().isEmpty());
+		// Up from 250 by the device's step of 10; Down twice; nothing typed, nothing moved.
+		low->setProperty("text", QStringLiteral("250"));
+		low->forceActiveFocus(Qt::TabFocusReason);
+		settle(30);
+		QTest::keyClick(v.window, Qt::Key_Up);
+		CHECK(low->property("text").toString() == QStringLiteral("260"));
+		QTest::keyClick(v.window, Qt::Key_Down);
+		QTest::keyClick(v.window, Qt::Key_Down);
+		CHECK(low->property("text").toString() == QStringLiteral("240"));
+		high->forceActiveFocus(Qt::TabFocusReason);
+		settle(30);
+		QTest::keyClick(v.window, Qt::Key_Up);
+		CHECK(high->property("text").toString().isEmpty() && low->property("text").toString() == QStringLiteral("240"));
+		shot(v, output, QStringLiteral("watch-limits-device-range%1.png").arg(suffix));
+		// High 50 alone: 212.5 V is above it, said with the unit.
+		low->setProperty("text", QString{});
+		high->setProperty("text", QStringLiteral("50"));
+		QMetaObject::invokeMethod(v.panel, "applyLimits", Q_ARG(QVariant, false));
+		settle(120);
+		CHECK(look.limits.value(path).toMap() == (QVariantMap{{QStringLiteral("high"), 50.0}}));
+		auto* row = rowOf(v.list, path);
+		auto* status = row ? named(row, "watchRowStatus") : nullptr;
+		CHECK(status && status->property("text").toString() == QStringLiteral("Above 50 V"));
+		CHECK(color(status) == theme("warning"));
+		// A selection of values has no one device: no line, no units.
+		look.addLimitedRow(QStringLiteral("measure/Cool"), 43, typeOf(WatchScalar::F32, 4), floatBits(1.0f), QStringLiteral("f32"),
+		                   QStringLiteral("A"), QStringLiteral("Range 0 to 5 A"), 0, QString{}, QString{}, QStringLiteral("0 to 5"), 1.0);
+		settle(120);
+		auto* cool = rowOf(v.list, QStringLiteral("measure/Cool"));
+		CHECK(cool);
+		QMetaObject::invokeMethod(&look.rows, "select", Q_ARG(int, at), Q_ARG(bool, false));
+		QMetaObject::invokeMethod(&look.rows, "selectRange", Q_ARG(int, cool->property("index").toInt()), Q_ARG(bool, false));
+		settle(60);
+		CHECK(v.panel->property("selectedCount").toInt() == 2);
+		CHECK(QMetaObject::invokeMethod(v.panel, "openLimits", Q_ARG(QVariant, at)));
+		settle(120);
+		CHECK(!found("watchLimitsDeviceRange")->property("visible").toBool() &&
+		      !found("watchLimitUnitLow")->property("visible").toBool());
+		QTest::keyClick(v.window, Qt::Key_Escape);
+		settle(60);
+		QMetaObject::invokeMethod(&look.rows, "clearSelection");
+		settle(60);
+		// VL-3 V1: Problems' Go to makes the value current, alone selected,
+		// the list given the keyboard; a path not watched changes nothing.
+		QVariant revealed;
+		QMetaObject::invokeMethod(v.panel, "revealPath", Q_RETURN_ARG(QVariant, revealed), Q_ARG(QVariant, QStringLiteral("measure/Cool")));
+		settle(60);
+		CHECK(revealed.toBool() && v.list->property("currentIndex").toInt() == cool->property("index").toInt() &&
+		      v.panel->property("selectedCount").toInt() <= 1 && v.list->hasActiveFocus());
+		QMetaObject::invokeMethod(v.panel, "revealPath", Q_RETURN_ARG(QVariant, revealed), Q_ARG(QVariant, QStringLiteral("measure/Nope")));
+		CHECK(!revealed.toBool());
 		look.removeFrom(base);
 		resize(v, 560);
 	}

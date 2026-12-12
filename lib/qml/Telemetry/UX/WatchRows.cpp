@@ -1237,6 +1237,10 @@ QString WatchRows::summary(const Node& node) const
 			value = !word.isEmpty() ? word : shown.isValid() ? shown.toString() : sourceData(at.source, TextRole).toString();
 			if (value.isEmpty())
 				value = QStringLiteral("–");
+			// A number carries the unit its device declares (VL-3 U4); never "–" or a word.
+			else if (word.isEmpty())
+				if (const auto unit = sourceData(at.source, UnitRole).toString(); !unit.isEmpty())
+					value += QLatin1Char(' ') + unit;
 		} else {
 			const bool elements = !at.children.isEmpty() && element(shape_.nodes.at(at.children.first()));
 			value = elements ? QStringLiteral("[…]") : QStringLiteral("{…}");

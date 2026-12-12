@@ -84,7 +84,14 @@ Value valueText(const runtime::RuntimeSchema& schema, const runtime::DynamicValu
 // A struct or an array folded onto one line: a struct's first four members by
 // name, "{Gain 1, Enabled true, …}", nested ones as "{…}" and "[…]"; an array of
 // plain values, its first eight, "[1, 2, …]". Empty for anything else.
-QString summaryText(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view);
+// With path (the value's own, in the one grammar), a number carries the unit
+// its device declares (VL-3 U4): "{Gain 1.5 V/V, Enabled true, …}", and an
+// array of numbers says its unit once after "]": "[1, 1.5] V/V".
+QString summaryText(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view,
+                    const QString& path = {});
+// The path below a Field of type fieldType to the value at offset whose type
+// is target: ".inner", "[2]", "" for the Field itself; "?" when there is none.
+QString pathBelow(const runtime::RuntimeSchema& schema, TypeId fieldType, std::uint32_t offset, TypeId target);
 
 // A bound on the rows a copy or a find goes through: a large file stays quick.
 // cut says the bound was reached and the rest was left out.

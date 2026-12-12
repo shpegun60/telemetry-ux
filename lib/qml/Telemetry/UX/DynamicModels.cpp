@@ -1725,9 +1725,18 @@ struct ValueModel::Impl {
 	const value_limits::Facts& limitsOf(const Row& row) const
 	{
 		static const value_limits::Facts none;
-		if (!limitsSchema || limitsEndpoint.isEmpty() || row.valueRange)
+		if (row.valueRange)
 			return none;
-		const auto key = pathKey(row.valuePath);
+		return limitsOfKey(pathKey(row.valuePath));
+	}
+
+	// The declarations of the value at key below the endpoint ("Gain",
+	// "inner.trim", "[2]"; "" the endpoint itself).
+	const value_limits::Facts& limitsOfKey(const QString& key) const
+	{
+		static const value_limits::Facts none;
+		if (!limitsSchema || limitsEndpoint.isEmpty())
+			return none;
 		if (const auto found = limitsCache.constFind(key); found != limitsCache.cend())
 			return *found;
 		const auto schema = limitsSchema();
@@ -2028,9 +2037,13 @@ struct ValueModel::Impl {
 			for (const auto& child : held->children) {
 				if (parts.size() == 8)
 					break;
-				const auto shown = child->aggregate ? (child->type == QStringLiteral("struct") ? QStringLiteral("{…}")
-				                                                                                : QStringLiteral("[…]"))
-				                                    : child->value;
+				auto shown = child->aggregate ? (child->type == QStringLiteral("struct") ? QStringLiteral("{…}")
+				                                                                          : QStringLiteral("[…]"))
+				                              : child->value;
+				// A member's number with the unit its device declares (VL-3 U4).
+				if (kind == QStringLiteral("struct") && !child->aggregate && shown != dash())
+					if (const auto& unit = limitsOf(*child).unit; !unit.isEmpty())
+						shown += QLatin1Char(' ') + unit;
 				parts << (kind == QStringLiteral("struct") ? child->name + QLatin1Char(' ') + shown : shown);
 			}
 			return parts;
@@ -2044,9 +2057,17 @@ struct ValueModel::Impl {
 			const auto info = inspector.info(child.value);
 			if (!info)
 				break;
-			const auto shown = info.value.kind == Kind::Struct ? QStringLiteral("{…}")
-			                   : info.value.kind == Kind::Array ? QStringLiteral("[…]")
-			                                                    : leafSummary(child.value, info.value);
+			auto shown = info.value.kind == Kind::Struct ? QStringLiteral("{…}")
+			             : info.value.kind == Kind::Array ? QStringLiteral("[…]")
+			                                              : leafSummary(child.value, info.value);
+			// A member's number with the unit its device declares (VL-3 U4).
+			if (kind == QStringLiteral("struct") && info.value.kind == Kind::Scalar && shown != QStringLiteral("?")) {
+				const auto base = row.valueRange ? QString{} : pathKey(row.valuePath);
+				const auto name = text(info.value.name);
+				if (const auto& unit = limitsOfKey(base.isEmpty() ? name : base + QLatin1Char('.') + name).unit;
+				    !unit.isEmpty() && shown != QStringLiteral("true") && shown != QStringLiteral("false"))
+					shown += QLatin1Char(' ') + unit;
+			}
 			parts << (kind == QStringLiteral("struct") ? text(info.value.name) + QLatin1Char(' ') + shown : shown);
 		}
 		return parts;

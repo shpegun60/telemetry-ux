@@ -16,6 +16,7 @@
 #include <QtTest/QTest>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <stdexcept>
 
 namespace {
@@ -363,6 +364,38 @@ int main(int argc, char** argv)
 		QString idle;
 		CHECK(QMetaObject::invokeMethod(modeChoice, "textAt", Q_RETURN_ARG(QString, idle), Q_ARG(int, 0)));
 		CHECK(idle == QStringLiteral("Idle (0)") && modeChoice->property("displayText").toString().endsWith(QLatin1Char(')')));
+		// R7: the device's default says "default" in its entry, and in its
+		// spoken name; the others say nothing more.
+		{
+			QVariant popupVariant = modeChoice->property("popup");
+			auto* popup = popupVariant.value<QObject*>();
+			CHECK(popup && QMetaObject::invokeMethod(popup, "open"));
+			settle();
+			QList<QQuickItem*> entries;
+			std::function<void(QQuickItem*)> collect = [&](QQuickItem* item) {
+				if (item->objectName() == QStringLiteral("valueChoiceItem"))
+					entries << item;
+				for (auto* child : item->childItems())
+					collect(child);
+			};
+			if (auto* list = popup->property("contentItem").value<QQuickItem*>())
+				collect(list);
+			QQuickItem* run = nullptr;
+			int marked = 0;
+			for (auto* entry : entries) {
+				auto* tag = named(entry, QStringLiteral("valueChoiceDefault"));
+				if (tag && tag->isVisible()) {
+					++marked;
+					run = entry;
+				}
+			}
+			CHECK(marked == 1 && run && run->property("modelData").toMap().value(QStringLiteral("text")).toString() == QStringLiteral("1"));
+			// Closing the list closes the cell (keep); it is opened again.
+			QMetaObject::invokeMethod(popup, "close");
+			settle();
+			CHECK(QMetaObject::invokeMethod(mode, "begin"));
+			settle();
+		}
 		// In hex, as the Watchlist's hex form: "Idle (0x00)".
 		CHECK(mode->setProperty("hexCodes", true));
 		settle();
@@ -479,6 +512,62 @@ int main(int argc, char** argv)
 		named(content, QStringLiteral("elsewhere"))->forceActiveFocus();
 		settle();
 		CHECK(committed() == 2 && !draft->property("open").toBool());
+		// Q2 (VL-3): a number typed with its declared unit after it is the
+		// number - after one space or none, the exact unit only - and a text
+		// that is a value as typed keeps its last letter.
+		{
+			auto* sized = named(content, QStringLiteral("unitDraftCell"));
+			auto* unitLog = window->findChild<QObject*>(QStringLiteral("unitLog"));
+			CHECK(sized && unitLog);
+			const auto last = [&] {
+				const auto list = unitLog->property("committed").toList();
+				return list.isEmpty() ? QString() : list.last().toString();
+			};
+			const auto typed = [&](const QString& words, bool enter) {
+				CHECK(QMetaObject::invokeMethod(sized, "begin"));
+				settle();
+				QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+				typeText(window, words);
+				settle();
+				if (enter) {
+					QTest::keyClick(window, Qt::Key_Return);
+					settle();
+				}
+			};
+			typed(QStringLiteral("27 B"), true);
+			CHECK(last() == QStringLiteral("27") && !sized->property("open").toBool());
+			typed(QStringLiteral("28B"), true);
+			CHECK(last() == QStringLiteral("28"));
+			typed(QStringLiteral("0x1B"), true);
+			CHECK(last() == QStringLiteral("0x1B"));
+			typed(QStringLiteral("29 b"), false);
+			CHECK(sized->property("invalid").toBool() && sized->property("open").toBool());
+			QTest::keyClick(window, Qt::Key_Escape);
+			settle();
+			typed(QStringLiteral("2 kB"), false);
+			CHECK(sized->property("invalid").toBool());
+			QTest::keyClick(window, Qt::Key_Escape);
+			settle();
+			typed(QStringLiteral("29  B"), false);
+			CHECK(sized->property("invalid").toBool());
+			QTest::keyClick(window, Qt::Key_Escape);
+			settle();
+			CHECK(unitLog->property("committed").toList().size() == 3);
+			// A live cell writes the number: "2.5 V/V" into a V/V value.
+			auto* limits = named(content, QStringLiteral("limitsCell"));
+			auto* limitsRow = window->findChild<QObject*>(QStringLiteral("limitsRow"));
+			CHECK(limits && limitsRow && QMetaObject::invokeMethod(limits, "begin"));
+			settle();
+			QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+			typeText(window, QStringLiteral("2.5 V/V"));
+			settle();
+			CHECK(!limits->property("invalid").toBool() && limitsRow->property("text").toString() == QStringLiteral("2.5"));
+			QTest::keyClick(window, Qt::Key_Return);
+			settle();
+			CHECK(!limits->property("open").toBool() && limitsRow->property("text").toString() == QStringLiteral("2.5"));
+			limitsRow->setProperty("text", QStringLiteral("1"));
+			settle();
+		}
 		// VL-3a (the designer's spec of 12 December 2026): a closed cell tells
 		// what its device declares - the range line in its tooltip and in what
 		// it speaks, the value spoken with its unit - and its unit stands

@@ -90,6 +90,11 @@ public:
 	// "read" or "write" for a Field item (Read | Write), as one step; a write
 	// starts from the value last read, else from the type's initial value.
 	Q_INVOKABLE bool setOperation(const QString& operation);
+	// VL-3 R2, as Details' provider has them: the item's values under row
+	// that declare a default, {declared, differing}, and all that differ
+	// put back as one step; the count put back.
+	Q_INVOKABLE QVariantMap defaultsUnder(const QString& row) const;
+	Q_INVOKABLE int resetDefaultsUnder(const QString& row);
 
 Q_SIGNALS:
 	void stateChanged();
@@ -207,6 +212,9 @@ class DynamicConfiguratorProvider final : public QObject, public PathCompletionS
 	// high: 50}}, a bound not set absent. Kept for paths not watched now too,
 	// as row formats are; a reading outside them is marked in its row.
 	Q_PROPERTY(QVariantMap watchLimits READ watchLimits NOTIFY stateChanged)
+	// The watched paths whose reading is outside the device's own declared
+	// range, in Watchlist order: Problems' grouped warning (VL-3 V1).
+	Q_PROPERTY(QStringList watchRangeBeyond READ watchRangeBeyond NOTIFY stateChanged)
 	// A parameter set the Watchlist is compared with (S6-A): {path: value}
 	// as its file has them, and the file's name; empty when none.
 	Q_PROPERTY(QVariantMap watchSet READ watchSet NOTIFY stateChanged)
@@ -398,6 +406,9 @@ public:
 	// rows watched now and rows added later.
 	Q_INVOKABLE QVariantMap watchRowFormats() const;
 	QVariantMap watchLimits() const;
+	QStringList watchRangeBeyond() const;
+	// The Watchlist row of a watched path, or -1 (VL-3 V1's Go to).
+	Q_INVOKABLE int watchRowOf(const QString& path) const;
 	// Gives the values of rows limits, as one step: low and high a number,
 	// or null for no bound; both null clears them. {status: ok, unchanged or
 	// refused, message (why not, in words), serial}.

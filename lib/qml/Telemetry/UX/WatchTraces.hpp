@@ -93,6 +93,15 @@ public:
 	// difference and its Measure row; empty where it declares none.
 	void setUnit(const QString& path, const QString& unit);
 	Q_INVOKABLE QString unit(const QString& path) const;
+	// The range its device declares for a value (VL-1), for the chip that
+	// marks a reading past it (VL-3f): the bounds as numbers and the words
+	// for a reading above, below or outside (NaN) it. clearRange() for none.
+	void setRange(const QString& path, double low, double high, const QString& above, const QString& below,
+	              const QString& outside);
+	void clearRange(const QString& path);
+	// The words for a reading of path past its device's range ("Above the
+	// device's range, 0 to 300 V"); empty within it, for a state, or with no range.
+	Q_INVOKABLE QString beyondWords(const QString& path, const QVariant& value) const;
 	// Every reading kept, over every ring.
 	[[nodiscard]] std::size_t total() const noexcept { return store_->total; }
 	// A completed read: each of its rows appended to its value's ring.
@@ -280,6 +289,11 @@ private:
 		QHash<QString, bool> categorical;
 		QHash<QString, QHash<qint64, QString>> states;
 		QHash<QString, QString> units;
+		struct Range {
+			double low = 0, high = 0;
+			QString above, below, outside;
+		};
+		QHash<QString, Range> ranges;
 		WatchTimestamp anchor;
 		quint64 membership = ~quint64{0};
 		qint64 newestNs = 0;

@@ -162,6 +162,19 @@ alignas(32) std::array<std::byte, richModel.maxScratch() + 1> richScratch{};
 telemetry::Workspace richWorkspace{richScratch};
 const resource::telemetry::v3::ValuesFile richValues{richDescriptor, richWorkspace};
 
+// A value that declares its range and unit beside one that declares
+// nothing (VL-3): the Viewer's TSV gains a unit column only for the first.
+float limitedVolts = 312.4f;
+std::uint16_t limitedCount = 3;
+constexpr telemetry::Model limitedModel{
+    telemetry::group("lim", telemetry::field("Volts", limitedVolts).range(0, 300).unit("V"),
+                     telemetry::field("Count", limitedCount))};
+constexpr telemetry::descriptor::Descriptor limitedDescriptor{limitedModel};
+constexpr auto limitedPacked = telemetry::descriptor::packDescriptor<limitedDescriptor>();
+alignas(32) std::array<std::byte, limitedModel.maxScratch() + 1> limitedScratch{};
+telemetry::Workspace limitedWorkspace{limitedScratch};
+const resource::telemetry::v3::ValuesFile limitedValues{limitedDescriptor, limitedWorkspace};
+
 // Groups that nest (DV-1), a group's own Field named before its subgroup.
 struct Nest {
 	float volts = 231.5f;
@@ -3094,6 +3107,38 @@ void readOnlyFiles(const QString& folder)
 	CHECK(fromDisk->overwrite(0, QByteArray("T")) && fromDisk->editing());
 }
 
+// VL-3: Copy as TSV says a value's unit in a column after "value" when any
+// row copied declares one, and has no such column when none does.
+void valuesTsvUnits()
+{
+	using telemetry::ux::ValuesContent;
+	using telemetry::ux::ValuesTreeModel;
+	QByteArray bytes;
+	std::array<std::byte, 64> piece{};
+	resource::Cursor cursor = 0;
+	for (int guard = 0; guard < 100; ++guard) {
+		const auto result = limitedValues.read(cursor, piece);
+		CHECK(result.status == resource::Status::Ok);
+		bytes.append(reinterpret_cast<const char*>(piece.data()), static_cast<qsizetype>(result.written));
+		cursor = result.next;
+		if (result.eof)
+			break;
+	}
+	ValuesContent values(bytes, QByteArray(reinterpret_cast<const char*>(limitedPacked.data()),
+	                                       static_cast<qsizetype>(limitedPacked.size())));
+	CHECK(values.valid());
+	CHECK(values.textOfAll(QStringLiteral("tsv")) ==
+	      QStringLiteral("path\tvalue\tunit\ttype\nlim/Volts\t312.4\tV\tf32\nlim/Count\t3\t\tu16\n"));
+	auto* fields = values.fields();
+	const auto group = fields->index(0, 0);
+	const auto volts = fields->index(0, 0, group);
+	const auto count = fields->index(1, 0, group);
+	CHECK(fields->data(volts, ValuesTreeModel::LimitsUnitRole).toString() == QStringLiteral("V") &&
+	      fields->data(count, ValuesTreeModel::LimitsUnitRole).toString().isEmpty());
+	CHECK(values.textOf(volts, QStringLiteral("tsv")) == QStringLiteral("path\tvalue\tunit\ttype\nlim/Volts\t312.4\tV\tf32\n"));
+	CHECK(values.textOf(count, QStringLiteral("tsv")) == QStringLiteral("path\tvalue\ttype\nlim/Count\t3\tu16\n"));
+}
+
 // How values read, as the designer set them: a 64-bit number whole (and as
 // text in JSON, where a number would lose digits), an enum by name with its
 // code (the code in JSON), a struct summarised on its row, an array on its
@@ -4459,6 +4504,7 @@ int main(int argc, char** argv)
 	copyStates(folder.path());
 	copyFacts(folder.path());
 	valuesFormatting();
+	valuesTsvUnits();
 	lazyValues();
 	lazyDescriptor();
 	nestedTrees();

@@ -749,6 +749,17 @@ ApplicationWindow {
 		CHECK(provider->batchCount() == 1);
 		CHECK(provider->addBatchPaths({QStringLiteral("control/Scale factor=12")}).value(QStringLiteral("added")).toInt() == 0 &&
 		      provider->batchCount() == 1);
+		// Q2: a value typed with its unit, apart or not, is the number; past
+		// the range it is refused by the number alone.
+		batch.type(QStringLiteral("control/Scale value=2 factor=3 V/V"));
+		CHECK(batch.line().startsWith(QStringLiteral("Enter adds a call of Service control/Scale as item 2, with value 2 and factor 3")));
+		batch.type(QStringLiteral("control/Scale factor=4V/V"));
+		CHECK(!batch.refusedLine() && batch.line().contains(QStringLiteral("factor 4")));
+		batch.type(QStringLiteral("control/Scale factor=20V/V"));
+		SAME(batch.line(), QStringLiteral("factor takes 0 to 10 V/V, not 20."));
+		batch.type(QStringLiteral("control/Scale factor=4 v/v"));
+		CHECK(batch.refusedLine());
+		CHECK(provider->batchCount() == 1);
 		// VL-3b (X1): an item holding a value past its range - as a loaded
 		// project or a narrowed descriptor can leave one - stops Execute before
 		// anything is sent, all or nothing, the item made current.

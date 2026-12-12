@@ -2935,14 +2935,52 @@ service status), `tests/qt_connection` (a refused Watchlist row).
 
 ## The Modbus map without the device (MB-1c offline, December 2026)
 
-- `ModbusMapFile` (installed, a plain QObject a host makes): `folder` (a
-  device's folder in a project), `deviceName`, and the provider's own
-  `modbusMapState`, `modbusMapProblem`, `modbusMapSummary`, `modbusValues`,
+- `ModbusMapFile` (installed, a plain QObject a host makes): `folder` (the
+  folder the host keeps a device's copies in), `deviceName`, and the provider's
+  own `modbusMapState`, `modbusMapProblem`, `modbusMapSummary`, `modbusValues`,
   `modbusExportName`, `exportModbusMap`, so `ModbusExportDialog` exports from
   either. It reads `telemetry/descriptor.bin` and `telemetry/modbus.bin` in the
-  folder - the paths a Download gives them. `ModbusMapFile::keep(folder,
+  folder. The client's folder is its project's `.telemetry/models/<device>/`,
+  apart from the files a Download brings. `ModbusMapFile::keep(folder,
   descriptor, map, error)` writes them from a connection (an unchanged file
   is left alone; no map removes an old copy).
 - `modbus_rows::read(descriptorBytes, map)` parses the descriptor itself;
   `modbus_export::save(map, device, scope, file, format)` writes an export.
   The provider and the Viewer's codec use them.
+
+## The device's limits wherever a value shows (VL-3 tails, December 2026)
+
+- `value_limits`: `numberOf(bits, code)` (a scalar's bits as a double);
+  `hexText(bits, code)` and `rangeHex(facts)` (an integer's bounds in hex,
+  padded to its type's width); `refusal(facts, hex)` and
+  `checkText(facts, text, code, hex)` add the hex bounds after the decimal
+  words; `spoken(value, unit)` takes a bare unit; `withoutUnit(text, unit)`
+  gives the number before a typed unit, or empty.
+- `schema_text::summaryText(schema, view, path)`: with a path, a folded
+  summary's numbers carry their declared units ("{rateHz 1000 Hz, …}",
+  "[0, 0, 0] V/V"); `pathBelow(schema, type, offset, target)` names a member
+  by its offset.
+- `WatchTraces`: `setRange`, `clearRange` and `beyondWords(path, value)` for
+  the Plot's chip mark; the provider feeds them from the device's limits.
+- `WatchlistModel`: the Range column (`rangeText`) is in hex for an integer
+  shown in Hex, and a change of form tells it; `rowOfName(path)` and
+  `rangeBeyondNames()`.
+- `DynamicConfiguratorProvider`: `watchRangeBeyond` (the watched paths read
+  outside the device's range, for a host's Problems) and `watchRowOf(path)`.
+  `BatchItemDetails` and `DynamicBatch`: `defaultsUnder(row)` and
+  `resetDefaultsUnder(row)`, the Batch pane's "Reset %Ln values to their
+  defaults" as one undo step.
+- `ValueCell`: `defaultText` marks the default's entry in a choice list; a
+  number typed with the exact declared unit after it is taken as the number
+  (`withoutUnit`, `takenText`). The Batch's "+" row takes "factor=2 V/V" and
+  "factor=2V/V" the same way.
+- `WatchlistPanel`: `revealPath(path)` (Problems' Go to); the Limits form
+  shows the device's range and units (`watchLimitsDeviceRange`,
+  `watchLimitUnitLow`, `watchLimitUnitHigh`) and its fields step by the
+  device's step; Status says the user's bound with its unit ("Above 50 V").
+- `TracePlot`: Measure has a Unit column (`plotMeasureUnitTitle`,
+  `plotMeasureUnit`); the chip shows its unit (`plotChipUnit`) and a mark
+  past the range (`plotChipBeyond`).
+- The Viewer's Copy as TSV adds a `unit` column after `value` when any row
+  copied declares one. A host that parses that text reads the title line.
+- Details' note after a refused Apply says the held value with its unit.

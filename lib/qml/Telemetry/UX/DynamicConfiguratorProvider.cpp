@@ -484,8 +484,22 @@ struct DynamicConfiguratorProvider::Impl {
 				paths.insert(quint64(key), path);
 				const bool states = index.data(WatchlistModel::CategoricalRole).toBool();
 				categorical.insert(path, states);
-				// The device's unit for the Plot's chips and Measure (VL-1).
+				// The device's unit for the Plot's chips and Measure (VL-1),
+				// and its range for the chip that marks a reading past it (VL-3f).
 				traces.setUnit(path, states ? QString{} : index.data(WatchlistModel::UnitRole).toString());
+				const auto current = states ? runtime::RuntimeSchema{} : schema();
+				const auto utf8 = path.toUtf8();
+				const auto facts = current.valid()
+				                       ? value_limits::facts(current, std::string_view(utf8.constData(), std::size_t(utf8.size())))
+				                       : value_limits::Facts{};
+				if (facts.range)
+					traces.setRange(path, value_limits::numberOf(facts.low, facts.number),
+					                value_limits::numberOf(facts.high, facts.number),
+					                value_limits::beyondWords(facts, value_limits::Beyond::Above),
+					                value_limits::beyondWords(facts, value_limits::Beyond::Below),
+					                value_limits::beyondWords(facts, value_limits::Beyond::Outside));
+				else
+					traces.clearRange(path);
 				// An enum's names by code, from its editor's choices
 				// ("Idle (0)" and "0").
 				if (states) {
@@ -1994,7 +2008,8 @@ struct DynamicConfiguratorProvider::Impl {
 			    !parsed)
 				continue;
 			values.updateScalar(index);
-			const auto held = device.value(it.key());
+			// The number with its unit, as a sentence says it (VL-3 U5).
+			const auto held = value_limits::spoken(device.value(it.key()), values.data(index, ValueModel::UnitRole).toString());
 			notes.insert(it.key(), held.isEmpty() ? said("Not applied")
 			                                      : said("Not applied · device holds %1").arg(held));
 		}
@@ -2766,10 +2781,18 @@ QString setValues(const rt::RuntimeSchema& schema, TypeId type, QByteArray& byte
 		if (!argument.name.isEmpty())
 			names << argument.name;
 	static const QRegularExpression space(QStringLiteral("\\s+"));
+	// The unit of the value just set: typed alone after it, "factor=2 V/V",
+	// it is that value's (Q2).
+	QString unitBefore;
 	for (const auto& token : tail.split(space, Qt::SkipEmptyParts)) {
+		if (!unitBefore.isEmpty() && token == unitBefore) {
+			unitBefore.clear();
+			continue;
+		}
+		unitBefore.clear();
 		const auto equals = token.indexOf(QLatin1Char('='));
 		const auto name = equals < 0 ? QString{} : token.left(equals).trimmed();
-		const auto value = equals < 0 ? token : token.mid(equals + 1).trimmed();
+		auto value = equals < 0 ? token : token.mid(equals + 1).trimmed();
 		const request_arguments::Argument* argument = nullptr;
 		for (const auto& candidate : arguments)
 			if ((!name.isEmpty() && candidate.name.compare(name, Qt::CaseInsensitive) == 0) ||
@@ -2785,15 +2808,26 @@ QString setValues(const rt::RuntimeSchema& schema, TypeId type, QByteArray& byte
 		for (qsizetype at = 0; at < argument->choices.size() && at < argument->codes.size(); ++at)
 			if (argument->choices.at(at).compare(value, Qt::CaseInsensitive) == 0)
 				text = QString::number(argument->codes.at(at));
-		const auto encoded = watch_format::encode(text, argument->value);
+		const QString member = argument->name.isEmpty() ? path : path + QLatin1Char('.') + argument->name;
+		const auto utf8 = member.toUtf8();
+		const auto declared = argument->value.enumeration
+		                          ? value_limits::Facts{}
+		                          : value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
+		auto encoded = watch_format::encode(text, argument->value);
+		// No value as typed: the number before its declared unit, "2V/V" (Q2).
+		if (!encoded.error.isEmpty()) {
+			const auto bare = value_limits::withoutUnit(value, declared.unit);
+			if (const auto again = bare.isEmpty() ? encoded : watch_format::encode(bare, argument->value);
+			    !bare.isEmpty() && again.error.isEmpty()) {
+				encoded = again;
+				value = bare;
+			}
+		}
 		if (!encoded.error.isEmpty())
 			return batchWords("%1: %2").arg(argument->name.isEmpty() ? path : argument->name, encoded.error);
+		unitBefore = declared.unit;
 		// The device's range, before anything is added (VL-3b B1).
 		if (!argument->value.enumeration) {
-			const QString member = argument->name.isEmpty() ? path : path + QLatin1Char('.') + argument->name;
-			const auto utf8 = member.toUtf8();
-			const auto declared =
-			    value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
 			if (declared.range &&
 			    !value_limits::checkText(declared, watch_format::text(encoded.value, WatchNumberFormat::Dec),
 			                             static_cast<ScalarCode>(argument->value.scalar))
@@ -4713,6 +4747,18 @@ QVariantMap DynamicConfiguratorProvider::watchRowFormats() const
 	return saved;
 }
 
+QStringList DynamicConfiguratorProvider::watchRangeBeyond() const
+{
+	const auto* model = qobject_cast<const WatchlistModel*>(d->watch.model());
+	return model ? model->rangeBeyondNames() : QStringList{};
+}
+
+int DynamicConfiguratorProvider::watchRowOf(const QString& path) const
+{
+	const auto* model = qobject_cast<const WatchlistModel*>(d->watch.model());
+	return model ? model->rowOfName(path) : -1;
+}
+
 QVariantMap DynamicConfiguratorProvider::watchLimits() const
 {
 	QVariantMap saved;
@@ -6392,6 +6438,21 @@ bool BatchItemDetails::setScalarText(const QModelIndex& index, const QString& te
 void BatchItemDetails::closeValue()
 {
 	provider_->d->batch.closeValue();
+}
+
+QVariantMap BatchItemDetails::defaultsUnder(const QString& row) const
+{
+	return provider_->d->batch.defaultsUnder(row);
+}
+
+int BatchItemDetails::resetDefaultsUnder(const QString& row)
+{
+	auto p = provider_->d;
+	if (!canEdit())
+		return 0;
+	const int set = p->batch.resetDefaultsUnder(row);
+	p->notify();
+	return set;
 }
 
 bool BatchItemDetails::setOperation(const QString& operation)

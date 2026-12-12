@@ -66,6 +66,7 @@ ApplicationWindow {
             width: parent.width
             name: "Mode"; typeText: "enum (3)"; editable: true; editorKind: "enum"
             editorChoices: [{ label: "Idle (0)", text: "0" }, { label: "Run (1)", text: "1" }, { label: "Stop (2)", text: "2" }]
+            defaultText: "1"
             value: modeRow.text === "0" ? "Idle (0)" : modeRow.text === "1" ? "Run (1)" : modeRow.text === "2" ? "Stop (2)" : modeRow.text
             editorText: modeRow.text
             takes: "Enter Idle, Run or Stop, or a code."
@@ -146,6 +147,22 @@ ApplicationWindow {
             checkText: function(text) {
                 draftLog.checked++
                 return /^\d+$/.test(text) && Number(text) <= 255 ? ({ ok: true, preview: "" })
+                    : ({ ok: false, error: "Enter a number from 0 to 255." })
+            }
+        }
+        // Q2: a draft whose value declares the unit "B", a hex digit too.
+        QtObject { id: unitLog; objectName: "unitLog"; property var committed: []; property string shown: "1" }
+        ValueCell {
+            objectName: "unitDraftCell"
+            width: parent.width
+            name: "Size"; typeText: "u8"; editable: true
+            unit: "B"; unitWidth: 30
+            value: unitLog.shown; editorText: unitLog.shown
+            takes: "Enter a number from 0 to 255."
+            commitText: function(text) { unitLog.committed = unitLog.committed.concat([text]); unitLog.shown = text }
+            checkText: function(text) {
+                const number = /^\d+$/.test(text) ? Number(text) : /^0x[0-9A-Fa-f]+$/.test(text) ? parseInt(text, 16) : NaN
+                return !isNaN(number) && number <= 255 ? ({ ok: true, preview: "" })
                     : ({ ok: false, error: "Enter a number from 0 to 255." })
             }
         }

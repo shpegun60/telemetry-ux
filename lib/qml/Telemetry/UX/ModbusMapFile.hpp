@@ -6,9 +6,10 @@
  *
  * MB-1c's offline part (the SDK's doc/ModbusMap.md, "The telemetry client"):
  * with a project open, a host keeps the descriptor and the Modbus map a
- * connection read in the device's folder, as telemetry/descriptor.bin and
- * telemetry/modbus.bin - the paths a Download gives them (keep()). This reads
- * them back and answers as the provider does - modbusMapState,
+ * connection read in a folder it chooses, as telemetry/descriptor.bin and
+ * telemetry/modbus.bin (keep()) - the client keeps them in its project's
+ * .telemetry/models/<device>/, apart from the files a Download brings. This
+ * reads them back and answers as the provider does - modbusMapState,
  * modbusMapSummary, modbusValues, modbusExportName, exportModbusMap - so the
  * same ModbusExportDialog exports from either. Nothing here talks to a device.
  */

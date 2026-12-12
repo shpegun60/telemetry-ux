@@ -13,6 +13,7 @@
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtGui/QClipboard>
+#include <QtGui/QColor>
 #include <QtCore/QFile>
 #include <QtCore/QRegularExpression>
 #include <QtGui/QWheelEvent>
@@ -277,6 +278,31 @@ int main(int argc, char** argv)
 			CHECK(view->property("axisTitle").toString() == QStringLiteral("V"));
 			auto* title = shown(content, "plotAxisTitle");
 			CHECK(title && title->property("text").toString() == QStringLiteral("V"));
+			// The chip: the number alone and the unit in the secondary ink
+			// after it; a reading past the device's range in the warning ink
+			// after the glyph, its words in the description (VL-3f §9.5).
+			QQuickItem* voltageChip = nullptr;
+			for (auto* chip : all(content, "plotChip"))
+				if (chip->property("path").toString() == QStringLiteral("device.Voltage"))
+					voltageChip = chip;
+			CHECK(voltageChip != nullptr);
+			if (voltageChip) {
+				auto* chipUnit = shown(voltageChip, "plotChipUnit");
+				CHECK(chipUnit && chipUnit->property("text").toString() == QStringLiteral("V") &&
+				      !shown(voltageChip, "plotChipValue")->property("text").toString().endsWith(QStringLiteral(" V")));
+				CHECK(!named(voltageChip, "plotChipBeyond"));
+				traces.setRange(QStringLiteral("device.Voltage"), -2.0, -1.0, QStringLiteral("Above the device's range, -2 to -1 V"),
+				                QStringLiteral("Below the device's range, -2 to -1 V"),
+				                QStringLiteral("Outside the device's range, -2 to -1 V"));
+				settle(200);
+				CHECK(shown(voltageChip, "plotChipBeyond") &&
+				      shown(voltageChip, "plotChipValue")->property("color").value<QColor>() ==
+				          shown(voltageChip, "plotChipBeyond")->property("color").value<QColor>() &&
+				      voltageChip->property("beyond").toString() == QStringLiteral("Above the device's range, -2 to -1 V"));
+				traces.clearRange(QStringLiteral("device.Voltage"));
+				settle(200);
+				CHECK(!named(voltageChip, "plotChipBeyond") && voltageChip->property("beyond").toString().isEmpty());
+			}
 			QString csv;
 			CHECK(QMetaObject::invokeMethod(view, "valuesText", Q_RETURN_ARG(QString, csv), Q_ARG(bool, true)));
 			CHECK(csv.section(QLatin1Char('\n'), 0, 0).contains(QStringLiteral("device.Voltage (V)")));
@@ -1625,6 +1651,18 @@ int main(int argc, char** argv)
 			auto* voltageRow = rowOf(voltagePath);
 			CHECK(cellText(voltageRow, "plotMeasure_now") == plotText("valueText", atEnd) &&
 			      cellText(voltageRow, "plotMeasure_delta") == plotText("deltaText", QVariant(atEnd.toDouble() - atReference.toDouble())));
+			// The Unit column (VL-3f §9.3): only while a unit is declared; the
+			// figures stay bare numbers and the row says the unit once.
+			CHECK(!named(content, "plotMeasureUnitTitle"));
+			traces.setUnit(voltagePath, QStringLiteral("V"));
+			settle(200);
+			voltageRow = rowOf(voltagePath);
+			CHECK(shown(content, "plotMeasureUnitTitle") && cellText(voltageRow, "plotMeasureUnit") == QStringLiteral("V") &&
+			      cellText(voltageRow, "plotMeasure_now") == plotText("valueText", atEnd));
+			traces.setUnit(voltagePath, QString());
+			settle(200);
+			voltageRow = rowOf(voltagePath);
+			CHECK(!named(content, "plotMeasureUnitTitle"));
 			// A state gives its reading in words and no Δ; its shares span the
 			// figures after them.
 			auto* readyRow = rowOf(QStringLiteral("device.Ready"));

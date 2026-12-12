@@ -851,10 +851,34 @@ FocusScope {
                 readonly property real nameWidth: Type.bodyPixels * 9
                 // The scroll bar's room while the rows scroll.
                 readonly property real barRoom: measureRows.scrolls ? measureBar.width : 0
+                // The Unit column (VL-3f): only while a plotted number declares
+                // a unit, as wide as the widest (five body widths at most). It
+                // never gives way; the figures drop first.
+                readonly property var units: {
+                    plot.traces ? plot.traces.appearanceRevision : 0
+                    const out = []
+                    for (const path of plot.plotted) {
+                        const unit = plot.traces && typeof plot.traces.unit === "function" && !plot.traces.categorical(path)
+                                     ? plot.traces.unit(path) : ""
+                        if (unit.length > 0)
+                            out.push(unit)
+                    }
+                    return out
+                }
+                readonly property real unitWidth: {
+                    if (units.length === 0)
+                        return 0
+                    let widest = 0
+                    for (const unit of units)
+                        widest = Math.max(widest, unitMetrics.advanceWidth(unit))
+                    widest = Math.max(widest, unitMetrics.advanceWidth(qsTr("Unit")))
+                    return Math.min(Math.ceil(widest) + Type.spacing, Type.bodyPixels * 5)
+                }
                 readonly property int columns: {
-                    const room = width - 2 * Type.chipHeight - Type.spacing - barRoom - nameWidth
+                    const room = width - 2 * Type.chipHeight - Type.spacing - barRoom - nameWidth - unitWidth
                     return room >= 7 * cell ? 7 : room >= 5 * cell ? 5 : 3
                 }
+                FontMetrics { id: unitMetrics; font.pointSize: Type.caption }
                 // The figures shown, in order; a row's tooltip gives the others.
                 readonly property var keys: columns === 7 ? ["now", "delta", "min", "max", "mean", "pkpk", "std"]
                                           : columns === 5 ? ["now", "delta", "min", "max", "mean"] : ["now", "min", "max"]
@@ -917,6 +941,14 @@ FocusScope {
                     spacing: 0
                     Item { Layout.preferredWidth: Type.chipHeight }
                     Text { Layout.fillWidth: true; text: qsTr("Name"); color: Theme.textSecondary; font.pointSize: Type.caption }
+                    Text {
+                        objectName: "plotMeasureUnitTitle"
+                        visible: measureTable.unitWidth > 0
+                        Layout.preferredWidth: measureTable.unitWidth
+                        text: qsTr("Unit")
+                        color: Theme.textSecondary
+                        font.pointSize: Type.caption
+                    }
                     Repeater {
                         model: measureTable.keys
                         delegate: Text {
@@ -1027,13 +1059,15 @@ FocusScope {
                         }
                         // Every figure's text. A state gives its reading in words
                         // and no difference.
-                        readonly property string unit: plot.traces && typeof plot.traces.unit === "function" && !states
-                                                       ? plot.traces.unit(path) : ""
+                        readonly property string unit: {
+                            plot.traces ? plot.traces.appearanceRevision : 0
+                            return plot.traces && typeof plot.traces.unit === "function" && !states ? plot.traces.unit(path) : ""
+                        }
+                        // Bare numbers, so the digits align; the unit has its column.
                         readonly property var cells: ({
-                            now: states ? (current === undefined ? "–" : plot.traces.stateText(path, current))
-                                 : unit.length > 0 && current !== undefined ? number(current) + " " + unit : number(current),
+                            now: states ? (current === undefined ? "–" : plot.traces.stateText(path, current)) : number(current),
                             delta: states || reference === undefined || current === undefined ? ""
-                                 : plot.deltaText(current - reference) + (unit.length > 0 ? " " + unit : ""),
+                                 : plot.deltaText(current - reference),
                             min: number(stats.min),
                             max: number(stats.max),
                             mean: spread(stats.mean),
@@ -1055,9 +1089,9 @@ FocusScope {
                         // Min or Max under the pointer: their tooltip, not the row's.
                         property int extremeHovers: 0
                         function number(value) { return plot.valueText(value) }
-                        // A statistic spoken with the unit its device declares (VL-3a).
+                        // A statistic as the row says it; the unit is said once, after the name (VL-3f).
                         function spoken(value) {
-                            return measureRow.unit.length > 0 ? qsTr("%1 %2").arg(number(value)).arg(measureRow.unit) : number(value)
+                            return number(value)
                         }
                         function spread(value) { return decimals < 0 ? number(value) : plot.fixedText(value, decimals) }
                         width: measureRows.width - measureTable.barRoom
@@ -1113,6 +1147,16 @@ FocusScope {
                                     }
                                 }
                                 Item { Layout.fillWidth: true }
+                            }
+                            Text {
+                                objectName: "plotMeasureUnit"
+                                visible: measureTable.unitWidth > 0
+                                Layout.preferredWidth: measureTable.unitWidth
+                                text: measureRow.unit
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: Theme.textSecondary
+                                font.pointSize: Type.caption
                             }
                             Repeater {
                                 model: measureTable.keys
@@ -1196,7 +1240,8 @@ FocusScope {
                         Accessible.role: Accessible.Row
                         Accessible.name: measureRow.states ? qsTr("%1, %2").arg(measureRow.path).arg(plot.sharesText(measureRow.stats))
                             : qsTr("%1: minimum %2, maximum %3, mean %4, peak to peak %5, standard deviation %6")
-                                .arg(measureRow.path).arg(measureRow.spoken(measureRow.stats.min)).arg(measureRow.spoken(measureRow.stats.max))
+                                .arg(measureRow.unit.length > 0 ? qsTr("%1, in %2").arg(measureRow.path).arg(measureRow.unit) : measureRow.path)
+                                .arg(measureRow.spoken(measureRow.stats.min)).arg(measureRow.spoken(measureRow.stats.max))
                                 .arg(measureRow.spoken(measureRow.stats.mean)).arg(measureRow.spoken(measureRow.stats.peakToPeak))
                                 .arg(measureRow.spoken(measureRow.stats.deviation))
                     }
@@ -1278,10 +1323,25 @@ FocusScope {
                             // A bool or an enum in words ("true", "Idle"), a number as one,
                             // with the unit its device declares (VL-1) in the text's ink.
                             readonly property string words: plot.traces && current !== undefined ? plot.traces.stateText(path, current) : ""
-                            readonly property string unit: plot.traces && typeof plot.traces.unit === "function" ? plot.traces.unit(path) : ""
+                            // Followed when the unit comes after the chip (appearanceRevision).
+                            readonly property string unit: {
+                                plot.traces ? plot.traces.appearanceRevision : 0
+                                return plot.traces && typeof plot.traces.unit === "function" ? plot.traces.unit(path) : ""
+                            }
                             readonly property string shown: words.length > 0 ? words
                                 : unit.length > 0 && current !== undefined ? plot.valueText(current) + " " + unit
                                 : plot.valueText(current)
+                            // The number alone, beside the unit in its own ink (VL-3f).
+                            readonly property string number: words.length > 0 ? words : plot.valueText(current)
+                            readonly property bool unitShown: unit.length > 0 && words.length === 0 && current !== undefined
+                                                             && goneText.length === 0
+                            // A reading past its device's range: the warning ink, the
+                            // glyph and the words, never colour alone.
+                            readonly property string beyond: {
+                                plot.traces ? plot.traces.appearanceRevision : 0
+                                return plot.traces && typeof plot.traces.beyondWords === "function" && current !== undefined
+                                       && goneText.length === 0 ? plot.traces.beyondWords(path, current) : ""
+                            }
                             // Its difference from the reference, once one is pinned.
                             readonly property string delta: {
                                 // A state has no difference: a number does.
@@ -1388,21 +1448,43 @@ FocusScope {
                                         text: chip.drawnAs
                                     }
                                 }
+                                ErrorGlyph {
+                                    objectName: "plotChipBeyond"
+                                    visible: chip.beyond.length > 0
+                                    color: Theme.warning
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
                                 Text {
                                     objectName: "plotChipValue"
                                     Layout.minimumWidth: valueWidth.advanceWidth
                                     horizontalAlignment: Text.AlignRight
                                     textFormat: Text.PlainText
-                                    color: chip.goneText.length > 0 ? Theme.textMuted : Theme.textPrimary
+                                    color: chip.goneText.length > 0 ? Theme.textMuted
+                                         : chip.beyond.length > 0 ? Theme.warning : Theme.textPrimary
                                     font.family: Type.fixedFamily
                                     font.pointSize: Type.body
-                                    text: chip.goneText.length > 0 ? chip.goneText : chip.shown
+                                    text: chip.goneText.length > 0 ? chip.goneText : chip.number
+                                    HoverHandler { id: valueHover }
+                                    PlainToolTip {
+                                        visible: valueHover.hovered && chip.beyond.length > 0
+                                        delay: 500
+                                        text: chip.beyond
+                                    }
                                     TextMetrics {
                                         id: valueWidth
                                         font.family: Type.fixedFamily
                                         font.pointSize: Type.body
                                         text: "-0.000000"
                                     }
+                                }
+                                // The unit, in the secondary ink after the number.
+                                Text {
+                                    objectName: "plotChipUnit"
+                                    visible: chip.unitShown
+                                    textFormat: Text.PlainText
+                                    color: Theme.textSecondary
+                                    font.pointSize: Type.body
+                                    text: chip.unit
                                 }
                                 Text {
                                     objectName: "plotChipDelta"
@@ -1445,7 +1527,9 @@ FocusScope {
                                 onTapped: chipMenu.openFor(chip.path)
                             }
                             Accessible.role: Accessible.StaticText
-                            Accessible.description: chip.drawnAs.length > 0 ? qsTr("Drawn %1; the value is the reading").arg(chip.drawnAs) : ""
+                            Accessible.description: [chip.beyond,
+                                                     chip.drawnAs.length > 0 ? qsTr("Drawn %1; the value is the reading").arg(chip.drawnAs) : ""]
+                                                    .filter(function(part) { return part.length > 0 }).join(". ")
                             Accessible.name: plot.recording
                                              ? qsTr("%1, %2 at %3").arg(chip.path).arg(chip.shown)
                                                    .arg(plot.axisWords(plot.cursorInView ? view.cursorUtcMs : view.rightUtcMs))

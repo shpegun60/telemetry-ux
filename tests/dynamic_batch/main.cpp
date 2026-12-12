@@ -622,6 +622,55 @@ void itemValues()
 	      !batch.setRequest(0, QByteArray::fromHex("01000000")));
 }
 
+// VL-3 R2 in the Batch pane: a write item's values that declare a default
+// and differ from it, put back as one step; none while the Batch runs.
+void itemDefaults()
+{
+	Peer peer;
+	ux::DynamicBatch batch;
+	peer.attach(batch);
+	ux::UndoHistory history;
+	qint64 now = 0;
+	history.setClock([&now] { return now; });
+	batch.setHistory(&history);
+	const auto* config = peer.storage->schema.findField("device.Config");
+	CHECK(config);
+	const auto bound = peer.storage->owner.bindField(config->id);
+	CHECK(bound);
+	ux::BatchRow write;
+	write.operation = cl::Operation::FieldWrite;
+	write.id = config->id;
+	write.session = peer.session;
+	write.name = QStringLiteral("device/Config");
+	write.responseType = bound.endpoint.responseType();
+	write.responseBytes = bound.endpoint.responseBytes();
+	write.requestType = write.responseType;
+	write.request = QByteArray(qsizetype(write.responseBytes), '\0');
+	CHECK(batch.add(write) && batch.selection() == 0 && batch.canEdit());
+	const auto counts = [&](const char* row, const char* key) {
+		return batch.defaultsUnder(QString::fromLatin1(row)).value(QString::fromLatin1(key)).toInt();
+	};
+	const auto editorText = [&](const char* name) {
+		return batch.values()->data(itemValue(batch, QString::fromLatin1(name)), ux::ValueModel::EditorTextRole).toString();
+	};
+	// Zeros everywhere: limit and gain differ from their defaults, 1 and 1.25.
+	CHECK(counts("", "declared") == 2 && counts("", "differing") == 2 && counts("gain", "declared") == 1);
+	const auto steps = history.count();
+	CHECK(batch.resetDefaultsUnder(QString()) == 2 && history.count() == steps + 1);
+	CHECK(history.undoText() == QStringLiteral("Reset 2 values of item 1 to their defaults"));
+	CHECK(editorText("limit") == QStringLiteral("1") && editorText("gain") == QStringLiteral("1.25"));
+	CHECK(counts("", "differing") == 0 && batch.resetDefaultsUnder(QString()) == 0 && history.count() == steps + 1);
+	CHECK(history.undo() && editorText("limit") == QStringLiteral("0") && counts("", "differing") == 2);
+	CHECK(history.redo() && editorText("gain") == QStringLiteral("1.25"));
+	CHECK(history.undo());
+	// While it runs: declared, nothing to put back.
+	CHECK(batch.execute() && counts("", "declared") == 2 && counts("", "differing") == 0 &&
+	      batch.resetDefaultsUnder(QString()) == 0);
+	peer.finish();
+	batch.poll();
+	f::events();
+}
+
 void batchUndoKinds()
 {
 	Peer peer;
@@ -930,6 +979,7 @@ int main(int argc, char** argv)
 	QCoreApplication app(argc, argv);
 	requestArguments();
 	itemValues();
+	itemDefaults();
 	itemValueBackToStart();
 	orderedOwnedResults();
 	boundedAdmissionAndHistory();

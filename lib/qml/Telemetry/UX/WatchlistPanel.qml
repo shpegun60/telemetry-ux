@@ -755,6 +755,20 @@ Pane {
         selectShown(shown)
         return true
     }
+    // Problems' Go to (VL-3 V1): the watched value at path revealed in the
+    // Tree, made current and selected, the list given the keyboard; false
+    // when it is not watched.
+    function revealPath(path) {
+        if (!provider || typeof provider.watchRowOf !== "function" || !rows || typeof rows.reveal !== "function")
+            return false
+        const source = provider.watchRowOf(path)
+        const row = source >= 0 ? rows.reveal(source) : -1
+        if (row < 0)
+            return false
+        selectShown([row])
+        watchList.forceActiveFocus()
+        return true
+    }
     // The rows given become the selection, the first current and in view.
     function selectShown(shown) {
         if (shown.length === 0)
@@ -1191,6 +1205,9 @@ Pane {
         limitsForm.row = row
         limitsForm.many = onSelection(row) ? sourcesAt(row).length : 0
         limitsForm.path = item.name
+        // One value: what its device declares, beside the user's own Limits (VL-3 L1).
+        limitsForm.unit = limitsForm.many > 0 ? "" : item.unit
+        limitsForm.deviceRange = limitsForm.many > 0 ? "" : item.rangeText
         const own = limits[item.name]
         limitsForm.refusal = ""
         lowField.text = own && own.low !== undefined ? statText(own.low) : ""
@@ -1233,8 +1250,11 @@ Pane {
             return 0
         return limit.high !== undefined && reading > limit.high ? 1 : limit.low !== undefined && reading < limit.low ? -1 : 0
     }
-    function beyondWords(limit, beyond) {
-        return beyond > 0 ? qsTr("Above %1").arg(statText(limit.high)) : beyond < 0 ? qsTr("Below %1").arg(statText(limit.low)) : ""
+    // The user's Limit in words, the number with its unit (VL-3 U5): "Above 50 V".
+    function beyondWords(limit, beyond, unit) {
+        const bound = beyond > 0 ? statText(limit.high) : beyond < 0 ? statText(limit.low) : ""
+        const said = unit && unit.length > 0 && bound.length > 0 ? qsTr("%1 %2").arg(bound).arg(unit) : bound
+        return beyond > 0 ? qsTr("Above %1").arg(said) : beyond < 0 ? qsTr("Below %1").arg(said) : ""
     }
     // ---- S3-D: the rows as a table ----
     // A title line, then a line a value, tab-separated: Name, Value, Type,
@@ -1266,7 +1286,7 @@ Pane {
             const beyond = beyondOf(limit, cell.sampleValue)
             const line = [cell.path, cell.value].concat(withUnits ? [cell.unit || ""] : [],
                           [cell.type, cell.access,
-                           beyond !== 0 ? beyondWords(limit, beyond) : cell.status.length > 0 ? statusWord(cell.status) : ""])
+                           beyond !== 0 ? beyondWords(limit, beyond, cell.unit) : cell.status.length > 0 ? statusWord(cell.status) : ""])
             const recent = chosen.length > 0 && plotTraces ? plotTraces.recent(cell.path) : null
             const states = recent !== null && plotTraces.categorical(cell.path)
             for (const name of chosen) {
@@ -2782,7 +2802,7 @@ Pane {
                 readonly property string editorNow: typeof model.editorText === "string" ? model.editorText : ""
                 // 0 polled, 1 pushed by the device, 2 pushed but none for a while (SUB-1).
                 readonly property int pushed: typeof model.pushed === "number" ? model.pushed : 0
-                readonly property string statusText: beyond !== 0 ? panel.beyondWords(limit, beyond)
+                readonly property string statusText: beyond !== 0 ? panel.beyondWords(limit, beyond, unit)
                     : rangeBeyond !== 0 && rangeStatus.length > 0 ? rangeStatus
                     : pushed === 2 ? qsTr("No update for %1").arg(panel.durationText(panel.pace.sincePushMs))
                     : ok && setDiffers ? qsTr("Not as saved")
@@ -3434,6 +3454,7 @@ Pane {
                                 : watchRow.text
                         editorKind: watchRow.editorKind
                         editorChoices: watchRow.model.editorChoices !== undefined ? watchRow.model.editorChoices : []
+                        defaultText: typeof watchRow.model.defaultText === "string" ? watchRow.model.defaultText : ""
                         choicesTruncated: watchRow.choicesTruncated
                         hexCodes: watchRow.formatName === "hex"
                         highlighted: watchRow.active
@@ -3831,7 +3852,22 @@ Pane {
         property int many: 0
         property string path: ""
         property string refusal: ""
+        // One value's unit and its device's range ("0 to 300"); empty for a selection.
+        property string unit: ""
+        property string deviceRange: ""
         readonly property string what: many > 0 ? qsTr("%Ln values", "", many) : path
+        // Up and Down move a field by the device's step, as in the editor.
+        function stepped(field, direction) {
+            if (many > 0 || row < 0 || typeof panel.provider.watchEditStep !== "function")
+                return false
+            const sources = panel.sourcesAt(row)
+            const moved = sources.length === 1 ? panel.provider.watchEditStep(sources[0], field.text, direction) : ""
+            if (moved.length === 0)
+                return false
+            field.text = moved
+            refusal = ""
+            return true
+        }
         x: Math.round(Math.max(0, (panel.width - width) / 2))
         y: Math.round(Math.min(panel.height - height, Type.rowHeight * 3))
         padding: Type.padding
@@ -3852,6 +3888,19 @@ Pane {
                 elide: Text.ElideMiddle
                 color: Theme.textPrimary
             }
+            // What the device declares: its own range, not the user's alarm.
+            Label {
+                objectName: "watchLimitsDeviceRange"
+                visible: limitsForm.deviceRange.length > 0
+                Layout.fillWidth: true
+                Layout.maximumWidth: 360
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                color: Theme.textSecondary
+                text: limitsForm.unit.length > 0
+                      ? qsTr("The device declares %1 %2.").arg(limitsForm.deviceRange).arg(limitsForm.unit)
+                      : qsTr("The device declares %1.").arg(limitsForm.deviceRange)
+            }
             RowLayout {
                 spacing: Type.spacing
                 Label { text: qsTr("Low"); color: Theme.textSecondary }
@@ -3865,8 +3914,22 @@ Pane {
                     Accessible.name: qsTr("Low limit")
                     onAccepted: panel.applyLimits(false)
                     onTextEdited: limitsForm.refusal = ""
+                    Keys.onUpPressed: function(event) { event.accepted = limitsForm.stepped(lowField, 1) || true }
+                    Keys.onDownPressed: function(event) { event.accepted = limitsForm.stepped(lowField, -1) || true }
                 }
-                Label { text: qsTr("High"); color: Theme.textSecondary }
+                Label {
+                    objectName: "watchLimitUnitLow"
+                    visible: limitsForm.unit.length > 0
+                    text: limitsForm.unit
+                    textFormat: Text.PlainText
+                    color: Theme.textSecondary
+                }
+                // The two bounds apart, so "V" stays with Low and not with "High".
+                Label {
+                    Layout.leftMargin: Type.spacing * 2
+                    text: qsTr("High")
+                    color: Theme.textSecondary
+                }
                 TextField {
                     id: highField
                     objectName: "watchLimitHigh"
@@ -3877,6 +3940,15 @@ Pane {
                     Accessible.name: qsTr("High limit")
                     onAccepted: panel.applyLimits(false)
                     onTextEdited: limitsForm.refusal = ""
+                    Keys.onUpPressed: function(event) { event.accepted = limitsForm.stepped(highField, 1) || true }
+                    Keys.onDownPressed: function(event) { event.accepted = limitsForm.stepped(highField, -1) || true }
+                }
+                Label {
+                    objectName: "watchLimitUnitHigh"
+                    visible: limitsForm.unit.length > 0
+                    text: limitsForm.unit
+                    textFormat: Text.PlainText
+                    color: Theme.textSecondary
                 }
             }
             Label {

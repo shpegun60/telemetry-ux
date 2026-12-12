@@ -205,7 +205,8 @@ void WatchlistModel::setLimits(std::function<telemetry::runtime::RuntimeSchema()
 	limits_->cache.clear();
 	if (count_ && !changing_)
 		Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
-		                   {UnitRole, LimitsHintRole, RangeBeyondRole, RangeStatusRole, RangeWordsRole});
+		                   {UnitRole, LimitsHintRole, RangeBeyondRole, RangeStatusRole, RangeWordsRole, RangeTextRole,
+		                    DefaultShortRole, DefaultWordsRole, DefaultTextRole});
 }
 
 QString WatchlistModel::limitsRefusal(int row, const QString& text) const
@@ -216,11 +217,13 @@ QString WatchlistModel::limitsRefusal(int row, const QString& text) const
 	if (value.value.type.enumeration)
 		return {};
 	const auto& facts = limits_->of(value.name);
+	// In the Hex form an integer's bounds are said in hex too (E3).
+	const bool hex = value.format.value_or(format_) == WatchNumberFormat::Hex;
 	// A row not read yet has no type of its own: the range's says it (VL-3b),
 	// so a value written before the first reading is held to it too.
 	if (value.value.type.scalar == WatchScalar::Unknown)
-		return facts.range ? value_limits::checkText(facts, text, facts.number) : QString{};
-	return value_limits::checkText(facts, text, static_cast<ScalarCode>(value.value.type.scalar));
+		return facts.range ? value_limits::checkText(facts, text, facts.number, hex) : QString{};
+	return value_limits::checkText(facts, text, static_cast<ScalarCode>(value.value.type.scalar), hex);
 }
 
 QString WatchlistModel::limitsStepped(int row, const QString& text, int direction) const
@@ -494,9 +497,11 @@ void WatchlistModel::invalidateValues()
 		rows_[row].status = QStringLiteral("Stale");
 		rows_[row].text.clear();
 	}
+	// Stale is no reading: nothing past the device's range either.
 	Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
 	                   {StatusRole, TextRole, ShownTextRole, SampleTextRole, SampleValueRole, SampleExactRole,
-	                    StatusCodeRole, EditorTextRole, ValueWordRole, ValueCodeRole});
+	                    StatusCodeRole, EditorTextRole, ValueWordRole, ValueCodeRole, RangeBeyondRole,
+	                    RangeStatusRole, RangeWordsRole});
 }
 
 bool WatchlistModel::setResult(int row, QString status, QString text, WatchSample sample,
@@ -532,10 +537,13 @@ bool WatchlistModel::setResult(int row, QString status, QString text, WatchSampl
 	const bool read = r.status == QStringLiteral("Ok") && r.writeState == QStringLiteral("unconfirmed");
 	if (read)
 		r.writeState.clear();
+	// A new reading can cross the device's range: the row's mark and words
+	// follow it while the row is on screen.
 	QList<int> roles{StatusRole, TextRole, ShownTextRole, SampleRevisionRole, SampleTextRole, SampleEpochRole,
 	                 SampleValueRole, SampleExactRole, StatusCodeRole, EditorTextRole,
 	                 EditorKindRole, EditorChoicesRole, EditorChoicesTruncatedRole,
-	                 TypeTextRole, CategoricalRole, ValueWordRole, ValueCodeRole};
+	                 TypeTextRole, CategoricalRole, ValueWordRole, ValueCodeRole,
+	                 RangeBeyondRole, RangeStatusRole, RangeWordsRole};
 	if (marked)
 		roles.append(ChangedAtRole);
 	if (read)
@@ -651,7 +659,7 @@ void WatchlistModel::setFormat(WatchNumberFormat format)
 	format_ = format;
 	if (count_)
 		Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
-		                   {ShownTextRole, EditorTextRole, EditorChoicesRole, ValueWordRole, ValueCodeRole});
+		                   {ShownTextRole, EditorTextRole, EditorChoicesRole, ValueWordRole, ValueCodeRole, RangeTextRole});
 }
 
 bool WatchlistModel::setRowFormat(int row, std::optional<WatchNumberFormat> format)
@@ -689,7 +697,7 @@ bool WatchlistModel::setRowFormat(int row, std::optional<WatchNumberFormat> form
 		return true;
 	rows_[row].format = format;
 	Q_EMIT dataChanged(index(row, 0), index(row, 0),
-	                   {ShownTextRole, EditorTextRole, EditorChoicesRole, FormatRole, ValueWordRole, ValueCodeRole});
+	                   {ShownTextRole, EditorTextRole, EditorChoicesRole, FormatRole, ValueWordRole, ValueCodeRole, RangeTextRole});
 	return true;
 }
 
@@ -719,7 +727,8 @@ bool WatchlistModel::setPathFormats(QHash<QString, WatchNumberFormat> formats)
 	}
 	if (count_)
 		Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
-		                   {ShownTextRole, EditorTextRole, EditorChoicesRole, FormatRole, ValueWordRole, ValueCodeRole});
+		                   {ShownTextRole, EditorTextRole, EditorChoicesRole, FormatRole, ValueWordRole, ValueCodeRole,
+		                    RangeTextRole});
 	return true;
 }
 
@@ -890,6 +899,25 @@ WatchKey WatchlistModel::key(int row) const noexcept
 QString WatchlistModel::member(int row) const
 {
 	return row >= 0 && row < count_ ? rows_[row].member : QString{};
+}
+
+int WatchlistModel::rowOfName(const QString& path) const
+{
+	for (int row = 0; row < count_; ++row)
+		if (rows_[row].name == path)
+			return row;
+	return -1;
+}
+
+QStringList WatchlistModel::rangeBeyondNames() const
+{
+	QStringList names;
+	if (!limits_)
+		return names;
+	for (int row = 0; row < count_; ++row)
+		if (data(index(row, 0), RangeBeyondRole).toInt() != 0)
+			names << rows_[row].name;
+	return names;
 }
 
 int WatchlistModel::rowOf(WatchKey key) const
@@ -1085,8 +1113,11 @@ QVariant WatchlistModel::data(const QModelIndex& index, int role) const
 			const auto& facts = limits_->of(row.name);
 			if (role == UnitRole)
 				return facts.unit;
-			if (role == RangeTextRole)
-				return value_limits::rangeWords(facts, false);
+			if (role == RangeTextRole) {
+				// The Range column in the row's form: an integer's in hex in Hex (E4).
+				const auto both = row.format.value_or(format_) == WatchNumberFormat::Hex ? value_limits::rangeHex(facts) : QString{};
+				return both.isEmpty() ? value_limits::rangeWords(facts, false) : both;
+			}
 			if (role == DefaultShortRole)
 				return facts.defaultBare.isEmpty() ? facts.defaultWords : facts.defaultBare;
 			if (role == DefaultWordsRole)

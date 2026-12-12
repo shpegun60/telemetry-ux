@@ -260,6 +260,11 @@ public:
 	[[nodiscard]] QString member(int row) const;
 	// The row holding key, or -1.
 	[[nodiscard]] int rowOf(WatchKey key) const;
+	// The row named path, or -1: Problems' Go to (VL-3 V1).
+	[[nodiscard]] int rowOfName(const QString& path) const;
+	// The rows whose reading is outside its device's own range, by name,
+	// in row order (VL-3 V1).
+	[[nodiscard]] QStringList rangeBeyondNames() const;
 	[[nodiscard]] int count() const noexcept;
 	[[nodiscard]] bool changing() const noexcept;
 	QModelIndex index(int row, int column, const QModelIndex& parent = {}) const override;

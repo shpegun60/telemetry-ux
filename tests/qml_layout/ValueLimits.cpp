@@ -5,6 +5,7 @@
 // header, a refusal before sending, a reported value outside the range, and
 // the comparison in each value's own type (u64 and s64 never through a
 // double, NaN outside). No window. MIT.
+#include <Telemetry/UX/SchemaText.hpp>
 #include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <telemetry/Telemetry.hpp>
 #include <telemetry/descriptor/Descriptor.hpp>
@@ -189,6 +190,32 @@ int main(int argc, char** argv)
 	SAME(vl::beyondWords(rate, vl::Beyond::Above), "Above the device's range, 100 to 10000 Hz");
 	SAME(vl::beyondStatus(vl::Beyond::Below), "Below range");
 	SAME(vl::spoken(QStringLiteral("2500"), rate), "2500 Hz");
+	// U5: a number in a sentence with its unit - Details' "Not applied ·
+	// device holds 1.5 V/V" - and nothing added to no number or no unit.
+	SAME(vl::spoken(QStringLiteral("1.5"), QStringLiteral("V/V")), "1.5 V/V");
+	SAME(vl::spoken(QString(), QStringLiteral("V/V")), "");
+	SAME(vl::spoken(QStringLiteral("3"), QString()), "3");
+	// Q2: the number before the exact declared unit, after one space or none.
+	SAME(vl::withoutUnit(QStringLiteral("2500 Hz"), QStringLiteral("Hz")), "2500");
+	SAME(vl::withoutUnit(QStringLiteral("2500Hz"), QStringLiteral("Hz")), "2500");
+	SAME(vl::withoutUnit(QStringLiteral("0x1B B"), QStringLiteral("B")), "0x1B");
+	SAME(vl::withoutUnit(QStringLiteral("2.5 kHz"), QStringLiteral("Hz")), "");
+	SAME(vl::withoutUnit(QStringLiteral("2500 hz"), QStringLiteral("Hz")), "");
+	SAME(vl::withoutUnit(QStringLiteral("2500  Hz"), QStringLiteral("Hz")), "");
+	SAME(vl::withoutUnit(QStringLiteral("Hz"), QStringLiteral("Hz")), "");
+	SAME(vl::withoutUnit(QStringLiteral("2500"), QString()), "");
+
+	// E3 and E4 (VL-3): in the Hex form an integer's bounds are said in hex
+	// too, padded to its type's width; a float's are not.
+	SAME(vl::hexText(100, telemetry::ScalarCode::U32), "0x00000064");
+	SAME(vl::hexText(0xFF9C, telemetry::ScalarCode::S16), "0xFF9C");
+	SAME(vl::hexText(0x3F800000, telemetry::ScalarCode::F32), "");
+	SAME(vl::rangeHex(rate), "0x00000064 to 0x00002710");
+	SAME(vl::refusal(rate, true), "Enter a whole number from 100 to 10000 Hz (0x00000064 to 0x00002710).");
+	SAME(vl::refusal(rate, false), "Enter a whole number from 100 to 10000 Hz.");
+	SAME(vl::checkText(rate, QStringLiteral("0x4E20"), telemetry::ScalarCode::U32, true),
+	     "Enter a whole number from 100 to 10000 Hz (0x00000064 to 0x00002710).");
+	SAME(vl::checkText(rate, QStringLiteral("0x3E8"), telemetry::ScalarCode::U32, true), "");
 
 	// A float element: its range and unit apply to every element, its
 	// default is its part of the whole; floats in their shortest text.
@@ -220,6 +247,8 @@ int main(int argc, char** argv)
 	const auto trim = vl::facts(schema, "bench/Config.inner.trim");
 	SAME(vl::hint(trim), "Range -100 to 100 · default -3");
 	SAME(vl::refusal(trim), "Enter a whole number from -100 to 100.");
+	SAME(vl::rangeHex(trim), "0xFF9C to 0x0064");
+	SAME(vl::refusal(trim, true), "Enter a whole number from -100 to 100 (0xFF9C to 0x0064).");
 	CHECK(vl::beyond(trim, std::uint16_t(std::int16_t(-101))) == vl::Beyond::Below);
 	CHECK(vl::beyond(trim, std::uint16_t(std::int16_t(-100))) == vl::Beyond::Within);
 
@@ -228,6 +257,40 @@ int main(int argc, char** argv)
 	SAME(vl::hint(gain), "Range 0 to 10 V/V · default 1");
 	SAME(vl::check(gain, f32(std::numeric_limits<float>::quiet_NaN())), "Enter a number from 0 to 10 V/V.");
 	SAME(vl::check(gain, f32(10.0f)), "");
+
+	// U4 (VL-3): a folded summary's numbers carry their units with the
+	// value's path - a member's after it, an array's once after "]" - and
+	// none without one; pathBelow finds a member by its offset.
+	{
+		const auto* config = schema.findEndpoint("bench/Config");
+		const auto* configType = config ? schema.type(config->typeId) : nullptr;
+		if (configType) {
+			const std::vector<std::byte> zeros(configType->wireBytes, std::byte{0});
+			const auto view = schema.view(config->typeId, telemetry::runtime::Input{zeros.data(), zeros.size()});
+			if (view) {
+				const auto withUnits = telemetry::ux::schema_text::summaryText(schema, view.value, QStringLiteral("bench/Config"));
+				const auto without = telemetry::ux::schema_text::summaryText(schema, view.value);
+				SAME(withUnits.left(15), "{rateHz 0 Hz, m");
+				SAME(without.left(10), "{rateHz 0,");
+				const auto gainsView = view.value.member(3);
+				if (gainsView)
+					SAME(telemetry::ux::schema_text::summaryText(schema, gainsView.value, QStringLiteral("bench/Config.gains"))
+					         ,
+					     "[0, 0, 0] V/V");
+				else
+					SAME(QStringLiteral("no gains member"), "");
+			} else {
+				SAME(QStringLiteral("no view of bench/Config"), "");
+			}
+			const auto members = schema.members(config->typeId);
+			SAME(telemetry::ux::schema_text::pathBelow(schema, config->typeId, members[3].wireOffset, members[3].typeId)
+			         ,
+			     ".gains");
+			SAME(telemetry::ux::schema_text::pathBelow(schema, config->typeId, 0, config->typeId), "");
+		} else {
+			SAME(QStringLiteral("no bench/Config"), "");
+		}
+	}
 
 	// An array Field's default as its summary, an element's as its part.
 	const auto taps = vl::facts(schema, "bench/Taps");
@@ -265,6 +328,7 @@ int main(int argc, char** argv)
 	// A range of one value.
 	const auto fixed = vl::facts(schema, "bench/Fixed");
 	SAME(vl::refusal(fixed), "Enter 5; no other value is allowed.");
+	SAME(vl::refusal(fixed, true), "Enter 5 (0x0005); no other value is allowed.");
 	SAME(vl::check(fixed, 5), "");
 
 	// Text to bits in each type, as typed or shown: decimal, hex, floats and

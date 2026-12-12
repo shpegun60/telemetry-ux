@@ -392,6 +392,34 @@ QString WatchTraces::unit(const QString& path) const
 	return store_->units.value(path);
 }
 
+void WatchTraces::setRange(const QString& path, double low, double high, const QString& above, const QString& below,
+                           const QString& outside)
+{
+	const auto it = store_->ranges.constFind(path);
+	if (it != store_->ranges.cend() && it->low == low && it->high == high && it->above == above)
+		return;
+	store_->ranges.insert(path, {low, high, above, below, outside});
+	Q_EMIT appearanceChanged();
+}
+
+void WatchTraces::clearRange(const QString& path)
+{
+	if (store_->ranges.remove(path) > 0)
+		Q_EMIT appearanceChanged();
+}
+
+QString WatchTraces::beyondWords(const QString& path, const QVariant& value) const
+{
+	const auto it = store_->ranges.constFind(path);
+	if (it == store_->ranges.cend() || !value.isValid() || categorical(path))
+		return {};
+	bool ok = false;
+	const double number = value.toDouble(&ok);
+	if (!ok || std::isnan(number))
+		return it->outside;
+	return number < it->low ? it->below : number > it->high ? it->above : QString{};
+}
+
 QString WatchTraces::stateText(const QString& path, const QVariant& value) const
 {
 	const auto it = store_->traces.constFind(path);
