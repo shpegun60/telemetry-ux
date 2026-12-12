@@ -1101,11 +1101,26 @@ Pane {
         }
         return out
     }
-    // The saved values of sources that differ, as one Batch step to execute.
+    // The saved values of sources that differ, as one Batch step to execute;
+    // all or nothing when one is outside its device's range (VL-3b W2).
     function batchDifferences(sources) {
         const lines = setBatch ? setDifferences(sources) : []
         if (lines.length === 0)
             return
+        const outside = []
+        if (typeof provider.watchRangeRefusal === "function" && rows) {
+            const cells = rows.cells(sources)
+            for (let i = 0; i < cells.length; ++i) {
+                const entry = provider.watchSetEntry(sources[i])
+                if (entry.differs === true && provider.watchRangeRefusal(sources[i], entry.saved).length > 0)
+                    outside.push(cells[i].path.substring(cells[i].path.lastIndexOf("/") + 1) + " " + entry.saved)
+            }
+        }
+        if (outside.length > 0) {
+            say(qsTr("Not added: %Ln saved values are outside their device's range: %1.", "", outside.length)
+                    .arg(outside.slice(0, 3).join(", ") + (outside.length > 3 ? ", \u2026" : "")), 0)
+            return
+        }
         const result = provider.addBatchPaths(lines)
         say(result.status === "ok" ? qsTr("Added %Ln saved values to the Batch; execute it to write them", "", lines.length)
                                    : (result.message || qsTr("The saved values were not added to the Batch.")),
@@ -2907,7 +2922,10 @@ Pane {
                                   : watchRow.isValue ? ""
                                   : watchRow.node === "array" ? qsTr("array, %L1 watched").arg(watchRow.leaves)
                                   : qsTr("struct, %L1 watched").arg(watchRow.leaves),
-                                  watchRow.shownText.length > 0 ? watchRow.shownText : watchRow.isValue ? "–" : "",
+                                  watchRow.shownText.length > 0
+                                      ? (watchRow.unit.length > 0 ? qsTr("%1 %2").arg(watchRow.shownText).arg(watchRow.unit)
+                                                                  : watchRow.shownText)
+                                      : watchRow.isValue ? "–" : "",
                                   watchRow.typeText,
                                   watchRow.accessWords]
                     .filter(part => part.length > 0).join(", ")
@@ -2919,7 +2937,9 @@ Pane {
                                          watchRow.changeMarked ? qsTr("changed") : "",
                                          watchRow.pushed === 1 ? panel.pushedWords : "",
                                          watchRow.statusText.length > 0 ? watchRow.statusText : watchRow.waitingText,
+                                         watchRow.rangeBeyond !== 0 ? watchRow.rangeWords : "",
                                          watchRow.statusDetail,
+                                         watchRow.limitsHint,
                                          watchRow.isValue && watchRow.ownFormat.length > 0
                                              ? qsTr("shown in %1").arg(panel.formatWord(watchRow.ownFormat)) : ""]
                     .filter(part => part.length > 0).join(", ")
@@ -3550,8 +3570,11 @@ Pane {
                     verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
                     text: watchRow.statusText
+                    // A reading past the device's own range warns as loudly
+                    // as one past the user's Limit (VL-3a O).
                     color: watchRow.active ? Theme.selectedForeground
-                         : watchRow.problem || watchRow.beyond !== 0 || watchRow.setDiffers ? Theme.warning
+                         : watchRow.problem || watchRow.beyond !== 0 || watchRow.rangeBeyond !== 0
+                           || watchRow.setDiffers ? Theme.warning
                          : watchRow.missing ? Theme.textSecondary : watchRow.muted
                     font.pointSize: Type.caption
                     elide: Text.ElideRight
@@ -3574,10 +3597,12 @@ Pane {
                     Text {
                         anchors.centerIn: parent
                         visible: watchRow.statusText.length > 0
-                        text: watchRow.problem || watchRow.beyond !== 0 ? "!" : "·"
+                        readonly property bool warns: watchRow.problem || watchRow.beyond !== 0
+                                                      || watchRow.rangeBeyond !== 0
+                        text: warns ? "!" : "·"
                         font.bold: true
                         color: watchRow.active ? Theme.selectedForeground
-                             : watchRow.problem || watchRow.beyond !== 0 ? Theme.warning : Theme.textSecondary
+                             : warns ? Theme.warning : Theme.textSecondary
                     }
                     HoverHandler { id: glyphHover }
                     PlainToolTip {

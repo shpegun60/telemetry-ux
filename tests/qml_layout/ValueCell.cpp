@@ -4,9 +4,12 @@
 // leaving with no value puts back the last; Tab asks for the next cell; a
 // choice is a combo as wide as its items; a locked or read-only cell never
 // opens. No device, no provider. MIT.
+#include <Telemetry/UX/QmlTypes.hpp>
 #include <QtCore/QDir>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
+#include <QtQml/QQmlContext>
+#include <QtQml/QQmlExpression>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
@@ -89,6 +92,8 @@ int main(int argc, char** argv)
 {
 	QGuiApplication app(argc, argv);
 	QQuickStyle::setStyle(QStringLiteral("Basic"));
+	// The C++ types (ToolIcon for the Viewer row's kind icon) as a host registers them.
+	telemetry::ux::registerQmlTypes();
 	qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& message) {
 		if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
 			++warnings;
@@ -474,6 +479,63 @@ int main(int argc, char** argv)
 		named(content, QStringLiteral("elsewhere"))->forceActiveFocus();
 		settle();
 		CHECK(committed() == 2 && !draft->property("open").toBool());
+		// VL-3a (the designer's spec of 12 December 2026): a closed cell tells
+		// what its device declares - the range line in its tooltip and in what
+		// it speaks, the value spoken with its unit - and its unit stands
+		// beside a value only, never beside "-" or a held text, in one place.
+		auto* limits = named(content, QStringLiteral("limitsCell"));
+		auto* limitsRow = window->findChild<QObject*>(QStringLiteral("limitsRow"));
+		CHECK(limits && limitsRow);
+		auto* limitsText = named(limits, QStringLiteral("valueText"));
+		auto* limitsUnit = named(limits, QStringLiteral("valueUnit"));
+		CHECK(limitsText && limitsUnit && limitsUnit->isVisible());
+		const auto hint = QStringLiteral("Range 0 to 10 V/V \u00b7 default 1");
+		const auto attached = [&](QQuickItem* item, const char* property) {
+			QQmlExpression expression(qmlContext(item), item, QString::fromLatin1(property));
+			return expression.evaluate().toString();
+		};
+		QTest::mouseMove(window, centre(limitsText));
+		settle();
+		auto* limitsTip = limitsText->findChild<QObject*>(QStringLiteral("valueToolTip"));
+		CHECK(limitsTip && limitsTip->property("visible").toBool() && limitsTip->property("text").toString().contains(hint));
+		CHECK(attached(limitsText, "Accessible.name") == QStringLiteral("1 V/V"));
+		CHECK(attached(limitsText, "Accessible.description").contains(hint));
+		QTest::mouseMove(window, QPoint(window->width() - 4, window->height() - 4));
+		const auto unitX = limitsUnit->mapToScene(QPointF(0, 0)).x();
+		CHECK(QMetaObject::invokeMethod(limits, "begin"));
+		settle();
+		CHECK(limitsUnit->isVisible() && std::abs(limitsUnit->mapToScene(QPointF(0, 0)).x() - unitX) < 0.5);
+		QTest::keyClick(window, Qt::Key_Escape);
+		settle();
+		limitsRow->setProperty("text", QStringLiteral("\u2013"));
+		settle();
+		CHECK(!limitsUnit->isVisible());
+		limitsRow->setProperty("text", QStringLiteral("1"));
+		limits->setProperty("heldText", QStringLiteral("300"));
+		settle();
+		CHECK(!limitsUnit->isVisible());
+		limits->setProperty("heldText", QString());
+		settle();
+		CHECK(limitsUnit->isVisible());
+		// The Viewer: the warning glyph at the Value column's left edge, which
+		// no reading moves, and the row spoken with its unit and the words.
+		auto* valuesRow = named(content, QStringLiteral("valuesRow"));
+		CHECK(valuesRow);
+		auto* beyondGlyph = named(valuesRow, QStringLiteral("valuesRowBeyond"));
+		CHECK(beyondGlyph && beyondGlyph->isVisible());
+		CHECK(attached(beyondGlyph, "String(color) === String(Theme.warning)") == QStringLiteral("true"));
+		const auto spokenRow = attached(valuesRow, "Accessible.name");
+		CHECK(spokenRow.contains(QStringLiteral("312.4 V")) &&
+		      spokenRow.contains(QStringLiteral("above the device's range, 0 to 300 V")));
+		CHECK(attached(valuesRow, "Accessible.description") == QStringLiteral("Range 0 to 300 V"));
+		const auto glyphX = beyondGlyph->mapToScene(QPointF(0, 0)).x();
+		auto* valuesModel = window->findChild<QObject*>(QStringLiteral("valuesLimitsModel"));
+		CHECK(valuesModel && QMetaObject::invokeMethod(valuesModel, "setProperty", Q_ARG(int, 0), Q_ARG(QString, QStringLiteral("value")),
+		                                               Q_ARG(QVariant, QStringLiteral("3999.5"))));
+		settle();
+		valuesRow = named(content, QStringLiteral("valuesRow"));
+		beyondGlyph = named(valuesRow, QStringLiteral("valuesRowBeyond"));
+		CHECK(beyondGlyph && std::abs(beyondGlyph->mapToScene(QPointF(0, 0)).x() - glyphX) < 0.5);
 		std::printf("Value cell checks=%d warnings=%d\n", checks, warnings);
 		return warnings == 0 ? 0 : 1;
 	} catch (const std::exception& error) {

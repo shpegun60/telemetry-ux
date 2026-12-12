@@ -54,7 +54,7 @@ using ux::WatchScalar;
 enum Role {
 	Name = Qt::UserRole + 1, Status, Text, Writable, EditorKind, EditorText, EditorChoices, TypeText, Key, PathTypes,
 	Access, ShownText, Format, ValueWord, ValueCode, HeldText, HeldReason, HeldKind, WriteState, WrittenText,
-	WrittenAt, ChangedAt, WriteScope
+	WrittenAt, ChangedAt, WriteScope, Unit, LimitsHint, RangeBeyond, RangeStatus, RangeWords
 };
 
 // One watched value of the fixture: its path, where it is on the device, its
@@ -71,6 +71,9 @@ struct Value {
 	QString heldText, heldReason, heldKind, writeState, writtenText;
 	double writtenAt = 0, changedAt = 0;
 	bool ownChange = false;
+	// What the device declares (VL-1): the unit, the range line, a reading past it.
+	QString unit, limitsHint, rangeStatus, rangeWords;
+	int rangeBeyond = 0;
 };
 
 ux::WatchValueType typeOf(WatchScalar scalar, quint8 width, bool enumeration = false)
@@ -101,7 +104,9 @@ public:
 		        {Format, "format"},       {ValueWord, "valueWord"},   {ValueCode, "valueCode"},
 		        {HeldText, "heldText"},   {HeldReason, "heldReason"}, {HeldKind, "heldKind"},
 		        {WriteState, "writeState"}, {WrittenText, "writtenText"}, {WrittenAt, "writtenAt"},
-		        {ChangedAt, "changedAt"}, {WriteScope, "writeScope"}};
+		        {ChangedAt, "changedAt"}, {WriteScope, "writeScope"}, {Unit, "unit"},
+		        {LimitsHint, "limitsHint"}, {RangeBeyond, "rangeBeyond"}, {RangeStatus, "rangeStatus"},
+		        {RangeWords, "rangeWords"}};
 	}
 };
 
@@ -276,6 +281,11 @@ public:
 		                                                              : wf::parts(bits, WatchNumberFormat::Original).code;
 		item->setData(value.path, Name);
 		item->setData(QStringLiteral("Ok"), Status);
+		item->setData(value.unit, Unit);
+		item->setData(value.limitsHint, LimitsHint);
+		item->setData(value.rangeBeyond, RangeBeyond);
+		item->setData(value.rangeStatus, RangeStatus);
+		item->setData(value.rangeWords, RangeWords);
 		item->setData(original, Text);
 		item->setData(value.writable, Writable);
 		item->setData(value.kind, EditorKind);
@@ -510,6 +520,25 @@ public:
 		value.type = type;
 		value.bits = bits;
 		value.types = {typeText};
+		values.append(value);
+		model.appendRow(made(value));
+		Q_EMIT changed();
+	}
+	// A row whose device declares a unit and a range, its reading past it or not.
+	void addLimitedRow(const QString& path, quint32 field, ux::WatchValueType type, quint64 bits, const QString& typeText,
+	                   const QString& unit, const QString& hint, int beyond, const QString& status, const QString& words)
+	{
+		Value value;
+		value.path = path;
+		value.field = field;
+		value.type = type;
+		value.bits = bits;
+		value.types = {typeText};
+		value.unit = unit;
+		value.limitsHint = hint;
+		value.rangeBeyond = beyond;
+		value.rangeStatus = status;
+		value.rangeWords = words;
 		values.append(value);
 		model.appendRow(made(value));
 		Q_EMIT changed();
@@ -1688,6 +1717,43 @@ void run(const QString& output, double points, int& screens)
 		look.removeFrom(base);
 		resize(v, 560);
 		showTree(v, true);
+	}
+	// ---- VL-3a (the designer's spec of 12 December 2026): a reading past the
+	// device's own range warns in Status as one past the user's Limit does -
+	// the word in the warning colour, and "!" when Status is a glyph - and
+	// the row speaks the value with its unit and the device's range ----
+	{
+		const int base = int(look.values.size());
+		const auto path = QStringLiteral("measure/Hot");
+		look.addLimitedRow(path, 41, typeOf(WatchScalar::F32, 4), floatBits(312.4f), QStringLiteral("f32"),
+		                   QStringLiteral("V"), QStringLiteral("Range 0 to 300 V"), 1, QStringLiteral("Above range"),
+		                   QStringLiteral("Above the device's range, 0 to 300 V"));
+		resize(v, 1200);
+		QMetaObject::invokeMethod(v.panel, "forgetMeasured");
+		settle(120);
+		auto* row = rowOf(v.list, path);
+		CHECK(row);
+		auto* status = named(row, "watchRowStatus");
+		CHECK(status && status->property("text").toString() == QStringLiteral("Above range"));
+		CHECK(color(status) == theme("warning"));
+		const auto spoken = eval(row, QStringLiteral("Accessible.name")).toString();
+		const auto described = eval(row, QStringLiteral("Accessible.description")).toString();
+		CHECK(spoken.contains(QStringLiteral("312.4 V")));
+		CHECK(described.contains(QStringLiteral("Range 0 to 300 V")) &&
+		      described.contains(QStringLiteral("Above the device's range, 0 to 300 V")));
+		resize(v, 300);
+		settle(120);
+		row = rowOf(v.list, path);
+		CHECK(v.panel->property("statusGlyph").toBool());
+		auto* glyph = named(row, "watchRowStatusGlyph");
+		CHECK(glyph);
+		QQuickItem* mark = nullptr;
+		for (auto* child : glyph->childItems())
+			if (child->property("text").toString().size() == 1)
+				mark = child;
+		CHECK(mark && mark->property("text").toString() == QStringLiteral("!") && color(mark) == theme("warning"));
+		look.removeFrom(base);
+		resize(v, 560);
 	}
 	screens += 1;
 	v.window->close();

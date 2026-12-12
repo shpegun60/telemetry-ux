@@ -486,7 +486,9 @@ Item {
             Text {
                 id: unitLabel
                 objectName: "valueUnit"
-                visible: cell.unitSlot > 0
+                // Beside a value only (VL-3a U2): never beside "–" or a held
+                // text; the slot keeps its width, so nothing moves.
+                visible: cell.unitSlot > 0 && (cell.open || cell.pending || (!cell.noValue && !cell.held))
                 x: parent.width + Type.groupSpacing
                 width: cell.unitWidth
                 anchors.verticalCenter: parent.verticalCenter
@@ -553,13 +555,23 @@ Item {
                 font.family: Type.fixedFamily
                 font.italic: cell.stale
                 horizontalAlignment: cell.numeric ? Text.AlignRight : Text.AlignLeft
+                Accessible.name: cell.unit.length > 0 && !cell.noValue ? qsTr("%1 %2").arg(text).arg(cell.unit) : text
                 Accessible.description: [cell.stale ? qsTr("From an earlier run; the values have changed since.") : "",
-                                         cell.outOfRange ? cell.beyondWords : ""]
+                                         cell.outOfRange ? cell.beyondWords : "", cell.limitsHint]
                     .filter(function(part) { return part.length > 0 }).join(" ")
                 HoverHandler { id: shownHover }
+                // The closed cell tells what the device declares (VL-3a): the
+                // value whole when cut, the stale note, a reading past its
+                // range, and the range line - without opening an editor.
                 PlainToolTip {
-                    visible: shownHover.hovered && (shown.truncated || (cell.stale && cell.staleNote.length > 0))
-                    text: cell.stale && cell.staleNote.length > 0 ? cell.value + " · " + cell.staleNote : cell.value
+                    objectName: "valueToolTip"
+                    readonly property string words: [
+                        shown.truncated ? (cell.unit.length > 0 ? qsTr("%1 %2").arg(cell.value).arg(cell.unit) : cell.value) : "",
+                        cell.stale && cell.staleNote.length > 0 ? cell.staleNote : "",
+                        cell.outOfRange ? cell.beyondWords : "",
+                        cell.limitsHint].filter(function(part) { return part.length > 0 }).join("\n")
+                    visible: shownHover.hovered && words.length > 0
+                    text: words
                 }
                 TextMetrics { id: shownMetrics; font: shown.font; text: shown.text }
             }

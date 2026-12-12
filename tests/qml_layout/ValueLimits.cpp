@@ -380,6 +380,23 @@ int main(int argc, char** argv)
 	SAME(vl::stepped(stepCount, QStringLiteral("1"), ScalarCode::U32, 1), "");
 	SAME(vl::stepped(steppedSetpoint, QStringLiteral("inf"), ScalarCode::F64, 1), "");
 
+	// VL-3b: the first value of a request outside its device's range.
+	{
+		const auto target = schema.resolvePath("bench/Start");
+		const telemetry::TypeId request = target ? target.value.endpoint->typeId : 0;
+		const auto* type = schema.type(request);
+		std::vector<std::byte> bytes(type ? type->wireBytes : 0, std::byte{0});
+		vl::writeDefaults(schema, QStringLiteral("bench/Start"), request, bytes);
+		CHECK(!vl::firstOutside(schema, QStringLiteral("bench/Start"), request, bytes).found);
+		bytes[0] = std::byte{0x70};
+		bytes[1] = std::byte{0x17}; // delayMs 6000, past 1 to 5000 ms
+		const auto outside = vl::firstOutside(schema, QStringLiteral("bench/Start"), request, bytes);
+		CHECK(outside.found);
+		SAME(outside.row, "delayMs");
+		SAME(outside.text, "6000");
+		SAME(outside.refusal, "Enter a whole number from 1 to 5000 ms.");
+	}
+
 	std::printf("Value limits checks=%d failures=%d warnings=0\n", checks, failures);
 	return failures == 0 ? 0 : 1;
 }

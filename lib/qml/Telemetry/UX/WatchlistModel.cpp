@@ -213,9 +213,14 @@ QString WatchlistModel::limitsRefusal(int row, const QString& text) const
 	if (!limits_ || row < 0 || row >= count_)
 		return {};
 	const auto& value = rows_[row];
-	if (value.value.type.enumeration || value.value.type.scalar == WatchScalar::Unknown)
+	if (value.value.type.enumeration)
 		return {};
-	return value_limits::checkText(limits_->of(value.name), text, static_cast<ScalarCode>(value.value.type.scalar));
+	const auto& facts = limits_->of(value.name);
+	// A row not read yet has no type of its own: the range's says it (VL-3b),
+	// so a value written before the first reading is held to it too.
+	if (value.value.type.scalar == WatchScalar::Unknown)
+		return facts.range ? value_limits::checkText(facts, text, facts.number) : QString{};
+	return value_limits::checkText(facts, text, static_cast<ScalarCode>(value.value.type.scalar));
 }
 
 QString WatchlistModel::limitsStepped(int row, const QString& text, int direction) const

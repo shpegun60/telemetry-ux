@@ -1039,6 +1039,10 @@ FocusScope {
                         // Min or Max under the pointer: their tooltip, not the row's.
                         property int extremeHovers: 0
                         function number(value) { return plot.valueText(value) }
+                        // A statistic spoken with the unit its device declares (VL-3a).
+                        function spoken(value) {
+                            return measureRow.unit.length > 0 ? qsTr("%1 %2").arg(number(value)).arg(measureRow.unit) : number(value)
+                        }
                         function spread(value) { return decimals < 0 ? number(value) : plot.fixedText(value, decimals) }
                         width: measureRows.width - measureTable.barRoom
                         height: Type.rowHeight
@@ -1176,9 +1180,9 @@ FocusScope {
                         Accessible.role: Accessible.Row
                         Accessible.name: measureRow.states ? qsTr("%1, %2").arg(measureRow.path).arg(plot.sharesText(measureRow.stats))
                             : qsTr("%1: minimum %2, maximum %3, mean %4, peak to peak %5, standard deviation %6")
-                                .arg(measureRow.path).arg(measureRow.number(measureRow.stats.min)).arg(measureRow.number(measureRow.stats.max))
-                                .arg(measureRow.number(measureRow.stats.mean)).arg(measureRow.number(measureRow.stats.peakToPeak))
-                                .arg(measureRow.number(measureRow.stats.deviation))
+                                .arg(measureRow.path).arg(measureRow.spoken(measureRow.stats.min)).arg(measureRow.spoken(measureRow.stats.max))
+                                .arg(measureRow.spoken(measureRow.stats.mean)).arg(measureRow.spoken(measureRow.stats.peakToPeak))
+                                .arg(measureRow.spoken(measureRow.stats.deviation))
                     }
                 }
             }

@@ -1,6 +1,7 @@
 // One explicit ordered request; Qt owns presentation, the Session owns execution. MIT.
 #include "DynamicBatch.hpp"
 #include "ScalarEditor.hpp"
+#include "ValueLimitsWords.hpp"
 #include "SchemaText.hpp"
 #include "StatusWords.hpp"
 #include "Wording.hpp"
@@ -11,6 +12,7 @@
 #include <QtCore/QTimer>
 #include <algorithm>
 #include <initializer_list>
+#include <span>
 #include <utility>
 
 namespace telemetry::ux {
@@ -1561,6 +1563,30 @@ bool DynamicBatch::execute(int from)
 	auto p = d;
 	if (!canExecute(from))
 		return false;
+	// Every value is held to its device's range before anything is sent: all
+	// or nothing, the first item outside made current (VL-3b X1, the owner's
+	// answer of 12 December 2026). Nothing went out, so no Log line.
+	if (const auto schema = p->source.schema ? p->source.schema() : runtime::RuntimeSchema{}; schema.valid()) {
+		const auto& rows = p->model.rows();
+		for (auto at = std::size_t(from); at < rows.size(); ++at) {
+			const auto& row = rows[at];
+			if (row.request.isEmpty() || row.requestType == 0)
+				continue;
+			const auto outside = value_limits::firstOutside(
+			    schema, row.name, row.requestType,
+			    std::span<const std::byte>(reinterpret_cast<const std::byte*>(row.request.constData()),
+			                               std::size_t(row.request.size())));
+			if (!outside.found)
+				continue;
+			p->status = QCoreApplication::translate("DynamicBatch", "Not executed: item %1, %2 = %3. %4")
+			                .arg(int(at) + 1)
+			                .arg(outside.row.isEmpty() ? row.name : outside.row, outside.text, outside.refusal);
+			p->attention = true;
+			select(int(at));
+			p->signal();
+			return false;
+		}
+	}
 	// The run's transfers: from the whole list's first item, made afresh; from
 	// a later one, those shown before it kept - the one it falls in cut short
 	// there - and the rest made afresh (BA-5).

@@ -2763,6 +2763,19 @@ QString setValues(const rt::RuntimeSchema& schema, TypeId type, QByteArray& byte
 		const auto encoded = watch_format::encode(text, argument->value);
 		if (!encoded.error.isEmpty())
 			return batchWords("%1: %2").arg(argument->name.isEmpty() ? path : argument->name, encoded.error);
+		// The device's range, before anything is added (VL-3b B1).
+		if (!argument->value.enumeration) {
+			const QString member = argument->name.isEmpty() ? path : path + QLatin1Char('.') + argument->name;
+			const auto utf8 = member.toUtf8();
+			const auto declared =
+			    value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
+			if (declared.range &&
+			    !value_limits::checkText(declared, watch_format::text(encoded.value, WatchNumberFormat::Dec),
+			                             static_cast<ScalarCode>(argument->value.scalar))
+			         .isEmpty())
+				return batchWords("%1 takes %2, not %3.")
+				    .arg(argument->name.isEmpty() ? path : argument->name, value_limits::rangeWords(declared), value);
+		}
 		if (encoded.value.size == 0 || qsizetype(argument->offset) + encoded.value.size > bytes.size())
 			return batchWords("%1 of %2 does not take %3.").arg(argument->name, path, value);
 		std::memcpy(bytes.data() + argument->offset, encoded.value.bytes.data(), encoded.value.size);
@@ -4294,6 +4307,24 @@ QVariantMap DynamicConfiguratorProvider::putWatchBindings(const QVariantList& bi
 	return result;
 }
 
+QString DynamicConfiguratorProvider::watchRangeRefusal(int row, const QString& text) const
+{
+	auto p = d;
+	const auto* model = qobject_cast<const WatchlistModel*>(p->watch.model());
+	if (!model || row < 0 || row >= model->count() || text.trimmed().isEmpty())
+		return {};
+	const auto type = model->valueType(row);
+	if (type.enumeration)
+		return {};
+	// Not read yet: the text as typed, held to the range by the range's type.
+	if (!type.valid())
+		return model->limitsRefusal(row, text.trimmed());
+	const auto encoded = watch_format::encode(text.trimmed(), type, model->rowFormat(row).value_or(model->format()));
+	if (!encoded.error.isEmpty())
+		return {};
+	return model->limitsRefusal(row, watch_format::text(encoded.value, WatchNumberFormat::Dec));
+}
+
 QString DynamicConfiguratorProvider::watchEditStep(int row, const QString& text, int direction) const
 {
 	auto p = d;
@@ -5191,6 +5222,16 @@ bool DynamicConfiguratorProvider::writeWatch(int row, const QString& text)
 			return false;
 		}
 		typed = parsed.canonical;
+	}
+	// The device's range, before anything is sent, whatever brought the
+	// text - typed, a saved value, the default (VL-3b W1). No Log line: nothing
+	// went to the device.
+	if (const auto refusal = watchRangeRefusal(row, typed); !refusal.isEmpty()) {
+		p->watchWrite = QStringLiteral("Not written: %1 = %2. %3")
+		                    .arg(model->data(index, WatchlistModel::NameRole).toString(), typed, refusal);
+		p->watchWriteKind = QStringLiteral("refused");
+		p->notify();
+		return false;
 	}
 	const auto key = WatchKey(model->data(index, WatchlistModel::WatchKeyRole).toULongLong());
 	const auto id = watch_key::field(key);

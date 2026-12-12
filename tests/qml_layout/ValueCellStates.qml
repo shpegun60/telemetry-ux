@@ -35,6 +35,7 @@ ApplicationWindow {
     FakeRow { id: factorRow; objectName: "factorRow"; text: "0.1"; accepts: function(t) { return !isNaN(Number(t)) && t.length > 0 } }
     FakeRow { id: stateRow; objectName: "stateRow"; text: "2"; accepts: function(t) { return t === "0" || t === "2" } }
     FakeRow { id: piRow; objectName: "piRow"; text: "3.14159274"; accepts: function(t) { return !isNaN(Number(t)) && t.length > 0 } }
+    FakeRow { id: limitsRow; objectName: "limitsRow"; text: "1"; accepts: function(t) { return !isNaN(Number(t)) && t.length > 0 } }
 
     Column {
         x: Type.padding
@@ -95,6 +96,16 @@ ApplicationWindow {
             width: parent.width
             name: "Measured"; typeText: "f32"
             value: "230.5"
+        }
+        // VL-3a: a value whose device declares a unit and a range.
+        ValueCell {
+            objectName: "limitsCell"
+            width: parent.width
+            name: "Gain"; typeText: "f32"; editable: true
+            unit: "V/V"; unitWidth: 30
+            limitsHint: "Range 0 to 10 V/V \u00b7 default 1"
+            value: limitsRow.text; editorText: limitsRow.text
+            setText: function(text) { return limitsRow.set(text) }
         }
         // A Value column narrower than its value, as Details' is: the owner
         // gives the Name column's room to its left.
@@ -163,6 +174,25 @@ ApplicationWindow {
                 value: stateRow.text === "0" ? "Idle (0)" : stateRow.text === "2" ? "Active (2)" : stateRow.text
                 editorText: stateRow.text
                 setText: function(text) { return stateRow.set(text) }
+            }
+        }
+        // VL-3a: a Viewer row whose reading is past its device's range.
+        TreeView {
+            objectName: "valuesLimitsTree"
+            width: parent.width
+            height: Type.rowHeight
+            model: ListModel {
+                objectName: "valuesLimitsModel"
+                ListElement { name: "Voltage"; kind: "field"; typeText: "f32"; value: "312.4"; unavailable: false
+                              changed: false; count: 0; numeric: true; changedFields: 0 }
+            }
+            delegate: ValuesRow {
+                valueWidth: 140
+                typeWidth: 40
+                unit: "V"
+                limitsHint: "Range 0 to 300 V"
+                beyond: 1
+                beyondWords: "Above the device's range, 0 to 300 V"
             }
         }
     }

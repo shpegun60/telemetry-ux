@@ -76,12 +76,21 @@ TreeViewDelegate {
         : kind === "element" ? qsTr("element")
         : kind === "member" ? qsTr("member") : ""
     readonly property string spokenName: kindWord.length > 0 ? qsTr("%1, %2").arg(name).arg(kindWord) : name
+    // The value spoken with its unit, and a reading past the device's range
+    // with its words (VL-3a): "312.4 V, above the device's range, 0 to 300 V".
+    readonly property string spokenValue: {
+        const withUnit = unit.length > 0 ? qsTr("%1 %2").arg(value).arg(unit) : value
+        if (beyond === 0 || beyondWords.length === 0)
+            return withUnit
+        return qsTr("%1, %2").arg(withUnit).arg(beyondWords.charAt(0).toLowerCase() + beyondWords.slice(1))
+    }
     Accessible.name: kind === "range" ? qsTr("%1, %2").arg(name.replace("…", qsTr("to"))).arg(typeText)
                    : group ? qsTr("%1, %2").arg(spokenName).arg(valueText)
                    : unavailable ? qsTr("%1, unavailable, %2").arg(spokenName).arg(typeText)
                    : value.length === 0 ? qsTr("%1, %2").arg(spokenName).arg(typeText)
-                   : changed ? qsTr("%1, %2, changed, %3").arg(spokenName).arg(value).arg(typeText)
-                   : qsTr("%1, %2, %3").arg(spokenName).arg(value).arg(typeText)
+                   : changed ? qsTr("%1, %2, changed, %3").arg(spokenName).arg(spokenValue).arg(typeText)
+                   : qsTr("%1, %2, %3").arg(spokenName).arg(spokenValue).arg(typeText)
+    Accessible.description: limitsHint
 
     contentItem: RowLayout {
         spacing: Type.padding
@@ -108,6 +117,18 @@ TreeViewDelegate {
                                               + (row.accessWidth > 0 ? row.accessWidth + Type.padding : 0)
             Layout.preferredWidth: 10 + row.valueWidth + (row.group ? groupExtra : 0)
             Layout.fillHeight: true
+            // A reading past the device's range: the warning glyph at the
+            // Value column's left edge, which no reading moves (VL-3a O);
+            // the ink and the words say it too.
+            ErrorGlyph {
+                objectName: "valuesRowBeyond"
+                visible: row.beyond !== 0 && !row.group
+                x: 0
+                width: 10
+                height: 10
+                anchors.verticalCenter: parent.verticalCenter
+                color: row.highlighted ? Theme.selectedForeground : Theme.warning
+            }
             Label {
                 id: valueLabel
                 objectName: "valuesRowValue"
