@@ -54,6 +54,10 @@ Dialog {
 
     title: scope.length > 0 ? qsTr("Export Modbus Map of \"%1\"").arg(scope) : qsTr("Export Modbus Map")
     modal: true
+    // A width of its own: the wrapped lines below take it, and the dialog's
+    // implicit width never waits on them (a binding loop in a style that sizes
+    // a dialog by its content).
+    width: Math.max(320, Math.min(520, (parent ? parent.width : 520) - 32))
     anchors.centerIn: Overlay.overlay
     padding: Type.groupSpacing
     onAccepted: saveDialog.open()
@@ -63,7 +67,6 @@ Dialog {
         Label {
             objectName: "modbusExportSummary"
             Layout.fillWidth: true
-            Layout.maximumWidth: 460
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             color: Theme.textSecondary
@@ -91,7 +94,6 @@ Dialog {
             objectName: "modbusExportOutcome"
             visible: text.length > 0
             Layout.fillWidth: true
-            Layout.maximumWidth: 460
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             color: Theme.textPrimary
