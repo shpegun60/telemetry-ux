@@ -1915,6 +1915,7 @@ Pane {
                                 editorText: valueDelegate.editorText
                                 editorKind: valueDelegate.editorKind
                                 editorChoices: valueDelegate.editorChoices
+                                defaultText: valueDelegate.defaultText
                                 choicesTruncated: valueDelegate.choicesTruncated
                                 canonicalText: valueDelegate.canonicalText
                                 takes: valueDelegate.takes

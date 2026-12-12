@@ -16,6 +16,7 @@
 #include <QtTest/QTest>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <stdexcept>
 
 namespace {
@@ -363,6 +364,38 @@ int main(int argc, char** argv)
 		QString idle;
 		CHECK(QMetaObject::invokeMethod(modeChoice, "textAt", Q_RETURN_ARG(QString, idle), Q_ARG(int, 0)));
 		CHECK(idle == QStringLiteral("Idle (0)") && modeChoice->property("displayText").toString().endsWith(QLatin1Char(')')));
+		// R7: the device's default says "default" in its entry, and in its
+		// spoken name; the others say nothing more.
+		{
+			QVariant popupVariant = modeChoice->property("popup");
+			auto* popup = popupVariant.value<QObject*>();
+			CHECK(popup && QMetaObject::invokeMethod(popup, "open"));
+			settle();
+			QList<QQuickItem*> entries;
+			std::function<void(QQuickItem*)> collect = [&](QQuickItem* item) {
+				if (item->objectName() == QStringLiteral("valueChoiceItem"))
+					entries << item;
+				for (auto* child : item->childItems())
+					collect(child);
+			};
+			if (auto* list = popup->property("contentItem").value<QQuickItem*>())
+				collect(list);
+			QQuickItem* run = nullptr;
+			int marked = 0;
+			for (auto* entry : entries) {
+				auto* tag = named(entry, QStringLiteral("valueChoiceDefault"));
+				if (tag && tag->isVisible()) {
+					++marked;
+					run = entry;
+				}
+			}
+			CHECK(marked == 1 && run && run->property("modelData").toMap().value(QStringLiteral("text")).toString() == QStringLiteral("1"));
+			// Closing the list closes the cell (keep); it is opened again.
+			QMetaObject::invokeMethod(popup, "close");
+			settle();
+			CHECK(QMetaObject::invokeMethod(mode, "begin"));
+			settle();
+		}
 		// In hex, as the Watchlist's hex form: "Idle (0x00)".
 		CHECK(mode->setProperty("hexCodes", true));
 		settle();

@@ -5,6 +5,7 @@
 // header, a refusal before sending, a reported value outside the range, and
 // the comparison in each value's own type (u64 and s64 never through a
 // double, NaN outside). No window. MIT.
+#include <Telemetry/UX/SchemaText.hpp>
 #include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <telemetry/Telemetry.hpp>
 #include <telemetry/descriptor/Descriptor.hpp>
@@ -228,6 +229,40 @@ int main(int argc, char** argv)
 	SAME(vl::hint(gain), "Range 0 to 10 V/V · default 1");
 	SAME(vl::check(gain, f32(std::numeric_limits<float>::quiet_NaN())), "Enter a number from 0 to 10 V/V.");
 	SAME(vl::check(gain, f32(10.0f)), "");
+
+	// U4 (VL-3): a folded summary's numbers carry their units with the
+	// value's path - a member's after it, an array's once after "]" - and
+	// none without one; pathBelow finds a member by its offset.
+	{
+		const auto* config = schema.findEndpoint("bench/Config");
+		const auto* configType = config ? schema.type(config->typeId) : nullptr;
+		if (configType) {
+			const std::vector<std::byte> zeros(configType->wireBytes, std::byte{0});
+			const auto view = schema.view(config->typeId, telemetry::runtime::Input{zeros.data(), zeros.size()});
+			if (view) {
+				const auto withUnits = telemetry::ux::schema_text::summaryText(schema, view.value, QStringLiteral("bench/Config"));
+				const auto without = telemetry::ux::schema_text::summaryText(schema, view.value);
+				SAME(withUnits.left(15), "{rateHz 0 Hz, m");
+				SAME(without.left(10), "{rateHz 0,");
+				const auto gainsView = view.value.member(3);
+				if (gainsView)
+					SAME(telemetry::ux::schema_text::summaryText(schema, gainsView.value, QStringLiteral("bench/Config.gains"))
+					         ,
+					     "[0, 0, 0] V/V");
+				else
+					SAME(QStringLiteral("no gains member"), "");
+			} else {
+				SAME(QStringLiteral("no view of bench/Config"), "");
+			}
+			const auto members = schema.members(config->typeId);
+			SAME(telemetry::ux::schema_text::pathBelow(schema, config->typeId, members[3].wireOffset, members[3].typeId)
+			         ,
+			     ".gains");
+			SAME(telemetry::ux::schema_text::pathBelow(schema, config->typeId, 0, config->typeId), "");
+		} else {
+			SAME(QStringLiteral("no bench/Config"), "");
+		}
+	}
 
 	// An array Field's default as its summary, an element's as its part.
 	const auto taps = vl::facts(schema, "bench/Taps");

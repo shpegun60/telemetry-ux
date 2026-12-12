@@ -408,7 +408,19 @@ QString EndpointPreviews::value(quint32 id, TypeId typeId, quint32 offset) const
     // A struct or array folded onto one line, as values.bin writes it; an
     // array of structs, which has none, by its size.
     if (type->kind == TypeKind::Struct || type->kind == TypeKind::Array) {
-        const auto summary = schema_text::summaryText(schema, view.value);
+        // The value's path, so its numbers carry their units (VL-3 U4).
+        QString path;
+        for (const auto& endpoint : schema.endpoints(descriptor::Category::Field)) {
+            if (endpoint.id != id) continue;
+            std::string written(256, '\0');
+            auto size = schema.endpointPath(endpoint, written);
+            if (size > written.size()) { written.resize(size); size = schema.endpointPath(endpoint, written); }
+            written.resize(size);
+            const auto below = schema_text::pathBelow(schema, endpoint.typeId, offset, typeId);
+            if (below != QStringLiteral("?")) path = QString::fromStdString(written) + below;
+            break;
+        }
+        const auto summary = schema_text::summaryText(schema, view.value, path);
         return !summary.isEmpty() ? summary : tr("%1 elements").arg(type->elementCount);
     }
     return schema_text::valueText(schema, view.value).text;

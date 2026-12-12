@@ -51,6 +51,9 @@ Item {
     property string editorKind: "text"
     property var editorChoices: []
     property bool choicesTruncated: false
+    // The default its device declares, as the editor takes it ("1" for Run):
+    // its entry in an enum's or a bool's list says "default" (VL-3 R7).
+    property string defaultText: ""
     property string canonicalText: ""
     // What the cell says while its text is no value: "u8 takes 0 to 255."
     property string takes: ""
@@ -461,7 +464,8 @@ Item {
         for (let i = 0; i < editorChoices.length; ++i) {
             const item = editorChoices[i]
             if (item && typeof item.label === "string" && typeof item.text === "string")
-                rows.push({ label: codeLabel(item), text: item.text, manual: false })
+                rows.push({ label: codeLabel(item), text: item.text, manual: false,
+                            isDefault: cell.defaultText.length > 0 && item.text === cell.defaultText })
         }
         if (editorKind === "enum" && !rows.some(function(item) { return item.text === cell.editorText }))
             rows.unshift({ label: (choicesTruncated ? qsTr("Code (%1)") : qsTr("Unknown (%1)")).arg(editorText),
@@ -849,9 +853,12 @@ Item {
                 readonly property real widestChoice: {
                     let widest = 0
                     for (let i = 0; i < cell.options.length; ++i)
-                        widest = Math.max(widest, choiceMetrics.advanceWidth(cell.options[i].label))
+                        widest = Math.max(widest, choiceMetrics.advanceWidth(cell.options[i].label)
+                                          + (cell.options[i].isDefault === true
+                                             ? Type.groupSpacing + defaultMetrics.advanceWidth(qsTr("default")) : 0))
                     return Math.ceil(widest)
                 }
+                FontMetrics { id: defaultMetrics; font.pointSize: Type.caption }
                 readonly property real needed: Math.max(implicitWidth, widestChoice + leftPadding + rightPadding + 2
                     + (contentItem && typeof contentItem.leftPadding === "number"
                        ? contentItem.leftPadding + contentItem.rightPadding : 0))
@@ -889,6 +896,38 @@ Item {
                 valueRole: "text"
                 model: cell.options
                 currentIndex: cell.optionIndex
+                // A choice, the current one in bold; the device's default says
+                // so at its right in the secondary ink, and in its spoken name.
+                delegate: ItemDelegate {
+                    id: choiceRow
+                    required property var modelData
+                    required property int index
+                    objectName: "valueChoiceItem"
+                    width: ListView.view ? ListView.view.width : implicitWidth
+                    highlighted: choice.highlightedIndex === index
+                    font.weight: choice.currentIndex === index ? Font.DemiBold : Font.Normal
+                    contentItem: RowLayout {
+                        spacing: Type.groupSpacing
+                        Text {
+                            Layout.fillWidth: true
+                            text: choiceRow.modelData.label
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            font: choiceRow.font
+                            color: choiceRow.highlighted ? Theme.selectedForeground : Theme.textPrimary
+                        }
+                        Text {
+                            objectName: "valueChoiceDefault"
+                            visible: choiceRow.modelData.isDefault === true
+                            text: qsTr("default")
+                            textFormat: Text.PlainText
+                            font.pointSize: Type.caption
+                            color: choiceRow.highlighted ? Theme.selectedForeground : Theme.textSecondary
+                        }
+                    }
+                    Accessible.name: choiceRow.modelData.isDefault === true
+                                     ? qsTr("%1, default").arg(choiceRow.modelData.label) : choiceRow.modelData.label
+                }
                 Accessible.name: qsTr("Value for %1").arg(cell.name)
                 Accessible.description: [cell.choicesTruncated
                     ? qsTr("The list is limited. Choose Enter code to use another numeric code.") : cell.detail,

@@ -354,7 +354,23 @@ bool leafType(const runtime::RuntimeSchema& schema, std::uint32_t typeId)
 }
 } // namespace
 
-QString summaryText(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view)
+// The unit a number at path is declared in; empty for no path or none.
+QString unitAt(const runtime::RuntimeSchema& schema, const QString& path)
+{
+	if (path.isEmpty())
+		return {};
+	const auto utf8 = path.toUtf8();
+	const auto found = schema.limits(std::string_view(utf8.constData(), std::size_t(utf8.size())));
+	return found ? text(found.value.unit) : QString{};
+}
+
+bool numberType(const runtime::RuntimeSchema& schema, std::uint32_t typeId)
+{
+	const auto* type = schema.type(typeId);
+	return type && type->kind == TypeKind::Scalar && type->scalarCode != ScalarCode::Bool;
+}
+
+QString summaryText(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view, const QString& path)
 {
 	const auto* type = schema.type(view.typeId());
 	if (!type)
@@ -374,10 +390,14 @@ QString summaryText(const runtime::RuntimeSchema& schema, const runtime::Dynamic
 				continue;
 			}
 			const auto* memberType = schema.type(members[i].typeId);
-			shown << name + QLatin1Char(' ') +
-			             (leafType(schema, members[i].typeId) ? valueText(schema, member.value).text
-			              : memberType && memberType->kind == TypeKind::Array ? QStringLiteral("[…]")
-			                                                                   : QStringLiteral("{…}"));
+			auto value = leafType(schema, members[i].typeId) ? valueText(schema, member.value).text
+			             : memberType && memberType->kind == TypeKind::Array ? QStringLiteral("[…]")
+			                                                                  : QStringLiteral("{…}");
+			if (numberType(schema, members[i].typeId))
+				if (const auto unit = unitAt(schema, path.isEmpty() ? QString{} : path + QLatin1Char('.') + name);
+				    !unit.isEmpty())
+					value += QLatin1Char(' ') + unit;
+			shown << name + QLatin1Char(' ') + value;
 		}
 		return QLatin1Char('{') + shown.join(QStringLiteral(", ")) + QLatin1Char('}');
 	}
@@ -390,9 +410,50 @@ QString summaryText(const runtime::RuntimeSchema& schema, const runtime::Dynamic
 			const auto element = view.index(i);
 			shown << (element ? valueText(schema, element.value).text : QStringLiteral("?"));
 		}
-		return QLatin1Char('[') + shown.join(QStringLiteral(", ")) + QLatin1Char(']');
+		const auto unit = numberType(schema, type->relatedTypeId) ? unitAt(schema, path) : QString{};
+		return QLatin1Char('[') + shown.join(QStringLiteral(", ")) + QLatin1Char(']') +
+		       (unit.isEmpty() ? QString{} : QLatin1Char(' ') + unit);
 	}
 	return {};
+}
+
+QString pathBelow(const runtime::RuntimeSchema& schema, TypeId fieldType, std::uint32_t offset, TypeId target)
+{
+	QString suffix;
+	TypeId at = fieldType;
+	for (int depth = 0; depth < 64; ++depth) {
+		if (at == target && offset == 0)
+			return suffix;
+		const auto* type = schema.type(at);
+		if (!type)
+			return QStringLiteral("?");
+		if (type->kind == TypeKind::Struct) {
+			bool inside = false;
+			for (const auto& member : schema.members(at)) {
+				const auto* memberType = schema.type(member.typeId);
+				if (memberType && offset >= member.wireOffset && offset - member.wireOffset < memberType->wireBytes) {
+					suffix += QLatin1Char('.') + text(member.name);
+					offset -= member.wireOffset;
+					at = member.typeId;
+					inside = true;
+					break;
+				}
+			}
+			if (!inside)
+				return QStringLiteral("?");
+		} else if (type->kind == TypeKind::Array) {
+			const auto* element = schema.type(type->relatedTypeId);
+			if (!element || element->wireBytes == 0)
+				return QStringLiteral("?");
+			const auto index = offset / element->wireBytes;
+			suffix += QStringLiteral("[%1]").arg(index);
+			offset -= index * element->wireBytes;
+			at = type->relatedTypeId;
+		} else {
+			return QStringLiteral("?");
+		}
+	}
+	return QStringLiteral("?");
 }
 
 } // namespace telemetry::ux::schema_text

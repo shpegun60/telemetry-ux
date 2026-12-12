@@ -3434,6 +3434,7 @@ Pane {
                                 : watchRow.text
                         editorKind: watchRow.editorKind
                         editorChoices: watchRow.model.editorChoices !== undefined ? watchRow.model.editorChoices : []
+                        defaultText: typeof watchRow.model.defaultText === "string" ? watchRow.model.defaultText : ""
                         choicesTruncated: watchRow.choicesTruncated
                         hexCodes: watchRow.formatName === "hex"
                         highlighted: watchRow.active

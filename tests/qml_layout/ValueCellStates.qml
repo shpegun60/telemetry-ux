@@ -66,6 +66,7 @@ ApplicationWindow {
             width: parent.width
             name: "Mode"; typeText: "enum (3)"; editable: true; editorKind: "enum"
             editorChoices: [{ label: "Idle (0)", text: "0" }, { label: "Run (1)", text: "1" }, { label: "Stop (2)", text: "2" }]
+            defaultText: "1"
             value: modeRow.text === "0" ? "Idle (0)" : modeRow.text === "1" ? "Run (1)" : modeRow.text === "2" ? "Stop (2)" : modeRow.text
             editorText: modeRow.text
             takes: "Enter Idle, Run or Stop, or a code."

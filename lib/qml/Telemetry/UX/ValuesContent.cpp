@@ -273,15 +273,16 @@ bool leafType(const rt::RuntimeSchema& schema, std::uint32_t typeId)
 	return type && (type->kind == TypeKind::Scalar || type->kind == TypeKind::Enum);
 }
 
-// A struct on its own row, an array of plain values: SchemaText's summary.
-QString structSummary(const rt::RuntimeSchema& schema, const rt::DynamicValueView& view)
+// A struct on its own row, an array of plain values: SchemaText's summary,
+// its numbers with their units (VL-3 U4).
+QString structSummary(const rt::RuntimeSchema& schema, const rt::DynamicValueView& view, const QString& path)
 {
-	return schema_text::summaryText(schema, view);
+	return schema_text::summaryText(schema, view, path);
 }
 
-QString arrayPreview(const rt::RuntimeSchema& schema, const rt::DynamicValueView& view)
+QString arrayPreview(const rt::RuntimeSchema& schema, const rt::DynamicValueView& view, const QString& path)
 {
-	return schema_text::summaryText(schema, view);
+	return schema_text::summaryText(schema, view, path);
 }
 
 // Writes one snapshot's values into the rows made so far; records what changed.
@@ -340,7 +341,7 @@ struct Writer {
 		}
 		switch (type->kind) {
 			case TypeKind::Struct:
-				set(node, structSummary(schema, view), 0);
+				set(node, structSummary(schema, view, node.path), 0);
 				for (auto& child : node.children) {
 					if (const auto member = view.member(child->slot))
 						fill(*child, member.value);
@@ -349,7 +350,7 @@ struct Writer {
 				}
 				return;
 			case TypeKind::Array:
-				set(node, arrayPreview(schema, view), 0);
+				set(node, arrayPreview(schema, view, node.path), 0);
 				fillElements(node, view);
 				return;
 			default: {
