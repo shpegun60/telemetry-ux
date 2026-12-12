@@ -416,6 +416,14 @@ Pane {
     readonly property bool valueColumnShown: previewsSupported && previewValues
     readonly property real columnGap: Math.round(Type.bodyPixels * 0.9)
     property real valueSeen: 0
+    // The Value column's unit slot (the widest unit shown, grow-only, capped)
+    // and its mark slot (once a shown reading is past its range, kept for the
+    // tree's session, so it never toggles with readings) (VL-3c).
+    property real unitSeen: 0
+    property bool markSeen: false
+    readonly property real unitSlot: unitSeen > 0 ? Math.min(unitSeen, Type.bodyPixels * 5) + Type.groupSpacing : 0
+    readonly property real markSlot: markSeen ? Math.round(Type.bodyPixels * 0.9) + Type.spacing : 0
+    function noteUnit(width) { if (width > unitSeen) unitSeen = Math.ceil(width) }
     // A model with no widestFieldType: the widest type a Field's row has shown.
     property real typeSeen: 0
     // Rows report while the tree lays them out, possibly in the middle of
@@ -438,7 +446,7 @@ Pane {
     }
     // Forgotten widths are collected again from the rows already laid out:
     // a row reports only when its texts change.
-    function forgetMeasured() { valueSeen = 0; typeSeen = 0; valuePending = 0; typePending = 0; remeasureLater.restart() }
+    function forgetMeasured() { valueSeen = 0; typeSeen = 0; unitSeen = 0; valuePending = 0; typePending = 0; remeasureLater.restart() }
     onValueColumnShownChanged: { valueSeen = 0; valuePending = 0; remeasureLater.restart() }
     Connections { target: Type; function onBodyPixelsChanged() { panel.forgetMeasured() } }
     Timer {
@@ -502,7 +510,8 @@ Pane {
            - (valueWanted > 0 ? valueWanted + columnGap : 0) >= Type.bodyPixels * 7.2 ? idFull : 0
     readonly property real idPart: idColumn > 0 ? idColumn + columnGap : 0
     readonly property real valueWanted: valueColumnShown
-        ? Math.max(Math.round(Type.bodyPixels * 4.2), Math.min(valueSeen, Math.round(Type.bodyPixels * 16.5), endpointTree.width * 0.4))
+        ? Math.max(Math.round(Type.bodyPixels * 4.2),
+                   Math.min(valueSeen + unitSlot + markSlot, Math.round(Type.bodyPixels * 16.5), endpointTree.width * 0.4))
         : 0
     // 1. rw gives way first: shown while a depth-3 name keeps 7.2 body heights with it.
     readonly property real accessColumn: roomAt(3) - idPart - (accessFull + columnGap) - (typeWide + columnGap)
@@ -1167,11 +1176,35 @@ Pane {
         endpointTree.collapseRecursively()
     }
     // The keys of the tree (design G): true when the key was taken.
+    // A value's properties beside its row (VL-3g): what its device declares.
+    function showProperties(row) {
+        if (row < 0 || !panel.provider || typeof panel.provider.valueProperties !== "function")
+            return false
+        const cell = endpointTree.itemAtCell(Qt.point(0, row))
+        if (!cell || typeof cell.pathText !== "string" || cell.pathText.length === 0 || cell.container)
+            return false
+        const facts = panel.provider.valueProperties(cell.pathText)
+        facts.typeText = typeof cell.typeText === "string" ? cell.typeText : ""
+        facts.accessWords = typeof cell.accessWords === "string" ? cell.accessWords : ""
+        facts.beyondWords = cell.outOfRange === true && typeof cell.rangeWords === "string" ? cell.rangeWords : ""
+        valueProperties.value = facts
+        const at = cell.mapToItem(panel, 0, cell.height)
+        valueProperties.x = Math.max(0, Math.min(at.x + Type.indent, panel.width - valueProperties.width))
+        valueProperties.y = Math.max(0, Math.min(at.y, panel.height - valueProperties.height))
+        valueProperties.open()
+        return true
+    }
+    ValueProperties {
+        id: valueProperties
+        onClosedBack: endpointTree.forceActiveFocus()
+    }
     function treeKey(event) {
         const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
         const alt = (event.modifiers & Qt.AltModifier) !== 0
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
         const plain = !ctrl && !alt
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && alt && !ctrl)
+            return showProperties(endpointTree.currentRow)
         // Ctrl+F finds, as in the file views; a host's Ctrl+K too.
         if (event.key === Qt.Key_F && ctrl) {
             find()
@@ -2314,6 +2347,10 @@ Pane {
                 guideTo: panel.guideTo
                 watchRefusal: panel.refusalOf(sourceIndex, panel.watchRevision)
                 onMeasured: function(value, type) { panel.noteMeasured(value, type) }
+                unitSlot: panel.unitSlot
+                markSlot: panel.markSlot
+                onUnitMeasured: function(width) { panel.noteUnit(width) }
+                onBeyondShown: panel.markSeen = true
                 typeText: typeof model.typeText === "string" ? model.typeText : ""
                 typeSpoken: typeof model.typeSpoken === "string" ? model.typeSpoken : ""
                 typeScopesCut: panel.typeScopesCut

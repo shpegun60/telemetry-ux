@@ -267,6 +267,39 @@ int main(int argc, char** argv)
 		auto* view = shown(content, "plotView");
 		CHECK(view->property("following").toBool() && view->property("spanSeconds").toDouble() == 60.0);
 		CHECK(view->property("drawnCurves").toInt() == 2 && view->property("rawCurves").toInt() == 2);
+		// VL-3f: one unit names the shared axis and heads the CSV column; a
+		// multiplier or a second unit takes the title away, the second unit
+		// said once.
+		{
+			CHECK(view->property("axisTitle").toString().isEmpty());
+			traces.setUnit(QStringLiteral("device.Voltage"), QStringLiteral("V"));
+			settle(200);
+			CHECK(view->property("axisTitle").toString() == QStringLiteral("V"));
+			auto* title = shown(content, "plotAxisTitle");
+			CHECK(title && title->property("text").toString() == QStringLiteral("V"));
+			QString csv;
+			CHECK(QMetaObject::invokeMethod(view, "valuesText", Q_RETURN_ARG(QString, csv), Q_ARG(bool, true)));
+			CHECK(csv.section(QLatin1Char('\n'), 0, 0).contains(QStringLiteral("device.Voltage (V)")));
+			CHECK(traces.setAppearance(QStringLiteral("device.Voltage"), QString(), 2, 0));
+			settle(200);
+			CHECK(view->property("axisTitle").toString().isEmpty());
+			CHECK(traces.setAppearance(QStringLiteral("device.Voltage"), QString(), 1, 0));
+			traces.setUnit(QStringLiteral("device.Config.Gain"), QStringLiteral("V/V"));
+			CHECK(traces.plot(QStringLiteral("device.Config.Gain")).isEmpty());
+			settle(300);
+			CHECK(view->property("axisTitle").toString().isEmpty());
+			CHECK(view->property("axisUnits").toStringList() == (QStringList{QStringLiteral("V"), QStringLiteral("V/V")}));
+			CHECK(shown(content, "plotNoticeText")->property("text").toString() ==
+			      QStringLiteral("The numbers are in different units: V, V/V. Stack them (L) to give each its own scale."));
+			traces.unplot(QStringLiteral("device.Config.Gain"));
+			traces.setUnit(QStringLiteral("device.Config.Gain"), QString());
+			traces.setUnit(QStringLiteral("device.Voltage"), QString());
+			settle(300);
+			CHECK(view->property("axisTitle").toString().isEmpty());
+			if (auto* close = named(content, "plotNoticeClose"))
+				QMetaObject::invokeMethod(close, "clicked");
+			settle(100);
+		}
 		// LP-1d. A bool has a lane of its own under the numbers, named by its
 		// leaf; it is never on their axis.
 		CHECK(view->property("laneLabels").toStringList() == QStringList({QStringLiteral("Ready")}));

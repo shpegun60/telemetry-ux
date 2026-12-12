@@ -43,6 +43,10 @@ TreeViewDelegate {
     property real accessWidth: 0
 
     property real valueWidth: 200
+    // The unit's slot at the Value column's right, the view's: the digits
+    // right-aligned before it, one x for every unit (VL-3c U1).
+    property real unitSlot: 0
+    signal unitMeasured(real unitWidth)
     property real typeWidth: 140
     property bool typeShown: true
 
@@ -133,7 +137,7 @@ TreeViewDelegate {
                 id: valueLabel
                 objectName: "valuesRowValue"
                 x: 10
-                width: parent.width - 10
+                width: parent.width - 10 - (row.group ? 0 : row.unitSlot)
                 anchors.verticalCenter: parent.verticalCenter
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
@@ -142,12 +146,34 @@ TreeViewDelegate {
                 font.italic: row.unavailable
                 horizontalAlignment: row.group || row.numeric ? Text.AlignRight : Text.AlignLeft
                 color: row.beyond !== 0 && !row.highlighted && !row.group ? Theme.warning : row.valueColor
-                text: !row.group && row.unit.length > 0 && row.valueText.length > 0 ? row.valueText + " " + row.unit : row.valueText
+                text: row.valueText
                 HoverHandler { id: valueHover }
                 ToolTip.visible: valueHover.hovered && ToolTip.text.length > 0
-                ToolTip.text: [truncated ? text : "", row.beyond !== 0 ? row.beyondWords : "", row.limitsHint]
+                ToolTip.text: [truncated ? (row.unit.length > 0 && !row.group ? text + " " + row.unit : text) : "",
+                               row.beyond !== 0 ? row.beyondWords : "", row.limitsHint]
                     .filter(function(part) { return part.length > 0 }).join("
 ")
+            }
+            // The unit in its slot, beside a number only (VL-3c U1, U2).
+            Text {
+                objectName: "valuesRowUnit"
+                visible: !row.group && row.numeric && row.unit.length > 0 && row.valueText.length > 0
+                         && row.unitSlot > 0
+                x: valueLabel.x + valueLabel.width + Type.groupSpacing
+                width: Math.max(0, row.unitSlot - Type.groupSpacing)
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                text: row.unit
+                font.family: Type.fixedFamily
+                color: row.highlighted ? Theme.selectedForeground : Theme.textSecondary
+                Accessible.ignored: true
+            }
+            TextMetrics {
+                font.family: Type.fixedFamily
+                text: row.unit
+                onAdvanceWidthChanged: if (row.unit.length > 0) row.unitMeasured(advanceWidth)
+                Component.onCompleted: if (row.unit.length > 0) row.unitMeasured(advanceWidth)
             }
         }
         // A wider gap: "230 f32" must not read as one word.

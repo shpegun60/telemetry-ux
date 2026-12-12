@@ -1013,6 +1013,37 @@ int TraceView::readingsInRange() const
 	return int(rowsBetween(*traces_, traces_->plotted(), left, right).times.size());
 }
 
+QString TraceView::axisTitle() const
+{
+	if (!traces_ || stacked())
+		return {};
+	QString unit;
+	bool any = false;
+	for (const auto& path : traces_->plotted()) {
+		if (traces_->categorical(path))
+			continue;
+		const auto own = traces_->unit(path);
+		if (own.isEmpty() || traces_->multiplier(path) != 1 || traces_->offset(path) != 0 || (any && own != unit))
+			return {};
+		unit = own;
+		any = true;
+	}
+	return any ? unit : QString{};
+}
+
+QStringList TraceView::axisUnits() const
+{
+	QStringList units;
+	if (!traces_)
+		return units;
+	for (const auto& path : traces_->plotted()) {
+		const auto own = traces_->categorical(path) ? QString{} : traces_->unit(path);
+		if (!own.isEmpty() && !units.contains(own))
+			units << own;
+	}
+	return units;
+}
+
 QString TraceView::valuesText(bool csv) const
 {
 	if (!traces_)
@@ -1033,8 +1064,11 @@ QString TraceView::valuesText(bool csv) const
 	};
 	QStringList lines;
 	QStringList header{tr("Time of day"), tr("Seconds from start")};
-	for (const auto& path : paths)
-		header << cell(path);
+	// The unit in the header, never in the figures (VL-3f P1).
+	for (const auto& path : paths) {
+		const auto unit = traces_->categorical(path) ? QString{} : traces_->unit(path);
+		header << cell(unit.isEmpty() ? path : QStringLiteral("%1 (%2)").arg(path, unit));
+	}
 	lines << header.join(separator);
 	for (std::size_t row = 0; row < rows.times.size(); ++row) {
 		const auto ns = rows.times[row];
@@ -2679,7 +2713,12 @@ void TraceView::compose()
 	// the swatch carries identity, the words stay readable on any hue (NT-1).
 	const qreal swatch = std::round(metrics.averageCharWidth() * 1.5);
 	for (auto& lane : numberLanes) {
-		const auto leaf = laneName.value(lane.path);
+		// "Voltage (V)": the lane's unit, dropped while it is drawn with a
+		// multiplier or an offset, which its chip says (VL-3f P1).
+		const auto unit = traces_->unit(lane.path);
+		const auto leaf = unit.isEmpty() || traces_->multiplier(lane.path) != 1 || traces_->offset(lane.path) != 0
+		                      ? laneName.value(lane.path)
+		                      : QStringLiteral("%1 (%2)").arg(laneName.value(lane.path), unit);
 		const qreal w = std::min(swatch + pad + metrics.horizontalAdvance(leaf) + pad * 2, area.width() / 2);
 		lane.nameRect = QRectF(area.left() + 2, lane.rect.top() + 2, w, metrics.height());
 		QColor fill = chipColor_;

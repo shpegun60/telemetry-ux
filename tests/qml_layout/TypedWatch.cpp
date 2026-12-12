@@ -274,9 +274,28 @@ int main(int argc, char** argv) {
                                   Qt::NoScrollPhase, false);
                 QCoreApplication::sendEvent(window, &wheel); settle();
                 CHECK(editor->property("text").toString() == "45" && writes.count == base + 3);
+                // VL-3d: Page Up and Page Down are ten steps.
+                QTest::keyClick(window,Qt::Key_PageUp); settle();
+                CHECK(editor->property("text").toString() == "95" && writes.count == base + 3);
+                QTest::keyClick(window,Qt::Key_PageDown); settle();
+                CHECK(editor->property("text").toString() == "45");
             }
             QTest::keyClick(window,Qt::Key_Escape); settle();
             CHECK(!row->property("editing").toBool() && writes.count == base + 3);
+            // VL-3d: without a step the open editor still takes Up and Down -
+            // the text stays, the editor stays open and the list stays put.
+            {
+                const int current = list->property("currentIndex").toInt();
+                row = edit(2);
+                auto* editor = named(row,"scalarEditor");
+                CHECK(editor);
+                QTest::keyClick(window,Qt::Key_A,Qt::ControlModifier); type(window,"4x");
+                QTest::keyClick(window,Qt::Key_Up); settle();
+                CHECK(editor->property("text").toString() == "4x" && row->property("editing").toBool() &&
+                      editor->hasActiveFocus() && list->property("currentIndex").toInt() == 2);
+                QTest::keyClick(window,Qt::Key_Escape); settle();
+                (void)current;
+            }
             // Text that is no value: nothing written, the words under the closed cell.
             row = edit(2);
             QTest::keyClick(window,Qt::Key_A,Qt::ControlModifier); type(window,"4x"); settle();

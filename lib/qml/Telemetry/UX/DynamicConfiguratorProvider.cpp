@@ -4307,6 +4307,88 @@ QVariantMap DynamicConfiguratorProvider::putWatchBindings(const QVariantList& bi
 	return result;
 }
 
+namespace {
+// A row of Details at or under row ("" is the root): "Config", "Config.Gain".
+bool under(const QString& path, const QString& row)
+{
+	return row.isEmpty() || path == row || path.startsWith(row + QLatin1Char('.')) ||
+	       path.startsWith(row + QLatin1Char('['));
+}
+} // namespace
+
+QVariantMap DynamicConfiguratorProvider::valueProperties(const QString& path) const
+{
+	auto p = d;
+	QVariantMap out{{QStringLiteral("path"), path}, {QStringLiteral("declared"), false}};
+	const auto schema = p->schema();
+	if (!p->current() || !schema.valid() || path.isEmpty())
+		return out;
+	const auto utf8 = path.toUtf8();
+	const auto facts = value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
+	if (facts.empty())
+		return out;
+	out[QStringLiteral("declared")] = true;
+	out[QStringLiteral("unit")] = facts.unit;
+	if (facts.range)
+		out[QStringLiteral("range")] = value_limits::rangeWords(facts);
+	if (facts.hasStep)
+		out[QStringLiteral("step")] =
+		    facts.unit.isEmpty() ? facts.stepText() : QStringLiteral("%1 %2").arg(facts.stepText(), facts.unit);
+	if (facts.hasDefault)
+		out[QStringLiteral("defaultWords")] = facts.defaultWords;
+	return out;
+}
+
+QString DynamicConfiguratorProvider::detailsPath(const QString& row) const
+{
+	const auto& selection = d->selection;
+	if (row.isEmpty())
+		return selection;
+	return row.startsWith(QLatin1Char('[')) ? selection + row : selection + QLatin1Char('.') + row;
+}
+
+QVariantMap DynamicConfiguratorProvider::defaultsUnder(const QString& row) const
+{
+	auto p = d;
+	int declared = 0, differing = 0;
+	const auto schema = p->schema();
+	if (p->current() && schema.valid() && !p->selection.isEmpty())
+		value_limits::forEachDefault(schema, p->selection, p->valueType,
+		                             [&](const QString& path, const value_limits::Facts& found, std::uint32_t, TypeId) {
+			                             if (!under(path, row))
+				                             return;
+			                             ++declared;
+			                             const auto index = p->values.indexOfPath(path);
+			                             if (index.isValid() &&
+			                                 p->values.data(index, ValueModel::EditorTextRole).toString() != found.defaultText)
+				                             ++differing;
+		                             });
+	return {{QStringLiteral("declared"), declared}, {QStringLiteral("differing"), differing}};
+}
+
+int DynamicConfiguratorProvider::resetDefaultsUnder(const QString& row)
+{
+	auto p = d;
+	const auto schema = p->schema();
+	if (!p->current() || !schema.valid() || p->selection.isEmpty())
+		return 0;
+	QVector<QPair<QString, QString>> wanted;
+	value_limits::forEachDefault(schema, p->selection, p->valueType,
+	                             [&](const QString& path, const value_limits::Facts& found, std::uint32_t, TypeId) {
+		                             if (under(path, row))
+			                             wanted.append({path, found.defaultText});
+	                             });
+	int set = 0;
+	for (const auto& [path, text] : wanted) {
+		const auto index = p->values.indexOfPath(path);
+		if (!index.isValid() || p->values.data(index, ValueModel::EditorTextRole).toString() == text)
+			continue;
+		if (setScalarText(index, text))
+			++set;
+	}
+	return set;
+}
+
 QString DynamicConfiguratorProvider::watchRangeRefusal(int row, const QString& text) const
 {
 	auto p = d;

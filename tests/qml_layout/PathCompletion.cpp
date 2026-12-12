@@ -775,6 +775,32 @@ ApplicationWindow {
 				provider->removeWatch(row);
 			settle();
 		}
+		// VL-3g: a value's properties, what its device declares; Alt+Enter on a
+		// value row of the Device tree opens them, Esc gives the tree back.
+		{
+			const auto facts = provider->valueProperties(QStringLiteral("device/Config.Gain"));
+			CHECK(facts.value(QStringLiteral("declared")).toBool() &&
+			      facts.value(QStringLiteral("unit")).toString() == QStringLiteral("V/V") &&
+			      facts.value(QStringLiteral("range")).toString() == QStringLiteral("0 to 10 V/V"));
+			CHECK(!provider->valueProperties(QStringLiteral("measure/Voltage")).value(QStringLiteral("declared")).toBool());
+			auto* tree = need(treePanel, QStringLiteral("endpointTree"));
+			tree->forceActiveFocus();
+			bool opened = false;
+			for (int row = 0; row < 40 && !opened; ++row) {
+				QVariant result;
+				QMetaObject::invokeMethod(treePanel, "showProperties", Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, row));
+				opened = result.toBool();
+			}
+			settle();
+			auto* popup = treePanel->findChild<QObject*>(QStringLiteral("valueProperties"));
+			CHECK(opened && popup && popup->property("opened").toBool());
+			auto* path = treePanel->findChild<QQuickItem*>(QStringLiteral("valuePropertiesPath"));
+			CHECK(path && !path->property("text").toString().isEmpty());
+			QTest::keyClick(window, Qt::Key_Escape);
+			settle();
+			CHECK(!popup->property("opened").toBool() && tree->hasActiveFocus());
+			batch.begin();
+		}
 		// path = value: a write of the Field with that value set.
 		batch.type(QStringLiteral("device/Config.Gain = 2"));
 		CHECK(batch.line().startsWith(QStringLiteral("Enter adds a write of device/Config as item 2")));

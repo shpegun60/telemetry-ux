@@ -477,6 +477,18 @@ public:
 	// to its device's range (VL-3b): the refusal ("Enter a whole number from
 	// 100 to 10000 Hz."), or empty when the device takes it or declares none.
 	Q_INVOKABLE QString watchRangeRefusal(int row, const QString& text) const;
+	// The values under a row of Details (its path as PathRole holds it, "" the
+	// root) whose device declares a default: {declared, differing} (VL-3e R2).
+	Q_INVOKABLE QVariantMap defaultsUnder(const QString& row) const;
+	// Each of them that differs set to its default, as a typed value is set:
+	// into the draft or the request, nothing sent. Returns how many were set.
+	Q_INVOKABLE int resetDefaultsUnder(const QString& row);
+	// What the device declares for a value by its path ("device/Config.Gain"):
+	// {path, unit, range, step, defaultWords, declared} for its properties
+	// (VL-3g); a value that declares nothing gives declared false.
+	Q_INVOKABLE QVariantMap valueProperties(const QString& path) const;
+	// The path of a row of Details from its PathRole form ("" the root).
+	Q_INVOKABLE QString detailsPath(const QString& row) const;
 	// "path = default" for each of the rows whose value has a default the
 	// device declares (VL-1), in their order: a Batch step that writes them.
 	Q_INVOKABLE QStringList watchDefaultLines(const QVariantList& rows) const;

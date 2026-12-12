@@ -377,10 +377,14 @@ void WatchTraces::setStates(const QString& path, QHash<qint64, QString> names)
 
 void WatchTraces::setUnit(const QString& path, const QString& unit)
 {
+	if (store_->units.value(path) == unit)
+		return;
 	if (unit.isEmpty())
 		store_->units.remove(path);
 	else
 		store_->units.insert(path, unit);
+	// The chips, the lanes and the axis' title follow a unit (VL-3f).
+	Q_EMIT appearanceChanged();
 }
 
 QString WatchTraces::unit(const QString& path) const

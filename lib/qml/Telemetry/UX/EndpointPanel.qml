@@ -160,16 +160,16 @@ Pane {
         const parts = [selectedCategory === 2 ? qsTr("Command") : selectedCategory === 3 ? qsTr("Service") : qsTr("Field")]
         if (typeof selectionInfo.typeText === "string" && selectionInfo.typeText.length > 0)
             parts.push(selectionInfo.typeText)
-        if (typeof selectionInfo.wireBytes === "number" && selectionInfo.wireBytes > 0)
-            parts.push(selectionInfo.wireBytes === 1 ? qsTr("1 byte") : qsTr("%L1 bytes").arg(selectionInfo.wireBytes))
         if (selectedCategory === 1 && typeof selectionInfo.readable === "boolean" && typeof selectionInfo.writable === "boolean")
             parts.push(selectionInfo.readable && selectionInfo.writable ? qsTr("read and write")
                 : selectionInfo.readable ? qsTr("read only") : selectionInfo.writable ? qsTr("write only") : qsTr("no access"))
-        // The device's range, unit and default (VL-1), before the ID, so
-        // the ID elides first.
+        // The device's range, step and default (VL-1, VL-2) before the size
+        // and the ID, so those elide first (VL-3e).
         if (Array.isArray(selectionInfo.limits))
             for (let i = 0; i < selectionInfo.limits.length; ++i)
                 parts.push(selectionInfo.limits[i])
+        if (typeof selectionInfo.wireBytes === "number" && selectionInfo.wireBytes > 0)
+            parts.push(selectionInfo.wireBytes === 1 ? qsTr("1 byte") : qsTr("%L1 bytes").arg(selectionInfo.wireBytes))
         if (idWords.length > 0)
             parts.push(idWords)
         return infoPrefix + parts.join(" · ")
@@ -731,10 +731,38 @@ Pane {
         view.scheduleActive()
     }
     // Keys for a tree table (spec E); true when the key was taken.
+    // A value's properties beside its row (VL-3g): what its device declares.
+    function showProperties(view, row) {
+        const values = panel.provider.values
+        if (!view || row < 0 || !values || typeof panel.provider.valueProperties !== "function")
+            return false
+        const index = view.modelIndex(Qt.point(0, row))
+        const rowPath = typeof values.pathOf === "function" ? values.pathOf(index) : ""
+        const path = typeof panel.provider.detailsPath === "function" ? panel.provider.detailsPath(rowPath) : rowPath
+        const facts = panel.provider.valueProperties(path)
+        const item = view.itemAtCell(Qt.point(0, row))
+        facts.typeText = item && typeof item.cellType === "string" ? item.cellType : ""
+        facts.beyondWords = item && item.valueItem && item.valueItem.outOfRange === true
+                            && typeof item.valueItem.beyondWords === "string" ? item.valueItem.beyondWords : ""
+        valueProperties.value = facts
+        valueProperties.returnTo = view
+        const at = item ? item.mapToItem(panel, 0, item.height) : Qt.point(0, 0)
+        valueProperties.x = Math.max(0, Math.min(at.x + Type.indent, panel.width - valueProperties.width))
+        valueProperties.y = Math.max(0, Math.min(at.y, panel.height - valueProperties.height))
+        valueProperties.open()
+        return true
+    }
+    ValueProperties {
+        id: valueProperties
+        property var returnTo: null
+        onClosedBack: if (returnTo) returnTo.forceActiveFocus()
+    }
     function treeKey(view, event) {
         const row = view.currentIndexRow()
         if (row < 0)
             return false
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.AltModifier))
+            return panel.showProperties(view, row)
         const branch = panel.rowHasChildren(view, row)
         const open = view.isExpanded(row)
         const plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))
@@ -799,6 +827,15 @@ Pane {
             ? cell.defaultWords : rowMenu.defaultText
         rowMenu.canReset = rowMenu.defaultText.length > 0 && !!cell && cell.editable === true && !panel.changesOff
             && !panel.provider.busy && cell.editorText !== rowMenu.defaultText
+        // A branch or the root: its values' defaults at once (VL-3e R2).
+        const values = panel.provider.values
+        const index = view && values ? view.modelIndex(Qt.point(0, row)) : null
+        rowMenu.branchRow = !!index && !!values && values.hasChildren(index)
+        rowMenu.valuePath = rowMenu.branchRow && typeof values.pathOf === "function" ? values.pathOf(index) : ""
+        const under = rowMenu.branchRow && typeof panel.provider.defaultsUnder === "function"
+            ? panel.provider.defaultsUnder(rowMenu.valuePath) : ({ declared: 0, differing: 0 })
+        rowMenu.defaultsDeclared = under.declared || 0
+        rowMenu.defaultsDiffering = under.differing || 0
         rowMenu.popup()
     }
     // Puts the device's default into the value: Details' draft ("Edited, not
@@ -817,6 +854,12 @@ Pane {
         property string defaultText: ""
         property string defaultWords: ""
         property bool canReset: false
+        // A branch's or the root's values that declare a default (VL-3e R2):
+        // how many, and how many differ from it.
+        property string valuePath: ""
+        property int defaultsDeclared: 0
+        property int defaultsDiffering: 0
+        property bool branchRow: false
         MenuItem {
             objectName: "detailsResetDefault"
             visible: rowMenu.defaultText.length > 0
@@ -824,6 +867,24 @@ Pane {
             enabled: rowMenu.canReset
             text: qsTr("Reset to default (%1)").arg(rowMenu.defaultWords)
             onTriggered: panel.resetToDefault(rowMenu.view, rowMenu.row, rowMenu.defaultText)
+        }
+        MenuItem {
+            objectName: "detailsResetDefaults"
+            visible: rowMenu.branchRow && rowMenu.defaultsDeclared > 0
+            height: visible ? implicitHeight : 0
+            enabled: rowMenu.defaultsDiffering > 0 && !panel.changesOff && !panel.provider.busy
+            text: qsTr("Reset %Ln values to their defaults", "", rowMenu.defaultsDiffering)
+            onTriggered: {
+                if (typeof panel.provider.resetDefaultsUnder === "function")
+                    panel.provider.resetDefaultsUnder(rowMenu.valuePath)
+            }
+        }
+        MenuItem {
+            objectName: "detailsProperties"
+            visible: !!rowMenu.view && typeof panel.provider.valueProperties === "function"
+            height: visible ? implicitHeight : 0
+            text: qsTr("Properties") + "\t" + qsTr("Alt+Enter")
+            onTriggered: panel.showProperties(rowMenu.view, rowMenu.row)
         }
         MenuItem {
             objectName: "treeMenuCopyPath"

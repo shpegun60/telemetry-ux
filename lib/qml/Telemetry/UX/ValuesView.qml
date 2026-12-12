@@ -53,6 +53,10 @@ FocusScope {
     readonly property bool running: !!live && live.running
 
     readonly property real valueWidth: Math.min(260, Math.max(Math.round(Type.bodyPixels * 6), width * 0.3))
+    // The widest unit a row has shown, grow-only and capped: the Value
+    // column's unit slot, so digits keep one right edge (VL-3c).
+    property real unitSeen: 0
+    readonly property real unitSlot: unitSeen > 0 ? Math.min(unitSeen, Type.bodyPixels * 5) + Type.groupSpacing : 0
     // Type as narrow as its short words allow, so it stays at most widths;
     // the access two letters under "rw", the first to go (family_spec A3).
     readonly property real typeWidth: Math.min(Math.round(Type.bodyPixels * 9.6), Math.max(Math.round(Type.bodyPixels * 4.5), width * 0.16))
@@ -600,6 +604,8 @@ FocusScope {
             }
             delegate: ValuesRow {
                 valueWidth: view.valueWidth
+                unitSlot: view.unitSlot
+                onUnitMeasured: function(width) { if (width > view.unitSeen) view.unitSeen = Math.ceil(width) }
                 typeWidth: view.typeWidth
                 typeShown: view.typeShown
                 accessWidth: view.accessWidth
