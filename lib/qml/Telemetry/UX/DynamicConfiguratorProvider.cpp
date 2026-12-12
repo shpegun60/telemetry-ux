@@ -484,8 +484,22 @@ struct DynamicConfiguratorProvider::Impl {
 				paths.insert(quint64(key), path);
 				const bool states = index.data(WatchlistModel::CategoricalRole).toBool();
 				categorical.insert(path, states);
-				// The device's unit for the Plot's chips and Measure (VL-1).
+				// The device's unit for the Plot's chips and Measure (VL-1),
+				// and its range for the chip that marks a reading past it (VL-3f).
 				traces.setUnit(path, states ? QString{} : index.data(WatchlistModel::UnitRole).toString());
+				const auto current = states ? runtime::RuntimeSchema{} : schema();
+				const auto utf8 = path.toUtf8();
+				const auto facts = current.valid()
+				                       ? value_limits::facts(current, std::string_view(utf8.constData(), std::size_t(utf8.size())))
+				                       : value_limits::Facts{};
+				if (facts.range)
+					traces.setRange(path, value_limits::numberOf(facts.low, facts.number),
+					                value_limits::numberOf(facts.high, facts.number),
+					                value_limits::beyondWords(facts, value_limits::Beyond::Above),
+					                value_limits::beyondWords(facts, value_limits::Beyond::Below),
+					                value_limits::beyondWords(facts, value_limits::Beyond::Outside));
+				else
+					traces.clearRange(path);
 				// An enum's names by code, from its editor's choices
 				// ("Idle (0)" and "0").
 				if (states) {

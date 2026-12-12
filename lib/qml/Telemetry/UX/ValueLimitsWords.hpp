@@ -28,6 +28,26 @@ inline QString words(const char* text)
 	return QCoreApplication::translate("ValueLimits", text);
 }
 
+// A scalar's bits as a number, for what compares readings as numbers (the
+// Plot's chips): exact for every integer up to 2^53 and every float.
+inline double numberOf(std::uint64_t bits, ScalarCode code)
+{
+	switch (code) {
+		case ScalarCode::Bool: return bits ? 1.0 : 0.0;
+		case ScalarCode::U8: return static_cast<std::uint8_t>(bits);
+		case ScalarCode::S8: return std::bit_cast<std::int8_t>(static_cast<std::uint8_t>(bits));
+		case ScalarCode::U16: return static_cast<std::uint16_t>(bits);
+		case ScalarCode::S16: return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(bits));
+		case ScalarCode::U32: return static_cast<std::uint32_t>(bits);
+		case ScalarCode::S32: return std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(bits));
+		case ScalarCode::U64: return static_cast<double>(bits);
+		case ScalarCode::S64: return static_cast<double>(std::bit_cast<std::int64_t>(bits));
+		case ScalarCode::F32: return std::bit_cast<float>(static_cast<std::uint32_t>(bits));
+		case ScalarCode::F64: return std::bit_cast<double>(bits);
+	}
+	return 0.0;
+}
+
 // A scalar's bits as machine text, the way a user types it back: decimal
 // integers, no grouping, "." and an ASCII minus; a float as the shortest text
 // that reads back to the same number in its own width (f32 0.1 is "0.1").
