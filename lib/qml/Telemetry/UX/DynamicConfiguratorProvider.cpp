@@ -4294,6 +4294,26 @@ QVariantMap DynamicConfiguratorProvider::putWatchBindings(const QVariantList& bi
 	return result;
 }
 
+QString DynamicConfiguratorProvider::watchEditStep(int row, const QString& text, int direction) const
+{
+	auto p = d;
+	const auto* model = qobject_cast<const WatchlistModel*>(p->watch.model());
+	if (!model || row < 0 || row >= model->count() || text.trimmed().isEmpty())
+		return {};
+	const auto type = model->valueType(row);
+	if (!type.valid() || type.enumeration || model->isUnbound(row))
+		return {};
+	const auto format = model->rowFormat(row).value_or(model->format());
+	const auto encoded = watch_format::encode(text.trimmed(), type, format);
+	if (!encoded.error.isEmpty())
+		return {};
+	const auto next = model->limitsStepped(row, watch_format::text(encoded.value, WatchNumberFormat::Dec), direction);
+	if (next.isEmpty())
+		return {};
+	const auto back = watch_format::encode(next, type, WatchNumberFormat::Dec);
+	return back.error.isEmpty() ? watch_format::text(back.value, format) : QString{};
+}
+
 QVariantMap DynamicConfiguratorProvider::watchEditPreview(int row, const QString& text) const
 {
 	auto p = d;

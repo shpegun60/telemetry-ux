@@ -218,6 +218,17 @@ QString WatchlistModel::limitsRefusal(int row, const QString& text) const
 	return value_limits::checkText(limits_->of(value.name), text, static_cast<ScalarCode>(value.value.type.scalar));
 }
 
+QString WatchlistModel::limitsStepped(int row, const QString& text, int direction) const
+{
+	if (!limits_ || row < 0 || row >= count_)
+		return {};
+	const auto& value = rows_[row];
+	if (value.value.type.enumeration || value.value.type.scalar == WatchScalar::Unknown)
+		return {};
+	return value_limits::stepped(limits_->of(value.name), text, static_cast<ScalarCode>(value.value.type.scalar),
+	                             direction);
+}
+
 QString WatchlistModel::defaultText(int row) const
 {
 	if (!limits_ || row < 0 || row >= count_ || watch_key::isUnresolved(rows_[row].key))

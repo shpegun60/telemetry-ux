@@ -154,6 +154,9 @@ public:
 	// A value about to be written to a row, as decimal text, held to the
 	// device's range: the refusal, or empty when the device takes it.
 	[[nodiscard]] QString limitsRefusal(int row, const QString& text) const;
+	// A row's decimal text moved by the step the device declares (VL-2), held
+	// to its range; empty where it declares none.
+	[[nodiscard]] QString limitsStepped(int row, const QString& text, int direction) const;
 	// The device's default of a row's value as an editor takes it; empty
 	// where none is declared.
 	[[nodiscard]] QString defaultText(int row) const;

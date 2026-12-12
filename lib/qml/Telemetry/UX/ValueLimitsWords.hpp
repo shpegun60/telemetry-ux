@@ -1,5 +1,6 @@
-// The device's range, unit and default of a value, in the words every panel
-// shows them (VL-1, the designer's spec of 12 December 2026). MIT.
+// The device's range, unit, default and step of a value, in the words every
+// panel shows them (VL-1, the designer's spec of 12 December 2026; the step,
+// VL-2). MIT.
 #pragma once
 #include "SchemaText.hpp"
 #include <QtCore/QCoreApplication>
@@ -143,10 +144,16 @@ struct Facts {
 	QString defaultWords; // "1000 Hz", "Run (1)", "true", "[1, 1, 1, 1]"; empty for a struct
 	QString defaultBare;  // the same without the unit, after a range that names it: "1000"
 	QString defaultText;  // the default as an editor takes it: "1000", "1" (an enum's code), "true"
+	bool hasStep = false;
+	std::uint64_t step = 0; // the step's bits in the type of number, zero-extended
 
 	[[nodiscard]] bool empty() const noexcept
 	{
-		return unit.isEmpty() && !range && !hasDefault;
+		return unit.isEmpty() && !range && !hasDefault && !hasStep;
+	}
+	[[nodiscard]] QString stepText() const
+	{
+		return hasStep ? numberText(step, number) : QString{};
 	}
 	[[nodiscard]] QString lowText() const
 	{
@@ -182,6 +189,11 @@ inline Facts facts(const runtime::RuntimeSchema& schema, std::string_view path)
 		facts.low = littleEndian(limits.low);
 		facts.high = littleEndian(limits.high);
 	}
+	if (limits.hasStep()) {
+		facts.hasStep = true;
+		facts.number = limits.number;
+		facts.step = littleEndian(limits.step);
+	}
 	if (!limits.defaultValue.empty()) {
 		facts.hasDefault = true;
 		const auto* type = schema.type(limits.type);
@@ -216,20 +228,26 @@ inline QString rangeWords(const Facts& facts, bool withUnit = true)
 }
 
 // Line 2 while the text is valid, tooltips and descriptions (H1-H5):
-// "Range 100 to 10000 Hz · default 1000 Hz"; empty when nothing is declared
-// but a unit, which stands beside the value itself.
+// "Range 100 to 10000 Hz · step 100 · default 1000"; empty when nothing is
+// declared but a unit, which stands beside the value itself. The unit is said
+// once, after the first number that needs it.
 inline QString hint(const Facts& facts)
 {
-	const QString shown = facts.range ? facts.defaultBare : facts.defaultWords;
-	if (facts.range && facts.hasDefault && !shown.isEmpty())
-		return facts.unit.isEmpty() ? words("Range %1 to %2 · default %3").arg(facts.lowText(), facts.highText(), shown)
-		                            : words("Range %1 to %2 %3 · default %4").arg(facts.lowText(), facts.highText(), facts.unit, shown);
+	QStringList parts;
 	if (facts.range)
-		return facts.unit.isEmpty() ? words("Range %1 to %2").arg(facts.lowText(), facts.highText())
-		                            : words("Range %1 to %2 %3").arg(facts.lowText(), facts.highText(), facts.unit);
+		parts << (facts.unit.isEmpty() ? words("Range %1 to %2").arg(facts.lowText(), facts.highText())
+		                               : words("Range %1 to %2 %3").arg(facts.lowText(), facts.highText(), facts.unit));
+	if (facts.hasStep) {
+		if (!parts.isEmpty())
+			parts << words("step %1").arg(facts.stepText());
+		else
+			parts << (facts.unit.isEmpty() ? words("Step %1").arg(facts.stepText())
+			                               : words("Step %1 %2").arg(facts.stepText(), facts.unit));
+	}
+	const QString shown = facts.range || facts.hasStep ? facts.defaultBare : facts.defaultWords;
 	if (facts.hasDefault && !shown.isEmpty())
-		return words("Default %1").arg(shown);
-	return {};
+		parts << (parts.isEmpty() ? words("Default %1") : words("default %1")).arg(shown);
+	return parts.join(words(" · "));
 }
 
 // Details' header segments (D1-D4), joined by the caller with " · ".
@@ -241,6 +259,8 @@ inline QStringList headerSegments(const Facts& facts)
 		                                  : words("range %1 to %2 %3").arg(facts.lowText(), facts.highText(), facts.unit));
 	else if (!facts.unit.isEmpty())
 		segments << words("unit %1").arg(facts.unit);
+	if (facts.hasStep)
+		segments << words("step %1").arg(facts.stepText());
 	if (facts.hasDefault && !facts.defaultWords.isEmpty())
 		segments << words("default %1").arg(facts.range ? facts.defaultBare : facts.defaultWords);
 	return segments;
@@ -317,6 +337,92 @@ inline QString beyondStatus(Beyond where)
 	     : where == Beyond::Below   ? words("Below range")
 	     : where == Beyond::Outside ? words("Outside range")
 	                                : QString{};
+}
+
+// A typed text moved by the declared step (VL-2): up when direction > 0,
+// down otherwise, in the value's own type - an integer exactly, saturating at
+// its width; a float rounded to the decimals the text and the step show, so
+// 0.2 and a step of 0.1 make 0.3 - and held inside the range when there is
+// one: a step that would end outside it stops at the nearer bound. Empty
+// when no step is declared or the text is no number of the type: the editor
+// then leaves its text alone. The step is no grid; nothing here snaps to it.
+inline QString stepped(const Facts& facts, const QString& text, ScalarCode code, int direction)
+{
+	if (!facts.hasStep || code == ScalarCode::Bool || code != facts.number)
+		return {};
+	const auto bits = bitsOf(text, code);
+	if (!bits)
+		return {};
+	const bool up = direction > 0;
+	std::uint64_t next = *bits;
+	const auto signedOf = [](std::uint64_t value, int width) {
+		const int shift = 64 - width;
+		return std::int64_t(value << shift) >> shift;
+	};
+	const int width = code == ScalarCode::U8 || code == ScalarCode::S8     ? 8
+	                : code == ScalarCode::U16 || code == ScalarCode::S16   ? 16
+	                : code == ScalarCode::U32 || code == ScalarCode::S32   ? 32
+	                                                                       : 64;
+	const std::uint64_t mask = width == 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << width) - 1;
+	switch (code) {
+		case ScalarCode::U8:
+		case ScalarCode::U16:
+		case ScalarCode::U32:
+		case ScalarCode::U64: {
+			const auto value = *bits, step = facts.step;
+			next = up ? (mask - value < step ? mask : value + step) : (value < step ? 0 : value - step);
+			break;
+		}
+		case ScalarCode::S8:
+		case ScalarCode::S16:
+		case ScalarCode::S32:
+		case ScalarCode::S64: {
+			const std::int64_t value = signedOf(*bits, width), step = signedOf(facts.step, width);
+			const std::int64_t high =
+			    width == 64 ? std::numeric_limits<std::int64_t>::max() : (std::int64_t{1} << (width - 1)) - 1;
+			const std::int64_t low = width == 64 ? std::numeric_limits<std::int64_t>::min() : -high - 1;
+			const std::int64_t moved = up ? (value > high - step ? high : value + step)
+			                              : (value < low + step ? low : value - step);
+			next = std::uint64_t(moved) & mask;
+			break;
+		}
+		case ScalarCode::F32:
+		case ScalarCode::F64: {
+			const bool narrow = code == ScalarCode::F32;
+			const double value = narrow ? double(std::bit_cast<float>(static_cast<std::uint32_t>(*bits)))
+			                            : std::bit_cast<double>(*bits);
+			const double step = narrow ? double(std::bit_cast<float>(static_cast<std::uint32_t>(facts.step)))
+			                           : std::bit_cast<double>(facts.step);
+			if (!std::isfinite(value))
+				return {};
+			// Decimals as shown: "0.25" has two; an exponent form keeps the
+			// sum as it comes.
+			const auto decimals = [](const QString& shown) {
+				if (shown.contains(QLatin1Char('e')) || shown.contains(QLatin1Char('E')))
+					return -1;
+				const auto point = shown.indexOf(QLatin1Char('.'));
+				return point < 0 ? 0 : int(shown.size() - point - 1);
+			};
+			const int a = decimals(text.trimmed()), b = decimals(facts.stepText());
+			double moved = up ? value + step : value - step;
+			QString shown;
+			if (a >= 0 && b >= 0 && std::isfinite(moved))
+				shown = QString::number(moved, 'f', std::min(17, std::max(a, b)));
+			const auto rounded = shown.isEmpty() ? std::nullopt : bitsOf(shown, code);
+			if (rounded)
+				next = *rounded;
+			else
+				next = narrow ? std::uint64_t(std::bit_cast<std::uint32_t>(float(moved))) : std::bit_cast<std::uint64_t>(moved);
+			break;
+		}
+		case ScalarCode::Bool: return {};
+	}
+	switch (beyond(facts, next)) {
+		case Beyond::Above: next = facts.high; break;
+		case Beyond::Below: next = facts.low; break;
+		default: break;
+	}
+	return numberText(next, code);
 }
 
 // The refusal of a typed value outside the range (E1, E2, E5-E8), said

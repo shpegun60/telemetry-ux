@@ -65,6 +65,14 @@ Item {
     // The device's range held to a typed text before it is sent: the
     // owner's function gives the refusal, or "" when the device takes it.
     property var limitsCheck: null
+    // function(text, direction): the text moved by the step the device
+    // declares (VL-2), held to its range; "" where it declares none. The
+    // arrow keys and the wheel over the open editor step by it; nothing is
+    // sent until the text is kept.
+    property var stepText: null
+    // The open value has a step to move by: asked once as it opens.
+    readonly property bool steps: open && typeof stepText === "function"
+                                  && String(stepText(editorText, 1)).length > 0
     property string rangeRefusal: ""
     property int beyond: 0
     property string beyondWords: ""
@@ -271,6 +279,21 @@ Item {
         } else if (typeof setText === "function") {
             invalid = text === editorText ? false : rangeRefusal.length > 0 || !setText(text)
         }
+    }
+    // One step up (1) or down (-1) in the open text editor; false when the
+    // value declares no step, so the key goes on as before.
+    function stepBy(direction) {
+        if (!open || typeof stepText !== "function" || (choices && !manualCode))
+            return false
+        const next = stepText(input.text, direction)
+        if (typeof next !== "string" || next.length === 0)
+            return false
+        if (next !== input.text) {
+            input.text = next
+            input.cursorPosition = input.text.length
+            check(next)
+        }
+        return true
     }
     // What the editor holds now.
     function currentText() {
@@ -762,7 +785,28 @@ Item {
                 Keys.onEscapePressed: function(event) { event.accepted = cell.open; cell.revert() }
                 Keys.onTabPressed: function(event) { cell.keep(false, true); cell.tabbed(true); event.accepted = true }
                 Keys.onBacktabPressed: function(event) { cell.keep(false, true); cell.tabbed(false); event.accepted = true }
+                Keys.onUpPressed: function(event) { event.accepted = cell.stepBy(1) }
+                Keys.onDownPressed: function(event) { event.accepted = cell.stepBy(-1) }
                 onActiveFocusChanged: if (!activeFocus && visible) cell.keep(false, true)
+                // The wheel steps only the editor that has the focus, and only
+                // a value with a step: elsewhere it scrolls the table.
+                WheelHandler {
+                    objectName: "scalarEditorWheel"
+                    enabled: input.activeFocus && cell.steps
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    property real pending: 0
+                    onWheel: function(event) {
+                        pending += event.angleDelta.y
+                        while (Math.abs(pending) >= 120) {
+                            const direction = pending > 0 ? 1 : -1
+                            pending -= direction * 120
+                            if (!cell.stepBy(direction)) {
+                                pending = 0
+                                break
+                            }
+                        }
+                    }
+                }
             }
             ComboBox {
                 id: choice

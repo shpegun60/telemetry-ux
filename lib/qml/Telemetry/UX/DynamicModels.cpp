@@ -2161,6 +2161,14 @@ QString ValueModel::limitsRefusal(const QModelIndex& index, const QString& text)
 	return value_limits::checkText(impl_->limitsOf(*row), text, row->code);
 }
 
+QString ValueModel::limitsStepped(const QModelIndex& index, const QString& text, int direction) const
+{
+	const auto* row = impl_->tree.at(this, index);
+	if (!row || !row->scalar || !impl_->current())
+		return {};
+	return value_limits::stepped(impl_->limitsOf(*row), text, row->code, direction);
+}
+
 void ValueModel::setSchemaMetadata(const telemetry::runtime::RuntimeSchema& schema)
 {
 	if (changing())
