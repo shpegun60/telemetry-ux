@@ -879,12 +879,112 @@ FocusScope {
                     return room >= 7 * cell ? 7 : room >= 5 * cell ? 5 : 3
                 }
                 FontMetrics { id: unitMetrics; font.pointSize: Type.caption }
-                // The figures shown, in order; a row's tooltip gives the others.
-                readonly property var keys: columns === 7 ? ["now", "delta", "min", "max", "mean", "pkpk", "std"]
-                                          : columns === 5 ? ["now", "delta", "min", "max", "mean"] : ["now", "min", "max"]
-                // The cells a state's shares span: every figure after its reading
-                // and its empty Δ.
-                readonly property int sharesCells: columns - (keys.indexOf("delta") >= 0 ? 2 : 1)
+                // ---- CO-1: columns the user arranges (the client's doc/COLUMNS_IN_EVERY_VIEW.md) ----
+                // The curve's swatch and name keep the left end and its × the
+                // right; the unit and the figures between move, size and hide.
+                ColumnArrangement {
+                    id: measureColumns
+                    objectName: "plotMeasureColumnLayout"
+                    key: "plot.measure"
+                    columns: [
+                        {id: "swatch", title: "", kind: "glyph", anchor: "start"},
+                        {id: "name", title: qsTr("Name"), kind: "name", anchor: "start"},
+                        {id: "unit", title: qsTr("Unit"), kind: "text", optional: true},
+                        {id: "now", title: qsTr("Reading"), kind: "number", optional: true},
+                        {id: "delta", title: "Δ", kind: "number", optional: true},
+                        {id: "min", title: qsTr("Min"), kind: "number", optional: true},
+                        {id: "max", title: qsTr("Max"), kind: "number", optional: true},
+                        {id: "mean", title: qsTr("Mean"), kind: "number", optional: true},
+                        {id: "pkpk", title: qsTr("Pk-pk"), kind: "number", optional: true},
+                        {id: "std", title: qsTr("Std dev"), kind: "number", optional: true},
+                        {id: "remove", title: "", kind: "action", anchor: "end"}
+                    ]
+                }
+                readonly property var figures: ["now", "delta", "min", "max", "mean", "pkpk", "std"]
+                // The figures the room shows, as the table chose them before CO-1.
+                readonly property var roomKeys: columns === 7 ? ["now", "delta", "min", "max", "mean", "pkpk", "std"]
+                                              : columns === 5 ? ["now", "delta", "min", "max", "mean"] : ["now", "min", "max"]
+                // The figures shown, in the user's order: by the room unless the
+                // user showed or hid one. A row's tooltip gives the others.
+                readonly property var keys: {
+                    void measureColumns.revision
+                    return measureColumns.order.filter(function(id) {
+                        return measureTable.figures.indexOf(id) >= 0
+                               && measureColumns.shownWhen(id, measureTable.roomKeys.indexOf(id) >= 0)
+                    })
+                }
+                readonly property bool unitShown: { void measureColumns.revision; return measureColumns.shownWhen("unit", unitWidth > 0) }
+                readonly property real unitColumn: unitShown ? Math.max(unitWidth, Math.ceil(unitMetrics.advanceWidth(qsTr("Unit"))) + Type.spacing) : 0
+                // The widths the user gave, in pixels at this zoom; a column never
+                // takes more than 60 % of the table.
+                readonly property var userWidths: {
+                    void measureColumns.revision
+                    const out = {}
+                    for (const id of ["name", "unit"].concat(figures)) {
+                        const ems = measureColumns.widthEms(id)
+                        if (ems > 0)
+                            out[id] = id === "name" ? ems * Type.bodyPixels : Math.min(ems * Type.bodyPixels, width * 0.6)
+                    }
+                    return out
+                }
+                // A figure never narrower than the widest number it writes.
+                readonly property real numberLeast: Math.ceil(valueCell.advanceWidth) + Type.spacing
+                function figureWidth(key) { return userWidths[key] > 0 ? Math.max(numberLeast, userWidths[key]) : cell }
+                function middleWidth(id) {
+                    return id === "unit" ? (userWidths.unit > 0 && unitShown ? Math.max(Type.nameFloor, userWidths.unit) : unitColumn)
+                                         : figureWidth(id)
+                }
+                // The columns between the name and the ×, in the user's order.
+                readonly property var middleOrder: {
+                    void measureColumns.revision
+                    return measureColumns.order.filter(function(id) {
+                        return (id === "unit" && measureTable.unitShown) || measureTable.keys.indexOf(id) >= 0
+                    })
+                }
+                // Where everything stands in a row (and in the titles), from the
+                // table's left edge: the swatch, the name - what the others leave,
+                // or less when the user narrowed it - the columns between, and the ×
+                // at the right, the room a narrowed name leaves before it.
+                readonly property real rowWidth: width - barRoom
+                readonly property real removeX: rowWidth - Type.chipHeight
+                readonly property real middleTotal: middleOrder.reduce(function(sum, id) { return sum + measureTable.middleWidth(id) }, 0)
+                readonly property real nameRoom: Math.max(0, removeX - Type.spacing - middleTotal - Type.chipHeight)
+                readonly property real nameColumn: userWidths.name > 0 ? Math.min(nameRoom, Math.max(Type.nameFloor, userWidths.name)) : nameRoom
+                readonly property var columnX: {
+                    const out = {}
+                    let x = Type.chipHeight + nameColumn
+                    for (const id of middleOrder) {
+                        out[id] = x
+                        x += middleWidth(id)
+                    }
+                    return out
+                }
+                // A state's shares: over the widest run of shown figures that holds
+                // neither its reading nor Δ - every figure after them, as the table
+                // opens.
+                readonly property var sharesSpan: {
+                    let best = {x: 0, width: 0}, run = null
+                    for (const id of middleOrder) {
+                        if (keys.indexOf(id) < 0 || id === "now" || id === "delta") {
+                            run = null
+                            continue
+                        }
+                        if (!run)
+                            run = {x: columnX[id], width: 0}
+                        run.width += figureWidth(id)
+                        if (run.width > best.width)
+                            best = {x: run.x, width: run.width}
+                    }
+                    return best
+                }
+                // The header's columns as laid out now, left to right.
+                readonly property var columnCells: {
+                    const out = [{id: "name", x: Type.chipHeight, width: nameColumn, title: qsTr("Name"), movable: false, resizable: true}]
+                    for (const id of middleOrder)
+                        out.push({id: id, x: columnX[id], width: middleWidth(id), title: id === "unit" ? qsTr("Unit") : title(id),
+                                  movable: true, resizable: true})
+                    return out
+                }
                 // A column's title. The first says whose reading it is: the
                 // cursor's while the cursor is in view, else the end's while one is
                 // pinned, else the newest.
@@ -935,16 +1035,27 @@ FocusScope {
                     text: visible ? qsTr("Readings before %1 are no longer kept; measured from there.")
                                       .arg(plot.clockText(measureTable.range.keptFromUtcMs)) : ""
                 }
-                // The column titles.
-                RowLayout {
+                // The column titles where the rows' cells stand, and over them the
+                // gestures that arrange the columns.
+                Item {
+                    objectName: "plotMeasureTitles"
                     Layout.fillWidth: true
-                    spacing: 0
-                    Item { Layout.preferredWidth: Type.chipHeight }
-                    Text { Layout.fillWidth: true; text: qsTr("Name"); color: Theme.textSecondary; font.pointSize: Type.caption }
+                    Layout.preferredHeight: nameTitle.implicitHeight
+                    Text {
+                        id: nameTitle
+                        x: Type.chipHeight
+                        width: measureTable.nameColumn
+                        elide: Text.ElideRight
+                        text: qsTr("Name")
+                        color: Theme.textSecondary
+                        font.pointSize: Type.caption
+                    }
                     Text {
                         objectName: "plotMeasureUnitTitle"
-                        visible: measureTable.unitWidth > 0
-                        Layout.preferredWidth: measureTable.unitWidth
+                        visible: measureTable.unitShown
+                        x: measureTable.columnX.unit || 0
+                        width: measureTable.middleWidth("unit")
+                        elide: Text.ElideRight
                         text: qsTr("Unit")
                         color: Theme.textSecondary
                         font.pointSize: Type.caption
@@ -954,7 +1065,8 @@ FocusScope {
                         delegate: Text {
                             required property string modelData
                             objectName: "plotMeasureTitle_" + modelData
-                            Layout.preferredWidth: measureTable.cell
+                            x: measureTable.columnX[modelData] || 0
+                            width: measureTable.figureWidth(modelData)
                             horizontalAlignment: Text.AlignRight
                             text: measureTable.title(modelData)
                             color: Theme.textSecondary
@@ -982,9 +1094,21 @@ FocusScope {
                             }
                         }
                     }
-                    Item {
-                        Layout.leftMargin: Type.spacing
-                        Layout.preferredWidth: Type.chipHeight + measureTable.barRoom
+                    // Drag a gap to size a column, a title to move it, right-click
+                    // for the columns and Reset; one Tab stop.
+                    ColumnHeader {
+                        objectName: "plotMeasureColumnHeader"
+                        anchors.fill: parent
+                        layout: measureColumns
+                        cells: measureTable.columnCells
+                        gap: 0
+                        guideHeight: measureRows.height
+                        automatic: ({unit: measureTable.unitWidth > 0, now: measureTable.roomKeys.indexOf("now") >= 0,
+                                     delta: measureTable.roomKeys.indexOf("delta") >= 0, min: true, max: true,
+                                     mean: measureTable.roomKeys.indexOf("mean") >= 0,
+                                     pkpk: measureTable.roomKeys.indexOf("pkpk") >= 0,
+                                     std: measureTable.roomKeys.indexOf("std") >= 0})
+                        onLeave: measureRows.forceActiveFocus()
                     }
                 }
                 Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.outlineVariant }
@@ -1079,9 +1203,10 @@ FocusScope {
                         readonly property string hidden: {
                             if (states)
                                 return ""
-                            const names = {delta: "Δ", mean: qsTr("Mean"), pkpk: qsTr("Pk-pk"), std: qsTr("Std dev")}
+                            const names = {delta: "Δ", min: qsTr("Min"), max: qsTr("Max"), mean: qsTr("Mean"),
+                                           pkpk: qsTr("Pk-pk"), std: qsTr("Std dev")}
                             const parts = []
-                            for (const key of ["delta", "mean", "pkpk", "std"])
+                            for (const key of ["delta", "min", "max", "mean", "pkpk", "std"])
                                 if (measureTable.keys.indexOf(key) < 0 && cells[key].length > 0 && cells[key] !== "–")
                                     parts.push(names[key] + " " + cells[key])
                             return parts.join(" · ")
@@ -1097,12 +1222,12 @@ FocusScope {
                         width: measureRows.width - measureTable.barRoom
                         height: Type.rowHeight
                         color: index % 2 ? Theme.surfaceAlternate : "transparent"
-                        RowLayout {
+                        // The cells where the table's columns stand (columnX).
+                        Item {
                             anchors.fill: parent
-                            spacing: 0
                             Item {
-                                Layout.preferredWidth: Type.chipHeight
-                                Layout.fillHeight: true
+                                width: Type.chipHeight
+                                height: parent.height
                                 Rectangle {
                                     anchors.centerIn: parent
                                     width: Type.iconSize
@@ -1114,8 +1239,9 @@ FocusScope {
                             // Its name, then how it is drawn when not as read: the
                             // table gives readings while the line is drawn scaled.
                             RowLayout {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
+                                x: Type.chipHeight
+                                width: measureTable.nameColumn
+                                height: parent.height
                                 spacing: Type.tight
                                 Text {
                                     objectName: "plotMeasureName"
@@ -1150,8 +1276,10 @@ FocusScope {
                             }
                             Text {
                                 objectName: "plotMeasureUnit"
-                                visible: measureTable.unitWidth > 0
-                                Layout.preferredWidth: measureTable.unitWidth
+                                visible: measureTable.unitShown
+                                x: measureTable.columnX.unit || 0
+                                width: measureTable.middleWidth("unit")
+                                anchors.verticalCenter: parent.verticalCenter
                                 text: measureRow.unit
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
@@ -1171,7 +1299,9 @@ FocusScope {
                                     // A state shows its reading and an empty Δ; its
                                     // shares span the rest.
                                     visible: !measureRow.states || modelData === "now" || modelData === "delta"
-                                    Layout.preferredWidth: measureTable.cell
+                                    x: measureTable.columnX[modelData] || 0
+                                    width: measureTable.figureWidth(modelData)
+                                    anchors.verticalCenter: parent.verticalCenter
                                     horizontalAlignment: Text.AlignRight
                                     text: measureRow.cells[modelData]
                                     textFormat: Text.PlainText
@@ -1202,8 +1332,10 @@ FocusScope {
                             // the figures after its reading.
                             Text {
                                 objectName: "plotMeasureShares"
-                                visible: measureRow.states
-                                Layout.preferredWidth: measureTable.cell * measureTable.sharesCells
+                                visible: measureRow.states && measureTable.sharesSpan.width > 0
+                                x: measureTable.sharesSpan.x
+                                width: measureTable.sharesSpan.width
+                                anchors.verticalCenter: parent.verticalCenter
                                 // Apart from the state's word when no Δ is between.
                                 leftPadding: Type.spacing
                                 horizontalAlignment: Text.AlignRight
@@ -1214,9 +1346,9 @@ FocusScope {
                             }
                             ToolButton {
                                 objectName: "plotMeasureRemove"
-                                Layout.leftMargin: Type.spacing
-                                Layout.preferredWidth: Type.chipHeight
-                                Layout.preferredHeight: Type.rowHeight
+                                x: measureTable.removeX
+                                width: Type.chipHeight
+                                height: Type.rowHeight
                                 padding: 0
                                 flat: true
                                 focusPolicy: Qt.TabFocus

@@ -1736,6 +1736,50 @@ int main(int argc, char** argv)
 			shot(window, argc, argv, QStringLiteral("trace-plot-measure-320"));
 			window->setWidth(760);
 			settle(300);
+			// CO-1c: the Measure table's columns the user arranges. Std dev moved
+			// before the reading: the titles and every row's cells together, a
+			// state's shares over the widest run left (Min to Pk-pk); Min hidden,
+			// then in the row's tooltip; Mean widened; Reset gives the table back.
+			{
+				auto* layout = measure->findChild<QObject*>(QStringLiteral("plotMeasureColumnLayout"));
+				CHECK(layout && layout->property("key").toString() == QStringLiteral("plot.measure") &&
+				      shown(content, "plotMeasureColumnHeader"));
+				const auto left = [](QQuickItem* item) { return item->mapToScene(QPointF{}).x(); };
+				const auto lined = [&](const char* key) {
+					auto* title = shown(content, (QStringLiteral("plotMeasureTitle_") + QLatin1String(key)).toUtf8().constData());
+					for (auto* row : all(content, "plotMeasureRow")) {
+						auto* cell = named(row, (QStringLiteral("plotMeasure_") + QLatin1String(key)).toUtf8().constData());
+						if (cell && cell->isVisible() && std::abs(left(cell) - left(title)) > 0.5)
+							return false;
+					}
+					return true;
+				};
+				bool done = false;
+				CHECK(QMetaObject::invokeMethod(layout, "move", Q_RETURN_ARG(bool, done), Q_ARG(QString, QStringLiteral("std")),
+				                                Q_ARG(int, 2)));
+				settle(150);
+				CHECK(done && left(shown(content, "plotMeasureTitle_std")) < left(shown(content, "plotMeasureTitle_now")) &&
+				      lined("std") && lined("now") && lined("min"));
+				auto* shares = shown(rowOf(QStringLiteral("device.Ready")), "plotMeasureShares");
+				CHECK(std::abs(shares->width() - cell * 4) < 0.5 &&
+				      std::abs(left(shares) - left(shown(content, "plotMeasureTitle_min"))) < 0.5);
+				CHECK(QMetaObject::invokeMethod(layout, "setShown", Q_RETURN_ARG(bool, done), Q_ARG(QString, QStringLiteral("min")),
+				                                Q_ARG(bool, false)));
+				settle(150);
+				CHECK(done && !named(content, "plotMeasureTitle_min") &&
+				      rowOf(voltagePath)->property("hidden").toString().contains(QStringLiteral("Min ")) && lined("max"));
+				CHECK(QMetaObject::invokeMethod(layout, "setWidthEms", Q_RETURN_ARG(bool, done), Q_ARG(QString, QStringLiteral("mean")),
+				                                Q_ARG(double, 12.0)));
+				settle(150);
+				CHECK(done && shown(content, "plotMeasureTitle_mean")->width() > cell + 20 && lined("mean") && lined("pkpk"));
+				shot(window, argc, argv, QStringLiteral("trace-plot-measure-arranged"));
+				bool reset = false;
+				CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, reset)));
+				settle(150);
+				CHECK(reset && named(content, "plotMeasureTitle_min") &&
+				      left(shown(content, "plotMeasureTitle_now")) < left(shown(content, "plotMeasureTitle_std")) &&
+				      std::abs(shown(rowOf(QStringLiteral("device.Ready")), "plotMeasureShares")->width() - cell * 5) < 0.5);
+			}
 			// The designer's later list for the Measure table and the pins.
 			// Column titles say what they are on hover.
 			{
