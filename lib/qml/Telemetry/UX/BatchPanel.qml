@@ -1182,9 +1182,9 @@ Pane {
                     : qsTr("Item %L1 · ").arg(item.item)
                 emptyText: qsTr("Choose an item to see its values here.")
                 contextHelp: item && item.serviceSelected
-                    ? qsTr("Request values start at zero, not at device defaults. Execute Batch calls it with the other items, in order.")
+                    ? qsTr("Request values start at the device's defaults where it declares them, else at zero. Execute Batch calls it with the other items, in order.")
                     : item && item.commandSelected
-                    ? qsTr("Arguments start at zero, not at device defaults. Execute Batch runs it with the other items, in order.")
+                    ? qsTr("Arguments start at the device's defaults where it declares them, else at zero. Execute Batch runs it with the other items, in order.")
                     : qsTr("Execute Batch reads or writes it with the other items, in order.")
                 // A read refuses nothing while changes are off; a write, a
                 // Command and a Service say why their values stay values.

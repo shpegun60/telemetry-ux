@@ -10,6 +10,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <span>
@@ -352,6 +353,75 @@ inline QString checkText(const Facts& facts, const QString& text, ScalarCode cod
 		return {};
 	const auto bits = bitsOf(text, code);
 	return bits ? check(facts, *bits) : QString{};
+}
+
+// Every scalar or enum value inside a type whose default the device declares,
+// in the type's order: visit(rowPath, facts, offset, leafType), rowPath as a
+// table names its rows ("factor", "Calib.Phase[2]", "" for a scalar root) and
+// offset where the value starts in the type's wire bytes. endpoint is the
+// path the values hang from ("control/Scale"). At most budget values are
+// looked at, so a request with a long array stays quick.
+template<class Visit>
+void forEachDefault(const runtime::RuntimeSchema& schema, const QString& endpoint, TypeId root, Visit&& visit,
+                    int budget = 4096)
+{
+	const std::function<void(TypeId, const QString&, std::uint32_t, int)> walk =
+	    [&](TypeId id, const QString& row, std::uint32_t offset, int depth) {
+		    if (budget <= 0 || depth > 32)
+			    return;
+		    const auto* type = schema.type(id);
+		    if (!type)
+			    return;
+		    if (type->kind == TypeKind::Scalar || type->kind == TypeKind::Enum) {
+			    --budget;
+			    const QString full = row.isEmpty()                    ? endpoint
+			                         : row.startsWith(QLatin1Char('[')) ? endpoint + row
+			                                                            : endpoint + QLatin1Char('.') + row;
+			    const auto utf8 = full.toUtf8();
+			    const auto found = facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
+			    if (!found.defaultText.isEmpty())
+				    visit(row, found, offset, id);
+			    return;
+		    }
+		    if (type->kind == TypeKind::Struct) {
+			    for (const auto& member : schema.members(id)) {
+				    const auto name = QString::fromUtf8(member.name.data(), qsizetype(member.name.size()));
+				    walk(member.typeId, row.isEmpty() ? name : row + QLatin1Char('.') + name, offset + member.wireOffset,
+				         depth + 1);
+			    }
+			    return;
+		    }
+		    if (type->kind == TypeKind::Array) {
+			    const auto* element = schema.type(type->relatedTypeId);
+			    if (!element)
+				    return;
+			    for (std::uint32_t i = 0; i < type->elementCount && budget > 0; ++i)
+				    walk(type->relatedTypeId, row + QStringLiteral("[%1]").arg(i), offset + i * element->wireBytes,
+				         depth + 1);
+		    }
+	    };
+	walk(root, QString{}, 0, 0);
+}
+
+// The device's defaults written over a value's wire bytes (little-endian, as
+// the wire carries them); every value it declares none for keeps its bytes.
+inline void writeDefaults(const runtime::RuntimeSchema& schema, const QString& endpoint, TypeId root,
+                          std::span<std::byte> out)
+{
+	forEachDefault(schema, endpoint, root, [&](const QString&, const Facts& found, std::uint32_t offset, TypeId leaf) {
+		const auto* type = schema.type(leaf);
+		const auto* scalar = type && type->kind == TypeKind::Enum ? schema.type(type->relatedTypeId) : type;
+		if (!type || !scalar || scalar->kind != TypeKind::Scalar || type->wireBytes > 8 ||
+		    std::size_t(offset) + type->wireBytes > out.size())
+			return;
+		const auto bits = scalar->scalarCode == ScalarCode::Bool
+		                      ? std::optional<std::uint64_t>(found.defaultText == QLatin1String("true") ? 1 : 0)
+		                      : bitsOf(found.defaultText, scalar->scalarCode);
+		if (!bits)
+			return;
+		for (std::uint32_t i = 0; i < type->wireBytes; ++i)
+			out[offset + i] = std::byte((*bits >> (8 * i)) & 0xffu);
+	});
 }
 
 // A value and its unit, spoken (A1): "312.4 V"; the value alone without one.

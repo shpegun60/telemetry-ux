@@ -952,6 +952,13 @@ Pane {
     // as wide as the widest unit shown, so digits stand on one edge and
     // units start at one x; 0 wide while no row has a unit. Never gives way.
     property real unitSeen: 0
+    // The marks beside a value - pushed by the device, read back otherwise -
+    // stand in one slot at the Value column's left edge, never before the
+    // first digit: a reading's width changes with every update and a mark
+    // there jumped with it. The slot is there once any row has shown a mark,
+    // until the list is cleared or zoomed, so the column does not twitch.
+    property bool marksSeen: false
+    readonly property real markSlot: marksSeen ? markSize + Type.spacing : 0
     readonly property real unitSlot: unitSeen > 0 ? Math.ceil(unitSeen) + Type.groupSpacing : 0
     function noteUnit(width) {
         if (width > unitSeen)
@@ -990,6 +997,7 @@ Pane {
         deepestPending = 0
         accessPending = false
         valueSeen = typeSeen = statusSeen = numberSeen = nameSeen = typeShortSeen = statSeen = unitSeen = 0
+        marksSeen = false
         deepestSeen = 0
         accessSeen = false
         ++measureEpoch
@@ -1023,7 +1031,7 @@ Pane {
     readonly property real valueColumn: count === 0 ? 0
         : Math.max(Math.round(Type.bodyPixels * 4.2),
                    Math.min(Math.ceil(numberSeen) + pencilRoom, listWidth * 0.55),
-                   Math.min(Math.ceil(valueSeen) + pencilRoom, Type.bodyPixels * 16.5, listWidth * 0.4)) + unitSlot
+                   Math.min(Math.ceil(valueSeen) + pencilRoom, Type.bodyPixels * 16.5, listWidth * 0.4)) + unitSlot + markSlot
     // Type never hides (WL-9 A2): as wide as the widest type, 3 to 9.6 body
     // heights; a row whose name would drop below its floor takes its room
     // from its own type, which elides at its right, the whole in its tooltip.
@@ -2761,6 +2769,10 @@ Pane {
                 readonly property string writtenText: typeof model.writtenText === "string" ? model.writtenText : ""
                 readonly property bool pendingWrite: isValue && writeState === "pending"
                 readonly property bool differs: isValue && writeState === "differs"
+                // A mark to show opens the panel's mark slot (and keeps it).
+                readonly property bool showsMark: differs || (isValue && pushed > 0)
+                onShowsMarkChanged: if (showsMark) panel.marksSeen = true
+                Component.onCompleted: if (showsMark) panel.marksSeen = true
                 readonly property bool unconfirmed: isValue && writeState === "unconfirmed" && writtenText.length > 0
                 readonly property bool isHeld: isValue && heldText.length > 0 && !pendingWrite
                 // What the device holds, after the held text's reason: the row's
@@ -3214,6 +3226,7 @@ Pane {
                         objectName: "watchValueText"
                         visible: !watchRow.twoTone || watchRow.unconfirmed
                         anchors.fill: parent
+                        anchors.leftMargin: panel.markSlot
                         anchors.rightMargin: panel.unitSlot
                         verticalAlignment: Text.AlignVCenter
                         textFormat: Text.PlainText
@@ -3236,7 +3249,7 @@ Pane {
                         Text {
                             id: wordText
                             objectName: "watchValueWord"
-                            width: Math.max(0, Math.min(implicitWidth, valueBox.width - panel.unitSlot - codeText.implicitWidth))
+                            width: Math.max(0, Math.min(implicitWidth, valueBox.width - panel.unitSlot - panel.markSlot - codeText.implicitWidth))
                             textFormat: Text.PlainText
                             text: watchRow.valueWord
                             elide: Text.ElideRight
@@ -3262,8 +3275,7 @@ Pane {
                         visible: watchRow.differs
                         width: panel.markSize
                         height: panel.markSize
-                        readonly property real textStart: valueBox.width - panel.unitSlot - (watchRow.twoTone ? twoToneRow.width : Math.min(valueText.contentWidth, valueBox.width))
-                        x: textStart - Type.spacing - width
+                        x: 0
                         y: (Type.rowHeight - height) / 2
                         name: "warning"
                         color: Theme.warning
@@ -3276,8 +3288,7 @@ Pane {
                         visible: watchRow.pushed > 0 && !watchRow.differs
                         width: panel.markSize
                         height: panel.markSize
-                        readonly property real textStart: valueBox.width - panel.unitSlot - (watchRow.twoTone ? twoToneRow.width : Math.min(valueText.contentWidth, valueBox.width))
-                        x: textStart - Type.spacing - width
+                        x: 0
                         y: (Type.rowHeight - height) / 2
                         name: "download"
                         color: watchRow.active ? Theme.selectedForeground : watchRow.pushed === 2 ? Theme.warning : Theme.textSecondary

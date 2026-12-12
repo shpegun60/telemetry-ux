@@ -40,6 +40,7 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <span>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -696,6 +697,51 @@ struct DynamicConfiguratorProvider::Impl {
 	// from before it.
 	QString valuesAt, responseAt;
 	bool valuesFailed = false, responseFailed = false;
+	// The selected request's bytes as it started: at the device's defaults
+	// where it declares them, zero elsewhere. A request that still holds
+	// them is no draft to lose; the editor's own dirty() compares with the
+	// zero request and would ask to discard the defaults.
+	QByteArray requestStart;
+	QByteArray requestBytes() const
+	{
+		QByteArray bytes(int(workbenchPayloadBytes), Qt::Uninitialized);
+		const auto copied =
+		    state->view.copyDraft(std::as_writable_bytes(std::span{bytes.data(), std::size_t(bytes.size())}));
+		if (copied.status != rt::Status::Ok)
+			return {};
+		bytes.truncate(int(copied.value));
+		return bytes;
+	}
+	bool requestChanged() const
+	{
+		if (!state->view.editing())
+			return false;
+		const auto now = requestBytes();
+		return now.isNull() ? state->view.dirty() : now != requestStart;
+	}
+	// The selected request's values set to the device's defaults where it
+	// declares them, through the editor as a typed value is, never sent.
+	void applyRequestDefaults()
+	{
+		const auto current = schema();
+		if (!current.valid() || selection.isEmpty() || !state)
+			return;
+		value_limits::forEachDefault(current, selection, valueType,
+		                             [&](const QString& row, const value_limits::Facts& found, std::uint32_t, TypeId) {
+			                             const auto index = values.indexOfPath(row);
+			                             const auto node = values.node(index);
+			                             if (!node)
+				                             return;
+			                             const auto info = state->view.editorInfo(node.value);
+			                             if (!info)
+				                             return;
+			                             bool parsed = false;
+			                             if (detail::setScalarText(state->view, node.value, info.value.code,
+			                                                       found.defaultText, parsed) == rt::Status::Ok &&
+			                                 parsed)
+				                             values.updateScalar(index);
+		                             });
+	}
 	// The current device's schema, for the tables' structure: the Batch's
 	// source has it, and the previews' registry; invalid when neither does.
 	runtime::RuntimeSchema schema() const
@@ -1286,6 +1332,15 @@ struct DynamicConfiguratorProvider::Impl {
 	// stop it (a write from the Watchlist marks that view stale).
 	// A request of type at its initial values: zero, false, an enum's first
 	// name (RequestEditor::initialize, the one builder Details uses too).
+	// A request's initial values with the device's defaults over them (VL-1).
+	QByteArray withDefaults(QByteArray request, TypeId type, const QString& path) const
+	{
+		const auto current = batch.schema();
+		if (!request.isEmpty() && current.valid())
+			value_limits::writeDefaults(current, path, type,
+			                            std::span{reinterpret_cast<std::byte*>(request.data()), std::size_t(request.size())});
+		return request;
+	}
 	QByteArray initialRequest(TypeId type, std::size_t bytes) const
 	{
 		QByteArray out(qsizetype(bytes), '\0');
@@ -1333,7 +1388,7 @@ struct DynamicConfiguratorProvider::Impl {
 			row.operation = cl::Operation::Command;
 			row.requestType = bound.endpoint.requestType();
 			if (bytes)
-				row.request = initialRequest(row.requestType, bytes);
+				row.request = withDefaults(initialRequest(row.requestType, bytes), row.requestType, row.name);
 			if (std::size_t(row.request.size()) != bytes)
 				return {};
 		} else if (entry.category == 3) {
@@ -1344,7 +1399,7 @@ struct DynamicConfiguratorProvider::Impl {
 			row.operation = cl::Operation::Service;
 			row.requestType = bound.endpoint.requestType();
 			if (bytes)
-				row.request = initialRequest(row.requestType, bytes);
+				row.request = withDefaults(initialRequest(row.requestType, bytes), row.requestType, row.name);
 			if (std::size_t(row.request.size()) != bytes)
 				return {};
 			row.responseType = bound.endpoint.responseType();
@@ -5240,7 +5295,11 @@ bool DynamicConfiguratorProvider::editing() const
 
 bool DynamicConfiguratorProvider::selectionRequiresDiscard() const
 {
-	return d->current() && (d->state->view.dirty() || !d->invalid.isEmpty());
+	if (!d->current())
+		return false;
+	if (!d->invalid.isEmpty())
+		return true;
+	return d->category == 2 || d->category == 3 ? d->requestChanged() : d->state->view.dirty();
 }
 
 bool DynamicConfiguratorProvider::allowMutations() const
@@ -5419,6 +5478,12 @@ bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
 	p->responseAt.clear();
 	p->valuesFailed = p->responseFailed = false;
 	p->values.resetSnapshot(p->state->view);
+	// A Command's or Service's request starts at the device's defaults where
+	// it declares them, zero elsewhere (VL-1, the owner's answer of 12
+	// December 2026).
+	if (category != 1)
+		p->applyRequestDefaults();
+	p->requestStart = category != 1 ? p->requestBytes() : QByteArray{};
 	// A Service's response shows its structure before any call, "–" in
 	// every value; a Field not read yet shows its definition.
 	p->responses.clear();
@@ -5427,7 +5492,7 @@ bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
 	p->present();
 	p->status = category == 1
 	                ? QStringLiteral("Press Refresh to read")
-	                : QStringLiteral("Arguments start at canonical zero; no request sent");
+	                : QStringLiteral("Arguments start at the device's defaults, else at zero; no request sent");
 	p->updating = false;
 	p->notify();
 	return true;
