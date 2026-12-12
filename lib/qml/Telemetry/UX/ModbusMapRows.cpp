@@ -12,6 +12,7 @@
 #include <QtCore/QHash>
 #include <QtCore/QLocale>
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -191,6 +192,32 @@ Map read(const rt::RuntimeSchema& schema, std::span<const std::byte> bytes)
 		row.wide = span > (bitTable(row.table) ? requestBits : requestRegisters);
 	}
 	return map;
+}
+
+Map read(const QByteArray& descriptor, std::span<const std::byte> bytes)
+{
+	const std::span<const std::byte> descriptorBytes{reinterpret_cast<const std::byte*>(descriptor.constData()),
+	                                                 std::size_t(descriptor.size())};
+	rt::RuntimeSchemaWorkspace sizing{{}, {}, {}, {}, {}};
+	const auto required = rt::RuntimeSchema::parse(descriptorBytes, sizing);
+	Map refused;
+	if (!required && required.status != rt::Status::Capacity) {
+		refused.problem = tr("its descriptor is not one this program reads");
+		return refused;
+	}
+	std::vector<rt::RuntimeType> types(required.requirements.types);
+	std::vector<rt::RuntimeMember> members(required.requirements.members);
+	std::vector<rt::RuntimeEnumEntry> enums(required.requirements.enumEntries);
+	std::vector<rt::RuntimeCatalog> catalogs(required.requirements.catalogs);
+	std::vector<rt::RuntimeEndpoint> endpoints(required.requirements.endpoints);
+	rt::RuntimeSchemaWorkspace workspace{types, members, enums, catalogs, endpoints};
+	const auto parsed = rt::RuntimeSchema::parse(descriptorBytes, workspace);
+	if (!parsed) {
+		refused.problem = tr("its descriptor is not one this program reads");
+		return refused;
+	}
+	// The rows copy what they need: nothing borrows the schema past here.
+	return read(parsed.schema, bytes);
 }
 
 QVector<Row> under(const QVector<Row>& rows, const QString& scope)

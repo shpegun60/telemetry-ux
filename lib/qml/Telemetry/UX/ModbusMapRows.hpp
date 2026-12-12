@@ -19,6 +19,7 @@
 
 #include <telemetry/runtime/RuntimeSchema.hpp>
 #include <wire/ModbusMapWire.hpp>
+#include <QtCore/QByteArray>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 #include <QtCore/QVector>
@@ -59,6 +60,9 @@ struct Map {
 // the parser, made for another descriptor, or naming a Field the descriptor
 // lacks gives no rows and says why.
 Map read(const runtime::RuntimeSchema& schema, std::span<const std::byte> bytes);
+// The same with the descriptor's bytes, parsed here: what a host reads from
+// files - the Viewer, a project's copy - rather than from a connection.
+Map read(const QByteArray& descriptor, std::span<const std::byte> bytes);
 
 // The rows under scope, a path in the one grammar: the Field or member it
 // names and everything inside it, or every Field of a group; "" is all.

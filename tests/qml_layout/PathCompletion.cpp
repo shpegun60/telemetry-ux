@@ -35,6 +35,7 @@
 #include <integration/modbus/Server.hpp>
 #include <Telemetry/UX/ModbusExport.hpp>
 #include <Telemetry/UX/ModbusMapContent.hpp>
+#include <Telemetry/UX/ModbusMapFile.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
@@ -980,6 +981,52 @@ ApplicationWindow {
 			}
 			shownMap.reset();
 			settle();
+			// Offline (MB-1c): the copy a project keeps - the connection's
+			// descriptor and map in the device's folder - read back, answering
+			// as the provider does, exported through the same dialog.
+			const QString kept = QDir(output).filePath(QStringLiteral("devices/bench"));
+			QString keepError;
+			CHECK(ux::ModbusMapFile::keep(kept, descriptorBytes, modbusBytes, keepError) && keepError.isEmpty());
+			CHECK(QFileInfo::exists(QDir(kept).filePath(QStringLiteral("telemetry/descriptor.bin"))) &&
+			      QFileInfo::exists(QDir(kept).filePath(QStringLiteral("telemetry/modbus.bin"))));
+			ux::ModbusMapFile offline;
+			QSignalSpy offlineChanged(&offline, &ux::ModbusMapFile::modbusMapChanged);
+			offline.setDeviceName(QStringLiteral("Bench A"));
+			offline.setFolder(kept);
+			CHECK(offline.modbusMapState() == QStringLiteral("known") && offlineChanged.count() == 2 &&
+			      offline.modbusValues(QString()) == provider->modbusValues(QString()) &&
+			      offline.modbusValues(QStringLiteral("device/Config")) == 6);
+			SAME(offline.modbusMapSummary(), provider->modbusMapSummary());
+			SAME(offline.modbusExportName(QStringLiteral("xlsx")),
+			     QStringLiteral("bench-a-modbus-%1.xlsx").arg(QDate::currentDate().toString(Qt::ISODate)));
+			dialog->setProperty("provider", QVariant::fromValue<QObject*>(&offline));
+			QMetaObject::invokeMethod(dialog, "exportTo", Q_ARG(QVariant, QString()));
+			settle();
+			CHECK(dialog->property("values").toInt() == provider->modbusValues(QString()));
+			dialog->setProperty("format", QStringLiteral("xlsx"));
+			const QString offlinePath = QDir(output).filePath(QStringLiteral("modbus-offline.xlsx"));
+			QVariant offlineSaved;
+			CHECK(QMetaObject::invokeMethod(dialog, "save", Q_RETURN_ARG(QVariant, offlineSaved),
+			                                Q_ARG(QVariant, QUrl::fromLocalFile(offlinePath))));
+			CHECK(offlineSaved.toMap().value(QStringLiteral("saved")).toBool());
+			QFile offlineFile(offlinePath);
+			CHECK(offlineFile.open(QIODevice::ReadOnly) && ux::modbus_export::unzip(offlineFile.readAll()).size() == 8);
+			QMetaObject::invokeMethod(dialog, "close");
+			dialog->setProperty("provider", QVariant::fromValue<QObject*>(provider));
+			settle();
+			// A device that publishes no map keeps none; a copy whose
+			// descriptor went missing is unreadable, and says so.
+			CHECK(ux::ModbusMapFile::keep(kept, descriptorBytes, QByteArray(), keepError) &&
+			      !QFileInfo::exists(QDir(kept).filePath(QStringLiteral("telemetry/modbus.bin"))));
+			offline.reload();
+			CHECK(offline.modbusMapState() == QStringLiteral("absent") && offline.modbusValues(QString()) == 0 &&
+			      !offline.exportModbusMap(QString(), QUrl::fromLocalFile(offlinePath), QStringLiteral("csv"))
+			           .value(QStringLiteral("saved")).toBool());
+			CHECK(ux::ModbusMapFile::keep(kept, descriptorBytes, modbusBytes, keepError) &&
+			      QFile::remove(QDir(kept).filePath(QStringLiteral("telemetry/descriptor.bin"))));
+			offline.reload();
+			SAME(offline.modbusMapProblem(), QStringLiteral("no descriptor is kept beside its modbus.bin"));
+			CHECK(offline.modbusMapState() == QStringLiteral("unreadable"));
 			batch.begin();
 		}
 		// path = value: a write of the Field with that value set.

@@ -2932,3 +2932,17 @@ service status), `tests/qt_connection` (a refused Watchlist row).
 - `schema_text::scalarText(ScalarCode)` is public.
 - The Inspector example's `TcpDemoServer::setModbusMap(bytes)` serves a
   `modbus.bin`.
+
+## The Modbus map without the device (MB-1c offline, December 2026)
+
+- `ModbusMapFile` (installed, a plain QObject a host makes): `folder` (a
+  device's folder in a project), `deviceName`, and the provider's own
+  `modbusMapState`, `modbusMapProblem`, `modbusMapSummary`, `modbusValues`,
+  `modbusExportName`, `exportModbusMap`, so `ModbusExportDialog` exports from
+  either. It reads `telemetry/descriptor.bin` and `telemetry/modbus.bin` in the
+  folder - the paths a Download gives them. `ModbusMapFile::keep(folder,
+  descriptor, map, error)` writes them from a connection (an unchanged file
+  is left alone; no map removes an old copy).
+- `modbus_rows::read(descriptorBytes, map)` parses the descriptor itself;
+  `modbus_export::save(map, device, scope, file, format)` writes an export.
+  The provider and the Viewer's codec use them.

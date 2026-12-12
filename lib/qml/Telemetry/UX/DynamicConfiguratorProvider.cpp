@@ -4432,38 +4432,9 @@ QString DynamicConfiguratorProvider::modbusExportName(const QString& format) con
 QVariantMap DynamicConfiguratorProvider::exportModbusMap(const QString& scope, const QUrl& file,
                                                          const QString& format) const
 {
-	QVariantMap out{{QStringLiteral("saved"), false}};
-	if (d->modbusState != QLatin1String("known")) {
-		out[QStringLiteral("error")] = tr("The device publishes no Modbus map.");
-		return out;
-	}
-	const auto& map = d->modbusRows();
-	if (!map.problem.isEmpty()) {
-		out[QStringLiteral("error")] = tr("The Modbus map cannot be read: %1.").arg(map.problem);
-		return out;
-	}
-	const auto rows = modbus_rows::under(map.rows, scope);
-	if (rows.isEmpty()) {
-		out[QStringLiteral("error")] = tr("The Modbus map serves nothing under %1.").arg(scope);
-		return out;
-	}
-	const auto path = file.isLocalFile() ? file.toLocalFile() : file.toString();
-	if (path.isEmpty()) {
-		out[QStringLiteral("error")] = tr("No file was chosen.");
-		return out;
-	}
-	const modbus_export::Facts facts{d->deviceName, scope, QDateTime::currentDateTime(), map.header};
-	const auto bytes = format == QLatin1String("csv") ? modbus_export::csv(rows, facts) : modbus_export::xlsx(rows, facts);
-	QSaveFile saved(path);
-	if (!saved.open(QIODevice::WriteOnly) || saved.write(bytes) != bytes.size() || !saved.commit()) {
-		out[QStringLiteral("error")] =
-		    tr("%1 could not be written: %2.").arg(QDir::toNativeSeparators(path), saved.errorString());
-		return out;
-	}
-	out[QStringLiteral("saved")] = true;
-	out[QStringLiteral("values")] = int(rows.size());
-	out[QStringLiteral("path")] = QDir::toNativeSeparators(path);
-	return out;
+	if (d->modbusState != QLatin1String("known"))
+		return {{QStringLiteral("saved"), false}, {QStringLiteral("error"), tr("The device publishes no Modbus map.")}};
+	return modbus_export::save(d->modbusRows(), d->deviceName, scope, file, format);
 }
 
 QString DynamicConfiguratorProvider::detailsPath(const QString& row) const

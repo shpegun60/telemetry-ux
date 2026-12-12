@@ -8,17 +8,13 @@
 #include "ModbusExport.hpp"
 #include "ModbusMapRows.hpp"
 #include "SchemaText.hpp"
-#include <telemetry/runtime/RuntimeSchema.hpp>
 #include <wire/ModbusMapWire.hpp>
 #include <QtCore/QLocale>
 #include <QtCore/QVariantMap>
-#include <memory>
 #include <span>
-#include <vector>
 
 namespace telemetry::ux {
 namespace wire = telemetry::protocol::modbus_map;
-namespace rt = telemetry::runtime;
 
 namespace {
 std::span<const std::byte> bytesOf(const QByteArray& bytes)
@@ -43,39 +39,6 @@ QVariantMap region(qint64 offset, qint64 length, const QString& name, int depth)
 	        {QStringLiteral("depth"), depth}};
 }
 
-// A schema over its own copy of the descriptor's bytes, parsed in two passes.
-struct Parsed {
-	std::vector<rt::RuntimeType> types;
-	std::vector<rt::RuntimeMember> members;
-	std::vector<rt::RuntimeEnumEntry> enums;
-	std::vector<rt::RuntimeCatalog> catalogs;
-	std::vector<rt::RuntimeEndpoint> endpoints;
-	std::unique_ptr<rt::RuntimeSchemaWorkspace> workspace;
-	QByteArray bytes;
-	rt::RuntimeSchema schema;
-};
-
-std::unique_ptr<Parsed> parseDescriptor(const QByteArray& descriptor)
-{
-	auto parsed = std::make_unique<Parsed>();
-	parsed->bytes = descriptor;
-	rt::RuntimeSchemaWorkspace sizing{{}, {}, {}, {}, {}};
-	const auto required = rt::RuntimeSchema::parse(bytesOf(parsed->bytes), sizing);
-	if (!required && required.status != rt::Status::Capacity)
-		return nullptr;
-	parsed->types.resize(required.requirements.types);
-	parsed->members.resize(required.requirements.members);
-	parsed->enums.resize(required.requirements.enumEntries);
-	parsed->catalogs.resize(required.requirements.catalogs);
-	parsed->endpoints.resize(required.requirements.endpoints);
-	parsed->workspace = std::make_unique<rt::RuntimeSchemaWorkspace>(parsed->types, parsed->members, parsed->enums,
-	                                                                 parsed->catalogs, parsed->endpoints);
-	const auto result = rt::RuntimeSchema::parse(bytesOf(parsed->bytes), *parsed->workspace);
-	if (!result)
-		return nullptr;
-	parsed->schema = result.schema;
-	return parsed;
-}
 } // namespace
 
 ModbusMapContent::ModbusMapContent(const QByteArray& bytes, const QByteArray& descriptor, bool hasConnected,
@@ -106,19 +69,15 @@ ModbusMapContent::ModbusMapContent(const QByteArray& bytes, const QByteArray& de
 
 	// Joined to its descriptor when one of its fingerprint is at hand.
 	if (!descriptor.isEmpty()) {
-		if (const auto parsed = parseDescriptor(descriptor)) {
-			const auto map = modbus_rows::read(parsed->schema, input);
-			if (map.problem.isEmpty()) {
-				joined_ = true;
-				columns_ = modbus_export::columns();
-				for (const auto& row : map.rows)
-					rows_.push_back(modbus_export::cells(row));
-				return;
-			}
-			joinProblem_ = tr("The entries cannot be named: %1.").arg(map.problem);
-		} else {
-			joinProblem_ = tr("The entries cannot be named: the descriptor found for them is not one this program reads.");
+		const auto map = modbus_rows::read(descriptor, input);
+		if (map.problem.isEmpty()) {
+			joined_ = true;
+			columns_ = modbus_export::columns();
+			for (const auto& row : map.rows)
+				rows_.push_back(modbus_export::cells(row));
+			return;
 		}
+		joinProblem_ = tr("The entries cannot be named: %1.").arg(map.problem);
 	} else {
 		joinProblem_ = tr("The entries are shown by their Field's ID: no descriptor %1 is at hand to name them.")
 		                   .arg(fingerprintGroups_);

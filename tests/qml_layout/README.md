@@ -157,7 +157,13 @@ provider joins it - the header in words, a value's line (`device/Config.Gain`
 a holding pair with its range, `measure/Voltage` an input pair,
 `device/Config.Taps[2]` one register), a struct by its first and last address,
 counts under a scope, nothing for a Command, the line in a value's properties,
-and Details' Modbus line for `device/Config`, hidden for a Command.
+and Details' Modbus line for `device/Config`, hidden for a Command; the
+export (CSV rows field by field, the workbook unzipped part by part), the
+Device tree's menu entry and its dialog, the Viewer's codec with and without
+its descriptor and for another firmware, `ModbusMapView` loaded; and offline,
+the copy `ModbusMapFile::keep` writes read back and exported through the same
+dialog, a device without a map keeping none, a copy without its descriptor
+unreadable.
 Screenshots: `add-row-{watchlist,batch,plot}-{1200,280}.png`,
 `batch-mixed-drop.png`, `batch-execute-guard.png`.
 

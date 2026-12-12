@@ -6,7 +6,9 @@
  */
 #include "ModbusExport.hpp"
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDir>
 #include <QtCore/QLocale>
+#include <QtCore/QSaveFile>
 #include <QtCore/QRegularExpression>
 #include <array>
 
@@ -303,6 +305,39 @@ QByteArray xlsx(const QVector<modbus_rows::Row>& rows, const Facts& facts)
 	                     {QStringLiteral("xl/styles.xml"), styles.toUtf8()}};
 	parts += entries;
 	return zip(parts, facts.when);
+}
+
+QVariantMap save(const modbus_rows::Map& map, const QString& device, const QString& scope, const QUrl& file,
+                 const QString& format)
+{
+	QVariantMap out{{QStringLiteral("saved"), false}};
+	if (!map.problem.isEmpty()) {
+		out[QStringLiteral("error")] = tr("The Modbus map cannot be read: %1.").arg(map.problem);
+		return out;
+	}
+	const auto rows = modbus_rows::under(map.rows, scope);
+	if (rows.isEmpty()) {
+		out[QStringLiteral("error")] = scope.isEmpty() ? tr("The Modbus map serves nothing.")
+		                                               : tr("The Modbus map serves nothing under %1.").arg(scope);
+		return out;
+	}
+	const auto path = file.isLocalFile() ? file.toLocalFile() : file.toString();
+	if (path.isEmpty()) {
+		out[QStringLiteral("error")] = tr("No file was chosen.");
+		return out;
+	}
+	const Facts facts{device, scope, QDateTime::currentDateTime(), map.header};
+	const auto bytes = format == QLatin1String("csv") ? csv(rows, facts) : xlsx(rows, facts);
+	QSaveFile saved(path);
+	if (!saved.open(QIODevice::WriteOnly) || saved.write(bytes) != bytes.size() || !saved.commit()) {
+		out[QStringLiteral("error")] =
+		    tr("%1 could not be written: %2.").arg(QDir::toNativeSeparators(path), saved.errorString());
+		return out;
+	}
+	out[QStringLiteral("saved")] = true;
+	out[QStringLiteral("values")] = int(rows.size());
+	out[QStringLiteral("path")] = QDir::toNativeSeparators(path);
+	return out;
 }
 
 QString fileName(const QString& device, const QDate& date, const QString& suffix)

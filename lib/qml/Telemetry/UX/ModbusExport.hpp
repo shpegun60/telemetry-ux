@@ -25,6 +25,8 @@
 #include <QtCore/QDateTime>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
+#include <QtCore/QUrl>
+#include <QtCore/QVariantMap>
 #include <QtCore/QVector>
 
 namespace telemetry::ux::modbus_export {
@@ -44,6 +46,12 @@ QStringList cells(const modbus_rows::Row& row);
 // The file's bytes.
 QByteArray csv(const QVector<modbus_rows::Row>& rows, const Facts& facts);
 QByteArray xlsx(const QVector<modbus_rows::Row>& rows, const Facts& facts);
+
+// Writes the rows of a map under scope to file as "xlsx" or "csv":
+// {saved, values, path} or {saved: false, error} in words. map's problem, an
+// empty scope's rows or no file chosen are said, nothing written.
+QVariantMap save(const modbus_rows::Map& map, const QString& device, const QString& scope, const QUrl& file,
+                 const QString& format);
 
 // A file name for the export: "bench-a-modbus-2026-12-12.xlsx"; the device's
 // name cut to what a file name can hold, "device" for none.
