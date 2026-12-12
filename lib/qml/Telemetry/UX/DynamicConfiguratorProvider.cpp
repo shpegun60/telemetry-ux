@@ -4307,6 +4307,57 @@ QVariantMap DynamicConfiguratorProvider::putWatchBindings(const QVariantList& bi
 	return result;
 }
 
+namespace {
+// A row of Details at or under row ("" is the root): "Config", "Config.Gain".
+bool under(const QString& path, const QString& row)
+{
+	return row.isEmpty() || path == row || path.startsWith(row + QLatin1Char('.')) ||
+	       path.startsWith(row + QLatin1Char('['));
+}
+} // namespace
+
+QVariantMap DynamicConfiguratorProvider::defaultsUnder(const QString& row) const
+{
+	auto p = d;
+	int declared = 0, differing = 0;
+	const auto schema = p->schema();
+	if (p->current() && schema.valid() && !p->selection.isEmpty())
+		value_limits::forEachDefault(schema, p->selection, p->valueType,
+		                             [&](const QString& path, const value_limits::Facts& found, std::uint32_t, TypeId) {
+			                             if (!under(path, row))
+				                             return;
+			                             ++declared;
+			                             const auto index = p->values.indexOfPath(path);
+			                             if (index.isValid() &&
+			                                 p->values.data(index, ValueModel::EditorTextRole).toString() != found.defaultText)
+				                             ++differing;
+		                             });
+	return {{QStringLiteral("declared"), declared}, {QStringLiteral("differing"), differing}};
+}
+
+int DynamicConfiguratorProvider::resetDefaultsUnder(const QString& row)
+{
+	auto p = d;
+	const auto schema = p->schema();
+	if (!p->current() || !schema.valid() || p->selection.isEmpty())
+		return 0;
+	QVector<QPair<QString, QString>> wanted;
+	value_limits::forEachDefault(schema, p->selection, p->valueType,
+	                             [&](const QString& path, const value_limits::Facts& found, std::uint32_t, TypeId) {
+		                             if (under(path, row))
+			                             wanted.append({path, found.defaultText});
+	                             });
+	int set = 0;
+	for (const auto& [path, text] : wanted) {
+		const auto index = p->values.indexOfPath(path);
+		if (!index.isValid() || p->values.data(index, ValueModel::EditorTextRole).toString() == text)
+			continue;
+		if (setScalarText(index, text))
+			++set;
+	}
+	return set;
+}
+
 QString DynamicConfiguratorProvider::watchRangeRefusal(int row, const QString& text) const
 {
 	auto p = d;
