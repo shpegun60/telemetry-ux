@@ -189,6 +189,7 @@ ApplicationWindow {
             delegate: ValuesRow {
                 valueWidth: 140
                 typeWidth: 40
+                unitSlot: 30
                 unit: "V"
                 limitsHint: "Range 0 to 300 V"
                 beyond: 1

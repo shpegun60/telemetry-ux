@@ -536,6 +536,13 @@ int main(int argc, char** argv)
 		valuesRow = named(content, QStringLiteral("valuesRow"));
 		beyondGlyph = named(valuesRow, QStringLiteral("valuesRowBeyond"));
 		CHECK(beyondGlyph && std::abs(beyondGlyph->mapToScene(QPointF(0, 0)).x() - glyphX) < 0.5);
+		// VL-3c: the unit in its own slot, right of the digits, never glued to them.
+		auto* rowValue = named(valuesRow, QStringLiteral("valuesRowValue"));
+		auto* rowUnit = named(valuesRow, QStringLiteral("valuesRowUnit"));
+		CHECK(rowValue && rowUnit && rowUnit->isVisible());
+		CHECK(rowValue->property("text").toString() == QStringLiteral("3999.5") &&
+		      rowUnit->property("text").toString() == QStringLiteral("V"));
+		CHECK(rowUnit->mapToScene(QPointF(0, 0)).x() >= rowValue->mapToScene(QPointF(rowValue->width(), 0)).x());
 		std::printf("Value cell checks=%d warnings=%d\n", checks, warnings);
 		return warnings == 0 ? 0 : 1;
 	} catch (const std::exception& error) {

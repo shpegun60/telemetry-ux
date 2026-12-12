@@ -39,6 +39,17 @@ TreeViewDelegate {
     property int rangeBeyond: 0
     property string rangeWords: ""
     readonly property bool outOfRange: rangeBeyond !== 0 && previewValue.length > 0 && !previewAggregate
+    // The Value column's two slots, the panel's (VL-3c): the unit's at its
+    // right, the digits right-aligned before it; the mark's at its left, where
+    // a reading past the range shows its glyph without moving.
+    property real unitSlot: 0
+    property real markSlot: 0
+    signal unitMeasured(real unitWidth)
+    signal beyondShown()
+    onOutOfRangeChanged: if (outOfRange) beyondShown()
+    // The value spoken and described with its unit.
+    readonly property string spokenValue: shownValue.length > 0 && shownValue !== "\u2014" && !previewAggregate
+                                          && unit.length > 0 ? shownValue + " " + unit : shownValue
     property bool previewEligible: false
     property bool previewAggregate: false
     property bool previewChild: false
@@ -222,15 +233,15 @@ TreeViewDelegate {
     // A folded struct shows its summary, "{Gain 1, Enabled true, …}"; open,
     // its members carry the values and its own cell is blank.
     readonly property string shownValue: !valueShown || (previewAggregate && hasChildren && expanded) ? ""
-        : previewValue.length > 0 ? previewValue + (!previewAggregate && unit.length > 0 ? " " + unit : "") : "—"
+        : previewValue.length > 0 ? previewValue : "—"
     readonly property string secondaryText: [metadataText, stateText].filter(function(part) { return part.length > 0 }).join(" · ")
-    readonly property string fullDescription: [hint, metadataText, shownValue, outOfRange ? rangeWords : "",
+    readonly property string fullDescription: [hint, metadataText, spokenValue, outOfRange ? rangeWords : "",
                                                    limitsHint, stateText, previewReason]
         .filter(function(part) { return part.length > 0 }).join("\n")
     // The name's tooltip (family A10): the path, then the row in words, an
     // enum's names, and what its value says.
     readonly property string toolTipText: [pathText.length > 0 ? pathText : name, hint, idLine, typeNames, limitsHint,
-                                           shownValue, outOfRange ? rangeWords : "", stateText, previewReason]
+                                           spokenValue, outOfRange ? rangeWords : "", stateText, previewReason]
         .filter(function(part) { return part.length > 0 }).join("\n")
     readonly property color secondaryColor: highlighted ? palette.highlightedText
         : failed ? Theme.warning : Theme.textSecondary
@@ -493,8 +504,9 @@ TreeViewDelegate {
                     id: tableValue
                     objectName: "endpointRowValue"
                     visible: treeRow.valueColumnWidth > 0 && !treeRow.container
-                    x: cells.valueX
-                    width: treeRow.valueColumnWidth
+                    x: cells.valueX + (treeRow.previewAggregate ? 0 : treeRow.markSlot)
+                    width: Math.max(0, treeRow.valueColumnWidth
+                                       - (treeRow.previewAggregate ? 0 : treeRow.markSlot + treeRow.unitSlot))
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
@@ -508,13 +520,42 @@ TreeViewDelegate {
                         : treeRow.outOfRange ? Theme.warning
                         : treeRow.textColor
                     onImplicitWidthChanged: treeRow.remeasure()
-                    // Past the device's range: the glyph left of the value, never colour alone.
+                    // Past the device's range: the glyph in the mark slot at the
+                    // column's left edge, which no reading moves; never colour alone.
                     ErrorGlyph {
                         objectName: "endpointRowBeyond"
                         visible: treeRow.outOfRange && tableValue.visible
                         color: treeRow.selectedActive ? treeRow.selectedText : Theme.warning
-                        x: tableValue.width - Math.min(tableValue.contentWidth, tableValue.width) - width - Type.spacing
+                        x: -treeRow.markSlot
                         anchors.verticalCenter: parent.verticalCenter
+                    }
+                    // The unit in its own slot, right of the digits, one x for
+                    // every row (VL-3c U1); never beside "—" or a summary.
+                    Text {
+                        objectName: "endpointRowUnit"
+                        visible: treeRow.unitSlot > 0 && treeRow.unit.length > 0 && !treeRow.previewAggregate
+                                 && treeRow.previewValue.length > 0 && tableValue.visible
+                        x: tableValue.width + Type.groupSpacing
+                        width: Math.max(0, treeRow.unitSlot - Type.groupSpacing)
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        text: treeRow.unit
+                        font.family: Type.fixedFamily
+                        color: treeRow.selectedActive ? treeRow.selectedText : Theme.textSecondary
+                        Accessible.ignored: true
+                    }
+                    TextMetrics {
+                        id: unitMetrics
+                        font.family: Type.fixedFamily
+                        text: treeRow.unit
+                        onAdvanceWidthChanged: if (treeRow.unit.length > 0) treeRow.unitMeasured(advanceWidth)
+                        Component.onCompleted: {
+                            if (treeRow.unit.length > 0)
+                                treeRow.unitMeasured(advanceWidth)
+                            if (treeRow.outOfRange)
+                                treeRow.beyondShown()
+                        }
                     }
                     HoverHandler { id: tableValueHover }
                     Accessible.description: treeRow.fullDescription
