@@ -89,11 +89,20 @@ struct WatchlistSource {
 	// members - on the owner thread, outside every native callback. False when
 	// nothing was asked. stopWatching ends it. watchProblem: why the device
 	// refused the last watch, empty while it pushes or is being asked.
+	// pushRoom: the bytes one push has for its values, as the device's
+	// largest push frame leaves them - a value takes 8 and its own width -
+	// 0 for no bound; every and changed: the ways the device pushes.
 	struct PushLimits {
 		unsigned items = 0, minPeriodMs = 0, minLeaseMs = 0, maxLeaseMs = 0;
+		unsigned pushRoom = 0;
+		bool every = true, changed = false;
 	};
+	// changed: only the values that changed each period, with an empty push
+	// every heartbeatMs when none did - for a device that pushes only so.
 	struct PushPlan {
 		unsigned periodMs = 0, leaseMs = 0;
+		bool changed = false;
+		unsigned heartbeatMs = 0;
 	};
 	std::function<std::optional<PushLimits>()> pushCapability;
 	std::function<bool(std::span<const std::uint32_t>, PushPlan, std::function<void(WatchlistCompletion)>)>

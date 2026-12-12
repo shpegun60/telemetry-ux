@@ -369,8 +369,18 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 		const auto capability = current() ? session->pushCapability() : std::nullopt;
 		if (!capability)
 			return std::nullopt;
-		return WatchlistSource::PushLimits{capability->maxItems, capability->minPeriodMs,
-		                                   capability->minLeaseMs, capability->maxLeaseMs};
+		// The room the device's largest push leaves for values: its frame
+		// less the header and the count, as its own check counts it.
+		namespace sw = protocol::encoded::subscribe;
+		const unsigned frame = unsigned(protocol::encoded::headerBytes) + 2u;
+		const unsigned room = capability->pushBytes > frame ? unsigned(capability->pushBytes) - frame : 1u;
+		return WatchlistSource::PushLimits{capability->maxItems,
+		                                   capability->minPeriodMs,
+		                                   capability->minLeaseMs,
+		                                   capability->maxLeaseMs,
+		                                   room,
+		                                   (capability->modes & sw::modeEvery) != 0,
+		                                   (capability->modes & sw::modeChanged) != 0};
 	};
 	source.watch = [session, storage, current](std::span<const std::uint32_t> ids,
 	                                           WatchlistSource::PushPlan plan,
@@ -387,8 +397,9 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 		const WatchSourceSnapshot origin{storage->inspector.session(), storage->schema.fingerprint(),
 		                                 storage->schema.generation()};
 		Session::WatchOptions options;
-		options.mode = protocol::encoded::subscribe::Mode::Every;
+		options.mode = plan.changed ? protocol::encoded::subscribe::Mode::Changed : protocol::encoded::subscribe::Mode::Every;
 		options.periodMs = plan.periodMs;
+		options.heartbeatMs = plan.heartbeatMs;
 		options.leaseMs = plan.leaseMs;
 		return session->watch(
 		    ids, options,
