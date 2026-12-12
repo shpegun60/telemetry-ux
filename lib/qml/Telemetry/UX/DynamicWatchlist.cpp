@@ -157,7 +157,8 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		bool allowed = true, active = false, stale = false;
 		QSet<quint32> fields;
 		quint64 generation = 0, missed = 0;
-		int periodMs = 0, limit = 0;
+		int periodMs = 0, limit = 0, heartbeatMs = 0;
+		bool changed = false;
 		qint64 lastNs = 0;
 		QString refused;
 		std::deque<WatchlistCompletion> waiting;
@@ -194,27 +195,46 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		}
 		const auto limits = source.pushCapability();
 		const unsigned low = limits ? (std::max)(limits->minLeaseMs, 3000u) : 0u;
-		if (!limits || limits->items == 0 || limits->maxLeaseMs < low) {
+		if (!limits || limits->items == 0 || limits->maxLeaseMs < low || (!limits->every && !limits->changed)) {
 			endPush();
 			return;
 		}
 		const unsigned period = (std::max)(limits->minPeriodMs, intervalMs > 0 ? unsigned(intervalMs) : 20u);
 		const unsigned lease = (std::clamp)(10000u, low, limits->maxLeaseMs);
+		// Every period where the device offers it; otherwise only what
+		// changed, with a heartbeat of ten periods and at least 1 s, so that
+		// silence still tells a value gone stale.
+		const bool changedOnly = !limits->every;
+		const unsigned heartbeat =
+		    changedOnly ? (std::max)(1000u, period > 0xffffffffu / 10 ? 0xffffffffu : period * 10) : 0u;
 		const auto most = (std::min)(std::size_t(limits->items), std::size_t(1024));
+		// In row order, as many as one push holds: the device refuses a watch
+		// whose push would not fit its frame, and then nothing is pushed. A
+		// value that does not fit stays polled, and a smaller one after it may.
+		std::size_t room = limits->pushRoom > 0 ? std::size_t(limits->pushRoom) : std::numeric_limits<std::size_t>::max();
 		std::vector<std::uint32_t> ids;
-		for (int row = 0; row < model.count() && ids.size() < most; ++row)
-			if (pushable(model.key(row)))
-				ids.push_back(watch_key::field(model.key(row)));
+		for (int row = 0; row < model.count() && ids.size() < most; ++row) {
+			if (!pushable(model.key(row)))
+				continue;
+			const auto field = watch_key::field(model.key(row));
+			const auto bytes = source.fieldBytes(field);
+			const std::size_t cost = 8 + (bytes ? *bytes : 8u);
+			if (cost > room)
+				continue;
+			room -= cost;
+			ids.push_back(field);
+		}
 		if (ids.empty()) {
 			endPush();
 			return;
 		}
 		QSet<quint32> wanted(ids.begin(), ids.end());
-		if (push.active && wanted == push.fields && int(period) == push.periodMs)
+		if (push.active && wanted == push.fields && int(period) == push.periodMs && push.changed == changedOnly)
 			return;
 		const auto generation = ++push.generation;
 		const std::weak_ptr<Impl> weak = shared_from_this();
-		const bool asked = source.watch(ids, {period, lease}, [weak, generation](WatchlistCompletion value) {
+		const WatchlistSource::PushPlan plan{period, lease, changedOnly, heartbeat};
+		const bool asked = source.watch(ids, plan, [weak, generation](WatchlistCompletion value) {
 			if (const auto p = weak.lock())
 				p->pushed(generation, std::move(value));
 		});
@@ -225,6 +245,8 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		push.active = true;
 		push.fields = std::move(wanted);
 		push.periodMs = int(period);
+		push.changed = changedOnly;
+		push.heartbeatMs = int(heartbeat);
 		push.limit = int(limits->items);
 		push.lastNs = nowNs();
 		push.stale = false;
@@ -367,7 +389,10 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 				return;
 			}
 		}
-		const bool stale = nowNs() - push.lastNs > qint64(3) * (std::max)(push.periodMs, 100) * 1000000;
+		// Pushed only on change, a value may rightly stay silent: the
+		// heartbeat is what must keep coming.
+		const qint64 quietMs = push.changed ? (std::max)(push.heartbeatMs, 100) : (std::max)(push.periodMs, 100);
+		const bool stale = nowNs() - push.lastNs > qint64(3) * quietMs * 1000000;
 		if (stale != push.stale) {
 			push.stale = stale;
 			publishing = true;

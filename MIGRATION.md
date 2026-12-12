@@ -2985,6 +2985,18 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   copied declares one. A host that parses that text reads the title line.
 - Details' note after a refused Apply says the held value with its unit.
 
+## A push watch the device can take (SUB-1 follow-up, December 2026)
+
+- `WatchlistSource::PushLimits` gains `pushRoom` (the bytes the device's
+  largest push leaves for values: its `pushBytes` less the header and the
+  count; 0 for no bound) and `every` / `changed` (the modes it offers);
+  `PushPlan` gains `changed` and `heartbeatMs`. A source that sets none of
+  them keeps today's behaviour: no frame bound, Every.
+- The Watchlist takes, in row order, as many pushable values as one push
+  holds (8 bytes and the value's width each); the rest stay polled. A device
+  that offers only Changed is asked for Changed with a heartbeat of ten
+  periods, at least 1 s, and its rows go stale after three heartbeats.
+
 ## Arrays of scalars as a grid (DT-1, December 2026)
 
 - `ValueModel`: an array whose elements are scalars or enums shows them
