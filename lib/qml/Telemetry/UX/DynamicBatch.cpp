@@ -997,7 +997,8 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		const auto schema = source.schema();
 		values.setSchemaMetadata(schema);
 		// The device's range, unit and default for the item's values (VL-1).
-		values.setLimits(source.schema, row.name, false);
+		values.setLimits([this] { return current() && source.schema ? source.schema() : runtime::RuntimeSchema{}; },
+		                 row.name, false);
 		// A Field's value keeps its root row, a write's too; a Command's
 		// and a Service's request is a section's.
 		const bool field = row.operation == client::Operation::FieldRead ||

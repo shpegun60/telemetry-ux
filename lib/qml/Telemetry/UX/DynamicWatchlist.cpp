@@ -701,8 +701,10 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 			}
 		}
 		model.setSchemaMetadata(metadata);
-		// The device's range, unit and default for the rows (VL-1).
-		model.setLimits(schema);
+		// The device's range, unit and default for the rows (VL-1): read
+		// from the source the Watchlist has when a row asks, never from a
+		// copy of a callable whose source may have gone since.
+		model.setLimits([this] { return current() && source.schema ? source.schema() : runtime::RuntimeSchema{}; });
 		return context && binding == sourceBinding && epoch == revision;
 	}
 
