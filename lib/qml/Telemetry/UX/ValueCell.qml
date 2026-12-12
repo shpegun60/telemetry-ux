@@ -83,6 +83,10 @@ Item {
         return found ? found[1] : ""
     }
     property string rangeRefusal: ""
+    // The text check() last saw and what it takes from it: the same, or the
+    // number without its unit (Q2).
+    property string takenFrom: ""
+    property string takenText: ""
     property int beyond: 0
     property string beyondWords: ""
     // The unit slot's width: the cell's own unit, or the widest of a
@@ -254,6 +258,8 @@ Item {
         refusal = ""
         checkError = ""
         checkPreview = ""
+        takenFrom = ""
+        takenText = ""
         invalid = false
         manualCode = false
         open = true
@@ -272,21 +278,65 @@ Item {
         }
         return true
     }
+    // Q2 (VL-3): a number typed with the value's declared unit after it -
+    // "2500 Hz" or "2500Hz" - is the number. The exact unit only, case and
+    // all, after at most one space; "2.5 kHz" is not "Hz" and stays refused
+    // with the words that name the unit. The text without the unit, or ""
+    // when it ends with none. check() tries the text as typed first, so a hex
+    // "0x1B" keeps its B.
+    function withoutUnit(text) {
+        if (unit.length === 0 || isAggregate || (choices && !manualCode) || text.length <= unit.length || !text.endsWith(unit))
+            return ""
+        let bare = text.substring(0, text.length - unit.length)
+        if (bare.endsWith(" "))
+            bare = bare.substring(0, bare.length - 1)
+        return /[0-9A-Fa-f.]$/.test(bare) ? bare : ""
+    }
+    // What the editor's text stands for: the number check() took from it.
+    function takenOf(text) {
+        return text === takenFrom ? takenText : text
+    }
     // The text typed against the row: a draft asks its owner, a live cell
     // writes it (a text that is no value is not taken).
     function check(text) {
+        takenFrom = text
+        takenText = text
         // A number past the device's range is refused here, before any
         // write: the same words in Details, the Batch and the Watchlist.
         rangeRefusal = typeof limitsCheck === "function" ? limitsCheck(text) : ""
         if (draftMode) {
-            const verdict = typeof checkText === "function" ? checkText(text) : ({ ok: true })
+            let verdict = typeof checkText === "function" ? checkText(text) : ({ ok: true })
+            // No value as typed: the number before its unit, when it is one
+            // or one past the range (whose words then say so).
+            const bare = verdict && verdict.ok === false ? withoutUnit(text) : ""
+            if (bare.length > 0) {
+                const second = checkText(bare)
+                const bareRefusal = typeof limitsCheck === "function" ? limitsCheck(bare) : ""
+                if ((second && second.ok !== false) || bareRefusal.length > 0) {
+                    verdict = second
+                    takenText = bare
+                    rangeRefusal = bareRefusal
+                }
+            }
             const typeOk = verdict && verdict.ok !== false
             invalid = text === startText ? false : !typeOk || rangeRefusal.length > 0
             checkError = !typeOk && verdict && typeof verdict.error === "string" ? verdict.error
                 : rangeRefusal.length > 0 ? rangeRefusal : ""
             checkPreview = typeOk && rangeRefusal.length === 0 && verdict && typeof verdict.preview === "string" ? verdict.preview : ""
         } else if (typeof setText === "function") {
-            invalid = text === editorText ? false : rangeRefusal.length > 0 || !setText(text)
+            if (text === editorText) {
+                invalid = false
+                return
+            }
+            let taken = rangeRefusal.length === 0 && setText(text)
+            const bare = !taken && rangeRefusal.length === 0 ? withoutUnit(text) : ""
+            if (bare.length > 0) {
+                rangeRefusal = typeof limitsCheck === "function" ? limitsCheck(bare) : ""
+                taken = rangeRefusal.length === 0 && setText(bare)
+                if (taken || rangeRefusal.length > 0)
+                    takenText = bare
+            }
+            invalid = !taken
         }
     }
     // One step up (1) or down (-1) in the open text editor; false when the
@@ -294,7 +344,7 @@ Item {
     function stepBy(direction) {
         if (!open || typeof stepText !== "function" || (choices && !manualCode))
             return false
-        const next = stepText(input.text, direction)
+        const next = stepText(takenOf(input.text), direction)
         if (typeof next !== "string" || next.length === 0)
             return false
         if (next !== input.text) {
@@ -306,7 +356,7 @@ Item {
     }
     // What the editor holds now.
     function currentText() {
-        return choices && !manualCode ? startText : input.text
+        return choices && !manualCode ? startText : takenOf(input.text)
     }
     // Why the text is no value, in the words line 2 shows.
     function whyInvalid() {

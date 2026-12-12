@@ -583,6 +583,14 @@ public:
 		Q_EMIT changed();
 		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("serial"), 1}};
 	}
+	// The row of a watched path, as the real provider finds it (VL-3 V1).
+	Q_INVOKABLE int watchRowOf(const QString& path) const
+	{
+		for (int at = 0; at < values.size(); ++at)
+			if (values[at].path == path)
+				return at;
+		return -1;
+	}
 	// A step of 10 for a value with a unit, nothing for one without (VL-2).
 	Q_INVOKABLE QString watchEditStep(int row, const QString& text, int direction) const
 	{
@@ -1866,6 +1874,16 @@ void run(const QString& output, double points, int& screens)
 		QTest::keyClick(v.window, Qt::Key_Escape);
 		settle(60);
 		QMetaObject::invokeMethod(&look.rows, "clearSelection");
+		settle(60);
+		// VL-3 V1: Problems' Go to makes the value current, alone selected,
+		// the list given the keyboard; a path not watched changes nothing.
+		QVariant revealed;
+		QMetaObject::invokeMethod(v.panel, "revealPath", Q_RETURN_ARG(QVariant, revealed), Q_ARG(QVariant, QStringLiteral("measure/Cool")));
+		settle(60);
+		CHECK(revealed.toBool() && v.list->property("currentIndex").toInt() == cool->property("index").toInt() &&
+		      v.panel->property("selectedCount").toInt() <= 1 && v.list->hasActiveFocus());
+		QMetaObject::invokeMethod(v.panel, "revealPath", Q_RETURN_ARG(QVariant, revealed), Q_ARG(QVariant, QStringLiteral("measure/Nope")));
+		CHECK(!revealed.toBool());
 		look.removeFrom(base);
 		resize(v, 560);
 	}

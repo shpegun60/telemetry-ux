@@ -195,6 +195,15 @@ int main(int argc, char** argv)
 	SAME(vl::spoken(QStringLiteral("1.5"), QStringLiteral("V/V")), "1.5 V/V");
 	SAME(vl::spoken(QString(), QStringLiteral("V/V")), "");
 	SAME(vl::spoken(QStringLiteral("3"), QString()), "3");
+	// Q2: the number before the exact declared unit, after one space or none.
+	SAME(vl::withoutUnit(QStringLiteral("2500 Hz"), QStringLiteral("Hz")), "2500");
+	SAME(vl::withoutUnit(QStringLiteral("2500Hz"), QStringLiteral("Hz")), "2500");
+	SAME(vl::withoutUnit(QStringLiteral("0x1B B"), QStringLiteral("B")), "0x1B");
+	SAME(vl::withoutUnit(QStringLiteral("2.5 kHz"), QStringLiteral("Hz")), "");
+	SAME(vl::withoutUnit(QStringLiteral("2500 hz"), QStringLiteral("Hz")), "");
+	SAME(vl::withoutUnit(QStringLiteral("2500  Hz"), QStringLiteral("Hz")), "");
+	SAME(vl::withoutUnit(QStringLiteral("Hz"), QStringLiteral("Hz")), "");
+	SAME(vl::withoutUnit(QStringLiteral("2500"), QString()), "");
 
 	// E3 and E4 (VL-3): in the Hex form an integer's bounds are said in hex
 	// too, padded to its type's width; a float's are not.

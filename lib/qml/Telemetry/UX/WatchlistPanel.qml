@@ -755,6 +755,20 @@ Pane {
         selectShown(shown)
         return true
     }
+    // Problems' Go to (VL-3 V1): the watched value at path revealed in the
+    // Tree, made current and selected, the list given the keyboard; false
+    // when it is not watched.
+    function revealPath(path) {
+        if (!provider || typeof provider.watchRowOf !== "function" || !rows || typeof rows.reveal !== "function")
+            return false
+        const source = provider.watchRowOf(path)
+        const row = source >= 0 ? rows.reveal(source) : -1
+        if (row < 0)
+            return false
+        selectShown([row])
+        watchList.forceActiveFocus()
+        return true
+    }
     // The rows given become the selection, the first current and in view.
     function selectShown(shown) {
         if (shown.length === 0)

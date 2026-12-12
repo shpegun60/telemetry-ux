@@ -656,6 +656,28 @@ inline void writeDefaults(const runtime::RuntimeSchema& schema, const QString& e
 }
 
 // A value and its unit, spoken (A1): "312.4 V"; the value alone without one.
+// Q2 (VL-3): a number typed with the value's declared unit after it,
+// "2500 Hz" or "2500Hz": the text without it - the exact unit, case and
+// all, after at most one space, before it a digit, a hex digit or "." - or
+// empty when the text does not end so. A caller tries the text as typed
+// first, so a hex "0x1B" keeps its B. ValueCell.qml's withoutUnit says the
+// same in QML.
+inline QString withoutUnit(const QString& text, const QString& unit)
+{
+	if (unit.isEmpty() || text.size() <= unit.size() || !text.endsWith(unit))
+		return {};
+	auto bare = text.left(text.size() - unit.size());
+	if (bare.endsWith(QLatin1Char(' ')))
+		bare.chop(1);
+	if (bare.isEmpty())
+		return {};
+	const auto last = bare.back();
+	const bool digit = (last >= QLatin1Char('0') && last <= QLatin1Char('9')) ||
+	                   (last >= QLatin1Char('a') && last <= QLatin1Char('f')) ||
+	                   (last >= QLatin1Char('A') && last <= QLatin1Char('F')) || last == QLatin1Char('.');
+	return digit ? bare : QString{};
+}
+
 inline QString spoken(const QString& value, const QString& unit)
 {
 	return unit.isEmpty() || value.isEmpty() ? value : words("%1 %2").arg(value, unit);

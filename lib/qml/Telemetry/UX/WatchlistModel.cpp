@@ -896,6 +896,25 @@ QString WatchlistModel::member(int row) const
 	return row >= 0 && row < count_ ? rows_[row].member : QString{};
 }
 
+int WatchlistModel::rowOfName(const QString& path) const
+{
+	for (int row = 0; row < count_; ++row)
+		if (rows_[row].name == path)
+			return row;
+	return -1;
+}
+
+QStringList WatchlistModel::rangeBeyondNames() const
+{
+	QStringList names;
+	if (!limits_)
+		return names;
+	for (int row = 0; row < count_; ++row)
+		if (data(index(row, 0), RangeBeyondRole).toInt() != 0)
+			names << rows_[row].name;
+	return names;
+}
+
 int WatchlistModel::rowOf(WatchKey key) const
 {
 	// Every change of the rows moves membership_ once it is done; rebuilt on
