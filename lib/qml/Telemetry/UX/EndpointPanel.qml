@@ -138,9 +138,9 @@ Pane {
                                             || provider.serviceResponseEndpoint.length === 0
                                             || provider.serviceResponseEndpoint === provider.selection
     property string contextHelp: provider.serviceSelected
-        ? qsTr("Request values start at zero, not at device defaults. Call sends one request. The response is kept until the next accepted change or session.")
+        ? qsTr("Request values start at the device's defaults where it declares them, else at zero. Call sends one request. The response is kept until the next accepted change or session.")
         : provider.commandSelected
-        ? qsTr("Arguments start at zero, not at device defaults. Execute sends the Command once. Accepted does not confirm that the device completed it.")
+        ? qsTr("Arguments start at the device's defaults where it declares them, else at zero. Execute sends the Command once. Accepted does not confirm that the device completed it.")
         : provider.editing
         ? qsTr("You are editing a draft. Apply writes it once, then reads the device again. Floating-point values show the exact encoded value below the input.")
         : qsTr("The type and structure come from the Descriptor. Read reads the Field; expanding its definition does not send requests.")
@@ -1865,7 +1865,7 @@ Pane {
                                                       && panel.provider.values.staleNote.length > 0
                         visible: !panel.noArguments && text.length > 0
                         text: stale ? panel.provider.values.staleNote
-                            : panel.selectedCategory !== 1 ? qsTr("Start at zero, not at the device's defaults.")
+                            : panel.selectedCategory !== 1 ? qsTr("Start at the device's defaults where it declares them, else at zero.")
                             : typeof panel.provider.valueNote === "string" ? panel.provider.valueNote : ""
                     }
                 }

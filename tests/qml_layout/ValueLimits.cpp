@@ -51,6 +51,20 @@ inline bool enabled = false;
 inline std::uint64_t big = 0;
 inline std::int8_t tiny = 0;
 inline std::uint16_t fixed = 5;
+// A Command's request with defaults on some of its members (UX-8).
+struct Request {
+	std::uint16_t delayMs = 10;
+	float gain = 2.5f;
+	bool armed = true;
+	Mode mode = Mode::Fault;
+	std::uint8_t spare = 0;
+};
+inline unsigned started = 0;
+inline ts::CommandResult start(const Request&) noexcept
+{
+	++started;
+	return ts::CommandResult::Executed;
+}
 } // namespace bench
 
 template<>
@@ -61,6 +75,11 @@ struct telemetry::reflection::TypeReflection<bench::Config> {
 	    telemetry::range("setpoint", 0, 1.0), telemetry::unit("setpoint", "°C"),
 	    telemetry::range("counter", 0u, std::numeric_limits<std::uint64_t>::max()),
 	    telemetry::range("offset", std::numeric_limits<std::int64_t>::min(), 0), telemetry::defaults());
+};
+template<>
+struct telemetry::reflection::TypeReflection<bench::Request> {
+	static constexpr auto limits = telemetry::memberLimits(telemetry::range("delayMs", 1, 5000), telemetry::unit("delayMs", "ms"),
+	                                                       telemetry::defaults("delayMs", "gain", "armed", "mode"));
 };
 template<>
 struct telemetry::reflection::TypeReflection<bench::Inner> {
@@ -75,7 +94,8 @@ inline constexpr ts::Model model{ts::group(
     ts::field("Taps", taps).range(-512, 511).defaultValue(std::array<std::int16_t, 4>{1, 2, 3, 4}),
     ts::field("Mode", mode).defaultValue(Mode::Run), ts::field("Enabled", enabled).defaultValue(true),
     ts::field("Big", big).range(1u, std::numeric_limits<std::uint64_t>::max()).unit("counts"),
-    ts::field("Tiny", std::cref(tiny)).unit("dB"), ts::field("Fixed", fixed).range(5u, 5u))};
+    ts::field("Tiny", std::cref(tiny)).unit("dB"), ts::field("Fixed", fixed).range(5u, 5u),
+    ts::command<&start>("Start"))};
 inline constexpr ts::descriptor::Descriptor descriptor{model};
 inline constexpr auto bytes = ts::descriptor::packDescriptor<descriptor>();
 } // namespace bench
@@ -252,6 +272,35 @@ int main(int argc, char** argv)
 	SAME(vl::checkText(gain, QStringLiteral("10.5"), ScalarCode::F32), "Enter a number from 0 to 10 V/V.");
 	SAME(vl::checkText(trim, QStringLiteral("-101"), ScalarCode::S16), "Enter a whole number from -100 to 100.");
 	SAME(vl::checkText(level, QStringLiteral("999"), ScalarCode::U8), "");
+
+	// UX-8: a request starts at the defaults its device declares, zero
+	// elsewhere - every member visited in order, the bytes written in place.
+	{
+		const auto target = schema.resolvePath("bench/Start");
+		CHECK(target && target.value.endpoint);
+		const telemetry::TypeId request = target ? target.value.endpoint->typeId : 0;
+		QStringList visited;
+		vl::forEachDefault(schema, QStringLiteral("bench/Start"), request,
+		                   [&](const QString& row, const vl::Facts& found, std::uint32_t, telemetry::TypeId) {
+			                   visited << row + QLatin1Char('=') + found.defaultText;
+		                   });
+		SAME(visited.join(QStringLiteral(" ")), "delayMs=10 gain=2.5 armed=true mode=2");
+		const auto* type = schema.type(request);
+		std::vector<std::byte> bytes(type ? type->wireBytes : 0, std::byte{0});
+		vl::writeDefaults(schema, QStringLiteral("bench/Start"), request, bytes);
+		const auto view = schema.view(request, bytes);
+		CHECK(view);
+		const auto member = [&](const char* name) {
+			const auto found = view ? view.value.member(name) : decltype(view.value.member(name)){};
+			return found ? QString::fromStdString(std::string(telemetry::ux::schema_text::valueText(schema, found.value).text.toStdString()))
+			             : QStringLiteral("?");
+		};
+		SAME(member("delayMs"), "10");
+		SAME(member("gain"), "2.5");
+		SAME(member("armed"), "true");
+		SAME(member("mode"), "Fault (2)");
+		SAME(member("spare"), "0");
+	}
 
 	std::printf("Value limits checks=%d failures=%d warnings=0\n", checks, failures);
 	return failures == 0 ? 0 : 1;
