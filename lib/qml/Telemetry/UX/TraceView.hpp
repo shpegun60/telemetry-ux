@@ -147,6 +147,12 @@ class TraceView : public QQuickPaintedItem {
 	// What the last paint drew, for its checks and its readers.
 	Q_PROPERTY(QStringList timeLabels READ timeLabels NOTIFY drawn)
 	Q_PROPERTY(QStringList valueLabels READ valueLabels NOTIFY drawn)
+	// The shared axis' title (VL-3f P0): the unit, when every plotted number
+	// has the same one and none is drawn with a multiplier or an offset; ""
+	// otherwise, and while stacked (each lane names its own).
+	Q_PROPERTY(QString axisTitle READ axisTitle NOTIFY drawn)
+	// The different units of the plotted numbers, in their order (P2, P3).
+	Q_PROPERTY(QStringList axisUnits READ axisUnits NOTIFY drawn)
 	Q_PROPERTY(int drawnPoints READ drawnPoints NOTIFY drawn)
 	Q_PROPERTY(int rawCurves READ rawCurves NOTIFY drawn)
 	Q_PROPERTY(int drawnCurves READ drawnCurves NOTIFY drawn)
@@ -313,6 +319,8 @@ public:
 
 	QStringList timeLabels() const { return timeLabels_; }
 	QStringList valueLabels() const { return valueLabels_; }
+	QString axisTitle() const;
+	QStringList axisUnits() const;
 	int drawnPoints() const { return drawnPoints_; }
 	int rawCurves() const { return rawCurves_; }
 	int drawnCurves() const { return drawnCurves_; }

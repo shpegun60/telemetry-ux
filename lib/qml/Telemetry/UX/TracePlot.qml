@@ -126,6 +126,22 @@ FocusScope {
                 plot.notice = ""
         }
     }
+    // A second unit joining an unstacked Plot is said once (VL-3f P3); the
+    // layout stays the user's - it never stacks by itself.
+    property bool unitsMixedSaid: false
+    Connections {
+        target: view
+        function onDrawn() {
+            const mixed = view.axisUnits.length > 1 && !view.stacked
+            if (mixed && !plot.unitsMixedSaid) {
+                plot.unitsMixedSaid = true
+                plot.tell(qsTr("The numbers are in different units: %1. Stack them (L) to give each its own scale.")
+                              .arg(view.axisUnits.join(", ")), "done")
+            } else if (!mixed && view.axisUnits.length <= 1) {
+                plot.unitsMixedSaid = false
+            }
+        }
+    }
     Connections {
         target: view
         function onFindFailed(words) { plot.tell(words, "find") }
@@ -1461,6 +1477,39 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.minimumHeight: plot.graphMinimumHeight
+                // The shared axis' unit above its top value label (VL-3f P0),
+                // and what the value labels are in, on hover (P2, P3).
+                Label {
+                    objectName: "plotAxisTitle"
+                    z: 1
+                    visible: view.axisTitle.length > 0
+                    x: 2
+                    y: Math.max(0, view.valuesArea.y - height)
+                    text: view.axisTitle
+                    textFormat: Text.PlainText
+                    color: Theme.textSecondary
+                    font.pointSize: Type.caption
+                    font.family: Type.fixedFamily
+                    Accessible.name: qsTr("Values in %1").arg(view.axisTitle)
+                }
+                Item {
+                    objectName: "plotValueLabelsHover"
+                    z: 1
+                    x: 0
+                    y: view.valuesArea.y
+                    width: Math.max(0, view.valuesArea.x)
+                    height: view.valuesArea.height
+                    visible: !view.stacked && view.axisUnits.length > 0
+                    HoverHandler { id: valueLabelsHover }
+                    PlainToolTip {
+                        objectName: "plotValueLabelsToolTip"
+                        visible: valueLabelsHover.hovered
+                        delay: 700
+                        text: view.axisTitle.length > 0 ? qsTr("Values in %1").arg(view.axisTitle)
+                            : qsTr("The numbers are in different units: %1. Stack them (L) to give each its own scale.")
+                                  .arg(view.axisUnits.join(", "))
+                    }
+                }
                 TraceView {
                     id: view
                     objectName: "plotView"
