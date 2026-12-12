@@ -927,9 +927,15 @@ ApplicationWindow {
 				SAME(exportItem->property("text").toString(), QStringLiteral("Export Modbus Map of \"device/Config\"…"));
 			QTest::keyClick(window, Qt::Key_Escape);
 			settle();
-			auto* dialog = treePanel->findChild<QObject*>(QStringLiteral("modbusExportDialog"));
-			CHECK(dialog && QMetaObject::invokeMethod(dialog, "exportTo", Q_ARG(QVariant, QStringLiteral("measure"))));
+			// The dialog is made the first time it is wanted, not with the tree.
+			CHECK(!treePanel->findChild<QObject*>(QStringLiteral("modbusExportDialog")));
+			QVariant made;
+			CHECK(QMetaObject::invokeMethod(treePanel, "exportModbus", Q_RETURN_ARG(QVariant, made),
+			                                Q_ARG(QVariant, QStringLiteral("measure"))) &&
+			      made.toBool());
 			settle();
+			auto* dialog = treePanel->findChild<QObject*>(QStringLiteral("modbusExportDialog"));
+			CHECK(dialog != nullptr);
 			CHECK(dialog->property("opened").toBool() && dialog->property("values").toInt() == 3);
 			dialog->setProperty("format", QStringLiteral("csv"));
 			QVariant saved;

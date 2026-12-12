@@ -1859,7 +1859,7 @@ Pane {
             height: visible ? implicitHeight : 0
             text: qsTr("Export Modbus Map of \"%1\"…").arg(scope)
             enabled: count > 0
-            onTriggered: modbusExport.exportTo(scope)
+            onTriggered: panel.exportModbus(scope)
         }
         // Folding, as Details' menu has it, with the keys beside.
         MenuSeparator {}
@@ -1883,12 +1883,24 @@ Pane {
     }
     // Whether the device publishes a Modbus map the provider can read (MB-1c).
     readonly property bool modbusMapKnown: provider && provider.modbusMapState === "known"
-    ModbusExportDialog {
+    // Opens the export of what the map serves under scope ("" the whole
+    // device). The dialog is made the first time, never for a tree that does
+    // not export.
+    function exportModbus(scope) {
+        modbusExport.active = true
+        if (modbusExport.item)
+            modbusExport.item.exportTo(scope)
+        return modbusExport.item !== null
+    }
+    Loader {
         id: modbusExport
-        provider: panel.provider
-        onExported: function(result) {
-            if (result.saved === true)
-                panel.say(qsTr("Saved %1 Modbus values to %2.").arg(result.values).arg(result.path), "", 0)
+        active: false
+        sourceComponent: ModbusExportDialog {
+            provider: panel.provider
+            onExported: function(result) {
+                if (result.saved === true)
+                    panel.say(qsTr("Saved %1 Modbus values to %2.").arg(result.values).arg(result.path), "", 0)
+            }
         }
     }
     // The drag's badge (16.3), made at each press outside the view and
