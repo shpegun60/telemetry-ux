@@ -113,6 +113,10 @@ struct Row {
 	// [rangeFirst, rangeFirst + rangeCount) of its array.
 	std::uint32_t elements = 0;
 	bool valueRange = false;
+	// DT-1: an array or a range of one whose elements are scalars or enums
+	// (its children are grid rows, or ranges of 1024 of them), and a grid
+	// row: a range of up to eight of those elements, shown as one row.
+	bool scalars = false, grid = false;
 	TypeId typeId = 0, responseTypeId = 0;
 	std::uint32_t wireBytes = 0, responseWireBytes = 0;
 	std::uint32_t previewFieldId = 0, previewOffset = 0, previewFieldBytes = 0;
@@ -518,6 +522,28 @@ struct Reader {
 };
 
 
+// DT-1: an array of scalars shows its elements eight to a grid row, in
+// ranges of 1024 when it is longer; any other array one element a row, in
+// ranges of 128 past that.
+constexpr std::uint32_t gridSpan = 8, gridRangeSpan = 1024, rangeSpan = 128;
+
+// The rows an array, a range or a grid row shows its elements as.
+std::uint32_t childRows(std::uint32_t elements, bool scalars, bool ranged, bool grid)
+{
+	if (grid)
+		return elements;
+	if (scalars)
+		return !ranged && elements > gridRangeSpan ? (elements + gridRangeSpan - 1) / gridRangeSpan
+		                                           : (elements + gridSpan - 1) / gridSpan;
+	return !ranged && elements > rangeSpan ? (elements + rangeSpan - 1) / rangeSpan : elements;
+}
+
+// "[16…23]", or "[1000]" for a grid row of one element.
+QString gridName(std::uint32_t first, std::uint32_t count)
+{
+	return count <= 1 ? QStringLiteral("[%1]").arg(first) : QStringLiteral("[%1…%2]").arg(first).arg(first + count - 1);
+}
+
 std::unique_ptr<Row> valueRow(const Reader& inspector, const ins::NodeHandle& handle)
 {
 	const auto info = inspector.info(handle);
@@ -535,10 +561,16 @@ std::unique_ptr<Row> valueRow(const Reader& inspector, const ins::NodeHandle& ha
 	row->totalChildren = info.value.children;
 	row->elements = info.value.children;
 	row->aggregate = info.value.kind == Kind::Struct || info.value.kind == Kind::Array;
-	// An array longer than a batch shows ranges of 128, each fetched when
-	// opened, as a debugger's variables view does.
-	if (info.value.kind == Kind::Array && info.value.children > 128)
-		row->totalChildren = (info.value.children + 127) / 128;
+	// An array's elements as rows (DT-1): scalars eight to a grid row, in
+	// ranges of 1024 past that; anything else one a row, in ranges of 128
+	// past that, each fetched when opened, as a debugger's variables view does.
+	if (info.value.kind == Kind::Array && info.value.children > 0) {
+		if (const auto first = inspector.child(handle, 0)) {
+			const auto element = inspector.info(first.value);
+			row->scalars = element && (element.value.kind == Kind::Scalar || element.value.kind == Kind::Enum);
+		}
+		row->totalChildren = childRows(info.value.children, row->scalars, false, false);
+	}
 	if (row->aggregate) {
 		row->type =
 		    info.value.kind == Kind::Struct ? QStringLiteral("struct") : QStringLiteral("array");
@@ -1790,8 +1822,15 @@ struct ValueModel::Impl {
 		if (row.valueRange) {
 			out.push_back({&row, handle, nullptr});
 			for (std::size_t at = 0; at < row.children.size(); ++at) {
+				auto& child = *row.children[at];
+				// A range of grid rows (DT-1): each folds its array's elements too.
+				if (child.valueRange) {
+					if (!reread(next, child, handle, out))
+						return false;
+					continue;
+				}
 				const auto element = next.child(handle, static_cast<std::uint32_t>(row.rangeFirst + at));
-				if (!element || !reread(next, *row.children[at], element.value, out))
+				if (!element || !reread(next, child, element.value, out))
 					return false;
 			}
 			return true;
@@ -1859,6 +1898,35 @@ struct ValueModel::Impl {
 				steps.append(text(member.name));
 				shapeRows(schema, member.typeId, text(member.name), std::move(steps), row, shown, budget, depth + 1);
 			}
+		} else if (const auto* element = schema.type(type->relatedTypeId);
+		           element && (element->kind == Kind::Scalar || element->kind == Kind::Enum)) {
+			// As the values show an array of scalars (DT-1): grid rows of eight,
+			// in ranges of 1024 past that.
+			row->scalars = true;
+			if (row->elements > gridRangeSpan) {
+				for (std::uint32_t first = 0; first < row->elements && budget > 0; first += gridRangeSpan) {
+					--budget;
+					auto range = std::make_unique<Row>();
+					range->typeId = id;
+					range->aggregate = true;
+					range->valueRange = true;
+					range->scalars = true;
+					range->type = QStringLiteral("array");
+					range->rangeFirst = first;
+					range->rangeCount = (std::min)(gridRangeSpan, row->elements - first);
+					range->elements = range->rangeCount;
+					range->name = QStringLiteral("[%1…%2]").arg(first).arg(first + range->rangeCount - 1);
+					range->valuePath = row->valuePath;
+					range->detail = range->name;
+					auto* held = tree.append(std::move(range), row);
+					if (!held)
+						break;
+					shapeGrids(schema, type->relatedTypeId, held, first, held->rangeCount, shown, budget, depth + 2);
+					held->totalChildren = std::uint32_t(held->children.size());
+				}
+			} else {
+				shapeGrids(schema, type->relatedTypeId, row, 0, row->elements, shown, budget, depth + 1);
+			}
 		} else if (row->elements > 128) {
 			// As the values show a long array: ranges of 128, then their elements.
 			for (std::uint32_t first = 0; first < row->elements && budget > 0; first += 128) {
@@ -1894,6 +1962,40 @@ struct ValueModel::Impl {
 			}
 		}
 		row->totalChildren = std::uint32_t(row->children.size());
+	}
+
+	// Grid rows of the elements [first, first + count) of an array of scalars
+	// under parent, each with its elements' rows at its own depth: the grid
+	// row stands where they would (DT-1).
+	void shapeGrids(const telemetry::runtime::RuntimeSchema& schema, TypeId element, Row* parent, std::uint32_t first,
+	                std::uint32_t count, const QHash<QString, QString>& shown, std::size_t& budget, int depth)
+	{
+		for (std::uint32_t at = first; at < first + count && budget > 0; at += gridSpan) {
+			--budget;
+			const auto span = (std::min)(gridSpan, first + count - at);
+			auto grid = std::make_unique<Row>();
+			grid->typeId = parent->typeId;
+			grid->aggregate = true;
+			grid->valueRange = true;
+			grid->grid = true;
+			grid->type = QStringLiteral("array");
+			grid->rangeFirst = at;
+			grid->rangeCount = span;
+			grid->elements = span;
+			grid->name = gridName(at, span);
+			grid->valuePath = parent->valuePath;
+			grid->detail = grid->name;
+			auto* held = tree.append(std::move(grid), parent);
+			if (!held)
+				return;
+			for (std::uint32_t k = 0; k < span; ++k) {
+				auto steps = parent->valuePath;
+				steps.append(QVariant::fromValue(at + k));
+				shapeRows(schema, element, QStringLiteral("[%1]").arg(at + k), std::move(steps), held, shown, budget,
+				          depth);
+			}
+			held->totalChildren = std::uint32_t(held->children.size());
+		}
 	}
 
 	static QString pathKey(const QVariantList& path)
@@ -1969,7 +2071,16 @@ struct ValueModel::Impl {
 		    (info.value.kind != Kind::Struct && info.value.kind != Kind::Array))
 			return 0;
 		const std::uint32_t count = info.value.kind == Kind::Array ? 1 : info.value.children;
-		int deepest = info.value.kind == Kind::Array && info.value.children > 128 ? 1 : 0;
+		int deepest = 0;
+		if (info.value.kind == Kind::Array) {
+			// Scalars' grid rows stand where their elements would (DT-1).
+			bool scalars = false;
+			if (const auto first = inspector.child(handle, 0)) {
+				const auto element = inspector.info(first.value);
+				scalars = element && (element.value.kind == Kind::Scalar || element.value.kind == Kind::Enum);
+			}
+			deepest = info.value.children > (scalars ? gridRangeSpan : rangeSpan) ? 1 : 0;
+		}
 		for (std::uint32_t at = 0; at < count; ++at) {
 			const auto child = inspector.child(handle, at);
 			if (child)
@@ -2030,10 +2141,11 @@ struct ValueModel::Impl {
 		if (kind.isEmpty() || kind == QStringLiteral("arrayOfAggregates"))
 			return parts;
 		if (shape) {
-			// A long array's elements lie under its first range.
+			// A long array's elements lie under its first range, and an array of
+			// scalars' under its first grid row (DT-1).
 			const auto* held = &row;
-			if (!row.children.empty() && row.children.front()->valueRange)
-				held = row.children.front().get();
+			while (!held->children.empty() && held->children.front()->valueRange)
+				held = held->children.front().get();
 			for (const auto& child : held->children) {
 				if (parts.size() == 8)
 					break;
@@ -2149,6 +2261,7 @@ void ValueModel::setPresentation(const PresentationOverlay& overlay, const QStri
 		if (!alive)
 			return;
 	}
+	announceGrids();
 }
 
 void ValueModel::setLimits(std::function<telemetry::runtime::RuntimeSchema()> schema, const QString& endpoint,
@@ -2172,6 +2285,8 @@ void ValueModel::setLimits(std::function<telemetry::runtime::RuntimeSchema()> sc
 			Q_EMIT dataChanged(index, index, {ValueRole, UnitRole, LimitsHintRole, DefaultWordsRole, BeyondRole,
 			                                 BeyondWordsRole});
 	}
+	if (alive)
+		announceGrids();
 }
 
 QString ValueModel::limitsRefusal(const QModelIndex& index, const QString& text) const
@@ -2206,6 +2321,8 @@ void ValueModel::setSchemaMetadata(const telemetry::runtime::RuntimeSchema& sche
 			Q_EMIT dataChanged(index, index, {TypeRole, TypeTextRole, EditorKindRole,
 			                                 EditorChoicesRole, EditorChoicesTruncatedRole});
 	}
+	if (alive)
+		announceGrids();
 }
 
 void ValueModel::resetSnapshot(const Inspector& inspector)
@@ -2366,9 +2483,11 @@ bool ValueModel::refreshSnapshot(const WorkbenchView& view)
 	}
 	// Every loaded branch's rows, announced for roles (all of them when empty).
 	const auto announce = [this](const QList<int>& roles) {
+		// A grid row's cells are its elements' (DT-1): told with them.
+		const auto told = roles.isEmpty() || roles.contains(GridCellsRole) ? roles : roles + QList<int>{GridCellsRole};
 		const auto range = [&](const QModelIndex& parent, const std::vector<std::unique_ptr<Row>>& rows) {
 			if (!rows.empty())
-				Q_EMIT dataChanged(index(0, 0, parent), index(static_cast<int>(rows.size()) - 1, 0, parent), roles);
+				Q_EMIT dataChanged(index(0, 0, parent), index(static_cast<int>(rows.size()) - 1, 0, parent), told);
 		};
 		range({}, impl_->tree.roots);
 		for (const auto* row : std::as_const(impl_->tree.rows))
@@ -2490,6 +2609,9 @@ QVariant ValueModel::data(const QModelIndex& index, int role) const
 			return impl_->updated(*row);
 		case TypeRole:
 		case TypeTextRole:
+			// A grid row's type is its elements' (DT-1).
+			if (row->grid && !row->children.empty())
+				return data(createIndex(0, 0, row->children.front()->token), role);
 			if (row->valueRange)
 				return QString{};
 			if (const auto* type = impl_->metadataCurrent() ? impl_->metadata.type(row->typeId) : nullptr)
@@ -2519,6 +2641,38 @@ QVariant ValueModel::data(const QModelIndex& index, int role) const
 			return impl_->stale;
 		case StaleNoteRole:
 			return impl_->staleNote;
+		case GridRole:
+			return row->grid;
+		case GridParentRole:
+			return row->aggregate && row->scalars && !row->grid && (row->valueRange || row->elements <= gridRangeSpan);
+		case GridCellsRole: {
+			QVariantList cells;
+			if (!row->grid)
+				return cells;
+			cells.reserve(static_cast<qsizetype>(row->children.size()));
+			for (const auto& child : row->children) {
+				const auto at = createIndex(child->row, 0, child->token);
+				cells.append(QVariantMap{{QStringLiteral("name"), child->name},
+				                         {QStringLiteral("value"), data(at, ValueRole)},
+				                         {QStringLiteral("editorText"), data(at, EditorTextRole)},
+				                         {QStringLiteral("canonicalText"), data(at, CanonicalTextRole)},
+				                         {QStringLiteral("editable"), data(at, EditableRole)},
+				                         {QStringLiteral("unsent"), data(at, UnsentRole)},
+				                         {QStringLiteral("updated"), data(at, UpdatedRole)},
+				                         {QStringLiteral("beyond"), data(at, BeyondRole)},
+				                         {QStringLiteral("beyondWords"), data(at, BeyondWordsRole)},
+				                         {QStringLiteral("unit"), data(at, UnitRole)},
+				                         {QStringLiteral("limitsHint"), data(at, LimitsHintRole)},
+				                         {QStringLiteral("defaultText"), data(at, DefaultTextRole)},
+				                         {QStringLiteral("editorKind"), data(at, EditorKindRole)},
+				                         {QStringLiteral("editorChoices"), data(at, EditorChoicesRole)},
+				                         {QStringLiteral("typeText"), data(at, TypeTextRole)},
+				                         {QStringLiteral("takes"), data(at, TakesRole)},
+				                         {QStringLiteral("note"), data(at, NoteRole)},
+				                         {QStringLiteral("path"), data(at, PathRole)}});
+			}
+			return cells;
+		}
 		case KindRole:
 			// The kind's glyph (the Device tree design): a struct, an array (a
 			// range of one too), or a value.
@@ -2594,7 +2748,27 @@ QHash<int, QByteArray> ValueModel::roleNames() const
 	        {DefaultWordsRole, "defaultWords"},
 	        {BeyondRole, "beyond"},
 	        {BeyondWordsRole, "beyondWords"},
-	        {DefaultTextRole, "defaultText"}};
+	        {DefaultTextRole, "defaultText"},
+	        {GridRole, "grid"},
+	        {GridCellsRole, "gridCells"},
+	        {GridParentRole, "gridParent"}};
+}
+
+void ValueModel::announceGrids()
+{
+	if (changing())
+		return;
+	QVector<QModelIndex> grids;
+	for (const auto* row : std::as_const(impl_->tree.rows))
+		if (row->grid)
+			grids.append(createIndex(row->row, 0, row->token));
+	const QPointer<ValueModel> alive(this);
+	for (const auto& index : grids) {
+		if (!alive)
+			return;
+		if (impl_->tree.at(this, index))
+			Q_EMIT dataChanged(index, index, {GridCellsRole});
+	}
 }
 
 QHash<QString, QString> ValueModel::unsentTexts() const
@@ -2624,6 +2798,8 @@ void ValueModel::setNotes(const QHash<QString, QString>& notes)
 		if (impl_->tree.at(this, index))
 			Q_EMIT dataChanged(index, index, {NoteRole});
 	}
+	if (alive)
+		announceGrids();
 }
 
 void ValueModel::clearNote(const QModelIndex& index)
@@ -2632,6 +2808,10 @@ void ValueModel::clearNote(const QModelIndex& index)
 	if (!row || !impl_->notes.remove(Impl::pathKey(row->valuePath)) || changing())
 		return;
 	Q_EMIT dataChanged(index, index, {NoteRole});
+	if (row->parent && row->parent->grid) {
+		const auto grid = createIndex(row->parent->row, 0, row->parent->token);
+		Q_EMIT dataChanged(grid, grid, {GridCellsRole});
+	}
 }
 
 bool ValueModel::hasNotes() const noexcept
@@ -2667,6 +2847,8 @@ void ValueModel::setBaseline(const QHash<QString, QString>& sent)
 		if (impl_->tree.at(this, index))
 			Q_EMIT dataChanged(index, index, {UnsentRole, UnsentCountRole, SummaryPartsRole});
 	}
+	if (alive)
+		announceGrids();
 }
 
 void ValueModel::clearBaseline()
@@ -2733,9 +2915,11 @@ int ValueModel::unsentCount() const
 {
 	if (!impl_->current())
 		return 0;
+	// Values, never the branches that hold them: one edit of an array's
+	// element is one change, not one for each row above it.
 	int count = 0;
 	for (const auto* row : std::as_const(impl_->tree.rows))
-		count += impl_->unsent(*row) ? 1 : 0;
+		count += impl_->unsentLeaf(*row) ? 1 : 0;
 	return count;
 }
 
@@ -2758,6 +2942,8 @@ void ValueModel::setStale(bool stale, const QString& note)
 		if (impl_->tree.at(this, index))
 			Q_EMIT dataChanged(index, index, {StaleRole, StaleNoteRole});
 	}
+	if (alive)
+		announceGrids();
 }
 
 bool ValueModel::stale() const noexcept
@@ -2813,28 +2999,37 @@ QModelIndex ValueModel::indexOfPath(const QString& path)
 		const auto found = steps.next();
 		const auto name = found.captured(found.capturedLength(1) > 0 ? 1 : 2);
 		Row* match = nullptr;
-		// An element of a long array lies under its range.
-		if (row->aggregate && !row->valueRange && row->type == QStringLiteral("array") && row->elements > 128 &&
-		    !name.contains(QChar(0x2026))) {
+		// An element lies under its ranges and its grid row (DT-1): each
+		// range, or grid row, that holds its index, fetched on the way.
+		const auto holdsRanges = [](const Row& at) {
+			return at.aggregate && at.type == QStringLiteral("array") && !at.grid &&
+			       (at.valueRange ? at.scalars : (at.scalars || at.elements > rangeSpan));
+		};
+		if (name.startsWith(QLatin1Char('[')) && !name.contains(QChar(0x2026)) && holdsRanges(*row)) {
 			bool whole = false;
 			const auto index = name.mid(1, name.size() - 2).toUInt(&whole);
-			if (!whole || index >= row->elements)
+			const auto base = row->valueRange ? row->rangeFirst : 0u;
+			if (!whole || index < base || index >= base + row->elements)
 				return {};
-			const auto first = index / 128 * 128;
-			const auto rangeName = QStringLiteral("[%1…%2]").arg(first).arg((std::min)(first + 127, row->elements - 1));
-			for (;;) {
-				for (const auto& child : row->children)
-					if (child->name == rangeName)
-						row = child.get();
-				if (row->valueRange)
-					break;
-				const auto here = createIndex(row->row, 0, row->token);
-				const auto before = row->children.size();
-				if (!canFetchMore(here))
-					return {};
-				fetchMore(here);
-				if (row->children.size() == before)
-					return {};
+			while (holdsRanges(*row)) {
+				Row* holder = nullptr;
+				for (;;) {
+					for (const auto& child : row->children)
+						if (child->valueRange && index >= child->rangeFirst && index < child->rangeFirst + child->rangeCount) {
+							holder = child.get();
+							break;
+						}
+					if (holder)
+						break;
+					const auto here = createIndex(row->row, 0, row->token);
+					const auto before = row->children.size();
+					if (!canFetchMore(here))
+						return {};
+					fetchMore(here);
+					if (row->children.size() == before)
+						return {};
+				}
+				row = holder;
 			}
 		}
 		for (;;) {
@@ -2860,6 +3055,12 @@ QModelIndex ValueModel::indexOfPath(const QString& path)
 	return createIndex(row->row, 0, row->token);
 }
 
+bool ValueModel::isGrid(const QModelIndex& index) const
+{
+	const auto* row = impl_->tree.at(this, index);
+	return row && row->grid;
+}
+
 void ValueModel::setEditOffer(bool offered)
 {
 	if (impl_->offer == offered)
@@ -2879,6 +3080,8 @@ void ValueModel::setEditOffer(bool offered)
 		if (impl_->tree.at(this, index))
 			Q_EMIT dataChanged(index, index, {EditableRole});
 	}
+	if (alive)
+		announceGrids();
 }
 
 bool ValueModel::editOffer() const noexcept
@@ -2915,7 +3118,8 @@ void ValueModel::updateScalar(const QModelIndex& index)
 	const QPointer<ValueModel> alive(this);
 	for (const auto* up = row->parent; up && alive; up = up->parent) {
 		const auto ancestor = createIndex(up->row, 0, up->token);
-		Q_EMIT dataChanged(ancestor, ancestor, {UnsentRole, UnsentCountRole, SummaryPartsRole});
+		Q_EMIT dataChanged(ancestor, ancestor, up->grid ? QList<int>{UnsentRole, UnsentCountRole, SummaryPartsRole, GridCellsRole}
+		                                                : QList<int>{UnsentRole, UnsentCountRole, SummaryPartsRole});
 	}
 }
 
@@ -2937,6 +3141,58 @@ void ValueModel::fetchMore(const QModelIndex& parent)
 	const auto last = std::min<std::size_t>(row->totalChildren, first + fetchBatch);
 	std::vector<std::unique_ptr<Row>> pending;
 	pending.reserve(last - first);
+	// An array of scalars (DT-1): ranges of 1024 when it is longer, grid rows
+	// of eight elements with their elements' rows otherwise and in each range.
+	if (row->aggregate && row->scalars && !row->grid && row->type == QStringLiteral("array")) {
+		const bool ranges = !row->valueRange && row->elements > gridRangeSpan;
+		const auto base = row->valueRange ? row->rangeFirst : 0u;
+		for (auto at = first; at < last; ++at) {
+			auto made = std::make_unique<Row>();
+			made->handle = row->handle;
+			made->typeId = row->typeId;
+			made->aggregate = true;
+			made->valueRange = true;
+			made->type = QStringLiteral("array");
+			made->valuePath = row->valuePath;
+			if (ranges) {
+				made->scalars = true;
+				made->rangeFirst = static_cast<std::uint32_t>(at * gridRangeSpan);
+				made->rangeCount = (std::min)(gridRangeSpan, row->elements - made->rangeFirst);
+				made->elements = made->rangeCount;
+				made->totalChildren = childRows(made->rangeCount, true, true, false);
+				made->name = QStringLiteral("[%1…%2]").arg(made->rangeFirst).arg(made->rangeFirst + made->rangeCount - 1);
+			} else {
+				made->grid = true;
+				made->rangeFirst = base + static_cast<std::uint32_t>(at * gridSpan);
+				made->rangeCount = (std::min)(gridSpan, base + row->elements - made->rangeFirst);
+				made->elements = made->totalChildren = made->rangeCount;
+				made->name = gridName(made->rangeFirst, made->rangeCount);
+			}
+			made->detail = made->name;
+			pending.push_back(std::move(made));
+		}
+		if (pending.empty() || impl_->tree.nextToken == 0)
+			return;
+		beginInsertRows(parent, static_cast<int>(first), static_cast<int>(last - 1));
+		for (auto& child : pending) {
+			auto* held = impl_->tree.append(std::move(child), row);
+			// A grid row comes with its elements' rows: its cells are theirs.
+			for (std::uint32_t k = 0; held && held->grid && k < held->rangeCount; ++k) {
+				const auto handle = impl_->inspector.child(held->handle, held->rangeFirst + k);
+				if (!handle)
+					break;
+				auto element = valueRow(impl_->inspector, handle.value);
+				if (!element)
+					break;
+				element->valuePath = held->valuePath;
+				element->valuePath.append(QVariant::fromValue(held->rangeFirst + k));
+				impl_->tree.append(std::move(element), held);
+			}
+		}
+		endInsertRows();
+		Q_EMIT dataChanged(parent, parent, {LoadedCountRole});
+		return;
+	}
 	// A long array's children are its ranges; nothing is read from the
 	// device's values until a range is opened.
 	if (row->aggregate && !row->valueRange && row->type == QStringLiteral("array") && row->elements > 128) {

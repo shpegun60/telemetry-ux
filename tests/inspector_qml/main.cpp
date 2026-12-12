@@ -79,6 +79,13 @@ QModelIndex named(ui::ValueModel& model, const QModelIndex& parent, const QStrin
 		if (model.data(index, ui::ValueModel::NameRole).toString() == name)
 			return index;
 	}
+	// An element of an array of scalars lies under its grid row (DT-1).
+	for (int row = 0; row < model.rowCount(parent); ++row) {
+		const auto index = model.index(row, 0, parent);
+		if (model.data(index, ui::ValueModel::GridRole).toBool())
+			if (const auto found = named(model, index, name); found.isValid())
+				return found;
+	}
 	return {};
 }
 
@@ -218,7 +225,11 @@ void modelChecks()
 	CHECK(matrix.isValid());
 	const auto row = named(values, matrix, QStringLiteral("[1]"));
 	CHECK(row.isValid());
-	const auto cell = named(values, row, QStringLiteral("[2]"));
+	// An array of scalars shows its elements eight to a grid row (DT-1):
+	// the element lies under the grid row of its range.
+	const auto grid = named(values, row, QStringLiteral("[0…2]"));
+	CHECK(grid.isValid() && values.data(grid, ui::ValueModel::GridRole).toBool());
+	const auto cell = named(values, grid, QStringLiteral("[2]"));
 	CHECK(cell.isValid() && value(values, cell) == QStringLiteral("-6"));
 	const auto voltages = named(values, root, QStringLiteral("Voltages"));
 	const auto firstVoltage = named(values, voltages, QStringLiteral("[0]"));
@@ -233,22 +244,27 @@ void modelChecks()
 	fixture->read(131072);
 	values.resetSnapshot(fixture->inspector);
 	const auto array = values.index(0, 0);
-	// A long array shows ranges of 128, each fetched when opened.
-	CHECK(values.data(array, ui::ValueModel::ChildCountRole).toUInt() == 128);
+	// A long array of scalars shows ranges of 1024, each fetched when
+	// opened, each of grid rows of eight that come with their elements (DT-1).
+	CHECK(values.data(array, ui::ValueModel::ChildCountRole).toUInt() == 16);
 	CHECK(values.data(array, ui::ValueModel::ItemCountRole).toUInt() == 16384);
 	CHECK(values.data(array, ui::ValueModel::LoadedCountRole).toInt() == 0);
 	CHECK(values.rowCount(array) == 0 && values.canFetchMore(array));
 	const int previousInsertions = inserted.count();
 	values.fetchMore(array);
-	CHECK(values.rowCount(array) == 128 && inserted.count() == previousInsertions + 1);
-	CHECK(values.data(array, ui::ValueModel::LoadedCountRole).toInt() == 128);
-	CHECK(inserted.last().at(1).toInt() == 0 && inserted.last().at(2).toInt() == 127);
+	CHECK(values.rowCount(array) == 16 && inserted.count() == previousInsertions + 1);
+	CHECK(values.data(array, ui::ValueModel::LoadedCountRole).toInt() == 16);
+	CHECK(inserted.last().at(1).toInt() == 0 && inserted.last().at(2).toInt() == 15);
 	CHECK(!values.canFetchMore(array));
-	const auto lastRange = values.index(127, 0, array);
+	const auto lastRange = values.index(15, 0, array);
+	CHECK(values.data(lastRange, ui::ValueModel::NameRole).toString() == QStringLiteral("[15360…16383]"));
 	CHECK(values.rowCount(lastRange) == 0 && values.canFetchMore(lastRange));
 	values.fetchMore(lastRange);
 	CHECK(values.rowCount(lastRange) == 128);
-	CHECK(value(values, values.index(127, 0, lastRange)) == QStringLiteral("16383"));
+	const auto lastGrid = values.index(127, 0, lastRange);
+	CHECK(values.data(lastGrid, ui::ValueModel::GridRole).toBool() && values.rowCount(lastGrid) == 8 &&
+	      !values.canFetchMore(lastGrid));
+	CHECK(value(values, values.index(7, 0, lastGrid)) == QStringLiteral("16383"));
 	CHECK(fixture->workspace.reset() == rt::Status::Ok);
 	CHECK(!values.data(array).isValid() && !values.canFetchMore(array));
 	CHECK(endpoints.endpoint(endpoint(endpoints, 1, 0)).isEmpty());
@@ -385,15 +401,19 @@ void controllerChecks()
 	const auto sampleRoot = values->index(0, 0);
 	CHECK(values->canFetchMore(sampleRoot));
 	values->fetchMore(sampleRoot);
-	CHECK(insertReentries == 1 && values->rowCount(sampleRoot) == 128);
+	// 16384 scalars: ranges of 1024 (DT-1).
+	CHECK(insertReentries == 1 && values->rowCount(sampleRoot) == 16);
 	CHECK(dataReentries == 1 &&
-	      values->data(sampleRoot, ui::ValueModel::LoadedCountRole).toInt() == 128);
+	      values->data(sampleRoot, ui::ValueModel::LoadedCountRole).toInt() == 16);
 	QObject::disconnect(insertGuard);
 	QObject::disconnect(dataGuard);
-	// A long array's rows are ranges of 128; the first holds 0 ... 127.
+	// A long array of scalars' rows are ranges of 1024 of grid rows of eight
+	// (DT-1); the first range's 16th grid row holds 120 ... 127.
 	const auto firstRange = values->index(0, 0, sampleRoot);
 	values->fetchMore(firstRange);
-	CHECK(value(*values, values->index(127, 0, firstRange)) == QStringLiteral("127"));
+	const auto grid = values->index(15, 0, firstRange);
+	CHECK(values->data(grid, ui::ValueModel::GridRole).toBool());
+	CHECK(value(*values, values->index(7, 0, grid)) == QStringLiteral("127"));
 	CHECK(controller.selectEndpoint(endpoint(*endpoints, 1, 65536)));
 
 	controller.setReplyDelay(100);
