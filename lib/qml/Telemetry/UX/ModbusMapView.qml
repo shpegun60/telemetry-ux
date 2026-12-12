@@ -4,7 +4,9 @@
 // Copy for the whole table. A map made for another descriptor than the
 // connected device's says so in the warning colour; one whose descriptor is
 // not at hand shows its entries by their endpoint's ID and part. A Command's
-// or a Service's parts (MB-1d) are rows of their own. MIT.
+// or a Service's parts (MB-1d) are rows of their own. The user moves, sizes
+// and hides the columns from the header (CO-1); Copy keeps the map's own
+// order. MIT.
 //
 // FileViewer loads it with `decoded`, a ModbusMapContent.
 import QtQuick
@@ -26,18 +28,58 @@ FocusScope {
         "Served": 8, "Scale": 7, "Registers": 9, "Access": 14, "Unit": 6, "Range": 20, "Default": 12,
         "Origin": 10, "Note": 30, "Endpoint ID": 11, "Part": 22, "Byte": 6
     })
+    // ---- CO-1: columns the user arranges (the client's doc/COLUMNS_IN_EVERY_VIEW.md) ----
+    // The map's columns by their titles; any may be hidden but the first.
+    ColumnArrangement {
+        id: columnLayout
+        objectName: "modbusMapColumnLayout"
+        key: "viewer.modbus"
+        columns: view.decoded.columns.map(function(title, i) {
+            return {id: title, title: title, kind: "text", optional: i > 0}
+        })
+    }
+    // The map's columns shown, in the user's order: indexes into its columns
+    // and into every row.
+    readonly property var shownColumns: {
+        void columnLayout.revision
+        const columns = view.decoded.columns
+        const out = []
+        for (const id of columnLayout.order) {
+            const at = columns.indexOf(id)
+            if (at >= 0 && columnLayout.shownWhen(id, true))
+                out.push(at)
+        }
+        return out.length > 0 ? out : columns.map(function(title, i) { return i })
+    }
+    // Each of the map's columns: the user's width, else its characters.
     readonly property var widths: {
+        void columnLayout.revision
         const out = []
         const columns = view.decoded.columns
-        for (let i = 0; i < columns.length; ++i)
-            out.push(Math.ceil((view.characters[columns[i]] || 12) * metrics.averageCharacterWidth) + Type.groupSpacing)
+        for (let i = 0; i < columns.length; ++i) {
+            const ems = columnLayout.widthEms(columns[i])
+            out.push(ems > 0 ? Math.max(Type.groupSpacing * 2, Math.round(ems * Type.bodyPixels))
+                             : Math.ceil((view.characters[columns[i]] || 12) * metrics.averageCharacterWidth) + Type.groupSpacing)
+        }
         return out
     }
-    readonly property real rowWidth: widths.reduce(function(sum, width) { return sum + width }, 0)
+    readonly property real rowWidth: shownColumns.reduce(function(sum, column) { return sum + view.widths[column] }, 0)
+    // The header's columns, left to right, from the row's left edge.
+    readonly property var columnCells: {
+        const out = []
+        let x = 0
+        for (const column of shownColumns) {
+            const title = view.decoded.columns[column]
+            out.push({id: title, x: x, width: widths[column], title: title, movable: true, resizable: true})
+            x += widths[column]
+        }
+        return out
+    }
 
     FontMetrics { id: metrics; font.family: Type.fixedFamily; font.pointSize: Type.caption }
 
     ColumnLayout {
+        id: content
         anchors.fill: parent
         anchors.leftMargin: Type.padding
         anchors.rightMargin: Type.padding
@@ -119,15 +161,15 @@ FocusScope {
                     id: headerRow
                     y: Type.tight
                     Repeater {
-                        model: view.decoded.columns
+                        model: view.shownColumns
                         delegate: Label {
-                            required property string modelData
-                            required property int index
-                            width: view.widths[index] || 0
+                            required property int modelData
+                            objectName: "modbusMapTitle_" + view.decoded.columns[modelData]
+                            width: view.widths[modelData] || 0
                             elide: Text.ElideRight
                             font.pointSize: Type.caption
                             color: Theme.textSecondary
-                            text: modelData
+                            text: view.decoded.columns[modelData]
                         }
                     }
                 }
@@ -148,23 +190,47 @@ FocusScope {
                     id: cells
                     y: Type.tight / 2
                     Repeater {
-                        model: line.modelData
+                        model: view.shownColumns
                         delegate: Label {
-                            required property string modelData
-                            required property int index
-                            width: view.widths[index] || 0
+                            required property int modelData
+                            objectName: "modbusMapCell_" + view.decoded.columns[modelData]
+                            width: view.widths[modelData] || 0
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
                             font.family: Type.fixedFamily
                             font.pointSize: Type.caption
                             color: Theme.textPrimary
-                            text: modelData
+                            text: line.modelData[modelData] || ""
                             Accessible.ignored: true
                         }
                     }
                 }
                 TapHandler { onTapped: { table.currentIndex = line.index; table.forceActiveFocus() } }
             }
+        }
+    }
+
+    // Over the map's header strip, beside the list rather than in it - the
+    // list's own flick would take the drags: drag a gap to size a column, a
+    // title to move it, right-click for the columns and Reset; one Tab stop.
+    // As tall as the list, so the resize guide shows over the rows; clipped to
+    // it, so the columns scrolled away take no clicks.
+    Item {
+        x: content.x + table.x
+        y: content.y + table.y
+        width: table.width
+        height: table.height
+        clip: true
+        ColumnHeader {
+            objectName: "modbusMapColumnHeader"
+            x: (table.headerItem ? table.headerItem.x : 0) - table.contentX
+            width: Math.max(table.width, view.rowWidth)
+            height: table.headerItem ? table.headerItem.height : 0
+            layout: columnLayout
+            cells: view.columnCells
+            gap: 0
+            guideHeight: table.height
+            onLeave: table.forceActiveFocus()
         }
     }
 }
