@@ -3419,6 +3419,10 @@ Pane {
                                      preview: !error && result && result.preview ? result.preview : "" }
                         }
                         commitText: function(text) { panel.writeRow(watchRow, text) }
+                        stepText: function(text, direction) {
+                            return typeof panel.provider.watchEditStep === "function"
+                                ? panel.provider.watchEditStep(watchRow.sourceRow, text, direction) : ""
+                        }
                         onTextHeld: function(text, reason) { panel.holdRowText(watchRow, text, reason) }
                         onOpenChanged: watchRow.cellOpen = open
                         onTabbed: function(forward) { panel.openNextWritable(watchRow.index, forward) }

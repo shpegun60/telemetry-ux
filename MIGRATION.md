@@ -2872,3 +2872,22 @@ service status), `tests/qt_connection` (a refused Watchlist row).
   Admission takes the session from the capability either way, as before.
   Boards on the older profile connect unchanged; one on `DeviceServer` (the
   NUCLEO demo from SDK #90) cannot be read through the old `connectTo()`.
+
+## A step in the device's limits (VL-2, December 2026)
+
+- Needs SDK 13cb413 or later (`RuntimeSchema::limits(path).step`, the
+  descriptor's advisory Step attribute).
+- `value_limits::Facts` carries `hasStep` and `step` (bits in the value's
+  type) with `stepText()`; `hint()` says it after the range and before the
+  default ("Range 0 to 10 V/V · step 0.5 · default 1", "Step 0.1 °C" without a
+  range) and `headerSegments()` adds "step 0.5". `value_limits::stepped(facts,
+  text, code, direction)` moves a typed text by one step in the value's own
+  type, held to the range; empty without a step.
+- `ValueModel::limitsStepped(index, text, direction)` and
+  `DynamicConfiguratorProvider::watchEditStep(row, text, direction)` (the
+  Watchlist's row, in its own format) give it to QML.
+- `ValueCell`: `stepText`, a function(text, direction) the owner sets; with
+  it, Up, Down and the wheel over the open editor step the text, write
+  nothing until the text is kept, and leave the keys and the wheel alone on a
+  value without a step. `steps` says whether the open value has one.
+  `EndpointPanel` (Details, the Batch) and `WatchlistPanel` set it.

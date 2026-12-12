@@ -1838,6 +1838,11 @@ Pane {
                                     return values && typeof values.limitsRefusal === "function"
                                         ? values.limitsRefusal(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), text) : ""
                                 }
+                                stepText: function(text, direction) {
+                                    const values = panel.provider.values
+                                    return values && typeof values.limitsStepped === "function"
+                                        ? values.limitsStepped(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), text, direction) : ""
+                                }
                                 loadMore: function() {
                                     panel.provider.values.fetchMore(valueTree.modelIndex(Qt.point(0, valueDelegate.row)))
                                 }

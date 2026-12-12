@@ -29,6 +29,10 @@ ApplicationWindow {
         function watchEditPreview(row, text) {
             return /^-?\d*$/.test(text) ? { preview: "" } : { error: "Enter a whole number." }
         }
+        // A step of 5 on row 2, as its device would declare it (VL-2); none elsewhere.
+        function watchEditStep(row, text, direction) {
+            return row === 2 && /^-?\d+$/.test(text) ? String(Number(text) + 5 * direction) : ""
+        }
         function refreshWatch() {}
         function startWatch() {}
         function stopWatch() {}

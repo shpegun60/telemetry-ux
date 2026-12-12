@@ -1,5 +1,6 @@
 // VL-1, UX-1: the device's range, unit and default in words, over a real
-// descriptor the SDK's producer writes from a Model that declares them. Every
+// descriptor the SDK's producer writes from a Model that declares them; VL-2
+// its step, in the words and in the editors' step up and down. Every
 // sentence the panels will show is held here: the hint while typing, Details'
 // header, a refusal before sending, a reported value outside the range, and
 // the comparison in each value's own type (u64 and s64 never through a
@@ -59,6 +60,17 @@ struct Request {
 	Mode mode = Mode::Fault;
 	std::uint8_t spare = 0;
 };
+// Members with a step (VL-2): with a range, without one, with a unit.
+struct Stepped {
+	std::uint32_t rateHz = 1000;
+	std::array<float, 2> gains{1.0f, 1.0f};
+	std::int16_t trim = 0;
+	std::uint8_t level = 250;
+	double setpoint = 0.2;
+};
+inline Stepped stepped{};
+inline float fine = 1.0f;
+inline std::int32_t count = 0;
 inline unsigned started = 0;
 inline ts::CommandResult start(const Request&) noexcept
 {
@@ -82,6 +94,14 @@ struct telemetry::reflection::TypeReflection<bench::Request> {
 	                                                       telemetry::defaults("delayMs", "gain", "armed", "mode"));
 };
 template<>
+struct telemetry::reflection::TypeReflection<bench::Stepped> {
+	static constexpr auto limits = telemetry::memberLimits(
+	    telemetry::range("rateHz", 100, 10000u), telemetry::unit("rateHz", "Hz"), telemetry::step("rateHz", 100u),
+	    telemetry::range("gains", 0, 10), telemetry::unit("gains", "V/V"), telemetry::step("gains", 0.5),
+	    telemetry::range("trim", -100, 100), telemetry::step("trim", 7), telemetry::step("level", 10u),
+	    telemetry::unit("setpoint", "°C"), telemetry::step("setpoint", 0.1), telemetry::defaults());
+};
+template<>
 struct telemetry::reflection::TypeReflection<bench::Inner> {
 	static constexpr auto limits =
 	    telemetry::memberLimits(telemetry::range("trim", -100, 100), telemetry::defaults("trim"));
@@ -95,7 +115,8 @@ inline constexpr ts::Model model{ts::group(
     ts::field("Mode", mode).defaultValue(Mode::Run), ts::field("Enabled", enabled).defaultValue(true),
     ts::field("Big", big).range(1u, std::numeric_limits<std::uint64_t>::max()).unit("counts"),
     ts::field("Tiny", std::cref(tiny)).unit("dB"), ts::field("Fixed", fixed).range(5u, 5u),
-    ts::command<&start>("Start"))};
+    ts::field("Stepped", stepped), ts::field("Fine", fine).range(0, 10).unit("V/V").step(0.25).defaultValue(1),
+    ts::field("Count", count).step(5), ts::command<&start>("Start"))};
 inline constexpr ts::descriptor::Descriptor descriptor{model};
 inline constexpr auto bytes = ts::descriptor::packDescriptor<descriptor>();
 } // namespace bench
@@ -301,6 +322,63 @@ int main(int argc, char** argv)
 		SAME(member("mode"), "Fault (2)");
 		SAME(member("spare"), "0");
 	}
+
+	// VL-2: the step said after the range, before the default, the unit once.
+	const auto steppedRate = vl::facts(schema, "bench/Stepped.rateHz");
+	CHECK(steppedRate.hasStep && !steppedRate.empty());
+	SAME(steppedRate.stepText(), "100");
+	SAME(vl::hint(steppedRate), "Range 100 to 10000 Hz · step 100 · default 1000");
+	SAME(vl::headerSegments(steppedRate).join(QStringLiteral(" · ")), "range 100 to 10000 Hz · step 100 · default 1000");
+	const auto steppedGain = vl::facts(schema, "bench/Stepped.gains[1]");
+	SAME(vl::hint(steppedGain), "Range 0 to 10 V/V · step 0.5 · default 1");
+	const auto steppedLevel = vl::facts(schema, "bench/Stepped.level");
+	SAME(vl::hint(steppedLevel), "Step 10 · default 250");
+	const auto steppedSetpoint = vl::facts(schema, "bench/Stepped.setpoint");
+	SAME(vl::hint(steppedSetpoint), "Step 0.1 °C · default 0.2");
+	SAME(vl::headerSegments(steppedSetpoint).join(QStringLiteral(" · ")), "unit °C · step 0.1 · default 0.2 °C");
+	const auto fineGain = vl::facts(schema, "bench/Fine");
+	SAME(vl::hint(fineGain), "Range 0 to 10 V/V · step 0.25 · default 1");
+	const auto stepCount = vl::facts(schema, "bench/Count");
+	SAME(vl::hint(stepCount), "Step 5");
+	CHECK(!rate.hasStep);
+	SAME(rate.stepText(), "");
+
+	// The editors' step up and down, in each value's own type.
+	SAME(vl::stepped(steppedRate, QStringLiteral("1000"), ScalarCode::U32, 1), "1100");
+	SAME(vl::stepped(steppedRate, QStringLiteral("1000"), ScalarCode::U32, -1), "900");
+	SAME(vl::stepped(steppedRate, QStringLiteral("0x3E8"), ScalarCode::U32, 1), "1100");
+	// A step that would leave the range stops at its bound; one from outside
+	// it that ends inside is taken as it is - the step is no grid - and none
+	// ever moves against its key: down from below the range, or up from above
+	// it, changes nothing; up from far below lands on the low bound.
+	SAME(vl::stepped(steppedRate, QStringLiteral("9950"), ScalarCode::U32, 1), "10000");
+	SAME(vl::stepped(steppedRate, QStringLiteral("150"), ScalarCode::U32, -1), "100");
+	SAME(vl::stepped(steppedRate, QStringLiteral("50"), ScalarCode::U32, 1), "150");
+	SAME(vl::stepped(steppedRate, QStringLiteral("50"), ScalarCode::U32, -1), "50");
+	SAME(vl::stepped(steppedRate, QStringLiteral("20000"), ScalarCode::U32, 1), "20000");
+	SAME(vl::stepped(steppedRate, QStringLiteral("20000"), ScalarCode::U32, -1), "10000");
+	SAME(vl::stepped(steppedRate, QStringLiteral("1234"), ScalarCode::U32, 1), "1334");
+	// Without a range an integer saturates at its width.
+	SAME(vl::stepped(steppedLevel, QStringLiteral("250"), ScalarCode::U8, 1), "255");
+	SAME(vl::stepped(steppedLevel, QStringLiteral("5"), ScalarCode::U8, -1), "0");
+	const auto steppedTrim = vl::facts(schema, "bench/Stepped.trim");
+	SAME(vl::stepped(steppedTrim, QStringLiteral("0"), ScalarCode::S16, 1), "7");
+	SAME(vl::stepped(steppedTrim, QStringLiteral("-98"), ScalarCode::S16, -1), "-100");
+	SAME(vl::stepped(steppedTrim, QStringLiteral("-120"), ScalarCode::S16, 1), "-100");
+	SAME(vl::stepped(stepCount, QStringLiteral("2147483645"), ScalarCode::S32, 1), "2147483647");
+	SAME(vl::stepped(stepCount, QStringLiteral("-2147483646"), ScalarCode::S32, -1), "-2147483648");
+	// Floats in the decimals the text and the step show, never 0.30000000000000004.
+	SAME(vl::stepped(steppedGain, QStringLiteral("1"), ScalarCode::F32, 1), "1.5");
+	SAME(vl::stepped(steppedGain, QStringLiteral("9.8"), ScalarCode::F32, 1), "10");
+	SAME(vl::stepped(fineGain, QStringLiteral("0.1"), ScalarCode::F32, 1), "0.35");
+	SAME(vl::stepped(steppedSetpoint, QStringLiteral("0.2"), ScalarCode::F64, 1), "0.3");
+	SAME(vl::stepped(steppedSetpoint, QStringLiteral("0.3"), ScalarCode::F64, -1), "0.2");
+	SAME(vl::stepped(steppedSetpoint, QStringLiteral("1e-3"), ScalarCode::F64, 1), "0.101");
+	// Nothing to step: no step declared, a text that is no number, another type.
+	SAME(vl::stepped(rate, QStringLiteral("1000"), ScalarCode::U32, 1), "");
+	SAME(vl::stepped(stepCount, QStringLiteral("abc"), ScalarCode::S32, 1), "");
+	SAME(vl::stepped(stepCount, QStringLiteral("1"), ScalarCode::U32, 1), "");
+	SAME(vl::stepped(steppedSetpoint, QStringLiteral("inf"), ScalarCode::F64, 1), "");
 
 	std::printf("Value limits checks=%d failures=%d warnings=0\n", checks, failures);
 	return failures == 0 ? 0 : 1;

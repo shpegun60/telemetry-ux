@@ -4,6 +4,7 @@
 #include <QtGui/QColor>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QStandardItemModel>
+#include <QtGui/QWheelEvent>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlProperty>
@@ -254,6 +255,26 @@ int main(int argc, char** argv) {
             CHECK(!row->property("editing").toBool() && writes.count == base + 3 && writes.text == "44");
             row = edit(2);
             QTest::keyClick(window,Qt::Key_A,Qt::ControlModifier); type(window,"45");
+            QTest::keyClick(window,Qt::Key_Escape); settle();
+            CHECK(!row->property("editing").toBool() && writes.count == base + 3);
+            // VL-2: the arrow keys and the wheel step a value its device gives
+            // a step, in the open editor only; nothing is written until the
+            // text is kept, and Escape keeps none of it.
+            row = edit(2);
+            QTest::keyClick(window,Qt::Key_A,Qt::ControlModifier); type(window,"40");
+            QTest::keyClick(window,Qt::Key_Up); settle();
+            CHECK(named(row,"scalarEditor")->property("text").toString() == "45" && writes.count == base + 3);
+            QTest::keyClick(window,Qt::Key_Down); QTest::keyClick(window,Qt::Key_Down); settle();
+            CHECK(named(row,"scalarEditor")->property("text").toString() == "35" && writes.count == base + 3);
+            CHECK(row->property("editing").toBool() && cellOf(row)->property("steps").toBool());
+            {
+                auto* editor = named(row,"scalarEditor");
+                const QPointF at = editor->mapToScene(QPointF(editor->width() / 2, editor->height() / 2));
+                QWheelEvent wheel(at, window->mapToGlobal(at), QPoint(), QPoint(0, 240), Qt::NoButton, Qt::NoModifier,
+                                  Qt::NoScrollPhase, false);
+                QCoreApplication::sendEvent(window, &wheel); settle();
+                CHECK(editor->property("text").toString() == "45" && writes.count == base + 3);
+            }
             QTest::keyClick(window,Qt::Key_Escape); settle();
             CHECK(!row->property("editing").toBool() && writes.count == base + 3);
             // Text that is no value: nothing written, the words under the closed cell.

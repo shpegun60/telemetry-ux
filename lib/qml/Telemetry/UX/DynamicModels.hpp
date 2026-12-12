@@ -515,6 +515,10 @@ public:
 	// 10000 Hz."), or empty when the device takes it, declares no range, or
 	// the text is no number of the type (whose own words say so).
 	Q_INVOKABLE QString limitsRefusal(const QModelIndex& index, const QString& text) const;
+	// The text moved by the step the device declares (VL-2), one step up for
+	// a positive direction and down otherwise, held to its range; empty when
+	// it declares none or the text is no number of the type.
+	Q_INVOKABLE QString limitsStepped(const QModelIndex& index, const QString& text, int direction) const;
 	// What PathRole holds; empty for an invalid or stale index.
 	Q_INVOKABLE QString pathOf(const QModelIndex& index) const;
 	[[nodiscard]] int deepest() const noexcept;
