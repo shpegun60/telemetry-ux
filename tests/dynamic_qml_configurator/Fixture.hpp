@@ -55,6 +55,17 @@ struct Config {
 	std::array<std::uint16_t, 300> samples{};
 };
 
+} // namespace dynamic_qml_fixture
+
+// Two of Config's values declare a default, their own initial values (VL-3
+// R2): limit 1 and gain 1.25. Nothing else is declared, so no request
+// starts anywhere but at zero.
+template<>
+struct telemetry::reflection::TypeReflection<dynamic_qml_fixture::Config> {
+	static constexpr auto limits = telemetry::memberLimits(telemetry::defaults("limit"), telemetry::defaults("gain"));
+};
+
+namespace dynamic_qml_fixture {
 struct Request {
 	std::uint32_t multiplier = 0;
 };

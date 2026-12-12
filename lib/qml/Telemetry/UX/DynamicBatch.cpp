@@ -1948,6 +1948,83 @@ void DynamicBatch::closeValue()
 	++d->editSerial;
 }
 
+namespace {
+// A value path at or under a row's: "" is every value.
+bool atOrUnder(const QString& path, const QString& row)
+{
+	return row.isEmpty() || path == row || path.startsWith(row + QLatin1Char('.')) || path.startsWith(row + QLatin1Char('['));
+}
+} // namespace
+
+QVariantMap DynamicBatch::defaultsUnder(const QString& row) const
+{
+	auto p = d;
+	int declared = 0, differing = 0;
+	const auto* item = selectedRow();
+	if (item && item->requestType != 0 && p->current() && p->source.schema) {
+		const bool editable = canEdit();
+		value_limits::forEachDefault(p->source.schema(), item->name, item->requestType,
+		                             [&](const QString& path, const value_limits::Facts& found, std::uint32_t, TypeId) {
+			                             if (!atOrUnder(path, row))
+				                             return;
+			                             ++declared;
+			                             const auto index = p->values.indexOfPath(path);
+			                             if (editable && index.isValid() &&
+			                                 p->values.data(index, ValueModel::EditorTextRole).toString() != found.defaultText)
+				                             ++differing;
+		                             });
+	}
+	return {{QStringLiteral("declared"), declared}, {QStringLiteral("differing"), differing}};
+}
+
+int DynamicBatch::resetDefaultsUnder(const QString& row)
+{
+	auto p = d;
+	const auto* item = selectedRow();
+	if (!canEdit() || !item || item->requestType == 0 || !p->source.schema)
+		return 0;
+	QVector<QPair<QPersistentModelIndex, QString>> wanted;
+	value_limits::forEachDefault(p->source.schema(), item->name, item->requestType,
+	                             [&](const QString& path, const value_limits::Facts& found, std::uint32_t, TypeId) {
+		                             if (!atOrUnder(path, row))
+			                             return;
+		                             const auto index = p->values.indexOfPath(path);
+		                             if (index.isValid() &&
+		                                 p->values.data(index, ValueModel::EditorTextRole).toString() != found.defaultText)
+			                             wanted.append({QPersistentModelIndex(index), found.defaultText});
+	                             });
+	QVector<QPersistentModelIndex> set;
+	for (const auto& [index, text] : std::as_const(wanted)) {
+		const auto node = p->values.node(index);
+		if (!node)
+			continue;
+		const auto info = p->editor.info(node.value);
+		if (!info)
+			continue;
+		bool parsed = false;
+		if (detail::setScalarText(p->editor, node.value, info.value.code, text, parsed) == runtime::Status::Ok && parsed)
+			set.append(index);
+	}
+	if (set.isEmpty())
+		return 0;
+	std::array<std::byte, 4096> out{};
+	const auto copied = p->editor.copyDraft(out);
+	if (!copied)
+		return 0;
+	const QByteArray bytes(reinterpret_cast<const char*>(out.data()), qsizetype(copied.value));
+	for (const auto& index : std::as_const(set))
+		p->values.updateScalar(index);
+	const auto at = p->selected;
+	const auto uid = p->model.rows()[std::size_t(at)].uid;
+	if (!p->putRequest(at, bytes,
+	                   QCoreApplication::translate("DynamicBatch", "Reset %Ln values of item %L1 to their defaults", "",
+	                                               int(set.size()))
+	                       .arg(at + 1),
+	                   QStringLiteral("batch.request/%1/defaults/%2").arg(uid).arg(++p->editSerial)))
+		return 0;
+	return int(set.size());
+}
+
 bool DynamicBatch::setRequest(int row, const QByteArray& bytes)
 {
 	auto p = d;

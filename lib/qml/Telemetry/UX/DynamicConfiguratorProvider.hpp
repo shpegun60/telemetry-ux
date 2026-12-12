@@ -90,6 +90,11 @@ public:
 	// "read" or "write" for a Field item (Read | Write), as one step; a write
 	// starts from the value last read, else from the type's initial value.
 	Q_INVOKABLE bool setOperation(const QString& operation);
+	// VL-3 R2, as Details' provider has them: the item's values under row
+	// that declare a default, {declared, differing}, and all that differ
+	// put back as one step; the count put back.
+	Q_INVOKABLE QVariantMap defaultsUnder(const QString& row) const;
+	Q_INVOKABLE int resetDefaultsUnder(const QString& row);
 
 Q_SIGNALS:
 	void stateChanged();

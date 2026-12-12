@@ -6409,6 +6409,21 @@ void BatchItemDetails::closeValue()
 	provider_->d->batch.closeValue();
 }
 
+QVariantMap BatchItemDetails::defaultsUnder(const QString& row) const
+{
+	return provider_->d->batch.defaultsUnder(row);
+}
+
+int BatchItemDetails::resetDefaultsUnder(const QString& row)
+{
+	auto p = provider_->d;
+	if (!canEdit())
+		return 0;
+	const int set = p->batch.resetDefaultsUnder(row);
+	p->notify();
+	return set;
+}
+
 bool BatchItemDetails::setOperation(const QString& operation)
 {
 	auto p = provider_->d;

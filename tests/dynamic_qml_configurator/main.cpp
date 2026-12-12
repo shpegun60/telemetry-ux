@@ -1231,6 +1231,35 @@ static void injectedApplicationLeak()
 // provider puts in the owner's queue from submitted(): once per accepted
 // submission, with the request already queued, and never for a refusal.
 // QtConnectionBinding wakes the Qt session on it (SDK-2b).
+// VL-3e R2: Details' root row puts every value that declares a default and
+// differs from it back to it, in the draft; nothing is sent until Apply. A
+// row path counts only the values at or under it.
+static void resetDefaultsInDetails()
+{
+	Harness h;
+	giveSchema(h);
+	Provider provider{h.binding.get()};
+	provider.setAllowMutations(true);
+	select(provider, "Config");
+	CHECK(provider.refresh());
+	h.pump();
+	const auto counts = [&](const char* row, const char* key) {
+		return provider.defaultsUnder(QString::fromLatin1(row)).value(QString::fromLatin1(key)).toInt();
+	};
+	const auto editorText = [&](const char* name) {
+		return provider.values()->data(member(provider.values(), name), ValueModel::EditorTextRole).toString();
+	};
+	CHECK(counts("", "declared") == 2 && counts("", "differing") == 0);
+	CHECK(provider.beginEdit() && edit(provider, "limit", "7") && edit(provider, "gain", "3"));
+	CHECK(counts("", "differing") == 2 && counts("limit", "declared") == 1 && counts("serial", "declared") == 0);
+	const auto writes = device.writes;
+	CHECK(provider.resetDefaultsUnder(QString()) == 2);
+	CHECK(editorText("limit") == QStringLiteral("1") && editorText("gain") == QStringLiteral("1.25"));
+	CHECK(counts("", "differing") == 0 && provider.resetDefaultsUnder(QString()) == 0);
+	CHECK(device.writes == writes && h.storage->owner.pending() == 0);
+	provider.cancelEdit();
+}
+
 static void submittedOncePerAcceptedRequest()
 {
 	Harness h;
@@ -1875,6 +1904,8 @@ int main(int argc, char** argv)
 		severalPlots();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("discard"))
 		selectionDiscardContract();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("defaults"))
+		resetDefaultsInDetails();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("independent"))
 		independentFieldsAndRefusal();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("exact"))

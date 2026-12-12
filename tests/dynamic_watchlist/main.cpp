@@ -150,11 +150,11 @@ inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<de
 
 struct Schema {
 	std::array<std::byte, descriptorBytes.size()> bytes = descriptorBytes;
-	std::array<rt::RuntimeType, 8> types{};
-	std::array<rt::RuntimeMember, 8> members{};
+	std::array<rt::RuntimeType, 32> types{};
+	std::array<rt::RuntimeMember, 32> members{};
 	std::array<rt::RuntimeEnumEntry, 4> enums{};
-	std::array<rt::RuntimeCatalog, 4> catalogs{};
-	std::array<rt::RuntimeEndpoint, 4> endpoints{};
+	std::array<rt::RuntimeCatalog, 8> catalogs{};
+	std::array<rt::RuntimeEndpoint, 8> endpoints{};
 	rt::RuntimeSchemaWorkspace workspace{types, members, enums, catalogs, endpoints};
 	rt::RuntimeSchema schema;
 	Schema()
@@ -371,12 +371,12 @@ void hexBounds()
 	CHECK(range() == "100 to 10000");
 	CHECK(model.limitsRefusal(0, "20000") == "Enter a whole number from 100 to 10000 Hz.");
 	QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
-	model.setFormat(WatchNumberFormat::Hex);
+	model.setFormat(ux::WatchNumberFormat::Hex);
 	CHECK(changed.count() == 1 && changed.at(0).at(2).value<QList<int>>().contains(ux::WatchlistModel::RangeTextRole));
 	CHECK(range() == "0x00000064 to 0x00002710");
 	CHECK(model.limitsRefusal(0, "20000") == "Enter a whole number from 100 to 10000 Hz (0x00000064 to 0x00002710).");
 	CHECK(model.limitsRefusal(0, "5000").isEmpty());
-	CHECK(model.setRowFormat(0, WatchNumberFormat::Dec));
+	CHECK(model.setRowFormat(0, ux::WatchNumberFormat::Dec));
 	CHECK(changed.count() == 2 && changed.at(1).at(2).value<QList<int>>().contains(ux::WatchlistModel::RangeTextRole));
 	CHECK(range() == "100 to 10000" && model.limitsRefusal(0, "99") == "Enter a whole number from 100 to 10000 Hz.");
 }
