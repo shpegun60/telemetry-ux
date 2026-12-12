@@ -190,6 +190,11 @@ int main(int argc, char** argv)
 	SAME(vl::beyondWords(rate, vl::Beyond::Above), "Above the device's range, 100 to 10000 Hz");
 	SAME(vl::beyondStatus(vl::Beyond::Below), "Below range");
 	SAME(vl::spoken(QStringLiteral("2500"), rate), "2500 Hz");
+	// U5: a number in a sentence with its unit - Details' "Not applied ·
+	// device holds 1.5 V/V" - and nothing added to no number or no unit.
+	SAME(vl::spoken(QStringLiteral("1.5"), QStringLiteral("V/V")), "1.5 V/V");
+	SAME(vl::spoken(QString(), QStringLiteral("V/V")), "");
+	SAME(vl::spoken(QStringLiteral("3"), QString()), "3");
 
 	// E3 and E4 (VL-3): in the Hex form an integer's bounds are said in hex
 	// too, padded to its type's width; a float's are not.

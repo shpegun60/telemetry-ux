@@ -2008,7 +2008,8 @@ struct DynamicConfiguratorProvider::Impl {
 			    !parsed)
 				continue;
 			values.updateScalar(index);
-			const auto held = device.value(it.key());
+			// The number with its unit, as a sentence says it (VL-3 U5).
+			const auto held = value_limits::spoken(device.value(it.key()), values.data(index, ValueModel::UnitRole).toString());
 			notes.insert(it.key(), held.isEmpty() ? said("Not applied")
 			                                      : said("Not applied · device holds %1").arg(held));
 		}

@@ -656,8 +656,12 @@ inline void writeDefaults(const runtime::RuntimeSchema& schema, const QString& e
 }
 
 // A value and its unit, spoken (A1): "312.4 V"; the value alone without one.
+inline QString spoken(const QString& value, const QString& unit)
+{
+	return unit.isEmpty() || value.isEmpty() ? value : words("%1 %2").arg(value, unit);
+}
 inline QString spoken(const QString& value, const Facts& facts)
 {
-	return facts.unit.isEmpty() || value.isEmpty() ? value : words("%1 %2").arg(value, facts.unit);
+	return spoken(value, facts.unit);
 }
 } // namespace telemetry::ux::value_limits
