@@ -342,8 +342,10 @@ inline QString beyondStatus(Beyond where)
 // A typed text moved by the declared step (VL-2): up when direction > 0,
 // down otherwise, in the value's own type - an integer exactly, saturating at
 // its width; a float rounded to the decimals the text and the step show, so
-// 0.2 and a step of 0.1 make 0.3 - and held inside the range when there is
-// one: a step that would end outside it stops at the nearer bound. Empty
+// 0.2 and a step of 0.1 make 0.3 - and held to the range when there is one,
+// never against the key: a step up that would end above it stops at the high
+// bound, one from below it that ends still below lands on the low bound, and
+// a step up from above the range changes nothing (down likewise). Empty
 // when no step is declared or the text is no number of the type: the editor
 // then leaves its text alone. The step is no grid; nothing here snaps to it.
 inline QString stepped(const Facts& facts, const QString& text, ScalarCode code, int direction)
@@ -417,11 +419,15 @@ inline QString stepped(const Facts& facts, const QString& text, ScalarCode code,
 		}
 		case ScalarCode::Bool: return {};
 	}
-	switch (beyond(facts, next)) {
-		case Beyond::Above: next = facts.high; break;
-		case Beyond::Below: next = facts.low; break;
-		default: break;
-	}
+	const auto ends = beyond(facts, next);
+	if (up && ends == Beyond::Above)
+		next = beyond(facts, *bits) == Beyond::Above ? *bits : facts.high;
+	else if (up && ends == Beyond::Below)
+		next = facts.low;
+	else if (!up && ends == Beyond::Below)
+		next = beyond(facts, *bits) == Beyond::Below ? *bits : facts.low;
+	else if (!up && ends == Beyond::Above)
+		next = facts.high;
 	return numberText(next, code);
 }
 

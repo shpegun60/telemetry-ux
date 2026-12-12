@@ -348,10 +348,15 @@ int main(int argc, char** argv)
 	SAME(vl::stepped(steppedRate, QStringLiteral("1000"), ScalarCode::U32, -1), "900");
 	SAME(vl::stepped(steppedRate, QStringLiteral("0x3E8"), ScalarCode::U32, 1), "1100");
 	// A step that would leave the range stops at its bound; one from outside
-	// it that ends inside is taken as it is - the step is no grid.
+	// it that ends inside is taken as it is - the step is no grid - and none
+	// ever moves against its key: down from below the range, or up from above
+	// it, changes nothing; up from far below lands on the low bound.
 	SAME(vl::stepped(steppedRate, QStringLiteral("9950"), ScalarCode::U32, 1), "10000");
 	SAME(vl::stepped(steppedRate, QStringLiteral("150"), ScalarCode::U32, -1), "100");
 	SAME(vl::stepped(steppedRate, QStringLiteral("50"), ScalarCode::U32, 1), "150");
+	SAME(vl::stepped(steppedRate, QStringLiteral("50"), ScalarCode::U32, -1), "50");
+	SAME(vl::stepped(steppedRate, QStringLiteral("20000"), ScalarCode::U32, 1), "20000");
+	SAME(vl::stepped(steppedRate, QStringLiteral("20000"), ScalarCode::U32, -1), "10000");
 	SAME(vl::stepped(steppedRate, QStringLiteral("1234"), ScalarCode::U32, 1), "1334");
 	// Without a range an integer saturates at its width.
 	SAME(vl::stepped(steppedLevel, QStringLiteral("250"), ScalarCode::U8, 1), "255");
@@ -359,6 +364,7 @@ int main(int argc, char** argv)
 	const auto steppedTrim = vl::facts(schema, "bench/Stepped.trim");
 	SAME(vl::stepped(steppedTrim, QStringLiteral("0"), ScalarCode::S16, 1), "7");
 	SAME(vl::stepped(steppedTrim, QStringLiteral("-98"), ScalarCode::S16, -1), "-100");
+	SAME(vl::stepped(steppedTrim, QStringLiteral("-120"), ScalarCode::S16, 1), "-100");
 	SAME(vl::stepped(stepCount, QStringLiteral("2147483645"), ScalarCode::S32, 1), "2147483647");
 	SAME(vl::stepped(stepCount, QStringLiteral("-2147483646"), ScalarCode::S32, -1), "-2147483648");
 	// Floats in the decimals the text and the step show, never 0.30000000000000004.
