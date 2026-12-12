@@ -277,32 +277,32 @@ static void exactAndOwnedValues()
 	CHECK(provider.responses()->data(serial, ValueModel::ValueRole) == expected);
 	const auto samples = member(provider.responses(), "samples");
 	CHECK(samples.isValid());
-	// An array longer than 128 shows ranges, each folded; opening one fetches it.
+	// An array of scalars shows its elements eight to a grid row (DT-1),
+	// fetched when opened; each grid row comes with its elements' rows.
 	CHECK(provider.responses()->canFetchMore(samples));
 	provider.responses()->fetchMore(samples);
-	CHECK(provider.responses()->rowCount(samples) == 3);
-	CHECK(provider.responses()->data(provider.responses()->index(2, 0, samples), ValueModel::NameRole).toString() == QStringLiteral("[256…299]"));
-	CHECK(provider.responses()->data(provider.responses()->index(2, 0, samples), ValueModel::ItemCountRole).toInt() == 44);
+	CHECK(provider.responses()->rowCount(samples) == 38);
+	CHECK(provider.responses()->data(provider.responses()->index(37, 0, samples), ValueModel::NameRole).toString() == QStringLiteral("[296…299]"));
+	CHECK(provider.responses()->data(provider.responses()->index(37, 0, samples), ValueModel::ItemCountRole).toInt() == 4);
 	const auto first = provider.responses()->index(0, 0, samples);
-	const auto second = provider.responses()->index(1, 0, samples);
-	CHECK(provider.responses()->data(first, ValueModel::NameRole).toString() == QStringLiteral("[0…127]"));
-	CHECK(provider.responses()->data(second, ValueModel::NameRole).toString() == QStringLiteral("[128…255]"));
-	CHECK(provider.responses()->data(second, ValueModel::ItemCountRole).toInt() == 128);
+	const auto second = provider.responses()->index(16, 0, samples);
+	CHECK(provider.responses()->data(first, ValueModel::NameRole).toString() == QStringLiteral("[0…7]"));
+	CHECK(provider.responses()->data(second, ValueModel::NameRole).toString() == QStringLiteral("[128…135]"));
+	CHECK(provider.responses()->data(second, ValueModel::ItemCountRole).toInt() == 8);
 	CHECK(provider.responses()->data(samples, ValueModel::ItemCountRole).toInt() == 300);
-	CHECK(provider.responses()->data(second, ValueModel::SummaryKindRole).toString() == QStringLiteral("array"));
-	CHECK(provider.responses()->data(second, ValueModel::SummaryPartsRole).toStringList().size() == 8);
-	CHECK(provider.responses()->data(second, ValueModel::PathRole).toString() == QStringLiteral("samples[128…255]"));
-	CHECK(provider.responses()->rowCount(second) == 0 && provider.responses()->canFetchMore(second));
-	provider.responses()->fetchMore(second);
-	CHECK(provider.responses()->rowCount(second) == 128);
+	CHECK(provider.responses()->data(second, ValueModel::GridRole).toBool());
+	CHECK(provider.responses()->data(second, ValueModel::PathRole).toString() == QStringLiteral("samples[128…135]"));
+	CHECK(provider.responses()->rowCount(second) == 8 && !provider.responses()->canFetchMore(second));
 	CHECK(provider.responses()->data(provider.responses()->index(0, 0, second), ValueModel::NameRole).toString() ==
 	      QStringLiteral("[128]"));
-	CHECK(provider.responses()->data(provider.responses()->index(127, 0, second), ValueModel::NameRole).toString() ==
-	      QStringLiteral("[255]"));
+	CHECK(provider.responses()->data(provider.responses()->index(7, 0, second), ValueModel::NameRole).toString() ==
+	      QStringLiteral("[135]"));
 	CHECK(provider.responses()
 	          ->data(provider.responses()->index(1, 0, second), ValueModel::ValueRole)
 	          .toString() == QStringLiteral("31337"));
-	// A path finds its row, through the range when it is an element's.
+	CHECK(provider.responses()->data(second, ValueModel::GridCellsRole).toList().value(1).toMap().value(QStringLiteral("value")).toString() ==
+	      QStringLiteral("31337"));
+	// A path finds its row, through the grid row when it is an element's.
 	auto* responses = qobject_cast<ValueModel*>(provider.responses());
 	CHECK(responses);
 	CHECK(responses->indexOfPath(QStringLiteral("samples[129]")) == responses->index(1, 0, second));
@@ -547,6 +547,171 @@ static void click(QQuickWindow& window, QQuickItem& item, QQuickItem* scope = nu
 	      point.y() < window.height());
 	QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, point);
 	events();
+}
+
+// DT-1 on screen: Config.samples, 300 values, shows eight to a grid row in
+// the wide panel, the row's name its first index. A cell tapped opens its
+// editor, typed text goes into the draft, Tab moves to the next cell and
+// Escape closes it; Right and Left move the current cell. In the 520 px panel
+// every number stays whole. Nothing is sent. TELEMETRY_GRID_SHOTS names a
+// folder for the window's pictures.
+static QList<QQuickItem*> allItems(QQuickItem* root, const QString& name)
+{
+	QList<QQuickItem*> out;
+	if (root->isVisible() && root->objectName() == name)
+		out << root;
+	for (auto* child : root->childItems())
+		out << allItems(child, name);
+	return out;
+}
+
+static void gridJourney()
+{
+	Harness h;
+	Provider config{h.binding.get()}, value{h.binding.get()};
+	select(config, "Config");
+	select(value, "Config");
+	QQmlEngine engine;
+	engine.rootContext()->setContextProperty(QStringLiteral("configProvider"), &config);
+	engine.rootContext()->setContextProperty(QStringLiteral("valueProvider"), &value);
+	QQmlComponent component{&engine, QUrl::fromLocalFile(QStringLiteral(DYNAMIC_QML_EXAMPLE_MAIN))};
+	std::unique_ptr<QObject> root{component.create()};
+	auto* window = qobject_cast<QQuickWindow*>(root.get());
+	CHECK(window);
+	auto* configPanel = control(window->contentItem(), "configPanel");
+	auto* valuePanel = control(window->contentItem(), "valuePanel");
+	const QString shots = qEnvironmentVariable("TELEMETRY_GRID_SHOTS");
+	if (!shots.isEmpty()) {
+		auto* definitions = control(configPanel, "metadataTree");
+		CHECK(until([&] { return definitions->property("rows").toInt() > 0; }));
+		for (int row = 0; row < definitions->property("rows").toInt(); ++row)
+			QMetaObject::invokeMethod(definitions, "expand", Q_ARG(int, row));
+		QTest::qWait(200);
+		window->grabWindow().save(shots + QStringLiteral("/grid-before-read.png"));
+	}
+	click(*window, *control(window->contentItem(), "configMutationsCheck"));
+	click(*window, *control(configPanel, "refreshButton"), configPanel);
+	h.pump();
+	click(*window, *control(valuePanel, "refreshButton"), valuePanel);
+	h.pump();
+	CHECK(config.canEdit());
+	// Open samples in both panels: its grid rows come.
+	for (auto* panel : {configPanel, valuePanel}) {
+		auto* provider = panel == configPanel ? &config : &value;
+		auto* values = provider->values();
+		const auto samples = member(values, "samples");
+		CHECK(samples.isValid());
+		if (values->canFetchMore(samples))
+			values->fetchMore(samples);
+		auto* tree = control(panel, "valueTree");
+		CHECK(QMetaObject::invokeMethod(tree, "expandToIndex", Q_ARG(QModelIndex, values->index(0, 0, samples))));
+		CHECK(until([&] { return !allItems(panel, QStringLiteral("gridCells")).isEmpty(); }));
+	}
+	auto* wide = allItems(configPanel, QStringLiteral("gridCells")).value(0);
+	CHECK(wide && wide->property("count").toInt() == 8 && wide->property("perLine").toInt() == 8);
+	// The open array carries the offsets over its cells, each over its column.
+	auto* offsets = allItems(configPanel, QStringLiteral("gridOffsets")).value(0);
+	CHECK(offsets);
+	const auto marks = allItems(offsets, QStringLiteral("gridOffset"));
+	const auto firstCells = allItems(wide, QStringLiteral("gridCell"));
+	CHECK(marks.size() == 8 && marks[3]->property("text").toString() == QStringLiteral("+3") && firstCells.size() == 8);
+	for (int i = 0; i < 8; ++i)
+		CHECK(std::abs(marks[i]->mapToScene(QPointF(marks[i]->width(), 0)).x() -
+		               firstCells[i]->mapToScene(QPointF(firstCells[i]->width(), 0)).x()) < 1.0);
+	// The row's name is its first index; its type the elements'.
+	auto* row = wide;
+	while (row && row->objectName() != QStringLiteral("valueRow"))
+		row = row->parentItem();
+	CHECK(row && row->property("cellName").toString() == QStringLiteral("[0]") &&
+	      row->property("cellType").toString().isEmpty());
+	CHECK(!row->property("expanded").toBool());
+	if (!shots.isEmpty())
+		window->grabWindow().save(shots + QStringLiteral("/grid-1400.png"));
+	// Every cell of a line at one height, in order left to right, none cut.
+	const auto cells = allItems(wide, QStringLiteral("gridCell"));
+	CHECK(cells.size() == 8);
+	for (int i = 1; i < cells.size(); ++i)
+		CHECK(cells[i]->mapToScene(QPointF(0, 0)).y() == cells[0]->mapToScene(QPointF(0, 0)).y() &&
+		      cells[i]->mapToScene(QPointF(0, 0)).x() > cells[i - 1]->mapToScene(QPointF(0, 0)).x());
+	// A cell tapped opens its editor; the text goes into the draft; Tab moves on.
+	click(*window, *cells[1], wide);
+	auto* editor = control(wide, "scalarEditor");
+	CHECK(until([&] { return editor->hasActiveFocus(); }));
+	QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+	QTest::keyClick(window, Qt::Key_5);
+	QTest::keyClick(window, Qt::Key_Tab);
+	events();
+	auto* values = config.values();
+	QModelIndex element;
+	CHECK(QMetaObject::invokeMethod(values, "indexOfPath", Q_RETURN_ARG(QModelIndex, element),
+	                                Q_ARG(QString, QStringLiteral("samples[1]"))));
+	CHECK(element.isValid() && values->data(element, ValueModel::EditorTextRole).toString() == QStringLiteral("5") &&
+	      config.editing());
+	wide = allItems(configPanel, QStringLiteral("gridCells")).value(0);
+	CHECK(wide && wide->property("editing").toInt() == 2 && wide->property("editorOpen").toBool());
+	if (!shots.isEmpty())
+		window->grabWindow().save(shots + QStringLiteral("/grid-editing-1400.png"));
+	QTest::keyClick(window, Qt::Key_Escape);
+	events();
+	CHECK(!wide->property("editorOpen").toBool());
+	// Right and Left move the current cell, the table keeping its column.
+	auto* tree = control(configPanel, "valueTree");
+	tree->forceActiveFocus();
+	CHECK(QMetaObject::invokeMethod(tree, "expandToIndex", Q_ARG(QModelIndex, values->index(0, 0, member(values, "samples")))));
+	events();
+	const int column = tree->property("gridColumn").toInt();
+	QTest::keyClick(window, Qt::Key_Right);
+	events();
+	if (row->property("current").toBool())
+		CHECK(tree->property("gridColumn").toInt() == std::min(column + 1, 7));
+	CHECK(device.writes == 0 && h.storage->owner.pending() == 0);
+	config.cancelEdit();
+	// The 520 px panel: every number whole, fewer to a line if they must.
+	auto* narrow = allItems(valuePanel, QStringLiteral("gridCells")).value(0);
+	CHECK(narrow && narrow->property("perLine").toInt() >= 1 &&
+	      narrow->property("cellWidth").toReal() + 0.5 >= narrow->property("widest").toReal());
+	if (!shots.isEmpty())
+		window->grabWindow().save(shots + QStringLiteral("/grid-520.png"));
+	// One wide number read in: every grid row of the table takes its width,
+	// fewer to a line where they must, so the cells still line up and the
+	// number is never cut.
+	device.config.samples[2] = 65535;
+	click(*window, *control(configPanel, "refreshButton"), configPanel);
+	h.pump();
+	click(*window, *control(valuePanel, "refreshButton"), valuePanel);
+	h.pump();
+	for (auto* panel : {configPanel, valuePanel}) {
+		auto* provider = panel == configPanel ? &config : &value;
+		auto* shown = provider->values();
+		const auto samples = member(shown, "samples");
+		if (shown->canFetchMore(samples))
+			shown->fetchMore(samples);
+		auto* table = control(panel, "valueTree");
+		CHECK(QMetaObject::invokeMethod(table, "expandToIndex", Q_ARG(QModelIndex, shown->index(0, 0, samples))));
+		CHECK(until([&] {
+			const auto rows = allItems(panel, QStringLiteral("gridCells"));
+			const auto first = rows.isEmpty() ? QList<QQuickItem*>{} : allItems(rows[0], QStringLiteral("gridCellValue"));
+			return rows.size() >= 3 && first.size() == 8 && first[2]->property("text").toString() == QStringLiteral("65535");
+		}));
+		const auto rows = allItems(panel, QStringLiteral("gridCells"));
+		for (auto* one : rows)
+			CHECK(one->property("perLine").toInt() == rows[0]->property("perLine").toInt() &&
+			      std::abs(one->property("cellWidth").toReal() - rows[0]->property("cellWidth").toReal()) < 0.5 &&
+			      one->property("cellWidth").toReal() + 0.5 >= one->property("widest").toReal());
+		const auto first = allItems(rows[0], QStringLiteral("gridCellValue"));
+		CHECK(!first[2]->property("truncated").toBool() &&
+		      first[2]->property("contentWidth").toReal() <= first[2]->width() + 0.5);
+	}
+	if (!shots.isEmpty()) {
+		QTest::qWait(100);
+		window->grabWindow().save(shots + QStringLiteral("/grid-wide-value.png"));
+		// Narrower: the configuration panel near 280 px wide.
+		window->setWidth(820);
+		QTest::qWait(300);
+		window->grabWindow().save(shots + QStringLiteral("/grid-narrow.png"));
+		window->setWidth(1400);
+		QTest::qWait(100);
+	}
 }
 
 static void actualExampleInputJourney()
@@ -1260,6 +1425,68 @@ static void resetDefaultsInDetails()
 	provider.cancelEdit();
 }
 
+// DT-1: an array of scalars shows its elements eight to a grid row - its
+// name their range, its cells the elements' own rows - and a path, an edit
+// and a read reach an element through its grid row.
+static void gridRows()
+{
+	Harness h;
+	giveSchema(h);
+	Provider provider{h.binding.get()};
+	provider.setAllowMutations(true);
+	select(provider, "Config");
+	CHECK(provider.refresh());
+	h.pump();
+	auto* values = provider.values();
+	const auto samples = member(values, "samples");
+	CHECK(samples.isValid() && values->data(samples, ValueModel::ChildCountRole).toInt() == 38 &&
+	      values->data(samples, ValueModel::ItemCountRole).toInt() == 300);
+	if (values->canFetchMore(samples))
+		values->fetchMore(samples);
+	CHECK(values->rowCount(samples) == 38);
+	const auto third = values->index(2, 0, samples);
+	const auto last = values->index(37, 0, samples);
+	CHECK(values->data(third, ValueModel::GridRole).toBool() &&
+	      values->data(third, ValueModel::NameRole).toString() == QStringLiteral("[16…23]") &&
+	      values->data(last, ValueModel::NameRole).toString() == QStringLiteral("[296…299]") &&
+	      values->rowCount(last) == 4);
+	CHECK(values->data(third, ValueModel::TypeTextRole).toString() == QStringLiteral("u16") &&
+	      !values->data(third, ValueModel::EditableRole).toBool());
+	const auto cells = values->data(third, ValueModel::GridCellsRole).toList();
+	CHECK(cells.size() == 8 && cells[1].toMap().value(QStringLiteral("name")).toString() == QStringLiteral("[17]") &&
+	      cells[1].toMap().value(QStringLiteral("value")).toString() == QStringLiteral("0") &&
+	      cells[1].toMap().value(QStringLiteral("path")).toString() == QStringLiteral("samples[17]"));
+	CHECK(!values->data(samples, ValueModel::GridRole).toBool() && values->data(third, ValueModel::PathRole).toString() ==
+	      QStringLiteral("samples[16…23]"));
+	// A path finds the element under its grid row; an edit there tells the
+	// grid row's cells, nothing sent.
+	QModelIndex element;
+	QMetaObject::invokeMethod(values, "indexOfPath", Q_RETURN_ARG(QModelIndex, element),
+	                          Q_ARG(QString, QStringLiteral("samples[17]")));
+	CHECK(element.isValid() && element.parent() == third && element.row() == 1);
+	// A draft makes the rows again: the element is found again in it.
+	CHECK(provider.beginEdit());
+	QMetaObject::invokeMethod(values, "indexOfPath", Q_RETURN_ARG(QModelIndex, element),
+	                          Q_ARG(QString, QStringLiteral("samples[17]")));
+	const auto grid = element.parent();
+	CHECK(element.isValid() && values->data(grid, ValueModel::GridRole).toBool());
+	QSignalSpy told(values, &QAbstractItemModel::dataChanged);
+	CHECK(provider.setScalarText(element, QStringLiteral("5")));
+	bool cellsTold = false;
+	for (const auto& one : std::as_const(told))
+		cellsTold = cellsTold || (one.at(0).value<QModelIndex>() == grid &&
+		                          one.at(2).value<QList<int>>().contains(ValueModel::GridCellsRole));
+	CHECK(cellsTold);
+	const auto edited = values->data(grid, ValueModel::GridCellsRole).toList();
+	CHECK(edited[1].toMap().value(QStringLiteral("editorText")).toString() == QStringLiteral("5") &&
+	      edited[1].toMap().value(QStringLiteral("unsent")).toBool() && device.writes == 0);
+	// One value edited is one change, not one for each row above it.
+	CHECK(provider.detailsStatus().value(QStringLiteral("text")).toString() == QStringLiteral("Edited, not applied · 1 change"));
+	provider.cancelEdit();
+	// A deeper level than the elements' never: the grid row stands where they did.
+	CHECK(values->property("deepest").toInt() == 2);
+}
+
 static void submittedOncePerAcceptedRequest()
 {
 	Harness h;
@@ -1906,6 +2133,10 @@ int main(int argc, char** argv)
 		selectionDiscardContract();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("defaults"))
 		resetDefaultsInDetails();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("grid"))
+		gridRows();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("grid-journey"))
+		gridJourney();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("independent"))
 		independentFieldsAndRefusal();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("exact"))

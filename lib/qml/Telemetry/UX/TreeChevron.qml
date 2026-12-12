@@ -15,7 +15,13 @@ Item {
     // A row high, so the whole height opens the branch, as Basic's did.
     implicitHeight: row.height
     Accessible.ignored: true
+    // Nothing at all on a grid row: the delegate shows its indicator by itself.
+    opacity: row.isGrid === true ? 0 : 1
+    // A grid row never opens (DT-1): its elements are its cells. The tree
+    // delegate decides the indicator's own visibility, so the arrow inside it
+    // is what goes.
     Chevron {
+        visible: chevron.row.isGrid !== true
         anchors.centerIn: parent
         width: Type.iconSize
         height: Type.iconSize

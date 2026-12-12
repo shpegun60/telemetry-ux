@@ -52,7 +52,13 @@ Pane {
     // unit slot is that wide, so the digits stand right on one edge and the
     // units start at one x. Grows while a table shows, back to 0 for another.
     property real widestUnit: 0
-    onTitleChanged: widestUnit = 0
+    // The widest grid cell of the tables shown (DT-1), so every grid row
+    // lays out alike; forgotten with the Field.
+    property real widestGridCell: 0
+    // The widest grid row index ("[296]"): where every grid row's cells, and
+    // an open array's offsets, start.
+    property real widestGridIndex: 0
+    onTitleChanged: { widestUnit = 0; widestGridCell = 0; widestGridIndex = 0 }
     // A breadcrumb's group was chosen: the Device tree shows it. A provider
     // that can ask its trees (revealGroup) is asked; a host may also listen.
     signal groupRevealRequested(string path)
@@ -357,6 +363,16 @@ Pane {
         for (let r = row + (forward ? 1 : -1); r >= 0 && r < view.rows; r += forward ? 1 : -1) {
             ensureVisible(view, r)
             const item = view.itemAtCell(Qt.point(0, r))
+            // A grid row opens at its first cell going on, its last going back.
+            if (item && item.isGrid === true) {
+                const cell = forward ? 0 : item.gridCount - 1
+                if (item.beginCell(cell)) {
+                    setCurrentRow(view, r)
+                    view.gridColumn = cell
+                    return true
+                }
+                continue
+            }
             if (item && item.valueItem && item.valueItem.canOpen)
                 return item.valueItem.begin()
         }
@@ -370,6 +386,10 @@ Pane {
         if (!editKey || view.currentRow < 0)
             return
         const item = view.itemAtCell(Qt.point(0, view.currentRow))
+        if (item && item.isGrid === true) {
+            event.accepted = item.beginCell(Math.min(view.gridColumn, item.gridCount - 1))
+            return
+        }
         if (item && item.valueItem && item.valueItem.canOpen)
             event.accepted = item.valueItem.begin()
     }
@@ -598,7 +618,11 @@ Pane {
     }
     function rowHasChildren(view, row) {
         const model = view.model
-        return !!model && model.hasChildren(view.index(row, 0))
+        if (!model)
+            return false
+        const index = view.index(row, 0)
+        // A grid row's elements are its cells (DT-1): it never opens.
+        return model.hasChildren(index) && !(typeof model.isGrid === "function" && model.isGrid(index))
     }
     function pathOfRow(view, row) {
         const model = view.model
@@ -773,6 +797,32 @@ Pane {
             return false
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.AltModifier))
             return panel.showProperties(view, row)
+        // A grid row (DT-1): Left and Right move between its cells; Left
+        // from the first goes to the array, as from any element.
+        const gridItem = view.itemAtCell(Qt.point(0, row))
+        if (gridItem && gridItem.isGrid === true && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
+            const last = gridItem.gridCount - 1
+            const at = Math.min(view.gridColumn, last)
+            if (event.key === Qt.Key_Right) {
+                view.gridColumn = Math.min(at + 1, last)
+                return true
+            }
+            if (event.key === Qt.Key_Left) {
+                if (at > 0)
+                    view.gridColumn = at - 1
+                else
+                    setCurrentRow(view, parentRow(view, row))
+                return true
+            }
+            if (event.key === Qt.Key_Home) {
+                view.gridColumn = 0
+                return true
+            }
+            if (event.key === Qt.Key_End) {
+                view.gridColumn = last
+                return true
+            }
+        }
         const branch = panel.rowHasChildren(view, row)
         const open = view.isExpanded(row)
         const plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))
@@ -936,6 +986,9 @@ Pane {
         // Writes by the restore are not the user's.
         property bool noteBusy: false
         property int seenDeepest: 0
+        // The cell a grid row's keys and editors are at (DT-1), kept as the
+        // current row moves up and down.
+        property int gridColumn: 0
         // The table takes Tab, so it says which table it is (S4-E).
         Accessible.role: Accessible.Tree
         Accessible.name: section === "request" ? qsTr("Request of %1").arg(panel.title)
@@ -1113,6 +1166,28 @@ Pane {
         // What a folded branch shows, for the accessible description.
         readonly property string summaryShown: valueItem && typeof valueItem.summaryShown === "string" ? valueItem.summaryShown : ""
         property Component valueComponent
+        // DT-1: a grid row's cells (ValueModel's GridCellsRole), and how one
+        // takes text: function(index, text), function(index, text) for the
+        // device's refusal, function(index, text, direction) for its step.
+        property var gridCells: []
+        property var cellSetText: null
+        property var cellLimitsCheck: null
+        property var cellStepText: null
+        property bool cellsLocked: false
+        readonly property bool isGrid: gridCells.length > 0
+        // An array whose rows are grid rows: open, it carries their offsets.
+        property bool gridParent: false
+        property int gridItems: 0
+        readonly property int gridCount: gridCells.length
+        readonly property var gridItem: gridLoader.item
+        // Opens a cell's editor; false when it takes no text now.
+        function beginCell(index) {
+            if (!gridLoader.item)
+                return false
+            if (treeView)
+                treeView.gridColumn = index
+            return gridLoader.item.begin(index)
+        }
         // The row tooltip's name, so a host's check can find it per tree.
         property string toolTipName: ""
         readonly property var valueItem: valueCell.item
@@ -1141,7 +1216,9 @@ Pane {
         leftPadding: 0; rightPadding: 0; topPadding: 0; bottomPadding: 0
         indicator: TreeChevron { row: cellRow; x: cellRow.chevronX }
         implicitWidth: treeView ? treeView.width : 0
-        implicitHeight: Math.max(Type.rowHeight, valueCell.implicitHeight)
+        implicitHeight: Math.max(Type.rowHeight, cellRow.isGrid ? gridLoader.implicitHeight : valueCell.implicitHeight)
+        // A grid row never opens: its elements are its cells (DT-1).
+        onExpandedChanged: if (expanded && isGrid && treeView) treeView.collapse(row)
         text: cellName
         highlighted: current
         // The kind in words, as the glyph shows it (NT-1): the Field's own
@@ -1263,7 +1340,33 @@ Pane {
         contentItem: Item {
             // What the row is, in its own slot after the chevron's (the kinds
             // design, F): {} a struct, [] an array, a ring a value.
+            // An open array's offsets over its grid rows' cells (DT-1), laid out
+            // as they are: where a cell's index is read, never counted.
+            Loader {
+                id: offsetsLoader
+                objectName: "gridOffsetsLoader"
+                active: cellRow.gridParent && cellRow.expanded
+                readonly property real childNameX: Type.padding + Math.min((cellRow.depth + 1) * cellRow.step + Type.indent,
+                    Math.max(Type.indent, panel.nameEnd(cellRow.width) - Type.nameFloor - cellRow.glyphSlot - Type.padding))
+                    + cellRow.glyphSlot
+                readonly property real endX: panel.valueX(cellRow.width) + panel.valueWidth(cellRow.width)
+                readonly property real startX: Math.min(panel.valueX(cellRow.width), childNameX + panel.widestGridIndex + Type.columnGap,
+                                                        endX - (item ? item.needed : 0))
+                x: startX
+                width: Math.max(0, endX - startX)
+                sourceComponent: GridCells {
+                    objectName: "gridOffsets"
+                    offsets: true
+                    offsetCount: Math.max(1, Math.min(8, cellRow.gridItems))
+                    font: nameLabel.font
+                    sharedWidest: panel.widestGridCell
+                    unitWidth: panel.widestUnit
+                    highlighted: cellRow.highlighted
+                }
+            }
             KindIcon {
+                // A grid row's index says what it is (DT-1).
+                visible: !cellRow.isGrid
                 x: cellRow.glyphX
                 y: (Type.rowHeight - height) / 2
                 kind: cellRow.kind
@@ -1279,13 +1382,68 @@ Pane {
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText; text: cellRow.cellName; elide: Text.ElideMiddle
                 font.weight: Type.bodyWeight
-                color: cellRow.highlighted ? Theme.selectedForeground : Theme.textPrimary
+                // A grid row's index locates its values: quieter than they are.
+                color: cellRow.highlighted ? Theme.selectedForeground : cellRow.isGrid ? Theme.textSecondary : Theme.textPrimary
+                onImplicitWidthChanged: if (cellRow.isGrid && implicitWidth > panel.widestGridIndex) panel.widestGridIndex = implicitWidth
+                Component.onCompleted: if (cellRow.isGrid && implicitWidth > panel.widestGridIndex) panel.widestGridIndex = implicitWidth
             }
             Loader {
                 id: valueCell
                 x: panel.valueX(cellRow.width)
                 width: panel.valueWidth(cellRow.width)
+                active: !cellRow.isGrid
+                visible: !offsetsLoader.active
                 sourceComponent: cellRow.valueComponent
+            }
+            // A grid row's cells (DT-1): from a slot as wide as the table's
+            // widest index to the value column's end.
+            Loader {
+                id: gridLoader
+                objectName: "gridCellsLoader"
+                active: cellRow.isGrid
+                // A single number wider than that room takes the name's spare
+                // room, as an ordinary value's editor does: never cut.
+                readonly property real endX: panel.valueX(cellRow.width) + panel.valueWidth(cellRow.width)
+                readonly property real startX: Math.max(cellRow.nameTextEnd + Type.columnGap,
+                    Math.min(panel.valueX(cellRow.width), cellRow.nameX + panel.widestGridIndex + Type.columnGap,
+                             endX - (item ? item.needed : 0)))
+                x: startX
+                width: Math.max(0, endX - startX)
+                sourceComponent: GridCells {
+                    objectName: "gridCells"
+                    cells: cellRow.gridCells
+                    font: nameLabel.font
+                    sharedWidest: panel.widestGridCell
+                    indexX: cellRow.nameX - gridLoader.x
+                    onMeasured: function(width) { if (width > panel.widestGridCell) panel.widestGridCell = width }
+                    column: cellRow.treeView ? Math.min(cellRow.treeView.gridColumn, cellRow.gridCount - 1) : -1
+                    active: cellRow.current && !!cellRow.treeView && cellRow.treeView.activeFocus
+                    highlighted: cellRow.highlighted
+                    locked: cellRow.cellsLocked
+                    unit: cellRow.gridCount > 0 && typeof cellRow.gridCells[0].unit === "string" ? cellRow.gridCells[0].unit : ""
+                    unitWidth: panel.widestUnit
+                    reducedMotion: panel.reducedMotion
+                    setText: cellRow.cellSetText
+                    limitsCheck: cellRow.cellLimitsCheck
+                    stepText: cellRow.cellStepText
+                    onPicked: function(index) {
+                        panel.setCurrentRow(cellRow.treeView, cellRow.row)
+                        if (cellRow.treeView)
+                            cellRow.treeView.gridColumn = index
+                    }
+                    onTabbed: function(index, forward) {
+                        const next = index + (forward ? 1 : -1)
+                        if (next >= 0 && next < cellRow.gridCount && cellRow.beginCell(next))
+                            return
+                        panel.openNext(cellRow.treeView, cellRow.row, forward)
+                    }
+                    onFinished: function(byKey) {
+                        if (typeof panel.provider.closeValue === "function")
+                            panel.provider.closeValue()
+                        if (byKey && cellRow.treeView)
+                            cellRow.treeView.forceActiveFocus()
+                    }
+                }
             }
             // A named type in two tones, "…::" while the column gives its
             // scopes way (the review's 14.2).
@@ -1873,13 +2031,36 @@ Pane {
                             readonly property string staleNote: typeof model.staleNote === "string" ? model.staleNote : ""
                             readonly property bool updated: model.updated === true
                             readonly property bool rootRow: isAggregate && !panel.headed && depth === 0
+                            // A grid row's name is its first index (DT-1).
+                            readonly property bool gridRow: model.grid === true
+                            gridCells: gridRow && model.gridCells !== undefined ? model.gridCells : []
+                            gridParent: model.gridParent === true
+                            gridItems: itemCount
+                            cellsLocked: panel.changesOff || panel.provider.busy
+                            cellSetText: function(index, text) {
+                                const values = panel.provider.values
+                                return !!values && panel.provider.setScalarText(
+                                    values.index(index, 0, valueTree.index(valueDelegate.row, 0)), text)
+                            }
+                            cellLimitsCheck: function(index, text) {
+                                const values = panel.provider.values
+                                return values && typeof values.limitsRefusal === "function"
+                                    ? values.limitsRefusal(values.index(index, 0, valueTree.index(valueDelegate.row, 0)), text) : ""
+                            }
+                            cellStepText: function(index, text, direction) {
+                                const values = panel.provider.values
+                                return values && typeof values.limitsStepped === "function"
+                                    ? values.limitsStepped(values.index(index, 0, valueTree.index(valueDelegate.row, 0)), text, direction) : ""
+                            }
                             // "Not applied · device holds 3" under a value kept
                             // after a refused Apply (WL-9 C4).
                             readonly property string note: typeof model.note === "string" ? model.note : ""
                             kind: typeof model.kind === "string" && model.kind.length > 0 ? model.kind
                                 : !isAggregate ? "value" : summaryKind === "struct" ? "struct" : "array"
-                            cellName: rootRow ? panel.lastSegment(panel.provider.selection, name) : name
-                            cellType: typeText; cellHint: detail; cellValue: value
+                            cellName: rootRow ? panel.lastSegment(panel.provider.selection, name)
+                                : gridRow && name.indexOf("\u2026") > 0 ? name.substring(0, name.indexOf("\u2026")) + "]" : name
+                            // The elements' type is said once, on the array's row.
+                            cellType: gridRow ? "" : typeText; cellHint: detail; cellValue: value
                             cellPath: rowPath
                             pathPrefix: panel.headed ? panel.provider.selection + (panel.provider.serviceSelected ? qsTr(" request: ") : qsTr(" arguments: "))
                                                       : panel.provider.selection
@@ -2064,7 +2245,13 @@ Pane {
                             readonly property bool stale: model.stale === true
                             readonly property string staleNote: typeof model.staleNote === "string" ? model.staleNote : ""
                             readonly property bool updated: model.updated === true
-                            cellName: name; cellType: typeText; cellHint: stale && staleNote.length > 0 ? staleNote : detail
+                            readonly property bool gridRow: model.grid === true
+                            gridCells: gridRow && model.gridCells !== undefined ? model.gridCells : []
+                            gridParent: model.gridParent === true
+                            gridItems: itemCount
+                            cellsLocked: true
+                            cellName: gridRow && name.indexOf("\u2026") > 0 ? name.substring(0, name.indexOf("\u2026")) + "]" : name
+                            cellType: gridRow ? "" : typeText; cellHint: stale && staleNote.length > 0 ? staleNote : detail
                             cellValue: value
                             cellPath: typeof model.path === "string" ? model.path : ""
                             pathPrefix: panel.provider.selection + qsTr(" response: ")

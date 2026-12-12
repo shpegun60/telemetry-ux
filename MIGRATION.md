@@ -2984,3 +2984,25 @@ service status), `tests/qt_connection` (a refused Watchlist row).
 - The Viewer's Copy as TSV adds a `unit` column after `value` when any row
   copied declares one. A host that parses that text reads the title line.
 - Details' note after a refused Apply says the held value with its unit.
+
+## Arrays of scalars as a grid (DT-1, December 2026)
+
+- `ValueModel`: an array whose elements are scalars or enums shows them
+  eight to a grid row, a range row of up to eight elements named by its
+  range ("[16…23]"), with the elements' own rows under it; an array longer
+  than 1024 elements shows ranges of 1024 of grid rows. Any other array keeps
+  one element a row, in ranges of 128 past that. A grid row's type is its
+  elements', and its cells are `GridCellsRole` (one map per element: name,
+  value, editorText, editable, unsent, beyond, unit, limitsHint, ...);
+  `GridRole` marks a grid row, `GridParentRole` an array or range of them,
+  and `isGrid(index)` asks it from QML. `indexOfPath("samples[17]")` finds
+  the element through its ranges and its grid row; `setScalarText` on it
+  edits it as before. A host that walks the rows by name looks inside grid
+  rows for an element.
+- `GridCells.qml` (in the module): one grid row's cells, as many to a line
+  as keep every number whole, with one editor at a time over the cell being
+  edited; in offsets mode the "+0 … +7" over an open array's grid rows.
+  `EndpointPanel` draws grid rows with it in Details and the Batch pane:
+  Left and Right move between cells, Enter or F2 opens one, Tab moves on.
+- `ValueModel::unsentCount()` counts values only: one edited element is one
+  change, not one for each row above it ("Edited, not applied · 1 change").
