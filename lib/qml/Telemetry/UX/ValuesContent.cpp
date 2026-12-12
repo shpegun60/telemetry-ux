@@ -8,6 +8,7 @@
 #include "DynamicModels.hpp"
 #include "PathGrammar.hpp"
 #include "SchemaText.hpp"
+#include "ValueLimitsWords.hpp"
 #include <integration/telemetry/v3/ValuesReader.hpp>
 #include <telemetry/runtime/DynamicValueView.hpp>
 #include <telemetry/runtime/RuntimeSchema.hpp>
@@ -174,6 +175,18 @@ QVariant ValuesTreeModel::data(const QModelIndex& index, int role) const
 			return (at->json == 1 && at->jsonText.isEmpty()) || at->json == 2;
 		case FindRole:
 			return at->kind == QStringLiteral("range") ? QString{} : at->name;
+		case LimitsUnitRole:
+		case LimitsHintRole:
+		case LimitsBeyondRole:
+		case LimitsBeyondWordsRole: {
+			const bool value = at->kind == QStringLiteral("field") || at->kind == QStringLiteral("member") ||
+			                   at->kind == QStringLiteral("element");
+			const auto facts = value && limits ? limits(at->path, at->value) : QVariantMap{};
+			if (role == LimitsBeyondRole)
+				return facts.value(QStringLiteral("beyond"), 0);
+			return facts.value(role == LimitsUnitRole ? QStringLiteral("unit")
+			                   : role == LimitsHintRole ? QStringLiteral("hint") : QStringLiteral("words")).toString();
+		}
 		default:
 			return {};
 	}
@@ -184,7 +197,9 @@ QHash<int, QByteArray> ValuesTreeModel::roleNames() const
 	return {{NameRole, "name"},   {KindRole, "kind"},         {TypeRole, "typeText"},
 	        {ValueRole, "value"}, {UnavailableRole, "unavailable"}, {ChangedRole, "changed"},
 	        {CountRole, "count"}, {PathRole, "path"},           {NumericRole, "numeric"},
-	        {ChangedFieldsRole, "changedFields"}, {AccessRole, "access"}, {ShownKindRole, "shownKind"}};
+	        {ChangedFieldsRole, "changedFields"}, {AccessRole, "access"}, {ShownKindRole, "shownKind"},
+	        {LimitsUnitRole, "limitsUnit"}, {LimitsHintRole, "limitsHint"}, {LimitsBeyondRole, "limitsBeyond"},
+	        {LimitsBeyondWordsRole, "limitsBeyondWords"}};
 }
 
 // ---- The content ----------------------------------------------------------
@@ -198,6 +213,8 @@ struct ValuesContent::Schema {
 	std::unique_ptr<rt::RuntimeSchemaWorkspace> workspace;
 	// The schema borrows these bytes: they are kept with it.
 	QByteArray bytes;
+	// What the descriptor declares for each value path, read when first shown (VL-1).
+	QHash<QString, value_limits::Facts> limits;
 	rt::RuntimeSchema schema;
 	// The shown snapshot and its tokens, which point into it: what rows made
 	// later are filled from.
@@ -524,6 +541,30 @@ ValuesContent::ValuesContent(const QByteArray& bytes, const QByteArray& descript
 {
 	shown_.setSourceModel(&tree_);
 	tree_.populate = [this](Node& node) { populate(node); };
+	// The file's own descriptor's declarations, read once a path (VL-1).
+	tree_.limits = [this](const QString& path, const QString& value) -> QVariantMap {
+		if (!schema_ || path.isEmpty())
+			return {};
+		auto& cache = schema_->limits;
+		auto found = cache.constFind(path);
+		if (found == cache.cend()) {
+			const auto utf8 = path.toUtf8();
+			found = cache.insert(
+			    path, value_limits::facts(schema_->schema, std::string_view(utf8.constData(), std::size_t(utf8.size()))));
+		}
+		const auto& facts = *found;
+		if (facts.empty())
+			return {};
+		auto where = value_limits::Beyond::Within;
+		if (facts.range)
+			if (const auto bits = value_limits::bitsOf(value, facts.number))
+				where = value_limits::beyond(facts, *bits);
+		const auto hint = value_limits::hint(facts);
+		return {{QStringLiteral("unit"), facts.unit},
+		        {QStringLiteral("hint"), hint.isEmpty() && !facts.unit.isEmpty() ? tr("Unit %1").arg(facts.unit) : hint},
+		        {QStringLiteral("beyond"), int(where)},
+		        {QStringLiteral("words"), value_limits::beyondWords(facts, where)}};
+	};
 	const auto input = bytesOf(bytes);
 	regions_ = headerRegions(input);
 	v3::ValuesHeader header;

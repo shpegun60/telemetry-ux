@@ -48,6 +48,11 @@ Pane {
     // The header's title: the path. A host that shows something else (the
     // Batch's pane) names it otherwise.
     property string title: provider.selection
+    // The widest unit among the values on show (VL-1): every value cell's
+    // unit slot is that wide, so the digits stand right on one edge and the
+    // units start at one x. Grows while a table shows, back to 0 for another.
+    property real widestUnit: 0
+    onTitleChanged: widestUnit = 0
     // A breadcrumb's group was chosen: the Device tree shows it. A provider
     // that can ask its trees (revealGroup) is asked; a host may also listen.
     signal groupRevealRequested(string path)
@@ -160,6 +165,11 @@ Pane {
         if (selectedCategory === 1 && typeof selectionInfo.readable === "boolean" && typeof selectionInfo.writable === "boolean")
             parts.push(selectionInfo.readable && selectionInfo.writable ? qsTr("read and write")
                 : selectionInfo.readable ? qsTr("read only") : selectionInfo.writable ? qsTr("write only") : qsTr("no access"))
+        // The device's range, unit and default (VL-1), before the ID, so
+        // the ID elides first.
+        if (Array.isArray(selectionInfo.limits))
+            for (let i = 0; i < selectionInfo.limits.length; ++i)
+                parts.push(selectionInfo.limits[i])
         if (idWords.length > 0)
             parts.push(idWords)
         return infoPrefix + parts.join(" · ")
@@ -781,7 +791,22 @@ Pane {
         rowMenu.view = view
         rowMenu.row = row
         rowMenu.path = copyablePath(view, row)
+        // The device's default for the value (VL-1): offered where it is
+        // declared, enabled where the value may change and differs from it.
+        const cell = view ? view.itemAtCell(Qt.point(0, row)) : null
+        rowMenu.defaultText = cell && typeof cell.defaultText === "string" ? cell.defaultText : ""
+        rowMenu.defaultWords = cell && typeof cell.defaultWords === "string" && cell.defaultWords.length > 0
+            ? cell.defaultWords : rowMenu.defaultText
+        rowMenu.canReset = rowMenu.defaultText.length > 0 && !!cell && cell.editable === true && !panel.changesOff
+            && !panel.provider.busy && cell.editorText !== rowMenu.defaultText
         rowMenu.popup()
+    }
+    // Puts the device's default into the value: Details' draft ("Edited, not
+    // applied", nothing sent until Apply) or the Batch item's value.
+    function resetToDefault(view, row, text) {
+        if (!view || text.length === 0)
+            return false
+        return panel.provider.setScalarText(view.modelIndex(Qt.point(0, row)), text)
     }
     Menu {
         id: rowMenu
@@ -789,6 +814,17 @@ Pane {
         property var view: null
         property int row: -1
         property string path: ""
+        property string defaultText: ""
+        property string defaultWords: ""
+        property bool canReset: false
+        MenuItem {
+            objectName: "detailsResetDefault"
+            visible: rowMenu.defaultText.length > 0
+            height: visible ? implicitHeight : 0
+            enabled: rowMenu.canReset
+            text: qsTr("Reset to default (%1)").arg(rowMenu.defaultWords)
+            onTriggered: panel.resetToDefault(rowMenu.view, rowMenu.row, rowMenu.defaultText)
+        }
         MenuItem {
             objectName: "treeMenuCopyPath"
             visible: rowMenu.path.length > 0
@@ -1712,6 +1748,12 @@ Pane {
                             readonly property var editorChoices: model.editorChoices !== undefined ? model.editorChoices : []
                             readonly property bool choicesTruncated: model.editorChoicesTruncated === true
                             readonly property string takes: typeof model.takes === "string" ? model.takes : ""
+                            readonly property string unit: typeof model.unit === "string" ? model.unit : ""
+                            readonly property string limitsHint: typeof model.limitsHint === "string" ? model.limitsHint : ""
+                            readonly property int beyond: typeof model.beyond === "number" ? model.beyond : 0
+                            readonly property string beyondWords: typeof model.beyondWords === "string" ? model.beyondWords : ""
+                            readonly property string defaultWords: typeof model.defaultWords === "string" ? model.defaultWords : ""
+                            readonly property string defaultText: typeof model.defaultText === "string" ? model.defaultText : ""
                             readonly property bool stale: model.stale === true
                             readonly property string staleNote: typeof model.staleNote === "string" ? model.staleNote : ""
                             readonly property bool updated: model.updated === true
@@ -1737,6 +1779,7 @@ Pane {
                                 valueItem.maybeFlash()
                             }
                             valueComponent: ValueCell {
+                                id: valueCellItem
                                 objectName: "valueCell"
                                 editorRoom: valueDelegate.valueRoom
                                 name: valueDelegate.name
@@ -1760,6 +1803,23 @@ Pane {
                                 choicesTruncated: valueDelegate.choicesTruncated
                                 canonicalText: valueDelegate.canonicalText
                                 takes: valueDelegate.takes
+                                unit: valueDelegate.unit
+                                limitsHint: valueDelegate.limitsHint
+                                beyond: valueDelegate.beyond
+                                beyondWords: valueDelegate.beyondWords
+                                // Never narrower than its own unit; the table's
+                                // widest once every cell has said its own, again
+                                // after the table is cleared for another Field.
+                                unitWidth: Math.max(ownUnitWidth, panel.widestUnit)
+                                onOwnUnitWidthChanged: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
+                                Component.onCompleted: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
+                                Connections {
+                                    target: panel
+                                    function onWidestUnitChanged() {
+                                        if (valueCellItem.ownUnitWidth > panel.widestUnit)
+                                            panel.widestUnit = valueCellItem.ownUnitWidth
+                                    }
+                                }
                                 stale: valueDelegate.stale
                                 staleNote: valueDelegate.staleNote
                                 standingNote: valueDelegate.note
@@ -1772,6 +1832,11 @@ Pane {
                                 locked: panel.changesOff || panel.provider.busy
                                 setText: function(text) {
                                     return panel.provider.setScalarText(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), text)
+                                }
+                                limitsCheck: function(text) {
+                                    const values = panel.provider.values
+                                    return values && typeof values.limitsRefusal === "function"
+                                        ? values.limitsRefusal(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), text) : ""
                                 }
                                 loadMore: function() {
                                     panel.provider.values.fetchMore(valueTree.modelIndex(Qt.point(0, valueDelegate.row)))

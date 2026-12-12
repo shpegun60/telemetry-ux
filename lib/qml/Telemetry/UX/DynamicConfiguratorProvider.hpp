@@ -469,6 +469,9 @@ public:
 	// hex - or error: why it can't be, the type's range for a number past it}.
 	// Both empty before the row's first reading, for an enum and for nothing typed.
 	Q_INVOKABLE QVariantMap watchEditPreview(int row, const QString& text) const;
+	// "path = default" for each of the rows whose value has a default the
+	// device declares (VL-1), in their order: a Batch step that writes them.
+	Q_INVOKABLE QStringList watchDefaultLines(const QVariantList& rows) const;
 	// Every row out, as one step ("Clear the Watchlist") that puts them back
 	// in their order with their formats.
 	Q_INVOKABLE void clearWatch();

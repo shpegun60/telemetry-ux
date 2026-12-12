@@ -162,7 +162,10 @@ def main():
                 # LG-1: a line names its target and its outcome - a Command
                 # run, a refused write, a Service, a grouped warning and its
                 # resolution - severity by glyph, the source column at 360 px.
-                ('log-lines', 'telemetry_qml_log_lines', r'Log lines checks=(\d+) warnings=0', 50)):
+                ('log-lines', 'telemetry_qml_log_lines', r'Log lines checks=(\d+) warnings=0', 50),
+                # VL-1: the device's range, unit and default in words - the
+                # hint, the header, the refusal, a value outside the range.
+                ('value-limits', 'telemetry_qml_value_limits', r'Value limits checks=(\d+) failures=0 warnings=0', 50)):
             binary = output / 'build' / (binary_name + ('.exe' if os.name == 'nt' else ''))
             found = re.search(pattern, run(name, [binary, output]))
             if not found or int(found[1]) < least:

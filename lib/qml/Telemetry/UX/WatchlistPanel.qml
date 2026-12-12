@@ -948,6 +948,15 @@ Pane {
         if (width > numberSeen)
             numberSeen = width
     }
+    // The device's units (VL-1): a slot of their own right of the values,
+    // as wide as the widest unit shown, so digits stand on one edge and
+    // units start at one x; 0 wide while no row has a unit. Never gives way.
+    property real unitSeen: 0
+    readonly property real unitSlot: unitSeen > 0 ? Math.ceil(unitSeen) + Type.groupSpacing : 0
+    function noteUnit(width) {
+        if (width > unitSeen)
+            unitSeen = width
+    }
     function noteShortType(width) {
         if (width > typeShortPending) {
             typeShortPending = width
@@ -980,7 +989,7 @@ Pane {
         valuePending = typePending = statusPending = namePending = typeShortPending = 0
         deepestPending = 0
         accessPending = false
-        valueSeen = typeSeen = statusSeen = numberSeen = nameSeen = typeShortSeen = statSeen = 0
+        valueSeen = typeSeen = statusSeen = numberSeen = nameSeen = typeShortSeen = statSeen = unitSeen = 0
         deepestSeen = 0
         accessSeen = false
         ++measureEpoch
@@ -1014,7 +1023,7 @@ Pane {
     readonly property real valueColumn: count === 0 ? 0
         : Math.max(Math.round(Type.bodyPixels * 4.2),
                    Math.min(Math.ceil(numberSeen) + pencilRoom, listWidth * 0.55),
-                   Math.min(Math.ceil(valueSeen) + pencilRoom, Type.bodyPixels * 16.5, listWidth * 0.4))
+                   Math.min(Math.ceil(valueSeen) + pencilRoom, Type.bodyPixels * 16.5, listWidth * 0.4)) + unitSlot
     // Type never hides (WL-9 A2): as wide as the widest type, 3 to 9.6 body
     // heights; a row whose name would drop below its floor takes its room
     // from its own type, which elides at its right, the whole in its tooltip.
@@ -1198,10 +1207,13 @@ Pane {
             return ""
         const chosen = Array.from({length: columnsChosen.length}, (unused, i) => columnsChosen[i])
         const titles = {minimum: qsTr("Min"), maximum: qsTr("Max"), mean: qsTr("Mean"), age: qsTr("Age")}
-        let withLimits = false
-        for (let i = 0; i < cells.length; ++i)
+        let withLimits = false, withUnits = false
+        for (let i = 0; i < cells.length; ++i) {
             withLimits = withLimits || limits[cells[i].path] !== undefined
-        const head = [qsTr("Name"), qsTr("Value"), qsTr("Type"), qsTr("rw"), qsTr("Status")].concat(chosen.map(name => titles[name]))
+            withUnits = withUnits || (typeof cells[i].unit === "string" && cells[i].unit.length > 0)
+        }
+        const head = [qsTr("Name"), qsTr("Value")].concat(withUnits ? [qsTr("Unit")] : [],
+                     [qsTr("Type"), qsTr("rw"), qsTr("Status")], chosen.map(name => titles[name]))
         if (withLimits)
             head.push(qsTr("Low"), qsTr("High"))
         const clean = text => String(text).replace(/[\t\r\n]+/g, " ")
@@ -1210,8 +1222,9 @@ Pane {
             const cell = cells[i]
             const limit = limits[cell.path]
             const beyond = beyondOf(limit, cell.sampleValue)
-            const line = [cell.path, cell.value, cell.type, cell.access,
-                          beyond !== 0 ? beyondWords(limit, beyond) : cell.status.length > 0 ? statusWord(cell.status) : ""]
+            const line = [cell.path, cell.value].concat(withUnits ? [cell.unit || ""] : [],
+                          [cell.type, cell.access,
+                           beyond !== 0 ? beyondWords(limit, beyond) : cell.status.length > 0 ? statusWord(cell.status) : ""])
             const recent = chosen.length > 0 && plotTraces ? plotTraces.recent(cell.path) : null
             const states = recent !== null && plotTraces.categorical(cell.path)
             for (const name of chosen) {
@@ -1920,7 +1933,8 @@ Pane {
                 title: panel.extrasHidden ? qsTr("Columns (no room)") : qsTr("Columns")
                 Repeater {
                     model: [{name: "minimum", text: qsTr("Min")}, {name: "maximum", text: qsTr("Max")},
-                            {name: "mean", text: qsTr("Mean")}, {name: "age", text: qsTr("Age")}]
+                            {name: "mean", text: qsTr("Mean")}, {name: "age", text: qsTr("Age")},
+                            {name: "range", text: qsTr("Range")}, {name: "default", text: qsTr("Default")}]
                     MenuItem {
                         required property var modelData
                         objectName: "watchColumnItem_" + modelData.name
@@ -2276,8 +2290,11 @@ Pane {
                     width: panel.extraWidth(modelData)
                     horizontalAlignment: Text.AlignRight
                     text: modelData === "saved" ? qsTr("Saved") : modelData === "minimum" ? qsTr("Min") : modelData === "maximum" ? qsTr("Max")
-                        : modelData === "mean" ? qsTr("Mean") : qsTr("Age")
+                        : modelData === "mean" ? qsTr("Mean") : modelData === "range" ? qsTr("Range")
+                        : modelData === "default" ? qsTr("Default") : qsTr("Age")
                     readonly property string words: modelData === "saved" ? qsTr("The value in %1").arg(panel.setName)
+                        : modelData === "range" ? qsTr("The values the device accepts, as it declares them")
+                        : modelData === "default" ? qsTr("The value the device declares as its default")
                         : modelData === "minimum" ? qsTr("The smallest reading of the last 10 minutes")
                         : modelData === "maximum" ? qsTr("The largest reading of the last 10 minutes")
                         : modelData === "mean" ? qsTr("The mean of the readings of the last 10 minutes")
@@ -2702,9 +2719,23 @@ Pane {
                 readonly property var limit: panel.limits[watchRow.name]
                 readonly property real reading: typeof model.sampleValue === "number" ? model.sampleValue : NaN
                 readonly property int beyond: panel.beyondOf(limit, reading)
+                // VL-1: what the device declares - the unit, the range line,
+                // and a reading past its own range (the user's Limit, more
+                // specific, wins the Status word).
+                readonly property string unit: typeof model.unit === "string" ? model.unit : ""
+                readonly property string limitsHint: typeof model.limitsHint === "string" ? model.limitsHint : ""
+                readonly property int rangeBeyond: typeof model.rangeBeyond === "number" && ok ? model.rangeBeyond : 0
+                readonly property string rangeStatus: typeof model.rangeStatus === "string" ? model.rangeStatus : ""
+                readonly property string rangeWords: typeof model.rangeWords === "string" ? model.rangeWords : ""
+                readonly property string rangeText: typeof model.rangeText === "string" ? model.rangeText : ""
+                readonly property string defaultShort: typeof model.defaultShort === "string" ? model.defaultShort : ""
+                readonly property string defaultWords: typeof model.defaultWords === "string" ? model.defaultWords : ""
+                readonly property string defaultText: typeof model.defaultText === "string" ? model.defaultText : ""
+                readonly property string editorNow: typeof model.editorText === "string" ? model.editorText : ""
                 // 0 polled, 1 pushed by the device, 2 pushed but none for a while (SUB-1).
                 readonly property int pushed: typeof model.pushed === "number" ? model.pushed : 0
                 readonly property string statusText: beyond !== 0 ? panel.beyondWords(limit, beyond)
+                    : rangeBeyond !== 0 && rangeStatus.length > 0 ? rangeStatus
                     : pushed === 2 ? qsTr("No update for %1").arg(panel.durationText(panel.pace.sincePushMs))
                     : ok && setDiffers ? qsTr("Not as saved")
                     : ok || quiet || (nested && !missing) || isGroup ? "" : panel.statusWord(status)
@@ -2830,7 +2861,7 @@ Pane {
                 // The value's colour: the change mark's info, a reading's
                 // primary, else muted; the selection's foreground on a focused one.
                 readonly property color valueInk: active ? Theme.selectedForeground
-                                                : beyond !== 0 ? Theme.warning
+                                                : beyond !== 0 || rangeBeyond !== 0 ? Theme.warning
                                                 : pushed === 2 ? Theme.textMuted
                                                 : changeMarked ? Theme.info : ok ? Theme.textPrimary : muted
                 // One line, plus the cell's caption while it has something to say.
@@ -3183,6 +3214,7 @@ Pane {
                         objectName: "watchValueText"
                         visible: !watchRow.twoTone || watchRow.unconfirmed
                         anchors.fill: parent
+                        anchors.rightMargin: panel.unitSlot
                         verticalAlignment: Text.AlignVCenter
                         textFormat: Text.PlainText
                         // Not read yet: a dash at the value's alignment, no word.
@@ -3199,11 +3231,12 @@ Pane {
                         objectName: "watchValueTwoTone"
                         visible: watchRow.twoTone && !watchRow.unconfirmed
                         anchors.right: parent.right
+                        anchors.rightMargin: panel.unitSlot
                         anchors.verticalCenter: parent.verticalCenter
                         Text {
                             id: wordText
                             objectName: "watchValueWord"
-                            width: Math.max(0, Math.min(implicitWidth, valueBox.width - codeText.implicitWidth))
+                            width: Math.max(0, Math.min(implicitWidth, valueBox.width - panel.unitSlot - codeText.implicitWidth))
                             textFormat: Text.PlainText
                             text: watchRow.valueWord
                             elide: Text.ElideRight
@@ -3229,7 +3262,7 @@ Pane {
                         visible: watchRow.differs
                         width: panel.markSize
                         height: panel.markSize
-                        readonly property real textStart: valueBox.width - (watchRow.twoTone ? twoToneRow.width : Math.min(valueText.contentWidth, valueBox.width))
+                        readonly property real textStart: valueBox.width - panel.unitSlot - (watchRow.twoTone ? twoToneRow.width : Math.min(valueText.contentWidth, valueBox.width))
                         x: textStart - Type.spacing - width
                         y: (Type.rowHeight - height) / 2
                         name: "warning"
@@ -3243,18 +3276,43 @@ Pane {
                         visible: watchRow.pushed > 0 && !watchRow.differs
                         width: panel.markSize
                         height: panel.markSize
-                        readonly property real textStart: valueBox.width - (watchRow.twoTone ? twoToneRow.width : Math.min(valueText.contentWidth, valueBox.width))
+                        readonly property real textStart: valueBox.width - panel.unitSlot - (watchRow.twoTone ? twoToneRow.width : Math.min(valueText.contentWidth, valueBox.width))
                         x: textStart - Type.spacing - width
                         y: (Type.rowHeight - height) / 2
                         name: "download"
                         color: watchRow.active ? Theme.selectedForeground : watchRow.pushed === 2 ? Theme.warning : Theme.textSecondary
                         Accessible.ignored: true
                     }
+                    // The unit, left-aligned in the slot; beside a value only.
+                    Text {
+                        id: unitText
+                        objectName: "watchValueUnit"
+                        visible: panel.unitSlot > 0 && watchRow.unit.length > 0 && !watchRow.missing
+                                 && valueBox.plain !== "–" && valueBox.plain.length > 0
+                        x: valueBox.width - panel.unitSlot + Type.groupSpacing
+                        width: panel.unitSeen
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        text: watchRow.unit
+                        elide: Text.ElideRight
+                        font.family: Type.fixedFamily
+                        color: watchRow.active ? Theme.selectedForeground : Theme.textSecondary
+                        TextMetrics {
+                            id: unitMetrics
+                            font: unitText.font
+                            text: watchRow.unit
+                            onAdvanceWidthChanged: panel.noteUnit(Math.ceil(advanceWidth))
+                            Component.onCompleted: panel.noteUnit(Math.ceil(advanceWidth))
+                        }
+                    }
                     HoverHandler { id: valueHover }
                     PlainToolTip {
                         visible: valueHover.hovered && text.length > 0
                         delay: 700
-                        text: watchRow.pushed === 1 && !watchRow.differs && !watchRow.unconfirmed ? panel.pushedWords
+                        // Its words, then the device's range on a line of its own.
+                        text: [(watchRow.rangeBeyond !== 0 && watchRow.rangeWords.length > 0
+                            ? qsTr("%1. Shown as the device sent it.").arg(watchRow.rangeWords)
+                            : watchRow.pushed === 1 && !watchRow.differs && !watchRow.unconfirmed ? panel.pushedWords
                             : watchRow.differs ? qsTr("You wrote %1; the device reads back %2.").arg(watchRow.writtenText).arg(watchRow.shownText)
                             : watchRow.unconfirmed ? qsTr("You wrote %1; it was not read back.").arg(watchRow.writtenText)
                             : watchRow.waitingText.length > 0 ? watchRow.waitingText
@@ -3265,7 +3323,8 @@ Pane {
                             : watchRow.ownFormat === panel.format
                               ? qsTr("%1 · shown in %2").arg(watchRow.shownText).arg(panel.formatWord(watchRow.ownFormat))
                             : qsTr("%1 · shown in %2 (the Watchlist shows %3)").arg(watchRow.shownText)
-                                  .arg(panel.formatWord(watchRow.ownFormat)).arg(panel.formatWord(panel.format))
+                                  .arg(panel.formatWord(watchRow.ownFormat)).arg(panel.formatWord(panel.format))),
+                               watchRow.limitsHint].filter(part => part.length > 0).join("\n")
                     }
                 }
                 // A double-click on the value opens its editor (WL-9 C1), also
@@ -3308,6 +3367,10 @@ Pane {
                         valueWord: watchRow.twoTone ? watchRow.valueWord : ""
                         valueCode: watchRow.twoTone ? watchRow.valueCode : ""
                         typeText: watchRow.typeText
+                        unit: watchRow.unit
+                        unitWidth: panel.unitSeen
+                        limitsHint: watchRow.limitsHint
+                        beyond: watchRow.rangeBeyond
                         editable: watchRow.editableRow
                         editorText: typeof watchRow.model.editorText === "string" ? watchRow.model.editorText
                             : watchRow.model.sampleExact === true
@@ -3385,6 +3448,10 @@ Pane {
                         text: {
                             if (modelData === "saved")
                                 return watchRow.setEntry && watchRow.setEntry.saved !== undefined ? watchRow.setEntry.saved : ""
+                            if (modelData === "range")
+                                return watchRow.rangeText
+                            if (modelData === "default")
+                                return watchRow.defaultShort
                             const recent = watchRow.recent
                             if (!recent)
                                 return ""
@@ -3895,6 +3962,32 @@ Pane {
                     panel.writeRow(rowMenu.item, rowMenu.item.setEntry.saved)
                 else
                     panel.batchDifferences(panel.sourcesAt(panel.menuRow))
+            }
+        }
+        // VL-1: the device's default written back at once, as a saved value
+        // is; for a selection, the defaults as one Batch step.
+        MenuItem {
+            id: defaultItem
+            objectName: "watchRowWriteDefault"
+            readonly property bool one: rowMenu.many === 0 && rowMenu.item !== null && !rowMenu.item.isGroup
+                                        && rowMenu.item.defaultText.length > 0
+            readonly property var lines: rowMenu.many > 0 && typeof panel.provider.watchDefaultLines === "function"
+                                         ? panel.provider.watchDefaultLines(panel.sourcesAt(panel.menuRow)) : []
+            visible: one || lines.length > 0
+            height: visible ? implicitHeight : 0
+            enabled: one ? rowMenu.item.writable === true && !panel.changeLocked && rowMenu.item.editorNow !== rowMenu.item.defaultText
+                         : panel.setBatch
+            text: one ? qsTr("Write the default (%1)").arg(rowMenu.item.defaultWords.length > 0 ? rowMenu.item.defaultWords : rowMenu.item.defaultText)
+                      : qsTr("Add %Ln defaults to the Batch", "", lines.length)
+            onTriggered: {
+                if (one) {
+                    panel.writeRow(rowMenu.item, rowMenu.item.defaultText)
+                    return
+                }
+                const result = panel.provider.addBatchPaths(lines)
+                panel.say(result.status === "ok" ? qsTr("Added %Ln defaults to the Batch; execute it to write them", "", lines.length)
+                                                 : (result.message || qsTr("The defaults were not added to the Batch.")),
+                          result.serial || 0)
             }
         }
         // S4-H: a low and a high a reading should stay within.

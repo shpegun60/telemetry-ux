@@ -10,6 +10,7 @@
 #include "QmlTypes.hpp"
 #include "SchemaText.hpp"
 #include "ScalarEditorMetadata.hpp"
+#include "ValueLimitsWords.hpp"
 #include "ValueWords.hpp"
 #include "WatchLeaves.hpp"
 #include "PathGrammar.hpp"
@@ -568,6 +569,22 @@ std::unique_ptr<Row> valueRow(const Reader& inspector, const ins::NodeHandle& ha
 struct EndpointModel::Impl {
 	Tree tree;
 	Reader inspector;
+	// The device's declarations (setLimits), by row path.
+	std::function<telemetry::runtime::RuntimeSchema()> limitsSchema;
+	mutable QHash<QString, value_limits::Facts> limitsCache;
+	const value_limits::Facts& limitsOf(const QString& path) const
+	{
+		static const value_limits::Facts none;
+		if (!limitsSchema || path.isEmpty())
+			return none;
+		if (const auto found = limitsCache.constFind(path); found != limitsCache.cend())
+			return *found;
+		const auto schema = limitsSchema();
+		if (!schema.valid())
+			return none;
+		const auto utf8 = path.toUtf8();
+		return *limitsCache.insert(path, value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size()))));
+	}
 	std::uint64_t admission = 0;
 	PresentationOverlay presentation;
 	QString fingerprint;
@@ -771,10 +788,33 @@ void EndpointModel::setPresentation(const PresentationOverlay& overlay, const QS
 	}
 }
 
+void EndpointModel::setLimits(std::function<telemetry::runtime::RuntimeSchema()> schema)
+{
+	// The provider sets it with every presentation: the first source tells
+	// the rows, a later one only replaces it. What was read goes with a new
+	// schema or new rows (setSchemaMetadata, rebuild), never on a click.
+	const bool first = !impl_->limitsSchema;
+	impl_->limitsSchema = std::move(schema);
+	if (!first || changing())
+		return;
+	impl_->limitsCache.clear();
+	QVector<QModelIndex> indices;
+	for (auto* row : std::as_const(impl_->tree.rows))
+		indices.append(createIndex(row->row, 0, row->token));
+	const QPointer<EndpointModel> alive(this);
+	for (const auto& index : indices) {
+		if (!alive)
+			return;
+		if (impl_->tree.at(this, index))
+			Q_EMIT dataChanged(index, index, {UnitRole, LimitsHintRole, RangeBeyondRole, RangeWordsRole});
+	}
+}
+
 void EndpointModel::setSchemaMetadata(const telemetry::runtime::RuntimeSchema& schema)
 {
 	if (changing() || !impl_->matchesSchema(schema))
 		return;
+	impl_->limitsCache.clear();
 	impl_->leaves.reset(schema);
 	QVector<QModelIndex> indices;
 	QString widest, widestShort;
@@ -920,6 +960,7 @@ void EndpointModel::rebuild(const WorkbenchView& view)
 void EndpointModel::rebuildSource(const Inspector* inspector, const Workbench* workbench,
                                   const WorkbenchView* view)
 {
+	impl_->limitsCache.clear();
 	if (changing())
 		return;
 	impl_->tree.changing = true;
@@ -1317,9 +1358,33 @@ QVariant EndpointModel::data(const QModelIndex& index, int role) const
 			           ? row->signature : row->type;
 		case AccessTextRole:
 			return row->accessText;
-		case UnitRole:
-			return row->previewOwner || (row->endpoint && row->category == static_cast<int>(Category::Field))
-			           ? hints.unit : QString{};
+		case UnitRole: {
+			// The device's unit first; a presentation file's where it declares none.
+			if (!(row->previewOwner || (row->endpoint && row->category == static_cast<int>(Category::Field))))
+				return QString{};
+			const auto& facts = impl_->limitsOf(row->previewRange ? QString{} : row->path.isEmpty() ? row->name : row->path);
+			return facts.unit.isEmpty() ? hints.unit : facts.unit;
+		}
+		case LimitsHintRole:
+		case RangeBeyondRole:
+		case RangeWordsRole: {
+			const bool value = row->previewOwner || row->previewChild ||
+			                   (row->endpoint && row->category == static_cast<int>(Category::Field));
+			if (!value || row->previewRange)
+				return role == RangeBeyondRole ? QVariant(0) : QVariant(QString{});
+			const auto& facts = impl_->limitsOf(row->path.isEmpty() ? row->name : row->path);
+			if (role == LimitsHintRole) {
+				const auto hint = value_limits::hint(facts);
+				return hint.isEmpty() && !facts.unit.isEmpty() ? tr("Unit %1").arg(facts.unit) : hint;
+			}
+			auto where = value_limits::Beyond::Within;
+			if (facts.range && row->previewOwner && impl_->previewCurrent() && !row->aggregate) {
+				const auto shown = impl_->previews->value(row->previewFieldId, row->typeId, row->previewOffset);
+				if (const auto bits = value_limits::bitsOf(shown, facts.number))
+					where = value_limits::beyond(facts, *bits);
+			}
+			return role == RangeBeyondRole ? QVariant(int(where)) : QVariant(value_limits::beyondWords(facts, where));
+		}
 		case WireBytesRole:
 			return row->wireBytes;
 		case TypeIdRole:
@@ -1412,7 +1477,8 @@ QHash<int, QByteArray> EndpointModel::roleNames() const
 	        {CommandCountRole, "commandCount"}, {ServiceCountRole, "serviceCount"},
 	        {GroupCountRole, "groupCount"}, {TypeNameRole, "typeName"},
 	        {TypeSpokenRole, "typeSpoken"}, {IdTextRole, "idText"}, {IdWireRole, "idWire"},
-	        {ColumnIdRole, "columnId"}};
+	        {ColumnIdRole, "columnId"}, {LimitsHintRole, "limitsHint"},
+	        {RangeBeyondRole, "rangeBeyond"}, {RangeWordsRole, "rangeWords"}};
 }
 
 QString EndpointModel::pathOf(const QModelIndex& index) const
@@ -1638,6 +1704,12 @@ struct ValueModel::Impl {
 	// by path, for UpdatedRole; empty when the rows compare nothing.
 	QHash<QString, QString> previous;
 	bool updatePending = false;
+	// The device's declarations (setLimits): where the schema comes from, the
+	// endpoint the rows belong to, and what each row's path read, kept until
+	// the rows or the source change.
+	std::function<telemetry::runtime::RuntimeSchema()> limitsSchema;
+	QString limitsEndpoint;
+	mutable QHash<QString, value_limits::Facts> limitsCache;
 
 	// Takes the values noted by noteUpdate() for the rows about to be made;
 	// any other reset compares nothing.
@@ -1645,6 +1717,37 @@ struct ValueModel::Impl {
 	{
 		if (!std::exchange(updatePending, false))
 			previous.clear();
+		limitsCache.clear();
+	}
+
+	// What the device declares for a row's value; empty facts for a range
+	// row, a response, or without a source.
+	const value_limits::Facts& limitsOf(const Row& row) const
+	{
+		static const value_limits::Facts none;
+		if (!limitsSchema || limitsEndpoint.isEmpty() || row.valueRange)
+			return none;
+		const auto key = pathKey(row.valuePath);
+		if (const auto found = limitsCache.constFind(key); found != limitsCache.cend())
+			return *found;
+		const auto schema = limitsSchema();
+		if (!schema.valid())
+			return none;
+		const QString path = key.isEmpty() ? limitsEndpoint
+		                     : key.startsWith(QLatin1Char('[')) ? limitsEndpoint + key
+		                                                        : limitsEndpoint + QLatin1Char('.') + key;
+		const auto utf8 = path.toUtf8();
+		return *limitsCache.insert(key, value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size()))));
+	}
+
+	// Where a scalar row's value falls against its range.
+	value_limits::Beyond beyondOf(const Row& row) const
+	{
+		const auto& facts = limitsOf(row);
+		if (!row.scalar || !facts.range)
+			return value_limits::Beyond::Within;
+		const auto bits = value_limits::bitsOf(row.canonicalText, row.code);
+		return bits ? value_limits::beyond(facts, *bits) : value_limits::Beyond::Within;
 	}
 
 	bool updated(const Row& row) const
@@ -2027,6 +2130,37 @@ void ValueModel::setPresentation(const PresentationOverlay& overlay, const QStri
 	}
 }
 
+void ValueModel::setLimits(std::function<telemetry::runtime::RuntimeSchema()> schema, const QString& endpoint,
+                           bool notify)
+{
+	if (!impl_->limitsSchema == !schema && impl_->limitsEndpoint == endpoint && !schema)
+		return;
+	impl_->limitsSchema = std::move(schema);
+	impl_->limitsEndpoint = endpoint;
+	impl_->limitsCache.clear();
+	if (!notify || changing())
+		return;
+	QVector<QModelIndex> indices;
+	for (const auto* row : std::as_const(impl_->tree.rows))
+		indices.append(createIndex(row->row, 0, row->token));
+	const QPointer<ValueModel> alive(this);
+	for (const auto& index : indices) {
+		if (!alive)
+			return;
+		if (impl_->tree.at(this, index))
+			Q_EMIT dataChanged(index, index, {ValueRole, UnitRole, LimitsHintRole, DefaultWordsRole, BeyondRole,
+			                                 BeyondWordsRole});
+	}
+}
+
+QString ValueModel::limitsRefusal(const QModelIndex& index, const QString& text) const
+{
+	const auto* row = impl_->tree.at(this, index);
+	if (!row || !row->scalar || !impl_->current())
+		return {};
+	return value_limits::checkText(impl_->limitsOf(*row), text, row->code);
+}
+
 void ValueModel::setSchemaMetadata(const telemetry::runtime::RuntimeSchema& schema)
 {
 	if (changing())
@@ -2305,9 +2439,24 @@ QVariant ValueModel::data(const QModelIndex& index, int role) const
 		case DetailRole:
 			return hints.displayDetail(row->name, row->detail);
 		case ValueRole:
-			// "–" stands for no value, never with a unit after it.
-			return row->aggregate || (impl_->shape && row->value == Impl::dash()) ? row->value
-			                                                                       : hints.displayValue(row->value);
+			// "–" stands for no value, never with a unit after it; a unit the
+			// device declares stands in its own slot (UnitRole), so the
+			// value is bare and a presentation file's unit gives way to it.
+			return row->aggregate || (impl_->shape && row->value == Impl::dash()) || !impl_->limitsOf(*row).unit.isEmpty()
+			           ? row->value
+			           : hints.displayValue(row->value);
+		case UnitRole:
+			return row->aggregate && row->type == QStringLiteral("struct") ? QString{} : impl_->limitsOf(*row).unit;
+		case LimitsHintRole:
+			return value_limits::hint(impl_->limitsOf(*row));
+		case DefaultWordsRole:
+			return impl_->limitsOf(*row).defaultWords;
+		case BeyondRole:
+			return int(impl_->beyondOf(*row));
+		case BeyondWordsRole:
+			return value_limits::beyondWords(impl_->limitsOf(*row), impl_->beyondOf(*row));
+		case DefaultTextRole:
+			return row->scalar ? impl_->limitsOf(*row).defaultText : QString{};
 		case UpdatedRole:
 			return impl_->updated(*row);
 		case TypeRole:
@@ -2410,7 +2559,13 @@ QHash<int, QByteArray> ValueModel::roleNames() const
 	        {SummaryKindRole, "summaryKind"},
 	        {UpdatedRole, "updated"},
 	        {KindRole, "kind"},
-	        {NoteRole, "note"}};
+	        {NoteRole, "note"},
+	        {UnitRole, "unit"},
+	        {LimitsHintRole, "limitsHint"},
+	        {DefaultWordsRole, "defaultWords"},
+	        {BeyondRole, "beyond"},
+	        {BeyondWordsRole, "beyondWords"},
+	        {DefaultTextRole, "defaultText"}};
 }
 
 QHash<QString, QString> ValueModel::unsentTexts() const

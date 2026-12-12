@@ -32,6 +32,13 @@ TreeViewDelegate {
     property string accessText: ""
     property string accessMark: ""
     property string unit: ""
+    // VL-1: the device's range line ("Range 0 to 10 V/V · default 1", or
+    // "Unit V") for the tooltip, and a preview value past the range: the
+    // warning ink, its glyph and its words.
+    property string limitsHint: ""
+    property int rangeBeyond: 0
+    property string rangeWords: ""
+    readonly property bool outOfRange: rangeBeyond !== 0 && previewValue.length > 0 && !previewAggregate
     property bool previewEligible: false
     property bool previewAggregate: false
     property bool previewChild: false
@@ -217,11 +224,13 @@ TreeViewDelegate {
     readonly property string shownValue: !valueShown || (previewAggregate && hasChildren && expanded) ? ""
         : previewValue.length > 0 ? previewValue + (!previewAggregate && unit.length > 0 ? " " + unit : "") : "—"
     readonly property string secondaryText: [metadataText, stateText].filter(function(part) { return part.length > 0 }).join(" · ")
-    readonly property string fullDescription: [hint, metadataText, shownValue, stateText, previewReason]
+    readonly property string fullDescription: [hint, metadataText, shownValue, outOfRange ? rangeWords : "",
+                                                   limitsHint, stateText, previewReason]
         .filter(function(part) { return part.length > 0 }).join("\n")
     // The name's tooltip (family A10): the path, then the row in words, an
     // enum's names, and what its value says.
-    readonly property string toolTipText: [pathText.length > 0 ? pathText : name, hint, idLine, typeNames, shownValue, stateText, previewReason]
+    readonly property string toolTipText: [pathText.length > 0 ? pathText : name, hint, idLine, typeNames, limitsHint,
+                                           shownValue, outOfRange ? rangeWords : "", stateText, previewReason]
         .filter(function(part) { return part.length > 0 }).join("\n")
     readonly property color secondaryColor: highlighted ? palette.highlightedText
         : failed ? Theme.warning : Theme.textSecondary
@@ -496,8 +505,17 @@ TreeViewDelegate {
                     text: treeRow.shownValue
                     color: treeRow.selectedActive ? treeRow.selectedText
                         : treeRow.stale || treeRow.failed || treeRow.previewValue.length === 0 ? Theme.textMuted
+                        : treeRow.outOfRange ? Theme.warning
                         : treeRow.textColor
                     onImplicitWidthChanged: treeRow.remeasure()
+                    // Past the device's range: the glyph left of the value, never colour alone.
+                    ErrorGlyph {
+                        objectName: "endpointRowBeyond"
+                        visible: treeRow.outOfRange && tableValue.visible
+                        color: treeRow.selectedActive ? treeRow.selectedText : Theme.warning
+                        x: tableValue.width - Math.min(tableValue.contentWidth, tableValue.width) - width - Type.spacing
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
                     HoverHandler { id: tableValueHover }
                     Accessible.description: treeRow.fullDescription
                     // Nothing to describe, no tooltip.

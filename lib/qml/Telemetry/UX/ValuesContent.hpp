@@ -70,8 +70,15 @@ public:
 		FindRole,        // the name Find looks in: none for a range
 		ChangedFieldsRole, // a group's Fields whose bytes the latest snapshot changed
 		AccessRole,       // a Field's access, "rw", "r-", "-w" or "--"; empty below it
-		ShownKindRole     // the Device tree's kind, for the icon: "group", "value",
+		ShownKindRole,    // the Device tree's kind, for the icon: "group", "value",
 		                  // "struct", "array"; empty for a range
+		// The file's own descriptor's declarations (VL-1): the unit, the
+		// range line, and where the value falls against the range (-1
+		// below, 1 above, 2 outside) with the words for it.
+		LimitsUnitRole,
+		LimitsHintRole,
+		LimitsBeyondRole,
+		LimitsBeyondWordsRole
 	};
 	Q_ENUM(Role)
 
@@ -103,6 +110,9 @@ public:
 	void touched(const std::vector<const Node*>& nodes);
 	// Makes a row's children the first time it is opened.
 	std::function<void(Node&)> populate;
+	// What the file's descriptor declares for a value at a path, given its
+	// shown text (VL-1): {unit, hint, beyond, words}; empty without a source.
+	std::function<QVariantMap(const QString& path, const QString& value)> limits;
 	// Appends made rows below a node.
 	void append(Node& under, std::vector<std::unique_ptr<Node>> rows);
 

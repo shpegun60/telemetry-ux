@@ -606,6 +606,10 @@ FocusScope {
                 access: typeof model.access === "string" ? model.access : ""
                 kindShown: true
                 shownKind: typeof model.shownKind === "string" ? model.shownKind : ""
+                unit: typeof model.limitsUnit === "string" ? model.limitsUnit : ""
+                limitsHint: typeof model.limitsHint === "string" ? model.limitsHint : ""
+                beyond: typeof model.limitsBeyond === "number" ? model.limitsBeyond : 0
+                beyondWords: typeof model.limitsBeyondWords === "string" ? model.limitsBeyondWords : ""
                 onContextMenuRequested: function(index, x, y) { view.openMenu(index, this, x, y) }
             }
             ScrollBar.vertical: ScrollBar {}

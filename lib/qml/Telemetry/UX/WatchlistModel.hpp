@@ -122,7 +122,24 @@ public:
 		ChangedAtRole,
 		// How the row's value comes (SUB-1): 0 polled, 1 pushed by the device,
 		// 2 pushed but no push has come for three periods (stale).
-		PushedRole
+		PushedRole,
+		// The device's declarations for the row's value (VL-1, setLimits):
+		// its unit, the hint "Range 0 to 10 V/V · default 1", where the value
+		// read falls against the range (-1 below, 0 within, 1 above, 2
+		// outside: NaN), the Status word for it ("Above range") and the
+		// sentence ("Above the device's range, 0 to 10 V/V").
+		UnitRole,
+		LimitsHintRole,
+		RangeBeyondRole,
+		RangeStatusRole,
+		RangeWordsRole,
+		// The Range and Default columns: "0 to 10" and the default's words
+		// without the unit beside the value; the default in words with its
+		// unit for a menu ("1 V/V"), and as an editor takes it ("1").
+		RangeTextRole,
+		DefaultShortRole,
+		DefaultWordsRole,
+		DefaultTextRole
 	};
 	Q_ENUM(Role)
 	static constexpr int maxRows = watchlistRowLimit;
@@ -130,6 +147,16 @@ public:
 	~WatchlistModel() override;
 	// Metadata is copied before the first reading. No descriptor borrow remains.
 	void setSchemaMetadata(const telemetry::runtime::RuntimeSchema& schema);
+	// Where the rows' range, unit and default come from (VL-1): the current
+	// schema when asked; an invalid one gives none. Each row's name is its
+	// path ("device/Config.Gain").
+	void setLimits(std::function<telemetry::runtime::RuntimeSchema()> schema);
+	// A value about to be written to a row, as decimal text, held to the
+	// device's range: the refusal, or empty when the device takes it.
+	[[nodiscard]] QString limitsRefusal(int row, const QString& text) const;
+	// The device's default of a row's value as an editor takes it; empty
+	// where none is declared.
+	[[nodiscard]] QString defaultText(int row) const;
 	void bind(const Workbench& owner) noexcept;
 	void bind(std::function<bool()> current);
 	// Asked once per row as it is added: whether the row accepts writes, and
@@ -270,6 +297,9 @@ private:
 	bool insertable(const QVector<WatchEntry>& entries) const;
 
 	std::unique_ptr<detail::ScalarEditorMetadata> metadata_;
+	// The device's limits by row name, read from the schema when first asked.
+	struct Limits;
+	std::unique_ptr<Limits> limits_;
 	QVector<Row> rows_;
 	int count_ = 0;
 	quintptr nextToken_ = 1;

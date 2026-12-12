@@ -234,7 +234,14 @@ public:
 		// What the Device tree's ID column says (NT-1): an endpoint's "1:0", a
 		// group's number - the group part of the endpoints directly in it -
 		// and nothing for a group with none of its own or a row in a Field.
-		ColumnIdRole
+		ColumnIdRole,
+		// The device's declarations for a Field's or a value's row (VL-1,
+		// setLimits): the range line for the tooltip, and where its preview
+		// value falls against the range with the words for it. UnitRole
+		// gives the device's unit first.
+		LimitsHintRole,
+		RangeBeyondRole,
+		RangeWordsRole
 	};
 	Q_ENUM(Role)
 
@@ -250,6 +257,9 @@ public:
 	// Copy labels and sizes from the currently admitted schema. No schema or
 	// descriptor views are retained, and metadata publication never sends I/O.
 	void setSchemaMetadata(const telemetry::runtime::RuntimeSchema& schema);
+	// Where the rows' range, unit and default come from (VL-1): the current
+	// schema when asked; an invalid one gives none.
+	void setLimits(std::function<telemetry::runtime::RuntimeSchema()> schema);
 	void setPreviews(EndpointPreviews* previews);
 	// Where the types come from when no previews give them: a Field's rows
 	// under it (its members, as Details shows its definition) are made from
@@ -383,7 +393,20 @@ public:
 		KindRole,
 		// A quiet line under the value's closed cell (WL-9 C4): "Not applied
 		// · device holds 3" on a value kept after a refused Apply; "" else.
-		NoteRole
+		NoteRole,
+		// The device's declarations for the value (VL-1, setLimits): its
+		// unit ("Hz"), the hint "Range 100 to 10000 Hz · default 1000", its
+		// default in words ("1000 Hz"), and where the value shown falls
+		// against its range (-1 below, 0 within, 1 above, 2 outside: NaN)
+		// with the words for it. Empty, and 0, where it declares nothing.
+		UnitRole,
+		LimitsHintRole,
+		DefaultWordsRole,
+		BeyondRole,
+		BeyondWordsRole,
+		// The default as an editor takes it ("1000", an enum's code,
+		// "true"), for Reset to default; empty where none is declared.
+		DefaultTextRole
 	};
 	Q_ENUM(Role)
 	// Which table a structure-only state is shown in: a Field's value (with
@@ -487,6 +510,11 @@ public:
 	// The rows are a section's own (a request's or a response's), whose root is
 	// the section's heading and not a row; false for a Field's value.
 	Q_INVOKABLE bool sectioned() const;
+	// A text typed into the row's value, held to the device's range before
+	// anything is sent (VL-1): the refusal ("Enter a whole number from 100 to
+	// 10000 Hz."), or empty when the device takes it, declares no range, or
+	// the text is no number of the type (whose own words say so).
+	Q_INVOKABLE QString limitsRefusal(const QModelIndex& index, const QString& text) const;
 	// What PathRole holds; empty for an invalid or stale index.
 	Q_INVOKABLE QString pathOf(const QModelIndex& index) const;
 	[[nodiscard]] int deepest() const noexcept;
@@ -497,6 +525,12 @@ public:
 	// The host supplies its admitted schema; only Qt-owned enum choices remain.
 	// Boolean choices need no schema. Unknown enum codes stay editable as text.
 	void setSchemaMetadata(const telemetry::runtime::RuntimeSchema& schema);
+	// Where the rows' range, unit and default come from (VL-1): the current
+	// schema when asked (an invalid one gives none) and the endpoint the rows
+	// belong to ("device/Config"); a row's path follows it. Empty endpoint:
+	// none (a response's rows, which no path names).
+	void setLimits(std::function<telemetry::runtime::RuntimeSchema()> schema, const QString& endpoint,
+	                bool notify = true);
 	QModelIndex index(int row, int column, const QModelIndex& parent = {}) const override;
 	QModelIndex parent(const QModelIndex& index) const override;
 	int rowCount(const QModelIndex& parent = {}) const override;

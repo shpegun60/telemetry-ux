@@ -1,0 +1,258 @@
+// VL-1, UX-1: the device's range, unit and default in words, over a real
+// descriptor the SDK's producer writes from a Model that declares them. Every
+// sentence the panels will show is held here: the hint while typing, Details'
+// header, a refusal before sending, a reported value outside the range, and
+// the comparison in each value's own type (u64 and s64 never through a
+// double, NaN outside). No window. MIT.
+#include <Telemetry/UX/ValueLimitsWords.hpp>
+#include <telemetry/Telemetry.hpp>
+#include <telemetry/descriptor/Descriptor.hpp>
+#include <telemetry/runtime/RuntimeSchema.hpp>
+#include <QtCore/QCoreApplication>
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <cstdio>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace ts = telemetry;
+namespace rt = telemetry::runtime;
+namespace vl = telemetry::ux::value_limits;
+
+namespace bench {
+enum class Mode : std::uint8_t { Idle, Run, Fault };
+struct Inner {
+	std::int16_t trim = -3;
+	bool armed = false;
+};
+struct Config {
+	std::uint32_t rateHz = 1000;
+	Mode mode = Mode::Run;
+	bool enabled = true;
+	std::array<float, 3> gains{1.0f, 2.0f, 3.0f};
+	double setpoint = 0.5;
+	std::uint64_t counter = 7;
+	std::int64_t offset = -9;
+	Inner inner{};
+};
+struct Plain {
+	std::uint8_t level = 3;
+};
+inline Config config{};
+inline Plain plain{};
+inline float gain = 1.5f;
+inline std::array<std::int16_t, 4> taps{};
+inline Mode mode = Mode::Idle;
+inline bool enabled = false;
+inline std::uint64_t big = 0;
+inline std::int8_t tiny = 0;
+inline std::uint16_t fixed = 5;
+} // namespace bench
+
+template<>
+struct telemetry::reflection::TypeReflection<bench::Config> {
+	static constexpr auto limits = telemetry::memberLimits(
+	    telemetry::range("rateHz", 100, 10000u), telemetry::unit("rateHz", "Hz"),
+	    telemetry::range("gains", -1.5, 10), telemetry::unit("gains", "V/V"),
+	    telemetry::range("setpoint", 0, 1.0), telemetry::unit("setpoint", "°C"),
+	    telemetry::range("counter", 0u, std::numeric_limits<std::uint64_t>::max()),
+	    telemetry::range("offset", std::numeric_limits<std::int64_t>::min(), 0), telemetry::defaults());
+};
+template<>
+struct telemetry::reflection::TypeReflection<bench::Inner> {
+	static constexpr auto limits =
+	    telemetry::memberLimits(telemetry::range("trim", -100, 100), telemetry::defaults("trim"));
+};
+
+namespace bench {
+inline constexpr ts::Model model{ts::group(
+    "bench", ts::field("Config", config), ts::field("Plain", plain),
+    ts::field("Gain", gain).range(0, 10).unit("V/V").defaultValue(1),
+    ts::field("Taps", taps).range(-512, 511).defaultValue(std::array<std::int16_t, 4>{1, 2, 3, 4}),
+    ts::field("Mode", mode).defaultValue(Mode::Run), ts::field("Enabled", enabled).defaultValue(true),
+    ts::field("Big", big).range(1u, std::numeric_limits<std::uint64_t>::max()).unit("counts"),
+    ts::field("Tiny", std::cref(tiny)).unit("dB"), ts::field("Fixed", fixed).range(5u, 5u))};
+inline constexpr ts::descriptor::Descriptor descriptor{model};
+inline constexpr auto bytes = ts::descriptor::packDescriptor<descriptor>();
+} // namespace bench
+
+namespace {
+int checks = 0, failures = 0;
+void same(const QString& got, const QString& want, int line)
+{
+	++checks;
+	if (got != want) {
+		++failures;
+		std::printf("FAIL line %d: got \"%s\", want \"%s\"\n", line, qPrintable(got), qPrintable(want));
+	}
+}
+void check(bool condition, const char* what, int line)
+{
+	++checks;
+	if (!condition) {
+		++failures;
+		std::printf("FAIL line %d: %s\n", line, what);
+	}
+}
+#define SAME(got, want) same((got), QStringLiteral(want), __LINE__)
+#define CHECK(x) check(bool(x), #x, __LINE__)
+
+std::uint64_t f32(float value)
+{
+	return std::bit_cast<std::uint32_t>(value);
+}
+std::uint64_t f64(double value)
+{
+	return std::bit_cast<std::uint64_t>(value);
+}
+std::uint64_t s64(std::int64_t value)
+{
+	return std::uint64_t(value);
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+	QCoreApplication application(argc, argv);
+	const std::span<const std::byte> input{bench::bytes};
+	rt::RuntimeSchemaWorkspace sizing{{}, {}, {}, {}, {}};
+	const auto required = rt::RuntimeSchema::parse(input, sizing);
+	std::vector<rt::RuntimeType> types(required.requirements.types);
+	std::vector<rt::RuntimeMember> members(required.requirements.members);
+	std::vector<rt::RuntimeEnumEntry> enums(required.requirements.enumEntries);
+	std::vector<rt::RuntimeCatalog> catalogs(required.requirements.catalogs);
+	std::vector<rt::RuntimeEndpoint> endpoints(required.requirements.endpoints);
+	rt::RuntimeSchemaWorkspace workspace{types, members, enums, catalogs, endpoints};
+	const auto parsed = rt::RuntimeSchema::parse(input, workspace);
+	CHECK(parsed);
+	const auto& schema = parsed.schema;
+
+	// A u32 with a range, a unit and a default: every sentence.
+	const auto rate = vl::facts(schema, "bench/Config.rateHz");
+	CHECK(!rate.empty() && rate.range && rate.hasDefault);
+	SAME(rate.unit, "Hz");
+	SAME(vl::rangeWords(rate), "100 to 10000 Hz");
+	SAME(vl::rangeWords(rate, false), "100 to 10000");
+	SAME(rate.defaultWords, "1000 Hz");
+	SAME(vl::hint(rate), "Range 100 to 10000 Hz · default 1000");
+	SAME(vl::headerSegments(rate).join(QStringLiteral(" · ")), "range 100 to 10000 Hz · default 1000");
+	SAME(vl::refusal(rate), "Enter a whole number from 100 to 10000 Hz.");
+	SAME(vl::check(rate, 20000), "Enter a whole number from 100 to 10000 Hz.");
+	SAME(vl::check(rate, 100), "");
+	SAME(vl::check(rate, 10000), "");
+	CHECK(vl::beyond(rate, 99) == vl::Beyond::Below && vl::beyond(rate, 10001) == vl::Beyond::Above);
+	SAME(vl::beyondWords(rate, vl::Beyond::Above), "Above the device's range, 100 to 10000 Hz");
+	SAME(vl::beyondStatus(vl::Beyond::Below), "Below range");
+	SAME(vl::spoken(QStringLiteral("2500"), rate), "2500 Hz");
+
+	// A float element: its range and unit apply to every element, its
+	// default is its part of the whole; floats in their shortest text.
+	const auto gainOne = vl::facts(schema, "bench/Config.gains[1]");
+	SAME(vl::hint(gainOne), "Range -1.5 to 10 V/V · default 2");
+	SAME(vl::refusal(gainOne), "Enter a number from -1.5 to 10 V/V.");
+	CHECK(vl::beyond(gainOne, f32(-1.5f)) == vl::Beyond::Within && vl::beyond(gainOne, f32(10.01f)) == vl::Beyond::Above);
+	CHECK(vl::beyond(gainOne, f32(std::numeric_limits<float>::quiet_NaN())) == vl::Beyond::Outside);
+	SAME(vl::beyondWords(gainOne, vl::Beyond::Outside), "Outside the device's range, -1.5 to 10 V/V");
+	SAME(vl::beyondStatus(vl::Beyond::Outside), "Outside range");
+	CHECK(vl::beyond(gainOne, f32(-std::numeric_limits<float>::infinity())) == vl::Beyond::Below);
+
+	// A double with a unit that is not ASCII.
+	const auto setpoint = vl::facts(schema, "bench/Config.setpoint");
+	SAME(vl::hint(setpoint), "Range 0 to 1 °C · default 0.5");
+	CHECK(vl::beyond(setpoint, f64(1.0000001)) == vl::Beyond::Above);
+
+	// u64 at its top and s64 at its bottom, compared exactly.
+	const auto counter = vl::facts(schema, "bench/Config.counter");
+	SAME(vl::rangeWords(counter), "0 to 18446744073709551615");
+	CHECK(vl::beyond(counter, std::numeric_limits<std::uint64_t>::max()) == vl::Beyond::Within);
+	const auto offset = vl::facts(schema, "bench/Config.offset");
+	SAME(vl::rangeWords(offset), "-9223372036854775808 to 0");
+	CHECK(vl::beyond(offset, s64(std::numeric_limits<std::int64_t>::min())) == vl::Beyond::Within);
+	CHECK(vl::beyond(offset, s64(1)) == vl::Beyond::Above);
+	CHECK(vl::beyond(offset, s64(-1)) == vl::Beyond::Within);
+
+	// A nested member with a signed range and a default that is negative.
+	const auto trim = vl::facts(schema, "bench/Config.inner.trim");
+	SAME(vl::hint(trim), "Range -100 to 100 · default -3");
+	SAME(vl::refusal(trim), "Enter a whole number from -100 to 100.");
+	CHECK(vl::beyond(trim, std::uint16_t(std::int16_t(-101))) == vl::Beyond::Below);
+	CHECK(vl::beyond(trim, std::uint16_t(std::int16_t(-100))) == vl::Beyond::Within);
+
+	// A Field's own options: a float with a unit; NaN refused.
+	const auto gain = vl::facts(schema, "bench/Gain");
+	SAME(vl::hint(gain), "Range 0 to 10 V/V · default 1");
+	SAME(vl::check(gain, f32(std::numeric_limits<float>::quiet_NaN())), "Enter a number from 0 to 10 V/V.");
+	SAME(vl::check(gain, f32(10.0f)), "");
+
+	// An array Field's default as its summary, an element's as its part.
+	const auto taps = vl::facts(schema, "bench/Taps");
+	SAME(taps.defaultWords, "[1, 2, 3, 4]");
+	SAME(vl::hint(taps), "Range -512 to 511 · default [1, 2, 3, 4]");
+	SAME(vl::hint(vl::facts(schema, "bench/Taps[2]")), "Range -512 to 511 · default 3");
+
+	// An enum and a bool have no range; their defaults by their words.
+	const auto mode = vl::facts(schema, "bench/Mode");
+	CHECK(!mode.range && mode.hasDefault);
+	SAME(mode.defaultWords, "Run (1)");
+	SAME(vl::hint(mode), "Default Run (1)");
+	SAME(vl::refusal(mode), "");
+	SAME(vl::facts(schema, "bench/Enabled").defaultWords, "true");
+	SAME(vl::facts(schema, "bench/Config.mode").defaultWords, "Run (1)");
+
+	// u64 from 1 to its top, with a unit: the refusal names both bounds.
+	const auto big = vl::facts(schema, "bench/Big");
+	SAME(vl::refusal(big), "Enter a whole number from 1 to 18446744073709551615 counts.");
+	CHECK(vl::beyond(big, 0) == vl::Beyond::Below);
+
+	// A unit alone: no hint (the unit stands beside the value), a header
+	// segment; nothing declared: nothing said.
+	const auto tiny = vl::facts(schema, "bench/Tiny");
+	SAME(tiny.unit, "dB");
+	SAME(vl::hint(tiny), "");
+	SAME(vl::headerSegments(tiny).join(QStringLiteral(" · ")), "unit dB");
+	const auto level = vl::facts(schema, "bench/Plain.level");
+	CHECK(level.empty());
+	SAME(vl::hint(level), "");
+	SAME(vl::refusal(level), "");
+	SAME(vl::spoken(QStringLiteral("3"), level), "3");
+	CHECK(vl::facts(schema, "bench/Nope").empty());
+
+	// A range of one value.
+	const auto fixed = vl::facts(schema, "bench/Fixed");
+	SAME(vl::refusal(fixed), "Enter 5; no other value is allowed.");
+	SAME(vl::check(fixed, 5), "");
+
+	// Text to bits in each type, as typed or shown: decimal, hex, floats and
+	// their specials; nothing past the width or for text that is no number.
+	using telemetry::ScalarCode;
+	CHECK(vl::bitsOf(QStringLiteral("2500"), ScalarCode::U32) == std::optional<std::uint64_t>(2500));
+	CHECK(vl::bitsOf(QStringLiteral(" 0x1F "), ScalarCode::U8) == std::optional<std::uint64_t>(0x1F));
+	CHECK(!vl::bitsOf(QStringLiteral("256"), ScalarCode::U8));
+	CHECK(!vl::bitsOf(QStringLiteral("-1"), ScalarCode::U16));
+	CHECK(vl::bitsOf(QStringLiteral("-1"), ScalarCode::S16) == std::optional<std::uint64_t>(0xFFFF));
+	CHECK(!vl::bitsOf(QStringLiteral("-129"), ScalarCode::S8));
+	CHECK(vl::bitsOf(QStringLiteral("18446744073709551615"), ScalarCode::U64) ==
+	      std::optional<std::uint64_t>(std::numeric_limits<std::uint64_t>::max()));
+	CHECK(vl::bitsOf(QStringLiteral("-9223372036854775808"), ScalarCode::S64) ==
+	      std::optional<std::uint64_t>(s64(std::numeric_limits<std::int64_t>::min())));
+	CHECK(vl::bitsOf(QStringLiteral("0.1"), ScalarCode::F32) == std::optional<std::uint64_t>(f32(0.1f)));
+	CHECK(vl::bitsOf(QStringLiteral("1e3"), ScalarCode::F64) == std::optional<std::uint64_t>(f64(1000.0)));
+	CHECK(vl::bitsOf(QStringLiteral("-inf"), ScalarCode::F32) ==
+	      std::optional<std::uint64_t>(f32(-std::numeric_limits<float>::infinity())));
+	CHECK(vl::beyond(gain, *vl::bitsOf(QStringLiteral("NaN"), ScalarCode::F32)) == vl::Beyond::Outside);
+	CHECK(!vl::bitsOf(QStringLiteral("abc"), ScalarCode::F64) && !vl::bitsOf(QStringLiteral(""), ScalarCode::U8));
+	CHECK(!vl::bitsOf(QStringLiteral("1"), ScalarCode::Bool));
+	SAME(vl::checkText(rate, QStringLiteral("20000"), ScalarCode::U32), "Enter a whole number from 100 to 10000 Hz.");
+	SAME(vl::checkText(rate, QStringLiteral("0x3E8"), ScalarCode::U32), "");
+	SAME(vl::checkText(rate, QStringLiteral("twelve"), ScalarCode::U32), "");
+	SAME(vl::checkText(gain, QStringLiteral("10.5"), ScalarCode::F32), "Enter a number from 0 to 10 V/V.");
+	SAME(vl::checkText(trim, QStringLiteral("-101"), ScalarCode::S16), "Enter a whole number from -100 to 100.");
+	SAME(vl::checkText(level, QStringLiteral("999"), ScalarCode::U8), "");
+
+	std::printf("Value limits checks=%d failures=%d warnings=0\n", checks, failures);
+	return failures == 0 ? 0 : 1;
+}

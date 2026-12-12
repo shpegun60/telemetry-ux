@@ -1,0 +1,362 @@
+// The device's range, unit and default of a value, in the words every panel
+// shows them (VL-1, the designer's spec of 12 December 2026). MIT.
+#pragma once
+#include "SchemaText.hpp"
+#include <QtCore/QCoreApplication>
+#include <QtCore/QString>
+#include <QtCore/QStringList>
+#include <array>
+#include <bit>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <string_view>
+
+// One reading of RuntimeSchema::limits(path), so Details, the Batch, the
+// Watchlist, the Device tree and the Plot say a range, a default and a refusal
+// in the same words. The device decides: these are its declarations, shown
+// and checked before sending, never invented. A unit stands in its own slot
+// beside a value, so the words here carry it only where a sentence needs it.
+namespace telemetry::ux::value_limits {
+inline QString words(const char* text)
+{
+	return QCoreApplication::translate("ValueLimits", text);
+}
+
+// A scalar's bits as machine text, the way a user types it back: decimal
+// integers, no grouping, "." and an ASCII minus; a float as the shortest text
+// that reads back to the same number in its own width (f32 0.1 is "0.1").
+inline QString numberText(std::uint64_t bits, ScalarCode code)
+{
+	std::array<char, 64> buffer{};
+	const auto written = [&](auto value) {
+		const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
+		return result.ec == std::errc{} ? QString::fromLatin1(buffer.data(), result.ptr - buffer.data()) : QString{};
+	};
+	const auto floating = [&](auto value) {
+		if (std::isnan(value))
+			return QStringLiteral("NaN");
+		if (std::isinf(value))
+			return value < 0 ? QStringLiteral("-inf") : QStringLiteral("inf");
+		return written(value);
+	};
+	switch (code) {
+		case ScalarCode::Bool: return bits ? QStringLiteral("true") : QStringLiteral("false");
+		case ScalarCode::U8: return written(static_cast<std::uint8_t>(bits));
+		case ScalarCode::S8: return written(std::bit_cast<std::int8_t>(static_cast<std::uint8_t>(bits)));
+		case ScalarCode::U16: return written(static_cast<std::uint16_t>(bits));
+		case ScalarCode::S16: return written(std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(bits)));
+		case ScalarCode::U32: return written(static_cast<std::uint32_t>(bits));
+		case ScalarCode::S32: return written(std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(bits)));
+		case ScalarCode::U64: return written(bits);
+		case ScalarCode::S64: return written(std::bit_cast<std::int64_t>(bits));
+		case ScalarCode::F32: return floating(std::bit_cast<float>(static_cast<std::uint32_t>(bits)));
+		case ScalarCode::F64: return floating(std::bit_cast<double>(bits));
+	}
+	return {};
+}
+
+inline bool floating(ScalarCode code)
+{
+	return code == ScalarCode::F32 || code == ScalarCode::F64;
+}
+
+// A number typed or shown as text, as the bits of its type: decimal, an
+// integer's 0x hex, a float in any form from_chars reads and "inf", "-inf",
+// "NaN". Nothing for a bool, a text that is no number of the type, or one
+// past its width - the type's own refusal says that, not the range's.
+inline std::optional<std::uint64_t> bitsOf(const QString& text, ScalarCode code)
+{
+	const QByteArray latin = text.trimmed().toLatin1();
+	const char* first = latin.constData();
+	const char* last = first + latin.size();
+	if (first == last || code == ScalarCode::Bool)
+		return std::nullopt;
+	if (floating(code)) {
+		const auto special = latin.toLower();
+		double value = 0;
+		if (special == "nan" || special == "-nan")
+			value = std::numeric_limits<double>::quiet_NaN();
+		else if (special == "inf" || special == "+inf" || special == "infinity")
+			value = std::numeric_limits<double>::infinity();
+		else if (special == "-inf" || special == "-infinity")
+			value = -std::numeric_limits<double>::infinity();
+		else if (code == ScalarCode::F32) {
+			float narrow = 0;
+			const auto read = std::from_chars(first, last, narrow);
+			if (read.ec != std::errc{} || read.ptr != last)
+				return std::nullopt;
+			return std::uint64_t(std::bit_cast<std::uint32_t>(narrow));
+		} else {
+			const auto read = std::from_chars(first, last, value);
+			if (read.ec != std::errc{} || read.ptr != last)
+				return std::nullopt;
+		}
+		return code == ScalarCode::F32 ? std::uint64_t(std::bit_cast<std::uint32_t>(float(value)))
+		                               : std::bit_cast<std::uint64_t>(value);
+	}
+	const bool isSigned =
+	    code == ScalarCode::S8 || code == ScalarCode::S16 || code == ScalarCode::S32 || code == ScalarCode::S64;
+	const int width = code == ScalarCode::U8 || code == ScalarCode::S8     ? 8
+	                : code == ScalarCode::U16 || code == ScalarCode::S16   ? 16
+	                : code == ScalarCode::U32 || code == ScalarCode::S32   ? 32
+	                                                                       : 64;
+	const std::uint64_t mask = width == 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << width) - 1;
+	if (last - first > 2 && first[0] == '0' && (first[1] == 'x' || first[1] == 'X')) {
+		std::uint64_t value = 0;
+		const auto read = std::from_chars(first + 2, last, value, 16);
+		if (read.ec != std::errc{} || read.ptr != last || (value & ~mask) != 0)
+			return std::nullopt;
+		return value;
+	}
+	if (isSigned) {
+		std::int64_t value = 0;
+		const auto read = std::from_chars(first, last, value);
+		if (read.ec != std::errc{} || read.ptr != last)
+			return std::nullopt;
+		const std::int64_t low =
+		    width == 64 ? std::numeric_limits<std::int64_t>::min() : -(std::int64_t{1} << (width - 1));
+		const std::int64_t high =
+		    width == 64 ? std::numeric_limits<std::int64_t>::max() : (std::int64_t{1} << (width - 1)) - 1;
+		if (value < low || value > high)
+			return std::nullopt;
+		return std::uint64_t(value) & mask;
+	}
+	std::uint64_t value = 0;
+	const auto read = std::from_chars(first + (first[0] == '+' ? 1 : 0), last, value);
+	if (read.ec != std::errc{} || read.ptr != last || (value & ~mask) != 0)
+		return std::nullopt;
+	return value;
+}
+
+// What a device declares for one value.
+struct Facts {
+	QString unit;
+	bool range = false;
+	ScalarCode number = ScalarCode::Bool;
+	std::uint64_t low = 0, high = 0; // the bounds' bits, zero-extended
+	bool hasDefault = false;
+	QString defaultWords; // "1000 Hz", "Run (1)", "true", "[1, 1, 1, 1]"; empty for a struct
+	QString defaultBare;  // the same without the unit, after a range that names it: "1000"
+	QString defaultText;  // the default as an editor takes it: "1000", "1" (an enum's code), "true"
+
+	[[nodiscard]] bool empty() const noexcept
+	{
+		return unit.isEmpty() && !range && !hasDefault;
+	}
+	[[nodiscard]] QString lowText() const
+	{
+		return numberText(low, number);
+	}
+	[[nodiscard]] QString highText() const
+	{
+		return numberText(high, number);
+	}
+};
+
+inline std::uint64_t littleEndian(std::span<const std::byte> bytes)
+{
+	std::uint64_t bits = 0;
+	for (std::size_t i = 0; i < bytes.size() && i < 8; ++i)
+		bits |= std::uint64_t(std::to_integer<std::uint8_t>(bytes[i])) << (8 * i);
+	return bits;
+}
+
+// The value at path as the device declares it; empty facts when it declares
+// nothing or the path names no value.
+inline Facts facts(const runtime::RuntimeSchema& schema, std::string_view path)
+{
+	Facts facts;
+	const auto found = schema.limits(path);
+	if (!found)
+		return facts;
+	const auto& limits = found.value;
+	facts.unit = QString::fromUtf8(limits.unit.data(), qsizetype(limits.unit.size()));
+	if (limits.hasRange()) {
+		facts.range = true;
+		facts.number = limits.number;
+		facts.low = littleEndian(limits.low);
+		facts.high = littleEndian(limits.high);
+	}
+	if (!limits.defaultValue.empty()) {
+		facts.hasDefault = true;
+		const auto* type = schema.type(limits.type);
+		if (const auto view = schema.view(limits.type, limits.defaultValue); view && type) {
+			if (type->kind == TypeKind::Scalar)
+				facts.defaultText = numberText(littleEndian(limits.defaultValue), type->scalarCode);
+			else if (const auto* underlying = type->kind == TypeKind::Enum ? schema.type(type->relatedTypeId) : nullptr)
+				facts.defaultText = numberText(littleEndian(limits.defaultValue), underlying->scalarCode);
+			if (type->kind == TypeKind::Scalar && type->scalarCode != ScalarCode::Bool) {
+				facts.defaultBare = numberText(littleEndian(limits.defaultValue), type->scalarCode);
+			} else if (type->kind == TypeKind::Scalar || type->kind == TypeKind::Enum) {
+				facts.defaultBare = schema_text::valueText(schema, view.value).text;
+			} else if (type->kind == TypeKind::Array) {
+				facts.defaultBare = schema_text::summaryText(schema, view.value);
+			}
+			const bool number = type->kind == TypeKind::Array || (type->kind == TypeKind::Scalar && type->scalarCode != ScalarCode::Bool);
+			facts.defaultWords = number && !facts.unit.isEmpty() && !facts.defaultBare.isEmpty()
+			                         ? words("%1 %2").arg(facts.defaultBare, facts.unit)
+			                         : facts.defaultBare;
+		}
+	}
+	return facts;
+}
+
+// "100 to 10000 Hz", "0 to 1"; empty without a range.
+inline QString rangeWords(const Facts& facts, bool withUnit = true)
+{
+	if (!facts.range)
+		return {};
+	return withUnit && !facts.unit.isEmpty() ? words("%1 to %2 %3").arg(facts.lowText(), facts.highText(), facts.unit)
+	                                         : words("%1 to %2").arg(facts.lowText(), facts.highText());
+}
+
+// Line 2 while the text is valid, tooltips and descriptions (H1-H5):
+// "Range 100 to 10000 Hz · default 1000 Hz"; empty when nothing is declared
+// but a unit, which stands beside the value itself.
+inline QString hint(const Facts& facts)
+{
+	const QString shown = facts.range ? facts.defaultBare : facts.defaultWords;
+	if (facts.range && facts.hasDefault && !shown.isEmpty())
+		return facts.unit.isEmpty() ? words("Range %1 to %2 · default %3").arg(facts.lowText(), facts.highText(), shown)
+		                            : words("Range %1 to %2 %3 · default %4").arg(facts.lowText(), facts.highText(), facts.unit, shown);
+	if (facts.range)
+		return facts.unit.isEmpty() ? words("Range %1 to %2").arg(facts.lowText(), facts.highText())
+		                            : words("Range %1 to %2 %3").arg(facts.lowText(), facts.highText(), facts.unit);
+	if (facts.hasDefault && !shown.isEmpty())
+		return words("Default %1").arg(shown);
+	return {};
+}
+
+// Details' header segments (D1-D4), joined by the caller with " · ".
+inline QStringList headerSegments(const Facts& facts)
+{
+	QStringList segments;
+	if (facts.range)
+		segments << (facts.unit.isEmpty() ? words("range %1 to %2").arg(facts.lowText(), facts.highText())
+		                                  : words("range %1 to %2 %3").arg(facts.lowText(), facts.highText(), facts.unit));
+	else if (!facts.unit.isEmpty())
+		segments << words("unit %1").arg(facts.unit);
+	if (facts.hasDefault && !facts.defaultWords.isEmpty())
+		segments << words("default %1").arg(facts.range ? facts.defaultBare : facts.defaultWords);
+	return segments;
+}
+
+// Where bits of the value's type fall against the range: -1 below, 0 within
+// (or no range), 1 above, 2 outside (NaN). Compared in the value's own type:
+// a u64 or an s64 never passes through a double.
+enum class Beyond { Below = -1, Within = 0, Above = 1, Outside = 2 };
+
+inline Beyond beyond(const Facts& facts, std::uint64_t bits)
+{
+	if (!facts.range)
+		return Beyond::Within;
+	const auto order = [](auto value, auto low, auto high) {
+		return value < low ? Beyond::Below : value > high ? Beyond::Above : Beyond::Within;
+	};
+	const auto signedOf = [](std::uint64_t value, int width) {
+		const int shift = 64 - width;
+		return std::int64_t(value << shift) >> shift;
+	};
+	switch (facts.number) {
+		case ScalarCode::Bool: return Beyond::Within;
+		case ScalarCode::U8:
+		case ScalarCode::U16:
+		case ScalarCode::U32:
+		case ScalarCode::U64: return order(bits, facts.low, facts.high);
+		case ScalarCode::S8: return order(signedOf(bits, 8), signedOf(facts.low, 8), signedOf(facts.high, 8));
+		case ScalarCode::S16: return order(signedOf(bits, 16), signedOf(facts.low, 16), signedOf(facts.high, 16));
+		case ScalarCode::S32: return order(signedOf(bits, 32), signedOf(facts.low, 32), signedOf(facts.high, 32));
+		case ScalarCode::S64: return order(std::int64_t(bits), std::int64_t(facts.low), std::int64_t(facts.high));
+		case ScalarCode::F32: {
+			const auto value = std::bit_cast<float>(static_cast<std::uint32_t>(bits));
+			if (std::isnan(value))
+				return Beyond::Outside;
+			return order(value, std::bit_cast<float>(static_cast<std::uint32_t>(facts.low)),
+			             std::bit_cast<float>(static_cast<std::uint32_t>(facts.high)));
+		}
+		case ScalarCode::F64: {
+			const auto value = std::bit_cast<double>(bits);
+			if (std::isnan(value))
+				return Beyond::Outside;
+			return order(value, std::bit_cast<double>(facts.low), std::bit_cast<double>(facts.high));
+		}
+	}
+	return Beyond::Within;
+}
+
+// A value the device reported outside its own range (O4-O9), for line 2,
+// tooltips and descriptions; empty within it.
+inline QString beyondWords(const Facts& facts, Beyond where)
+{
+	if (where == Beyond::Within || !facts.range)
+		return {};
+	const bool unit = !facts.unit.isEmpty();
+	const auto low = facts.lowText(), high = facts.highText();
+	switch (where) {
+		case Beyond::Above:
+			return unit ? words("Above the device's range, %1 to %2 %3").arg(low, high, facts.unit)
+			            : words("Above the device's range, %1 to %2").arg(low, high);
+		case Beyond::Below:
+			return unit ? words("Below the device's range, %1 to %2 %3").arg(low, high, facts.unit)
+			            : words("Below the device's range, %1 to %2").arg(low, high);
+		default:
+			return unit ? words("Outside the device's range, %1 to %2 %3").arg(low, high, facts.unit)
+			            : words("Outside the device's range, %1 to %2").arg(low, high);
+	}
+}
+
+// The Watchlist's Status word for it (O1-O3).
+inline QString beyondStatus(Beyond where)
+{
+	return where == Beyond::Above   ? words("Above range")
+	     : where == Beyond::Below   ? words("Below range")
+	     : where == Beyond::Outside ? words("Outside range")
+	                                : QString{};
+}
+
+// The refusal of a typed value outside the range (E1, E2, E5-E8), said
+// before anything is sent.
+inline QString refusal(const Facts& facts)
+{
+	if (!facts.range)
+		return {};
+	const bool unit = !facts.unit.isEmpty();
+	const auto low = facts.lowText(), high = facts.highText();
+	if (facts.low == facts.high)
+		return unit ? words("Enter %1 %2; no other value is allowed.").arg(low, facts.unit)
+		            : words("Enter %1; no other value is allowed.").arg(low);
+	if (floating(facts.number))
+		return unit ? words("Enter a number from %1 to %2 %3.").arg(low, high, facts.unit)
+		            : words("Enter a number from %1 to %2.").arg(low, high);
+	return unit ? words("Enter a whole number from %1 to %2 %3.").arg(low, high, facts.unit)
+	            : words("Enter a whole number from %1 to %2.").arg(low, high);
+}
+
+// A typed value, already parsed into the bits of its own type: empty when
+// the device takes it, else the refusal. Outside means NaN too.
+inline QString check(const Facts& facts, std::uint64_t bits)
+{
+	return beyond(facts, bits) == Beyond::Within ? QString{} : refusal(facts);
+}
+
+// A typed text checked against the range: empty when the device takes it or
+// the text is no number of the type (the type's own words say that), else
+// the refusal (E1, E2, E5-E8).
+inline QString checkText(const Facts& facts, const QString& text, ScalarCode code)
+{
+	if (!facts.range)
+		return {};
+	const auto bits = bitsOf(text, code);
+	return bits ? check(facts, *bits) : QString{};
+}
+
+// A value and its unit, spoken (A1): "312.4 V"; the value alone without one.
+inline QString spoken(const QString& value, const Facts& facts)
+{
+	return facts.unit.isEmpty() || value.isEmpty() ? value : words("%1 %2").arg(value, facts.unit);
+}
+} // namespace telemetry::ux::value_limits

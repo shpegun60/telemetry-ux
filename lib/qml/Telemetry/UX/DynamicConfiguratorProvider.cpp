@@ -1,5 +1,6 @@
 // Shared native execution, independent Qt presentation. Ruslan Kovtun, codexAi. MIT.
 #include "DynamicConfiguratorProvider.hpp"
+#include "ValueLimitsWords.hpp"
 #include "RequestArguments.hpp"
 #include "SchemaText.hpp"
 #include "EndpointPreviews.hpp"
@@ -479,6 +480,8 @@ struct DynamicConfiguratorProvider::Impl {
 				paths.insert(quint64(key), path);
 				const bool states = index.data(WatchlistModel::CategoricalRole).toBool();
 				categorical.insert(path, states);
+				// The device's unit for the Plot's chips and Measure (VL-1).
+				traces.setUnit(path, states ? QString{} : index.data(WatchlistModel::UnitRole).toString());
 				// An enum's names by code, from its editor's choices
 				// ("Idle (0)" and "0").
 				if (states) {
@@ -1230,6 +1233,11 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		const auto fingerprint = current() ? binding->fingerprint() : QString{};
 		endpoints.setPresentation(presentation, fingerprint, notify);
+		// The device's range, unit and default for the values and the
+		// request (VL-1); a response has none, no path names its values.
+		values.setLimits([this] { return schema(); }, current() ? selection : QString{}, notify);
+		endpoints.setLimits([this] { return schema(); });
+		responses.setLimits({}, QString{}, notify);
 		values.setPresentation(presentation, fingerprint, category, state ? state->endpointId : 0,
 		                       category == 1 ? QStringLiteral("value") : QStringLiteral("request"),
 		                       notify);
@@ -2255,7 +2263,21 @@ QAbstractItemModel* DynamicConfiguratorProvider::endpoints() const
 
 QVariantMap DynamicConfiguratorProvider::selectionInfo() const
 {
-	return d->current() ? d->endpoints.endpoint(d->selectedIndex) : QVariantMap{};
+	if (!d->current())
+		return {};
+	auto info = d->endpoints.endpoint(d->selectedIndex);
+	// A Field's range, unit and default as Details' header says them (VL-1).
+	if (d->category == 1 && !d->selection.isEmpty()) {
+		const auto schema = d->schema();
+		const auto path = d->selection.toUtf8();
+		if (schema.valid()) {
+			const auto segments = value_limits::headerSegments(
+			    value_limits::facts(schema, std::string_view(path.constData(), std::size_t(path.size()))));
+			if (!segments.isEmpty())
+				info.insert(QStringLiteral("limits"), segments);
+		}
+	}
+	return info;
 }
 QAbstractItemModel* DynamicConfiguratorProvider::definitions() const { return &d->definitions; }
 QModelIndex DynamicConfiguratorProvider::definitionRootIndex() const { return d->definitions.rootIndex(); }
@@ -4240,6 +4262,13 @@ QVariantMap DynamicConfiguratorProvider::watchEditPreview(int row, const QString
 		out[QStringLiteral("error")] = encoded.error;
 		return out;
 	}
+	// The device's range (VL-1), on the number the text encodes - a float's
+	// hex is its bits, so the decimal form is what is compared.
+	if (const auto refusal = model->limitsRefusal(row, watch_format::text(encoded.value, WatchNumberFormat::Dec));
+	    !refusal.isEmpty()) {
+		out[QStringLiteral("error")] = refusal;
+		return out;
+	}
 	const bool hex = watch_format::isHex(typed);
 	const auto shown = watch_format::text(encoded.value, hex ? WatchNumberFormat::Dec : WatchNumberFormat::Hex);
 	if (shown.isEmpty())
@@ -4250,6 +4279,23 @@ QVariantMap DynamicConfiguratorProvider::watchEditPreview(int row, const QString
 	    ? QStringLiteral("= %1 (%2 bits)").arg(shown, type.scalar == WatchScalar::F32 ? QStringLiteral("f32") : QStringLiteral("f64"))
 	    : QStringLiteral("= ") + shown;
 	return out;
+}
+
+QStringList DynamicConfiguratorProvider::watchDefaultLines(const QVariantList& rows) const
+{
+	QStringList lines;
+	const auto* model = qobject_cast<const WatchlistModel*>(d->watch.model());
+	if (!model)
+		return lines;
+	for (const auto& source : rows) {
+		const int row = source.toInt();
+		if (row < 0 || row >= model->count())
+			continue;
+		const auto value = model->defaultText(row);
+		if (!value.isEmpty())
+			lines << model->data(model->index(row, 0), WatchlistModel::NameRole).toString() + QStringLiteral(" = ") + value;
+	}
+	return lines;
 }
 
 QString DynamicConfiguratorProvider::watchFormat() const

@@ -138,3 +138,12 @@ qt_add_executable(telemetry_qml_log_lines LogLines.cpp)
 qt_add_resources(telemetry_qml_log_lines "log-lines-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES LogLines.qml)
 target_compile_features(telemetry_qml_log_lines PRIVATE cxx_std_20)
 target_link_libraries(telemetry_qml_log_lines PRIVATE TelemetryUX::configurator Qt6::Test)
+# VL-1, UX-1: the device's range, unit and default in the words every
+# panel shows, over a descriptor the SDK's producer writes. No window.
+qt_add_executable(telemetry_qml_value_limits ValueLimits.cpp)
+target_compile_features(telemetry_qml_value_limits PRIVATE cxx_std_20)
+target_compile_definitions(telemetry_qml_value_limits PRIVATE QT_NO_KEYWORDS)
+target_link_libraries(telemetry_qml_value_limits PRIVATE TelemetryUX::qt_connection Telemetry::core Qt6::Core)
+# value_limits is internal and never installed: an installed-package build
+# (tests/qt_connection) reads it, and SchemaText.hpp beside it, from the source.
+target_include_directories(telemetry_qml_value_limits PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../lib/qml")

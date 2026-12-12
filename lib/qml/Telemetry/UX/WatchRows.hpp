@@ -94,6 +94,16 @@ public:
 		WrittenAtRole,
 		ChangedAtRole,
 		PushedRole,
+		// VL-1: the device's unit, range and default (WatchlistModel's).
+		UnitRole,
+		LimitsHintRole,
+		RangeBeyondRole,
+		RangeStatusRole,
+		RangeWordsRole,
+		RangeTextRole,
+		DefaultShortRole,
+		DefaultWordsRole,
+		DefaultTextRole,
 		// This model's own.
 		SourceRowRole,  // the source row, -1 for a node above values
 		DepthRole,      // 0 in the list; the tree's depth
