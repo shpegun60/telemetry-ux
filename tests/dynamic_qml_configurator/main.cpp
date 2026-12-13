@@ -1703,6 +1703,7 @@ static void plotUndoKinds()
 		traces->setPoints(gain, 2);
 	});
 	add("plot.points", "show the points", [&] { traces->setShowPoints(true); });
+	add("plot.limits", "hide the limit lines", [&] { traces->setShowLimits(false); });
 	add("plot.stack", "stack the numbers", [&] { traces->setStacked(true); });
 	// Reset Columns (CO-1), the one step the columns record: a step of the
 	// workspace, with no device to lose and no descriptor to change.
@@ -1739,7 +1740,7 @@ static void plotUndoKinds()
 	resetColumns.state = [&] { return QVariant(columns.state()); };
 	cases.push_back(resetColumns);
 	const auto report = undo_kinds::run(QStringLiteral("dynamic_qml_configurator"), cases);
-	CHECK(report.cases == 9 && report.disconnects == 8 && report.descriptors == 8);
+	CHECK(report.cases == 10 && report.disconnects == 9 && report.descriptors == 9);
 	arranged();
 	CHECK(columns.reset() && history.undoText() == QStringLiteral("Reset Columns"));
 	store->setHistory(nullptr);

@@ -119,7 +119,7 @@ public:
 
 	// Every kind a step may hold: the library's ("watch.rows",
 	// "watch.format", "watch.limits", "file.bytes", "plot.curves", "plot.look",
-	// "plot.points", "plot.stack", "batch.items", "batch.request", "columns"),
+	// "plot.points", "plot.limits", "plot.stack", "batch.items", "batch.request", "columns"),
 	// then those a host declares for its own targets. A check of every kind
 	// finds them here.
 	[[nodiscard]] static QStringList kinds();

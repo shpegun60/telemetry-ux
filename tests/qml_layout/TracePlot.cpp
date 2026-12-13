@@ -15,6 +15,7 @@
 #include <QtGui/QClipboard>
 #include <QtGui/QColor>
 #include <QtCore/QFile>
+#include <QtCore/QLocale>
 #include <QtCore/QRegularExpression>
 #include <QtGui/QWheelEvent>
 #include <QtGui/QGuiApplication>
@@ -325,6 +326,149 @@ int main(int argc, char** argv)
 			if (auto* close = named(content, "plotNoticeClose"))
 				QMetaObject::invokeMethod(close, "clicked");
 			settle(100);
+		}
+		// VL-3. What bounds a number as lines: the user's limit in view where
+		// its value is, the device's range out of view until Shift+A takes it
+		// in, for Auto leaves them out.
+		{
+			const auto volts = QStringLiteral("device.Voltage"), gainPath = QStringLiteral("device.Config.Gain");
+			constexpr double none = std::numeric_limits<double>::quiet_NaN();
+			const auto lines = [&] { return view->property("limitLines").toList(); };
+			const auto words = [&] {
+				QStringList out;
+				for (const auto& line : lines())
+					out << line.toMap().value(QStringLiteral("words")).toString();
+				return out;
+			};
+			const auto low = [&] { return view->property("valueLow").toDouble(); };
+			const auto high = [&] { return view->property("valueHigh").toDouble(); };
+			const auto yOf = [&](double value) {
+				const auto area = view->property("valuesArea").toRectF();
+				return area.bottom() - (value - low()) / (high() - low()) * area.height();
+			};
+			// Every line's words in the plot area, none over another's.
+			const auto legible = [&] {
+				const auto area = view->property("plotArea").toRectF();
+				QVector<QRectF> boxes;
+				for (const auto& line : lines()) {
+					const auto box = line.toMap().value(QStringLiteral("label")).toRectF();
+					if (box.isEmpty() || !area.contains(box))
+						return false;
+					for (const auto& other : std::as_const(boxes))
+						if (other.intersects(box))
+							return false;
+					boxes << box;
+				}
+				return true;
+			};
+			const auto fit = [&] {
+				view->forceActiveFocus(Qt::TabFocusReason);
+				QTest::keyClick(window, Qt::Key_A, Qt::ShiftModifier);
+				settle(200);
+			};
+			const auto automatic = [&] {
+				view->forceActiveFocus(Qt::TabFocusReason);
+				QTest::keyClick(window, Qt::Key_A);
+				settle(200);
+			};
+			CHECK(lines().isEmpty() && !view->property("limitsKnown").toBool());
+			traces.setUnit(volts, QStringLiteral("V"));
+			settle(200);
+			const double lowest = low(), highest = high();
+			const double middle = std::round((lowest + highest) / 2 * 100) / 100;
+			const auto middleText = QString::number(middle, 'g', QLocale::FloatingPointShortest);
+			traces.setRange(volts, 0, 300, QStringLiteral("Above the device's range, 0 to 300 V"),
+			                QStringLiteral("Below the device's range, 0 to 300 V"),
+			                QStringLiteral("Outside the device's range, 0 to 300 V"), QStringLiteral("0"), QStringLiteral("300"));
+			traces.setLimits({{volts, {none, middle}}});
+			settle(200);
+			CHECK(view->property("limitsKnown").toBool() && words() == QStringList{QStringLiteral("high limit %1 V").arg(middleText)});
+			CHECK(low() == lowest && high() == highest && view->property("valueAuto").toBool());
+			CHECK(std::abs(lines().first().toMap().value(QStringLiteral("y")).toDouble() - yOf(middle)) <= 1 && legible());
+			CHECK(traces.boundsWords(volts) == QStringLiteral("Device's range 0 to 300 V \u00b7 High limit %1 V").arg(middleText));
+			fit();
+			CHECK(!view->property("valueAuto").toBool() && view->property("canGoBack").toBool() && low() < 0 && high() > 300);
+			CHECK(words() == QStringList({QStringLiteral("max 300 V"), QStringLiteral("high limit %1 V").arg(middleText),
+			                              QStringLiteral("min 0 V")}) &&
+			      legible());
+			// The device's in long dashes, the user's in short ones.
+			CHECK(!lines()[0].toMap().value(QStringLiteral("own")).toBool() && lines()[1].toMap().value(QStringLiteral("own")).toBool() &&
+			      !lines()[2].toMap().value(QStringLiteral("own")).toBool());
+			shot(window, argc, argv, QStringLiteral("trace-plot-limits-760"));
+			automatic();
+			CHECK(view->property("valueAuto").toBool() && words().size() == 1);
+			// Two bounds on one number are one line with both names.
+			traces.setLimits({{volts, {0, 300}}});
+			fit();
+			CHECK(words() == QStringList({QStringLiteral("max \u00b7 high limit 300 V"), QStringLiteral("min \u00b7 low limit 0 V")}) && legible());
+			// Close together: each keeps its words, side by side.
+			traces.setLimits({{volts, {1, 299}}});
+			settle(200);
+			CHECK(words().size() == 4 && legible());
+			shot(window, argc, argv, QStringLiteral("trace-plot-limits-close-760"));
+			// A negative multiplier turns the curve over, its bounds with it:
+			// the words stay outside what they bound.
+			traces.setLimits({});
+			CHECK(traces.setAppearance(volts, QString(), -1, 0));
+			settle(200);
+			fit();
+			CHECK(words() == QStringList({QStringLiteral("min 0 V"), QStringLiteral("max 300 V")}));
+			const auto turned = lines().last().toMap();
+			CHECK(turned.value(QStringLiteral("label")).toRectF().top() > turned.value(QStringLiteral("y")).toDouble());
+			CHECK(traces.setAppearance(volts, QString(), 1, 0));
+			automatic();
+			// With a second number on the axis the lines would name no curve:
+			// none, until one is focused - or stacked, each in its lane.
+			CHECK(traces.plot(gainPath).isEmpty());
+			traces.setLimits({{volts, {none, middle}}});
+			settle(300);
+			CHECK(lines().isEmpty() && !view->property("limitsKnown").toBool());
+			view->setProperty("focusedPath", volts);
+			settle(200);
+			CHECK(words().size() == 1 && view->property("limitsKnown").toBool());
+			view->setProperty("focusedPath", QString());
+			traces.setStacked(true);
+			settle(300);
+			if (view->property("stackFits").toBool()) {
+				fit();
+				CHECK(words().size() == 3);
+				QRectF lane;
+				for (const auto& shownLane : view->property("numberLanes").toList())
+					if (shownLane.toMap().value(QStringLiteral("path")).toString() == volts)
+						lane = shownLane.toMap().value(QStringLiteral("rect")).toRectF();
+				for (const auto& line : lines())
+					CHECK(line.toMap().value(QStringLiteral("path")).toString() == volts &&
+					      line.toMap().value(QStringLiteral("y")).toDouble() >= lane.top() &&
+					      line.toMap().value(QStringLiteral("y")).toDouble() <= lane.bottom());
+				shot(window, argc, argv, QStringLiteral("trace-plot-limits-stacked-760"));
+				automatic();
+			}
+			traces.setStacked(false);
+			traces.unplot(gainPath);
+			settle(300);
+			// The Plot's own switch, in the graph's menu; the words stay in the
+			// tooltip. A project keeps it; one from before shows the lines.
+			CHECK(words().size() == 1 && traces.showLimits());
+			auto* limitSwitch = window->findChild<QObject*>(QStringLiteral("plotShowLimits"));
+			CHECK(limitSwitch && limitSwitch->property("checked").toBool());
+			QMetaObject::invokeMethod(limitSwitch, "triggered");
+			settle(200);
+			CHECK(!traces.showLimits() && lines().isEmpty() && !view->property("limitsKnown").toBool());
+			CHECK(traces.capture().value(QStringLiteral("showLimits")) == QVariant(false) && !traces.boundsWords(volts).isEmpty());
+			CHECK(!limitSwitch->property("checked").toBool());
+			auto older = traces.capture();
+			older.remove(QStringLiteral("showLimits"));
+			CHECK(traces.restore(older) && traces.showLimits());
+			settle(200);
+			CHECK(words().size() == 1);
+			// A state has none, whatever it was given.
+			traces.setLimits({{QStringLiteral("device.Ready"), {0, 1}}});
+			CHECK(traces.bounds(QStringLiteral("device.Ready")).isEmpty() && traces.boundsWords(QStringLiteral("device.Ready")).isEmpty());
+			traces.setLimits({});
+			traces.clearRange(volts);
+			traces.setUnit(volts, QString());
+			settle(300);
+			CHECK(lines().isEmpty() && traces.boundsWords(volts).isEmpty());
 		}
 		// LP-1d. A bool has a lane of its own under the numbers, named by its
 		// leaf; it is never on their axis.
@@ -887,8 +1031,11 @@ int main(int argc, char** argv)
 			settle(200);
 			CHECK(view->property("referenceShown").toBool());
 			openGraphMenu(0.4);
-			click(window, shown(content, "plotMenuUnpin"));
-			settle(200);
+			// Below this window's edge too.
+			QMetaObject::invokeMethod(shown(content, "plotMenuUnpin"), "triggered");
+			if (auto* menu = window->findChild<QObject*>(QStringLiteral("plotGraphMenu")))
+				QMetaObject::invokeMethod(menu, "close");
+			settle(300);
 			CHECK(!view->property("referenceShown").toBool());
 			openGraphMenu(0.4);
 			click(window, shown(content, "plotMenuFollow"));
@@ -2792,7 +2939,7 @@ int main(int argc, char** argv)
 				                     "the time; a right-drag or Control and a drag zoom to a box; a double-click or F fits everything. Arrows pan, "
 				                     "plus and minus zoom, Shift+arrows step the cursor, Enter pins a reference, Home goes to the oldest reading, "
 				                     "End follows, 1 to 4 choose the span; Up and Down move the values, Control with them zooms the values, A fits "
-				                     "them again; L stacks the numbers in lanes of their own."));
+				                     "them again, Shift+A with their limits; L stacks the numbers in lanes of their own."));
 				auto* followBox = shown(content, "plotFollow");
 				CHECK(evaluate(followBox, "ToolTip.text").toString() ==
 				          QStringLiteral("Keep the newest readings in view. Moving or zooming the time stops it; End brings it back.") &&

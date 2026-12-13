@@ -85,6 +85,15 @@ class WatchTraces;
 // own; A fits every lane, a double-click on a lane's labels that lane, its
 // Auto chip (autoLane) that lane. A click on a lane's name focuses its curve.
 // The cursor's dot on each number is in that number's lane.
+//
+// Limit lines (VL-3): what bounds a number - its device's range, "max 300 V",
+// and the user's limits, "high limit 250 V" - as dashed lines under the curves,
+// in the labels' ink and never a curve's, each ending in its name and number;
+// the device's in long dashes, the user's in short ones.
+// Drawn only where it is plain whose they are: in a number's own lane, or on
+// the shared axis for the focused curve or the only number. Auto leaves them
+// out - a steady 230 V would lie flat on an axis of 0 to 300 - and Shift+A
+// (fitLimits) takes them in. WatchTraces::showLimits turns them off.
 class TraceView : public QQuickPaintedItem {
 	Q_OBJECT
 	QML_ELEMENT
@@ -201,6 +210,13 @@ class TraceView : public QQuickPaintedItem {
 	// numbers), "time" (the labels under the plot), "laneName" (a stacked
 	// lane's name), or "" (elsewhere, and while a button is held).
 	Q_PROPERTY(QString hoverRegion READ hoverRegion NOTIFY hoverRegionChanged)
+	// The limit lines the last paint drew, top down - {path, words, own (the
+	// user's alone, in short dashes), y, label (its words' rect, empty where
+	// they had no room)} - and whether any value
+	// they could be drawn for has a bound, in view or not; false while the
+	// Plot hides them.
+	Q_PROPERTY(QVariantList limitLines READ limitLines NOTIFY drawn)
+	Q_PROPERTY(bool limitsKnown READ limitsKnown NOTIFY drawn)
 	// The shared axis' values as last drawn.
 	Q_PROPERTY(qreal valueLow READ valueLow NOTIFY drawn)
 	Q_PROPERTY(qreal valueHigh READ valueHigh NOTIFY drawn)
@@ -253,6 +269,11 @@ public:
 	void setGapColor(const QColor& color);
 	// The colour a path is drawn in: its own, else its palette place's.
 	Q_INVOKABLE QColor curveColor(const QString& path) const;
+	// The values fitted, and their limit lines in view with them: every lane's
+	// own, or the shared axis'; Manual, one step back. Nothing without a bound.
+	Q_INVOKABLE void fitLimits();
+	QVariantList limitLines() const { return limitLinesShown_; }
+	bool limitsKnown() const { return limitsKnown_; }
 	// The values times factor (below 1 zooms in) about a point of the
 	// height (0 top, 1 bottom); Manual.
 	Q_INVOKABLE void zoomValues(qreal factor, qreal at = 0.5);
@@ -619,6 +640,14 @@ private:
 	std::vector<NumberLane> numberLanes_;
 	const NumberLane* numberLane(const QString& path) const;
 	QVariantList numberLanesShown_;
+	QVariantList limitLinesShown_;
+	bool limitsKnown_ = false;
+	// The number whose bounds the shared axis can show: the focused one, else
+	// the only one; empty when their lines could be any curve's.
+	QString boundedNumber() const;
+	// range with path's bounds in it, as they are drawn, and room past an
+	// outer line for its words in an axis height px tall; invalid without any.
+	Range withBounds(const QString& path, const Range& range, qreal height) const;
 	// Per number: its fitted values, since when narrower, and its values by
 	// hand (a lane in Manual).
 	QHash<QString, Range> laneRange_, laneManual_;

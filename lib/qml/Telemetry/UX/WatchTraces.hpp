@@ -12,6 +12,7 @@
 #include <QtCore/QVariant>
 #include <QtQml/qqmlregistration.h>
 #include <deque>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -47,16 +48,19 @@ class WatchTraces final : public QObject {
 	Q_PROPERTY(quint64 revision READ revision NOTIFY appended)
 	// Measurement points on every curve whose own setting is "as the Plot".
 	Q_PROPERTY(bool showPoints READ showPoints WRITE setShowPoints NOTIFY appearanceChanged)
+	// What bounds a number is drawn as lines (bounds()), this Plot's choice; on
+	// until the user turns it off.
+	Q_PROPERTY(bool showLimits READ showLimits WRITE setShowLimits NOTIFY appearanceChanged)
 	// Each number in a lane of its own, with its own values (analysis, L).
 	Q_PROPERTY(bool stacked READ stacked WRITE setStacked NOTIFY appearanceChanged)
 	// Bumped whenever a curve's colour, multiplier, offset or points change.
 	Q_PROPERTY(quint64 appearanceRevision READ appearanceRevision NOTIFY appearanceChanged)
 	// Where the Plot's changes go as steps (UR-1): curves plotted and taken
 	// off ("plot.curves", by path, with their place and colour), a curve's look
-	// ("plot.look", by path), the Plot's points ("plot.points") and its
-	// numbers stacked in lanes or not ("plot.stack"). A
-	// provider gives its traces its own history; null records nothing.
-	// restore() is never a step.
+	// ("plot.look", by path), the Plot's points ("plot.points"), its limit
+	// lines ("plot.limits") and its numbers stacked in lanes or not
+	// ("plot.stack"). A provider gives its traces its own history; null
+	// records nothing. restore() is never a step.
 	Q_PROPERTY(telemetry::ux::UndoHistory* history READ history WRITE setHistory NOTIFY historyChanged)
 public:
 	static constexpr qint64 keptNs = 600'000'000'000; // ten minutes
@@ -95,10 +99,32 @@ public:
 	Q_INVOKABLE QString unit(const QString& path) const;
 	// The range its device declares for a value (VL-1), for the chip that
 	// marks a reading past it (VL-3f): the bounds as numbers and the words
-	// for a reading above, below or outside (NaN) it. clearRange() for none.
+	// for a reading above, below or outside (NaN) it, and the bounds as the
+	// device's type writes them. clearRange() for none.
 	void setRange(const QString& path, double low, double high, const QString& above, const QString& below,
-	              const QString& outside);
+	              const QString& outside, const QString& lowText = {}, const QString& highText = {});
 	void clearRange(const QString& path);
+	// The user's own limits (S4-H), by path, every one at once; NaN for a
+	// bound not set. They are the value's, whichever window shows it.
+	struct Limits {
+		double low = std::numeric_limits<double>::quiet_NaN();
+		double high = std::numeric_limits<double>::quiet_NaN();
+		bool operator==(const Limits& other) const;
+	};
+	void setLimits(QHash<QString, Limits> limits);
+	// What bounds a number, for the Plot's lines (VL-3): the device's range
+	// and the user's limits, finite bounds only; none for a state.
+	struct Bound {
+		double value = 0;
+		bool upper = false;
+		bool own = false; // the user's limit, not the device's
+		QString name;     // "max", "min", "high limit", "low limit"
+		QString number;   // "300 V"
+	};
+	[[nodiscard]] QVector<Bound> bounds(const QString& path) const;
+	// The same in words, for a tooltip: "Device's range 0 to 300 V · limits
+	// 200 to 250 V"; empty with neither.
+	Q_INVOKABLE QString boundsWords(const QString& path) const;
 	// The words for a reading of path past its device's range ("Above the
 	// device's range, 0 to 300 V"); empty within it, for a state, or with no range.
 	Q_INVOKABLE QString beyondWords(const QString& path, const QVariant& value) const;
@@ -204,6 +230,9 @@ public:
 	bool showPoints() const noexcept { return showPoints_; }
 	// One step: "Show measurement points", "Hide measurement points".
 	void setShowPoints(bool show);
+	bool showLimits() const noexcept { return showLimits_; }
+	// One step: "Show limit lines", "Hide limit lines".
+	void setShowLimits(bool show);
 	bool stacked() const noexcept { return stacked_; }
 	// One step: "Stack the numbers in lanes", "Put the numbers on one axis".
 	void setStacked(bool stacked);
@@ -211,9 +240,8 @@ public:
 	UndoHistory* history() const { return history_; }
 	void setHistory(UndoHistory* history);
 	// What a project keeps of the Plot: the curves plotted, in order, and
-	// every curve's look, the Plot's points and its stacking; restore() plots
-	// them again,
-	// recording no step.
+	// every curve's look, the Plot's points, its limit lines and its stacking;
+	// restore() plots them again, recording no step.
 	Q_INVOKABLE QVariantMap capture() const;
 	Q_INVOKABLE bool restore(const QVariantMap& state);
 	// Every line ends here - the Watchlist stopped, the device went - so
@@ -292,8 +320,10 @@ private:
 		struct Range {
 			double low = 0, high = 0;
 			QString above, below, outside;
+			QString lowText, highText;
 		};
 		QHash<QString, Range> ranges;
+		QHash<QString, Limits> limits;
 		WatchTimestamp anchor;
 		quint64 membership = ~quint64{0};
 		qint64 newestNs = 0;
@@ -314,7 +344,7 @@ private:
 		bool plain() const { return color.isEmpty() && multiplier == 1 && offset == 0 && points == 0; }
 	};
 	QHash<QString, Appearance> appearance_;
-	bool showPoints_ = false, stacked_ = false;
+	bool showPoints_ = false, stacked_ = false, showLimits_ = true;
 	quint64 appearanceRevision_ = 0;
 	QPointer<UndoHistory> history_;
 	UndoFunctions target_;

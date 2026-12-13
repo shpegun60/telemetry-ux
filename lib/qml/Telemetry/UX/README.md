@@ -525,7 +525,8 @@ keeps linked), over a `QUndoStack`. A host makes one for its workspace -
   (`watch.rows`), formats by path, `""` for the Watchlist's own
   (`watch.format`), bytes by offset, `"*"` for the whole copy (`file.bytes`),
   curves by path with their place and colour (`plot.curves`), a curve's look
-  by path (`plot.look`), the Plot's points (`plot.points`), its numbers stacked
+  by path (`plot.look`), the Plot's points (`plot.points`), its limit
+  lines (`plot.limits`), its numbers stacked
   in lanes or not (`plot.stack`), a panel's columns as one arrangement by the
   panel's key (`columns`, which only Reset Columns records) and Batch items by
   uid with their place and the row (`batch.items`), never by row index or key. Undo puts every part's state before back through

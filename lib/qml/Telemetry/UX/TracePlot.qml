@@ -1229,6 +1229,11 @@ FocusScope {
                                     parts.push(names[key] + " " + cells[key])
                             return parts.join(" · ")
                         }
+                        // What bounds the value (VL-3), as the chip says it.
+                        readonly property string bounds: {
+                            plot.traces ? plot.traces.appearanceRevision : 0
+                            return plot.traces && typeof plot.traces.boundsWords === "function" ? plot.traces.boundsWords(path) : ""
+                        }
                         // Min or Max under the pointer: their tooltip, not the row's.
                         property int extremeHovers: 0
                         function number(value) { return plot.valueText(value) }
@@ -1379,9 +1384,10 @@ FocusScope {
                         HoverHandler { id: rowHover }
                         PlainToolTip {
                             objectName: "plotMeasureRowTip"
-                            visible: rowHover.hovered && measureRow.hidden.length > 0 && measureRow.extremeHovers === 0
+                            visible: rowHover.hovered && text.length > 0 && measureRow.extremeHovers === 0
                             delay: 700
-                            text: measureRow.hidden
+                            // What a narrow table leaves out, then what bounds the value.
+                            text: [measureRow.hidden, measureRow.bounds].filter(part => part.length > 0).join("\n")
                         }
                         TapHandler {
                             acceptedButtons: Qt.RightButton
@@ -1492,6 +1498,12 @@ FocusScope {
                                 return plot.traces && typeof plot.traces.beyondWords === "function" && current !== undefined
                                        && goneText.length === 0 ? plot.traces.beyondWords(path, current) : ""
                             }
+                            // What bounds the value, for the tooltip: the lines on the
+                            // graph are out of view until the values reach them.
+                            readonly property string bounds: {
+                                plot.traces ? plot.traces.appearanceRevision : 0
+                                return plot.traces && typeof plot.traces.boundsWords === "function" ? plot.traces.boundsWords(path) : ""
+                            }
                             // Its difference from the reference, once one is pinned.
                             readonly property string delta: {
                                 // A state has no difference: a number does.
@@ -1573,8 +1585,9 @@ FocusScope {
                                     }
                                     PlainToolTip {
                                         visible: nameHover.hovered
-                                        text: chip.focused ? qsTr("%1. Click to fit the values to every curve again.").arg(chip.path)
-                                                           : qsTr("%1. Click to fit the values to this curve.").arg(chip.path)
+                                        text: (chip.focused ? qsTr("%1. Click to fit the values to every curve again.").arg(chip.path)
+                                                            : qsTr("%1. Click to fit the values to this curve.").arg(chip.path))
+                                              + (chip.bounds.length > 0 ? "\n" + chip.bounds : "")
                                         delay: 700
                                     }
                                 }
@@ -1677,7 +1690,7 @@ FocusScope {
                                 onTapped: chipMenu.openFor(chip.path)
                             }
                             Accessible.role: Accessible.StaticText
-                            Accessible.description: [chip.beyond,
+                            Accessible.description: [chip.beyond.length > 0 ? chip.beyond : chip.bounds,
                                                      chip.drawnAs.length > 0 ? qsTr("Drawn %1; the value is the reading").arg(chip.drawnAs) : ""]
                                                     .filter(function(part) { return part.length > 0 }).join(". ")
                             Accessible.name: plot.recording
@@ -1814,7 +1827,7 @@ FocusScope {
                         return plot.plotted.length === 1 ? qsTr("Plot of 1 value, %1").arg(state)
                                                          : qsTr("Plot of %1 values, %2").arg(plot.plotted.length).arg(state)
                     }
-                    Accessible.description: qsTr("Drag moves the picture; the wheel zooms the time, Control and the wheel the values; Shift and the wheel move the time; a right-drag or Control and a drag zoom to a box; a double-click or F fits everything. Arrows pan, plus and minus zoom, Shift+arrows step the cursor, Enter pins a reference, Home goes to the oldest reading, End follows, 1 to 4 choose the span; Up and Down move the values, Control with them zooms the values, A fits them again; L stacks the numbers in lanes of their own.")
+                    Accessible.description: qsTr("Drag moves the picture; the wheel zooms the time, Control and the wheel the values; Shift and the wheel move the time; a right-drag or Control and a drag zoom to a box; a double-click or F fits everything. Arrows pan, plus and minus zoom, Shift+arrows step the cursor, Enter pins a reference, Home goes to the oldest reading, End follows, 1 to 4 choose the span; Up and Down move the values, Control with them zooms the values, A fits them again, Shift+A with their limits; L stacks the numbers in lanes of their own.")
                 }
                 // The keys are on the graph: the lists' focus frame round it.
                 Rectangle {
@@ -2270,6 +2283,15 @@ FocusScope {
             enabled: !view.valueAuto
             onTriggered: view.autoValues()
         }
+        // The device's range and the Watchlist's limits in view (VL-3); on a
+        // shared axis the focused curve's, for the lines name no curve.
+        RowMenuItem {
+            objectName: "plotMenuFitLimits"
+            offered: !plot.recording
+            text: qsTr("Fit values to limits") + "\t" + qsTr("Shift+A")
+            able: view.limitsKnown
+            onTriggered: view.fitLimits()
+        }
         // Typed numbers for the values: the shared axis, or every lane.
         MenuItem {
             objectName: "plotMenuValueRange"
@@ -2345,6 +2367,19 @@ FocusScope {
             }
         }
         MenuSeparator {}
+        // What bounds the values as lines (VL-3). A recording keeps no bounds.
+        RowMenuItem {
+            objectName: "plotShowLimits"
+            offered: !plot.recording
+            able: plot.traces !== null
+            text: qsTr("Show limit lines")
+            checkable: true
+            checked: plot.traces !== null && plot.traces.showLimits === true
+            onTriggered: {
+                plot.traces.showLimits = !plot.traces.showLimits
+                checked = Qt.binding(() => plot.traces !== null && plot.traces.showLimits === true)
+            }
+        }
         MenuItem {
             objectName: "plotShowPoints"
             text: qsTr("Show measurement points")

@@ -1348,6 +1348,65 @@ void TraceView::autoValues()
 	update();
 }
 
+QString TraceView::boundedNumber() const
+{
+	QStringList numbers;
+	if (traces_)
+		for (const auto& path : traces_->plotted())
+			if (!traces_->categorical(path))
+				numbers << path;
+	return numbers.contains(focusedPath_) ? focusedPath_ : numbers.size() == 1 ? numbers.first() : QString{};
+}
+
+TraceView::Range TraceView::withBounds(const QString& path, const Range& range, qreal height) const
+{
+	Range bounds;
+	bool any = false;
+	const double k = traces_->multiplier(path), b = traces_->offset(path);
+	for (const auto& bound : traces_->bounds(path)) {
+		const double v = k * bound.value + b;
+		if (!std::isfinite(v) || std::abs(v) > valueLimit)
+			continue;
+		bounds.low = any ? std::min(bounds.low, v) : v;
+		bounds.high = any ? std::max(bounds.high, v) : v;
+		any = true;
+	}
+	if (!any)
+		return {};
+	const Range all = range.valid() ? Range{std::min(range.low, bounds.low), std::max(range.high, bounds.high)} : bounds;
+	// A line of words at either end, so each stands outside what it bounds.
+	const double share = std::clamp((QFontMetricsF(font_).height() + 4) / std::max<qreal>(1, height), 0.05, 0.3);
+	const double span = all.high > all.low ? all.high - all.low : all.high == 0 ? 1 : std::abs(all.high) * 0.1;
+	const double margin = span * share / (1 - 2 * share);
+	return {std::min(all.low, bounds.low - margin), std::max(all.high, bounds.high + margin)};
+}
+
+void TraceView::fitLimits()
+{
+	if (!traces_ || !hasNumbers_)
+		return;
+	if (!numberLanes_.empty()) {
+		QHash<QString, Range> next;
+		for (const auto& lane : numberLanes_)
+			if (const auto range = withBounds(lane.path, laneRange_.value(lane.path), lane.valueRect.height()); range.valid())
+				next.insert(lane.path, range);
+		if (next.isEmpty())
+			return;
+		remember(true);
+		laneManual_.insert(next);
+	} else {
+		const auto path = boundedNumber();
+		const auto range = path.isEmpty() ? Range{} : withBounds(path, range_, valuesArea_.height());
+		if (!range.valid())
+			return;
+		remember(true);
+		valueAuto_ = false;
+		manual_ = range;
+	}
+	Q_EMIT viewChanged();
+	update();
+}
+
 void TraceView::autoLane(const QString& path)
 {
 	if (!laneManual_.contains(path))
@@ -1959,7 +2018,11 @@ void TraceView::keyPressEvent(QKeyEvent* event)
 				panValues(-0.1);
 			break;
 		case Qt::Key_A:
-			autoValues();
+			// Shift+A: with their limits, where there are any.
+			if ((event->modifiers() & Qt::ShiftModifier) && limitsKnown_)
+				fitLimits();
+			else
+				autoValues();
 			break;
 		case Qt::Key_Backspace:
 			goBack();
@@ -2543,6 +2606,97 @@ void TraceView::compose()
 		}
 		painter->restore();
 	}
+	// What bounds a number (VL-3), under the curves and over the gaps' bands:
+	// data wins where a reading runs along its limit.
+	QVariantList limitsDrawn;
+	bool limitsKnown = false;
+	const auto drawLimits = [&](const QString& path, const QRectF& clip) {
+		const auto bounds = traces_->bounds(path);
+		limitsKnown = limitsKnown || !bounds.isEmpty();
+		struct Line {
+			qreal y;
+			bool above, own;
+			QStringList names, numbers;
+		};
+		QVector<Line> lines;
+		const double k = traces_->multiplier(path), b = traces_->offset(path);
+		for (const auto& bound : bounds) {
+			const double v = k * bound.value + b;
+			if (!std::isfinite(v) || std::abs(v) > valueLimit)
+				continue;
+			const qreal y = std::round(yOf(v)) + 0.5;
+			if (!(y >= clip.top() && y <= clip.bottom()))
+				continue;
+			// Its words stand outside what it bounds; a negative multiplier
+			// turns the curve over, and its bounds with it.
+			const bool above = bound.upper == (k >= 0);
+			const auto same = std::find_if(lines.begin(), lines.end(),
+			                               [&](const Line& line) { return line.y == y && line.above == above; });
+			if (same == lines.end()) {
+				lines.push_back({y, above, bound.own, {bound.name}, {bound.number}});
+			} else {
+				same->own = same->own && bound.own;
+				same->names << bound.name;
+				same->numbers << bound.number;
+			}
+		}
+		std::sort(lines.begin(), lines.end(), [](const Line& a, const Line& c) { return a.y < c.y; });
+		painter->save();
+		painter->setClipRect(clip);
+		// 1.5 px: the device's 6 on and 4 off, the user's 2 and 3, so whose a
+		// line is shows before its words are read. A pattern counts in the
+		// pen's widths.
+		QPen devices(labelColor_, 1.5, Qt::CustomDashLine), users = devices;
+		devices.setDashPattern({6 / 1.5, 4 / 1.5});
+		users.setDashPattern({2 / 1.5, 3 / 1.5});
+		devices.setCapStyle(Qt::FlatCap);
+		users.setCapStyle(Qt::FlatCap);
+		QVector<QRectF> placed;
+		for (const auto& line : std::as_const(lines)) {
+			painter->setPen(line.own ? users : devices);
+			painter->drawLine(QPointF(clip.left(), line.y), QPointF(clip.right(), line.y));
+			// "max · high limit 300 V" where both stand on one number.
+			const bool oneNumber = line.numbers.count(line.numbers.first()) == line.numbers.size();
+			QStringList each;
+			for (int i = 0; i < line.names.size(); ++i)
+				each << tr("%1 %2").arg(line.names[i], line.numbers[i]);
+			const auto words = oneNumber ? tr("%1 %2").arg(line.names.join(QStringLiteral(" \u00b7 ")), line.numbers.first())
+			                             : each.join(QStringLiteral(" \u00b7 "));
+			const qreal w = std::ceil(metrics.horizontalAdvance(words)), h = metrics.height();
+			const auto beside = [&](bool above) { return QRectF(clip.right() - pad - w, above ? line.y - h - 1 : line.y + 1, w, h); };
+			const auto inside = [&](const QRectF& box) { return box.top() >= clip.top() && box.bottom() <= clip.bottom(); };
+			QRectF box = beside(line.above);
+			if (!inside(box))
+				box = beside(!line.above);
+			// Beside another line's words, never over them; where there is no
+			// room the line stays and the chip's tooltip names it.
+			for (const auto& other : std::as_const(placed))
+				if (box.intersects(other))
+					box.moveRight(other.left() - 2 * pad);
+			if (inside(box) && box.left() >= clip.left() + pad) {
+				placed.push_back(box);
+				painter->setPen(labelColor_);
+				painter->drawText(box, Qt::AlignRight | Qt::AlignVCenter, words);
+			} else {
+				box = {};
+			}
+			limitsDrawn << QVariantMap{{QStringLiteral("path"), path}, {QStringLiteral("words"), words},
+			                           {QStringLiteral("own"), line.own}, {QStringLiteral("y"), line.y}, {QStringLiteral("label"), box}};
+		}
+		painter->restore();
+	};
+	if (!traces_ || !traces_->showLimits()) {
+		// Hidden by the user.
+	} else if (!numberLanes.empty()) {
+		for (const auto& lane : numberLanes) {
+			inLaneOf(lane.path);
+			drawLimits(lane.path, lane.rect);
+		}
+		yArea = numbersArea;
+		yRange = values;
+	} else if (const auto path = boundedNumber(); !path.isEmpty()) {
+		drawLimits(path, numbersArea);
+	}
 	int points = 0, raw = 0, curves = 0, dots = 0;
 	const double pixels = area.width() * ratio;
 	// The curves as data (PL-2): stroked by the GPU layer, or by paintCurves()
@@ -2932,6 +3086,9 @@ void TraceView::compose()
 	boxCaption_ = boxWords;
 	plotArea_ = area;
 	hasNumbers_ = !numbers.isEmpty();
+	const bool limitsChanged = limitsDrawn != limitLinesShown_ || limitsKnown != limitsKnown_;
+	limitLinesShown_ = limitsDrawn;
+	limitsKnown_ = limitsKnown;
 	const bool dotsChanged = dots != drawnDots_ || gaps != drawnGaps_ || ends != drawnEnds_;
 	drawnDots_ = dots;
 	drawnGaps_ = gaps;
@@ -2981,7 +3138,7 @@ void TraceView::compose()
 	stackFits_ = fits;
 	if (layoutSwitched || pruned)
 		QMetaObject::invokeMethod(this, &TraceView::viewChanged, Qt::QueuedConnection);
-	if (changed || following_ || behindChanged || linesMoved || dotsChanged || lanesChanged)
+	if (changed || following_ || behindChanged || linesMoved || dotsChanged || lanesChanged || limitsChanged)
 		QMetaObject::invokeMethod(this, &TraceView::drawn, Qt::QueuedConnection);
 	// The layers take the new frame on the GUI thread; a compose in paint()
 	// (the render thread, the GUI thread held) hands them over after the sync.

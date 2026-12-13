@@ -13,7 +13,7 @@ QStringList& declared()
 	static QStringList kinds{QStringLiteral("batch.items"), QStringLiteral("batch.request"), QStringLiteral("columns"),
 	                         QStringLiteral("file.bytes"),
 	                         QStringLiteral("plot.curves"), QStringLiteral("plot.look"),
-	                         QStringLiteral("plot.points"), QStringLiteral("plot.stack"),
+	                         QStringLiteral("plot.points"), QStringLiteral("plot.limits"), QStringLiteral("plot.stack"),
 	                         QStringLiteral("watch.format"), QStringLiteral("watch.limits"),
 	                         QStringLiteral("watch.rows")};
 	return kinds;
