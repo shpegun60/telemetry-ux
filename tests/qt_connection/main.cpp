@@ -2639,13 +2639,22 @@ void plotOwnCurves()
 	auto* traces = qobject_cast<ux::WatchTraces*>(provider->watchTraces());
 	CHECK(traces && provider->watchCount() == 0 && provider->plotReadCount() == 0 && !provider->watchReadable());
 	const auto voltage = QStringLiteral("measure/Voltage.Ua");
+	const auto revision = provider->watchRevision();
 	const auto plotted = provider->plotPaths({voltage});
 	CHECK(plotted.value("status") == "ok" && plotted.value("added").toInt() == 1 && traces->isPlotted(voltage));
 	CHECK(provider->watchCount() == 0 && provider->plotReadCount() == 1 && provider->watchReadable());
 	CHECK(history.undoText() == QStringLiteral("Plot measure/Voltage.Ua"));
-	// Read once: the value is read for the Plot.
+	// Its rows are the provider's plotReads, and they move watchRevision: the
+	// Device tree's previews skip a Field the Plot reads whole.
+	CHECK(provider->plotReads() && provider->plotReads()->rowCount() == 1 && provider->watchRevision() != revision);
+	// Read once: the value is read for the Plot, and its frame offered to the
+	// previews (plotReadCompleted), not as the Watchlist's.
+	int plotFrames = 0, watchFrames = 0;
+	QObject::connect(provider, &ux::DynamicConfiguratorProvider::plotReadCompleted, provider, [&] { ++plotFrames; });
+	QObject::connect(provider, &ux::DynamicConfiguratorProvider::watchCompleted, provider, [&] { ++watchFrames; });
 	provider->refreshWatch();
 	CHECK(await([&] { return traces->count(voltage) >= 1 && !provider->watchActive() && !provider->watchPending(); }));
+	CHECK(plotFrames >= 1 && watchFrames == 0);
 	// Start: read again and again, with no Watchlist row; Stop ends it.
 	provider->startWatch();
 	CHECK(provider->watchActive());

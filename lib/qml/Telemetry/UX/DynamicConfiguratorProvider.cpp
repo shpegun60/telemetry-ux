@@ -2242,8 +2242,10 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
 	    });
 	d->plotWatch.setPushAllowed(false);
 	d->plotWatch.setCompletionObserver([weak](const WatchFrame& frame) {
-		if (const auto p = weak.lock(); p && p->q)
+		if (const auto p = weak.lock(); p && p->q) {
 			p->feedTraces(frame);
+			Q_EMIT p->q->plotReadCompleted(frame);
+		}
 	});
 	connect(&d->traces, &WatchTraces::plottedChanged, this, [weak] {
 		if (const auto p = weak.lock())
@@ -3517,6 +3519,11 @@ void DynamicConfiguratorProvider::pollWatch()
 QAbstractItemModel* DynamicConfiguratorProvider::watchlist() const
 {
 	return d->watch.model();
+}
+
+QAbstractItemModel* DynamicConfiguratorProvider::plotReads() const
+{
+	return d->plotWatch.model();
 }
 
 QStringList DynamicConfiguratorProvider::watchPaths() const
@@ -5164,7 +5171,9 @@ void DynamicConfiguratorProvider::clearWatch()
 
 int DynamicConfiguratorProvider::watchRevision() const
 {
-	return static_cast<int>((d->watch.membership() + d->treeEpoch + d->availability + d->formatRevision) & 0x7fffffffU);
+	return static_cast<int>((d->watch.membership() + d->plotWatch.membership() + d->treeEpoch + d->availability +
+	                         d->formatRevision) &
+	                        0x7fffffffU);
 }
 
 UndoHistory* DynamicConfiguratorProvider::history() const

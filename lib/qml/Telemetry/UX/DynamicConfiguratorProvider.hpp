@@ -358,6 +358,8 @@ public:
 	Note completionNote(int target, const QString& path, int category) const override;
 	QVariantMap completionCheck(int target, const QString& text) const override;
 	QAbstractItemModel* watchlist() const;
+	// RD-1a: the values the Plot reads itself, as rows (WatchlistModel).
+	QAbstractItemModel* plotReads() const;
 	QObject* watchRows() const;
 	QObject* watchTraces() const;
 	bool watchReadManySupported() const;
@@ -644,6 +646,9 @@ Q_SIGNALS:
 	// Direct owner-thread publication of one accepted terminal Watch request.
 	// Owns exact bytes; Current describes source validity, not atomic UI commit.
 	void watchCompleted(const telemetry::ux::WatchFrame& frame);
+	// A frame of the values the Plot reads itself (RD-1a); watchCompleted
+	// stays the Watchlist's (a recording records the Watchlist).
+	void plotReadCompleted(const telemetry::ux::WatchFrame& frame);
 	void readFinished(bool published);
 	void applyFinished(bool confirmed);
 	void commandFinished(bool executed, bool accepted);

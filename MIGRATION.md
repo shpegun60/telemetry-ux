@@ -3166,9 +3166,14 @@ Watchlist row to be drawn.
   until a device has it. Its push is off - the device's one push subscription
   stays the Watchlist's - and it reads with the Watchlist: Read once, Start,
   Stop, the interval, the wake after a write, a Command, a Service or a Batch,
-  a lost link and its resume. Its frames feed the Plot's traces only;
-  `watchCompleted` stays the Watchlist's.
-- `plotReadCount()`: how many values the Plot reads itself.
+  a lost link and its resume. Its frames feed the Plot's traces and the new
+  `plotReadCompleted` signal; `watchCompleted` stays the Watchlist's (a
+  recording records the Watchlist).
+- `plotReadCount()`: how many values the Plot reads itself; `plotReads()`:
+  those rows as a `WatchlistModel`. `watchRevision()` moves with them too.
+- `QtConnectionBinding`: the Device tree's previews skip a Field the Plot reads
+  whole, as one the Watchlist holds, and take the Plot's frames
+  (`plotReadCompleted` to `EndpointPreviews::ingest`).
 - `watchActive`, `watchPending` and `watchReadable` are true while either the
   Watchlist or the Plot's own rows are, so Start starts with an empty
   Watchlist and something plotted.
