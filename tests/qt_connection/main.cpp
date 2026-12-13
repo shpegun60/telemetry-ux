@@ -2311,6 +2311,18 @@ ApplicationWindow {
 	CHECK(provider->watchLimits() ==
 	      (QVariantMap{{ua, QVariantMap{{QStringLiteral("low"), 0.0}, {QStringLiteral("high"), 100.0}}}}));
 	CHECK(history.undoText() == QStringLiteral("Set the limits of measure/Voltage.Ua"));
+	// The Plot has them for its lines at once (VL-3), and after every change
+	// below: a step back, a step again, a project's.
+	const auto* traces = qobject_cast<const ux::WatchTraces*>(provider->watchTraces());
+	CHECK(traces);
+	const auto limitsOnPlot = [&] {
+		QStringList out;
+		for (const auto& bound : traces->bounds(ua))
+			if (bound.name.endsWith(QStringLiteral("limit")))
+				out << QStringLiteral("%1 %2").arg(bound.name).arg(bound.value);
+		return out.join(QLatin1Char('|'));
+	};
+	CHECK(limitsOnPlot() == QStringLiteral("high limit 100|low limit 0"));
 	CHECK(await([&] { return statusOf(uaRow) == QStringLiteral("Above 100"); }));
 	const auto arguments = QCoreApplication::arguments();
 	const auto shot = arguments.indexOf(QStringLiteral("--watch-limits-screenshot"));
@@ -2318,9 +2330,9 @@ ApplicationWindow {
 		CHECK(window->grabWindow().save(arguments[shot + 1]));
 	CHECK(status(provider->setWatchLimits({uaRow}, 0.0, 100.0)) == QStringLiteral("unchanged"));
 	// Undo takes them off, Redo puts them back.
-	CHECK(history.undo() && provider->watchLimits().isEmpty());
+	CHECK(history.undo() && provider->watchLimits().isEmpty() && limitsOnPlot().isEmpty());
 	CHECK(await([&] { return statusOf(uaRow).isEmpty(); }));
-	CHECK(history.redo() && provider->watchLimits().contains(ua));
+	CHECK(history.redo() && provider->watchLimits().contains(ua) && limitsOnPlot() == QStringLiteral("high limit 100|low limit 0"));
 	// A low bound alone: below.
 	CHECK(status(provider->setWatchLimits({uaRow}, 300.0, QVariant())) == QStringLiteral("ok"));
 	CHECK(await([&] { return statusOf(uaRow) == QStringLiteral("Below 300"); }));
@@ -2356,6 +2368,7 @@ ApplicationWindow {
 	// A project's limits back, no step; malformed ones refused, nothing changed.
 	const int steps = history.undoSerial();
 	CHECK(provider->restoreWatchLimits({{ua, QVariantMap{{QStringLiteral("low"), 1.0}}}}) && history.undoSerial() == steps);
+	CHECK(limitsOnPlot() == QStringLiteral("low limit 1"));
 	CHECK(await([&] { return statusOf(uaRow).isEmpty(); }));
 	CHECK(!provider->restoreWatchLimits({{ua, QVariantMap{{QStringLiteral("low"), 5.0}, {QStringLiteral("high"), 1.0}}}}));
 	CHECK(!provider->restoreWatchLimits({{ua, QVariantMap{{QStringLiteral("low"), QStringLiteral("a")}}}}));

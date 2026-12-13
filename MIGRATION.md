@@ -3329,3 +3329,27 @@ with `TreeRowFill.qml`, as the Device tree and Details do.
 
 The Modbus map's "Function codes" heading reads "FC", with the whole name in its
 tooltip, the column's menu, the copy and the exports.
+
+## Limit lines on the Plot (VL-3, December 2026)
+
+The Plot draws what bounds a number: its device's range, "max 300 V" and "min 0 V",
+and the user's limits from the Watchlist (S4-H), "high limit 250 V" and "low limit
+200 V". Dashed lines in the labels' ink, under the curves, the device's in long
+dashes and the user's in short ones, each ending in its name and number; two
+bounds on one number are one line.
+
+- They are drawn where it is plain whose they are: in a number's own lane, or on
+  the shared axis for the focused curve or the only number.
+- Auto leaves them out, as before: a steady 230 V would lie flat on an axis of 0
+  to 300. The graph's menu has "Fit values to limits" (Shift+A, `fitLimits()`);
+  A and Go back return.
+- "Show limit lines" in the graph's menu turns them off for that Plot, one step
+  with Undo. `WatchTraces::showLimits` is in `capture()`; a state without it
+  shows them.
+- A curve's and a Measure row's tooltip say the bounds in words
+  (`WatchTraces::boundsWords()`), whether the lines are drawn or not.
+- A recording has none: it keeps no bounds.
+
+For a host that feeds `WatchTraces` itself: `setRange()` takes the bounds' texts
+as the device's type writes them (two optional arguments), and `setLimits()` takes
+every limit at once. `TraceView::limitLines` says what the last paint drew.

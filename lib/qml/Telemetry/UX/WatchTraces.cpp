@@ -1,6 +1,7 @@
 // The Watchlist's readings kept in memory for the live Plot (LP-1). MIT.
 #include "WatchTraces.hpp"
 #include <QtCore/QCoreApplication>
+#include <QtCore/QLocale>
 #include <QtCore/QMetaObject>
 #include <QtQml/QJSEngine>
 #include <QtCore/QRegularExpression>
@@ -151,6 +152,10 @@ UndoOutcome WatchTraces::apply(const QString& kind, const QVariantMap& state, co
 	const QScopedValueRollback<bool> quiet(quiet_, true);
 	if (kind == QStringLiteral("plot.points")) {
 		setShowPoints(state.value(QString{}).toBool());
+		return {};
+	}
+	if (kind == QStringLiteral("plot.limits")) {
+		setShowLimits(state.value(QString{}).toBool());
 		return {};
 	}
 	if (kind == QStringLiteral("plot.stack")) {
@@ -393,13 +398,83 @@ QString WatchTraces::unit(const QString& path) const
 }
 
 void WatchTraces::setRange(const QString& path, double low, double high, const QString& above, const QString& below,
-                           const QString& outside)
+                           const QString& outside, const QString& lowText, const QString& highText)
 {
 	const auto it = store_->ranges.constFind(path);
 	if (it != store_->ranges.cend() && it->low == low && it->high == high && it->above == above)
 		return;
-	store_->ranges.insert(path, {low, high, above, below, outside});
+	store_->ranges.insert(path, {low, high, above, below, outside, lowText, highText});
 	Q_EMIT appearanceChanged();
+}
+
+bool WatchTraces::Limits::operator==(const Limits& other) const
+{
+	const auto same = [](double a, double b) { return a == b || (std::isnan(a) && std::isnan(b)); };
+	return same(low, other.low) && same(high, other.high);
+}
+
+void WatchTraces::setLimits(QHash<QString, Limits> limits)
+{
+	if (store_->limits == limits)
+		return;
+	store_->limits = std::move(limits);
+	// Every Plot on these readings draws them, with no reading to wait for:
+	// the Watchlist may be stopped.
+	const auto views = store_->views;
+	for (const auto& view : views)
+		if (view)
+			Q_EMIT view->appearanceChanged();
+}
+
+namespace {
+// A bound as it was typed or declared: the shortest text of the number.
+QString boundText(double value, const QString& declared = {})
+{
+	return declared.isEmpty() ? QString::number(value, 'g', QLocale::FloatingPointShortest) : declared;
+}
+} // namespace
+
+QVector<WatchTraces::Bound> WatchTraces::bounds(const QString& path) const
+{
+	QVector<Bound> out;
+	if (categorical(path))
+		return out;
+	const auto own = unit(path);
+	const auto add = [&](double value, bool upper, bool mine, const QString& name, const QString& text) {
+		if (std::isfinite(value))
+			out.push_back({value, upper, mine, name, own.isEmpty() ? text : tr("%1 %2").arg(text, own)});
+	};
+	if (const auto range = store_->ranges.constFind(path); range != store_->ranges.cend()) {
+		add(range->high, true, false, tr("max"), boundText(range->high, range->highText));
+		add(range->low, false, false, tr("min"), boundText(range->low, range->lowText));
+	}
+	if (const auto limit = store_->limits.constFind(path); limit != store_->limits.cend()) {
+		add(limit->high, true, true, tr("high limit"), boundText(limit->high));
+		add(limit->low, false, true, tr("low limit"), boundText(limit->low));
+	}
+	return out;
+}
+
+QString WatchTraces::boundsWords(const QString& path) const
+{
+	if (categorical(path))
+		return {};
+	const auto own = unit(path);
+	const auto withUnit = [&own](const QString& text) { return own.isEmpty() ? text : tr("%1 %2").arg(text, own); };
+	QStringList parts;
+	if (const auto range = store_->ranges.constFind(path); range != store_->ranges.cend())
+		parts << tr("Device's range %1 to %2")
+		             .arg(boundText(range->low, range->lowText), withUnit(boundText(range->high, range->highText)));
+	if (const auto limit = store_->limits.constFind(path); limit != store_->limits.cend()) {
+		const bool low = !std::isnan(limit->low), high = !std::isnan(limit->high);
+		if (low && high)
+			parts << tr("Limits %1 to %2").arg(boundText(limit->low), withUnit(boundText(limit->high)));
+		else if (high)
+			parts << tr("High limit %1").arg(withUnit(boundText(limit->high)));
+		else if (low)
+			parts << tr("Low limit %1").arg(withUnit(boundText(limit->low)));
+	}
+	return parts.join(QStringLiteral(" \u00b7 "));
 }
 
 void WatchTraces::clearRange(const QString& path)
@@ -659,6 +734,17 @@ void WatchTraces::setShowPoints(bool show)
 	       {{QString{}, !show}}, {{QString{}, show}});
 }
 
+void WatchTraces::setShowLimits(bool show)
+{
+	if (show == showLimits_)
+		return;
+	showLimits_ = show;
+	++appearanceRevision_;
+	Q_EMIT appearanceChanged();
+	record(show ? tr("Show limit lines") : tr("Hide limit lines"), QStringLiteral("plot.limits"), {{QString{}, !show}},
+	       {{QString{}, show}});
+}
+
 void WatchTraces::setStacked(bool stacked)
 {
 	if (stacked == stacked_)
@@ -679,7 +765,8 @@ QVariantMap WatchTraces::capture() const
 		                                    {QStringLiteral("offset"), it->offset},
 		                                    {QStringLiteral("points"), it->points}});
 	return {{QStringLiteral("plotted"), plotted_}, {QStringLiteral("curves"), curves},
-	        {QStringLiteral("showPoints"), showPoints_}, {QStringLiteral("stacked"), stacked_}};
+	        {QStringLiteral("showPoints"), showPoints_}, {QStringLiteral("stacked"), stacked_},
+	        {QStringLiteral("showLimits"), showLimits_}};
 }
 
 bool WatchTraces::restore(const QVariantMap& state)
@@ -699,6 +786,8 @@ bool WatchTraces::restore(const QVariantMap& state)
 	}
 	setShowPoints(state.value(QStringLiteral("showPoints")).toBool());
 	setStacked(state.value(QStringLiteral("stacked")).toBool());
+	// A project from before the lines shows them, as a new one does.
+	setShowLimits(state.value(QStringLiteral("showLimits"), true).toBool());
 	const auto chosen = state.value(QStringLiteral("plotted")).toStringList();
 	// In the saved order; each keeps its colour, as a curve plotted again does.
 	if (plotted_ == chosen)

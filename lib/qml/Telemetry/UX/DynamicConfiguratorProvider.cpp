@@ -520,7 +520,8 @@ struct DynamicConfiguratorProvider::Impl {
 						                value_limits::numberOf(facts.high, facts.number),
 						                value_limits::beyondWords(facts, value_limits::Beyond::Above),
 						                value_limits::beyondWords(facts, value_limits::Beyond::Below),
-						                value_limits::beyondWords(facts, value_limits::Beyond::Outside));
+						                value_limits::beyondWords(facts, value_limits::Beyond::Outside), facts.lowText(),
+						                facts.highText());
 					else
 						traces.clearRange(path);
 					// An enum's names by code, from its editor's choices
@@ -631,6 +632,16 @@ struct DynamicConfiguratorProvider::Impl {
 	};
 	QHash<QString, Limit> limits;
 	static constexpr int limitsKept = 4096;
+	// The Plot draws them too (VL-3): after every change, Undo's and a
+	// project's included.
+	void limitsToTraces()
+	{
+		QHash<QString, WatchTraces::Limits> drawn;
+		drawn.reserve(limits.size());
+		for (auto at = limits.cbegin(); at != limits.cend(); ++at)
+			drawn.insert(at.key(), {at->low, at->high});
+		traces.setLimits(std::move(drawn));
+	}
 	// The parameter set compared with (S6-A), in its file's order.
 	QStringList setPaths;
 	QHash<QString, QString> setValues;
@@ -1168,6 +1179,7 @@ struct DynamicConfiguratorProvider::Impl {
 			else
 				limits.remove(key);
 		}
+		limitsToTraces();
 		notify();
 		return {};
 	}
@@ -4950,6 +4962,7 @@ QVariantMap DynamicConfiguratorProvider::setWatchLimits(const QVariantList& rows
 		else
 			p->limits.insert(path, limit);
 	}
+	p->limitsToTraces();
 	const auto after = p->limitState(paths);
 	if (after == before) {
 		result[QStringLiteral("status")] = QStringLiteral("unchanged");
@@ -5148,6 +5161,7 @@ bool DynamicConfiguratorProvider::restoreWatchLimits(const QVariantMap& limits)
 		parsed.insert(at.key(), *limit);
 	}
 	p->limits = std::move(parsed);
+	p->limitsToTraces();
 	p->notify();
 	return true;
 }
