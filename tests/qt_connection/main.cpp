@@ -1,7 +1,9 @@
 // Installed owner and reusable UI: real TCP, single FIFO, no replay. MIT.
+#include <Telemetry/UX/EventLog.hpp>
 #include <Telemetry/UX/PathCompletion.hpp>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
+#include <Telemetry/UX/SessionProblems.hpp>
 #include <Telemetry/UX/TrendHistory.hpp>
 #include <Telemetry/UX/UndoHistory.hpp>
 #include <Telemetry/UX/WatchlistModel.hpp>
@@ -2682,6 +2684,120 @@ void plotOwnCurves()
 	connection.disconnect();
 }
 
+// A push frame as another session's subscription would make it (SUB-2):
+// each item its Field's id and value, little-endian as the wire is.
+struct PushItem {
+	std::uint32_t id = 0;
+	std::uint64_t value = 0;
+	std::uint16_t width = 8;
+};
+
+QByteArray unaskedPush(std::uint32_t pushSession, std::uint32_t sequence, std::initializer_list<PushItem> items)
+{
+	namespace sw = telemetry::protocol::encoded::subscribe;
+	std::size_t body = 2;
+	for (const auto& item : items)
+		body += 8u + item.width;
+	std::vector<std::byte> frame(telemetry::protocol::encoded::headerBytes + body);
+	CHECK(sw::writePushHeader(frame, pushSession, sequence, static_cast<std::uint32_t>(body)));
+	auto* at = frame.data() + telemetry::protocol::encoded::headerBytes;
+	const auto put = [&at](std::uint64_t number, std::size_t bytes) {
+		for (std::size_t i = 0; i < bytes; ++i)
+			*at++ = std::byte(static_cast<unsigned char>(number >> (8 * i)));
+	};
+	put(items.size(), 2);
+	for (const auto& item : items) {
+		put(item.id, 4);
+		put(0, 2); // Ok, and the reserved byte
+		put(item.width, 2);
+		put(item.value, item.width);
+	}
+	return QByteArray(reinterpret_cast<const char*>(frame.data()), static_cast<qsizetype>(frame.size()));
+}
+
+// SUB-2 through the binding: a push no subscription of this connection asked
+// for - written by the demo between replies, as another session's would
+// come - shows its value on the watched row of a whole Field, marked 3, and
+// reaches the Plot for a value the Plot reads itself; a Field neither holds,
+// or one the device does not have, is left out. Problems counts such pushes
+// until the connection closes.
+void unsolicitedPushes()
+{
+	inspector_qml::TcpDemoServer peer;
+	CHECK(peer.listen());
+	host::ConnectionSession connection;
+	ux::QtConnectionBinding presentation{&connection};
+	auto* provider = presentation.createProvider();
+	ux::LogModel log;
+	ux::ProblemsModel problems(&log);
+	ux::SessionProblems watcher(&connection, &problems);
+	connect(connection, peer);
+	const auto& schema = connection.storage()->schema;
+	const auto* counter = schema.findEndpoint("device/Counter");
+	const auto* offset = schema.findEndpoint("device/Offset");
+	const auto* mode = schema.findEndpoint("device/Mode");
+	CHECK(counter && offset && mode);
+	auto* traces = qobject_cast<ux::WatchTraces*>(provider->watchTraces());
+	CHECK(traces);
+	const auto counterPath = QStringLiteral("device/Counter"), offsetPath = QStringLiteral("device/Offset");
+	CHECK(provider->addWatchPaths({counterPath}).value("added").toInt() == 1);
+	CHECK(provider->plotPaths({offsetPath}).value("added").toInt() == 1 && provider->plotReadCount() == 1);
+	auto* rows = provider->watchlist();
+	const auto shown = [&] { return rows->data(rows->index(0, 0), ux::WatchlistModel::TextRole).toString(); };
+	const auto marked = [&] { return rows->data(rows->index(0, 0), ux::WatchlistModel::PushedRole).toInt(); };
+	std::vector<ux::WatchFrame> frames, plotFrames;
+	QObject::connect(provider, &ux::DynamicConfiguratorProvider::watchCompleted, provider,
+	                 [&](const ux::WatchFrame& frame) { frames.push_back(frame); });
+	QObject::connect(provider, &ux::DynamicConfiguratorProvider::plotReadCompleted, provider,
+	                 [&](const ux::WatchFrame& frame) { plotFrames.push_back(frame); });
+	// Not polling: counted, not shown.
+	CHECK(peer.sendUnprompted(unaskedPush(77, 1, {{counter->id, 4242}})));
+	CHECK(await([&] { return connection.unsolicitedPushes() == 1; }));
+	CHECK(await([&] { return problems.has(QStringLiteral("session.unsolicited")); }));
+	CHECK(problems.warningCount() == 1 &&
+	      problems.data(problems.index(0), ux::ProblemsModel::TextRole).toString() ==
+	          QStringLiteral("The device sent values without a subscription (1 push)."));
+	CHECK(shown() != QStringLiteral("4242") && marked() == 0);
+	// Polling, slowly enough that no read comes between the push and the
+	// check; a Field at a time, as this demo has no ReadMany.
+	provider->setWatchIndividual(true);
+	provider->setWatchIntervalMs(60000);
+	provider->startWatch();
+	const bool started = await([&] {
+		return !frames.empty() && !plotFrames.empty() && !provider->watchPending();
+	});
+	if (!started)
+		std::fprintf(stderr, "Unsolicited start: frames=%zu plot=%zu active=%d pending=%d status=%s plotReads=%d\n",
+		             frames.size(), plotFrames.size(), int(provider->watchActive()), int(provider->watchPending()),
+		             qPrintable(provider->watchStatus()), provider->plotReadCount());
+	CHECK(started);
+	CHECK(shown() == QStringLiteral("18446744073709551615") && marked() == 0);
+	const auto watchBefore = frames.size(), plotBefore = plotFrames.size();
+	CHECK(peer.sendUnprompted(unaskedPush(77, 2, {{counter->id, 4242}, {offset->id, std::uint64_t(-5)},
+	                                              {mode->id, 1, 1}, {60000, 9, 4}})));
+	CHECK(await([&] { return shown() == QStringLiteral("4242"); }));
+	CHECK(marked() == 3 && provider->watchPace().value("unsolicited").toInt() == 1);
+	CHECK(frames.size() == watchBefore + 1 && frames.back().pushed && frames.back().unsolicited &&
+	      frames.back().count == 1 && frames.back().rows[0].id == counter->id);
+	CHECK(await([&] { return plotFrames.size() == plotBefore + 1; }));
+	CHECK(plotFrames.back().unsolicited && plotFrames.back().count == 1 && plotFrames.back().rows[0].id == offset->id);
+	CHECK(await([&] { return traces->latest(offsetPath).toLongLong() == -5; }));
+	CHECK(await([&] {
+		return problems.data(problems.index(0), ux::ProblemsModel::TextRole).toString() ==
+		       QStringLiteral("The device sent values without a subscription (2 pushes).");
+	}));
+	// Stop: the mark goes; the pushes are still counted.
+	provider->stopWatch();
+	CHECK(await([&] { return !provider->watchActive() && !provider->watchPending(); }));
+	CHECK(marked() == 0);
+	// A closed connection takes the problem with it, and a new one counts again.
+	connection.disconnect();
+	CHECK(await([&] { return !problems.has(QStringLiteral("session.unsolicited")); }));
+	connect(connection, peer);
+	CHECK(connection.unsolicitedPushes() == 0 && !problems.has(QStringLiteral("session.unsolicited")));
+	connection.disconnect();
+}
+
 void presentationPanels()
 {
 	inspector_qml::TcpDemoServer peer;
@@ -3354,6 +3470,7 @@ int main(int argc, char** argv)
 	watchParameterSet();
 	dragOntoPlot();
 	plotOwnCurves();
+	unsolicitedPushes();
 	checks += dropsAtAnyDepth();
 	presentationPanels();
 	disconnectedPanels();

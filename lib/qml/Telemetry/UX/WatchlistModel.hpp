@@ -121,7 +121,8 @@ public:
 		// reading after forgetChanges() or for the change a write caused.
 		ChangedAtRole,
 		// How the row's value comes (SUB-1): 0 polled, 1 pushed by the device,
-		// 2 pushed but no push has come for three periods (stale).
+		// 2 pushed but no push has come for three periods (stale), 3 polled
+		// and also sent by the device without a subscription (SUB-2).
 		PushedRole,
 		// The device's declarations for the row's value (VL-1, setLimits):
 		// its unit, the hint "Range 0 to 10 V/V · default 1", where the value
@@ -229,6 +230,10 @@ public:
 	// The rows whose whole Field the device pushes (SUB-1): marked 1, or 2
 	// while its pushes have stopped coming; every other row 0.
 	void setPushed(const QSet<quint32>& fields, bool stale);
+	// The rows whose whole Field the device sends without a subscription
+	// (SUB-2): marked 3 while setPushed leaves them 0; every other row loses
+	// that mark.
+	void setUnsolicited(const QSet<quint32>& fields);
 	// Rows for paths a device does not have, or not yet (WL-4c). A row whose
 	// key is watch_key::unresolved keeps its path and its last value; it is
 	// never read, written or recorded.
@@ -296,6 +301,7 @@ private:
 		QString writeState, writtenText;
 		qint64 writtenAt = 0, changedAt = 0;
 		quint8 pushed = 0;      // PushedRole
+		bool unsolicited = false; // PushedRole 3 while pushed is 0
 		bool compared = false;  // a reading before the next to compare it with
 		bool ownChange = false; // the next change is the user's write
 	};

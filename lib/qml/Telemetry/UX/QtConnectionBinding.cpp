@@ -247,6 +247,33 @@ QString itemWords(protocol::encoded::read_many::ItemStatus status, bool hasValue
 	return QStringLiteral("ReadError");
 }
 
+// A pushed item as a row: read as a ReadMany item is, with its Field's type.
+WatchlistCompletion::Row pushedRow(const integration::qt::ConnectionStorage& storage, quint32 id,
+                                   const WatchValueType& type, protocol::encoded::read_many::ItemStatus status,
+                                   std::span<const std::byte> payload)
+{
+	namespace rm = integration::read_many;
+	WatchlistCompletion::Row row;
+	row.id = id;
+	row.value.type = type;
+	row.itemStatus = qint32(status);
+	bool has = false;
+	if (status == protocol::encoded::read_many::ItemStatus::Ok) {
+		const auto view = storage.schema.view(type.typeId, payload);
+		if (view) {
+			has = true;
+			row.valueStatus = qint32(rm::ValueStatus::Ok);
+			copyWatchValue(row.value, view.value);
+			row.text = WatchlistModel::formatValue(view.value);
+			row.sample = WatchlistModel::sampleOf(view.value);
+		} else {
+			row.valueStatus = qint32(rm::ValueStatus::InvalidPayload);
+		}
+	}
+	row.status = itemWords(status, has);
+	return row;
+}
+
 WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 {
 	using Session = integration::qt::ConnectionSession;
@@ -411,30 +438,54 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 			    out.completed = arrivalStamp(arrivalNs);
 			    out.native.value = qint32(rm::ValueStatus::Ok);
 			    out.members.reserve(event.items.count);
-			    for (const auto item : event.items) {
-				    WatchlistCompletion::Row row;
-				    row.id = item.id;
-				    row.value.type = types->value(item.id);
-				    row.itemStatus = qint32(item.status);
-				    bool has = false;
-				    if (item.status == protocol::encoded::read_many::ItemStatus::Ok) {
-					    const auto view = storage->schema.view(row.value.type.typeId, item.payload);
-					    if (view) {
-						    has = true;
-						    row.valueStatus = qint32(rm::ValueStatus::Ok);
-						    copyWatchValue(row.value, view.value);
-						    row.text = WatchlistModel::formatValue(view.value);
-						    row.sample = WatchlistModel::sampleOf(view.value);
-					    } else {
-						    row.valueStatus = qint32(rm::ValueStatus::InvalidPayload);
-					    }
-				    }
-				    row.status = itemWords(item.status, has);
-				    out.members.push_back(std::move(row));
-			    }
+			    for (const auto item : event.items)
+				    out.members.push_back(pushedRow(*storage, item.id, types->value(item.id), item.status, item.payload));
 			    out.count = int(out.members.size());
 			    deliver(std::move(out));
 		    });
+	};
+	// Pushes no watch of this connection asked for (SUB-2): read as the
+	// watch's are, each Field's type found by its id; an item of a Field the
+	// Watchlist could not hold is left out, and a push with none is not
+	// handed on. Every listener - the Watchlist, the Plot's own reads - holds
+	// a token; the session's one callback hands each push to every listener
+	// whose token is still held. The session is told on the first listener of
+	// this source, which replaces a source before it.
+	using Deliver = std::function<void(WatchlistCompletion)>;
+	const auto listeners = std::make_shared<std::vector<std::weak_ptr<Deliver>>>();
+	source.unsolicited = [session, storage, current, listeners](Deliver deliver) -> std::shared_ptr<void> {
+		if (!session || !storage || !deliver)
+			return {};
+		auto held = std::make_shared<Deliver>(std::move(deliver));
+		std::erase_if(*listeners, [](const std::weak_ptr<Deliver>& listener) { return listener.expired(); });
+		const bool first = listeners->empty();
+		listeners->push_back(held);
+		if (first)
+			session->setUnsolicitedPushCallback(
+			    [storage, current, listeners](const Session::UnsolicitedPush& push, qint64 arrivalNs) {
+				    if (!current())
+					    return;
+				    WatchlistCompletion out;
+				    out.source = {storage->inspector.session(), storage->schema.fingerprint(),
+				                  storage->schema.generation()};
+				    out.completed = arrivalStamp(arrivalNs);
+				    out.native.value = qint32(rm::ValueStatus::Ok);
+				    for (const auto item : push.items) {
+					    const auto type = watchType(*storage, item.id);
+					    if (type.valid())
+						    out.members.push_back(pushedRow(*storage, item.id, type, item.status, item.payload));
+				    }
+				    if (out.members.empty())
+					    return;
+				    out.count = int(out.members.size());
+				    // The listeners as they are now: one may let go of its
+				    // token, or another take one, while this push is handed on.
+				    const auto now = *listeners;
+				    for (const auto& listener : now)
+					    if (const auto deliverTo = listener.lock())
+						    (*deliverTo)(out);
+			    });
+		return held;
 	};
 	source.stopWatching = [session] {
 		if (session)

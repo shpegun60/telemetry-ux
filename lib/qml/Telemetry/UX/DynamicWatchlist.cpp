@@ -146,6 +146,13 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		return clock ? clock() : WatchTimestamp::now().monotonicNs;
 	}
 
+	// A push waiting to be published: the watch's own, or one no watch of
+	// this connection asked for (SUB-2).
+	struct Incoming {
+		WatchlistCompletion value;
+		bool unasked = false;
+	};
+
 	// Device-pushed values (SUB-1): the whole scalar Fields the device pushes
 	// while polling runs, instead of being polled. Made on Start, made again
 	// (at most every 300 ms) when the rows change, ended by stop, retire, a
@@ -161,9 +168,38 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		bool changed = false;
 		qint64 lastNs = 0;
 		QString refused;
-		std::deque<WatchlistCompletion> waiting;
+		std::deque<Incoming> waiting;
 	} push;
 	QTimer pushRemake;
+
+	// Pushes no watch of this connection asked for (SUB-2): another
+	// session's, or values a device sends on its own. While polling runs,
+	// their values are shown and published as the watch's pushes are, on the
+	// rows of the whole Fields this Watchlist holds and its own watch does
+	// not push; such a row is marked 3 while they keep coming - one in the
+	// last unsolicitedHoldMs, or three intervals when that is longer.
+	struct Unsolicited {
+		std::shared_ptr<void> token;
+		QHash<quint32, qint64> seen; // a Field's last, by nowNs()
+		QSet<quint32> shown;
+	} unsolicited;
+
+	// The watch's own pushes leave the queue; the unasked ones stay.
+	void dropOwnWaiting()
+	{
+		std::erase_if(push.waiting, [](const Incoming& incoming) { return !incoming.unasked; });
+	}
+
+	// Room for one more push: the oldest goes, counted as missed when it was
+	// the watch's own.
+	void makeRoomWaiting()
+	{
+		if (push.waiting.size() < 256)
+			return;
+		if (!push.waiting.front().unasked)
+			++push.missed;
+		push.waiting.pop_front();
+	}
 
 	// A row the device can push: a whole Field of 1, 2, 4 or 8 bytes, as the
 	// source holds it, and no struct or array where the schema is known.
@@ -250,7 +286,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		push.limit = int(limits->items);
 		push.lastNs = nowNs();
 		push.stale = false;
-		push.waiting.clear();
+		dropOwnWaiting();
 		publishing = true;
 		model.setPushed(push.fields, false);
 		publishing = false;
@@ -262,7 +298,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	void endPush()
 	{
 		pushRemake.stop();
-		push.waiting.clear();
+		dropOwnWaiting();
 		if (!push.active)
 			return;
 		push.active = false;
@@ -293,12 +329,58 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 			publishing = false;
 			changed();
 		}
-		if (push.waiting.size() >= 256) {
-			push.waiting.pop_front();
-			++push.missed;
-		}
-		push.waiting.push_back(std::move(value));
+		makeRoomWaiting();
+		push.waiting.push_back({std::move(value), false});
 		publishPushes();
+	}
+
+	// A push no watch of this connection asked for (SUB-2): kept only while
+	// polling runs, then published in its turn.
+	void unasked(WatchlistCompletion value)
+	{
+		if (!running || !current())
+			return;
+		makeRoomWaiting();
+		push.waiting.push_back({std::move(value), true});
+		publishPushes();
+	}
+
+	// The rows marked as sent without a subscription: the Fields one came for
+	// lately, while polling runs.
+	void markUnsolicited()
+	{
+		const qint64 holdNs = qint64((std::max)(unsolicitedHoldMs, 3 * intervalMs)) * 1000000;
+		const auto now = nowNs();
+		QSet<quint32> shown;
+		for (auto at = unsolicited.seen.begin(); at != unsolicited.seen.end();) {
+			if (!running || now - at.value() > holdNs) {
+				at = unsolicited.seen.erase(at);
+				continue;
+			}
+			if (rowOf(at.key()) >= 0 && !(push.active && push.fields.contains(at.key())))
+				shown.insert(at.key());
+			++at;
+		}
+		if (shown == unsolicited.shown)
+			return;
+		unsolicited.shown = std::move(shown);
+		publishing = true;
+		model.setUnsolicited(unsolicited.shown);
+		publishing = false;
+		changed();
+	}
+
+	// Polling ended: no row stays marked, and nothing waits to be shown.
+	void forgetUnsolicited()
+	{
+		std::erase_if(push.waiting, [](const Incoming& incoming) { return incoming.unasked; });
+		unsolicited.seen.clear();
+		if (unsolicited.shown.isEmpty())
+			return;
+		unsolicited.shown.clear();
+		publishing = true;
+		model.setUnsolicited({});
+		publishing = false;
 	}
 
 	// The pushes waiting, published in arrival order once no read is in
@@ -307,19 +389,26 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	{
 		if (request || guarded() || reportingCompletion)
 			return;
-		bool any = false;
-		while (!push.waiting.empty() && push.active && current()) {
-			auto value = std::move(push.waiting.front());
+		bool any = false, own = false;
+		while (!push.waiting.empty() && current()) {
+			auto incoming = std::move(push.waiting.front());
 			push.waiting.pop_front();
+			if (incoming.unasked ? !running : !push.active)
+				continue;
+			auto& value = incoming.value;
 			const auto membership = model.membership();
 			// Only the Fields watched now: until the watch is made again a
 			// push may still carry one taken out, and a frame names only
-			// Fields of the list it is filed under.
+			// Fields of the list it is filed under. A value no watch asked
+			// for goes only where the watch does not push: there the watch's
+			// own pushes are what the row shows.
 			std::vector<WatchlistCompletion::Row> rows;
 			rows.reserve(value.members.size());
 			for (auto& row : value.members)
-				if (rowOf(row.id) >= 0)
+				if (rowOf(row.id) >= 0 && !(incoming.unasked && push.active && push.fields.contains(row.id)))
 					rows.push_back(std::move(row));
+			if (incoming.unasked && rows.empty())
+				continue;
 			value.members = std::move(rows);
 			for (std::size_t at = 0; at < value.members.size();) {
 				if (sequence == (std::numeric_limits<qint64>::max)()) {
@@ -338,6 +427,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 				frame.operation = WatchOperation::ReadMany;
 				frame.phase = WatchCompletionPhase::Current;
 				frame.pushed = true;
+				frame.unsolicited = incoming.unasked;
 				frame.membership = membership;
 				const auto count = (std::min)(std::size_t(32), value.members.size() - at);
 				frame.count = int(count);
@@ -355,16 +445,21 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 				at += count;
 			}
 			publishing = true;
+			const auto arrived = nowNs();
 			for (auto& row : value.members) {
 				const auto at = rowOf(row.id);
 				if (at >= 0)
 					model.setResult(at, std::move(row.status), std::move(row.text), row.sample, row.value);
+				if (incoming.unasked)
+					unsolicited.seen.insert(row.id, arrived);
 			}
 			publishing = false;
 			any = true;
+			own = own || !incoming.unasked;
 		}
 		if (any) {
-			if (push.stale) {
+			markUnsolicited();
+			if (own && push.stale) {
 				push.stale = false;
 				publishing = true;
 				model.setPushed(push.fields, false);
@@ -791,9 +886,15 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		}
 		++sourceBinding;
 		endPush();
+		unsolicited.token.reset();
 		source = std::move(value);
 		attached = true;
 		const std::weak_ptr<Impl> weak = shared_from_this();
+		if (source.unsolicited)
+			unsolicited.token = source.unsolicited([weak](WatchlistCompletion pushed) {
+				if (const auto p = weak.lock())
+					p->unasked(std::move(pushed));
+			});
 		model.bind([weak] {
 			const auto p = weak.lock();
 			return p && p->current();
@@ -828,6 +929,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	{
 		endPush();
 		running = cycle = quiet = false;
+		forgetUnsolicited();
 		urgent.clear();
 		rerun = false;
 		timer.stop();
@@ -1192,6 +1294,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		if (current())
 			resume = false;
 		running = cycle = false;
+		forgetUnsolicited();
 		timer.stop();
 		publishing = true;
 		model.invalidateValues();
@@ -1453,6 +1556,8 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	{
 		checkPush();
 		publishPushes();
+		if (!guarded() && !unsolicited.shown.isEmpty())
+			markUnsolicited();
 		if (running && (cycle || request))
 			++pace.shown.skippedTicks;
 		if (guarded() || reportingCompletion || !running || cycle || request || !current())
@@ -2386,6 +2491,7 @@ WatchPace DynamicWatchlist::pace() const
 	shown.pushStale = push.active && push.stale;
 	shown.sincePushMs = push.active ? double(d->nowNs() - push.lastNs) / 1e6 : 0;
 	shown.pushRefused = push.refused;
+	shown.unsolicited = int(d->unsolicited.shown.size());
 	return shown;
 }
 
@@ -2516,6 +2622,7 @@ void DynamicWatchlist::stop()
 		return;
 	p->endPush();
 	p->running = p->cycle = p->quiet = false;
+	p->forgetUnsolicited();
 	p->resume = false;
 	p->urgent.clear();
 	p->rerun = false;

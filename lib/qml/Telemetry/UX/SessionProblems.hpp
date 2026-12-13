@@ -11,6 +11,9 @@
  * - "session.limitation" (warning): files only - no descriptor, or one this
  *   program cannot use - in the session's own words.
  * - "session.identity" (warning): the identity file could not be read.
+ * - "session.unsolicited" (warning, SUB-2): the device sent values no
+ *   subscription of this connection asked for, with how many times; its
+ *   words follow the count at most four times a second.
  * All of scope "device": closing a working connection deliberately clears
  * them. A recorded failure or recovery obligation remains until reconnect.
  */
@@ -22,6 +25,7 @@
 #include <integration/qt/ConnectionSession.hpp>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
+#include <QtCore/QTimer>
 
 namespace telemetry::ux {
 class SessionProblems final : public QObject {
@@ -30,12 +34,15 @@ public:
 	SessionProblems(integration::qt::ConnectionSession* session, ProblemsModel* problems, QObject* parent = nullptr);
 
 	static constexpr const char* scope = "device";
+	// How long the count of unsolicited pushes may lag behind the session.
+	static constexpr int unsolicitedEveryMs = 250;
 
 private:
 	void update();
 
 	QPointer<integration::qt::ConnectionSession> session_;
 	QPointer<ProblemsModel> problems_;
+	QTimer unsolicitedLater_;
 };
 } // namespace telemetry::ux
 #endif

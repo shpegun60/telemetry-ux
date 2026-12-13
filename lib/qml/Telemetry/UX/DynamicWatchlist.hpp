@@ -109,6 +109,14 @@ struct WatchlistSource {
 	    watch;
 	std::function<void()> stopWatching;
 	std::function<QString()> watchProblem;
+	// Optional (SUB-2): pushes no watch of this connection asked for -
+	// another session's, or values a device sends on its own. Each comes to
+	// deliver as a push of the watch does (rows in members, whole Fields
+	// this program can show, completed when it arrived), on the owner thread,
+	// outside every native callback, for as long as the token returned is
+	// held. Several listeners may each hold one; an empty token: nothing will
+	// come.
+	std::function<std::shared_ptr<void>(std::function<void(WatchlistCompletion)>)> unsolicited;
 };
 
 // How the Watchlist keeps pace with its interval (WL-6): from the cycles it
@@ -145,7 +153,14 @@ struct WatchPace {
 	bool pushStale = false;
 	double sincePushMs = 0;
 	QString pushRefused;
+	// Rows showing values the device sent without a subscription (SUB-2),
+	// marked so now: one came for each in the last unsolicitedHoldMs.
+	int unsolicited = 0;
 };
+
+// How long a row stays marked as sent without a subscription after the last
+// such value for it, at the least; three intervals when that is longer.
+inline constexpr int unsolicitedHoldMs = 3000;
 
 // What the Watchlist can hold of a Field: the Field itself (a scalar), or its
 // values (a struct or an array, as many as leaves).

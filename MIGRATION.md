@@ -3188,3 +3188,37 @@ Watchlist row to be drawn.
   "Drop to plot ..."; without `plotPaths` it behaves as before. A curve's
   chip menu has Add to the Watchlist (`plotChipWatch`), "In the Watchlist"
   and off for a value it already holds; not on the Trend.
+
+## Values the device sends without a subscription (SUB-2 (1), December 2026)
+
+The client's ROADMAP SUB-2 (1). A push no subscription of this connection
+asked for - another session's, or values a device sends on its own - was
+dropped by the session before the UX saw it; it is now counted in Problems
+and its values are shown on the rows they belong to.
+
+- Needs telemetry-sdk a4e3f67 or later (SDK #106):
+  `ConnectionSession::setUnsolicitedPushCallback()` and `unsolicitedPushes()`.
+- `WatchlistSource` gains optional `unsolicited`: a listener for such pushes,
+  held by the token it returns; several listeners may each hold one.
+  `QtConnectionBinding` supplies it over the session, reading each item as a
+  push of the watch is read and leaving out an item of a Field the Watchlist
+  could not hold.
+- `DynamicWatchlist`: while polling runs, such a push's values go to the rows
+  of the whole Fields the Watchlist holds and its own watch does not push,
+  and are published in their turn - after a read in flight, as the watch's
+  pushes are - as frames with `pushed` and the new `WatchFrame::unsolicited`.
+  Not polling, nothing is shown. The Plot's own reads (RD-1a) take them too,
+  so a value the Plot reads itself is drawn from them.
+- `WatchlistModel::PushedRole` 3: polled, and also sent by the device without
+  a subscription in the last `unsolicitedHoldMs` (3 s), or three intervals when
+  that is longer; Stop clears it. `setUnsolicited()` sets it. `WatchPace` and
+  `watchPace` gain `unsolicited`, the rows marked so now.
+- `SessionProblems` raises `session.unsolicited`, a warning: "The device sent
+  values without a subscription (N pushes).", its count followed at most four
+  times a second, until the connection closes.
+- `WatchlistPanel`: a row marked 3 has an arrow into a corner (`ToolIcon`
+  `incoming`) where the push mark stands, and "Sent by the device without a
+  subscription" in its tooltip and its accessible description; the status
+  line's tooltip adds "The device also sends N values without a subscription."
+- `TcpDemoServer::sendUnprompted()` writes a whole frame to the client between
+  replies, for checks of such pushes.

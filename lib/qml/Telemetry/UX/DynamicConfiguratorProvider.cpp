@@ -3628,7 +3628,8 @@ QVariantMap DynamicConfiguratorProvider::watchPace() const
 	        {QStringLiteral("pushesMissed"), qulonglong(pace.pushesMissed)},
 	        {QStringLiteral("pushStale"), pace.pushStale},
 	        {QStringLiteral("sincePushMs"), pace.sincePushMs},
-	        {QStringLiteral("pushRefused"), pace.pushRefused}};
+	        {QStringLiteral("pushRefused"), pace.pushRefused},
+	        {QStringLiteral("unsolicited"), pace.unsolicited}};
 }
 
 bool DynamicConfiguratorProvider::watchIndividual() const

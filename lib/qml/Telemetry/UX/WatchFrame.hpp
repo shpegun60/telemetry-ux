@@ -83,6 +83,9 @@ struct WatchFrame {
     bool urgent = false, correlated = false, exact = false;
     // A push from the device (SUB-1), recorded as the ReadMany its body is.
     bool pushed = false;
+    // Pushed, and asked for by no watch of this connection (SUB-2): another
+    // session's, or values the device sends on its own.
+    bool unsolicited = false;
     int count = 0; // accepted request count, even when the failure returned zero rows
     // Immutable requested order, owned bits. A FieldRead holds one row, or up
     // to 32 values of one struct or array Field: a read of more values is
