@@ -432,6 +432,7 @@ struct DynamicConfiguratorProvider::Impl {
 	WatchKey writeKey = 0;
 	QString writeTyped;
 	double watchWriteAt = 0;
+	qint64 watchWriteEndedNs = 0; // the last the device answered, on the frames' clock
 	bool watchWriteHolds = false;
 	WatchlistModel* watchModel() const
 	{
@@ -1646,6 +1647,7 @@ struct DynamicConfiguratorProvider::Impl {
 			const auto at = clockText();
 			const auto intended = shown(writeIntended);
 			watchWriteAt = double(QDateTime::currentMSecsSinceEpoch());
+			watchWriteEndedNs = WatchTimestamp::now().monotonicNs;
 			watchWriteHolds = false;
 			QString rowState;
 			bool held = false;
@@ -1966,19 +1968,8 @@ struct DynamicConfiguratorProvider::Impl {
 			watch.wake();
 			plotWatch.wake();
 		}
-		if (watchWriteDone.has_value()) {
-			// After any finished write attempt (confirmed, refused or of unknown
-			// outcome) the row shows the device's value: read it again at once
-			// while a cycle runs, otherwise read the list once, quietly (WL-9
-			// C4): the write left every value stale, and that read is not the
-			// operator's, so it is not counted in the pace.
-			if (watch.active())
-				watch.wake(writeId);
-			else
-				watch.readQuietly();
-			if (plotWatch.active())
-				plotWatch.wake(writeId);
-		}
+		if (watchWriteDone.has_value())
+			rereadWritten();
 		if (continueWatchWrite)
 			submitWatchWrite();
 		if (rereadNow)
@@ -2162,6 +2153,53 @@ struct DynamicConfiguratorProvider::Impl {
 			publishLogged();
 	}
 
+	// The device holds the value already - another program wrote it, a slider
+	// came back to its place: nothing is sent, and nothing was refused.
+	void watchHoldsAlready()
+	{
+		writer->view.cancelEdit();
+		auto* model = watchModel();
+		const int row = writeRow();
+		const auto shown = model && row >= 0 ? model->shownFor(row, writeIntended) : writeIntended;
+		watchWrite = said("Nothing to write %1 · %2 is %3 already").arg(clockText(), writeName, shown);
+		watchWriteKind = QStringLiteral("confirmed");
+		watchWriteAt = double(QDateTime::currentMSecsSinceEpoch());
+		watchWriteEndedNs = WatchTimestamp::now().monotonicNs;
+		watchWriteHolds = false;
+		if (model && row >= 0) {
+			model->setWriteState(row, watchWriteKind);
+			model->dropHeld(row);
+		}
+		if (watchAction.active()) {
+			watchAction.values = QStringLiteral("= ") + shown;
+			logged.push_back(outcomeOf(std::exchange(watchAction, {}), QStringLiteral("ok"),
+			                           said("the device holds it already · nothing was sent")));
+		}
+		// The row may still show what was there before.
+		rereadWritten();
+		QPointer<DynamicConfiguratorProvider> alive = q;
+		notify();
+		if (alive)
+			Q_EMIT alive->watchWriteFinished(true);
+		if (alive)
+			publishLogged();
+	}
+
+	// After any finished write attempt (confirmed, refused or of unknown
+	// outcome) the row shows the device's value: read it again at once
+	// while a cycle runs, otherwise read the list once, quietly (WL-9
+	// C4): the write left every value stale, and that read is not the
+	// operator's, so it is not counted in the pace.
+	void rereadWritten()
+	{
+		if (watch.active())
+			watch.wake(writeId);
+		else
+			watch.readQuietly();
+		if (plotWatch.active())
+			plotWatch.wake(writeId);
+	}
+
 	// Second step of a row write: the writer view has read the Field; make an
 	// exact draft of the new value and write it with a confirming read.
 	void submitWatchWrite()
@@ -2192,6 +2230,10 @@ struct DynamicConfiguratorProvider::Impl {
 			// Why, in words: the type's range for a number past it (WL-3b).
 			const auto why = writeType.valid() ? watch_format::encode(writeText, writeType, writeForm).error : QString{};
 			failWatchWrite(why.isEmpty() ? QStringLiteral("\"") + writeText + QStringLiteral("\" is not a valid value") : why);
+			return;
+		}
+		if (!view.dirty()) {
+			watchHoldsAlready();
 			return;
 		}
 		auto target = writer;
@@ -5601,6 +5643,11 @@ QString DynamicConfiguratorProvider::watchWriteOutcome() const
 double DynamicConfiguratorProvider::watchWriteAt() const
 {
 	return watchWriteOutcome().isEmpty() ? 0.0 : d->watchWriteAt;
+}
+
+qint64 DynamicConfiguratorProvider::watchWriteEndedNs() const noexcept
+{
+	return d->watchWriteEndedNs;
 }
 
 bool DynamicConfiguratorProvider::holdWatchText(int row, const QString& text, const QString& reason)

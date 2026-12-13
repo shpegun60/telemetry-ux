@@ -1231,6 +1231,14 @@ void memberRowWrite()
 	CHECK(!finished.last().at(0).toBool() && peer.nativeWrites() == before &&
 	      provider->watchWriteOutcome() == QStringLiteral("device/Config.Gain not written: “gain” is not a number for f32.") &&
 	      provider->watchWriteKind() == QStringLiteral("refused"));
+	// What the device holds already: nothing is sent, and it is no refusal.
+	CHECK(provider->writeWatch(0, QStringLiteral("2.0")));
+	CHECK(await([&] { return finished.count() == 4; }));
+	CHECK(finished.last().at(0).toBool() && peer.nativeWrites() == before && provider->watchWriteEndedNs() > 0);
+	CHECK(QRegularExpression(QStringLiteral("^Nothing to write \\d\\d:\\d\\d:\\d\\d · device/Config\\.Gain is 2 already$"))
+	          .match(provider->watchWriteOutcome()).hasMatch() &&
+	      provider->watchWriteKind() == QStringLiteral("confirmed"));
+	CHECK(await([&] { return !provider->watchActive() && text(0) == "2"; }));
 	connection.disconnect();
 }
 
