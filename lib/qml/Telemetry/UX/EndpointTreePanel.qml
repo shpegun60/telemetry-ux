@@ -15,6 +15,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import QtQml.Models
+import "TreeBranch.js" as TreeBranch
 
 Pane {
     id: panel
@@ -1667,26 +1668,11 @@ Pane {
     property int guideTo: -1
     function updateGuides() {
         const index = endpointTree.selectionModel.currentIndex
-        const row = index.valid ? endpointTree.rowAtIndex(index) : -1
-        if (row < 0 || row >= endpointTree.rows) {
-            guideLevel = -1
-            return
-        }
-        let branch = row
-        if (!(hasChildrenAt(row) && endpointTree.isExpanded(row))) {
-            branch = endpointTree.depth(row) === 0 ? -1 : parentRowOf(row)
-            if (branch < 0) {
-                guideLevel = -1
-                return
-            }
-        }
-        const level = endpointTree.depth(branch)
-        let last = branch
-        for (let r = branch + 1; r < endpointTree.rows && endpointTree.depth(r) > level; ++r)
-            last = r
-        guideFrom = branch + 1
-        guideTo = last
-        guideLevel = last > branch ? level : -1
+        const span = TreeBranch.span(endpointTree, index.valid ? endpointTree.rowAtIndex(index) : -1,
+                                     row => hasChildrenAt(row), row => parentRowOf(row))
+        guideLevel = span ? span.level : -1
+        guideFrom = span ? span.from : 0
+        guideTo = span ? span.to : -1
     }
 
     // The context line (the review's 14.1, the kinds design's sticky

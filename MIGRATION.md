@@ -3222,3 +3222,21 @@ and its values are shown on the rows they belong to.
   line's tooltip adds "The device also sends N values without a subscription."
 - `TcpDemoServer::sendUnprompted()` writes a whole frame to the client between
   replies, for checks of such pushes.
+
+## One tree's guides and current branch (NT-1, slice 1, December 2026)
+
+The client's ROADMAP NT-1 asks for one tree component in every window. Its first
+slice takes what three trees drew each in their own copy:
+
+- `TreeGuides.qml` draws a row's indent guides - one 1 px line under each
+  ancestor's chevron, the current branch's brighter. The Device tree's rows,
+  Details' trees and the Watchlist's Tree fill their row with it and say where
+  the guides start (`origin`), how far apart they are (`step`), where a capped
+  step leaves the deeper ones out (`limit`, Details'), the current branch's
+  level (`activeLevel`) and whether the row lies in it (`inBranch`). The lines
+  keep the object name `indentGuide`, their place and their colours.
+- `TreeBranch.js` (`span(view, row, hasChildren, parentRow)`) finds a
+  TreeView's current branch - the current row if it is an open branch, else its
+  parent - and the rows below it at that level; the Device tree and Details use
+  it, the Watchlist its model's `branchSpan()` as before. A branch with no row
+  below it has no brighter guide in Details either now, as in the Device tree.

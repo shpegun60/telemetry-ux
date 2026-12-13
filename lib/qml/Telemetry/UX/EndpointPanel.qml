@@ -8,6 +8,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQml.Models
+import "TreeBranch.js" as TreeBranch
 
 Pane {
     id: panel
@@ -1111,30 +1112,11 @@ Pane {
         Timer { id: stepTimer; interval: 0; onTriggered: tree.updateStep() }
         function scheduleActive() { activeTimer.restart() }
         function updateActive() {
-            const row = currentIndexRow()
-            if (row < 0 || row >= rows) {
-                activeLevel = -1
-                return
-            }
-            let branch = row
-            if (!(panel.rowHasChildren(tree, row) && isExpanded(row))) {
-                if (depth(row) === 0) {
-                    activeLevel = -1
-                    return
-                }
-                branch = panel.parentRow(tree, row)
-                if (branch < 0) {
-                    activeLevel = -1
-                    return
-                }
-            }
-            const level = depth(branch)
-            let last = branch
-            for (let r = branch + 1; r < rows && depth(r) > level; ++r)
-                last = r
-            activeFrom = branch + 1
-            activeTo = last
-            activeLevel = level
+            const span = TreeBranch.span(tree, currentIndexRow(), row => panel.rowHasChildren(tree, row),
+                                         row => panel.parentRow(tree, row))
+            activeLevel = span ? span.level : -1
+            activeFrom = span ? span.from : 0
+            activeTo = span ? span.to : -1
         }
         onWidthChanged: {
             updateStep()
@@ -1363,23 +1345,16 @@ Pane {
                 ? (cellRow.treeView && cellRow.treeView.activeFocus ? Theme.stateSelected : Theme.stateSelectedInactive)
                 : cellRow.hovered ? Theme.stateHover
                 : cellRow.row % 2 === 1 ? Theme.surfaceAlternate : "transparent"
-            // Indent guides: one 1 px line under each ancestor's chevron.
-            Repeater {
-                model: cellRow.depth
-                Rectangle {
-                    required property int index
-                    objectName: "indentGuide"
-                    readonly property real lineX: Math.round(Type.padding + index * cellRow.step + Type.indent / 2)
-                    // Past the cap a row's chevron stands left of its deeper guides.
-                    visible: lineX <= cellRow.chevronX + 0.5
-                    x: lineX
-                    width: 1
-                    height: cellRow.height
-                    readonly property bool active: cellRow.treeView && index === cellRow.treeView.activeLevel
-                        && cellRow.row >= cellRow.treeView.activeFrom && cellRow.row <= cellRow.treeView.activeTo
-                    color: active ? Theme.outline : Theme.outlineVariant
-                    Accessible.ignored: true
-                }
+            // Indent guides, as every tree draws them (NT-1).
+            TreeGuides {
+                anchors.fill: parent
+                depth: cellRow.depth
+                origin: Type.padding
+                step: cellRow.step
+                limit: cellRow.chevronX
+                activeLevel: cellRow.treeView ? cellRow.treeView.activeLevel : -1
+                inBranch: !!cellRow.treeView && cellRow.row >= cellRow.treeView.activeFrom
+                          && cellRow.row <= cellRow.treeView.activeTo
             }
         }
         // A folded branch carries the mark when any value under it is unsent.

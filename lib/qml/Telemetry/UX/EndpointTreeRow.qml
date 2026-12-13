@@ -307,22 +307,15 @@ TreeViewDelegate {
             OpacityAnimator { id: carryLift; objectName: "endpointRowLift"; target: carryFill; from: 0; to: 1; duration: Motion.lift; easing.type: Easing.OutCubic }
             OpacityAnimator { id: carryFade; objectName: "endpointRowFade"; target: carryFill; to: 0; duration: Motion.fade; easing.type: Easing.InCubic }
         }
-        // Indent guides (as Details'): one 1 px line under each ancestor's
-        // chevron; the current branch's brighter, the one thing the cursor
-        // moves. One step for the whole tree, so a branch's guide runs straight.
-        Repeater {
-            model: treeRow.tableMode ? treeRow.depth : 0
-            Rectangle {
-                required property int index
-                objectName: "indentGuide"
-                x: Math.round(treeRow.leftMargin + index * treeRow.indentation + Type.indent / 2)
-                width: 1
-                height: treeRow.height
-                readonly property bool active: index === treeRow.guideLevel
-                    && treeRow.row >= treeRow.guideFrom && treeRow.row <= treeRow.guideTo
-                color: active ? Theme.outline : Theme.outlineVariant
-                Accessible.ignored: true
-            }
+        // Indent guides, as every tree draws them (NT-1). One step for the
+        // whole tree, so a branch's guide runs straight.
+        TreeGuides {
+            anchors.fill: parent
+            depth: treeRow.tableMode ? treeRow.depth : 0
+            origin: treeRow.leftMargin
+            step: treeRow.indentation
+            activeLevel: treeRow.guideLevel
+            inBranch: treeRow.row >= treeRow.guideFrom && treeRow.row <= treeRow.guideTo
         }
     }
     implicitWidth: treeView.width

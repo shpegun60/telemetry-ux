@@ -3146,22 +3146,18 @@ Pane {
                          : rowHover.hovered ? Theme.stateHover
                          : watchRow.index % 2 ? Theme.surfaceAlternate : "transparent"
                 }
-                // Indent guides (the kinds design, E): one 1 px line under each
-                // ancestor's chevron, through line 2 too; the current branch's
-                // brighter.
-                Repeater {
-                    model: panel.treeView ? watchRow.depth : 0
-                    Rectangle {
-                        required property int index
-                        objectName: "indentGuide"
-                        x: Math.round(Type.padding + index * Type.indent + Type.indent / 2)
-                        width: 1
-                        height: watchRow.height
-                        readonly property bool active: index === panel.guideLevel
-                            && watchRow.index >= panel.guideFrom && watchRow.index <= panel.guideTo
-                        color: active ? Theme.outline : Theme.outlineVariant
-                        Accessible.ignored: true
-                    }
+                // Indent guides, as every tree draws them (NT-1), through
+                // line 2 too.
+                TreeGuides {
+                    x: 0
+                    y: 0
+                    width: watchRow.width
+                    height: watchRow.height
+                    depth: panel.treeView ? watchRow.depth : 0
+                    origin: Type.padding
+                    step: Type.indent
+                    activeLevel: panel.guideLevel
+                    inBranch: watchRow.index >= panel.guideFrom && watchRow.index <= panel.guideTo
                 }
                 // The change mark's line at the row's left edge, its full height.
                 Rectangle {
