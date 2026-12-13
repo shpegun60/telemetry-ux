@@ -3400,5 +3400,25 @@ TelemetryWindow {
   `registerQmlTypes()` call.
 - `TrendHistory` is a QML type of `Telemetry.UX` too.
 - The example: [examples/qml_session](examples/qml_session/README.md).
-- The SDK pair is telemetry-sdk 4f11e01; the new check needs its
+- The SDK pair is telemetry-sdk 4365eff; the new check needs its
   `qt_device_server`, the library does not.
+
+## One value by its path, for a widget of one's own (S1-C, December 2026)
+
+```qml
+TelemetryField { id: voltage; session: dev; path: "measure/Voltage" }
+Label { text: voltage.text + " " + voltage.unit }
+```
+
+- `TelemetryField` gives a value's text, number, unit and range, whether its
+  reading is good and why not, and `write()` with the device's read-back. The
+  plan called it `field(path)`; as an element its reading ends with the widget
+  that shows it, and its path may be bound.
+- Every field of a session is read by one reader, the Watchlist's own machinery
+  with no panel: grouped reads at `fieldInterval`, a path once however many show
+  it. It polls; the device's one push subscription stays the Watchlist's, which a
+  second one would silently replace.
+- `allowChanges` is enough for `write()`: the widget is the program's own. A
+  panel still asks the person for each connection.
+- `TelemetrySession.watchPaths` fills the Watchlist at the start, before a device
+  is there too.

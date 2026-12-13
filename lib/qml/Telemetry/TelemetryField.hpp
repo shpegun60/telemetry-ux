@@ -1,0 +1,103 @@
+/*
+ * @file TelemetryField.hpp
+ * @brief One value of the device by its path, for a widget of one's own.
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ *
+ *   TelemetryField { id: voltage; session: dev; path: "measure/Voltage" }
+ *   Label { text: voltage.available ? voltage.text + " " + voltage.unit : "–" }
+ *   Button { text: "Reset"; onClicked: gain.write(1) }
+ *
+ * Every TelemetryField of a session is read by one reader, in the device's
+ * grouped reads: a hundred widgets are a few requests, a path two of them show
+ * is read once, and one that is gone from the screen is read no more. The path
+ * is the one every panel shows and copies; a value inside a struct or an array
+ * too ("device/Config.gain", "data/Samples[3]").
+ */
+#ifndef TELEMETRY_UX_TELEMETRY_FIELD_HPP
+#define TELEMETRY_UX_TELEMETRY_FIELD_HPP
+#pragma once
+#include "TelemetrySession.hpp"
+#include <QtCore/QPointer>
+#include <QtCore/QVariant>
+
+namespace telemetry::ux {
+class FieldReader;
+
+class TelemetryField : public QObject {
+	Q_OBJECT
+	QML_ELEMENT
+	Q_PROPERTY(telemetry::ux::TelemetrySession* session READ session WRITE setSession NOTIFY sourceChanged)
+	Q_PROPERTY(QString path READ path WRITE setPath NOTIFY sourceChanged)
+	// The last reading is good and of this connection. False: text and value
+	// keep what was read last, and problem says why there is nothing newer.
+	Q_PROPERTY(bool available READ available NOTIFY changed)
+	// The value in words: every digit of a number, "true", an enum's name; ""
+	// before the first reading.
+	Q_PROPERTY(QString text READ text NOTIFY changed)
+	// A number, a bool, or an enum's code; undefined before the first reading
+	// and for a 64-bit integer past what a number holds exactly - text has it.
+	Q_PROPERTY(QVariant value READ value NOTIFY changed)
+	// What the device declares: its unit (""), its range (undefined), and
+	// whether the reading is past it.
+	Q_PROPERTY(QString unit READ unit NOTIFY changed)
+	Q_PROPERTY(QVariant low READ low NOTIFY changed)
+	Q_PROPERTY(QVariant high READ high NOTIFY changed)
+	Q_PROPERTY(bool outOfRange READ outOfRange NOTIFY changed)
+	Q_PROPERTY(QString problem READ problem NOTIFY changed)
+	// The device takes it and the session allows changes (allowChanges).
+	Q_PROPERTY(bool writable READ writable NOTIFY changed)
+	// A write waits or runs; and why the last one was not made, "" when it was.
+	Q_PROPERTY(bool writing READ writing NOTIFY changed)
+	Q_PROPERTY(QString writeProblem READ writeProblem NOTIFY changed)
+public:
+	explicit TelemetryField(QObject* parent = nullptr);
+	~TelemetryField() override;
+
+	TelemetrySession* session() const;
+	void setSession(TelemetrySession* session);
+	QString path() const;
+	void setPath(const QString& path);
+	bool available() const;
+	QString text() const;
+	QVariant value() const;
+	QString unit() const;
+	QVariant low() const;
+	QVariant high() const;
+	bool outOfRange() const;
+	QString problem() const;
+	bool writable() const;
+	bool writing() const;
+	QString writeProblem() const;
+
+	// Writes a number, a bool, an enum's name or code, or a text as a panel
+	// takes it, then reads it back. Writes go one after another; of several to
+	// one path only the newest waits, so a slider may call it as it moves.
+	// False, with writeProblem saying why, when nothing will be sent.
+	Q_INVOKABLE bool write(const QVariant& value);
+
+Q_SIGNALS:
+	void sourceChanged();
+	void changed();
+
+private:
+	friend class FieldReader;
+	struct State {
+		bool available = false, outOfRange = false, writable = false, writing = false;
+		QString text, unit, problem, writeProblem;
+		QVariant value, low, high;
+		bool operator==(const State& other) const = default;
+	};
+
+	void attach();
+	void detach();
+	void take(const State& state);
+
+	QPointer<TelemetrySession> session_;
+	QPointer<FieldReader> reader_;
+	QString path_;
+	State state_;
+};
+
+} // namespace telemetry::ux
+#endif

@@ -5,6 +5,10 @@
  * SPDX-License-Identifier: MIT
  */
 #include "TelemetrySession.hpp"
+#include "FieldReader.hpp"
+
+#include <algorithm>
+#include <utility>
 
 namespace telemetry::ux {
 using integration::qt::ConnectionSession;
@@ -14,12 +18,15 @@ TelemetrySession::TelemetrySession(QObject* parent)
 {
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::stateChanged);
 	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::deviceChanged);
+	connect(provider_, &DynamicConfiguratorProvider::stateChanged, this, &TelemetrySession::putWatchPaths);
 	// The panels' words name the device once it has said its name.
 	connect(this, &TelemetrySession::deviceChanged, this, [this] { provider_->setDeviceName(deviceName()); });
 }
 
 TelemetrySession::~TelemetrySession()
 {
+	// Its provider is the binding's, which goes with the members.
+	delete fields_;
 	// Nothing is told to an object that is going.
 	disconnect(&session_, nullptr, this, nullptr);
 }
@@ -73,7 +80,61 @@ void TelemetrySession::setAllowChanges(bool allowed)
 	if (allowChanges() == allowed)
 		return;
 	binding_.setMutationsAllowed(allowed);
+	if (fields_)
+		fields_->allow(allowed);
 	Q_EMIT allowChangesChanged();
+}
+
+QStringList TelemetrySession::watchPaths() const
+{
+	return watchPaths_;
+}
+
+void TelemetrySession::setWatchPaths(const QStringList& paths)
+{
+	if (watchPaths_ == paths)
+		return;
+	watchPaths_ = paths;
+	watchPathsPut_ = paths.isEmpty();
+	Q_EMIT watchPathsChanged();
+	putWatchPaths();
+}
+
+void TelemetrySession::putWatchPaths()
+{
+	// The Watchlist keeps paths without a device and finds them on the first
+	// that comes. It refuses only in the middle of a change of its own: its
+	// next stateChanged asks again.
+	if (std::exchange(watchPathsPut_, true))
+		return;
+	const auto put = provider_->addWatchPaths(watchPaths_).value(QStringLiteral("status")).toString();
+	watchPathsPut_ = put != QStringLiteral("refused");
+}
+
+int TelemetrySession::fieldInterval() const
+{
+	return fieldInterval_;
+}
+
+void TelemetrySession::setFieldInterval(int milliseconds)
+{
+	milliseconds = std::max(1, milliseconds);
+	if (fieldInterval_ == milliseconds)
+		return;
+	fieldInterval_ = milliseconds;
+	if (fields_)
+		fields_->setInterval(milliseconds);
+	Q_EMIT fieldIntervalChanged();
+}
+
+FieldReader* TelemetrySession::fields()
+{
+	if (!fields_) {
+		fields_ = new FieldReader(*this, *binding_.createProvider());
+		fields_->setInterval(fieldInterval_);
+		fields_->allow(allowChanges());
+	}
+	return fields_;
 }
 
 bool TelemetrySession::connected() const

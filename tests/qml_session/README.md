@@ -19,3 +19,13 @@ change is over every panel's; a second provider has its own selection; the
 connection ends and returns from the window's button, and an address being typed
 moves nothing; an address that names no device is said in words; the window
 closes with the device connected. A QML warning fails it.
+
+Then a page of `TelemetryField`s over a device that counts what it is asked:
+sixty-one widgets on one path are one read a cycle, and none once they are off
+the screen; each kind of value in words and as a number, its unit, range and a
+reading past it; a path that names nothing, a Command or several values, each
+said; the Watchlist untouched by what the fields read. Writing: not before the
+program allows it, a number, a bool and an enum's name, a value past the range
+or of another kind refused unsent, one the device refuses said, a slider's
+hundred moves ending at its last place in fewer writes. The device gone and
+back, also in the middle of a write, and a field whose session went first.
