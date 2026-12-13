@@ -72,13 +72,14 @@ void TelemetrySession::setAutoConnect(bool automatic)
 
 bool TelemetrySession::allowChanges() const
 {
-	return binding_.mutationsAllowed();
+	return allowChanges_;
 }
 
 void TelemetrySession::setAllowChanges(bool allowed)
 {
-	if (allowChanges() == allowed)
+	if (allowChanges_ == allowed)
 		return;
+	allowChanges_ = allowed;
 	binding_.setMutationsAllowed(allowed);
 	if (fields_)
 		fields_->allow(allowed);
@@ -132,7 +133,7 @@ FieldReader* TelemetrySession::fields()
 	if (!fields_) {
 		fields_ = new FieldReader(*this, *binding_.createProvider());
 		fields_->setInterval(fieldInterval_);
-		fields_->allow(allowChanges());
+		fields_->allow(allowChanges_);
 	}
 	return fields_;
 }

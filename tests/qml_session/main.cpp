@@ -484,6 +484,51 @@ Item {
 	CHECK(!orphan->session() && !orphan->write(1) && !orphan->available());
 	delete orphan;
 }
+
+// The program's word on changes is its own, whatever the connection does: said
+// before there is a device, taken back while there is none.
+void permission()
+{
+	config = {};
+	Device device;
+	QQmlApplicationEngine engine;
+	QQmlComponent component(&engine);
+	component.setData(R"(
+import Telemetry
+TelemetrySession {
+    id: dev
+    allowChanges: true
+    property TelemetryField gain: TelemetryField { session: dev; path: "device/Config.gain" }
+}
+)", QUrl(QStringLiteral("qrc:/permission.qml")));
+	const std::unique_ptr<QObject> made(component.create());
+	auto* session = qobject_cast<ux::TelemetrySession*>(made.get());
+	CHECK(session && session->allowChanges() && !session->connected());
+	auto& gain = *session->property("gain").value<ux::TelemetryField*>();
+	unsigned told = 0;
+	QObject::connect(session, &ux::TelemetrySession::allowChangesChanged, session, [&told] { ++told; });
+	session->setPort(int(device.listener.port()));
+	CHECK(session->open() && await([&] { return gain.available() && gain.writable(); }));
+	CHECK(session->allowChanges() && told == 0 && !session->provider()->allowMutations());
+	CHECK(gain.write(2) && await([&] { return !gain.writing() && gain.text() == QStringLiteral("2"); }) && config.gain == 2.0F);
+
+	// Taken back with nobody there: the next connection begins without it, for
+	// the fields and for the panels.
+	device.listener.disconnectClient();
+	CHECK(await([&] { return !session->connected() && !session->connecting(); }) && session->allowChanges());
+	session->setAllowChanges(false);
+	CHECK(!session->allowChanges() && told == 1);
+	CHECK(session->open() && await([&] { return gain.available(); }));
+	QTest::qWait(200);
+	CHECK(!gain.writable() && !gain.write(3) && config.gain == 2.0F);
+	session->provider()->setAllowMutations(true);
+	CHECK(!session->provider()->allowMutations());
+	// Given again while connected, and taken back so.
+	session->setAllowChanges(true);
+	CHECK(await([&] { return gain.writable(); }) && told == 2);
+	session->setAllowChanges(false);
+	CHECK(await([&] { return !gain.writable(); }) && !gain.write(4) && config.gain == 2.0F);
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -496,6 +541,7 @@ int main(int argc, char** argv)
 	window();
 	asked();
 	fields();
+	permission();
 	QTest::qWait(50);
 	std::printf("Qml session checks=%u warnings=%u\n", checks, warnings);
 	return warnings == 0 ? 0 : 1;

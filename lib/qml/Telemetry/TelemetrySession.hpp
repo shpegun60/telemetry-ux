@@ -125,6 +125,8 @@ private:
 	QStringList watchPaths_;
 	int port_ = 5577, fieldInterval_ = 500;
 	bool autoConnect_ = false, watchPathsPut_ = true;
+	// The program's word; whether a device can be changed now is the binding's.
+	bool allowChanges_ = false;
 };
 
 } // namespace telemetry::ux
