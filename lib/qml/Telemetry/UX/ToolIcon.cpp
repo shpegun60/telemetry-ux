@@ -99,6 +99,19 @@ QPainterPath download()
 	path.lineTo(16.5, 11);
 	return path;
 }
+// Incoming: an arrow down and to the left, its head in the corner - a value
+// that came on its own, not asked for (SUB-2); download's tray left out, so
+// the two read apart without their colour.
+QPainterPath incoming()
+{
+	QPainterPath path;
+	path.moveTo(18, 6);
+	path.lineTo(6.5, 17.5);
+	path.moveTo(6.5, 9.5);
+	path.lineTo(6.5, 17.5);
+	path.lineTo(14.5, 17.5);
+	return path;
+}
 // Refresh: three quarters of a circle with an arrowhead at its open end.
 QPainterPath refresh()
 {
@@ -521,6 +534,8 @@ QPainterPath shape(const QString& name)
 		return pencil();
 	if (name == QLatin1String("download"))
 		return download();
+	if (name == QLatin1String("incoming"))
+		return incoming();
 	if (name == QLatin1String("refresh"))
 		return refresh();
 	if (name == QLatin1String("save"))

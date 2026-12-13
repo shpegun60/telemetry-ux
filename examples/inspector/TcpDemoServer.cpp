@@ -127,6 +127,8 @@ struct TcpDemoServer::Impl {
 	TcpDemoServer* owner;
 	QTcpServer listener;
 	QPointer<QTcpSocket> socket;
+	// Frames to send unasked once no reply is under way.
+	QByteArray unprompted;
 	QTimer writer;
 	std::unique_ptr<Connection> connection;
 	QByteArray descriptorOverride, previousEncodedReply, modbusMap;
@@ -181,6 +183,7 @@ struct TcpDemoServer::Impl {
 		if (connection)
 			connection->server->close();
 		connection.reset();
+		unprompted.clear();
 	}
 
 	void accept()
@@ -383,7 +386,19 @@ struct TcpDemoServer::Impl {
 			socket->disconnectFromHost();
 			return;
 		}
+		sendUnprompted();
 		consume();
+	}
+
+	// The frames sent unasked, while no reply is under way.
+	void sendUnprompted()
+	{
+		if (!socket || !connection || !connection->reply.isEmpty() || unprompted.isEmpty())
+			return;
+		const auto accepted = socket->write(unprompted);
+		if (accepted > 0)
+			sent += static_cast<quint64>(accepted);
+		unprompted.clear();
 	}
 };
 
@@ -538,6 +553,15 @@ void TcpDemoServer::setRejectWrites(bool reject)
 	impl_->rejectWrites = reject;
 	if (impl_->connection)
 		impl_->connection->peer.setRejectWrites(reject);
+}
+
+bool TcpDemoServer::sendUnprompted(QByteArray bytes)
+{
+	if (!impl_->socket || !impl_->connection)
+		return false;
+	impl_->unprompted += bytes;
+	impl_->sendUnprompted();
+	return true;
 }
 
 quint64 TcpDemoServer::requests() const noexcept

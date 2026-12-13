@@ -643,6 +643,18 @@ void WatchlistModel::setPushed(const QSet<quint32>& fields, bool stale)
 	}
 }
 
+void WatchlistModel::setUnsolicited(const QSet<quint32>& fields)
+{
+	for (int row = 0; row < count_; ++row) {
+		auto& r = rows_[row];
+		const bool want = watch_key::isWhole(r.key) && fields.contains(watch_key::field(r.key));
+		if (r.unsolicited == want)
+			continue;
+		r.unsolicited = want;
+		Q_EMIT dataChanged(index(row, 0), index(row, 0), {PushedRole});
+	}
+}
+
 watch_format::Parts WatchlistModel::partsOf(const Row& row) const
 {
 	const bool unbound = watch_key::isUnresolved(row.key);
@@ -1098,7 +1110,7 @@ QVariant WatchlistModel::data(const QModelIndex& index, int role) const
 		case ChangedAtRole:
 			return double(row.changedAt);
 		case PushedRole:
-			return int(row.pushed);
+			return int(row.pushed != 0 ? row.pushed : row.unsolicited ? 3 : 0);
 		case UnitRole:
 		case LimitsHintRole:
 		case RangeBeyondRole:

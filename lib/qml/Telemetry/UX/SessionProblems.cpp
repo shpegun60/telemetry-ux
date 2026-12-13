@@ -12,9 +12,18 @@ namespace qt = integration::qt;
 SessionProblems::SessionProblems(qt::ConnectionSession* session, ProblemsModel* problems, QObject* parent)
     : QObject(parent), session_(session), problems_(problems)
 {
+	unsolicitedLater_.setSingleShot(true);
+	unsolicitedLater_.setInterval(unsolicitedEveryMs);
+	connect(&unsolicitedLater_, &QTimer::timeout, this, &SessionProblems::update);
 	if (session_) {
 		connect(session_, &qt::ConnectionSession::stateChanged, this, &SessionProblems::update);
 		connect(session_, &qt::ConnectionSession::identityChanged, this, &SessionProblems::update);
+		// A device may send such pushes many times a second: the words
+		// follow the count, not every push.
+		connect(session_, &qt::ConnectionSession::unsolicitedPushed, this, [this] {
+			if (!unsolicitedLater_.isActive())
+				unsolicitedLater_.start();
+		});
 	}
 	update();
 }
@@ -62,5 +71,15 @@ void SessionProblems::update()
 		problems->raise(identityKey, Severity::Warning, tr("Device"), problem, device);
 	else
 		problems->resolve(identityKey);
+	if (!alive || !session || !problems)
+		return;
+	const auto unsolicitedKey = QStringLiteral("session.unsolicited");
+	if (const auto count = session->unsolicitedPushes(); count > 0 && session->ready())
+		problems->raise(unsolicitedKey, Severity::Warning, tr("Device"),
+		                count == 1 ? tr("The device sent values without a subscription (1 push).")
+		                           : tr("The device sent values without a subscription (%L1 pushes).").arg(count),
+		                device);
+	else
+		problems->resolve(unsolicitedKey);
 }
 } // namespace telemetry::ux

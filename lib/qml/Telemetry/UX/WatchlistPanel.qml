@@ -301,6 +301,11 @@ Pane {
     // A pushed row's words: its tooltip, and what a screen reader hears.
     readonly property string pushedWords: typeof pace.pushPeriodMs === "number" && pace.pushPeriodMs > 0
         ? qsTr("Pushed by the device every %1").arg(intervalText(pace.pushPeriodMs)) : qsTr("Pushed by the device")
+    // Values the device sends with no subscription of ours behind them
+    // (SUB-2) - another session's, or its own: the rows marked so now, and
+    // such a row's words.
+    readonly property int paceUnsolicited: pacePolling && typeof pace.unsolicited === "number" ? pace.unsolicited : 0
+    readonly property string unsolicitedWords: qsTr("Sent by the device without a subscription")
     readonly property string paceLine: {
         if (!paceKnown || pace.routine !== true)
             return ""
@@ -349,11 +354,14 @@ Pane {
                 lines.push(qsTr("It pushes up to %L1 values in one subscription.").arg(pace.pushLimit))
             if (pace.pushesMissed > 0)
                 lines.push(qsTr("%L1 pushes missed since Start.").arg(pace.pushesMissed))
-            if (pace.values === 0)
-                return lines.join("\n")
         } else if (pushRefused.length > 0) {
             lines.push(qsTr("The device refused pushes: %1. Every value is polled.").arg(pushRefused))
         }
+        if (paceUnsolicited > 0)
+            lines.push(paceUnsolicited === 1 ? qsTr("The device also sends 1 value without a subscription.")
+                       : qsTr("The device also sends %L1 values without a subscription.").arg(paceUnsolicited))
+        if (pacePushed > 0 && pace.values === 0)
+            return lines.join("\n")
         if (pace.polling && pace.intervalMs === 0)
             lines.push(qsTr("Continuous: each cycle starts when the last one ends, after other requests."))
         else if (paceBehind)
@@ -2936,7 +2944,8 @@ Pane {
                 readonly property string defaultWords: typeof model.defaultWords === "string" ? model.defaultWords : ""
                 readonly property string defaultText: typeof model.defaultText === "string" ? model.defaultText : ""
                 readonly property string editorNow: typeof model.editorText === "string" ? model.editorText : ""
-                // 0 polled, 1 pushed by the device, 2 pushed but none for a while (SUB-1).
+                // 0 polled, 1 pushed by the device, 2 pushed but none for a while (SUB-1),
+                // 3 polled and also sent by the device without a subscription (SUB-2).
                 readonly property int pushed: typeof model.pushed === "number" ? model.pushed : 0
                 readonly property string statusText: beyond !== 0 ? panel.beyondWords(limit, beyond, unit)
                     : rangeBeyond !== 0 && rangeStatus.length > 0 ? rangeStatus
@@ -3116,7 +3125,8 @@ Pane {
                                          : "",
                                          watchRow.differs ? qsTr("you wrote %1; the device reads back %2").arg(watchRow.writtenText).arg(watchRow.shownText) : "",
                                          watchRow.changeMarked ? qsTr("changed") : "",
-                                         watchRow.pushed === 1 ? panel.pushedWords : "",
+                                         watchRow.pushed === 1 ? panel.pushedWords
+                                             : watchRow.pushed === 3 ? panel.unsolicitedWords : "",
                                          watchRow.statusText.length > 0 ? watchRow.statusText : watchRow.waitingText,
                                          watchRow.rangeBeyond !== 0 ? watchRow.rangeWords : "",
                                          watchRow.statusDetail,
@@ -3483,7 +3493,8 @@ Pane {
                         Accessible.ignored: true
                     }
                     // Pushed by the device (SUB-1): the arrow onto a tray, where the
-                    // read-back glyph would stand; its words in the tooltip.
+                    // read-back glyph would stand; its words in the tooltip. Sent
+                    // without a subscription (SUB-2): an arrow into a corner.
                     ToolIcon {
                         objectName: "watchPushedGlyph"
                         visible: watchRow.pushed > 0 && !watchRow.differs
@@ -3491,7 +3502,7 @@ Pane {
                         height: panel.markSize
                         x: 0
                         y: (Type.rowHeight - height) / 2
-                        name: "download"
+                        name: watchRow.pushed === 3 ? "incoming" : "download"
                         color: watchRow.active ? Theme.selectedForeground : watchRow.pushed === 2 ? Theme.warning : Theme.textSecondary
                         Accessible.ignored: true
                     }
@@ -3525,6 +3536,7 @@ Pane {
                         text: [(watchRow.rangeBeyond !== 0 && watchRow.rangeWords.length > 0
                             ? qsTr("%1. Shown as the device sent it.").arg(watchRow.rangeWords)
                             : watchRow.pushed === 1 && !watchRow.differs && !watchRow.unconfirmed ? panel.pushedWords
+                            : watchRow.pushed === 3 && !watchRow.differs && !watchRow.unconfirmed ? panel.unsolicitedWords
                             : watchRow.differs ? qsTr("You wrote %1; the device reads back %2.").arg(watchRow.writtenText).arg(watchRow.shownText)
                             : watchRow.unconfirmed ? qsTr("You wrote %1; it was not read back.").arg(watchRow.writtenText)
                             : watchRow.waitingText.length > 0 ? watchRow.waitingText

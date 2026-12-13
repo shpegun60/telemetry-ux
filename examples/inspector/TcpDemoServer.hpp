@@ -58,6 +58,11 @@ public:
 	QByteArray lastWritePayload() const;
 #endif
 	void setRejectWrites(bool reject);
+	// Sends these bytes to the client unasked - a whole frame, such as a push
+	// no subscription of this connection made (SUB-2) - between replies: at
+	// once when none is under way, else when the reply has gone. False with
+	// no client.
+	bool sendUnprompted(QByteArray bytes);
 
 	quint64 requests() const noexcept;
 	quint64 fieldReads() const noexcept;

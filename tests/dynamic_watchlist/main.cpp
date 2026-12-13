@@ -2646,6 +2646,180 @@ void pushedRows()
 	}
 }
 
+// SUB-2: values the device sends without a subscription - another session's
+// push, or one a device sends on its own - are shown while polling runs, on
+// the rows of whole Fields the Watchlist holds and its own watch does not
+// push, and published in their turn as pushed frames marked unsolicited; such
+// a row is marked 3 while they keep coming. The listener is held while the
+// source is.
+void unsolicitedValues()
+{
+	QObject owner;
+	Peer peer;
+	auto source = peer.source();
+	// The source hands each push to every listener still held, as the binding does.
+	using Deliver = std::function<void(ux::WatchlistCompletion)>;
+	auto listeners = std::make_shared<std::vector<std::pair<std::weak_ptr<void>, Deliver>>>();
+	source.unsolicited = [listeners](Deliver deliver) -> std::shared_ptr<void> {
+		auto token = std::make_shared<int>(0);
+		listeners->push_back({token, std::move(deliver)});
+		return token;
+	};
+	const auto send = [listeners](const ux::WatchlistCompletion& push) {
+		const auto now = *listeners;
+		for (const auto& [token, deliver] : now)
+			if (!token.expired())
+				deliver(push);
+	};
+	const auto listening = [listeners] {
+		return std::count_if(listeners->begin(), listeners->end(),
+		                     [](const auto& listener) { return !listener.first.expired(); });
+	};
+	bool pushes = false;
+	std::vector<std::vector<std::uint32_t>> watched;
+	Deliver deliver;
+	source.pushCapability = [&pushes]() -> std::optional<ux::WatchlistSource::PushLimits> {
+		if (!pushes)
+			return std::nullopt;
+		return ux::WatchlistSource::PushLimits{1, 10, 500, 60000};
+	};
+	source.watch = [&](std::span<const std::uint32_t> ids, ux::WatchlistSource::PushPlan, Deliver to) {
+		watched.emplace_back(ids.begin(), ids.end());
+		deliver = std::move(to);
+		return true;
+	};
+	source.stopWatching = [] {};
+	source.watchProblem = [] { return QString(); };
+	ux::DynamicWatchlist watch(&owner);
+	watch.setSource(source);
+	CHECK(listening() == 1);
+	std::vector<ux::WatchFrame> frames;
+	watch.setCompletionObserver([&](const ux::WatchFrame& frame) { frames.push_back(frame); });
+	qint64 now = 1'000'000'000;
+	watch.setClock([&now] { return now; });
+	const auto settle = [] {
+		for (int i = 0; i < 4; ++i)
+			events();
+	};
+	const auto drain = [&] {
+		while (peer.busy) {
+			peer.finish();
+			watch.poll();
+			settle();
+		}
+	};
+	auto* model = qobject_cast<ux::WatchlistModel*>(watch.model());
+	const auto mark = [&](int row) {
+		return model->data(model->index(row, 0), ux::WatchlistModel::PushedRole).toInt();
+	};
+	const auto text = [&](int row) {
+		return model->data(model->index(row, 0), ux::WatchlistModel::TextRole).toString();
+	};
+	const auto pushOf = [](std::initializer_list<std::uint32_t> ids, quint64 base) {
+		ux::WatchlistCompletion push;
+		push.completed = ux::WatchTimestamp::now();
+		for (const auto id : ids) {
+			ux::WatchlistCompletion::Row row;
+			row.id = id;
+			row.itemStatus = row.valueStatus = 0;
+			row.value.type = {id, ux::WatchScalar::U64, 8, false};
+			const quint64 bits = base + id;
+			std::array<std::byte, 8> bytes{};
+			for (unsigned i = 0; i != bytes.size(); ++i)
+				bytes[i] = std::byte((bits >> (8 * i)) & 0xff);
+			CHECK(row.value.assign(bytes.data(), 8));
+			row.status = QStringLiteral("Ok");
+			row.text = QString::number(bits);
+			row.sample = ux::WatchSample::ofUnsigned(bits);
+			push.members.push_back(std::move(row));
+		}
+		push.count = int(push.members.size());
+		return push;
+	};
+	fill(watch, 4);
+	watch.setInterval(100);
+
+	// Not polling: nothing is shown.
+	const auto unread = text(0);
+	send(pushOf({1, 2}, 100));
+	settle();
+	CHECK(frames.empty() && text(0) == unread && mark(0) == 0);
+
+	// Polling: the held Fields' values are shown and published; a Field not
+	// held is left out.
+	CHECK(watch.begin(true));
+	CHECK(watched.empty());
+	drain();
+	frames.clear();
+	send(pushOf({2, 3, 99}, 1000));
+	settle();
+	CHECK(frames.size() == 1 && frames[0].pushed && frames[0].unsolicited && frames[0].count == 2);
+	CHECK(frames[0].rows[0].id == 2 && frames[0].rows[1].id == 3 && frames[0].correlated && frames[0].exact);
+	CHECK(text(1) == QStringLiteral("1002") && text(2) == QStringLiteral("1003"));
+	CHECK(mark(0) == 0 && mark(1) == 3 && mark(2) == 3 && mark(3) == 0);
+	CHECK(watch.pace().unsolicited == 2);
+
+	// While a read is out such a push waits for its frame, as the watch's
+	// own do; a poll leaves the mark, which holds while they keep coming.
+	now += 150'000'000;
+	watch.tick();
+	settle();
+	CHECK(peer.busy);
+	const auto before = frames.size();
+	send(pushOf({2}, 2000));
+	settle();
+	CHECK(frames.size() == before);
+	peer.finish();
+	watch.poll();
+	settle();
+	CHECK(frames.size() == before + 2 && !frames[before].pushed && frames[before + 1].unsolicited);
+	CHECK(frames[before + 1].sequence > frames[before].sequence);
+	CHECK(text(1) == QStringLiteral("2002") && mark(1) == 3 && mark(2) == 3);
+	drain();
+
+	// None for longer than the hold: the marks go.
+	now += qint64(ux::unsolicitedHoldMs + 100) * 1'000'000;
+	watch.tick();
+	settle();
+	CHECK(mark(1) == 0 && mark(2) == 0 && watch.pace().unsolicited == 0);
+	drain();
+
+	// The watch's own pushes win: where the watch pushes, a value sent
+	// without a subscription is not shown.
+	watch.stop();
+	drain();
+	pushes = true;
+	CHECK(watch.begin(true));
+	CHECK(watched.size() == 1 && watched[0] == (std::vector<std::uint32_t>{1}));
+	drain();
+	frames.clear();
+	send(pushOf({1, 4}, 3000));
+	settle();
+	CHECK(frames.size() == 1 && frames[0].unsolicited && frames[0].count == 1 && frames[0].rows[0].id == 4);
+	CHECK(mark(0) == 1 && mark(3) == 3 && text(3) == QStringLiteral("3004") &&
+	      text(0) != QStringLiteral("3001"));
+	deliver(pushOf({1}, 4000));
+	settle();
+	CHECK(text(0) == QStringLiteral("4001") && mark(0) == 1 && frames.back().pushed && !frames.back().unsolicited);
+	CHECK(watch.pace().unsolicited == 1);
+
+	// Stop: no row stays marked, and such values are no longer shown.
+	watch.stop();
+	drain();
+	CHECK(mark(3) == 0 && watch.pace().unsolicited == 0);
+	const auto stopped = text(3);
+	send(pushOf({4}, 5000));
+	settle();
+	CHECK(text(3) == stopped && mark(3) == 0);
+
+	// Each Watchlist holds a listener of its own while it has the source.
+	ux::DynamicWatchlist second(&owner);
+	second.setSource(source);
+	CHECK(listening() == 2);
+	watch.setSource(peer.source());
+	CHECK(listening() == 1);
+}
+
 int main(int argc, char** argv)
 {
 	QCoreApplication app(argc, argv);
@@ -2654,6 +2828,7 @@ int main(int argc, char** argv)
 	paceOfPolling();
 	pushedRows();
 	pushFitsTheDevice();
+	unsolicitedValues();
 
 	numberFormats();
 	hexBounds();
