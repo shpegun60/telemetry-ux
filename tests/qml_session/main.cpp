@@ -59,6 +59,8 @@ bool await(const std::function<bool()>& done, int milliseconds = 10000)
 }
 
 enum class Mode : std::uint8_t { Idle, Run, Fault };
+// Codes past what a double holds exactly, as a device with 64-bit ids has them.
+enum class Part : std::uint64_t { None = 0, Odd = 9007199254740993ULL };
 
 struct Config {
 	float gain = 1.5F;
@@ -76,6 +78,7 @@ namespace {
 float voltage = 230.5F;
 std::uint64_t serial = 18446744073709551615ULL;
 std::array<std::uint16_t, 40> samples{};
+Part part = Part::Odd;
 Config config{};
 // What the device is asked for.
 unsigned voltageReads = 0, configWrites = 0;
@@ -108,7 +111,7 @@ telemetry::CommandResult reset() noexcept
 
 constexpr telemetry::Model model{
     telemetry::group("measure", telemetry::field<&readVoltage>("Voltage").unit("V").range(0, 300),
-                     telemetry::field("Serial", serial), telemetry::field("Samples", samples)),
+                     telemetry::field("Serial", serial), telemetry::field("Samples", samples), telemetry::field("Part", part)),
     telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"), telemetry::command<&reset>("Reset"))};
 
 // The device: what a firmware serves, on a port of this computer's.
@@ -311,6 +314,7 @@ Item {
     TelemetryField { objectName: "voltage"; session: dev; path: page.named }
     TelemetryField { objectName: "serial"; session: dev; path: "measure/Serial" }
     TelemetryField { objectName: "sample"; session: dev; path: "measure/Samples[3]" }
+    TelemetryField { objectName: "part"; session: dev; path: "measure/Part" }
     TelemetryField { objectName: "gain"; session: dev; path: "device/Config.gain" }
     TelemetryField { objectName: "enabled"; session: dev; path: "device/Config.enabled" }
     TelemetryField { objectName: "mode"; session: dev; path: "device/Config.mode" }
@@ -352,6 +356,10 @@ Item {
 	CHECK(field("sample").text() == QStringLiteral("0") && !field("sample").low().isValid());
 	CHECK(field("enabled").value() == QVariant(true) && field("enabled").text() == QStringLiteral("true"));
 	CHECK(mode.text() == QStringLiteral("Idle") && mode.value().toInt() == 0);
+	// So for an enum's code, which its name does not need.
+	CHECK(await([&] { return field("part").available(); }) && !field("part").value().isValid());
+	part = Part::None;
+	CHECK(await([&] { return field("part").value() == QVariant(0.0); }));
 	// Paths that name no one value, each for its own reason.
 	CHECK(field("whole").problem() == QStringLiteral("device/Config holds several values: name one of them.") && !field("whole").available());
 	CHECK(field("missing").problem() == QStringLiteral("This device has no measure/Volts."));
@@ -429,6 +437,43 @@ Item {
 	device.listener.disconnectClient();
 	CHECK(await([&] { return !gain.writing(); }) && !gain.writeProblem().isEmpty());
 
+	// What a handler of one field's change does to the others on its path: one
+	// destroyed, one moved to another path. Then the session itself goes.
+	{
+		auto own = std::make_unique<ux::TelemetrySession>();
+		own->setPort(int(device.listener.port()));
+		own->setFieldInterval(20);
+		const auto made = [&own] {
+			auto each = std::make_unique<ux::TelemetryField>();
+			each->setSession(own.get());
+			each->setPath(QStringLiteral("measure/Voltage"));
+			return each;
+		};
+		auto first = made(), second = made(), third = made(), last = made();
+		voltage = 100;
+		CHECK(await([&] { return !session.connected() && !device.listener.connected(); }) && own->open());
+		CHECK(await([&] { return first->available() && last->available(); }));
+		// Never, however briefly, the reading of the path it was on.
+		bool mistaken = false;
+		QObject::connect(third.get(), &ux::TelemetryField::changed, third.get(), [&] {
+			mistaken = mistaken || (third->path() == QStringLiteral("measure/Serial") && third->text() == QStringLiteral("101"));
+		});
+		const auto acting = QObject::connect(first.get(), &ux::TelemetryField::changed, first.get(), [&] {
+			second.reset();
+			third->setPath(QStringLiteral("measure/Serial"));
+		});
+		voltage = 101;
+		CHECK(await([&] { return last->text() == QStringLiteral("101"); }) && !second);
+		CHECK(!mistaken);
+		CHECK(await([&] { return third->text() == QStringLiteral("18446744073709551615"); }));
+		QObject::disconnect(acting);
+		QObject::connect(first.get(), &ux::TelemetryField::changed, first.get(), [&] {
+			if (first->text() == QStringLiteral("102"))
+				own.reset();
+		});
+		voltage = 102;
+		CHECK(await([&] { return !own; }) && first->text() == QStringLiteral("102") && !last->session());
+	}
 	// Its session gone before it, a field stays an empty one.
 	auto* orphan = new ux::TelemetryField;
 	{

@@ -56,8 +56,9 @@ Slider {
 | `writable`, `writing`, `writeProblem` | whether it can, whether one is on its way, and why the last was not made |
 
 All of a session's fields are read together: no field has a timer or a request
-of its own, a path shown twice is read once, and one that left the screen is read
-no more. Of writes to one path only the newest waits, so a slider may call
+of its own, a path shown twice is read once, and one whose widget is destroyed
+(a `Loader`, a `Repeater`, a page left; hidden alone does not count) is read no
+more. The Watchlist reads for itself. Of writes to one path only the newest waits, so a slider may call
 `write()` as it moves.
 
 Build it against installed packages, the SDK with `qt_connection` and UX with

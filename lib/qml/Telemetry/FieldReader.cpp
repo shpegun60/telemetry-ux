@@ -8,7 +8,6 @@
 #include <Telemetry/UX/PathGrammar.hpp>
 #include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <Telemetry/UX/WatchlistModel.hpp>
-#include <QtCore/QScopedValueRollback>
 #include <QtCore/QTimer>
 #include <algorithm>
 #include <cmath>
@@ -72,6 +71,15 @@ QString typed(const QVariant& value, const QModelIndex& row)
 	return text;
 }
 
+// An enum's code as QML's number, a double; nothing where it would be rounded.
+QVariant numberOf(const QString& code)
+{
+	constexpr qint64 exact = 9007199254740992;
+	bool ok = false;
+	const auto number = code.toLongLong(&ok);
+	return ok && number >= -exact && number <= exact ? QVariant(static_cast<double>(number)) : QVariant{};
+}
+
 // Whether a typed text is a value of the path's type; 1 and 0 of a bool become
 // its words.
 bool valueOf(const runtime::RuntimeSchema& schema, const QString& path, QString& text)
@@ -96,16 +104,11 @@ FieldReader::FieldReader(TelemetrySession& session, DynamicConfiguratorProvider&
 	// The one subscription a device keeps per connection is the panels'.
 	provider_.setWatchPushAllowed(false);
 	connect(&provider_, &DynamicConfiguratorProvider::stateChanged, this, [this] { later(); });
-	auto* rows = provider_.watchlist();
-	connect(rows, &QAbstractItemModel::dataChanged, this, [this, rows](const QModelIndex& first, const QModelIndex& last) {
-		for (int row = first.row(); row <= last.row(); ++row)
-			publish(rows->index(row, 0).data(WatchlistModel::NameRole).toString(), row);
-	});
+	connect(provider_.watchlist(), &QAbstractItemModel::dataChanged, this, [this] { lookLater(); });
 	connect(&provider_, &DynamicConfiguratorProvider::watchWriteFinished, this, [this](bool confirmed) {
 		const auto path = std::exchange(writing_, {});
 		if (const auto at = watched_.find(path); at != watched_.end())
 			at->state.writeProblem = confirmed ? QString{} : provider_.watchWriteOutcome();
-		publish(path, rowOf(path));
 		later();
 	});
 }
@@ -114,8 +117,9 @@ void FieldReader::add(TelemetryField& field)
 {
 	auto& watched = watched_[field.path()];
 	watched.fields.append(&field);
-	field.take(watched.state);
+	const auto state = watched.state;
 	later();
+	field.take(state);
 }
 
 void FieldReader::remove(TelemetryField& field)
@@ -151,6 +155,17 @@ void FieldReader::later()
 	});
 }
 
+// The readings of a whole reply at once.
+void FieldReader::lookLater()
+{
+	if (std::exchange(lookQueued_, true))
+		return;
+	QTimer::singleShot(0, this, [this] {
+		lookQueued_ = false;
+		look();
+	});
+}
+
 int FieldReader::rowOf(const QString& path) const
 {
 	const auto* rows = provider_.watchlist();
@@ -164,9 +179,6 @@ int FieldReader::rowOf(const QString& path) const
 // on this device is read.
 void FieldReader::sync()
 {
-	if (syncing_)
-		return;
-	const QScopedValueRollback<bool> guard(syncing_, true);
 	const auto schema = schemaOf(session_);
 	if (!schema.valid() || !provider_.connected()) {
 		// A write whose answer will not come now.
@@ -210,8 +222,10 @@ void FieldReader::sync()
 		(void)provider_.addWatchBindings(wanted);
 	if (rows->rowCount() > 0 && !provider_.watchActive())
 		provider_.startWatch();
+	const QPointer<FieldReader> alive(this);
 	sendNext();
-	look();
+	if (alive)
+		look();
 }
 
 void FieldReader::look()
@@ -222,8 +236,12 @@ void FieldReader::look()
 	for (int row = 0; row < rows->rowCount(); ++row)
 		at.insert(rows->index(row, 0).data(WatchlistModel::NameRole).toString(), row);
 	const auto paths = watched_.keys();
-	for (const auto& path : paths)
+	const QPointer<FieldReader> alive(this);
+	for (const auto& path : paths) {
 		publish(path, at.value(path, -1));
+		if (!alive)
+			return;
+	}
 }
 
 void FieldReader::publish(const QString& path, int row)
@@ -261,13 +279,21 @@ void FieldReader::publish(const QString& path, int row)
 		state.value = !index.data(WatchlistModel::CategoricalRole).toBool() ? index.data(WatchlistModel::SampleValueRole)
 		              : code == QStringLiteral("true") || code == QStringLiteral("false")
 		                  ? QVariant(code == QStringLiteral("true"))
-		                  : QVariant(code.toDouble());
+		                  : numberOf(code);
 		state.outOfRange = index.data(WatchlistModel::RangeBeyondRole).toInt() != 0;
 	}
+	// A field tells its program, which may do anything to the others: destroy
+	// one, move one to another path - whose value this is not - or end the
+	// session, and this reader with it.
+	const QPointer<FieldReader> alive(this);
 	const auto shown = state;
 	const auto fields = at->fields;
-	for (auto* field : fields)
-		field->take(shown);
+	for (const auto& field : fields) {
+		if (field && field->reader_ == alive && field->path_ == path)
+			field->take(shown);
+		if (!alive)
+			return;
+	}
 }
 
 QString FieldReader::write(const QString& path, const QVariant& value)
@@ -297,8 +323,12 @@ QString FieldReader::write(const QString& path, const QVariant& value)
 	else
 		writes_.append({path, text});
 	at->state.writeProblem.clear();
+	const QPointer<FieldReader> alive(this);
 	sendNext();
-	publish(path, rowOf(path));
+	if (alive)
+		publish(path, rowOf(path));
+	if (!alive)
+		return {};
 	// Refused as it was sent: no value, say.
 	const auto after = watched_.constFind(path);
 	return after == watched_.cend() ? QString{} : after->state.writeProblem;
@@ -315,7 +345,10 @@ void FieldReader::sendNext()
 		writing_.clear();
 		if (const auto at = watched_.find(path); at != watched_.end())
 			at->state.writeProblem = row < 0 ? said("%1 was not read yet.").arg(path) : provider_.watchWriteOutcome();
+		const QPointer<FieldReader> alive(this);
 		publish(path, row);
+		if (!alive)
+			return;
 	}
 }
 

@@ -8,6 +8,11 @@
  * grouping, pace, reconnects, writes with their read-back and the device's
  * limits are the Watchlist's own, and no field has a timer or a request. It
  * polls; the device's one push subscription stays the panels'.
+ *
+ * The fields are told from a turn of the event loop of their own, never from
+ * inside the Watchlist's signals: what a program does when a value changes -
+ * destroy another field, move it to another path, end the session - finds
+ * nothing of this in the middle of its work.
  */
 #ifndef TELEMETRY_UX_FIELD_READER_HPP
 #define TELEMETRY_UX_FIELD_READER_HPP
@@ -30,13 +35,14 @@ public:
 
 private:
 	struct Watched {
-		QList<TelemetryField*> fields;
+		QList<QPointer<TelemetryField>> fields;
 		TelemetryField::State state;
 		// Why the device now connected gives no reading of it.
 		QString refusal;
 	};
 
 	void later();
+	void lookLater();
 	void sync();
 	void look();
 	int rowOf(const QString& path) const;
@@ -49,7 +55,7 @@ private:
 	// Texts to write, by path, in the order first asked; the one being written.
 	QList<std::pair<QString, QString>> writes_;
 	QString writing_;
-	bool queued_ = false, syncing_ = false, allowed_ = false;
+	bool queued_ = false, lookQueued_ = false, allowed_ = false;
 };
 
 } // namespace telemetry::ux

@@ -10,7 +10,8 @@
  *
  * Every TelemetryField of a session is read by one reader, in the device's
  * grouped reads: a hundred widgets are a few requests, a path two of them show
- * is read once, and one that is gone from the screen is read no more. The path
+ * is read once, and one whose widget is destroyed - by a Loader, a Repeater, a
+ * page left - is read no more; hidden alone, it is. The path
  * is the one every panel shows and copies; a value inside a struct or an array
  * too ("device/Config.gain", "data/Samples[3]").
  */

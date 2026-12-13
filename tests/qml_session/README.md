@@ -28,4 +28,7 @@ said; the Watchlist untouched by what the fields read. Writing: not before the
 program allows it, a number, a bool and an enum's name, a value past the range
 or of another kind refused unsent, one the device refuses said, a slider's
 hundred moves ending at its last place in fewer writes. The device gone and
-back, also in the middle of a write, and a field whose session went first.
+back, also in the middle of a write, and a field whose session went first. And
+what a handler of one field's change may do: destroy another on its path, move
+one to another path - which then never shows the old one's reading - and end the
+session.
