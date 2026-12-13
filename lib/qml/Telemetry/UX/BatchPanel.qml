@@ -753,7 +753,7 @@ Pane {
                             }
                             TapHandler {
                                 acceptedButtons: Qt.RightButton
-                                onTapped: panel.openRowMenu(item.index, item)
+                                onTapped: eventPoint => panel.openRowMenu(item.index, item, eventPoint.position.x, eventPoint.position.y)
                             }
                             // Dragged by the mouse to another place (touch keeps
                             // scrolling the list): one move on release.
@@ -1547,15 +1547,15 @@ Pane {
         return true
     }
     // The row's menu, on the row it was opened for, which becomes the current one.
-    function openRowMenu(row, at) {
+    function openRowMenu(row, at, x, y) {
         if (row < 0)
             return
         items.currentIndex = row
         provider.selectBatch(row)
         rowMenu.row = row
-        rowMenu.popup(at || items)
+        rowMenu.openAt(at || items, x, y)
     }
-    Menu {
+    RowMenu {
         id: rowMenu
         objectName: "batchRowMenu"
         property int row: -1
@@ -1563,13 +1563,13 @@ Pane {
         readonly property bool idle: !panel.provider.busy && !panel.provider.batchPending
         MenuItem {
             objectName: "batchMenuMoveUp"
-            text: qsTr("Move up (Alt+Up)")
+            text: qsTr("Move up") + "\t" + qsTr("Alt+Up")
             enabled: rowMenu.idle && rowMenu.row > 0
             onTriggered: panel.moveCurrent(-1)
         }
         MenuItem {
             objectName: "batchMenuMoveDown"
-            text: qsTr("Move down (Alt+Down)")
+            text: qsTr("Move down") + "\t" + qsTr("Alt+Down")
             enabled: rowMenu.idle && rowMenu.row >= 0 && rowMenu.row + 1 < panel.provider.batchCount
             onTriggered: panel.moveCurrent(1)
         }
@@ -1577,11 +1577,11 @@ Pane {
         // and a refusal says why on the notice line.
         MenuItem {
             objectName: "batchMenuDuplicate"
-            text: qsTr("Duplicate (Ctrl+D)")
+            text: qsTr("Duplicate") + "\t" + qsTr("Ctrl+D")
             enabled: rowMenu.idle && rowMenu.row >= 0
             onTriggered: panel.duplicateItem(rowMenu.row)
         }
-        MenuSeparator {}
+        RowMenuSeparator {}
         // This item to the end, in transfers made afresh (BA-5): what a
         // stopped run's "Execute from item 40" does, from any item.
         MenuItem {
@@ -1590,7 +1590,7 @@ Pane {
             enabled: rowMenu.idle && panel.canExecuteFrom(rowMenu.row, panel.providerRevision)
             onTriggered: panel.executeFrom(rowMenu.row)
         }
-        MenuSeparator {}
+        RowMenuSeparator {}
         // Read | Write, as the switch in the item's pane: each offered when
         // it changes the item.
         MenuItem {
@@ -1607,29 +1607,29 @@ Pane {
                      && rowMenu.detail.allowMutations === true && rowMenu.detail.operation === "read"
             onTriggered: rowMenu.detail.setOperation("write")
         }
-        MenuSeparator {}
+        RowMenuSeparator {}
         MenuItem {
             objectName: "batchMenuCopy"
-            text: qsTr("Copy (Ctrl+C)")
+            text: qsTr("Copy") + "\t" + qsTr("Ctrl+C")
             enabled: rowMenu.row >= 0
             onTriggered: panel.copyItems(rowMenu.row)
         }
         MenuItem {
             objectName: "batchMenuCopyPath"
-            text: qsTr("Copy path (Alt+Shift+C)")
+            text: qsTr("Copy path") + "\t" + qsTr("Alt+Shift+C")
             enabled: rowMenu.row >= 0
             onTriggered: panel.copyPath(rowMenu.row)
         }
         MenuItem {
             objectName: "batchMenuCopyAll"
-            text: qsTr("Copy all items (Ctrl+Shift+C)")
+            text: qsTr("Copy all items") + "\t" + qsTr("Ctrl+Shift+C")
             enabled: panel.provider.batchCount > 0
             onTriggered: panel.copyItems(-1)
         }
-        MenuSeparator {}
+        RowMenuSeparator {}
         MenuItem {
             objectName: "batchMenuRemove"
-            text: qsTr("Remove (Delete)")
+            text: qsTr("Remove") + "\t" + qsTr("Delete")
             enabled: rowMenu.idle && rowMenu.row >= 0
             onTriggered: panel.provider.removeBatch(rowMenu.row)
         }

@@ -562,9 +562,36 @@ Pane {
     }
     // The row a menu was opened for.
     property int menuRow: -1
+    // Everything the menu says of the row is made here, each time: a binding on
+    // menuRow alone would keep what an earlier opening on that row number saw.
     function openRowMenu(row, item, x, y) {
         menuRow = row
-        rowMenu.popup(item, x, y)
+        rowMenu.item = item
+        const many = onSelection(row) ? rows.selectedSourceRows().length : 0
+        rowMenu.many = many
+        rowMenu.setDiffering = many > 0 ? setDifferences(sourcesAt(row)).length : 0
+        rowMenu.defaultLines = many > 0 && typeof provider.watchDefaultLines === "function"
+            ? provider.watchDefaultLines(sourcesAt(row)) : []
+        const values = plotTraces && rows ? rows.plotValues(row) : []
+        rowMenu.plotCount = values.filter(value => value.number).length
+        rowMenu.hasProperties = many === 0 && !!item && item.isGroup !== true && typeof provider.valueProperties === "function"
+        rowMenu.openAt(item, x, y, treeView ? treeAdapter() : null, row)
+    }
+    // The Tree view as TreeKeys.js and the row's menu take it.
+    function treeAdapter() {
+        return {
+            rows: watchList.count,
+            current: watchList.currentIndex,
+            setCurrent: r => moveTo(r, "select"),
+            hasChildren: r => { const at = watchList.itemAtIndex(r); return !!at && at.branch },
+            expanded: r => { const at = watchList.itemAtIndex(r); return !!at && at.expanded },
+            expand: r => rows.setExpanded(r, true),
+            collapse: r => rows.setExpanded(r, false),
+            parent: r => rows.parentRow(r),
+            expandUnder: r => rows.setExpandedUnder(r, true),
+            collapseUnder: r => rows.setExpandedUnder(r, false),
+            collapseAll: () => rows.collapseAll()
+        }
     }
     // How many are selected, said once the selection settles; one row moved
     // to is the row's own name, not a count.
@@ -2757,24 +2784,13 @@ Pane {
                 if (event.key === Qt.Key_Delete && !panel.changeLocked) {
                     panel.removeAt(currentIndex)
                     event.accepted = true
-                } else if (panel.treeView && currentItem && TreeKeys.handle(event, {
-                               // The keys every tree shares (TreeKeys.js), as in
-                               // the Device tree: Right opens, then steps in, Left
-                               // folds, then steps out; "*" and "-" open and fold
-                               // everything under the row; Enter folds a branch. The
-                               // list's own handler above has Home, End, the Menu
-                               // key and Ctrl+C already, with the selection.
-                               rows: count,
-                               current: currentIndex,
-                               setCurrent: r => panel.moveTo(r, "select"),
-                               hasChildren: () => currentItem.branch,
-                               expanded: () => currentItem.expanded,
-                               expand: r => panel.rows.setExpanded(r, true),
-                               collapse: r => panel.rows.setExpanded(r, false),
-                               parent: r => panel.rows.parentRow(r),
-                               expandUnder: r => panel.rows.setExpandedUnder(r, true),
-                               collapseUnder: r => panel.rows.setExpandedUnder(r, false)
-                           })) {
+                // The keys every tree shares (TreeKeys.js), as in the Device
+                // tree: Right opens, then steps in, Left folds, then steps
+                // out; "*" and "-" open and fold everything under the row;
+                // Enter folds a branch. The list's own handler above has
+                // Home, End, the Menu key and Ctrl+C already, with the
+                // selection.
+                } else if (panel.treeView && currentItem && TreeKeys.handle(event, panel.treeAdapter())) {
                     event.accepted = true
                 } else if ((event.key === Qt.Key_F2 || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                            && currentItem && currentItem.writable) {
@@ -4135,10 +4151,12 @@ Pane {
 
     // A row's menu (right-click, the Menu key or Shift+F10): its number
     // format, which a node gives every value under it, and removing it.
-    Menu {
+    RowMenu {
         id: rowMenu
         objectName: "watchRowMenu"
-        readonly property var item: panel.menuRow >= 0 ? watchList.itemAtIndex(panel.menuRow) : null
+        // The row, set at each opening (openRowMenu): the same row number is
+        // another value once the view, its order or its folds changed.
+        property Item item: null
         readonly property string own: item && typeof item.model.format === "string" ? item.model.format : ""
         // Opened inside a selection of several: the menu is the selection's.
         property int many: 0
@@ -4146,12 +4164,10 @@ Pane {
         property int plotCount: 0
         // A selection's values not as the set has them.
         property int setDiffering: 0
-        onAboutToShow: {
-            many = panel.onSelection(panel.menuRow) ? panel.rows.selectedSourceRows().length : 0
-            setDiffering = many > 0 ? panel.setDifferences(panel.sourcesAt(panel.menuRow)).length : 0
-            const values = panel.plotTraces && panel.rows ? panel.rows.plotValues(panel.menuRow) : []
-            plotCount = values.filter(value => value.number).length
-        }
+        // A selection's values with a default, as lines for the Batch.
+        property var defaultLines: []
+        propertiesName: "watchRowProperties"
+        onPropertiesRequested: panel.showProperties(rowMenu.item)
         Menu {
             id: rowFormatMenu
             objectName: "watchRowFormatMenu"
@@ -4199,19 +4215,19 @@ Pane {
         }
         // On the live Plot (LP-1), or off it; its readings are kept either way.
         // A selection or a node plots every value in it.
-        MenuItem {
+        RowMenuItem {
             id: plotItem
             objectName: "watchRowPlot"
             readonly property var traces: panel.plotTraces
             readonly property bool one: rowMenu.many === 0 && rowMenu.item !== null && rowMenu.item.isValue
             readonly property string path: one ? rowMenu.item.name : ""
             readonly property bool shown: traces !== null && path.length > 0 && traces.plotted.indexOf(path) >= 0
-            visible: traces !== null
-            height: visible ? implicitHeight : 0
-            enabled: rowMenu.plotCount > 0
+            offered: traces !== null
+            able: rowMenu.plotCount > 0
             checkable: one
             checked: shown
-            text: (one ? qsTr("Plot") : qsTr("Plot %L1 values").arg(rowMenu.plotCount)) + "\t" + qsTr("Ctrl+P")
+            text: (one ? qsTr("Plot") : rowMenu.plotCount === 1 ? qsTr("Plot 1 value")
+                       : qsTr("Plot %L1 values").arg(rowMenu.plotCount)) + "\t" + qsTr("Ctrl+P")
             Accessible.description: one && rowMenu.plotCount === 0 ? qsTr("%1 is text; only numbers, booleans and enums are plotted.").arg(path)
                                   : one ? qsTr("Shows the readings of %1 on the Plot.").arg(path)
                                   : rowMenu.plotCount > 0 ? qsTr("Shows their readings on the Plot, or takes them off when all are on it.")
@@ -4221,22 +4237,20 @@ Pane {
                 checked = Qt.binding(() => plotItem.shown)
             }
         }
-        MenuItem {
+        RowMenuItem {
             objectName: "watchRowBatch"
-            visible: panel.batchAvailable
-            height: visible ? implicitHeight : 0
+            offered: panel.batchAvailable
             text: qsTr("Add to Batch") + "\t" + qsTr("Ctrl+B")
             onTriggered: panel.batchRows(panel.menuRow)
         }
         // S6: a value not as the set has it: written back directly, or, for a
         // selection, its saved values as one Batch step.
-        MenuItem {
+        RowMenuItem {
             id: savedItem
             objectName: "watchRowWriteSaved"
             readonly property bool one: rowMenu.many === 0 && rowMenu.item !== null && rowMenu.item.setDiffers
-            visible: panel.setName.length > 0 && (one || rowMenu.many > 0)
-            height: visible ? implicitHeight : 0
-            enabled: one ? rowMenu.item.writable === true && !panel.changeLocked : rowMenu.setDiffering > 0 && panel.setBatch
+            offered: panel.setName.length > 0 && (one || rowMenu.many > 0)
+            able: one ? rowMenu.item.writable === true && !panel.changeLocked : rowMenu.setDiffering > 0 && panel.setBatch
             text: one ? qsTr("Write the saved value (%1)").arg(rowMenu.item.setEntry.saved)
                       : qsTr("Add %Ln saved values to the Batch", "", rowMenu.setDiffering)
             onTriggered: {
@@ -4248,16 +4262,14 @@ Pane {
         }
         // VL-1: the device's default written back at once, as a saved value
         // is; for a selection, the defaults as one Batch step.
-        MenuItem {
+        RowMenuItem {
             id: defaultItem
             objectName: "watchRowWriteDefault"
             readonly property bool one: rowMenu.many === 0 && rowMenu.item !== null && !rowMenu.item.isGroup
                                         && rowMenu.item.defaultText.length > 0
-            readonly property var lines: rowMenu.many > 0 && typeof panel.provider.watchDefaultLines === "function"
-                                         ? panel.provider.watchDefaultLines(panel.sourcesAt(panel.menuRow)) : []
-            visible: one || lines.length > 0
-            height: visible ? implicitHeight : 0
-            enabled: one ? rowMenu.item.writable === true && !panel.changeLocked && rowMenu.item.editorNow !== rowMenu.item.defaultText
+            readonly property var lines: rowMenu.defaultLines
+            offered: one || lines.length > 0
+            able: one ? rowMenu.item.writable === true && !panel.changeLocked && rowMenu.item.editorNow !== rowMenu.item.defaultText
                          : panel.setBatch
             text: one ? qsTr("Write the default (%1)").arg(rowMenu.item.defaultWords.length > 0 ? rowMenu.item.defaultWords : rowMenu.item.defaultText)
                       : qsTr("Add %Ln defaults to the Batch", "", lines.length)
@@ -4273,51 +4285,48 @@ Pane {
             }
         }
         // S4-H: a low and a high a reading should stay within.
-        MenuItem {
+        RowMenuItem {
             objectName: "watchRowLimits"
-            visible: panel.limitsAvailable
-            height: visible ? implicitHeight : 0
-            enabled: rowMenu.item !== null && !rowMenu.item.isGroup
+            offered: panel.limitsAvailable && rowMenu.item !== null && !rowMenu.item.isGroup
             text: rowMenu.many > 0 ? qsTr("Limits of %Ln values\u2026", "", rowMenu.many) : qsTr("Limits\u2026")
             onTriggered: panel.openLimits(panel.menuRow)
         }
-        MenuSeparator {}
-        MenuItem {
+        RowMenuSeparator {}
+        RowMenuItem {
             objectName: "watchRowCopy"
             text: (rowMenu.many > 0 ? qsTr("Copy %Ln values", "", rowMenu.many) : qsTr("Copy")) + "\t" + qsTr("Ctrl+C")
             onTriggered: panel.copyRows(panel.menuRow, "lines")
         }
-        MenuItem {
+        RowMenuItem {
             objectName: "watchRowCopyValue"
             text: qsTr("Copy value")
-            enabled: rowMenu.many === 0 && rowMenu.item !== null && rowMenu.item.isValue && rowMenu.item.shownText.length > 0
+            offered: rowMenu.many === 0 && rowMenu.item !== null && rowMenu.item.isValue
+            able: offered && rowMenu.item.shownText.length > 0
             onTriggered: panel.copyRows(panel.menuRow, "value")
         }
-        MenuItem {
+        RowMenuItem {
             objectName: "watchRowCopyPath"
             text: (rowMenu.many > 0 ? qsTr("Copy %Ln paths", "", rowMenu.many) : qsTr("Copy path")) + "\t" + qsTr("Alt+Shift+C")
             onTriggered: panel.copyRows(panel.menuRow, "paths")
         }
-        MenuItem {
+        RowMenuItem {
             objectName: "watchRowCopyTable"
             text: (rowMenu.many > 0 ? qsTr("Copy %Ln values as a table", "", rowMenu.many) : qsTr("Copy as table")) + "\t" + qsTr("Ctrl+Shift+C")
             onTriggered: panel.copyTable(panel.sourcesAt(panel.menuRow))
         }
-        MenuSeparator {}
-        MenuItem {
+        RowMenuSeparator {}
+        RowMenuItem {
             objectName: "watchRowRemove"
             text: (rowMenu.many === 0 ? qsTr("Remove") : qsTr("Remove %Ln values", "", rowMenu.many))
                   + "\t" + qsTr("Delete")
-            enabled: !panel.changeLocked
+            able: !panel.changeLocked
             onTriggered: panel.removeAt(panel.menuRow)
         }
         // A held text goes, the row showing what the device holds (WL-9 C4).
-        MenuItem {
+        RowMenuItem {
             objectName: "watchRowDropHeld"
             readonly property bool shown: rowMenu.many === 0 && rowMenu.item !== null && rowMenu.item.isHeld === true
-            visible: shown
-            height: shown ? implicitHeight : 0
-            enabled: shown
+            offered: shown
             text: (rowMenu.item && rowMenu.item.heldKind === "refused" ? qsTr("Drop the refused value")
                                                                          : qsTr("Drop the text not written"))
                   + "\t" + qsTr("Esc")

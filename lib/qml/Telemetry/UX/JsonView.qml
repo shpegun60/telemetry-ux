@@ -71,7 +71,8 @@ FocusScope {
     function openMenu(index, from, x, y) {
         if (index && index.valid)
             tree.selectionModel.setCurrentIndex(index, ItemSelectionModel.NoUpdate)
-        nodeMenu.popup(from, x, y)
+        nodeMenu.hasValue = view.decoded.valueOf(view.current()).length > 0
+        nodeMenu.openAt(from, x, y, TreeKeys.ofTreeView(tree), tree.currentRow)
     }
     // After Find: the matches' parents open, the matches folded. Cleared:
     // folded again, as it opened, with the current row in view.
@@ -100,13 +101,16 @@ FocusScope {
         }
     }
 
-    Menu {
+    RowMenu {
         id: nodeMenu
         objectName: "jsonMenu"
-        MenuItem {
+        letters: true
+        property bool hasValue: false
+        RowMenuItem {
             objectName: "jsonCopyValue"
+            // A branch has no value of its own.
+            offered: nodeMenu.hasValue
             text: qsTr("&Copy value\tCtrl+C")
-            enabled: view.hasCurrent
             onTriggered: view.copyValue()
         }
         MenuItem {
@@ -127,7 +131,7 @@ FocusScope {
             enabled: view.hasCurrent
             onTriggered: Clipboard.setText(view.decoded.rowOf(view.current()))
         }
-        MenuSeparator {}
+        RowMenuSeparator {}
         MenuItem {
             objectName: "jsonCopyAll"
             text: qsTr("Copy the &whole file")
@@ -225,6 +229,7 @@ FocusScope {
 
         TreeView {
             id: tree
+            BranchGuide { id: branchGuide; view: tree }
             // A zoom changes the row height: the rows already laid out follow it.
             Connections {
                 target: Type
@@ -272,6 +277,7 @@ FocusScope {
             }
             // The Values tree's row: name, value, type; a range like any row.
             delegate: ValuesRow {
+                guide: branchGuide
                 valueWidth: view.valueWidth
                 typeWidth: view.typeWidth
                 typeShown: view.typeShown

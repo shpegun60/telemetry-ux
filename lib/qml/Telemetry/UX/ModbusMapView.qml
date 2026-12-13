@@ -24,7 +24,7 @@ FocusScope {
 
     // Characters each column is wide, by its title; others take 12.
     readonly property var characters: ({
-        "Address": 8, "Modicon": 8, "Table": 16, "Function codes": 10, "Path": 34, "Name": 12, "Type": 12,
+        "Address": 8, "Modicon": 8, "Table": 16, "Function codes": 8, "Path": 34, "Name": 12, "Type": 12,
         "Served": 8, "Scale": 7, "Registers": 9, "Access": 14, "Unit": 6, "Range": 20, "Default": 12,
         "Origin": 10, "Note": 30, "Endpoint ID": 11, "Part": 22, "Byte": 6
     })
@@ -163,13 +163,24 @@ FocusScope {
                     Repeater {
                         model: view.shownColumns
                         delegate: Label {
+                            id: heading
                             required property int modelData
-                            objectName: "modbusMapTitle_" + view.decoded.columns[modelData]
+                            readonly property string title: view.decoded.columns[modelData]
+                            objectName: "modbusMapTitle_" + title
                             width: view.widths[modelData] || 0
                             elide: Text.ElideRight
                             font.pointSize: Type.caption
                             color: Theme.textSecondary
-                            text: view.decoded.columns[modelData]
+                            // "FC", as Details' Modbus line has it: the codes are
+                            // short, and the room is the path's. The column's
+                            // menu, the copy and the exports name it whole.
+                            text: title === "Function codes" ? qsTr("FC") : title
+                            HoverHandler { id: headingHover }
+                            PlainToolTip {
+                                visible: headingHover.hovered && (heading.truncated || heading.text !== heading.title)
+                                text: heading.title
+                                delay: 700
+                            }
                         }
                     }
                 }

@@ -79,13 +79,14 @@ FocusScope {
     function openMenu(index, from, x, y) {
         if (index && index.valid)
             tree.selectionModel.setCurrentIndex(index, ItemSelectionModel.NoUpdate)
-        nodeMenu.popup(from, x, y)
+        nodeMenu.openAt(from, x, y, TreeKeys.ofTreeView(tree), tree.currentRow)
     }
 
     // A node's menu: its path and line, its subtree in three forms.
-    Menu {
+    RowMenu {
         id: nodeMenu
         objectName: "descriptorMenu"
+        letters: true
         MenuItem {
             objectName: "descriptorCopyPath"
             text: qsTr("Copy &path\tAlt+Shift+C")
@@ -104,7 +105,7 @@ FocusScope {
             MenuItem { text: qsTr("&JSON"); onTriggered: view.copyAs("json", false) }
             MenuItem { text: qsTr("T&SV"); onTriggered: view.copyAs("tsv", false) }
         }
-        MenuSeparator {}
+        RowMenuSeparator {}
         Menu {
             title: view.findText.length > 0 ? qsTr("Copy shown a&s") : qsTr("Copy a&ll as")
             MenuItem { text: qsTr("&Text"); onTriggered: view.copyAs("text", true) }
@@ -258,6 +259,7 @@ FocusScope {
 
         TreeView {
             id: tree
+            BranchGuide { id: branchGuide; view: tree }
             // A zoom changes the row height: the rows already laid out follow it.
             Connections {
                 target: Type
@@ -308,6 +310,7 @@ FocusScope {
                 event.accepted = true
             }
             delegate: DescriptorRow {
+                guide: branchGuide
                 typeWidth: view.typeWidth
                 accessWidth: view.accessWidth
                 accessShown: view.accessShown

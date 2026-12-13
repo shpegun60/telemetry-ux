@@ -1360,7 +1360,7 @@ ApplicationWindow {
 			CHECK(provider->addBatchPaths({QStringLiteral("device/Setpoint")}).value(QStringLiteral("added")).toInt() == 1);
 			settle();
 			auto* duplicateItem = batchPanel->findChild<QObject*>(QStringLiteral("batchMenuDuplicate"));
-			CHECK(duplicateItem && duplicateItem->property("text").toString() == QStringLiteral("Duplicate (Ctrl+D)"));
+			CHECK(duplicateItem && duplicateItem->property("text").toString() == QStringLiteral("Duplicate\tCtrl+D"));
 			QVariant done;
 			CHECK(QMetaObject::invokeMethod(batchPanel, "duplicateItem", Q_RETURN_ARG(QVariant, done), Q_ARG(QVariant, 0)) &&
 			      done.toBool());
