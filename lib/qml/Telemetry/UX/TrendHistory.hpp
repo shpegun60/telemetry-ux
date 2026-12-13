@@ -6,10 +6,12 @@
 #include <QtCore/QPersistentModelIndex>
 #include <QtCore/QPointer>
 #include <QtCore/QVariantList>
+#include <QtQml/qqmlregistration.h>
 
 namespace telemetry::ux {
 class TrendHistory : public QObject {
     Q_OBJECT
+    QML_ELEMENT
     Q_PROPERTY(QAbstractItemModel* source READ source WRITE setSource NOTIFY sourceChanged)
     Q_PROPERTY(int row READ row WRITE setRow NOTIFY rowChanged)
     Q_PROPERTY(QVariantList points READ points NOTIFY pointsChanged)

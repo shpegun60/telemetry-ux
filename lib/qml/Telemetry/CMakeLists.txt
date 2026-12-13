@@ -1,0 +1,36 @@
+# A connection made in QML: "import Telemetry" gives TelemetrySession, a window
+# in the panels' colours and every panel of Telemetry.UX, and TelemetryUX::qml is
+# the one target a program links. MIT.
+qt_add_qml_module(telemetry_ux_qml STATIC NO_PLUGIN NO_CACHEGEN
+    URI Telemetry VERSION 1.0
+    IMPORTS Telemetry.UX
+    DEPENDENCIES QtQuick
+    QML_FILES TelemetryWindow.qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    SOURCES TelemetrySession.cpp TelemetrySession.hpp
+    OUTPUT_TARGETS _telemetry_ux_session_objects)
+add_library(TelemetryUX::qml ALIAS telemetry_ux_qml)
+set_target_properties(telemetry_ux_qml PROPERTIES EXPORT_NAME qml)
+target_compile_features(telemetry_ux_qml PUBLIC cxx_std_20)
+target_compile_definitions(telemetry_ux_qml PRIVATE QT_NO_KEYWORDS)
+target_include_directories(telemetry_ux_qml PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/..>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+# The style too: the panels look as designed only with it.
+target_link_libraries(telemetry_ux_qml PUBLIC TelemetryUX::qt_connection TelemetryUX::style)
+# Linked into the program as an object, so its types are registered without a
+# call (Registration.cpp).
+add_library(telemetry_ux_qml_registration OBJECT Registration.cpp)
+set_target_properties(telemetry_ux_qml_registration PROPERTIES AUTOMOC OFF)
+target_link_libraries(telemetry_ux_qml_registration PRIVATE TelemetryUX::configurator)
+target_link_libraries(telemetry_ux_qml INTERFACE
+    "$<TARGET_OBJECTS:$<TARGET_NAME:telemetry_ux_qml_registration>>")
+install(TARGETS telemetry_ux_qml telemetry_ux_qml_registration ${_telemetry_ux_session_objects}
+    EXPORT TelemetryUXSessionTargets
+    ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+    OBJECTS DESTINATION "${CMAKE_INSTALL_LIBDIR}/telemetry-ux/objects")
+install(EXPORT TelemetryUXSessionTargets NAMESPACE TelemetryUX::
+    DESTINATION "${_telemetry_ux_package_dir}")
+install(FILES TelemetrySession.hpp DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry")
+install(FILES TelemetryWindow.qml "${CMAKE_CURRENT_BINARY_DIR}/qmldir" "${CMAKE_CURRENT_BINARY_DIR}/telemetry_ux_qml.qmltypes"
+    DESTINATION "${TELEMETRY_UX_QML_INSTALL_DIR}/Telemetry")

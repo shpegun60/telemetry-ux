@@ -1,0 +1,111 @@
+/*
+ * @file TelemetrySession.hpp
+ * @brief A connection to a device, made and owned in QML: the panels need no C++ of the host's.
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ *
+ *   import Telemetry
+ *
+ *   TelemetrySession { id: dev; host: "127.0.0.1"; port: 5577; autoConnect: true }
+ *   EndpointTreePanel { provider: dev.provider }
+ *   WatchlistPanel { provider: dev.provider }
+ *   TrendPanel { provider: dev.provider; history: dev.history }
+ *
+ * It owns what a host wrote by hand before: the SDK's ConnectionSession, the
+ * QtConnectionBinding over it, one provider for the panels that belong
+ * together and a Trend's history. Nothing is hidden: each stays reachable, and
+ * a host in C++ still makes its own the old way.
+ */
+#ifndef TELEMETRY_UX_TELEMETRY_SESSION_HPP
+#define TELEMETRY_UX_TELEMETRY_SESSION_HPP
+#pragma once
+#include <Telemetry/UX/QtConnectionBinding.hpp>
+#include <Telemetry/UX/TrendHistory.hpp>
+#include <integration/qt/ConnectionSession.hpp>
+#include <QtQml/qqmlparserstatus.h>
+#include <QtQml/qqmlregistration.h>
+
+namespace telemetry::ux {
+
+class TelemetrySession : public QObject, public QQmlParserStatus {
+	Q_OBJECT
+	Q_INTERFACES(QQmlParserStatus)
+	QML_ELEMENT
+	// Where the device answers. A change is for the next open(): a text being
+	// typed never moves a connection.
+	Q_PROPERTY(QString host READ host WRITE setHost NOTIFY addressChanged)
+	Q_PROPERTY(int port READ port WRITE setPort NOTIFY addressChanged)
+	// open() once the component is complete. It connects by itself only then:
+	// a connection that ends is not made again.
+	Q_PROPERTY(bool autoConnect READ autoConnect WRITE setAutoConnect NOTIFY autoConnectChanged)
+	// Whether this application may change a device at all; off by default.
+	// On, a person still allows changes in a panel, for each connection.
+	Q_PROPERTY(bool allowChanges READ allowChanges WRITE setAllowChanges NOTIFY allowChangesChanged)
+	// connected: the device is known and answers. error: why it is not, in
+	// words; empty while there is nothing to say.
+	Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
+	Q_PROPERTY(bool connecting READ connecting NOTIFY stateChanged)
+	Q_PROPERTY(QString error READ error NOTIFY stateChanged)
+	// The name the device says it has; empty when it says none.
+	Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceChanged)
+	// What the panels take. The panels of one provider share its selection,
+	// Watchlist, Plot and Batch; newProvider() gives one with its own.
+	Q_PROPERTY(telemetry::ux::DynamicConfiguratorProvider* provider READ provider CONSTANT)
+	Q_PROPERTY(telemetry::ux::TrendHistory* history READ history CONSTANT)
+	// The SDK's session, for everything this does not repeat: files, the
+	// device's identity, what it supports.
+	Q_PROPERTY(telemetry::integration::qt::ConnectionSession* connection READ connection CONSTANT)
+public:
+	explicit TelemetrySession(QObject* parent = nullptr);
+	~TelemetrySession() override;
+
+	QString host() const;
+	void setHost(const QString& host);
+	int port() const;
+	void setPort(int port);
+	bool autoConnect() const;
+	void setAutoConnect(bool automatic);
+	bool allowChanges() const;
+	void setAllowChanges(bool allowed);
+	bool connected() const;
+	bool connecting() const;
+	QString error() const;
+	QString deviceName() const;
+	DynamicConfiguratorProvider* provider() const;
+	TrendHistory* history();
+	integration::qt::ConnectionSession* connection();
+
+	// Connects to host and port; false, with error saying why, when they name
+	// no device or a connection is open or being made.
+	Q_INVOKABLE bool open();
+	Q_INVOKABLE void close();
+	// Another set of panels over the same connection: a selection, Watchlist
+	// and Plot of its own. It lives as long as this session.
+	Q_INVOKABLE telemetry::ux::DynamicConfiguratorProvider* newProvider();
+
+	void classBegin() override;
+	void componentComplete() override;
+
+Q_SIGNALS:
+	void addressChanged();
+	void autoConnectChanged();
+	void allowChangesChanged();
+	void stateChanged();
+	void deviceChanged();
+
+private:
+	void refuse(const QString& why);
+
+	// In the order they are made: each is over the one before, and goes first.
+	integration::qt::ConnectionSession session_;
+	QtConnectionBinding binding_{&session_};
+	DynamicConfiguratorProvider* provider_ = nullptr;
+	TrendHistory history_;
+	QString host_ = QStringLiteral("127.0.0.1");
+	QString refusal_;
+	int port_ = 5577;
+	bool autoConnect_ = false;
+};
+
+} // namespace telemetry::ux
+#endif

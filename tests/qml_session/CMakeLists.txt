@@ -1,0 +1,20 @@
+# Installed TelemetryUX::qml: the example's own window over a real device. MIT.
+cmake_minimum_required(VERSION 3.25)
+project(telemetry_qml_session_check LANGUAGES CXX)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Quick QuickControls2 Test)
+find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS qt_device_server)
+find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qml)
+qt_standard_project_setup(REQUIRES 6.12)
+set_source_files_properties(../../examples/qml_session/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
+qt_add_executable(telemetry_qml_session_check main.cpp)
+qt_add_qml_module(telemetry_qml_session_check URI QmlSession VERSION 1.0 NO_CACHEGEN
+    QML_FILES ../../examples/qml_session/Main.qml IMPORT_PATH "${TelemetryUX_QML_IMPORT_PATH}")
+target_compile_features(telemetry_qml_session_check PRIVATE cxx_std_20)
+target_compile_definitions(telemetry_qml_session_check PRIVATE QT_NO_KEYWORDS)
+target_compile_options(telemetry_qml_session_check PRIVATE -Wall -Wextra -Werror)
+# GCC's known false positive on engaged optionals (bug 80635), as in the library.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(telemetry_qml_session_check PRIVATE -Wno-maybe-uninitialized)
+endif()
+target_link_libraries(telemetry_qml_session_check PRIVATE TelemetryUX::qml Telemetry::qt_device_server
+    Qt6::QuickControls2 Qt6::Test)

@@ -3373,3 +3373,32 @@ the Batch's pane, before a call too.
 - The Modbus map's rows of an answer, and its CSV and workbook, have the unit
   and the range too.
 - Needs telemetry-sdk e9744e8 or later (SDK #115): `RuntimeSchema::limits(type, member)`.
+
+## A connection made in QML (S1-B, December 2026)
+
+A program with the panels needs no C++ of its own for the device:
+
+```qml
+import Telemetry
+
+TelemetryWindow {
+    TelemetrySession { id: dev; host: "127.0.0.1"; port: 5577; autoConnect: true }
+    EndpointTreePanel { provider: dev.provider }
+}
+```
+
+- `TelemetrySession` owns what a host made by hand: the SDK's
+  `ConnectionSession`, `QtConnectionBinding`, a provider and a `TrendHistory`.
+  Each stays reachable; a host that makes its own in C++ changes nothing.
+- The panels keep `provider:`. `session:` beside it would be a second way to say
+  the same, and a panel without either would fail only when used.
+- `TelemetryWindow` is an `ApplicationWindow` in the panels' colours: without its
+  palette the controls beside the panels take the desktop's.
+- One target, `TelemetryUX::qml` (component `qml`, built with
+  `TELEMETRY_UX_BUILD_QT_CONNECTION`), brings the panels, the connection and the
+  `TelemetryDark` style, and registers the QML types itself: no
+  `registerQmlTypes()` call.
+- `TrendHistory` is a QML type of `Telemetry.UX` too.
+- The example: [examples/qml_session](examples/qml_session/README.md).
+- The SDK pair is telemetry-sdk 4f11e01; the new check needs its
+  `qt_device_server`, the library does not.

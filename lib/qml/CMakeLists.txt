@@ -13,6 +13,9 @@ set(_telemetry_ux_package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/TelemetryUX")
 
 add_subdirectory(Telemetry/UX)
 add_subdirectory(TelemetryDark)
+if(TELEMETRY_UX_BUILD_QT_CONNECTION)
+    add_subdirectory(Telemetry)
+endif()
 configure_package_config_file("${CMAKE_CURRENT_SOURCE_DIR}/TelemetryUXConfig.cmake.in"
     "${CMAKE_CURRENT_BINARY_DIR}/TelemetryUXConfig.cmake"
     INSTALL_DESTINATION "${_telemetry_ux_package_dir}"
