@@ -3279,6 +3279,8 @@ What is new where:
   in the middle of the row again. Since the columns the user arranges (CO-1c)
   they hung half a row too low, cut by the next row. In a narrow JSON tree,
   where Type gives way, "Value" stands over its values again.
+- The Viewer's table: a title stands exactly over its cells' text at any zoom;
+  it was 2 px off at 100 %.
 - The Device tree's keys do not change.
 - Device files keeps its own keys: its rows are picked many at a time, and Enter
   opens a file.
