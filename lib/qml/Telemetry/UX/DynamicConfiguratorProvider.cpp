@@ -3646,6 +3646,9 @@ void DynamicConfiguratorProvider::setWatchIndividual(bool value)
 {
 	auto p = d;
 	p->watch.setIndividual(value);
+	// The Plot's own rows read as the Watchlist does: on a device without
+	// ReadMany a whole Field is read only a Field at a time.
+	p->plotWatch.setIndividual(value);
 }
 
 void DynamicConfiguratorProvider::setWatchIntervalMs(int ms)

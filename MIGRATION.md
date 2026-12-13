@@ -3176,7 +3176,8 @@ Watchlist row to be drawn.
   (`plotReadCompleted` to `EndpointPreviews::ingest`).
 - `watchActive`, `watchPending` and `watchReadable` are true while either the
   Watchlist or the Plot's own rows are, so Start starts with an empty
-  Watchlist and something plotted.
+  Watchlist and something plotted. `setWatchIndividual` sets both: on a
+  device without ReadMany the Plot reads a whole Field a Field at a time too.
 - `dropOn(items, "plot")` and `plotPaths()` plot without adding Watchlist rows;
   the plan no longer says "· N join the Watchlist" nor refuses for the
   Watchlist's room, and its Undo is the Plot's step alone (`plot.curves`). The

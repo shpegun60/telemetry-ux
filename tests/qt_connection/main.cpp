@@ -2674,6 +2674,13 @@ void plotOwnCurves()
 	traces->unplot(voltage);
 	CHECK(!traces->isPlotted(voltage) && provider->plotReadCount() == 0);
 	CHECK(history.undo() && traces->isPlotted(voltage) && provider->plotReadCount() == 1);
+	// A whole Field on this device, which has no ReadMany, is read a Field at
+	// a time: the Watchlist's Individual choice is the Plot's too.
+	const auto offset = QStringLiteral("device/Offset");
+	CHECK(provider->plotPaths({offset}).value("added").toInt() == 1 && provider->plotReadCount() == 2);
+	provider->setWatchIndividual(true);
+	provider->refreshWatch();
+	CHECK(await([&] { return traces->count(offset) >= 1 && !provider->watchActive() && !provider->watchPending(); }));
 	connection.disconnect();
 }
 
