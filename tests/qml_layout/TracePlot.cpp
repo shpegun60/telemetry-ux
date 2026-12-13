@@ -381,6 +381,10 @@ int main(int argc, char** argv)
 			const double lowest = low(), highest = high();
 			const double middle = std::round((lowest + highest) / 2 * 100) / 100;
 			const auto middleText = QString::number(middle, 'g', QLocale::FloatingPointShortest);
+			// The same bounds given again with their texts: the texts are taken.
+			traces.setRange(volts, 0, 300, QStringLiteral("Above the device's range, 0 to 300 V"), {}, {}, QStringLiteral("0.0"),
+			                QStringLiteral("300.0"));
+			CHECK(traces.boundsWords(volts).startsWith(QStringLiteral("Device's range 0.0 to 300.0 V")));
 			traces.setRange(volts, 0, 300, QStringLiteral("Above the device's range, 0 to 300 V"),
 			                QStringLiteral("Below the device's range, 0 to 300 V"),
 			                QStringLiteral("Outside the device's range, 0 to 300 V"), QStringLiteral("0"), QStringLiteral("300"));

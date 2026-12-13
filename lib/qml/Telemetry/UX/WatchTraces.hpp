@@ -321,6 +321,11 @@ private:
 			double low = 0, high = 0;
 			QString above, below, outside;
 			QString lowText, highText;
+			bool operator==(const Range& other) const
+			{
+				return low == other.low && high == other.high && above == other.above && below == other.below &&
+				       outside == other.outside && lowText == other.lowText && highText == other.highText;
+			}
 		};
 		QHash<QString, Range> ranges;
 		QHash<QString, Limits> limits;
