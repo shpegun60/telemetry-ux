@@ -731,13 +731,15 @@ public:
 			if (provider) revisions.insert(provider.data(), {provider->watchRevision(), provider->watchActive()});
 		if (revisions != watchRevisions) {
 			watched.clear();
+			// The Watchlist's rows and the Plot's own (RD-1a): either reads them.
 			for (const auto& provider : providers) if (provider && provider->watchActive()) {
-				const auto* model = provider->watchlist();
-				for (int row = 0; row < model->rowCount(); ++row) {
-					// A whole Field only: a struct with watched values keeps its preview.
-					const auto key = WatchKey(model->data(model->index(row, 0), WatchlistModel::WatchKeyRole).toULongLong());
-					if (watch_key::isWhole(key))
-						watched.insert(watch_key::field(key));
+				for (const auto* model : {provider->watchlist(), provider->plotReads()}) {
+					for (int row = 0; model && row < model->rowCount(); ++row) {
+						// A whole Field only: a struct with watched values keeps its preview.
+						const auto key = WatchKey(model->data(model->index(row, 0), WatchlistModel::WatchKeyRole).toULongLong());
+						if (watch_key::isWhole(key))
+							watched.insert(watch_key::field(key));
+					}
 				}
 			}
 			watchRevisions = std::move(revisions);
@@ -951,6 +953,8 @@ DynamicConfiguratorProvider* QtConnectionBinding::createProvider(QObject* parent
 	if (registry) {
 		provider->setEndpointPreviews(&registry->previews);
 		QObject::connect(provider, &DynamicConfiguratorProvider::watchCompleted, &registry->previews,
+		                 &EndpointPreviews::ingest);
+		QObject::connect(provider, &DynamicConfiguratorProvider::plotReadCompleted, &registry->previews,
 		                 &EndpointPreviews::ingest);
 	}
 	provider->setWatchSource(watchSource(session_));

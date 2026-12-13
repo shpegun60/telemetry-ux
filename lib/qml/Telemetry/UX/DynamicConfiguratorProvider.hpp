@@ -346,8 +346,8 @@ public:
 	QString deviceName() const;
 	void setDeviceName(const QString& name);
 	// The Plot's "+ Value" (WL-10b): what a typed path would plot, in words,
-	// and plotting it - its values join the Watchlist and the Plot in one
-	// step, as a drop does: {status: adds or refused, words, count, values,
+	// and plotting it, as a drop does - read by the Plot's own reader where
+	// the Watchlist does not hold it (RD-1a): {status: adds or refused, words, count, values,
 	// colorIndex (the next curve's colour place)}; plotPaths answers as
 	// dropOn does.
 	Q_INVOKABLE QVariantMap checkPlotPath(const QString& text) const;
@@ -358,6 +358,8 @@ public:
 	Note completionNote(int target, const QString& path, int category) const override;
 	QVariantMap completionCheck(int target, const QString& text) const override;
 	QAbstractItemModel* watchlist() const;
+	// RD-1a: the values the Plot reads itself, as rows (WatchlistModel).
+	QAbstractItemModel* plotReads() const;
 	QObject* watchRows() const;
 	QObject* watchTraces() const;
 	bool watchReadManySupported() const;
@@ -371,6 +373,9 @@ public:
 	bool watchPending() const;
 	bool canAddWatch() const;
 	int watchCount() const;
+	// RD-1a: how many plotted values the Plot reads itself - those the
+	// Watchlist does not hold - on the device attached.
+	int plotReadCount() const;
 	bool watchReadable() const;
 	QString watchStatus() const;
 	QVariantMap watchPace() const;
@@ -641,6 +646,9 @@ Q_SIGNALS:
 	// Direct owner-thread publication of one accepted terminal Watch request.
 	// Owns exact bytes; Current describes source validity, not atomic UI commit.
 	void watchCompleted(const telemetry::ux::WatchFrame& frame);
+	// A frame of the values the Plot reads itself (RD-1a); watchCompleted
+	// stays the Watchlist's (a recording records the Watchlist).
+	void plotReadCompleted(const telemetry::ux::WatchFrame& frame);
 	void readFinished(bool published);
 	void applyFinished(bool confirmed);
 	void commandFinished(bool executed, bool accepted);

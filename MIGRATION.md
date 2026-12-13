@@ -3152,3 +3152,39 @@ start, so a row's cells stay under the titles at any indent.
 - `ColumnStore`'s keys now also `files`, `batch.list`, `viewer.table.<hash>`,
   `viewer.modbus`, `viewer.values` and `plot.measure`. Each header is a new
   Tab stop before its rows.
+
+## The Plot reads its own curves (RD-1a, December 2026)
+
+The client's `doc/SHARED_READING.md` (§6a). A value no longer has to be a
+Watchlist row to be drawn.
+
+- `DynamicConfiguratorProvider` keeps a second `DynamicWatchlist` over the
+  same `WatchlistSource`: its rows are the plotted values the Watchlist does
+  not hold, on the device attached, in the Plot's order. A value taken into the
+  Watchlist leaves them and one taken out of it while still plotted joins them,
+  so no value is read by both; a plotted value the device lacks draws nothing
+  until a device has it. Its push is off - the device's one push subscription
+  stays the Watchlist's - and it reads with the Watchlist: Read once, Start,
+  Stop, the interval, the wake after a write, a Command, a Service or a Batch,
+  a lost link and its resume. Its frames feed the Plot's traces and the new
+  `plotReadCompleted` signal; `watchCompleted` stays the Watchlist's (a
+  recording records the Watchlist).
+- `plotReadCount()`: how many values the Plot reads itself; `plotReads()`:
+  those rows as a `WatchlistModel`. `watchRevision()` moves with them too.
+- `QtConnectionBinding`: the Device tree's previews skip a Field the Plot reads
+  whole, as one the Watchlist holds, and take the Plot's frames
+  (`plotReadCompleted` to `EndpointPreviews::ingest`).
+- `watchActive`, `watchPending` and `watchReadable` are true while either the
+  Watchlist or the Plot's own rows are, so Start starts with an empty
+  Watchlist and something plotted. `setWatchIndividual` sets both: on a
+  device without ReadMany the Plot reads a whole Field a Field at a time too.
+- `dropOn(items, "plot")` and `plotPaths()` plot without adding Watchlist rows;
+  the plan no longer says "· N join the Watchlist" nor refuses for the
+  Watchlist's room, and its Undo is the Plot's step alone (`plot.curves`). The
+  refusal for nothing plottable reads "Nothing here can be plotted on this
+  device."
+- `TracePlot`: a Device tree drop of paths goes through `plotPaths` when the
+  provider has it (it joined the Watchlist before), and `dropWords` then says
+  "Drop to plot ..."; without `plotPaths` it behaves as before. A curve's
+  chip menu has Add to the Watchlist (`plotChipWatch`), "In the Watchlist"
+  and off for a value it already holds; not on the Trend.

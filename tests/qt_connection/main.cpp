@@ -2520,8 +2520,8 @@ ApplicationWindow {
 
 // Drags onto the Plot and the Watchlist (LP-1g3): what a Watchlist row and a
 // Device tree row carry, and what a drop of them does - a Watchlist row's
-// values plot; a Device tree Field joins the Watchlist and plots; a group
-// carries every endpoint under it.
+// values plot; a Device tree Field plots, read by the Plot itself (RD-1a); a
+// group carries every endpoint under it.
 void dragOntoPlot()
 {
 	inspector_qml::TcpDemoServer peer;
@@ -2582,14 +2582,26 @@ ApplicationWindow {
 	CHECK(!call(plot, "dropPaths", QVariantMap{{"from", "watchlist"}, {"paths", carried}}).toBool() &&
 	      plot->property("notice").toString() == QStringLiteral("%1 is on the Plot already.").arg(first));
 	// A Device tree Field not in the Watchlist: its row carries its path, and
-	// dropped on the Plot it joins the Watchlist and plots.
+	// dropped on the Plot it plots, read by the Plot itself (RD-1a) - the
+	// Watchlist keeps its rows.
 	const auto mode = endpoint(provider->endpoints(), QStringLiteral("Mode"));
 	CHECK(mode.isValid());
 	const auto modePaths = call(tree, "dragPaths", QVariant::fromValue(mode)).toStringList();
 	CHECK(modePaths.size() == 1 && modePaths.first().endsWith(QStringLiteral("/Mode")));
 	const int before = provider->watchCount();
 	CHECK(call(plot, "dropPaths", QVariantMap{{"from", "device"}, {"paths", modePaths}}).toBool());
-	CHECK(provider->watchCount() == before + 1 && traces->isPlotted(modePaths.first()));
+	CHECK(provider->watchCount() == before && traces->isPlotted(modePaths.first()) && provider->plotReadCount() == 1);
+	// Its chip's menu takes it into the Watchlist in one step, which then reads it.
+	auto* chipMenu = plot->findChild<QObject*>(QStringLiteral("plotChipMenu"));
+	auto* watchItem = chipMenu ? chipMenu->findChild<QObject*>(QStringLiteral("plotChipWatch")) : nullptr;
+	CHECK(chipMenu && watchItem && QMetaObject::invokeMethod(chipMenu, "openFor", Q_ARG(QVariant, modePaths.first())));
+	CHECK(await([&] { return chipMenu->property("opened").toBool(); }));
+	CHECK(watchItem->property("visible").toBool() && watchItem->property("enabled").toBool() &&
+	      watchItem->property("text").toString() == QStringLiteral("Add to the Watchlist"));
+	CHECK(QMetaObject::invokeMethod(watchItem, "triggered"));
+	CHECK(provider->watchCount() == before + 1 && provider->plotReadCount() == 0);
+	CHECK(!watchItem->property("enabled").toBool() && watchItem->property("text").toString() == QStringLiteral("In the Watchlist"));
+	CHECK(QMetaObject::invokeMethod(chipMenu, "close"));
 	// A group carries every endpoint under it, in the tree's order.
 	const auto group = mode.parent();
 	const auto groupPaths = call(tree, "dragPaths", QVariant::fromValue(group)).toStringList();
@@ -2606,6 +2618,67 @@ ApplicationWindow {
 	// Rows are dragged with the mouse: the lists no longer scroll by it.
 	CHECK(control(window->contentItem(), QStringLiteral("watchlistView"))->property("acceptedButtons").toInt() == int(Qt::NoButton));
 	object.reset();
+	connection.disconnect();
+}
+
+// RD-1a (the client's doc/SHARED_READING.md): the Plot reads the values it
+// draws that the Watchlist does not hold. With an empty Watchlist, Read and
+// Start read them; a value taken into the Watchlist leaves the Plot's own
+// rows (one reader, never both), taken out again while plotted it comes
+// back; unplotted it goes, and Undo of the "+ Value" is the Plot's step alone.
+void plotOwnCurves()
+{
+	inspector_qml::TcpDemoServer peer;
+	CHECK(peer.listen());
+	host::ConnectionSession connection;
+	ux::QtConnectionBinding presentation{&connection};
+	auto* provider = presentation.createProvider();
+	ux::UndoHistory history;
+	provider->setHistory(&history);
+	connect(connection, peer);
+	auto* traces = qobject_cast<ux::WatchTraces*>(provider->watchTraces());
+	CHECK(traces && provider->watchCount() == 0 && provider->plotReadCount() == 0 && !provider->watchReadable());
+	const auto voltage = QStringLiteral("measure/Voltage.Ua");
+	const auto revision = provider->watchRevision();
+	const auto plotted = provider->plotPaths({voltage});
+	CHECK(plotted.value("status") == "ok" && plotted.value("added").toInt() == 1 && traces->isPlotted(voltage));
+	CHECK(provider->watchCount() == 0 && provider->plotReadCount() == 1 && provider->watchReadable());
+	CHECK(history.undoText() == QStringLiteral("Plot measure/Voltage.Ua"));
+	// Its rows are the provider's plotReads, and they move watchRevision: the
+	// Device tree's previews skip a Field the Plot reads whole.
+	CHECK(provider->plotReads() && provider->plotReads()->rowCount() == 1 && provider->watchRevision() != revision);
+	// Read once: the value is read for the Plot, and its frame offered to the
+	// previews (plotReadCompleted), not as the Watchlist's.
+	int plotFrames = 0, watchFrames = 0;
+	QObject::connect(provider, &ux::DynamicConfiguratorProvider::plotReadCompleted, provider, [&] { ++plotFrames; });
+	QObject::connect(provider, &ux::DynamicConfiguratorProvider::watchCompleted, provider, [&] { ++watchFrames; });
+	provider->refreshWatch();
+	CHECK(await([&] { return traces->count(voltage) >= 1 && !provider->watchActive() && !provider->watchPending(); }));
+	CHECK(plotFrames >= 1 && watchFrames == 0);
+	// Start: read again and again, with no Watchlist row; Stop ends it.
+	provider->startWatch();
+	CHECK(provider->watchActive());
+	const auto had = traces->count(voltage);
+	CHECK(await([&] { return traces->count(voltage) >= had + 2; }));
+	provider->stopWatch();
+	CHECK(await([&] { return !provider->watchActive() && !provider->watchPending(); }));
+	// Into the Watchlist: the Watchlist reads it, the Plot no longer does.
+	CHECK(provider->addWatchPaths({voltage}).value("added").toInt() == 1);
+	CHECK(provider->watchCount() == 1 && provider->plotReadCount() == 0);
+	// Out of it while plotted: the Plot reads it again.
+	provider->removeWatch(0);
+	CHECK(provider->watchCount() == 0 && provider->plotReadCount() == 1);
+	// Unplotted: nothing left for the Plot to read; Undo plots it again.
+	traces->unplot(voltage);
+	CHECK(!traces->isPlotted(voltage) && provider->plotReadCount() == 0);
+	CHECK(history.undo() && traces->isPlotted(voltage) && provider->plotReadCount() == 1);
+	// A whole Field on this device, which has no ReadMany, is read a Field at
+	// a time: the Watchlist's Individual choice is the Plot's too.
+	const auto offset = QStringLiteral("device/Offset");
+	CHECK(provider->plotPaths({offset}).value("added").toInt() == 1 && provider->plotReadCount() == 2);
+	provider->setWatchIndividual(true);
+	provider->refreshWatch();
+	CHECK(await([&] { return traces->count(offset) >= 1 && !provider->watchActive() && !provider->watchPending(); }));
 	connection.disconnect();
 }
 
@@ -3280,6 +3353,7 @@ int main(int argc, char** argv)
 	watchLimits();
 	watchParameterSet();
 	dragOntoPlot();
+	plotOwnCurves();
 	checks += dropsAtAnyDepth();
 	presentationPanels();
 	disconnectedPanels();

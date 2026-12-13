@@ -26,6 +26,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlExpression>
 #include <QQuickItem>
@@ -1476,6 +1477,33 @@ int main(int argc, char** argv)
 		}));
 		viewerContent.setLocalFile(csvPath);
 		CHECK(await([&] { return rows->rowCount() == 2 && rows->heading(0) == QStringLiteral("value"); }));
+		// A Viewer tab closed: its content goes first and the pane's columns
+		// change as it goes; the pane's deferred arrangement must go with the
+		// pane, not run on a pane that is gone (the client's run_all saw
+		// TablePane TypeErrors from Qt.callLater there).
+		{
+			auto content = std::make_unique<telemetry::ux::FileContent>();
+			content->setDevicePath(QStringLiteral("/config/closed.csv"));
+			content->setLocalFile(csvPath);
+			QQmlComponent component(&engine);
+			component.setData(QByteArrayLiteral("import QtQuick\nimport Telemetry.UX\nTablePane { width: 400; height: 300 }"),
+			                  QUrl());
+			std::unique_ptr<QObject> closed(component.createWithInitialProperties(
+			    {{QStringLiteral("content"), QVariant::fromValue<QObject*>(content.get())}}));
+			CHECK(closed);
+			auto* shown = qobject_cast<QQuickWindow*>(root);
+			if (auto* item = qobject_cast<QQuickItem*>(closed.get()); item && shown)
+				item->setParentItem(shown->contentItem());
+			CHECK(await([&] { return closed->property("columnIds").toList().size() == 2; }));
+			QTest::qWait(50);
+			const auto before = warnings.size();
+			content.reset();
+			closed.reset();
+			QTest::qWait(100);
+			for (int i = before; i < warnings.size(); ++i)
+				std::printf("after the tab closed: %s\n", qPrintable(warnings[i]));
+			CHECK(warnings.size() == before);
+		}
 		bool reset = false;
 		CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, reset)));
 		CHECK(reset && await([&] { return rows->heading(0) == QStringLiteral("name") && ids() == QStringLiteral("name|value"); }));
