@@ -95,6 +95,10 @@ TreeViewDelegate {
 
     implicitWidth: treeView.width
     implicitHeight: Type.rowHeight
+    // The base style pads the row by half of what its content's implicit height
+    // leaves over, and these cells have none: every cell would hang half a row
+    // too low. They fill the row and centre themselves in it.
+    topPadding: 0
     rightPadding: Type.padding
     text: name
     highlighted: current

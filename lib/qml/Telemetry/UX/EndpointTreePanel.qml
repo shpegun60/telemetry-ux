@@ -16,6 +16,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import QtQml.Models
 import "TreeBranch.js" as TreeBranch
+import "TreeKeys.js" as TreeKeys
 
 Pane {
     id: panel
@@ -1283,8 +1284,6 @@ Pane {
         const alt = (event.modifiers & Qt.AltModifier) !== 0
         const shift = (event.modifiers & Qt.ShiftModifier) !== 0
         const plain = !ctrl && !alt
-        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && alt && !ctrl)
-            return showProperties(endpointTree.currentRow)
         // Ctrl+F finds, as in the file views; a host's Ctrl+K too.
         if (event.key === Qt.Key_F && ctrl) {
             find()
@@ -1293,73 +1292,51 @@ Pane {
         // F3 and Shift+F3 step through the matches from the tree.
         if (event.key === Qt.Key_F3 && plain)
             return stepFind(shift ? -1 : 1)
-        // Home and End: the first and the last row, in view.
-        if ((event.key === Qt.Key_Home || event.key === Qt.Key_End) && plain) {
+        // Home and End go to rows that may not be laid out yet.
+        if (event.key === Qt.Key_Home || event.key === Qt.Key_End)
             endpointTree.forceLayout()
-            if (endpointTree.rows === 0)
-                return false
-            setCurrentRow(event.key === Qt.Key_Home ? 0 : endpointTree.rows - 1)
-            return true
-        }
         const index = endpointTree.selectionModel.currentIndex
         const row = index.valid ? endpointTree.rowAtIndex(index) : -1
         const source = sourceOf(index)
-        // Ctrl+C and Alt+Shift+C copy the current row's path, as
-        // values.bin copies its rows; values are copied where shown.
-        if (event.key === Qt.Key_C && (event.modifiers === Qt.ControlModifier
-                                       || event.modifiers === (Qt.AltModifier | Qt.ShiftModifier)))
-            return source.valid && copyPath(source)
-        // The Menu key or Shift+F10 opens the actions of the current row.
-        if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && shift)) {
-            if (row < 0)
-                return false
-            // A row scrolled out of view has no delegate until shown.
-            let cell = endpointTree.itemAtIndex(index)
-            if (!cell) {
-                endpointTree.positionViewAtIndex(index, TableView.Contain)
-                endpointTree.forceLayout()
-                cell = endpointTree.itemAtIndex(index)
-            }
-            return !!cell && openEndpointMenu(source, cell.isEndpoint, cell)
-        }
+        // The keys every tree shares (TreeKeys.js): Home and End; Right opens,
+        // then steps in, Left folds, then steps out; "*" and "-" open and fold
+        // everything under the row; Enter on a group folds it, on a Field, a
+        // Command or a Service opens Details; Ctrl+C and Alt+Shift+C copy the
+        // path, as values.bin copies its rows; the Menu key or Shift+F10 opens
+        // the row's actions; Alt+Enter its properties.
+        if (TreeKeys.handle(event, {
+            rows: endpointTree.rows,
+            current: row,
+            setCurrent: setCurrentRow,
+            hasChildren: hasChildrenAt,
+            expanded: r => endpointTree.isExpanded(r),
+            expand: r => endpointTree.expand(r),
+            collapse: r => endpointTree.collapse(r),
+            parent: parentRowOf,
+            expandUnder: expandUnder,
+            collapseUnder: collapseUnder,
+            activate: r => {
+                if (kindAt(r) === "group" && hasChildrenAt(r))
+                    return false
+                requestSelection(source)
+                return true
+            },
+            openMenu: r => {
+                // A row scrolled out of view has no delegate until shown.
+                let cell = endpointTree.itemAtIndex(index)
+                if (!cell) {
+                    endpointTree.positionViewAtIndex(index, TableView.Contain)
+                    endpointTree.forceLayout()
+                    cell = endpointTree.itemAtIndex(index)
+                }
+                return !!cell && openEndpointMenu(source, cell.isEndpoint, cell)
+            },
+            copyPath: r => source.valid && copyPath(source),
+            properties: showProperties
+        }))
+            return true
         if (row < 0)
             return false
-        const branch = hasChildrenAt(row)
-        const open = endpointTree.isExpanded(row)
-        // Right opens a folded branch, and on an open one steps to its first
-        // child; Left closes an open branch, else steps to the parent.
-        if (event.key === Qt.Key_Right && plain && !shift) {
-            if (branch && !open)
-                endpointTree.expand(row)
-            else if (branch && open)
-                setCurrentRow(row + 1)
-            return true
-        }
-        if (event.key === Qt.Key_Left && plain && !shift) {
-            if (branch && open)
-                endpointTree.collapse(row)
-            else
-                setCurrentRow(parentRowOf(row))
-            return true
-        }
-        if (event.key === Qt.Key_Asterisk || event.text === "*") {
-            expandUnder(row)
-            return true
-        }
-        if (event.key === Qt.Key_Minus || event.text === "-") {
-            collapseUnder(row)
-            return true
-        }
-        // Enter on a group folds it; on a Field, a Command or a Service it
-        // opens Details.
-        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && plain) {
-            const kind = kindAt(row)
-            if (kind === "group" && branch)
-                endpointTree.toggleExpanded(row)
-            else
-                requestSelection(source)
-            return true
-        }
         // Shift+Up and Shift+Down extend the picked rows; Ctrl+Space picks
         // or lets go of the current one (16.2).
         if ((event.key === Qt.Key_Up || event.key === Qt.Key_Down) && shift && !ctrl && !alt) {

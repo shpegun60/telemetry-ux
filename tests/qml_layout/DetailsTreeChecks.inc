@@ -300,6 +300,16 @@
 		QGuiApplication::clipboard()->clear();
 		rig.key(Qt::Key_C, Qt::AltModifier | Qt::ShiftModifier);
 		CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("device.Config.Calib"));
+		// NT-1, one key map: Ctrl+C copies the path as Alt+Shift+C does, and
+		// Home and End go to the first and the last row, as in the Device tree.
+		QGuiApplication::clipboard()->clear();
+		rig.key(Qt::Key_C, Qt::ControlModifier);
+		CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("device.Config.Calib"));
+		rig.key(Qt::Key_End);
+		CHECK(rig.call("currentRow").toInt() == rig.call("rowCount").toInt() - 1);
+		rig.key(Qt::Key_Home);
+		CHECK(rig.call("currentRow").toInt() == 0);
+		rig.call("select", rig.rowOf(QStringLiteral("Calib")));
 		rig.call("menuTrigger", QStringLiteral("treeMenuCollapseAll"));
 		CHECK(rig.call("rowCount").toInt() == 5 && rig.row(0).value("expanded").toBool());
 

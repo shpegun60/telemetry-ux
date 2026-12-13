@@ -354,8 +354,9 @@ FocusScope {
                     Label {
                         id: title
                         anchors.fill: parent
-                        anchors.leftMargin: heading.numeric ? 20 : 8
-                        anchors.rightMargin: heading.numeric ? 8 : 20
+                        // Over its cells' text at any zoom; the other side is the arrow's.
+                        anchors.leftMargin: heading.numeric ? 20 : Type.padding
+                        anchors.rightMargin: heading.numeric ? Type.padding : 20
                         verticalAlignment: Text.AlignVCenter
                         horizontalAlignment: heading.numeric ? Text.AlignRight : Text.AlignLeft
                         elide: Text.ElideRight

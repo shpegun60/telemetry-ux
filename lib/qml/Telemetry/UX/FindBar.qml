@@ -26,6 +26,9 @@ RowLayout {
     function open() {
         visible = true
         Qt.callLater(function() {
+            // Closed again meanwhile: a hidden field would keep the keyboard.
+            if (!bar.visible)
+                return
             field.forceActiveFocus()
             field.selectAll()
         })

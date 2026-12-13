@@ -57,6 +57,9 @@ FocusScope {
         bar = name
         barProblem.text = ""
         Qt.callLater(function() {
+            // Closed again meanwhile: a hidden field would keep the keyboard.
+            if (pane.bar !== name || !pane.visible)
+                return
             if (name === "find") {
                 findField.forceActiveFocus()
                 findField.selectAll()
@@ -101,7 +104,12 @@ FocusScope {
         pane.replacing = true
         openBar("find")
         if (findField.text.length > 0)
-            Qt.callLater(function() { replaceField.forceActiveFocus(); replaceField.selectAll() })
+            Qt.callLater(function() {
+                if (pane.bar !== "find" || !pane.visible)
+                    return
+                replaceField.forceActiveFocus()
+                replaceField.selectAll()
+            })
     }
     function replaceNext(all) {
         barProblem.text = ""

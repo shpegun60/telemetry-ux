@@ -217,6 +217,34 @@ void visualChildren(QQuickItem* from, const QString& name, QList<QQuickItem*>& i
 		visualChildren(item, name, into);
 }
 
+// How many shown cells of the given names, in every shown row of `view`, stand
+// midway up their row; -1 when one does not. The base style pads a row from
+// its content's implicit height, so a row can line its columns up and still
+// draw them all too low.
+int midway(QQuickItem* view, const char* rowName, std::initializer_list<const char*> cellNames)
+{
+	QList<QQuickItem*> rows;
+	visualChildren(view, QString::fromLatin1(rowName), rows);
+	int cells = 0;
+	for (auto* row : rows) {
+		if (!row->isVisible())
+			continue;
+		for (const auto* cellName : cellNames) {
+			QList<QQuickItem*> found;
+			visualChildren(row, QString::fromLatin1(cellName), found);
+			for (auto* cell : found) {
+				if (!cell->isVisible())
+					continue;
+				const auto middle = cell->mapToItem(row, QPointF{0, cell->height() / 2}).y();
+				if (std::abs(middle - row->height() / 2) > 1)
+					return -1;
+				++cells;
+			}
+		}
+	}
+	return cells;
+}
+
 // The delegate named name whose property equals value: one transfer row, one
 // tree row, whatever the order the view made them in.
 QQuickItem* delegateWhere(QObject* root, const char* name, const char* property, const QVariant& value)
@@ -982,6 +1010,9 @@ int main(int argc, char** argv)
 			       lined("deviceFileAccess", "deviceFilesAccessHeading");
 		};
 		CHECK(await(allLined));
+		CHECK(await([&] {
+			return midway(tree, "deviceFileRow", {"deviceFileIcon", "deviceFileSize", "deviceFileKind", "deviceFileAccess"}) >= 12;
+		}));
 		auto* size = title("deviceFilesSizeHeading");
 		auto* kind = title("deviceFilesKindHeading");
 		auto* access = title("deviceFilesAccessHeading");
@@ -1634,6 +1665,9 @@ int main(int argc, char** argv)
 		CHECK(child(root, "tableFind")->property("visible").toBool());
 		CHECK(QMetaObject::invokeMethod(child(root, "tableFind"), "close"));
 		viewer->setProperty("mode", before);
+		// Closed before its queued focus came: the hidden field takes none.
+		QTest::qWait(20);
+		CHECK(!child(root, "tableFindField")->property("activeFocus").toBool());
 	}
 	// The file's actions are in its ⋯ menu, in the two places' words (FL-1e):
 	// Read again from the device, for a device's file; Save a copy as…, which
@@ -1920,6 +1954,27 @@ int main(int argc, char** argv)
 		auto* kind = visualChild(group, QStringLiteral("descriptorRowKind"));
 		CHECK(kind && kind->isVisible() && kind->property("name").toString() == QStringLiteral("group"));
 		CHECK(visualChild(group, QStringLiteral("descriptorRowCount"))->property("text").toString() == QStringLiteral("1 Field"));
+		// NT-1, one key map: "*" opens everything under the row, its rows not
+		// made yet included, "-" folds it, Enter opens the row alone.
+		{
+			auto* tree = qobject_cast<QQuickItem*>(child(root, "descriptorTree"));
+			CHECK(tree);
+			tree->forceActiveFocus();
+			auto* window = qobject_cast<QWindow*>(root);
+			const auto rows = [&] { return tree->property("rows").toInt(); };
+			const auto current = [&] { return tree->property("currentRow").toInt(); };
+			QTest::keyClick(window, Qt::Key_Home);
+			CHECK(await([&] { return current() == 0; }));
+			QTest::keyClick(window, Qt::Key_Minus);
+			CHECK(await([&] { return rows() == 1; }));
+			QTest::keyClick(window, Qt::Key_Asterisk);
+			CHECK(await([&] { return rows() > 1 && current() == 0; }));
+			QTest::keyClick(window, Qt::Key_End);
+			CHECK(await([&] { return current() == rows() - 1; }));
+			QTest::keyClick(window, Qt::Key_Home);
+			QTest::keyClick(window, Qt::Key_Return);
+			CHECK(await([&] { return rows() == 1 && current() == 0; }));
+		}
 
 		auto* shownValues = open.contentFor(valuesPath);
 		CHECK(shownValues && shownValues->decoded());
@@ -1950,6 +2005,7 @@ int main(int argc, char** argv)
 				       (!type->isVisible() || std::abs(xIn(type) - xIn(typeTitle)) < 0.5);
 			};
 			CHECK(await(lined) && xIn(title("valuesValueHeading")) < xIn(title("valuesTypeHeading")));
+			CHECK(await([&] { return midway(valuesTree, "valuesRow", {"valuesRowKind", "valuesRowValue", "valuesRowType"}) >= 4; }));
 			auto* count = visualChild(group, QStringLiteral("valuesRowValue"));
 			CHECK(count && valuesTree->width() - (xIn(count) + count->width()) < 12);
 			bool done = false;
@@ -1965,6 +2021,87 @@ int main(int argc, char** argv)
 				return title("valuesTypeHeading")->isVisible() &&
 				       xIn(title("valuesValueHeading")) < xIn(title("valuesTypeHeading")) && lined();
 			}));
+		}
+		// NT-1, one key map: the Viewer's tree takes the Device tree's keys -
+		// Home and End, Left folds then steps out, Right opens then steps in,
+		// "-" and "*" fold and open everything under the row.
+		{
+			auto* valuesTree = qobject_cast<QQuickItem*>(child(root, "valuesTree"));
+			CHECK(valuesTree);
+			valuesTree->forceActiveFocus();
+			auto* window = qobject_cast<QWindow*>(root);
+			const auto press = [&](Qt::Key key) { QTest::keyClick(window, key); };
+			const auto rows = [&] { return valuesTree->property("rows").toInt(); };
+			const auto current = [&] { return valuesTree->property("currentRow").toInt(); };
+			press(Qt::Key_Home);
+			CHECK(await([&] { return current() == 0 && rows() == 2; }));
+			press(Qt::Key_End);
+			CHECK(await([&] { return current() == 1; }));
+			press(Qt::Key_Left);
+			CHECK(await([&] { return current() == 0 && rows() == 2; }));
+			press(Qt::Key_Left);
+			CHECK(await([&] { return rows() == 1; }));
+			press(Qt::Key_Right);
+			CHECK(await([&] { return rows() == 2 && current() == 0; }));
+			press(Qt::Key_Right);
+			CHECK(await([&] { return current() == 1; }));
+			press(Qt::Key_Home);
+			press(Qt::Key_Minus);
+			CHECK(await([&] { return rows() == 1; }));
+			press(Qt::Key_Asterisk);
+			CHECK(await([&] { return rows() == 2; }));
+		}
+		// The JSON tree takes the same keys. Its rows are made when a branch is
+		// opened: "*" opens the array inside the object all the same, and "-"
+		// folds it with the object.
+		{
+			const auto jsonPath = folder.filePath(QStringLiteral("dv1/settings.json"));
+			CHECK(save(jsonPath, R"({"zeta": 1, "alpha": {"b": [1, 2.50, "x"], "a": null}, "flag": true})"));
+			open.open(jsonPath, QStringLiteral("/cfg/settings.json"));
+			auto* shownJson = open.contentFor(jsonPath);
+			CHECK(shownJson && shownJson->decoded());
+			viewer->setProperty("content", QVariant::fromValue<QObject*>(shownJson));
+			QQuickItem* tree = nullptr;
+			CHECK(await([&] { return (tree = qobject_cast<QQuickItem*>(child(root, "jsonTree"))) != nullptr; }));
+			const auto rows = [&] { return tree->property("rows").toInt(); };
+			const auto current = [&] { return tree->property("currentRow").toInt(); };
+			CHECK(await([&] { return rows() == 3; }));
+			tree->forceActiveFocus();
+			auto* window = qobject_cast<QWindow*>(root);
+			const auto press = [&](Qt::Key key, Qt::KeyboardModifiers with = Qt::NoModifier) {
+				QTest::keyClick(window, key, with);
+			};
+			press(Qt::Key_Home);
+			press(Qt::Key_Down);
+			CHECK(await([&] { return current() == 1; }));
+			press(Qt::Key_Asterisk);
+			CHECK(await([&] { return rows() == 8 && current() == 1; }));
+			// Its cells stand midway up their rows, and the values under their
+			// title, with Type given way in this width too.
+			auto* heading = qobject_cast<QQuickItem*>(child(root, "jsonValueHeading"));
+			CHECK(heading);
+			CHECK(await([&] {
+				auto* value = visualChild(tree, QStringLiteral("valuesRowValue"));
+				const auto xIn = [tree](QQuickItem* item) { return item->mapToItem(tree, QPointF{}).x(); };
+				return midway(tree, "valuesRow", {"valuesRowValue"}) >= 8 && value &&
+				       std::abs(xIn(value->parentItem()) - xIn(heading)) <= 1; // A layout rounds to whole pixels.
+			}));
+			press(Qt::Key_Minus);
+			CHECK(await([&] { return rows() == 3; }));
+			press(Qt::Key_Right);
+			CHECK(await([&] { return rows() == 5 && current() == 1; }));
+			press(Qt::Key_Right);
+			CHECK(await([&] { return current() == 2; }));
+			press(Qt::Key_Left);
+			CHECK(await([&] { return current() == 1 && rows() == 5; }));
+			press(Qt::Key_Return);
+			CHECK(await([&] { return rows() == 3; }));
+			press(Qt::Key_End);
+			CHECK(await([&] { return current() == 2; }));
+			press(Qt::Key_C, Qt::ControlModifier);
+			CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("true"));
+			press(Qt::Key_C, Qt::AltModifier | Qt::ShiftModifier);
+			CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("flag"));
 		}
 
 		viewer->setProperty("content", QVariant::fromValue<QObject*>(&viewerContent));

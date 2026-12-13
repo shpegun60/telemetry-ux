@@ -938,6 +938,11 @@ int main(int argc, char** argv)
 		CHECK(t.expanded(measure));
 		t.key(Qt::Key_Return);
 		CHECK(!t.expanded(measure));
+		// Shift+Enter does what Enter does (NT-1, one key map).
+		t.key(Qt::Key_Return, Qt::ShiftModifier);
+		CHECK(t.expanded(measure));
+		t.key(Qt::Key_Return, Qt::ShiftModifier);
+		CHECK(!t.expanded(measure));
 		CHECK(provider.selected() != measure);
 		t.key(Qt::Key_End);
 		const int rows = t.view->property("rows").toInt();
