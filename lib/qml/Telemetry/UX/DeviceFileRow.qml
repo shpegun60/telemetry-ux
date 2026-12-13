@@ -155,7 +155,6 @@ TreeViewDelegate {
     rightPadding: Type.padding
     text: name
     highlighted: !isFolder && isSelected
-    palette.highlight: focused ? Theme.stateSelected : Theme.stateSelectedInactive
 
     // The device's name goes in last, under the highest number, so nothing in
     // it is ever read as a placeholder.
@@ -168,6 +167,7 @@ TreeViewDelegate {
     Accessible.selectable: !isFolder
     Accessible.selected: highlighted
 
+    background: TreeRowFill { row: fileRow }
     // The cells at the panel's columns; Name ends where the heading's does.
     contentItem: Item {
         id: cells

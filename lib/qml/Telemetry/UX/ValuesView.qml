@@ -223,7 +223,8 @@ FocusScope {
     function openMenu(index, from, x, y) {
         if (index && index.valid)
             tree.selectionModel.setCurrentIndex(index, ItemSelectionModel.NoUpdate)
-        nodeMenu.popup(from, x, y)
+        nodeMenu.hasValue = view.decoded.valueOf(view.current()).length > 0
+        nodeMenu.openAt(from, x, y, TreeKeys.ofTreeView(tree), tree.currentRow)
     }
     function timeText(time) {
         return isNaN(time) ? "" : Qt.formatTime(time, "HH:mm:ss.zzz")
@@ -274,13 +275,16 @@ FocusScope {
         function onStateChanged() { if (!view.retiring && view.live && view.live.running) view.stoppedBecause = "" }
     }
 
-    Menu {
+    RowMenu {
         id: nodeMenu
         objectName: "valuesMenu"
-        MenuItem {
+        letters: true
+        property bool hasValue: false
+        RowMenuItem {
             objectName: "valuesCopyValue"
+            // A branch has no value of its own.
+            offered: nodeMenu.hasValue
             text: qsTr("&Copy value\tCtrl+C")
-            enabled: view.hasCurrent
             onTriggered: view.copyValue()
         }
         MenuItem {
@@ -301,19 +305,18 @@ FocusScope {
             MenuItem { text: qsTr("&JSON"); onTriggered: view.copyAs("json", false) }
             MenuItem { text: qsTr("T&SV"); onTriggered: view.copyAs("tsv", false) }
         }
-        MenuSeparator {}
+        RowMenuSeparator {}
         Menu {
             title: view.findText.length > 0 ? qsTr("Copy shown a&s") : qsTr("Copy a&ll as")
             MenuItem { text: qsTr("&Text"); onTriggered: view.copyAs("text", true) }
             MenuItem { text: qsTr("&JSON"); onTriggered: view.copyAs("json", true) }
             MenuItem { text: qsTr("T&SV"); onTriggered: view.copyAs("tsv", true) }
         }
-        MenuSeparator { visible: !!view.live }
-        MenuItem {
-            visible: !!view.live
-            height: visible ? implicitHeight : 0
+        RowMenuSeparator {}
+        RowMenuItem {
+            offered: !!view.live
             text: view.decoded.held ? qsTr("&Release\tH") : qsTr("&Hold\tH")
-            enabled: view.running || view.decoded.held
+            able: view.running || view.decoded.held
             onTriggered: view.toggleHold()
         }
         onClosed: if (!view.retiring) tree.forceActiveFocus()
@@ -655,6 +658,7 @@ FocusScope {
 
         TreeView {
             id: tree
+            BranchGuide { id: branchGuide; view: tree }
             // A zoom changes the row height: the rows already laid out follow it.
             Connections {
                 target: Type
@@ -709,6 +713,7 @@ FocusScope {
                 event.accepted = true
             }
             delegate: ValuesRow {
+                guide: branchGuide
                 columnX: view.columnX
                 groupLeft: view.groupLeft
                 groupWidth: view.groupWidth

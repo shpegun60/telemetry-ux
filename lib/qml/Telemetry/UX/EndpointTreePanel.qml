@@ -1147,7 +1147,13 @@ Pane {
         endpointMenu.plans = dropActions ? { watchlist: dropPlanFor(index, "watchlist"), plot: dropPlanFor(index, "plot"),
                                              batch: dropPlanFor(index, "batch") } : ({})
         endpointMenu.returnFocus = panel.Window.activeFocusItem
-        endpointMenu.popup(anchor, x === undefined ? 16 : x, y === undefined ? anchor.height : y)
+        const row = endpointMenu.targetRow()
+        const kind = row >= 0 ? kindAt(row) : "group"
+        // What the device declares of a value; a group, a Command and a
+        // Service have none.
+        endpointMenu.hasProperties = !!panel.provider && typeof panel.provider.valueProperties === "function"
+                                     && kind !== "group" && kind !== "command" && kind !== "service"
+        endpointMenu.openAt(anchor, x, y, treeAdapter(shownOf(index), row, index), row)
         return true
     }
     // For a host's Ctrl+K: focus the search, optionally with a query.
@@ -1279,32 +1285,10 @@ Pane {
         id: valueProperties
         onClosedBack: endpointTree.forceActiveFocus()
     }
-    function treeKey(event) {
-        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
-        const alt = (event.modifiers & Qt.AltModifier) !== 0
-        const shift = (event.modifiers & Qt.ShiftModifier) !== 0
-        const plain = !ctrl && !alt
-        // Ctrl+F finds, as in the file views; a host's Ctrl+K too.
-        if (event.key === Qt.Key_F && ctrl) {
-            find()
-            return true
-        }
-        // F3 and Shift+F3 step through the matches from the tree.
-        if (event.key === Qt.Key_F3 && plain)
-            return stepFind(shift ? -1 : 1)
-        // Home and End go to rows that may not be laid out yet.
-        if (event.key === Qt.Key_Home || event.key === Qt.Key_End)
-            endpointTree.forceLayout()
-        const index = endpointTree.selectionModel.currentIndex
-        const row = index.valid ? endpointTree.rowAtIndex(index) : -1
-        const source = sourceOf(index)
-        // The keys every tree shares (TreeKeys.js): Home and End; Right opens,
-        // then steps in, Left folds, then steps out; "*" and "-" open and fold
-        // everything under the row; Enter on a group folds it, on a Field, a
-        // Command or a Service opens Details; Ctrl+C and Alt+Shift+C copy the
-        // path, as values.bin copies its rows; the Menu key or Shift+F10 opens
-        // the row's actions; Alt+Enter its properties.
-        if (TreeKeys.handle(event, {
+    // The tree as TreeKeys.js and the row's menu take it: a shown index, its
+    // row, and the device's index behind it.
+    function treeAdapter(index, row, source) {
+        return {
             rows: endpointTree.rows,
             current: row,
             setCurrent: setCurrentRow,
@@ -1332,8 +1316,36 @@ Pane {
                 return !!cell && openEndpointMenu(source, cell.isEndpoint, cell)
             },
             copyPath: r => source.valid && copyPath(source),
-            properties: showProperties
-        }))
+            properties: showProperties,
+            collapseAll: collapseAll
+        }
+    }
+    function treeKey(event) {
+        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+        const alt = (event.modifiers & Qt.AltModifier) !== 0
+        const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+        const plain = !ctrl && !alt
+        // Ctrl+F finds, as in the file views; a host's Ctrl+K too.
+        if (event.key === Qt.Key_F && ctrl) {
+            find()
+            return true
+        }
+        // F3 and Shift+F3 step through the matches from the tree.
+        if (event.key === Qt.Key_F3 && plain)
+            return stepFind(shift ? -1 : 1)
+        // Home and End go to rows that may not be laid out yet.
+        if (event.key === Qt.Key_Home || event.key === Qt.Key_End)
+            endpointTree.forceLayout()
+        const index = endpointTree.selectionModel.currentIndex
+        const row = index.valid ? endpointTree.rowAtIndex(index) : -1
+        const source = sourceOf(index)
+        // The keys every tree shares (TreeKeys.js): Home and End; Right opens,
+        // then steps in, Left folds, then steps out; "*" and "-" open and fold
+        // everything under the row; Enter on a group folds it, on a Field, a
+        // Command or a Service opens Details; Ctrl+C and Alt+Shift+C copy the
+        // path, as values.bin copies its rows; the Menu key or Shift+F10 opens
+        // the row's actions; Alt+Enter its properties.
+        if (TreeKeys.handle(event, treeAdapter(index, row, source)))
             return true
         if (row < 0)
             return false
@@ -1743,7 +1755,7 @@ Pane {
     // Borrowed pre-menu origin; a host can preserve it before Popup.Window
     // changes native focus. It becomes null when the menu finishes closing.
     readonly property Item contextMenuReturnFocus: endpointMenu.returnFocus
-    Menu {
+    RowMenu {
         id: endpointMenu
         objectName: "endpointContextMenu"
         property var target
@@ -1760,20 +1772,32 @@ Pane {
             const shown = target ? panel.shownOf(target) : null
             return shown && shown.valid ? endpointTree.rowAtIndex(shown) : -1
         }
+        propertiesName: "endpointMenuProperties"
+        onPropertiesRequested: panel.showProperties(targetRow())
         onClosed: {
             const item = returnFocus
             returnFocus = null
             if (item && item.visible && !item.activeFocus)
                 item.forceActiveFocus()
         }
-        MenuItem {
+        // The drops from the keyboard (16.4): each counted before Enter, on
+        // the picked rows. A refused one stays enabled and says why. The first
+        // also stops watching, so Watch below is for a provider without them.
+        RowMenuItem {
+            objectName: "endpointMenuDropWatch"
+            offered: panel.dropActions
+            text: panel.actionText(endpointMenu.plans.watchlist, "watchlist") + "\t" + qsTr("Space")
+            onTriggered: { const target = panel.menuTarget(); if (target) panel.watchPicked(target) }
+        }
+        RowMenuItem {
             objectName: "endpointMenuWatch"
             // A Field or a value inside one: what its box watches.
             readonly property int boxState: panel.watchApi && endpointMenu.target && !endpointMenu.targetIsGroup
                                             ? panel.stateOf(endpointMenu.target, panel.watchRevision) : -1
+            offered: !panel.dropActions && !endpointMenu.targetIsGroup
             text: boxState === Qt.Checked ? qsTr("Stop watching") : qsTr("Watch")
-            enabled: !panel.watchLocked &&
-                     (panel.watchApi ? boxState >= 0 : panel.canMarkWatch(endpointMenu.target))
+            able: !panel.watchLocked &&
+                  (panel.watchApi ? boxState >= 0 : panel.canMarkWatch(endpointMenu.target))
             onTriggered: {
                 const target = panel.menuTarget()
                 if (target && panel.watchApi)
@@ -1782,14 +1806,14 @@ Pane {
                     panel.watchIndex(target)
             }
         }
-        MenuItem {
+        RowMenuItem {
             objectName: "endpointMenuWatchGroup"
             readonly property int boxState: panel.watchApi && endpointMenu.targetIsGroup
                                             ? panel.stateOf(endpointMenu.target, panel.watchRevision) : -1
+            offered: !panel.dropActions && endpointMenu.targetIsGroup
             text: !panel.watchApi ? qsTr("Watch this group")
                 : boxState === Qt.Checked ? qsTr("Stop watching group") : qsTr("Watch all in group")
-            enabled: panel.bulkWatchAvailable && endpointMenu.targetIsGroup && !panel.watchLocked &&
-                     (!panel.watchApi || boxState >= 0)
+            able: panel.bulkWatchAvailable && !panel.watchLocked && (!panel.watchApi || boxState >= 0)
             onTriggered: {
                 const target = panel.menuTarget()
                 if (target && panel.watchApi)
@@ -1798,53 +1822,51 @@ Pane {
                     panel.watchGroup(target)
             }
         }
-        MenuItem {
-            objectName: "endpointMenuWatchAll"
-            text: "Watch all Fields"
-            enabled: panel.bulkWatchAvailable && !panel.watchLocked
-            onTriggered: panel.watchAll()
-        }
-        // The drops from the keyboard (16.4): each counted before Enter, on
-        // the picked rows. A refused one stays enabled and says why.
-        MenuSeparator { visible: panel.dropActions }
-        MenuItem {
-            objectName: "endpointMenuDropWatch"
-            visible: panel.dropActions
-            height: visible ? implicitHeight : 0
-            text: panel.actionText(endpointMenu.plans.watchlist, "watchlist") + "\t" + qsTr("Space")
-            onTriggered: { const target = panel.menuTarget(); if (target) panel.watchPicked(target) }
-        }
-        MenuItem {
+        RowMenuItem {
             objectName: "endpointMenuDropPlot"
-            visible: panel.dropActions
-            height: visible ? implicitHeight : 0
+            offered: panel.dropActions
             text: panel.actionText(endpointMenu.plans.plot, "plot") + "\t" + qsTr("Ctrl+P")
             onTriggered: { const target = panel.menuTarget(); if (target) panel.plotPicked(target) }
         }
-        MenuItem {
+        RowMenuItem {
             objectName: "endpointMenuDropBatch"
-            visible: panel.dropActions
-            height: visible ? implicitHeight : 0
+            offered: panel.dropActions
             text: panel.actionText(endpointMenu.plans.batch, "batch") + "\t" + qsTr("Ctrl+B")
             onTriggered: { const target = panel.menuTarget(); if (target) panel.batchPicked(target) }
         }
-        MenuItem {
+        RowMenuItem {
+            objectName: "endpointMenuWatchAll"
+            offered: !panel.dropActions || endpointMenu.targetIsGroup
+            text: qsTr("Watch all Fields")
+            able: panel.bulkWatchAvailable && !panel.watchLocked
+            onTriggered: panel.watchAll()
+        }
+        RowMenuItem {
             objectName: "endpointMenuDetails"
-            text: "Show details"
-            enabled: endpointMenu.targetIsEndpoint
+            offered: !endpointMenu.targetIsGroup
+            text: qsTr("Show details") + "\t" + qsTr("Enter")
+            able: endpointMenu.targetIsEndpoint
             onTriggered: { const target = panel.menuTarget(); if (target) panel.requestSelection(target) }
         }
-        MenuSeparator {}
-        MenuItem {
+        RowMenuSeparator {}
+        RowMenuItem {
             objectName: "endpointMenuCopyPath"
-            text: "Copy path\tCtrl+C"
+            text: qsTr("Copy path") + "\t" + qsTr("Alt+Shift+C")
             onTriggered: { const target = panel.menuTarget(); if (target) panel.copyPath(target) }
+        }
+        RowMenuItem {
+            objectName: "endpointMenuCopyId"
+            offered: !endpointMenu.targetIsGroup
+            text: qsTr("Copy ID")
+            able: endpointMenu.targetIsEndpoint && panel.idOf(panel.menuTarget()) !== null
+            onTriggered: { const target = panel.menuTarget(); if (target) panel.copyId(target) }
         }
         Menu {
             id: copyCodeMenu
             objectName: "endpointMenuCopyCode"
+            readonly property bool offered: endpointMenu.target !== undefined && !endpointMenu.targetIsGroup
             title: qsTr("Copy as code")
-            enabled: endpointMenu.target !== undefined && !endpointMenu.targetIsGroup
+            enabled: offered
             MenuItem {
                 objectName: "endpointMenuCode_device"
                 text: qsTr("Device (C++)")
@@ -1870,57 +1892,25 @@ Pane {
                 onTriggered: { const target = panel.menuTarget(); if (target) panel.copyCode(target, "dynamic") }
             }
         }
-        MenuItem {
+        RowMenuItem {
             objectName: "endpointMenuCopyRequest"
+            offered: !endpointMenu.targetIsGroup
             text: qsTr("Copy as request")
-            enabled: endpointMenu.targetIsEndpoint && panel.requestOf(panel.menuTarget()).length > 0
+            able: endpointMenu.targetIsEndpoint && panel.requestOf(panel.menuTarget()).length > 0
             onTriggered: { const target = panel.menuTarget(); if (target) panel.copyRequest(target) }
-        }
-        // The column's switch, from the keyboard too (Shift+F10 on a row).
-        MenuItem {
-            objectName: "endpointMenuIdColumn"
-            text: qsTr("Show IDs in a column")
-            checkable: true
-            checked: panel.idColumnShown
-            onTriggered: { panel.idColumnShown = checked; checked = Qt.binding(function() { return panel.idColumnShown }) }
-        }
-        MenuItem {
-            objectName: "endpointMenuCopyId"
-            text: qsTr("Copy ID")
-            enabled: endpointMenu.targetIsEndpoint && panel.idOf(panel.menuTarget()) !== null
-            onTriggered: { const target = panel.menuTarget(); if (target) panel.copyId(target) }
         }
         // What the device's Modbus map serves under this row, saved for
         // whoever configures the SCADA (MB-1c). Only when the device
         // publishes a map; a row it serves nothing under says so.
-        MenuItem {
+        RowMenuSeparator {}
+        RowMenuItem {
             objectName: "endpointMenuExportModbus"
             readonly property string scope: endpointMenu.target ? panel.rowPath(endpointMenu.target) : ""
             readonly property int count: panel.modbusMapKnown && scope.length > 0 ? panel.provider.modbusValues(scope) : 0
-            visible: panel.modbusMapKnown
-            height: visible ? implicitHeight : 0
+            offered: panel.modbusMapKnown
             text: qsTr("Export Modbus Map of \"%1\"…").arg(scope)
-            enabled: count > 0
+            able: count > 0
             onTriggered: panel.exportModbus(scope)
-        }
-        // Folding, as Details' menu has it, with the keys beside.
-        MenuSeparator {}
-        MenuItem {
-            objectName: "treeMenuExpandAll"
-            text: qsTr("Expand all under\t*")
-            enabled: endpointMenu.targetRow() >= 0
-            onTriggered: panel.expandUnder(endpointMenu.targetRow())
-        }
-        MenuItem {
-            objectName: "treeMenuCollapseUnder"
-            text: qsTr("Collapse all under\t-")
-            enabled: endpointMenu.targetRow() >= 0
-            onTriggered: panel.collapseUnder(endpointMenu.targetRow())
-        }
-        MenuItem {
-            objectName: "treeMenuCollapseAll"
-            text: qsTr("Collapse all")
-            onTriggered: panel.collapseAll()
         }
     }
     // Whether the device publishes a Modbus map the provider can read (MB-1c).

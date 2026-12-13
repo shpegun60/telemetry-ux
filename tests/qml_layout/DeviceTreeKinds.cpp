@@ -969,7 +969,7 @@ int main(int argc, char** argv)
 		CHECK(collapseAll->property("text").toString() == QStringLiteral("Collapse all"));
 		// "Copy path" pastes into device code: what it takes is the path in
 		// the one grammar (the clipboard itself is TreeActions' to check).
-		CHECK(copyPath->property("text").toString() == QStringLiteral("Copy path\tCtrl+C"));
+		CHECK(copyPath->property("text").toString() == QStringLiteral("Copy path\tAlt+Shift+C"));
 		QTest::keyClick(t.window, Qt::Key_Escape);
 		settle();
 		t.expand(deviceGroup);
@@ -1023,7 +1023,8 @@ int main(int argc, char** argv)
 		}
 		// NT-1: the optional ID column - off by default, at the right edge when
 		// on: an endpoint's "1:0", its group's number on the group's row; it
-		// gives way first when the panel narrows; the row menu switches it.
+		// gives way first when the panel narrows; the heading's menu switches it
+		// (CO-1), not the row's: a column is no matter of one row.
 		{
 			CHECK(!t.panel->property("idColumnShown").toBool() && t.panel->property("idColumn").toReal() == 0);
 			const auto cellText = [&](const QModelIndex& index) {
@@ -1032,13 +1033,11 @@ int main(int argc, char** argv)
 				return cell && cell->isVisible() ? cell->property("text").toString() : QString();
 			};
 			CHECK(cellText(voltage).isEmpty());
-			auto* idColumnItem = menu->findChild<QObject*>(QStringLiteral("endpointMenuIdColumn"));
-			CHECK(idColumnItem && idColumnItem->property("text").toString() == QStringLiteral("Show IDs in a column") &&
-			      !idColumnItem->property("checked").toBool());
+			CHECK(!menu->findChild<QObject*>(QStringLiteral("endpointMenuIdColumn")));
 			CHECK(t.panel->setProperty("idColumnShown", true));
 			settle();
 			const auto width = t.panel->property("idColumn").toReal();
-			CHECK(width > 0 && idColumnItem->property("checked").toBool());
+			CHECK(width > 0);
 			const auto voltageId = voltage.data(ux::EndpointModel::IdTextRole).toString();
 			CHECK(cellText(voltage) == voltageId);
 			const auto setEnabled = t.at(QStringLiteral("control/SetEnabled"));
@@ -1060,7 +1059,7 @@ int main(int argc, char** argv)
 			t.window->resize(wide, t.window->height());
 			settle(120);
 			CHECK(t.panel->property("idColumn").toReal() == width);
-			CHECK(QMetaObject::invokeMethod(idColumnItem, "click"));
+			CHECK(t.panel->setProperty("idColumnShown", false));
 			settle();
 			CHECK(!t.panel->property("idColumnShown").toBool() && t.panel->property("idColumn").toReal() == 0 &&
 			      cellText(voltage).isEmpty());

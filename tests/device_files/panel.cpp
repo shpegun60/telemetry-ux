@@ -2006,6 +2006,16 @@ int main(int argc, char** argv)
 			};
 			CHECK(await(lined) && xIn(title("valuesValueHeading")) < xIn(title("valuesTypeHeading")));
 			CHECK(await([&] { return midway(valuesTree, "valuesRow", {"valuesRowKind", "valuesRowValue", "valuesRowType"}) >= 4; }));
+			// NT-1: a row starts as every tree's does - the glyph as large as
+			// its slot in the type scale, at the chevron's slot's end - and has
+			// an indent guide for each level above it.
+			auto* glyph = visualChild(field, QStringLiteral("valuesRowKind"));
+			const auto indent = field->property("indentation").toReal(), margin = field->property("leftMargin").toReal();
+			CHECK(glyph && indent > 0 && std::abs(glyph->width() - indent) < 0.5);
+			CHECK(std::abs(glyph->mapToItem(field, QPointF{}).x() - (margin + 2 * indent)) <= 1);
+			QList<QQuickItem*> guides;
+			visualChildren(field, QStringLiteral("indentGuide"), guides);
+			CHECK(guides.size() == 1 && guides.first()->isVisible() && guides.first()->height() == field->height());
 			auto* count = visualChild(group, QStringLiteral("valuesRowValue"));
 			CHECK(count && valuesTree->width() - (xIn(count) + count->width()) < 12);
 			bool done = false;

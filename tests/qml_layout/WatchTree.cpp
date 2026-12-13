@@ -903,7 +903,9 @@ int main(int argc, char** argv)
 				          .startsWith(QStringLiteral("Copy %1 values").arg(values)));
 				CHECK(shown(content, "watchRowRemove")->property("text").toString()
 				          .startsWith(QStringLiteral("Remove %1 values").arg(values)));
-				CHECK(!shown(content, "watchRowCopyValue")->property("enabled").toBool());
+				// One value's action is not offered to a selection (NT-1).
+				auto* copyValue = menu->findChild<QQuickItem*>(QStringLiteral("watchRowCopyValue"));
+				CHECK(copyValue && !copyValue->isVisible() && !copyValue->property("enabled").toBool());
 				CHECK(rowShown(list, 3)->property("active").toBool());  // still strong behind its menu
 				QTest::keyClick(window, Qt::Key_Escape);
 				settle();

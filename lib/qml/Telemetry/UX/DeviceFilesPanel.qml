@@ -353,7 +353,7 @@ Pane {
         fileMenu.kind = kind
         fileMenu.index = index
         fileMenu.file = kind === "file" || kind === "selection" ? files.fileAt(index) : ({})
-        fileMenu.popup(from, x, y)
+        fileMenu.openAt(from, x, y)
     }
     // The Menu key and Shift+F10: the menu under the current row.
     function openMenuForCurrent() {

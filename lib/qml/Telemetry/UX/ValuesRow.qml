@@ -16,6 +16,10 @@ import QtQuick.Layouts
 TreeViewDelegate {
     id: row
     indentation: Type.indent
+    // A row starts as in every tree: the panel's padding, the indent, the
+    // chevron's slot, the kind's glyph at once after it, a gap, the name.
+    leftMargin: Type.padding
+    spacing: 0
     indicator: TreeChevron { row: row }
     objectName: "valuesRow"
 
@@ -127,20 +131,36 @@ TreeViewDelegate {
                    : qsTr("%1, %2, %3").arg(spokenName).arg(spokenValue).arg(typeText)
     Accessible.description: limitsHint
 
+    // The fill and, over it, the indent guides every tree draws (NT-1), the
+    // current branch's brighter.
+    property BranchGuide guide: null
+    background: TreeRowFill {
+        row: row
+        TreeGuides {
+            anchors.fill: parent
+            depth: row.depth
+            origin: row.leftMargin
+            step: row.indentation
+            activeLevel: row.guide ? row.guide.level : -1
+            inBranch: !!row.guide && row.guide.holds(row.row)
+        }
+    }
+
     contentItem: Item {
         id: cells
         // The kind's glyph and the name, up to the first column's gap.
         RowLayout {
             width: Math.max(0, row.placeLeft - Type.padding - cells.x)
             height: cells.height
-            spacing: Type.padding
+            spacing: Type.spacing
             KindIcon {
                 objectName: "valuesRowKind"
                 visible: row.kindShown
                 kind: row.shownKind
                 color: row.detailColor
-                Layout.leftMargin: -Type.spacing
-                Layout.rightMargin: -Type.tight
+                // A layout takes an icon's implicit 20 px, not its width.
+                Layout.preferredWidth: Type.iconSize
+                Layout.preferredHeight: Type.iconSize
             }
             Label {
                 Layout.fillWidth: true

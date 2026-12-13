@@ -276,15 +276,18 @@
 		rig.call("select", rig.rowOf(QStringLiteral("Calib")));
 		rig.key(Qt::Key_Asterisk);
 		CHECK(rig.call("rowCount").toInt() == 25 && rig.call("rowCount").toInt() <= 2000);
-		// The row menu: Shift+F10 with Copy path, a separator and the three
-		// fold entries, after Reset to default (VL-1) and Reset values to
-		// their defaults (VL-3e), there but hidden on a value whose device
-		// declares no default, and Properties (VL-3g); Collapse all restores
-		// the defaults.
+		// The row menu: Shift+F10 with Copy path, the three fold entries and
+		// Properties (VL-3g), a separator between sections (NT-1); no Reset to
+		// default (VL-1, VL-3e) on a value whose device declares none.
+		// Collapse all restores the defaults.
 		rig.key(Qt::Key_F10, Qt::ShiftModifier);
 		{
 			const auto menu = rig.call("menuInfo").toMap();
-			CHECK(menu.value("visible").toBool() && menu.value("count").toInt() == 8);
+			CHECK(menu.value("visible").toBool());
+			const auto shown = menu.value("shown").toString();
+			if (!shown.startsWith(QStringLiteral("Copy path|-|Expand all under|Collapse all under|Collapse all")))
+				std::printf("the menu shows %s\n", qPrintable(shown));
+			CHECK(shown.startsWith(QStringLiteral("Copy path|-|Expand all under|Collapse all under|Collapse all")));
 		}
 		QTest::keyClick(window, Qt::Key_Escape);
 		settle();

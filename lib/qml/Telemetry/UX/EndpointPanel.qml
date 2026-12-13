@@ -895,7 +895,15 @@ Pane {
         // a branch (a value's Enter opens its cell, openCurrent()); Ctrl+C and
         // Alt+Shift+C copy the row's path; the Menu key or Shift+F10 opens the
         // row's actions; Alt+Enter its properties.
-        if (TreeKeys.handle(event, {
+        if (TreeKeys.handle(event, treeAdapter(view, row)))
+            return true
+        if (row >= 0 && event.key === Qt.Key_F2 && panel.rowHasChildren(view, row))
+            return true
+        return false
+    }
+    // A tree table as TreeKeys.js and the row's menu take it.
+    function treeAdapter(view, row) {
+        return {
             rows: view.rows,
             current: row,
             setCurrent: r => setCurrentRow(view, r),
@@ -906,6 +914,7 @@ Pane {
             parent: r => parentRow(view, r),
             expandUnder: r => expandUnder(view, r),
             collapseUnder: r => collapseUnder(view, r),
+            collapseAll: () => collapseAll(view),
             openMenu: r => { openMenu(view, r); return true },
             copyPath: r => {
                 const path = copyablePath(view, r)
@@ -914,11 +923,7 @@ Pane {
                 return path.length > 0
             },
             properties: r => panel.showProperties(view, r)
-        }))
-            return true
-        if (row >= 0 && event.key === Qt.Key_F2 && panel.rowHasChildren(view, row))
-            return true
-        return false
+        }
     }
     // A value row's whole path in the one grammar (adc/Config.Gain[2]), as
     // every window copies one (NT-1); "" on the rows of a request or a reply,
@@ -928,7 +933,8 @@ Pane {
         const path = cell && typeof cell.pathText === "string" ? cell.pathText : ""
         return path.indexOf(": ") >= 0 ? "" : path
     }
-    function openMenu(view, row) {
+    // Opens the row's menu in it: at x and y, else under its start.
+    function openMenu(view, row, x, y) {
         rowMenu.view = view
         rowMenu.row = row
         rowMenu.path = copyablePath(view, row)
@@ -949,7 +955,8 @@ Pane {
             ? panel.provider.defaultsUnder(rowMenu.valuePath) : ({ declared: 0, differing: 0 })
         rowMenu.defaultsDeclared = under.declared || 0
         rowMenu.defaultsDiffering = under.differing || 0
-        rowMenu.popup()
+        rowMenu.hasProperties = !!view && typeof panel.provider.valueProperties === "function"
+        rowMenu.openAt(cell || view, x, y, treeAdapter(view, row), row)
     }
     // Puts the device's default into the value: Details' draft ("Edited, not
     // applied", nothing sent until Apply) or the Batch item's value.
@@ -958,7 +965,7 @@ Pane {
             return false
         return panel.provider.setScalarText(view.modelIndex(Qt.point(0, row)), text)
     }
-    Menu {
+    RowMenu {
         id: rowMenu
         objectName: "detailsRowMenu"
         property var view: null
@@ -973,57 +980,34 @@ Pane {
         property int defaultsDeclared: 0
         property int defaultsDiffering: 0
         property bool branchRow: false
-        MenuItem {
+        propertiesName: "detailsProperties"
+        onPropertiesRequested: panel.showProperties(rowMenu.view, rowMenu.row)
+        RowMenuItem {
             objectName: "detailsResetDefault"
-            visible: rowMenu.defaultText.length > 0
-            height: visible ? implicitHeight : 0
-            enabled: rowMenu.canReset
+            offered: rowMenu.defaultText.length > 0
+            able: rowMenu.canReset
             text: qsTr("Reset to default (%1)").arg(rowMenu.defaultWords)
             onTriggered: panel.resetToDefault(rowMenu.view, rowMenu.row, rowMenu.defaultText)
         }
-        MenuItem {
+        RowMenuItem {
             objectName: "detailsResetDefaults"
-            visible: rowMenu.branchRow && rowMenu.defaultsDeclared > 0
-            height: visible ? implicitHeight : 0
-            enabled: rowMenu.defaultsDiffering > 0 && !panel.changesOff && !panel.provider.busy
-            text: qsTr("Reset %Ln values to their defaults", "", rowMenu.defaultsDiffering)
+            offered: rowMenu.branchRow && rowMenu.defaultsDeclared > 0
+            able: rowMenu.defaultsDiffering > 0 && !panel.changesOff && !panel.provider.busy
+            // How many, when there is one to reset: never "Reset 0 values".
+            text: rowMenu.defaultsDiffering > 1 ? qsTr("Reset %Ln values to their defaults", "", rowMenu.defaultsDiffering)
+                : rowMenu.defaultsDiffering === 1 ? qsTr("Reset 1 value to its default")
+                                                  : qsTr("Reset values to their defaults")
             onTriggered: {
                 if (typeof panel.provider.resetDefaultsUnder === "function")
                     panel.provider.resetDefaultsUnder(rowMenu.valuePath)
             }
         }
-        MenuItem {
-            objectName: "detailsProperties"
-            visible: !!rowMenu.view && typeof panel.provider.valueProperties === "function"
-            height: visible ? implicitHeight : 0
-            text: qsTr("Properties") + "\t" + qsTr("Alt+Enter")
-            onTriggered: panel.showProperties(rowMenu.view, rowMenu.row)
-        }
-        MenuItem {
+        RowMenuSeparator {}
+        RowMenuItem {
             objectName: "treeMenuCopyPath"
-            visible: rowMenu.path.length > 0
-            height: visible ? implicitHeight : 0
+            offered: rowMenu.path.length > 0
             text: qsTr("Copy path") + "\t" + qsTr("Alt+Shift+C")
             onTriggered: Clipboard.setText(rowMenu.path)
-        }
-        MenuSeparator {
-            visible: rowMenu.path.length > 0
-            height: visible ? implicitHeight : 0
-        }
-        MenuItem {
-            objectName: "treeMenuExpandAll"
-            text: qsTr("Expand all under\t*")
-            onTriggered: panel.expandUnder(rowMenu.view, rowMenu.row)
-        }
-        MenuItem {
-            objectName: "treeMenuCollapseUnder"
-            text: qsTr("Collapse all under\t-")
-            onTriggered: panel.collapseUnder(rowMenu.view, rowMenu.row)
-        }
-        MenuItem {
-            objectName: "treeMenuCollapseAll"
-            text: qsTr("Collapse all")
-            onTriggered: panel.collapseAll(rowMenu.view)
         }
     }
 
@@ -1359,9 +1343,9 @@ Pane {
         // A right-click opens the row's menu on the row.
         TapHandler {
             acceptedButtons: Qt.RightButton
-            onTapped: {
+            onTapped: eventPoint => {
                 panel.setCurrentRow(cellRow.treeView, cellRow.row)
-                panel.openMenu(cellRow.treeView, cellRow.row)
+                panel.openMenu(cellRow.treeView, cellRow.row, eventPoint.position.x, eventPoint.position.y)
             }
         }
         contentItem: Item {

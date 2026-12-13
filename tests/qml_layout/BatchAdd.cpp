@@ -316,10 +316,18 @@ int main(int argc, char** argv)
 			// Shift+F10: the row's menu - move, Read | Write, remove.
 			key(window, Qt::Key_F10, Qt::ShiftModifier);
 			auto* menu = window->findChild<QObject*>(QStringLiteral("batchRowMenu"));
-			// Fourteen with "Execute from here" and its rule (BA-5), Duplicate
-			// (BA-7) and Copy path (NT-1); a host's list without
-			// executeBatchFrom has it off.
-			CHECK(menu && menu->property("visible").toBool() && menu->property("count").toInt() == 14);
+			// Fourteen on show with "Execute from here" and its rule (BA-5),
+			// Duplicate (BA-7) and Copy path (NT-1); a host's list without
+			// executeBatchFrom has it off. A list has nothing to fold, so what
+			// every tree's menu ends with is not among them.
+			CHECK(menu && menu->property("visible").toBool());
+			int onShow = 0;
+			for (int i = 0; i < menu->property("count").toInt(); ++i) {
+				QQuickItem* item = nullptr;
+				QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, i));
+				onShow += item && item->isVisible() && item->height() > 0;
+			}
+			CHECK(onShow == 14);
 			auto* copyPath = window->findChild<QObject*>(QStringLiteral("batchMenuCopyPath"));
 			CHECK(copyPath && copyPath->property("enabled").toBool());
 			auto* executeFrom = window->findChild<QObject*>(QStringLiteral("batchMenuExecuteFrom"));

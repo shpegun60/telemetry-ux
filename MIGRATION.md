@@ -3284,3 +3284,48 @@ What is new where:
 - The Device tree's keys do not change.
 - Device files keeps its own keys: its rows are picked many at a time, and Enter
   opens a file.
+
+## One row menu, one row start (NT-1, slice 3, December 2026)
+
+The third slice of the client's ROADMAP NT-1 makes every window that lists rows
+read the same: the menu on a row and the way a row begins.
+
+**The menu.** `RowMenu.qml` is the menu of a row in the Device tree, Details, the
+Watchlist, the Batch, Files and the Viewer's trees. A panel declares its own
+items in it, `RowMenuItem` and `RowMenuSeparator`, and opens it with
+`openAt(item, x, y, tree, row)`; `tree` is the adapter `TreeKeys.js` takes, or
+null for a flat list. The menu adds what every tree has.
+
+| Section | What it holds |
+| --- | --- |
+| 1 | what the row does: watch, plot, add to the Batch, show details, reset, write |
+| 2 | Copy; `Copy path` names Alt+Shift+C everywhere |
+| 3 | what saves or removes it: export, Remove |
+| 4 | Expand all under, Collapse all under, Collapse all |
+| 5 | Properties, last |
+
+- An item the row cannot have is not offered (`offered: false`): it takes no room
+  and the arrow keys pass it. One it has but cannot use now stays, disabled
+  (`able: false`). Before, the arrow keys stopped on hidden items and Enter ran
+  them.
+- The menu opens at its row from the keyboard. Details' opened at the pointer.
+- The Watchlist's menu is made anew at each opening. It kept the row an earlier
+  opening on the same row number had seen: after List and Tree were switched, the
+  menu of a group offered "Write the default" of the value shown there before.
+- The Device tree's menu has fewer items. "Watch" and "Watch all in group" are
+  there only for a provider without `dropPlan()`, whose "Add to the Watchlist"
+  does the same; "Show IDs in a column" is in the headings' menu only
+  (`endpointMenuIdColumn` is gone); Properties is new (`endpointMenuProperties`).
+- The Watchlist's Tree and the Viewer's trees can fold from the menu, and the
+  Watchlist has Properties (`watchRowProperties`).
+- The Batch's items show their keys in the keys' column, not in brackets.
+- `TelemetryDark`'s menus keep a small gap above the first item and under the last.
+
+**The row.** The Viewer's descriptor, values and JSON rows begin as the Watchlist's
+do: the panel's padding, the indent, the chevron, the kind's glyph at the type
+scale's size (it was drawn at 20 px at any zoom), the name; with indent guides,
+the current branch's brighter (`BranchGuide.qml`). They and Files draw their fill
+with `TreeRowFill.qml`, as the Device tree and Details do.
+
+The Modbus map's "Function codes" heading reads "FC", with the whole name in its
+tooltip, the column's menu, the copy and the exports.

@@ -35,6 +35,9 @@ T.Menu {
 
     margins: 0
     overlap: 1
+    // The first and the last item stand clear of the frame.
+    topPadding: Type.tight
+    bottomPadding: Type.tight
 
     delegate: MenuItem {}
 

@@ -226,7 +226,14 @@ Window {
     }
     function menuInfo() {
         const menu = find(panel, "detailsRowMenu")
-        return { visible: menu.visible, count: menu.count }
+        // What it shows, "-" for a separator.
+        const shown = []
+        for (let i = 0; i < menu.count; ++i) {
+            const item = menu.itemAt(i)
+            if (item && item.visible && item.height > 0)
+                shown.push(item.text === undefined ? "-" : item.text.split("\t")[0])
+        }
+        return { visible: menu.visible, shown: shown.join("|") }
     }
     function menuTrigger(objectName) {
         const menu = find(panel, "detailsRowMenu")
