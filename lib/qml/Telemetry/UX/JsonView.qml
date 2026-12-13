@@ -205,13 +205,15 @@ FocusScope {
             spacing: Type.padding
             Label { Layout.fillWidth: true; text: qsTr("Name"); font.pointSize: Type.caption; color: Theme.textSecondary }
             Label {
+                objectName: "jsonValueHeading"
                 Layout.preferredWidth: 10 + view.valueWidth
                 leftPadding: Type.groupSpacing
                 text: qsTr("Value")
                 font.pointSize: Type.caption
                 color: Theme.textSecondary
             }
-            Item { Layout.preferredWidth: 8 }
+            // The rows' wider gap before Type, gone with it.
+            Item { visible: view.typeShown; Layout.preferredWidth: 8 }
             Label {
                 visible: view.typeShown
                 Layout.preferredWidth: view.typeWidth

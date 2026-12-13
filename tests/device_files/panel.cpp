@@ -217,6 +217,34 @@ void visualChildren(QQuickItem* from, const QString& name, QList<QQuickItem*>& i
 		visualChildren(item, name, into);
 }
 
+// How many shown cells of the given names, in every shown row of `view`, stand
+// midway up their row; -1 when one does not. The base style pads a row from
+// its content's implicit height, so a row can line its columns up and still
+// draw them all too low.
+int midway(QQuickItem* view, const char* rowName, std::initializer_list<const char*> cellNames)
+{
+	QList<QQuickItem*> rows;
+	visualChildren(view, QString::fromLatin1(rowName), rows);
+	int cells = 0;
+	for (auto* row : rows) {
+		if (!row->isVisible())
+			continue;
+		for (const auto* cellName : cellNames) {
+			QList<QQuickItem*> found;
+			visualChildren(row, QString::fromLatin1(cellName), found);
+			for (auto* cell : found) {
+				if (!cell->isVisible())
+					continue;
+				const auto middle = cell->mapToItem(row, QPointF{0, cell->height() / 2}).y();
+				if (std::abs(middle - row->height() / 2) > 1)
+					return -1;
+				++cells;
+			}
+		}
+	}
+	return cells;
+}
+
 // The delegate named name whose property equals value: one transfer row, one
 // tree row, whatever the order the view made them in.
 QQuickItem* delegateWhere(QObject* root, const char* name, const char* property, const QVariant& value)
@@ -982,6 +1010,9 @@ int main(int argc, char** argv)
 			       lined("deviceFileAccess", "deviceFilesAccessHeading");
 		};
 		CHECK(await(allLined));
+		CHECK(await([&] {
+			return midway(tree, "deviceFileRow", {"deviceFileIcon", "deviceFileSize", "deviceFileKind", "deviceFileAccess"}) >= 12;
+		}));
 		auto* size = title("deviceFilesSizeHeading");
 		auto* kind = title("deviceFilesKindHeading");
 		auto* access = title("deviceFilesAccessHeading");
@@ -1974,6 +2005,7 @@ int main(int argc, char** argv)
 				       (!type->isVisible() || std::abs(xIn(type) - xIn(typeTitle)) < 0.5);
 			};
 			CHECK(await(lined) && xIn(title("valuesValueHeading")) < xIn(title("valuesTypeHeading")));
+			CHECK(await([&] { return midway(valuesTree, "valuesRow", {"valuesRowKind", "valuesRowValue", "valuesRowType"}) >= 4; }));
 			auto* count = visualChild(group, QStringLiteral("valuesRowValue"));
 			CHECK(count && valuesTree->width() - (xIn(count) + count->width()) < 12);
 			bool done = false;
@@ -2044,6 +2076,16 @@ int main(int argc, char** argv)
 			CHECK(await([&] { return current() == 1; }));
 			press(Qt::Key_Asterisk);
 			CHECK(await([&] { return rows() == 8 && current() == 1; }));
+			// Its cells stand midway up their rows, and the values under their
+			// title, with Type given way in this width too.
+			auto* heading = qobject_cast<QQuickItem*>(child(root, "jsonValueHeading"));
+			CHECK(heading);
+			CHECK(await([&] {
+				auto* value = visualChild(tree, QStringLiteral("valuesRowValue"));
+				const auto xIn = [tree](QQuickItem* item) { return item->mapToItem(tree, QPointF{}).x(); };
+				return midway(tree, "valuesRow", {"valuesRowValue"}) >= 8 && value &&
+				       std::abs(xIn(value->parentItem()) - xIn(heading)) <= 1; // A layout rounds to whole pixels.
+			}));
 			press(Qt::Key_Minus);
 			CHECK(await([&] { return rows() == 3; }));
 			press(Qt::Key_Right);

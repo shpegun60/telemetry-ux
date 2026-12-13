@@ -3275,6 +3275,10 @@ What is new where:
   and its copy stay its own.
 - The Viewer's Find, Go to and Replace fields take the focus only while their bar
   is still open. A bar closed at once left the keyboard in its hidden field.
+- Files and the Viewer's values and JSON trees draw their rows' names and values
+  in the middle of the row again. Since the columns the user arranges (CO-1c)
+  they hung half a row too low, cut by the next row. In a narrow JSON tree,
+  where Type gives way, "Value" stands over its values again.
 - The Device tree's keys do not change.
 - Device files keeps its own keys: its rows are picked many at a time, and Enter
   opens a file.
