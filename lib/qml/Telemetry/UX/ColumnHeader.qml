@@ -1,6 +1,7 @@
 // The gestures of a header row (CO-1, the client's doc/COLUMNS_IN_EVERY_VIEW.md),
 // over the titles a panel draws itself: drag the gap between two titles to
-// size the column on its left, double-click it to give the column back to the
+// size the column on its left (on its right where the columns hang from the
+// right edge, fromRight), double-click it to give the column back to the
 // panel, drag a title to move its column (Esc puts it back), right-click for
 // the header menu - the optional columns, Fit, Move, Reset Columns. One Tab
 // stop for the keys: Left and Right go from title to title, Ctrl+Shift+Left
@@ -26,6 +27,9 @@ Item {
     property real guideHeight: 0
     // What the panel shows by itself, by id, for the menu's checks.
     property var automatic: ({})
+    // Columns hung from the right edge (the Device tree's): the gap left of a
+    // column sizes it, and dragging it left widens it.
+    property bool fromRight: false
     // Items of the panel's own for the menu's top, after the layout's
     // optional columns: [{id, title, shown}] - the Watchlist's Min, Max, ...
     property var extraItems: []
@@ -48,10 +52,13 @@ Item {
     // ---- where the pointer is ----
     readonly property real hitHalf: Math.max(3, Math.round(Type.bodyPixels * 0.25))
     function edgeOf(cell) { return cell.x + cell.width + gap / 2 }
-    // The resizable column whose right gap is under x, or -1.
+    // Where a column's own divider stands: its right gap, or its left one
+    // when the columns hang from the right edge.
+    function dividerOf(cell) { return fromRight ? cell.x - gap / 2 : edgeOf(cell) }
+    // The resizable column whose divider is under x, or -1.
     function dividerAt(x) {
         for (let i = 0; i < cells.length; ++i)
-            if (cells[i].resizable && Math.abs(x - edgeOf(cells[i])) <= hitHalf)
+            if (cells[i].resizable && Math.abs(x - dividerOf(cells[i])) <= hitHalf)
                 return i
         return -1
     }
@@ -171,7 +178,7 @@ Item {
             required property int index
             objectName: "columnDivider_" + modelData.id
             visible: modelData.resizable === true
-            x: header.edgeOf(modelData) - header.hitHalf
+            x: header.dividerOf(modelData) - header.hitHalf
             width: header.hitHalf * 2
             height: header.height
             HoverHandler {
@@ -229,7 +236,7 @@ Item {
         }
         onTranslationChanged: {
             if (header.resizing >= 0)
-                header.resizeTo(header.resizing, header.resizeFrom + translation.x)
+                header.resizeTo(header.resizing, header.resizeFrom + (header.fromRight ? -translation.x : translation.x))
             else if (header.moving >= 0)
                 header.pointerX = centroid.position.x
         }
@@ -263,7 +270,7 @@ Item {
         readonly property int at: header.resizing >= 0 ? header.resizing
                                 : header.hoveredDivider < header.cells.length ? header.hoveredDivider : -1
         visible: at >= 0
-        x: at >= 0 ? Math.round(header.edgeOf(header.cells[at])) : 0
+        x: at >= 0 ? Math.round(header.dividerOf(header.cells[at])) : 0
         width: 1
         height: header.height
         color: Theme.outline
@@ -271,7 +278,7 @@ Item {
     Rectangle {
         objectName: "columnResizeGuide"
         visible: header.resizing >= 0
-        x: header.resizing >= 0 ? Math.round(header.edgeOf(header.cells[header.resizing])) : 0
+        x: header.resizing >= 0 ? Math.round(header.dividerOf(header.cells[header.resizing])) : 0
         width: 1
         height: header.height + header.guideHeight
         color: Theme.accent

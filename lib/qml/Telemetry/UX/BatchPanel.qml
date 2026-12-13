@@ -1156,6 +1156,8 @@ Pane {
             EndpointPanel {
                 id: itemPane
                 objectName: "batchItemPane"
+                // The Batch pane's columns are its own (CO-1).
+                columnsKey: "batch.item"
                 SplitView.fillWidth: batchSplit.sideBySide
                 SplitView.fillHeight: !batchSplit.sideBySide
                 SplitView.minimumWidth: batchSplit.sideBySide ? 220 : 0

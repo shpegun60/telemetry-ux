@@ -282,6 +282,27 @@ QColor color(QObject* item) { return item->property("color").value<QColor>(); }
 double sceneX(QQuickItem* item) { return item->mapToScene(QPointF(0, 0)).x(); }
 bool near(double a, double b, double within = 0.6) { return std::abs(a - b) <= within; }
 
+// CO-1: a header column's cell as the panel gives it, by id.
+QVariantMap headerCell(QQuickItem* header, const QString& id)
+{
+	for (const auto& cell : header->property("cells").toList())
+		if (cell.toMap().value(QStringLiteral("id")).toString() == id)
+			return cell.toMap();
+	return {};
+}
+
+// A press, a drag in steps past the threshold, a release: Qt's test API on
+// the test's own window, never the desktop.
+void dragIn(QQuickWindow* window, QPointF from, QPointF to)
+{
+	QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from.toPoint());
+	for (int step = 1; step <= 8; ++step)
+		QTest::mouseMove(window, (from + (to - from) * (step / 8.0)).toPoint(), 10);
+	QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to.toPoint());
+	QCoreApplication::processEvents();
+	QTest::qWait(60);
+}
+
 struct Tree {
 	QQuickWindow* window = nullptr;
 	QQuickItem* panel = nullptr;
@@ -695,6 +716,86 @@ int main(int argc, char** argv)
 			CHECK(rowType->x() >= value->x() + value->width() + gap - 0.5);
 		}
 		CHECK(valued >= 5);
+
+		// CO-1b: the columns the user arranges, hung from the right edge. Type
+		// dragged before Value; every row follows and a type still never runs
+		// into a value. The gap left of a column sizes it; double-clicked it
+		// fits; the menu shows the ID column and hides rw; Reset puts it back.
+		{
+			auto* layout = t.panel->findChild<QObject*>(QStringLiteral("endpointColumnLayout"));
+			auto* header = named(t.panel, QStringLiteral("endpointColumnHeader"));
+			CHECK(layout && header && header->property("fromRight").toBool());
+			const auto order = [&] { return layout->property("order").toStringList(); };
+			const double body = type("bodyPixels").toDouble();
+			const auto ems = [&](const char* id) {
+				double out = -1;
+				QMetaObject::invokeMethod(layout, "widthEms", Q_RETURN_ARG(double, out), Q_ARG(QString, QString::fromLatin1(id)));
+				return out;
+			};
+			const auto at = [&](const QVariantMap& cell, double dx) {
+				return header->mapToScene(QPointF(cell.value(QStringLiteral("x")).toDouble() + dx, header->height() / 2));
+			};
+			auto valueCell = headerCell(header, QStringLiteral("value"));
+			auto typeCell = headerCell(header, QStringLiteral("type"));
+			CHECK(!valueCell.isEmpty() && !typeCell.isEmpty() && order().indexOf(QStringLiteral("value")) < order().indexOf(QStringLiteral("type")));
+			dragIn(t.window, at(typeCell, 6), at(valueCell, 2));
+			settle(120);
+			CHECK(order().indexOf(QStringLiteral("type")) < order().indexOf(QStringLiteral("value")));
+			auto* typeTitle = named(t.panel, QStringLiteral("endpointColumnHeader_2"));
+			auto* valueTitle = named(t.panel, QStringLiteral("endpointColumnHeader_1"));
+			CHECK(typeTitle && valueTitle && typeTitle->x() < valueTitle->x());
+			int moved = 0;
+			for (const auto& index : {voltage, samples, config, mode, gain, period, setEnabled, scale}) {
+				auto* row = t.item(index);
+				auto* cell = named(row, QStringLiteral("endpointRowValue"));
+				auto* rowType = named(row, QStringLiteral("endpointRowType"));
+				if (!cell || !rowType || !row->property("valueShown").toBool())
+					continue;
+				++moved;
+				CHECK(rowType->x() + rowType->width() <= cell->x() + 0.5);
+			}
+			CHECK(moved >= 5);
+			t.shot(output, QStringLiteral("device-tree-columns-moved.png"));
+			// Type, now first, is sized by the gap at its left: 30 px left widens it.
+			typeCell = headerCell(header, QStringLiteral("type"));
+			const double typeWidth = typeCell.value(QStringLiteral("width")).toDouble();
+			dragIn(t.window, at(typeCell, -gap / 2), at(typeCell, -gap / 2 - 30));
+			settle(80);
+			CHECK(std::abs(ems("type") - std::round((typeWidth + 30) / body * 4) / 4) <= 0.26 &&
+			      std::abs(t.panel->property("typeColumn").toDouble() - ems("type") * body) <= 0.75);
+			typeCell = headerCell(header, QStringLiteral("type"));
+			QTest::mouseDClick(t.window, Qt::LeftButton, Qt::NoModifier, at(typeCell, -gap / 2).toPoint());
+			settle(80);
+			CHECK(ems("type") < 0);
+			// The menu: the ID column (the panel's own switch, NT-1) and rw.
+			QMetaObject::invokeMethod(header, "openMenu", Q_ARG(QVariant, 1));
+			settle(60);
+			QObject* idItem = named(t.window->contentItem(), QStringLiteral("columnMenuExtra_id"));
+			CHECK(idItem && !idItem->property("checked").toBool());
+			QMetaObject::invokeMethod(idItem, "triggered");
+			settle(80);
+			// The panel's switch turns on; at 420 px with values the ID column
+			// still gives way first, as NT-1 has it.
+			CHECK(t.panel->property("idColumnShown").toBool());
+			QMetaObject::invokeMethod(header, "openMenu", Q_ARG(QVariant, 1));
+			settle(60);
+			QObject* accessItem = named(t.window->contentItem(), QStringLiteral("columnMenuShow_access"));
+			CHECK(accessItem);
+			QMetaObject::invokeMethod(accessItem, "triggered");
+			settle(80);
+			CHECK(t.panel->property("accessColumn").toDouble() == 0);
+			// Reset: the order and rw back; the ID column is the panel's switch and stays.
+			QMetaObject::invokeMethod(header, "openMenu", Q_ARG(QVariant, 1));
+			settle(60);
+			QObject* reset = named(t.window->contentItem(), QStringLiteral("columnMenuReset"));
+			CHECK(reset && reset->property("enabled").toBool());
+			QMetaObject::invokeMethod(reset, "triggered");
+			settle(120);
+			CHECK(!layout->property("touched").toBool() && order().indexOf(QStringLiteral("value")) < order().indexOf(QStringLiteral("type")) &&
+			      t.panel->property("accessColumn").toDouble() > 0 && t.panel->property("idColumnShown").toBool());
+			t.panel->setProperty("idColumnShown", false);
+			settle(80);
+		}
 
 		// BUG-FF: a tooltip with no text draws nothing; an empty one would be a
 		// small framed box above its item, as the owner saw over the find field.

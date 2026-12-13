@@ -514,23 +514,102 @@ Pane {
                    Math.min(valueSeen + unitSlot + markSlot, Math.round(Type.bodyPixels * 16.5), endpointTree.width * 0.4))
         : 0
     // 1. rw gives way first: shown while a depth-3 name keeps 7.2 body heights with it.
-    readonly property real accessColumn: roomAt(3) - idPart - (accessFull + columnGap) - (typeWide + columnGap)
-        - (valueWanted > 0 ? valueWanted + columnGap : 0) >= Type.bodyPixels * 7.2 ? accessFull : 0
+    readonly property bool accessByRoom: roomAt(3) - idPart - (accessFull + columnGap) - (typeWide + columnGap)
+        - (valueWanted > 0 ? valueWanted + columnGap : 0) >= Type.bodyPixels * 7.2
+    readonly property real accessColumn: shownBy("access", accessByRoom) ? accessFull : 0
     readonly property real accessPart: accessColumn > 0 ? accessColumn + columnGap : 0
     // 2. Value narrows to its least before a name drops below its floor.
-    readonly property real valueColumn: valueColumnShown
-        ? Math.max(Math.round(Type.bodyPixels * 4.2),
+    readonly property real valueColumn: !valueColumnShown ? 0
+        : userWidth("value") > 0 ? Math.max(Math.round(Type.bodyPixels * 4.2), userWidth("value"))
+        : Math.max(Math.round(Type.bodyPixels * 4.2),
                    Math.min(valueWanted, rowRoom - idPart - accessPart - (typeFull + columnGap) - columnGap - Type.nameFloor))
-        : 0
     // Previews off: W, always. On: what the names leave, never under three characters.
-    readonly property real typeColumn: !valueColumnShown ? typeFull
+    readonly property real typeColumn: userWidth("type") > 0 ? Math.max(Math.ceil(leastTypeMetrics.advanceWidth), userWidth("type"))
+        : !valueColumnShown ? typeFull
         : Math.max(Math.ceil(leastTypeMetrics.advanceWidth),
                    Math.min(typeFull, rowRoom - idPart - accessPart - (valueColumn + columnGap) - Type.nameFloor - columnGap))
-    // The columns' left edges in the tree's coordinates, right to left.
-    readonly property real idLeft: endpointTree.width - scrollInset - idColumn
-    readonly property real accessLeft: idLeft - (idColumn > 0 ? columnGap : 0) - accessColumn
-    readonly property real typeLeft: accessLeft - (accessColumn > 0 ? columnGap : 0) - typeColumn
-    readonly property real valueLeft: typeLeft - (typeColumn > 0 ? columnGap : 0) - valueColumn
+    // The columns' left edges in the tree's coordinates: laid from the right
+    // edge in the order the user arranged (CO-1), the last at the edge.
+    readonly property var groupOrder: columnLayout.order.filter(id => id !== "name")
+    readonly property var groupColumns: {
+        const out = []
+        for (let i = 0; i < groupOrder.length; ++i) {
+            const id = groupOrder[i]
+            const width = id === "value" ? valueColumn : id === "type" ? typeColumn
+                        : id === "access" ? accessColumn : id === "id" ? idColumn : 0
+            if (width > 0)
+                out.push({id: id, width: width})
+        }
+        return out
+    }
+    readonly property real groupLeft: {
+        let x = endpointTree.width - scrollInset
+        for (let i = 0; i < groupColumns.length; ++i)
+            x -= groupColumns[i].width + (i > 0 ? columnGap : 0)
+        return x
+    }
+    function leftOf(id) {
+        let x = groupLeft
+        for (let i = 0; i < groupColumns.length; ++i) {
+            if (groupColumns[i].id === id)
+                return x
+            x += groupColumns[i].width + columnGap
+        }
+        return endpointTree.width - scrollInset
+    }
+    readonly property real idLeft: leftOf("id")
+    readonly property real accessLeft: leftOf("access")
+    readonly property real typeLeft: leftOf("type")
+    readonly property real valueLeft: leftOf("value")
+    // ---- CO-1: columns the user arranges (the client's doc/COLUMNS_IN_EVERY_VIEW.md) ----
+    ColumnArrangement {
+        id: columnLayout
+        objectName: "endpointColumnLayout"
+        key: "deviceTree"
+        columns: [
+            {id: "name", title: panel.columnTitles[0], kind: "name", anchor: "start"},
+            {id: "value", title: panel.columnTitles[1], kind: "number"},
+            {id: "type", title: panel.columnTitles[2], kind: "text"},
+            {id: "access", title: panel.columnTitles[3], kind: "glyph", optional: true},
+            {id: "id", title: qsTr("ID"), kind: "glyph"}
+        ]
+    }
+    // The widths the user gave, in pixels at this zoom; a column never takes
+    // more than 60 % of the tree.
+    readonly property var userWidths: {
+        void columnLayout.revision
+        const out = {}
+        const order = columnLayout.order
+        for (let i = 0; i < order.length; ++i) {
+            const ems = columnLayout.widthEms(order[i])
+            if (ems > 0 && order[i] !== "name")
+                out[order[i]] = Math.min(ems * Type.bodyPixels, endpointTree.width * 0.6)
+        }
+        return out
+    }
+    function userWidth(id) { return userWidths[id] || 0 }
+    readonly property var userVisibility: {
+        void columnLayout.revision
+        return {access: columnLayout.visibility("access")}
+    }
+    function shownBy(id, automatic) {
+        const chosen = userVisibility[id]
+        return chosen === "shown" ? true : chosen === "hidden" ? false : automatic
+    }
+    // The header's columns as laid out now, left to right.
+    readonly property var columnCells: {
+        const titles = {value: columnTitles[1], type: columnTitles[2], access: columnTitles[3], id: qsTr("ID")}
+        const out = [{id: "name", x: Type.padding, width: Math.max(0, groupLeft - columnGap - Type.padding),
+                      title: columnTitles[0], movable: false, resizable: false}]
+        let x = groupLeft
+        for (let i = 0; i < groupColumns.length; ++i) {
+            const column = groupColumns[i]
+            out.push({id: column.id, x: x, width: column.width, title: titles[column.id], movable: true,
+                      resizable: column.id === "value" || column.id === "type"})
+            x += column.width + columnGap
+        }
+        return out
+    }
     // 4. One indent step for the whole tree (Details' rule): 16 px while a
     // name at the descriptor's depth D keeps 6 body heights (80 px), then
     // evenly less, never under 8 px (VS Code's). D is the deepest group plus
@@ -2154,8 +2233,7 @@ Pane {
             ColumnTitle {
                 objectName: "endpointColumnHeader_0"
                 x: Type.padding
-                width: Math.max(0, (panel.valueColumn > 0 ? panel.valueLeft : panel.typeColumn > 0 ? panel.typeLeft
-                                    : panel.accessLeft) - panel.columnGap - x)
+                width: Math.max(0, panel.groupLeft - panel.columnGap - x)
                 text: panel.columnTitles[0]
             }
             ColumnTitle {
@@ -2198,22 +2276,6 @@ Pane {
                     delay: 700
                 }
             }
-            // The headers' own menu: which optional columns show (NT-1).
-            TapHandler {
-                acceptedButtons: Qt.RightButton
-                onTapped: function(point) { headerMenu.popup(point.position.x, point.position.y) }
-            }
-            Menu {
-                id: headerMenu
-                objectName: "endpointHeaderMenu"
-                MenuItem {
-                    objectName: "endpointHeaderMenuIdColumn"
-                    text: qsTr("ID column")
-                    checkable: true
-                    checked: panel.idColumnShown
-                    onTriggered: { panel.idColumnShown = checked; checked = Qt.binding(function() { return panel.idColumnShown }) }
-                }
-            }
             ColumnTitle {
                 objectName: "endpointColumnHeader_3"
                 visible: panel.accessColumn > 0
@@ -2224,6 +2286,22 @@ Pane {
                 Accessible.name: qsTr("Access")
                 HoverHandler { id: accessTitleHover }
                 PlainToolTip { visible: accessTitleHover.hovered; text: qsTr("Access: r can be read, w can be written"); delay: 700 }
+            }
+            // CO-1: drag a gap to size a column, a title to move it, right-click
+            // for the columns (the ID column among them, NT-1); one Tab stop.
+            ColumnHeader {
+                id: columnHeader
+                objectName: "endpointColumnHeader"
+                anchors.fill: parent
+                layout: columnLayout
+                cells: panel.columnCells
+                gap: panel.columnGap
+                guideHeight: endpointTree.height
+                fromRight: true
+                automatic: ({access: panel.accessByRoom})
+                extraItems: [{id: "id", title: qsTr("ID column"), shown: panel.idColumnShown}]
+                onExtraToggled: function(id) { if (id === "id") panel.idColumnShown = !panel.idColumnShown }
+                onLeave: endpointTree.forceActiveFocus()
             }
             Rectangle {
                 anchors.bottom: parent.bottom
@@ -2355,6 +2433,7 @@ Pane {
                 typeColumnWidth: panel.typeColumn
                 accessColumnWidth: panel.accessColumn
                 idColumnWidth: panel.idColumn
+                columnOrder: panel.groupOrder
                 columnId: typeof model.columnId === "string" ? model.columnId : ""
                 columnGap: panel.columnGap
                 rightClearance: panel.scrollInset

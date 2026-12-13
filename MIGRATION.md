@@ -3081,3 +3081,28 @@ the Batch and the tables follow.
   from the header's menu; Min, Max, Mean, Age, Range and Default stay the
   rows' columns (`WatchRows.columns`), offered in the same menu. The header row
   is a new Tab stop between the bar and the rows.
+
+## Columns the user arranges: the Device tree, Details, the Batch pane (CO-1b, December 2026)
+
+- `ColumnHeader.fromRight`: for columns hung from the right edge, the gap left
+  of a column sizes it and dragging left widens it.
+- `EndpointTreePanel`: `endpointColumnLayout` (key `deviceTree`) and
+  `endpointColumnHeader`. Value, Type, rw and the ID column are laid from the
+  right edge in the user's order (`groupOrder`, `groupLeft`, `leftOf(id)`);
+  Value and Type take the user's width (Value never under 4.2 body heights,
+  Type never under three characters, neither past 60 %); rw follows the
+  user's word from the menu; the ID column stays the panel's switch
+  (`idColumnShown`, NT-1), offered in the same menu, and still gives way
+  first. The old one-item header menu (`endpointHeaderMenu`) is gone.
+- `EndpointTreeRow.columnOrder`: a row lays its cells in that order. A type
+  runs right over blank cells up to the ID column and moves left over blank
+  ones into its name's room; the name ends before the first cell that shows
+  something; a group's count ends before its ID. In the default order this is
+  the layout of before.
+- `EndpointPanel`: `detailColumnLayout` (key `columnsKey`, "details" by
+  default; the Batch pane's item uses "batch.item") and a `detailColumnHeader`
+  on every section's heading, one arrangement for all the sections. Value and
+  Type may swap (`typeFirst`), take the user's width, and Type may be hidden or
+  shown; `firstX(width)` is where the first column starts, and the rows'
+  rooms (`valueRoom`, `restRoom`, `captionRoom`) end there. Each heading is a
+  new Tab stop before its table.
