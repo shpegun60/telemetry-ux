@@ -405,6 +405,52 @@ jobs:
             ${{ runner.temp }}/ux-created-web-*/cpp-assets/*.json
             ${{ runner.temp }}/ux-created-web-*/cpp-assets/*.log
 
+  fifteen-minutes:
+    name: Your device in 15 minutes, as the page says (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '4365efffdc0b9709d8750d7601ed0c2c58843577' }}
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout UX
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.UX_EXPECTED_REVISION }}
+          persist-credentials: false
+      - name: Checkout exact SDK producer
+        uses: actions/checkout@v4
+        with:
+          repository: shpegun60/telemetry-sdk
+          ref: ${{ env.SDK_EXPECTED_REVISION }}
+          path: .ci/telemetry-sdk
+          persist-credentials: false
+      - name: Select Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bound Ubuntu package downloads
+        uses: shpegun60/telemetry-sdk/.github/actions/setup-apt@4f467a2092ea1cdde613b2b93b427505d79d1f65
+      - name: Install the project's Qt
+        uses: ./.github/actions/setup-qt
+      - name: Install the compiler and build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++
+      - name: Follow the page from an empty directory
+        run: |
+          test "$(git -C .ci/telemetry-sdk rev-parse HEAD)" = "$SDK_EXPECTED_REVISION"
+          python -B tests/qt_device/page.py --work "$RUNNER_TEMP/page" --sdk .ci/telemetry-sdk --qt "$QT_ROOT_DIR"
+      - name: Retain what each command said
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: your-device-in-15-minutes
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/page/*.json
+            ${{ runner.temp }}/page/*.log
+
   qml-configurator:
     name: Installed Dynamic QML Configurator (Linux)
     runs-on: ubuntu-24.04
@@ -456,7 +502,7 @@ jobs:
               checks+=(--sanitize)
             fi
             cmake -S .ci/telemetry-sdk -B "$RUNNER_TEMP/qml-sdk-build-$profile" -G Ninja \
-              '-DTELEMETRY_COMPONENTS=core;encoded_server;encoded_backend;rpc_backend;rpc_sessions;workbench;qt_connection;tcp_server;resource_adapter;modbus_server;qt_device_server' \
+              '-DTELEMETRY_COMPONENTS=core;encoded_server;encoded_backend;rpc_backend;rpc_sessions;workbench;qt_connection;tcp_server;resource_adapter;modbus_server;qt_device_server;device' \
               -DCMAKE_CXX_COMPILER="$compiler" \
               -DCMAKE_BUILD_TYPE=Release -DTELEMETRY_SOURCE_REVISION="$SDK_EXPECTED_REVISION" \
               -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/qml-sdk-stage-$profile" "${flags[@]}" \
@@ -484,6 +530,10 @@ jobs:
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
               --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
             python -B tests/qml_session/run.py --build-dir "$RUNNER_TEMP/ux-qml-session-$profile" \
+              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+            python -B tests/qt_device/run.py --build-dir "$RUNNER_TEMP/ux-qt-device-$profile" \
               --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
               --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"

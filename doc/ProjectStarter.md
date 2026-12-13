@@ -3,8 +3,27 @@
 Create a complete application from the maintained examples, then edit your own
 Model and window. This optional host tool copies a small allowlist of application
 templates; it does not generate DTOs or introduce another code generator.
-Both Qt targets require CMake 3.25+, Ninja and a matching C++20 Qt 6.12+ kit with the
+The Qt targets require CMake 3.25+, Ninja and a matching C++20 Qt 6.12+ kit with the
 Qt Canvas Painter add-on.
+
+## Qt Creator: your device and its window
+
+The one to start from: a device that runs on this computer until there is a board,
+and a window with widgets of its own beside the ready panels. [Your device in 15
+minutes](YourDeviceIn15Minutes.md) goes through it, from installing the packages on.
+
+```sh
+python -B tools/create_project.py --target qt-device --name MyDevice --output /projects/MyDevice \
+  --sdk-prefix /installed/sdk --ux-prefix /installed/ux --qt-prefix /installed/qt
+cd /projects/MyDevice
+cmake --preset local
+cmake --build --preset local
+```
+
+Run `thermostat-device` and, beside it, `thermostat-window` (`.exe` on Windows). The SDK
+needs `device`, `qt_device_server` and `qt_connection`, UX
+`TELEMETRY_UX_BUILD_QT_CONNECTION=ON`. The window makes its connection in QML and
+includes nothing of the device's.
 
 ## Qt Creator: connect to a device
 

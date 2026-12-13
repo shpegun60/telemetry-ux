@@ -3430,3 +3430,13 @@ Label { text: voltage.text + " " + voltage.unit }
   last answered a row's write, on the clock of `WatchFrame::startedNs`.
 - `TelemetrySession.watchPaths` fills the Watchlist once the first device is
   there; a group's path gives all its values.
+
+## A device and its window to start from (S1-D, December 2026)
+
+- [Your device in 15 minutes](doc/YourDeviceIn15Minutes.md) and
+  [examples/qt_device](examples/qt_device/README.md): a device run on this computer
+  and a window with a `TelemetryField`, a slider and two panels.
+- `tools/create_project.py --target qt-device` makes a project out of it. The other
+  targets are as they were.
+- The `TelemetryDark` style has a `Slider`: Basic's, which a program got before,
+  marks the part passed darker, lost on a dark window.
