@@ -810,7 +810,7 @@ void EndpointModel::setPresentation(const PresentationOverlay& overlay, const QS
 	if (!notify)
 		return;
 	QVector<QModelIndex> indices;
-	for (const auto* row : impl_->tree.rows)
+	for (const auto* row : std::as_const(impl_->tree.rows))
 		indices.append(createIndex(row->row, 0, row->token));
 	const QPointer<EndpointModel> alive(this);
 	for (const auto& index : indices) {
@@ -2262,7 +2262,7 @@ void ValueModel::setPresentation(const PresentationOverlay& overlay, const QStri
 	if (!notify)
 		return;
 	QVector<QModelIndex> indices;
-	for (const auto* row : impl_->tree.rows)
+	for (const auto* row : std::as_const(impl_->tree.rows))
 		indices.append(createIndex(row->row, 0, row->token));
 	const QPointer<ValueModel> alive(this);
 	for (const auto& index : indices) {

@@ -1046,7 +1046,7 @@ bool QtConnectionBinding::setPresentation(const QByteArray& json)
 	providers_.removeIf([](const auto& value) {
 		return value.isNull();
 	});
-	for (const auto& provider : providers_)
+	for (const auto& provider : std::as_const(providers_))
 		if (provider && !provider->canSetPresentation())
 			return false;
 	auto overlay = presentation_;

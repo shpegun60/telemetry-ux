@@ -22,7 +22,7 @@ public:
 	explicit QtConnectionBinding(integration::qt::ConnectionSession* session,
 	                             QObject* parent = nullptr);
 	~QtConnectionBinding() override;
-	Q_INVOKABLE DynamicConfiguratorProvider* createProvider(QObject* parent = nullptr);
+	Q_INVOKABLE telemetry::ux::DynamicConfiguratorProvider* createProvider(QObject* parent = nullptr);
 	bool connected() const;
 	QString lastError() const;
 	Q_INVOKABLE bool setPresentation(const QByteArray& json);

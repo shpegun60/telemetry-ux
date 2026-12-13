@@ -452,12 +452,13 @@ void TraceView::setCursorAt(qreal x)
 	const qint64 at = left + qint64((std::clamp(x, plotArea_.left(), plotArea_.right()) - plotArea_.left()) * perPx);
 	// The nearest reading of any plotted value within 8 px, else here.
 	qint64 best = at, distance = qint64(8 * perPx);
-	for (const auto& path : traces_->plotted()) {
+	const auto plotted = traces_->plotted();
+	for (const auto& path : plotted) {
 		const auto* readings = traces_->readings(path);
 		if (!readings || readings->empty())
 			continue;
 		auto it = std::lower_bound(readings->begin(), readings->end(), at, [](const TraceReading& r, qint64 t) { return r.ns < t; });
-		for (auto near : {it, it == readings->begin() ? it : std::prev(it)}) {
+		for (const auto& near : {it, it == readings->begin() ? it : std::prev(it)}) {
 			if (near == readings->end() || std::isnan(near->value))
 				continue;
 			const auto d = std::abs(near->ns - at);
@@ -492,7 +493,8 @@ void TraceView::stepCursor(int direction)
 	if (!cursorShown_) {
 		const auto right = rightNs();
 		qint64 newest = 0;
-		for (const auto& path : traces_->plotted())
+		const auto plotted = traces_->plotted();
+		for (const auto& path : plotted)
 			if (const auto* readings = traces_->readings(path))
 				if (const auto* at = atOrBefore(*readings, right))
 					newest = std::max(newest, at->ns);
@@ -506,7 +508,8 @@ void TraceView::stepCursor(int direction)
 	}
 	const auto start = cursorNs_;
 	qint64 next = 0;
-	for (const auto& path : traces_->plotted()) {
+	const auto plotted = traces_->plotted();
+	for (const auto& path : plotted) {
 		const auto* readings = traces_->readings(path);
 		if (!readings || readings->empty())
 			continue;
@@ -539,7 +542,8 @@ void TraceView::pinReference()
 	referenceShown_ = true;
 	referenceNs_ = cursorNs_;
 	referenceValues_.clear();
-	for (const auto& path : traces_->plotted())
+	const auto plotted = traces_->plotted();
+	for (const auto& path : plotted)
 		if (const auto* readings = traces_->readings(path))
 			if (const auto* at = atOrBefore(*readings, referenceNs_); at && !std::isnan(at->value))
 				referenceValues_.insert(path, at->value);
@@ -605,7 +609,8 @@ QVariantMap TraceView::measureRange() const
 	// Failed reads in the range (a read that gave no number), and the time
 	// the oldest kept reading is from when the pinned range starts before it.
 	int failed = 0;
-	for (const auto& path : traces_ ? traces_->plotted() : QStringList{}) {
+	const auto plotted = traces_ ? traces_->plotted() : QStringList{};
+	for (const auto& path : plotted) {
 		const auto* readings = traces_->readings(path);
 		if (!readings)
 			continue;
@@ -664,7 +669,7 @@ QVariantMap TraceView::statistics(const QString& path) const
 		}
 		std::sort(order.begin(), order.end(), [&](qint64 a, qint64 b) { return held.value(a) > held.value(b); });
 		QVariantList shares;
-		for (const auto key : order)
+		for (const auto key : std::as_const(order))
 			shares << QVariantMap{{QStringLiteral("name"), traces_->stateText(path, double(key))},
 			                      {QStringLiteral("share"), total > 0 ? double(held.value(key)) / double(total) : 0.0}};
 		return {{QStringLiteral("count"), count}, {QStringLiteral("failed"), failed},
@@ -725,10 +730,12 @@ bool TraceView::stepChange(int direction)
 	QStringList lanes;
 	if (!focusedPath_.isEmpty() && traces_->categorical(focusedPath_))
 		lanes << focusedPath_;
-	else
-		for (const auto& path : traces_->plotted())
+	else {
+		const auto plotted = traces_->plotted();
+		for (const auto& path : plotted)
 			if (traces_->categorical(path))
 				lanes << path;
+	}
 	const auto right = rightNs(), left = right - spanNs();
 	const qint64 from = cursorShown_ ? cursorNs_ : direction > 0 ? left : right;
 	std::optional<qint64> found;
@@ -856,7 +863,8 @@ std::pair<qint64, qint64> TraceView::kept() const
 	qint64 oldest = 0, newest = 0;
 	if (!traces_)
 		return {0, 0};
-	for (const auto& path : traces_->plotted()) {
+	const auto plotted = traces_->plotted();
+	for (const auto& path : plotted) {
 		const auto* readings = traces_->readings(path);
 		if (!readings || readings->empty())
 			continue;
@@ -1019,7 +1027,8 @@ QString TraceView::axisTitle() const
 		return {};
 	QString unit;
 	bool any = false;
-	for (const auto& path : traces_->plotted()) {
+	const auto plotted = traces_->plotted();
+	for (const auto& path : plotted) {
 		if (traces_->categorical(path))
 			continue;
 		const auto own = traces_->unit(path);
@@ -1036,7 +1045,8 @@ QStringList TraceView::axisUnits() const
 	QStringList units;
 	if (!traces_)
 		return units;
-	for (const auto& path : traces_->plotted()) {
+	const auto plotted = traces_->plotted();
+	for (const auto& path : plotted) {
 		const auto own = traces_->categorical(path) ? QString{} : traces_->unit(path);
 		if (!own.isEmpty() && !units.contains(own))
 			units << own;
@@ -1351,10 +1361,10 @@ void TraceView::autoValues()
 QString TraceView::boundedNumber() const
 {
 	QStringList numbers;
-	if (traces_)
-		for (const auto& path : traces_->plotted())
-			if (!traces_->categorical(path))
-				numbers << path;
+	const auto plotted = traces_ ? traces_->plotted() : QStringList{};
+	for (const auto& path : plotted)
+		if (!traces_->categorical(path))
+			numbers << path;
 	return numbers.contains(focusedPath_) ? focusedPath_ : numbers.size() == 1 ? numbers.first() : QString{};
 }
 
@@ -1363,7 +1373,8 @@ TraceView::Range TraceView::withBounds(const QString& path, const Range& range, 
 	Range bounds;
 	bool any = false;
 	const double k = traces_->multiplier(path), b = traces_->offset(path);
-	for (const auto& bound : traces_->bounds(path)) {
+	const auto declared = traces_->bounds(path);
+	for (const auto& bound : declared) {
 		const double v = k * bound.value + b;
 		if (!std::isfinite(v) || std::abs(v) > valueLimit)
 			continue;

@@ -277,7 +277,7 @@ bool ColumnArrangement::reset()
 		return false;
 	const auto before = state();
 	QStringList defaults;
-	for (const auto& spec : specs_)
+	for (const auto& spec : std::as_const(specs_))
 		defaults << spec.id;
 	order_ = normalized(defaults);
 	widths_.clear();
@@ -323,10 +323,12 @@ void ColumnArrangement::apply(const QVariantMap& state)
 		    std::isfinite(ems) && ems > 0)
 			widths_.insert(it.key(), std::min(widestEms, ems));
 	}
-	for (const auto& id : state.value(QStringLiteral("shown")).toStringList())
+	const auto shown = state.value(QStringLiteral("shown")).toStringList();
+	for (const auto& id : shown)
 		if (const auto* column = spec(id); column && column->optional)
 			shown_.insert(id);
-	for (const auto& id : state.value(QStringLiteral("hidden")).toStringList())
+	const auto hidden = state.value(QStringLiteral("hidden")).toStringList();
+	for (const auto& id : hidden)
 		if (const auto* column = spec(id); column && column->optional && !shown_.contains(id))
 			hidden_.insert(id);
 }

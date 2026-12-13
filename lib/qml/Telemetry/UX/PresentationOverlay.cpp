@@ -73,13 +73,13 @@ bool PresentationOverlay::replace(const QByteArray& json, QString& error)
 	if (parse.error != QJsonParseError::NoError || !document.isObject())
 		return fail(QStringLiteral("Presentation must be a JSON object"));
 	const auto object = document.object();
+	static const QRegularExpression fingerprintShape(QStringLiteral("\\A0x[0-9a-f]{16}\\z"));
 	if (!allowedKeys(object, {QStringLiteral("format"), QStringLiteral("version"),
 	                          QStringLiteral("fingerprint"), QStringLiteral("entries")}) ||
 	    object.value(QStringLiteral("format")) != QStringLiteral("telemetry-presentation") ||
 	    object.value(QStringLiteral("version")) != 1 ||
 	    !object.value(QStringLiteral("fingerprint")).isString() ||
-	    !QRegularExpression(QStringLiteral("\\A0x[0-9a-f]{16}\\z"))
-	         .match(object.value(QStringLiteral("fingerprint")).toString())
+	    !fingerprintShape.match(object.value(QStringLiteral("fingerprint")).toString())
 	         .hasMatch() ||
 	    !object.value(QStringLiteral("entries")).isArray())
 		return fail(QStringLiteral("Invalid presentation format, version or fingerprint"));
@@ -93,7 +93,7 @@ bool PresentationOverlay::replace(const QByteArray& json, QString& error)
 	                         QStringLiteral("label"),    QStringLiteral("unit"),
 	                         QStringLiteral("help"),     QStringLiteral("minimum"),
 	                         QStringLiteral("maximum"),  QStringLiteral("step")};
-	const QRegularExpression decimal(QStringLiteral("\\A-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?\\z"));
+	static const QRegularExpression decimal(QStringLiteral("\\A-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?\\z"));
 	for (const auto& value : entries) {
 		if (!value.isObject())
 			return fail(QStringLiteral("Presentation entry must be an object"));
@@ -143,9 +143,10 @@ bool PresentationOverlay::replace(const QByteArray& json, QString& error)
 		    !string(QStringLiteral("step"), 128, hints.step, true) || !any)
 			return fail(QStringLiteral("Invalid presentation text or decimal hint"));
 		hints.hasLabel = entry.contains(QStringLiteral("label"));
+		static const QRegularExpression nonZero(QStringLiteral("[1-9]"));
 		if (!hints.step.isEmpty() &&
 		    (hints.step.startsWith(QLatin1Char('-')) ||
-		     !hints.step.contains(QRegularExpression(QStringLiteral("[1-9]")))))
+		     !hints.step.contains(nonZero)))
 			return fail(QStringLiteral("Presentation step must be positive"));
 		const auto selector =
 		    key(category.toInt(), static_cast<quint32>(id.toDouble()), role, path);

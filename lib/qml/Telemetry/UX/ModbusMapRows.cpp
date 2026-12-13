@@ -405,7 +405,8 @@ QString line(const QVector<Row>& rows)
 			first = std::min<std::uint32_t>(first, row.address);
 			last = std::max<std::uint32_t>(last, row.address + span - 1);
 			count += span;
-			for (const auto& code : functionCodes(row).split(QLatin1Char('/')))
+			const auto parts = functionCodes(row).split(QLatin1Char('/'));
+			for (const auto& code : parts)
 				if (!codes.contains(code))
 					codes << code;
 		}

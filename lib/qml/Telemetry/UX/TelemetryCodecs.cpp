@@ -212,7 +212,8 @@ void connectTelemetryDevice(OpenFiles& files, integration::qt::ConnectionSession
 				return storage->descriptor;
 		}
 		// One downloaded from a device: <root>/<device>/telemetry/descriptor.bin.
-		for (const auto& root : devicesRoots ? devicesRoots() : QStringList{}) {
+		const auto roots = devicesRoots ? devicesRoots() : QStringList{};
+		for (const auto& root : roots) {
 			if (root.isEmpty())
 				continue;
 			// The most recently used device first.

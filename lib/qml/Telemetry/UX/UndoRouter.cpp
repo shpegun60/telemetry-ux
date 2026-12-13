@@ -135,7 +135,8 @@ void UndoRouter::scopeRecorded(const QQuickWindow* window, UndoHistory* history)
 {
 	if (!window || !history)
 		return;
-	for (auto* router : routers())
+	const auto all = routers();
+	for (auto* router : all)
 		if (router->window_ == window)
 			router->activate(history);
 }
@@ -210,8 +211,9 @@ bool UndoRouter::take(UndoHistory* history, bool undo)
 		return false;
 	}
 	QString words;
+	// Heard only while undo() or redo() below runs: both are of this call.
 	const auto heard = connect(history, &UndoHistory::done, this,
-	                           [&words, history](int, const QString& text, bool undone, const QString& note,
+	                           [&words, history](int, const QString& text, bool undone, const QString& note, // clazy:exclude=lambda-in-connect
 	                                             const QString& outcome) {
 		                           words = history->sentence(text, undone, note, outcome);
 	                           });

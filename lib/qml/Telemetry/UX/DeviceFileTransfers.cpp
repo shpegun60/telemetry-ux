@@ -316,7 +316,8 @@ QString DeviceFileTransfers::localPathFor(const QString& folder, const QString& 
 	auto normalized = devicePath;
 	normalized.replace(QLatin1Char('\\'), QLatin1Char('/'));
 	QStringList safe;
-	for (auto segment : normalized.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+	const auto parts = normalized.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+	for (auto segment : parts) {
 		if (segment == QStringLiteral(".") || segment == QStringLiteral(".."))
 			continue;
 		for (auto& character : segment)
@@ -445,7 +446,8 @@ QString DeviceFileTransfers::deviceFolder(const QString& root, const QString& fa
 	// nothing in it is in use; otherwise it is used as it is.
 	const QDir folder(root);
 	const auto wanted = QFileInfo(target).fileName();
-	for (const auto& entry : folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+	const auto entries = folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+	for (const auto& entry : entries) {
 		if (entry == wanted)
 			break;
 		if (entry.compare(id, Qt::CaseInsensitive) != 0 && !entry.endsWith(suffix, Qt::CaseInsensitive))
@@ -474,7 +476,8 @@ QString DeviceFileTransfers::deviceFolderFound(const QString& root, const QStrin
 	const auto id = session_->deviceId();
 	const auto suffix = QStringLiteral(" [%1]").arg(id);
 	const QDir folder(root);
-	for (const auto& entry : folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+	const auto entries = folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+	for (const auto& entry : entries)
 		if (entry.compare(id, Qt::CaseInsensitive) == 0 || entry.endsWith(suffix, Qt::CaseInsensitive))
 			return folder.filePath(entry);
 	return {};
@@ -502,7 +505,8 @@ QVariantMap DeviceFileTransfers::keepOtherDescriptor(const QString& deviceFolder
 	                   {QStringLiteral("kept"), false}};
 	// Kept already, on an earlier connect: a version of this fingerprint.
 	const QDir versions(QFileInfo(versionFolder).absolutePath());
-	for (const auto& entry : versions.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+	const auto entries = versions.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+	for (const auto& entry : entries) {
 		const auto earlier = localPathFor(versions.filePath(entry), devicePath);
 		QFile kept(earlier);
 		if (!earlier.isEmpty() && kept.open(QIODevice::ReadOnly) &&

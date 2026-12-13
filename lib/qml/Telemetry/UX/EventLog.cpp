@@ -26,7 +26,8 @@ QString timeText(const QDateTime& time)
 QStringList itemsOf(const QVariant& value)
 {
 	QStringList items;
-	for (const auto& item : value.toList())
+	const auto entries = value.toList();
+	for (const auto& item : entries)
 		if (const auto text = item.toString(); !text.isEmpty())
 			items << text;
 	return items;
@@ -519,7 +520,7 @@ void ProblemsModel::resolveScope(const QString& scope)
 		if (problem.scope == scope)
 			keys << problem.key;
 	bool any = false;
-	for (const auto& key : keys) {
+	for (const auto& key : std::as_const(keys)) {
 		const int row = rowOf(key);
 		// Gone, or raised again meanwhile in another scope: not this one's.
 		if (row < 0 || problems_[static_cast<std::size_t>(row)].scope != scope)

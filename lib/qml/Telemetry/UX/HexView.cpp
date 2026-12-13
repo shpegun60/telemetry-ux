@@ -479,15 +479,16 @@ qint64 HexView::evaluate(const QString& expression, QString* error) const
 			return fail(tr("Write end-16 or end+0x10 after end."));
 		text = text.mid(1);
 	}
+	static const QRegularExpression decimal(QStringLiteral("^[0-9]+$")), hexadecimal(QStringLiteral("^[0-9a-f]+$"));
 	bool ok = false;
 	qint64 value = 0;
 	if (text.startsWith(QStringLiteral("0x")))
 		value = text.mid(2).toLongLong(&ok, 16);
 	else if (text.endsWith(QLatin1Char('h')))
 		value = text.chopped(1).toLongLong(&ok, 16);
-	else if (text.contains(QRegularExpression(QStringLiteral("^[0-9]+$"))))
+	else if (text.contains(decimal))
 		value = text.toLongLong(&ok, 10);
-	else if (text.contains(QRegularExpression(QStringLiteral("^[0-9a-f]+$"))))
+	else if (text.contains(hexadecimal))
 		value = text.toLongLong(&ok, 16);
 	if (!ok || value < 0)
 		return fail(tr("Not an offset: %1").arg(expression.trimmed()));
@@ -548,10 +549,12 @@ QByteArray HexView::pattern(const QString& query, const QString& kind, int width
 		return query.toUtf8();
 	if (kind == QStringLiteral("hex")) {
 		auto digits = query;
-		digits.remove(QRegularExpression(QStringLiteral("0[xX]")));
-		digits.remove(QRegularExpression(QStringLiteral("[\\s,;:-]")));
+		static const QRegularExpression prefix(QStringLiteral("0[xX]")), separators(QStringLiteral("[\\s,;:-]")),
+		    pairs(QStringLiteral("^[0-9A-Fa-f]+$"));
+		digits.remove(prefix);
+		digits.remove(separators);
 		if (digits.isEmpty() || digits.size() % 2 != 0 ||
-		    !digits.contains(QRegularExpression(QStringLiteral("^[0-9A-Fa-f]+$"))))
+		    !digits.contains(pairs))
 			return fail(tr("Hex is pairs of digits 0-9, A-F, such as DE AD BE EF."));
 		return QByteArray::fromHex(digits.toLatin1());
 	}
@@ -944,12 +947,10 @@ QString HexView::status() const
 	QString text = tr("0x%1 (%2)").arg(hex(cursor_, hexDigits())).arg(cursor_);
 	if (const auto length = selectionLength(); length > 0)
 		text += tr(" · %n bytes, 0x%1–0x%2", nullptr, static_cast<int>(std::min<qint64>(length, INT_MAX)))
-		            .arg(hex(selectionStart(), hexDigits()))
-		            .arg(hex(selectionStart() + length - 1, hexDigits()));
+		            .arg(hex(selectionStart(), hexDigits()), hex(selectionStart() + length - 1, hexDigits()));
 	if (const auto* region = regionAt(cursor_))
 		text += tr(" · In: %1 · %n bytes at 0x%2", nullptr, static_cast<int>(region->length))
-		            .arg(region->path.isEmpty() ? region->name : region->path)
-		            .arg(hex(region->offset, hexDigits()));
+		            .arg(region->path.isEmpty() ? region->name : region->path, hex(region->offset, hexDigits()));
 	if (content_ && content_->isEdited(cursor_))
 		text += tr(" · Edited, not saved");
 	// The device's byte where this copy's differs: what Restore would put back.
@@ -975,8 +976,7 @@ QString HexView::accessibleText() const
 	                : tr("Offset %1 hex, %2. Byte %3 hex, %4.").arg(hex(cursor_, 1)).arg(cursor_).arg(hex(byte, 2)).arg(byte);
 	if (const auto length = selectionLength(); length > 0)
 		text += QLatin1Char(' ') + tr("%n bytes selected, %1 to %2.", nullptr, static_cast<int>(std::min<qint64>(length, INT_MAX)))
-		            .arg(hex(selectionStart(), 1))
-		            .arg(hex(selectionStart() + length - 1, 1));
+		            .arg(hex(selectionStart(), 1), hex(selectionStart() + length - 1, 1));
 	if (const auto* region = regionAt(cursor_))
 		text += QLatin1Char(' ') + tr("In %1.").arg(region->path.isEmpty() ? region->name : region->path);
 	return text;
@@ -1046,7 +1046,7 @@ QVariantList HexView::inspector() const
 		}
 		rows << row(QStringLiteral("UTF-8"),
 		            character.isEmpty() ? QStringLiteral("—")
-		                                : QStringLiteral("%1  (U+%2)").arg(character).arg(hex(character.toUcs4().value(0), 4)));
+		                                : QStringLiteral("%1  (U+%2)").arg(character, hex(character.toUcs4().value(0), 4)));
 	}
 	if (remaining >= 4) {
 		const auto seconds = static_cast<qint64>(static_cast<quint32>(unsignedAt(4)));

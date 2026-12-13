@@ -188,8 +188,15 @@ struct Compared {
 	QDateTime copyTime;
 	quint64 records = 0;
 };
-QMutex comparedLock;
-QHash<QString, Compared> compared;
+struct ComparedRows {
+	QMutex lock;
+	QHash<QString, Compared> rows;
+};
+ComparedRows& comparedRows()
+{
+	static ComparedRows kept;
+	return kept;
+}
 // A tree's rows; more are forgotten at once and made again as asked.
 constexpr qsizetype maxCompared = 8192;
 } // namespace
@@ -210,9 +217,10 @@ DeviceBytes::Comparison DeviceBytes::compare(const QString& localFile, const QSt
 	const auto time = info.lastModified();
 	const auto records = recordsChanged.load();
 	{
-		const QMutexLocker lock(&comparedLock);
-		const auto known = compared.constFind(key);
-		if (known != compared.constEnd() && known->copySize == size && known->copyTime == time &&
+		auto& compared = comparedRows();
+		const QMutexLocker lock(&compared.lock);
+		const auto known = compared.rows.constFind(key);
+		if (known != compared.rows.constEnd() && known->copySize == size && known->copyTime == time &&
 		    known->records == records && known->devicePath == devicePath)
 			return known->result;
 	}
@@ -234,10 +242,11 @@ DeviceBytes::Comparison DeviceBytes::compare(const QString& localFile, const QSt
 			result.readAt = device->at;
 		}
 	}
-	const QMutexLocker lock(&comparedLock);
-	if (compared.size() >= maxCompared)
-		compared.clear();
-	compared.insert(key, {result, devicePath, size, time, records});
+	auto& compared = comparedRows();
+	const QMutexLocker lock(&compared.lock);
+	if (compared.rows.size() >= maxCompared)
+		compared.rows.clear();
+	compared.rows.insert(key, {result, devicePath, size, time, records});
 	return result;
 }
 
@@ -289,7 +298,8 @@ std::optional<FileContent::Reference> DeviceBytes::reference(const QString& loca
 	                            : (today ? tr("the device's bytes as read today at %1").arg(time)
 	                                     : tr("the device's bytes as read on %1 at %2").arg(date, time));
 	// The date and time stay on one line wherever the sentence wraps.
-	const auto from = when.indexOf(QRegularExpression(QStringLiteral("\\d")));
+	static const QRegularExpression digit(QStringLiteral("\\d"));
+	const auto from = when.indexOf(digit);
 	if (from >= 0) {
 		auto tail = when.mid(from);
 		tail.replace(QLatin1Char(' '), QChar(0x00a0));

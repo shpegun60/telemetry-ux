@@ -655,7 +655,7 @@ void FileContent::setDevicePath(const QString& path)
 	if (previousLive)
 		previousLive->deleteLater();
 	// The device's name may say CSV where the local copy's does not.
-	if (textual_ && !tabular_ && devicePath_.toLower().endsWith(QStringLiteral(".csv")))
+	if (textual_ && !tabular_ && devicePath_.endsWith(QStringLiteral(".csv"), Qt::CaseInsensitive))
 		tabular_ = table_.setText(text_);
 	// A path the host does not let be edited ends editing; edits stay.
 	if (editing_ && !readOnlyReason().isEmpty()) {

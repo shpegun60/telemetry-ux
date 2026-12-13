@@ -263,7 +263,7 @@ public:
 Q_SIGNALS:
 	void summaryChanged();
 	// One row ended; state is Saved, Written, Cancelled or Failed.
-	void finished(int row, State state, const QString& result);
+	void finished(int row, telemetry::ux::DeviceFileTransfers::State state, const QString& result);
 
 private:
 	bool keepDeviceBytes_ = false;

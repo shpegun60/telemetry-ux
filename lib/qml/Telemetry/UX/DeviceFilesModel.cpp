@@ -373,7 +373,7 @@ bool DeviceFilesModel::build()
 	// Reserve enough identities even if no folder can be shared. Exhaustion is
 	// terminal for this model; wrapping would make an old index alias new data.
 	quintptr remaining = nextToken_ == 0 ? 0 : std::numeric_limits<quintptr>::max() - nextToken_ + 1;
-	for (const auto& path : paths_) {
+	for (const auto& path : std::as_const(paths_)) {
 		const auto required = static_cast<quintptr>(path.count(QLatin1Char('/'))) + 1;
 		if (required > remaining) {
 			finish(tr("the file tree's index identities are exhausted"));
@@ -564,7 +564,7 @@ void DeviceFilesModel::select(const QModelIndex& index, bool selected)
 	} else {
 		QSet<const Node*> targets;
 		targetsOf(at, targets);
-		for (const auto* file : targets)
+		for (const auto* file : std::as_const(targets))
 			setSelected(const_cast<Node*>(file), selected, touched);
 	}
 	publishSelection(touched);
@@ -742,7 +742,7 @@ QVariantList DeviceFilesModel::filesUnder(const QModelIndex& index) const
 	collect(from, found);
 	// Only what can be read: a write-only file is listed, never downloaded.
 	QVariantList readable;
-	for (const auto& entry : found)
+	for (const auto& entry : std::as_const(found))
 		if (entry.toMap().value(QStringLiteral("readable")).toBool() ||
 		    !entry.toMap().value(QStringLiteral("sizeKnown")).toBool())
 			readable.push_back(entry);
