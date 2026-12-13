@@ -1647,7 +1647,15 @@ int main(int argc, char** argv)
 		CHECK(file.open(QIODevice::ReadOnly));
 		deviceView = file.readAll();
 	}
-	auto readAt = QDateTime::currentDateTime().addSecs(-60);
+	// A time a minute before or after now, kept on today's date: across
+	// midnight the viewer writes the date too, which these words do not
+	// expect (a run at 00:00:08 failed so).
+	const auto todayShifted = [](int seconds) {
+		const auto now = QDateTime::currentDateTime();
+		const auto shifted = now.addSecs(seconds);
+		return shifted.date() == now.date() ? shifted : now;
+	};
+	auto readAt = todayShifted(-60);
 	bool written = false;
 	std::optional<QByteArray> deviceSide = deviceView;
 	const telemetry::ux::FileContent::ReferenceLookup layer =
@@ -1705,7 +1713,7 @@ int main(int argc, char** argv)
 		deviceSide = file.readAll();
 	}
 	written = true;
-	readAt = QDateTime::currentDateTime().addSecs(60);
+	readAt = todayShifted(60);
 	viewerContent.refreshReference();
 	CHECK(stateKind() == QStringLiteral("written") &&
 	      stateText() == QStringLiteral("Written %1 · read back the same").arg(shortTime(readAt)));
@@ -1714,7 +1722,7 @@ int main(int argc, char** argv)
 	CHECK(stateKind() == QStringLiteral("writtenDiffers") &&
 	      stateText() == QStringLiteral("Written %1 · 1 byte reads back different").arg(shortTime(readAt)));
 	// Saved again after that write: the saved copy's difference.
-	readAt = QDateTime::currentDateTime().addSecs(-60);
+	readAt = todayShifted(-60);
 	viewerContent.refreshReference();
 	CHECK(stateKind() == QStringLiteral("saved"));
 	written = false;
@@ -1774,7 +1782,7 @@ int main(int argc, char** argv)
 	};
 	deviceSide = earlier;
 	written = false;
-	readAt = QDateTime::currentDateTime().addSecs(-60);
+	readAt = todayShifted(-60);
 	viewerContent.setCodecs(&descriptorCodecs, &connectedContext);
 	viewerContent.setDevicePath(QStringLiteral("/telemetry/descriptor.bin"));
 	viewerContent.setLocalFile(descriptorCopy);
@@ -1821,7 +1829,7 @@ int main(int argc, char** argv)
 		QFile file(eventsCopy);
 		CHECK(file.open(QIODevice::WriteOnly) && file.write(eventsSaved) == eventsSaved.size());
 	}
-	const auto eventsRead = QDateTime::currentDateTime().addSecs(-30);
+	const auto eventsRead = todayShifted(-30);
 	CHECK(telemetry::ux::DeviceBytes::keepBytes(deviceFolder, eventsCopy, QStringLiteral("/logs/events.csv"),
 	                                            eventsDevice, eventsRead)
 	          .isEmpty());
