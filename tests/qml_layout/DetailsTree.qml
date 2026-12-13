@@ -140,6 +140,7 @@ Window {
     function resizeTo(w) { win.width = w }
     function expandAllAsTheClientDoes() { const v = view(); v.expand(0); v.forceLayout(); v.expandRecursively(); v.forceLayout() }
     function rowCount() { return view().rows }
+    function currentRow() { return view().currentIndexRow() }
     function row(r) {
         const v = view()
         const it = v.itemAtCell(Qt.point(0, r))

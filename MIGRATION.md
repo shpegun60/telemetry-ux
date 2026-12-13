@@ -3240,3 +3240,41 @@ slice takes what three trees drew each in their own copy:
   parent - and the rows below it at that level; the Device tree and Details use
   it, the Watchlist its model's `branchSpan()` as before. A branch with no row
   below it has no brighter guide in Details either now, as in the Device tree.
+
+## One key map for the trees (NT-1, slice 2, December 2026)
+
+The second slice of the client's ROADMAP NT-1: the keys the Device tree gives
+its rows now work in Details, the Watchlist's Tree and the Viewer's trees too.
+`TreeKeys.js` (`handle(event, tree)`) holds the map; a panel gives it an adapter -
+its rows, its current row and what to do with them, `ofTreeView()` for a plain
+TreeView - and keeps only its own keys (Space, editing, picking, finding).
+
+| Key | What it does |
+| --- | --- |
+| Home, End | the first and the last row |
+| Right | opens a folded branch; on an open one, goes to its first row |
+| Left | folds an open branch; otherwise goes to the parent |
+| `*`, `-` | opens or folds everything under the row |
+| Enter | folds or opens a branch; on any other row, the panel's own action |
+| Ctrl+C | the panel's own copy, or the row's path |
+| Alt+Shift+C | the row's path |
+| Menu, Shift+F10 | the row's menu |
+| Alt+Enter | the row's properties, where the panel has them |
+
+What is new where:
+
+- Details: Home and End go to the first and the last row, and Ctrl+C copies the
+  row's path.
+- The Viewer's `values.bin`, `descriptor.bin` and JSON trees: Right on an open
+  branch goes into it, Left on a folded one goes to its parent, `*`, `-`, Home,
+  End and Enter work. Ctrl+C still copies the value or the subtree. `*` opens
+  branches whose rows are not made yet, and stops opening at 2,000 rows, as in
+  Details.
+- The Watchlist's Tree: `*` and `-`, through the new
+  `WatchRows::setExpandedUnder(row, expanded)`. Its selection, its Home and End
+  and its copy stay its own.
+- The Viewer's Find, Go to and Replace fields take the focus only while their bar
+  is still open. A bar closed at once left the keyboard in its hidden field.
+- The Device tree's keys do not change.
+- Device files keeps its own keys: its rows are picked many at a time, and Enter
+  opens a file.

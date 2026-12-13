@@ -12,6 +12,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQml.Models
+import "TreeKeys.js" as TreeKeys
 
 FocusScope {
     id: view
@@ -244,32 +245,28 @@ FocusScope {
             Keys.onPressed: function(event) {
                 const control = event.modifiers & Qt.ControlModifier
                 const shift = event.modifiers & Qt.ShiftModifier
-                const alt = event.modifiers & Qt.AltModifier
-                if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && shift)) {
-                    const item = tree.itemAtCell(Qt.point(0, tree.currentRow))
-                    view.openMenu(view.current(), item ? item : tree, 16, item ? item.height : 16)
-                } else if (control && shift && event.key === Qt.Key_C) {
+                // The keys every tree shares (TreeKeys.js), as in the Values
+                // view; Ctrl+C copies the value.
+                if (TreeKeys.handle(event, TreeKeys.ofTreeView(tree, {
+                    openMenu: r => {
+                        const item = tree.itemAtCell(Qt.point(0, r))
+                        view.openMenu(view.current(), item ? item : tree, 16, item ? item.height : 16)
+                        return true
+                    },
+                    copy: () => { view.copyValue(); return true },
+                    copyPath: () => { view.copyPath(); return true }
+                }))) {
+                    event.accepted = true
+                    return
+                }
+                if (control && shift && event.key === Qt.Key_C) {
                     Clipboard.setText(view.decoded.jsonOf(view.current()))
-                } else if (alt && shift && event.key === Qt.Key_C) {
-                    view.copyPath()
-                } else if (control && event.key === Qt.Key_C) {
-                    view.copyValue()
                 } else if (control && event.key === Qt.Key_F) {
                     findField.forceActiveFocus()
                 } else {
                     return
                 }
                 event.accepted = true
-            }
-            Keys.onRightPressed: function(event) {
-                event.accepted = tree.currentRow >= 0 && !tree.isExpanded(tree.currentRow)
-                if (event.accepted)
-                    tree.expand(tree.currentRow)
-            }
-            Keys.onLeftPressed: function(event) {
-                event.accepted = tree.currentRow >= 0 && tree.isExpanded(tree.currentRow)
-                if (event.accepted)
-                    tree.collapse(tree.currentRow)
             }
             // The Values tree's row: name, value, type; a range like any row.
             delegate: ValuesRow {

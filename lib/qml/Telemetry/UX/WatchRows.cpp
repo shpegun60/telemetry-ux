@@ -288,6 +288,35 @@ bool WatchRows::setExpanded(int row, bool expanded)
 	return true;
 }
 
+bool WatchRows::setExpandedUnder(int row, bool expanded)
+{
+	if (row < 0 || row >= count())
+		return false;
+	const int top = shape_.rows.at(row);
+	if (shape_.nodes.at(top).children.isEmpty())
+		return false;
+	bool changed = false;
+	QVector<int> pending{top};
+	while (!pending.isEmpty()) {
+		const auto& node = shape_.nodes.at(pending.takeLast());
+		if (node.children.isEmpty())
+			continue;
+		if (expanded)
+			changed = folded_.remove(node.path) || changed;
+		else if (!folded_.contains(node.path)) {
+			folded_.insert(node.path);
+			changed = true;
+		}
+		for (const int child : node.children)
+			pending.append(child);
+	}
+	if (!changed)
+		return true;
+	refresh();
+	Q_EMIT foldedChanged();
+	return true;
+}
+
 void WatchRows::expandAll()
 {
 	if (folded_.isEmpty())

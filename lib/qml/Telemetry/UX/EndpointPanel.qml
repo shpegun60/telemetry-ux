@@ -9,6 +9,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQml.Models
 import "TreeBranch.js" as TreeBranch
+import "TreeKeys.js" as TreeKeys
 
 Pane {
     id: panel
@@ -862,13 +863,9 @@ Pane {
     }
     function treeKey(view, event) {
         const row = view.currentIndexRow()
-        if (row < 0)
-            return false
-        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.AltModifier))
-            return panel.showProperties(view, row)
         // A grid row (DT-1): Left and Right move between its cells; Left
         // from the first goes to the array, as from any element.
-        const gridItem = view.itemAtCell(Qt.point(0, row))
+        const gridItem = row >= 0 ? view.itemAtCell(Qt.point(0, row)) : null
         if (gridItem && gridItem.isGrid === true && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
             const last = gridItem.gridCount - 1
             const at = Math.min(view.gridColumn, last)
@@ -892,48 +889,35 @@ Pane {
                 return true
             }
         }
-        const branch = panel.rowHasChildren(view, row)
-        const open = view.isExpanded(row)
-        const plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))
-        if (event.key === Qt.Key_Right && plain) {
-            if (branch && !open)
-                view.expand(row)
-            else if (branch && open)
-                setCurrentRow(view, row + 1)
+        // The keys every tree shares (TreeKeys.js), as in the Device tree:
+        // Home and End; Right opens, then steps in, Left folds, then steps
+        // out; "*" and "-" open and fold everything under the row; Enter folds
+        // a branch (a value's Enter opens its cell, openCurrent()); Ctrl+C and
+        // Alt+Shift+C copy the row's path; the Menu key or Shift+F10 opens the
+        // row's actions; Alt+Enter its properties.
+        if (TreeKeys.handle(event, {
+            rows: view.rows,
+            current: row,
+            setCurrent: r => setCurrentRow(view, r),
+            hasChildren: r => panel.rowHasChildren(view, r),
+            expanded: r => view.isExpanded(r),
+            expand: r => view.expand(r),
+            collapse: r => view.collapse(r),
+            parent: r => parentRow(view, r),
+            expandUnder: r => expandUnder(view, r),
+            collapseUnder: r => collapseUnder(view, r),
+            openMenu: r => { openMenu(view, r); return true },
+            copyPath: r => {
+                const path = copyablePath(view, r)
+                if (path.length > 0)
+                    Clipboard.setText(path)
+                return path.length > 0
+            },
+            properties: r => panel.showProperties(view, r)
+        }))
             return true
-        }
-        if (event.key === Qt.Key_Left && plain) {
-            if (branch && open)
-                view.collapse(row)
-            else
-                setCurrentRow(view, parentRow(view, row))
+        if (row >= 0 && event.key === Qt.Key_F2 && panel.rowHasChildren(view, row))
             return true
-        }
-        if (event.key === Qt.Key_Asterisk || event.text === "*") {
-            expandUnder(view, row)
-            return true
-        }
-        // "-" closes everything under the row, as in the Device tree.
-        if (event.key === Qt.Key_Minus || event.text === "-") {
-            collapseUnder(view, row)
-            return true
-        }
-        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && plain && branch) {
-            view.toggleExpanded(row)
-            return true
-        }
-        if (event.key === Qt.Key_F2 && branch)
-            return true
-        if ((event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) || event.key === Qt.Key_Menu) {
-            openMenu(view, row)
-            return true
-        }
-        if (event.key === Qt.Key_C && event.modifiers === (Qt.AltModifier | Qt.ShiftModifier)) {
-            const path = copyablePath(view, row)
-            if (path.length > 0)
-                Clipboard.setText(path)
-            return true
-        }
         return false
     }
     // A value row's whole path in the one grammar (adc/Config.Gain[2]), as

@@ -630,6 +630,18 @@ int main(int argc, char** argv)
 			CHECK(list->property("count").toInt() == 7);
 			key(window, Qt::Key_Return);
 			CHECK(list->property("count").toInt() == 9);
+			// "-" and "*" (NT-1, one key map): everything under the row folds
+			// and opens. "device" folded with "-" and opened with Right alone
+			// keeps Config folded - the fold reached below the row.
+			list->setProperty("currentIndex", 0);
+			list->forceActiveFocus();
+			key(window, Qt::Key_Minus);
+			CHECK(list->property("count").toInt() == 5);
+			key(window, Qt::Key_Right);
+			CHECK(list->property("count").toInt() == 7 && !rowShown(list, 2)->property("expanded").toBool());
+			key(window, Qt::Key_Asterisk);
+			CHECK(list->property("count").toInt() == 9 && rowShown(list, 2)->property("expanded").toBool());
+			CHECK(list->property("currentIndex").toInt() == 0);
 
 			// An open editor outlives rows added and removed around it, and
 			// writes to its own value's row.

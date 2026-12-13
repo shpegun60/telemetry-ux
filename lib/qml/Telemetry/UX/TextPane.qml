@@ -68,6 +68,9 @@ FocusScope {
         gotoBar.visible = true
         gotoProblem.text = ""
         Qt.callLater(function() {
+            // Closed again meanwhile: a hidden field would keep the keyboard.
+            if (!gotoBar.visible)
+                return
             gotoField.forceActiveFocus()
             gotoField.selectAll()
         })

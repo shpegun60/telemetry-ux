@@ -22,6 +22,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQml.Models
+import "TreeKeys.js" as TreeKeys
 
 FocusScope {
     id: view
@@ -678,15 +679,26 @@ FocusScope {
                 const control = event.modifiers & Qt.ControlModifier
                 const shift = event.modifiers & Qt.ShiftModifier
                 const alt = event.modifiers & Qt.AltModifier
-                if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && shift)) {
-                    const item = tree.itemAtCell(Qt.point(0, tree.currentRow))
-                    view.openMenu(view.current(), item ? item : tree, 16, item ? item.height : 16)
-                } else if (control && shift && event.key === Qt.Key_C) {
+                // The keys every tree shares (TreeKeys.js), as in the Device
+                // tree: Home and End; Right opens, then steps in, Left folds,
+                // then steps out; "*" and "-" open and fold everything under
+                // the row; Enter folds a branch; Alt+Shift+C copies the path;
+                // the Menu key or Shift+F10 opens the row's menu. Ctrl+C keeps
+                // this view's own copy (the value).
+                if (TreeKeys.handle(event, TreeKeys.ofTreeView(tree, {
+                    openMenu: r => {
+                        const item = tree.itemAtCell(Qt.point(0, r))
+                        view.openMenu(view.current(), item ? item : tree, 16, item ? item.height : 16)
+                        return true
+                    },
+                    copy: () => { view.copyValue(); return true },
+                    copyPath: () => { view.copyPath(); return true }
+                }))) {
+                    event.accepted = true
+                    return
+                }
+                if (control && shift && event.key === Qt.Key_C) {
                     view.copyAs("text", false)
-                } else if (alt && shift && event.key === Qt.Key_C) {
-                    view.copyPath()
-                } else if (control && event.key === Qt.Key_C) {
-                    view.copyValue()
                 } else if (control && event.key === Qt.Key_F) {
                     findField.forceActiveFocus()
                 } else if (!control && !alt && event.key === Qt.Key_H) {
@@ -695,16 +707,6 @@ FocusScope {
                     return
                 }
                 event.accepted = true
-            }
-            Keys.onRightPressed: function(event) {
-                event.accepted = tree.currentRow >= 0 && !tree.isExpanded(tree.currentRow)
-                if (event.accepted)
-                    tree.expand(tree.currentRow)
-            }
-            Keys.onLeftPressed: function(event) {
-                event.accepted = tree.currentRow >= 0 && tree.isExpanded(tree.currentRow)
-                if (event.accepted)
-                    tree.collapse(tree.currentRow)
             }
             delegate: ValuesRow {
                 columnX: view.columnX

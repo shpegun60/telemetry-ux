@@ -25,6 +25,7 @@ import QtQuick.Controls.Basic as Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Templates as T
+import "TreeKeys.js" as TreeKeys
 
 Pane {
     id: panel
@@ -2756,24 +2757,24 @@ Pane {
                 if (event.key === Qt.Key_Delete && !panel.changeLocked) {
                     panel.removeAt(currentIndex)
                     event.accepted = true
-                } else if (panel.treeView && currentItem
-                           && (event.key === Qt.Key_Right || event.key === Qt.Key_Left)) {
-                    // The Device tree's keys: Right opens, then steps in; Left
-                    // folds, then steps out.
-                    if (event.key === Qt.Key_Right) {
-                        if (currentItem.branch && !currentItem.expanded)
-                            panel.rows.setExpanded(currentIndex, true)
-                        else if (currentItem.branch && currentIndex + 1 < count)
-                            panel.moveTo(currentIndex + 1, "select")
-                    } else if (currentItem.branch && currentItem.expanded) {
-                        panel.rows.setExpanded(currentIndex, false)
-                    } else if (panel.rows.parentRow(currentIndex) >= 0) {
-                        panel.moveTo(panel.rows.parentRow(currentIndex), "select")
-                    }
-                    event.accepted = true
-                } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
-                           && currentItem && currentItem.branch) {
-                    panel.rows.setExpanded(currentIndex, !currentItem.expanded)
+                } else if (panel.treeView && currentItem && TreeKeys.handle(event, {
+                               // The keys every tree shares (TreeKeys.js), as in
+                               // the Device tree: Right opens, then steps in, Left
+                               // folds, then steps out; "*" and "-" open and fold
+                               // everything under the row; Enter folds a branch. The
+                               // list's own handler above has Home, End, the Menu
+                               // key and Ctrl+C already, with the selection.
+                               rows: count,
+                               current: currentIndex,
+                               setCurrent: r => panel.moveTo(r, "select"),
+                               hasChildren: () => currentItem.branch,
+                               expanded: () => currentItem.expanded,
+                               expand: r => panel.rows.setExpanded(r, true),
+                               collapse: r => panel.rows.setExpanded(r, false),
+                               parent: r => panel.rows.parentRow(r),
+                               expandUnder: r => panel.rows.setExpandedUnder(r, true),
+                               collapseUnder: r => panel.rows.setExpandedUnder(r, false)
+                           })) {
                     event.accepted = true
                 } else if ((event.key === Qt.Key_F2 || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                            && currentItem && currentItem.writable) {

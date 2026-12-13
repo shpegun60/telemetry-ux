@@ -144,6 +144,9 @@ public:
 	Q_INVOKABLE bool setExpanded(int row, bool expanded);
 	Q_INVOKABLE void expandAll();
 	Q_INVOKABLE void collapseAll();
+	// Opens or folds the branch at row and every branch under it - the
+	// keys "*" and "-" (NT-1); false when row is not a branch.
+	Q_INVOKABLE bool setExpandedUnder(int row, bool expanded);
 	// The row of the node above row, or -1 at the top.
 	Q_INVOKABLE int parentRow(int row) const;
 	// The current branch of the tree for its indent guide (the kinds design,
