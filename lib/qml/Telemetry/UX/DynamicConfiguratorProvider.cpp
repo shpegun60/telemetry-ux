@@ -36,6 +36,7 @@
 #include <QtCore/QSet>
 #include <QtCore/QSortFilterProxyModel>
 #include <QtCore/QThread>
+#include <QtCore/QTimer>
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -549,6 +550,7 @@ struct DynamicConfiguratorProvider::Impl {
 	// them, so no value is read by both. A plotted value this device lacks
 	// draws nothing until a device has it.
 	bool syncingPlot = false;
+	int plotRetries = 0;
 	void syncPlotRows()
 	{
 		if (syncingPlot || !plotWatch.model() || !current() || updating || endpoints.changing())
@@ -572,8 +574,7 @@ struct DynamicConfiguratorProvider::Impl {
 				else
 					drop.insert(own->key(row));
 			}
-		if (!drop.isEmpty())
-			plotWatch.removeMany(drop);
+		bool refused = !drop.isEmpty() && plotWatch.removeMany(drop).isEmpty();
 		QVector<WatchEntry> add;
 		for (const auto& path : std::as_const(wanted)) {
 			if (have.contains(path))
@@ -584,7 +585,19 @@ struct DynamicConfiguratorProvider::Impl {
 					add.push_back(entry);
 		}
 		if (!add.isEmpty())
-			plotWatch.addEntries(add);
+			refused = plotWatch.addEntries(add).value(QStringLiteral("status")).toString() != QLatin1String("ok") ||
+			          refused;
+		// The reader was in the middle of a change: again in a moment, a few
+		// times, rather than leave a plotted value unread until the next change.
+		if (refused && plotRetries < 20 && q) {
+			++plotRetries;
+			// The provider as the timer's context: gone, nothing runs.
+			QTimer::singleShot(50, q.data(), [owner = q.data()] {
+				owner->d->syncPlotRows();
+			});
+		} else if (!refused) {
+			plotRetries = 0;
+		}
 		// Read with the Watchlist: while it polls, so do the Plot's own rows.
 		if (watch.active() && plotWatch.count() > 0 && !plotWatch.active())
 			plotWatch.begin(true);
