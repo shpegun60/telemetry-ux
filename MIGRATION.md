@@ -3049,3 +3049,35 @@ endpoint's category and the run's part (`wire/ModbusMapWire.hpp`).
   "Endpoint ID", followed by a new "Part" column ("Field value", "Service
   call number", ...). A host that reads the columns by title reads the new
   names.
+
+## Columns the user arranges (CO-1a, December 2026)
+
+The client's design, `doc/COLUMNS_IN_EVERY_VIEW.md`. This step: the model, the
+header's gestures and the Watchlist (List and Tree); the Device tree, Details,
+the Batch and the tables follow.
+
+- `ColumnArrangement` (C++, `QML_ELEMENT`, `ColumnArrangement.hpp`): a panel's
+  columns (`columns`: id, title, kind, anchor, optional) and what the user
+  changed - `order`, `widthEms(id)` (-1 automatic), `visibility(id)` /
+  `shownWhen(id, automatic)`; `move()`, `moveBy()`, `setWidthEms()` (quarter
+  ems), `fit()`, `setShown()`, `reset()`; `state()` / `restore()`. A column
+  nobody touched stays automatic. It is an `UndoTarget`; `reset()` records
+  "Reset Columns" (kind `columns`) into the store's history.
+- `ColumnStore` (singleton, C++ and QML share one): every arrangement by key -
+  `watchlist.list`, `watchlist.tree` so far. A host sets `layouts` at start
+  and saves it when `layoutsChanged`; with `history` set, Reset Columns is a
+  step of it. Without a host nothing is kept past the process.
+- `ColumnHeader.qml`: the gestures over a panel's own titles - drag a gap to
+  size the column on its left, double-click it to fit, drag a title to move
+  its column (Esc cancels), right-click for the menu (optional columns, the
+  panel's own items, Fit, Move Left/Right, Reset Columns); one Tab stop, with
+  Left/Right, Ctrl+Shift+Left/Right, Alt(+Shift)+Left/Right, Shift+F10 and
+  Esc. The panel gives `cells` ([{id, x, width, title, movable, resizable}]).
+- `WatchlistPanel`: `watchColumnLayout` (a `ColumnArrangement`) and
+  `watchColumnHeader`; the columns after Name are laid out in the user's
+  order (`groupColumns`, `xOf(id)`); a width the user gave applies, never
+  under a column's least (numbers never elide) and never past 60 % of the
+  list; a width given to Name is its cap. rw and Status may be shown or hidden
+  from the header's menu; Min, Max, Mean, Age, Range and Default stay the
+  rows' columns (`WatchRows.columns`), offered in the same menu. The header row
+  is a new Tab stop between the bar and the rows.

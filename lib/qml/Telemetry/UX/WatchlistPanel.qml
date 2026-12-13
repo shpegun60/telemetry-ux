@@ -946,11 +946,17 @@ Pane {
     property bool accessSeen: false
     property real nameSeen: 0
     property int deepestSeen: 0
-    // The widest Min, Max or Mean text shown (S4-H), growing only.
+    // The widest Min, Max or Mean text shown (S4-H), growing only. The cells
+    // report while they are made - when the extra columns appear - so the
+    // width changes once, after: extrasFull is still settling then, and a
+    // change inside it would feed back into it (a binding loop).
     property real statSeen: 0
+    property real statPending: 0
     function noteStat(width) {
-        if (width > statSeen)
-            statSeen = width
+        if (width > statSeen && width > statPending) {
+            statPending = width
+            applyMeasured.restart()
+        }
     }
     property real valuePending: 0
     property real typePending: 0
@@ -1007,7 +1013,7 @@ Pane {
     // not report it a second time by itself.
     property int measureEpoch: 0
     function forgetMeasured() {
-        valuePending = typePending = statusPending = namePending = typeShortPending = 0
+        valuePending = typePending = statusPending = namePending = typeShortPending = statPending = 0
         deepestPending = 0
         accessPending = false
         valueSeen = typeSeen = statusSeen = numberSeen = nameSeen = typeShortSeen = statSeen = unitSeen = 0
@@ -1028,6 +1034,7 @@ Pane {
             panel.accessSeen = panel.accessSeen || panel.accessPending
             panel.nameSeen = Math.max(panel.nameSeen, panel.namePending)
             panel.deepestSeen = Math.max(panel.deepestSeen, panel.deepestPending)
+            panel.statSeen = Math.max(panel.statSeen, panel.statPending)
         }
     }
     onCountChanged: if (count === 0) forgetMeasured()
@@ -1042,7 +1049,12 @@ Pane {
     // it never sits on the digits.
     readonly property real pencilRoom: 0
     property real numberSeen: 0
+    // CO-1: the least Value may be - its numbers never elide - and the width
+    // the user gave it, never less.
+    readonly property real valueLeast: count === 0 ? 0
+        : Math.max(Math.round(Type.bodyPixels * 4.2), Math.ceil(numberSeen) + pencilRoom) + unitSlot + markSlot
     readonly property real valueColumn: count === 0 ? 0
+        : userWidth("value") > 0 ? Math.max(valueLeast, userWidth("value"))
         : Math.max(Math.round(Type.bodyPixels * 4.2),
                    Math.min(Math.ceil(numberSeen) + pencilRoom, listWidth * 0.55),
                    Math.min(Math.ceil(valueSeen) + pencilRoom, Type.bodyPixels * 16.5, listWidth * 0.4)) + unitSlot + markSlot
@@ -1055,14 +1067,76 @@ Pane {
     // The type scopes give way third (the review's 14.2, after rw and
     // Status, before any name elides): the whole column shows "…::Config"
     // while the deepest name would keep less than 7.2 body heights.
-    readonly property bool typeScopesCut: typeNarrowColumn < typeWideColumn
+    readonly property bool typeScopesCut: userWidth("type") <= 0 && typeNarrowColumn < typeWideColumn
         && deepestRoom(accessColumn, statusColumn, typeWideColumn) < Type.bodyPixels * 7.2
-    readonly property real typeColumn: typeScopesCut ? typeNarrowColumn : typeWideColumn
+    readonly property real typeColumn: typeSeen <= 0 ? 0
+        : userWidth("type") > 0 ? Math.max(typeLeast, userWidth("type"))
+        : typeScopesCut ? typeNarrowColumn : typeWideColumn
     readonly property real typeLeast: Math.round(Type.bodyPixels * 1.5)
     readonly property real accessFull: accessSeen ? Math.round(Type.bodyPixels * 1.05) : 0
     TextMetrics { id: statusTitleMetrics; font.family: panel.font.family; font.pointSize: Type.caption; text: qsTr("Status") }
     readonly property real statusFull: statusSeen > 0 ? Math.ceil(Math.max(statusSeen, statusTitleMetrics.advanceWidth)) : 0
     readonly property real glyphWidth: Math.round(Type.bodyPixels * 1.05)
+    // ---- CO-1: columns the user arranges (the client's doc/COLUMNS_IN_EVERY_VIEW.md) ----
+    // The List and the Tree each keep their own, in the host's workspace.
+    ColumnArrangement {
+        id: columnLayout
+        objectName: "watchColumnLayout"
+        key: panel.treeView ? "watchlist.tree" : "watchlist.list"
+        columns: [
+            {id: "name", title: qsTr("Name"), kind: "name", anchor: "start"},
+            {id: "value", title: qsTr("Value"), kind: "number"},
+            {id: "saved", title: qsTr("Saved"), kind: "number"},
+            {id: "minimum", title: qsTr("Min"), kind: "number"},
+            {id: "maximum", title: qsTr("Max"), kind: "number"},
+            {id: "mean", title: qsTr("Mean"), kind: "number"},
+            {id: "age", title: qsTr("Age"), kind: "number"},
+            {id: "range", title: qsTr("Range"), kind: "text"},
+            {id: "default", title: qsTr("Default"), kind: "text"},
+            {id: "type", title: qsTr("Type"), kind: "text"},
+            {id: "access", title: qsTr("rw"), kind: "glyph", optional: true},
+            {id: "status", title: qsTr("Status"), kind: "text", optional: true},
+            {id: "remove", title: "", kind: "action", anchor: "end"}
+        ]
+    }
+    // The widths the user gave, in pixels at this zoom; a column never takes
+    // more than 60 % of the list, so a dock made narrower keeps its names.
+    readonly property var userWidths: {
+        void columnLayout.revision
+        const out = {}
+        const order = columnLayout.order
+        for (let i = 0; i < order.length; ++i) {
+            const ems = columnLayout.widthEms(order[i])
+            if (ems > 0)
+                out[order[i]] = order[i] === "name" ? ems * Type.bodyPixels : Math.min(ems * Type.bodyPixels, listWidth * 0.6)
+        }
+        return out
+    }
+    function userWidth(id) { return userWidths[id] || 0 }
+    readonly property var userVisibility: {
+        void columnLayout.revision
+        return {access: columnLayout.visibility("access"), status: columnLayout.visibility("status")}
+    }
+    function shownBy(id, automatic) {
+        const chosen = userVisibility[id]
+        return chosen === "shown" ? true : chosen === "hidden" ? false : automatic
+    }
+    // The header's columns as laid out now, left to right.
+    readonly property var columnCells: {
+        const titles = {value: qsTr("Value"), saved: qsTr("Saved"), minimum: qsTr("Min"), maximum: qsTr("Max"),
+                        mean: qsTr("Mean"), age: qsTr("Age"), range: qsTr("Range"), "default": qsTr("Default"),
+                        type: qsTr("Type"), access: qsTr("rw"), status: qsTr("Status")}
+        const out = [{id: "name", x: nameXAt(0), width: Math.max(0, groupX - columnGap - nameXAt(0)), title: qsTr("Name"),
+                      movable: false, resizable: true}]
+        let x = groupX
+        for (let i = 0; i < groupColumns.length; ++i) {
+            const column = groupColumns[i]
+            out.push({id: column.id, x: x, width: column.width, title: titles[column.id] || column.id,
+                      movable: true, resizable: column.id !== "access"})
+            x += column.width + columnGap
+        }
+        return out
+    }
     // Where a row's name starts: in the tree after its chevron and its kind
     // glyph (42 + 16 × depth at 100 %), in the list on L.
     function nameXAt(depth) {
@@ -1170,8 +1244,14 @@ Pane {
     TextMetrics { id: ageMetrics; font.family: panel.font.family; font.pointSize: panel.font.pointSize; text: "59.9 min" }
     readonly property real statColumn: Math.ceil(Math.max(Type.bodyPixels * 3, extraTitleMetrics.advanceWidth, statSeen))
     readonly property real ageColumn: Math.ceil(Math.max(Type.bodyPixels * 3, ageMetrics.advanceWidth))
+    // An extra column's width: the user's, never under its widest number,
+    // else the automatic one. The widest number is read only for a user's
+    // width, so the automatic one follows statColumn alone, as before CO-1.
     function extraWidth(name) {
-        return name === "age" ? ageColumn : statColumn
+        const user = userWidth(name)
+        if (user <= 0)
+            return name === "age" ? ageColumn : statColumn
+        return Math.max(name === "age" ? ageColumn : Math.max(Math.ceil(statSeen), Type.bodyPixels * 2), user)
     }
     readonly property real extrasFull: {
         let room = 0
@@ -1185,15 +1265,9 @@ Pane {
     readonly property bool extrasHidden: extrasFull > 0 && extrasWidth === 0
     // An optional column's x after Value's end and its gap; -1 when not shown.
     function extraOffset(name) {
-        if (extrasWidth <= 0)
+        if (extrasWidth <= 0 || columnsShown.indexOf(name) < 0)
             return -1
-        let at = 0
-        for (let i = 0; i < columnsShown.length; ++i) {
-            if (columnsShown[i] === name)
-                return at
-            at += extraWidth(columnsShown[i]) + columnGap
-        }
-        return -1
+        return xOf(name) - extrasX
     }
     // ---- S4-H: a value's limits ----
     readonly property bool limitsAvailable: provider && typeof provider.setWatchLimits === "function"
@@ -1352,23 +1426,62 @@ Pane {
         running: panel.visible && panel.extrasWidth > 0 && panel.plotTraces !== null
         onTriggered: ++panel.extrasTick
     }
-    readonly property real accessColumn: accessFull > 0 && deepestRoom(accessFull, statusFull, typeWideColumn) >= Type.bodyPixels * 7.2
-                                         ? accessFull : 0
-    readonly property bool statusGlyph: statusFull > 0 && deepestRoom(accessColumn, statusFull, typeWideColumn) < Type.bodyPixels * 7.2
-    readonly property real statusColumn: statusFull <= 0 ? 0 : statusGlyph ? glyphWidth : statusFull
+    // rw shows while the deepest name keeps 7.2 body heights - or always, or
+    // never, as the user chose in the header's menu (CO-1).
+    readonly property bool accessByRoom: accessFull > 0 && deepestRoom(accessFull, statusFull, typeWideColumn) >= Type.bodyPixels * 7.2
+    readonly property real accessColumn: accessFull > 0 && shownBy("access", accessByRoom) ? accessFull : 0
+    readonly property bool statusGlyph: statusFull > 0 && (userWidth("status") > 0 ? userWidth("status") < statusFull
+                                                           : deepestRoom(accessColumn, statusFull, typeWideColumn) < Type.bodyPixels * 7.2)
+    readonly property real statusColumn: statusFull <= 0 || !shownBy("status", true) ? 0
+        : userWidth("status") > 0 ? Math.max(glyphWidth, userWidth("status"))
+        : statusGlyph ? glyphWidth : statusFull
     // The Name column's cap: the widest name and a gap, at least 24 body
     // heights, and a ceiling of 40 (about 75 characters, §1.2's line length):
     // only a path past the ceiling elides, by whole segments, so one long
     // path never puts every value far from its name (the review's 14.3,
     // which amends WL-9's "the cap never elides a name").
-    readonly property real nameCap: Math.max(Type.bodyPixels * 24, Math.min(nameSeen + columnGap, Type.bodyPixels * 40))
-    readonly property real valueX: Math.max(nameXAt(0), Math.min(fillValueX(accessColumn, statusColumn, typeColumn, extrasWidth), nameCap + columnGap))
-    readonly property real extrasX: valueX + valueColumn + columnGap
-    readonly property real typeX: extrasX + extrasWidth
-    readonly property real accessX: typeX + (typeColumn > 0 ? typeColumn + columnGap : 0)
-    readonly property real statusX: accessX + (accessColumn > 0 ? accessColumn + columnGap : 0)
+    // A width the user gave Name is its cap; Name still gives way first.
+    readonly property real nameCap: userWidth("name") > 0 ? nameXAt(0) + Math.max(Type.nameFloor, userWidth("name"))
+        : Math.max(Type.bodyPixels * 24, Math.min(nameSeen + columnGap, Type.bodyPixels * 40))
+    // CO-1: the columns after Name, in the user's order, as wide as they are
+    // now; the group starts where Value started before, and × follows it.
+    readonly property real groupX: Math.max(nameXAt(0), Math.min(fillValueX(accessColumn, statusColumn, typeColumn, extrasWidth), nameCap + columnGap))
+    readonly property var groupColumns: {
+        const out = []
+        const order = columnLayout.order
+        for (let i = 0; i < order.length; ++i) {
+            const id = order[i]
+            const width = id === "value" ? valueColumn
+                        : id === "type" ? typeColumn
+                        : id === "access" ? accessColumn
+                        : id === "status" ? statusColumn
+                        : id !== "name" && id !== "remove" && extrasWidth > 0 && columnsShown.indexOf(id) >= 0 ? extraWidth(id) : 0
+            if (width > 0)
+                out.push({id: id, width: width})
+        }
+        return out
+    }
+    function xOf(id) {
+        let x = groupX
+        for (let i = 0; i < groupColumns.length; ++i) {
+            if (groupColumns[i].id === id)
+                return x
+            x += groupColumns[i].width + columnGap
+        }
+        return -1
+    }
+    readonly property real valueX: xOf("value")
+    readonly property real extrasX: groupX
+    readonly property real typeX: xOf("type")
+    readonly property real accessX: xOf("access")
+    readonly property real statusX: xOf("status")
     // × follows the last shown column; the spare room of a wide dock lies after it.
-    readonly property real removeX: statusX + (statusColumn > 0 ? statusColumn + columnGap : 0)
+    readonly property real removeX: {
+        let x = groupX
+        for (let i = 0; i < groupColumns.length; ++i)
+            x += groupColumns[i].width + columnGap
+        return x
+    }
     // The column group's right edge: the last shown column's (Status, rw, Type, else Value).
     readonly property real groupRight: removeX - columnGap
     // Rows end left of the overlay scrollbar, so × never sits under it.
@@ -2405,6 +2518,29 @@ Pane {
                 x: panel.statusX
                 width: panel.statusColumn
                 text: panel.statusGlyph ? "" : qsTr("Status")
+            }
+            // CO-1: drag a gap to size a column, a title to move it,
+            // right-click for the columns; one Tab stop for the keys.
+            ColumnHeader {
+                id: columnHeader
+                objectName: "watchColumnHeader"
+                anchors.fill: parent
+                layout: columnLayout
+                cells: panel.columnCells
+                gap: panel.columnGap
+                guideHeight: watchList.height
+                automatic: ({access: panel.accessByRoom, status: true})
+                extraItems: panel.rows !== null && panel.rows.columns !== undefined ? [
+                    {id: "minimum", title: qsTr("Min"), shown: panel.columnsChosen.indexOf("minimum") >= 0},
+                    {id: "maximum", title: qsTr("Max"), shown: panel.columnsChosen.indexOf("maximum") >= 0},
+                    {id: "mean", title: qsTr("Mean"), shown: panel.columnsChosen.indexOf("mean") >= 0},
+                    {id: "age", title: qsTr("Age"), shown: panel.columnsChosen.indexOf("age") >= 0},
+                    {id: "range", title: qsTr("Range"), shown: panel.columnsChosen.indexOf("range") >= 0},
+                    {id: "default", title: qsTr("Default"), shown: panel.columnsChosen.indexOf("default") >= 0}
+                ] : []
+                onExtraToggled: function(id) { panel.setColumn(id, !panel.columnsChosen.includes(id)) }
+                onActivated: function(id) { if (id === "name" && nameHeader.sortable) panel.setSorted(!panel.sorted) }
+                onLeave: watchList.forceActiveFocus()
             }
         }
         // The rule under the titles spans the pane, as the row fills do.

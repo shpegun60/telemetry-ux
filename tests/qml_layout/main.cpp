@@ -879,12 +879,16 @@ int main(int argc, char** argv)
             }
             CHECK(narrowWindow->grabWindow().save(QString::fromUtf8(argv[1]) + QStringLiteral("/narrow-watchlist.png")));
         }
-        // The keyboard: Tab goes from ⋯ to the rows, the arrows move the
-        // current row, Delete removes it and the list keeps the focus.
+        // The keyboard: Tab goes from ⋯ to the columns' header (CO-1, one
+        // stop), then to the rows; the arrows move the current row, Delete
+        // removes it and the list keeps the focus.
         {
             CHECK(QMetaObject::invokeMethod(narrowList, "positionViewAtBeginning"));
             settle();
             named("watchMoreButton")->forceActiveFocus(Qt::TabFocusReason);
+            QTest::keyClick(narrowWindow, Qt::Key_Tab);
+            settle();
+            CHECK(named("watchColumnHeader") && named("watchColumnHeader")->hasActiveFocus());
             QTest::keyClick(narrowWindow, Qt::Key_Tab);
             settle();
             CHECK(narrowList->hasActiveFocus() && narrowList->property("currentIndex").toInt() == 0);
