@@ -195,7 +195,7 @@ Map read(const rt::RuntimeSchema& schema, std::span<const std::byte> bytes)
 		row.part = entry.part;
 		row.withRequest = requests.contains(key);
 		row.fieldPath = path;
-		QString facts; // the path a value's limits are read at; empty for none
+		value_limits::Facts limits;
 		switch (entry.part) {
 			case wire::Part::Value:
 			case wire::Part::Request: {
@@ -205,7 +205,8 @@ Map read(const rt::RuntimeSchema& schema, std::span<const std::byte> bytes)
 				           leaf.suffix;
 				row.name = leaf.name;
 				row.type = leaf.type ? schema_text::typeText(schema, leaf.type->id) : QString{};
-				facts = path + leaf.suffix;
+				const auto utf8 = (path + leaf.suffix).toUtf8();
+				limits = value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
 				if (entry.part == wire::Part::Request)
 					row.note = tr("written with the call number, in one FC 16");
 				break;
@@ -216,6 +217,10 @@ Map read(const rt::RuntimeSchema& schema, std::span<const std::byte> bytes)
 				row.name = leaf.name;
 				row.type = leaf.type ? schema_text::typeText(schema, leaf.type->id) : QString{};
 				row.note = tr("the answer to the last call");
+				// No path names an answer: its unit and range, by its type.
+				const auto utf8 = leaf.suffix.toUtf8();
+				limits = value_limits::replyFacts(schema, endpoint.responseTypeId,
+				                                  std::string_view(utf8.constData(), std::size_t(utf8.size())));
 				break;
 			}
 			case wire::Part::Call:
@@ -243,14 +248,9 @@ Map read(const rt::RuntimeSchema& schema, std::span<const std::byte> bytes)
 			                      scaleText(entry.scale));
 		else
 			row.served = schema_text::scalarText(static_cast<ScalarCode>(entry.scalarCode));
-		if (!facts.isEmpty()) {
-			const auto utf8 = facts.toUtf8();
-			const auto limits =
-			    value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
-			row.unit = limits.unit;
-			row.range = value_limits::rangeWords(limits);
-			row.defaultWords = limits.defaultWords;
-		}
+		row.unit = limits.unit;
+		row.range = value_limits::rangeWords(limits);
+		row.defaultWords = limits.defaultWords;
 		spans[(key << 8) | quint64(entry.table)] += entry.span();
 		map.rows.append(std::move(row));
 	}

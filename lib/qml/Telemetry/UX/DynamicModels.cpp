@@ -1741,6 +1741,9 @@ struct ValueModel::Impl {
 	// the rows or the source change.
 	std::function<telemetry::runtime::RuntimeSchema()> limitsSchema;
 	QString limitsEndpoint;
+	// The rows are a Service's reply (setReplyLimits): no path names them,
+	// so they read by the type of the value shown.
+	bool limitsOfReply = false;
 	mutable QHash<QString, value_limits::Facts> limitsCache;
 
 	// Takes the values noted by noteUpdate() for the rows about to be made;
@@ -1753,7 +1756,7 @@ struct ValueModel::Impl {
 	}
 
 	// What the device declares for a row's value; empty facts for a range
-	// row, a response, or without a source.
+	// row or without a source.
 	const value_limits::Facts& limitsOf(const Row& row) const
 	{
 		static const value_limits::Facts none;
@@ -1767,13 +1770,19 @@ struct ValueModel::Impl {
 	const value_limits::Facts& limitsOfKey(const QString& key) const
 	{
 		static const value_limits::Facts none;
-		if (!limitsSchema || limitsEndpoint.isEmpty())
+		if (!limitsSchema || (limitsOfReply ? tree.roots.size() != 1 : limitsEndpoint.isEmpty()))
 			return none;
 		if (const auto found = limitsCache.constFind(key); found != limitsCache.cend())
 			return *found;
 		const auto schema = limitsSchema();
 		if (!schema.valid())
 			return none;
+		if (limitsOfReply) {
+			const auto member = key.toUtf8();
+			return *limitsCache.insert(
+			    key, value_limits::replyFacts(schema, tree.roots.front()->typeId,
+			                                  std::string_view(member.constData(), std::size_t(member.size()))));
+		}
 		const QString path = key.isEmpty() ? limitsEndpoint
 		                     : key.startsWith(QLatin1Char('[')) ? limitsEndpoint + key
 		                                                        : limitsEndpoint + QLatin1Char('.') + key;
@@ -2267,10 +2276,22 @@ void ValueModel::setPresentation(const PresentationOverlay& overlay, const QStri
 void ValueModel::setLimits(std::function<telemetry::runtime::RuntimeSchema()> schema, const QString& endpoint,
                            bool notify)
 {
-	if (!impl_->limitsSchema == !schema && impl_->limitsEndpoint == endpoint && !schema)
+	takeLimits(std::move(schema), endpoint, false, notify);
+}
+
+void ValueModel::setReplyLimits(std::function<telemetry::runtime::RuntimeSchema()> schema, bool notify)
+{
+	takeLimits(std::move(schema), QString{}, true, notify);
+}
+
+void ValueModel::takeLimits(std::function<telemetry::runtime::RuntimeSchema()> schema, const QString& endpoint,
+                            bool reply, bool notify)
+{
+	if (!schema && !impl_->limitsSchema && impl_->limitsEndpoint == endpoint && impl_->limitsOfReply == reply)
 		return;
 	impl_->limitsSchema = std::move(schema);
 	impl_->limitsEndpoint = endpoint;
+	impl_->limitsOfReply = reply;
 	impl_->limitsCache.clear();
 	if (!notify || changing())
 		return;
