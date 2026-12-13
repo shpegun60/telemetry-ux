@@ -6,7 +6,7 @@
  */
 #include "TelemetrySession.hpp"
 #include "FieldReader.hpp"
-
+#include <QtCore/QTimer>
 #include <algorithm>
 #include <utility>
 
@@ -101,15 +101,20 @@ void TelemetrySession::setWatchPaths(const QStringList& paths)
 	putWatchPaths();
 }
 
+// Once the first device is there: what a group's path holds is the device's to
+// say. From a turn of the event loop of its own: the provider says it is
+// connected before its Watchlist is.
 void TelemetrySession::putWatchPaths()
 {
-	// The Watchlist keeps paths without a device and finds them on the first
-	// that comes. It refuses only in the middle of a change of its own: its
-	// next stateChanged asks again.
-	if (std::exchange(watchPathsPut_, true))
+	if (watchPathsPut_ || !provider_->connected())
 		return;
-	const auto put = provider_->addWatchPaths(watchPaths_).value(QStringLiteral("status")).toString();
-	watchPathsPut_ = put != QStringLiteral("refused");
+	QTimer::singleShot(0, this, [this] {
+		if (!provider_->connected() || std::exchange(watchPathsPut_, true))
+			return;
+		// Refused in the middle of a change: its stateChanged comes back here.
+		const auto put = provider_->addWatchPaths(watchPaths_).value(QStringLiteral("status")).toString();
+		watchPathsPut_ = put != QStringLiteral("refused");
+	});
 }
 
 int TelemetrySession::fieldInterval() const

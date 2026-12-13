@@ -347,24 +347,31 @@ void FieldReader::publish(const QString& path, int row)
 QString FieldReader::write(const QString& path, const QVariant& value)
 {
 	const auto at = watched_.find(path);
-	if (at == watched_.end() || !session_.connected())
+	if (at == watched_.end())
 		return said("No device is connected.");
+	// Kept with the path: the next reading leaves it said.
+	const auto refused = [&at](const QString& why) {
+		at->state.writeProblem = why;
+		return why;
+	};
+	if (!session_.connected())
+		return refused(said("No device is connected."));
 	if (!at->refusal.isEmpty())
-		return at->refusal;
+		return refused(at->refusal);
 	if (!allowed_)
-		return said("This program does not change the device.");
+		return refused(said("This program does not change the device."));
 	const auto row = rowOf(path);
 	const auto index = row < 0 ? QModelIndex{} : provider_.watchlist()->index(row, 0);
 	if (!index.data(WatchlistModel::WritableRole).toBool()) {
 		const auto why = index.data(WatchlistModel::WriteRefusalRole).toString();
-		return !why.isEmpty() ? why : row < 0 ? said("%1 was not read yet.").arg(path) : said("%1 is read-only.").arg(path);
+		return refused(!why.isEmpty() ? why : row < 0 ? said("%1 was not read yet.").arg(path) : said("%1 is read-only.").arg(path));
 	}
 	auto text = typed(value, index);
 	const auto asked = valueOf(schemaOf(session_), path, text);
 	if (!asked)
-		return said("%1 is no value of %2.").arg(text, path);
+		return refused(said("%1 is no value of %2.").arg(text, path));
 	if (const auto refusal = provider_.watchRangeRefusal(row, text); !refusal.isEmpty())
-		return refusal;
+		return refused(refusal);
 	// The newest of several to one path is the one that matters.
 	const auto waiting = std::find_if(writes_.begin(), writes_.end(), [&path](const Write& write) { return write.path == path; });
 	if (waiting != writes_.end())

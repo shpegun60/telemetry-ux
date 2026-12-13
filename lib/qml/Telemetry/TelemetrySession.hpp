@@ -54,9 +54,10 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// Watchlist, Plot and Batch; newProvider() gives one with its own.
 	Q_PROPERTY(telemetry::ux::DynamicConfiguratorProvider* provider READ provider CONSTANT)
 	Q_PROPERTY(telemetry::ux::TrendHistory* history READ history CONSTANT)
-	// Put into the Watchlist when set, as typed in its "+" row: a struct's or a
-	// group's path gives all its values, found when a device comes. What the
-	// person does with the list after that stays.
+	// Put into the Watchlist as typed in its "+" row, once the first device is
+	// there: a struct's or a group's path gives all its values, one this device
+	// has not a row that says so. What the person does with the list after
+	// that stays.
 	Q_PROPERTY(QStringList watchPaths READ watchPaths WRITE setWatchPaths NOTIFY watchPathsChanged)
 	// How often the TelemetryFields of this session are read, in milliseconds.
 	Q_PROPERTY(int fieldInterval READ fieldInterval WRITE setFieldInterval NOTIFY fieldIntervalChanged)

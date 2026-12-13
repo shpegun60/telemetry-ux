@@ -3428,5 +3428,5 @@ Label { text: voltage.text + " " + voltage.unit }
   confirmed, "Nothing to write 14:02:11 · device/Config.Gain is 2 already"; it
   was "not written: refused 14". `watchWriteEndedNs()` (C++) is when the device
   last answered a row's write, on the clock of `WatchFrame::startedNs`.
-- `TelemetrySession.watchPaths` fills the Watchlist at the start, before a device
-  is there too.
+- `TelemetrySession.watchPaths` fills the Watchlist once the first device is
+  there; a group's path gives all its values.

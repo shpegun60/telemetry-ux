@@ -34,7 +34,8 @@ one to another path - which then never shows the old one's reading - and end the
 session.
 
 `allowChanges` said before there is a device holds at the connection, and taken
-back while there is none holds too. And a real slider, pressed five times while
+back while there is none holds too, and a group in `watchPaths` gives its values
+once the device is there. And a real slider, pressed five times while
 its writes are on their way, is at each place once and never goes back; a value
 the device holds already is no refusal; one it does not take puts the slider
 back, the second time too.

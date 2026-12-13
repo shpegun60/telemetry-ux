@@ -500,6 +500,7 @@ import Telemetry
 TelemetrySession {
     id: dev
     allowChanges: true
+    watchPaths: ["device", "measure/Volts"]
     property TelemetryField gain: TelemetryField { session: dev; path: "device/Config.gain" }
 }
 )", QUrl(QStringLiteral("qrc:/permission.qml")));
@@ -513,6 +514,10 @@ TelemetrySession {
 	CHECK(session->open() && await([&] { return gain.available() && gain.writable(); }));
 	CHECK(session->allowChanges() && told == 0 && !session->provider()->allowMutations());
 	CHECK(gain.write(2) && await([&] { return !gain.writing() && gain.text() == QStringLiteral("2"); }) && config.gain == 2.0F);
+	// A group's path, given before there was a device to know the group by: its
+	// values, and a row for the path this device has not.
+	CHECK(session->provider()->watchPaths() == QStringList({QStringLiteral("device/Config.gain"), QStringLiteral("device/Config.enabled"),
+	                                                        QStringLiteral("device/Config.mode"), QStringLiteral("measure/Volts")}));
 
 	// Taken back with nobody there: the next connection begins without it, for
 	// the fields and for the panels.
@@ -623,6 +628,10 @@ TelemetryWindow {
 		QTest::keyClick(window, Qt::Key_Right);
 		CHECK(place() == 10 && gain.wanted() == QVariant(10.0) && gain.writeProblem().contains(QStringLiteral("0 to 10 V/V")));
 	}
+	// It stays said while the readings go on, until a write that is taken.
+	QTest::qWait(150);
+	CHECK(gain.writeProblem().contains(QStringLiteral("0 to 10 V/V")) && gain.available());
+	CHECK(gain.write(9) && gain.writeProblem().isEmpty() && await([&] { return !gain.writing() && place() == 9; }));
 	// Moved by someone else: it follows.
 	config.gain = 3;
 	CHECK(await([&] { return place() == 3; }));
