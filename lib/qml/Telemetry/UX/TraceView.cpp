@@ -2665,9 +2665,25 @@ void TraceView::compose()
 			const qreal w = std::ceil(metrics.horizontalAdvance(words)), h = metrics.height();
 			const auto beside = [&](bool above) { return QRectF(clip.right() - pad - w, above ? line.y - h - 1 : line.y + 1, w, h); };
 			const auto inside = [&](const QRectF& box) { return box.top() >= clip.top() && box.bottom() <= clip.bottom(); };
-			QRectF box = beside(line.above);
+			// Past every line near it on that side: none strikes the words out.
+			const auto clear = [&](bool above) {
+				QRectF box = beside(above);
+				for (bool moved = true; moved;) {
+					moved = false;
+					for (const auto& other : std::as_const(lines))
+						if (other.y > box.top() && other.y < box.bottom()) {
+							if (above)
+								box.moveBottom(other.y - 1);
+							else
+								box.moveTop(other.y + 1);
+							moved = true;
+						}
+				}
+				return box;
+			};
+			QRectF box = clear(line.above);
 			if (!inside(box))
-				box = beside(!line.above);
+				box = clear(!line.above);
 			// Beside another line's words, never over them; where there is no
 			// room the line stays and the chip's tooltip names it.
 			for (const auto& other : std::as_const(placed))

@@ -346,7 +346,8 @@ int main(int argc, char** argv)
 				const auto area = view->property("valuesArea").toRectF();
 				return area.bottom() - (value - low()) / (high() - low()) * area.height();
 			};
-			// Every line's words in the plot area, none over another's.
+			// Every line's words in the plot area, none over another's and none
+			// struck out by a line.
 			const auto legible = [&] {
 				const auto area = view->property("plotArea").toRectF();
 				QVector<QRectF> boxes;
@@ -356,6 +357,9 @@ int main(int argc, char** argv)
 						return false;
 					for (const auto& other : std::as_const(boxes))
 						if (other.intersects(box))
+							return false;
+					for (const auto& other : lines())
+						if (const auto y = other.toMap().value(QStringLiteral("y")).toDouble(); y > box.top() && y < box.bottom())
 							return false;
 					boxes << box;
 				}
@@ -401,8 +405,10 @@ int main(int argc, char** argv)
 			traces.setLimits({{volts, {0, 300}}});
 			fit();
 			CHECK(words() == QStringList({QStringLiteral("max \u00b7 high limit 300 V"), QStringLiteral("min \u00b7 low limit 0 V")}) && legible());
-			// Close together: each keeps its words, side by side.
-			traces.setLimits({{volts, {1, 299}}});
+			// Close together, four pixels apart at any font's height: each keeps
+			// its words, side by side. (On one row of pixels they are one line.)
+			const double fourPixels = std::ceil((high() - low()) / view->property("valuesArea").toRectF().height() * 4);
+			traces.setLimits({{volts, {fourPixels, 300 - fourPixels}}});
 			settle(200);
 			CHECK(words().size() == 4 && legible());
 			shot(window, argc, argv, QStringLiteral("trace-plot-limits-close-760"));
