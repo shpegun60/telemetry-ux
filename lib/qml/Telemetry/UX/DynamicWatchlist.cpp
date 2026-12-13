@@ -93,7 +93,8 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		if (!tree)
 			return path_grammar::escaped(group);
 		QStringList segments;
-		for (const auto& segment : group.split(QLatin1Char('/')))
+		const auto parts = group.split(QLatin1Char('/'));
+		for (const auto& segment : parts)
 			segments << path_grammar::escaped(segment);
 		return segments.join(QLatin1Char('/'));
 	}
@@ -2288,7 +2289,8 @@ QVector<DynamicWatchlist::PathCandidate> DynamicWatchlist::pathCandidates(const 
 				auto base = p->pathOf(group, name);
 				if (!complete.isEmpty())
 					base += (complete.startsWith(QLatin1Char('[')) ? QString{} : QStringLiteral(".")) + complete;
-				for (const auto& child : p->leaves.children(shape->type, complete)) {
+				const auto children = p->leaves.children(shape->type, complete);
+				for (const auto& child : children) {
 					const bool elements = child.append == QLatin1String("[");
 					if (index != elements || (!index && !starts(child.label, word)))
 						continue;
@@ -2332,7 +2334,8 @@ QVector<DynamicWatchlist::PathCandidate> DynamicWatchlist::pathCandidates(const 
 		QVector<std::pair<TypeId, QString>> queue{{shape.type, path_grammar::endpoint(shape.groupPath, shape.name)}};
 		while (!queue.isEmpty() && walked < 4096 && out.size() < limit) {
 			const auto [type, path] = queue.takeFirst();
-			for (const auto& child : p->leaves.children(type)) {
+			const auto children = p->leaves.children(type);
+			for (const auto& child : children) {
 				if (++walked > 4096 || child.append == QLatin1String("["))
 					break;
 				const auto childPath = path + QLatin1Char('.') + child.label;

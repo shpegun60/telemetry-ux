@@ -111,7 +111,7 @@ struct EndpointPreviews::Impl {
     }
     void collect() {
         QList<quint32> ids;
-        for (const auto& lease : leases) {
+        for (const auto& lease : std::as_const(leases)) {
             if (!lease.owner) continue;
             for (auto id : lease.ids)
                 if (!ids.contains(id)) ids.append(id);
@@ -165,7 +165,7 @@ struct EndpointPreviews::Impl {
     std::vector<quint32> cycleIds() {
         std::vector<quint32> ids;
         const auto schema = this->schema();
-        for (auto id : demanded) {
+        for (auto id : std::as_const(demanded)) {
             if (int(ids.size()) >= fieldLimit) break;
             if (source.watched && source.watched(id)) continue;
             const auto* field = fieldById(id);

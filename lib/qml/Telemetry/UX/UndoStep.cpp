@@ -65,7 +65,8 @@ bool UndoStep::mergeWith(const QUndoCommand* command)
 		const QSet<QString> covered(mine.cbegin(), mine.cend());
 		// The earliest before: ours where we cover the key, theirs where only
 		// they do. The latest after: theirs where they cover it, ours elsewhere.
-		for (const auto& key : later.keys()) {
+		const auto keys = later.keys();
+		for (const auto& key : keys) {
 			if (!covered.contains(key)) {
 				if (const auto was = later.before.constFind(key); was != later.before.cend())
 					part.before.insert(key, was.value());

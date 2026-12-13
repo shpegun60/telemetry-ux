@@ -528,7 +528,8 @@ struct DynamicConfiguratorProvider::Impl {
 					// ("Idle (0)" and "0").
 					if (states) {
 						QHash<qint64, QString> names;
-						for (const auto& choice : index.data(WatchlistModel::EditorChoicesRole).toList()) {
+						const auto choices = index.data(WatchlistModel::EditorChoicesRole).toList();
+						for (const auto& choice : choices) {
 							const auto map = choice.toMap();
 							bool ok = false;
 							const auto code = map.value(QStringLiteral("text")).toString().toLongLong(&ok);
@@ -562,7 +563,8 @@ struct DynamicConfiguratorProvider::Impl {
 			for (int row = 0; row < model->count(); ++row)
 				held.insert(model->index(row, 0).data(WatchlistModel::NameRole).toString());
 		QStringList wanted;
-		for (const auto& path : traces.plotted())
+		const auto plotted = traces.plotted();
+		for (const auto& path : plotted)
 			if (!held.contains(path))
 				wanted << path;
 		QSet<WatchKey> drop;
@@ -1297,7 +1299,8 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		if (heldMembership != watch.membership()) {
 			heldKeys.clear();
-			for (const auto id : watch.held())
+			const auto held = watch.held();
+			for (const auto id : held)
 				heldKeys.insert(id);
 			heldMembership = watch.membership();
 		}
@@ -2770,8 +2773,9 @@ QString startingValues(const DynamicBatch& batch, const BatchRow& row)
 	if (row.request.isEmpty())
 		return {};
 	QStringList said;
-	for (const auto& part : DynamicBatch::lineOf(batch.schema(), row.requestType, row.request)
-	                            .split(QLatin1Char(' '), Qt::SkipEmptyParts))
+	const auto parts = DynamicBatch::lineOf(batch.schema(), row.requestType, row.request)
+	                            .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+	for (const auto& part : parts)
 		said << QString(part).replace(QLatin1Char('='), QLatin1Char(' '));
 	if (said.size() > 3)
 		return batchWords(", with %1 and %L2 more").arg(said.mid(0, 3).join(QStringLiteral(", "))).arg(said.size() - 3);
@@ -2912,7 +2916,8 @@ QString setValues(const rt::RuntimeSchema& schema, TypeId type, QByteArray& byte
 	// The unit of the value just set: typed alone after it, "factor=2 V/V",
 	// it is that value's (Q2).
 	QString unitBefore;
-	for (const auto& token : tail.split(space, Qt::SkipEmptyParts)) {
+	const auto parts = tail.split(space, Qt::SkipEmptyParts);
+	for (const auto& token : parts) {
 		if (!unitBefore.isEmpty() && token == unitBefore) {
 			unitBefore.clear();
 			continue;
@@ -3097,7 +3102,8 @@ QVariantMap batchGroup(const P& p, bool allowed, const QString& group, const QVe
 		return say(QStringLiteral("unsupported"), batchWords("This device has no Batch."));
 	int reads = 0, writes = 0, commands = 0, services = 0, outWrites = 0, outCommands = 0, outServices = 0;
 	std::vector<BatchRow> rows;
-	for (const auto& entry : underGroup(group, list)) {
+	const auto entries = underGroup(group, list);
+	for (const auto& entry : entries) {
 		const bool acts = entry.category != 1 || writeOnly(entry);
 		if (acts && !allowed) {
 			outWrites += entry.category == 1;
@@ -3227,12 +3233,14 @@ QVariantMap DynamicConfiguratorProvider::addBatchPaths(const QStringList& lines)
 				refuse(total, text, check.value(QStringLiteral("message")).toString());
 				continue;
 			}
-			if (!allowed)
-				for (const auto& entry : underGroup(group, list)) {
+			if (!allowed) {
+				const auto entries = underGroup(group, list);
+				for (const auto& entry : entries) {
 					outWrites += entry.category == 1 && writeOnly(entry);
 					outCommands += entry.category == 2;
 					outServices += entry.category == 3;
 				}
+			}
 			for (auto& row : made) {
 				const auto what = row.name;
 				take(std::move(row), what);
@@ -3334,7 +3342,8 @@ int DynamicConfiguratorProvider::batchItemCount(const QStringList& lines) const
 		if (text.trimmed().isEmpty())
 			continue;
 		if (const auto group = groupNamed(text, list); !group.isEmpty()) {
-			for (const auto& entry : underGroup(group, list)) {
+			const auto entries = underGroup(group, list);
+			for (const auto& entry : entries) {
 				if (entry.category == 1 && !writeOnly(entry))
 					read(entry.path);
 				else if (allowed)
@@ -3868,7 +3877,8 @@ QVariantMap DynamicConfiguratorProvider::checkWatchPath(const QString& text) con
 		if (const auto group = groupNamed(typed, list); !group.isEmpty()) {
 			int adds = 0, already = 0, commands = 0, services = 0;
 			WatchKey firstWatched = 0;
-			for (const auto& entry : underGroup(group, list)) {
+			const auto entries = underGroup(group, list);
+			for (const auto& entry : entries) {
 				if (entry.category != 1) {
 					commands += entry.category == 2;
 					services += entry.category == 3;
@@ -4296,9 +4306,11 @@ QVariantMap DynamicConfiguratorProvider::dropOn(const QVariantList& items, const
 	if (status == QLatin1String("held")) {
 		// Everything is watched: the drop points at those rows.
 		QSet<QString> values;
-		for (const auto& line : lines)
-			for (const auto& value : p->watch.valuePaths(line))
+		for (const auto& line : lines) {
+			const auto paths = p->watch.valuePaths(line);
+			for (const auto& value : paths)
 				values.insert(value);
+		}
 		QVariantList rows;
 		if (const auto* model = qobject_cast<const WatchlistModel*>(p->watch.model()))
 			for (int row = 0; row < model->count(); ++row)
@@ -4360,7 +4372,8 @@ QVariantMap DynamicConfiguratorProvider::addWatchPaths(const QStringList& given)
 			continue;
 		}
 		fromGroup = leafName(group);
-		for (const auto& entry : underGroup(group, list))
+		const auto entries = underGroup(group, list);
+		for (const auto& entry : entries)
 			if (entry.category == 1 && entry.readable)
 				lines << entry.path;
 	}
@@ -4379,7 +4392,7 @@ QVariantMap DynamicConfiguratorProvider::addWatchPaths(const QStringList& given)
 	QSet<QString> seenMissing;
 	QVariantList missing, refused;
 	int already = 0;
-	for (const auto& line : lines) {
+	for (const auto& line : std::as_const(lines)) {
 		const auto path = pathOfLine(line);
 		if (path.isEmpty())
 			continue;
@@ -5082,7 +5095,8 @@ QVariantMap DynamicConfiguratorProvider::loadWatchSet(const QUrl& file)
 	QStringList paths;
 	QHash<QString, QString> values;
 	int ignored = 0;
-	for (const auto& raw : QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'))) {
+	const auto parts = QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'));
+	for (const auto& raw : parts) {
 		const auto line = raw.trimmed();
 		if (line.isEmpty() || line.startsWith(QLatin1Char('#')))
 			continue;
@@ -5164,7 +5178,7 @@ QStringList DynamicConfiguratorProvider::watchSetMissing() const
 	for (int row = 0; model && row < model->count(); ++row)
 		watched.insert(model->index(row, 0).data(WatchlistModel::NameRole).toString());
 	QStringList missing;
-	for (const auto& path : d->setPaths)
+	for (const auto& path : std::as_const(d->setPaths))
 		if (!watched.contains(path))
 			missing << path;
 	return missing;
@@ -5414,7 +5428,8 @@ QVariantMap DynamicConfiguratorProvider::setWatchMany(const QVariantList& indexe
 			result[QStringLiteral("status")] = QStringLiteral("stale");
 			return result;
 		}
-		for (const auto& field : p->coverage.holdableUnder(index)) {
+		const auto holdable = p->coverage.holdableUnder(index);
+		for (const auto& field : holdable) {
 			if (field.aggregate)
 				span(watch_key::field(field.key), 0, field.leaves);
 			else if (!seen.contains(field.key)) {
@@ -5505,7 +5520,7 @@ QVariantMap DynamicConfiguratorProvider::setWatchMany(const QVariantList& indexe
 		}
 	} else {
 		QSet<WatchKey> keys;
-		for (const auto& field : whole)
+		for (const auto& field : std::as_const(whole))
 			if (held.contains(field.key))
 				keys.insert(field.key);
 		for (const auto field : order)
@@ -6354,7 +6369,8 @@ QVector<PathCompletionSource::Endpoint> DynamicConfiguratorProvider::completionE
 	QVector<Endpoint> out;
 	if (!d->current() || d->updating)
 		return out;
-	for (const auto& entry : d->endpoints.endpointList())
+	const auto endpoints = d->endpoints.endpointList();
+	for (const auto& entry : endpoints)
 		out.push_back({entry.category, entry.path, entry.typeText, entry.readable, entry.writable, entry.aggregate});
 	return out;
 }
@@ -6362,7 +6378,8 @@ QVector<PathCompletionSource::Endpoint> DynamicConfiguratorProvider::completionE
 QVector<PathCompletionSource::Member> DynamicConfiguratorProvider::completionMembers(const QString& typed, int limit) const
 {
 	QVector<Member> out;
-	for (const auto& c : d->watch.pathCandidates(typed, limit))
+	const auto candidates = d->watch.pathCandidates(typed, limit);
+	for (const auto& c : candidates)
 		out.push_back({c.path, c.typeText, c.next, c.container});
 	return out;
 }

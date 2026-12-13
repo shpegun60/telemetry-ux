@@ -54,7 +54,8 @@ QStringList words(const QString& path)
 
 int nameRank(const QString& path, const QStringList& terms)
 {
-	const auto segments = path.split(QRegularExpression(QStringLiteral("[./]")), Qt::SkipEmptyParts);
+	static const QRegularExpression separators(QStringLiteral("[./]"));
+	const auto segments = path.split(separators, Qt::SkipEmptyParts);
 	if (segments.isEmpty() || terms.isEmpty())
 		return -1;
 	const auto last = segments.last().toCaseFolded();
@@ -117,9 +118,10 @@ Pick resolve(const QString& line, const QVector<EndpointEntry>& list)
 			text = text.mid(space + 1).trimmed();
 	}
 	// "path = value": a write of a Field, or of a value inside one (WL-10b).
+	static const QRegularExpression blank(QStringLiteral("\\s"));
 	if (const auto equals = text.indexOf(QLatin1Char('=')); equals > 0) {
 		const auto before = text.left(equals).trimmed();
-		if (!before.isEmpty() && !before.contains(QRegularExpression(QStringLiteral("\\s")))) {
+		if (!before.isEmpty() && !before.contains(blank)) {
 			pick.value = text.mid(equals + 1).trimmed();
 			pick.hasValue = true;
 			text = before;
@@ -129,7 +131,7 @@ Pick resolve(const QString& line, const QVector<EndpointEntry>& list)
 	// names it when it names a Command or a Service and nothing else; the
 	// rest are its values in the item's own form, "value=2 factor=3"
 	// (WL-10b). After a Field's path, "name=value" words write its members.
-	if (const auto gap = text.indexOf(QRegularExpression(QStringLiteral("\\s"))); gap > 0 && !pick.hasValue) {
+	if (const auto gap = text.indexOf(blank); gap > 0 && !pick.hasValue) {
 		const auto target = text.left(gap);
 		bool callable = false, other = false;
 		const bool targetIsPath = pathLike(target);

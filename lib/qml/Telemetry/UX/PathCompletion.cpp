@@ -306,7 +306,8 @@ PathCompletion::Listing PathCompletion::list(const QString& text) const
 	QVector<Group> groups;
 	QHash<QString, int> groupAt;
 	for (const auto& e : endpoints) {
-		for (const auto at : slashes(e.path)) {
+		const auto ends = slashes(e.path);
+		for (const auto at : ends) {
 			const auto g = e.path.left(at);
 			auto found = groupAt.constFind(g);
 			int index = found == groupAt.cend() ? -1 : found.value();
@@ -401,7 +402,8 @@ PathCompletion::Listing PathCompletion::list(const QString& text) const
 				out.exact = path.chopped(1);
 				out.exactKind = out.exact == field->path ? QStringLiteral("field") : QStringLiteral("member");
 			}
-			for (const auto& m : source->completionMembers(path, std::max(limit_, 50))) {
+			const auto members = source->completionMembers(path, std::max(limit_, 50));
+			for (const auto& m : members) {
 				if (m.path.size() <= field->path.size() || !m.path.startsWith(field->path) ||
 				    (m.path.at(field->path.size()) != QLatin1Char('.') && m.path.at(field->path.size()) != QLatin1Char('[')))
 					continue;
@@ -531,7 +533,8 @@ finish:
 			leaf.remove(0, 1);
 		const auto above = row.path.left(leafAt);
 		QStringList parents;
-		for (const auto& part : TreeFilter::findSegments(above))
+		const auto parts = TreeFilter::findSegments(above);
+		for (const auto& part : parts)
 			parents << part;
 		const auto kindWord = row.category == 0 ? words("group") : row.category == 2 ? words("Command")
 		                      : row.category == 3 ? words("Service") : stepInto(row.path) > 0 ? words("value") : words("Field");

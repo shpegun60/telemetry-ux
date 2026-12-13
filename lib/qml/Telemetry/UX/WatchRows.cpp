@@ -29,8 +29,8 @@ constexpr std::array<const char*, 38> forwarded{
 static_assert(forwarded.size() == WatchRows::DefaultTextRole - WatchRows::NameRole + 1,
               "every forwarded name has its role, in order");
 
-const QString valuePrefix = QStringLiteral("v\x1f");
-const QString nodePrefix = QStringLiteral("p\x1f");
+constexpr QLatin1StringView valuePrefix{"v\x1f"};
+constexpr QLatin1StringView nodePrefix{"p\x1f"};
 
 // A watch key's order: its Field, then the value's place inside it.
 quint64 keyOrder(quint64 key) noexcept
@@ -240,7 +240,8 @@ void WatchRows::setColumns(const QStringList& columns)
 {
 	// In their own order, each once, the unknown left out.
 	QStringList next;
-	for (const auto& known : knownColumns())
+	const auto every = knownColumns();
+	for (const auto& known : every)
 		if (columns.contains(known))
 			next << known;
 	if (next == columns_)
@@ -566,7 +567,8 @@ QVariantList WatchRows::selectedSourceRows() const
 	for (qsizetype row = 0; row < identities_.size(); ++row) {
 		if (!selected_.contains(identities_.at(row)))
 			continue;
-		for (const auto& source : sourceRows(static_cast<int>(row))) {
+		const auto sources = sourceRows(static_cast<int>(row));
+		for (const auto& source : sources) {
 			const int at = source.toInt();
 			if (at >= 0 && at < seen.size() && !seen.at(at)) {
 				seen[at] = true;
@@ -793,7 +795,8 @@ WatchRows::Shape WatchRows::build() const
 					const auto made = static_cast<int>(shape.nodes.size());
 					shape.nodes.append(std::move(node));
 					shape.nodes[parent].children.append(made);
-					found = parents.insert(identity, made);
+					parents.insert(identity, made);
+					found = parents.constFind(identity);
 				}
 				parent = found.value();
 			}

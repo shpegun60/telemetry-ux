@@ -343,8 +343,9 @@ QVariantMap save(const modbus_rows::Map& map, const QString& device, const QStri
 QString fileName(const QString& device, const QDate& date, const QString& suffix)
 {
 	auto name = device.trimmed().toLower();
-	name.replace(QRegularExpression(QStringLiteral("[^a-z0-9._-]+")), QStringLiteral("-"));
-	name.remove(QRegularExpression(QStringLiteral("^[-.]+|[-.]+$")));
+	static const QRegularExpression refused(QStringLiteral("[^a-z0-9._-]+")), edges(QStringLiteral("^[-.]+|[-.]+$"));
+	name.replace(refused, QStringLiteral("-"));
+	name.remove(edges);
 	if (name.isEmpty())
 		name = QStringLiteral("device");
 	return QStringLiteral("%1-modbus-%2.%3").arg(name.left(64), date.toString(Qt::ISODate), suffix);

@@ -554,8 +554,9 @@ ValuesContent::ValuesContent(const QByteArray& bytes, const QByteArray& descript
 		auto found = cache.constFind(path);
 		if (found == cache.cend()) {
 			const auto utf8 = path.toUtf8();
-			found = cache.insert(
-			    path, value_limits::facts(schema_->schema, std::string_view(utf8.constData(), std::size_t(utf8.size()))));
+			cache.insert(path,
+			             value_limits::facts(schema_->schema, std::string_view(utf8.constData(), std::size_t(utf8.size()))));
+			found = cache.constFind(path);
 		}
 		const auto& facts = *found;
 		if (facts.empty())

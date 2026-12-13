@@ -378,7 +378,8 @@ QModelIndex TreeFilter::sourceAt(const QString& namePath, const QString& separat
 	if (!source || nameRole_ < 0 || namePath.isEmpty())
 		return {};
 	QModelIndex at;
-	for (const auto& name : namePath.split(separator)) {
+	const auto parts = namePath.split(separator);
+	for (const auto& name : parts) {
 		QModelIndex next;
 		for (int row = 0;; ++row) {
 			if (row >= source->rowCount(at)) {
