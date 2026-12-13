@@ -105,12 +105,18 @@ FocusScope {
         rows.setColumnOrder(order)
     }
     // Applied once the arrangement has the file's columns: a new file changes
-    // the ids before the arrangement has read its key and columns.
+    // the ids before the arrangement has read its key and columns. A timer
+    // of the pane's own, not Qt.callLater: closing the tab takes it along.
+    Timer {
+        id: arrangeLater
+        interval: 0
+        onTriggered: pane.applyArranged()
+    }
     Connections {
         target: columnLayout
-        function onChanged() { Qt.callLater(pane.applyArranged) }
+        function onChanged() { arrangeLater.restart() }
     }
-    onColumnIdsChanged: Qt.callLater(pane.applyArranged)
+    onColumnIdsChanged: arrangeLater.restart()
     function applyArranged() {
         applyOrder()
         if (table)
@@ -453,14 +459,16 @@ FocusScope {
                 border.width: current ? 2 : match ? 1 : 0
                 border.color: current ? (table.activeFocus ? Theme.focusRing : Theme.outline) : Theme.info
                 Accessible.role: Accessible.Cell
-                Accessible.name: qsTr("%1: %2").arg(pane.rows.heading(tableCell.column)).arg(tableCell.display)
+                // The content may go before its cells when a tab closes.
+                Accessible.name: pane.rows ? qsTr("%1: %2").arg(pane.rows.heading(tableCell.column)).arg(tableCell.display)
+                                           : tableCell.display
                 Label {
                     id: cell
                     anchors.fill: parent
                     anchors.leftMargin: Type.padding
                     anchors.rightMargin: Type.padding
                     verticalAlignment: Text.AlignVCenter
-                    horizontalAlignment: pane.rows.numeric(tableCell.column) ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: pane.rows && pane.rows.numeric(tableCell.column) ? Text.AlignRight : Text.AlignLeft
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: Theme.textPrimary
