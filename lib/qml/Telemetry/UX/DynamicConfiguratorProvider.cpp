@@ -459,66 +459,137 @@ struct DynamicConfiguratorProvider::Impl {
 	// Before watch: a read completing while the Watchlist goes still finds it.
 	WatchTraces traces;
 	DynamicWatchlist watch;
+	// RD-1a (the client's doc/SHARED_READING.md): the Plot's own curves - the
+	// plotted values the Watchlist does not hold - read by a second reader
+	// over the same source, its push off (the device's one push subscription
+	// stays the Watchlist's), started and stopped with the Watchlist.
+	DynamicWatchlist plotWatch;
 	// After watch: it goes first, while the rows it shows still exist.
 	WatchRows rows;
 	// Until the Watchlist has a model: its format and the rows' own.
 	WatchNumberFormat watchFormat = WatchNumberFormat::Original;
 	QHash<QString, WatchNumberFormat> rowFormats;
 
-	// The live Plot's readings (LP-1): the rows' paths, taken again whenever
-	// the Watchlist's membership changed, then the frame's values.
+	// What the traces' paths were taken from: both readers' memberships, and
+	// a count that moves whenever either does.
+	quint64 tracedWatch = ~quint64{0}, tracedPlot = ~quint64{0}, traceMembership = 0;
+	quint64 traceMembershipNow()
+	{
+		const auto* own = qobject_cast<const WatchlistModel*>(plotWatch.model());
+		const quint64 a = watchModel() ? watchModel()->membership() : 0, b = own ? own->membership() : 0;
+		if (a != tracedWatch || b != tracedPlot) {
+			tracedWatch = a;
+			tracedPlot = b;
+			++traceMembership;
+		}
+		return traceMembership;
+	}
+	// The live Plot's readings (LP-1): the paths of the Watchlist's rows and of
+	// the Plot's own (RD-1a), taken again whenever either membership changed,
+	// then the frame's values.
 	void feedTraces(const WatchFrame& frame)
 	{
-		const auto* model = qobject_cast<const WatchlistModel*>(watch.model());
-		if (!model)
+		const auto* watched = qobject_cast<const WatchlistModel*>(watch.model());
+		if (!watched)
 			return;
-		if (traces.membership() != model->membership()) {
+		if (const auto membership = traceMembershipNow(); traces.membership() != membership) {
 			QHash<quint64, QString> paths;
 			QHash<QString, bool> categorical;
-			for (int row = 0; row < model->count(); ++row) {
-				const auto key = model->key(row);
-				if (watch_key::isUnresolved(key))
-					continue;
-				const auto index = model->index(row, 0, {});
-				const auto path = index.data(WatchlistModel::NameRole).toString();
-				paths.insert(quint64(key), path);
-				const bool states = index.data(WatchlistModel::CategoricalRole).toBool();
-				categorical.insert(path, states);
-				// The device's unit for the Plot's chips and Measure (VL-1),
-				// and its range for the chip that marks a reading past it (VL-3f).
-				traces.setUnit(path, states ? QString{} : index.data(WatchlistModel::UnitRole).toString());
-				const auto current = states ? runtime::RuntimeSchema{} : schema();
-				const auto utf8 = path.toUtf8();
-				const auto facts = current.valid()
-				                       ? value_limits::facts(current, std::string_view(utf8.constData(), std::size_t(utf8.size())))
-				                       : value_limits::Facts{};
-				if (facts.range)
-					traces.setRange(path, value_limits::numberOf(facts.low, facts.number),
-					                value_limits::numberOf(facts.high, facts.number),
-					                value_limits::beyondWords(facts, value_limits::Beyond::Above),
-					                value_limits::beyondWords(facts, value_limits::Beyond::Below),
-					                value_limits::beyondWords(facts, value_limits::Beyond::Outside));
-				else
-					traces.clearRange(path);
-				// An enum's names by code, from its editor's choices
-				// ("Idle (0)" and "0").
-				if (states) {
-					QHash<qint64, QString> names;
-					for (const auto& choice : index.data(WatchlistModel::EditorChoicesRole).toList()) {
-						const auto map = choice.toMap();
-						bool ok = false;
-						const auto code = map.value(QStringLiteral("text")).toString().toLongLong(&ok);
-						auto label = map.value(QStringLiteral("label")).toString();
-						const auto open = label.lastIndexOf(QStringLiteral(" ("));
-						if (ok && open > 0)
-							names.insert(code, label.left(open));
+			const auto* own = qobject_cast<const WatchlistModel*>(plotWatch.model());
+			for (const auto* model : {watched, own}) {
+				for (int row = 0; model && row < model->count(); ++row) {
+					const auto key = model->key(row);
+					if (watch_key::isUnresolved(key))
+						continue;
+					const auto index = model->index(row, 0, {});
+					const auto path = index.data(WatchlistModel::NameRole).toString();
+					paths.insert(quint64(key), path);
+					const bool states = index.data(WatchlistModel::CategoricalRole).toBool();
+					categorical.insert(path, states);
+					// The device's unit for the Plot's chips and Measure (VL-1),
+					// and its range for the chip that marks a reading past it (VL-3f).
+					traces.setUnit(path, states ? QString{} : index.data(WatchlistModel::UnitRole).toString());
+					const auto current = states ? runtime::RuntimeSchema{} : schema();
+					const auto utf8 = path.toUtf8();
+					const auto facts = current.valid()
+					                       ? value_limits::facts(current, std::string_view(utf8.constData(), std::size_t(utf8.size())))
+					                       : value_limits::Facts{};
+					if (facts.range)
+						traces.setRange(path, value_limits::numberOf(facts.low, facts.number),
+						                value_limits::numberOf(facts.high, facts.number),
+						                value_limits::beyondWords(facts, value_limits::Beyond::Above),
+						                value_limits::beyondWords(facts, value_limits::Beyond::Below),
+						                value_limits::beyondWords(facts, value_limits::Beyond::Outside));
+					else
+						traces.clearRange(path);
+					// An enum's names by code, from its editor's choices
+					// ("Idle (0)" and "0").
+					if (states) {
+						QHash<qint64, QString> names;
+						for (const auto& choice : index.data(WatchlistModel::EditorChoicesRole).toList()) {
+							const auto map = choice.toMap();
+							bool ok = false;
+							const auto code = map.value(QStringLiteral("text")).toString().toLongLong(&ok);
+							auto label = map.value(QStringLiteral("label")).toString();
+							const auto open = label.lastIndexOf(QStringLiteral(" ("));
+							if (ok && open > 0)
+								names.insert(code, label.left(open));
+						}
+						traces.setStates(path, std::move(names));
 					}
-					traces.setStates(path, std::move(names));
 				}
 			}
-			traces.setPaths(model->membership(), std::move(paths), std::move(categorical), frame.completed.monotonicNs);
+			traces.setPaths(membership, std::move(paths), std::move(categorical), frame.completed.monotonicNs);
 		}
 		traces.append(frame);
+	}
+	// The Plot's own rows made the plotted values the Watchlist does not hold
+	// on the device attached, in the Plot's order: a value taken into the
+	// Watchlist leaves them, one taken out of it while still plotted joins
+	// them, so no value is read by both. A plotted value this device lacks
+	// draws nothing until a device has it.
+	bool syncingPlot = false;
+	void syncPlotRows()
+	{
+		if (syncingPlot || !plotWatch.model() || !current() || updating || endpoints.changing())
+			return;
+		const QScopedValueRollback<bool> guard(syncingPlot, true);
+		QSet<QString> held;
+		if (const auto* model = watchModel())
+			for (int row = 0; row < model->count(); ++row)
+				held.insert(model->index(row, 0).data(WatchlistModel::NameRole).toString());
+		QStringList wanted;
+		for (const auto& path : traces.plotted())
+			if (!held.contains(path))
+				wanted << path;
+		QSet<WatchKey> drop;
+		QSet<QString> have;
+		if (const auto* own = qobject_cast<const WatchlistModel*>(plotWatch.model()))
+			for (int row = 0; row < own->count(); ++row) {
+				const auto path = own->index(row, 0).data(WatchlistModel::NameRole).toString();
+				if (wanted.contains(path) && !have.contains(path))
+					have.insert(path);
+				else
+					drop.insert(own->key(row));
+			}
+		if (!drop.isEmpty())
+			plotWatch.removeMany(drop);
+		QVector<WatchEntry> add;
+		for (const auto& path : std::as_const(wanted)) {
+			if (have.contains(path))
+				continue;
+			const auto resolved = plotWatch.resolvePath(path);
+			if (!resolved.missing && resolved.error.isEmpty())
+				for (const auto& entry : resolved.entries)
+					add.push_back(entry);
+		}
+		if (!add.isEmpty())
+			plotWatch.addEntries(add);
+		// Read with the Watchlist: while it polls, so do the Plot's own rows.
+		if (watch.active() && plotWatch.count() > 0 && !plotWatch.active())
+			plotWatch.begin(true);
+		else if (plotWatch.count() == 0 && plotWatch.active())
+			plotWatch.stop();
 	}
 	// Moves with every change of a format, from wherever it comes (a panel, a
 	// project loaded, an Undo).
@@ -1262,7 +1333,7 @@ struct DynamicConfiguratorProvider::Impl {
 		++treeEpoch;
 	}
 
-	explicit Impl(DynamicConfiguratorProvider* owner) : q(owner), watch(owner)
+	explicit Impl(DynamicConfiguratorProvider* owner) : q(owner), watch(owner), plotWatch(owner)
 	{}
 
 	bool current() const
@@ -1304,6 +1375,7 @@ struct DynamicConfiguratorProvider::Impl {
 		// only (WL-9 C4): another descriptor drops it.
 		if (auto* model = watchModel(); model && current())
 			model->dropHeldExcept(binding->fingerprint());
+		syncPlotRows();
 		if (!watch.resumes() || watch.active() || !current())
 			return;
 		const auto device = binding->fingerprint();
@@ -1312,6 +1384,8 @@ struct DynamicConfiguratorProvider::Impl {
 			return;
 		}
 		watch.begin(true);
+		if (plotWatch.count() > 0)
+			plotWatch.begin(true);
 	}
 
 	void present(bool notify = true)
@@ -1767,6 +1841,7 @@ struct DynamicConfiguratorProvider::Impl {
 					return;
 				}
 				watch.retire();
+				plotWatch.retire();
 				batch.retire();
 				// A disconnect breaks every line on the Plot.
 				traces.breakAll(WatchTraces::PauseReason::Disconnected);
@@ -1784,6 +1859,7 @@ struct DynamicConfiguratorProvider::Impl {
 					// Polling goes on and reads again at once; a stopped list
 					// shows its values as stale.
 					watch.dataChanged();
+					plotWatch.dataChanged();
 					batch.invalidateValues();
 					// The structure stays: a Field's from its definition, a
 					// request's and a response's with "–".
@@ -1855,10 +1931,13 @@ struct DynamicConfiguratorProvider::Impl {
 		updating = false;
 		// A write, Command or Service may have changed watched values: the
 		// Watchlist reads them again now rather than on its next tick.
-		if (applyDone && state)
+		if (applyDone && state) {
 			watch.wake(state->endpointId);
-		else if (commandDone || serviceDone)
+			plotWatch.wake(state->endpointId);
+		} else if (commandDone || serviceDone) {
 			watch.wake();
+			plotWatch.wake();
+		}
 		if (watchWriteDone.has_value()) {
 			// After any finished write attempt (confirmed, refused or of unknown
 			// outcome) the row shows the device's value: read it again at once
@@ -1869,6 +1948,8 @@ struct DynamicConfiguratorProvider::Impl {
 				watch.wake(writeId);
 			else
 				watch.readQuietly();
+			if (plotWatch.active())
+				plotWatch.wake(writeId);
 		}
 		if (continueWatchWrite)
 			submitWatchWrite();
@@ -2150,6 +2231,24 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
 			Q_EMIT p->q->watchCompleted(frame);
 		}
 	});
+	d->plotWatch.setNotify(
+	    [weak] {
+		    if (auto p = weak.lock())
+			    p->notify();
+	    },
+	    [weak] {
+		    const auto p = weak.lock();
+		    return !p || p->busy() || p->updating;
+	    });
+	d->plotWatch.setPushAllowed(false);
+	d->plotWatch.setCompletionObserver([weak](const WatchFrame& frame) {
+		if (const auto p = weak.lock(); p && p->q)
+			p->feedTraces(frame);
+	});
+	connect(&d->traces, &WatchTraces::plottedChanged, this, [weak] {
+		if (const auto p = weak.lock())
+			p->syncPlotRows();
+	});
 	// A value inside a struct or array Field is written by writing its whole
 	// Field, which one write must hold.
 	d->watch.setWritable([weak](WatchKey key) {
@@ -2183,6 +2282,7 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
 		    if (auto p = weak.lock(); p && p->q)
 		    {
 			    p->watch.wake();
+			    p->plotWatch.wake();
 			    Q_EMIT p->q->batchFinished();
 		    }
 	    });
@@ -2238,6 +2338,7 @@ void DynamicConfiguratorProvider::setBinding(DynamicConfiguratorBinding* binding
 	if (!p->releasePreviewLeases())
 		return;
 	p->watch.retire();
+	p->plotWatch.retire();
 	p->batch.retire();
 	if (!alive)
 		return;
@@ -3379,12 +3480,24 @@ void DynamicConfiguratorProvider::setWatchSource(WatchlistSource source)
 	auto p = d;
 	// Which Fields can be held may differ with the new source.
 	p->treeChanged();
+	const bool first = !p->plotWatch.model();
+	p->plotWatch.setSource(source);
 	{
 		WatchRows::Changes held{p->rows};
 		p->watch.setSource(std::move(source));
 	}
 	// The Watchlist's model exists from its first source on.
 	p->rows.setSource(p->watch.model());
+	if (first && p->watch.model()) {
+		std::weak_ptr<Impl> weak = p;
+		const auto sync = [weak] {
+			if (const auto locked = weak.lock())
+				locked->syncPlotRows();
+		};
+		connect(p->watch.model(), &QAbstractItemModel::rowsInserted, this, sync);
+		connect(p->watch.model(), &QAbstractItemModel::rowsRemoved, this, sync);
+		connect(p->watch.model(), &QAbstractItemModel::modelReset, this, sync);
+	}
 	if (auto* model = qobject_cast<WatchlistModel*>(p->watch.model())) {
 		model->setFormat(p->watchFormat);
 		if (!p->rowFormats.isEmpty())
@@ -3398,6 +3511,7 @@ void DynamicConfiguratorProvider::pollWatch()
 {
 	auto p = d;
 	p->watch.poll();
+	p->plotWatch.poll();
 }
 
 QAbstractItemModel* DynamicConfiguratorProvider::watchlist() const
@@ -3431,14 +3545,15 @@ bool DynamicConfiguratorProvider::watchReadManySupported() const
 	return d->watch.supported();
 }
 
+// Reading runs while either the Watchlist or the Plot's own rows (RD-1a) do.
 bool DynamicConfiguratorProvider::watchActive() const
 {
-	return d->watch.active();
+	return d->watch.active() || d->plotWatch.active();
 }
 
 bool DynamicConfiguratorProvider::watchPending() const
 {
-	return d->watch.pending();
+	return d->watch.pending() || d->plotWatch.pending();
 }
 
 bool DynamicConfiguratorProvider::canAddWatch() const
@@ -3452,9 +3567,14 @@ int DynamicConfiguratorProvider::watchCount() const
 	return d->watch.count();
 }
 
+int DynamicConfiguratorProvider::plotReadCount() const
+{
+	return d->plotWatch.count();
+}
+
 bool DynamicConfiguratorProvider::watchReadable() const
 {
-	return d->watch.readable();
+	return d->watch.readable() || d->plotWatch.readable();
 }
 
 QString DynamicConfiguratorProvider::watchStatus() const
@@ -3511,6 +3631,7 @@ void DynamicConfiguratorProvider::setWatchIntervalMs(int ms)
 {
 	auto p = d;
 	p->watch.setInterval(ms);
+	p->plotWatch.setInterval(ms);
 }
 
 bool DynamicConfiguratorProvider::watchPushAllowed() const
@@ -4038,7 +4159,7 @@ QVariantMap DynamicConfiguratorProvider::dropPlan(const QVariantList& items, con
 		out[QStringLiteral("count")] = int(fresh.size());
 		const int room = WatchTraces::limit - int(p->traces.plotted().size());
 		if (values.isEmpty())
-			return refuse(words("Nothing here can be plotted: the Plot draws values the Watchlist reads."));
+			return refuse(words("Nothing here can be plotted on this device."));
 		if (fresh.isEmpty())
 			return refuse(values.size() == 1 ? words("%1 is on the Plot already.").arg(values.first())
 			                                 : words("These %L1 values are on the Plot already.").arg(values.size()));
@@ -4047,15 +4168,9 @@ QVariantMap DynamicConfiguratorProvider::dropPlan(const QVariantList& items, con
 			                  .arg(fresh.size())
 			                  .arg(room)
 			                  .arg(WatchTraces::limit));
-		if (adds > watchLimit() - watchCount())
-			return refuse(words("Can't plot %L1 values: the Watchlist has room for %L2 more of its %L3.")
-			                  .arg(fresh.size())
-			                  .arg(watchLimit() - watchCount())
-			                  .arg(watchLimit()));
-		auto text = fresh.size() == 1 ? words("Drop to plot %1").arg(fresh.first())
-		                              : words("Drop to plot %L1 values").arg(fresh.size());
-		if (adds > 0)
-			text += adds == 1 ? words(" · 1 joins the Watchlist") : words(" · %L1 join the Watchlist").arg(adds);
+		// The Plot reads what the Watchlist does not (RD-1a): nothing joins it.
+		const auto text = fresh.size() == 1 ? words("Drop to plot %1").arg(fresh.first())
+		                                    : words("Drop to plot %L1 values").arg(fresh.size());
 		out[QStringLiteral("status")] = QStringLiteral("ok");
 		out[QStringLiteral("words")] = text;
 		return out;
@@ -4157,9 +4272,27 @@ QVariantMap DynamicConfiguratorProvider::dropOn(const QVariantList& items, const
 		plan[QStringLiteral("message")] = plan.value(QStringLiteral("words"));
 		return plan;
 	}
-	// The Plot: its values join the Watchlist and the Plot in one step.
+	// The Plot: its values are plotted, and read by the Plot's own reader
+	// where the Watchlist does not hold them (RD-1a) - no Watchlist row.
 	const bool plot = target == QLatin1String("plot");
-	const QScopedValueRollback<QString> key(p->dropKey, plot ? QStringLiteral("drop.%1").arg(++p->drops) : QString{});
+	if (plot) {
+		const auto values = plan.value(QStringLiteral("values")).toStringList();
+		const QScopedValueRollback<QString> key(p->dropKey, QStringLiteral("drop.%1").arg(++p->drops));
+		const auto plotted = p->traces.plotMany(values, p->dropKey);
+		const int curves = plotted.value(QStringLiteral("added")).toInt();
+		plan[QStringLiteral("added")] = curves;
+		if (curves == 0) {
+			plan[QStringLiteral("status")] = QStringLiteral("refused");
+			plan[QStringLiteral("message")] = plotted.value(QStringLiteral("refusal")).toString();
+			return plan;
+		}
+		if (const auto serial = p->undoHistory ? p->undoHistory->undoSerial() : 0)
+			plan[QStringLiteral("serial")] = serial;
+		plan[QStringLiteral("message")] = tail(curves == 1 ? words("Plotted %1").arg(plotted.value(QStringLiteral("last")).toString())
+		                                                   : words("Plotted %L1 values").arg(curves),
+		                                       notValues);
+		return plan;
+	}
 	const auto added = addWatchPaths(lines);
 	plan[QStringLiteral("serial")] = added.value(QStringLiteral("serial"));
 	if (added.value(QStringLiteral("status")).toString() != QLatin1String("ok")) {
@@ -4168,24 +4301,12 @@ QVariantMap DynamicConfiguratorProvider::dropOn(const QVariantList& items, const
 		return plan;
 	}
 	const int count = added.value(QStringLiteral("added")).toInt();
-	if (!plot) {
-		plan[QStringLiteral("added")] = count;
-		auto text = count == 1 && lines.size() == 1 ? words("Added %1").arg(lines.first())
-		                                             : words("Added %L1 values").arg(count);
-		if (!from.isEmpty() && !(count == 1 && lines.size() == 1))
-			text = words("%1 from %2").arg(text, from);
-		plan[QStringLiteral("message")] = tail(text, notValues);
-		return plan;
-	}
-	const auto values = plan.value(QStringLiteral("values")).toStringList();
-	const auto plotted = p->traces.plotMany(values, p->dropKey);
-	const int curves = plotted.value(QStringLiteral("added")).toInt();
-	plan[QStringLiteral("added")] = curves;
-	if (const auto serial = p->undoHistory ? p->undoHistory->undoSerial() : 0)
-		plan[QStringLiteral("serial")] = serial;
-	plan[QStringLiteral("message")] = tail(curves == 1 ? words("Plotted %1").arg(plotted.value(QStringLiteral("last")).toString())
-	                                                   : words("Plotted %L1 values").arg(curves),
-	                                       notValues);
+	plan[QStringLiteral("added")] = count;
+	auto text = count == 1 && lines.size() == 1 ? words("Added %1").arg(lines.first())
+	                                             : words("Added %L1 values").arg(count);
+	if (!from.isEmpty() && !(count == 1 && lines.size() == 1))
+		text = words("%1 from %2").arg(text, from);
+	plan[QStringLiteral("message")] = tail(text, notValues);
 	return plan;
 }
 
@@ -5352,12 +5473,18 @@ void DynamicConfiguratorProvider::refreshWatch()
 {
 	auto p = d;
 	p->watch.begin(false);
+	if (p->plotWatch.count() > 0)
+		p->plotWatch.begin(false);
 }
 
+// Start reads the Watchlist's rows and the Plot's own (RD-1a), whichever has
+// something on this device.
 void DynamicConfiguratorProvider::startWatch()
 {
 	auto p = d;
-	if (p->watch.begin(true) && p->current())
+	const bool watched = p->watch.begin(true);
+	const bool plotted = p->plotWatch.count() > 0 && p->plotWatch.begin(true);
+	if ((watched || plotted) && p->current())
 		p->pollDevice = p->binding->fingerprint();
 }
 
@@ -5535,6 +5662,7 @@ void DynamicConfiguratorProvider::stopWatch()
 {
 	auto p = d;
 	p->watch.stop();
+	p->plotWatch.stop();
 	// The Plot's lines end here; the time not read is not drawn.
 	p->traces.breakAll();
 }

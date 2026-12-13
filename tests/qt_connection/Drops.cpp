@@ -292,12 +292,14 @@ unsigned dropsAtAnyDepth()
 	DCHECK(done.value("added").toInt() == 0 && provider->watchCount() == 1 && traces->plotted().isEmpty());
 	const QVariantList two{item("field", "power/metrology/harmonics/phaseB/H3"), item("member", "adc/Config.Gain")};
 	plan = provider->dropPlan(two, QStringLiteral("plot"));
-	DCHECK(plan.value("status") == "ok" && plan.value("words") == QStringLiteral("Drop to plot 2 values · 2 join the Watchlist"));
+	DCHECK(plan.value("status") == "ok" && plan.value("words") == QStringLiteral("Drop to plot 2 values"));
 	done = provider->dropOn(two, QStringLiteral("plot"));
-	DCHECK(done.value("added").toInt() == 2 && provider->watchCount() == 3 && traces->plotted().size() == 2);
-	// One step for the rows and the curves: one Undo takes both.
+	// Plotted, and read by the Plot itself (RD-1a): the Watchlist keeps its row.
+	DCHECK(done.value("added").toInt() == 2 && provider->watchCount() == 1 && traces->plotted().size() == 2 &&
+	       provider->plotReadCount() == 2);
+	// One step for the curves: one Undo takes them.
 	DCHECK(history.undoText() == QStringLiteral("Plot 2 values") && done.value("serial").toInt() == history.undoSerial());
-	DCHECK(history.undo() && traces->plotted().isEmpty() && provider->watchCount() == 1);
+	DCHECK(history.undo() && traces->plotted().isEmpty() && provider->watchCount() == 1 && provider->plotReadCount() == 0);
 	plan = provider->dropPlan({item("field", "power/metrology/harmonics/phaseA/H3")}, QStringLiteral("plot"));
 	DCHECK(plan.value("words") == QStringLiteral("Drop to plot power/metrology/harmonics/phaseA/H3"));
 
@@ -431,13 +433,14 @@ ApplicationWindow {
 	DCHECK(window->grabWindow().save(QStringLiteral("plot-refusal.png")));
 	drop(window, plotAt, group.get());
 	DCHECK(traces->plotted().isEmpty() && provider->watchCount() == 29);
-	// What fits plots, its values joining the Watchlist, one Undo.
+	// What fits plots - read by the Plot where the Watchlist does not read it
+	// (RD-1a), the Watchlist untouched - one Undo.
 	std::unique_ptr<QMimeData> pair(payload(two));
 	enter(window, plotAt, pair.get());
-	DCHECK(plotWords->property("text").toString() == QStringLiteral("Drop to plot 2 values · 1 joins the Watchlist"));
+	DCHECK(plotWords->property("text").toString() == QStringLiteral("Drop to plot 2 values"));
 	drop(window, plotAt, pair.get());
-	DCHECK(traces->plotted().size() == 2 && provider->watchCount() == 30);
-	DCHECK(history.undo() && traces->plotted().isEmpty() && provider->watchCount() == 29);
+	DCHECK(traces->plotted().size() == 2 && provider->watchCount() == 29 && provider->plotReadCount() == 1);
+	DCHECK(history.undo() && traces->plotted().isEmpty() && provider->watchCount() == 29 && provider->plotReadCount() == 0);
 	// Esc, or a release outside any target: the frame clears, nothing is said.
 	enter(window, plotAt, pair.get());
 	DCHECK(plotFrame->isVisible());

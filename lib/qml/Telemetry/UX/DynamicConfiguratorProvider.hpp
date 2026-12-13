@@ -346,8 +346,8 @@ public:
 	QString deviceName() const;
 	void setDeviceName(const QString& name);
 	// The Plot's "+ Value" (WL-10b): what a typed path would plot, in words,
-	// and plotting it - its values join the Watchlist and the Plot in one
-	// step, as a drop does: {status: adds or refused, words, count, values,
+	// and plotting it, as a drop does - read by the Plot's own reader where
+	// the Watchlist does not hold it (RD-1a): {status: adds or refused, words, count, values,
 	// colorIndex (the next curve's colour place)}; plotPaths answers as
 	// dropOn does.
 	Q_INVOKABLE QVariantMap checkPlotPath(const QString& text) const;
@@ -371,6 +371,9 @@ public:
 	bool watchPending() const;
 	bool canAddWatch() const;
 	int watchCount() const;
+	// RD-1a: how many plotted values the Plot reads itself - those the
+	// Watchlist does not hold - on the device attached.
+	int plotReadCount() const;
 	bool watchReadable() const;
 	QString watchStatus() const;
 	QVariantMap watchPace() const;

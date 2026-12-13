@@ -1,7 +1,9 @@
-// The live Plot (LP-1): the values the Watchlist reads, as lines over the
-// time of day, following the newest reading. A value is put on it from the
-// Watchlist row's menu (Plot) and taken off by its chip's ×; its readings
-// stay in memory either way - the last ten minutes of every watched value.
+// The live Plot (LP-1): values the device gives, as lines over the time of
+// day, following the newest reading. A value is put on it from the
+// Watchlist row's menu (Plot), a drop or "+ Value", and taken off by its
+// chip's ×; a value the Watchlist does not hold is read for the Plot itself
+// while reading runs (RD-1a). Readings stay in memory - the last ten minutes
+// of every value read.
 // Follow keeps the newest readings at the right edge; unticked, the picture
 // holds still while reading goes on. 10 s, 1 min, 10 min or All choose the
 // span and follow again; a drag moves the picture in time and values (its
@@ -36,8 +38,8 @@ FocusScope {
     // A provider's WatchTraces (provider.watchTraces); null shows nothing.
     property var traces: null
     // The provider, optional: with it, values dropped from the Device tree
-    // join the Watchlist first, so they are read and plotted (LP-1g3), and
-    // "+ Value" plots a path typed (WL-10b).
+    // are plotted and read for the Plot where the Watchlist does not read
+    // them (RD-1a), and "+ Value" plots a path typed (WL-10b).
     property var provider: null
     // "+ Value" is offered: a live Plot over a provider that plots paths.
     readonly property bool adds: !recording && !!provider && typeof provider.plotPaths === "function"
@@ -255,8 +257,8 @@ FocusScope {
     function dropPaths(payload) {
         settleFrom = plotted.length
         settleUntil = Date.now() + 600
-        // Rows picked in the Device tree: the provider plots them, with
-        // their values joining the Watchlist, as one step.
+        // Rows picked in the Device tree: the provider plots them, as one
+        // step; its own reader reads what the Watchlist does not.
         if (payload && payload.from === "device" && Array.isArray(payload.items) && provider
             && typeof provider.dropOn === "function") {
             const result = provider.dropOn(payload.items, "plot")
@@ -275,6 +277,21 @@ FocusScope {
         if (!traces || dropped.length === 0)
             return false
         let values = dropped
+        // Device tree paths: the provider plots them and reads what the
+        // Watchlist does not (RD-1a); without plotPaths, they join the
+        // Watchlist first, as before.
+        if (payload.from === "device" && provider && typeof provider.plotPaths === "function") {
+            const result = provider.plotPaths(dropped)
+            const words = result.message || result.refusal || ""
+            if (result.status !== "ok" || !(result.added > 0)) {
+                tell(words, "refusal")
+                return false
+            }
+            notice = ""
+            if (words.length > 0)
+                tell(words, "plotted")
+            return true
+        }
         if (payload.from === "device") {
             if (!provider || typeof provider.addWatchPaths !== "function" || typeof provider.watchPaths !== "function") {
                 tell(qsTr("Add these to the Watchlist first; the Plot draws what the Watchlist reads."), "refusal")
@@ -318,13 +335,14 @@ FocusScope {
         return added > 0
     }
     // What a drop will do, said while a drag is over the Plot. A Device tree
-    // branch joins the Watchlist whole - often more than the sixteen curves
+    // branch holds every value under it - often more than the sixteen curves
     // the Plot draws - so it says so.
     function dropWords(payload) {
         const paths = payload && payload.paths ? Array.from(payload.paths) : []
         if (paths.length === 0)
             return ""
-        if (payload.from === "device")
+        // Without plotPaths a Device tree's values join the Watchlist first.
+        if (payload.from === "device" && !(provider && typeof provider.plotPaths === "function"))
             return paths.length === 1 ? qsTr("Drop to add %1 to the Watchlist and plot it").arg(paths[0])
                                       : qsTr("Drop to add %L1 to the Watchlist and plot them").arg(paths.length)
         return paths.length === 1 ? qsTr("Drop to plot %1").arg(paths[0]) : qsTr("Drop to plot %L1 values").arg(paths.length)
@@ -2579,6 +2597,21 @@ FocusScope {
             }
         }
         MenuSeparator {}
+        // A curve the Plot reads itself (RD-1a): into the Watchlist in one
+        // step, which then reads it. Not on the Trend, nor without a provider.
+        MenuItem {
+            objectName: "plotChipWatch"
+            readonly property bool held: {
+                void (plot.provider ? plot.provider.watchCount : 0)
+                return !plot.provider || typeof plot.provider.watchPaths !== "function"
+                       || plot.provider.watchPaths().indexOf(chipMenu.path) >= 0
+            }
+            visible: !plot.recording && !!plot.provider && typeof plot.provider.addWatchPaths === "function"
+            height: visible ? implicitHeight : 0
+            enabled: !held
+            text: held ? qsTr("In the Watchlist") : qsTr("Add to the Watchlist")
+            onTriggered: plot.provider.addWatchPaths([chipMenu.path])
+        }
         MenuItem {
             objectName: "plotChipSettingsItem"
             text: qsTr("Curve settings…")

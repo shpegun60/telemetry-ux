@@ -2,8 +2,8 @@
 // height, "+ Value". A click, Enter on it, or Insert with the Plot focused
 // turns it into the one "+" row (PathAddRow) with the Plot's mask - groups,
 // Fields and values a curve can draw - at least 18 × the body size, on a line
-// of its own when the row has no room. What it plots joins the Watchlist, as
-// a drop does, in one step. The line under it shows the colour the next
+// of its own when the row has no room. What it plots is read for the Plot
+// where the Watchlist does not read it (RD-1a), as a drop is. The line under it shows the colour the next
 // curve takes, the Plot's next free palette place; past 8 curves it warns,
 // and plotting them in a new Plot (Ctrl+Enter) is offered, off with its
 // reason while the window has one Plot. Full, the chip says "16 of 16" and
