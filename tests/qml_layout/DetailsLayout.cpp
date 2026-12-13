@@ -1163,6 +1163,67 @@ int main(int argc, char** argv)
 			CHECK(near(in(plus, column).top(), header->height() + 3 * size("rowHeight")));
 			if (exact)
 				CHECK(near(in(plus, column).top(), 88));
+			// CO-1c: the list's columns the user arranges. Outcome moved before
+			// Item from the keys, Item narrowed by the keys, every row's cells
+			// under the titles and the row's … × at the right end; the menu's
+			// Reset puts the panel's own layout back.
+			if (exact) {
+				auto* columns = need(header, "batchListColumnHeader");
+				auto* layout = batchPanel->findChild<QObject*>(QStringLiteral("batchListColumnLayout"));
+				CHECK(layout && layout->property("key").toString() == QStringLiteral("batch.list"));
+				const auto order = [&] { return layout->property("order").toStringList(); };
+				const QStringList defaults{QStringLiteral("number"), QStringLiteral("operation"), QStringLiteral("item"),
+				                           QStringLiteral("outcome"), QStringLiteral("actions")};
+				CHECK(order() == defaults);
+				const auto left = [](QQuickItem* item) { return item->mapToScene(QPointF{0, 0}).x(); };
+				const auto lined = [&] {
+					for (auto* row : all(batchPanel, QStringLiteral("batchRow")))
+						if (!near(left(need(row, "batchRowKind")), left(need(header, "batchListOperationLabel"))) ||
+						    !near(left(need(row, "batchRowName")), left(need(header, "batchListItemLabel"))) ||
+						    !near(left(need(row, "batchRowOutcomeCell")), left(need(header, "batchListOutcomeLabel"))))
+							return false;
+					return true;
+				};
+				CHECK(lined());
+				const auto cellIndex = [&](const char* id) {
+					const auto cells = columns->property("cells").toList();
+					for (int i = 0; i < cells.size(); ++i)
+						if (cells.at(i).toMap().value(QStringLiteral("id")) == QLatin1String(id))
+							return i;
+					return -1;
+				};
+				columns->forceActiveFocus(Qt::TabFocusReason);
+				settle(2);
+				columns->setProperty("focusIndex", cellIndex("outcome"));
+				QTest::keyClick(window, Qt::Key_Left, Qt::ControlModifier | Qt::ShiftModifier);
+				settle(4);
+				CHECK(order().indexOf(QStringLiteral("outcome")) < order().indexOf(QStringLiteral("item")));
+				CHECK(left(need(header, "batchListOutcomeLabel")) < left(need(header, "batchListItemLabel")) && lined());
+				// Narrowed by four ems: the room it leaves stays before the … ×.
+				const auto itemWidth = need(header, "batchListItemLabel")->width();
+				columns->setProperty("focusIndex", cellIndex("item"));
+				QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier | Qt::ShiftModifier);
+				settle(4);
+				CHECK(need(header, "batchListItemLabel")->width() < itemWidth - 3 * size("bodyPixels") && lined());
+				// (The … and × show on the hovered or current row; their place is kept.)
+				for (auto* row : all(batchPanel, QStringLiteral("batchRow"))) {
+					auto* remove = find(row, QStringLiteral("removeBatchButton"), false);
+					auto* actions = remove ? remove->parentItem() : nullptr;
+					CHECK(actions && near(actions->mapToScene(QPointF{actions->width(), 0}).x(),
+					                      left(list) + list->width() - size("padding")));
+				}
+				shot(window, output, QStringLiteral("batch-list-columns-arranged.png"));
+				QMetaObject::invokeMethod(columns, "openMenu", Q_ARG(QVariant, 1));
+				settle(4);
+				QObject* reset = find(window->contentItem(), QStringLiteral("columnMenuReset"));
+				CHECK(reset && reset->property("enabled").toBool());
+				QMetaObject::invokeMethod(reset, "triggered");
+				settle(4);
+				CHECK(order() == defaults && !layout->property("touched").toBool() && lined());
+				CHECK(near(need(header, "batchListItemLabel")->width(), itemWidth));
+				list->forceActiveFocus(Qt::TabFocusReason);
+				settle(2);
+			}
 			// No highlight of the list's own (the radius one went): the row draws
 			// its square fill; a ListView's stand-in item draws nothing.
 			CHECK(!list->property("highlight").value<QObject*>());

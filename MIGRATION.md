@@ -3106,3 +3106,49 @@ the Batch and the tables follow.
   shown; `firstX(width)` is where the first column starts, and the rows'
   rooms (`valueRoom`, `restRoom`, `captionRoom`) end there. Each heading is a
   new Tab stop before its table.
+
+## Columns the user arranges: Files, the Batch list, the Viewer, Plot › Measure (CO-1c, December 2026)
+
+Every remaining panel with column titles gets a `ColumnArrangement` and a
+`ColumnHeader`; each lays its cells where it works out the user's columns
+start, so a row's cells stay under the titles at any indent.
+
+- `DeviceFilesPanel`: `deviceFilesColumnLayout` (key `files`: Name, Size,
+  Kind, Access) and `deviceFilesColumnHeader`. `columnX` and `nameRight` are
+  handed to every `DeviceFileRow` (new properties `columnX`, `nameRight`,
+  `accessShown`); the row's cells are placed, no longer a `RowLayout`, and
+  the folder's count of selected files stands at the end of the Name cell.
+  Size never under its widest number, Kind never under its title; Kind still
+  goes below 360 px and Access stays, unless the user showed or hid them.
+- `BatchPanel`'s list: `batchListColumnLayout` (key `batch.list`) and
+  `batchListColumnHeader`. # keeps the left end and the row's … × the right;
+  Operation (a narrowed one cuts the verb, never the glyph), Item and Outcome
+  move and size. `kindX` is still where the first column after # starts.
+- The Viewer's table: `FileTableModel::setColumnOrder()` shows the file's
+  columns in an order (empty: all, in the file's), and `TableRowsModel` has
+  `setColumnOrder()`, `fileColumn()` and `fileColumns` ([{heading, numeric}],
+  every column of the file) with `fileColumnsChanged`. The model's columns
+  are the shown ones, so Filter, Find, Copy and the sort see only those; the
+  sort stays on its file column across an order and ends when it is hidden.
+  `TablePane` keeps one arrangement per set of headings
+  (`viewer.table.<hash>`) in `tableColumnLayout`, with `tableColumnHeader`
+  over the headings; Enter on a title sorts by it.
+- `ModbusMapView`: `modbusMapColumnLayout` (key `viewer.modbus`, the map's
+  column titles) and `modbusMapColumnHeader`, beside the list and shifted
+  with its sideways scroll; the titles and the rows' cells
+  (`modbusMapCell_<title>`) follow the arrangement, Copy keeps the map's own
+  order.
+- `ValuesView`: `valuesColumnLayout` (key `viewer.values`) and
+  `valuesColumnHeader` (`fromRight`); Value, Type and rw hang from the right
+  edge in the user's order. `ValuesRow` takes `columnX`, `groupLeft` and
+  `groupWidth`, and without them lays the default order itself as before.
+- `TracePlot`'s Measure table: `plotMeasureColumnLayout` (key `plot.measure`)
+  and `plotMeasureColumnHeader`. The swatch and the name keep the left end
+  and the × the right; Unit and the figures move, size and hide. `columns`
+  is still the count the room allows and the default; `keys` is now the
+  figures shown in the user's order; `sharesCells` is gone - a state's
+  shares go over `sharesSpan`, the widest run of shown figures without its
+  reading and Δ. A figure is never narrower than its widest number.
+- `ColumnStore`'s keys now also `files`, `batch.list`, `viewer.table.<hash>`,
+  `viewer.modbus`, `viewer.values` and `plot.measure`. Each header is a new
+  Tab stop before its rows.

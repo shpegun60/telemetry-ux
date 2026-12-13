@@ -92,9 +92,87 @@ Pane {
         return Math.ceil(Math.min(Math.max(captionFont.advanceWidth(qsTr("Outcome")), outcomeSeen),
                                   Math.max(Type.bodyPixels * 4, items.width * 0.35)))
     }
-    // The x of each column in the list: | 6 | # | 12 | Operation | 12 | Item | 12 | Outcome | … × | 6 |.
+    // The list's columns: | 6 | # | 12 | Operation | 12 | Item | 12 | Outcome | 12 | … × | 6 |
+    // by default. # keeps the left end and the row's … × the right; the user
+    // moves and sizes the three between (CO-1, the client's
+    // doc/COLUMNS_IN_EVERY_VIEW.md). kindX is where the first of them starts,
+    // under which the "+" row writes.
     readonly property real kindX: Type.padding + numberWidth + Type.columnGap
-    readonly property real itemX: kindX + kindWidth + Type.columnGap
+    ColumnArrangement {
+        id: listColumns
+        objectName: "batchListColumnLayout"
+        key: "batch.list"
+        columns: [
+            {id: "number", title: qsTr("#"), kind: "glyph", anchor: "start"},
+            {id: "operation", title: qsTr("Operation"), kind: "text"},
+            {id: "item", title: qsTr("Item"), kind: "name"},
+            {id: "outcome", title: qsTr("Outcome"), kind: "text"},
+            {id: "actions", title: "", kind: "action", anchor: "end"}
+        ]
+    }
+    // The widths the user gave, in pixels at this zoom; a column never takes
+    // more than 60 % of the list.
+    readonly property var listUserWidths: {
+        void listColumns.revision
+        const out = {}
+        for (const id of ["operation", "item", "outcome"]) {
+            const ems = listColumns.widthEms(id)
+            if (ems > 0)
+                out[id] = id === "item" ? ems * Type.bodyPixels : Math.min(ems * Type.bodyPixels, items.width * 0.6)
+        }
+        return out
+    }
+    // Operation keeps at least its glyph, Outcome its first characters; a
+    // narrower verb or outcome is cut.
+    readonly property real operationWidth: listUserWidths.operation > 0
+        ? Math.max(Type.iconSize + Type.tight, listUserWidths.operation) : kindWidth
+    readonly property real outcomeColumn: listUserWidths.outcome > 0
+        ? Math.max(Type.nameFloor, listUserWidths.outcome) : outcomeWidth
+    readonly property real actionsWidth: Type.rowHeight * 2
+    function listColumnWidth(id) {
+        return id === "number" ? numberWidth : id === "operation" ? operationWidth
+             : id === "outcome" ? outcomeColumn : id === "actions" ? actionsWidth : 0
+    }
+    // Item takes what the others leave, or less when the user narrowed it;
+    // what it leaves then stays before the row's … ×.
+    readonly property real itemRoom: {
+        void listColumns.revision
+        const order = listColumns.order
+        let others = 0
+        for (const id of order)
+            others += listColumnWidth(id)
+        return Math.max(0, items.width - 2 * Type.padding - others - (order.length - 1) * Type.columnGap)
+    }
+    readonly property real itemWidth: listUserWidths.item > 0
+        ? Math.min(itemRoom, Math.max(Type.nameFloor, listUserWidths.item)) : itemRoom
+    // Where each column starts, in the header and in every row.
+    readonly property var listColumnX: {
+        void listColumns.revision
+        const out = {}
+        let x = Type.padding
+        for (const id of listColumns.order) {
+            if (id === "actions")
+                continue
+            out[id] = x
+            x += (id === "item" ? itemWidth : listColumnWidth(id)) + Type.columnGap
+        }
+        out.actions = items.width - Type.padding - actionsWidth
+        return out
+    }
+    readonly property var listTitles: ({number: qsTr("#"), operation: qsTr("Operation"), item: qsTr("Item"),
+                                        outcome: qsTr("Outcome")})
+    // The header's columns as laid out now, left to right.
+    readonly property var listCells: {
+        void listColumns.revision
+        const out = []
+        for (const id of listColumns.order) {
+            if (id === "actions")
+                continue
+            out.push({id: id, x: listColumnX[id], width: id === "item" ? itemWidth : listColumnWidth(id),
+                      title: listTitles[id], movable: id !== "number", resizable: id !== "number"})
+        }
+        return out
+    }
     // Whether the items can be moved now: by the keys, the menu or a drag.
     readonly property bool canReorder: !provider.busy && !provider.batchPending && provider.batchCount > 1
     // An item's verb in the Operation column, Details' verbs (DD-2): what it
@@ -399,10 +477,10 @@ Pane {
                         Layout.fillWidth: true
                         Layout.preferredHeight: Type.rowHeight
                         Accessible.role: Accessible.ColumnHeader
-                        Accessible.name: qsTr("#, Operation, Item, Outcome")
+                        Accessible.name: panel.listCells.map(function(cell) { return cell.title }).join(", ")
                         ColumnLabel {
                             objectName: "batchListNumberLabel"
-                            x: Type.padding
+                            x: panel.listColumnX.number
                             width: panel.numberWidth
                             height: parent.height
                             text: qsTr("#")
@@ -410,26 +488,36 @@ Pane {
                         }
                         ColumnLabel {
                             objectName: "batchListOperationLabel"
-                            x: panel.kindX
-                            width: panel.kindWidth
+                            x: panel.listColumnX.operation
+                            width: panel.operationWidth
                             height: parent.height
                             text: qsTr("Operation")
                         }
                         ColumnLabel {
                             objectName: "batchListItemLabel"
-                            x: panel.itemX
-                            width: Math.max(0, outcomeLabel.x - Type.columnGap - x)
+                            x: panel.listColumnX.item
+                            width: panel.itemWidth
                             height: parent.height
                             text: qsTr("Item")
                         }
                         ColumnLabel {
-                            id: outcomeLabel
                             objectName: "batchListOutcomeLabel"
-                            x: parent.width - Type.padding - Type.rowHeight * 2 - Type.columnGap - width
-                            width: panel.outcomeWidth
+                            x: panel.listColumnX.outcome
+                            width: panel.outcomeColumn
                             height: parent.height
                             text: qsTr("Outcome")
                             horizontalAlignment: Text.AlignRight
+                        }
+                        // CO-1: drag a gap to size a column, a title to move
+                        // it, right-click for the columns; one Tab stop.
+                        ColumnHeader {
+                            objectName: "batchListColumnHeader"
+                            anchors.fill: parent
+                            layout: listColumns
+                            cells: panel.listCells
+                            gap: Type.columnGap
+                            guideHeight: items.height
+                            onLeave: items.forceActiveFocus()
                         }
                         Rectangle {
                             objectName: "batchListRule"
@@ -720,30 +808,38 @@ Pane {
                                 Accessible.ignored: true
                             }
                             // Not anchored: its y and opacity settle a new row in.
-                            RowLayout {
+                            // Its cells stand at the panel's columns (listColumnX),
+                            // in the user's order.
+                            Item {
                                 id: rowLine
-                                x: Type.padding
+                                x: 0
                                 y: 0
-                                width: Math.max(0, parent.width - Type.padding * 2)
+                                width: parent.width
                                 height: parent.height
-                                spacing: Type.columnGap
                                 Label {
                                     objectName: "batchRowNumber"
+                                    x: panel.listColumnX.number
+                                    width: panel.numberWidth
+                                    height: parent.height
+                                    verticalAlignment: Text.AlignVCenter
                                     textFormat: Text.PlainText
                                     text: item.index + 1
                                     font.family: Type.fixedFamily
                                     font.pointSize: Type.caption
                                     color: item.current ? Theme.selectedForeground : Theme.textMuted
                                     horizontalAlignment: Text.AlignRight
-                                    Layout.preferredWidth: panel.numberWidth
                                 }
-                                // The glyph and the verb: what the item does.
+                                // The glyph and the verb: what the item does; a
+                                // narrowed column cuts the verb, never the glyph.
                                 Row {
                                     objectName: "batchRowKind"
                                     readonly property string text: panel.kindWord(item.operation)
+                                    x: panel.listColumnX.operation
+                                    width: panel.operationWidth
+                                    height: parent.height
                                     spacing: Type.tight
-                                    Layout.preferredWidth: panel.kindWidth
                                     KindIcon {
+                                        id: rowGlyph
                                         objectName: "batchRowGlyph"
                                         anchors.verticalCenter: parent.verticalCenter
                                         kind: panel.kindGlyph(item.operation)
@@ -752,6 +848,8 @@ Pane {
                                     Label {
                                         objectName: "batchRowVerb"
                                         anchors.verticalCenter: parent.verticalCenter
+                                        width: Math.min(implicitWidth, Math.max(0, panel.operationWidth - rowGlyph.width - Type.tight))
+                                        elide: Text.ElideRight
                                         textFormat: Text.PlainText
                                         text: panel.kindWord(item.operation)
                                         font.pointSize: Type.caption
@@ -783,8 +881,9 @@ Pane {
                                         : width - Type.groupSpacing - valuesFloor
                                     readonly property bool valuesShown: item.values.length > 0
                                         && pathRoom + pathLabel.tolerance >= pathLabel.shortestWidth
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
+                                    x: panel.listColumnX.item
+                                    width: panel.itemWidth
+                                    height: parent.height
                                     PathLabel {
                                         id: pathLabel
                                         objectName: "batchRowPath"
@@ -827,8 +926,9 @@ Pane {
                                 // error colour, changed since italic and muted.
                                 Item {
                                     objectName: "batchRowOutcomeCell"
-                                    Layout.preferredWidth: panel.outcomeWidth
-                                    Layout.fillHeight: true
+                                    x: panel.listColumnX.outcome
+                                    width: panel.outcomeColumn
+                                    height: parent.height
                                     Row {
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
@@ -852,7 +952,7 @@ Pane {
                                                  : Theme.textSecondary
                                             horizontalAlignment: Text.AlignRight
                                             elide: Text.ElideRight
-                                            width: Math.min(implicitWidth, panel.outcomeWidth
+                                            width: Math.min(implicitWidth, panel.outcomeColumn
                                                             - (item.failed && !item.historical ? Math.round(Type.bodyPixels * 0.9) + Type.tight : 0))
                                             onImplicitWidthChanged: panel.noteOutcome(implicitWidth
                                                 + (item.failed && !item.historical ? Math.round(Type.bodyPixels * 0.9) + Type.tight : 0))
@@ -864,8 +964,9 @@ Pane {
                                 // On the hovered or the current row: its menu and
                                 // Remove. Their place is kept, so nothing moves.
                                 Row {
-                                    Layout.preferredWidth: Type.rowHeight * 2
-                                    Layout.fillHeight: true
+                                    x: panel.listColumnX.actions
+                                    width: panel.actionsWidth
+                                    height: parent.height
                                     ToolButton {
                                         id: rowMore
                                         objectName: "batchRowMenuButton"

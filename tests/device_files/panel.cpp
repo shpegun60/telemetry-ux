@@ -38,6 +38,7 @@
 #include <QThread>
 
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -940,6 +941,97 @@ int main(int argc, char** argv)
 	CHECK(child(root, "deviceFilesHeading")->property("visible").toBool());
 	CHECK(!child(root, "deviceFilesSystemOnly")->property("visible").toBool());
 
+	// Columns the user arranges (CO-1c): Kind moved before Size, the access
+	// letters hidden, Name narrowed, Size never under its widest number -
+	// every row's cells under the heading's titles, a row inside a folder too -
+	// and Reset puts the panel's own layout back.
+	{
+		auto* panelItem = child(root, "panel");
+		auto* layout = child(root, "deviceFilesColumnLayout");
+		auto* tree = qobject_cast<QQuickItem*>(child(root, "deviceFilesTree"));
+		auto* header = child(root, "deviceFilesColumnHeader");
+		CHECK(layout && tree && header && header->property("activeFocusOnTab").toBool());
+		CHECK(layout->property("key").toString() == QStringLiteral("files"));
+		const QStringList defaults{QStringLiteral("name"), QStringLiteral("size"), QStringLiteral("kind"),
+		                           QStringLiteral("access")};
+		CHECK(layout->property("order").toStringList() == defaults);
+		const auto title = [&](const char* name) { return qobject_cast<QQuickItem*>(child(root, name)); };
+		const auto xIn = [tree](QQuickItem* item) { return item->mapToItem(tree, QPointF{0, 0}).x(); };
+		// Every shown row's `cell` starts where the heading's `heading` does,
+		// and is shown when it is.
+		const auto lined = [&](const char* cell, const char* heading) {
+			QList<QQuickItem*> cells;
+			visualChildren(tree, QString::fromLatin1(cell), cells);
+			auto* top = title(heading);
+			int rows = 0;
+			for (auto* item : cells) {
+				auto* row = item->parentItem();
+				while (row && row->objectName() != QStringLiteral("deviceFileRow"))
+					row = row->parentItem();
+				if (!row || !row->isVisible())
+					continue;
+				++rows;
+				if (item->isVisible() != top->isVisible() || (top->isVisible() && std::abs(xIn(item) - xIn(top)) > 0.5))
+					return false;
+			}
+			return rows >= 3;
+		};
+		const auto allLined = [&] {
+			return lined("deviceFileSize", "deviceFilesSizeHeading") && lined("deviceFileKind", "deviceFilesKindHeading") &&
+			       lined("deviceFileAccess", "deviceFilesAccessHeading");
+		};
+		CHECK(await(allLined));
+		auto* size = title("deviceFilesSizeHeading");
+		auto* kind = title("deviceFilesKindHeading");
+		auto* access = title("deviceFilesAccessHeading");
+		auto* name = title("deviceFilesNameHeading");
+		CHECK(xIn(size) < xIn(kind) && xIn(kind) < xIn(access) && kind->isVisible());
+		// The numbers end at the right edge, the letters last.
+		CHECK(tree->width() - (xIn(access) + access->width()) < 12);
+		const auto sizeWidth = panelItem->property("sizeWidth").toReal();
+		const auto nameWidth = panelItem->property("nameWidth").toReal();
+
+		// Moved: Kind before Size, in the heading and in every row.
+		bool moved = false;
+		CHECK(QMetaObject::invokeMethod(layout, "move", Q_RETURN_ARG(bool, moved), Q_ARG(QString, QStringLiteral("kind")),
+		                                Q_ARG(int, 1)));
+		CHECK(moved && layout->property("order").toStringList() ==
+		                   QStringList({QStringLiteral("name"), QStringLiteral("kind"), QStringLiteral("size"),
+		                                QStringLiteral("access")}));
+		CHECK(await([&] { return xIn(kind) < xIn(size) && allLined(); }));
+
+		// Hidden: the letters go from the heading and the rows; Name takes their room.
+		bool changed = false;
+		CHECK(QMetaObject::invokeMethod(layout, "setShown", Q_RETURN_ARG(bool, changed),
+		                                Q_ARG(QString, QStringLiteral("access")), Q_ARG(bool, false)));
+		CHECK(changed && await([&] { return !access->isVisible() && allLined(); }));
+		CHECK(panelItem->property("nameWidth").toReal() > nameWidth);
+
+		// Narrowed: Name ends sooner and the columns follow it; the room left
+		// stays at the right end.
+		CHECK(QMetaObject::invokeMethod(layout, "setWidthEms", Q_RETURN_ARG(bool, changed),
+		                                Q_ARG(QString, QStringLiteral("name")), Q_ARG(double, 6.0)));
+		CHECK(changed && await([&] { return panelItem->property("nameWidth").toReal() < nameWidth && allLined(); }));
+		CHECK(std::abs(name->width() - panelItem->property("nameWidth").toReal()) < 0.5);
+		const auto nameRight = panelItem->property("nameRight").toReal();
+		CHECK(xIn(kind) > nameRight && xIn(kind) - nameRight < 12);
+		CHECK(xIn(size) + size->width() < tree->width() - 40);
+
+		// Size keeps its widest number: a narrower width changes nothing shown.
+		CHECK(QMetaObject::invokeMethod(layout, "setWidthEms", Q_RETURN_ARG(bool, changed),
+		                                Q_ARG(QString, QStringLiteral("size")), Q_ARG(double, 1.0)));
+		CHECK(await([&] { return std::abs(panelItem->property("sizeWidth").toReal() - sizeWidth) < 0.5 && allLined(); }));
+
+		// Reset: the panel's own order, widths and columns again.
+		bool reset = false;
+		CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, reset)));
+		CHECK(reset && layout->property("order").toStringList() == defaults);
+		CHECK(await([&] {
+			return access->isVisible() && xIn(size) < xIn(kind) && allLined() &&
+			       std::abs(panelItem->property("nameWidth").toReal() - nameWidth) < 0.5;
+		}));
+	}
+
 	// A saved row offers its folder: the host gets the local file.
 	auto* savedRow = delegateWhere(root, "deviceFileTransfer", "index", row);
 	CHECK(savedRow);
@@ -1320,6 +1412,74 @@ int main(int argc, char** argv)
 	CHECK(await([&] { return child(root, "tableShown")->property("text").toString() == QStringLiteral("1 of 2 rows"); }));
 	child(root, "tableFilter")->setProperty("text", QString());
 	CHECK(await([&] { return child(root, "tableShown")->property("text").toString() == QStringLiteral("2 rows"); }));
+	// The table's columns the user arranges (CO-1c): one arrangement per set
+	// of headings - moved, sized, sorted from a title's Enter, hidden - kept
+	// for the next file with the same headings and not for another.
+	{
+		auto* layout = child(root, "tableColumnLayout");
+		auto* header = child(root, "tableColumnHeader");
+		auto* table = child(root, "fileViewerTable");
+		CHECK(layout && header && table);
+		const auto key = layout->property("key").toString();
+		CHECK(key.startsWith(QStringLiteral("viewer.table.")));
+		const auto cells = [&] { return header->property("cells").toList(); };
+		const auto ids = [&] {
+			QStringList out;
+			for (const auto& cell : cells())
+				out << cell.toMap().value(QStringLiteral("id")).toString();
+			return out.join(QLatin1Char('|'));
+		};
+		const auto widthOf = [&](const QString& id) {
+			for (const auto& cell : cells())
+				if (cell.toMap().value(QStringLiteral("id")).toString() == id)
+					return cell.toMap().value(QStringLiteral("width")).toReal();
+			return -1.0;
+		};
+		CHECK(await([&] { return ids() == QStringLiteral("name|value"); }));
+		bool done = false;
+		CHECK(QMetaObject::invokeMethod(layout, "move", Q_RETURN_ARG(bool, done), Q_ARG(QString, QStringLiteral("value")),
+		                                Q_ARG(int, 0)));
+		CHECK(done && await([&] { return rows->heading(0) == QStringLiteral("value") && ids() == QStringLiteral("value|name"); }));
+		CHECK(rows->cellText(0, 1) == QStringLiteral("Gain") && rows->numeric(0) && !rows->numeric(1));
+		const auto nameBefore = widthOf(QStringLiteral("name"));
+		CHECK(QMetaObject::invokeMethod(layout, "setWidthEms", Q_RETURN_ARG(bool, done),
+		                                Q_ARG(QString, QStringLiteral("name")), Q_ARG(double, 14.0)));
+		CHECK(done && await([&] { return widthOf(QStringLiteral("name")) > nameBefore + 20; }));
+		// Enter on a title sorts by its column, as a click does.
+		CHECK(QMetaObject::invokeMethod(header, "activated", Q_ARG(QString, QStringLiteral("value"))));
+		CHECK(rows->sortedColumn() == 0 && rows->cellText(0, 0) == QStringLiteral("2.5"));
+		rows->clearSort();
+		// Hidden: Value leaves the view and every action on it.
+		CHECK(QMetaObject::invokeMethod(layout, "setShown", Q_RETURN_ARG(bool, done),
+		                                Q_ARG(QString, QStringLiteral("value")), Q_ARG(bool, false)));
+		CHECK(done && await([&] { return table->property("columns").toInt() == 1 && rows->heading(0) == QStringLiteral("name"); }));
+		CHECK(rows->rowText(0, QStringLiteral("tsv")) == QStringLiteral("Gain"));
+		CHECK(QMetaObject::invokeMethod(layout, "setShown", Q_RETURN_ARG(bool, done),
+		                                Q_ARG(QString, QStringLiteral("value")), Q_ARG(bool, true)));
+		CHECK(done && await([&] { return table->property("columns").toInt() == 2 && rows->heading(0) == QStringLiteral("value"); }));
+		// The next file with these headings: the same arrangement.
+		const auto write = [&](const char* name, const char* bytes) {
+			const auto path = folder.filePath(QString::fromLatin1(name));
+			QFile file(path);
+			CHECK(file.open(QIODevice::WriteOnly) && file.write(bytes) > 0);
+			return path;
+		};
+		viewerContent.setLocalFile(write("viewer-2.csv", "name,value\nOffset,1\n"));
+		CHECK(await([&] {
+			return rows->rowCount() == 1 && layout->property("key").toString() == key && rows->heading(0) == QStringLiteral("value");
+		}));
+		// Another set of headings: its own arrangement, the file's order.
+		viewerContent.setLocalFile(write("other.csv", "time,level\n1,2\n"));
+		CHECK(await([&] {
+			return layout->property("key").toString() != key && rows->heading(0) == QStringLiteral("time") &&
+			       ids() == QStringLiteral("time|level");
+		}));
+		viewerContent.setLocalFile(csvPath);
+		CHECK(await([&] { return rows->rowCount() == 2 && rows->heading(0) == QStringLiteral("value"); }));
+		bool reset = false;
+		CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, reset)));
+		CHECK(reset && await([&] { return rows->heading(0) == QStringLiteral("name") && ids() == QStringLiteral("name|value"); }));
+	}
 	CHECK(child(root, "fileViewerFooter")->property("text").toString().endsWith(QStringLiteral("/config/viewer.csv")));
 	CHECK(QMetaObject::invokeMethod(delegate(root, "fileViewerMode_text"), "clicked"));
 	CHECK(viewer->property("shownMode").toString() == QStringLiteral("text"));
@@ -1739,6 +1899,45 @@ int main(int argc, char** argv)
 		CHECK(await([&] { return (group = delegateWhere(root, "valuesRow", "name", QStringLiteral("test"))) != nullptr; }));
 		kind = visualChild(group, QStringLiteral("valuesRowKind"));
 		CHECK(kind && kind->isVisible() && kind->property("name").toString() == QStringLiteral("group"));
+		// CO-1c: the Values view's columns the user arranges, hung from the
+		// right edge - Type moved before Value, Type hidden, Reset - a Field's
+		// cells under the titles each time, a group's count to the right edge.
+		{
+			auto* valuesTree = qobject_cast<QQuickItem*>(child(root, "valuesTree"));
+			auto* layout = child(root, "valuesColumnLayout");
+			CHECK(valuesTree && layout && child(root, "valuesColumnHeader") &&
+			      layout->property("key").toString() == QStringLiteral("viewer.values"));
+			CHECK(QMetaObject::invokeMethod(valuesTree, "expand", Q_ARG(int, 0)));
+			QQuickItem* field = nullptr;
+			CHECK(await([&] { return (field = delegateWhere(root, "valuesRow", "kind", QStringLiteral("field"))) != nullptr; }));
+			const auto xIn = [valuesTree](QQuickItem* item) { return item->mapToItem(valuesTree, QPointF{}).x(); };
+			const auto title = [&](const char* name) { return qobject_cast<QQuickItem*>(child(root, name)); };
+			// The Field's value cell and type under their titles, or both hidden.
+			const auto lined = [&] {
+				auto* value = visualChild(field, QStringLiteral("valuesRowValue"));
+				auto* type = visualChild(field, QStringLiteral("valuesRowType"));
+				auto* typeTitle = title("valuesTypeHeading");
+				return value && type && std::abs(xIn(value->parentItem()) - xIn(title("valuesValueHeading"))) < 0.5 &&
+				       type->isVisible() == typeTitle->isVisible() &&
+				       (!type->isVisible() || std::abs(xIn(type) - xIn(typeTitle)) < 0.5);
+			};
+			CHECK(await(lined) && xIn(title("valuesValueHeading")) < xIn(title("valuesTypeHeading")));
+			auto* count = visualChild(group, QStringLiteral("valuesRowValue"));
+			CHECK(count && valuesTree->width() - (xIn(count) + count->width()) < 12);
+			bool done = false;
+			CHECK(QMetaObject::invokeMethod(layout, "move", Q_RETURN_ARG(bool, done), Q_ARG(QString, QStringLiteral("type")),
+			                                Q_ARG(int, 1)));
+			CHECK(done && await([&] { return xIn(title("valuesTypeHeading")) < xIn(title("valuesValueHeading")) && lined(); }));
+			CHECK(QMetaObject::invokeMethod(layout, "setShown", Q_RETURN_ARG(bool, done),
+			                                Q_ARG(QString, QStringLiteral("type")), Q_ARG(bool, false)));
+			CHECK(done && await([&] { return !title("valuesTypeHeading")->isVisible() && lined(); }));
+			bool reset = false;
+			CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, reset)));
+			CHECK(reset && await([&] {
+				return title("valuesTypeHeading")->isVisible() &&
+				       xIn(title("valuesValueHeading")) < xIn(title("valuesTypeHeading")) && lined();
+			}));
+		}
 
 		viewer->setProperty("content", QVariant::fromValue<QObject*>(&viewerContent));
 		viewer->setProperty("mode", modeBefore);

@@ -1,7 +1,10 @@
 // The Viewer's Table mode: a CSV's rows under its headings. A heading sorts
 // its column - ascending, descending, then the file's order - numbers as
 // numbers and words in natural order; Filter keeps the rows containing a
-// text; Find walks the shown cells. Read-only. MIT.
+// text; Find walks the shown cells. The user moves, sizes and hides the
+// columns from the header (CO-1), kept for every file with the same
+// headings; a hidden column is out of the rows, Filter, Find and Copy too.
+// Read-only. MIT.
 //
 // The host gives `content`, a FileContent; its `rows` is the model. Keys:
 // Ctrl+F find (Enter / F3 next, Shift+Enter / Shift+F3 previous), Ctrl+L
@@ -63,6 +66,85 @@ FocusScope {
         const at = current()
         if (at.valid)
             Clipboard.setText(rows.cellText(at.row, at.column))
+    }
+
+    // ---- CO-1: columns the user arranges (the client's doc/COLUMNS_IN_EVERY_VIEW.md) ----
+    // The file's columns, named by their headings: an empty heading by its
+    // place, a repeated one with its count. One arrangement per set of
+    // headings, so files of one format - a logger's day after day - share it.
+    readonly property var fileColumns: rows && rows.fileColumns !== undefined ? rows.fileColumns : []
+    readonly property var columnIds: {
+        const out = [], seen = {}
+        for (let i = 0; i < fileColumns.length; ++i) {
+            let name = fileColumns[i].heading.length > 0 ? fileColumns[i].heading : qsTr("Column %1").arg(i + 1)
+            seen[name] = (seen[name] || 0) + 1
+            out.push(seen[name] > 1 ? qsTr("%1 (%2)").arg(name).arg(seen[name]) : name)
+        }
+        return out
+    }
+    ColumnArrangement {
+        id: columnLayout
+        objectName: "tableColumnLayout"
+        key: pane.columnIds.length > 0 ? "viewer.table." + Qt.md5(pane.columnIds.join("\u001f")).slice(0, 12) : ""
+        // Any column may be hidden but the file's first.
+        columns: pane.columnIds.map(function(id, i) {
+            return {id: id, title: id, kind: pane.fileColumns[i].numeric ? "number" : "text", optional: i > 0}
+        })
+    }
+    // The shown columns, as the file's columns in the user's order, go to
+    // the model; the view and every action on it see only those.
+    function applyOrder() {
+        if (!rows || typeof rows.setColumnOrder !== "function")
+            return
+        const order = []
+        for (const id of columnLayout.order) {
+            const at = columnIds.indexOf(id)
+            if (at >= 0 && columnLayout.shownWhen(id, true))
+                order.push(at)
+        }
+        rows.setColumnOrder(order)
+    }
+    // Applied once the arrangement has the file's columns: a new file changes
+    // the ids before the arrangement has read its key and columns.
+    Connections {
+        target: columnLayout
+        function onChanged() { Qt.callLater(pane.applyArranged) }
+    }
+    onColumnIdsChanged: Qt.callLater(pane.applyArranged)
+    function applyArranged() {
+        applyOrder()
+        if (table)
+            table.forceLayout()
+    }
+    // The id of the column shown at column.
+    function idAt(column) {
+        const file = rows && typeof rows.fileColumn === "function" ? rows.fileColumn(column) : column
+        return file >= 0 && file < columnIds.length ? columnIds[file] : ""
+    }
+    // A width the user gave, in pixels at this zoom, or 0.
+    function userWidth(id) {
+        const ems = id.length > 0 ? columnLayout.widthEms(id) : -1
+        return ems > 0 ? Math.min(ems * Type.bodyPixels, Math.max(420, table.width * 0.6)) : 0
+    }
+    // The header's columns as laid out now, left to right: those the view
+    // has made (the ones in view), from its own heading cells, in the
+    // gestures' pixels; column is where each is shown in the model.
+    property int cellsTick: 0
+    readonly property var columnCells: {
+        void cellsTick
+        void columnLayout.revision
+        const out = []
+        if (!rows || header.columns === 0)
+            return out
+        for (let column = Math.max(0, header.leftColumn); column <= header.rightColumn; ++column) {
+            const item = header.itemAtCell(Qt.point(column, 0))
+            if (!item)
+                continue
+            const at = item.mapToItem(columnHeader, 0, 0)
+            const id = idAt(column)
+            out.push({id: id, column: column, x: at.x, width: item.width, title: id, movable: true, resizable: true})
+        }
+        return out
     }
 
     Shortcut {
@@ -236,57 +318,83 @@ FocusScope {
             }
         }
 
-        // The headings: a click sorts by the column, the arrow says which way.
-        HorizontalHeaderView {
-            id: header
-            objectName: "fileViewerTableHeader"
+        // The headings: a click sorts by the column, the arrow says which way;
+        // over them the gestures that arrange the columns (CO-1).
+        Item {
             Layout.fillWidth: true
-            syncView: table
-            clip: true
-            delegate: Rectangle {
-                id: heading
-                required property int column
-                required property string display
-                readonly property bool sorted: pane.rows && pane.rows.sortedColumn === column
-                readonly property bool numeric: pane.rows && pane.rows.numeric(column)
-                implicitWidth: Math.max(72, title.implicitWidth + 32)
-                implicitHeight: Type.rowHeight
-                color: hover.hovered ? Theme.stateHover : Theme.surfaceBar
-                Accessible.role: Accessible.ColumnHeader
-                Accessible.name: !sorted ? display
-                               : pane.rows.descending ? qsTr("%1, sorted descending").arg(display)
-                               : qsTr("%1, sorted ascending").arg(display)
-                Label {
-                    id: title
-                    anchors.fill: parent
-                    anchors.leftMargin: heading.numeric ? 20 : 8
-                    anchors.rightMargin: heading.numeric ? 8 : 20
-                    verticalAlignment: Text.AlignVCenter
-                    horizontalAlignment: heading.numeric ? Text.AlignRight : Text.AlignLeft
-                    elide: Text.ElideRight
-                    font.weight: Type.headingWeight
-                    color: Theme.textPrimary
-                    text: heading.display
+            Layout.preferredHeight: header.implicitHeight
+            HorizontalHeaderView {
+                id: header
+                objectName: "fileViewerTableHeader"
+                anchors.fill: parent
+                syncView: table
+                clip: true
+                // The header's cells moved: the gestures' columns follow them.
+                onContentXChanged: pane.cellsTick++
+                onLayoutChanged: pane.cellsTick++
+                delegate: Rectangle {
+                    id: heading
+                    required property int column
+                    required property string display
+                    readonly property bool sorted: pane.rows && pane.rows.sortedColumn === column
+                    readonly property bool numeric: pane.rows && pane.rows.numeric(column)
+                    implicitWidth: Math.max(72, title.implicitWidth + 32)
+                    implicitHeight: Type.rowHeight
+                    color: hover.hovered ? Theme.stateHover : Theme.surfaceBar
+                    Accessible.role: Accessible.ColumnHeader
+                    Accessible.name: !sorted ? display
+                                   : pane.rows.descending ? qsTr("%1, sorted descending").arg(display)
+                                   : qsTr("%1, sorted ascending").arg(display)
+                    Label {
+                        id: title
+                        anchors.fill: parent
+                        anchors.leftMargin: heading.numeric ? 20 : 8
+                        anchors.rightMargin: heading.numeric ? 8 : 20
+                        verticalAlignment: Text.AlignVCenter
+                        horizontalAlignment: heading.numeric ? Text.AlignRight : Text.AlignLeft
+                        elide: Text.ElideRight
+                        font.weight: Type.headingWeight
+                        color: Theme.textPrimary
+                        text: heading.display
+                    }
+                    Label {
+                        x: heading.numeric ? 6 : parent.width - width - 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: heading.sorted
+                        // Quiet: the accent belongs to the current file tab.
+                        color: Theme.textSecondary
+                        font.pointSize: Type.caption
+                        text: pane.rows && pane.rows.descending ? "▾" : "▴"
+                        Accessible.ignored: true
+                    }
+                    HoverHandler { id: hover }
+                    TapHandler {
+                        onTapped: pane.rows.sortBy(heading.column)
+                    }
+                    ToolTip.visible: hover.hovered
+                    // What the next click does.
+                    ToolTip.text: !heading.sorted ? qsTr("Sort ascending by %1").arg(heading.display)
+                                : !pane.rows.descending ? qsTr("Sort descending by %1").arg(heading.display)
+                                : qsTr("Back to file order")
                 }
-                Label {
-                    x: heading.numeric ? 6 : parent.width - width - 6
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: heading.sorted
-                    // Quiet: the accent belongs to the current file tab.
-                    color: Theme.textSecondary
-                    font.pointSize: Type.caption
-                    text: pane.rows && pane.rows.descending ? "▾" : "▴"
-                    Accessible.ignored: true
+            }
+            // Drag a gap to size a column, a title to move it, right-click for
+            // the columns and Reset; one Tab stop. Enter on a title sorts by it,
+            // as a click does.
+            ColumnHeader {
+                id: columnHeader
+                objectName: "tableColumnHeader"
+                anchors.fill: parent
+                layout: columnLayout
+                cells: pane.columnCells
+                gap: table.columnSpacing
+                guideHeight: table.height
+                onActivated: function(id) {
+                    const column = pane.columnCells.findIndex(function(cell) { return cell.id === id })
+                    if (column >= 0)
+                        pane.rows.sortBy(pane.columnCells[column].column)
                 }
-                HoverHandler { id: hover }
-                TapHandler {
-                    onTapped: pane.rows.sortBy(heading.column)
-                }
-                ToolTip.visible: hover.hovered
-                // What the next click does.
-                ToolTip.text: !heading.sorted ? qsTr("Sort ascending by %1").arg(heading.display)
-                            : !pane.rows.descending ? qsTr("Sort descending by %1").arg(heading.display)
-                            : qsTr("Back to file order")
+                onLeave: table.forceActiveFocus()
             }
         }
 
@@ -315,6 +423,10 @@ FocusScope {
             model: pane.visible ? pane.rows : null
             columnWidthProvider: function(column) {
                 const cells = table.implicitColumnWidth(column)
+                // The user's width, never under a number column's widest number.
+                const user = pane.userWidth(pane.idAt(column))
+                if (user > 0)
+                    return Math.max(user, pane.rows && pane.rows.numeric(column) ? cells : 0, 24)
                 const heading = pane.rows ? headingMetrics.advanceWidth(pane.rows.heading(column)) + 40 : 0
                 return Math.min(420, Math.max(cells, heading, 72))
             }

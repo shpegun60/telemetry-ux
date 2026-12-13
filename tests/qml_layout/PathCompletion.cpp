@@ -1045,6 +1045,49 @@ ApplicationWindow {
 				settle();
 				auto* rowsView = item->findChild<QQuickItem*>(QStringLiteral("modbusMapRows"));
 				CHECK(rowsView && rowsView->property("count").toInt() == joined.rows().size());
+				// CO-1c: the map's columns the user arranges - Path moved first,
+				// Modicon hidden, Path narrowed - the titles and the rows' cells
+				// together, the header's gestures over the titles; Reset.
+				auto* layout = item->findChild<QObject*>(QStringLiteral("modbusMapColumnLayout"));
+				auto* gestures = need(item, QStringLiteral("modbusMapColumnHeader"));
+				CHECK(layout && layout->property("key").toString() == QStringLiteral("viewer.modbus"));
+				const auto titleX = [&](const char* title) {
+					auto* label = any(item, QStringLiteral("modbusMapTitle_") + QString::fromLatin1(title));
+					return label && label->isVisible() ? label->mapToItem(gestures, QPointF{}).x() : -1.0;
+				};
+				const auto cellX = [&](const char* id) {
+					for (const auto& cell : gestures->property("cells").toList())
+						if (cell.toMap().value(QStringLiteral("id")).toString() == QLatin1String(id))
+							return cell.toMap().value(QStringLiteral("x")).toReal();
+					return -1.0;
+				};
+				CHECK(titleX("Address") == 0 && titleX("Path") > 0 && std::abs(cellX("Path") - titleX("Path")) < 0.5);
+				bool done = false;
+				CHECK(QMetaObject::invokeMethod(layout, "move", Q_RETURN_ARG(bool, done), Q_ARG(QString, QStringLiteral("Path")),
+				                                Q_ARG(int, 0)));
+				settle();
+				CHECK(done && titleX("Path") == 0 && titleX("Address") > 0 && std::abs(cellX("Address") - titleX("Address")) < 0.5);
+				// The first row's cells moved with the titles: its path first.
+				QQuickItem* firstRow = nullptr;
+				CHECK(QMetaObject::invokeMethod(rowsView, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, firstRow), Q_ARG(int, 0)));
+				auto* firstPath = firstRow ? any(firstRow, QStringLiteral("modbusMapCell_Path")) : nullptr;
+				auto* firstAddress = firstRow ? any(firstRow, QStringLiteral("modbusMapCell_Address")) : nullptr;
+				CHECK(firstPath && firstAddress && firstPath->x() == 0 &&
+				      std::abs(firstAddress->mapToItem(gestures, QPointF{}).x() - titleX("Address")) < 0.5 &&
+				      firstPath->property("text").toString().contains(QLatin1Char('/')));
+				CHECK(QMetaObject::invokeMethod(layout, "setShown", Q_RETURN_ARG(bool, done),
+				                                Q_ARG(QString, QStringLiteral("Modicon")), Q_ARG(bool, false)));
+				settle();
+				CHECK(done && titleX("Modicon") < 0 && cellX("Modicon") < 0);
+				const auto addressX = titleX("Address");
+				CHECK(QMetaObject::invokeMethod(layout, "setWidthEms", Q_RETURN_ARG(bool, done),
+				                                Q_ARG(QString, QStringLiteral("Path")), Q_ARG(double, 8.0)));
+				settle();
+				CHECK(done && titleX("Address") < addressX && std::abs(cellX("Address") - titleX("Address")) < 0.5);
+				bool reset = false;
+				CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, reset)));
+				settle();
+				CHECK(reset && titleX("Address") == 0 && titleX("Modicon") > 0);
 				item->setParentItem(nullptr);
 			}
 			shownMap.reset();

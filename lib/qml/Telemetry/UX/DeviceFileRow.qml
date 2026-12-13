@@ -53,6 +53,12 @@ TreeViewDelegate {
     property real kindWidth: 72
     property real markWidth: 16
     property bool kindShown: true
+    property bool accessShown: true
+    // Where each of the panel's columns starts, and where Name ends, from the
+    // tree's left edge (CO-1): the cells stand there whatever this row's
+    // indent, so they line up with the heading in the user's order.
+    property var columnX: ({})
+    property real nameRight: 0
 
     // The device's index of this row, whatever is current or selected.
     readonly property var sourceIndex: treeView.modelIndex(Qt.point(0, row))
@@ -158,14 +164,17 @@ TreeViewDelegate {
     Accessible.selectable: !isFolder
     Accessible.selected: highlighted
 
-    contentItem: RowLayout {
-        spacing: Type.padding
+    // The cells at the panel's columns; Name ends where the heading's does.
+    contentItem: Item {
+        id: cells
 
         // What the file is - coloured only for the program's own files - and
         // the device's own name, never replaced; the grid's gap between them,
-        // tighter than the columns'.
+        // tighter than the columns'. A folder's count of selected files
+        // stands at its end.
         RowLayout {
-            Layout.fillWidth: true
+            width: Math.max(0, fileRow.nameRight - cells.x)
+            height: cells.height
             spacing: Type.spacing
             ToolIcon {
                 objectName: "deviceFileIcon"
@@ -206,34 +215,37 @@ TreeViewDelegate {
                     Accessible.ignored: true
                 }
             }
-        }
-        // A folder holding selected files: how many, in a pill in the
-        // selection's own fill - quiet with it while the tree lacks the
-        // keyboard; a capsule, never narrower than tall, from two digits.
-        Label {
-            id: inside
-            objectName: "deviceFileSelectedInside"
-            visible: fileRow.isFolder && fileRow.selectedInside > 0
-            Layout.minimumWidth: implicitHeight
-            leftPadding: 4
-            rightPadding: 4
-            horizontalAlignment: Text.AlignHCenter
-            font.pointSize: Type.caption
-            color: fileRow.focused ? Theme.selectedForeground : Theme.textPrimary
-            text: qsTr("%L1").arg(fileRow.selectedInside)
-            background: Rectangle {
-                radius: height / 2
-                color: fileRow.focused ? Theme.stateSelected : Theme.stateSelectedInactive
+            // A folder holding selected files: how many, in a pill in the
+            // selection's own fill - quiet with it while the tree lacks the
+            // keyboard; a capsule, never narrower than tall, from two digits.
+            Label {
+                id: inside
+                objectName: "deviceFileSelectedInside"
+                visible: fileRow.isFolder && fileRow.selectedInside > 0
+                Layout.minimumWidth: implicitHeight
+                leftPadding: 4
+                rightPadding: 4
+                horizontalAlignment: Text.AlignHCenter
+                font.pointSize: Type.caption
+                color: fileRow.focused ? Theme.selectedForeground : Theme.textPrimary
+                text: qsTr("%L1").arg(fileRow.selectedInside)
+                background: Rectangle {
+                    radius: height / 2
+                    color: fileRow.focused ? Theme.stateSelected : Theme.stateSelectedInactive
+                }
+                HoverHandler { id: insideHover }
+                ToolTip.visible: insideHover.hovered
+                ToolTip.delay: 300
+                ToolTip.text: fileRow.insideText
+                Accessible.ignored: true
             }
-            HoverHandler { id: insideHover }
-            ToolTip.visible: insideHover.hovered
-            ToolTip.delay: 300
-            ToolTip.text: fileRow.insideText
-            Accessible.ignored: true
         }
         Label {
             objectName: "deviceFileSize"
-            Layout.preferredWidth: fileRow.sizeWidth
+            x: (fileRow.columnX.size || 0) - cells.x
+            width: fileRow.sizeWidth
+            height: cells.height
+            verticalAlignment: Text.AlignVCenter
             horizontalAlignment: Text.AlignRight
             elide: Text.ElideLeft
             font.pointSize: Type.caption
@@ -244,7 +256,10 @@ TreeViewDelegate {
         Label {
             objectName: "deviceFileKind"
             visible: fileRow.kindShown
-            Layout.preferredWidth: fileRow.kindWidth
+            x: (fileRow.columnX.kind || 0) - cells.x
+            width: fileRow.kindWidth
+            height: cells.height
+            verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             font.pointSize: Type.caption
             color: fileRow.detailColor
@@ -255,11 +270,14 @@ TreeViewDelegate {
         // dashes; on a file that cannot be read all keep their weight - they
         // are why the row is dimmed. Three fixed labels, so a row reused
         // while scrolling makes none. A gutter sets the letters apart from
-        // the size; a folder keeps the column empty, so its size lines up.
+        // the column before (the panel's columnX holds it); a folder keeps
+        // the column empty.
         Row {
             objectName: "deviceFileAccess"
-            Layout.preferredWidth: fileRow.markWidth
-            Layout.leftMargin: Type.padding
+            visible: fileRow.accessShown
+            x: (fileRow.columnX.access || 0) - cells.x
+            width: fileRow.markWidth
+            anchors.verticalCenter: parent.verticalCenter
             DeviceFileAccessLetter { row: fileRow; letter: fileRow.accessMark.charAt(0) }
             DeviceFileAccessLetter { row: fileRow; letter: fileRow.accessMark.charAt(1) }
             DeviceFileAccessLetter { row: fileRow; letter: fileRow.accessMark.charAt(2) }
