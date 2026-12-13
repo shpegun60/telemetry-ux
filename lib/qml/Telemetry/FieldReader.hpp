@@ -18,8 +18,10 @@
 #define TELEMETRY_UX_FIELD_READER_HPP
 #pragma once
 #include "TelemetryField.hpp"
+#include <Telemetry/UX/WatchFrame.hpp>
 #include <QtCore/QHash>
 #include <QtCore/QList>
+#include <optional>
 
 namespace telemetry::ux {
 
@@ -39,6 +41,16 @@ private:
 		TelemetryField::State state;
 		// Why the device now connected gives no reading of it.
 		QString refusal;
+		// After a write: a reading that began later is awaited, and what the
+		// device took until then. read: it came, for the next look.
+		qint64 awaitedNs = 0;
+		std::optional<QVariant> taken;
+		bool read = false;
+	};
+	// A text to write, and the number, bool or code it is.
+	struct Write {
+		QString path, text;
+		QVariant value;
 	};
 
 	void later();
@@ -48,13 +60,16 @@ private:
 	int rowOf(const QString& path) const;
 	void sendNext();
 	void publish(const QString& path, int row);
+	void finished(bool confirmed);
+	void arrived(const WatchFrame& frame);
 
 	TelemetrySession& session_;
 	DynamicConfiguratorProvider& provider_;
 	QHash<QString, Watched> watched_;
-	// Texts to write, by path, in the order first asked; the one being written.
-	QList<std::pair<QString, QString>> writes_;
-	QString writing_;
+	// In the order first asked, one for a path; the one being written.
+	QList<Write> writes_;
+	Write writing_;
+	qint64 writeEndedNs_ = 0;
 	bool queued_ = false, lookQueued_ = false, allowed_ = false;
 };
 

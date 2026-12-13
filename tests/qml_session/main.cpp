@@ -14,10 +14,12 @@
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQml/QQmlComponent>
+#include <QtQml/QJSValue>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
 #include <QtTest/QTest>
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -455,10 +457,10 @@ Item {
 		CHECK(await([&] { return first->available() && last->available(); }));
 		// Never, however briefly, the reading of the path it was on.
 		bool mistaken = false;
-		QObject::connect(third.get(), &ux::TelemetryField::changed, third.get(), [&] {
+		QObject::connect(third.get(), &ux::TelemetryField::textChanged, third.get(), [&] {
 			mistaken = mistaken || (third->path() == QStringLiteral("measure/Serial") && third->text() == QStringLiteral("101"));
 		});
-		const auto acting = QObject::connect(first.get(), &ux::TelemetryField::changed, first.get(), [&] {
+		const auto acting = QObject::connect(first.get(), &ux::TelemetryField::textChanged, first.get(), [&] {
 			second.reset();
 			third->setPath(QStringLiteral("measure/Serial"));
 		});
@@ -467,7 +469,7 @@ Item {
 		CHECK(!mistaken);
 		CHECK(await([&] { return third->text() == QStringLiteral("18446744073709551615"); }));
 		QObject::disconnect(acting);
-		QObject::connect(first.get(), &ux::TelemetryField::changed, first.get(), [&] {
+		QObject::connect(first.get(), &ux::TelemetryField::textChanged, first.get(), [&] {
 			if (first->text() == QStringLiteral("102"))
 				own.reset();
 		});
@@ -529,6 +531,102 @@ TelemetrySession {
 	session->setAllowChanges(false);
 	CHECK(await([&] { return !gain.writable(); }) && !gain.write(4) && config.gain == 2.0F);
 }
+
+// A control with a place of its own - a slider, a text being typed - bound to a
+// field: moved by hand it stays where it was put while the write is on its way,
+// and goes back only when the device does not take it.
+void controls()
+{
+	config = {};
+	Device device;
+	QQmlApplicationEngine engine;
+	engine.setInitialProperties({{QStringLiteral("port"), int(device.listener.port())}});
+	engine.loadData(R"(
+import QtQuick
+import QtQuick.Controls
+import Telemetry
+TelemetryWindow {
+    id: window
+    width: 300; height: 200; visible: true
+    property alias port: dev.port
+    // Every place the slider was at, however briefly.
+    property var places: []
+    property TelemetryField gain: TelemetryField { session: dev; path: "device/Config.gain" }
+    property TelemetrySession dev: TelemetrySession { id: dev; autoConnect: true; allowChanges: true; fieldInterval: 20 }
+    Slider {
+        objectName: "slider"
+        from: window.gain.low ?? 0
+        to: 12
+        stepSize: 0.5
+        value: window.gain.wanted ?? 0
+        onMoved: window.gain.write(value)
+        onValueChanged: window.places.push(value)
+    }
+}
+)", QUrl(QStringLiteral("qrc:/controls.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	CHECK(window);
+	auto& gain = *window->property("gain").value<ux::TelemetryField*>();
+	auto* slider = named(window->contentItem(), QStringLiteral("slider"));
+	CHECK(await([&] { return gain.writable() && gain.available(); }) && slider);
+	const auto place = [&] { return slider->property("value").toDouble(); };
+	CHECK(place() == 1.5 && gain.wanted() == QVariant(1.5));
+
+	// Every place it is at, and every reading, from here on.
+	const auto places = [&] {
+		QList<double> all;
+		for (const auto& each : window->property("places").value<QJSValue>().toVariant().toList())
+			all.append(each.toDouble());
+		return all;
+	};
+	window->setProperty("places", QVariant::fromValue(engine.newArray()));
+	QList<double> readings;
+	unsigned lost = 0;
+	QObject::connect(&gain, &ux::TelemetryField::valueChanged, &gain, [&] { readings.append(gain.value().toDouble()); });
+	QObject::connect(&gain, &ux::TelemetryField::availableChanged, &gain, [&] { lost += !gain.available(); });
+	slider->forceActiveFocus(Qt::TabFocusReason);
+	const auto written = configWrites;
+	for (int press = 0; press < 5; ++press) {
+		QTest::keyClick(window, Qt::Key_Right);
+		CHECK(place() == 2.0 + press * 0.5 && gain.wanted() == QVariant(place()) && gain.writing());
+		if (press % 2)
+			QTest::qWait(press * 3);
+	}
+	CHECK(await([&] { return !gain.writing(); }) && gain.value() == QVariant(4.0));
+	QTest::qWait(100);
+	CHECK(places() == QList<double>({2, 2.5, 3, 3.5, 4}));
+	CHECK(std::is_sorted(readings.cbegin(), readings.cend()) && readings.last() == 4.0 && !lost);
+	CHECK(config.gain == 4.0F && configWrites - written <= 5 && gain.writeProblem().isEmpty());
+
+	// What the device holds already is written: nothing is sent, nothing refused.
+	const auto same = configWrites;
+	CHECK(gain.write(4) && await([&] { return !gain.writing(); }) && gain.writeProblem().isEmpty());
+	CHECK(gain.value() == QVariant(4.0) && gain.wanted() == QVariant(4.0));
+	// There by another program's hand while this one asks for it.
+	config.gain = 6;
+	CHECK(gain.write(6) && await([&] { return !gain.writing(); }) && gain.writeProblem().isEmpty() && configWrites == same);
+	CHECK(gain.value() == QVariant(6.0) && place() == 6);
+
+	// Not taken: the device's answer (it takes no 7), and one never sent
+	// (past 10). The slider goes back, the second time too.
+	for (int time = 0; time < 2; ++time) {
+		QTest::keyClick(window, Qt::Key_Right);
+		QTest::keyClick(window, Qt::Key_Right);
+		CHECK(place() == 7 && await([&] { return !gain.writing(); }));
+		CHECK(!gain.writeProblem().isEmpty() && await([&] { return place() == config.gain; }) && config.gain < 7);
+		config.gain = 6;
+		CHECK(await([&] { return place() == 6; }));
+	}
+	CHECK(gain.write(10) && await([&] { return !gain.writing() && place() == 10; }));
+	for (int time = 0; time < 2; ++time) {
+		QTest::keyClick(window, Qt::Key_Right);
+		CHECK(place() == 10 && gain.wanted() == QVariant(10.0) && gain.writeProblem().contains(QStringLiteral("0 to 10 V/V")));
+	}
+	// Moved by someone else: it follows.
+	config.gain = 3;
+	CHECK(await([&] { return place() == 3; }));
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -542,6 +640,7 @@ int main(int argc, char** argv)
 	asked();
 	fields();
 	permission();
+	controls();
 	QTest::qWait(50);
 	std::printf("Qml session checks=%u warnings=%u\n", checks, warnings);
 	return warnings == 0 ? 0 : 1;

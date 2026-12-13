@@ -6,6 +6,7 @@
  */
 #include "TelemetryField.hpp"
 #include "FieldReader.hpp"
+#include <utility>
 
 namespace telemetry::ux {
 
@@ -29,7 +30,7 @@ void TelemetryField::setSession(TelemetrySession* session)
 	detach();
 	session_ = session;
 	attach();
-	Q_EMIT sourceChanged();
+	Q_EMIT sessionChanged();
 }
 
 QString TelemetryField::path() const
@@ -44,7 +45,7 @@ void TelemetryField::setPath(const QString& path)
 	detach();
 	path_ = path;
 	attach();
-	Q_EMIT sourceChanged();
+	Q_EMIT pathChanged();
 }
 
 void TelemetryField::attach()
@@ -66,10 +67,25 @@ void TelemetryField::detach()
 
 void TelemetryField::take(const State& state)
 {
-	if (state_ == state)
-		return;
-	state_ = state;
-	Q_EMIT changed();
+	// Both kept: what hears one of these may write, move this to another path
+	// or destroy it.
+	const State now = state, was = std::exchange(state_, state);
+	const QPointer<TelemetryField> alive(this);
+	const auto tell = [&alive](bool differs, void (TelemetryField::*signal)()) {
+		if (differs && alive)
+			Q_EMIT (alive->*signal)();
+	};
+	tell(was.available != now.available, &TelemetryField::availableChanged);
+	tell(was.text != now.text, &TelemetryField::textChanged);
+	tell(was.value != now.value, &TelemetryField::valueChanged);
+	tell(was.wanted != now.wanted, &TelemetryField::wantedChanged);
+	tell(was.unit != now.unit, &TelemetryField::unitChanged);
+	tell(was.low != now.low || was.high != now.high, &TelemetryField::rangeChanged);
+	tell(was.outOfRange != now.outOfRange, &TelemetryField::outOfRangeChanged);
+	tell(was.problem != now.problem, &TelemetryField::problemChanged);
+	tell(was.writable != now.writable, &TelemetryField::writableChanged);
+	tell(was.writing != now.writing, &TelemetryField::writingChanged);
+	tell(was.writeProblem != now.writeProblem, &TelemetryField::writeProblemChanged);
 }
 
 bool TelemetryField::available() const
@@ -85,6 +101,11 @@ QString TelemetryField::text() const
 QVariant TelemetryField::value() const
 {
 	return state_.value;
+}
+
+QVariant TelemetryField::wanted() const
+{
+	return state_.wanted;
 }
 
 QString TelemetryField::unit() const
@@ -134,7 +155,11 @@ bool TelemetryField::write(const QVariant& value)
 		return true;
 	auto state = state_;
 	state.writeProblem = problem;
+	const QPointer<TelemetryField> alive(this);
 	take(state);
+	// Nothing changed here, but the control that asked stands elsewhere.
+	if (alive)
+		Q_EMIT wantedChanged();
 	return false;
 }
 

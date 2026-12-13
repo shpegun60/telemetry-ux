@@ -12,7 +12,7 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 EXAMPLE = ROOT / 'examples/qml_session'
-CHECKS = 250
+CHECKS = 278
 
 
 def main():

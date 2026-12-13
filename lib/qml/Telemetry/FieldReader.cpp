@@ -80,9 +80,9 @@ QVariant numberOf(const QString& code)
 	return ok && number >= -exact && number <= exact ? QVariant(static_cast<double>(number)) : QVariant{};
 }
 
-// Whether a typed text is a value of the path's type; 1 and 0 of a bool become
-// its words.
-bool valueOf(const runtime::RuntimeSchema& schema, const QString& path, QString& text)
+// A typed text as a value of the path's type, as TelemetryField::value has it;
+// nothing when it is none. 1 and 0 of a bool become its words.
+std::optional<QVariant> valueOf(const runtime::RuntimeSchema& schema, const QString& path, QString& text)
 {
 	const auto utf8 = path.toUtf8();
 	const auto found = schema.limits(std::string_view(utf8.constData(), std::size_t(utf8.size())));
@@ -90,11 +90,18 @@ bool valueOf(const runtime::RuntimeSchema& schema, const QString& path, QString&
 	if (type && type->kind == TypeKind::Enum)
 		type = schema.type(type->relatedTypeId);
 	if (!type || type->kind != TypeKind::Scalar)
-		return false;
-	if (type->scalarCode != ScalarCode::Bool)
-		return value_limits::bitsOf(text, type->scalarCode).has_value();
+		return std::nullopt;
+	if (type->scalarCode != ScalarCode::Bool) {
+		const auto bits = value_limits::bitsOf(text, type->scalarCode);
+		if (!bits)
+			return std::nullopt;
+		return value_limits::floating(type->scalarCode) ? QVariant(value_limits::numberOf(*bits, type->scalarCode))
+		                                                : numberOf(value_limits::numberText(*bits, type->scalarCode));
+	}
 	text = text == QStringLiteral("1") ? QStringLiteral("true") : text == QStringLiteral("0") ? QStringLiteral("false") : text;
-	return text == QStringLiteral("true") || text == QStringLiteral("false");
+	if (text != QStringLiteral("true") && text != QStringLiteral("false"))
+		return std::nullopt;
+	return QVariant(text == QStringLiteral("true"));
 }
 } // namespace
 
@@ -105,12 +112,45 @@ FieldReader::FieldReader(TelemetrySession& session, DynamicConfiguratorProvider&
 	provider_.setWatchPushAllowed(false);
 	connect(&provider_, &DynamicConfiguratorProvider::stateChanged, this, [this] { later(); });
 	connect(provider_.watchlist(), &QAbstractItemModel::dataChanged, this, [this] { lookLater(); });
-	connect(&provider_, &DynamicConfiguratorProvider::watchWriteFinished, this, [this](bool confirmed) {
-		const auto path = std::exchange(writing_, {});
-		if (const auto at = watched_.find(path); at != watched_.end())
-			at->state.writeProblem = confirmed ? QString{} : provider_.watchWriteOutcome();
-		later();
-	});
+	connect(&provider_, &DynamicConfiguratorProvider::watchWriteFinished, this, [this](bool confirmed) { finished(confirmed); });
+	connect(&provider_, &DynamicConfiguratorProvider::watchCompleted, this, [this](const WatchFrame& frame) { arrived(frame); });
+}
+
+// The row still shows what was read before the write: the field goes on
+// showing what was asked until a reading begun after it comes.
+void FieldReader::finished(bool confirmed)
+{
+	const auto write = std::exchange(writing_, {});
+	const auto ended = provider_.watchWriteEndedNs();
+	const bool asked = std::exchange(writeEndedNs_, ended) != ended;
+	if (const auto at = watched_.find(write.path); at != watched_.end()) {
+		at->state.writeProblem = confirmed ? QString{} : provider_.watchWriteOutcome();
+		if (confirmed)
+			at->taken = write.value;
+		if (asked) {
+			at->awaitedNs = ended;
+			at->read = false;
+		}
+	}
+	later();
+}
+
+void FieldReader::arrived(const WatchFrame& frame)
+{
+	const auto* rows = provider_.watchlist();
+	for (auto it = watched_.begin(); it != watched_.end(); ++it) {
+		if (!it->awaitedNs || frame.startedNs < it->awaitedNs)
+			continue;
+		const auto row = rowOf(it.key());
+		const auto key = WatchKey(row < 0 ? 0 : rows->index(row, 0).data(WatchlistModel::WatchKeyRole).toULongLong());
+		const auto last = frame.rows.cbegin() + std::clamp<std::ptrdiff_t>(frame.count, 0, std::ssize(frame.rows));
+		if (std::any_of(frame.rows.cbegin(), last, [key](const WatchFrameRow& value) {
+			    return (WatchKey{value.id} | WatchKey{value.leaf} << 32) == key;
+		    })) {
+			it->read = true;
+			lookLater();
+		}
+	}
 }
 
 void FieldReader::add(TelemetryField& field)
@@ -184,11 +224,13 @@ void FieldReader::sync()
 		// A write whose answer will not come now.
 		const auto ended = said("The connection ended before the device confirmed it.");
 		const auto dropped = std::exchange(writes_, {});
-		for (const auto& [path, text] : dropped)
-			if (const auto at = watched_.find(path); at != watched_.end())
+		for (const auto& write : dropped)
+			if (const auto at = watched_.find(write.path); at != watched_.end())
 				at->state.writeProblem = ended;
-		if (const auto at = watched_.find(std::exchange(writing_, {})); at != watched_.end())
+		if (const auto at = watched_.find(std::exchange(writing_, {}).path); at != watched_.end())
 			at->state.writeProblem = ended;
+		for (auto& watched : watched_)
+			watched.read = true;
 		look();
 		return;
 	}
@@ -235,6 +277,11 @@ void FieldReader::look()
 	const auto* rows = provider_.watchlist();
 	for (int row = 0; row < rows->rowCount(); ++row)
 		at.insert(rows->index(row, 0).data(WatchlistModel::NameRole).toString(), row);
+	for (auto& watched : watched_)
+		if (std::exchange(watched.read, false)) {
+			watched.awaitedNs = 0;
+			watched.taken.reset();
+		}
 	const auto paths = watched_.keys();
 	const QPointer<FieldReader> alive(this);
 	for (const auto& path : paths) {
@@ -262,8 +309,8 @@ void FieldReader::publish(const QString& path, int row)
 	                : row < 0           ? QString{}
 	                                    : status;
 	state.writable = allowed_ && row >= 0 && index.data(WatchlistModel::WritableRole).toBool();
-	state.writing = writing_ == path ||
-	                std::any_of(writes_.cbegin(), writes_.cend(), [&path](const auto& write) { return write.first == path; });
+	const auto waiting = std::find_if(writes_.cbegin(), writes_.cend(), [&path](const Write& write) { return write.path == path; });
+	state.writing = waiting != writes_.cend() || writing_.path == path || at->awaitedNs;
 	if (schema.valid()) {
 		const auto utf8 = path.toUtf8();
 		const auto facts = value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
@@ -282,6 +329,7 @@ void FieldReader::publish(const QString& path, int row)
 		                  : numberOf(code);
 		state.outOfRange = index.data(WatchlistModel::RangeBeyondRole).toInt() != 0;
 	}
+	state.wanted = waiting != writes_.cend() ? waiting->value : writing_.path == path ? writing_.value : at->taken.value_or(state.value);
 	// A field tells its program, which may do anything to the others: destroy
 	// one, move one to another path - whose value this is not - or end the
 	// session, and this reader with it.
@@ -312,16 +360,17 @@ QString FieldReader::write(const QString& path, const QVariant& value)
 		return !why.isEmpty() ? why : row < 0 ? said("%1 was not read yet.").arg(path) : said("%1 is read-only.").arg(path);
 	}
 	auto text = typed(value, index);
-	if (!valueOf(schemaOf(session_), path, text))
+	const auto asked = valueOf(schemaOf(session_), path, text);
+	if (!asked)
 		return said("%1 is no value of %2.").arg(text, path);
 	if (const auto refusal = provider_.watchRangeRefusal(row, text); !refusal.isEmpty())
 		return refusal;
 	// The newest of several to one path is the one that matters.
-	const auto waiting = std::find_if(writes_.begin(), writes_.end(), [&path](const auto& write) { return write.first == path; });
+	const auto waiting = std::find_if(writes_.begin(), writes_.end(), [&path](const Write& write) { return write.path == path; });
 	if (waiting != writes_.end())
-		waiting->second = text;
+		*waiting = {path, text, *asked};
 	else
-		writes_.append({path, text});
+		writes_.append({path, text, *asked});
 	at->state.writeProblem.clear();
 	const QPointer<FieldReader> alive(this);
 	sendNext();
@@ -336,13 +385,13 @@ QString FieldReader::write(const QString& path, const QVariant& value)
 
 void FieldReader::sendNext()
 {
-	while (writing_.isEmpty() && !writes_.isEmpty() && provider_.canWriteWatch()) {
-		const auto [path, text] = writes_.takeFirst();
+	while (writing_.path.isEmpty() && !writes_.isEmpty() && provider_.canWriteWatch()) {
+		writing_ = writes_.takeFirst();
+		const auto path = writing_.path;
 		const auto row = rowOf(path);
-		writing_ = path;
-		if (row >= 0 && provider_.writeWatch(row, text))
+		if (row >= 0 && provider_.writeWatch(row, writing_.text))
 			return;
-		writing_.clear();
+		writing_ = {};
 		if (const auto at = watched_.find(path); at != watched_.end())
 			at->state.writeProblem = row < 0 ? said("%1 was not read yet.").arg(path) : provider_.watchWriteOutcome();
 		const QPointer<FieldReader> alive(this);

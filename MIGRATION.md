@@ -3420,5 +3420,13 @@ Label { text: voltage.text + " " + voltage.unit }
   second one would silently replace.
 - `allowChanges` is enough for `write()`: the widget is the program's own. A
   panel still asks the person for each connection.
+- `wanted` is what a control binds to (`Slider { value: gain.wanted ?? 0 }`):
+  what was last asked until the device has it and it is read back, the device's
+  value otherwise. Each property has a change signal of its own, so a control
+  that holds a place of the person's is not set back by something else.
+- A Watchlist row's write of what the device holds already sends nothing and is
+  confirmed, "Nothing to write 14:02:11 · device/Config.Gain is 2 already"; it
+  was "not written: refused 14". `watchWriteEndedNs()` (C++) is when the device
+  last answered a row's write, on the clock of `WatchFrame::startedNs`.
 - `TelemetrySession.watchPaths` fills the Watchlist at the start, before a device
   is there too.
