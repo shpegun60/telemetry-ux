@@ -513,6 +513,9 @@ public:
 	// (VL-3g); a value that declares nothing gives declared false. With a
 	// Modbus map that serves it, modbus is its line (modbusLine()).
 	Q_INVOKABLE QVariantMap valueProperties(const QString& path) const;
+	// The same for a value of the selected Service's reply, by its row
+	// ("voltage", "phase[1].rms"): no path names it, so it has none here.
+	Q_INVOKABLE QVariantMap replyProperties(const QString& row) const;
 	// The path of a row of Details from its PathRole form ("" the root).
 	Q_INVOKABLE QString detailsPath(const QString& row) const;
 	// Details' Modbus line for a value or a Field by its path, from the map

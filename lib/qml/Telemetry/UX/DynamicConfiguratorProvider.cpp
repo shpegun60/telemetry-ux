@@ -1418,10 +1418,10 @@ struct DynamicConfiguratorProvider::Impl {
 		const auto fingerprint = current() ? binding->fingerprint() : QString{};
 		endpoints.setPresentation(presentation, fingerprint, notify);
 		// The device's range, unit and default for the values and the
-		// request (VL-1); a response has none, no path names its values.
+		// request (VL-1); a response's unit and range, by its type (VL-3).
 		values.setLimits([this] { return schema(); }, current() ? selection : QString{}, notify);
 		endpoints.setLimits([this] { return schema(); });
-		responses.setLimits({}, QString{}, notify);
+		responses.setReplyLimits([this] { return schema(); }, notify);
 		values.setPresentation(presentation, fingerprint, category, state ? state->endpointId : 0,
 		                       category == 1 ? QStringLiteral("value") : QStringLiteral("request"),
 		                       notify);
@@ -4532,6 +4532,22 @@ bool under(const QString& path, const QString& row)
 }
 } // namespace
 
+// What a device declares of a value, as its properties list it.
+static void declareFacts(QVariantMap& out, const value_limits::Facts& facts)
+{
+	if (facts.empty())
+		return;
+	out[QStringLiteral("declared")] = true;
+	out[QStringLiteral("unit")] = facts.unit;
+	if (facts.range)
+		out[QStringLiteral("range")] = value_limits::rangeWords(facts);
+	if (facts.hasStep)
+		out[QStringLiteral("step")] =
+		    facts.unit.isEmpty() ? facts.stepText() : QStringLiteral("%1 %2").arg(facts.stepText(), facts.unit);
+	if (facts.hasDefault)
+		out[QStringLiteral("defaultWords")] = facts.defaultWords;
+}
+
 QVariantMap DynamicConfiguratorProvider::valueProperties(const QString& path) const
 {
 	auto p = d;
@@ -4543,18 +4559,24 @@ QVariantMap DynamicConfiguratorProvider::valueProperties(const QString& path) co
 	if (const auto modbus = modbusLine(path); !modbus.isEmpty())
 		out[QStringLiteral("modbus")] = modbus;
 	const auto utf8 = path.toUtf8();
-	const auto facts = value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
-	if (facts.empty())
+	declareFacts(out, value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size()))));
+	return out;
+}
+
+QVariantMap DynamicConfiguratorProvider::replyProperties(const QString& row) const
+{
+	auto p = d;
+	QVariantMap out{{QStringLiteral("declared"), false}};
+	const auto schema = p->schema();
+	if (!p->current() || !schema.valid() || p->category != 3 || row.isEmpty())
 		return out;
-	out[QStringLiteral("declared")] = true;
-	out[QStringLiteral("unit")] = facts.unit;
-	if (facts.range)
-		out[QStringLiteral("range")] = value_limits::rangeWords(facts);
-	if (facts.hasStep)
-		out[QStringLiteral("step")] =
-		    facts.unit.isEmpty() ? facts.stepText() : QStringLiteral("%1 %2").arg(facts.stepText(), facts.unit);
-	if (facts.hasDefault)
-		out[QStringLiteral("defaultWords")] = facts.defaultWords;
+	if (const auto modbus = modbusLine(p->selection + QStringLiteral("#response") +
+	                                   (row.startsWith(QLatin1Char('[')) ? QString{} : QStringLiteral(".")) + row);
+	    !modbus.isEmpty())
+		out[QStringLiteral("modbus")] = modbus;
+	const auto utf8 = row.toUtf8();
+	declareFacts(out, value_limits::replyFacts(schema, p->responseType,
+	                                           std::string_view(utf8.constData(), std::size_t(utf8.size()))));
 	return out;
 }
 

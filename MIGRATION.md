@@ -3353,3 +3353,23 @@ bounds on one number are one line.
 For a host that feeds `WatchTraces` itself: `setRange()` takes the bounds' texts
 as the device's type writes them (two optional arguments), and `setLimits()` takes
 every limit at once. `TraceView::limitLines` says what the last paint drew.
+
+## Units on a Service's response (VL-3, December 2026)
+
+A response's values show what the reply's type declares, as a request's do: the
+unit in its own slot ("8 V"), the range in the tooltip, and a value past it in
+the warning colour with "Above the device's range, 0 to 6 V". In Details and in
+the Batch's pane, before a call too.
+
+- A path names a Service's request, so the rows read by the reply's type:
+  `ValueModel::setReplyLimits(schema)` in place of `setLimits(schema, endpoint)`.
+  The descriptor carried these limits already; the device needs no change.
+- A default and a step the type declares are not shown: a reply is never written.
+- A request and its response share one unit slot, so their digits end at one x.
+- Properties (Alt+Enter) on a response's row shows that value: the name as
+  Details says it ("control/Scale response: result"), its type, unit and range,
+  and its line in the device's Modbus map (`replyProperties(row)`). It showed
+  the Service's own path before. The name is no path, so it has no Copy.
+- The Modbus map's rows of an answer, and its CSV and workbook, have the unit
+  and the range too.
+- Needs telemetry-sdk e9744e8 or later (SDK #115): `RuntimeSchema::limits(type, member)`.

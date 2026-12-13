@@ -453,17 +453,17 @@ void requestArguments()
 // one item within two seconds are one step; Execute is never a step, and a
 // step waits while a Batch is in flight.
 // A Service item of device.Inspect, its request at its initial values.
-ux::BatchRow serviceRow(Peer& peer)
+ux::BatchRow serviceRow(Peer& peer, const std::string& name = "Inspect")
 {
-	const auto* inspect = peer.storage->schema.findService("device.Inspect");
-	CHECK(inspect);
-	const auto bound = peer.storage->owner.bindService(inspect->id);
+	const auto* service = peer.storage->schema.findService("device." + name);
+	CHECK(service);
+	const auto bound = peer.storage->owner.bindService(service->id);
 	CHECK(bound);
 	ux::BatchRow row;
 	row.operation = cl::Operation::Service;
-	row.id = inspect->id;
+	row.id = service->id;
 	row.session = peer.session;
-	row.name = QStringLiteral("device/Inspect");
+	row.name = QStringLiteral("device/") + QString::fromStdString(name);
 	row.requestType = bound.endpoint.requestType();
 	row.responseType = bound.endpoint.responseType();
 	row.responseBytes = bound.endpoint.responseBytes();
@@ -547,6 +547,20 @@ void itemValues()
 			if (!responses->data(index, ux::ValueModel::AggregateRole).toBool())
 				CHECK(responses->data(index, ux::ValueModel::ValueRole).toString() == QStringLiteral("\u2013"));
 		}
+	}
+	// Its unit and range come with the response's type (VL-3); a default or a
+	// step of that type is no part of an answer.
+	{
+		Peer other;
+		ux::DynamicBatch scaled;
+		other.attach(scaled);
+		CHECK(scaled.add(serviceRow(other, "Scale")));
+		auto* responses = scaled.responses();
+		const auto result = responses->index(0, 0, responses->index(0, 0));
+		CHECK(responses->data(result, ux::ValueModel::NameRole).toString() == QStringLiteral("result") &&
+		      responses->data(result, ux::ValueModel::UnitRole).toString() == QStringLiteral("V") &&
+		      responses->data(result, ux::ValueModel::LimitsHintRole).toString() == QStringLiteral("Range 0 to 6 V") &&
+		      responses->data(result, ux::ValueModel::DefaultTextRole).toString().isEmpty());
 	}
 	// A new item is shown at once, its line made from its bytes.
 	CHECK(batch.selection() == 0 && batch.selectedRow() && line(0) == QStringLiteral("multiplier=0"));

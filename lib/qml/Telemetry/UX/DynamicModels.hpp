@@ -546,9 +546,13 @@ public:
 	// Where the rows' range, unit and default come from (VL-1): the current
 	// schema when asked (an invalid one gives none) and the endpoint the rows
 	// belong to ("device/Config"); a row's path follows it. Empty endpoint:
-	// none (a response's rows, which no path names).
+	// none.
 	void setLimits(std::function<telemetry::runtime::RuntimeSchema()> schema, const QString& endpoint,
 	                bool notify = true);
+	// The same for a Service's reply (VL-3): a path names its request, so the
+	// rows read the unit and the range by the type of the value shown. A
+	// default or a step that type declares says nothing about a reply.
+	void setReplyLimits(std::function<telemetry::runtime::RuntimeSchema()> schema, bool notify = true);
 	QModelIndex index(int row, int column, const QModelIndex& parent = {}) const override;
 	QModelIndex parent(const QModelIndex& index) const override;
 	int rowCount(const QModelIndex& parent = {}) const override;
@@ -573,6 +577,8 @@ private:
 	std::unique_ptr<Impl> impl_;
 	// Every grid row says its cells changed (DT-1): after its elements' rows did.
 	void announceGrids();
+	void takeLimits(std::function<telemetry::runtime::RuntimeSchema()> schema, const QString& endpoint, bool reply,
+	                bool notify);
 	void resetSource(const Inspector* inspector, const Workbench* workbench, bool response = false,
 	                 const WorkbenchView* view = nullptr,
 	                 const telemetry::integration::inspector::SnapshotStore* snapshot = nullptr,

@@ -193,12 +193,12 @@ inline std::uint64_t littleEndian(std::span<const std::byte> bytes)
 	return bits;
 }
 
-// The value at path as the device declares it; empty facts when it declares
-// nothing or the path names no value.
-inline Facts facts(const runtime::RuntimeSchema& schema, std::string_view path)
+// The value as the device declares it; empty facts when it declares nothing
+// or names no value.
+inline Facts factsOf(const runtime::RuntimeSchema& schema,
+                     const runtime::Result<runtime::ValueLimits>& found)
 {
 	Facts facts;
-	const auto found = schema.limits(path);
 	if (!found)
 		return facts;
 	const auto& limits = found.value;
@@ -235,6 +235,26 @@ inline Facts facts(const runtime::RuntimeSchema& schema, std::string_view path)
 			                         : facts.defaultBare;
 		}
 	}
+	return facts;
+}
+
+// The value at path.
+inline Facts facts(const runtime::RuntimeSchema& schema, std::string_view path)
+{
+	return factsOf(schema, schema.limits(path));
+}
+
+// A value of a Service's reply, which no path names: a member or an element
+// of the reply's type ("voltage", "phase[1].rms"). A reply is read and never
+// written, so it has its unit and its range: a default or a step its type
+// declares for a request or a Field says nothing here.
+inline Facts replyFacts(const runtime::RuntimeSchema& schema, TypeId type, std::string_view member)
+{
+	auto facts = factsOf(schema, schema.limits(type, member));
+	facts.hasDefault = facts.hasStep = false;
+	facts.defaultWords.clear();
+	facts.defaultBare.clear();
+	facts.defaultText.clear();
 	return facts;
 }
 

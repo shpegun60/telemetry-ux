@@ -16,7 +16,8 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    // {path, typeText, accessWords, unit, range, step, defaultWords, modbus, beyondWords}
+    // {path, typeText, accessWords, unit, range, step, defaultWords, modbus, beyondWords};
+    // nameOnly: path is a name to read (a reply's value), not one to copy.
     property var value: ({})
     readonly property string words: [value.path || "", value.typeText || "", value.unit || "", value.range || "",
                                      value.step || "", value.defaultWords || "", value.modbus || "", value.beyondWords || ""]
@@ -78,6 +79,7 @@ Popup {
             }
             LinkButton {
                 objectName: "valuePropertiesCopy"
+                visible: properties.value.nameOnly !== true
                 tint: Theme.textSecondary
                 text: qsTr("Copy")
                 Accessible.name: qsTr("Copy the path")

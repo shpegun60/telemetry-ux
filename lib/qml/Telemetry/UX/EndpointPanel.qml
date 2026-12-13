@@ -834,17 +834,27 @@ Pane {
         view.noteBusy = false
         view.scheduleActive()
     }
-    // Keys for a tree table (spec E); true when the key was taken.
+    function hasProperties(view) {
+        return !!view && !!panel.provider.values
+            && typeof (view.section === "response" ? panel.provider.replyProperties : panel.provider.valueProperties) === "function"
+    }
     // A value's properties beside its row (VL-3g): what its device declares.
     function showProperties(view, row) {
-        const values = panel.provider.values
-        if (!view || row < 0 || !values || typeof panel.provider.valueProperties !== "function")
+        if (!hasProperties(view) || row < 0)
             return false
+        const reply = view.section === "response"
+        const values = reply ? panel.provider.responses : panel.provider.values
         const index = view.modelIndex(Qt.point(0, row))
-        const rowPath = typeof values.pathOf === "function" ? values.pathOf(index) : ""
+        const rowPath = values && typeof values.pathOf === "function" ? values.pathOf(index) : ""
         const path = typeof panel.provider.detailsPath === "function" ? panel.provider.detailsPath(rowPath) : rowPath
-        const facts = panel.provider.valueProperties(path)
+        const facts = reply ? panel.provider.replyProperties(rowPath) : panel.provider.valueProperties(path)
         const item = view.itemAtCell(Qt.point(0, row))
+        // A reply's value is named for reading: no path of the one grammar
+        // names it, so there is none to copy.
+        if (reply) {
+            facts.path = item && typeof item.pathText === "string" ? item.pathText : rowPath
+            facts.nameOnly = true
+        }
         facts.typeText = item && typeof item.cellType === "string" ? item.cellType : ""
         facts.beyondWords = item && item.valueItem && item.valueItem.outOfRange === true
                             && typeof item.valueItem.beyondWords === "string" ? item.valueItem.beyondWords : ""
@@ -861,6 +871,7 @@ Pane {
         property var returnTo: null
         onClosedBack: if (returnTo) returnTo.forceActiveFocus()
     }
+    // Keys for a tree table (spec E); true when the key was taken.
     function treeKey(view, event) {
         const row = view.currentIndexRow()
         // A grid row (DT-1): Left and Right move between its cells; Left
@@ -955,7 +966,7 @@ Pane {
             ? panel.provider.defaultsUnder(rowMenu.valuePath) : ({ declared: 0, differing: 0 })
         rowMenu.defaultsDeclared = under.declared || 0
         rowMenu.defaultsDiffering = under.differing || 0
-        rowMenu.hasProperties = !!view && typeof panel.provider.valueProperties === "function"
+        rowMenu.hasProperties = hasProperties(view)
         rowMenu.openAt(cell || view, x, y, treeAdapter(view, row), row)
     }
     // Puts the device's default into the value: Details' draft ("Edited, not
@@ -1014,6 +1025,23 @@ Pane {
     // A tree table: the house tree with one indent step for the whole table
     // (spec C), the current branch's guide, and the fold memory's hooks. It
     // takes its whole height and never scrolls: the pane does.
+    // A value's cell in either table. Its unit slot is never narrower than its
+    // own unit, and the panel's widest once every cell has said its own, again
+    // after the tables are cleared for another endpoint: the digits of a
+    // request and of its response end at one x.
+    component DetailValue: ValueCell {
+        id: measuredValue
+        unitWidth: Math.max(ownUnitWidth, panel.widestUnit)
+        onOwnUnitWidthChanged: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
+        Component.onCompleted: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
+        Connections {
+            target: panel
+            function onWidestUnitChanged() {
+                if (measuredValue.ownUnitWidth > panel.widestUnit)
+                    panel.widestUnit = measuredValue.ownUnitWidth
+            }
+        }
+    }
     component DetailTree: TreeView {
         id: tree
         // value, request or response: the table's key in the fold memory.
@@ -2087,8 +2115,7 @@ Pane {
                                 valueItem.reset()
                                 valueItem.maybeFlash()
                             }
-                            valueComponent: ValueCell {
-                                id: valueCellItem
+                            valueComponent: DetailValue {
                                 objectName: "valueCell"
                                 editorRoom: valueDelegate.valueRoom
                                 name: valueDelegate.name
@@ -2117,19 +2144,6 @@ Pane {
                                 limitsHint: valueDelegate.limitsHint
                                 beyond: valueDelegate.beyond
                                 beyondWords: valueDelegate.beyondWords
-                                // Never narrower than its own unit; the table's
-                                // widest once every cell has said its own, again
-                                // after the table is cleared for another Field.
-                                unitWidth: Math.max(ownUnitWidth, panel.widestUnit)
-                                onOwnUnitWidthChanged: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
-                                Component.onCompleted: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
-                                Connections {
-                                    target: panel
-                                    function onWidestUnitChanged() {
-                                        if (valueCellItem.ownUnitWidth > panel.widestUnit)
-                                            panel.widestUnit = valueCellItem.ownUnitWidth
-                                    }
-                                }
                                 stale: valueDelegate.stale
                                 staleNote: valueDelegate.staleNote
                                 standingNote: valueDelegate.note
@@ -2255,6 +2269,11 @@ Pane {
                             readonly property string summaryKind: typeof model.summaryKind === "string" ? model.summaryKind : ""
                             readonly property int itemCount: typeof model.itemCount === "number" ? model.itemCount : -1
                             readonly property string typeText: typeof model.typeText === "string" ? model.typeText : ""
+                            // The unit and the range the reply's type declares (VL-3).
+                            readonly property string unit: typeof model.unit === "string" ? model.unit : ""
+                            readonly property string limitsHint: typeof model.limitsHint === "string" ? model.limitsHint : ""
+                            readonly property int beyond: typeof model.beyond === "number" ? model.beyond : 0
+                            readonly property string beyondWords: typeof model.beyondWords === "string" ? model.beyondWords : ""
                             readonly property bool stale: model.stale === true
                             readonly property string staleNote: typeof model.staleNote === "string" ? model.staleNote : ""
                             readonly property bool updated: model.updated === true
@@ -2272,7 +2291,7 @@ Pane {
                             kind: typeof model.kind === "string" && model.kind.length > 0 ? model.kind
                                 : !isAggregate ? "value" : summaryKind === "struct" ? "struct" : "array"
                             TableView.onReused: if (valueItem && typeof valueItem.maybeFlash === "function") valueItem.maybeFlash()
-                            valueComponent: ValueCell {
+                            valueComponent: DetailValue {
                                 objectName: "responseCell"
                                 name: responseDelegate.name
                                 value: responseDelegate.value
@@ -2288,6 +2307,10 @@ Pane {
                                 restRoom: responseDelegate.restRoom
                                 captionRoom: responseDelegate.captionRoom
                                 captionRightRoom: responseDelegate.captionRightRoom
+                                unit: responseDelegate.unit
+                                limitsHint: responseDelegate.limitsHint
+                                beyond: responseDelegate.beyond
+                                beyondWords: responseDelegate.beyondWords
                                 stale: responseDelegate.stale
                                 staleNote: responseDelegate.staleNote
                                 highlighted: responseDelegate.highlighted

@@ -88,6 +88,10 @@ struct telemetry::reflection::TypeReflection<completion::ScaleRequest> {
 	    telemetry::memberLimits(telemetry::range("factor", 0, 10), telemetry::unit("factor", "V/V"));
 };
 template<>
+struct telemetry::reflection::TypeReflection<completion::ScaleResult> {
+	static constexpr auto limits = telemetry::memberLimits(telemetry::range("result", -50, 50), telemetry::unit("result", "V"));
+};
+template<>
 struct telemetry::reflection::TypeReflection<completion::Config> {
 	static constexpr auto limits = telemetry::memberLimits(telemetry::range("Gain", 0, 10), telemetry::unit("Gain", "V/V"));
 };
@@ -928,7 +932,7 @@ ApplicationWindow {
 			    QString::fromUtf8(scaleFile.readAll().mid(3)).split(QStringLiteral("\r\n"), Qt::SkipEmptyParts);
 			CHECK(scaleLines.size() == 7);
 			SAME(scaleLines.value(1), QStringLiteral("0x003e,30063,Input register,04,control/Scale#response.result,result,f32,f32,1,2,"
-			                                         "read only,,,,automatic,the answer to the last call,any,high word first"));
+			                                         "read only,V,-50 to 50 V,,automatic,the answer to the last call,any,high word first"));
 			SAME(scaleLines.value(3), QStringLiteral("0x0041,30066,Input register,04,control/Scale#status.code,result code,u16,u16,1,1,"
 			                                         "read only,,,,automatic,\"0 none, 1 done, 2 accepted, 3 busy, 4 failed, 5 invalid argument\","
 			                                         "any,high word first"));

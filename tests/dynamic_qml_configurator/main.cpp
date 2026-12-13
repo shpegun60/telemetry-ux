@@ -937,6 +937,11 @@ static void serviceResponseJourney()
 	CHECK(shaped);
 	CHECK(status() == QStringLiteral("Not called yet"));
 	CHECK(!visibleItem(panel, QStringLiteral("emptyResponseLabel")));
+	// Its unit and its range come from the reply's type, before a call too;
+	// "–" has no unit after it, and a default or a step is not said of a reply.
+	const auto answer = [&](const char* name) { return control(panel, "responseCell", "result")->property(name); };
+	CHECK(answer("unit").toString() == QStringLiteral("V") && answer("beyond").toInt() == 0);
+	CHECK(answer("limitsHint").toString() == QStringLiteral("Range 0 to 6 V"));
 	// Line 2 ends with the ID in both forms (NT-1): "group:entry" and the
 	// packed word on the wire.
 	const auto idWords = [&] {
@@ -984,6 +989,32 @@ static void serviceResponseJourney()
 	CHECK(until([&] { return response() == QStringList{QStringLiteral("result|f32|8")}; }));
 	// 0 became 8: the cell flashes once.
 	CHECK(until([&] { return control(panel, "responseCell", "result")->property("flashes").toInt() == 1; }));
+	// Past the reply's range: said so, as of any reading.
+	CHECK(answer("beyond").toInt() == 1 && answer("outOfRange").toBool());
+	CHECK(answer("beyondWords").toString() == QStringLiteral("Above the device's range, 0 to 6 V"));
+	// Alt+Enter on it: the reply's own value, by a name no path is taken from.
+	{
+		auto* tree = control(panel, "responseTree");
+		tree->forceActiveFocus();
+		QTest::keyClick(window, Qt::Key_Home);
+		events();
+		QTest::keyClick(window, Qt::Key_Return, Qt::AltModifier);
+		auto* popup = details->findChild<QObject*>(QStringLiteral("valueProperties"));
+		CHECK(popup && until([&] { return popup->property("opened").toBool(); }));
+		const auto facts = popup->property("value").toMap();
+		CHECK(facts.value(QStringLiteral("path")).toString() == config.selection() + QStringLiteral(" response: result"));
+		CHECK(facts.value(QStringLiteral("unit")).toString() == QStringLiteral("V") &&
+		      facts.value(QStringLiteral("range")).toString() == QStringLiteral("0 to 6 V") &&
+		      facts.value(QStringLiteral("typeText")).toString() == QStringLiteral("f32"));
+		CHECK(!facts.contains(QStringLiteral("defaultWords")) && !facts.contains(QStringLiteral("step")));
+		CHECK(facts.value(QStringLiteral("beyondWords")).toString() == answer("beyondWords").toString());
+		auto* copy = details->findChild<QQuickItem*>(QStringLiteral("valuePropertiesCopy"));
+		CHECK(copy && !copy->isVisible());
+		if (const auto shots = qEnvironmentVariable("TELEMETRY_GRID_SHOTS"); !shots.isEmpty())
+			window->grabWindow().save(shots + QStringLiteral("/reply-properties.png"));
+		QTest::keyClick(window, Qt::Key_Escape);
+		CHECK(until([&] { return !popup->property("visible").toBool() && tree->hasActiveFocus(); }));
+	}
 	// The same call again: the time flashes, the unchanged value does not.
 	const int flashesAgain = details->property("statusFlashes").toInt();
 	click(*window, *control(panel, "callServiceButton"), panel);

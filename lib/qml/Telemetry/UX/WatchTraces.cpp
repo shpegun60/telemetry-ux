@@ -400,10 +400,11 @@ QString WatchTraces::unit(const QString& path) const
 void WatchTraces::setRange(const QString& path, double low, double high, const QString& above, const QString& below,
                            const QString& outside, const QString& lowText, const QString& highText)
 {
+	Store::Range range{low, high, above, below, outside, lowText, highText};
 	const auto it = store_->ranges.constFind(path);
-	if (it != store_->ranges.cend() && it->low == low && it->high == high && it->above == above)
+	if (it != store_->ranges.cend() && *it == range)
 		return;
-	store_->ranges.insert(path, {low, high, above, below, outside, lowText, highText});
+	store_->ranges.insert(path, std::move(range));
 	Q_EMIT appearanceChanged();
 }
 

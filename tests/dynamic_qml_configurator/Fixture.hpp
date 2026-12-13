@@ -78,7 +78,18 @@ struct ScaleRequest {
 struct ScaleResult {
 	float result = 0;
 };
+} // namespace dynamic_qml_fixture
 
+// A Service's reply with a unit and a range (VL-3); its default and its step
+// say nothing about a reply, and no row of one may show them.
+template<>
+struct telemetry::reflection::TypeReflection<dynamic_qml_fixture::ScaleResult> {
+	static constexpr auto limits = telemetry::memberLimits(
+	    telemetry::unit("result", "V"), telemetry::range("result", 0, 6), telemetry::defaults("result"),
+	    telemetry::step("result", 0.5));
+};
+
+namespace dynamic_qml_fixture {
 struct Empty {};
 
 struct Device {

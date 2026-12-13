@@ -1074,6 +1074,8 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		if (row.historical || row.session != source.session() || !source.schema)
 			return;
 		const auto schema = source.schema();
+		// The device's unit and range for the answer, by its type (VL-3).
+		responses.setReplyLimits([this] { return current() && source.schema ? source.schema() : runtime::RuntimeSchema{}; }, false);
 		if (!row.hasValue) {
 			// A Service's response before its run: its structure with "–".
 			if (row.operation == client::Operation::Service && schema.type(row.responseType))
