@@ -25,7 +25,10 @@ TEMPLATES = ('examples/dynamic_qml/CMakeLists.txt', 'examples/dynamic_qml/Device
              'examples/web_device_starter/native/Peer.cpp',
              'examples/web_demo/serve.py', 'examples/web_demo/serve_ws.py',
              'examples/qt_connection/CMakeLists.txt', 'examples/qt_connection/main.cpp',
-             'examples/qt_connection/Main.qml')
+             'examples/qt_connection/Main.qml',
+             'examples/qt_device/CMakeLists.txt', 'examples/qt_device/Device.hpp',
+             'examples/qt_device/device.cpp', 'examples/qt_device/Main.qml',
+             'examples/qt_device/window.cpp')
 
 
 def digest(path):
@@ -50,7 +53,7 @@ def main():
     parser.add_argument('--cxx', default='g++')
     parser.add_argument('--sanitize', action='store_true', help='Match ASan/UBSan-instrumented installed native packages')
     parser.add_argument('--qt-connection', action='store_true',
-                        help='Also build the generated owned-connection target against installed qt_connection packages')
+                        help='Also build the generated owned-connection and device targets against installed qt_connection packages')
     parser.add_argument('--node', default='node')
     parser.add_argument('--npm-cli', type=Path)
     parser.add_argument('--browser-python', type=Path,
@@ -133,7 +136,17 @@ def main():
         check(set(hashes(connection)) == {'CMakeLists.txt', 'main.cpp', 'Main.qml',
                                         'project-options.json', 'README.md', 'project-manifest.json'},
               'Owned-connection project contains only the three public source templates and creator metadata')
-        for project in (first, web, connection):
+        device, device_again = output / 'device-a', output / 'device-b'
+        creator('create-device-a', device, target='qt-device')
+        creator('create-device-b', device_again, target='qt-device')
+        check(hashes(device) == hashes(device_again), 'Device project creation is deterministic')
+        check(set(hashes(device)) == {'CMakeLists.txt', 'Device.hpp', 'device.cpp', 'Main.qml', 'window.cpp',
+                                    'project-options.json', 'README.md', 'project-manifest.json'},
+              'Device project contains only its five public source templates and creator metadata')
+        check('project(MyDevice LANGUAGES CXX)' in (device / 'CMakeLists.txt').read_text(encoding='utf8') and
+              'title: qsTr("MyDevice")' in (device / 'Main.qml').read_text(encoding='utf8'),
+              'Device project and its window carry the name asked for')
+        for project in (first, web, connection, device):
             manifest = json.loads((project / 'project-manifest.json').read_text(encoding='utf8'))
             for relative, expected in manifest['files'].items():
                 check(digest(project / relative) == expected, 'Published file hash: ' + relative)
@@ -307,6 +320,10 @@ def main():
         if args.qt_connection:
             creator('create-configured-connection', configured_connection, '--sdk-prefix', args.sdk_prefix,
                     '--ux-prefix', args.ux_prefix, '--qt-prefix', args.qt_prefix, target='qt-connection')
+        configured_device = output / 'device-installed'
+        if args.qt_connection:
+            creator('create-configured-device', configured_device, '--sdk-prefix', args.sdk_prefix,
+                    '--ux-prefix', args.ux_prefix, '--qt-prefix', args.qt_prefix, target='qt-device')
         configured_web = output / 'web-installed'
         if args.sdk_package:
             creator('create-configured-web', configured_web, '--sdk-prefix', args.sdk_prefix,
@@ -396,6 +413,22 @@ def main():
             report['qt_connection'] = {'passed': True, 'built': True, 'runtime': False,
                                        'producer_templates_hidden': True, 'sanitize': args.sanitize,
                                        'executable_sha256': digest(executable)}
+
+            # A device and its window: both link, and the device's program answers.
+            run('device-configure', [args.cmake, '--preset', 'local',
+                '-DCMAKE_CXX_COMPILER=' + str(args.cxx), '-DCMAKE_MAKE_PROGRAM=' + str(args.ninja),
+                '-DCMAKE_CXX_FLAGS=' + flags], cwd=configured_device)
+            run('device-build', [args.cmake, '--build', '--preset', 'local'], cwd=configured_device)
+            suffix = '.exe' if os.name == 'nt' else ''
+            check((configured_device / 'build' / ('thermostat-window' + suffix)).is_file(), 'Generated window linked')
+            executable = configured_device / 'build' / ('thermostat-device' + suffix)
+            with subprocess.Popen([str(executable), '0'], env=qml_env, text=True, stdout=subprocess.PIPE) as started:
+                try:
+                    answer = started.stdout.readline()
+                finally:
+                    started.kill()
+            check(re.search(r'answers on 127\.0\.0\.1:\d+', answer) is not None, 'Generated device answers on a port of its own')
+            report['qt_device'] = {'passed': True, 'sanitize': args.sanitize, 'executable_sha256': digest(executable)}
 
         if args.sdk_package:
             options = [args.browser_python, '-B', configured_web / 'prepare.py',

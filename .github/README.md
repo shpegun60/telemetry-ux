@@ -1,7 +1,7 @@
 # Compatibility qualification
 
 `workflows/ci.yml` runs the current UX consumers against the same immutable SDK
-commit recorded in `release-pair.json`. The three SDK defaults must match that
+commit recorded in `release-pair.json`. The four SDK defaults must match that
 canonical pair; the identity check rejects drift between them. These are current
 consumer checks, not a claim that new UX APIs work with an older SDK. There is
 one implementation of each consumer suite.
@@ -20,7 +20,7 @@ The `exact-release-pair` artifact records the selected inputs, not a success
 claim. The aggregate check supplies the result; each consumer retains its own
 actual command logs, installed package identities and qualification receipts.
 
-Update `sdkRevision` and all three `ci.yml` SDK defaults together after reviewing
+Update `sdkRevision` and all four `ci.yml` SDK defaults together after reviewing
 and testing a new joint delivery. A moving SDK `main` is never silently
 substituted for a recorded commit. A successful old
 compatibility profile alone does not qualify the selected release pair. Add the

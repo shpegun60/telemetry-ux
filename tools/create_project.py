@@ -13,6 +13,8 @@ import tarfile
 ROOT = Path(__file__).absolute().parents[1]
 QML = ('CMakeLists.txt', 'Device.hpp', 'main.cpp', 'Main.qml')
 QT_CONNECTION = ('CMakeLists.txt', 'main.cpp', 'Main.qml')
+QT_DEVICE = ('CMakeLists.txt', 'Device.hpp', 'device.cpp', 'Main.qml', 'window.cpp')
+QT_TARGETS = ('qt-device', 'dynamic-qml', 'qt-connection')
 WEB = ('prepare.py', 'serve.py', 'DeviceApp.js', 'index.html', 'favicon.svg',
        'native/CMakeLists.txt', 'native/Device.hpp', 'native/Peer.cpp')
 RESERVED = {'con', 'prn', 'aux', 'nul', 'clock$'} | {
@@ -126,7 +128,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 
 
 def cmake_presets(options):
-    # Only the two Qt targets receive a preset; both copied projects need 3.25.
+    # Only the Qt targets receive a preset; the projects they copy need 3.25.
     return encoded({
         'version': 3, 'cmakeMinimumRequired': {'major': 3, 'minor': 25, 'patch': 0},
         'configurePresets': [{'name': 'local', 'generator': 'Ninja',
@@ -148,7 +150,47 @@ def render(target, name, options):
         templates[relative] = sha(data)
         return data
 
-    if target == 'dynamic-qml':
+    if target == 'qt-device':
+        for file in QT_DEVICE:
+            files[file] = copy('examples/qt_device/' + file)
+        old = b'project(Thermostat LANGUAGES CXX)'
+        if files['CMakeLists.txt'].count(old) != 1:
+            raise ValueError('Qt device template project declaration changed; update the creator')
+        files['CMakeLists.txt'] = files['CMakeLists.txt'].replace(
+            old, ('project(' + name + ' LANGUAGES CXX)').encode('ascii'))
+        title = b'qsTr("Thermostat")'
+        if files['Main.qml'].count(title) != 1:
+            raise ValueError('Qt device template window title changed; update the creator')
+        files['Main.qml'] = files['Main.qml'].replace(title, b'qsTr("' + name.encode('ascii') + b'")')
+        if options:
+            files['CMakePresets.json'] = cmake_presets(options)
+        instructions = '''Two programs: a device, run on this computer until there is a board, and a window
+for it. Use CMake 3.25+, Ninja and a matching C++20 Qt 6.12+ kit.
+
+With supplied prefixes: `cmake --preset local` then `cmake --build --preset local`.
+Otherwise set CMAKE_PREFIX_PATH to the installed SDK, UX and Qt first. Qt Creator
+opens CMakeLists.txt with the kit the packages were built with.
+
+Run `build/thermostat-device` in one terminal and `build/thermostat-window` in
+another (add `.exe` on Windows; the Qt kit's bin must be on PATH). Both take another
+TCP port than 5577 as their argument.
+
+| File | |
+| --- | --- |
+| Device.hpp | the device: its data, its rules, what is served under which names. A firmware takes it as it is |
+| device.cpp | the device run on this computer |
+| Main.qml | the window: two widgets of its own beside two ready panels |
+| window.cpp | starts it |
+
+Add a member to a struct or a line to the Model in Device.hpp and build: the window
+shows it when it connects again, unchanged. Add a TelemetryField in Main.qml for a
+widget of your own.
+
+Installed SDK components: device, qt_device_server, qt_connection. Install UX with
+TELEMETRY_UX_BUILD_QT_CONNECTION=ON. No DTO is generated and no Python is needed to
+build or run. The page doc/YourDeviceIn15Minutes.md of telemetry-ux explains every file.
+'''
+    elif target == 'dynamic-qml':
         for file in QML:
             files[file] = copy('examples/dynamic_qml/' + file)
         old = b'project(TelemetryOwnDynamicQml LANGUAGES CXX)'
@@ -316,7 +358,7 @@ Do not place user code inside a code-generator-owned output directory.
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--target', required=True, choices=('dynamic-qml', 'qt-connection', 'web-device'))
+    parser.add_argument('--target', required=True, choices=(*QT_TARGETS, 'web-device'))
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--name', required=True)
     for option in ('sdk-prefix', 'ux-prefix', 'qt-prefix', 'sdk-package', 'ux-package'):
@@ -330,7 +372,7 @@ def main(argv=None):
             raise ValueError('--output must not exist; no existing file or directory is overwritten')
         if overlaps(output, checked_path(ROOT, exists=True)):
             raise ValueError('--output must be outside the creator checkout')
-        allowed = ('sdk_prefix', 'ux_prefix', 'qt_prefix') if args.target in ('dynamic-qml', 'qt-connection') else (
+        allowed = ('sdk_prefix', 'ux_prefix', 'qt_prefix') if args.target in QT_TARGETS else (
             'sdk_prefix', 'sdk_package', 'ux_package')
         options = {}
         for key in ('sdk_prefix', 'ux_prefix', 'qt_prefix', 'sdk_package', 'ux_package'):

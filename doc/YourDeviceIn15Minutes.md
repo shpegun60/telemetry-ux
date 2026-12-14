@@ -1,0 +1,219 @@
+# Your device in 15 minutes
+
+Two small programs: a device, and a window for it. The device is a thermostat
+that runs on your computer until you have a board; the window shows its
+temperature, sets its target with a slider, and has two ready panels beside them.
+You write the device's data once. The window does not know the device beforehand:
+it learns the names, types, units and ranges when it connects.
+
+You need Git, Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (the
+Qt installer brings all three), on Windows or Linux. No board.
+
+Every command below stands on one line and is the same in any terminal. In them
+`/path/to/Qt/6.12.0/kit` is your Qt kit: `C:/Qt/6.12.0/mingw_64` on Windows,
+`/home/me/Qt/6.12.0/gcc_64` on Linux. `cmake`, `ninja` and the compiler must be on `PATH`;
+on Windows, in a Command Prompt:
+
+```bat
+set PATH=C:\Qt\6.12.0\mingw_64\bin;C:\Qt\Tools\mingw1510_64\bin;C:\Qt\Tools\CMake_64\bin;C:\Qt\Tools\Ninja;%PATH%
+```
+
+## 1. Install the two packages, once
+
+The quarter of an hour starts after this step: the packages are built from their
+sources, the first time only.
+
+```sh
+git clone https://github.com/shpegun60/telemetry-sdk
+git clone https://github.com/shpegun60/telemetry-ux
+python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output installed
+```
+
+## 2. Create the project and build it
+
+```sh
+python telemetry-ux/tools/create_project.py --target qt-device --name Thermostat --output Thermostat --sdk-prefix installed/sdk --ux-prefix installed/ux --qt-prefix /path/to/Qt/6.12.0/kit
+cd Thermostat
+cmake --preset local
+cmake --build --preset local
+```
+
+The project is yours: five short files and a `README.md`. Qt Creator opens it by its
+`CMakeLists.txt` too.
+
+## 3. Run both
+
+In the project's `build` directory, the device in one terminal and the window in
+another:
+
+```sh
+./thermostat-device
+./thermostat-window
+```
+
+(On Windows without the `./`.) Move the slider: the room warms up. Stop the device: the
+window says so; start it and press Connect. In the tree, tick what else you want in
+the Watchlist.
+
+## What you have written
+
+### The device's data
+
+[`Device.hpp`](../examples/qt_device/Device.hpp):
+
+```cpp
+struct Settings {
+	float target = 21.5F;
+	Mode mode = Mode::Heating;
+};
+```
+
+Plain structs. The names of the members are the names you see in the window; no
+list of them is written anywhere.
+
+[`Device.hpp`](../examples/qt_device/Device.hpp):
+
+```cpp
+template<>
+struct telemetry::reflection::TypeReflection<Settings> {
+	static constexpr auto limits = telemetry::memberLimits(
+	    telemetry::unit("target", "\u00b0C"), telemetry::range("target", 5, 30));
+};
+```
+
+What the device says of a number: its unit and its range. The slider takes its ends
+from here. Leave it out and everything still works, without units.
+
+### What is served
+
+[`Device.hpp`](../examples/qt_device/Device.hpp):
+
+```cpp
+inline constexpr telemetry::Model model{
+    telemetry::group("room",
+                     telemetry::field("Temperature", std::cref(thermostat.temperature)).unit("\u00b0C"),
+                     telemetry::field("Settings", thermostat.settings, &Thermostat::accept)),
+    telemetry::group("system",
+                     telemetry::field("Uptime", std::cref(thermostat.uptime)).unit("s"),
+                     telemetry::command<&Thermostat::restart>("Restart", thermostat))};
+```
+
+Groups, and in them values and commands under the names you choose: that gives the
+paths `room/Temperature`, `room/Settings.target`, `system/Restart`. `std::cref`
+makes a value read-only.
+
+The range is what the device *says*; what it *takes* is its own decision, for every
+program that writes to it:
+
+[`Device.hpp`](../examples/qt_device/Device.hpp):
+
+```cpp
+	static telemetry::WriteResult accept(const Settings& asked) noexcept
+	{
+		const bool sensible = asked.target >= 5 && asked.target <= 30 && asked.mode <= Mode::Cooling;
+		return sensible ? telemetry::WriteResult::Applied : telemetry::WriteResult::InvalidValue;
+	}
+```
+
+### The device on this computer
+
+[`device.cpp`](../examples/qt_device/device.cpp):
+
+```cpp
+	static tcp::DeviceServer<model, {.pushFields = 8}> server;
+	qt::DeviceListener listener{server};
+```
+
+The server answers for the model; the listener gives it a TCP port of this
+computer's. One program is served at a time.
+
+### The window
+
+[`Main.qml`](../examples/qt_device/Main.qml):
+
+```qml
+    TelemetrySession {
+        id: dev
+        objectName: "session"
+        autoConnect: true
+        allowChanges: true
+        watchPaths: ["room"]
+    }
+    TelemetryField { id: temperature; objectName: "temperature"; session: dev; path: "room/Temperature" }
+    TelemetryField { id: target; objectName: "target"; session: dev; path: "room/Settings.target" }
+```
+
+One connection, and a value by its path for each widget of yours. (`objectName` is
+for this repository's check; drop it.) A label shows `text`, a control takes
+`wanted`:
+
+[`Main.qml`](../examples/qt_device/Main.qml):
+
+```qml
+            Slider {
+                objectName: "slider"
+                Layout.fillWidth: true
+                from: target.low ?? 0
+                to: target.high ?? 1
+                stepSize: 0.5
+                value: target.wanted ?? 0
+                enabled: target.writable
+                onMoved: target.write(value)
+            }
+```
+
+Nothing is polled by hand: all the fields of a session are read together. The
+ready panels take the connection's provider:
+
+[`Main.qml`](../examples/qt_device/Main.qml):
+
+```qml
+        EndpointTreePanel {
+            objectName: "tree"
+            provider: dev.provider
+            Layout.preferredWidth: 300
+            Layout.fillHeight: true
+        }
+```
+
+## Make it yours
+
+Give the thermostat a humidity. In `Device.hpp`, a member and a line in the model:
+
+```cpp
+	float humidity = 45;
+```
+
+```cpp
+                     telemetry::field("Humidity", std::cref(thermostat.humidity)).unit("%"),
+```
+
+Build, start the device again, press Connect: `room/Humidity` is in the tree and can
+be watched. The window was not touched. For a widget of its own:
+
+```qml
+    TelemetryField { id: humidity; session: dev; path: "room/Humidity" }
+```
+
+```qml
+            Label { text: humidity.text + " " + humidity.unit }
+```
+
+## Then the board
+
+`Device.hpp` goes into the firmware as it is: it includes the SDK's
+`<telemetry/Device.hpp>` and nothing of a computer's. `device.cpp` stays here; in its
+place the firmware's TCP task hands what it receives to the same
+`tcp::DeviceServer` and sends what it answers
+([the SDK's TCP server](https://github.com/shpegun60/telemetry-sdk/blob/main/lib/integration/tcp/README.md)).
+In the window, the address:
+
+```qml
+        host: "192.168.1.50"
+```
+
+The same window then shows the board.
+
+Further: [every property of `TelemetrySession` and `TelemetryField`](../examples/qml_session/README.md),
+[the panels](../lib/qml/Telemetry/UX/README.md),
+[other starting points](ProjectStarter.md).

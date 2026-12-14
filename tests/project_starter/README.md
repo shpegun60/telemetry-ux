@@ -29,6 +29,11 @@ actual loopback TCP, two-panel QML and lifecycle are qualified separately by
 the [owned Qt connection suite](../qt_connection/README.md). It does not claim
 that copying a project establishes a connection to a physical device.
 
+`--qt-connection` builds the `qt-device` target too and starts its device, which
+must say the port it answers on; its window is worked by the
+[starter's own suite](../qt_device/README.md). The SDK prefix then needs `device`
+and `qt_device_server` as well.
+
 For the complete Web consumer also add `--sdk-package`, `--ux-package`, `--node`,
 optional `--npm-cli`, and `--browser-python` with the existing pinned Playwright,
 Chromium and websockets dependencies. The generated root prepare wrapper builds
