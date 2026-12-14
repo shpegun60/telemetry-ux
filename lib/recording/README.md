@@ -21,6 +21,47 @@ SQL.
 `folder` and `file` say where: `{"C:/data", "2026/pump 3.sqlite"}`. Folders inside it
 are made. A host that keeps recordings in a layout of its own checks that before.
 
+## From QML
+
+```cmake
+find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qml_recording)
+target_link_libraries(app PRIVATE TelemetryUX::qml_recording)
+```
+
+```qml
+import Telemetry
+import Telemetry.Recording
+
+TelemetryRecorder {
+    id: recorder
+    session: dev
+    file: "measurements.sqlite"
+    paths: ["measure/Voltage", "measure/Current"]
+    interval: 1000
+    active: true
+}
+TelemetryHistory { id: past; recorder: recorder }
+TelemetryHistoryPlot { history: past; paths: ["measure/Voltage"] }
+```
+
+| Of `TelemetryRecorder` | |
+| --- | --- |
+| `session`, `paths`, `interval` | what is kept and how often, in milliseconds, however often others have it read |
+| `file`, `filePath` | a name in the program's own data folder, or a whole path; and where that is. A recording that is there goes on as another run |
+| `active` | a wish: it records while there is a device, and goes on when it is back. The time between is a gap |
+| `recording`, `saved`, `runId` | whether it writes now, how many reads of this run are in the file, and the run's name there |
+| `problem` | why it does not record though it is active. It is tried again by itself |
+
+| Of `TelemetryHistory` | |
+| --- | --- |
+| `recorder` or `file` | what is being recorded, followed as it is written; or what was |
+| `runs`, `run`, `selectRun(index)`, `selectAllRuns()` | the newest run opens by itself; another, or every run on one axis |
+| `values` | what the run has |
+| `error` | why it cannot be read |
+
+No plot has to be open to record, and a plot knows nothing of the file: it draws what
+the history reads. Closing the window loses nothing that was read.
+
 The file's format (version 6) is the Telemetry Client's: it opens what any program
 recorded. The Client's
 [RECORDING_STORAGE.md](https://github.com/shpegun60/telemetry-qt-client/blob/main/doc/RECORDING_STORAGE.md)

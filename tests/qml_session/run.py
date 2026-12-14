@@ -62,6 +62,8 @@ def main():
             commands = (out / name / 'compile_commands.json').read_text(encoding='utf8').replace('\\\\', '/')
             if (ROOT / 'lib').as_posix() in commands:
                 raise RuntimeError(name + ' reads the library from its sources, not from the installed package')
+            if 'Qt6Sql' in (out / name / 'build.ninja').read_text(encoding='utf8'):
+                raise RuntimeError(name + ' links SQL, and records nothing')
         # The example names the library once, and calls nothing of it from C++.
         program = (EXAMPLE / 'main.cpp').read_text(encoding='utf8')
         if re.search(r'#include\s*<(?:Telemetry|integration)/', program):

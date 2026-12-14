@@ -55,7 +55,7 @@ def main():
         if (ROOT / 'lib').as_posix() in commands:
             raise RuntimeError('The check reads the library from its sources, not from the installed package')
         # It knows no device and no window: a program without them records too.
-        for header in sorted((ux / 'include/Telemetry/Recording').glob('*.hpp')):
+        for header in (ux / 'include/Telemetry/Recording' / name for name in ('LocalPath.hpp', 'RecordingStore.hpp', 'RecordingHistory.hpp')):
             names = re.findall(r'#include\s*<([^>]+)>', header.read_text(encoding='utf8'))
             if any(re.match(r'(client|integration|telemetry|QtQml|QtQuick|QtGui|Telemetry/UX)/', name) for name in names):
                 raise RuntimeError(header.name + ' names the SDK or QML')

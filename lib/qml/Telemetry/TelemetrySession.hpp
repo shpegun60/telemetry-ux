@@ -114,6 +114,7 @@ private:
 	friend class TelemetryField;
 	friend class SessionReader;
 	friend class TelemetryTraces;
+	friend class TelemetryRecorder;
 	void refuse(const QString& why);
 	void putWatchPaths();
 	// The reader behind this session's elements, made with the first.

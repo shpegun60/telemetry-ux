@@ -3485,3 +3485,20 @@ TelemetryPlot { session: dev; paths: ["measure/Voltage", "measure/Current"]; int
   `RecordingContext::projectRoot` and `relativeDatabase` are `folder` and `file`, and
   `file` is any name ending in `.sqlite` inside the folder rather than
   `devices/<source>/recordings/<name>.sqlite`. The file format is the same.
+
+## Recording and history from QML (DQ-1f, December 2026)
+
+```qml
+import Telemetry.Recording
+TelemetryRecorder { session: dev; file: "measurements.sqlite"; paths: ["measure/Voltage"]; active: true }
+```
+
+- `TelemetryUX::qml_recording` (component `qml_recording`, built when both
+  `TELEMETRY_UX_BUILD_QT_CONNECTION` and `TELEMETRY_UX_BUILD_RECORDING` are on):
+  `TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPlot`
+  ([lib/recording/README.md](lib/recording/README.md)).
+- `RecordedTraces` came from the Telemetry Client: `ProjectState` is a folder
+  (`setFolder()`), a host with a layout or words of its own overrides `accepts()` and
+  `words()`. `RecordedValues` describes a device's values for a recording and
+  `recordedFrame()` makes a completed read one; the Client's Watchlist recording uses
+  both.
