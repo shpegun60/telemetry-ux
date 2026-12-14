@@ -7,6 +7,7 @@
 #include "TelemetrySession.hpp"
 #include "ArrayReader.hpp"
 #include "SessionReader.hpp"
+#include "Telling.hpp"
 #include <QtCore/QTimer>
 #include <algorithm>
 #include <utility>
@@ -85,10 +86,11 @@ void TelemetrySession::setAllowChanges(bool allowed)
 	if (allowChanges_ == allowed)
 		return;
 	allowChanges_ = allowed;
-	binding_.setMutationsAllowed(allowed);
 	if (reader_)
 		reader_->allow(allowed);
-	Q_EMIT allowChangesChanged();
+	const Telling tell(*this);
+	binding_.setMutationsAllowed(allowed);
+	tell(&TelemetrySession::allowChangesChanged);
 }
 
 QStringList TelemetrySession::watchPaths() const
@@ -102,8 +104,8 @@ void TelemetrySession::setWatchPaths(const QStringList& paths)
 		return;
 	watchPaths_ = paths;
 	watchPathsPut_ = paths.isEmpty();
-	Q_EMIT watchPathsChanged();
 	putWatchPaths();
+	Q_EMIT watchPathsChanged();
 }
 
 // Once the first device is there: what a group's path holds is the device's to
@@ -117,8 +119,10 @@ void TelemetrySession::putWatchPaths()
 		if (!provider_->connected() || std::exchange(watchPathsPut_, true))
 			return;
 		// Refused in the middle of a change: its stateChanged comes back here.
+		const QPointer<TelemetrySession> alive(this);
 		const auto put = provider_->addWatchPaths(watchPaths_).value(QStringLiteral("status")).toString();
-		watchPathsPut_ = put != QStringLiteral("refused");
+		if (alive)
+			watchPathsPut_ = put != QStringLiteral("refused");
 	});
 }
 
@@ -215,10 +219,14 @@ bool TelemetrySession::open()
 		refuse(tr("%1 is no port: a port is 1 to 65535.").arg(port_));
 		return false;
 	}
+	const QPointer<TelemetrySession> alive(this);
 	refuse({});
+	if (!alive)
+		return false;
 	wanted_ = true;
 	const bool begun = session_.connectTcpReference(host, static_cast<quint16>(port_));
-	keep();
+	if (alive)
+		keep();
 	return begun;
 }
 
@@ -253,8 +261,10 @@ void TelemetrySession::close()
 {
 	wanted_ = false;
 	again_.stop();
+	const QPointer<TelemetrySession> alive(this);
 	refuse({});
-	session_.disconnect();
+	if (alive)
+		session_.disconnect();
 }
 
 DynamicConfiguratorProvider* TelemetrySession::newProvider()

@@ -6,32 +6,37 @@
  */
 #include "TelemetryField.hpp"
 #include "SessionReader.hpp"
+#include "Telling.hpp"
 #include <algorithm>
 #include <utility>
 
 namespace telemetry::ux {
 
-TelemetryField::TelemetryField(QObject* parent) : QObject(parent)
+TelemetryField::TelemetryField(QObject* parent) : SessionElement(parent)
 {}
 
 TelemetryField::~TelemetryField()
 {
-	detach();
+	leave();
 }
 
-TelemetrySession* TelemetryField::session() const
+void TelemetryField::moved()
 {
-	return session_;
+	leave();
+	join();
 }
 
-void TelemetryField::setSession(TelemetrySession* session)
+void TelemetryField::lost()
 {
-	if (session_ == session)
+	if (path_.isEmpty())
 		return;
-	detach();
-	session_ = session;
-	attach();
-	Q_EMIT sessionChanged();
+	auto state = state_;
+	if (state.writing)
+		state.writeProblem = tr("The connection ended before the device confirmed it.");
+	state.available = state.writable = state.writing = false;
+	state.wanted = state.value;
+	state.problem = tr("No device is connected.");
+	take(state);
 }
 
 QString TelemetryField::path() const
@@ -43,10 +48,11 @@ void TelemetryField::setPath(const QString& path)
 {
 	if (path_ == path)
 		return;
-	detach();
+	leave();
 	path_ = path;
-	attach();
-	Q_EMIT pathChanged();
+	const Telling tell(*this);
+	join();
+	tell(&TelemetryField::pathChanged);
 }
 
 int TelemetryField::interval() const
@@ -65,17 +71,15 @@ void TelemetryField::setInterval(int milliseconds)
 	Q_EMIT intervalChanged();
 }
 
-void TelemetryField::attach()
+// What another has had read of that path already, or nothing: the reading of the
+// path before is not this one's.
+void TelemetryField::join()
 {
-	// Another path's reading is not this one's.
-	take({});
-	if (!session_ || path_.isEmpty())
-		return;
-	reader_ = session_->reader();
-	reader_->add(*this);
+	reader_ = session() && !path_.isEmpty() ? session()->reader() : nullptr;
+	take(reader_ ? reader_->add(*this) : State{});
 }
 
-void TelemetryField::detach()
+void TelemetryField::leave()
 {
 	if (reader_)
 		reader_->remove(*this);
@@ -87,22 +91,18 @@ void TelemetryField::take(const State& state)
 	// Both kept: what hears one of these may write, move this to another path
 	// or destroy it.
 	const State now = state, was = std::exchange(state_, state);
-	const QPointer<TelemetryField> alive(this);
-	const auto tell = [&alive](bool differs, void (TelemetryField::*signal)()) {
-		if (differs && alive)
-			Q_EMIT (alive->*signal)();
-	};
-	tell(was.available != now.available, &TelemetryField::availableChanged);
-	tell(was.text != now.text, &TelemetryField::textChanged);
-	tell(was.value != now.value, &TelemetryField::valueChanged);
-	tell(was.wanted != now.wanted, &TelemetryField::wantedChanged);
-	tell(was.unit != now.unit, &TelemetryField::unitChanged);
-	tell(was.low != now.low || was.high != now.high, &TelemetryField::rangeChanged);
-	tell(was.outOfRange != now.outOfRange, &TelemetryField::outOfRangeChanged);
-	tell(was.problem != now.problem, &TelemetryField::problemChanged);
-	tell(was.writable != now.writable, &TelemetryField::writableChanged);
-	tell(was.writing != now.writing, &TelemetryField::writingChanged);
-	tell(was.writeProblem != now.writeProblem, &TelemetryField::writeProblemChanged);
+	const Telling tell(*this);
+	tell(&TelemetryField::availableChanged, was.available != now.available);
+	tell(&TelemetryField::textChanged, was.text != now.text);
+	tell(&TelemetryField::valueChanged, was.value != now.value);
+	tell(&TelemetryField::wantedChanged, was.wanted != now.wanted);
+	tell(&TelemetryField::unitChanged, was.unit != now.unit);
+	tell(&TelemetryField::rangeChanged, was.low != now.low || was.high != now.high);
+	tell(&TelemetryField::outOfRangeChanged, was.outOfRange != now.outOfRange);
+	tell(&TelemetryField::problemChanged, was.problem != now.problem);
+	tell(&TelemetryField::writableChanged, was.writable != now.writable);
+	tell(&TelemetryField::writingChanged, was.writing != now.writing);
+	tell(&TelemetryField::writeProblemChanged, was.writeProblem != now.writeProblem);
 }
 
 bool TelemetryField::available() const
@@ -167,16 +167,19 @@ QString TelemetryField::writeProblem() const
 
 bool TelemetryField::write(const QVariant& value)
 {
-	const auto problem = reader_ ? reader_->write(path_, value) : tr("It names no value: session and path say which.");
+	const Telling tell(*this);
+	// Its own: what hears of the write may move this to another path.
+	const auto path = path_;
+	const auto problem = reader_ ? reader_->write(path, value) : tr("It names no value: session and path say which.");
 	if (problem.isEmpty())
 		return true;
+	if (!tell || path_ != path)
+		return false;
 	auto state = state_;
 	state.writeProblem = problem;
-	const QPointer<TelemetryField> alive(this);
 	take(state);
 	// Nothing changed here, but the control that asked stands elsewhere.
-	if (alive)
-		Q_EMIT wantedChanged();
+	tell(&TelemetryField::wantedChanged);
 	return false;
 }
 

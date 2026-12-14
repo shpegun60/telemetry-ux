@@ -17,7 +17,7 @@
 #ifndef TELEMETRY_UX_TELEMETRY_ARRAY_HPP
 #define TELEMETRY_UX_TELEMETRY_ARRAY_HPP
 #pragma once
-#include "TelemetrySession.hpp"
+#include "SessionElement.hpp"
 #include <QtCore/QList>
 #include <QtCore/QPointer>
 #include <QtCore/QVariant>
@@ -25,10 +25,9 @@
 namespace telemetry::ux {
 class ArrayReader;
 
-class TelemetryArray : public QObject {
+class TelemetryArray : public SessionElement {
 	Q_OBJECT
 	QML_ELEMENT
-	Q_PROPERTY(telemetry::ux::TelemetrySession* session READ session WRITE setSession NOTIFY sessionChanged)
 	// An array of numbers: a Field, or an array inside one ("scope/Frame.samples").
 	Q_PROPERTY(QString path READ path WRITE setPath NOTIFY pathChanged)
 	// In milliseconds.
@@ -48,8 +47,6 @@ public:
 	explicit TelemetryArray(QObject* parent = nullptr);
 	~TelemetryArray() override;
 
-	TelemetrySession* session() const;
-	void setSession(TelemetrySession* session);
 	QString path() const;
 	void setPath(const QString& path);
 	int interval() const;
@@ -63,7 +60,6 @@ public:
 	QVariant high() const;
 
 Q_SIGNALS:
-	void sessionChanged();
 	void pathChanged();
 	void intervalChanged();
 	void availableChanged();
@@ -83,11 +79,12 @@ private:
 		QList<double> values;
 		quint64 reading = 0;
 	};
-	void attach();
-	void detach();
+	void moved() override;
+	void lost() override;
+	void join();
+	void leave();
 	void take(const State& state);
 
-	QPointer<TelemetrySession> session_;
 	QPointer<ArrayReader> reader_;
 	QString path_;
 	State state_;

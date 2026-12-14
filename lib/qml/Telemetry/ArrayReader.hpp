@@ -21,7 +21,8 @@ namespace telemetry::ux {
 class ArrayReader final : public QObject {
 public:
 	explicit ArrayReader(TelemetrySession& session);
-	void add(TelemetryArray& array);
+	// What is known of its path already.
+	[[nodiscard]] TelemetryArray::State add(TelemetryArray& array);
 	void remove(TelemetryArray& array);
 	void later();
 

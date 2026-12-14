@@ -23,18 +23,17 @@
 #ifndef TELEMETRY_UX_TELEMETRY_CALL_HPP
 #define TELEMETRY_UX_TELEMETRY_CALL_HPP
 #pragma once
-#include "TelemetrySession.hpp"
+#include "SessionElement.hpp"
 #include <QtCore/QPointer>
 #include <QtCore/QVariant>
 #include <memory>
 
 namespace telemetry::ux {
 
-class TelemetryCall : public QObject {
+class TelemetryCall : public SessionElement {
 	Q_OBJECT
 	QML_ELEMENT
 	QML_UNCREATABLE("A TelemetryCommand or a TelemetryService is made.")
-	Q_PROPERTY(telemetry::ux::TelemetrySession* session READ session WRITE setSession NOTIFY sessionChanged)
 	Q_PROPERTY(QString path READ path WRITE setPath NOTIFY pathChanged)
 	// The device has it and the session allows changes (allowChanges); if not,
 	// problem says why.
@@ -58,8 +57,6 @@ public:
 
 	~TelemetryCall() override;
 
-	TelemetrySession* session() const;
-	void setSession(TelemetrySession* session);
 	QString path() const;
 	void setPath(const QString& path);
 	bool available() const;
@@ -69,7 +66,6 @@ public:
 	QString outcomeText() const;
 
 Q_SIGNALS:
-	void sessionChanged();
 	void pathChanged();
 	void availableChanged();
 	void problemChanged();
@@ -99,6 +95,9 @@ private:
 	};
 	struct Answer;
 
+	void moved() override;
+	void lost() override;
+	void drop();
 	void look();
 	void lookLater();
 	void take(const State& state);
@@ -108,7 +107,6 @@ private:
 	virtual void tellResponse();
 
 	const Kind kind_;
-	QPointer<TelemetrySession> session_;
 	QString path_;
 	State state_;
 	// The call on its way; an answer to another one is nobody's.

@@ -56,13 +56,12 @@ ArrayReader::ArrayReader(TelemetrySession& session) : session_(session)
 	connect(&session_, &TelemetrySession::stateChanged, this, [this] { later(); });
 }
 
-void ArrayReader::add(TelemetryArray& array)
+TelemetryArray::State ArrayReader::add(TelemetryArray& array)
 {
 	auto& entry = entries_[array.path()];
 	entry.arrays.append(&array);
-	const auto state = entry.state;
 	later();
-	array.take(state);
+	return entry.state;
 }
 
 void ArrayReader::remove(TelemetryArray& array)

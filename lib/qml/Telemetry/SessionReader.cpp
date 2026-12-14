@@ -158,13 +158,12 @@ SessionReader::Source& SessionReader::lane(int interval)
 	return lane;
 }
 
-void SessionReader::add(TelemetryField& field)
+TelemetryField::State SessionReader::add(TelemetryField& field)
 {
 	auto& watched = watched_[field.path()];
 	watched.fields.append(&field);
-	const auto state = watched.state;
 	later();
-	field.take(state);
+	return watched.state;
 }
 
 void SessionReader::remove(TelemetryField& field)

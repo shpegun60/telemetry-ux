@@ -21,17 +21,16 @@
 #ifndef TELEMETRY_UX_TELEMETRY_FIELD_HPP
 #define TELEMETRY_UX_TELEMETRY_FIELD_HPP
 #pragma once
-#include "TelemetrySession.hpp"
+#include "SessionElement.hpp"
 #include <QtCore/QPointer>
 #include <QtCore/QVariant>
 
 namespace telemetry::ux {
 class SessionReader;
 
-class TelemetryField : public QObject {
+class TelemetryField : public SessionElement {
 	Q_OBJECT
 	QML_ELEMENT
-	Q_PROPERTY(telemetry::ux::TelemetrySession* session READ session WRITE setSession NOTIFY sessionChanged)
 	Q_PROPERTY(QString path READ path WRITE setPath NOTIFY pathChanged)
 	// How often it is read, in milliseconds; 0, as the session's fieldInterval.
 	// Read once for everyone who shows it, at the shortest interval asked.
@@ -68,8 +67,6 @@ public:
 	explicit TelemetryField(QObject* parent = nullptr);
 	~TelemetryField() override;
 
-	TelemetrySession* session() const;
-	void setSession(TelemetrySession* session);
 	QString path() const;
 	void setPath(const QString& path);
 	int interval() const;
@@ -94,7 +91,6 @@ public:
 	Q_INVOKABLE bool write(const QVariant& value);
 
 Q_SIGNALS:
-	void sessionChanged();
 	void pathChanged();
 	void intervalChanged();
 	void availableChanged();
@@ -117,11 +113,12 @@ private:
 		QVariant value, wanted, low, high;
 	};
 
-	void attach();
-	void detach();
+	void moved() override;
+	void lost() override;
+	void join();
+	void leave();
 	void take(const State& state);
 
-	QPointer<TelemetrySession> session_;
 	QPointer<SessionReader> reader_;
 	QString path_;
 	int interval_ = 0;

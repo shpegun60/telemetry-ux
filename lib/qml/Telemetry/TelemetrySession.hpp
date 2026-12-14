@@ -22,6 +22,7 @@
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <Telemetry/UX/TrendHistory.hpp>
 #include <integration/qt/ConnectionSession.hpp>
+#include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtQml/qqmlparserstatus.h>
 #include <QtQml/qqmlregistration.h>
