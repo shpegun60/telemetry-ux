@@ -4,6 +4,7 @@
 // connection at start, the panels' work over it, its end and its return, an
 // address that names no device, a second set of panels, and the window closed
 // while the device is connected. Any QML warning fails the run. MIT.
+#include <Telemetry/ArrayView.hpp>
 #include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/TelemetryTraces.hpp>
@@ -23,6 +24,7 @@
 #include <QtTest/QTest>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -168,7 +170,35 @@ One twice(const One& request) noexcept
 	return {request.value * 2};
 }
 
+// A scope: four thousand samples and one of them far out, and a spectrum. Each
+// reading is a frame of its own, the getter's whole work.
+using Samples = std::array<float, 4000>;
+using Spectrum = std::array<std::uint16_t, 64>;
+unsigned frames = 0, scopeReads = 0;
+float spike = 9;
+
+Samples readScope() noexcept
+{
+	Samples out;
+	++scopeReads;
+	for (std::size_t at = 0; at < out.size(); ++at)
+		out[at] = 3 * std::sin(float(at) * 6.2831853F / 1000);
+	out[1234] = spike;
+	out[0] = float(++frames);
+	return out;
+}
+
+Spectrum readSpectrum() noexcept
+{
+	Spectrum out;
+	for (std::size_t at = 0; at < out.size(); ++at)
+		out[at] = std::uint16_t(1000 / (at + 1));
+	out[10] = 800;
+	return out;
+}
+
 constexpr telemetry::Model model{
+    telemetry::group("scope", telemetry::field<&readScope>("Samples").unit("V"), telemetry::field<&readSpectrum>("Spectrum").unit("mV")),
     telemetry::group("control", telemetry::command<&start>("Start"), telemetry::command<&go>("Go"),
                      telemetry::service<&scale>("Scale"), telemetry::service<&twice>("Twice")),
     telemetry::group("measure", telemetry::field<&readVoltage>("Voltage").unit("V").range(0, 300),
@@ -178,7 +208,7 @@ constexpr telemetry::Model model{
 // The device: what a firmware serves, on a port of this computer's.
 struct Device {
 	resource::telemetry::v3::IdentityFile identity;
-	tcp::DeviceServer<model, {.rxBytes = 4096, .txBytes = 8192, .files = 1, .pushFields = 32}> server{
+	tcp::DeviceServer<model, {.rxBytes = 4096, .txBytes = 32768, .files = 1, .pushFields = 32}> server{
 	    resource::file(telemetry::protocol::identity::path, identity)};
 	qt::DeviceListener listener{server};
 
@@ -1177,6 +1207,121 @@ TelemetryWindow {
 		window->grabWindow().save(shots + QStringLiteral("/style-dial.png"));
 	}
 }
+
+// A whole array, read at once for everyone, and its pictures.
+void arrays()
+{
+	Device device;
+	QQmlApplicationEngine engine;
+	engine.setInitialProperties({{QStringLiteral("port"), int(device.listener.port())}});
+	engine.loadData(R"(
+import QtQuick
+import QtQuick.Layouts
+import Telemetry
+TelemetryWindow {
+    id: window
+    width: 900; height: 560; visible: true
+    property alias port: dev.port
+    property TelemetrySession dev: TelemetrySession { id: dev }
+    property TelemetryArray wave: TelemetryArray { session: dev; path: "scope/Samples"; interval: 100 }
+    property TelemetryArray again: TelemetryArray { session: dev; path: "scope/Samples"; interval: 400 }
+    property TelemetryArray lines: TelemetryArray { session: dev; path: "scope/Spectrum"; interval: 200 }
+    property TelemetryArray wrong: TelemetryArray { session: dev }
+    property real sum: wave.count > 10 ? wave.values[1] + wave.values.length : 0
+    ColumnLayout {
+        anchors.fill: parent
+        TelemetryArrayPlot {
+            objectName: "scope"
+            Layout.fillWidth: true; Layout.fillHeight: true
+            array: window.wave; step: 1 / 31250; stepUnit: "s"
+        }
+        TelemetryArrayPlot {
+            objectName: "spectrum"
+            Layout.fillWidth: true; Layout.fillHeight: true
+            array: window.lines; step: 50; stepUnit: "Hz"; form: ArrayView.Bars; curveColor: "#56c8a0"
+        }
+    }
+}
+)", QUrl(QStringLiteral("qrc:/arrays.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	CHECK(window);
+	auto& session = *window->property("dev").value<ux::TelemetrySession*>();
+	const auto array = [&](const char* name) -> ux::TelemetryArray& { return *window->property(name).value<ux::TelemetryArray*>(); };
+	auto &wave = array("wave"), &again = array("again"), &lines = array("lines"), &wrong = array("wrong");
+	auto* scope = named(window->contentItem(), QStringLiteral("scope"));
+	auto* spectrum = named(window->contentItem(), QStringLiteral("spectrum"));
+	CHECK(scope && spectrum);
+	CHECK(await([&] { return wave.problem() == QStringLiteral("No device is connected."); }) && !wave.available() && wave.count() == 0);
+	CHECK(named(scope, QStringLiteral("arrayProblem"))->isVisible());
+
+	CHECK(session.open() && await([&] { return wave.available() && again.available() && lines.available(); }));
+	CHECK(wave.count() == 4000 && wave.unit() == QStringLiteral("V") && lines.count() == 64 && lines.unit() == QStringLiteral("mV"));
+	CHECK(wave.values()[1234] == 9.0 && std::abs(wave.values()[250] - 3) < 1e-5 && lines.values()[10] == 800);
+	CHECK(window->property("sum").toDouble() > 4000 && !named(scope, QStringLiteral("arrayProblem"))->isVisible());
+	// Once for both that want it, at the shorter interval; a frame is one answer.
+	QTest::qWait(150);
+	const auto before = scopeReads;
+	unsigned heard = 0, also = 0;
+	QObject::connect(&wave, &ux::TelemetryArray::valuesChanged, &wave, [&heard] { ++heard; });
+	QObject::connect(&again, &ux::TelemetryArray::valuesChanged, &again, [&also] { ++also; });
+	QTest::qWait(1000);
+	const auto asked = scopeReads - before;
+	CHECK(asked >= 4 && asked <= 11 && heard == also && heard >= 4);
+	CHECK(wave.values()[0] == double(frames) && again.values() == wave.values());
+
+	// The picture: the axis round the spike and not shaken by its going; the
+	// cursor by the keyboard, its place in the unit that reads best.
+	auto& view = *qobject_cast<ux::ArrayView*>(named(scope, QStringLiteral("arrayView")));
+	frames = 0; // its first sample counts up, and would widen the axis
+	CHECK(await([&] { return view.axisLow() <= -3 && view.axisHigh() >= 9; }));
+	const auto high = view.axisHigh();
+	spike = 0;
+	CHECK(await([&] { return wave.values()[1234] == 0; }) && view.axisHigh() == high);
+	spike = 9;
+	scope->forceActiveFocus(Qt::TabFocusReason);
+	QTest::keyClick(window, Qt::Key_Home);
+	CHECK(scope->property("cursor").toInt() == 0 && view.cursorText().startsWith(QStringLiteral("0 ms \u00b7 ")) && view.cursorText().endsWith(QStringLiteral(" V")));
+	QTest::keyClick(window, Qt::Key_End);
+	CHECK(scope->property("cursor").toInt() == 3999 && view.cursorText().startsWith(QStringLiteral("127.968 ms")));
+	QTest::keyClick(window, Qt::Key_Escape);
+	CHECK(scope->property("cursor").toInt() == -1 && view.cursorText().isEmpty());
+	auto& bars = *qobject_cast<ux::ArrayView*>(named(spectrum, QStringLiteral("arrayView")));
+	CHECK(bars.axisLow() == 0 && bars.axisHigh() == 1000 && bars.indexAt(0) == 0 && bars.indexAt(1e6) == 63);
+	spectrum->setProperty("cursor", 10);
+	CHECK(bars.cursorText() == QStringLiteral("500 Hz \u00b7 800 mV") || bars.cursorText() == QStringLiteral("0.5 kHz \u00b7 800 mV"));
+	CHECK(await([&] { return wave.values()[1234] == 9; }));
+	scope->setProperty("cursor", 1234);
+	QTest::qWait(100);
+	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+		window->grabWindow().save(shots + QStringLiteral("/qml-arrays.png"));
+
+	// Paths that name no array of numbers, each for its own reason.
+	const auto why = [&](const char* path) {
+		wrong.setPath(QLatin1String(path));
+		CHECK(await([&] { return !wrong.problem().isEmpty(); }) && !wrong.available());
+		return wrong.problem();
+	};
+	CHECK(why("scope/None") == QStringLiteral("This device has no scope/None."));
+	CHECK(why("device/Config") == QStringLiteral("device/Config is no array of numbers."));
+	CHECK(why("control/Go") == QStringLiteral("control/Go is called, not read."));
+	// Destroyed by the handler that hears of its reading, and the device gone.
+	auto brief = std::make_unique<ux::TelemetryArray>();
+	QObject::connect(brief.get(), &ux::TelemetryArray::valuesChanged, brief.get(), [&brief] { brief.reset(); });
+	brief->setSession(&session);
+	brief->setPath(QStringLiteral("scope/Samples"));
+	CHECK(await([&] { return !brief; }));
+	device.listener.disconnectClient();
+	CHECK(await([&] { return !wave.available(); }) && wave.problem() == QStringLiteral("No device is connected.") && wave.count() == 4000);
+	CHECK(await([&] { return !session.connected() && !session.connecting(); }) && session.open());
+	CHECK(await([&] { return wave.available(); }) && wave.problem().isEmpty());
+	for (auto* each : {&wave, &again})
+		each->setPath({});
+	QTest::qWait(150);
+	const auto quiet = scopeReads;
+	QTest::qWait(300);
+	CHECK(scopeReads == quiet && wave.count() == 0);
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -1195,6 +1340,7 @@ int main(int argc, char** argv)
 	sharing();
 	plots();
 	controlsOfTheStyle();
+	arrays();
 	QTest::qWait(50);
 	std::printf("Qml session checks=%u warnings=%u\n", checks, warnings);
 	return warnings == 0 ? 0 : 1;

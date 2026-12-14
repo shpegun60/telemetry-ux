@@ -26,7 +26,9 @@
 #include <QtQml/qqmlregistration.h>
 
 namespace telemetry::ux {
+class ArrayReader;
 class SessionReader;
+class TelemetryArray;
 class TelemetryField;
 class TelemetryTraces;
 
@@ -112,6 +114,7 @@ Q_SIGNALS:
 
 private:
 	friend class TelemetryField;
+	friend class TelemetryArray;
 	friend class SessionReader;
 	friend class TelemetryTraces;
 	friend class TelemetryRecorder;
@@ -120,12 +123,14 @@ private:
 	// The reader behind this session's elements, made with the first.
 	SessionReader* reader();
 	DynamicConfiguratorProvider* newReader();
+	ArrayReader* arrays();
 
 	// In the order they are made: each is over the one before, and goes first.
 	integration::qt::ConnectionSession session_;
 	QtConnectionBinding binding_{&session_};
 	DynamicConfiguratorProvider* provider_ = nullptr;
 	SessionReader* reader_ = nullptr;
+	ArrayReader* arrays_ = nullptr;
 	TrendHistory history_;
 	QString host_ = QStringLiteral("127.0.0.1");
 	QString refusal_;

@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "TelemetrySession.hpp"
+#include "ArrayReader.hpp"
 #include "SessionReader.hpp"
 #include <QtCore/QTimer>
 #include <algorithm>
@@ -27,6 +28,7 @@ TelemetrySession::~TelemetrySession()
 {
 	// Its provider is the binding's, which goes with the members.
 	delete reader_;
+	delete arrays_;
 	// Nothing is told to an object that is going.
 	disconnect(&session_, nullptr, this, nullptr);
 }
@@ -140,6 +142,13 @@ SessionReader* TelemetrySession::reader()
 		reader_->allow(allowChanges_);
 	}
 	return reader_;
+}
+
+ArrayReader* TelemetrySession::arrays()
+{
+	if (!arrays_)
+		arrays_ = new ArrayReader(*this);
+	return arrays_;
 }
 
 DynamicConfiguratorProvider* TelemetrySession::newReader()

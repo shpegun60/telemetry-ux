@@ -3513,3 +3513,19 @@ TelemetryRecorder { session: dev; file: "measurements.sqlite"; paths: ["measure/
   `ProgressBar` stands still where motion is reduced.
 - What is still Basic's: delegates, `Tumbler`, `DelayButton`, `PageIndicator` and the
   containers, which take the window's palette (`TelemetryWindow`).
+
+## A whole array, and its picture (DQ-1d, December 2026)
+
+```qml
+TelemetryArray { id: wave; session: dev; path: "scope/Samples"; interval: 200 }
+TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
+```
+
+- `TelemetryArray` reads an array of numbers in one request, once for everyone who
+  shows it, the next when the last has come. `TelemetryField` still reads one value of
+  it (`scope/Samples[3]`).
+- `TelemetryArrayPlot` draws it as a line or as bars with a place for each number, a
+  cursor and an axis that widens at once and narrows slowly. `ArrayView` is the graph
+  alone, for a picture of one's own.
+- An array past one transfer waits for FP-1. A spectrum computed here does not exist:
+  what is drawn is what the device gave.

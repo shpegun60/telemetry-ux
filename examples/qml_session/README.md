@@ -98,6 +98,34 @@ Watchlist is behind it, and none is started. For a layout of your own around the
 graph, `TelemetryTraces` is the same without the picture: give its `traces` to a
 `TracePlot`.
 
+An array of numbers is read whole, so its samples are one answer of the device's:
+
+```qml
+TelemetryArray { id: wave; session: dev; path: "scope/Samples"; interval: 200 }
+TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
+
+TelemetryArray { id: spectrum; session: dev; path: "scope/Spectrum"; interval: 500 }
+TelemetryArrayPlot { array: spectrum; step: 50; stepUnit: "Hz"; form: ArrayView.Bars }
+```
+
+| Of `TelemetryArray` | |
+| --- | --- |
+| `session`, `path`, `interval` | which array, a Field or one inside it, and how often. Read once for everyone who shows it, and never faster than the device answers |
+| `values`, `count`, `unit`, `low`, `high` | the last reading as numbers, and what the device declares for them |
+| `available`, `problem` | as a field has them; a device gone leaves the last reading, marked |
+
+| Of `TelemetryArrayPlot` | |
+| --- | --- |
+| `array` | what is drawn |
+| `first`, `step`, `stepUnit` | where each number stands: `first + index * step`; shown in the prefix that reads best (`ms`, `kHz`) |
+| `form` | `ArrayView.Line`, or `ArrayView.Bars` for lines of a spectrum |
+| `from`, `to` | the value axis, where it is not fitted to the numbers |
+| `cursor`, `cursorText` | the number under the pointer or reached by the arrows, Home and End |
+
+Every peak is drawn, however many samples share a pixel. That the samples of one
+answer belong together is the device's to see to: a getter that copies a finished
+frame, not the buffer a conversion is filling.
+
 A Command or a Service the same way:
 
 ```qml
