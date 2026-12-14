@@ -3502,3 +3502,14 @@ TelemetryRecorder { session: dev; file: "measurements.sqlite"; paths: ["measure/
   `words()`. `RecordedValues` describes a device's values for a recording and
   `recordedFrame()` makes a completed read one; the Client's Watchlist recording uses
   both.
+
+## The controls a window of one's own takes first (DQ-1g, December 2026)
+
+- `TelemetryDark` has `Switch`, `RadioButton`, `ProgressBar`, `Dial`, `RangeSlider`,
+  `TextArea` and `GroupBox` too. A program got Basic's before, sized for touch and with
+  the part that is on or done darker than the rest, lost on a dark window.
+- They read the colour roles and the type scale as the others do, are worked by the
+  keyboard with the focus ring, and say on, off and disabled by more than a colour.
+  `ProgressBar` stands still where motion is reduced.
+- What is still Basic's: delegates, `Tumbler`, `DelayButton`, `PageIndicator` and the
+  containers, which take the window's palette (`TelemetryWindow`).

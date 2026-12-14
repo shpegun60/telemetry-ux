@@ -62,3 +62,8 @@ three, no Watchlist behind them; units, a state's lane, a curve's colour and
 multiplier; curves added and taken away by a binding, a look a person gave kept
 until the program gives another; a path the device has not and too many curves
 said; a gap while the device is gone.
+
+Last, the style's controls as one page: switches, radio buttons, sliders, a range,
+a dial, a text over two lines worked by the keyboard, the same disabled beside them,
+and none lower than a control. `TELEMETRY_SHOTS=<folder>` keeps pictures of this and
+of the plots.

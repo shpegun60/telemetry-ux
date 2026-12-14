@@ -1083,6 +1083,100 @@ TelemetryWindow {
 	QTest::qWait(300);
 	CHECK(voltageReads == quiet && second.plotted().size() == 2);
 }
+
+// The controls a widget of one's own is made of, in the panels' style: worked by
+// the keyboard, no target lower than a control, and a picture of them all.
+void controlsOfTheStyle()
+{
+	QQmlApplicationEngine engine;
+	engine.loadData(R"(
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Telemetry
+TelemetryWindow {
+    id: window
+    width: 760; height: 520; visible: true
+    component Set: GroupBox {
+        id: set
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        property string prefix: ""
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: Type.groupSpacing
+            Switch { objectName: set.prefix + "switch"; text: "Pump" }
+            Switch { text: "Fan"; checked: true }
+            RowLayout {
+                RadioButton { objectName: set.prefix + "radioA"; text: "Local"; checked: true }
+                RadioButton { objectName: set.prefix + "radioB"; text: "Remote" }
+            }
+            Slider { objectName: set.prefix + "slider"; from: 0; to: 100; stepSize: 10; value: 40; Layout.fillWidth: true }
+            RangeSlider { objectName: set.prefix + "range"; from: 0; to: 100; stepSize: 10; first.value: 20; second.value: 70; Layout.fillWidth: true }
+            ProgressBar { objectName: set.prefix + "progress"; value: 0.6; Layout.fillWidth: true }
+            ProgressBar { indeterminate: true; Layout.fillWidth: true }
+            RowLayout {
+                Dial {
+                    objectName: set.prefix + "dial"
+                    from: 0; to: 100; stepSize: 10; value: 60
+                    Label { anchors.centerIn: parent; text: Math.round(parent.value) + " %" }
+                }
+                Slider { orientation: Qt.Vertical; value: 0.3; Layout.fillHeight: true }
+                RangeSlider { orientation: Qt.Vertical; first.value: 0.2; second.value: 0.8; Layout.fillHeight: true }
+                TextArea { objectName: set.prefix + "area"; placeholderText: "Notes"; Layout.fillWidth: true; Layout.fillHeight: true }
+            }
+        }
+    }
+    RowLayout {
+        anchors.fill: parent
+        anchors.margins: Type.groupSpacing
+        spacing: Type.groupSpacing
+        Set { title: "Motor" }
+        Set { title: "Not now"; enabled: false; prefix: "off-" }
+    }
+}
+)", QUrl(QStringLiteral("qrc:/style.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	CHECK(window);
+	QTest::qWait(150);
+	const auto item = [&](const char* name) -> QQuickItem& {
+		auto* found = named(window->contentItem(), QLatin1String(name));
+		CHECK(found);
+		return *found;
+	};
+	const auto press = [&](const char* name, Qt::Key key) {
+		item(name).forceActiveFocus(Qt::TabFocusReason);
+		QTest::keyClick(window, key);
+	};
+	for (const auto* name : {"switch", "radioA", "slider", "range"})
+		CHECK(item(name).height() >= 24);
+	press("switch", Qt::Key_Space);
+	CHECK(item("switch").property("checked").toBool());
+	press("radioB", Qt::Key_Space);
+	CHECK(item("radioB").property("checked").toBool() && !item("radioA").property("checked").toBool());
+	press("slider", Qt::Key_Right);
+	CHECK(item("slider").property("value").toDouble() == 50);
+	press("dial", Qt::Key_Up);
+	CHECK(item("dial").property("value").toDouble() == 70);
+	item("area").forceActiveFocus(Qt::TabFocusReason);
+	for (const char key : {'t', 'w', 'o'})
+		QTest::keyClick(window, key);
+	QTest::keyClick(window, Qt::Key_Return);
+	for (const char key : {'l', 'i', 'n', 'e', 's'})
+		QTest::keyClick(window, key);
+	CHECK(item("area").property("text") == QStringLiteral("two\nlines"));
+	// A disabled one takes nothing.
+	CHECK(!item("off-switch").isEnabled() && !item("off-dial").isEnabled());
+	item("switch").forceActiveFocus(Qt::TabFocusReason);
+	QTest::qWait(200);
+	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty()) {
+		window->grabWindow().save(shots + QStringLiteral("/style.png"));
+		item("dial").forceActiveFocus(Qt::TabFocusReason);
+		QTest::qWait(100);
+		window->grabWindow().save(shots + QStringLiteral("/style-dial.png"));
+	}
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -1100,6 +1194,7 @@ int main(int argc, char** argv)
 	calls();
 	sharing();
 	plots();
+	controlsOfTheStyle();
 	QTest::qWait(50);
 	std::printf("Qml session checks=%u warnings=%u\n", checks, warnings);
 	return warnings == 0 ? 0 : 1;
