@@ -90,7 +90,10 @@ public:
 		out.sequence = ++sequence_;
 		if (out.startedNs > out.completedNs)
 			out.startedNs = out.completedNs;
-		if (owner_.store_.submit(out) != RecordingStore::Submission::Queued || !owner_.store_.hasCapacity())
+		const auto taken = owner_.store_.submit(out);
+		if (taken == RecordingStore::Submission::Refused)
+			owner_.end(tr("A read could not be recorded."));
+		else if (taken == RecordingStore::Submission::RetainedAtCapacity || !owner_.store_.hasCapacity())
 			owner_.end(tr("The disk does not keep up with the recording."));
 	}
 

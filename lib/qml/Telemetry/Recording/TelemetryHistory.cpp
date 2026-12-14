@@ -1,12 +1,23 @@
 #include "TelemetryHistory.hpp"
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <algorithm>
 #include <utility>
 
 namespace telemetry::ux {
 
 TelemetryHistory::TelemetryHistory(QObject* parent) : RecordedTraces(nullptr, parent)
-{}
+{
+	again_.setSingleShot(true);
+	again_.setInterval(500);
+	connect(&again_, &QTimer::timeout, this, &TelemetryHistory::later);
+}
+
+bool TelemetryHistory::has(const QString& run) const
+{
+	const auto all = runs();
+	return std::any_of(all.cbegin(), all.cend(), [&run](const QVariant& each) { return each.toMap().value(QStringLiteral("runId")) == run; });
+}
 
 QString TelemetryHistory::file() const
 {
@@ -95,10 +106,16 @@ void TelemetryHistory::look()
 	// Nothing is recorded yet: the recorder says when there is.
 	if (!QFileInfo(path).isFile())
 		return;
-	if (opened_.isEmpty() || (writing && follows)) {
+	const bool waits = writing && awaited_ == run;
+	if (opened_.isEmpty() || (writing && follows && !waits) || (waits && !has(run) && !busy())) {
 		opened_ = path;
+		awaited_ = run;
 		(void)open(name, run);
 	}
+	if (awaited_ != run || has(run))
+		awaited_.clear();
+	if (!awaited_.isEmpty())
+		again_.start();
 }
 
 } // namespace telemetry::ux

@@ -33,10 +33,15 @@ namespace rec = telemetry::recording;
 namespace {
 unsigned checks = 0, warnings = 0;
 
+// What the recorder and the history say when a check fails.
+std::function<void()> state;
+
 void check(bool ok, int line, const char* what)
 {
 	++checks;
 	if (!ok) {
+		if (state)
+			state();
 		std::fprintf(stderr, "Qml recording check %u failed at line %d: %s\n", checks, line, what);
 		std::exit(1);
 	}
@@ -149,6 +154,14 @@ TelemetryWindow {
 	auto& past = *window->property("past").value<ux::TelemetryHistory*>();
 	auto& traces = past.watchTraces();
 	const auto first = QDir(QFileInfo(folder).canonicalFilePath()).filePath(QStringLiteral("first.sqlite"));
+	state = [&] {
+		std::fprintf(stderr, "recorder: recording %d saved %.0f run %s problem '%s'\nhistory: %s writing %d busy %d live %s error '%s'\n",
+		             recorder.recording(), recorder.saved(), qPrintable(recorder.runId()), qPrintable(recorder.problem()),
+		             qPrintable(past.databasePath()), past.writing(), past.busy(), qPrintable(past.liveRunId()), qPrintable(past.error()));
+		for (const auto& each : past.runs())
+			std::fprintf(stderr, "  run %s session %lld %s\n", qPrintable(each.toMap().value(QStringLiteral("runId")).toString()),
+			             each.toMap().value(QStringLiteral("session")).toLongLong(), qPrintable(each.toMap().value(QStringLiteral("detail")).toString()));
+	};
 
 	// Not asked to: nothing is read for it and no file is made.
 	CHECK(session.open() && await([&] { return session.connected(); }));
@@ -268,6 +281,7 @@ TelemetryWindow {
 	CHECK(await([&] { return recorder.saved() > mine + 2; }));
 	other.setActive(false);
 	CHECK(await([&] { return other.problem().isEmpty(); }));
+	state = {};
 }
 
 // A name alone is in the program's own data folder; another device's recording,

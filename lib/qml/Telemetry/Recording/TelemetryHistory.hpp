@@ -17,6 +17,7 @@
 #pragma once
 #include "RecordedTraces.hpp"
 #include "TelemetryRecorder.hpp"
+#include <QtCore/QTimer>
 
 namespace telemetry::ux {
 
@@ -43,9 +44,13 @@ Q_SIGNALS:
 private:
 	void later();
 	void look();
+	[[nodiscard]] bool has(const QString& run) const;
 
 	QPointer<TelemetryRecorder> recorder_;
-	QString file_, opened_;
+	// The run the recorder has begun and the file has not shown yet: a read that
+	// met the writer at its start is made again.
+	QString file_, opened_, awaited_;
+	QTimer again_;
 	bool complete_ = true, queued_ = false;
 };
 

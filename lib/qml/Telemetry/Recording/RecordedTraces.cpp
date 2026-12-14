@@ -1213,7 +1213,7 @@ void RecordedTraces::loadWhole(const QString& path)
         left.throughNs = middle;
         right.fromNs = std::min(last, middle + 1);
         const int pages = 64;
-        read(path, Overview, left, pages, [this, path, right, first, last, middle, pages, share, readEvery](Curve* curve, Read& got) {
+        read(path, Overview, left, pages, [this, path, right, first, last, middle, share, readEvery](Curve* curve, Read& got) {
             if (!curve)
                 return;
             auto rows = std::make_shared<std::vector<TraceReading>>(clipped(std::move(got.rows), first, middle));
