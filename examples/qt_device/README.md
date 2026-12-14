@@ -9,7 +9,7 @@ your own out of them.
 | --- | --- |
 | [`Device.hpp`](Device.hpp) | the device: its data, its rules, what is served under which names. Nothing in it knows of a computer; a firmware takes it as it is |
 | [`device.cpp`](device.cpp) | the device run on this computer, answering on TCP port 5577 |
-| [`Main.qml`](Main.qml) | the window: two widgets of its own beside two ready panels |
+| [`Main.qml`](Main.qml) | the window: widgets of its own and a plot beside two ready panels |
 | [`window.cpp`](window.cpp) | starts it |
 | [`CMakeLists.txt`](CMakeLists.txt) | two programs; the window does not include the device, it learns it when it connects |
 

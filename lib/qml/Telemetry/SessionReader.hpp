@@ -26,6 +26,7 @@
 #include <Telemetry/UX/WatchFrame.hpp>
 #include <QtCore/QHash>
 #include <QtCore/QList>
+#include <QtCore/QModelIndex>
 #include <map>
 #include <optional>
 
@@ -39,9 +40,14 @@ public:
 	virtual ~ReadingClient() = default;
 	[[nodiscard]] virtual QStringList wantedPaths() const = 0;
 	[[nodiscard]] virtual int wantedInterval() const = 0;
-	// Its paths on the device connected now, by the series a frame's rows
-	// name them with; none while no device is connected.
-	virtual void placed(const QHash<quint64, QString>& series) = 0;
+	// One of its paths on the device connected now: the series a frame's rows
+	// name it with, and a WatchlistModel's row of it, good for this call.
+	struct Placed {
+		QString path;
+		QModelIndex row;
+	};
+	// All of them, when they change; none while no device is connected.
+	virtual void placed(const QHash<quint64, Placed>& series) = 0;
 	virtual void arrived(const WatchFrame& frame) = 0;
 };
 
@@ -57,6 +63,8 @@ public:
 	// Someone's wishes changed: looked at once in the next turn.
 	void later();
 	void allow(bool changes);
+	// Why a path names no single value of that device; "" when it does.
+	[[nodiscard]] static QString refusal(const runtime::RuntimeSchema& schema, const QString& path);
 	// "" when it will be sent.
 	QString write(const QString& path, const QVariant& value);
 
@@ -93,6 +101,7 @@ private:
 	struct Client {
 		ReadingClient* client = nullptr;
 		QHash<quint64, QString> series;
+		quint64 fingerprint = 0;
 	};
 
 	void lookLater();

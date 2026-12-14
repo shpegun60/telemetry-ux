@@ -65,6 +65,9 @@ FocusScope {
     // one row in a short one.
     property bool recording: false
     property bool writing: false
+    // The curves are the program's: nothing is dropped on the Plot and none is
+    // taken off; their looks, the view and Measure stay the person's.
+    property bool curvesFixed: false
     readonly property bool followable: !recording || writing
     // "today 22:26": the run, for the graph's name to a screen reader.
     property string runName: ""
@@ -1369,6 +1372,7 @@ FocusScope {
                             }
                             ToolButton {
                                 objectName: "plotMeasureRemove"
+                                visible: !plot.curvesFixed
                                 x: measureTable.removeX
                                 width: Type.chipHeight
                                 height: Type.rowHeight
@@ -1523,7 +1527,7 @@ FocusScope {
                                 id: chipRow
                                 anchors.fill: parent
                                 anchors.leftMargin: Type.padding
-                                anchors.rightMargin: Type.tight
+                                anchors.rightMargin: plot.curvesFixed ? Type.padding : Type.tight
                                 spacing: Type.spacing
                                 ToolButton {
                                     id: curveMark
@@ -1540,7 +1544,7 @@ FocusScope {
                                     onClicked: curveSettings.openFor(chip.path)
                                     // The chip's menu from the keyboard.
                                     Keys.onPressed: (event) => {
-                                        if (event.key === Qt.Key_Delete) {
+                                        if (event.key === Qt.Key_Delete && !plot.curvesFixed) {
                                             plot.traces.unplot(chip.path)
                                             event.accepted = true
                                         } else if (event.key === Qt.Key_C && event.modifiers === (Qt.AltModifier | Qt.ShiftModifier)) {
@@ -1669,6 +1673,7 @@ FocusScope {
                                 }
                                 ToolButton {
                                     objectName: "plotChipRemove"
+                                    visible: !plot.curvesFixed
                                     Layout.preferredWidth: Type.chipHeight
                                     Layout.preferredHeight: Type.chipHeight
                                     flat: true
@@ -2163,7 +2168,7 @@ FocusScope {
                     ToolTip.delay: 700
                     ToolTip.text: !view.fromStart ? qsTr("Time this PC received each reading (local time, %1)").arg(plot.utcOffset())
                                 : plot.recording ? qsTr("Time since the run started, at %1 on this PC's clock").arg(plot.clockText(view.originUtcMs))
-                                                 : qsTr("Time since the Watchlist started reading, at %1 on this PC's clock").arg(plot.clockText(view.originUtcMs))
+                                                 : qsTr("Time since reading started, at %1 on this PC's clock").arg(plot.clockText(view.originUtcMs))
                     onClicked: axisMenu.popup(timeAxis, 0, -axisMenu.implicitHeight)
                     Menu {
                         id: axisMenu
@@ -2654,6 +2659,8 @@ FocusScope {
         }
         MenuItem {
             objectName: "plotChipRemoveItem"
+            visible: !plot.curvesFixed
+            height: visible ? implicitHeight : 0
             text: plot.recording ? qsTr("Remove from the Trend") : qsTr("Remove from the Plot")
             onTriggered: plot.traces.unplot(chipMenu.path)
         }
@@ -2823,7 +2830,7 @@ FocusScope {
         id: plotDrop
         objectName: "plotDrop"
         // A recorded run draws what was recorded: nothing is dropped on it.
-        enabled: !plot.recording
+        enabled: !plot.recording && !plot.curvesFixed
         anchors.fill: parent
         keys: ["application/x-telemetry-paths"]
         property string words: ""

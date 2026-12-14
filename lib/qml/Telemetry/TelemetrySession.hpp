@@ -28,6 +28,7 @@
 namespace telemetry::ux {
 class SessionReader;
 class TelemetryField;
+class TelemetryTraces;
 
 class TelemetrySession : public QObject, public QQmlParserStatus {
 	Q_OBJECT
@@ -112,6 +113,7 @@ Q_SIGNALS:
 private:
 	friend class TelemetryField;
 	friend class SessionReader;
+	friend class TelemetryTraces;
 	void refuse(const QString& why);
 	void putWatchPaths();
 	// The reader behind this session's elements, made with the first.

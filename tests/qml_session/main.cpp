@@ -6,6 +6,7 @@
 // while the device is connected. Any QML warning fails the run. MIT.
 #include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
+#include <Telemetry/TelemetryTraces.hpp>
 #include <Telemetry/UX/WatchlistModel.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <integration/tcp/DeviceServer.hpp>
@@ -964,6 +965,124 @@ void sharing()
 	slow.reset();
 	CHECK(rate() == 0);
 }
+
+// A plot declared: its own readings, the curves the program's, the Watchlist
+// untouched.
+void plots()
+{
+	config = {};
+	voltage = 230;
+	Device device;
+	QQmlApplicationEngine engine;
+	engine.setInitialProperties({{QStringLiteral("port"), int(device.listener.port())}});
+	engine.loadData(R"(
+import QtQuick
+import QtQuick.Layouts
+import Telemetry
+TelemetryWindow {
+    id: window
+    width: 900; height: 640; visible: true
+    property alias port: dev.port
+    property alias plain: plain
+    property alias dressed: dressed
+    property list<string> shown: ["measure/Voltage", "device/Config.mode"]
+    property real tenfold: 10
+    property TelemetrySession dev: TelemetrySession { id: dev; allowChanges: true }
+    property TelemetryField volts: TelemetryField { session: dev; path: "measure/Voltage"; interval: 1000 }
+    ColumnLayout {
+        anchors.fill: parent
+        TelemetryPlot {
+            id: plain
+            Layout.fillWidth: true; Layout.fillHeight: true
+            session: dev; paths: window.shown; interval: 50; timeSpan: 30000
+        }
+        TelemetryPlot {
+            id: dressed
+            Layout.fillWidth: true; Layout.fillHeight: true
+            session: dev; interval: 50
+            TelemetryCurve { path: "measure/Voltage"; color: "#58a6ff" }
+            TelemetryCurve { path: "device/Config.gain"; multiplier: window.tenfold; offset: 1 }
+        }
+    }
+}
+)", QUrl(QStringLiteral("qrc:/plots.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	CHECK(window);
+	auto& session = *window->property("dev").value<ux::TelemetrySession*>();
+	auto* plain = window->property("plain").value<QQuickItem*>();
+	auto* dressed = window->property("dressed").value<QQuickItem*>();
+	CHECK(plain && dressed);
+	const auto tracesOf = [](QQuickItem* plot) { return plot->property("traces").value<ux::WatchTraces*>(); };
+	auto &first = *tracesOf(plain), &second = *tracesOf(dressed);
+	auto* graph = named(plain, QStringLiteral("telemetryPlot"));
+	CHECK(graph && graph->property("waitingText") == QStringLiteral("No device is connected."));
+	const auto voltagePath = QStringLiteral("measure/Voltage"), gainPath = QStringLiteral("device/Config.gain"),
+	           modePath = QStringLiteral("device/Config.mode");
+	CHECK(first.plotted() == QStringList({voltagePath, modePath}) && second.plotted() == QStringList({voltagePath, gainPath}));
+
+	CHECK(session.open() && await([&] { return first.count(voltagePath) > 5 && second.count(gainPath) > 5; }));
+	CHECK(first.latest(voltagePath) == QVariant(230.0) && first.unit(voltagePath) == QStringLiteral("V") && first.watched(voltagePath));
+	CHECK(first.categorical(modePath) && first.stateText(modePath, 0) == QStringLiteral("Idle") && first.bounds(voltagePath).size() == 2);
+	CHECK(second.color(voltagePath) == QStringLiteral("#58a6ff") && second.multiplier(gainPath) == 10 && second.offset(gainPath) == 1);
+	CHECK(qFuzzyCompare(graph->property("spanSeconds").toDouble(), 30.0) && plain->property("problem").toString().isEmpty());
+	// No Watchlist behind it, and the device asked once for the two plots and the field.
+	CHECK(session.provider()->watchPaths().isEmpty() && !session.provider()->watchActive());
+	QTest::qWait(200);
+	const auto before = voltageReads;
+	const auto drawn = first.count(voltagePath), also = second.count(voltagePath);
+	QTest::qWait(1000);
+	const auto asked = voltageReads - before;
+	CHECK(asked >= 8 && asked <= 23);
+	CHECK(std::abs(first.count(voltagePath) - drawn - int(asked)) <= 2 && std::abs(second.count(voltagePath) - also - int(asked)) <= 2);
+	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+		window->grabWindow().save(shots + QStringLiteral("/qml-plots.png"));
+
+	// Another number and another state, as they change.
+	config.mode = Mode::Run;
+	voltage = 250;
+	CHECK(await([&] { return first.latest(voltagePath) == QVariant(250.0) && first.stateText(modePath, first.latest(modePath)) == QStringLiteral("Run"); }));
+
+	// The curves are the program's: none is taken off by hand, its look may be
+	// changed, and stays until the program gives another.
+	CHECK(!named(plain, QStringLiteral("plotChipRemove"))->isVisible() && !named(plain, QStringLiteral("plotDrop"))->isEnabled());
+	CHECK(second.setAppearance(gainPath, QStringLiteral("#ff0000"), 2, 0));
+	window->setProperty("shown", QStringList({modePath, voltagePath, QStringLiteral("device/Config.gain")}));
+	CHECK(await([&] { return first.count(gainPath) > 2; }) && first.plotted() == QStringList({voltagePath, modePath, gainPath}));
+	CHECK(second.multiplier(gainPath) == 2 && second.color(gainPath) == QStringLiteral("#ff0000"));
+	window->setProperty("tenfold", 5);
+	CHECK(second.multiplier(gainPath) == 5 && second.color(gainPath).isEmpty());
+	window->setProperty("shown", QStringList({voltagePath}));
+	CHECK(first.plotted() == QStringList({voltagePath}));
+
+	// What cannot be drawn is said; the rest is.
+	window->setProperty("shown", QStringList({voltagePath, QStringLiteral("measure/Volts")}));
+	CHECK(await([&] { return plain->property("problem") == QStringLiteral("This device has no measure/Volts."); }));
+	CHECK(graph->property("message") == plain->property("problem"));
+	QStringList many;
+	for (int at = 0; at < 20; ++at)
+		many.append(QStringLiteral("data/Samples[%1]").arg(at));
+	window->setProperty("shown", many);
+	CHECK(plain->property("problem") == QStringLiteral("20 curves are declared; a plot draws 16.") && first.plotted().size() == 16);
+	window->setProperty("shown", QStringList({voltagePath}));
+	CHECK(await([&] { return plain->property("problem").toString().isEmpty(); }));
+
+	// The device gone and back: a gap, and on.
+	const auto had = first.count(voltagePath);
+	CHECK(had > 10);
+	device.listener.disconnectClient();
+	CHECK(await([&] { return !first.watched(voltagePath); }) && !first.pauses().empty() && !first.pauses().back().toNs);
+	CHECK(await([&] { return !session.connected() && !session.connecting(); }) && session.open());
+	CHECK(await([&] { return first.count(voltagePath) > had + 3; }) && first.pauses().back().toNs && first.watched(voltagePath));
+	// Nobody left who shows it: nobody asks.
+	window->setProperty("shown", QStringList{});
+	dressed->setProperty("session", QVariant::fromValue<ux::TelemetrySession*>(nullptr));
+	window->property("volts").value<ux::TelemetryField*>()->setPath({});
+	QTest::qWait(200);
+	const auto quiet = voltageReads;
+	QTest::qWait(300);
+	CHECK(voltageReads == quiet && second.plotted().size() == 2);
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -980,6 +1099,7 @@ int main(int argc, char** argv)
 	controls();
 	calls();
 	sharing();
+	plots();
 	QTest::qWait(50);
 	std::printf("Qml session checks=%u warnings=%u\n", checks, warnings);
 	return warnings == 0 ? 0 : 1;

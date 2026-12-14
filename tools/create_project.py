@@ -179,7 +179,7 @@ TCP port than 5577 as their argument.
 | --- | --- |
 | Device.hpp | the device: its data, its rules, what is served under which names. A firmware takes it as it is |
 | device.cpp | the device run on this computer |
-| Main.qml | the window: two widgets of its own beside two ready panels |
+| Main.qml | the window: widgets of its own and a plot beside two ready panels |
 | window.cpp | starts it |
 
 Add a member to a struct or a line to the Model in Device.hpp and build: the window

@@ -180,7 +180,7 @@ void SessionReader::remove(TelemetryField& field)
 
 void SessionReader::add(ReadingClient& client)
 {
-	clients_.append(Client{&client, {}});
+	clients_.append(Client{&client, {}, 0});
 	later();
 }
 
@@ -219,6 +219,11 @@ void SessionReader::lookLater()
 		if (alive)
 			look();
 	});
+}
+
+QString SessionReader::refusal(const runtime::RuntimeSchema& schema, const QString& path)
+{
+	return refusalOf(schema, path);
 }
 
 int SessionReader::rowOf(Source& source, const QString& path)
@@ -388,14 +393,19 @@ void SessionReader::sync()
 	}
 	for (int at = 0; at < clients_.size(); ++at) {
 		QHash<quint64, QString> series;
+		QHash<quint64, ReadingClient::Placed> placed;
 		const auto paths = clients_[at].client->wantedPaths();
 		for (const auto& path : paths)
-			if (const auto place = placeOf(path); place.row >= 0)
-				series.insert(place.index().data(WatchlistModel::WatchKeyRole).toULongLong(), path);
-		if (series == clients_[at].series)
+			if (const auto place = placeOf(path); place.row >= 0) {
+				const auto key = place.index().data(WatchlistModel::WatchKeyRole).toULongLong();
+				series.insert(key, path);
+				placed.insert(key, {path, place.index()});
+			}
+		if (series == clients_[at].series && schema.fingerprint() == clients_[at].fingerprint)
 			continue;
-		clients_[at].series = series;
-		clients_[at].client->placed(series);
+		clients_[at].series = std::move(series);
+		clients_[at].fingerprint = schema.fingerprint();
+		clients_[at].client->placed(placed);
 		if (!alive)
 			return;
 	}
