@@ -21,6 +21,8 @@ TelemetryWindow {
     }
     TelemetryField { id: temperature; objectName: "temperature"; session: dev; path: "room/Temperature" }
     TelemetryField { id: target; objectName: "target"; session: dev; path: "room/Settings.target" }
+    TelemetryField { id: uptime; objectName: "uptime"; session: dev; path: "system/Uptime" }
+    TelemetryCommand { id: restart; objectName: "restart"; session: dev; path: "system/Restart" }
 
     RowLayout {
         anchors.fill: parent
@@ -49,6 +51,16 @@ TelemetryWindow {
                 enabled: target.writable
                 onMoved: target.write(value)
             }
+            RowLayout {
+                visible: dev.connected
+                Button {
+                    objectName: "restartButton"
+                    text: qsTr("Restart")
+                    enabled: restart.available && !restart.busy
+                    onClicked: restart.execute()
+                }
+                Label { text: uptime.available ? qsTr("up %1 s").arg(Math.floor(uptime.value)) : "" }
+            }
             Button {
                 visible: !dev.connected
                 text: dev.connecting ? qsTr("Connecting…") : qsTr("Connect")
@@ -57,7 +69,7 @@ TelemetryWindow {
             }
             Label {
                 visible: text.length > 0
-                text: dev.error || target.writeProblem
+                text: dev.error || target.writeProblem || restart.outcomeText
                 color: Theme.warning
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true

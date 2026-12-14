@@ -66,6 +66,27 @@ it moves. Bind a control's place to `wanted`, a label's text to `text`: the labe
 says what the device holds, the slider stays where it was put until the device
 has it, and goes back when it does not take it.
 
+A Command or a Service the same way:
+
+```qml
+TelemetryCommand { id: restart; session: dev; path: "system/Restart" }
+Button { text: "Restart"; enabled: restart.available && !restart.busy; onClicked: restart.execute() }
+
+TelemetryService { id: scale; session: dev; path: "control/Scale" }
+Button { onClicked: scale.call({ value: 2, factor: 3 }) }
+Label { text: scale.response?.result ?? "–" }
+```
+
+| Of `TelemetryCommand` and `TelemetryService` | |
+| --- | --- |
+| `session`, `path` | which call |
+| `available`, `problem` | the device has it and the session allows changes; if not, why |
+| `execute(request)`, `call(request)` | the request by its members' names, every one of them; nothing for a call that takes none. What does not fit is refused before anything is sent |
+| `busy` | one is on its way; another meanwhile is not made, nor kept |
+| `outcome`, `outcomeText` | how the last one ended: `TelemetryCall.Done`, `Accepted` (the device took it and has not said it is finished), `Refused`, or `Unknown`: the reply was lost, and it may have run. Nothing is repeated by itself |
+| `finished()` | once for every call, when it has ended; not for one on its way when `path` or `session` changes: that call is dropped, though the device may still run it |
+| `response` (a Service's) | the last answer by its members' names; an enum is its name, an integer past what a number holds exactly its text |
+
 Build it against installed packages, the SDK with `qt_connection` and UX with
 `TELEMETRY_UX_BUILD_QT_CONNECTION=ON`:
 
