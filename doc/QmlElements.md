@@ -56,8 +56,12 @@ import and takes `provider: dev.provider`.
   asks the person for each connection.
 - **Nothing is refused silently and nothing is repeated by itself.** A write or a call
   that was not made says why; a lost reply is said as that.
-- **A handler may do anything**: write, call, destroy the element, move it to another
-  path, end the session.
+- **A handler may do anything**: write, call, destroy the element or another one, move
+  it to another path, end or destroy the session. All of a change is there before the
+  first of its signals.
+- **A session destroyed is a connection that ended for good**: `session` is null,
+  nothing goes on saying it is available or recording, and what was read last stays,
+  as it does while a device is away.
 
 ## TelemetrySession
 
