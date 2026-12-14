@@ -487,7 +487,6 @@ struct DynamicConfiguratorProvider::Impl {
 		}
 		return traceMembership;
 	}
-	WatchLeaves traceLeaves;
 	// The live Plot's readings (LP-1): the paths of the Watchlist's rows and of
 	// the Plot's own (RD-1a), taken again whenever either membership changed,
 	// then the frame's values.
@@ -500,6 +499,8 @@ struct DynamicConfiguratorProvider::Impl {
 			QHash<quint64, QString> paths;
 			QHash<QString, bool> categorical;
 			const auto* own = qobject_cast<const WatchlistModel*>(plotWatch.model());
+			// Of this schema alone: it ends with its connection.
+			WatchLeaves leaves;
 			for (const auto* model : {watched, own}) {
 				for (int row = 0; model && row < model->count(); ++row) {
 					const auto key = model->key(row);
@@ -507,7 +508,7 @@ struct DynamicConfiguratorProvider::Impl {
 						continue;
 					const auto path = model->index(row, 0, {}).data(WatchlistModel::NameRole).toString();
 					paths.insert(quint64(key), path);
-					categorical.insert(path, describeTrace(traces, pathValue(schema(), traceLeaves, path)));
+					categorical.insert(path, describeTrace(traces, pathValue(schema(), leaves, path)));
 				}
 			}
 			traces.setPaths(membership, std::move(paths), std::move(categorical), frame.completed.monotonicNs);

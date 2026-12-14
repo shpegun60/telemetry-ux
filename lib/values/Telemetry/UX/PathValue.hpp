@@ -55,7 +55,8 @@ struct PathValue {
 	}
 };
 
-// leaves is numbered anew when it is of another schema.
+// leaves is numbered anew when it is of another schema, which must still be there:
+// it is cleared, or goes, with the connection.
 [[nodiscard]] PathValue pathValue(const runtime::RuntimeSchema& schema, WatchLeaves& leaves, const QString& path);
 
 // A reading in words and as QML's number, bool or code: nothing where a double

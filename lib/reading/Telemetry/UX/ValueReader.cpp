@@ -249,12 +249,13 @@ std::shared_ptr<integration::qt::ConnectionStorage> ValueReader::connected() con
 
 void ValueReader::follow(std::shared_ptr<integration::qt::ConnectionStorage> device)
 {
+	// Numbered over the descriptor of the device that goes.
+	leaves_.clear();
 	device_ = std::move(device);
 	source_ = device_ ? WatchSourceSnapshot{device_->inspector.session(), device_->schema.fingerprint(), device_->schema.generation()}
 	                  : WatchSourceSnapshot{};
 	values_.clear();
 	byKey_.clear();
-	leaves_.clear();
 	for (auto& each : clients_)
 		each.stale |= !std::exchange(each.keys, {}).isEmpty();
 	// A write whose answer will not come now.
