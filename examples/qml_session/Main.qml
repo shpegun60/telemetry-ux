@@ -41,7 +41,7 @@ TelemetryWindow {
                     }
                 }
             }
-            Label { objectName: "errorLabel"; text: dev.error; color: Theme.warning; Layout.fillWidth: true; elide: Text.ElideRight }
+            Label { objectName: "errorLabel"; text: dev.problem; color: Theme.warning; Layout.fillWidth: true; elide: Text.ElideRight }
         }
         RowLayout {
             Layout.fillWidth: true
@@ -56,7 +56,7 @@ TelemetryWindow {
             Layout.preferredHeight: 300
             spacing: Type.padding
             WatchlistPanel { objectName: "watchlist"; provider: dev.provider; collapsible: false; Layout.fillWidth: true; Layout.fillHeight: true }
-            TrendPanel { objectName: "trend"; provider: dev.provider; history: dev.history; Layout.fillWidth: true; Layout.fillHeight: true }
+            TrendPanel { objectName: "trend"; provider: dev.provider; history: dev.trendHistory; Layout.fillWidth: true; Layout.fillHeight: true }
         }
     }
 }

@@ -40,6 +40,8 @@ bounded categorical trends.
 
 New here? [Your device in 15 minutes](doc/YourDeviceIn15Minutes.md): a device on your
 computer and a window for it, the smallest pair of programs worth starting from.
+[A device's program in QML](doc/QmlElements.md) has every element it can declare:
+values, Commands, plots, arrays, recording.
 
 To start from another complete application instead of assembling examples, use the
 [project creator](doc/ProjectStarter.md):

@@ -247,6 +247,6 @@ In the window, the address:
 
 The same window then shows the board.
 
-Further: [every property of `TelemetrySession`, `TelemetryField` and the calls](../examples/qml_session/README.md),
+Further: [everything a program declares](QmlElements.md), recording included,
 [the panels](../lib/qml/Telemetry/UX/README.md),
 [other starting points](ProjectStarter.md).

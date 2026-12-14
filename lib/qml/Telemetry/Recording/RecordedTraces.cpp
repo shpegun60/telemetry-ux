@@ -227,9 +227,9 @@ void RecordedTraces::notify()
         Qt::QueuedConnection);
 }
 
-void RecordedTraces::setError(const QString& text)
+void RecordedTraces::setProblem(const QString& text)
 {
-    error_ = text;
+    problem_ = text;
     notify();
 }
 
@@ -266,7 +266,7 @@ void RecordedTraces::clear()
     runIndex_ = -1;
     relative_.clear();
     database_.clear();
-    error_.clear();
+    problem_.clear();
     preferredRun_.clear();
     preferredSession_ = 0;
     catalogLimited_ = emptyView_ = false;
@@ -299,7 +299,8 @@ bool RecordedTraces::accepts(const QString& file) const
 RecordedTraces::Words RecordedTraces::words() const
 {
     return {tr("No folder of recordings is open."), tr("There is no such recording in this folder."),
-            tr("The saved recording %1 is missing."), tr("The saved choice of a recording could not be read.")};
+            tr("The saved recording %1 is missing."), tr("The saved choice of a recording could not be read."),
+            tr("The recording could not be read: %1.")};
 }
 
 QString RecordedTraces::nameOf(const QString& database) const
@@ -315,13 +316,13 @@ QString RecordedTraces::nameOf(const QString& database) const
 bool RecordedTraces::open(const QString& database, const QString& preferredRun)
 {
     if (folder_.isEmpty()) {
-        setError(words().noFolder);
+        setProblem(words().noFolder);
         return false;
     }
     const auto name = nameOf(database);
     const auto uuid = QUuid::fromString(preferredRun);
     if (name.isEmpty() || (!preferredRun.isEmpty() && uuid.isNull())) {
-        setError(words().notFound);
+        setProblem(words().notFound);
         return false;
     }
     const auto path = QDir(folder_).filePath(name);
@@ -333,7 +334,7 @@ bool RecordedTraces::open(const QString& database, const QString& preferredRun)
     database_ = path;
     preferredRun_ = preferredRun.isEmpty() ? QString() : uuid.toString(QUuid::WithoutBraces);
     preferredSession_ = 0;
-    error_.clear();
+    problem_.clear();
     readCatalog();
     notify();
     return true;
@@ -365,7 +366,7 @@ void RecordedTraces::readCatalog()
     }, catalogLane);
     if (!token) {
         --inFlight_;
-        setError(tr("The recording could not be read: %1. Open it again from Project files.").arg(reader_->error()));
+        setProblem(words().unreadable.arg(reader_->error()));
     }
     notify();
 }
@@ -374,14 +375,14 @@ void RecordedTraces::catalogArrived(HistoryResult result)
 {
     // A recording of the older form is not read: its own words say why.
     if (result.oldPaths) {
-        setError(result.error);
+        setProblem(result.error);
         return;
     }
     if (!result.error.isEmpty()) {
-        setError(tr("The recording could not be read: %1. Open it again from Project files.").arg(result.error));
+        setProblem(words().unreadable.arg(result.error));
         return;
     }
-    error_.clear();
+    problem_.clear();
     const auto* before = chosen();
     const QString previousRun = before ? before->runId : QString();
     const qint64 previousSession = before ? before->session : 0;
@@ -1284,7 +1285,7 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
                 return;
             }
             if (!result.error.isEmpty()) {
-                setError(tr("The recording could not be read: %1. Open it again from Project files.").arg(result.error));
+                setProblem(words().unreadable.arg(result.error));
                 finish(nullptr, *state);
                 return;
             }
@@ -1311,7 +1312,7 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
         laneOf(it->second.slot, kind));
     if (!token) {
         --inFlight_;
-        setError(tr("The recording could not be read: %1. Open it again from Project files.").arg(reader_->error()));
+        setProblem(words().unreadable.arg(reader_->error()));
         finish(nullptr, *state);
     }
 }
@@ -1755,7 +1756,7 @@ bool RecordedTraces::restore(const QVariantMap& value)
                                    QStringLiteral("plotted"), QStringLiteral("curves"), QStringLiteral("showPoints"),
                                    QStringLiteral("fromStart"), QStringLiteral("allRuns")};
     const auto refuse = [this](const QString& why) {
-        setError(why);
+        setProblem(why);
         return false;
     };
     const auto malformed = words().malformed;

@@ -2,7 +2,7 @@
 // spectrum as bars. The pointer, the arrows, Home and End read a number off it.
 //
 //   TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
-//   TelemetryArrayPlot { array: spectrum; step: 50; stepUnit: "Hz"; form: ArrayView.Bars }
+//   TelemetryArrayPlot { array: spectrum; step: 50; stepUnit: "Hz"; form: TelemetryArrayPlot.Bars }
 //
 // MIT.
 import QtQuick
@@ -11,13 +11,14 @@ import Telemetry.UX
 
 FocusScope {
     id: root
+    enum Form { Line, Bars }
     // A TelemetryArray: what is read, and how often.
     property alias array: view.array
     // Where each number stands: first + index * step, in stepUnit ("s", "Hz").
     property alias first: view.first
     property alias step: view.step
     property alias stepUnit: view.stepUnit
-    property alias form: view.form
+    property int form: TelemetryArrayPlot.Line
     // The value axis, where it is not fitted to the numbers.
     property alias from: view.from
     property alias to: view.to
@@ -59,6 +60,7 @@ FocusScope {
         objectName: "arrayView"
         anchors.fill: parent
         anchors.margins: 3
+        form: root.form === TelemetryArrayPlot.Bars ? ArrayView.Bars : ArrayView.Line
         curveColor: root.curveColor
         gridColor: Theme.outlineVariant
         labelColor: Theme.textSecondary

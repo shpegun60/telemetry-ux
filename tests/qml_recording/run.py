@@ -60,6 +60,22 @@ def main():
         commands = (out / 'check/compile_commands.json').read_text(encoding='utf8').replace('\\\\', '/')
         if (ROOT / 'lib').as_posix() in commands:
             raise RuntimeError('The check reads the library from its sources, not from the installed package')
+        # The page that has them all has every property they have.
+        page = (ROOT / 'doc/QmlElements.md').read_text(encoding='utf8')
+        said = set(re.findall(r'`(\w+)(?:\([^`]*\))?`', page))
+        for types in sorted(p for p in ux.rglob('*.qmltypes') if p.parent.name in ('Telemetry', 'Recording')):
+            for part in types.read_text(encoding='utf8').split('Component {')[1:]:
+                name = re.search(r'"Telemetry(?:\.Recording)?/(Telemetry\w+) 1\.0"', part)
+                if not name or name[1] in ('TelemetryCall', 'TelemetryTraces', 'TelemetryCurve'):
+                    continue
+                missing = [each for each in re.findall(r'Property \{[^}]*?name: "(\w+)"', part, re.S) if each not in said]
+                if missing or name[1] not in page:
+                    raise RuntimeError(f'doc/QmlElements.md says nothing of {name[1]}: {missing}')
+        for element in sorted(p for p in ux.rglob('Telemetry*.qml') if p.parent.name in ('Telemetry', 'Recording')):
+            names = re.findall(r'^    (?:default |readonly |required )*property [\w<>.]+ (\w+)', element.read_text(encoding='utf8'), re.M)
+            missing = [each for each in names if each not in said]
+            if missing or element.stem not in page:
+                raise RuntimeError(f'doc/QmlElements.md says nothing of {element.stem}: {missing}')
         suffix = '.exe' if os.name == 'nt' else ''
         text = run('check-run', [out / 'check' / ('telemetry_qml_recording_check' + suffix)], 180)
         found = re.search(r'Qml recording checks=(\d+) warnings=(\d+)', text)

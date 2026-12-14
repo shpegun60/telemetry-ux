@@ -69,6 +69,10 @@ wide and not shaken by its going; the cursor by the keyboard with its place in `
 `kHz`; paths that name no array, each with its reason; one destroyed by the handler of
 its own reading; the device gone and back.
 
+A connection the program keeps: tried until a device comes, made again each time it
+ends and when the device itself was started again, not once it is closed, and not where
+the program did not ask for it.
+
 Last, the style's controls as one page: switches, radio buttons, sliders, a range,
 a dial, a text over two lines worked by the keyboard, the same disabled beside them,
 and none lower than a control. `TELEMETRY_SHOTS=<folder>` keeps pictures of this and

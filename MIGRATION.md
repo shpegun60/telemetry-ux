@@ -3529,3 +3529,15 @@ TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
   alone, for a picture of one's own.
 - An array past one transfer waits for FP-1. A spectrum computed here does not exist:
   what is drawn is what the device gave.
+
+## The elements read through as a whole (DQ-1h, December 2026)
+
+- [doc/QmlElements.md](doc/QmlElements.md) has every element, its properties and what
+  holds for all of them. The tables that stood in `examples/qml_session` are there.
+- One name for one idea: `TelemetrySession.error` and `RecordedTraces.error` are `problem`,
+  as everywhere else. `TelemetrySession.history` is `trendHistory`: it is a `TrendPanel`'s,
+  and a history is a recording's now.
+- `TelemetrySession.reconnectInterval` (0, off): a connection that ended, or could not be
+  made, is made again after it, from `open()` until `close()`. A recorder nobody watches
+  needs it. No write or call is ever repeated.
+- `form: TelemetryArrayPlot.Bars`, the element's own enum.

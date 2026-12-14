@@ -17,6 +17,9 @@ using integration::qt::ConnectionSession;
 TelemetrySession::TelemetrySession(QObject* parent)
     : QObject(parent), provider_(binding_.createProvider())
 {
+	again_.setSingleShot(true);
+	connect(&again_, &QTimer::timeout, this, &TelemetrySession::open);
+	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::keep);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::stateChanged);
 	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::deviceChanged);
 	connect(provider_, &DynamicConfiguratorProvider::stateChanged, this, &TelemetrySession::putWatchPaths);
@@ -166,7 +169,7 @@ bool TelemetrySession::connecting() const
 	return session_.connecting();
 }
 
-QString TelemetrySession::error() const
+QString TelemetrySession::problem() const
 {
 	return refusal_.isEmpty() ? session_.lastError() : refusal_;
 }
@@ -181,7 +184,7 @@ DynamicConfiguratorProvider* TelemetrySession::provider() const
 	return provider_;
 }
 
-TrendHistory* TelemetrySession::history()
+TrendHistory* TelemetrySession::trendHistory()
 {
 	return &history_;
 }
@@ -213,11 +216,43 @@ bool TelemetrySession::open()
 		return false;
 	}
 	refuse({});
-	return session_.connectTcpReference(host, static_cast<quint16>(port_));
+	wanted_ = true;
+	const bool begun = session_.connectTcpReference(host, static_cast<quint16>(port_));
+	keep();
+	return begun;
+}
+
+// Wanted and not there: made again after a while, where the program asked for it.
+// A device that serves its files only is there.
+void TelemetrySession::keep()
+{
+	const bool missing = wanted_ && !session_.ready() && !session_.connecting() && !session_.filesOnly();
+	if (!missing || reconnectInterval_ <= 0)
+		again_.stop();
+	else if (!again_.isActive())
+		again_.start(reconnectInterval_);
+}
+
+int TelemetrySession::reconnectInterval() const
+{
+	return reconnectInterval_;
+}
+
+void TelemetrySession::setReconnectInterval(int milliseconds)
+{
+	milliseconds = std::max(0, milliseconds);
+	if (reconnectInterval_ == milliseconds)
+		return;
+	reconnectInterval_ = milliseconds;
+	again_.stop();
+	keep();
+	Q_EMIT reconnectIntervalChanged();
 }
 
 void TelemetrySession::close()
 {
+	wanted_ = false;
+	again_.stop();
 	refuse({});
 	session_.disconnect();
 }

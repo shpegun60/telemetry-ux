@@ -34,7 +34,7 @@ FocusScope {
         emptyText: opened ? qsTr("This plot names no values of this run.") : qsTr("Nothing is recorded yet.")
         emptyHint: ""
         waitingText: !!root.history && root.history.loading ? qsTr("Reading the recording…") : qsTr("No readings of these values in this run.")
-        message: !root.history ? "" : root.history.error.length > 0 ? root.history.error
+        message: !root.history ? "" : root.history.problem.length > 0 ? root.history.problem
                : root.history.emptyView ? qsTr("No readings here. Press All to see the whole run.") : ""
     }
 }

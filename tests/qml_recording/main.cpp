@@ -157,7 +157,7 @@ TelemetryWindow {
 	state = [&] {
 		std::fprintf(stderr, "recorder: recording %d saved %.0f run %s problem '%s'\nhistory: %s writing %d busy %d live %s error '%s'\n",
 		             recorder.recording(), recorder.saved(), qPrintable(recorder.runId()), qPrintable(recorder.problem()),
-		             qPrintable(past.databasePath()), past.writing(), past.busy(), qPrintable(past.liveRunId()), qPrintable(past.error()));
+		             qPrintable(past.databasePath()), past.writing(), past.busy(), qPrintable(past.liveRunId()), qPrintable(past.problem()));
 		for (const auto& each : past.runs())
 			std::fprintf(stderr, "  run %s session %lld %s\n", qPrintable(each.toMap().value(QStringLiteral("runId")).toString()),
 			             each.toMap().value(QStringLiteral("session")).toLongLong(), qPrintable(each.toMap().value(QStringLiteral("detail")).toString()));
@@ -167,7 +167,7 @@ TelemetryWindow {
 	CHECK(session.open() && await([&] { return session.connected(); }));
 	QTest::qWait(100);
 	CHECK(!recorder.recording() && recorder.problem().isEmpty() && recorder.filePath() == first && !QFileInfo::exists(first));
-	CHECK(!past.hasDatabase() && past.error().isEmpty());
+	CHECK(!past.hasDatabase() && past.problem().isEmpty());
 	session.close();
 	CHECK(await([&] { return !session.connected() && !device.listener.connected(); }));
 
@@ -322,7 +322,7 @@ void alone()
 	CHECK(await([&] { return !history.loading(); }) && history.watchTraces().count(QLatin1String(voltagePath)) > 3);
 	CHECK(history.selectAllRuns() && history.allRuns());
 	history.setFile(QStringLiteral("2026/none.sqlite"));
-	CHECK(await([&] { return !history.hasDatabase(); }) && history.error().isEmpty());
+	CHECK(await([&] { return !history.hasDatabase(); }) && history.problem().isEmpty());
 }
 } // namespace
 

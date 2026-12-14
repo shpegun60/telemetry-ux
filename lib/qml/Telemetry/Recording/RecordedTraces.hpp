@@ -85,7 +85,8 @@ class RecordedTraces : public QObject {
     Q_PROPERTY(bool writing READ writing NOTIFY changed)
     // Every plotted value is read and none has a reading in the view.
     Q_PROPERTY(bool emptyView READ emptyView NOTIFY changed)
-    Q_PROPERTY(QString error READ error NOTIFY changed)
+    // Why it cannot be read; empty while there is nothing to say.
+    Q_PROPERTY(QString problem READ problem NOTIFY changed)
     // The run WatchRecording writes now, or empty.
     Q_PROPERTY(QString liveRunId READ liveRunId WRITE setLiveRunId NOTIFY changed)
     // The time axis counts from the run's start (the default) or is the time
@@ -121,7 +122,7 @@ public:
     bool partial() const;
     bool writing() const;
     bool emptyView() const { return emptyView_; }
-    QString error() const { return error_; }
+    QString problem() const { return problem_; }
     QString liveRunId() const { return liveRun_; }
     void setLiveRunId(const QString& runId);
     // The run shown is the one this program writes, or the last it wrote.
@@ -174,9 +175,10 @@ protected:
     // are recordings, and has words of its own for them.
     virtual bool accepts(const QString& file) const;
     // What is said when there is no folder, no such recording in it, a saved
-    // choice whose file is gone (%1) or that cannot be read.
+    // choice whose file is gone (%1) or that cannot be read, and a file that
+    // cannot be (%1, why).
     struct Words {
-        QString noFolder, notFound, missing, malformed;
+        QString noFolder, notFound, missing, malformed, unreadable;
     };
     virtual Words words() const;
 
@@ -305,7 +307,7 @@ private:
     void requestRanges();
     std::pair<qint64, qint64> viewNs() const;
     void updateEmptyView();
-    void setError(const QString& text);
+    void setProblem(const QString& text);
     void applyPending();
     void notify();
 
@@ -315,7 +317,7 @@ private:
     std::unique_ptr<HistoryReader> owned_;
     HistoryReader* reader_ = nullptr;
     WatchTraces traces_;
-    QString folder_, relative_, database_, error_, liveRun_, lastLiveRun_, preferredRun_;
+    QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, preferredRun_;
     qint64 preferredSession_ = 0;
     QVector<HistorySeries> catalog_;
     std::vector<RunRow> runs_;

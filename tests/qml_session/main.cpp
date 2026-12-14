@@ -212,10 +212,10 @@ struct Device {
 	    resource::file(telemetry::protocol::identity::path, identity)};
 	qt::DeviceListener listener{server};
 
-	Device()
+	explicit Device(quint16 port = 0)
 	{
 		CHECK(identity.set("QML-0001", "Bench", "Test device", "1.0"));
-		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen());
+		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen(port));
 	}
 };
 
@@ -267,7 +267,7 @@ void window()
 	CHECK(session && session->autoConnect() && session->port() == int(device.listener.port()));
 	// Connected at start, by the port given before the component was complete.
 	CHECK(await([&] { return session->connected(); }));
-	CHECK(!session->connecting() && session->error().isEmpty() && device.listener.connected());
+	CHECK(!session->connecting() && session->problem().isEmpty() && device.listener.connected());
 	CHECK(!session->open());
 	CHECK(await([&] { return session->deviceName() == QStringLiteral("Bench"); }));
 	CHECK(window->title() == QStringLiteral("Bench") && session->provider()->deviceName() == QStringLiteral("Bench"));
@@ -290,7 +290,7 @@ void window()
 	CHECK(await([&] { return watched(provider, QStringLiteral("measure/Voltage")) == QStringLiteral("230.5"); }));
 	voltage = 231.25F;
 	CHECK(await([&] { return watched(provider, QStringLiteral("measure/Voltage")) == QStringLiteral("231.25"); }));
-	CHECK(session->history()->source() == provider.watchlist());
+	CHECK(session->trendHistory()->source() == provider.watchlist());
 	CHECK(session->allowChanges() && !provider.allowMutations());
 	provider.setAllowMutations(true);
 	CHECK(provider.allowMutations());
@@ -333,16 +333,16 @@ void window()
 	session->close();
 	CHECK(await([&] { return !session->connected(); }));
 	session->setPort(0);
-	CHECK(!session->open() && session->error() == QStringLiteral("0 is no port: a port is 1 to 65535."));
+	CHECK(!session->open() && session->problem() == QStringLiteral("0 is no port: a port is 1 to 65535."));
 	session->setPort(70000);
-	CHECK(!session->open() && session->error().startsWith(QStringLiteral("70000 is no port")));
+	CHECK(!session->open() && session->problem().startsWith(QStringLiteral("70000 is no port")));
 	session->setHost(QStringLiteral("  "));
 	session->setPort(int(device.listener.port()));
-	CHECK(!session->open() && session->error() == QStringLiteral("No device address is given."));
+	CHECK(!session->open() && session->problem() == QStringLiteral("No device address is given."));
 	auto* label = named(window->contentItem(), QStringLiteral("errorLabel"));
-	CHECK(label && label->property("text").toString() == session->error());
+	CHECK(label && label->property("text").toString() == session->problem());
 	session->setHost(QStringLiteral(" 127.0.0.1 "));
-	CHECK(session->open() && await([&] { return session->connected(); }) && session->error().isEmpty());
+	CHECK(session->open() && await([&] { return session->connected(); }) && session->problem().isEmpty());
 	// Nobody answers there.
 	session->close();
 	CHECK(await([&] { return !session->connected(); }));
@@ -354,7 +354,7 @@ void window()
 		session->setPort(int(none.port()));
 	}
 	CHECK(session->open() && await([&] { return !session->connecting(); }));
-	CHECK(!session->connected() && !session->error().isEmpty());
+	CHECK(!session->connected() && !session->problem().isEmpty());
 
 	// The window closed with the device connected: the connection goes with it.
 	session->setPort(int(device.listener.port()));
@@ -377,7 +377,7 @@ void asked()
 	auto* session = qobject_cast<ux::TelemetrySession*>(made.get());
 	CHECK(session && session->host() == QStringLiteral("127.0.0.1") && !session->autoConnect() && !session->allowChanges());
 	QTest::qWait(100);
-	CHECK(!session->connecting() && !session->connected() && session->error().isEmpty() && !device.listener.connected());
+	CHECK(!session->connecting() && !session->connected() && session->problem().isEmpty() && !device.listener.connected());
 	CHECK(session->open() && await([&] { return session->connected(); }));
 	// Not allowed by the application: a panel cannot allow it.
 	session->provider()->setAllowMutations(true);
@@ -1238,7 +1238,7 @@ TelemetryWindow {
         TelemetryArrayPlot {
             objectName: "spectrum"
             Layout.fillWidth: true; Layout.fillHeight: true
-            array: window.lines; step: 50; stepUnit: "Hz"; form: ArrayView.Bars; curveColor: "#56c8a0"
+            array: window.lines; step: 50; stepUnit: "Hz"; form: TelemetryArrayPlot.Bars; curveColor: "#56c8a0"
         }
     }
 }
@@ -1268,7 +1268,8 @@ TelemetryWindow {
 	QTest::qWait(1000);
 	const auto asked = scopeReads - before;
 	CHECK(asked >= 4 && asked <= 11 && heard == also && heard >= 4);
-	CHECK(wave.values()[0] == double(frames) && again.values() == wave.values());
+	// (The next answer may be on its way.)
+	CHECK(await([&] { return wave.values()[0] == double(frames); }) && again.values() == wave.values());
 
 	// The picture: the axis round the spike and not shaken by its going; the
 	// cursor by the keyboard, its place in the unit that reads best.
@@ -1322,6 +1323,55 @@ TelemetryWindow {
 	QTest::qWait(300);
 	CHECK(scopeReads == quiet && wave.count() == 0);
 }
+
+// A connection kept by the program, with nobody there: made when the device
+// comes, made again when it went, and not once it is closed.
+void kept()
+{
+	quint16 port = 0;
+	{
+		Device device;
+		port = device.listener.port();
+	}
+	ux::TelemetrySession session;
+	ux::TelemetryField volts;
+	volts.setSession(&session);
+	volts.setPath(QStringLiteral("measure/Voltage"));
+	session.setPort(port);
+	session.setReconnectInterval(60);
+	unsigned tries = 0;
+	QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, [&tries, &session] { tries += session.connecting(); });
+	// Nobody answers yet: tried again and again, and why is said.
+	// (Windows takes two seconds to refuse a port nobody listens on.)
+	CHECK(session.open() && await([&] { return tries >= 3; }, 30000) && !session.connected());
+	CHECK(await([&] { return !session.problem().isEmpty(); }));
+	auto device = std::make_unique<Device>(port);
+	CHECK(await([&] { return session.connected() && volts.available(); }) && session.problem().isEmpty());
+	for (int time = 0; time < 3; ++time) {
+		device->listener.disconnectClient();
+		CHECK(await([&] { return !session.connected(); }));
+		CHECK(await([&] { return session.connected() && volts.available(); }));
+	}
+	// The device itself gone, and another start of it.
+	device.reset();
+	CHECK(await([&] { return !session.connected(); }));
+	device = std::make_unique<Device>(port);
+	CHECK(await([&] { return session.connected() && volts.available(); }));
+	// Closed is closed; off, one that ends stays ended.
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+	QTest::qWait(250);
+	CHECK(!session.connected() && !session.connecting());
+	CHECK(session.open() && await([&] { return session.connected(); }));
+	session.setReconnectInterval(0);
+	device->listener.disconnectClient();
+	CHECK(await([&] { return !session.connected(); }));
+	QTest::qWait(250);
+	CHECK(!session.connected() && !session.connecting());
+	// Asked for while it is missing: made then.
+	session.setReconnectInterval(30);
+	CHECK(await([&] { return session.connected(); }));
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -1341,6 +1391,7 @@ int main(int argc, char** argv)
 	plots();
 	controlsOfTheStyle();
 	arrays();
+	kept();
 	QTest::qWait(50);
 	std::printf("Qml session checks=%u warnings=%u\n", checks, warnings);
 	return warnings == 0 ? 0 : 1;

@@ -1,0 +1,231 @@
+# A device's program in QML
+
+Everything a program of one's own declares, in one place. To start from nothing, go
+through [Your device in 15 minutes](YourDeviceIn15Minutes.md) first.
+
+```qml
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Telemetry
+
+TelemetryWindow {
+    width: 900; height: 600; visible: true
+
+    TelemetrySession { id: dev; host: "192.168.1.50"; autoConnect: true; allowChanges: true }
+    TelemetryField { id: voltage; session: dev; path: "measure/Voltage" }
+    TelemetryField { id: gain; session: dev; path: "device/Config.gain" }
+    TelemetryCommand { id: reset; session: dev; path: "system/Reset" }
+
+    ColumnLayout {
+        anchors.fill: parent
+        Label { text: voltage.available ? voltage.text + " " + voltage.unit : voltage.problem }
+        Slider { from: gain.low ?? 0; to: gain.high ?? 1; value: gain.wanted ?? 0; enabled: gain.writable; onMoved: gain.write(value) }
+        Button { text: "Reset"; enabled: reset.available && !reset.busy; onClicked: reset.execute() }
+        TelemetryPlot { session: dev; paths: ["measure/Voltage"]; Layout.fillWidth: true; Layout.fillHeight: true }
+    }
+}
+```
+
+| | |
+| --- | --- |
+| [`TelemetrySession`](#telemetrysession) | the connection |
+| [`TelemetryWindow`](#telemetrywindow) | a window in the panels' colours |
+| [`TelemetryField`](#telemetryfield) | one value: read, shown, written |
+| [`TelemetryCommand`, `TelemetryService`](#telemetrycommand-and-telemetryservice) | one call |
+| [`TelemetryPlot`](#telemetryplot) | values over time, from memory |
+| [`TelemetryArray`, `TelemetryArrayPlot`](#telemetryarray-and-telemetryarrayplot) | samples of a signal, lines of a spectrum |
+| [`TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPlot`](#recording) | values over weeks, in a file (`import Telemetry.Recording`) |
+
+Every panel of [`Telemetry.UX`](../lib/qml/Telemetry/UX/README.md) comes with the same
+import and takes `provider: dev.provider`.
+
+## What holds for all of them
+
+- **`session` and `path` say which.** The path is the one every panel shows and
+  copies: `measure/Voltage`, `device/Config.gain`, `scope/Samples[3]`. Both may be bound.
+- **Nothing is started by hand, and it ends with the element.** One destroyed by its
+  `Loader`, `Repeater` or page is asked for no more; hidden alone, it is.
+- **A value is asked for once**, at the shortest interval anyone wants, however many
+  elements show it, and everyone hears every reading. What the panels' Watchlist reads
+  at least as often is taken from there. Intervals are in milliseconds.
+- **`available` and `problem`.** Where something cannot be had, `problem` says why in
+  words that can be shown: no device, no such path, a Command where a value was named.
+- **`allowChanges` of the session is the program's one gate** for writes, Commands and
+  Services. Off, as it is by default, nothing here changes a device. A panel still
+  asks the person for each connection.
+- **Nothing is refused silently and nothing is repeated by itself.** A write or a call
+  that was not made says why; a lost reply is said as that.
+- **A handler may do anything**: write, call, destroy the element, move it to another
+  path, end the session.
+
+## TelemetrySession
+
+| | |
+| --- | --- |
+| `host`, `port` | where the device answers, `127.0.0.1` and `5577`; a change is for the next `open()` |
+| `open()`, `close()` | connect and disconnect |
+| `autoConnect` | `open()` once at start |
+| `reconnectInterval` | how long after a connection ended, or could not be made, it is made again; 0, the default: never. From `open()` until `close()`. A program nobody watches wants it |
+| `connected`, `connecting`, `problem` | the state, and why there is no device |
+| `deviceName` | the name the device says it has |
+| `allowChanges` | whether this program may change a device at all; off by default |
+| `fieldInterval` | how often the fields are read that say no interval of their own: 500 |
+| `watchPaths` | what the Watchlist holds once the first device is there; a group's path gives all its values |
+| `provider`, `newProvider()` | what the panels take; those of one provider share its selection, Watchlist, Plot and Batch |
+| `trendHistory` | for a `TrendPanel` |
+| `connection` | the SDK's `ConnectionSession`, for everything else: files, the device's identity |
+
+## TelemetryWindow
+
+An `ApplicationWindow` whose palette is the panels': the controls beside them take it.
+Select the style before the first window loads:
+
+```cpp
+QQuickStyle::setStyle("TelemetryDark");
+QQuickStyle::setFallbackStyle("Basic");
+```
+
+## TelemetryField
+
+```qml
+TelemetryField { id: gain; session: dev; path: "device/Config.gain"; interval: 200 }
+```
+
+| | |
+| --- | --- |
+| `interval` | 0, the default: the session's `fieldInterval` |
+| `text` | the value in words: every digit of a number, `true`, an enum's name |
+| `value` | as a number, a bool or an enum's code; undefined before the first reading, and for an integer past what a number holds exactly |
+| `unit`, `low`, `high`, `outOfRange` | what the device declares, and whether the reading is past it |
+| `write(value)` | a number, a bool, an enum's name or a text, then read back. Of several to one path only the newest waits, so a slider may call it as it moves |
+| `wanted` | what a control shows: what was last asked until the device has it, the device's value otherwise |
+| `writable`, `writing`, `writeProblem` | whether it can be written, whether a write is on its way or not read back yet, and why the last was not made |
+
+**Bind a label to `text` and a control to `wanted`.** The label says what the device
+holds. The slider stays where it was put until the device has it, and goes back when
+the device does not take it; bound to `value`, every reading would pull it back.
+
+## TelemetryCommand and TelemetryService
+
+```qml
+TelemetryCommand { id: start; session: dev; path: "control/Start" }
+Button { onClicked: start.execute({ rate: 1.5, mode: "Run", times: 2 }) }
+
+TelemetryService { id: scale; session: dev; path: "control/Scale" }
+Button { onClicked: scale.call({ value: 2, factor: 3 }) }
+Label { text: scale.response?.result ?? "–" }
+```
+
+| | |
+| --- | --- |
+| `execute(request)`, `call(request)` | the request by its members' names, every one of them; nothing for a call that takes none. What does not fit is refused before anything is sent |
+| `busy` | one is on its way. Another meanwhile is not made, nor kept |
+| `outcome` | `TelemetryCall.Done`; `Accepted`: the device took it and has not said it is finished; `Refused`; `Unknown`: the reply was lost, and **it may have run** |
+| `outcomeText` | why it was refused or is not known; empty when it was done |
+| `finished()` | once for every call, when it has ended. Another path or session drops a call on its way: the device may still run it, and its end is not told |
+| `response` (a Service's) | the last answer by its members' names; an enum is its name, an integer past what a number holds exactly its text |
+
+## TelemetryPlot
+
+```qml
+TelemetryPlot { session: dev; paths: ["measure/Voltage", "measure/Current"]; interval: 100; timeSpan: 60000 }
+
+TelemetryPlot {
+    session: dev
+    TelemetryCurve { path: "measure/Voltage"; color: "#58a6ff" }
+    TelemetryCurve { path: "measure/Current"; multiplier: 10 }
+}
+```
+
+| | |
+| --- | --- |
+| `paths`, `curves` | what is drawn, sixteen at most. The curves are the program's: none is taken off or dropped on by hand |
+| `interval`, `timeSpan` | how often they are read, and how much is in view: 100 and 60000. The last ten minutes are kept, in memory |
+| `following` | the newest readings stay in view, until a person moves the time |
+| `problem` | why a curve is not drawn; said on the plot too |
+| `traces` | the readings: `latest(path)`, `count(path)` |
+
+Cursor, zoom, lanes for states, the device's limits and Measure are the Plot's of every
+panel. `TelemetryTraces` is the same without the picture, for a `TracePlot` with a
+header of your own: `TracePlot { traces: readings.traces; curvesFixed: true }`.
+
+## TelemetryArray and TelemetryArrayPlot
+
+```qml
+TelemetryArray { id: wave; session: dev; path: "scope/Samples"; interval: 200 }
+TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
+
+TelemetryArray { id: spectrum; session: dev; path: "scope/Spectrum" }
+TelemetryArrayPlot { array: spectrum; step: 50; stepUnit: "Hz"; form: TelemetryArrayPlot.Bars }
+```
+
+One reading is one request, so the samples are what the device gave in one answer.
+That they belong together is the device's to see to: **a getter that copies a finished
+frame, not the buffer a conversion is filling.**
+
+| Of `TelemetryArray` | |
+| --- | --- |
+| `interval` | 500; never faster than the device answers |
+| `values`, `count`, `unit`, `low`, `high` | the last reading as numbers, and what the device declares for them |
+
+| Of `TelemetryArrayPlot` | |
+| --- | --- |
+| `array`, `curveColor` | what is drawn, and in which colour |
+| `first`, `step`, `stepUnit` | where each number stands, `first + index * step`; shown in the prefix that reads best, `ms`, `kHz` |
+| `form` | `TelemetryArrayPlot.Line` or `TelemetryArrayPlot.Bars` |
+| `from`, `to` | the value axis, where it is not fitted to the numbers |
+| `cursor`, `cursorText` | the number under the pointer, or reached by the arrows, Home and End |
+
+Every peak is drawn, however many samples share a pixel. An array past one transfer
+(64 KB) cannot be read yet, and no spectrum is computed here: what is drawn is what
+the device gave.
+
+## Recording
+
+```cmake
+find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qml_recording)
+target_link_libraries(app PRIVATE TelemetryUX::qml_recording)
+```
+
+```qml
+import Telemetry.Recording
+
+TelemetrySession { id: dev; autoConnect: true; reconnectInterval: 5000 }
+TelemetryRecorder {
+    id: recorder
+    session: dev
+    file: "measurements.sqlite"
+    paths: ["measure/Voltage", "measure/Current"]
+    active: true
+}
+TelemetryHistory { id: past; recorder: recorder }
+TelemetryHistoryPlot { history: past; paths: ["measure/Voltage"] }
+```
+
+No plot has to be open to record, and a plot knows nothing of the file. A program that
+does not import this links no SQL.
+
+| Of `TelemetryRecorder` | |
+| --- | --- |
+| `file`, `filePath` | a name ending in `.sqlite` in the program's own data folder, or a whole path; and where that is. A recording that is there goes on as another run |
+| `paths`, `interval` | what is kept, and how often each is: 1000. However often others have it read |
+| `active` | a wish: it records while there is a device, and goes on when it is back, the time between a gap. Another device at that address is another run |
+| `recording`, `saved`, `runId` | whether it writes now, how many reads of this run are in the file, the run's name there |
+| `problem` | why it does not record though it is active. It is tried again by itself |
+
+| Of `TelemetryHistory` | |
+| --- | --- |
+| `recorder`, or `file` | what is being recorded, followed as it is written; or what was |
+| `runs`, `run`, `selectRun(index)`, `selectAllRuns()` | the newest run opens by itself; another, or every run on one axis |
+| `values` | what the run has |
+| `problem` | why it cannot be read |
+
+| Of `TelemetryHistoryPlot` | |
+| --- | --- |
+| `history`, `paths` | whose runs, and what is drawn of one where it has it. The rest is the plot's, as above |
+
+The exact values are kept, with their units, ranges and enum names, in the file format
+of the [Telemetry Client](https://github.com/shpegun60/telemetry-qt-client): it opens
+what any program recorded. The engine alone, without QML, is
+[`TelemetryUX::recording`](../lib/recording/README.md).

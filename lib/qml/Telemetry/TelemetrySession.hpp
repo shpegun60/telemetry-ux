@@ -9,7 +9,7 @@
  *   TelemetrySession { id: dev; host: "127.0.0.1"; port: 5577; autoConnect: true }
  *   EndpointTreePanel { provider: dev.provider }
  *   WatchlistPanel { provider: dev.provider }
- *   TrendPanel { provider: dev.provider; history: dev.history }
+ *   TrendPanel { provider: dev.provider; history: dev.trendHistory }
  *
  * It owns what a host wrote by hand before: the SDK's ConnectionSession, the
  * QtConnectionBinding over it, one provider for the panels that belong
@@ -22,6 +22,7 @@
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <Telemetry/UX/TrendHistory.hpp>
 #include <integration/qt/ConnectionSession.hpp>
+#include <QtCore/QTimer>
 #include <QtQml/qqmlparserstatus.h>
 #include <QtQml/qqmlregistration.h>
 
@@ -40,23 +41,28 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// typed never moves a connection.
 	Q_PROPERTY(QString host READ host WRITE setHost NOTIFY addressChanged)
 	Q_PROPERTY(int port READ port WRITE setPort NOTIFY addressChanged)
-	// open() once the component is complete. It connects by itself only then:
-	// a connection that ends is not made again.
+	// open() once the component is complete.
 	Q_PROPERTY(bool autoConnect READ autoConnect WRITE setAutoConnect NOTIFY autoConnectChanged)
+	// How long after a connection ended, or could not be made, it is made again,
+	// in milliseconds; 0, the default: never, open() is the program's or the
+	// person's. From open() until close(). No write or call is ever repeated.
+	Q_PROPERTY(int reconnectInterval READ reconnectInterval WRITE setReconnectInterval NOTIFY reconnectIntervalChanged)
 	// Whether this application may change a device at all; off by default.
 	// On, a person still allows changes in a panel, for each connection.
 	Q_PROPERTY(bool allowChanges READ allowChanges WRITE setAllowChanges NOTIFY allowChangesChanged)
-	// connected: the device is known and answers. error: why it is not, in
+	// connected: the device is known and answers. problem: why it is not, in
 	// words; empty while there is nothing to say.
 	Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
 	Q_PROPERTY(bool connecting READ connecting NOTIFY stateChanged)
-	Q_PROPERTY(QString error READ error NOTIFY stateChanged)
+	Q_PROPERTY(QString problem READ problem NOTIFY stateChanged)
 	// The name the device says it has; empty when it says none.
 	Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceChanged)
 	// What the panels take. The panels of one provider share its selection,
 	// Watchlist, Plot and Batch; newProvider() gives one with its own.
 	Q_PROPERTY(telemetry::ux::DynamicConfiguratorProvider* provider READ provider CONSTANT)
-	Q_PROPERTY(telemetry::ux::TrendHistory* history READ history CONSTANT)
+	// For a TrendPanel, whose picture is drawn from memory; a recording's is a
+	// TelemetryHistory (Telemetry.Recording).
+	Q_PROPERTY(telemetry::ux::TrendHistory* trendHistory READ trendHistory CONSTANT)
 	// Put into the Watchlist as typed in its "+" row, once the first device is
 	// there: a struct's or a group's path gives all its values, one this device
 	// has not a row that says so. What the person does with the list after
@@ -78,6 +84,8 @@ public:
 	void setPort(int port);
 	bool autoConnect() const;
 	void setAutoConnect(bool automatic);
+	int reconnectInterval() const;
+	void setReconnectInterval(int milliseconds);
 	bool allowChanges() const;
 	void setAllowChanges(bool allowed);
 	QStringList watchPaths() const;
@@ -86,13 +94,13 @@ public:
 	void setFieldInterval(int milliseconds);
 	bool connected() const;
 	bool connecting() const;
-	QString error() const;
+	QString problem() const;
 	QString deviceName() const;
 	DynamicConfiguratorProvider* provider() const;
-	TrendHistory* history();
+	TrendHistory* trendHistory();
 	integration::qt::ConnectionSession* connection();
 
-	// Connects to host and port; false, with error saying why, when they name
+	// Connects to host and port; false, with problem saying why, when they name
 	// no device or a connection is open or being made.
 	Q_INVOKABLE bool open();
 	Q_INVOKABLE void close();
@@ -106,6 +114,7 @@ public:
 Q_SIGNALS:
 	void addressChanged();
 	void autoConnectChanged();
+	void reconnectIntervalChanged();
 	void allowChangesChanged();
 	void watchPathsChanged();
 	void fieldIntervalChanged();
@@ -119,6 +128,7 @@ private:
 	friend class TelemetryTraces;
 	friend class TelemetryRecorder;
 	void refuse(const QString& why);
+	void keep();
 	void putWatchPaths();
 	// The reader behind this session's elements, made with the first.
 	SessionReader* reader();
@@ -136,7 +146,10 @@ private:
 	QString refusal_;
 	QStringList watchPaths_;
 	int port_ = 5577, fieldInterval_ = 500;
-	bool autoConnect_ = false, watchPathsPut_ = true;
+	QTimer again_;
+	int reconnectInterval_ = 0;
+	// wanted_: from open() until close().
+	bool autoConnect_ = false, watchPathsPut_ = true, wanted_ = false;
 	// The program's word; whether a device can be changed now is the binding's.
 	bool allowChanges_ = false;
 };
