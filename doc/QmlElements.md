@@ -196,6 +196,11 @@ frame, not the buffer a conversion is filling.**
 | `from`, `to` | the value axis, where it is not fitted to the numbers |
 | `cursor`, `cursorText` | the number under the pointer, or reached by the arrows, Home and End |
 
+`TelemetryArrayView` is the graph alone, for a picture of one's own: the same `array`,
+`first`, `step`, `stepUnit`, `form`, `from` and `to`, its looks in `curveColor`,
+`gridColor`, `labelColor`, `cursorColor` and `font`, and `cursorText` for what is under the
+cursor.
+
 Every peak is drawn, however many samples share a pixel. An array past one transfer
 (64 KB) cannot be read yet, and no spectrum is computed here: what is drawn is what
 the device gave.

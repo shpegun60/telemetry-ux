@@ -4,7 +4,7 @@
 // connection at start, the panels' work over it, its end and its return, an
 // address that names no device, a second set of panels, and the window closed
 // while the device is connected. Any QML warning fails the run. MIT.
-#include <Telemetry/ArrayView.hpp>
+#include <Telemetry/TelemetryArrayView.hpp>
 #include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/TelemetryTraces.hpp>
@@ -1503,7 +1503,7 @@ TelemetryWindow {
 
 	// The picture: the axis round the spike and not shaken by its going; the
 	// cursor by the keyboard, its place in the unit that reads best.
-	auto& view = *qobject_cast<ux::ArrayView*>(named(scope, QStringLiteral("arrayView")));
+	auto& view = *qobject_cast<ux::TelemetryArrayView*>(named(scope, QStringLiteral("arrayView")));
 	frames = 0; // its first sample counts up, and would widen the axis
 	CHECK(await([&] { return view.axisLow() <= -3 && view.axisHigh() >= 9; }));
 	const auto high = view.axisHigh();
@@ -1517,7 +1517,7 @@ TelemetryWindow {
 	CHECK(scope->property("cursor").toInt() == 3999 && view.cursorText().startsWith(QStringLiteral("127.968 ms")));
 	QTest::keyClick(window, Qt::Key_Escape);
 	CHECK(scope->property("cursor").toInt() == -1 && view.cursorText().isEmpty());
-	auto& bars = *qobject_cast<ux::ArrayView*>(named(spectrum, QStringLiteral("arrayView")));
+	auto& bars = *qobject_cast<ux::TelemetryArrayView*>(named(spectrum, QStringLiteral("arrayView")));
 	CHECK(bars.axisLow() == 0 && bars.axisHigh() == 1000 && bars.indexAt(0) == 0 && bars.indexAt(1e6) == 63);
 	spectrum->setProperty("cursor", 10);
 	CHECK(bars.cursorText() == QStringLiteral("500 Hz \u00b7 800 mV") || bars.cursorText() == QStringLiteral("0.5 kHz \u00b7 800 mV"));

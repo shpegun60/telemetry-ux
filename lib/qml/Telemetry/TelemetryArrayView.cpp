@@ -1,10 +1,10 @@
 /*
- * @file ArrayView.cpp
+ * @file TelemetryArrayView.cpp
  * @brief Draws an array against its index: a line, or a bar for each number.
  * @author Ruslan Kovtun (shpegun60)
  * SPDX-License-Identifier: MIT
  */
-#include "ArrayView.hpp"
+#include "TelemetryArrayView.hpp"
 #include <QtCore/QLocale>
 #include <QtGui/QFontMetricsF>
 #include <QtGui/QPainter>
@@ -45,23 +45,23 @@ QString numberText(double value)
 }
 } // namespace
 
-ArrayView::ArrayView(QQuickItem* parent) : QQuickPaintedItem(parent)
+TelemetryArrayView::TelemetryArrayView(QQuickItem* parent) : QQuickPaintedItem(parent)
 {
 	setAntialiasing(true);
 	const auto again = [this] { update(); };
-	connect(this, &ArrayView::placesChanged, this, again);
-	connect(this, &ArrayView::formChanged, this, again);
-	connect(this, &ArrayView::styleChanged, this, again);
-	connect(this, &ArrayView::cursorChanged, this, again);
-	connect(this, &ArrayView::placesChanged, this, &ArrayView::sayCursor);
+	connect(this, &TelemetryArrayView::placesChanged, this, again);
+	connect(this, &TelemetryArrayView::formChanged, this, again);
+	connect(this, &TelemetryArrayView::styleChanged, this, again);
+	connect(this, &TelemetryArrayView::cursorChanged, this, again);
+	connect(this, &TelemetryArrayView::placesChanged, this, &TelemetryArrayView::sayCursor);
 }
 
-TelemetryArray* ArrayView::array() const
+TelemetryArray* TelemetryArrayView::array() const
 {
 	return array_;
 }
 
-void ArrayView::setArray(TelemetryArray* array)
+void TelemetryArrayView::setArray(TelemetryArray* array)
 {
 	if (array_ == array)
 		return;
@@ -91,7 +91,7 @@ void ArrayView::setArray(TelemetryArray* array)
 }
 
 // The value axis round the numbers, on round ticks.
-void ArrayView::fit()
+void TelemetryArrayView::fit()
 {
 	double low = std::numeric_limits<double>::infinity(), high = -low;
 	if (array_)
@@ -137,7 +137,7 @@ void ArrayView::fit()
 	update();
 }
 
-ArrayView::Scale ArrayView::scale() const
+TelemetryArrayView::Scale TelemetryArrayView::scale() const
 {
 	const int count = array_ ? array_->count() : 0;
 	const double most = std::max(std::abs(first_), std::abs(first_ + step_ * std::max(0, count - 1)));
@@ -155,7 +155,7 @@ ArrayView::Scale ArrayView::scale() const
 	return {1e9, u'n' + stepUnit_};
 }
 
-QRectF ArrayView::area() const
+QRectF TelemetryArrayView::area() const
 {
 	const QFontMetricsF metrics(font_);
 	const double step = niceStep(high_ - low_, 5);
@@ -168,7 +168,7 @@ QRectF ArrayView::area() const
 	return {left, above, std::max(1.0, width() - left - 4), std::max(1.0, height() - above - below)};
 }
 
-double ArrayView::placeOf(const QRectF& plot, double index) const
+double TelemetryArrayView::placeOf(const QRectF& plot, double index) const
 {
 	const int count = array_ ? array_->count() : 0;
 	// A bar has its own width; a line runs from edge to edge.
@@ -177,7 +177,7 @@ double ArrayView::placeOf(const QRectF& plot, double index) const
 	return plot.left() + (count > 1 ? plot.width() * index / (count - 1) : plot.width() / 2);
 }
 
-int ArrayView::indexAt(double x) const
+int TelemetryArrayView::indexAt(double x) const
 {
 	const int count = array_ ? array_->count() : 0;
 	if (!count)
@@ -188,7 +188,7 @@ int ArrayView::indexAt(double x) const
 	return int(std::clamp(index, 0.0, double(count - 1)));
 }
 
-void ArrayView::paint(QPainter* painter)
+void TelemetryArrayView::paint(QPainter* painter)
 {
 	const auto plot = area();
 	const QFontMetricsF metrics(font_);
@@ -302,7 +302,7 @@ void ArrayView::paint(QPainter* painter)
 	}
 }
 
-void ArrayView::sayCursor()
+void TelemetryArrayView::sayCursor()
 {
 	QString text;
 	if (array_ && cursor_ >= 0 && cursor_ < array_->count()) {
@@ -320,12 +320,12 @@ void ArrayView::sayCursor()
 	Q_EMIT cursorTextChanged();
 }
 
-double ArrayView::first() const
+double TelemetryArrayView::first() const
 {
 	return first_;
 }
 
-void ArrayView::setFirst(double first)
+void TelemetryArrayView::setFirst(double first)
 {
 	if (first_ == first || !std::isfinite(first))
 		return;
@@ -333,12 +333,12 @@ void ArrayView::setFirst(double first)
 	Q_EMIT placesChanged();
 }
 
-double ArrayView::step() const
+double TelemetryArrayView::step() const
 {
 	return step_;
 }
 
-void ArrayView::setStep(double step)
+void TelemetryArrayView::setStep(double step)
 {
 	if (step_ == step || !std::isfinite(step) || step == 0)
 		return;
@@ -346,12 +346,12 @@ void ArrayView::setStep(double step)
 	Q_EMIT placesChanged();
 }
 
-QString ArrayView::stepUnit() const
+QString TelemetryArrayView::stepUnit() const
 {
 	return stepUnit_;
 }
 
-void ArrayView::setStepUnit(const QString& unit)
+void TelemetryArrayView::setStepUnit(const QString& unit)
 {
 	if (stepUnit_ == unit)
 		return;
@@ -359,12 +359,12 @@ void ArrayView::setStepUnit(const QString& unit)
 	Q_EMIT placesChanged();
 }
 
-ArrayView::Form ArrayView::form() const
+TelemetryArrayView::Form TelemetryArrayView::form() const
 {
 	return form_;
 }
 
-void ArrayView::setForm(Form form)
+void TelemetryArrayView::setForm(Form form)
 {
 	if (form_ == form)
 		return;
@@ -374,12 +374,12 @@ void ArrayView::setForm(Form form)
 	Q_EMIT formChanged();
 }
 
-QVariant ArrayView::from() const
+QVariant TelemetryArrayView::from() const
 {
 	return from_;
 }
 
-void ArrayView::setFrom(const QVariant& from)
+void TelemetryArrayView::setFrom(const QVariant& from)
 {
 	if (from_ == from)
 		return;
@@ -389,12 +389,12 @@ void ArrayView::setFrom(const QVariant& from)
 	Q_EMIT spanChanged();
 }
 
-QVariant ArrayView::to() const
+QVariant TelemetryArrayView::to() const
 {
 	return to_;
 }
 
-void ArrayView::setTo(const QVariant& to)
+void TelemetryArrayView::setTo(const QVariant& to)
 {
 	if (to_ == to)
 		return;
@@ -404,12 +404,12 @@ void ArrayView::setTo(const QVariant& to)
 	Q_EMIT spanChanged();
 }
 
-int ArrayView::cursor() const
+int TelemetryArrayView::cursor() const
 {
 	return cursor_;
 }
 
-void ArrayView::setCursor(int index)
+void TelemetryArrayView::setCursor(int index)
 {
 	index = array_ && index >= 0 && array_->count() ? std::min(index, array_->count() - 1) : -1;
 	if (cursor_ == index)
@@ -419,17 +419,17 @@ void ArrayView::setCursor(int index)
 	Q_EMIT cursorChanged();
 }
 
-QString ArrayView::cursorText() const
+QString TelemetryArrayView::cursorText() const
 {
 	return cursorText_;
 }
 
-double ArrayView::axisLow() const
+double TelemetryArrayView::axisLow() const
 {
 	return low_;
 }
 
-double ArrayView::axisHigh() const
+double TelemetryArrayView::axisHigh() const
 {
 	return high_;
 }
