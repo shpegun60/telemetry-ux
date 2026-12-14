@@ -32,6 +32,7 @@ void TelemetryArray::lost()
 		return;
 	auto state = state_;
 	state.available = false;
+	state.status = Status::NoDevice;
 	state.problem = tr("No device is connected.");
 	take(state);
 }
@@ -95,6 +96,7 @@ void TelemetryArray::take(const State& state)
 	tell(&TelemetryArray::valuesChanged, was.reading != now.reading);
 	tell(&TelemetryArray::availableChanged, was.available != now.available);
 	tell(&TelemetryArray::problemChanged, was.problem != now.problem);
+	tell(&TelemetryArray::statusChanged, was.status != now.status);
 }
 
 bool TelemetryArray::available() const
@@ -105,6 +107,11 @@ bool TelemetryArray::available() const
 QString TelemetryArray::problem() const
 {
 	return state_.problem;
+}
+
+Status TelemetryArray::status() const
+{
+	return state_.status;
 }
 
 const QList<double>& TelemetryArray::values() const

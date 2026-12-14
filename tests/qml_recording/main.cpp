@@ -181,6 +181,7 @@ TelemetryWindow {
 	CHECK(session.open() && await([&] { return session.connected(); }));
 	QTest::qWait(100);
 	CHECK(!recorder.recording() && recorder.problem().isEmpty() && recorder.filePath() == first && !QFileInfo::exists(first));
+	CHECK(recorder.status() == ux::Status::Idle && past.status() == ux::Status::Idle);
 	CHECK(!past.hasDatabase() && past.problem().isEmpty());
 	session.close();
 	CHECK(await([&] { return !session.connected() && !device.listener.connected(); }));
@@ -188,10 +189,12 @@ TelemetryWindow {
 	// Asked to before there is a device: said, and begun when it comes.
 	window->setProperty("keep", true);
 	CHECK(await([&] { return recorder.problem() == QStringLiteral("No device is connected."); }) && !recorder.recording());
+	CHECK(recorder.status() == ux::Status::NoDevice);
 	CHECK(session.open() && await([&] { return recorder.recording(); }) && recorder.problem().isEmpty());
 	const auto run = recorder.runId();
 	CHECK(!run.isEmpty() && QFileInfo(first).isFile() && await([&] { return recorder.saved() > 3; }));
 	CHECK(session.provider()->watchPaths().isEmpty());
+	CHECK(recorder.status() == ux::Status::Ok && await([&] { return past.status() == ux::Status::Ok; }));
 
 	// Its own pace, however often the field has the value read: two values at
 	// five a second, read apart, are twenty reads in two seconds and not some
@@ -230,6 +233,7 @@ TelemetryWindow {
 	// A path the device has not is said; the others are kept.
 	window->setProperty("kept", QStringList({QLatin1String(voltagePath), QLatin1String(counterPath), QStringLiteral("measure/Volts")}));
 	CHECK(await([&] { return recorder.problem() == QStringLiteral("This device has no measure/Volts."); }));
+	CHECK(recorder.status() == ux::Status::NoSuchPath);
 	const auto with = recorder.saved();
 	CHECK(await([&] { return recorder.saved() > with + 2; }) && recorder.recording());
 
@@ -275,6 +279,7 @@ TelemetryWindow {
 	}
 	window->setProperty("name", QStringLiteral("notes.sqlite"));
 	CHECK(await([&] { return !recorder.recording() && !recorder.problem().isEmpty(); }));
+	CHECK(recorder.status() == ux::Status::Failed);
 	{
 		QFile notes(foreign);
 		CHECK(notes.open(QIODevice::ReadOnly) && notes.readAll() == "not a database at all");

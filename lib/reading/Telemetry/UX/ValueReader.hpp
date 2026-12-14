@@ -132,7 +132,7 @@ private:
 	void take(WatchKey key, const WatchValueBits& value, const QString& failure, qint64 begunNs);
 	void sendNext();
 	void send(const Write& write, const QByteArray& field);
-	void written(const Write& write, const QString& problem);
+	void written(const Write& write, Outcome outcome, const QString& problem);
 	// The whole Field once, for every value of it that is watched, or for done.
 	bool readField(quint32 field, std::function<void(const QByteArray& bytes, const QString& failure, qint64 begunNs)> done);
 
@@ -152,6 +152,8 @@ private:
 	QList<Write> writes_;
 	QString writing_;
 	QVariant writingValue_;
+	// It is with the device: without an answer nobody knows.
+	bool sent_ = false;
 	int interval_ = 500;
 	bool queued_ = false, lookQueued_ = false, allowed_ = false;
 };

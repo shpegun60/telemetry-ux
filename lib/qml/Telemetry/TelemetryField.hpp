@@ -58,6 +58,9 @@ class TelemetryField : public SessionElement {
 	Q_PROPERTY(QVariant high READ high NOTIFY rangeChanged)
 	Q_PROPERTY(bool outOfRange READ outOfRange NOTIFY outOfRangeChanged)
 	Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+	// The same for a program: Telemetry.Ok while available, Waiting before the
+	// first reading, NoDevice, NoSuchPath, Failed.
+	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY statusChanged)
 	// The device takes it and the session allows changes (allowChanges).
 	Q_PROPERTY(bool writable READ writable NOTIFY writableChanged)
 	// A write waits, runs, or was made and is not read back yet: once false,
@@ -65,6 +68,9 @@ class TelemetryField : public SessionElement {
 	// when it was.
 	Q_PROPERTY(bool writing READ writing NOTIFY writingChanged)
 	Q_PROPERTY(QString writeProblem READ writeProblem NOTIFY writeProblemChanged)
+	// How the last write ended: Telemetry.Done, Refused, or Unknown - the reply was
+	// lost and the device may have it; what is read next says. None meanwhile.
+	Q_PROPERTY(telemetry::ux::states::Outcome writeOutcome READ writeOutcome NOTIFY writeOutcomeChanged)
 public:
 	explicit TelemetryField(QObject* parent = nullptr);
 	~TelemetryField() override;
@@ -82,9 +88,11 @@ public:
 	QVariant high() const;
 	bool outOfRange() const;
 	QString problem() const;
+	Status status() const;
 	bool writable() const;
 	bool writing() const;
 	QString writeProblem() const;
+	Outcome writeOutcome() const;
 
 	// Writes a number, a bool, an enum's name or code, or a text as a panel
 	// takes it, then reads it back. Writes go one after another; of several to
@@ -103,9 +111,11 @@ Q_SIGNALS:
 	void rangeChanged();
 	void outOfRangeChanged();
 	void problemChanged();
+	void statusChanged();
 	void writableChanged();
 	void writingChanged();
 	void writeProblemChanged();
+	void writeOutcomeChanged();
 
 private:
 	class Client;

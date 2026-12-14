@@ -20,6 +20,7 @@
 #define TELEMETRY_UX_TELEMETRY_SESSION_HPP
 #pragma once
 #include <Telemetry/UX/QtConnectionBinding.hpp>
+#include <Telemetry/UX/Status.hpp>
 #include <Telemetry/UX/TrendHistory.hpp>
 #include <integration/qt/ConnectionSession.hpp>
 #include <QtCore/QPointer>
@@ -56,6 +57,8 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
 	Q_PROPERTY(bool connecting READ connecting NOTIFY stateChanged)
 	Q_PROPERTY(QString problem READ problem NOTIFY stateChanged)
+	// The same for a program: Telemetry.Idle, Waiting, Ok, Failed.
+	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY stateChanged)
 	// The name the device says it has; empty when it says none.
 	Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceChanged)
 	// What the panels take. The panels of one provider share its selection,
@@ -96,6 +99,7 @@ public:
 	bool connected() const;
 	bool connecting() const;
 	QString problem() const;
+	Status status() const;
 	QString deviceName() const;
 	DynamicConfiguratorProvider* provider() const;
 	TrendHistory* trendHistory();

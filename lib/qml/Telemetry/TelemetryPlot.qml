@@ -27,6 +27,7 @@ FocusScope {
     property alias following: plot.following
     // Why a curve is not drawn; said on the plot too.
     readonly property alias problem: readings.problem
+    readonly property alias status: readings.status
     // The readings, for what the plot does not show.
     readonly property alias traces: readings.traces
 

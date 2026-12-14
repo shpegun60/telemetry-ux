@@ -18,6 +18,7 @@
 #define TELEMETRY_UX_TELEMETRY_ARRAY_HPP
 #pragma once
 #include "SessionElement.hpp"
+#include <Telemetry/UX/Status.hpp>
 #include <QtCore/QList>
 #include <QtCore/QPointer>
 #include <QtCore/QVariant>
@@ -35,6 +36,7 @@ class TelemetryArray : public SessionElement {
 	// The last reading is good and of this connection; if not, problem says why.
 	Q_PROPERTY(bool available READ available NOTIFY availableChanged)
 	Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY statusChanged)
 	// The last reading, kept while there is nothing newer. An integer past 2^53
 	// is rounded, a bool is 0 or 1, an enum its code.
 	Q_PROPERTY(QList<double> values READ values NOTIFY valuesChanged)
@@ -53,6 +55,7 @@ public:
 	void setInterval(int milliseconds);
 	bool available() const;
 	QString problem() const;
+	Status status() const;
 	const QList<double>& values() const;
 	int count() const;
 	QString unit() const;
@@ -64,6 +67,7 @@ Q_SIGNALS:
 	void intervalChanged();
 	void availableChanged();
 	void problemChanged();
+	void statusChanged();
 	// For every reading, the same numbers again too.
 	void valuesChanged();
 	void countChanged();
@@ -74,6 +78,7 @@ private:
 	friend class ArrayReader;
 	struct State {
 		bool available = false;
+		Status status = Status::Idle;
 		QString problem, unit;
 		QVariant low, high;
 		QList<double> values;

@@ -3565,3 +3565,9 @@ TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
   `TelemetryHistoryPlot.paths` changed later is drawn at once.
 - `RecordedTraces` tells its signals from a turn of the event loop of its own; its
   properties are never behind.
+- **Reasons a program compares.** Every element and the session have `status`, and
+  `TelemetryField` has `writeOutcome`: `Telemetry.Ok`, `Telemetry.NoDevice`,
+  `Telemetry.Refused` and the others, one set of names for all
+  ([doc/QmlElements.md](doc/QmlElements.md#what-holds-for-all-of-them)).
+  `TelemetryCall.Done` and its like are `Telemetry.Done`. A write that waited when the
+  connection ended says it was not sent; it said the device had not confirmed it.

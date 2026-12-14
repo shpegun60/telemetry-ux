@@ -24,6 +24,7 @@
 #pragma once
 #include <Telemetry/Recording/RecordingStore.hpp>
 #include <Telemetry/SessionElement.hpp>
+#include <Telemetry/UX/Status.hpp>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtQml/qqmlparserstatus.h>
@@ -57,6 +58,9 @@ class TelemetryRecorder : public SessionElement, public QQmlParserStatus {
 	// has not, a file that cannot be written, a disk that does not keep up. What
 	// was taken before that is in the file. It is tried again by itself.
 	Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+	// The same for a program: Telemetry.Ok while it records, Idle while it is not
+	// asked to, Waiting, NoDevice, Failed. NoSuchPath: the others are recorded.
+	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY statusChanged)
 public:
 	explicit TelemetryRecorder(QObject* parent = nullptr);
 	~TelemetryRecorder() override;
@@ -74,6 +78,7 @@ public:
 	double saved() const;
 	QString runId() const;
 	QString problem() const;
+	Status status() const;
 
 	void classBegin() override;
 	void componentComplete() override;
@@ -90,11 +95,13 @@ Q_SIGNALS:
 	void savedChanged();
 	void runIdChanged();
 	void problemChanged();
+	void statusChanged();
 
 private:
 	class Client;
 	struct State {
 		bool recording = false;
+		Status status = Status::Idle;
 		double saved = 0;
 		QString runId, problem;
 	};
@@ -110,6 +117,7 @@ private:
 	telemetry::recording::RecordingStore store_;
 	QTimer retry_;
 	QString file_, runId_, said_, deviceProblem_;
+	Status deviceStatus_ = Status::Idle;
 	QStringList paths_;
 	State state_;
 	int interval_ = 1000;

@@ -18,6 +18,7 @@
 #pragma once
 #include "SessionElement.hpp"
 #include <Telemetry/UX/WatchTraces.hpp>
+#include <Telemetry/UX/Status.hpp>
 #include <QtCore/QPointer>
 #include <QtQml/QQmlListProperty>
 #include <memory>
@@ -72,6 +73,9 @@ class TelemetryTraces : public SessionElement {
 	// Why a curve is not drawn: the first path this device has no value at, or
 	// more curves than a plot has. "" when all are.
 	Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+	// Telemetry.Ok while every curve is drawn; Idle when none is declared. No
+	// device is said here and not in problem: the plot says it by itself.
+	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY statusChanged)
 public:
 	explicit TelemetryTraces(QObject* parent = nullptr);
 	~TelemetryTraces() override;
@@ -82,11 +86,13 @@ public:
 	void setInterval(int milliseconds);
 	WatchTraces* traces();
 	QString problem() const;
+	Status status() const;
 
 Q_SIGNALS:
 	void pathsChanged();
 	void intervalChanged();
 	void problemChanged();
+	void statusChanged();
 
 private:
 	class Client;
@@ -109,6 +115,7 @@ private:
 	QList<QPointer<TelemetryCurve>> curves_;
 	WatchTraces traces_;
 	QString problem_;
+	Status status_ = Status::Idle;
 	int interval_ = 100;
 	bool queued_ = false;
 };

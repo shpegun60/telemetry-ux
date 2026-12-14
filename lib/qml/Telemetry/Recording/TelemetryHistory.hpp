@@ -17,6 +17,7 @@
 #pragma once
 #include "RecordedTraces.hpp"
 #include "TelemetryRecorder.hpp"
+#include <Telemetry/UX/Status.hpp>
 #include <QtCore/QTimer>
 
 namespace telemetry::ux {
@@ -61,12 +62,16 @@ class TelemetryHistoryTraces : public RecordedTraces, public QQmlParserStatus {
 	Q_PROPERTY(telemetry::ux::TelemetryHistory* history READ history WRITE setHistory NOTIFY historyChanged)
 	// What is drawn of every run that has it.
 	Q_PROPERTY(QStringList paths READ paths WRITE setPaths NOTIFY pathsChanged)
+	// Telemetry.Idle while there is no file yet, Waiting while its runs are read, Ok,
+	// or Failed, with problem saying why.
+	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY changed)
 public:
 	explicit TelemetryHistoryTraces(QObject* parent = nullptr);
 	TelemetryHistory* history() const;
 	void setHistory(TelemetryHistory* history);
 	QStringList paths() const;
 	void setPaths(const QStringList& paths);
+	Status status() const;
 	void classBegin() override;
 	void componentComplete() override;
 

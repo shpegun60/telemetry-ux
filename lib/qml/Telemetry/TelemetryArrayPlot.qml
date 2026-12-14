@@ -27,6 +27,7 @@ FocusScope {
     property alias cursor: view.cursor
     readonly property alias cursorText: view.cursorText
     readonly property string problem: array ? array.problem : ""
+    readonly property int status: array ? array.status : Telemetry.Idle
 
     implicitWidth: 480
     implicitHeight: 220
