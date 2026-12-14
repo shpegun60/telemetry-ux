@@ -7,7 +7,7 @@
 #ifndef TELEMETRY_UX_WATCH_SOURCE_HPP
 #define TELEMETRY_UX_WATCH_SOURCE_HPP
 #pragma once
-#include "DynamicWatchlist.hpp"
+#include <Telemetry/UX/DynamicWatchlist.hpp>
 #include <integration/qt/ConnectionSession.hpp>
 #include <QtCore/QByteArray>
 #include <QtCore/QSet>
@@ -50,6 +50,10 @@ public:
 	using Written = std::function<void(client::Status status, std::uint8_t dispatch, std::uint8_t endpoint)>;
 	[[nodiscard]] virtual client::Submission write(quint32 field, const QByteArray& value, Written done) = 0;
 };
+
+// That write itself, through the session's Workbench.
+[[nodiscard]] client::Submission writeField(integration::qt::ConnectionSession* session, quint32 field, const QByteArray& value,
+                                            ReadingHost::Written done);
 
 } // namespace telemetry::ux
 #endif

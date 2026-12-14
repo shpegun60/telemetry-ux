@@ -2,7 +2,7 @@
 #pragma once
 #include "DynamicConfiguratorProvider.hpp"
 #include "PresentationOverlay.hpp"
-#include "WatchSource.hpp"
+#include <Telemetry/UX/WatchSource.hpp>
 #include <integration/qt/ConnectionSession.hpp>
 #include <QtCore/QPointer>
 

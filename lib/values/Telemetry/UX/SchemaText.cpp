@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "SchemaText.hpp"
-#include "PathGrammar.hpp"
+#include <Telemetry/UX/PathGrammar.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QStringList>
 #include <algorithm>

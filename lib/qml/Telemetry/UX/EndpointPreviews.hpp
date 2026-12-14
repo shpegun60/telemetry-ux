@@ -1,7 +1,7 @@
 // Bounded, optional tree previews over the host's existing session queue. MIT.
 #pragma once
-#include "ReadPortions.hpp"
-#include "WatchFrame.hpp"
+#include <Telemetry/UX/ReadPortions.hpp>
+#include <Telemetry/UX/WatchFrame.hpp>
 #include <client/Backend.hpp>
 #include <telemetry/runtime/DynamicValueView.hpp>
 #include <QtCore/QObject>

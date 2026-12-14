@@ -5,8 +5,9 @@
  * SPDX-License-Identifier: MIT
  */
 #include "WatchSource.hpp"
-#include "PathValue.hpp"
-#include "StatusWords.hpp"
+#include <Telemetry/UX/PathValue.hpp>
+#include <Telemetry/UX/StatusWords.hpp>
+#include <integration/workbench/Operations.hpp>
 #include <algorithm>
 #include <memory>
 #include <vector>
@@ -547,6 +548,29 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 		    });
 	};
 	return source;
+}
+
+client::Submission writeField(integration::qt::ConnectionSession* session, quint32 field, const QByteArray& value,
+                              ReadingHost::Written done)
+{
+	namespace wb = integration::workbench;
+	const auto owner = session && session->ready() ? session->storage() : nullptr;
+	if (!owner)
+		return {client::Status::NotAdmitted, {}};
+	const auto binding = wb::bindOperation(owner->inspector, client::Operation::FieldWrite, field);
+	if (!binding)
+		return {binding.status, {}};
+	const auto submitted = wb::submitOperation(
+	    owner->inspector, binding.endpoint,
+	    client::Input{reinterpret_cast<const std::byte*>(value.constData()), std::size_t(value.size())},
+	    [owner, done = std::move(done)](const integration::dynamic::DynamicResult& result) noexcept {
+		    const auto& operation = result.operation;
+		    done(operation.status, operation.dispatch, operation.endpointStatus);
+	    });
+	// Past the session, which runs only when it has work.
+	if (submitted)
+		session->wake();
+	return submitted;
 }
 
 } // namespace telemetry::ux

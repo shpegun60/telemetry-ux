@@ -10,8 +10,8 @@ qt_standard_project_setup(REQUIRES 6.12)
 set(QT_QML_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml")
 if(NOT TARGET TelemetryUX::configurator)
     set(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR ON)
-    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../lib/qml"
-                     "${CMAKE_CURRENT_BINARY_DIR}/telemetry-ux-qml")
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../lib"
+                     "${CMAKE_CURRENT_BINARY_DIR}/telemetry-ux")
 endif()
 set(_inspector_components inspector workbench read_many_workbench encoded_backend encoded_server core tcp_server qt_transport qt_connection)
 if(INSPECTOR_ENABLE_SERIAL)

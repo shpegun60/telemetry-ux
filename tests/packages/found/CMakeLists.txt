@@ -1,0 +1,22 @@
+# What each component of the installed package answers when it is asked for by name.
+# MIT.
+cmake_minimum_required(VERSION 3.25)
+project(telemetry_ux_package_found LANGUAGES CXX)
+foreach(_component IN LISTS COMPONENTS)
+    unset(TelemetryUX_NOT_FOUND_MESSAGE)
+    find_package(TelemetryUX 0.1.0 CONFIG QUIET COMPONENTS ${_component})
+    string(REPLACE "\n" " " _why "${TelemetryUX_NOT_FOUND_MESSAGE}")
+    message("answer|${_component}|${TelemetryUX_${_component}_FOUND}|${_why}")
+endforeach()
+if(NAMED_ONLY)
+    return()
+endif()
+# And what there is when none is named.
+find_package(TelemetryUX 0.1.0 CONFIG REQUIRED)
+set(_default)
+foreach(_component IN LISTS COMPONENTS)
+    if(TelemetryUX_${_component}_FOUND)
+        list(APPEND _default ${_component})
+    endif()
+endforeach()
+message("default|${_default}")

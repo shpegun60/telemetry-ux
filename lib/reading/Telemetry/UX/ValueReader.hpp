@@ -25,7 +25,7 @@
 #ifndef TELEMETRY_UX_VALUE_READER_HPP
 #define TELEMETRY_UX_VALUE_READER_HPP
 #pragma once
-#include "PathValue.hpp"
+#include <Telemetry/UX/PathValue.hpp>
 #include "ValueState.hpp"
 #include "WatchSource.hpp"
 #include <QtCore/QList>

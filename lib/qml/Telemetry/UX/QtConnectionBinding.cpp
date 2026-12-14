@@ -1,10 +1,9 @@
 // One session-owned view registry with automatic retirement and rebinding. MIT.
 #include "QtConnectionBinding.hpp"
-#include "StatusWords.hpp"
-#include "DynamicWatchlist.hpp"
+#include <Telemetry/UX/StatusWords.hpp>
+#include <Telemetry/UX/DynamicWatchlist.hpp>
 #include "DynamicBatch.hpp"
 #include "EndpointPreviews.hpp"
-#include <integration/workbench/Operations.hpp>
 #include <QtCore/QDateTime>
 #include <QtCore/QHash>
 #include <QtCore/QThread>
@@ -614,29 +613,12 @@ void QtConnectionBinding::read(const WatchFrame& frame)
 
 client::Submission QtConnectionBinding::write(quint32 field, const QByteArray& value, Written done)
 {
-	namespace wb = integration::workbench;
-	auto* registry = dynamic_cast<ConnectionViews*>(views_.data());
-	const auto owner = session_ && session_->ready() ? session_->storage() : nullptr;
-	if (!registry || !registry->current || !owner)
-		return {client::Status::NotAdmitted, {}};
-	const auto binding = wb::bindOperation(owner->inspector, client::Operation::FieldWrite, field);
-	if (!binding)
-		return {binding.status, {}};
-	const auto submitted = wb::submitOperation(
-	    owner->inspector, binding.endpoint,
-	    client::Input{reinterpret_cast<const std::byte*>(value.constData()), std::size_t(value.size())},
-	    [owner, done = std::move(done)](const integration::dynamic::DynamicResult& result) noexcept {
-		    const auto& operation = result.operation;
-		    done(operation.status, operation.dispatch, operation.endpointStatus);
-	    });
-	if (!submitted)
-		return submitted;
-	// Past the session, which runs only when it has work.
-	session_->wake();
-	const QPointer<ConnectionViews> alive(registry);
-	registry->previews.invalidateValues();
-	if (alive && alive->current)
-		alive->current->invalidateData();
+	const auto submitted = writeField(session_, field, value, std::move(done));
+	const QPointer<ConnectionViews> registry(dynamic_cast<ConnectionViews*>(views_.data()));
+	if (submitted && registry)
+		registry->previews.invalidateValues();
+	if (submitted && registry && registry->current)
+		registry->current->invalidateData();
 	return submitted;
 }
 

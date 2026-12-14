@@ -1,6 +1,6 @@
 // One pending read, bounded wire chunks, Qt-owned scalar rows. MIT.
 #include "DynamicWatchlist.hpp"
-#include "PathGrammar.hpp"
+#include <Telemetry/UX/PathGrammar.hpp>
 #include "ReadPortions.hpp"
 #include "SchemaText.hpp"
 #include <QtCore/QCoreApplication>

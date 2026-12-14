@@ -3,8 +3,8 @@
 #include "DynamicConfiguratorBinding.hpp"
 #include "PathCompletion.hpp"
 #include "UndoHistory.hpp"
-#include "WatchSample.hpp"
-#include "WatchFrame.hpp"
+#include <Telemetry/UX/WatchSample.hpp>
+#include <Telemetry/UX/WatchFrame.hpp>
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QUrl>
 #include <memory>

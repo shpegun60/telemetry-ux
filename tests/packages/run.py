@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""The library by its layers: what each includes, and every configuration of the
+package built, installed, found and used by a program over one component. MIT."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+LIB = ROOT / 'lib'
+SUFFIX = '.exe' if os.name == 'nt' else ''
+
+# The modules of Qt a layer may include, and the layers under it.
+LAYERS = {
+    'core': ({'QtCore'}, set()),
+    'values': ({'QtCore'}, {'core'}),
+    'reading': ({'QtCore'}, {'core', 'values'}),
+    'recording': ({'QtCore', 'QtSql'}, set()),
+}
+ALL = ['core', 'values', 'reading', 'recording', 'configurator', 'dynamic_configurator', 'qt_connection', 'qml', 'qml_recording']
+PANELS = ['core', 'values', 'reading', 'configurator', 'dynamic_configurator', 'qt_connection', 'qml']
+# Each from the options alone: with the SDK in reach or not, what the package has,
+# what is there when a program names nothing.
+CONFIGURATIONS = {
+    'nothing': (False, 'CONFIGURATOR=OFF', ['core'], ['core']),
+    'recording': (False, 'CONFIGURATOR=OFF RECORDING=ON', ['core', 'recording'], ['core', 'recording']),
+    'view': (False, 'CONFIGURATOR=ON', ['core', 'configurator'], ['core', 'configurator']),
+    'reading': (True, 'CONFIGURATOR=OFF READING=ON RECORDING=ON', ['core', 'values', 'reading', 'recording'],
+                ['core', 'values', 'reading', 'recording']),
+    'panels': (True, 'QT_CONNECTION=ON', PANELS, ['core', 'configurator']),
+    'all': (True, 'QT_CONNECTION=ON RECORDING=ON', ALL, ['core', 'configurator']),
+}
+# The programs, the configuration each is built over, and all of Qt it may link.
+PROGRAMS = {
+    'core': ('nothing', {'Core'}),
+    'recording': ('recording', {'Core', 'Sql'}),
+    'reading': ('reading', {'Core', 'Network'}),
+}
+
+
+def layers():
+    """A layer includes nothing of one above it, nor a module of Qt it does not name."""
+    where = {path.relative_to(LIB / layer).as_posix(): layer for layer in LAYERS for path in (LIB / layer).rglob('*.hpp')}
+    files = wrong = 0
+    for layer, (modules, under) in LAYERS.items():
+        for path in sorted((LIB / layer).rglob('*.[hc]pp')):
+            files += 1
+            for kind, name in re.findall(r'#\s*include\s*([<"])([^>"]+)[>"]', path.read_text(encoding='utf8')):
+                if kind == '"':
+                    good = (path.parent / name).is_file()
+                elif re.match(r'Qt\w+/', name):
+                    good = name.split('/')[0] in modules
+                elif name.startswith('Telemetry/'):
+                    good = where.get(name) in under | {layer}
+                else:
+                    good = not re.match(r'Q[A-Z]', name)
+                if not good:
+                    wrong += 1
+                    print(f'{path.relative_to(ROOT).as_posix()}: {name} is not under {layer}')
+    if wrong or files < 25:
+        raise RuntimeError(f'{wrong} includes cross the layers, {files} files read')
+    return files
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('--build-dir', '--sdk-prefix', '--qt-prefix'):
+        parser.add_argument(name, required=True, type=Path)
+    # A build tree of the library to go through the configurations in: what it has
+    # compiled already is not compiled again.
+    parser.add_argument('--ux-build', type=Path)
+    parser.add_argument('--cxx', default='g++')
+    parser.add_argument('--cmake', default='cmake')
+    parser.add_argument('--ninja', default='ninja')
+    args = parser.parse_args()
+    out, sdk, qt = (p.resolve() for p in (args.build_dir, args.sdk_prefix, args.qt_prefix))
+    if any(out == base or base in out.parents or out in base.parents for base in (ROOT, sdk, qt)):
+        parser.error('--build-dir must be outside the sources and the installed prefixes')
+    if out.exists() and any(out.iterdir()):
+        parser.error('--build-dir must be new or empty')
+    out.mkdir(parents=True, exist_ok=True)
+    tree = args.ux_build.resolve() if args.ux_build else out / 'ux-build'
+    cxx, cmake, ninja = (str(Path(shutil.which(tool) or tool).absolute()) for tool in (args.cxx, args.cmake, args.ninja))
+    environment = dict(os.environ, QT_FORCE_STDERR_LOGGING='1')
+    environment['PATH'] = os.pathsep.join((str(Path(cxx).parent), str(qt / 'bin'), environment.get('PATH', '')))
+    report = {'passed': False, 'layers': 0, 'packages': {}, 'programs': {}}
+
+    def run(name, command):
+        result = subprocess.run([str(part) for part in command], cwd=out, env=environment, encoding='utf8', errors='replace',
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=3600)
+        (out / (name + '.log')).write_text(result.stdout, encoding='utf8')
+        print(f'{name}: {result.returncode}', flush=True)
+        if result.returncode:
+            raise RuntimeError(f'{name} failed:\n{result.stdout[-8000:]}')
+        return result.stdout
+
+    def flags(*prefixes):
+        # Nothing remembered of the configuration before.
+        return ['-U', 'Telemetry*_DIR', '-U', 'COMPONENTS', '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_CXX_COMPILER=' + cxx,
+                '-DCMAKE_MAKE_PROGRAM=' + ninja, '-DCMAKE_PREFIX_PATH=' + ';'.join(map(str, prefixes)),
+                '-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF', '-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF']
+
+    try:
+        report['layers'] = layers()
+        for name, (with_sdk, options, has, default) in CONFIGURATIONS.items():
+            chosen = dict(each.split('=') for each in options.split())
+            prefix = out / 'packages' / name
+            under = (sdk, qt) if with_sdk else (qt,)
+            run(name + '-configure', [cmake, '-S', ROOT, '-B', tree, *flags(*under), '-DCMAKE_INSTALL_PREFIX=' + str(prefix),
+                                      *(f'-DTELEMETRY_UX_BUILD_{each}={chosen.get(each, "OFF")}' for each in
+                                        ('INSPECTOR', 'CONFIGURATOR', 'DYNAMIC_CONFIGURATOR', 'QT_CONNECTION', 'READING', 'RECORDING'))])
+            run(name + '-install', [cmake, '--build', tree, '--target', 'install', '--parallel', '2'])
+            # Every component by its name: there, or why not.
+            text = run(name + '-found', [cmake, '-S', HERE / 'found', '-B', out / 'found' / name, *flags(prefix, *under),
+                                         '-DCOMPONENTS=' + ';'.join([*ALL, 'nonsense'])])
+            answers = {each: (found == 'TRUE', why) for each, found, why in re.findall(r'answer\|(\w+)\|(\w+)\|(.*)', text)}
+            found = [each for each in ALL if answers[each][0]]
+            # One reason for what was asked, and of nothing else.
+            unsaid = [each for each, (good, why) in answers.items() if not good and not re.fullmatch(each + r': [^:]+', why.strip())]
+            if found != has or unsaid or 'no such component' not in answers['nonsense'][1]:
+                raise RuntimeError(f'{name}: found {found}, not {has}; said nothing of {unsaid}')
+            if f'default|{";".join(default)}' not in text.replace('\r', ''):
+                raise RuntimeError(f'{name}: asked for none, not {default} is found:\n{text[-400:]}')
+            report['packages'][name] = {'has': found, 'says': {each: why.strip() for each, (good, why) in answers.items() if not good}}
+        # There, but not what it stands on: which part of what is missing is said.
+        text = run('alone-found', [cmake, '-S', HERE / 'found', '-B', out / 'found/alone', *flags(out / 'packages/reading', qt),
+                                   '-DCOMPONENTS=reading;core', '-DNAMED_ONLY=ON'])
+        if 'answer|reading|FALSE|   reading: it needs values, and it needs the Telemetry SDK\'s workbench' not in text or 'answer|core|TRUE|' not in text:
+            raise RuntimeError('Without the SDK it does not say so:\n' + text)
+        for name, (configuration, modules) in PROGRAMS.items():
+            under = (sdk, qt) if CONFIGURATIONS[configuration][0] else (qt,)
+            build = out / 'programs' / name
+            run(f'program-{name}-configure', [cmake, '-S', HERE, '-B', build, *flags(out / 'packages' / configuration, *under), '-DPROGRAM=' + name])
+            run(f'program-{name}-build', [cmake, '--build', build])
+            linked = set(re.findall(r'[/\\](?:lib)?Qt6(\w+?)(?:\.dll|\.so|\.a|\.lib|\.framework)', (build / 'build.ninja').read_text(encoding='utf8')))
+            linked.discard('EntryPoint')
+            if linked != modules:
+                raise RuntimeError(f'{name} links Qt\'s {sorted(linked)}, not {sorted(modules)}')
+            text = run(f'program-{name}-run', [build / ('program' + SUFFIX)])
+            if f'{name} works' not in text:
+                raise RuntimeError(f'{name} said:\n{text[-4000:]}')
+            report['programs'][name] = sorted(linked)
+        report['passed'] = True
+    except BaseException as error:
+        report['error'] = str(error)
+        raise
+    finally:
+        (out / 'summary.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf8')
+    print(f"Packages: {report['layers']} files in their layers, {len(CONFIGURATIONS)} configurations, {len(PROGRAMS)} programs")
+
+
+if __name__ == '__main__':
+    main()

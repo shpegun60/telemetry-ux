@@ -11,8 +11,8 @@
 #define TELEMETRY_UX_PATH_VALUE_HPP
 #pragma once
 #include "ValueLimitsWords.hpp"
-#include "WatchFrame.hpp"
-#include "WatchKey.hpp"
+#include <Telemetry/UX/WatchFrame.hpp>
+#include <Telemetry/UX/WatchKey.hpp>
 #include "WatchLeaves.hpp"
 #include "WatchlistModel.hpp"
 #include <QtCore/QHash>

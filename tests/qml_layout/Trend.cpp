@@ -1,5 +1,5 @@
-﻿#include "../../lib/qml/Telemetry/UX/TrendHistory.hpp"
-#include "../../lib/qml/Telemetry/UX/WatchlistModel.hpp"
+﻿#include <Telemetry/UX/TrendHistory.hpp>
+#include <Telemetry/UX/WatchlistModel.hpp>
 #include <QtCore/QAbstractListModel>
 #include <QtCore/QDebug>
 #include <QtCore/QThread>

@@ -1,0 +1,24 @@
+# The layers and the package
+
+[`run.py`](run.py) holds [the library's layers](../../doc/Layers.md) and every
+configuration of its package. No board and no window.
+
+```sh
+python3 -B tests/packages/run.py --build-dir /tmp/packages \
+  --sdk-prefix /path/to/sdk --qt-prefix /path/to/qt
+```
+
+The SDK prefix needs `qt_connection` and `qt_device_server`. `--ux-build` names a build
+tree of the library to go through the configurations in, so what it has compiled is not
+compiled again.
+
+- No file of `core`, `values`, `reading` or `recording` includes a layer above its own or
+  a module of Qt it is not given.
+- Six packages from the options alone - nothing chosen, recordings, the view (these three
+  with no SDK in reach), reading with recordings, the panels, everything - are configured,
+  built and installed, each component asked for by its name: the ones it has are found,
+  the others say one reason, for what was asked. Asked for none, the view is there, or all
+  there is. A package whose SDK is missing says that.
+- A program over one component links that and nothing else of Qt: paths with Qt Core; a
+  recording with Qt Core and SQL; a device read, watched, written and read again after a
+  disconnect, with Qt Core and Network.

@@ -1,9 +1,9 @@
 // One explicit ordered request; Qt owns presentation, the Session owns execution. MIT.
 #include "DynamicBatch.hpp"
-#include "ScalarEditor.hpp"
-#include "ValueLimitsWords.hpp"
-#include "SchemaText.hpp"
-#include "StatusWords.hpp"
+#include <Telemetry/UX/ScalarEditor.hpp>
+#include <Telemetry/UX/ValueLimitsWords.hpp>
+#include <Telemetry/UX/SchemaText.hpp>
+#include <Telemetry/UX/StatusWords.hpp>
 #include "Wording.hpp"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>

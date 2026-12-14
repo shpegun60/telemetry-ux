@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "ValueReader.hpp"
-#include "StatusWords.hpp"
+#include <Telemetry/UX/StatusWords.hpp>
 #include <wire/ReadManyWire.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QTimer>

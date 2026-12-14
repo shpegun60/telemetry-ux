@@ -1,6 +1,6 @@
 // Finding a device's endpoints by a typed name or path (BA-1). MIT.
 #include "EndpointPaths.hpp"
-#include "PathGrammar.hpp"
+#include <Telemetry/UX/PathGrammar.hpp>
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QRegularExpression>

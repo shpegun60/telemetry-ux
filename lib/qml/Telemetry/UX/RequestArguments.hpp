@@ -1,6 +1,6 @@
 // A Command's or Service's input: its arguments and its signature. MIT.
 #pragma once
-#include "WatchFrame.hpp"
+#include <Telemetry/UX/WatchFrame.hpp>
 #include <telemetry/runtime/RuntimeSchema.hpp>
 #include <QtCore/QString>
 #include <QtCore/QStringList>

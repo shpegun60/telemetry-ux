@@ -3,7 +3,7 @@
 // (VL-3f), an enum's names for its lane (LP-1d). One place for the Plot and for a
 // plot declared in QML. Not installed. MIT.
 #pragma once
-#include "PathValue.hpp"
+#include <Telemetry/UX/PathValue.hpp>
 #include "WatchTraces.hpp"
 
 namespace telemetry::ux {

@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: MIT
  */
 #include "PathValue.hpp"
-#include "DynamicModels.hpp"
-#include "PathGrammar.hpp"
+#include "WorkbenchTypes.hpp"
+#include <Telemetry/UX/PathGrammar.hpp>
 #include "SchemaText.hpp"
 #include "WatchFormat.hpp"
 #include <QtCore/QCoreApplication>

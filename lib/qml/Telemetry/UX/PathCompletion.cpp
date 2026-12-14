@@ -6,7 +6,7 @@
  */
 #include "PathCompletion.hpp"
 
-#include "PathGrammar.hpp"
+#include <Telemetry/UX/PathGrammar.hpp>
 #include "TreeFilter.hpp"
 
 #include <QtCore/QCoreApplication>

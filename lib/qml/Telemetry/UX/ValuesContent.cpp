@@ -6,9 +6,9 @@
  */
 #include "ValuesContent.hpp"
 #include "DynamicModels.hpp"
-#include "PathGrammar.hpp"
-#include "SchemaText.hpp"
-#include "ValueLimitsWords.hpp"
+#include <Telemetry/UX/PathGrammar.hpp>
+#include <Telemetry/UX/SchemaText.hpp>
+#include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <integration/telemetry/v3/ValuesReader.hpp>
 #include <telemetry/runtime/DynamicValueView.hpp>
 #include <telemetry/runtime/RuntimeSchema.hpp>
