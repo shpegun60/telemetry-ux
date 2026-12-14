@@ -1,0 +1,16 @@
+# The recording store and its reader over the installed package, no window and no
+# device. MIT.
+cmake_minimum_required(VERSION 3.21)
+project(telemetry_recording_check LANGUAGES CXX)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Sql)
+find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS recording)
+qt_standard_project_setup(REQUIRES 6.12)
+foreach(_name IN ITEMS store history)
+    string(SUBSTRING ${_name} 0 1 _first)
+    string(TOUPPER ${_first} _first)
+    string(SUBSTRING ${_name} 1 -1 _rest)
+    qt_add_executable(recording_${_name} ${_first}${_rest}Check.cpp)
+    target_compile_features(recording_${_name} PRIVATE cxx_std_20)
+    target_compile_options(recording_${_name} PRIVATE -Wall -Wextra)
+    target_link_libraries(recording_${_name} PRIVATE TelemetryUX::recording)
+endforeach()

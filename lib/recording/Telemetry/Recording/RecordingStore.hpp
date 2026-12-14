@@ -1,0 +1,148 @@
+// Exact recordings of a device's values with bounded asynchronous storage. MIT.
+#ifndef TELEMETRY_RECORDING_STORE_HPP
+#define TELEMETRY_RECORDING_STORE_HPP
+#pragma once
+
+#include "LocalPath.hpp"
+#include <QtCore/QByteArray>
+#include <QtCore/QObject>
+#include <QtCore/QString>
+#include <QtCore/QVector>
+#include <array>
+#include <memory>
+
+class QSqlDatabase;
+class QThread;
+
+namespace telemetry::recording {
+// The recording format written and read here: version 6, whose
+// series are named by their full path (RecordedField::path). Versions 1 to 5
+// named them "group.name" with the leaf group only; such a file is neither
+// read nor converted, and recordingOldPathsWords() says so.
+inline constexpr int recordingVersion = 6;
+QString recordingOldPathsWords();
+// A recording may lie deeper than Windows' MAX_PATH (260): SQLite opens it by
+// its extended-length name (LocalPath.hpp), through the long-path VFS.
+void nameRecordingDatabase(QSqlDatabase& db, const QString& path, const QString& options);
+
+// These values are the recording format, NOT casts of SDK enum ordinals.
+enum class RecordedScalar : quint8 { Boolean = 1, U8, S8, U16, S16, U32, S32, U64, S64, F32, F64 };
+enum class FrameDisposition : quint8 { Applied = 1, Failed, Drained };
+// Batch: one Field of a Batch of FieldReads (WL-6), its frame holding that
+// Field's values only, as a FieldRead's does.
+enum class RecordedOperation : quint8 { FieldRead = 1, ReadMany, Batch };
+struct RecordedEnumLabel {
+    QByteArray raw; // exact declared-width little-endian code; no signed/JS conversion
+    QString name;
+};
+// One recorded series: a whole Field (id is its endpoint id) or one value
+// inside a struct or array Field (id is the Watchlist's key, endpoint |
+// (1 + leaf ordinal) << 32). path names it in the one path grammar, as the
+// Watchlist and the live Plot do: "device/Config", "device/Config.Gain",
+// "demo/adc/channel1/Samples[3]" - every group, the endpoint, then the
+// member, a name's own "/ . [ ] \" escaped.
+struct RecordedField {
+    quint64 id = 0;
+    QString path;
+    RecordedScalar scalar = RecordedScalar::U8;
+    bool enumeration = false;
+    QVector<RecordedEnumLabel> labels{}; // frozen at admission, at most 256
+    bool labelsComplete = false; // false for a bounded dictionary
+    quint32 endpoint = 0; // a whole Field's may stay 0: it is its id
+    // What the device declared for the value when it was recorded (CL-3): its
+    // unit ("V"), and its range as two little-endian values of its scalar's
+    // width; empty for none. An enum or a bool has neither.
+    QString unit{};
+    QByteArray low{}, high{};
+};
+struct RecordedSession {
+    qint64 key = 0;
+    QString nativeSession, admission;
+    // Why it begins: "admission" (a device admitted), "watchlist" (the
+    // Watchlist changed while recording); saved as the session's event.
+    QString reason = QStringLiteral("admission");
+    QByteArray fingerprint;
+    qint64 utcMs = 0, monotonicNs = 0;
+    QVector<RecordedField> fields;
+};
+struct RecordedRow {
+    quint64 field = 0; // the series: RecordedField::id
+    qint32 status = 0;
+    qint32 valueStatus = 0; // native value validation, separate from per-item status
+    quint8 width = 0; // 0 means no value. Otherwise exactly the declared scalar width.
+    std::array<quint8, 8> raw{}; // canonical little-endian wire bytes, never a double
+};
+struct RecordedFrame {
+    qint64 sequence = 0, session = 0, cycle = 0, portion = 0;
+    qint64 startedNs = 0, completedNs = 0, utcMs = 0;
+    qint32 status = 0, dispatch = 0, endpointStatus = 0, codec = 0, valueStatus = 0;
+    RecordedOperation operation = RecordedOperation::ReadMany;
+    FrameDisposition disposition = FrameDisposition::Applied;
+    quint8 count = 0;
+    std::array<RecordedRow, 32> rows{};
+};
+struct RecordingContext {
+    QString folder; // an existing folder by its canonical path, with no link in it
+    QString file; // inside it, "2026/pump.sqlite" (databaseName, LocalPath.hpp); folders are made
+    QString runId, sourceId, sourceConfidence;
+    qint64 startedUtcMs = 0, monotonicOriginNs = 0;
+    RecordedSession initialSession;
+};
+struct RecordingLimits {
+    qsizetype queuedItems = 128;
+    qint64 queuedBytes = 4 * 1024 * 1024;
+};
+
+// Owner-thread API. The worker alone creates/uses/removes its SQL connection.
+// One bounded ordinary queue, one reserved terminal-frame slot and an independent
+// terminal-event/stop flag. No event per frame and no borrowed device/GUI objects.
+class RecordingStore final : public QObject {
+    Q_OBJECT
+public:
+    enum class State { Idle, Starting, Recording, Draining, Finished, Failed };
+    enum class Submission { Refused, Queued, RetainedAtCapacity };
+    Q_ENUM(State)
+    Q_ENUM(Submission)
+    struct Progress {
+        State state = State::Idle;
+        qint64 accepted = 0, committed = 0;
+        qint64 lastAccepted = 0, lastCommitted = 0;
+        qint64 failedFrom = 0, failedThrough = 0;
+        qsizetype queuedItems = 0;
+        qint64 queuedBytes = 0;
+        QString error, sqlErrorCode, databasePath;
+    };
+    explicit RecordingStore(QObject* parent = nullptr);
+    ~RecordingStore() override;
+    bool start(RecordingContext context, RecordingLimits limits = {});
+    // Call before starting work in the new admission. False means it was NOT queued.
+    bool beginSession(RecordedSession session);
+    // Every well-formed frame submitted while Recording is retained, including ONE
+    // frame at capacity. RetainedAtCapacity stops further admission and drains with
+    // a visible backpressure error. The caller must stop the next poll immediately.
+    // A Refused result never means accepted/durable; do not hide it from the user.
+    Submission submit(RecordedFrame frame);
+    // Call only AFTER accepted device work has drained and its terminal frame was
+    // submitted. This reserves the end/gap event independently of a full queue.
+    bool stop(QString reason = QStringLiteral("stopped"));
+    Progress progress() const;
+    // True only for Recording with ordinary room for another maximum-size frame.
+    bool hasCapacity() const;
+    // Back to Idle, forgetting a finished or failed run's progress and path:
+    // after its file was removed. False, and nothing changes, while a run is
+    // still starting, recording or draining.
+    bool reset();
+Q_SIGNALS:
+    void changed();
+    void ready(); // database/schema/initial session committed, not merely thread started
+    void finished(); // all accepted frames committed or explicitly reported failed
+private:
+    struct Shared;
+    void worker(const std::shared_ptr<Shared>& state, RecordingContext context);
+    void notify(const std::shared_ptr<Shared>& state);
+    void deliver(const std::shared_ptr<Shared>& state);
+    std::shared_ptr<Shared> state_;
+    QThread* thread_ = nullptr;
+};
+} // namespace telemetry::recording
+#endif

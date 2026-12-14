@@ -1,0 +1,222 @@
+// A bounded exact reader of recordings. MIT.
+#ifndef TELEMETRY_RECORDING_HISTORY_HPP
+#define TELEMETRY_RECORDING_HISTORY_HPP
+#pragma once
+#include "RecordingStore.hpp"
+#include <QtCore/QHash>
+#include <QtCore/QObject>
+#include <QtCore/QMetaType>
+#include <QtCore/QPointer>
+#include <QtCore/QVector>
+#include <functional>
+#include <memory>
+#include <optional>
+
+namespace telemetry::recording {
+struct HistoryKey {
+    qint64 monotonicNs = 0, sequence = 0;
+    int ordinal = 0;
+    bool valid = false;
+};
+struct HistoryRequest {
+    enum class Mode { RawRange, Nearest, PlotRange, LatestPlot, Catalog, AtOrBefore };
+    // How a range comes back: Points, every observation with its exact bytes
+    // and statuses; or Columns, three flat arrays (HistoryColumns). Columns
+    // apply to RawRange, PlotRange and LatestPlot; a cursor query (Nearest,
+    // AtOrBefore) always answers with its one exact point.
+    enum class Shape { Points, Columns };
+    // How much of a PlotRange comes back: Envelope, a number's first, lowest,
+    // highest and last reading per bucket and every reading of a state;
+    // Every, every reading of either, with the gap events (the Trend's exact
+    // view of a short range); Changes, a state's readings that differ from the
+    // one before them, with the gap events (a long run's lane).
+    enum class Detail { Envelope, Every, Changes };
+    QString folder, file, runId; // folder and file as RecordingContext has them
+    qint64 session = 0;
+    qint64 field = 0; // the series: a Field's id, or a value's key above 2^32
+    Mode mode = Mode::PlotRange;
+    Shape shape = Shape::Points;
+    Detail detail = Detail::Envelope;
+    qint64 fromNs = 0, throughNs = 0, cursorNs = 0, latestWindowNs = 10000000000LL;
+    HistoryKey after;
+    quint64 generation = 0; // the host's own, returned unchanged
+    int maximumPoints = 4096, buckets = 512, maximumSeries = 1024;
+    qint64 maximumScannedRows = 1000000;
+};
+struct HistorySeries {
+    // path names the series as the Watchlist and the live Plot do:
+    // "device/Config.Gain" (RecordedField::path).
+    QString runId, sourceId, sourceConfidence, nativeSession, admission, path;
+    QByteArray fingerprint;
+    qint64 session = 0, runMonotonicOriginNs = 0, firstSampleNs = 0, lastSampleNs = 0;
+    // The run's start on this PC's clock (UTC ms at runMonotonicOriginNs: the
+    // anchor of every time of day), its state ("open" while written, "closed",
+    // or how it ended otherwise), and its session's start likewise.
+    qint64 runUtcMs = 0, sessionUtcMs = 0, sessionMonotonicNs = 0;
+    QString runState;
+    bool hasSamples = false;
+    qint64 field = 0;
+    quint32 endpoint = 0;
+    RecordedScalar scalar = RecordedScalar::U8;
+    bool enumeration = false;
+    QVector<RecordedEnumLabel> labels{};
+    bool labelsComplete = false;
+    int width = 0;
+    // What the device declared for the value when it was recorded
+    // (RecordedField): the Catalog's series carry it. All empty in a
+    // recording from before it was kept, and where nothing was declared.
+    QString unit{};
+    QByteArray low{}, high{};
+};
+struct HistoryPoint {
+    enum class Gap { None, Status, Drained, NonPlottable, Event };
+    HistoryKey key;
+    qint64 utcMs = 0, startedNs = 0;
+    qint32 itemStatus = 0, itemValueStatus = 0, status = 0, dispatch = 0, endpointStatus = 0, codec = 0, valueStatus = 0;
+    RecordedOperation operation = RecordedOperation::ReadMany;
+    FrameDisposition disposition = FrameDisposition::Applied;
+    QByteArray raw; // exact little-endian bytes; never reconstructed from plot
+    std::optional<double> plot;
+    Gap gap = Gap::None;
+    bool breakBefore = true;
+    // Actual neighbouring observation outside a categorical plot viewport.
+    // It anchors held geometry; it is never a generated sample/timestamp.
+    bool boundary = false;
+};
+// A range as three arrays of one row per returned observation, in (time,
+// sequence, ordinal) order: the same rows, in the same order, as the points
+// the same query returns in the Points shape. A value is the plotted double,
+// NaN exactly when the observation is a gap or not plottable. The exact bytes
+// and statuses stay with a cursor query.
+struct HistoryColumns {
+    enum Flag : quint8 { BreakBefore = 1, Boundary = 2 };
+    QVector<qint64> monotonicNs;
+    QVector<double> values;
+    QVector<quint8> flags; // Flag bits, and the HistoryPoint::Gap in bits 2-4
+    qsizetype size() const { return monotonicNs.size(); }
+    bool isEmpty() const { return monotonicNs.isEmpty(); }
+    void clear() { monotonicNs.clear(); values.clear(); flags.clear(); }
+    static HistoryPoint::Gap gap(quint8 flags) { return HistoryPoint::Gap((flags >> 2) & 7); }
+};
+struct HistoryResult {
+    quint64 token = 0, generation = 0;
+    quint32 lane = 0; // the consumer's lane it was asked on
+    HistorySeries series;
+    QVector<HistoryPoint> points;
+    HistoryColumns columns; // Shape::Columns ranges only; points is then empty
+    QVector<HistorySeries> seriesList; // Catalog only, bounded by maximumSeries (<=4096)
+    HistoryKey next;
+    qint64 fromNs = 0, throughNs = 0, scannedRows = 0;
+    // superseded: a newer request on the same consumer and lane replaced this
+    // one before it started; it is also cancelled.
+    bool truncated = false, cancelled = false, superseded = false;
+    // The file is a recording of the older form, whose series were named
+    // "group.name" (recordingOldPathsWords()): error says so, and nothing
+    // in it is read.
+    bool oldPaths = false;
+    QString error, sqlErrorCode;
+};
+
+// The one reader of a program's recordings: one worker thread, started at the
+// first query and kept, and one read-only SQLite connection per database,
+// opened once, its schema checked once and again only when the file's schema
+// or version changes. A connection unused for idleCloseMs is closed, so a
+// recording nobody looks at is not held open.
+//
+// Owner-thread API. Queries run one at a time in the order submitted. A
+// consumer is a QObject on the owner thread with lanes of its own (a curve
+// each, say); a newer query on the same consumer and lane takes the place of
+// one that has not started, which finishes superseded. A result is delivered
+// to its consumer's callback through that consumer's event queue, never after
+// the consumer or the reader is gone.
+class HistoryReader final : public QObject {
+    Q_OBJECT
+public:
+    using Delivery = std::function<void(HistoryResult)>;
+    struct Statistics {
+        quint64 threads = 0;      // worker threads started (one per reader)
+        quint64 connections = 0;  // SQLite connections opened
+        quint64 closed = 0;       // ... and closed again
+        quint64 schemaChecks = 0; // full schema validations
+        quint64 queries = 0;      // queries executed by the worker
+        quint64 superseded = 0;   // queued queries replaced by a newer one
+        int open = 0;             // connections open now
+    };
+    explicit HistoryReader(QObject* parent = nullptr);
+    // Cancels every query, joins the worker and closes every connection.
+    ~HistoryReader() override;
+    // The token of the queued query, or 0 when it was refused (error()).
+    quint64 submit(QObject* consumer, HistoryRequest request, Delivery done, quint32 lane = 0);
+    // A consumer's queued queries finish cancelled at once, its running one at
+    // its next row. A lane of -1 means all of the consumer's lanes.
+    void cancel(QObject* consumer, qint64 lane = -1);
+    // Closes every connection under folder, then calls done on the owner
+    // thread. From now until done has returned, no query under that root runs:
+    // queued and running ones are cancelled and new ones finish with an error.
+    // Before a recording's file is removed (Windows refuses an open file).
+    void release(const QString& folder, std::function<void()> done);
+    QString error() const { return error_; } // the last synchronous refusal
+    Statistics statistics() const;
+    void setIdleCloseMs(int milliseconds);
+    static constexpr int defaultIdleCloseMs = 5000;
+private:
+    struct Shared;
+    struct Job;
+    // Owner-thread bookkeeping for a query until its result reaches its consumer.
+    struct Pending {
+        QPointer<QObject> consumer;
+        const QObject* key = nullptr;
+        quint32 lane = 0;
+        std::shared_ptr<Job> job;
+        Delivery done;
+    };
+    struct Release {
+        QString root;
+        std::function<void()> done;
+    };
+    static void run(const std::shared_ptr<Shared>& shared, HistoryReader* owner);
+    void deliver(quint64 token, HistoryResult result);
+    void dropped(const std::shared_ptr<Job>& job, bool superseded);
+    void released(quint64 ticket);
+    void purge();
+    std::shared_ptr<Shared> shared_;
+    QThread* thread_ = nullptr;
+    QHash<quint64, Pending> pending_;
+    QHash<quint64, Release> releases_;
+    quint64 nextToken_ = 0, nextRelease_ = 0;
+    QString error_;
+};
+
+// One query at a time over a HistoryReader, its own or a shared one: the
+// interface HistoryView reads through.
+// Owner-thread API. One outstanding query. No pending query queue: query() returns 0 while busy.
+// Results have bounded owned data; the host rejects obsolete generation/token
+// values before changing a view.
+class RecordingHistory final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+public:
+    // With its own reader, which it closes when it goes.
+    explicit RecordingHistory(QObject* parent = nullptr);
+    // Through a reader shared with other consumers; it must outlive this.
+    explicit RecordingHistory(HistoryReader* reader, QObject* parent = nullptr);
+    ~RecordingHistory() override;
+    bool busy() const { return busy_; }
+    quint64 query(HistoryRequest request);
+    void cancel();
+    QString error() const { return error_; } // synchronous admission refusal
+    HistoryReader& reader() const { return *reader_; }
+Q_SIGNALS:
+    void changed();
+    void finished(telemetry::recording::HistoryResult result);
+private:
+    void complete(HistoryResult result);
+    std::unique_ptr<HistoryReader> owned_;
+    HistoryReader* reader_ = nullptr;
+    quint64 token_ = 0;
+    bool busy_ = false;
+    QString error_;
+};
+} // namespace telemetry::recording
+Q_DECLARE_METATYPE(telemetry::recording::HistoryResult)
+#endif
