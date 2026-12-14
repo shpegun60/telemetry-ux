@@ -1,3 +1,9 @@
+/*
+ * @file TelemetryHistory.cpp
+ * @brief A recording's file, and each plot's look into it.
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ */
 #include "TelemetryHistory.hpp"
 #include <Telemetry/Telling.hpp>
 #include <QtCore/QDir>
@@ -7,18 +13,8 @@
 
 namespace telemetry::ux {
 
-TelemetryHistory::TelemetryHistory(QObject* parent) : RecordedTraces(nullptr, parent)
-{
-	again_.setSingleShot(true);
-	again_.setInterval(500);
-	connect(&again_, &QTimer::timeout, this, &TelemetryHistory::later);
-}
-
-bool TelemetryHistory::has(const QString& run) const
-{
-	const auto all = runs();
-	return std::any_of(all.cbegin(), all.cend(), [&run](const QVariant& each) { return each.toMap().value(QStringLiteral("runId")) == run; });
-}
+TelemetryHistory::TelemetryHistory(QObject* parent) : QObject(parent), reader_(std::make_shared<HistoryReader>())
+{}
 
 QString TelemetryHistory::file() const
 {
@@ -30,8 +26,8 @@ void TelemetryHistory::setFile(const QString& file)
 	if (file_ == file)
 		return;
 	file_ = file;
-	later();
-	Q_EMIT fileChanged();
+	if (!recorder_)
+		Q_EMIT fileChanged();
 }
 
 TelemetryRecorder* TelemetryHistory::recorder() const
@@ -47,30 +43,125 @@ void TelemetryHistory::setRecorder(TelemetryRecorder* recorder)
 		disconnect(recorder_, nullptr, this, nullptr);
 	recorder_ = recorder;
 	if (recorder) {
-		connect(recorder, &TelemetryRecorder::fileChanged, this, &TelemetryHistory::later);
 		connect(recorder, &TelemetryRecorder::fileChanged, this, &TelemetryHistory::fileChanged);
-		connect(recorder, &TelemetryRecorder::recordingChanged, this, &TelemetryHistory::later);
-		connect(recorder, &TelemetryRecorder::runIdChanged, this, &TelemetryHistory::later);
-		connect(recorder, &QObject::destroyed, this, &TelemetryHistory::later);
+		// Gone, its own file again; after it, not from inside its destructor.
+		connect(
+		    recorder, &QObject::destroyed, this,
+		    [this] {
+			    if (recorder_)
+				    return;
+			    const Telling tell(*this);
+			    tell(&TelemetryHistory::recorderChanged);
+			    tell(&TelemetryHistory::fileChanged);
+		    },
+		    Qt::QueuedConnection);
 	}
-	later();
 	const Telling tell(*this);
 	tell(&TelemetryHistory::recorderChanged);
 	tell(&TelemetryHistory::fileChanged);
 }
 
-void TelemetryHistory::classBegin()
+QString TelemetryHistory::filePath() const
+{
+	QString folder, name, problem;
+	return TelemetryRecorder::place(file(), folder, name, problem) ? QDir(folder).filePath(name) : QString{};
+}
+
+QString TelemetryHistory::writing() const
+{
+	return recorder_ && recorder_->recording() ? recorder_->runId() : QString{};
+}
+
+TelemetryHistoryTraces::TelemetryHistoryTraces(QObject* parent) : RecordedTraces(nullptr, parent)
+{
+	again_.setSingleShot(true);
+	again_.setInterval(500);
+	connect(&again_, &QTimer::timeout, this, &TelemetryHistoryTraces::later);
+}
+
+bool TelemetryHistoryTraces::has(const QString& run) const
+{
+	const auto all = runs();
+	return std::any_of(all.cbegin(), all.cend(), [&run](const QVariant& each) { return each.toMap().value(QStringLiteral("runId")) == run; });
+}
+
+TelemetryHistory* TelemetryHistoryTraces::history() const
+{
+	return history_;
+}
+
+void TelemetryHistoryTraces::setHistory(TelemetryHistory* history)
+{
+	if (history_ == history)
+		return;
+	if (history_) {
+		disconnect(history_, nullptr, this, nullptr);
+		if (history_->recorder())
+			disconnect(history_->recorder(), nullptr, this, nullptr);
+	}
+	history_ = history;
+	if (history) {
+		share(history->reader_);
+		const auto recorder = [this] {
+			if (auto* now = history_ ? history_->recorder() : nullptr) {
+				connect(now, &TelemetryRecorder::recordingChanged, this, &TelemetryHistoryTraces::later, Qt::UniqueConnection);
+				connect(now, &TelemetryRecorder::runIdChanged, this, &TelemetryHistoryTraces::later, Qt::UniqueConnection);
+			}
+			later();
+		};
+		connect(history, &TelemetryHistory::recorderChanged, this, recorder);
+		connect(history, &TelemetryHistory::fileChanged, this, &TelemetryHistoryTraces::later);
+		connect(
+		    history, &QObject::destroyed, this,
+		    [this] {
+			    if (history_)
+				    return;
+			    later();
+			    Q_EMIT historyChanged();
+		    },
+		    Qt::QueuedConnection);
+		recorder();
+	}
+	later();
+	Q_EMIT historyChanged();
+}
+
+QStringList TelemetryHistoryTraces::paths() const
+{
+	return paths_;
+}
+
+// Those declared are drawn, of the run shown now too, and no others.
+void TelemetryHistoryTraces::setPaths(const QStringList& paths)
+{
+	if (paths_ == paths)
+		return;
+	paths_ = paths;
+	setPreferredPaths(paths);
+	auto& traces = watchTraces();
+	const auto plotted = traces.plotted();
+	for (const auto& path : plotted)
+		if (!paths.contains(path))
+			remove(path);
+	if (hasDatabase() && !runs().isEmpty())
+		for (const auto& path : paths)
+			if (!traces.isPlotted(path))
+				(void)add(path);
+	Q_EMIT pathsChanged();
+}
+
+void TelemetryHistoryTraces::classBegin()
 {
 	complete_ = false;
 }
 
-void TelemetryHistory::componentComplete()
+void TelemetryHistoryTraces::componentComplete()
 {
 	complete_ = true;
 	later();
 }
 
-void TelemetryHistory::later()
+void TelemetryHistoryTraces::later()
 {
 	if (std::exchange(queued_, true))
 		return;
@@ -83,20 +174,23 @@ void TelemetryHistory::later()
 	    Qt::QueuedConnection);
 }
 
-void TelemetryHistory::look()
+void TelemetryHistoryTraces::look()
 {
 	if (!complete_)
 		return;
-	const bool writing = recorder_ && recorder_->recording();
-	const auto run = writing ? recorder_->runId() : QString{};
+	const auto run = history_ ? history_->writing() : QString{};
+	const bool writing = !run.isEmpty();
 	// The run shown is the one written before, or nothing was chosen yet: the
 	// new one is shown. A person who chose another stays there.
 	const bool follows = !hasDatabase() || showsLiveRun();
 	setLiveRunId(run);
 	QString folder, name, problem;
-	if (!TelemetryRecorder::place(file(), folder, name, problem)) {
+	const auto file = history_ ? history_->file() : QString{};
+	if (!TelemetryRecorder::place(file, folder, name, problem)) {
 		closeDatabase();
 		opened_.clear();
+		// No file yet is nothing to complain of.
+		setProblem(file.isEmpty() ? QString{} : problem);
 		return;
 	}
 	const auto path = QDir(folder).filePath(name);

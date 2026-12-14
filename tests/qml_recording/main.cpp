@@ -151,7 +151,10 @@ TelemetryWindow {
 	CHECK(window);
 	auto& session = *window->property("dev").value<ux::TelemetrySession*>();
 	auto& recorder = *window->property("recorder").value<ux::TelemetryRecorder*>();
-	auto& past = *window->property("past").value<ux::TelemetryHistory*>();
+	// The plot's own look into the history.
+	auto* plot = window->findChild<QObject*>(QStringLiteral("plot"));
+	CHECK(plot && plot->findChild<ux::TelemetryHistoryTraces*>());
+	auto& past = *plot->findChild<ux::TelemetryHistoryTraces*>();
 	auto& traces = past.watchTraces();
 	const auto first = QDir(QFileInfo(folder).canonicalFilePath()).filePath(QStringLiteral("first.sqlite"));
 	state = [&] {
@@ -309,7 +312,7 @@ void alone()
 	auto recorder = std::make_unique<ux::TelemetryRecorder>();
 	recorder->setSession(&session);
 	recorder->setFile(QStringLiteral("2026/alone.sqlite"));
-	recorder->setPaths({QLatin1String(voltagePath)});
+	recorder->setPaths({QLatin1String(voltagePath), QLatin1String(counterPath)});
 	recorder->setInterval(50);
 	recorder->setActive(true);
 	CHECK(session.open() && await([&] { return recorder->recording() && recorder->saved() > 3; }));
@@ -323,19 +326,77 @@ void alone()
 	CHECK(session.open() && await([&] { return recorder->recording() && recorder->runId() != run && recorder->saved() > 3; }));
 	recorder.reset();
 	const auto all = seriesOf(path);
-	CHECK(all.size() == 2 && all[0].sourceId != all[1].sourceId);
+	CHECK(all.size() == 4 && all.first().sourceId != all.last().sourceId);
 	for (const auto& each : all)
 		CHECK(each.runState != QStringLiteral("open") && each.hasSamples);
 	// Its history by the name alone, the runs to choose from.
-	ux::TelemetryHistory history;
-	history.setPreferredPaths({QLatin1String(voltagePath)});
-	history.setFile(QStringLiteral("2026/alone.sqlite"));
+	ux::TelemetryHistory file;
+	ux::TelemetryHistoryTraces history;
+	history.setHistory(&file);
+	history.setPaths({QLatin1String(voltagePath)});
+	file.setFile(QStringLiteral("2026/alone.sqlite"));
+	CHECK(QFileInfo(file.filePath()) == QFileInfo(path));
 	CHECK(await([&] { return history.runs().size() == 2 && history.watchTraces().count(QLatin1String(voltagePath)) > 3; }));
 	CHECK(!history.writing() && history.runIndex() == 0 && history.selectRun(1) && history.runIndex() == 1);
 	CHECK(await([&] { return !history.loading(); }) && history.watchTraces().count(QLatin1String(voltagePath)) > 3);
 	CHECK(history.selectAllRuns() && history.allRuns());
-	history.setFile(QStringLiteral("2026/none.sqlite"));
+
+	// Two plots of it, each with its own run and values, over one page.
+	QQmlApplicationEngine engine;
+	engine.loadData(R"(
+import QtQuick
+import Telemetry
+import Telemetry.Recording
+TelemetryWindow {
+    id: window
+    width: 900; height: 600; visible: true
+    property list<string> second: ["measure/Counter"]
+    property TelemetryHistory past: TelemetryHistory { id: past; file: "2026/alone.sqlite" }
+    Column {
+        anchors.fill: parent
+        TelemetryHistoryPlot { objectName: "one"; width: parent.width; height: parent.height / 2; history: past; paths: ["measure/Voltage"] }
+        TelemetryHistoryPlot { objectName: "two"; width: parent.width; height: parent.height / 2; history: past; paths: window.second }
+    }
+}
+)", QUrl(QStringLiteral("qrc:/two.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = engine.rootObjects().first();
+	const auto look = [&](const char* name) -> ux::TelemetryHistoryTraces& {
+		auto* plot = window->findChild<QObject*>(QLatin1String(name));
+		CHECK(plot && plot->findChild<ux::TelemetryHistoryTraces*>());
+		return *plot->findChild<ux::TelemetryHistoryTraces*>();
+	};
+	auto &one = look("one"), &two = look("two");
+	const QStringList volts{QLatin1String(voltagePath)}, counts{QLatin1String(counterPath)};
+	CHECK(await([&] { return one.watchTraces().count(volts[0]) > 3 && two.watchTraces().count(counts[0]) > 3; }));
+	CHECK(one.watchTraces().plotted() == volts && two.watchTraces().plotted() == counts);
+	CHECK(one.selectRun(1) && one.runIndex() == 1 && two.runIndex() == 0 && two.selectAllRuns() && !one.allRuns());
+	CHECK(await([&] { return !one.loading() && !two.loading(); }) && one.runIndex() == 1 && two.allRuns());
+	// Each opened whole, from its run's start; every run on the time of day.
+	for (auto* each : {&one, &two})
+		CHECK(await([&] { return each->view()->property("showAll").toBool() && each->view()->property("fromStart").toBool() == (each == &one); }));
+	// A zoom is one plot's, until it shows another run.
+	CHECK(QMetaObject::invokeMethod(one.view(), "choosePreset", Q_ARG(int, 10)) && QMetaObject::invokeMethod(two.view(), "choosePreset", Q_ARG(int, 60)));
+	CHECK(one.selectRun(0) && await([&] { return one.view()->property("showAll").toBool(); }) && !two.view()->property("showAll").toBool());
+	CHECK(one.selectRun(1) && two.selectRun(0) && two.selectAllRuns() && await([&] { return two.view()->property("showAll").toBool(); }));
+	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty()) {
+		QTest::qWait(400);
+		qobject_cast<QQuickWindow*>(window)->grabWindow().save(shots + QStringLiteral("/qml-history-two.png"));
+	}
+	// Other values declared: drawn of the run shown now, and only they.
+	window->setProperty("second", QStringList{volts + counts});
+	CHECK(await([&] { return two.watchTraces().plotted().size() == 2 && two.watchTraces().count(volts[0]) > 3; }) && two.allRuns());
+	window->setProperty("second", volts);
+	CHECK(two.watchTraces().plotted() == volts && one.watchTraces().plotted() == volts && one.runIndex() == 1);
+	// One taken away leaves the other.
+	two.setHistory(nullptr);
+	CHECK(await([&] { return !two.hasDatabase(); }) && one.hasDatabase() && one.watchTraces().count(volts[0]) > 3);
+
+	file.setFile(QStringLiteral("2026/none.sqlite"));
 	CHECK(await([&] { return !history.hasDatabase(); }) && history.problem().isEmpty());
+	// A name that is none is said where it would be shown.
+	file.setFile(QStringLiteral("none.txt"));
+	CHECK(await([&] { return history.problem().contains(QStringLiteral("ends in .sqlite")); }) && file.filePath().isEmpty());
 }
 } // namespace
 

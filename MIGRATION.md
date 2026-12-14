@@ -3558,3 +3558,10 @@ TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
   is where it was, `<Telemetry/UX/…>`. A project that adds this one by its directory adds
   the root or `lib`, not `lib/qml`.
 - Any option alone installs a package that is found: recordings without the panels did not.
+- **A history is a file, a look into it is each plot's.** `TelemetryHistory` has `file`,
+  `recorder` and `filePath`; `runs`, `run`, `values`, `selectRun()`, `selectAllRuns()` and
+  `problem` are `TelemetryHistoryPlot`'s, so two plots of one history no longer share a run, a
+  zoom and their curves. `TelemetryHistoryTraces` is a plot's look without the picture.
+  `TelemetryHistoryPlot.paths` changed later is drawn at once.
+- `RecordedTraces` tells its signals from a turn of the event loop of its own; its
+  properties are never behind.
