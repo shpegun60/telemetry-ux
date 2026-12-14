@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 EXAMPLE = ROOT / 'examples/qt_device'
 PAGE = ROOT / 'doc/YourDeviceIn15Minutes.md'
-CHECKS = 30
+CHECKS = 33
 
 
 def quoted():

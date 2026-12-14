@@ -141,9 +141,11 @@ computer's. One program is served at a time.
     }
     TelemetryField { id: temperature; objectName: "temperature"; session: dev; path: "room/Temperature" }
     TelemetryField { id: target; objectName: "target"; session: dev; path: "room/Settings.target" }
+    TelemetryField { id: uptime; objectName: "uptime"; session: dev; path: "system/Uptime" }
+    TelemetryCommand { id: restart; objectName: "restart"; session: dev; path: "system/Restart" }
 ```
 
-One connection, and a value by its path for each widget of yours. (`objectName` is
+One connection, and a value or a command by its path for each widget of yours. (`objectName` is
 for this repository's check; drop it.) A label shows `text`, a control takes
 `wanted`:
 
@@ -160,6 +162,19 @@ for this repository's check; drop it.) A label shows `text`, a control takes
                 enabled: target.writable
                 onMoved: target.write(value)
             }
+```
+
+A button calls the command:
+
+[`Main.qml`](../examples/qt_device/Main.qml):
+
+```qml
+                Button {
+                    objectName: "restartButton"
+                    text: qsTr("Restart")
+                    enabled: restart.available && !restart.busy
+                    onClicked: restart.execute()
+                }
 ```
 
 Nothing is polled by hand: all the fields of a session are read together. The
@@ -214,6 +229,6 @@ In the window, the address:
 
 The same window then shows the board.
 
-Further: [every property of `TelemetrySession` and `TelemetryField`](../examples/qml_session/README.md),
+Further: [every property of `TelemetrySession`, `TelemetryField` and the calls](../examples/qml_session/README.md),
 [the panels](../lib/qml/Telemetry/UX/README.md),
 [other starting points](ProjectStarter.md).

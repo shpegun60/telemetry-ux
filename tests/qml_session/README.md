@@ -39,3 +39,13 @@ once the device is there. And a real slider, pressed five times while
 its writes are on their way, is at each place once and never goes back; a value
 the device holds already is no refusal; one it does not take puts the slider
 back, the second time too.
+
+Commands and Services from a page of QML: before there is a device, where the
+program may not change it, and by paths that name no call, each with its reason
+and nothing sent; a request by its members' names, one without a member or with a
+value past its type refused here, one the device does not take with the device's
+reason; a Command only accepted; an answer with an enum's name and an integer no
+number holds; a second call meanwhile not made; called again from the handler of
+its own end. A device that goes in the middle of a Command leaves it `Unknown`,
+and nothing runs it again when the device is back; a session destroyed with a call
+on its way ends it the same.

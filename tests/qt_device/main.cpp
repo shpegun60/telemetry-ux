@@ -3,6 +3,7 @@
 // the slider, the panels, the device stopped and started again. And the device
 // alone: what it takes and refuses, whoever asks. MIT.
 #include "Device.hpp"
+#include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QProcess>
@@ -124,6 +125,16 @@ void window(const QString& path)
 	QTest::keyClick(shown, Qt::Key_Right);
 	CHECK(await([&] { return target.text() == QStringLiteral("22.5") && !target.writing(); }) && target.writeProblem().isEmpty());
 	CHECK(slider->property("value").toDouble() == 22.5);
+
+	// Its button restarts the device: the uptime begins again.
+	auto& uptime = *shown->findChild<ux::TelemetryField*>(QStringLiteral("uptime"));
+	auto& restart = *shown->findChild<ux::TelemetryCommand*>(QStringLiteral("restart"));
+	auto* button = named(shown->contentItem(), QStringLiteral("restartButton"));
+	CHECK(button && await([&] { return button->isEnabled() && uptime.value().toDouble() > 1.5; }));
+	button->forceActiveFocus(Qt::TabFocusReason);
+	QTest::keyClick(shown, Qt::Key_Space);
+	CHECK(await([&] { return restart.outcome() == ux::TelemetryCall::Done; }) && restart.outcomeText().isEmpty());
+	CHECK(await([&] { return uptime.value().toDouble() < 1.5; }));
 
 	// The ready panels beside it: the Watchlist filled, the tree with the device's groups.
 	CHECK(session.provider()->watchPaths() == QStringList({QStringLiteral("room/Temperature"), QStringLiteral("room/Settings.target"),

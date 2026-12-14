@@ -3440,3 +3440,19 @@ Label { text: voltage.text + " " + voltage.unit }
   targets are as they were.
 - The `TelemetryDark` style has a `Slider`: Basic's, which a program got before,
   marks the part passed darker, lost on a dark window.
+
+## Commands and Services by path, for a button of one's own (DQ-1a, December 2026)
+
+```qml
+TelemetryCommand { id: restart; session: dev; path: "system/Restart" }
+Button { enabled: restart.available && !restart.busy; onClicked: restart.execute() }
+```
+
+- `TelemetryCommand.execute(request)` and `TelemetryService.call(request)` take the
+  request as an object by its members' names, over the SDK's
+  `ConnectionSession::endpoint(path).call()`. `response` is the Service's answer the
+  same way.
+- `outcome` tells a call the device refused from one whose reply was lost
+  (`Unknown`: it may have run). Nothing is repeated by itself, and a second call while
+  one is on its way is not made.
+- `TelemetrySession.allowChanges` is the gate, as for `TelemetryField.write()`.

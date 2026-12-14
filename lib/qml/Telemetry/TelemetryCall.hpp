@@ -1,0 +1,142 @@
+/*
+ * @file TelemetryCall.hpp
+ * @brief A Command or a Service of the device by its path, for a button of one's own.
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ *
+ *   TelemetryCommand { id: restart; session: dev; path: "system/Restart" }
+ *   Button { text: "Restart"; enabled: restart.available && !restart.busy; onClicked: restart.execute() }
+ *
+ *   TelemetryService { id: scale; session: dev; path: "control/Scale" }
+ *   Button { onClicked: scale.call({ value: 2, factor: 3 }) }
+ *   Label { text: scale.response?.result ?? "–" }
+ *
+ * The request is an object by its members' names, every one of them: what does
+ * not fit the device's type is refused before anything is sent, with the reason.
+ * One call at a time; nothing is ever repeated by itself. What is told here is
+ * told from a turn of the event loop of its own, so a handler may call again,
+ * take another path, destroy this or end the session.
+ */
+#ifndef TELEMETRY_UX_TELEMETRY_CALL_HPP
+#define TELEMETRY_UX_TELEMETRY_CALL_HPP
+#pragma once
+#include "TelemetrySession.hpp"
+#include <QtCore/QPointer>
+#include <QtCore/QVariant>
+#include <memory>
+
+namespace telemetry::ux {
+
+class TelemetryCall : public QObject {
+	Q_OBJECT
+	QML_ELEMENT
+	QML_UNCREATABLE("A TelemetryCommand or a TelemetryService is made.")
+	Q_PROPERTY(telemetry::ux::TelemetrySession* session READ session WRITE setSession NOTIFY sessionChanged)
+	Q_PROPERTY(QString path READ path WRITE setPath NOTIFY pathChanged)
+	// The device has it and the session allows changes (allowChanges); if not,
+	// problem says why.
+	Q_PROPERTY(bool available READ available NOTIFY availableChanged)
+	Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+	// A call is on its way. Another one meanwhile is not made, nor kept.
+	Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+	// How the last one ended, and the same in words. Unknown is not a failure:
+	// the reply was lost, and it may have run.
+	Q_PROPERTY(Outcome outcome READ outcome NOTIFY outcomeChanged)
+	Q_PROPERTY(QString outcomeText READ outcomeText NOTIFY outcomeTextChanged)
+public:
+	enum Outcome {
+		None,     // not called yet, or one is on its way
+		Done,     // the device ran it
+		Accepted, // a Command the device took, and has not said is finished
+		Refused,  // not run: refused here, by the device, or never sent
+		Unknown   // the reply was lost: it may have run
+	};
+	Q_ENUM(Outcome)
+
+	~TelemetryCall() override;
+
+	TelemetrySession* session() const;
+	void setSession(TelemetrySession* session);
+	QString path() const;
+	void setPath(const QString& path);
+	bool available() const;
+	QString problem() const;
+	bool busy() const;
+	Outcome outcome() const;
+	QString outcomeText() const;
+
+Q_SIGNALS:
+	void sessionChanged();
+	void pathChanged();
+	void availableChanged();
+	void problemChanged();
+	void busyChanged();
+	void outcomeChanged();
+	void outcomeTextChanged();
+	// Once for every call made, however it ended, after the properties say how.
+	void finished();
+
+protected:
+	enum class Kind { Command, Service };
+	TelemetryCall(Kind kind, QObject* parent);
+
+	// False when nothing was sent: refused, with finished() still to come, or
+	// one is on its way already.
+	bool ask(const QVariant& request);
+	QVariant answer() const;
+
+private:
+	struct State {
+		bool available = false, busy = false;
+		Outcome outcome = None;
+		QString problem, outcomeText;
+		QVariant response;
+	};
+	struct Answer;
+
+	void look();
+	void lookLater();
+	void take(const State& state);
+	void answered(const std::shared_ptr<Answer>& answer);
+	void end(Outcome outcome, const QString& text, const QVariant& response = {});
+	virtual void tellResponse();
+
+	const Kind kind_;
+	QPointer<TelemetrySession> session_;
+	QString path_;
+	State state_;
+	// The call on its way; an answer to another one is nobody's.
+	std::shared_ptr<Answer> asked_;
+	bool looking_ = false;
+};
+
+class TelemetryCommand : public TelemetryCall {
+	Q_OBJECT
+	QML_ELEMENT
+public:
+	explicit TelemetryCommand(QObject* parent = nullptr);
+	Q_INVOKABLE bool execute(const QVariant& request = {});
+};
+
+class TelemetryService : public TelemetryCall {
+	Q_OBJECT
+	QML_ELEMENT
+	// The last answer, until the next one or another path: an object by the
+	// reply's members; undefined before the first and for a Service that
+	// answers nothing. An enum is its name; an integer past what a number
+	// holds exactly is its text.
+	Q_PROPERTY(QVariant response READ response NOTIFY responseChanged)
+public:
+	explicit TelemetryService(QObject* parent = nullptr);
+	QVariant response() const;
+	Q_INVOKABLE bool call(const QVariant& request = {});
+
+Q_SIGNALS:
+	void responseChanged();
+
+private:
+	void tellResponse() override;
+};
+
+} // namespace telemetry::ux
+#endif
