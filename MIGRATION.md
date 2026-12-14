@@ -3485,3 +3485,59 @@ TelemetryPlot { session: dev; paths: ["measure/Voltage", "measure/Current"]; int
   `RecordingContext::projectRoot` and `relativeDatabase` are `folder` and `file`, and
   `file` is any name ending in `.sqlite` inside the folder rather than
   `devices/<source>/recordings/<name>.sqlite`. The file format is the same.
+
+## Recording and history from QML (DQ-1f, December 2026)
+
+```qml
+import Telemetry.Recording
+TelemetryRecorder { session: dev; file: "measurements.sqlite"; paths: ["measure/Voltage"]; active: true }
+```
+
+- `TelemetryUX::qml_recording` (component `qml_recording`, built when both
+  `TELEMETRY_UX_BUILD_QT_CONNECTION` and `TELEMETRY_UX_BUILD_RECORDING` are on):
+  `TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPlot`
+  ([lib/recording/README.md](lib/recording/README.md)).
+- `RecordedTraces` came from the Telemetry Client: `ProjectState` is a folder
+  (`setFolder()`), a host with a layout or words of its own overrides `accepts()` and
+  `words()`. `RecordedValues` describes a device's values for a recording and
+  `recordedFrame()` makes a completed read one; the Client's Watchlist recording uses
+  both.
+
+## The controls a window of one's own takes first (DQ-1g, December 2026)
+
+- `TelemetryDark` has `Switch`, `RadioButton`, `ProgressBar`, `Dial`, `RangeSlider`,
+  `TextArea` and `GroupBox` too. A program got Basic's before, sized for touch and with
+  the part that is on or done darker than the rest, lost on a dark window.
+- They read the colour roles and the type scale as the others do, are worked by the
+  keyboard with the focus ring, and say on, off and disabled by more than a colour.
+  `ProgressBar` stands still where motion is reduced.
+- What is still Basic's: delegates, `Tumbler`, `DelayButton`, `PageIndicator` and the
+  containers, which take the window's palette (`TelemetryWindow`).
+
+## A whole array, and its picture (DQ-1d, December 2026)
+
+```qml
+TelemetryArray { id: wave; session: dev; path: "scope/Samples"; interval: 200 }
+TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
+```
+
+- `TelemetryArray` reads an array of numbers in one request, once for everyone who
+  shows it, the next when the last has come. `TelemetryField` still reads one value of
+  it (`scope/Samples[3]`).
+- `TelemetryArrayPlot` draws it as a line or as bars with a place for each number, a
+  cursor and an axis that widens at once and narrows slowly. `ArrayView` is the graph
+  alone, for a picture of one's own.
+- An array past one transfer waits for FP-1. A spectrum computed here does not exist:
+  what is drawn is what the device gave.
+
+## The elements read through as a whole (DQ-1h, December 2026)
+
+- [doc/QmlElements.md](doc/QmlElements.md) has every element, its properties and what
+  holds for all of them. The tables that stood in `examples/qml_session` are there.
+- One name for one idea: `TelemetrySession.error` and `RecordedTraces.error` are `problem`,
+  as everywhere else. `TelemetrySession.history` is `trendHistory`: it is a `TrendPanel`'s,
+  and a history is a recording's now.
+- `TelemetrySession.reconnectInterval` (0, off): a connection that ended, or could not be
+  made, is made again after it, from `open()` until `close()`. A recorder nobody watches
+  needs it. No write or call is ever repeated.
+- `form: TelemetryArrayPlot.Bars`, the element's own enum.

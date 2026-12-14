@@ -21,6 +21,9 @@ SQL.
 `folder` and `file` say where: `{"C:/data", "2026/pump 3.sqlite"}`. Folders inside it
 are made. A host that keeps recordings in a layout of its own checks that before.
 
+From QML it is `TelemetryRecorder`, `TelemetryHistory` and `TelemetryHistoryPlot`
+(`TelemetryUX::qml_recording`): [A device's program in QML](../../doc/QmlElements.md#recording).
+
 The file's format (version 6) is the Telemetry Client's: it opens what any program
 recorded. The Client's
 [RECORDING_STORAGE.md](https://github.com/shpegun60/telemetry-qt-client/blob/main/doc/RECORDING_STORAGE.md)

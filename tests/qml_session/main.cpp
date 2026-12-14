@@ -4,6 +4,7 @@
 // connection at start, the panels' work over it, its end and its return, an
 // address that names no device, a second set of panels, and the window closed
 // while the device is connected. Any QML warning fails the run. MIT.
+#include <Telemetry/ArrayView.hpp>
 #include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/TelemetryTraces.hpp>
@@ -23,6 +24,7 @@
 #include <QtTest/QTest>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -168,7 +170,35 @@ One twice(const One& request) noexcept
 	return {request.value * 2};
 }
 
+// A scope: four thousand samples and one of them far out, and a spectrum. Each
+// reading is a frame of its own, the getter's whole work.
+using Samples = std::array<float, 4000>;
+using Spectrum = std::array<std::uint16_t, 64>;
+unsigned frames = 0, scopeReads = 0;
+float spike = 9;
+
+Samples readScope() noexcept
+{
+	Samples out;
+	++scopeReads;
+	for (std::size_t at = 0; at < out.size(); ++at)
+		out[at] = 3 * std::sin(float(at) * 6.2831853F / 1000);
+	out[1234] = spike;
+	out[0] = float(++frames);
+	return out;
+}
+
+Spectrum readSpectrum() noexcept
+{
+	Spectrum out;
+	for (std::size_t at = 0; at < out.size(); ++at)
+		out[at] = std::uint16_t(1000 / (at + 1));
+	out[10] = 800;
+	return out;
+}
+
 constexpr telemetry::Model model{
+    telemetry::group("scope", telemetry::field<&readScope>("Samples").unit("V"), telemetry::field<&readSpectrum>("Spectrum").unit("mV")),
     telemetry::group("control", telemetry::command<&start>("Start"), telemetry::command<&go>("Go"),
                      telemetry::service<&scale>("Scale"), telemetry::service<&twice>("Twice")),
     telemetry::group("measure", telemetry::field<&readVoltage>("Voltage").unit("V").range(0, 300),
@@ -178,14 +208,14 @@ constexpr telemetry::Model model{
 // The device: what a firmware serves, on a port of this computer's.
 struct Device {
 	resource::telemetry::v3::IdentityFile identity;
-	tcp::DeviceServer<model, {.rxBytes = 4096, .txBytes = 8192, .files = 1, .pushFields = 32}> server{
+	tcp::DeviceServer<model, {.rxBytes = 4096, .txBytes = 32768, .files = 1, .pushFields = 32}> server{
 	    resource::file(telemetry::protocol::identity::path, identity)};
 	qt::DeviceListener listener{server};
 
-	Device()
+	explicit Device(quint16 port = 0)
 	{
 		CHECK(identity.set("QML-0001", "Bench", "Test device", "1.0"));
-		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen());
+		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen(port));
 	}
 };
 
@@ -237,7 +267,7 @@ void window()
 	CHECK(session && session->autoConnect() && session->port() == int(device.listener.port()));
 	// Connected at start, by the port given before the component was complete.
 	CHECK(await([&] { return session->connected(); }));
-	CHECK(!session->connecting() && session->error().isEmpty() && device.listener.connected());
+	CHECK(!session->connecting() && session->problem().isEmpty() && device.listener.connected());
 	CHECK(!session->open());
 	CHECK(await([&] { return session->deviceName() == QStringLiteral("Bench"); }));
 	CHECK(window->title() == QStringLiteral("Bench") && session->provider()->deviceName() == QStringLiteral("Bench"));
@@ -260,7 +290,7 @@ void window()
 	CHECK(await([&] { return watched(provider, QStringLiteral("measure/Voltage")) == QStringLiteral("230.5"); }));
 	voltage = 231.25F;
 	CHECK(await([&] { return watched(provider, QStringLiteral("measure/Voltage")) == QStringLiteral("231.25"); }));
-	CHECK(session->history()->source() == provider.watchlist());
+	CHECK(session->trendHistory()->source() == provider.watchlist());
 	CHECK(session->allowChanges() && !provider.allowMutations());
 	provider.setAllowMutations(true);
 	CHECK(provider.allowMutations());
@@ -303,16 +333,16 @@ void window()
 	session->close();
 	CHECK(await([&] { return !session->connected(); }));
 	session->setPort(0);
-	CHECK(!session->open() && session->error() == QStringLiteral("0 is no port: a port is 1 to 65535."));
+	CHECK(!session->open() && session->problem() == QStringLiteral("0 is no port: a port is 1 to 65535."));
 	session->setPort(70000);
-	CHECK(!session->open() && session->error().startsWith(QStringLiteral("70000 is no port")));
+	CHECK(!session->open() && session->problem().startsWith(QStringLiteral("70000 is no port")));
 	session->setHost(QStringLiteral("  "));
 	session->setPort(int(device.listener.port()));
-	CHECK(!session->open() && session->error() == QStringLiteral("No device address is given."));
+	CHECK(!session->open() && session->problem() == QStringLiteral("No device address is given."));
 	auto* label = named(window->contentItem(), QStringLiteral("errorLabel"));
-	CHECK(label && label->property("text").toString() == session->error());
+	CHECK(label && label->property("text").toString() == session->problem());
 	session->setHost(QStringLiteral(" 127.0.0.1 "));
-	CHECK(session->open() && await([&] { return session->connected(); }) && session->error().isEmpty());
+	CHECK(session->open() && await([&] { return session->connected(); }) && session->problem().isEmpty());
 	// Nobody answers there.
 	session->close();
 	CHECK(await([&] { return !session->connected(); }));
@@ -324,7 +354,7 @@ void window()
 		session->setPort(int(none.port()));
 	}
 	CHECK(session->open() && await([&] { return !session->connecting(); }));
-	CHECK(!session->connected() && !session->error().isEmpty());
+	CHECK(!session->connected() && !session->problem().isEmpty());
 
 	// The window closed with the device connected: the connection goes with it.
 	session->setPort(int(device.listener.port()));
@@ -347,7 +377,7 @@ void asked()
 	auto* session = qobject_cast<ux::TelemetrySession*>(made.get());
 	CHECK(session && session->host() == QStringLiteral("127.0.0.1") && !session->autoConnect() && !session->allowChanges());
 	QTest::qWait(100);
-	CHECK(!session->connecting() && !session->connected() && session->error().isEmpty() && !device.listener.connected());
+	CHECK(!session->connecting() && !session->connected() && session->problem().isEmpty() && !device.listener.connected());
 	CHECK(session->open() && await([&] { return session->connected(); }));
 	// Not allowed by the application: a panel cannot allow it.
 	session->provider()->setAllowMutations(true);
@@ -1083,6 +1113,265 @@ TelemetryWindow {
 	QTest::qWait(300);
 	CHECK(voltageReads == quiet && second.plotted().size() == 2);
 }
+
+// The controls a widget of one's own is made of, in the panels' style: worked by
+// the keyboard, no target lower than a control, and a picture of them all.
+void controlsOfTheStyle()
+{
+	QQmlApplicationEngine engine;
+	engine.loadData(R"(
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Telemetry
+TelemetryWindow {
+    id: window
+    width: 760; height: 520; visible: true
+    component Set: GroupBox {
+        id: set
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        property string prefix: ""
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: Type.groupSpacing
+            Switch { objectName: set.prefix + "switch"; text: "Pump" }
+            Switch { text: "Fan"; checked: true }
+            RowLayout {
+                RadioButton { objectName: set.prefix + "radioA"; text: "Local"; checked: true }
+                RadioButton { objectName: set.prefix + "radioB"; text: "Remote" }
+            }
+            Slider { objectName: set.prefix + "slider"; from: 0; to: 100; stepSize: 10; value: 40; Layout.fillWidth: true }
+            RangeSlider { objectName: set.prefix + "range"; from: 0; to: 100; stepSize: 10; first.value: 20; second.value: 70; Layout.fillWidth: true }
+            ProgressBar { objectName: set.prefix + "progress"; value: 0.6; Layout.fillWidth: true }
+            ProgressBar { indeterminate: true; Layout.fillWidth: true }
+            RowLayout {
+                Dial {
+                    objectName: set.prefix + "dial"
+                    from: 0; to: 100; stepSize: 10; value: 60
+                    Label { anchors.centerIn: parent; text: Math.round(parent.value) + " %" }
+                }
+                Slider { orientation: Qt.Vertical; value: 0.3; Layout.fillHeight: true }
+                RangeSlider { orientation: Qt.Vertical; first.value: 0.2; second.value: 0.8; Layout.fillHeight: true }
+                TextArea { objectName: set.prefix + "area"; placeholderText: "Notes"; Layout.fillWidth: true; Layout.fillHeight: true }
+            }
+        }
+    }
+    RowLayout {
+        anchors.fill: parent
+        anchors.margins: Type.groupSpacing
+        spacing: Type.groupSpacing
+        Set { title: "Motor" }
+        Set { title: "Not now"; enabled: false; prefix: "off-" }
+    }
+}
+)", QUrl(QStringLiteral("qrc:/style.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	CHECK(window);
+	QTest::qWait(150);
+	const auto item = [&](const char* name) -> QQuickItem& {
+		auto* found = named(window->contentItem(), QLatin1String(name));
+		CHECK(found);
+		return *found;
+	};
+	const auto press = [&](const char* name, Qt::Key key) {
+		item(name).forceActiveFocus(Qt::TabFocusReason);
+		QTest::keyClick(window, key);
+	};
+	for (const auto* name : {"switch", "radioA", "slider", "range"})
+		CHECK(item(name).height() >= 24);
+	press("switch", Qt::Key_Space);
+	CHECK(item("switch").property("checked").toBool());
+	press("radioB", Qt::Key_Space);
+	CHECK(item("radioB").property("checked").toBool() && !item("radioA").property("checked").toBool());
+	press("slider", Qt::Key_Right);
+	CHECK(item("slider").property("value").toDouble() == 50);
+	press("dial", Qt::Key_Up);
+	CHECK(item("dial").property("value").toDouble() == 70);
+	item("area").forceActiveFocus(Qt::TabFocusReason);
+	for (const char key : {'t', 'w', 'o'})
+		QTest::keyClick(window, key);
+	QTest::keyClick(window, Qt::Key_Return);
+	for (const char key : {'l', 'i', 'n', 'e', 's'})
+		QTest::keyClick(window, key);
+	CHECK(item("area").property("text") == QStringLiteral("two\nlines"));
+	// A disabled one takes nothing.
+	CHECK(!item("off-switch").isEnabled() && !item("off-dial").isEnabled());
+	item("switch").forceActiveFocus(Qt::TabFocusReason);
+	QTest::qWait(200);
+	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty()) {
+		window->grabWindow().save(shots + QStringLiteral("/style.png"));
+		item("dial").forceActiveFocus(Qt::TabFocusReason);
+		QTest::qWait(100);
+		window->grabWindow().save(shots + QStringLiteral("/style-dial.png"));
+	}
+}
+
+// A whole array, read at once for everyone, and its pictures.
+void arrays()
+{
+	Device device;
+	QQmlApplicationEngine engine;
+	engine.setInitialProperties({{QStringLiteral("port"), int(device.listener.port())}});
+	engine.loadData(R"(
+import QtQuick
+import QtQuick.Layouts
+import Telemetry
+TelemetryWindow {
+    id: window
+    width: 900; height: 560; visible: true
+    property alias port: dev.port
+    property TelemetrySession dev: TelemetrySession { id: dev }
+    property TelemetryArray wave: TelemetryArray { session: dev; path: "scope/Samples"; interval: 100 }
+    property TelemetryArray again: TelemetryArray { session: dev; path: "scope/Samples"; interval: 400 }
+    property TelemetryArray lines: TelemetryArray { session: dev; path: "scope/Spectrum"; interval: 200 }
+    property TelemetryArray wrong: TelemetryArray { session: dev }
+    property real sum: wave.count > 10 ? wave.values[1] + wave.values.length : 0
+    ColumnLayout {
+        anchors.fill: parent
+        TelemetryArrayPlot {
+            objectName: "scope"
+            Layout.fillWidth: true; Layout.fillHeight: true
+            array: window.wave; step: 1 / 31250; stepUnit: "s"
+        }
+        TelemetryArrayPlot {
+            objectName: "spectrum"
+            Layout.fillWidth: true; Layout.fillHeight: true
+            array: window.lines; step: 50; stepUnit: "Hz"; form: TelemetryArrayPlot.Bars; curveColor: "#56c8a0"
+        }
+    }
+}
+)", QUrl(QStringLiteral("qrc:/arrays.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	CHECK(window);
+	auto& session = *window->property("dev").value<ux::TelemetrySession*>();
+	const auto array = [&](const char* name) -> ux::TelemetryArray& { return *window->property(name).value<ux::TelemetryArray*>(); };
+	auto &wave = array("wave"), &again = array("again"), &lines = array("lines"), &wrong = array("wrong");
+	auto* scope = named(window->contentItem(), QStringLiteral("scope"));
+	auto* spectrum = named(window->contentItem(), QStringLiteral("spectrum"));
+	CHECK(scope && spectrum);
+	CHECK(await([&] { return wave.problem() == QStringLiteral("No device is connected."); }) && !wave.available() && wave.count() == 0);
+	CHECK(named(scope, QStringLiteral("arrayProblem"))->isVisible());
+
+	CHECK(session.open() && await([&] { return wave.available() && again.available() && lines.available(); }));
+	CHECK(wave.count() == 4000 && wave.unit() == QStringLiteral("V") && lines.count() == 64 && lines.unit() == QStringLiteral("mV"));
+	CHECK(wave.values()[1234] == 9.0 && std::abs(wave.values()[250] - 3) < 1e-5 && lines.values()[10] == 800);
+	CHECK(window->property("sum").toDouble() > 4000 && !named(scope, QStringLiteral("arrayProblem"))->isVisible());
+	// Once for both that want it, at the shorter interval; a frame is one answer.
+	QTest::qWait(150);
+	const auto before = scopeReads;
+	unsigned heard = 0, also = 0;
+	QObject::connect(&wave, &ux::TelemetryArray::valuesChanged, &wave, [&heard] { ++heard; });
+	QObject::connect(&again, &ux::TelemetryArray::valuesChanged, &again, [&also] { ++also; });
+	QTest::qWait(1000);
+	const auto asked = scopeReads - before;
+	CHECK(asked >= 4 && asked <= 11 && heard == also && heard >= 4);
+	// (The next answer may be on its way.)
+	CHECK(await([&] { return wave.values()[0] == double(frames); }) && again.values() == wave.values());
+
+	// The picture: the axis round the spike and not shaken by its going; the
+	// cursor by the keyboard, its place in the unit that reads best.
+	auto& view = *qobject_cast<ux::ArrayView*>(named(scope, QStringLiteral("arrayView")));
+	frames = 0; // its first sample counts up, and would widen the axis
+	CHECK(await([&] { return view.axisLow() <= -3 && view.axisHigh() >= 9; }));
+	const auto high = view.axisHigh();
+	spike = 0;
+	CHECK(await([&] { return wave.values()[1234] == 0; }) && view.axisHigh() == high);
+	spike = 9;
+	scope->forceActiveFocus(Qt::TabFocusReason);
+	QTest::keyClick(window, Qt::Key_Home);
+	CHECK(scope->property("cursor").toInt() == 0 && view.cursorText().startsWith(QStringLiteral("0 ms \u00b7 ")) && view.cursorText().endsWith(QStringLiteral(" V")));
+	QTest::keyClick(window, Qt::Key_End);
+	CHECK(scope->property("cursor").toInt() == 3999 && view.cursorText().startsWith(QStringLiteral("127.968 ms")));
+	QTest::keyClick(window, Qt::Key_Escape);
+	CHECK(scope->property("cursor").toInt() == -1 && view.cursorText().isEmpty());
+	auto& bars = *qobject_cast<ux::ArrayView*>(named(spectrum, QStringLiteral("arrayView")));
+	CHECK(bars.axisLow() == 0 && bars.axisHigh() == 1000 && bars.indexAt(0) == 0 && bars.indexAt(1e6) == 63);
+	spectrum->setProperty("cursor", 10);
+	CHECK(bars.cursorText() == QStringLiteral("500 Hz \u00b7 800 mV") || bars.cursorText() == QStringLiteral("0.5 kHz \u00b7 800 mV"));
+	CHECK(await([&] { return wave.values()[1234] == 9; }));
+	scope->setProperty("cursor", 1234);
+	QTest::qWait(100);
+	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+		window->grabWindow().save(shots + QStringLiteral("/qml-arrays.png"));
+
+	// Paths that name no array of numbers, each for its own reason.
+	const auto why = [&](const char* path) {
+		wrong.setPath(QLatin1String(path));
+		CHECK(await([&] { return !wrong.problem().isEmpty(); }) && !wrong.available());
+		return wrong.problem();
+	};
+	CHECK(why("scope/None") == QStringLiteral("This device has no scope/None."));
+	CHECK(why("device/Config") == QStringLiteral("device/Config is no array of numbers."));
+	CHECK(why("control/Go") == QStringLiteral("control/Go is called, not read."));
+	// Destroyed by the handler that hears of its reading, and the device gone.
+	auto brief = std::make_unique<ux::TelemetryArray>();
+	QObject::connect(brief.get(), &ux::TelemetryArray::valuesChanged, brief.get(), [&brief] { brief.reset(); });
+	brief->setSession(&session);
+	brief->setPath(QStringLiteral("scope/Samples"));
+	CHECK(await([&] { return !brief; }));
+	device.listener.disconnectClient();
+	CHECK(await([&] { return !wave.available(); }) && wave.problem() == QStringLiteral("No device is connected.") && wave.count() == 4000);
+	CHECK(await([&] { return !session.connected() && !session.connecting(); }) && session.open());
+	CHECK(await([&] { return wave.available(); }) && wave.problem().isEmpty());
+	for (auto* each : {&wave, &again})
+		each->setPath({});
+	QTest::qWait(150);
+	const auto quiet = scopeReads;
+	QTest::qWait(300);
+	CHECK(scopeReads == quiet && wave.count() == 0);
+}
+
+// A connection kept by the program, with nobody there: made when the device
+// comes, made again when it went, and not once it is closed.
+void kept()
+{
+	quint16 port = 0;
+	{
+		Device device;
+		port = device.listener.port();
+	}
+	ux::TelemetrySession session;
+	ux::TelemetryField volts;
+	volts.setSession(&session);
+	volts.setPath(QStringLiteral("measure/Voltage"));
+	session.setPort(port);
+	session.setReconnectInterval(60);
+	unsigned tries = 0;
+	QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, [&tries, &session] { tries += session.connecting(); });
+	// Nobody answers yet: tried again and again, and why is said.
+	// (Windows takes two seconds to refuse a port nobody listens on.)
+	CHECK(session.open() && await([&] { return tries >= 3; }, 30000) && !session.connected());
+	CHECK(await([&] { return !session.problem().isEmpty(); }));
+	auto device = std::make_unique<Device>(port);
+	CHECK(await([&] { return session.connected() && volts.available(); }) && session.problem().isEmpty());
+	for (int time = 0; time < 3; ++time) {
+		device->listener.disconnectClient();
+		CHECK(await([&] { return !session.connected(); }));
+		CHECK(await([&] { return session.connected() && volts.available(); }));
+	}
+	// The device itself gone, and another start of it.
+	device.reset();
+	CHECK(await([&] { return !session.connected(); }));
+	device = std::make_unique<Device>(port);
+	CHECK(await([&] { return session.connected() && volts.available(); }));
+	// Closed is closed; off, one that ends stays ended.
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+	QTest::qWait(250);
+	CHECK(!session.connected() && !session.connecting());
+	CHECK(session.open() && await([&] { return session.connected(); }));
+	session.setReconnectInterval(0);
+	device->listener.disconnectClient();
+	CHECK(await([&] { return !session.connected(); }));
+	QTest::qWait(250);
+	CHECK(!session.connected() && !session.connecting());
+	// Asked for while it is missing: made then.
+	session.setReconnectInterval(30);
+	CHECK(await([&] { return session.connected(); }));
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -1100,6 +1389,9 @@ int main(int argc, char** argv)
 	calls();
 	sharing();
 	plots();
+	controlsOfTheStyle();
+	arrays();
+	kept();
 	QTest::qWait(50);
 	std::printf("Qml session checks=%u warnings=%u\n", checks, warnings);
 	return warnings == 0 ? 0 : 1;

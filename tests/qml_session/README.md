@@ -62,3 +62,18 @@ three, no Watchlist behind them; units, a state's lane, a curve's colour and
 multiplier; curves added and taken away by a binding, a look a person gave kept
 until the program gives another; a path the device has not and too many curves
 said; a gap while the device is gone.
+
+Whole arrays: four thousand samples and a spectrum, each reading one answer of the
+device's, read once for two that want it; the picture's axis round a peak one sample
+wide and not shaken by its going; the cursor by the keyboard with its place in `ms` or
+`kHz`; paths that name no array, each with its reason; one destroyed by the handler of
+its own reading; the device gone and back.
+
+A connection the program keeps: tried until a device comes, made again each time it
+ends and when the device itself was started again, not once it is closed, and not where
+the program did not ask for it.
+
+Last, the style's controls as one page: switches, radio buttons, sliders, a range,
+a dial, a text over two lines worked by the keyboard, the same disabled beside them,
+and none lower than a control. `TELEMETRY_SHOTS=<folder>` keeps pictures of this and
+of the plots.
