@@ -7,8 +7,8 @@
 #include "TelemetryRecorder.hpp"
 #include "RecordedValues.hpp"
 #include <Telemetry/Recording/LocalPath.hpp>
-#include <Telemetry/SessionReader.hpp>
 #include <Telemetry/Telling.hpp>
+#include <Telemetry/UX/ValueReader.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QStandardPaths>
@@ -38,20 +38,18 @@ public:
 		return owner_.interval_;
 	}
 
-	void placed(const QHash<quint64, Placed>& series) override
+	void placed(const QList<PathValue>& placed) override
 	{
 		forget();
 		const auto storage = owner_.session() ? owner_.session()->connection()->storage() : nullptr;
 		if (storage && storage->schema.valid()) {
 			RecordedValues values(*storage);
 			// In the order they were named, which is the file's.
-			for (const auto& path : std::as_const(owner_.paths_))
-				for (auto it = series.cbegin(); it != series.cend(); ++it)
-					if (it->path == path && !types_.contains(it.key()))
-						if (const auto value = values.describe(it.key(), path)) {
-							fields_.append(value->field);
-							types_.insert(it.key(), value->type);
-						}
+			for (const auto& each : placed)
+				if (const auto value = values.describe(each.key(), each.path)) {
+					fields_.append(value->field);
+					types_.insert(each.key(), value->type);
+				}
 			fingerprint_ = storage->schema.fingerprint();
 			native_ = storage->inspector.session();
 			admission_ = storage->schema.generation();
@@ -301,10 +299,9 @@ void TelemetryRecorder::look()
 	if (problem.isEmpty() && wished && !session()->connected()) {
 		deviceProblem_ = tr("No device is connected.");
 	} else if (problem.isEmpty() && wished) {
-		const auto storage = session()->connection()->storage();
 		for (const auto& path : std::as_const(paths_))
-			if (storage && deviceProblem_.isEmpty())
-				deviceProblem_ = SessionReader::refusal(storage->schema, path);
+			if (reader_ && deviceProblem_.isEmpty())
+				deviceProblem_ = reader_->refusal(path);
 	}
 	tell();
 }

@@ -8,7 +8,7 @@ qt_add_qml_module(telemetry_ux_qml STATIC NO_PLUGIN NO_CACHEGEN
     QML_FILES TelemetryWindow.qml TelemetryPlot.qml TelemetryArrayPlot.qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     SOURCES TelemetrySession.cpp TelemetrySession.hpp SessionElement.cpp SessionElement.hpp Telling.hpp
-            TelemetryField.cpp TelemetryField.hpp SessionReader.cpp SessionReader.hpp
+            TelemetryField.cpp TelemetryField.hpp
             TelemetryCall.cpp TelemetryCall.hpp TelemetryTraces.cpp TelemetryTraces.hpp
             TelemetryArray.cpp TelemetryArray.hpp ArrayReader.cpp ArrayReader.hpp ArrayView.cpp ArrayView.hpp
     OUTPUT_TARGETS _telemetry_ux_session_objects)

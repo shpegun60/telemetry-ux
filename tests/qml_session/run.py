@@ -20,4 +20,4 @@ with Installed(__doc__) as check:
     program = (EXAMPLE / 'main.cpp').read_text(encoding='utf8')
     if re.search(r'#include\s*<(?:Telemetry|integration)/', program):
         raise RuntimeError("The example's main.cpp includes the library: the connection is QML's")
-    check.run_check('check', 'telemetry_qml_session_check', 'Qml session', 475)
+    check.run_check('check', 'telemetry_qml_session_check', 'Qml session', 560)

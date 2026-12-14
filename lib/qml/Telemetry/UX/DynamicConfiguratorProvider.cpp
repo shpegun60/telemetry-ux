@@ -487,6 +487,7 @@ struct DynamicConfiguratorProvider::Impl {
 		}
 		return traceMembership;
 	}
+	WatchLeaves traceLeaves;
 	// The live Plot's readings (LP-1): the paths of the Watchlist's rows and of
 	// the Plot's own (RD-1a), taken again whenever either membership changed,
 	// then the frame's values.
@@ -504,10 +505,9 @@ struct DynamicConfiguratorProvider::Impl {
 					const auto key = model->key(row);
 					if (watch_key::isUnresolved(key))
 						continue;
-					const auto index = model->index(row, 0, {});
-					const auto path = index.data(WatchlistModel::NameRole).toString();
+					const auto path = model->index(row, 0, {}).data(WatchlistModel::NameRole).toString();
 					paths.insert(quint64(key), path);
-					categorical.insert(path, describeTrace(traces, path, index, schema()));
+					categorical.insert(path, describeTrace(traces, pathValue(schema(), traceLeaves, path)));
 				}
 			}
 			traces.setPaths(membership, std::move(paths), std::move(categorical), frame.completed.monotonicNs);
@@ -5266,6 +5266,11 @@ void DynamicConfiguratorProvider::setHistory(UndoHistory* history)
 	d->traces.setHistory(history);
 	d->batch.setHistory(history);
 	Q_EMIT historyChanged();
+}
+
+bool DynamicConfiguratorProvider::polls(quint64 key) const
+{
+	return d->watch.active() && d->held().contains(key);
 }
 
 int DynamicConfiguratorProvider::watchState(const QModelIndex& index) const

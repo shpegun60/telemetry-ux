@@ -70,7 +70,7 @@ if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
         find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS workbench modbus_wire)
     endif()
     add_library(telemetry_ux_dynamic_configurator STATIC
-        DynamicModels.cpp DynamicModels.hpp TraceDescription.cpp TraceDescription.hpp DynamicConfiguratorProvider.cpp
+        DynamicModels.cpp DynamicModels.hpp PathValue.cpp PathValue.hpp TraceDescription.cpp TraceDescription.hpp DynamicConfiguratorProvider.cpp
         DynamicConfiguratorProvider.hpp DynamicConfiguratorBinding.hpp
         WatchlistModel.cpp WatchlistModel.hpp DynamicWatchlist.cpp DynamicWatchlist.hpp
         DynamicBatch.cpp DynamicBatch.hpp EndpointPaths.cpp EndpointPaths.hpp EndpointPreviews.cpp EndpointPreviews.hpp
@@ -105,6 +105,7 @@ if(TELEMETRY_UX_BUILD_QT_CONNECTION)
         find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS qt_connection)
     endif()
     add_library(telemetry_ux_qt_connection STATIC QtConnectionBinding.cpp QtConnectionBinding.hpp
+        WatchSource.cpp WatchSource.hpp ValueState.hpp ValueReader.cpp ValueReader.hpp
         DeviceFilesModel.cpp DeviceFilesModel.hpp DeviceFileTransfers.cpp DeviceFileTransfers.hpp
         DescriptorContent.cpp DescriptorContent.hpp TelemetryCodecs.cpp TelemetryCodecs.hpp
         ValuesContent.cpp ValuesContent.hpp
@@ -130,7 +131,7 @@ if(TELEMETRY_UX_BUILD_QT_CONNECTION)
         ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
     install(EXPORT TelemetryUXConnectionTargets NAMESPACE TelemetryUX::
         DESTINATION "${_telemetry_ux_package_dir}")
-    install(FILES QtConnectionBinding.hpp DeviceFilesModel.hpp DeviceFileTransfers.hpp DescriptorContent.hpp
+    install(FILES QtConnectionBinding.hpp WatchSource.hpp ValueState.hpp DeviceFilesModel.hpp DeviceFileTransfers.hpp DescriptorContent.hpp
         TelemetryCodecs.hpp ValuesContent.hpp DeviceFileLive.hpp CapabilityContent.hpp ModbusMapContent.hpp SessionProblems.hpp FileStatusWords.hpp
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")
 endif()

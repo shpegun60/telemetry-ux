@@ -110,8 +110,13 @@ telemetry::WriteResult setConfig(const Config& value) noexcept
 	return telemetry::WriteResult::Applied;
 }
 
+// Told at each reading of it, in the middle of the device's work.
+std::function<void()> configRead;
+
 Config getConfig() noexcept
 {
+	if (configRead)
+		configRead();
 	return config;
 }
 
@@ -996,6 +1001,141 @@ void sharing()
 	CHECK(rate() == 0);
 }
 
+// A value never goes back to a reading older than the one it was shown with,
+// whoever made it: the panels' Watchlist reads it slowly, the write's own reading
+// comes before the Watchlist's next, and a slow one may be on its way meanwhile.
+void neverBack()
+{
+	config = {};
+	Device device;
+	ux::TelemetrySession session;
+	session.setPort(int(device.listener.port()));
+	session.setAllowChanges(true);
+	ux::TelemetryField gain;
+	gain.setInterval(250);
+	gain.setSession(&session);
+	gain.setPath(QStringLiteral("device/Config.gain"));
+	CHECK(session.open() && await([&] { return gain.available(); }));
+	auto& panels = *session.provider();
+	panels.setWatchIntervalMs(250);
+	CHECK(panels.addWatchPaths({QStringLiteral("device/Config.gain")}).value(QStringLiteral("status")) == QStringLiteral("ok"));
+	panels.startWatch();
+	QTest::qWait(600);
+	// Heard at every change, however short.
+	QVariant now, before;
+	bool made = false;
+	unsigned back = 0;
+	const auto heard = [&] {
+		made = made || !gain.writing();
+		back += gain.wanted() != now || !gain.available() || (gain.value() != now && (made || gain.value() != before));
+	};
+	for (int turn = 1; turn <= 24; ++turn) {
+		const double written = turn % 12 / 2.0 + 0.25;
+		now = written;
+		before = gain.value();
+		made = false;
+		// At another time of the Watchlist's turn each time.
+		QTest::qWait(turn * 11);
+		CHECK(gain.write(written) && gain.writing() && gain.wanted() == now);
+		QList<QMetaObject::Connection> hearing;
+		for (const auto signal : {&ux::TelemetryField::valueChanged, &ux::TelemetryField::wantedChanged, &ux::TelemetryField::writingChanged,
+		                          &ux::TelemetryField::availableChanged})
+			hearing.append(QObject::connect(&gain, signal, &gain, heard));
+		QTest::qWait(400);
+		for (const auto& each : hearing)
+			QObject::disconnect(each);
+		CHECK(!back);
+		CHECK(made && gain.value() == now && gain.writeProblem().isEmpty() && config.gain == float(written));
+	}
+}
+
+// Readings given by hand, with the time and the connection they say they are of:
+// what a race brings once in a thousand runs, every time.
+void givenReadings()
+{
+	config = {};
+	voltage = 100;
+	Device device;
+	ux::TelemetrySession session;
+	session.setPort(int(device.listener.port()));
+	session.setAllowChanges(true);
+	// Read once, and not again while this runs.
+	session.setFieldInterval(60000);
+	ux::TelemetryField volts, gain;
+	volts.setPath(QStringLiteral("measure/Voltage"));
+	gain.setPath(QStringLiteral("device/Config.gain"));
+	volts.setSession(&session);
+	gain.setSession(&session);
+	CHECK(session.open() && await([&] { return volts.available() && gain.available(); }) && volts.text() == QStringLiteral("100"));
+	auto& panels = *session.provider();
+	CHECK(panels.addWatchPaths({QStringLiteral("measure/Voltage"), QStringLiteral("device/Config.gain")}).value(QStringLiteral("status")) == QStringLiteral("ok"));
+	const auto now = [] { return ux::WatchTimestamp::now().monotonicNs; };
+	// As the panels' Watchlist would publish a read of its row.
+	const auto frame = [&](int row, float value, qint64 begunNs) {
+		const auto storage = session.connection()->storage();
+		ux::WatchFrame out;
+		out.source = {storage->inspector.session(), storage->schema.fingerprint(), storage->schema.generation()};
+		out.phase = ux::WatchCompletionPhase::Current;
+		out.startedNs = begunNs;
+		out.completed = ux::WatchTimestamp::now();
+		out.count = 1;
+		const auto key = panels.watchlist()->index(row, 0).data(ux::WatchlistModel::WatchKeyRole).toULongLong();
+		out.rows[0].id = quint32(key);
+		out.rows[0].leaf = quint32(key >> 32);
+		out.rows[0].itemStatus = out.rows[0].valueStatus = 0;
+		out.rows[0].value.type = {1, ux::WatchScalar::F32, 4, false};
+		CHECK(out.rows[0].value.assign(reinterpret_cast<const std::byte*>(&value), sizeof value));
+		return out;
+	};
+	const auto give = [&](const ux::WatchFrame& given) {
+		Q_EMIT panels.watchCompleted(given);
+		QTest::qWait(20);
+	};
+	const auto before = now();
+	give(frame(0, 111, now()));
+	CHECK(volts.text() == QStringLiteral("111"));
+	// Begun before the one shown, though it came after it.
+	give(frame(0, 112, before));
+	CHECK(volts.text() == QStringLiteral("111"));
+	// Of another connection, of another device, of another reading of its descriptor.
+	auto other = frame(0, 113, now());
+	++other.source.nativeSession;
+	give(other);
+	other = frame(0, 113, now());
+	++other.source.fingerprint;
+	give(other);
+	other = frame(0, 113, now());
+	++other.source.schemaGeneration;
+	give(other);
+	CHECK(volts.text() == QStringLiteral("111") && volts.available());
+	// One that failed says why and leaves the value; the next one is there again.
+	auto failed = frame(0, 0, now());
+	failed.phase = ux::WatchCompletionPhase::Failed;
+	failed.native.client = qint32(telemetry::client::Status::Timeout);
+	failed.rows[0].value.size = 0;
+	give(failed);
+	CHECK(!volts.available() && !volts.problem().isEmpty() && volts.text() == QStringLiteral("111"));
+	give(frame(0, 114, now()));
+	CHECK(volts.available() && volts.problem().isEmpty() && volts.text() == QStringLiteral("114"));
+
+	// A write is confirmed by a reading begun after it. One begun just before it
+	// comes after the device took it: in the middle of the read that confirms.
+	const auto writes = configWrites;
+	const auto early = frame(1, 1, now());
+	unsigned given = 0, wrong = 0;
+	configRead = [&] {
+		if (configWrites == writes || given++)
+			return;
+		Q_EMIT panels.watchCompleted(early);
+	};
+	const auto heard = [&] { wrong += gain.wanted() != QVariant(3.0) || (!gain.writing() && gain.value() != QVariant(3.0)); };
+	CHECK(gain.write(3));
+	for (const auto signal : {&ux::TelemetryField::valueChanged, &ux::TelemetryField::wantedChanged, &ux::TelemetryField::writingChanged})
+		QObject::connect(&gain, signal, &gain, heard);
+	CHECK(await([&] { return !gain.writing(); }) && given && !wrong && gain.value() == QVariant(3.0));
+	configRead = {};
+}
+
 // A plot declared: its own readings, the curves the program's, the Watchlist
 // untouched.
 void plots()
@@ -1388,6 +1528,8 @@ int main(int argc, char** argv)
 	controls();
 	calls();
 	sharing();
+	neverBack();
+	givenReadings();
 	plots();
 	controlsOfTheStyle();
 	arrays();

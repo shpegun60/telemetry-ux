@@ -543,6 +543,8 @@ public:
 	// in their order with their formats.
 	Q_INVOKABLE void clearWatch();
 	int watchRevision() const;
+	// The Watchlist polls this value now, every watchIntervalMs.
+	bool polls(quint64 key) const;
 	UndoHistory* history() const;
 	void setHistory(UndoHistory* history);
 	static constexpr int watchLimit() noexcept { return watchlistRowLimit; }
