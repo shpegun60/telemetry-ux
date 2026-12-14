@@ -1,0 +1,288 @@
+/*
+ * @file TelemetryTraces.cpp
+ * @brief A plot's readings, taken from the session's one reader into the Plot's own traces.
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ */
+#include "TelemetryTraces.hpp"
+#include "SessionReader.hpp"
+#include <Telemetry/UX/TraceDescription.hpp>
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace telemetry::ux {
+
+class TelemetryTraces::Client final : public ReadingClient {
+public:
+	explicit Client(TelemetryTraces& owner) : owner_(owner)
+	{}
+
+	QStringList wantedPaths() const override
+	{
+		return owner_.drawn_;
+	}
+
+	int wantedInterval() const override
+	{
+		return owner_.interval_;
+	}
+
+	void placed(const QHash<quint64, Placed>& series) override
+	{
+		QHash<quint64, QString> paths;
+		QHash<QString, bool> states;
+		const auto storage = owner_.session_ ? owner_.session_->connection()->storage() : nullptr;
+		for (auto it = series.cbegin(); it != series.cend(); ++it) {
+			paths.insert(it.key(), it->path);
+			states.insert(it->path, describeTrace(owner_.traces_, it->path, it->row,
+			                                      storage ? storage->schema : runtime::RuntimeSchema{}));
+		}
+		// The time nobody was there to ask is not drawn as if it were read.
+		if (series.isEmpty())
+			owner_.traces_.breakAll(WatchTraces::PauseReason::Disconnected);
+		owner_.traces_.setPaths(++membership_, std::move(paths), std::move(states));
+		owner_.say();
+	}
+
+	void arrived(const WatchFrame& frame) override
+	{
+		owner_.traces_.append(frame);
+	}
+
+private:
+	TelemetryTraces& owner_;
+	quint64 membership_ = 0;
+};
+
+TelemetryTraces::TelemetryTraces(QObject* parent) : QObject(parent), client_(std::make_unique<Client>(*this))
+{}
+
+TelemetryTraces::~TelemetryTraces()
+{
+	if (reader_)
+		reader_->remove(*client_);
+}
+
+TelemetrySession* TelemetryTraces::session() const
+{
+	return session_;
+}
+
+void TelemetryTraces::setSession(TelemetrySession* session)
+{
+	if (session_ == session)
+		return;
+	if (reader_)
+		reader_->remove(*client_);
+	if (session_)
+		disconnect(session_, nullptr, this, nullptr);
+	// Another device's readings are not these curves'.
+	if (session_)
+		traces_.clear();
+	session_ = session;
+	reader_ = session ? session->reader() : nullptr;
+	if (reader_) {
+		reader_->add(*client_);
+		connect(session, &TelemetrySession::stateChanged, this, &TelemetryTraces::say);
+	}
+	Q_EMIT sessionChanged();
+	say();
+}
+
+QStringList TelemetryTraces::paths() const
+{
+	return paths_;
+}
+
+void TelemetryTraces::setPaths(const QStringList& paths)
+{
+	if (paths_ == paths)
+		return;
+	paths_ = paths;
+	draw();
+	Q_EMIT pathsChanged();
+}
+
+int TelemetryTraces::interval() const
+{
+	return interval_;
+}
+
+void TelemetryTraces::setInterval(int milliseconds)
+{
+	milliseconds = std::max(1, milliseconds);
+	if (interval_ == milliseconds)
+		return;
+	interval_ = milliseconds;
+	if (reader_)
+		reader_->later();
+	Q_EMIT intervalChanged();
+}
+
+WatchTraces* TelemetryTraces::traces()
+{
+	return &traces_;
+}
+
+QString TelemetryTraces::problem() const
+{
+	return problem_;
+}
+
+QQmlListProperty<TelemetryCurve> TelemetryTraces::curves()
+{
+	return {this, nullptr, &TelemetryTraces::append, &TelemetryTraces::count, &TelemetryTraces::at, &TelemetryTraces::clear};
+}
+
+void TelemetryTraces::append(QQmlListProperty<TelemetryCurve>* list, TelemetryCurve* curve)
+{
+	auto* self = static_cast<TelemetryTraces*>(list->object);
+	if (!curve)
+		return;
+	self->curves_.append(curve);
+	connect(curve, &TelemetryCurve::pathChanged, self, &TelemetryTraces::draw);
+	connect(curve, &TelemetryCurve::lookChanged, self, [self, curve] { self->dress(*curve); });
+	connect(curve, &QObject::destroyed, self, &TelemetryTraces::draw);
+	self->draw();
+	self->dress(*curve);
+}
+
+qsizetype TelemetryTraces::count(QQmlListProperty<TelemetryCurve>* list)
+{
+	return static_cast<TelemetryTraces*>(list->object)->curves_.size();
+}
+
+TelemetryCurve* TelemetryTraces::at(QQmlListProperty<TelemetryCurve>* list, qsizetype index)
+{
+	return static_cast<TelemetryTraces*>(list->object)->curves_.value(index);
+}
+
+void TelemetryTraces::clear(QQmlListProperty<TelemetryCurve>* list)
+{
+	auto* self = static_cast<TelemetryTraces*>(list->object);
+	const auto gone = std::exchange(self->curves_, {});
+	for (const auto& curve : gone)
+		if (curve)
+			disconnect(curve, nullptr, self, nullptr);
+	self->draw();
+}
+
+// Every path once, in the order declared.
+QStringList TelemetryTraces::wanted() const
+{
+	auto all = paths_;
+	for (const auto& curve : curves_)
+		if (curve && !curve->path().isEmpty())
+			all.append(curve->path());
+	all.removeDuplicates();
+	all.removeAll(QString{});
+	return all;
+}
+
+// The plot's curves are the declared ones: those gone are taken off, the new
+// put on in their order, with their look. A look a person gave a curve stays
+// until the program gives it another.
+void TelemetryTraces::draw()
+{
+	const auto drawn = wanted().mid(0, WatchTraces::limit);
+	if (drawn != drawn_) {
+		drawn_ = drawn;
+		const auto plotted = traces_.plotted();
+		for (const auto& path : plotted)
+			if (!drawn.contains(path))
+				traces_.unplot(path);
+		for (const auto& path : drawn) {
+			if (traces_.isPlotted(path))
+				continue;
+			(void)traces_.plot(path);
+			for (const auto& curve : std::as_const(curves_))
+				if (curve && curve->path() == path)
+					dress(*curve);
+		}
+		if (reader_)
+			reader_->later();
+	}
+	say();
+}
+
+void TelemetryTraces::dress(const TelemetryCurve& curve)
+{
+	if (drawn_.contains(curve.path()))
+		(void)traces_.setAppearance(curve.path(), curve.color(), curve.multiplier(), curve.offset());
+}
+
+void TelemetryTraces::say()
+{
+	const auto all = wanted();
+	QString problem;
+	if (all.size() > WatchTraces::limit) {
+		problem = tr("%L1 curves are declared; a plot draws %L2.").arg(all.size()).arg(int(WatchTraces::limit));
+	} else if (session_ && session_->connected()) {
+		const auto storage = session_->connection()->storage();
+		for (const auto& path : all)
+			if (problem.isEmpty() && storage)
+				problem = SessionReader::refusal(storage->schema, path);
+	}
+	if (problem_ == problem)
+		return;
+	problem_ = problem;
+	Q_EMIT problemChanged();
+}
+
+TelemetryCurve::TelemetryCurve(QObject* parent) : QObject(parent)
+{}
+
+QString TelemetryCurve::path() const
+{
+	return path_;
+}
+
+void TelemetryCurve::setPath(const QString& path)
+{
+	if (path_ == path)
+		return;
+	path_ = path;
+	Q_EMIT pathChanged();
+}
+
+QString TelemetryCurve::color() const
+{
+	return color_;
+}
+
+void TelemetryCurve::setColor(const QString& color)
+{
+	if (color_ == color)
+		return;
+	color_ = color;
+	Q_EMIT lookChanged();
+}
+
+double TelemetryCurve::multiplier() const
+{
+	return multiplier_;
+}
+
+void TelemetryCurve::setMultiplier(double multiplier)
+{
+	if (multiplier_ == multiplier || !std::isfinite(multiplier))
+		return;
+	multiplier_ = multiplier;
+	Q_EMIT lookChanged();
+}
+
+double TelemetryCurve::offset() const
+{
+	return offset_;
+}
+
+void TelemetryCurve::setOffset(double offset)
+{
+	if (offset_ == offset || !std::isfinite(offset))
+		return;
+	offset_ = offset;
+	Q_EMIT lookChanged();
+}
+
+} // namespace telemetry::ux

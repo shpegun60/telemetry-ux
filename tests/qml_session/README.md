@@ -51,3 +51,14 @@ and nothing runs it again when the device is back; a session destroyed with a ca
 on its way ends it the same, the element destroyed by the handler that hears of it
 too. Called again from the handler of a property, each end is told once with its
 own outcome; another path drops a call on its way.
+
+One reader for everyone, held by what the device counts: two fields on one path at
+two intervals are one read at the shorter, and both hear every reading; what the
+panels' Watchlist reads as often is not read again, and a field goes on without a
+moment of no value when that Watchlist starts, slows down, stops or is emptied.
+
+Two plots declared, by paths and by curves, beside a field: one read for the
+three, no Watchlist behind them; units, a state's lane, a curve's colour and
+multiplier; curves added and taken away by a binding, a look a person gave kept
+until the program gives another; a path the device has not and too many curves
+said; a gap while the device is gone.

@@ -5,7 +5,8 @@
  * SPDX-License-Identifier: MIT
  */
 #include "TelemetryField.hpp"
-#include "FieldReader.hpp"
+#include "SessionReader.hpp"
+#include <algorithm>
 #include <utility>
 
 namespace telemetry::ux {
@@ -48,13 +49,29 @@ void TelemetryField::setPath(const QString& path)
 	Q_EMIT pathChanged();
 }
 
+int TelemetryField::interval() const
+{
+	return interval_;
+}
+
+void TelemetryField::setInterval(int milliseconds)
+{
+	milliseconds = std::max(0, milliseconds);
+	if (interval_ == milliseconds)
+		return;
+	interval_ = milliseconds;
+	if (reader_)
+		reader_->later();
+	Q_EMIT intervalChanged();
+}
+
 void TelemetryField::attach()
 {
 	// Another path's reading is not this one's.
 	take({});
 	if (!session_ || path_.isEmpty())
 		return;
-	reader_ = session_->fields();
+	reader_ = session_->reader();
 	reader_->add(*this);
 }
 

@@ -49,6 +49,7 @@ Slider {
 | Of `TelemetryField` | |
 | --- | --- |
 | `session`, `path` | which value: the path every panel shows and copies, inside a struct or an array too |
+| `interval` | how often it is read, in milliseconds; 0, as the session's `fieldInterval` |
 | `available` | its last reading is good and of this connection; if not, `problem` says why |
 | `text`, `value` | in words, every digit; and as a number, a bool or an enum's code (undefined past what a number holds exactly) |
 | `wanted` | what a control shows: what `write()` last asked for until the device has it, the device's value otherwise |
@@ -56,15 +57,46 @@ Slider {
 | `write(value)` | a number, a bool, an enum's name or a text, then read back; needs the session's `allowChanges` |
 | `writable`, `writing`, `writeProblem` | whether it can, whether one is on its way or not read back yet, and why the last was not made |
 
-All of a session's fields are read together: no field has a timer or a request
-of its own, a path shown twice is read once, and one whose widget is destroyed
-(a `Loader`, a `Repeater`, a page left; hidden alone does not count) is read no
-more. The Watchlist reads for itself.
+Everything a session's elements show is read by one reader: no field has a timer
+or a request of its own. A path is asked for once, at the shortest interval
+anyone wants it at, and everyone hears every reading; what the panels' Watchlist
+reads at least as often is taken from there. One whose widget is destroyed (a
+`Loader`, a `Repeater`, a page left; hidden alone does not count) is read no more.
 
 Of writes to one path only the newest waits, so a slider may call `write()` as
 it moves. Bind a control's place to `wanted`, a label's text to `text`: the label
 says what the device holds, the slider stays where it was put until the device
 has it, and goes back when it does not take it.
+
+A plot names its paths, or its curves where one has a look of its own:
+
+```qml
+TelemetryPlot {
+    session: dev
+    paths: ["measure/Voltage", "measure/Current"]
+    interval: 100
+    timeSpan: 60000
+}
+
+TelemetryPlot {
+    session: dev
+    TelemetryCurve { path: "measure/Voltage"; color: "#58a6ff" }
+    TelemetryCurve { path: "measure/Current"; multiplier: 10 }
+}
+```
+
+| Of `TelemetryPlot` | |
+| --- | --- |
+| `session`, `paths`, `curves` | what is drawn: sixteen at most; the curves are the program's, so none is taken off or dropped on by hand |
+| `interval`, `timeSpan` | how often they are read and how much is in view, in milliseconds. The last ten minutes are kept, in memory |
+| `following` | the newest readings stay in view, until a person moves the time |
+| `problem` | why a curve is not drawn; said on the plot too |
+| `traces` | the readings themselves (`latest(path)`, `count(path)`) |
+
+Its cursor, zoom, lanes, limits and Measure are the Plot's of every panel set. No
+Watchlist is behind it, and none is started. For a layout of your own around the
+graph, `TelemetryTraces` is the same without the picture: give its `traces` to a
+`TracePlot`.
 
 A Command or a Service the same way:
 

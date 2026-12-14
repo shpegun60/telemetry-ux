@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "TelemetrySession.hpp"
-#include "FieldReader.hpp"
+#include "SessionReader.hpp"
 #include <QtCore/QTimer>
 #include <algorithm>
 #include <utility>
@@ -26,7 +26,7 @@ TelemetrySession::TelemetrySession(QObject* parent)
 TelemetrySession::~TelemetrySession()
 {
 	// Its provider is the binding's, which goes with the members.
-	delete fields_;
+	delete reader_;
 	// Nothing is told to an object that is going.
 	disconnect(&session_, nullptr, this, nullptr);
 }
@@ -81,8 +81,8 @@ void TelemetrySession::setAllowChanges(bool allowed)
 		return;
 	allowChanges_ = allowed;
 	binding_.setMutationsAllowed(allowed);
-	if (fields_)
-		fields_->allow(allowed);
+	if (reader_)
+		reader_->allow(allowed);
 	Q_EMIT allowChangesChanged();
 }
 
@@ -128,19 +128,23 @@ void TelemetrySession::setFieldInterval(int milliseconds)
 	if (fieldInterval_ == milliseconds)
 		return;
 	fieldInterval_ = milliseconds;
-	if (fields_)
-		fields_->setInterval(milliseconds);
+	if (reader_)
+		reader_->later();
 	Q_EMIT fieldIntervalChanged();
 }
 
-FieldReader* TelemetrySession::fields()
+SessionReader* TelemetrySession::reader()
 {
-	if (!fields_) {
-		fields_ = new FieldReader(*this, *binding_.createProvider());
-		fields_->setInterval(fieldInterval_);
-		fields_->allow(allowChanges_);
+	if (!reader_) {
+		reader_ = new SessionReader(*this);
+		reader_->allow(allowChanges_);
 	}
-	return fields_;
+	return reader_;
+}
+
+DynamicConfiguratorProvider* TelemetrySession::newReader()
+{
+	return binding_.createProvider();
 }
 
 bool TelemetrySession::connected() const

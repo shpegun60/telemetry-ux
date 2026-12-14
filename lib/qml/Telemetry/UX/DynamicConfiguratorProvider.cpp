@@ -1,5 +1,6 @@
 // Shared native execution, independent Qt presentation. Ruslan Kovtun, codexAi. MIT.
 #include "DynamicConfiguratorProvider.hpp"
+#include "TraceDescription.hpp"
 #include "ValueLimitsWords.hpp"
 #include "RequestArguments.hpp"
 #include "SchemaText.hpp"
@@ -506,41 +507,7 @@ struct DynamicConfiguratorProvider::Impl {
 					const auto index = model->index(row, 0, {});
 					const auto path = index.data(WatchlistModel::NameRole).toString();
 					paths.insert(quint64(key), path);
-					const bool states = index.data(WatchlistModel::CategoricalRole).toBool();
-					categorical.insert(path, states);
-					// The device's unit for the Plot's chips and Measure (VL-1),
-					// and its range for the chip that marks a reading past it (VL-3f).
-					traces.setUnit(path, states ? QString{} : index.data(WatchlistModel::UnitRole).toString());
-					const auto current = states ? runtime::RuntimeSchema{} : schema();
-					const auto utf8 = path.toUtf8();
-					const auto facts = current.valid()
-					                       ? value_limits::facts(current, std::string_view(utf8.constData(), std::size_t(utf8.size())))
-					                       : value_limits::Facts{};
-					if (facts.range)
-						traces.setRange(path, value_limits::numberOf(facts.low, facts.number),
-						                value_limits::numberOf(facts.high, facts.number),
-						                value_limits::beyondWords(facts, value_limits::Beyond::Above),
-						                value_limits::beyondWords(facts, value_limits::Beyond::Below),
-						                value_limits::beyondWords(facts, value_limits::Beyond::Outside), facts.lowText(),
-						                facts.highText());
-					else
-						traces.clearRange(path);
-					// An enum's names by code, from its editor's choices
-					// ("Idle (0)" and "0").
-					if (states) {
-						QHash<qint64, QString> names;
-						const auto choices = index.data(WatchlistModel::EditorChoicesRole).toList();
-						for (const auto& choice : choices) {
-							const auto map = choice.toMap();
-							bool ok = false;
-							const auto code = map.value(QStringLiteral("text")).toString().toLongLong(&ok);
-							auto label = map.value(QStringLiteral("label")).toString();
-							const auto open = label.lastIndexOf(QStringLiteral(" ("));
-							if (ok && open > 0)
-								names.insert(code, label.left(open));
-						}
-						traces.setStates(path, std::move(names));
-					}
+					categorical.insert(path, describeTrace(traces, path, index, schema()));
 				}
 			}
 			traces.setPaths(membership, std::move(paths), std::move(categorical), frame.completed.monotonicNs);

@@ -2,7 +2,7 @@
 
 Two small programs: a device, and a window for it. The device is a thermostat
 that runs on your computer until you have a board; the window shows its
-temperature, sets its target with a slider, and has two ready panels beside them.
+temperature, sets its target with a slider, draws both, and has two ready panels beside them.
 You write the device's data once. The window does not know the device beforehand:
 it learns the names, types, units and ranges when it connects.
 
@@ -190,6 +190,24 @@ ready panels take the connection's provider:
             Layout.fillHeight: true
         }
 ```
+
+And a plot names what it draws:
+
+[`Main.qml`](../examples/qt_device/Main.qml):
+
+```qml
+            TelemetryPlot {
+                objectName: "plot"
+                session: dev
+                paths: ["room/Temperature", "room/Settings.target"]
+                interval: 200
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+            }
+```
+
+It needs no Watchlist. The temperature is asked for once, at the plot's 200 ms, and
+the label shows those readings too.
 
 ## Make it yours
 

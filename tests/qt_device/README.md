@@ -16,7 +16,8 @@ What it holds: the device alone takes what it should and refuses what it should
 not, a value that is no number and a mode it does not have too; the window
 connects at start and shows the reading with its unit; the room warms up; the
 slider has the device's range, and two quick presses of it end at the second
-place; the button restarts the device, whose uptime begins again; the tree and the Watchlist stand beside it, the Watchlist filled; the
+place; the button restarts the device, whose uptime begins again; the tree, the plot and the Watchlist stand beside it, the Watchlist filled, the
+plot drawing by itself; the
 device stopped is said, and started again it is found by the window's button. A
 QML warning fails it.
 

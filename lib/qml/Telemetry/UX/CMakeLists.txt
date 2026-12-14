@@ -70,7 +70,7 @@ if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
         find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS workbench modbus_wire)
     endif()
     add_library(telemetry_ux_dynamic_configurator STATIC
-        DynamicModels.cpp DynamicModels.hpp DynamicConfiguratorProvider.cpp
+        DynamicModels.cpp DynamicModels.hpp TraceDescription.cpp TraceDescription.hpp DynamicConfiguratorProvider.cpp
         DynamicConfiguratorProvider.hpp DynamicConfiguratorBinding.hpp
         WatchlistModel.cpp WatchlistModel.hpp DynamicWatchlist.cpp DynamicWatchlist.hpp
         DynamicBatch.cpp DynamicBatch.hpp EndpointPaths.cpp EndpointPaths.hpp EndpointPreviews.cpp EndpointPreviews.hpp

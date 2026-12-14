@@ -26,13 +26,16 @@
 #include <QtCore/QVariant>
 
 namespace telemetry::ux {
-class FieldReader;
+class SessionReader;
 
 class TelemetryField : public QObject {
 	Q_OBJECT
 	QML_ELEMENT
 	Q_PROPERTY(telemetry::ux::TelemetrySession* session READ session WRITE setSession NOTIFY sessionChanged)
 	Q_PROPERTY(QString path READ path WRITE setPath NOTIFY pathChanged)
+	// How often it is read, in milliseconds; 0, as the session's fieldInterval.
+	// Read once for everyone who shows it, at the shortest interval asked.
+	Q_PROPERTY(int interval READ interval WRITE setInterval NOTIFY intervalChanged)
 	// The last reading is good and of this connection. False: text and value
 	// keep what was read last, and problem says why there is nothing newer.
 	Q_PROPERTY(bool available READ available NOTIFY availableChanged)
@@ -69,6 +72,8 @@ public:
 	void setSession(TelemetrySession* session);
 	QString path() const;
 	void setPath(const QString& path);
+	int interval() const;
+	void setInterval(int milliseconds);
 	bool available() const;
 	QString text() const;
 	QVariant value() const;
@@ -91,6 +96,7 @@ public:
 Q_SIGNALS:
 	void sessionChanged();
 	void pathChanged();
+	void intervalChanged();
 	void availableChanged();
 	void textChanged();
 	void valueChanged();
@@ -104,7 +110,7 @@ Q_SIGNALS:
 	void writeProblemChanged();
 
 private:
-	friend class FieldReader;
+	friend class SessionReader;
 	struct State {
 		bool available = false, outOfRange = false, writable = false, writing = false;
 		QString text, unit, problem, writeProblem;
@@ -116,8 +122,9 @@ private:
 	void take(const State& state);
 
 	QPointer<TelemetrySession> session_;
-	QPointer<FieldReader> reader_;
+	QPointer<SessionReader> reader_;
 	QString path_;
+	int interval_ = 0;
 	State state_;
 };
 

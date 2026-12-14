@@ -1,4 +1,4 @@
-// Your window: two widgets of your own beside two ready panels. MIT.
+// Your window: widgets of your own beside ready panels and a plot. MIT.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -82,12 +82,23 @@ TelemetryWindow {
             Layout.preferredWidth: 300
             Layout.fillHeight: true
         }
-        WatchlistPanel {
-            objectName: "watchlist"
-            provider: dev.provider
-            collapsible: false
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+        ColumnLayout {
+            spacing: Type.groupSpacing
+            TelemetryPlot {
+                objectName: "plot"
+                session: dev
+                paths: ["room/Temperature", "room/Settings.target"]
+                interval: 200
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+            }
+            WatchlistPanel {
+                objectName: "watchlist"
+                provider: dev.provider
+                collapsible: false
+                Layout.fillWidth: true
+                Layout.preferredHeight: 200
+            }
         }
     }
 }

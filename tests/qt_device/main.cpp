@@ -5,6 +5,7 @@
 #include "Device.hpp"
 #include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
+#include <Telemetry/TelemetryTraces.hpp>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QProcess>
 #include <QtCore/QRegularExpression>
@@ -139,10 +140,14 @@ void window(const QString& path)
 	// The ready panels beside it: the Watchlist filled, the tree with the device's groups.
 	CHECK(session.provider()->watchPaths() == QStringList({QStringLiteral("room/Temperature"), QStringLiteral("room/Settings.target"),
 	                                                       QStringLiteral("room/Settings.mode")}));
-	for (const auto* panel : {"tree", "watchlist"}) {
+	for (const auto* panel : {"tree", "watchlist", "plot"}) {
 		auto* item = named(shown->contentItem(), QLatin1String(panel));
-		CHECK(item && item->isVisible() && item->width() > 150 && item->height() > 300);
+		CHECK(item && item->isVisible() && item->width() > 150 && item->height() > 150);
 	}
+	// The plot draws both by itself, the Watchlist stopped.
+	auto& traces = *named(shown->contentItem(), QStringLiteral("plot"))->property("traces").value<ux::WatchTraces*>();
+	CHECK(!session.provider()->watchActive() && await([&] { return traces.count(QStringLiteral("room/Temperature")) > 5; }));
+	CHECK(traces.latest(QStringLiteral("room/Settings.target")) == QVariant(22.5));
 	session.provider()->startWatch();
 	QTest::qWait(300);
 	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())

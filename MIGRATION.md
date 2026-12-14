@@ -3456,3 +3456,21 @@ Button { enabled: restart.available && !restart.busy; onClicked: restart.execute
   (`Unknown`: it may have run). Nothing is repeated by itself, and a second call while
   one is on its way is not made.
 - `TelemetrySession.allowChanges` is the gate, as for `TelemetryField.write()`.
+
+## One reader for a session's elements, and a plot declared (DQ-1b, DQ-1c, December 2026)
+
+```qml
+TelemetryPlot { session: dev; paths: ["measure/Voltage", "measure/Current"]; interval: 100; timeSpan: 60000 }
+```
+
+- `TelemetryPlot`, with `TelemetryCurve` for a curve's colour, multiplier and offset,
+  is the Plot over readings of its own: no `WatchlistPanel`, `plotPaths()` or
+  `startWatch()`. `TelemetryTraces` is the same without the picture, for a `TracePlot`
+  laid out by the program.
+- `TracePlot.curvesFixed` (off): the curves are the program's, so the Plot takes no
+  drop and shows no ×, Remove or Delete. The looks, the view and Measure stay the
+  person's.
+- A path is read once for every field and plot of a session, at the shortest
+  interval anyone asks for, and from the panels' Watchlist where that reads it as
+  often. `TelemetryField.interval` is new; 0 keeps the session's `fieldInterval`.
+- The Plot's axis says "Time since reading started", where it named the Watchlist.
