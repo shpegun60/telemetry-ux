@@ -5,6 +5,10 @@
  * SPDX-License-Identifier: MIT
  */
 #include "TelemetrySession.hpp"
+#include "FieldReader.hpp"
+#include <QtCore/QTimer>
+#include <algorithm>
+#include <utility>
 
 namespace telemetry::ux {
 using integration::qt::ConnectionSession;
@@ -14,12 +18,15 @@ TelemetrySession::TelemetrySession(QObject* parent)
 {
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::stateChanged);
 	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::deviceChanged);
+	connect(provider_, &DynamicConfiguratorProvider::stateChanged, this, &TelemetrySession::putWatchPaths);
 	// The panels' words name the device once it has said its name.
 	connect(this, &TelemetrySession::deviceChanged, this, [this] { provider_->setDeviceName(deviceName()); });
 }
 
 TelemetrySession::~TelemetrySession()
 {
+	// Its provider is the binding's, which goes with the members.
+	delete fields_;
 	// Nothing is told to an object that is going.
 	disconnect(&session_, nullptr, this, nullptr);
 }
@@ -65,15 +72,75 @@ void TelemetrySession::setAutoConnect(bool automatic)
 
 bool TelemetrySession::allowChanges() const
 {
-	return binding_.mutationsAllowed();
+	return allowChanges_;
 }
 
 void TelemetrySession::setAllowChanges(bool allowed)
 {
-	if (allowChanges() == allowed)
+	if (allowChanges_ == allowed)
 		return;
+	allowChanges_ = allowed;
 	binding_.setMutationsAllowed(allowed);
+	if (fields_)
+		fields_->allow(allowed);
 	Q_EMIT allowChangesChanged();
+}
+
+QStringList TelemetrySession::watchPaths() const
+{
+	return watchPaths_;
+}
+
+void TelemetrySession::setWatchPaths(const QStringList& paths)
+{
+	if (watchPaths_ == paths)
+		return;
+	watchPaths_ = paths;
+	watchPathsPut_ = paths.isEmpty();
+	Q_EMIT watchPathsChanged();
+	putWatchPaths();
+}
+
+// Once the first device is there: what a group's path holds is the device's to
+// say. From a turn of the event loop of its own: the provider says it is
+// connected before its Watchlist is.
+void TelemetrySession::putWatchPaths()
+{
+	if (watchPathsPut_ || !provider_->connected())
+		return;
+	QTimer::singleShot(0, this, [this] {
+		if (!provider_->connected() || std::exchange(watchPathsPut_, true))
+			return;
+		// Refused in the middle of a change: its stateChanged comes back here.
+		const auto put = provider_->addWatchPaths(watchPaths_).value(QStringLiteral("status")).toString();
+		watchPathsPut_ = put != QStringLiteral("refused");
+	});
+}
+
+int TelemetrySession::fieldInterval() const
+{
+	return fieldInterval_;
+}
+
+void TelemetrySession::setFieldInterval(int milliseconds)
+{
+	milliseconds = std::max(1, milliseconds);
+	if (fieldInterval_ == milliseconds)
+		return;
+	fieldInterval_ = milliseconds;
+	if (fields_)
+		fields_->setInterval(milliseconds);
+	Q_EMIT fieldIntervalChanged();
+}
+
+FieldReader* TelemetrySession::fields()
+{
+	if (!fields_) {
+		fields_ = new FieldReader(*this, *binding_.createProvider());
+		fields_->setInterval(fieldInterval_);
+		fields_->allow(allowChanges_);
+	}
+	return fields_;
 }
 
 bool TelemetrySession::connected() const

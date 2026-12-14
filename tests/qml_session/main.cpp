@@ -4,7 +4,7 @@
 // connection at start, the panels' work over it, its end and its return, an
 // address that names no device, a second set of panels, and the window closed
 // while the device is connected. Any QML warning fails the run. MIT.
-#include <Telemetry/TelemetrySession.hpp>
+#include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/UX/WatchlistModel.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <integration/tcp/DeviceServer.hpp>
@@ -14,10 +14,14 @@
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQml/QQmlComponent>
+#include <QtQml/QJSValue>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
 #include <QtTest/QTest>
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -56,16 +60,43 @@ bool await(const std::function<bool()>& done, int milliseconds = 10000)
 	return done();
 }
 
+enum class Mode : std::uint8_t { Idle, Run, Fault };
+// Codes past what a double holds exactly, as a device with 64-bit ids has them.
+enum class Part : std::uint64_t { None = 0, Odd = 9007199254740993ULL };
+
 struct Config {
 	float gain = 1.5F;
 	bool enabled = true;
+	Mode mode = Mode::Idle;
+};
+} // namespace
+
+template<>
+struct telemetry::reflection::TypeReflection<Config> {
+	static constexpr auto limits = telemetry::memberLimits(telemetry::unit("gain", "V/V"), telemetry::range("gain", 0, 10));
 };
 
+namespace {
 float voltage = 230.5F;
+std::uint64_t serial = 18446744073709551615ULL;
+std::array<std::uint16_t, 40> samples{};
+Part part = Part::Odd;
 Config config{};
+// What the device is asked for.
+unsigned voltageReads = 0, configWrites = 0;
+
+float readVoltage() noexcept
+{
+	++voltageReads;
+	return voltage;
+}
 
 telemetry::WriteResult setConfig(const Config& value) noexcept
 {
+	++configWrites;
+	// It takes no gain of 7, for a reason it does not declare.
+	if (value.gain == 7.0F)
+		return telemetry::WriteResult::InvalidValue;
 	config = value;
 	return telemetry::WriteResult::Applied;
 }
@@ -75,8 +106,15 @@ Config getConfig() noexcept
 	return config;
 }
 
-constexpr telemetry::Model model{telemetry::group("measure", telemetry::field("Voltage", voltage)),
-                                 telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"))};
+telemetry::CommandResult reset() noexcept
+{
+	return telemetry::CommandResult::Executed;
+}
+
+constexpr telemetry::Model model{
+    telemetry::group("measure", telemetry::field<&readVoltage>("Voltage").unit("V").range(0, 300),
+                     telemetry::field("Serial", serial), telemetry::field("Samples", samples), telemetry::field("Part", part)),
+    telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"), telemetry::command<&reset>("Reset"))};
 
 // The device: what a firmware serves, on a port of this computer's.
 struct Device {
@@ -256,6 +294,348 @@ void asked()
 	session->provider()->setAllowMutations(true);
 	CHECK(!session->provider()->allowMutations());
 }
+
+// Widgets of one's own: TelemetryFields by path over one reader.
+void fields()
+{
+	voltage = 230.5F;
+	config = {};
+	voltageReads = configWrites = 0;
+	Device device;
+	QQmlApplicationEngine engine;
+	QQmlComponent component(&engine);
+	component.setData(R"(
+import QtQuick
+import Telemetry
+Item {
+    id: page
+    property alias session: dev
+    property int count: 60
+    property string named: "measure/Voltage"
+    TelemetrySession { id: dev; fieldInterval: 50; watchPaths: ["measure/Voltage", "device/Config"] }
+    TelemetryField { objectName: "voltage"; session: dev; path: page.named }
+    TelemetryField { objectName: "serial"; session: dev; path: "measure/Serial" }
+    TelemetryField { objectName: "sample"; session: dev; path: "measure/Samples[3]" }
+    TelemetryField { objectName: "part"; session: dev; path: "measure/Part" }
+    TelemetryField { objectName: "gain"; session: dev; path: "device/Config.gain" }
+    TelemetryField { objectName: "enabled"; session: dev; path: "device/Config.enabled" }
+    TelemetryField { objectName: "mode"; session: dev; path: "device/Config.mode" }
+    TelemetryField { objectName: "whole"; session: dev; path: "device/Config" }
+    TelemetryField { objectName: "missing"; session: dev; path: "measure/Volts" }
+    TelemetryField { objectName: "command"; session: dev; path: "device/Reset" }
+    Repeater {
+        model: page.count
+        Item { TelemetryField { session: dev; path: "measure/Voltage" } }
+    }
+}
+)", QUrl(QStringLiteral("qrc:/fields.qml")));
+	std::unique_ptr<QObject> page(component.create());
+	if (!page)
+		std::fprintf(stderr, "%s\n", qPrintable(component.errorString()));
+	CHECK(page);
+	auto& session = *page->property("session").value<ux::TelemetrySession*>();
+	const auto field = [&](const char* name) -> ux::TelemetryField& {
+		auto* found = page->findChild<ux::TelemetryField*>(QLatin1String(name));
+		CHECK(found);
+		return *found;
+	};
+	auto& volts = field("voltage");
+	auto& gain = field("gain");
+	auto& mode = field("mode");
+	// Nothing to read from yet: said, and nothing invented.
+	QTest::qWait(50);
+	CHECK(!volts.available() && volts.text().isEmpty() && !volts.value().isValid() &&
+	      volts.problem() == QStringLiteral("No device is connected."));
+	CHECK(!volts.write(1) && volts.writeProblem() == QStringLiteral("No device is connected."));
+
+	session.setPort(int(device.listener.port()));
+	CHECK(session.open());
+	CHECK(await([&] { return volts.available() && gain.available() && mode.available() && field("serial").available() && field("sample").available(); }));
+	CHECK(volts.text() == QStringLiteral("230.5") && volts.value().toDouble() == 230.5 && volts.problem().isEmpty());
+	CHECK(volts.unit() == QStringLiteral("V") && volts.low().toDouble() == 0 && volts.high().toDouble() == 300 && !volts.outOfRange());
+	// Every digit in words; no number where a double would round it.
+	CHECK(field("serial").text() == QStringLiteral("18446744073709551615") && !field("serial").value().isValid());
+	CHECK(field("sample").text() == QStringLiteral("0") && !field("sample").low().isValid());
+	CHECK(field("enabled").value() == QVariant(true) && field("enabled").text() == QStringLiteral("true"));
+	CHECK(mode.text() == QStringLiteral("Idle") && mode.value().toInt() == 0);
+	// So for an enum's code, which its name does not need.
+	CHECK(await([&] { return field("part").available(); }) && !field("part").value().isValid());
+	part = Part::None;
+	CHECK(await([&] { return field("part").value() == QVariant(0.0); }));
+	// Paths that name no one value, each for its own reason.
+	CHECK(field("whole").problem() == QStringLiteral("device/Config holds several values: name one of them.") && !field("whole").available());
+	CHECK(field("missing").problem() == QStringLiteral("This device has no measure/Volts."));
+	CHECK(field("command").problem() == QStringLiteral("device/Reset is called, not read."));
+	voltage = 312;
+	CHECK(await([&] { return volts.text() == QStringLiteral("312"); }) && volts.outOfRange());
+
+	// The Watchlist holds what watchPaths named, not what the fields read, and
+	// does not start by itself.
+	CHECK(session.provider()->watchPaths() == QStringList({QStringLiteral("measure/Voltage"), QStringLiteral("device/Config.gain"),
+	                                                       QStringLiteral("device/Config.enabled"), QStringLiteral("device/Config.mode")}));
+	CHECK(!session.provider()->watchActive());
+
+	// Sixty-one widgets on one path: the device is asked once a cycle.
+	const auto before = voltageReads;
+	QTest::qWait(500);
+	const auto asked = voltageReads - before;
+	CHECK(asked >= 3 && asked <= 14);
+	// Off the screen: read no more. Back: read again.
+	page->setProperty("count", 0);
+	page->setProperty("named", QString());
+	CHECK(volts.text().isEmpty() && !volts.available());
+	QTest::qWait(150);
+	const auto left = voltageReads;
+	QTest::qWait(250);
+	CHECK(voltageReads == left);
+	page->setProperty("named", QStringLiteral("measure/Voltage"));
+	CHECK(await([&] { return volts.available(); }) && voltageReads > left);
+
+	// The program does not change the device until it says so.
+	CHECK(!gain.writable() && !gain.write(2) && gain.writeProblem() == QStringLiteral("This program does not change the device."));
+	session.setAllowChanges(true);
+	CHECK(await([&] { return gain.writable(); }) && !volts.writable());
+	// Not the panels': a person allows those for each connection.
+	CHECK(!session.provider()->allowMutations());
+	CHECK(gain.write(2.5) && gain.writing() && gain.writeProblem().isEmpty());
+	CHECK(await([&] { return !gain.writing() && gain.text() == QStringLiteral("2.5"); }) && config.gain == 2.5F);
+	CHECK(gain.writeProblem().isEmpty() && config.enabled);
+	CHECK(field("enabled").write(false) && mode.write(QStringLiteral("Run")));
+	CHECK(await([&] { return mode.text() == QStringLiteral("Run") && field("enabled").value() == QVariant(false); }));
+	CHECK(config.mode == Mode::Run && !config.enabled && config.gain == 2.5F);
+	CHECK(mode.write(2) && await([&] { return config.mode == Mode::Fault; }));
+	CHECK(await([&] { return !mode.writing(); }));
+	// Refused before anything is sent: past the range, no value, read-only.
+	const auto sent = configWrites;
+	CHECK(!gain.write(20) && gain.writeProblem().contains(QStringLiteral("0 to 10 V/V")));
+	CHECK(!gain.write(QStringLiteral("much")) && !gain.writeProblem().isEmpty());
+	CHECK(!volts.write(1) && !volts.writeProblem().isEmpty() && !field("missing").write(1));
+	CHECK(configWrites == sent && !gain.writing());
+	// Refused by the device: why is said, and the value is the device's.
+	CHECK(gain.write(7) && await([&] { return !gain.writing(); }));
+	CHECK(!gain.writeProblem().isEmpty() && config.gain == 2.5F && await([&] { return gain.text() == QStringLiteral("2.5"); }));
+	// A slider moved fast: the last place stands, the ones passed are not all sent.
+	const auto dragged = configWrites;
+	for (int step = 0; step <= 100; ++step) {
+		CHECK(gain.write(step / 20.0));
+		if (step % 10 == 0)
+			QTest::qWait(1);
+	}
+	CHECK(await([&] { return !gain.writing() && gain.text() == QStringLiteral("5"); }) && config.gain == 5.0F && gain.writeProblem().isEmpty());
+	CHECK(configWrites - dragged < 50);
+
+	// The device gone and back: the last reading stays, marked; then goes on
+	// by itself, writes too.
+	device.listener.disconnectClient();
+	CHECK(await([&] { return !volts.available(); }));
+	CHECK(volts.text() == QStringLiteral("312") && volts.problem() == QStringLiteral("No device is connected.") && !gain.writable());
+	voltage = 100;
+	CHECK(await([&] { return !session.connected() && !session.connecting(); }) && session.open());
+	CHECK(await([&] { return volts.available() && volts.text() == QStringLiteral("100"); }) && await([&] { return gain.writable(); }));
+	CHECK(session.provider()->watchPaths().size() == 4);
+	CHECK(gain.write(1) && await([&] { return gain.text() == QStringLiteral("1"); }));
+	// The connection ends with a write on its way.
+	CHECK(gain.write(3) && gain.writing());
+	device.listener.disconnectClient();
+	CHECK(await([&] { return !gain.writing(); }) && !gain.writeProblem().isEmpty());
+
+	// What a handler of one field's change does to the others on its path: one
+	// destroyed, one moved to another path. Then the session itself goes.
+	{
+		auto own = std::make_unique<ux::TelemetrySession>();
+		own->setPort(int(device.listener.port()));
+		own->setFieldInterval(20);
+		const auto made = [&own] {
+			auto each = std::make_unique<ux::TelemetryField>();
+			each->setSession(own.get());
+			each->setPath(QStringLiteral("measure/Voltage"));
+			return each;
+		};
+		auto first = made(), second = made(), third = made(), last = made();
+		voltage = 100;
+		CHECK(await([&] { return !session.connected() && !device.listener.connected(); }) && own->open());
+		CHECK(await([&] { return first->available() && last->available(); }));
+		// Never, however briefly, the reading of the path it was on.
+		bool mistaken = false;
+		QObject::connect(third.get(), &ux::TelemetryField::textChanged, third.get(), [&] {
+			mistaken = mistaken || (third->path() == QStringLiteral("measure/Serial") && third->text() == QStringLiteral("101"));
+		});
+		const auto acting = QObject::connect(first.get(), &ux::TelemetryField::textChanged, first.get(), [&] {
+			second.reset();
+			third->setPath(QStringLiteral("measure/Serial"));
+		});
+		voltage = 101;
+		CHECK(await([&] { return last->text() == QStringLiteral("101"); }) && !second);
+		CHECK(!mistaken);
+		CHECK(await([&] { return third->text() == QStringLiteral("18446744073709551615"); }));
+		QObject::disconnect(acting);
+		QObject::connect(first.get(), &ux::TelemetryField::textChanged, first.get(), [&] {
+			if (first->text() == QStringLiteral("102"))
+				own.reset();
+		});
+		voltage = 102;
+		CHECK(await([&] { return !own; }) && first->text() == QStringLiteral("102") && !last->session());
+	}
+	// Its session gone before it, a field stays an empty one.
+	auto* orphan = new ux::TelemetryField;
+	{
+		ux::TelemetrySession brief;
+		orphan->setSession(&brief);
+		orphan->setPath(QStringLiteral("measure/Voltage"));
+	}
+	CHECK(!orphan->session() && !orphan->write(1) && !orphan->available());
+	delete orphan;
+}
+
+// The program's word on changes is its own, whatever the connection does: said
+// before there is a device, taken back while there is none.
+void permission()
+{
+	config = {};
+	Device device;
+	QQmlApplicationEngine engine;
+	QQmlComponent component(&engine);
+	component.setData(R"(
+import Telemetry
+TelemetrySession {
+    id: dev
+    allowChanges: true
+    watchPaths: ["device", "measure/Volts"]
+    property TelemetryField gain: TelemetryField { session: dev; path: "device/Config.gain" }
+}
+)", QUrl(QStringLiteral("qrc:/permission.qml")));
+	const std::unique_ptr<QObject> made(component.create());
+	auto* session = qobject_cast<ux::TelemetrySession*>(made.get());
+	CHECK(session && session->allowChanges() && !session->connected());
+	auto& gain = *session->property("gain").value<ux::TelemetryField*>();
+	unsigned told = 0;
+	QObject::connect(session, &ux::TelemetrySession::allowChangesChanged, session, [&told] { ++told; });
+	session->setPort(int(device.listener.port()));
+	CHECK(session->open() && await([&] { return gain.available() && gain.writable(); }));
+	CHECK(session->allowChanges() && told == 0 && !session->provider()->allowMutations());
+	CHECK(gain.write(2) && await([&] { return !gain.writing() && gain.text() == QStringLiteral("2"); }) && config.gain == 2.0F);
+	// A group's path, given before there was a device to know the group by: its
+	// values, and a row for the path this device has not.
+	CHECK(session->provider()->watchPaths() == QStringList({QStringLiteral("device/Config.gain"), QStringLiteral("device/Config.enabled"),
+	                                                        QStringLiteral("device/Config.mode"), QStringLiteral("measure/Volts")}));
+
+	// Taken back with nobody there: the next connection begins without it, for
+	// the fields and for the panels.
+	device.listener.disconnectClient();
+	CHECK(await([&] { return !session->connected() && !session->connecting(); }) && session->allowChanges());
+	session->setAllowChanges(false);
+	CHECK(!session->allowChanges() && told == 1);
+	CHECK(session->open() && await([&] { return gain.available(); }));
+	QTest::qWait(200);
+	CHECK(!gain.writable() && !gain.write(3) && config.gain == 2.0F);
+	session->provider()->setAllowMutations(true);
+	CHECK(!session->provider()->allowMutations());
+	// Given again while connected, and taken back so.
+	session->setAllowChanges(true);
+	CHECK(await([&] { return gain.writable(); }) && told == 2);
+	session->setAllowChanges(false);
+	CHECK(await([&] { return !gain.writable(); }) && !gain.write(4) && config.gain == 2.0F);
+}
+
+// A control with a place of its own - a slider, a text being typed - bound to a
+// field: moved by hand it stays where it was put while the write is on its way,
+// and goes back only when the device does not take it.
+void controls()
+{
+	config = {};
+	Device device;
+	QQmlApplicationEngine engine;
+	engine.setInitialProperties({{QStringLiteral("port"), int(device.listener.port())}});
+	engine.loadData(R"(
+import QtQuick
+import QtQuick.Controls
+import Telemetry
+TelemetryWindow {
+    id: window
+    width: 300; height: 200; visible: true
+    property alias port: dev.port
+    // Every place the slider was at, however briefly.
+    property var places: []
+    property TelemetryField gain: TelemetryField { session: dev; path: "device/Config.gain" }
+    property TelemetrySession dev: TelemetrySession { id: dev; autoConnect: true; allowChanges: true; fieldInterval: 20 }
+    Slider {
+        objectName: "slider"
+        from: window.gain.low ?? 0
+        to: 12
+        stepSize: 0.5
+        value: window.gain.wanted ?? 0
+        onMoved: window.gain.write(value)
+        onValueChanged: window.places.push(value)
+    }
+}
+)", QUrl(QStringLiteral("qrc:/controls.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	CHECK(window);
+	auto& gain = *window->property("gain").value<ux::TelemetryField*>();
+	auto* slider = named(window->contentItem(), QStringLiteral("slider"));
+	CHECK(await([&] { return gain.writable() && gain.available(); }) && slider);
+	const auto place = [&] { return slider->property("value").toDouble(); };
+	CHECK(place() == 1.5 && gain.wanted() == QVariant(1.5));
+
+	// Every place it is at, and every reading, from here on.
+	const auto places = [&] {
+		QList<double> all;
+		for (const auto& each : window->property("places").value<QJSValue>().toVariant().toList())
+			all.append(each.toDouble());
+		return all;
+	};
+	window->setProperty("places", QVariant::fromValue(engine.newArray()));
+	QList<double> readings;
+	unsigned lost = 0;
+	QObject::connect(&gain, &ux::TelemetryField::valueChanged, &gain, [&] { readings.append(gain.value().toDouble()); });
+	QObject::connect(&gain, &ux::TelemetryField::availableChanged, &gain, [&] { lost += !gain.available(); });
+	slider->forceActiveFocus(Qt::TabFocusReason);
+	const auto written = configWrites;
+	for (int press = 0; press < 5; ++press) {
+		QTest::keyClick(window, Qt::Key_Right);
+		CHECK(place() == 2.0 + press * 0.5 && gain.wanted() == QVariant(place()) && gain.writing());
+		if (press % 2)
+			QTest::qWait(press * 3);
+	}
+	CHECK(await([&] { return !gain.writing(); }) && gain.value() == QVariant(4.0));
+	QTest::qWait(100);
+	CHECK(places() == QList<double>({2, 2.5, 3, 3.5, 4}));
+	CHECK(std::is_sorted(readings.cbegin(), readings.cend()) && readings.last() == 4.0 && !lost);
+	CHECK(config.gain == 4.0F && configWrites - written <= 5 && gain.writeProblem().isEmpty());
+
+	// What the device holds already is written: nothing is sent, nothing refused.
+	const auto same = configWrites;
+	CHECK(gain.write(4) && await([&] { return !gain.writing(); }) && gain.writeProblem().isEmpty());
+	CHECK(gain.value() == QVariant(4.0) && gain.wanted() == QVariant(4.0));
+	// There by another program's hand while this one asks for it.
+	config.gain = 6;
+	CHECK(gain.write(6) && await([&] { return !gain.writing(); }) && gain.writeProblem().isEmpty() && configWrites == same);
+	CHECK(gain.value() == QVariant(6.0) && place() == 6);
+
+	// Not taken: the device's answer (it takes no 7), and one never sent
+	// (past 10). The slider goes back, the second time too.
+	for (int time = 0; time < 2; ++time) {
+		QTest::keyClick(window, Qt::Key_Right);
+		QTest::keyClick(window, Qt::Key_Right);
+		CHECK(place() == 7 && await([&] { return !gain.writing(); }));
+		CHECK(!gain.writeProblem().isEmpty() && await([&] { return place() == config.gain; }) && config.gain < 7);
+		config.gain = 6;
+		CHECK(await([&] { return place() == 6; }));
+	}
+	CHECK(gain.write(10) && await([&] { return !gain.writing() && place() == 10; }));
+	for (int time = 0; time < 2; ++time) {
+		QTest::keyClick(window, Qt::Key_Right);
+		CHECK(place() == 10 && gain.wanted() == QVariant(10.0) && gain.writeProblem().contains(QStringLiteral("0 to 10 V/V")));
+	}
+	// It stays said while the readings go on, until a write that is taken.
+	QTest::qWait(150);
+	CHECK(gain.writeProblem().contains(QStringLiteral("0 to 10 V/V")) && gain.available());
+	CHECK(gain.write(9) && gain.writeProblem().isEmpty() && await([&] { return !gain.writing() && place() == 9; }));
+	// Moved by someone else: it follows.
+	config.gain = 3;
+	CHECK(await([&] { return place() == 3; }));
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -267,6 +647,9 @@ int main(int argc, char** argv)
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
 	window();
 	asked();
+	fields();
+	permission();
+	controls();
 	QTest::qWait(50);
 	std::printf("Qml session checks=%u warnings=%u\n", checks, warnings);
 	return warnings == 0 ? 0 : 1;

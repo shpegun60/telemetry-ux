@@ -19,3 +19,23 @@ change is over every panel's; a second provider has its own selection; the
 connection ends and returns from the window's button, and an address being typed
 moves nothing; an address that names no device is said in words; the window
 closes with the device connected. A QML warning fails it.
+
+Then a page of `TelemetryField`s over a device that counts what it is asked:
+sixty-one widgets on one path are one read a cycle, and none once they are
+destroyed; each kind of value in words and as a number, its unit, range and a
+reading past it; a path that names nothing, a Command or several values, each
+said; the Watchlist untouched by what the fields read. Writing: not before the
+program allows it, a number, a bool and an enum's name, a value past the range
+or of another kind refused unsent, one the device refuses said, a slider's
+hundred moves ending at its last place in fewer writes. The device gone and
+back, also in the middle of a write, and a field whose session went first. And
+what a handler of one field's change may do: destroy another on its path, move
+one to another path - which then never shows the old one's reading - and end the
+session.
+
+`allowChanges` said before there is a device holds at the connection, and taken
+back while there is none holds too, and a group in `watchPaths` gives its values
+once the device is there. And a real slider, pressed five times while
+its writes are on their way, is at each place once and never goes back; a value
+the device holds already is no refusal; one it does not take puts the slider
+back, the second time too.

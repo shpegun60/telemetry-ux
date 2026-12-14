@@ -3400,5 +3400,33 @@ TelemetryWindow {
   `registerQmlTypes()` call.
 - `TrendHistory` is a QML type of `Telemetry.UX` too.
 - The example: [examples/qml_session](examples/qml_session/README.md).
-- The SDK pair is telemetry-sdk 4f11e01; the new check needs its
+- The SDK pair is telemetry-sdk 4365eff; the new check needs its
   `qt_device_server`, the library does not.
+
+## One value by its path, for a widget of one's own (S1-C, December 2026)
+
+```qml
+TelemetryField { id: voltage; session: dev; path: "measure/Voltage" }
+Label { text: voltage.text + " " + voltage.unit }
+```
+
+- `TelemetryField` gives a value's text, number, unit and range, whether its
+  reading is good and why not, and `write()` with the device's read-back. The
+  plan called it `field(path)`; as an element its reading ends with the widget
+  that shows it, and its path may be bound.
+- Every field of a session is read by one reader, the Watchlist's own machinery
+  with no panel: grouped reads at `fieldInterval`, a path once however many show
+  it. It polls; the device's one push subscription stays the Watchlist's, which a
+  second one would silently replace.
+- `allowChanges` is enough for `write()`: the widget is the program's own. A
+  panel still asks the person for each connection.
+- `wanted` is what a control binds to (`Slider { value: gain.wanted ?? 0 }`):
+  what was last asked until the device has it and it is read back, the device's
+  value otherwise. Each property has a change signal of its own, so a control
+  that holds a place of the person's is not set back by something else.
+- A Watchlist row's write of what the device holds already sends nothing and is
+  confirmed, "Nothing to write 14:02:11 · device/Config.Gain is 2 already"; it
+  was "not written: refused 14". `watchWriteEndedNs()` (C++) is when the device
+  last answered a row's write, on the clock of `WatchFrame::startedNs`.
+- `TelemetrySession.watchPaths` fills the Watchlist once the first device is
+  there; a group's path gives all its values.

@@ -599,6 +599,9 @@ public:
 	QString watchWriteOutcome() const;
 	QString watchWriteKind() const;
 	double watchWriteAt() const;
+	// When the device last answered a row's write, on the clock of WatchFrame's
+	// startedNs: a frame that began later was read after it. 0 before any.
+	[[nodiscard]] qint64 watchWriteEndedNs() const noexcept;
 	QString selection() const;
 	QModelIndex selectedEndpointIndex() const;
 	QString serviceResponseEndpoint() const;

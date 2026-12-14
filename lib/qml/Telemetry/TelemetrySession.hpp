@@ -26,6 +26,8 @@
 #include <QtQml/qqmlregistration.h>
 
 namespace telemetry::ux {
+class FieldReader;
+class TelemetryField;
 
 class TelemetrySession : public QObject, public QQmlParserStatus {
 	Q_OBJECT
@@ -52,6 +54,13 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// Watchlist, Plot and Batch; newProvider() gives one with its own.
 	Q_PROPERTY(telemetry::ux::DynamicConfiguratorProvider* provider READ provider CONSTANT)
 	Q_PROPERTY(telemetry::ux::TrendHistory* history READ history CONSTANT)
+	// Put into the Watchlist as typed in its "+" row, once the first device is
+	// there: a struct's or a group's path gives all its values, one this device
+	// has not a row that says so. What the person does with the list after
+	// that stays.
+	Q_PROPERTY(QStringList watchPaths READ watchPaths WRITE setWatchPaths NOTIFY watchPathsChanged)
+	// How often the TelemetryFields of this session are read, in milliseconds.
+	Q_PROPERTY(int fieldInterval READ fieldInterval WRITE setFieldInterval NOTIFY fieldIntervalChanged)
 	// The SDK's session, for everything this does not repeat: files, the
 	// device's identity, what it supports.
 	Q_PROPERTY(telemetry::integration::qt::ConnectionSession* connection READ connection CONSTANT)
@@ -67,6 +76,10 @@ public:
 	void setAutoConnect(bool automatic);
 	bool allowChanges() const;
 	void setAllowChanges(bool allowed);
+	QStringList watchPaths() const;
+	void setWatchPaths(const QStringList& paths);
+	int fieldInterval() const;
+	void setFieldInterval(int milliseconds);
 	bool connected() const;
 	bool connecting() const;
 	QString error() const;
@@ -90,21 +103,31 @@ Q_SIGNALS:
 	void addressChanged();
 	void autoConnectChanged();
 	void allowChangesChanged();
+	void watchPathsChanged();
+	void fieldIntervalChanged();
 	void stateChanged();
 	void deviceChanged();
 
 private:
+	friend class TelemetryField;
 	void refuse(const QString& why);
+	void putWatchPaths();
+	// The reader of this session's TelemetryFields, made with the first.
+	FieldReader* fields();
 
 	// In the order they are made: each is over the one before, and goes first.
 	integration::qt::ConnectionSession session_;
 	QtConnectionBinding binding_{&session_};
 	DynamicConfiguratorProvider* provider_ = nullptr;
+	FieldReader* fields_ = nullptr;
 	TrendHistory history_;
 	QString host_ = QStringLiteral("127.0.0.1");
 	QString refusal_;
-	int port_ = 5577;
-	bool autoConnect_ = false;
+	QStringList watchPaths_;
+	int port_ = 5577, fieldInterval_ = 500;
+	bool autoConnect_ = false, watchPathsPut_ = true;
+	// The program's word; whether a device can be changed now is the binding's.
+	bool allowChanges_ = false;
 };
 
 } // namespace telemetry::ux
