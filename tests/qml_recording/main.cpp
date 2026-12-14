@@ -163,6 +163,17 @@ TelemetryWindow {
 			             each.toMap().value(QStringLiteral("session")).toLongLong(), qPrintable(each.toMap().value(QStringLiteral("detail")).toString()));
 	};
 
+	// The sessions of the file, a run's one after another: exactly so many, and
+	// no more a while later.
+	const auto holds = [&](int sessions) {
+		if (!await([&] { return past.runs().size() >= sessions; }))
+			return false;
+		QTest::qWait(400);
+		past.refresh();
+		QTest::qWait(400);
+		return past.runs().size() == sessions;
+	};
+
 	// Not asked to: nothing is read for it and no file is made.
 	CHECK(session.open() && await([&] { return session.connected(); }));
 	QTest::qWait(100);
@@ -189,7 +200,7 @@ TelemetryWindow {
 
 	// Followed as it is written: the number with its unit, the state by its name.
 	CHECK(await([&] { return past.hasDatabase() && past.writing() && traces.count(QLatin1String(voltagePath)) > 5; }));
-	CHECK(past.runs().size() == 1 && traces.plotted() == QStringList({QLatin1String(voltagePath), QLatin1String(modePath)}));
+	CHECK(holds(1) && traces.plotted() == QStringList({QLatin1String(voltagePath), QLatin1String(modePath)}));
 	voltage = 245;
 	mode = Mode::Run;
 	CHECK(await([&] { return traces.latest(QLatin1String(voltagePath)) == QVariant(245.0); }));
@@ -206,11 +217,13 @@ TelemetryWindow {
 	QTest::qWait(300);
 	CHECK(await([&] { return !session.connected() && !session.connecting(); }) && session.open());
 	CHECK(await([&] { return recorder.recording(); }) && recorder.runId() == run);
+	CHECK(holds(2));
 	const auto again = recorder.saved();
 	CHECK(await([&] { return recorder.saved() > again + 2; }));
 	// Other values from now on: the run again goes on, with them.
 	window->setProperty("kept", QStringList({QLatin1String(voltagePath), QLatin1String(counterPath)}));
 	CHECK(await([&] { return recorder.recording() && recorder.saved() > again + 8; }) && recorder.runId() == run);
+	CHECK(holds(3));
 	// A path the device has not is said; the others are kept.
 	window->setProperty("kept", QStringList({QLatin1String(voltagePath), QLatin1String(counterPath), QStringLiteral("measure/Volts")}));
 	CHECK(await([&] { return recorder.problem() == QStringLiteral("This device has no measure/Volts."); }));
@@ -223,7 +236,7 @@ TelemetryWindow {
 	CHECK(await([&] { return recorder.recording() && recorder.runId() != run && recorder.saved() > 2; }));
 	const auto second = recorder.filePath();
 	CHECK(second.endsWith(QStringLiteral("/second.sqlite")) && QFileInfo(second).isFile());
-	CHECK(await([&] { return past.databasePath() == second && past.runs().size() == 1; }));
+	CHECK(await([&] { return past.databasePath() == second; }) && holds(1));
 
 	// The first, read by itself: exact values, what the device declared of them.
 	const auto all = seriesOf(first);
@@ -249,7 +262,7 @@ TelemetryWindow {
 	// Begun again: another run of the same file.
 	window->setProperty("keep", true);
 	CHECK(await([&] { return recorder.recording() && recorder.saved() > 1; }));
-	CHECK(await([&] { return past.runs().size() == 2 && past.writing(); }));
+	CHECK(holds(2) && past.writing());
 
 	// What is no recording is left as it was, and said.
 	const auto foreign = QDir(folder).filePath(QStringLiteral("notes.sqlite"));

@@ -39,10 +39,7 @@ public:
 
 	void placed(const QHash<quint64, Placed>& series) override
 	{
-		types_.clear();
-		kept_.clear();
-		fields_.clear();
-		begun_ = false;
+		forget();
 		const auto storage = owner_.session_ ? owner_.session_->connection()->storage() : nullptr;
 		if (storage && storage->schema.valid()) {
 			RecordedValues values(*storage);
@@ -150,6 +147,14 @@ public:
 	{
 		return begun_;
 	}
+	// Until the reader says what the device has.
+	void forget()
+	{
+		types_.clear();
+		kept_.clear();
+		fields_.clear();
+		begun_ = false;
+	}
 	// The run has ended, or is ending: what comes next is another.
 	void over()
 	{
@@ -252,6 +257,8 @@ void TelemetryRecorder::look()
 	// Read for only while it is wished.
 	if (reader_ && reading_ != wished) {
 		reading_ = wished;
+		// What the device had before is not what it has when asked again.
+		client_->forget();
 		if (wished)
 			reader_->add(*client_);
 		else
