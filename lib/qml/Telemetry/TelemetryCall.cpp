@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "TelemetryCall.hpp"
+#include "Telling.hpp"
 #include <Telemetry/UX/StatusWords.hpp>
 #include <integration/qt/Values.hpp>
 #include <QtCore/QCoreApplication>
@@ -61,37 +62,33 @@ struct TelemetryCall::Answer {
 	QVariant response;
 };
 
-TelemetryCall::TelemetryCall(Kind kind, QObject* parent) : QObject(parent), kind_(kind)
+TelemetryCall::TelemetryCall(Kind kind, QObject* parent) : SessionElement(parent), kind_(kind)
 {}
 
 TelemetryCall::~TelemetryCall() = default;
 
-TelemetrySession* TelemetryCall::session() const
+void TelemetryCall::moved()
 {
-	return session_;
+	if (session()) {
+		connect(session(), &TelemetrySession::stateChanged, this, &TelemetryCall::lookLater);
+		connect(session(), &TelemetrySession::allowChangesChanged, this, &TelemetryCall::lookLater);
+	}
+	drop();
 }
 
-void TelemetryCall::setSession(TelemetrySession* session)
+// With a call on its way nobody will answer it, which is told as any end is.
+void TelemetryCall::lost()
 {
-	if (session_ == session)
-		return;
-	if (session_)
-		disconnect(session_, nullptr, this, nullptr);
-	session_ = session;
-	// A call on its way is dropped: its answer is not this session's.
+	look();
+}
+
+// What was asked of another path or session: its answer is not this one's.
+void TelemetryCall::drop()
+{
 	asked_.reset();
 	telling_ = false;
-	const QPointer<TelemetryCall> alive(this);
-	take({});
-	if (!alive)
-		return;
-	if (session_) {
-		connect(session_, &TelemetrySession::stateChanged, this, &TelemetryCall::lookLater);
-		connect(session_, &TelemetrySession::allowChangesChanged, this, &TelemetryCall::lookLater);
-		connect(session_, &QObject::destroyed, this, &TelemetryCall::lookLater);
-	}
 	lookLater();
-	Q_EMIT sessionChanged();
+	take({});
 }
 
 QString TelemetryCall::path() const
@@ -104,15 +101,9 @@ void TelemetryCall::setPath(const QString& path)
 	if (path_ == path)
 		return;
 	path_ = path;
-	// A call on its way is dropped: its answer is not this path's.
-	asked_.reset();
-	telling_ = false;
-	const QPointer<TelemetryCall> alive(this);
-	take({});
-	if (!alive)
-		return;
-	lookLater();
-	Q_EMIT pathChanged();
+	const Telling tell(*this);
+	drop();
+	tell(&TelemetryCall::pathChanged);
 }
 
 void TelemetryCall::lookLater()
@@ -130,11 +121,11 @@ void TelemetryCall::look()
 {
 	auto state = state_;
 	state.problem = [this]() -> QString {
-		if (!session_ || path_.isEmpty())
+		if (!session() || path_.isEmpty())
 			return {};
-		if (!session_->connected())
+		if (!session()->connected())
 			return said("No device is connected.");
-		const auto endpoint = session_->connection()->endpoint(path_);
+		const auto endpoint = session()->connection()->endpoint(path_);
 		if (endpoint.status() == PathStatus::MemberOfCall)
 			return said("%1 names a part of a call: name the call itself.").arg(path_);
 		if (!endpoint)
@@ -146,58 +137,53 @@ void TelemetryCall::look()
 			return (kind_ == Kind::Command ? said("%1 is a Service: a TelemetryService calls it.")
 			                               : said("%1 is a Command: a TelemetryCommand executes it."))
 			    .arg(path_);
-		if (!session_->allowChanges())
+		if (!session()->allowChanges())
 			return said("This program does not change the device.");
 		return {};
 	}();
-	state.available = session_ && !path_.isEmpty() && state.problem.isEmpty();
-	const QPointer<TelemetryCall> alive(this);
+	state.available = session() && !path_.isEmpty() && state.problem.isEmpty();
+	const Telling tell(*this);
 	take(state);
-	// The session went with a call on its way: nobody will answer it.
-	if (alive && asked_ && !session_)
+	if (tell && asked_ && !session())
 		end(Unknown, status_words::why(client::Status::OutcomeUnknown));
 }
 
 void TelemetryCall::take(const State& state)
 {
 	const State now = state, was = std::exchange(state_, state);
-	const QPointer<TelemetryCall> alive(this);
-	const auto tell = [&alive](bool differs, void (TelemetryCall::*signal)()) {
-		if (differs && alive)
-			Q_EMIT (alive->*signal)();
-	};
-	tell(was.problem != now.problem, &TelemetryCall::problemChanged);
-	tell(was.available != now.available, &TelemetryCall::availableChanged);
-	tell(was.outcomeText != now.outcomeText, &TelemetryCall::outcomeTextChanged);
-	tell(was.outcome != now.outcome, &TelemetryCall::outcomeChanged);
-	if (was.response != now.response && alive)
+	const Telling tell(*this);
+	tell(&TelemetryCall::problemChanged, was.problem != now.problem);
+	tell(&TelemetryCall::availableChanged, was.available != now.available);
+	tell(&TelemetryCall::outcomeTextChanged, was.outcomeText != now.outcomeText);
+	tell(&TelemetryCall::outcomeChanged, was.outcome != now.outcome);
+	if (was.response != now.response && tell)
 		tellResponse();
-	tell(was.busy != now.busy, &TelemetryCall::busyChanged);
+	tell(&TelemetryCall::busyChanged, was.busy != now.busy);
 }
 
 bool TelemetryCall::ask(const QVariant& request)
 {
 	if (asked_)
 		return false;
-	const QPointer<TelemetryCall> alive(this);
+	const Telling tell(*this);
 	// Called from the handler of a property of the last one's end: that end is
 	// told first, while the properties still say how it was.
 	tellFinished();
-	if (!alive || asked_)
+	if (!tell || asked_)
 		return false;
 	// As the session is now, not as it was when last looked at.
 	look();
-	if (!alive || asked_)
+	if (!tell || asked_)
 		return false;
 	const auto answer = std::make_shared<Answer>();
 	answer->to = this;
-	QString why = state_.available ? QString{}
+	QString why = state_.available && session() ? QString{}
 	              : !state_.problem.isEmpty() ? state_.problem
 	                                          : said("It names no call: session and path say which.");
 	if (why.isEmpty()) {
 		const auto value = request.userType() == qMetaTypeId<QJSValue>() ? request.value<QJSValue>().toVariant() : request;
 		QString problem;
-		const auto submitted = session_->connection()->endpoint(path_).call(
+		const auto submitted = session()->connection()->endpoint(path_).call(
 		    value,
 		    [answer](const integration::dynamic::DynamicResult& result) noexcept {
 			    const auto& operation = result.operation;
@@ -256,10 +242,10 @@ void TelemetryCall::end(Outcome outcome, const QString& text, const QVariant& re
 	state.outcomeText = text;
 	if (outcome == Done)
 		state.response = response;
-	const QPointer<TelemetryCall> alive(this);
+	const Telling tell(*this);
 	telling_ = true;
 	take(state);
-	if (alive)
+	if (tell)
 		tellFinished();
 }
 

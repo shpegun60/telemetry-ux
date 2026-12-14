@@ -23,7 +23,7 @@
 #define TELEMETRY_UX_TELEMETRY_RECORDER_HPP
 #pragma once
 #include <Telemetry/Recording/RecordingStore.hpp>
-#include <Telemetry/TelemetrySession.hpp>
+#include <Telemetry/SessionElement.hpp>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtQml/qqmlparserstatus.h>
@@ -33,11 +33,10 @@
 namespace telemetry::ux {
 class SessionReader;
 
-class TelemetryRecorder : public QObject, public QQmlParserStatus {
+class TelemetryRecorder : public SessionElement, public QQmlParserStatus {
 	Q_OBJECT
 	Q_INTERFACES(QQmlParserStatus)
 	QML_ELEMENT
-	Q_PROPERTY(telemetry::ux::TelemetrySession* session READ session WRITE setSession NOTIFY sessionChanged)
 	// A name ending in .sqlite, "2026/pump.sqlite", in the program's own data
 	// folder, or a whole path to one in a folder that exists. A recording that
 	// is there goes on as another run; a file of anything else is left as it is.
@@ -62,8 +61,6 @@ public:
 	explicit TelemetryRecorder(QObject* parent = nullptr);
 	~TelemetryRecorder() override;
 
-	TelemetrySession* session() const;
-	void setSession(TelemetrySession* session);
 	QString file() const;
 	void setFile(const QString& file);
 	QString filePath() const;
@@ -85,7 +82,6 @@ public:
 	static bool place(const QString& file, QString& folder, QString& name, QString& problem);
 
 Q_SIGNALS:
-	void sessionChanged();
 	void fileChanged();
 	void pathsChanged();
 	void intervalChanged();
@@ -102,13 +98,14 @@ private:
 		double saved = 0;
 		QString runId, problem;
 	};
+	void moved() override;
+	void lost() override;
 	void later();
 	void look();
 	void tell();
 	void end(const QString& reason);
 
 	std::unique_ptr<Client> client_;
-	QPointer<TelemetrySession> session_;
 	QPointer<SessionReader> reader_;
 	telemetry::recording::RecordingStore store_;
 	QTimer retry_;

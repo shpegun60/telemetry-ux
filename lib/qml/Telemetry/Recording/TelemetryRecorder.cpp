@@ -8,6 +8,7 @@
 #include "RecordedValues.hpp"
 #include <Telemetry/Recording/LocalPath.hpp>
 #include <Telemetry/SessionReader.hpp>
+#include <Telemetry/Telling.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QStandardPaths>
@@ -40,7 +41,7 @@ public:
 	void placed(const QHash<quint64, Placed>& series) override
 	{
 		forget();
-		const auto storage = owner_.session_ ? owner_.session_->connection()->storage() : nullptr;
+		const auto storage = owner_.session() ? owner_.session()->connection()->storage() : nullptr;
 		if (storage && storage->schema.valid()) {
 			RecordedValues values(*storage);
 			// In the order they were named, which is the file's.
@@ -134,9 +135,9 @@ public:
 	[[nodiscard]] bool ready()
 	{
 		using Identity = integration::qt::ConnectionSession::IdentityState;
-		if (fields_.isEmpty() || !owner_.session_)
+		if (fields_.isEmpty() || !owner_.session())
 			return false;
-		const auto& connection = *owner_.session_->connection();
+		const auto& connection = *owner_.session()->connection();
 		const auto state = connection.identityState();
 		if (state == Identity::Reading)
 			return false;
@@ -189,7 +190,7 @@ private:
 	bool begun_ = false;
 };
 
-TelemetryRecorder::TelemetryRecorder(QObject* parent) : QObject(parent), client_(std::make_unique<Client>(*this))
+TelemetryRecorder::TelemetryRecorder(QObject* parent) : SessionElement(parent), client_(std::make_unique<Client>(*this))
 {
 	connect(&store_, &RecordingStore::changed, this, &TelemetryRecorder::later);
 	connect(&store_, &RecordingStore::finished, this, &TelemetryRecorder::later);
@@ -253,7 +254,7 @@ void TelemetryRecorder::look()
 {
 	using Is = RecordingStore::State;
 	const auto progress = store_.progress();
-	const bool wished = complete_ && active_ && session_ && !paths_.isEmpty();
+	const bool wished = complete_ && active_ && session() && !paths_.isEmpty();
 	// Read for only while it is wished.
 	if (reader_ && reading_ != wished) {
 		reading_ = wished;
@@ -297,10 +298,10 @@ void TelemetryRecorder::look()
 	if (progress.state == Is::Recording && client_->begun())
 		said_.clear();
 	deviceProblem_ = problem;
-	if (problem.isEmpty() && wished && !session_->connected()) {
+	if (problem.isEmpty() && wished && !session()->connected()) {
 		deviceProblem_ = tr("No device is connected.");
 	} else if (problem.isEmpty() && wished) {
-		const auto storage = session_->connection()->storage();
+		const auto storage = session()->connection()->storage();
 		for (const auto& path : std::as_const(paths_))
 			if (storage && deviceProblem_.isEmpty())
 				deviceProblem_ = SessionReader::refusal(storage->schema, path);
@@ -327,39 +328,30 @@ void TelemetryRecorder::tell()
 	now.runId = runId_;
 	now.problem = !active_ ? QString{} : !said_.isEmpty() ? said_ : deviceProblem_;
 	const State was = std::exchange(state_, now);
-	const QPointer<TelemetryRecorder> alive(this);
-	const auto say = [&alive](bool differs, void (TelemetryRecorder::*signal)()) {
-		if (differs && alive)
-			Q_EMIT (alive->*signal)();
-	};
-	say(was.runId != now.runId, &TelemetryRecorder::runIdChanged);
-	say(was.recording != now.recording, &TelemetryRecorder::recordingChanged);
-	say(was.saved != now.saved, &TelemetryRecorder::savedChanged);
-	say(was.problem != now.problem, &TelemetryRecorder::problemChanged);
+	const Telling say(*this);
+	say(&TelemetryRecorder::runIdChanged, was.runId != now.runId);
+	say(&TelemetryRecorder::recordingChanged, was.recording != now.recording);
+	say(&TelemetryRecorder::savedChanged, was.saved != now.saved);
+	say(&TelemetryRecorder::problemChanged, was.problem != now.problem);
 }
 
-TelemetrySession* TelemetryRecorder::session() const
+void TelemetryRecorder::moved()
 {
-	return session_;
-}
-
-void TelemetryRecorder::setSession(TelemetrySession* session)
-{
-	if (session_ == session)
-		return;
 	if (reader_ && reading_)
 		reader_->remove(*client_);
-	if (session_)
-		disconnect(session_, nullptr, this, nullptr);
 	reading_ = false;
-	session_ = session;
-	reader_ = session ? session->reader() : nullptr;
-	if (session) {
-		connect(session, &TelemetrySession::stateChanged, this, &TelemetryRecorder::later);
-		connect(session, &TelemetrySession::deviceChanged, this, &TelemetryRecorder::later);
+	reader_ = session() ? session()->reader() : nullptr;
+	if (session()) {
+		connect(session(), &TelemetrySession::stateChanged, this, &TelemetryRecorder::later);
+		connect(session(), &TelemetrySession::deviceChanged, this, &TelemetryRecorder::later);
 	}
-	client_->placed({});
-	Q_EMIT sessionChanged();
+	client_->forget();
+	later();
+}
+
+void TelemetryRecorder::lost()
+{
+	moved();
 }
 
 QString TelemetryRecorder::file() const

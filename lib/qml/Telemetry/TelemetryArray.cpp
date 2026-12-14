@@ -6,34 +6,34 @@
  */
 #include "TelemetryArray.hpp"
 #include "ArrayReader.hpp"
+#include "Telling.hpp"
 #include <algorithm>
 #include <utility>
 
 namespace telemetry::ux {
 
-TelemetryArray::TelemetryArray(QObject* parent) : QObject(parent)
+TelemetryArray::TelemetryArray(QObject* parent) : SessionElement(parent)
 {}
 
 TelemetryArray::~TelemetryArray()
 {
-	detach();
+	leave();
 }
 
-TelemetrySession* TelemetryArray::session() const
+void TelemetryArray::moved()
 {
-	return session_;
+	leave();
+	join();
 }
 
-void TelemetryArray::setSession(TelemetrySession* session)
+void TelemetryArray::lost()
 {
-	if (session_ == session)
+	if (path_.isEmpty())
 		return;
-	detach();
-	session_ = session;
-	const QPointer<TelemetryArray> alive(this);
-	attach();
-	if (alive)
-		Q_EMIT sessionChanged();
+	auto state = state_;
+	state.available = false;
+	state.problem = tr("No device is connected.");
+	take(state);
 }
 
 QString TelemetryArray::path() const
@@ -45,12 +45,11 @@ void TelemetryArray::setPath(const QString& path)
 {
 	if (path_ == path)
 		return;
-	detach();
+	leave();
 	path_ = path;
-	const QPointer<TelemetryArray> alive(this);
-	attach();
-	if (alive)
-		Q_EMIT pathChanged();
+	const Telling tell(*this);
+	join();
+	tell(&TelemetryArray::pathChanged);
 }
 
 int TelemetryArray::interval() const
@@ -69,18 +68,15 @@ void TelemetryArray::setInterval(int milliseconds)
 	Q_EMIT intervalChanged();
 }
 
-void TelemetryArray::attach()
+// What another has had read of that path already, or nothing: the reading of the
+// path before is not this one's.
+void TelemetryArray::join()
 {
-	// Another path's reading is not this one's.
-	const QPointer<TelemetryArray> alive(this);
-	take({});
-	if (!alive || !session_ || path_.isEmpty() || reader_)
-		return;
-	reader_ = session_->arrays();
-	reader_->add(*this);
+	reader_ = session() && !path_.isEmpty() ? session()->arrays() : nullptr;
+	take(reader_ ? reader_->add(*this) : State{});
 }
 
-void TelemetryArray::detach()
+void TelemetryArray::leave()
 {
 	if (reader_)
 		reader_->remove(*this);
@@ -92,17 +88,13 @@ void TelemetryArray::take(const State& state)
 	// Both kept: what hears one of these may move this to another path or
 	// destroy it.
 	const State now = state, was = std::exchange(state_, state);
-	const QPointer<TelemetryArray> alive(this);
-	const auto tell = [&alive](bool differs, void (TelemetryArray::*signal)()) {
-		if (differs && alive)
-			Q_EMIT (alive->*signal)();
-	};
-	tell(was.unit != now.unit, &TelemetryArray::unitChanged);
-	tell(was.low != now.low || was.high != now.high, &TelemetryArray::rangeChanged);
-	tell(was.values.size() != now.values.size(), &TelemetryArray::countChanged);
-	tell(was.reading != now.reading, &TelemetryArray::valuesChanged);
-	tell(was.available != now.available, &TelemetryArray::availableChanged);
-	tell(was.problem != now.problem, &TelemetryArray::problemChanged);
+	const Telling tell(*this);
+	tell(&TelemetryArray::unitChanged, was.unit != now.unit);
+	tell(&TelemetryArray::rangeChanged, was.low != now.low || was.high != now.high);
+	tell(&TelemetryArray::countChanged, was.values.size() != now.values.size());
+	tell(&TelemetryArray::valuesChanged, was.reading != now.reading);
+	tell(&TelemetryArray::availableChanged, was.available != now.available);
+	tell(&TelemetryArray::problemChanged, was.problem != now.problem);
 }
 
 bool TelemetryArray::available() const

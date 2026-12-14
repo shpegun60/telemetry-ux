@@ -16,7 +16,7 @@
 #ifndef TELEMETRY_UX_TELEMETRY_TRACES_HPP
 #define TELEMETRY_UX_TELEMETRY_TRACES_HPP
 #pragma once
-#include "TelemetrySession.hpp"
+#include "SessionElement.hpp"
 #include <Telemetry/UX/WatchTraces.hpp>
 #include <QtCore/QPointer>
 #include <QtQml/QQmlListProperty>
@@ -57,11 +57,10 @@ private:
 	double multiplier_ = 1, offset_ = 0;
 };
 
-class TelemetryTraces : public QObject {
+class TelemetryTraces : public SessionElement {
 	Q_OBJECT
 	QML_ELEMENT
 	Q_CLASSINFO("DefaultProperty", "curves")
-	Q_PROPERTY(telemetry::ux::TelemetrySession* session READ session WRITE setSession NOTIFY sessionChanged)
 	// The short way, each in the palette's next colour; before the curves.
 	Q_PROPERTY(QStringList paths READ paths WRITE setPaths NOTIFY pathsChanged)
 	Q_PROPERTY(QQmlListProperty<telemetry::ux::TelemetryCurve> curves READ curves CONSTANT)
@@ -76,8 +75,6 @@ class TelemetryTraces : public QObject {
 public:
 	explicit TelemetryTraces(QObject* parent = nullptr);
 	~TelemetryTraces() override;
-	TelemetrySession* session() const;
-	void setSession(TelemetrySession* session);
 	QStringList paths() const;
 	void setPaths(const QStringList& paths);
 	QQmlListProperty<TelemetryCurve> curves();
@@ -87,7 +84,6 @@ public:
 	QString problem() const;
 
 Q_SIGNALS:
-	void sessionChanged();
 	void pathsChanged();
 	void intervalChanged();
 	void problemChanged();
@@ -98,20 +94,23 @@ private:
 	static qsizetype count(QQmlListProperty<TelemetryCurve>* list);
 	static TelemetryCurve* at(QQmlListProperty<TelemetryCurve>* list, qsizetype index);
 	static void clear(QQmlListProperty<TelemetryCurve>* list);
+	void moved() override;
+	void lost() override;
 	QStringList wanted() const;
-	void follow();
 	void draw();
+	void plot();
 	void dress(const TelemetryCurve& curve);
+	void later();
 	void say();
 
 	std::unique_ptr<Client> client_;
-	QPointer<TelemetrySession> session_;
 	QPointer<SessionReader> reader_;
 	QStringList paths_, drawn_;
 	QList<QPointer<TelemetryCurve>> curves_;
 	WatchTraces traces_;
 	QString problem_;
 	int interval_ = 100;
+	bool queued_ = false;
 };
 
 } // namespace telemetry::ux

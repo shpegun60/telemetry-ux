@@ -1,4 +1,5 @@
 #include "TelemetryHistory.hpp"
+#include <Telemetry/Telling.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <algorithm>
@@ -53,8 +54,9 @@ void TelemetryHistory::setRecorder(TelemetryRecorder* recorder)
 		connect(recorder, &QObject::destroyed, this, &TelemetryHistory::later);
 	}
 	later();
-	Q_EMIT recorderChanged();
-	Q_EMIT fileChanged();
+	const Telling tell(*this);
+	tell(&TelemetryHistory::recorderChanged);
+	tell(&TelemetryHistory::fileChanged);
 }
 
 void TelemetryHistory::classBegin()

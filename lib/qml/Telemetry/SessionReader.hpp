@@ -56,7 +56,8 @@ public:
 	explicit SessionReader(TelemetrySession& session);
 	~SessionReader() override;
 
-	void add(TelemetryField& field);
+	// What is known of its path already.
+	[[nodiscard]] TelemetryField::State add(TelemetryField& field);
 	void remove(TelemetryField& field);
 	void add(ReadingClient& client);
 	void remove(ReadingClient& client);
