@@ -3,7 +3,7 @@
 #define TELEMETRY_UX_WATCH_TRACES_HPP
 #pragma once
 #include "UndoHistory.hpp"
-#include "WatchFrame.hpp"
+#include <Telemetry/UX/WatchFrame.hpp>
 #include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>

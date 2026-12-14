@@ -4,7 +4,7 @@
  * @author Ruslan Kovtun (shpegun60)
  * SPDX-License-Identifier: MIT
  *
- * Apart from SessionReader: an array is one request of its own, not a value to
+ * Apart from ValueReader: an array is one request of its own, not a value to
  * group with others, and the next is asked only when the last has come.
  */
 #ifndef TELEMETRY_UX_ARRAY_READER_HPP

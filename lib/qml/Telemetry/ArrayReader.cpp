@@ -97,6 +97,7 @@ void ArrayReader::look()
 			at->asked.reset();
 			at->begunMs = 0;
 			at->state.available = false;
+			at->state.status = Status::NoDevice;
 			at->state.problem = said("No device is connected.");
 			tell(path);
 			if (!alive)
@@ -137,8 +138,9 @@ void ArrayReader::ask(const QString& path, Entry& entry)
 {
 	const auto storage = session_.connection()->storage();
 	const auto endpoint = session_.connection()->endpoint(path);
-	const auto refuse = [&entry](const QString& why) {
+	const auto refuse = [&entry](const QString& why, Status status = Status::NoSuchPath) {
 		entry.state.available = false;
+		entry.state.status = status;
 		entry.state.problem = why;
 	};
 	if (!storage || !endpoint)
@@ -172,8 +174,13 @@ void ArrayReader::ask(const QString& path, Entry& entry)
 			QTimer::singleShot(0, reply->to.data(), [reply] { reply->to->answered(reply); });
 	});
 	if (!submitted)
-		return refuse(status_words::why(submitted.status));
+		return refuse(status_words::why(submitted.status), Status::Failed);
 	entry.asked = reply;
+	// Nothing is wrong any more; the numbers come with the answer.
+	if (entry.state.status != Status::Ok && entry.state.status != Status::Failed) {
+		entry.state.status = Status::Waiting;
+		entry.state.problem.clear();
+	}
 }
 
 void ArrayReader::answered(const std::shared_ptr<Reply>& reply)
@@ -192,10 +199,12 @@ void ArrayReader::answered(const std::shared_ptr<Reply>& reply)
 			                                       element->scalarCode);
 		at->state.values = std::move(values);
 		at->state.available = true;
+		at->state.status = Status::Ok;
 		at->state.problem.clear();
 		++at->state.reading;
 	} else {
 		at->state.available = false;
+		at->state.status = Status::Failed;
 		const auto& operation = reply->operation;
 		const auto why = status_words::why(operation.status, operation.operation, operation.dispatch, operation.endpointStatus);
 		at->state.problem = why.isEmpty() ? said("The device's answer could not be read.") : why;

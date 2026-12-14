@@ -8,12 +8,12 @@
 #include "DynamicModels.hpp"
 #include "EndpointPreviews.hpp"
 #include "QmlTypes.hpp"
-#include "SchemaText.hpp"
-#include "ScalarEditorMetadata.hpp"
-#include "ValueLimitsWords.hpp"
-#include "ValueWords.hpp"
-#include "WatchLeaves.hpp"
-#include "PathGrammar.hpp"
+#include <Telemetry/UX/SchemaText.hpp>
+#include <Telemetry/UX/ScalarEditorMetadata.hpp>
+#include <Telemetry/UX/ValueLimitsWords.hpp>
+#include <Telemetry/UX/ValueWords.hpp>
+#include <Telemetry/UX/WatchLeaves.hpp>
+#include <Telemetry/UX/PathGrammar.hpp>
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QHash>

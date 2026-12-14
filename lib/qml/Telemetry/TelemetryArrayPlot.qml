@@ -27,6 +27,7 @@ FocusScope {
     property alias cursor: view.cursor
     readonly property alias cursorText: view.cursorText
     readonly property string problem: array ? array.problem : ""
+    readonly property int status: array ? array.status : Telemetry.Idle
 
     implicitWidth: 480
     implicitHeight: 220
@@ -55,12 +56,12 @@ FocusScope {
         event.accepted = true
     }
 
-    ArrayView {
+    TelemetryArrayView {
         id: view
         objectName: "arrayView"
         anchors.fill: parent
         anchors.margins: 3
-        form: root.form === TelemetryArrayPlot.Bars ? ArrayView.Bars : ArrayView.Line
+        form: root.form === TelemetryArrayPlot.Bars ? TelemetryArrayView.Bars : TelemetryArrayView.Line
         curveColor: root.curveColor
         gridColor: Theme.outlineVariant
         labelColor: Theme.textSecondary

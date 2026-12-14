@@ -17,19 +17,19 @@ qt_add_qml_module(telemetry_ux_configurator STATIC NO_PLUGIN NO_CACHEGEN
               OUTPUT_TARGETS _telemetry_ux_qml_objects)
 add_library(TelemetryUX::configurator ALIAS telemetry_ux_configurator)
 set_target_properties(telemetry_ux_configurator PROPERTIES EXPORT_NAME configurator)
-target_sources(telemetry_ux_configurator PRIVATE PresentationOverlay.cpp PresentationOverlay.hpp TrendHistory.cpp TrendHistory.hpp WatchSample.hpp WatchFrame.hpp
+target_sources(telemetry_ux_configurator PRIVATE PresentationOverlay.cpp PresentationOverlay.hpp TrendHistory.cpp TrendHistory.hpp
     FileContent.cpp FileContent.hpp FileTextModels.cpp FileTextModels.hpp HexView.cpp HexView.hpp QmlTypes.cpp QmlTypes.hpp
     Clipboard.cpp Clipboard.hpp JsonContent.cpp JsonContent.hpp TreeFilter.cpp TreeFilter.hpp ToolIcon.cpp ToolIcon.hpp
-    PathGrammar.cpp PathGrammar.hpp PathCompletion.cpp PathCompletion.hpp
-    DeviceBytes.cpp DeviceBytes.hpp WatchCoverage.cpp WatchCoverage.hpp EventLog.cpp EventLog.hpp WatchKey.hpp
-    WatchRows.cpp WatchRows.hpp WatchTraces.cpp WatchTraces.hpp TraceView.cpp TraceView.hpp TraceFrame.hpp TraceCurves.cpp TraceCurves.hpp ValueWords.hpp
+    PathCompletion.cpp PathCompletion.hpp
+    DeviceBytes.cpp DeviceBytes.hpp WatchCoverage.cpp WatchCoverage.hpp EventLog.cpp EventLog.hpp
+    WatchRows.cpp WatchRows.hpp WatchTraces.cpp WatchTraces.hpp TraceView.cpp TraceView.hpp TraceFrame.hpp TraceCurves.cpp TraceCurves.hpp
     UndoStep.cpp UndoStep.hpp UndoHistory.cpp UndoHistory.hpp UndoScope.cpp UndoScope.hpp UndoRouter.cpp UndoRouter.hpp
     Motion.cpp Motion.hpp Wording.cpp Wording.hpp ColumnArrangement.cpp ColumnArrangement.hpp)
 target_compile_features(telemetry_ux_configurator PUBLIC cxx_std_17)
 target_include_directories(telemetry_ux_configurator PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../..>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-target_link_libraries(telemetry_ux_configurator PUBLIC Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(telemetry_ux_configurator PUBLIC TelemetryUX::core Qt6::Quick Qt6::QuickControls2)
 # Private: Qt Canvas Painter links Qt6::Widgets publicly, and QT_WIDGETS_LIB in a
 # consumer makes QtTest take its QGuiApplication for a QApplication.
 target_link_libraries(telemetry_ux_configurator PRIVATE Qt6::CanvasPainter)
@@ -59,8 +59,8 @@ install(FILES Configurator.qml FieldEditor.qml CommandPanel.qml ServicePanel.qml
     "${CMAKE_CURRENT_BINARY_DIR}/telemetry_ux_configurator.qmltypes"
     DESTINATION "${TELEMETRY_UX_QML_INSTALL_DIR}/Telemetry/UX")
 install(FILES PresentationOverlay.hpp TrendHistory.hpp FileContent.hpp FileTextModels.hpp HexView.hpp QmlTypes.hpp Clipboard.hpp
-    WatchSample.hpp WatchFrame.hpp JsonContent.hpp TreeFilter.hpp ToolIcon.hpp DeviceBytes.hpp WatchCoverage.hpp EventLog.hpp WatchKey.hpp WatchRows.hpp WatchTraces.hpp TraceView.hpp
-    UndoStep.hpp UndoHistory.hpp UndoScope.hpp UndoRouter.hpp PathGrammar.hpp PathCompletion.hpp Motion.hpp Wording.hpp ColumnArrangement.hpp
+    JsonContent.hpp TreeFilter.hpp ToolIcon.hpp DeviceBytes.hpp WatchCoverage.hpp EventLog.hpp WatchRows.hpp WatchTraces.hpp TraceView.hpp
+    UndoStep.hpp UndoHistory.hpp UndoScope.hpp UndoRouter.hpp PathCompletion.hpp Motion.hpp Wording.hpp ColumnArrangement.hpp
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")
 
 # Runtime providers are a separate optional export. A pure Qt consumer of the
@@ -72,11 +72,8 @@ if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
     add_library(telemetry_ux_dynamic_configurator STATIC
         DynamicModels.cpp DynamicModels.hpp TraceDescription.cpp TraceDescription.hpp DynamicConfiguratorProvider.cpp
         DynamicConfiguratorProvider.hpp DynamicConfiguratorBinding.hpp
-        WatchlistModel.cpp WatchlistModel.hpp DynamicWatchlist.cpp DynamicWatchlist.hpp
         DynamicBatch.cpp DynamicBatch.hpp EndpointPaths.cpp EndpointPaths.hpp EndpointPreviews.cpp EndpointPreviews.hpp
-        SchemaText.cpp SchemaText.hpp ScalarEditorMetadata.hpp ValueLimitsWords.hpp WatchLeaves.cpp WatchLeaves.hpp
-        WatchFormat.cpp WatchFormat.hpp ReadPortions.cpp ReadPortions.hpp RequestArguments.cpp RequestArguments.hpp
-        StatusWords.cpp StatusWords.hpp ModbusMapRows.cpp ModbusMapRows.hpp ModbusExport.cpp ModbusExport.hpp
+        RequestArguments.cpp RequestArguments.hpp ModbusMapRows.cpp ModbusMapRows.hpp ModbusExport.cpp ModbusExport.hpp
         ModbusMapFile.cpp ModbusMapFile.hpp)
     add_library(TelemetryUX::dynamic_configurator ALIAS telemetry_ux_dynamic_configurator)
     set_target_properties(telemetry_ux_dynamic_configurator PROPERTIES
@@ -87,16 +84,15 @@ if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
     # modbus_wire: the TMB1 parser the Modbus map's rows are read with (MB-1c).
     target_link_libraries(telemetry_ux_dynamic_configurator PUBLIC
-        TelemetryUX::configurator Telemetry::workbench Telemetry::modbus_wire)
+        TelemetryUX::values TelemetryUX::configurator Telemetry::workbench Telemetry::modbus_wire)
     install(TARGETS telemetry_ux_dynamic_configurator EXPORT TelemetryUXDynamicTargets
         ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     install(EXPORT TelemetryUXDynamicTargets NAMESPACE TelemetryUX::
         DESTINATION "${_telemetry_ux_package_dir}")
-    install(FILES DynamicModels.hpp DynamicConfiguratorProvider.hpp DynamicConfiguratorBinding.hpp ScalarEditor.hpp
-        WatchlistModel.hpp DynamicWatchlist.hpp DynamicBatch.hpp EndpointPreviews.hpp WatchLeaves.hpp WatchFormat.hpp
-        ReadPortions.hpp RequestArguments.hpp StatusWords.hpp ModbusMapFile.hpp
+    install(FILES DynamicModels.hpp DynamicConfiguratorProvider.hpp DynamicConfiguratorBinding.hpp
+        DynamicBatch.hpp EndpointPreviews.hpp RequestArguments.hpp ModbusMapFile.hpp
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")
 endif()
 
@@ -118,7 +114,7 @@ if(TELEMETRY_UX_BUILD_QT_CONNECTION)
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../..>"
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
     target_link_libraries(telemetry_ux_qt_connection PUBLIC
-        TelemetryUX::dynamic_configurator Telemetry::qt_connection)
+        TelemetryUX::reading TelemetryUX::dynamic_configurator Telemetry::qt_connection)
     # GCC 13 at -O3 reports the shared_ptr a request's completion captures, held
     # in a std::optional inside the SDK's DelegateSlot, as maybe uninitialized:
     # GCC's known false positive for engaged optionals (bug 80635); Clang and

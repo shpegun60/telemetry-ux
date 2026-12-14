@@ -1,25 +1,25 @@
 // Shared native execution, independent Qt presentation. Ruslan Kovtun, codexAi. MIT.
 #include "DynamicConfiguratorProvider.hpp"
 #include "TraceDescription.hpp"
-#include "ValueLimitsWords.hpp"
+#include <Telemetry/UX/ValueLimitsWords.hpp>
 #include "RequestArguments.hpp"
-#include "SchemaText.hpp"
+#include <Telemetry/UX/SchemaText.hpp>
 #include "EndpointPreviews.hpp"
-#include "DynamicWatchlist.hpp"
+#include <Telemetry/UX/DynamicWatchlist.hpp>
 #include "DynamicBatch.hpp"
 #include "EndpointPaths.hpp"
 #include "EventLog.hpp"
 #include "ModbusExport.hpp"
 #include "ModbusMapRows.hpp"
-#include "PathGrammar.hpp"
-#include "ScalarEditor.hpp"
-#include "ScalarEditorMetadata.hpp"
-#include "StatusWords.hpp"
+#include <Telemetry/UX/PathGrammar.hpp>
+#include <Telemetry/UX/ScalarEditor.hpp>
+#include <Telemetry/UX/ScalarEditorMetadata.hpp>
+#include <Telemetry/UX/StatusWords.hpp>
 #include "Wording.hpp"
 #include "WatchCoverage.hpp"
 #include "WatchRows.hpp"
 #include "WatchTraces.hpp"
-#include "WatchFormat.hpp"
+#include <Telemetry/UX/WatchFormat.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
@@ -499,15 +499,16 @@ struct DynamicConfiguratorProvider::Impl {
 			QHash<quint64, QString> paths;
 			QHash<QString, bool> categorical;
 			const auto* own = qobject_cast<const WatchlistModel*>(plotWatch.model());
+			// Of this schema alone: it ends with its connection.
+			WatchLeaves leaves;
 			for (const auto* model : {watched, own}) {
 				for (int row = 0; model && row < model->count(); ++row) {
 					const auto key = model->key(row);
 					if (watch_key::isUnresolved(key))
 						continue;
-					const auto index = model->index(row, 0, {});
-					const auto path = index.data(WatchlistModel::NameRole).toString();
+					const auto path = model->index(row, 0, {}).data(WatchlistModel::NameRole).toString();
 					paths.insert(quint64(key), path);
-					categorical.insert(path, describeTrace(traces, path, index, schema()));
+					categorical.insert(path, describeTrace(traces, pathValue(schema(), leaves, path)));
 				}
 			}
 			traces.setPaths(membership, std::move(paths), std::move(categorical), frame.completed.monotonicNs);
@@ -5266,6 +5267,11 @@ void DynamicConfiguratorProvider::setHistory(UndoHistory* history)
 	d->traces.setHistory(history);
 	d->batch.setHistory(history);
 	Q_EMIT historyChanged();
+}
+
+bool DynamicConfiguratorProvider::polls(quint64 key) const
+{
+	return d->watch.active() && d->held().contains(key);
 }
 
 int DynamicConfiguratorProvider::watchState(const QModelIndex& index) const

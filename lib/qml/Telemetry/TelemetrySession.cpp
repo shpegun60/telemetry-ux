@@ -6,8 +6,8 @@
  */
 #include "TelemetrySession.hpp"
 #include "ArrayReader.hpp"
-#include "SessionReader.hpp"
 #include "Telling.hpp"
+#include <Telemetry/UX/ValueReader.hpp>
 #include <QtCore/QTimer>
 #include <algorithm>
 #include <utility>
@@ -138,16 +138,21 @@ void TelemetrySession::setFieldInterval(int milliseconds)
 		return;
 	fieldInterval_ = milliseconds;
 	if (reader_)
-		reader_->later();
+		reader_->setInterval(milliseconds);
 	Q_EMIT fieldIntervalChanged();
 }
 
-SessionReader* TelemetrySession::reader()
+ValueReader* TelemetrySession::reader()
 {
-	if (!reader_) {
-		reader_ = new SessionReader(*this);
-		reader_->allow(allowChanges_);
-	}
+	if (reader_)
+		return reader_;
+	reader_ = new ValueReader(binding_);
+	reader_->allow(allowChanges_);
+	reader_->setInterval(fieldInterval_);
+	// What the panels' Watchlist reads often enough is not asked for again.
+	reader_->share([panels = provider_](WatchKey key) { return panels->polls(key) ? panels->watchIntervalMs() : -1; });
+	connect(provider_, &DynamicConfiguratorProvider::watchCompleted, reader_, &ValueReader::arrived);
+	connect(provider_, &DynamicConfiguratorProvider::stateChanged, reader_, &ValueReader::later);
 	return reader_;
 }
 
@@ -156,11 +161,6 @@ ArrayReader* TelemetrySession::arrays()
 	if (!arrays_)
 		arrays_ = new ArrayReader(*this);
 	return arrays_;
-}
-
-DynamicConfiguratorProvider* TelemetrySession::newReader()
-{
-	return binding_.createProvider();
 }
 
 bool TelemetrySession::connected() const
@@ -176,6 +176,11 @@ bool TelemetrySession::connecting() const
 QString TelemetrySession::problem() const
 {
 	return refusal_.isEmpty() ? session_.lastError() : refusal_;
+}
+
+Status TelemetrySession::status() const
+{
+	return connected() ? Status::Ok : connecting() ? Status::Waiting : problem().isEmpty() ? Status::Idle : Status::Failed;
 }
 
 QString TelemetrySession::deviceName() const

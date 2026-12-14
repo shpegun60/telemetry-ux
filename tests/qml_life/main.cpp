@@ -416,6 +416,9 @@ void life(Act act, const char* what, const QString& folder)
 				      QStringLiteral("%1, %2, still says %3")
 				          .arg(QLatin1String(element.kind->name), QLatin1String(what),
 				               QLatin1String(property)));
+		check(element.object->property("status").toInt() != int(ux::Status::Ok), __LINE__,
+		      QStringLiteral("%1, %2, says it is well")
+		          .arg(QLatin1String(element.kind->name), QLatin1String(what)));
 		check(!element.object->session(), __LINE__,
 		      QStringLiteral("%1, %2, still has a session")
 		          .arg(QLatin1String(element.kind->name), QLatin1String(what)));
@@ -426,11 +429,158 @@ void life(Act act, const char* what, const QString& folder)
 	             taken.elapsed());
 }
 
+// The view of a plot, as far as a look into a recording knows it.
+class View final : public QObject {
+	Q_OBJECT
+Q_SIGNALS:
+	void drawn();
+	void viewChanged();
+};
+
+// A recording and the looks into it, while it is written: the same contract, with
+// a file and a recorder in the place of a session.
+enum class End { DestroyIt, DestroyHistory, DestroyRecorder, TakeHistory, AnotherFile };
+
+void historyLife(End end, const char* what, const QString& folder)
+{
+	QElapsedTimer taken;
+	taken.start();
+	Device device;
+	ux::TelemetrySession session;
+	session.setPort(int(device.listener.port()));
+	CHECK(session.open() && await([&] { return session.connected(); }));
+	struct Look {
+		std::unique_ptr<ux::TelemetryHistory> history = std::make_unique<ux::TelemetryHistory>();
+		std::unique_ptr<ux::TelemetryHistoryTraces> traces = std::make_unique<ux::TelemetryHistoryTraces>();
+		std::unique_ptr<Actor> actor;
+		QString name;
+	};
+	std::unique_ptr<ux::TelemetryRecorder> recorder;
+	const auto file = QDir(folder).filePath(QStringLiteral("runs.sqlite"));
+	std::vector<std::unique_ptr<Look>> all;
+	const auto hear = [&](bool ofHistory, const QMetaObject& meta) {
+		for (int at = QObject::staticMetaObject.methodCount(); at < meta.methodCount(); ++at)
+			for (int coming = 1; meta.method(at).methodType() == QMetaMethod::Signal && coming <= 2; ++coming) {
+				auto look = std::make_unique<Look>();
+				auto* self = look.get();
+				look->name = QStringLiteral("%1.%2 at its coming %3, %4")
+				                 .arg(QLatin1String(meta.className()), QLatin1String(meta.method(at).methodSignature()))
+				                 .arg(coming)
+				                 .arg(QLatin1String(what));
+				look->actor = std::make_unique<Actor>(coming, [self, ofHistory, end, &recorder] {
+					switch (end) {
+						case End::DestroyIt:
+							if (ofHistory)
+								self->history.reset();
+							else
+								self->traces.reset();
+							return true;
+						case End::DestroyHistory:
+							self->history.reset();
+							return true;
+						case End::DestroyRecorder: {
+							const bool there = bool(recorder);
+							recorder.reset();
+							return there;
+						}
+						case End::TakeHistory: self->traces->setHistory(nullptr); return true;
+						case End::AnotherFile:
+							if (!self->history)
+								return false;
+							self->history->setRecorder(nullptr);
+							if (self->history)
+								self->history->setFile(QStringLiteral("no recording.txt"));
+							return true;
+					}
+					return false;
+				});
+				const QObject* heard = ofHistory ? static_cast<QObject*>(look->history.get()) : look->traces.get();
+				CHECK(QObject::connect(heard, meta.method(at), look->actor.get(),
+				                       Actor::staticMetaObject.method(Actor::staticMetaObject.indexOfSlot("hear()"))));
+				all.push_back(std::move(look));
+			}
+	};
+	hear(true, ux::TelemetryHistory::staticMetaObject);
+	hear(false, ux::TelemetryHistoryTraces::staticMetaObject);
+	const auto left = [&all] {
+		return std::count_if(all.cbegin(), all.cend(), [](const auto& look) { return !look->actor->acted(); });
+	};
+	View view;
+	const std::array<std::function<void(Look&, int)>, 9> steps{
+	    [&](Look& look, int) {
+		    if (look.history)
+			    look.history->setRecorder(recorder.get());
+	    },
+	    [&](Look& look, int) {
+		    if (look.traces && look.history)
+			    look.traces->setHistory(look.history.get());
+	    },
+	    [&](Look& look, int round) {
+		    if (look.traces)
+			    look.traces->setPaths({round % 2 ? QStringLiteral("m/Level") : QStringLiteral("m/Nothing")});
+	    },
+	    [&](Look& look, int round) {
+		    if (look.traces)
+			    look.traces->setView(round % 2 ? &view : nullptr);
+	    },
+	    [](Look& look, int) {
+		    if (look.traces)
+			    (void)look.traces->selectAllRuns();
+	    },
+	    [](Look& look, int) {
+		    if (look.traces)
+			    (void)look.traces->selectRun(0);
+	    },
+	    [](Look& look, int round) {
+		    if (look.history && round % 4 == 3)
+			    look.history->setRecorder(nullptr);
+	    },
+	    [](Look& look, int round) {
+		    if (look.history && round % 4 == 3)
+			    look.history->setFile(QStringLiteral("%1.sqlite").arg(round));
+	    },
+	    [](Look& look, int round) {
+		    if (look.traces && round % 4 == 3)
+			    look.traces->setHistory(nullptr);
+	    },
+	};
+	int round = 0;
+	for (; left() > 0 && taken.elapsed() < 120000; ++round) {
+		if (!recorder) {
+			recorder = std::make_unique<ux::TelemetryRecorder>();
+			recorder->setFile(file);
+			recorder->setPaths({QStringLiteral("m/Level")});
+			recorder->setInterval(20);
+			recorder->setSession(&session);
+			recorder->setActive(true);
+		}
+		(void)await([&] { return !recorder || recorder->recording(); }, 5000);
+		for (std::size_t step = 0; step < steps.size(); ++step) {
+			for (auto& look : all)
+				steps[step](*look, round);
+			// What follows a run looks at it twice a second.
+			QTest::qWait(step == 2 && round % 2 ? 700 : 40);
+			Q_EMIT view.viewChanged();
+		}
+	}
+	for (const auto& look : all)
+		check(look->actor->acted(), __LINE__, look->name + QStringLiteral(" never acted"));
+	recorder.reset();
+	for (auto& look : all)
+		look->history.reset();
+	QTest::qWait(100);
+	for (const auto& look : all)
+		if (look->traces)
+			check(!look->traces->history() && !look->traces->hasDatabase() && !look->traces->writing(), __LINE__,
+			      look->name + QStringLiteral(" still shows a file"));
+	std::fprintf(stderr, "a recording, %s: %zu handlers acted in %d rounds, %lld ms\n", what, all.size(), round, taken.elapsed());
+}
+
 // The session's own signals, each at its first three comings in a session of its
 // own, with one of every element over it.
 void sessionLife()
 {
-	enum class End {
+	enum class Then {
 		Destroy,
 		Close,
 		Open
@@ -442,19 +592,19 @@ void sessionLife()
 	for (int at = QObject::staticMetaObject.methodCount(); at < meta->methodCount(); ++at) {
 		if (meta->method(at).methodType() != QMetaMethod::Signal)
 			continue;
-		for (const auto end : {End::Destroy, End::Close, End::Open})
+		for (const auto end : {Then::Destroy, Then::Close, Then::Open})
 			for (int coming = 1; coming <= 3; ++coming) {
 				Device device;
 				auto session = std::make_unique<ux::TelemetrySession>();
 				Actor actor(coming, [&session, end] {
 					switch (end) {
-						case End::Destroy:
+						case Then::Destroy:
 							session.reset();
 							break;
-						case End::Close:
+						case Then::Close:
 							session->close();
 							break;
-						case End::Open:
+						case Then::Open:
 							(void)session->open();
 							break;
 					}
@@ -570,6 +720,16 @@ int main(int argc, char** argv)
 		const auto own = folder.filePath(QString::number(++part));
 		CHECK(QDir().mkpath(own));
 		life(act, what, own);
+	}
+	for (const auto& [end, what] :
+	     std::array<std::pair<End, const char*>, 5>{{{End::DestroyIt, "destroyed"},
+	                                                  {End::DestroyHistory, "the history destroyed"},
+	                                                  {End::DestroyRecorder, "the recorder destroyed"},
+	                                                  {End::TakeHistory, "the history taken away"},
+	                                                  {End::AnotherFile, "another file"}}}) {
+		const auto own = folder.filePath(QString::number(++part));
+		CHECK(QDir().mkpath(own));
+		historyLife(end, what, own);
 	}
 	sessionLife();
 	std::printf("Qml life checks=%u acted=%u warnings=%u\n", checks, acted, warnings);

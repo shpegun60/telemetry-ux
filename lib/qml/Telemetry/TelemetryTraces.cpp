@@ -5,9 +5,9 @@
  * SPDX-License-Identifier: MIT
  */
 #include "TelemetryTraces.hpp"
-#include "SessionReader.hpp"
 #include "Telling.hpp"
 #include <Telemetry/UX/TraceDescription.hpp>
+#include <Telemetry/UX/ValueReader.hpp>
 #include <QtCore/QTimer>
 #include <algorithm>
 #include <cmath>
@@ -30,18 +30,16 @@ public:
 		return owner_.interval_;
 	}
 
-	void placed(const QHash<quint64, Placed>& series) override
+	void placed(const QList<PathValue>& values) override
 	{
 		QHash<quint64, QString> paths;
 		QHash<QString, bool> states;
-		const auto storage = owner_.session() ? owner_.session()->connection()->storage() : nullptr;
-		for (auto it = series.cbegin(); it != series.cend(); ++it) {
-			paths.insert(it.key(), it->path);
-			states.insert(it->path, describeTrace(owner_.traces_, it->path, it->row,
-			                                      storage ? storage->schema : runtime::RuntimeSchema{}));
+		for (const auto& value : values) {
+			paths.insert(value.key(), value.path);
+			states.insert(value.path, describeTrace(owner_.traces_, value));
 		}
 		// The time nobody was there to ask is not drawn as if it were read.
-		if (series.isEmpty())
+		if (values.isEmpty())
 			owner_.traces_.breakAll(WatchTraces::PauseReason::Disconnected);
 		owner_.traces_.setPaths(++membership_, std::move(paths), std::move(states));
 		owner_.later();
@@ -125,6 +123,11 @@ WatchTraces* TelemetryTraces::traces()
 QString TelemetryTraces::problem() const
 {
 	return problem_;
+}
+
+Status TelemetryTraces::status() const
+{
+	return status_;
 }
 
 QQmlListProperty<TelemetryCurve> TelemetryTraces::curves()
@@ -233,16 +236,20 @@ void TelemetryTraces::say()
 	QString problem;
 	if (all.size() > WatchTraces::limit) {
 		problem = tr("%L1 curves are declared; a plot draws %L2.").arg(all.size()).arg(int(WatchTraces::limit));
-	} else if (session() && session()->connected()) {
-		const auto storage = session()->connection()->storage();
+	} else if (reader_) {
 		for (const auto& path : all)
-			if (problem.isEmpty() && storage)
-				problem = SessionReader::refusal(storage->schema, path);
+			if (problem.isEmpty())
+				problem = reader_->refusal(path);
 	}
-	if (problem_ == problem)
-		return;
-	problem_ = problem;
-	Q_EMIT problemChanged();
+	const auto status = !session() || all.isEmpty()      ? Status::Idle
+	                    : all.size() > WatchTraces::limit ? Status::Failed
+	                    : !session()->connected()         ? Status::NoDevice
+	                    : !problem.isEmpty()              ? Status::NoSuchPath
+	                                                      : Status::Ok;
+	const bool other = std::exchange(problem_, problem) != problem, moved = std::exchange(status_, status) != status;
+	const Telling tell(*this);
+	tell(&TelemetryTraces::problemChanged, other);
+	tell(&TelemetryTraces::statusChanged, moved);
 }
 
 TelemetryCurve::TelemetryCurve(QObject* parent) : QObject(parent)

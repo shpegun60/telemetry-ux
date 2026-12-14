@@ -1,5 +1,5 @@
 /*
- * @file ArrayView.hpp
+ * @file TelemetryArrayView.hpp
  * @brief Draws an array against its index: a line, or a bar for each number.
  * @author Ruslan Kovtun (shpegun60)
  * SPDX-License-Identifier: MIT
@@ -10,8 +10,8 @@
  * axis widens at once and narrows only when the numbers have been small for a
  * while, so a live signal does not shake it.
  */
-#ifndef TELEMETRY_UX_ARRAY_VIEW_HPP
-#define TELEMETRY_UX_ARRAY_VIEW_HPP
+#ifndef TELEMETRY_UX_TELEMETRY_ARRAY_VIEW_HPP
+#define TELEMETRY_UX_TELEMETRY_ARRAY_VIEW_HPP
 #pragma once
 #include "TelemetryArray.hpp"
 #include <QtGui/QColor>
@@ -20,7 +20,7 @@
 
 namespace telemetry::ux {
 
-class ArrayView : public QQuickPaintedItem {
+class TelemetryArrayView : public QQuickPaintedItem {
 	Q_OBJECT
 	QML_ELEMENT
 	Q_PROPERTY(telemetry::ux::TelemetryArray* array READ array WRITE setArray NOTIFY arrayChanged)
@@ -44,7 +44,7 @@ class ArrayView : public QQuickPaintedItem {
 public:
 	enum Form { Line, Bars };
 	Q_ENUM(Form)
-	explicit ArrayView(QQuickItem* parent = nullptr);
+	explicit TelemetryArrayView(QQuickItem* parent = nullptr);
 	TelemetryArray* array() const;
 	void setArray(TelemetryArray* array);
 	double first() const;

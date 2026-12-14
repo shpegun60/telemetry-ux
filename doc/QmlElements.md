@@ -51,6 +51,21 @@ import and takes `provider: dev.provider`.
   at least as often is taken from there. Intervals are in milliseconds.
 - **`available` and `problem`.** Where something cannot be had, `problem` says why in
   words that can be shown: no device, no such path, a Command where a value was named.
+- **`status` is the same for a program**, which must not read words that are translated:
+
+  | | |
+  | --- | --- |
+  | `Telemetry.Ok` | as it was asked: `available`, connected, recording |
+  | `Telemetry.Idle` | nothing is asked: no session, no path, not active, not open |
+  | `Telemetry.Waiting` | asked and not there yet: connecting, the first reading, a file begun |
+  | `Telemetry.NoDevice` | no device is connected |
+  | `Telemetry.NoSuchPath` | this device has nothing of that kind at that path |
+  | `Telemetry.NotAllowed` | the program does not change the device |
+  | `Telemetry.Failed` | refused, by the device, the connection or the disk |
+
+  How a write or a call ended is `writeOutcome` and `outcome`: `Telemetry.Done`, `Accepted`
+  (a Command taken and not finished), `Refused` (not done: refused here, by the device, or
+  never sent), `Unknown` (the reply was lost: **it may have been done**), `None` meanwhile.
 - **`allowChanges` of the session is the program's one gate** for writes, Commands and
   Services. Off, as it is by default, nothing here changes a device. A panel still
   asks the person for each connection.
@@ -125,7 +140,7 @@ Label { text: scale.response?.result ?? "–" }
 | --- | --- |
 | `execute(request)`, `call(request)` | the request by its members' names, every one of them; nothing for a call that takes none. What does not fit is refused before anything is sent |
 | `busy` | one is on its way. Another meanwhile is not made, nor kept |
-| `outcome` | `TelemetryCall.Done`; `Accepted`: the device took it and has not said it is finished; `Refused`; `Unknown`: the reply was lost, and **it may have run** |
+| `outcome` | how the last one ended: `Telemetry.Done`, `Accepted`, `Refused`, `Unknown` |
 | `outcomeText` | why it was refused or is not known; empty when it was done |
 | `finished()` | once for every call, when it has ended. Another path or session drops a call on its way: the device may still run it, and its end is not told |
 | `response` (a Service's) | the last answer by its members' names; an enum is its name, an integer past what a number holds exactly its text |
@@ -181,6 +196,11 @@ frame, not the buffer a conversion is filling.**
 | `from`, `to` | the value axis, where it is not fitted to the numbers |
 | `cursor`, `cursorText` | the number under the pointer, or reached by the arrows, Home and End |
 
+`TelemetryArrayView` is the graph alone, for a picture of one's own: the same `array`,
+`first`, `step`, `stepUnit`, `form`, `from` and `to`, its looks in `curveColor`,
+`gridColor`, `labelColor`, `cursorColor` and `font`, and `cursorText` for what is under the
+cursor.
+
 Every peak is drawn, however many samples share a pixel. An array past one transfer
 (64 KB) cannot be read yet, and no spectrum is computed here: what is drawn is what
 the device gave.
@@ -205,6 +225,8 @@ TelemetryRecorder {
 }
 TelemetryHistory { id: past; recorder: recorder }
 TelemetryHistoryPlot { history: past; paths: ["measure/Voltage"] }
+TelemetryHistoryPlot { id: today; history: past; paths: ["measure/Current"] }
+ComboBox { model: today.runs; textRole: "title"; onActivated: index => today.selectRun(index) }
 ```
 
 No plot has to be open to record, and a plot knows nothing of the file. A program that
@@ -221,13 +243,20 @@ does not import this links no SQL.
 | Of `TelemetryHistory` | |
 | --- | --- |
 | `recorder`, or `file` | what is being recorded, followed as it is written; or what was |
-| `runs`, `run`, `selectRun(index)`, `selectAllRuns()` | the newest run opens by itself; another, or every run on one axis |
-| `values` | what the run has |
-| `problem` | why it cannot be read |
+| `filePath` | where that is |
+
+A history is the file, read once for every plot of it. What is looked at is each plot's
+own: two of one history have their runs, values and zoom apart.
 
 | Of `TelemetryHistoryPlot` | |
 | --- | --- |
 | `history`, `paths` | whose runs, and what is drawn of one where it has it. The rest is the plot's, as above |
+| `runs`, `run`, `runIndex`, `allRuns` | the runs of the file, newest first, and the one shown: the newest, the one being written followed |
+| `selectRun(index)`, `selectAllRuns()` | another, or every run on one axis; it stays until another is chosen |
+| `values` | what the run has |
+| `problem` | why it cannot be read |
+
+`TelemetryHistoryTraces` is the same without the picture, for a plot of one's own.
 
 The exact values are kept, with their units, ranges and enum names, in the file format
 of the [Telemetry Client](https://github.com/shpegun60/telemetry-qt-client): it opens

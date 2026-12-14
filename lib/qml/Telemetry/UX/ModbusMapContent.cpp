@@ -7,7 +7,7 @@
 #include "ModbusMapContent.hpp"
 #include "ModbusExport.hpp"
 #include "ModbusMapRows.hpp"
-#include "SchemaText.hpp"
+#include <Telemetry/UX/SchemaText.hpp>
 #include <wire/ModbusMapWire.hpp>
 #include <QtCore/QSet>
 #include <QtCore/QLocale>

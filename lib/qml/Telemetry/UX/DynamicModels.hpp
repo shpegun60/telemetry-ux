@@ -10,6 +10,7 @@
 
 #include "PresentationOverlay.hpp"
 
+#include <Telemetry/UX/WorkbenchTypes.hpp>
 #include <integration/inspector/InspectorModel.hpp>
 #include <integration/workbench/WorkbenchModel.hpp>
 
@@ -42,19 +43,6 @@ struct EndpointEntry {
 	std::uint32_t requestBytes = 0;
 	bool readable = false, writable = false, aggregate = false;
 };
-
-// The largest Field value the GUI reads whole (a struct read for its
-// members included) and the largest it writes back.
-inline constexpr std::size_t workbenchPayloadBytes = 4096;
-inline constexpr std::size_t workbenchSnapshotBytes = 65536;
-using Inspector =
-    telemetry::integration::inspector::InspectorModel<8, workbenchPayloadBytes, workbenchSnapshotBytes>;
-// ReadMany copies its bounded binding into the existing FIFO completion slot.
-// This opt-in GUI budget does not change the portable Workbench default.
-using Workbench = telemetry::integration::workbench::WorkbenchModel<8, workbenchPayloadBytes,
-                                                                    workbenchSnapshotBytes, 1536>;
-using WorkbenchView = telemetry::integration::workbench::WorkbenchView<8, workbenchPayloadBytes,
-                                                                       workbenchSnapshotBytes, 1536>;
 
 // The Device tree's groups, one tree for all three families (the designer's
 // review of 20 November 2026, 14.1): in pre-order, each naming its parent's

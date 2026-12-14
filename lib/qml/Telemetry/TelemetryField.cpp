@@ -5,14 +5,33 @@
  * SPDX-License-Identifier: MIT
  */
 #include "TelemetryField.hpp"
-#include "SessionReader.hpp"
 #include "Telling.hpp"
+#include <Telemetry/UX/ValueReader.hpp>
 #include <algorithm>
 #include <utility>
 
 namespace telemetry::ux {
 
-TelemetryField::TelemetryField(QObject* parent) : SessionElement(parent)
+class TelemetryField::Client final : public ValueClient {
+public:
+	explicit Client(TelemetryField& owner) : owner_(owner)
+	{}
+
+	int wantedInterval() const override
+	{
+		return owner_.interval_;
+	}
+
+	void take(const ValueState& state) override
+	{
+		owner_.take(state);
+	}
+
+private:
+	TelemetryField& owner_;
+};
+
+TelemetryField::TelemetryField(QObject* parent) : SessionElement(parent), client_(std::make_unique<Client>(*this))
 {}
 
 TelemetryField::~TelemetryField()
@@ -31,8 +50,11 @@ void TelemetryField::lost()
 	if (path_.isEmpty())
 		return;
 	auto state = state_;
-	if (state.writing)
+	if (state.writing) {
+		state.writeOutcome = Outcome::Unknown;
 		state.writeProblem = tr("The connection ended before the device confirmed it.");
+	}
+	state.status = Status::NoDevice;
 	state.available = state.writable = state.writing = false;
 	state.wanted = state.value;
 	state.problem = tr("No device is connected.");
@@ -76,21 +98,21 @@ void TelemetryField::setInterval(int milliseconds)
 void TelemetryField::join()
 {
 	reader_ = session() && !path_.isEmpty() ? session()->reader() : nullptr;
-	take(reader_ ? reader_->add(*this) : State{});
+	take(reader_ ? reader_->add(path_, *client_) : ValueState{});
 }
 
 void TelemetryField::leave()
 {
 	if (reader_)
-		reader_->remove(*this);
+		reader_->remove(path_, *client_);
 	reader_ = nullptr;
 }
 
-void TelemetryField::take(const State& state)
+void TelemetryField::take(const ValueState& state)
 {
 	// Both kept: what hears one of these may write, move this to another path
 	// or destroy it.
-	const State now = state, was = std::exchange(state_, state);
+	const ValueState now = state, was = std::exchange(state_, state);
 	const Telling tell(*this);
 	tell(&TelemetryField::availableChanged, was.available != now.available);
 	tell(&TelemetryField::textChanged, was.text != now.text);
@@ -100,9 +122,11 @@ void TelemetryField::take(const State& state)
 	tell(&TelemetryField::rangeChanged, was.low != now.low || was.high != now.high);
 	tell(&TelemetryField::outOfRangeChanged, was.outOfRange != now.outOfRange);
 	tell(&TelemetryField::problemChanged, was.problem != now.problem);
+	tell(&TelemetryField::statusChanged, was.status != now.status);
 	tell(&TelemetryField::writableChanged, was.writable != now.writable);
 	tell(&TelemetryField::writingChanged, was.writing != now.writing);
 	tell(&TelemetryField::writeProblemChanged, was.writeProblem != now.writeProblem);
+	tell(&TelemetryField::writeOutcomeChanged, was.writeOutcome != now.writeOutcome);
 }
 
 bool TelemetryField::available() const
@@ -150,6 +174,11 @@ QString TelemetryField::problem() const
 	return state_.problem;
 }
 
+Status TelemetryField::status() const
+{
+	return state_.status;
+}
+
 bool TelemetryField::writable() const
 {
 	return state_.writable;
@@ -165,6 +194,11 @@ QString TelemetryField::writeProblem() const
 	return state_.writeProblem;
 }
 
+Outcome TelemetryField::writeOutcome() const
+{
+	return state_.writeOutcome;
+}
+
 bool TelemetryField::write(const QVariant& value)
 {
 	const Telling tell(*this);
@@ -177,6 +211,7 @@ bool TelemetryField::write(const QVariant& value)
 		return false;
 	auto state = state_;
 	state.writeProblem = problem;
+	state.writeOutcome = Outcome::Refused;
 	take(state);
 	// Nothing changed here, but the control that asked stands elsewhere.
 	tell(&TelemetryField::wantedChanged);

@@ -548,6 +548,11 @@ jobs:
               --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
               --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+            # The layers, and every configuration of the package, in the tree built above.
+            if [[ "$profile" == gcc ]]; then
+              python -B tests/packages/run.py --build-dir "$RUNNER_TEMP/ux-packages" --ux-build "$RUNNER_TEMP/qml-ux-build-gcc" \
+                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-gcc" --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler"
+            fi
             python -B tests/device_files/run.py --build-dir "$RUNNER_TEMP/ux-device-files-$profile" \
               --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \

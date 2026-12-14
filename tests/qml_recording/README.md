@@ -1,7 +1,7 @@
 # A recording made and shown from QML
 
 [`run.py`](run.py) builds the check against the installed packages and runs it: a page
-with a `TelemetryRecorder`, a `TelemetryHistory` and a `TelemetryHistoryPlot`, over a
+with a `TelemetryRecorder`, a `TelemetryHistory` and `TelemetryHistoryPlot`s, over a
 device served in the test by the SDK's `DeviceListener`. No board.
 
 ```sh

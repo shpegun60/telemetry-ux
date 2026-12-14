@@ -56,7 +56,7 @@ def python_image():
 
 def sources():
     paths = []
-    for directory in (HERE, ROOT / 'examples/inspector', ROOT / 'lib/qml'):
+    for directory in (HERE, ROOT / 'examples/inspector', ROOT / 'lib'):
         paths += [path for path in directory.rglob('*') if path.is_file() and
                   path.suffix in ('.py', '.cpp', '.hpp', '.h', '.qml', '.txt', '.cmake', '.pri') and
                   '__pycache__' not in path.parts]

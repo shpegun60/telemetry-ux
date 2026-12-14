@@ -1,55 +1,94 @@
 /*
  * @file TelemetryHistory.hpp
- * @brief The runs of a recording, for a plot of them.
+ * @brief A recording to look at: which file, and one plot's own look into it.
  * @author Ruslan Kovtun (shpegun60)
  * SPDX-License-Identifier: MIT
  *
- *   TelemetryHistory { id: past; recorder: recorder }      // what is being recorded
+ *   TelemetryHistory { id: past; recorder: recorder }         // what is being recorded
  *   TelemetryHistory { id: old; file: "measurements.sqlite" } // what was
  *   TelemetryHistoryPlot { history: past; paths: ["measure/Voltage"] }
+ *   TelemetryHistoryPlot { history: past; paths: ["measure/Current"] }
  *
- * The newest run opens by itself; runs, run and selectRun() choose another,
- * selectAllRuns() shows every run on one axis. With a recorder the run being
- * written is followed.
+ * The history says what file it is and reads it, once for every plot of it. What is
+ * looked at - the run, the values, the zoom - is each plot's: TelemetryHistoryTraces.
  */
 #ifndef TELEMETRY_UX_TELEMETRY_HISTORY_HPP
 #define TELEMETRY_UX_TELEMETRY_HISTORY_HPP
 #pragma once
 #include "RecordedTraces.hpp"
 #include "TelemetryRecorder.hpp"
+#include <Telemetry/UX/Status.hpp>
 #include <QtCore/QTimer>
 
 namespace telemetry::ux {
 
-class TelemetryHistory : public RecordedTraces, public QQmlParserStatus {
+class TelemetryHistory : public QObject {
 	Q_OBJECT
-	Q_INTERFACES(QQmlParserStatus)
 	QML_ELEMENT
 	// As TelemetryRecorder.file has it. With a recorder, the recorder's.
 	Q_PROPERTY(QString file READ file WRITE setFile NOTIFY fileChanged)
 	Q_PROPERTY(telemetry::ux::TelemetryRecorder* recorder READ recorder WRITE setRecorder NOTIFY recorderChanged)
+	// Where that is; "" while file names no recording.
+	Q_PROPERTY(QString filePath READ filePath NOTIFY fileChanged)
 public:
 	explicit TelemetryHistory(QObject* parent = nullptr);
 	QString file() const;
 	void setFile(const QString& file);
 	TelemetryRecorder* recorder() const;
 	void setRecorder(TelemetryRecorder* recorder);
-	void classBegin() override;
-	void componentComplete() override;
+	QString filePath() const;
 
 Q_SIGNALS:
 	void fileChanged();
 	void recorderChanged();
 
 private:
+	friend class TelemetryHistoryTraces;
+	// The run being written, "" while none is.
+	[[nodiscard]] QString writing() const;
+
+	QPointer<TelemetryRecorder> recorder_;
+	std::shared_ptr<HistoryReader> reader_;
+	QString file_;
+};
+
+// One plot's look into a history: its run, its values, what of them is read for its
+// zoom. The newest run opens by itself, and the one being written is followed;
+// selectRun() and selectAllRuns() choose another, and that stays.
+class TelemetryHistoryTraces : public RecordedTraces, public QQmlParserStatus {
+	Q_OBJECT
+	Q_INTERFACES(QQmlParserStatus)
+	QML_ELEMENT
+	Q_PROPERTY(telemetry::ux::TelemetryHistory* history READ history WRITE setHistory NOTIFY historyChanged)
+	// What is drawn of every run that has it.
+	Q_PROPERTY(QStringList paths READ paths WRITE setPaths NOTIFY pathsChanged)
+	// Telemetry.Idle while there is no file yet, Waiting while its runs are read, Ok,
+	// or Failed, with problem saying why.
+	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY changed)
+public:
+	explicit TelemetryHistoryTraces(QObject* parent = nullptr);
+	TelemetryHistory* history() const;
+	void setHistory(TelemetryHistory* history);
+	QStringList paths() const;
+	void setPaths(const QStringList& paths);
+	Status status() const;
+	void classBegin() override;
+	void componentComplete() override;
+
+Q_SIGNALS:
+	void historyChanged();
+	void pathsChanged();
+
+private:
 	void later();
 	void look();
 	[[nodiscard]] bool has(const QString& run) const;
 
-	QPointer<TelemetryRecorder> recorder_;
+	QPointer<TelemetryHistory> history_;
+	QStringList paths_;
 	// The run the recorder has begun and the file has not shown yet: a read that
 	// met the writer at its start is made again.
-	QString file_, opened_, awaited_;
+	QString opened_, awaited_;
 	QTimer again_;
 	bool complete_ = true, queued_ = false;
 };

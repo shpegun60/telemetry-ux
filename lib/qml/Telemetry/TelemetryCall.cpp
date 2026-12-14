@@ -120,11 +120,13 @@ void TelemetryCall::lookLater()
 void TelemetryCall::look()
 {
 	auto state = state_;
-	state.problem = [this]() -> QString {
+	const auto as = [&state](Status status) { state.status = status; };
+	as(Status::NoSuchPath);
+	state.problem = [this, &as]() -> QString {
 		if (!session() || path_.isEmpty())
-			return {};
+			return as(Status::Idle), QString{};
 		if (!session()->connected())
-			return said("No device is connected.");
+			return as(Status::NoDevice), said("No device is connected.");
 		const auto endpoint = session()->connection()->endpoint(path_);
 		if (endpoint.status() == PathStatus::MemberOfCall)
 			return said("%1 names a part of a call: name the call itself.").arg(path_);
@@ -138,14 +140,14 @@ void TelemetryCall::look()
 			                               : said("%1 is a Command: a TelemetryCommand executes it."))
 			    .arg(path_);
 		if (!session()->allowChanges())
-			return said("This program does not change the device.");
-		return {};
+			return as(Status::NotAllowed), said("This program does not change the device.");
+		return as(Status::Ok), QString{};
 	}();
-	state.available = session() && !path_.isEmpty() && state.problem.isEmpty();
+	state.available = state.status == Status::Ok;
 	const Telling tell(*this);
 	take(state);
 	if (tell && asked_ && !session())
-		end(Unknown, status_words::why(client::Status::OutcomeUnknown));
+		end(Outcome::Unknown, status_words::why(client::Status::OutcomeUnknown));
 }
 
 void TelemetryCall::take(const State& state)
@@ -153,6 +155,7 @@ void TelemetryCall::take(const State& state)
 	const State now = state, was = std::exchange(state_, state);
 	const Telling tell(*this);
 	tell(&TelemetryCall::problemChanged, was.problem != now.problem);
+	tell(&TelemetryCall::statusChanged, was.status != now.status);
 	tell(&TelemetryCall::availableChanged, was.available != now.available);
 	tell(&TelemetryCall::outcomeTextChanged, was.outcomeText != now.outcomeText);
 	tell(&TelemetryCall::outcomeChanged, was.outcome != now.outcome);
@@ -207,13 +210,13 @@ bool TelemetryCall::ask(const QVariant& request)
 	if (!why.isEmpty()) {
 		QTimer::singleShot(0, this, [this, answer, why] {
 			if (asked_ == answer)
-				end(Refused, why);
+				end(Outcome::Refused, why);
 		});
 		return false;
 	}
 	auto state = state_;
 	state.busy = true;
-	state.outcome = None;
+	state.outcome = Outcome::None;
 	state.outcomeText.clear();
 	take(state);
 	return true;
@@ -223,12 +226,12 @@ void TelemetryCall::answered(const std::shared_ptr<Answer>& answer)
 {
 	if (asked_ != answer)
 		return;
-	const auto outcome = answer->status == client::Status::OutcomeUnknown ? Unknown
-	                     : !answer->succeeded                              ? Refused
-	                     : answer->accepted                                ? Accepted
-	                                                                       : Done;
+	const auto outcome = answer->status == client::Status::OutcomeUnknown ? Outcome::Unknown
+	                     : !answer->succeeded                              ? Outcome::Refused
+	                     : answer->accepted                                ? Outcome::Accepted
+	                                                                       : Outcome::Done;
 	end(outcome,
-	    outcome == Accepted ? said("the device took it, and has not said it is finished")
+	    outcome == Outcome::Accepted ? said("the device took it, and has not said it is finished")
 	                        : status_words::why(answer->status, answer->operation, answer->dispatch, answer->endpoint),
 	    answer->response);
 }
@@ -240,7 +243,7 @@ void TelemetryCall::end(Outcome outcome, const QString& text, const QVariant& re
 	state.busy = false;
 	state.outcome = outcome;
 	state.outcomeText = text;
-	if (outcome == Done)
+	if (outcome == Outcome::Done)
 		state.response = response;
 	const Telling tell(*this);
 	telling_ = true;
@@ -273,12 +276,17 @@ QString TelemetryCall::problem() const
 	return state_.problem;
 }
 
+Status TelemetryCall::status() const
+{
+	return state_.status;
+}
+
 bool TelemetryCall::busy() const
 {
 	return state_.busy;
 }
 
-TelemetryCall::Outcome TelemetryCall::outcome() const
+Outcome TelemetryCall::outcome() const
 {
 	return state_.outcome;
 }

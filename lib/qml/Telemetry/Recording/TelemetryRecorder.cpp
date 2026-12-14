@@ -7,8 +7,8 @@
 #include "TelemetryRecorder.hpp"
 #include "RecordedValues.hpp"
 #include <Telemetry/Recording/LocalPath.hpp>
-#include <Telemetry/SessionReader.hpp>
 #include <Telemetry/Telling.hpp>
+#include <Telemetry/UX/ValueReader.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QStandardPaths>
@@ -38,20 +38,18 @@ public:
 		return owner_.interval_;
 	}
 
-	void placed(const QHash<quint64, Placed>& series) override
+	void placed(const QList<PathValue>& placed) override
 	{
 		forget();
 		const auto storage = owner_.session() ? owner_.session()->connection()->storage() : nullptr;
 		if (storage && storage->schema.valid()) {
 			RecordedValues values(*storage);
 			// In the order they were named, which is the file's.
-			for (const auto& path : std::as_const(owner_.paths_))
-				for (auto it = series.cbegin(); it != series.cend(); ++it)
-					if (it->path == path && !types_.contains(it.key()))
-						if (const auto value = values.describe(it.key(), path)) {
-							fields_.append(value->field);
-							types_.insert(it.key(), value->type);
-						}
+			for (const auto& each : placed)
+				if (const auto value = values.describe(each.key(), each.path)) {
+					fields_.append(value->field);
+					types_.insert(each.key(), value->type);
+				}
 			fingerprint_ = storage->schema.fingerprint();
 			native_ = storage->inspector.session();
 			admission_ = storage->schema.generation();
@@ -298,13 +296,16 @@ void TelemetryRecorder::look()
 	if (progress.state == Is::Recording && client_->begun())
 		said_.clear();
 	deviceProblem_ = problem;
+	deviceStatus_ = !wished ? Status::Idle : placed ? Status::Waiting : Status::Failed;
 	if (problem.isEmpty() && wished && !session()->connected()) {
 		deviceProblem_ = tr("No device is connected.");
+		deviceStatus_ = Status::NoDevice;
 	} else if (problem.isEmpty() && wished) {
-		const auto storage = session()->connection()->storage();
 		for (const auto& path : std::as_const(paths_))
-			if (storage && deviceProblem_.isEmpty())
-				deviceProblem_ = SessionReader::refusal(storage->schema, path);
+			if (reader_ && deviceProblem_.isEmpty())
+				deviceProblem_ = reader_->refusal(path);
+		if (!deviceProblem_.isEmpty())
+			deviceStatus_ = Status::NoSuchPath;
 	}
 	tell();
 }
@@ -327,12 +328,17 @@ void TelemetryRecorder::tell()
 	now.saved = double(progress.committed);
 	now.runId = runId_;
 	now.problem = !active_ ? QString{} : !said_.isEmpty() ? said_ : deviceProblem_;
+	now.status = !active_                                             ? Status::Idle
+	             : !said_.isEmpty()                                   ? Status::Failed
+	             : now.recording && deviceStatus_ == Status::Waiting ? Status::Ok
+	                                                                  : deviceStatus_;
 	const State was = std::exchange(state_, now);
 	const Telling say(*this);
 	say(&TelemetryRecorder::runIdChanged, was.runId != now.runId);
 	say(&TelemetryRecorder::recordingChanged, was.recording != now.recording);
 	say(&TelemetryRecorder::savedChanged, was.saved != now.saved);
 	say(&TelemetryRecorder::problemChanged, was.problem != now.problem);
+	say(&TelemetryRecorder::statusChanged, was.status != now.status);
 }
 
 void TelemetryRecorder::moved()
@@ -441,6 +447,11 @@ QString TelemetryRecorder::runId() const
 QString TelemetryRecorder::problem() const
 {
 	return state_.problem;
+}
+
+Status TelemetryRecorder::status() const
+{
+	return state_.status;
 }
 
 void TelemetryRecorder::classBegin()
