@@ -246,10 +246,12 @@ public:
 			revisions.insert(reader, {reader->revision(), true});
 		if (revisions != watchRevisions) {
 			watched.clear();
-			for (const auto* reader : turns)
-				for (const auto key : reader->reads())
+			for (const auto* reader : turns) {
+				const auto keys = reader->reads();
+				for (const auto key : keys)
 					if (watch_key::isWhole(key))
 						watched.insert(watch_key::field(key));
+			}
 			// The Watchlist's rows and the Plot's own (RD-1a): either reads them.
 			for (const auto& provider : providers) if (provider && provider->watchActive()) {
 				for (const auto* model : {provider->watchlist(), provider->plotReads()}) {
