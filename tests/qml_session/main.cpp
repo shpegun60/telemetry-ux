@@ -811,6 +811,38 @@ TelemetrySession {
 	CHECK(vanished == 1 && go.outcome() == Call::Unknown);
 	CHECK(static_cast<ux::TelemetryCommand&>(go).execute() && await([&] { return go.outcome() == Call::Done; }) && vanished == 2);
 
+	// Called again from the handler of a property: each end is told once, with
+	// its own outcome, and before the next call changes anything.
+	{
+		QList<Call::Outcome> ends;
+		unsigned more = 2;
+		const auto telling = QObject::connect(&start, &Call::finished, &start, [&] { ends.append(start.outcome()); });
+		const auto hasty = QObject::connect(&start, &Call::busyChanged, &start, [&] {
+			if (!start.busy() && more > 0)
+				CHECK(invoke("begin", more-- == 2 ? 0 : 1));
+		});
+		CHECK(invoke("begin", 2) && await([&] { return ends.size() == 3; }));
+		CHECK(ends == QList<Call::Outcome>({Call::Done, Call::Refused, Call::Done}) && !start.busy());
+		QObject::disconnect(telling);
+		QObject::disconnect(hasty);
+	}
+	// Another path with a call on its way: that call is dropped, its end never
+	// told, and the next one's is.
+	{
+		ux::TelemetryCommand moved;
+		unsigned ends = 0;
+		QObject::connect(&moved, &Call::finished, &moved, [&ends] { ++ends; });
+		moved.setSession(session);
+		moved.setPath(QStringLiteral("control/Start"));
+		CHECK(await([&] { return moved.available(); }));
+		CHECK(moved.execute(QVariantMap{{QStringLiteral("rate"), 1}, {QStringLiteral("mode"), 1}, {QStringLiteral("times"), 1}}) && moved.busy());
+		moved.setPath(QStringLiteral("device/Reset"));
+		CHECK(!moved.busy() && moved.outcome() == Call::None);
+		QTest::qWait(100);
+		CHECK(ends == 0 && moved.outcome() == Call::None);
+		CHECK(moved.execute() && await([&] { return ends == 1; }) && moved.outcome() == Call::Done);
+	}
+
 	// The session ended by a handler, and gone before the element with a call
 	// on its way: it ends, as one that may have run.
 	ux::TelemetryCommand orphan;
@@ -825,6 +857,20 @@ TelemetrySession {
 		CHECK(await([&] { return orphan.available(); }) && orphan.execute() && orphan.busy());
 	}
 	CHECK(await([&] { return !orphan.busy(); }) && orphan.outcome() == Call::Unknown && !orphan.session() && !orphan.available());
+	// The same, the element destroyed by the handler that hears of it.
+	auto doomed = std::make_unique<ux::TelemetryCommand>();
+	{
+		auto brief = std::make_unique<ux::TelemetrySession>();
+		brief->setPort(int(device.listener.port()));
+		brief->setAllowChanges(true);
+		CHECK(await([&] { return !device.listener.connected(); }) && brief->open());
+		doomed->setSession(brief.get());
+		doomed->setPath(QStringLiteral("device/Reset"));
+		CHECK(await([&] { return doomed->available(); }) && doomed->execute() && doomed->busy());
+		QObject::connect(doomed.get(), &Call::availableChanged, doomed.get(), [&doomed] { doomed.reset(); });
+	}
+	CHECK(await([&] { return !doomed; }));
+	QTest::qWait(50);
 }
 } // namespace
 

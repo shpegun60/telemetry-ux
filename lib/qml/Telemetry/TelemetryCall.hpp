@@ -16,6 +16,9 @@
  * One call at a time; nothing is ever repeated by itself. What is told here is
  * told from a turn of the event loop of its own, so a handler may call again,
  * take another path, destroy this or end the session.
+ *
+ * Another path or another session drops a call on its way: the device may still
+ * run it, but its answer belongs to nobody here, and finished() does not come.
  */
 #ifndef TELEMETRY_UX_TELEMETRY_CALL_HPP
 #define TELEMETRY_UX_TELEMETRY_CALL_HPP
@@ -73,7 +76,9 @@ Q_SIGNALS:
 	void busyChanged();
 	void outcomeChanged();
 	void outcomeTextChanged();
-	// Once for every call made, however it ended, after the properties say how.
+	// Once for every call, however it ended, while the properties say how: a
+	// call made from the handler of one of them waits until this is told. Not
+	// for one dropped by another path or session.
 	void finished();
 
 protected:
@@ -99,6 +104,7 @@ private:
 	void take(const State& state);
 	void answered(const std::shared_ptr<Answer>& answer);
 	void end(Outcome outcome, const QString& text, const QVariant& response = {});
+	void tellFinished();
 	virtual void tellResponse();
 
 	const Kind kind_;
@@ -107,7 +113,8 @@ private:
 	State state_;
 	// The call on its way; an answer to another one is nobody's.
 	std::shared_ptr<Answer> asked_;
-	bool looking_ = false;
+	// telling_: a call has ended and finished() is still to be told.
+	bool looking_ = false, telling_ = false;
 };
 
 class TelemetryCommand : public TelemetryCall {

@@ -78,8 +78,9 @@ void TelemetryCall::setSession(TelemetrySession* session)
 	if (session_)
 		disconnect(session_, nullptr, this, nullptr);
 	session_ = session;
-	// An answer to what the other session was asked is not this one's.
+	// A call on its way is dropped: its answer is not this session's.
 	asked_.reset();
+	telling_ = false;
 	const QPointer<TelemetryCall> alive(this);
 	take({});
 	if (!alive)
@@ -103,8 +104,9 @@ void TelemetryCall::setPath(const QString& path)
 	if (path_ == path)
 		return;
 	path_ = path;
-	// An answer to what the other path was asked is not this one's.
+	// A call on its way is dropped: its answer is not this path's.
 	asked_.reset();
+	telling_ = false;
 	const QPointer<TelemetryCall> alive(this);
 	take({});
 	if (!alive)
@@ -149,9 +151,10 @@ void TelemetryCall::look()
 		return {};
 	}();
 	state.available = session_ && !path_.isEmpty() && state.problem.isEmpty();
+	const QPointer<TelemetryCall> alive(this);
 	take(state);
 	// The session went with a call on its way: nobody will answer it.
-	if (asked_ && !session_)
+	if (alive && asked_ && !session_)
 		end(Unknown, status_words::why(client::Status::OutcomeUnknown));
 }
 
@@ -176,8 +179,13 @@ bool TelemetryCall::ask(const QVariant& request)
 {
 	if (asked_)
 		return false;
-	// As the session is now, not as it was when last looked at.
 	const QPointer<TelemetryCall> alive(this);
+	// Called from the handler of a property of the last one's end: that end is
+	// told first, while the properties still say how it was.
+	tellFinished();
+	if (!alive || asked_)
+		return false;
+	// As the session is now, not as it was when last looked at.
 	look();
 	if (!alive || asked_)
 		return false;
@@ -249,8 +257,15 @@ void TelemetryCall::end(Outcome outcome, const QString& text, const QVariant& re
 	if (outcome == Done)
 		state.response = response;
 	const QPointer<TelemetryCall> alive(this);
+	telling_ = true;
 	take(state);
 	if (alive)
+		tellFinished();
+}
+
+void TelemetryCall::tellFinished()
+{
+	if (std::exchange(telling_, false))
 		Q_EMIT finished();
 }
 

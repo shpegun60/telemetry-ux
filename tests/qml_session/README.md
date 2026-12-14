@@ -48,4 +48,6 @@ reason; a Command only accepted; an answer with an enum's name and an integer no
 number holds; a second call meanwhile not made; called again from the handler of
 its own end. A device that goes in the middle of a Command leaves it `Unknown`,
 and nothing runs it again when the device is back; a session destroyed with a call
-on its way ends it the same.
+on its way ends it the same, the element destroyed by the handler that hears of it
+too. Called again from the handler of a property, each end is told once with its
+own outcome; another path drops a call on its way.

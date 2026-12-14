@@ -84,7 +84,7 @@ Label { text: scale.response?.result ?? "–" }
 | `execute(request)`, `call(request)` | the request by its members' names, every one of them; nothing for a call that takes none. What does not fit is refused before anything is sent |
 | `busy` | one is on its way; another meanwhile is not made, nor kept |
 | `outcome`, `outcomeText` | how the last one ended: `TelemetryCall.Done`, `Accepted` (the device took it and has not said it is finished), `Refused`, or `Unknown`: the reply was lost, and it may have run. Nothing is repeated by itself |
-| `finished()` | once for every call, when it has ended |
+| `finished()` | once for every call, when it has ended; not for one on its way when `path` or `session` changes: that call is dropped, though the device may still run it |
 | `response` (a Service's) | the last answer by its members' names; an enum is its name, an integer past what a number holds exactly its text |
 
 Build it against installed packages, the SDK with `qt_connection` and UX with
