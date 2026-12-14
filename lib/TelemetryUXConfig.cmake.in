@@ -5,6 +5,8 @@
 #   find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qml)
 @PACKAGE_INIT@
 set(TelemetryUX_VERSION "@TELEMETRY_UX_VERSION@")
+# Here: the prefix is this package's until another one is looked for.
+set(_telemetry_ux_qml_directory "@PACKAGE_TELEMETRY_UX_QML_INSTALL_DIR@")
 
 # Each after what it stands on: its option, its targets' file, the components under it,
 # the modules of Qt and the components of the SDK it links.
@@ -102,7 +104,7 @@ foreach(_telemetry_ux_name IN LISTS TelemetryUX_FIND_COMPONENTS)
 endforeach()
 # For tools that look for the QML modules on disk; a program needs no path.
 if(TelemetryUX_configurator_FOUND)
-    set_and_check(TelemetryUX_QML_IMPORT_PATH "@PACKAGE_TELEMETRY_UX_QML_INSTALL_DIR@")
+    set_and_check(TelemetryUX_QML_IMPORT_PATH "${_telemetry_ux_qml_directory}")
 endif()
 check_required_components(TelemetryUX)
 if(NOT TelemetryUX_FOUND AND _telemetry_ux_refusals)

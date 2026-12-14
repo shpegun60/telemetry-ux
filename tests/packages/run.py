@@ -125,6 +125,10 @@ def main():
                 raise RuntimeError(f'{name}: found {found}, not {has}; said nothing of {unsaid}')
             if f'default|{";".join(default)}' not in text.replace('\r', ''):
                 raise RuntimeError(f'{name}: asked for none, not {default} is found:\n{text[-400:]}')
+            # For tools: where the QML modules are, in this package and no other.
+            modules = Path(re.search(r'modules\|(.*)', text)[1].strip())
+            if 'configurator' in has and (prefix not in modules.parents or not (modules / 'Telemetry/UX/qmldir').is_file()):
+                raise RuntimeError(f'{name}: its QML is not in {modules}')
             report['packages'][name] = {'has': found, 'says': {each: why.strip() for each, (good, why) in answers.items() if not good}}
         # There, but not what it stands on: which part of what is missing is said.
         text = run('alone-found', [cmake, '-S', HERE / 'found', '-B', out / 'found/alone', *flags(out / 'packages/reading', qt),
