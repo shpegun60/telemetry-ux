@@ -3474,3 +3474,14 @@ TelemetryPlot { session: dev; paths: ["measure/Voltage", "measure/Current"]; int
   interval anyone asks for, and from the panels' Watchlist where that reads it as
   often. `TelemetryField.interval` is new; 0 keeps the session's `fieldInterval`.
 - The Plot's axis says "Time since reading started", where it named the Watchlist.
+
+## Recordings, an optional component (DQ-1e, December 2026)
+
+- `TelemetryUX::recording` (component `recording`, `TELEMETRY_UX_BUILD_RECORDING=ON`,
+  off by default): the Telemetry Client's recording store and history reader, moved
+  here so any program can keep and read recordings. QtCore and QtSql only; a program
+  without it links no SQL.
+- Moved from the Client: `telemetry_client::` is `telemetry::recording::`,
+  `RecordingContext::projectRoot` and `relativeDatabase` are `folder` and `file`, and
+  `file` is any name ending in `.sqlite` inside the folder rather than
+  `devices/<source>/recordings/<name>.sqlite`. The file format is the same.

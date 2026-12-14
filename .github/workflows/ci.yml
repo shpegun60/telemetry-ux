@@ -512,7 +512,7 @@ jobs:
             mv "$RUNNER_TEMP/qml-sdk-stage-$profile" "$RUNNER_TEMP/qml-sdk-prefix-$profile"
             cmake -S . -B "$RUNNER_TEMP/qml-ux-build-$profile" -G Ninja \
               -DTELEMETRY_UX_BUILD_INSPECTOR=OFF -DTELEMETRY_UX_BUILD_CONFIGURATOR=ON \
-              -DTELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR=ON -DTELEMETRY_UX_BUILD_QT_CONNECTION=ON \
+              -DTELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR=ON -DTELEMETRY_UX_BUILD_QT_CONNECTION=ON -DTELEMETRY_UX_BUILD_RECORDING=ON \
               -DTelemetry_DIR="$RUNNER_TEMP/qml-sdk-prefix-$profile/lib/cmake/Telemetry" \
               '-DCMAKE_CXX_FLAGS=-Wall -Wextra -Werror' \
               -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE=Release \
@@ -535,6 +535,9 @@ jobs:
               --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
             python -B tests/qt_device/run.py --build-dir "$RUNNER_TEMP/ux-qt-device-$profile" \
               --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+            python -B tests/recording/run.py --build-dir "$RUNNER_TEMP/ux-recording-$profile" \
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
               --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
             python -B tests/device_files/run.py --build-dir "$RUNNER_TEMP/ux-device-files-$profile" \
