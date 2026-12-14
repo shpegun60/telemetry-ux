@@ -1,6 +1,7 @@
 // A recording's runs, drawn by the live Plot's TracePlot (TR-2; here since DQ-1f). MIT.
 #include "RecordedTraces.hpp"
 #include <Telemetry/Recording/LocalPath.hpp>
+#include <Telemetry/Telling.hpp>
 #include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
@@ -174,7 +175,7 @@ QString exactDuration(qint64 ms)
 } // namespace
 
 RecordedTraces::RecordedTraces(HistoryReader* reader, QObject* parent)
-    : QObject(parent), owned_(reader ? nullptr : std::make_unique<HistoryReader>()),
+    : QObject(parent), owned_(reader ? nullptr : std::make_shared<HistoryReader>()),
       reader_(reader ? reader : owned_.get())
 {
     setObjectName(QStringLiteral("recordedTraces"));
@@ -200,8 +201,8 @@ RecordedTraces::RecordedTraces(HistoryReader* reader, QObject* parent)
 
 RecordedTraces::~RecordedTraces()
 {
-    // A shared reader drops this consumer's work; an own one goes with it.
-    if (!owned_ && reader_)
+    // Others may read through it too.
+    if (reader_)
         reader_->cancel(this);
 }
 
@@ -212,17 +213,31 @@ QString RecordedTraces::pathOf(const HistorySeries& series)
     return series.path;
 }
 
-void RecordedTraces::notify()
+void RecordedTraces::share(std::shared_ptr<HistoryReader> reader)
 {
-    // One changed() per event-loop turn, however many reads come in.
-    if (notifyQueued_)
+    if (!reader || reader.get() == reader_)
         return;
-    notifyQueued_ = true;
+    closeDatabase();
+    owned_ = std::move(reader);
+    reader_ = owned_.get();
+}
+
+void RecordedTraces::tell(unsigned what)
+{
+    const bool queued = std::exchange(told_, told_ | what) != 0;
+    if (queued)
+        return;
     QMetaObject::invokeMethod(
         this,
         [this] {
-            notifyQueued_ = false;
-            Q_EMIT changed();
+            const auto now = std::exchange(told_, 0);
+            const Telling tell(*this);
+            tell(&RecordedTraces::viewChanged, now & View);
+            tell(&RecordedTraces::runsChanged, now & Runs);
+            tell(&RecordedTraces::runChanged, now & Run);
+            tell(&RecordedTraces::refreshing, now & Refreshing);
+            tell(&RecordedTraces::refreshed, now & Refreshed);
+            tell(&RecordedTraces::changed, now & Changed);
         },
         Qt::QueuedConnection);
 }
@@ -273,7 +288,7 @@ void RecordedTraces::clear()
     pending_.reset();
     tailsOut_ = 0;
     refreshLists();
-    Q_EMIT runChanged();
+    tell(Run);
     notify();
 }
 
@@ -649,7 +664,7 @@ void RecordedTraces::refreshLists()
     allRunsCache_ = std::move(all);
     runsCache_ = std::move(runs);
     valuesCache_ = std::move(values);
-    Q_EMIT runsChanged();
+    tell(Runs);
 }
 
 QVariantList RecordedTraces::listValues() const
@@ -784,7 +799,7 @@ void RecordedTraces::setView(QObject* view)
         connect(view_, SIGNAL(drawn()), this, SLOT(viewMoved()));
         connect(view_, SIGNAL(viewChanged()), this, SLOT(viewMoved()));
     }
-    Q_EMIT viewChanged();
+    tell(View);
     viewMoved();
 }
 
@@ -841,7 +856,7 @@ bool RecordedTraces::choose(int index, bool keepPlotted)
     switching_ = false;
     reconcile();
     refreshLists();
-    Q_EMIT runChanged();
+    tell(Run);
     return true;
 }
 
@@ -905,7 +920,7 @@ void RecordedTraces::enterAllRuns(bool keepPlotted)
     setRunGaps();
     reconcile();
     refreshLists();
-    Q_EMIT runChanged();
+    tell(Run);
 }
 
 void RecordedTraces::setRunGaps()
@@ -1419,11 +1434,11 @@ void RecordedTraces::follow(bool force)
             paths.push_back(path);
     }
     if (paths.empty()) {
-        Q_EMIT refreshed();
+        tell(Refreshed);
         return;
     }
     tailsOut_ = int(paths.size());
-    Q_EMIT refreshing();
+    tell(Refreshing);
     for (const auto& path : paths) {
         auto& curve = curves_.at(path);
         auto request = base();
@@ -1477,7 +1492,7 @@ void RecordedTraces::follow(bool force)
             }
             if (tailsOut_ > 0 && --tailsOut_ == 0) {
                 updateEmptyView();
-                Q_EMIT refreshed();
+                tell(Refreshed);
             }
         });
     }

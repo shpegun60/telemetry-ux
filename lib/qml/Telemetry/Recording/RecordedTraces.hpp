@@ -53,6 +53,9 @@ using namespace telemetry::recording;
 // axis. The saved Trend of version 1 to 3 - a series by run, session and Field
 // id, a colour, a visibility and k and b - is read too: each visible series is
 // plotted by its path, its colour and k and b kept.
+// Every signal is told from a turn of the event loop of its own, in the order
+// they came to be, each once however often it happened: what hears one may do
+// anything, destroy this too. The properties are never behind.
 class RecordedTraces : public QObject {
     Q_OBJECT
     Q_PROPERTY(QObject* traces READ traces CONSTANT)
@@ -171,6 +174,9 @@ public:
     static QString pathOf(const HistorySeries& series);
 
 protected:
+    // Reads through another's reader from now on, kept for as long as this does.
+    void share(std::shared_ptr<HistoryReader> reader);
+    void setProblem(const QString& text);
     // A host that keeps its recordings in a layout of its own says which names
     // are recordings, and has words of its own for them.
     virtual bool accepts(const QString& file) const;
@@ -307,14 +313,16 @@ private:
     void requestRanges();
     std::pair<qint64, qint64> viewNs() const;
     void updateEmptyView();
-    void setProblem(const QString& text);
     void applyPending();
-    void notify();
+    // What to tell in the next turn.
+    enum Told : unsigned { Runs = 1, Run = 2, View = 4, Refreshing = 8, Refreshed = 16, Changed = 32 };
+    void tell(unsigned what);
+    void notify() { tell(Changed); }
 
     // The name inside the folder of an existing recording; empty: none of it.
     QString nameOf(const QString& database) const;
 
-    std::unique_ptr<HistoryReader> owned_;
+    std::shared_ptr<HistoryReader> owned_;
     HistoryReader* reader_ = nullptr;
     WatchTraces traces_;
     QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, preferredRun_;
@@ -347,7 +355,8 @@ private:
         std::vector<Old> fields;
     };
     std::optional<Pending> pending_;
-    bool switching_ = false, notifyQueued_ = false;
+    bool switching_ = false;
+    unsigned told_ = 0;
 };
 } // namespace telemetry::ux
 #endif

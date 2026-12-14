@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "WatchRows.hpp"
-#include "PathGrammar.hpp"
+#include <Telemetry/UX/PathGrammar.hpp>
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QRegularExpression>

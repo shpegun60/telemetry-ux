@@ -6,8 +6,8 @@
  */
 #include "DescriptorContent.hpp"
 #include "DynamicModels.hpp"
-#include "PathGrammar.hpp"
-#include "SchemaText.hpp"
+#include <Telemetry/UX/PathGrammar.hpp>
+#include <Telemetry/UX/SchemaText.hpp>
 #include <telemetry/descriptor/Format.hpp>
 #include <telemetry/runtime/RuntimeSchema.hpp>
 #include <QtCore/QJsonArray>

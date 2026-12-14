@@ -24,9 +24,9 @@ def inventory(root):
 
 
 def sources():
-    paths = [ROOT / 'VERSION', ROOT / 'tests/dynamic_qml_configurator/Fixture.hpp', ROOT / 'lib/qml/CMakeLists.txt',
-             ROOT / 'lib/qml/TelemetryUXConfig.cmake.in']
-    for directory in (HERE, ROOT / 'lib/qml/Telemetry/UX'):
+    paths = [ROOT / 'VERSION', ROOT / 'tests/dynamic_qml_configurator/Fixture.hpp', ROOT / 'lib/CMakeLists.txt',
+             ROOT / 'lib/TelemetryUXConfig.cmake.in']
+    for directory in (HERE, ROOT / 'lib'):
         paths += [p for p in directory.rglob('*') if p.is_file() and '__pycache__' not in p.parts]
     return {p.relative_to(ROOT).as_posix(): digest(p) for p in sorted(set(paths))}
 

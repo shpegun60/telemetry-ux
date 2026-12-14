@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "StatusWords.hpp"
-#include "Wording.hpp"
+#include <Telemetry/UX/ProtocolTerms.hpp>
 #include <QtCore/QCoreApplication>
 
 namespace telemetry::ux::status_words {
@@ -189,7 +189,7 @@ QString term(client::Status status)
 
 QString said(client::Status status)
 {
-	return Wording::withTerm(why(status), term(status));
+	return protocol_terms::with(why(status), term(status));
 }
 
 QString why(client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode)
@@ -207,7 +207,7 @@ QString term(client::Operation operation, std::uint8_t dispatchCode, std::uint8_
 
 QString said(client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode)
 {
-	return Wording::withTerm(why(operation, dispatchCode, endpointCode), term(operation, dispatchCode, endpointCode));
+	return protocol_terms::with(why(operation, dispatchCode, endpointCode), term(operation, dispatchCode, endpointCode));
 }
 
 QString why(client::Status status, client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode)
@@ -222,7 +222,7 @@ QString term(client::Status status, client::Operation operation, std::uint8_t di
 
 QString said(client::Status status, client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode)
 {
-	return Wording::withTerm(why(status, operation, dispatchCode, endpointCode),
+	return protocol_terms::with(why(status, operation, dispatchCode, endpointCode),
 	                         term(status, operation, dispatchCode, endpointCode));
 }
 } // namespace telemetry::ux::status_words

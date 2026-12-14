@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "WatchCoverage.hpp"
-#include "WatchKey.hpp"
+#include <Telemetry/UX/WatchKey.hpp>
 #include <algorithm>
 
 namespace telemetry::ux {

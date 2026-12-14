@@ -1,7 +1,7 @@
 // Session-independent Qt scheduling over a borrowed execution source. MIT.
 #pragma once
 #include "WatchlistModel.hpp"
-#include "WatchFrame.hpp"
+#include <Telemetry/UX/WatchFrame.hpp>
 #include "WatchLeaves.hpp"
 #include <functional>
 #include <optional>

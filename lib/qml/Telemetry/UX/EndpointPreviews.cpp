@@ -1,6 +1,6 @@
 // Owned tree cache. Native callbacks only fill a detached completion slot. MIT.
 #include "EndpointPreviews.hpp"
-#include "SchemaText.hpp"
+#include <Telemetry/UX/SchemaText.hpp>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>

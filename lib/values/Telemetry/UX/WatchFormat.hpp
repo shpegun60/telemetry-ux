@@ -25,7 +25,7 @@
 #define TELEMETRY_UX_WATCH_FORMAT_HPP
 #pragma once
 
-#include "WatchFrame.hpp"
+#include <Telemetry/UX/WatchFrame.hpp>
 #include <QtCore/QHash>
 #include <QtCore/QString>
 #include <QtCore/QStringView>

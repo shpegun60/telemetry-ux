@@ -32,6 +32,10 @@ and none may go on saying it is available, writable, writing, busy or recording.
 The session's own signals are heard the same way, each in a session of its own that
 the handler destroys, closes or opens again.
 
+`TelemetryHistory` and `TelemetryHistoryTraces` have a file in the place of a session:
+over a recording while it is written, their signals are heard by handlers that destroy
+the one that told, the history or the recorder, take the history away, or turn it to
+another file.
+
 Run with `--sanitize` over sanitized packages it is what finds a use after free; CI
-does both. `TelemetryHistory` has no session and is not here: it is held by
-`tests/qml_recording`.
+does both.

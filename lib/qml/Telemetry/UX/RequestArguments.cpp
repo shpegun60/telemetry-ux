@@ -1,6 +1,6 @@
 // A Command's or Service's input: its arguments and its signature. MIT.
 #include "RequestArguments.hpp"
-#include "SchemaText.hpp"
+#include <Telemetry/UX/SchemaText.hpp>
 #include <algorithm>
 
 namespace telemetry::ux::request_arguments {

@@ -1,6 +1,6 @@
 // The reads of one cycle in portions within a device's budgets. MIT.
 #pragma once
-#include "WatchKey.hpp"
+#include <Telemetry/UX/WatchKey.hpp>
 #include <QtCore/QHash>
 #include <cstdint>
 #include <functional>

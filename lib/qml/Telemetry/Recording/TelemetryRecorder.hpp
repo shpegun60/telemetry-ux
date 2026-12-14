@@ -31,7 +31,7 @@
 #include <memory>
 
 namespace telemetry::ux {
-class SessionReader;
+class ValueReader;
 
 class TelemetryRecorder : public SessionElement, public QQmlParserStatus {
 	Q_OBJECT
@@ -106,7 +106,7 @@ private:
 	void end(const QString& reason);
 
 	std::unique_ptr<Client> client_;
-	QPointer<SessionReader> reader_;
+	QPointer<ValueReader> reader_;
 	telemetry::recording::RecordingStore store_;
 	QTimer retry_;
 	QString file_, runId_, said_, deviceProblem_;

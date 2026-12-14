@@ -205,6 +205,8 @@ TelemetryRecorder {
 }
 TelemetryHistory { id: past; recorder: recorder }
 TelemetryHistoryPlot { history: past; paths: ["measure/Voltage"] }
+TelemetryHistoryPlot { id: today; history: past; paths: ["measure/Current"] }
+ComboBox { model: today.runs; textRole: "title"; onActivated: index => today.selectRun(index) }
 ```
 
 No plot has to be open to record, and a plot knows nothing of the file. A program that
@@ -221,13 +223,20 @@ does not import this links no SQL.
 | Of `TelemetryHistory` | |
 | --- | --- |
 | `recorder`, or `file` | what is being recorded, followed as it is written; or what was |
-| `runs`, `run`, `selectRun(index)`, `selectAllRuns()` | the newest run opens by itself; another, or every run on one axis |
-| `values` | what the run has |
-| `problem` | why it cannot be read |
+| `filePath` | where that is |
+
+A history is the file, read once for every plot of it. What is looked at is each plot's
+own: two of one history have their runs, values and zoom apart.
 
 | Of `TelemetryHistoryPlot` | |
 | --- | --- |
 | `history`, `paths` | whose runs, and what is drawn of one where it has it. The rest is the plot's, as above |
+| `runs`, `run`, `runIndex`, `allRuns` | the runs of the file, newest first, and the one shown: the newest, the one being written followed |
+| `selectRun(index)`, `selectAllRuns()` | another, or every run on one axis; it stays until another is chosen |
+| `values` | what the run has |
+| `problem` | why it cannot be read |
+
+`TelemetryHistoryTraces` is the same without the picture, for a plot of one's own.
 
 The exact values are kept, with their units, ranges and enum names, in the file format
 of the [Telemetry Client](https://github.com/shpegun60/telemetry-qt-client): it opens

@@ -1,0 +1,24 @@
+/*
+ * @file ValueState.hpp
+ * @brief One value of the device as an element shows it.
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ *
+ * TelemetryField's properties say what each of these is.
+ */
+#ifndef TELEMETRY_UX_VALUE_STATE_HPP
+#define TELEMETRY_UX_VALUE_STATE_HPP
+#pragma once
+#include <QtCore/QString>
+#include <QtCore/QVariant>
+
+namespace telemetry::ux {
+
+struct ValueState {
+	bool available = false, outOfRange = false, writable = false, writing = false;
+	QString text, unit, problem, writeProblem;
+	QVariant value, wanted, low, high;
+};
+
+} // namespace telemetry::ux
+#endif

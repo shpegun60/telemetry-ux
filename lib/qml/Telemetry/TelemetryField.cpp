@@ -5,14 +5,33 @@
  * SPDX-License-Identifier: MIT
  */
 #include "TelemetryField.hpp"
-#include "SessionReader.hpp"
 #include "Telling.hpp"
+#include <Telemetry/UX/ValueReader.hpp>
 #include <algorithm>
 #include <utility>
 
 namespace telemetry::ux {
 
-TelemetryField::TelemetryField(QObject* parent) : SessionElement(parent)
+class TelemetryField::Client final : public ValueClient {
+public:
+	explicit Client(TelemetryField& owner) : owner_(owner)
+	{}
+
+	int wantedInterval() const override
+	{
+		return owner_.interval_;
+	}
+
+	void take(const ValueState& state) override
+	{
+		owner_.take(state);
+	}
+
+private:
+	TelemetryField& owner_;
+};
+
+TelemetryField::TelemetryField(QObject* parent) : SessionElement(parent), client_(std::make_unique<Client>(*this))
 {}
 
 TelemetryField::~TelemetryField()
@@ -76,21 +95,21 @@ void TelemetryField::setInterval(int milliseconds)
 void TelemetryField::join()
 {
 	reader_ = session() && !path_.isEmpty() ? session()->reader() : nullptr;
-	take(reader_ ? reader_->add(*this) : State{});
+	take(reader_ ? reader_->add(path_, *client_) : ValueState{});
 }
 
 void TelemetryField::leave()
 {
 	if (reader_)
-		reader_->remove(*this);
+		reader_->remove(path_, *client_);
 	reader_ = nullptr;
 }
 
-void TelemetryField::take(const State& state)
+void TelemetryField::take(const ValueState& state)
 {
 	// Both kept: what hears one of these may write, move this to another path
 	// or destroy it.
-	const State now = state, was = std::exchange(state_, state);
+	const ValueState now = state, was = std::exchange(state_, state);
 	const Telling tell(*this);
 	tell(&TelemetryField::availableChanged, was.available != now.available);
 	tell(&TelemetryField::textChanged, was.text != now.text);

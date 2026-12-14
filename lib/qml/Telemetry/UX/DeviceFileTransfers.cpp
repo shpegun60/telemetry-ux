@@ -6,7 +6,7 @@
  */
 #include "DeviceFileTransfers.hpp"
 #include "FileStatusWords.hpp"
-#include "StatusWords.hpp"
+#include <Telemetry/UX/StatusWords.hpp>
 #include "DeviceBytes.hpp"
 #include "DeviceFilesModel.hpp"
 #include "FileContent.hpp"

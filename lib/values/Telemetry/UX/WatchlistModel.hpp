@@ -8,10 +8,10 @@
 #define TELEMETRY_UX_WATCHLIST_MODEL_HPP
 #pragma once
 
-#include "DynamicModels.hpp"
-#include "WatchSample.hpp"
-#include "WatchFrame.hpp"
-#include "WatchKey.hpp"
+#include "WorkbenchTypes.hpp"
+#include <Telemetry/UX/WatchSample.hpp>
+#include <Telemetry/UX/WatchFrame.hpp>
+#include <Telemetry/UX/WatchKey.hpp>
 #include "WatchFormat.hpp"
 #include <telemetry/runtime/DynamicValueView.hpp>
 #include <QtCore/QAbstractListModel>

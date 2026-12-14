@@ -22,11 +22,13 @@
 #define TELEMETRY_UX_TELEMETRY_FIELD_HPP
 #pragma once
 #include "SessionElement.hpp"
+#include <Telemetry/UX/ValueState.hpp>
 #include <QtCore/QPointer>
 #include <QtCore/QVariant>
+#include <memory>
 
 namespace telemetry::ux {
-class SessionReader;
+class ValueReader;
 
 class TelemetryField : public SessionElement {
 	Q_OBJECT
@@ -106,23 +108,18 @@ Q_SIGNALS:
 	void writeProblemChanged();
 
 private:
-	friend class SessionReader;
-	struct State {
-		bool available = false, outOfRange = false, writable = false, writing = false;
-		QString text, unit, problem, writeProblem;
-		QVariant value, wanted, low, high;
-	};
-
+	class Client;
 	void moved() override;
 	void lost() override;
 	void join();
 	void leave();
-	void take(const State& state);
+	void take(const ValueState& state);
 
-	QPointer<SessionReader> reader_;
+	std::unique_ptr<Client> client_;
+	QPointer<ValueReader> reader_;
 	QString path_;
 	int interval_ = 0;
-	State state_;
+	ValueState state_;
 };
 
 } // namespace telemetry::ux
