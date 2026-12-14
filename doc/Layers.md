@@ -16,7 +16,7 @@ nothing else linked with it.
 
 | Component | Built with | What is in it |
 | --- | --- | --- |
-| `core` | always | `PathGrammar`, `WatchKey`, `WatchFrame` |
+| `core` | any of the others | `PathGrammar`, `WatchKey`, `WatchFrame` |
 | `values` | `READING`, or what needs it | `PathValue` (a path on one device: its type, place, range, names), `DynamicWatchlist` (polls many values in grouped reads), `WatchFormat`, `StatusWords` |
 | `reading` | `TELEMETRY_UX_BUILD_READING` | `ValueReader`: one typed cache of the newest readings, an interval for each that asks, writes with their read-back. `ConnectionReading`: the session as its readers share it, without panels |
 | `recording` | `TELEMETRY_UX_BUILD_RECORDING` | `RecordingStore`, `RecordingHistory` ([lib/recording](../lib/recording/README.md)) |

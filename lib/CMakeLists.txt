@@ -43,6 +43,10 @@ foreach(_telemetry_ux_option CONFIGURATOR DYNAMIC_CONFIGURATOR QT_CONNECTION REA
         set(TELEMETRY_UX_BUILD_${_telemetry_ux_option} OFF)
     endif()
 endforeach()
+# Nothing chosen builds nothing and asks for nothing: no Qt either.
+if(NOT (TELEMETRY_UX_BUILD_CONFIGURATOR OR TELEMETRY_UX_BUILD_VALUES OR TELEMETRY_UX_BUILD_RECORDING))
+    return()
+endif()
 if(TELEMETRY_UX_BUILD_QT_CONNECTION AND TELEMETRY_UX_BUILD_RECORDING)
     set(TELEMETRY_UX_BUILD_QML_RECORDING ON)
 else()

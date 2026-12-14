@@ -26,7 +26,6 @@ PANELS = ['core', 'values', 'reading', 'configurator', 'dynamic_configurator', '
 # Each from the options alone: with the SDK in reach or not, what the package has,
 # what is there when a program names nothing.
 CONFIGURATIONS = {
-    'nothing': (False, 'CONFIGURATOR=OFF', ['core'], ['core']),
     'recording': (False, 'CONFIGURATOR=OFF RECORDING=ON', ['core', 'recording'], ['core', 'recording']),
     'view': (False, 'CONFIGURATOR=ON', ['core', 'configurator'], ['core', 'configurator']),
     'reading': (True, 'CONFIGURATOR=OFF READING=ON RECORDING=ON', ['core', 'values', 'reading', 'recording'],
@@ -36,7 +35,7 @@ CONFIGURATIONS = {
 }
 # The programs, the configuration each is built over, and all of Qt it may link.
 PROGRAMS = {
-    'core': ('nothing', {'Core'}),
+    'core': ('recording', {'Core'}),
     'recording': ('recording', {'Core', 'Sql'}),
     'reading': ('reading', {'Core', 'Network'}),
 }
