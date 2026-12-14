@@ -26,7 +26,7 @@
 #include <QtQml/qqmlregistration.h>
 
 namespace telemetry::ux {
-class FieldReader;
+class SessionReader;
 class TelemetryField;
 
 class TelemetrySession : public QObject, public QQmlParserStatus {
@@ -59,7 +59,8 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// has not a row that says so. What the person does with the list after
 	// that stays.
 	Q_PROPERTY(QStringList watchPaths READ watchPaths WRITE setWatchPaths NOTIFY watchPathsChanged)
-	// How often the TelemetryFields of this session are read, in milliseconds.
+	// How often the TelemetryFields of this session are read, in milliseconds,
+	// unless one says its own interval.
 	Q_PROPERTY(int fieldInterval READ fieldInterval WRITE setFieldInterval NOTIFY fieldIntervalChanged)
 	// The SDK's session, for everything this does not repeat: files, the
 	// device's identity, what it supports.
@@ -110,16 +111,18 @@ Q_SIGNALS:
 
 private:
 	friend class TelemetryField;
+	friend class SessionReader;
 	void refuse(const QString& why);
 	void putWatchPaths();
-	// The reader of this session's TelemetryFields, made with the first.
-	FieldReader* fields();
+	// The reader behind this session's elements, made with the first.
+	SessionReader* reader();
+	DynamicConfiguratorProvider* newReader();
 
 	// In the order they are made: each is over the one before, and goes first.
 	integration::qt::ConnectionSession session_;
 	QtConnectionBinding binding_{&session_};
 	DynamicConfiguratorProvider* provider_ = nullptr;
-	FieldReader* fields_ = nullptr;
+	SessionReader* reader_ = nullptr;
 	TrendHistory history_;
 	QString host_ = QStringLiteral("127.0.0.1");
 	QString refusal_;

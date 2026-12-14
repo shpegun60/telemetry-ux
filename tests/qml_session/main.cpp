@@ -86,9 +86,14 @@ Config config{};
 // What the device is asked for.
 unsigned voltageReads = 0, configWrites = 0;
 
+// Another number at each reading, when asked to: no two readings are one.
+bool climbing = false;
+
 float readVoltage() noexcept
 {
 	++voltageReads;
+	if (climbing)
+		voltage += 0.25F;
 	return voltage;
 }
 
@@ -872,6 +877,93 @@ TelemetrySession {
 	CHECK(await([&] { return !doomed; }));
 	QTest::qWait(50);
 }
+
+// One reader for everyone: a path is asked for once, at the shortest interval
+// anyone wants it at, and the panels' Watchlist serves where it reads it.
+void sharing()
+{
+	config = {};
+	voltage = 10;
+	Device device;
+	ux::TelemetrySession session;
+	session.setPort(int(device.listener.port()));
+	session.setAllowChanges(true);
+	const auto made = [&session](const char* path, int interval) {
+		auto field = std::make_unique<ux::TelemetryField>();
+		field->setInterval(interval);
+		field->setSession(&session);
+		field->setPath(QLatin1String(path));
+		return field;
+	};
+	const auto voltagePath = "measure/Voltage";
+	auto slow = made(voltagePath, 60), quick = made(voltagePath, 50), gain = made("device/Config.gain", 60);
+	CHECK(session.open() && await([&] { return slow->available() && quick->available() && gain->available(); }));
+	unsigned lost = 0;
+	for (auto* each : {slow.get(), gain.get()})
+		QObject::connect(each, &ux::TelemetryField::availableChanged, each, [&lost, each] { lost += !each->available(); });
+	// How often the device is asked for the voltage in a second.
+	const auto rate = [] {
+		QTest::qWait(150);
+		const auto before = voltageReads;
+		QTest::qWait(1000);
+		return voltageReads - before;
+	};
+	// 20 a second and not 20 and 16 more.
+	auto asked = rate();
+	CHECK(asked >= 8 && asked <= 23);
+	// As often as the quickest asks, however slow the others are.
+	slow->setInterval(1000);
+	asked = rate();
+	CHECK(asked >= 8 && asked <= 23);
+	// Everyone hears every reading, the slower one too.
+	unsigned slowHeard = 0, quickHeard = 0;
+	QObject::connect(slow.get(), &ux::TelemetryField::valueChanged, slow.get(), [&slowHeard] { ++slowHeard; });
+	QObject::connect(quick.get(), &ux::TelemetryField::valueChanged, quick.get(), [&quickHeard] { ++quickHeard; });
+	climbing = true;
+	(void)rate();
+	climbing = false;
+	CHECK(slowHeard > 8 && slowHeard == quickHeard);
+	// The quick one gone, as often as the one left asks; its value stays.
+	quick.reset();
+	slow->setInterval(250);
+	asked = rate();
+	CHECK(asked >= 2 && asked <= 6 && slow->available() && !lost);
+
+	// The panels' Watchlist reads it as often or more often: it serves.
+	auto& panels = *session.provider();
+	slow->setInterval(60);
+	CHECK(panels.addWatchPaths({QLatin1String(voltagePath), QStringLiteral("device/Config.gain")}).value(QStringLiteral("status")) == QStringLiteral("ok"));
+	panels.setWatchIntervalMs(50);
+	panels.startWatch();
+	CHECK(await([&] { return panels.watchActive(); }));
+	asked = rate();
+	CHECK(asked >= 8 && asked <= 24 && slow->available() && !lost);
+	slowHeard = 0;
+	climbing = true;
+	(void)rate();
+	climbing = false;
+	CHECK(slowHeard > 8);
+	// Written while it is the Watchlist's: the field's own way, read back.
+	CHECK(gain->write(4) && gain->writing() && gain->wanted() == QVariant(4.0));
+	CHECK(await([&] { return !gain->writing(); }) && gain->value() == QVariant(4.0) && config.gain == 4.0F && gain->writeProblem().isEmpty());
+	CHECK(!gain->write(40) && gain->writeProblem().contains(QStringLiteral("0 to 10 V/V")));
+	// A slower Watchlist does not serve: the field keeps its own pace.
+	panels.setWatchIntervalMs(1000);
+	asked = rate();
+	CHECK(asked >= 8 && asked <= 20 && !lost);
+	// Stopped, and the person's row gone: the field goes on, never without a value.
+	panels.setWatchIntervalMs(50);
+	(void)rate();
+	panels.stopWatch();
+	asked = rate();
+	CHECK(asked >= 8 && asked <= 20 && slow->available() && !lost);
+	panels.clearWatch();
+	asked = rate();
+	CHECK(asked >= 8 && asked <= 20 && slow->available() && !lost);
+	// Nobody left to show it: nobody asks.
+	slow.reset();
+	CHECK(rate() == 0);
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -887,6 +979,7 @@ int main(int argc, char** argv)
 	permission();
 	controls();
 	calls();
+	sharing();
 	QTest::qWait(50);
 	std::printf("Qml session checks=%u warnings=%u\n", checks, warnings);
 	return warnings == 0 ? 0 : 1;

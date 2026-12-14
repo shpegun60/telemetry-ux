@@ -7,7 +7,7 @@ qt_add_qml_module(telemetry_ux_qml STATIC NO_PLUGIN NO_CACHEGEN
     DEPENDENCIES QtQuick
     QML_FILES TelemetryWindow.qml
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-    SOURCES TelemetrySession.cpp TelemetrySession.hpp TelemetryField.cpp TelemetryField.hpp FieldReader.cpp FieldReader.hpp
+    SOURCES TelemetrySession.cpp TelemetrySession.hpp TelemetryField.cpp TelemetryField.hpp SessionReader.cpp SessionReader.hpp
             TelemetryCall.cpp TelemetryCall.hpp
     OUTPUT_TARGETS _telemetry_ux_session_objects)
 add_library(TelemetryUX::qml ALIAS telemetry_ux_qml)
