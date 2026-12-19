@@ -69,6 +69,9 @@ public:
 	QHash<int, QByteArray> roleNames() const override;
 	bool changing() const noexcept;
 	const std::vector<BatchRow>& rows() const noexcept;
+	// The rows as they are now, told by what differs, each row known by its uid:
+	// added, taken out, one moved, or changed in place. Never a reset, which would
+	// have every view make all of its rows again for one that was added.
 	void replace(std::vector<BatchRow> rows);
 	// One row changed in place: its roles say so, the list is not reset.
 	void update(int row, BatchRow value);
