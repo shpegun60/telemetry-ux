@@ -171,13 +171,14 @@ void orderedOwnedResults()
 	CHECK(peer.submitted[0].id == peer.submitted[1].id);
 	CHECK(batch.pending() && !batch.add(row) && !batch.remove(0) && !batch.move(1, -1) &&
 	      !batch.clear() && !batch.select(0));
-	QSignalSpy resets(batch.model(), &QAbstractItemModel::modelReset);
+	// The results are told of the rows they are in: no view makes its rows again.
+	QSignalSpy resets(batch.model(), &QAbstractItemModel::modelReset), changes(batch.model(), &QAbstractItemModel::dataChanged);
 	const auto before = peer.notifications;
 	peer.finish();
-	CHECK(batch.pending() && resets.count() == 0 && peer.notifications == before &&
+	CHECK(batch.pending() && resets.count() == 0 && changes.count() == 0 && peer.notifications == before &&
 	      peer.finishes == 0);
 	batch.poll();
-	CHECK(!batch.pending() && peer.finishes == 1 && resets.count() == 1);
+	CHECK(!batch.pending() && peer.finishes == 1 && resets.count() == 0 && changes.count() >= 1);
 	// "Executed 14:02:11 · 3 of 3 done", or the first item not done and why.
 	CHECK(batch.status().startsWith(QStringLiteral("Executed ")) && batch.status().contains(QStringLiteral(" of 3 done")) &&
 	      batch.attention() == !batch.status().endsWith(QStringLiteral(" \u00b7 3 of 3 done")));
@@ -284,10 +285,10 @@ void reentrantDetach()
 	CHECK(batch->execute());
 	peer.finish();
 	QObject context;
-	QObject::connect(batch->model(), &QAbstractItemModel::modelAboutToBeReset, &context, [&] {
+	QObject::connect(batch->model(), &QAbstractItemModel::dataChanged, &context, [&] {
 		batch.reset();
 	});
-	batch->poll(); // The current call retains its models until reset notification returns.
+	batch->poll(); // The current call retains its models until the notification returns.
 	CHECK(!batch);
 	CHECK(peer.finishes == 1);
 	ux::DynamicBatch detached;
@@ -381,10 +382,10 @@ void severalRows()
 	ux::DynamicBatch batch;
 	peer.attach(batch);
 	const auto row = readRow(peer);
-	QSignalSpy resets(batch.model(), &QAbstractItemModel::modelReset);
+	QSignalSpy resets(batch.model(), &QAbstractItemModel::modelReset), inserts(batch.model(), &QAbstractItemModel::rowsInserted);
 	CHECK(batch.refusal(std::vector<ux::BatchRow>{row, row}) == ux::DynamicBatch::Refusal::None);
 	CHECK(batch.add(std::vector<ux::BatchRow>{row, row}) && batch.count() == 2 && batch.selection() == 1);
-	CHECK(resets.count() == 1);  // one change for both
+	CHECK(resets.count() == 0 && inserts.count() == 1 && inserts[0][1].toInt() == 0 && inserts[0][2].toInt() == 1);  // one change for both
 	// Two repeated U64 reads fit one transfer; a third opens another (BA-5),
 	// where its request would pass the device's bytes.
 	peer.limits = {32, 18, 42};

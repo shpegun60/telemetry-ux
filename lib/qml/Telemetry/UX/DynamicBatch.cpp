@@ -351,9 +351,47 @@ void BatchListModel::replace(std::vector<BatchRow> rows)
 	if (changing_)
 		return;
 	changing_ = true;
-	beginResetModel();
-	rows_ = std::move(rows);
-	endResetModel();
+	const auto same = [](const BatchRow& a, const BatchRow& b) { return a.uid == b.uid; };
+	// What stays at either end; between them is all that came, went or moved.
+	const auto head = std::mismatch(rows_.begin(), rows_.end(), rows.begin(), rows.end(), same).first - rows_.begin();
+	const auto most = std::ptrdiff_t(std::min(rows_.size(), rows.size())) - head;
+	std::ptrdiff_t tail = 0;
+	while (tail < most && same(rows_[rows_.size() - 1 - std::size_t(tail)], rows[rows.size() - 1 - std::size_t(tail)]))
+		++tail;
+	const auto was = rows_.begin() + head, wasEnd = rows_.end() - tail;
+	const auto now = rows.begin() + head, nowEnd = rows.end() - tail;
+	const int first = int(head), gone = int(wasEnd - was), come = int(nowEnd - now);
+	const bool down = gone == come && gone > 1 && same(*was, *(nowEnd - 1)) && std::equal(was + 1, wasEnd, now, nowEnd - 1, same);
+	const bool up = !down && gone == come && gone > 1 && same(*(wasEnd - 1), *now) && std::equal(was, wasEnd - 1, now + 1, nowEnd, same);
+	if (down || up) {
+		beginMoveRows({}, down ? first : first + gone - 1, down ? first : first + gone - 1, {}, down ? first + gone : first);
+		if (down)
+			std::rotate(was, was + 1, wasEnd);
+		else
+			std::rotate(was, wasEnd - 1, wasEnd);
+		endMoveRows();
+	} else {
+		if (gone) {
+			beginRemoveRows({}, first, first + gone - 1);
+			rows_.erase(was, wasEnd);
+			endRemoveRows();
+		}
+		if (come) {
+			beginInsertRows({}, first, first + come - 1);
+			rows_.insert(rows_.begin() + head, now, nowEnd);
+			endInsertRows();
+		}
+	}
+	// The same rows as before, or so it seems: those with something else in them.
+	int from = -1, to = -1;
+	for (std::size_t at = 0; at < rows.size() && at < rows_.size(); ++at)
+		if (rows_[at] != rows[at]) {
+			rows_[at] = std::move(rows[at]);
+			from = from < 0 ? int(at) : from;
+			to = int(at);
+		}
+	if (from >= 0)
+		Q_EMIT dataChanged(index(from, 0), index(to, 0));
 	changing_ = false;
 }
 
