@@ -4,7 +4,7 @@ Each layer links only what is under it. A program takes the one it needs, and ge
 nothing else linked with it.
 
 ```text
- qml · qml_recording                                   what a program declares in QML     Qt Quick
+ qml · qml_recording · qml_serial                      what a program declares in QML     Qt Quick
  configurator · style · dynamic_configurator ·         the panels, their looks and        Qt Quick
    qt_connection                                       their models
 ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -25,6 +25,7 @@ nothing else linked with it.
 | `qt_connection` | `TELEMETRY_UX_BUILD_QT_CONNECTION` | the panels over the SDK's Qt session |
 | `qml` | `TELEMETRY_UX_BUILD_QT_CONNECTION` | [`TelemetrySession` and the elements](QmlElements.md) |
 | `qml_recording` | both `QT_CONNECTION` and `RECORDING` | `TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPlot` |
+| `qml_serial` | `TELEMETRY_UX_BUILD_SERIAL` | [`SerialLink`](QmlElements.md#over-a-serial-port); Qt Serial Port and the SDK's `qt_serial_transport` |
 
 An option builds what it stands on. Any of them alone is a package:
 

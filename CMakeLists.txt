@@ -8,6 +8,7 @@ option(TELEMETRY_UX_BUILD_CONFIGURATOR "Build and install the reusable Qt/QML vi
 option(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR "Build the native runtime Qt provider (requires SDK)" OFF)
 option(TELEMETRY_UX_BUILD_QT_CONNECTION "Build automatic SDK Qt Session presentation binding" OFF)
 option(TELEMETRY_UX_BUILD_READING "Build the typed reader of a session, for a program without QML (requires SDK)" OFF)
+option(TELEMETRY_UX_BUILD_SERIAL "Build a TelemetrySession over a serial port, Telemetry.Serial (requires Qt SerialPort and the SDK's qt_serial_transport)" OFF)
 option(TELEMETRY_UX_BUILD_RECORDING "Build recordings of a device's values in SQLite (requires Qt SQL, no SDK)" OFF)
 if(TELEMETRY_UX_BUILD_INSPECTOR)
     set(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR ON)

@@ -95,7 +95,7 @@ jobs:
         run: |
           test "$(git -C .ci/telemetry-sdk rev-parse HEAD)" = "$SDK_EXPECTED_REVISION"
           cmake -S .ci/telemetry-sdk -B "$RUNNER_TEMP/sdk-build" -G Ninja \
-            '-DTELEMETRY_COMPONENTS=inspector;workbench;read_many_workbench;encoded_backend;encoded_server;core;tcp_server;qt_serial_transport;qt_connection;resource_adapter;modbus_server' \
+            '-DTELEMETRY_COMPONENTS=inspector;workbench;read_many_workbench;encoded_backend;encoded_server;core;tcp_server;qt_serial_transport;qt_connection;resource_adapter;modbus_server;device_server' \
             -DCOBS_ROOT="$GITHUB_WORKSPACE/.ci/cobs" -DCMAKE_BUILD_TYPE=Release \
             -DTELEMETRY_SOURCE_REVISION="$SDK_EXPECTED_REVISION" \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdk-prefix-stage"
@@ -109,6 +109,19 @@ jobs:
         run: |
           python3 -B tests/inspector_tcp/run.py --build-dir "$RUNNER_TEMP/ux-inspector-tcp" \
             --sdk-prefix "$RUNNER_TEMP/sdk-prefix" --qt-prefix "$QT_ROOT_DIR" --cxx clang++-18 --sanitize --cmake cmake --ninja ninja
+      # A TelemetrySession over a serial port, declared in QML: the package's
+      # qml_serial component over this SDK, and the board's protocol on a PTY.
+      - name: QML session over a serial port
+        run: |
+          cmake -S . -B "$RUNNER_TEMP/serial-ux-build" -G Ninja \
+            -DTELEMETRY_UX_BUILD_SERIAL=ON '-DCMAKE_CXX_FLAGS=-Wall -Wextra -Werror' -DCMAKE_BUILD_TYPE=Release \
+            -DTelemetry_DIR="$RUNNER_TEMP/sdk-prefix/lib/cmake/Telemetry" \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/serial-ux-prefix"
+          cmake --build "$RUNNER_TEMP/serial-ux-build" --target install --parallel 2
+          TELEMETRY_SDK_SOURCE="$GITHUB_WORKSPACE/.ci/telemetry-sdk" COBS_ROOT="$GITHUB_WORKSPACE/.ci/cobs" \
+          python3 -B tests/qml_serial/run.py --build-dir "$RUNNER_TEMP/ux-qml-serial" \
+            --sdk-prefix "$RUNNER_TEMP/sdk-prefix" --ux-prefix "$RUNNER_TEMP/serial-ux-prefix" \
+            --qt-prefix "$QT_ROOT_DIR" --cxx g++ --cmake cmake --ninja ninja
       - name: Theme colour roles meet WCAG 2.2 contrast
         run: python3 -B tests/theme_contrast/run.py
       # The panels' geometry, search, bulk selection, Trend and tree actions on
@@ -126,6 +139,8 @@ jobs:
           path: |
             ${{ runner.temp }}/ux-inspector-qml/
             ${{ runner.temp }}/ux-inspector-tcp/
+            ${{ runner.temp }}/ux-qml-serial/summary.json
+            ${{ runner.temp }}/ux-qml-serial/*.log
             ${{ runner.temp }}/ux-qml-layout/summary.json
             ${{ runner.temp }}/ux-qml-layout/*.log
             ${{ runner.temp }}/ux-qml-layout/*.png

@@ -3572,3 +3572,15 @@ TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
   `TelemetryCall.Done` and its like are `Telemetry.Done`. A write that waited when the
   connection ended says it was not sent; it said the device had not confirmed it.
 - `ArrayView` is `TelemetryArrayView`, as every element of `import Telemetry` is named.
+
+## A device behind a serial port, from QML (AC-1g, December 2026)
+
+- `TelemetrySession.link` takes another way to the device than `host` and `port`:
+  `SerialLink { portName: "COM6"; baudRate: 115200 }` of `import Telemetry.Serial`
+  ([doc/QmlElements.md](doc/QmlElements.md#over-a-serial-port)). Without a link the
+  session connects over TCP as before.
+- The module is the package's `qml_serial` component, built with
+  `TELEMETRY_UX_BUILD_SERIAL`, off by default. It needs Qt Serial Port and an SDK
+  installed with `qt_serial_transport`. A program without it links nothing of either.
+- It needs the SDK release in which `ConnectionSession::connectTransport()` takes any
+  medium. The SDK's own serial checks (`read_many_serial`) stay where they are.
