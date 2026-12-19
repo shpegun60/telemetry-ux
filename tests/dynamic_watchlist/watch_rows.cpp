@@ -1,4 +1,5 @@
 // The Watchlist's rows as shown, list and tree, over a plain item model. MIT.
+#include <Telemetry/UX/PathGrammar.hpp>
 #include <Telemetry/UX/WatchRows.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
@@ -141,23 +142,23 @@ struct Mirror {
 
 void steps()
 {
-	auto at = Rows::steps(QStringLiteral("device/Calib.Phase[2].Offset"));
+	auto at = telemetry::ux::path_grammar::steps(QStringLiteral("device/Calib.Phase[2].Offset"));
 	CHECK(at.size() == 5);
 	CHECK(at[2].start == 13 && at[2].end == 18);
 	CHECK(at[3].start == 18 && at[3].end == 21);
 	CHECK(at[4].start == 22 && at[4].end == 28);
-	at = Rows::steps(QStringLiteral("data/Samples[3]"));
+	at = telemetry::ux::path_grammar::steps(QStringLiteral("data/Samples[3]"));
 	CHECK(at.size() == 3 && at[2].start == 12 && at[2].end == 15);
 	// Only "/", "." and "[" separate steps: the older "Catalog / Name" label
 	// has no separator of its own, its "/" is a group's.
-	at = Rows::steps(QStringLiteral("Catalog / Name"));
+	at = telemetry::ux::path_grammar::steps(QStringLiteral("Catalog / Name"));
 	CHECK(at.size() == 2 && at[0].group && !at[1].group);
 	// A dotted key of the older grammar has no group step.
-	at = Rows::steps(QStringLiteral("device.Calib.Gain"));
+	at = telemetry::ux::path_grammar::steps(QStringLiteral("device.Calib.Gain"));
 	CHECK(at.size() == 3 && !at[0].group);
-	CHECK(Rows::steps(QStringLiteral("Field10")).size() == 1);
-	CHECK(Rows::steps(QString{}).isEmpty());
-	CHECK(Rows::steps(QStringLiteral("data/Samples[0 … 255]")).size() == 3);
+	CHECK(telemetry::ux::path_grammar::steps(QStringLiteral("Field10")).size() == 1);
+	CHECK(telemetry::ux::path_grammar::steps(QString{}).isEmpty());
+	CHECK(telemetry::ux::path_grammar::steps(QStringLiteral("data/Samples[0 … 255]")).size() == 3);
 
 	CHECK(Rows::pathLess(QStringLiteral("a/S[9]"), QStringLiteral("a/S[10]")));
 	CHECK(!Rows::pathLess(QStringLiteral("a/S[10]"), QStringLiteral("a/S[9]")));
