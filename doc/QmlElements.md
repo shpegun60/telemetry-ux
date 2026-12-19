@@ -84,7 +84,7 @@ import and takes `provider: dev.provider`.
 | | |
 | --- | --- |
 | `host`, `port` | where the device answers, `127.0.0.1` and `5577`; a change is for the next `open()` |
-| `link` | another way to the device: [`SerialLink`](#over-a-serial-port). While one is set, `host` and `port` are not used |
+| `link` | another way to the device, a `TelemetryLink`: [`SerialLink`](#over-a-serial-port). While one is set, `host` and `port` are not used |
 | `open()`, `close()` | connect and disconnect |
 | `autoConnect` | `open()` once at start |
 | `reconnectInterval` | how long after a connection ended, or could not be made, it is made again; 0, the default: never. From `open()` until `close()`. A program nobody watches wants it |
