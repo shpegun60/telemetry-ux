@@ -25,7 +25,9 @@
 #define TELEMETRY_UX_VALUES_CONTENT_HPP
 #pragma once
 
+#include "LazyTreeModel.hpp"
 #include "TreeFilter.hpp"
+#include "TreeFind.hpp"
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QByteArray>
 #include <QtCore/QDateTime>
@@ -50,28 +52,38 @@ namespace schema_text {
 struct RowBudget;
 }
 
+// A row of the tree.
+struct ValuesNode : TreeLinks<ValuesNode> {
+	QString name, kind, type, value, path, access, shownKind;
+	// A group's Fields at any depth, and how many the latest snapshot changed.
+	int count = 0, changedFields = 0;
+	bool unavailable = false, changed = false;
+	// How the value goes into JSON: 0 text, 1 number, 2 true/false; and
+	// what it writes when that is not the shown text (an enum's code).
+	std::uint8_t json = 0;
+	QString jsonText;
+	// Below a Field: its type, its place in its parent (member or element
+	// index), how many members or elements it has, how many are made.
+	// A range's first element; a range's typeId is its array's.
+	std::uint32_t typeId = 0, slot = 0, total = 0, first = 0;
+	// The Field it belongs to, its index in the file; -1 for a group.
+	int field = -1;
+	// Its members or elements are still to be made.
+	bool pending() const noexcept { return total > 0; }
+};
+
 // Groups at any depth as the Device tree draws them (DV-1), their Fields, and
 // the members and elements of a Field's value. What
 // is below a Field is made when its row is first opened; once made, a row
-// stays, and only values, marks and availability change.
-class ValuesTreeModel final : public QAbstractItemModel {
+// stays, and only values, marks and availability change. Its common roles are
+// the JSON tree's (TreeRoles); these follow them.
+class ValuesTreeModel final : public LazyTreeModel<ValuesNode>, public TreeRoles {
 	Q_OBJECT
 public:
-	enum Role {
-		NameRole = Qt::UserRole + 1,
-		KindRole,        // "group", "field", "member", "element", "range"
-		TypeRole,        // the type in words: "u32", "f32[3]", "struct, 4 members"
-		ValueRole,       // the value as text; empty for a struct or a group
-		UnavailableRole, // the device served this Field without a value
-		ChangedRole,     // differs from the snapshot shown before
-		CountRole,       // Fields in a group
-		PathRole,        // "group/sub/Field.member[2]"
-		NumericRole,     // a number: shown right-aligned
-		FindRole,        // the name Find looks in: none for a range
-		ChangedFieldsRole, // a group's Fields whose bytes the latest snapshot changed
-		AccessRole,       // a Field's access, "rw", "r-", "-w" or "--"; empty below it
-		ShownKindRole,    // the Device tree's kind, for the icon: "group", "value",
-		                  // "struct", "array"; empty for a range
+	enum ValuesRole {
+		AccessRole = ChangedFieldsRole + 1, // a Field's access, "rw", "r-", "-w" or "--"; empty below it
+		ShownKindRole,                      // the Device tree's kind, for the icon: "group", "value",
+		                                    // "struct", "array"; empty for a range
 		// The file's own descriptor's declarations (VL-1): the unit, the
 		// range line, and where the value falls against the range (-1
 		// below, 1 above, 2 outside) with the words for it.
@@ -80,57 +92,18 @@ public:
 		LimitsBeyondRole,
 		LimitsBeyondWordsRole
 	};
-	Q_ENUM(Role)
+	Q_ENUM(ValuesRole)
 
-	struct Node {
-		QString name, kind, type, value, path, access, shownKind;
-		// A group's Fields at any depth, and how many the latest snapshot changed.
-		int count = 0, row = 0, changedFields = 0;
-		bool unavailable = false, changed = false;
-		// How the value goes into JSON: 0 text, 1 number, 2 true/false; and
-		// what it writes when that is not the shown text (an enum's code).
-		std::uint8_t json = 0;
-		QString jsonText;
-		// Below a Field: its type, its place in its parent (member or element
-		// index), how many members or elements it has, how many are made.
-		// A range's first element; a range's typeId is its array's.
-		std::uint32_t typeId = 0, slot = 0, total = 0, first = 0;
-		// The Field it belongs to, its index in the file; -1 for a group.
-		int field = -1;
-		Node* parent = nullptr;
-		std::vector<std::unique_ptr<Node>> children;
-	};
-
-	explicit ValuesTreeModel(QObject* parent = nullptr);
-	~ValuesTreeModel() override;
-	// Once, when the descriptor is known.
-	void setRoot(std::unique_ptr<Node> root);
-	const Node* nodeAt(const QModelIndex& index) const noexcept;
+	using Node = ValuesNode;
+	explicit ValuesTreeModel(QObject* parent = nullptr) : LazyTreeModel(parent) {}
 	// Tells the views that these nodes' value, mark or availability changed.
 	void touched(const std::vector<const Node*>& nodes);
-	// Makes a row's children the first time it is opened.
-	std::function<void(Node&)> populate;
 	// What the file's descriptor declares for a value at a path, given its
 	// shown text (VL-1): {unit, hint, beyond, words}; empty without a source.
 	std::function<QVariantMap(const QString& path, const QString& value)> limits;
-	// Appends made rows below a node.
-	void append(Node& under, std::vector<std::unique_ptr<Node>> rows);
 
-	bool hasChildren(const QModelIndex& parent = {}) const override;
-	bool canFetchMore(const QModelIndex& parent) const override;
-	void fetchMore(const QModelIndex& parent) override;
-
-	QModelIndex index(int row, int column, const QModelIndex& parent = {}) const override;
-	QModelIndex parent(const QModelIndex& child) const override;
-	int rowCount(const QModelIndex& parent = {}) const override;
-	int columnCount(const QModelIndex& parent = {}) const override;
 	QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
 	QHash<int, QByteArray> roleNames() const override;
-
-private:
-	Node* node(const QModelIndex& index) const noexcept;
-	QModelIndex indexOf(const Node& node) const;
-	std::unique_ptr<Node> root_;
 };
 
 class ValuesContent final : public QObject {
@@ -227,7 +200,7 @@ public:
 	// An array of more than rangeSize elements opens as ranges of that many,
 	// [0 … 255], [256 … 511], …, and ranges of ranges past 65 536 - as Eclipse
 	// shows a long array: any element is a few levels down.
-	static constexpr std::uint32_t rangeSize = 256;
+	static constexpr std::uint32_t rangeSize = tree_find::rangeSize;
 	// Bounds that keep a large file quick: the values Find looks at, the
 	// matches it opens and the rows it makes on the way to them, and the
 	// values a copy writes (the copy then says it was cut short).
@@ -261,9 +234,6 @@ private:
 	// elements or its ranges - filled from the snapshot shown.
 	void populate(Node& node);
 	void makeElements(Node& under, std::uint32_t first, std::uint32_t count);
-	// The row for a member or element index below parent, made on the way
-	// through any ranges; rows made are added to made.
-	Node* childAt(Node& parent, std::uint32_t slot, std::size_t& made);
 	// The shown snapshot's value at a node below a Field; false when it has none.
 	bool viewOf(const Node& node, runtime::DynamicValueView& out) const;
 	// A row at or below a match of Find, or every row with Find off: Copy
@@ -275,8 +245,6 @@ private:
 	QString linesOf(const QModelIndex& index, int depth, bool withSelf, schema_text::RowBudget& budget) const;
 	QJsonValue jsonOf(const QModelIndex& index, schema_text::RowBudget& budget) const;
 	QString tsvOf(const QModelIndex& index, bool withSelf, schema_text::RowBudget& budget) const;
-	// The last line of a copy that reached maxCopiedRows.
-	static QString cutShort();
 
 	bool valid_ = false, held_ = false, needsDescriptor_ = false, findLimited_ = false;
 	mutable bool copyCut_ = false;

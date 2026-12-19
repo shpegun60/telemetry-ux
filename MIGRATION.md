@@ -3572,3 +3572,17 @@ TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
   `TelemetryCall.Done` and its like are `Telemetry.Done`. A write that waited when the
   connection ended says it was not sent; it said the device had not confirmed it.
 - `ArrayView` is `TelemetryArrayView`, as every element of `import Telemetry` is named.
+- **One tree model, one Find, one view for the file viewers.** The JSON, Descriptor and
+  Values viewers share `LazyTreeModel` (the model), `tree_find` (Find, the ranges of a long
+  container), `tree_copy` (the copies' frame and words), and in QML `DecodedTreeView` over
+  `HouseTree`. Nothing changes in what they show or do. For a program that reads their
+  C++ or QML: `JsonTreeModel::Node`, `DescriptorTreeModel::Node` and `ValuesTreeModel::Node`
+  are the same names for `JsonNode`, `DescriptorNode` and `ValuesNode`;
+  `JsonTreeModel` and `ValuesTreeModel` take their shared roles from `TreeRoles`
+  (`JsonTreeModel::ValueRole` still reads), and the Values-only roles are `ValuesRole`, no
+  longer `Role`. `JsonView`, `DescriptorView` and `ValuesView` keep `focusContent()`,
+  `openFind()`, `current()` and `findText`; `hasCurrent`, `copyNote`, `copyAs()`,
+  `copyPath()`, `applyFind()`, `showFound()` and `openMenu()` are now the `decodedTree`
+  inside them, which a host did not call. The words of Find and of a cut copy are
+  translated under `DecodedTreeView`, `TreeFind` and `TreeCopy`, not the three views.
+  Copy path on a Descriptor row copies nothing when no row is current (it copied an empty text).

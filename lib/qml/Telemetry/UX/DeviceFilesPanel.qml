@@ -624,33 +624,19 @@ Pane {
             }
         }
 
-        TreeView {
+        HouseTree {
             id: fileTree
-            // A zoom changes the row height: the rows already laid out follow it.
-            Connections {
-                target: Type
-                function onRowHeightChanged() { Qt.callLater(function() { if (fileTree) fileTree.forceLayout() }) }
-            }
             objectName: "deviceFilesTree"
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: panel.files.available && panel.files.fileCount > 0
-            clip: true
             model: panel.files
-            activeFocusOnTab: true
-            selectionModel: ItemSelectionModel { model: fileTree.model }
-            // Tab leaves the view and the arrows move within it, as in any
-            // grid; TableView itself would step through every cell first (S4-E).
-            Keys.onTabPressed: fileTree.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
-            Keys.onBacktabPressed: fileTree.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
             // The selection is the model's (the panel's gestures): the view's
             // own would take Ctrl+click for itself. It keeps only the current row.
             selectionBehavior: TableView.SelectionDisabled
             // Scrolled at once, as an IDE's list is: a row brought into view
             // is where it will stay, so Properties can stand beside it.
             animate: false
-            columnWidthProvider: function() { return Math.max(1, fileTree.width) }
-            onWidthChanged: Qt.callLater(function() { if (fileTree) fileTree.forceLayout() })
 
             // Space and Ctrl+Space: the current row in or out of the selection.
             Keys.onSpacePressed: function(event) {
@@ -749,7 +735,6 @@ Pane {
                         panel.openMenu(null, fileTree, point.position.x, point.position.y)
                 }
             }
-            ScrollBar.vertical: ScrollBar {}
             Component.onCompleted: Qt.callLater(function() {
                 if (fileTree)
                     fileTree.expandRecursively()
