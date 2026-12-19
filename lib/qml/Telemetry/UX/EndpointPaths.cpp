@@ -79,18 +79,6 @@ int nameRank(const QString& path, const QStringList& terms)
 	return last.startsWith(terms.last().toCaseFolded()) ? 1 : 2;
 }
 
-int kindCategory(const QString& word)
-{
-	const auto folded = word.toCaseFolded();
-	if (folded == QLatin1String("read") || folded == QLatin1String("field") || folded == QLatin1String("fields"))
-		return 1;
-	if (folded == QLatin1String("command") || folded == QLatin1String("commands"))
-		return 2;
-	if (folded == QLatin1String("service") || folded == QLatin1String("services"))
-		return 3;
-	return 0;
-}
-
 QString kindWord(int category)
 {
 	switch (category) {
@@ -113,7 +101,7 @@ Pick resolve(const QString& line, const QVector<EndpointEntry>& list)
 	int category = 0;
 	const auto space = text.indexOf(QLatin1Char(' '));
 	if (space > 0) {
-		category = kindCategory(text.left(space));
+		category = path_grammar::kindCategory(text.left(space));
 		if (category)
 			text = text.mid(space + 1).trimmed();
 	}

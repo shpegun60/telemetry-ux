@@ -390,6 +390,42 @@ void grammar()
 	CHECK(pg::leafStart(QStringLiteral("data/Samples[3]")) == 12);
 	CHECK(pg::leafStart(QStringLiteral("power\\.meter/Voltage")) == 13);
 	CHECK(pg::slashed(QStringLiteral("a/b")) && !pg::slashed(QStringLiteral("a\\/b")));
+
+	// The scanner and what is written on it.
+	using Idx = QVector<qsizetype>;
+	CHECK((pg::separators(QStringLiteral("power\\.meter/Voltage.x[3]"), u"/.[") == Idx{12, 20, 22}));
+	CHECK((pg::separators(QStringLiteral("a\\/b/c"), u"/") == Idx{4}));
+	CHECK((pg::separators(QStringLiteral("a/"), u"/") == Idx{1}));
+	CHECK(pg::separators(QString{}, u"/.[").isEmpty());
+	CHECK(pg::separators(QStringLiteral("a\\"), u"/.[").isEmpty());  // a lone trailing backslash
+	CHECK(pg::endsAtSeparator(QStringLiteral("device/")) && pg::endsAtSeparator(QStringLiteral("a.b.")) &&
+	      pg::endsAtSeparator(QStringLiteral("a[")));
+	CHECK(!pg::endsAtSeparator(QStringLiteral("a\\/")) && pg::endsAtSeparator(QStringLiteral("a\\\\/")));
+	CHECK(!pg::endsAtSeparator(QStringLiteral("device/Config")) && !pg::endsAtSeparator(QString{}));
+	{
+		const auto at = pg::steps(QStringLiteral("power\\.meter/Calib.Phase[2].Off"));
+		CHECK(at.size() == 5);
+		CHECK(at[0].start == 0 && at[0].end == 12 && at[0].group);
+		CHECK(at[1].start == 13 && at[1].end == 18 && !at[1].group);  // Calib
+		CHECK(at[2].start == 19 && at[2].end == 24 && !at[2].group);  // Phase
+		CHECK(at[3].start == 24 && at[3].end == 27 && !at[3].group);  // [2]
+		CHECK(at[4].start == 28 && at[4].end == 31 && !at[4].group);  // Off
+		const auto flat = pg::steps(QStringLiteral("a\\/b"));
+		CHECK(flat.size() == 1 && flat[0].start == 0 && flat[0].end == 4 && !flat[0].group);
+		const auto element = pg::steps(QStringLiteral("x[3].y"));
+		CHECK(element.size() == 3 && element[1].start == 1 && element[1].end == 4 && element[2].start == 5);
+		const auto trailing = pg::steps(QStringLiteral("grp/"));
+		CHECK(trailing.size() == 1 && trailing[0].end == 3 && trailing[0].group);
+		CHECK(pg::steps(QString{}).isEmpty());
+		const auto open = pg::steps(QStringLiteral("x[3"));  // no "]": the element runs to the end
+		CHECK(open.size() == 2 && open[1].start == 1 && open[1].end == 3);
+	}
+	CHECK(pg::kindCategory(u"Read") == 1 && pg::kindCategory(u"FIELDS") == 1 && pg::kindCategory(u"command") == 2 &&
+	      pg::kindCategory(u"Services") == 3 && pg::kindCategory(u"device") == 0 && pg::kindCategory(u"") == 0);
+	CHECK(pg::pathOfLine(QStringLiteral("  device/Config = 3")) == QStringLiteral("device/Config"));
+	CHECK(pg::pathOfLine(QStringLiteral("a/b\t12.5 ")) == QStringLiteral("a/b"));
+	CHECK(pg::pathOfLine(QStringLiteral("  power\\.meter/V  ")) == QStringLiteral("power\\.meter/V"));
+	CHECK(pg::pathOfLine(QString{}).isEmpty());
 }
 } // namespace
 

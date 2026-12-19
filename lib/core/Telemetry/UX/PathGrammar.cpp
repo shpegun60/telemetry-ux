@@ -125,6 +125,81 @@ std::optional<Parts> parse(QStringView path)
 	return parts;
 }
 
+QVector<qsizetype> separators(QStringView path, QStringView set)
+{
+	QVector<qsizetype> out;
+	for (qsizetype i = 0; i < path.size(); ++i) {
+		if (path.at(i) == QLatin1Char('\\'))
+			++i;
+		else if (set.contains(path.at(i)))
+			out.push_back(i);
+	}
+	return out;
+}
+
+bool endsAtSeparator(QStringView path)
+{
+	const auto at = separators(path, u"/.[");
+	return !at.isEmpty() && at.last() == path.size() - 1;
+}
+
+QVector<Step> steps(QStringView path)
+{
+	QVector<Step> out;
+	const auto n = path.size();
+	qsizetype start = 0;
+	qsizetype i = 0;
+	while (i < n) {
+		const QChar c = path.at(i);
+		if (c == QLatin1Char('\\')) {
+			i += 2;
+		} else if (c == QLatin1Char('/')) {
+			if (i > start)
+				out.append({start, i, true});
+			start = ++i;
+		} else if (c == QLatin1Char('.')) {
+			if (i > start)
+				out.append({start, i, false});
+			start = ++i;
+		} else if (c == QLatin1Char('[')) {
+			if (i > start)
+				out.append({start, i, false});
+			auto close = path.indexOf(QLatin1Char(']'), i);
+			if (close < 0)
+				close = n - 1;
+			out.append({i, close + 1, false});
+			start = i = close + 1;
+		} else {
+			++i;
+		}
+	}
+	if (start < n)
+		out.append({start, n, false});
+	return out;
+}
+
+int kindCategory(QStringView word)
+{
+	const auto w = word.toString().toCaseFolded();
+	if (w == QLatin1String("field") || w == QLatin1String("fields") || w == QLatin1String("read"))
+		return 1;
+	if (w == QLatin1String("command") || w == QLatin1String("commands"))
+		return 2;
+	if (w == QLatin1String("service") || w == QLatin1String("services"))
+		return 3;
+	return 0;
+}
+
+QString pathOfLine(const QString& line)
+{
+	auto path = line;
+	if (const auto equals = path.indexOf(QStringLiteral(" = ")); equals >= 0)
+		path = path.left(equals);
+	if (const auto tab = path.indexOf(QLatin1Char('\t')); tab >= 0)
+		path = path.left(tab);
+	return path.trimmed();
+}
+
 qsizetype leafStart(QStringView path)
 {
 	qsizetype start = 0;

@@ -1029,12 +1029,7 @@ struct DynamicConfiguratorProvider::Impl {
 		int already = 0;
 		const int from = watch.count();
 		for (const auto& line : lines) {
-			auto path = line;
-			if (const auto equals = path.indexOf(QStringLiteral(" = ")); equals >= 0)
-				path = path.left(equals);
-			if (const auto tab = path.indexOf(QLatin1Char('\t')); tab >= 0)
-				path = path.left(tab);
-			path = path.trimmed();
+			const auto path = path_grammar::pathOfLine(line);
 			if (path.isEmpty())
 				continue;
 			const auto resolved = watch.resolvePath(path, false);
@@ -3818,18 +3813,6 @@ QVariantMap DynamicConfiguratorProvider::removeWatchRows(const QVariantList& row
 }
 
 namespace {
-// A line as typed or pasted: its path, without a copied value after it.
-QString pathOfLine(const QString& line)
-{
-	auto path = line;
-	const auto equals = path.indexOf(QStringLiteral(" = "));
-	if (equals >= 0)
-		path = path.left(equals);
-	const auto tab = path.indexOf(QLatin1Char('\t'));
-	if (tab >= 0)
-		path = path.left(tab);
-	return path.trimmed();
-}
 QString words(const char* text)
 {
 	return QCoreApplication::translate("DynamicConfiguratorProvider", text);
@@ -3859,7 +3842,7 @@ QVariantMap DynamicConfiguratorProvider::checkWatchPath(const QString& text) con
 	QVariantMap out{{QStringLiteral("status"), QStringLiteral("empty")}, {QStringLiteral("message"), QString{}},
 	                {QStringLiteral("words"), QString{}}, {QStringLiteral("adds"), 0}, {QStringLiteral("already"), 0},
 	                {QStringLiteral("row"), -1}};
-	const auto typed = pathOfLine(text);
+	const auto typed = path_grammar::pathOfLine(text);
 	if (typed.isEmpty())
 		return out;
 	const auto say = [&](const QString& status, const QString& message) {
@@ -4376,7 +4359,7 @@ QVariantMap DynamicConfiguratorProvider::addWatchPaths(const QStringList& given)
 	QString fromGroup;
 	const auto list = p->current() && !p->updating ? p->endpoints.endpointList() : QVector<EndpointEntry>{};
 	for (const auto& line : given) {
-		const auto group = list.isEmpty() ? QString{} : groupNamed(pathOfLine(line), list);
+		const auto group = list.isEmpty() ? QString{} : groupNamed(path_grammar::pathOfLine(line), list);
 		if (group.isEmpty()) {
 			lines << line;
 			continue;
@@ -4403,7 +4386,7 @@ QVariantMap DynamicConfiguratorProvider::addWatchPaths(const QStringList& given)
 	QVariantList missing, refused;
 	int already = 0;
 	for (const auto& line : std::as_const(lines)) {
-		const auto path = pathOfLine(line);
+		const auto path = path_grammar::pathOfLine(line);
 		if (path.isEmpty())
 			continue;
 		const auto resolved = p->watch.resolvePath(path);
@@ -6323,7 +6306,7 @@ QVariantMap DynamicConfiguratorProvider::checkPlotPath(const QString& text) cons
 	auto p = d;
 	QVariantMap out{{QStringLiteral("status"), QStringLiteral("empty")}, {QStringLiteral("message"), QString{}},
 	                {QStringLiteral("words"), QString{}}, {QStringLiteral("count"), 0}, {QStringLiteral("colorIndex"), -1}};
-	const auto typed = pathOfLine(text);
+	const auto typed = path_grammar::pathOfLine(text);
 	if (typed.isEmpty())
 		return out;
 	const auto say = [&](const QString& status, const QString& message) {
@@ -6369,7 +6352,7 @@ QVariantMap DynamicConfiguratorProvider::plotPaths(const QStringList& lines)
 	auto p = d;
 	QVariantList items;
 	for (const auto& line : lines) {
-		const auto typed = pathOfLine(line);
+		const auto typed = path_grammar::pathOfLine(line);
 		if (typed.isEmpty())
 			continue;
 		QString refusal;
