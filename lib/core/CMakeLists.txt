@@ -1,0 +1,8 @@
+# What every other layer speaks of: a path and its parts, a value's key, a read that
+# ended, the words of a wrong value. Qt Core only, no SDK. MIT.
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core)
+telemetry_ux_layer(core EXPORT TelemetryUXCoreTargets HEADERS_TO Telemetry/UX
+    SOURCES Telemetry/UX/PathGrammar.cpp Telemetry/UX/ProtocolTerms.cpp
+    HEADERS Telemetry/UX/PathGrammar.hpp Telemetry/UX/ProtocolTerms.hpp Telemetry/UX/ValueWords.hpp
+            Telemetry/UX/WatchKey.hpp Telemetry/UX/WatchFrame.hpp Telemetry/UX/WatchSample.hpp
+    LINKS Qt6::Core)

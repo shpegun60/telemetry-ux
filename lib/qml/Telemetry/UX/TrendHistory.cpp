@@ -1,6 +1,6 @@
 ﻿// Bounded host-presentation history over existing Watchlist results. MIT.
 #include "TrendHistory.hpp"
-#include "WatchSample.hpp"
+#include <Telemetry/UX/WatchSample.hpp>
 #include <QtCore/QThread>
 
 namespace telemetry::ux {

@@ -5,9 +5,9 @@
  * SPDX-License-Identifier: MIT
  */
 #include "ModbusMapRows.hpp"
-#include "PathGrammar.hpp"
-#include "SchemaText.hpp"
-#include "ValueLimitsWords.hpp"
+#include <Telemetry/UX/PathGrammar.hpp>
+#include <Telemetry/UX/SchemaText.hpp>
+#include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QHash>
 #include <QtCore/QLocale>

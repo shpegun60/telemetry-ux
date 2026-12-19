@@ -11,7 +11,7 @@
 #include "DeviceBytes.hpp"
 #include "DeviceFileTransfers.hpp"
 #include "FileStatusWords.hpp"
-#include "StatusWords.hpp"
+#include <Telemetry/UX/StatusWords.hpp>
 #include "ValuesContent.hpp"
 #include <integration/files/Client.hpp>
 #include <QtCore/QLocale>

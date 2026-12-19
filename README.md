@@ -94,9 +94,11 @@ cmake --build /external/ux-library --parallel 2
 cmake --install /external/ux-library
 ```
 
-Enable `TELEMETRY_UX_BUILD_QT_CONNECTION` for the SDK-owned connection binding,
-or `TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR` for a provider over an existing
-Workbench. These optional components accept installed SDK targets or targets
+[The library by its layers](doc/Layers.md) has every component, the option that builds
+it and what it links. Enable `TELEMETRY_UX_BUILD_QT_CONNECTION` for the SDK-owned
+connection binding and the QML elements, `TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR` for a
+provider over an existing Workbench, or `TELEMETRY_UX_BUILD_READING` alone for a program
+that reads a device without QML. These optional components accept installed SDK targets or targets
 already supplied by a parent CMake project through `add_subdirectory`.
 
 An installed consumer needs neither the UX source tree nor a QML plugin or manual

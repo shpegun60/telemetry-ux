@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "WatchlistModel.hpp"
-#include "PathGrammar.hpp"
+#include <Telemetry/UX/PathGrammar.hpp>
 #include "ScalarEditorMetadata.hpp"
 #include "ValueLimitsWords.hpp"
 #include <QtCore/QCoreApplication>

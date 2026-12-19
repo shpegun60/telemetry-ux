@@ -23,7 +23,7 @@
 #include <memory>
 
 namespace telemetry::ux {
-class SessionReader;
+class ValueReader;
 
 // One curve with a look of its own:
 //   TelemetryCurve { path: "measure/Current"; color: "#58a6ff"; multiplier: 10 }
@@ -104,7 +104,7 @@ private:
 	void say();
 
 	std::unique_ptr<Client> client_;
-	QPointer<SessionReader> reader_;
+	QPointer<ValueReader> reader_;
 	QStringList paths_, drawn_;
 	QList<QPointer<TelemetryCurve>> curves_;
 	WatchTraces traces_;

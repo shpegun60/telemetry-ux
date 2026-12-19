@@ -1,17 +1,14 @@
 #include "TraceDescription.hpp"
-#include "ValueLimitsWords.hpp"
-#include "WatchlistModel.hpp"
+#include <bit>
 
 namespace telemetry::ux {
-bool describeTrace(WatchTraces& traces, const QString& path, const QModelIndex& row, const runtime::RuntimeSchema& schema)
+bool describeTrace(WatchTraces& traces, const PathValue& value)
 {
-	const bool states = row.data(WatchlistModel::CategoricalRole).toBool();
-	traces.setUnit(path, states ? QString{} : row.data(WatchlistModel::UnitRole).toString());
-	const auto utf8 = path.toUtf8();
-	const auto facts = !states && schema.valid()
-	                       ? value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())))
-	                       : value_limits::Facts{};
-	if (facts.range)
+	const auto& path = value.path;
+	const auto& facts = value.facts;
+	const bool states = value.states();
+	traces.setUnit(path, states ? QString{} : facts.unit);
+	if (facts.range && !states)
 		traces.setRange(path, value_limits::numberOf(facts.low, facts.number), value_limits::numberOf(facts.high, facts.number),
 		                value_limits::beyondWords(facts, value_limits::Beyond::Above),
 		                value_limits::beyondWords(facts, value_limits::Beyond::Below),
@@ -20,18 +17,10 @@ bool describeTrace(WatchTraces& traces, const QString& path, const QModelIndex& 
 		traces.clearRange(path);
 	if (!states)
 		return false;
-	// An enum's names by code, from its editor's choices ("Idle (0)" and "0").
+	// An enum's names by code, as a reading's number is.
 	QHash<qint64, QString> names;
-	const auto choices = row.data(WatchlistModel::EditorChoicesRole).toList();
-	for (const auto& choice : choices) {
-		const auto map = choice.toMap();
-		bool ok = false;
-		const auto code = map.value(QStringLiteral("text")).toString().toLongLong(&ok);
-		const auto label = map.value(QStringLiteral("label")).toString();
-		const auto open = label.lastIndexOf(QStringLiteral(" ("));
-		if (ok && open > 0)
-			names.insert(code, label.left(open));
-	}
+	for (auto name = value.names.cbegin(); name != value.names.cend(); ++name)
+		names.insert(qint64(value_limits::numberOf(name.key(), value.scalar)), name.value());
 	traces.setStates(path, std::move(names));
 	return true;
 }

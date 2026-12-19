@@ -56,6 +56,11 @@ One reader for everyone, held by what the device counts: two fields on one path 
 two intervals are one read at the shorter, and both hear every reading; what the
 panels' Watchlist reads as often is not read again, and a field goes on without a
 moment of no value when that Watchlist starts, slows down, stops or is emptied.
+After a write the control never goes back, whoever reads beside it. And readings given
+by hand, with the time and the connection they say they are of: one begun before the
+one shown, one of another connection, device or descriptor changes nothing; a write is
+confirmed only by a reading begun after it, however late an older one comes. (Each of
+these guards taken out of the reader fails a check here.)
 
 Two plots declared, by paths and by curves, beside a field: one read for the
 three, no Watchlist behind them; units, a state's lane, a curve's colour and

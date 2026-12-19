@@ -3,8 +3,8 @@
 #include "DynamicConfiguratorBinding.hpp"
 #include "PathCompletion.hpp"
 #include "UndoHistory.hpp"
-#include "WatchSample.hpp"
-#include "WatchFrame.hpp"
+#include <Telemetry/UX/WatchSample.hpp>
+#include <Telemetry/UX/WatchFrame.hpp>
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QUrl>
 #include <memory>
@@ -543,6 +543,8 @@ public:
 	// in their order with their formats.
 	Q_INVOKABLE void clearWatch();
 	int watchRevision() const;
+	// The Watchlist polls this value now, every watchIntervalMs.
+	bool polls(quint64 key) const;
 	UndoHistory* history() const;
 	void setHistory(UndoHistory* history);
 	static constexpr int watchLimit() noexcept { return watchlistRowLimit; }

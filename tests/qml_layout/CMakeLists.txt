@@ -5,7 +5,7 @@ find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Test
 find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS qt_connection workbench core encoded_server encoded_backend)
 set(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR ON)
 set(TELEMETRY_UX_BUILD_QT_CONNECTION ON)
-add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../lib/qml" ux-qml)
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../lib" ux)
 qt_add_executable(telemetry_qml_layout_check main.cpp)
 qt_add_resources(telemetry_qml_layout_check "layout-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES Main.qml Standalone.qml Narrow.qml Search.qml EndpointStates.qml)
 target_compile_features(telemetry_qml_layout_check PRIVATE cxx_std_20)
@@ -151,6 +151,3 @@ qt_add_executable(telemetry_qml_value_limits ValueLimits.cpp)
 target_compile_features(telemetry_qml_value_limits PRIVATE cxx_std_20)
 target_compile_definitions(telemetry_qml_value_limits PRIVATE QT_NO_KEYWORDS)
 target_link_libraries(telemetry_qml_value_limits PRIVATE TelemetryUX::qt_connection Telemetry::core Qt6::Core)
-# value_limits is internal and never installed: an installed-package build
-# (tests/qt_connection) reads it, and SchemaText.hpp beside it, from the source.
-target_include_directories(telemetry_qml_value_limits PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../lib/qml")

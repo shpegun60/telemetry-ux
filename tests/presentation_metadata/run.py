@@ -30,7 +30,7 @@ def inventory(directory):
 def sources():
     paths = [ROOT / name for name in ('CMakeLists.txt', 'VERSION', 'LICENSE')]
     paths.append(FIXTURE)
-    for directory in (ROOT / 'lib/qml', HERE):
+    for directory in (ROOT / 'lib', HERE):
         paths += [path for path in directory.rglob('*')
                   if path.is_file() and '__pycache__' not in path.parts]
     return {path.relative_to(ROOT).as_posix(): digest(path) for path in sorted(set(paths))}

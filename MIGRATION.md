@@ -3541,3 +3541,27 @@ TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
   made, is made again after it, from `open()` until `close()`. A recorder nobody watches
   needs it. No write or call is ever repeated.
 - `form: TelemetryArrayPlot.Bars`, the element's own enum.
+
+## The libraries in order (AC-1, December 2026)
+
+- **One life for every element.** `SessionElement` is the base of `TelemetryField`,
+  `TelemetryArray`, `TelemetryCommand`, `TelemetryService`, `TelemetryTraces` and
+  `TelemetryRecorder`: what hears their signals may destroy them, move them or end the
+  session. A session destroyed leaves the last reading and says it is not available.
+- **One typed reader.** `ValueReader` took the place of a hidden provider for each
+  interval. Why a reading failed is said in the library's common words ("the device did
+  not answer in time").
+- **Layers as targets** ([doc/Layers.md](doc/Layers.md)): `TelemetryUX::core`, `values` and
+  `reading` are new, Qt Core alone; `TELEMETRY_UX_BUILD_READING` builds them without the
+  panels. What was linked before links as before. Their files moved from
+  `lib/qml/Telemetry/UX` to `lib/core`, `lib/values` and `lib/reading`; an installed header
+  is where it was, `<Telemetry/UX/…>`. A project that adds this one by its directory adds
+  the root or `lib`, not `lib/qml`.
+- Any option alone installs a package that is found: recordings without the panels did not.
+- **A history is a file, a look into it is each plot's.** `TelemetryHistory` has `file`,
+  `recorder` and `filePath`; `runs`, `run`, `values`, `selectRun()`, `selectAllRuns()` and
+  `problem` are `TelemetryHistoryPlot`'s, so two plots of one history no longer share a run, a
+  zoom and their curves. `TelemetryHistoryTraces` is a plot's look without the picture.
+  `TelemetryHistoryPlot.paths` changed later is drawn at once.
+- `RecordedTraces` tells its signals from a turn of the event loop of its own; its
+  properties are never behind.

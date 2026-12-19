@@ -27,7 +27,8 @@ namespace telemetry::ux {
 
 class WatchLeaves {
 public:
-	// One forward pass: a type refers only to lower ids.
+	// One forward pass: a type refers only to lower ids. The schema is borrowed:
+	// clear() before the connection it is of goes.
 	void reset(const runtime::RuntimeSchema& schema);
 	void clear();
 	// Whether reset() last saw this admission's schema.
