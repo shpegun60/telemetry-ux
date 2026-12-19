@@ -3525,7 +3525,7 @@ TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
   shows it, the next when the last has come. `TelemetryField` still reads one value of
   it (`scope/Samples[3]`).
 - `TelemetryArrayPlot` draws it as a line or as bars with a place for each number, a
-  cursor and an axis that widens at once and narrows slowly. `ArrayView` is the graph
+  cursor and an axis that widens at once and narrows slowly. `TelemetryArrayView` is the graph
   alone, for a picture of one's own.
 - An array past one transfer waits for FP-1. A spectrum computed here does not exist:
   what is drawn is what the device gave.
@@ -3565,3 +3565,10 @@ TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
   `TelemetryHistoryPlot.paths` changed later is drawn at once.
 - `RecordedTraces` tells its signals from a turn of the event loop of its own; its
   properties are never behind.
+- **Reasons a program compares.** Every element and the session have `status`, and
+  `TelemetryField` has `writeOutcome`: `Telemetry.Ok`, `Telemetry.NoDevice`,
+  `Telemetry.Refused` and the others, one set of names for all
+  ([doc/QmlElements.md](doc/QmlElements.md#what-holds-for-all-of-them)).
+  `TelemetryCall.Done` and its like are `Telemetry.Done`. A write that waited when the
+  connection ended says it was not sent; it said the device had not confirmed it.
+- `ArrayView` is `TelemetryArrayView`, as every element of `import Telemetry` is named.

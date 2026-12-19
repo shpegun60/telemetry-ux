@@ -416,6 +416,9 @@ void life(Act act, const char* what, const QString& folder)
 				      QStringLiteral("%1, %2, still says %3")
 				          .arg(QLatin1String(element.kind->name), QLatin1String(what),
 				               QLatin1String(property)));
+		check(element.object->property("status").toInt() != int(ux::Status::Ok), __LINE__,
+		      QStringLiteral("%1, %2, says it is well")
+		          .arg(QLatin1String(element.kind->name), QLatin1String(what)));
 		check(!element.object->session(), __LINE__,
 		      QStringLiteral("%1, %2, still has a session")
 		          .arg(QLatin1String(element.kind->name), QLatin1String(what)));

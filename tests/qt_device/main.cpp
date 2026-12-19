@@ -134,7 +134,7 @@ void window(const QString& path)
 	CHECK(button && await([&] { return button->isEnabled() && uptime.value().toDouble() > 1.5; }));
 	button->forceActiveFocus(Qt::TabFocusReason);
 	QTest::keyClick(shown, Qt::Key_Space);
-	CHECK(await([&] { return restart.outcome() == ux::TelemetryCall::Done; }) && restart.outcomeText().isEmpty());
+	CHECK(await([&] { return restart.outcome() == ux::Outcome::Done; }) && restart.outcomeText().isEmpty());
 	CHECK(await([&] { return uptime.value().toDouble() < 1.5; }));
 
 	// The ready panels beside it: the Watchlist filled, the tree with the device's groups.

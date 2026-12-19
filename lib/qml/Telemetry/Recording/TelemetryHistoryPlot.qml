@@ -23,6 +23,7 @@ FocusScope {
     readonly property alias values: look.values
     // Why it cannot be read; "" while there is nothing to say.
     readonly property alias problem: look.problem
+    readonly property alias status: look.status
 
     // Another of runs; every run on one axis. It stays until another is chosen here.
     function selectRun(index: int): bool { return look.selectRun(index) }

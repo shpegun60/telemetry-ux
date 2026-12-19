@@ -4,7 +4,7 @@
 // connection at start, the panels' work over it, its end and its return, an
 // address that names no device, a second set of panels, and the window closed
 // while the device is connected. Any QML warning fails the run. MIT.
-#include <Telemetry/ArrayView.hpp>
+#include <Telemetry/TelemetryArrayView.hpp>
 #include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/TelemetryTraces.hpp>
@@ -100,6 +100,9 @@ float readVoltage() noexcept
 	return voltage;
 }
 
+// Told when the device has taken one, before it answers.
+std::function<void()> configWritten;
+
 telemetry::WriteResult setConfig(const Config& value) noexcept
 {
 	++configWrites;
@@ -107,6 +110,8 @@ telemetry::WriteResult setConfig(const Config& value) noexcept
 	if (value.gain == 7.0F)
 		return telemetry::WriteResult::InvalidValue;
 	config = value;
+	if (configWritten)
+		configWritten();
 	return telemetry::WriteResult::Applied;
 }
 
@@ -754,7 +759,7 @@ TelemetrySession {
     function short() { return start.execute({ rate: 1.5 }) }
     function multiply(value) { return scale.call({ value: value, factor: 3 }) }
     readonly property string shown: scale.response ? scale.response.result + " " + scale.response.mode + " " + scale.response.serial : "-"
-    readonly property bool done: scale.outcome === TelemetryCall.Done
+    readonly property bool done: scale.outcome === Telemetry.Done
 }
 )", QUrl(QStringLiteral("qrc:/calls.qml")));
 	std::unique_ptr<QObject> made(component.create());
@@ -776,31 +781,31 @@ TelemetrySession {
 
 	// No device, then one the program may not change: said, and never sent.
 	CHECK(await([&] { return !start.problem().isEmpty(); }) && start.problem() == QStringLiteral("No device is connected."));
-	CHECK(!start.available() && !reset.property("busy").toBool() && start.outcome() == Call::None);
+	CHECK(!start.available() && !reset.property("busy").toBool() && start.outcome() == ux::Outcome::None);
 	session->setPort(int(device.listener.port()));
 	CHECK(session->open() && await([&] { return session->connected(); }));
 	CHECK(await([&] { return start.problem() == QStringLiteral("This program does not change the device."); }));
 	CHECK(!invoke("begin", 2) && !start.busy());
-	CHECK(await([&] { return finished == 1; }) && start.outcome() == Call::Refused && start.outcomeText() == start.problem() && !starts);
+	CHECK(await([&] { return finished == 1; }) && start.outcome() == ux::Outcome::Refused && start.outcomeText() == start.problem() && !starts);
 	session->setAllowChanges(true);
 	CHECK(await([&] { return start.available() && go.available() && reset.available() && scale.available(); }));
 
 	// A Command with its request, one without, one only accepted.
-	CHECK(invoke("begin", 2) && start.busy() && start.outcome() == Call::None && start.outcomeText().isEmpty());
+	CHECK(invoke("begin", 2) && start.busy() && start.outcome() == ux::Outcome::None && start.outcomeText().isEmpty());
 	// One at a time: neither made nor kept.
 	CHECK(!invoke("begin", 3));
-	CHECK(await([&] { return !start.busy(); }) && finished == 2 && start.outcome() == Call::Done && start.outcomeText().isEmpty());
+	CHECK(await([&] { return !start.busy(); }) && finished == 2 && start.outcome() == ux::Outcome::Done && start.outcomeText().isEmpty());
 	CHECK(starts == 1 && started.rate == 1.5F && started.mode == Mode::Run && started.times == 2);
-	CHECK(static_cast<ux::TelemetryCommand&>(reset).execute() && await([&] { return reset.outcome() == Call::Done; }));
+	CHECK(static_cast<ux::TelemetryCommand&>(reset).execute() && await([&] { return reset.outcome() == ux::Outcome::Done; }));
 	CHECK(static_cast<ux::TelemetryCommand&>(start).execute(QVariantMap{{QStringLiteral("rate"), 2}, {QStringLiteral("mode"), QStringLiteral("Idle")},
 	                                                                    {QStringLiteral("times"), 1}}));
-	CHECK(await([&] { return start.outcome() == Call::Accepted; }) && !start.outcomeText().isEmpty());
+	CHECK(await([&] { return start.outcome() == ux::Outcome::Accepted; }) && !start.outcomeText().isEmpty());
 
 	// Refused here, with what does not fit; refused by the device, with why.
 	const auto ran = starts;
-	CHECK(!invoke("short") && await([&] { return start.outcome() == Call::Refused; }) && start.outcomeText().contains(QStringLiteral("mode")));
+	CHECK(!invoke("short") && await([&] { return start.outcome() == ux::Outcome::Refused; }) && start.outcomeText().contains(QStringLiteral("mode")));
 	CHECK(!invoke("begin", 300) && await([&] { return start.outcomeText().contains(QStringLiteral("times")); }));
-	CHECK(invoke("begin", 0) && await([&] { return !start.busy(); }) && start.outcome() == Call::Refused);
+	CHECK(invoke("begin", 0) && await([&] { return !start.busy(); }) && start.outcome() == ux::Outcome::Refused);
 	CHECK(start.outcomeText() == QStringLiteral("the device does not take these arguments") && starts == ran);
 
 	// A Service's answer, whole: a number, an enum by its name, an integer no
@@ -810,11 +815,11 @@ TelemetrySession {
 	CHECK(session->property("shown") == QStringLiteral("6 Run 9007199254740993"));
 	auto& twice = static_cast<ux::TelemetryService&>(call("twice"));
 	const auto given = [](const QVariant& value) { return QVariantMap{{QStringLiteral("value"), value}}; };
-	CHECK(twice.call(given(21)) && await([&] { return twice.outcome() == Call::Done; }) && twice.response() == given(42ULL));
+	CHECK(twice.call(given(21)) && await([&] { return twice.outcome() == ux::Outcome::Done; }) && twice.response() == given(42ULL));
 	// Kept while the next call fails, gone with another path.
-	CHECK(!twice.call(given(QStringLiteral("much"))) && await([&] { return twice.outcome() == Call::Refused; }) && twice.response() == given(42ULL));
+	CHECK(!twice.call(given(QStringLiteral("much"))) && await([&] { return twice.outcome() == ux::Outcome::Refused; }) && twice.response() == given(42ULL));
 	twice.setPath(QStringLiteral("control/Start"));
-	CHECK(!twice.response().isValid() && twice.outcome() == Call::None);
+	CHECK(!twice.response().isValid() && twice.outcome() == ux::Outcome::None);
 	CHECK(await([&] { return twice.problem() == QStringLiteral("control/Start is a Command: a TelemetryCommand executes it."); }));
 
 	// Paths that name no Command, each for its own reason.
@@ -828,7 +833,7 @@ TelemetrySession {
 	CHECK(why("control/Scale") == QStringLiteral("control/Scale is a Service: a TelemetryService calls it."));
 	wrong.setPath({});
 	CHECK(await([&] { return wrong.problem().isEmpty(); }) && !static_cast<ux::TelemetryCommand&>(wrong).execute());
-	CHECK(await([&] { return wrong.outcome() == Call::Refused; }));
+	CHECK(await([&] { return wrong.outcome() == ux::Outcome::Refused; }));
 
 	// A handler may call again, move the element or end the connection.
 	unsigned again = 0;
@@ -843,19 +848,19 @@ TelemetrySession {
 	vanish = [&device] { device.listener.disconnectClient(); };
 	CHECK(static_cast<ux::TelemetryCommand&>(go).execute() && await([&] { return !go.busy(); }));
 	vanish = {};
-	CHECK(vanished == 1 && go.outcome() == Call::Unknown && go.outcomeText() == QStringLiteral("the reply was lost, and it may have run"));
+	CHECK(vanished == 1 && go.outcome() == ux::Outcome::Unknown && go.outcomeText() == QStringLiteral("the reply was lost, and it may have run"));
 	CHECK(await([&] { return !go.available(); }) && go.problem() == QStringLiteral("No device is connected."));
 	// Nothing is repeated by itself once the device is back.
 	CHECK(await([&] { return !session->connecting() && !device.listener.connected(); }) && session->open());
 	CHECK(await([&] { return go.available(); }));
 	QTest::qWait(100);
-	CHECK(vanished == 1 && go.outcome() == Call::Unknown);
-	CHECK(static_cast<ux::TelemetryCommand&>(go).execute() && await([&] { return go.outcome() == Call::Done; }) && vanished == 2);
+	CHECK(vanished == 1 && go.outcome() == ux::Outcome::Unknown);
+	CHECK(static_cast<ux::TelemetryCommand&>(go).execute() && await([&] { return go.outcome() == ux::Outcome::Done; }) && vanished == 2);
 
 	// Called again from the handler of a property: each end is told once, with
 	// its own outcome, and before the next call changes anything.
 	{
-		QList<Call::Outcome> ends;
+		QList<ux::Outcome> ends;
 		unsigned more = 2;
 		const auto telling = QObject::connect(&start, &Call::finished, &start, [&] { ends.append(start.outcome()); });
 		const auto hasty = QObject::connect(&start, &Call::busyChanged, &start, [&] {
@@ -863,7 +868,7 @@ TelemetrySession {
 				CHECK(invoke("begin", more-- == 2 ? 0 : 1));
 		});
 		CHECK(invoke("begin", 2) && await([&] { return ends.size() == 3; }));
-		CHECK(ends == QList<Call::Outcome>({Call::Done, Call::Refused, Call::Done}) && !start.busy());
+		CHECK(ends == QList<ux::Outcome>({ux::Outcome::Done, ux::Outcome::Refused, ux::Outcome::Done}) && !start.busy());
 		QObject::disconnect(telling);
 		QObject::disconnect(hasty);
 	}
@@ -878,10 +883,10 @@ TelemetrySession {
 		CHECK(await([&] { return moved.available(); }));
 		CHECK(moved.execute(QVariantMap{{QStringLiteral("rate"), 1}, {QStringLiteral("mode"), 1}, {QStringLiteral("times"), 1}}) && moved.busy());
 		moved.setPath(QStringLiteral("device/Reset"));
-		CHECK(!moved.busy() && moved.outcome() == Call::None);
+		CHECK(!moved.busy() && moved.outcome() == ux::Outcome::None);
 		QTest::qWait(100);
-		CHECK(ends == 0 && moved.outcome() == Call::None);
-		CHECK(moved.execute() && await([&] { return ends == 1; }) && moved.outcome() == Call::Done);
+		CHECK(ends == 0 && moved.outcome() == ux::Outcome::None);
+		CHECK(moved.execute() && await([&] { return ends == 1; }) && moved.outcome() == ux::Outcome::Done);
 	}
 
 	// The session ended by a handler, and gone before the element with a call
@@ -897,7 +902,7 @@ TelemetrySession {
 		orphan.setPath(QStringLiteral("device/Reset"));
 		CHECK(await([&] { return orphan.available(); }) && orphan.execute() && orphan.busy());
 	}
-	CHECK(await([&] { return !orphan.busy(); }) && orphan.outcome() == Call::Unknown && !orphan.session() && !orphan.available());
+	CHECK(await([&] { return !orphan.busy(); }) && orphan.outcome() == ux::Outcome::Unknown && !orphan.session() && !orphan.available());
 	// The same, the element destroyed by the handler that hears of it.
 	auto doomed = std::make_unique<ux::TelemetryCommand>();
 	{
@@ -1134,6 +1139,91 @@ void givenReadings()
 		QObject::connect(&gain, signal, &gain, heard);
 	CHECK(await([&] { return !gain.writing(); }) && given && !wrong && gain.value() == QVariant(3.0));
 	configRead = {};
+}
+
+// How each stands, for a program to compare, beside the words a person reads: the
+// same names for a value, an array, a call, a plot and the session.
+void statuses()
+{
+	config = {};
+	voltage = 100;
+	Device device;
+	QQmlEngine engine;
+	QQmlComponent component(&engine);
+	component.setData(R"(
+import QtQml
+import Telemetry
+QtObject {
+    id: page
+    property alias session: dev
+    property string named: "measure/Voltage"
+    property TelemetrySession dev: TelemetrySession { id: dev; fieldInterval: 30 }
+    property TelemetryField volts: TelemetryField { session: dev; path: page.named }
+    property TelemetryField gain: TelemetryField { session: dev; path: "device/Config.gain" }
+    property TelemetryField nothing: TelemetryField { session: dev }
+    property TelemetryArray wave: TelemetryArray { session: dev; path: "scope/Samples"; interval: 50 }
+    property TelemetryArray number: TelemetryArray { session: dev; path: "measure/Voltage" }
+    property TelemetryCommand reset: TelemetryCommand { session: dev; path: "device/Reset" }
+    property TelemetryService wrong: TelemetryService { session: dev; path: "device/Reset" }
+    property TelemetryTraces drawn: TelemetryTraces { session: dev; paths: ["measure/Voltage"] }
+    property TelemetryTraces missing: TelemetryTraces { session: dev; paths: ["measure/Volts"] }
+    property TelemetryTraces empty: TelemetryTraces { session: dev }
+    // By their names, as a program writes them.
+    readonly property bool away: volts.status === Telemetry.NoDevice && wave.status === Telemetry.NoDevice
+                                 && reset.status === Telemetry.NoDevice && drawn.status === Telemetry.NoDevice
+    readonly property bool there: dev.status === Telemetry.Ok && volts.status === Telemetry.Ok && wave.status === Telemetry.Ok
+                                  && drawn.status === Telemetry.Ok && reset.status === Telemetry.NotAllowed
+                                  && number.status === Telemetry.NoSuchPath && wrong.status === Telemetry.NoSuchPath
+                                  && missing.status === Telemetry.NoSuchPath && empty.status === Telemetry.Idle
+                                  && nothing.status === Telemetry.Idle
+}
+)", QUrl(QStringLiteral("qrc:/statuses.qml")));
+	std::unique_ptr<QObject> page(component.create());
+	if (!page)
+		std::fprintf(stderr, "%s\n", qPrintable(component.errorString()));
+	CHECK(page);
+	auto& session = *page->property("dev").value<ux::TelemetrySession*>();
+	auto& volts = *page->property("volts").value<ux::TelemetryField*>();
+	auto& gain = *page->property("gain").value<ux::TelemetryField*>();
+	auto& wave = *page->property("wave").value<ux::TelemetryArray*>();
+	using ux::Outcome, ux::Status;
+	CHECK(session.status() == Status::Idle && await([&] { return page->property("away").toBool(); }));
+	// A port nobody listens at: failed, and why.
+	session.setPort(1);
+	CHECK(session.open() && session.status() == Status::Waiting);
+	CHECK(await([&] { return session.status() == Status::Failed; }) && !session.problem().isEmpty());
+	session.setPort(int(device.listener.port()));
+	QList<Status> seen;
+	QObject::connect(&volts, &ux::TelemetryField::statusChanged, &volts, [&] { seen.append(volts.status()); });
+	CHECK(session.open() && await([&] { return page->property("there").toBool(); }));
+	CHECK(seen == QList<Status>({Status::Waiting, Status::Ok}));
+	// What was asked to be written, refused each for its reason and made.
+	CHECK(gain.writeOutcome() == Outcome::None && !gain.write(2) && gain.writeOutcome() == Outcome::Refused);
+	session.setAllowChanges(true);
+	CHECK(await([&] { return page->property("reset").value<ux::TelemetryCommand*>()->status() == Status::Ok; }));
+	CHECK(gain.write(2) && gain.writeOutcome() == Outcome::None && await([&] { return !gain.writing(); }) && gain.writeOutcome() == Outcome::Done);
+	CHECK(!gain.write(20) && gain.writeOutcome() == Outcome::Refused && gain.write(7) && gain.writeOutcome() == Outcome::None);
+	CHECK(await([&] { return gain.writeOutcome() == Outcome::Refused; }) && await([&] { return !gain.writing(); }) && config.gain == 2.0F);
+	// Another path: nothing is known of it yet.
+	page->setProperty("named", QStringLiteral("device/Reset"));
+	CHECK(await([&] { return volts.status() == Status::NoSuchPath; }) && !volts.available() && !volts.problem().isEmpty());
+	page->setProperty("named", QString());
+	CHECK(volts.status() == Status::Idle && volts.problem().isEmpty());
+	page->setProperty("named", QStringLiteral("measure/Voltage"));
+	CHECK(await([&] { return volts.status() == Status::Ok; }));
+	// The device goes while a write is with it: the answer is lost, and it may have
+	// been made. One that waits behind it was never sent.
+	ux::TelemetryField mode;
+	mode.setSession(&session);
+	mode.setPath(QStringLiteral("device/Config.mode"));
+	CHECK(await([&] { return mode.available() && mode.writable(); }));
+	configWritten = [&] { device.listener.disconnectClient(); };
+	CHECK(gain.write(3) && mode.write(QStringLiteral("Run")));
+	CHECK(await([&] { return page->property("away").toBool(); }));
+	configWritten = {};
+	CHECK(gain.writeOutcome() == Outcome::Unknown && config.gain == 3.0F);
+	CHECK(mode.writeOutcome() == Outcome::Refused && mode.writeProblem() == QStringLiteral("The connection ended before it was sent.") && config.mode == Mode::Idle);
+	CHECK(wave.status() == Status::NoDevice && !wave.values().isEmpty());
 }
 
 // A plot declared: its own readings, the curves the program's, the Watchlist
@@ -1413,7 +1503,7 @@ TelemetryWindow {
 
 	// The picture: the axis round the spike and not shaken by its going; the
 	// cursor by the keyboard, its place in the unit that reads best.
-	auto& view = *qobject_cast<ux::ArrayView*>(named(scope, QStringLiteral("arrayView")));
+	auto& view = *qobject_cast<ux::TelemetryArrayView*>(named(scope, QStringLiteral("arrayView")));
 	frames = 0; // its first sample counts up, and would widen the axis
 	CHECK(await([&] { return view.axisLow() <= -3 && view.axisHigh() >= 9; }));
 	const auto high = view.axisHigh();
@@ -1427,7 +1517,7 @@ TelemetryWindow {
 	CHECK(scope->property("cursor").toInt() == 3999 && view.cursorText().startsWith(QStringLiteral("127.968 ms")));
 	QTest::keyClick(window, Qt::Key_Escape);
 	CHECK(scope->property("cursor").toInt() == -1 && view.cursorText().isEmpty());
-	auto& bars = *qobject_cast<ux::ArrayView*>(named(spectrum, QStringLiteral("arrayView")));
+	auto& bars = *qobject_cast<ux::TelemetryArrayView*>(named(spectrum, QStringLiteral("arrayView")));
 	CHECK(bars.axisLow() == 0 && bars.axisHigh() == 1000 && bars.indexAt(0) == 0 && bars.indexAt(1e6) == 63);
 	spectrum->setProperty("cursor", 10);
 	CHECK(bars.cursorText() == QStringLiteral("500 Hz \u00b7 800 mV") || bars.cursorText() == QStringLiteral("0.5 kHz \u00b7 800 mV"));
@@ -1530,6 +1620,7 @@ int main(int argc, char** argv)
 	sharing();
 	neverBack();
 	givenReadings();
+	statuses();
 	plots();
 	controlsOfTheStyle();
 	arrays();

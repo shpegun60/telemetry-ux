@@ -125,6 +125,11 @@ QString TelemetryTraces::problem() const
 	return problem_;
 }
 
+Status TelemetryTraces::status() const
+{
+	return status_;
+}
+
 QQmlListProperty<TelemetryCurve> TelemetryTraces::curves()
 {
 	return {this, nullptr, &TelemetryTraces::append, &TelemetryTraces::count, &TelemetryTraces::at, &TelemetryTraces::clear};
@@ -236,10 +241,15 @@ void TelemetryTraces::say()
 			if (problem.isEmpty())
 				problem = reader_->refusal(path);
 	}
-	if (problem_ == problem)
-		return;
-	problem_ = problem;
-	Q_EMIT problemChanged();
+	const auto status = !session() || all.isEmpty()      ? Status::Idle
+	                    : all.size() > WatchTraces::limit ? Status::Failed
+	                    : !session()->connected()         ? Status::NoDevice
+	                    : !problem.isEmpty()              ? Status::NoSuchPath
+	                                                      : Status::Ok;
+	const bool other = std::exchange(problem_, problem) != problem, moved = std::exchange(status_, status) != status;
+	const Telling tell(*this);
+	tell(&TelemetryTraces::problemChanged, other);
+	tell(&TelemetryTraces::statusChanged, moved);
 }
 
 TelemetryCurve::TelemetryCurve(QObject* parent) : QObject(parent)

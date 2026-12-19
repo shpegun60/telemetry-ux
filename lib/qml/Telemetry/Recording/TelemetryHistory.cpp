@@ -150,6 +150,14 @@ void TelemetryHistoryTraces::setPaths(const QStringList& paths)
 	Q_EMIT pathsChanged();
 }
 
+Status TelemetryHistoryTraces::status() const
+{
+	return !problem().isEmpty()              ? Status::Failed
+	       : !hasDatabase()                  ? Status::Idle
+	       : runs().isEmpty() && busy()      ? Status::Waiting
+	                                         : Status::Ok;
+}
+
 void TelemetryHistoryTraces::classBegin()
 {
 	complete_ = false;

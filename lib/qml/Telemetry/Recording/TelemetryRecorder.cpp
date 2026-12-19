@@ -296,12 +296,16 @@ void TelemetryRecorder::look()
 	if (progress.state == Is::Recording && client_->begun())
 		said_.clear();
 	deviceProblem_ = problem;
+	deviceStatus_ = !wished ? Status::Idle : placed ? Status::Waiting : Status::Failed;
 	if (problem.isEmpty() && wished && !session()->connected()) {
 		deviceProblem_ = tr("No device is connected.");
+		deviceStatus_ = Status::NoDevice;
 	} else if (problem.isEmpty() && wished) {
 		for (const auto& path : std::as_const(paths_))
 			if (reader_ && deviceProblem_.isEmpty())
 				deviceProblem_ = reader_->refusal(path);
+		if (!deviceProblem_.isEmpty())
+			deviceStatus_ = Status::NoSuchPath;
 	}
 	tell();
 }
@@ -324,12 +328,17 @@ void TelemetryRecorder::tell()
 	now.saved = double(progress.committed);
 	now.runId = runId_;
 	now.problem = !active_ ? QString{} : !said_.isEmpty() ? said_ : deviceProblem_;
+	now.status = !active_                                             ? Status::Idle
+	             : !said_.isEmpty()                                   ? Status::Failed
+	             : now.recording && deviceStatus_ == Status::Waiting ? Status::Ok
+	                                                                  : deviceStatus_;
 	const State was = std::exchange(state_, now);
 	const Telling say(*this);
 	say(&TelemetryRecorder::runIdChanged, was.runId != now.runId);
 	say(&TelemetryRecorder::recordingChanged, was.recording != now.recording);
 	say(&TelemetryRecorder::savedChanged, was.saved != now.saved);
 	say(&TelemetryRecorder::problemChanged, was.problem != now.problem);
+	say(&TelemetryRecorder::statusChanged, was.status != now.status);
 }
 
 void TelemetryRecorder::moved()
@@ -438,6 +447,11 @@ QString TelemetryRecorder::runId() const
 QString TelemetryRecorder::problem() const
 {
 	return state_.problem;
+}
+
+Status TelemetryRecorder::status() const
+{
+	return state_.status;
 }
 
 void TelemetryRecorder::classBegin()

@@ -178,6 +178,11 @@ QString TelemetrySession::problem() const
 	return refusal_.isEmpty() ? session_.lastError() : refusal_;
 }
 
+Status TelemetrySession::status() const
+{
+	return connected() ? Status::Ok : connecting() ? Status::Waiting : problem().isEmpty() ? Status::Idle : Status::Failed;
+}
+
 QString TelemetrySession::deviceName() const
 {
 	return session_.deviceName();
