@@ -23,83 +23,62 @@ class DynamicConfiguratorProvider;
 // writes), edited live into the item, or the value its read returned; its
 // responses a Service's response. An item of an earlier connection shows
 // nothing to edit. Made by the provider (batchItem), on its thread.
-class BatchItemDetails final : public QObject {
+class BatchItemDetails final : public EndpointDetails {
 	Q_OBJECT
-	// The item's endpoint path, its number (1-based, 0 for none), its
-	// operation (read, write, command, service) and its values in one line.
-	Q_PROPERTY(QString selection READ selection NOTIFY stateChanged)
-	Q_PROPERTY(int item READ item NOTIFY stateChanged)
-	Q_PROPERTY(QString operation READ operation NOTIFY stateChanged)
-	Q_PROPERTY(QString line READ line NOTIFY stateChanged)
-	// {detail: "Service · (f32, f32) -> struct · 8-byte request", writable}
-	Q_PROPERTY(QVariantMap selectionInfo READ selectionInfo NOTIFY stateChanged)
-	Q_PROPERTY(QAbstractItemModel* values READ values CONSTANT)
-	Q_PROPERTY(QAbstractItemModel* responses READ responses CONSTANT)
-	Q_PROPERTY(QString serviceResponseEndpoint READ serviceResponseEndpoint NOTIFY stateChanged)
+	// The item's number (1-based, 0 for none), its operation (read, write,
+	// command, service) and its values in one line. Its path, tables, status
+	// line and the rest are the EndpointDetails members; it offers no actions
+	// (the Batch's Execute runs the item), so fieldActions and calls are null.
+	Q_PROPERTY(int item READ item NOTIFY changed)
+	Q_PROPERTY(QString operation READ operation NOTIFY changed)
+	Q_PROPERTY(QString line READ line NOTIFY changed)
 	// False for an item of an earlier connection.
-	Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
-	Q_PROPERTY(bool historical READ historical NOTIFY stateChanged)
-	// The Batch is running.
-	Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
-	// The item is its own draft: never a Details draft.
-	Q_PROPERTY(bool editing READ editing CONSTANT)
-	Q_PROPERTY(bool commandSelected READ commandSelected NOTIFY stateChanged)
-	Q_PROPERTY(bool serviceSelected READ serviceSelected NOTIFY stateChanged)
-	Q_PROPERTY(bool allowMutations READ allowMutations WRITE setAllowMutations NOTIFY stateChanged)
-	// A Field that can be read and written: the pane's Read | Write switch.
-	Q_PROPERTY(bool switchable READ switchable NOTIFY stateChanged)
-	// The item's values take text now.
-	Q_PROPERTY(bool canEdit READ canEdit NOTIFY stateChanged)
-	// The pane's status line, as DynamicConfiguratorProvider::detailsStatus.
-	Q_PROPERTY(QVariantMap detailsStatus READ detailsStatus NOTIFY stateChanged)
-	// A Field item's definition, as Details' provider has it: its row under
-	// its group and its members from the schema, for its structure before
-	// the Batch has read it. No row while the item is not a Field.
-	Q_PROPERTY(QAbstractItemModel* definitions READ definitions CONSTANT)
-	Q_PROPERTY(QModelIndex definitionRootIndex READ definitionRootIndex NOTIFY stateChanged)
-	// What the values start from, under a write's table: "Starts from the
-	// last value read." / "Starts at zero; …"; empty on other items.
-	Q_PROPERTY(QString valueNote READ valueNote NOTIFY stateChanged)
+	Q_PROPERTY(bool historical READ historical NOTIFY changed)
 public:
 	explicit BatchItemDetails(DynamicConfiguratorProvider* provider);
-	QString selection() const;
 	int item() const;
 	QString operation() const;
 	QString line() const;
-	QVariantMap selectionInfo() const;
-	QAbstractItemModel* values() const;
-	QAbstractItemModel* responses() const;
-	QString serviceResponseEndpoint() const;
-	bool connected() const;
 	bool historical() const;
-	bool busy() const;
-	static constexpr bool editing() noexcept { return false; }
-	bool commandSelected() const;
-	bool serviceSelected() const;
-	bool allowMutations() const;
-	void setAllowMutations(bool allowed);
-	bool switchable() const;
-	bool canEdit() const;
-	QVariantMap detailsStatus() const;
-	QAbstractItemModel* definitions() const;
-	QModelIndex definitionRootIndex() const;
-	QString valueNote() const;
+	// The Batch is running.
+	bool busy() const override;
+	bool connected() const override;
+	bool allowMutations() const override;
+	void setAllowMutations(bool allowed) override;
+	QString selection() const override;
+	QVariantMap selectionInfo() const override;
+	QAbstractItemModel* values() const override;
+	QAbstractItemModel* responses() const override;
+	QString serviceResponseEndpoint() const override;
+	bool commandSelected() const override;
+	bool serviceSelected() const override;
+	// The item is its own draft: never a Details draft.
+	bool editing() const override { return false; }
+	bool switchable() const override;
+	// The item's values take text now.
+	bool canEdit() const override;
+	// The pane's status line, as DynamicConfiguratorProvider::detailsStatus.
+	QVariantMap status() const override;
+	// A Field item's definition, as Details' provider has it: its row under
+	// its group and its members from the schema, for its structure before
+	// the Batch has read it. No row while the item is not a Field.
+	QAbstractItemModel* definitions() const override;
+	QModelIndex definitionRootIndex() const override;
+	// What the values start from, under a write's table: "Starts from the
+	// last value read." / "Starts at zero; ..."; empty on other items.
+	QString valueNote() const override;
 	// A value's text into the item, live; false for text that is no value.
-	Q_INVOKABLE bool setScalarText(const QModelIndex& index, const QString& text);
+	bool setScalarText(const QModelIndex& index, const QString& text) override;
 	// A cell was left: the next change of it is a new step.
-	Q_INVOKABLE void closeValue();
+	void closeValue() override;
 	// "read" or "write" for a Field item (Read | Write), as one step; a write
 	// starts from the value last read, else from the type's initial value.
-	Q_INVOKABLE bool setOperation(const QString& operation);
+	bool setOperation(const QString& operation) override;
 	// VL-3 R2, as Details' provider has them: the item's values under row
 	// that declare a default, {declared, differing}, and all that differ
 	// put back as one step; the count put back.
-	Q_INVOKABLE QVariantMap defaultsUnder(const QString& row) const;
-	Q_INVOKABLE int resetDefaultsUnder(const QString& row);
-
-Q_SIGNALS:
-	void stateChanged();
-	void readFinished(bool published);
+	QVariantMap defaultsUnder(const QString& row) const override;
+	int resetDefaultsUnder(const QString& row) override;
 
 private:
 	DynamicConfiguratorProvider* provider_;
@@ -145,11 +124,6 @@ class DynamicConfiguratorProvider final : public PanelProvider, public PathCompl
 	// reads the Fields in view, 1000 to 10000 ms, one value for every tree on
 	// this connection); a value's declarations are `declarations` and a
 	// drop's plan and effect `drops`. The members below stay for C++.
-	Q_PROPERTY(QVariantMap selectionInfo READ selectionInfo NOTIFY stateChanged)
-	Q_PROPERTY(QAbstractItemModel* definitions READ definitions CONSTANT)
-	Q_PROPERTY(QModelIndex definitionRootIndex READ definitionRootIndex NOTIFY stateChanged)
-	Q_PROPERTY(QAbstractItemModel* values READ values CONSTANT)
-	Q_PROPERTY(QAbstractItemModel* responses READ responses CONSTANT)
 	Q_PROPERTY(QAbstractItemModel* batchItems READ batchItems CONSTANT)
 	// The selected Batch item as Details shows it (a BatchItemDetails).
 	Q_PROPERTY(QObject* batchItem READ batchItem CONSTANT)
@@ -252,34 +226,18 @@ class DynamicConfiguratorProvider final : public PanelProvider, public PathCompl
 	// polls, between two reads. A provider without this property is locked
 	// while polling.
 	Q_PROPERTY(bool watchChangesWhilePolling READ watchChangesWhilePolling CONSTANT)
-	Q_PROPERTY(QString selection READ selection NOTIFY stateChanged)
-	Q_PROPERTY(QString serviceResponseEndpoint READ serviceResponseEndpoint NOTIFY stateChanged)
 	Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
 	Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
-	Q_PROPERTY(bool editing READ editing NOTIFY stateChanged)
-	Q_PROPERTY(bool selectionRequiresDiscard READ selectionRequiresDiscard NOTIFY stateChanged)
 	Q_PROPERTY(bool allowMutations READ allowMutations WRITE setAllowMutations NOTIFY stateChanged)
-	Q_PROPERTY(bool canEdit READ canEdit NOTIFY stateChanged)
-	Q_PROPERTY(bool canApply READ canApply NOTIFY stateChanged)
-	Q_PROPERTY(bool canRefresh READ canRefresh NOTIFY stateChanged)
-	Q_PROPERTY(bool commandSelected READ commandSelected NOTIFY stateChanged)
-	Q_PROPERTY(bool canExecute READ canExecute NOTIFY stateChanged)
-	Q_PROPERTY(bool serviceSelected READ serviceSelected NOTIFY stateChanged)
-	Q_PROPERTY(bool canCallService READ canCallService NOTIFY stateChanged)
-	Q_PROPERTY(QString writeOutcome READ writeOutcome NOTIFY stateChanged)
-	Q_PROPERTY(QString commandOutcome READ commandOutcome NOTIFY stateChanged)
-	Q_PROPERTY(QString serviceOutcome READ serviceOutcome NOTIFY stateChanged)
-	Q_PROPERTY(bool writeOutcomeNeedsAttention READ writeOutcomeNeedsAttention NOTIFY stateChanged)
-	Q_PROPERTY(bool commandOutcomeNeedsAttention READ commandOutcomeNeedsAttention NOTIFY stateChanged)
-	Q_PROPERTY(bool serviceOutcomeNeedsAttention READ serviceOutcomeNeedsAttention NOTIFY stateChanged)
 	Q_PROPERTY(QString statusText READ statusText NOTIFY stateChanged)
-	// Details' status line for the selection (family spec C, Details layout
-	// §4): {text, failed, tip}. "Read 12:04:31 · took 9 ms", "Edited, not
-	// applied · 2 changes", "Applied 12:05:02 · read back", "Executed
-	// 12:05:10 · took 4 ms", "Executed 12:05:10 · accepted · took 4 ms",
-	// "Called 12:05:21 · took 3 ms", "Reading…", "Not called yet", or "Read
-	// failed 12:06:07 · <why>" with failed true. Empty with nothing selected.
-	Q_PROPERTY(QVariantMap detailsStatus READ detailsStatus NOTIFY stateChanged)
+	// The selected endpoint - its path, tables, status line and what it can do -
+	// is the `details` facet (an EndpointDetails, with fieldActions and calls
+	// under it, UX-4c). Its status line is detailsStatus(): {text, failed,
+	// tip}, "Read 12:04:31 - took 9 ms", "Edited, not applied - 2 changes",
+	// "Applied 12:05:02 - read back", "Executed 12:05:10 - accepted - took 4
+	// ms", "Called 12:05:21 - took 3 ms", "Reading...", "Not called yet", or
+	// "Read failed 12:06:07 - <why>" with failed true; empty with nothing
+	// selected. The members below stay for C++.
 	Q_PROPERTY(QString presentationProblem READ presentationProblem NOTIFY stateChanged)
 public:
 	explicit DynamicConfiguratorProvider(DynamicConfiguratorBinding* binding = nullptr,
@@ -526,10 +484,10 @@ public:
 	Q_INVOKABLE QString watchRangeRefusal(int row, const QString& text) const;
 	// The values under a row of Details (its path as PathRole holds it, "" the
 	// root) whose device declares a default: {declared, differing} (VL-3e R2).
-	Q_INVOKABLE QVariantMap defaultsUnder(const QString& row) const;
+	QVariantMap defaultsUnder(const QString& row) const;
 	// Each of them that differs set to its default, as a typed value is set:
 	// into the draft or the request, nothing sent. Returns how many were set.
-	Q_INVOKABLE int resetDefaultsUnder(const QString& row);
+	int resetDefaultsUnder(const QString& row);
 	// What the device declares for a value by its path ("device/Config.Gain"):
 	// {path, unit, range, step, defaultWords, declared} for its properties
 	// (VL-3g); a value that declares nothing gives declared false. With a
@@ -537,9 +495,9 @@ public:
 	QVariantMap valueProperties(const QString& path) const;
 	// The same for a value of the selected Service's reply, by its row
 	// ("voltage", "phase[1].rms"): no path names it, so it has none here.
-	Q_INVOKABLE QVariantMap replyProperties(const QString& row) const;
+	QVariantMap replyProperties(const QString& row) const;
 	// The path of a row of Details from its PathRole form ("" the root).
-	Q_INVOKABLE QString detailsPath(const QString& row) const;
+	QString detailsPath(const QString& row) const;
 	// Details' Modbus line for a value or a Field by its path, from the map
 	// the device publishes: "Holding 0x3000 · 43001 · FC 03/06/16 · i16 × 0.1
 	// V · range 0 to 500 V"; a struct by its first and last address. Empty
@@ -564,6 +522,8 @@ public:
 	DeviceTree* tree() const override;
 	TreeDrops* drops() const override;
 	ValueDeclarations* declarations() const override;
+	// The selected endpoint as Details shows it, with its actions (UX-4c).
+	EndpointDetails* details() const override;
 	// "path = default" for each of the rows whose value has a default the
 	// device declares (VL-1), in their order: a Batch step that writes them.
 	Q_INVOKABLE QStringList watchDefaultLines(const QVariantList& rows) const;
@@ -660,13 +620,13 @@ public:
 	Q_INVOKABLE bool setPresentation(const QByteArray& json);
 	QString presentationProblem() const;
 	bool selectEndpoint(const QModelIndex& index);
-	Q_INVOKABLE bool refresh();
-	Q_INVOKABLE bool beginEdit();
-	Q_INVOKABLE void cancelEdit();
-	Q_INVOKABLE bool apply();
-	Q_INVOKABLE bool executeCommand();
-	Q_INVOKABLE bool callService();
-	Q_INVOKABLE bool setScalarText(const QModelIndex& index, const QString& text);
+	bool refresh();
+	bool beginEdit();
+	void cancelEdit();
+	bool apply();
+	bool executeCommand();
+	bool callService();
+	bool setScalarText(const QModelIndex& index, const QString& text);
 	// Asks every Device tree on this provider to show a group and make it
 	// its current row (Details' breadcrumb): its path in the one grammar,
 	// "metrology/harmonics". No I/O.

@@ -3884,3 +3884,64 @@ QML, installed as `<Telemetry/UX/DeviceTree.hpp>`, `TreePreviews.hpp`, `TreeDrop
   Properties.
 - A host with its own provider that is no `PanelProvider` (a `QtObject`) hands the panel
   `tree: ...` and keeps `provider: ...` for the Watchlist and Batch members.
+
+## The Details panel takes typed contracts (UX-4c, December 2026)
+
+The third of the typed panel contracts (UX-4a and UX-4b are above): the selected endpoint as Details
+shows it, and what it can do. Three `Telemetry.UX` types, not creatable from QML, installed as
+`<Telemetry/UX/EndpointDetails.hpp>`, `FieldActions.hpp` and `CallActions.hpp`; `PanelProvider` gains
+`details`, `DynamicConfiguratorProvider` provides it, and `BatchItemDetails` now derives from
+`EndpointDetails`.
+
+- **`EndpointDetails`**: `selection`, `values`, `responses`, `commandSelected`, `serviceSelected` (pure),
+  `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`,
+  `canEdit`, `status`, `valueNote`, `switchable`, the sub-facets `fieldActions` and `calls` (null: not
+  offered), `setScalarText(index, text)`, `closeValue()`, `setOperation(op)`,
+  `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `path(row)`, `replyProperties(row)` and the signal
+  `readFinished(published)`. **`FieldActions`**: `canRefresh`, `refresh()` (pure), `canApply`, `apply()`,
+  `beginEdit()`, `cancelEdit()`, `selectionRequiresDiscard`, `outcomeText`, `outcomeNeedsAttention`,
+  `applyFinished(confirmed)`. **`CallActions`**: `canExecute`, `executeCommand()`, `canCallService`,
+  `callService()` (all pure), `commandOutcomeText`, `serviceOutcomeText`, `commandOutcomeNeedsAttention`,
+  `serviceOutcomeNeedsAttention`, `commandFinished`, `serviceFinished`.
+- **The models' contract is written down** in `EndpointDetails.hpp` and the module README, as 4b did for the
+  tree: required roles of the value delegate (`name`, `detail`, `value`, `isAggregate`, `childCount`,
+  `loadedCount`, and `editable`, `editorText` for `values`), of `definitions` (`name`, `detail`,
+  `isEndpoint`), every optional role with its default, and the optional methods the panel asks of the
+  tables (`contentRoot()`, `sectioned()`, `isGrid(index)`, `pathOf(index)`, `indexOfPath(path)`,
+  `limitsRefusal`, `limitsStepped`, `shape`, `deepest`, `stale`, `staleNote`, `refreshing()`).
+- **`EndpointPanel`** (so `FieldEditor`, `CommandPanel`, `ServicePanel`) has typed properties `details`,
+  `tree`, `modbusMap`, `declarations`, each defaulting from `provider`; `provider` is now optional (it
+  was `required`), `fieldActions` and `calls` are read from `details`. `Configurator` has `details`,
+  `tree`, `modbusMap` and `declarations` and hands them on; its `provider` is optional too. The `typeof`
+  probes for these members are gone: a sub-facet that is not offered is null. Every `objectName` and word
+  stays. **With no `fieldActions` the panel shows no Read, Cancel or Apply, and with no `calls` no
+  Execute or Call** (before, a provider without `canRefresh` showed a disabled Read); `FieldActions`
+  that is there but has `canRefresh` false still shows Read disabled.
+- **`BatchPanel`** hands its item pane `details: item` (it was `provider: item`), the one line of
+  `BatchPanel` that changed; the Batch's own members are still read from `provider`.
+- **The provider's QML members that the facets carry are gone**; their C++ methods stay.
+
+| Was (QML) | Now |
+| --- | --- |
+| `provider.selection`, `values`, `responses`, `commandSelected`, `serviceSelected`, `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`, `canEdit` | the same names on `provider.details` |
+| `provider.detailsStatus` | `provider.details.status` |
+| `provider.setScalarText(index, text)`, `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `replyProperties(row)` | the same names on `provider.details` |
+| `provider.detailsPath(row)` | `provider.details.path(row)` |
+| `provider.canRefresh`, `canApply`, `selectionRequiresDiscard`, `refresh()`, `apply()`, `beginEdit()`, `cancelEdit()` | the same names on `provider.details.fieldActions` |
+| `provider.writeOutcome`, `writeOutcomeNeedsAttention` | `provider.details.fieldActions.outcomeText`, `.outcomeNeedsAttention` |
+| `provider.canExecute`, `canCallService`, `executeCommand()`, `callService()` | the same names on `provider.details.calls` |
+| `provider.commandOutcome`, `serviceOutcome` | `provider.details.calls.commandOutcomeText`, `.serviceOutcomeText` |
+| `provider.commandOutcomeNeedsAttention`, `serviceOutcomeNeedsAttention` | the same names on `provider.details.calls` |
+| `BatchItemDetails.detailsStatus` | `.status` |
+| `BatchItemDetails.stateChanged()` | `.changed()` (also `PanelFacet.connected`, `busy`, `allowMutations` are now its base members) |
+
+- Kept: `provider.connected`, `busy`, `allowMutations`, `statusText` and the Watchlist, Batch and Plot
+  members stay on the provider until their facets arrive (UX-4d, 4e).
+- A host with its own provider that is no `PanelProvider` (a `QtObject`) may give it a `details`
+  property that holds an `EndpointDetails`, or hand the panel `details: ...` itself. A QML `QtObject`
+  cannot stand in for the facet: a typed property takes a C++ object.
+- Response rows' Properties: offered only where `details.replyProperties(row).declared` is true (the
+  default answers `{declared: false}`; `BatchItemDetails` keeps it), so the Batch item's pane offers none,
+  as before. A provider-backed response row that declares nothing loses its "declares nothing" item.
+- With no `fieldActions` the panel shows no Read, Cancel or Apply, and with no `calls` no Execute or Call
+  (before, they were shown disabled).

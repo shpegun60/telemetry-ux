@@ -24,7 +24,8 @@ ApplicationWindow {
         objectName: "details"
         visible: win.mode === "details"
         anchors.fill: parent
-        provider: detailsProvider
+        details: detailsProvider
+        tree: detailsProvider.tree
     }
     BatchPanel {
         id: batch

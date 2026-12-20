@@ -174,6 +174,82 @@ struct InspectorController::State : telemetry::integration::qt::ConnectionStorag
 	}
 };
 
+namespace {
+// Details' facets over the controller: every member forwards to the
+// controller's own method of the same meaning; changed() is its stateChanged().
+class InspectorFields final : public telemetry::ux::FieldActions {
+public:
+	explicit InspectorFields(InspectorController* c) : FieldActions(c), c_(c) {}
+	bool connected() const override { return c_->connected(); }
+	bool busy() const override { return c_->busy(); }
+	bool canRefresh() const override { return c_->canRefresh(); }
+	bool canApply() const override { return c_->canApply(); }
+	QString outcomeText() const override { return c_->writeOutcome(); }
+	bool refresh() override { return c_->refresh(); }
+	bool apply() override { return c_->apply(); }
+	bool beginEdit() override { return c_->beginEdit(); }
+	void cancelEdit() override { c_->cancelEdit(); }
+
+private:
+	InspectorController* c_;
+};
+
+class InspectorCalls final : public telemetry::ux::CallActions {
+public:
+	explicit InspectorCalls(InspectorController* c) : CallActions(c), c_(c) {}
+	bool connected() const override { return c_->connected(); }
+	bool busy() const override { return c_->busy(); }
+	bool canExecute() const override { return c_->canExecute(); }
+	bool canCallService() const override { return c_->canCallService(); }
+	QString commandOutcomeText() const override { return c_->commandOutcome(); }
+	QString serviceOutcomeText() const override { return c_->serviceOutcome(); }
+	bool executeCommand() override { return c_->executeCommand(); }
+	bool callService() override { return c_->callService(); }
+
+private:
+	InspectorController* c_;
+};
+
+class InspectorDetails final : public telemetry::ux::EndpointDetails {
+public:
+	explicit InspectorDetails(InspectorController* c)
+	    : EndpointDetails(c), c_(c), fields_(new InspectorFields(c)), calls_(new InspectorCalls(c))
+	{
+		connect(c, &InspectorController::stateChanged, this, [this] {
+			Q_EMIT changed();
+			Q_EMIT fields_->changed();
+			Q_EMIT calls_->changed();
+		});
+		connect(c, &InspectorController::readFinished, this, &EndpointDetails::readFinished);
+		connect(c, &InspectorController::applyFinished, fields_, &telemetry::ux::FieldActions::applyFinished);
+		connect(c, &InspectorController::commandFinished, calls_, &telemetry::ux::CallActions::commandFinished);
+		connect(c, &InspectorController::serviceFinished, calls_, &telemetry::ux::CallActions::serviceFinished);
+	}
+	QString selection() const override { return c_->selection(); }
+	QAbstractItemModel* values() const override { return c_->values(); }
+	QAbstractItemModel* responses() const override { return c_->responses(); }
+	bool commandSelected() const override { return c_->commandSelected(); }
+	bool serviceSelected() const override { return c_->serviceSelected(); }
+	QString serviceResponseEndpoint() const override { return c_->serviceResponseEndpoint(); }
+	bool editing() const override { return c_->editing(); }
+	bool canEdit() const override { return c_->canEdit(); }
+	bool connected() const override { return c_->connected(); }
+	bool busy() const override { return c_->busy(); }
+	// The controller's write switch is Details' "Allow changes". (Details reads a
+	// Field picked while changes are allowed: new traffic for this example, see the PR.)
+	bool allowMutations() const override { return c_->writesEnabled(); }
+	void setAllowMutations(bool allowed) override { c_->setWritesEnabled(allowed); }
+	telemetry::ux::FieldActions* fieldActions() const override { return fields_; }
+	telemetry::ux::CallActions* calls() const override { return calls_; }
+	bool setScalarText(const QModelIndex& index, const QString& text) override { return c_->setScalarText(index, text); }
+
+private:
+	InspectorController* c_;
+	telemetry::ux::FieldActions* fields_;
+	telemetry::ux::CallActions* calls_;
+};
+} // namespace
+
 InspectorTree::InspectorTree(InspectorController* controller)
     : telemetry::ux::DeviceTree(controller), controller_(controller),
       model_(static_cast<EndpointModel*>(controller->endpoints()))
@@ -204,6 +280,7 @@ QString InspectorTree::requestHex(const QModelIndex& index) const { return model
 InspectorController::InspectorController(QObject* parent) : QObject(parent)
 {
 	tree_ = new InspectorTree(this);
+	details_ = new InspectorDetails(this);
 	// A Field's cells take text while it may be edited; the first change opens
 	// the draft (setScalarText).
 	connect(this, &InspectorController::stateChanged, this,

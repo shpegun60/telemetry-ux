@@ -1,6 +1,7 @@
 // Details' value tree (the house tree, indent guides, folded summaries, keys,
 // fold memory, edit marks) in a real QQuickWindow over a fake provider whose
 // models are QStandardItemModels with the roles of the real ValueModel. MIT.
+#include "../support/PanelFakes.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QRegularExpression>
@@ -291,6 +292,7 @@ int main(int argc, char** argv)
 	QQuickStyle::setStyle(QStringLiteral("Basic"));
 	// Details shows each row's kind with KindIcon (a ToolIcon).
 	telemetry::ux::registerQmlTypes();
+	telemetry::ux::fakes::QmlObjectDetails::registerQml();
 	qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& message) {
 		if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
 			++warnings;

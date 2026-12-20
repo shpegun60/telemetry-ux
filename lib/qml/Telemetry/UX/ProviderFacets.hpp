@@ -1,5 +1,4 @@
-// The Device tree's facets as DynamicConfiguratorProvider provides them
-// (UX-4b; doc/AC1H_API_DESIGN.md of the client, 3.5): small adapters, each
+// The facets of DynamicConfiguratorProvider (UX-4b, UX-4c; doc/AC1H_API_DESIGN.md of the client, 3.5): small adapters, each
 // member forwarding to the provider's method of the same meaning. No logic
 // moves here. Internal to the provider's library; not installed. MIT.
 #ifndef TELEMETRY_UX_PROVIDER_FACETS_HPP
@@ -8,6 +7,7 @@
 #include "DeviceTree.hpp"
 #include "DynamicConfiguratorProvider.hpp"
 #include "DynamicModels.hpp"
+#include "EndpointDetails.hpp"
 #include "TreeDrops.hpp"
 #include "TreePreviews.hpp"
 #include "ValueDeclarations.hpp"
@@ -146,6 +146,97 @@ class ProviderValueDeclarations final : public ProviderFacet<ValueDeclarations> 
 public:
 	explicit ProviderValueDeclarations(DynamicConfiguratorProvider* provider) : ProviderFacet(provider) { prime(); }
 	QVariantMap properties(const QString& path) const override { return provider_->valueProperties(path); }
+};
+
+// ---- Details (UX-4c) ---------------------------------------------------------
+// Each member forwards to the provider's method of the same meaning. The
+// provider's stateChanged() is one notification for everything the selection
+// shows, so these three pass every one of them on (their stateKey() never
+// repeats) and the finished-signals as they come.
+
+template <class Facet>
+class ProviderDetailsFacet : public ProviderFacet<Facet> {
+public:
+	using ProviderFacet<Facet>::ProviderFacet;
+
+protected:
+	QVariantList stateKey() const override { return {++tick_}; }
+
+private:
+	mutable quint64 tick_ = 0;
+};
+
+class ProviderFieldActions final : public ProviderDetailsFacet<FieldActions> {
+public:
+	explicit ProviderFieldActions(DynamicConfiguratorProvider* provider) : ProviderDetailsFacet(provider)
+	{
+		connect(provider, &DynamicConfiguratorProvider::applyFinished, this, &FieldActions::applyFinished);
+		prime();
+	}
+	bool canRefresh() const override { return provider_->canRefresh(); }
+	bool canApply() const override { return provider_->canApply(); }
+	bool selectionRequiresDiscard() const override { return provider_->selectionRequiresDiscard(); }
+	QString outcomeText() const override { return provider_->writeOutcome(); }
+	bool outcomeNeedsAttention() const override { return provider_->writeOutcomeNeedsAttention(); }
+	bool refresh() override { return provider_->refresh(); }
+	bool apply() override { return provider_->apply(); }
+	bool beginEdit() override { return provider_->beginEdit(); }
+	void cancelEdit() override { provider_->cancelEdit(); }
+};
+
+class ProviderCallActions final : public ProviderDetailsFacet<CallActions> {
+public:
+	explicit ProviderCallActions(DynamicConfiguratorProvider* provider) : ProviderDetailsFacet(provider)
+	{
+		connect(provider, &DynamicConfiguratorProvider::commandFinished, this, &CallActions::commandFinished);
+		connect(provider, &DynamicConfiguratorProvider::serviceFinished, this, &CallActions::serviceFinished);
+		prime();
+	}
+	bool canExecute() const override { return provider_->canExecute(); }
+	bool canCallService() const override { return provider_->canCallService(); }
+	QString commandOutcomeText() const override { return provider_->commandOutcome(); }
+	QString serviceOutcomeText() const override { return provider_->serviceOutcome(); }
+	bool commandOutcomeNeedsAttention() const override { return provider_->commandOutcomeNeedsAttention(); }
+	bool serviceOutcomeNeedsAttention() const override { return provider_->serviceOutcomeNeedsAttention(); }
+	bool executeCommand() override { return provider_->executeCommand(); }
+	bool callService() override { return provider_->callService(); }
+};
+
+class ProviderEndpointDetails final : public ProviderDetailsFacet<EndpointDetails> {
+public:
+	explicit ProviderEndpointDetails(DynamicConfiguratorProvider* provider)
+	    : ProviderDetailsFacet(provider), fields_(new ProviderFieldActions(provider)),
+	      calls_(new ProviderCallActions(provider))
+	{
+		connect(provider, &DynamicConfiguratorProvider::readFinished, this, &EndpointDetails::readFinished);
+		prime();
+	}
+	QString selection() const override { return provider_->selection(); }
+	QAbstractItemModel* values() const override { return provider_->values(); }
+	QAbstractItemModel* responses() const override { return provider_->responses(); }
+	bool commandSelected() const override { return provider_->commandSelected(); }
+	bool serviceSelected() const override { return provider_->serviceSelected(); }
+	QVariantMap selectionInfo() const override { return provider_->selectionInfo(); }
+	QAbstractItemModel* definitions() const override { return provider_->definitions(); }
+	QModelIndex definitionRootIndex() const override { return provider_->definitionRootIndex(); }
+	QString serviceResponseEndpoint() const override { return provider_->serviceResponseEndpoint(); }
+	bool editing() const override { return provider_->editing(); }
+	bool canEdit() const override { return provider_->canEdit(); }
+	QVariantMap status() const override { return provider_->detailsStatus(); }
+	FieldActions* fieldActions() const override { return fields_; }
+	CallActions* calls() const override { return calls_; }
+	bool setScalarText(const QModelIndex& index, const QString& text) override
+	{
+		return provider_->setScalarText(index, text);
+	}
+	QVariantMap defaultsUnder(const QString& row) const override { return provider_->defaultsUnder(row); }
+	int resetDefaultsUnder(const QString& row) override { return provider_->resetDefaultsUnder(row); }
+	QString path(const QString& row) const override { return provider_->detailsPath(row); }
+	QVariantMap replyProperties(const QString& row) const override { return provider_->replyProperties(row); }
+
+private:
+	FieldActions* fields_;
+	CallActions* calls_;
 };
 
 } // namespace telemetry::ux

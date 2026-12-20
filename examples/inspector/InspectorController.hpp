@@ -70,6 +70,8 @@ class InspectorController final : public QObject {
 	Q_PROPERTY(telemetry::ux::DeviceTree* tree READ tree CONSTANT)
 	Q_PROPERTY(QAbstractItemModel* values READ values CONSTANT)
 	Q_PROPERTY(QAbstractItemModel* responses READ responses CONSTANT)
+	// The selected endpoint as Details shows it (UX-4c): the facets over this controller.
+	Q_PROPERTY(telemetry::ux::EndpointDetails* details READ details CONSTANT)
 	Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
 	Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
 	Q_PROPERTY(bool canRefresh READ canRefresh NOTIFY stateChanged)
@@ -128,6 +130,11 @@ public:
 	QAbstractItemModel* responses() noexcept
 	{
 		return &responses_;
+	}
+
+	telemetry::ux::EndpointDetails* details() const noexcept
+	{
+		return details_;
 	}
 
 	bool connected() const noexcept
@@ -321,6 +328,7 @@ Q_SIGNALS:
 	void serviceFinished(bool operationSucceeded, bool responsePublished);
 
 private:
+	telemetry::ux::EndpointDetails* details_ = nullptr;
 	struct Completion {
 		std::optional<bool> applied;
 		std::optional<std::pair<bool, bool>> command;

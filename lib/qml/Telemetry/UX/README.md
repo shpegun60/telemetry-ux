@@ -15,7 +15,7 @@ Configurator {
 }
 ```
 
-`provider` is a required property. No `controller` context property or global
+`provider` is optional (UX-4b, UX-4c: each panel takes typed facets, see below; the provider only supplies their defaults). No `controller` context property or global
 singleton is read. A host may place the view in its own page or tabs without
 copying the view or editing generated files. Connection controls, discovery,
 permission opt-in and device ownership remain host responsibilities.
@@ -47,26 +47,26 @@ The provider exposes notifying properties:
 
 | Properties | Contract |
 | --- | --- |
-| `values`, `responses` | QAbstractItemModel objects owned by the host (`endpoints` is `tree.endpoints`, below) |
+| `details.values`, `details.responses` | QAbstractItemModel objects owned by the host (`endpoints` is `tree.endpoints`; the tables' contract is `EndpointDetails.hpp`, below) |
 | `watchlist` | QAbstractListModel owned by the host |
-| `selection`, `serviceResponseEndpoint` | QString display names |
+| `details.selection`, `details.serviceResponseEndpoint` | QString display names |
 | `tree.selectedEndpointIndex` | The current `QModelIndex` in `tree.endpoints`; invalid when none is selected. Enables selection highlighting in `EndpointTreePanel`. |
-| `connected`, `busy`, `editing` | Connection/operation/draft state |
-| `selectionRequiresDiscard` | Optional host guard for changed input, including invalid editor text. Supplied by both built-in providers; independent of `canApply`. |
-| `canEdit`, `canApply`, `canRefresh` | Host-authorized Field actions |
-| `commandSelected`, `canExecute`, `serviceSelected`, `canCallService` | Operation selection and action gates |
+| `connected`, `busy`, `details.editing` | Connection/operation/draft state |
+| `details.fieldActions.selectionRequiresDiscard` | Optional host guard for changed input, including invalid editor text. Supplied by both built-in providers; independent of `canApply`. |
+| `details.canEdit`, `details.fieldActions.canApply`, `.canRefresh` | Host-authorized Field actions |
+| `details.commandSelected`, `details.serviceSelected`, `details.calls.canExecute`, `.canCallService` | Operation selection and action gates |
 | `watchActive`, `watchPending`, `canAddWatch`, `watchCount` | Watchlist state and gates |
-| `watchStatus`, `writeOutcome`, `commandOutcome`, `serviceOutcome`, `statusText` | Already-classified display text; the view does not infer execution certainty |
+| `watchStatus`, `details.fieldActions.outcomeText`, `details.calls.commandOutcomeText`, `.serviceOutcomeText`, `statusText` | Already-classified display text; the view does not infer execution certainty |
 | `watchIndividual`, `watchIntervalMs` | Writable watch mode and polling interval (0 to 60000 ms; 0 reads continuously at low priority); the provider validates changes |
 | `watchIntervalMinimumMs` | The smallest interval the provider accepts (0 here); the interval box starts there, at 1 for a provider that does not say |
 | `tree.previews.supported` | Optional Dynamic Qt Session capability; shows the tree's Preview values control when available (`tree.previews` is null where there are none) |
-| `selectionInfo`, `definitions`, `definitionRootIndex` | Optional Dynamic metadata map and filtered definition tree for the selected endpoint before a value is read |
+| `details.selectionInfo`, `details.definitions`, `details.definitionRootIndex` | Optional Dynamic metadata map and filtered definition tree for the selected endpoint before a value is read |
 
 Actions retain the existing provider signatures:
 
-- `tree.selectEndpoint(QModelIndex)`, `refresh()`, `beginEdit()`, `cancelEdit()`,
-  `apply()`, `executeCommand()` and `callService()`.
-- `setScalarText(QModelIndex, QString) -> bool` takes a cell's text as it is
+- `tree.selectEndpoint(QModelIndex)`, `details.fieldActions.refresh()`, `.beginEdit()`, `.cancelEdit()`,
+  `.apply()`, `details.calls.executeCommand()` and `.callService()`.
+- `details.setScalarText(QModelIndex, QString) -> bool` takes a cell's text as it is
   typed. For a Field the draft is implicit (BA-4): the first valid change opens
   it, and a change that leaves it equal to the value read, with no invalid text
   left, closes it again. `beginEdit()` stays for hosts that open a draft
@@ -102,7 +102,7 @@ Actions retain the existing provider signatures:
 - **Details reads as the row family (BA-4·0b).** The header holds the path and
   the actions, a `ProgressLine` runs while the provider is busy, line 2 says the
   selection in words (`selectionInfo.detail`, composed when a provider has
-  none) and one status line says what happened last (`detailsStatus`, or one
+  none) and one status line says what happened last (`details.status`, or one
   made from the outcomes). The tables have no root rows (`contentRoot()`),
   stripes, columns after family spec A3 (`Type.columnGap`, nothing sideways),
   and the headings Arguments, Request and Response once each. A value not yet
@@ -545,6 +545,43 @@ answers from its descriptor and the provider's adapter forwards to it.
 `FakeValueDeclarations`; `tests/qml_layout/IndependentTree.cpp` drives `EndpointTreePanel` with a
 plain `QStandardItemModel` and these - no provider, no session, no protocol - and relies on
 nothing the contract does not say.
+
+### Details' facets (UX-4c)
+
+`EndpointPanel` - and so `FieldEditor`, `CommandPanel` and `ServicePanel`, which are it with a
+`categoryFilter` - is typed on facets, each a settable property that defaults from `provider`
+(optional). `Configurator` has `details`, `tree`, `modbusMap` and `declarations` and hands them on.
+
+| Panel property | Facet | What it carries |
+| --- | --- | --- |
+| `details` | `EndpointDetails` | `selection`, `values`, `responses`, `commandSelected`, `serviceSelected`, `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`, `canEdit`, `status` (the status line), `valueNote`, `switchable`; `setScalarText(index, text)`, `closeValue()`, `setOperation(op)`, `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `path(row)`, `replyProperties(row)`; the signal `readFinished(published)`; and the base `connected`, `busy`, `allowMutations` |
+| `details.fieldActions` (`fieldActions`) | `FieldActions` | `canRefresh`, `refresh()`, `canApply`, `apply()`, `beginEdit()`, `cancelEdit()`, `selectionRequiresDiscard`, `outcomeText`, `outcomeNeedsAttention`, the signal `applyFinished(confirmed)`; null: no Read, Cancel or Apply |
+| `details.calls` (`calls`) | `CallActions` | `canExecute`, `executeCommand()`, `canCallService`, `callService()`, `commandOutcomeText`, `serviceOutcomeText`, `...OutcomeNeedsAttention`, the signals `commandFinished`, `serviceFinished`; null: no Execute and no Call |
+
+`tree`, `modbusMap` and `declarations` are the 4a and 4b facets (the breadcrumb's reveal, the Modbus
+line, a value's Properties). `EndpointPanel { provider: device }` takes all of them from `device`; a
+host without one writes `EndpointPanel { details: myDetails }`. Handed no `details` the panel shows
+its empty state. The Batch's item pane is one: `BatchItemDetails` derives from `EndpointDetails`
+with no actions, and `BatchPanel` hands it as `details: item`.
+
+**The contract of the models `EndpointDetails` hands out** is written in full in the header comment of
+`EndpointDetails.hpp`; in short. `values` (a Field's rows, a Command's arguments, a Service's request),
+`responses` and `definitions` are any `QAbstractItemModel`: nested rows, batches through
+`canFetchMore`/`fetchMore`, roles found by name. The value delegate requires `name`, `detail`, `value`,
+`isAggregate`, `childCount`, `loadedCount` and, for `values`, `editable` and `editorText`;
+`definitions` requires `name`, `detail`, `isEndpoint`. Every other role is optional with a stated
+default (`path`, `typeText`, `kind`, `summaryKind`, `summaryParts`, `itemCount`, `unit`, `limitsHint`,
+`beyond`, `beyondWords`, `defaultWords`, `defaultText`, `takes`, `canonicalText`, `editorKind`,
+`editorChoices`, `editorChoicesTruncated`, `stale`, `staleNote`, `updated`, `unsent`, `unsentCount`,
+`note`, `grid`, `gridCells`, `gridParent`). The panel also asks the model, when it has them, for
+`contentRoot()`, `sectioned()`, `shape`, `deepest`, `pathOf(index)`, `indexOfPath(path)`,
+`isGrid(index)`, `limitsRefusal(index, text)`, `limitsStepped(index, text, direction)`, `stale`,
+`staleNote` and the signal `refreshing()`; each is optional and the panel asks before it calls.
+
+`tests/support/PanelFakes.hpp` has `FakeEndpointDetails`, `FakeFieldActions` and `FakeCallActions`;
+`tests/qml_layout/IndependentDetails.cpp` drives `EndpointPanel` with plain `QStandardItemModel`s and
+these - a Field read, edited and applied, a Command executed, a Service called, a panel with no
+actions - with no provider, session or protocol, and relies on nothing the contract does not say.
 
 ## Undo and Redo (UR-1)
 

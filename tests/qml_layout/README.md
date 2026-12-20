@@ -199,3 +199,14 @@ fake providers of `Bulk`, `Search`, `Standalone` and `TreeActions` hand their tr
 `FakeDeviceTree` (registered to QML as `Telemetry.Fakes` by `FakeDeviceTree::registerQml()`),
 which counts and refuses selections; `DeviceTreeKinds` and `DeviceTreeNamed` use
 `tests/support/EndpointModelTree.hpp`, a `DeviceTree` over a real `EndpointModel`.
+
+UX-4c: `telemetry_qml_independent_details` (`IndependentDetails.cpp`) drives `EndpointPanel` with plain
+`QStandardItemModel` tables and the fakes of `tests/support/PanelFakes.hpp` that derive from the facets
+alone (`FakeEndpointDetails`, `FakeFieldActions`, `FakeCallActions`): a Field read, edited (the cell's
+text reaching the facet), cancelled and applied with its outcome sentence and a failure shown as one,
+changes off and the switch, a Command executed, a Service called with its response filling in, a panel
+with no actions (nothing to press, `primaryAction()` does nothing, nothing sent) and a panel handed no
+details. It relies only on what `EndpointDetails.hpp` writes down. The older QML fakes of Details
+(`EndpointStates`, `DetailsTree`, `MetadataTree`, `BatchAdd`) keep their QML objects and hand them to the
+panel through `QmlObjectDetails` (`Telemetry.Fakes`), which turns a QML object's properties and
+functions into the facets; `DetailsLayout.cpp`'s provider derives from `EndpointDetails` itself.

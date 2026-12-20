@@ -1262,7 +1262,7 @@ ThemedPane {
                 foldScope: items.currentItem && items.currentItem.model && items.currentItem.model.uid !== undefined
                            ? "item:" + items.currentItem.model.uid : ""
                 readonly property var item: panel.provider.batchItem
-                provider: item
+                details: item
                 // "Item 33 · Transfer 2 of 3, done 14:02:11.231 · ": its transfer
                 // and that transfer's time, so the values sharing an instant show (BA-5).
                 readonly property var transfer: {

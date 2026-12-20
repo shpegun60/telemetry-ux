@@ -19,9 +19,24 @@ Window {
 
     // The Device tree the host's rows come through: a facet over its own list.
     FakeDeviceTree { id: ownerTree; model: owner.endpoints }
+    // Details: the selection, tables and sentences the host's own object holds.
+    FakeEndpointDetails {
+        id: ownerDetails
+        selection: owner.selection
+        values: owner.values
+        responses: owner.responses
+        serviceResponseEndpoint: owner.serviceResponseEndpoint
+        connected: owner.connected
+        commandSelected: owner.commandSelected
+        serviceSelected: owner.serviceSelected
+        writeOutcome: owner.writeOutcome
+        commandOutcome: owner.commandOutcome
+        serviceOutcome: owner.serviceOutcome
+    }
     QtObject {
         id: owner
         objectName: "literalOwner"
+        property var details: ownerDetails
         property ListModel endpoints: ListModel {}
         property var tree: ownerTree
         property ListModel values: ListModel {}

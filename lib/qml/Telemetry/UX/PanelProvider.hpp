@@ -1,4 +1,4 @@
-// What a host hands a panel as `provider` (UX-4a, UX-4b; doc/AC1H_API_DESIGN.md of the
+// What a host hands a panel as `provider` (UX-4a, UX-4b, UX-4c; doc/AC1H_API_DESIGN.md of the
 // client, section 3): an optional convenience that only supplies the default
 // of each facet property a panel has. A host may set the facets directly and
 // never make one. A facet a provider does not offer is null. MIT.
@@ -6,6 +6,7 @@
 #define TELEMETRY_UX_PANEL_PROVIDER_HPP
 #pragma once
 #include "DeviceTree.hpp"
+#include "EndpointDetails.hpp"
 #include "ModbusMap.hpp"
 #include "TreeDrops.hpp"
 #include "ValueDeclarations.hpp"
@@ -27,6 +28,9 @@ class PanelProvider : public QObject {
 	Q_PROPERTY(telemetry::ux::TreeDrops* drops READ drops CONSTANT)
 	// What the device declares of a value: unit, range, step, default.
 	Q_PROPERTY(telemetry::ux::ValueDeclarations* declarations READ declarations CONSTANT)
+	// The selected endpoint as Details shows it: values, request, response and,
+	// as details.fieldActions and details.calls, what it can do (UX-4c).
+	Q_PROPERTY(telemetry::ux::EndpointDetails* details READ details CONSTANT)
 public:
 	explicit PanelProvider(QObject* parent = nullptr) : QObject(parent) {}
 
@@ -34,6 +38,7 @@ public:
 	virtual DeviceTree* tree() const { return nullptr; }
 	virtual TreeDrops* drops() const { return nullptr; }
 	virtual ValueDeclarations* declarations() const { return nullptr; }
+	virtual EndpointDetails* details() const { return nullptr; }
 
 Q_SIGNALS:
 	void changed();

@@ -134,6 +134,8 @@ def main():
                 ('modbus-export', 'telemetry_qml_modbus_export', r'Modbus export checks=(\d+) warnings=0', 20),
                 # UX-4b: the Device tree over a plain model and facets that derive from the contract alone.
                 ('independent-tree', 'telemetry_qml_independent_tree', r'Independent tree checks=(\d+) warnings=0', 60),
+                # UX-4c: Details over item models and facets that derive from the contracts alone.
+                ('independent-details', 'telemetry_qml_independent_details', r'Independent details checks=(\d+) warnings=0', 40),
                 ('trace-plot', 'telemetry_qml_trace_plot', r'Trace plot checks=(\d+) warnings=0', 40),
                 ('value-cell', 'telemetry_qml_value_cell', r'Value cell checks=(\d+) warnings=0', 60),
                 ('details-tree', 'telemetry_qml_details_tree', r'Details tree checks=(\d+) warnings=0', 900),
