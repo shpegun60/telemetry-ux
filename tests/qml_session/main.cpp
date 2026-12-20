@@ -522,6 +522,8 @@ Item {
 	CHECK(await([&] { return !session.provider()->watchPending() && watchStatus(*session.provider(), QStringLiteral("measure/Voltage")) == QStringLiteral("Ok"); }));
 	CHECK(gain.write(3.5F) && await([&] { return !gain.writing() && config.gain == 3.5F; }));
 	CHECK(watchStatus(*session.provider(), QStringLiteral("measure/Voltage")) == QStringLiteral("Ok"));
+	// The scenario goes on from 2.5.
+	CHECK(gain.write(2.5F) && await([&] { return !gain.writing() && config.gain == 2.5F && gain.text() == QStringLiteral("2.5"); }));
 	CHECK(field("enabled").write(false) && mode.write(QStringLiteral("Run")));
 	CHECK(await([&] { return mode.text() == QStringLiteral("Run") && field("enabled").value() == QVariant(false); }));
 	CHECK(config.mode == Mode::Run && !config.enabled && config.gain == 2.5F);
