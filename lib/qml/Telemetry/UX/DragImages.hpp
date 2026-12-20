@@ -10,6 +10,10 @@
  * for this process (QTemporaryDir: created readable and writable by its owner
  * only, never an existing one) and the folder goes with the process. Eight
  * names rotate in it.
+ *
+ * An internal helper of DragBadge, not API: it is a QML singleton only because
+ * the module registers its C++ types that way (there is no internal URI), and
+ * it may change or go without notice.
  */
 #ifndef TELEMETRY_UX_DRAGIMAGES_HPP
 #define TELEMETRY_UX_DRAGIMAGES_HPP

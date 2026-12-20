@@ -6,6 +6,8 @@ It has no Telemetry SDK, transport, client, FIFO, Descriptor parser or snapshot
 ownership. The host owns a non-null QObject provider and its models for the
 entire view lifetime. The existing InspectorController is one dynamic provider. The optional
 
+Internal helpers are not API even where they appear among the module's types: `DragImages` (the drag badge's private image folder) is one; the module has no internal URI, so it is registered like the rest and may change without notice.
+
 ```qml
 import Telemetry.UX
 
