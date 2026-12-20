@@ -655,7 +655,7 @@ QVariantMap TraceView::statistics(const QString& path) const
 			++count;
 			const auto next = std::next(it);
 			const qint64 until = next != readings->end() && next->ns <= to ? next->ns : to;
-			const auto key = qint64(it->value);
+			const auto key = WatchTraces::stateCode(it->value);
 			if (!held.contains(key))
 				order << key;
 			held[key] += std::max<qint64>(0, until - it->ns);
@@ -975,10 +975,13 @@ namespace {
 // The rows of the readings between left and right: every reading time of any
 // path, and each path's reading at that time, if it has one.
 struct ValueRows {
+	// The rows in range, before any cap; times holds at most maxRows of them.
+	std::size_t total = 0;
 	std::vector<qint64> times;
 	std::vector<std::vector<std::optional<double>>> cells; // [path][row]
 };
-ValueRows rowsBetween(const WatchTraces& traces, const QStringList& paths, qint64 left, qint64 right)
+ValueRows rowsBetween(const WatchTraces& traces, const QStringList& paths, qint64 left, qint64 right,
+                      std::size_t maxRows = std::numeric_limits<std::size_t>::max())
 {
 	ValueRows out;
 	for (const auto& path : paths) {
@@ -992,6 +995,9 @@ ValueRows rowsBetween(const WatchTraces& traces, const QStringList& paths, qint6
 	}
 	std::sort(out.times.begin(), out.times.end());
 	out.times.erase(std::unique(out.times.begin(), out.times.end()), out.times.end());
+	out.total = out.times.size();
+	if (out.times.size() > maxRows)
+		out.times.resize(maxRows);
 	for (const auto& path : paths) {
 		std::vector<std::optional<double>> column(out.times.size());
 		if (const auto* readings = traces.readings(path)) {
@@ -1057,7 +1063,9 @@ QString TraceView::valuesText(bool csv) const
 		return {};
 	const auto paths = traces_->plotted();
 	const auto [left, right] = measuredNs();
-	const auto rows = rowsBetween(*traces_, paths, left, right);
+	// The clipboard gets a bounded text; a file is written whole.
+	const auto rows = rowsBetween(*traces_, paths, left, right,
+	                              csv ? std::numeric_limits<std::size_t>::max() : std::size_t(copyRowLimit));
 	const auto anchor = traces_->anchor();
 	const QLocale locale = csv ? QLocale::c() : QLocale();
 	const QChar separator = csv ? QLatin1Char(',') : QLatin1Char('\t');
@@ -1093,6 +1101,10 @@ QString TraceView::valuesText(bool csv) const
 		}
 		lines << fields.join(separator);
 	}
+	if (rows.total > rows.times.size())
+		lines << tr("Only the first %L1 of %L2 rows were copied; Save values writes them all.")
+		             .arg(rows.times.size())
+		             .arg(rows.total);
 	return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
 

@@ -20,7 +20,7 @@ bool describeTrace(WatchTraces& traces, const PathValue& value)
 	// An enum's names by code, as a reading's number is.
 	QHash<qint64, QString> names;
 	for (auto name = value.names.cbegin(); name != value.names.cend(); ++name)
-		names.insert(qint64(value_limits::numberOf(name.key(), value.scalar)), name.value());
+		names.insert(WatchTraces::stateCode(value_limits::numberOf(name.key(), value.scalar)), name.value());
 	traces.setStates(path, std::move(names));
 	return true;
 }

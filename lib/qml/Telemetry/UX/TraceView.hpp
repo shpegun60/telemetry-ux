@@ -385,8 +385,16 @@ public:
 	// path; a missing or failed read is an empty cell, a state is its word,
 	// a number is the reading (never k x value + b). For the clipboard (tabs,
 	// this PC's decimal sign) or a CSV file ("." and ","). readingsInRange
-	// counts its rows.
+	// counts its rows. The clipboard's text (csv false) stops at copyRowLimit
+	// rows and its last line says how many of how many were copied: a recorded
+	// run has no cap per path, and every row is a few hundred characters (a
+	// row of 16 values is about 0.7 MB per thousand as text), so this keeps the
+	// text, the rows it is built from and the clipboard's copy within tens of
+	// MB. The file's text (csv true) is whole.
 	Q_INVOKABLE QString valuesText(bool csv) const;
+	static constexpr int copyRowLimit = 50000;
+	Q_PROPERTY(int copyRowLimit READ copyRowLimitValue CONSTANT)
+	int copyRowLimitValue() const noexcept { return copyRowLimit; }
 	Q_INVOKABLE int readingsInRange() const;
 	// Writes valuesText(true) to the file at url; empty, or why not.
 	Q_INVOKABLE QString saveValues(const QUrl& url) const;

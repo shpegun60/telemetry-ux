@@ -416,6 +416,20 @@ FocusScope {
             }
             Item { Layout.fillWidth: true }
         }
+        // A copy opened from disk has no Live: say why, where the bar would be.
+        Label {
+            objectName: "valuesLiveRefusal"
+            visible: view.decoded.valid && !view.live && !!view.content && (view.content.liveRefusal || "").length > 0
+            Layout.fillWidth: true
+            Layout.leftMargin: Type.padding
+            Layout.rightMargin: Type.padding
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            font.pointSize: Type.caption
+            color: Theme.textSecondary
+            text: view.content ? view.content.liveRefusal : ""
+        }
         // What Live is doing, on a line of its own: a failed read leaves the
         // old values shown, and this says so.
         RowLayout {

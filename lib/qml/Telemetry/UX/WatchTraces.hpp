@@ -13,6 +13,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <deque>
 #include <limits>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -94,6 +95,16 @@ public:
 	void setPaths(quint64 membership, QHash<quint64, QString> paths, QHash<QString, bool> categorical = {}, qint64 at = 0);
 	// An enum value's state names by code, for its lane and its chip (LP-1d).
 	void setStates(const QString& path, QHash<qint64, QString> names);
+	// The code a reading's number stands for, as setStates keys it: the
+	// number cut to what a qint64 holds, so that a 64-bit code never makes
+	// an out-of-range conversion.
+	[[nodiscard]] static qint64 stateCode(double number) noexcept
+	{
+		constexpr double limit = 9223372036854775808.0; // 2^63
+		if (!(number > -limit))
+			return std::numeric_limits<qint64>::min();
+		return number >= limit ? std::numeric_limits<qint64>::max() : static_cast<qint64>(number);
+	}
 	// A value's unit as its device declares it (VL-1), for its chip, its
 	// difference and its Measure row; empty where it declares none.
 	void setUnit(const QString& path, const QString& unit);
