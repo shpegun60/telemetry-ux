@@ -460,6 +460,7 @@ public:
 	bool execute() override { return provider_->executeBatch(); }
 	bool canExecuteFrom(int row) const override { return provider_->canExecuteBatchFrom(row); }
 	bool executeFrom(int row) override { return provider_->executeBatchFrom(row); }
+	QString repeatWords(int row) const override { return provider_->batchRepeatWords(row); }
 	bool remove(int row) override { return provider_->removeBatch(row); }
 	bool move(int row, int delta) override { return provider_->moveBatch(row, delta); }
 	bool moveTo(int row, int to) override { return provider_->moveBatchTo(row, to); }

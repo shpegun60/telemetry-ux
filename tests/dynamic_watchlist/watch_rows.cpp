@@ -764,6 +764,69 @@ void randomSequences()
 	}
 }
 
+// Two source rows of one path (a bound and an unbound row of one Field) are two
+// rows shown, however the source grows: the identities the diff uses are
+// unique, so no row is shown twice for one of them.
+void duplicatePaths()
+{
+	for (const bool tree : {false, true}) {
+		auto source = sourceModel();
+		add(*source, 0, QStringLiteral("device/A"), key(1, 0));
+		add(*source, 1, QStringLiteral("device/A"), key(1, 1));
+		Rows rows;
+		QAbstractItemModelTester tester(&rows, QAbstractItemModelTester::FailureReportingMode::Fatal);
+		rows.setTree(tree);
+		rows.setSource(source.get());
+		Mirror mirror(rows);
+		const int leaves = tree ? 1 : 0;
+		CHECK(rows.count() == 2 + leaves);
+		add(*source, 2, QStringLiteral("device/B"), key(2, 0));
+		CHECK(rows.count() == 3 + leaves);
+		add(*source, 3, QStringLiteral("device/C"), key(3, 0));
+		CHECK(rows.count() == 4 + leaves);
+		add(*source, 1, QStringLiteral("device/A"), key(1, 2));
+		CHECK(rows.count() == 5 + leaves);
+		for (int round = 0; round < 3; ++round) {
+			source->item(0)->setData(QString::number(round), Text);
+			CHECK(rows.count() == 5 + leaves);
+		}
+		int a = 0;
+		for (int row = 0; row < rows.count(); ++row)
+			a += name(rows, row) == QStringLiteral("device/A") ? 1 : 0;
+		CHECK(a == 3);
+		source->removeRows(1, 1);
+		CHECK(rows.count() == 4 + leaves);
+		CHECK(mirror.lines == toldAll(rows));
+	}
+}
+
+// A view that asks inside the reset's own signal is answered from the shape the
+// reset brings, not the one before it (a list becoming a tree).
+void parentsDuringReset()
+{
+	auto source = sourceModel();
+	add(*source, 0, QStringLiteral("z/b"), key(1, 0));
+	add(*source, 1, QStringLiteral("z/a"), key(2, 0));
+	add(*source, 2, QStringLiteral("y/c"), key(3, 0));
+	Rows rows;
+	rows.setSource(source.get());
+	Rows expected;
+	expected.setTree(true);
+	expected.setSource(source.get());
+	QVector<int> parents;
+	for (int row = 0; row < expected.count(); ++row)
+		parents << expected.parentRow(row);
+	CHECK(parents == (QVector<int>{-1, 0, 0, -1, 3}));
+	QVector<int> seen;
+	QObject::connect(&rows, &QAbstractItemModel::modelReset, &rows, [&] {
+		seen.clear();
+		for (int row = 0; row < rows.count(); ++row)
+			seen << rows.parentRow(row);
+	});
+	rows.setTree(true);
+	CHECK(rows.count() == 5 && seen == parents);
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -774,6 +837,8 @@ int main(int argc, char** argv)
 	treeView();
 	parentLabels();
 	unkeyedNames();
+	parentsDuringReset();
+	duplicatePaths();
 	selection();
 	heldChanges();
 	randomSequences();

@@ -317,6 +317,13 @@ public:
 		return true;
 	}
 	bool execute() override { return true; }
+	int resume = 0;
+	QString repeat;
+	QList<int> executedFrom;
+	int resumeFrom() const override { return resume; }
+	bool canExecuteFrom(int) const override { return true; }
+	bool executeFrom(int row) override { executedFrom << row; return true; }
+	QString repeatWords(int) const override { return repeat; }
 	bool clear() override { return true; }
 	bool remove(int) override { return true; }
 	bool move(int, int) override { return true; }
@@ -1287,6 +1294,75 @@ int main(int argc, char** argv)
 			stateOf(QStringLiteral("Executed 14:02:11 · 3 of 3 done"), false, false, 3);
 			stateOf(QStringLiteral("Executed 14:02:11 · 2 of 3 done · item 3 refused its arguments"), false, true, 3);
 			stateOf(QStringLiteral("Not executed yet"), false, false, 3);
+			// The resume link: with nothing to repeat it goes at once; with items
+			// that may have run it asks first, naming them, and sends nothing on
+			// Cancel.
+			{
+				batch.status = QStringLiteral("Stopped at transfer 1 of 2: the reply was lost");
+				batch.attention = true;
+				batch.resume = 2;
+				batch.repeat.clear();
+				batch.executedFrom.clear();
+				batch.changed();
+				settle(2);
+				auto* link = need(batchPanel, "batchResume");
+				CHECK(link->isVisible());
+				click(window, link);
+				CHECK(batch.executedFrom == QList<int>{1});
+				batch.executedFrom.clear();
+				batch.repeat = QStringLiteral("Items 2-3 may already have run on the device. Send them again?");
+				batch.changed();
+				settle(2);
+				click(window, link);
+				auto* dialog = batchPanel->findChild<QObject*>(QStringLiteral("batchRepeatDialog"));
+				CHECK(batch.executedFrom.isEmpty());
+				CHECK(dialog && dialog->property("visible").toBool());
+				if (dialog) {
+					auto* words = window->findChild<QObject*>(QStringLiteral("batchRepeatWords"));
+					if (!words)
+						words = dialog->findChild<QObject*>(QStringLiteral("batchRepeatWords"));
+					CHECK(words && words->property("text").toString() == batch.repeat);
+					shot(window, output, QStringLiteral("batch-repeat-dialog") + (exact ? QString{} : QStringLiteral("-125")));
+					QMetaObject::invokeMethod(dialog, "reject");
+					settle(4);
+					CHECK(batch.executedFrom.isEmpty() && !dialog->property("visible").toBool());
+					click(window, link);
+					QMetaObject::invokeMethod(dialog, "accept");
+					settle(4);
+					CHECK(batch.executedFrom == QList<int>{1});
+				}
+				// "Execute from here" on an earlier row asks the same, and sends
+				// nothing until it is answered.
+				batch.executedFrom.clear();
+				batch.repeat = QStringLiteral("Items 1-3 may already have run on the device. Send them again?");
+				batch.changed();
+				settle(2);
+				auto* menu = batchPanel->findChild<QObject*>(QStringLiteral("batchRowMenu"));
+				auto* here = batchPanel->findChild<QObject*>(QStringLiteral("batchMenuExecuteFrom"));
+				CHECK(menu && here);
+				if (menu && here && dialog) {
+					menu->setProperty("row", 0);
+					QMetaObject::invokeMethod(here, "triggered");
+					settle(4);
+					CHECK(batch.executedFrom.isEmpty() && dialog->property("visible").toBool());
+					shot(window, output, QStringLiteral("batch-repeat-from-here") + (exact ? QString{} : QStringLiteral("-125")));
+					QMetaObject::invokeMethod(dialog, "reject");
+					settle(4);
+					CHECK(batch.executedFrom.isEmpty());
+					batch.repeat.clear();
+					batch.changed();
+					settle(2);
+					QMetaObject::invokeMethod(here, "triggered");
+					settle(4);
+					CHECK(batch.executedFrom == QList<int>{0});
+				}
+				batch.resume = 0;
+				batch.repeat.clear();
+				batch.attention = false;
+				batch.status = QStringLiteral("Not executed yet");
+				batch.changed();
+				settle(2);
+			}
 			list->setProperty("currentIndex", 2);
 			settle();
 			shot(window, output, QStringLiteral("batch-760") + (exact ? QString{} : QStringLiteral("-125")));

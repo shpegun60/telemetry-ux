@@ -339,6 +339,9 @@ public:
 	// polling and reads everything again right after this cycle; otherwise its
 	// values are marked stale.
 	void dataChanged();
+	// The same after a write of these Fields: only the rows that show them are
+	// marked stale (all when everything is set).
+	void dataChanged(const std::vector<std::uint32_t>& fields, bool everything);
 
 private:
 	struct Impl;

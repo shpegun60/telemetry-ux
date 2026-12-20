@@ -94,6 +94,14 @@ public:
 		Q_UNUSED(row)
 		return false;
 	}
+	// What executing from row sends again that may already have run, in words that end in
+	// the question to ask first ("Items 33-64 may already have run on the device. Send
+	// them again?"); empty when nothing would be: the panel then sends at once.
+	Q_INVOKABLE virtual QString repeatWords(int row) const
+	{
+		Q_UNUSED(row)
+		return {};
+	}
 	Q_INVOKABLE virtual bool remove(int row)
 	{
 		Q_UNUSED(row)

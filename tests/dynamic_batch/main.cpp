@@ -931,6 +931,11 @@ void transfersInOrder()
 	      !role(batch, 64, M::FailedRole).toBool() && !role(batch, 64, M::HasValueRole).toBool());
 	// The refused item is the current one; the run goes on from it.
 	CHECK(batch.selection() == 39 && batch.resumeFrom() == 39);
+	// The items after the refused one in its transfer ran and were checked
+	// done: the resume range holds them, and says so before anything is sent.
+	CHECK(batch.repeatWords(39) ==
+	      QStringLiteral("Items 41-64 already ran; executing from item 40 runs them again."));
+	CHECK(batch.repeatWords(64).isEmpty());
 	// Execute from item 40: items 40-70 in transfers made afresh, the ones
 	// before it kept as they ran.
 	CHECK(batch.canExecute(39) && batch.execute(39) && peer.calls == 6 && peer.submitted.size() == 31);
@@ -972,6 +977,7 @@ void transfersInOrder()
 	batch.poll();
 	f::events();
 	peer.refusal = cl::Status::Ok;
+	CHECK(batch.repeatWords(32).isEmpty());
 	CHECK(!batch.pending() && peer.finishes == 5 && batch.resumeFrom() == 32 &&
 	      batch.status().startsWith(QStringLiteral("Stopped before transfer 2 of 3: ")) &&
 	      batch.status().endsWith(QStringLiteral(" · items 33-70 not sent")) &&
@@ -987,6 +993,23 @@ void transfersInOrder()
 	batch.poll();
 	CHECK(batch.status().startsWith(QStringLiteral("Executed ")) && batch.status().endsWith(QStringLiteral(" · 3 of 3 done")) &&
 	      !batch.status().contains(QStringLiteral("transfer")));
+	// A transfer whose reply is lost: its items may have run, and "Execute
+	// from item 33" would send them again - so it says so first.
+	CHECK(batch.clear() && batch.add(std::vector<ux::BatchRow>(70, row)) && batch.execute());
+	peer.finish();
+	batch.poll();
+	f::events();
+	peer.finish(cl::Status::Timeout);
+	batch.poll();
+	f::events();
+	CHECK(!batch.pending() && batch.resumeFrom() == 32);
+	CHECK(batch.repeatWords(32) ==
+	      QStringLiteral("Items 33-64 may already have run on the device. Send them again?"));
+	// Both kinds in one range say both.
+	CHECK(batch.repeatWords(0) ==
+	      QStringLiteral("Items 1-32 already ran; executing from item 1 runs them again. "
+	                     "Items 33-64 may already have run on the device. Send them again?"));
+	CHECK(batch.repeatWords(64).isEmpty() && batch.repeatWords(-1).isEmpty());
 }
 
 int main(int argc, char** argv)

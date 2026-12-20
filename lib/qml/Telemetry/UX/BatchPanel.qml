@@ -428,7 +428,7 @@ ThemedPane {
                 ToolTip.delay: 700
                 ToolTip.text: qsTr("Sends items %L1 to %L2 again, in transfers made afresh. This cannot be undone.")
                               .arg(panel.resumeFrom).arg(panel.batchCount)
-                onClicked: panel.executeFrom(panel.resumeFrom - 1)
+                onClicked: panel.executeFromAfterAsking(panel.resumeFrom - 1)
             }
         }
         // The list beside the item's pane from 720 px; narrower, the list
@@ -1417,6 +1417,17 @@ ThemedPane {
         tell("", 0, false)
         return batch.executeFrom(row)
     }
+    // The resume link and the row menu's "Execute from here": when the range holds items that may have run (a reply
+    // lost) or that the device checked done, it asks first, naming them.
+    function executeFromAfterAsking(row) {
+        if (!canExecuteFrom(row, providerRevision))
+            return false
+        const words = batch && typeof batch.repeatWords === "function" ? batch.repeatWords(row) : ""
+        if (words.length === 0)
+            return executeFrom(row)
+        repeatDialog.ask(row, words)
+        return false
+    }
     // Paths dropped on the list, added as the "+" row adds them; said on its
     // notice line.
     // Rows picked in the Device tree (section 16): one item per Field under
@@ -1594,7 +1605,7 @@ ThemedPane {
             objectName: "batchMenuExecuteFrom"
             text: qsTr("Execute from here")
             enabled: rowMenu.idle && panel.canExecuteFrom(rowMenu.row, panel.providerRevision)
-            onTriggered: panel.executeFrom(rowMenu.row)
+            onTriggered: panel.executeFromAfterAsking(rowMenu.row)
         }
         RowMenuSeparator {}
         // Read | Write, as the switch in the item's pane: each offered when
@@ -1661,4 +1672,32 @@ ThemedPane {
     }
     // The stop last brought into view (its "Execute from" item).
     property int resumeShown: 0
+    // "Items 33-64 may already have run on the device. Send them again?"
+    Dialog {
+        id: repeatDialog
+        objectName: "batchRepeatDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.max(280, Math.min(480, (parent ? parent.width : 480) - 32))
+        modal: true
+        title: qsTr("Send items again?")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        property int row: -1
+        property string words: ""
+        function ask(at, said) {
+            row = at
+            words = said
+            open()
+        }
+        Label {
+            objectName: "batchRepeatWords"
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: repeatDialog.words
+        }
+        Component.onCompleted: standardButton(Dialog.Ok).text = qsTr("Send again")
+        // Cancel is the default: sending again is never the easy press.
+        onOpened: standardButton(Dialog.Cancel).forceActiveFocus()
+        onAccepted: panel.executeFrom(repeatDialog.row)
+    }
 }
