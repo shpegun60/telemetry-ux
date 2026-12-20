@@ -18,6 +18,7 @@ ROOT = HERE.parents[1]
 PAGE = ROOT / 'doc/YourDeviceIn15Minutes.md'
 KIT = '/path/to/Qt/6.12.0/kit'
 REPOSITORY = 'https://github.com/shpegun60/'
+PIN = ROOT / '.github/release-pair.json'
 
 
 def main():
@@ -32,6 +33,11 @@ def main():
         parser.error('--work must be a new directory outside the checkout')
     work.mkdir(parents=True)
     page = PAGE.read_text(encoding='utf8')
+    # The page puts the SDK at the revision this UX pins: a pin moved without the page fails here.
+    pinned = json.loads(PIN.read_text(encoding='utf8'))['sdkRevision']
+    named = re.findall(r'^git -C telemetry-sdk checkout (\w+)$', page, re.M)
+    if named != [pinned]:
+        raise RuntimeError(f'The page checks out {named}, .github/release-pair.json pins {pinned}')
     environment = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', QT_FORCE_STDERR_LOGGING='1')
     environment['PATH'] = str(args.qt.resolve() / 'bin') + os.pathsep + environment.get('PATH', '')
     if os.name == 'nt':
@@ -83,6 +89,11 @@ def main():
         cwd, programs = work, []
         for block in re.findall(r'^```sh\n(.*?)^```$', page, re.M | re.S):
             for line in block.splitlines():
+                if line.startswith('git -C telemetry-sdk checkout ') and subprocess.run(
+                        ['git', '-C', str(args.sdk.resolve()), 'cat-file', '-e', line.split()[-1] + '^{commit}']).returncode:
+                    # A shallow or override checkout of the SDK does not hold the pin: the page's clone does.
+                    print('SDK checkout lacks the pinned revision; the checkout line is skipped', flush=True)
+                    continue
                 if line.startswith('./'):
                     programs.append(line[2:])
                 elif line.startswith('cd '):

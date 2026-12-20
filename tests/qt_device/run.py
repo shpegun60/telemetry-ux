@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The starter over installed packages: its device runs as a program, its window
 is worked over TCP, and the page that explains it quotes its files. MIT."""
+import json
 from pathlib import Path
 import re
 import sys
@@ -19,6 +20,10 @@ def quoted():
     blocks = re.findall(r'^\[`([^`]+)`\]\(\.\./examples/qt_device/([^)]+)\):?\n\n```\w+\n(.*?)^```$', page, re.M | re.S)
     if {name for name, _, _ in blocks} != {'Device.hpp', 'device.cpp', 'Main.qml'}:
         raise RuntimeError('The page no longer quotes the files it explains: ' + str([name for name, _, _ in blocks]))
+    pinned = json.loads((ROOT / '.github/release-pair.json').read_text(encoding='utf8'))['sdkRevision']
+    named = re.findall(r'^git -C telemetry-sdk checkout (\w+)$', page, re.M)
+    if named != [pinned]:
+        raise RuntimeError(f'The page checks out {named}, .github/release-pair.json pins {pinned}')
     for name, target, text in blocks:
         if name != target or text.strip('\n') not in (EXAMPLE / name).read_text(encoding='utf8'):
             raise RuntimeError(f'The page says of {name} what is not in it:\n{text}')
