@@ -176,6 +176,10 @@ public:
 	Q_INVOKABLE int count(const QString& path) const;
 	// Every ring emptied; what is plotted stays.
 	Q_INVOKABLE void clear();
+	// The readings of these values only (the Plot's "Clear readings": the
+	// curves it shows); they stay plotted and their lines start again from
+	// the next reading. The pauses go once no reading is left anywhere.
+	Q_INVOKABLE void clearReadings(const QStringList& paths);
 
 	// A recording shown with the same view (TR-2): the host gives a path's
 	// readings - one run's, in time order, NaN for a gap - in place of the

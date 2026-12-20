@@ -289,7 +289,7 @@ void window()
 	CHECK(provider.selectEndpoint(endpoint(provider.endpoints(), QStringLiteral("device/Config"))));
 	CHECK(provider.refresh() && await([&] { return !provider.busy() && provider.values()->rowCount() > 0; }));
 	CHECK(provider.selection() == QStringLiteral("device/Config"));
-	for (const auto* panel : {"tree", "details", "watchlist", "trend"}) {
+	for (const auto* panel : {"tree", "details", "watchlist", "plot"}) {
 		auto* item = named(window->contentItem(), QLatin1String(panel));
 		if (!item || !item->isVisible() || item->width() < 100 || item->height() < 100)
 			std::fprintf(stderr, "panel %s: %g x %g\n", panel, item ? item->width() : -1, item ? item->height() : -1);
@@ -300,7 +300,9 @@ void window()
 	CHECK(await([&] { return watched(provider, QStringLiteral("measure/Voltage")) == QStringLiteral("230.5"); }));
 	voltage = 231.25F;
 	CHECK(await([&] { return watched(provider, QStringLiteral("measure/Voltage")) == QStringLiteral("231.25"); }));
-	CHECK(session->trendHistory()->source() == provider.watchlist());
+	// The live Plot draws the provider's traces: the watched value gets a curve.
+	CHECK(provider.watchTraces() && QMetaObject::invokeMethod(provider.watchTraces(), "plot", Q_ARG(QString, QStringLiteral("measure/Voltage"))) &&
+	      provider.watchTraces()->property("plotted").toStringList() == QStringList{QStringLiteral("measure/Voltage")});
 	CHECK(session->allowChanges() && !provider.allowMutations());
 	provider.setAllowMutations(true);
 	CHECK(provider.allowMutations());

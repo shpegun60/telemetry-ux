@@ -3802,3 +3802,31 @@ desktop's.
   `ThemedPane`.
 - `EndpointTreePanel` stands on `Theme.surfaceWindow`: it sets `ThemedPane.baseFill` for that.
   A role a panel instance sets still wins, as before.
+
+## The live Plot does what the old Trend did; the Trend goes (AC-1h, December 2026)
+
+`TrendPanel` and `TrendHistory` drew one watched Field, 512 points, in a canvas. The live
+`TracePlot` draws every watched value with the same abilities and more (the equivalence,
+ability by ability, is in the pull request), and the one thing the Trend had that the Plot had
+no control for, its Clear, is now the Plot's graph menu item **Clear readings**. The history
+plots of a recording (`TelemetryHistory`, `TelemetryHistoryPlot`) are unchanged.
+
+| Removed | Use instead |
+| --- | --- |
+| `TrendPanel`, `TrendHistory` | `TracePlot { traces: dev.provider.watchTraces; provider: dev.provider }` (or `TelemetryPlot` for curves declared in QML). Pick a value from the Watchlist row's menu (Plot), Ctrl+P, a drop or "+ Value"; booleans and enums are drawn in lanes, gaps are not connected. |
+| `TrendHistory.clear()`, the panel's Clear | The graph menu's **Clear readings** (`WatchTraces.clearReadings(paths)`): empties the readings of the curves shown, which stay plotted. |
+| `TelemetrySession.trendHistory` | Nothing: the Plot reads `dev.provider.watchTraces`. |
+| `WatchlistModel` roles `sampleRevision`, `sampleEpoch`, `sampleText`, `statusCode` | Nothing: only the Trend read them. `status` is the row's status; `sampleValue` and `sampleExact` stay. |
+| `WatchStatus`, `watchStatusCode()` of `Telemetry/UX/WatchSample.hpp` | Nothing: nothing but the `statusCode` role used them. |
+
+A host that still names `TrendPanel` fails when its QML loads (an unknown type); one that sets
+`history:` or reads `trendHistory` fails when that line runs. The Trend drew this computer's
+time as milliseconds since it started and kept 512 points; the Plot draws the time of day and
+keeps ten minutes. For the one Field the Trend showed:
+
+```qml
+TelemetrySession { id: dev; host: "127.0.0.1"; port: 5577; autoConnect: true }
+WatchlistPanel { provider: dev.provider }
+// was: TrendPanel { provider: dev.provider; history: dev.trendHistory }
+TracePlot { traces: dev.provider.watchTraces; provider: dev.provider }
+```

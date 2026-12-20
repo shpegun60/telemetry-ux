@@ -36,7 +36,7 @@ build leaves the application disabled and does not discover the SDK.
 
 The [typed-value and tree-table guide](doc/CategoricalSignals.md) describes the
 shared Device-tree/Details columns, bool/enum editors, exact float input and
-bounded categorical trends.
+categorical (boolean and enum) curves on the live Plot.
 
 New here? [Your device in 15 minutes](doc/YourDeviceIn15Minutes.md): a device on your
 computer and a window for it, the smallest pair of programs worth starting from.

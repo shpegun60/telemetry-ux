@@ -13,15 +13,15 @@ What it demonstrates:
   tree, endpoint and Watchlist, and a separate **Compare endpoint** pair — each
   with its own selection, sharing the same session.
 - **Docks you can rearrange.** Device tree, Selected endpoint, Watchlist, Batch,
-  Trend, Compare endpoint, Connection and an example placeholder for your own QML.
+  Plot, Compare endpoint, Connection and an example placeholder for your own QML.
   They can be tabbed, floated, closed and reopened from **Panels**; **Panels →
   Reset layout** returns to the default.
 - **A remembered layout.** The layout is saved on a normal close and restored at
   the next start. Connection is hidden in a new or reset layout, and restored open
   if you left it open. Closing the Connection dock does not disconnect. A damaged
   or missing layout file falls back to the default.
-- **Trend** of one watched Field, from readings the Watchlist already has; it
-  never starts or stops polling.
+- **Plot** of the values the Watchlist reads, as lines over time with a cursor,
+  zoom and Measure; it never starts or stops polling.
 
 The example is read-only: it never connects by itself, and writes, Commands and
 Services stay disabled.
@@ -109,7 +109,7 @@ python tests/check_layout.py --exe <example-build>/telemetry-qt-docking.exe --pl
 | Check | What must happen |
 | --- | --- |
 | `--smoke-test` | Open Connection, float and dock a panel, reset to the default |
-| `--prepare-layout` | Open Connection and Compare, float Device tree and Trend, save |
+| `--prepare-layout` | Open Connection and Compare, float Device tree and Plot, save |
 | `--expect-layout restored` after that | Every one of those states comes back |
 | control: no saved file, expect restored | Must **fail** — restoring nothing cannot pass |
 | control: the prepared file, expect default | Must **fail** — the prepared layout differs from the default |

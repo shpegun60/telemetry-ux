@@ -2995,6 +2995,52 @@ int main(int argc, char** argv)
 			settle(150);
 		}
 
+		// "Clear readings" (the old Trend's Clear): the curves shown lose their
+		// readings, stay plotted, and the next reading draws again.
+		{
+			const QStringList wanted{QStringLiteral("device.Voltage"), QStringLiteral("device.Ready")};
+			traces.setPaths(9, {{1, wanted[0]}, {2, wanted[1]}}, {{wanted[1], true}});
+			for (const auto& path : wanted)
+				if (!traces.isPlotted(path))
+					CHECK(traces.plot(path).isEmpty());
+			settle(200);
+			const auto order = traces.plotted();
+			const auto readingsLeft = [&] {
+				int left = 0;
+				for (const auto& path : order)
+					left += traces.count(path);
+				return left;
+			};
+			const auto openMenu = [&] {
+				const auto graph = view->property("plotArea").toRectF(), numbers = view->property("valuesArea").toRectF();
+				const auto at = view->mapToScene(QPointF(graph.left() + graph.width() * 0.4, numbers.center().y())).toPoint();
+				QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, at);
+				settle(300);
+			};
+			const auto closeMenu = [&] {
+				if (auto* menu = window->findChild<QObject*>(QStringLiteral("plotGraphMenu")))
+					QMetaObject::invokeMethod(menu, "close");
+				settle(200);
+			};
+			CHECK(order.size() >= 2 && readingsLeft() > 0);
+			openMenu();
+			auto* clearItem = shown(content, "plotMenuClearReadings");
+			CHECK(clearItem->property("enabled").toBool());
+			QMetaObject::invokeMethod(clearItem, "triggered");
+			closeMenu();
+			CHECK(readingsLeft() == 0 && traces.plotted() == order && !named(content, "plotEmpty"));
+			CHECK(view->property("drawnPoints").toInt() == 0);
+			// Nothing left to clear: the item is there and disabled.
+			{
+				auto* again = window->findChild<QObject*>(QStringLiteral("plotMenuClearReadings"));
+				CHECK(again && !again->property("enabled").toBool());
+			}
+			traces.append(frame(ux::WatchTraces::nowNs(), {{1, 0, bits(S::F32, 4, floatBits(7.0f))}, {2, 0, bits(S::Boolean, 1, 1)}}));
+			settle(300);
+			CHECK(readingsLeft() == 2 && view->property("drawnPoints").toInt() > 0 && traces.plotted() == order);
+			shot(window, argc, argv, QStringLiteral("trace-plot-cleared-760"));
+		}
+
 		// TR-2. A recording shown with the same view: two hours of one run,
 		// set by the host - past the live ten minutes and 65,536 readings -
 		// with a time of day from its anchor, drawn per pixel, its chip never

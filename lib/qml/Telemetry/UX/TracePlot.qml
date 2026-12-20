@@ -2430,6 +2430,15 @@ FocusScope {
         }
         MenuSeparator {}
         MenuItem {
+            objectName: "plotMenuClearReadings"
+            text: qsTr("Clear readings")
+            // Of the curves shown only; they stay plotted and start again from
+            // the next reading. Not on a recorded run, which is not the Plot's.
+            enabled: !plot.recording && !!plot.traces && plot.traces.revision >= 0
+                     && plot.plotted.some(path => plot.traces.count(path) > 0)
+            onTriggered: plot.traces.clearReadings(plot.plotted.slice())
+        }
+        MenuItem {
             objectName: "plotMenuRemoveAll"
             text: qsTr("Remove all curves")
             enabled: plot.plotted.length > 0
