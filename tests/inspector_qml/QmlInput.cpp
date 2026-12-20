@@ -264,7 +264,7 @@ void connectionSettings(QQuickWindow& window, ui::InspectorController& controlle
 	CHECK(control(window, QStringLiteral("tcpHost")));
 	CHECK(control(window, QStringLiteral("descriptorPath")));
 	// Unrelated state notifications must preserve the user's expanded choice.
-	controller.setReadManyDiscovery(!controller.readManyDiscovery());
+	controller.setRequireReadMany(!controller.requireReadMany());
 	CHECK(visual(window.contentItem(), QStringLiteral("tcpHost")));
 	toggle->forceActiveFocus(Qt::TabFocusReason);
 	CHECK(toggle->hasActiveFocus());

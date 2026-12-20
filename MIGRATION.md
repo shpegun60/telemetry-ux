@@ -3916,6 +3916,25 @@ WatchlistPanel { provider: dev.provider }
 TracePlot { traces: dev.provider.watchTraces; provider: dev.provider }
 ```
 
+## One way to open a transport (UX side of SDK-5, December 2026)
+
+The SDK opens every transport the same way: `setTarget(...)`, then `open(Opening)`, where an
+`Opening` is `Opening::descriptorOnly()` or `Opening::encoded(session)` and cannot be made from
+an integer. The `connectTo` family and `setReadManyDiscovery` are gone from the SDK. Needs the
+SDK of the paired pull request (`One way to open a transport`).
+
+| Removed | Use instead |
+| --- | --- |
+| `TcpTransport::connectTo(host, port)` (`tests/inspector_tcp`) | `setTarget(host, port)`, `open(Opening::descriptorOnly())` |
+| `SerialTransport::connectToWithEncoded(name, baud, session)` (`InspectorController::connectSerial`) | `setTarget(name, baud)`, `open(Opening::encoded(session))` |
+| `SerialTransport::setReadManyDiscovery(bool)`, `InspectorController::readManyDiscovery` and `setReadManyDiscovery` | The transport admits a device with or without `read-many.bin`. `InspectorController::requireReadMany` (and `setRequireReadMany`) is the Inspector's own policy: after the Descriptor is read, a device that lists no ReadMany closes the connection with the status "ReadMany is required, but this device lists no /telemetry/read-many.bin." The checkbox is `requireReadManyCheck`: "Require ReadMany on the next UART connection". |
+
+A device on the serial link whose files are listed but whose descriptor cannot be used (no
+`descriptor.bin`, refused, wrong size) used to wait for ever in the Inspector once the SDK's serial
+transport kept such a device open for its files. The Inspector shows telemetry only, so it now ends
+that connection on `filesOnlyReached()` and says why in the status, in the words the TCP side uses.
+A host that opens an SDK transport itself changes the same way as above.
+
 ## The Device tree takes typed contracts, its model's contract written down (UX-4b, December 2026)
 
 The second of the typed panel contracts (the first, UX-4a, is above): the Device tree's source,
