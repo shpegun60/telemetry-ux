@@ -18,7 +18,7 @@
 // it is being read, openExternallyRequested and showInFolderRequested with
 // the local file, closeRequested. The file's actions are in its `⋯` menu (and
 // the host's tab menu), not in a row of buttons. Save a copy as… writes what
-// the tab shows itself (saveCopy()); saveAsRequested is no longer sent.
+// the tab shows itself (saveCopy()).
 //
 // The viewer is an UndoScope for its file's history (UR-1): Ctrl+Z anywhere
 // in it takes back the bytes' last step through the window's UndoRouter, and
@@ -97,8 +97,6 @@ Pane {
     signal cancelRequested()
     signal openExternallyRequested(string localFile)
     signal showInFolderRequested(string localFile)
-    // Kept for hosts that handled it; the menu now writes the copy itself.
-    signal saveAsRequested(string localFile)
     signal closeRequested()
 
     // The device's path, or the local file's for one from disk.
@@ -176,7 +174,6 @@ Pane {
         if (viewer.ready)
             hexPane.saveCopy()
     }
-    function saveEditedCopy() { saveCopy() }
     // "12:04", with the date when not today.
     function timeText(when) {
         if (!when || !(when instanceof Date) || isNaN(when.getTime()))

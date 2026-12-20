@@ -89,6 +89,23 @@ QModelIndex endpoint(QAbstractItemModel* model, const QString& name, const QMode
 	return {};
 }
 
+// What a Device tree row's drag carries: an endpoint's path, or every endpoint's
+// under a group, in the tree's order - built from the model's own pathOf and
+// isGroup, as the panel does.
+QStringList pathsUnder(QAbstractItemModel* model, const QModelIndex& at)
+{
+	QString path;
+	bool group = false;
+	CHECK(QMetaObject::invokeMethod(model, "pathOf", Q_RETURN_ARG(QString, path), Q_ARG(QModelIndex, at)));
+	CHECK(QMetaObject::invokeMethod(model, "isGroup", Q_RETURN_ARG(bool, group), Q_ARG(QModelIndex, at)));
+	if (!path.isEmpty() && !group)
+		return {path};
+	QStringList out;
+	for (int row = 0; row < model->rowCount(at); ++row)
+		out += pathsUnder(model, model->index(row, 0, at));
+	return out;
+}
+
 QModelIndex member(QAbstractItemModel* model, const QString& name)
 {
 	const auto root = model->index(0, 0);
@@ -164,7 +181,7 @@ void click(QQuickWindow& window, QQuickItem& item)
 	// visible. Its centre can therefore lie beyond the clipped TreeView and
 	// hit another panel. Click the user's visible Name text, not hidden cells.
 	auto* target = &item;
-	if (item.objectName() == QStringLiteral("endpointRow") && item.property("tableMode").toBool()) {
+	if (item.objectName() == QStringLiteral("endpointRow")) {
 		target = visual(&item, QStringLiteral("endpointRowName"));
 		CHECK(target);
 	}
@@ -2609,7 +2626,7 @@ ApplicationWindow {
 	// Watchlist keeps its rows.
 	const auto mode = endpoint(provider->endpoints(), QStringLiteral("Mode"));
 	CHECK(mode.isValid());
-	const auto modePaths = call(tree, "dragPaths", QVariant::fromValue(mode)).toStringList();
+	const auto modePaths = pathsUnder(provider->endpoints(), mode);
 	CHECK(modePaths.size() == 1 && modePaths.first().endsWith(QStringLiteral("/Mode")));
 	const int before = provider->watchCount();
 	CHECK(call(plot, "dropPaths", QVariantMap{{"from", "device"}, {"paths", modePaths}}).toBool());
@@ -2627,11 +2644,11 @@ ApplicationWindow {
 	CHECK(QMetaObject::invokeMethod(chipMenu, "close"));
 	// A group carries every endpoint under it, in the tree's order.
 	const auto group = mode.parent();
-	const auto groupPaths = call(tree, "dragPaths", QVariant::fromValue(group)).toStringList();
+	const auto groupPaths = pathsUnder(provider->endpoints(), group);
 	CHECK(groupPaths.size() > 1 && groupPaths.contains(modePaths.first()));
 	// Dropped on the Watchlist, Device tree paths join it; its own rows do not.
 	const auto voltage = endpoint(provider->endpoints(), QStringLiteral("Voltage"));
-	const auto voltagePaths = call(tree, "dragPaths", QVariant::fromValue(voltage)).toStringList();
+	const auto voltagePaths = pathsUnder(provider->endpoints(), voltage);
 	CHECK(voltagePaths.size() == 1);
 	// measure.Voltage is a Field of three values: all three join.
 	const int beforeDrop = provider->watchCount();

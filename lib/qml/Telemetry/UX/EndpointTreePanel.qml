@@ -308,30 +308,6 @@ Pane {
             parts.push(kinds.services === 1 ? qsTr("1 Service") : qsTr("%L1 Services").arg(kinds.services))
         return parts.join(" · ")
     }
-    // What a row's drag carried before section 16 (LP-1g3): an endpoint's
-    // path, or every endpoint's under a group, in the tree's order, at any
-    // depth. Kept for hosts that call it.
-    function dragPaths(index) {
-        const model = provider.endpoints
-        if (!model || typeof model.pathOf !== "function" || !index || !index.valid)
-            return []
-        const out = []
-        const walk = (at, depth) => {
-            const path = model.pathOf(at)
-            // An endpoint, or a value inside one, goes whole; a group or a
-            // category gives its endpoints.
-            if (path.length > 0 && !model.isGroup(at)) {
-                out.push(path)
-                return
-            }
-            if (depth > searchDepthLimit)
-                return
-            for (let r = 0; r < model.rowCount(at); ++r)
-                walk(model.index(r, 0, at), depth + 1)
-        }
-        walk(index, 0)
-        return out
-    }
     readonly property var selectedEndpointIndex: provider.selectedEndpointIndex
     // The device's model. The tree shows it through a filter (find), so a
     // row's index is the filter's; everything the provider is asked takes
@@ -2380,7 +2356,6 @@ Pane {
                     // The lift: the picked rows show they are carried.
                     onActiveChanged: if (active) panel.liftCarried(endpointDelegate.draggedPaths)
                 }
-                tableMode: true
                 nameColumnWidth: endpointTree.width
                 valueColumnWidth: panel.valueColumn
                 typeColumnWidth: panel.typeColumn

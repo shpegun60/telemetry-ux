@@ -316,8 +316,8 @@ void metadataBeforeRead(Window& ui, ux::DynamicConfiguratorProvider& provider,
 	CHECK(control(ui.details, "endpointStatusLine")->property("text").toString() == QStringLiteral("Not read yet"));
 	for (const auto& name : {"Gain", "Counter"}) {
 		auto* row = control(tree, "endpointRow", "name", QString::fromLatin1(name));
-		std::printf("Metadata geometry %s width=%.1f height=%.1f implicit=%.1f twoLines=%d\n", name,
-		    row->width(), row->height(), row->implicitHeight(), row->property("twoLines").toBool());
+		std::printf("Metadata geometry %s width=%.1f height=%.1f implicit=%.1f\n", name,
+		    row->width(), row->height(), row->implicitHeight());
 	}
 	CHECK(peer.fieldReads() == 0 && provider.values()->rowCount() == 0);
 	ui.capture("details-unread-320");
@@ -376,14 +376,12 @@ void previewVisibility(Window& ui, ux::DynamicConfiguratorProvider& provider,
 		CHECK(row->property("previewState").toString() == "Current");
 		CHECK(row->property("stateText").toString().isEmpty());
 		CHECK(!row->property("previewValue").toString().isEmpty());
-        CHECK(row->property("tableMode").toBool() && !row->property("twoLines").toBool());
         CHECK(std::abs(row->height() - row->implicitHeight()) < 0.5);
         CHECK(row->height() > 0 && row->width() >= tree->width());
 	}
 	CHECK(provider.values()->rowCount() == 0); // previews never publish a Details snapshot.
 	ui.capture("tree-preview-480");
 	ui.page("tree", 320, 820);
-    CHECK(!control(tree, "endpointRow", "name", QStringLiteral("Counter"))->property("twoLines").toBool());
 	ui.capture("tree-preview-320");
     for (const int width : {320,600,900}) {
         ui.page("tree", width, 820);
@@ -395,7 +393,6 @@ void previewVisibility(Window& ui, ux::DynamicConfiguratorProvider& provider,
         CHECK(configRow->property("accessMark").toString() == QStringLiteral("rw"));
         // A value inside a Field shows the Field's access (the owner, 20 November 2026).
         CHECK(counterRow->property("accessMark").toString() == QStringLiteral("rw"));
-        CHECK(!counterRow->property("twoLines").toBool());
         CHECK(std::abs(counterRow->height() - configRow->height()) < 0.5);
         // Each shown column: the Field's cell, its member's cell and the
         // title start at one x. Access gives way first when names run short.

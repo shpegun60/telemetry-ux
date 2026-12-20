@@ -59,7 +59,6 @@ TreeViewDelegate {
     property string previewReason: ""
     property bool previewsShown: false
     property bool reserveWatchSpace: true
-    property bool tableMode: false
     property real nameColumnWidth: 190
     property real valueColumnWidth: 150
     property real typeColumnWidth: 85
@@ -142,7 +141,7 @@ TreeViewDelegate {
     signal measured(real valueWidth, real typeWidth)
     function remeasure() {
         const cells = rowBody.item
-        if (!tableMode || !cells)
+        if (!cells)
             return
         const value = cells.valueLabel ? cells.valueLabel.implicitWidth : 0
         const type = cells.typeLabel && fieldRow ? cells.typeLabel.implicitWidth : 0
@@ -203,13 +202,9 @@ TreeViewDelegate {
     readonly property bool fieldRow: isEndpoint && !previewChild && shownKind !== "command" && shownKind !== "service"
     // The slot the box sits in, kept on every row.
     readonly property int boxSlot: reserveWatchSpace ? Type.rowHeight : 0
-    readonly property bool hasMetadata: typeText.length > 0 || accessText.length > 0
-    readonly property bool narrow: contentItem.width < Type.bodyPixels * 28
-    readonly property bool twoLines: !tableMode && hasMetadata && (isEndpoint || previewChild) && narrow
     readonly property bool detailsOnly: previewState === "Open Details" || previewState === "OpenDetails"
     readonly property bool limitReached: previewState === "Preview limit" || previewState === "Previewlimit"
     readonly property bool valueShown: previewsShown && (previewEligible || previewChild || detailsOnly || limitReached)
-    readonly property bool foldedPreview: previewAggregate && hasChildren && !previewChild && !expanded
     readonly property bool stale: previewState === "Stale"
     readonly property bool failed: previewState === "Unavailable" || previewState === "Previewlimit" || previewState === "Preview limit"
     readonly property string metadataText: [typeText, accessText].filter(function(part) { return part.length > 0 }).join(" · ")
@@ -237,7 +232,6 @@ TreeViewDelegate {
     // its members carry the values and its own cell is blank.
     readonly property string shownValue: !valueShown || (previewAggregate && hasChildren && expanded) ? ""
         : previewValue.length > 0 ? previewValue : "—"
-    readonly property string secondaryText: [metadataText, stateText].filter(function(part) { return part.length > 0 }).join(" · ")
     readonly property string fullDescription: [hint, metadataText, spokenValue, outOfRange ? rangeWords : "",
                                                    limitsHint, stateText, previewReason]
         .filter(function(part) { return part.length > 0 }).join("\n")
@@ -246,8 +240,6 @@ TreeViewDelegate {
     readonly property string toolTipText: [pathText.length > 0 ? pathText : name, hint, idLine, typeNames, limitsHint,
                                            spokenValue, outOfRange ? rangeWords : "", stateText, previewReason]
         .filter(function(part) { return part.length > 0 }).join("\n")
-    readonly property color secondaryColor: highlighted ? palette.highlightedText
-        : failed ? Theme.warning : Theme.textSecondary
 
     // The row in words, for a screen reader (family A10): "Config, Field,
     // struct with 3 members, read and write"; "measure, group, 5 Fields".
@@ -293,7 +285,7 @@ TreeViewDelegate {
         color: treeRow.selectedActive ? treeRow.palette.highlight
              : treeRow.highlighted ? Theme.stateSelectedInactive
              : treeRow.hovered ? Theme.stateHover
-             : treeRow.tableMode && treeRow.row % 2 === 1 ? treeRow.palette.alternateBase : "transparent"
+             : treeRow.row % 2 === 1 ? treeRow.palette.alternateBase : "transparent"
         // The carried fill (DD-1), over the row's own.
         Rectangle {
             id: carryFill
@@ -311,7 +303,7 @@ TreeViewDelegate {
         // whole tree, so a branch's guide runs straight.
         TreeGuides {
             anchors.fill: parent
-            depth: treeRow.tableMode ? treeRow.depth : 0
+            depth: treeRow.depth
             origin: treeRow.leftMargin
             step: treeRow.indentation
             activeLevel: treeRow.guideLevel
@@ -319,28 +311,26 @@ TreeViewDelegate {
         }
     }
     implicitWidth: treeView.width
-    implicitHeight: twoLines ? Math.max(Type.rowHeight, nameMetrics.height + metadataMetrics.height + Type.tight * 2) : Type.rowHeight
-    rightPadding: tableMode ? 0 : Type.padding
+    implicitHeight: Type.rowHeight
+    rightPadding: 0
     // No gap after the chevron: the box slot follows it at once, as the
     // designer's anatomy has it (6 | depth × 16 | 16 | box 22 | glyph 16 | 4 |
     // name), the panel's padding the 6 on either side, as Device files' rows.
-    spacing: tableMode ? 0 : 4
+    spacing: 0
     leftMargin: 0
     // One step for every row of the tree (the designer's review, 14.1): the
     // panel chooses it per descriptor and width, never per row, so a child
     // never indents less than its parent and opening moves nothing sideways.
-    indentation: tableMode ? indentStep : Type.indent
+    indentation: indentStep
     indicator: TreeChevron { row: treeRow }
     text: name
     Accessible.role: Accessible.TreeItem
-    Accessible.name: tableMode ? [name, kindWords, container ? countFull : typeWords, accessWords, pickedWords]
-        .filter(function(part) { return part.length > 0 }).join(", ") : name
+    Accessible.name: [name, kindWords, container ? countFull : typeWords, accessWords, pickedWords]
+        .filter(function(part) { return part.length > 0 }).join(", ")
     Accessible.selected: picked
     Accessible.description: [boxWords, fullDescription].filter(function(part) { return part.length > 0 }).join("\n")
     Accessible.expandable: hasChildren
     Accessible.expanded: expanded
-    FontMetrics { id: nameMetrics; font: treeRow.font }
-    FontMetrics { id: metadataMetrics; font.family: treeRow.font.family; font.pointSize: Type.caption }
 
     contentItem: Item {
         implicitHeight: rowBody.item ? rowBody.item.implicitHeight : Type.rowHeight
@@ -349,7 +339,7 @@ TreeViewDelegate {
             objectName: "endpointWatchCheck"
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
-            visible: treeRow.watchable && (!treeRow.tableMode || treeRow.leftPadding + treeRow.boxSlot < treeRow.nameColumnWidth)
+            visible: treeRow.watchable && treeRow.leftPadding + treeRow.boxSlot < treeRow.nameColumnWidth
             enabled: treeRow.watchEnabled && treeRow.watchRefusal.length === 0
             tristate: true
             checkState: treeRow.watchState
@@ -376,7 +366,7 @@ TreeViewDelegate {
         Loader {
             id: rowBody
             anchors.fill: parent
-            sourceComponent: treeRow.tableMode ? tableContent : legacyContent
+            sourceComponent: tableContent
         }
         Component {
             id: tableContent
@@ -713,68 +703,6 @@ TreeViewDelegate {
                 }
             }
         }
-        Component {
-            id: legacyContent
-            ColumnLayout {
-            id: rowContent
-            anchors.left: parent.left
-            anchors.leftMargin: treeRow.boxSlot + Type.tight
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Type.tight
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Type.spacing
-                Label {
-                    id: nameLabel
-                    objectName: "endpointRowName"
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    text: treeRow.name
-                    color: treeRow.textColor
-                }
-                Label {
-                    objectName: "endpointRowValue"
-                    visible: treeRow.shownValue.length > 0
-                    Layout.maximumWidth: Math.max(0, treeRow.contentItem.width * (treeRow.twoLines ? 0.53 : 0.34))
-                    Layout.minimumWidth: 0
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    horizontalAlignment: Text.AlignRight
-                    font.family: Type.fixedFamily
-                    text: treeRow.shownValue
-                    color: treeRow.highlighted ? treeRow.palette.highlightedText
-                         : treeRow.failed ? Theme.textMuted : treeRow.textColor
-                }
-                Label {
-                    id: inlineMetadata
-                    objectName: "endpointRowInlineMetadata"
-                    visible: !treeRow.twoLines && treeRow.secondaryText.length > 0
-                    Layout.maximumWidth: Math.max(0, treeRow.contentItem.width * 0.38)
-                    Layout.minimumWidth: 0
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    font.pointSize: Type.caption
-                    text: treeRow.secondaryText
-                    color: treeRow.secondaryColor
-                }
-            }
-            Label {
-                id: stackedMetadata
-                objectName: "endpointRowMetadata"
-                visible: treeRow.twoLines
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
-                font.pointSize: Type.caption
-                text: treeRow.secondaryText
-                color: treeRow.secondaryColor
-            }
-            }
-        }
     }
 
     Rectangle {
@@ -785,14 +713,6 @@ TreeViewDelegate {
         border.width: 2
         radius: 3
         visible: treeRow.treeView.activeFocus && treeRow.current
-    }
-    // Under the row it describes, not over it.
-    PlainToolTip {
-        objectName: "endpointToolTip"
-        visible: !treeRow.tableMode && treeRow.hovered && treeRow.fullDescription.length > 0
-        text: treeRow.fullDescription
-        y: treeRow.height + 2
-        delay: 700
     }
     TapHandler {
         acceptedButtons: Qt.RightButton
