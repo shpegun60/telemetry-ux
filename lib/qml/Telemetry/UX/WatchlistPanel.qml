@@ -29,7 +29,25 @@ import "TreeKeys.js" as TreeKeys
 
 Pane {
     id: panel
-    required property var provider
+    // The Watchlist's source and the facets around it (UX-4d), each typed and
+    // settable: a host sets them directly and makes no provider, or sets
+    // `provider` (a PanelProvider), which supplies their defaults. A panel with
+    // no `watch` is an empty Watchlist. The Batch and the Plot are still read
+    // from `provider` (UX-4e).
+    property var provider: null
+    property WatchValues watch: provider && provider.watch ? provider.watch : null
+    // A drag from the Device tree, and the row menu's "Add to Batch".
+    property TreeDrops drops: provider && provider.drops ? provider.drops : null
+    // What a device declares of a value, for its properties.
+    property ValueDeclarations declarations: provider && provider.declarations ? provider.declarations : null
+    // The watch's optional abilities; null where it offers none.
+    readonly property WatchFormats watchFormats: watch ? watch.formats : null
+    readonly property WatchLimits watchLimits: watch ? watch.limits : null
+    readonly property WatchSets watchSets: watch ? watch.sets : null
+    // Polling is on.
+    readonly property bool polling: !!watch && watch.active
+    // The polling interval, in milliseconds.
+    readonly property int pollInterval: watch ? watch.interval : 0
     // No flashes and no moving progress line: the words still change.
     property bool reducedMotion: Motion.reduced
     // A column's title, at its column's x.
@@ -48,16 +66,37 @@ Pane {
     // or what the panel did ("notice"); the newer event wins (D1).
     property string lastEvent: ""
     readonly property string writeLineText: writeRefusalText.length > 0 ? writeRefusalText
-        : typeof provider.watchWriteOutcome === "string" ? provider.watchWriteOutcome : ""
+        : watch ? watch.writeOutcomeText : ""
+    // The Telemetry.Outcome numbers the watch's writeOutcome comes as; the
+    // panels do not import the Telemetry elements, and tests/qml_layout holds
+    // these to the enum.
+    readonly property int outcomeDone: 1
+    readonly property int outcomeRefused: 3
+    readonly property int outcomeUnknown: 4
+    readonly property int outcomeDiffers: 5
+    // How the last write ended, as the words the panel's states are named by:
+    // "writing", "confirmed" (Done), "differs", "unconfirmed" (Unknown),
+    // "refused" or "".
+    readonly property string writeKind: {
+        if (!watch)
+            return ""
+        if (watch.writing)
+            return "writing"
+        switch (watch.writeOutcome) {
+        case outcomeDone: return "confirmed"
+        case outcomeDiffers: return "differs"
+        case outcomeUnknown: return "unconfirmed"
+        case outcomeRefused: return "refused"
+        default: return ""
+        }
+    }
     // A new write event: one started, one's outcome, or a refusal to write.
-    readonly property string writeEventKey: [typeof provider.watchWriteKind === "string" ? provider.watchWriteKind : "",
-                                             typeof provider.watchWriteAt === "number" ? provider.watchWriteAt : 0,
-                                             writeRefusalText].join("|")
+    readonly property string writeEventKey: [writeKind, watch ? watch.writeOutcomeAt : 0, writeRefusalText].join("|")
     onWriteEventKeyChanged: {
         if (writeLineText.length === 0)
             return
         lastEvent = "write"
-        const kind = typeof provider.watchWriteKind === "string" ? provider.watchWriteKind : ""
+        const kind = writeKind
         if (kind === "confirmed")
             flashWriteTime()
         else if (kind === "refused" && writeRefusalText.length === 0)
@@ -78,7 +117,7 @@ Pane {
     function writeRow(item, text) {
         // Another write still runs (an editor Tab opened): the text is held,
         // nothing lost, and the line says why.
-        if (provider.canWriteWatch !== true) {
+        if (!watch || !watch.canWrite) {
             sayNotWritable(item)
             holdRowText(item, text, writeRefusalText.length > 0 ? qsTr("Not written: %1").arg(writeRefusalText)
                                                                  : qsTr("Not written"))
@@ -92,7 +131,7 @@ Pane {
             delete next[item.name]
             localHeld = next
         }
-        panel.provider.writeWatch(item.sourceRow, text)
+        watch.write(item.sourceRow, text)
     }
     function announceRefusal() {
         if (!lastWrite)
@@ -106,7 +145,7 @@ Pane {
     // Texts held by the panel for a provider that holds none, by path.
     property var localHeld: ({})
     function holdRowText(item, text, reason) {
-        if (typeof provider.holdWatchText === "function" && provider.holdWatchText(item.sourceRow, text, reason))
+        if (watch && watch.hold(item.sourceRow, text, reason))
             return
         const next = Object.assign({}, localHeld)
         next[item.name] = { text: text, reason: reason }
@@ -124,8 +163,8 @@ Pane {
             localHeld = next
             dropped = true
         }
-        if ((item.isHeld || item.differs) && typeof provider.dropWatchHeld === "function")
-            dropped = provider.dropWatchHeld(item.sourceRow) || dropped
+        if ((item.isHeld || item.differs) && watch)
+            dropped = watch.dropHeld(item.sourceRow) || dropped
         return dropped
     }
     // The change mark's clock (E5): one 250 ms timer, running only while a
@@ -174,7 +213,7 @@ Pane {
     // is the window's UndoRouter's; the notice under the toolbar offers the
     // Undo of what the panel just did, and says what an undo of a Watchlist
     // step did, wherever it was taken.
-    readonly property var history: provider && provider.history ? provider.history : null
+    readonly property var history: watch && watch.history ? watch.history : null
     Connections {
         target: panel.history
         // A format undone or redone may make the Value column wider.
@@ -201,11 +240,11 @@ Pane {
             return item.model.writeRefusal
         if (item.model.writable !== true)
             return qsTr("%1 is read only.").arg(name)
-        if (provider.connected !== true)
+        if (!connected)
             return qsTr("Connect to the device to write %1.").arg(name)
-        if (provider.allowMutations === false)
+        if (!!watch && !watch.allowMutations)
             return qsTr("Changes are off. Allow changes to write %1.").arg(name)
-        if (provider.watchWriting === true)
+        if (!!watch && watch.writing)
             return qsTr("A write is in progress; write %1 when it is done.").arg(name)
         return ""
     }
@@ -226,16 +265,17 @@ Pane {
     }
     function sayNotWritable(item) {
         writeRefusalText = whyNotWritable(item)
-        writeRefusalChanges = item.model.writable === true && provider.connected === true && provider.allowMutations === false
+        writeRefusalChanges = item.model.writable === true && connected && !!watch && !watch.allowMutations
     }
     function requestStart(polling) {
         if (typeof startHandler === "function") startHandler(polling)
-        else if (polling) provider.startWatch()
-        else provider.refreshWatch()
+        else if (!watch) return
+        else if (polling) watch.start()
+        else watch.refresh()
     }
     function requestStop() {
         if (typeof stopHandler === "function") stopHandler()
-        else provider.stopWatch()
+        else if (watch) watch.stop()
     }
     objectName: "watchlistPane"
     palette.window: Theme.surfaceWindow
@@ -264,22 +304,21 @@ Pane {
     property bool statusShown: true
     // The device cannot read several Fields at once and the Watchlist still
     // asks it to: the status is advice, read whole, in the warning colour.
-    readonly property bool readManyAdvice: provider.watchReadManySupported === false
-                                           && provider.watchRequiresExplicitIndividual === true
-                                           && provider.watchIndividual !== true
+    readonly property bool readManyAdvice: !!watch && !watch.readManySupported
+                                           && watch.requiresExplicitIndividual && !watch.individual
 
-    readonly property bool active: provider.watchActive === true || operationActive
+    readonly property bool active: polling || operationActive
     // Rows are added, removed and cleared while polling when the provider
     // takes changes between two reads; the interval and modes still wait.
-    readonly property bool changeLocked: provider.watchActive === true && provider.watchChangesWhilePolling !== true
-    readonly property int count: provider.watchCount
-    readonly property bool connected: provider.connected === true
-    // Some row is on this device (WL-4c); a provider that does not say is.
-    readonly property bool readable: provider.watchReadable !== false
+    readonly property bool changeLocked: polling && !watch.changesWhilePolling
+    readonly property int count: watch ? watch.count : 0
+    readonly property bool connected: !!watch && watch.connected
+    // Some row is on this device (WL-4c).
+    readonly property bool readable: !watch || watch.readable
     readonly property bool canRead: connected && count > 0 && readable && !active
     readonly property string statusText: paceText.length > 0 ? paceText
-                                       : provider.watchPending ? qsTr("Reading…")
-                                       : provider.watchStatus ? provider.watchStatus : ""
+                                       : watch && watch.pending ? qsTr("Reading…")
+                                       : watch && watch.status ? watch.status : ""
 
     // How polling keeps pace with its interval (WL-6), from the provider's
     // watchPace: a line in place of the status from the first completed cycle
@@ -287,9 +326,9 @@ Pane {
     // interval the toolbar shows; its tooltip; and what a screen reader hears
     // when polling falls behind or catches up. A wait, a failure or a stop
     // still says itself.
-    readonly property var pace: provider.watchPace !== undefined && provider.watchPace !== null ? provider.watchPace : ({})
+    readonly property var pace: watch && watch.pace ? watch.pace : ({})
     readonly property bool paceKnown: typeof pace.cycles === "number" && pace.cycles > 0
-    readonly property bool pacePolling: paceKnown && pace.polling === true && provider.watchActive === true
+    readonly property bool pacePolling: paceKnown && pace.polling === true && polling
     readonly property bool paceBehind: pacePolling && pace.behind === true
     // Continuous, yet slower than its own cycles: other requests went first.
     readonly property bool paceCrowded: pacePolling && pace.intervalMs === 0 &&
@@ -326,7 +365,7 @@ Pane {
         const one = pace.values === 1
         const took = durationText(pace.polling ? pace.medianCycleMs : pace.lastCycleMs)
         if (!pace.polling)
-            return provider.watchActive === true ? "" : one ? qsTr("1 value read in %1").arg(took)
+            return polling ? "" : one ? qsTr("1 value read in %1").arg(took)
                                                             : qsTr("%L1 values read in %2").arg(pace.values).arg(took)
         if (!pacePolling)
             return ""
@@ -397,7 +436,7 @@ Pane {
             return qsTr("%L1 ms").arg(ms < 10 ? Math.round(ms) : Number(ms.toPrecision(2)))
         if (ms < 10000) {
             let seconds = Number((ms / 1000).toFixed(1))
-            if (seconds * 1000 === provider.watchIntervalMs && Math.abs(ms - provider.watchIntervalMs) >= 0.5)
+            if (seconds * 1000 === pollInterval && Math.abs(ms - pollInterval) >= 0.5)
                 seconds = Number((ms / 1000).toFixed(3))
             return qsTr("%L1 s").arg(seconds)
         }
@@ -441,24 +480,23 @@ Pane {
     }
     // With watch boxes in the Device tree a Field is watched by ticking it;
     // without them, by "Watch the selected Field".
-    readonly property bool treeBoxes: typeof provider.watchState === "function" &&
-                                      typeof provider.setWatchMany === "function"
-    // The "+" row, where a provider adds typed paths (WL-4b); what it lists
+    readonly property bool treeBoxes: !!watch && watch.treeBoxes
+    // The "+" row, where the watch adds typed paths (WL-4b); what it lists
     // and says is PathCompletion's (WL-10b).
-    readonly property bool addAvailable: typeof provider.addWatchPaths === "function"
+    readonly property bool addAvailable: !!watch && watch.canAddPaths
 
     // The rows as shown, from the provider: one per value with its whole
     // path, or grouped by path - group, Field, member - folding as the Device
     // tree does (a WatchRows). The view's only: polling, writes and recording
-    // are the same in both. A provider without it shows its watchlist as a
-    // list. The provider keeps the rows, so a fold outlives a closed list.
-    readonly property var rows: provider.watchRows ?? null
+    // are the same in both. The watch keeps the rows, so a fold outlives a
+    // closed list.
+    readonly property var rows: watch ? watch.shown : null
     readonly property bool treeAvailable: rows !== null
     readonly property bool treeView: rows !== null && rows.tree === true
     // How the numbers are shown (WL-3): the Watchlist's form, and a row's
     // own. The view's only; a write takes any form whatever is shown.
-    readonly property bool formatAvailable: typeof provider.watchFormat === "string"
-    readonly property string format: formatAvailable ? provider.watchFormat : "original"
+    readonly property bool formatAvailable: !!watchFormats
+    readonly property string format: formatAvailable ? watchFormats.format : "original"
     // Each form changes something (WL-9 B1); the same words are the
     // segments' accessible descriptions, so the difference is not hover-only.
     readonly property var formats: [
@@ -473,20 +511,16 @@ Pane {
     function setFormat(name) {
         if (!formatAvailable || name === format)
             return
-        if (typeof provider.chooseWatchFormat === "function")
-            provider.chooseWatchFormat(name)
-        else
-            provider.watchFormat = name
+        watchFormats.choose(name)
     }
     // Every value back to Original at once (WL-3b): the Watchlist's form and
     // every row's own, those kept for paths not watched now too. One change,
     // which Undo takes back while no form has been chosen since.
-    readonly property bool formatsResettable: formatAvailable && typeof provider.resetWatchFormats === "function"
-                                              && typeof provider.watchFormatsDiffer === "function"
+    readonly property bool formatsResettable: formatAvailable
     // Whether a value is shown other than as Original; a method of the
-    // provider's, so menus ask it as they open.
+    // facet's, so menus ask it as they open.
     function formatsDiffer() {
-        return formatsResettable && provider.watchFormatsDiffer() === true
+        return formatsResettable && watchFormats.differ()
     }
     // Where a plain item's label starts in a menu of checkable ones, so the
     // labels line up: a style that draws the check inside the left padding
@@ -501,7 +535,7 @@ Pane {
     function resetFormats() {
         if (!formatsResettable)
             return false
-        const result = provider.resetWatchFormats()
+        const result = watchFormats.reset()
         if (!result || result.status !== "ok")
             return false
         forgetMeasured()
@@ -515,14 +549,14 @@ Pane {
     // Gives what row shows - a value, or every value under a node - a format
     // of its own, or "" to follow the Watchlist's.
     function formatRows(row, name) {
-        if (typeof provider.setWatchRowFormat !== "function" || row < 0)
+        if (!formatAvailable || row < 0)
             return
         const many = onSelection(row)
         const sources = sourcesAt(row)
         if (sources.length === 0)
             return
         let set = false
-        const serial = notice.recording(() => { set = provider.setWatchRowFormat(sources, name) })
+        const serial = notice.recording(() => { set = watchFormats.setRowFormat(sources, name) })
         if (!set)
             return
         forgetMeasured()
@@ -570,11 +604,10 @@ Pane {
         const many = onSelection(row) ? rows.selectedSourceRows().length : 0
         rowMenu.many = many
         rowMenu.setDiffering = many > 0 ? setDifferences(sourcesAt(row)).length : 0
-        rowMenu.defaultLines = many > 0 && typeof provider.watchDefaultLines === "function"
-            ? provider.watchDefaultLines(sourcesAt(row)) : []
+        rowMenu.defaultLines = many > 0 && watchLimits ? watchLimits.defaultLines(sourcesAt(row)) : []
         const values = plotTraces && rows ? rows.plotValues(row) : []
         rowMenu.plotCount = values.filter(value => value.number).length
-        rowMenu.hasProperties = many === 0 && !!item && item.isGroup !== true && !!provider.declarations
+        rowMenu.hasProperties = many === 0 && !!item && item.isGroup !== true && !!declarations
         rowMenu.openAt(item, x, y, treeView ? treeAdapter() : null, row)
     }
     // The Tree view as TreeKeys.js and the row's menu take it.
@@ -659,7 +692,7 @@ Pane {
     // goes once anything changes the Watchlist, the tree or a format - here,
     // in the Device tree, or by a project loaded. Its Undo shows while the
     // step it speaks of is the one Undo would take.
-    readonly property int revision: typeof provider.watchRevision === "number" ? provider.watchRevision : -1
+    readonly property int revision: watch ? watch.revision : -1
     function say(text, serial) {
         notice.say(text, serial)
         if (text.length > 0)
@@ -679,12 +712,9 @@ Pane {
         // A selection is named by its count: its rows may be out of view.
         const item = many ? null : watchList.itemAtIndex(row)
         const label = item ? item.name : ""
-        if (typeof provider.removeWatchRows !== "function") {
-            sources.slice().sort((a, b) => b - a).forEach(source => provider.removeWatch(source))
-            selectCurrent()
+        if (!watch)
             return
-        }
-        const result = provider.removeWatchRows(sources)
+        const result = watch.removeRows(sources)
         if (!result || result.status !== "ok" || result.changed === 0)
             return
         selectCurrent()
@@ -699,7 +729,7 @@ Pane {
         if (count === 0 || changeLocked)
             return
         const cleared = count
-        const serial = notice.recording(() => provider.clearWatch())
+        const serial = notice.recording(() => { if (watch) watch.clear() })
         if (count === 0)
             say(qsTr("Cleared %Ln values", "", cleared), serial)
     }
@@ -754,10 +784,10 @@ Pane {
     // group becomes current in the Tree, open one level, in view. When
     // everything is watched already, the drop selects those rows.
     function dropItems(items) {
-        if (!Array.isArray(items) || items.length === 0 || typeof provider.dropOn !== "function")
+        if (!Array.isArray(items) || items.length === 0 || !drops)
             return false
         const from = count
-        const result = provider.dropOn(items, "watchlist")
+        const result = drops.drop(items, "watchlist")
         const added = typeof result.added === "number" ? result.added : 0
         say(result.message || result.refusal || "", added > 0 && typeof result.serial === "number" ? result.serial : 0)
         if (!rows)
@@ -795,9 +825,9 @@ Pane {
     // Tree, made current and selected, the list given the keyboard; false
     // when it is not watched.
     function revealPath(path) {
-        if (!provider || typeof provider.watchRowOf !== "function" || !rows || typeof rows.reveal !== "function")
+        if (!watch || !rows || typeof rows.reveal !== "function")
             return false
-        const source = provider.watchRowOf(path)
+        const source = watch.rowOf(path)
         const row = source >= 0 ? rows.reveal(source) : -1
         if (row < 0)
             return false
@@ -821,11 +851,11 @@ Pane {
     function dropPaths(payload) {
         if (!payload || payload.from === "watchlist")
             return false
-        if (Array.isArray(payload.items) && typeof provider.dropOn === "function")
+        if (Array.isArray(payload.items) && drops)
             return dropItems(payload.items)
-        if (typeof provider.addWatchPaths !== "function")
+        if (!addAvailable)
             return false
-        const result = provider.addWatchPaths(payload.paths || [])
+        const result = watch.addPaths(payload.paths || [])
         const added = result && typeof result.added === "number" ? result.added : 0
         say(added === 1 ? qsTr("Added 1 value to the Watchlist") : qsTr("Added %L1 values to the Watchlist").arg(added),
             added > 0 && typeof result.serial === "number" ? result.serial : 0)
@@ -834,7 +864,7 @@ Pane {
     // Row's values - the selection's, when row is in it - into the Batch
     // (section 16.4, Ctrl+B): one item per value, writing it, as a drop of
     // them does; all or none, one step, said on the line.
-    readonly property bool batchAvailable: !!provider && typeof provider.dropOn === "function"
+    readonly property bool batchAvailable: !!drops
     function batchRows(row) {
         if (!batchAvailable || !rows || row < 0)
             return false
@@ -845,7 +875,7 @@ Pane {
         })
         if (items.length === 0)
             return false
-        const result = provider.dropOn(items, "batch")
+        const result = drops.drop(items, "batch")
         const added = result.status === "ok" && result.added > 0
         say(result.message || result.refusal || "", added && typeof result.serial === "number" ? result.serial : 0)
         return added
@@ -898,7 +928,7 @@ Pane {
         case "Ok": return qsTr("OK")
         case "Pending": return qsTr("Reading…")
         // A row added while polling waits for the next read; that is not a problem.
-        case "Not read": case "NotRead": return panel.provider.watchActive === true ? qsTr("Next read") : qsTr("Not read")
+        case "Not read": case "NotRead": return panel.polling ? qsTr("Next read") : qsTr("Not read")
         case "Stale": return qsTr("Stale")
         // A path this device does not have: a fact, not a failure (WL-4c).
         case "Missing": return qsTr("Not on device")
@@ -930,8 +960,8 @@ Pane {
                                     + 2 * barGap + more.implicitWidth
     // The mark of values in a form of their own is always in the row where it
     // can show, clear when it counts nothing, so it moves nothing.
-    readonly property bool ownMarkShown: formatsResettable && typeof provider.watchOwnFormatCount === "number"
-    readonly property int ownFormatRows: ownMarkShown ? provider.watchOwnFormatCount : 0
+    readonly property bool ownMarkShown: formatsResettable
+    readonly property int ownFormatRows: ownMarkShown ? watchFormats.ownCount : 0
     readonly property real ownMarkWidth: ownMarkShown ? ownFormats.implicitWidth + 2 * barGap : 0
     readonly property real formatButtonWidth: formatAvailable ? formatButton.implicitWidth + 2 * barGap + ownMarkWidth : 0
     readonly property real formatSegmentsWidth: formatAvailable ? formatSegments.implicitWidth + 2 * barGap + ownMarkWidth : 0
@@ -1197,11 +1227,11 @@ Pane {
     // deepest name keeps 7.2 body heights with them.
     readonly property var columnsChosen: rows && rows.columns !== undefined ? rows.columns : []
     // ---- S6: a parameter set ----
-    readonly property bool setAvailable: provider && typeof provider.loadWatchSet === "function"
-    readonly property string setName: setAvailable && provider.watchSetName ? provider.watchSetName : ""
-    readonly property var setValues: setAvailable && provider.watchSet ? provider.watchSet : ({})
+    readonly property bool setAvailable: !!watchSets
+    readonly property string setName: setAvailable && watchSets.name ? watchSets.name : ""
+    readonly property var setValues: setAvailable && watchSets.set ? watchSets.set : ({})
     // The set's values go to the Batch only where the device has one.
-    readonly property bool setBatch: batchAvailable && provider.batchSupported === true
+    readonly property bool setBatch: batchAvailable && !!provider && provider.batchSupported === true
     // Every column after Value: Saved while a set is compared with, then the chosen.
     readonly property var columnsShown: {
         const shown = setName.length > 0 ? ["saved"] : []
@@ -1216,7 +1246,7 @@ Pane {
             return out
         const cells = rows.cells(sources)
         for (let i = 0; i < cells.length; ++i) {
-            const entry = provider.watchSetEntry(sources[i])
+            const entry = watchSets.entry(sources[i])
             if (entry.differs === true)
                 out.push(cells[i].path + " = " + entry.saved)
         }
@@ -1229,11 +1259,11 @@ Pane {
         if (lines.length === 0)
             return
         const outside = []
-        if (typeof provider.watchRangeRefusal === "function" && rows) {
+        if (watch && rows) {
             const cells = rows.cells(sources)
             for (let i = 0; i < cells.length; ++i) {
-                const entry = provider.watchSetEntry(sources[i])
-                if (entry.differs === true && provider.watchRangeRefusal(sources[i], entry.saved).length > 0)
+                const entry = watchSets.entry(sources[i])
+                if (entry.differs === true && watch.rangeRefusal(sources[i], entry.saved).length > 0)
                     outside.push(cells[i].path.substring(cells[i].path.lastIndexOf("/") + 1) + " " + entry.saved)
             }
         }
@@ -1249,9 +1279,9 @@ Pane {
     }
     // A value's properties beside its row (VL-3g).
     function showProperties(row) {
-        if (!row || !provider.declarations)
+        if (!row || !declarations)
             return false
-        const facts = provider.declarations.properties(row.name)
+        const facts = declarations.properties(row.name)
         facts.typeText = row.typeText || ""
         facts.accessWords = row.accessWords || ""
         facts.beyondWords = row.rangeBeyond !== 0 ? (row.rangeWords || "") : ""
@@ -1267,10 +1297,10 @@ Pane {
         onClosedBack: watchList.forceActiveFocus()
     }
     function watchMissing() {
-        const missing = provider.watchSetMissing()
+        const missing = watchSets.missing()
         if (missing.length === 0)
             return
-        const result = provider.addWatchPaths(missing)
+        const result = watch.addPaths(missing)
         say(result.message || "", result.serial || 0)
     }
     TextMetrics { id: extraTitleMetrics; font.family: panel.font.family; font.pointSize: Type.caption; text: qsTr("Saved") }
@@ -1303,8 +1333,8 @@ Pane {
         return xOf(name) - extrasX
     }
     // ---- S4-H: a value's limits ----
-    readonly property bool limitsAvailable: provider && typeof provider.setWatchLimits === "function"
-    readonly property var limits: limitsAvailable && provider.watchLimits ? provider.watchLimits : ({})
+    readonly property bool limitsAvailable: !!watchLimits
+    readonly property var limits: limitsAvailable && watchLimits.limits ? watchLimits.limits : ({})
     function openLimits(row) {
         const item = row >= 0 ? watchList.itemAtIndex(row) : null
         if (!limitsAvailable || !item)
@@ -1340,7 +1370,7 @@ Pane {
         }
         const sources = sourcesAt(limitsForm.row)
         let result = null
-        const serial = notice.recording(() => { result = provider.setWatchLimits(sources, low, high) })
+        const serial = notice.recording(() => { result = watchLimits.setLimits(sources, low, high) })
         if (!result || result.status === "refused") {
             limitsForm.refusal = result && result.message ? result.message : qsTr("The limits were not set.")
             return
@@ -1523,12 +1553,11 @@ Pane {
     // The interval list: Continuous where the provider accepts 0, then the
     // usual steps; a stored value outside them is shown as it is; last,
     // Other…, which takes any interval in ms.
-    readonly property int intervalMinimum: provider.watchIntervalMinimumMs === undefined
-                                           ? 1 : provider.watchIntervalMinimumMs
+    readonly property int intervalMinimum: watch ? watch.intervalMinimum : 1
     readonly property int intervalMaximum: 60000
     readonly property var intervalSteps: [0, 100, 250, 500, 1000, 2000, 5000, 10000, 60000]
     readonly property var intervalChoices: {
-        const value = provider.watchIntervalMs
+        const value = pollInterval
         const steps = intervalSteps.filter(ms => ms >= intervalMinimum)
         if (steps.indexOf(value) < 0) {
             steps.push(value)
@@ -1537,7 +1566,7 @@ Pane {
         return steps.map(ms => ({ ms: ms, text: intervalText(ms) }))
                     .concat([{ ms: -1, text: qsTr("Other…") }])
     }
-    readonly property int intervalIndex: intervalChoices.findIndex(choice => choice.ms === provider.watchIntervalMs)
+    readonly property int intervalIndex: intervalChoices.findIndex(choice => choice.ms === pollInterval)
     function intervalText(ms) {
         if (ms === 0)
             return qsTr("Continuous")
@@ -1638,7 +1667,7 @@ Pane {
                 readonly property string lastCycle: !panel.paceKnown || panel.pace.polling !== true ? ""
                     : panel.pace.values === 1 ? qsTr("The last cycle of 1 value took %1.").arg(panel.durationText(panel.pace.lastCycleMs))
                     : qsTr("The last cycle of %L1 values took %2.").arg(panel.pace.values).arg(panel.durationText(panel.pace.lastCycleMs))
-                readonly property string howOften: panel.provider.watchIntervalMs === 0
+                readonly property string howOften: panel.pollInterval === 0
                     ? qsTr("Read again as soon as a read finishes, at low priority: other requests go first.")
                     : qsTr("How often to read. Fields are read one after another.")
                 ToolTip.text: panel.active ? qsTr("Stop to change the interval.")
@@ -1660,7 +1689,7 @@ Pane {
                     onActivated: index => {
                         const ms = panel.intervalChoices[index].ms
                         if (ms >= 0)
-                            panel.provider.watchIntervalMs = ms
+                            panel.watch.interval = ms
                         else
                             intervalInput.begin()
                     }
@@ -1692,7 +1721,7 @@ Pane {
                         color: Theme.textMuted
                     }
                     function begin() {
-                        text = String(panel.provider.watchIntervalMs)
+                        text = String(panel.pollInterval)
                         visible = true
                         forceActiveFocus()
                         selectAll()
@@ -1703,7 +1732,7 @@ Pane {
                         interval.forceActiveFocus()
                     }
                     onAccepted: {
-                        panel.provider.watchIntervalMs = Number(text)
+                        panel.watch.interval = Number(text)
                         finish()
                     }
                     Keys.onEscapePressed: finish()
@@ -2018,12 +2047,12 @@ Pane {
         Menu {
             id: moreMenu
             objectName: "watchMoreMenu"
-            readonly property bool readManySupported: panel.provider.watchReadManySupported !== false
-            readonly property bool explicitIndividual: panel.provider.watchRequiresExplicitIndividual === true
+            readonly property bool readManySupported: !!panel.watch && panel.watch.readManySupported
+            readonly property bool explicitIndividual: !!panel.watch && panel.watch.requiresExplicitIndividual
             // Without ReadMany, and without a provider that wants the choice
             // made, Fields are read one by one and there is nothing to choose.
             readonly property bool choosable: readManySupported || explicitIndividual
-            readonly property bool individual: !choosable || panel.provider.watchIndividual === true
+            readonly property bool individual: !choosable || (!!panel.watch && panel.watch.individual)
             // Whether any value is shown other than as Original, as the menu opens.
             property bool formatsDiffer: false
             // A set compared with: its values not watched, and those that differ.
@@ -2031,7 +2060,7 @@ Pane {
             property int setDiffering: 0
             onAboutToShow: {
                 formatsDiffer = panel.formatsDiffer()
-                setMissing = panel.setName.length > 0 ? panel.provider.watchSetMissing().length : 0
+                setMissing = panel.setName.length > 0 ? panel.watchSets.missing().length : 0
                 setDiffering = panel.setName.length > 0 && panel.rows ? panel.setDifferences(panel.rows.allSourceRows()).length : 0
             }
             // As wide as its widest item, whatever the style's own width; the
@@ -2066,11 +2095,11 @@ Pane {
                 objectName: "addWatchItem"
                 leftPadding: moreMenu.checkColumn
                 text: qsTr("Watch the selected Field")
-                enabled: panel.provider.canAddWatch === true && !panel.changeLocked
+                enabled: !!panel.watch && panel.watch.canAdd && !panel.changeLocked
                 onTriggered: {
                     // Through the property: setting the title's state would
                     // break its binding to `expanded`.
-                    if (panel.provider.addWatch())
+                    if (panel.watch.addSelection())
                         panel.expanded = true
                 }
             }
@@ -2209,7 +2238,7 @@ Pane {
                 text: qsTr("Stop comparing with %1").arg(panel.setName)
                 onTriggered: {
                     const name = panel.setName
-                    panel.provider.clearWatchSet()
+                    panel.watchSets.clear()
                     panel.say(qsTr("No longer comparing with %1").arg(name), 0)
                 }
             }
@@ -2233,7 +2262,7 @@ Pane {
                 checked: !moreMenu.individual
                 enabled: moreMenu.choosable && !panel.active
                 text: moreMenu.readManySupported ? qsTr("Read with ReadMany") : qsTr("Read with ReadMany (unavailable)")
-                onTriggered: panel.provider.watchIndividual = false
+                onTriggered: panel.watch.individual = false
             }
             MenuItem {
                 objectName: "watchModeFieldRead"
@@ -2242,18 +2271,18 @@ Pane {
                 checked: moreMenu.individual
                 enabled: moreMenu.choosable && !panel.active
                 text: qsTr("Read each Field with FieldRead")
-                onTriggered: panel.provider.watchIndividual = true
+                onTriggered: panel.watch.individual = true
             }
             // Pushes (SUB-1): the device sends what it can instead of being polled.
             MenuItem {
                 objectName: "watchPushAllowed"
                 checkable: true
-                checked: panel.provider.watchPushAllowed !== false
-                enabled: panel.provider.watchPushOffered === true
+                checked: !!panel.watch && panel.watch.pushAllowed
+                enabled: !!panel.watch && panel.watch.pushOffered
                 // Off on a device that does not push; the label stays short, so
                 // the menu keeps its width on a narrow window.
                 text: qsTr("Let the device push values")
-                onTriggered: panel.provider.watchPushAllowed = checked
+                onTriggered: panel.watch.pushAllowed = checked
             }
             MenuSeparator {}
             MenuItem {
@@ -2355,8 +2384,7 @@ Pane {
                 readonly property real lineHeightPixels: writeMetrics.height
                 textFormat: Text.PlainText
                 text: panel.writeLineText
-                readonly property string kind: panel.writeRefusalText.length > 0 ? "refused"
-                    : typeof panel.provider.watchWriteKind === "string" ? panel.provider.watchWriteKind : ""
+                readonly property string kind: panel.writeRefusalText.length > 0 ? "refused" : panel.writeKind
                 readonly property bool failed: kind === "refused" || kind === "differs" || kind === "unconfirmed"
                 color: failed ? Theme.textPrimary : Theme.textSecondary
                 font.pointSize: Type.caption
@@ -2401,12 +2429,12 @@ Pane {
             LinkButton {
                 objectName: "watchAllowChanges"
                 visible: panel.writeRefusalText.length > 0 && panel.writeRefusalChanges &&
-                         panel.provider.allowMutations === false
+                         !!panel.watch && !panel.watch.allowMutations
                 Layout.alignment: Qt.AlignTop
                 font.pointSize: Type.caption
                 text: qsTr("Allow changes")
                 onClicked: {
-                    panel.provider.allowMutations = true
+                    panel.watch.allowMutations = true
                     panel.writeRefusalText = ""
                     panel.writeRefusalChanges = false
                 }
@@ -2641,7 +2669,7 @@ Pane {
                     }
                 }
             }
-            model: !panel.open ? null : panel.rows ? panel.rows : panel.provider.watchlist
+            model: !panel.open ? null : panel.rows ? panel.rows : panel.watch ? panel.watch.rows : null
             // The keyboard: arrows move the current row, Delete removes it,
             // F2 or Enter writes a writable one.
             activeFocusOnTab: panel.open
@@ -2842,7 +2870,7 @@ Pane {
                 // Esc cancels; Tab or a click away writes, or holds text that
                 // is no value.
                 readonly property bool writable: model.writable === true &&
-                                                 panel.provider.canWriteWatch === true
+                                                 !!panel.watch && panel.watch.canWrite
                 // The value takes text at all: its editor stays made while a
                 // write runs, so the typed value, a held text and a confirmed
                 // read-back's flash show in it.
@@ -2893,8 +2921,8 @@ Pane {
                 // fromTab: the editor before it moved on here (C2), which
                 // opens it even while that editor's write still runs.
                 function startEdit(fromTab) {
-                    const may = fromTab === true ? editableRow && panel.provider.allowMutations !== false
-                                                   && panel.provider.connected === true : writable
+                    const may = fromTab === true ? editableRow && !!panel.watch && panel.watch.allowMutations
+                                                   && panel.watch.connected : writable
                     if (!may && isValue) {
                         panel.sayNotWritable(watchRow)
                         return
@@ -2992,7 +3020,7 @@ Pane {
                 // reading in its format; while the one read runs, that; with no
                 // reading, nothing.
                 readonly property string holdsTail: !isHeld ? ""
-                    : panel.provider.watchActive !== true && panel.provider.watchPending === true ? qsTr("reading the device…")
+                    : !panel.polling && !!panel.watch && panel.watch.pending ? qsTr("reading the device…")
                     : ok && shownText.length > 0 ? qsTr("device holds %1").arg(shownText) : ""
                 readonly property string heldLine: holdsTail.length === 0 ? heldReason
                     : qsTr("%1 · %2").arg(heldReason.replace(/\.$/, "")).arg(holdsTail)
@@ -3369,7 +3397,7 @@ Pane {
                             ? cellLoader.x + cellLoader.width - cellLoader.item.editorWidth - nameCell.x - nameCell.leafEnd - 2 * Type.padding
                             : 0
                         width: Math.max(0, Math.min(parent.width - nameCell.leafEnd - Type.padding, room))
-                        visible: watchRow.editing && watchRow.isValue && panel.provider.watchActive === true && width > Type.bodyPixels * 3
+                        visible: watchRow.editing && watchRow.isValue && panel.polling && width > Type.bodyPixels * 3
                         textFormat: Text.PlainText
                         text: watchRow.ok ? qsTr("Now %1").arg(watchRow.shownText) : watchRow.status
                         font.family: Type.fixedFamily
@@ -3628,8 +3656,7 @@ Pane {
                                            qsTr("Enter writes; Escape cancels.")].filter(part => part.length > 0).join(" ")
                         // Typing only checks; Enter, Tab, a click away or a choice writes.
                         checkText: function(text) {
-                            const result = typeof panel.provider.watchEditPreview === "function"
-                                ? panel.provider.watchEditPreview(watchRow.sourceRow, text) : null
+                            const result = panel.watch ? panel.watch.editPreview(watchRow.sourceRow, text) : null
                             const error = result && result.error ? result.error : ""
                             return { ok: error.length === 0 && text.length > 0,
                                      error: error.length === 0 && text.length === 0 ? qsTr("Enter a value.") : error,
@@ -3637,8 +3664,7 @@ Pane {
                         }
                         commitText: function(text) { panel.writeRow(watchRow, text) }
                         stepText: function(text, direction) {
-                            return typeof panel.provider.watchEditStep === "function"
-                                ? panel.provider.watchEditStep(watchRow.sourceRow, text, direction) : ""
+                            return panel.watch ? panel.watch.editStep(watchRow.sourceRow, text, direction) : ""
                         }
                         onTextHeld: function(text, reason) { panel.holdRowText(watchRow, text, reason) }
                         onOpenChanged: watchRow.cellOpen = open
@@ -3656,7 +3682,7 @@ Pane {
                 // S6: how the value compares with the set, read again with
                 // every reading and every set.
                 readonly property var setEntry: panel.setName.length > 0 && watchRow.sourceRow >= 0 && !watchRow.isGroup
-                                                ? (watchRow.text, panel.setValues, panel.provider.watchSetEntry(watchRow.sourceRow)) : null
+                                                ? (watchRow.text, panel.setValues, panel.watchSets.entry(watchRow.sourceRow)) : null
                 readonly property bool setDiffers: setEntry !== null && setEntry.differs === true
                 Repeater {
                     model: panel.extrasWidth > 0 && watchRow.sourceRow >= 0 && !watchRow.isGroup ? panel.columnsShown : []
@@ -3916,6 +3942,7 @@ Pane {
             Layout.minimumHeight: implicitHeight
             Layout.preferredHeight: implicitHeight
             provider: panel.provider
+            watch: panel.watch
             reducedMotion: panel.reducedMotion
             // The landing slot while a drag hovers the Watchlist (DD-1).
             landing: watchDrop.containsDrag && (watchDrop.plan !== null || watchDrop.count > 0)
@@ -3979,7 +4006,7 @@ Pane {
         nameFilters: [qsTr("Parameter sets (*.params)"), qsTr("Text files (*.txt)")]
         defaultSuffix: "params"
         onAccepted: {
-            const result = panel.provider.saveWatchSet(selectedFile, panel.selectedCount >= 2 ? panel.rows.selectedSourceRows() : [])
+            const result = panel.watchSets.save(selectedFile, panel.selectedCount >= 2 ? panel.rows.selectedSourceRows() : [])
             panel.say(result.message || "", 0)
         }
     }
@@ -3989,7 +4016,7 @@ Pane {
         fileMode: FileDialog.OpenFile
         title: qsTr("Compare with a parameter set")
         nameFilters: [qsTr("Parameter sets (*.params *.txt)"), qsTr("All files (*)")]
-        onAccepted: panel.say(panel.provider.loadWatchSet(selectedFile).message || "", 0)
+        onAccepted: panel.say(panel.watchSets.load(selectedFile).message || "", 0)
     }
 
     // Limits (S4-H): Low and High for a value, or every value of a selection;
@@ -4009,10 +4036,10 @@ Pane {
         readonly property string what: many > 0 ? qsTr("%Ln values", "", many) : path
         // Up and Down move a field by the device's step, as in the editor.
         function stepped(field, direction) {
-            if (many > 0 || row < 0 || typeof panel.provider.watchEditStep !== "function")
+            if (many > 0 || row < 0 || !panel.watch)
                 return false
             const sources = panel.sourcesAt(row)
-            const moved = sources.length === 1 ? panel.provider.watchEditStep(sources[0], field.text, direction) : ""
+            const moved = sources.length === 1 ? panel.watch.editStep(sources[0], field.text, direction) : ""
             if (moved.length === 0)
                 return false
             field.text = moved
@@ -4162,7 +4189,7 @@ Pane {
             id: rowFormatMenu
             objectName: "watchRowFormatMenu"
             title: qsTr("Number format")
-            enabled: panel.formatAvailable && typeof panel.provider.setWatchRowFormat === "function"
+            enabled: panel.formatAvailable
             ButtonGroup { id: rowFormatItems; exclusive: true }
             MenuItem {
                 objectName: "watchRowFormat_inherit"
@@ -4371,11 +4398,11 @@ Pane {
                 return
             }
             // A refusal is explained over the frame, then the drop refused.
-            if (Array.isArray(payload.items) && typeof panel.provider.dropPlan === "function") {
-                plan = panel.provider.dropPlan(payload.items, "watchlist")
+            if (Array.isArray(payload.items) && panel.drops) {
+                plan = panel.drops.plan(payload.items, "watchlist")
                 return
             }
-            if (typeof panel.provider.addWatchPaths !== "function") {
+            if (!panel.addAvailable) {
                 drag.accepted = false
                 return
             }

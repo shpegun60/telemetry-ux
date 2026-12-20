@@ -199,3 +199,16 @@ fake providers of `Bulk`, `Search`, `Standalone` and `TreeActions` hand their tr
 `FakeDeviceTree` (registered to QML as `Telemetry.Fakes` by `FakeDeviceTree::registerQml()`),
 which counts and refuses selections; `DeviceTreeKinds` and `DeviceTreeNamed` use
 `tests/support/EndpointModelTree.hpp`, a `DeviceTree` over a real `EndpointModel`.
+
+UX-4d: `telemetry_qml_independent_watch` (`IndependentWatch.cpp`) drives `WatchlistPanel` with the
+design's `PollerWatch` (doc/AC1H_API_DESIGN.md of the client, 3.7), completed, over a plain
+`QStandardItemModel` and a poller of the program's own - a facet that derives from `WatchValues`
+alone, handed as `watch:`, no provider, session or protocol: the three rows shown through the
+facet's own `WatchRows`, Start and Stop, the interval chosen from the list, a reading and a
+failed read in their rows, and everything the facet does not offer absent (no write box, no
+format, limits or sets, no "+" row, no tree boxes, no Batch or Plot). A second facet that adds
+`WatchFormats` shows the format control and takes a choice and a reset. It relies only on what
+`WatchValues.hpp` writes down. The fixtures of `Narrow`, `Standalone`, `TypedWatch`, `WatchTree`,
+`WatchLook`, `Bulk`, `TreeActions`, `DeviceTreeKinds` and `DeviceTreeNamed` keep their flat watch
+members and hand the panel a `ScriptedWatch` (`tests/support/ScriptedWatch.hpp`), a `WatchValues`
+over any object that has them.

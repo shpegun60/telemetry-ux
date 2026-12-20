@@ -7,6 +7,7 @@
 // counts reads. At 100 % and 125 %; exact pixels at 100 %. No network or device
 // I/O. MIT.
 #include "PathLabelChecks.hpp"
+#include "../support/ScriptedWatch.hpp"
 #include "ScriptSteps.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/WatchFormat.hpp>
@@ -140,9 +141,13 @@ class Look final : public QObject {
 	Q_PROPERTY(int watchRevision MEMBER revision NOTIFY changed)
 	Q_PROPERTY(telemetry::ux::UndoHistory* history MEMBER history NOTIFY changed)
 	Q_PROPERTY(QVariantMap watchLimits MEMBER limits NOTIFY changed)
+	// The panel reads this fixture through its facets (UX-4d).
+	Q_PROPERTY(QObject* watch READ watchFacet CONSTANT)
 public:
+	QObject* watchFacet() { return &facet; }
 	Model model;
 	ux::WatchRows rows;
+	telemetry::ux::fakes::ScriptedWatch facet{this};
 	QVector<Value> values;
 	QHash<quint64, QString> modeNames{{0, QStringLiteral("Off")}, {1, QStringLiteral("Run")}, {2, QStringLiteral("Idle")}};
 	bool active = false, pending = false, allow = true, writing = false, individual = false;
@@ -2051,6 +2056,7 @@ int main(int argc, char** argv)
 	QGuiApplication app(argc, argv);
 	QQuickStyle::setStyle(QStringLiteral("Basic"));
 	telemetry::ux::registerQmlTypes();
+	telemetry::ux::fakes::ScriptedWatch::registerQml();
 	qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& text) {
 		if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
 			++warnings;

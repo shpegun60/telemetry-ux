@@ -7,6 +7,12 @@
 // refused in words. Several pasted lines are added at once, "path = value"
 // lines copied from the Watchlist included. Presentation only: the provider
 // resolves and adds. MIT.
+//
+// It takes the Watchlist's source as a typed facet: `watch` (a WatchValues),
+// which by default is the `watch` of the `provider` (a PanelProvider), and
+// which the host may set instead with no provider at all. The row completes
+// what is typed from the facet (a facet that lists nothing gives a row that
+// still checks and adds what is typed) and says "Allow changes" through it.
 import QtQuick
 
 PathAddRow {
@@ -14,6 +20,9 @@ PathAddRow {
     objectName: "watchAddRow"
     namePrefix: "watchAdd"
     target: PathCompletion.Watchlist
+    property WatchValues watch: provider && provider.watch ? provider.watch : null
+    completionSource: watch
+    facet: watch
     // Enter on a value already watched: show its row (a source row).
     signal reveal(int row, string notice)
     restText: qsTr("Add a path")
@@ -26,7 +35,7 @@ PathAddRow {
             watchAdd.clear()
         }
         function add(lines) {
-            const result = watchAdd.provider.addWatchPaths(lines)
+            const result = watchAdd.watch ? watchAdd.watch.addPaths(lines) : null
             if (!result)
                 return null
             const added = result.added || 0

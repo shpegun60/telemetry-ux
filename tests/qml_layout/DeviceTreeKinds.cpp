@@ -6,6 +6,7 @@
 // network or device I/O. MIT.
 #include "../support/EndpointModelTree.hpp"
 #include "../support/PanelFakes.hpp"
+#include "../support/ScriptedWatch.hpp"
 #include <Telemetry/UX/DynamicModels.hpp>
 #include <Telemetry/UX/PresentationOverlay.hpp>
 #include <integration/encoded/Backend.hpp>
@@ -173,11 +174,14 @@ class Provider final : public QObject {
 	Q_OBJECT
 	Q_PROPERTY(telemetry::ux::DeviceTree* tree READ tree CONSTANT)
 	Q_PROPERTY(int watchRevision READ watchRevision CONSTANT)
+	// The boxes below, as the panel reads them: through the watch facet.
+	Q_PROPERTY(QObject* watch READ watchFacet CONSTANT)
 public:
-	explicit Provider(ux::EndpointModel* shown) : model(shown), facet(shown)
+	explicit Provider(ux::EndpointModel* shown) : model(shown), facet(shown), scripted(this)
 	{
 		facet.setPreviews(&previewing);
 	}
+	QObject* watchFacet() { return &scripted; }
 	ux::DeviceTree* tree() { return &facet; }
 	QModelIndex selected() const { return facet.selectedEndpointIndex(); }
 	int watchRevision() const { return 0; }
@@ -193,6 +197,7 @@ public:
 	ux::EndpointModel* model;
 	ux::fakes::FakeTreePreviews previewing;
 	ux::fakes::EndpointModelTree facet;
+	ux::fakes::ScriptedWatch scripted;
 };
 
 void settle(int ms = 60)

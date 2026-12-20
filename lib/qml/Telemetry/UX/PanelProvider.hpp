@@ -9,6 +9,7 @@
 #include "ModbusMap.hpp"
 #include "TreeDrops.hpp"
 #include "ValueDeclarations.hpp"
+#include "WatchValues.hpp"
 #include <QtCore/QObject>
 #include <QtQml/qqmlregistration.h>
 
@@ -27,6 +28,9 @@ class PanelProvider : public QObject {
 	Q_PROPERTY(telemetry::ux::TreeDrops* drops READ drops CONSTANT)
 	// What the device declares of a value: unit, range, step, default.
 	Q_PROPERTY(telemetry::ux::ValueDeclarations* declarations READ declarations CONSTANT)
+	// The Watchlist's values and, as watch.formats, watch.limits and watch.sets,
+	// its optional abilities (UX-4d).
+	Q_PROPERTY(telemetry::ux::WatchValues* watch READ watch CONSTANT)
 public:
 	explicit PanelProvider(QObject* parent = nullptr) : QObject(parent) {}
 
@@ -34,6 +38,7 @@ public:
 	virtual DeviceTree* tree() const { return nullptr; }
 	virtual TreeDrops* drops() const { return nullptr; }
 	virtual ValueDeclarations* declarations() const { return nullptr; }
+	virtual WatchValues* watch() const { return nullptr; }
 
 Q_SIGNALS:
 	void changed();

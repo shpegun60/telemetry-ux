@@ -48,17 +48,17 @@ The provider exposes notifying properties:
 | Properties | Contract |
 | --- | --- |
 | `values`, `responses` | QAbstractItemModel objects owned by the host (`endpoints` is `tree.endpoints`, below) |
-| `watchlist` | QAbstractListModel owned by the host |
+| `watchlist` | QAbstractListModel owned by the host (the Watchlist reads `watch.rows`, below) |
 | `selection`, `serviceResponseEndpoint` | QString display names |
 | `tree.selectedEndpointIndex` | The current `QModelIndex` in `tree.endpoints`; invalid when none is selected. Enables selection highlighting in `EndpointTreePanel`. |
 | `connected`, `busy`, `editing` | Connection/operation/draft state |
 | `selectionRequiresDiscard` | Optional host guard for changed input, including invalid editor text. Supplied by both built-in providers; independent of `canApply`. |
 | `canEdit`, `canApply`, `canRefresh` | Host-authorized Field actions |
 | `commandSelected`, `canExecute`, `serviceSelected`, `canCallService` | Operation selection and action gates |
-| `watchActive`, `watchPending`, `canAddWatch`, `watchCount` | Watchlist state and gates |
-| `watchStatus`, `writeOutcome`, `commandOutcome`, `serviceOutcome`, `statusText` | Already-classified display text; the view does not infer execution certainty |
-| `watchIndividual`, `watchIntervalMs` | Writable watch mode and polling interval (0 to 60000 ms; 0 reads continuously at low priority); the provider validates changes |
-| `watchIntervalMinimumMs` | The smallest interval the provider accepts (0 here); the interval box starts there, at 1 for a provider that does not say |
+| `watch.active`, `watch.pending`, `watch.canAdd`, `watch.count` | Watchlist state and gates (UX-4d: the former `watchActive`, `watchPending`, `canAddWatch`; `watchCount` stays a provider member too) |
+| `watch.status`, `writeOutcome`, `commandOutcome`, `serviceOutcome`, `statusText` | Already-classified display text; the view does not infer execution certainty |
+| `watch.individual`, `watch.interval` | Writable watch mode and polling interval (0 to 60000 ms; 0 reads continuously at low priority); the provider validates changes |
+| `watch.intervalMinimum` | The smallest interval the provider accepts (0 here); the interval box starts there, at 1 for a provider that does not say |
 | `tree.previews.supported` | Optional Dynamic Qt Session capability; shows the tree's Preview values control when available (`tree.previews` is null where there are none) |
 | `selectionInfo`, `definitions`, `definitionRootIndex` | Optional Dynamic metadata map and filtered definition tree for the selected endpoint before a value is read |
 
@@ -548,6 +548,72 @@ answers from its descriptor and the provider's adapter forwards to it.
 `FakeValueDeclarations`; `tests/qml_layout/IndependentTree.cpp` drives `EndpointTreePanel` with a
 plain `QStandardItemModel` and these - no provider, no session, no protocol - and relies on
 nothing the contract does not say.
+
+### The Watchlist's facets (UX-4d)
+
+`WatchlistPanel` and `WatchAddRow` (and `EndpointTreePanel`'s watch boxes) read the
+Watchlist through `WatchValues` and three optional abilities reached from it. Each is a
+settable typed property of the panel that defaults from `provider` (a `PanelProvider`,
+optional: a host with none sets the facets itself, a panel with no `watch` is an empty
+Watchlist):
+
+| Panel property | Facet | What it carries |
+| --- | --- | --- |
+| `watch` | `WatchValues` | `rows` (the model), `shown` (what the list or tree draws), `active`, `interval` (ms), `intervalMinimum`, `start()`, `stop()`, `refresh()`, `count`, `limit`, `readable`, `pending`, `status`, `pace`, `individual`, `readManySupported`, `requiresExplicitIndividual`, `pushAllowed`, `pushOffered`, `changesWhilePolling`, `revision`; `canAdd` / `addSelection()`, `canAddPaths`, `checkPath(text)`, `addPaths(lines)`, `removeRows(rows)`, `clear()`, `paths()`, `rowOf(path)`; writing a row: `canWrite`, `writing`, `writeOutcome` (an `Outcome`), `writeOutcomeText`, `writeOutcomeAt`, `write(row, text)`, `hold(row, text, reason)`, `dropHeld(row)`, `editPreview`, `editStep`, `rangeRefusal`, the signal `writeFinished(confirmed)`; the Device tree's boxes: `treeBoxes`, `treeState(index)`, `treeRefusal(index)`, `treeTally(index)`, `treeCandidate(index)`, `setTreeWatched(indexes, watched)`, `addTreeRows(indexes)` |
+| `watch.formats` | `WatchFormats` | `format`, `ownCount`, `choose(format)`, `setRowFormat(rows, format)`, `reset()`, `differ()`; null: no format control |
+| `watch.limits` | `WatchLimits` | `limits`, `rangeBeyond`, `setLimits(rows, low, high)`, `defaultLines(rows)`; null: no Limits, no range marks |
+| `watch.sets` | `WatchSets` | `set`, `name`, `save(file, rows)`, `load(file)`, `clear()`, `entry(row)`, `missing()`; null: no parameter sets |
+| `drops` | `TreeDrops` | the drop's plan and effect (UX-4b) |
+| `declarations` | `ValueDeclarations` | a value's properties (UX-4b) |
+
+**The minimum** is `rows`, `active`, `interval`, `setInterval()`, `start()` and `stop()`: the
+panel then shows the rows as a list or a tree, Start, Stop and the interval, and nothing it
+cannot do - no write box (`canWrite` false), no format, limits or sets menus (null
+sub-facets), no "+" row (`canAddPaths` false), no boxes in the Device tree (`treeBoxes` false),
+no drops. `tests/qml_layout/IndependentWatch.cpp` drives the panel with exactly that: the
+design's `PollerWatch` over a plain `QStandardItemModel`, no provider, session or protocol, and a
+second facet that adds number formats and so shows the format control. The Batch and the Plot
+are still read from `provider` (`batchSupported`, `addBatchPaths`, `watchTraces`) until their
+facets arrive (UX-4e); a panel with no `provider` has no Plot item and no Batch step.
+
+**The contract of `rows`** is written in full in the header comment of `WatchValues.hpp`; in
+short. `rows` is any `QAbstractItemModel`, one row per watched value; the panel never reads it
+itself, it reads `shown`, which finds the roles by name, so a `QStandardItemModel`, a
+`ListModel` or a class of your own serves. Required roles (the row delegate declares them):
+`name` (the value's path), `status` (`"Ok"`; `"Pending"`, `"Not read"`, `"Stale"`,
+`"ReadError"` or `"Failed: <why>"`; any other word is shown as it is) and `text` (the value as
+text). Optional roles, each with the default a missing one reads as: `writable` (false),
+`writeRefusal`, `editorKind` (`"text"`, `"bool"`, `"enum"`), `editorText`, `editorChoices`,
+`editorChoicesTruncated`, `writeScope`, `typeText`, `access` (`"rw"` / `"r-"`), `unit`,
+`sampleValue`, `sampleExact`, `shownText` (the value in its format; default `text`), `format`,
+`valueWord`, `valueCode`, `heldText`, `heldReason`, `heldKind`, `writeState`, `writtenText`,
+`writtenAt`, `changedAt`, `pushed`, `limitsHint`, `rangeBeyond`, `rangeStatus`, `rangeWords`,
+`rangeText`, `defaultShort`, `defaultWords`, `defaultText`, `watchKey` (the tree's order; without
+it the rows' own), `leafStart`, `member`, `pathTypes`. A fixed fact of the contract: a
+"source row" in every facet member is a row of `rows`.
+
+**The contract of `shown`** is a `QObject` that is also a list model. The default - what the
+base makes when a backend does not override `shown()` - is a `WatchRows` over `rows`, and it is
+what a backend should use: it supplies the list and the tree, folds, sorting, optional columns,
+and the selection. A backend that returns its own object takes on the members of `WatchRows`
+the panel calls, each probed so a missing one switches off only what it serves: the properties
+`tree`, `sorted`, `columns`, `selectedCount`, `count` and the invokables `select`,
+`selectRange`, `selectAll`, `clearSelection`, `isSelected`, `anchorRow`, `selectedRows`,
+`selectedSourceRows`, `selectedLines`, `allSourceRows`, `sourceRows`, `lines`, `cells`,
+`plotValues`, `reveal`, `revealPath`, `setExpanded`, `setExpandedUnder`, `expandAll`,
+`collapseAll`, `parentRow`, `branchSpan`.
+
+**How the Dynamic provider provides them.** Small adapters in `ProviderFacets.hpp`, as for
+the tree: every member forwards to the provider's method of the same meaning, `changed()`
+is the provider's `stateChanged()` passed on (always, for `watch`, which the panel reads almost
+whole; only when the format, the limits or the set moved, for the three abilities). The
+provider's `writeKind` word is an `Outcome` on the facet: `confirmed` is `Done`, `differs`
+is `Differs`, `unconfirmed` is `Unknown`, `refused` is `Refused`, and `writing` and "" are
+`None` (a write on its way is `writing`).
+
+`tests/support/ScriptedWatch.hpp` is a `WatchValues` over any object that has the provider's
+flat watch members (a QML `QtObject` fixture, a C++ fake); the panel checks that drive scripted
+fixtures use it, and `tests/qml_layout/IndependentWatch.cpp` uses none of it.
 
 ## Undo and Redo (UR-1)
 
