@@ -46,10 +46,13 @@ public:
 	};
 	QList<Value> values() const
 	{
+		if (empty)
+			return {};
 		return {{QStringLiteral("analyzer/U1"), QStringLiteral("V")},
 		        {QStringLiteral("analyzer/I1"), QStringLiteral("A")},
 		        {QStringLiteral("analyzer/Lost"), QString{}}};
 	}
+	bool empty = false;
 	std::optional<float> read(int row)
 	{
 		++reads;
@@ -98,6 +101,14 @@ public:
 		Q_EMIT changed();
 	}
 	int polls() const { return polls_; }
+	// A value the program starts to watch after the panel is open.
+	void append(const QString& path)
+	{
+		auto* item = new QStandardItem;
+		item->setData(path, Name);
+		item->setData(QStringLiteral("Not read"), Status);
+		rows_.appendRow(item);
+	}
 	// One reading now, as a timer tick makes it.
 	void poll()
 	{
@@ -218,9 +229,13 @@ int main(int argc, char** argv)
 		PollerWatch watch(poller);
 		Poller formattedPoller;
 		FormattedWatch formatted(formattedPoller);
+		Poller latePoller;
+		latePoller.empty = true;
+		PollerWatch late(latePoller);
 		QQmlApplicationEngine engine;
 		engine.rootContext()->setContextProperty(QStringLiteral("ownPoller"), &watch);
 		engine.rootContext()->setContextProperty(QStringLiteral("ownFormatted"), &formatted);
+		engine.rootContext()->setContextProperty(QStringLiteral("ownLate"), &late);
 		engine.load(QUrl(QStringLiteral("qrc:/IndependentWatch.qml")));
 		CHECK(!engine.rootObjects().isEmpty());
 		auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().last());
@@ -301,6 +316,39 @@ int main(int argc, char** argv)
 		// The facet's helpers: a path finds its row, and the paths come in order.
 		CHECK(watch.paths() == QStringList({QStringLiteral("analyzer/U1"), QStringLiteral("analyzer/I1"), QStringLiteral("analyzer/Lost")}));
 		CHECK(watch.rowOf(QStringLiteral("analyzer/I1")) == 1 && watch.rowOf(QStringLiteral("nothing")) == -1);
+
+		// 5b. No facet at all: the interval list is disabled, and a choice or "Other..."
+		// sent to it anyway touches nothing (no warning).
+		QQuickWindow* bare = nullptr;
+		QQuickWindow* later = nullptr;
+		for (auto* candidate : window->findChildren<QQuickWindow*>()) {
+			if (named(candidate->contentItem(), "noWatch"))
+				bare = candidate;
+			if (named(candidate->contentItem(), "lateWatch"))
+				later = candidate;
+		}
+		CHECK(bare && later);
+		auto* noWatch = named(bare->contentItem(), "noWatch");
+		CHECK(noWatch && noWatch->property("watch").value<QObject*>() == nullptr);
+		auto* bareEvery = named(noWatch, "watchInterval");
+		CHECK(bareEvery && !bareEvery->isEnabled());
+		const int warningsBefore = warnings;
+		bareEvery->setProperty("currentIndex", 3);
+		CHECK(QMetaObject::invokeMethod(bareEvery, "activated", Q_ARG(int, 3)));
+		CHECK(QMetaObject::invokeMethod(bareEvery, "activated", Q_ARG(int, evaluate(noWatch, QStringLiteral("intervalChoices.length - 1")).toInt())));
+		settle();
+		CHECK(warnings == warningsBefore);
+		CHECK(!named(noWatch, "startWatchButton")->isEnabled());
+
+		// 5c. A model filled after the panel is open: the count, Start and the rows follow.
+		auto* lateWatch = named(later->contentItem(), "lateWatch");
+		CHECK(lateWatch && evaluate(lateWatch, QStringLiteral("count")).toInt() == 0);
+		CHECK(!named(lateWatch, "startWatchButton")->isEnabled());
+		late.append(QStringLiteral("analyzer/Late"));
+		settle();
+		CHECK(evaluate(lateWatch, QStringLiteral("count")).toInt() == 1);
+		CHECK(rowNamed(lateWatch, QStringLiteral("analyzer/Late")));
+		CHECK(named(lateWatch, "startWatchButton")->isEnabled());
 
 		// The panel names the Outcome numbers it reads a write's end by; they are the enum's.
 		using telemetry::ux::Outcome;

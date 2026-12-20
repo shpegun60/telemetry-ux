@@ -22,8 +22,26 @@ QVariantMap WatchValues::refused()
 	return {{QStringLiteral("status"), QStringLiteral("refused")}, {QStringLiteral("message"), QString{}}};
 }
 
+void WatchValues::follow() const
+{
+	auto* model = rows();
+	if (model == followed_.data())
+		return;
+	if (followed_)
+		QObject::disconnect(followed_, nullptr, this, nullptr);
+	followed_ = model;
+	if (!model)
+		return;
+	const auto tell = [this] { Q_EMIT const_cast<WatchValues*>(this)->changed(); };
+	connect(model, &QAbstractItemModel::rowsInserted, this, tell);
+	connect(model, &QAbstractItemModel::rowsRemoved, this, tell);
+	connect(model, &QAbstractItemModel::modelReset, this, tell);
+	connect(model, &QAbstractItemModel::layoutChanged, this, tell);
+}
+
 QObject* WatchValues::shown() const
 {
+	follow();
 	auto* model = rows();
 	if (!shown_) {
 		// The facet owns it: it lives as long as the backend does.

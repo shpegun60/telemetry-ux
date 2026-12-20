@@ -23,6 +23,33 @@ Window {
         height: 420
         visible: true
         color: Theme.surfaceWindow
+        // No provider and no facet: an empty Watchlist that must not be driven.
+        WatchlistPanel {
+            objectName: "noWatch"
+            anchors.fill: parent
+            collapsible: false
+            framed: false
+        }
+    }
+    Window {
+        width: 560
+        height: 420
+        visible: true
+        color: Theme.surfaceWindow
+        // A facet whose model is filled after the panel is open.
+        WatchlistPanel {
+            objectName: "lateWatch"
+            anchors.fill: parent
+            collapsible: false
+            framed: false
+            watch: ownLate
+        }
+    }
+    Window {
+        width: 560
+        height: 420
+        visible: true
+        color: Theme.surfaceWindow
         WatchlistPanel {
             objectName: "formatWatch"
             anchors.fill: parent

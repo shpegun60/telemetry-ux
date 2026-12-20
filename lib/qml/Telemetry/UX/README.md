@@ -583,7 +583,7 @@ text). Optional roles, each with the default a missing one reads as: `writable` 
 `writeRefusal`, `editorKind` (`"text"`, `"bool"`, `"enum"`), `editorText`, `editorChoices`,
 `editorChoicesTruncated`, `writeScope`, `typeText`, `access` (`"rw"` / `"r-"`), `unit`,
 `sampleValue`, `sampleExact`, `shownText` (the value in its format; default `text`), `format`,
-`valueWord`, `valueCode`, `heldText`, `heldReason`, `heldKind`, `writeState`, `writtenText`,
+`valueWord`, `valueCode`, `heldText`, `heldReason`, `heldKind`, `writeOutcome` (an `Outcome` number), `writing`, `writtenText`,
 `writtenAt`, `changedAt`, `pushed`, `limitsHint`, `rangeBeyond`, `rangeStatus`, `rangeWords`,
 `rangeText`, `defaultShort`, `defaultWords`, `defaultText`, `watchKey` (the tree's order; without
 it the rows' own), `leafStart`, `member`, `pathTypes`. A fixed fact of the contract: a

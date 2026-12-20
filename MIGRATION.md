@@ -3946,8 +3946,7 @@ on a facet alone.
   UX-4f): `watchlist`, `watchCount`, `watchPaths`, `addWatchPaths`, `watchTraces`, `dropPlan`,
   `dropOn`, and the host API (`watchBindings`, `addWatchBindings`, `restoreWatchBindings`,
   `watchRowFormats`, `setWatchRowFormats`, `restoreWatchLimits`).
-- The Watchlist row role `writeState` is unchanged here (it becomes `writeOutcome` plus `writing`
-  in the names PR).
+- The Watchlist row roles the panel reads for a write are `writeOutcome` (an `Outcome` number) and `writing` (a bool), as the names PR made them.
 - A host with its own provider that is no `PanelProvider` (a `QtObject`) hands the panel
   `watch: ...` and keeps `provider: ...` for the Batch and the Plot.
 - A `rows` model of a backend with no `watchRows` is now shown as a list or a tree, and its rows can

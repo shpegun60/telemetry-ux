@@ -1678,9 +1678,11 @@ ThemedPane {
                     readonly property real barWidth: implicitContentWidth + leftPadding + rightPadding
                     verticalPadding: 0
                     currentIndex: panel.intervalIndex
-                    enabled: !panel.active
+                    enabled: !panel.active && !!panel.watch
                     onActivated: index => {
                         const ms = panel.intervalChoices[index].ms
+                        if (!panel.watch)
+                            return
                         if (ms >= 0)
                             panel.watch.interval = ms
                         else
@@ -1725,7 +1727,8 @@ ThemedPane {
                         interval.forceActiveFocus()
                     }
                     onAccepted: {
-                        panel.watch.interval = Number(text)
+                        if (panel.watch)
+                            panel.watch.interval = Number(text)
                         finish()
                     }
                     Keys.onEscapePressed: finish()

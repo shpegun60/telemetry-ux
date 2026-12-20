@@ -55,7 +55,11 @@
 //   valueWord, valueCode QString ""     a bool's or enum's word and its code, two tones
 //   heldText, heldReason, heldKind QString ""  a text left in the row (a refused write, an
 //                                       invalid text) with why and its kind
-//   writeState          QString ""      "pending", "confirmed", "differs", "unconfirmed" or ""
+//   writeOutcome        int     0       how the row's last write ended, a Telemetry.Outcome number
+//                                       (None 0, Done 1, Refused 3, Unknown 4, Differs 5); a Done
+//                                       flashes the cell, a Differs marks the row, an Unknown with
+//                                       writtenText shows it as not read back
+//   writing             bool    false   a write of this row is on its way
 //   writtenText         QString ""      the text the last write sent
 //   writtenAt           double  0       when, ms since the epoch
 //   changedAt           double  0       when the value last changed, ms since the epoch
@@ -213,7 +217,14 @@ public:
 	// ---- defaults ----
 	// A WatchRows over rows(), made once and kept; rebuilt over another rows().
 	virtual QObject* shown() const;
-	virtual int count() const { return rows() ? rows()->rowCount() : 0; }
+	// Follows rows(): its rows coming, going or all replaced tell changed(), so a
+	// model filled after the panel is open is seen (the count and readable below
+	// depend on it). The connection is made the first time either is asked.
+	virtual int count() const
+	{
+		follow();
+		return rows() ? rows()->rowCount() : 0;
+	}
 	virtual int limit() const { return INT_MAX; }
 	virtual bool readable() const { return count() > 0; }
 	virtual bool pending() const { return false; }
@@ -381,7 +392,9 @@ protected:
 	static QVariantMap refused();
 
 private:
+	void follow() const;
 	mutable QPointer<WatchRows> shown_;
+	mutable QPointer<QAbstractItemModel> followed_;
 };
 
 } // namespace telemetry::ux
