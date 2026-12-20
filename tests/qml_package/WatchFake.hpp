@@ -12,11 +12,18 @@ class WatchFake : public telemetry::ux::WatchValues {
 	Q_PROPERTY(QAbstractItemModel* model READ rows WRITE setModel NOTIFY changed)
 	Q_PROPERTY(QString line READ status WRITE setLine NOTIFY changed)
 	Q_PROPERTY(int total READ count WRITE setTotal NOTIFY changed)
+	// true: the rows are shown as a plain list (shown() is null); false: the facet's default, a WatchRows.
+	Q_PROPERTY(bool plain READ plain WRITE setPlain NOTIFY changed)
 public:
 	explicit WatchFake(QObject* parent = nullptr) : WatchValues(parent) {}
 	QAbstractItemModel* rows() const override { return model_; }
-	// The check pins literal text in the plain list the host's rows were always shown in.
-	QObject* shown() const override { return nullptr; }
+	QObject* shown() const override { return plain_ ? nullptr : WatchValues::shown(); }
+	bool plain() const { return plain_; }
+	void setPlain(bool plain)
+	{
+		plain_ = plain;
+		Q_EMIT changed();
+	}
 	bool active() const override { return false; }
 	int interval() const override { return interval_; }
 	void setInterval(int milliseconds) override
@@ -49,5 +56,6 @@ private:
 	QAbstractItemModel* model_ = nullptr;
 	QString line_;
 	int total_ = 0, interval_ = 1000;
+	bool plain_ = false;
 };
 #endif
