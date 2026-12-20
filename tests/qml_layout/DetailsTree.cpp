@@ -490,6 +490,7 @@ int main(int argc, char** argv)
 			QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
 			type("300");
 			rig.key(Qt::Key_Tab);
+			CHECK(window->grabWindow().save(QDir(out).filePath(QStringLiteral("details-left-unparsed.png"))));
 			// The value the cell opened with: typing is live in Details, so
 			// "30" (typed on the way to "300") was the draft's, and leaving
 			// with no value puts it back, so "Not changed" is true and Apply
@@ -499,7 +500,6 @@ int main(int argc, char** argv)
 			      QStringLiteral("Not changed: “300” · u8 takes 0 to 255."));
 			CHECK(cell(level)->property("open").toBool());
 			CHECK(window->activeFocusItem() && item(level)->isAncestorOf(window->activeFocusItem()));
-			CHECK(window->grabWindow().save(QDir(out).filePath(QStringLiteral("details-left-unparsed.png"))));
 			rig.key(Qt::Key_Escape);
 			fake->setProperty("editing", false);
 			fake->setProperty("draftOpens", false);
