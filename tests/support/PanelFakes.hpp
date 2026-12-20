@@ -9,6 +9,8 @@
 #include <Telemetry/UX/ModbusMap.hpp>
 #include <Telemetry/UX/TreeDrops.hpp>
 #include <Telemetry/UX/TreePreviews.hpp>
+#include <Telemetry/UX/UndoHistory.hpp>
+#include <Telemetry/UX/UndoStep.hpp>
 #include <Telemetry/UX/ValueDeclarations.hpp>
 #include <QtCore/QStringList>
 #include <QtCore/QVariantList>
@@ -179,16 +181,25 @@ private:
 	bool refuse_ = false;
 };
 
-// Drops that plan and record: every item is a value, a group counts as `fan`.
+// Drops that plan and record: every item is a value. A drop keeps an Undo step
+// in the facet's own history and answers its serial, as a backend that takes
+// drops as steps does; `held` makes the plan say everything is in already.
 class FakeTreeDrops final : public TreeDrops {
 	Q_OBJECT
 public:
+	FakeTreeDrops()
+	    : target_([](const QString&, const QVariantMap&, const QStringList&) { return UndoOutcome{}; },
+	              [] { return QString{}; })
+	{
+	}
 	QVariantMap plan(const QVariantList& items, const QString& target) const override
 	{
 		const int count = int(items.size());
 		if (refuse_)
 			return {{QStringLiteral("status"), QStringLiteral("refused")}, {QStringLiteral("refusal"), QStringLiteral("not here")}};
-		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("count"), count},
+		const bool held = held_ && target == QLatin1String("watchlist");
+		return {{QStringLiteral("status"), held ? QStringLiteral("held") : QStringLiteral("ok")}, {QStringLiteral("count"), count},
+		        {QStringLiteral("from"), QStringLiteral("measure")},
 		        {QStringLiteral("words"), QStringLiteral("%1 into %2").arg(count).arg(target)}};
 	}
 	QVariantMap drop(const QVariantList& items, const QString& target) override
@@ -198,15 +209,21 @@ public:
 		if (!refuse_) {
 			result.insert(QStringLiteral("added"), int(items.size()));
 			result.insert(QStringLiteral("message"), QStringLiteral("Added %1 to %2").arg(items.size()).arg(target));
+			UndoPart part{&target_, QStringLiteral("watch.rows"), {}, {{QStringLiteral("n"), int(dropped_.size())}}};
+			result.insert(QStringLiteral("serial"), history_.record(QStringLiteral("Add to %1").arg(target), {part}));
 		}
 		return result;
 	}
+	UndoHistory* history() const override { return &history_; }
 	void setRefuse(bool refuse) { refuse_ = refuse; }
+	void setHeld(bool held) { held_ = held; }
 	// target and items of each drop, in order.
 	const QList<QPair<QString, QVariantList>>& dropped() const { return dropped_; }
 
 private:
-	bool refuse_ = false;
+	bool refuse_ = false, held_ = false;
+	mutable UndoHistory history_;
+	UndoFunctions target_;
 	QList<QPair<QString, QVariantList>> dropped_;
 };
 

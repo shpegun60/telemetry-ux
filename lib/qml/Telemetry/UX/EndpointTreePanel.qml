@@ -201,8 +201,10 @@ ThemedPane {
             return true
         }
         const plan = drops.plan(items, "watchlist")
-        if (plan.status === "held") {
-            // Everything is watched: Space takes it out, as the box does.
+        if (plan.status === "held" && watchApi) {
+            // Everything is watched: Space takes it out, as the box does -
+            // through the provider's watch boxes; a tree without them hands
+            // the drop to its facet like any other.
             const indexes = pickedFor(index)
             return applyWatch(indexes, false, plan.from.length > 0 ? plan.from : qsTr("the picked rows"), true)
         }
@@ -356,9 +358,10 @@ ThemedPane {
     // the Dynamic one takes them between two reads.
     readonly property bool watchLocked: provider && provider.watchActive === true &&
                                         provider.watchChangesWhilePolling !== true
-    // The provider's history (UR-1): the status line offers the Undo of the
+    // The provider's history (UR-1), else the drop facet's: the status line offers the Undo of the
     // step it speaks of while that step is the one Undo would take.
-    readonly property var history: provider && provider.history ? provider.history : null
+    readonly property var history: provider && provider.history ? provider.history
+                                    : drops && drops.history ? drops.history : null
     readonly property string pollingShort: qsTr("Stop polling to change the Watchlist.")
     readonly property string pollingFull: qsTr("Stop polling to change the Watchlist.")
     // Off until the user turns it on: a preview reads the device in the
