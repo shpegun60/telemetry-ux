@@ -18,7 +18,7 @@ import QtQml.Models
 import "TreeBranch.js" as TreeBranch
 import "TreeKeys.js" as TreeKeys
 
-Pane {
+ThemedPane {
     id: panel
     objectName: "endpointTreePane"
     // Optional: a host hands the facets below one by one, or hands the
@@ -209,6 +209,8 @@ Pane {
         return dropOnTarget(items, "watchlist")
     }
     function dropOnTarget(items, target) {
+        if (!drops)
+            return false
         const result = drops.drop(items, target)
         const words = result.message || result.refusal || ""
         batchCalls = []
@@ -364,23 +366,23 @@ Pane {
     property bool previewValues: false
     // How often a cycle reads the Fields in view while previews are on (PV-2);
     // turning them on from the menu picks 2 s. A host saves both with its project.
-    property int previewIntervalMs: 2000
+    property int previewInterval: 2000
     // One of the intervals the Values menu offers.
     component PreviewEvery: MenuItem {
         required property int ms
         objectName: "endpointPreviewEvery" + ms
         text: qsTr("Every %1").arg(panel.previewIntervalText(ms))
         checkable: true
-        checked: panel.previewValues && panel.previewIntervalMs === ms
+        checked: panel.previewValues && panel.previewInterval === ms
         onTriggered: {
-            panel.previewIntervalMs = ms
+            panel.previewInterval = ms
             panel.previewValues = true
         }
     }
-    onPreviewIntervalMsChanged: if (previewValues && previews)
-                                    previews.interval = previewIntervalMs
+    onPreviewIntervalChanged: if (previewValues && previews)
+                                    previews.interval = previewInterval
     onPreviewValuesChanged: if (previewValues && previews)
-                                previews.interval = previewIntervalMs
+                                previews.interval = previewInterval
     // Said while the tree has no rows; a host words it for its state
     // ("Reconnect to see…" after a dropped connection).
     property string emptyText: qsTr("Connect to see the device's Fields, Commands and Services.")
@@ -1919,18 +1921,8 @@ Pane {
         running: panel.previewDemandActive
         onTriggered: panel.updatePreviewDemand()
     }
-    // The defaults are the Theme's roles; a host may still set the palette.
-    palette.window: Theme.surfaceWindow
-    palette.windowText: Theme.textPrimary
     // The docks' surface, as descriptor.bin's; a host may set its own.
-    palette.base: Theme.surfaceWindow
-    palette.alternateBase: Theme.surfaceAlternate
-    palette.text: Theme.textPrimary
-    palette.button: Theme.buttonFill
-    palette.buttonText: Theme.textPrimary
-    palette.highlight: Theme.stateSelected
-    palette.highlightedText: Theme.selectedForeground
-    palette.placeholderText: Theme.textMuted
+    baseFill: Theme.surfaceWindow
     // A card on its own; inside a dock, which titles and frames it, a plain
     // surface edge to edge.
     property bool framed: true
@@ -2068,14 +2060,14 @@ Pane {
                 objectName: "endpointPreviewValues"
                 visible: panel.previewsSupported
                 flat: true
-                text: panel.previewValues ? qsTr("Values: every %1").arg(panel.previewIntervalText(panel.previewIntervalMs))
+                text: panel.previewValues ? qsTr("Values: every %1").arg(panel.previewIntervalText(panel.previewInterval))
                                           : qsTr("Values: off")
                 onClicked: previewMenu.open()
                 Accessible.role: Accessible.ButtonMenu
                 Accessible.name: text
                 Accessible.description: panel.previewValues
                     ? qsTr("Reads the Fields in view together every %1, after the Watchlist and your own reads. Doesn't change the Watchlist.")
-                          .arg(panel.previewIntervalText(panel.previewIntervalMs))
+                          .arg(panel.previewIntervalText(panel.previewInterval))
                     : qsTr("Fields in view show no values. Choose how often to read them together; the Watchlist is not changed.")
                 ToolTip.visible: hovered
                 ToolTip.delay: 700
@@ -2099,7 +2091,7 @@ Pane {
                         objectName: "endpointPreviewReadNow"
                         text: qsTr("Read now")
                         enabled: panel.previewValues && !!panel.previews
-                        onTriggered: panel.previews.readNow()
+                        onTriggered: if (panel.previews) panel.previews.readNow()
                     }
                 }
             }
@@ -2117,7 +2109,9 @@ Pane {
                 textFormat: Text.PlainText
                 font.pointSize: Type.caption
                 // Secondary text; a host's own palette text where it set one.
-                color: Qt.colorEqual(panel.palette.text, Theme.textPrimary) ? Theme.textSecondary : panel.palette.text
+                color: Theme.textSecondary
+                Component.onCompleted: color = Qt.binding(() => Qt.colorEqual(panel.palette.text, Theme.textPrimary)
+                                                          ? Theme.textSecondary : panel.palette.text)
                 text: panel.findStatus
                 Accessible.role: Accessible.StaticText
                 Accessible.name: text
@@ -2465,7 +2459,8 @@ Pane {
                 visible: panel.contextPath.length > 0
                 width: endpointTree.width - panel.scrollInset
                 height: Type.rowHeight
-                color: panel.palette.base
+                color: Theme.surfaceWindow
+                Component.onCompleted: color = Qt.binding(() => panel.palette.base)
                 Accessible.role: Accessible.StaticText
                 Accessible.name: qsTr("In group %1").arg(contextLabel.spokenName)
                 // A click on the line never reaches the row under it.
@@ -2529,7 +2524,9 @@ Pane {
                 visible: true
                 history: panel.history
                 revision: panel.watchApi ? panel.watchRevision : -1
-                color: panel.palette.text
+                // The pane's text, bound once the tree is built: read while it is built, a role that
+                // ThemedPane (the base type) binds logs a binding loop in Qt 6.12 and the colour is lost.
+                Component.onCompleted: color = Qt.binding(() => panel.palette.text)
                 standIn: panel.watchApi && panel.watchLocked ? panel.pollingShort : ""
                 standInDetail: panel.pollingFull
             }

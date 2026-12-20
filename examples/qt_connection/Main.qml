@@ -20,7 +20,7 @@ Window {
                 onClicked: connection.connectTcpReference(host.text, port.value)
             }
             Button { text: "Disconnect"; onClicked: connection.disconnect() }
-            Button { objectName: "openTrend"; text: "Watchlist and Trend"; onClicked: trendWindow.show() }
+            Button { objectName: "openPlot"; text: "Watchlist and Plot"; onClicked: plotWindow.show() }
             Label { text: connection.lastError; color: "#ecb05a"; Layout.fillWidth: true }
         }
         RowLayout {
@@ -48,15 +48,15 @@ Window {
         }
     }
     Window {
-        id: trendWindow
-        objectName: "trendWindow"
+        id: plotWindow
+        objectName: "plotWindow"
         width: 680; height: 700
-        title: "Telemetry Watchlist and Trend"
+        title: "Telemetry Watchlist and Plot"
         color: "#11151c"
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 8
             WatchlistPanel { Layout.fillWidth: true; Layout.preferredHeight: 220; provider: measurements }
-            TrendPanel { Layout.fillWidth: true; Layout.fillHeight: true; provider: measurements; history: trendHistory }
+            TracePlot { objectName: "plotPanel"; Layout.fillWidth: true; Layout.fillHeight: true; traces: measurements.watchTraces; provider: measurements }
         }
     }
 }

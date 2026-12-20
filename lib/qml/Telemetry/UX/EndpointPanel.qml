@@ -11,18 +11,8 @@ import QtQml.Models
 import "TreeBranch.js" as TreeBranch
 import "TreeKeys.js" as TreeKeys
 
-Pane {
+ThemedPane {
     id: panel
-    palette.window: Theme.surfaceWindow
-    palette.windowText: Theme.textPrimary
-    palette.base: Theme.surface
-    palette.alternateBase: Theme.surfaceAlternate
-    palette.text: Theme.textPrimary
-    palette.button: Theme.buttonFill
-    palette.buttonText: Theme.textPrimary
-    palette.highlight: Theme.stateSelected
-    palette.highlightedText: Theme.selectedForeground
-    palette.placeholderText: Theme.textMuted
     // No horizontal padding: stripes, hover and selection fills and the
     // header rules span the pane; text stands on L and R (Type.padding).
     padding: 0

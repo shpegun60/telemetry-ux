@@ -66,7 +66,7 @@ public:
 class JsonContent final : public QObject {
 	Q_OBJECT
 	Q_PROPERTY(bool valid READ valid CONSTANT)
-	Q_PROPERTY(QString error READ error CONSTANT)
+	Q_PROPERTY(QString problem READ problem CONSTANT)
 	// "object, 12 keys" or "array, 600 items".
 	Q_PROPERTY(QString summary READ summary CONSTANT)
 	// The top level's members, for the hex view.
@@ -78,7 +78,7 @@ public:
 	~JsonContent() override;
 
 	bool valid() const noexcept { return valid_; }
-	QString error() const { return error_; }
+	QString problem() const { return problem_; }
 	QString summary() const { return summary_; }
 	QVariantList regions() const { return regions_; }
 	QAbstractItemModel* nodes() { return &shown_; }
@@ -126,7 +126,7 @@ private:
 	std::unique_ptr<Node> make(const QString& name, const QString& path, qsizetype start, qsizetype end) const;
 
 	bool valid_ = false, findLimited_ = false;
-	QString error_, summary_;
+	QString problem_, summary_;
 	QVariantList regions_;
 	QByteArray text_;
 	JsonTreeModel tree_;

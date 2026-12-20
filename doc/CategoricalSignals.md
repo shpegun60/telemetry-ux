@@ -63,19 +63,21 @@ does not trigger an automatic retry.
 Older providers may omit these properties. Their outcomes retain the previous
 warning-colour fallback; implementing the new properties is optional.
 
-## Live trends
+## Live Plot
 
-Boolean and safely plottable enum curves use step/hold geometry: the last
-received code is held until the next observation, with a break at a failed or
-missing observation. Transitions between device reads remain unknown. Numeric
-curves keep their existing interpolation. Bool readouts include the code;
-enum readouts retain the received label/code rather than naming a transformed
-numeric value as another enum state.
+Boolean and enum curves are drawn in lanes of their own, not on the numbers'
+axis: a boolean as a band while true and a line while false, an enum as a band
+per state with its name where it fits. The last received code is held until the
+next observation (to the newest reading of any value for the last one), and the
+lane breaks at a failed, missing or too-late observation. Transitions between
+device reads remain unknown. Bool readouts include the code; enum readouts
+retain the received label/code rather than naming a transformed numeric value as
+another enum state.
 
-Live history retains at most 512 observations per series. Step rendering can
-add corners, at most 1023 display vertices; those corners are not observations
-and cause no device reads. Durable SQLite history is an application concern,
-implemented separately by `telemetry-qt-client`.
+The live Plot retains the last ten minutes of each value; nothing is read for it
+that the Watchlist or the Plot's own reader does not read, and drawing causes no
+device reads. Durable SQLite history is an application concern, implemented
+separately by `telemetry-qt-client`.
 
 All panels share the existing host Session and FIFO. These presentation changes
 add no transport, polling loop, automatic mutation retry or wire operation.

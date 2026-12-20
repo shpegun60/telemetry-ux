@@ -6,8 +6,8 @@ qt_add_qml_module(telemetry_ux_configurator STATIC NO_PLUGIN NO_CACHEGEN
     URI Telemetry.UX VERSION 1.0
     DEPENDENCIES QtQuick QtQuick.Shapes
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-    QML_FILES Configurator.qml FieldEditor.qml CommandPanel.qml ServicePanel.qml
-              EndpointPanel.qml EndpointTreePanel.qml EndpointTreeRow.qml WatchlistPanel.qml PathAddRow.qml PathAddRowCandidate.qml PlotAddChip.qml WatchAddRow.qml BatchAddRow.qml BatchPanel.qml TrendPanel.qml TracePlot.qml PlainToolTip.qml
+    QML_FILES ThemedPane.qml Configurator.qml FieldEditor.qml CommandPanel.qml ServicePanel.qml
+              EndpointPanel.qml EndpointTreePanel.qml EndpointTreeRow.qml WatchlistPanel.qml PathAddRow.qml PathAddRowCandidate.qml PlotAddChip.qml WatchAddRow.qml BatchAddRow.qml BatchPanel.qml TracePlot.qml PlainToolTip.qml
               Theme.qml Type.qml ProgressLine.qml LinkButton.qml DeviceFileRow.qml DeviceFileAccessLetter.qml DeviceFilesPanel.qml FileViewer.qml
               HexPane.qml InspectorTable.qml DeviceFileMenu.qml DeviceTransfersPanel.qml RowCheckBox.qml Chevron.qml TreeChevron.qml FoldTitle.qml DeviceFileProperties.qml ValueProperties.qml ModbusExportDialog.qml ModbusMapView.qml DescriptorView.qml DescriptorRow.qml
               ValuesView.qml ValuesRow.qml FindBar.qml TextPane.qml TablePane.qml CapabilityView.qml
@@ -17,7 +17,7 @@ qt_add_qml_module(telemetry_ux_configurator STATIC NO_PLUGIN NO_CACHEGEN
               OUTPUT_TARGETS _telemetry_ux_qml_objects)
 add_library(TelemetryUX::configurator ALIAS telemetry_ux_configurator)
 set_target_properties(telemetry_ux_configurator PROPERTIES EXPORT_NAME configurator)
-target_sources(telemetry_ux_configurator PRIVATE PresentationOverlay.cpp PresentationOverlay.hpp TrendHistory.cpp TrendHistory.hpp
+target_sources(telemetry_ux_configurator PRIVATE PresentationOverlay.cpp PresentationOverlay.hpp
     FileContent.cpp FileContent.hpp FileTextModels.cpp FileTextModels.hpp HexView.cpp HexView.hpp QmlTypes.cpp QmlTypes.hpp
     Clipboard.cpp Clipboard.hpp JsonContent.cpp JsonContent.hpp TreeFilter.cpp TreeFilter.hpp
     LazyTreeModel.hpp TreeFind.hpp ToolIcon.cpp ToolIcon.hpp
@@ -49,8 +49,8 @@ install(TARGETS telemetry_ux_configurator ${_telemetry_ux_qml_objects}
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     OBJECTS DESTINATION "${CMAKE_INSTALL_LIBDIR}/telemetry-ux/objects")
-install(FILES Configurator.qml FieldEditor.qml CommandPanel.qml ServicePanel.qml
-    EndpointPanel.qml EndpointTreePanel.qml EndpointTreeRow.qml WatchlistPanel.qml PathAddRow.qml PathAddRowCandidate.qml PlotAddChip.qml WatchAddRow.qml BatchAddRow.qml BatchPanel.qml TrendPanel.qml TracePlot.qml PlainToolTip.qml
+install(FILES ThemedPane.qml Configurator.qml FieldEditor.qml CommandPanel.qml ServicePanel.qml
+    EndpointPanel.qml EndpointTreePanel.qml EndpointTreeRow.qml WatchlistPanel.qml PathAddRow.qml PathAddRowCandidate.qml PlotAddChip.qml WatchAddRow.qml BatchAddRow.qml BatchPanel.qml TracePlot.qml PlainToolTip.qml
     Theme.qml Type.qml ProgressLine.qml LinkButton.qml DeviceFileRow.qml DeviceFileAccessLetter.qml DeviceFilesPanel.qml FileViewer.qml
     HexPane.qml InspectorTable.qml DeviceFileMenu.qml DeviceTransfersPanel.qml RowCheckBox.qml Chevron.qml TreeChevron.qml FoldTitle.qml DeviceFileProperties.qml ValueProperties.qml ModbusExportDialog.qml ModbusMapView.qml DescriptorView.qml DescriptorRow.qml
     ValuesView.qml ValuesRow.qml FindBar.qml TextPane.qml TablePane.qml CapabilityView.qml
@@ -60,7 +60,7 @@ install(FILES Configurator.qml FieldEditor.qml CommandPanel.qml ServicePanel.qml
     "${CMAKE_CURRENT_BINARY_DIR}/qmldir"
     "${CMAKE_CURRENT_BINARY_DIR}/telemetry_ux_configurator.qmltypes"
     DESTINATION "${TELEMETRY_UX_QML_INSTALL_DIR}/Telemetry/UX")
-install(FILES PresentationOverlay.hpp TrendHistory.hpp FileContent.hpp FileTextModels.hpp HexView.hpp QmlTypes.hpp Clipboard.hpp
+install(FILES PresentationOverlay.hpp FileContent.hpp FileTextModels.hpp HexView.hpp QmlTypes.hpp Clipboard.hpp
     JsonContent.hpp TreeFilter.hpp LazyTreeModel.hpp TreeFind.hpp ToolIcon.hpp DeviceBytes.hpp WatchCoverage.hpp EventLog.hpp WatchRows.hpp WatchTraces.hpp TraceView.hpp TraceFrame.hpp
     UndoStep.hpp UndoHistory.hpp UndoScope.hpp UndoRouter.hpp PathCompletion.hpp Motion.hpp Wording.hpp ColumnArrangement.hpp
     PanelFacet.hpp PanelProvider.hpp ModbusMap.hpp DeviceTree.hpp TreePreviews.hpp TreeDrops.hpp ValueDeclarations.hpp

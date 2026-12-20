@@ -46,7 +46,7 @@ def main():
         corrupt.write_text('{"this is": "not a KDDockWidgets layout"', encoding='utf-8')
         results.append(run(exe, ['--smoke-test'], env, 'smoke: open Connection, float and dock, reset', 0))
         results.append(run(exe, ['--layout-file', str(layout), '--prepare-layout'], env,
-                           'prepare: Connection, Compare open; Device tree and Trend floating; save', 0))
+                           'prepare: Connection, Compare open; Device tree and Plot floating; save', 0))
         results.append(layout.is_file() and layout.stat().st_size > 0)
         print(f"{'ok  ' if results[-1] else 'FAIL'} the prepared layout file exists")
         results.append(run(exe, ['--layout-file', str(layout), '--expect-layout', 'restored'], env,

@@ -27,7 +27,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import "TreeKeys.js" as TreeKeys
 
-Pane {
+ThemedPane {
     id: panel
     required property var provider
     // No flashes and no moving progress line: the words still change.
@@ -238,16 +238,6 @@ Pane {
         else provider.stopWatch()
     }
     objectName: "watchlistPane"
-    palette.window: Theme.surfaceWindow
-    palette.windowText: Theme.textPrimary
-    palette.base: Theme.surface
-    palette.alternateBase: Theme.surfaceAlternate
-    palette.text: Theme.textPrimary
-    palette.button: Theme.buttonFill
-    palette.buttonText: Theme.textPrimary
-    palette.highlight: Theme.stateSelected
-    palette.highlightedText: Theme.selectedForeground
-    palette.placeholderText: Theme.textMuted
     palette.disabled.buttonText: Theme.textDisabled
     palette.disabled.windowText: Theme.textDisabled
     palette.disabled.text: Theme.textDisabled
@@ -1014,6 +1004,12 @@ Pane {
     // there jumped with it. The slot is there once any row has shown a mark,
     // until the list is cleared or zoomed, so the column does not twitch.
     property bool marksSeen: false
+    // The rows' writeOutcome is a Telemetry.Outcome. The panels do not import the Telemetry
+    // elements, so the three numbers the rows use are named here; they are the enum's own
+    // (appended, never renumbered), and a check holds them to it.
+    readonly property int outcomeDone: 1
+    readonly property int outcomeUnknown: 4
+    readonly property int outcomeDiffers: 5
     readonly property real markSlot: marksSeen ? markSize + Type.spacing : 0
     readonly property real unitSlot: unitSeen > 0 ? Math.ceil(unitSeen) + Type.groupSpacing : 0
     function noteUnit(width) {
@@ -2978,15 +2974,16 @@ Pane {
                                                  : localHeld ? "invalid" : ""
                 // The row's write (WL-9 C5): under way, read back otherwise,
                 // not read back.
-                readonly property string writeState: typeof model.writeState === "string" ? model.writeState : ""
+                readonly property int writeOutcome: typeof model.writeOutcome === "number" ? model.writeOutcome : 0
+                readonly property bool writing: model.writing === true
                 readonly property string writtenText: typeof model.writtenText === "string" ? model.writtenText : ""
-                readonly property bool pendingWrite: isValue && writeState === "pending"
-                readonly property bool differs: isValue && writeState === "differs"
+                readonly property bool pendingWrite: isValue && writing
+                readonly property bool differs: isValue && writeOutcome === panel.outcomeDiffers
                 // A mark to show opens the panel's mark slot (and keeps it).
                 readonly property bool showsMark: differs || (isValue && pushed > 0)
                 onShowsMarkChanged: if (showsMark) panel.marksSeen = true
                 Component.onCompleted: if (showsMark) panel.marksSeen = true
-                readonly property bool unconfirmed: isValue && writeState === "unconfirmed" && writtenText.length > 0
+                readonly property bool unconfirmed: isValue && writeOutcome === panel.outcomeUnknown && writtenText.length > 0
                 readonly property bool isHeld: isValue && heldText.length > 0 && !pendingWrite
                 // What the device holds, after the held text's reason: the row's
                 // reading in its format; while the one read runs, that; with no
@@ -2997,7 +2994,7 @@ Pane {
                 readonly property string heldLine: holdsTail.length === 0 ? heldReason
                     : qsTr("%1 · %2").arg(heldReason.replace(/\.$/, "")).arg(holdsTail)
                 // A read back as written flashes the cell once: the user's.
-                onWriteStateChanged: if (writeState === "confirmed" && cellLoader.item) cellLoader.item.flash()
+                onWriteOutcomeChanged: if (writeOutcome === panel.outcomeDone && cellLoader.item) cellLoader.item.flash()
                 // The change mark (WL-9 E5): a value whose reading changed, 1 s;
                 // a folded node or group for the values under it. Not on the
                 // row edited, a held row, a stale one, or an open group.

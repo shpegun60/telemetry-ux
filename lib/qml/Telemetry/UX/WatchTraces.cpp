@@ -920,4 +920,25 @@ void WatchTraces::clear()
 	++store_->revision;
 	announce();
 }
+
+void WatchTraces::clearReadings(const QStringList& paths)
+{
+	bool changed = false;
+	for (const auto& path : paths) {
+		const auto it = store_->traces.find(path);
+		if (it == store_->traces.end() || it->readings.empty())
+			continue;
+		store_->total -= it->readings.size();
+		it->readings.clear();
+		changed = true;
+	}
+	if (!changed)
+		return;
+	if (store_->total == 0) {
+		store_->pauses.clear();
+		store_->newestNs = 0;
+	}
+	++store_->revision;
+	announce();
+}
 } // namespace telemetry::ux

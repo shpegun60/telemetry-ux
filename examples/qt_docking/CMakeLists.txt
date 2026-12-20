@@ -16,7 +16,7 @@ set(KDDOCKWIDGETS_BIN_DIR "" CACHE PATH
 
 qt_add_executable(telemetry-qt-docking main.cpp)
 qt_add_resources(telemetry-qt-docking "entry" PREFIX "/" FILES
-    Main.qml TrendContent.qml TelemetryDark/qmldir TelemetryDark/TabButton.qml)
+    Main.qml PlotContent.qml TelemetryDark/qmldir TelemetryDark/TabButton.qml)
 target_compile_features(telemetry-qt-docking PRIVATE cxx_std_20)
 target_link_libraries(telemetry-qt-docking PRIVATE TelemetryUX::qt_connection
     Qt6::Quick Qt6::QuickControls2)

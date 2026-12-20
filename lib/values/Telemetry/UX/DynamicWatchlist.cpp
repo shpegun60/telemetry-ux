@@ -49,6 +49,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	std::shared_ptr<Request> request;
 	std::function<void()> notify;
 	std::function<void(const WatchFrame&)> completed;
+	QMetaObject::Connection rowKeyLink;
 	qint64 sequence = 0, cycleNumber = 0, portion = 0, sourceBinding = 0;
 	bool reportingCompletion = false;
 	std::function<bool()> blocked;
@@ -1677,6 +1678,15 @@ void DynamicWatchlist::setNotify(std::function<void()> notify, std::function<boo
 void DynamicWatchlist::setCompletionObserver(std::function<void(const WatchFrame&)> observer)
 {
 	d->completed = std::move(observer);
+}
+
+void DynamicWatchlist::setRowKeyObserver(std::function<void(WatchKey, WatchKey)> observer)
+{
+	// One connection at a time.
+	QObject::disconnect(d->rowKeyLink);
+	if (observer)
+		d->rowKeyLink = QObject::connect(&d->model, &WatchlistModel::rowKeyChanged, d->context.data(),
+		                                 [observer = std::move(observer)](WatchKey from, WatchKey to) { observer(from, to); });
 }
 
 void DynamicWatchlist::setSource(WatchlistSource source)

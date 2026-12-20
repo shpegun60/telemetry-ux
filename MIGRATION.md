@@ -3704,6 +3704,133 @@ protocol) implements it. This step brings the base and one facet; the others fol
   as it was until the facets that read it arrive), the other facets and the panels'
   own typed facet properties (`modbusMap` on the panels follows with them).
 
+## One name for why, one for how it ended, one for how often (UX-3, December 2026)
+
+Three rules for names in the UX library, one commit each. QML names fail when the line
+runs, not when the host builds, so search the host for every old name below. Nothing else
+changes: the words, the look and the behaviour stay.
+
+### R1: a sentence saying why something cannot be done is `problem`
+
+`problem` is empty when there is none; a qualified one is `<thing>Problem`. `error` names
+only a severity (`Theme.error`, the Log's `errorCount`).
+
+| Was | Now |
+| --- | --- |
+| `CapabilityContent.error`, `DescriptorContent.error`, `JsonContent.error`, `ModbusMapContent.error`, `ValuesContent.error` | `problem` |
+| `DeviceFilesModel.error` | `problem` |
+| `FileContent.error`, `FileContent.codecError` | `problem`, `codecProblem` |
+| `QtConnectionBinding.lastError` | `problem` |
+| `QtConnectionBinding.presentationError`, `DynamicConfiguratorProvider.presentationError` | `presentationProblem` |
+| C++ `RecordingHistory::error()`, `HistoryReader::error()` | `problem()` |
+
+Not renamed here: the SDK's `ConnectionSession::lastError()` (it stays), and the map keys
+`error` of `exportModbusMap` and `watchEditPreview`, which change with the provider's own
+facets.
+
+### R2: how something asked ended is a `Telemetry.Outcome`
+
+One enum, `Telemetry.Outcome`, gains `Differs`, appended: `None, Done, Accepted, Refused,
+Unknown, Differs`; the others keep their numbers. `Unknown`: it was sent or ran and what
+it did is not known, never a refusal. `Refused`: not done, and known not done (refused
+here, never sent, or refused by the device). `Differs`: written, and the device read back
+another value. "On its way" is a boolean (`writing`, `busy`), not an outcome.
+
+| Was | Now |
+| --- | --- |
+| `TelemetryField.writeProblem` (and `writeProblemChanged()`) | `writeOutcomeText` (and `writeOutcomeTextChanged()`) |
+| Watchlist row role `writeState`, a string: `""`, `"pending"`, `"confirmed"`, `"differs"`, `"unconfirmed"` | role `writeOutcome`, an `Outcome`, and role `writing`, a bool: `""` is `None`; `"pending"` is `writing` with `None`; `"confirmed"` is `Done`; `"differs"` is `Differs`; `"unconfirmed"` is `Unknown`. A refused write is `None`: the row's held text says so |
+| C++ `WatchlistModel::WriteStateRole`, `setWriteState(row, state, written)` | `WriteOutcomeRole`, `WritingRole`, `setWriteOutcome(row, outcome, writing, written)` |
+| `operationOutcome` map and `LogModel::record` key `result`, a string: `"pending"`, `"ok"`, `"doubt"`, `"refused"`, `"failed"` | `result`, an `Outcome` number: `"pending"` is `None`; `"ok"` is `Done`; `"doubt"` is `Unknown` (the reply was lost, or the write was not read back), `Differs` (read back another value) or `Accepted` (a Command the device took, not finished); `"refused"` and `"failed"` are both `Refused`. A string is no result: `LogModel` then reads the event's `severity` |
+| C++ `LogModel::severityOf(const QString&)` | `severityOf(const QVariant&)`, the same severities: `None` and `Done` Info; `Accepted`, `Unknown` and `Differs` Warning; `Refused` Error |
+
+The Log's words are kept: a request that never got an answer still reads "failed · why", and
+a lost reply "not confirmed · why"; only the number differs. The Log's `failed` and
+`Refused` merge because they mean the same: the SDK's backends complete a request lost after
+its handoff to the transport as `OutcomeUnknown`, whatever the cause, so every other
+unsuccessful status is a request that never went out. The rule "unknown after sending is
+never a refusal" holds at that source, and the provider keeps it.
+
+Not renamed here: the provider's own sentences and Watchlist members (`writeOutcome`,
+`commandOutcome`, `serviceOutcome`, `watchWriteKind`, `watchWriteOutcome`, `watchWriteAt`),
+which change with the provider's facets so no name changes twice.
+
+The panels do not import the Telemetry elements, so `WatchlistPanel` names the three numbers
+its rows use (`outcomeDone`, `outcomeUnknown`, `outcomeDiffers`); `tests/qml_layout` holds
+them to the enum.
+
+### R3: how often is `interval`
+
+A property that says how often something is done is `interval`, or `<thing>Interval`, in
+milliseconds with no unit in the name, as `Timer.interval` and the elements' `interval`.
+Every other time keeps its unit: spans and ages (`spanSeconds`, `previewAgeMs`,
+`lastReadMs`), moments (`cursorUtcMs`, `writtenAt`), map keys (`achievedPeriodMs`), and C++
+parameters and structs (`timeoutMs`).
+
+| Was | Now |
+| --- | --- |
+| `DeviceFileLive.periodMs` (C++ `periodMs()`, `setPeriodMs()`) | `interval` (`interval()`, `setInterval()`); `DeviceFileLive::minimumPeriodMs` is a C++ constant and stays |
+| `EndpointTreePanel.previewIntervalMs` | `previewInterval`. The client's saved key `intervalMs` is data and stays |
+
+Not renamed here: the provider's `previewIntervalMs`, `watchIntervalMs` and
+`watchIntervalMinimumMs`, which change with the provider's facets.
+
+## One palette for every panel, in any window (AC-1h, December 2026)
+
+A panel takes the Theme's colours whatever window it stands in. Until now the panels'
+palettes were written out nine times and the panels looked right only where the window
+carried the palette (`TelemetryWindow`); in a plain `ApplicationWindow` they took the
+desktop's.
+
+- A host no longer sets any `palette.*` line on its window or on a panel to make the panels
+  look right: `EndpointPanel`, `ServicePanel`, `CommandPanel`, `FieldEditor`,
+  `EndpointTreePanel`, `WatchlistPanel` and `BatchPanel` now derive from
+  the new `ThemedPane`, which writes the Theme's roles once (the colours of the window's
+  own controls beside the panels are still `TelemetryWindow`'s, or the host's).
+- A role a host sets on a panel instance still wins, and a role a host changes on the
+  `Theme` singleton still reaches every panel. (A palette held once in the singleton and
+  assigned to a panel was tried and declined: Qt copies it on assignment, so it neither
+  follows a later change of a role nor keeps a role set on the instance.)
+- `Configurator` takes the Theme's roles. Three colours change slightly in a program that
+  used it with no palette of its own: the alternate row `#1c2836` becomes `#151d27`
+  (`Theme.surfaceAlternate`), the button `#233349` becomes `#2a3c52` (`Theme.buttonFill`),
+  the placeholder `#718297` becomes `#8c9fb3` (`Theme.textMuted`). Its status line takes
+  `Theme.success` (`#83e1ce`, unchanged) when connected, and `Theme.textSecondary`
+  (`#9fb0c3`) in place of the literal `#99abbf` when not.
+- `Configurator` stays a `Control` and writes the same roles itself: as a `Pane` its layout
+  changed (`tests/qml_layout` check 57 failed), so it is the one panel that does not derive from
+  `ThemedPane`.
+- `EndpointTreePanel` stands on `Theme.surfaceWindow`: it sets `ThemedPane.baseFill` for that.
+  A role a panel instance sets still wins, as before.
+
+## The live Plot does what the old Trend did; the Trend goes (AC-1h, December 2026)
+
+`TrendPanel` and `TrendHistory` drew one watched Field, 512 points, in a canvas. The live
+`TracePlot` draws every watched value with the same abilities and more (the equivalence,
+ability by ability, is in the pull request), and the one thing the Trend had that the Plot had
+no control for, its Clear, is now the Plot's graph menu item **Clear readings**. The history
+plots of a recording (`TelemetryHistory`, `TelemetryHistoryPlot`) are unchanged.
+
+| Removed | Use instead |
+| --- | --- |
+| `TrendPanel`, `TrendHistory` | `TracePlot { traces: dev.provider.watchTraces; provider: dev.provider }` (or `TelemetryPlot` for curves declared in QML). Pick a value from the Watchlist row's menu (Plot), Ctrl+P, a drop or "+ Value"; booleans and enums are drawn in lanes, gaps are not connected. |
+| `TrendHistory.clear()`, the panel's Clear | The graph menu's **Clear readings** (`WatchTraces.clearReadings(paths)`): empties the readings of the curves shown, which stay plotted. |
+| `TelemetrySession.trendHistory` | Nothing: the Plot reads `dev.provider.watchTraces`. |
+| `WatchlistModel` roles `sampleRevision`, `sampleEpoch`, `sampleText`, `statusCode` | Nothing: only the Trend read them. `status` is the row's status; `sampleValue` and `sampleExact` stay. |
+| `WatchStatus`, `watchStatusCode()` of `Telemetry/UX/WatchSample.hpp` | Nothing: nothing but the `statusCode` role used them. |
+
+A host that still names `TrendPanel` fails when its QML loads (an unknown type); one that sets
+`history:` or reads `trendHistory` fails when that line runs. The Trend drew this computer's
+time as milliseconds since it started and kept 512 points; the Plot draws the time of day and
+keeps ten minutes. For the one Field the Trend showed:
+
+```qml
+TelemetrySession { id: dev; host: "127.0.0.1"; port: 5577; autoConnect: true }
+WatchlistPanel { provider: dev.provider }
+// was: TrendPanel { provider: dev.provider; history: dev.trendHistory }
+TracePlot { traces: dev.provider.watchTraces; provider: dev.provider }
+```
+
 ## The Device tree takes typed contracts, its model's contract written down (UX-4b, December 2026)
 
 The second of the typed panel contracts (the first, UX-4a, is above): the Device tree's source,
@@ -3757,4 +3884,3 @@ QML, installed as `<Telemetry/UX/DeviceTree.hpp>`, `TreePreviews.hpp`, `TreeDrop
   Properties.
 - A host with its own provider that is no `PanelProvider` (a `QtObject`) hands the panel
   `tree: ...` and keeps `provider: ...` for the Watchlist and Batch members.
-
