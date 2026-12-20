@@ -1393,7 +1393,7 @@ ThemedPane {
         tell("", 0, false)
         return provider.executeBatchFrom(row)
     }
-    // The resume link: when the range holds items that may have run (a reply
+    // The resume link and the row menu's "Execute from here": when the range holds items that may have run (a reply
     // lost) or that the device checked done, it asks first, naming them.
     function executeFromAfterAsking(row) {
         if (!canExecuteFrom(row, providerRevision))
@@ -1589,7 +1589,7 @@ ThemedPane {
             objectName: "batchMenuExecuteFrom"
             text: qsTr("Execute from here")
             enabled: rowMenu.idle && panel.canExecuteFrom(rowMenu.row, panel.providerRevision)
-            onTriggered: panel.executeFrom(rowMenu.row)
+            onTriggered: panel.executeFromAfterAsking(rowMenu.row)
         }
         RowMenuSeparator {}
         // Read | Write, as the switch in the item's pane: each offered when

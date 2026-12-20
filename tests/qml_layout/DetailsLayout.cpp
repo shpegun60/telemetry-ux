@@ -1321,6 +1321,31 @@ int main(int argc, char** argv)
 					settle(4);
 					CHECK(batch.executedFrom == QList<int>{1});
 				}
+				// "Execute from here" on an earlier row asks the same, and sends
+				// nothing until it is answered.
+				batch.executedFrom.clear();
+				batch.repeat = QStringLiteral("Items 1-3 may already have run on the device. Send them again?");
+				batch.changed();
+				settle(2);
+				auto* menu = batchPanel->findChild<QObject*>(QStringLiteral("batchRowMenu"));
+				auto* here = batchPanel->findChild<QObject*>(QStringLiteral("batchMenuExecuteFrom"));
+				CHECK(menu && here);
+				if (menu && here && dialog) {
+					menu->setProperty("row", 0);
+					QMetaObject::invokeMethod(here, "triggered");
+					settle(4);
+					CHECK(batch.executedFrom.isEmpty() && dialog->property("visible").toBool());
+					shot(window, output, QStringLiteral("batch-repeat-from-here") + (exact ? QString{} : QStringLiteral("-125")));
+					QMetaObject::invokeMethod(dialog, "reject");
+					settle(4);
+					CHECK(batch.executedFrom.isEmpty());
+					batch.repeat.clear();
+					batch.changed();
+					settle(2);
+					QMetaObject::invokeMethod(here, "triggered");
+					settle(4);
+					CHECK(batch.executedFrom == QList<int>{0});
+				}
 				batch.resume = 0;
 				batch.repeat.clear();
 				batch.attention = false;
