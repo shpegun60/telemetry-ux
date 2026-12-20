@@ -1,4 +1,5 @@
 // A real QQuickWindow exercises marking without changing editor selection or I/O. MIT.
+#include "../support/PanelFakes.hpp"
 #include "ScriptSteps.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QGuiApplication>
@@ -15,6 +16,8 @@
 #include <stdexcept>
 
 static int checks = 0, warnings = 0;
+// The tree a fake provider hands the panel.
+static QObject* treeOf(QObject* provider) { return provider->property("tree").value<QObject*>(); }
 static void check(bool condition, const char* expression) {
     ++checks;
     if (!condition) throw std::runtime_error(expression);
@@ -93,6 +96,7 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     telemetry::ux::registerQmlTypes();
+    telemetry::ux::fakes::FakeDeviceTree::registerQml();
     qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& message) {
         if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) ++warnings;
         std::fprintf(stderr, "%s\n", qPrintable(message));
@@ -226,7 +230,7 @@ int main(int argc, char** argv) {
         CHECK(tree->height() >= 60 && status->isVisible() && status->height() > 0);
         window->setHeight(700); settle();
         window->setWidth(600); settle();
-        CHECK(provider->property("selections").toInt() == 0 && provider->property("submissions").toInt() == 0);
+        CHECK(treeOf(provider)->property("selections").toInt() == 0 && provider->property("submissions").toInt() == 0);
         CHECK(provider->property("draft").toString() == QStringLiteral("untouched"));
         // The same source index has one mark in the tree and in the tree
         // filtered by a find.
@@ -241,7 +245,7 @@ int main(int argc, char** argv) {
         CHECK(evaluate(panel, "watchMarks.length").toInt() == 0);
         click(window, searchCheck);
         CHECK(evaluate(panel, "watchMarks.length").toInt() == 1);
-        CHECK(provider->property("selections").toInt() == 0 && provider->property("submissions").toInt() == 0);
+        CHECK(treeOf(provider)->property("selections").toInt() == 0 && provider->property("submissions").toInt() == 0);
         // Down enters the tree at the match; Space marks it there, as its box.
         query->forceActiveFocus(); settle();
         QTest::keyClick(window, Qt::Key_Down); settle();
@@ -250,7 +254,7 @@ int main(int argc, char** argv) {
         CHECK(evaluate(panel, "watchMarks.length").toInt() == 0);
         QTest::keyClick(window, Qt::Key_Space); settle();
         CHECK(evaluate(panel, "watchMarks.length").toInt() == 1);
-        CHECK(provider->property("selections").toInt() == 0);
+        CHECK(treeOf(provider)->property("selections").toInt() == 0);
         CHECK(query->setProperty("text", QString()));
         QTest::qWait(250);
         settle();
@@ -261,8 +265,8 @@ int main(int argc, char** argv) {
         QTest::keyClick(window, Qt::Key_Space); settle();
         CHECK(evaluate(panel, "watchMarks.length").toInt() == 2);
         QTest::keyClick(window, Qt::Key_Return); settle();
-        CHECK(provider->property("selections").toInt() == 1);
-        CHECK(provider->property("selectedEndpointIndex").value<QModelIndex>() == model.index(1, 0));
+        CHECK(treeOf(provider)->property("selections").toInt() == 1);
+        CHECK(treeOf(provider)->property("selectedEndpointIndex").value<QModelIndex>() == model.index(1, 0));
         // A Command cannot be marked, even with the keyboard.
         selection->setCurrentIndex(shown(panel, model.index(40, 0)), QItemSelectionModel::NoUpdate);
         QTest::keyClick(window, Qt::Key_Space); settle();
@@ -288,7 +292,7 @@ int main(int argc, char** argv) {
         CHECK(provider->setProperty("watchActive", false)); settle();
         click(window, add);
         CHECK(provider->property("submitted").toList().size() == 40);
-        CHECK(provider->property("selections").toInt() == 1);
+        CHECK(treeOf(provider)->property("selections").toInt() == 1);
         // A found row's mark and model removal: no stale index may survive.
         CHECK(query && query->setProperty("text", QStringLiteral("Field 3")));
         QTest::qWait(250);

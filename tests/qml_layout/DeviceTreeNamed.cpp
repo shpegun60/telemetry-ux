@@ -14,7 +14,9 @@
 //   carries, its badge, and Space, Ctrl+P, Ctrl+B and the row menu's drops.
 // No network or device I/O. MIT.
 #include <Telemetry/UX/DescriptorContent.hpp>
+#include "../support/EndpointModelTree.hpp"
 #include <Telemetry/UX/DynamicModels.hpp>
+#include <Telemetry/UX/TreeDrops.hpp>
 #include <integration/encoded/Backend.hpp>
 #include <telemetry/Telemetry.hpp>
 #include <telemetry/descriptor/Descriptor.hpp>
@@ -237,30 +239,50 @@ struct Backing {
 	}
 };
 
-// The Device tree's provider as the panel reads it, with boxes on Fields and
-// the drops of section 16 recorded: dropPlan counts what it is given,
-// dropOn says what it did.
+// The drops of section 16 as a facet: plan() counts what it is given and
+// records the target, drop() says what it did and records the items.
+class Dropper final : public ux::TreeDrops {
+	Q_OBJECT
+public:
+	QVariantMap plan(const QVariantList& items, const QString& target) const override
+	{
+		plans << target;
+		const bool held = target == QLatin1String("watchlist") && heldAll;
+		return {{QStringLiteral("status"), held ? QStringLiteral("held") : QStringLiteral("ok")},
+		        {QStringLiteral("count"), int(items.size()) * 10},
+		        {QStringLiteral("words"), QStringLiteral("Drop to add %1").arg(items.size())},
+		        {QStringLiteral("refusal"), QString{}},
+		        {QStringLiteral("from"), QStringLiteral("power")}};
+	}
+	QVariantMap drop(const QVariantList& items, const QString& target) override
+	{
+		drops.push_back({target, items});
+		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("added"), int(items.size())},
+		        {QStringLiteral("message"), QStringLiteral("%1: %2").arg(target).arg(items.size())},
+		        {QStringLiteral("serial"), 0}};
+	}
+	bool heldAll = false;
+	mutable QStringList plans;
+	struct Drop {
+		QString target;
+		QVariantList items;
+	};
+	std::vector<Drop> drops;
+};
+
+// The Device tree's provider as the panel reads it: the tree facet over the
+// model, boxes on Fields and the drops of section 16 recorded.
 class Provider final : public QObject {
 	Q_OBJECT
-	Q_PROPERTY(QAbstractItemModel* endpoints READ endpoints CONSTANT)
-	Q_PROPERTY(QModelIndex selectedEndpointIndex READ selected NOTIFY selectionChanged)
-	Q_PROPERTY(bool connected READ connected CONSTANT)
+	Q_PROPERTY(telemetry::ux::DeviceTree* tree READ tree CONSTANT)
+	Q_PROPERTY(telemetry::ux::TreeDrops* drops READ dropsFacet CONSTANT)
 	Q_PROPERTY(int watchRevision READ watchRevision CONSTANT)
 public:
-	explicit Provider(ux::EndpointModel* shown) : model(shown) {}
-	QAbstractItemModel* endpoints() const { return model; }
-	QModelIndex selected() const { return selection; }
-	bool connected() const { return true; }
+	explicit Provider(ux::EndpointModel* shown) : model(shown), facet(shown) {}
+	ux::DeviceTree* tree() { return &facet; }
+	ux::TreeDrops* dropsFacet() { return &dropper; }
 	int watchRevision() const { return 0; }
-	Q_INVOKABLE bool selectEndpoint(const QModelIndex& index)
-	{
-		if (model->endpoint(index).isEmpty())
-			return false;
-		selection = index;
-		++selections;
-		Q_EMIT selectionChanged();
-		return true;
-	}
+	bool selectEndpoint(const QModelIndex& index) { return facet.selectEndpoint(index); }
 	Q_INVOKABLE int watchState(const QModelIndex& index) const
 	{
 		return index.data(ux::EndpointModel::CategoryRole).toInt() == 1 ? int(Qt::Unchecked) : -1;
@@ -272,37 +294,11 @@ public:
 		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("changed"), int(indexes.size())},
 		        {QStringLiteral("serial"), 0}};
 	}
-	Q_INVOKABLE QVariantMap dropPlan(const QVariantList& items, const QString& target) const
-	{
-		plans << target;
-		const bool held = target == QLatin1String("watchlist") && heldAll;
-		return {{QStringLiteral("status"), held ? QStringLiteral("held") : QStringLiteral("ok")},
-		        {QStringLiteral("count"), int(items.size()) * 10},
-		        {QStringLiteral("words"), QStringLiteral("Drop to add %1").arg(items.size())},
-		        {QStringLiteral("refusal"), QString{}},
-		        {QStringLiteral("from"), QStringLiteral("power")}};
-	}
-	Q_INVOKABLE QVariantMap dropOn(const QVariantList& items, const QString& target)
-	{
-		drops.push_back({target, items});
-		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("added"), int(items.size())},
-		        {QStringLiteral("message"), QStringLiteral("%1: %2").arg(target).arg(items.size())},
-		        {QStringLiteral("serial"), 0}};
-	}
 	ux::EndpointModel* model;
-	QPersistentModelIndex selection;
-	int selections = 0;
+	ux::fakes::EndpointModelTree facet;
+	Dropper dropper;
 	QVariantList lastWatch;
 	bool lastWatched = false;
-	bool heldAll = false;
-	mutable QStringList plans;
-	struct Drop {
-		QString target;
-		QVariantList items;
-	};
-	std::vector<Drop> drops;
-Q_SIGNALS:
-	void selectionChanged();
 };
 
 void settle(int ms = 60)
@@ -747,22 +743,22 @@ int main(int argc, char** argv)
 		CHECK(t.panel->property("pickedCount").toInt() == 3);
 		// Space acts on the picked rows as a drop on the Watchlist does;
 		// Ctrl+P on the Plot, Ctrl+B on the Batch (16.4).
-		provider.drops.clear();
+		provider.dropper.drops.clear();
 		t.key(Qt::Key_Space);
-		CHECK(provider.drops.size() == 1 && provider.drops[0].target == QStringLiteral("watchlist") &&
-		      provider.drops[0].items.size() == 3);
+		CHECK(provider.dropper.drops.size() == 1 && provider.dropper.drops[0].target == QStringLiteral("watchlist") &&
+		      provider.dropper.drops[0].items.size() == 3);
 		t.key(Qt::Key_P, Qt::ControlModifier);
-		CHECK(provider.drops.size() == 2 && provider.drops[1].target == QStringLiteral("plot"));
+		CHECK(provider.dropper.drops.size() == 2 && provider.dropper.drops[1].target == QStringLiteral("plot"));
 		t.key(Qt::Key_B, Qt::ControlModifier);
-		CHECK(provider.drops.size() == 3 && provider.drops[2].target == QStringLiteral("batch") &&
-		      provider.drops[2].items.size() == 3);
+		CHECK(provider.dropper.drops.size() == 3 && provider.dropper.drops[2].target == QStringLiteral("batch") &&
+		      provider.dropper.drops[2].items.size() == 3);
 		auto* status = named(t.panel, QStringLiteral("endpointWatchSelectionStatus"), false);
 		CHECK(status && status->property("message").toString() == QStringLiteral("batch: 3"));
 		// Everything watched already: Space takes them out, as the box does.
-		provider.heldAll = true;
+		provider.dropper.heldAll = true;
 		t.key(Qt::Key_Space);
-		CHECK(provider.drops.size() == 3 && provider.lastWatch.size() == 3 && !provider.lastWatched);
-		provider.heldAll = false;
+		CHECK(provider.dropper.drops.size() == 3 && provider.lastWatch.size() == 3 && !provider.lastWatched);
+		provider.dropper.heldAll = false;
 		// The row menu counts each drop before Enter, its key beside it.
 		{
 			QVariant opened;

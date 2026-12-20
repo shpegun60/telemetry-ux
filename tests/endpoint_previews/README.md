@@ -16,8 +16,9 @@ auto* device = presentation.createProvider();
 ```
 
 The reusable panel replaces its demand through
-`provider.setPreviewDemand(view, sourceIndexes)` and removes it through
-`provider.clearPreviewDemand(view)`. A custom view must do the same when hidden,
+`provider.tree.previews.setDemand(view, sourceIndexes)` and removes it through
+`provider.tree.previews.clearDemand(view)` (the C++ methods `setPreviewDemand` and
+`clearPreviewDemand` of the provider stay; the facet forwards to them). A custom view must do the same when hidden,
 collapsed, scrolled or destroyed. Demand contains current source indexes, not
 remembered row numbers. Field ID zero is valid. A child requests its owning
 Field; a nested member or array element is never a separate endpoint.

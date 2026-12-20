@@ -2,6 +2,7 @@
 // (Watch, Watch this group, Show details, Copy path) by mouse and keyboard,
 // Enter and the arrows in the search, and the find() entry for a host's Ctrl+K.
 // No network or device I/O. MIT.
+#include "../support/PanelFakes.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QClipboard>
 #include <QGuiApplication>
@@ -80,6 +81,8 @@ static QQuickItem* rowNamed(QQuickItem* root, const QString& name) {
     for (auto* child : root->childItems()) if (auto* found = rowNamed(child, name)) return found;
     return nullptr;
 }
+// The tree a fake provider hands the panel.
+static QObject* treeOf(QObject* provider) { return provider->property("tree").value<QObject*>(); }
 static void settle() { QCoreApplication::processEvents(); QTest::qWait(100); }
 static QPoint centre(QQuickItem* target) {
     return target->mapToScene(QPointF(target->width() / 2, target->height() / 2)).toPoint();
@@ -111,6 +114,7 @@ int main(int argc, char** argv) {
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     // The Device tree shows its rows through the module's C++ types.
     telemetry::ux::registerQmlTypes();
+    telemetry::ux::fakes::FakeDeviceTree::registerQml();
     qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& message) {
         if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) ++warnings;
         std::fprintf(stderr, "%s\n", qPrintable(message));
@@ -138,7 +142,7 @@ int main(int argc, char** argv) {
         const auto offset = model.index(1, 0, model.index(0, 0, model.index(1, 0)));
 
         // The path is read through the named role, root first, dotted.
-        CHECK(evaluate(panel, QStringLiteral("pathOf(searchSource.index(1, 0, searchSource.index(0, 0, searchSource.index(1, 0))))")).toString()
+        CHECK(evaluate(panel, QStringLiteral("rowPath(searchSource.index(1, 0, searchSource.index(0, 0, searchSource.index(1, 0))))")).toString()
               == QStringLiteral("device/config/Offset"));
         CHECK(model.pathOf(offset) == QStringLiteral("device/config/Offset"));
 
@@ -163,7 +167,7 @@ int main(int argc, char** argv) {
         CHECK(!menu->property("visible").toBool());
         CHECK(watched(provider) == QStringList{QStringLiteral("measure/Voltage")});
         CHECK(status->property("text").toString() == QStringLiteral("Watching measure/Voltage."));
-        CHECK(provider->property("selections").toInt() == 0);
+        CHECK(treeOf(provider)->property("selections").toInt() == 0);
         // The ticked marks are a separate selection and stay untouched.
         CHECK(evaluate(panel, QStringLiteral("watchMarks.length")).toInt() == 0);
         openOn(QStringLiteral("Voltage"));
@@ -191,8 +195,8 @@ int main(int argc, char** argv) {
         openOn(QStringLiteral("Reset"));
         CHECK(!menuItem("endpointMenuWatch")->isEnabled());
         click(window, menuItem("endpointMenuDetails"));
-        CHECK(provider->property("selections").toInt() == 1);
-        CHECK(provider->property("selectedEndpointIndex").value<QModelIndex>() == reset);
+        CHECK(treeOf(provider)->property("selections").toInt() == 1);
+        CHECK(treeOf(provider)->property("selectedEndpointIndex").value<QModelIndex>() == reset);
 
         // Copy path puts the dotted path on the clipboard.
         QGuiApplication::clipboard()->clear();
@@ -281,12 +285,12 @@ int main(int argc, char** argv) {
         CHECK(search->hasActiveFocus() && search->property("text").toString() == QStringLiteral("Current"));
         CHECK(searchStatus->property("text").toString() == QStringLiteral("1 match"));
         CHECK(tree->property("rows").toInt() == 2);
-        const int findSelections = provider->property("selections").toInt();
+        const int findSelections = treeOf(provider)->property("selections").toInt();
         QTest::keyClick(window, Qt::Key_Return);
         settle();
         const auto currentField = model.index(1, 0, model.index(0, 0));
-        CHECK(provider->property("selections").toInt() == findSelections + 1);
-        CHECK(provider->property("selectedEndpointIndex").value<QModelIndex>() == currentField);
+        CHECK(treeOf(provider)->property("selections").toInt() == findSelections + 1);
+        CHECK(treeOf(provider)->property("selectedEndpointIndex").value<QModelIndex>() == currentField);
         CHECK(current() == shown(panel, currentField));
         CHECK(searchStatus->property("text").toString() == QStringLiteral("1 of 1 matches"));
         CHECK(!watched(provider).contains(QStringLiteral("measure/Current")));
@@ -302,19 +306,19 @@ int main(int argc, char** argv) {
         settle();
         CHECK(evaluate(panel, QStringLiteral("watchMarks.length")).toInt() == 0);
         // A Command is found and opened the same way.
-        const int selections = provider->property("selections").toInt();
+        const int selections = treeOf(provider)->property("selections").toInt();
         CHECK(QMetaObject::invokeMethod(panel, "find", Q_ARG(QVariant, QStringLiteral("Start"))));
         QTest::qWait(250);
         CHECK(searchStatus->property("text").toString() == QStringLiteral("1 match"));
         QTest::keyClick(window, Qt::Key_Enter);
         settle();
-        CHECK(provider->property("selections").toInt() == selections + 1);
-        CHECK(provider->property("selectedEndpointIndex").value<QModelIndex>() == model.index(0, 0, model.index(2, 0)));
+        CHECK(treeOf(provider)->property("selections").toInt() == selections + 1);
+        CHECK(treeOf(provider)->property("selectedEndpointIndex").value<QModelIndex>() == model.index(0, 0, model.index(2, 0)));
         // An Enter pressed before the filter has settled acts on the text typed.
         CHECK(QMetaObject::invokeMethod(panel, "find", Q_ARG(QVariant, QStringLiteral("Offset"))));
         QTest::keyClick(window, Qt::Key_Return);
         settle();
-        CHECK(provider->property("selectedEndpointIndex").value<QModelIndex>() == offset);
+        CHECK(treeOf(provider)->property("selectedEndpointIndex").value<QModelIndex>() == offset);
         CHECK(searchStatus->property("text").toString() == QStringLiteral("1 of 1 matches"));
         // With nothing to step to, Enter goes on to the host; with a match
         // the panel keeps it.
@@ -339,10 +343,10 @@ int main(int argc, char** argv) {
         CHECK(QMetaObject::invokeMethod(panel, "find", Q_ARG(QVariant, QStringLiteral("config"))));
         QTest::qWait(250);
         CHECK(searchStatus->property("text").toString() == QStringLiteral("1 match"));
-        const int groupSelections = provider->property("selections").toInt();
+        const int groupSelections = treeOf(provider)->property("selections").toInt();
         QTest::keyClick(window, Qt::Key_Return);
         settle();
-        CHECK(provider->property("selections").toInt() == groupSelections);
+        CHECK(treeOf(provider)->property("selections").toInt() == groupSelections);
         const auto configGroup = model.index(0, 0, model.index(1, 0));
         CHECK(current() == shown(panel, configGroup));
         // The menu opens on the current match, as on any row.
@@ -403,10 +407,10 @@ int main(int argc, char** argv) {
         CHECK(provider->property("submissions").toInt() == submissionsBefore);
         auto* staleDetails = menu->findChild<QQuickItem*>(QStringLiteral("endpointMenuDetails"));
         CHECK(staleDetails && !staleDetails->isEnabled());
-        const int selectionsBefore = provider->property("selections").toInt();
+        const int selectionsBefore = treeOf(provider)->property("selections").toInt();
         CHECK(QMetaObject::invokeMethod(staleDetails, "triggered"));
         settle();
-        CHECK(provider->property("selections").toInt() == selectionsBefore);
+        CHECK(treeOf(provider)->property("selections").toInt() == selectionsBefore);
         // Watch all Fields: every Field of the tree in tree order, Commands left
         // out, from any row's menu.
         CHECK(provider->setProperty("watched", QVariant(QStringList())));

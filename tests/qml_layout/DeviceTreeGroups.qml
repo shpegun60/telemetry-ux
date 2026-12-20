@@ -14,6 +14,6 @@ Window {
         objectName: "groupsTree"
         anchors.fill: parent
         framed: false
-        provider: groupsProvider
+        tree: groupsProvider
     }
 }

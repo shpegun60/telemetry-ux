@@ -62,8 +62,8 @@ Pane {
     signal groupRevealRequested(string path)
     function revealGroup(path) {
         groupRevealRequested(path)
-        if (provider && typeof provider.revealGroup === "function")
-            provider.revealGroup(path)
+        if (provider && provider.tree)
+            provider.tree.revealGroup(path)
     }
     // Words before line 2, as the Batch's pane says "Item 3 · ".
     property string infoPrefix: ""
@@ -819,7 +819,7 @@ Pane {
     }
     function hasProperties(view) {
         return !!view && !!panel.provider.values
-            && typeof (view.section === "response" ? panel.provider.replyProperties : panel.provider.valueProperties) === "function"
+            && (view.section === "response" ? typeof panel.provider.replyProperties === "function" : !!panel.provider.declarations)
     }
     // A value's properties beside its row (VL-3g): what its device declares.
     function showProperties(view, row) {
@@ -830,7 +830,7 @@ Pane {
         const index = view.modelIndex(Qt.point(0, row))
         const rowPath = values && typeof values.pathOf === "function" ? values.pathOf(index) : ""
         const path = typeof panel.provider.detailsPath === "function" ? panel.provider.detailsPath(rowPath) : rowPath
-        const facts = reply ? panel.provider.replyProperties(rowPath) : panel.provider.valueProperties(path)
+        const facts = reply ? panel.provider.replyProperties(rowPath) : panel.provider.declarations.properties(path)
         const item = view.itemAtCell(Qt.point(0, row))
         // A reply's value is named for reading: no path of the one grammar
         // names it, so there is none to copy.

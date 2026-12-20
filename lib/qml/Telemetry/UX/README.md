@@ -47,10 +47,10 @@ The provider exposes notifying properties:
 
 | Properties | Contract |
 | --- | --- |
-| `endpoints`, `values`, `responses` | QAbstractItemModel objects owned by the host |
+| `values`, `responses` | QAbstractItemModel objects owned by the host (`endpoints` is `tree.endpoints`, below) |
 | `watchlist` | QAbstractListModel owned by the host |
 | `selection`, `serviceResponseEndpoint` | QString display names |
-| `selectedEndpointIndex` | Optional current `QModelIndex` in `endpoints`; invalid when none is selected. Enables selection highlighting in `EndpointTreePanel`. |
+| `tree.selectedEndpointIndex` | The current `QModelIndex` in `tree.endpoints`; invalid when none is selected. Enables selection highlighting in `EndpointTreePanel`. |
 | `connected`, `busy`, `editing` | Connection/operation/draft state |
 | `selectionRequiresDiscard` | Optional host guard for changed input, including invalid editor text. Supplied by both built-in providers; independent of `canApply`. |
 | `canEdit`, `canApply`, `canRefresh` | Host-authorized Field actions |
@@ -59,12 +59,12 @@ The provider exposes notifying properties:
 | `watchStatus`, `writeOutcome`, `commandOutcome`, `serviceOutcome`, `statusText` | Already-classified display text; the view does not infer execution certainty |
 | `watchIndividual`, `watchIntervalMs` | Writable watch mode and polling interval (0 to 60000 ms; 0 reads continuously at low priority); the provider validates changes |
 | `watchIntervalMinimumMs` | The smallest interval the provider accepts (0 here); the interval box starts there, at 1 for a provider that does not say |
-| `previewsSupported` | Optional Dynamic Qt Session capability; shows the tree's Preview values control when available |
+| `tree.previews.supported` | Optional Dynamic Qt Session capability; shows the tree's Preview values control when available (`tree.previews` is null where there are none) |
 | `selectionInfo`, `definitions`, `definitionRootIndex` | Optional Dynamic metadata map and filtered definition tree for the selected endpoint before a value is read |
 
 Actions retain the existing provider signatures:
 
-- `selectEndpoint(QModelIndex)`, `refresh()`, `beginEdit()`, `cancelEdit()`,
+- `tree.selectEndpoint(QModelIndex)`, `refresh()`, `beginEdit()`, `cancelEdit()`,
   `apply()`, `executeCommand()` and `callService()`.
 - `setScalarText(QModelIndex, QString) -> bool` takes a cell's text as it is
   typed. For a Field the draft is implicit (BA-4): the first valid change opens
@@ -111,7 +111,7 @@ Actions retain the existing provider signatures:
   may set `title`, `infoPrefix`, `actionsComponent`,
   `refusalText` and `contextHelp`.
   `groupRevealRequested(path)` is emitted when a breadcrumb's group is chosen, so a
-  host whose provider has no `revealGroup()` can show the group in its own tree.
+  host whose provider has no `tree.revealGroup()` can show the group in its own tree.
 - `addWatch() -> bool`, `removeWatch(int)`, `clearWatch()`, `refreshWatch()`,
   `startWatch()` and `stopWatch()`.
 - **The Watchlist's two views (WL-2).** `watchRows` (a `WatchRows`, both
@@ -307,9 +307,9 @@ the endpoint.
 
 `EndpointTreePanel.previewValues` defaults to `false` (the owner, 14 November
 2026: reading in the background is the user's choice); its toggle is available
-only when `previewsSupported`. The view calls
-`setPreviewDemand(QObject* view, QVariantList sourceIndexes)` with actual visible
-rows and `clearPreviewDemand(QObject* view)` when demand ends. Collapsed
+only when `tree.previews` is offered and `supported`. The view calls
+`tree.previews.setDemand(QObject* view, QVariantList sourceIndexes)` with actual visible
+rows and `tree.previews.clearDemand(QObject* view)` when demand ends. Collapsed
 aggregates, hidden/offscreen rows and metadata search do not create future
 demand. Children resolve to their owning Field ID, including ID zero, and are
 neither endpoints nor Watch candidates. An accepted request may drain after a
@@ -503,6 +503,51 @@ ModbusExportDialog { modbusMap: host.myMap }   // any ModbusMap
 
 `tests/support/PanelFakes.hpp` holds the test backends (a `FakeModbusMap` that derives from
 the facet alone); `tests/qml_layout/ModbusExport.cpp` drives the dialog with it.
+
+### The Device tree's facets (UX-4b)
+
+`EndpointTreePanel` is typed on four facets, each a settable property that defaults from
+`provider` (a `PanelProvider`, optional; null in a host that has none):
+
+| Panel property | Facet | What it carries |
+| --- | --- | --- |
+| `tree` | `DeviceTree` | `endpoints` (the model), `selectedEndpointIndex`, `selectEndpoint(index)`, `revealGroup(path)` and the signal `revealGroupRequested(path)`, the model's descriptions (below), `previews` |
+| `tree.previews` (`previews` on the panel) | `TreePreviews` | `supported`, `interval` (ms), `readNow()`, `setDemand(view, indexes)`, `clearDemand(view)`; null: no Values menu or column |
+| `drops` | `TreeDrops` | `plan(items, target)` and `drop(items, target)` for a drag, the row menu and the keys; target `"watchlist"`, `"plot"` or `"batch"`; null: no drops |
+| `declarations` | `ValueDeclarations` | `properties(path)` for the row menu's Properties; null: no Properties |
+
+`modbusMap` is a fifth property of the panel (the 4a facet). A host with a provider writes
+nothing new: `EndpointTreePanel { provider: device }` takes all five from `device`. A host
+without one writes `EndpointTreePanel { tree: myTree; drops: myDrops }`; a panel whose `tree`
+is null shows the empty tree. The Watchlist and Batch members the panel reads (the boxes,
+"Keep only the reads") still come from `provider` until their facets arrive (UX-4d, 4e).
+
+**The contract of `DeviceTree.endpoints`** is written in full in the header comment of
+`DeviceTree.hpp`; in short. `endpoints` is any `QAbstractItemModel`: one column, nested rows
+(groups, Fields, a Field's members), batches through `canFetchMore`/`fetchMore`; the tree reads
+it only through roles found by name, so a `QStandardItemModel`, a `ListModel` or a class of
+your own serves. Required roles: `name`, `detail`, `isEndpoint`. Optional roles, each with a
+default when absent: `path`, `kind`, `category`, `previewChild`, `readable`, `writable`,
+`typeText`, `typeSpoken`, `typeNames`, `typeName`, `accessText`, `unit`, `limitsHint`,
+`rangeBeyond`, `rangeWords`, `idText`, `idWire`, `columnId`, `fieldCount`, `commandCount`,
+`serviceCount`, `groupCount`, `count`, `previewEligible`, `previewAggregate`, `previewValue`,
+`previewState`, `previewAgeMs`, `previewReason`.
+
+What a plain model cannot say is asked of the **facet, with an index**, not of the model:
+`pathOf(index)`, `isGroup(index)`, `indexOfPath(names)`, `indexOfGroupPath(path)`,
+`endpoint(index)`, `requestHex(index)` and the properties `widestFieldType`,
+`widestShortFieldType`, `fieldTotal`, `commandTotal`, `serviceTotal`, `deepestGroup`,
+`fingerprint`. Each has a default computed from the roles (or "not known": -1, -2, empty), so a
+backend that overrides none of them still works. **Why on the facet and not on the model:**
+the alternative, an abstract model class a backend must derive from, rules out the models
+people already have (a `QStandardItemModel`, a proxy, a `ListModel`); a one-class `DeviceTree`
+beside them carries the rest and the model stays plain. The provider's own `EndpointModel`
+answers from its descriptor and the provider's adapter forwards to it.
+
+`tests/support/PanelFakes.hpp` has `FakeDeviceTree`, `FakeTreePreviews`, `FakeTreeDrops` and
+`FakeValueDeclarations`; `tests/qml_layout/IndependentTree.cpp` drives `EndpointTreePanel` with a
+plain `QStandardItemModel` and these - no provider, no session, no protocol - and relies on
+nothing the contract does not say.
 
 ## Undo and Redo (UR-1)
 

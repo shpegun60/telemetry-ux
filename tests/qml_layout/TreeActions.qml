@@ -2,21 +2,20 @@
 import QtQuick
 import QtQuick.Window
 import Telemetry.UX
+import Telemetry.Fakes
 
 Window {
     width: 600
     height: 700
     visible: true
+    FakeDeviceTree { id: fakeTree; model: treeActionsModel }
     QtObject {
         id: fake
         objectName: "treeActionsProvider"
-        property var endpoints: treeActionsModel
-        property var selectedEndpointIndex
+        property var tree: fakeTree
         property bool watchActive: false
-        property int selections: 0
         property int submissions: 0
         property var watched: []
-        function selectEndpoint(index) { selectedEndpointIndex = index; ++selections; return true }
         function watchCandidate(index) { return treeActionsModel.candidate(index) }
         function addWatchMany(indexes) {
             ++submissions
