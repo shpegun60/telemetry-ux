@@ -32,10 +32,10 @@ void messages(QtMsgType type, const QMessageLogContext&, const QString& text)
     if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) ++warnings;
     std::fprintf(stderr,"Qt: %s\n",qPrintable(text));
 }
-bool waitFor(const std::function<bool()>& done)
+bool waitFor(const std::function<bool()>& done, int milliseconds = 10000)
 {
     QElapsedTimer timer; timer.start();
-    while (!done() && timer.elapsed() < 10000) { QCoreApplication::processEvents(); QThread::msleep(1); }
+    while (!done() && timer.elapsed() < milliseconds) { QCoreApplication::processEvents(); QThread::msleep(1); }
     return done();
 }
 HistoryResult read(RecordingHistory& reader, HistoryRequest request)
@@ -733,7 +733,9 @@ void superseding(const QString& root)
             for (int row = 1; row < 32; ++row) { f.rows[row] = f.rows[0]; f.rows[row].field = quint32(row + 1); }
             CHECK(waitFor([&]{return store.hasCapacity();}) && store.submit(f) == RecordingStore::Submission::Queued);
         }
-        CHECK(store.stop() && waitFor([&]{return store.progress().state==RecordingStore::State::Finished;}));
+        // 4,000 frames of 32 values, each batch of 64 committed to disk: seconds on a slow
+        // runner, and longer still under the sanitizers.
+        CHECK(store.stop() && waitFor([&]{return store.progress().state==RecordingStore::State::Finished;}, 120000));
     }
     HistoryReader reader;
     QObject first, second, third;
