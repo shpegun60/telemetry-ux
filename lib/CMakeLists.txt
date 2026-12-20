@@ -10,7 +10,8 @@
 #   configurator, style,  the panels and their looks               Qt Quick
 #   dynamic_configurator,
 #   qt_connection
-#   qml, qml_recording    what a program declares in QML           Qt Quick
+#   qml, qml_recording,   what a program declares in QML           Qt Quick
+#   qml_serial            (a serial port: Qt SerialPort, COBS)
 #
 # The compiler does not hold this, for Qt's modules share one include directory:
 # tests/packages does. It reads what each layer includes, and builds, installs and finds
@@ -26,6 +27,9 @@ set(_telemetry_ux_package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/TelemetryUX")
 set(TELEMETRY_UX_QML_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/qml")
 
 # What each one stands on is built with it.
+if(TELEMETRY_UX_BUILD_SERIAL)
+    set(TELEMETRY_UX_BUILD_QT_CONNECTION ON)
+endif()
 if(TELEMETRY_UX_BUILD_QT_CONNECTION)
     set(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR ON)
     set(TELEMETRY_UX_BUILD_READING ON)
@@ -38,7 +42,7 @@ if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR OR TELEMETRY_UX_BUILD_READING)
 else()
     set(TELEMETRY_UX_BUILD_VALUES OFF)
 endif()
-foreach(_telemetry_ux_option CONFIGURATOR DYNAMIC_CONFIGURATOR QT_CONNECTION READING RECORDING)
+foreach(_telemetry_ux_option CONFIGURATOR DYNAMIC_CONFIGURATOR QT_CONNECTION READING RECORDING SERIAL)
     if(NOT TELEMETRY_UX_BUILD_${_telemetry_ux_option})
         set(TELEMETRY_UX_BUILD_${_telemetry_ux_option} OFF)
     endif()

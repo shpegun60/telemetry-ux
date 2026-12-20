@@ -32,6 +32,7 @@ namespace telemetry::ux {
 class ArrayReader;
 class TelemetryArray;
 class TelemetryField;
+class TelemetryLink;
 class TelemetryTraces;
 class ValueReader;
 
@@ -43,6 +44,10 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// typed never moves a connection.
 	Q_PROPERTY(QString host READ host WRITE setHost NOTIFY addressChanged)
 	Q_PROPERTY(int port READ port WRITE setPort NOTIFY addressChanged)
+	// Another way to the device than TCP at host and port, a SerialLink of
+	// Telemetry.Serial; null, as it is by default, for TCP. A change is for the
+	// next open(), as an address' is.
+	Q_PROPERTY(telemetry::ux::TelemetryLink* link READ link WRITE setLink NOTIFY linkChanged)
 	// open() once the component is complete.
 	Q_PROPERTY(bool autoConnect READ autoConnect WRITE setAutoConnect NOTIFY autoConnectChanged)
 	// How long after a connection ended, or could not be made, it is made again,
@@ -86,6 +91,8 @@ public:
 	void setHost(const QString& host);
 	int port() const;
 	void setPort(int port);
+	TelemetryLink* link() const;
+	void setLink(TelemetryLink* link);
 	bool autoConnect() const;
 	void setAutoConnect(bool automatic);
 	int reconnectInterval() const;
@@ -118,6 +125,7 @@ public:
 
 Q_SIGNALS:
 	void addressChanged();
+	void linkChanged();
 	void autoConnectChanged();
 	void reconnectIntervalChanged();
 	void allowChangesChanged();
@@ -148,6 +156,7 @@ private:
 	QString host_ = QStringLiteral("127.0.0.1");
 	QString refusal_;
 	QStringList watchPaths_;
+	QPointer<TelemetryLink> link_;
 	int port_ = 5577, fieldInterval_ = 500;
 	QTimer again_;
 	int reconnectInterval_ = 0;
