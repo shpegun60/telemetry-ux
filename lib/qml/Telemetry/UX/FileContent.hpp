@@ -308,7 +308,7 @@ public:
 	QString readOnlyReason() const;
 	// The device file's live reader, made on first use and kept with this
 	// content: null for a file from disk, or when the host reads no device.
-	// It offers `running`, `periodMs`, `problem` and the signal
+	// It offers `running`, `interval`, `problem` and the signal
 	// `snapshot(bytes)`; a codec view shows its snapshots.
 	QObject* live();
 	bool retiring() const noexcept { return retiring_; }

@@ -137,12 +137,12 @@ void DeviceFileLive::setRunning(bool running)
 		begin();
 }
 
-void DeviceFileLive::setPeriodMs(int periodMs)
+void DeviceFileLive::setInterval(int interval)
 {
-	periodMs = std::max(periodMs, minimumPeriodMs);
-	if (periodMs_ == periodMs)
+	interval = std::max(interval, minimumPeriodMs);
+	if (interval_ == interval)
 		return;
-	periodMs_ = periodMs;
+	interval_ = interval;
 	QPointer<DeviceFileLive> alive(this);
 	Q_EMIT stateChanged();
 	if (!alive)
@@ -309,7 +309,7 @@ void DeviceFileLive::schedule()
 {
 	// Never before the last read ended; as fast as it reads at the shortest
 	// period, 200 ms after it started; a longer period from its end.
-	const auto due = (periodMs_ <= minimumPeriodMs ? startedMs_ + minimumPeriodMs : endedMs_ + periodMs_) -
+	const auto due = (interval_ <= minimumPeriodMs ? startedMs_ + minimumPeriodMs : endedMs_ + interval_) -
 	                 clock_.elapsed();
 	next_.start(static_cast<int>(std::max<qint64>(0, due)));
 }

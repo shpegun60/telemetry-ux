@@ -3681,3 +3681,19 @@ which change with the provider's facets so no name changes twice.
 The panels do not import the Telemetry elements, so `WatchlistPanel` names the three numbers
 its rows use (`outcomeDone`, `outcomeUnknown`, `outcomeDiffers`); `tests/qml_layout` holds
 them to the enum.
+
+### R3: how often is `interval`
+
+A property that says how often something is done is `interval`, or `<thing>Interval`, in
+milliseconds with no unit in the name, as `Timer.interval` and the elements' `interval`.
+Every other time keeps its unit: spans and ages (`spanSeconds`, `previewAgeMs`,
+`lastReadMs`), moments (`cursorUtcMs`, `writtenAt`), map keys (`achievedPeriodMs`), and C++
+parameters and structs (`timeoutMs`).
+
+| Was | Now |
+| --- | --- |
+| `DeviceFileLive.periodMs` (C++ `periodMs()`, `setPeriodMs()`) | `interval` (`interval()`, `setInterval()`); `DeviceFileLive::minimumPeriodMs` is a C++ constant and stays |
+| `EndpointTreePanel.previewIntervalMs` | `previewInterval`. The client's saved key `intervalMs` is data and stays |
+
+Not renamed here: the provider's `previewIntervalMs`, `watchIntervalMs` and
+`watchIntervalMinimumMs`, which change with the provider's facets.

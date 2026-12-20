@@ -3796,7 +3796,7 @@ void fileViewRetirement(const QString& folder)
 	    new telemetry::ux::DeviceFileLive(nullptr, nullptr, QStringLiteral("/retirement.bin"));
 	QObject::connect(deletedPeriod, &telemetry::ux::DeviceFileLive::stateChanged, &callbacks,
 	                 [&] { delete deletedPeriod.data(); });
-	deletedPeriod->setPeriodMs(1500);
+	deletedPeriod->setInterval(1500);
 	CHECK(!deletedPeriod);
 }
 
@@ -3820,8 +3820,8 @@ void liveValues(const QString& folder)
 	CHECK(files.fileCount() == 3 && session.deviceId() == QStringLiteral("UNIT-A"));
 
 	DeviceFileLive live(&session, &files, QStringLiteral("/telemetry/values.bin"));
-	live.setPeriodMs(50);
-	CHECK(live.periodMs() == DeviceFileLive::minimumPeriodMs && !live.running() && live.reads() == 0);
+	live.setInterval(50);
+	CHECK(live.interval() == DeviceFileLive::minimumPeriodMs && !live.running() && live.reads() == 0);
 	std::vector<qint64> arrived;
 	std::vector<QByteArray> snapshots;
 	QElapsedTimer clock;

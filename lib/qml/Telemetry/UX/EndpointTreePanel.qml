@@ -354,23 +354,23 @@ Pane {
     property bool previewValues: false
     // How often a cycle reads the Fields in view while previews are on (PV-2);
     // turning them on from the menu picks 2 s. A host saves both with its project.
-    property int previewIntervalMs: 2000
+    property int previewInterval: 2000
     // One of the intervals the Values menu offers.
     component PreviewEvery: MenuItem {
         required property int ms
         objectName: "endpointPreviewEvery" + ms
         text: qsTr("Every %1").arg(panel.previewIntervalText(ms))
         checkable: true
-        checked: panel.previewValues && panel.previewIntervalMs === ms
+        checked: panel.previewValues && panel.previewInterval === ms
         onTriggered: {
-            panel.previewIntervalMs = ms
+            panel.previewInterval = ms
             panel.previewValues = true
         }
     }
-    onPreviewIntervalMsChanged: if (previewValues && provider && typeof provider.previewIntervalMs === "number")
-                                    provider.previewIntervalMs = previewIntervalMs
+    onPreviewIntervalChanged: if (previewValues && provider && typeof provider.previewIntervalMs === "number")
+                                    provider.previewIntervalMs = previewInterval
     onPreviewValuesChanged: if (previewValues && provider && typeof provider.previewIntervalMs === "number")
-                                provider.previewIntervalMs = previewIntervalMs
+                                provider.previewIntervalMs = previewInterval
     // Said while the tree has no rows; a host words it for its state
     // ("Reconnect to see…" after a dropped connection).
     property string emptyText: qsTr("Connect to see the device's Fields, Commands and Services.")
@@ -2081,14 +2081,14 @@ Pane {
                 objectName: "endpointPreviewValues"
                 visible: panel.previewsSupported
                 flat: true
-                text: panel.previewValues ? qsTr("Values: every %1").arg(panel.previewIntervalText(panel.previewIntervalMs))
+                text: panel.previewValues ? qsTr("Values: every %1").arg(panel.previewIntervalText(panel.previewInterval))
                                           : qsTr("Values: off")
                 onClicked: previewMenu.open()
                 Accessible.role: Accessible.ButtonMenu
                 Accessible.name: text
                 Accessible.description: panel.previewValues
                     ? qsTr("Reads the Fields in view together every %1, after the Watchlist and your own reads. Doesn't change the Watchlist.")
-                          .arg(panel.previewIntervalText(panel.previewIntervalMs))
+                          .arg(panel.previewIntervalText(panel.previewInterval))
                     : qsTr("Fields in view show no values. Choose how often to read them together; the Watchlist is not changed.")
                 ToolTip.visible: hovered
                 ToolTip.delay: 700

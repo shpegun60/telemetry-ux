@@ -39,7 +39,7 @@ class DeviceFileLive final : public QObject {
 	Q_PROPERTY(bool running READ running WRITE setRunning NOTIFY stateChanged)
 	// minimumPeriodMs: as fast as the file reads; longer: from one read's end
 	// to the next read.
-	Q_PROPERTY(int periodMs READ periodMs WRITE setPeriodMs NOTIFY stateChanged)
+	Q_PROPERTY(int interval READ interval WRITE setInterval NOTIFY stateChanged)
 	// A read is on its way.
 	Q_PROPERTY(bool reading READ reading NOTIFY stateChanged)
 	// Whole reads handed out since this was made.
@@ -62,8 +62,8 @@ public:
 	QString devicePath() const { return devicePath_; }
 	bool running() const noexcept { return running_; }
 	void setRunning(bool running);
-	int periodMs() const noexcept { return periodMs_; }
-	void setPeriodMs(int periodMs);
+	int interval() const noexcept { return interval_; }
+	void setInterval(int interval);
 	bool reading() const noexcept;
 	int reads() const noexcept { return reads_; }
 	int lastReadMs() const noexcept { return lastReadMs_; }
@@ -101,7 +101,7 @@ private:
 	QElapsedTimer clock_;
 	QTimer next_;
 	qint64 startedMs_ = -1, endedMs_ = -1;
-	int periodMs_ = 1000, reads_ = 0, lastReadMs_ = 0;
+	int interval_ = 1000, reads_ = 0, lastReadMs_ = 0;
 	bool running_ = false, pollQueued_ = false, waiting_ = false;
 	// The device the file came from: its id, empty when it has none.
 	QString ownerId_;
