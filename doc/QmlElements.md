@@ -132,7 +132,9 @@ target_link_libraries(app PRIVATE TelemetryUX::qml_serial)
 
 ## TelemetryWindow
 
-An `ApplicationWindow` whose palette is the panels': the controls beside them take it.
+An `ApplicationWindow` whose palette is the panels': the controls beside them take it. The panels
+take the Theme's colours in any window, this one or a plain `ApplicationWindow` (they derive from
+`ThemedPane`); the window's palette is for what stands beside them.
 Select the style before the first window loads:
 
 ```cpp

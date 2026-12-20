@@ -27,7 +27,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import "TreeKeys.js" as TreeKeys
 
-Pane {
+ThemedPane {
     id: panel
     required property var provider
     // No flashes and no moving progress line: the words still change.
@@ -238,16 +238,6 @@ Pane {
         else provider.stopWatch()
     }
     objectName: "watchlistPane"
-    palette.window: Theme.surfaceWindow
-    palette.windowText: Theme.textPrimary
-    palette.base: Theme.surface
-    palette.alternateBase: Theme.surfaceAlternate
-    palette.text: Theme.textPrimary
-    palette.button: Theme.buttonFill
-    palette.buttonText: Theme.textPrimary
-    palette.highlight: Theme.stateSelected
-    palette.highlightedText: Theme.selectedForeground
-    palette.placeholderText: Theme.textMuted
     palette.disabled.buttonText: Theme.textDisabled
     palette.disabled.windowText: Theme.textDisabled
     palette.disabled.text: Theme.textDisabled
