@@ -10,6 +10,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtCore
+import "DragSlots.js" as DragSlots
 
 Rectangle {
     id: badge
@@ -29,12 +30,11 @@ Rectangle {
 
     // The grab written to one of a few rotating temp files (a name is never
     // reused while the last drag may still hold it); "" when it cannot be.
-    property int slot: 0
-    readonly property string token: Math.random().toString(36).slice(2, 10)
+    // The rotation is the process's, shared by every badge, and the names are
+    // fixed: a few files reused by every run, never new ones for each.
     function saved(result) {
         const dir = StandardPaths.writableLocation(StandardPaths.TempLocation).toString()
-        badge.slot = (badge.slot + 1) % 8
-        const name = dir + "/telemetry-ux-drag-" + badge.token + "-" + badge.slot + ".png"
+        const name = dir + "/telemetry-ux-drag-" + DragSlots.next() + ".png"
         // The url's path: "/tmp/…" on Linux and macOS, "C:/…" on Windows
         // (its "/C:/…" without the first slash).
         let file = decodeURIComponent(name.replace(/^file:\/\//, ""))

@@ -1113,6 +1113,20 @@ int main(int argc, char** argv)
 		return transfers.rowCount() == 0 && !child(root, "deviceFilesTransfers")->property("visible").toBool();
 	}));
 
+	// A file opened in a tab: its row leaves once shown, and with it the
+	// count of what is finished - no "Clear finished" over an empty list.
+	{
+		telemetry::ux::OpenFiles shown;
+		const auto local = folder.filePath(QStringLiteral("opened-events.csv"));
+		CHECK(transfers.openIn(&shown, QStringLiteral("/logs/events.csv"),
+		                       files.data(events, DeviceFilesModel::FileIndexRole).toInt(), eventsBytes.size(),
+		                       local) >= 0);
+		CHECK(await([&] { return transfers.rowCount() == 0 && shown.contentFor(local) && shown.contentFor(local)->loaded(); }));
+		auto* transfersPanel = child(root, "deviceTransfersPane");
+		CHECK(await([&] { return transfersPanel->property("finishedTransfers").toInt() == 0; }));
+		CHECK(!delegate(root, "deviceFilesClearFinished") || !delegate(root, "deviceFilesClearFinished")->isVisible());
+	}
+
 	// Actions are in a context menu, as in a file explorer: no Open button.
 	// The menu on a file: Open in bold first, Open with, Download, Copy path,
 	// Properties; Copy path reaches the clipboard; Properties shows the path,

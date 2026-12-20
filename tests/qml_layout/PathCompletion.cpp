@@ -674,6 +674,11 @@ ApplicationWindow {
 		// A line naming nothing whole is inserted only.
 		watch.paste(QStringLiteral("dem"));
 		CHECK(watch.text() == QStringLiteral("dem") && provider->watchCount() == 7);
+		// The same with a line break after it, as copied from an editor or a
+		// terminal: inserted without the break, nothing lost.
+		watch.begin();
+		watch.paste(QStringLiteral("dem\n"));
+		CHECK(watch.text() == QStringLiteral("dem") && provider->watchCount() == 7);
 		// Narrow, a long path drops whole segments, its leaf whole - never
 		// cut by characters.
 		show(0, 280);

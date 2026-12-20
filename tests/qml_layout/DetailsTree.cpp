@@ -490,9 +490,11 @@ int main(int argc, char** argv)
 			QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
 			type("300");
 			rig.key(Qt::Key_Tab);
-			// The last value that was one: typing is live in Details, so "30"
-			// (typed on the way to "300") is the draft's.
-			CHECK(!byteCell->property("open").toBool() && rig.row(threshold).value("valueText").toString() == QStringLiteral("30"));
+			// The value the cell opened with: typing is live in Details, so
+			// "30" (typed on the way to "300") was the draft's, and leaving
+			// with no value puts it back, so "Not changed" is true and Apply
+			// writes nothing from this cell.
+			CHECK(!byteCell->property("open").toBool() && rig.row(threshold).value("valueText").toString() == QStringLiteral("100"));
 			CHECK(named(item(threshold), "valueCaption")->property("text").toString() ==
 			      QStringLiteral("Not changed: “300” · u8 takes 0 to 255."));
 			CHECK(cell(level)->property("open").toBool());

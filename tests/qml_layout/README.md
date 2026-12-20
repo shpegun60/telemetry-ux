@@ -47,7 +47,7 @@ between the search field and its results.
 over fake rows: a value until clicked, hovered with its pencil in the gap after
 it, one row tall open or not, live text, the type's words only for text that is
 no value (and the row a caption taller then), Enter and leaving with no value
-putting the last value back, Escape the value it had when opened, Tab and
+putting the opened value back, Escape the value it had when opened, Tab and
 Shift+Tab asking for the next and previous cell, a bool's and an enum's choice
 as wide as its items with "Enter code…", a float's Encoded caption, and a locked
 or read-only cell that never opens (`value-cell-*.png`).

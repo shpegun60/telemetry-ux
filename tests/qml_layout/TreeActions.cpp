@@ -4,6 +4,10 @@
 // No network or device I/O. MIT.
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QClipboard>
+#include <QDir>
+#include <QQmlComponent>
+#include <QStandardPaths>
+#include <memory>
 #include <QGuiApplication>
 #include <QItemSelectionModel>
 #include <QQmlApplicationEngine>
@@ -423,6 +427,35 @@ int main(int argc, char** argv) {
         QTest::keyClick(window, Qt::Key_Escape);
         settle();
         CHECK(provider->setProperty("watchActive", false));
+        // The drag badges of three panels, a drag's image made eight times in
+        // each: the images are a few files reused, not new ones for every
+        // panel (and so for every run) left in the temporary folder.
+        {
+            const auto badgeFiles = [] {
+                return QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+                    .entryList({QStringLiteral("telemetry-ux-drag-*.png")}, QDir::Files).size();
+            };
+            const int before = badgeFiles();
+            QQmlComponent component(&engine);
+            component.setData("import QtQuick\nimport Telemetry.UX\nWindow { width: 300; height: 200; visible: true\n"
+                              "DragBadge { objectName: \"b1\" }\nDragBadge { objectName: \"b2\" }\nDragBadge { objectName: \"b3\" } }",
+                              QUrl());
+            std::unique_ptr<QObject> badges(component.create());
+            CHECK(badges);
+            for (const char* name : {"b1", "b2", "b3"}) {
+                auto* badge = badges->findChild<QObject*>(QString::fromLatin1(name));
+                CHECK(badge);
+                for (int i = 0; i < 8; ++i) {
+                    const auto last = badge->property("image").toUrl();
+                    CHECK(QMetaObject::invokeMethod(badge, "make", Q_ARG(QVariant, QStringLiteral("field")),
+                                                    Q_ARG(QVariant, QStringLiteral("a/b")), Q_ARG(QVariant, QString())));
+                    for (int waited = 0; badge->property("image").toUrl() == last && waited < 100; ++waited)
+                        QTest::qWait(50);
+                    CHECK(badge->property("image").toUrl() != last);
+                }
+            }
+            CHECK(badgeFiles() - before <= 8);
+        }
         CHECK(warnings == 0);
         std::printf("QML tree-actions checks=%d warnings=0\n", checks);
         return 0;

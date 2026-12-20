@@ -366,7 +366,11 @@ FocusScope {
                     if (text.indexOf("\n") >= 0 || text.indexOf("\r") >= 0) {
                         const all = text
                         text = ""
-                        addRow.pasted(all)
+                        // Nothing to add: the text stays, without the breaks.
+                        if (!addRow.pasted(all)) {
+                            text = all.replace(/\r?\n|\r/g, "")
+                            cursorPosition = text.length
+                        }
                         return
                     }
                     settleTimer.restart()

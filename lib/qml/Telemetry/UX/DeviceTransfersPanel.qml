@@ -33,7 +33,7 @@ Pane {
     readonly property int outcomeNotKnown: 5
     readonly property int outcomePartial: 8
     readonly property int outcomeFailed: 9
-    readonly property int finishedTransfers: transfers.rowCount() - transfers.activeCount
+    readonly property int finishedTransfers: transferList.count - transfers.activeCount
     // In a dock the dock's title names it: the bar holds only the actions,
     // shown while one applies; under the file list it carries its own title.
     readonly property bool actionsShown: !fill || transfers.activeCount >= 2 || finishedTransfers > 0

@@ -9,7 +9,7 @@
 // and the refusal is announced. Esc, Tab, Shift+Tab and a click away always
 // leave, whatever the text: Esc puts back the value the cell had when it was
 // opened; Tab and a click keep a value, and with text that is no value the
-// Watchlist holds it (textHeld) while Details puts back the last value and
+// Watchlist holds it (textHeld) while Details puts back the opened value and
 // says "Not changed: “300” · u8 takes 0 to 255." under the cell. Tab and
 // Shift+Tab also ask the owner for the next or previous cell (tabbed).
 // Ctrl+Enter keeps the value and goes on to the owner (Apply, Execute or
@@ -392,16 +392,18 @@ Item {
         closing = true
         if (invalid) {
             // Text that is no value is never dropped in silence: the
-            // Watchlist holds it in its row; Details puts the last value back
-            // and says so, echoing the text, which is nowhere else now.
+            // Watchlist holds it in its row; Details puts back the value the
+            // cell opened with (typing is live, so the last keystroke that
+            // parsed is not it) and says so, echoing the text, which is nowhere else now.
             if (draftMode) {
                 holdText(input.text, qsTr("Not written: %1").arg(whyInvalid()))
             } else {
                 refusal = qsTr("Not changed: “%1” · %2").arg(input.text).arg(whyInvalid())
                 if (typeof setText === "function")
-                    setText(editorText)
+                    setText(startText)
             }
-        } else if (draftMode) {
+        } else if (draftMode && !(manualCode && input.text.length === 0)) {
+            // "Enter code..." left with nothing typed is no value to write.
             commitDraft(currentText())
         }
         input.deselect()
