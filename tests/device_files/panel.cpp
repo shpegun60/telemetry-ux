@@ -2168,7 +2168,9 @@ int main(int argc, char** argv)
 			field->setProperty("text", QStringLiteral("x"));
 			if (const auto shots = qEnvironmentVariable("TELEMETRY_UX_SHOTS"); !shots.isEmpty()) {
 				QTest::qWait(1500);
-				CHECK(qobject_cast<QQuickWindow*>(root)->grabWindow().save(QDir(shots).filePath(QStringLiteral("find-across-groups.png"))));
+				const auto grab = tree->grabToImage();
+				CHECK(grab && await([&] { return !grab->image().isNull(); }));
+				CHECK(grab->saveToFile(QDir(shots).filePath(QStringLiteral("find-across-groups.png"))));
 			}
 			CHECK(await([&] { return matches->property("text").toString() == QStringLiteral("3 matches") && rows() == 6; }));
 			press(Qt::Key_Escape);
