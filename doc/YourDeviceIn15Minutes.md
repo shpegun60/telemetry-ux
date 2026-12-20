@@ -196,7 +196,7 @@ ready panels take the connection's provider:
             objectName: "tree"
             provider: dev.provider
             Layout.preferredWidth: 300
-            Layout.minimumWidth: 150
+            Layout.minimumWidth: 270
             Layout.fillWidth: true
             Layout.fillHeight: true
         }

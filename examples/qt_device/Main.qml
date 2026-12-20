@@ -31,7 +31,7 @@ TelemetryWindow {
 
         ColumnLayout {
             Layout.preferredWidth: 280
-            Layout.minimumWidth: 150
+            Layout.minimumWidth: 130
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.margins: Type.groupSpacing
@@ -82,7 +82,7 @@ TelemetryWindow {
             objectName: "tree"
             provider: dev.provider
             Layout.preferredWidth: 300
-            Layout.minimumWidth: 150
+            Layout.minimumWidth: 270
             Layout.fillWidth: true
             Layout.fillHeight: true
         }
@@ -91,7 +91,7 @@ TelemetryWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredWidth: 400
-            Layout.minimumWidth: 340
+            Layout.minimumWidth: 270
             TelemetryPlot {
                 objectName: "plot"
                 session: dev
