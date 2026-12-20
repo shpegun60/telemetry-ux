@@ -70,10 +70,7 @@ ThemedPane {
     // The Telemetry.Outcome numbers the watch's writeOutcome comes as; the
     // panels do not import the Telemetry elements, and tests/qml_layout holds
     // these to the enum.
-    readonly property int outcomeDone: 1
     readonly property int outcomeRefused: 3
-    readonly property int outcomeUnknown: 4
-    readonly property int outcomeDiffers: 5
     // How the last write ended, as the words the panel's states are named by:
     // "writing", "confirmed" (Done), "differs", "unconfirmed" (Unknown),
     // "refused" or "".
