@@ -1353,6 +1353,7 @@ struct DynamicConfiguratorProvider::Impl {
 	ProviderTreeDrops* dropsFacet = nullptr;
 	ProviderValueDeclarations* declarationsFacet = nullptr;
 	ProviderEndpointDetails* detailsFacet = nullptr;
+	ProviderWatchValues* watchFacet = nullptr;
 	mutable modbus_rows::Map modbusMap;
 	mutable quint64 modbusBuiltFor = 0;
 	mutable bool modbusBuilt = false;
@@ -2248,6 +2249,7 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
 	d->dropsFacet = new ProviderTreeDrops(this);
 	d->declarationsFacet = new ProviderValueDeclarations(this);
 	d->detailsFacet = new ProviderEndpointDetails(this);
+	d->watchFacet = new ProviderWatchValues(this);
 	connect(this, &DynamicConfiguratorProvider::stateChanged, this, &PanelProvider::changed);
 	d->definitions.setSourceModel(&d->endpoints);
 	d->itemDefinitions.setSourceModel(&d->endpoints);
@@ -4648,6 +4650,11 @@ ValueDeclarations* DynamicConfiguratorProvider::declarations() const
 EndpointDetails* DynamicConfiguratorProvider::details() const
 {
 	return d->detailsFacet;
+}
+
+WatchValues* DynamicConfiguratorProvider::watch() const
+{
+	return d->watchFacet;
 }
 
 ProviderModbusMap::ProviderModbusMap(DynamicConfiguratorProvider* provider)

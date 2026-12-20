@@ -33,12 +33,15 @@ Window {
         commandOutcome: owner.commandOutcome
         serviceOutcome: owner.serviceOutcome
     }
+    // The Watchlist's source: the host's own rows and status line.
+    FakeWatch { id: ownerWatch; objectName: "literalWatch"; model: owner.watchlist; line: host.hostile("watchSummary"); total: 1 }
     QtObject {
         id: owner
         objectName: "literalOwner"
         property var details: ownerDetails
         property ListModel endpoints: ListModel {}
         property var tree: ownerTree
+        property var watch: ownerWatch
         property ListModel values: ListModel {}
         property ListModel responses: ListModel {}
         property ListModel watchlist: ListModel {}

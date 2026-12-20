@@ -20,6 +20,7 @@ Window {
         id: fake
         objectName: "bulkProvider"
         property var tree: fakeTree
+        property var watch: ScriptedWatch {}
         property bool watchActive: false
         property bool refuse: false
         property bool reportUnsupported: false
@@ -46,6 +47,7 @@ Window {
         id: boxes
         objectName: "boxesProvider"
         property var tree: boxesTree
+        property var watch: ScriptedWatch {}
         property bool watchActive: false
         // The Dynamic provider's promise: changes are taken while polling.
         property bool watchChangesWhilePolling: false

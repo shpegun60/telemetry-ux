@@ -7,7 +7,9 @@
 // counts reads. At 100 % and 125 %; exact pixels at 100 %. No network or device
 // I/O. MIT.
 #include "PathLabelChecks.hpp"
+#include "../support/ScriptedWatch.hpp"
 #include "ScriptSteps.hpp"
+#include <algorithm>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/Status.hpp>
 #include <Telemetry/UX/WatchFormat.hpp>
@@ -140,12 +142,17 @@ class Look final : public QObject {
 	Q_PROPERTY(QString watchWriteKind MEMBER kind NOTIFY changed)
 	Q_PROPERTY(double watchWriteAt MEMBER at NOTIFY changed)
 	Q_PROPERTY(QString watchFormat READ format WRITE setFormat NOTIFY changed)
+	Q_PROPERTY(int watchOwnFormatCount READ ownFormatCount NOTIFY changed)
 	Q_PROPERTY(int watchRevision MEMBER revision NOTIFY changed)
 	Q_PROPERTY(telemetry::ux::UndoHistory* history MEMBER history NOTIFY changed)
 	Q_PROPERTY(QVariantMap watchLimits MEMBER limits NOTIFY changed)
+	// The panel reads this fixture through its facets (UX-4d).
+	Q_PROPERTY(QObject* watch READ watchFacet CONSTANT)
 public:
+	QObject* watchFacet() { return &facet; }
 	Model model;
 	ux::WatchRows rows;
+	telemetry::ux::fakes::ScriptedWatch facet{this};
 	QVector<Value> values;
 	QHash<quint64, QString> modeNames{{0, QStringLiteral("Off")}, {1, QStringLiteral("Run")}, {2, QStringLiteral("Idle")}};
 	bool active = false, pending = false, allow = true, writing = false, individual = false;
@@ -480,6 +487,33 @@ public:
 			value.writeOutcome = ux::Outcome::None;
 		fill(row);
 		return had;
+	}
+	// A complete WatchFormats: the count of rows in a format of their own, a
+	// reset to Original and whether anything is shown otherwise.
+	int ownFormatCount() const
+	{
+		int count = 0;
+		for (const auto& value : values)
+			count += value.own && *value.own != form ? 1 : 0;
+		return count;
+	}
+	Q_INVOKABLE bool watchFormatsDiffer() const
+	{
+		return form != WatchNumberFormat::Original || ownFormatCount() > 0 ||
+		       std::any_of(values.begin(), values.end(), [](const Value& v) { return v.own && *v.own != WatchNumberFormat::Original; });
+	}
+	Q_INVOKABLE QVariantMap resetWatchFormats()
+	{
+		const int rows = ownFormatCount();
+		setFormat(QStringLiteral("original"));
+		for (int at = 0; at < values.size(); ++at)
+			if (values[at].own) {
+				values[at].own.reset();
+				fill(at);
+			}
+		++revision;
+		Q_EMIT changed();
+		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("rows"), rows}, {QStringLiteral("serial"), 0}};
 	}
 	Q_INVOKABLE bool chooseWatchFormat(const QString& name)
 	{
@@ -2063,6 +2097,7 @@ int main(int argc, char** argv)
 	QGuiApplication app(argc, argv);
 	QQuickStyle::setStyle(QStringLiteral("Basic"));
 	telemetry::ux::registerQmlTypes();
+	telemetry::ux::fakes::ScriptedWatch::registerQml();
 	qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& text) {
 		if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
 			++warnings;

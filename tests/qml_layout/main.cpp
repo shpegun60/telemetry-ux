@@ -2,6 +2,7 @@
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <integration/qt/ConnectionSession.hpp>
+#include "../support/ScriptedWatch.hpp"
 #include "../support/PanelFakes.hpp"
 #include <QGuiApplication>
 #include <QScreen>
@@ -140,6 +141,7 @@ int main(int argc, char** argv)
 	telemetry::ux::registerQmlTypes();
 	telemetry::ux::fakes::FakeDeviceTree::registerQml();
 	telemetry::ux::fakes::QmlObjectDetails::registerQml();
+	telemetry::ux::fakes::ScriptedWatch::registerQml();
 	if (argc != 2)
 		return 2;
 	telemetry::integration::qt::ConnectionSession session;

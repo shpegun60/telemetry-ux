@@ -34,6 +34,12 @@ FocusScope {
     // The provider: a PathCompletionSource (the Dynamic provider); a host's
     // own lists nothing.
     property var provider: null
+    // What completes the typed text, a PathCompletionSource, and what says
+    // whether changes are allowed and tells that something moved, a
+    // PanelFacet: each is the provider unless a typed row (WatchAddRow) gives
+    // its own facet, which is both.
+    property var completionSource: provider
+    property var facet: provider
     property int target: PathCompletion.Watchlist
     // The children's objectNames: prefix + "Rest", "Field", "Popup",
     // "Candidates", "Candidate", "Check".
@@ -132,7 +138,7 @@ FocusScope {
     PathCompletion {
         id: completion
         objectName: addRow.namePrefix + "Completion"
-        source: addRow.provider
+        source: addRow.completionSource
         target: addRow.target
         onListed: {
             // Listed again for the same text (the notes changed): a row the
@@ -685,12 +691,12 @@ FocusScope {
             // Changes are off: one click lets the row's words come true.
             LinkButton {
                 objectName: addRow.namePrefix + "AllowChanges"
-                visible: addRow.check.allow === true && !!addRow.provider && addRow.provider.allowMutations === false
+                visible: addRow.check.allow === true && !!addRow.facet && addRow.facet.allowMutations === false
                 Layout.alignment: Qt.AlignTop
                 font.pointSize: Type.caption
                 text: qsTr("Allow changes")
                 onClicked: {
-                    addRow.provider.allowMutations = true
+                    addRow.facet.allowMutations = true
                     field.forceActiveFocus()
                     addRow.settle()
                 }
@@ -698,17 +704,24 @@ FocusScope {
         }
     }
     readonly property alias listView: listView
+    // The device or what is held changed under the text: the rows and their
+    // notes, and what Enter would do, again.
+    function sourceMoved() {
+        if (addRow.editing && popup.visible && !settleTimer.running)
+            refreshTimer.restart()
+        else if (addRow.editing)
+            addRow.recheck()
+    }
     Connections {
-        target: addRow.provider && typeof addRow.provider.stateChanged === "function" ? addRow.provider : null
+        target: addRow.facet && typeof addRow.facet.stateChanged === "function" ? addRow.facet : null
         ignoreUnknownSignals: true
-        // The device or what is held changed under the text: the rows and
-        // their notes, and what Enter would do, again.
-        function onStateChanged() {
-            if (addRow.editing && popup.visible && !settleTimer.running)
-                refreshTimer.restart()
-            else if (addRow.editing)
-                addRow.recheck()
-        }
+        function onStateChanged() { addRow.sourceMoved() }
+    }
+    // A facet says it with changed().
+    Connections {
+        target: addRow.facet && typeof addRow.facet.stateChanged !== "function" ? addRow.facet : null
+        ignoreUnknownSignals: true
+        function onChanged() { addRow.sourceMoved() }
     }
     Timer { id: refreshTimer; interval: 200; onTriggered: if (addRow.editing) completion.refresh() }
 }

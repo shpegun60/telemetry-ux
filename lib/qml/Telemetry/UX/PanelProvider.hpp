@@ -10,6 +10,7 @@
 #include "ModbusMap.hpp"
 #include "TreeDrops.hpp"
 #include "ValueDeclarations.hpp"
+#include "WatchValues.hpp"
 #include <QtCore/QObject>
 #include <QtQml/qqmlregistration.h>
 
@@ -31,6 +32,9 @@ class PanelProvider : public QObject {
 	// The selected endpoint as Details shows it: values, request, response and,
 	// as details.fieldActions and details.calls, what it can do (UX-4c).
 	Q_PROPERTY(telemetry::ux::EndpointDetails* details READ details CONSTANT)
+	// The Watchlist's values and, as watch.formats, watch.limits and watch.sets,
+	// its optional abilities (UX-4d).
+	Q_PROPERTY(telemetry::ux::WatchValues* watch READ watch CONSTANT)
 public:
 	explicit PanelProvider(QObject* parent = nullptr) : QObject(parent) {}
 
@@ -39,6 +43,7 @@ public:
 	virtual TreeDrops* drops() const { return nullptr; }
 	virtual ValueDeclarations* declarations() const { return nullptr; }
 	virtual EndpointDetails* details() const { return nullptr; }
+	virtual WatchValues* watch() const { return nullptr; }
 
 Q_SIGNALS:
 	void changed();

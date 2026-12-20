@@ -22,12 +22,15 @@ ThemedPane {
     id: panel
     objectName: "endpointTreePane"
     // Optional: a host hands the facets below one by one, or hands the
-    // PanelProvider that has them all (UX-4b). The members of the Watchlist
-    // and the Batch are still read from it until their facets arrive.
+    // PanelProvider that has them all (UX-4b, UX-4d). The members of the Batch
+    // are still read from it until its facet arrives.
     property var provider: null
     // The device's tree: endpoints, selection, reveal, previews (the model's
     // contract is written in DeviceTree.hpp). Null shows the empty tree.
     property DeviceTree tree: provider && provider.tree ? provider.tree : null
+    // The Watchlist's source: the boxes (treeState, treeTally, setTreeWatched,
+    // addTreeRows, treeCandidate) and its limit. Null offers no watching.
+    property WatchValues watch: provider && provider.watch ? provider.watch : null
     // A drag, the menu's and the keys' drops. Null offers none.
     property TreeDrops drops: provider && provider.drops ? provider.drops : null
     // What the device declares of a value (the row menu's Properties).
@@ -340,24 +343,19 @@ ThemedPane {
     // menu's Watch. False for a second device's tree beside the first (a
     // Compare dock), whose Watchlist is not the one on screen.
     property bool watchBoxes: true
-    readonly property bool bulkWatchAvailable: watchBoxes && provider &&
-        typeof provider.addWatchMany === "function" &&
-        typeof provider.watchCandidate === "function"
-    // A provider with watch boxes (watchState, setWatchMany): a box means
+    readonly property bool bulkWatchAvailable: watchBoxes && !!watch
+    // A watch with boxes (WatchValues.treeBoxes): a box means
     // watched, at once, on Fields and on groups alike. Without them the boxes
     // mark Fields for "Add N", as before.
-    readonly property bool watchApi: watchBoxes && provider &&
-        typeof provider.watchState === "function" &&
-        typeof provider.setWatchMany === "function"
+    readonly property bool watchApi: watchBoxes && !!watch && watch.treeBoxes
     // A provider that expands a drop itself (section 16): the row menu's
     // drops and their keys.
     readonly property bool dropActions: watchBoxes && !!drops
     // Moves whenever a box may show something else; the rows ask again then.
-    readonly property int watchRevision: watchApi ? provider.watchRevision : 0
+    readonly property int watchRevision: watchApi ? watch.revision : 0
     // Locked while polling only for a provider that cannot take changes then;
     // the Dynamic one takes them between two reads.
-    readonly property bool watchLocked: provider && provider.watchActive === true &&
-                                        provider.watchChangesWhilePolling !== true
+    readonly property bool watchLocked: !!watch && watch.active && !watch.changesWhilePolling
     // The provider's history (UR-1), else the drop facet's: the status line offers the Undo of the
     // step it speaks of while that step is the one Undo would take.
     readonly property var history: provider && provider.history ? provider.history
@@ -666,8 +664,7 @@ ThemedPane {
     // Why a Field, a member or a group of them has its box off: the
     // provider's words where it says, none from older providers.
     function refusalOf(index, revision) {
-        return watchApi && index && index.valid && typeof provider.watchRefusal === "function"
-            ? provider.watchRefusal(index) : ""
+        return watchApi && index && index.valid ? watch.treeRefusal(index) : ""
     }
 
     function clearPreviews() {
@@ -722,7 +719,7 @@ ThemedPane {
     // A row's box: -1 none, else Qt.Unchecked, PartiallyChecked or Checked.
     // revision is only there so a binding asks again when it moves.
     function stateOf(index, revision) {
-        return watchApi && index && index.valid ? provider.watchState(index) : -1
+        return watchApi && index && index.valid ? watch.treeState(index) : -1
     }
     function fieldsText(count) {
         return count === 1 ? qsTr("1 Field") : qsTr("%L1 Fields").arg(count)
@@ -732,9 +729,9 @@ ThemedPane {
     }
     // What a partly ticked box counts, in words: "2 of 3 members watched".
     function tallyOf(index, revision) {
-        if (!watchApi || !index || !index.valid || typeof provider.watchTally !== "function")
+        if (!watchApi || !index || !index.valid)
             return null
-        const tally = provider.watchTally(index)
+        const tally = watch.treeTally(index)
         return tally && tally.total > 0 ? tally : null
     }
     // What a click on a struct's or array's box does, counted.
@@ -789,7 +786,7 @@ ThemedPane {
             say(pollingShort, pollingFull, false)
             return false
         }
-        const result = provider.setWatchMany(indexes, watched)
+        const result = watch.setTreeWatched(indexes, watched)
         const values = result && result.values === true
         if (!result || result.status === "capacity") {
             const adding = !result ? 0 : result.adding !== undefined ? result.adding : result.fields
@@ -797,11 +794,11 @@ ThemedPane {
             if (values)
                 say(qsTr("No room: %L1 more values, %L2 free").arg(adding).arg(room),
                     qsTr("Watching all of %1 adds %L2 values; the Watchlist has room for %L3 more of its %L4. Remove some first.")
-                        .arg(label).arg(adding).arg(room).arg(provider.watchLimit), false)
+                        .arg(label).arg(adding).arg(room).arg(watch.limit), false)
             else
                 say(qsTr("No room: %L1 more Fields, %L2 free").arg(adding).arg(room),
                     qsTr("Watching all of %1 adds %L2 Fields; the Watchlist has room for %L3 more of its %L4. Remove some first.")
-                        .arg(label).arg(adding).arg(room).arg(provider.watchLimit), false)
+                        .arg(label).arg(adding).arg(room).arg(watch.limit), false)
             return false
         }
         if (result.status === "stale" || result.status === "invalid") {
@@ -862,7 +859,7 @@ ThemedPane {
     }
     function canMarkWatch(index) {
         return Boolean(bulkWatchAvailable && index && index.valid &&
-                       provider.watchCandidate(index))
+                       watch.treeCandidate(index))
     }
     function isWatchMarked(index) {
         return watchMarks.some(function(item) { return item === index })
@@ -880,10 +877,10 @@ ThemedPane {
     function addMarkedWatches() {
         if (!bulkWatchAvailable || watchMarks.length === 0 || watchLocked) return
         const generation = watchMarkGeneration
-        const originalProvider = provider
+        const originalWatch = watch
         const originalSource = searchSource
-        const result = originalProvider.addWatchMany(watchMarks.slice())
-        if (generation !== watchMarkGeneration || provider !== originalProvider || searchSource !== originalSource)
+        const result = originalWatch.addTreeRows(watchMarks.slice())
+        if (generation !== watchMarkGeneration || watch !== originalWatch || searchSource !== originalSource)
             return
         if (!result || result.status !== "ok") {
             say("Could not add fields: " + (result && result.status ? result.status : "invalid"), "", 0)
@@ -944,9 +941,9 @@ ThemedPane {
             say("Nothing in " + label + " can be watched.", "", 0)
             return false
         }
-        const originalProvider = provider
-        const result = originalProvider.addWatchMany(indexes)
-        if (provider !== originalProvider)
+        const originalWatch = watch
+        const result = originalWatch.addTreeRows(indexes)
+        if (watch !== originalWatch)
             return false
         if (!result || result.status !== "ok") {
             say("Could not watch " + label + ": " + (result && result.status ? result.status : "invalid"), "", 0)
@@ -1691,6 +1688,7 @@ ThemedPane {
     }
 
     onProviderChanged: { clearPreviews(); clearWatchMarks() }
+    onWatchChanged: clearWatchMarks()
     onTreeChanged: { clearPreviews(); clearWatchMarks() }
     onSearchSourceChanged: { clearPreviews(); clearWatchMarks(); afterResetTimer.restart() }
     // A selection made elsewhere (the Watchlist, the Batch, a host's search)

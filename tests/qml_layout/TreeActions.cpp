@@ -2,6 +2,7 @@
 // (Watch, Watch this group, Show details, Copy path) by mouse and keyboard,
 // Enter and the arrows in the search, and the find() entry for a host's Ctrl+K.
 // No network or device I/O. MIT.
+#include "../support/ScriptedWatch.hpp"
 #include "../support/PanelFakes.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QClipboard>
@@ -115,6 +116,7 @@ int main(int argc, char** argv) {
     // The Device tree shows its rows through the module's C++ types.
     telemetry::ux::registerQmlTypes();
     telemetry::ux::fakes::FakeDeviceTree::registerQml();
+    telemetry::ux::fakes::ScriptedWatch::registerQml();
     qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& message) {
         if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) ++warnings;
         std::fprintf(stderr, "%s\n", qPrintable(message));

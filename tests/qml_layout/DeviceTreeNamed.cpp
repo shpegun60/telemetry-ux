@@ -15,6 +15,7 @@
 // No network or device I/O. MIT.
 #include <Telemetry/UX/DescriptorContent.hpp>
 #include "../support/EndpointModelTree.hpp"
+#include "../support/ScriptedWatch.hpp"
 #include <Telemetry/UX/DynamicModels.hpp>
 #include <Telemetry/UX/TreeDrops.hpp>
 #include <integration/encoded/Backend.hpp>
@@ -277,8 +278,11 @@ class Provider final : public QObject {
 	Q_PROPERTY(telemetry::ux::DeviceTree* tree READ tree CONSTANT)
 	Q_PROPERTY(telemetry::ux::TreeDrops* drops READ dropsFacet CONSTANT)
 	Q_PROPERTY(int watchRevision READ watchRevision CONSTANT)
+	// The boxes below, as the panel reads them: through the watch facet.
+	Q_PROPERTY(QObject* watch READ watchFacet CONSTANT)
 public:
-	explicit Provider(ux::EndpointModel* shown) : model(shown), facet(shown) {}
+	explicit Provider(ux::EndpointModel* shown) : model(shown), facet(shown), scripted(this) {}
+	QObject* watchFacet() { return &scripted; }
 	ux::DeviceTree* tree() { return &facet; }
 	ux::TreeDrops* dropsFacet() { return &dropper; }
 	int watchRevision() const { return 0; }
@@ -297,6 +301,7 @@ public:
 	ux::EndpointModel* model;
 	ux::fakes::EndpointModelTree facet;
 	Dropper dropper;
+	ux::fakes::ScriptedWatch scripted;
 	QVariantList lastWatch;
 	bool lastWatched = false;
 };

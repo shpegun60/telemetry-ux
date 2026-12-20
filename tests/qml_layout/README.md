@@ -210,3 +210,16 @@ details. It relies only on what `EndpointDetails.hpp` writes down. The older QML
 (`EndpointStates`, `DetailsTree`, `MetadataTree`, `BatchAdd`) keep their QML objects and hand them to the
 panel through `QmlObjectDetails` (`Telemetry.Fakes`), which turns a QML object's properties and
 functions into the facets; `DetailsLayout.cpp`'s provider derives from `EndpointDetails` itself.
+
+UX-4d: `telemetry_qml_independent_watch` (`IndependentWatch.cpp`) drives `WatchlistPanel` with the
+design's `PollerWatch` (doc/AC1H_API_DESIGN.md of the client, 3.7), completed, over a plain
+`QStandardItemModel` and a poller of the program's own - a facet that derives from `WatchValues`
+alone, handed as `watch:`, no provider, session or protocol: the three rows shown through the
+facet's own `WatchRows`, Start and Stop, the interval chosen from the list, a reading and a
+failed read in their rows, and everything the facet does not offer absent (no write box, no
+format, limits or sets, no "+" row, no tree boxes, no Batch or Plot). A second facet that adds
+`WatchFormats` shows the format control and takes a choice and a reset. It relies only on what
+`WatchValues.hpp` writes down. The fixtures of `Narrow`, `Standalone`, `TypedWatch`, `WatchTree`,
+`WatchLook`, `Bulk`, `TreeActions`, `DeviceTreeKinds` and `DeviceTreeNamed` keep their flat watch
+members and hand the panel a `ScriptedWatch` (`tests/support/ScriptedWatch.hpp`), a `WatchValues`
+over any object that has them.

@@ -1,6 +1,7 @@
 /* Actual installed Qt-only view: provider strings must not become rich text. MIT. */
 #include "DetailsFake.hpp"
 #include "TreeFake.hpp"
+#include "WatchFake.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QAbstractItemModel>
 #include <QColor>
@@ -41,6 +42,7 @@ int main(int argc, char** argv)
 	telemetry::ux::registerQmlTypes();
 	TreeFake::registerQml();
 	DetailsFake::registerQml();
+	WatchFake::registerQml();
 	if (argc != 3 && argc != 4)
 		return 1;
 	const bool unsafe = argc == 4 && std::strcmp(argv[3], "--unsafe-control") == 0;
@@ -174,8 +176,37 @@ QtObject {
 		// (family spec C: the outcomes of a Command and a Service show on
 		// theirs).
 		QList<QQuickItem*> items;
+		// The Watchlist's name is a path: the label may drop a step of it for room,
+		// so the marker is found in the label's own path and every piece it draws
+		// from it - whichever steps are shown - is plain text.
+		const auto expectWatchName = [&](const QList<QQuickItem*>& shown) {
+			bool found = false;
+			for (auto* item : shown) {
+				if (!item->isVisible() || item->objectName() != QStringLiteral("watchRowPath") ||
+				    !item->property("path").toString().contains(QStringLiteral("marker-watchName")))
+					continue;
+				found = true;
+				QList<QQuickItem*> pieces;
+				collect(*item, pieces);
+				for (auto* piece : pieces)
+					if (piece->isVisible() && piece->property("textFormat").isValid())
+						check(piece->property("textFormat").toInt() == Qt::PlainText);
+			}
+			if (!found)
+				std::fprintf(stderr, "No watch row path with the watchName marker\n");
+			check(found);
+		};
+		// The rows as the facet's own WatchRows shows them (its default), then as a plain list.
+		auto* ownerWatch = window->findChild<QObject*>("literalWatch");
+		check(ownerWatch);
+		for (const bool plain : {false, true}) {
+			check(ownerWatch->setProperty("plain", plain));
+			drain();
+			expectMarkers(shownMarkers(items), {"watchStatus", "watchValue", "watchSummary"});
+			expectWatchName(items);
+		}
 		expectMarkers(shownMarkers(items),
-		              {"selection", "endpoint", "member", "enum", "watchName", "watchStatus", "watchValue",
+		              {"selection", "endpoint", "member", "enum", "watchStatus", "watchValue",
 		               "watchSummary", "writeOutcome", "status"});
 		// A Device tree row's name tooltip opens only under the pointer: what it
 		// would say is the row's own toolTipText, carrying the literal marker.

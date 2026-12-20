@@ -1963,7 +1963,7 @@ ApplicationWindow {
 	}
 	// Hex is taken whatever the row shows (WL-3): a float's bits are written
 	// exactly, and a row in hex shows them back.
-	CHECK(provider->property("watchFormat").toString() == QStringLiteral("original"));
+	CHECK(provider->watchFormat() == QStringLiteral("original"));
 	CHECK(provider->writeWatch(0, QStringLiteral("0x4000_0000")));
 	CHECK(await([&] { return finished.count() == 5 && !provider->watchActive(); }));
 	CHECK(finished.last().at(0).toBool() && peer.lastWritePayload() == QByteArray::fromHex("00000040"));

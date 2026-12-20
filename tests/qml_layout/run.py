@@ -136,6 +136,9 @@ def main():
                 ('independent-tree', 'telemetry_qml_independent_tree', r'Independent tree checks=(\d+) warnings=0', 60),
                 # UX-4c: Details over item models and facets that derive from the contracts alone.
                 ('independent-details', 'telemetry_qml_independent_details', r'Independent details checks=(\d+) warnings=0', 40),
+                # UX-4d: the Watchlist over a poller of the program's own - a plain model and a
+                # facet that derives from WatchValues alone.
+                ('independent-watch', 'telemetry_qml_independent_watch', r'Independent watch checks=(\d+) warnings=0', 50),
                 ('trace-plot', 'telemetry_qml_trace_plot', r'Trace plot checks=(\d+) warnings=0', 40),
                 ('value-cell', 'telemetry_qml_value_cell', r'Value cell checks=(\d+) warnings=0', 60),
                 ('details-tree', 'telemetry_qml_details_tree', r'Details tree checks=(\d+) warnings=0', 900),

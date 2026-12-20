@@ -3919,6 +3919,41 @@ shows it, and what it can do. Three `Telemetry.UX` types, not creatable from QML
   that is there but has `canRefresh` false still shows Read disabled.
 - **`BatchPanel`** hands its item pane `details: item` (it was `provider: item`), the one line of
   `BatchPanel` that changed; the Batch's own members are still read from `provider`.
+
+## The Watchlist takes typed contracts; a poller of one's own can fill it (UX-4d, December 2026)
+
+The third of the typed panel contracts (UX-4a and UX-4b are above): the Watchlist's source and
+its three optional abilities. Four `Telemetry.UX` types, not creatable from QML, installed as
+`<Telemetry/UX/WatchValues.hpp>`, `WatchFormats.hpp`, `WatchLimits.hpp` and `WatchSets.hpp`;
+`PanelProvider` gains `watch`, and `DynamicConfiguratorProvider` provides it (the abilities as
+`watch.formats`, `watch.limits`, `watch.sets`). `PathCompletion.hpp` is installed too: the
+facet implements `PathCompletionSource` (with "nothing listed"), so the "+ Add a path" row works
+on a facet alone.
+
+- **`WatchValues`** is one `PanelFacet` with a minimum of `rows` (any `QAbstractItemModel`),
+  `active`, `interval`/`setInterval()`, `start()` and `stop()`; everything else has a default
+  meaning "not offered" (writing a row, the "+" row, the tree's boxes, ...). `shown` defaults to a
+  `WatchRows` over `rows`. **The model's contract is written down** in `WatchValues.hpp` and
+  the module README: required roles `name`, `status`, `text`; every other role optional with a
+  stated default; the members of `shown` the panel calls.
+- **`WatchlistPanel`** has typed properties `watch`, `drops` and `declarations`, and
+  `WatchAddRow` has `watch`, each defaulting from `provider`; `provider` is now optional (it was
+  `required` on the Watchlist). Without a `watch` the panel is an empty Watchlist. Its `typeof`
+  probes for these members are gone; a facet that is not offered is null (`watch.formats` null:
+  no format control, and so on). The Batch ("Add to Batch", a parameter set's Batch step) and the
+  Plot ("Plot", the Min/Max/Mean columns) are still read from `provider` until their facets
+  arrive (UX-4e). `EndpointTreePanel` has `watch` too, for its boxes. Every `objectName`, word and
+  behaviour stays.
+- **A write's outcome is an `Outcome`.** `watch.writeOutcome` is a `Telemetry.Outcome`,
+  `watch.writing` says it is on its way, `writeOutcomeText` and `writeOutcomeAt` are the words and
+  the time (rule R2). The provider's word becomes: `confirmed` `Done`; `differs` `Differs`;
+  `unconfirmed` `Unknown`; `refused` `Refused`; `writing` and "" `None` with `writing`. `Outcome`
+  gains `Differs`, appended (the same line as the names PR, UX-names).
+- **`watch.interval`/`intervalMinimum`** are `watchIntervalMs`/`watchIntervalMinimumMs` (rule R3).
+- **Two members the design did not name**, because a default that refuses cannot say "not
+  offered": `canAddPaths` (the "+" row is shown) and `treeBoxes` (the Device tree shows boxes
+  and not "Add N" marks, and the Watchlist's empty state says "Tick Fields" and not "Select a
+  Field").
 - **The provider's QML members that the facets carry are gone**; their C++ methods stay.
 
 | Was (QML) | Now |
@@ -3945,3 +3980,31 @@ shows it, and what it can do. Three `Telemetry.UX` types, not creatable from QML
   as before. A provider-backed response row that declares nothing loses its "declares nothing" item.
 - With no `fieldActions` the panel shows no Read, Cancel or Apply, and with no `calls` no Execute or Call
   (before, they were shown disabled).
+
+| `provider.watchlist` | `provider.watch.rows` (`watchlist` stays for the Trend) |
+| `provider.watchRows` | `provider.watch.shown` |
+| `provider.watchActive`, `watchPending`, `watchStatus`, `watchPace`, `watchReadable`, `watchLimit`, `watchRevision` | `provider.watch.active`, `.pending`, `.status`, `.pace`, `.readable`, `.limit`, `.revision` |
+| `provider.watchIntervalMs`, `watchIntervalMinimumMs` | `provider.watch.interval`, `.intervalMinimum` |
+| `provider.watchIndividual`, `watchReadManySupported`, `watchRequiresExplicitIndividual`, `watchPushAllowed`, `watchPushOffered`, `watchChangesWhilePolling` | the same words without `watch`, on `provider.watch` (`.individual`, `.readManySupported`, ...) |
+| `provider.startWatch()`, `stopWatch()`, `refreshWatch()`, `clearWatch()` | `provider.watch.start()`, `.stop()`, `.refresh()`, `.clear()` |
+| `provider.canAddWatch`, `addWatch()` | `provider.watch.canAdd`, `.addSelection()` |
+| `provider.checkWatchPath(text)`, `addWatchPaths(lines)` | `provider.watch.checkPath(text)`, `.addPaths(lines)` (`addWatchPaths` stays a QML member: the Plot's panel calls it) |
+| `provider.removeWatch(row)`, `removeWatchRows(rows)` | `provider.watch.removeRows(rows)` |
+| `provider.watchRowOf(path)` | `provider.watch.rowOf(path)` (`watchPaths` stays QML: the Plot) |
+| `provider.canWriteWatch`, `watchWriting`, `writeWatch(row, text)`, `holdWatchText`, `dropWatchHeld` | `provider.watch.canWrite`, `.writing`, `.write(row, text)`, `.hold(row, text, reason)`, `.dropHeld(row)` |
+| `provider.watchWriteKind` (string), `watchWriteOutcome`, `watchWriteAt` | `provider.watch.writeOutcome` (an `Outcome`), `.writeOutcomeText`, `.writeOutcomeAt`; signal `watchWriteFinished` is `watch.writeFinished` |
+| `provider.watchEditPreview`, `watchEditStep`, `watchRangeRefusal` | `provider.watch.editPreview`, `.editStep`, `.rangeRefusal` |
+| `provider.watchFormat`, `chooseWatchFormat`, `setWatchRowFormat`, `resetWatchFormats`, `watchFormatsDiffer`, `watchOwnFormatCount` | `provider.watch.formats.format`, `.choose`, `.setRowFormat`, `.reset`, `.differ()`, `.ownCount` |
+| `provider.watchLimits`, `watchRangeBeyond`, `setWatchLimits`, `watchDefaultLines` | `provider.watch.limits.limits`, `.rangeBeyond`, `.setLimits`, `.defaultLines` |
+| `provider.watchSet`, `watchSetName`, `saveWatchSet`, `loadWatchSet`, `clearWatchSet`, `watchSetEntry`, `watchSetMissing` | `provider.watch.sets.set`, `.name`, `.save`, `.load`, `.clear`, `.entry`, `.missing` |
+| `provider.watchState`, `watchRefusal`, `watchTally`, `watchCandidate`, `setWatchMany`, `addWatchMany` | `provider.watch.treeState`, `.treeRefusal`, `.treeTally`, `.treeCandidate`, `.setTreeWatched`, `.addTreeRows` |
+
+- Kept for now as QML members, because the Plot's and the Trend's panels still read them (UX-4e,
+  UX-4f): `watchlist`, `watchCount`, `watchPaths`, `addWatchPaths`, `watchTraces`, `dropPlan`,
+  `dropOn`, and the host API (`watchBindings`, `addWatchBindings`, `restoreWatchBindings`,
+  `watchRowFormats`, `setWatchRowFormats`, `restoreWatchLimits`).
+- The Watchlist row roles the panel reads for a write are `writeOutcome` (an `Outcome` number) and `writing` (a bool), as the names PR made them.
+- A host with its own provider that is no `PanelProvider` (a `QtObject`) hands the panel
+  `watch: ...` and keeps `provider: ...` for the Batch and the Plot.
+- A `rows` model of a backend with no `watchRows` is now shown as a list or a tree, and its rows can
+  be selected: `shown` always exists (the facet makes a `WatchRows` over `rows`).
