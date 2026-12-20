@@ -33,6 +33,8 @@ private:
 		QString path;
 		client::ResultView operation;
 		QByteArray bytes;
+		// The connection it was asked of: an answer is read with that one's schema.
+		std::shared_ptr<integration::qt::ConnectionStorage> storage;
 		quint32 type = 0;
 		bool held = false;
 	};

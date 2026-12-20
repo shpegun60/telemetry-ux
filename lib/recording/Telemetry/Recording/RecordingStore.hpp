@@ -5,10 +5,13 @@
 
 #include "LocalPath.hpp"
 #include <QtCore/QByteArray>
+#include <QtCore/QHash>
 #include <QtCore/QObject>
+#include <QtCore/QPair>
 #include <QtCore/QString>
 #include <QtCore/QVector>
 #include <array>
+#include <functional>
 #include <memory>
 
 class QSqlDatabase;
@@ -138,11 +141,21 @@ Q_SIGNALS:
     void finished(); // all accepted frames committed or explicitly reported failed
 private:
     struct Shared;
+    // A frozen field's declared width by (session, field).
+    using Widths = QHash<QPair<qint64, qint64>, int>;
     void worker(const std::shared_ptr<Shared>& state, RecordingContext context);
     void notify(const std::shared_ptr<Shared>& state);
     void deliver(const std::shared_ptr<Shared>& state);
     std::shared_ptr<Shared> state_;
     QThread* thread_ = nullptr;
+    Widths widths_; // owner thread: the sessions queued so far, for submit()
 };
+namespace detail {
+// NOT API, and may change or go: for this library's own checks, which can reach
+// installed headers only. Run by the worker after it has published its end and told
+// the owner, and before its thread returns - the window in which a run is over and
+// its thread is not. Empty by default.
+void setWorkerExitHook(std::function<void()> hook);
+} // namespace detail
 } // namespace telemetry::recording
 #endif

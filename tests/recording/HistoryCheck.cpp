@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 using namespace telemetry::recording;
@@ -797,6 +798,67 @@ void superseding(const QString& root)
     CHECK(statistics.superseded == 2 && statistics.connections == 1 && statistics.threads == 1);
 }
 
+// A query whose consumer died after its result was posted to it is let go when the
+// next result is delivered, not when the next query is submitted: what its Delivery
+// holds does not wait for a plot that may never ask again.
+class CountDeliveries final : public QObject {
+public:
+    explicit CountDeliveries(QObject& watched) : watched(watched) { watched.installEventFilter(this); }
+    int seen = 0;
+protected:
+    bool eventFilter(QObject* receiver, QEvent* event) override {
+        if (receiver == &watched && event->type() == QEvent::MetaCall) ++seen;
+        return false;
+    }
+private:
+    QObject& watched;
+};
+void purgedAtDelivery(const RecordingContext& parameters)
+{
+    HistoryReader reader;
+    CountDeliveries deliveries(reader);
+    auto query = request(parameters);
+    query.mode = HistoryRequest::Mode::RawRange; query.maximumPoints = 4;
+    auto first = std::make_unique<QObject>();
+    QObject second;
+    auto held = std::make_shared<int>(1);
+    const std::weak_ptr<int> watch = held;
+    CHECK(reader.submit(first.get(), query, [held](HistoryResult) {}));
+    held.reset(); // what is left of it is the Delivery's own
+    // Its result reaches the reader and is posted to its consumer, which is not run.
+    // (Only the reader's own events are run: a full event loop would run the consumer's too.)
+    QElapsedTimer timer; timer.start();
+    while (deliveries.seen < 1 && timer.elapsed() < 10000) { QCoreApplication::sendPostedEvents(&reader, QEvent::MetaCall); QThread::msleep(1); }
+    CHECK(deliveries.seen == 1);
+    bool answered = false;
+    CHECK(reader.submit(&second, query, [&answered](HistoryResult) { answered = true; }));
+    first.reset();
+    const bool stillHeld = !watch.expired();
+    CHECK(waitFor([&] { QCoreApplication::processEvents(); return answered; }));
+    // The second delivery let go of the first's, with no query submitted since.
+    CHECK(stillHeld && watch.expired());
+}
+
+// A history destroyed after its result was posted to it and before it ran: valid
+// teardown, with no abort in any build and no warning.
+void destroyedWithResultPosted(const RecordingContext& parameters)
+{
+    auto history = std::make_unique<RecordingHistory>();
+    CountDeliveries deliveries(history->reader());
+    bool finished = false;
+    QObject::connect(history.get(), &RecordingHistory::finished, history.get(), [&](const HistoryResult&) { finished = true; });
+    auto query = request(parameters);
+    query.mode = HistoryRequest::Mode::RawRange; query.maximumPoints = 4;
+    CHECK(history->query(query) != 0);
+    // Only the reader's events run, so the result is posted to the history and waits there.
+    QElapsedTimer timer; timer.start();
+    while (deliveries.seen < 1 && timer.elapsed() < 10000) { QCoreApplication::sendPostedEvents(&history->reader(), QEvent::MetaCall); QThread::msleep(1); }
+    CHECK(deliveries.seen == 1 && !finished);
+    history.reset();
+    QCoreApplication::processEvents();
+    CHECK(!finished);
+}
+
 // Columns hold the same rows as points, in the same order: time, plotted
 // value (NaN for a gap or a value that cannot be plotted), break, boundary
 // and gap; and the same continuation, bounds and counts.
@@ -922,7 +984,7 @@ int main(int argc,char** argv)
     const auto databasePath=QDir(parameters.folder).filePath(parameters.file);const auto before=digest(databasePath);
     ranges(parameters);catalogue(parameters);cursor(parameters);refusals(parameters);CHECK(digest(databasePath)==before);live(root.path());declared(root.path());categorical(root.path());categoricalBoundaries(root.path());
     memberCatalogue(root.path());legacyFile(root.path());deepFolder(root.path());
-    reuse(parameters);superseding(root.path());columns(parameters,root.path());releasing(parameters);CHECK(digest(databasePath)==before);
+    reuse(parameters);superseding(root.path());purgedAtDelivery(parameters);destroyedWithResultPosted(parameters);columns(parameters,root.path());releasing(parameters);CHECK(digest(databasePath)==before);
     QCoreApplication::processEvents();CHECK(warnings==0);
     std::printf("history-reader: %d checks, %d failures, %d Qt warnings\n",checks,failures,warnings);return failures?1:0;
 }

@@ -57,7 +57,7 @@ import and takes `provider: dev.provider`.
   | | |
   | --- | --- |
   | `Telemetry.Ok` | as it was asked: `available`, connected, recording |
-  | `Telemetry.Idle` | nothing is asked: no session, no path, not active, not open |
+  | `Telemetry.Idle` | nothing is asked: no session (also one that was destroyed), no path, not active, not open |
   | `Telemetry.Waiting` | asked and not there yet: connecting, the first reading, a file begun |
   | `Telemetry.NoDevice` | no device is connected |
   | `Telemetry.NoSuchPath` | this device has nothing of that kind at that path |
@@ -71,7 +71,9 @@ import and takes `provider: dev.provider`.
   Services. Off, as it is by default, nothing here changes a device. A panel still
   asks the person for each connection.
 - **Nothing is refused silently and nothing is repeated by itself.** A write or a call
-  that was not made says why; a lost reply is said as that.
+  that was not made says why (`writeOutcomeText`, `outcomeText`; a call made while another is
+  still on its way says so, and `finished()` is not told for it), and returns `false`; a lost
+  reply is said as that.
 - **A handler may do anything**: write, call, destroy the element or another one, move
   it to another path, end or destroy the session. All of a change is there before the
   first of its signals.
@@ -154,7 +156,7 @@ TelemetryField { id: gain; session: dev; path: "device/Config.gain"; interval: 2
 | `text` | the value in words: every digit of a number, `true`, an enum's name |
 | `value` | as a number, a bool or an enum's code; undefined before the first reading, and for an integer past what a number holds exactly |
 | `unit`, `low`, `high`, `outOfRange` | what the device declares, and whether the reading is past it |
-| `write(value)` | a number, a bool, an enum's name or a text, then read back. Of several to one path only the newest waits, so a slider may call it as it moves |
+| `write(value)` | a number, a bool, an enum's name or a text, then read back; `true` when it was sent (or is waiting its turn), `false` when it was refused, with the words in `writeOutcomeText`. Of several to one path only the newest waits, so a slider may call it as it moves |
 | `wanted` | what a control shows: what was last asked until the device has it, the device's value otherwise |
 | `writable`, `writing`, `writeOutcomeText` | whether it can be written, whether a write is on its way or not read back yet, and the words for why the last was not made or not known (beside `writeOutcome`) |
 
@@ -175,7 +177,7 @@ Label { text: scale.response?.result ?? "–" }
 
 | | |
 | --- | --- |
-| `execute(request)`, `call(request)` | the request by its members' names, every one of them; nothing for a call that takes none. What does not fit is refused before anything is sent |
+| `execute(request)`, `call(request)` | the request by its members' names, every one of them; nothing for a call that takes none. What does not fit is refused before anything is sent. They return `true` when the call was made and `false` when it was not (refused, or another call still on its way), with the words in `outcomeText` |
 | `busy` | one is on its way. Another meanwhile is not made, nor kept |
 | `outcome` | how the last one ended: `Telemetry.Done`, `Accepted`, `Refused`, `Unknown` |
 | `outcomeText` | why it was refused or is not known; empty when it was done |
