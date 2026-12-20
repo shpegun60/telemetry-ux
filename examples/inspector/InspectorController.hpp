@@ -68,7 +68,7 @@ class InspectorController final : public QObject {
 	    int watchIntervalMs READ watchIntervalMs WRITE setWatchIntervalMs NOTIFY stateChanged)
 	Q_PROPERTY(
 	    bool watchIndividual READ watchIndividual WRITE setWatchIndividual NOTIFY stateChanged)
-	Q_PROPERTY(bool readManyDiscovery READ readManyDiscovery WRITE setReadManyDiscovery NOTIFY
+	Q_PROPERTY(bool requireReadMany READ requireReadMany WRITE setRequireReadMany NOTIFY
 	               stateChanged)
 
 public:
@@ -239,14 +239,17 @@ public:
 		return watchIndividual_;
 	}
 
-	bool readManyDiscovery() const noexcept
+	// Whether the next UART connection must end in a device that lists
+	// read-many.bin. The transport admits a device without it; this is the
+	// Inspector's own policy, checked once the Descriptor is read.
+	bool requireReadMany() const noexcept
 	{
-		return readManyDiscovery_;
+		return requireReadMany_;
 	}
 
 	void setWatchIntervalMs(int milliseconds);
 	void setWatchIndividual(bool individual);
-	void setReadManyDiscovery(bool enabled);
+	void setRequireReadMany(bool required);
 	Q_INVOKABLE bool addWatch();
 	Q_INVOKABLE bool removeWatch(int row);
 	Q_INVOKABLE void clearWatch();
@@ -314,7 +317,7 @@ private:
 	bool connected_ = false, busy_ = false, dropReplies_ = false, updating_ = false;
 	bool writesEnabled_ = false;
 	bool watchRunning_ = false, watchPending_ = false, watchIndividual_ = false;
-	bool readManyDiscovery_ = false, watchCycle_ = false;
+	bool requireReadMany_ = false, watchCycle_ = false;
 	int watchIntervalMs_ = 1000, watchCursor_ = 0;
 	quint32 watchDue_ = 0;
 	quint64 watchRevision_ = 0;
@@ -339,6 +342,7 @@ private:
 	std::optional<std::pair<bool, bool>> consumeService(State& state, bool live);
 	void notifyState(Completion completion, std::optional<bool> read = {});
 	void bindTransportSignals();
+	QString filesOnlyText() const;
 	void bindCurrentState();
 	// A request accepted straight into the TCP session's Workbench, past the
 	// session: wake it, since it runs only when it has work.
