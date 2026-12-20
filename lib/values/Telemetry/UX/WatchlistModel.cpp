@@ -483,7 +483,7 @@ void WatchlistModel::clear()
 	admission_ = 0;
 }
 
-void WatchlistModel::invalidateValues(const QSet<quint32>* only)
+void WatchlistModel::invalidateValues(const QSet<quint32>* only, bool failed)
 {
 	if (changing_ || count_ == 0)
 		return;
@@ -493,9 +493,15 @@ void WatchlistModel::invalidateValues(const QSet<quint32>* only)
 		// A row without a device keeps what it says (WL-4c).
 		if (watch_key::isUnresolved(rows_[row].key))
 			continue;
-		// No value was ever shown: nothing to go stale.
-		if (rows_[row].text.isEmpty())
+		// No value was ever shown: nothing to go stale. After a failed read the
+		// row says the read failed (the model's word for it), not "Not read".
+		if (rows_[row].text.isEmpty()) {
+			if (failed && (rows_[row].status == QStringLiteral("Not read") || rows_[row].status == QStringLiteral("Pending"))) {
+				rows_[row].status = QStringLiteral("ReadError");
+				any = true;
+			}
 			continue;
+		}
 		if (only && !only->contains(watch_key::field(rows_[row].key)))
 			continue;
 		rows_[row].status = QStringLiteral("Stale");

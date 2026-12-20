@@ -1300,7 +1300,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		forgetUnsolicited();
 		timer.stop();
 		publishing = true;
-		model.invalidateValues();
+		model.invalidateValues(nullptr, true);
 		publishing = false;
 		this->status = QStringLiteral("Watch read failed: %1").arg(unsigned(status));
 	}

@@ -1778,8 +1778,9 @@ void memberFailure()
 		CHECK(frames[0].correlated == !skew);
 		auto* model = watch.model();
 		// The read that failed was the first: no row ever showed a value, so none
-		// has one to go stale; they stay as they were.
-		CHECK(model->data(model->index(0, 0), ux::WatchlistModel::StatusRole).toString() == "Not read");
+		// has one to go stale; each says the read failed, as the model's word
+		// for it, and not "Not read".
+		CHECK(model->data(model->index(0, 0), ux::WatchlistModel::StatusRole).toString() == "ReadError");
 	}
 }
 
