@@ -60,10 +60,13 @@ void wait(int milliseconds)
 int main(int argc, char** argv)
 {
 	QGuiApplication app(argc, argv);
-	int warnings = 0;
+	static int warnings = 0;
 	qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& text) {
-		if (type != QtDebugMsg && type != QtInfoMsg)
-			std::fprintf(stderr, "WARNING: %s\n", qPrintable(text));
+		// What the environment says of the runner's own graphics setting is no warning of the Plot.
+		if (type == QtDebugMsg || type == QtInfoMsg || text.contains(QLatin1String("QSG_RHI_BACKEND")))
+			return;
+		++warnings;
+		std::fprintf(stderr, "WARNING: %s\n", qPrintable(text));
 	});
 	if (argc != 2)
 		return 1;
@@ -106,8 +109,8 @@ int main(int argc, char** argv)
 		check(curve > 30);
 		check(!analyzer.canAdd());
 	}
-	std::printf("Own plot package checks=%d passed=%d warnings=%d\n", checks, passed ? 1 : 0, warnings);
-	return passed ? 0 : 1;
+	std::printf("Own plot package checks=%d passed=%d warnings=%d\n", checks, passed && warnings == 0 ? 1 : 0, warnings);
+	return passed && warnings == 0 ? 0 : 1;
 }
 
 #include "OwnPlot.moc"
