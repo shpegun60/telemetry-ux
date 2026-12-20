@@ -81,15 +81,7 @@ QString ModbusMapFile::modbusMapProblem() const
 
 QString ModbusMapFile::modbusMapSummary() const
 {
-	if (d->state != QLatin1String("known"))
-		return {};
-	const auto& header = d->map.header;
-	QStringList parts{header.unitId == 0 ? tr("unit any") : tr("unit %1").arg(header.unitId)};
-	if (header.tcpPort != 0)
-		parts << tr("port %1").arg(header.tcpPort);
-	parts << modbus_rows::wordOrderWords(header.wordOrder)
-	      << (d->map.rows.size() == 1 ? tr("1 value") : tr("%1 values").arg(d->map.rows.size()));
-	return parts.join(QStringLiteral(" · "));
+	return d->state == QLatin1String("known") ? modbus_rows::summary(d->map) : QString{};
 }
 
 void ModbusMapFile::reload()

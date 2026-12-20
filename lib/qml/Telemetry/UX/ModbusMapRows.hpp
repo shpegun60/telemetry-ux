@@ -86,6 +86,8 @@ QString accessWords(const Row& row);                   // "read and write"
 QString originWords(std::uint8_t origin);              // "automatic", "lock", "pin"
 QString hexAddress(std::uint16_t address);             // "0x3000"
 QString wordOrderWords(std::uint8_t wordOrder);        // "high word first"
+// A map read without a problem, in one line: "unit any · port 502 · high word first · 3 values".
+QString summary(const Map& map);
 
 // Details' Modbus line for the rows of one value or one Field:
 // "Holding 0x3000 · 43001 · FC 03/06/16 · i16 × 0.1 V · range 0 to 500 V";

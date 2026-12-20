@@ -368,6 +368,17 @@ QString wordOrderWords(std::uint8_t wordOrder)
 	return wordOrder == 1 ? tr("low word first") : tr("high word first");
 }
 
+QString summary(const Map& map)
+{
+	const auto& header = map.header;
+	QStringList parts{header.unitId == 0 ? tr("unit any") : tr("unit %1").arg(header.unitId)};
+	if (header.tcpPort != 0)
+		parts << tr("port %1").arg(header.tcpPort);
+	parts << wordOrderWords(header.wordOrder)
+	      << (map.rows.size() == 1 ? tr("1 value") : tr("%1 values").arg(map.rows.size()));
+	return parts.join(QStringLiteral(" · "));
+}
+
 QString line(const QVector<Row>& rows)
 {
 	if (rows.isEmpty())

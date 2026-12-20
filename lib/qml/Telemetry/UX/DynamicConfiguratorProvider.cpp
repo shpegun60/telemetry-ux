@@ -4634,15 +4634,7 @@ QString DynamicConfiguratorProvider::modbusMapSummary() const
 	if (d->modbusState != QLatin1String("known"))
 		return {};
 	const auto& map = d->modbusRows();
-	if (!map.problem.isEmpty())
-		return {};
-	const auto& header = map.header;
-	const auto unit = header.unitId == 0 ? tr("unit any") : tr("unit %1").arg(header.unitId);
-	QStringList parts{unit};
-	if (header.tcpPort != 0)
-		parts << tr("port %1").arg(header.tcpPort);
-	parts << modbus_rows::wordOrderWords(header.wordOrder) << tr("%n values", nullptr, int(map.rows.size()));
-	return parts.join(QStringLiteral(" · "));
+	return map.problem.isEmpty() ? modbus_rows::summary(map) : QString{};
 }
 
 QString DynamicConfiguratorProvider::modbusLine(const QString& path) const
