@@ -286,6 +286,11 @@ public:
 	// The same value as a number for plotting, from the typed view, never from text.
 	[[nodiscard]] static WatchSample sampleOf(const telemetry::runtime::DynamicValueView& value);
 
+Q_SIGNALS:
+	// A row kept its place but took another key: unbindAll gave it an unresolved one when its
+	// device went. Whoever holds a row by its key (a write in flight) follows it with this.
+	void rowKeyChanged(WatchKey from, WatchKey to);
+
 private:
 	struct Row {
 		WatchKey key = 0;
