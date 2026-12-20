@@ -2167,6 +2167,8 @@ int main(int argc, char** argv)
 			field->forceActiveFocus();
 			field->setProperty("text", QStringLiteral("x"));
 			CHECK(await([&] { return matches->property("text").toString() == QStringLiteral("3 matches") && rows() == 6; }));
+			if (const auto shots = qEnvironmentVariable("TELEMETRY_UX_SHOTS"); !shots.isEmpty())
+				CHECK(qobject_cast<QQuickWindow*>(root)->grabWindow().save(QDir(shots).filePath(QStringLiteral("find-across-groups.png"))));
 			press(Qt::Key_Escape);
 			CHECK(await([&] { return rows() == 3; }));
 		}

@@ -499,6 +499,7 @@ int main(int argc, char** argv)
 			      QStringLiteral("Not changed: “300” · u8 takes 0 to 255."));
 			CHECK(cell(level)->property("open").toBool());
 			CHECK(window->activeFocusItem() && item(level)->isAncestorOf(window->activeFocusItem()));
+			CHECK(window->grabWindow().save(QDir(out).filePath(QStringLiteral("details-left-unparsed.png"))));
 			rig.key(Qt::Key_Escape);
 			fake->setProperty("editing", false);
 			fake->setProperty("draftOpens", false);
