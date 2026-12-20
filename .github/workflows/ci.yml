@@ -599,6 +599,9 @@ jobs:
             ${{ runner.temp }}/ux-created-qml-*/*.json
             ${{ runner.temp }}/ux-created-qml-*/*.log
             ${{ runner.temp }}/ux-qt-connection-*/*.json
+            ${{ runner.temp }}/ux-qml-recording-*/*.log
+            ${{ runner.temp }}/ux-qml-session-*/*.log
+            ${{ runner.temp }}/ux-qml-life-*/*.log
             ${{ runner.temp }}/ux-qt-connection-*/*.log
             ${{ runner.temp }}/ux-qt-connection-*/*.png
             ${{ runner.temp }}/ux-presentation-*/*.json
