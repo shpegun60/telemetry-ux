@@ -266,11 +266,11 @@ function dynamicAdapter({client})
 		    if (bound.status !== Status.Ok)
 			    fail(names.get(bound.status) || 'Binding refused');
 		    if (operation === 'read')
-			    return client.readField(bound.endpoint);
+			    return client.read(bound.endpoint);
 		    if (operation === 'write') {
-			    if (typeof client.writeFieldPreserving !== 'function')
+			    if (typeof client.writePreserving !== 'function')
 				    fail('Unsupported: this SDK does not support safe Field editing');
-			    return client.writeFieldPreserving(bound.endpoint, value, originalPayload);
+			    return client.writePreserving(bound.endpoint, value, originalPayload);
 		    }
 		    return client[operation](bound.endpoint, value);
 		},

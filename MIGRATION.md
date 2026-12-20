@@ -3626,6 +3626,37 @@ and the `framed` of `WatchlistPanel` and `EndpointTreePanel`. Internal helpers t
 reachable (`EndpointPanel.closeRootRow`, the Watchlist row's `finishEdit`, `pencilRoom`, the
 row's `foldedPreview`) are gone without a replacement.
 
+## One client API in the SDK (SDK-1 / UX-1, December 2026)
+
+The SDK now has one `client::ValueStatus` and one set of operation names in its four
+clients (C++ Static and Dynamic, JS Static and Dynamic). Every outcome a program sees
+is the same; what changes is source.
+
+- `client::ValueStatus { Ok = 0, Stale = 1, NoValue = 2, InvalidPayload = 4 }`
+  is the only value status. `dynamic::ValueStatus`, `read_many::ValueStatus` and
+  `batch::ValueStatus` are that type. `StaticValueStatus` and the JS `BatchValueStatus`
+  are gone; say `ValueStatus`.
+- `TypeMismatch` is removed from the value status. No client produced it for a current
+  binding (its three sites ran only after `isCurrent()` had passed), and they now report
+  `Stale`. Code that named it stops compiling: delete the branch. Here that was the
+  `"TypeMismatch"` words in `DynamicBatch.cpp` and a case in `QtConnectionBinding.cpp`.
+- The numbers are explicit and fixed: 3 (the old `TypeMismatch`) is reserved and never
+  produced, and `InvalidPayload` keeps the 4 it always had in the Dynamic client. This is
+  why: the recordings store the number (`value_status` in the `batches` and `samples`
+  tables, and the gap-event text), so every existing recording keeps its meaning, with no
+  schema change and no reader mapping. Only the SDK's Static clients' `InvalidPayload`
+  moves, from 3 to 4, and nothing here stores a Static client's number.
+- JS Dynamic: `readField` -> `read`, `writeField` -> `write`, `writeFieldPreserving` ->
+  `writePreserving` (`web/Provider.js` and the web tests).
+- C++ Dynamic: `readField` -> `read`, `writeField` -> `write`. The Inspector and Workbench
+  models keep their own `readField(binding, callback)`.
+- Admission: JS Static `openSession(session, header)` is `admit(header, session)` (the
+  arguments swap) and `invalidateAdmission()` is `invalidate()`; C++ loses
+  `admitDescriptor`, `invalidateAdmission` and the client-level `confirmSessionClosed`
+  (use `confirmQuiescence`); JS Static loses the client-level `confirmSessionClosed` too.
+  The Backend hook `confirmSessionClosed` stays.
+- There are no deprecated aliases.
+
 ## The live Plot does what the old Trend did; the Trend goes (AC-1h, December 2026)
 
 `TrendPanel` and `TrendHistory` drew one watched Field, 512 points, in a canvas. The live
