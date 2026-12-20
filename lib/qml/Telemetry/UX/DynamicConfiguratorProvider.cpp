@@ -4641,6 +4641,8 @@ PlotFeed* DynamicConfiguratorProvider::plot() const
 BatchList* DynamicConfiguratorProvider::batch() const
 {
 	return d->batchFacet;
+}
+
 DeviceTree* DynamicConfiguratorProvider::tree() const
 {
 	return d->treeFacet;
