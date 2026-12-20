@@ -21,7 +21,19 @@ import "TreeKeys.js" as TreeKeys
 ThemedPane {
     id: panel
     objectName: "endpointTreePane"
-    required property var provider
+    // Optional: a host hands the facets below one by one, or hands the
+    // PanelProvider that has them all (UX-4b). The members of the Watchlist
+    // and the Batch are still read from it until their facets arrive.
+    property var provider: null
+    // The device's tree: endpoints, selection, reveal, previews (the model's
+    // contract is written in DeviceTree.hpp). Null shows the empty tree.
+    property DeviceTree tree: provider && provider.tree ? provider.tree : null
+    // A drag, the menu's and the keys' drops. Null offers none.
+    property TreeDrops drops: provider && provider.drops ? provider.drops : null
+    // What the device declares of a value (the row menu's Properties).
+    property ValueDeclarations declarations: provider && provider.declarations ? provider.declarations : null
+    // The device's Modbus map: the export's count and dialog.
+    property ModbusMap modbusMap: provider && provider.modbusMap ? provider.modbusMap : null
     // A host may defer explicit selection for a draft-discard decision. The
     // provider remains the selection owner while that decision is pending.
     property var selectionHandler: null
@@ -176,20 +188,19 @@ ThemedPane {
     // picked rows: what each would do, counted, and doing it.
     function dropPlanFor(index, target) {
         const items = dropItems(index)
-        return items.length > 0 && provider && typeof provider.dropPlan === "function"
-            ? provider.dropPlan(items, target) : null
+        return items.length > 0 && drops ? drops.plan(items, target) : null
     }
     // Space: every value under the picked rows into the Watchlist, or out
     // of it when every one is in it already.
     function watchPicked(index) {
         const items = dropItems(index)
-        if (items.length === 0 || !provider || typeof provider.dropOn !== "function")
+        if (items.length === 0 || !drops)
             return false
         if (watchLocked) {
             say(pollingShort, pollingFull, false)
             return true
         }
-        const plan = provider.dropPlan(items, "watchlist")
+        const plan = drops.plan(items, "watchlist")
         if (plan.status === "held") {
             // Everything is watched: Space takes it out, as the box does.
             const indexes = pickedFor(index)
@@ -198,7 +209,9 @@ ThemedPane {
         return dropOnTarget(items, "watchlist")
     }
     function dropOnTarget(items, target) {
-        const result = provider.dropOn(items, target)
+        if (!drops)
+            return false
+        const result = drops.drop(items, target)
         const words = result.message || result.refusal || ""
         batchCalls = []
         if (result.status === "refused" || result.status === "empty" || !(result.added > 0)) {
@@ -278,13 +291,13 @@ ThemedPane {
     }
     function plotPicked(index) {
         const items = dropItems(index)
-        if (items.length === 0 || !provider || typeof provider.dropOn !== "function")
+        if (items.length === 0 || !drops)
             return false
         return dropOnTarget(items, "plot")
     }
     function batchPicked(index) {
         const items = dropItems(index)
-        if (items.length === 0 || !provider || typeof provider.dropOn !== "function")
+        if (items.length === 0 || !drops)
             return false
         return dropOnTarget(items, "batch")
     }
@@ -308,11 +321,11 @@ ThemedPane {
             parts.push(kinds.services === 1 ? qsTr("1 Service") : qsTr("%L1 Services").arg(kinds.services))
         return parts.join(" · ")
     }
-    readonly property var selectedEndpointIndex: provider.selectedEndpointIndex
+    readonly property var selectedEndpointIndex: tree ? tree.selectedEndpointIndex : undefined
     // The device's model. The tree shows it through a filter (find), so a
     // row's index is the filter's; everything the provider is asked takes
     // the device's index (sourceOf, shownOf).
-    readonly property var searchSource: provider.endpoints
+    readonly property var searchSource: tree ? tree.endpoints : null
     readonly property int searchDepthLimit: 64
     // These are source-model indexes, independent of the endpoint editor.
     // Never retain them across structural changes to the source model.
@@ -336,8 +349,7 @@ ThemedPane {
         typeof provider.setWatchMany === "function"
     // A provider that expands a drop itself (section 16): the row menu's
     // drops and their keys.
-    readonly property bool dropActions: watchBoxes && !!provider && typeof provider.dropPlan === "function"
-                                        && typeof provider.dropOn === "function"
+    readonly property bool dropActions: watchBoxes && !!drops
     // Moves whenever a box may show something else; the rows ask again then.
     readonly property int watchRevision: watchApi ? provider.watchRevision : 0
     // Locked while polling only for a provider that cannot take changes then;
@@ -367,22 +379,23 @@ ThemedPane {
             panel.previewValues = true
         }
     }
-    onPreviewIntervalChanged: if (previewValues && provider && typeof provider.previewIntervalMs === "number")
-                                    provider.previewIntervalMs = previewInterval
-    onPreviewValuesChanged: if (previewValues && provider && typeof provider.previewIntervalMs === "number")
-                                provider.previewIntervalMs = previewInterval
+    onPreviewIntervalChanged: if (previewValues && previews)
+                                    previews.interval = previewInterval
+    onPreviewValuesChanged: if (previewValues && previews)
+                                previews.interval = previewInterval
     // Said while the tree has no rows; a host words it for its state
     // ("Reconnect to see…" after a dropped connection).
     property string emptyText: qsTr("Connect to see the device's Fields, Commands and Services.")
     function previewIntervalText(ms) {
         return ms % 1000 === 0 ? qsTr("%L1 s").arg(ms / 1000) : qsTr("%L1 ms").arg(ms)
     }
-    readonly property bool previewsSupported: !!provider && typeof provider.previewsSupported === "boolean" && provider.previewsSupported &&
-        typeof provider.setPreviewDemand === "function" && typeof provider.clearPreviewDemand === "function"
+    // The tree's values in the rows; null where the backend offers none.
+    readonly property TreePreviews previews: tree && tree.previews ? tree.previews : null
+    readonly property bool previewsSupported: !!previews && previews.supported
     readonly property bool previewDemandActive: previewsSupported && previewValues && visible && width > 0 && height > 0 &&
         !!panel.Window.window && panel.Window.window.visible &&
         panel.Window.window.visibility !== Window.Minimized
-    property var previewDemandProvider: null
+    property TreePreviews previewDemandFacet: null
     readonly property var columnTitles: [qsTr("Name"), qsTr("Value"), qsTr("Type"), qsTr("rw")]
 
     // The row family's columns (family_spec A3, the Device tree design D1).
@@ -442,10 +455,8 @@ ThemedPane {
     TextMetrics { id: leastTypeMetrics; font.family: Type.fixedFamily; font.pointSize: Type.caption; text: "f32" }
     // The device's widest Field type, as its model knows it, and the widest
     // with its scopes cut to "…::" (the designer's review, 14.2).
-    readonly property string widestFieldType: searchSource && typeof searchSource.widestFieldType === "string"
-                                              ? searchSource.widestFieldType : ""
-    readonly property string widestShortFieldType: searchSource && typeof searchSource.widestShortFieldType === "string"
-                                                   ? searchSource.widestShortFieldType : widestFieldType
+    readonly property string widestFieldType: tree ? tree.widestFieldType : ""
+    readonly property string widestShortFieldType: tree ? tree.widestShortFieldType : ""
     TextMetrics { id: widestMetrics; font.family: Type.fixedFamily; font.pointSize: Type.caption; text: panel.widestFieldType }
     TextMetrics { id: widestShortMetrics; font.family: Type.fixedFamily; font.pointSize: Type.caption; text: panel.widestShortFieldType }
     readonly property real scrollInset: endpointScroll.visible ? endpointScroll.width : 0
@@ -593,8 +604,7 @@ ThemedPane {
     // evenly less, never under 8 px (VS Code's). D is the deepest group plus
     // 2, a Field and one member level. It follows the descriptor and the
     // width, never what is open, so opening never moves a row sideways.
-    readonly property int deepestGroup: searchSource && typeof searchSource.deepestGroup === "number"
-                                        ? searchSource.deepestGroup : walkedDeepest
+    readonly property int deepestGroup: tree && tree.deepestGroup >= -1 ? tree.deepestGroup : walkedDeepest
     // A model without deepestGroup: its deepest row that is not an endpoint,
     // found once per reset.
     property int walkedDeepest: 0
@@ -611,7 +621,7 @@ ThemedPane {
     }
     function walkDeepest() {
         const source = searchSource
-        if (!source || typeof source.deepestGroup === "number") return
+        if (!source || (tree && tree.deepestGroup >= -1)) return
         let deepest = 0
         let budget = groupWalkLimit
         const walk = function(parent, depth) {
@@ -658,10 +668,10 @@ ThemedPane {
     }
 
     function clearPreviews() {
-        const prior = previewDemandProvider
-        previewDemandProvider = null
-        if (prior && typeof prior.clearPreviewDemand === "function")
-            prior.clearPreviewDemand(panel)
+        const prior = previewDemandFacet
+        previewDemandFacet = null
+        if (prior)
+            prior.clearDemand(panel)
     }
     function updatePreviewDemand() {
         if (!previewDemandActive) {
@@ -680,11 +690,13 @@ ThemedPane {
             if (index && index.valid)
                 indexes.push(index)
         }
-        const currentProvider = provider
-        if (previewDemandProvider && previewDemandProvider !== currentProvider)
+        const current = previews
+        if (!current)
+            return
+        if (previewDemandFacet && previewDemandFacet !== current)
             clearPreviews()
-        previewDemandProvider = currentProvider
-        currentProvider.setPreviewDemand(panel, indexes)
+        previewDemandFacet = current
+        current.setDemand(panel, indexes)
     }
     function suspendPreviews() {
         clearPreviews()
@@ -697,11 +709,11 @@ ThemedPane {
     // Every explicit activation passes its source index through this route.
     // Never optimistically change selectedEndpointIndex or the row highlight.
     function requestSelection(index) {
-        if (!panel.provider || !index || !index.valid)
+        if (!panel.tree || !index || !index.valid)
             return false
         if (typeof panel.selectionHandler === "function")
             return panel.selectionHandler(index)
-        return panel.provider.selectEndpoint(index)
+        return panel.tree.selectEndpoint(index)
     }
 
     // A row's box: -1 none, else Qt.Unchecked, PartiallyChecked or Checked.
@@ -746,12 +758,7 @@ ThemedPane {
     // A row's path as the Watchlist names it: "device/Config.Gain",
     // "data/Samples[3]"; from the model where it has one.
     function rowPath(index) {
-        if (searchSource && typeof searchSource.pathOf === "function") {
-            const path = searchSource.pathOf(index)
-            if (path.length > 0)
-                return path
-        }
-        return pathOf(index)
+        return tree && index && index.valid ? tree.pathOf(index) : ""
     }
     // Ticks or unticks a row: a Field, or every Field under a group. All of
     // a group or none: a group that does not fit changes nothing.
@@ -895,14 +902,6 @@ ThemedPane {
         const item = nameModel.items.get(index.row)
         return item && item.model && item.model.name !== undefined ? String(item.model.name) : ""
     }
-    // The names from the root joined with "/", for a model with no pathOf:
-    // "measure/Voltage".
-    function pathOf(index) {
-        const parts = []
-        for (let i = index; i && i.valid && parts.length < searchDepthLimit; i = i.parent)
-            parts.unshift(nameOf(i))
-        return parts.join("/")
-    }
     // Every Field under a group that the Watchlist accepts, in tree order.
     // The walk is bounded: depth 64 and 4096 visited rows; a walk cut short
     // says so.
@@ -964,13 +963,13 @@ ThemedPane {
     function watchIndex(index) {
         if (watchApi)
             return stateOf(index, watchRevision) >= 0 ? applyWatch([index], true, rowPath(index), false) : false
-        return canMarkWatch(index) ? watchIndexes([index], pathOf(index), false, false) : false
+        return canMarkWatch(index) ? watchIndexes([index], rowPath(index), false, false) : false
     }
     function watchGroup(index) {
         if (watchApi)
             return applyWatch([index], true, nameOf(index), true)
         const walk = groupCandidates(index)
-        return watchIndexes(walk.indexes, pathOf(index), true, walk.limited)
+        return watchIndexes(walk.indexes, rowPath(index), true, walk.limited)
     }
     // Every Field of the device the Watchlist can hold, in tree order, up to
     // its row limit (the rest is counted as capacity). For a host's menu too.
@@ -989,9 +988,9 @@ ThemedPane {
     // An endpoint's ID, {idText: "1:0", idWire: "0x00010000"}, or null on a
     // group and on the rows inside a Field (NT-1).
     function idOf(index) {
-        if (!searchSource || typeof searchSource.endpoint !== "function" || !index || !index.valid)
+        if (!tree || !index || !index.valid)
             return null
-        const info = searchSource.endpoint(index)
+        const info = tree.endpoint(index)
         return info && typeof info.idText === "string" && info.idText.length > 0 ? info : null
     }
     // The row as code (NT-1), in the forms the SDK accepts for its path
@@ -1006,7 +1005,7 @@ ThemedPane {
         const path = rowPath(index)
         if (path.length === 0 || isGroup(index))
             return ""
-        const info = searchSource && typeof searchSource.endpoint === "function" ? searchSource.endpoint(index) : ({})
+        const info = tree ? tree.endpoint(index) : ({})
         const endpoint = info && typeof info.category === "number"
         const category = endpoint ? info.category : 1
         const op = category !== 1 ? "call" : endpoint && info.readable === false && info.writable === true ? "write" : "read"
@@ -1038,9 +1037,9 @@ ThemedPane {
     // The row's request in the Encoded wire's bytes (NT-1), for a client
     // written by hand: what the operation is, how many bytes.
     function requestOf(index) {
-        if (!index || !index.valid || isGroup(index) || !searchSource || typeof searchSource.requestHex !== "function")
+        if (!index || !index.valid || isGroup(index) || !tree)
             return ""
-        return searchSource.requestHex(index)
+        return tree.requestHex(index)
     }
     function copyRequest(index) {
         const hex = requestOf(index)
@@ -1055,8 +1054,7 @@ ThemedPane {
         return true
     }
     // The descriptor the IDs are for (NT-1), "" while not connected.
-    readonly property string descriptorFingerprint: searchSource && typeof searchSource.fingerprint === "string"
-                                                    ? searchSource.fingerprint : ""
+    readonly property string descriptorFingerprint: tree ? tree.fingerprint : ""
     function copyId(index) {
         const info = idOf(index)
         if (!info)
@@ -1084,15 +1082,11 @@ ThemedPane {
         return true
     }
     function isGroup(index) {
-        if (!searchSource || !index || !index.valid || searchSource.rowCount(index) <= 0)
+        if (!tree || !searchSource || !index || !index.valid || searchSource.rowCount(index) <= 0)
             return false
-        // This model query is available immediately during discovery/reset;
-        // DelegateModel's presentation items may not have been incubated yet.
-        if (typeof searchSource.isGroup === "function")
-            return searchSource.isGroup(index)
-        nameModel.rootIndex = index.parent
-        const item = index.row >= 0 && index.row < nameModel.count ? nameModel.items.get(index.row) : null
-        return !!item && !!item.model && item.model.isEndpoint !== true && item.model.previewChild !== true
+        // A query of the tree's own, answered at once during discovery and
+        // reset, when the delegates may not have been incubated yet.
+        return tree.isGroup(index)
     }
     // The most top-level groups a new descriptor opens with (Miller): with
     // more, every branch stays folded for the user to choose.
@@ -1127,7 +1121,7 @@ ThemedPane {
         const kind = row >= 0 ? kindAt(row) : "group"
         // What the device declares of a value; a group, a Command and a
         // Service have none.
-        endpointMenu.hasProperties = !!panel.provider && typeof panel.provider.valueProperties === "function"
+        endpointMenu.hasProperties = !!panel.declarations
                                      && kind !== "group" && kind !== "command" && kind !== "service"
         endpointMenu.openAt(anchor, x, y, treeAdapter(shownOf(index), row, index), row)
         return true
@@ -1241,12 +1235,12 @@ ThemedPane {
     // The keys of the tree (design G): true when the key was taken.
     // A value's properties beside its row (VL-3g): what its device declares.
     function showProperties(row) {
-        if (row < 0 || !panel.provider || typeof panel.provider.valueProperties !== "function")
+        if (row < 0 || !panel.declarations)
             return false
         const cell = endpointTree.itemAtCell(Qt.point(0, row))
         if (!cell || typeof cell.pathText !== "string" || cell.pathText.length === 0 || cell.container)
             return false
-        const facts = panel.provider.valueProperties(cell.pathText)
+        const facts = panel.declarations.properties(cell.pathText)
         facts.typeText = typeof cell.typeText === "string" ? cell.typeText : ""
         facts.accessWords = typeof cell.accessWords === "string" ? cell.accessWords : ""
         facts.beyondWords = cell.outOfRange === true && typeof cell.rangeWords === "string" ? cell.rangeWords : ""
@@ -1527,11 +1521,9 @@ ThemedPane {
     // The device's row at such a path: the device's model finds its own;
     // any other through the filter, by names.
     function sourceAtKey(key) {
-        const source = treeFilter.sourceModel
-        if (!source || key.length === 0)
+        if (!tree || !treeFilter.sourceModel || key.length === 0)
             return treeFilter.mapToSource(treeFilter.index(-1, -1))
-        return typeof source.indexOfPath === "function" && typeof source.widestFieldType === "string"
-            ? source.indexOfPath(key) : treeFilter.sourceAt(key)
+        return tree.indexOfPath(key)
     }
     function revealKey(key, current) {
         const index = sourceAtKey(key)
@@ -1677,29 +1669,26 @@ ThemedPane {
     // Makes a group current and shows it: a context line's or a breadcrumb's
     // segment, by the group's path in the one grammar.
     function revealGroupPath(path) {
-        const source = treeFilter.sourceModel
-        if (!source || path.length === 0)
+        if (!tree || !treeFilter.sourceModel || path.length === 0)
             return false
-        let index = typeof source.indexOfGroupPath === "function" ? source.indexOfGroupPath(path) : null
-        if (!index || !index.valid)
-            index = treeFilter.sourceAt(path.replace(/\\(.)/g, "$1"))
+        const index = tree.indexOfGroupPath(path)
         return index && index.valid ? reveal(index, true) : false
     }
     Timer { id: contextTimer; interval: 0; onTriggered: panel.updateContext() }
     // The device's totals of each kind for the funnel's menu; -1 unknown.
     function kindTotal(bit) {
-        const source = searchSource
-        const value = !source ? undefined : bit === 1 ? source.fieldTotal : bit === 2 ? source.commandTotal : source.serviceTotal
-        return typeof value === "number" ? value : -1
+        if (!tree)
+            return -1
+        return bit === 1 ? tree.fieldTotal : bit === 2 ? tree.commandTotal : tree.serviceTotal
     }
     // A provider may ask every tree to show a group (Details' breadcrumb).
     Connections {
-        target: panel.provider
-        ignoreUnknownSignals: true
+        target: panel.tree
         function onRevealGroupRequested(path) { panel.revealGroupPath(path) }
     }
 
     onProviderChanged: { clearPreviews(); clearWatchMarks() }
+    onTreeChanged: { clearPreviews(); clearWatchMarks() }
     onSearchSourceChanged: { clearPreviews(); clearWatchMarks(); afterResetTimer.restart() }
     // A selection made elsewhere (the Watchlist, the Batch, a host's search)
     // is brought into view, and the keyboard's row follows it.
@@ -1882,7 +1871,7 @@ ThemedPane {
         RowMenuItem {
             objectName: "endpointMenuExportModbus"
             readonly property string scope: endpointMenu.target ? panel.rowPath(endpointMenu.target) : ""
-            readonly property int count: panel.modbusMapKnown && scope.length > 0 ? panel.provider.modbusMap.values(scope) : 0
+            readonly property int count: panel.modbusMapKnown && scope.length > 0 ? panel.modbusMap.values(scope) : 0
             offered: panel.modbusMapKnown
             text: qsTr("Export Modbus Map of \"%1\"…").arg(scope)
             able: count > 0
@@ -1890,7 +1879,7 @@ ThemedPane {
         }
     }
     // Whether the device publishes a Modbus map the provider can read (MB-1c).
-    readonly property bool modbusMapKnown: !!provider && !!provider.modbusMap && provider.modbusMap.state === "known"
+    readonly property bool modbusMapKnown: !!modbusMap && modbusMap.state === "known"
     // Opens the export of what the map serves under scope ("" the whole
     // device). The dialog is made the first time, never for a tree that does
     // not export.
@@ -1904,7 +1893,7 @@ ThemedPane {
         id: modbusExport
         active: false
         sourceComponent: ModbusExportDialog {
-            modbusMap: panel.provider ? panel.provider.modbusMap : null
+            modbusMap: panel.modbusMap
             onExported: function(result) {
                 if (result.saved === true)
                     panel.say(qsTr("Saved %1 Modbus values to %2.").arg(result.values).arg(result.path), "", 0)
@@ -2101,8 +2090,8 @@ ThemedPane {
                     MenuItem {
                         objectName: "endpointPreviewReadNow"
                         text: qsTr("Read now")
-                        enabled: panel.previewValues && typeof panel.provider.readPreviewsNow === "function"
-                        onTriggered: panel.provider.readPreviewsNow()
+                        enabled: panel.previewValues && !!panel.previews
+                        onTriggered: if (panel.previews) panel.previews.readNow()
                     }
                 }
             }
@@ -2452,7 +2441,7 @@ ThemedPane {
                 parent: endpointTree
                 anchors.centerIn: parent
                 width: parent.width - 2 * Type.padding
-                visible: endpointTree.rows === 0 && panel.provider && panel.provider.connected === false
+                visible: endpointTree.rows === 0 && !!panel.tree && !panel.tree.connected
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
@@ -2570,7 +2559,7 @@ ThemedPane {
         onTriggered: panel.afterReset()
     }
     Connections {
-        target: panel.provider.endpoints
+        target: panel.searchSource
         ignoreUnknownSignals: true
         function onModelAboutToBeReset() {
             panel.clearPreviews()

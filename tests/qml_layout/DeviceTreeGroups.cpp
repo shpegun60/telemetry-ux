@@ -8,6 +8,7 @@
 // "Collapse all", the kinds filter, Copy path, and the path label a
 // breadcrumb or the context line shows. No network or device I/O. MIT.
 #include "PathLabelChecks.hpp"
+#include <Telemetry/UX/DeviceTree.hpp>
 #include <Telemetry/UX/PathGrammar.hpp>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QtCore/QDir>
@@ -207,28 +208,32 @@ Q_SIGNALS:
 	void shapeChanged();
 };
 
-class Provider final : public QObject {
+// A backend of the test's own: a DeviceTree over the Outline, asking nothing of
+// a provider. The Outline carries the model-level descriptions (the widest
+// type, the totals, the deepest group, pathOf, isGroup) and the tree facet
+// hands them on, as the contract describes.
+class Provider final : public telemetry::ux::DeviceTree {
 	Q_OBJECT
-	Q_PROPERTY(QAbstractItemModel* endpoints READ endpoints CONSTANT)
-	Q_PROPERTY(QModelIndex selectedEndpointIndex READ selected NOTIFY selectionChanged)
-	Q_PROPERTY(bool connected READ connected CONSTANT)
 public:
 	explicit Provider(Outline* shown) : model(shown) {}
-	QAbstractItemModel* endpoints() const { return model; }
-	QModelIndex selected() const { return selection; }
-	bool connected() const { return true; }
-	Q_INVOKABLE bool selectEndpoint(const QModelIndex& index)
+	QAbstractItemModel* endpoints() const override { return model; }
+	QModelIndex selectedEndpointIndex() const override { return selection; }
+	bool selectEndpoint(const QModelIndex& index) override
 	{
 		selection = index;
-		Q_EMIT selectionChanged();
+		Q_EMIT changed();
 		return true;
 	}
-	Q_INVOKABLE void revealGroup(const QString& path) { Q_EMIT revealGroupRequested(path); }
+	QString widestFieldType() const override { return model->widest; }
+	int fieldTotal() const override { return model->fields; }
+	int commandTotal() const override { return model->commands; }
+	int serviceTotal() const override { return model->services; }
+	int deepestGroup() const override { return model->deepest; }
+	QString pathOf(const QModelIndex& index) const override { return model->pathOf(index); }
+	bool isGroup(const QModelIndex& index) const override { return model->isGroup(index); }
+	QModelIndex indexOfGroupPath(const QString& path) override { return model->indexOfGroupPath(path); }
 	Outline* model;
 	QPersistentModelIndex selection;
-Q_SIGNALS:
-	void selectionChanged();
-	void revealGroupRequested(const QString& path);
 };
 
 void settle(int ms = 60)

@@ -188,3 +188,14 @@ the count, summary, file name, the export's scope, file and format, a map changi
 open dialog, and the property refusing an object that is no facet. `PathCompletion.cpp`
 checks the provider's `modbusMap` facet against its own methods and exports through the
 dialog from the real `ModbusMapFile`.
+
+UX-4b: `telemetry_qml_independent_tree` (`IndependentTree.cpp`) drives `EndpointTreePanel` with a
+plain `QStandardItemModel` and the fakes of `tests/support/PanelFakes.hpp` that derive from the
+facets alone: groups and Fields shown, a group revealed and opened, selection taken and refused,
+previews offered (a demand with the model's own indexes, a reading in its row, the interval and
+Read now) and absent, a drop plan and a drop, a value's declarations, and the tree alone with
+no previews, drops or properties. It relies only on what `DeviceTree.hpp` writes down. The
+fake providers of `Bulk`, `Search`, `Standalone` and `TreeActions` hand their trees as
+`FakeDeviceTree` (registered to QML as `Telemetry.Fakes` by `FakeDeviceTree::registerQml()`),
+which counts and refuses selections; `DeviceTreeKinds` and `DeviceTreeNamed` use
+`tests/support/EndpointModelTree.hpp`, a `DeviceTree` over a real `EndpointModel`.
