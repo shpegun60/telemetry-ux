@@ -402,6 +402,17 @@ void grammar()
 	      pg::endsAtSeparator(QStringLiteral("a[")));
 	CHECK(!pg::endsAtSeparator(QStringLiteral("a\\/")) && pg::endsAtSeparator(QStringLiteral("a\\\\/")));
 	CHECK(!pg::endsAtSeparator(QStringLiteral("device/Config")) && !pg::endsAtSeparator(QString{}));
+	// The first and the last, as the full list says them, with no list made.
+	for (const auto& path : {QStringLiteral("power\\.meter/Voltage.x[3]"), QStringLiteral("a\\/b/c"), QStringLiteral("a/"),
+	                         QString{}, QStringLiteral("a\\"), QStringLiteral("x[3].y"), QStringLiteral("a\\\\/b")})
+		for (const auto set : {QStringView(u"/.["), QStringView(u"/"), QStringView(u".[")}) {
+			const auto all = pg::separators(path, set);
+			CHECK(pg::firstSeparator(path, set) == (all.isEmpty() ? -1 : all.first()));
+			CHECK(pg::lastSeparator(path, set) == (all.isEmpty() ? -1 : all.last()));
+		}
+	// From a point: the first at or after it.
+	CHECK(pg::firstSeparator(QStringLiteral("power\\.meter/Voltage.x[3]"), u".[", 13) == 20);
+	CHECK(pg::firstSeparator(QStringLiteral("a/b"), u"/", 2) == -1 && pg::firstSeparator(QStringLiteral("a/b"), u"/", -4) == 1);
 	{
 		const auto at = pg::steps(QStringLiteral("power\\.meter/Calib.Phase[2].Off"));
 		CHECK(at.size() == 5);

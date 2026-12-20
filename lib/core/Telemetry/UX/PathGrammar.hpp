@@ -67,10 +67,16 @@ struct Parts {
 // with no "/" or with an empty segment.
 [[nodiscard]] std::optional<Parts> parse(QStringView path);
 // The index of every unescaped character of set ("/.[" says which), in
-// order; a backslash skips the character after it. The one scan the other
-// helpers and the panels' own cuts are written on.
+// order; a backslash skips the character after it. For a caller that wants
+// them all; the three below stop early and allocate nothing.
 [[nodiscard]] QVector<qsizetype> separators(QStringView path, QStringView set);
-// Whether the path's last character is an unescaped "/", "." or "[".
+// The first unescaped character of set at or after from, or -1. The scan
+// begins at from, so from must not be inside an escape.
+[[nodiscard]] qsizetype firstSeparator(QStringView path, QStringView set, qsizetype from = 0);
+// The last unescaped character of set, or -1.
+[[nodiscard]] qsizetype lastSeparator(QStringView path, QStringView set);
+// Whether the path's last character is an unescaped "/", "." or "[": it looks
+// only at the end.
 [[nodiscard]] bool endsAtSeparator(QStringView path);
 // A path's steps as the tree shows them: "metrology/harmonics/Calib.Phase[2].Offset"
 // is metrology, harmonics, Calib, Phase, [2], Offset, the first two groups (a
