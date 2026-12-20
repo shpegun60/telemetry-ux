@@ -94,7 +94,6 @@ import and takes `provider: dev.provider`.
 | `fieldInterval` | how often the fields are read that say no interval of their own: 500 |
 | `watchPaths` | what the Watchlist holds once the first device is there; a group's path gives all its values |
 | `provider`, `newProvider()` | what the panels take; those of one provider share its selection, Watchlist, Plot and Batch |
-| `trendHistory` | for a `TrendPanel` |
 | `connection` | the SDK's `ConnectionSession`, for everything else: files, the device's identity |
 
 ### Over a serial port

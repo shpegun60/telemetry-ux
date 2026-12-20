@@ -134,7 +134,7 @@ adds Dynamic provider metadata/editors.
 
 `tests/qt_connection/run.py` builds and runs all three targets against installed
 SDK/UX packages, alongside its existing TCP/QML, scheduling, Batch, layout,
-search, group Watchlist, Trend and example checks. It records source/package
+search, group Watchlist, Plot and example checks. It records source/package
 hashes before and after the run, executable/log hashes, and UI captures.
 
 - `telemetry_endpoint_previews_check`: controlled clock and completion slots,
@@ -161,7 +161,7 @@ Before the tree-table follow-up, the complete installed-package runner passed
 on Windows with Qt 6.12.0 and
 MinGW 15.1, including **1,020 core checks**, **897 model checks** and **478 native
 UI checks**, all with zero warnings. It also retained the existing two-panel
-TCP, scheduling, Batch, layout, search, group Watchlist and Trend checks and built
+TCP, scheduling, Batch, layout, search, group Watchlist and Plot checks and built
 the standalone connection example. The run preserved identical source and
 installed-package hashes and recorded seven endpoint UI captures. The README's
 result paragraph records that earlier preview foundation, not the current

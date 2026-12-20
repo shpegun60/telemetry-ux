@@ -160,7 +160,7 @@ void formattingChecks()
 	CHECK(text("precise", "F64_0") == "NaN (0x7ff8123456789abc)");
 	CHECK(text("precise", "F64_1") == "-0 (0x8000000000000000)");
 	CHECK(text("precise", "F64_2") == "2.5" && text("precise", "F64_3") == "inf");
-	// The Trend's number comes from the same typed view: exact only for finite
+	// The Plot's number comes from the same typed view: exact only for finite
 	// numbers a double carries without loss; enums give their code.
 	CHECK(!sample("wide", "U64_0").exact && !sample("signed", "S64_0").exact);
 	CHECK(sample("flags", "Bool_0").exact && sample("flags", "Bool_0").value == 1.0);

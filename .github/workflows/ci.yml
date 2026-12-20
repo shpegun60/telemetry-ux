@@ -124,7 +124,7 @@ jobs:
             --qt-prefix "$QT_ROOT_DIR" --cxx g++ --cmake cmake --ninja ninja
       - name: Theme colour roles meet WCAG 2.2 contrast
         run: python3 -B tests/theme_contrast/run.py
-      # The panels' geometry, search, bulk selection, Trend and tree actions on
+      # The panels' geometry, search, bulk selection, Plot and tree actions on
       # Qt 6.12 LTS, the library's floor.
       - name: Panel layout and interaction on Qt 6.12
         run: |

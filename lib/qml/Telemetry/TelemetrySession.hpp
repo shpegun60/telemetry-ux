@@ -9,11 +9,11 @@
  *   TelemetrySession { id: dev; host: "127.0.0.1"; port: 5577; autoConnect: true }
  *   EndpointTreePanel { provider: dev.provider }
  *   WatchlistPanel { provider: dev.provider }
- *   TrendPanel { provider: dev.provider; history: dev.trendHistory }
+ *   TracePlot { traces: dev.provider.watchTraces; provider: dev.provider }
  *
  * It owns what a host wrote by hand before: the SDK's ConnectionSession, the
  * QtConnectionBinding over it, one provider for the panels that belong
- * together and a Trend's history. Nothing is hidden: each stays reachable, and
+ * together. Nothing is hidden: each stays reachable, and
  * a host in C++ still makes its own the old way.
  */
 #ifndef TELEMETRY_UX_TELEMETRY_SESSION_HPP
@@ -21,7 +21,6 @@
 #pragma once
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <Telemetry/UX/Status.hpp>
-#include <Telemetry/UX/TrendHistory.hpp>
 #include <integration/qt/ConnectionSession.hpp>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
@@ -69,9 +68,6 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// What the panels take. The panels of one provider share its selection,
 	// Watchlist, Plot and Batch; newProvider() gives one with its own.
 	Q_PROPERTY(telemetry::ux::DynamicConfiguratorProvider* provider READ provider CONSTANT)
-	// For a TrendPanel, whose picture is drawn from memory; a recording's is a
-	// TelemetryHistory (Telemetry.Recording).
-	Q_PROPERTY(telemetry::ux::TrendHistory* trendHistory READ trendHistory CONSTANT)
 	// Put into the Watchlist as typed in its "+" row, once the first device is
 	// there: a struct's or a group's path gives all its values, one this device
 	// has not a row that says so. What the person does with the list after
@@ -109,7 +105,6 @@ public:
 	Status status() const;
 	QString deviceName() const;
 	DynamicConfiguratorProvider* provider() const;
-	TrendHistory* trendHistory();
 	integration::qt::ConnectionSession* connection();
 
 	// Connects to host and port; false, with problem saying why, when they name
@@ -152,7 +147,6 @@ private:
 	DynamicConfiguratorProvider* provider_ = nullptr;
 	ValueReader* reader_ = nullptr;
 	ArrayReader* arrays_ = nullptr;
-	TrendHistory history_;
 	QString host_ = QStringLiteral("127.0.0.1");
 	QString refusal_;
 	QStringList watchPaths_;

@@ -179,7 +179,7 @@ class DynamicConfiguratorProvider final : public QObject, public PathCompletionS
 	Q_PROPERTY(QVariantMap watchPace READ watchPace NOTIFY stateChanged)
 	Q_PROPERTY(bool canWriteWatch READ canWriteWatch NOTIFY stateChanged)
 	// How the Watchlist shows its numbers: "original", "dec" or "hex" (WL-3).
-	// The view's only: the recording, Trend and a write are the same in all.
+	// The view's only: the recording and a write are the same in all.
 	Q_PROPERTY(QString watchFormat READ watchFormat WRITE setWatchFormat NOTIFY stateChanged)
 	// Watched rows shown in a format of their own, other than the Watchlist's
 	// (WL-3c): the panel marks them by their count.

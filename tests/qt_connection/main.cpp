@@ -4,7 +4,6 @@
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <Telemetry/UX/SessionProblems.hpp>
-#include <Telemetry/UX/TrendHistory.hpp>
 #include <Telemetry/UX/UndoHistory.hpp>
 #include <Telemetry/UX/WatchlistModel.hpp>
 #include <Telemetry/UX/WatchTraces.hpp>
@@ -320,12 +319,10 @@ void twoPanels()
 	presentation.setMutationsAllowed(true);
 	auto* first = presentation.createProvider();
 	auto* second = sibling.createProvider();
-	ux::TrendHistory trendHistory;
 	QQmlApplicationEngine engine;
 	engine.rootContext()->setContextProperty(QStringLiteral("connection"), &connection);
 	engine.rootContext()->setContextProperty(QStringLiteral("configuration"), first);
 	engine.rootContext()->setContextProperty(QStringLiteral("measurements"), second);
-	engine.rootContext()->setContextProperty(QStringLiteral("trendHistory"), &trendHistory);
 	engine.load(QUrl{QStringLiteral("qrc:/Main.qml")});
 	CHECK(engine.rootObjects().size() == 1);
 	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
@@ -336,11 +333,11 @@ void twoPanels()
 	const auto trees = window->findChildren<QObject*>(QStringLiteral("endpointTreePane"));
 	CHECK(trees.size() == 2);
 	for (auto* tree : trees) CHECK(tree->setProperty("previewValues", false));
-	click(*window, *control(window->contentItem(), QStringLiteral("openTrend")));
-	auto* trendWindow = window->findChild<QQuickWindow*>(QStringLiteral("trendWindow"));
-	CHECK(trendWindow && QTest::qWaitForWindowExposed(trendWindow));
-	CHECK(control(trendWindow->contentItem(), QStringLiteral("trendPanel")));
-	trendWindow->hide();
+	click(*window, *control(window->contentItem(), QStringLiteral("openPlot")));
+	auto* plotWindow = window->findChild<QQuickWindow*>(QStringLiteral("plotWindow"));
+	CHECK(plotWindow && QTest::qWaitForWindowExposed(plotWindow));
+	CHECK(control(plotWindow->contentItem(), QStringLiteral("plotPanel")));
+	plotWindow->hide();
 	CHECK(first->selection().isEmpty() && second->selection().isEmpty());
 	connect(connection, peer);
 	CHECK(first->connected() && second->connected());

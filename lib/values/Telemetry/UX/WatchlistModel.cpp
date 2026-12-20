@@ -259,7 +259,6 @@ void WatchlistModel::setSchemaMetadata(const telemetry::runtime::RuntimeSchema& 
 void WatchlistModel::bind(const Workbench& owner) noexcept
 {
 	if (!changing_) {
-		++sampleEpoch_;
 		metadata_->reset({});
 		current_ = {};
 		owner_ = &owner;
@@ -271,7 +270,6 @@ void WatchlistModel::bind(const Workbench& owner) noexcept
 void WatchlistModel::bind(std::function<bool()> current)
 {
 	if (!changing_) {
-		++sampleEpoch_;
 		metadata_->reset({});
 		owner_ = nullptr;
 		current_ = std::move(current);
@@ -499,8 +497,8 @@ void WatchlistModel::invalidateValues()
 	}
 	// Stale is no reading: nothing past the device's range either.
 	Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
-	                   {StatusRole, TextRole, ShownTextRole, SampleTextRole, SampleValueRole, SampleExactRole,
-	                    StatusCodeRole, EditorTextRole, ValueWordRole, ValueCodeRole, RangeBeyondRole,
+	                   {StatusRole, TextRole, ShownTextRole, SampleValueRole, SampleExactRole,
+	                    EditorTextRole, ValueWordRole, ValueCodeRole, RangeBeyondRole,
 	                    RangeStatusRole, RangeWordsRole});
 }
 
@@ -514,7 +512,7 @@ bool WatchlistModel::setResult(int row, QString status, QString text, WatchSampl
 	r.status = std::move(status);
 	r.text = std::move(text);
 	bool marked = false;
-	if (r.status == QStringLiteral("Ok") && r.sampleRevision != std::numeric_limits<quint64>::max()) {
+	if (r.status == QStringLiteral("Ok")) {
 		// A change between two readings is the device's (WL-9 E5): the first
 		// reading compares with nothing, and the one after the user's write
 		// is the write's own change.
@@ -528,10 +526,8 @@ bool WatchlistModel::setResult(int row, QString status, QString text, WatchSampl
 			marked = true;
 		}
 		r.compared = true;
-		r.sampleText = r.text;
 		r.sample = sample;
 		r.value = value;
-		++r.sampleRevision;
 	}
 	// A write not read back shows what was typed until a reading (WL-9 C5).
 	const bool read = r.status == QStringLiteral("Ok") && r.writeState == QStringLiteral("unconfirmed");
@@ -539,8 +535,8 @@ bool WatchlistModel::setResult(int row, QString status, QString text, WatchSampl
 		r.writeState.clear();
 	// A new reading can cross the device's range: the row's mark and words
 	// follow it while the row is on screen.
-	QList<int> roles{StatusRole, TextRole, ShownTextRole, SampleRevisionRole, SampleTextRole, SampleEpochRole,
-	                 SampleValueRole, SampleExactRole, StatusCodeRole, EditorTextRole,
+	QList<int> roles{StatusRole, TextRole, ShownTextRole,
+	                 SampleValueRole, SampleExactRole, EditorTextRole,
 	                 EditorKindRole, EditorChoicesRole, EditorChoicesTruncatedRole,
 	                 TypeTextRole, CategoricalRole, ValueWordRole, ValueCodeRole,
 	                 RangeBeyondRole, RangeStatusRole, RangeWordsRole};
@@ -798,7 +794,6 @@ quint64 WatchlistModel::unbindAll(quint64 next)
 		r.steps.clear();
 		r.type = 0;
 		r.sample = {};
-		r.sampleText.clear();
 		changed(row);
 	}
 	next += static_cast<quint64>(bound.size());
@@ -988,12 +983,10 @@ QVariant WatchlistModel::data(const QModelIndex& index, int role) const
 	                owner_->snapshotInfo().admission != admission_)))) {
 		if (role == StatusRole)
 			return QStringLiteral("Stale");
-		if (role == StatusCodeRole)
-			return static_cast<int>(WatchStatus::Stale);
 		if (role == TextRole || role == ShownTextRole || role == ValueWordRole || role == ValueCodeRole)
 			return QString{};
-		if (role == SampleTextRole || role == SampleValueRole)
-			return role == SampleTextRole ? QVariant(QString{}) : QVariant();
+		if (role == SampleValueRole)
+			return QVariant();
 		if (role == SampleExactRole)
 			return false;
 		if (role >= EditorTextRole && role <= CategoricalRole)
@@ -1050,18 +1043,10 @@ QVariant WatchlistModel::data(const QModelIndex& index, int role) const
 			return row.status;
 		case TextRole:
 			return row.text;
-		case SampleRevisionRole:
-			return QString::number(row.sampleRevision);
-		case SampleTextRole:
-			return row.status == QStringLiteral("Ok") ? row.sampleText : QString{};
-		case SampleEpochRole:
-			return QString::number(sampleEpoch_);
 		case SampleValueRole:
 			return row.status == QStringLiteral("Ok") ? row.sample.role() : QVariant();
 		case SampleExactRole:
 			return row.status == QStringLiteral("Ok") && row.sample.exact;
-		case StatusCodeRole:
-			return static_cast<int>(watchStatusCode(row.status));
 		case WritableRole:
 			return row.writable;
 		case EditorTextRole:
@@ -1173,12 +1158,8 @@ QHash<int, QByteArray> WatchlistModel::roleNames() const
 	        {NameRole, "name"},
 	        {StatusRole, "status"},
 	        {TextRole, "text"},
-	        {SampleRevisionRole, "sampleRevision"},
-	        {SampleTextRole, "sampleText"},
-	        {SampleEpochRole, "sampleEpoch"},
 	        {SampleValueRole, "sampleValue"},
 	        {SampleExactRole, "sampleExact"},
-	        {StatusCodeRole, "statusCode"},
 	        {WritableRole, "writable"},
 	        {EditorTextRole, "editorText"},
 	        {EditorKindRole, "editorKind"},

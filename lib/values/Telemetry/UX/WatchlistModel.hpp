@@ -62,12 +62,8 @@ public:
 		NameRole,
 		StatusRole,
 		TextRole,
-		SampleRevisionRole,
-		SampleTextRole,
-		SampleEpochRole,
 		SampleValueRole, // double of the last Ok reading when exact, else no value
 		SampleExactRole, // whether that reading is a finite number a double holds exactly
-		StatusCodeRole,  // int(WatchStatus), stable across providers
 		WritableRole,    // the Field can be written from its row
 		EditorTextRole,  // canonical typed value; never reconstructed from a double/display text
 		EditorKindRole,
@@ -286,13 +282,12 @@ private:
 	struct Row {
 		WatchKey key = 0;
 		quintptr token = 0;
-		QString name, member, status, text, sampleText, scope, refusal;
+		QString name, member, status, text, scope, refusal;
 		TypeId type = 0;
 		quint32 others = 0;
 		WatchEntry::Kind kind = WatchEntry::Kind::Members;
 		QVector<TypeId> steps;
 		std::optional<WatchNumberFormat> format;
-		quint64 sampleRevision = 0;
 		WatchSample sample;
 		bool writable = false;
 		WatchValueBits value{};
@@ -326,7 +321,6 @@ private:
 	mutable quint64 rowOfMembership_ = ~quint64{0};
 	std::uint32_t session_ = 0;
 	std::uint64_t admission_ = 0;
-	quint64 sampleEpoch_ = 0;
 	WatchNumberFormat format_ = WatchNumberFormat::Original;
 	QHash<QString, WatchNumberFormat> pathFormats_;
 	// When each path's format was last set: past formatLimit, the paths not

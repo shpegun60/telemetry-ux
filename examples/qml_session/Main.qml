@@ -56,7 +56,7 @@ TelemetryWindow {
             Layout.preferredHeight: 300
             spacing: Type.padding
             WatchlistPanel { objectName: "watchlist"; provider: dev.provider; collapsible: false; Layout.fillWidth: true; Layout.fillHeight: true }
-            TrendPanel { objectName: "trend"; provider: dev.provider; history: dev.trendHistory; Layout.fillWidth: true; Layout.fillHeight: true }
+            TracePlot { objectName: "plot"; traces: dev.provider.watchTraces; provider: dev.provider; Layout.fillWidth: true; Layout.fillHeight: true }
         }
     }
 }
