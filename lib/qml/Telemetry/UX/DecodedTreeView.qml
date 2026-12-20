@@ -107,8 +107,12 @@ FocusScope {
             matchDepth = -1
             if (view.decoded.matches(grid.index(row, 0)))
                 matchDepth = depth
-            else if (!grid.isExpanded(row))
+            else if (!grid.isExpanded(row)) {
                 grid.expand(row)
+                // rows counts what is laid out: the rows this opened are
+                // not in it until a layout, and the loop must reach them.
+                grid.forceLayout()
+            }
         }
     }
     // Copies the current node (or everything shown) in a format: "text", "json", "tsv".

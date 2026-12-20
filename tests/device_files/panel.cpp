@@ -31,6 +31,7 @@
 #include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QQuickItemGrabResult>
 #include <QQuickWindow>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -2142,6 +2143,39 @@ int main(int argc, char** argv)
 				return field->property("text").toString().isEmpty() && matches->property("text").toString().isEmpty() &&
 				       rows() == 3;
 			}));
+
+			// Find with matches under every group opens every group, not the
+			// first only: three groups folded, each holding "x".
+			const auto groupsPath = folder.filePath(QStringLiteral("dv1/groups.json"));
+			CHECK(save(groupsPath, R"({"g1": {"x": 1, "y": 2}, "g2": {"x": 3, "y": 4}, "g3": {"x": 5, "y": 6}})"));
+			open.open(groupsPath, QStringLiteral("/cfg/groups.json"));
+			auto* groups = open.contentFor(groupsPath);
+			CHECK(groups && groups->decoded());
+			viewer->setProperty("content", QVariant::fromValue<QObject*>(groups));
+			const auto shown = [&](const char* name) -> QQuickItem* {
+				for (auto* item : root->findChildren<QQuickItem*>(QString::fromLatin1(name)))
+					if (item->isVisible())
+						return item;
+				return nullptr;
+			};
+			CHECK(await([&] {
+				tree = shown("jsonTree");
+				return tree && rows() == 3;
+			}));
+			field = shown("jsonFind");
+			matches = shown("jsonMatches");
+			CHECK(field && matches);
+			field->forceActiveFocus();
+			field->setProperty("text", QStringLiteral("x"));
+			if (const auto shots = qEnvironmentVariable("TELEMETRY_UX_SHOTS"); !shots.isEmpty()) {
+				QTest::qWait(1500);
+				const auto grab = tree->grabToImage();
+				CHECK(grab && await([&] { return !grab->image().isNull(); }));
+				CHECK(grab->saveToFile(QDir(shots).filePath(QStringLiteral("find-across-groups.png"))));
+			}
+			CHECK(await([&] { return matches->property("text").toString() == QStringLiteral("3 matches") && rows() == 6; }));
+			press(Qt::Key_Escape);
+			CHECK(await([&] { return rows() == 3; }));
 		}
 
 		viewer->setProperty("content", QVariant::fromValue<QObject*>(&viewerContent));
