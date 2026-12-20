@@ -1777,7 +1777,9 @@ void memberFailure()
 		CHECK(frames.size() == 1 && frames[0].phase == ux::WatchCompletionPhase::Failed);
 		CHECK(frames[0].correlated == !skew);
 		auto* model = watch.model();
-		CHECK(model->data(model->index(0, 0), ux::WatchlistModel::StatusRole).toString() == "Stale");
+		// The read that failed was the first: no row ever showed a value, so none
+		// has one to go stale; they stay as they were.
+		CHECK(model->data(model->index(0, 0), ux::WatchlistModel::StatusRole).toString() == "Not read");
 	}
 }
 
