@@ -419,6 +419,14 @@ import QtQuick.Layouts
 import Telemetry.UX
 Window {
     width: 1800; height: 900; visible: true
+    // The roles a panel's palette holds, as text: read back from a panel that
+    // stands in this plain Window, which sets no palette of its own.
+    function rolesOf(item) {
+        const p = item.palette
+        return [p.window, p.windowText, p.base, p.alternateBase, p.text, p.button, p.buttonText, p.highlight,
+                p.highlightedText, p.placeholderText, p.mid, p.midlight, p.light, p.dark, p.shadow,
+                p.toolTipBase, p.toolTipText].map(c => Qt.color(c).toString())
+    }
     RowLayout {
         anchors.fill: parent
         Configurator { objectName: "panelA"; Layout.fillWidth: true; Layout.fillHeight: true; watchlistVisible: false; provider: providerA }
@@ -1282,6 +1290,20 @@ static void threePanelsRetirementAndReconnect()
 	CHECK(window->findChild<QObject*>(QStringLiteral("panelB")));
 	CHECK(window->findChild<QObject*>(QStringLiteral("panelC")));
 	CHECK(!window->findChild<QObject*>(QStringLiteral("watchlistPane")));
+	// One palette for every panel, in any window: the Theme's roles, which is
+	// what TelemetryWindow gives its panels, are what each panel holds in this
+	// plain Window with no palette of its own.
+	{
+		const QStringList themeRoles{"#11151c", "#e8edf5", "#17202b", "#151d27", "#e8edf5", "#2a3c52", "#e8edf5",
+		                             "#215a68", "#ffffff", "#8c9fb3", "#647f9e", "#2a3c52", "#33475f", "#1a2533",
+		                             "#0b0f14", "#17202b", "#e8edf5"};
+		for (const char* name : {"panelA", "panelB", "panelC"}) {
+			QVariant roles;
+			CHECK(QMetaObject::invokeMethod(window.get(), "rolesOf", Q_RETURN_ARG(QVariant, roles),
+			                                Q_ARG(QVariant, QVariant::fromValue(window->findChild<QObject*>(QString::fromLatin1(name))))));
+			CHECK(roles.toStringList() == themeRoles);
+		}
+	}
 	CHECK(panelA->setProperty("watchlistVisible", true));
 	events();
 	QTest::qWait(20);

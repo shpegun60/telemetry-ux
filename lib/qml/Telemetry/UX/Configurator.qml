@@ -19,16 +19,24 @@ Control {
     // back into its size hints (a polish loop on Qt 6.4).
     implicitWidth: 640
     implicitHeight: contentItem.implicitHeight
-    palette.window: "#11151c"
-    palette.windowText: "#e8edf5"
-    palette.base: "#17202b"
-    palette.alternateBase: "#1c2836"
-    palette.text: "#e8edf5"
-    palette.button: "#233349"
-    palette.buttonText: "#e8edf5"
-    palette.highlight: "#215a68"
-    palette.highlightedText: "#ffffff"
-    palette.placeholderText: "#718297"
+    // The Theme's roles, as ThemedPane writes them: a Pane here changes the geometry the layout check holds.
+    palette.window: Theme.surfaceWindow
+    palette.windowText: Theme.textPrimary
+    palette.base: Theme.surface
+    palette.alternateBase: Theme.surfaceAlternate
+    palette.text: Theme.textPrimary
+    palette.button: Theme.buttonFill
+    palette.buttonText: Theme.textPrimary
+    palette.highlight: Theme.stateSelected
+    palette.highlightedText: Theme.selectedForeground
+    palette.placeholderText: Theme.textMuted
+    palette.mid: Theme.outline
+    palette.midlight: Theme.buttonFill
+    palette.light: Theme.buttonFillPressed
+    palette.dark: Theme.surfaceBar
+    palette.shadow: Theme.shadow
+    palette.toolTipBase: Theme.surface
+    palette.toolTipText: Theme.textPrimary
 
     contentItem: ScrollView {
         id: workspaceScroll
@@ -92,7 +100,7 @@ Control {
                 textFormat: Text.PlainText
                 objectName: "statusLabel"
                 text: configurator.provider.statusText
-                color: configurator.provider.connected ? "#83e1ce" : "#99abbf"
+                color: configurator.provider.connected ? Theme.success : Theme.textSecondary
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
             }

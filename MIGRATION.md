@@ -3626,3 +3626,31 @@ and the `framed` of `WatchlistPanel` and `EndpointTreePanel`. Internal helpers t
 reachable (`EndpointPanel.closeRootRow`, the Watchlist row's `finishEdit`, `pencilRoom`, the
 row's `foldedPreview`) are gone without a replacement.
 
+
+## One palette for every panel, in any window (AC-1h, December 2026)
+
+A panel takes the Theme's colours whatever window it stands in. Until now the panels'
+palettes were written out nine times and the panels looked right only where the window
+carried the palette (`TelemetryWindow`); in a plain `ApplicationWindow` they took the
+desktop's.
+
+- A host no longer sets any `palette.*` line on its window or on a panel to make the panels
+  look right: `EndpointPanel`, `ServicePanel`, `CommandPanel`, `FieldEditor`,
+  `EndpointTreePanel`, `WatchlistPanel` and `BatchPanel` now derive from
+  the new `ThemedPane`, which writes the Theme's roles once (the colours of the window's
+  own controls beside the panels are still `TelemetryWindow`'s, or the host's).
+- A role a host sets on a panel instance still wins, and a role a host changes on the
+  `Theme` singleton still reaches every panel. (A palette held once in the singleton and
+  assigned to a panel was tried and declined: Qt copies it on assignment, so it neither
+  follows a later change of a role nor keeps a role set on the instance.)
+- `Configurator` takes the Theme's roles. Three colours change slightly in a program that
+  used it with no palette of its own: the alternate row `#1c2836` becomes `#151d27`
+  (`Theme.surfaceAlternate`), the button `#233349` becomes `#2a3c52` (`Theme.buttonFill`),
+  the placeholder `#718297` becomes `#8c9fb3` (`Theme.textMuted`). Its status line takes
+  `Theme.success` (`#83e1ce`, unchanged) when connected, and `Theme.textSecondary`
+  (`#9fb0c3`) in place of the literal `#99abbf` when not.
+- `Configurator` stays a `Control` and writes the same roles itself: as a `Pane` its layout
+  changed (`tests/qml_layout` check 57 failed), so it is the one panel that does not derive from
+  `ThemedPane`.
+- `EndpointTreePanel` stands on `Theme.surfaceWindow`: it sets `ThemedPane.baseFill` for that.
+  A role a panel instance sets still wins, as before.

@@ -18,7 +18,7 @@ import QtQml.Models
 import "TreeBranch.js" as TreeBranch
 import "TreeKeys.js" as TreeKeys
 
-Pane {
+ThemedPane {
     id: panel
     objectName: "endpointTreePane"
     required property var provider
@@ -1932,18 +1932,8 @@ Pane {
         running: panel.previewDemandActive
         onTriggered: panel.updatePreviewDemand()
     }
-    // The defaults are the Theme's roles; a host may still set the palette.
-    palette.window: Theme.surfaceWindow
-    palette.windowText: Theme.textPrimary
     // The docks' surface, as descriptor.bin's; a host may set its own.
-    palette.base: Theme.surfaceWindow
-    palette.alternateBase: Theme.surfaceAlternate
-    palette.text: Theme.textPrimary
-    palette.button: Theme.buttonFill
-    palette.buttonText: Theme.textPrimary
-    palette.highlight: Theme.stateSelected
-    palette.highlightedText: Theme.selectedForeground
-    palette.placeholderText: Theme.textMuted
+    baseFill: Theme.surfaceWindow
     // A card on its own; inside a dock, which titles and frames it, a plain
     // surface edge to edge.
     property bool framed: true
@@ -2130,7 +2120,9 @@ Pane {
                 textFormat: Text.PlainText
                 font.pointSize: Type.caption
                 // Secondary text; a host's own palette text where it set one.
-                color: Qt.colorEqual(panel.palette.text, Theme.textPrimary) ? Theme.textSecondary : panel.palette.text
+                color: Theme.textSecondary
+                Component.onCompleted: color = Qt.binding(() => Qt.colorEqual(panel.palette.text, Theme.textPrimary)
+                                                          ? Theme.textSecondary : panel.palette.text)
                 text: panel.findStatus
                 Accessible.role: Accessible.StaticText
                 Accessible.name: text
@@ -2478,7 +2470,8 @@ Pane {
                 visible: panel.contextPath.length > 0
                 width: endpointTree.width - panel.scrollInset
                 height: Type.rowHeight
-                color: panel.palette.base
+                color: Theme.surfaceWindow
+                Component.onCompleted: color = Qt.binding(() => panel.palette.base)
                 Accessible.role: Accessible.StaticText
                 Accessible.name: qsTr("In group %1").arg(contextLabel.spokenName)
                 // A click on the line never reaches the row under it.
@@ -2542,7 +2535,9 @@ Pane {
                 visible: true
                 history: panel.history
                 revision: panel.watchApi ? panel.watchRevision : -1
-                color: panel.palette.text
+                // The pane's text, bound once the tree is built: read while it is built, a role that
+                // ThemedPane (the base type) binds logs a binding loop in Qt 6.12 and the colour is lost.
+                Component.onCompleted: color = Qt.binding(() => panel.palette.text)
                 standIn: panel.watchApi && panel.watchLocked ? panel.pollingShort : ""
                 standInDetail: panel.pollingFull
             }
