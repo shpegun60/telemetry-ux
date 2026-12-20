@@ -243,8 +243,6 @@ public:
 	void setLocalFile(const QString& path);
 	QString devicePath() const { return devicePath_; }
 	void setDevicePath(const QString& path);
-	// A copy opened from disk (OpenFiles::open); reading it from the device clears it.
-	void setCopyFromDisk(bool copy) noexcept { copyFromDisk_ = copy; }
 	bool loaded() const noexcept { return loaded_; }
 	bool loading() const noexcept { return loading_; }
 	qreal progress() const noexcept { return progress_; }
@@ -472,6 +470,8 @@ private:
 	QPointer<QObject> live_;    // a child of this, for devicePath_
 	// Opened from disk as a copy of devicePath_, not read from the connected device.
 	bool copyFromDisk_ = false;
+	// Only OpenFiles::open sets it: a tab read from the device is never a copy.
+	void setCopyFromDisk(bool copy) noexcept { copyFromDisk_ = copy; }
 	bool retiring_ = false, retirementReady_ = false;
 	QUrl codecView_;
 	QByteArray bytes_;

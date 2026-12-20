@@ -3722,9 +3722,9 @@ void fileViewRetirement(const QString& folder)
 	OpenFiles open;
 	open.setLiveFactory(factory);
 	const auto local = folder + QStringLiteral("/retirement.bin");
-	const auto row = open.open(local, QStringLiteral("/retirement.bin"));
+	// Read from the device, as a user's tab is: a copy opened from disk has no Live.
+	const auto row = open.reading(local, QStringLiteral("/retirement.bin"));
 	auto* file = open.contentFor(local);
-	file->setCopyFromDisk(false); // As read from the device: a copy from disk has no Live.
 	QPointer<QObject> reader(file->live());
 	bool stoppedBeforeRemove = false;
 	unsigned removals = 0, deaths = 0;
@@ -3751,8 +3751,7 @@ void fileViewRetirement(const QString& folder)
 	open.close(unusedRow);
 	CHECK(noLazyReader && created == beforeUnused && open.count() == 0);
 
-	const auto reentrant = open.open(local, QStringLiteral("/retirement.bin"));
-	open.contentFor(local)->setCopyFromDisk(false);
+	const auto reentrant = open.reading(local, QStringLiteral("/retirement.bin"));
 	auto* nestedReader = static_cast<RetirementReader*>(open.contentFor(local)->live());
 	nestedReader->onStop = [&] { open.close(reentrant); };
 	const auto beforeReentrant = removals;
@@ -3772,8 +3771,7 @@ void fileViewRetirement(const QString& folder)
 	shifted.setLiveFactory(factory);
 	const auto earlier = folder + QStringLiteral("/earlier.bin");
 	shifted.open(earlier, QStringLiteral("/earlier.bin"));
-	shifted.open(local, QStringLiteral("/retirement.bin"));
-	shifted.contentFor(local)->setCopyFromDisk(false);
+	shifted.reading(local, QStringLiteral("/retirement.bin"));
 	auto* shiftingReader = static_cast<RetirementReader*>(shifted.contentFor(local)->live());
 	shiftingReader->onStop = [&] { shifted.close(shifted.rowOf(earlier)); };
 	CHECK(shifted.reading(local, QStringLiteral("/retirement.bin")) == 0 && shifted.count() == 1 &&
@@ -3786,8 +3784,7 @@ void fileViewRetirement(const QString& folder)
 	deletedDuringRead->setLiveFactory([](const QString& path, QObject* parent) -> QObject* {
 		return new telemetry::ux::DeviceFileLive(nullptr, nullptr, path, parent);
 	});
-	deletedDuringRead->open(local, QStringLiteral("/retirement.bin"));
-	deletedDuringRead->contentFor(local)->setCopyFromDisk(false);
+	deletedDuringRead->reading(local, QStringLiteral("/retirement.bin"));
 	auto* deletingReader = qobject_cast<telemetry::ux::DeviceFileLive*>(deletedDuringRead->contentFor(local)->live());
 	deletingReader->setRunning(true); // Waiting for a device, no submitted read.
 	QObject::connect(deletingReader, &telemetry::ux::DeviceFileLive::stateChanged, &callbacks,
@@ -3945,9 +3942,10 @@ void liveValues(const QString& folder)
 	telemetry::ux::OpenFiles open;
 	telemetry::ux::installTelemetryCodecs(open);
 	telemetry::ux::connectTelemetryDevice(open, &session, &files, [] { return QStringList{}; });
-	open.open(local, QStringLiteral("/telemetry/values.bin"));
+	// Read from the device, as a user's tab is: a copy opened from disk has no Live.
+	open.reading(local, QStringLiteral("/telemetry/values.bin"));
 	auto* content = open.contentFor(local);
-	content->setCopyFromDisk(false); // As read from the device; a copy from disk has no Live.
+	content->finishReading(true, {});
 	auto* shown = qobject_cast<ValuesContent*>(content->decoded());
 	CHECK(shown && shown->valid());
 	auto* reader = qobject_cast<DeviceFileLive*>(content->live());
