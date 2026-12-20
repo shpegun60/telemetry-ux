@@ -117,14 +117,15 @@ bool valid(const RecordedSession& session)
     }
     return cost(session) <= maxMetadata;
 }
+using SubmitWidths = QHash<QPair<qint64, qint64>, int>; // RecordingStore::Widths
 // The declared width of each frozen field by (session, field), as the worker
 // keeps it: what a frame is checked against before it is queued.
-void remember(RecordingStore::Widths& widths, const RecordedSession& session)
+void remember(SubmitWidths& widths, const RecordedSession& session)
 {
     for (const auto& field : session.fields)
         widths.insert({qint64(session.key), qint64(field.id)}, width(field.scalar));
 }
-bool valid(const RecordedFrame& frame, const RecordingStore::Widths& widths)
+bool valid(const RecordedFrame& frame, const SubmitWidths& widths)
 {
     if (frame.sequence <= 0 || frame.session <= 0 || frame.cycle < 0 || frame.portion < 0 ||
         frame.startedNs < 0 || frame.completedNs < frame.startedNs || frame.utcMs < 0 ||
@@ -337,11 +338,13 @@ bool over(RecordingStore::State state)
 QMutex exitHookLock;
 std::function<void()> exitHook;
 } // namespace
+namespace detail {
 void setWorkerExitHook(std::function<void()> hook)
 {
     QMutexLocker lock(&exitHookLock);
     exitHook = std::move(hook);
 }
+} // namespace detail
 
 struct RecordingStore::Shared {
     QMutex mutex;

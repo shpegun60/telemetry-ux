@@ -683,7 +683,7 @@ void exitingWorker(const QString& root)
 {
     std::atomic<bool> released{false};
     std::atomic<int> held{0};
-    setWorkerExitHook([&] {
+    detail::setWorkerExitHook([&] {
         ++held;
         QElapsedTimer waited;
         waited.start();
@@ -707,7 +707,7 @@ void exitingWorker(const QString& root)
     CHECK(store.reset() && store.progress().state == RecordingStore::State::Idle);
     again.join();
     // A run still going is refused, as before.
-    setWorkerExitHook({});
+    detail::setWorkerExitHook({});
     CHECK(start(store, context(root, QStringLiteral("devices/local_1/recordings/exit-third.sqlite"))));
     CHECK(!store.start(context(root, QStringLiteral("devices/local_1/recordings/exit-fourth.sqlite"))));
     CHECK(!store.reset());

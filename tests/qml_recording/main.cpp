@@ -247,11 +247,11 @@ TelemetryWindow {
 	// The first run's thread is still on its way out when the recorder reacts to its
 	// end (held so here, not left to the scheduler): the next is begun at once, not
 	// refused and tried again ten seconds later.
-	rec::setWorkerExitHook([] { QThread::msleep(300); });
+	rec::detail::setWorkerExitHook([] { QThread::msleep(300); });
 	window->setProperty("kept", QStringList({QLatin1String(counterPath)}));
 	window->setProperty("name", QStringLiteral("second.sqlite"));
 	CHECK(await([&] { return recorder.recording() && recorder.runId() != run && recorder.saved() > 2; }, 4000));
-	rec::setWorkerExitHook({});
+	rec::detail::setWorkerExitHook({});
 	const auto second = recorder.filePath();
 	CHECK(second.endsWith(QStringLiteral("/second.sqlite")) && QFileInfo(second).isFile());
 	CHECK(await([&] { return past.databasePath() == second; }) && holds(1));
