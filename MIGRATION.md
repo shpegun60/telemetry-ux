@@ -3727,6 +3727,11 @@ Two more facets of the API design (section 3), the panels typed on them, and the
 - **`BatchList.canAdd`** (not in the design's 3.3) is off by default: the "+" row is
   shown only where a list can add by path - as `PlotFeed.canAdd` offers "+ Value". It
   replaces the old test that the provider had a function `addBatchPaths`.
+- **`BatchList.repeatWords(row)`** (not in the design's 3.3; added when the "send again?"
+  confirmation of #246 met this contract) names, as a question, the items that executing
+  from `row` would send again although they may already have run. The panel asks it first
+  and sends at once only when it is empty, which is the default. A list that offers
+  `executeFrom` after a lost reply should implement it, or a repeat goes out without asking.
 - `BatchList.item` is typed `QObject*` until `EndpointDetails` exists (UX-4c); it becomes
   that type then.
 - `BatchPanel` moved an item by `moveBatchTo`, or one place at a time when the provider
