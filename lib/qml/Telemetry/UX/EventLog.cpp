@@ -64,14 +64,23 @@ QString LogModel::severityWord(int severity)
 	}
 }
 
-int LogModel::severityOf(const QString& result)
+int LogModel::severityOf(const QVariant& result)
 {
-	if (result == QLatin1String("ok") || result == QLatin1String("pending"))
-		return Severity::Info;
-	if (result == QLatin1String("doubt"))
-		return Severity::Warning;
-	if (result == QLatin1String("refused") || result == QLatin1String("failed"))
-		return Severity::Error;
+	bool whole = false;
+	const int number = result.toInt(&whole);
+	if (!whole || number < int(Outcome::None) || number > int(Outcome::Differs))
+		return -1;
+	switch (Outcome(number)) {
+		case Outcome::None:
+		case Outcome::Done:
+			return Severity::Info;
+		case Outcome::Accepted:
+		case Outcome::Unknown:
+		case Outcome::Differs:
+			return Severity::Warning;
+		case Outcome::Refused:
+			return Severity::Error;
+	}
 	return -1;
 }
 
@@ -105,7 +114,7 @@ void LogModel::append(int severity, const QString& source, const QString& text)
 void LogModel::record(const QVariantMap& event)
 {
 	Entry entry;
-	const auto result = event.value(QStringLiteral("result")).toString();
+	const auto result = event.value(QStringLiteral("result"));
 	const int fromResult = severityOf(result);
 	entry.severity = fromResult >= 0 ? fromResult : clampedSeverity(event.value(QStringLiteral("severity")).toInt());
 	entry.source = event.value(QStringLiteral("source")).toString();
@@ -136,7 +145,7 @@ void LogModel::record(const QVariantMap& event)
 			Q_EMIT countChanged();
 		return;
 	}
-	if (result == QLatin1String("pending")) {
+	if (fromResult >= 0 && result.toInt() == int(Outcome::None)) {
 		// Under way: a line only if it is still under way at the threshold.
 		const auto serial = ++heldSerial_;
 		held_[key] = Held{std::move(entry), serial};

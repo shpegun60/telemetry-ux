@@ -26,7 +26,7 @@ namespace telemetry::ux {
 class ModbusMapContent final : public QObject {
 	Q_OBJECT
 	Q_PROPERTY(bool valid READ valid CONSTANT)
-	Q_PROPERTY(QString error READ error CONSTANT)
+	Q_PROPERTY(QString problem READ problem CONSTANT)
 	// "31 values · unit any · port 502 · high word first".
 	Q_PROPERTY(QString summary READ summary CONSTANT)
 	// Whether the rows carry paths: a descriptor of the map's fingerprint was found.
@@ -50,7 +50,7 @@ public:
 	                 QObject* parent = nullptr);
 
 	bool valid() const noexcept { return valid_; }
-	QString error() const { return error_; }
+	QString problem() const { return problem_; }
 	QString summary() const { return summary_; }
 	bool joined() const noexcept { return joined_; }
 	QString joinProblem() const { return joinProblem_; }
@@ -72,7 +72,7 @@ public:
 
 private:
 	bool valid_ = false, joined_ = false;
-	QString error_, summary_, joinProblem_, fingerprintGroups_, binding_;
+	QString problem_, summary_, joinProblem_, fingerprintGroups_, binding_;
 	QStringList columns_;
 	QVariantList rows_, regions_;
 };

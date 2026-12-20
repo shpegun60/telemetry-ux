@@ -174,7 +174,7 @@ class DynamicConfiguratorProvider final : public PanelProvider, public PathCompl
 	Q_PROPERTY(QVariantMap watchPace READ watchPace NOTIFY stateChanged)
 	Q_PROPERTY(bool canWriteWatch READ canWriteWatch NOTIFY stateChanged)
 	// How the Watchlist shows its numbers: "original", "dec" or "hex" (WL-3).
-	// The view's only: the recording, Trend and a write are the same in all.
+	// The view's only: the recording and a write are the same in all.
 	Q_PROPERTY(QString watchFormat READ watchFormat WRITE setWatchFormat NOTIFY stateChanged)
 	// Watched rows shown in a format of their own, other than the Watchlist's
 	// (WL-3c): the panel marks them by their count.
@@ -238,7 +238,7 @@ class DynamicConfiguratorProvider final : public PanelProvider, public PathCompl
 	// ms", "Called 12:05:21 - took 3 ms", "Reading...", "Not called yet", or
 	// "Read failed 12:06:07 - <why>" with failed true; empty with nothing
 	// selected. The members below stay for C++.
-	Q_PROPERTY(QString presentationError READ presentationError NOTIFY stateChanged)
+	Q_PROPERTY(QString presentationProblem READ presentationProblem NOTIFY stateChanged)
 public:
 	explicit DynamicConfiguratorProvider(DynamicConfiguratorBinding* binding = nullptr,
 	                                     QObject* parent = nullptr);
@@ -618,7 +618,7 @@ public:
 	QString statusText() const;
 	QVariantMap detailsStatus() const;
 	Q_INVOKABLE bool setPresentation(const QByteArray& json);
-	QString presentationError() const;
+	QString presentationProblem() const;
 	bool selectEndpoint(const QModelIndex& index);
 	bool refresh();
 	bool beginEdit();
@@ -658,10 +658,11 @@ Q_SIGNALS:
 	// (the kind word: "Field", "Command", "Service"), kind (the glyph:
 	// "value", "struct", "array", "command", "service"), path
 	// ("device/Config.Gain"), values ("= 2", "(true)", "(2, 3) → 6"), result,
-	// text}. result is the outcome's kind - "pending" at the start, then
-	// "ok", "doubt" (not read back, not confirmed), "refused" (the device or
-	// the program said no) or "failed" (no answer, a broken link) - and text
-	// its words: Details' verb in the past and " · " a detail ("written · read
+	// text}. result is a Telemetry.Outcome - None (pending) at the start, then
+	// Done, Differs (read back another value), Unknown (not read back, not
+	// confirmed: the reply was lost), Accepted (a Command the device took and
+	// has not said is finished) or Refused (known not done: the device or the
+	// program said no, or nothing was sent) - and text its words: Details' verb in the past and " · " a detail ("written · read
 	// back 2", "executed", "called · 19 ms", "refused · the device does not
 	// take this value"); past LogModel::progressThresholdMs the time it took.
 	// One key per operation: its start, its outcome and a later word on it

@@ -4,7 +4,6 @@
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <Telemetry/UX/SessionProblems.hpp>
-#include <Telemetry/UX/TrendHistory.hpp>
 #include <Telemetry/UX/UndoHistory.hpp>
 #include <Telemetry/UX/WatchlistModel.hpp>
 #include <Telemetry/UX/WatchTraces.hpp>
@@ -320,12 +319,10 @@ void twoPanels()
 	presentation.setMutationsAllowed(true);
 	auto* first = presentation.createProvider();
 	auto* second = sibling.createProvider();
-	ux::TrendHistory trendHistory;
 	QQmlApplicationEngine engine;
 	engine.rootContext()->setContextProperty(QStringLiteral("connection"), &connection);
 	engine.rootContext()->setContextProperty(QStringLiteral("configuration"), first);
 	engine.rootContext()->setContextProperty(QStringLiteral("measurements"), second);
-	engine.rootContext()->setContextProperty(QStringLiteral("trendHistory"), &trendHistory);
 	engine.load(QUrl{QStringLiteral("qrc:/Main.qml")});
 	CHECK(engine.rootObjects().size() == 1);
 	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
@@ -336,11 +333,11 @@ void twoPanels()
 	const auto trees = window->findChildren<QObject*>(QStringLiteral("endpointTreePane"));
 	CHECK(trees.size() == 2);
 	for (auto* tree : trees) CHECK(tree->setProperty("previewValues", false));
-	click(*window, *control(window->contentItem(), QStringLiteral("openTrend")));
-	auto* trendWindow = window->findChild<QQuickWindow*>(QStringLiteral("trendWindow"));
-	CHECK(trendWindow && QTest::qWaitForWindowExposed(trendWindow));
-	CHECK(control(trendWindow->contentItem(), QStringLiteral("trendPanel")));
-	trendWindow->hide();
+	click(*window, *control(window->contentItem(), QStringLiteral("openPlot")));
+	auto* plotWindow = window->findChild<QQuickWindow*>(QStringLiteral("plotWindow"));
+	CHECK(plotWindow && QTest::qWaitForWindowExposed(plotWindow));
+	CHECK(control(plotWindow->contentItem(), QStringLiteral("plotPanel")));
+	plotWindow->hide();
 	CHECK(first->selection().isEmpty() && second->selection().isEmpty());
 	connect(connection, peer);
 	CHECK(first->connected() && second->connected());
@@ -1713,12 +1710,25 @@ void watchRowWrite()
 	CHECK(provider->canWriteWatch());
 	CHECK(!provider->writeWatch(1, QStringLiteral("5"))); // read-only Field
 	QSignalSpy finished(provider, &ux::DynamicConfiguratorProvider::watchWriteFinished);
+	// The Log's result is an Outcome (AC-1h 2.3): Done once read back, Refused
+	// for a value not sent and for one the device refused.
+	QList<QVariantMap> told;
+	QObject::connect(provider, &ux::DynamicConfiguratorProvider::operationOutcome, provider,
+	                 [&](const QVariantMap& outcome) { told.push_back(outcome); });
+	const auto toldOutcome = [&] {
+		return told.isEmpty() ? -1 : told.last().value(QStringLiteral("result")).toInt();
+	};
+	const auto rowOutcome = [&] { return rows->data(rows->index(0, 0), ux::WatchlistModel::WriteOutcomeRole).toInt(); };
 	auto writes = peer.nativeWrites();
 	CHECK(provider->writeWatch(0, QStringLiteral("1234")));
 	CHECK(provider->watchWriting() && !provider->canWriteWatch());
+	CHECK(rows->data(rows->index(0, 0), ux::WatchlistModel::WritingRole).toBool() && rowOutcome() == int(ux::Outcome::None) &&
+	      toldOutcome() == int(ux::Outcome::None));
 	CHECK(await([&] {
 		return finished.count() == 1;
 	}));
+	CHECK(toldOutcome() == int(ux::Outcome::Done) && rowOutcome() == int(ux::Outcome::Done) &&
+	      !rows->data(rows->index(0, 0), ux::WatchlistModel::WritingRole).toBool());
 	CHECK(finished.last().at(0).toBool() && peer.nativeWrites() == writes + 1);
 	CHECK(provider->watchWriteOutcome().startsWith(QStringLiteral("Wrote ")) &&
 	      provider->watchWriteOutcome().endsWith(QStringLiteral(" · device/Setpoint = 1234 · read back 1234")));
@@ -1737,6 +1747,7 @@ void watchRowWrite()
 	}));
 	CHECK(!finished.last().at(0).toBool() && peer.nativeWrites() == writes);
 	CHECK(provider->watchWriteOutcome().contains(QStringLiteral("not written: “twelve” is not a number for ")));
+	CHECK(toldOutcome() == int(ux::Outcome::Refused)); // never sent: known not done
 	// The device refuses a value above its limit; the row keeps the old one
 	// and holds the refused text, read once to say what the device holds
 	// (WL-9 C4).
@@ -1748,6 +1759,7 @@ void watchRowWrite()
 	CHECK(provider->watchWriteOutcome().startsWith(QStringLiteral("Write refused ")) &&
 	      provider->watchWriteOutcome().contains(QStringLiteral(" · device/Setpoint = 200000 · ")) &&
 	      provider->watchWriteKind() == QStringLiteral("refused"));
+	CHECK(toldOutcome() == int(ux::Outcome::Refused) && rowOutcome() == int(ux::Outcome::None)); // the device said no
 	{
 		auto* watched = provider->watchlist();
 		CHECK(watched->data(watched->index(0, 0), ux::WatchlistModel::HeldTextRole).toString() == QStringLiteral("200000") &&
@@ -1806,6 +1818,14 @@ void watchRowWriteUnknown()
 	CHECK(field.isValid());
 	CHECK(provider->addWatchMany({QVariant::fromValue(field)}).value("added").toInt() == 1);
 	QSignalSpy finished(provider, &ux::DynamicConfiguratorProvider::watchWriteFinished);
+	// What the Log is told (AC-1h 2.3): its result is an Outcome, and an operation
+	// lost after it was sent is Unknown, never Refused.
+	QList<QVariantMap> told;
+	QObject::connect(provider, &ux::DynamicConfiguratorProvider::operationOutcome, provider,
+	                 [&](const QVariantMap& outcome) { told.push_back(outcome); });
+	const auto toldOutcome = [&] {
+		return told.isEmpty() ? -1 : told.last().value(QStringLiteral("result")).toInt();
+	};
 	bool armed = false;
 	QObject::connect(&presentation, &ux::QtConnectionBinding::operationFinished, &presentation,
 	                 [&](const QVariantMap& facts) {
@@ -1829,6 +1849,13 @@ void watchRowWriteUnknown()
 	CHECK(!provider->watchWriteOutcome().contains(QStringLiteral("not written")) &&
 	      provider->watchWriteKind() == QStringLiteral("unconfirmed"));
 	CHECK(!provider->watchWriting() && connection.recoveryRequired());
+	// Sent, then lost: the Log's line and the row both say Unknown, never Refused and never
+	// stuck on writing.
+	auto* rows = provider->watchlist();
+	CHECK(rows->rowCount() == 1);
+	CHECK(rows->data(rows->index(0, 0), ux::WatchlistModel::WriteOutcomeRole).toInt() == int(ux::Outcome::Unknown));
+	CHECK(!rows->data(rows->index(0, 0), ux::WatchlistModel::WritingRole).toBool());
+	CHECK(toldOutcome() == int(ux::Outcome::Unknown));
 	const auto writes = peer.nativeWrites();
 	connect(connection, peer);
 	CHECK(!connection.recoveryRequired() && peer.nativeWrites() == writes && finished.count() == 1);
@@ -2880,7 +2907,7 @@ void presentationPanels()
 	const auto requests = peer.requests();
 	CHECK(presentation.setPresentation(input));
 	input.fill('x'); // The adapter owns its validated copy.
-	CHECK(presentation.presentationError().isEmpty());
+	CHECK(presentation.presentationProblem().isEmpty());
 	CHECK(peer.requests() == requests && peer.fieldReads() == 0);
 	CHECK(connection.workbench()->pending() == 0);
 	CHECK(first->selection().isEmpty() && second->selection().isEmpty());
@@ -2908,7 +2935,7 @@ void presentationPanels()
 	}
 	const auto completedRequests = peer.requests();
 	CHECK(!presentation.setPresentation("{"));
-	CHECK(!presentation.presentationError().isEmpty());
+	CHECK(!presentation.presentationProblem().isEmpty());
 	CHECK(endpoint(first->endpoints(), QStringLiteral("Settings")).isValid());
 	CHECK(first->values()->data(member(first->values(), QStringLiteral("Exact counter")),
 	                            ux::ValueModel::ValueRole) ==
@@ -2929,7 +2956,7 @@ void presentationPanels()
 	                            ux::ValueModel::ValueRole) ==
 	      QStringLiteral("18446744073709551615"));
 	CHECK(presentation.setPresentation(metadata));
-	CHECK(presentation.presentationError().isEmpty());
+	CHECK(presentation.presentationProblem().isEmpty());
 	CHECK(peer.requests() == completedRequests && peer.fieldReads() == 3);
 	CHECK(connection.workbench()->pending() == 0);
 	connection.disconnect();

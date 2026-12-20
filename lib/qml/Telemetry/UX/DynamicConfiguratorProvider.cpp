@@ -336,23 +336,28 @@ QString operationText(const ins::OperationResult& result)
 	    .arg(result.endpointStatus);
 }
 
-// The Log's kind of an outcome that did not succeed (LG-1): the device
-// answered no ("refused"), the reply was lost and it may have happened
-// ("doubt"), or it never got an answer ("failed").
-QString unsuccessfulKind(const ins::OperationResult& result)
+using OperationOutcome = telemetry::ux::Outcome; // Impl has an Outcome of its own
+
+// The Log's Outcome for an operation that did not succeed (LG-1): the reply
+// was lost after it was sent, so what it did is not known (Unknown, never a
+// refusal); every other case is known not done - the device answered no, or
+// the request never went out (a full queue, a closed connection, a timeout
+// while queued) - and is Refused. The backends complete a request lost after
+// its handoff as OutcomeUnknown whatever the cause, so no other status means
+// "sent".
+OperationOutcome unsuccessfulOutcome(const ins::OperationResult& result)
 {
-	if (result.status == cl::Status::Ok)
-		return QStringLiteral("refused");
-	return result.status == cl::Status::OutcomeUnknown ? QStringLiteral("doubt") : QStringLiteral("failed");
+	return result.status == cl::Status::OutcomeUnknown ? OperationOutcome::Unknown : OperationOutcome::Refused;
 }
 
-// Its words: "refused · <why>", "not confirmed · <why>", "failed · <why>".
+// Its words: "refused · <why>" (the device said no), "not confirmed · <why>"
+// (the reply was lost), "failed · <why>" (never answered); the Outcome of the
+// last two differs, the words stay.
 QString unsuccessfulText(const ins::OperationResult& result)
 {
-	const auto kind = unsuccessfulKind(result);
-	const auto verb = kind == QLatin1String("refused") ? said("refused")
-	                  : kind == QLatin1String("doubt") ? said("not confirmed")
-	                                                   : said("failed");
+	const auto verb = result.status == cl::Status::Ok                   ? said("refused")
+	                  : result.status == cl::Status::OutcomeUnknown ? said("not confirmed")
+	                                                                : said("failed");
 	return verb + QStringLiteral(" · ") + whyText(result);
 }
 
@@ -728,7 +733,8 @@ struct DynamicConfiguratorProvider::Impl {
 	// reads back, what a Service returns.
 	struct Deferred {
 		Logged operation;
-		QString result, text;
+		OperationOutcome result = OperationOutcome::None;
+		QString text;
 		enum class Fill { None, ReadBack, Response } fill = Fill::None;
 	};
 	Logged action, watchAction, refusedAction;
@@ -746,11 +752,11 @@ struct DynamicConfiguratorProvider::Impl {
 		started.started.start();
 		return started;
 	}
-	static QVariantMap outcomeOf(const Logged& operation, const QString& result, const QString& text)
+	static QVariantMap outcomeOf(const Logged& operation, OperationOutcome result, const QString& text)
 	{
 		return {{QStringLiteral("key"), operation.key},       {QStringLiteral("source"), operation.source},
 		        {QStringLiteral("kind"), operation.kind},     {QStringLiteral("path"), operation.path},
-		        {QStringLiteral("values"), operation.values}, {QStringLiteral("result"), result},
+		        {QStringLiteral("values"), operation.values}, {QStringLiteral("result"), int(result)},
 		        {QStringLiteral("text"), text}};
 	}
 	// An outcome's words with the time it took once it outlasted the
@@ -921,7 +927,7 @@ struct DynamicConfiguratorProvider::Impl {
 	int category = 0;
 	quint32 responseId = 0;
 	PresentationOverlay presentation;
-	QString presentationError;
+	QString presentationProblem;
 	bool allowed = false, updating = false;
 	QSet<quintptr> invalid;
 	QMetaObject::Connection changed, destroyed;
@@ -1618,18 +1624,19 @@ struct DynamicConfiguratorProvider::Impl {
 			watchWriteAt = double(QDateTime::currentMSecsSinceEpoch());
 			watchWriteEndedNs = WatchTimestamp::now().monotonicNs;
 			watchWriteHolds = false;
-			QString rowState;
+			OperationOutcome rowOutcome = OperationOutcome::None;
 			bool held = false;
 			// The Log's kind of outcome and its words (LG-1).
-			QString logResult, logText;
+			OperationOutcome logResult = OperationOutcome::None;
+			QString logText;
 			if (written && !back.isEmpty()) {
 				const bool same = back == writeIntended;
 				watchWrite = (same ? said("Wrote %1 · %2 = %3 · read back %4")
 				                   : said("Wrote %1 · %2 = %3 · the device reads back %4"))
 				                 .arg(at, writeName, intended, shown(back));
 				watchWriteKind = same ? QStringLiteral("confirmed") : QStringLiteral("differs");
-				rowState = watchWriteKind;
-				logResult = same ? QStringLiteral("ok") : QStringLiteral("doubt");
+				rowOutcome = same ? OperationOutcome::Done : OperationOutcome::Differs;
+				logResult = same ? OperationOutcome::Done : OperationOutcome::Differs;
 				logText = (same ? said("written · read back %1") : said("written · the device reads back %1"))
 				              .arg(shown(back));
 			} else if (written) {
@@ -1637,22 +1644,24 @@ struct DynamicConfiguratorProvider::Impl {
 				                 : !result.refresh.operation.succeeded() ? whyText(result.refresh.operation)
 				                                                         : status_words::why(cl::Status::CodecError);
 				watchWrite = said("Wrote %1 · %2 = %3 · not read back: %4").arg(at, writeName, intended, why);
-				watchWriteKind = rowState = QStringLiteral("unconfirmed");
-				logResult = QStringLiteral("doubt");
+				watchWriteKind = QStringLiteral("unconfirmed");
+				rowOutcome = OperationOutcome::Unknown;
+				logResult = OperationOutcome::Unknown;
 				logText = said("written · not read back: %1").arg(why);
 			} else if (writeLeaf && (result.write.status == cl::Status::PayloadFull ||
 			                         result.write.status == cl::Status::BufferTooSmall)) {
 				watchWrite = said("Not written · %1 is larger than one write, so a value in it can't be written on its own.")
 				                 .arg(endpoints.fieldPath(writeId));
 				watchWriteKind = QStringLiteral("refused");
-				logResult = QStringLiteral("refused");
+				logResult = OperationOutcome::Refused;
 				logText = said("not written · %1 is larger than one write").arg(endpoints.fieldPath(writeId));
 			} else if (result.write.status == cl::Status::OutcomeUnknown) {
 				watchWrite = said("Write not confirmed %1 · %2 = %3 · the reply was lost; it may have been written")
 				                 .arg(at, writeName, intended);
-				watchWriteKind = rowState = QStringLiteral("unconfirmed");
+				watchWriteKind = QStringLiteral("unconfirmed");
+				rowOutcome = OperationOutcome::Unknown;
 				watchWriteHolds = true;
-				logResult = QStringLiteral("doubt");
+				logResult = OperationOutcome::Unknown;
 				logText = said("not confirmed · the reply was lost; it may have been written");
 			} else {
 				const auto why = whyText(result.write);
@@ -1662,11 +1671,11 @@ struct DynamicConfiguratorProvider::Impl {
 				held = model && row >= 0 &&
 				       model->setHeld(row, writeTyped, said("Refused: %1").arg(why), QStringLiteral("refused"),
 				                      binding ? binding->fingerprint() : QString{});
-				logResult = unsuccessfulKind(result.write);
+				logResult = unsuccessfulOutcome(result.write);
 				logText = unsuccessfulText(result.write);
 			}
 			if (model && row >= 0) {
-				model->setWriteState(row, rowState);
+				model->setWriteOutcome(row, rowOutcome);
 				// A write that went out drops what the row held; a refusal
 				// replaces it.
 				if (!held && watchWriteKind != QStringLiteral("refused"))
@@ -1747,22 +1756,22 @@ struct DynamicConfiguratorProvider::Impl {
 					const auto counted = one ? QString{} : QCoreApplication::translate("DynamicConfiguratorProvider", " · %n values", nullptr, operation.count);
 					if (*applyDone) {
 						if (one)
-							deferred.push_back({operation, QStringLiteral("ok"), {}, Deferred::Fill::ReadBack});
+							deferred.push_back({operation, OperationOutcome::Done, {}, Deferred::Fill::ReadBack});
 						else
-							logged.push_back(outcomeOf(operation, QStringLiteral("ok"),
+							logged.push_back(outcomeOf(operation, OperationOutcome::Done,
 							                           timed(operation, said("written%1 · read back").arg(counted))));
 					} else if (result.writeCompleted && result.write.succeeded()) {
-						logged.push_back(outcomeOf(operation, QStringLiteral("doubt"),
+						logged.push_back(outcomeOf(operation, OperationOutcome::Unknown,
 						                           timed(operation, said("written%1 · not read back").arg(counted))));
 					} else if (result.writeCompleted && result.write.status == cl::Status::Ok) {
 						const auto why = one ? whyText(result.write) : valuesWhyText(result.write);
 						operation.text = timed(operation, said("refused · %1").arg(why));
-						logged.push_back(outcomeOf(operation, QStringLiteral("refused"), operation.text));
+						logged.push_back(outcomeOf(operation, OperationOutcome::Refused, operation.text));
 						// The read after it says what the device holds (WL-9 C4).
 						if (one && rereadNow)
 							refusedAction = operation;
 					} else {
-						logged.push_back(outcomeOf(operation, unsuccessfulKind(result.write),
+						logged.push_back(outcomeOf(operation, unsuccessfulOutcome(result.write),
 						                           timed(operation, unsuccessfulText(result.write))));
 					}
 				}
@@ -1784,12 +1793,12 @@ struct DynamicConfiguratorProvider::Impl {
 				if (action.active()) {
 					const auto operation = std::exchange(action, {});
 					// Accepted is not confirmed finished: a doubt.
-					logged.push_back(result.executed() ? outcomeOf(operation, QStringLiteral("ok"),
+					logged.push_back(result.executed() ? outcomeOf(operation, OperationOutcome::Done,
 					                                               timed(operation, said("executed")))
 					                 : result.accepted()
-					                     ? outcomeOf(operation, QStringLiteral("doubt"),
+					                     ? outcomeOf(operation, OperationOutcome::Accepted,
 					                                 timed(operation, said("accepted · not confirmed finished")))
-					                     : outcomeOf(operation, unsuccessfulKind(result),
+					                     : outcomeOf(operation, unsuccessfulOutcome(result),
 					                                 timed(operation, unsuccessfulText(result))));
 				}
 			}
@@ -1821,13 +1830,13 @@ struct DynamicConfiguratorProvider::Impl {
 					const auto ms = operation.started.isValid() ? operation.started.elapsed() : 0;
 					// A Service always says how long it took: its answer is the point.
 					if (result.operation.succeeded() && result.published)
-						deferred.push_back({operation, QStringLiteral("ok"), said("called · %1").arg(tookText(ms)),
+						deferred.push_back({operation, OperationOutcome::Done, said("called · %1").arg(tookText(ms)),
 						                    Deferred::Fill::Response});
 					else if (result.operation.succeeded())
-						logged.push_back(outcomeOf(operation, QStringLiteral("doubt"),
+						logged.push_back(outcomeOf(operation, OperationOutcome::Unknown,
 						                           said("called · %1 · the response could not be read").arg(tookText(ms))));
 					else
-						logged.push_back(outcomeOf(operation, unsuccessfulKind(result.operation),
+						logged.push_back(outcomeOf(operation, unsuccessfulOutcome(result.operation),
 						                           timed(operation, unsuccessfulText(result.operation))));
 				}
 			}
@@ -2062,7 +2071,7 @@ struct DynamicConfiguratorProvider::Impl {
 		// holds 3" (LG-1).
 		if (const auto held = device.value(refused.member); refused.active() && !held.isEmpty())
 			logged.push_back(
-			    outcomeOf(refused, QStringLiteral("refused"), refused.text + QStringLiteral(" · ") + said("it holds %1").arg(held)));
+			    outcomeOf(refused, OperationOutcome::Refused, refused.text + QStringLiteral(" · ") + said("it holds %1").arg(held)));
 		QHash<QString, QString> notes;
 		for (auto it = draft.cbegin(); it != draft.cend(); ++it) {
 			const auto index = values.indexOfPath(it.key());
@@ -2110,9 +2119,9 @@ struct DynamicConfiguratorProvider::Impl {
 		watchWriteAt = double(QDateTime::currentMSecsSinceEpoch());
 		watchWriteHolds = false;
 		if (auto* model = watchModel(); model && writeRow() >= 0)
-			model->setWriteState(writeRow(), QString{});
+			model->setWriteOutcome(writeRow(), OperationOutcome::None);
 		if (watchAction.active())
-			logged.push_back(outcomeOf(std::exchange(watchAction, {}), QStringLiteral("refused"),
+			logged.push_back(outcomeOf(std::exchange(watchAction, {}), OperationOutcome::Refused,
 			                           said("not written · %1").arg(reason)));
 		QPointer<DynamicConfiguratorProvider> alive = q;
 		notify();
@@ -2136,12 +2145,12 @@ struct DynamicConfiguratorProvider::Impl {
 		watchWriteEndedNs = WatchTimestamp::now().monotonicNs;
 		watchWriteHolds = false;
 		if (model && row >= 0) {
-			model->setWriteState(row, watchWriteKind);
+			model->setWriteOutcome(row, OperationOutcome::Done);
 			model->dropHeld(row);
 		}
 		if (watchAction.active()) {
 			watchAction.values = QStringLiteral("= ") + shown;
-			logged.push_back(outcomeOf(std::exchange(watchAction, {}), QStringLiteral("ok"),
+			logged.push_back(outcomeOf(std::exchange(watchAction, {}), OperationOutcome::Done,
 			                           said("the device holds it already · nothing was sent")));
 		}
 		// The row may still show what was there before.
@@ -2270,6 +2279,12 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
 		    // read never touches it.
 		    return !p || p->busy() || p->updating;
 	    });
+	// The device going unbinds the rows under new keys (WL-4c); the row a write is in flight for
+	// must still be found when its outcome arrives, or it stays writing for ever.
+	d->watch.setRowKeyObserver([weak](WatchKey from, WatchKey to) {
+		if (const auto p = weak.lock(); p && p->writeKey == from)
+			p->writeKey = to;
+	});
 	d->watch.setCompletionObserver([weak](const WatchFrame& frame) {
 		if (const auto p = weak.lock(); p && p->q) {
 			p->feedTraces(frame);
@@ -2467,7 +2482,7 @@ bool DynamicConfiguratorProvider::setPresentation(const QByteArray& json)
 	if (!canSetPresentation())
 		return false;
 	auto overlay = p->presentation;
-	if (!overlay.replace(json, p->presentationError)) {
+	if (!overlay.replace(json, p->presentationProblem)) {
 		p->notify();
 		return false;
 	}
@@ -2488,15 +2503,15 @@ void DynamicConfiguratorProvider::setPresentationOverlay(const PresentationOverl
 		return;
 	p->updating = true;
 	p->presentation = overlay;
-	p->presentationError.clear();
+	p->presentationProblem.clear();
 	p->present();
 	p->updating = false;
 	p->notify();
 }
 
-QString DynamicConfiguratorProvider::presentationError() const
+QString DynamicConfiguratorProvider::presentationProblem() const
 {
-	return d->presentationError;
+	return d->presentationProblem;
 }
 
 QAbstractItemModel* DynamicConfiguratorProvider::endpoints() const
@@ -5684,10 +5699,10 @@ bool DynamicConfiguratorProvider::dropWatchHeld(int row)
 	if (!model || row < 0 || row >= model->rowCount())
 		return false;
 	// Esc on the row lets go of a doubtful write's mark too.
-	const auto state = model->data(model->index(row, 0), WatchlistModel::WriteStateRole).toString();
-	const bool marked = state == QStringLiteral("differs") || state == QStringLiteral("unconfirmed");
+	const auto state = OperationOutcome(model->data(model->index(row, 0), WatchlistModel::WriteOutcomeRole).toInt());
+	const bool marked = state == OperationOutcome::Differs || state == OperationOutcome::Unknown;
 	if (marked)
-		model->setWriteState(row, QString{});
+		model->setWriteOutcome(row, OperationOutcome::None);
 	return model->dropHeld(row) || marked;
 }
 
@@ -5782,7 +5797,7 @@ bool DynamicConfiguratorProvider::writeWatch(int row, const QString& text)
 	p->watchWriteAt = 0;
 	p->watchWriteHolds = false;
 	if (watchedRow)
-		watchedRow->setWriteState(row, QStringLiteral("pending"), watchedRow->shownFor(row, typed));
+		watchedRow->setWriteOutcome(row, OperationOutcome::None, true, watchedRow->shownFor(row, typed));
 	p->watchWrite = p->writingText();
 	p->watchWriteKind = QStringLiteral("writing");
 	// The Log's line (LG-1): the row's path and the value as typed, in the
@@ -5797,7 +5812,7 @@ bool DynamicConfiguratorProvider::writeWatch(int row, const QString& text)
 	const QPointer<DynamicConfiguratorProvider> alive(this);
 	p->notify();
 	if (alive && p->watchAction.active())
-		Q_EMIT operationOutcome(Impl::outcomeOf(p->watchAction, QStringLiteral("pending"), said("writing…")));
+		Q_EMIT operationOutcome(Impl::outcomeOf(p->watchAction, OperationOutcome::None, said("writing…")));
 	return true;
 }
 
@@ -6176,7 +6191,7 @@ bool DynamicConfiguratorProvider::apply()
 	const QPointer<DynamicConfiguratorProvider> alive(this);
 	p->notify();
 	if (alive && p->action.active())
-		Q_EMIT operationOutcome(Impl::outcomeOf(p->action, QStringLiteral("pending"), said("writing…")));
+		Q_EMIT operationOutcome(Impl::outcomeOf(p->action, OperationOutcome::None, said("writing…")));
 	return true;
 }
 
@@ -6222,7 +6237,7 @@ bool DynamicConfiguratorProvider::executeCommand()
 	const QPointer<DynamicConfiguratorProvider> alive(this);
 	p->notify();
 	if (alive && p->action.active())
-		Q_EMIT operationOutcome(Impl::outcomeOf(p->action, QStringLiteral("pending"), said("executing…")));
+		Q_EMIT operationOutcome(Impl::outcomeOf(p->action, OperationOutcome::None, said("executing…")));
 	return true;
 }
 
@@ -6275,7 +6290,7 @@ bool DynamicConfiguratorProvider::callService()
 	const QPointer<DynamicConfiguratorProvider> alive(this);
 	p->notify();
 	if (alive && p->action.active())
-		Q_EMIT operationOutcome(Impl::outcomeOf(p->action, QStringLiteral("pending"), said("calling…")));
+		Q_EMIT operationOutcome(Impl::outcomeOf(p->action, OperationOutcome::None, said("calling…")));
 	return true;
 }
 

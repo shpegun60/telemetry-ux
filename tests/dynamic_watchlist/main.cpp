@@ -1,7 +1,6 @@
 // Controlled completions and ticks: no event-loop timing assumptions. MIT.
 #include <Telemetry/UX/DynamicWatchlist.hpp>
 #include <Telemetry/UX/ReadPortions.hpp>
-#include <Telemetry/UX/TrendHistory.hpp>
 #include <Telemetry/UX/WatchKey.hpp>
 #include <Telemetry/UX/WatchFormat.hpp>
 #include <telemetry/Telemetry.hpp>
@@ -961,39 +960,31 @@ void startDuringReadOnce()
 	watch.stop();
 }
 
-void trendCompletions()
+void valueCompletions()
 {
 	QObject owner;
 	Peer peer;
 	ux::DynamicWatchlist watch(&owner);
 	watch.setSource(peer.source());
 	CHECK(watch.add(4, QStringLiteral("Field4")));
-	ux::TrendHistory trend;
-	trend.setSource(watch.model());
-	trend.setRow(0);
 	for (int attempt = 0; attempt < 2; ++attempt) {
 		CHECK(watch.begin(false));
 		peer.finish();
 		watch.poll(); events();
 	}
-	CHECK(trend.points().size() == 2);
-	CHECK(!trend.points().last().toMap().value("breakBefore").toBool());
-	CHECK(trend.points().last().toMap().value("value").toDouble() == 4.0);
 	const auto* model = watch.model();
 	const auto first = model->index(0, 0);
 	CHECK(model->data(first, ux::WatchlistModel::SampleValueRole).toDouble() == 4.0);
 	CHECK(model->data(first, ux::WatchlistModel::SampleExactRole).toBool());
-	CHECK(model->data(first, ux::WatchlistModel::StatusCodeRole).toInt() ==
-	      int(ux::WatchStatus::Ok));
 	watch.setIndividual(true);
 	CHECK(watch.begin(false));
 	peer.finish(); watch.poll(); events();
-	CHECK(trend.points().size() == 3 && peer.calls.size() == 3);
+	CHECK(peer.calls.size() == 3);
 	static_cast<ux::WatchlistModel*>(watch.model())->invalidateValues();
-	CHECK(watch.model()->data(watch.model()->index(0, 0), ux::WatchlistModel::SampleTextRole).toString().isEmpty());
+	CHECK(!watch.model()->data(watch.model()->index(0, 0), ux::WatchlistModel::SampleValueRole).isValid());
 	CHECK(watch.begin(false));
 	peer.finish(); watch.poll(); events();
-	CHECK(trend.points().size() == 4 && trend.points().last().toMap().value("breakBefore").toBool());
+	CHECK(watch.model()->data(watch.model()->index(0, 0), ux::WatchlistModel::SampleValueRole).toDouble() == 4.0);
 }
 
 void chunks()
@@ -2840,7 +2831,7 @@ int main(int argc, char** argv)
 	continuousLowPriority();
 	busySessionTicks();
 	startDuringReadOnce();
-	trendCompletions();
+	valueCompletions();
 	chunks();
 	budgetsAndFallback();
 	drainAndStale();

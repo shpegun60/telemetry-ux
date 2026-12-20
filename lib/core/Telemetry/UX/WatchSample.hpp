@@ -47,27 +47,5 @@ struct WatchSample {
 // when the owner let it grow (WL-7): a cycle of 1024 values took 41 ms on
 // Windows once an exchange stopped waiting for the session's timer.
 inline constexpr int watchlistRowLimit = 8192;
-
-// Stable codes beside a row's display status. Providers word their statuses
-// differently ("NotRead", "Not read", refusal texts); the codes do not differ.
-// Missing: a path the device attached lacks, or names nothing to watch on it
-// (WL-4c); never read, so never recorded.
-enum class WatchStatus : int { NotRead = 0, Pending = 1, Ok = 2, Stale = 3, Failed = 4, Missing = 5 };
-
-inline WatchStatus watchStatusCode(const QString& status) noexcept
-{
-	if (status == QLatin1String("Ok"))
-		return WatchStatus::Ok;
-	if (status == QLatin1String("Pending"))
-		return WatchStatus::Pending;
-	if (status == QLatin1String("NotRead") || status == QLatin1String("Not read") ||
-	    status.isEmpty())
-		return WatchStatus::NotRead;
-	if (status == QLatin1String("Stale"))
-		return WatchStatus::Stale;
-	if (status == QLatin1String("Missing") || status == QLatin1String("Unwatchable"))
-		return WatchStatus::Missing;
-	return WatchStatus::Failed;
-}
 } // namespace telemetry::ux
 #endif

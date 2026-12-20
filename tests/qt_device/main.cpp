@@ -124,7 +124,7 @@ void window(const QString& path)
 	slider->forceActiveFocus(Qt::TabFocusReason);
 	QTest::keyClick(shown, Qt::Key_Right);
 	QTest::keyClick(shown, Qt::Key_Right);
-	CHECK(await([&] { return target.text() == QStringLiteral("22.5") && !target.writing(); }) && target.writeProblem().isEmpty());
+	CHECK(await([&] { return target.text() == QStringLiteral("22.5") && !target.writing(); }) && target.writeOutcomeText().isEmpty());
 	CHECK(slider->property("value").toDouble() == 22.5);
 
 	// Its button restarts the device: the uptime begins again.

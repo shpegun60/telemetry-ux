@@ -291,13 +291,13 @@ JsonContent::JsonContent(const QByteArray& bytes, QObject* parent)
 	QJsonParseError parsed{};
 	(void)QJsonDocument::fromJson(begin ? text_.mid(begin) : text_, &parsed);
 	if (parsed.error != QJsonParseError::NoError) {
-		error_ = tr("%1 at %2").arg(parsed.errorString(), placeOf(text_, begin + parsed.offset));
+		problem_ = tr("%1 at %2").arg(parsed.errorString(), placeOf(text_, begin + parsed.offset));
 		return;
 	}
 	const auto start = skipSpace(text_, begin);
 	const auto kind = kindAt(text_, start);
 	if (kind != QStringLiteral("object") && kind != QStringLiteral("array")) {
-		error_ = tr("not a JSON object or array");
+		problem_ = tr("not a JSON object or array");
 		return;
 	}
 	auto root = make(QString{}, QString{}, start, skipValue(text_, start));
@@ -588,7 +588,7 @@ void installJsonCodec(OpenFiles& files)
 			    // Only a file named JSON is wrong for not being JSON; a guess from
 			    // its first bytes ("[INFO] start") leaves it to Text unremarked.
 			    if (JsonContent::names(context.devicePath) || JsonContent::names(context.localFile))
-				    error = content->error();
+				    error = content->problem();
 			    return nullptr;
 		    }
 		    return content;

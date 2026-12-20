@@ -55,7 +55,7 @@ ApplicationWindow {
             Action { text: "Selected endpoint"; onTriggered: window.showDock(endpointDock) }
             Action { text: "Compare endpoint"; onTriggered: window.showDock(compareDock) }
             Action { text: "Watchlist"; onTriggered: window.showDock(watchDock) }
-            MenuItem { text: "Trend"; onTriggered: window.showDock(trendDock) }
+            MenuItem { text: "Plot"; onTriggered: window.showDock(plotDock) }
             Action { text: "Batch"; onTriggered: window.showDock(batchDock) }
             Action { text: "Example panel"; onTriggered: window.showDock(exampleDock) }
             MenuSeparator {}
@@ -170,14 +170,14 @@ ApplicationWindow {
             }
         }
         KDDW.DockWidget {
-            id: trendDock
-            uniqueName: "telemetry.trend"
-            title: "Trend"
+            id: plotDock
+            uniqueName: "telemetry.plot"
+            title: "Plot"
             Rectangle {
                 property var kddockwidgets_min_size: Qt.size(400, 240)
                 anchors.fill: parent
                 color: "#11151c"
-                Loader { anchors.fill: parent; source: "qrc:/TrendContent.qml" }
+                Loader { anchors.fill: parent; source: "qrc:/PlotContent.qml" }
             }
         }
         KDDW.DockWidget {
@@ -213,11 +213,11 @@ ApplicationWindow {
             watchDock.addDockWidgetAsTab(batchDock)
             watchDock.addDockWidgetAsTab(exampleDock)
             watchDock.addDockWidgetAsTab(compareDock)
-            watchDock.addDockWidgetAsTab(trendDock)
+            watchDock.addDockWidgetAsTab(plotDock)
             watchDock.setAsCurrentTab()
             connectionDock.close()
             compareDock.close()
-            trendDock.close()
+            plotDock.close()
             Qt.callLater(function() {
                 // Establish the default independently of an early click.
                 connectionDock.close()
@@ -262,10 +262,10 @@ ApplicationWindow {
         requestConnection()
         showDock(compareDock)
         treeDock.isFloating = true
-        showDock(trendDock)
-        trendDock.isFloating = true
+        showDock(plotDock)
+        plotDock.isFloating = true
         return connectionDock.isOpen && compareDock.isOpen && treeDock.isOpen && treeDock.isFloating &&
-               trendDock.isOpen && trendDock.isFloating
+               plotDock.isOpen && plotDock.isFloating
     }
     function layoutState() {
         return {
@@ -274,8 +274,8 @@ ApplicationWindow {
             compare: compareDock.isOpen,
             tree: treeDock.isOpen,
             treeFloating: treeDock.isFloating,
-            trend: trendDock.isOpen,
-            trendFloating: trendDock.isFloating,
+            plot: plotDock.isOpen,
+            plotFloating: plotDock.isFloating,
             endpoint: endpointDock.isOpen,
             watch: watchDock.isOpen
         }

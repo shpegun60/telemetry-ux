@@ -52,7 +52,7 @@ void TelemetryField::lost()
 	auto state = state_;
 	if (state.writing) {
 		state.writeOutcome = Outcome::Unknown;
-		state.writeProblem = tr("The connection ended before the device confirmed it.");
+		state.writeOutcomeText = tr("The connection ended before the device confirmed it.");
 	}
 	state.status = Status::NoDevice;
 	state.available = state.writable = state.writing = false;
@@ -125,7 +125,7 @@ void TelemetryField::take(const ValueState& state)
 	tell(&TelemetryField::statusChanged, was.status != now.status);
 	tell(&TelemetryField::writableChanged, was.writable != now.writable);
 	tell(&TelemetryField::writingChanged, was.writing != now.writing);
-	tell(&TelemetryField::writeProblemChanged, was.writeProblem != now.writeProblem);
+	tell(&TelemetryField::writeOutcomeTextChanged, was.writeOutcomeText != now.writeOutcomeText);
 	tell(&TelemetryField::writeOutcomeChanged, was.writeOutcome != now.writeOutcome);
 }
 
@@ -189,9 +189,9 @@ bool TelemetryField::writing() const
 	return state_.writing;
 }
 
-QString TelemetryField::writeProblem() const
+QString TelemetryField::writeOutcomeText() const
 {
-	return state_.writeProblem;
+	return state_.writeOutcomeText;
 }
 
 Outcome TelemetryField::writeOutcome() const
@@ -210,7 +210,7 @@ bool TelemetryField::write(const QVariant& value)
 	if (!tell || path_ != path)
 		return false;
 	auto state = state_;
-	state.writeProblem = problem;
+	state.writeOutcomeText = problem;
 	state.writeOutcome = Outcome::Refused;
 	take(state);
 	// Nothing changed here, but the control that asked stands elsewhere.

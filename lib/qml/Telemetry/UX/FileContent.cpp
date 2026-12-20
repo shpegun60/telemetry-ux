@@ -687,7 +687,7 @@ void FileContent::beginReading(const QString& localFile, const QString& devicePa
 	deviceChanged_ = false;
 	progress_ = -1;
 	figures_.clear();
-	error_.clear();
+	problem_.clear();
 	text_.clear();
 	hex_.setBytes(nullptr);
 	bytes_.clear();
@@ -717,7 +717,7 @@ void FileContent::finishReading(bool read, const QString& reason)
 		return;
 	}
 	const auto name = QFileInfo(devicePath_.isEmpty() ? localFile_ : devicePath_).fileName();
-	error_ = tr("Could not read %1: %2").arg(name, reason);
+	problem_ = tr("Could not read %1: %2").arg(name, reason);
 	Q_EMIT changed();
 }
 
@@ -740,7 +740,7 @@ QString FileContent::format() const
 void FileContent::forgetDecoded()
 {
 	codecName_.clear();
-	codecError_.clear();
+	codecProblem_.clear();
 	codecView_.clear();
 	if (decoded_) {
 		// A view may still hold a model of it until it hears changed().
@@ -757,9 +757,9 @@ void FileContent::decode()
 		decoded_->setParent(this);
 		codecName_ = decoded.name;
 		codecView_ = decoded.view;
-		codecError_.clear();
+		codecProblem_.clear();
 	} else {
-		codecError_ = decoded.error;
+		codecProblem_ = decoded.error;
 	}
 }
 
@@ -838,7 +838,7 @@ bool FileContent::decodeAgainIfWaiting()
 		codecName_ = again.name;
 		codecView_ = again.view;
 	} else {
-		codecError_ = again.error;
+		codecProblem_ = again.error;
 	}
 	Q_EMIT changed();
 	return true;
@@ -847,7 +847,7 @@ bool FileContent::decodeAgainIfWaiting()
 bool FileContent::reload()
 {
 	loaded_ = textual_ = tabular_ = false;
-	error_.clear();
+	problem_.clear();
 	text_.clear();
 	bytes_.clear();
 	resetEdits();
@@ -862,9 +862,9 @@ bool FileContent::reload()
 	}
 	QFile file(localFile_);
 	if (!file.open(QIODevice::ReadOnly))
-		error_ = tr("Could not read %1: %2").arg(QFileInfo(localFile_).fileName(), file.errorString());
+		problem_ = tr("Could not read %1: %2").arg(QFileInfo(localFile_).fileName(), file.errorString());
 	else if (file.size() > maxBytes)
-		error_ = tr("%1 is larger than the viewer reads (%2).")
+		problem_ = tr("%1 is larger than the viewer reads (%2).")
 		             .arg(QFileInfo(localFile_).fileName(),
 		                  QLocale().formattedDataSize(maxBytes, 0, QLocale::DataSizeIecFormat));
 	else {

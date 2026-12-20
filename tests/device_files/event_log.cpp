@@ -300,12 +300,12 @@ void sessionPublicationLifetime()
 // outcome's kind and never from its words; one line per operation, its
 // pending shown only past the threshold; a grouped event is one line with
 // its list, and its resolution says what changed.
-QVariantMap operation(const QString& key, const QString& result, const QString& text,
+QVariantMap operation(const QString& key, Outcome result, const QString& text,
                       const QString& path = QStringLiteral("control/Reset"))
 {
 	return {{QStringLiteral("key"), key},       {QStringLiteral("source"), QStringLiteral("Command")},
 	        {QStringLiteral("kind"), QStringLiteral("command")}, {QStringLiteral("path"), path},
-	        {QStringLiteral("result"), result}, {QStringLiteral("text"), text}};
+	        {QStringLiteral("result"), int(result)}, {QStringLiteral("text"), text}};
 }
 
 QStringList paths(int count)
@@ -321,9 +321,9 @@ void operationLines()
 	LogModel log;
 	QAbstractItemModelTester tester(&log, QAbstractItemModelTester::FailureReportingMode::Fatal);
 	// An operation answered under the threshold: one line, its outcome only.
-	log.record(operation(QStringLiteral("op:1"), QStringLiteral("pending"), QStringLiteral("executing…")));
+	log.record(operation(QStringLiteral("op:1"), Outcome::None, QStringLiteral("executing…")));
 	CHECK(log.count() == 0);
-	log.record(operation(QStringLiteral("op:1"), QStringLiteral("ok"), QStringLiteral("executed")));
+	log.record(operation(QStringLiteral("op:1"), Outcome::Done, QStringLiteral("executed")));
 	CHECK(log.count() == 1 && log.index(0).data(LogModel::TextRole) == QStringLiteral("executed") &&
 	      log.index(0).data(LogModel::PathRole) == QStringLiteral("control/Reset") &&
 	      log.index(0).data(LogModel::KindRole) == QStringLiteral("command") &&
@@ -336,28 +336,28 @@ void operationLines()
 	CHECK(log.count() == 1);
 	// One that outlasts it: a pending line, which its outcome then replaces in
 	// place, keeping its time; an error counted once it is one.
-	log.record(operation(QStringLiteral("op:2"), QStringLiteral("pending"), QStringLiteral("executing…")));
+	log.record(operation(QStringLiteral("op:2"), Outcome::None, QStringLiteral("executing…")));
 	CHECK(log.count() == 1);
 	CHECK(await([&] { return log.count() == 2; }));
 	CHECK(log.index(0).data(LogModel::TextRole) == QStringLiteral("executing…") && log.errorCount() == 0);
 	const auto shownAt = log.index(0).data(LogModel::TimeRole);
-	log.record(operation(QStringLiteral("op:2"), QStringLiteral("failed"), QStringLiteral("failed · no reply in time")));
+	log.record(operation(QStringLiteral("op:2"), Outcome::Refused, QStringLiteral("failed · no reply in time")));
 	CHECK(log.count() == 2 && log.index(0).data(LogModel::TextRole) == QStringLiteral("failed · no reply in time") &&
 	      log.index(0).data(LogModel::TimeRole) == shownAt && log.errorCount() == 1 &&
 	      log.index(0).data(LogModel::SeverityRole).toInt() == Severity::Error);
 	// A later word on the same operation (what a refused Field holds) too.
-	log.record(operation(QStringLiteral("op:2"), QStringLiteral("refused"), QStringLiteral("refused · it holds 3")));
+	log.record(operation(QStringLiteral("op:2"), Outcome::Refused, QStringLiteral("refused · it holds 3")));
 	CHECK(log.count() == 2 && log.errorCount() == 1);
 	// Severity from the outcome's kind, never from its words.
 	log.clear();
-	log.record(operation(QStringLiteral("op:3"), QStringLiteral("ok"), QStringLiteral("failed refused error timeout")));
-	log.record(operation(QStringLiteral("op:4"), QStringLiteral("doubt"), QStringLiteral("written")));
-	log.record(operation(QStringLiteral("op:5"), QStringLiteral("refused"), QStringLiteral("executed")));
+	log.record(operation(QStringLiteral("op:3"), Outcome::Done, QStringLiteral("failed refused error timeout")));
+	log.record(operation(QStringLiteral("op:4"), Outcome::Unknown, QStringLiteral("written")));
+	log.record(operation(QStringLiteral("op:5"), Outcome::Refused, QStringLiteral("executed")));
 	CHECK(log.index(2).data(LogModel::SeverityRole).toInt() == Severity::Info &&
 	      log.index(1).data(LogModel::SeverityRole).toInt() == Severity::Warning &&
 	      log.index(0).data(LogModel::SeverityRole).toInt() == Severity::Error && log.errorCount() == 1);
 	// A Service's target: its request and its answer after the path.
-	auto called = operation(QStringLiteral("op:6"), QStringLiteral("ok"), QStringLiteral("called · 19 ms"),
+	auto called = operation(QStringLiteral("op:6"), Outcome::Done, QStringLiteral("called · 19 ms"),
 	                        QStringLiteral("control/Scale"));
 	called[QStringLiteral("values")] = QStringLiteral("(2, 3) → 6");
 	log.record(called);

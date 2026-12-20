@@ -234,7 +234,7 @@ int main(int argc, char** argv)
 		// interval and Read now go to the facet.
 		auto* values = named(panel, "endpointPreviewValues");
 		CHECK(values && values->isVisible() && evaluate(panel, QStringLiteral("previewsSupported")).toBool());
-		CHECK(panel->setProperty("previewIntervalMs", 5000) && panel->setProperty("previewValues", true));
+		CHECK(panel->setProperty("previewInterval", 5000) && panel->setProperty("previewValues", true));
 		settle(700);
 		CHECK(previews.interval() == 5000 && previews.demands() > 0 && !previews.demand().isEmpty());
 		CHECK(previews.viewer() == panel);
@@ -297,6 +297,23 @@ int main(int argc, char** argv)
 		CHECK(!evaluate(bareTree, QStringLiteral("showProperties(0)")).toBool());
 		CHECK(!evaluate(bareTree, QStringLiteral("modbusMapKnown")).toBool());
 		CHECK(evaluate(bareTree, QStringLiteral("dropPlanFor(searchSource.index(0, 0), 'watchlist')")).isNull());
+		// 9. A panel with no facets, or a provider that offers none: empty, and
+		// every action that would read a facet says no instead of dereferencing it.
+		for (const char* name : {"noFacets", "plainProvider"}) {
+			QQuickItem* lone = nullptr;
+			for (auto* candidate : window->findChildren<QQuickWindow*>())
+				if (auto* found = named(candidate->contentItem(), name))
+					lone = found;
+			CHECK(lone && named(lone, "endpointTree")->property("rows").toInt() == 0);
+			for (const char* expression :
+			     {"watchPicked(searchSource ? searchSource.index(0, 0) : null)", "plotPicked(null)", "batchPicked(null)",
+			      "requestSelection(null)", "showProperties(0)", "revealGroupPath('a/b')", "revealKey('a/b', true)",
+			      "isGroup(null)", "copyPath(null)", "copyId(null)", "copyRequest(null)", "copyCode(null, 'device')"})
+				CHECK(!evaluate(lone, QString::fromLatin1(expression)).toBool());
+			CHECK(evaluate(lone, QStringLiteral("dropPlanFor(null, 'watchlist')")).isNull());
+			CHECK(evaluate(lone, QStringLiteral("kindTotal(1)")).toInt() == -1);
+			CHECK(!evaluate(lone, QStringLiteral("previewsSupported")).toBool());
+		}
 		CHECK(warnings == 0);
 		std::printf("Independent tree checks=%d warnings=%d\n", checks, warnings);
 		return warnings == 0 ? 0 : 1;

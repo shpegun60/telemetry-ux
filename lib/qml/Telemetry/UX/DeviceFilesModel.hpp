@@ -27,7 +27,7 @@ class DeviceFilesModel final : public QAbstractItemModel {
 	Q_OBJECT
 	Q_PROPERTY(bool available READ available NOTIFY stateChanged)
 	Q_PROPERTY(bool loading READ loading NOTIFY stateChanged)
-	Q_PROPERTY(QString error READ error NOTIFY stateChanged)
+	Q_PROPERTY(QString problem READ problem NOTIFY stateChanged)
 	// The device listed more than maxFiles files; the first maxFiles are shown.
 	Q_PROPERTY(bool truncated READ truncated NOTIFY stateChanged)
 	Q_PROPERTY(int maxFiles READ maxFileCount CONSTANT)
@@ -94,7 +94,7 @@ public:
 
 	bool available() const;
 	bool loading() const noexcept;
-	QString error() const;
+	QString problem() const;
 	bool truncated() const noexcept;
 	static constexpr int maxFileCount() noexcept { return maxFiles; }
 	int fileCount() const noexcept;
@@ -230,7 +230,7 @@ private:
 	quintptr nextToken_ = 1;
 	std::vector<Node*> files_; // in the device's order; index = FileIndex
 	QStringList paths_;
-	QString error_;
+	QString problem_;
 	quint64 generation_ = 0;
 	std::size_t nextStat_ = 0;
 	bool loading_ = false, wasAvailable_ = false, truncated_ = false, changing_ = false;

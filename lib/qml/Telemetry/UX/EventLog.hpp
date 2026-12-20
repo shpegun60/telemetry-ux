@@ -18,8 +18,8 @@
  * A line says what happened, to what (LG-1, the designer's §7): record()
  * takes an event with its target - the kind glyph's name, the path, what
  * follows the path ("= 2", "(2, 3) → 6") - and its outcome in words, its
- * severity from the outcome's kind ("ok", "doubt", "refused", "failed"),
- * never from the words. One line per operation: a "pending" event shows only
+ * severity from the outcome (a Telemetry.Outcome: Done, Unknown, Refused...),
+ * never from the words. One line per operation: a pending event (None) shows only
  * once the operation has run progressThresholdMs, and its outcome then takes
  * that line's place; a later word on the same operation (what a refused
  * Field holds) does too. A grouped event holds its list (items), which the
@@ -34,7 +34,9 @@
 #include <QtCore/QPointer>
 #include <QtCore/QSortFilterProxyModel>
 #include <QtCore/QStringList>
+#include <QtCore/QVariant>
 #include <QtCore/QVariantMap>
+#include <Telemetry/UX/Status.hpp>
 #include <deque>
 #include <map>
 #include <vector>
@@ -89,10 +91,11 @@ public:
 	// An event, now; it becomes row 0.
 	Q_INVOKABLE void append(int severity, const QString& source, const QString& text);
 	// An event with its target (LG-1): {severity or result, source, kind,
-	// path, values, text, items, key}. result, when given, decides the
-	// severity: "ok" and "pending" are Info, "doubt" (not read back, not
-	// confirmed) a Warning, "refused" and "failed" an Error. key names one
-	// operation: a "pending" event under a key waits progressThresholdMs
+	// path, values, text, items, key}. result, a Telemetry.Outcome when
+	// given, decides the severity: None (pending) and Done are Info, Accepted,
+	// Unknown (not confirmed) and Differs a Warning, Refused an Error; a value
+	// that is not an Outcome is no result. key names one
+	// operation: a pending event under a key waits progressThresholdMs
 	// before it shows, and an outcome under it before then is the only line;
 	// under a key already shown, the event takes that line's place, its time
 	// kept. items: a grouped event's list.
@@ -119,8 +122,8 @@ public:
 
 	// "Error", "Warning", "Info" - the words the Log and its text use.
 	static QString severityWord(int severity);
-	// The severity of an outcome's kind (see record); -1 for a kind unknown.
-	static int severityOf(const QString& result);
+	// The severity of an outcome (see record); -1 for a value that is no Outcome.
+	static int severityOf(const QVariant& result);
 	// A list as a row opens it: its first detailLines items, one a line,
 	// then "and 12 more".
 	static QString detailText(const QStringList& items);
