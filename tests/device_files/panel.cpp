@@ -2156,6 +2156,27 @@ int main(int argc, char** argv)
 				return field->property("text").toString().isEmpty() && matches->property("text").toString().isEmpty() &&
 				       rows() == 3;
 			}));
+
+			// Find with matches under every group opens every group, not the
+			// first only: three groups folded, each holding "x".
+			const auto groupsPath = folder.filePath(QStringLiteral("dv1/groups.json"));
+			CHECK(save(groupsPath, R"({"g1": {"x": 1, "y": 2}, "g2": {"x": 3, "y": 4}, "g3": {"x": 5, "y": 6}})"));
+			open.open(groupsPath, QStringLiteral("/cfg/groups.json"));
+			auto* groups = open.contentFor(groupsPath);
+			CHECK(groups && groups->decoded());
+			viewer->setProperty("content", QVariant::fromValue<QObject*>(groups));
+			CHECK(await([&] {
+				tree = qobject_cast<QQuickItem*>(child(root, "jsonTree"));
+				return tree && rows() == 3;
+			}));
+			field = qobject_cast<QQuickItem*>(child(root, "jsonFind"));
+			matches = child(root, "jsonMatches");
+			CHECK(field && matches);
+			field->forceActiveFocus();
+			field->setProperty("text", QStringLiteral("x"));
+			CHECK(await([&] { return matches->property("text").toString() == QStringLiteral("3 matches") && rows() == 6; }));
+			press(Qt::Key_Escape);
+			CHECK(await([&] { return rows() == 3; }));
 		}
 
 		viewer->setProperty("content", QVariant::fromValue<QObject*>(&viewerContent));
