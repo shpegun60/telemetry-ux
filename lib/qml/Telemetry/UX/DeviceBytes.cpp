@@ -70,7 +70,9 @@ QString placeOf(const QString& deviceFolder, const QString& localFile, QString& 
 		return tr("No device folder to keep the device's bytes in.");
 	const QDir device(absolute(deviceFolder));
 	const auto relative = device.relativeFilePath(absolute(localFile));
-	if (relative.isEmpty() || relative.startsWith(QStringLiteral("..")) || QDir::isAbsolutePath(relative))
+	// "..foo" is a name; only ".." itself, or a path through it, leaves the folder.
+	if (relative.isEmpty() || relative == QStringLiteral("..") || relative.startsWith(QStringLiteral("../")) ||
+	    QDir::isAbsolutePath(relative))
 		return tr("The copy is not inside the device's folder.");
 	bytesFile = device.filePath(DeviceBytes::folderName() + QLatin1Char('/') + relative);
 	return {};

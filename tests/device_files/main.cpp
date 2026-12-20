@@ -464,6 +464,8 @@ struct Store {
 	std::size_t taken = 0;
 	unsigned applied = 0, saves = 0;
 	bool guarded = false, ownFirstByte = false;
+	// Called as a WRITE reaches the file, before its reply: the request is in flight.
+	std::function<void()> onWrite;
 
 	[[nodiscard]] resource::FileSize size() const noexcept
 	{
@@ -477,6 +479,8 @@ struct Store {
 
 	[[nodiscard]] resource::WriteResult write(resource::Cursor cursor, resource::Input in, bool final) noexcept
 	{
+		if (onWrite)
+			onWrite();
 		if (cursor == 0)
 			taken = 0;
 		if (cursor != taken || in.size() > N - taken)
@@ -3720,6 +3724,7 @@ void fileViewRetirement(const QString& folder)
 	const auto local = folder + QStringLiteral("/retirement.bin");
 	const auto row = open.open(local, QStringLiteral("/retirement.bin"));
 	auto* file = open.contentFor(local);
+	file->setCopyFromDisk(false); // As read from the device: a copy from disk has no Live.
 	QPointer<QObject> reader(file->live());
 	bool stoppedBeforeRemove = false;
 	unsigned removals = 0, deaths = 0;
@@ -3747,6 +3752,7 @@ void fileViewRetirement(const QString& folder)
 	CHECK(noLazyReader && created == beforeUnused && open.count() == 0);
 
 	const auto reentrant = open.open(local, QStringLiteral("/retirement.bin"));
+	open.contentFor(local)->setCopyFromDisk(false);
 	auto* nestedReader = static_cast<RetirementReader*>(open.contentFor(local)->live());
 	nestedReader->onStop = [&] { open.close(reentrant); };
 	const auto beforeReentrant = removals;
@@ -3767,6 +3773,7 @@ void fileViewRetirement(const QString& folder)
 	const auto earlier = folder + QStringLiteral("/earlier.bin");
 	shifted.open(earlier, QStringLiteral("/earlier.bin"));
 	shifted.open(local, QStringLiteral("/retirement.bin"));
+	shifted.contentFor(local)->setCopyFromDisk(false);
 	auto* shiftingReader = static_cast<RetirementReader*>(shifted.contentFor(local)->live());
 	shiftingReader->onStop = [&] { shifted.close(shifted.rowOf(earlier)); };
 	CHECK(shifted.reading(local, QStringLiteral("/retirement.bin")) == 0 && shifted.count() == 1 &&
@@ -3780,6 +3787,7 @@ void fileViewRetirement(const QString& folder)
 		return new telemetry::ux::DeviceFileLive(nullptr, nullptr, path, parent);
 	});
 	deletedDuringRead->open(local, QStringLiteral("/retirement.bin"));
+	deletedDuringRead->contentFor(local)->setCopyFromDisk(false);
 	auto* deletingReader = qobject_cast<telemetry::ux::DeviceFileLive*>(deletedDuringRead->contentFor(local)->live());
 	deletingReader->setRunning(true); // Waiting for a device, no submitted read.
 	QObject::connect(deletingReader, &telemetry::ux::DeviceFileLive::stateChanged, &callbacks,
@@ -3939,6 +3947,7 @@ void liveValues(const QString& folder)
 	telemetry::ux::connectTelemetryDevice(open, &session, &files, [] { return QStringList{}; });
 	open.open(local, QStringLiteral("/telemetry/values.bin"));
 	auto* content = open.contentFor(local);
+	content->setCopyFromDisk(false); // As read from the device; a copy from disk has no Live.
 	auto* shown = qobject_cast<ValuesContent*>(content->decoded());
 	CHECK(shown && shown->valid());
 	auto* reader = qobject_cast<DeviceFileLive*>(content->live());
@@ -4465,6 +4474,288 @@ void fileUndoKinds(const QString& folder)
 	CHECK(plain.overwrite(0, QByteArray("Q")) && plain.history()->undoText() == QStringLiteral("Overwrite 1 byte in kinds.bin"));
 }
 
+// The defects a line-by-line review of the files code found (A5b): each block
+// is one finding. The expectations are soft so that one run lists every
+// finding that is still present; the group fails at its end.
+unsigned softFailures = 0;
+
+void expect(const char* what, bool ok, int line)
+{
+	++checks;
+	if (!ok) {
+		++softFailures;
+		std::fprintf(stderr, "FAIL (line %d): %s\n", line, what);
+	}
+}
+
+#define EXPECT(what, ...) expect(what, bool(__VA_ARGS__), __LINE__)
+
+QStringList leftovers(const QString& folder, const QString& name)
+{
+	return QDir(folder).entryList({name + QStringLiteral("*")}, QDir::Files);
+}
+
+void reviewFindingsOpening(const QString& folder)
+{
+	using State = DeviceFileTransfers::State;
+	Peer peer{withDescriptor.view()};
+	qt::ConnectionSession session;
+	CHECK(session.connectTcpReference(QStringLiteral("127.0.0.1"), peer.listener.serverPort()));
+	CHECK(await([&] { return session.ready() && session.filesSupported(); }));
+	const auto large = static_cast<int>(session.discoveredPaths().indexOf(QStringLiteral("/logs/large.bin")));
+	CHECK(large >= 0);
+	DeviceFileTransfers transfers(&session);
+	const auto cancelMidway = [&](int row) {
+		const bool midway = await([&] {
+			return transfers.data(transfers.index(row), DeviceFileTransfers::ReceivedRole).toULongLong() > 20000;
+		}, 3000);
+		EXPECT("the transfer is on its way to be cancelled", midway);
+		transfers.cancel(row);
+		CHECK(await([&] { return !transfers.data(transfers.index(row), DeviceFileTransfers::ActiveRole).toBool(); }));
+	};
+
+	// 2: a download cancelled midway leaves no temporary file, and Retry
+	// reads it again to the end.
+	const auto dir = folder + QStringLiteral("/review2");
+	const auto local = dir + QStringLiteral("/retry.bin");
+	auto row = transfers.download(QStringLiteral("/logs/large.bin"), large, largeBytes.size(), local);
+	CHECK(row == 0);
+	cancelMidway(row);
+	EXPECT("2: cancelled download is Cancelled", transfers.stateAt(row) == static_cast<int>(State::Cancelled));
+	EXPECT("2: no temporary file stays after Cancel", leftovers(dir, QStringLiteral("retry.bin")).isEmpty());
+	EXPECT("2: Retry of a cancelled download is accepted", transfers.retry(row));
+	CHECK(await([&] { return !transfers.data(transfers.index(row), DeviceFileTransfers::ActiveRole).toBool(); }));
+	EXPECT("2: Retry saves the whole file", transfers.stateAt(row) == static_cast<int>(State::Saved) &&
+	                                        sameBytes(local, largeBytes));
+	EXPECT("2: only the file stays", leftovers(dir, QStringLiteral("retry.bin")) == QStringList{QStringLiteral("retry.bin")});
+	transfers.clearFinished();
+
+	// 3: a failed read for the viewer, retried, shows its progress and then
+	// the file in its tab, and the row stays until then.
+	telemetry::ux::OpenFiles open;
+	const auto opened = folder + QStringLiteral("/review3/opened.bin");
+	row = transfers.openIn(&open, QStringLiteral("/logs/large.bin"), large, largeBytes.size(), opened);
+	CHECK(row == 0);
+	auto* content = open.contentFor(opened);
+	CHECK(content);
+	cancelMidway(row);
+	EXPECT("3: the tab says the file could not be read", !content->loading() && !content->problem().isEmpty());
+	EXPECT("3: Retry of an opening read is accepted", transfers.retry(row));
+	EXPECT("3: the tab reads again", content->loading() && content->problem().isEmpty());
+	CHECK(await([&] { return !content->loading(); }));
+	EXPECT("3: the tab shows the file", content->loaded() && content->size() == largeBytes.size() &&
+	                                     content->problem().isEmpty());
+	EXPECT("3: the row has left after the tab showed the file", transfers.rowCount() == 0);
+	// A retry that fails again tells the tab again.
+	row = transfers.openIn(&open, QStringLiteral("/logs/large.bin"), large, largeBytes.size(),
+	                       folder + QStringLiteral("/review3/twice.bin"));
+	auto* twice = open.contentFor(folder + QStringLiteral("/review3/twice.bin"));
+	CHECK(twice);
+	cancelMidway(row);
+	CHECK(transfers.retry(row));
+	cancelMidway(row);
+	EXPECT("3: a second failure reaches the tab", !twice->loading() && !twice->problem().isEmpty());
+	session.disconnect();
+}
+
+void reviewFindingsSession(const QString& folder)
+{
+	using State = DeviceFileTransfers::State;
+	using Outcome = DeviceFileTransfers::Outcome;
+	using telemetry::ux::DeviceBytes;
+	// 4: the session destroyed before the transfers model, in the middle of a download.
+	{
+		Peer peer{withDescriptor.view()};
+		auto* session = new qt::ConnectionSession;
+		CHECK(session->connectTcpReference(QStringLiteral("127.0.0.1"), peer.listener.serverPort()));
+		CHECK(await([&] { return session->ready() && session->filesSupported(); }));
+		const auto large = static_cast<int>(session->discoveredPaths().indexOf(QStringLiteral("/logs/large.bin")));
+		DeviceFileTransfers transfers(session);
+		const auto dir = folder + QStringLiteral("/review4");
+		const auto row = transfers.download(QStringLiteral("/logs/large.bin"), large, largeBytes.size(),
+		                                    dir + QStringLiteral("/gone.bin"));
+		CHECK(row == 0);
+		bool deleted = false;
+		QObject::connect(&transfers, &QAbstractItemModel::dataChanged, &transfers, [&] {
+			if (!deleted && transfers.data(transfers.index(row), DeviceFileTransfers::ReceivedRole).toULongLong() > 20000) {
+				deleted = true;
+				delete session;
+			}
+		});
+		CHECK(await([&] { return deleted; }));
+		// The session's destructor lets the loop run while it drains, so a
+		// transfer may finish there; what must hold is that nothing is left
+		// running, nothing is submitted through the gone session (a crash, or
+		// ASan in CI) and no temporary file stays.
+		EXPECT("4: the transfer ends when the session has gone",
+		       await([&] { return transfers.activeCount() == 0; }, 5000));
+		const auto state = transfers.stateAt(row);
+		EXPECT("4: it is Saved or Failed, never left running", state == static_cast<int>(State::Saved) ||
+		                                                       state == static_cast<int>(State::Failed));
+		EXPECT("4: no temporary file stays", leftovers(dir, QStringLiteral("gone.bin")).size() <=
+		                                        (state == static_cast<int>(State::Saved) ? 1 : 0));
+	}
+
+	// 5 and 6: an upload cut by the session at Verify; one cancelled while its WRITE is on its way.
+	Peer peer{writable.view()};
+	const auto device = folder + QStringLiteral("/review5/Writable [9]");
+	const auto prepare = [&](qt::ConnectionSession& session, DeviceFileTransfers& transfers) {
+		CHECK(session.connectTcpReference(QStringLiteral("127.0.0.1"), peer.listener.serverPort()));
+		CHECK(await([&] { return session.ready() && session.filesSupported(); }));
+		transfers.setKeepDeviceBytes(true);
+		const auto local = DeviceFileTransfers::localPathFor(device, QStringLiteral("/cfg/kept.bin"));
+		QDir().mkpath(QFileInfo(local).absolutePath());
+		keptStore.bytes.fill(std::byte{'a'});
+		{
+			QFile file(local);
+			CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(QByteArray(16, 'a')) == 16);
+		}
+		CHECK(DeviceBytes::keep(device, local, QStringLiteral("/cfg/kept.bin"), QDateTime::currentDateTime()).isEmpty());
+		{
+			QFile file(local);
+			CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(QByteArray(16, 'b')) == 16);
+		}
+		return local;
+	};
+	const auto stepOf = [](DeviceFileTransfers& transfers, int row) {
+		return static_cast<DeviceFileTransfers::Step>(
+		    transfers.data(transfers.index(row), DeviceFileTransfers::StepRole).toInt());
+	};
+	{
+		auto* session = new qt::ConnectionSession;
+		DeviceFileTransfers transfers(session);
+		const auto local = prepare(*session, transfers);
+		const auto index = static_cast<int>(session->discoveredPaths().indexOf(QStringLiteral("/cfg/kept.bin")));
+		bool deleted = false;
+		QObject::connect(&transfers, &QAbstractItemModel::dataChanged, &transfers, [&] {
+			if (!deleted && transfers.rowCount() > 0 && stepOf(transfers, 0) == DeviceFileTransfers::Step::Verify) {
+				deleted = true;
+				delete session;
+			}
+		});
+		const auto row = transfers.upload(QStringLiteral("/cfg/kept.bin"), index, local, device);
+		CHECK(row == 0);
+		CHECK(await([&] { return deleted; }));
+		CHECK(await([&] { return transfers.activeCount() == 0; }, 5000));
+		const auto text = transfers.data(transfers.index(row), DeviceFileTransfers::ResultRole).toString();
+		EXPECT("5: written whole, cut at Verify, it is Written", transfers.stateAt(row) == static_cast<int>(State::Written));
+		EXPECT("5: and not checked, not Partial", transfers.outcomeAt(row) == static_cast<int>(Outcome::NotChecked));
+		EXPECT("5: the words say so", text.startsWith(QStringLiteral("Written · not checked")));
+	}
+	{
+		qt::ConnectionSession session;
+		DeviceFileTransfers transfers(&session);
+		const auto local = prepare(session, transfers);
+		const auto index = static_cast<int>(session.discoveredPaths().indexOf(QStringLiteral("/cfg/kept.bin")));
+		bool cancelled = false;
+		// The cancel comes as the WRITE reaches the device: it is on its way and is never cancelled.
+		keptStore.onWrite = [&] {
+			if (!cancelled) {
+				cancelled = true;
+				transfers.cancel(0);
+			}
+		};
+		const auto row = transfers.upload(QStringLiteral("/cfg/kept.bin"), index, local, device);
+		CHECK(row == 0);
+		CHECK(await([&] { return transfers.activeCount() == 0; }, 5000));
+		const auto text = transfers.data(transfers.index(row), DeviceFileTransfers::ResultRole).toString();
+		keptStore.onWrite = nullptr;
+		std::fprintf(stderr, "review 6: '%s'\n", qPrintable(text));
+		EXPECT("6: the cancel came while the WRITE was on its way", cancelled);
+		EXPECT("6: written, not checked", transfers.stateAt(row) == static_cast<int>(State::Written) &&
+		                                   transfers.outcomeAt(row) == static_cast<int>(Outcome::NotChecked));
+		EXPECT("6: the sentence has its reason", !text.trimmed().endsWith(QLatin1Char(':')) &&
+		                                         text.contains(QStringLiteral("may be lost")));
+		session.disconnect();
+	}
+}
+
+void reviewFindingsNames(const QString& folder)
+{
+	using telemetry::ux::DeviceBytes;
+	const auto device = folder + QStringLiteral("/review8/Dev [1]");
+	// 8: a name that begins with two dots is a name, kept and written back like any.
+	const auto dots = DeviceFileTransfers::localPathFor(device, QStringLiteral("/..cfg"));
+	EXPECT("8: /..cfg lands inside the folder", dots == device + QStringLiteral("/..cfg"));
+	QDir().mkpath(device);
+	{
+		QFile file(dots);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write("x") == 1);
+	}
+	EXPECT("8: its bytes are kept", DeviceBytes::keep(device, dots, QStringLiteral("/..cfg"), QDateTime::currentDateTime())
+	                                    .isEmpty());
+	const auto inFolder = DeviceFileTransfers::localPathFor(device, QStringLiteral("/..old/x"));
+	QDir().mkpath(QFileInfo(inFolder).absolutePath());
+	{
+		QFile file(inFolder);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write("y") == 1);
+	}
+	EXPECT("8: so is a file in a folder named so", DeviceBytes::keep(device, inFolder, QStringLiteral("/..old/x"),
+	                                                                 QDateTime::currentDateTime())
+	                                                   .isEmpty());
+	// A copy that is outside is still refused.
+	EXPECT("8: a copy outside is refused",
+	       !DeviceBytes::keep(device, folder + QStringLiteral("/review8/outside"), QStringLiteral("/o"),
+	                          QDateTime::currentDateTime())
+	            .isEmpty());
+	// 9: the device's names never choose the program's own folder.
+	for (const auto* path : {"/.device-bytes/telemetry/descriptor.bin.json", "/.DEVICE-BYTES/x"}) {
+		const auto mapped = DeviceFileTransfers::localPathFor(device, QString::fromLatin1(path));
+		const auto first = QDir(device).relativeFilePath(mapped).section(QLatin1Char('/'), 0, 0);
+		EXPECT("9: not inside the records folder", first.compare(DeviceBytes::folderName(), Qt::CaseInsensitive) != 0 &&
+		                                          !mapped.isEmpty());
+	}
+}
+
+void reviewFindingsLive()
+{
+	using telemetry::ux::FileContent;
+	using telemetry::ux::OpenFiles;
+	// 1: Live reads the connected device's file; a copy opened from disk is not it.
+	OpenFiles open;
+	int made = 0;
+	open.setLiveFactory([&](const QString&, QObject* parent) -> QObject* {
+		++made;
+		return new QObject(parent);
+	});
+	QTemporaryDir dir;
+	CHECK(dir.isValid());
+	const auto local = dir.filePath(QStringLiteral("values.bin"));
+	{
+		QFile file(local);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write("abc") == 3);
+	}
+	const auto row = open.open(local, QStringLiteral("/telemetry/values.bin"));
+	auto* content = open.contentFor(local);
+	CHECK(row >= 0 && content);
+	EXPECT("1: a copy opened from disk has no Live", content->live() == nullptr && made == 0);
+	EXPECT("1: and says why", content->liveRefusal() ==
+	                              QStringLiteral("Live reads the connected device's file; this is a copy"));
+	// Read from the connected device, the same tab has Live.
+	CHECK(open.reading(local, QStringLiteral("/telemetry/values.bin")) >= 0);
+	content->finishReading(true, {});
+	EXPECT("1: a file just read from the device has Live", content->liveRefusal().isEmpty() && content->live() != nullptr &&
+	                                                        made == 1);
+	// A file without a device path says nothing: there is no Live to refuse.
+	const auto plain = dir.filePath(QStringLiteral("plain.bin"));
+	{
+		QFile file(plain);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write("abc") == 3);
+	}
+	open.open(plain);
+	EXPECT("1: a plain file has no refusal", open.contentFor(plain)->liveRefusal().isEmpty());
+}
+
+void reviewFindings(const QString& folder)
+{
+	softFailures = 0;
+	reviewFindingsLive();
+	reviewFindingsNames(folder);
+	reviewFindingsOpening(folder);
+	reviewFindingsSession(folder);
+	CHECK(softFailures == 0);
+}
+
 int main(int argc, char** argv)
 {
 	QCoreApplication app(argc, argv);
@@ -4477,6 +4768,12 @@ int main(int argc, char** argv)
 		settingsBytes[i] = std::byte('0' + i % 10);
 	QTemporaryDir folder;
 	CHECK(folder.isValid());
+	// The review findings alone, for a quick run: DEVICE_FILES_ONLY_REVIEW=1.
+	if (qEnvironmentVariableIsSet("DEVICE_FILES_ONLY_REVIEW")) {
+		reviewFindings(folder.path());
+		std::printf("Device files UX review findings: %u checks, 0 failures\n", checks);
+		return 0;
+	}
 	CHECK(DeviceFileTransfers::figures(98304, 131072, 43008, 1.2, true) ==
 	      QStringLiteral("96 / 128\u00a0KiB · 42\u00a0KiB/s · about 5 s left"));
 	CHECK(DeviceFileTransfers::figures(143360, 131072, 0, -1, false).contains(QStringLiteral("growing")));
@@ -4558,6 +4855,7 @@ int main(int argc, char** argv)
 	fileViewRetirement(folder.path());
 	liveValues(folder.path());
 	truncatedList();
+	reviewFindings(folder.path());
 	std::printf("Device files UX: %u checks, 0 failures\n", checks);
 	return 0;
 }

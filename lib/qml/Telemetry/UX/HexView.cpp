@@ -1130,7 +1130,7 @@ void HexView::mouseMoveEvent(QMouseEvent* event)
 		setTopRow(topRow_ - 1);
 	else if (point.y() > height())
 		setTopRow(topRow_ + 1);
-	point.setY(std::clamp(point.y(), headerHeight(), height() - 1));
+	point.setY(std::clamp(point.y(), headerHeight(), std::max(headerHeight(), height() - 1)));
 	const auto offset = byteAt(point, &text);
 	if (offset >= 0)
 		moveTo(offset, true);
