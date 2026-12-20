@@ -52,7 +52,7 @@ target_compile_features(telemetry_qml_modbus_export PRIVATE cxx_std_20)
 target_link_libraries(telemetry_qml_modbus_export PRIVATE TelemetryUX::configurator Qt6::Test)
 # UX-4e: the Plot over a program's own samples and the Batch over a list of its
 # own - facets that derive from the contract alone, no provider, session or protocol.
-qt_add_executable(telemetry_qml_independent_plot IndependentPlot.cpp)
+qt_add_executable(telemetry_qml_independent_plot IndependentPlot.cpp ../support/PlotBatchFakes.hpp)
 set_target_properties(telemetry_qml_independent_plot PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_independent_plot "independent-plot-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES IndependentPlot.qml)
 target_compile_features(telemetry_qml_independent_plot PRIVATE cxx_std_20)

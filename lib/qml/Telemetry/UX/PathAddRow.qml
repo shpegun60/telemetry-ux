@@ -34,6 +34,20 @@ FocusScope {
     // The provider: a PathCompletionSource (the Dynamic provider); a host's
     // own lists nothing.
     property var provider: null
+    // Where the typed text is checked when there is no provider to list and check
+    // it (a host with a facet of its own): an object with checkPath(text), the
+    // answer {status ("adds" to be added), words or message}. Null: the provider's
+    // completion alone.
+    property var checker: null
+    function checked(text) {
+        if (provider || !checker)
+            return completion.check(text)
+        const said = checker.checkPath(text) || ({})
+        return Object.assign({}, said, {
+            enter: said.enter !== undefined ? said.enter : said.status === "adds" ? "add" : "",
+            words: said.words !== undefined ? said.words : (said.message || "")
+        })
+    }
     property int target: PathCompletion.Watchlist
     // The children's objectNames: prefix + "Rest", "Field", "Popup",
     // "Candidates", "Candidate", "Check".
@@ -175,7 +189,7 @@ FocusScope {
             return
         }
         const row = rowAt(highlighted)
-        check = completion.check(row ? row.path : field.text)
+        check = checked(row ? row.path : field.text)
     }
     function begin() {
         editing = true
@@ -260,7 +274,7 @@ FocusScope {
     function enter(ctrl) {
         flush()
         const row = rowAt(highlighted)
-        const said = completion.check(row ? row.path : field.text)
+        const said = checked(row ? row.path : field.text)
         if (ctrl && typeof adapter.ctrlEnter === "function" && adapter.ctrlEnter(said))
             return
         if (row) {
@@ -289,7 +303,7 @@ FocusScope {
             return true
         }
         if (lines.length === 1 && field.text.length === 0) {
-            const said = completion.check(lines[0])
+            const said = checked(lines[0])
             if (said.status === "adds") {
                 add(lines)
                 return true

@@ -138,6 +138,7 @@ FocusScope {
             objectName: "plotAddRow"
             namePrefix: "plotAdd"
             target: PathCompletion.Plot
+            checker: chip.plot
             provider: chip.provider
             curveColors: chip.tracePlot ? chip.tracePlot.curveColors : []
             Layout.fillWidth: true

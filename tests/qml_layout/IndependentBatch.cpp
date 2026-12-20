@@ -206,6 +206,38 @@ int main(int argc, char** argv)
 			CHECK(window->grabWindow().save(QDir(QString::fromLocal8Bit(argv[1])).filePath(QStringLiteral("independent-batch-760.png"))));
 		}
 
+		// "+": a list that adds by path and has no completion source - a path
+		// typed and Enter go to its own check and addPaths.
+		{
+			QStringList asked;
+			list.onCheck = [](const QString& text) {
+				return QVariantMap{{QStringLiteral("status"), QStringLiteral("adds")}, {QStringLiteral("words"), QStringLiteral("Adds ") + text}};
+			};
+			list.onAdd = [&](const QStringList& lines) {
+				asked << lines;
+				add("plant/Typed", "read", "");
+				list.setCount(items.rowCount());
+				return QVariantMap{{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("added"), 1},
+				                   {QStringLiteral("message"), QStringLiteral("Added plant/Typed")}};
+			};
+			list.setCanAdd(true);
+			settle();
+			auto* row = shown(content, "batchAddRow");
+			CHECK(QMetaObject::invokeMethod(row, "begin"));
+			settle();
+			CHECK(shown(content, "batchAddField")->hasActiveFocus());
+			for (const QChar letter : QStringLiteral("plant/Typed"))
+				QTest::keyClick(window, letter.toLatin1());
+			settle(300);
+			QTest::keyClick(window, Qt::Key_Return);
+			settle(100);
+			CHECK(asked == QStringList{QStringLiteral("plant/Typed")});
+			list.onAdd = nullptr;
+			list.onCheck = nullptr;
+			list.setCanAdd(false);
+			settle();
+		}
+
 		// A list with nothing in it and no run: the panel is its empty self.
 		list.onExecute = nullptr;
 		items.clear();

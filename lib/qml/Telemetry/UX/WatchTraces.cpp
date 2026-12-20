@@ -336,14 +336,19 @@ void WatchTraces::append(const QString& path, std::span<const TraceReading> read
 	trace.categorical = store_->categorical.value(path, false);
 	store_->fed.insert(path);
 	store_->watched.insert(path);
-	qint64 newest = 0;
+	qint64 newest = 0, earliestAfter = std::numeric_limits<qint64>::max();
+	const bool open = !store_->pauses.empty() && !store_->pauses.back().toNs;
+	const qint64 from = open ? store_->pauses.back().fromNs : 0;
 	for (const auto& reading : readings) {
 		push(trace, reading);
 		newest = std::max(newest, reading.ns);
+		if (reading.ns >= from)
+			earliestAfter = std::min(earliestAfter, reading.ns);
 	}
-	// Reading again: any pause ends at the first reading after it, as a frame's does.
-	if (!store_->pauses.empty() && !store_->pauses.back().toNs)
-		store_->pauses.back().toNs = std::max(newest, store_->pauses.back().fromNs);
+	// Reading again: an open pause ends at the earliest reading after it, whatever the
+	// order of a burst; readings from before it leave it open.
+	if (open && earliestAfter != std::numeric_limits<qint64>::max())
+		store_->pauses.back().toNs = earliestAfter;
 	if (store_->total > keptTotal)
 		enforceCap();
 	store_->newestNs = std::max(store_->newestNs, newest);

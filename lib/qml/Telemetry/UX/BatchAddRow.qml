@@ -17,6 +17,7 @@ PathAddRow {
     objectName: "batchAddRow"
     namePrefix: "batchAdd"
     target: PathCompletion.Batch
+    checker: batch
     // The Batch it adds to, a BatchList; it defaults from `provider`, which
     // also lists the paths typed (a PathCompletionSource) and may be left
     // out, as the host's own Batch lists none.

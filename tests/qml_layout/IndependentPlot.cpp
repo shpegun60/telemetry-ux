@@ -6,6 +6,7 @@
 // the time base is the traces' own steady clock, one notification per call,
 // the ten minutes, the 65,536 readings of a path, and the 256 MB of all of
 // them, the plotted kept last. MIT.
+#include "../support/PlotBatchFakes.hpp"
 #include "Telemetry/UX/PlotFeed.hpp"
 #include "Telemetry/UX/QmlTypes.hpp"
 #include "Telemetry/UX/WatchTraces.hpp"
@@ -286,6 +287,54 @@ int main(int argc, char** argv)
 		}
 #endif
 		settle(200);
+
+		// "+ Value" over a feed alone (no provider, so no completion source): a
+		// path typed and Enter go to the feed's own check and addPaths.
+		{
+			QQmlApplicationEngine second;
+			ux::fakes::FakePlotFeed fake;
+			second.rootContext()->setContextProperty(QStringLiteral("analyzerPlot"), &fake);
+			second.load(QUrl(QStringLiteral("qrc:/IndependentPlot.qml")));
+			CHECK(!second.rootObjects().isEmpty());
+			auto* other = qobject_cast<QQuickWindow*>(second.rootObjects().first());
+			CHECK(other && QTest::qWaitForWindowExposed(other));
+			settle();
+			CHECK(!named(other->contentItem(), "plotAddChip"));
+			fake.setCanAdd(true);
+			settle(100);
+			auto* chip = shown(other->contentItem(), "plotAddChip");
+			CHECK(QMetaObject::invokeMethod(chip, "begin"));
+			settle();
+			auto* field = shown(other->contentItem(), "plotAddField");
+			CHECK(field->hasActiveFocus());
+			for (const QChar letter : QStringLiteral("analyzer/Wave"))
+				QTest::keyClick(other, letter.toLatin1());
+			settle(300);
+			QTest::keyClick(other, Qt::Key_Return);
+			settle(100);
+			CHECK(fake.added().size() == 1 && fake.added().first() == QStringList{QStringLiteral("analyzer/Wave")});
+			CHECK(fake.traces()->plotted() == QStringList{QStringLiteral("analyzer/Wave")});
+		}
+
+		// A burst after a pause (Q12): the pause closes at the earliest sample
+		// after it; samples from before it leave it open.
+		{
+			ux::WatchTraces paused;
+			const QString path = QStringLiteral("pause/A");
+			const qint64 base = ux::WatchTraces::nowNs();
+			paused.append(path, ux::TraceReading{base, 1.0});
+			paused.breakAll();
+			CHECK(paused.pauses().size() == 1 && !paused.pauses().back().toNs);
+			const qint64 from = paused.pauses().back().fromNs;
+			// Only samples from before the break: still no reading since it.
+			std::vector<ux::TraceReading> old{{from - 3'000'000, 2.0}, {from - 1'000'000, 3.0}};
+			paused.append(path, std::span<const ux::TraceReading>(old));
+			CHECK(!paused.pauses().back().toNs);
+			// A burst out of order, across the break: closes at its earliest sample after it.
+			std::vector<ux::TraceReading> burst{{from + 9'000'000, 4.0}, {from + 2'000'000, 5.0}, {from + 5'000'000, 6.0}};
+			paused.append(path, std::span<const ux::TraceReading>(burst));
+			CHECK(paused.pauses().back().toNs == from + 2'000'000);
+		}
 	} catch (const std::exception& error) {
 		std::fprintf(stderr, "Independent plot FAILED after %d checks: %s\n", checks, error.what());
 		return 1;
