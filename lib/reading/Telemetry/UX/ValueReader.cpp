@@ -265,7 +265,7 @@ void ValueReader::follow(std::shared_ptr<integration::qt::ConnectionStorage> dev
 			    return write.path == it.key();
 		    })) {
 			it->state.writeOutcome = sent ? Outcome::Unknown : Outcome::Refused;
-			it->state.writeProblem = sent ? said("The connection ended before the device confirmed it.")
+			it->state.writeOutcomeText = sent ? said("The connection ended before the device confirmed it.")
 			                              : said("The connection ended before it was sent.");
 		}
 		it->good = false;
@@ -508,7 +508,7 @@ QString ValueReader::write(const QString& path, const QVariant& value)
 	// Kept with the path: the next reading leaves it said.
 	const auto refused = [&at](const QString& why) {
 		at->state.writeOutcome = Outcome::Refused;
-		at->state.writeProblem = why;
+		at->state.writeOutcomeText = why;
 		return why;
 	};
 	if (!device_)
@@ -531,7 +531,7 @@ QString ValueReader::write(const QString& path, const QVariant& value)
 	else
 		writes_.append(write);
 	at->state.writeOutcome = Outcome::None;
-	at->state.writeProblem.clear();
+	at->state.writeOutcomeText.clear();
 	// Sent from a turn of its own: this may be one of the session's.
 	later();
 	publish(path);
@@ -641,7 +641,7 @@ void ValueReader::written(const Write& write, Outcome outcome, const QString& pr
 	sent_ = false;
 	if (const auto at = watched_.find(write.path); at != watched_.end()) {
 		at->state.writeOutcome = outcome;
-		at->state.writeProblem = problem;
+		at->state.writeOutcomeText = problem;
 		at->awaitedNs = WatchTimestamp::now().monotonicNs;
 		if (problem.isEmpty())
 			at->taken = write.value;

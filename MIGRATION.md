@@ -3703,3 +3703,74 @@ protocol) implements it. This step brings the base and one facet; the others fol
 - Not done here, on purpose: `PanelProvider::statusText` (the provider's `statusText` stays
   as it was until the facets that read it arrive), the other facets and the panels'
   own typed facet properties (`modbusMap` on the panels follows with them).
+
+## One name for why, one for how it ended, one for how often (UX-3, December 2026)
+
+Three rules for names in the UX library, one commit each. QML names fail when the line
+runs, not when the host builds, so search the host for every old name below. Nothing else
+changes: the words, the look and the behaviour stay.
+
+### R1: a sentence saying why something cannot be done is `problem`
+
+`problem` is empty when there is none; a qualified one is `<thing>Problem`. `error` names
+only a severity (`Theme.error`, the Log's `errorCount`).
+
+| Was | Now |
+| --- | --- |
+| `CapabilityContent.error`, `DescriptorContent.error`, `JsonContent.error`, `ModbusMapContent.error`, `ValuesContent.error` | `problem` |
+| `DeviceFilesModel.error` | `problem` |
+| `FileContent.error`, `FileContent.codecError` | `problem`, `codecProblem` |
+| `QtConnectionBinding.lastError` | `problem` |
+| `QtConnectionBinding.presentationError`, `DynamicConfiguratorProvider.presentationError` | `presentationProblem` |
+| C++ `RecordingHistory::error()`, `HistoryReader::error()` | `problem()` |
+
+Not renamed here: the SDK's `ConnectionSession::lastError()` (it stays), and the map keys
+`error` of `exportModbusMap` and `watchEditPreview`, which change with the provider's own
+facets.
+
+### R2: how something asked ended is a `Telemetry.Outcome`
+
+One enum, `Telemetry.Outcome`, gains `Differs`, appended: `None, Done, Accepted, Refused,
+Unknown, Differs`; the others keep their numbers. `Unknown`: it was sent or ran and what
+it did is not known, never a refusal. `Refused`: not done, and known not done (refused
+here, never sent, or refused by the device). `Differs`: written, and the device read back
+another value. "On its way" is a boolean (`writing`, `busy`), not an outcome.
+
+| Was | Now |
+| --- | --- |
+| `TelemetryField.writeProblem` (and `writeProblemChanged()`) | `writeOutcomeText` (and `writeOutcomeTextChanged()`) |
+| Watchlist row role `writeState`, a string: `""`, `"pending"`, `"confirmed"`, `"differs"`, `"unconfirmed"` | role `writeOutcome`, an `Outcome`, and role `writing`, a bool: `""` is `None`; `"pending"` is `writing` with `None`; `"confirmed"` is `Done`; `"differs"` is `Differs`; `"unconfirmed"` is `Unknown`. A refused write is `None`: the row's held text says so |
+| C++ `WatchlistModel::WriteStateRole`, `setWriteState(row, state, written)` | `WriteOutcomeRole`, `WritingRole`, `setWriteOutcome(row, outcome, writing, written)` |
+| `operationOutcome` map and `LogModel::record` key `result`, a string: `"pending"`, `"ok"`, `"doubt"`, `"refused"`, `"failed"` | `result`, an `Outcome` number: `"pending"` is `None`; `"ok"` is `Done`; `"doubt"` is `Unknown` (the reply was lost, or the write was not read back), `Differs` (read back another value) or `Accepted` (a Command the device took, not finished); `"refused"` and `"failed"` are both `Refused`. A string is no result: `LogModel` then reads the event's `severity` |
+| C++ `LogModel::severityOf(const QString&)` | `severityOf(const QVariant&)`, the same severities: `None` and `Done` Info; `Accepted`, `Unknown` and `Differs` Warning; `Refused` Error |
+
+The Log's words are kept: a request that never got an answer still reads "failed · why", and
+a lost reply "not confirmed · why"; only the number differs. The Log's `failed` and
+`Refused` merge because they mean the same: the SDK's backends complete a request lost after
+its handoff to the transport as `OutcomeUnknown`, whatever the cause, so every other
+unsuccessful status is a request that never went out. The rule "unknown after sending is
+never a refusal" holds at that source, and the provider keeps it.
+
+Not renamed here: the provider's own sentences and Watchlist members (`writeOutcome`,
+`commandOutcome`, `serviceOutcome`, `watchWriteKind`, `watchWriteOutcome`, `watchWriteAt`),
+which change with the provider's facets so no name changes twice.
+
+The panels do not import the Telemetry elements, so `WatchlistPanel` names the three numbers
+its rows use (`outcomeDone`, `outcomeUnknown`, `outcomeDiffers`); `tests/qml_layout` holds
+them to the enum.
+
+### R3: how often is `interval`
+
+A property that says how often something is done is `interval`, or `<thing>Interval`, in
+milliseconds with no unit in the name, as `Timer.interval` and the elements' `interval`.
+Every other time keeps its unit: spans and ages (`spanSeconds`, `previewAgeMs`,
+`lastReadMs`), moments (`cursorUtcMs`, `writtenAt`), map keys (`achievedPeriodMs`), and C++
+parameters and structs (`timeoutMs`).
+
+| Was | Now |
+| --- | --- |
+| `DeviceFileLive.periodMs` (C++ `periodMs()`, `setPeriodMs()`) | `interval` (`interval()`, `setInterval()`); `DeviceFileLive::minimumPeriodMs` is a C++ constant and stays |
+| `EndpointTreePanel.previewIntervalMs` | `previewInterval`. The client's saved key `intervalMs` is data and stays |
+
+Not renamed here: the provider's `previewIntervalMs`, `watchIntervalMs` and
+`watchIntervalMinimumMs`, which change with the provider's facets.

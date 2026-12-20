@@ -482,7 +482,7 @@ ValuesContent::ValuesContent(const QByteArray& bytes, const QByteArray& descript
 	const auto problem = v3::readValuesHeader(input, header);
 	if (problem == v3::ValuesProblem::Short || problem == v3::ValuesProblem::Magic ||
 	    problem == v3::ValuesProblem::Version) {
-		error_ = problemText(problem);
+		problem_ = problemText(problem);
 		return;
 	}
 	fingerprint_ = header.fingerprint;
@@ -491,7 +491,7 @@ ValuesContent::ValuesContent(const QByteArray& bytes, const QByteArray& descript
 		needsDescriptor_ = true;
 		return;
 	}
-	error_ = adopt(descriptor);
+	problem_ = adopt(descriptor);
 }
 
 ValuesContent::~ValuesContent() = default;
@@ -626,7 +626,7 @@ QString ValuesContent::adopt(const QByteArray& descriptor)
 		return shown;
 	valid_ = true;
 	needsDescriptor_ = false;
-	error_.clear();
+	problem_.clear();
 	snapshots_ = 1;
 	Q_EMIT shownChanged();
 	Q_EMIT snapshotsChanged();
@@ -874,7 +874,7 @@ void ValuesContent::makeElements(Node& under, std::uint32_t first, std::uint32_t
 QString ValuesContent::update(const QByteArray& bytes)
 {
 	if (!valid_)
-		return error_;
+		return problem_;
 	if (held_) {
 		// Checked now, shown on release: a wrong snapshot never waits.
 		const auto problem = v3::readValues(bytesOf(bytes), schema_->schema, [](const v3::ValuesEntry&) {});

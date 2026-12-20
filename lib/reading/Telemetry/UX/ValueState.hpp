@@ -19,7 +19,7 @@ struct ValueState {
 	Status status = Status::Idle;
 	Outcome writeOutcome = Outcome::None;
 	bool available = false, outOfRange = false, writable = false, writing = false;
-	QString text, unit, problem, writeProblem;
+	QString text, unit, problem, writeOutcomeText;
 	QVariant value, wanted, low, high;
 };
 

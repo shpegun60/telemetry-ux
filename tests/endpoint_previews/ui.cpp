@@ -337,11 +337,11 @@ void previewVisibility(Window& ui, ux::DynamicConfiguratorProvider& provider,
 	auto* readNow = ui.window->findChild<QQuickItem*>(QStringLiteral("endpointPreviewReadNow"));
 	CHECK(every && readNow && !readNow->isEnabled());
 	click(*ui.window, every);
-	CHECK(ui.treePanel->property("previewValues").toBool() && ui.treePanel->property("previewIntervalMs").toInt() == 5000 &&
+	CHECK(ui.treePanel->property("previewValues").toBool() && ui.treePanel->property("previewInterval").toInt() == 5000 &&
 	      provider.previewIntervalMs() == 5000 && values->property("text").toString() == QStringLiteral("Values: every 5 s"));
 	CHECK(ui.treePanel->setProperty("previewValues", false));
 	CHECK(values->property("text").toString() == QStringLiteral("Values: off"));
-	CHECK(ui.treePanel->setProperty("previewIntervalMs", 2000));
+	CHECK(ui.treePanel->setProperty("previewInterval", 2000));
 	CHECK(ui.treePanel->setProperty("previewValues", true) && provider.previewIntervalMs() == 2000);
 	// The normal writable fixture contains only one aggregate Field. Folded,
 	// it is read once for its one-line summary, as values.bin shows it.

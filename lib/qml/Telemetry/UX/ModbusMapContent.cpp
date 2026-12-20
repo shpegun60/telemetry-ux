@@ -50,7 +50,7 @@ ModbusMapContent::ModbusMapContent(const QByteArray& bytes, const QByteArray& de
 	wire::Header header;
 	if (const auto problem = wire::parse(input, header); problem != wire::Problem::None) {
 		const auto words = wire::words(problem);
-		error_ = QString::fromLatin1(words.data(), qsizetype(words.size()));
+		problem_ = QString::fromLatin1(words.data(), qsizetype(words.size()));
 		return;
 	}
 	valid_ = true;

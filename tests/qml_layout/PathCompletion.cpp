@@ -1040,7 +1040,7 @@ ApplicationWindow {
 				                                row.toStringList().value(3) == QStringLiteral("03/16"));
 			CHECK(calledByPart);
 			ux::ModbusMapContent broken(modbusBytes.left(40), descriptorBytes, false, 0);
-			CHECK(!broken.valid() && broken.error() == QStringLiteral("modbus.bin has a size no map has"));
+			CHECK(!broken.valid() && broken.problem() == QStringLiteral("modbus.bin has a size no map has"));
 			// UX-4a: the provider's `modbusMap` facet answers as the members it
 			// forwards to; the project's kept copy (ModbusMapFile) below is the same
 			// facet, and one ModbusExportDialog exports from either through its

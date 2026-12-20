@@ -154,7 +154,7 @@ TelemetryField { id: gain; session: dev; path: "device/Config.gain"; interval: 2
 | `unit`, `low`, `high`, `outOfRange` | what the device declares, and whether the reading is past it |
 | `write(value)` | a number, a bool, an enum's name or a text, then read back. Of several to one path only the newest waits, so a slider may call it as it moves |
 | `wanted` | what a control shows: what was last asked until the device has it, the device's value otherwise |
-| `writable`, `writing`, `writeProblem` | whether it can be written, whether a write is on its way or not read back yet, and why the last was not made |
+| `writable`, `writing`, `writeOutcomeText` | whether it can be written, whether a write is on its way or not read back yet, and the words for why the last was not made or not known (beside `writeOutcome`) |
 
 **Bind a label to `text` and a control to `wanted`.** The label says what the device
 holds. The slider stays where it was put until the device has it, and goes back when

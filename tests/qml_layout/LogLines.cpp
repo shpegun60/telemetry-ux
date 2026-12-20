@@ -50,10 +50,10 @@ void settle()
 }
 
 QVariantMap operation(const QString& key, const QString& source, const QString& kind, const QString& path,
-                      const QString& values, const QString& result, const QString& text)
+                      const QString& values, telemetry::ux::Outcome result, const QString& text)
 {
 	return {{QStringLiteral("key"), key},       {QStringLiteral("source"), source}, {QStringLiteral("kind"), kind},
-	        {QStringLiteral("path"), path},     {QStringLiteral("values"), values}, {QStringLiteral("result"), result},
+	        {QStringLiteral("path"), path},     {QStringLiteral("values"), values}, {QStringLiteral("result"), int(result)},
 	        {QStringLiteral("text"), text}};
 }
 
@@ -132,12 +132,12 @@ int main(int argc, char** argv)
 		problems.resolveWith(QStringLiteral("project.watch"),
 		                     QStringLiteral("All 32 watched values found on Emulated device"));
 		log.record(operation(QStringLiteral("op:1"), QStringLiteral("Command"), QStringLiteral("command"),
-		                     QStringLiteral("control/Reset"), {}, QStringLiteral("ok"), QStringLiteral("executed")));
+		                     QStringLiteral("control/Reset"), {}, telemetry::ux::Outcome::Done, QStringLiteral("executed")));
 		log.record(operation(QStringLiteral("op:2"), QStringLiteral("Field"), QStringLiteral("value"),
-		                     QStringLiteral("device/Config.Gain"), QStringLiteral("= 345"), QStringLiteral("refused"),
+		                     QStringLiteral("device/Config.Gain"), QStringLiteral("= 345"), telemetry::ux::Outcome::Refused,
 		                     QStringLiteral("refused · the device does not take this value · it holds 3")));
 		log.record(operation(QStringLiteral("op:3"), QStringLiteral("Service"), QStringLiteral("service"),
-		                     QStringLiteral("control/Scale"), QStringLiteral("(2, 3) → 6"), QStringLiteral("ok"),
+		                     QStringLiteral("control/Scale"), QStringLiteral("(2, 3) → 6"), telemetry::ux::Outcome::Done,
 		                     QStringLiteral("called · 19 ms")));
 		CHECK(log.count() == 6 && problems.count() == 0);
 		enum { Scale = 0, Refused = 1, Reset = 2, Found = 3, Connected = 4, Waiting = 5 };
@@ -278,7 +278,7 @@ int main(int argc, char** argv)
 		// A line that changes in place (a pending that became its outcome)
 		// shows the new words in the same row.
 		log.record(operation(QStringLiteral("op:1"), QStringLiteral("Command"), QStringLiteral("command"),
-		                     QStringLiteral("control/Reset"), {}, QStringLiteral("failed"),
+		                     QStringLiteral("control/Reset"), {}, telemetry::ux::Outcome::Refused,
 		                     QStringLiteral("failed · no reply in time")));
 		settle();
 		reset = rowItem(list, Reset);

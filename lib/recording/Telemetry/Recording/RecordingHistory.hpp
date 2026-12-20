@@ -145,7 +145,7 @@ public:
     explicit HistoryReader(QObject* parent = nullptr);
     // Cancels every query, joins the worker and closes every connection.
     ~HistoryReader() override;
-    // The token of the queued query, or 0 when it was refused (error()).
+    // The token of the queued query, or 0 when it was refused (problem()).
     quint64 submit(QObject* consumer, HistoryRequest request, Delivery done, quint32 lane = 0);
     // A consumer's queued queries finish cancelled at once, its running one at
     // its next row. A lane of -1 means all of the consumer's lanes.
@@ -155,7 +155,7 @@ public:
     // queued and running ones are cancelled and new ones finish with an error.
     // Before a recording's file is removed (Windows refuses an open file).
     void release(const QString& folder, std::function<void()> done);
-    QString error() const { return error_; } // the last synchronous refusal
+    QString problem() const { return problem_; } // the last synchronous refusal
     Statistics statistics() const;
     void setIdleCloseMs(int milliseconds);
     static constexpr int defaultIdleCloseMs = 5000;
@@ -184,7 +184,7 @@ private:
     QHash<quint64, Pending> pending_;
     QHash<quint64, Release> releases_;
     quint64 nextToken_ = 0, nextRelease_ = 0;
-    QString error_;
+    QString problem_;
 };
 
 // One query at a time over a HistoryReader, its own or a shared one: the
@@ -204,7 +204,7 @@ public:
     bool busy() const { return busy_; }
     quint64 query(HistoryRequest request);
     void cancel();
-    QString error() const { return error_; } // synchronous admission refusal
+    QString problem() const { return problem_; } // synchronous admission refusal
     HistoryReader& reader() const { return *reader_; }
 Q_SIGNALS:
     void changed();
@@ -215,7 +215,7 @@ private:
     HistoryReader* reader_ = nullptr;
     quint64 token_ = 0;
     bool busy_ = false;
-    QString error_;
+    QString problem_;
 };
 } // namespace telemetry::recording
 Q_DECLARE_METATYPE(telemetry::recording::HistoryResult)

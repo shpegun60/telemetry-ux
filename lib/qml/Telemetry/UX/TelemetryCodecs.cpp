@@ -88,7 +88,7 @@ void installTelemetryCodecs(OpenFiles& files)
 		    }
 		    auto content = std::make_unique<DescriptorContent>(bytes);
 		    if (!content->valid()) {
-			    error = content->error();
+			    error = content->problem();
 			    return nullptr;
 		    }
 		    return content;
@@ -136,7 +136,7 @@ void installTelemetryCodecs(OpenFiles& files)
 		    if (content->needsDescriptor() && context.connectedFingerprint && context.connectedFingerprint(connected))
 			    content->setConnectedFingerprint(connected);
 		    if (!content->valid() && !content->needsDescriptor()) {
-			    error = content->error();
+			    error = content->problem();
 			    return nullptr;
 		    }
 		    return content;
@@ -155,7 +155,7 @@ void installTelemetryCodecs(OpenFiles& files)
 		    const bool hasConnected = context.connectedFingerprint && context.connectedFingerprint(connected);
 		    auto content = std::make_unique<CapabilityContent>(bytes, hasConnected, connected);
 		    if (!content->valid()) {
-			    error = content->error();
+			    error = content->problem();
 			    return nullptr;
 		    }
 		    return content;
@@ -188,7 +188,7 @@ void installTelemetryCodecs(OpenFiles& files)
 		    const bool hasConnected = context.connectedFingerprint && context.connectedFingerprint(connected);
 		    auto content = std::make_unique<ModbusMapContent>(bytes, descriptor, hasConnected, connected);
 		    if (!content->valid()) {
-			    error = content->error();
+			    error = content->problem();
 			    return nullptr;
 		    }
 		    return content;

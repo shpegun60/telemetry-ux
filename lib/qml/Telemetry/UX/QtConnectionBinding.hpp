@@ -16,8 +16,8 @@ class ConnectionViews;
 class QtConnectionBinding final : public QObject, public ReadingHost {
 	Q_OBJECT
 	Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
-	Q_PROPERTY(QString lastError READ lastError NOTIFY stateChanged)
-	Q_PROPERTY(QString presentationError READ presentationError NOTIFY stateChanged)
+	Q_PROPERTY(QString problem READ problem NOTIFY stateChanged)
+	Q_PROPERTY(QString presentationProblem READ presentationProblem NOTIFY stateChanged)
 	Q_PROPERTY(
 	    bool mutationsAllowed READ mutationsAllowed WRITE setMutationsAllowed NOTIFY stateChanged)
 public:
@@ -26,9 +26,9 @@ public:
 	~QtConnectionBinding() override;
 	Q_INVOKABLE telemetry::ux::DynamicConfiguratorProvider* createProvider(QObject* parent = nullptr);
 	bool connected() const;
-	QString lastError() const;
+	QString problem() const;
 	Q_INVOKABLE bool setPresentation(const QByteArray& json);
-	QString presentationError() const;
+	QString presentationProblem() const;
 	bool mutationsAllowed() const;
 	void setMutationsAllowed(bool allowed);
 
@@ -46,7 +46,7 @@ private:
 	QPointer<integration::qt::ConnectionSession> session_;
 	QPointer<QObject> views_;
 	PresentationOverlay presentation_;
-	QString presentationError_;
+	QString presentationProblem_;
 	bool presentationChanging_ = false;
 	QList<QPointer<DynamicConfiguratorProvider>> providers_;
 };

@@ -497,7 +497,7 @@ Pane {
 
         RowLayout {
             objectName: "deviceFilesError"
-            visible: panel.files.available && panel.files.error.length > 0
+            visible: panel.files.available && panel.files.problem.length > 0
             Layout.fillWidth: true
             Layout.margins: Type.padding
             spacing: Type.padding
@@ -506,7 +506,7 @@ Pane {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Theme.error
-                text: qsTr("Could not read the file list: %1.").arg(panel.files.error)
+                text: qsTr("Could not read the file list: %1.").arg(panel.files.problem)
             }
             Button {
                 text: qsTr("Retry")
@@ -530,7 +530,7 @@ Pane {
         Label {
             objectName: "deviceFilesEmpty"
             visible: panel.files.available && !panel.files.loading
-                && panel.files.error.length === 0 && panel.files.fileCount === 0
+                && panel.files.problem.length === 0 && panel.files.fileCount === 0
             Layout.fillWidth: true
             Layout.margins: Type.groupSpacing
             horizontalAlignment: Text.AlignHCenter

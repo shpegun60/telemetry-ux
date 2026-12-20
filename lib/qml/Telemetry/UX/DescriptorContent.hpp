@@ -80,7 +80,7 @@ public:
 class DescriptorContent final : public QObject {
 	Q_OBJECT
 	Q_PROPERTY(bool valid READ valid CONSTANT)
-	Q_PROPERTY(QString error READ error CONSTANT)
+	Q_PROPERTY(QString problem READ problem CONSTANT)
 	// The descriptor's identity, as the connection and values.bin check it.
 	Q_PROPERTY(QString fingerprint READ fingerprint CONSTANT)
 	// The same in groups of four, for reading: "3F2A 91C0 7BE4 0D11".
@@ -120,13 +120,13 @@ public:
 	// not match its content". Empty for None. No status numbers.
 	static QString phrase(const Problem& problem);
 
-	// Parses bytes with the SDK's RuntimeSchema; invalid() with error() - the
+	// Parses bytes with the SDK's RuntimeSchema; invalid() with problem() - the
 	// phrase of check() - when they are not a descriptor this SDK reads.
 	explicit DescriptorContent(const QByteArray& bytes, QObject* parent = nullptr);
 	~DescriptorContent() override;
 
 	bool valid() const noexcept { return valid_; }
-	QString error() const { return error_; }
+	QString problem() const { return problem_; }
 	QString fingerprint() const { return fingerprint_; }
 	QString fingerprintGroups() const;
 	QVariantList regions() const { return regions_; }
@@ -187,7 +187,7 @@ private:
 
 	bool valid_ = false, findLimited_ = false;
 	mutable bool copyCut_ = false;
-	QString error_, fingerprint_;
+	QString problem_, fingerprint_;
 	QVariantList regions_;
 	int counts_[3] = {0, 0, 0};
 	int groups_ = 0, types_ = 0;

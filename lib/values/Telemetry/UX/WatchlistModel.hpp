@@ -9,6 +9,7 @@
 #pragma once
 
 #include "WorkbenchTypes.hpp"
+#include <Telemetry/UX/Status.hpp>
 #include <Telemetry/UX/WatchSample.hpp>
 #include <Telemetry/UX/WatchFrame.hpp>
 #include <Telemetry/UX/WatchKey.hpp>
@@ -109,11 +110,14 @@ public:
 		HeldTextRole,
 		HeldReasonRole,
 		HeldKindRole,
-		// The row's last write (WL-9 C5): "pending" while it runs, then
-		// "confirmed", "differs" (read back otherwise) or "unconfirmed" (not
-		// read back, or the reply lost); "" for none. writtenText is what was
-		// written, in the row's format; writtenAt when (ms since the epoch).
-		WriteStateRole,
+		// The row's last write (WL-9 C5): writing while it runs; then its
+		// writeOutcome, a Telemetry.Outcome: Done (read back as written),
+		// Differs (read back otherwise) or Unknown (not read back, or the
+		// reply lost); None for no write, or one still running or refused
+		// (the row's held text says so). writtenText is what was written, in
+		// the row's format; writtenAt when (ms since the epoch).
+		WriteOutcomeRole,
+		WritingRole,
 		WrittenTextRole,
 		WrittenAtRole,
 		// When the row's bits last changed between two readings, in ms since
@@ -220,10 +224,10 @@ public:
 	// Drops what is held on a device other than device (a new descriptor).
 	void dropHeldExcept(const QString& device);
 	[[nodiscard]] QString heldText(int row) const;
-	// The row's write (WL-9 C5): "pending" with the text written, then its
-	// outcome; "" clears it. A pending write's change is the user's, never
-	// marked as the device's.
-	bool setWriteState(int row, const QString& state, const QString& written = {});
+	// The row's write (WL-9 C5): writing with the text written, then its
+	// outcome (None with writing false clears it). A running write's change is
+	// the user's, never marked as the device's.
+	bool setWriteOutcome(int row, Outcome outcome, bool writing = false, const QString& written = {});
 	// The next reading of every row is compared with none (a Start): it marks
 	// no change.
 	void forgetChanges();
@@ -298,7 +302,9 @@ private:
 		WatchValueBits value{};
 		// WL-9: a held text, the row's write and its change mark.
 		QString heldText, heldReason, heldKind, heldDevice;
-		QString writeState, writtenText;
+		QString writtenText;
+		Outcome writeOutcome = Outcome::None;
+		bool writing = false;
 		qint64 writtenAt = 0, changedAt = 0;
 		quint8 pushed = 0;      // PushedRole
 		bool unsolicited = false; // PushedRole 3 while pushed is 0

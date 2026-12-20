@@ -170,9 +170,9 @@ bool DeviceFilesModel::loading() const noexcept
 	return loading_;
 }
 
-QString DeviceFilesModel::error() const
+QString DeviceFilesModel::problem() const
 {
-	return error_;
+	return problem_;
 }
 
 bool DeviceFilesModel::truncated() const noexcept
@@ -277,7 +277,7 @@ void DeviceFilesModel::reset()
 		return;
 	truncated_ = false;
 	loading_ = false;
-	error_.clear();
+	problem_.clear();
 	nextStat_ = 0;
 	Q_EMIT stateChanged();
 	if (!alive || epoch != generation_)
@@ -297,7 +297,7 @@ void DeviceFilesModel::refresh()
 	const auto epoch = ++generation_;
 	QPointer<DeviceFilesModel> alive(this);
 	paths_.clear();
-	error_.clear();
+	problem_.clear();
 	truncated_ = false;
 	nextStat_ = 0;
 	loading_ = true;
@@ -505,7 +505,7 @@ void DeviceFilesModel::statNext()
 void DeviceFilesModel::finish(QString failureText)
 {
 	loading_ = false;
-	error_ = std::move(failureText);
+	problem_ = std::move(failureText);
 	Q_EMIT stateChanged();
 }
 

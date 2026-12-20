@@ -521,7 +521,7 @@ bool WatchlistModel::setResult(int row, QString status, QString text, WatchSampl
 		const bool differs = r.value.size != value.size ||
 		                     !std::equal(r.value.bytes.begin(), r.value.bytes.begin() + value.size, value.bytes.begin());
 		if (r.ownChange) {
-			if (r.writeState != QStringLiteral("pending"))
+			if (!r.writing)
 				r.ownChange = false;
 		} else if (r.compared && r.value.size && differs) {
 			r.changedAt = nowMs();
@@ -534,9 +534,9 @@ bool WatchlistModel::setResult(int row, QString status, QString text, WatchSampl
 		++r.sampleRevision;
 	}
 	// A write not read back shows what was typed until a reading (WL-9 C5).
-	const bool read = r.status == QStringLiteral("Ok") && r.writeState == QStringLiteral("unconfirmed");
+	const bool read = r.status == QStringLiteral("Ok") && !r.writing && r.writeOutcome == Outcome::Unknown;
 	if (read)
-		r.writeState.clear();
+		r.writeOutcome = Outcome::None;
 	// A new reading can cross the device's range: the row's mark and words
 	// follow it while the row is on screen.
 	QList<int> roles{StatusRole, TextRole, ShownTextRole, SampleRevisionRole, SampleTextRole, SampleEpochRole,
@@ -547,7 +547,7 @@ bool WatchlistModel::setResult(int row, QString status, QString text, WatchSampl
 	if (marked)
 		roles.append(ChangedAtRole);
 	if (read)
-		roles.append(WriteStateRole);
+		roles.append(WriteOutcomeRole);
 	Q_EMIT dataChanged(index(row, 0), index(row, 0), roles);
 	return true;
 }
@@ -606,20 +606,21 @@ QString WatchlistModel::heldText(int row) const
 	return row >= 0 && row < count_ ? rows_[row].heldText : QString{};
 }
 
-bool WatchlistModel::setWriteState(int row, const QString& state, const QString& written)
+bool WatchlistModel::setWriteOutcome(int row, Outcome outcome, bool writing, const QString& written)
 {
 	if (changing_ || row < 0 || row >= count_)
 		return false;
 	auto& r = rows_[row];
-	r.writeState = state;
-	if (state == QStringLiteral("pending")) {
+	r.writeOutcome = outcome;
+	r.writing = writing;
+	if (writing) {
 		r.writtenText = written;
 		r.writtenAt = nowMs();
 		r.ownChange = true;
 	} else if (!written.isEmpty()) {
 		r.writtenText = written;
 	}
-	Q_EMIT dataChanged(index(row, 0), index(row, 0), {WriteStateRole, WrittenTextRole, WrittenAtRole});
+	Q_EMIT dataChanged(index(row, 0), index(row, 0), {WriteOutcomeRole, WritingRole, WrittenTextRole, WrittenAtRole});
 	return true;
 }
 
@@ -1101,8 +1102,10 @@ QVariant WatchlistModel::data(const QModelIndex& index, int role) const
 			return row.heldReason;
 		case HeldKindRole:
 			return row.heldKind;
-		case WriteStateRole:
-			return row.writeState;
+		case WriteOutcomeRole:
+			return int(row.writeOutcome);
+		case WritingRole:
+			return row.writing;
 		case WrittenTextRole:
 			return row.writtenText;
 		case WrittenAtRole:
@@ -1200,7 +1203,8 @@ QHash<int, QByteArray> WatchlistModel::roleNames() const
 	        {HeldTextRole, "heldText"},
 	        {HeldReasonRole, "heldReason"},
 	        {HeldKindRole, "heldKind"},
-	        {WriteStateRole, "writeState"},
+	        {WriteOutcomeRole, "writeOutcome"},
+	        {WritingRole, "writing"},
 	        {WrittenTextRole, "writtenText"},
 	        {WrittenAtRole, "writtenAt"},
 	        {ChangedAtRole, "changedAt"},
