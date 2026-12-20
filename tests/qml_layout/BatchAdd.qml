@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import Telemetry.UX
+import Telemetry.Fakes
 
 ApplicationWindow {
     width: 760
@@ -24,7 +25,8 @@ ApplicationWindow {
         property bool allowMutations: true
         readonly property var batchItems: batchAddItems
         // The selected item as Details shows it: nothing selected here.
-        readonly property QtObject batchItem: QtObject {
+        readonly property QtObject batchItem: QmlObjectDetails { source: fixtureProvider.batchItemState }
+        readonly property QtObject batchItemState: QtObject {
             readonly property string selection: ""
             readonly property int item: 0
             readonly property string operation: ""

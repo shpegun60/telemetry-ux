@@ -1346,6 +1346,7 @@ struct DynamicConfiguratorProvider::Impl {
 	ProviderDeviceTree* treeFacet = nullptr;
 	ProviderTreeDrops* dropsFacet = nullptr;
 	ProviderValueDeclarations* declarationsFacet = nullptr;
+	ProviderEndpointDetails* detailsFacet = nullptr;
 	mutable modbus_rows::Map modbusMap;
 	mutable quint64 modbusBuiltFor = 0;
 	mutable bool modbusBuilt = false;
@@ -2237,6 +2238,7 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
 	d->treeFacet = new ProviderDeviceTree(this);
 	d->dropsFacet = new ProviderTreeDrops(this);
 	d->declarationsFacet = new ProviderValueDeclarations(this);
+	d->detailsFacet = new ProviderEndpointDetails(this);
 	connect(this, &DynamicConfiguratorProvider::stateChanged, this, &PanelProvider::changed);
 	d->definitions.setSourceModel(&d->endpoints);
 	d->itemDefinitions.setSourceModel(&d->endpoints);
@@ -4628,6 +4630,11 @@ ValueDeclarations* DynamicConfiguratorProvider::declarations() const
 	return d->declarationsFacet;
 }
 
+EndpointDetails* DynamicConfiguratorProvider::details() const
+{
+	return d->detailsFacet;
+}
+
 ProviderModbusMap::ProviderModbusMap(DynamicConfiguratorProvider* provider)
     : ModbusMap(provider), provider_(provider), connected_(provider->connected()), busy_(provider->busy()),
       allowMutations_(provider->allowMutations())
@@ -6486,9 +6493,9 @@ QVariantMap DynamicConfiguratorProvider::completionCheck(int target, const QStri
 }
 
 BatchItemDetails::BatchItemDetails(DynamicConfiguratorProvider* provider)
-    : QObject(provider), provider_(provider)
+    : EndpointDetails(provider), provider_(provider)
 {
-	connect(provider, &DynamicConfiguratorProvider::stateChanged, this, &BatchItemDetails::stateChanged);
+	connect(provider, &DynamicConfiguratorProvider::stateChanged, this, &EndpointDetails::changed);
 	connect(provider, &DynamicConfiguratorProvider::batchFinished, this, [this] { Q_EMIT readFinished(true); });
 }
 
@@ -6615,7 +6622,7 @@ bool BatchItemDetails::canEdit() const
 	return provider_->d->batch.canEdit() && provider_->allowMutations();
 }
 
-QVariantMap BatchItemDetails::detailsStatus() const
+QVariantMap BatchItemDetails::status() const
 {
 	const auto& p = *provider_->d;
 	const auto* row = p.batch.selectedRow();

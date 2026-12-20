@@ -5,6 +5,7 @@
 // row off while the Batch runs; a click away adding nothing (WL-10b). What
 // the row lists and says is PathCompletion's over a real provider
 // (PathCompletion.cpp); this fixture provider is no completion source. MIT.
+#include "../support/PanelFakes.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QtCore/QDir>
 #include <QtGui/QColor>
@@ -222,6 +223,7 @@ int main(int argc, char** argv)
 	QQuickStyle::setStyle(QStringLiteral("Basic"));
 	// Details shows each row's kind with KindIcon (a ToolIcon).
 	telemetry::ux::registerQmlTypes();
+	telemetry::ux::fakes::QmlObjectDetails::registerQml();
 	qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& text) {
 		if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
 			++warnings;

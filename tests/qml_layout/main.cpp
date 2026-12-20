@@ -139,6 +139,7 @@ int main(int argc, char** argv)
 	// The Device tree shows its rows through the module's C++ types.
 	telemetry::ux::registerQmlTypes();
 	telemetry::ux::fakes::FakeDeviceTree::registerQml();
+	telemetry::ux::fakes::QmlObjectDetails::registerQml();
 	if (argc != 2)
 		return 2;
 	telemetry::integration::qt::ConnectionSession session;

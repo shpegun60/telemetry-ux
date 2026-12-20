@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Window
 import Telemetry.UX
+import Telemetry.Fakes
 
 Window {
     id: win
@@ -62,11 +63,12 @@ Window {
             detailsStatus = null
         }
     }
+    QmlObjectDetails { id: facets; source: fake }
     EndpointPanel {
         id: panel
         objectName: "treePanel"
         anchors.fill: parent
-        provider: fake
+        details: facets
     }
     // The panel keeps its own folds; a host's (the Batch's) is given.
     FoldMemory { id: hostMemory }

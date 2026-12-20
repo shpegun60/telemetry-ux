@@ -35,17 +35,47 @@ Pane {
     // gives these words to the area that holds the panel -
     // `UndoScope.refusal: details.undoRefusal` - so Ctrl+Z there outside a
     // field takes back nothing and says why; the Edit menu still names its step.
-    readonly property string undoRefusal: provider.commandSelected || provider.serviceSelected
+    readonly property string undoRefusal: commandSelected || serviceSelected
                                           ? qsTr("Undo does not take back what is sent to the device.")
                                           : qsTr("Undo does not take back a write. To go back, apply the old value.")
-    readonly property bool hasSelection: provider.selection.length > 0
-    required property var provider
+    readonly property bool hasSelection: selection.length > 0
+    // Optional: a host hands the facets below one by one, or hands the
+    // PanelProvider that has them all (UX-4c). A host's own object with a
+    // `details` (and the others) property serves as well.
+    property var provider: null
+    // The selected endpoint: tables, status line, what it can do (the models'
+    // contract is written in EndpointDetails.hpp). Null shows the empty panel.
+    property EndpointDetails details: provider && provider.details ? provider.details : null
+    // Read, Apply and how a write ended; null: no Read, Cancel or Apply.
+    readonly property FieldActions fieldActions: details && details.fieldActions ? details.fieldActions : null
+    // Execute, Call and how they ended; null: no Execute and no Call.
+    readonly property CallActions calls: details && details.calls ? details.calls : null
+    // The device's tree: a breadcrumb's group is revealed in it. Null: only
+    // groupRevealRequested is emitted.
+    property DeviceTree tree: provider && provider.tree ? provider.tree : null
+    // The device's Modbus map: the Modbus line under line 2.
+    property ModbusMap modbusMap: provider && provider.modbusMap ? provider.modbusMap : null
+    // What the device declares of a value (the row menu's Properties).
+    property ValueDeclarations declarations: provider && provider.declarations ? provider.declarations : null
+    // What the selection is, null-safe, for the bindings below.
+    readonly property string selection: details ? details.selection : ""
+    readonly property bool commandSelected: !!details && details.commandSelected
+    readonly property bool serviceSelected: !!details && details.serviceSelected
+    readonly property bool editing: !!details && details.editing
+    readonly property var valuesModel: details ? details.values : null
+    readonly property var responsesModel: details ? details.responses : null
+    // A property of its own, so a table is handed its model again only when
+    // the model is another one (a facet's one change notice moves them all).
+    readonly property var definitionsModel: details ? details.definitions : null
+    readonly property string writeOutcomeText: fieldActions ? fieldActions.outcomeText : ""
+    readonly property string commandOutcomeText: calls ? calls.commandOutcomeText : ""
+    readonly property string serviceOutcomeText: calls ? calls.serviceOutcomeText : ""
     property int categoryFilter: 0
     property Component headerComponent: null
     property Component footerComponent: null
     // The header's title: the path. A host that shows something else (the
     // Batch's pane) names it otherwise.
-    property string title: provider.selection
+    property string title: selection
     // The widest unit among the values on show (VL-1): every value cell's
     // unit slot is that wide, so the digits stand right on one edge and the
     // units start at one x. Grows while a table shows, back to 0 for another.
@@ -62,8 +92,8 @@ Pane {
     signal groupRevealRequested(string path)
     function revealGroup(path) {
         groupRevealRequested(path)
-        if (provider && provider.tree)
-            provider.tree.revealGroup(path)
+        if (tree)
+            tree.revealGroup(path)
     }
     // Words before line 2, as the Batch's pane says "Item 3 · ".
     property string infoPrefix: ""
@@ -71,10 +101,10 @@ Pane {
     property Component actionsComponent: null
     // What the panel says with nothing selected, where the title would be.
     property string emptyText: qsTr("Select a Field, Command or Service in the Device tree.")
-    readonly property int selectedCategory: provider.commandSelected ? 2 : provider.serviceSelected ? 3 : 1
-    readonly property bool selectionMatches: categoryFilter === 0 || (provider.selection.length > 0 && selectedCategory === categoryFilter)
-    readonly property bool disconnected: typeof provider.connected === "boolean" && !provider.connected
-    readonly property var selectionInfo: typeof provider.selectionInfo === "object" && provider.selectionInfo ? provider.selectionInfo : ({})
+    readonly property int selectedCategory: commandSelected ? 2 : serviceSelected ? 3 : 1
+    readonly property bool selectionMatches: categoryFilter === 0 || (selection.length > 0 && selectedCategory === categoryFilter)
+    readonly property bool disconnected: !!details && !details.connected
+    readonly property var selectionInfo: details && details.selectionInfo ? details.selectionInfo : ({})
     property int valueModelRevision: 0
     property int responseModelRevision: 0
     // Moved one turn after rows come or go; the tables' root indexes follow only the resets.
@@ -85,10 +115,10 @@ Pane {
     property double valuesResetAt: 0
     property double responsesResetAt: 0
     // Changes are off: what the selection would need them for, in words.
-    readonly property bool changesOff: typeof provider.allowMutations === "boolean" && !provider.allowMutations
+    readonly property bool changesOff: !!details && !details.allowMutations
     property string refusalText: !showSelection || !hasSelection || disconnected || !changesOff ? ""
-        : provider.commandSelected ? qsTr("Changes are off. Allow changes to execute this Command.")
-        : provider.serviceSelected ? qsTr("Changes are off. Allow changes to call this Service.")
+        : commandSelected ? qsTr("Changes are off. Allow changes to execute this Command.")
+        : serviceSelected ? qsTr("Changes are off. Allow changes to call this Service.")
         : selectionInfo.writable === true ? qsTr("Changes are off. Allow changes to edit this Field.") : ""
     // The rows a table shows under its root: a section's under its heading,
     // a Field's from its root row.
@@ -104,14 +134,14 @@ Pane {
     readonly property bool noArguments: {
         void valueModelRevision
         void valueRowsRevision
-        if (!showSelection || !hasSelection || !(provider.commandSelected || provider.serviceSelected))
+        if (!showSelection || !hasSelection || !(commandSelected || serviceSelected))
             return false
         // Its size is known once its type is (a provider without the
         // schema says neither).
         if (typeof selectionInfo.wireBytes === "number" && typeof selectionInfo.typeText === "string"
             && selectionInfo.typeText.length > 0)
             return selectionInfo.wireBytes === 0
-        return !provider.busy && contentRows(provider.values, true) === 0
+        return !providerBusy && contentRows(valuesModel, true) === 0
     }
     // A Service whose response holds nothing.
     readonly property bool noResponseValues: showResponse && typeof selectionInfo.responseWireBytes === "number"
@@ -121,28 +151,26 @@ Pane {
     readonly property bool showMetadata: {
         void valueModelRevision
         void valueRowsRevision
-        if (!showSelection || disconnected || !hasSelection || selectedCategory !== 1 || provider.editing ||
-            typeof provider.definitions !== "object" || !provider.definitions ||
-            typeof provider.definitionRootIndex === "undefined")
+        if (!showSelection || disconnected || !hasSelection || selectedCategory !== 1 || editing ||
+            !details || !details.definitions)
             return false
-        return provider.values && typeof provider.values.rowCount === "function" && provider.values.rowCount() === 0
+        return valuesModel && typeof valuesModel.rowCount === "function" && valuesModel.rowCount() === 0
     }
     // The complete Configurator keeps its empty workspace and host extension
     // slots while offline. Category-only panels show retained outcomes alone.
     readonly property bool showSelection: selectionMatches && (categoryFilter === 0 || !disconnected)
     // A Service's response, below its request: offline too, its values
     // stale or "–" as the provider keeps them.
-    readonly property bool showResponse: (categoryFilter === 0 || categoryFilter === 3) && provider.serviceSelected === true
+    readonly property bool showResponse: (categoryFilter === 0 || categoryFilter === 3) && serviceSelected
                                          && showSelection && hasSelection
     // The response the provider holds belongs to the Service on show.
-    readonly property bool responseMatches: typeof provider.serviceResponseEndpoint !== "string"
-                                            || provider.serviceResponseEndpoint.length === 0
-                                            || provider.serviceResponseEndpoint === provider.selection
-    property string contextHelp: provider.serviceSelected
+    readonly property bool responseMatches: !details || details.serviceResponseEndpoint.length === 0
+                                            || details.serviceResponseEndpoint === selection
+    property string contextHelp: serviceSelected
         ? qsTr("Request values start at the device's defaults where it declares them, else at zero. Call sends one request. The response is kept until the next accepted change or session.")
-        : provider.commandSelected
+        : commandSelected
         ? qsTr("Arguments start at the device's defaults where it declares them, else at zero. Execute sends the Command once. Accepted does not confirm that the device completed it.")
-        : provider.editing
+        : editing
         ? qsTr("You are editing a draft. Apply writes it once, then reads the device again. Floating-point values show the exact encoded value below the input.")
         : qsTr("The type and structure come from the Descriptor. Read reads the Field; expanding its definition does not send requests.")
 
@@ -181,9 +209,9 @@ Pane {
     // Empty when the device publishes no map, or none for this Field, and on a
     // provider without one (the Batch's item).
     readonly property string modbusLine: {
-        const map = provider.modbusMap
+        const map = modbusMap
         void (map ? map.state : "")
-        return selectedCategory >= 1 && hasSelection && map ? map.line(provider.selection) : ""
+        return selectedCategory >= 1 && hasSelection && map ? map.line(selection) : ""
     }
     // The status line: {text, failed, tip}, the state said once. A provider
     // that says it (detailsStatus) is taken at its word; otherwise it is made
@@ -191,24 +219,24 @@ Pane {
     readonly property var statusInfo: {
         void valueModelRevision
         void valueRowsRevision
-        if (typeof provider.detailsStatus === "object" && provider.detailsStatus
-            && typeof provider.detailsStatus.text === "string")
-            return provider.detailsStatus
+        if (details && details.status && typeof details.status.text === "string")
+            return details.status
         if (!hasSelection)
             return ({ text: "", failed: false, tip: "" })
-        if (provider.busy)
-            return ({ text: provider.commandSelected ? qsTr("Executing…") : provider.serviceSelected ? qsTr("Calling…")
-                            : provider.editing ? qsTr("Writing…") : qsTr("Reading…"), failed: false, tip: "" })
-        if (selectedCategory === 1 && provider.editing)
+        if (providerBusy)
+            return ({ text: commandSelected ? qsTr("Executing…") : serviceSelected ? qsTr("Calling…")
+                            : editing ? qsTr("Writing…") : qsTr("Reading…"), failed: false, tip: "" })
+        if (selectedCategory === 1 && editing)
             return ({ text: qsTr("Edited, not applied"), failed: false, tip: "" })
-        const outcome = selectedCategory === 2 ? provider.commandOutcome : selectedCategory === 3 ? provider.serviceOutcome
-            : provider.writeOutcome
-        const attention = selectedCategory === 2 ? provider.commandOutcomeNeedsAttention
-            : selectedCategory === 3 ? provider.serviceOutcomeNeedsAttention : provider.writeOutcomeNeedsAttention
-        if (typeof outcome === "string" && outcome.length > 0)
-            return ({ text: outcome, failed: attention === true, tip: "" })
-        const read = !!provider.values && typeof provider.values.rowCount === "function" && provider.values.rowCount() > 0
-            && provider.values.shape !== true
+        const outcome = selectedCategory === 2 ? commandOutcomeText : selectedCategory === 3 ? serviceOutcomeText
+            : writeOutcomeText
+        const attention = selectedCategory === 2 ? !!calls && calls.commandOutcomeNeedsAttention
+            : selectedCategory === 3 ? !!calls && calls.serviceOutcomeNeedsAttention
+            : !!fieldActions && fieldActions.outcomeNeedsAttention
+        if (outcome.length > 0)
+            return ({ text: outcome, failed: attention, tip: "" })
+        const read = !!valuesModel && typeof valuesModel.rowCount === "function" && valuesModel.rowCount() > 0
+            && valuesModel.shape !== true
         return ({ text: selectedCategory === 2 ? qsTr("Not executed yet") : selectedCategory === 3 ? qsTr("Not called yet")
                         : read ? qsTr("Read") : qsTr("Not read yet"), failed: false, tip: "" })
     }
@@ -224,9 +252,9 @@ Pane {
             if ((kind === 0 || kind === category) && typeof text === "string" && text.length > 0)
                 parts.push(text)
         }
-        add(1, provider.writeOutcome)
-        add(2, provider.commandOutcome)
-        add(3, provider.serviceOutcome)
+        add(1, writeOutcomeText)
+        add(2, commandOutcomeText)
+        add(3, serviceOutcomeText)
         return parts.length > 0 ? qsTr("Before the connection dropped: %1").arg(parts.join(" · ")) : ""
     }
     background: Rectangle { color: Theme.surfaceWindow }
@@ -379,11 +407,11 @@ Pane {
     function primaryAction() {
         if (!showSelection || !hasSelection || actionsComponent !== null)
             return false
-        if (provider.commandSelected)
-            return provider.canExecute ? (provider.executeCommand(), true) : false
-        if (provider.serviceSelected)
-            return provider.canCallService ? (provider.callService(), true) : false
-        return provider.editing && provider.canApply ? (provider.apply(), true) : false
+        if (commandSelected)
+            return calls && calls.canExecute ? (calls.executeCommand(), true) : false
+        if (serviceSelected)
+            return calls && calls.canCallService ? (calls.callService(), true) : false
+        return editing && fieldActions && fieldActions.canApply ? (fieldActions.apply(), true) : false
     }
     Keys.onPressed: function(event) {
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier))
@@ -446,7 +474,7 @@ Pane {
     // be edited at once: one read per selection, none while another is pending
     // and none for a Field already read. Anything the provider starts before
     // the turn ends (a Read pressed, a host's own request) takes its place.
-    readonly property string selectedPath: hasSelection ? provider.selection : ""
+    readonly property string selectedPath: hasSelection ? selection : ""
     // The definition table is made again for every selection. A filter change
     // under a table that has rows open leaves the TreeView's flattened rows
     // behind (the members listed twice, or the rows of the Field before); a
@@ -466,7 +494,7 @@ Pane {
         readTimer.restart()
         bodyScroll.contentY = 0
     }
-    readonly property bool providerBusy: provider.busy === true
+    readonly property bool providerBusy: !!details && details.busy
     // An action ran and ended: the status line's time flashes once, so a
     // Read at the same values is visibly new. A failure does not flash: its
     // glyph and words say it.
@@ -501,14 +529,14 @@ Pane {
             return
         readArmed = false
         if (!showSelection || !hasSelection || selectedCategory !== 1 || disconnected
-            || provider.allowMutations !== true || selectionInfo.readable === false
-            || provider.busy || provider.editing || !provider.canRefresh)
+            || !details || !details.allowMutations || selectionInfo.readable === false
+            || providerBusy || editing || !fieldActions || !fieldActions.canRefresh)
             return
         // A structure-only table (shape) is not read yet.
-        const values = provider.values
+        const values = valuesModel
         if (values && typeof values.rowCount === "function" && values.rowCount() > 0 && values.shape !== true)
             return
-        provider.refresh()
+        fieldActions.refresh()
     }
     // One root per table: a section heading (Arguments, Request, Response) or
     // the Field's own root row, never both. Under a heading the table shows the
@@ -517,9 +545,9 @@ Pane {
         // The model says what it holds at the moment it is reset; the
         // provider's selection flags may follow a moment later.
         void valueModelRevision
-        const values = provider.values
+        const values = valuesModel
         return values && typeof values.sectioned === "function" ? values.sectioned()
-            : provider.commandSelected === true || provider.serviceSelected === true
+            : commandSelected || serviceSelected
     }
     function contentRoot(model, withHeading) {
         if (!model || typeof model.index !== "function")
@@ -543,7 +571,6 @@ Pane {
     }
     // The tables are set to their defaults and what the user had opened when
     // the model, the selection or the panel itself arrives.
-    readonly property var valuesModel: provider.values
     onValuesModelChanged: rootFetch.restart()
     Component.onCompleted: rootFetch.restart()
     Timer {
@@ -561,9 +588,9 @@ Pane {
         // Rows fetched under a root the table has not taken yet would be
         // shown twice once it does.
         if (typeof valueTree === "undefined" || !valueTree || panel.viewCaughtUp(valueTree))
-            panel.fetchRoot(panel.provider.values, panel.headed)
+            panel.fetchRoot(panel.valuesModel, panel.headed)
         if (typeof responseTree === "undefined" || !responseTree || panel.viewCaughtUp(responseTree))
-            panel.fetchRoot(panel.provider.responses, true)
+            panel.fetchRoot(panel.responsesModel, true)
         if (typeof valueTree !== "undefined" && valueTree && !panel.showMetadata)
             panel.restoreFolds(valueTree)
         if (typeof responseTree !== "undefined" && responseTree && responseSection.hasRows)
@@ -642,7 +669,7 @@ Pane {
     property var foldMemory: null
     property string foldScope: ""
     readonly property var memory: foldMemory !== null ? foldMemory : ownMemory
-    readonly property string memoryScope: foldScope.length > 0 ? foldScope : "endpoint:" + provider.selection
+    readonly property string memoryScope: foldScope.length > 0 ? foldScope : "endpoint:" + selection
     FoldMemory { id: ownMemory }
     // The root row of a Field's table opens by default; one constant.
     readonly property bool rootOpenByDefault: true
@@ -818,19 +845,19 @@ Pane {
         view.scheduleActive()
     }
     function hasProperties(view) {
-        return !!view && !!panel.provider.values
-            && (view.section === "response" ? typeof panel.provider.replyProperties === "function" : !!panel.provider.declarations)
+        return !!view && !!panel.valuesModel && !!panel.details
+            && (view.section === "response" || !!panel.declarations)
     }
     // A value's properties beside its row (VL-3g): what its device declares.
     function showProperties(view, row) {
         if (!hasProperties(view) || row < 0)
             return false
         const reply = view.section === "response"
-        const values = reply ? panel.provider.responses : panel.provider.values
+        const values = reply ? panel.responsesModel : panel.valuesModel
         const index = view.modelIndex(Qt.point(0, row))
         const rowPath = values && typeof values.pathOf === "function" ? values.pathOf(index) : ""
-        const path = typeof panel.provider.detailsPath === "function" ? panel.provider.detailsPath(rowPath) : rowPath
-        const facts = reply ? panel.provider.replyProperties(rowPath) : panel.provider.declarations.properties(path)
+        const path = panel.details.path(rowPath)
+        const facts = reply ? panel.details.replyProperties(rowPath) : panel.declarations.properties(path)
         const item = view.itemAtCell(Qt.point(0, row))
         // A reply's value is named for reading: no path of the one grammar
         // names it, so there is none to copy.
@@ -939,14 +966,14 @@ Pane {
         rowMenu.defaultWords = cell && typeof cell.defaultWords === "string" && cell.defaultWords.length > 0
             ? cell.defaultWords : rowMenu.defaultText
         rowMenu.canReset = rowMenu.defaultText.length > 0 && !!cell && cell.editable === true && !panel.changesOff
-            && !panel.provider.busy && cell.editorText !== rowMenu.defaultText
+            && !panel.providerBusy && cell.editorText !== rowMenu.defaultText
         // A branch or the root: its values' defaults at once (VL-3e R2).
-        const values = panel.provider.values
+        const values = panel.valuesModel
         const index = view && values ? view.modelIndex(Qt.point(0, row)) : null
         rowMenu.branchRow = !!index && !!values && values.hasChildren(index)
         rowMenu.valuePath = rowMenu.branchRow && typeof values.pathOf === "function" ? values.pathOf(index) : ""
-        const under = rowMenu.branchRow && typeof panel.provider.defaultsUnder === "function"
-            ? panel.provider.defaultsUnder(rowMenu.valuePath) : ({ declared: 0, differing: 0 })
+        const under = rowMenu.branchRow && panel.details
+            ? panel.details.defaultsUnder(rowMenu.valuePath) : ({ declared: 0, differing: 0 })
         rowMenu.defaultsDeclared = under.declared || 0
         rowMenu.defaultsDiffering = under.differing || 0
         rowMenu.hasProperties = hasProperties(view)
@@ -957,7 +984,7 @@ Pane {
     function resetToDefault(view, row, text) {
         if (!view || text.length === 0)
             return false
-        return panel.provider.setScalarText(view.modelIndex(Qt.point(0, row)), text)
+        return !!panel.details && panel.details.setScalarText(view.modelIndex(Qt.point(0, row)), text)
     }
     RowMenu {
         id: rowMenu
@@ -986,14 +1013,14 @@ Pane {
         RowMenuItem {
             objectName: "detailsResetDefaults"
             offered: rowMenu.branchRow && rowMenu.defaultsDeclared > 0
-            able: rowMenu.defaultsDiffering > 0 && !panel.changesOff && !panel.provider.busy
+            able: rowMenu.defaultsDiffering > 0 && !panel.changesOff && !panel.providerBusy
             // How many, when there is one to reset: never "Reset 0 values".
             text: rowMenu.defaultsDiffering > 1 ? qsTr("Reset %Ln values to their defaults", "", rowMenu.defaultsDiffering)
                 : rowMenu.defaultsDiffering === 1 ? qsTr("Reset 1 value to its default")
                                                   : qsTr("Reset values to their defaults")
             onTriggered: {
-                if (typeof panel.provider.resetDefaultsUnder === "function")
-                    panel.provider.resetDefaultsUnder(rowMenu.valuePath)
+                if (panel.details)
+                    panel.details.resetDefaultsUnder(rowMenu.valuePath)
             }
         }
         RowMenuSeparator {}
@@ -1460,8 +1487,8 @@ Pane {
                         panel.openNext(cellRow.treeView, cellRow.row, forward)
                     }
                     onFinished: function(byKey) {
-                        if (typeof panel.provider.closeValue === "function")
-                            panel.provider.closeValue()
+                        if (panel.details)
+                            panel.details.closeValue()
                         if (byKey && cellRow.treeView)
                             cellRow.treeView.forceActiveFocus()
                     }
@@ -1631,8 +1658,9 @@ Pane {
                                 objectName: "refreshButton"
                                 readonly property bool working: panel.providerBusy && panel.selectedCategory === 1
                                 text: working ? qsTr("Reading…") : qsTr("Read")
-                                visible: !panel.provider.commandSelected && !panel.provider.serviceSelected && !panel.provider.editing
-                                enabled: !working && panel.provider.canRefresh === true; onClicked: panel.provider.refresh()
+                                visible: !!panel.fieldActions && !panel.commandSelected && !panel.serviceSelected && !panel.editing
+                                enabled: !working && !!panel.fieldActions && panel.fieldActions.canRefresh
+                                onClicked: panel.fieldActions.refresh()
                                 Layout.preferredHeight: Type.controlHeight
                                 Layout.minimumWidth: Math.ceil(readWords.advanceWidth) + leftPadding + rightPadding
                                 ActionMetrics { id: readWords; button: refreshButton; text: qsTr("Reading…") }
@@ -1640,8 +1668,8 @@ Pane {
                             }
                             Button {
                                 objectName: "cancelEditButton"; text: qsTr("Cancel")
-                                visible: panel.provider.editing === true && !panel.provider.commandSelected && !panel.provider.serviceSelected
-                                enabled: !panel.provider.busy; onClicked: panel.provider.cancelEdit()
+                                visible: !!panel.fieldActions && panel.editing && !panel.commandSelected && !panel.serviceSelected
+                                enabled: !panel.providerBusy; onClicked: panel.fieldActions.cancelEdit()
                                 Layout.preferredHeight: Type.controlHeight
                                 ToolTip.visible: hovered; ToolTip.delay: 700
                                 ToolTip.text: qsTr("Put back the values read; nothing is written")
@@ -1651,8 +1679,9 @@ Pane {
                                 objectName: "applyButton"
                                 readonly property bool working: panel.providerBusy && panel.selectedCategory === 1
                                 text: working ? qsTr("Applying…") : qsTr("Apply")
-                                visible: panel.provider.editing === true && !panel.provider.commandSelected && !panel.provider.serviceSelected
-                                enabled: !working && panel.provider.canApply === true; onClicked: panel.provider.apply()
+                                visible: !!panel.fieldActions && panel.editing && !panel.commandSelected && !panel.serviceSelected
+                                enabled: !working && !!panel.fieldActions && panel.fieldActions.canApply
+                                onClicked: panel.fieldActions.apply()
                                 Layout.preferredHeight: Type.controlHeight
                                 Layout.minimumWidth: Math.ceil(applyWords.advanceWidth) + leftPadding + rightPadding
                                 ActionMetrics { id: applyWords; button: applyButton; text: qsTr("Applying…") }
@@ -1665,9 +1694,9 @@ Pane {
                                 objectName: "executeButton"
                                 readonly property bool working: panel.providerBusy && panel.selectedCategory === 2
                                 text: working ? qsTr("Executing…") : qsTr("Execute")
-                                visible: panel.provider.commandSelected === true
-                                enabled: !working && panel.provider.canExecute === true
-                                onClicked: panel.provider.executeCommand()
+                                visible: !!panel.calls && panel.commandSelected
+                                enabled: !working && !!panel.calls && panel.calls.canExecute
+                                onClicked: panel.calls.executeCommand()
                                 Layout.preferredHeight: Type.controlHeight
                                 Layout.minimumWidth: Math.ceil(executeWords.advanceWidth) + leftPadding + rightPadding
                                 ActionMetrics { id: executeWords; button: executeButton; text: qsTr("Executing…") }
@@ -1680,9 +1709,9 @@ Pane {
                                 objectName: "callServiceButton"
                                 readonly property bool working: panel.providerBusy && panel.selectedCategory === 3
                                 text: working ? qsTr("Calling…") : qsTr("Call")
-                                visible: panel.provider.serviceSelected === true
-                                enabled: !working && panel.provider.canCallService === true
-                                onClicked: panel.provider.callService()
+                                visible: !!panel.calls && panel.serviceSelected
+                                enabled: !working && !!panel.calls && panel.calls.canCallService
+                                onClicked: panel.calls.callService()
                                 Layout.preferredHeight: Type.controlHeight
                                 Layout.minimumWidth: Math.ceil(callWords.advanceWidth) + leftPadding + rightPadding
                                 ActionMetrics { id: callWords; button: callButton; text: qsTr("Calling…") }
@@ -1860,11 +1889,11 @@ Pane {
                             objectName: "endpointAllowChanges"
                             text: qsTr("Allow changes")
                             flat: true
-                            enabled: !panel.provider.busy
-                            // A provider may refuse, or keep the switch to itself.
+                            enabled: !panel.providerBusy
+                            // A backend may refuse, or keep the switch to itself.
                             onClicked: {
                                 try {
-                                    panel.provider.allowMutations = true
+                                    panel.details.allowMutations = true
                                 } catch (error) {
                                     console.warn("Changes could not be allowed: " + error)
                                 }
@@ -1895,7 +1924,7 @@ Pane {
                     QuietLine {
                         objectName: "noArgumentsLabel"
                         visible: panel.noArguments
-                        text: panel.provider.serviceSelected ? qsTr("No request values.") : qsTr("No arguments.")
+                        text: panel.serviceSelected ? qsTr("No request values.") : qsTr("No arguments.")
                     }
                     Loader {
                         id: metadataLoader
@@ -1918,7 +1947,7 @@ Pane {
                                 // root is the Field's parent, so the Field is row 0. Set on
                                 // the next turn: showing the rows loads them, which must not
                                 // happen inside a host's selection.
-                                readonly property var definitionRoot: panel.provider.definitionRootIndex
+                                readonly property var definitionRoot: panel.details ? panel.details.definitionRootIndex : undefined
                                 function showDefinition() {
                                     rootIndex = definitionRoot
                                     fieldRoot.restart()
@@ -1952,7 +1981,7 @@ Pane {
                                     interval: 0
                                     onTriggered: panel.openDefinitionRoot(metadataTree)
                                 }
-                                model: panel.provider.definitions; rootIndex: definitionRoot
+                                model: panel.definitionsModel; rootIndex: definitionRoot
                                 activeFocusOnTab: true
                                 selectionModel: ItemSelectionModel { model: metadataTree.model }
                                 // Tab leaves the view and the arrows move within it, as in any
@@ -2003,11 +2032,11 @@ Pane {
                         windowTop: blocks.y + valueSection.y + valueSlot.y
                         section: panel.headed ? "request" : "value"
                         headed: panel.headed
-                        model: panel.provider.values
+                        model: panel.valuesModel
                         rootIndex: {
                             void panel.valueModelRevision
                             void panel.valueRowsRevision
-                            return panel.contentRoot(panel.provider.values, panel.headed)
+                            return panel.contentRoot(panel.valuesModel, panel.headed)
                         }
                         activeFocusOnTab: true
                         editTriggers: TableView.NoEditTriggers
@@ -2060,19 +2089,19 @@ Pane {
                             gridCells: gridRow && model.gridCells !== undefined ? model.gridCells : []
                             gridParent: model.gridParent === true
                             gridItems: itemCount
-                            cellsLocked: panel.changesOff || panel.provider.busy
+                            cellsLocked: panel.changesOff || panel.providerBusy
                             cellSetText: function(index, text) {
-                                const values = panel.provider.values
-                                return !!values && panel.provider.setScalarText(
+                                const values = panel.valuesModel
+                                return !!values && panel.details.setScalarText(
                                     values.index(index, 0, valueTree.index(valueDelegate.row, 0)), text)
                             }
                             cellLimitsCheck: function(index, text) {
-                                const values = panel.provider.values
+                                const values = panel.valuesModel
                                 return values && typeof values.limitsRefusal === "function"
                                     ? values.limitsRefusal(values.index(index, 0, valueTree.index(valueDelegate.row, 0)), text) : ""
                             }
                             cellStepText: function(index, text, direction) {
-                                const values = panel.provider.values
+                                const values = panel.valuesModel
                                 return values && typeof values.limitsStepped === "function"
                                     ? values.limitsStepped(values.index(index, 0, valueTree.index(valueDelegate.row, 0)), text, direction) : ""
                             }
@@ -2081,13 +2110,13 @@ Pane {
                             readonly property string note: typeof model.note === "string" ? model.note : ""
                             kind: typeof model.kind === "string" && model.kind.length > 0 ? model.kind
                                 : !isAggregate ? "value" : summaryKind === "struct" ? "struct" : "array"
-                            cellName: rootRow ? panel.lastSegment(panel.provider.selection, name)
+                            cellName: rootRow ? panel.lastSegment(panel.selection, name)
                                 : gridRow && name.indexOf("\u2026") > 0 ? name.substring(0, name.indexOf("\u2026")) + "]" : name
                             // The elements' type is said once, on the array's row.
                             cellType: gridRow ? "" : typeText; cellHint: detail; cellValue: value
                             cellPath: rowPath
-                            pathPrefix: panel.headed ? panel.provider.selection + (panel.provider.serviceSelected ? qsTr(" request: ") : qsTr(" arguments: "))
-                                                      : panel.provider.selection
+                            pathPrefix: panel.headed ? panel.selection + (panel.serviceSelected ? qsTr(" request: ") : qsTr(" arguments: "))
+                                                      : panel.selection
                             container: rootRow
                             unsent: model.unsent === true
                             unsentCount: unsentRows
@@ -2136,29 +2165,29 @@ Pane {
                                 reducedMotion: panel.reducedMotion
                                 // Changes off: the value shows, nothing takes input,
                                 // and the strip above says why.
-                                locked: panel.changesOff || panel.provider.busy
+                                locked: panel.changesOff || panel.providerBusy
                                 setText: function(text) {
-                                    return panel.provider.setScalarText(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), text)
+                                    return panel.details.setScalarText(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), text)
                                 }
                                 limitsCheck: function(text) {
-                                    const values = panel.provider.values
+                                    const values = panel.valuesModel
                                     return values && typeof values.limitsRefusal === "function"
                                         ? values.limitsRefusal(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), text) : ""
                                 }
                                 stepText: function(text, direction) {
-                                    const values = panel.provider.values
+                                    const values = panel.valuesModel
                                     return values && typeof values.limitsStepped === "function"
                                         ? values.limitsStepped(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), text, direction) : ""
                                 }
                                 loadMore: function() {
-                                    panel.provider.values.fetchMore(valueTree.modelIndex(Qt.point(0, valueDelegate.row)))
+                                    panel.valuesModel.fetchMore(valueTree.modelIndex(Qt.point(0, valueDelegate.row)))
                                 }
                                 onTabbed: function(forward) { panel.openNext(valueTree, valueDelegate.row, forward) }
                                 onFinished: function(byKey) {
                                     // A provider whose values are steps (the Batch's item)
                                     // starts the next change of this value as a new one.
-                                    if (typeof panel.provider.closeValue === "function")
-                                        panel.provider.closeValue()
+                                    if (panel.details)
+                                        panel.details.closeValue()
                                     if (byKey)
                                         valueTree.forceActiveFocus()
                                 }
@@ -2172,13 +2201,13 @@ Pane {
                     Footnote {
                         id: valueNote
                         objectName: "valueSectionCaption"
-                        readonly property bool stale: !!panel.provider.values && panel.provider.values.stale === true
-                                                      && typeof panel.provider.values.staleNote === "string"
-                                                      && panel.provider.values.staleNote.length > 0
+                        readonly property bool stale: !!panel.valuesModel && panel.valuesModel.stale === true
+                                                      && typeof panel.valuesModel.staleNote === "string"
+                                                      && panel.valuesModel.staleNote.length > 0
                         visible: !panel.noArguments && text.length > 0
-                        text: stale ? panel.provider.values.staleNote
+                        text: stale ? panel.valuesModel.staleNote
                             : panel.selectedCategory !== 1 ? qsTr("Start at the device's defaults where it declares them, else at zero.")
-                            : typeof panel.provider.valueNote === "string" ? panel.provider.valueNote : ""
+                            : panel.details ? panel.details.valueNote : ""
                     }
                 }
                 // Section 2: a Service's response, under its request at every
@@ -2193,12 +2222,12 @@ Pane {
                     readonly property bool hasRows: {
                         void panel.responseModelRevision
                         void panel.responseRowsRevision
-                        return panel.responseMatches && !!panel.provider.responses && typeof panel.provider.responses.rowCount === "function"
-                            && panel.provider.responses.rowCount() > 0
+                        return panel.responseMatches && !!panel.responsesModel && typeof panel.responsesModel.rowCount === "function"
+                            && panel.responsesModel.rowCount() > 0
                     }
                     // A response from before the request changed, or from before
                     // a call that failed: muted, with a note under it.
-                    readonly property bool stale: !!panel.provider.responses && panel.provider.responses.stale === true
+                    readonly property bool stale: !!panel.responsesModel && panel.responsesModel.stale === true
                     TableHeading {
                         id: responseTableHeader
                         objectName: "responseTableHeader"
@@ -2206,8 +2235,7 @@ Pane {
                         title: qsTr("Response")
                         bare: panel.noResponseValues
                         view: responseTree
-                        Accessible.description: typeof panel.provider.serviceResponseEndpoint === "string"
-                                                ? panel.provider.serviceResponseEndpoint : ""
+                        Accessible.description: panel.details ? panel.details.serviceResponseEndpoint : ""
                     }
                     QuietLine {
                         objectName: "noResponseLabel"
@@ -2226,10 +2254,10 @@ Pane {
                         windowTop: blocks.y + responseSection.y + responseSlot.y
                         section: "response"
                         headed: true
-                        model: panel.provider.responses
+                        model: panel.responsesModel
                         rootIndex: {
                             void panel.responseModelRevision
-                            return panel.contentRoot(panel.provider.responses, true)
+                            return panel.contentRoot(panel.responsesModel, true)
                         }
                         activeFocusOnTab: true
                         Keys.onPressed: function(event) { event.accepted = panel.treeKey(responseTree, event) }
@@ -2269,7 +2297,7 @@ Pane {
                             cellType: gridRow ? "" : typeText; cellHint: stale && staleNote.length > 0 ? staleNote : detail
                             cellValue: value
                             cellPath: typeof model.path === "string" ? model.path : ""
-                            pathPrefix: panel.provider.selection + qsTr(" response: ")
+                            pathPrefix: panel.selection + qsTr(" response: ")
                             container: false
                             kind: typeof model.kind === "string" && model.kind.length > 0 ? model.kind
                                 : !isAggregate ? "value" : summaryKind === "struct" ? "struct" : "array"
@@ -2301,7 +2329,7 @@ Pane {
                                 updatedAt: panel.responsesResetAt
                                 reducedMotion: panel.reducedMotion
                                 loadMore: function() {
-                                    panel.provider.responses.fetchMore(responseTree.modelIndex(Qt.point(0, responseDelegate.row)))
+                                    panel.responsesModel.fetchMore(responseTree.modelIndex(Qt.point(0, responseDelegate.row)))
                                 }
                             }
                         }
@@ -2310,8 +2338,8 @@ Pane {
                     Footnote {
                         objectName: "responseStaleNote"
                         visible: responseSection.hasRows && responseSection.stale && text.length > 0
-                        text: !!panel.provider.responses && typeof panel.provider.responses.staleNote === "string"
-                              ? panel.provider.responses.staleNote : ""
+                        text: !!panel.responsesModel && typeof panel.responsesModel.staleNote === "string"
+                              ? panel.responsesModel.staleNote : ""
                     }
                 }
                 Loader {
@@ -2340,7 +2368,7 @@ Pane {
     Timer { id: valueRevision; interval: 0; onTriggered: ++panel.valueRowsRevision }
     Timer { id: responseRevision; interval: 0; onTriggered: ++panel.responseRowsRevision }
     Connections {
-        target: panel.provider.values
+        target: panel.valuesModel
         ignoreUnknownSignals: true
         function onModelReset() {
             ++panel.valueModelRevision
@@ -2358,7 +2386,7 @@ Pane {
         function onRowsRemoved() { valueRevision.restart() }
     }
     Connections {
-        target: panel.provider.responses
+        target: panel.responsesModel
         function onModelReset() {
             ++panel.responseModelRevision
             panel.responsesResetAt = Date.now()
@@ -2369,7 +2397,7 @@ Pane {
         function onRowsRemoved() { responseRevision.restart() }
     }
     Connections {
-        target: panel.provider
+        target: panel.details
         function onReadFinished(published) {
             ++panel.valueModelRevision
             if (published) {
