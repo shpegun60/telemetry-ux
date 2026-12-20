@@ -24,8 +24,7 @@ class WatchFormats : public PanelFacet {
 	// "dec" (every digit a float holds) or "hex" (the bits).
 	Q_PROPERTY(QString format READ format NOTIFY changed)
 	// Watched rows shown in a format of their own, other than the list's; the
-	// panel marks them by their count. Negative: this backend counts and resets
-	// nothing, and the panel shows no mark and no reset item.
+	// panel marks them by their count.
 	Q_PROPERTY(int ownCount READ ownCount NOTIFY changed)
 public:
 	explicit WatchFormats(QObject* parent = nullptr) : PanelFacet(parent) {}

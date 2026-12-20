@@ -516,8 +516,7 @@ Pane {
     // Every value back to Original at once (WL-3b): the Watchlist's form and
     // every row's own, those kept for paths not watched now too. One change,
     // which Undo takes back while no form has been chosen since.
-    // A negative ownCount says the backend counts and resets nothing: no mark, no reset item.
-    readonly property bool formatsResettable: formatAvailable && watchFormats.ownCount >= 0
+    readonly property bool formatsResettable: formatAvailable
     // Whether a value is shown other than as Original; a method of the
     // facet's, so menus ask it as they open.
     function formatsDiffer() {
