@@ -281,6 +281,7 @@ struct Fixture {
 			return cached && cached->property("text").toString() == text();
 		}));
 		CHECK(cached->property("status") == "Ok" && !warnings);
+		letDetailsRead();
 	}
 
 	void select(const QString& name, int category = 1)
@@ -288,6 +289,17 @@ struct Fixture {
 		auto& model = *qobject_cast<ui::EndpointModel*>(controller.endpoints());
 		const auto found = endpoint(model, name, category);
 		CHECK(found.isValid() && controller.selectEndpoint(found));
+	}
+
+	// Details reads a Field picked while changes are allowed (writes are on
+	// here): let that read start and end, so the action under test is the one
+	// that runs.
+	void letDetailsRead()
+	{
+		QTest::qWait(100);
+		CHECK(await([&] {
+			return !controller.busy();
+		}));
 	}
 
 	QString text()
@@ -315,6 +327,7 @@ void foregroundFailure(Action action, const char* name)
 		fixture.select("Transform", 3);
 	else
 		fixture.select("Value");
+	fixture.letDetailsRead();
 	if (action == Action::Apply || action == Action::Readback) {
 		CHECK(controller.refresh() && await([&] {
 			      return !controller.busy();
@@ -402,6 +415,7 @@ void mutationRetiresWatch(Action action, const char* name, bool refuse, unsigned
 		CHECK(controller.beginEdit());
 		CHECK(controller.setScalarText(controller.values()->index(0, 0), QStringLiteral("123")));
 	}
+	fixture.letDetailsRead();
 	QSignalSpy changed{controller.watchlist(), &QAbstractItemModel::dataChanged};
 	const auto previous = fixture.text();
 	const auto requests = fixture.peer.requests;
