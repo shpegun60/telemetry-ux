@@ -3599,6 +3599,33 @@ TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
 - It needs the SDK release in which `ConnectionSession::connectTransport()` takes any
   medium. The SDK's own serial checks (`read_many_serial`) stay where they are.
 
+## The panels keep the extension points that work (UX-2, December 2026)
+
+A public panel's member stays when it works (setting it changes what the panel shows or
+does, or the signal is emitted when its event happens), is documented in the panel's header
+comment and the module README, and a check sets it or hears it. A member that does nothing,
+a signal never emitted, a second name for one act, a helper a model already offers, or a
+second implementation never reached is removed. A host that still sets a removed property
+fails when its QML loads (an unknown property); one that calls a removed function or connects
+to a removed signal fails when that line runs. Nothing else about the panels changes.
+
+| Removed | Use instead |
+| --- | --- |
+| `EndpointPanel.framed`, `EndpointPanel.scrolls` | Nothing: neither changed anything (the panel has no card and always scrolls as one column). Delete the line. |
+| `EndpointPanel.emptyResponseText` | Nothing: nothing read it; a response before its call shows its structure with an en dash. |
+| `FileViewer.saveAsRequested(localFile)` | Nothing: it was never emitted; "Save a copy as..." writes the copy itself. Connect to nothing. |
+| `FileViewer.saveEditedCopy()` | `FileViewer.saveCopy()`, the same act. |
+| `EndpointTreePanel.dragPaths(index)` | The model's `pathOf(index)` and `isGroup(index)`: an endpoint's path, or every endpoint's under a group, in the model's order. (`WatchlistPanel.dragPaths(row)` stays: the panel uses it.) |
+| `EndpointTreeRow.tableMode` | Nothing: the row is the table row; the second (two-line) layout was never drawn. `twoLines`, `narrow` and `hasMetadata` of the row go with it. `EndpointTreeRow` is a delegate of `EndpointTreePanel`, not an extension point. |
+
+Kept, for hosts: `EndpointPanel.groupRevealRequested(path)` (emitted on every breadcrumb;
+the way a host without a `revealGroup` provider follows it, now heard by a check),
+`headerComponent`, `footerComponent`, `actionsComponent`, `infoPrefix`, `title`, `emptyText`,
+`refusalText`, `contextHelp`, `progressShown`, `categoryFilter`, FileViewer's request signals,
+and the `framed` of `WatchlistPanel` and `EndpointTreePanel`. Internal helpers that were never
+reachable (`EndpointPanel.closeRootRow`, the Watchlist row's `finishEdit`, `pencilRoom`, the
+row's `foldedPreview`) are gone without a replacement.
+
 ## One client API in the SDK (SDK-1 / UX-1, December 2026)
 
 The SDK now has one `client::ValueStatus` and one set of operation names in its four

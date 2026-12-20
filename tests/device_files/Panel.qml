@@ -16,7 +16,6 @@ ApplicationWindow {
     property var lastOpened: null
     property var lastOpenWith: null
     property string lastShown: ""
-    property string lastSaveAs: ""
     // A window's own Ctrl+S, as a host's Save: the files list must keep its
     // Ctrl+S (Download) from it.
     property int windowSaves: 0
@@ -42,6 +41,5 @@ ApplicationWindow {
         z: -1
         anchors.fill: parent
         content: root.viewerContent
-        onSaveAsRequested: function(localFile) { root.lastSaveAs = localFile }
     }
 }

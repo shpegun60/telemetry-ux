@@ -174,8 +174,14 @@ QtObject {
 		expectMarkers(shownMarkers(items),
 		              {"selection", "endpoint", "member", "enum", "watchName", "watchStatus", "watchValue",
 		               "watchSummary", "writeOutcome", "status"});
-		for (const auto* name : {"endpointToolTip", "valueToolTip"})
-			expectToolTip(items, name);
+		// A Device tree row's name tooltip opens only under the pointer: what it
+		// would say is the row's own toolTipText, carrying the literal marker.
+		bool rowTip = false;
+		for (auto* item : items)
+			rowTip = rowTip || (item->isVisible() && item->objectName() == QStringLiteral("endpointRow") &&
+			                    item->property("toolTipText").toString().contains(QStringLiteral("<img")));
+		check(rowTip);
+		expectToolTip(items, "valueToolTip");
 
 		// A Service's response belongs to that Service's Details: connected,
 		// with the Service that answered selected.

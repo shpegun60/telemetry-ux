@@ -1081,19 +1081,16 @@ Pane {
     }
     // Numbers never elide: the column is as wide as the widest one, up to
     // more than half of a narrow list.
-    // Room for the pencil at the value's left while rows can be written, so
-    // it never sits on the digits.
-    readonly property real pencilRoom: 0
     property real numberSeen: 0
     // CO-1: the least Value may be - its numbers never elide - and the width
     // the user gave it, never less.
     readonly property real valueLeast: count === 0 ? 0
-        : Math.max(Math.round(Type.bodyPixels * 4.2), Math.ceil(numberSeen) + pencilRoom) + unitSlot + markSlot
+        : Math.max(Math.round(Type.bodyPixels * 4.2), Math.ceil(numberSeen)) + unitSlot + markSlot
     readonly property real valueColumn: count === 0 ? 0
         : userWidth("value") > 0 ? Math.max(valueLeast, userWidth("value"))
         : Math.max(Math.round(Type.bodyPixels * 4.2),
-                   Math.min(Math.ceil(numberSeen) + pencilRoom, listWidth * 0.55),
-                   Math.min(Math.ceil(valueSeen) + pencilRoom, Type.bodyPixels * 16.5, listWidth * 0.4)) + unitSlot + markSlot
+                   Math.min(Math.ceil(numberSeen), listWidth * 0.55),
+                   Math.min(Math.ceil(valueSeen), Type.bodyPixels * 16.5, listWidth * 0.4)) + unitSlot + markSlot
     // Type never hides (WL-9 A2): as wide as the widest type, 3 to 9.6 body
     // heights; a row whose name would drop below its floor takes its room
     // from its own type, which elides at its right, the whole in its tooltip.
@@ -2912,12 +2909,6 @@ Pane {
                     panel.writeRefusalLeft = false
                     cellLoader.item.begin()
                 }
-                // Closes the cell without writing.
-                function finishEdit(restoreFocus = true) {
-                    if (cellLoader.item)
-                        cellLoader.item.reset()
-                    if (restoreFocus) watchList.forceActiveFocus()
-                }
                 // A reading not yet made, and one a newer reading should have
                 // replaced (family A6).
                 readonly property bool quiet: status === "" || status === "Pending" || status === "Not read" || status === "NotRead"
@@ -3460,7 +3451,6 @@ Pane {
                         font.italic: watchRow.unconfirmed || ((watchRow.stale || watchRow.problem) && watchRow.text.length > 0)
                         color: watchRow.unconfirmed && !watchRow.active ? Theme.textSecondary : watchRow.valueInk
                         horizontalAlignment: watchRow.leftValue ? Text.AlignLeft : Text.AlignRight
-                        leftPadding: watchRow.leftValue ? panel.pencilRoom : 0
                         elide: Text.ElideRight
                     }
                     Row {
