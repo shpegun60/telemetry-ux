@@ -117,7 +117,7 @@ bool failed(const BatchRow& row)
 		return row.status != QStringLiteral("Draft") && row.status != QStringLiteral("Pending") &&
 		       row.status != QStringLiteral("Waiting") && row.status != QStringLiteral("NotSent") && !row.sent.isNull();
 	const auto valueStatus = result.value(QStringLiteral("valueStatus")).toString();
-	if (valueStatus == QStringLiteral("InvalidPayload") || valueStatus == QStringLiteral("TypeMismatch"))
+	if (valueStatus == QStringLiteral("InvalidPayload"))
 		return true;
 	if (result.value(QStringLiteral("accepted")).toBool() || result.value(QStringLiteral("executed")).toBool() ||
 	    result.value(QStringLiteral("succeeded")).toBool())
@@ -190,7 +190,7 @@ DynamicBatch::Why DynamicBatch::why(const BatchRow& row)
 		return out;
 	}
 	const auto valueStatus = result.value(QStringLiteral("valueStatus")).toString();
-	if (valueStatus == QStringLiteral("InvalidPayload") || valueStatus == QStringLiteral("TypeMismatch")) {
+	if (valueStatus == QStringLiteral("InvalidPayload")) {
 		out.words = batchSaid("the reply could not be read");
 		out.sentence = batchSaid("returned a value that could not be read");
 		out.outcome = batchSaid("Unreadable");
@@ -1741,8 +1741,7 @@ void DynamicBatch::poll()
 			row.result = result.result;
 			row.status = itemText(row.operation, row.result);
 			const auto valueStatus = row.result.value(QStringLiteral("valueStatus")).toString();
-			if (valueStatus == QStringLiteral("InvalidPayload") ||
-			    valueStatus == QStringLiteral("TypeMismatch"))
+			if (valueStatus == QStringLiteral("InvalidPayload"))
 				row.status += QStringLiteral(" - invalid response value");
 			else if (!current || valueStatus == QStringLiteral("Stale"))
 				row.status += QStringLiteral(" - value is stale");
@@ -1862,8 +1861,7 @@ void DynamicBatch::poll()
 		p->status = batchSaid("Executed %1 · %L2 of %L3 done").arg(time).arg(done).arg(int(held.size()));
 		if (first >= 0)
 			p->status += batchSaid(" · item %L1 %2").arg(first + 1).arg(why(held[std::size_t(first)]).sentence);
-		if (completion.valueStatus == QStringLiteral("InvalidPayload") ||
-		    completion.valueStatus == QStringLiteral("TypeMismatch"))
+		if (completion.valueStatus == QStringLiteral("InvalidPayload"))
 			p->status += batchSaid(" · some values in the reply could not be read");
 		p->attention = first >= 0;
 	} else {
