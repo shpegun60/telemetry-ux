@@ -153,6 +153,24 @@ void window(const QString& path)
 	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
 		shown->grabWindow().save(shots + QStringLiteral("/qt-device.png"));
 
+	// A small window: the plot and the Watchlist shrink, and are not cut off at its edge;
+	// the Watchlist shows its four rows (three Fields and the "Add a path" row beneath).
+	const auto inside = [&](QQuickItem* item) {
+		const auto corner = item->mapToItem(shown->contentItem(), QPointF(item->width(), item->height()));
+		return corner.x() <= shown->width() + 0.5 && corner.y() <= shown->height() + 0.5;
+	};
+	shown->resize(760, 480);
+	QTest::qWait(300);
+	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+		shown->grabWindow().save(shots + QStringLiteral("/qt-device-760x480.png"));
+	auto* watchlist = named(shown->contentItem(), QStringLiteral("watchlist"));
+	auto* plot = named(shown->contentItem(), QStringLiteral("plot"));
+	CHECK(watchlist && plot && inside(watchlist) && inside(plot) && plot->width() > 100);
+	auto* rows = watchlist->findChild<QQuickItem*>(QStringLiteral("watchlistView"));
+	CHECK(rows && rows->property("contentHeight").toDouble() <= rows->height() + 0.5);
+	shown->resize(1000, 620);
+	QTest::qWait(200);
+
 	// The device stopped and started again: said, then everything goes on.
 	program.kill();
 	CHECK(program.waitForFinished(10000) && await([&] { return !session.connected() && !temperature.available(); }));
