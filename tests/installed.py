@@ -71,7 +71,13 @@ class Installed:
         self.report['commands'].append({'name': name, 'returncode': result.returncode})
         print(f'{name}: {result.returncode}', flush=True)
         if result.returncode:
-            raise RuntimeError(f'{name} failed:\n{result.stdout[-8000:]}')
+            # A sanitizer's report begins with the cause (the direct leak, the first
+            # error's stack); the tail alone loses it, so both are said.
+            text = result.stdout
+            start = min((at for at in (text.find('==ERROR'), text.find('Direct leak'), text.find('runtime error'))
+                         if at >= 0), default=-1)
+            head = f'{text[start:start + 6000]}\n...\n' if 0 <= start < len(text) - 8000 else ''
+            raise RuntimeError(f'{name} failed:\n{head}{text[-8000:]}')
         return result.stdout
 
     def build(self, name, source, *options):
