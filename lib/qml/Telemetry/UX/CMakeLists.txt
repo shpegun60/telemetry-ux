@@ -74,7 +74,7 @@ if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
         DynamicConfiguratorProvider.hpp DynamicConfiguratorBinding.hpp
         DynamicBatch.cpp DynamicBatch.hpp EndpointPaths.cpp EndpointPaths.hpp EndpointPreviews.cpp EndpointPreviews.hpp
         RequestArguments.cpp RequestArguments.hpp ModbusMapRows.cpp ModbusMapRows.hpp ModbusExport.cpp ModbusExport.hpp
-        ModbusMapFile.cpp ModbusMapFile.hpp)
+        ModbusMap.cpp ModbusMap.hpp ModbusMapFile.cpp ModbusMapFile.hpp)
     add_library(TelemetryUX::dynamic_configurator ALIAS telemetry_ux_dynamic_configurator)
     set_target_properties(telemetry_ux_dynamic_configurator PROPERTIES
         EXPORT_NAME dynamic_configurator AUTOMOC ON)
@@ -92,7 +92,7 @@ if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
     install(EXPORT TelemetryUXDynamicTargets NAMESPACE TelemetryUX::
         DESTINATION "${_telemetry_ux_package_dir}")
     install(FILES DynamicModels.hpp DynamicConfiguratorProvider.hpp DynamicConfiguratorBinding.hpp
-        DynamicBatch.hpp EndpointPreviews.hpp RequestArguments.hpp ModbusMapFile.hpp
+        DynamicBatch.hpp EndpointPreviews.hpp RequestArguments.hpp ModbusMap.hpp ModbusMapFile.hpp
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")
 endif()
 

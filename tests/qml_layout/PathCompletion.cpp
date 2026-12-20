@@ -136,6 +136,11 @@ inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<de
 // The device's Modbus map, laid out automatically: Details and a value's
 // properties say where a master reads each value (MB-1c).
 inline constexpr auto modbusMap = telemetry::modbus::map<model>();
+// A device that serves one value: its summary says "1 value".
+inline constexpr ts::Model oneModel{ts::group("measure", ts::field<&value<1>>("Voltage"))};
+inline constexpr telemetry::descriptor::Descriptor oneDescriptor{oneModel};
+inline constexpr auto oneDescriptorBytes = telemetry::descriptor::packDescriptor<oneDescriptor>();
+inline constexpr auto oneMap = telemetry::modbus::map<oneModel>();
 } // namespace completion_fixture
 
 namespace {
@@ -848,10 +853,10 @@ ApplicationWindow {
 		// header in words, a count under a scope; a value's properties and
 		// Details say it too.
 		{
-			CHECK(waitFor([&] { return provider->modbusMapState() == QStringLiteral("known"); }));
-			SAME(provider->modbusMapProblem(), QString());
-			SAME(provider->modbusMapSummary(),
-			     QStringLiteral("unit any · port 502 · high word first · %1 values").arg(provider->modbusValues(QString())));
+			CHECK(waitFor([&] { return provider->modbusMap()->state() == QStringLiteral("known"); }));
+			SAME(provider->modbusMap()->problem(), QString());
+			SAME(provider->modbusMap()->summary(),
+			     QStringLiteral("unit any · port 502 · high word first · %1 values").arg(provider->modbusMap()->values(QString())));
 			SAME(provider->modbusLine(QStringLiteral("device/Config.Gain")),
 			     QStringLiteral("Holding 0x0000 · 40001 · FC 03/16 · f32 · range 0 to 10 V/V"));
 			SAME(provider->modbusLine(QStringLiteral("device/Config")),
@@ -860,8 +865,8 @@ ApplicationWindow {
 			     QStringLiteral("Input 0x0000 · 30001 · FC 04 · f32"));
 			SAME(provider->modbusLine(QStringLiteral("device/Config.Taps[2]")),
 			     QStringLiteral("Holding 0x0005 · 40006 · FC 03/06/16 · u16"));
-			CHECK(provider->modbusValues(QStringLiteral("measure")) == 3 &&
-			      provider->modbusValues(QStringLiteral("device/Config")) == 6);
+			CHECK(provider->modbusMap()->values(QStringLiteral("measure")) == 3 &&
+			      provider->modbusMap()->values(QStringLiteral("device/Config")) == 6);
 			// MB-1d: a Command and a Service where a master calls them - the
 			// holding registers it writes first, with the call number, then the
 			// input registers it reads, with the status.
@@ -875,9 +880,9 @@ ApplicationWindow {
 			     QStringLiteral("Holding 0x000a · 40011 · FC 03/16 · f32"));
 			SAME(provider->modbusLine(QStringLiteral("control/Scale#status.code")),
 			     QStringLiteral("Input 0x0041 · 30066 · FC 04 · u16"));
-			CHECK(provider->modbusValues(QStringLiteral("control")) == 12 &&
-			      provider->modbusValues(QStringLiteral("control/Scale")) == 6 &&
-			      provider->modbusValues(QStringLiteral("actions")) == 6);
+			CHECK(provider->modbusMap()->values(QStringLiteral("control")) == 12 &&
+			      provider->modbusMap()->values(QStringLiteral("control/Scale")) == 6 &&
+			      provider->modbusMap()->values(QStringLiteral("actions")) == 6);
 			SAME(provider->valueProperties(QStringLiteral("device/Config.Gain")).value(QStringLiteral("modbus")).toString(),
 			     provider->modbusLine(QStringLiteral("device/Config.Gain")));
 			SAME(provider->valueProperties(QStringLiteral("measure/Voltage")).value(QStringLiteral("modbus")).toString(),
@@ -903,10 +908,10 @@ ApplicationWindow {
 			show(1, 1200);
 			// The export: a node's values as CSV, the device's as a workbook of
 			// a Map sheet and a sheet per table, read back part by part.
-			SAME(provider->modbusExportName(QStringLiteral("csv")),
+			SAME(provider->modbusMap()->exportName(QStringLiteral("csv")),
 			     QStringLiteral("device-modbus-%1.csv").arg(QDate::currentDate().toString(Qt::ISODate)));
 			const QString csvPath = QDir(output).filePath(QStringLiteral("modbus-config.csv"));
-			const auto csv = provider->exportModbusMap(QStringLiteral("device/Config"), QUrl::fromLocalFile(csvPath),
+			const auto csv = provider->modbusMap()->save(QStringLiteral("device/Config"), QUrl::fromLocalFile(csvPath),
 			                                           QStringLiteral("csv"));
 			CHECK(csv.value(QStringLiteral("saved")).toBool() && csv.value(QStringLiteral("values")).toInt() == 6);
 			QFile csvFile(csvPath);
@@ -923,7 +928,7 @@ ApplicationWindow {
 			                                       "read and write,,,,automatic,,any,high word first"));
 			// A Service's parts, each a row, the part after its path (MB-1d).
 			const QString scalePath = QDir(output).filePath(QStringLiteral("modbus-scale.csv"));
-			const auto scaleCsv = provider->exportModbusMap(QStringLiteral("control/Scale"), QUrl::fromLocalFile(scalePath),
+			const auto scaleCsv = provider->modbusMap()->save(QStringLiteral("control/Scale"), QUrl::fromLocalFile(scalePath),
 			                                                QStringLiteral("csv"));
 			CHECK(scaleCsv.value(QStringLiteral("saved")).toBool() && scaleCsv.value(QStringLiteral("values")).toInt() == 6);
 			QFile scaleFile(scalePath);
@@ -943,9 +948,9 @@ ApplicationWindow {
 			                                         "read and write,,,,automatic,\"a new number calls it, written with its request\","
 			                                         "any,high word first"));
 			const QString xlsxPath = QDir(output).filePath(QStringLiteral("modbus-device.xlsx"));
-			const auto xlsx = provider->exportModbusMap(QString(), QUrl::fromLocalFile(xlsxPath), QStringLiteral("xlsx"));
+			const auto xlsx = provider->modbusMap()->save(QString(), QUrl::fromLocalFile(xlsxPath), QStringLiteral("xlsx"));
 			CHECK(xlsx.value(QStringLiteral("saved")).toBool() &&
-			      xlsx.value(QStringLiteral("values")).toInt() == provider->modbusValues(QString()));
+			      xlsx.value(QStringLiteral("values")).toInt() == provider->modbusMap()->values(QString()));
 			QFile xlsxFile(xlsxPath);
 			CHECK(xlsxFile.open(QIODevice::ReadOnly));
 			const auto parts = ux::modbus_export::unzip(xlsxFile.readAll());
@@ -1016,7 +1021,7 @@ ApplicationWindow {
 			      ux::ModbusMapContent::signature(modbusBytes));
 			ux::ModbusMapContent joined(modbusBytes, descriptorBytes, true, fingerprint);
 			CHECK(joined.valid() && joined.joined() && joined.binding() == QStringLiteral("connected") &&
-			      joined.rows().size() == provider->modbusValues(QString()) &&
+			      joined.rows().size() == provider->modbusMap()->values(QString()) &&
 			      joined.regions().size() == joined.rows().size() + 1);
 			SAME(joined.summary(), QStringLiteral("%1 values · unit any · port 502 · high word first").arg(joined.rows().size()));
 			SAME(joined.columns(), ux::modbus_export::columns());
@@ -1105,19 +1110,56 @@ ApplicationWindow {
 			CHECK(QFileInfo::exists(QDir(kept).filePath(QStringLiteral("telemetry/descriptor.bin"))) &&
 			      QFileInfo::exists(QDir(kept).filePath(QStringLiteral("telemetry/modbus.bin"))));
 			ux::ModbusMapFile offline;
-			QSignalSpy offlineChanged(&offline, &ux::ModbusMapFile::modbusMapChanged);
-			offline.setDeviceName(QStringLiteral("Bench A"));
+			QSignalSpy offlineChanged(offline.map(), &ux::ModbusMap::changed);
+			offline.map()->setDeviceName(QStringLiteral("Bench A"));
 			offline.setFolder(kept);
-			CHECK(offline.modbusMapState() == QStringLiteral("known") && offlineChanged.count() == 2 &&
-			      offline.modbusValues(QString()) == provider->modbusValues(QString()) &&
-			      offline.modbusValues(QStringLiteral("device/Config")) == 6);
-			SAME(offline.modbusMapSummary(), provider->modbusMapSummary());
-			SAME(offline.modbusExportName(QStringLiteral("xlsx")),
+			CHECK(offline.map()->state() == QStringLiteral("known") && offlineChanged.count() == 2 &&
+			      offline.map()->values(QString()) == provider->modbusMap()->values(QString()) &&
+			      offline.map()->values(QStringLiteral("device/Config")) == 6);
+			SAME(offline.map()->summary(), provider->modbusMap()->summary());
+			// A map of one value reads "1 value" from a connected device and
+			// from a project's copy alike: one object answers for both.
+			{
+				static telemetry::modbus::Server<completion_fixture::oneMap> oneServer;
+				oneServer.setTcpPort(502);
+				QByteArray oneBytes;
+				std::array<std::byte, 64> piece{};
+				resource::Cursor at = 0;
+				for (bool more = true; more;) {
+					const auto read = oneServer.file().read(at, piece);
+					CHECK(read.status == resource::Status::Ok);
+					oneBytes.append(reinterpret_cast<const char*>(piece.data()), qsizetype(read.written));
+					at = read.next;
+					more = !read.eof && read.status == resource::Status::Ok;
+				}
+				const QByteArray oneDescriptor(reinterpret_cast<const char*>(completion_fixture::oneDescriptorBytes.data()),
+				                               qsizetype(completion_fixture::oneDescriptorBytes.size()));
+				inspector_qml::TcpDemoServer onePeer;
+				onePeer.setDescriptorOverride(oneDescriptor);
+				onePeer.setModbusMap(oneBytes);
+				CHECK(onePeer.listen());
+				host::ConnectionSession oneConnection;
+				ux::QtConnectionBinding oneBinding{&oneConnection};
+				auto* oneProvider = oneBinding.createProvider();
+				CHECK(oneConnection.connectTcpReference(QStringLiteral("127.0.0.1"), onePeer.port()));
+				CHECK(waitFor([&] { return oneProvider->modbusMap()->state() == QStringLiteral("known"); }));
+				const QString oneWords = QStringLiteral("unit any · port 502 · high word first · 1 value");
+				SAME(oneProvider->modbusMap()->summary(), oneWords);
+				CHECK(oneProvider->modbusMap()->values(QString()) == 1);
+				const QString oneKept = QDir(output).filePath(QStringLiteral("devices/one"));
+				QString oneError;
+				CHECK(ux::ModbusMapFile::keep(oneKept, oneDescriptor, oneBytes, oneError));
+				ux::ModbusMapFile oneOffline;
+				oneOffline.setFolder(oneKept);
+				SAME(oneOffline.map()->summary(), oneWords);
+				oneConnection.disconnect();
+			}
+			SAME(offline.map()->exportName(QStringLiteral("xlsx")),
 			     QStringLiteral("bench-a-modbus-%1.xlsx").arg(QDate::currentDate().toString(Qt::ISODate)));
-			dialog->setProperty("provider", QVariant::fromValue<QObject*>(&offline));
+			dialog->setProperty("modbusMap", QVariant::fromValue<QObject*>(offline.map()));
 			QMetaObject::invokeMethod(dialog, "exportTo", Q_ARG(QVariant, QString()));
 			settle();
-			CHECK(dialog->property("values").toInt() == provider->modbusValues(QString()));
+			CHECK(dialog->property("values").toInt() == provider->modbusMap()->values(QString()));
 			dialog->setProperty("format", QStringLiteral("xlsx"));
 			const QString offlinePath = QDir(output).filePath(QStringLiteral("modbus-offline.xlsx"));
 			QVariant offlineSaved;
@@ -1127,21 +1169,21 @@ ApplicationWindow {
 			QFile offlineFile(offlinePath);
 			CHECK(offlineFile.open(QIODevice::ReadOnly) && ux::modbus_export::unzip(offlineFile.readAll()).size() == 8);
 			QMetaObject::invokeMethod(dialog, "close");
-			dialog->setProperty("provider", QVariant::fromValue<QObject*>(provider));
+			dialog->setProperty("modbusMap", QVariant::fromValue<QObject*>(provider->modbusMap()));
 			settle();
 			// A device that publishes no map keeps none; a copy whose
 			// descriptor went missing is unreadable, and says so.
 			CHECK(ux::ModbusMapFile::keep(kept, descriptorBytes, QByteArray(), keepError) &&
 			      !QFileInfo::exists(QDir(kept).filePath(QStringLiteral("telemetry/modbus.bin"))));
 			offline.reload();
-			CHECK(offline.modbusMapState() == QStringLiteral("absent") && offline.modbusValues(QString()) == 0 &&
-			      !offline.exportModbusMap(QString(), QUrl::fromLocalFile(offlinePath), QStringLiteral("csv"))
+			CHECK(offline.map()->state() == QStringLiteral("absent") && offline.map()->values(QString()) == 0 &&
+			      !offline.map()->save(QString(), QUrl::fromLocalFile(offlinePath), QStringLiteral("csv"))
 			           .value(QStringLiteral("saved")).toBool());
 			CHECK(ux::ModbusMapFile::keep(kept, descriptorBytes, modbusBytes, keepError) &&
 			      QFile::remove(QDir(kept).filePath(QStringLiteral("telemetry/descriptor.bin"))));
 			offline.reload();
-			SAME(offline.modbusMapProblem(), QStringLiteral("no descriptor is kept beside its modbus.bin"));
-			CHECK(offline.modbusMapState() == QStringLiteral("unreadable"));
+			SAME(offline.map()->problem(), QStringLiteral("no descriptor is kept beside its modbus.bin"));
+			CHECK(offline.map()->state() == QStringLiteral("unreadable"));
 			batch.begin();
 		}
 		// path = value: a write of the Field with that value set.

@@ -14,7 +14,9 @@ import QtQuick.Layouts
 Dialog {
     id: dialog
     objectName: "modbusExportDialog"
-    property var provider: null
+    // The map to export: a ModbusMap - provider.modbusMap for a connected device,
+    // a ModbusMapFile's map for the copy a project keeps.
+    property var modbusMap: null
     // The path in the one grammar ("power/metrology", "device/Config"); "" is
     // the whole device.
     property string scope: ""
@@ -24,11 +26,11 @@ Dialog {
     property string format: "xlsx"
     // The last save's words: where it went, or why it did not.
     property string outcome: ""
-    readonly property bool usable: provider !== null && provider !== undefined
-                                   && typeof provider.modbusValues === "function"
+    readonly property bool usable: modbusMap !== null && modbusMap !== undefined
+                                   && typeof modbusMap.values === "function"
     readonly property int values: {
-        void (provider ? provider.modbusMapState : "")
-        return usable ? provider.modbusValues(scope) : 0
+        void (modbusMap ? modbusMap.state : "")
+        return usable ? modbusMap.values(scope) : 0
     }
 
     signal exported(var result)
@@ -39,10 +41,10 @@ Dialog {
         outcome = ""
         open()
     }
-    // Writes the file the user chose (a check passes its own); the provider's
+    // Writes the file the user chose (a check passes its own); the map's
     // answer. A failure opens the dialog again with the reason.
     function save(file) {
-        const result = usable ? provider.exportModbusMap(scope, file, format)
+        const result = usable ? modbusMap.save(scope, file, format)
                               : ({ saved: false, error: qsTr("There is no device to export from.") })
         outcome = result.saved === true ? qsTr("Saved %1 values to %2.").arg(result.values).arg(result.path)
                                         : (result.error || "")
@@ -72,7 +74,7 @@ Dialog {
             color: Theme.textSecondary
             text: dialog.values === 0 ? qsTr("The device's Modbus map serves nothing here.")
                 : [dialog.values === 1 ? qsTr("1 value") : qsTr("%1 values").arg(dialog.values),
-                   dialog.usable ? dialog.provider.modbusMapSummary : ""]
+                   dialog.usable ? dialog.modbusMap.summary : ""]
                   .filter(function(part) { return part.length > 0 }).join(" · ")
         }
         ButtonGroup { id: formats }
@@ -122,7 +124,7 @@ Dialog {
         fileMode: FileDialog.SaveFile
         currentFolder: dialog.folder
         selectedFile: dialog.usable
-                      ? dialog.folder.toString() + "/" + dialog.provider.modbusExportName(dialog.format) : ""
+                      ? dialog.folder.toString() + "/" + dialog.modbusMap.exportName(dialog.format) : ""
         nameFilters: dialog.format === "csv" ? [qsTr("Comma-separated values (*.csv)")]
                                              : [qsTr("Excel workbook (*.xlsx)")]
         defaultSuffix: dialog.format === "csv" ? "csv" : "xlsx"

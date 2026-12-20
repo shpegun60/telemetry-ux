@@ -188,7 +188,7 @@ Pane {
     // Empty when the device publishes no map, or none for this Field, and on a
     // provider without one (the Batch's item).
     readonly property string modbusLine: {
-        void provider.modbusMapState
+        void (provider.modbusMap ? provider.modbusMap.state : "")
         return selectedCategory >= 1 && hasSelection && typeof provider.modbusLine === "function"
             ? provider.modbusLine(provider.selection) : ""
     }

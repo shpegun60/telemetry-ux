@@ -9,7 +9,7 @@
 #include "DynamicBatch.hpp"
 #include "EndpointPaths.hpp"
 #include "EventLog.hpp"
-#include "ModbusExport.hpp"
+#include "ModbusMap.hpp"
 #include "ModbusMapRows.hpp"
 #include <Telemetry/UX/PathGrammar.hpp>
 #include <Telemetry/UX/ScalarEditor.hpp>
@@ -1342,28 +1342,12 @@ struct DynamicConfiguratorProvider::Impl {
 	QString pollDevice;
 	// The device's name in the "+" rows' words; empty says "this device".
 	QString deviceName;
-	// The Modbus map as the session holds it, and its rows joined to the
-	// schema they were read with (rebuilt when either changes).
-	QString modbusState = QStringLiteral("absent"), modbusProblem;
+	// The Modbus map as the session holds it: its bytes, which the map object
+	// joins to the schema they were read with (rebuilt when either changes).
+	ModbusMap* modbus = nullptr;
 	QByteArray modbusBytes;
-	mutable modbus_rows::Map modbusMap;
-	mutable quint64 modbusBuiltFor = 0;
-	mutable bool modbusBuilt = false;
+	QString modbusState = QStringLiteral("absent"), modbusProblem;
 
-	const modbus_rows::Map& modbusRows() const
-	{
-		const auto current = schema();
-		const quint64 fingerprint = current.valid() ? current.fingerprint() : 0;
-		if (!modbusBuilt || modbusBuiltFor != fingerprint) {
-			modbusMap = modbusState == QLatin1String("known") && current.valid()
-			                ? modbus_rows::read(current, {reinterpret_cast<const std::byte*>(modbusBytes.constData()),
-			                                              std::size_t(modbusBytes.size())})
-			                : modbus_rows::Map{};
-			modbusBuiltFor = fingerprint;
-			modbusBuilt = true;
-		}
-		return modbusMap;
-	}
 	// Polling that only a lost link stopped begins again on the same device,
 	// the same descriptor fingerprint (WL-8); another device forgets it.
 	void resumeWatch()
@@ -2233,6 +2217,21 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
     : QObject(parent), d(std::make_shared<Impl>(this))
 {
 	d->item = new BatchItemDetails(this);
+	d->modbus = new ModbusMap(ModbusMap::Source::Device, this);
+	d->modbus->follow(
+	    [weak = std::weak_ptr<Impl>(d)]() -> quint64 {
+		    const auto p = weak.lock();
+		    const auto schema = p ? p->schema() : runtime::RuntimeSchema{};
+		    return schema.valid() ? schema.fingerprint() : 0;
+	    },
+	    [weak = std::weak_ptr<Impl>(d)] {
+		    const auto p = weak.lock();
+		    const auto schema = p ? p->schema() : runtime::RuntimeSchema{};
+		    return p && schema.valid()
+		               ? modbus_rows::read(schema, {reinterpret_cast<const std::byte*>(p->modbusBytes.constData()),
+		                                            std::size_t(p->modbusBytes.size())})
+		               : modbus_rows::Map{};
+	    });
 	d->definitions.setSourceModel(&d->endpoints);
 	d->itemDefinitions.setSourceModel(&d->endpoints);
 	// A Field's members for its definition where no previews are set: the
@@ -3174,6 +3173,7 @@ void DynamicConfiguratorProvider::setDeviceName(const QString& name)
 	if (d->deviceName == name)
 		return;
 	d->deviceName = name;
+	d->modbus->setDeviceName(name);
 	Q_EMIT stateChanged();
 }
 
@@ -4609,68 +4609,21 @@ void DynamicConfiguratorProvider::setModbusMap(const QString& state, const QByte
 	if (p.modbusState == state && p.modbusBytes == bytes && p.modbusProblem == problem)
 		return;
 	p.modbusState = state;
-	p.modbusBytes = bytes;
 	p.modbusProblem = problem;
-	p.modbusBuilt = false;
-	Q_EMIT modbusMapChanged();
+	p.modbusBytes = bytes;
+	p.modbus->set(state, problem);
 }
 
-QString DynamicConfiguratorProvider::modbusMapState() const
+ModbusMap* DynamicConfiguratorProvider::modbusMap() const
 {
-	return d->modbusState;
-}
-
-QString DynamicConfiguratorProvider::modbusMapProblem() const
-{
-	// The session checks what the SDK can; the rows check the join again, so
-	// a map they cannot read says why here too.
-	if (d->modbusState == QLatin1String("known"))
-		return d->modbusRows().problem;
-	return d->modbusProblem;
-}
-
-QString DynamicConfiguratorProvider::modbusMapSummary() const
-{
-	if (d->modbusState != QLatin1String("known"))
-		return {};
-	const auto& map = d->modbusRows();
-	if (!map.problem.isEmpty())
-		return {};
-	const auto& header = map.header;
-	const auto unit = header.unitId == 0 ? tr("unit any") : tr("unit %1").arg(header.unitId);
-	QStringList parts{unit};
-	if (header.tcpPort != 0)
-		parts << tr("port %1").arg(header.tcpPort);
-	parts << modbus_rows::wordOrderWords(header.wordOrder) << tr("%n values", nullptr, int(map.rows.size()));
-	return parts.join(QStringLiteral(" · "));
+	return d->modbus;
 }
 
 QString DynamicConfiguratorProvider::modbusLine(const QString& path) const
 {
-	if (d->modbusState != QLatin1String("known") || path.isEmpty())
+	if (d->modbus->state() != QLatin1String("known") || path.isEmpty())
 		return {};
-	return modbus_rows::line(modbus_rows::under(d->modbusRows().rows, path));
-}
-
-int DynamicConfiguratorProvider::modbusValues(const QString& scope) const
-{
-	if (d->modbusState != QLatin1String("known"))
-		return 0;
-	return int(modbus_rows::under(d->modbusRows().rows, scope).size());
-}
-
-QString DynamicConfiguratorProvider::modbusExportName(const QString& format) const
-{
-	return modbus_export::fileName(d->deviceName, QDate::currentDate(),
-	                               format == QLatin1String("csv") ? QStringLiteral("csv") : QStringLiteral("xlsx"));
-}
-
-QVariantMap DynamicConfiguratorProvider::exportModbusMap(const QString& scope, const QUrl& file,
-                                                         const QString& format) const
-{
-	if (d->modbusState != QLatin1String("known"))
-		return {{QStringLiteral("saved"), false}, {QStringLiteral("error"), tr("The device publishes no Modbus map.")}};
-	return modbus_export::save(d->modbusRows(), d->deviceName, scope, file, format);
+	return modbus_rows::line(modbus_rows::under(d->modbus->rows().rows, path));
 }
 
 QString DynamicConfiguratorProvider::detailsPath(const QString& row) const

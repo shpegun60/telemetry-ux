@@ -1906,7 +1906,7 @@ Pane {
         RowMenuItem {
             objectName: "endpointMenuExportModbus"
             readonly property string scope: endpointMenu.target ? panel.rowPath(endpointMenu.target) : ""
-            readonly property int count: panel.modbusMapKnown && scope.length > 0 ? panel.provider.modbusValues(scope) : 0
+            readonly property int count: panel.modbusMapKnown && scope.length > 0 ? panel.provider.modbusMap.values(scope) : 0
             offered: panel.modbusMapKnown
             text: qsTr("Export Modbus Map of \"%1\"…").arg(scope)
             able: count > 0
@@ -1914,7 +1914,7 @@ Pane {
         }
     }
     // Whether the device publishes a Modbus map the provider can read (MB-1c).
-    readonly property bool modbusMapKnown: provider && provider.modbusMapState === "known"
+    readonly property bool modbusMapKnown: !!provider && !!provider.modbusMap && provider.modbusMap.state === "known"
     // Opens the export of what the map serves under scope ("" the whole
     // device). The dialog is made the first time, never for a tree that does
     // not export.
@@ -1928,7 +1928,7 @@ Pane {
         id: modbusExport
         active: false
         sourceComponent: ModbusExportDialog {
-            provider: panel.provider
+            modbusMap: panel.provider ? panel.provider.modbusMap : null
             onExported: function(result) {
                 if (result.saved === true)
                     panel.say(qsTr("Saved %1 Modbus values to %2.").arg(result.values).arg(result.path), "", 0)

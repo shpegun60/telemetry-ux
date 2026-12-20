@@ -3572,3 +3572,23 @@ TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
   `TelemetryCall.Done` and its like are `Telemetry.Done`. A write that waited when the
   connection ended says it was not sent; it said the device had not confirmed it.
 - `ArrayView` is `TelemetryArrayView`, as every element of `import Telemetry` is named.
+- **One Modbus map, answered once (AC-1h).** The provider's six members for the map moved
+  to one object, `ModbusMap` (installed, `<Telemetry/UX/ModbusMap.hpp>`), which the provider
+  holds as `provider.modbusMap` (constant) and `ModbusMapFile` fills from a folder as
+  `file.map`. `modbusLine(path)` stays on the provider.
+
+  | Was | Is |
+  | --- | --- |
+  | `provider.modbusMapState` | `provider.modbusMap.state` |
+  | `provider.modbusMapProblem` | `provider.modbusMap.problem` |
+  | `provider.modbusMapSummary` | `provider.modbusMap.summary` |
+  | `provider.modbusValues(scope)` | `provider.modbusMap.values(scope)` |
+  | `provider.modbusExportName(format)` | `provider.modbusMap.exportName(format)` |
+  | `provider.exportModbusMap(scope, file, format)` | `provider.modbusMap.save(scope, file, format)` |
+  | `provider.modbusMapChanged()` | `provider.modbusMap.changed()`, shared by all its properties |
+
+  `ModbusMapFile` keeps `folder` and `reload()` and `keep()`; its `deviceName` is
+  `file.map.deviceName`, and its copies of the answers and `modbusMapChanged()` are gone.
+  `ModbusExportDialog.provider` is `modbusMap`: give it `provider.modbusMap` or
+  `file.map`. A map of one value now says "1 value" from a connected device too (it said
+  "1 values").

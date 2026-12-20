@@ -5,13 +5,10 @@
  * SPDX-License-Identifier: MIT
  */
 #include "ModbusMapFile.hpp"
-#include "ModbusExport.hpp"
 #include "ModbusMapRows.hpp"
-#include <QtCore/QDate>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QSaveFile>
-#include <QtCore/QStringList>
 
 namespace telemetry::ux {
 namespace {
@@ -35,11 +32,14 @@ bool readAll(const QString& path, qint64 limit, QByteArray& out)
 } // namespace
 
 struct ModbusMapFile::Impl {
-	QString folder, deviceName, state = QStringLiteral("absent"), problem;
-	modbus_rows::Map map;
+	QString folder;
+	ModbusMap* map = nullptr;
 };
 
-ModbusMapFile::ModbusMapFile(QObject* parent) : QObject(parent), d(std::make_unique<Impl>()) {}
+ModbusMapFile::ModbusMapFile(QObject* parent) : QObject(parent), d(std::make_unique<Impl>())
+{
+	d->map = new ModbusMap(ModbusMap::Source::Project, this);
+}
 
 ModbusMapFile::~ModbusMapFile() = default;
 
@@ -56,85 +56,32 @@ void ModbusMapFile::setFolder(const QString& folder)
 	reload();
 }
 
-QString ModbusMapFile::deviceName() const
+ModbusMap* ModbusMapFile::map() const
 {
-	return d->deviceName;
-}
-
-void ModbusMapFile::setDeviceName(const QString& name)
-{
-	if (d->deviceName == name)
-		return;
-	d->deviceName = name;
-	Q_EMIT modbusMapChanged();
-}
-
-QString ModbusMapFile::modbusMapState() const
-{
-	return d->state;
-}
-
-QString ModbusMapFile::modbusMapProblem() const
-{
-	return d->problem;
-}
-
-QString ModbusMapFile::modbusMapSummary() const
-{
-	if (d->state != QLatin1String("known"))
-		return {};
-	const auto& header = d->map.header;
-	QStringList parts{header.unitId == 0 ? tr("unit any") : tr("unit %1").arg(header.unitId)};
-	if (header.tcpPort != 0)
-		parts << tr("port %1").arg(header.tcpPort);
-	parts << modbus_rows::wordOrderWords(header.wordOrder)
-	      << (d->map.rows.size() == 1 ? tr("1 value") : tr("%1 values").arg(d->map.rows.size()));
-	return parts.join(QStringLiteral(" · "));
+	return d->map;
 }
 
 void ModbusMapFile::reload()
 {
-	auto& p = *d;
-	p.map = {};
-	p.problem.clear();
-	p.state = QStringLiteral("absent");
-	const auto where = telemetryFolder(p.folder);
+	modbus_rows::Map rows;
+	QString state = QStringLiteral("absent"), problem;
+	const auto where = telemetryFolder(d->folder);
 	QByteArray descriptor, bytes;
-	if (!p.folder.isEmpty() && QFile::exists(QDir(where).filePath(QStringLiteral("modbus.bin")))) {
+	if (!d->folder.isEmpty() && QFile::exists(QDir(where).filePath(QStringLiteral("modbus.bin")))) {
 		if (!readAll(QDir(where).filePath(QStringLiteral("modbus.bin")), mapLimit, bytes)) {
-			p.state = QStringLiteral("unreadable");
-			p.problem = tr("its modbus.bin cannot be read");
+			state = QStringLiteral("unreadable");
+			problem = tr("its modbus.bin cannot be read");
 		} else if (!readAll(QDir(where).filePath(QStringLiteral("descriptor.bin")), descriptorLimit, descriptor)) {
-			p.state = QStringLiteral("unreadable");
-			p.problem = tr("no descriptor is kept beside its modbus.bin");
+			state = QStringLiteral("unreadable");
+			problem = tr("no descriptor is kept beside its modbus.bin");
 		} else if (!bytes.isEmpty()) {
-			p.map = modbus_rows::read(descriptor, {reinterpret_cast<const std::byte*>(bytes.constData()),
-			                                       std::size_t(bytes.size())});
-			p.state = p.map.problem.isEmpty() ? QStringLiteral("known") : QStringLiteral("unreadable");
-			p.problem = p.map.problem;
+			rows = modbus_rows::read(descriptor, {reinterpret_cast<const std::byte*>(bytes.constData()),
+			                                      std::size_t(bytes.size())});
+			state = rows.problem.isEmpty() ? QStringLiteral("known") : QStringLiteral("unreadable");
+			problem = rows.problem;
 		}
 	}
-	Q_EMIT modbusMapChanged();
-}
-
-int ModbusMapFile::modbusValues(const QString& scope) const
-{
-	return d->state == QLatin1String("known") ? int(modbus_rows::under(d->map.rows, scope).size()) : 0;
-}
-
-QString ModbusMapFile::modbusExportName(const QString& format) const
-{
-	return modbus_export::fileName(d->deviceName, QDate::currentDate(),
-	                               format == QLatin1String("csv") ? QStringLiteral("csv") : QStringLiteral("xlsx"));
-}
-
-QVariantMap ModbusMapFile::exportModbusMap(const QString& scope, const QUrl& file, const QString& format) const
-{
-	if (d->state != QLatin1String("known"))
-		return {{QStringLiteral("saved"), false},
-		        {QStringLiteral("error"), d->problem.isEmpty() ? tr("The project keeps no Modbus map for this device.")
-		                                                       : tr("The kept Modbus map cannot be read: %1.").arg(d->problem)}};
-	return modbus_export::save(d->map, d->deviceName, scope, file, format);
+	d->map->set(state, problem, std::move(rows));
 }
 
 bool ModbusMapFile::keep(const QString& folder, const QByteArray& descriptor, const QByteArray& map, QString& error)
