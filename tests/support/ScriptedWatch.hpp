@@ -115,7 +115,12 @@ public:
 		own_.follow(this, "sourceMoved()");
 	}
 	QString format() const override { return own_.get("watchFormat", QStringLiteral("original")).toString(); }
-	int ownCount() const override { return own_.get("watchOwnFormatCount", 0).toInt(); }
+	// A fixture that cannot count or reset was shown with neither before.
+	int ownCount() const override
+	{
+		return own_.has("watchOwnFormatCount") && own_.hasMethod("resetWatchFormats") && own_.hasMethod("watchFormatsDiffer")
+		           ? own_.get("watchOwnFormatCount").toInt() : -1;
+	}
 	bool choose(const QString& format) override
 	{
 		if (own_.hasMethod("chooseWatchFormat"))
