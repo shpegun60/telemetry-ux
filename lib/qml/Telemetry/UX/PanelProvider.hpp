@@ -5,9 +5,11 @@
 #ifndef TELEMETRY_UX_PANEL_PROVIDER_HPP
 #define TELEMETRY_UX_PANEL_PROVIDER_HPP
 #pragma once
+#include "BatchList.hpp"
 #include "DeviceTree.hpp"
 #include "EndpointDetails.hpp"
 #include "ModbusMap.hpp"
+#include "PlotFeed.hpp"
 #include "TreeDrops.hpp"
 #include "ValueDeclarations.hpp"
 #include "WatchValues.hpp"
@@ -35,6 +37,10 @@ class PanelProvider : public QObject {
 	// The Watchlist's values and, as watch.formats, watch.limits and watch.sets,
 	// its optional abilities (UX-4d).
 	Q_PROPERTY(telemetry::ux::WatchValues* watch READ watch CONSTANT)
+	// The live Plot's data and its "+ Value" (UX-4e).
+	Q_PROPERTY(telemetry::ux::PlotFeed* plot READ plot CONSTANT)
+	// The Batch (UX-4e).
+	Q_PROPERTY(telemetry::ux::BatchList* batch READ batch CONSTANT)
 public:
 	explicit PanelProvider(QObject* parent = nullptr) : QObject(parent) {}
 
@@ -44,6 +50,8 @@ public:
 	virtual ValueDeclarations* declarations() const { return nullptr; }
 	virtual EndpointDetails* details() const { return nullptr; }
 	virtual WatchValues* watch() const { return nullptr; }
+	virtual PlotFeed* plot() const { return nullptr; }
+	virtual BatchList* batch() const { return nullptr; }
 
 Q_SIGNALS:
 	void changed();

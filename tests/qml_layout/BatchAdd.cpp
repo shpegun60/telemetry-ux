@@ -6,6 +6,8 @@
 // the row lists and says is PathCompletion's over a real provider
 // (PathCompletion.cpp); this fixture provider is no completion source. MIT.
 #include "../support/PanelFakes.hpp"
+#include "../support/PlotBatchFakes.hpp"
+#include <Telemetry/UX/TreeDrops.hpp>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QtCore/QDir>
 #include <QtGui/QColor>
@@ -22,6 +24,7 @@
 #include <QtTest/QTest>
 #include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <stdexcept>
 #include <string>
 
@@ -34,6 +37,21 @@ void check(bool condition, const char* expression)
 		throw std::runtime_error(expression);
 }
 #define CHECK(x) check(bool(x), #x)
+
+// The Device tree's drop (section 16): one Batch item per path.
+class AddingDrops final : public telemetry::ux::TreeDrops {
+	Q_OBJECT
+public:
+	std::function<QVariantMap(const QStringList&)> add;
+	QVariantMap plan(const QVariantList&, const QString&) const override { return {{QStringLiteral("status"), QStringLiteral("ok")}}; }
+	QVariantMap drop(const QVariantList& items, const QString&) override
+	{
+		QStringList paths;
+		for (const auto& item : items)
+			paths << item.toMap().value(QStringLiteral("path")).toString();
+		return add(paths);
+	}
+};
 
 class Calls final : public QObject {
 	Q_OBJECT
@@ -237,6 +255,23 @@ int main(int argc, char** argv)
 			items.setItemRoleNames({{Qt::UserRole + 1, "name"}, {Qt::UserRole + 2, "operation"}, {Qt::UserRole + 3, "status"},
 			                        {Qt::UserRole + 4, "hasValue"}, {Qt::UserRole + 5, "historical"}});
 			calls.items = &items;
+			// The Batch, a BatchList of the check's own: its edits go to Calls.
+			telemetry::ux::fakes::FakeBatchList fake(&items);
+			fake.setCanAdd(true);
+			fake.setStatus(QStringLiteral("Executed at 14:02:11 - 2 of 2 done."));
+			fake.onRemove = [&calls](int row) { return calls.remove(row); };
+			fake.onMove = [&calls](int row, int delta) { return calls.move(row, delta); };
+			fake.onMoveTo = [&calls](int row, int to) { return calls.moveTo(row, to); };
+			fake.onCheck = [&calls](const QString& text) { return calls.check(text); };
+			fake.onAdd = [&calls, &fake](const QStringList& lines) {
+				const auto result = calls.addPaths(lines);
+				fake.setCanExecute(fake.count() > 0);
+				return result;
+			};
+			AddingDrops drops;
+			drops.add = [&fake](const QStringList& paths) { return fake.addPaths(paths); };
+			engine.rootContext()->setContextProperty(QStringLiteral("batchFake"), &fake);
+			engine.rootContext()->setContextProperty(QStringLiteral("batchDrops"), &drops);
 			engine.rootContext()->setContextProperty(QStringLiteral("batchAddItems"), &items);
 			engine.rootContext()->setContextProperty(QStringLiteral("batchAddResponses"), &responses);
 			engine.rootContext()->setContextProperty(QStringLiteral("batchAddCalls"), &calls);
@@ -453,22 +488,20 @@ int main(int argc, char** argv)
 			auto* status = shown(content, "batchOutcomeLabel");
 			CHECK(status->property("text").toString() == QStringLiteral("Executed at 14:02:11 - 2 of 2 done."));
 			const auto mutedStatus = status->property("color");
-			auto* statusFixture = window->findChild<QObject*>(QStringLiteral("batchAddFixture"));
-			CHECK(statusFixture && statusFixture->setProperty("batchAttention", true));
+			fake.setStatus(fake.status(), true);
 			settle();
 			CHECK(status->property("color") != mutedStatus);
-			CHECK(statusFixture->setProperty("batchAttention", false));
+			fake.setStatus(fake.status(), false);
 			// Back to the row for the checks that follow.
 			CHECK(QMetaObject::invokeMethod(row, "begin"));
 			settle();
 
 			// While the Batch runs the row is off.
-			auto* fixture = window->findChild<QObject*>(QStringLiteral("batchAddFixture"));
-			CHECK(fixture && fixture->setProperty("batchPending", true));
+			fake.setPending(true);
 			settle();
 			CHECK(!row->isEnabled());
 			// The reply in: the field takes the keys back.
-			CHECK(fixture->setProperty("batchPending", false));
+			fake.setPending(false);
 			settle();
 			CHECK(row->isEnabled() && field->hasActiveFocus());
 

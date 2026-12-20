@@ -242,6 +242,12 @@ def main():
             server.server_close()
             thread.join(timeout=5)
             check(not thread.is_alive(), 'The local image positive-control server did not stop')
+        own = consumer_build / ('telemetry_ux_own_plot' + suffix)
+        text = run('own-plot', [own, consumer / 'OwnPlot.qml'])
+        match = re.search(r'Own plot package checks=(\d+) passed=1 warnings=0', text)
+        check(match is not None and int(match[1]) >= 5 and 'WARNING' not in text,
+              'The Plot over a program\'s own samples did not draw on the Theme ground warning-free')
+        report['own_plot'] = dict(checks=int(match[1]), binary_sha256=digest(own))
         report['compile_commands_sha256'] = digest(consumer_build / 'compile_commands.json')
         controls = []
         for case, success in [('optional', True), ('optional-unknown', True), ('required', False),

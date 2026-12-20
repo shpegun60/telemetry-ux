@@ -3704,6 +3704,91 @@ protocol) implements it. This step brings the base and one facet; the others fol
   as it was until the facets that read it arrive), the other facets and the panels'
   own typed facet properties (`modbusMap` on the panels follows with them).
 
+## The Plot and the Batch take typed contracts; a program feeds the Plot its own samples (UX-4e, December 2026)
+
+Two more facets of the API design (section 3), the panels typed on them, and the owner's Q12.
+
+- **`PlotFeed`** (`traces`, `canAdd`, `checkPath(text)`, `addPaths(lines)`) and **`BatchList`**
+  (`items`, `count`, `selection`, `pending`, `canExecute`, `select(row)`, `execute()`, and
+  the optional `item`, `supported`, `status`, `attention`, `kinds`, `limits`, `transfers`,
+  `resumeFrom`, `canAdd`, `canExecuteFrom`, `executeFrom`, `remove`, `move`, `moveTo`,
+  `clear`, `duplicate`, `checkDuplicate`, `checkPath`, `addPaths`, `itemCount`,
+  `removeItems`, `lines`, the signal `finished`) are `Telemetry.UX` types, not creatable
+  from QML, installed as `<Telemetry/UX/PlotFeed.hpp>` and `BatchList.hpp`. `PanelProvider`
+  gains `plot` and `batch`; `DynamicConfiguratorProvider` provides both.
+- **`TracePlot`** takes `plot` (a `PlotFeed`, defaulting from `provider.plot`) and `traces`
+  (now typed `WatchTraces`, defaulting to `plot.traces`); `provider` stays optional.
+  `TracePlot { traces: x }` still works (the history Plot, `TelemetryPlot`). `adds`
+  (the "+ Value" chip) is now `plot.canAdd`. **`PlotAddChip`**: its `plot` is now the
+  `PlotFeed`; the `TracePlot` it sits in is `tracePlot` (it was `plot`). **`BatchPanel`** takes
+  `batch` (a `BatchList`, defaulting from `provider.batch`); `provider` is no longer
+  `required`. **`BatchAddRow`** takes `batch`; `provider` is still what lists the paths typed
+  (a `PathCompletionSource`) and may be left out when the list adds nothing.
+- **`BatchList.canAdd`** (not in the design's 3.3) is off by default: the "+" row is
+  shown only where a list can add by path - as `PlotFeed.canAdd` offers "+ Value". It
+  replaces the old test that the provider had a function `addBatchPaths`.
+- `BatchList.item` is typed `QObject*` until `EndpointDetails` exists (UX-4c); it becomes
+  that type then.
+- `BatchPanel` moved an item by `moveBatchTo`, or one place at a time when the provider
+  had no `moveBatchTo`; a `BatchList` answers `moveTo` (false by default), so a list
+  that offers only `move` no longer gets dragged items: implement `moveTo`.
+- **The provider's QML members that the facets carry are gone**; their C++ methods stay.
+
+| Was (QML) | Now |
+| --- | --- |
+| `provider.batchCount`, `batchSelection`, `batchStatus`, `batchAttention`, `canExecuteBatch`, `batchKinds`, `batchLimits`, `batchTransfers`, `batchResumeFrom` | `provider.batch.count`, `.selection`, `.status`, `.attention`, `.canExecute`, `.kinds`, `.limits`, `.transfers`, `.resumeFrom` |
+| `provider.batchItem` | `provider.batch.item` |
+| `provider.selectBatch(row)`, `executeBatch()`, `clearBatch()`, `removeBatch(row)` | `provider.batch.select(row)`, `.execute()`, `.clear()`, `.remove(row)` |
+| `provider.moveBatch(row, delta)`, `moveBatchTo(row, to)`, `duplicateBatch(row)`, `checkDuplicateBatch(row)` | `provider.batch.move(...)`, `.moveTo(...)`, `.duplicate(row)`, `.checkDuplicate(row)` |
+| `provider.executeBatchFrom(row)`, `canExecuteBatchFrom(row)` | `provider.batch.executeFrom(row)`, `.canExecuteFrom(row)` |
+| `provider.checkBatchPath(text)`, `batchItemCount(lines)`, `batchLines()` | `provider.batch.checkPath(text)`, `.itemCount(lines)`, `.lines()` |
+| `provider.checkPlotPath(text)`, `provider.plotPaths(lines)` | `provider.plot.checkPath(text)`, `provider.plot.addPaths(lines)` |
+| the provider's `stateChanged()` as the Batch's change | `provider.batch.changed()` (one for every `stateChanged()`, as the panel heard it), `provider.batch.finished()` for `batchFinished()` |
+
+- **Still QML members of the provider, for now:** `batchItems`, `batchSupported`,
+  `batchPending`, `addBatchPaths`, `removeBatchItems` and `watchTraces`, because panels not
+  yet on facets read them (the Device tree, the Watchlist, `Configurator`, two examples).
+  They go with those panels (UX-4f); `provider.batch.items`, `.supported`, `.pending`,
+  `.addPaths`, `.removeItems` and `provider.plot.traces` are the facet's names.
+- A drag from the Device tree is planned and taken by the `drops` facet (`TreeDrops`, UX-4b):
+  `TracePlot.drops` and `BatchPanel.drops` default from `provider.drops` and call
+  `drops.plan(items, "plot"|"batch")` and `drops.drop(items, ...)`, not `provider.dropPlan`/`dropOn`.
+  A host that set `provider` needs nothing; one with its own provider sets `drops`. "Add to the
+  Watchlist" on a curve's menu stays on `provider` until the Watchlist's facet (UX-4d).
+
+### Q12: `WatchTraces::append(path, reading)` and a burst
+
+```cpp
+void append(const QString& path, TraceReading reading);
+void append(const QString& path, std::span<const TraceReading> readings);
+```
+
+A program's own numbers on the live Plot, with no `WatchFrame`, protocol ID or `setPaths`:
+the same ten minutes and 65,536 readings a path and 256 MB (16,777,216 readings) together as
+every trace, the oldest first. `ns` is the sample's time on the steady clock (`nowNs()`), the
+anchor (wall clock at one steady instant) is set by the first reading; only the GUI thread
+may call it (asserted in a debug build); one revision per call. `setRecorded` and
+`appendRecorded` remain for recordings only. See the module README and the header comment
+for the time base, the threads and the memory limit in full.
+
+### What a client changes (read-only list)
+
+`telemetry-qt-client` (read at 0d5b6f6, nothing changed there) moves with the facets, not in
+this step: its QML names that move are `device.watchTraces` and `BatchPanel`/`TracePlot`
+lines. `device.watchTraces` stays a QML member of the provider until UX-4f, so the client
+keeps working unchanged until it moves.
+
+| File:line | Now | When the client moves |
+| --- | --- | --- |
+| `app/qml/Main.qml:39`, `:1034`, `:1036`, `:1161` (twice `:1162`) | `device.watchTraces` (`property var lastPlotTraces`, `capture()`, `restore()`) | `device.plot.traces` |
+| `app/qml/PlotDock.qml:16`, `:26` | `device.watchTraces`; `TracePlot { traces: device.watchTraces }` | `device.plot.traces`; `TracePlot { plot: device.plot }` (or keep `traces:`) |
+| `app/qml/ExtraPlotDock.qml:19`, `:26`, `:31` | `device.watchTraces.newPlot(extra)`, `.history` | `device.plot.traces.newPlot(extra)`, `.history` |
+| `app/qml/ExtraPlotDock.qml:36`, `app/qml/HistoryContent.qml:58` | `TracePlot { traces: ...; provider: ... }` | unchanged (`traces` still sets it); the history Plot has no feed |
+| `app/qml/TrendContent.qml:14` | `device.watchTraces.plotted` | `device.plot.traces.plotted` |
+| `app/qml/BatchDock.qml:17` | `BatchPanel { provider: device }` | unchanged (`batch` defaults from `provider.batch`) |
+| `tests/ProjectWorkflow.cpp:278-299` | QML strings `device.watchTraces.plot(...)`, `.unplot`, `.setAppearance`, `.plotted` | `device.plot.traces...` |
+| `tests/*.cpp` (Batch, Lifecycle, KeyboardWalk, KindWords, RowMenus, ValueLimitsCheck, StampMeasure, checks) | C++ calls on the provider: `batchCount()`, `selectBatch`, `executeBatch`, `plotPaths`, `watchTraces()` | unchanged: the C++ methods stay (Q6) |
+
 ## One name for why, one for how it ended, one for how often (UX-3, December 2026)
 
 Three rules for names in the UX library, one commit each. QML names fail when the line

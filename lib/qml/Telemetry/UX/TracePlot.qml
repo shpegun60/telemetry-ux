@@ -35,14 +35,21 @@ import QtQuick.Layouts
 
 FocusScope {
     id: plot
-    // A provider's WatchTraces (provider.watchTraces); null shows nothing.
-    property var traces: null
-    // The provider, optional: with it, values dropped from the Device tree
-    // are plotted and read for the Plot where the Watchlist does not read
-    // them (RD-1a), and "+ Value" plots a path typed (WL-10b).
+    // The Plot's data and its "+ Value": a PlotFeed. It defaults from
+    // `provider`; a program that draws its own samples makes a PlotFeed over
+    // a WatchTraces it appends to and sets this alone.
+    property PlotFeed plot: provider && provider.plot ? provider.plot : null
+    // The readings drawn: a WatchTraces. They default to the feed's; a host
+    // with a WatchTraces and no feed (the history Plot, a recording) sets
+    // this alone. Null shows nothing.
+    property WatchTraces traces: plot.plot ? plot.plot.traces : null
+    // The provider, optional: it supplies `plot` and `drops`, and takes "Add to the
+    // Watchlist" (until the Watchlist's facet, UX-4d, carries it).
     property var provider: null
-    // "+ Value" is offered: a live Plot over a provider that plots paths.
-    readonly property bool adds: !recording && !!provider && typeof provider.plotPaths === "function"
+    // A drag from the Device tree: its plan and its effect (a TreeDrops). Null offers none.
+    property TreeDrops drops: provider && provider.drops ? provider.drops : null
+    // "+ Value" is offered: a live Plot over a feed that plots paths.
+    readonly property bool adds: !recording && !!plot.plot && plot.plot.canAdd
     // Insert with the Plot focused, or a host's command: "+ Value" opens.
     function addValue() {
         if (adds)
@@ -220,9 +227,8 @@ FocusScope {
     // the Watchlist untouched.
     // count: the new curves a drop it takes would draw (DD-1's landing chips).
     function dropPlan(payload) {
-        if (payload && payload.from === "device" && Array.isArray(payload.items) && provider
-            && typeof provider.dropPlan === "function") {
-            const plan = provider.dropPlan(payload.items, "plot")
+        if (payload && payload.from === "device" && Array.isArray(payload.items) && drops) {
+            const plan = drops.plan(payload.items, "plot")
             const refused = plan.status !== "ok"
             return { refused: refused, words: refused ? plan.refusal : plan.words, count: refused ? 0 : plan.count || 0 }
         }
@@ -262,9 +268,8 @@ FocusScope {
         settleUntil = Date.now() + 600
         // Rows picked in the Device tree: the provider plots them, as one
         // step; its own reader reads what the Watchlist does not.
-        if (payload && payload.from === "device" && Array.isArray(payload.items) && provider
-            && typeof provider.dropOn === "function") {
-            const result = provider.dropOn(payload.items, "plot")
+        if (payload && payload.from === "device" && Array.isArray(payload.items) && drops) {
+            const result = drops.drop(payload.items, "plot")
             const words = result.message || result.refusal || ""
             if (result.status !== "ok" || !(result.added > 0)) {
                 tell(words, "refusal")
@@ -281,10 +286,10 @@ FocusScope {
             return false
         let values = dropped
         // Device tree paths: the provider plots them and reads what the
-        // Watchlist does not (RD-1a); without plotPaths, they join the
+        // Watchlist does not (RD-1a); without a feed that adds, they join the
         // Watchlist first, as before.
-        if (payload.from === "device" && provider && typeof provider.plotPaths === "function") {
-            const result = provider.plotPaths(dropped)
+        if (payload.from === "device" && adds) {
+            const result = plot.plot.addPaths(dropped)
             const words = result.message || result.refusal || ""
             if (result.status !== "ok" || !(result.added > 0)) {
                 tell(words, "refusal")
@@ -344,8 +349,8 @@ FocusScope {
         const paths = payload && payload.paths ? Array.from(payload.paths) : []
         if (paths.length === 0)
             return ""
-        // Without plotPaths a Device tree's values join the Watchlist first.
-        if (payload.from === "device" && !(provider && typeof provider.plotPaths === "function"))
+        // Without a feed that adds, a Device tree's values join the Watchlist first.
+        if (payload.from === "device" && !adds)
             return paths.length === 1 ? qsTr("Drop to add %1 to the Watchlist and plot it").arg(paths[0])
                                       : qsTr("Drop to add %L1 to the Watchlist and plot them").arg(paths.length)
         return paths.length === 1 ? qsTr("Drop to plot %1").arg(paths[0]) : qsTr("Drop to plot %L1 values").arg(paths.length)
@@ -611,6 +616,13 @@ FocusScope {
         return text.startsWith("-") ? "−" + text.substring(1) : text
     }
 
+    // The Plot's own ground, the family's window surface: in a plain
+    // ApplicationWindow it draws on the Theme's colour, not the window's.
+    Rectangle {
+        objectName: "plotGround"
+        anchors.fill: parent
+        color: Theme.surfaceWindow
+    }
     ColumnLayout {
         anchors.fill: parent
         spacing: Type.spacing
@@ -1709,7 +1721,8 @@ FocusScope {
                     PlotAddChip {
                         id: addChip
                         visible: plot.adds
-                        plot: plot
+                        tracePlot: plot
+                        plot: plot.plot
                         provider: plot.provider
                         reducedMotion: plot.reducedMotion
                         // Where a drop's curves land (DD-1): their colours, then "+9".

@@ -7,6 +7,7 @@
 #include <QtCore/QRegularExpression>
 #include <QtCore/QScopedValueRollback>
 #include <QtCore/QSet>
+#include <QtCore/QThread>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -256,6 +257,7 @@ void WatchTraces::setPaths(quint64 membership, QHash<quint64, QString> paths, QH
 		}
 	store_->membership = membership;
 	store_->watched = std::move(after);
+	store_->watched.unite(store_->fed);
 	store_->paths = std::move(paths);
 	store_->categorical = std::move(categorical);
 	if (broke) {
@@ -286,7 +288,17 @@ void WatchTraces::append(const WatchFrame& frame)
 			push(trace, {ns, noValue});
 		if (type.valid())
 			trace.type = type;
-		const auto number = answered(frame, row) ? plotValue(row.value) : std::nullopt;
+		const bool answeredRow = answered(frame, row);
+		// A value with a status nobody set is a frame built by hand and left at its
+		// defaults: it would draw nothing and say nothing.
+		if (!answeredRow && !store_->warnedDefaults && frame.phase == WatchCompletionPhase::Current && row.value.size > 0 &&
+		    (frame.native.value == -1 || row.itemStatus == -1 || row.valueStatus == -1)) {
+			store_->warnedDefaults = true;
+			qWarning("WatchTraces::append(frame): %s carries a value but a status left at -1 (native.value, itemStatus, "
+			         "valueStatus), so it is drawn as a gap; set them to 0 for a reading, or use append(path, reading)",
+			         qPrintable(path));
+		}
+		const auto number = answeredRow ? plotValue(row.value) : std::nullopt;
 		push(trace, {ns, number ? *number : noValue});
 		any = true;
 	}
@@ -299,6 +311,47 @@ void WatchTraces::append(const WatchFrame& frame)
 	if (store_->total > keptTotal)
 		enforceCap();
 	store_->newestNs = std::max(store_->newestNs, ns);
+	++store_->revision;
+	announce();
+}
+
+void WatchTraces::append(const QString& path, TraceReading reading)
+{
+	append(path, std::span<const TraceReading>(&reading, 1));
+}
+
+void WatchTraces::append(const QString& path, std::span<const TraceReading> readings)
+{
+	Q_ASSERT_X(QThread::currentThread() == thread(), "WatchTraces::append",
+	           "readings are appended on the thread the WatchTraces lives in");
+	if (path.isEmpty() || readings.empty())
+		return;
+	if (!store_->anchor.monotonicNs)
+		store_->anchor = WatchTimestamp::now();
+	auto& trace = store_->traces[path];
+	// The numbers are what a type the decoder would have made of them: one
+	// that plots (setRecorded's own rule).
+	if (!trace.type.valid())
+		trace.type = {1, WatchScalar::F64, 8, false};
+	trace.categorical = store_->categorical.value(path, false);
+	store_->fed.insert(path);
+	store_->watched.insert(path);
+	qint64 newest = 0, earliestAfter = std::numeric_limits<qint64>::max();
+	const bool open = !store_->pauses.empty() && !store_->pauses.back().toNs;
+	const qint64 from = open ? store_->pauses.back().fromNs : 0;
+	for (const auto& reading : readings) {
+		push(trace, reading);
+		newest = std::max(newest, reading.ns);
+		if (reading.ns >= from)
+			earliestAfter = std::min(earliestAfter, reading.ns);
+	}
+	// Reading again: an open pause ends at the earliest reading after it, whatever the
+	// order of a burst; readings from before it leave it open.
+	if (open && earliestAfter != std::numeric_limits<qint64>::max())
+		store_->pauses.back().toNs = earliestAfter;
+	if (store_->total > keptTotal)
+		enforceCap();
+	store_->newestNs = std::max(store_->newestNs, newest);
 	++store_->revision;
 	announce();
 }
@@ -325,7 +378,7 @@ void WatchTraces::push(Trace& trace, const TraceReading& reading)
 // past the cap costs one scan of the rings now and then, not one each.
 void WatchTraces::enforceCap()
 {
-	QSet<QString> watched;
+	QSet<QString> watched = store_->fed;
 	for (const auto& path : std::as_const(store_->paths))
 		watched.insert(path);
 	while (store_->total > keptTotal) {

@@ -1349,6 +1349,9 @@ struct DynamicConfiguratorProvider::Impl {
 	QString modbusState = QStringLiteral("absent"), modbusProblem;
 	QByteArray modbusBytes;
 	ProviderModbusMap* modbusFacet = nullptr;
+	// UX-4e: the Plot's and the Batch's facets.
+	ProviderPlotFeed* plotFacet = nullptr;
+	ProviderBatchList* batchFacet = nullptr;
 	ProviderDeviceTree* treeFacet = nullptr;
 	ProviderTreeDrops* dropsFacet = nullptr;
 	ProviderValueDeclarations* declarationsFacet = nullptr;
@@ -2245,6 +2248,8 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
 {
 	d->item = new BatchItemDetails(this);
 	d->modbusFacet = new ProviderModbusMap(this);
+	d->plotFacet = new ProviderPlotFeed(this);
+	d->batchFacet = new ProviderBatchList(this);
 	d->treeFacet = new ProviderDeviceTree(this);
 	d->dropsFacet = new ProviderTreeDrops(this);
 	d->declarationsFacet = new ProviderValueDeclarations(this);
@@ -4630,6 +4635,16 @@ void DynamicConfiguratorProvider::setModbusMap(const QString& state, const QByte
 ModbusMap* DynamicConfiguratorProvider::modbusMap() const
 {
 	return d->modbusFacet;
+}
+
+PlotFeed* DynamicConfiguratorProvider::plot() const
+{
+	return d->plotFacet;
+}
+
+BatchList* DynamicConfiguratorProvider::batch() const
+{
+	return d->batchFacet;
 }
 
 DeviceTree* DynamicConfiguratorProvider::tree() const
