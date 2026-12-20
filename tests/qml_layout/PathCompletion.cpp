@@ -676,6 +676,9 @@ ApplicationWindow {
 		CHECK(watch.text() == QStringLiteral("dem") && provider->watchCount() == 7);
 		// The same with a line break after it, as copied from an editor or a
 		// terminal: inserted without the break, nothing lost.
+		watch.key(Qt::Key_Escape);
+		watch.key(Qt::Key_Escape);
+		CHECK(watch.text().isEmpty());
 		watch.begin();
 		watch.paste(QStringLiteral("dem\n"));
 		CHECK(watch.text() == QStringLiteral("dem") && provider->watchCount() == 7);

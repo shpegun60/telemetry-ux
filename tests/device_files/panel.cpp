@@ -2151,12 +2151,18 @@ int main(int argc, char** argv)
 			auto* groups = open.contentFor(groupsPath);
 			CHECK(groups && groups->decoded());
 			viewer->setProperty("content", QVariant::fromValue<QObject*>(groups));
+			const auto shown = [&](const char* name) -> QQuickItem* {
+				for (auto* item : root->findChildren<QQuickItem*>(QString::fromLatin1(name)))
+					if (item->isVisible())
+						return item;
+				return nullptr;
+			};
 			CHECK(await([&] {
-				tree = qobject_cast<QQuickItem*>(child(root, "jsonTree"));
+				tree = shown("jsonTree");
 				return tree && rows() == 3;
 			}));
-			field = qobject_cast<QQuickItem*>(child(root, "jsonFind"));
-			matches = child(root, "jsonMatches");
+			field = shown("jsonFind");
+			matches = shown("jsonMatches");
 			CHECK(field && matches);
 			field->forceActiveFocus();
 			field->setProperty("text", QStringLiteral("x"));
