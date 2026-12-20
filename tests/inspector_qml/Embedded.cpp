@@ -122,13 +122,13 @@ int main(int argc, char** argv)
 		QQmlComponent missing{&missingEngine};
 		missing.setData("import Telemetry.UX\nConfigurator {}\n",
 		                QUrl(QStringLiteral("qrc:/MissingProvider.qml")));
-		std::unique_ptr<QObject> invalid{missing.create()};
-		CHECK(!invalid);
-		const auto errors = missing.errors();
-		CHECK(errors.size() == 1);
-		CHECK(errors.first().description().contains(
-		    QStringLiteral("Required property provider was not initialized")));
-		std::printf("Configurator missing provider checks=%u rejected=1 required=1\n", checks);
+		// UX-4c: `provider` is optional (the facets are the panel's own
+		// properties), so a Configurator with none loads and shows its empty state.
+		std::unique_ptr<QObject> created{missing.create()};
+		CHECK(created);
+		CHECK(missing.errors().isEmpty());
+		CHECK(missing.status() == QQmlComponent::Ready);
+		std::printf("Configurator missing provider checks=%u loaded=1 required=0\n", checks);
 		return 0;
 	}
 	ui::InspectorController provider;

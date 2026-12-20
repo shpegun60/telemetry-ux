@@ -834,13 +834,21 @@ ThemedPane {
         view.noteBusy = false
         view.scheduleActive()
     }
-    function hasProperties(view) {
-        return !!view && !!panel.valuesModel && !!panel.details
-            && (view.section === "response" ? panel.details.repliesDeclare : !!panel.declarations)
+    // A response row has Properties only where the backend declares something
+    // of it (replyProperties(row).declared); a Field's value where there are
+    // declarations.
+    function hasProperties(view, row) {
+        if (!view || !panel.valuesModel || !panel.details)
+            return false
+        if (view.section !== "response")
+            return !!panel.declarations
+        const model = panel.responsesModel
+        const rowPath = row >= 0 && model && typeof model.pathOf === "function" ? model.pathOf(view.modelIndex(Qt.point(0, row))) : ""
+        return panel.details.replyProperties(rowPath).declared === true
     }
     // A value's properties beside its row (VL-3g): what its device declares.
     function showProperties(view, row) {
-        if (!hasProperties(view) || row < 0)
+        if (row < 0 || !hasProperties(view, row))
             return false
         const reply = view.section === "response"
         const values = reply ? panel.responsesModel : panel.valuesModel
@@ -966,7 +974,7 @@ ThemedPane {
             ? panel.details.defaultsUnder(rowMenu.valuePath) : ({ declared: 0, differing: 0 })
         rowMenu.defaultsDeclared = under.declared || 0
         rowMenu.defaultsDiffering = under.differing || 0
-        rowMenu.hasProperties = hasProperties(view)
+        rowMenu.hasProperties = hasProperties(view, row)
         rowMenu.openAt(cell || view, x, y, treeAdapter(view, row), row)
     }
     // Puts the device's default into the value: Details' draft ("Edited, not

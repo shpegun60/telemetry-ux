@@ -275,9 +275,9 @@ def main():
         report['executions']['embedding_checks'] = int(embedding_counts[1])
         report['embedding_screenshot'] = screenshot_record(embedding_screenshot)
         missing = run('configurator-required-provider', [embedding, '--missing-provider'])
-        missing_counts = re.search(r'Configurator missing provider checks=(\d+) rejected=1 required=1', missing)
+        missing_counts = re.search(r'Configurator missing provider checks=(\d+) loaded=1 required=0', missing)
         if not missing_counts or int(missing_counts[1]) != 3:
-            raise RuntimeError('Missing provider did not produce the specific required-property refusal')
+            raise RuntimeError('A Configurator with no provider did not load')
         report['executions']['required_provider_negative_checks'] = int(missing_counts[1])
         app = build / 'example' / ('telemetry-inspector-qml' + suffix)
         screenshot = output / 'window.png'

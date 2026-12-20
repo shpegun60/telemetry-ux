@@ -307,17 +307,18 @@ int main(int argc, char** argv)
 		CHECK(QMetaObject::invokeMethod(readOnlyPanel, "primaryAction", Q_RETURN_ARG(QVariant, ran)) && !ran.toBool());
 		CHECK(readOnly.typed.isEmpty());
 
-		// 5b. Properties on a response row only where the facet says it declares them.
-		const QVariantMap responseView{{QStringLiteral("section"), QStringLiteral("response")}};
+		// 4b. Properties on a response row only where replyProperties(row) declares something.
+		auto* responseTree = named(servicePanel, "responseTree");
+		CHECK(responseTree);
 		QVariant offered;
-		CHECK(QMetaObject::invokeMethod(servicePanel, "hasProperties", Q_RETURN_ARG(QVariant, offered), Q_ARG(QVariant, responseView)));
+		CHECK(QMetaObject::invokeMethod(servicePanel, "hasProperties", Q_RETURN_ARG(QVariant, offered),
+		                                Q_ARG(QVariant, QVariant::fromValue(responseTree)), Q_ARG(QVariant, 0)));
 		CHECK(!offered.toBool());
 		service.replies = true;
-		service.touch();
-		CHECK(QMetaObject::invokeMethod(servicePanel, "hasProperties", Q_RETURN_ARG(QVariant, offered), Q_ARG(QVariant, responseView)));
+		CHECK(QMetaObject::invokeMethod(servicePanel, "hasProperties", Q_RETURN_ARG(QVariant, offered),
+		                                Q_ARG(QVariant, QVariant::fromValue(responseTree)), Q_ARG(QVariant, 0)));
 		CHECK(offered.toBool());
 		service.replies = false;
-		service.touch();
 
 		// 6. Handed nothing: the empty state, no warning.
 		CHECK(named(nothingPanel, "endpointSelectionTitle") == nullptr || !named(nothingPanel, "endpointSelectionTitle")->isVisible());

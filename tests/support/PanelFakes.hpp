@@ -500,7 +500,10 @@ public:
 		touch();
 	}
 	bool busy() const override { return working; }
-	bool repliesDeclare() const override { return replies; }
+	QVariantMap replyProperties(const QString& row) const override
+	{
+		return {{QStringLiteral("path"), row}, {QStringLiteral("declared"), replies}};
+	}
 	FieldActions* fieldActions() const override { return field; }
 	CallActions* calls() const override { return callActions; }
 	bool setScalarText(const QModelIndex& index, const QString& text) override

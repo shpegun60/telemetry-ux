@@ -3940,7 +3940,8 @@ shows it, and what it can do. Three `Telemetry.UX` types, not creatable from QML
 - A host with its own provider that is no `PanelProvider` (a `QtObject`) may give it a `details`
   property that holds an `EndpointDetails`, or hand the panel `details: ...` itself. A QML `QtObject`
   cannot stand in for the facet: a typed property takes a C++ object.
-- Response rows' Properties: offered only where `details.repliesDeclare` is true (default false; the
-  provider's details say true, `BatchItemDetails` does not), so the Batch item's pane offers none, as before.
+- Response rows' Properties: offered only where `details.replyProperties(row).declared` is true (the
+  default answers `{declared: false}`; `BatchItemDetails` keeps it), so the Batch item's pane offers none,
+  as before. A provider-backed response row that declares nothing loses its "declares nothing" item.
 - With no `fieldActions` the panel shows no Read, Cancel or Apply, and with no `calls` no Execute or Call
   (before, they were shown disabled).

@@ -235,7 +235,8 @@ public:
 	bool canEdit() const override { return c_->canEdit(); }
 	bool connected() const override { return c_->connected(); }
 	bool busy() const override { return c_->busy(); }
-	// The controller's write switch is Details' "Allow changes".
+	// The controller's write switch is Details' "Allow changes". (Details reads a
+	// Field picked while changes are allowed: new traffic for this example, see the PR.)
 	bool allowMutations() const override { return c_->writesEnabled(); }
 	void setAllowMutations(bool allowed) override { c_->setWritesEnabled(allowed); }
 	telemetry::ux::FieldActions* fieldActions() const override { return fields_; }
