@@ -6,6 +6,8 @@
  */
 #include "TreeFilter.hpp"
 
+#include <Telemetry/UX/PathGrammar.hpp>
+
 #include <QtCore/QStringList>
 
 namespace telemetry::ux {
@@ -24,23 +26,17 @@ void configure(QSortFilterProxyModel& proxy)
 QStringList segmentsOf(const QString& text)
 {
 	QStringList out;
-	QString part;
-	const auto flush = [&] {
-		const auto trimmed = part.trimmed();
+	const auto flush = [&](QStringView part) {
+		const auto trimmed = path_grammar::unescaped(part).trimmed();
 		if (!trimmed.isEmpty())
 			out.append(trimmed);
-		part.clear();
 	};
-	for (qsizetype i = 0; i < text.size(); ++i) {
-		const auto c = text.at(i);
-		if (c == QLatin1Char('\\') && i + 1 < text.size())
-			part.append(text.at(++i));
-		else if (c == QLatin1Char('/') || c == QLatin1Char('.'))
-			flush();
-		else
-			part.append(c);
+	qsizetype from = 0;
+	for (const auto at : path_grammar::separators(text, u"/.")) {
+		flush(QStringView(text).mid(from, at - from));
+		from = at + 1;
 	}
-	flush();
+	flush(QStringView(text).mid(from));
 	return out;
 }
 

@@ -1974,6 +1974,15 @@ int main(int argc, char** argv)
 			QTest::keyClick(window, Qt::Key_Home);
 			QTest::keyClick(window, Qt::Key_Return);
 			CHECK(await([&] { return rows() == 1 && current() == 0; }));
+			// Find: the group is the one match, and Escape clears it.
+			auto* field = qobject_cast<QQuickItem*>(child(root, "descriptorFind"));
+			auto* matches = child(root, "descriptorMatches");
+			CHECK(field && matches);
+			field->forceActiveFocus();
+			field->setProperty("text", QStringLiteral("test"));
+			CHECK(await([&] { return matches->property("text").toString() == QStringLiteral("1 match"); }));
+			QTest::keyClick(window, Qt::Key_Escape);
+			CHECK(await([&] { return field->property("text").toString().isEmpty() && matches->property("text").toString().isEmpty(); }));
 		}
 
 		auto* shownValues = open.contentFor(valuesPath);
@@ -2060,6 +2069,15 @@ int main(int argc, char** argv)
 			CHECK(await([&] { return rows() == 1; }));
 			press(Qt::Key_Asterisk);
 			CHECK(await([&] { return rows() == 2; }));
+			// Find: the group is the one match, and Escape clears it.
+			auto* field = qobject_cast<QQuickItem*>(child(root, "valuesFind"));
+			auto* matches = child(root, "valuesMatches");
+			CHECK(field && matches);
+			field->forceActiveFocus();
+			field->setProperty("text", QStringLiteral("test"));
+			CHECK(await([&] { return matches->property("text").toString() == QStringLiteral("1 match"); }));
+			press(Qt::Key_Escape);
+			CHECK(await([&] { return field->property("text").toString().isEmpty() && matches->property("text").toString().isEmpty(); }));
 		}
 		// The JSON tree takes the same keys. Its rows are made when a branch is
 		// opened: "*" opens the array inside the object all the same, and "-"
@@ -2112,6 +2130,19 @@ int main(int argc, char** argv)
 			CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("true"));
 			press(Qt::Key_C, Qt::AltModifier | Qt::ShiftModifier);
 			CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("flag"));
+			// Find, as the three decoded views share it: the matches counted,
+			// the tree narrowed to them, and Escape clears it again.
+			auto* field = qobject_cast<QQuickItem*>(child(root, "jsonFind"));
+			auto* matches = child(root, "jsonMatches");
+			CHECK(field && matches);
+			field->forceActiveFocus();
+			field->setProperty("text", QStringLiteral("flag"));
+			CHECK(await([&] { return matches->property("text").toString() == QStringLiteral("1 match") && rows() == 1; }));
+			press(Qt::Key_Escape);
+			CHECK(await([&] {
+				return field->property("text").toString().isEmpty() && matches->property("text").toString().isEmpty() &&
+				       rows() == 3;
+			}));
 		}
 
 		viewer->setProperty("content", QVariant::fromValue<QObject*>(&viewerContent));

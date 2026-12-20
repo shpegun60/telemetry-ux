@@ -18,7 +18,9 @@
 #define TELEMETRY_UX_JSON_CONTENT_HPP
 #pragma once
 
+#include "LazyTreeModel.hpp"
 #include "TreeFilter.hpp"
+#include "TreeFind.hpp"
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QByteArray>
 #include <QtCore/QObject>
@@ -33,66 +35,32 @@
 namespace telemetry::ux {
 class OpenFiles;
 
+// A row of the tree.
+struct JsonNode : TreeLinks<JsonNode> {
+	QString name, kind, value, type, path;
+	// What Find looks in besides the path: the name, and a scalar's text.
+	QString find;
+	// The value's bytes in the text.
+	qsizetype start = 0, end = 0;
+	// A container's or a range's members, and a range's first.
+	std::uint32_t total = 0, first = 0;
+	// A container of more than rangeSize members: where every 256th
+	// begins, and an object's first and last key of each block.
+	std::vector<qsizetype> marks;
+	QStringList blockKeys;
+	// Its members are still to be made.
+	bool pending() const noexcept { return total > 0; }
+};
+
 // An object's members and an array's elements, made as they are opened. Its
-// roles are the Values tree's, so the same row draws both.
-class JsonTreeModel final : public QAbstractItemModel {
+// roles are the Values tree's (TreeRoles), so the same row draws both.
+class JsonTreeModel final : public LazyTreeModel<JsonNode>, public TreeRoles {
 	Q_OBJECT
 public:
-	enum Role {
-		NameRole = Qt::UserRole + 1,
-		KindRole,        // "object", "array", "string", "number", "bool", "null", "range"
-		TypeRole,        // "object, 3 keys", "array, 600 items", "string", ...
-		ValueRole,       // a scalar as the file writes it; a container's first members
-		UnavailableRole, // never: the Values row's role
-		ChangedRole,     // never
-		CountRole,       // never
-		PathRole,        // "config.items[3].name"
-		NumericRole,     // a number: shown right-aligned
-		FindRole,        // what Find looks in besides the path: the name and a scalar's value
-		ChangedFieldsRole // never
-	};
-	Q_ENUM(Role)
-
-	struct Node {
-		QString name, kind, value, type, path;
-		// What Find looks in besides the path: the name, and a scalar's text.
-		QString find;
-		// The value's bytes in the text.
-		qsizetype start = 0, end = 0;
-		// A container's or a range's members, and a range's first.
-		std::uint32_t total = 0, first = 0;
-		// A container of more than rangeSize members: where every 256th
-		// begins, and an object's first and last key of each block.
-		std::vector<qsizetype> marks;
-		QStringList blockKeys;
-		int row = 0;
-		Node* parent = nullptr;
-		std::vector<std::unique_ptr<Node>> children;
-	};
-
-	explicit JsonTreeModel(QObject* parent = nullptr);
-	~JsonTreeModel() override;
-	void setRoot(std::unique_ptr<Node> root);
-	const Node* nodeAt(const QModelIndex& index) const noexcept;
-	Node& root() noexcept { return *root_; }
-	// Makes a row's children the first time it is opened.
-	std::function<void(Node&)> populate;
-	void append(Node& under, std::vector<std::unique_ptr<Node>> rows);
-
-	bool hasChildren(const QModelIndex& parent = {}) const override;
-	bool canFetchMore(const QModelIndex& parent) const override;
-	void fetchMore(const QModelIndex& parent) override;
-	QModelIndex index(int row, int column, const QModelIndex& parent = {}) const override;
-	QModelIndex parent(const QModelIndex& child) const override;
-	int rowCount(const QModelIndex& parent = {}) const override;
-	int columnCount(const QModelIndex& parent = {}) const override;
+	using Node = JsonNode;
+	explicit JsonTreeModel(QObject* parent = nullptr) : LazyTreeModel(parent) {}
 	QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
-	QHash<int, QByteArray> roleNames() const override;
-
-private:
-	Node* node(const QModelIndex& index) const noexcept;
-	QModelIndex indexOf(const Node& node) const;
-	std::unique_ptr<Node> root_;
+	QHash<int, QByteArray> roleNames() const override { return commonNames(); }
 };
 
 class JsonContent final : public QObject {
@@ -133,7 +101,7 @@ public:
 	// An array or an object of more than rangeSize members opens as ranges of
 	// that many, [0 … 255], [256 … 511], …, and ranges of ranges past 65 536 -
 	// as Eclipse shows a long array: any member is a few levels down.
-	static constexpr std::uint32_t rangeSize = 256;
+	static constexpr std::uint32_t rangeSize = tree_find::rangeSize;
 	// Bounds that keep Find quick: the values it looks at (two million: the
 	// whole of a 10 MB file of small objects, in about half a second), the
 	// matches it opens and the rows it makes on the way.
@@ -153,9 +121,6 @@ private:
 	// A container's members from first, or the ranges over them.
 	void makeMembers(Node& under, Node& container, std::uint32_t first, std::uint32_t count);
 	void markBlocks(Node& container) const;
-	// The row for a member index below parent, made on the way through any
-	// ranges; rows made are added to made.
-	Node* childAt(Node& parent, std::uint32_t slot, std::size_t& made);
 	void openMatches(const QString& text);
 	// A value at the text's offset made a row: its kind, words and members counted.
 	std::unique_ptr<Node> make(const QString& name, const QString& path, qsizetype start, qsizetype end) const;

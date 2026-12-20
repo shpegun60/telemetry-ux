@@ -22,7 +22,6 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQml.Models
-import "TreeKeys.js" as TreeKeys
 
 FocusScope {
     id: view
@@ -38,10 +37,8 @@ FocusScope {
         // existing reader. One accepted read may still finish in the session.
         retiring = true
         pausedWhileHidden = false
-        if (findLater)
-            findLater.stop()
-        if (showLater)
-            showLater.stop()
+        if (decodedTree)
+            decodedTree.retire()
         if (content && typeof content.stopLive === "function")
             content.stopLive()
         else if (live)
@@ -120,7 +117,7 @@ FocusScope {
             total += columnWidth(groupOrder[i]) + gapAfter(groupOrder[i], i === groupOrder.length - 1)
         return total
     }
-    readonly property real groupLeft: tree.width - Type.padding - groupWidth
+    readonly property real groupLeft: decodedTree.tree.width - Type.padding - groupWidth
     readonly property var columnX: {
         const out = {}
         let x = groupLeft
@@ -140,38 +137,7 @@ FocusScope {
                       resizable: id !== "access"})
         return out
     }
-    // For enabling the menu only; actions read current() when they run.
-    readonly property bool hasCurrent: tree.currentRow >= 0
-    property alias findText: findField.text
-    // Find what the field holds now: the matches counted, the tree shown to them.
-    function applyFind() {
-        if (retiring)
-            return
-        findLater.stop()
-        const text = findField.text
-        const found = view.decoded.setFilter(text)
-        const limited = text.length > 0 && view.decoded.findLimited()
-        matches.limited = limited
-        matches.text = text.length === 0 ? ""
-                     : limited ? (found === 0 ? qsTr("No match within Find's bounds · narrow the search")
-                                              : qsTr("%L1+ matches · narrow the search").arg(found))
-                     : found === 1 ? qsTr("1 match") : qsTr("%L1 matches").arg(found)
-        showLater.restart()
-    }
-    // Said after a copy that stopped at its bound; the next copy clears it.
-    property string copyNote: ""
-    Timer {
-        id: findLater
-        interval: 200
-        onTriggered: view.applyFind()
-    }
-    // The tree shown to the matches once the rows have settled. A timer of the
-    // view's own, not Qt.callLater: closing the tab takes it along.
-    Timer {
-        id: showLater
-        interval: 0
-        onTriggered: view.showFound()
-    }
+    property alias findText: decodedTree.findText
 
     // Read again and again only while shown: a tab behind another, or a
     // closed Viewer, reads nothing, and Live comes back with it.
@@ -190,72 +156,24 @@ FocusScope {
     // External lifetime work belongs before Loader clears this context.
     Component.onDestruction: retiring = true
 
-    function focusContent() { if (!retiring) tree.forceActiveFocus() }
-    function openFind() {
-        findField.forceActiveFocus()
-        findField.selectAll()
-    }
-    function current() { return tree.selectionModel.currentIndex }
-    function copyAs(format, whole) {
-        const text = whole ? view.decoded.textOfAll(format) : view.decoded.textOf(view.current(), format)
-        if (text.length > 0)
-            Clipboard.setText(text)
-        view.copyNote = view.decoded.copyNote()
-    }
+    function focusContent() { decodedTree.focusContent() }
+    function openFind() { decodedTree.openFind() }
+    function current() { return decodedTree.current() }
     // A value alone; a struct, an array or a group as indented text.
     function copyValue() {
         const value = view.decoded.valueOf(view.current())
         if (value.length > 0)
             Clipboard.setText(value)
         else
-            view.copyAs("text", false)
+            decodedTree.copyAs("text", false)
     }
     function toggleHold() {
         if (view.running || view.decoded.held)
             view.decoded.held = !view.decoded.held
     }
-    // A range has no path of its own: nothing is copied, the clipboard kept.
-    function copyPath() {
-        const path = view.decoded.pathOf(view.current())
-        if (path.length > 0)
-            Clipboard.setText(path)
-    }
-    function openMenu(index, from, x, y) {
-        if (index && index.valid)
-            tree.selectionModel.setCurrentIndex(index, ItemSelectionModel.NoUpdate)
-        nodeMenu.hasValue = view.decoded.valueOf(view.current()).length > 0
-        nodeMenu.openAt(from, x, y, TreeKeys.ofTreeView(tree), tree.currentRow)
-    }
     function timeText(time) {
         return isNaN(time) ? "" : Qt.formatTime(time, "HH:mm:ss.zzz")
     }
-    // After Find: the matches' parents open, the matches folded. Cleared:
-    // folded again, as it opened, with the current row in view.
-    function showFound() {
-        if (retiring || !tree)
-            return
-        if (view.findText.length === 0) {
-            tree.collapseRecursively()
-            const index = view.current()
-            if (index.valid) {
-                tree.expandToIndex(index)
-                tree.positionViewAtIndex(index, TableView.Contain)
-            }
-            return
-        }
-        let matchDepth = -1
-        for (let row = 0; row < tree.rows; ++row) {
-            const depth = tree.depth(row)
-            if (matchDepth >= 0 && depth > matchDepth)
-                continue
-            matchDepth = -1
-            if (view.decoded.matches(tree.index(row, 0)))
-                matchDepth = depth
-            else if (!tree.isExpanded(row))
-                tree.expand(row)
-        }
-    }
-
     // Why Live stopped by itself: a snapshot that is not of this descriptor
     // (the device now runs other firmware).
     property string stoppedBecause: ""
@@ -290,27 +208,27 @@ FocusScope {
         MenuItem {
             objectName: "valuesCopyPath"
             text: qsTr("Copy &path\tAlt+Shift+C")
-            enabled: view.hasCurrent
-            onTriggered: view.copyPath()
+            enabled: decodedTree.hasCurrent
+            onTriggered: decodedTree.copyPath()
         }
         MenuItem {
             objectName: "valuesCopyRow"
             text: qsTr("Copy &row")
-            enabled: view.hasCurrent
+            enabled: decodedTree.hasCurrent
             onTriggered: Clipboard.setText(view.decoded.rowOf(view.current()))
         }
         Menu {
             title: qsTr("Copy &as")
-            MenuItem { text: qsTr("&Text\tCtrl+Shift+C"); onTriggered: view.copyAs("text", false) }
-            MenuItem { text: qsTr("&JSON"); onTriggered: view.copyAs("json", false) }
-            MenuItem { text: qsTr("T&SV"); onTriggered: view.copyAs("tsv", false) }
+            MenuItem { text: qsTr("&Text\tCtrl+Shift+C"); onTriggered: decodedTree.copyAs("text", false) }
+            MenuItem { text: qsTr("&JSON"); onTriggered: decodedTree.copyAs("json", false) }
+            MenuItem { text: qsTr("T&SV"); onTriggered: decodedTree.copyAs("tsv", false) }
         }
         RowMenuSeparator {}
         Menu {
-            title: view.findText.length > 0 ? qsTr("Copy shown a&s") : qsTr("Copy a&ll as")
-            MenuItem { text: qsTr("&Text"); onTriggered: view.copyAs("text", true) }
-            MenuItem { text: qsTr("&JSON"); onTriggered: view.copyAs("json", true) }
-            MenuItem { text: qsTr("T&SV"); onTriggered: view.copyAs("tsv", true) }
+            title: decodedTree.findText.length > 0 ? qsTr("Copy shown a&s") : qsTr("Copy a&ll as")
+            MenuItem { text: qsTr("&Text"); onTriggered: decodedTree.copyAs("text", true) }
+            MenuItem { text: qsTr("&JSON"); onTriggered: decodedTree.copyAs("json", true) }
+            MenuItem { text: qsTr("T&SV"); onTriggered: decodedTree.copyAs("tsv", true) }
         }
         RowMenuSeparator {}
         RowMenuItem {
@@ -319,7 +237,7 @@ FocusScope {
             able: view.running || view.decoded.held
             onTriggered: view.toggleHold()
         }
-        onClosed: if (!view.retiring) tree.forceActiveFocus()
+        onClosed: decodedTree.focusContent()
     }
 
     FileDialog {
@@ -542,178 +460,97 @@ FocusScope {
             }
         }
 
-        // Find: the matches and their parents, the rest folded away.
-        RowLayout {
-            visible: view.decoded.valid
-            Layout.fillWidth: true
-            Layout.leftMargin: Type.padding
-            Layout.rightMargin: Type.padding
-            spacing: Type.padding
-            TextField {
-                id: findField
-                objectName: "valuesFind"
-                Layout.fillWidth: true
-                Layout.maximumWidth: 320
-                placeholderText: qsTr("Find by name or path (Ctrl+F)")
-                Accessible.name: qsTr("Find by name or path")
-                // Typing waits a moment before finding: in a file of megabytes
-                // one find takes a fifth of a second. Cleared or Enter: at once.
-                onTextChanged: {
-                    if (text.length === 0)
-                        view.applyFind()
-                    else
-                        findLater.restart()
-                }
-                onAccepted: view.applyFind()
-                Keys.onEscapePressed: { text = ""; tree.forceActiveFocus() }
-            }
-            Label {
-                id: matches
-                objectName: "valuesMatches"
-                // Find stopped at a bound: the bound in words on hover.
-                property bool limited: false
-                color: Theme.textSecondary
-                font.pointSize: Type.caption
-                HoverHandler { id: matchesHover }
-                ToolTip.visible: matches.limited && matchesHover.hovered
-                ToolTip.text: view.decoded.findLimitText()
-            }
-            Label {
-                objectName: "valuesCopyNote"
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                horizontalAlignment: Text.AlignRight
-                elide: Text.ElideRight
-                color: Theme.warning
-                font.pointSize: Type.caption
-                text: view.copyNote
-                Accessible.role: Accessible.AlertMessage
-            }
-        }
-
-        // The columns' titles where the rows' cells stand (columnX), and over
-        // them the gestures that arrange the columns.
-        Item {
-            objectName: "valuesHeadings"
-            visible: view.decoded.valid
-            Layout.fillWidth: true
-            Layout.preferredHeight: valueHeading.implicitHeight
-            Label {
-                objectName: "valuesNameHeading"
-                x: Type.padding
-                width: Math.max(0, view.groupLeft - Type.padding * 2)
-                elide: Text.ElideRight
-                text: qsTr("Name")
-                font.pointSize: Type.caption
-                color: Theme.textSecondary
-            }
-            Label {
-                id: valueHeading
-                objectName: "valuesValueHeading"
-                x: view.columnX.value || 0
-                width: 10 + view.valueWidth
-                leftPadding: Type.groupSpacing
-                // Over its numbers, which stand right.
-                horizontalAlignment: Text.AlignRight
-                elide: Text.ElideLeft
-                text: view.decoded.held ? qsTr("Value · held") : qsTr("Value")
-                font.pointSize: Type.caption
-                color: view.decoded.held ? Theme.info : Theme.textSecondary
-            }
-            Label {
-                objectName: "valuesTypeHeading"
-                visible: view.typeShown
-                x: view.columnX.type || 0
-                width: view.typeWidth
-                elide: Text.ElideRight
-                text: qsTr("Type")
-                font.pointSize: Type.caption
-                color: Theme.textSecondary
-            }
-            Label {
-                objectName: "valuesAccessHeading"
-                visible: view.accessWidth > 0
-                x: view.columnX.access || 0
-                width: view.accessWidth
-                text: qsTr("rw")
-                font.family: Type.fixedFamily
-                font.pointSize: Type.caption
-                color: Theme.textSecondary
-                Accessible.name: qsTr("Access")
-            }
-            // Drag a gap to size a column, a title to move it, right-click for
-            // the columns and Reset; one Tab stop.
-            ColumnHeader {
-                objectName: "valuesColumnHeader"
-                anchors.fill: parent
-                layout: columnLayout
-                cells: view.columnCells
-                gap: Type.padding
-                fromRight: true
-                guideHeight: tree.height
-                automatic: ({type: view.typeByRoom, access: view.accessByRoom})
-                onLeave: tree.forceActiveFocus()
-            }
-        }
-
-        TreeView {
-            id: tree
-            BranchGuide { id: branchGuide; view: tree }
-            // A zoom changes the row height: the rows already laid out follow it.
-            Connections {
-                target: Type
-                function onRowHeightChanged() { Qt.callLater(function() { if (tree) tree.forceLayout() }) }
-            }
-            objectName: "valuesTree"
+        DecodedTreeView {
+            id: decodedTree
+            decoded: view.decoded
+            prefix: "values"
+            model: view.decoded.fields
+            findPlaceholder: qsTr("Find by name or path (Ctrl+F)")
+            findName: qsTr("Find by name or path")
+            menu: nodeMenu
+            valued: true
+            copyNoted: true
+            retiring: view.retiring
             visible: view.decoded.valid
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-            model: view.decoded.fields
-            activeFocusOnTab: true
             focus: true
-            selectionModel: ItemSelectionModel { model: tree.model }
-            // Tab leaves the view and the arrows move within it, as in any
-            // grid; TableView itself would step through every cell first (S4-E).
-            Keys.onTabPressed: tree.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
-            Keys.onBacktabPressed: tree.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
-            columnWidthProvider: function() { return Math.max(1, tree.width) }
-            onWidthChanged: Qt.callLater(function() { if (tree) tree.forceLayout() })
-            Keys.onPressed: function(event) {
-                const control = event.modifiers & Qt.ControlModifier
-                const shift = event.modifiers & Qt.ShiftModifier
-                const alt = event.modifiers & Qt.AltModifier
-                // The keys every tree shares (TreeKeys.js), as in the Device
-                // tree: Home and End; Right opens, then steps in, Left folds,
-                // then steps out; "*" and "-" open and fold everything under
-                // the row; Enter folds a branch; Alt+Shift+C copies the path;
-                // the Menu key or Shift+F10 opens the row's menu. Ctrl+C keeps
-                // this view's own copy (the value).
-                if (TreeKeys.handle(event, TreeKeys.ofTreeView(tree, {
-                    openMenu: r => {
-                        const item = tree.itemAtCell(Qt.point(0, r))
-                        view.openMenu(view.current(), item ? item : tree, 16, item ? item.height : 16)
-                        return true
-                    },
-                    copy: () => { view.copyValue(); return true },
-                    copyPath: () => { view.copyPath(); return true }
-                }))) {
-                    event.accepted = true
-                    return
-                }
-                if (control && shift && event.key === Qt.Key_C) {
-                    view.copyAs("text", false)
-                } else if (control && event.key === Qt.Key_F) {
-                    findField.forceActiveFocus()
-                } else if (!control && !alt && event.key === Qt.Key_H) {
+            // Ctrl+C keeps this view's own copy (the value).
+            onCopyRequested: view.copyValue()
+            onSubtreeCopyRequested: decodedTree.copyAs("text", false)
+            onKeyUnhandled: function(event) {
+                if (!(event.modifiers & Qt.ControlModifier) && !(event.modifiers & Qt.AltModifier) && event.key === Qt.Key_H) {
                     view.toggleHold()
-                } else {
-                    return
+                    event.accepted = true
                 }
-                event.accepted = true
             }
+
+            // The columns' titles where the rows' cells stand (columnX), and over
+            // them the gestures that arrange the columns.
+            Item {
+                objectName: "valuesHeadings"
+                Layout.fillWidth: true
+                Layout.preferredHeight: valueHeading.implicitHeight
+                Label {
+                    objectName: "valuesNameHeading"
+                    x: Type.padding
+                    width: Math.max(0, view.groupLeft - Type.padding * 2)
+                    elide: Text.ElideRight
+                    text: qsTr("Name")
+                    font.pointSize: Type.caption
+                    color: Theme.textSecondary
+                }
+                Label {
+                    id: valueHeading
+                    objectName: "valuesValueHeading"
+                    x: view.columnX.value || 0
+                    width: 10 + view.valueWidth
+                    leftPadding: Type.groupSpacing
+                    // Over its numbers, which stand right.
+                    horizontalAlignment: Text.AlignRight
+                    elide: Text.ElideLeft
+                    text: view.decoded.held ? qsTr("Value · held") : qsTr("Value")
+                    font.pointSize: Type.caption
+                    color: view.decoded.held ? Theme.info : Theme.textSecondary
+                }
+                Label {
+                    objectName: "valuesTypeHeading"
+                    visible: view.typeShown
+                    x: view.columnX.type || 0
+                    width: view.typeWidth
+                    elide: Text.ElideRight
+                    text: qsTr("Type")
+                    font.pointSize: Type.caption
+                    color: Theme.textSecondary
+                }
+                Label {
+                    objectName: "valuesAccessHeading"
+                    visible: view.accessWidth > 0
+                    x: view.columnX.access || 0
+                    width: view.accessWidth
+                    text: qsTr("rw")
+                    font.family: Type.fixedFamily
+                    font.pointSize: Type.caption
+                    color: Theme.textSecondary
+                    Accessible.name: qsTr("Access")
+                }
+                // Drag a gap to size a column, a title to move it, right-click for
+                // the columns and Reset; one Tab stop.
+                ColumnHeader {
+                    objectName: "valuesColumnHeader"
+                    anchors.fill: parent
+                    layout: columnLayout
+                    cells: view.columnCells
+                    gap: Type.padding
+                    fromRight: true
+                    guideHeight: decodedTree.tree.height
+                    automatic: ({type: view.typeByRoom, access: view.accessByRoom})
+                    onLeave: decodedTree.focusContent()
+                }
+            }
+
             delegate: ValuesRow {
-                guide: branchGuide
+                guide: decodedTree.guide
                 columnX: view.columnX
                 groupLeft: view.groupLeft
                 groupWidth: view.groupWidth
@@ -730,9 +567,8 @@ FocusScope {
                 limitsHint: typeof model.limitsHint === "string" ? model.limitsHint : ""
                 beyond: typeof model.limitsBeyond === "number" ? model.limitsBeyond : 0
                 beyondWords: typeof model.limitsBeyondWords === "string" ? model.limitsBeyondWords : ""
-                onContextMenuRequested: function(index, x, y) { view.openMenu(index, this, x, y) }
+                onContextMenuRequested: function(index, x, y) { decodedTree.openMenu(index, this, x, y) }
             }
-            ScrollBar.vertical: ScrollBar {}
         }
     }
 }

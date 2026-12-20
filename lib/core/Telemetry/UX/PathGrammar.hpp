@@ -26,6 +26,8 @@
 #include <QtCore/QStringList>
 #include <QtCore/QStringView>
 
+#include <QtCore/QVector>
+
 #include <optional>
 
 namespace telemetry::ux::path_grammar {
@@ -64,6 +66,28 @@ struct Parts {
 // then the name up to its first unescaped "." or "[". nullopt for a text
 // with no "/" or with an empty segment.
 [[nodiscard]] std::optional<Parts> parse(QStringView path);
+// The index of every unescaped character of set ("/.[" says which), in
+// order; a backslash skips the character after it. The one scan the other
+// helpers and the panels' own cuts are written on.
+[[nodiscard]] QVector<qsizetype> separators(QStringView path, QStringView set);
+// Whether the path's last character is an unescaped "/", "." or "[".
+[[nodiscard]] bool endsAtSeparator(QStringView path);
+// A path's steps as the tree shows them: "metrology/harmonics/Calib.Phase[2].Offset"
+// is metrology, harmonics, Calib, Phase, [2], Offset, the first two groups (a
+// "/" follows them); a backslash keeps the character after it in its step.
+// Each step is its [start, end).
+struct Step {
+	qsizetype start = 0;
+	qsizetype end = 0;
+	bool group = false;
+};
+[[nodiscard]] QVector<Step> steps(QStringView path);
+// A kind word ("read", "Fields", "command", "services") as a category: 1 a
+// Field, 2 a Command, 3 a Service, 0 none. Case is not told.
+[[nodiscard]] int kindCategory(QStringView word);
+// A line as typed or pasted: its path, without a copied value (" = ...",
+// a tab) after it, trimmed.
+[[nodiscard]] QString pathOfLine(const QString& line);
 // Where a path's last step starts: after its last unescaped "/" or ".", or
 // at its last "[" - "device/Config.Gain" -> 14, "data/Samples[3]" -> 12.
 [[nodiscard]] qsizetype leafStart(QStringView path);
