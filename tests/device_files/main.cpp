@@ -1579,7 +1579,6 @@ void stalledTransferStaysLive(Peer& peer, qt::ConnectionSession& session, Device
 void fileContent(const QString& folder)
 {
 	using telemetry::ux::FileContent;
-	using telemetry::ux::FileHexModel;
 	using telemetry::ux::FileTableModel;
 	const auto write = [&](const char* name, const QByteArray& bytes) {
 		const auto path = folder + QLatin1Char('/') + QLatin1String(name);
@@ -1598,7 +1597,7 @@ void fileContent(const QString& folder)
 	CHECK(csv.table()->index(2, 2).data().toString().isEmpty()); // a short row is padded
 	auto* table = qobject_cast<FileTableModel*>(csv.table());
 	CHECK(table && table->numeric(0) && !table->numeric(1) && !table->numeric(2));
-	CHECK(csv.hex()->rowCount() == (csvBytes.size() + 15) / 16 && csv.size() == qulonglong(csvBytes.size()));
+	CHECK(csv.bytes() == csvBytes && csv.size() == qulonglong(csvBytes.size()));
 
 	FileContent text;
 	text.setLocalFile(write("note.txt", "line one\nline two\n"));
@@ -1611,11 +1610,7 @@ void fileContent(const QString& folder)
 	FileContent binary;
 	binary.setLocalFile(write("data.bin", bytes));
 	CHECK(binary.loaded() && !binary.textual() && binary.format() == QStringLiteral("Binary"));
-	CHECK(binary.hex()->rowCount() == 3);
-	CHECK(binary.hex()->index(0, 0).data(FileHexModel::AsciiRole).toString() == QString(16, QLatin1Char('.')));
-	CHECK(binary.hex()->index(1, 0).data(FileHexModel::OffsetRole).toString() == QStringLiteral("00000010"));
-	CHECK(binary.hex()->index(1, 0).data(FileHexModel::BytesRole).toString().startsWith(QStringLiteral("10 11 12 ")));
-	CHECK(binary.hex()->index(2, 0).data(FileHexModel::AsciiRole).toString() == QStringLiteral(" !\"#$%&'"));
+	CHECK(binary.bytes() == bytes);
 
 	// An open quote is not a table, but it is still text.
 	FileContent broken;
@@ -1693,8 +1688,8 @@ void codecs(const QString& folder)
 	CHECK(content->decoded()->parent() == content && content->codecName() == QStringLiteral("Demo"));
 	CHECK(content->format() == QStringLiteral("Demo") && content->codecError().isEmpty());
 	CHECK(content->codecView() == QUrl(QStringLiteral("qrc:/Demo.qml")));
-	// Hex stays on offer under the codec's view.
-	CHECK(content->hex()->rowCount() == 1);
+	// The bytes stay on offer under the codec's view, for the hex view.
+	CHECK(!content->bytes().isEmpty());
 
 	// Read again: a new model; the old one goes once the views had their turn.
 	QPointer<QObject> before = content->decoded();

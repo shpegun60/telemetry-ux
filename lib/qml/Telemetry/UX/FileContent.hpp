@@ -1,13 +1,12 @@
 /*
  * @file FileContent.hpp
- * @brief One file's bytes for the viewers: text when it is text, a table when it is CSV, always hex.
+ * @brief One file's bytes for the viewers: text when it is text, a table when it is CSV, always the bytes.
  * @author Ruslan Kovtun (shpegun60)
  * SPDX-License-Identifier: MIT
  *
  * Reads a local file - a device file's downloaded copy, or one from disk - and
  * offers it the ways the viewers show it:
- * - Hex, always: offset, 16 bytes and their ASCII, one row per 16 bytes, made
- *   on demand from the bytes.
+ * - The bytes, always, for the hex view (HexView paints them).
  * - Text, when the bytes are valid UTF-8 with few control characters.
  * - Table, when the file is text named ".csv" (by the device or on disk) and
  *   parses as CSV: the first row names the columns.
@@ -36,21 +35,6 @@
 #include <vector>
 
 namespace telemetry::ux {
-// The bytes as rows of 16, for the hex viewer.
-class FileHexModel final : public QAbstractListModel {
-	Q_OBJECT
-public:
-	enum Role { OffsetRole = Qt::UserRole + 1, BytesRole, AsciiRole };
-	using QAbstractListModel::QAbstractListModel;
-	void setBytes(const QByteArray* bytes);
-	int rowCount(const QModelIndex& parent = {}) const override;
-	QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
-	QHash<int, QByteArray> roleNames() const override;
-
-private:
-	const QByteArray* bytes_ = nullptr;
-};
-
 // A CSV file as a table: the first row names the columns.
 class FileTableModel final : public QAbstractTableModel {
 	Q_OBJECT
@@ -173,7 +157,6 @@ class FileContent final : public QObject {
 	// The text as numbered lines with Find, and the table sorted and filtered.
 	Q_PROPERTY(QAbstractItemModel* lines READ lines CONSTANT)
 	Q_PROPERTY(QAbstractItemModel* rows READ rows CONSTANT)
-	Q_PROPERTY(QAbstractItemModel* hex READ hex CONSTANT)
 	// Reads the device's file again and again for a live view; see live().
 	Q_PROPERTY(QObject* live READ live NOTIFY changed)
 	// Logical close precedes model removal and QML context retirement.
@@ -264,7 +247,6 @@ public:
 	QAbstractItemModel* table() { return &table_; }
 	QAbstractItemModel* lines() { return &lines_; }
 	QAbstractItemModel* rows() { return &rows_; }
-	QAbstractItemModel* hex() { return &hex_; }
 	// The bytes as read: shared, so a viewer's copy costs nothing.
 	const QByteArray& bytes() const noexcept { return bytes_; }
 	QString codecName() const { return codecName_; }
@@ -482,7 +464,6 @@ private:
 	QDateTime readAt_;
 	qreal progress_ = -1;
 	bool loaded_ = false, loading_ = false, textual_ = false, tabular_ = false;
-	FileHexModel hex_;
 	FileTableModel table_;
 	TextLinesModel lines_;
 	TableRowsModel rows_;

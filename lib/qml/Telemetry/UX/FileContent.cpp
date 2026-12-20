@@ -14,61 +14,6 @@
 #include <algorithm>
 
 namespace telemetry::ux {
-void FileHexModel::setBytes(const QByteArray* bytes)
-{
-	beginResetModel();
-	bytes_ = bytes;
-	endResetModel();
-}
-
-int FileHexModel::rowCount(const QModelIndex& parent) const
-{
-	if (parent.isValid() || !bytes_)
-		return 0;
-	return static_cast<int>((bytes_->size() + 15) / 16);
-}
-
-QVariant FileHexModel::data(const QModelIndex& index, int role) const
-{
-	if (!bytes_ || !index.isValid() || index.row() < 0 || index.row() >= rowCount())
-		return {};
-	const qsizetype offset = static_cast<qsizetype>(index.row()) * 16;
-	const qsizetype count = std::min<qsizetype>(16, bytes_->size() - offset);
-	switch (role) {
-		case OffsetRole:
-			return QStringLiteral("%1").arg(offset, 8, 16, QLatin1Char('0')).toUpper();
-		case BytesRole: {
-			QString text;
-			text.reserve(16 * 3 + 1);
-			for (qsizetype i = 0; i < 16; ++i) {
-				if (i == 8)
-					text += QLatin1Char(' ');
-				if (i < count)
-					text += QStringLiteral("%1 ").arg(static_cast<unsigned char>(bytes_->at(offset + i)), 2, 16,
-					                                  QLatin1Char('0')).toUpper();
-				else
-					text += QStringLiteral("   ");
-			}
-			return text;
-		}
-		case AsciiRole: {
-			QString text;
-			for (qsizetype i = 0; i < count; ++i) {
-				const auto byte = static_cast<unsigned char>(bytes_->at(offset + i));
-				text += byte >= 0x20 && byte < 0x7f ? QLatin1Char(static_cast<char>(byte)) : QLatin1Char('.');
-			}
-			return text;
-		}
-		default:
-			return {};
-	}
-}
-
-QHash<int, QByteArray> FileHexModel::roleNames() const
-{
-	return {{OffsetRole, "offset"}, {BytesRole, "bytes"}, {AsciiRole, "ascii"}};
-}
-
 namespace {
 // One CSV record per entry; false when a quote is left open at the end.
 bool parseCsv(const QString& text, std::vector<QStringList>& records)
@@ -256,7 +201,7 @@ FileContent::FileContent(QObject* parent)
               [this] {
 	              return writing_ ? tr("Wait for %1 to finish writing to the device.").arg(stepName()) : QString{};
               }),
-      hex_(this), table_(this), lines_(this), rows_(&table_, this)
+      table_(this), lines_(this), rows_(&table_, this)
 {
 	history_.setLimit(1000);
 }
@@ -689,7 +634,6 @@ void FileContent::beginReading(const QString& localFile, const QString& devicePa
 	figures_.clear();
 	error_.clear();
 	text_.clear();
-	hex_.setBytes(nullptr);
 	bytes_.clear();
 	resetEdits();
 	clearReference();
@@ -852,7 +796,6 @@ bool FileContent::reload()
 	bytes_.clear();
 	resetEdits();
 	clearReference();
-	hex_.setBytes(nullptr);
 	table_.clear();
 	lines_.clear();
 	forgetDecoded();
@@ -873,7 +816,6 @@ bool FileContent::reload()
 		loaded_ = true;
 		readAt_ = QDateTime::currentDateTime();
 		savedAt_ = QFileInfo(file).lastModified();
-		hex_.setBytes(&bytes_);
 		interpret();
 		// The device's layer, from what was kept when the file was read from it.
 		findReference();

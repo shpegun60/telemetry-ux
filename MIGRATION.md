@@ -3572,3 +3572,8 @@ TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
   `TelemetryCall.Done` and its like are `Telemetry.Done`. A write that waited when the
   connection ended says it was not sent; it said the device had not confirmed it.
 - `ArrayView` is `TelemetryArrayView`, as every element of `import Telemetry` is named.
+
+## Read through for less code (AC-1h, December 2026)
+
+- `FileContent.hex` and `FileHexModel` are gone: no view read them. `HexView` paints a
+  file from `FileContent`'s bytes, as it did.
