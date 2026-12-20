@@ -2,6 +2,7 @@
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <integration/qt/ConnectionSession.hpp>
+#include "../support/PanelFakes.hpp"
 #include <QGuiApplication>
 #include <QScreen>
 #include <QElapsedTimer>
@@ -137,6 +138,7 @@ int main(int argc, char** argv)
 	QQuickStyle::setStyle(QStringLiteral("Basic"));
 	// The Device tree shows its rows through the module's C++ types.
 	telemetry::ux::registerQmlTypes();
+	telemetry::ux::fakes::FakeDeviceTree::registerQml();
 	if (argc != 2)
 		return 2;
 	telemetry::integration::qt::ConnectionSession session;
@@ -504,6 +506,9 @@ int main(int argc, char** argv)
         CHECK(separateTreePanel && separateTreePanel2 && legacyTreePanel && separateWatchPanel && selected);
         auto* shared = separateTreePanel->property("provider").value<QObject*>();
         CHECK(shared && shared == separateWatchPanel->property("provider").value<QObject*>());
+        // The tree facet the fake provider hands over: it takes, counts and refuses selections.
+        auto* sharedTree = separateTreePanel->property("tree").value<QObject*>();
+        CHECK(sharedTree);
         auto* row = item(separateTreePanel, QStringLiteral("endpointRow"));
         CHECK(row != nullptr);
         row = rowItem(separateTreePanel, 0);
@@ -519,17 +524,17 @@ int main(int argc, char** argv)
         CHECK(rowName && rowName->isVisible() &&
               rowName->property("color").value<QColor>() == QColor(QStringLiteral("#e8edf5")));
         click(separateWindow, row);
-        CHECK(shared->property("selections").toInt() == 1);
+        CHECK(sharedTree->property("selections").toInt() == 1);
         CHECK(selected->property("text").toString() == QStringLiteral("Field voltage"));
         CHECK(row->property("highlighted").toBool() && mirrorRow->property("highlighted").toBool());
         CHECK(!secondRow->property("highlighted").toBool() && !mirrorSecondRow->property("highlighted").toBool());
-        CHECK(shared->setProperty("refuseSelection", true));
+        CHECK(sharedTree->setProperty("refuse", true));
         click(separateWindow, secondRow);
-        CHECK(shared->property("selections").toInt() == 1 && row->property("highlighted").toBool());
+        CHECK(sharedTree->property("selections").toInt() == 1 && row->property("highlighted").toBool());
         CHECK(!secondRow->property("highlighted").toBool());
-        CHECK(shared->setProperty("refuseSelection", false));
+        CHECK(sharedTree->setProperty("refuse", false));
         click(separateWindow, secondRow);
-        CHECK(shared->property("selections").toInt() == 2);
+        CHECK(sharedTree->property("selections").toInt() == 2);
         CHECK(!row->property("highlighted").toBool() && secondRow->property("highlighted").toBool());
         CHECK(!mirrorRow->property("highlighted").toBool() && mirrorSecondRow->property("highlighted").toBool());
         CHECK(!legacyRow->property("highlighted").toBool());
@@ -551,27 +556,27 @@ int main(int argc, char** argv)
         auto* searchInput = item(separateTreePanel, QStringLiteral("endpointSearch"));
         auto* searchStatus = item(separateTreePanel, QStringLiteral("endpointSearchStatus"));
         CHECK(searchInput && searchStatus);
-        const auto beforeSearch = shared->property("selections").toInt();
+        const auto beforeSearch = sharedTree->property("selections").toInt();
         CHECK(searchInput->setProperty("text", QStringLiteral("voltage")));
         QTest::qWait(250);
         CHECK(searchStatus->property("text").toString() == QStringLiteral("2 matches"));
-        CHECK(shared->property("selections").toInt() == beforeSearch);
+        CHECK(sharedTree->property("selections").toInt() == beforeSearch);
         CHECK(keyboardTree->property("rows").toInt() == 2);
         searchInput->forceActiveFocus();
         settle();
-        CHECK(shared->setProperty("refuseSelection", true));
+        CHECK(sharedTree->setProperty("refuse", true));
         QTest::keyClick(separateWindow, Qt::Key_Return);
         settle();
-        CHECK(shared->property("selections").toInt() == beforeSearch);
+        CHECK(sharedTree->property("selections").toInt() == beforeSearch);
         CHECK(searchStatus->property("text").toString() == QStringLiteral("1 of 2 matches"));
-        CHECK(shared->setProperty("refuseSelection", false));
+        CHECK(sharedTree->setProperty("refuse", false));
         QTest::keyClick(separateWindow, Qt::Key_Return);
         settle();
-        CHECK(shared->property("selections").toInt() == beforeSearch + 1);
+        CHECK(sharedTree->property("selections").toInt() == beforeSearch + 1);
         CHECK(searchStatus->property("text").toString() == QStringLiteral("2 of 2 matches"));
         QTest::keyClick(separateWindow, Qt::Key_Return, Qt::ShiftModifier);
         settle();
-        CHECK(shared->property("selections").toInt() == beforeSearch + 2);
+        CHECK(sharedTree->property("selections").toInt() == beforeSearch + 2);
         CHECK(selected->property("text").toString() == QStringLiteral("Field voltage"));
         CHECK(searchInput->setProperty("text", QStringLiteral("not-present")));
         QTest::qWait(250);
@@ -1109,6 +1114,8 @@ int main(int argc, char** argv)
         auto* sourceTree = item(searchPanel, QStringLiteral("endpointTree"));
         auto* fake = searchPanel->property("provider").value<QObject*>();
         CHECK(searchPanel && query && status && sourceTree && fake);
+        auto* fakeTree = searchPanel->property("tree").value<QObject*>();
+        CHECK(fakeTree);
         // The tree's own index of a row of the model: it shows the model
         // through its find filter.
         const auto shownIndex = [&](const QModelIndex& source) {
@@ -1122,7 +1129,7 @@ int main(int argc, char** argv)
         CHECK(query->setProperty("text", QStringLiteral("ALPHA / voltage")));
         QTest::qWait(250);
         CHECK(status->property("text").toString() == QStringLiteral("1 match"));
-        CHECK(sourceTree->property("rows").toInt() == 2 && fake->property("calls").toInt() == 0);
+        CHECK(sourceTree->property("rows").toInt() == 2 && fakeTree->property("selections").toInt() == 0);
         auto* resultRow = rowItem(searchPanel, 1);
         CHECK(resultRow && resultRow->property("name").toString() == QStringLiteral("Voltage"));
         auto* resultName = item(resultRow, QStringLiteral("endpointRowName"));
@@ -1151,8 +1158,8 @@ int main(int argc, char** argv)
         settle();
         QTest::keyClick(searchWindow, Qt::Key_Return);
         settle();
-        CHECK(fake->property("calls").toInt() == 1);
-        CHECK(fake->property("selectedEndpointIndex").value<QModelIndex>() == alphaVoltage->index());
+        CHECK(fakeTree->property("selections").toInt() == 1);
+        CHECK(fakeTree->property("selectedEndpointIndex").value<QModelIndex>() == alphaVoltage->index());
         CHECK(status->property("text").toString() == QStringLiteral("1 of 1 matches"));
         CHECK(resultRow->property("highlighted").toBool());
         sourceTree->forceActiveFocus(Qt::TabFocusReason);
@@ -1228,13 +1235,13 @@ int main(int argc, char** argv)
         alpha = searchFixture.append(nullptr, QStringLiteral("Alpha"), false);
         alphaVoltage = searchFixture.append(alpha, QStringLiteral("Voltage"), true);
         QTest::qWait(250);
-        CHECK(status->property("text").toString() == QStringLiteral("1 match") && fake->property("calls").toInt() == 1);
+        CHECK(status->property("text").toString() == QStringLiteral("1 match") && fakeTree->property("selections").toInt() == 1);
         query->forceActiveFocus();
         settle();
         QTest::keyClick(searchWindow, Qt::Key_Return);
         settle();
-        CHECK(fake->property("calls").toInt() == 2);
-        CHECK(fake->property("selectedEndpointIndex").value<QModelIndex>() == alphaVoltage->index());
+        CHECK(fakeTree->property("selections").toInt() == 2);
+        CHECK(fakeTree->property("selectedEndpointIndex").value<QModelIndex>() == alphaVoltage->index());
         // Every match is counted, rows added later too: nothing limits a find.
         CHECK(query->setProperty("text", QStringLiteral("item")));
         auto* large = searchFixture.append(nullptr, QStringLiteral("Large"), false);
@@ -1246,7 +1253,7 @@ int main(int argc, char** argv)
         searchFixture.append(large, QStringLiteral("item 500"), true);
         settle();
         CHECK(status->property("text").toString() == QStringLiteral("501 matches"));
-        CHECK(fake->property("calls").toInt() == 2);
+        CHECK(fakeTree->property("selections").toInt() == 2);
         delete searchWindow;
         QCoreApplication::processEvents();
         // 10,000 rows filtered at once stay quick.

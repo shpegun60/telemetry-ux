@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import Telemetry.UX
+import Telemetry.Fakes
 
 Window {
     id: host
@@ -12,19 +13,12 @@ Window {
     property color testButtonText: "#e8edf5"
     property color testBase: "#17202b"
     property color testText: "#e8edf5"
+    // Its tree counts the selections it took (`selections`) and refuses on `refuse`.
+    FakeDeviceTree { id: fakeTree; objectName: "searchTreeFacet"; model: searchFixtureModel }
     QtObject {
         id: fake
         objectName: "searchProvider"
-        property var endpoints: searchFixtureModel
-        property var selectedEndpointIndex
-        property bool refuse: false
-        property int calls: 0
-        function selectEndpoint(index) {
-            if (refuse) return false
-            selectedEndpointIndex = index
-            ++calls
-            return true
-        }
+        property var tree: fakeTree
     }
     EndpointTreePanel {
         objectName: "searchTree"

@@ -11,6 +11,7 @@
 #include "EventLog.hpp"
 #include "ModbusExport.hpp"
 #include "ModbusMapRows.hpp"
+#include "ProviderFacets.hpp"
 #include <Telemetry/UX/PathGrammar.hpp>
 #include <Telemetry/UX/ScalarEditor.hpp>
 #include <Telemetry/UX/ScalarEditorMetadata.hpp>
@@ -1348,6 +1349,9 @@ struct DynamicConfiguratorProvider::Impl {
 	QString modbusState = QStringLiteral("absent"), modbusProblem;
 	QByteArray modbusBytes;
 	ProviderModbusMap* modbusFacet = nullptr;
+	ProviderDeviceTree* treeFacet = nullptr;
+	ProviderTreeDrops* dropsFacet = nullptr;
+	ProviderValueDeclarations* declarationsFacet = nullptr;
 	mutable modbus_rows::Map modbusMap;
 	mutable quint64 modbusBuiltFor = 0;
 	mutable bool modbusBuilt = false;
@@ -2239,6 +2243,9 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
 {
 	d->item = new BatchItemDetails(this);
 	d->modbusFacet = new ProviderModbusMap(this);
+	d->treeFacet = new ProviderDeviceTree(this);
+	d->dropsFacet = new ProviderTreeDrops(this);
+	d->declarationsFacet = new ProviderValueDeclarations(this);
 	connect(this, &DynamicConfiguratorProvider::stateChanged, this, &PanelProvider::changed);
 	d->definitions.setSourceModel(&d->endpoints);
 	d->itemDefinitions.setSourceModel(&d->endpoints);
@@ -4619,6 +4626,21 @@ void DynamicConfiguratorProvider::setModbusMap(const QString& state, const QByte
 ModbusMap* DynamicConfiguratorProvider::modbusMap() const
 {
 	return d->modbusFacet;
+}
+
+DeviceTree* DynamicConfiguratorProvider::tree() const
+{
+	return d->treeFacet;
+}
+
+TreeDrops* DynamicConfiguratorProvider::drops() const
+{
+	return d->dropsFacet;
+}
+
+ValueDeclarations* DynamicConfiguratorProvider::declarations() const
+{
+	return d->declarationsFacet;
 }
 
 ProviderModbusMap::ProviderModbusMap(DynamicConfiguratorProvider* provider)
