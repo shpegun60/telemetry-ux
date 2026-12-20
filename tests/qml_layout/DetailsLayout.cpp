@@ -1298,8 +1298,8 @@ int main(int argc, char** argv)
 			// that may have run it asks first, naming them, and sends nothing on
 			// Cancel.
 			{
-				batch.status = QStringLiteral("Stopped at transfer 1 of 2: the reply was lost");
-				batch.attention = true;
+				batch.words = QStringLiteral("Stopped at transfer 1 of 2: the reply was lost");
+				batch.attend = true;
 				batch.resume = 2;
 				batch.repeat.clear();
 				batch.executedFrom.clear();
@@ -1358,8 +1358,8 @@ int main(int argc, char** argv)
 				}
 				batch.resume = 0;
 				batch.repeat.clear();
-				batch.attention = false;
-				batch.status = QStringLiteral("Not executed yet");
+				batch.attend = false;
+				batch.words = QStringLiteral("Not executed yet");
 				batch.changed();
 				settle(2);
 			}
