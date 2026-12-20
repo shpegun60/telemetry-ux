@@ -13,9 +13,9 @@
 
 namespace telemetry::ux {
 namespace {
-QString batchValueStatus(integration::batch::ValueStatus value)
+QString batchValueStatus(client::ValueStatus value)
 {
-	using Status = integration::batch::ValueStatus;
+	using Status = client::ValueStatus;
 	switch (value) {
 		case Status::Ok:
 			return QStringLiteral("Ok");
@@ -25,8 +25,6 @@ QString batchValueStatus(integration::batch::ValueStatus value)
 			return QStringLiteral("NoValue");
 		case Status::InvalidPayload:
 			return QStringLiteral("InvalidPayload");
-		case Status::TypeMismatch:
-			return QStringLiteral("TypeMismatch");
 	}
 	return QStringLiteral("InvalidPayload");
 }
