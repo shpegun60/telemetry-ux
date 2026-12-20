@@ -1512,6 +1512,10 @@ int main(int argc, char** argv)
 			CHECK(title->property("spokenName").toString() == QStringLiteral("Spectrum, in power, metrology, harmonics, phaseA"));
 			CHECK(!title->property("elided").toBool());
 			shot(window, output, QStringLiteral("details-breadcrumb-560"));
+			// groupRevealRequested is the host's own way to follow a breadcrumb (a host
+			// without a provider that reveals groups): heard once per chosen group.
+			QSignalSpy reveals(panel, SIGNAL(groupRevealRequested(QString)));
+			CHECK(reveals.isValid());
 			// The keyboard: one stop, the arrows between the groups, Enter shows one.
 			title->forceActiveFocus(Qt::TabFocusReason);
 			settle();
@@ -1522,12 +1526,14 @@ int main(int argc, char** argv)
 			QTest::keyClick(window, Qt::Key_Return);
 			settle();
 			CHECK(details.revealed.size() == 1 && details.revealed.last() == QStringLiteral("power/metrology/harmonics"));
+			CHECK(reveals.size() == 1 && reveals.last().at(0).toString() == QStringLiteral("power/metrology/harmonics"));
 			// A click on a link shows that group.
 			auto* metrology = links.at(1);
 			QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
 			                  metrology->mapToScene(QPointF(metrology->width() - 4, metrology->height() / 2)).toPoint());
 			settle();
 			CHECK(details.revealed.size() == 2 && details.revealed.last() == QStringLiteral("power/metrology"));
+			CHECK(reveals.size() == 2 && reveals.last().at(0).toString() == QStringLiteral("power/metrology"));
 			// Narrow: whole segments drop under one "…", the leaf stays whole.
 			window->setWidth(280);
 			settle();

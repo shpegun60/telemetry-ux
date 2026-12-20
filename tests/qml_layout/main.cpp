@@ -112,7 +112,7 @@ void click(QQuickWindow* window, QQuickItem* target)
 	QCoreApplication::processEvents();
 	// Table delegates retain a logical width beyond a narrow dock. Activate
 	// the visible Name cell; the centre of the whole row may hit a neighbour.
-	if (target->objectName() == QStringLiteral("endpointRow") && target->property("tableMode").toBool()) {
+	if (target->objectName() == QStringLiteral("endpointRow")) {
 		target = item(target, QStringLiteral("endpointRowName"));
 		CHECK(target);
 	}
@@ -449,10 +449,9 @@ int main(int argc, char** argv)
 				CHECK(stateWindow->grabWindow().save(QString::fromUtf8(argv[1]) +
 				                                     QStringLiteral("/service-request-narrow-%1.png").arg(height)));
 			}
-			// The pane of the Batch's item scrolls: in a dock too short for both
+			// The pane of the Batch's item scrolls (as the panel always does): in a dock too short for both
 			// tables nothing is clipped or overlaps, and the Response's last
 			// row can be scrolled into view.
-			CHECK(statePanel->setProperty("scrolls", true));
 			stateWindow->setWidth(300);
 			// The one stack from the top is compact: 200 px holds the header
 			// and the Request, not the Response.
@@ -483,7 +482,6 @@ int main(int argc, char** argv)
 			stateWindow->setHeight(900);
 			settle();
 			CHECK(!body->property("interactive").toBool());
-			CHECK(statePanel->setProperty("scrolls", false));
 			stateWindow->setHeight(640);
 			settle();
 		}

@@ -108,8 +108,10 @@ Actions retain the existing provider signatures:
   and the headings Arguments, Request and Response once each. A value not yet
   sent has a 2 px accent line (`unsent`), and a response whose request changed
   since the call is italic and muted under a note (`stale`, `staleNote`). A host
-  may set `title`, `infoPrefix`, `actionsComponent`, `emptyResponseText`,
+  may set `title`, `infoPrefix`, `actionsComponent`,
   `refusalText` and `contextHelp`.
+  `groupRevealRequested(path)` is emitted when a breadcrumb's group is chosen, so a
+  host whose provider has no `revealGroup()` can show the group in its own tree.
 - `addWatch() -> bool`, `removeWatch(int)`, `clearWatch()`, `refreshWatch()`,
   `startWatch()` and `stopWatch()`.
 - **The Watchlist's two views (WL-2).** `watchRows` (a `WatchRows`, both

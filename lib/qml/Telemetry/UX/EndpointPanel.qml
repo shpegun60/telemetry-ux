@@ -23,10 +23,6 @@ Pane {
     palette.highlight: Theme.stateSelected
     palette.highlightedText: Theme.selectedForeground
     palette.placeholderText: Theme.textMuted
-    // Kept for hosts that set them; the panel has no card and always scrolls
-    // as one column, so neither changes anything any more.
-    property bool framed: true
-    property bool scrolls: false
     // No horizontal padding: stripes, hover and selection fills and the
     // header rules span the pane; text stands on L and R (Type.padding).
     padding: 0
@@ -73,9 +69,6 @@ Pane {
     property string infoPrefix: ""
     // Replaces the header's own actions (Read, Cancel, Apply, Execute, Call).
     property Component actionsComponent: null
-    // Kept for hosts that set it: a response before its call shows its
-    // structure with "–", never a sentence.
-    property string emptyResponseText: ""
     // What the panel says with nothing selected, where the title would be.
     property string emptyText: qsTr("Select a Field, Command or Service in the Device tree.")
     readonly property int selectedCategory: provider.commandSelected ? 2 : provider.serviceSelected ? 3 : 1
@@ -534,16 +527,6 @@ Pane {
         if (withHeading === false)
             return model.index(-1, -1)
         return typeof model.contentRoot === "function" ? model.contentRoot() : model.index(-1, -1)
-    }
-    // The table has taken the model's current root index (a reset moves it).
-    // The root row of a Field stays in the table's expanded set; the root
-    // index of a section is that very row, and with it open its rows show twice.
-    function closeRootRow(view, withHeading) {
-        if (withHeading && view && view.rows > 0 && view.isExpanded(0)) {
-            view.noteBusy = true
-            view.collapse(0)
-            view.noteBusy = false
-        }
     }
     function viewCaughtUp(view) {
         if (view.section === "value" || view.section === "request" ? view.headed !== panel.headed : false)

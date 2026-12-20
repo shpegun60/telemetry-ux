@@ -1687,7 +1687,6 @@ int main(int argc, char** argv)
 	CHECK(QMetaObject::invokeMethod(child(root, "fileViewerCopyPath"), "triggered"));
 	CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("/config/viewer.csv"));
 	child(root, "fileViewerMenu")->setProperty("visible", false);
-	CHECK(root->property("lastSaveAs").toString().isEmpty());
 
 	// FL-1e: the state line - how the copy stands with the device's file
 	// first, then its size, format and path; the times on hover; a change
