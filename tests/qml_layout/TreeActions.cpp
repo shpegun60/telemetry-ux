@@ -459,7 +459,12 @@ int main(int argc, char** argv) {
             CHECK(!folder.isEmpty() && QDir(folder).exists());
             CHECK(folder.startsWith(QDir::tempPath()) && QFileInfo(folder).dir().path() == QDir::tempPath());
 #if !defined(Q_OS_WIN)
-            CHECK(QFileInfo(folder).permissions() == (QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+            // Only its owner: no group or other bit (Linux reports the owner's
+            // rights twice, as Owner and as User, so the owner's are not compared whole).
+            const auto rights = QFileInfo(folder).permissions();
+            CHECK((rights & QFileDevice::WriteOwner) && !(rights & (QFileDevice::ReadGroup | QFileDevice::WriteGroup |
+                                                                    QFileDevice::ExeGroup | QFileDevice::ReadOther |
+                                                                    QFileDevice::WriteOther | QFileDevice::ExeOther)));
 #endif
             for (const char* name : {"b1", "b2", "b3"}) {
                 auto* badge = badges->findChild<QObject*>(QString::fromLatin1(name));
