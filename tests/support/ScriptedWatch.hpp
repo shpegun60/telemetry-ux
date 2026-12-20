@@ -292,7 +292,8 @@ public:
 		std::sort(sorted.rbegin(), sorted.rend());
 		for (int row : std::as_const(sorted))
 			own_.call("removeWatch", {row});
-		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("changed"), int(sorted.size())}};
+		// Said nothing by the old fallback either: changed 0 keeps the panel quiet.
+		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("changed"), 0}};
 	}
 	void clear() override { own_.call("clearWatch"); }
 	QStringList paths() const override
