@@ -596,19 +596,16 @@ HistoryReader::~HistoryReader()
     }
     if (thread_) { thread_->wait(); delete thread_; }
     // Results posted to consumers that are still there, and not yet run, are dropped
-    // with this reader. That is legal, and it is the window in which a consumer's
-    // own data has been seen to outlive the program (a leak CI reported twice, whose
-    // allocation stack was not kept): said here so the next failing run names it.
+    // with this reader. That is legal teardown (an owning consumer's reader goes in
+    // its destructor, while the consumer is still a live pointer), so never fatal: it
+    // is said, in every build, as a pointer for a leak CI reported twice and whose
+    // allocation stack was not kept - this is the window in which a consumer's own
+    // data has been seen to outlive the program.
     qsizetype undelivered = 0;
     for (const auto& pending : std::as_const(pending_))
         undelivered += pending.delivered && pending.consumer;
-    if (undelivered) {
-#ifdef QT_NO_DEBUG
-        qWarning("HistoryReader destroyed with %lld completed queries of live consumers not yet delivered", qlonglong(undelivered));
-#else
-        Q_ASSERT_X(!undelivered, "HistoryReader", "destroyed with completed queries of live consumers not yet delivered");
-#endif
-    }
+    if (undelivered)
+        qInfo("HistoryReader destroyed with %lld completed queries of live consumers not yet delivered", qlonglong(undelivered));
 }
 HistoryReader::Statistics HistoryReader::statistics() const
 {
