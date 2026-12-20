@@ -9,6 +9,7 @@
 #include "PathLabelChecks.hpp"
 #include "../support/ScriptedWatch.hpp"
 #include "ScriptSteps.hpp"
+#include <algorithm>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/WatchFormat.hpp>
 #include <Telemetry/UX/WatchKey.hpp>
@@ -138,6 +139,7 @@ class Look final : public QObject {
 	Q_PROPERTY(QString watchWriteKind MEMBER kind NOTIFY changed)
 	Q_PROPERTY(double watchWriteAt MEMBER at NOTIFY changed)
 	Q_PROPERTY(QString watchFormat READ format WRITE setFormat NOTIFY changed)
+	Q_PROPERTY(int watchOwnFormatCount READ ownFormatCount NOTIFY changed)
 	Q_PROPERTY(int watchRevision MEMBER revision NOTIFY changed)
 	Q_PROPERTY(telemetry::ux::UndoHistory* history MEMBER history NOTIFY changed)
 	Q_PROPERTY(QVariantMap watchLimits MEMBER limits NOTIFY changed)
@@ -476,6 +478,33 @@ public:
 			value.writeState.clear();
 		fill(row);
 		return had;
+	}
+	// A complete WatchFormats: the count of rows in a format of their own, a
+	// reset to Original and whether anything is shown otherwise.
+	int ownFormatCount() const
+	{
+		int count = 0;
+		for (const auto& value : values)
+			count += value.own && *value.own != form ? 1 : 0;
+		return count;
+	}
+	Q_INVOKABLE bool watchFormatsDiffer() const
+	{
+		return form != WatchNumberFormat::Original || ownFormatCount() > 0 ||
+		       std::any_of(values.begin(), values.end(), [](const Value& v) { return v.own && *v.own != WatchNumberFormat::Original; });
+	}
+	Q_INVOKABLE QVariantMap resetWatchFormats()
+	{
+		const int rows = ownFormatCount();
+		setFormat(QStringLiteral("original"));
+		for (int at = 0; at < values.size(); ++at)
+			if (values[at].own) {
+				values[at].own.reset();
+				fill(at);
+			}
+		++revision;
+		Q_EMIT changed();
+		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("rows"), rows}, {QStringLiteral("serial"), 0}};
 	}
 	Q_INVOKABLE bool chooseWatchFormat(const QString& name)
 	{
