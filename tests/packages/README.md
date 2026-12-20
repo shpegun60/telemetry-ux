@@ -19,6 +19,10 @@ compiled again.
   built and installed, each component asked for by its name: the ones it has are found,
   the others say one reason, for what was asked. Asked for none, the view is there, or all
   there is. A package whose SDK is missing says that.
+- Each package has every file its modules' `qmldir` names, for the tools that read the
+  installed QML, and every header it installs compiles from it alone
+  ([headers](headers/CMakeLists.txt)): a header that includes one the package does not
+  have fails here.
 - A program over one component links that and nothing else of Qt: paths with Qt Core; a
   recording with Qt Core and SQL; a device read, watched, written and read again after a
   disconnect, with Qt Core and Network.
