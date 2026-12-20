@@ -500,6 +500,7 @@ public:
 		touch();
 	}
 	bool busy() const override { return working; }
+	bool repliesDeclare() const override { return replies; }
 	FieldActions* fieldActions() const override { return field; }
 	CallActions* calls() const override { return callActions; }
 	bool setScalarText(const QModelIndex& index, const QString& text) override
@@ -519,7 +520,7 @@ public:
 
 	QString path;
 	QAbstractItemModel *valueModel = nullptr, *responseModel = nullptr;
-	bool command = false, service = false, drafting = false, editable = false, allowed = true, working = false;
+	bool command = false, service = false, drafting = false, editable = false, allowed = true, working = false, replies = false;
 	QVariantMap info, statusLine;
 	FieldActions* field = nullptr;
 	CallActions* callActions = nullptr;

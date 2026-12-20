@@ -307,6 +307,18 @@ int main(int argc, char** argv)
 		CHECK(QMetaObject::invokeMethod(readOnlyPanel, "primaryAction", Q_RETURN_ARG(QVariant, ran)) && !ran.toBool());
 		CHECK(readOnly.typed.isEmpty());
 
+		// 5b. Properties on a response row only where the facet says it declares them.
+		const QVariantMap responseView{{QStringLiteral("section"), QStringLiteral("response")}};
+		QVariant offered;
+		CHECK(QMetaObject::invokeMethod(servicePanel, "hasProperties", Q_RETURN_ARG(QVariant, offered), Q_ARG(QVariant, responseView)));
+		CHECK(!offered.toBool());
+		service.replies = true;
+		service.touch();
+		CHECK(QMetaObject::invokeMethod(servicePanel, "hasProperties", Q_RETURN_ARG(QVariant, offered), Q_ARG(QVariant, responseView)));
+		CHECK(offered.toBool());
+		service.replies = false;
+		service.touch();
+
 		// 6. Handed nothing: the empty state, no warning.
 		CHECK(named(nothingPanel, "endpointSelectionTitle") == nullptr || !named(nothingPanel, "endpointSelectionTitle")->isVisible());
 		for (const char* button : {"refreshButton", "applyButton", "executeButton", "callServiceButton"})

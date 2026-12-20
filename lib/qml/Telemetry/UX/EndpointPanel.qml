@@ -846,7 +846,7 @@ Pane {
     }
     function hasProperties(view) {
         return !!view && !!panel.valuesModel && !!panel.details
-            && (view.section === "response" || !!panel.declarations)
+            && (view.section === "response" ? panel.details.repliesDeclare : !!panel.declarations)
     }
     // A value's properties beside its row (VL-3g): what its device declares.
     function showProperties(view, row) {

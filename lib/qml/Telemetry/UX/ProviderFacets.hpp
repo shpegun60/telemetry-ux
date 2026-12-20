@@ -223,6 +223,7 @@ public:
 	bool editing() const override { return provider_->editing(); }
 	bool canEdit() const override { return provider_->canEdit(); }
 	QVariantMap status() const override { return provider_->detailsStatus(); }
+	bool repliesDeclare() const override { return true; }
 	FieldActions* fieldActions() const override { return fields_; }
 	CallActions* calls() const override { return calls_; }
 	bool setScalarText(const QModelIndex& index, const QString& text) override

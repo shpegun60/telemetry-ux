@@ -139,6 +139,10 @@ class EndpointDetails : public PanelFacet {
 	// A Field that can be read and written: the Batch item's Read | Write
 	// switch; setOperation() flips it.
 	Q_PROPERTY(bool switchable READ switchable NOTIFY changed)
+	// The backend can declare what a Service's response values are (replyProperties()
+	// answers more than "nothing"): the response rows' Properties item is offered only
+	// then. Default false; the Batch item's pane has none.
+	Q_PROPERTY(bool repliesDeclare READ repliesDeclare NOTIFY changed)
 	// Read, Apply, and how a write ended; null: the panel offers none.
 	Q_PROPERTY(telemetry::ux::FieldActions* fieldActions READ fieldActions CONSTANT)
 	// Execute, Call, and how they ended; null: the panel offers none.
@@ -160,6 +164,7 @@ public:
 	virtual QVariantMap status() const { return {}; }
 	virtual QString valueNote() const { return {}; }
 	virtual bool switchable() const { return false; }
+	virtual bool repliesDeclare() const { return false; }
 	virtual FieldActions* fieldActions() const { return nullptr; }
 	virtual CallActions* calls() const { return nullptr; }
 
@@ -199,7 +204,8 @@ public:
 	// row's, unchanged.
 	Q_INVOKABLE virtual QString path(const QString& row) const { return row; }
 	// What the device declares of a `responses` value, by the row's path:
-	// {path, unit, range, step, defaultWords, declared}; the default is
+	// {path, unit, range, step, defaultWords, declared}; asked only when
+	// repliesDeclare() is true; the default is
 	// {declared: false}, as for a value that declares nothing.
 	Q_INVOKABLE virtual QVariantMap replyProperties(const QString& row) const
 	{
