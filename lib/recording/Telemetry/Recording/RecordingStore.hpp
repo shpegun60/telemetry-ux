@@ -5,10 +5,13 @@
 
 #include "LocalPath.hpp"
 #include <QtCore/QByteArray>
+#include <QtCore/QHash>
 #include <QtCore/QObject>
+#include <QtCore/QPair>
 #include <QtCore/QString>
 #include <QtCore/QVector>
 #include <array>
+#include <functional>
 #include <memory>
 
 class QSqlDatabase;
@@ -103,6 +106,8 @@ public:
     enum class Submission { Refused, Queued, RetainedAtCapacity };
     Q_ENUM(State)
     Q_ENUM(Submission)
+    // A frozen field's declared width by (session, field).
+    using Widths = QHash<QPair<qint64, qint64>, int>;
     struct Progress {
         State state = State::Idle;
         qint64 accepted = 0, committed = 0;
@@ -143,6 +148,11 @@ private:
     void deliver(const std::shared_ptr<Shared>& state);
     std::shared_ptr<Shared> state_;
     QThread* thread_ = nullptr;
+    Widths widths_; // owner thread: the sessions queued so far, for submit()
 };
+// For the checks only: run by the worker after it has published its end and told
+// the owner, and before its thread returns - the window in which a run is over and
+// its thread is not. Empty by default.
+void setWorkerExitHook(std::function<void()> hook);
 } // namespace telemetry::recording
 #endif

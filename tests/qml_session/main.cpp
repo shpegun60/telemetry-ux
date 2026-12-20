@@ -198,6 +198,15 @@ Samples readScope() noexcept
 	return out;
 }
 
+// One larger than the Watchlist reads at once (64 KiB): its values are not watched.
+using Huge = std::array<float, 20000>;
+Huge readHuge() noexcept { return {}; }
+
+// Two more of the same length that nothing else reads: the readings of each are
+// counted by itself, and two begun together stay in step.
+Samples readFirst() noexcept { Samples out{}; out.fill(1); return out; }
+Samples readSecond() noexcept { Samples out{}; out.fill(2); return out; }
+
 Spectrum readSpectrum() noexcept
 {
 	Spectrum out;
@@ -208,7 +217,9 @@ Spectrum readSpectrum() noexcept
 }
 
 constexpr telemetry::Model model{
-    telemetry::group("scope", telemetry::field<&readScope>("Samples").unit("V"), telemetry::field<&readSpectrum>("Spectrum").unit("mV")),
+    telemetry::group("scope", telemetry::field<&readScope>("Samples").unit("V"), telemetry::field<&readSpectrum>("Spectrum").unit("mV"),
+                     telemetry::field<&readFirst>("First"), telemetry::field<&readSecond>("Second"),
+                     telemetry::field<&readHuge>("Huge")),
     telemetry::group("control", telemetry::command<&start>("Start"), telemetry::command<&go>("Go"),
                      telemetry::service<&scale>("Scale"), telemetry::service<&twice>("Twice")),
     telemetry::group("measure", telemetry::field<&readVoltage>("Voltage").unit("V").range(0, 300),
@@ -510,6 +521,9 @@ Item {
 	const auto sent = configWrites;
 	CHECK(!gain.write(20) && gain.writeOutcomeText().contains(QStringLiteral("0 to 10 V/V")));
 	CHECK(!gain.write(QStringLiteral("much")) && !gain.writeOutcomeText().isEmpty());
+	// A name an enum has not: said of its names, not as a number that failed to parse.
+	CHECK(!mode.write(QStringLiteral("Bogus")) && mode.writeOutcome() == ux::Outcome::Refused &&
+	      mode.writeOutcomeText() == QStringLiteral("\u201cBogus\u201d is not one of the names of Mode."));
 	CHECK(!volts.write(1) && !volts.writeOutcomeText().isEmpty() && !field("missing").write(1));
 	CHECK(configWrites == sent && !gain.writing());
 	// Refused by the device: why is said, and the value is the device's.
@@ -796,6 +810,8 @@ TelemetrySession {
 	CHECK(invoke("begin", 2) && start.busy() && start.outcome() == ux::Outcome::None && start.outcomeText().isEmpty());
 	// One at a time: neither made nor kept.
 	CHECK(!invoke("begin", 3));
+	// ... and said so, without ending the one on its way or telling a finish for it.
+	CHECK(start.busy() && start.outcome() == ux::Outcome::Refused && start.outcomeText() == QStringLiteral("The previous call is still on its way."));
 	CHECK(await([&] { return !start.busy(); }) && finished == 2 && start.outcome() == ux::Outcome::Done && start.outcomeText().isEmpty());
 	CHECK(starts == 1 && started.rate == 1.5F && started.mode == Mode::Run && started.times == 2);
 	CHECK(static_cast<ux::TelemetryCommand&>(reset).execute() && await([&] { return reset.outcome() == ux::Outcome::Done; }));
@@ -1199,6 +1215,16 @@ QtObject {
 	QObject::connect(&volts, &ux::TelemetryField::statusChanged, &volts, [&] { seen.append(volts.status()); });
 	CHECK(session.open() && await([&] { return page->property("there").toBool(); }));
 	CHECK(seen == QList<Status>({Status::Waiting, Status::Ok}));
+	// A value inside a Field too large for the Watchlist to read is said not to be
+	// watched, and not waited for for ever.
+	{
+		ux::TelemetryField big;
+		big.setSession(&session);
+		big.setPath(QStringLiteral("scope/Huge[3]"));
+		CHECK(await([&] { return !big.problem().isEmpty(); }));
+		CHECK(big.problem() == QStringLiteral("scope/Huge is larger than the Watchlist reads at once (64 KiB), so it can't be watched.") &&
+		      !big.available() && big.status() != Status::Waiting);
+	}
 	// What was asked to be written, refused each for its reason and made.
 	CHECK(gain.writeOutcome() == Outcome::None && !gain.write(2) && gain.writeOutcome() == Outcome::Refused);
 	session.setAllowChanges(true);
@@ -1226,6 +1252,29 @@ QtObject {
 	CHECK(gain.writeOutcome() == Outcome::Unknown && config.gain == 3.0F);
 	CHECK(mode.writeOutcome() == Outcome::Refused && mode.writeOutcomeText() == QStringLiteral("The connection ended before it was sent.") && config.mode == Mode::Idle);
 	CHECK(wave.status() == Status::NoDevice && !wave.values().isEmpty());
+}
+
+// An element whose session is destroyed reads as one with none: Idle, as the table
+// of QmlElements says, with the last reading kept.
+void sessionGone()
+{
+	Device device;
+	auto session = std::make_unique<ux::TelemetrySession>();
+	session->setPort(int(device.listener.port()));
+	ux::TelemetryField volts;
+	ux::TelemetryArray wave;
+	volts.setSession(session.get());
+	volts.setPath(QStringLiteral("measure/Voltage"));
+	wave.setSession(session.get());
+	wave.setPath(QStringLiteral("scope/Samples"));
+	CHECK(session->open() && await([&] { return volts.available() && wave.available(); }));
+	const auto text = volts.text();
+	session.reset();
+	CHECK(await([&] { return volts.status() == ux::Status::Idle && wave.status() == ux::Status::Idle; }) && !volts.session() && !wave.session());
+	ux::TelemetryField never;
+	CHECK(volts.status() == ux::Status::Idle && wave.status() == ux::Status::Idle && never.status() == ux::Status::Idle);
+	CHECK(volts.problem().isEmpty() && wave.problem().isEmpty() && !volts.available() && !wave.available());
+	CHECK(volts.text() == text && wave.count() == 4000);
 }
 
 // A plot declared: its own readings, the curves the program's, the Watchlist
@@ -1529,6 +1578,44 @@ TelemetryWindow {
 	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
 		window->grabWindow().save(shots + QStringLiteral("/qml-arrays.png"));
 
+	// A span or a first place that the double's spacing swallows: the ticks end, the
+	// window is not frozen. (Before: the loop stepped by less than the double's
+	// spacing and never returned.)
+	{
+		const auto first = view.first(), step = view.step();
+		view.setFrom(1e17);
+		view.setTo(1e17 + 16);
+		CHECK(view.indexAt(0) == 0);
+		view.setFrom({});
+		view.setTo({});
+		view.setFirst(1e20);
+		view.setStep(1 / 31250.0);
+		CHECK(!window->grabWindow().isNull());
+		view.setFirst(first);
+		view.setStep(step);
+	}
+
+	// Moved to another path whose count of readings is the same: the numbers are
+	// another's, and are told. Two begun together, read once each, are in step.
+	{
+		ux::TelemetryArray first, second;
+		for (auto* each : {&first, &second}) {
+			each->setSession(&session);
+			each->setInterval(60000);
+		}
+		first.setPath(QStringLiteral("scope/First"));
+		second.setPath(QStringLiteral("scope/Second"));
+		CHECK(await([&] { return first.available() && second.available(); }));
+		CHECK(first.values().first() == 1 && second.values().first() == 2 && first.count() == second.count());
+		unsigned told = 0;
+		QObject::connect(&first, &ux::TelemetryArray::valuesChanged, &first, [&told] { ++told; });
+		first.setPath(QStringLiteral("scope/Second"));
+		CHECK(first.values().first() == 2 && told == 1);
+		// Back to one nobody reads now: its entry is new, with nothing yet.
+		first.setPath(QStringLiteral("scope/First"));
+		CHECK(first.values().isEmpty() && told == 2);
+	}
+
 	// Paths that name no array of numbers, each for its own reason.
 	const auto why = [&](const char* path) {
 		wrong.setPath(QLatin1String(path));
@@ -1623,6 +1710,7 @@ int main(int argc, char** argv)
 	neverBack();
 	givenReadings();
 	statuses();
+	sessionGone();
 	plots();
 	controlsOfTheStyle();
 	arrays();

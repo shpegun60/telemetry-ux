@@ -117,7 +117,14 @@ bool valid(const RecordedSession& session)
     }
     return cost(session) <= maxMetadata;
 }
-bool valid(const RecordedFrame& frame)
+// The declared width of each frozen field by (session, field), as the worker
+// keeps it: what a frame is checked against before it is queued.
+void remember(RecordingStore::Widths& widths, const RecordedSession& session)
+{
+    for (const auto& field : session.fields)
+        widths.insert({qint64(session.key), qint64(field.id)}, width(field.scalar));
+}
+bool valid(const RecordedFrame& frame, const RecordingStore::Widths& widths)
 {
     if (frame.sequence <= 0 || frame.session <= 0 || frame.cycle < 0 || frame.portion < 0 ||
         frame.startedNs < 0 || frame.completedNs < frame.startedNs || frame.utcMs < 0 ||
@@ -138,8 +145,16 @@ bool valid(const RecordedFrame& frame)
         const auto& row = frame.rows[i];
         if (row.width != 0 && row.width != 1 && row.width != 2 && row.width != 4 && row.width != 8)
             return false;
-        if ((row.status != 0 || row.valueStatus != 0 || frame.status != 0 || frame.dispatch != 0 ||
-            frame.endpointStatus != 0 || frame.codec != 0 || frame.valueStatus != 0) && row.width != 0)
+        const bool failed = row.status != 0 || row.valueStatus != 0 || frame.status != 0 || frame.dispatch != 0 ||
+            frame.endpointStatus != 0 || frame.codec != 0 || frame.valueStatus != 0;
+        if (failed && row.width != 0)
+            return false;
+        // What the worker's insertFrame refuses, refused here and not there: a
+        // frame the store accepted must never end the run. A sample names a
+        // field its session declared, at the width it declared; a row with no
+        // value says why (some status), or it is not a row.
+        const auto known = widths.constFind({qint64(frame.session), qint64(row.field)});
+        if (known == widths.constEnd() || (row.width && row.width != *known) || (!row.width && !failed))
             return false;
     }
     return true;
@@ -314,6 +329,20 @@ void nameRecordingDatabase(QSqlDatabase& db, const QString& path, const QString&
 #endif
 }
 
+namespace {
+bool over(RecordingStore::State state)
+{
+    return state == RecordingStore::State::Finished || state == RecordingStore::State::Failed;
+}
+QMutex exitHookLock;
+std::function<void()> exitHook;
+} // namespace
+void setWorkerExitHook(std::function<void()> hook)
+{
+    QMutexLocker lock(&exitHookLock);
+    exitHook = std::move(hook);
+}
+
 struct RecordingStore::Shared {
     QMutex mutex;
     QWaitCondition wake;
@@ -352,7 +381,8 @@ bool RecordingStore::hasCapacity() const
 bool RecordingStore::start(RecordingContext context, RecordingLimits limits)
 {
     Q_ASSERT(QThread::currentThread() == thread());
-    if (thread_ && thread_->isRunning()) return false;
+    // A run that is over has only its thread's exit left: waited for, not refused.
+    if (thread_ && thread_->isRunning() && !over(progress().state)) return false;
     if (thread_) { thread_->wait(); delete thread_; thread_ = nullptr; }
     auto next = std::make_shared<Shared>();
     next->limits = limits;
@@ -376,6 +406,8 @@ bool RecordingStore::start(RecordingContext context, RecordingLimits limits)
     context.sourceId = owned(context.sourceId);
     context.sourceConfidence = owned(context.sourceConfidence);
     freeze(context.initialSession);
+    widths_.clear();
+    remember(widths_, context.initialSession);
     state_ = next;
     next->progress.state = State::Starting;
     thread_ = QThread::create([this, next, context = std::move(context)]() mutable { worker(next, std::move(context)); });
@@ -387,11 +419,12 @@ bool RecordingStore::reset()
 {
     Q_ASSERT(QThread::currentThread() == thread());
     const auto state = progress().state;
-    if ((thread_ && thread_->isRunning()) ||
+    if ((thread_ && thread_->isRunning() && !over(state)) ||
         (state != State::Idle && state != State::Finished && state != State::Failed)) return false;
     if (thread_) { thread_->wait(); delete thread_; thread_ = nullptr; }
     // A notification still queued for the old run finds another state_ and stops.
     state_ = std::make_shared<Shared>();
+    widths_.clear();
     Q_EMIT changed();
     return true;
 }
@@ -406,6 +439,7 @@ bool RecordingStore::beginSession(RecordedSession session)
         if (state_->progress.state != State::Recording ||
             state_->queue.size() >= size_t(state_->limits.queuedItems) ||
             bytes > state_->limits.queuedBytes - state_->progress.queuedBytes) return false;
+        remember(widths_, session);
         state_->queue.emplace_back(std::move(session));
         state_->progress.queuedBytes += bytes;
         state_->progress.queuedItems = qsizetype(state_->queue.size());
@@ -416,7 +450,7 @@ bool RecordingStore::beginSession(RecordedSession session)
 RecordingStore::Submission RecordingStore::submit(RecordedFrame frame)
 {
     Q_ASSERT(QThread::currentThread() == thread());
-    if (!valid(frame)) return Submission::Refused;
+    if (!valid(frame, widths_)) return Submission::Refused;
     Submission result = Submission::Queued;
     {
         QMutexLocker lock(&state_->mutex);
@@ -674,5 +708,11 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
         state->finishedPending = true;
     }
     notify(state);
+    std::function<void()> hold;
+    {
+        QMutexLocker lock(&exitHookLock);
+        hold = exitHook;
+    }
+    if (hold) hold();
 }
 } // namespace telemetry::recording

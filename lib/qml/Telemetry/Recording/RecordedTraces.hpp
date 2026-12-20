@@ -338,6 +338,7 @@ private:
     QSet<QString> joins_;
     quint64 generation_ = 0, curveGeneration_ = 0, catalogTicket_ = 0;
     int inFlight_ = 0, tailsOut_ = 0;
+    quint64 followEpoch_ = 0; // moved with every reset of tailsOut_
     std::map<QString, Curve> curves_;
     std::map<QString, Overlay> overlays_;
     QTimer followTimer_, rangeTimer_, catalogTimer_;

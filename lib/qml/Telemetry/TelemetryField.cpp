@@ -54,10 +54,12 @@ void TelemetryField::lost()
 		state.writeOutcome = Outcome::Unknown;
 		state.writeOutcomeText = tr("The connection ended before the device confirmed it.");
 	}
-	state.status = Status::NoDevice;
+	// Its session is gone: no session at all, as one never given reads (Idle, nothing
+	// to say), with the last reading kept as it was marked.
+	state.status = Status::Idle;
 	state.available = state.writable = state.writing = false;
 	state.wanted = state.value;
-	state.problem = tr("No device is connected.");
+	state.problem.clear();
 	take(state);
 }
 

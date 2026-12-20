@@ -595,6 +595,20 @@ HistoryReader::~HistoryReader()
         shared_->wake.wakeOne();
     }
     if (thread_) { thread_->wait(); delete thread_; }
+    // Results posted to consumers that are still there, and not yet run, are dropped
+    // with this reader. That is legal, and it is the window in which a consumer's
+    // own data has been seen to outlive the program (a leak CI reported twice, whose
+    // allocation stack was not kept): said here so the next failing run names it.
+    qsizetype undelivered = 0;
+    for (const auto& pending : std::as_const(pending_))
+        undelivered += pending.delivered && pending.consumer;
+    if (undelivered) {
+#ifdef QT_NO_DEBUG
+        qWarning("HistoryReader destroyed with %lld completed queries of live consumers not yet delivered", qlonglong(undelivered));
+#else
+        Q_ASSERT_X(!undelivered, "HistoryReader", "destroyed with completed queries of live consumers not yet delivered");
+#endif
+    }
 }
 HistoryReader::Statistics HistoryReader::statistics() const
 {
@@ -723,9 +737,12 @@ void HistoryReader::released(quint64 ticket)
 }
 void HistoryReader::deliver(quint64 token, HistoryResult result)
 {
-    const auto at = pending_.constFind(token);
-    if (at == pending_.cend()) return;
+    // Entries of consumers that are gone go now, not at the next submit.
+    purge();
+    const auto at = pending_.find(token);
+    if (at == pending_.end()) return;
     if (!at->consumer) { pending_.erase(at); return; }
+    at->delivered = true;
     // Through the consumer's own queue, so its deletion drops the delivery and
     // a cancel up to the moment it runs still applies.
     QMetaObject::invokeMethod(at->consumer.data(), [self = QPointer<HistoryReader>(this), token, result = std::move(result)]() mutable {

@@ -104,6 +104,13 @@ PathValue pathValue(const runtime::RuntimeSchema& schema, WatchLeaves& leaves, c
 	const auto* root = schema.type(endpoint->typeId);
 	out.fieldBytes = root ? root->wireBytes : 0;
 	const auto member = parts->member.startsWith(QLatin1Char('.')) ? parts->member.mid(1) : parts->member;
+	// The Watchlist reads a Field's values from one snapshot of it, at most this large:
+	// a value in a larger one would be waited for and never read.
+	if (!member.isEmpty() && out.fieldBytes > workbenchSnapshotBytes) {
+		out.refusal = said("%1 is larger than the Watchlist reads at once (64 KiB), so it can't be watched.")
+		                  .arg(path.left(path.size() - parts->member.size()));
+		return out;
+	}
 	if (member.isEmpty()) {
 		out.entry = WatchEntry::of(watch_key::whole(endpoint->id), path);
 	} else {
@@ -124,6 +131,8 @@ PathValue pathValue(const runtime::RuntimeSchema& schema, WatchLeaves& leaves, c
 		                       .arg(path.left(path.size() - parts->member.size()));
 	}
 	out.facts = value_limits::factsOf(schema, found);
+	if (out.type.enumeration)
+		out.enumName = schema_text::typeName(schema, found.value.type);
 	if (out.type.enumeration)
 		for (const auto& entry : schema.enumEntries(found.value.type))
 			// Of two names of one code the first declared.
@@ -157,6 +166,13 @@ AskedValue asked(const PathValue& of, const QVariant& value)
 {
 	AskedValue out;
 	const auto text = typed(of, value);
+	// A name that is none of an enum's (typed() made a number of each that is), written
+	// as the docs invite, is said in its words, not as a number that failed to parse.
+	if (of.type.enumeration && !text.isEmpty() && (text.front().isLetter() || text.front() == QLatin1Char('_'))) {
+		out.refusal = of.enumName.isEmpty() ? said("“%1” is not one of this value's names.").arg(text)
+		                                   : said("“%1” is not one of the names of %2.").arg(text, of.enumName);
+		return out;
+	}
 	const auto encoded = watch_format::encode(text, of.type);
 	if (!encoded.error.isEmpty() || !encoded.value.size) {
 		out.refusal = encoded.error.isEmpty() ? said("%1 is no value of %2.").arg(text, of.path) : encoded.error;
