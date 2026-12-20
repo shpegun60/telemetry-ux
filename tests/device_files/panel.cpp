@@ -31,6 +31,7 @@
 #include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QQuickItemGrabResult>
 #include <QQuickWindow>
 #include <QTcpServer>
 #include <QTcpSocket>
