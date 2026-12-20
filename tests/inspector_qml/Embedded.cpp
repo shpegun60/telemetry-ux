@@ -160,13 +160,18 @@ int main(int argc, char** argv)
 	auto& values = *qobject_cast<ui::ValueModel*>(provider.values());
 	const auto selected = endpoint(endpoints, QStringLiteral("Config"));
 	CHECK(selected.isValid());
-	CHECK(provider.selectEndpoint(selected));
 	QSignalSpy read{&provider, &ui::InspectorController::readFinished};
-	click(*window, *control(*window, QStringLiteral("refreshButton")));
+	CHECK(provider.selectEndpoint(selected));
+	// Details reads a Field picked while changes are allowed (the writable demo
+	// allows them); then Read reads it again.
 	CHECK(await([&] {
 		return read.count() == 1 && !provider.busy();
 	}));
-	CHECK(read.first().first().toBool());
+	click(*window, *control(*window, QStringLiteral("refreshButton")));
+	CHECK(await([&] {
+		return read.count() == 2 && !provider.busy();
+	}));
+	CHECK(read.last().first().toBool());
 	CHECK(member(values, QStringLiteral("Gain")).isValid());
 	CHECK(control(*window, QStringLiteral("valueTree")));
 	// No Edit button: the cell is the editor and the first change opens the
