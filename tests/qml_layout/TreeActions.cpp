@@ -7,7 +7,8 @@
 #include <QClipboard>
 #include <QDir>
 #include <QQmlComponent>
-#include <QStandardPaths>
+#include <QFileInfo>
+#include <QProcess>
 #include <memory>
 #include <QGuiApplication>
 #include <QItemSelectionModel>
@@ -118,6 +119,16 @@ int main(int argc, char** argv) {
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     // The Device tree shows its rows through the module's C++ types.
     telemetry::ux::registerQmlTypes();
+    // Child of the drag-folder check: makes the process's folder, prints it, exits.
+    if (argc > 1 && QByteArray(argv[1]) == "--drag-folder") {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData("import QtQml\nimport Telemetry.UX\nQtObject { property string p: DragImages.nextPath() }", QUrl());
+        std::unique_ptr<QObject> made(component.create());
+        if (!made) return 1;
+        std::printf("%s\n", qPrintable(QFileInfo(made->property("p").toString()).absolutePath()));
+        return 0;
+    }
     telemetry::ux::fakes::FakeDeviceTree::registerQml();
     qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& message) {
         if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) ++warnings;
@@ -431,21 +442,23 @@ int main(int argc, char** argv) {
         QTest::keyClick(window, Qt::Key_Escape);
         settle();
         CHECK(provider->setProperty("watchActive", false));
-        // The drag badges of three panels, a drag's image made eight times in
-        // each: the images are a few files reused, not new ones for every
-        // panel (and so for every run) left in the temporary folder.
+        // The drag badges of three panels, eight images made in each: all
+        // written inside one folder made for this process that only its owner
+        // can use - never a guessable name in the shared temporary folder.
         {
-            const auto badgeFiles = [] {
-                return QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
-                    .entryList({QStringLiteral("telemetry-ux-drag-*.png")}, QDir::Files).size();
-            };
-            const int before = badgeFiles();
             QQmlComponent component(&engine);
             component.setData("import QtQuick\nimport Telemetry.UX\nWindow { width: 300; height: 200; visible: true\n"
+                              "property string folder: DragImages.directory()\n"
                               "DragBadge { objectName: \"b1\" }\nDragBadge { objectName: \"b2\" }\nDragBadge { objectName: \"b3\" } }",
                               QUrl());
             std::unique_ptr<QObject> badges(component.create());
             CHECK(badges);
+            const QString folder = badges->property("folder").toString();
+            CHECK(!folder.isEmpty() && QDir(folder).exists());
+            CHECK(folder.startsWith(QDir::tempPath()) && QFileInfo(folder).dir().path() == QDir::tempPath());
+#if !defined(Q_OS_WIN)
+            CHECK(QFileInfo(folder).permissions() == (QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+#endif
             for (const char* name : {"b1", "b2", "b3"}) {
                 auto* badge = badges->findChild<QObject*>(QString::fromLatin1(name));
                 CHECK(badge);
@@ -455,10 +468,18 @@ int main(int argc, char** argv) {
                                                     Q_ARG(QVariant, QStringLiteral("a/b")), Q_ARG(QVariant, QString())));
                     for (int waited = 0; badge->property("image").toUrl() == last && waited < 100; ++waited)
                         QTest::qWait(50);
-                    CHECK(badge->property("image").toUrl() != last);
+                    const auto image = badge->property("image").toUrl();
+                    CHECK(image != last && image.isLocalFile() && QFileInfo(image.toLocalFile()).exists() &&
+                          QFileInfo(image.toLocalFile()).absolutePath() == QFileInfo(folder).absoluteFilePath());
                 }
             }
-            CHECK(badgeFiles() - before <= 8);
+            CHECK(QDir(folder).entryList(QDir::Files).size() <= 8);
+            // The folder goes with the process: a child makes one and exits.
+            QProcess child;
+            child.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--drag-folder")});
+            CHECK(child.waitForFinished(60000) && child.exitCode() == 0);
+            const QString gone = QString::fromLocal8Bit(child.readAllStandardOutput()).trimmed();
+            CHECK(!gone.isEmpty() && gone != folder && !QDir(gone).exists());
         }
         CHECK(warnings == 0);
         std::printf("QML tree-actions checks=%d warnings=0\n", checks);

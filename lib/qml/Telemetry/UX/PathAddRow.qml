@@ -370,6 +370,7 @@ FocusScope {
                         if (!addRow.pasted(all)) {
                             text = all.replace(/\r?\n|\r/g, "")
                             cursorPosition = text.length
+                            settleTimer.restart()
                         }
                         return
                     }

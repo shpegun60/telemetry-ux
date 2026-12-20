@@ -13,13 +13,13 @@ qt_add_qml_module(telemetry_ux_configurator STATIC NO_PLUGIN NO_CACHEGEN
               ValuesView.qml ValuesRow.qml FindBar.qml TextPane.qml TablePane.qml CapabilityView.qml
               JsonView.qml DecodedTreeView.qml HouseTree.qml UnsavedChangesDialog.qml IconToolButton.qml FileEditTools.qml ValueCell.qml GridCells.qml FoldMemory.qml ColumnHeader.qml
               UndoNotice.qml UndoButtons.qml KindIcon.qml ErrorGlyph.qml PathLabel.qml KindsMenuItem.qml
-              TypeLabel.qml DragBadge.qml DragSlots.js DropGhost.qml LogLine.qml TreeGuides.qml TreeBranch.js TreeKeys.js RowMenu.qml RowMenuItem.qml RowMenuSeparator.qml BranchGuide.qml TreeRowFill.qml
+              TypeLabel.qml DragBadge.qml DropGhost.qml LogLine.qml TreeGuides.qml TreeBranch.js TreeKeys.js RowMenu.qml RowMenuItem.qml RowMenuSeparator.qml BranchGuide.qml TreeRowFill.qml
               OUTPUT_TARGETS _telemetry_ux_qml_objects)
 add_library(TelemetryUX::configurator ALIAS telemetry_ux_configurator)
 set_target_properties(telemetry_ux_configurator PROPERTIES EXPORT_NAME configurator)
 target_sources(telemetry_ux_configurator PRIVATE PresentationOverlay.cpp PresentationOverlay.hpp
     FileContent.cpp FileContent.hpp FileTextModels.cpp FileTextModels.hpp HexView.cpp HexView.hpp QmlTypes.cpp QmlTypes.hpp
-    Clipboard.cpp Clipboard.hpp JsonContent.cpp JsonContent.hpp TreeFilter.cpp TreeFilter.hpp
+    Clipboard.cpp Clipboard.hpp DragImages.cpp DragImages.hpp JsonContent.cpp JsonContent.hpp TreeFilter.cpp TreeFilter.hpp
     LazyTreeModel.hpp TreeFind.hpp ToolIcon.cpp ToolIcon.hpp
     PathCompletion.cpp PathCompletion.hpp
     DeviceBytes.cpp DeviceBytes.hpp WatchCoverage.cpp WatchCoverage.hpp EventLog.cpp EventLog.hpp
@@ -56,7 +56,7 @@ install(FILES ThemedPane.qml Configurator.qml FieldEditor.qml CommandPanel.qml S
     ValuesView.qml ValuesRow.qml FindBar.qml TextPane.qml TablePane.qml CapabilityView.qml
     JsonView.qml DecodedTreeView.qml HouseTree.qml UnsavedChangesDialog.qml IconToolButton.qml FileEditTools.qml ValueCell.qml GridCells.qml FoldMemory.qml ColumnHeader.qml
     UndoNotice.qml UndoButtons.qml KindIcon.qml ErrorGlyph.qml PathLabel.qml KindsMenuItem.qml
-    TypeLabel.qml DragBadge.qml DragSlots.js DropGhost.qml LogLine.qml TreeGuides.qml TreeBranch.js TreeKeys.js RowMenu.qml RowMenuItem.qml RowMenuSeparator.qml BranchGuide.qml TreeRowFill.qml
+    TypeLabel.qml DragBadge.qml DropGhost.qml LogLine.qml TreeGuides.qml TreeBranch.js TreeKeys.js RowMenu.qml RowMenuItem.qml RowMenuSeparator.qml BranchGuide.qml TreeRowFill.qml
     "${CMAKE_CURRENT_BINARY_DIR}/qmldir"
     "${CMAKE_CURRENT_BINARY_DIR}/telemetry_ux_configurator.qmltypes"
     DESTINATION "${TELEMETRY_UX_QML_INSTALL_DIR}/Telemetry/UX")

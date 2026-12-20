@@ -682,6 +682,9 @@ ApplicationWindow {
 		watch.begin();
 		watch.paste(QStringLiteral("dem\n"));
 		CHECK(watch.text() == QStringLiteral("dem") && provider->watchCount() == 7);
+		// The restored text is completed again: its candidates are listed.
+		QTest::qWait(400);
+		CHECK(watch.popupOpen() && !watch.paths().isEmpty());
 		// Narrow, a long path drops whole segments, its leaf whole - never
 		// cut by characters.
 		show(0, 280);
