@@ -6,6 +6,7 @@
  */
 #include "TelemetrySession.hpp"
 #include "ArrayReader.hpp"
+#include "TelemetryLink.hpp"
 #include "Telling.hpp"
 #include <Telemetry/UX/ValueReader.hpp>
 #include <QtCore/QTimer>
@@ -211,10 +212,39 @@ void TelemetrySession::refuse(const QString& why)
 	Q_EMIT stateChanged();
 }
 
+TelemetryLink* TelemetrySession::link() const
+{
+	return link_;
+}
+
+void TelemetrySession::setLink(TelemetryLink* link)
+{
+	if (link_ == link)
+		return;
+	link_ = link;
+	Q_EMIT linkChanged();
+}
+
 bool TelemetrySession::open()
 {
 	if (session_.ready() || session_.connecting())
 		return false;
+	if (link_) {
+		auto transport = link_->transport();
+		if (!transport) {
+			refuse(link_->problem());
+			return false;
+		}
+		const QPointer<TelemetrySession> alive(this);
+		refuse({});
+		if (!alive)
+			return false;
+		wanted_ = true;
+		const bool begun = session_.connectTransport(std::move(transport));
+		if (alive)
+			keep();
+		return begun;
+	}
 	const auto host = host_.trimmed();
 	if (host.isEmpty()) {
 		refuse(tr("No device address is given."));

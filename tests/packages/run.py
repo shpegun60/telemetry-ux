@@ -22,6 +22,9 @@ LAYERS = {
     'recording': ({'QtCore', 'QtSql'}, set()),
 }
 ALL = ['core', 'values', 'reading', 'recording', 'configurator', 'dynamic_configurator', 'qt_connection', 'qml', 'qml_recording']
+# What every configuration is asked for: a serial port needs an SDK with its serial
+# transport, so none of these has it, and each says why.
+ASKED = [*ALL, 'qml_serial']
 PANELS = ['core', 'values', 'reading', 'configurator', 'dynamic_configurator', 'qt_connection', 'qml']
 # Each from the options alone: with the SDK in reach or not, what the package has,
 # what is there when a program names nothing.
@@ -111,13 +114,13 @@ def main():
             under = (sdk, qt) if with_sdk else (qt,)
             run(name + '-configure', [cmake, '-S', ROOT, '-B', tree, *flags(*under), '-DCMAKE_INSTALL_PREFIX=' + str(prefix),
                                       *(f'-DTELEMETRY_UX_BUILD_{each}={chosen.get(each, "OFF")}' for each in
-                                        ('INSPECTOR', 'CONFIGURATOR', 'DYNAMIC_CONFIGURATOR', 'QT_CONNECTION', 'READING', 'RECORDING'))])
+                                        ('INSPECTOR', 'CONFIGURATOR', 'DYNAMIC_CONFIGURATOR', 'QT_CONNECTION', 'READING', 'RECORDING', 'SERIAL'))])
             run(name + '-install', [cmake, '--build', tree, '--target', 'install', '--parallel', '2'])
             # Every component by its name: there, or why not.
             text = run(name + '-found', [cmake, '-S', HERE / 'found', '-B', out / 'found' / name, *flags(prefix, *under),
-                                         '-DCOMPONENTS=' + ';'.join([*ALL, 'nonsense'])])
+                                         '-DCOMPONENTS=' + ';'.join([*ASKED, 'nonsense'])])
             answers = {each: (found == 'TRUE', why) for each, found, why in re.findall(r'answer\|(\w+)\|(\w+)\|(.*)', text)}
-            found = [each for each in ALL if answers[each][0]]
+            found = [each for each in ASKED if answers[each][0]]
             # One reason for what was asked, and of nothing else.
             unsaid = [each for each, (good, why) in answers.items() if not good and not re.fullmatch(each + r': [^:]+', why.strip())]
             if found != has or unsaid or 'no such component' not in answers['nonsense'][1]:

@@ -12,6 +12,7 @@
 #include <Telemetry/TelemetryArray.hpp>
 #include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
+#include <Telemetry/TelemetryLink.hpp>
 #include <Telemetry/TelemetryTraces.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <integration/tcp/DeviceServer.hpp>
@@ -576,6 +577,24 @@ void historyLife(End end, const char* what, const QString& folder)
 	std::fprintf(stderr, "a recording, %s: %zu handlers acted in %d rounds, %lld ms\n", what, all.size(), round, taken.elapsed());
 }
 
+// A link that cannot be opened, as a SerialLink is with no port named.
+class ClosedLink : public ux::TelemetryLink {
+	Q_OBJECT
+public:
+	QString label() const override
+	{
+		return {};
+	}
+	QString problem() const override
+	{
+		return QStringLiteral("No port is named.");
+	}
+	std::unique_ptr<telemetry::integration::qt::SessionTransport> transport() const override
+	{
+		return {};
+	}
+};
+
 // The session's own signals, each at its first three comings in a session of its
 // own, with one of every element over it.
 void sessionLife()
@@ -595,6 +614,7 @@ void sessionLife()
 		for (const auto end : {Then::Destroy, Then::Close, Then::Open})
 			for (int coming = 1; coming <= 3; ++coming) {
 				Device device;
+				ClosedLink link;
 				auto session = std::make_unique<ux::TelemetrySession>();
 				Actor actor(coming, [&session, end] {
 					switch (end) {
@@ -624,8 +644,23 @@ void sessionLife()
 				for (ux::SessionElement* element :
 				     std::initializer_list<ux::SessionElement*>{&field, &array, &command, &traces})
 					element->setSession(session.get());
-				// No port first: open() says why not.
-				const std::array<std::function<void()>, 14> steps{
+				// A link that cannot be opened, then no port: open() says why not.
+				const std::array<std::function<void()>, 19> steps{
+				    [&] {
+					    session->setLink(&link);
+				    },
+				    [&] {
+					    (void)session->open();
+				    },
+				    [&] {
+					    session->setLink(nullptr);
+				    },
+				    [&] {
+					    session->setLink(&link);
+				    },
+				    [&] {
+					    session->setLink(nullptr);
+				    },
 				    [&] {
 					    session->setPort(0);
 				    },

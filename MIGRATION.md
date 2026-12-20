@@ -3586,3 +3586,15 @@ TelemetryArrayPlot { array: wave; step: 1 / 31250; stepUnit: "s" }
   inside them, which a host did not call. The words of Find and of a cut copy are
   translated under `DecodedTreeView`, `TreeFind` and `TreeCopy`, not the three views.
   Copy path on a Descriptor row copies nothing when no row is current (it copied an empty text).
+
+## A device behind a serial port, from QML (AC-1g, December 2026)
+
+- `TelemetrySession.link` takes another way to the device than `host` and `port`:
+  `SerialLink { portName: "COM6"; baudRate: 115200 }` of `import Telemetry.Serial`
+  ([doc/QmlElements.md](doc/QmlElements.md#over-a-serial-port)). Without a link the
+  session connects over TCP as before.
+- The module is the package's `qml_serial` component, built with
+  `TELEMETRY_UX_BUILD_SERIAL`, off by default. It needs Qt Serial Port and an SDK
+  installed with `qt_serial_transport`. A program without it links nothing of either.
+- It needs the SDK release in which `ConnectionSession::connectTransport()` takes any
+  medium. The SDK's own serial checks (`read_many_serial`) stay where they are.

@@ -30,6 +30,7 @@ TelemetryWindow {
 | | |
 | --- | --- |
 | [`TelemetrySession`](#telemetrysession) | the connection |
+| [`SerialLink`](#over-a-serial-port) | a device behind a serial port (`import Telemetry.Serial`) |
 | [`TelemetryWindow`](#telemetrywindow) | a window in the panels' colours |
 | [`TelemetryField`](#telemetryfield) | one value: read, shown, written |
 | [`TelemetryCommand`, `TelemetryService`](#telemetrycommand-and-telemetryservice) | one call |
@@ -83,6 +84,7 @@ import and takes `provider: dev.provider`.
 | | |
 | --- | --- |
 | `host`, `port` | where the device answers, `127.0.0.1` and `5577`; a change is for the next `open()` |
+| `link` | another way to the device, a `TelemetryLink`: [`SerialLink`](#over-a-serial-port). While one is set, `host` and `port` are not used |
 | `open()`, `close()` | connect and disconnect |
 | `autoConnect` | `open()` once at start |
 | `reconnectInterval` | how long after a connection ended, or could not be made, it is made again; 0, the default: never. From `open()` until `close()`. A program nobody watches wants it |
@@ -94,6 +96,39 @@ import and takes `provider: dev.provider`.
 | `provider`, `newProvider()` | what the panels take; those of one provider share its selection, Watchlist, Plot and Batch |
 | `trendHistory` | for a `TrendPanel` |
 | `connection` | the SDK's `ConnectionSession`, for everything else: files, the device's identity |
+
+### Over a serial port
+
+```qml
+import Telemetry
+import Telemetry.Serial
+
+TelemetrySession {
+    id: dev; autoConnect: true; reconnectInterval: 2000
+    link: SerialLink { id: uart; portName: "COM6"; baudRate: 115200 }
+}
+ComboBox { model: uart.ports; onActivated: uart.portName = currentText }
+```
+
+| | |
+| --- | --- |
+| `portName` | `COM6`, `/dev/ttyACM0`; a change is for the next `open()` |
+| `baudRate` | 115200 by default; 8 data bits, no parity, one stop bit, no flow control |
+| `ports`, `refreshPorts()` | this computer's serial ports, as `refreshPorts()` last found them |
+| `label`, `problem` | "COM6 at 115,200 baud"; why it cannot be opened, "" when it can |
+
+The device speaks the SDK's serial profile: COBS frames with a CRC, as the NUCLEO
+example does. The session and its elements are the same over it as over TCP.
+A port that cannot be opened is a connection that could not be made, said
+in `problem` ("Cannot open serial port: ..."); `reconnectInterval` tries it again.
+
+`Telemetry.Serial` is a module of its own, in the package's `qml_serial` component
+(`TELEMETRY_UX_BUILD_SERIAL`): a program without it links no Qt Serial Port.
+
+```cmake
+find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qml_serial)
+target_link_libraries(app PRIVATE TelemetryUX::qml_serial)
+```
 
 ## TelemetryWindow
 
