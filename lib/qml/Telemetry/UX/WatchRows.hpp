@@ -228,17 +228,6 @@ public:
 	QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
 	QHash<int, QByteArray> roleNames() const override;
 
-	// A path's steps as the tree shows them (PathGrammar.hpp):
-	// "metrology/harmonics/Calib.Phase[2].Offset" is metrology, harmonics,
-	// Calib, Phase, [2], Offset, the first two groups (a "/" follows them); a
-	// backslash keeps the character after it in its step. Each step is its
-	// [start, end).
-	struct Step {
-		int start = 0;
-		int end = 0;
-		bool group = false;
-	};
-	static QVector<Step> steps(const QString& path);
 	// Path order for people: case-insensitive, numbers by value.
 	static bool pathLess(const QString& a, const QString& b);
 

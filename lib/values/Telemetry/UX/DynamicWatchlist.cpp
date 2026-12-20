@@ -2215,14 +2215,9 @@ QVector<DynamicWatchlist::PathCandidate> DynamicWatchlist::pathCandidates(const 
 	{
 		// The next unescaped "/" of a written group path at or after from.
 		const auto nextSlash = [](const QString& written, qsizetype from) -> qsizetype {
-			for (qsizetype i = 0; i < written.size(); ++i) {
-				if (written.at(i) == QLatin1Char('\\')) {
-					++i;
-					continue;
-				}
-				if (written.at(i) == QLatin1Char('/') && i >= from)
-					return i;
-			}
+			for (const auto at : path_grammar::separators(written, u"/"))
+				if (at >= from)
+					return at;
 			return -1;
 		};
 		QStringList groups;

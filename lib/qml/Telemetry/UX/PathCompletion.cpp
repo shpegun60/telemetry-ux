@@ -21,19 +21,6 @@ namespace telemetry::ux {
 namespace {
 using Source = PathCompletionSource;
 
-// A Batch's leading kind word: "command ", "services ", "read ".
-int kindCategory(const QString& word)
-{
-	const auto w = word.toLower();
-	if (w == QLatin1String("field") || w == QLatin1String("fields") || w == QLatin1String("read"))
-		return 1;
-	if (w == QLatin1String("command") || w == QLatin1String("commands"))
-		return 2;
-	if (w == QLatin1String("service") || w == QLatin1String("services"))
-		return 3;
-	return 0;
-}
-
 // The text as a path: a Batch's kind word before it, and a value or
 // arguments after it ("device/Config = 3", "control/Scale value=2"), set
 // aside. prefix is what Tab keeps before the path.
@@ -54,8 +41,8 @@ Typed typedOf(const QString& text, bool batch)
 	t = t.mid(lead);
 	if (batch) {
 		const auto space = t.indexOf(QLatin1Char(' '));
-		if (space > 0 && kindCategory(t.left(space))) {
-			out.category = kindCategory(t.left(space));
+		if (space > 0 && path_grammar::kindCategory(t.left(space))) {
+			out.category = path_grammar::kindCategory(t.left(space));
 			auto rest = space + 1;
 			while (rest < t.size() && t.at(rest).isSpace())
 				++rest;
@@ -72,21 +59,6 @@ Typed typedOf(const QString& text, bool batch)
 	return out;
 }
 
-// Every unescaped "/" of a path.
-QVector<qsizetype> slashes(const QString& path)
-{
-	QVector<qsizetype> out;
-	for (qsizetype i = 0; i < path.size(); ++i) {
-		if (path.at(i) == QLatin1Char('\\')) {
-			++i;
-			continue;
-		}
-		if (path.at(i) == QLatin1Char('/'))
-			out.push_back(i);
-	}
-	return out;
-}
-
 // The group a path is in ("" at the top).
 QString parentOf(const QString& path)
 {
@@ -99,29 +71,10 @@ QString parentOf(const QString& path)
 qsizetype stepInto(const QString& path)
 {
 	const auto slash = path_grammar::lastSeparator(path, QLatin1Char('/'));
-	for (qsizetype i = slash + 1; i < path.size(); ++i) {
-		if (path.at(i) == QLatin1Char('\\')) {
-			++i;
-			continue;
-		}
-		if (path.at(i) == QLatin1Char('.') || path.at(i) == QLatin1Char('['))
-			return i;
-	}
+	for (const auto at : path_grammar::separators(path, u".["))
+		if (at > slash)
+			return at;
 	return -1;
-}
-
-bool endsAtSeparator(const QString& path)
-{
-	if (path.isEmpty())
-		return false;
-	const auto last = path.back();
-	if (last != QLatin1Char('/') && last != QLatin1Char('.') && last != QLatin1Char('['))
-		return false;
-	// An escaped one is a name's.
-	qsizetype backslashes = 0;
-	for (auto i = path.size() - 2; i >= 0 && path.at(i) == QLatin1Char('\\'); --i)
-		++backslashes;
-	return backslashes % 2 == 0;
 }
 
 QString words(const char* text)
@@ -306,7 +259,7 @@ PathCompletion::Listing PathCompletion::list(const QString& text) const
 	QVector<Group> groups;
 	QHash<QString, int> groupAt;
 	for (const auto& e : endpoints) {
-		const auto ends = slashes(e.path);
+		const auto ends = path_grammar::separators(e.path, u"/");
 		for (const auto at : ends) {
 			const auto g = e.path.left(at);
 			auto found = groupAt.constFind(g);
@@ -397,7 +350,7 @@ PathCompletion::Listing PathCompletion::list(const QString& text) const
 			if (e.category == 1 && e.aggregate && e.path == fieldPath)
 				field = &e;
 		if (field) {
-			out.browsing = endsAtSeparator(path);
+			out.browsing = path_grammar::endsAtSeparator(path);
 			if (out.browsing) {
 				out.exact = path.chopped(1);
 				out.exactKind = out.exact == field->path ? QStringLiteral("field") : QStringLiteral("member");
@@ -445,7 +398,7 @@ PathCompletion::Listing PathCompletion::list(const QString& text) const
 	}
 
 	// ---- Browsing a level: the top, or a group named whole with its "/" ----
-	if (path.isEmpty() || (path.endsWith(QLatin1Char('/')) && endsAtSeparator(path))) {
+	if (path.isEmpty() || (path.endsWith(QLatin1Char('/')) && path_grammar::endsAtSeparator(path))) {
 		const auto level = path.isEmpty() ? QString{} : exactIn(path.chopped(1), groupPaths);
 		if (path.isEmpty() || !level.isEmpty()) {
 			out.browsing = !path.isEmpty();
@@ -468,7 +421,7 @@ PathCompletion::Listing PathCompletion::list(const QString& text) const
 	// ---- Finding, as the Device tree finds ----
 	{
 		auto wanted = path;
-		if (endsAtSeparator(wanted))
+		if (path_grammar::endsAtSeparator(wanted))
 			wanted.chop(1);
 		const auto query = TreeFilter::findSegments(wanted);
 		if (query.isEmpty())
@@ -622,34 +575,20 @@ QString PathCompletion::complete(const QString& text) const
 	}
 	if (common.size() <= text.size() || !common.startsWith(text))
 		return text;
-	for (auto i = text.size(); i < common.size(); ++i) {
-		const auto c = common.at(i);
-		if (c == QLatin1Char('\\')) {
-			++i;
-			continue;
-		}
-		if (c == QLatin1Char('/') || c == QLatin1Char('.') || c == QLatin1Char('['))
-			return common.left(i + 1);
-	}
-	return common;
+	// The scan starts at the typed text's end, as it always did: a backslash
+	// typed last does not escape the first character after it.
+	const auto next = path_grammar::separators(QStringView(common).mid(text.size()), u"/.[");
+	return next.isEmpty() ? common : common.left(text.size() + next.first() + 1);
 }
 
 QString PathCompletion::up(const QString& text) const
 {
 	const auto typed = typedOf(text, target_ == Target::Batch);
 	auto path = typed.path;
-	if (endsAtSeparator(path))
+	if (path_grammar::endsAtSeparator(path))
 		path.chop(1);
-	qsizetype cut = -1;
-	for (qsizetype i = 0; i < path.size(); ++i) {
-		const auto c = path.at(i);
-		if (c == QLatin1Char('\\')) {
-			++i;
-			continue;
-		}
-		if (c == QLatin1Char('/') || c == QLatin1Char('.') || c == QLatin1Char('['))
-			cut = i;
-	}
+	const auto cuts = path_grammar::separators(path, u"/.[");
+	const auto cut = cuts.isEmpty() ? -1 : cuts.last();
 	return typed.prefix + (cut < 0 ? QString{} : path.left(cut + 1));
 }
 } // namespace telemetry::ux

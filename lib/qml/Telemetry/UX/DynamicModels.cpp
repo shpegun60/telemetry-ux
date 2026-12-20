@@ -1524,17 +1524,12 @@ QModelIndex EndpointModel::indexOfPath(const QString& path)
 		return {};
 	// The names, split at every "/" a backslash does not escape.
 	QStringList names;
-	QString pending;
-	for (qsizetype i = 0; i < path.size(); ++i) {
-		if (path.at(i) == QLatin1Char('\\') && i + 1 < path.size()) {
-			pending.append(path.at(++i));
-		} else if (path.at(i) == QLatin1Char('/')) {
-			names.append(std::exchange(pending, {}));
-		} else {
-			pending.append(path.at(i));
-		}
+	qsizetype from = 0;
+	for (const auto at : path_grammar::separators(path, u"/")) {
+		names.append(path_grammar::unescaped(QStringView(path).mid(from, at - from)));
+		from = at + 1;
 	}
-	names.append(pending);
+	names.append(path_grammar::unescaped(QStringView(path).mid(from)));
 	QModelIndex at;
 	for (const auto& name : std::as_const(names)) {
 		QModelIndex next;

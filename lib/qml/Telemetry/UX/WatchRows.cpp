@@ -55,42 +55,6 @@ WatchRows::WatchRows(QObject* parent) : QAbstractListModel(parent)
 
 WatchRows::~WatchRows() = default;
 
-QVector<WatchRows::Step> WatchRows::steps(const QString& path)
-{
-	QVector<Step> out;
-	const int n = static_cast<int>(path.size());
-	int start = 0;
-	int i = 0;
-	while (i < n) {
-		const QChar c = path.at(i);
-		if (c == QLatin1Char('\\')) {
-			i += 2;
-		} else if (c == QLatin1Char('/')) {
-			// A group: the steps before a "/" (the one grammar).
-			if (i > start)
-				out.append({start, i, true});
-			start = ++i;
-		} else if (c == QLatin1Char('.')) {
-			if (i > start)
-				out.append({start, i});
-			start = ++i;
-		} else if (c == QLatin1Char('[')) {
-			if (i > start)
-				out.append({start, i});
-			auto close = static_cast<int>(path.indexOf(QLatin1Char(']'), i));
-			if (close < 0)
-				close = n - 1;
-			out.append({i, close + 1});
-			start = i = close + 1;
-		} else {
-			++i;
-		}
-	}
-	if (start < n)
-		out.append({start, n});
-	return out;
-}
-
 bool WatchRows::pathLess(const QString& a, const QString& b)
 {
 	const auto na = a.size();
@@ -372,7 +336,7 @@ QVariantMap WatchRows::branchSpan(int row) const
 
 void WatchRows::unfoldAbove(const QString& path)
 {
-	const auto at = steps(path);
+	const auto at = path_grammar::steps(path);
 	for (qsizetype k = 0; k + 1 < at.size(); ++k)
 		folded_.remove(path.left(at.at(k).end));
 }
@@ -741,7 +705,7 @@ WatchRows::Shape WatchRows::build() const
 	}
 
 	// How many of a path's steps are its groups.
-	const auto groupsIn = [](const QVector<Step>& at) {
+	const auto groupsIn = [](const QVector<path_grammar::Step>& at) {
 		int groups = 0;
 		for (const auto& step : at)
 			groups += step.group ? 1 : 0;
@@ -769,13 +733,13 @@ WatchRows::Shape WatchRows::build() const
 			std::stable_sort(entries.begin(), entries.end(),
 			                 [](const Entry& a, const Entry& b) { return pathLess(a.path, b.path); });
 		for (const auto& entry : std::as_const(entries)) {
-			const auto at = steps(entry.path);
+			const auto at = path_grammar::steps(entry.path);
 			addValue(entry, 0, at.isEmpty() ? 0 : at.last().start, int(at.size()) - 1 - groupsIn(at));
 		}
 	} else {
 		QHash<QString, int> parents;
 		for (const auto& entry : std::as_const(entries)) {
-			const auto at = steps(entry.path);
+			const auto at = path_grammar::steps(entry.path);
 			const int groups = groupsIn(at);
 			int parent = 0;
 			for (qsizetype k = 0; k + 1 < at.size(); ++k) {

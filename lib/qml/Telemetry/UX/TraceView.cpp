@@ -1,6 +1,7 @@
 // The live Plot's drawing: plotted values over time of day (LP-1). MIT.
 #include "TraceView.hpp"
 #include "TraceCurves.hpp"
+#include <Telemetry/UX/PathGrammar.hpp>
 #include "WatchTraces.hpp"
 #include <QtCore/QDateTime>
 #include <QtCore/QHash>
@@ -39,12 +40,8 @@ QHash<QString, QString> laneNames(const QStringList& paths)
 	QHash<QString, qsizetype> taken;
 	for (const auto& path : paths) {
 		QVector<qsizetype> at{0};
-		for (qsizetype i = 0; i < path.size(); ++i) {
-			if (path[i] == QLatin1Char('\\'))
-				++i;
-			else if (path[i] == QLatin1Char('/') || path[i] == QLatin1Char('.'))
-				at.push_back(i + 1);
-		}
+		for (const auto sep : path_grammar::separators(path, u"/."))
+			at.push_back(sep + 1);
 		starts.insert(path, at);
 		taken.insert(path, 1);
 	}
