@@ -15,6 +15,8 @@ class WatchFake : public telemetry::ux::WatchValues {
 public:
 	explicit WatchFake(QObject* parent = nullptr) : WatchValues(parent) {}
 	QAbstractItemModel* rows() const override { return model_; }
+	// The check pins literal text in the plain list the host's rows were always shown in.
+	QObject* shown() const override { return nullptr; }
 	bool active() const override { return false; }
 	int interval() const override { return interval_; }
 	void setInterval(int milliseconds) override

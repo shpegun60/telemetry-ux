@@ -183,6 +183,39 @@ InspectorTree::InspectorTree(InspectorController* controller)
 	connect(model_, &EndpointModel::totalsChanged, this, &InspectorTree::changed);
 	connect(model_, &EndpointModel::fingerprintChanged, this, &InspectorTree::changed);
 }
+InspectorWatch::InspectorWatch(InspectorController* controller)
+    : telemetry::ux::WatchValues(controller), controller_(controller)
+{
+	connect(controller, &InspectorController::stateChanged, this, &InspectorWatch::changed);
+}
+QAbstractItemModel* InspectorWatch::rows() const { return controller_->watchlist(); }
+bool InspectorWatch::connected() const { return controller_->connected(); }
+bool InspectorWatch::busy() const { return controller_->busy(); }
+bool InspectorWatch::active() const { return controller_->watchActive(); }
+int InspectorWatch::interval() const { return controller_->watchIntervalMs(); }
+void InspectorWatch::setInterval(int milliseconds) { controller_->setWatchIntervalMs(milliseconds); }
+void InspectorWatch::start() { controller_->startWatch(); }
+void InspectorWatch::stop() { controller_->stopWatch(); }
+void InspectorWatch::refresh() { controller_->refreshWatch(); }
+int InspectorWatch::count() const { return controller_->watchCount(); }
+bool InspectorWatch::pending() const { return controller_->watchPending(); }
+QString InspectorWatch::status() const { return controller_->watchStatus(); }
+bool InspectorWatch::individual() const { return controller_->watchIndividual(); }
+void InspectorWatch::setIndividual(bool individual) { controller_->setWatchIndividual(individual); }
+bool InspectorWatch::canAdd() const { return controller_->canAddWatch(); }
+bool InspectorWatch::addSelection() { return controller_->addWatch(); }
+// One row at a time, last first, as the panel removed them before; said nothing.
+QVariantMap InspectorWatch::removeRows(const QVariantList& rows)
+{
+	QList<int> sorted;
+	for (const auto& row : rows)
+		sorted << row.toInt();
+	std::sort(sorted.rbegin(), sorted.rend());
+	for (int row : std::as_const(sorted))
+		controller_->removeWatch(row);
+	return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("changed"), 0}};
+}
+void InspectorWatch::clear() { controller_->clearWatch(); }
 QAbstractItemModel* InspectorTree::endpoints() const { return model_; }
 bool InspectorTree::connected() const { return controller_->connected(); }
 bool InspectorTree::busy() const { return controller_->busy(); }
@@ -204,6 +237,7 @@ QString InspectorTree::requestHex(const QModelIndex& index) const { return model
 InspectorController::InspectorController(QObject* parent) : QObject(parent)
 {
 	tree_ = new InspectorTree(this);
+	watch_ = new InspectorWatch(this);
 	// A Field's cells take text while it may be edited; the first change opens
 	// the draft (setScalarText).
 	connect(this, &InspectorController::stateChanged, this,
