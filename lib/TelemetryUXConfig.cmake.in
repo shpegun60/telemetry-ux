@@ -29,6 +29,7 @@ _telemetry_ux_component(dynamic_configurator "@TELEMETRY_UX_BUILD_DYNAMIC_CONFIG
 _telemetry_ux_component(qt_connection "@TELEMETRY_UX_BUILD_QT_CONNECTION@" QT_CONNECTION Connection
     NEEDS reading dynamic_configurator SDK qt_connection)
 _telemetry_ux_component(qml "@TELEMETRY_UX_BUILD_QT_CONNECTION@" QT_CONNECTION Session NEEDS qt_connection)
+_telemetry_ux_component(qml_serial "@TELEMETRY_UX_BUILD_SERIAL@" SERIAL QmlSerial NEEDS qml QT SerialPort SDK qt_serial_transport)
 _telemetry_ux_component(qml_recording "@TELEMETRY_UX_BUILD_QML_RECORDING@" "QT_CONNECTION and TELEMETRY_UX_BUILD_RECORDING"
     QmlRecording NEEDS qml recording)
 

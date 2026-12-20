@@ -1,0 +1,239 @@
+// A TelemetrySession over a serial port, declared in QML: a SerialLink's words
+// before anything is opened, then, where there are PTYs, a device on the other end
+// read through a TelemetryField, the connection ended and made again. With
+// TELEMETRY_SERIAL_PORT set, the same over that port: a board. MIT.
+#include <Telemetry/Serial/SerialLink.hpp>
+#include <Telemetry/TelemetryField.hpp>
+#include <QtCore/QCoreApplication>
+#include <QtCore/QElapsedTimer>
+#include <QtQml/QQmlComponent>
+#include <QtQml/QQmlEngine>
+#include <QtTest/QTest>
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <memory>
+#ifdef TELEMETRY_SERIAL_PEER
+#include <examples/nucleo_h7s3l8/Protocol.hpp>
+#include <integration/serial/Profile.hpp>
+#include <cobs/Cobs.h>
+#include <fcntl.h>
+#include <pty.h>
+#include <termios.h>
+#include <unistd.h>
+#endif
+
+namespace ux = telemetry::ux;
+namespace {
+unsigned checks = 0, warnings = 0;
+
+void check(bool ok, int line, const char* what)
+{
+	++checks;
+	if (!ok) {
+		std::fprintf(stderr, "Qml serial check %u failed at line %d: %s\n", checks, line, what);
+		std::exit(1);
+	}
+}
+#define CHECK(...) check(bool(__VA_ARGS__), __LINE__, #__VA_ARGS__)
+
+bool await(const std::function<bool()>& done, int milliseconds = 20000)
+{
+	QElapsedTimer deadline;
+	deadline.start();
+	while (!done() && deadline.elapsed() < milliseconds)
+		QTest::qWait(5);
+	return done();
+}
+
+#ifdef TELEMETRY_SERIAL_PEER
+using Link = cobs::Endpoint<wire::Pool<4, 1>, telemetry::integration::serial::FrameFormat>;
+
+// The board's protocol on the far end of a PTY, fed byte by byte as a UART would.
+class Peer {
+public:
+	Peer()
+	{
+		int slave = -1;
+		std::array<char, 128> name{};
+		CHECK(openpty(&master_, &slave, name.data(), nullptr, nullptr) == 0);
+		termios options{};
+		CHECK(tcgetattr(slave, &options) == 0);
+		cfmakeraw(&options);
+		CHECK(tcsetattr(slave, TCSANOW, &options) == 0);
+		CHECK(fcntl(master_, F_SETFL, O_NONBLOCK) == 0);
+		name_ = QString::fromLocal8Bit(name.data());
+		::close(slave);
+		CHECK(link_.bind(
+		    [this](std::span<const std::uint8_t> bytes) noexcept {
+			    if (!tx_.isEmpty())
+				    return false;
+			    tx_ = {reinterpret_cast<const char*>(bytes.data()), qsizetype(bytes.size())};
+			    return true;
+		    },
+		    [this]() noexcept { return !tx_.isEmpty(); }));
+		elapsed_.start();
+		QObject::connect(&timer_, &QTimer::timeout, &timer_, [this] { step(); });
+		timer_.start(1);
+	}
+	~Peer()
+	{
+		timer_.stop();
+		::close(master_);
+	}
+	QString name() const
+	{
+		return name_;
+	}
+
+private:
+	void step()
+	{
+		std::array<std::uint8_t, 1024> bytes{};
+		for (;;) {
+			const auto count = ::read(master_, bytes.data(), bytes.size());
+			if (count <= 0)
+				break;
+			link_.consume(std::span{bytes}.first(std::size_t(count)));
+		}
+		link_.poll(std::uint32_t(elapsed_.elapsed()));
+		if (!tx_.isEmpty()) {
+			const auto count = ::write(master_, tx_.constData(), std::size_t(tx_.size()));
+			if (count > 0)
+				tx_.remove(0, count);
+			return;
+		}
+		if (link_.tx_active() || !link_.has_packet())
+			return;
+		auto packet = link_.pop_packet();
+		const auto raw = packet.data();
+		const auto size = protocol_.dispatch({reinterpret_cast<const std::byte*>(raw.data()), raw.size()}, reply_,
+		                                     std::uint32_t(elapsed_.elapsed()));
+		if (size == 0)
+			return;
+		auto message = link_.make_message(size);
+		CHECK(message && message.append_bytes({reinterpret_cast<const std::uint8_t*>(reply_.data()), size}));
+		CHECK(link_.send(message) == wire::SendResult::Sent);
+	}
+
+	int master_ = -1;
+	QString name_;
+	Link link_;
+	nucleo_demo::Protocol protocol_;
+	QByteArray tx_;
+	QElapsedTimer elapsed_;
+	QTimer timer_;
+	std::array<std::byte, 2048> reply_{};
+};
+#endif
+
+// A page with a session over a serial port and a field of the device's.
+void overPort(const QString& port)
+{
+	QQmlEngine engine;
+	QQmlComponent component(&engine);
+	component.setData(R"(
+import QtQml
+import Telemetry
+import Telemetry.Serial
+QtObject {
+    id: page
+    property string port
+    property string path
+    property TelemetrySession dev: TelemetrySession { id: dev; link: SerialLink { portName: page.port } }
+    property TelemetryField value: TelemetryField { session: dev; path: page.path }
+}
+)", QUrl(QStringLiteral("qrc:/serial.qml")));
+	std::unique_ptr<QObject> page(component.createWithInitialProperties({{QStringLiteral("port"), port}}));
+	if (!page)
+		std::fprintf(stderr, "%s\n", qPrintable(component.errorString()));
+	CHECK(page);
+	auto& session = *page->property("dev").value<ux::TelemetrySession*>();
+	auto& value = *page->property("value").value<ux::TelemetryField*>();
+	CHECK(session.link() && session.link()->problem().isEmpty() && session.link()->label().startsWith(port));
+	CHECK(session.open() && session.status() == ux::Status::Waiting);
+	const bool connected = await([&] { return session.connected(); });
+	if (!connected)
+		std::fprintf(stderr, "Qml serial: %s not connected: %s\n", qPrintable(port), qPrintable(session.problem()));
+	CHECK(connected);
+	// The device's first Field of one number, by the path every panel shows.
+	const auto storage = session.connection()->storage();
+	const auto fields = storage->schema.endpoints(telemetry::descriptor::Category::Field);
+	const auto one = std::find_if(fields.begin(), fields.end(), [&](const auto& field) {
+		const auto* type = storage->schema.type(field.typeId);
+		return type && (type->kind == telemetry::TypeKind::Scalar || type->kind == telemetry::TypeKind::Enum);
+	});
+	CHECK(one != fields.end());
+	std::array<char, 256> path{};
+	const auto size = storage->schema.endpointPath(*one, path);
+	CHECK(size > 0);
+	page->setProperty("path", QString::fromUtf8(path.data(), qsizetype(size)));
+	const bool read = await([&] { return value.available() && value.status() == ux::Status::Ok; });
+	if (!read)
+		std::fprintf(stderr, "Qml serial: %s not read: status %d, %s; session %s\n", qPrintable(value.path()),
+		             int(value.status()), qPrintable(value.problem()), qPrintable(session.problem()));
+	CHECK(read);
+	std::printf("Qml serial: %s read over %s: %s\n", qPrintable(value.path()), qPrintable(port), qPrintable(value.text()));
+	session.close();
+	CHECK(await([&] { return !value.available() && value.status() == ux::Status::NoDevice; }));
+	CHECK(session.open() && await([&] { return value.available(); }));
+	session.close();
+	CHECK(await([&] { return !session.connected() && !session.connecting(); }));
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+	qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& text) {
+		if (type != QtDebugMsg && type != QtInfoMsg)
+			++warnings;
+		std::fprintf(stderr, "Qt: %s\n", qPrintable(text));
+	});
+	QCoreApplication application(argc, argv);
+	// What it says before anything is opened.
+	ux::SerialLink link;
+	CHECK(link.baudRate() == 115200 && link.problem() == QStringLiteral("No serial port is named.") && !link.transport());
+	link.setBaudRate(10);
+	link.setPortName(QStringLiteral(" COM9 "));
+	CHECK(link.portName() == QStringLiteral("COM9") && link.problem().contains(QStringLiteral("10 baud")) && !link.transport());
+	link.setBaudRate(115200);
+	CHECK(link.problem().isEmpty() && link.transport() && link.transport()->target() == QStringLiteral("serial:COM9"));
+	CHECK(link.label() == QStringLiteral("COM9 at 115,200 baud") || link.label() == QStringLiteral("COM9 at 115200 baud"));
+	link.refreshPorts();
+	// The session says why it opens nothing, and keeps to TCP without a link.
+	ux::TelemetrySession session;
+	ux::SerialLink none;
+	session.setLink(&none);
+	CHECK(!session.open() && session.problem() == none.problem() && session.status() == ux::Status::Failed);
+	// A port this computer does not have: begun, then a connection that could not
+	// be made, said as one.
+	ux::SerialLink absent;
+#ifdef Q_OS_WIN
+	absent.setPortName(QStringLiteral("COM250"));
+#else
+	absent.setPortName(QStringLiteral("/dev/telemetry-no-such-port"));
+#endif
+	session.setLink(&absent);
+	CHECK(session.open());
+	CHECK(await([&] { return !session.connecting(); }, 5000));
+	CHECK(!session.connected() && !session.problem().isEmpty() && session.status() != ux::Status::Ok);
+	std::printf("Qml serial: %s: %s\n", qPrintable(absent.portName()), qPrintable(session.problem()));
+	session.setLink(nullptr);
+	CHECK(session.link() == nullptr);
+	unsigned ports = 0;
+#ifdef TELEMETRY_SERIAL_PEER
+	{
+		Peer peer;
+		overPort(peer.name());
+		++ports;
+	}
+#endif
+	if (const auto board = qEnvironmentVariable("TELEMETRY_SERIAL_PORT"); !board.isEmpty()) {
+		overPort(board);
+		++ports;
+	}
+	std::printf("Qml serial checks=%u ports=%u warnings=%u\n", checks, ports, warnings);
+	return warnings == 0 ? 0 : 1;
+}
