@@ -131,7 +131,23 @@ def main():
             modules = Path(re.search(r'modules\|(.*)', text)[1].strip())
             if 'configurator' in has and (prefix not in modules.parents or not (modules / 'Telemetry/UX/qmldir').is_file()):
                 raise RuntimeError(f'{name}: its QML is not in {modules}')
-            report['packages'][name] = {'has': found, 'says': {each: why.strip() for each, (good, why) in answers.items() if not good}}
+            # Every file a module's qmldir names is in the package, for the tools that read it.
+            absent = [f'{qmldir.parent.relative_to(modules).as_posix()}/{file}'
+                      for qmldir in (sorted(modules.rglob('qmldir')) if prefix in modules.parents else [])
+                      for file in re.findall(r'\s(\w+\.(?:qml|js))\s*$', qmldir.read_text(encoding='utf8'), re.M)
+                      if not (qmldir.parent / file).is_file()]
+            if absent:
+                raise RuntimeError(f'{name}: its qmldir names files the package does not have: {absent}')
+            # Every header it installs, compiled from it alone.
+            headers = sorted(each.relative_to(prefix / 'include').as_posix()
+                             for each in (prefix / 'include').rglob('*.h*') if each.suffix in ('.h', '.hpp'))
+            if headers:
+                build = out / 'headers' / name
+                run(name + '-headers-configure', [cmake, '-S', HERE / 'headers', '-B', build, *flags(prefix, *under),
+                                                  '-DCOMPONENTS=' + ';'.join(found), '-DHEADERS=' + ';'.join(headers)])
+                run(name + '-headers-build', [cmake, '--build', build])
+            report['packages'][name] = {'has': found, 'headers': len(headers),
+                                        'says': {each: why.strip() for each, (good, why) in answers.items() if not good}}
         # There, but not what it stands on: which part of what is missing is said.
         text = run('alone-found', [cmake, '-S', HERE / 'found', '-B', out / 'found/alone', *flags(out / 'packages/reading', qt),
                                    '-DCOMPONENTS=reading;core', '-DNAMED_ONLY=ON'])

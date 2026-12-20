@@ -1,0 +1,17 @@
+# Every header the installed package has, compiled from the package alone: one
+# that includes a header the package does not have fails here. MIT.
+cmake_minimum_required(VERSION 3.25)
+project(telemetry_ux_package_headers LANGUAGES CXX)
+find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS ${COMPONENTS})
+set(_all "")
+foreach(_header IN LISTS HEADERS)
+    string(APPEND _all "#include <${_header}>\n")
+endforeach()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/all.cpp" "${_all}")
+add_library(headers OBJECT "${CMAKE_CURRENT_BINARY_DIR}/all.cpp")
+target_compile_features(headers PRIVATE cxx_std_20)
+target_compile_definitions(headers PRIVATE QT_NO_KEYWORDS)
+target_compile_options(headers PRIVATE -Wall -Wextra -Werror)
+foreach(_component IN LISTS COMPONENTS)
+    target_link_libraries(headers PRIVATE TelemetryUX::${_component})
+endforeach()
