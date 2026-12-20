@@ -153,7 +153,7 @@ function eq(a, b)
 	// Real core capacity refusal before an event-loop activation preserves both
 	// existing Field snapshot and draft. No fake result or backend is involved.
 	const bound = client.bind('FieldRead', 0).endpoint;
-	const externalRead = client.readField(bound);
+	const externalRead = client.read(bound);
 	assert(externalRead.requestId > 0);
 	checks++;
 	eq(p.refresh(), false);
@@ -256,7 +256,7 @@ function eq(a, b)
 			// QueueFull must retain the draft's original wire seed as well
 			// as its visible text. The unrelated typed read uses the same FIFO.
 			const before = writes;
-			const read = client.readField(bound);
+			const read = client.read(bound);
 			eq(read.requestId > 0, true);
 			eq(p.apply(), false);
 			eq(p.snapshot().hasDraft, true);
@@ -439,7 +439,7 @@ function eq(a, b)
 	eq(Object.isFrozen(p.snapshot().watch), true);
 	eq(Object.isFrozen(p.snapshot().watch.rows[0]), true);
 	const knownRows = p.snapshot().watch.rows;
-	const competing = client.readField(client.bind('FieldRead', 0).endpoint);
+	const competing = client.read(client.bind('FieldRead', 0).endpoint);
 	eq(p.refreshWatch(), false);
 	await competing;
 	await done();
@@ -627,7 +627,7 @@ function eq(a, b)
 	eq(p.selectBatch(wideItem), true);
 	eq(p.rows([], {source : 'batchResponse'}).rows[0].text, '18446744073709551615');
 	const priorBatchValue = p.rows([], {source : 'batchResponse'});
-	const batchCompeting = client.readField(client.bind('FieldRead', 0).endpoint);
+	const batchCompeting = client.read(client.bind('FieldRead', 0).endpoint);
 	eq(p.executeBatch(), false);
 	await batchCompeting;
 	await done();
