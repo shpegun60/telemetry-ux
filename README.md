@@ -114,8 +114,9 @@ The Session-backed Dynamic Qt provider also supports
 [device-tree previews and typed Details](doc/ENDPOINT_PREVIEWS.md). Selecting a
 Field shows its type, access, size and expandable local definition before Read.
 Selection and definition expansion send no request; Refresh reads the Field.
-The tree's **Preview values** control starts enabled for a supported provider
-and requests Fields visible under expanded branches at low priority. An
+The tree's **Preview values** control starts off; turned
+on for a supported provider, it requests Fields visible under expanded branches at
+low priority. An
 aggregate's payload is requested only when expanded, then its children share
 one owned Field payload. Commands and Services are metadata only in this tree.
 

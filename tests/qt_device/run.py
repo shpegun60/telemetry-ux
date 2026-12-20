@@ -34,4 +34,4 @@ with Installed(__doc__) as check:
         raise RuntimeError('Device.hpp knows of Qt or of a transport')
     if 'Device.hpp' in (EXAMPLE / 'window.cpp').read_text(encoding='utf8'):
         raise RuntimeError('The window includes the device')
-    check.run_check('check', 'telemetry_qt_device_check', 'Qt device', 36, check.out / 'example' / ('thermostat-device' + SUFFIX))
+    check.run_check('check', 'telemetry_qt_device_check', 'Qt device', 38, check.out / 'example' / ('thermostat-device' + SUFFIX))
