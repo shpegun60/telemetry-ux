@@ -11,16 +11,7 @@ ApplicationWindow {
     readonly property int rowHeight: Type.rowHeight
     readonly property color accent: Theme.accent
     // The Batch is a facet of a program's own (UX-4e): batchFake, a BatchList
-    // the check makes. The provider is left for what it still plans: a drop
-    // from the Device tree.
-    QtObject {
-        id: fixtureProvider
-        objectName: "batchAddFixture"
-        // The Device tree's drop (section 16): one item per path.
-        function dropOn(dropped, target) {
-            return batchFake.addPaths(dropped.map(item => item.path))
-        }
-    }
+    // the check makes, and batchDrops, the Device tree's drop (section 16).
     // The selected item as Details shows it: nothing selected here.
     QtObject {
         id: batchItemFixture
@@ -50,6 +41,6 @@ ApplicationWindow {
         objectName: "batchAddPanel"
         anchors.fill: parent
         batch: batchFake
-        provider: fixtureProvider
+        drops: batchDrops
     }
 }

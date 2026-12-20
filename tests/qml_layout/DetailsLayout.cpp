@@ -6,6 +6,7 @@
 // Service's request - and a Field's definition as Details' provider gives
 // it. MIT.
 #include <Telemetry/UX/BatchList.hpp>
+#include "../support/PanelFakes.hpp"
 #include <Telemetry/UX/ColumnArrangement.hpp>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/DynamicModels.hpp>
@@ -210,6 +211,7 @@ class Provider final : public QObject {
 	Q_PROPERTY(bool historical MEMBER historical NOTIFY stateChanged)
 	Q_PROPERTY(bool switchable MEMBER switchable NOTIFY stateChanged)
 public:
+	Q_PROPERTY(telemetry::ux::DeviceTree* tree READ treeFacet CONSTANT)
 	explicit Provider(Definitions* shared) : definitions(shared) {}
 	QAbstractItemModel* valueModel() { return &values; }
 	QAbstractItemModel* responseModel() { return &responses; }
@@ -231,9 +233,9 @@ public:
 	Q_INVOKABLE bool setScalarText(const QModelIndex&, const QString&) { return true; }
 	Q_INVOKABLE bool setOperation(const QString&) { return true; }
 	Q_INVOKABLE void closeValue() {}
-	// The groups a breadcrumb asked the Device tree to show.
-	QStringList revealed;
-	Q_INVOKABLE void revealGroup(const QString& path) { revealed << path; }
+	// The Device tree a breadcrumb asks to show a group; it records them.
+	telemetry::ux::fakes::FakeDeviceTree* treeFacet() { return &tree; }
+	telemetry::ux::fakes::FakeDeviceTree tree;
 	void changed() { Q_EMIT stateChanged(); }
 Q_SIGNALS:
 	void stateChanged();
@@ -1519,14 +1521,14 @@ int main(int argc, char** argv)
 			CHECK(title->property("currentLink").toInt() == 2);
 			QTest::keyClick(window, Qt::Key_Return);
 			settle();
-			CHECK(details.revealed.size() == 1 && details.revealed.last() == QStringLiteral("power/metrology/harmonics"));
+			CHECK(details.tree.revealed().size() == 1 && details.tree.revealed().last() == QStringLiteral("power/metrology/harmonics"));
 			CHECK(reveals.size() == 1 && reveals.last().at(0).toString() == QStringLiteral("power/metrology/harmonics"));
 			// A click on a link shows that group.
 			auto* metrology = links.at(1);
 			QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
 			                  metrology->mapToScene(QPointF(metrology->width() - 4, metrology->height() / 2)).toPoint());
 			settle();
-			CHECK(details.revealed.size() == 2 && details.revealed.last() == QStringLiteral("power/metrology"));
+			CHECK(details.tree.revealed().size() == 2 && details.tree.revealed().last() == QStringLiteral("power/metrology"));
 			CHECK(reveals.size() == 2 && reveals.last().at(0).toString() == QStringLiteral("power/metrology"));
 			// Narrow: whole segments drop under one "…", the leaf stays whole.
 			window->setWidth(280);

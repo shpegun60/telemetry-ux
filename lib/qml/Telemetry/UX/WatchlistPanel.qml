@@ -564,7 +564,7 @@ ThemedPane {
             ? provider.watchDefaultLines(sourcesAt(row)) : []
         const values = plotTraces && rows ? rows.plotValues(row) : []
         rowMenu.plotCount = values.filter(value => value.number).length
-        rowMenu.hasProperties = many === 0 && !!item && item.isGroup !== true && typeof provider.valueProperties === "function"
+        rowMenu.hasProperties = many === 0 && !!item && item.isGroup !== true && !!provider.declarations
         rowMenu.openAt(item, x, y, treeView ? treeAdapter() : null, row)
     }
     // The Tree view as TreeKeys.js and the row's menu take it.
@@ -1245,9 +1245,9 @@ ThemedPane {
     }
     // A value's properties beside its row (VL-3g).
     function showProperties(row) {
-        if (!row || typeof provider.valueProperties !== "function")
+        if (!row || !provider.declarations)
             return false
-        const facts = provider.valueProperties(row.name)
+        const facts = provider.declarations.properties(row.name)
         facts.typeText = row.typeText || ""
         facts.accessWords = row.accessWords || ""
         facts.beyondWords = row.rangeBeyond !== 0 ? (row.rangeWords || "") : ""

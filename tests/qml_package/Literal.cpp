@@ -1,4 +1,5 @@
 /* Actual installed Qt-only view: provider strings must not become rich text. MIT. */
+#include "TreeFake.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QAbstractItemModel>
 #include <QColor>
@@ -37,6 +38,7 @@ int main(int argc, char** argv)
 	QGuiApplication app(argc, argv);
 	// The Device tree (in Configurator) shows its rows through the module's C++ types.
 	telemetry::ux::registerQmlTypes();
+	TreeFake::registerQml();
 	if (argc != 3 && argc != 4)
 		return 1;
 	const bool unsafe = argc == 4 && std::strcmp(argv[3], "--unsafe-control") == 0;

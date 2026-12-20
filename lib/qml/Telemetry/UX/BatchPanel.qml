@@ -18,10 +18,10 @@ ThemedPane {
     // `provider`, so a host with a PanelProvider sets that alone, and a host
     // with a Batch of its own sets this alone; null shows an empty Batch.
     property BatchList batch: provider && provider.batch ? provider.batch : null
-    // The host's provider, optional: it supplies `batch` and plans and takes
-    // a drag from the Device tree (its dropPlan and dropOn, until the
-    // TreeDrops facet, UX-4b, carries them).
+    // The host's provider, optional: it supplies `batch` and `drops`.
     property var provider: null
+    // A drag from the Device tree: its plan and its effect (a TreeDrops). Null offers none.
+    property TreeDrops drops: provider && provider.drops ? provider.drops : null
     readonly property int batchCount: batch ? batch.count : 0
     // An operation of the Batch's source is in flight.
     readonly property bool batchBusy: !!batch && batch.busy
@@ -1181,8 +1181,8 @@ ThemedPane {
                     }
                     onEntered: drag => {
                         const payload = payloadOf(drag)
-                        if (payload && Array.isArray(payload.items) && panel.provider && typeof panel.provider.dropPlan === "function") {
-                            plan = panel.provider.dropPlan(payload.items, "batch")
+                        if (payload && Array.isArray(payload.items) && panel.drops) {
+                            plan = panel.drops.plan(payload.items, "batch")
                             return
                         }
                         const paths = pathsOf(drag)
@@ -1423,9 +1423,9 @@ ThemedPane {
     // them at any depth, a Command or a Service only when picked by itself,
     // all or none, as one step.
     function dropItems(dropped) {
-        if (!Array.isArray(dropped) || dropped.length === 0 || !provider || typeof provider.dropOn !== "function")
+        if (!Array.isArray(dropped) || dropped.length === 0 || !drops)
             return false
-        const result = provider.dropOn(dropped, "batch")
+        const result = drops.drop(dropped, "batch")
         const ok = result.status === "ok" && result.added > 0
         batchAdd.lastRefused = !ok
         const kinds = result.kinds || {}

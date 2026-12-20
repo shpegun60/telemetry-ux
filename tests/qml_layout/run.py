@@ -132,6 +132,8 @@ def main():
                 ('batch-add', 'telemetry_qml_batch_add', r'Batch add checks=(\d+) warnings=0', 45),
                 # UX-4a: the dialog over a test backend that derives from the facet alone.
                 ('modbus-export', 'telemetry_qml_modbus_export', r'Modbus export checks=(\d+) warnings=0', 20),
+                # UX-4b: the Device tree over a plain model and facets that derive from the contract alone.
+                ('independent-tree', 'telemetry_qml_independent_tree', r'Independent tree checks=(\d+) warnings=0', 60),
                 # UX-4e: the Plot over a program's own samples (Q12) and the Batch over a list of its own.
                 ('independent-plot', 'telemetry_qml_independent_plot', r'Independent plot checks=(\d+) warnings=0', 35),
                 ('independent-batch', 'telemetry_qml_independent_batch', r'Independent batch checks=(\d+) warnings=0', 25),

@@ -1,4 +1,4 @@
-// What a host hands a panel as `provider` (UX-4a; doc/AC1H_API_DESIGN.md of the
+// What a host hands a panel as `provider` (UX-4a, UX-4b; doc/AC1H_API_DESIGN.md of the
 // client, section 3): an optional convenience that only supplies the default
 // of each facet property a panel has. A host may set the facets directly and
 // never make one. A facet a provider does not offer is null. MIT.
@@ -6,8 +6,11 @@
 #define TELEMETRY_UX_PANEL_PROVIDER_HPP
 #pragma once
 #include "BatchList.hpp"
+#include "DeviceTree.hpp"
 #include "ModbusMap.hpp"
 #include "PlotFeed.hpp"
+#include "TreeDrops.hpp"
+#include "ValueDeclarations.hpp"
 #include <QtCore/QObject>
 #include <QtQml/qqmlregistration.h>
 
@@ -19,6 +22,13 @@ class PanelProvider : public QObject {
 	QML_UNCREATABLE("A host provides it.")
 	// The device's Modbus map: the Modbus line, the count and the export.
 	Q_PROPERTY(telemetry::ux::ModbusMap* modbusMap READ modbusMap CONSTANT)
+	// The Device tree: the endpoints, the selection and, as tree.previews, the
+	// values in the rows (UX-4b).
+	Q_PROPERTY(telemetry::ux::DeviceTree* tree READ tree CONSTANT)
+	// A drag from the Device tree onto a panel.
+	Q_PROPERTY(telemetry::ux::TreeDrops* drops READ drops CONSTANT)
+	// What the device declares of a value: unit, range, step, default.
+	Q_PROPERTY(telemetry::ux::ValueDeclarations* declarations READ declarations CONSTANT)
 	// The live Plot's data and its "+ Value" (UX-4e).
 	Q_PROPERTY(telemetry::ux::PlotFeed* plot READ plot CONSTANT)
 	// The Batch (UX-4e).
@@ -27,6 +37,9 @@ public:
 	explicit PanelProvider(QObject* parent = nullptr) : QObject(parent) {}
 
 	virtual ModbusMap* modbusMap() const { return nullptr; }
+	virtual DeviceTree* tree() const { return nullptr; }
+	virtual TreeDrops* drops() const { return nullptr; }
+	virtual ValueDeclarations* declarations() const { return nullptr; }
 	virtual PlotFeed* plot() const { return nullptr; }
 	virtual BatchList* batch() const { return nullptr; }
 

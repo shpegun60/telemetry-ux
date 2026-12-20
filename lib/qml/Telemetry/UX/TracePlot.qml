@@ -43,11 +43,11 @@ FocusScope {
     // with a WatchTraces and no feed (the history Plot, a recording) sets
     // this alone. Null shows nothing.
     property WatchTraces traces: plot.plot ? plot.plot.traces : null
-    // The provider, optional: it supplies `plot`, plots values dropped from
-    // the Device tree and reads them for the Plot where the Watchlist does
-    // not (RD-1a), and takes "Add to the Watchlist" (until the Watchlist's
-    // facet, UX-4d, carries it).
+    // The provider, optional: it supplies `plot` and `drops`, and takes "Add to the
+    // Watchlist" (until the Watchlist's facet, UX-4d, carries it).
     property var provider: null
+    // A drag from the Device tree: its plan and its effect (a TreeDrops). Null offers none.
+    property TreeDrops drops: provider && provider.drops ? provider.drops : null
     // "+ Value" is offered: a live Plot over a feed that plots paths.
     readonly property bool adds: !recording && !!plot.plot && plot.plot.canAdd
     // Insert with the Plot focused, or a host's command: "+ Value" opens.
@@ -227,9 +227,8 @@ FocusScope {
     // the Watchlist untouched.
     // count: the new curves a drop it takes would draw (DD-1's landing chips).
     function dropPlan(payload) {
-        if (payload && payload.from === "device" && Array.isArray(payload.items) && provider
-            && typeof provider.dropPlan === "function") {
-            const plan = provider.dropPlan(payload.items, "plot")
+        if (payload && payload.from === "device" && Array.isArray(payload.items) && drops) {
+            const plan = drops.plan(payload.items, "plot")
             const refused = plan.status !== "ok"
             return { refused: refused, words: refused ? plan.refusal : plan.words, count: refused ? 0 : plan.count || 0 }
         }
@@ -269,9 +268,8 @@ FocusScope {
         settleUntil = Date.now() + 600
         // Rows picked in the Device tree: the provider plots them, as one
         // step; its own reader reads what the Watchlist does not.
-        if (payload && payload.from === "device" && Array.isArray(payload.items) && provider
-            && typeof provider.dropOn === "function") {
-            const result = provider.dropOn(payload.items, "plot")
+        if (payload && payload.from === "device" && Array.isArray(payload.items) && drops) {
+            const result = drops.drop(payload.items, "plot")
             const words = result.message || result.refusal || ""
             if (result.status !== "ok" || !(result.added > 0)) {
                 tell(words, "refusal")

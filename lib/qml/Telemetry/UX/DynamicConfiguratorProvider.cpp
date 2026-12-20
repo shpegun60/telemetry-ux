@@ -1352,6 +1352,9 @@ struct DynamicConfiguratorProvider::Impl {
 	// UX-4e: the Plot's and the Batch's facets.
 	ProviderPlotFeed* plotFacet = nullptr;
 	ProviderBatchList* batchFacet = nullptr;
+	ProviderDeviceTree* treeFacet = nullptr;
+	ProviderTreeDrops* dropsFacet = nullptr;
+	ProviderValueDeclarations* declarationsFacet = nullptr;
 	mutable modbus_rows::Map modbusMap;
 	mutable quint64 modbusBuiltFor = 0;
 	mutable bool modbusBuilt = false;
@@ -2245,6 +2248,9 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
 	d->modbusFacet = new ProviderModbusMap(this);
 	d->plotFacet = new ProviderPlotFeed(this);
 	d->batchFacet = new ProviderBatchList(this);
+	d->treeFacet = new ProviderDeviceTree(this);
+	d->dropsFacet = new ProviderTreeDrops(this);
+	d->declarationsFacet = new ProviderValueDeclarations(this);
 	connect(this, &DynamicConfiguratorProvider::stateChanged, this, &PanelProvider::changed);
 	d->definitions.setSourceModel(&d->endpoints);
 	d->itemDefinitions.setSourceModel(&d->endpoints);
@@ -4635,6 +4641,19 @@ PlotFeed* DynamicConfiguratorProvider::plot() const
 BatchList* DynamicConfiguratorProvider::batch() const
 {
 	return d->batchFacet;
+DeviceTree* DynamicConfiguratorProvider::tree() const
+{
+	return d->treeFacet;
+}
+
+TreeDrops* DynamicConfiguratorProvider::drops() const
+{
+	return d->dropsFacet;
+}
+
+ValueDeclarations* DynamicConfiguratorProvider::declarations() const
+{
+	return d->declarationsFacet;
 }
 
 ProviderModbusMap::ProviderModbusMap(DynamicConfiguratorProvider* provider)

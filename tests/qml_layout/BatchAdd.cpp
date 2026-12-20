@@ -6,6 +6,7 @@
 // the row lists and says is PathCompletion's over a real provider
 // (PathCompletion.cpp); this fixture provider is no completion source. MIT.
 #include "../support/PlotBatchFakes.hpp"
+#include <Telemetry/UX/TreeDrops.hpp>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QtCore/QDir>
 #include <QtGui/QColor>
@@ -22,6 +23,7 @@
 #include <QtTest/QTest>
 #include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <stdexcept>
 #include <string>
 
@@ -34,6 +36,21 @@ void check(bool condition, const char* expression)
 		throw std::runtime_error(expression);
 }
 #define CHECK(x) check(bool(x), #x)
+
+// The Device tree's drop (section 16): one Batch item per path.
+class AddingDrops final : public telemetry::ux::TreeDrops {
+	Q_OBJECT
+public:
+	std::function<QVariantMap(const QStringList&)> add;
+	QVariantMap plan(const QVariantList&, const QString&) const override { return {{QStringLiteral("status"), QStringLiteral("ok")}}; }
+	QVariantMap drop(const QVariantList& items, const QString&) override
+	{
+		QStringList paths;
+		for (const auto& item : items)
+			paths << item.toMap().value(QStringLiteral("path")).toString();
+		return add(paths);
+	}
+};
 
 class Calls final : public QObject {
 	Q_OBJECT
@@ -249,7 +266,10 @@ int main(int argc, char** argv)
 				fake.setCanExecute(fake.count() > 0);
 				return result;
 			};
+			AddingDrops drops;
+			drops.add = [&fake](const QStringList& paths) { return fake.addPaths(paths); };
 			engine.rootContext()->setContextProperty(QStringLiteral("batchFake"), &fake);
+			engine.rootContext()->setContextProperty(QStringLiteral("batchDrops"), &drops);
 			engine.rootContext()->setContextProperty(QStringLiteral("batchAddItems"), &items);
 			engine.rootContext()->setContextProperty(QStringLiteral("batchAddResponses"), &responses);
 			engine.rootContext()->setContextProperty(QStringLiteral("batchAddCalls"), &calls);
