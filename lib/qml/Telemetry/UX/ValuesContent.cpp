@@ -6,6 +6,8 @@
  */
 #include "ValuesContent.hpp"
 #include "DynamicModels.hpp"
+#include "TreeCopy.hpp"
+#include "TreeFind.hpp"
 #include <Telemetry/UX/PathGrammar.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
 #include <Telemetry/UX/ValueLimitsWords.hpp>
@@ -30,64 +32,6 @@ using Node = ValuesTreeModel::Node;
 
 // ---- The model ------------------------------------------------------------
 
-ValuesTreeModel::ValuesTreeModel(QObject* parent) : QAbstractItemModel(parent), root_(std::make_unique<Node>()) {}
-
-ValuesTreeModel::~ValuesTreeModel() = default;
-
-void ValuesTreeModel::setRoot(std::unique_ptr<Node> root)
-{
-	beginResetModel();
-	root_ = std::move(root);
-	endResetModel();
-}
-
-Node* ValuesTreeModel::node(const QModelIndex& index) const noexcept
-{
-	return index.isValid() ? static_cast<Node*>(index.internalPointer()) : root_.get();
-}
-
-const Node* ValuesTreeModel::nodeAt(const QModelIndex& index) const noexcept
-{
-	return index.isValid() && index.model() == this ? node(index) : nullptr;
-}
-
-QModelIndex ValuesTreeModel::indexOf(const Node& at) const
-{
-	return &at == root_.get() ? QModelIndex{} : createIndex(at.row, 0, const_cast<Node*>(&at));
-}
-
-void ValuesTreeModel::append(Node& under, std::vector<std::unique_ptr<Node>> rows)
-{
-	if (rows.empty())
-		return;
-	const auto first = static_cast<int>(under.children.size());
-	beginInsertRows(indexOf(under), first, first + static_cast<int>(rows.size()) - 1);
-	for (auto& row : rows) {
-		row->parent = &under;
-		row->row = static_cast<int>(under.children.size());
-		under.children.push_back(std::move(row));
-	}
-	endInsertRows();
-}
-
-bool ValuesTreeModel::hasChildren(const QModelIndex& parentIndex) const
-{
-	const auto* owner = node(parentIndex);
-	return owner && (!owner->children.empty() || owner->total > 0);
-}
-
-bool ValuesTreeModel::canFetchMore(const QModelIndex& parentIndex) const
-{
-	const auto* owner = node(parentIndex);
-	return owner && owner->total > 0 && owner->children.empty();
-}
-
-void ValuesTreeModel::fetchMore(const QModelIndex& parentIndex)
-{
-	if (auto* owner = node(parentIndex); owner && canFetchMore(parentIndex) && populate)
-		populate(*owner);
-}
-
 void ValuesTreeModel::touched(const std::vector<const Node*>& nodes)
 {
 	static const QList<int> roles{ValueRole, ChangedRole, UnavailableRole, NumericRole, ChangedFieldsRole};
@@ -96,7 +40,7 @@ void ValuesTreeModel::touched(const std::vector<const Node*>& nodes)
 	std::vector<const Node*> sorted;
 	sorted.reserve(nodes.size());
 	for (const auto* at : nodes)
-		if (at && at != root_.get())
+		if (at && at != rootNode())
 			sorted.push_back(at);
 	std::sort(sorted.begin(), sorted.end(), [](const Node* a, const Node* b) {
 		return a->parent != b->parent ? std::less<const Node*>{}(a->parent, b->parent) : a->row < b->row;
@@ -113,36 +57,9 @@ void ValuesTreeModel::touched(const std::vector<const Node*>& nodes)
 	}
 }
 
-QModelIndex ValuesTreeModel::index(int row, int column, const QModelIndex& parentIndex) const
-{
-	const auto* owner = node(parentIndex);
-	if (!owner || column != 0 || row < 0 || row >= static_cast<int>(owner->children.size()))
-		return {};
-	return createIndex(row, 0, owner->children[static_cast<std::size_t>(row)].get());
-}
-
-QModelIndex ValuesTreeModel::parent(const QModelIndex& child) const
-{
-	const auto* at = child.isValid() ? node(child) : nullptr;
-	if (!at || !at->parent || at->parent == root_.get())
-		return {};
-	return createIndex(at->parent->row, 0, at->parent);
-}
-
-int ValuesTreeModel::rowCount(const QModelIndex& parentIndex) const
-{
-	const auto* owner = node(parentIndex);
-	return owner ? static_cast<int>(owner->children.size()) : 0;
-}
-
-int ValuesTreeModel::columnCount(const QModelIndex&) const
-{
-	return 1;
-}
-
 QVariant ValuesTreeModel::data(const QModelIndex& index, int role) const
 {
-	const auto* at = index.isValid() ? node(index) : nullptr;
+	const auto* at = rowAt(index);
 	if (!at)
 		return {};
 	switch (role) {
@@ -194,12 +111,11 @@ QVariant ValuesTreeModel::data(const QModelIndex& index, int role) const
 
 QHash<int, QByteArray> ValuesTreeModel::roleNames() const
 {
-	return {{NameRole, "name"},   {KindRole, "kind"},         {TypeRole, "typeText"},
-	        {ValueRole, "value"}, {UnavailableRole, "unavailable"}, {ChangedRole, "changed"},
-	        {CountRole, "count"}, {PathRole, "path"},           {NumericRole, "numeric"},
-	        {ChangedFieldsRole, "changedFields"}, {AccessRole, "access"}, {ShownKindRole, "shownKind"},
-	        {LimitsUnitRole, "limitsUnit"}, {LimitsHintRole, "limitsHint"}, {LimitsBeyondRole, "limitsBeyond"},
-	        {LimitsBeyondWordsRole, "limitsBeyondWords"}};
+	auto names = commonNames();
+	names.insert({{AccessRole, "access"}, {ShownKindRole, "shownKind"}, {LimitsUnitRole, "limitsUnit"},
+	              {LimitsHintRole, "limitsHint"}, {LimitsBeyondRole, "limitsBeyond"},
+	              {LimitsBeyondWordsRole, "limitsBeyondWords"}});
+	return names;
 }
 
 // ---- The content ----------------------------------------------------------
@@ -254,17 +170,6 @@ std::uint32_t childCount(const rt::RuntimeSchema& schema, std::uint32_t typeId)
 	return type->kind == TypeKind::Struct  ? type->memberCount
 	     : type->kind == TypeKind::Array ? type->elementCount
 	                                     : 0;
-}
-
-// Eclipse's way with a long array: ranges of 256, and ranges of those past
-// 65 536, so any element is a few levels down. The span of one range below
-// count elements.
-std::uint64_t rangeSpan(std::uint32_t count)
-{
-	std::uint64_t span = ValuesContent::rangeSize;
-	while ((count + span - 1) / span > ValuesContent::rangeSize)
-		span *= ValuesContent::rangeSize;
-	return span;
 }
 
 bool leafType(const rt::RuntimeSchema& schema, std::uint32_t typeId)
@@ -919,12 +824,9 @@ void ValuesContent::makeElements(Node& under, std::uint32_t first, std::uint32_t
 	const auto* type = schema.type(under.typeId);
 	if (!type || type->kind != TypeKind::Array)
 		return;
-	std::vector<std::unique_ptr<Node>> rows;
 	// More than one range's worth: ranges, as Eclipse shows a long array.
 	if (count > rangeSize) {
-		const auto span = rangeSpan(count);
-		for (std::uint64_t start = first; start < std::uint64_t{first} + count; start += span) {
-			const auto size = static_cast<std::uint32_t>(std::min<std::uint64_t>(span, std::uint64_t{first} + count - start));
+		tree_.append(under, tree_find::ranges<Node>(first, count, [&](std::uint32_t start, std::uint32_t size) {
 			auto range = std::make_unique<Node>();
 			// Indexes, written as the elements' own names are: no grouping.
 			range->name = tr("[%1 … %2]").arg(start).arg(start + size - 1);
@@ -932,13 +834,12 @@ void ValuesContent::makeElements(Node& under, std::uint32_t first, std::uint32_t
 			range->type = size == 1 ? tr("1 item") : tr("%L1 items").arg(size);
 			range->path = under.path;
 			range->typeId = under.typeId;
-			range->first = static_cast<std::uint32_t>(start);
+			range->first = start;
 			range->slot = range->first;
 			range->total = size;
 			range->field = under.field;
-			rows.push_back(std::move(range));
-		}
-		tree_.append(under, std::move(rows));
+			return range;
+		}));
 		return;
 	}
 	// The array's view: a range is no step in the data.
@@ -950,6 +851,7 @@ void ValuesContent::makeElements(Node& under, std::uint32_t first, std::uint32_t
 	const auto elementType = schema_text::typeText(schema, type->relatedTypeId);
 	const auto elementKind = schema_text::valueKind(schema, type->relatedTypeId);
 	const auto elementCount = childCount(schema, type->relatedTypeId);
+	std::vector<std::unique_ptr<Node>> rows;
 	for (auto i = first; i < first + count; ++i) {
 		auto child = std::make_unique<Node>();
 		child->name = QStringLiteral("[%1]").arg(i);
@@ -967,31 +869,6 @@ void ValuesContent::makeElements(Node& under, std::uint32_t first, std::uint32_t
 		rows.push_back(std::move(child));
 	}
 	tree_.append(under, std::move(rows));
-}
-
-Node* ValuesContent::childAt(Node& parent, std::uint32_t slot, std::size_t& made)
-{
-	Node* at = &parent;
-	for (;;) {
-		const auto before = at->children.size();
-		populate(*at);
-		made += at->children.size() - before;
-		if (at->children.empty())
-			return nullptr;
-		const auto base = at->kind == QStringLiteral("range") ? at->first : 0u;
-		if (slot < base)
-			return nullptr;
-		const auto offset = slot - base;
-		// Ranges first: every one but the last holds the same number of elements.
-		if (at->children.front()->kind == QStringLiteral("range")) {
-			const auto index = offset / at->children.front()->total;
-			if (index >= at->children.size())
-				return nullptr;
-			at = at->children[index].get();
-			continue;
-		}
-		return offset < at->children.size() ? at->children[offset].get() : nullptr;
-	}
 }
 
 QString ValuesContent::update(const QByteArray& bytes)
@@ -1092,27 +969,14 @@ void ValuesContent::openMatches(const QString& text)
 		}
 		Node* at = route.field;
 		for (const auto slot : route.steps)
-			if (!(at = childAt(*at, slot, made)))
+			if (!(at = tree_find::childAt(*at, slot, made, [this](Node& row) { populate(row); })))
 				break;
 	}
 }
 
 int ValuesContent::setFilter(const QString& text)
 {
-	if (!valid_)
-		return 0;
-	const auto trimmed = text.trimmed();
-	// The same find again (Enter after the typing paused): nothing to redo.
-	if (trimmed == shown_.text())
-		return shown_.setText(trimmed);
-	findLimited_ = false;
-	if (!trimmed.isEmpty()) {
-		// Rows are made with no find shown: a proxy that filters looks through
-		// every made row below a parent for each row added there.
-		shown_.setText({});
-		openMatches(trimmed);
-	}
-	return shown_.setText(trimmed);
+	return valid_ ? tree_find::setFilter(shown_, findLimited_, text, [this](const QString& filter) { openMatches(filter); }) : 0;
 }
 
 bool ValuesContent::matches(const QModelIndex& index) const
@@ -1123,9 +987,7 @@ bool ValuesContent::matches(const QModelIndex& index) const
 const Node* ValuesContent::nodeOf(const QModelIndex& index) const
 {
 	// Only a shown row: an index of another model, or none, names nothing.
-	if (!index.isValid() || index.model() != &shown_)
-		return nullptr;
-	return tree_.nodeAt(shown_.mapToSource(index));
+	return tree_find::nodeOf(shown_, tree_, index);
 }
 
 QString ValuesContent::summary() const
@@ -1342,18 +1204,9 @@ QString ValuesContent::textOf(const QModelIndex& index, const QString& format) c
 	if (!at)
 		return {};
 	schema_text::RowBudget budget{maxCopiedRows};
-	if (format == QStringLiteral("json")) {
-		QJsonObject object{{at->name, jsonOf(index, budget)}};
-		if ((copyCut_ = budget.cut))
-			object.insert(QStringLiteral("…"), cutShort());
-		return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Indented));
-	}
-	// The note is added after the walk: the walk is what tells whether the bound was reached.
-	auto out = format == QStringLiteral("tsv") ? tsvTable(tsvOf(index, true, budget))
-	                                           : linesOf(index, 0, true, budget);
-	if ((copyCut_ = budget.cut))
-		out += cutShort() + QLatin1Char('\n');
-	return out;
+	return tree_copy::text(
+	    format, budget, copyCut_, maxCopiedRows, [&](QJsonObject& object) { object.insert(at->name, jsonOf(index, budget)); },
+	    [&] { return tsvTable(tsvOf(index, true, budget)); }, [&] { return linesOf(index, 0, true, budget); });
 }
 
 QString ValuesContent::textOfAll(const QString& format) const
@@ -1361,39 +1214,24 @@ QString ValuesContent::textOfAll(const QString& format) const
 	if (!valid_)
 		return {};
 	schema_text::RowBudget budget{maxCopiedRows};
-	if (format == QStringLiteral("json")) {
-		QJsonObject object;
-		for (int row = 0; row < shown_.rowCount() && !budget.cut; ++row) {
-			const auto child = shown_.index(row, 0);
-			object.insert(nodeOf(child)->name, jsonOf(child, budget));
-		}
-		if ((copyCut_ = budget.cut))
-			object.insert(QStringLiteral("…"), cutShort());
-		return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Indented));
-	}
-	auto out = format == QStringLiteral("tsv") ? tsvTable(tsvOf({}, false, budget))
-	                                           : linesOf({}, 0, false, budget);
-	if ((copyCut_ = budget.cut))
-		out += cutShort() + QLatin1Char('\n');
-	return out;
+	return tree_copy::text(
+	    format, budget, copyCut_, maxCopiedRows,
+	    [&](QJsonObject& object) {
+		    for (int row = 0; row < shown_.rowCount() && !budget.cut; ++row) {
+			    const auto child = shown_.index(row, 0);
+			    object.insert(nodeOf(child)->name, jsonOf(child, budget));
+		    }
+	    },
+	    [&] { return tsvTable(tsvOf({}, false, budget)); }, [&] { return linesOf({}, 0, false, budget); });
 }
 
 QString ValuesContent::findLimitText() const
 {
-	return tr("Find looks through %L1 values, opens %L2 matches and makes %L3 rows at most. Narrow the search to "
-	          "find the rest.")
-	    .arg(maxFindVisits)
-	    .arg(maxFindMatches)
-	    .arg(maxFindRows);
+	return tree_find::limitWords(maxFindVisits, maxFindMatches, maxFindRows);
 }
 
 QString ValuesContent::copyNote() const
 {
-	return copyCut_ ? tr("Copied the first %L1 rows; the rest was not copied.").arg(maxCopiedRows) : QString{};
-}
-
-QString ValuesContent::cutShort()
-{
-	return tr("… copied the first %L1 rows; the rest was not copied").arg(maxCopiedRows);
+	return tree_copy::note(copyCut_, maxCopiedRows);
 }
 } // namespace telemetry::ux

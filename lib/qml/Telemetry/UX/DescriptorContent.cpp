@@ -6,6 +6,8 @@
  */
 #include "DescriptorContent.hpp"
 #include "DynamicModels.hpp"
+#include "TreeCopy.hpp"
+#include "TreeFind.hpp"
 #include <Telemetry/UX/PathGrammar.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
 #include <telemetry/descriptor/Format.hpp>
@@ -20,89 +22,10 @@
 namespace telemetry::ux {
 namespace rt = telemetry::runtime;
 
-DescriptorTreeModel::DescriptorTreeModel(QObject* parent)
-    : QAbstractItemModel(parent), root_(std::make_unique<Node>())
-{}
-
-DescriptorTreeModel::~DescriptorTreeModel() = default;
-
-void DescriptorTreeModel::setRoot(std::unique_ptr<Node> root)
-{
-	beginResetModel();
-	root_ = std::move(root);
-	endResetModel();
-}
-
-void DescriptorTreeModel::append(Node& under, std::vector<std::unique_ptr<Node>> rows)
-{
-	if (rows.empty())
-		return;
-	const auto first = static_cast<int>(under.children.size());
-	const auto at = &under == root_.get() ? QModelIndex{} : createIndex(under.row, 0, &under);
-	beginInsertRows(at, first, first + static_cast<int>(rows.size()) - 1);
-	for (auto& row : rows) {
-		row->parent = &under;
-		row->row = static_cast<int>(under.children.size());
-		under.children.push_back(std::move(row));
-	}
-	under.expandable = false;
-	endInsertRows();
-}
-
-bool DescriptorTreeModel::hasChildren(const QModelIndex& parentIndex) const
-{
-	const auto* owner = node(parentIndex);
-	return owner && (!owner->children.empty() || owner->expandable);
-}
-
-bool DescriptorTreeModel::canFetchMore(const QModelIndex& parentIndex) const
-{
-	const auto* owner = node(parentIndex);
-	return owner && owner->expandable && owner->children.empty();
-}
-
-void DescriptorTreeModel::fetchMore(const QModelIndex& parentIndex)
-{
-	if (auto* owner = node(parentIndex); owner && canFetchMore(parentIndex) && populate)
-		populate(*owner);
-}
-
-DescriptorTreeModel::Node* DescriptorTreeModel::node(const QModelIndex& index) const noexcept
-{
-	return index.isValid() ? static_cast<Node*>(index.internalPointer()) : root_.get();
-}
-
-QModelIndex DescriptorTreeModel::index(int row, int column, const QModelIndex& parentIndex) const
-{
-	const auto* owner = node(parentIndex);
-	if (!owner || column != 0 || row < 0 || row >= static_cast<int>(owner->children.size()))
-		return {};
-	return createIndex(row, 0, owner->children[static_cast<std::size_t>(row)].get());
-}
-
-QModelIndex DescriptorTreeModel::parent(const QModelIndex& child) const
-{
-	const auto* at = node(child);
-	if (!child.isValid() || !at || !at->parent || at->parent == root_.get())
-		return {};
-	return createIndex(at->parent->row, 0, at->parent);
-}
-
-int DescriptorTreeModel::rowCount(const QModelIndex& parentIndex) const
-{
-	const auto* owner = node(parentIndex);
-	return owner ? static_cast<int>(owner->children.size()) : 0;
-}
-
-int DescriptorTreeModel::columnCount(const QModelIndex&) const
-{
-	return 1;
-}
-
 QVariant DescriptorTreeModel::data(const QModelIndex& index, int role) const
 {
-	const auto* at = node(index);
-	if (!index.isValid() || !at)
+	const auto* at = rowAt(index);
+	if (!at)
 		return {};
 	switch (role) {
 		case Qt::DisplayRole:
@@ -544,10 +467,7 @@ void DescriptorContent::openMatches(const QString& filter)
 			}
 		}
 	};
-	const auto* root = tree_.nodeAt({});
-	if (!root)
-		return;
-	endpoints(const_cast<Node&>(*root));
+	endpoints(tree_.root());
 	findLimited_ = budget.cut;
 	// Rows made stay, so their number is bounded too.
 	std::size_t made = 0;
@@ -777,20 +697,7 @@ QVariantList DescriptorContent::headerRegions(std::span<const std::byte> bytes)
 
 int DescriptorContent::setFilter(const QString& text)
 {
-	if (!valid_)
-		return 0;
-	const auto trimmed = text.trimmed();
-	// The same find again (Enter after the typing paused): nothing to redo.
-	if (trimmed == shown_.text())
-		return shown_.setText(trimmed);
-	findLimited_ = false;
-	if (!trimmed.isEmpty()) {
-		// Rows are made with no find shown: a proxy that filters looks through
-		// every made row below a parent for each row added there.
-		shown_.setText({});
-		openMatches(trimmed);
-	}
-	return shown_.setText(trimmed);
+	return valid_ ? tree_find::setFilter(shown_, findLimited_, text, [this](const QString& filter) { openMatches(filter); }) : 0;
 }
 
 bool DescriptorContent::matches(const QModelIndex& index) const
@@ -801,9 +708,7 @@ bool DescriptorContent::matches(const QModelIndex& index) const
 const DescriptorTreeModel::Node* DescriptorContent::nodeOf(const QModelIndex& index) const
 {
 	// Only a shown row: an index of another model, or none, names nothing.
-	if (!index.isValid() || index.model() != &shown_)
-		return nullptr;
-	return tree_.nodeAt(shown_.mapToSource(index));
+	return tree_find::nodeOf(shown_, tree_, index);
 }
 
 QString DescriptorContent::pathOf(const QModelIndex& index) const
@@ -826,18 +731,9 @@ QString DescriptorContent::textOf(const QModelIndex& index, const QString& forma
 		return {};
 	schema_text::RowBudget budget{maxCopiedRows};
 	const Walk walk{shown_, schema_->schema, [this](const QModelIndex& shown) { return nodeOf(shown); }, budget};
-	if (format == QStringLiteral("json")) {
-		QJsonObject object{{at->name, walk.json(index)}};
-		if ((copyCut_ = budget.cut))
-			object.insert(QStringLiteral("…"), cutShort());
-		return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Indented));
-	}
-	// The note is added after the walk: the walk is what tells whether the bound was reached.
-	auto out = format == QStringLiteral("tsv") ? QStringLiteral("path\tkind\ttype\taccess\ttypeName\n") + walk.tsv(index, true)
-	                                           : walk.lines(index, 0, true);
-	if ((copyCut_ = budget.cut))
-		out += cutShort() + QLatin1Char('\n');
-	return out;
+	return tree_copy::text(
+	    format, budget, copyCut_, maxCopiedRows, [&](QJsonObject& object) { object.insert(at->name, walk.json(index)); },
+	    [&] { return tsvHeader() + walk.tsv(index, true); }, [&] { return walk.lines(index, 0, true); });
 }
 
 QString DescriptorContent::textOfAll(const QString& format) const
@@ -846,21 +742,15 @@ QString DescriptorContent::textOfAll(const QString& format) const
 		return {};
 	schema_text::RowBudget budget{maxCopiedRows};
 	const Walk walk{shown_, schema_->schema, [this](const QModelIndex& shown) { return nodeOf(shown); }, budget};
-	if (format == QStringLiteral("json")) {
-		QJsonObject object;
-		for (int row = 0; row < shown_.rowCount(); ++row) {
-			const auto child = shown_.index(row, 0);
-			object.insert(nodeOf(child)->name, walk.json(child));
-		}
-		if ((copyCut_ = budget.cut))
-			object.insert(QStringLiteral("…"), cutShort());
-		return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Indented));
-	}
-	auto out = format == QStringLiteral("tsv") ? QStringLiteral("path\tkind\ttype\taccess\ttypeName\n") + walk.tsv({}, false)
-	                                           : walk.lines({}, 0, false);
-	if ((copyCut_ = budget.cut))
-		out += cutShort() + QLatin1Char('\n');
-	return out;
+	return tree_copy::text(
+	    format, budget, copyCut_, maxCopiedRows,
+	    [&](QJsonObject& object) {
+		    for (int row = 0; row < shown_.rowCount(); ++row) {
+			    const auto child = shown_.index(row, 0);
+			    object.insert(nodeOf(child)->name, walk.json(child));
+		    }
+	    },
+	    [&] { return tsvHeader() + walk.tsv({}, false); }, [&] { return walk.lines({}, 0, false); });
 }
 
 QString DescriptorContent::findLimitText() const
@@ -872,12 +762,12 @@ QString DescriptorContent::findLimitText() const
 
 QString DescriptorContent::copyNote() const
 {
-	return copyCut_ ? tr("Copied the first %L1 rows; the rest was not copied.").arg(maxCopiedRows) : QString{};
+	return tree_copy::note(copyCut_, maxCopiedRows);
 }
 
-QString DescriptorContent::cutShort()
+QString DescriptorContent::tsvHeader()
 {
-	return tr("… copied the first %L1 rows; the rest was not copied").arg(maxCopiedRows);
+	return QStringLiteral("path\tkind\ttype\taccess\ttypeName\n");
 }
 
 QString DescriptorContent::summary() const

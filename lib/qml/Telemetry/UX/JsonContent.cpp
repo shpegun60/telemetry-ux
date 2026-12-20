@@ -19,94 +19,9 @@ using Node = JsonTreeModel::Node;
 
 // ---- The model ------------------------------------------------------------
 
-JsonTreeModel::JsonTreeModel(QObject* parent) : QAbstractItemModel(parent), root_(std::make_unique<Node>()) {}
-
-JsonTreeModel::~JsonTreeModel() = default;
-
-void JsonTreeModel::setRoot(std::unique_ptr<Node> root)
-{
-	beginResetModel();
-	root_ = std::move(root);
-	endResetModel();
-}
-
-Node* JsonTreeModel::node(const QModelIndex& index) const noexcept
-{
-	return index.isValid() ? static_cast<Node*>(index.internalPointer()) : root_.get();
-}
-
-const Node* JsonTreeModel::nodeAt(const QModelIndex& index) const noexcept
-{
-	return index.isValid() && index.model() == this ? node(index) : nullptr;
-}
-
-QModelIndex JsonTreeModel::indexOf(const Node& at) const
-{
-	return &at == root_.get() ? QModelIndex{} : createIndex(at.row, 0, const_cast<Node*>(&at));
-}
-
-void JsonTreeModel::append(Node& under, std::vector<std::unique_ptr<Node>> rows)
-{
-	if (rows.empty())
-		return;
-	const auto first = static_cast<int>(under.children.size());
-	beginInsertRows(indexOf(under), first, first + static_cast<int>(rows.size()) - 1);
-	for (auto& row : rows) {
-		row->parent = &under;
-		row->row = static_cast<int>(under.children.size());
-		under.children.push_back(std::move(row));
-	}
-	endInsertRows();
-}
-
-bool JsonTreeModel::hasChildren(const QModelIndex& parentIndex) const
-{
-	const auto* owner = node(parentIndex);
-	return owner && (!owner->children.empty() || owner->total > 0);
-}
-
-bool JsonTreeModel::canFetchMore(const QModelIndex& parentIndex) const
-{
-	const auto* owner = node(parentIndex);
-	return owner && owner->total > 0 && owner->children.empty();
-}
-
-void JsonTreeModel::fetchMore(const QModelIndex& parentIndex)
-{
-	if (auto* owner = node(parentIndex); owner && canFetchMore(parentIndex) && populate)
-		populate(*owner);
-}
-
-QModelIndex JsonTreeModel::index(int row, int column, const QModelIndex& parentIndex) const
-{
-	const auto* owner = node(parentIndex);
-	if (!owner || column != 0 || row < 0 || row >= static_cast<int>(owner->children.size()))
-		return {};
-	return createIndex(row, 0, owner->children[static_cast<std::size_t>(row)].get());
-}
-
-QModelIndex JsonTreeModel::parent(const QModelIndex& child) const
-{
-	const auto* at = child.isValid() ? node(child) : nullptr;
-	if (!at || !at->parent || at->parent == root_.get())
-		return {};
-	return createIndex(at->parent->row, 0, at->parent);
-}
-
-int JsonTreeModel::rowCount(const QModelIndex& parentIndex) const
-{
-	const auto* owner = node(parentIndex);
-	return owner ? static_cast<int>(owner->children.size()) : 0;
-}
-
-int JsonTreeModel::columnCount(const QModelIndex&) const
-{
-	return 1;
-}
-
 QVariant JsonTreeModel::data(const QModelIndex& index, int role) const
 {
-	const auto* at = index.isValid() ? node(index) : nullptr;
+	const auto* at = rowAt(index);
 	if (!at)
 		return {};
 	switch (role) {
@@ -137,14 +52,6 @@ QVariant JsonTreeModel::data(const QModelIndex& index, int role) const
 		default:
 			return {};
 	}
-}
-
-QHash<int, QByteArray> JsonTreeModel::roleNames() const
-{
-	return {{NameRole, "name"},   {KindRole, "kind"},         {TypeRole, "typeText"},
-	        {ValueRole, "value"}, {UnavailableRole, "unavailable"}, {ChangedRole, "changed"},
-	        {CountRole, "count"}, {PathRole, "path"},           {NumericRole, "numeric"},
-	        {ChangedFieldsRole, "changedFields"}};
 }
 
 // ---- Reading the text -----------------------------------------------------
@@ -478,15 +385,10 @@ void JsonContent::markBlocks(Node& container) const
 void JsonContent::makeMembers(Node& under, Node& container, std::uint32_t first, std::uint32_t count)
 {
 	const bool object = container.kind == QStringLiteral("object");
-	std::vector<std::unique_ptr<Node>> rows;
 	// More than one range's worth: ranges, as Eclipse shows a long array.
 	if (count > rangeSize) {
 		markBlocks(container);
-		std::uint64_t span = rangeSize;
-		while ((count + span - 1) / span > rangeSize)
-			span *= rangeSize;
-		for (std::uint64_t start = first; start < std::uint64_t{first} + count; start += span) {
-			const auto size = static_cast<std::uint32_t>(std::min<std::uint64_t>(span, std::uint64_t{first} + count - start));
+		tree_.append(under, tree_find::ranges<Node>(first, count, [&](std::uint32_t start, std::uint32_t size) {
 			auto range = std::make_unique<Node>();
 			// Indexes, written as the elements' own names are: no grouping.
 			range->name = tr("[%1 … %2]").arg(start).arg(start + size - 1);
@@ -494,7 +396,7 @@ void JsonContent::makeMembers(Node& under, Node& container, std::uint32_t first,
 			range->type = object ? (size == 1 ? tr("1 key") : tr("%L1 keys").arg(size))
 			                     : (size == 1 ? tr("1 item") : tr("%L1 items").arg(size));
 			range->path = container.path;
-			range->first = static_cast<std::uint32_t>(start);
+			range->first = start;
 			range->total = size;
 			// An object's range says which keys it holds.
 			const auto firstBlock = static_cast<qsizetype>(start / rangeSize);
@@ -502,12 +404,12 @@ void JsonContent::makeMembers(Node& under, Node& container, std::uint32_t first,
 			if (object && 2 * lastBlock + 1 < container.blockKeys.size())
 				range->value = container.blockKeys.at(2 * firstBlock) + QStringLiteral(" … ") +
 				               container.blockKeys.at(2 * lastBlock + 1);
-			rows.push_back(std::move(range));
-		}
-		tree_.append(under, std::move(rows));
+			return range;
+		}));
 		return;
 	}
 	// The members themselves, read from where their block begins.
+	std::vector<std::unique_ptr<Node>> rows;
 	if (first > 0)
 		markBlocks(container);
 	const auto block = static_cast<std::size_t>(first / rangeSize);
@@ -521,31 +423,6 @@ void JsonContent::makeMembers(Node& under, Node& container, std::uint32_t first,
 		rows.push_back(std::move(row));
 	}
 	tree_.append(under, std::move(rows));
-}
-
-Node* JsonContent::childAt(Node& parent, std::uint32_t slot, std::size_t& made)
-{
-	Node* at = &parent;
-	for (;;) {
-		const auto before = at->children.size();
-		populate(*at);
-		made += at->children.size() - before;
-		if (at->children.empty())
-			return nullptr;
-		const auto base = at->kind == QStringLiteral("range") ? at->first : 0u;
-		if (slot < base)
-			return nullptr;
-		const auto offset = slot - base;
-		// Ranges first: every one but the last holds the same number of members.
-		if (at->children.front()->kind == QStringLiteral("range")) {
-			const auto index = offset / at->children.front()->total;
-			if (index >= at->children.size())
-				return nullptr;
-			at = at->children[index].get();
-			continue;
-		}
-		return offset < at->children.size() ? at->children[offset].get() : nullptr;
-	}
 }
 
 void JsonContent::openMatches(const QString& filter)
@@ -593,27 +470,14 @@ void JsonContent::openMatches(const QString& filter)
 		}
 		Node* at = root;
 		for (const auto slot : route)
-			if (!(at = childAt(*at, slot, made)))
+			if (!(at = tree_find::childAt(*at, slot, made, [this](Node& row) { populate(row); })))
 				break;
 	}
 }
 
 int JsonContent::setFilter(const QString& text)
 {
-	if (!valid_)
-		return 0;
-	const auto trimmed = text.trimmed();
-	// The same find again (Enter after the typing paused): nothing to redo.
-	if (trimmed == shown_.text())
-		return shown_.setText(trimmed);
-	findLimited_ = false;
-	if (!trimmed.isEmpty()) {
-		// Rows are made with no find shown: a proxy that filters looks through
-		// every made row below a parent for each row added there.
-		shown_.setText({});
-		openMatches(trimmed);
-	}
-	return shown_.setText(trimmed);
+	return valid_ ? tree_find::setFilter(shown_, findLimited_, text, [this](const QString& filter) { openMatches(filter); }) : 0;
 }
 
 bool JsonContent::matches(const QModelIndex& index) const
@@ -623,18 +487,12 @@ bool JsonContent::matches(const QModelIndex& index) const
 
 QString JsonContent::findLimitText() const
 {
-	return tr("Find looks through %L1 values, opens %L2 matches and makes %L3 rows at most. Narrow the search to "
-	          "find the rest.")
-	    .arg(maxFindVisits)
-	    .arg(maxFindMatches)
-	    .arg(maxFindRows);
+	return tree_find::limitWords(maxFindVisits, maxFindMatches, maxFindRows);
 }
 
 const Node* JsonContent::nodeOf(const QModelIndex& index) const
 {
-	if (!index.isValid() || index.model() != &shown_)
-		return nullptr;
-	return tree_.nodeAt(shown_.mapToSource(index));
+	return tree_find::nodeOf(shown_, tree_, index);
 }
 
 QString JsonContent::pathOf(const QModelIndex& index) const

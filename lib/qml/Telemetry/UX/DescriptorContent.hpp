@@ -17,6 +17,7 @@
 #include <QtCore/QByteArray>
 #include <QtCore/QObject>
 #include <QtCore/QVariantList>
+#include "LazyTreeModel.hpp"
 #include "TreeFilter.hpp"
 #include <array>
 #include <cstddef>
@@ -27,11 +28,30 @@
 #include <vector>
 
 namespace telemetry::ux {
+// A row of the tree.
+struct DescriptorNode : TreeLinks<DescriptorNode> {
+	// path: groups and the endpoint joined by "/", members by "."
+	// ("demo/adc/Config.Gain"), as PathGrammar writes it. typeName: the named
+	// type the row shows ("adc::Config"), for copies and exports.
+	QString name, kind, type, access, path, mark, typeName, shownKind;
+	int count = 0;
+	// A group's endpoints at any depth below it, by family.
+	std::array<int, 3> counts{};
+	// The groups below it, at any depth, that hold something.
+	int groups = 0;
+	// 0 Fields, 1 Commands, 2 Services: the word a count is in.
+	int category = 0;
+	// The type whose members go below it, and whether they are still to be made.
+	std::uint32_t typeId = 0;
+	bool expandable = false;
+	bool pending() const noexcept { return expandable; }
+};
+
 // The descriptor's groups as one tree, as the Device tree draws them (DV-1):
 // subgroups first, then a group's Fields, Commands and Services, and the
 // members of a struct type below its endpoint. Members are made when their row is first
 // opened: a descriptor of any size opens at once.
-class DescriptorTreeModel final : public QAbstractItemModel {
+class DescriptorTreeModel final : public LazyTreeModel<DescriptorNode> {
 	Q_OBJECT
 public:
 	enum Role {
@@ -51,50 +71,10 @@ public:
 	};
 	Q_ENUM(Role)
 
-	struct Node {
-		// path: groups and the endpoint joined by "/", members by "."
-		// ("demo/adc/Config.Gain"), as PathGrammar writes it. typeName: the named
-		// type the row shows ("adc::Config"), for copies and exports.
-		QString name, kind, type, access, path, mark, typeName, shownKind;
-		int count = 0;
-		// A group's endpoints at any depth below it, by family.
-		std::array<int, 3> counts{};
-		// The groups below it, at any depth, that hold something.
-		int groups = 0;
-		// 0 Fields, 1 Commands, 2 Services: the word a count is in.
-		int category = 0;
-		// Its place among its parent's children.
-		int row = 0;
-		// The type whose members go below it, and whether they are still to be made.
-		std::uint32_t typeId = 0;
-		bool expandable = false;
-		Node* parent = nullptr;
-		std::vector<std::unique_ptr<Node>> children;
-	};
-
-	explicit DescriptorTreeModel(QObject* parent = nullptr);
-	~DescriptorTreeModel() override;
-	// Once: rows are only ever added after, so no index into it goes stale.
-	void setRoot(std::unique_ptr<Node> root);
-	const Node* nodeAt(const QModelIndex& index) const noexcept { return node(index); }
-	// Makes a row's members the first time it is opened.
-	std::function<void(Node&)> populate;
-	void append(Node& under, std::vector<std::unique_ptr<Node>> rows);
-
-	bool hasChildren(const QModelIndex& parent = {}) const override;
-	bool canFetchMore(const QModelIndex& parent) const override;
-	void fetchMore(const QModelIndex& parent) override;
-
-	QModelIndex index(int row, int column, const QModelIndex& parent = {}) const override;
-	QModelIndex parent(const QModelIndex& child) const override;
-	int rowCount(const QModelIndex& parent = {}) const override;
-	int columnCount(const QModelIndex& parent = {}) const override;
+	using Node = DescriptorNode;
+	explicit DescriptorTreeModel(QObject* parent = nullptr) : LazyTreeModel(parent) {}
 	QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
 	QHash<int, QByteArray> roleNames() const override;
-
-private:
-	Node* node(const QModelIndex& index) const noexcept;
-	std::unique_ptr<Node> root_;
 };
 
 class DescriptorContent final : public QObject {
@@ -202,8 +182,8 @@ private:
 	void populate(Node& node);
 	// Makes the rows Find matches, and the way to them.
 	void openMatches(const QString& text);
-	// The last line of a copy that reached maxCopiedRows.
-	static QString cutShort();
+	// The first line of a copy as TSV.
+	static QString tsvHeader();
 
 	bool valid_ = false, findLimited_ = false;
 	mutable bool copyCut_ = false;
