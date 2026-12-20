@@ -3849,3 +3849,57 @@ A device on the serial link whose files are listed but whose descriptor cannot b
 transport kept such a device open for its files. The Inspector shows telemetry only, so it now ends
 that connection on `filesOnlyReached()` and says why in the status, in the words the TCP side uses.
 A host that opens an SDK transport itself changes the same way as above.
+
+## The Device tree takes typed contracts, its model's contract written down (UX-4b, December 2026)
+
+The second of the typed panel contracts (the first, UX-4a, is above): the Device tree's source,
+its values, its drops and a value's declarations. Four `Telemetry.UX` types, not creatable from
+QML, installed as `<Telemetry/UX/DeviceTree.hpp>`, `TreePreviews.hpp`, `TreeDrops.hpp` and
+`ValueDeclarations.hpp`; `PanelProvider` gains `tree`, `drops` and `declarations`, and
+`DynamicConfiguratorProvider` provides all three (the previews as `tree.previews`).
+
+- **`DeviceTree`**: `endpoints` (a `QAbstractItemModel*`), `selectedEndpointIndex`, `previews`,
+  `selectEndpoint(index)`, `revealGroup(path)`, `revealGroupRequested(path)`, and what the tree
+  asks of the model beyond a plain `QAbstractItemModel`: `pathOf(index)`, `isGroup(index)`,
+  `indexOfPath(names)`, `indexOfGroupPath(path)`, `endpoint(index)`, `requestHex(index)`,
+  `widestFieldType`, `widestShortFieldType`, `fieldTotal`, `commandTotal`, `serviceTotal`,
+  `deepestGroup`, `fingerprint`. Only `endpoints` is pure virtual; every other member has a
+  default computed from the model's roles, so a plain model needs no subclass of its own.
+  **The model's contract is written down** in `DeviceTree.hpp` and the module README: required
+  roles `name`, `detail`, `isEndpoint`; every other role optional with a stated default.
+  *The choice made:* those members are on the facet and take an index, not on the model, so a
+  backend keeps a plain `QStandardItemModel`, a proxy or a `ListModel`.
+- **`TreePreviews`**: `supported`, `interval`, `readNow()`, `setDemand(view, indexes)`,
+  `clearDemand(view)`. **`TreeDrops`**: `plan(items, target)`, `drop(items, target)`.
+  **`ValueDeclarations`**: `properties(path)`.
+- **`EndpointTreePanel`** has typed properties `tree`, `drops`, `declarations` and `modbusMap`,
+  each defaulting from `provider`; `provider` is now optional (it was `required`). Without a
+  `tree` the panel shows the empty tree. Its `typeof` probes for these members are gone: a
+  facet that is not offered is null. Every `objectName` and behaviour stays. The panel's
+  `pathOf(index)` helper is now `rowPath(index)`, which asks `tree.pathOf`.
+- Delegate roles stay optional (the `typeof model.X` reads stay): the contract says each role is
+  optional, and a `required property` would fail a model that has no such role.
+- **The provider's QML members that the facets carry are gone**; their C++ methods stay.
+
+| Was (QML) | Now |
+| --- | --- |
+| `provider.endpoints` | `provider.tree.endpoints` |
+| `provider.selectedEndpointIndex` | `provider.tree.selectedEndpointIndex` |
+| `provider.selectEndpoint(index)` | `provider.tree.selectEndpoint(index)` |
+| `provider.revealGroup(path)`, signal `revealGroupRequested` | `provider.tree.revealGroup(path)`, `provider.tree.revealGroupRequested` |
+| `provider.previewsSupported` | `provider.tree.previews.supported` (`tree.previews` null: none) |
+| `provider.previewIntervalMs` | `provider.tree.previews.interval` |
+| `provider.readPreviewsNow()` | `provider.tree.previews.readNow()` |
+| `provider.setPreviewDemand(view, indexes)`, `clearPreviewDemand(view)` | `provider.tree.previews.setDemand(...)`, `.clearDemand(view)` |
+| `provider.valueProperties(path)` | `provider.declarations.properties(path)` |
+| model's `widestFieldType`, `deepestGroup`, `fieldTotal`, ..., `pathOf`, `isGroup`, `indexOfPath`, `endpoint`, `requestHex`, `fingerprint` as read by the panel | the same names on `tree` |
+
+- Kept for now: `provider.dropPlan` and `provider.dropOn` stay QML members beside the `drops`
+  facet - the Watchlist, the Batch and the Plot panels call them until they take the facet
+  (UX-4d, 4e). `EndpointTreePanel` and `EndpointPanel` use `drops`/`tree`.
+- `EndpointPanel` reveals a breadcrumb's group through `provider.tree` and reads a value's
+  properties from `provider.declarations`; the Watchlist reads them from
+  `provider.declarations` too. A provider (a fake) without these shows no reveal and no
+  Properties.
+- A host with its own provider that is no `PanelProvider` (a `QtObject`) hands the panel
+  `tree: ...` and keeps `provider: ...` for the Watchlist and Batch members.

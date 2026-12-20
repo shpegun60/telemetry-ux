@@ -1,31 +1,31 @@
 import QtQuick
 import QtQuick.Window
 import Telemetry.UX
+import Telemetry.Fakes
 
 Window {
     width: 600
     height: 700
     visible: true
     property var legacyProvider: legacy
+    // A provider that is only a tree: no watch members at all.
+    FakeDeviceTree { id: legacyTree; model: bulkFixtureModel }
     QtObject {
         id: legacy
-        property var endpoints: bulkFixtureModel
-        property var selectedEndpointIndex
-        function selectEndpoint(index) { selectedEndpointIndex = index; return true }
+        property var tree: legacyTree
     }
+    FakeDeviceTree { id: fakeTree; model: bulkFixtureModel }
+    FakeDeviceTree { id: boxesTree; model: bulkFixtureModel }
     QtObject {
         id: fake
         objectName: "bulkProvider"
-        property var endpoints: bulkFixtureModel
-        property var selectedEndpointIndex
+        property var tree: fakeTree
         property bool watchActive: false
         property bool refuse: false
         property bool reportUnsupported: false
-        property int selections: 0
         property int submissions: 0
         property string draft: "untouched"
         property var submitted: []
-        function selectEndpoint(index) { selectedEndpointIndex = index; ++selections; return true }
         function watchCandidate(index) { return bulkFixtureModel.candidate(index) }
         function addWatchMany(indexes) {
             ++submissions
@@ -45,8 +45,7 @@ Window {
     QtObject {
         id: boxes
         objectName: "boxesProvider"
-        property var endpoints: bulkFixtureModel
-        property var selectedEndpointIndex
+        property var tree: boxesTree
         property bool watchActive: false
         // The Dynamic provider's promise: changes are taken while polling.
         property bool watchChangesWhilePolling: false
@@ -56,7 +55,6 @@ Window {
         property bool full: false
         property int calls: 0
         property var watched: ({})
-        function selectEndpoint(index) { selectedEndpointIndex = index; return true }
         function watchCandidate(index) { return bulkFixtureModel.candidate(index) }
         function addWatchMany(indexes) { return {status: "refused", added: 0, duplicate: 0, unsupported: 0, capacity: 0} }
         function watchState(index) {

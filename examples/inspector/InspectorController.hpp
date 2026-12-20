@@ -28,10 +28,46 @@ class ConnectionSession;
 
 namespace inspector_qml {
 
+class InspectorController;
+
+// The controller's Device tree as the panel reads it (UX-4b): the endpoints
+// model, the connection state and the selection request, each forwarded to the
+// controller, and the model's descriptions (widest type, totals, paths, IDs)
+// from its EndpointModel. No previews, drops or declarations are offered, so
+// the controller hands the panel none of those facets.
+class InspectorTree final : public telemetry::ux::DeviceTree {
+	Q_OBJECT
+public:
+	explicit InspectorTree(InspectorController* controller);
+	QAbstractItemModel* endpoints() const override;
+	bool connected() const override;
+	bool busy() const override;
+	bool selectEndpoint(const QModelIndex& index) override;
+	QString widestFieldType() const override;
+	QString widestShortFieldType() const override;
+	int fieldTotal() const override;
+	int commandTotal() const override;
+	int serviceTotal() const override;
+	int deepestGroup() const override;
+	QString fingerprint() const override;
+	QString pathOf(const QModelIndex& index) const override;
+	bool isGroup(const QModelIndex& index) const override;
+	QModelIndex indexOfPath(const QString& names) override;
+	QModelIndex indexOfGroupPath(const QString& path) override;
+	QVariantMap endpoint(const QModelIndex& index) const override;
+	QString requestHex(const QModelIndex& index) const override;
+
+private:
+	InspectorController* controller_;
+	EndpointModel* model_;
+};
+
 class InspectorController final : public QObject {
 
 	Q_OBJECT
 	Q_PROPERTY(QAbstractItemModel* endpoints READ endpoints CONSTANT)
+	// The Device tree facet the panels read (endpoints, selection, descriptions).
+	Q_PROPERTY(telemetry::ux::DeviceTree* tree READ tree CONSTANT)
 	Q_PROPERTY(QAbstractItemModel* values READ values CONSTANT)
 	Q_PROPERTY(QAbstractItemModel* responses READ responses CONSTANT)
 	Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
@@ -78,6 +114,10 @@ public:
 	QAbstractItemModel* endpoints() noexcept
 	{
 		return &endpoints_;
+	}
+	telemetry::ux::DeviceTree* tree() noexcept
+	{
+		return tree_;
 	}
 
 	QAbstractItemModel* values() noexcept
@@ -296,6 +336,7 @@ private:
 	std::unique_ptr<telemetry::integration::qt::DeviceTransport> transport_;
 	std::unique_ptr<telemetry::integration::qt::ConnectionSession> tcpSession_;
 	EndpointModel endpoints_;
+	InspectorTree* tree_ = nullptr;
 	ValueModel values_;
 	ValueModel responses_;
 	WatchlistModel watchlist_;

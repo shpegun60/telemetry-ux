@@ -140,11 +140,11 @@ class DynamicConfiguratorProvider final : public PanelProvider, public PathCompl
 	// What the Batch holds by kind, for the guard before Execute (DD-2):
 	// {items, reads, writes, commands, services}.
 	Q_PROPERTY(QVariantMap batchKinds READ batchKinds NOTIFY stateChanged)
-	Q_PROPERTY(QAbstractItemModel* endpoints READ endpoints CONSTANT)
-	Q_PROPERTY(bool previewsSupported READ previewsSupported NOTIFY stateChanged)
-	// The Device tree's previews (PV-2): how often a cycle reads the Fields in
-	// view, 1000 to 10000 ms. One value for every tree on this connection.
-	Q_PROPERTY(int previewIntervalMs READ previewIntervalMs WRITE setPreviewIntervalMs NOTIFY stateChanged)
+	// The Device tree - endpoints, selection, reveal - is the `tree` facet (a
+	// DeviceTree) and its previews `tree.previews` (PV-2: how often a cycle
+	// reads the Fields in view, 1000 to 10000 ms, one value for every tree on
+	// this connection); a value's declarations are `declarations` and a
+	// drop's plan and effect `drops`. The members below stay for C++.
 	Q_PROPERTY(QVariantMap selectionInfo READ selectionInfo NOTIFY stateChanged)
 	Q_PROPERTY(QAbstractItemModel* definitions READ definitions CONSTANT)
 	Q_PROPERTY(QModelIndex definitionRootIndex READ definitionRootIndex NOTIFY stateChanged)
@@ -253,7 +253,6 @@ class DynamicConfiguratorProvider final : public PanelProvider, public PathCompl
 	// while polling.
 	Q_PROPERTY(bool watchChangesWhilePolling READ watchChangesWhilePolling CONSTANT)
 	Q_PROPERTY(QString selection READ selection NOTIFY stateChanged)
-	Q_PROPERTY(QModelIndex selectedEndpointIndex READ selectedEndpointIndex NOTIFY stateChanged)
 	Q_PROPERTY(QString serviceResponseEndpoint READ serviceResponseEndpoint NOTIFY stateChanged)
 	Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
 	Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
@@ -295,9 +294,9 @@ public:
 	int previewIntervalMs() const;
 	void setPreviewIntervalMs(int ms);
 	// Read the Fields in view now, without waiting for the interval.
-	Q_INVOKABLE void readPreviewsNow();
-	Q_INVOKABLE bool setPreviewDemand(QObject* view, const QVariantList& indexes);
-	Q_INVOKABLE void clearPreviewDemand(QObject* view);
+	void readPreviewsNow();
+	bool setPreviewDemand(QObject* view, const QVariantList& indexes);
+	void clearPreviewDemand(QObject* view);
 	QAbstractItemModel* values() const;
 	QAbstractItemModel* responses() const;
 	QAbstractItemModel* batchItems() const;
@@ -498,6 +497,8 @@ public:
 	// to the Watchlist, for the Plot); words ("Drop to add 312 values from
 	// power · 6 already watched"); refusal (why not, in words); leftOut
 	// ("3 Commands and 1 Service"); from; lines; values (the Plot's)}.
+	// Still QML members besides the `drops` facet's plan() and drop(): the
+	// Plot's panel calls them until it takes the facet (UX-4e).
 	Q_INVOKABLE QVariantMap dropPlan(const QVariantList& items, const QString& target) const;
 	// Does it as one step - a drop on the Plot adds its values to the
 	// Watchlist and plots them in one Undo: the plan with {added, serial,
@@ -533,7 +534,7 @@ public:
 	// {path, unit, range, step, defaultWords, declared} for its properties
 	// (VL-3g); a value that declares nothing gives declared false. With a
 	// Modbus map that serves it, modbus is its line (modbusLine()).
-	Q_INVOKABLE QVariantMap valueProperties(const QString& path) const;
+	QVariantMap valueProperties(const QString& path) const;
 	// The same for a value of the selected Service's reply, by its row
 	// ("voltage", "phase[1].rms"): no path names it, so it has none here.
 	Q_INVOKABLE QVariantMap replyProperties(const QString& row) const;
@@ -559,6 +560,10 @@ public:
 	QString modbusMapSummary() const;
 	// The `modbusMap` facet over the members above; made with the provider.
 	ModbusMap* modbusMap() const override;
+	// The Device tree, the drops and the declarations the same way (UX-4b).
+	DeviceTree* tree() const override;
+	TreeDrops* drops() const override;
+	ValueDeclarations* declarations() const override;
 	// "path = default" for each of the rows whose value has a default the
 	// device declares (VL-1), in their order: a Batch step that writes them.
 	Q_INVOKABLE QStringList watchDefaultLines(const QVariantList& rows) const;
@@ -654,7 +659,7 @@ public:
 	QVariantMap detailsStatus() const;
 	Q_INVOKABLE bool setPresentation(const QByteArray& json);
 	QString presentationProblem() const;
-	Q_INVOKABLE bool selectEndpoint(const QModelIndex& index);
+	bool selectEndpoint(const QModelIndex& index);
 	Q_INVOKABLE bool refresh();
 	Q_INVOKABLE bool beginEdit();
 	Q_INVOKABLE void cancelEdit();
@@ -665,7 +670,7 @@ public:
 	// Asks every Device tree on this provider to show a group and make it
 	// its current row (Details' breadcrumb): its path in the one grammar,
 	// "metrology/harmonics". No I/O.
-	Q_INVOKABLE void revealGroup(const QString& path);
+	void revealGroup(const QString& path);
 
 Q_SIGNALS:
 	void stateChanged();

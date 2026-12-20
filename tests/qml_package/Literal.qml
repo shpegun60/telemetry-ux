@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
 import Telemetry.UX
+import Telemetry.Fakes
 
 Window {
     id: host
@@ -16,10 +17,13 @@ Window {
         return "<b>marker-" + tag + "</b><img src=\"" + imageBase + "/" + tag + ".png\">"
     }
 
+    // The Device tree the host's rows come through: a facet over its own list.
+    FakeDeviceTree { id: ownerTree; model: owner.endpoints }
     QtObject {
         id: owner
         objectName: "literalOwner"
         property ListModel endpoints: ListModel {}
+        property var tree: ownerTree
         property ListModel values: ListModel {}
         property ListModel responses: ListModel {}
         property ListModel watchlist: ListModel {}
@@ -48,7 +52,6 @@ Window {
         property int watchIntervalMs: 1000
         signal readFinished(bool published)
 
-        function selectEndpoint(index) { return false }
         function refresh() { return false }
         function beginEdit() { return false }
         function cancelEdit() {}

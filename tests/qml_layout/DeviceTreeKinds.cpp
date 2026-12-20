@@ -4,6 +4,8 @@
 // struct and enum Fields, a struct's members, Commands and a Service - and a
 // group of 65 Fields. Check 15 (contrast) is tests/theme_contrast's. No
 // network or device I/O. MIT.
+#include "../support/EndpointModelTree.hpp"
+#include "../support/PanelFakes.hpp"
 #include <Telemetry/UX/DynamicModels.hpp>
 #include <Telemetry/UX/PresentationOverlay.hpp>
 #include <integration/encoded/Backend.hpp>
@@ -164,45 +166,22 @@ struct Backing {
 	}
 };
 
-// The Device tree's provider as the panel reads it: selection by index,
-// boxes on every row of the Fields, previews offered.
+// The Device tree's provider as the panel reads it: the tree facet (selection
+// by index, previews offered) over the model, and the boxes on every row of
+// the Fields.
 class Provider final : public QObject {
 	Q_OBJECT
-	Q_PROPERTY(QAbstractItemModel* endpoints READ endpoints CONSTANT)
-	Q_PROPERTY(QModelIndex selectedEndpointIndex READ selected NOTIFY selectionChanged)
-	Q_PROPERTY(bool connected READ connected CONSTANT)
-	Q_PROPERTY(bool previewsSupported READ previewsSupported CONSTANT)
-	Q_PROPERTY(int previewIntervalMs MEMBER interval NOTIFY intervalChanged)
+	Q_PROPERTY(telemetry::ux::DeviceTree* tree READ tree CONSTANT)
 	Q_PROPERTY(int watchRevision READ watchRevision CONSTANT)
 public:
-	explicit Provider(ux::EndpointModel* shown) : model(shown)
+	explicit Provider(ux::EndpointModel* shown) : model(shown), facet(shown)
 	{
-		// A reconnect: the provider finds its selection again by its
-		// endpoint, once the model has finished changing.
-		connect(model, &QAbstractItemModel::modelReset, this, [this] {
-			QTimer::singleShot(0, this, [this] {
-				selection = model->endpointIndex(category, id);
-				Q_EMIT selectionChanged();
-			});
-		});
+		facet.setPreviews(&previewing);
 	}
-	QAbstractItemModel* endpoints() const { return model; }
-	QModelIndex selected() const { return selection; }
-	bool connected() const { return true; }
-	bool previewsSupported() const { return true; }
+	ux::DeviceTree* tree() { return &facet; }
+	QModelIndex selected() const { return facet.selectedEndpointIndex(); }
 	int watchRevision() const { return 0; }
-	Q_INVOKABLE bool selectEndpoint(const QModelIndex& index)
-	{
-		const auto endpoint = model->endpoint(index);
-		if (endpoint.isEmpty())
-			return false;
-		category = endpoint.value(QStringLiteral("category")).toInt();
-		id = endpoint.value(QStringLiteral("id")).toUInt();
-		selection = index;
-		++selections;
-		Q_EMIT selectionChanged();
-		return true;
-	}
+	bool selectEndpoint(const QModelIndex& index) { return facet.selectEndpoint(index); }
 	Q_INVOKABLE int watchState(const QModelIndex& index) const
 	{
 		return index.data(ux::EndpointModel::CategoryRole).toInt() == 1 ? int(Qt::Unchecked) : -1;
@@ -211,15 +190,9 @@ public:
 	{
 		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("changed"), 0}};
 	}
-	Q_INVOKABLE void setPreviewDemand(QObject*, const QVariantList&) {}
-	Q_INVOKABLE void clearPreviewDemand(QObject*) {}
 	ux::EndpointModel* model;
-	QPersistentModelIndex selection;
-	int category = 0, selections = 0, interval = 2000;
-	quint32 id = 0;
-Q_SIGNALS:
-	void selectionChanged();
-	void intervalChanged();
+	ux::fakes::FakeTreePreviews previewing;
+	ux::fakes::EndpointModelTree facet;
 };
 
 void settle(int ms = 60)
