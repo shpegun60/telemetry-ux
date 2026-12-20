@@ -30,8 +30,8 @@ Rectangle {
 
     // The grab written to one of a few rotating temp files (a name is never
     // reused while the last drag may still hold it); "" when it cannot be.
-    // The rotation is the process's, shared by every badge, and the names are
-    // fixed: a few files reused by every run, never new ones for each.
+    // The rotation is the process's, shared by every badge, and the names carry a token
+    // per process: at most eight files a run leave in the temp folder.
     function saved(result) {
         const dir = StandardPaths.writableLocation(StandardPaths.TempLocation).toString()
         const name = dir + "/telemetry-ux-drag-" + DragSlots.next() + ".png"
