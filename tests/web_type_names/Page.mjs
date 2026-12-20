@@ -23,7 +23,7 @@ function standIn(model)
 		session : 7,
 		schema : model,
 		bind : (method, id) => ({status : 0, endpoint : {method, id}}),
-		readField(endpoint) {
+		read(endpoint) {
 			const field = fields.get(endpoint.id);
 			const bytes = new Uint8Array(model.types[field.typeId].wireBytes);
 			const reply = {
