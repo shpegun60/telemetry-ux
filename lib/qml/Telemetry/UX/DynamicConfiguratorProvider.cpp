@@ -1341,6 +1341,7 @@ struct DynamicConfiguratorProvider::Impl {
 	// schema they were read with (rebuilt when either changes).
 	QString modbusState = QStringLiteral("absent"), modbusProblem;
 	QByteArray modbusBytes;
+	ProviderModbusMap* modbusFacet = nullptr;
 	mutable modbus_rows::Map modbusMap;
 	mutable quint64 modbusBuiltFor = 0;
 	mutable bool modbusBuilt = false;
@@ -2225,9 +2226,11 @@ struct DynamicConfiguratorProvider::Impl {
 
 DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBinding* binding,
                                                          QObject* parent)
-    : QObject(parent), d(std::make_shared<Impl>(this))
+    : PanelProvider(parent), d(std::make_shared<Impl>(this))
 {
 	d->item = new BatchItemDetails(this);
+	d->modbusFacet = new ProviderModbusMap(this);
+	connect(this, &DynamicConfiguratorProvider::stateChanged, this, &PanelProvider::changed);
 	d->definitions.setSourceModel(&d->endpoints);
 	d->itemDefinitions.setSourceModel(&d->endpoints);
 	// A Field's members for its definition where no previews are set: the
@@ -4596,6 +4599,45 @@ void DynamicConfiguratorProvider::setModbusMap(const QString& state, const QByte
 	p.modbusProblem = problem;
 	p.modbusBuilt = false;
 	Q_EMIT modbusMapChanged();
+}
+
+ModbusMap* DynamicConfiguratorProvider::modbusMap() const
+{
+	return d->modbusFacet;
+}
+
+ProviderModbusMap::ProviderModbusMap(DynamicConfiguratorProvider* provider)
+    : ModbusMap(provider), provider_(provider), connected_(provider->connected()), busy_(provider->busy()),
+      allowMutations_(provider->allowMutations())
+{
+	connect(provider, &DynamicConfiguratorProvider::modbusMapChanged, this, &ProviderModbusMap::changed);
+	connect(provider, &DynamicConfiguratorProvider::historyChanged, this, &ProviderModbusMap::changed);
+	connect(provider, &DynamicConfiguratorProvider::stateChanged, this, [this] {
+		const bool connected = provider_->connected(), busy = provider_->busy(),
+		           allowMutations = provider_->allowMutations();
+		if (connected == connected_ && busy == busy_ && allowMutations == allowMutations_)
+			return;
+		connected_ = connected;
+		busy_ = busy;
+		allowMutations_ = allowMutations;
+		Q_EMIT changed();
+	});
+}
+
+bool ProviderModbusMap::connected() const { return provider_->connected(); }
+bool ProviderModbusMap::busy() const { return provider_->busy(); }
+bool ProviderModbusMap::allowMutations() const { return provider_->allowMutations(); }
+void ProviderModbusMap::setAllowMutations(bool allowed) { provider_->setAllowMutations(allowed); }
+UndoHistory* ProviderModbusMap::history() const { return provider_->history(); }
+QString ProviderModbusMap::state() const { return provider_->modbusMapState(); }
+QString ProviderModbusMap::problem() const { return provider_->modbusMapProblem(); }
+QString ProviderModbusMap::summary() const { return provider_->modbusMapSummary(); }
+QString ProviderModbusMap::line(const QString& path) const { return provider_->modbusLine(path); }
+int ProviderModbusMap::values(const QString& scope) const { return provider_->modbusValues(scope); }
+QString ProviderModbusMap::exportName(const QString& format) const { return provider_->modbusExportName(format); }
+QVariantMap ProviderModbusMap::exportTo(const QString& scope, const QUrl& file, const QString& format) const
+{
+	return provider_->exportModbusMap(scope, file, format);
 }
 
 QString DynamicConfiguratorProvider::modbusMapState() const

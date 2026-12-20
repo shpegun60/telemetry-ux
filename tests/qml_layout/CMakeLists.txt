@@ -47,6 +47,13 @@ set_target_properties(telemetry_qml_batch_add PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_batch_add "batch-add-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES BatchAdd.qml)
 target_compile_features(telemetry_qml_batch_add PRIVATE cxx_std_20)
 target_link_libraries(telemetry_qml_batch_add PRIVATE TelemetryUX::qt_connection Qt6::Test)
+# UX-4a: ModbusExportDialog over a Modbus map that is no provider's - a test
+# backend deriving from the ModbusMap facet alone.
+qt_add_executable(telemetry_qml_modbus_export ModbusExport.cpp ../support/PanelFakes.hpp)
+set_target_properties(telemetry_qml_modbus_export PROPERTIES AUTOMOC ON)
+qt_add_resources(telemetry_qml_modbus_export "modbus-export-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ModbusExport.qml)
+target_compile_features(telemetry_qml_modbus_export PRIVATE cxx_std_20)
+target_link_libraries(telemetry_qml_modbus_export PRIVATE TelemetryUX::configurator Qt6::Test)
 qt_add_executable(telemetry_qml_trace_plot TracePlot.cpp)
 set_target_properties(telemetry_qml_trace_plot PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_trace_plot "trace-plot-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES TracePlot.qml)

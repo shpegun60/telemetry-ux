@@ -180,3 +180,11 @@ accessible name keeps it), the leaf stays whole while the words elide, and
 the current row's long words go under the path, whole. A line changed in
 place (a pending become its outcome) shows the new words in the same row
 (`log-lines-900.png`, `log-lines-320.png`, `log-lines-320-current.png`).
+
+UX-4a: `telemetry_qml_modbus_export` (`ModbusExport.cpp`) drives `ModbusExportDialog`
+through its typed `modbusMap` property with `FakeModbusMap` of `tests/support/PanelFakes.hpp`,
+a backend that derives from the `ModbusMap` facet alone (no provider, session or protocol):
+the count, summary, file name, the export's scope, file and format, a map changing under the
+open dialog, and the property refusing an object that is no facet. `PathCompletion.cpp`
+checks the provider's `modbusMap` facet against its own methods and exports through the
+dialog from the real `ModbusMapFile`.

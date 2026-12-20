@@ -1041,6 +1041,29 @@ ApplicationWindow {
 			CHECK(calledByPart);
 			ux::ModbusMapContent broken(modbusBytes.left(40), descriptorBytes, false, 0);
 			CHECK(!broken.valid() && broken.error() == QStringLiteral("modbus.bin has a size no map has"));
+			// UX-4a: the provider's `modbusMap` facet answers as the members it
+			// forwards to; the project's kept copy (ModbusMapFile) below is the same
+			// facet, and one ModbusExportDialog exports from either through its
+			// typed `modbusMap` property.
+			{
+				ux::ModbusMap* facet = provider->modbusMap();
+				CHECK(facet != nullptr && provider->property("modbusMap").value<QObject*>() == facet);
+				SAME(facet->state(), provider->modbusMapState());
+				SAME(facet->summary(), provider->modbusMapSummary());
+				SAME(facet->problem(), provider->modbusMapProblem());
+				SAME(facet->line(QStringLiteral("device/Config.Gain")), provider->modbusLine(QStringLiteral("device/Config.Gain")));
+				CHECK(facet->values(QStringLiteral("control")) == 12 && facet->values(QString()) == provider->modbusValues(QString()));
+				SAME(facet->exportName(QStringLiteral("csv")), provider->modbusExportName(QStringLiteral("csv")));
+				CHECK(facet->connected() == provider->connected() && facet->busy() == provider->busy() &&
+				      facet->history() == provider->history());
+				// The facet is a facet of the provider, never QML-creatable.
+				CHECK(!facet->property("exportModbusMap").isValid() && !provider->property("modbusMapState").isValid() &&
+				      !provider->property("modbusMapSummary").isValid());
+				int facetChanges = 0;
+				QObject::connect(facet, &ux::PanelFacet::changed, [&] { ++facetChanges; });
+				Q_EMIT provider->modbusMapChanged();
+				CHECK(facetChanges == 1);
+			}
 			engine.rootContext()->setContextProperty(QStringLiteral("modbusContent"), &joined);
 			QQmlComponent mapView(&engine);
 			mapView.setData("import QtQuick\nimport Telemetry.UX\nModbusMapView { width: 900; height: 400; decoded: modbusContent }",
@@ -1110,13 +1133,15 @@ ApplicationWindow {
 			CHECK(QFileInfo::exists(QDir(kept).filePath(QStringLiteral("telemetry/descriptor.bin"))) &&
 			      QFileInfo::exists(QDir(kept).filePath(QStringLiteral("telemetry/modbus.bin"))));
 			ux::ModbusMapFile offline;
-			QSignalSpy offlineChanged(&offline, &ux::ModbusMapFile::modbusMapChanged);
+			QSignalSpy offlineChanged(&offline, &ux::ModbusMapFile::changed);
 			offline.setDeviceName(QStringLiteral("Bench A"));
 			offline.setFolder(kept);
-			CHECK(offline.modbusMapState() == QStringLiteral("known") && offlineChanged.count() == 2 &&
-			      offline.modbusValues(QString()) == provider->modbusValues(QString()) &&
-			      offline.modbusValues(QStringLiteral("device/Config")) == 6);
-			SAME(offline.modbusMapSummary(), provider->modbusMapSummary());
+			CHECK(offline.state() == QStringLiteral("known") && offlineChanged.count() == 2 &&
+			      offline.values(QString()) == provider->modbusValues(QString()) &&
+			      offline.values(QStringLiteral("device/Config")) == 6);
+			SAME(offline.summary(), provider->modbusMapSummary());
+			SAME(offline.line(QStringLiteral("device/Config.Gain")), provider->modbusLine(QStringLiteral("device/Config.Gain")));
+			CHECK(offline.line(QString()).isEmpty() && offline.line(QStringLiteral("device/Nothing")).isEmpty());
 			// A map of one value reads "1 value" from a connected device and from a
 			// project's copy alike: the provider said "1 values".
 			{
@@ -1151,12 +1176,12 @@ ApplicationWindow {
 				CHECK(ux::ModbusMapFile::keep(oneKept, oneDescriptor, oneBytes, oneError));
 				ux::ModbusMapFile oneOffline;
 				oneOffline.setFolder(oneKept);
-				SAME(oneOffline.modbusMapSummary(), oneWords);
+				SAME(oneOffline.summary(), oneWords);
 				oneConnection.disconnect();
 			}
-			SAME(offline.modbusExportName(QStringLiteral("xlsx")),
+			SAME(offline.exportName(QStringLiteral("xlsx")),
 			     QStringLiteral("bench-a-modbus-%1.xlsx").arg(QDate::currentDate().toString(Qt::ISODate)));
-			dialog->setProperty("provider", QVariant::fromValue<QObject*>(&offline));
+			dialog->setProperty("modbusMap", QVariant::fromValue<QObject*>(&offline));
 			QMetaObject::invokeMethod(dialog, "exportTo", Q_ARG(QVariant, QString()));
 			settle();
 			CHECK(dialog->property("values").toInt() == provider->modbusValues(QString()));
@@ -1169,21 +1194,21 @@ ApplicationWindow {
 			QFile offlineFile(offlinePath);
 			CHECK(offlineFile.open(QIODevice::ReadOnly) && ux::modbus_export::unzip(offlineFile.readAll()).size() == 8);
 			QMetaObject::invokeMethod(dialog, "close");
-			dialog->setProperty("provider", QVariant::fromValue<QObject*>(provider));
+			dialog->setProperty("modbusMap", QVariant::fromValue<QObject*>(provider->modbusMap()));
 			settle();
 			// A device that publishes no map keeps none; a copy whose
 			// descriptor went missing is unreadable, and says so.
 			CHECK(ux::ModbusMapFile::keep(kept, descriptorBytes, QByteArray(), keepError) &&
 			      !QFileInfo::exists(QDir(kept).filePath(QStringLiteral("telemetry/modbus.bin"))));
 			offline.reload();
-			CHECK(offline.modbusMapState() == QStringLiteral("absent") && offline.modbusValues(QString()) == 0 &&
-			      !offline.exportModbusMap(QString(), QUrl::fromLocalFile(offlinePath), QStringLiteral("csv"))
+			CHECK(offline.state() == QStringLiteral("absent") && offline.values(QString()) == 0 &&
+			      !offline.exportTo(QString(), QUrl::fromLocalFile(offlinePath), QStringLiteral("csv"))
 			           .value(QStringLiteral("saved")).toBool());
 			CHECK(ux::ModbusMapFile::keep(kept, descriptorBytes, modbusBytes, keepError) &&
 			      QFile::remove(QDir(kept).filePath(QStringLiteral("telemetry/descriptor.bin"))));
 			offline.reload();
-			SAME(offline.modbusMapProblem(), QStringLiteral("no descriptor is kept beside its modbus.bin"));
-			CHECK(offline.modbusMapState() == QStringLiteral("unreadable"));
+			SAME(offline.problem(), QStringLiteral("no descriptor is kept beside its modbus.bin"));
+			CHECK(offline.state() == QStringLiteral("unreadable"));
 			batch.begin();
 		}
 		// path = value: a write of the Field with that value set.
