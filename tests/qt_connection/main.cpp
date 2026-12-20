@@ -1852,10 +1852,12 @@ void watchRowWriteUnknown()
 	CHECK(!provider->watchWriteOutcome().contains(QStringLiteral("not written")) &&
 	      provider->watchWriteKind() == QStringLiteral("unconfirmed"));
 	CHECK(!provider->watchWriting() && connection.recoveryRequired());
-	// Sent, then lost: the Log's line says Unknown, never Refused. (The row's own roles are not
-	// checked here: in this scenario the provider no longer finds the write's row, so it never
-	// sets them - the same code path as before the rename, and why is not established. The
-	// Field element's Unknown for a lost write is held in tests/qml_session.)
+	// Sent, then lost: the Log's line and the row both say Unknown, never Refused and never
+	// stuck on writing.
+	auto* rows = provider->watchlist();
+	CHECK(rows->rowCount() == 1);
+	CHECK(rows->data(rows->index(0, 0), ux::WatchlistModel::WriteOutcomeRole).toInt() == int(ux::Outcome::Unknown));
+	CHECK(!rows->data(rows->index(0, 0), ux::WatchlistModel::WritingRole).toBool());
 	CHECK(toldOutcome() == int(ux::Outcome::Unknown));
 	const auto writes = peer.nativeWrites();
 	connect(connection, peer);

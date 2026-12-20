@@ -790,7 +790,9 @@ quint64 WatchlistModel::unbindAll(quint64 next)
 			if (!shown.isEmpty())
 				r.text = shown;
 		}
+		const auto was = r.key;
 		r.key = watch_key::unresolved(next + static_cast<quint64>(at));
+		Q_EMIT rowKeyChanged(was, r.key);
 		r.status = r.text.isEmpty() ? QString{} : QStringLiteral("Stale");
 		r.writable = false;
 		r.refusal.clear();

@@ -2270,6 +2270,12 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
 		    // read never touches it.
 		    return !p || p->busy() || p->updating;
 	    });
+	// The device going unbinds the rows under new keys (WL-4c); the row a write is in flight for
+	// must still be found when its outcome arrives, or it stays writing for ever.
+	d->watch.setRowKeyObserver([weak](WatchKey from, WatchKey to) {
+		if (const auto p = weak.lock(); p && p->writeKey == from)
+			p->writeKey = to;
+	});
 	d->watch.setCompletionObserver([weak](const WatchFrame& frame) {
 		if (const auto p = weak.lock(); p && p->q) {
 			p->feedTraces(frame);
