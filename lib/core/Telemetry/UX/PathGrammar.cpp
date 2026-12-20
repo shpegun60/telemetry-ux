@@ -125,22 +125,62 @@ std::optional<Parts> parse(QStringView path)
 	return parts;
 }
 
+namespace {
+// One of a set of one to three characters: a plain comparison, as fast as the
+// hand-written scans were (QStringView::contains is a general search).
+bool inSet(QStringView set, QChar c) noexcept
+{
+	for (const auto s : set)
+		if (s == c)
+			return true;
+	return false;
+}
+} // namespace
+
 QVector<qsizetype> separators(QStringView path, QStringView set)
 {
 	QVector<qsizetype> out;
 	for (qsizetype i = 0; i < path.size(); ++i) {
 		if (path.at(i) == QLatin1Char('\\'))
 			++i;
-		else if (set.contains(path.at(i)))
+		else if (inSet(set, path.at(i)))
 			out.push_back(i);
 	}
 	return out;
 }
 
+qsizetype firstSeparator(QStringView path, QStringView set, qsizetype from)
+{
+	for (auto i = std::max<qsizetype>(from, 0); i < path.size(); ++i) {
+		if (path.at(i) == QLatin1Char('\\'))
+			++i;
+		else if (inSet(set, path.at(i)))
+			return i;
+	}
+	return -1;
+}
+
+qsizetype lastSeparator(QStringView path, QStringView set)
+{
+	qsizetype last = -1;
+	for (qsizetype i = 0; i < path.size(); ++i) {
+		if (path.at(i) == QLatin1Char('\\'))
+			++i;
+		else if (inSet(set, path.at(i)))
+			last = i;
+	}
+	return last;
+}
+
 bool endsAtSeparator(QStringView path)
 {
-	const auto at = separators(path, u"/.[");
-	return !at.isEmpty() && at.last() == path.size() - 1;
+	if (path.isEmpty() || !inSet(u"/.[", path.back()))
+		return false;
+	// Escaped by the backslash before it when an odd number of them stand there.
+	qsizetype backslashes = 0;
+	for (auto i = path.size() - 2; i >= 0 && path.at(i) == QLatin1Char('\\'); --i)
+		++backslashes;
+	return backslashes % 2 == 0;
 }
 
 QVector<Step> steps(QStringView path)

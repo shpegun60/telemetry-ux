@@ -70,11 +70,7 @@ QString parentOf(const QString& path)
 // "[" after the last "/", or -1.
 qsizetype stepInto(const QString& path)
 {
-	const auto slash = path_grammar::lastSeparator(path, QLatin1Char('/'));
-	for (const auto at : path_grammar::separators(path, u".["))
-		if (at > slash)
-			return at;
-	return -1;
+	return path_grammar::firstSeparator(path, u".[", path_grammar::lastSeparator(path, QLatin1Char('/')) + 1);
 }
 
 QString words(const char* text)
@@ -577,8 +573,8 @@ QString PathCompletion::complete(const QString& text) const
 		return text;
 	// The scan starts at the typed text's end, as it always did: a backslash
 	// typed last does not escape the first character after it.
-	const auto next = path_grammar::separators(QStringView(common).mid(text.size()), u"/.[");
-	return next.isEmpty() ? common : common.left(text.size() + next.first() + 1);
+	const auto next = path_grammar::firstSeparator(common, u"/.[", text.size());
+	return next < 0 ? common : common.left(next + 1);
 }
 
 QString PathCompletion::up(const QString& text) const
@@ -587,8 +583,7 @@ QString PathCompletion::up(const QString& text) const
 	auto path = typed.path;
 	if (path_grammar::endsAtSeparator(path))
 		path.chop(1);
-	const auto cuts = path_grammar::separators(path, u"/.[");
-	const auto cut = cuts.isEmpty() ? -1 : cuts.last();
+	const auto cut = path_grammar::lastSeparator(path, u"/.[");
 	return typed.prefix + (cut < 0 ? QString{} : path.left(cut + 1));
 }
 } // namespace telemetry::ux
