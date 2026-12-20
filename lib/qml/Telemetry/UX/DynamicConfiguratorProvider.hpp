@@ -1,6 +1,7 @@
 // Independent Qt panel over one borrowed native view. Ruslan Kovtun, codexAi. MIT.
 #pragma once
 #include "DynamicConfiguratorBinding.hpp"
+#include "PanelProvider.hpp"
 #include "PathCompletion.hpp"
 #include "UndoHistory.hpp"
 #include <Telemetry/UX/WatchSample.hpp>
@@ -104,7 +105,33 @@ private:
 	DynamicConfiguratorProvider* provider_;
 };
 
-class DynamicConfiguratorProvider final : public QObject, public PathCompletionSource {
+// The provider's Modbus map as the ModbusMap facet: every member forwards to
+// the provider's method of the same meaning, and changed() is the provider's
+// modbusMapChanged() - and its stateChanged() when connected, busy or
+// allowMutations moved, or its historyChanged(), passed on. No logic is here.
+class ProviderModbusMap final : public ModbusMap {
+	Q_OBJECT
+public:
+	explicit ProviderModbusMap(DynamicConfiguratorProvider* provider);
+	bool connected() const override;
+	bool busy() const override;
+	bool allowMutations() const override;
+	void setAllowMutations(bool allowed) override;
+	UndoHistory* history() const override;
+	QString state() const override;
+	QString problem() const override;
+	QString summary() const override;
+	QString line(const QString& path) const override;
+	int values(const QString& scope) const override;
+	QString exportName(const QString& format) const override;
+	QVariantMap exportTo(const QString& scope, const QUrl& file, const QString& format) const override;
+
+private:
+	DynamicConfiguratorProvider* provider_;
+	bool connected_ = false, busy_ = false, allowMutations_ = false;
+};
+
+class DynamicConfiguratorProvider final : public PanelProvider, public PathCompletionSource {
 	Q_OBJECT
 	Q_INTERFACES(telemetry::ux::PathCompletionSource)
 	// The device's name for the "+" rows' words ("Not on Emulated device");
@@ -128,15 +155,9 @@ class DynamicConfiguratorProvider final : public QObject, public PathCompletionS
 	Q_PROPERTY(QObject* batchItem READ batchItem CONSTANT)
 	Q_PROPERTY(bool batchSupported READ batchSupported NOTIFY stateChanged)
 	Q_PROPERTY(bool batchPending READ batchPending NOTIFY stateChanged)
-	// The device's Modbus map (MB-1c; the SDK's doc/ModbusMap.md), as the
-	// connection reads /telemetry/modbus.bin: "absent", "reading", "known" or
-	// "unreadable". Telemetry never speaks Modbus; it shows and exports the map.
-	Q_PROPERTY(QString modbusMapState READ modbusMapState NOTIFY modbusMapChanged)
-	// Why the map is unreadable, one clause; empty otherwise.
-	Q_PROPERTY(QString modbusMapProblem READ modbusMapProblem NOTIFY modbusMapChanged)
-	// The map's header in words once known: "unit any · port 502 · high word
-	// first · 31 values"; empty otherwise.
-	Q_PROPERTY(QString modbusMapSummary READ modbusMapSummary NOTIFY modbusMapChanged)
+	// The device's Modbus map (MB-1c; the SDK's doc/ModbusMap.md) is the
+	// `modbusMap` facet (a ModbusMap): its state, problem, summary, line,
+	// values and export. The members below stay for C++.
 	Q_PROPERTY(bool canExecuteBatch READ canExecuteBatch NOTIFY stateChanged)
 	Q_PROPERTY(int batchCount READ batchCount NOTIFY stateChanged)
 	Q_PROPERTY(int batchSelection READ batchSelection NOTIFY stateChanged)
@@ -522,20 +543,22 @@ public:
 	// the device publishes: "Holding 0x3000 · 43001 · FC 03/06/16 · i16 × 0.1
 	// V · range 0 to 500 V"; a struct by its first and last address. Empty
 	// when the map is not known or does not serve the path.
-	Q_INVOKABLE QString modbusLine(const QString& path) const;
+	QString modbusLine(const QString& path) const;
 	// How many values the map serves under a path in the one grammar - a
 	// Field, a member or a group; "" the whole device.
-	Q_INVOKABLE int modbusValues(const QString& scope) const;
+	int modbusValues(const QString& scope) const;
 	// The file name an export takes: "bench-a-modbus-2026-12-12.xlsx" after
 	// deviceName; format is "xlsx" or "csv".
-	Q_INVOKABLE QString modbusExportName(const QString& format) const;
+	QString modbusExportName(const QString& format) const;
 	// Writes the map's rows under scope ("" the whole device) to file, as an
 	// Excel workbook ("xlsx") or CSV ("csv"): {saved, values, path} or
 	// {saved: false, error} in words. Nothing is read from the device.
-	Q_INVOKABLE QVariantMap exportModbusMap(const QString& scope, const QUrl& file, const QString& format) const;
+	QVariantMap exportModbusMap(const QString& scope, const QUrl& file, const QString& format) const;
 	QString modbusMapState() const;
 	QString modbusMapProblem() const;
 	QString modbusMapSummary() const;
+	// The `modbusMap` facet over the members above; made with the provider.
+	ModbusMap* modbusMap() const override;
 	// "path = default" for each of the rows whose value has a default the
 	// device declares (VL-1), in their order: a Batch step that writes them.
 	Q_INVOKABLE QStringList watchDefaultLines(const QVariantList& rows) const;

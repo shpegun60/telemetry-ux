@@ -3626,3 +3626,49 @@ and the `framed` of `WatchlistPanel` and `EndpointTreePanel`. Internal helpers t
 reachable (`EndpointPanel.closeRootRow`, the Watchlist row's `finishEdit`, `pencilRoom`, the
 row's `foldedPreview`) are gone without a replacement.
 
+## Panels take typed contracts: the base, and the Modbus map first (UX-4a, December 2026)
+
+The first of the typed panel contracts of the API design (section 3): a *facet* is one
+capability a panel reads, an abstract QObject a `.qml` file can type a property with, so
+qmllint checks each member and a backend of anyone's own (no provider, session or
+protocol) implements it. This step brings the base and one facet; the others follow.
+
+- `PanelFacet` (`connected`, `busy`, `allowMutations`, `history`, `changed()`),
+  `PanelProvider` (what a host hands a panel as `provider`: `modbusMap`, `changed()`) and
+  `ModbusMap` are `Telemetry.UX` types, not creatable from QML, installed as
+  `<Telemetry/UX/PanelFacet.hpp>`, `PanelProvider.hpp` and `ModbusMap.hpp`.
+  `DynamicConfiguratorProvider` derives from `PanelProvider`; `ModbusMapFile` from
+  `ModbusMap`.
+- **`ModbusMap`**: `state` ("absent", "reading", "known", "unreadable"), `problem`,
+  `summary`, `line(path)`, `values(scope)`, `exportName(format)`,
+  `exportTo(scope, file, format)` and the signal `changed`. The provider's is
+  `provider.modbusMap`, an adapter that forwards to the provider's methods.
+- `ModbusExportDialog` takes `modbusMap` (a `ModbusMap`) in place of `provider`:
+  `modbusMap: device.modbusMap`, or `modbusMap: projectCopy` for a `ModbusMapFile`. An
+  object that is no `ModbusMap` is refused by the property; null says "There is no
+  device to export from." A host that set `provider:` on it fails when its QML loads.
+  Every `objectName` is kept.
+- **The provider's QML members that the facet carries are gone**; their C++ methods stay.
+
+| Was (QML) | Now |
+| --- | --- |
+| `provider.modbusMapState`, `modbusMapProblem`, `modbusMapSummary` | `provider.modbusMap.state`, `.problem`, `.summary` |
+| `provider.modbusLine(path)` | `provider.modbusMap.line(path)` |
+| `provider.modbusValues(scope)` | `provider.modbusMap.values(scope)` |
+| `provider.modbusExportName(format)` | `provider.modbusMap.exportName(format)` |
+| `provider.exportModbusMap(scope, file, format)` | `provider.modbusMap.exportTo(scope, file, format)` |
+| `provider.modbusMapChanged()` as a QML signal | `provider.modbusMap.changed()` (the C++ signal `modbusMapChanged()` stays) |
+| `ModbusMapFile.modbusMapState`, `.modbusMapProblem`, `.modbusMapSummary` | `.state`, `.problem`, `.summary` |
+| `ModbusMapFile.modbusValues`, `.modbusExportName`, `.exportModbusMap` (QML) | `.values`, `.exportName`, `.exportTo`; the old names stay in C++ |
+| `ModbusMapFile.modbusMapChanged()` | `ModbusMapFile.changed()` (also for `folder` and `deviceName`) |
+
+- `EndpointPanel` and `EndpointTreePanel` read the Modbus line, the count and the dialog's
+  map through `provider.modbusMap`; a provider without one (the Batch's item, a fake) shows
+  none, as before. `ModbusMapFile` also answers `line(path)` now.
+- `provider.modbusMap.changed()` is the provider's `modbusMapChanged()`, its
+  `historyChanged()`, and its `stateChanged()` only when `connected`, `busy` or
+  `allowMutations` moved; the provider's own `stateChanged()` is still one notification for
+  everything else.
+- Not done here, on purpose: `PanelProvider::statusText` (the provider's `statusText` stays
+  as it was until the facets that read it arrive), the other facets and the panels'
+  own typed facet properties (`modbusMap` on the panels follows with them).

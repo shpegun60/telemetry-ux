@@ -39,7 +39,7 @@ struct ModbusMapFile::Impl {
 	modbus_rows::Map map;
 };
 
-ModbusMapFile::ModbusMapFile(QObject* parent) : QObject(parent), d(std::make_unique<Impl>()) {}
+ModbusMapFile::ModbusMapFile(QObject* parent) : ModbusMap(parent), d(std::make_unique<Impl>()) {}
 
 ModbusMapFile::~ModbusMapFile() = default;
 
@@ -66,20 +66,20 @@ void ModbusMapFile::setDeviceName(const QString& name)
 	if (d->deviceName == name)
 		return;
 	d->deviceName = name;
-	Q_EMIT modbusMapChanged();
+	Q_EMIT changed();
 }
 
-QString ModbusMapFile::modbusMapState() const
+QString ModbusMapFile::state() const
 {
 	return d->state;
 }
 
-QString ModbusMapFile::modbusMapProblem() const
+QString ModbusMapFile::problem() const
 {
 	return d->problem;
 }
 
-QString ModbusMapFile::modbusMapSummary() const
+QString ModbusMapFile::summary() const
 {
 	return d->state == QLatin1String("known") ? modbus_rows::summary(d->map) : QString{};
 }
@@ -106,21 +106,28 @@ void ModbusMapFile::reload()
 			p.problem = p.map.problem;
 		}
 	}
-	Q_EMIT modbusMapChanged();
+	Q_EMIT changed();
 }
 
-int ModbusMapFile::modbusValues(const QString& scope) const
+QString ModbusMapFile::line(const QString& path) const
+{
+	if (d->state != QLatin1String("known") || path.isEmpty())
+		return {};
+	return modbus_rows::line(modbus_rows::under(d->map.rows, path));
+}
+
+int ModbusMapFile::values(const QString& scope) const
 {
 	return d->state == QLatin1String("known") ? int(modbus_rows::under(d->map.rows, scope).size()) : 0;
 }
 
-QString ModbusMapFile::modbusExportName(const QString& format) const
+QString ModbusMapFile::exportName(const QString& format) const
 {
 	return modbus_export::fileName(d->deviceName, QDate::currentDate(),
 	                               format == QLatin1String("csv") ? QStringLiteral("csv") : QStringLiteral("xlsx"));
 }
 
-QVariantMap ModbusMapFile::exportModbusMap(const QString& scope, const QUrl& file, const QString& format) const
+QVariantMap ModbusMapFile::exportTo(const QString& scope, const QUrl& file, const QString& format) const
 {
 	if (d->state != QLatin1String("known"))
 		return {{QStringLiteral("saved"), false},

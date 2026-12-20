@@ -479,6 +479,31 @@ implements all lifecycle/permission/error rules. Buttons forward their action to
 on focus loss. The view supplies no automatic mutation replay or exactly-once
 guarantee. Existing lazy array fetching remains limited to 128 immediate rows.
 
+## Typed contracts: facets (UX-4a)
+
+A panel reads a device through small typed contracts, one per capability, not through one
+large provider. A **facet** is an abstract QObject in `Telemetry.UX` (`PanelFacet` is the
+base; `QML_ELEMENT` with `QML_UNCREATABLE`: a backend makes it, QML only holds it). A
+`.qml` file can declare `property ModbusMap modbusMap` and qmllint checks every member
+read through it; a C++ object that derives from the facet is assigned to it, anything else
+is refused. Pure virtual members are what a backend must implement; the rest answer "not
+offered" until it overrides them. `PanelProvider` is the optional convenience a host hands
+a panel as `provider`: it only supplies each facet (`provider.modbusMap`, null when not
+offered). A host that has no provider, session or Telemetry protocol sets the facet itself.
+
+The first facet is `ModbusMap`: `state`, `problem`, `summary`, `line(path)`,
+`values(scope)`, `exportName(format)`, `exportTo(scope, file, format)` and `changed()`.
+`ModbusExportDialog` takes it as `modbusMap`; `DynamicConfiguratorProvider` provides it
+(`provider.modbusMap`) and a project's `ModbusMapFile` is one; a backend of your own
+derives from it:
+
+```qml
+ModbusExportDialog { modbusMap: host.myMap }   // any ModbusMap
+```
+
+`tests/support/PanelFakes.hpp` holds the test backends (a `FakeModbusMap` that derives from
+the facet alone); `tests/qml_layout/ModbusExport.cpp` drives the dialog with it.
+
 ## Undo and Redo (UR-1)
 
 One kind of history, `UndoHistory` (C++, and a QML type `registerQmlTypes()`

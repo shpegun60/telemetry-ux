@@ -9,14 +9,15 @@
  * connection read in a folder it chooses, as telemetry/descriptor.bin and
  * telemetry/modbus.bin (keep()) - the client keeps them in its project's
  * .telemetry/models/<device>/, apart from the files a Download brings. This
- * reads them back and answers as the provider does - modbusMapState,
- * modbusMapSummary, modbusValues, modbusExportName, exportModbusMap - so the
- * same ModbusExportDialog exports from either. Nothing here talks to a device.
+ * reads them back and answers the ModbusMap facet as the provider's does -
+ * state, summary, values, exportName, exportTo - so the same
+ * ModbusExportDialog exports from either. Nothing here talks to a device.
  */
 #ifndef TELEMETRY_UX_MODBUS_MAP_FILE_HPP
 #define TELEMETRY_UX_MODBUS_MAP_FILE_HPP
 #pragma once
 
+#include "ModbusMap.hpp"
 #include <QtCore/QByteArray>
 #include <QtCore/QObject>
 #include <QtCore/QString>
@@ -25,18 +26,14 @@
 #include <memory>
 
 namespace telemetry::ux {
-class ModbusMapFile final : public QObject {
+class ModbusMapFile final : public ModbusMap {
 	Q_OBJECT
 	// The device's folder in a project ("<root>/devices/bench-a"); its
 	// telemetry/descriptor.bin and telemetry/modbus.bin are read on set and on
 	// reload(). Empty reads nothing.
-	Q_PROPERTY(QString folder READ folder WRITE setFolder NOTIFY modbusMapChanged)
+	Q_PROPERTY(QString folder READ folder WRITE setFolder NOTIFY changed)
 	// The device's name for the export's file name and its Map sheet.
-	Q_PROPERTY(QString deviceName READ deviceName WRITE setDeviceName NOTIFY modbusMapChanged)
-	// "absent" (no folder, or no map kept in it), "known" or "unreadable".
-	Q_PROPERTY(QString modbusMapState READ modbusMapState NOTIFY modbusMapChanged)
-	Q_PROPERTY(QString modbusMapProblem READ modbusMapProblem NOTIFY modbusMapChanged)
-	Q_PROPERTY(QString modbusMapSummary READ modbusMapSummary NOTIFY modbusMapChanged)
+	Q_PROPERTY(QString deviceName READ deviceName WRITE setDeviceName NOTIFY changed)
 public:
 	explicit ModbusMapFile(QObject* parent = nullptr);
 	~ModbusMapFile() override;
@@ -45,24 +42,34 @@ public:
 	void setFolder(const QString& folder);
 	QString deviceName() const;
 	void setDeviceName(const QString& name);
-	QString modbusMapState() const;
-	QString modbusMapProblem() const;
-	QString modbusMapSummary() const;
+	// The facet: state is "absent" (no folder, or no map kept in it), "known"
+	// or "unreadable".
+	QString state() const override;
+	QString problem() const override;
+	QString summary() const override;
+	QString line(const QString& path) const override;
+	int values(const QString& scope) const override;
+	QString exportName(const QString& format) const override;
+	QVariantMap exportTo(const QString& scope, const QUrl& file, const QString& format) const override;
+	// The names this class answered under before it was a facet, for C++ (not
+	// QML): each is the facet member of the same meaning.
+	QString modbusMapState() const { return state(); }
+	QString modbusMapProblem() const { return problem(); }
+	QString modbusMapSummary() const { return summary(); }
+	int modbusValues(const QString& scope) const { return values(scope); }
+	QString modbusExportName(const QString& format) const { return exportName(format); }
+	QVariantMap exportModbusMap(const QString& scope, const QUrl& file, const QString& format) const
+	{
+		return exportTo(scope, file, format);
+	}
 
 	// Reads the folder's two files again.
 	Q_INVOKABLE void reload();
-	// As DynamicConfiguratorProvider's.
-	Q_INVOKABLE int modbusValues(const QString& scope) const;
-	Q_INVOKABLE QString modbusExportName(const QString& format) const;
-	Q_INVOKABLE QVariantMap exportModbusMap(const QString& scope, const QUrl& file, const QString& format) const;
 
 	// Writes what a connection read into folder/telemetry/: descriptor.bin,
 	// and modbus.bin when map is not empty (an old copy of it removed when it
 	// is). False with the reason when a file cannot be written.
 	static bool keep(const QString& folder, const QByteArray& descriptor, const QByteArray& map, QString& error);
-
-Q_SIGNALS:
-	void modbusMapChanged();
 
 private:
 	struct Impl;

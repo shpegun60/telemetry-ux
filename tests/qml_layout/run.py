@@ -136,6 +136,8 @@ def main():
                 # feedback, one last-action line, the Name cap, the change mark.
                 ('watch-look', 'telemetry_qml_watch_look', r'Watch look checks=(\d+) warnings=0', 300),
                 ('batch-add', 'telemetry_qml_batch_add', r'Batch add checks=(\d+) warnings=0', 45),
+                # UX-4a: the dialog over a test backend that derives from the facet alone.
+                ('modbus-export', 'telemetry_qml_modbus_export', r'Modbus export checks=(\d+) warnings=0', 20),
                 ('trace-plot', 'telemetry_qml_trace_plot', r'Trace plot checks=(\d+) warnings=0', 40),
                 ('value-cell', 'telemetry_qml_value_cell', r'Value cell checks=(\d+) warnings=0', 60),
                 ('details-tree', 'telemetry_qml_details_tree', r'Details tree checks=(\d+) warnings=0', 900),

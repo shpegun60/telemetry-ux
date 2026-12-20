@@ -181,9 +181,9 @@ Pane {
     // Empty when the device publishes no map, or none for this Field, and on a
     // provider without one (the Batch's item).
     readonly property string modbusLine: {
-        void provider.modbusMapState
-        return selectedCategory >= 1 && hasSelection && typeof provider.modbusLine === "function"
-            ? provider.modbusLine(provider.selection) : ""
+        const map = provider.modbusMap
+        void (map ? map.state : "")
+        return selectedCategory >= 1 && hasSelection && map ? map.line(provider.selection) : ""
     }
     // The status line: {text, failed, tip}, the state said once. A provider
     // that says it (detailsStatus) is taken at its word; otherwise it is made
