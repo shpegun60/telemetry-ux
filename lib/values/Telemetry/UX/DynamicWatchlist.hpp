@@ -178,6 +178,9 @@ public:
 	// owns its bytes; a recorder receiver performs bounded enqueue only. Stop is
 	// allowed there; recursive poll/start is refused until publication returns.
 	void setCompletionObserver(std::function<void(const WatchFrame&)> observer);
+	// A row kept its place and took another key (its device went, WL-4c): the one who holds a
+	// row by its key - a write in flight - follows it.
+	void setRowKeyObserver(std::function<void(WatchKey from, WatchKey to)> observer);
 	void setSource(WatchlistSource source);
 	void setWritable(std::function<bool(WatchKey)> writable);
 	void setWriteRefusal(std::function<QString(WatchKey)> refusal);

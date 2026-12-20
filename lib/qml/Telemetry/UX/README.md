@@ -157,8 +157,7 @@ Actions retain the existing provider signatures:
   their raw bits (`0x3FC00000`), a word keeping its word and only its code in
   hex (`Idle (0x02)`). Rows carry `shownText` (the value in the row's form),
   `valueWord` and `valueCode` (a bool's or an enum's two parts) and `format`
-  (the row's own, or `""`); `text` keeps its fixed form for recording and
-  Trend. A row's own
+  (the row's own, or `""`); `text` keeps its fixed form for recording. A row's own
   format is remembered by path, so a value removed and added again, after a
   reconnect or from a project, comes back in it: `watchRowFormats() ->
   QVariantMap` (`{"device.Config.Gain": "hex"}`) and `setWatchRowFormats(map)`
@@ -406,11 +405,8 @@ never has to parse display text:
 
 | Role | Contract |
 | --- | --- |
-| `statusCode` | `int(WatchStatus)` from `WatchSample.hpp`: NotRead 0, Pending 1, Ok 2, Stale 3, Failed 4. Stable across providers, whose `status` wording differs |
-| `sampleText` | Display text of the last Ok reading; empty otherwise |
 | `sampleValue` | That reading as a `double` when it is exact; no value otherwise |
 | `sampleExact` | `true` only for a finite number a double holds exactly: an integer beyond 2^53 − 1, NaN or infinity is `false` and is not plotted. Enums give their code |
-| `sampleRevision`, `sampleEpoch` | Change counters: a new reading increments the revision; a new session or admission changes the epoch |
 | `writable` | The row accepts writes, taken from the device's endpoint table when the row is added: a value inside a Field when that Field is writable and at most 4 KiB |
 | `watchKey`, `member` | The row's `WatchKey` (qulonglong) and, for a value inside a Field, its member text |
 | `writeScope` | A value's write: `{field: "Config", others: 20, kind: "members"/"elements"/"values"}`; empty for a whole Field |
@@ -453,20 +449,21 @@ device holds under it (`holdWatchText`, `dropWatchHeld`, the roles
 `heldText`, `heldReason`, `heldKind`); a double-click, F2 or Enter opens it
 again as it was typed, any value left in it is written, and Esc on the row
 drops it; a write shows as it runs and how it
-ended (`writeState`, `writtenText`, `writtenAt`); a value that changed is
+ended (`writing`, `writeOutcome`, `writtenText`, `writtenAt`); a value that changed is
 marked for a second (`changedAt`). The panel uses `KindIcon` and
 `ToolIcon`: a host calls `registerQmlTypes()` before loading it.
 
 Adding, group-adding and removing Fields inserts or removes rows (only Clear
-resets the model), so a persistent index — a view's current row, a Trend's
+resets the model), so a persistent index — a view's current row or
 selection — keeps following its Field. Each row has its own index identity: an
 index kept from before a removal reads nothing rather than another row's data.
 
-`TrendPanel` plots one watched Field from those roles. It needs `provider` and a
-host-created `TrendHistory` as `history` (making it creatable from QML is planned).
-The history holds at most 512 points stamped with host presentation time, not
-device time; it never starts, stops or issues a read, and records a gap when the
-Field goes stale, fails, changes session or cannot be plotted exactly.
+The live `TracePlot` over `provider.watchTraces` plots the watched values
+(`TracePlot { traces: provider.watchTraces; provider: provider }`); it keeps the
+last ten minutes stamped with this computer's time, never starts, stops or
+issues a read, and leaves a gap when a value goes stale, fails, changes session
+or cannot be plotted exactly. The old `TrendPanel` and `TrendHistory` are gone
+(see MIGRATION.md).
 
 All model/provider display strings and tooltip details are rendered as plain
 text. Names or enum labels containing markup remain literal data and cannot

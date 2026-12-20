@@ -11,7 +11,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-Pane {
+ThemedPane {
     id: panel
     required property var provider
     // No fading and no flashes, here and in the item's pane.
@@ -27,16 +27,6 @@ Pane {
     // The family's surface: no card, no radius (BA-4c); the family's colours
     // for its own controls, as Details sets them (Clear reads as a control).
     background: Rectangle { color: Theme.surfaceWindow }
-    palette.window: Theme.surfaceWindow
-    palette.windowText: Theme.textPrimary
-    palette.base: Theme.surface
-    palette.alternateBase: Theme.surfaceAlternate
-    palette.text: Theme.textPrimary
-    palette.button: Theme.buttonFill
-    palette.buttonText: Theme.textPrimary
-    palette.highlight: Theme.stateSelected
-    palette.highlightedText: Theme.selectedForeground
-    palette.placeholderText: Theme.textMuted
     // The panel's one primary action, as Details' (BA-4c).
     component AccentButton: Button {
         font.weight: Type.headingWeight

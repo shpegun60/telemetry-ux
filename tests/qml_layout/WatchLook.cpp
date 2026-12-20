@@ -11,6 +11,7 @@
 #include "ScriptSteps.hpp"
 #include <algorithm>
 #include <Telemetry/UX/QmlTypes.hpp>
+#include <Telemetry/UX/Status.hpp>
 #include <Telemetry/UX/WatchFormat.hpp>
 #include <Telemetry/UX/WatchKey.hpp>
 #include <Telemetry/UX/WatchRows.hpp>
@@ -56,7 +57,7 @@ using ux::WatchScalar;
 
 enum Role {
 	Name = Qt::UserRole + 1, Status, Text, Writable, EditorKind, EditorText, EditorChoices, TypeText, Key, PathTypes,
-	Access, ShownText, Format, ValueWord, ValueCode, HeldText, HeldReason, HeldKind, WriteState, WrittenText,
+	Access, ShownText, Format, ValueWord, ValueCode, HeldText, HeldReason, HeldKind, WriteOutcome, Writing, WrittenText,
 	WrittenAt, ChangedAt, WriteScope, Unit, LimitsHint, RangeBeyond, RangeStatus, RangeWords, RangeText, SampleValue
 };
 
@@ -71,7 +72,9 @@ struct Value {
 	QStringList types;
 	QString kind = QStringLiteral("text");
 	std::optional<WatchNumberFormat> own;
-	QString heldText, heldReason, heldKind, writeState, writtenText;
+	QString heldText, heldReason, heldKind, writtenText;
+	ux::Outcome writeOutcome = ux::Outcome::None;
+	bool writing = false;
 	double writtenAt = 0, changedAt = 0;
 	bool ownChange = false;
 	// What the device declares (VL-1): the unit, the range line, a reading past it.
@@ -108,7 +111,7 @@ public:
 		        {PathTypes, "pathTypes"}, {Access, "access"},         {ShownText, "shownText"},
 		        {Format, "format"},       {ValueWord, "valueWord"},   {ValueCode, "valueCode"},
 		        {HeldText, "heldText"},   {HeldReason, "heldReason"}, {HeldKind, "heldKind"},
-		        {WriteState, "writeState"}, {WrittenText, "writtenText"}, {WrittenAt, "writtenAt"},
+		        {WriteOutcome, "writeOutcome"}, {Writing, "writing"}, {WrittenText, "writtenText"}, {WrittenAt, "writtenAt"},
 		        {ChangedAt, "changedAt"}, {WriteScope, "writeScope"}, {Unit, "unit"},
 		        {LimitsHint, "limitsHint"}, {RangeBeyond, "rangeBeyond"}, {RangeStatus, "rangeStatus"},
 		        {RangeWords, "rangeWords"}, {RangeText, "rangeText"}, {SampleValue, "sampleValue"}};
@@ -317,7 +320,8 @@ public:
 		item->setData(value.heldText, HeldText);
 		item->setData(value.heldReason, HeldReason);
 		item->setData(value.heldKind, HeldKind);
-		item->setData(value.writeState, WriteState);
+		item->setData(int(value.writeOutcome), WriteOutcome);
+		item->setData(value.writing, Writing);
 		item->setData(value.writtenText, WrittenText);
 		item->setData(value.writtenAt, WrittenAt);
 		item->setData(value.changedAt, ChangedAt);
@@ -385,7 +389,8 @@ public:
 		for (unsigned i = 0; i < value.type.width; ++i)
 			bits |= quint64(std::to_integer<unsigned char>(encoded.value.bytes[i])) << (8 * i);
 		const auto written = shownFor(row, text);
-		value.writeState = QStringLiteral("pending");
+		value.writeOutcome = ux::Outcome::None;
+		value.writing = true;
 		value.writtenText = written;
 		value.writtenAt = double(QDateTime::currentMSecsSinceEpoch());
 		value.ownChange = true;
@@ -417,7 +422,8 @@ public:
 		at = double(QDateTime::currentMSecsSinceEpoch());
 		const bool gain = value.path == QLatin1String("device/Config.Gain");
 		if (mode == QLatin1String("lost")) {
-			value.writeState = QStringLiteral("unconfirmed");
+			value.writeOutcome = ux::Outcome::Unknown;
+			value.writing = false;
 			kind = QStringLiteral("unconfirmed");
 			base = QStringLiteral("Write not confirmed %1 · %2 = %3 · the reply was lost; it may have been written")
 			           .arg(time, value.path, written);
@@ -426,13 +432,15 @@ public:
 			if (!active)
 				readOnce(value.field, 0);
 		} else if (mode == QLatin1String("differs") && gain && number > 10) {
-			value.writeState = QStringLiteral("differs");
+			value.writeOutcome = ux::Outcome::Differs;
+			value.writing = false;
 			value.heldText.clear();
 			device(row, floatBits(10));
 			kind = QStringLiteral("differs");
 			base = QStringLiteral("Wrote %1 · %2 = %3 · the device reads back %4").arg(time, value.path, written, shown(row));
 		} else if (gain && number > 10) {
-			value.writeState.clear();
+			value.writeOutcome = ux::Outcome::None;
+			value.writing = false;
 			value.ownChange = false;
 			value.heldText = text;
 			value.heldReason = QStringLiteral("Refused: the device does not take this value");
@@ -444,7 +452,8 @@ public:
 			if (!active)
 				readOnce(value.field, readMs);
 		} else {
-			value.writeState = QStringLiteral("confirmed");
+			value.writeOutcome = ux::Outcome::Done;
+			value.writing = false;
 			value.heldText.clear();
 			value.heldReason.clear();
 			value.heldKind.clear();
@@ -470,12 +479,12 @@ public:
 		if (row < 0 || row >= values.size())
 			return false;
 		auto& value = values[row];
-		const bool had = !value.heldText.isEmpty() || value.writeState == QLatin1String("differs");
+		const bool had = !value.heldText.isEmpty() || value.writeOutcome == ux::Outcome::Differs;
 		value.heldText.clear();
 		value.heldReason.clear();
 		value.heldKind.clear();
-		if (value.writeState == QLatin1String("differs"))
-			value.writeState.clear();
+		if (value.writeOutcome == ux::Outcome::Differs)
+			value.writeOutcome = ux::Outcome::None;
 		fill(row);
 		return had;
 	}
@@ -886,6 +895,9 @@ void run(const QString& output, double points, int& screens)
 	v.content = v.window->contentItem();
 	v.panel = shown(v.content, "lookPanel");
 	v.list = shown(v.content, "watchlistView");
+	// The panel names the Outcome numbers its rows use: they are the enum's own.
+	CHECK(prop(v.panel, "outcomeDone") == double(ux::Outcome::Done) && prop(v.panel, "outcomeUnknown") == double(ux::Outcome::Unknown) &&
+	      prop(v.panel, "outcomeDiffers") == double(ux::Outcome::Differs));
 	const auto tok = [&](const char* name) { return eval(v.window, QStringLiteral("token('%1')").arg(QLatin1String(name))).toDouble(); };
 	const auto theme = [&](const char* name) { return QColor(eval(v.window, QStringLiteral("color('%1')").arg(QLatin1String(name))).toString()); };
 	const double padding = tok("padding"), gap = tok("columnGap"), indent = tok("indent"), body = tok("bodyPixels");
@@ -1162,11 +1174,11 @@ void run(const QString& output, double points, int& screens)
 		look.dropWatchHeld(look.rowOf(QStringLiteral("device/Threshold")));
 		const int enabled = look.rowOf(QStringLiteral("device/Config.Enabled"));
 		look.values[enabled].bits = 0;
-		look.values[enabled].writeState.clear();
+		look.values[enabled].writeOutcome = ux::Outcome::None;
 		look.fill(enabled);
 		const int gainRow = look.rowOf(QStringLiteral("device/Config.Gain"));
 		look.values[gainRow].bits = floatBits(3);
-		look.values[gainRow].writeState.clear();
+		look.values[gainRow].writeOutcome = ux::Outcome::None;
 		look.values[gainRow].changedAt = 0;
 		look.fill(gainRow);
 		settle();
@@ -1331,7 +1343,7 @@ void run(const QString& output, double points, int& screens)
 		CHECK(!both() && text(shown(v.content, "watchWriteOutcome")).endsWith(QStringLiteral("read back 2")));
 		const int g = look.rowOf(QStringLiteral("device/Config.Gain"));
 		look.values[g].bits = floatBits(3);
-		look.values[g].writeState.clear();
+		look.values[g].writeOutcome = ux::Outcome::None;
 		look.values[g].changedAt = 0;
 		look.fill(g);
 		settle();
@@ -1442,7 +1454,7 @@ void run(const QString& output, double points, int& screens)
 			CHECK(look.writes.last() == path + QStringLiteral(" = 2"));
 			CHECK(!named(gain, "valueHeldText") && text(shown(gain, "watchValueText")) == QStringLiteral("2"));
 			look.values[g].bits = floatBits(3);
-			look.values[g].writeState.clear();
+			look.values[g].writeOutcome = ux::Outcome::None;
 			look.values[g].changedAt = 0;
 			look.fill(g);
 			settle();

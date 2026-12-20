@@ -19,11 +19,11 @@ namespace telemetry::ux {
 namespace {
 
 // The source's roles this model passes on, by name, in Role order from NameRole.
-constexpr std::array<const char*, 38> forwarded{
+constexpr std::array<const char*, 39> forwarded{
     "name", "status", "text", "writable", "sampleValue", "sampleExact", "editorText", "editorKind",
     "editorChoices", "editorChoicesTruncated", "typeText", "access", "leafStart", "writeScope",
     "writeRefusal", "watchKey", "member", "shownText", "format", "valueWord", "valueCode",
-    "heldText", "heldReason", "heldKind", "writeState", "writtenText", "writtenAt", "changedAt", "pushed",
+    "heldText", "heldReason", "heldKind", "writeOutcome", "writing", "writtenText", "writtenAt", "changedAt", "pushed",
     "unit", "limitsHint", "rangeBeyond", "rangeStatus", "rangeWords", "rangeText", "defaultShort", "defaultWords",
     "defaultText"};
 static_assert(forwarded.size() == WatchRows::DefaultTextRole - WatchRows::NameRole + 1,
@@ -1321,6 +1321,7 @@ QVariant WatchRows::nodeData(const Node& node, Role role) const
 		case WritableRole:
 		case SampleExactRole:
 		case EditorChoicesTruncatedRole:
+		case WritingRole:
 			return false;
 		case EditorKindRole:
 		case EditorTextRole:
@@ -1331,13 +1332,13 @@ QVariant WatchRows::nodeData(const Node& node, Role role) const
 		case HeldTextRole:
 		case HeldReasonRole:
 		case HeldKindRole:
-		case WriteStateRole:
 		case WrittenTextRole:
 			return QString{};
 		case WrittenAtRole:
 		case ChangedAtRole:
 			return 0.0;
 		case PushedRole:
+		case WriteOutcomeRole:
 			return 0;
 		case FormatRole: {
 			QString shared;

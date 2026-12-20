@@ -194,11 +194,6 @@ DynamicConfiguratorProvider* TelemetrySession::provider() const
 	return provider_;
 }
 
-TrendHistory* TelemetrySession::trendHistory()
-{
-	return &history_;
-}
-
 ConnectionSession* TelemetrySession::connection()
 {
 	return &session_;

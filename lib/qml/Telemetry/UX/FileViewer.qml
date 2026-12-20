@@ -77,9 +77,9 @@ Pane {
     property bool menuButtonShown: true
     readonly property bool ready: !!content && content.loaded
     readonly property bool reading: !!content && content.loading
-    readonly property string problem: content ? content.error : ""
-    // A codec took the file for its own and could not read it (codecError says why).
-    readonly property bool codecFailed: ready && !!content.codecError && content.codecError.length > 0
+    readonly property string problem: content ? content.problem : ""
+    // A codec took the file for its own and could not read it (codecProblem says why).
+    readonly property bool codecFailed: ready && !!content.codecProblem && content.codecProblem.length > 0
     // Nothing is shown until the file has been read.
     readonly property string shownMode: !ready ? "" : offers(mode) ? mode
         : content.decoded ? "decoded" : content.tabular ? "table" : content.textual ? "text" : "hex"
@@ -560,7 +560,7 @@ Pane {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Theme.warning
-                text: viewer.codecFailed ? viewer.content.codecError : ""
+                text: viewer.codecFailed ? viewer.content.codecProblem : ""
             }
             Flow {
                 visible: viewer.restorable || viewer.reloadable

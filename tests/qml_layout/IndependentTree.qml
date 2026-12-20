@@ -31,4 +31,18 @@ Window {
             tree: ownBare
         }
     }
+    // No facet at all, and a provider that has none: the empty tree, never a
+    // dereference of a null facet.
+    Window {
+        width: 300
+        height: 300
+        visible: true
+        EndpointTreePanel { objectName: "noFacets"; anchors.fill: parent }
+    }
+    Window {
+        width: 300
+        height: 300
+        visible: true
+        EndpointTreePanel { objectName: "plainProvider"; anchors.fill: parent; provider: QtObject {} }
+    }
 }

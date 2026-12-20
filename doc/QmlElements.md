@@ -94,7 +94,6 @@ import and takes `provider: dev.provider`.
 | `fieldInterval` | how often the fields are read that say no interval of their own: 500 |
 | `watchPaths` | what the Watchlist holds once the first device is there; a group's path gives all its values |
 | `provider`, `newProvider()` | what the panels take; those of one provider share its selection, Watchlist, Plot and Batch |
-| `trendHistory` | for a `TrendPanel` |
 | `connection` | the SDK's `ConnectionSession`, for everything else: files, the device's identity |
 
 ### Over a serial port
@@ -132,7 +131,9 @@ target_link_libraries(app PRIVATE TelemetryUX::qml_serial)
 
 ## TelemetryWindow
 
-An `ApplicationWindow` whose palette is the panels': the controls beside them take it.
+An `ApplicationWindow` whose palette is the panels': the controls beside them take it. The panels
+take the Theme's colours in any window, this one or a plain `ApplicationWindow` (they derive from
+`ThemedPane`); the window's palette is for what stands beside them.
 Select the style before the first window loads:
 
 ```cpp
@@ -154,7 +155,7 @@ TelemetryField { id: gain; session: dev; path: "device/Config.gain"; interval: 2
 | `unit`, `low`, `high`, `outOfRange` | what the device declares, and whether the reading is past it |
 | `write(value)` | a number, a bool, an enum's name or a text, then read back. Of several to one path only the newest waits, so a slider may call it as it moves |
 | `wanted` | what a control shows: what was last asked until the device has it, the device's value otherwise |
-| `writable`, `writing`, `writeProblem` | whether it can be written, whether a write is on its way or not read back yet, and why the last was not made |
+| `writable`, `writing`, `writeOutcomeText` | whether it can be written, whether a write is on its way or not read back yet, and the words for why the last was not made or not known (beside `writeOutcome`) |
 
 **Bind a label to `text` and a control to `wanted`.** The label says what the device
 holds. The slider stays where it was put until the device has it, and goes back when

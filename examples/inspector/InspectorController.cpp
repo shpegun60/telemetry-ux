@@ -174,8 +174,36 @@ struct InspectorController::State : telemetry::integration::qt::ConnectionStorag
 	}
 };
 
+InspectorTree::InspectorTree(InspectorController* controller)
+    : telemetry::ux::DeviceTree(controller), controller_(controller),
+      model_(static_cast<EndpointModel*>(controller->endpoints()))
+{
+	connect(controller, &InspectorController::stateChanged, this, &InspectorTree::changed);
+	connect(model_, &EndpointModel::widestFieldTypeChanged, this, &InspectorTree::changed);
+	connect(model_, &EndpointModel::totalsChanged, this, &InspectorTree::changed);
+	connect(model_, &EndpointModel::fingerprintChanged, this, &InspectorTree::changed);
+}
+QAbstractItemModel* InspectorTree::endpoints() const { return model_; }
+bool InspectorTree::connected() const { return controller_->connected(); }
+bool InspectorTree::busy() const { return controller_->busy(); }
+bool InspectorTree::selectEndpoint(const QModelIndex& index) { return controller_->selectEndpoint(index); }
+QString InspectorTree::widestFieldType() const { return model_->widestFieldType(); }
+QString InspectorTree::widestShortFieldType() const { return model_->widestShortFieldType(); }
+int InspectorTree::fieldTotal() const { return model_->fieldTotal(); }
+int InspectorTree::commandTotal() const { return model_->commandTotal(); }
+int InspectorTree::serviceTotal() const { return model_->serviceTotal(); }
+int InspectorTree::deepestGroup() const { return model_->deepestGroup(); }
+QString InspectorTree::fingerprint() const { return model_->fingerprint(); }
+QString InspectorTree::pathOf(const QModelIndex& index) const { return model_->pathOf(index); }
+bool InspectorTree::isGroup(const QModelIndex& index) const { return model_->isGroup(index); }
+QModelIndex InspectorTree::indexOfPath(const QString& names) { return model_->indexOfPath(names); }
+QModelIndex InspectorTree::indexOfGroupPath(const QString& path) { return model_->indexOfGroupPath(path); }
+QVariantMap InspectorTree::endpoint(const QModelIndex& index) const { return model_->endpoint(index); }
+QString InspectorTree::requestHex(const QModelIndex& index) const { return model_->requestHex(index); }
+
 InspectorController::InspectorController(QObject* parent) : QObject(parent)
 {
+	tree_ = new InspectorTree(this);
 	// A Field's cells take text while it may be edited; the first change opens
 	// the draft (setScalarText).
 	connect(this, &InspectorController::stateChanged, this,

@@ -69,7 +69,7 @@ TelemetryWindow {
             }
             Label {
                 visible: text.length > 0
-                text: dev.problem || target.writeProblem || restart.outcomeText
+                text: dev.problem || target.writeOutcomeText || restart.outcomeText
                 color: Theme.warning
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true

@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: MIT
  *
  * The same for everything that shows or asks: a value, an array, a call, a plot, a
- * recorder, the session. The words beside it (problem, writeProblem, outcomeText) are
+ * recorder, the session. The words beside it (problem, writeOutcomeText, outcomeText) are
  * for a person and are translated; a program compares these:
  *
  *   visible: volts.status === Telemetry.NoDevice

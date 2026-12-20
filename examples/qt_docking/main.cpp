@@ -1,6 +1,5 @@
 // Standalone, read-only Qt Quick docking example using installed Telemetry packages.
 #include <Telemetry/UX/QtConnectionBinding.hpp>
-#include <Telemetry/UX/TrendHistory.hpp>
 #include <integration/qt/ConnectionSession.hpp>
 
 #include <QtCore/QCommandLineParser>
@@ -164,7 +163,6 @@ int main(int argc, char** argv)
     auto* primary = binding.createProvider();
     auto* compare = binding.createProvider();
     if (!primary || !compare || primary == compare) return 1;
-    telemetry::ux::TrendHistory history;
 
     QQmlApplicationEngine engine;
     engine.addImportPath(QStringLiteral("qrc:/"));
@@ -181,7 +179,6 @@ int main(int argc, char** argv)
     engine.rootContext()->setContextProperty(QStringLiteral("device"), primary);
     engine.rootContext()->setContextProperty(QStringLiteral("compareDevice"), compare);
     engine.rootContext()->setContextProperty(QStringLiteral("connection"), &connection);
-    engine.rootContext()->setContextProperty(QStringLiteral("trendHistory"), &history);
     engine.rootContext()->setContextProperty(QStringLiteral("defaultFile"), temporary.filePath(QStringLiteral("default.json")));
     engine.rootContext()->setContextProperty(QStringLiteral("savedFile"), savedLayout);
     engine.rootContext()->setContextProperty(QStringLiteral("savedLayoutExists"), QFile::exists(savedLayout));
@@ -228,16 +225,16 @@ int main(int argc, char** argv)
             QMetaObject::invokeMethod(root, "layoutState", Q_RETURN_ARG(QVariant, state));
             const auto s = state.toMap();
             std::printf("layout restored=%d connection=%d compare=%d tree=%d treeFloating=%d "
-                        "trend=%d trendFloating=%d endpoint=%d watch=%d\n",
+                        "plot=%d plotFloating=%d endpoint=%d watch=%d\n",
                         s["restored"].toBool(), s["connection"].toBool(), s["compare"].toBool(),
-                        s["tree"].toBool(), s["treeFloating"].toBool(), s["trend"].toBool(),
-                        s["trendFloating"].toBool(), s["endpoint"].toBool(), s["watch"].toBool());
+                        s["tree"].toBool(), s["treeFloating"].toBool(), s["plot"].toBool(),
+                        s["plotFloating"].toBool(), s["endpoint"].toBool(), s["watch"].toBool());
             if (expected == QStringLiteral("restored"))
                 return s["restored"].toBool() && s["connection"].toBool() && s["compare"].toBool() &&
-                       s["tree"].toBool() && s["treeFloating"].toBool() && s["trend"].toBool() &&
-                       s["trendFloating"].toBool();
+                       s["tree"].toBool() && s["treeFloating"].toBool() && s["plot"].toBool() &&
+                       s["plotFloating"].toBool();
             return !s["restored"].toBool() && !s["connection"].toBool() && !s["compare"].toBool() &&
-                   s["tree"].toBool() && !s["treeFloating"].toBool() && !s["trend"].toBool() &&
+                   s["tree"].toBool() && !s["treeFloating"].toBool() && !s["plot"].toBool() &&
                    s["endpoint"].toBool() && s["watch"].toBool();
         }
         // The title-bar float button floats the dock and, from its floating

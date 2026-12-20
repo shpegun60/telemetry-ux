@@ -390,8 +390,8 @@ FocusScope {
                     { text: qsTr("5 s"), ms: 5000 },
                     { text: qsTr("10 s"), ms: 10000 }
                 ]
-                Component.onCompleted: currentIndex = Math.max(0, indexOfValue(view.live ? view.live.periodMs : 1000))
-                onActivated: if (view.live) view.live.periodMs = currentValue
+                Component.onCompleted: currentIndex = Math.max(0, indexOfValue(view.live ? view.live.interval : 1000))
+                onActivated: if (view.live) view.live.interval = currentValue
             }
             // A disabled button takes no hover: the wrapper says why it is off.
             Item {

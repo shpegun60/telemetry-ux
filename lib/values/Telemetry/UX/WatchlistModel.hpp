@@ -9,6 +9,7 @@
 #pragma once
 
 #include "WorkbenchTypes.hpp"
+#include <Telemetry/UX/Status.hpp>
 #include <Telemetry/UX/WatchSample.hpp>
 #include <Telemetry/UX/WatchFrame.hpp>
 #include <Telemetry/UX/WatchKey.hpp>
@@ -62,12 +63,8 @@ public:
 		NameRole,
 		StatusRole,
 		TextRole,
-		SampleRevisionRole,
-		SampleTextRole,
-		SampleEpochRole,
 		SampleValueRole, // double of the last Ok reading when exact, else no value
 		SampleExactRole, // whether that reading is a finite number a double holds exactly
-		StatusCodeRole,  // int(WatchStatus), stable across providers
 		WritableRole,    // the Field can be written from its row
 		EditorTextRole,  // canonical typed value; never reconstructed from a double/display text
 		EditorKindRole,
@@ -109,11 +106,14 @@ public:
 		HeldTextRole,
 		HeldReasonRole,
 		HeldKindRole,
-		// The row's last write (WL-9 C5): "pending" while it runs, then
-		// "confirmed", "differs" (read back otherwise) or "unconfirmed" (not
-		// read back, or the reply lost); "" for none. writtenText is what was
-		// written, in the row's format; writtenAt when (ms since the epoch).
-		WriteStateRole,
+		// The row's last write (WL-9 C5): writing while it runs; then its
+		// writeOutcome, a Telemetry.Outcome: Done (read back as written),
+		// Differs (read back otherwise) or Unknown (not read back, or the
+		// reply lost); None for no write, or one still running or refused
+		// (the row's held text says so). writtenText is what was written, in
+		// the row's format; writtenAt when (ms since the epoch).
+		WriteOutcomeRole,
+		WritingRole,
 		WrittenTextRole,
 		WrittenAtRole,
 		// When the row's bits last changed between two readings, in ms since
@@ -220,10 +220,10 @@ public:
 	// Drops what is held on a device other than device (a new descriptor).
 	void dropHeldExcept(const QString& device);
 	[[nodiscard]] QString heldText(int row) const;
-	// The row's write (WL-9 C5): "pending" with the text written, then its
-	// outcome; "" clears it. A pending write's change is the user's, never
-	// marked as the device's.
-	bool setWriteState(int row, const QString& state, const QString& written = {});
+	// The row's write (WL-9 C5): writing with the text written, then its
+	// outcome (None with writing false clears it). A running write's change is
+	// the user's, never marked as the device's.
+	bool setWriteOutcome(int row, Outcome outcome, bool writing = false, const QString& written = {});
 	// The next reading of every row is compared with none (a Start): it marks
 	// no change.
 	void forgetChanges();
@@ -282,23 +282,29 @@ public:
 	// The same value as a number for plotting, from the typed view, never from text.
 	[[nodiscard]] static WatchSample sampleOf(const telemetry::runtime::DynamicValueView& value);
 
+Q_SIGNALS:
+	// A row kept its place but took another key: unbindAll gave it an unresolved one when its
+	// device went. Whoever holds a row by its key (a write in flight) follows it with this.
+	void rowKeyChanged(WatchKey from, WatchKey to);
+
 private:
 	struct Row {
 		WatchKey key = 0;
 		quintptr token = 0;
-		QString name, member, status, text, sampleText, scope, refusal;
+		QString name, member, status, text, scope, refusal;
 		TypeId type = 0;
 		quint32 others = 0;
 		WatchEntry::Kind kind = WatchEntry::Kind::Members;
 		QVector<TypeId> steps;
 		std::optional<WatchNumberFormat> format;
-		quint64 sampleRevision = 0;
 		WatchSample sample;
 		bool writable = false;
 		WatchValueBits value{};
 		// WL-9: a held text, the row's write and its change mark.
 		QString heldText, heldReason, heldKind, heldDevice;
-		QString writeState, writtenText;
+		QString writtenText;
+		Outcome writeOutcome = Outcome::None;
+		bool writing = false;
 		qint64 writtenAt = 0, changedAt = 0;
 		quint8 pushed = 0;      // PushedRole
 		bool unsolicited = false; // PushedRole 3 while pushed is 0
@@ -326,7 +332,6 @@ private:
 	mutable quint64 rowOfMembership_ = ~quint64{0};
 	std::uint32_t session_ = 0;
 	std::uint64_t admission_ = 0;
-	quint64 sampleEpoch_ = 0;
 	WatchNumberFormat format_ = WatchNumberFormat::Original;
 	QHash<QString, WatchNumberFormat> pathFormats_;
 	// When each path's format was last set: past formatLimit, the paths not
