@@ -67,7 +67,7 @@ class TelemetryField : public SessionElement {
 	// value is the device's after it. And why the last one was not made, ""
 	// when it was.
 	Q_PROPERTY(bool writing READ writing NOTIFY writingChanged)
-	Q_PROPERTY(QString writeProblem READ writeProblem NOTIFY writeProblemChanged)
+	Q_PROPERTY(QString writeOutcomeText READ writeOutcomeText NOTIFY writeOutcomeTextChanged)
 	// How the last write ended: Telemetry.Done, Refused, or Unknown - the reply was
 	// lost and the device may have it; what is read next says. None meanwhile.
 	Q_PROPERTY(telemetry::ux::states::Outcome writeOutcome READ writeOutcome NOTIFY writeOutcomeChanged)
@@ -91,13 +91,13 @@ public:
 	Status status() const;
 	bool writable() const;
 	bool writing() const;
-	QString writeProblem() const;
+	QString writeOutcomeText() const;
 	Outcome writeOutcome() const;
 
 	// Writes a number, a bool, an enum's name or code, or a text as a panel
 	// takes it, then reads it back. Writes go one after another; of several to
 	// one path only the newest waits, so a slider may call it as it moves.
-	// False, with writeProblem saying why, when nothing will be sent.
+	// False, with writeOutcomeText saying why, when nothing will be sent.
 	Q_INVOKABLE bool write(const QVariant& value);
 
 Q_SIGNALS:
@@ -114,7 +114,7 @@ Q_SIGNALS:
 	void statusChanged();
 	void writableChanged();
 	void writingChanged();
-	void writeProblemChanged();
+	void writeOutcomeTextChanged();
 	void writeOutcomeChanged();
 
 private:

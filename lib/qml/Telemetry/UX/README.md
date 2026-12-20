@@ -453,7 +453,7 @@ device holds under it (`holdWatchText`, `dropWatchHeld`, the roles
 `heldText`, `heldReason`, `heldKind`); a double-click, F2 or Enter opens it
 again as it was typed, any value left in it is written, and Esc on the row
 drops it; a write shows as it runs and how it
-ended (`writeState`, `writtenText`, `writtenAt`); a value that changed is
+ended (`writing`, `writeOutcome`, `writtenText`, `writtenAt`); a value that changed is
 marked for a second (`changedAt`). The panel uses `KindIcon` and
 `ToolIcon`: a host calls `registerQmlTypes()` before loading it.
 

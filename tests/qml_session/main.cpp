@@ -445,7 +445,7 @@ Item {
 	QTest::qWait(50);
 	CHECK(!volts.available() && volts.text().isEmpty() && !volts.value().isValid() &&
 	      volts.problem() == QStringLiteral("No device is connected."));
-	CHECK(!volts.write(1) && volts.writeProblem() == QStringLiteral("No device is connected."));
+	CHECK(!volts.write(1) && volts.writeOutcomeText() == QStringLiteral("No device is connected."));
 
 	session.setPort(int(device.listener.port()));
 	CHECK(session.open());
@@ -491,14 +491,14 @@ Item {
 	CHECK(await([&] { return volts.available(); }) && voltageReads > left);
 
 	// The program does not change the device until it says so.
-	CHECK(!gain.writable() && !gain.write(2) && gain.writeProblem() == QStringLiteral("This program does not change the device."));
+	CHECK(!gain.writable() && !gain.write(2) && gain.writeOutcomeText() == QStringLiteral("This program does not change the device."));
 	session.setAllowChanges(true);
 	CHECK(await([&] { return gain.writable(); }) && !volts.writable());
 	// Not the panels': a person allows those for each connection.
 	CHECK(!session.provider()->allowMutations());
-	CHECK(gain.write(2.5) && gain.writing() && gain.writeProblem().isEmpty());
+	CHECK(gain.write(2.5) && gain.writing() && gain.writeOutcomeText().isEmpty());
 	CHECK(await([&] { return !gain.writing() && gain.text() == QStringLiteral("2.5"); }) && config.gain == 2.5F);
-	CHECK(gain.writeProblem().isEmpty() && config.enabled);
+	CHECK(gain.writeOutcomeText().isEmpty() && config.enabled);
 	CHECK(field("enabled").write(false) && mode.write(QStringLiteral("Run")));
 	CHECK(await([&] { return mode.text() == QStringLiteral("Run") && field("enabled").value() == QVariant(false); }));
 	CHECK(config.mode == Mode::Run && !config.enabled && config.gain == 2.5F);
@@ -506,13 +506,13 @@ Item {
 	CHECK(await([&] { return !mode.writing(); }));
 	// Refused before anything is sent: past the range, no value, read-only.
 	const auto sent = configWrites;
-	CHECK(!gain.write(20) && gain.writeProblem().contains(QStringLiteral("0 to 10 V/V")));
-	CHECK(!gain.write(QStringLiteral("much")) && !gain.writeProblem().isEmpty());
-	CHECK(!volts.write(1) && !volts.writeProblem().isEmpty() && !field("missing").write(1));
+	CHECK(!gain.write(20) && gain.writeOutcomeText().contains(QStringLiteral("0 to 10 V/V")));
+	CHECK(!gain.write(QStringLiteral("much")) && !gain.writeOutcomeText().isEmpty());
+	CHECK(!volts.write(1) && !volts.writeOutcomeText().isEmpty() && !field("missing").write(1));
 	CHECK(configWrites == sent && !gain.writing());
 	// Refused by the device: why is said, and the value is the device's.
 	CHECK(gain.write(7) && await([&] { return !gain.writing(); }));
-	CHECK(!gain.writeProblem().isEmpty() && config.gain == 2.5F && await([&] { return gain.text() == QStringLiteral("2.5"); }));
+	CHECK(!gain.writeOutcomeText().isEmpty() && config.gain == 2.5F && await([&] { return gain.text() == QStringLiteral("2.5"); }));
 	// A slider moved fast: the last place stands, the ones passed are not all sent.
 	const auto dragged = configWrites;
 	for (int step = 0; step <= 100; ++step) {
@@ -520,7 +520,7 @@ Item {
 		if (step % 10 == 0)
 			QTest::qWait(1);
 	}
-	CHECK(await([&] { return !gain.writing() && gain.text() == QStringLiteral("5"); }) && config.gain == 5.0F && gain.writeProblem().isEmpty());
+	CHECK(await([&] { return !gain.writing() && gain.text() == QStringLiteral("5"); }) && config.gain == 5.0F && gain.writeOutcomeText().isEmpty());
 	CHECK(configWrites - dragged < 50);
 
 	// The device gone and back: the last reading stays, marked; then goes on
@@ -536,7 +536,7 @@ Item {
 	// The connection ends with a write on its way.
 	CHECK(gain.write(3) && gain.writing());
 	device.listener.disconnectClient();
-	CHECK(await([&] { return !gain.writing(); }) && !gain.writeProblem().isEmpty());
+	CHECK(await([&] { return !gain.writing(); }) && !gain.writeOutcomeText().isEmpty());
 
 	// What a handler of one field's change does to the others on its path: one
 	// destroyed, one moved to another path. Then the session itself goes.
@@ -701,15 +701,15 @@ TelemetryWindow {
 	QTest::qWait(100);
 	CHECK(places() == QList<double>({2, 2.5, 3, 3.5, 4}));
 	CHECK(std::is_sorted(readings.cbegin(), readings.cend()) && readings.last() == 4.0 && !lost);
-	CHECK(config.gain == 4.0F && configWrites - written <= 5 && gain.writeProblem().isEmpty());
+	CHECK(config.gain == 4.0F && configWrites - written <= 5 && gain.writeOutcomeText().isEmpty());
 
 	// What the device holds already is written: nothing is sent, nothing refused.
 	const auto same = configWrites;
-	CHECK(gain.write(4) && await([&] { return !gain.writing(); }) && gain.writeProblem().isEmpty());
+	CHECK(gain.write(4) && await([&] { return !gain.writing(); }) && gain.writeOutcomeText().isEmpty());
 	CHECK(gain.value() == QVariant(4.0) && gain.wanted() == QVariant(4.0));
 	// There by another program's hand while this one asks for it.
 	config.gain = 6;
-	CHECK(gain.write(6) && await([&] { return !gain.writing(); }) && gain.writeProblem().isEmpty() && configWrites == same);
+	CHECK(gain.write(6) && await([&] { return !gain.writing(); }) && gain.writeOutcomeText().isEmpty() && configWrites == same);
 	CHECK(gain.value() == QVariant(6.0) && place() == 6);
 
 	// Not taken: the device's answer (it takes no 7), and one never sent
@@ -718,19 +718,19 @@ TelemetryWindow {
 		QTest::keyClick(window, Qt::Key_Right);
 		QTest::keyClick(window, Qt::Key_Right);
 		CHECK(place() == 7 && await([&] { return !gain.writing(); }));
-		CHECK(!gain.writeProblem().isEmpty() && await([&] { return place() == config.gain; }) && config.gain < 7);
+		CHECK(!gain.writeOutcomeText().isEmpty() && await([&] { return place() == config.gain; }) && config.gain < 7);
 		config.gain = 6;
 		CHECK(await([&] { return place() == 6; }));
 	}
 	CHECK(gain.write(10) && await([&] { return !gain.writing() && place() == 10; }));
 	for (int time = 0; time < 2; ++time) {
 		QTest::keyClick(window, Qt::Key_Right);
-		CHECK(place() == 10 && gain.wanted() == QVariant(10.0) && gain.writeProblem().contains(QStringLiteral("0 to 10 V/V")));
+		CHECK(place() == 10 && gain.wanted() == QVariant(10.0) && gain.writeOutcomeText().contains(QStringLiteral("0 to 10 V/V")));
 	}
 	// It stays said while the readings go on, until a write that is taken.
 	QTest::qWait(150);
-	CHECK(gain.writeProblem().contains(QStringLiteral("0 to 10 V/V")) && gain.available());
-	CHECK(gain.write(9) && gain.writeProblem().isEmpty() && await([&] { return !gain.writing() && place() == 9; }));
+	CHECK(gain.writeOutcomeText().contains(QStringLiteral("0 to 10 V/V")) && gain.available());
+	CHECK(gain.write(9) && gain.writeOutcomeText().isEmpty() && await([&] { return !gain.writing() && place() == 9; }));
 	// Moved by someone else: it follows.
 	config.gain = 3;
 	CHECK(await([&] { return place() == 3; }));
@@ -986,8 +986,8 @@ void sharing()
 	CHECK(slowHeard > 8);
 	// Written while it is the Watchlist's: the field's own way, read back.
 	CHECK(gain->write(4) && gain->writing() && gain->wanted() == QVariant(4.0));
-	CHECK(await([&] { return !gain->writing(); }) && gain->value() == QVariant(4.0) && config.gain == 4.0F && gain->writeProblem().isEmpty());
-	CHECK(!gain->write(40) && gain->writeProblem().contains(QStringLiteral("0 to 10 V/V")));
+	CHECK(await([&] { return !gain->writing(); }) && gain->value() == QVariant(4.0) && config.gain == 4.0F && gain->writeOutcomeText().isEmpty());
+	CHECK(!gain->write(40) && gain->writeOutcomeText().contains(QStringLiteral("0 to 10 V/V")));
 	// A slower Watchlist does not serve: the field keeps its own pace.
 	panels.setWatchIntervalMs(1000);
 	asked = rate();
@@ -1050,7 +1050,7 @@ void neverBack()
 		for (const auto& each : hearing)
 			QObject::disconnect(each);
 		CHECK(!back);
-		CHECK(made && gain.value() == now && gain.writeProblem().isEmpty() && config.gain == float(written));
+		CHECK(made && gain.value() == now && gain.writeOutcomeText().isEmpty() && config.gain == float(written));
 	}
 }
 
@@ -1222,7 +1222,7 @@ QtObject {
 	CHECK(await([&] { return page->property("away").toBool(); }));
 	configWritten = {};
 	CHECK(gain.writeOutcome() == Outcome::Unknown && config.gain == 3.0F);
-	CHECK(mode.writeOutcome() == Outcome::Refused && mode.writeProblem() == QStringLiteral("The connection ended before it was sent.") && config.mode == Mode::Idle);
+	CHECK(mode.writeOutcome() == Outcome::Refused && mode.writeOutcomeText() == QStringLiteral("The connection ended before it was sent.") && config.mode == Mode::Idle);
 	CHECK(wave.status() == Status::NoDevice && !wave.values().isEmpty());
 }
 

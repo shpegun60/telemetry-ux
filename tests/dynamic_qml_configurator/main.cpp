@@ -1568,21 +1568,23 @@ static void operationOutcomes()
 		log.record(outcome);
 	});
 	const auto value = [&](int at, const char* key) { return told.value(at).value(QLatin1String(key)).toString(); };
+	const auto outcome = [&](int at) { return told.value(at).value(QStringLiteral("result")).toInt(); };
+	using telemetry::ux::Outcome;
 	// A Command: "pending" at once, then its outcome under the same key.
 	select(provider, "Reset");
 	CHECK(provider.executeCommand());
-	CHECK(told.size() == 1 && value(0, "result") == QStringLiteral("pending") &&
+	CHECK(told.size() == 1 && outcome(0) == int(Outcome::None) &&
 	      value(0, "text") == QStringLiteral("executing…") && value(0, "path") == QStringLiteral("device/Reset") &&
 	      value(0, "kind") == QStringLiteral("command") && value(0, "source") == QStringLiteral("Command") &&
 	      value(0, "values").isEmpty() && !value(0, "key").isEmpty());
 	h.pump();
-	CHECK(told.size() == 2 && value(1, "key") == value(0, "key") && value(1, "result") == QStringLiteral("ok") &&
+	CHECK(told.size() == 2 && value(1, "key") == value(0, "key") && outcome(1) == int(Outcome::Done) &&
 	      value(1, "text") == QStringLiteral("executed") && value(1, "path") == QStringLiteral("device/Reset"));
-	// Accepted is not confirmed finished: a doubt.
+	// Accepted is not confirmed finished: the Log warns.
 	select(provider, "Accept");
 	CHECK(provider.executeCommand());
 	h.pump();
-	CHECK(told.size() == 4 && value(3, "result") == QStringLiteral("doubt") &&
+	CHECK(told.size() == 4 && outcome(3) == int(Outcome::Accepted) &&
 	      value(3, "text") == QStringLiteral("accepted · not confirmed finished") && value(3, "key") != value(1, "key"));
 	// One value written: its place in the Field and the value, then what the
 	// device reads back - the truth, clamped or not.
@@ -1593,10 +1595,10 @@ static void operationOutcomes()
 	CHECK(provider.beginEdit() && edit(provider, "limit", "7"));
 	CHECK(provider.apply());
 	h.pump();
-	CHECK(told.size() == 6 && value(4, "result") == QStringLiteral("pending") && value(4, "text") == QStringLiteral("writing…") &&
+	CHECK(told.size() == 6 && outcome(4) == int(Outcome::None) && value(4, "text") == QStringLiteral("writing…") &&
 	      value(5, "path") == QStringLiteral("device/Config.limit") && value(5, "values") == QStringLiteral("= 7") &&
 	      value(5, "kind") == QStringLiteral("value") && value(5, "source") == QStringLiteral("Field") &&
-	      value(5, "result") == QStringLiteral("ok") && value(5, "text") == QStringLiteral("written · read back 7"));
+	      outcome(5) == int(Outcome::Done) && value(5, "text") == QStringLiteral("written · read back 7"));
 	CHECK(provider.beginEdit() && edit(provider, "limit", "101"));
 	CHECK(provider.apply());
 	h.pump();
@@ -1617,14 +1619,14 @@ static void operationOutcomes()
 	h.pump();
 	CHECK(told.size() == 12 && value(11, "path") == QStringLiteral("device/Scale") &&
 	      value(11, "values") == QStringLiteral("(2, 3) → 6") && value(11, "kind") == QStringLiteral("service") &&
-	      value(11, "result") == QStringLiteral("ok") && value(11, "text").startsWith(QStringLiteral("called · ")) &&
+	      outcome(11) == int(Outcome::Done) && value(11, "text").startsWith(QStringLiteral("called · ")) &&
 	      value(11, "text").endsWith(QStringLiteral(" ms")));
 	// Refused by the device: its reason, an error by kind.
 	select(provider, "Inspect");
 	CHECK(edit(provider, "multiplier", "0"));
 	CHECK(provider.callService());
 	h.pump();
-	CHECK(told.size() == 14 && value(13, "result") == QStringLiteral("refused") &&
+	CHECK(told.size() == 14 && outcome(13) == int(Outcome::Refused) &&
 	      value(13, "values") == QStringLiteral("(0)") &&
 	      value(13, "text") == QStringLiteral("refused · the device does not take these request values"));
 	// One line per operation, the pending never shown: they were quick.

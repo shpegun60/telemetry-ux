@@ -1713,12 +1713,25 @@ void watchRowWrite()
 	CHECK(provider->canWriteWatch());
 	CHECK(!provider->writeWatch(1, QStringLiteral("5"))); // read-only Field
 	QSignalSpy finished(provider, &ux::DynamicConfiguratorProvider::watchWriteFinished);
+	// The Log's result is an Outcome (AC-1h 2.3): Done once read back, Refused
+	// for a value not sent and for one the device refused.
+	QList<QVariantMap> told;
+	QObject::connect(provider, &ux::DynamicConfiguratorProvider::operationOutcome, provider,
+	                 [&](const QVariantMap& outcome) { told.push_back(outcome); });
+	const auto toldOutcome = [&] {
+		return told.isEmpty() ? -1 : told.last().value(QStringLiteral("result")).toInt();
+	};
+	const auto rowOutcome = [&] { return rows->data(rows->index(0, 0), ux::WatchlistModel::WriteOutcomeRole).toInt(); };
 	auto writes = peer.nativeWrites();
 	CHECK(provider->writeWatch(0, QStringLiteral("1234")));
 	CHECK(provider->watchWriting() && !provider->canWriteWatch());
+	CHECK(rows->data(rows->index(0, 0), ux::WatchlistModel::WritingRole).toBool() && rowOutcome() == int(ux::Outcome::None) &&
+	      toldOutcome() == int(ux::Outcome::None));
 	CHECK(await([&] {
 		return finished.count() == 1;
 	}));
+	CHECK(toldOutcome() == int(ux::Outcome::Done) && rowOutcome() == int(ux::Outcome::Done) &&
+	      !rows->data(rows->index(0, 0), ux::WatchlistModel::WritingRole).toBool());
 	CHECK(finished.last().at(0).toBool() && peer.nativeWrites() == writes + 1);
 	CHECK(provider->watchWriteOutcome().startsWith(QStringLiteral("Wrote ")) &&
 	      provider->watchWriteOutcome().endsWith(QStringLiteral(" · device/Setpoint = 1234 · read back 1234")));
@@ -1737,6 +1750,7 @@ void watchRowWrite()
 	}));
 	CHECK(!finished.last().at(0).toBool() && peer.nativeWrites() == writes);
 	CHECK(provider->watchWriteOutcome().contains(QStringLiteral("not written: “twelve” is not a number for ")));
+	CHECK(toldOutcome() == int(ux::Outcome::Refused)); // never sent: known not done
 	// The device refuses a value above its limit; the row keeps the old one
 	// and holds the refused text, read once to say what the device holds
 	// (WL-9 C4).
@@ -1748,6 +1762,7 @@ void watchRowWrite()
 	CHECK(provider->watchWriteOutcome().startsWith(QStringLiteral("Write refused ")) &&
 	      provider->watchWriteOutcome().contains(QStringLiteral(" · device/Setpoint = 200000 · ")) &&
 	      provider->watchWriteKind() == QStringLiteral("refused"));
+	CHECK(toldOutcome() == int(ux::Outcome::Refused) && rowOutcome() == int(ux::Outcome::None)); // the device said no
 	{
 		auto* watched = provider->watchlist();
 		CHECK(watched->data(watched->index(0, 0), ux::WatchlistModel::HeldTextRole).toString() == QStringLiteral("200000") &&
@@ -1806,6 +1821,14 @@ void watchRowWriteUnknown()
 	CHECK(field.isValid());
 	CHECK(provider->addWatchMany({QVariant::fromValue(field)}).value("added").toInt() == 1);
 	QSignalSpy finished(provider, &ux::DynamicConfiguratorProvider::watchWriteFinished);
+	// What the Log is told (AC-1h 2.3): its result is an Outcome, and an operation
+	// lost after it was sent is Unknown, never Refused.
+	QList<QVariantMap> told;
+	QObject::connect(provider, &ux::DynamicConfiguratorProvider::operationOutcome, provider,
+	                 [&](const QVariantMap& outcome) { told.push_back(outcome); });
+	const auto toldOutcome = [&] {
+		return told.isEmpty() ? -1 : told.last().value(QStringLiteral("result")).toInt();
+	};
 	bool armed = false;
 	QObject::connect(&presentation, &ux::QtConnectionBinding::operationFinished, &presentation,
 	                 [&](const QVariantMap& facts) {
@@ -1829,6 +1852,11 @@ void watchRowWriteUnknown()
 	CHECK(!provider->watchWriteOutcome().contains(QStringLiteral("not written")) &&
 	      provider->watchWriteKind() == QStringLiteral("unconfirmed"));
 	CHECK(!provider->watchWriting() && connection.recoveryRequired());
+	// Sent, then lost: the Log's line says Unknown, never Refused. (The row's own roles are not
+	// checked here: in this scenario the provider no longer finds the write's row, so it never
+	// sets them - the same code path as before the rename, and why is not established. The
+	// Field element's Unknown for a lost write is held in tests/qml_session.)
+	CHECK(toldOutcome() == int(ux::Outcome::Unknown));
 	const auto writes = peer.nativeWrites();
 	connect(connection, peer);
 	CHECK(!connection.recoveryRequired() && peer.nativeWrites() == writes && finished.count() == 1);
