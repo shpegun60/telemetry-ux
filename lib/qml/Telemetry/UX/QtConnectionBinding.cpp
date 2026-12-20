@@ -527,7 +527,7 @@ bool QtConnectionBinding::setPresentation(const QByteArray& json)
 		if (provider && !provider->canSetPresentation())
 			return false;
 	auto overlay = presentation_;
-	if (!overlay.replace(json, presentationError_)) {
+	if (!overlay.replace(json, presentationProblem_)) {
 		Q_EMIT stateChanged();
 		return false;
 	}
@@ -546,9 +546,9 @@ bool QtConnectionBinding::setPresentation(const QByteArray& json)
 	return true;
 }
 
-QString QtConnectionBinding::presentationError() const
+QString QtConnectionBinding::presentationProblem() const
 {
-	return presentationError_;
+	return presentationProblem_;
 }
 
 bool QtConnectionBinding::connected() const
@@ -556,7 +556,7 @@ bool QtConnectionBinding::connected() const
 	return session_ && session_->ready();
 }
 
-QString QtConnectionBinding::lastError() const
+QString QtConnectionBinding::problem() const
 {
 	return session_ ? session_->lastError() : QStringLiteral("Connection is closed");
 }

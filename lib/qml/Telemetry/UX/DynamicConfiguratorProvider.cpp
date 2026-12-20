@@ -920,7 +920,7 @@ struct DynamicConfiguratorProvider::Impl {
 	int category = 0;
 	quint32 responseId = 0;
 	PresentationOverlay presentation;
-	QString presentationError;
+	QString presentationProblem;
 	bool allowed = false, updating = false;
 	QSet<quintptr> invalid;
 	QMetaObject::Connection changed, destroyed;
@@ -2455,7 +2455,7 @@ bool DynamicConfiguratorProvider::setPresentation(const QByteArray& json)
 	if (!canSetPresentation())
 		return false;
 	auto overlay = p->presentation;
-	if (!overlay.replace(json, p->presentationError)) {
+	if (!overlay.replace(json, p->presentationProblem)) {
 		p->notify();
 		return false;
 	}
@@ -2476,15 +2476,15 @@ void DynamicConfiguratorProvider::setPresentationOverlay(const PresentationOverl
 		return;
 	p->updating = true;
 	p->presentation = overlay;
-	p->presentationError.clear();
+	p->presentationProblem.clear();
 	p->present();
 	p->updating = false;
 	p->notify();
 }
 
-QString DynamicConfiguratorProvider::presentationError() const
+QString DynamicConfiguratorProvider::presentationProblem() const
 {
-	return d->presentationError;
+	return d->presentationProblem;
 }
 
 QAbstractItemModel* DynamicConfiguratorProvider::endpoints() const

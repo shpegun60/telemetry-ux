@@ -222,7 +222,7 @@ void catalogue(const RecordingContext& parameters)
     CHECK(populated && empty && second);
     query.maximumSeries=3;const auto limited=read(reader,query);
     CHECK(limited.error.isEmpty() && limited.truncated && limited.seriesList.size()==3);
-    query.maximumSeries=4097;CHECK(reader.query(query)==0 && !reader.error().isEmpty());
+    query.maximumSeries=4097;CHECK(reader.query(query)==0 && !reader.problem().isEmpty());
 }
 void cursor(const RecordingContext& parameters)
 {
@@ -265,7 +265,7 @@ void refusals(const RecordingContext& parameters)
     auto result=read(reader,query);CHECK(!result.error.isEmpty());CHECK(!QFileInfo::exists(QDir(parameters.folder).filePath(QStringLiteral("devices/missing"))));
     query=request(parameters);query.file=QStringLiteral("../outside.sqlite");CHECK(!read(reader,query).error.isEmpty());
     query=request(parameters);query.session=999;CHECK(!read(reader,query).error.isEmpty());
-    query=request(parameters);query.maximumPoints=4097;CHECK(reader.query(query)==0 && !reader.error().isEmpty());
+    query=request(parameters);query.maximumPoints=4097;CHECK(reader.query(query)==0 && !reader.problem().isEmpty());
     const auto directory=QDir(parameters.folder).filePath(QStringLiteral("devices/source_1/recordings/"));
     const auto original=QDir(parameters.folder).filePath(parameters.file);
     for(const auto& item:std::array<std::pair<QString,QString>,3>{

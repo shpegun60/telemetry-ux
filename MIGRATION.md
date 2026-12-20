@@ -3626,3 +3626,27 @@ and the `framed` of `WatchlistPanel` and `EndpointTreePanel`. Internal helpers t
 reachable (`EndpointPanel.closeRootRow`, the Watchlist row's `finishEdit`, `pencilRoom`, the
 row's `foldedPreview`) are gone without a replacement.
 
+
+## One name for why, one for how it ended, one for how often (UX-3, December 2026)
+
+Three rules for names in the UX library, one commit each. QML names fail when the line
+runs, not when the host builds, so search the host for every old name below. Nothing else
+changes: the words, the look and the behaviour stay.
+
+### R1: a sentence saying why something cannot be done is `problem`
+
+`problem` is empty when there is none; a qualified one is `<thing>Problem`. `error` names
+only a severity (`Theme.error`, the Log's `errorCount`).
+
+| Was | Now |
+| --- | --- |
+| `CapabilityContent.error`, `DescriptorContent.error`, `JsonContent.error`, `ModbusMapContent.error`, `ValuesContent.error` | `problem` |
+| `DeviceFilesModel.error` | `problem` |
+| `FileContent.error`, `FileContent.codecError` | `problem`, `codecProblem` |
+| `QtConnectionBinding.lastError` | `problem` |
+| `QtConnectionBinding.presentationError`, `DynamicConfiguratorProvider.presentationError` | `presentationProblem` |
+| C++ `RecordingHistory::error()`, `HistoryReader::error()` | `problem()` |
+
+Not renamed here: the SDK's `ConnectionSession::lastError()` (it stays), and the map keys
+`error` of `exportModbusMap` and `watchEditPreview`, which change with the provider's own
+facets.

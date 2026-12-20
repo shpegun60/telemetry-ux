@@ -275,7 +275,7 @@ DescriptorContent::DescriptorContent(const QByteArray& bytes, QObject* parent)
 	tree_.populate = [this](Node& node) { populate(node); };
 	// The reason in words first; the parse below then only builds.
 	if (const auto problem = check(bytes); problem.kind != Problem::None) {
-		error_ = phrase(problem);
+		problem_ = phrase(problem);
 		return;
 	}
 	auto parsedSchema = std::make_unique<Schema>();
@@ -285,7 +285,7 @@ DescriptorContent::DescriptorContent(const QByteArray& bytes, QObject* parent)
 	rt::RuntimeSchemaWorkspace sizing{{}, {}, {}, {}, {}};
 	const auto required = rt::RuntimeSchema::parse(input, sizing);
 	if (!required && required.status != rt::Status::Capacity) {
-		error_ = phrase({Problem::Layout});
+		problem_ = phrase({Problem::Layout});
 		return;
 	}
 	parsedSchema->types.resize(required.requirements.types);
@@ -298,7 +298,7 @@ DescriptorContent::DescriptorContent(const QByteArray& bytes, QObject* parent)
 	    parsedSchema->endpoints);
 	const auto parsed = rt::RuntimeSchema::parse(input, *parsedSchema->workspace);
 	if (!parsed) {
-		error_ = phrase({Problem::Layout});
+		problem_ = phrase({Problem::Layout});
 		return;
 	}
 	parsedSchema->schema = parsed.schema;

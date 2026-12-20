@@ -109,7 +109,7 @@ public:
 class ValuesContent final : public QObject {
 	Q_OBJECT
 	Q_PROPERTY(bool valid READ valid NOTIFY shownChanged)
-	Q_PROPERTY(QString error READ error NOTIFY shownChanged)
+	Q_PROPERTY(QString problem READ problem NOTIFY shownChanged)
 	// A values file whose descriptor was not found: useDescriptor() supplies it.
 	Q_PROPERTY(bool needsDescriptor READ needsDescriptor NOTIFY shownChanged)
 	// While it needs one: the connected device's descriptor fingerprint in
@@ -138,7 +138,7 @@ class ValuesContent final : public QObject {
 	Q_PROPERTY(int waiting READ waiting NOTIFY snapshotsChanged)
 public:
 	// Reads bytes against descriptor (the descriptor.bin bytes whose
-	// fingerprint the values header names). error() when the bytes are not a
+	// fingerprint the values header names). problem() when the bytes are not a
 	// values file, or not a snapshot of that descriptor. An empty descriptor
 	// leaves it needing one, the fingerprint known.
 	ValuesContent(const QByteArray& bytes, const QByteArray& descriptor, QObject* parent = nullptr);
@@ -146,7 +146,7 @@ public:
 
 	bool valid() const noexcept { return valid_; }
 	bool needsDescriptor() const noexcept { return needsDescriptor_; }
-	QString error() const { return error_; }
+	QString problem() const { return problem_; }
 	quint64 fingerprint() const noexcept { return fingerprint_; }
 	QString connectedFingerprintGroups() const { return connectedGroups_; }
 	// Set by the codec when it is made; the view's words depend on it.
@@ -249,7 +249,7 @@ private:
 	bool valid_ = false, held_ = false, needsDescriptor_ = false, findLimited_ = false;
 	mutable bool copyCut_ = false;
 	quint64 fingerprint_ = 0;
-	QString error_, fingerprintGroups_, connectedGroups_, besideProblem_;
+	QString problem_, fingerprintGroups_, connectedGroups_, besideProblem_;
 	QVariantList regions_;
 	// The file as opened, the shown snapshot, and the newest one waiting while held.
 	QByteArray original_, last_, pending_;

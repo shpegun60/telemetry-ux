@@ -528,7 +528,7 @@ DeviceFileTransfers::State ended(DeviceFileTransfers& transfers, int row)
 
 void tree(qt::ConnectionSession& session, DeviceFilesModel& files)
 {
-	CHECK(files.available() && files.fileCount() == 4 && files.error().isEmpty());
+	CHECK(files.available() && files.fileCount() == 4 && files.problem().isEmpty());
 	CHECK(files.rowCount() == 3); // telemetry, logs, cfg: the device's order
 	const auto telemetryFolder = files.index(0, 0);
 	const auto logs = files.index(1, 0);
@@ -1374,7 +1374,7 @@ void openInViewer(qt::ConnectionSession& session, DeviceFilesModel& files, const
 	}));
 	// Progress is published at most every 500 ms; a quicker read shows none between.
 	CHECK((sawProgress || reading.elapsed() < 500) && content->loaded() && content->size() == largeBytes.size() &&
-	      content->error().isEmpty());
+	      content->problem().isEmpty());
 	// Shown, with nothing to add: the tab says it all, and the row has left.
 	CHECK(transfers.rowCount() == 0);
 	CHECK(!open.data(open.index(0), OpenFiles::LoadingRole).toBool());
@@ -1472,7 +1472,7 @@ void openInViewer(qt::ConnectionSession& session, DeviceFilesModel& files, const
 	CHECK(failed && await([&] {
 		return !failed->loading();
 	}));
-	CHECK(!failed->loaded() && failed->error().startsWith(QStringLiteral("Could not read events.csv: Could not write")));
+	CHECK(!failed->loaded() && failed->problem().startsWith(QStringLiteral("Could not read events.csv: Could not write")));
 
 	// Cancel while reading: the read stops; the host closes the tab.
 	const auto cancelLocal = folder + QStringLiteral("/open/again.bin");
@@ -1512,7 +1512,7 @@ void destroyedMidway(qt::ConnectionSession& session, DeviceFilesModel& files, co
 	CHECK(await([&] {
 		return !files.loading();
 	}));
-	CHECK(files.fileCount() == 4 && files.error().isEmpty());
+	CHECK(files.fileCount() == 4 && files.problem().isEmpty());
 }
 
 // The session runs only when it has work: while the device keeps a piece back
@@ -1629,7 +1629,7 @@ void fileContent(const QString& folder)
 	CHECK(named.tabular() && named.table()->rowCount() == 1);
 	FileContent missing;
 	missing.setLocalFile(folder + QStringLiteral("/none.bin"));
-	CHECK(!missing.loaded() && !missing.error().isEmpty());
+	CHECK(!missing.loaded() && !missing.problem().isEmpty());
 
 	// The open files: the same copy again is the same row, read anew; Close
 	// removes it.
@@ -1691,7 +1691,7 @@ void codecs(const QString& folder)
 	CHECK(content && content->loaded() && parses == 1 && seenPath == QStringLiteral("/data/good.demo"));
 	CHECK(content->decoded() && content->decoded()->objectName() == QStringLiteral("abcd"));
 	CHECK(content->decoded()->parent() == content && content->codecName() == QStringLiteral("Demo"));
-	CHECK(content->format() == QStringLiteral("Demo") && content->codecError().isEmpty());
+	CHECK(content->format() == QStringLiteral("Demo") && content->codecProblem().isEmpty());
 	CHECK(content->codecView() == QUrl(QStringLiteral("qrc:/Demo.qml")));
 	// Hex stays on offer under the codec's view.
 	CHECK(content->hex()->rowCount() == 1);
@@ -1711,7 +1711,7 @@ void codecs(const QString& folder)
 	open.open(bad, QStringLiteral("/data/bad.demo"));
 	auto* broken = open.contentFor(bad);
 	CHECK(broken && broken->loaded() && !broken->decoded() && parses == 3);
-	CHECK(broken->codecError() == QStringLiteral("Not a valid Demo file: shorter than its header"));
+	CHECK(broken->codecProblem() == QStringLiteral("Not a valid Demo file: shorter than its header"));
 	CHECK(broken->format() == QStringLiteral("Text") && broken->codecName().isEmpty());
 
 	// Another format is never parsed by it.
@@ -1782,7 +1782,7 @@ void truncatedList()
 	if (!listed)
 		std::printf("The 4100-file list did not finish in %lld ms\n", static_cast<long long>(took.elapsed()));
 	CHECK(listed);
-	CHECK(files.truncated() && files.fileCount() == DeviceFilesModel::maxFiles && files.error().isEmpty());
+	CHECK(files.truncated() && files.fileCount() == DeviceFilesModel::maxFiles && files.problem().isEmpty());
 	const auto folder = files.index(0, 0);
 	CHECK(files.data(folder, DeviceFilesModel::FileCountRole).toInt() == DeviceFilesModel::maxFiles);
 	const auto last = files.index(DeviceFilesModel::maxFiles - 1, 0, folder);
@@ -2481,7 +2481,7 @@ void descriptorCodec(const QString& folder)
 	open.open(other, QStringLiteral("/telemetry/descriptor.bin"));
 	auto* broken = open.contentFor(other);
 	CHECK(broken && !broken->decoded() &&
-	      broken->codecError() == QStringLiteral("This descriptor cannot be read: its bytes are not laid out as a "
+	      broken->codecProblem() == QStringLiteral("This descriptor cannot be read: its bytes are not laid out as a "
 	                                             "descriptor (at byte 0). It is shown as Hex.") &&
 	      broken->format() == QStringLiteral("Binary"));
 
@@ -2573,7 +2573,7 @@ void valuesCodec(const QString& folder)
 	CHECK(content && content->codecName() == QStringLiteral("Values") && content->format() == QStringLiteral("Values"));
 	CHECK(content->codecView().toString().endsWith(QStringLiteral("ValuesView.qml")));
 	auto* values = qobject_cast<ValuesContent*>(content->decoded());
-	CHECK(values && values->valid() && !values->needsDescriptor() && values->error().isEmpty());
+	CHECK(values && values->valid() && !values->needsDescriptor() && values->problem().isEmpty());
 	CHECK(values->fingerprint() == descriptor.fingerprint() && values->fingerprintGroups().split(QLatin1Char(' ')).size() == 4);
 	CHECK(values->summary() == QStringLiteral("1 Field in 1 group") && values->snapshots() == 1);
 	// The header's six fields, and the Field's token with its status and value.
@@ -2671,7 +2671,7 @@ void valuesCodec(const QString& folder)
 	const auto wrong = write(QStringLiteral("loose/values-wrong.bin"), wrongVersion);
 	open.open(wrong, QStringLiteral("/telemetry/values.bin"));
 	auto* refused = open.contentFor(wrong);
-	CHECK(refused && !refused->decoded() && refused->codecError().startsWith(QStringLiteral("Not a valid Values file:")) &&
+	CHECK(refused && !refused->decoded() && refused->codecProblem().startsWith(QStringLiteral("Not a valid Values file:")) &&
 	      refused->format() == QStringLiteral("Binary"));
 }
 
@@ -2727,7 +2727,7 @@ void descriptorWords(const QString& folder)
 	CHECK(DescriptorContent::check(older).kind == Kind::OldMinor && DescriptorContent::check(older).at == 6);
 	CHECK(words(older) == QStringLiteral("Descriptor v3.0 is not supported: this SDK reads descriptor v3.1 only"));
 	DescriptorContent fromOlder(older);
-	CHECK(!fromOlder.valid() && fromOlder.error() == words(older));
+	CHECK(!fromOlder.valid() && fromOlder.problem() == words(older));
 	auto minor = named;
 	minor[6] = 2;
 	CHECK(words(minor) == QStringLiteral("its bytes are not laid out as a descriptor (at byte 6)"));
@@ -2749,7 +2749,7 @@ void descriptorWords(const QString& folder)
 	CHECK(words(record) == QStringLiteral("its bytes are not laid out as a descriptor"));
 	// The content's own error is the same phrase.
 	DescriptorContent fromChanged(changed);
-	CHECK(!fromChanged.valid() && fromChanged.error() == QStringLiteral("its fingerprint does not match its content"));
+	CHECK(!fromChanged.valid() && fromChanged.problem() == QStringLiteral("its fingerprint does not match its content"));
 
 	// In the viewer: the sentence for a copy changed after it was built.
 	telemetry::ux::OpenFiles open;
@@ -2758,11 +2758,11 @@ void descriptorWords(const QString& folder)
 	open.open(changedCopy, QStringLiteral("/telemetry/descriptor.bin"));
 	auto* shown = open.contentFor(changedCopy);
 	CHECK(shown && !shown->decoded() && shown->format() == QStringLiteral("Binary") &&
-	      shown->codecError() == QStringLiteral("This descriptor cannot be read: its fingerprint does not match its "
+	      shown->codecProblem() == QStringLiteral("This descriptor cannot be read: its fingerprint does not match its "
 	                                            "content, so it was changed after it was built. It is shown as Hex."));
 	const auto emptyCopy = write(QStringLiteral("words/empty/descriptor.bin"), {});
 	open.open(emptyCopy, QStringLiteral("/telemetry/descriptor.bin"));
-	CHECK(open.contentFor(emptyCopy)->codecError() ==
+	CHECK(open.contentFor(emptyCopy)->codecProblem() ==
 	      QStringLiteral("This descriptor cannot be read: it is empty. It is shown as Text."));
 
 	// values.bin beside the changed descriptor: its header names the right
@@ -3120,11 +3120,11 @@ void readOnlyFiles(const QString& folder)
 	content->setEditing(true);
 	CHECK(!content->editing() && !content->overwrite(0, QByteArray("X")) && !content->modified());
 	// Broken: the codec says why; Restore, then Save, and it reads.
-	CHECK(!content->decoded() && content->codecError().contains(QStringLiteral("fingerprint")));
+	CHECK(!content->decoded() && content->codecProblem().contains(QStringLiteral("fingerprint")));
 	CHECK(content->hasReference() && content->referenceDiffers() == 1);
 	CHECK(content->restoreReference().isEmpty() && content->modified() && !content->editing());
 	CHECK(content->save().isEmpty() && !content->modified() && readBack(copy) == deviceBytes);
-	CHECK(content->codecName() == QStringLiteral("Descriptor") && content->decoded() && content->codecError().isEmpty());
+	CHECK(content->codecName() == QStringLiteral("Descriptor") && content->decoded() && content->codecProblem().isEmpty());
 	CHECK(content->readOnlyReason() == reason);
 	// Another device path: editable.
 	open.open(other, QStringLiteral("/config/settings.csv"));
@@ -3141,7 +3141,7 @@ void readOnlyFiles(const QString& folder)
 	auto* fromDisk = open.contentFor(loose);
 	fromDisk->setEditing(true);
 	CHECK(fromDisk->readOnlyReason().isEmpty() && fromDisk->editing() && !fromDisk->decoded() &&
-	      !fromDisk->codecError().isEmpty());
+	      !fromDisk->codecProblem().isEmpty());
 	CHECK(fromDisk->overwrite(0, QByteArray("T")) && fromDisk->editing());
 }
 
@@ -4136,20 +4136,20 @@ void jsonCodec(const QString& folder)
 	const auto broken = write(QStringLiteral("broken.json"), "{\n  \"a\": ,\n}");
 	open.open(broken, QStringLiteral("/cfg/broken.json"));
 	auto* refused = open.contentFor(broken);
-	CHECK(refused && !refused->decoded() && refused->codecError().startsWith(QStringLiteral("Not a valid JSON file:")) &&
-	      refused->codecError().contains(QStringLiteral("line 2")) && refused->textual());
+	CHECK(refused && !refused->decoded() && refused->codecProblem().startsWith(QStringLiteral("Not a valid JSON file:")) &&
+	      refused->codecProblem().contains(QStringLiteral("line 2")) && refused->textual());
 	// No extension: its first bytes decide; a .txt that begins with "{" stays text.
 	const auto bare = write(QStringLiteral("state"), "[1, 2]");
 	open.open(bare);
 	CHECK(open.contentFor(bare)->codecName() == QStringLiteral("JSON"));
 	const auto notes = write(QStringLiteral("notes.txt"), "{ not json at all");
 	open.open(notes);
-	CHECK(open.contentFor(notes)->codecName().isEmpty() && open.contentFor(notes)->codecError().isEmpty());
+	CHECK(open.contentFor(notes)->codecName().isEmpty() && open.contentFor(notes)->codecProblem().isEmpty());
 	// A log without an extension that begins with "[": only a guess, so it is
 	// text with no word of JSON.
 	const auto log = write(QStringLiteral("log"), "[INFO] start\n[INFO] ready\n");
 	open.open(log);
-	CHECK(open.contentFor(log)->codecName().isEmpty() && open.contentFor(log)->codecError().isEmpty() &&
+	CHECK(open.contentFor(log)->codecName().isEmpty() && open.contentFor(log)->codecProblem().isEmpty() &&
 	      open.contentFor(log)->textual());
 
 	// Escapes as Qt reads them: a quote and a backslash in a key, a surrogate pair, "\/".
@@ -4252,7 +4252,7 @@ void capabilityCodec(const QString& folder)
 	open.open(wrongFile, QStringLiteral("/telemetry/read-many.bin"));
 	auto* refused = open.contentFor(wrongFile);
 	CHECK(refused && !refused->decoded() &&
-	      refused->codecError().startsWith(QStringLiteral("Not a valid Capability file:")) &&
+	      refused->codecProblem().startsWith(QStringLiteral("Not a valid Capability file:")) &&
 	      refused->format() == QStringLiteral("Binary"));
 }
 

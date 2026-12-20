@@ -1040,7 +1040,7 @@ ApplicationWindow {
 				                                row.toStringList().value(3) == QStringLiteral("03/16"));
 			CHECK(calledByPart);
 			ux::ModbusMapContent broken(modbusBytes.left(40), descriptorBytes, false, 0);
-			CHECK(!broken.valid() && broken.error() == QStringLiteral("modbus.bin has a size no map has"));
+			CHECK(!broken.valid() && broken.problem() == QStringLiteral("modbus.bin has a size no map has"));
 			engine.rootContext()->setContextProperty(QStringLiteral("modbusContent"), &joined);
 			QQmlComponent mapView(&engine);
 			mapView.setData("import QtQuick\nimport Telemetry.UX\nModbusMapView { width: 900; height: 400; decoded: modbusContent }",

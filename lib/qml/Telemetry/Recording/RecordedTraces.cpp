@@ -381,7 +381,7 @@ void RecordedTraces::readCatalog()
     }, catalogLane);
     if (!token) {
         --inFlight_;
-        setProblem(words().unreadable.arg(reader_->error()));
+        setProblem(words().unreadable.arg(reader_->problem()));
     }
     notify();
 }
@@ -1327,7 +1327,7 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
         laneOf(it->second.slot, kind));
     if (!token) {
         --inFlight_;
-        setProblem(words().unreadable.arg(reader_->error()));
+        setProblem(words().unreadable.arg(reader_->problem()));
         finish(nullptr, *state);
     }
 }

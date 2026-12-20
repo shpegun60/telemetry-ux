@@ -31,7 +31,7 @@ int main(int argc, char** argv)
 			return 1;
 		}
 		if (!presentation.setPresentation(file.readAll())) {
-			qCritical().noquote() << presentation.presentationError();
+			qCritical().noquote() << presentation.presentationProblem();
 			return 1;
 		}
 	}

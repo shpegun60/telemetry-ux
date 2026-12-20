@@ -629,10 +629,10 @@ quint64 HistoryReader::submit(QObject* consumer, HistoryRequest request, Deliver
     Q_ASSERT(QThread::currentThread() == thread());
     Q_ASSERT(!consumer || consumer->thread() == thread());
     if (!consumer || !done || !admissible(request) || nextToken_ == std::numeric_limits<quint64>::max()) {
-        error_ = QStringLiteral("Invalid or excessive history request.");
+        problem_ = QStringLiteral("Invalid or excessive history request.");
         return 0;
     }
-    error_.clear();
+    problem_.clear();
     purge();
     request.runId = QUuid::fromString(request.runId).toString(QUuid::WithoutBraces);
     // A caller's fromRawData text must not cross the thread borrowed.
@@ -910,8 +910,8 @@ quint64 RecordingHistory::query(HistoryRequest request)
     Q_ASSERT(QThread::currentThread() == thread());
     if (busy_) return 0;
     const auto token = reader_->submit(this, std::move(request), [this](HistoryResult result) { complete(std::move(result)); });
-    if (!token) { error_ = reader_->error(); Q_EMIT changed(); return 0; }
-    token_ = token; busy_ = true; error_.clear();
+    if (!token) { problem_ = reader_->problem(); Q_EMIT changed(); return 0; }
+    token_ = token; busy_ = true; problem_.clear();
     Q_EMIT changed();
     return token;
 }

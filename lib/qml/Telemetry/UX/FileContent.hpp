@@ -152,7 +152,7 @@ class FileContent final : public QObject {
 	Q_PROPERTY(qreal progress READ progress NOTIFY changed)
 	// "96 / 128 KiB · 42 KiB/s", from the read.
 	Q_PROPERTY(QString figures READ figures NOTIFY changed)
-	Q_PROPERTY(QString error READ error NOTIFY changed)
+	Q_PROPERTY(QString problem READ problem NOTIFY changed)
 	Q_PROPERTY(qulonglong size READ size NOTIFY changed)
 	// The size as the panels write it: exact bytes below 1 KiB, else IEC units.
 	Q_PROPERTY(QString sizeText READ sizeText NOTIFY changed)
@@ -167,7 +167,7 @@ class FileContent final : public QObject {
 	Q_PROPERTY(QObject* decoded READ decoded NOTIFY changed)
 	Q_PROPERTY(QUrl codecView READ codecView NOTIFY changed)
 	// Why a codec that took the file for its own could not read it.
-	Q_PROPERTY(QString codecError READ codecError NOTIFY changed)
+	Q_PROPERTY(QString codecProblem READ codecProblem NOTIFY changed)
 	Q_PROPERTY(QString text READ text NOTIFY changed)
 	Q_PROPERTY(QAbstractItemModel* table READ table CONSTANT)
 	// The text as numbered lines with Find, and the table sorted and filtered.
@@ -246,7 +246,7 @@ public:
 	bool loading() const noexcept { return loading_; }
 	qreal progress() const noexcept { return progress_; }
 	QString figures() const { return figures_; }
-	QString error() const { return error_; }
+	QString problem() const { return problem_; }
 
 	// The reading of a device's file, told by whoever reads it (a transfer):
 	// begun, progressing, then finished - read from localFile when it worked,
@@ -270,7 +270,7 @@ public:
 	QString codecName() const { return codecName_; }
 	QObject* decoded() const noexcept { return decoded_; }
 	QUrl codecView() const { return codecView_; }
-	QString codecError() const { return codecError_; }
+	QString codecProblem() const { return codecProblem_; }
 	// The codecs tried on every read, and what they may ask; borrowed from
 	// OpenFiles, with the sentences some codecs say their failure in.
 	void setCodecs(const std::vector<FileCodec>* codecs, const FileCodecContext* context,
@@ -447,7 +447,7 @@ private:
 	// Drops the decoded model later than the views that still show it.
 	void forgetDecoded();
 
-	QString localFile_, devicePath_, error_, text_, figures_, codecName_, codecError_;
+	QString localFile_, devicePath_, problem_, text_, figures_, codecName_, codecProblem_;
 	const std::vector<FileCodec>* codecs_ = nullptr;
 	const FileCodecContext* context_ = nullptr;
 	const QHash<QString, QString>* problems_ = nullptr;

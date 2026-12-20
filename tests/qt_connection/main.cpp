@@ -2880,7 +2880,7 @@ void presentationPanels()
 	const auto requests = peer.requests();
 	CHECK(presentation.setPresentation(input));
 	input.fill('x'); // The adapter owns its validated copy.
-	CHECK(presentation.presentationError().isEmpty());
+	CHECK(presentation.presentationProblem().isEmpty());
 	CHECK(peer.requests() == requests && peer.fieldReads() == 0);
 	CHECK(connection.workbench()->pending() == 0);
 	CHECK(first->selection().isEmpty() && second->selection().isEmpty());
@@ -2908,7 +2908,7 @@ void presentationPanels()
 	}
 	const auto completedRequests = peer.requests();
 	CHECK(!presentation.setPresentation("{"));
-	CHECK(!presentation.presentationError().isEmpty());
+	CHECK(!presentation.presentationProblem().isEmpty());
 	CHECK(endpoint(first->endpoints(), QStringLiteral("Settings")).isValid());
 	CHECK(first->values()->data(member(first->values(), QStringLiteral("Exact counter")),
 	                            ux::ValueModel::ValueRole) ==
@@ -2929,7 +2929,7 @@ void presentationPanels()
 	                            ux::ValueModel::ValueRole) ==
 	      QStringLiteral("18446744073709551615"));
 	CHECK(presentation.setPresentation(metadata));
-	CHECK(presentation.presentationError().isEmpty());
+	CHECK(presentation.presentationProblem().isEmpty());
 	CHECK(peer.requests() == completedRequests && peer.fieldReads() == 3);
 	CHECK(connection.workbench()->pending() == 0);
 	connection.disconnect();

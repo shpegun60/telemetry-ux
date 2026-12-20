@@ -93,7 +93,7 @@ before or after creating panels:
 telemetry::ux::QtConnectionBinding presentation{&connection};
 QFile hints{QStringLiteral("presentation.json")};
 if (!hints.open(QIODevice::ReadOnly) || !presentation.setPresentation(hints.readAll()))
-    return 1; // Report the file error or presentation.presentationError() in your host.
+    return 1; // Report the file error or presentation.presentationProblem() in your host.
 
 auto* configuration = presentation.createProvider();
 auto* measurements = presentation.createProvider();
@@ -105,7 +105,7 @@ can call the same `setPresentation(const QByteArray&)` method directly on a
 `DynamicConfiguratorProvider`.
 
 `setPresentation()` returns `false` for a malformed replacement, leaves the old
-document intact and sets `presentationError()`. An empty `QByteArray` clears the
+document intact and sets `presentationProblem()`. An empty `QByteArray` clears the
 optional document. Call it on the provider's Qt owner thread.
 
 ## Identity, display and failure rules

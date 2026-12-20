@@ -44,7 +44,7 @@ For labels, units and help, read your optional
 [presentation document](../../doc/PresentationMetadata.md) into a `QByteArray`
 and call `presentation.setPresentation(json)` once. Existing and future providers
 receive the same hints, while keeping independent selection and drafts. Check
-its boolean result and `presentation.presentationError()` before reporting the
+its boolean result and `presentation.presentationProblem()` before reporting the
 configuration as loaded. Empty input clears it. Range and step hints are
 advisory, and no hint grants write permission or submits a request.
 

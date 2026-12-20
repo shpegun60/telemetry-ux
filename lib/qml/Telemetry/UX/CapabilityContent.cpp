@@ -65,7 +65,7 @@ CapabilityContent::CapabilityContent(const QByteArray& bytes, bool hasConnected,
 		purpose_ = tr("The device answers several Field reads in one request.");
 		const auto parsed = readMany::parseCapability(input);
 		if (!parsed) {
-			error_ = tr("not a read-many record this program reads (24 bytes, version 1, limits within the protocol's)");
+			problem_ = tr("not a read-many record this program reads (24 bytes, version 1, limits within the protocol's)");
 			return;
 		}
 		record = {parsed.value.session, parsed.value.fingerprint, parsed.value.itemLimit, parsed.value.requestLimit,
@@ -78,7 +78,7 @@ CapabilityContent::CapabilityContent(const QByteArray& bytes, bool hasConnected,
 		purpose_ = tr("The device takes Field reads and writes, Commands and Services in one ordered request.");
 		const auto parsed = batch::parseCapability(input);
 		if (!parsed) {
-			error_ = tr("not a batch record this program reads (24 bytes, version 1, limits within the protocol's)");
+			problem_ = tr("not a batch record this program reads (24 bytes, version 1, limits within the protocol's)");
 			return;
 		}
 		record = {parsed.value.session, parsed.value.fingerprint, parsed.value.itemLimit, parsed.value.requestLimit,
@@ -87,7 +87,7 @@ CapabilityContent::CapabilityContent(const QByteArray& bytes, bool hasConnected,
 		maxRequest = batch::maxRequestPayload;
 		maxReply = batch::maxReplyPayload;
 	} else {
-		error_ = tr("not a capability record: it starts with neither TRM1 nor TBM1");
+		problem_ = tr("not a capability record: it starts with neither TRM1 nor TBM1");
 		return;
 	}
 	valid_ = true;

@@ -26,7 +26,7 @@ namespace telemetry::ux {
 class CapabilityContent final : public QObject {
 	Q_OBJECT
 	Q_PROPERTY(bool valid READ valid CONSTANT)
-	Q_PROPERTY(QString error READ error CONSTANT)
+	Q_PROPERTY(QString problem READ problem CONSTANT)
 	// "Read many" or "Batch".
 	Q_PROPERTY(QString kind READ kind CONSTANT)
 	// What the device does with it, in one sentence.
@@ -45,7 +45,7 @@ public:
 	CapabilityContent(const QByteArray& bytes, bool hasConnected, quint64 connected, QObject* parent = nullptr);
 
 	bool valid() const noexcept { return valid_; }
-	QString error() const { return error_; }
+	QString problem() const { return problem_; }
 	QString kind() const { return kind_; }
 	QString purpose() const { return purpose_; }
 	QVariantList fields() const { return fields_; }
@@ -64,7 +64,7 @@ public:
 
 private:
 	bool valid_ = false;
-	QString error_, kind_, purpose_, fingerprintGroups_, binding_;
+	QString problem_, kind_, purpose_, fingerprintGroups_, binding_;
 	QVariantList fields_, regions_;
 };
 } // namespace telemetry::ux

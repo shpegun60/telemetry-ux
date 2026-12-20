@@ -260,7 +260,7 @@ class DynamicConfiguratorProvider final : public QObject, public PathCompletionS
 	// "Called 12:05:21 · took 3 ms", "Reading…", "Not called yet", or "Read
 	// failed 12:06:07 · <why>" with failed true. Empty with nothing selected.
 	Q_PROPERTY(QVariantMap detailsStatus READ detailsStatus NOTIFY stateChanged)
-	Q_PROPERTY(QString presentationError READ presentationError NOTIFY stateChanged)
+	Q_PROPERTY(QString presentationProblem READ presentationProblem NOTIFY stateChanged)
 public:
 	explicit DynamicConfiguratorProvider(DynamicConfiguratorBinding* binding = nullptr,
 	                                     QObject* parent = nullptr);
@@ -630,7 +630,7 @@ public:
 	QString statusText() const;
 	QVariantMap detailsStatus() const;
 	Q_INVOKABLE bool setPresentation(const QByteArray& json);
-	QString presentationError() const;
+	QString presentationProblem() const;
 	Q_INVOKABLE bool selectEndpoint(const QModelIndex& index);
 	Q_INVOKABLE bool refresh();
 	Q_INVOKABLE bool beginEdit();
