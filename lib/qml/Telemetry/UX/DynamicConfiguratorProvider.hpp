@@ -329,6 +329,10 @@ public:
 	// here" (BA-5). Never a step, as Execute.
 	Q_INVOKABLE bool executeBatchFrom(int row);
 	Q_INVOKABLE bool canExecuteBatchFrom(int row) const;
+	// What executing from this item sends again that may have run, in words
+	// that end in the question to ask first ("Items 33-64 may already have
+	// run on the device. Send them again?"); empty when nothing would be.
+	Q_INVOKABLE QString batchRepeatWords(int row) const;
 	// Adding to the Batch by name or path (BA-1, WL-10b): a Field is read (a
 	// write-only one written), a Command runs and a Service is called, its
 	// request at its initial values or at those typed after it in its own

@@ -1801,6 +1801,95 @@ void watchRowWrite()
 	connection.disconnect();
 }
 
+// A row write cut off by the connection ending says so, not that changes are
+// not allowed.
+void rowWriteCutByDisconnect()
+{
+	inspector_qml::TcpDemoServer peer;
+	peer.setWritableDemo(true);
+	CHECK(peer.listen());
+	host::ConnectionSession connection;
+	ux::QtConnectionBinding presentation{&connection};
+	presentation.setMutationsAllowed(true);
+	auto* provider = presentation.createProvider();
+	connect(connection, peer);
+	provider->setAllowMutations(true);
+	provider->setWatchIndividual(true);
+	const auto setpoint = endpoint(provider->endpoints(), QStringLiteral("Setpoint"));
+	CHECK(provider->addWatchMany({QVariant::fromValue(setpoint)}).value("added").toInt() == 1);
+	CHECK(await([&] { return provider->canWriteWatch(); }));
+	QSignalSpy finished(provider, &ux::DynamicConfiguratorProvider::watchWriteFinished);
+	const auto writes = peer.nativeWrites();
+	CHECK(provider->writeWatch(0, QStringLiteral("41")));
+	connection.disconnect();
+	CHECK(await([&] { return finished.count() == 1; }));
+	CHECK(!finished.last().at(0).toBool() && peer.nativeWrites() == writes);
+	CHECK(provider->watchWriteKind() == QStringLiteral("refused") &&
+	      provider->watchWriteOutcome().contains(QStringLiteral("the connection ended")) &&
+	      !provider->watchWriteOutcome().contains(QStringLiteral("not allowed")));
+}
+
+// A Watchlist row write leaves Details' unsent draft and a prepared request's
+// typed arguments where they are (the provider's own comment at the writer
+// view says so). When the Field written is the draft's, the status line says
+// the device value changed since the draft was made.
+void rowWriteKeepsDraft()
+{
+	inspector_qml::TcpDemoServer peer;
+	peer.setWritableDemo(true);
+	CHECK(peer.listen());
+	host::ConnectionSession connection;
+	ux::QtConnectionBinding presentation{&connection};
+	presentation.setMutationsAllowed(true);
+	auto* provider = presentation.createProvider();
+	connect(connection, peer);
+	provider->setAllowMutations(true);
+	provider->setWatchIndividual(true);
+	const auto setpoint = endpoint(provider->endpoints(), QStringLiteral("Setpoint"));
+	CHECK(provider->addWatchMany({QVariant::fromValue(setpoint)}).value("added").toInt() == 1);
+	CHECK(await([&] { return provider->canWriteWatch(); }));
+	QSignalSpy finished(provider, &ux::DynamicConfiguratorProvider::watchWriteFinished);
+	// A draft of another Field stays, and says nothing.
+	readConfig(*provider);
+	CHECK(provider->beginEdit());
+	const auto gain = member(provider->values(), QStringLiteral("Gain"));
+	CHECK(provider->setScalarText(gain, QStringLiteral("4.25")));
+	CHECK(provider->writeWatch(0, QStringLiteral("55")));
+	CHECK(await([&] { return finished.count() == 1; }));
+	CHECK(finished.last().at(0).toBool());
+	CHECK(await([&] { return !provider->watchActive() && !provider->watchWriting(); }));
+	CHECK(provider->editing() && provider->canApply() &&
+	      provider->values()->data(member(provider->values(), QStringLiteral("Gain")), ux::ValueModel::EditorTextRole).toString() ==
+	          QStringLiteral("4.25"));
+	// Typed arguments of a prepared Service stay, and it can still be called.
+	const auto transform = endpoint(provider->endpoints(), QStringLiteral("Transform"));
+	provider->cancelEdit();
+	CHECK(provider->selectEndpoint(transform) && provider->editing());
+	CHECK(provider->values()->rowCount() > 0);
+	const QString argumentName = QStringLiteral("Gain");
+	CHECK(provider->setScalarText(member(provider->values(), argumentName), QStringLiteral("3")));
+	CHECK(provider->writeWatch(0, QStringLiteral("56")));
+	CHECK(await([&] { return finished.count() == 2; }));
+	CHECK(await([&] { return !provider->watchActive() && !provider->watchWriting(); }));
+	CHECK(provider->editing() && provider->values()->rowCount() > 0 &&
+	      member(provider->values(), argumentName).data(ux::ValueModel::EditorTextRole).toString() == QStringLiteral("3"));
+	// The Field written is the one in the draft: the draft stays, and the
+	// status line says the device's value changed under it.
+	provider->cancelEdit();
+	CHECK(provider->selectEndpoint(setpoint) && provider->refresh());
+	CHECK(await([&] { return !provider->busy() && provider->values()->rowCount() == 1; }));
+	CHECK(provider->beginEdit());
+	const auto scalar = provider->values()->index(0, 0);
+	CHECK(provider->setScalarText(scalar, QStringLiteral("77")));
+	CHECK(provider->writeWatch(0, QStringLiteral("88")));
+	CHECK(await([&] { return finished.count() == 3; }));
+	CHECK(await([&] { return !provider->watchActive() && !provider->watchWriting(); }));
+	CHECK(provider->editing() &&
+	      provider->values()->index(0, 0).data(ux::ValueModel::EditorTextRole).toString() == QStringLiteral("77"));
+	CHECK(provider->statusText().contains(QStringLiteral("changed since")));
+	connection.disconnect();
+}
+
 // A row write may execute before disconnect loses its ACK. Its presentation
 // must preserve that uncertainty, without claiming the Field was not written.
 void watchRowWriteUnknown()
@@ -3525,6 +3614,8 @@ int main(int argc, char** argv)
 	requestSelectionKeepsWatchlist();
 	siblingWriteKeepsPolling();
 	watchRowWrite();
+	rowWriteKeepsDraft();
+	rowWriteCutByDisconnect();
 	detailsRefusedApply();
 	deviceActionsNotUndone();
 	watchRowWriteUnknown();

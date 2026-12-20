@@ -483,18 +483,27 @@ void WatchlistModel::clear()
 	admission_ = 0;
 }
 
-void WatchlistModel::invalidateValues()
+void WatchlistModel::invalidateValues(const QSet<quint32>* only)
 {
 	if (changing_ || count_ == 0)
 		return;
 	Mutation mutation{changing_};
+	bool any = false;
 	for (int row = 0; row < count_; ++row) {
 		// A row without a device keeps what it says (WL-4c).
 		if (watch_key::isUnresolved(rows_[row].key))
 			continue;
+		// No value was ever shown: nothing to go stale.
+		if (rows_[row].text.isEmpty())
+			continue;
+		if (only && !only->contains(watch_key::field(rows_[row].key)))
+			continue;
 		rows_[row].status = QStringLiteral("Stale");
 		rows_[row].text.clear();
+		any = true;
 	}
+	if (!any)
+		return;
 	// Stale is no reading: nothing past the device's range either.
 	Q_EMIT dataChanged(index(0, 0), index(count_ - 1, 0),
 	                   {StatusRole, TextRole, ShownTextRole, SampleValueRole, SampleExactRole,

@@ -1027,7 +1027,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		continueCycle();
 	}
 
-	void dataChanged()
+	void dataChanged(std::vector<std::uint32_t> fields = {}, bool everything = true)
 	{
 		if (guarded()) {
 			// Called inside a publication: try again once it has returned.
@@ -1035,9 +1035,9 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 			if (context)
 				QMetaObject::invokeMethod(
 				    context,
-				    [weak] {
+				    [weak, fields, everything] {
 					    if (auto p = weak.lock())
-						    p->dataChanged();
+						    p->dataChanged(fields, everything);
 				    },
 				    Qt::QueuedConnection);
 			return;
@@ -1052,7 +1052,8 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		if (cycle && request)
 			++revision;
 		publishing = true;
-		model.invalidateValues();
+		const QSet<quint32> only(fields.begin(), fields.end());
+		model.invalidateValues(everything ? nullptr : &only);
 		publishing = false;
 		changed();
 	}
@@ -2621,6 +2622,12 @@ void DynamicWatchlist::dataChanged()
 {
 	auto p = d;
 	p->dataChanged();
+}
+
+void DynamicWatchlist::dataChanged(const std::vector<std::uint32_t>& fields, bool everything)
+{
+	auto p = d;
+	p->dataChanged(fields, everything);
 }
 
 void DynamicWatchlist::stop()

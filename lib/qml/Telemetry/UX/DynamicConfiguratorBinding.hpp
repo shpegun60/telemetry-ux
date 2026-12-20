@@ -2,6 +2,8 @@
 #pragma once
 #include "DynamicModels.hpp"
 #include <QtCore/QObject>
+#include <QtCore/QPointer>
+#include <cstdint>
 #include <functional>
 #include <memory>
 
@@ -39,6 +41,28 @@ public:
 	// none.
 	void setSchemaSource(std::function<runtime::RuntimeSchema()> source);
 	[[nodiscard]] runtime::RuntimeSchema schema() const;
+
+	// While alive, the mutations this binding is told of are one write of this
+	// Field: only what shows that Field is marked stale, and - when drafts are
+	// kept, as for a write made from a Watchlist row - a view's unsent draft
+	// and a prepared request's typed arguments stay (the view that made the
+	// write, origin, is invalidated as it always was). Without one, a
+	// mutation may have changed anything.
+	class WriteScope {
+	public:
+		WriteScope(DynamicConfiguratorBinding* binding, std::uint32_t field, const DynamicViewState* origin,
+		           bool keepDrafts);
+		~WriteScope();
+		WriteScope(const WriteScope&) = delete;
+		WriteScope& operator=(const WriteScope&) = delete;
+
+	private:
+		QPointer<DynamicConfiguratorBinding> binding_;
+		bool had_ = false;
+		std::uint32_t field_ = 0;
+		const DynamicViewState* origin_ = nullptr;
+		bool keep_ = false;
+	};
 
 Q_SIGNALS:
 	void changed();

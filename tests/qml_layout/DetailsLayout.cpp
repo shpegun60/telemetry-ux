@@ -254,6 +254,8 @@ class Batch final : public QObject {
 	Q_PROPERTY(bool batchSupported MEMBER supported CONSTANT)
 	Q_PROPERTY(bool busy MEMBER busy NOTIFY stateChanged)
 	Q_PROPERTY(bool allowMutations MEMBER allowed NOTIFY stateChanged)
+	// A stopped run's resume link and what sending again would repeat.
+	Q_PROPERTY(int batchResumeFrom MEMBER resume NOTIFY stateChanged)
 public:
 	enum Role { Name = Qt::UserRole + 1, Operation, Status, HasValue, Historical, Line, Changed, Failed, Uid, Outcome };
 	explicit Batch(Provider* shown) : item(shown)
@@ -295,6 +297,12 @@ public:
 		return true;
 	}
 	Q_INVOKABLE bool executeBatch() { return true; }
+	int resume = 0;
+	QString repeat;
+	QList<int> executedFrom;
+	Q_INVOKABLE bool canExecuteBatchFrom(int) const { return true; }
+	Q_INVOKABLE bool executeBatchFrom(int row) { executedFrom << row; return true; }
+	Q_INVOKABLE QString batchRepeatWords(int) const { return repeat; }
 	Q_INVOKABLE bool clearBatch() { return true; }
 	Q_INVOKABLE bool removeBatch(int) { return true; }
 	Q_INVOKABLE bool moveBatch(int, int) { return true; }
@@ -1276,6 +1284,50 @@ int main(int argc, char** argv)
 			stateOf(QStringLiteral("Executed 14:02:11 · 3 of 3 done"), false, false, 3);
 			stateOf(QStringLiteral("Executed 14:02:11 · 2 of 3 done · item 3 refused its arguments"), false, true, 3);
 			stateOf(QStringLiteral("Not executed yet"), false, false, 3);
+			// The resume link: with nothing to repeat it goes at once; with items
+			// that may have run it asks first, naming them, and sends nothing on
+			// Cancel.
+			{
+				batch.status = QStringLiteral("Stopped at transfer 1 of 2: the reply was lost");
+				batch.attention = true;
+				batch.resume = 2;
+				batch.repeat.clear();
+				batch.executedFrom.clear();
+				batch.changed();
+				settle(2);
+				auto* link = need(batchPanel, "batchResume");
+				CHECK(link->isVisible());
+				click(window, link);
+				CHECK(batch.executedFrom == QList<int>{1});
+				batch.executedFrom.clear();
+				batch.repeat = QStringLiteral("Items 2-3 may already have run on the device. Send them again?");
+				batch.changed();
+				settle(2);
+				click(window, link);
+				auto* dialog = batchPanel->findChild<QObject*>(QStringLiteral("batchRepeatDialog"));
+				CHECK(batch.executedFrom.isEmpty());
+				CHECK(dialog && dialog->property("visible").toBool());
+				if (dialog) {
+					auto* words = window->findChild<QObject*>(QStringLiteral("batchRepeatWords"));
+					if (!words)
+						words = dialog->findChild<QObject*>(QStringLiteral("batchRepeatWords"));
+					CHECK(words && words->property("text").toString() == batch.repeat);
+					shot(window, output, QStringLiteral("batch-repeat-dialog") + (exact ? QString{} : QStringLiteral("-125")));
+					QMetaObject::invokeMethod(dialog, "reject");
+					settle(4);
+					CHECK(batch.executedFrom.isEmpty() && !dialog->property("visible").toBool());
+					click(window, link);
+					QMetaObject::invokeMethod(dialog, "accept");
+					settle(4);
+					CHECK(batch.executedFrom == QList<int>{1});
+				}
+				batch.resume = 0;
+				batch.repeat.clear();
+				batch.attention = false;
+				batch.status = QStringLiteral("Not executed yet");
+				batch.changed();
+				settle(2);
+			}
 			list->setProperty("currentIndex", 2);
 			settle();
 			shot(window, output, QStringLiteral("batch-760") + (exact ? QString{} : QStringLiteral("-125")));
