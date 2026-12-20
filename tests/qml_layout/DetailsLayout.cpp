@@ -5,6 +5,7 @@
 // response, a request editor's draft for a Command's arguments and a
 // Service's request - and a Field's definition as Details' provider gives
 // it. MIT.
+#include <Telemetry/UX/BatchList.hpp>
 #include <Telemetry/UX/ColumnArrangement.hpp>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/DynamicModels.hpp>
@@ -239,36 +240,40 @@ Q_SIGNALS:
 	void readFinished(bool published);
 };
 
-// The Batch's provider: a list of items and the selected item as Details
-// shows it (another Provider).
-class Batch final : public QObject {
+// The Batch: a BatchList of the check's own (UX-4e) - a list of items and the
+// selected item as Details shows it (another Provider).
+class Batch final : public telemetry::ux::BatchList {
 	Q_OBJECT
-	Q_PROPERTY(QAbstractItemModel* batchItems READ batchItems CONSTANT)
-	Q_PROPERTY(QObject* batchItem READ batchItem CONSTANT)
-	Q_PROPERTY(int batchCount MEMBER count NOTIFY stateChanged)
-	Q_PROPERTY(bool batchPending MEMBER pending NOTIFY stateChanged)
-	Q_PROPERTY(QString batchStatus MEMBER status NOTIFY stateChanged)
-	Q_PROPERTY(bool batchAttention MEMBER attention NOTIFY stateChanged)
-	Q_PROPERTY(bool canExecuteBatch MEMBER canExecute NOTIFY stateChanged)
-	Q_PROPERTY(int batchSelection MEMBER selected NOTIFY stateChanged)
-	Q_PROPERTY(bool batchSupported MEMBER supported CONSTANT)
-	Q_PROPERTY(bool busy MEMBER busy NOTIFY stateChanged)
-	Q_PROPERTY(bool allowMutations MEMBER allowed NOTIFY stateChanged)
 public:
 	enum Role { Name = Qt::UserRole + 1, Operation, Status, HasValue, Historical, Line, Changed, Failed, Uid, Outcome };
-	explicit Batch(Provider* shown) : item(shown)
+	explicit Batch(Provider* shown) : shownItem(shown)
 	{
-		items.setItemRoleNames({{Name, "name"}, {Operation, "operation"}, {Status, "status"}, {HasValue, "hasValue"},
+		items_.setItemRoleNames({{Name, "name"}, {Operation, "operation"}, {Status, "status"}, {HasValue, "hasValue"},
 		                        {Historical, "historical"}, {Line, "line"}, {Changed, "changed"}, {Failed, "failed"},
 		                        {Uid, "uid"}, {Outcome, "outcome"}});
 	}
-	QAbstractItemModel* batchItems() { return &items; }
-	QObject* batchItem() { return item; }
-	QStandardItemModel items;
-	Provider* item = nullptr;
-	QString status;
-	int count = 0, selected = -1;
-	bool pending = false, attention = false, canExecute = true, supported = true, busy = false, allowed = true;
+	QAbstractItemModel* items() const override { return &items_; }
+	QObject* item() const override { return shownItem; }
+	int count() const override { return total; }
+	int selection() const override { return selected; }
+	bool pending() const override { return running; }
+	bool canExecute() const override { return canRun; }
+	bool supported() const override { return true; }
+	bool canAdd() const override { return true; }
+	QString status() const override { return words; }
+	bool attention() const override { return attend; }
+	bool busy() const override { return isBusy; }
+	bool allowMutations() const override { return allowed; }
+	void setAllowMutations(bool allow) override
+	{
+		allowed = allow;
+		Q_EMIT changed();
+	}
+	mutable QStandardItemModel items_;
+	Provider* shownItem = nullptr;
+	QString words;
+	int total = 0, selected = -1;
+	bool running = false, attend = false, canRun = true, isBusy = false, allowed = true;
 	std::function<void(int)> onSelect;
 	void add(const QString& name, const QString& operation, const QString& line, const QString& outcome, bool failed = false)
 	{
@@ -281,35 +286,24 @@ public:
 		row->setData(line, Line);
 		row->setData(false, Changed);
 		row->setData(failed, Failed);
-		row->setData(QString::number(items.rowCount() + 1), Uid);
+		row->setData(QString::number(items_.rowCount() + 1), Uid);
 		row->setData(outcome, Outcome);
-		items.appendRow(row);
-		count = items.rowCount();
+		items_.appendRow(row);
+		total = items_.rowCount();
 	}
-	Q_INVOKABLE bool selectBatch(int row)
+	bool select(int row) override
 	{
 		selected = row;
 		if (onSelect)
 			onSelect(row);
-		Q_EMIT stateChanged();
+		Q_EMIT changed();
 		return true;
 	}
-	Q_INVOKABLE bool executeBatch() { return true; }
-	Q_INVOKABLE bool clearBatch() { return true; }
-	Q_INVOKABLE bool removeBatch(int) { return true; }
-	Q_INVOKABLE bool moveBatch(int, int) { return true; }
-	Q_INVOKABLE QVariantMap checkBatchPath(const QString&) const
-	{
-		return {{QStringLiteral("status"), QStringLiteral("empty")}, {QStringLiteral("message"), QString{}}};
-	}
-	Q_INVOKABLE QVariantList batchPathCandidates(const QString&) const { return {}; }
-	Q_INVOKABLE QVariantMap addBatchPaths(const QStringList&)
-	{
-		return {{QStringLiteral("status"), QStringLiteral("refused")}, {QStringLiteral("message"), QString{}}};
-	}
-	void changed() { Q_EMIT stateChanged(); }
-Q_SIGNALS:
-	void stateChanged();
+	bool execute() override { return true; }
+	bool clear() override { return true; }
+	bool remove(int) override { return true; }
+	bool move(int, int) override { return true; }
+	void touch() { Q_EMIT changed(); }
 };
 
 // The fixtures: what each kind of endpoint shows in each state, with the
@@ -543,7 +537,7 @@ int main(int argc, char** argv)
 		Batch batch{&itemProvider};
 		QQmlApplicationEngine engine;
 		engine.rootContext()->setContextProperty(QStringLiteral("detailsProvider"), &details);
-		engine.rootContext()->setContextProperty(QStringLiteral("batchProvider"), &batch);
+		engine.rootContext()->setContextProperty(QStringLiteral("batchFacet"), &batch);
 		fixtures.field(details, true);
 		engine.load(QUrl(QStringLiteral("qrc:/DetailsLayout.qml")));
 		CHECK(!engine.rootObjects().isEmpty());
@@ -1082,7 +1076,7 @@ int main(int argc, char** argv)
 				itemProvider.selectionInfo = {{QStringLiteral("detail"), QStringLiteral("Field · struct (3) · 9 bytes · read and write")},
 				                              {QStringLiteral("typeText"), QStringLiteral("struct (3)")}, {QStringLiteral("wireBytes"), 9},
 				                              {QStringLiteral("writable"), false}};
-				itemProvider.detailsStatus = Fixtures::status(batch.status.startsWith(QStringLiteral("Executed"))
+				itemProvider.detailsStatus = Fixtures::status(batch.words.startsWith(QStringLiteral("Executed"))
 				                                              ? QStringLiteral("Read 14:02:11 · in the Batch")
 				                                              : QStringLiteral("Not read yet · Execute Batch reads it"));
 				itemProvider.values.clear();
@@ -1092,9 +1086,9 @@ int main(int argc, char** argv)
 				itemProvider.operation = QStringLiteral("command");
 				itemProvider.detailsStatus = Fixtures::status(QStringLiteral("Not executed yet · Execute Batch runs it"));
 			} else {
-				fixtures.service(itemProvider, batch.status.startsWith(QStringLiteral("Executed")) ? QStringLiteral("after") : QStringLiteral("before"));
+				fixtures.service(itemProvider, batch.words.startsWith(QStringLiteral("Executed")) ? QStringLiteral("after") : QStringLiteral("before"));
 				itemProvider.operation = QStringLiteral("service");
-				itemProvider.detailsStatus = Fixtures::status(batch.status.startsWith(QStringLiteral("Executed"))
+				itemProvider.detailsStatus = Fixtures::status(batch.words.startsWith(QStringLiteral("Executed"))
 				                                              ? QStringLiteral("Called 14:02:11 · in the Batch")
 				                                              : QStringLiteral("Not called yet · Execute Batch calls it"));
 			}
@@ -1104,8 +1098,8 @@ int main(int argc, char** argv)
 		batch.add(QStringLiteral("control/Scale"), QStringLiteral("service"), QStringLiteral("value=0 factor=0"), QStringLiteral("–"));
 		batch.add(QStringLiteral("control/Reset"), QStringLiteral("command"), QString{}, QStringLiteral("–"));
 		batch.add(QStringLiteral("device/Config"), QStringLiteral("read"), QString{}, QStringLiteral("–"));
-		batch.status = QStringLiteral("Not executed yet");
-		batch.changed();
+		batch.words = QStringLiteral("Not executed yet");
+		batch.touch();
 		window->setProperty("mode", QStringLiteral("batch"));
 		auto* batchPanel = need(window->contentItem(), "batch");
 		need(batchPanel, "batchToggle")->setProperty("checked", true);
@@ -1255,11 +1249,11 @@ int main(int argc, char** argv)
 			auto* progress = find(pane, QStringLiteral("endpointProgress"), false);
 			CHECK(progress && !progress->isVisible());
 			const auto stateOf = [&](const QString& text, bool pending, bool attention, int count) {
-				batch.status = text;
-				batch.pending = pending;
-				batch.attention = attention;
-				batch.count = count;
-				batch.changed();
+				batch.words = text;
+				batch.running = pending;
+				batch.attend = attention;
+				batch.total = count;
+				batch.touch();
 				settle(2);
 				CHECK(status->isVisible() && !status->property("text").toString().isEmpty());
 				CHECK(color(status) != token("warning"));
@@ -1280,12 +1274,12 @@ int main(int argc, char** argv)
 			settle();
 			shot(window, output, QStringLiteral("batch-760") + (exact ? QString{} : QStringLiteral("-125")));
 			// 1,200 px, after the run: item 1 in the pane.
-			batch.status = QStringLiteral("Executed 14:02:11 · 3 of 3 done");
+			batch.words = QStringLiteral("Executed 14:02:11 · 3 of 3 done");
 			const QStringList done{QStringLiteral("Done"), QStringLiteral("Executed"), QStringLiteral("Read")};
 			for (int at = 0; at < 3; ++at)
-				batch.items.item(at)->setData(done[at], Batch::Outcome);
-			batch.items.item(0)->setData(QStringLiteral("value=2 factor=0.5"), Batch::Line);
-			batch.changed();
+				batch.items_.item(at)->setData(done[at], Batch::Outcome);
+			batch.items_.item(0)->setData(QStringLiteral("value=2 factor=0.5"), Batch::Line);
+			batch.touch();
 			window->setWidth(1200);
 			list->setProperty("currentIndex", 0);
 			settle();
@@ -1293,11 +1287,11 @@ int main(int argc, char** argv)
 			settle();
 			shot(window, output, QStringLiteral("batch-1200") + (exact ? QString{} : QStringLiteral("-125")));
 			for (int at = 0; at < 3; ++at) {
-				batch.items.item(at)->setData(QStringLiteral("–"), Batch::Outcome);
+				batch.items_.item(at)->setData(QStringLiteral("–"), Batch::Outcome);
 			}
-			batch.items.item(0)->setData(QStringLiteral("value=0 factor=0"), Batch::Line);
-			batch.status = QStringLiteral("Not executed yet");
-			batch.changed();
+			batch.items_.item(0)->setData(QStringLiteral("value=0 factor=0"), Batch::Line);
+			batch.words = QStringLiteral("Not executed yet");
+			batch.touch();
 		};
 		// PL-1 (the owner's screenshots of 21 November 2026): in the Batch,
 		// "measure/P…r" was cut with the Item column hundreds of pixels wide,
@@ -1310,13 +1304,13 @@ int main(int argc, char** argv)
 		// row reads the same with the pointer on it and off. At every width,
 		// after a resize both ways, the side by side split and the stacked.
 		const auto pathChecks = [&](bool shots) {
-			batch.items.clear();
+			batch.items_.clear();
 			batch.add(QStringLiteral("measure/Current"), QStringLiteral("read"), QString{}, QStringLiteral("–"));
 			batch.add(QStringLiteral("control/SetEnabled"), QStringLiteral("command"), QStringLiteral("enabled=false"), QStringLiteral("–"));
 			batch.add(QStringLiteral("control/Scale"), QStringLiteral("service"), QStringLiteral("value=0 factor=0"), QStringLiteral("–"));
 			batch.add(QStringLiteral("measure/Power"), QStringLiteral("read"), QString{}, QStringLiteral("–"));
 			batch.add(QStringLiteral("power/metrology/harmonics/phaseA/H3"), QStringLiteral("read"), QString{}, QStringLiteral("–"));
-			batch.changed();
+			batch.touch();
 			window->setHeight(600);
 			auto* list = need(batchPanel, "batchList");
 			list->setProperty("currentIndex", 0);
@@ -1406,11 +1400,11 @@ int main(int argc, char** argv)
 			for (const int width : {900, 760, 720, 719, 560, 420, 360, 320, 300, 340, 560, 719, 720, 1200, 760})
 				sweep(width, nullptr);
 			// Back to the three items the other checks use.
-			batch.items.clear();
+			batch.items_.clear();
 			batch.add(QStringLiteral("control/Scale"), QStringLiteral("service"), QStringLiteral("value=0 factor=0"), QStringLiteral("–"));
 			batch.add(QStringLiteral("control/Reset"), QStringLiteral("command"), QString{}, QStringLiteral("–"));
 			batch.add(QStringLiteral("device/Config"), QStringLiteral("read"), QString{}, QStringLiteral("–"));
-			batch.changed();
+			batch.touch();
 			window->setWidth(1200);
 			settle();
 			window->setWidth(760);

@@ -31,7 +31,7 @@ ApplicationWindow {
         objectName: "batch"
         visible: win.mode === "batch"
         anchors.fill: parent
-        provider: batchProvider
+        batch: batchFacet
     }
     // Every visible Label (and Text) under an item whose text holds words.
     function labelsWith(item, words, out) {

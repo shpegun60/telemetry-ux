@@ -139,7 +139,6 @@ class DynamicConfiguratorProvider final : public PanelProvider, public PathCompl
 	Q_PROPERTY(QString deviceName READ deviceName WRITE setDeviceName NOTIFY stateChanged)
 	// What the Batch holds by kind, for the guard before Execute (DD-2):
 	// {items, reads, writes, commands, services}.
-	Q_PROPERTY(QVariantMap batchKinds READ batchKinds NOTIFY stateChanged)
 	Q_PROPERTY(QAbstractItemModel* endpoints READ endpoints CONSTANT)
 	Q_PROPERTY(bool previewsSupported READ previewsSupported NOTIFY stateChanged)
 	// The Device tree's previews (PV-2): how often a cycle reads the Fields in
@@ -152,29 +151,20 @@ class DynamicConfiguratorProvider final : public PanelProvider, public PathCompl
 	Q_PROPERTY(QAbstractItemModel* responses READ responses CONSTANT)
 	Q_PROPERTY(QAbstractItemModel* batchItems READ batchItems CONSTANT)
 	// The selected Batch item as Details shows it (a BatchItemDetails).
-	Q_PROPERTY(QObject* batchItem READ batchItem CONSTANT)
 	Q_PROPERTY(bool batchSupported READ batchSupported NOTIFY stateChanged)
 	Q_PROPERTY(bool batchPending READ batchPending NOTIFY stateChanged)
 	// The device's Modbus map (MB-1c; the SDK's doc/ModbusMap.md) is the
 	// `modbusMap` facet (a ModbusMap): its state, problem, summary, line,
 	// values and export. The members below stay for C++.
-	Q_PROPERTY(bool canExecuteBatch READ canExecuteBatch NOTIFY stateChanged)
-	Q_PROPERTY(int batchCount READ batchCount NOTIFY stateChanged)
-	Q_PROPERTY(int batchSelection READ batchSelection NOTIFY stateChanged)
-	Q_PROPERTY(QString batchStatus READ batchStatus NOTIFY stateChanged)
 	// The status line asks for attention: a run failed, or an item was not done.
-	Q_PROPERTY(bool batchAttention READ batchAttention NOTIFY stateChanged)
 	// A Batch longer than one transfer (BA-5). Its transfers as shown, each
 	// {index, first, last (items, from 1), count, state ("draft", "waiting",
 	// "sending", "done", "stopped", "notSent"), stateText ("–", "sending…",
 	// "done 14:02:11.231", "stopped", "not sent"), at ("14:02:11.231" or
 	// ""), why (where it ends and why, in words)}; empty with no Batch.
-	Q_PROPERTY(QVariantList batchTransfers READ batchTransfers NOTIFY stateChanged)
 	// What one transfer of this device takes: {items, requestBytes,
 	// replyBytes, most (the items a Batch holds, 1,024)}; empty with no Batch.
-	Q_PROPERTY(QVariantMap batchLimits READ batchLimits NOTIFY stateChanged)
 	// The item a stopped run goes on from (from 1: "Execute from item 40"); 0 when none.
-	Q_PROPERTY(int batchResumeFrom READ batchResumeFrom NOTIFY stateChanged)
 	Q_PROPERTY(QAbstractItemModel* watchlist READ watchlist CONSTANT)
 	// The Watchlist's rows as shown: a list of whole paths or a tree grouped
 	// by path (a WatchRows over watchlist). Made here, so a host needs no
@@ -312,23 +302,23 @@ public:
 	QVariantList batchTransfers() const;
 	QVariantMap batchLimits() const;
 	int batchResumeFrom() const;
-	Q_INVOKABLE bool removeBatch(int row);
-	Q_INVOKABLE bool moveBatch(int row, int delta);
+	bool removeBatch(int row);
+	bool moveBatch(int row, int delta);
 	// The item at row dragged to place to (BA-4c): one undo step.
-	Q_INVOKABLE bool moveBatchTo(int row, int to);
+	bool moveBatchTo(int row, int to);
 	// A copy of the item at row right below it (BA-7): {status, message,
 	// serial}; status "ok", or a refusal's ("full", "busy", ...) with its words.
-	Q_INVOKABLE QVariantMap duplicateBatch(int row);
+	QVariantMap duplicateBatch(int row);
 	// Whether duplicateBatch(row) would be taken, and if not why, in words.
-	Q_INVOKABLE QVariantMap checkDuplicateBatch(int row) const;
-	Q_INVOKABLE bool clearBatch();
-	Q_INVOKABLE bool selectBatch(int row);
-	Q_INVOKABLE bool executeBatch();
+	QVariantMap checkDuplicateBatch(int row) const;
+	bool clearBatch();
+	bool selectBatch(int row);
+	bool executeBatch();
 	// The items from row (from 0) to the end, in transfers made afresh: a
 	// stopped run's "Execute from item 40", the row menu's "Execute from
 	// here" (BA-5). Never a step, as Execute.
-	Q_INVOKABLE bool executeBatchFrom(int row);
-	Q_INVOKABLE bool canExecuteBatchFrom(int row) const;
+	bool executeBatchFrom(int row);
+	bool canExecuteBatchFrom(int row) const;
 	// Adding to the Batch by name or path (BA-1, WL-10b): a Field is read (a
 	// write-only one written), a Command runs and a Service is called, its
 	// request at its initial values or at those typed after it in its own
@@ -343,7 +333,7 @@ public:
 	// operation; item (the place it would take); also (an item that already
 	// has it, 0 if none); adds {reads, writes, commands, services}; allow
 	// (changes are off: "Allow changes" lifts it)}.
-	Q_INVOKABLE QVariantMap checkBatchPath(const QString& text) const;
+	QVariantMap checkBatchPath(const QString& text) const;
 	// Every line, in order, or none, as one step: {status: ok, refused,
 	// unsupported, permission, previous, busy or full; added; first (the first
 	// new item); items: [{path, operation, what}]; refused: [{line, path,
@@ -354,7 +344,7 @@ public:
 	Q_INVOKABLE QVariantMap addBatchPaths(const QStringList& lines);
 	// How many items addBatchPaths would add for these lines: a Field once
 	// however many of its members are named, a group as its Fields.
-	Q_INVOKABLE int batchItemCount(const QStringList& lines) const;
+	int batchItemCount(const QStringList& lines) const;
 	// The items of the Batch with these uids out, as one step in words
 	// ("Keep only the reads": a mixed drop's Commands and Services, DD-2):
 	// {status: ok or refused, removed, serial}.
@@ -363,7 +353,7 @@ public:
 	// Every item in the "+" row's own form, one per item (Ctrl+C, WL-10b):
 	// "device/Config", "device/Setpoint = 3", "adc/Config Gain=2 mode=Run",
 	// "control/Scale value=2 factor=3" - a Batch pastes into a Batch.
-	Q_INVOKABLE QStringList batchLines() const;
+	QStringList batchLines() const;
 	QString deviceName() const;
 	void setDeviceName(const QString& name);
 	// The Plot's "+ Value" (WL-10b): what a typed path would plot, in words,
@@ -371,8 +361,8 @@ public:
 	// the Watchlist does not hold it (RD-1a): {status: adds or refused, words, count, values,
 	// colorIndex (the next curve's colour place)}; plotPaths answers as
 	// dropOn does.
-	Q_INVOKABLE QVariantMap checkPlotPath(const QString& text) const;
-	Q_INVOKABLE QVariantMap plotPaths(const QStringList& lines);
+	QVariantMap checkPlotPath(const QString& text) const;
+	QVariantMap plotPaths(const QStringList& lines);
 	// PathCompletionSource: what the "+" rows list and say.
 	QVector<Endpoint> completionEndpoints() const override;
 	QVector<Member> completionMembers(const QString& typed, int limit) const override;
@@ -559,6 +549,8 @@ public:
 	QString modbusMapSummary() const;
 	// The `modbusMap` facet over the members above; made with the provider.
 	ModbusMap* modbusMap() const override;
+	PlotFeed* plot() const override;
+	BatchList* batch() const override;
 	// "path = default" for each of the rows whose value has a default the
 	// device declares (VL-1), in their order: a Batch step that writes them.
 	Q_INVOKABLE QStringList watchDefaultLines(const QVariantList& rows) const;

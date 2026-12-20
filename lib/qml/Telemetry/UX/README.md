@@ -458,8 +458,8 @@ resets the model), so a persistent index — a view's current row or
 selection — keeps following its Field. Each row has its own index identity: an
 index kept from before a removal reads nothing rather than another row's data.
 
-The live `TracePlot` over `provider.watchTraces` plots the watched values
-(`TracePlot { traces: provider.watchTraces; provider: provider }`); it keeps the
+The live `TracePlot` over a provider's `plot` plots the watched values
+(`TracePlot { provider: provider }`, or `TracePlot { plot: provider.plot }`); it keeps the
 last ten minutes stamped with this computer's time, never starts, stops or
 issues a read, and leaves a gap when a value goes stale, fails, changes session
 or cannot be plotted exactly. The old `TrendPanel` and `TrendHistory` are gone
@@ -500,6 +500,73 @@ ModbusExportDialog { modbusMap: host.myMap }   // any ModbusMap
 
 `tests/support/PanelFakes.hpp` holds the test backends (a `FakeModbusMap` that derives from
 the facet alone); `tests/qml_layout/ModbusExport.cpp` drives the dialog with it.
+
+### The Plot and the Batch (UX-4e)
+
+`PlotFeed` is what `TracePlot` and `PlotAddChip` read: `traces` (the `WatchTraces` the Plot
+draws, pure virtual), `canAdd` (off by default: "+ Value" and a drop of paths are offered
+only where it is on), `checkPath(text)` and `addPaths(lines)`. `BatchList` is what
+`BatchPanel` and `BatchAddRow` read: `items` (a model), `count`, `selection`, `pending`,
+`canExecute`, `select(row)` and `execute()` are the minimum; `item` (the selected item's
+Details object), `supported`, `status`, `attention`, `kinds`, `limits`, `transfers`,
+`resumeFrom`, `canAdd`, `canExecuteFrom`/`executeFrom`, `remove`, `move`, `moveTo`, `clear`,
+`duplicate`, `checkDuplicate`, `checkPath`, `addPaths`, `itemCount`, `removeItems`, `lines`
+and the signal `finished` answer "not offered" until a backend overrides them; the roles
+the items model must carry are in `BatchList.hpp`. `provider.plot` and `provider.batch`
+are the provider's, adapters over its existing methods.
+
+```qml
+TracePlot  { plot: analyzer.plotFeed }    // or traces: someWatchTraces
+BatchPanel { batch: recipe.list }         // provider stays optional
+```
+
+Each panel takes its facet as a typed property that defaults from `provider`
+(`TracePlot.plot`, `BatchPanel.batch`, `BatchAddRow.batch`, `PlotAddChip.plot`); a host sets
+either. A `BatchPanel` or `TracePlot` with no facet shows its empty self. A drag from the
+Device tree is still planned and taken by `provider.dropPlan`/`dropOn` (the `TreeDrops`
+facet carries them), and "Add to the Watchlist" by `provider` too (the Watchlist's facet).
+
+**A Plot of a program's own samples (Q12).** A program that has numbers and no device makes a
+`PlotFeed` over a `WatchTraces` it owns and appends to it. It needs the package alone, no SDK:
+`find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS configurator style)`, link
+`TelemetryUX::configurator` and `TelemetryUX::style`, call `telemetry::ux::registerQmlTypes()`
+before loading QML and select `TelemetryDark` (fallback `Basic`). `TracePlot` paints the Theme's
+ground itself, so a plain `ApplicationWindow` shows it as the panels look:
+
+```cpp
+traces->append(QStringLiteral("analyzer/U1"), telemetry::ux::TraceReading{ns, volts});   // one sample
+traces->append(QStringLiteral("analyzer/U1"), std::span<const telemetry::ux::TraceReading>(burst)); // a burst
+```
+
+No `WatchFrame`, no protocol ID, no `setPaths` (a hand-built `WatchFrame` left at its defaults
+draws nothing - three statuses default to -1, "no reading" - and `append(frame)` now says so once
+as a warning): the path is the name, the value is a number
+(`NaN` marks "no number" and breaks the line, as everywhere), and a path fed this way counts
+as watched and can be plotted at once (`plot`, `plotMany`). What is held, as for every
+trace:
+
+- **Time base.** `ns` is the sample's own time on the steady clock the frames carry
+  (`std::chrono::steady_clock`, `WatchTraces::nowNs()`), so a source that samples faster
+  than it delivers keeps the true time of each sample. A program with a clock of its own
+  converts: `ns = nowNs() - (its now - the sample's time)`. The Plot's time of day comes
+  from `anchor()`, the wall clock at one steady instant, set once by the first reading
+  of the first path and never moved by `append`. A sample older than the newest joins at its
+  place; one more than ten minutes older is dropped.
+- **Threads.** The GUI thread only - the thread the `WatchTraces` lives in. The rings are not
+  locked and the notification is queued on the application's loop. A program that samples
+  elsewhere hands its readings over (a queued signal, or a mutex-guarded buffer drained on
+  the GUI thread) and calls `append` there; a debug build asserts the thread.
+- **Memory.** The last ten minutes and at most 65,536 readings of a path; all paths together
+  at most 16,777,216 readings (256 MB), the oldest dropped first - of values no longer fed,
+  then of values not plotted, the plotted last. Nothing grows without bound;
+  `setRecorded`/`appendRecorded` are for a recording and are not this.
+- **One notification per call**: a burst of high-rate samples is one call of the `std::span`
+  form - one revision, and one `appended()` per event-loop turn however many calls.
+
+`tests/qml_layout/IndependentPlot.cpp` is the check: the design's `AnalyzerPlot`, fed single
+samples and bursts, drawn by `TracePlot` with no provider; it holds the window, the
+per-path cap and the global cap. `IndependentBatch.cpp` drives `BatchPanel` with a
+`BatchList` of its own (`tests/support/PlotBatchFakes.hpp`).
 
 ## Undo and Redo (UR-1)
 
