@@ -136,6 +136,11 @@ inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<de
 // The device's Modbus map, laid out automatically: Details and a value's
 // properties say where a master reads each value (MB-1c).
 inline constexpr auto modbusMap = telemetry::modbus::map<model>();
+// A device that serves one value: its summary says "1 value".
+inline constexpr ts::Model oneModel{ts::group("measure", ts::field<&value<1>>("Voltage"))};
+inline constexpr telemetry::descriptor::Descriptor oneDescriptor{oneModel};
+inline constexpr auto oneDescriptorBytes = telemetry::descriptor::packDescriptor<oneDescriptor>();
+inline constexpr auto oneMap = telemetry::modbus::map<oneModel>();
 } // namespace completion_fixture
 
 namespace {
@@ -1112,6 +1117,43 @@ ApplicationWindow {
 			      offline.modbusValues(QString()) == provider->modbusValues(QString()) &&
 			      offline.modbusValues(QStringLiteral("device/Config")) == 6);
 			SAME(offline.modbusMapSummary(), provider->modbusMapSummary());
+			// A map of one value reads "1 value" from a connected device and from a
+			// project's copy alike: the provider said "1 values".
+			{
+				static telemetry::modbus::Server<completion_fixture::oneMap> oneServer;
+				oneServer.setTcpPort(502);
+				QByteArray oneBytes;
+				std::array<std::byte, 64> piece{};
+				resource::Cursor at = 0;
+				for (bool more = true; more;) {
+					const auto read = oneServer.file().read(at, piece);
+					CHECK(read.status == resource::Status::Ok);
+					oneBytes.append(reinterpret_cast<const char*>(piece.data()), qsizetype(read.written));
+					at = read.next;
+					more = !read.eof && read.status == resource::Status::Ok;
+				}
+				const QByteArray oneDescriptor(reinterpret_cast<const char*>(completion_fixture::oneDescriptorBytes.data()),
+				                               qsizetype(completion_fixture::oneDescriptorBytes.size()));
+				inspector_qml::TcpDemoServer onePeer;
+				onePeer.setDescriptorOverride(oneDescriptor);
+				onePeer.setModbusMap(oneBytes);
+				CHECK(onePeer.listen());
+				host::ConnectionSession oneConnection;
+				ux::QtConnectionBinding oneBinding{&oneConnection};
+				auto* oneProvider = oneBinding.createProvider();
+				CHECK(oneConnection.connectTcpReference(QStringLiteral("127.0.0.1"), onePeer.port()));
+				CHECK(waitFor([&] { return oneProvider->modbusMapState() == QStringLiteral("known"); }));
+				const QString oneWords = QStringLiteral("unit any · port 502 · high word first · 1 value");
+				SAME(oneProvider->modbusMapSummary(), oneWords);
+				CHECK(oneProvider->modbusValues(QString()) == 1);
+				const QString oneKept = QDir(output).filePath(QStringLiteral("devices/one"));
+				QString oneError;
+				CHECK(ux::ModbusMapFile::keep(oneKept, oneDescriptor, oneBytes, oneError));
+				ux::ModbusMapFile oneOffline;
+				oneOffline.setFolder(oneKept);
+				SAME(oneOffline.modbusMapSummary(), oneWords);
+				oneConnection.disconnect();
+			}
 			SAME(offline.modbusExportName(QStringLiteral("xlsx")),
 			     QStringLiteral("bench-a-modbus-%1.xlsx").arg(QDate::currentDate().toString(Qt::ISODate)));
 			dialog->setProperty("provider", QVariant::fromValue<QObject*>(&offline));
