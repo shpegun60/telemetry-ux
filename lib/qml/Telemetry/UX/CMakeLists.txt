@@ -75,8 +75,8 @@ install(FILES PresentationOverlay.hpp FileContent.hpp FileTextModels.hpp HexView
 # Runtime providers are a separate optional export. A pure Qt consumer of the
 # view must not start discovering the native SDK or transport components.
 if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
-    if(NOT TARGET Telemetry::workbench OR NOT TARGET Telemetry::modbus_wire)
-        find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS workbench modbus_wire)
+    if(NOT TARGET Telemetry::workbench OR NOT TARGET Telemetry::wire)
+        find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS workbench wire)
     endif()
     add_library(telemetry_ux_dynamic_configurator STATIC
         DynamicModels.cpp DynamicModels.hpp TraceDescription.cpp TraceDescription.hpp DynamicConfiguratorProvider.cpp
@@ -91,9 +91,9 @@ if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
     target_include_directories(telemetry_ux_dynamic_configurator PUBLIC
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../..>"
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-    # modbus_wire: the TMB1 parser the Modbus map's rows are read with (MB-1c).
+    # wire (was modbus_wire): the TMB1 parser the Modbus map's rows are read with (MB-1c).
     target_link_libraries(telemetry_ux_dynamic_configurator PUBLIC
-        TelemetryUX::values TelemetryUX::configurator Telemetry::workbench Telemetry::modbus_wire)
+        TelemetryUX::values TelemetryUX::configurator Telemetry::workbench Telemetry::wire)
     install(TARGETS telemetry_ux_dynamic_configurator EXPORT TelemetryUXDynamicTargets
         ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"

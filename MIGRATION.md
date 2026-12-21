@@ -4193,3 +4193,20 @@ when the client moves to this UX. Not listed: reads that UX-4d already removed
 | `app/qml/Main.qml:949`, `:955`, `:1074`, `:1089`, `:1292`, `:1297` | `device.busy` | `device.details.busy` |
 | `app/qml/WorkspaceActions.qml:307` | `commands.provider.busy` | `commands.provider.details.busy` |
 | `tests/*.cpp` (C++ calls on the provider: `batchCount()`, `addBatchPaths`, `watchTraces()`, `dropPlan`, ...) | unchanged | unchanged: the C++ methods stay (Q6) |
+
+## The pair moves to SDK 751a23e (December 2026)
+
+`.github/release-pair.json`, the four `SDK_EXPECTED_REVISION` defaults of `ci.yml` and the 15-minute page
+now name SDK `751a23e5fc2548d46386648bddb673ba72017b3b` (was `f9d7cc0bc189bfcd98a1399dd703e2cb2636c07a`).
+The SDK's changes between the two were read for what this library meets:
+
+| SDK change | What UX meets |
+| --- | --- |
+| #136: 49 CMake components regrouped into 38, the old names stay as the same targets | The dynamic configurator asks for `wire` instead of `modbus_wire`; the SDK lists in CI, the examples and the packaging script still use the old names, which the SDK accepts |
+| e05cdcc: `lastRefusal()` dropped | Not used here |
+| `Endpoint::read` takes a `QString* problem`, `Field::write` and `call` explain a refusal; a read is no longer refused while a change is out | Source compatible (the argument defaults to null); no UX call site changes |
+| `cancelUnsent`, the files client's cancel leaves a handed-off request alone | Source compatible; `DeviceFileTransfers` keeps calling the files reader's and writer's `cancel()` |
+| 6f8826a, 6c787e5: exchange time limits follow the request's own `timeoutMs` | No UX code sets a transport time limit |
+
+Built against the SDK installed at that revision with `-Wall -Wextra -Werror`; `tests/qt_connection` and
+`tests/packages` pass unchanged.
