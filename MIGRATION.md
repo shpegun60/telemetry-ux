@@ -4274,6 +4274,7 @@ above stay as the record of the earlier versions, with their `0.1.0` labels.
 ## 1.0.0: the API frozen (December 2026)
 
 From `1.0.0` the surface below is frozen with the SDK's `1.0.0` (the pair named in `.github/release-pair.json`).
+The release pair's SDK is `d0722a1b7169032f9378dec0e4ac70716b60ca3a`: `ca2004e` of the entry above plus its documents-only follow-up (same version, same `api/listing.txt`).
 The policy is the owner's: `1.0.x` fixes without breaking the API; `1.1.0` and later add compatible features;
 `2.0.0` is the version for an incompatible change.
 
