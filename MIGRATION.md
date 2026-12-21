@@ -4231,3 +4231,18 @@ connection is closing (it does not queue); the refusal clears when the close end
 No call site changes. `tests/qml_session` closes plainly again, with a watch running, before every other address,
 and holds two checks of its own: a close with a poll on the wire repeated twelve times against two devices, and a
 close whose request never answers (a relay that stops the answers) that ends at its bound with recovery required.
+
+### One quiet close for every owner of a session
+
+The close above is no longer written inside `TelemetrySession`: it is `QuietClose`
+(`<Telemetry/UX/QuietClose.hpp>`, the reading layer), so a program that owns a `ConnectionSession` itself and
+has a Disconnect button closes the same way. `TelemetrySession` uses one; its behaviour is unchanged.
+
+| Added | What it is |
+| --- | --- |
+| `QuietClose(ConnectionSession*, QObject* parent = nullptr)` | One per session, made by its owner and destroyed before it |
+| `close(int boundMs = 10000)` | Disconnects now when nothing is on the wire; else holds the reads, waits for quiet through `progressed`, `admissionChanged` and `stateChanged`, disconnects at quiet or at the bound, then lets the hold go. A second call while closing does nothing |
+| `closing()`, signal `closingChanged()` | For the button and the status to say so; `false` is emitted before the disconnect it ends with |
+
+A host that called `session.disconnect()` for the operator's Disconnect calls `quietClose.close()` instead. A link
+that drops on its own, and destroying the session, stay immediate (do not use `QuietClose` for them).

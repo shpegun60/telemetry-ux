@@ -20,6 +20,7 @@
 #define TELEMETRY_UX_TELEMETRY_SESSION_HPP
 #pragma once
 #include <Telemetry/UX/QtConnectionBinding.hpp>
+#include <Telemetry/UX/QuietClose.hpp>
 #include <Telemetry/UX/Status.hpp>
 #include <integration/qt/ConnectionSession.hpp>
 #include <QtCore/QPointer>
@@ -137,8 +138,6 @@ private:
 	void refuse(const QString& why);
 	void keep();
 	void putWatchPaths();
-	// A close waits for the line to go quiet; this ends it, at once or at its bound.
-	void settleClose(bool bound = false);
 	// The reader behind this session's elements, made with the first.
 	ValueReader* reader();
 	ArrayReader* arrays();
@@ -146,6 +145,8 @@ private:
 	// In the order they are made: each is over the one before, and goes first.
 	integration::qt::ConnectionSession session_;
 	QtConnectionBinding binding_{&session_};
+	// A close waits for the line to go quiet (the shared piece the client uses too).
+	QuietClose quiet_{&session_};
 	DynamicConfiguratorProvider* provider_ = nullptr;
 	ValueReader* reader_ = nullptr;
 	ArrayReader* arrays_ = nullptr;
@@ -154,11 +155,10 @@ private:
 	QStringList watchPaths_;
 	QPointer<TelemetryLink> link_;
 	int port_ = 5577, fieldInterval_ = 500;
-	QTimer again_, closeBound_;
+	QTimer again_;
 	int reconnectInterval_ = 0;
 	// wanted_: from open() until close().
-	// closing_: close() has stopped the reading and waits for what is on the wire.
-	bool autoConnect_ = false, watchPathsPut_ = true, wanted_ = false, closing_ = false;
+	bool autoConnect_ = false, watchPathsPut_ = true, wanted_ = false;
 	// The program's word; whether a device can be changed now is the binding's.
 	bool allowChanges_ = false;
 };
