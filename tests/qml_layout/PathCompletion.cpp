@@ -536,7 +536,7 @@ ApplicationWindow {
             Layout.fillHeight: true
             WatchlistPanel { objectName: "addWatch"; provider: completionProvider; collapsible: false }
             BatchPanel { objectName: "addBatch"; provider: completionProvider }
-            TracePlot { objectName: "addPlot"; traces: completionProvider.watchTraces; provider: completionProvider }
+            TracePlot { objectName: "addPlot"; provider: completionProvider }
             EndpointPanel { objectName: "addDetails"; provider: completionProvider }
         }
         Item { Layout.fillWidth: true }
@@ -817,7 +817,7 @@ ApplicationWindow {
 			const int before = provider->watchCount();
 			provider->addWatchPaths({QStringLiteral("device/Config.Gain")});
 			settle();
-			auto* watched = qvariant_cast<QAbstractItemModel*>(provider->property("watchlist"));
+			auto* watched = provider->watchlist();
 			CHECK(watched);
 			const int nameRole = watched->roleNames().key("name", -1);
 			int row = -1;

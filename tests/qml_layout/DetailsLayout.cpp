@@ -270,7 +270,7 @@ public:
 		                        {Uid, "uid"}, {Outcome, "outcome"}});
 	}
 	QAbstractItemModel* items() const override { return &items_; }
-	QObject* item() const override { return shownItem; }
+	ux::EndpointDetails* item() const override { return shownItem; }
 	int count() const override { return total; }
 	int selection() const override { return selected; }
 	bool pending() const override { return running; }

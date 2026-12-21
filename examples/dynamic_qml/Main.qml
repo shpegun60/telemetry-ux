@@ -19,8 +19,8 @@ Window {
                 objectName: "configMutationsCheck"
                 text: "Allow changes in configuration panel"
                 palette.windowText: "#e8edf5"
-                checked: configProvider.allowMutations
-                onToggled: configProvider.allowMutations = checked
+                checked: configProvider.details.allowMutations
+                onToggled: configProvider.details.allowMutations = checked
             }
             Configurator {
                 objectName: "configPanel"
@@ -36,8 +36,8 @@ Window {
                 objectName: "valueMutationsCheck"
                 text: "Allow changes in field panel"
                 palette.windowText: "#e8edf5"
-                checked: valueProvider.allowMutations
-                onToggled: valueProvider.allowMutations = checked
+                checked: valueProvider.details.allowMutations
+                onToggled: valueProvider.details.allowMutations = checked
             }
             FieldEditor {
                 objectName: "valuePanel"

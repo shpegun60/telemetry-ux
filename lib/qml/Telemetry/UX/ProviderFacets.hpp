@@ -447,7 +447,7 @@ public:
 	int selection() const override { return provider_->batchSelection(); }
 	bool pending() const override { return provider_->batchPending(); }
 	bool canExecute() const override { return provider_->canExecuteBatch(); }
-	QObject* item() const override { return provider_->batchItem(); }
+	EndpointDetails* item() const override { return qobject_cast<EndpointDetails*>(provider_->batchItem()); }
 	bool supported() const override { return provider_->batchSupported(); }
 	QString status() const override { return provider_->batchStatus(); }
 	bool attention() const override { return provider_->batchAttention(); }

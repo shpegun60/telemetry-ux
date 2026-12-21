@@ -30,8 +30,8 @@ Window {
                 Layout.minimumWidth: 600; Layout.preferredWidth: 700
                 CheckBox {
                     text: "Allow changes in configuration panel"; palette.windowText: "#e8edf5"
-                    checked: configuration.allowMutations
-                    onToggled: configuration.allowMutations = checked
+                    checked: configuration.details.allowMutations
+                    onToggled: configuration.details.allowMutations = checked
                 }
                 Configurator {
                     objectName: "configurationPanel"
@@ -56,7 +56,7 @@ Window {
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 8
             WatchlistPanel { Layout.fillWidth: true; Layout.preferredHeight: 220; provider: measurements }
-            TracePlot { objectName: "plotPanel"; Layout.fillWidth: true; Layout.fillHeight: true; traces: measurements.watchTraces; provider: measurements }
+            TracePlot { objectName: "plotPanel"; Layout.fillWidth: true; Layout.fillHeight: true; provider: measurements }
         }
     }
 }

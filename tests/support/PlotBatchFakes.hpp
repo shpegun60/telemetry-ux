@@ -73,7 +73,7 @@ public:
 	int selection() const override { return selection_; }
 	bool pending() const override { return pending_; }
 	bool canExecute() const override { return canExecute_; }
-	QObject* item() const override { return item_; }
+	EndpointDetails* item() const override { return item_; }
 	bool supported() const override { return supported_; }
 	QString status() const override { return status_; }
 	bool attention() const override { return attention_; }
@@ -144,7 +144,7 @@ public:
 	void setCanExecute(bool canExecute) { canExecute_ = canExecute; Q_EMIT changed(); }
 	void setStatus(const QString& status, bool attention = false) { status_ = status; attention_ = attention; Q_EMIT changed(); }
 	void setSelection(int row) { selection_ = row; Q_EMIT changed(); }
-	Q_INVOKABLE void setItem(QObject* item) { item_ = item; Q_EMIT changed(); }
+	Q_INVOKABLE void setItem(EndpointDetails* item) { item_ = item; Q_EMIT changed(); }
 	void setSupported(bool supported) { supported_ = supported; Q_EMIT changed(); }
 	void setCanAdd(bool canAdd) { canAdd_ = canAdd; Q_EMIT changed(); }
 	void setBusy(bool busy) { busy_ = busy; Q_EMIT changed(); }
@@ -173,7 +173,7 @@ public:
 
 private:
 	QAbstractItemModel* items_;
-	QObject* item_ = nullptr;
+	EndpointDetails* item_ = nullptr;
 	int count_ = -1, selection_ = -1, resumeFrom_ = 0;
 	bool pending_ = false, canExecute_ = false, supported_ = true, attention_ = false, canAdd_ = false, busy_ = false,
 	     allowed_ = true;

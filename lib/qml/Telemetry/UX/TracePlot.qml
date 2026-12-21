@@ -43,9 +43,10 @@ FocusScope {
     // with a WatchTraces and no feed (the history Plot, a recording) sets
     // this alone. Null shows nothing.
     property WatchTraces traces: plot.plot ? plot.plot.traces : null
-    // The provider, optional: it supplies `plot` and `drops`, and takes "Add to the
-    // Watchlist" (until the Watchlist's facet, UX-4d, carries it).
+    // The provider, optional: it supplies `plot`, `drops` and `watch`.
     property var provider: null
+    // The Watchlist that "Add to the Watchlist" (a drop, a curve's menu) fills: a WatchValues.
+    property WatchValues watch: provider && provider.watch ? provider.watch : null
     // A drag from the Device tree: its plan and its effect (a TreeDrops). Null offers none.
     property TreeDrops drops: provider && provider.drops ? provider.drops : null
     // "+ Value" is offered: a live Plot over a feed that plots paths.
@@ -305,16 +306,16 @@ FocusScope {
             return true
         }
         if (payload.from === "device") {
-            if (!provider || typeof provider.addWatchPaths !== "function" || typeof provider.watchPaths !== "function") {
+            if (!watch) {
                 tell(qsTr("Add these to the Watchlist first; the Plot draws what the Watchlist reads."), "refusal")
                 return false
             }
-            provider.addWatchPaths(dropped)
+            watch.addPaths(dropped)
             // The Watchlist's values under what was dropped, as it names them
             // and the Plot keys them: every group, the endpoint, the member
             // (group/…/endpoint.member[i]). Made again from a row's group and
             // name, a nested group's own "/" came out escaped as a name's.
-            values = provider.watchPaths().filter(path => dropped.some(at => path === at
+            values = watch.paths().filter(path => dropped.some(at => path === at
                                                                        || path.startsWith(at + "/")
                                                                        || path.startsWith(at + ".")
                                                                        || path.startsWith(at + "[")))
@@ -2668,15 +2669,14 @@ FocusScope {
         MenuItem {
             objectName: "plotChipWatch"
             readonly property bool held: {
-                void (plot.provider ? plot.provider.watchCount : 0)
-                return !plot.provider || typeof plot.provider.watchPaths !== "function"
-                       || plot.provider.watchPaths().indexOf(chipMenu.path) >= 0
+                void (plot.watch ? plot.watch.count : 0)
+                return !plot.watch || plot.watch.paths().indexOf(chipMenu.path) >= 0
             }
-            visible: !plot.recording && !!plot.provider && typeof plot.provider.addWatchPaths === "function"
+            visible: !plot.recording && !!plot.watch
             height: visible ? implicitHeight : 0
             enabled: !held
             text: held ? qsTr("In the Watchlist") : qsTr("Add to the Watchlist")
-            onTriggered: plot.provider.addWatchPaths([chipMenu.path])
+            onTriggered: plot.watch.addPaths([chipMenu.path])
         }
         MenuItem {
             objectName: "plotChipSettingsItem"

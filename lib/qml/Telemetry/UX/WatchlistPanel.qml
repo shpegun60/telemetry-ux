@@ -32,12 +32,16 @@ ThemedPane {
     // The Watchlist's source and the facets around it (UX-4d), each typed and
     // settable: a host sets them directly and makes no provider, or sets
     // `provider` (a PanelProvider), which supplies their defaults. A panel with
-    // no `watch` is an empty Watchlist. The Batch and the Plot are still read
-    // from `provider` (UX-4e).
+    // no `watch` is an empty Watchlist. The Batch and the Plot are facets too
+    // (`batch`, `plot`), read from `provider` the same way.
     property var provider: null
     property WatchValues watch: provider && provider.watch ? provider.watch : null
     // A drag from the Device tree, and the row menu's "Add to Batch".
     property TreeDrops drops: provider && provider.drops ? provider.drops : null
+    // The Batch that a parameter set and "Add N defaults" go to: a BatchList.
+    property BatchList batch: provider && provider.batch ? provider.batch : null
+    // The live Plot that the row menu and Ctrl+P put values on: a PlotFeed.
+    property PlotFeed plot: provider && provider.plot ? provider.plot : null
     // What a device declares of a value, for its properties.
     property ValueDeclarations declarations: provider && provider.declarations ? provider.declarations : null
     // The watch's optional abilities; null where it offers none.
@@ -870,7 +874,7 @@ ThemedPane {
     // The Plot the row menu and Ctrl+P put values on: the provider's live
     // Plot (LP-1), or another a host points it at - the one last used of
     // several (LP-2, WatchTraces.newPlot).
-    property var plotTraces: provider && provider.watchTraces ? provider.watchTraces : null
+    property var plotTraces: plot ? plot.traces : null
     // Puts row's values - the selection's, when row is in it, or every value
     // under a node - on the Plot, or takes them off when each is on it
     // already (Ctrl+P, the row menu), as one step. Text is refused in words.
@@ -1224,7 +1228,7 @@ ThemedPane {
     readonly property string setName: setAvailable && watchSets.name ? watchSets.name : ""
     readonly property var setValues: setAvailable && watchSets.set ? watchSets.set : ({})
     // The set's values go to the Batch only where the device has one.
-    readonly property bool setBatch: batchAvailable && !!provider && provider.batchSupported === true
+    readonly property bool setBatch: batchAvailable && !!batch && batch.supported
     // Every column after Value: Saved while a set is compared with, then the chosen.
     readonly property var columnsShown: {
         const shown = setName.length > 0 ? ["saved"] : []
@@ -1265,7 +1269,7 @@ ThemedPane {
                     .arg(outside.slice(0, 3).join(", ") + (outside.length > 3 ? ", \u2026" : "")), 0)
             return
         }
-        const result = provider.addBatchPaths(lines)
+        const result = batch.addPaths(lines)
         say(result.status === "ok" ? qsTr("Added %Ln saved values to the Batch; execute it to write them", "", lines.length)
                                    : (result.message || qsTr("The saved values were not added to the Batch.")),
             result.serial || 0)
@@ -4292,7 +4296,7 @@ ThemedPane {
                     panel.writeRow(rowMenu.item, rowMenu.item.defaultText)
                     return
                 }
-                const result = panel.provider.addBatchPaths(lines)
+                const result = panel.batch.addPaths(lines)
                 panel.say(result.status === "ok" ? qsTr("Added %Ln defaults to the Batch; execute it to write them", "", lines.length)
                                                  : (result.message || qsTr("The defaults were not added to the Batch.")),
                           result.serial || 0)
