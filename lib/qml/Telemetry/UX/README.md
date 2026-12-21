@@ -6,6 +6,8 @@ It has no Telemetry SDK, transport, client, FIFO, Descriptor parser or snapshot
 ownership. The host owns a non-null QObject provider and its models for the
 entire view lifetime. The existing InspectorController is one dynamic provider. The optional
 
+Internal helpers are not API even where they appear among the module's types: `DragImages` (the drag badge's private image folder) is one; the module has no internal URI, so it is registered like the rest and may change without notice.
+
 ```qml
 import Telemetry.UX
 
@@ -92,8 +94,8 @@ Actions retain the existing provider signatures:
   puts back the value the cell had when it was opened. On text that is no
   value Enter and Ctrl+Enter are refused (WL-9 C2): the editor stays open, its
   border and line 2 in the error colour, the refusal announced; Escape, Tab,
-  Shift+Tab and a click always leave, and leaving puts back the last value
-  with "Not changed: “300” · u8 takes 0 to 255." under the cell. Ctrl+Enter
+  Shift+Tab and a click always leave, and leaving puts back the value the
+  cell opened with, with "Not changed: “300” · u8 takes 0 to 255." under the cell. Ctrl+Enter
   applies the draft, or executes or calls, never from text that is no value.
   A cell opens only on a row whose `editable` role is true and never while
   changes are off or the provider is busy. While its text is no value the
