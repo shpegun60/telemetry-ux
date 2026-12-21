@@ -7,6 +7,7 @@
 #include "ArrayReader.hpp"
 #include <Telemetry/UX/StatusWords.hpp>
 #include <Telemetry/UX/ValueLimitsWords.hpp>
+#include <Telemetry/UX/WatchSource.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <algorithm>
@@ -107,6 +108,9 @@ void ArrayReader::look()
 		}
 		return;
 	}
+	// A close that waits for the line to go quiet: nothing new is asked.
+	if (readsHeld(session_.connection()))
+		return;
 	const auto now = nowMs();
 	const auto storage = session_.connection()->storage();
 	for (auto& entry : entries_)

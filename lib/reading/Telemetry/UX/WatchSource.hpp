@@ -20,6 +20,13 @@ namespace telemetry::ux {
 // now; one that is gone answers nothing.
 [[nodiscard]] WatchlistSource watchSource(integration::qt::ConnectionSession* session);
 
+// A connection about to be closed on purpose: while its reads are held, every
+// source made by watchSource() (and the panels' Batch and previews) reports
+// busy, so nothing new is begun and what is on the wire finishes. A hold
+// belongs to the session and goes when it is let go or the session does.
+void holdReads(integration::qt::ConnectionSession* session, bool hold);
+[[nodiscard]] bool readsHeld(const integration::qt::ConnectionSession* session);
+
 // One that polls a connection beside the others on it.
 class ReadingTurn {
 public:

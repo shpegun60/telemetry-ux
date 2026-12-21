@@ -43,7 +43,7 @@ BatchSource batchSource(integration::qt::ConnectionSession* value)
 	};
 	const auto current = source.current;
 	source.busy = [session] {
-		return !session || session->busy();
+		return !session || session->busy() || readsHeld(session);
 	};
 	source.session = [storage, current] {
 		return current() ? storage->inspector.session() : 0;
@@ -312,7 +312,7 @@ public:
 		source.session = [owner, valid] { return valid() ? owner->inspector.session() : 0; };
 		source.watched = [registry](quint32 id) { return registry && registry->watched.contains(id); };
 		source.busy = [registry, target, valid] {
-			if (!registry || !target || !valid() || target->busy()) return true;
+			if (!registry || !target || !valid() || target->busy() || readsHeld(target)) return true;
 			for (const auto& provider : registry->providers)
 				if (provider && (provider->busy() || provider->watchPending() ||
 				    provider->batchPending() || provider->watchWriting())) return true;

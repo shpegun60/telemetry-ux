@@ -18,7 +18,11 @@ device; the panels read, watch and take pushes; the application's permission to
 change is over every panel's; a second provider has its own selection; the
 connection ends and returns from the window's button, and an address being typed
 moves nothing; an address that names no device is said in words; the window
-closes with the device connected. A QML warning fails it.
+closes with the device connected. A close with a watch running leaves the line quiet
+first, so another address connects at once (twelve rounds over two devices, a poll
+on the wire at each close), and one whose request never answers, behind a relay that
+swallows the answers, still ends at its bound and says recovery is required. A QML
+warning fails it.
 
 Then a page of `TelemetryField`s over a device that counts what it is asked:
 sixty-one widgets on one path are one read a cycle, and none once they are

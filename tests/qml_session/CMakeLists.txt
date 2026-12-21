@@ -1,7 +1,7 @@
 # Installed TelemetryUX::qml: the example's own window over a real device. MIT.
 cmake_minimum_required(VERSION 3.25)
 project(telemetry_qml_session_check LANGUAGES CXX)
-find_package(Qt6 6.12 REQUIRED COMPONENTS Quick QuickControls2 Test)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Quick QuickControls2 Network Test)
 find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS qt_device_server)
 find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qml)
 qt_standard_project_setup(REQUIRES 6.12)
@@ -17,4 +17,4 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_compile_options(telemetry_qml_session_check PRIVATE -Wno-maybe-uninitialized)
 endif()
 target_link_libraries(telemetry_qml_session_check PRIVATE TelemetryUX::qml Telemetry::qt_device_server
-    Qt6::QuickControls2 Qt6::Test)
+    Qt6::QuickControls2 Qt6::Network Qt6::Test)

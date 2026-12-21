@@ -14,6 +14,8 @@
 
 namespace telemetry::ux {
 namespace {
+constexpr const char* readsHeldProperty = "telemetryUxReadsHeld";
+
 // A whole Field's value type: the type its read answers with.
 WatchValueType fieldType(const integration::qt::ConnectionStorage& storage, quint32 id)
 {
@@ -159,6 +161,17 @@ WatchlistCompletion::Row pushedRow(const integration::qt::ConnectionStorage& sto
 }
 } // namespace
 
+void holdReads(integration::qt::ConnectionSession* session, bool hold)
+{
+	if (session)
+		session->setProperty(readsHeldProperty, hold ? QVariant(true) : QVariant());
+}
+
+bool readsHeld(const integration::qt::ConnectionSession* session)
+{
+	return session && session->property(readsHeldProperty).toBool();
+}
+
 WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 {
 	using Session = integration::qt::ConnectionSession;
@@ -177,7 +190,7 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 		return current() ? storage->schema : runtime::RuntimeSchema{};
 	};
 	source.busy = [session] {
-		return !session || session->busy();
+		return !session || session->busy() || readsHeld(session);
 	};
 	source.capability = [session, current]() -> std::optional<WatchlistSource::Limits> {
 		const auto capability = current() ? session->readManyCapability() : std::nullopt;
