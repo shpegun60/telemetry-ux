@@ -2709,7 +2709,7 @@ ApplicationWindow {
         anchors.fill: parent
         EndpointTreePanel { objectName: "testTree"; provider: testProvider; Layout.fillHeight: true; Layout.preferredWidth: 300 }
         WatchlistPanel { objectName: "testWatch"; provider: testProvider; collapsible: false; Layout.fillHeight: true; Layout.preferredWidth: 350 }
-        TracePlot { objectName: "testPlot"; traces: testProvider.watchTraces; provider: testProvider; Layout.fillHeight: true; Layout.fillWidth: true }
+        TracePlot { objectName: "testPlot"; provider: testProvider; Layout.fillHeight: true; Layout.fillWidth: true }
     }
 }
 )qml", QUrl(QStringLiteral("drag-onto-plot.qml")));

@@ -9,6 +9,7 @@
 #ifndef TELEMETRY_UX_BATCH_LIST_HPP
 #define TELEMETRY_UX_BATCH_LIST_HPP
 #pragma once
+#include "EndpointDetails.hpp"
 #include "PanelFacet.hpp"
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QString>
@@ -38,9 +39,8 @@ class BatchList : public PanelFacet {
 	// A run is under way.
 	Q_PROPERTY(bool pending READ pending NOTIFY changed)
 	Q_PROPERTY(bool canExecute READ canExecute NOTIFY changed)
-	// The selected item as Details shows it (an EndpointDetails once that
-	// facet exists); null: no pane.
-	Q_PROPERTY(QObject* item READ item NOTIFY changed)
+	// The selected item as Details shows it; null: no pane.
+	Q_PROPERTY(telemetry::ux::EndpointDetails* item READ item NOTIFY changed)
 	// The source has a Batch at all.
 	Q_PROPERTY(bool supported READ supported NOTIFY changed)
 	// The status line's words, empty to let the panel say what to do.
@@ -69,7 +69,7 @@ public:
 	virtual int selection() const = 0;
 	virtual bool pending() const = 0;
 	virtual bool canExecute() const = 0;
-	virtual QObject* item() const { return nullptr; }
+	virtual EndpointDetails* item() const { return nullptr; }
 	virtual bool supported() const { return true; }
 	virtual QString status() const { return {}; }
 	virtual bool attention() const { return false; }

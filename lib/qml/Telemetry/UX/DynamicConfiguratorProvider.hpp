@@ -123,10 +123,7 @@ class DynamicConfiguratorProvider final : public PanelProvider, public PathCompl
 	// reads the Fields in view, 1000 to 10000 ms, one value for every tree on
 	// this connection); a value's declarations are `declarations` and a
 	// drop's plan and effect `drops`. The members below stay for C++.
-	Q_PROPERTY(QAbstractItemModel* batchItems READ batchItems CONSTANT)
 	// The selected Batch item as Details shows it (a BatchItemDetails).
-	Q_PROPERTY(bool batchSupported READ batchSupported NOTIFY stateChanged)
-	Q_PROPERTY(bool batchPending READ batchPending NOTIFY stateChanged)
 	// The device's Modbus map (MB-1c; the SDK's doc/ModbusMap.md) is the
 	// `modbusMap` facet (a ModbusMap): its state, problem, summary, line,
 	// values and export. The members below stay for C++.
@@ -139,18 +136,15 @@ class DynamicConfiguratorProvider final : public PanelProvider, public PathCompl
 	// What one transfer of this device takes: {items, requestBytes,
 	// replyBytes, most (the items a Batch holds, 1,024)}; empty with no Batch.
 	// The item a stopped run goes on from (from 1: "Execute from item 40"); 0 when none.
-	Q_PROPERTY(QAbstractItemModel* watchlist READ watchlist CONSTANT)
 	// The Watchlist - its rows, polling, writing a row, number formats, limits,
 	// parameter sets and the Device tree's watch boxes - is the `watch` facet (a
 	// WatchValues; UX-4d) and its `formats`, `limits` and `sets`. Their C++
-	// methods below stay. Still QML members: `watchlist` (the Trend and the host's
-	// list), `watchCount`, `watchPaths`, `addWatchPaths` (the Plot's panel,
-	// until it takes its facet, UX-4e) and the host API of section 3.6.
+	// methods below stay. `watchlist`, `watchCount`, `watchPaths` and
+	// `addWatchPaths` are `watch.rows`, `.count`, `.paths()` and `.addPaths()`;
+	// the host API of section 3.6 keeps its QML names.
 	// Every watched value's last ten minutes of readings, and which of them
 	// the live Plot shows (a WatchTraces, LP-1). It outlives the Watchlist's
 	// rows: a value removed keeps its readings.
-	Q_PROPERTY(QObject* watchTraces READ watchTraces CONSTANT)
-	Q_PROPERTY(int watchCount READ watchCount NOTIFY stateChanged)
 	// Where the Watchlist's changes go as steps to undo (UR-1): rows added and
 	// removed ("watch.rows", by path, with their places and own formats) and
 	// number formats chosen ("watch.format"), values' limits
@@ -158,9 +152,7 @@ class DynamicConfiguratorProvider final : public PanelProvider, public PathCompl
 	// (watchTraces' "plot.*") and the Batch's items ("batch.items"). A host
 	// makes one UndoHistory and gives it; null, the default, records nothing.
 	Q_PROPERTY(telemetry::ux::UndoHistory* history READ history WRITE setHistory NOTIFY historyChanged)
-	Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
-	Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
-	Q_PROPERTY(bool allowMutations READ allowMutations WRITE setAllowMutations NOTIFY stateChanged)
+	// `connected`, `busy` and `allowMutations` are PanelFacet's: every facet carries them.
 	Q_PROPERTY(QString statusText READ statusText NOTIFY stateChanged)
 	// The selected endpoint - its path, tables, status line and what it can do -
 	// is the `details` facet (an EndpointDetails, with fieldActions and calls
@@ -216,12 +208,12 @@ public:
 	// The items from row (from 0) to the end, in transfers made afresh: a
 	// stopped run's "Execute from item 40", the row menu's "Execute from
 	// here" (BA-5). Never a step, as Execute.
-	Q_INVOKABLE bool executeBatchFrom(int row);
-	Q_INVOKABLE bool canExecuteBatchFrom(int row) const;
+	bool executeBatchFrom(int row);
+	bool canExecuteBatchFrom(int row) const;
 	// What executing from this item sends again that may have run, in words
 	// that end in the question to ask first ("Items 33-64 may already have
 	// run on the device. Send them again?"); empty when nothing would be.
-	Q_INVOKABLE QString batchRepeatWords(int row) const;
+	QString batchRepeatWords(int row) const;
 	// Adding to the Batch by name or path (BA-1, WL-10b): a Field is read (a
 	// write-only one written), a Command runs and a Service is called, its
 	// request at its initial values or at those typed after it in its own
@@ -244,14 +236,14 @@ public:
 	// writes, commands, services (added, by kind); calls (the uids of the
 	// Commands and Services added); leftOut (left out with changes off, in
 	// words); serial (the step's, 0 when none was recorded)}.
-	Q_INVOKABLE QVariantMap addBatchPaths(const QStringList& lines);
+	QVariantMap addBatchPaths(const QStringList& lines);
 	// How many items addBatchPaths would add for these lines: a Field once
 	// however many of its members are named, a group as its Fields.
 	int batchItemCount(const QStringList& lines) const;
 	// The items of the Batch with these uids out, as one step in words
 	// ("Keep only the reads": a mixed drop's Commands and Services, DD-2):
 	// {status: ok or refused, removed, serial}.
-	Q_INVOKABLE QVariantMap removeBatchItems(const QVariantList& uids, const QString& words = {});
+	QVariantMap removeBatchItems(const QVariantList& uids, const QString& words = {});
 	QVariantMap batchKinds() const;
 	// Every item in the "+" row's own form, one per item (Ctrl+C, WL-10b):
 	// "device/Config", "device/Setpoint = 3", "adc/Config Gain=2 mode=Run",
@@ -375,7 +367,7 @@ public:
 	// ("path = value", "path<Tab>value") - as one step: {status: ok, capacity
 	// or refused, added, already, missing: [paths], refused: [{path, reason}],
 	// serial}.
-	Q_INVOKABLE QVariantMap addWatchPaths(const QStringList& lines);
+	QVariantMap addWatchPaths(const QStringList& lines);
 	// Drag and drop with nested groups (the designer's section 16). items are
 	// the rows picked in the Device tree, [{kind, path}], kind "group",
 	// "field", "member", "element", "command" or "service"; target is
@@ -391,14 +383,13 @@ public:
 	// to the Watchlist, for the Plot); words ("Drop to add 312 values from
 	// power · 6 already watched"); refusal (why not, in words); leftOut
 	// ("3 Commands and 1 Service"); from; lines; values (the Plot's)}.
-	// Still QML members besides the `drops` facet's plan() and drop(): the
-	// Plot's panel calls them until it takes the facet (UX-4e).
-	Q_INVOKABLE QVariantMap dropPlan(const QVariantList& items, const QString& target) const;
+	// The `drops` facet's plan() and drop() are the QML names.
+	QVariantMap dropPlan(const QVariantList& items, const QString& target) const;
 	// Does it as one step - a drop on the Plot adds its values to the
 	// Watchlist and plots them in one Undo: the plan with {added, serial,
 	// message ("Added 312 values from power · 3 Commands and 1 Service are
 	// not values"), rows (held: the Watchlist rows already holding it)}.
-	Q_INVOKABLE QVariantMap dropOn(const QVariantList& items, const QString& target);
+	QVariantMap dropOn(const QVariantList& items, const QString& target);
 	// A saved Watchlist back in its order (WL-4c): every row this device has,
 	// and the rest as rows that say they are not on it, found again on a
 	// device that has them. A restore, never a step. {status, added, missing:
@@ -504,7 +495,7 @@ public:
 	// Every row's path in row order, as the Watchlist names it and the live
 	// Plot and the recording key it: "demo/adc/channel1/Samples[3]",
 	// "device/Config.Gain" (the one path grammar, PathGrammar.hpp).
-	Q_INVOKABLE QStringList watchPaths() const;
+	QStringList watchPaths() const;
 	// Watches, or stops watching, every Field the Watchlist can hold at or
 	// under each index, in tree order, as one step: {status: ok, refused,
 	// invalid, stale or capacity, changed, unchanged, fields, room, serial}.

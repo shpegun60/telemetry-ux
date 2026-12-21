@@ -132,7 +132,7 @@ ApplicationWindow {
                 Loader {
                     id: watchLoader
                     anchors.fill: parent
-                    active: device.watchlist !== undefined && device.watchlist !== null
+                    active: !!device.watch && !!device.watch.rows
                     sourceComponent: Component { WatchlistPanel { provider: device } }
                 }
             }
@@ -190,7 +190,7 @@ ApplicationWindow {
                 Loader {
                     id: batchLoader
                     anchors.fill: parent
-                    active: device.batchItems !== undefined && device.batchItems !== null
+                    active: !!device.batch && !!device.batch.items
                     sourceComponent: Component { BatchPanel { provider: device } }
                 }
             }

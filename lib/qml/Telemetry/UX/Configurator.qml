@@ -98,7 +98,7 @@ Control {
                 Layout.fillWidth: true
                 Layout.preferredHeight: item ? item.implicitHeight : 0
                 Layout.minimumHeight: Layout.preferredHeight
-                active: !!configurator.provider && configurator.provider.watchlist !== undefined && configurator.provider.watchlist !== null
+                active: !!configurator.provider && !!configurator.provider.watch && !!configurator.provider.watch.rows
                 visible: configurator.watchlistVisible && active
                 sourceComponent: Component { WatchlistPanel { provider: configurator.provider; palette: configurator.palette } }
             }
@@ -107,7 +107,7 @@ Control {
                 Layout.fillWidth: true
                 Layout.preferredHeight: item ? item.implicitHeight : 0
                 Layout.minimumHeight: Layout.preferredHeight
-                active: !!configurator.provider && configurator.provider.batchItems !== undefined && configurator.provider.batchItems !== null
+                active: !!configurator.provider && !!configurator.provider.batch && !!configurator.provider.batch.items
                 visible: configurator.batchVisible && active
                 sourceComponent: Component { BatchPanel { provider: configurator.provider } }
             }

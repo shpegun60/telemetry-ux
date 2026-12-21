@@ -337,7 +337,7 @@ ApplicationWindow {
         anchors.fill: parent
         EndpointTreePanel { objectName: "dropTree"; provider: dropProvider; Layout.fillHeight: true; Layout.preferredWidth: 300 }
         WatchlistPanel { objectName: "dropWatch"; provider: dropProvider; collapsible: false; Layout.fillHeight: true; Layout.preferredWidth: 420 }
-        TracePlot { objectName: "dropPlot"; traces: dropProvider.watchTraces; provider: dropProvider; Layout.fillHeight: true; Layout.fillWidth: true }
+        TracePlot { objectName: "dropPlot"; provider: dropProvider; Layout.fillHeight: true; Layout.fillWidth: true }
     }
 }
 )qml", QUrl(QStringLiteral("drops.qml")));

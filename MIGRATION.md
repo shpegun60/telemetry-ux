@@ -4117,3 +4117,79 @@ on a facet alone.
   `watch: ...` and keeps `provider: ...` for the Batch and the Plot.
 - A `rows` model of a backend with no `watchRows` is now shown as a list or a tree, and its rows can
   be selected: `shown` always exists (the facet makes a `WatchRows` over `rows`).
+
+## Panels read only their contracts; the provider's QML names they replaced are gone (UX-4f, December 2026)
+
+The last of the typed panel contracts (UX-4a to UX-4e are above). No new members and no
+behaviour change: every `objectName`, word and behaviour stays. What the panels still read from
+`provider` by name moved to the facets, and per the design's Q6 **the provider's QML markers
+(`Q_PROPERTY`, `Q_INVOKABLE`) of every member a facet carries are gone; the C++ methods stay**, so
+a C++ caller (`provider->batchCount()`, `provider->watchTraces()`) is unchanged. A QML name that
+is gone fails when its line runs, not when the host builds: search the host for each old name.
+
+- **Panel properties.** `EndpointTreePanel` and `WatchlistPanel` have a typed `batch` (a
+  `BatchList`), `WatchlistPanel` a typed `plot` (a `PlotFeed`) and `TracePlot` a typed `watch` (a
+  `WatchValues`), each defaulting from `provider` like the others; a host without a provider sets
+  them. `Configurator` shows its Watchlist and Batch where `provider.watch.rows` and
+  `provider.batch.items` exist.
+- **`BatchAddRow.facet` is the `batch`** (a `PathAddRow`'s `facet`, which says whether changes are allowed and what moved, was the
+  provider; the "Allow changes" link of the "+" row reads `batch.allowMutations`).
+- **`BatchList.item` is an `EndpointDetails*`** (it was `QObject*` until UX-4c made the type). A
+  backend that overrides `item()` returns an `EndpointDetails`; `BatchItemDetails` is one.
+
+| Was (QML) | Now |
+| --- | --- |
+| `provider.batchItems`, `batchSupported`, `batchPending` | `provider.batch.items`, `.supported`, `.pending` |
+| `provider.addBatchPaths(lines)`, `removeBatchItems(uids, words)` | `provider.batch.addPaths(lines)`, `.removeItems(uids, words)` |
+| `provider.executeBatchFrom(row)`, `canExecuteBatchFrom(row)`, `batchRepeatWords(row)` | `provider.batch.executeFrom(row)`, `.canExecuteFrom(row)`, `.repeatWords(row)` (no panel read these by name; 4e moved them) |
+| `provider.watchTraces` | `provider.plot.traces` |
+| `provider.watchlist` | `provider.watch.rows` |
+| `provider.watchCount`, `watchPaths()`, `addWatchPaths(lines)` | `provider.watch.count`, `.paths()`, `.addPaths(lines)` |
+| `provider.dropPlan(items, target)`, `dropOn(items, target)` | `provider.drops.plan(items, target)`, `.drop(items, target)` |
+| `provider.connected`, `busy`, `allowMutations` | the same names on any facet, e.g. `provider.details.connected`; `allowMutations` is writable there (`provider.details.allowMutations = x`) |
+| `TracePlot { traces: x.watchTraces; provider: x }` | `TracePlot { provider: x }` (or `traces: x.plot.traces`) |
+
+Every member of the provider and what happened to it:
+
+| Member | Was | Now |
+| --- | --- | --- |
+| `batchItems`, `batchSupported`, `batchPending` | `Q_PROPERTY` | marker gone; `batch.items`, `.supported`, `.pending` |
+| `addBatchPaths`, `removeBatchItems` | `Q_INVOKABLE` | marker gone; `batch.addPaths`, `.removeItems` |
+| `executeBatchFrom`, `canExecuteBatchFrom`, `batchRepeatWords` | `Q_INVOKABLE` | marker gone; `batch.executeFrom`, `.canExecuteFrom`, `.repeatWords` |
+| `watchTraces` | `Q_PROPERTY` | marker gone; `plot.traces` |
+| `watchlist`, `watchCount` | `Q_PROPERTY` | marker gone; `watch.rows`, `watch.count` |
+| `watchPaths`, `addWatchPaths` | `Q_INVOKABLE` | marker gone; `watch.paths()`, `watch.addPaths()` |
+| `dropPlan`, `dropOn` | `Q_INVOKABLE` | marker gone; `drops.plan()`, `drops.drop()` |
+| `connected`, `busy`, `allowMutations` | `Q_PROPERTY` | marker gone; `PanelFacet`'s, on every facet |
+| `history` | `Q_PROPERTY`, writable | **kept**: a host sets it (`setHistory`, design 3.6); a facet's `history` only reads |
+| `statusText` | `Q_PROPERTY` | **kept**: no facet carries it (the design's `PanelProvider::statusText` is not built; adding it is a new member) |
+| `deviceName`, `presentationProblem`, `setPresentation` | `Q_PROPERTY`, `Q_INVOKABLE` | **kept**: the host's API (design 3.6) |
+| `watchBindings`, `addWatchBindings`, `restoreWatchBindings`, `watchRowFormats`, `setWatchRowFormats`, `restoreWatchLimits` | `Q_INVOKABLE` | **kept**: the project persistence of the host's API (design 3.6) |
+
+The examples (`dynamic_qml`, `qml_session`, `qt_connection`, `qt_docking`) moved to the new names.
+
+### What a client changes (read-only list)
+
+`telemetry-qt-client` (read at 2af155b, nothing changed there) reads the gone names below; it moves
+when the client moves to this UX. Not listed: reads that UX-4d already removed
+(`device.watchActive`, `watchIndividual`, ...), which that section's table covers.
+
+| File:line | Old | New |
+| --- | --- | --- |
+| `app/qml/Main.qml:39`, `:1054`, `:1056`, `:1186`, `:1187` | `device.watchTraces` | `device.plot.traces` |
+| `app/qml/ExtraPlotDock.qml:19`, `:26`, `:31` | `device.watchTraces` | `device.plot.traces` |
+| `app/qml/PlotDock.qml:16`, `:26` | `device.watchTraces` | `device.plot.traces` |
+| `app/qml/TrendContent.qml:14` | `device.watchTraces` | `device.plot.traces` |
+| `app/qml/Main.qml:220` | `device.watchCount` | `device.watch.count` |
+| `app/qml/WatchDock.qml:47` | `device.watchCount` | `device.watch.count` |
+| `app/qml/PollingChip.qml:31`-`:34` | `chip.provider.watchCount` | `chip.provider.watch.count` |
+| `app/qml/StatusBar.qml:77`, `:80`, `:81`, `:84`, `:85`, `:86` | `bar.provider.watchCount` | `bar.provider.watch.count` |
+| `app/qml/WorkspaceActions.qml:84` | `provider.watchCount` | `provider.watch.count` |
+| `app/qml/WorkspaceActions.qml:196`, `:203` | `commands.provider.watchCount` | `commands.provider.watch.count` |
+| `app/qml/Main.qml:259`, `:260`, `:262` | `device.allowMutations` | `device.details.allowMutations` |
+| `app/qml/AppMenuBar.qml:371` | `bar.provider.allowMutations` | `bar.provider.details.allowMutations` |
+| `app/qml/WorkspaceActions.qml:306`, `:309`, `:310` | `commands.provider.allowMutations` | `commands.provider.details.allowMutations` |
+| `app/qml/WriteToDevice.qml:98` | `provider.allowMutations` | `provider.details.allowMutations` |
+| `app/qml/Main.qml:949`, `:955`, `:1074`, `:1089`, `:1292`, `:1297` | `device.busy` | `device.details.busy` |
+| `app/qml/WorkspaceActions.qml:307` | `commands.provider.busy` | `commands.provider.details.busy` |
+| `tests/*.cpp` (C++ calls on the provider: `batchCount()`, `addBatchPaths`, `watchTraces()`, `dropPlan`, ...) | unchanged | unchanged: the C++ methods stay (Q6) |

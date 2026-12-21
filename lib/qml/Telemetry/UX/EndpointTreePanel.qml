@@ -22,8 +22,7 @@ ThemedPane {
     id: panel
     objectName: "endpointTreePane"
     // Optional: a host hands the facets below one by one, or hands the
-    // PanelProvider that has them all (UX-4b, UX-4d). The members of the Batch
-    // are still read from it until its facet arrives.
+    // PanelProvider that has them all (UX-4b, UX-4d, UX-4f).
     property var provider: null
     // The device's tree: endpoints, selection, reveal, previews (the model's
     // contract is written in DeviceTree.hpp). Null shows the empty tree.
@@ -33,6 +32,8 @@ ThemedPane {
     property WatchValues watch: provider && provider.watch ? provider.watch : null
     // A drag, the menu's and the keys' drops. Null offers none.
     property TreeDrops drops: provider && provider.drops ? provider.drops : null
+    // The Batch that "Keep only the reads" takes the Commands and Services out of: a BatchList.
+    property BatchList batch: provider && provider.batch ? provider.batch : null
     // What the device declares of a value (the row menu's Properties).
     property ValueDeclarations declarations: provider && provider.declarations ? provider.declarations : null
     // The device's Modbus map: the export's count and dialog.
@@ -242,9 +243,9 @@ ThemedPane {
     property var batchCalls: []
     property string batchCallsSaid: ""
     function keepOnlyReads() {
-        if (batchCalls.length === 0 || !provider || typeof provider.removeBatchItems !== "function")
+        if (batchCalls.length === 0 || !batch)
             return false
-        const result = provider.removeBatchItems(batchCalls, "")
+        const result = batch.removeItems(batchCalls, "")
         batchCalls = []
         if (!result || result.status !== "ok")
             return false
@@ -2542,7 +2543,7 @@ ThemedPane {
                 anchors.verticalCenter: parent.verticalCenter
                 font.pointSize: Type.caption
                 text: qsTr("Keep only the reads")
-                enabled: !!panel.provider && panel.provider.batchPending !== true
+                enabled: !!panel.batch && !panel.batch.pending
                 ToolTip.visible: hovered
                 ToolTip.delay: 700
                 ToolTip.text: qsTr("Remove this addition's Commands and Services from the Batch. Ctrl+Z puts them back.")
