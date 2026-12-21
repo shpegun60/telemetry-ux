@@ -8,6 +8,7 @@
 #include <Telemetry/UX/ScalarEditor.hpp>
 #include "DemoPeer.hpp"
 #include <integration/qt/ConnectionSession.hpp>
+#include <integration/qt/SessionTransport.hpp>
 #ifdef INSPECTOR_ENABLE_SERIAL
 #include <integration/qt/SerialTransport.hpp>
 #include <QtSerialPort/QSerialPortInfo>
@@ -665,6 +666,12 @@ bool InspectorController::replaceDescriptor(QByteArray bytes, bool demo, bool re
 		const auto capabilityBytes =
 		    static_cast<telemetry::integration::qt::SerialTransport*>(transport_.get())
 		        ->readManyCapability();
+		if (capabilityBytes.isEmpty() && requireReadMany_) {
+			status_ = QStringLiteral(
+			    "ReadMany is required, but this device lists no /telemetry/read-many.bin.");
+			Q_EMIT stateChanged();
+			return false;
+		}
 		if (!capabilityBytes.isEmpty()) {
 			const auto parsed = rm::wire::parseCapability(
 			    {reinterpret_cast<const std::byte*>(capabilityBytes.constData()),
@@ -924,6 +931,46 @@ void InspectorController::bindTransportSignals()
 		    transportFailed(epoch, error);
 	    },
 	    Qt::QueuedConnection);
+	// A device whose files were listed but whose descriptor cannot be used. This
+	// Inspector shows telemetry only, so the connection ends and says why;
+	// without this it would wait for ever, since only the files stay open.
+	if (const auto* session =
+	        qobject_cast<telemetry::integration::qt::SessionTransport*>(transport_.get()))
+		connect(
+		    session, &telemetry::integration::qt::SessionTransport::filesOnlyReached, this,
+		    [this, epoch] {
+			    if (epoch == epoch_ && transport_)
+				    transportFailed(epoch, filesOnlyText());
+		    },
+		    Qt::QueuedConnection);
+}
+
+QString InspectorController::filesOnlyText() const
+{
+	using Refusal = telemetry::integration::qt::DescriptorBootstrap::Refusal;
+	const auto* session =
+	    qobject_cast<const telemetry::integration::qt::SessionTransport*>(transport_.get());
+	switch (session ? session->discoveryRefusal() : Refusal::None) {
+		case Refusal::NoDescriptor:
+			return QStringLiteral(
+			    "Not a Telemetry device: its file list has no /telemetry/descriptor.bin");
+		case Refusal::DescriptorUnreadable:
+			return QStringLiteral(
+			    "Telemetry is not available: the device refused to read /telemetry/descriptor.bin");
+		case Refusal::DescriptorSize:
+			return QStringLiteral("Telemetry is not available: /telemetry/descriptor.bin is %1 bytes")
+			    .arg(session->refusedDescriptorSize());
+		case Refusal::DescriptorLength:
+			return QStringLiteral(
+			    "Telemetry is not available: /telemetry/descriptor.bin is not the size the device reported");
+		case Refusal::Capability:
+			return QStringLiteral(
+			    "Telemetry is not available: a ReadMany, Batch or session file does not match");
+		case Refusal::Protocol:
+		case Refusal::None:
+			break;
+	}
+	return QStringLiteral("Telemetry is not available: the device's descriptor cannot be used");
 }
 
 bool InspectorController::serialAvailable() const noexcept
@@ -979,12 +1026,12 @@ bool InspectorController::connectSerial(const QString& port, qint32 baud)
 	transport_ = std::make_unique<telemetry::integration::qt::SerialTransport>();
 	transport_->setWriteChunkBytes(serialWriteChunk_);
 	auto* serial = static_cast<telemetry::integration::qt::SerialTransport*>(transport_.get());
-	serial->setReadManyDiscovery(readManyDiscovery_);
 	bindTransportSignals();
 	// The device's Encoded profile under the next session: written to its
 	// session.bin (a DeviceServer), or the session an older epoch board names
 	// in read-many.bin; admission takes it from the capability either way.
-	serial->connectToWithEncoded(name, baud, session_ + 1);
+	serial->setTarget(name, baud);
+	serial->open(telemetry::integration::qt::Opening::encoded(session_ + 1));
 	updating_ = false;
 	notifyState(retiredApply);
 	return true;
@@ -1575,11 +1622,11 @@ void InspectorController::setWatchIndividual(bool individual)
 	Q_EMIT stateChanged();
 }
 
-void InspectorController::setReadManyDiscovery(bool enabled)
+void InspectorController::setRequireReadMany(bool required)
 {
-	if (updating_ || connecting_ || readManyDiscovery_ == enabled)
+	if (updating_ || connecting_ || requireReadMany_ == required)
 		return;
-	readManyDiscovery_ = enabled;
+	requireReadMany_ = required;
 	Q_EMIT stateChanged();
 }
 

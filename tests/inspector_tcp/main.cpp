@@ -454,7 +454,8 @@ void transportObjectReuse()
 	QSignalSpy descriptors{&port, &ui::TcpTransport::descriptorReceived};
 	QSignalSpy packets{&port, &ui::TcpTransport::packetReceived};
 	QSignalSpy errors{&port, &ui::TcpTransport::transportError};
-	port.connectTo(QStringLiteral("127.0.0.1"), peer.port());
+	port.setTarget(QStringLiteral("127.0.0.1"), peer.port());
+	port.open(telemetry::integration::qt::Opening::descriptorOnly());
 	CHECK(await([&] {
 		return descriptors.count() == 1;
 	}));
@@ -488,7 +489,8 @@ void transportObjectReuse()
 			                     port.close();
 			                     CHECK(port.locallyQuiescent());
 			                     QTimer::singleShot(10, &port, [&] {
-				                     port.connectTo(QStringLiteral("127.0.0.1"), peer.port());
+				                     port.setTarget(QStringLiteral("127.0.0.1"), peer.port());
+				                     port.open(telemetry::integration::qt::Opening::descriptorOnly());
 			                     });
 		                     }
 	                     });

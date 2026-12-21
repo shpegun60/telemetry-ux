@@ -143,11 +143,11 @@ ApplicationWindow {
                 }
             }
             CheckBox {
-                objectName: "readManyDiscoveryCheck"
+                objectName: "requireReadManyCheck"
                 visible: controller.serialAvailable
-                text: "Discover ReadMany on the next UART connection"
-                checked: controller.readManyDiscovery
-                onToggled: controller.readManyDiscovery = checked
+                text: "Require ReadMany on the next UART connection"
+                checked: controller.requireReadMany
+                onToggled: controller.requireReadMany = checked
             }
             RowLayout {
                 Layout.fillWidth: true
