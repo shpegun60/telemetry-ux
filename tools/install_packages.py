@@ -6,8 +6,19 @@ SDK and Telemetry UX, from their checkouts, into one directory. MIT.
 
 gives installed/sdk and installed/ux, what tools/create_project.py and
 CMAKE_PREFIX_PATH take. cmake, ninja and the compiler of the Qt kit are found on
-PATH. The builds are removed once they are installed."""
+PATH. The builds are removed once they are installed.
+
+The default is what the 15-minute page needs. For a program that also records
+(Telemetry.Recording) or talks over a serial port (Telemetry.Serial), add
+--recording-and-serial and a COBS checkout (git clone https://github.com/shpegun60/cobs),
+which the serial transport is built from:
+
+    python telemetry-ux/tools/install_packages.py --qt C:/Qt/6.12.0/mingw_64 --output installed --recording-and-serial --cobs-root cobs
+
+The SDK checkout should be the revision this UX pins in .github/release-pair.json;
+another one is said, not refused."""
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -18,6 +29,38 @@ import time
 UX = Path(__file__).absolute().parents[1]
 # What examples/qt_device, examples/qml_session and examples/qt_connection link.
 SDK_COMPONENTS = ('device', 'qt_device_server', 'qt_connection')
+# What Telemetry.Serial needs of the SDK, beside those.
+SERIAL_SDK_COMPONENTS = ('qt_serial_transport',)
+PIN = UX / '.github/release-pair.json'
+
+
+def pin_warning(sdk):
+    """A sentence when the SDK checkout is not the revision this UX pins, else None."""
+    try:
+        pinned = json.loads(PIN.read_text(encoding='utf8'))['sdkRevision']
+    except (OSError, ValueError, KeyError):
+        return None
+    try:
+        found = subprocess.run(['git', '-C', str(sdk), 'rev-parse', 'HEAD'], stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, encoding='utf8').stdout.strip()
+    except OSError:
+        found = ''
+    if found == pinned:
+        return None
+    return ('Warning: this UX is released with the SDK at ' + pinned[:7] + ', and the checkout at ' + str(sdk)
+            + (' is at ' + found[:7] if found else ' is not a git checkout whose revision can be read')
+            + '. It is built as it is; if it fails to compile, run: git -C ' + str(sdk) + ' checkout ' + pinned[:7])
+
+
+def plan(sdk, recording_and_serial, cobs_root):
+    """The CMake options of the SDK build and of the UX build."""
+    components = SDK_COMPONENTS + (SERIAL_SDK_COMPONENTS if recording_and_serial else ())
+    sdk_options = ['-DTELEMETRY_COMPONENTS=' + ';'.join(components)]
+    ux_options = ['-DTELEMETRY_UX_BUILD_QT_CONNECTION=ON']
+    if recording_and_serial:
+        sdk_options.append('-DCOBS_ROOT=' + cobs_root.as_posix())
+        ux_options += ['-DTELEMETRY_UX_BUILD_RECORDING=ON', '-DTELEMETRY_UX_BUILD_SERIAL=ON']
+    return sdk_options, ux_options
 
 
 def main(argv=None):
@@ -26,6 +69,10 @@ def main(argv=None):
     parser.add_argument('--output', required=True, type=Path, help='a new directory for sdk/ and ux/')
     parser.add_argument('--sdk-source', type=Path, default=UX.parent / 'telemetry-sdk',
                         help='the telemetry-sdk checkout (beside this one)')
+    parser.add_argument('--recording-and-serial', action='store_true',
+                        help='also build Telemetry.Recording and Telemetry.Serial (qml_recording, qml_serial); '
+                             'needs --cobs-root. Takes longer')
+    parser.add_argument('--cobs-root', type=Path, help='a checkout of https://github.com/shpegun60/cobs, for --recording-and-serial')
     args = parser.parse_args(argv)
     output, qt, sdk = args.output.absolute(), args.qt.absolute(), args.sdk_source.absolute()
     if output.exists():
@@ -34,14 +81,22 @@ def main(argv=None):
         parser.error('--qt holds no lib/cmake/Qt6: it is a kit, as C:/Qt/6.12.0/mingw_64')
     if not (sdk / 'cmake/Modules.cmake').is_file():
         parser.error('No telemetry-sdk checkout at ' + str(sdk) + ': clone it there or give --sdk-source')
+    cobs = args.cobs_root.absolute() if args.cobs_root else None
+    if args.recording_and_serial and not (cobs and (cobs / 'src/cobs/Cobs.h').is_file()):
+        parser.error('--recording-and-serial needs --cobs-root: a checkout of https://github.com/shpegun60/cobs '
+                     '(it holds src/cobs/Cobs.h)')
+    warning = pin_warning(sdk)
+    if warning:
+        print(warning, flush=True)
+    sdk_options, ux_options = plan(sdk, args.recording_and_serial, cobs)
     for tool in ('cmake', 'ninja'):
         if not shutil.which(tool):
             parser.error(tool + ' is not on PATH; with the Qt installer it is in <Qt>/Tools')
     environment = dict(os.environ)
     environment['PATH'] = str(qt / 'bin') + os.pathsep + environment.get('PATH', '')
     for name, source, options, prefixes in (
-            ('sdk', sdk, ['-DTELEMETRY_COMPONENTS=' + ';'.join(SDK_COMPONENTS)], [qt]),
-            ('ux', UX, ['-DTELEMETRY_UX_BUILD_QT_CONNECTION=ON'], [output / 'sdk', qt])):
+            ('sdk', sdk, sdk_options, [qt]),
+            ('ux', UX, ux_options, [output / 'sdk', qt])):
         began = time.monotonic()
         build = output / ('build-' + name)
         for command in (
