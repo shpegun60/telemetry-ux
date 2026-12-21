@@ -3,8 +3,8 @@ cmake_minimum_required(VERSION 3.25)
 project(Thermostat LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Quick QuickControls2)
-find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS device qt_device_server)
-find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qml)
+find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS device qt_device_server)
+find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS qml)
 qt_standard_project_setup(REQUIRES 6.12)
 
 # The device, as your firmware will be.

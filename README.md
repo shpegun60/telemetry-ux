@@ -83,7 +83,7 @@ linker drops its registration otherwise; `TracePlot` and the panels' C++ types n
 select the style (`QQuickStyle::setStyle("TelemetryDark")`, fallback `Basic`) and link it:
 
 ```cmake
-find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS configurator style)
+find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS configurator style)
 target_link_libraries(app PRIVATE TelemetryUX::configurator TelemetryUX::style)
 ```
 

@@ -95,7 +95,7 @@ configure_package_config_file("${CMAKE_CURRENT_SOURCE_DIR}/TelemetryUXConfig.cma
     INSTALL_DESTINATION "${_telemetry_ux_package_dir}"
     PATH_VARS TELEMETRY_UX_QML_INSTALL_DIR)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/TelemetryUXConfigVersion.cmake"
-    VERSION "${TELEMETRY_UX_VERSION}" COMPATIBILITY SameMinorVersion)
+    VERSION "${TELEMETRY_UX_VERSION}" COMPATIBILITY SameMajorVersion)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/TelemetryUXConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/TelemetryUXConfigVersion.cmake"
     DESTINATION "${_telemetry_ux_package_dir}")

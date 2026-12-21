@@ -76,7 +76,7 @@ install(FILES PresentationOverlay.hpp FileContent.hpp FileTextModels.hpp HexView
 # view must not start discovering the native SDK or transport components.
 if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
     if(NOT TARGET Telemetry::workbench OR NOT TARGET Telemetry::wire)
-        find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS workbench wire)
+        find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS workbench wire)
     endif()
     add_library(telemetry_ux_dynamic_configurator STATIC
         DynamicModels.cpp DynamicModels.hpp TraceDescription.cpp TraceDescription.hpp DynamicConfiguratorProvider.cpp
@@ -107,7 +107,7 @@ endif()
 
 if(TELEMETRY_UX_BUILD_QT_CONNECTION)
     if(NOT TARGET Telemetry::qt_connection)
-        find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS qt_connection)
+        find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS qt_connection)
     endif()
     add_library(telemetry_ux_qt_connection STATIC QtConnectionBinding.cpp QtConnectionBinding.hpp
         DeviceFilesModel.cpp DeviceFilesModel.hpp DeviceFileTransfers.cpp DeviceFileTransfers.hpp

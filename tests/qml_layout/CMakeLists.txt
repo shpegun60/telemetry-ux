@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(telemetry_qml_layout LANGUAGES CXX)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Test)
-find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS qt_connection workbench core encoded_server encoded_backend)
+find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS qt_connection workbench core encoded_server encoded_backend)
 set(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR ON)
 set(TELEMETRY_UX_BUILD_QT_CONNECTION ON)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../lib" ux)
@@ -165,7 +165,7 @@ target_link_libraries(telemetry_qml_device_tree_named PRIVATE TelemetryUX::qt_co
 # group tree.
 find_package(Qt6 6.12 REQUIRED COMPONENTS Network)
 # modbus_server: the fixture's own Modbus map, served as modbus.bin (MB-1c).
-find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS tcp_server modbus_server)
+find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS tcp_server modbus_server)
 qt_add_executable(telemetry_qml_path_completion PathCompletion.cpp
     ../../examples/inspector/DemoPeer.cpp ../../examples/inspector/TcpDemoServer.cpp)
 target_compile_features(telemetry_qml_path_completion PRIVATE cxx_std_20)

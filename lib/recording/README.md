@@ -5,7 +5,7 @@ that reads while it writes. QtCore and QtSql only: it knows no device, no SDK an
 QML, so a program of any kind may keep and read recordings with it.
 
 ```cmake
-find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS recording)
+find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS recording)
 target_link_libraries(app PRIVATE TelemetryUX::recording)
 ```
 

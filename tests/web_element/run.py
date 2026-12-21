@@ -105,7 +105,7 @@ def main():
         packages = {name: consumer / 'node_modules' / name for name in ('telemetry-sdk', 'telemetry-ux')}
         for name, path in packages.items():
             metadata = json.loads((path / 'package.json').read_text(encoding='utf8'))
-            if metadata['name'] != name or metadata['version'] != '0.1.0':
+            if metadata['name'] != name or metadata['version'] != '1.0.0':
                 raise RuntimeError('Wrong installed package: ' + name)
         report['installed_npm_sha256_before'] = {name: inventory(path) for name, path in packages.items()}
         for name in ('Consumer.ts', 'SSR.mjs', 'Element.mjs'):

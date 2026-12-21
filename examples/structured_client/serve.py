@@ -23,10 +23,10 @@ def installed_runtime(package_root):
     if package_root.name != 'telemetry-sdk' or package_root.parent.name != 'node_modules':
         raise ValueError('--sdk-package-root must name installed node_modules/telemetry-sdk')
     metadata = json.loads((package_root / 'package.json').read_text(encoding='utf8'))
-    if (metadata.get('name') != 'telemetry-sdk' or metadata.get('version') != '0.1.0' or
+    if (metadata.get('name') != 'telemetry-sdk' or metadata.get('version') != '1.0.0' or
             metadata.get('type') != 'module' or
             metadata.get('exports', {}).get('./runtime', {}).get('default') != './web/telemetry.js'):
-        raise ValueError('Require the installed telemetry-sdk 0.1.0 runtime export')
+        raise ValueError('Require the installed telemetry-sdk 1.0.0 runtime export')
     runtime = (package_root / 'web/telemetry.js').resolve()
     declaration = (package_root / 'web/telemetry.d.ts').resolve()
     for path in (runtime, declaration):

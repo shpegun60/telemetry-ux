@@ -28,7 +28,7 @@ reference contract. It is not a generic profile for an arbitrary HTTP server.
 You need C++20, CMake 3.21+, Ninja, Node/npm and Python 3.10+. Put their executables
 on PATH, or use the explicit `--cxx`, `--cmake`, `--ninja`, `--node` and
 `--npm-cli /path/to/npm/bin/npm-cli.js` options. Use matching SDK/UX package files
-from the same accepted source pair; the development `0.1.0` label alone does not
+from the same accepted source pair; the development `1.0.0` label alone does not
 identify that pair.
 
 If you are building from the two checkouts, create the package files first:
@@ -54,8 +54,8 @@ From the UX checkout, prepare the application in a fresh external directory:
 ```sh
 python -B examples/web_device_starter/prepare.py --output /external/my-device \
   --sdk-prefix /external/sdk-prefix \
-  --sdk-package /packages/telemetry-sdk-0.1.0.tgz \
-  --ux-package /packages/telemetry-ux-0.1.0.tgz
+  --sdk-package /packages/telemetry-sdk-1.0.0.tgz \
+  --ux-package /packages/telemetry-ux-1.0.0.tgz
 python -m venv /external/host-env
 /external/host-env/bin/python -m pip install websockets==15.0.1
 /external/host-env/bin/python -B examples/web_device_starter/serve.py \

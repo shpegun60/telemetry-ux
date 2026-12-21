@@ -3,7 +3,7 @@
 # admitted Workbench: no network and no session of its own. Qt Core. MIT.
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core)
 if(NOT TARGET Telemetry::workbench)
-    find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS workbench)
+    find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS workbench)
 endif()
 telemetry_ux_layer(values EXPORT TelemetryUXValuesTargets HEADERS_TO Telemetry/UX
     SOURCES Telemetry/UX/DynamicWatchlist.cpp Telemetry/UX/PathValue.cpp Telemetry/UX/ReadPortions.cpp

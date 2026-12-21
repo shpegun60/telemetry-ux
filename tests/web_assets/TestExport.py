@@ -22,7 +22,7 @@ class ExportTests(unittest.TestCase):
             package = self.public / 'node_modules' / name
             package.mkdir(parents=True)
             (package / 'package.json').write_text(json.dumps(
-                dict(name=name, version='0.1.0', type='module')), encoding='utf8')
+                dict(name=name, version='1.0.0', type='module')), encoding='utf8')
             for path in paths:
                 file = package / path
                 file.parent.mkdir(parents=True, exist_ok=True)
@@ -249,7 +249,7 @@ class ExportTests(unittest.TestCase):
         self.refused()
         file.write_text('', encoding='utf8')
         metadata = self.public / 'node_modules/telemetry-sdk/package.json'
-        metadata.write_text('{"name":"wrong","type":"module","version":"0.1.0"}', encoding='utf8')
+        metadata.write_text('{"name":"wrong","type":"module","version":"1.0.0"}', encoding='utf8')
         self.refused()
 
     def test_module_reference_preflight(self):

@@ -2,7 +2,7 @@
 # had says why: not built into this package, or which module of Qt or of the SDK is
 # missing. MIT.
 #
-#   find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qml)
+#   find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS qml)
 @PACKAGE_INIT@
 set(TelemetryUX_VERSION "@TELEMETRY_UX_VERSION@")
 # Here: the prefix is this package's until another one is looked for.
@@ -81,7 +81,7 @@ foreach(_telemetry_ux_name IN LISTS _telemetry_ux_components)
         endforeach()
     endif()
     if(NOT _telemetry_ux_why AND _telemetry_ux_${_telemetry_ux_name}_SDK)
-        find_package(Telemetry 0.1.0 QUIET CONFIG COMPONENTS ${_telemetry_ux_${_telemetry_ux_name}_SDK})
+        find_package(Telemetry 1.0.0 QUIET CONFIG COMPONENTS ${_telemetry_ux_${_telemetry_ux_name}_SDK})
         foreach(_telemetry_ux_part IN LISTS _telemetry_ux_${_telemetry_ux_name}_SDK)
             if(NOT TARGET Telemetry::${_telemetry_ux_part})
                 set(_telemetry_ux_why "it needs the Telemetry SDK's ${_telemetry_ux_part}")

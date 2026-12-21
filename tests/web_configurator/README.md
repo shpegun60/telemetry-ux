@@ -6,7 +6,7 @@ consumer. It has no SDK source-tree imports and needs no generator.
 
 ```sh
 python3 -B tests/web_configurator/run.py --build-dir /external/web-check \
-  --sdk-prefix /path/to/installed-sdk --sdk-package /path/to/telemetry-sdk-0.1.0.tgz \
+  --sdk-prefix /path/to/installed-sdk --sdk-package /path/to/telemetry-sdk-1.0.0.tgz \
 \
   --browser-python /path/to/playwright-env/bin/python --node /path/to/node \
   --tsc /path/to/typescript/bin/tsc --cxx g++

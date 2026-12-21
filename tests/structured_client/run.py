@@ -117,7 +117,7 @@ def main():
         configs, identities = list(prefix.rglob('TelemetryConfig.cmake')), list(prefix.rglob('SDKMetadata.json'))
         check(len(configs) == 1 and len(identities) == 1, 'Require one installed SDK package and identity')
         report['sdk_metadata'] = json.loads(identities[0].read_text(encoding='utf8'))
-        check(report['sdk_metadata'].get('sdkVersion') == '0.1.0', 'SDK version mismatch')
+        check(report['sdk_metadata'].get('sdkVersion') == '1.0.0', 'SDK version mismatch')
         flags = '-Wall -Wextra -Wpedantic -Werror'
         if args.sanitize:
             flags += (' -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all'
@@ -165,7 +165,7 @@ def main():
             '--no-audit', '--no-fund', '--cache', output / 'npm-cache', archive], cwd=consumer)
         package = consumer / 'node_modules/telemetry-sdk'
         package_metadata = json.loads((package / 'package.json').read_text(encoding='utf8'))
-        check(package_metadata['name'] == 'telemetry-sdk' and package_metadata['version'] == '0.1.0',
+        check(package_metadata['name'] == 'telemetry-sdk' and package_metadata['version'] == '1.0.0',
               'npm must install the explicit matching SDK archive')
         report['installed_npm_sha256_before'] = inventory(package)
         consumer_script = consumer / 'Consumer.mjs'

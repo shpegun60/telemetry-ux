@@ -4246,3 +4246,24 @@ has a Disconnect button closes the same way. `TelemetrySession` uses one; its be
 
 A host that called `session.disconnect()` for the operator's Disconnect calls `quietClose.close()` instead. A link
 that drops on its own, and destroying the session, stay immediate (do not use `QuietClose` for them).
+
+## UX 1.0.0 and the pair moves to SDK 1.0.0 (December 2026)
+
+The library's version is `1.0.0` (was `0.1.0`), and its CMake package `TelemetryUX` is versioned with
+`SameMajorVersion` (was `SameMinorVersion`): a consumer that asks for `find_package(TelemetryUX 1.0.0 ...)`
+is served by any `1.x` that is not older. The npm package `telemetry-ux` is `1.0.0` and depends on
+`telemetry-sdk` `^1.0.0`.
+
+The policy from here: `1.0.x` fixes without breaking the API; `1.1.0` and later add compatible features;
+`2.0.0` is the version for an incompatible change.
+
+| Where | Before | Now |
+| --- | --- | --- |
+| `VERSION`, `package.json`, `lib/CMakeLists.txt` | `0.1.0` | `1.0.0` |
+| `find_package(Telemetry ...)` and `find_package(TelemetryUX ...)` in tests, examples, docs | `0.1.0` | `1.0.0` |
+| Package versions the tools and tests expect (`telemetry-sdk-1.0.0.tgz`, the SDK's `sdkVersion`) | `0.1.0` | `1.0.0` |
+| `.github/release-pair.json`, the four `SDK_EXPECTED_REVISION` defaults of `ci.yml`, `release-pair.yml`, the 15-minute page | SDK `751a23e`, `0.1.0` | SDK `ca2004ee9a7a0dafc0e9c839b8be841b59f42a88`, `1.0.0` (the SDK's own 1.0.0, API frozen) |
+
+A consumer that pinned `0.1.0` changes the number in its `find_package` and takes the SDK at `1.0.0`; the
+pair is taken together. This entry moves the version and the pin only: no API changes here. The sections
+above stay as the record of the earlier versions, with their `0.1.0` labels.

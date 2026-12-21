@@ -543,7 +543,7 @@ defaulting from `provider.drops`); "Add to the Watchlist" is `TracePlot.watch` (
 
 **A Plot of a program's own samples (Q12).** A program that has numbers and no device makes a
 `PlotFeed` over a `WatchTraces` it owns and appends to it. It needs the package alone, no SDK:
-`find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS configurator style)`, link
+`find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS configurator style)`, link
 `TelemetryUX::configurator` and `TelemetryUX::style`, call `telemetry::ux::registerQmlTypes()`
 before loading QML and select `TelemetryDark` (fallback `Basic`). `TracePlot` paints the Theme's
 ground itself, so a plain `ApplicationWindow` shows it as the panels look:

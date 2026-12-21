@@ -5,8 +5,8 @@ cmake_minimum_required(VERSION 3.25)
 project(TelemetryQtDocking LANGUAGES CXX)
 
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Network)
-find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS qt_connection)
-find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qt_connection)
+find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS qt_connection)
+find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS qt_connection)
 qt_standard_project_setup(REQUIRES 6.12)
 
 set(KDDOCKWIDGETS_QML_IMPORT_DIR "" CACHE PATH

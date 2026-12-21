@@ -3,7 +3,7 @@
 # and needs no COBS. MIT.
 find_package(Qt6 6.12 REQUIRED COMPONENTS SerialPort)
 if(NOT TARGET Telemetry::qt_serial_transport)
-    find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS qt_serial_transport)
+    find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS qt_serial_transport)
 endif()
 qt_add_qml_module(telemetry_ux_serial STATIC NO_PLUGIN NO_CACHEGEN
     URI Telemetry.Serial VERSION 1.0

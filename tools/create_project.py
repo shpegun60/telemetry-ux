@@ -80,8 +80,8 @@ def package(path, expected):
             metadata = json.load(stream)
         if not isinstance(metadata, dict):
             raise ValueError('Package metadata must be a JSON object')
-        if metadata.get('name') != expected or metadata.get('version') != '0.1.0':
-            raise ValueError('Expected matching ' + expected + '@0.1.0 package')
+        if metadata.get('name') != expected or metadata.get('version') != '1.0.0':
+            raise ValueError('Expected matching ' + expected + '@1.0.0 package')
     return sha(path.read_bytes())
 
 
@@ -306,7 +306,7 @@ If paths were supplied when creating the project, run `python -B prepare.py`.
 Otherwise run:
 
 ```
-python -B prepare.py --sdk-prefix /installed/sdk --sdk-package /packages/telemetry-sdk-0.1.0.tgz --ux-package /packages/telemetry-ux-0.1.0.tgz
+python -B prepare.py --sdk-prefix /installed/sdk --sdk-package /packages/telemetry-sdk-1.0.0.tgz --ux-package /packages/telemetry-ux-1.0.0.tgz
 ```
 
 Pass --cmake, --ninja, --cxx, --node or --npm-cli to prepare.py if tools are not

@@ -29,7 +29,7 @@ For recording and a serial port too, the installer takes one more option, named 
 
 ```sh
 git clone https://github.com/shpegun60/telemetry-sdk
-git -C telemetry-sdk checkout 751a23e5fc2548d46386648bddb673ba72017b3b
+git -C telemetry-sdk checkout ca2004ee9a7a0dafc0e9c839b8be841b59f42a88
 git clone https://github.com/shpegun60/telemetry-ux
 python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output installed
 ```

@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(TelemetryUXPackageConsumer LANGUAGES CXX)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Gui Qml Quick QuickControls2)
-find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS configurator style)
+find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS configurator style)
 qt_standard_project_setup(REQUIRES 6.12)
 qt_add_executable(telemetry_ux_package_check Consumer.cpp)
 target_link_libraries(telemetry_ux_package_check PRIVATE TelemetryUX::configurator)

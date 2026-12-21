@@ -3,7 +3,7 @@
 # program without any. Qt Core and the SDK's Qt session. MIT.
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core)
 if(NOT TARGET Telemetry::qt_connection)
-    find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS qt_connection)
+    find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS qt_connection)
 endif()
 telemetry_ux_layer(reading EXPORT TelemetryUXReadingTargets HEADERS_TO Telemetry/UX
     SOURCES Telemetry/UX/ConnectionReading.cpp Telemetry/UX/ValueReader.cpp Telemetry/UX/WatchSource.cpp Telemetry/UX/QuietClose.cpp

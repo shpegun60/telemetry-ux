@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(telemetry_recording_check LANGUAGES CXX)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Sql)
-find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS recording)
+find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS recording)
 qt_standard_project_setup(REQUIRES 6.12)
 foreach(_name IN ITEMS store history)
     string(SUBSTRING ${_name} 0 1 _first)

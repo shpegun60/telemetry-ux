@@ -39,7 +39,7 @@ cmake -S . -B build -DTELEMETRY_UX_BUILD_CONFIGURATOR=OFF -DTELEMETRY_UX_BUILD_R
 ```
 
 ```cmake
-find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS reading)
+find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS reading)
 target_link_libraries(logger PRIVATE TelemetryUX::reading)   # Qt Core and Network, no more
 ```
 

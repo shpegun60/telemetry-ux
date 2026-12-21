@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(telemetry_qml_serial_check LANGUAGES CXX)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Qml Test SerialPort)
-find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qml_serial)
+find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS qml_serial)
 qt_standard_project_setup(REQUIRES 6.12)
 qt_add_executable(telemetry_qml_serial_check main.cpp)
 target_compile_features(telemetry_qml_serial_check PRIVATE cxx_std_20)
@@ -15,7 +15,7 @@ target_link_libraries(telemetry_qml_serial_check PRIVATE TelemetryUX::qml_serial
 # Where there are PTYs, the device on the other end: the SDK's board protocol over
 # its COBS profile, from the SDK's sources, as the SDK's own serial check has it.
 if(UNIX AND TELEMETRY_SDK_SOURCE AND COBS_ROOT)
-    find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS device_server)
+    find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS device_server)
     target_compile_definitions(telemetry_qml_serial_check PRIVATE TELEMETRY_SERIAL_PEER=1 TELEMETRY_NUCLEO_READ_MANY=1)
     target_include_directories(telemetry_qml_serial_check PRIVATE "${TELEMETRY_SDK_SOURCE}" "${TELEMETRY_SDK_SOURCE}/lib"
         "${TELEMETRY_SDK_SOURCE}/lib/delegate" "${COBS_ROOT}/src")

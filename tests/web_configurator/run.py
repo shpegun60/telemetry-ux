@@ -103,7 +103,7 @@ def main():
         configs = list(sdk.rglob('TelemetryConfig.cmake'))
         check(len(metadata) == 1 and len(configs) == 1, 'Require one installed SDK identity and package')
         report['installed_sdk'] = json.loads(metadata[0].read_text(encoding='utf8'))
-        check(report['installed_sdk'].get('sdkVersion') == '0.1.0', 'SDK version mismatch')
+        check(report['installed_sdk'].get('sdkVersion') == '1.0.0', 'SDK version mismatch')
         config = [tools['cmake'], '-S', ROOT / 'examples/web_demo/native', '-B', output / 'native',
             '-G', 'Ninja', '-DCMAKE_PREFIX_PATH=' + str(sdk),
             '-DTelemetry_DIR=' + str(configs[0].parent),

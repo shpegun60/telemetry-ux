@@ -9,11 +9,11 @@ each admission, with no implicit Individual fallback or mutation replay.
 
 Prepare that demo's installed SDK and native helper, then install the matching SDK/UX npm tarballs into an external public directory.
 Use the package pair that includes Session-preserving writes and the Session UX
-adapter; the development `0.1.0` label alone does not identify the source revision.
+adapter; the development `1.0.0` label alone does not identify the source revision.
 
 ```sh
 npm install --prefix /external/session-demo --offline --ignore-scripts \
-  /path/to/telemetry-sdk-0.1.0.tgz /path/to/telemetry-ux-0.1.0.tgz
+  /path/to/telemetry-sdk-1.0.0.tgz /path/to/telemetry-ux-1.0.0.tgz
 cp examples/session_web/index.html examples/session_web/SessionDemo.js /external/session-demo/
 /external/host-env/bin/python -m pip install websockets==15.0.1
 /external/host-env/bin/python examples/web_demo/serve_ws.py --device /external/native-demo/telemetry_web_demo_peer \

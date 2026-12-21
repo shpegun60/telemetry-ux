@@ -2,7 +2,7 @@
 # that includes a header the package does not have fails here. MIT.
 cmake_minimum_required(VERSION 3.25)
 project(telemetry_ux_package_headers LANGUAGES CXX)
-find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS ${COMPONENTS})
+find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS ${COMPONENTS})
 set(_all "")
 foreach(_header IN LISTS HEADERS)
     string(APPEND _all "#include <${_header}>\n")

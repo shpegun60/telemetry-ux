@@ -143,7 +143,7 @@ python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --outp
 ```
 
 ```cmake
-find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qml_serial)
+find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS qml_serial)
 target_link_libraries(app PRIVATE TelemetryUX::qml_serial)
 ```
 
@@ -267,7 +267,7 @@ The packages the 15-minute page installs do not hold it. Install them with
 builds `qml_serial` too and needs the COBS checkout shown there.
 
 ```cmake
-find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qml_recording)
+find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS qml_recording)
 target_link_libraries(app PRIVATE TelemetryUX::qml_recording)
 ```
 
