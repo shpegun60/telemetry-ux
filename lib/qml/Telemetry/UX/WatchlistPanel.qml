@@ -103,7 +103,10 @@ ThemedPane {
         else if (kind === "refused" && writeRefusalText.length === 0)
             announceRefusal()
     }
-    Component.onCompleted: if (writeLineText.length > 0) lastEvent = "write"
+    Component.onCompleted: {
+        if (writeLineText.length > 0) lastEvent = "write"
+        placeBarTail()
+    }
     // A confirmed write's time flashes once, as Details' (C5).
     property int writeTimeFlashes: 0
     function flashWriteTime() {
@@ -958,6 +961,27 @@ ThemedPane {
     readonly property real formatSegmentsWidth: formatAvailable ? formatSegments.implicitWidth + 2 * barGap + ownMarkWidth : 0
     // The bar's room: from L to R (WL-9 E1).
     readonly property real barRoom: Math.max(0, availableWidth - Type.padding - scrollReserve)
+    // The bar's core is the controls that never leave it. Too wide for the
+    // room, the format control and the own-format mark go to a second line
+    // under the bar, kept at its right end, instead of past the panel's edge;
+    // wide enough, nothing moves (the bar is one line, as it always was).
+    readonly property bool barWrapped: barRoom < barCore
+    function placeBarTail() {
+        const wrapped = barWrapped
+        if (ownFormats.parent === (wrapped ? barTail : bar) && formatButton.parent === (wrapped ? barTail : bar))
+            return
+        if (wrapped) {
+            ownFormats.parent = barTail
+            formatButton.parent = barTail
+            return
+        }
+        // A bar lays its controls out in the order they were added: put the
+        // four of the end back in theirs.
+        const ends = [ownFormats, formatSegments, formatButton, more]
+        ends.forEach(item => { item.parent = barTail })
+        ends.forEach(item => { item.parent = bar })
+    }
+    onBarWrappedChanged: placeBarTail()
     readonly property bool viewInBar: treeAvailable
                                       && barRoom >= barBase + formatButtonWidth + viewSegments.implicitWidth + barGap
     readonly property real barCore: barBase + (viewInBar ? viewSegments.implicitWidth + barGap : 0) + formatButtonWidth
@@ -1284,8 +1308,14 @@ ThemedPane {
         facts.beyondWords = row.rangeBeyond !== 0 ? (row.rangeWords || "") : ""
         valueProperties.value = facts
         const at = row.mapToItem(panel, 0, row.height)
-        valueProperties.x = Math.max(0, Math.min(at.x + Type.indent, panel.width - valueProperties.width))
-        valueProperties.y = Math.max(0, Math.min(at.y, panel.height - valueProperties.height))
+        // Bound to the popup's own size, which settles only once it has laid
+        // out these facts: placed from the previous ones it ran past the edge.
+        valueProperties.x = Qt.binding(function() {
+            return Math.max(0, Math.min(at.x + Type.indent, panel.width - valueProperties.width))
+        })
+        valueProperties.y = Qt.binding(function() {
+            return Math.max(0, Math.min(at.y, panel.height - valueProperties.height))
+        })
         valueProperties.open()
         return true
     }
@@ -2041,6 +2071,22 @@ ThemedPane {
                 ToolTip.text: text
                 Accessible.role: Accessible.ButtonMenu
                 Accessible.name: text
+            }
+        }
+
+        // The second line of a bar too narrow for one (barWrapped): the
+        // own-format mark and the format control, at the right end.
+        RowLayout {
+            id: barTail
+            objectName: "watchToolbarTail"
+            visible: panel.barWrapped
+            Layout.fillWidth: true
+            Layout.leftMargin: Type.padding
+            Layout.rightMargin: panel.scrollReserve
+            Layout.minimumHeight: panel.barWrapped ? Type.controlHeight : 0
+            spacing: panel.barGap
+            Item {
+                Layout.fillWidth: true
             }
         }
 
@@ -2955,8 +3001,11 @@ ThemedPane {
                 readonly property string valueCode: typeof model.valueCode === "string" ? model.valueCode : ""
                 readonly property bool twoTone: isValue && valueWord.length > 0 && !missing
                 // Numbers, bools and enums stand on the column's right edge in
-                // every form; text stays on the left.
+                // every form; text stays on the left. An enum is known by its
+                // kind, not its type's text, which is its name once the schema
+                // gives one.
                 readonly property bool leftValue: !isValue || (!twoTone
+                    && editorKind !== "enum" && editorKind !== "bool"
                     && !/^(?:[usi](?:8|16|32|64)|f(?:32|64)|bool|enum.*)$/.test(typeText)
                     && !/^[-+]?(?:\d|\.\d|0[xX]|NaN|inf)/.test(shownText))
                 // A word only for a problem or a stale value; waiting is "–" alone,

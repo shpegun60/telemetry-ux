@@ -1854,6 +1854,24 @@ int main(int argc, char** argv)
 			      window->cursor().shape() == Qt::PointingHandCursor);
 			QTest::mouseMove(window, onCaption);
 			settle(200);
+			// A column hidden under the pointer destroys the cell it hovers: the
+			// row's tooltip must not stay off for good with that cell's count.
+			{
+				auto* columnLayout = window->findChild<QObject*>(QStringLiteral("plotMeasureColumnLayout"));
+				CHECK(columnLayout);
+				QTest::mouseMove(window, minimum->mapToScene(QPointF(minimum->width() - 5, minimum->height() / 2)).toPoint());
+				QTest::mouseMove(window, minimum->mapToScene(QPointF(minimum->width() - 4, minimum->height() / 2)).toPoint());
+				settle(300);
+				CHECK(rowOf(voltagePath)->property("extremeHovers").toInt() == 1);
+				CHECK(QMetaObject::invokeMethod(columnLayout, "setShown", Q_ARG(QString, QStringLiteral("mean")), Q_ARG(bool, false)));
+				settle(300);
+				QTest::mouseMove(window, onCaption);
+				settle(200);
+				CHECK(rowOf(voltagePath)->property("extremeHovers").toInt() == 0);
+				CHECK(QMetaObject::invokeMethod(columnLayout, "reset"));
+				settle(300);
+				voltageRow = rowOf(voltagePath);
+			}
 			// A curve drawn ×k+b says so after its name, as its chip does; the
 			// figures stay the readings.
 			CHECK(traces.setAppearance(voltagePath, QString(), 2, 0));

@@ -623,7 +623,7 @@ ThemedPane {
                             }
                         }
                         Keys.onDeletePressed: event => {
-                            if (items.currentIndex >= 0 && !panel.pending)
+                            if (items.currentIndex >= 0 && !panel.pending && !panel.batchBusy)
                                 panel.batch.remove(items.currentIndex)
                             event.accepted = true
                         }

@@ -15,7 +15,7 @@ Window {
     RowLayout {
         anchors.fill: parent
         spacing: 0
-        EndpointPanel { objectName: "ownField"; details: ownFieldDetails; Layout.fillWidth: true; Layout.fillHeight: true }
+        EndpointPanel { objectName: "ownField"; details: ownFieldDetails; declarations: ownDeclarations; Layout.fillWidth: true; Layout.fillHeight: true }
         EndpointPanel { objectName: "ownCommand"; details: ownCommandDetails; Layout.fillWidth: true; Layout.fillHeight: true }
         EndpointPanel { objectName: "ownService"; details: ownServiceDetails; Layout.fillWidth: true; Layout.fillHeight: true }
         EndpointPanel { objectName: "ownReadOnly"; details: ownReadOnlyDetails; Layout.fillWidth: true; Layout.fillHeight: true }

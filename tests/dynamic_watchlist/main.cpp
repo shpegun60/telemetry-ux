@@ -138,6 +138,35 @@ struct Schema {
 };
 } // namespace nested
 
+// A device with one named enum: device/Mode.
+namespace moded {
+enum class Mode : std::uint8_t { Off, Run, Idle };
+struct Device {
+	Mode mode() const noexcept { return Mode::Idle; }
+};
+inline Device device;
+inline constexpr telemetry::Model model{telemetry::group("device", telemetry::field<&Device::mode>("Mode", device))};
+inline constexpr telemetry::descriptor::Descriptor descriptor{model};
+inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();
+
+struct Schema {
+	std::array<std::byte, descriptorBytes.size()> bytes = descriptorBytes;
+	std::array<rt::RuntimeType, 16> types{};
+	std::array<rt::RuntimeMember, 8> members{};
+	std::array<rt::RuntimeEnumEntry, 8> enums{};
+	std::array<rt::RuntimeCatalog, 8> catalogs{};
+	std::array<rt::RuntimeEndpoint, 8> endpoints{};
+	rt::RuntimeSchemaWorkspace workspace{types, members, enums, catalogs, endpoints};
+	rt::RuntimeSchema schema;
+	Schema()
+	{
+		const auto parsed = rt::RuntimeSchema::parse(bytes, workspace);
+		if (!parsed) std::abort();
+		schema = parsed.schema;
+	}
+};
+} // namespace moded
+
 // A device that declares a range and a unit for one integer: device/Rate,
 // 100 to 10000 Hz (VL-3 E3, E4).
 namespace ranged {
@@ -394,6 +423,24 @@ void hexBounds()
 	CHECK(model.data(model.index(0, 0), ux::WatchlistModel::RangeStatusRole).toString() == "Above range");
 	CHECK(model.setResult(0, "Ok", "100", ux::WatchSample::ofUnsigned(100), bits(ux::WatchScalar::U32, 4, 100)));
 	CHECK(model.rangeBeyondNames().isEmpty());
+}
+
+// An enum row reads the same Type with the device and without it: the
+// enum's name, as the schema gave it, stays when the rows lose their device.
+void unboundEnumType()
+{
+	static const moded::Schema declared;
+	ux::WatchlistModel model;
+	bool current = true;
+	model.bind([&] { return current; });
+	model.setSchemaMetadata(declared.schema);
+	CHECK(model.add(ux::WatchEntry::of(0, "device/Mode")));
+	CHECK(model.setResult(0, "Ok", "Idle (2)", ux::WatchSample::ofUnsigned(2), bits(ux::WatchScalar::U8, 1, 2, true)));
+	const auto type = [&] { return model.data(model.index(0, 0), ux::WatchlistModel::TypeTextRole).toString(); };
+	CHECK(type() == "moded::Mode");
+	model.unbindAll(100);
+	CHECK(model.isUnbound(0));
+	CHECK(type() == "moded::Mode");
 }
 
 void typedEditors()
@@ -2827,6 +2874,7 @@ int main(int argc, char** argv)
 	numberFormats();
 	hexBounds();
 	typedEditors();
+	unboundEnumType();
 	exactCompletionFrames();
 	bulkPublication();
 	rowLimit();

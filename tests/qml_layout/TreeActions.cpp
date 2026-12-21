@@ -20,6 +20,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QStandardItemModel>
+#include <QTranslator>
 #include <QTest>
 #include <cstdio>
 #include <stdexcept>
@@ -32,6 +33,16 @@ static void check(bool condition, const char* expression) {
 #define CHECK(x) check(bool(x), #x)
 
 enum Role { NameRole = 333, DetailRole = 444, EndpointRole = 487, CandidateRole = 500 };
+
+// Puts a mark before every text it is asked to translate.
+class MarkingTranslator final : public QTranslator {
+public:
+    QString translate(const char*, const char* source, const char*, int) const override
+    {
+        return QLatin1Char('~') + QString::fromUtf8(source);
+    }
+    bool isEmpty() const override { return false; }
+};
 
 class Fixture final : public QStandardItemModel {
     Q_OBJECT
@@ -154,6 +165,19 @@ int main(int argc, char** argv) {
         CHECK(panel && tree && provider && menu && status);
         CHECK(QMetaObject::invokeMethod(tree, "expandRecursively", Q_ARG(int, -1), Q_ARG(int, -1)));
         settle();
+        // What the last action said outlives rows arriving in the tree (a struct
+        // opened for the first time fetches its members): its line and its Undo
+        // are not about those rows.
+        {
+            evaluate(panel, QStringLiteral("say('Added device/config/Gain', '', 0)"));
+            settle();
+            CHECK(status->property("message").toString() == QStringLiteral("Added device/config/Gain"));
+            model.itemFromIndex(model.index(0, 0))->appendRow(Fixture::node(QStringLiteral("Late"), true, true));
+            settle();
+            CHECK(status->property("message").toString() == QStringLiteral("Added device/config/Gain"));
+            model.itemFromIndex(model.index(0, 0))->removeRow(model.itemFromIndex(model.index(0, 0))->rowCount() - 1);
+            settle();
+        }
         const auto voltage = model.index(0, 0, model.index(0, 0));
         const auto reset = model.index(2, 0, model.index(0, 0));
         const auto offset = model.index(1, 0, model.index(0, 0, model.index(1, 0)));
@@ -221,6 +245,25 @@ int main(int argc, char** argv) {
         click(window, menuItem("endpointMenuCopyPath"));
         CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("measure/Current"));
         CHECK(status->property("text").toString() == QStringLiteral("Copied measure/Current."));
+        // Every line the tree says goes through a translation (a provider
+        // without watch boxes said these in English only): a translator that
+        // marks what it is asked to translate marks them all.
+        {
+            MarkingTranslator marking;
+            QCoreApplication::installTranslator(&marking);
+            settle();
+            openOn(QStringLiteral("Current"));
+            click(window, menuItem("endpointMenuCopyPath"));
+            CHECK(status->property("text").toString() == QStringLiteral("~Copied measure/Current."));
+            openOn(QStringLiteral("control"));
+            click(window, menuItem("endpointMenuWatchGroup"));
+            CHECK(status->property("text").toString() == QStringLiteral("~Nothing in control can be watched."));
+            openOn(QStringLiteral("Voltage"));
+            click(window, menuItem("endpointMenuWatch"));
+            CHECK(status->property("text").toString() == QStringLiteral("~measure/Voltage is already watched."));
+            QCoreApplication::removeTranslator(&marking);
+            settle();
+        }
         // ...and so do Ctrl+C and Alt+Shift+C on the keyboard's current row.
         {
             auto* keys = qobject_cast<QItemSelectionModel*>(tree->property("selectionModel").value<QObject*>());

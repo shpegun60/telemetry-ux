@@ -2086,6 +2086,67 @@ void run(const QString& output, double points, int& screens)
 		      ems("value") < 0 && prop(v.panel, "accessColumn") > 0);
 		resize(v, 560);
 	}
+	// The toolbar fits a 320 px panel at any zoom: every control of the
+	// bar ends before the bar's right edge (its scroll-bar reserve), none
+	// is pushed past the panel.
+	{
+		showTree(v, false);
+		resize(v, 320);
+		// With its title, as the Configurator hosts it.
+		v.panel->setProperty("expanded", true);
+		v.panel->setProperty("collapsible", true);
+		settle(80);
+		shot(v, output, QStringLiteral("watch-toolbar-320%1.png").arg(suffix));
+		auto* bar = shown(v.content, "watchToolbar");
+		CHECK(bar != nullptr);
+		const double edge = bar->mapToItem(v.content, QPointF(bar->width(), 0)).x();
+		for (auto* child : bar->childItems()) {
+			if (!child->isVisible() || child->width() <= 0)
+				continue;
+			const double right = child->mapToItem(v.content, QPointF(child->width(), 0)).x();
+			if (right > edge + 0.5)
+				qWarning().noquote() << "toolbar overflow" << child->objectName() << right << ">" << edge;
+			CHECK(right <= edge + 0.5);
+		}
+		CHECK(bar->width() <= v.content->width() + 0.5);
+		// What did not fit stands on a second line, the format control at the
+		// bar's right end, and goes back into the one line when there is room.
+		auto* tail = shown(v.content, "watchToolbarTail");
+		auto* format = shown(v.content, "watchFormatButton");
+		auto* more = shown(v.content, "watchMoreButton");
+		CHECK(format->parentItem() == tail);
+		CHECK(near(sx(format, format->width()), sx(more, more->width()), 1.0));
+		CHECK(sy(format) >= sy(more) + more->height() - 0.5);
+		resize(v, 560);
+		CHECK(!tail->isVisible());
+		auto* own = named(v.content, "watchOwnFormats");
+		CHECK(own && own->parentItem() == bar && format->parentItem() == bar && more->parentItem() == bar);
+		CHECK(sx(own) < sx(format) && sx(format) < sx(more));
+		CHECK(near(sy(format) + format->height() / 2, sy(more) + more->height() / 2, 1.0));
+	}
+	// A value not read yet is a dash at the value's alignment, in the Value
+	// column, whatever the row's type: an enum named by its schema (its Type
+	// reads "Mode", not "enum (3)") stands where a u8's dash does.
+	{
+		resize(v, 560);
+		for (const char* path : {"device/Mode", "device/Threshold"}) {
+			auto* item = look.model.item(look.rowOf(QString::fromLatin1(path)));
+			item->setData(QStringLiteral("Pending"), Status);
+			for (const int role : {int(Text), int(ShownText), int(ValueWord), int(ValueCode)})
+				item->setData(QString{}, role);
+		}
+		auto* mode = look.model.item(look.rowOf(QStringLiteral("device/Mode")));
+		mode->setData(QStringLiteral("Mode"), TypeText);
+		mode->setData(QStringList{QStringLiteral("Mode")}, PathTypes);
+		settle(120);
+		shot(v, output, QStringLiteral("watch-enum-placeholder%1.png").arg(suffix));
+		auto* dashMode = shown(rowOf(v.list, QStringLiteral("device/Mode")), "watchValueText");
+		auto* dashByte = shown(rowOf(v.list, QStringLiteral("device/Threshold")), "watchValueText");
+		CHECK(text(dashMode) == QStringLiteral("\u2013") && text(dashByte) == QStringLiteral("\u2013"));
+		CHECK(prop(dashMode, "horizontalAlignment") == prop(dashByte, "horizontalAlignment"));
+		CHECK(near(sx(dashMode, dashMode->width()), sx(dashByte, dashByte->width())));
+		CHECK(text(shown(rowOf(v.list, QStringLiteral("device/Mode")), "watchRowType")).contains(QStringLiteral(">Mode<")));
+	}
 	screens += 1;
 	v.window->close();
 	settle();

@@ -201,8 +201,10 @@ int main(int argc, char** argv)
 		readOnly.info = info(QStringLiteral("Field · f32 · 4 bytes · read only"), QStringLiteral("f32"), 4, true, false);
 		readOnly.statusLine = {{QStringLiteral("text"), QStringLiteral("Read 12:03:00")}};
 
+		fakes::FakeValueDeclarations declarations({QStringLiteral("device/Gain")});
 		QQmlApplicationEngine engine;
 		auto* context = engine.rootContext();
+		context->setContextProperty(QStringLiteral("ownDeclarations"), &declarations);
 		context->setContextProperty(QStringLiteral("ownFieldDetails"), &field);
 		context->setContextProperty(QStringLiteral("ownCommandDetails"), &command);
 		context->setContextProperty(QStringLiteral("ownServiceDetails"), &service);
@@ -239,6 +241,25 @@ int main(int argc, char** argv)
 		fieldActions.refreshable = true;
 		field.touch();
 
+		// A value's properties open inside a panel narrower than the popup, the
+		// first time too: placed from the popup's own size.
+		{
+			window->resize(400, 560);
+			settle(200);
+			auto* tree = named(fieldPanel, "valueTree");
+			QVariant opened;
+			CHECK(tree && QMetaObject::invokeMethod(fieldPanel, "showProperties", Q_RETURN_ARG(QVariant, opened),
+			                                        Q_ARG(QVariant, QVariant::fromValue(tree)), Q_ARG(QVariant, 0)) && opened.toBool());
+			settle();
+			auto* popup = fieldPanel->findChild<QObject*>(QStringLiteral("valueProperties"));
+			CHECK(popup && popup->property("visible").toBool());
+			CHECK(popup->property("x").toDouble() >= -0.5 && popup->property("y").toDouble() >= -0.5 &&
+			      popup->property("x").toDouble() + popup->property("width").toDouble() <= fieldPanel->width() + 0.5 &&
+			      popup->property("y").toDouble() + popup->property("height").toDouble() <= fieldPanel->height() + 0.5);
+			CHECK(QMetaObject::invokeMethod(popup, "close"));
+			window->resize(1700, 560);
+			settle(200);
+		}
 		// 2. Edit: the cell's text reaches the facet, which opens a draft and
 		// says so; Apply and Cancel appear, Apply runs the facet's apply and
 		// the outcome sentence it gives is the status line.

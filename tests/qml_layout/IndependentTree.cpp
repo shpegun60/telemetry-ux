@@ -287,6 +287,8 @@ int main(int argc, char** argv)
 		CHECK(drops.history()->canUndo() && drops.history()->undoSerial() == notice->property("serial").toInt());
 
 		// 6. Declarations: a value's properties open with the facet's facts.
+		window->resize(180, 520);
+		settle(150);
 		QVariant shownVoltage;
 		int voltageRow = -1;
 		CHECK(QMetaObject::invokeMethod(panel, "shownOf", Q_RETURN_ARG(QVariant, shownVoltage),
@@ -297,6 +299,13 @@ int main(int argc, char** argv)
 		CHECK(declarations.asked() == QStringList{QStringLiteral("measure/Voltage")});
 		auto* popup = panel->findChild<QObject*>(QStringLiteral("valueProperties"));
 		CHECK(popup && popup->property("visible").toBool());
+		// Placed from its own size, the first time it opens too: inside the panel.
+		CHECK(popup->property("x").toDouble() >= -0.5 && popup->property("y").toDouble() >= -0.5 &&
+		      popup->property("x").toDouble() + popup->property("width").toDouble() <= panel->width() + 0.5 &&
+		      popup->property("y").toDouble() + popup->property("height").toDouble() <= panel->height() + 0.5);
+		CHECK(QMetaObject::invokeMethod(popup, "close"));
+		window->resize(460, 520);
+		settle(150);
 
 		// 7. The Modbus map facet reaches the panel's export count the same way.
 		CHECK(evaluate(panel, QStringLiteral("modbusMapKnown")).toBool());

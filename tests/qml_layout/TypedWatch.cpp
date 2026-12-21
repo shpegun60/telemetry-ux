@@ -177,6 +177,22 @@ int main(int argc, char** argv) {
             CHECK(writes.count == 2);
             QTest::keyClick(window,Qt::Key_Return); settle();
             CHECK(writes.count == 3 && writes.text == "-9223372036854775808" && !row->property("editing").toBool());
+            // "Enter code..." left with nothing typed is no value: nothing is
+            // written and no empty text is held in the row.
+            // Also after a code was typed and wiped again.
+            for (const auto& step : {std::pair{Qt::Key_Tab,false}, std::pair{Qt::Key_Escape,false}, std::pair{Qt::Key_Tab,true}}) {
+                row = edit(1);
+                QTest::keyClick(window,Qt::Key_Space); settle();
+                QTest::keyClick(window,Qt::Key_End); QTest::keyClick(window,Qt::Key_Return); settle();
+                CHECK(named(row,"scalarEditor") && named(row,"scalarEditor")->isVisible());
+                if (step.second) {
+                    type(window,"5");
+                    QTest::keyClick(window,Qt::Key_Backspace); settle();
+                }
+                QTest::keyClick(window,step.first); settle();
+                CHECK(row->property("isHeld").isValid());
+                CHECK(writes.count == 3 && !row->property("editing").toBool() && !row->property("isHeld").toBool());
+            }
             // Polling goes on under the editor: the typed text stays.
             row = edit(2); input = named(row,"scalarEditor");
             CHECK(input->property("text").toString() == "18446744073709551615");

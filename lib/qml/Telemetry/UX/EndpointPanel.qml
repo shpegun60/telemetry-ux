@@ -869,8 +869,14 @@ ThemedPane {
         valueProperties.value = facts
         valueProperties.returnTo = view
         const at = item ? item.mapToItem(panel, 0, item.height) : Qt.point(0, 0)
-        valueProperties.x = Math.max(0, Math.min(at.x + Type.indent, panel.width - valueProperties.width))
-        valueProperties.y = Math.max(0, Math.min(at.y, panel.height - valueProperties.height))
+        // Bound to the popup's own size, which settles only once it has laid
+        // out these facts: placed from the previous ones it ran past the edge.
+        valueProperties.x = Qt.binding(function() {
+            return Math.max(0, Math.min(at.x + Type.indent, panel.width - valueProperties.width))
+        })
+        valueProperties.y = Qt.binding(function() {
+            return Math.max(0, Math.min(at.y, panel.height - valueProperties.height))
+        })
         valueProperties.open()
         return true
     }

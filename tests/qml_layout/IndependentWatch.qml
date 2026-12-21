@@ -17,6 +17,7 @@ Window {
         collapsible: false
         framed: false
         watch: ownPoller
+        declarations: ownDeclarations
     }
     Window {
         width: 560

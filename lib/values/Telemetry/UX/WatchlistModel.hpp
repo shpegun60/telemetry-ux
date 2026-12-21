@@ -296,6 +296,10 @@ private:
 		WatchKey key = 0;
 		quintptr token = 0;
 		QString name, member, status, text, scope, refusal;
+		// The Type column as the device last gave it (an enum's name, which the
+		// descriptor gave): what an unbound row keeps, since nothing of the
+		// descriptor stays.
+		QString typeLabel;
 		TypeId type = 0;
 		quint32 others = 0;
 		WatchEntry::Kind kind = WatchEntry::Kind::Members;
