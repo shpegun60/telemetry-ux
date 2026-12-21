@@ -4206,6 +4206,7 @@ The SDK's changes between the two were read for what this library meets:
 | e05cdcc: `lastRefusal()` dropped | Not used here |
 | `Endpoint::read` takes a `QString* problem`, `Field::write` and `call` explain a refusal; a read is no longer refused while a change is out | Source compatible (the argument defaults to null); no UX call site changes |
 | `cancelUnsent`, the files client's cancel leaves a handed-off request alone | Source compatible; `DeviceFileTransfers` keeps calling the files reader's and writer's `cancel()` |
+| A connection closed with a request on the wire needs the same peer to finish its recovery and refuses another address ("Reconnect the previous peer to finish session recovery"); with a watch running that is now the usual case | No library change; `tests/qml_session` stops the watch and lets the line go quiet before the close that is followed by another address (it failed 2 runs in 3 without it) |
 | 6f8826a, 6c787e5: exchange time limits follow the request's own `timeoutMs` | No UX code sets a transport time limit |
 
 Built against the SDK installed at that revision with `-Wall -Wextra -Werror`; `tests/qt_connection` and
