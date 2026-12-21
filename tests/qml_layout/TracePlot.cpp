@@ -554,6 +554,10 @@ int main(int argc, char** argv)
 		      traces.stateText(QStringLiteral("device.Mode"), 1.0) == QStringLiteral("Run") &&
 		      traces.stateText(QStringLiteral("device.Mode"), 7.0) == QStringLiteral("Code 7") &&
 		      traces.stateText(QStringLiteral("device.Voltage"), 1.0).isEmpty());
+		// An enum's code past the range of a qint64 is cut to it, never an
+		// out-of-range conversion (review finding 12).
+		CHECK(traces.stateText(QStringLiteral("device.Mode"), 1e19) == QStringLiteral("Code 9223372036854775807") &&
+		      traces.stateText(QStringLiteral("device.Mode"), -1e19) == QStringLiteral("Code -9223372036854775808"));
 		CHECK(traces.plot(QStringLiteral("device.Mode")).isEmpty());
 		settle(400);
 		CHECK(view->property("laneLabels").toStringList() == QStringList({QStringLiteral("Ready"), QStringLiteral("Mode")}));
@@ -3491,6 +3495,39 @@ int main(int argc, char** argv)
 			traces.append(frame(start + qint64(i) * 1'000'000'000, {{6, 0, bits(S::U8, 1, 1)}}));
 		const auto* slow = traces.readings(QStringLiteral("device.Slow"));
 		CHECK(slow && slow->back().ns - slow->front().ns <= ux::WatchTraces::keptNs && slow->size() <= 601);
+
+		// Copy values has a row cap: a recorded run has no cap per path, and a
+		// text of every row would be gigabytes. The clipboard's text stops at
+		// the cap and says so, in the text and in the notice; the file is whole.
+		{
+			auto* plotRoot = window->findChild<QObject*>(QStringLiteral("tracePlot"));
+			CHECK(traces.plot(QStringLiteral("device.Voltage")).isEmpty());
+			CHECK(QMetaObject::invokeMethod(view, "clearReference") && QMetaObject::invokeMethod(view, "clearEnd"));
+			CHECK(view->setProperty("showAll", true));
+			std::vector<ux::TraceReading> bulk;
+			const auto base = ux::WatchTraces::nowNs() - 30'000'000'000;
+			for (int i = 0; i < 50'100; ++i)
+				bulk.push_back({base + qint64(i) * 1000, double(i)});
+			traces.appendRecorded(QStringLiteral("device.Voltage"), bulk);
+			settle(100);
+			int readings = 0;
+			CHECK(QMetaObject::invokeMethod(view, "readingsInRange", Q_RETURN_ARG(int, readings)) && readings > 50'000);
+			const int limit = view->property("copyRowLimit").toInt();
+			CHECK(limit == 50'000);
+			QString text;
+			CHECK(QMetaObject::invokeMethod(view, "valuesText", Q_RETURN_ARG(QString, text), Q_ARG(bool, false)));
+			const auto lines = text.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+			CHECK(lines.size() == limit + 2 && lines.last().startsWith(QStringLiteral("Only the first ")) &&
+			      lines.last().endsWith(QStringLiteral("rows were copied; Save values writes them all.")));
+			QString whole;
+			CHECK(QMetaObject::invokeMethod(view, "valuesText", Q_RETURN_ARG(QString, whole), Q_ARG(bool, true)));
+			CHECK(whole.count(QLatin1Char('\n')) == readings + 1);
+			CHECK(QMetaObject::invokeMethod(plotRoot, "copyValues"));
+			settle(50);
+			CHECK(QGuiApplication::clipboard()->text() == text &&
+			      plotRoot->property("notice").toString().startsWith(QStringLiteral("Copied only the first ")));
+		}
+
 
 		window->close();
 		settle();

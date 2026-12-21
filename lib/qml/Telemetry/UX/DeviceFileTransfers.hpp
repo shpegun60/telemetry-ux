@@ -21,6 +21,17 @@
  * That relies on the session draining in its own destructor; destroying the
  * session from inside one of its own callbacks is outside its lifecycle
  * contract (the SDK's AsyncClient.md) and is not supported here either.
+ *
+ * The session may be destroyed before this model: it drains its requests in
+ * flight, and every transfer left ends at the model's next poll as "not
+ * connected" without anything submitted through the session - a download Failed
+ * with its temporary file removed, an upload Failed (nothing written) or, once
+ * the write was whole, Written and not checked.
+ *
+ * openIn does not ask about edits: when the tab for localFile has edits not
+ * saved, OpenFiles::reading leaves the tab as it is, but the transfer still
+ * replaces the copy on disk (and its record) with the device's bytes. The host
+ * asks before it calls openIn on a modified tab (FileContent::modified).
  */
 #ifndef TELEMETRY_UX_DEVICE_FILE_TRANSFERS_HPP
 #define TELEMETRY_UX_DEVICE_FILE_TRANSFERS_HPP

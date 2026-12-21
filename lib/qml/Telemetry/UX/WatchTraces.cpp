@@ -559,7 +559,7 @@ QString WatchTraces::stateText(const QString& path, const QVariant& value) const
 		return {};
 	if (it->type.scalar == WatchScalar::Boolean && !it->type.enumeration)
 		return number != 0 ? QStringLiteral("true") : QStringLiteral("false");
-	const auto code = qint64(number);
+	const auto code = stateCode(number);
 	const auto names = store_->states.constFind(path);
 	if (names != store_->states.cend())
 		if (const auto name = names->constFind(code); name != names->cend())

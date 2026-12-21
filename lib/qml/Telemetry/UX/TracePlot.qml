@@ -191,7 +191,11 @@ FocusScope {
     function copyValues() {
         const readings = view.readingsInRange()
         Clipboard.setText(view.valuesText(false))
-        tell(qsTr("Copied %L1 readings of %L2 values.").arg(readings).arg(plotted.length), "done")
+        if (readings > view.copyRowLimit)
+            tell(qsTr("Copied only the first %L1 of %L2 readings of %L3 values; Save values writes them all.")
+                     .arg(view.copyRowLimit).arg(readings).arg(plotted.length), "done")
+        else
+            tell(qsTr("Copied %L1 readings of %L2 values.").arg(readings).arg(plotted.length), "done")
     }
     // "plot 2026-11-15 12-04-31.csv"
     function csvName() {

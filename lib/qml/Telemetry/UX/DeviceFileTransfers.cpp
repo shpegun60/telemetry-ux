@@ -152,6 +152,15 @@ private:
 };
 
 namespace {
+// Gives a download's file up: the temporary file is removed and the file is
+// closed, which cancelWriting alone does not do - an open QSaveFile refuses to
+// be opened again, so a retry of the row would fail on it.
+void discard(QSaveFile& file)
+{
+	file.cancelWriting();
+	(void)file.commit();
+}
+
 constexpr qint64 publishEveryMs = 500;
 constexpr double rateWindowSeconds = 2.0;
 
@@ -329,6 +338,9 @@ QString DeviceFileTransfers::localPathFor(const QString& folder, const QString& 
 		if (segment.isEmpty())
 			segment = QStringLiteral("_");
 		if (reserved.contains(segment.section(QLatin1Char('.'), 0, 0).toUpper()))
+			segment.prepend(QLatin1Char('_'));
+		// The records folder is the program's own: a device's name cannot be it.
+		if (safe.isEmpty() && segment.compare(DeviceBytes::folderName(), Qt::CaseInsensitive) == 0)
 			segment.prepend(QLatin1Char('_'));
 		safe << segment;
 	}
@@ -746,7 +758,7 @@ void DeviceFileTransfers::startNext()
 			continue;
 		}
 		if (!session_) {
-			job.file.cancelWriting();
+			discard(job.file);
 			end(job, State::Failed, tr("Stopped: not connected"));
 			if (!complete(static_cast<int>(row)))
 				return;
@@ -909,10 +921,17 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 		return ending(State::Written, Outcome::NotChecked, keeping(tr("Written · not checked: %1").arg(why)));
 	};
 	if (!session_) {
-		if (job.step != Step::Check)
+		// Part written only while the write itself was on its way; once it was
+		// whole, what is lost is the save or the read back.
+		if (job.step == Step::Check)
+			return ending(State::Failed, Outcome::Failed, tr("Stopped: not connected"));
+		if (job.step == Step::Write) {
 			unknown();
-		return ending(State::Failed, job.step == Step::Check ? Outcome::Failed : Outcome::Partial,
-		              tr("Stopped: not connected"));
+			return ending(State::Failed, Outcome::Partial, tr("Stopped: not connected"));
+		}
+		if (job.step == Step::Save)
+			job.unkept = tr("the connection was lost before it was saved");
+		return notChecked(tr("not connected"));
 	}
 	if (job.reader) {
 		if (!job.reader->finished())
@@ -985,8 +1004,10 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 	if (job.step == Step::Write) {
 		job.sent = job.writer->written();
 		if (state == files::WriteState::Complete) {
-			if (job.cancelRequested)
+			if (job.cancelRequested) {
+				job.unkept = tr("cancelled before it was saved");
 				return notChecked(tr("cancelled"));
+			}
 			job.step = Step::Save;
 			(void)job.writer->save(index);
 			return false;
@@ -1057,18 +1078,23 @@ void DeviceFileTransfers::poll()
 	for (std::size_t row = 0; row < jobs_.size(); ++row) {
 		auto& job = *jobs_[row];
 		if (job.state == State::Writing) {
-			// A cancel waits for the request on its way, then stops before
-			// the next: one already sent is never cancelled in the queue,
-			// which would leave a WRITE's outcome not known and the session
-			// to recover.
-			if (job.cancelRequested && job.reader && !job.reader->inFlight())
-				job.reader->cancel();
-			if (job.cancelRequested && job.writer && !job.writer->inFlight())
-				job.writer->cancel();
-			if (job.reader)
-				(void)job.reader->poll();
-			if (job.writer)
-				(void)job.writer->poll();
+			// The session gone first: it finished every request it had, and
+			// a reader or writer polled now would submit through it. The step
+			// below ends the job without touching them.
+			if (session_) {
+				// A cancel waits for the request on its way, then stops before
+				// the next: one already sent is never cancelled in the queue,
+				// which would leave a WRITE's outcome not known and the session
+				// to recover.
+				if (job.cancelRequested && job.reader && !job.reader->inFlight())
+					job.reader->cancel();
+				if (job.cancelRequested && job.writer && !job.writer->inFlight())
+					job.writer->cancel();
+				if (job.reader)
+					(void)job.reader->poll();
+				if (job.writer)
+					(void)job.writer->poll();
+			}
 			// A step may end and start the next at once: go on while it does.
 			const auto stepBefore = job.step;
 			// Ending an upload refreshes the copy's reference, and a receiver
@@ -1102,6 +1128,20 @@ void DeviceFileTransfers::poll()
 		}
 		if (job.state != State::Reading || !job.reader)
 			continue;
+		if (!session_) {
+			// The session gone first: no request is left to complete and none
+			// may be submitted. The download ends here.
+			discard(job.file);
+			end(job, State::Failed, tr("Stopped: not connected"));
+			job.reader.reset();
+			if (!complete(static_cast<int>(row)))
+				return;
+			const QPointer<DeviceFileTransfers> alive(this);
+			startNext();
+			if (alive)
+				Q_EMIT summaryChanged();
+			return;
+		}
 		(void)job.reader->poll();
 		const auto now = clock_.elapsed();
 		const auto received = job.reader->received();
@@ -1158,7 +1198,7 @@ void DeviceFileTransfers::poll()
 				}
 			} else {
 				const auto writeError = job.file.errorString();
-				job.file.cancelWriting();
+				discard(job.file);
 				switch (state) {
 					case files::ReadState::Cancelled:
 						end(job, State::Cancelled, tr("Cancelled · partial file removed"));
@@ -1361,6 +1401,24 @@ bool DeviceFileTransfers::retry(int row, bool overwrite)
 		job.local = QByteArray();
 		if (QFile copy(job.localFile); copy.open(QIODevice::ReadOnly))
 			job.local = copy.readAll();
+	}
+	if (job.opening && job.viewer) {
+		// A read for the viewer tells its tab again from the start: reading,
+		// then the file or why not - and its row leaves once the tab shows it.
+		job.viewerTold = false;
+		job.leaves = false;
+		const auto id = job.id;
+		const QPointer<DeviceFileTransfers> alive(this);
+		const QPointer<OpenFiles> shown(job.viewer);
+		const auto localFile = job.localFile;
+		const auto devicePath = job.path;
+		shown->reading(localFile, devicePath);
+		if (!alive || !shown)
+			return false;
+		const auto at = std::find_if(jobs_.begin(), jobs_.end(), [id](const auto& other) { return other->id == id; });
+		if (at == jobs_.end())
+			return false;
+		row = static_cast<int>(at - jobs_.begin());
 	}
 	if (!publish(row))
 		return false;

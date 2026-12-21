@@ -609,10 +609,17 @@ void FileContent::setLocalFile(const QString& path)
 
 QObject* FileContent::live()
 {
-	if (live_ || retiring_ || devicePath_.isEmpty() || !liveFactory_ || !*liveFactory_)
+	if (live_ || retiring_ || devicePath_.isEmpty() || copyFromDisk_ || !liveFactory_ || !*liveFactory_)
 		return live_;
 	live_ = (*liveFactory_)(devicePath_, this);
 	return live_;
+}
+
+QString FileContent::liveRefusal() const
+{
+	if (devicePath_.isEmpty() || !copyFromDisk_)
+		return {};
+	return tr("Live reads the connected device's file; this is a copy");
 }
 
 bool FileContent::retire()
@@ -681,6 +688,8 @@ void FileContent::beginReading(const QString& localFile, const QString& devicePa
 	}
 	devicePath_ = devicePath;
 	localFile_ = localFile;
+	// Read from the connected device: its Live is the device's own.
+	copyFromDisk_ = false;
 	loaded_ = textual_ = tabular_ = false;
 	loading_ = true;
 	// Read from the device anew: what was known to have changed is read.
@@ -997,6 +1006,7 @@ int OpenFiles::open(const QString& localFile, const QString& devicePath)
 	if (row < 0)
 		return -1;
 	auto& file = *files_[static_cast<std::size_t>(row)];
+	file.setCopyFromDisk(!devicePath.isEmpty());
 	file.setDevicePath(devicePath);
 	file.setLocalFile(localFile);
 	const auto changed = index(row);
