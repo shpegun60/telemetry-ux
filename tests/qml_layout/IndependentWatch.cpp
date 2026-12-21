@@ -7,6 +7,7 @@
 // and the facet's own defaults for the rest. The first window gets the minimum
 // (rows, Start, Stop, the interval); the second a facet that also offers number
 // formats. MIT.
+#include "../support/PanelFakes.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/Status.hpp>
 #include <Telemetry/UX/WatchValues.hpp>
@@ -232,7 +233,9 @@ int main(int argc, char** argv)
 		Poller latePoller;
 		latePoller.empty = true;
 		PollerWatch late(latePoller);
+		telemetry::ux::fakes::FakeValueDeclarations declarations({QStringLiteral("analyzer/U1")});
 		QQmlApplicationEngine engine;
+		engine.rootContext()->setContextProperty(QStringLiteral("ownDeclarations"), &declarations);
 		engine.rootContext()->setContextProperty(QStringLiteral("ownPoller"), &watch);
 		engine.rootContext()->setContextProperty(QStringLiteral("ownFormatted"), &formatted);
 		engine.rootContext()->setContextProperty(QStringLiteral("ownLate"), &late);
@@ -285,6 +288,25 @@ int main(int argc, char** argv)
 		auto* lost = rowNamed(panel, QStringLiteral("analyzer/Lost"));
 		CHECK(lost && lost->property("status").toString() == QStringLiteral("ReadError"));
 		CHECK(first->property("unit").toString() == QStringLiteral("V") && first->property("typeText").toString() == QStringLiteral("f32"));
+		// A value's properties open inside the panel, the first time too, in a
+		// panel narrower than the popup: placed from the popup's own size.
+		{
+			window->resize(140, 420);
+			settle(150);
+			first = rowNamed(panel, QStringLiteral("analyzer/U1"));
+			QVariant opened;
+			CHECK(first && QMetaObject::invokeMethod(panel, "showProperties", Q_RETURN_ARG(QVariant, opened),
+			                                         Q_ARG(QVariant, QVariant::fromValue(first))) && opened.toBool());
+			settle();
+			auto* popup = panel->findChild<QObject*>(QStringLiteral("valueProperties"));
+			CHECK(popup && popup->property("visible").toBool());
+			CHECK(popup->property("x").toDouble() >= -0.5 && popup->property("y").toDouble() >= -0.5 &&
+			      popup->property("x").toDouble() + popup->property("width").toDouble() <= panel->width() + 0.5 &&
+			      popup->property("y").toDouble() + popup->property("height").toDouble() <= panel->height() + 0.5);
+			CHECK(QMetaObject::invokeMethod(popup, "close"));
+			window->resize(560, 420);
+			settle(150);
+		}
 		click(window, start);
 		CHECK(!watch.active() && start->property("text").toString() == QStringLiteral("Start"));
 		const int stopped = watch.polls();

@@ -1353,11 +1353,21 @@ FocusScope {
                                     font.pointSize: Type.caption
                                     font.underline: at !== undefined && extremeHover.hovered
                                     color: at !== undefined && extremeHover.hovered ? Theme.accent : Theme.textPrimary
+                                    // Whether this cell is in the row's count: a cell made
+                                    // anew under the pointer (a column hidden, the table
+                                    // narrowed) takes its count with it.
+                                    property bool counted: false
+                                    Component.onDestruction: if (counted) --measureRow.extremeHovers
                                     HoverHandler {
                                         id: extremeHover
                                         enabled: statCell.at !== undefined
                                         cursorShape: Qt.PointingHandCursor
-                                        onHoveredChanged: measureRow.extremeHovers += hovered ? 1 : -1
+                                        onHoveredChanged: {
+                                            if (hovered === statCell.counted)
+                                                return
+                                            statCell.counted = hovered
+                                            measureRow.extremeHovers += hovered ? 1 : -1
+                                        }
                                     }
                                     TapHandler {
                                         enabled: statCell.at !== undefined

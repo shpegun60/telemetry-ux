@@ -199,6 +199,10 @@ int main(int argc, char** argv)
 		list.setBusy(true);
 		settle();
 		CHECK(!shown(content, "clearBatchButton")->isEnabled());
+		// The Delete key obeys it as the button and the menu do: the item stays.
+		view->forceActiveFocus();
+		QTest::keyClick(window, Qt::Key_Delete);
+		CHECK(list.removed == QList<int>({0}));
 		list.setBusy(false);
 		settle();
 		if (argc > 1) {

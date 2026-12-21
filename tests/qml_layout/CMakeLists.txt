@@ -78,7 +78,7 @@ target_compile_features(telemetry_qml_independent_details PRIVATE cxx_std_20)
 target_link_libraries(telemetry_qml_independent_details PRIVATE TelemetryUX::configurator Qt6::Test)
 # UX-4d: the Watchlist over a backend of someone's own - a plain item model and
 # a facet that derives from WatchValues alone, no provider, session or protocol.
-qt_add_executable(telemetry_qml_independent_watch IndependentWatch.cpp)
+qt_add_executable(telemetry_qml_independent_watch IndependentWatch.cpp ../support/PanelFakes.hpp)
 set_target_properties(telemetry_qml_independent_watch PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_independent_watch "independent-watch-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES IndependentWatch.qml)
 target_compile_features(telemetry_qml_independent_watch PRIVATE cxx_std_20)

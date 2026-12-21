@@ -794,13 +794,15 @@ quint64 WatchlistModel::unbindAll(quint64 next)
 		auto& r = rows_[row];
 		// The last value stays as it was shown, in the row's format. Nothing of
 		// the descriptor stays: the next device may number its types differently.
+		const auto* metadata = r.type ? metadata_->type(r.type) : metadata_->field(watch_key::field(r.key));
 		if (r.value.size) {
-			const auto* metadata = r.type ? metadata_->type(r.type) : metadata_->field(watch_key::field(r.key));
 			const auto shown = watch_format::text(r.value, r.format.value_or(format_),
 			                                      metadata ? &metadata->names : nullptr);
 			if (!shown.isEmpty())
 				r.text = shown;
 		}
+		if (metadata)
+			r.typeLabel = metadata->label;
 		const auto was = r.key;
 		r.key = watch_key::unresolved(next + static_cast<quint64>(at));
 		Q_EMIT rowKeyChanged(was, r.key);
@@ -1164,7 +1166,9 @@ QVariant WatchlistModel::data(const QModelIndex& index, int role) const
 		case EditorChoicesTruncatedRole:
 			return metadata && metadata->truncated;
 		case TypeTextRole:
-			return metadata ? metadata->label : fallbackTypeText(row.value.type);
+			// The name the device gave an enum outlives the device, as the row's last value does.
+			return metadata ? metadata->label
+			       : unbound && !row.typeLabel.isEmpty() ? row.typeLabel : fallbackTypeText(row.value.type);
 		case CategoricalRole:
 			return kind == QStringLiteral("bool") || kind == QStringLiteral("enum");
 		default:

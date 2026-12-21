@@ -842,10 +842,13 @@ ThemedPane {
         watchNotice.say(text, serial, full)
     }
 
-    function clearWatchMarks() {
+    // keepNotice: the line of the last action stays - rows arriving in the
+    // tree change nothing it says, and its Undo is the Watchlist's.
+    function clearWatchMarks(keepNotice) {
         ++watchMarkGeneration
         watchMarks = []
-        watchNotice.clear()
+        if (keepNotice !== true)
+            watchNotice.clear()
         // The open menu holds a plain index too: it never outlives a change.
         if (endpointMenu.visible)
             endpointMenu.close()
@@ -884,11 +887,11 @@ ThemedPane {
         if (generation !== watchMarkGeneration || watch !== originalWatch || searchSource !== originalSource)
             return
         if (!result || result.status !== "ok") {
-            say("Could not add fields: " + (result && result.status ? result.status : "invalid"), "", 0)
+            say(qsTr("Could not add fields: %1").arg(result && result.status ? result.status : "invalid"), "", 0)
             return
         }
-        const summary = "Added " + result.added + "; already watched " + result.duplicate +
-                        "; unsupported " + result.unsupported + "; capacity " + result.capacity
+        const summary = qsTr("Added %1; already watched %2; unsupported %3; capacity %4")
+                        .arg(result.added).arg(result.duplicate).arg(result.unsupported).arg(result.capacity)
         clearWatchMarks()
         say(summary, "", 0)
     }
@@ -935,11 +938,11 @@ ThemedPane {
         if (!bulkWatchAvailable)
             return false
         if (watchLocked) {
-            say("Stop polling to change the Watchlist.", "", 0)
+            say(qsTr("Stop polling to change the Watchlist."), "", 0)
             return false
         }
         if (indexes.length === 0) {
-            say("Nothing in " + label + " can be watched.", "", 0)
+            say(qsTr("Nothing in %1 can be watched.").arg(label), "", 0)
             return false
         }
         const originalWatch = watch
@@ -947,18 +950,18 @@ ThemedPane {
         if (watch !== originalWatch)
             return false
         if (!result || result.status !== "ok") {
-            say("Could not watch " + label + ": " + (result && result.status ? result.status : "invalid"), "", 0)
+            say(qsTr("Could not watch %1: %2").arg(label).arg(result && result.status ? result.status : "invalid"), "", 0)
             return false
         }
         if (!group)
-            say(result.added === 1 ? "Watching " + label + "." :
-                result.duplicate === 1 ? label + " is already watched." :
-                result.capacity === 1 ? "The Watchlist is full; " + label + " was not added." :
-                label + " cannot be watched.", "", 0)
+            say(result.added === 1 ? qsTr("Watching %1.").arg(label) :
+                result.duplicate === 1 ? qsTr("%1 is already watched.").arg(label) :
+                result.capacity === 1 ? qsTr("The Watchlist is full; %1 was not added.").arg(label) :
+                qsTr("%1 cannot be watched.").arg(label), "", 0)
         else
-            say("Watching " + result.added + " from " + label + "; already watched " + result.duplicate +
-                "; unsupported " + result.unsupported + "; capacity " + result.capacity +
-                (limited ? "; stopped after " + groupWalkLimit + " rows" : ""), "", 0)
+            say(qsTr("Watching %1 from %2; already watched %3; unsupported %4; capacity %5")
+                    .arg(result.added).arg(label).arg(result.duplicate).arg(result.unsupported).arg(result.capacity) +
+                (limited ? qsTr("; stopped after %1 rows").arg(groupWalkLimit) : ""), "", 0)
         return result.added > 0
     }
     function watchIndex(index) {
@@ -984,7 +987,7 @@ ThemedPane {
             return applyWatch(roots, true, qsTr("the device"), true)
         }
         const walk = candidatesUnder(searchSource.index(-1, -1))
-        return watchIndexes(walk.indexes, "the device", true, walk.limited)
+        return watchIndexes(walk.indexes, qsTr("the device"), true, walk.limited)
     }
     // An endpoint's ID, {idText: "1:0", idWire: "0x00010000"}, or null on a
     // group and on the rows inside a Field (NT-1).
@@ -1079,7 +1082,7 @@ ThemedPane {
         clipboardHelper.selectAll()
         clipboardHelper.copy()
         clipboardHelper.text = ""
-        say("Copied " + path + ".", "", 0)
+        say(qsTr("Copied %1.").arg(path), "", 0)
         return true
     }
     function isGroup(index) {
@@ -1247,8 +1250,14 @@ ThemedPane {
         facts.beyondWords = cell.outOfRange === true && typeof cell.rangeWords === "string" ? cell.rangeWords : ""
         valueProperties.value = facts
         const at = cell.mapToItem(panel, 0, cell.height)
-        valueProperties.x = Math.max(0, Math.min(at.x + Type.indent, panel.width - valueProperties.width))
-        valueProperties.y = Math.max(0, Math.min(at.y, panel.height - valueProperties.height))
+        // Bound to the popup's own size, which settles only once it has laid
+        // out these facts: placed from the previous ones it ran past the edge.
+        valueProperties.x = Qt.binding(function() {
+            return Math.max(0, Math.min(at.x + Type.indent, panel.width - valueProperties.width))
+        })
+        valueProperties.y = Qt.binding(function() {
+            return Math.max(0, Math.min(at.y, panel.height - valueProperties.height))
+        })
         valueProperties.open()
         return true
     }
@@ -1945,18 +1954,18 @@ ThemedPane {
             visible: panel.bulkWatchAvailable && panel.watchMarks.length > 0
             Button {
                 objectName: "endpointAddSelectedWatches"
-                text: "Add " + panel.watchMarks.length
+                text: qsTr("Add %1").arg(panel.watchMarks.length)
                 enabled: panel.watchMarks.length > 0 && !panel.watchLocked
                 onClicked: panel.addMarkedWatches()
-                Accessible.name: "Add selected fields to Watchlist"
+                Accessible.name: qsTr("Add selected fields to Watchlist")
                 ToolTip.visible: hovered
-                ToolTip.text: "Add selected scalar and enum fields to Watchlist; unsupported fields are skipped."
+                ToolTip.text: qsTr("Add selected scalar and enum fields to Watchlist; unsupported fields are skipped.")
             }
             ToolButton {
                 objectName: "endpointClearWatchSelection"
-                text: "Clear"
+                text: qsTr("Clear")
                 onClicked: panel.clearWatchMarks()
-                Accessible.name: "Clear selected Watchlist fields"
+                Accessible.name: qsTr("Clear selected Watchlist fields")
             }
         }
         // Nothing to find before the tree has rows: the empty text says why.
@@ -2415,7 +2424,7 @@ ThemedPane {
                 watchEnabled: !panel.watchApi || !panel.watchLocked
                 watchOffReason: panel.pollingFull
                 hint: detail
-                watchName: !panel.watchApi ? "Select " + name + " for Watchlist"
+                watchName: !panel.watchApi ? qsTr("Select %1 for Watchlist").arg(name)
                          : model.previewChild === true ? qsTr("Watch %1").arg(panel.rowPath(sourceIndex))
                          : hasChildren && !isEndpoint ? qsTr("Watch every Field in %1").arg(name)
                          : qsTr("Watch %1").arg(name)
@@ -2576,7 +2585,7 @@ ThemedPane {
             afterResetTimer.restart()
         }
         function onRowsAboutToBeRemoved() { panel.clearPreviews(); panel.clearWatchMarks() }
-        function onRowsAboutToBeInserted() { panel.clearPreviews(); panel.clearWatchMarks() }
+        function onRowsAboutToBeInserted() { panel.clearPreviews(); panel.clearWatchMarks(true) }
         function onRowsAboutToBeMoved() { panel.clearPreviews(); panel.clearWatchMarks() }
         function onLayoutAboutToBeChanged() { panel.clearPreviews(); panel.clearWatchMarks() }
         function onDestroyed() { panel.clearPreviews(); panel.clearWatchMarks() }
