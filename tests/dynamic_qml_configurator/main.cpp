@@ -2207,6 +2207,52 @@ static void severalPlots()
 	CHECK(firstGrew.count() == 1 && first.count(a) == 1 && !first.plottedAnywhere(QStringLiteral("device/C")));
 }
 
+// An action in one panel marks every other view of the binding for one
+// synchronisation; once they have had it, a progress pass with nothing new says
+// nothing: the writer view's mark is cleared where its result is consumed.
+static void settledBindingStaysQuiet()
+{
+	Harness h;
+	Provider a{h.binding.get()}, b{h.binding.get()};
+	a.setAllowMutations(true);
+	select(a, "Config");
+	CHECK(a.refresh());
+	h.pump();
+	CHECK(a.beginEdit() && edit(a, "limit", "55") && a.apply());
+	h.pump();
+	h.binding->poll();
+	int changed = 0;
+	QObject::connect(h.binding.get(), &Binding::changed, &a, [&changed] { ++changed; });
+	for (int pass = 0; pass < 3; ++pass)
+		h.binding->poll();
+	CHECK(changed == 0);
+}
+
+// A handler of columnsChanged that moves a column finds the arrangement whole:
+// the order already holds the new columns, none the new set lacks.
+static void columnsChangedFindsOrderWhole()
+{
+	const auto column = [](const char* id, const char* anchor) {
+		return QVariantMap{{QStringLiteral("id"), QString::fromLatin1(id)},
+		                   {QStringLiteral("title"), QString::fromLatin1(id)},
+		                   {QStringLiteral("kind"), QStringLiteral("text")},
+		                   {QStringLiteral("anchor"), QString::fromLatin1(anchor)}};
+	};
+	telemetry::ux::ColumnArrangement columns;
+	columns.setColumns({column("name", "start"), column("a", ""), column("x", ""), column("remove", "end")});
+	QStringList seen;
+	bool moved = false;
+	QObject::connect(&columns, &telemetry::ux::ColumnArrangement::columnsChanged, &columns, [&] {
+		moved = columns.move(QStringLiteral("x"), 0);
+		seen = columns.order();
+	});
+	columns.setColumns({column("name", "start"), column("x", ""), column("remove", "end")});
+	CHECK(moved || seen == QStringList({QStringLiteral("name"), QStringLiteral("x"), QStringLiteral("remove")}));
+	CHECK(columns.order() == QStringList({QStringLiteral("name"), QStringLiteral("x"), QStringLiteral("remove")}));
+	for (const auto& id : seen)
+		CHECK(columns.column(id).contains(QStringLiteral("id")));
+}
+
 int main(int argc, char** argv)
 {
 	QGuiApplication application(argc, argv);
@@ -2265,6 +2311,10 @@ int main(int argc, char** argv)
 		plotUndoKinds();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("history"))
 		undoHistoryCore();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("quiet"))
+		settledBindingStaysQuiet();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("columns-order"))
+		columnsChangedFindsOrderWhole();
 	CHECK(warnings == 0);
 	if (application.arguments().contains(QStringLiteral("--application-leak-control")))
 		injectedApplicationLeak();

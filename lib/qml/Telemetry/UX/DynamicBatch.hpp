@@ -183,6 +183,13 @@ public:
 	// The row a stopped run would go on from ("Execute from item 40"); -1
 	// when none, and once the list changes.
 	[[nodiscard]] int resumeFrom() const;
+	// What executing from this item would send again that may have run, in
+	// words that end in the question to ask first; empty when nothing would be:
+	// items the device checked done ("Items 41-45 already ran; executing from
+	// item 40 runs them again.") and items whose outcome is unknown, the reply
+	// lost or late ("Items 33-64 may already have run on the device. Send them
+	// again?"). Items never sent do not count.
+	[[nodiscard]] QString repeatWords(int from) const;
 	bool remove(int row);
 	// The items with these uids out as one step, in words ("Remove 3
 	// Commands and 1 Service from the Batch": a mixed drop's "Keep only the

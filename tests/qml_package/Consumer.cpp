@@ -2,6 +2,7 @@
  * A user-owned presentation provider, without Telemetry SDK or I/O.
  * Authors: Ruslan Kovtun (shpegun60), codexAi. SPDX-License-Identifier: MIT.
  */
+#include <Telemetry/UX/EndpointDetails.hpp>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QEventLoop>
 #include <QGuiApplication>
@@ -15,33 +16,41 @@
 #include <memory>
 #include <utility>
 
+// Details of the owner's selection: a path and a kind, tables of its own,
+// no actions and nothing connected - the facet's defaults for the rest.
+class OwnerDetails final : public telemetry::ux::EndpointDetails {
+	Q_OBJECT
+public:
+	explicit OwnerDetails(QAbstractItemModel* tree) : tree_(tree) {}
+	QString selection() const override { return QStringLiteral("User-owned provider"); }
+	QAbstractItemModel* values() const override { return tree_; }
+	QAbstractItemModel* responses() const override { return tree_; }
+	bool commandSelected() const override { return category_ == 2; }
+	bool serviceSelected() const override { return category_ == 3; }
+	void selectCategory(int category)
+	{
+		category_ = category;
+		Q_EMIT changed();
+	}
+
+private:
+	QAbstractItemModel* tree_;
+	int category_ = 1;
+};
+
 class OwnerProvider final : public QObject {
 
 	Q_OBJECT
 	Q_PROPERTY(QAbstractItemModel* endpoints READ endpoints CONSTANT)
-	Q_PROPERTY(QAbstractItemModel* values READ values CONSTANT)
-	Q_PROPERTY(QAbstractItemModel* responses READ responses CONSTANT)
+	Q_PROPERTY(telemetry::ux::EndpointDetails* details READ details CONSTANT)
 	Q_PROPERTY(QAbstractListModel* watchlist READ watchlist CONSTANT)
-	Q_PROPERTY(QString selection READ selection NOTIFY stateChanged)
-	Q_PROPERTY(QString serviceResponseEndpoint READ serviceResponseEndpoint NOTIFY stateChanged)
 	Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
 	Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
-	Q_PROPERTY(bool editing READ editing NOTIFY stateChanged)
-	Q_PROPERTY(bool canEdit READ canEdit NOTIFY stateChanged)
-	Q_PROPERTY(bool canApply READ canApply NOTIFY stateChanged)
-	Q_PROPERTY(bool canRefresh READ canRefresh NOTIFY stateChanged)
-	Q_PROPERTY(bool commandSelected READ commandSelected NOTIFY stateChanged)
-	Q_PROPERTY(bool canExecute READ canExecute NOTIFY stateChanged)
-	Q_PROPERTY(bool serviceSelected READ serviceSelected NOTIFY stateChanged)
-	Q_PROPERTY(bool canCallService READ canCallService NOTIFY stateChanged)
 	Q_PROPERTY(bool watchActive READ watchActive NOTIFY stateChanged)
 	Q_PROPERTY(bool watchPending READ watchPending NOTIFY stateChanged)
 	Q_PROPERTY(bool canAddWatch READ canAddWatch NOTIFY stateChanged)
 	Q_PROPERTY(int watchCount READ watchCount NOTIFY stateChanged)
 	Q_PROPERTY(QString watchStatus READ watchStatus NOTIFY stateChanged)
-	Q_PROPERTY(QString writeOutcome READ writeOutcome NOTIFY stateChanged)
-	Q_PROPERTY(QString commandOutcome READ commandOutcome NOTIFY stateChanged)
-	Q_PROPERTY(QString serviceOutcome READ serviceOutcome NOTIFY stateChanged)
 	Q_PROPERTY(QString statusText READ statusText NOTIFY stateChanged)
 	Q_PROPERTY(
 	    bool watchIndividual READ watchIndividual WRITE setWatchIndividual NOTIFY stateChanged)
@@ -54,29 +63,14 @@ public:
 		return &tree_;
 	}
 
-	QAbstractItemModel* values() noexcept
+	telemetry::ux::EndpointDetails* details() noexcept
 	{
-		return &tree_;
-	}
-
-	QAbstractItemModel* responses() noexcept
-	{
-		return &tree_;
+		return &details_;
 	}
 
 	QAbstractListModel* watchlist() noexcept
 	{
 		return &list_;
-	}
-
-	QString selection() const
-	{
-		return QStringLiteral("User-owned provider");
-	}
-
-	QString serviceResponseEndpoint() const
-	{
-		return {};
 	}
 
 	bool connected() const noexcept
@@ -85,46 +79,6 @@ public:
 	}
 
 	bool busy() const noexcept
-	{
-		return false;
-	}
-
-	bool editing() const noexcept
-	{
-		return false;
-	}
-
-	bool canEdit() const noexcept
-	{
-		return false;
-	}
-
-	bool canApply() const noexcept
-	{
-		return false;
-	}
-
-	bool canRefresh() const noexcept
-	{
-		return false;
-	}
-
-	bool commandSelected() const noexcept
-	{
-		return category_ == 2;
-	}
-
-	bool canExecute() const noexcept
-	{
-		return false;
-	}
-
-	bool serviceSelected() const noexcept
-	{
-		return category_ == 3;
-	}
-
-	bool canCallService() const noexcept
 	{
 		return false;
 	}
@@ -152,21 +106,6 @@ public:
 	QString watchStatus() const
 	{
 		return QStringLiteral("Not polling");
-	}
-
-	QString writeOutcome() const
-	{
-		return {};
-	}
-
-	QString commandOutcome() const
-	{
-		return {};
-	}
-
-	QString serviceOutcome() const
-	{
-		return {};
 	}
 
 	QString statusText() const
@@ -198,44 +137,11 @@ public:
 
 	void selectCategory(int category)
 	{
-		category_ = category;
+		details_.selectCategory(category);
 		Q_EMIT stateChanged();
 	}
 
 	Q_INVOKABLE bool selectEndpoint(const QModelIndex&)
-	{
-		return false;
-	}
-
-	Q_INVOKABLE bool refresh()
-	{
-		return false;
-	}
-
-	Q_INVOKABLE bool beginEdit()
-	{
-		return false;
-	}
-
-	Q_INVOKABLE void cancelEdit()
-	{}
-
-	Q_INVOKABLE bool apply()
-	{
-		return false;
-	}
-
-	Q_INVOKABLE bool executeCommand()
-	{
-		return false;
-	}
-
-	Q_INVOKABLE bool callService()
-	{
-		return false;
-	}
-
-	Q_INVOKABLE bool setScalarText(const QModelIndex&, const QString&)
 	{
 		return false;
 	}
@@ -271,8 +177,8 @@ Q_SIGNALS:
 	void readFinished(bool);
 
 private:
-	int category_ = 1;
 	QStandardItemModel tree_{0, 1, this};
+	OwnerDetails details_{&tree_};
 	QStringListModel list_{this};
 	QString status_ = QStringLiteral("Owner initial status");
 };

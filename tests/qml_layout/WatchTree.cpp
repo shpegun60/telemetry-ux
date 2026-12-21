@@ -3,6 +3,7 @@
 // view's controls giving way, and an open editor that outlives rows added and
 // removed around it. MIT.
 #include "ScriptSteps.hpp"
+#include "../support/ScriptedWatch.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/WatchRows.hpp>
 #include <QtCore/QDir>
@@ -238,6 +239,7 @@ int main(int argc, char** argv)
 	QGuiApplication app(argc, argv);
 	QQuickStyle::setStyle(QStringLiteral("Basic"));
 	telemetry::ux::registerQmlTypes();
+	telemetry::ux::fakes::ScriptedWatch::registerQml();
 	qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& text) {
 		if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
 			++warnings;
@@ -368,7 +370,9 @@ int main(int argc, char** argv)
 			window->setWidth(720);  // room for every control, whatever the fonts
 			settle();
 			auto* formats = named(content, "watchFormatSegments");
-			CHECK(formats && shown(content, "watchFormat_original")->property("checked").toBool());
+			CHECK(formats);
+			CHECK(shown(content, "watchFormat_original"));
+			CHECK(shown(content, "watchFormat_original")->property("checked").toBool());
 			click(window, named(content, "watchFormat_hex"));
 			CHECK(panel->property("format").toString() == QStringLiteral("hex"));
 			CHECK(shown(content, "watchFormat_hex")->property("checked").toBool());

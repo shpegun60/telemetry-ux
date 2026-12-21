@@ -122,13 +122,13 @@ int main(int argc, char** argv)
 		QQmlComponent missing{&missingEngine};
 		missing.setData("import Telemetry.UX\nConfigurator {}\n",
 		                QUrl(QStringLiteral("qrc:/MissingProvider.qml")));
-		std::unique_ptr<QObject> invalid{missing.create()};
-		CHECK(!invalid);
-		const auto errors = missing.errors();
-		CHECK(errors.size() == 1);
-		CHECK(errors.first().description().contains(
-		    QStringLiteral("Required property provider was not initialized")));
-		std::printf("Configurator missing provider checks=%u rejected=1 required=1\n", checks);
+		// UX-4c: `provider` is optional (the facets are the panel's own
+		// properties), so a Configurator with none loads and shows its empty state.
+		std::unique_ptr<QObject> created{missing.create()};
+		CHECK(created);
+		CHECK(missing.errors().isEmpty());
+		CHECK(missing.status() == QQmlComponent::Ready);
+		std::printf("Configurator missing provider checks=%u loaded=1 required=0\n", checks);
 		return 0;
 	}
 	ui::InspectorController provider;
@@ -160,13 +160,18 @@ int main(int argc, char** argv)
 	auto& values = *qobject_cast<ui::ValueModel*>(provider.values());
 	const auto selected = endpoint(endpoints, QStringLiteral("Config"));
 	CHECK(selected.isValid());
-	CHECK(provider.selectEndpoint(selected));
 	QSignalSpy read{&provider, &ui::InspectorController::readFinished};
-	click(*window, *control(*window, QStringLiteral("refreshButton")));
+	CHECK(provider.selectEndpoint(selected));
+	// Details reads a Field picked while changes are allowed (the writable demo
+	// allows them); then Read reads it again.
 	CHECK(await([&] {
 		return read.count() == 1 && !provider.busy();
 	}));
-	CHECK(read.first().first().toBool());
+	click(*window, *control(*window, QStringLiteral("refreshButton")));
+	CHECK(await([&] {
+		return read.count() == 2 && !provider.busy();
+	}));
+	CHECK(read.last().first().toBool());
 	CHECK(member(values, QStringLiteral("Gain")).isValid());
 	CHECK(control(*window, QStringLiteral("valueTree")));
 	// No Edit button: the cell is the editor and the first change opens the

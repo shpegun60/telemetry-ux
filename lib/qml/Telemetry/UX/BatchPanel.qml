@@ -1,4 +1,5 @@
-// One ordered recipe over the host provider; no client, timer or byte codec.
+// One ordered recipe over a BatchList (the host's Batch); no client, timer or
+// byte codec.
 // The header with its status line, then the list of items beside (720 px and
 // wider) or above the selected item's pane, which is Details' (EndpointPanel)
 // word for word (Details layout spec §8). Each item says what it does by
@@ -13,7 +14,17 @@ import QtQuick.Layouts
 
 ThemedPane {
     id: panel
-    required property var provider
+    // The Batch the panel shows and drives: a BatchList. It defaults from
+    // `provider`, so a host with a PanelProvider sets that alone, and a host
+    // with a Batch of its own sets this alone; null shows an empty Batch.
+    property BatchList batch: provider && provider.batch ? provider.batch : null
+    // The host's provider, optional: it supplies `batch` and `drops`.
+    property var provider: null
+    // A drag from the Device tree: its plan and its effect (a TreeDrops). Null offers none.
+    property TreeDrops drops: provider && provider.drops ? provider.drops : null
+    readonly property int batchCount: batch ? batch.count : 0
+    // An operation of the Batch's source is in flight.
+    readonly property bool batchBusy: !!batch && batch.busy
     // No fading and no flashes, here and in the item's pane.
     property bool reducedMotion: Motion.reduced
     // The folds of every item's values, by item (uid), for the panel's life.
@@ -164,7 +175,7 @@ ThemedPane {
         return out
     }
     // Whether the items can be moved now: by the keys, the menu or a drag.
-    readonly property bool canReorder: !provider.busy && !provider.batchPending && provider.batchCount > 1
+    readonly property bool canReorder: !batchBusy && !pending && batchCount > 1
     // An item's verb in the Operation column, Details' verbs (DD-2): what it
     // does, beside its glyph.
     function kindWord(operation) {
@@ -187,7 +198,7 @@ ThemedPane {
     // What the Batch holds by kind, where the provider says (DD-2's guard).
     readonly property var kinds: {
         void providerRevision
-        return provider && provider.batchKinds ? provider.batchKinds : ({})
+        return batch && batch.kinds ? batch.kinds : ({})
     }
     readonly property int acts: (kinds.commands || 0) + (kinds.services || 0)
     // The Batch's transfers (BA-5): a Batch longer than the device takes in
@@ -196,18 +207,18 @@ ThemedPane {
     readonly property var transfers: {
         void providerRevision
         // A QVariantList arrives as a sequence, not an Array: copied into one.
-        const list = provider ? provider.batchTransfers : null
+        const list = batch ? batch.transfers : null
         return list && typeof list.length === "number" ? Array.from(list) : []
     }
     readonly property int transferCount: transfers.length
     readonly property var limits: {
         void providerRevision
-        return provider && provider.batchLimits ? provider.batchLimits : ({})
+        return batch && batch.limits ? batch.limits : ({})
     }
     // "Execute from item 40" after a stopped run; 0 when none.
     readonly property int resumeFrom: {
         void providerRevision
-        return provider && typeof provider.batchResumeFrom === "number" ? provider.batchResumeFrom : 0
+        return batch ? batch.resumeFrom : 0
     }
     // An item's transfer as its section header shows it, null when there is one transfer.
     function transferOf(row) {
@@ -221,7 +232,7 @@ ThemedPane {
     // Execute's tooltip: what it sends - in how many transfers - and the
     // Commands and Services it runs.
     readonly property string executeTip: {
-        const items = kinds.items || provider.batchCount
+        const items = kinds.items || batchCount
         if (transferCount > 1)
             return acts > 0 ? qsTr("Sends %L1 items in %L2 transfers, in order: %3. This cannot be undone.").arg(items).arg(transferCount).arg(actsWords())
                             : qsTr("Sends %L1 items in %L2 transfers, in order. This cannot be undone.").arg(items).arg(transferCount)
@@ -230,8 +241,7 @@ ThemedPane {
     }
     // The header's count: "70 items · 3 transfers"; one transfer draws nothing new.
     readonly property string countWords: {
-        const count = provider.batchCount || 0
-        const items = count === 1 ? qsTr("1 item") : qsTr("%L1 items").arg(count)
+        const items = batchCount === 1 ? qsTr("1 item") : qsTr("%L1 items").arg(batchCount)
         return transferCount > 1 ? qsTr("%1 · %L2 transfers").arg(items).arg(transferCount) : items
     }
     // What one transfer of this device takes, for the count's tooltip.
@@ -260,13 +270,13 @@ ThemedPane {
     // The status line, never empty: the provider's words, or what to do.
     readonly property string statusText: {
         void providerRevision
-        if (typeof provider.batchStatus === "string" && provider.batchStatus.length > 0)
-            return provider.batchStatus
-        return provider.batchCount > 0 ? qsTr("Not executed yet")
+        if (batch && batch.status.length > 0)
+            return batch.status
+        return batchCount > 0 ? qsTr("Not executed yet")
             : qsTr("Add Fields, Commands and Services; Execute Batch sends them in one request, in order.")
     }
     // A run ended: the status line's time flashes once, as Details' does.
-    readonly property bool pending: provider.batchPending === true
+    readonly property bool pending: !!batch && batch.pending
     property bool wasPending: false
     property int statusFlashes: 0
     onPendingChanged: {
@@ -274,7 +284,7 @@ ThemedPane {
             wasPending = true
         } else if (wasPending) {
             wasPending = false
-            if (!reducedMotion && provider.batchAttention !== true && batchStatusTime.text.length > 0 && batchStatusTime.fits) {
+            if (!reducedMotion && !batch.attention && batchStatusTime.text.length > 0 && batchStatusTime.fits) {
                 ++statusFlashes
                 batchStatusFlash.restart()
             }
@@ -310,7 +320,7 @@ ThemedPane {
                 objectName: "clearBatchButton"
                 text: qsTr("Clear")
                 flat: true
-                enabled: panel.provider.batchCount > 0 && !panel.provider.batchPending && !panel.provider.busy
+                enabled: panel.batchCount > 0 && !panel.pending && !panel.batchBusy
                 Layout.preferredHeight: Type.controlHeight
                 ToolTip.visible: hovered
                 ToolTip.delay: 700
@@ -318,7 +328,8 @@ ThemedPane {
                 Accessible.description: ToolTip.text
                 onClicked: {
                     panel.tell("", 0, false)
-                    panel.provider.clearBatch()
+                    if (panel.batch)
+                        panel.batch.clear()
                 }
             }
             Item { Layout.fillWidth: true }
@@ -327,7 +338,7 @@ ThemedPane {
                 id: executeBatch
                 objectName: "executeBatchButton"
                 text: panel.pending ? qsTr("Sending…") : qsTr("Execute Batch")
-                enabled: panel.provider.canExecuteBatch && !panel.pending
+                enabled: !!panel.batch && panel.batch.canExecute && !panel.pending
                 Layout.preferredHeight: Type.controlHeight
                 Layout.minimumWidth: Math.ceil(Math.max(executeWords.advanceWidth, sendingWords.advanceWidth))
                                      + leftPadding + rightPadding
@@ -339,7 +350,8 @@ ThemedPane {
                 Accessible.description: ToolTip.text
                 onClicked: {
                     panel.tell("", 0, false)
-                    panel.provider.executeBatch()
+                    if (panel.batch)
+                        panel.batch.execute()
                 }
             }
         }
@@ -355,7 +367,7 @@ ThemedPane {
             spacing: Type.spacing
             ErrorGlyph {
                 objectName: "batchStatusGlyph"
-                visible: panel.provider.batchAttention === true
+                visible: !!panel.batch && panel.batch.attention
                 Layout.alignment: Qt.AlignTop
                 Layout.topMargin: Math.max(0, (batchStatusMetrics.height - height) / 2)
             }
@@ -364,7 +376,7 @@ ThemedPane {
                 objectName: "batchOutcomeLabel"
                 textFormat: Text.PlainText
                 text: panel.statusText
-                color: panel.provider.batchAttention === true ? Theme.textPrimary : Theme.textSecondary
+                color: panel.batch && panel.batch.attention ? Theme.textPrimary : Theme.textSecondary
                 font.pointSize: Type.caption
                 wrapMode: Text.Wrap
                 maximumLineCount: 3
@@ -415,8 +427,8 @@ ThemedPane {
                 ToolTip.visible: hovered
                 ToolTip.delay: 700
                 ToolTip.text: qsTr("Sends items %L1 to %L2 again, in transfers made afresh. This cannot be undone.")
-                              .arg(panel.resumeFrom).arg(panel.provider.batchCount)
-                onClicked: panel.executeFrom(panel.resumeFrom - 1)
+                              .arg(panel.resumeFrom).arg(panel.batchCount)
+                onClicked: panel.executeFromAfterAsking(panel.resumeFrom - 1)
             }
         }
         // The list beside the item's pane from 720 px; narrower, the list
@@ -526,7 +538,7 @@ ThemedPane {
                         readonly property real room: Math.max(Type.rowHeight, listColumn.height - listHeader.height - batchAdd.height
                                                               - (batchNoticeRow.visible ? batchNoticeRow.height + Type.tight : 0))
                         Layout.preferredHeight: Math.min(contentHeight, room)
-                        model: panel.provider.batchItems
+                        model: panel.batch ? panel.batch.items : null
                         clip: true
                         activeFocusOnTab: true
                         boundsBehavior: Flickable.StopAtBounds
@@ -599,8 +611,8 @@ ThemedPane {
                                 color: Theme.textMuted
                             }
                         }
-                        onCurrentIndexChanged: if (currentIndex >= 0 && currentIndex !== panel.provider.batchSelection)
-                            panel.provider.selectBatch(currentIndex)
+                        onCurrentIndexChanged: if (currentIndex >= 0 && panel.batch && currentIndex !== panel.batch.selection)
+                            panel.batch.select(currentIndex)
                         // Down from the last item, or Insert, goes to the "+" row.
                         Keys.onUpPressed: event => {
                             if (event.modifiers & Qt.AltModifier) {
@@ -611,8 +623,8 @@ ThemedPane {
                             }
                         }
                         Keys.onDeletePressed: event => {
-                            if (items.currentIndex >= 0 && !panel.provider.batchPending)
-                                panel.provider.removeBatch(items.currentIndex)
+                            if (items.currentIndex >= 0 && !panel.pending)
+                                panel.batch.remove(items.currentIndex)
                             event.accepted = true
                         }
                         Keys.onDownPressed: event => {
@@ -737,7 +749,7 @@ ThemedPane {
                                 // does: an editor elsewhere (the "+" field) commits.
                                 onTapped: {
                                     items.currentIndex = item.index
-                                    panel.provider.selectBatch(item.index)
+                                    panel.batch.select(item.index)
                                     items.forceActiveFocus(Qt.MouseFocusReason)
                                 }
                             }
@@ -982,12 +994,12 @@ ThemedPane {
                                         padding: 0
                                         implicitWidth: Type.rowHeight
                                         implicitHeight: Type.rowHeight
-                                        enabled: !panel.provider.busy && !panel.provider.batchPending
+                                        enabled: !panel.batchBusy && !panel.pending
                                         ToolTip.visible: hovered
                                         ToolTip.delay: 700
                                         ToolTip.text: qsTr("Remove item %L1 (Delete)").arg(item.index + 1)
                                         Accessible.name: qsTr("Remove item %L1").arg(item.index + 1)
-                                        onClicked: panel.provider.removeBatch(item.index)
+                                        onClicked: panel.batch.remove(item.index)
                                     }
                                 }
                             }
@@ -999,8 +1011,9 @@ ThemedPane {
                     // the words under the Operation column.
                     BatchAddRow {
                         id: batchAdd
-                        visible: typeof panel.provider.addBatchPaths === "function"
+                        visible: !!panel.batch && panel.batch.canAdd
                         provider: panel.provider
+                        batch: panel.batch
                         Layout.fillWidth: true
                         plusX: Type.padding
                         plusWidth: panel.numberWidth
@@ -1059,7 +1072,7 @@ ThemedPane {
                                 id: batchNotice
                                 objectName: "batchAddNotice"
                                 width: Math.min(implicitWidth, noticeFlow.width)
-                                history: panel.provider && panel.provider.history ? panel.provider.history : null
+                                history: panel.batch ? panel.batch.history : null
                                 kinds: ["batch.items"]
                                 color: panel.noticeRefused ? Theme.error : Theme.textSecondary
                                 onMessageChanged: if (message !== panel.noticeSaid) { panel.noticeCalls = []; panel.noticeAllow = false }
@@ -1081,7 +1094,7 @@ ThemedPane {
                                     visible: panel.noticeCalls.length > 0 && panel.noticeMixed
                                     text: qsTr("Keep only the reads")
                                     font.pointSize: Type.caption
-                                    enabled: !panel.provider.batchPending && !panel.provider.busy
+                                    enabled: !panel.pending && !panel.batchBusy
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 700
                                     ToolTip.text: qsTr("Remove this addition's Commands and Services. Ctrl+Z puts them back.")
@@ -1089,7 +1102,7 @@ ThemedPane {
                                 }
                             }
                             Row {
-                                visible: panel.noticeAllow && panel.provider.allowMutations === false
+                                visible: panel.noticeAllow && !!panel.batch && !panel.batch.allowMutations
                                 spacing: Type.tight
                                 Label {
                                     anchors.verticalCenter: parent.verticalCenter
@@ -1101,10 +1114,10 @@ ThemedPane {
                                 LinkButton {
                                     id: allowChanges
                                     objectName: "batchAllowChanges"
-                                    visible: panel.noticeAllow && panel.provider.allowMutations === false
+                                    visible: panel.noticeAllow && !!panel.batch && !panel.batch.allowMutations
                                     text: qsTr("Allow changes")
                                     font.pointSize: Type.caption
-                                    onClicked: panel.provider.allowMutations = true
+                                    onClicked: panel.batch.allowMutations = true
                                 }
                             }
                         }
@@ -1132,7 +1145,7 @@ ThemedPane {
                     readonly property string landingWhere: {
                         if (plan && !refused && typeof plan.where === "string")
                             return plan.where
-                        const first = (panel.provider.batchCount || 0) + 1
+                        const first = panel.batchCount + 1
                         return !plan && count > 0 ? (count === 1 ? qsTr("item %L1").arg(first)
                                                                  : qsTr("items %L1-%L2").arg(first).arg(first + count - 1)) : ""
                     }
@@ -1168,8 +1181,8 @@ ThemedPane {
                     }
                     onEntered: drag => {
                         const payload = payloadOf(drag)
-                        if (payload && Array.isArray(payload.items) && typeof panel.provider.dropPlan === "function") {
-                            plan = panel.provider.dropPlan(payload.items, "batch")
+                        if (payload && Array.isArray(payload.items) && panel.drops) {
+                            plan = panel.drops.plan(payload.items, "batch")
                             return
                         }
                         const paths = pathsOf(drag)
@@ -1177,8 +1190,7 @@ ThemedPane {
                             drag.accepted = false
                             return
                         }
-                        count = typeof panel.provider.batchItemCount === "function"
-                                ? panel.provider.batchItemCount(paths) : paths.length
+                        count = panel.batch ? Math.max(panel.batch.itemCount(paths), 0) || paths.length : paths.length
                     }
                     onExited: { count = 0; plan = null }
                     onDropped: drop => {
@@ -1244,15 +1256,26 @@ ThemedPane {
             // The selected item, as Details shows an endpoint (§1-§7), with
             // "Item 3 · " before line 2, the Batch's status words and no
             // progress line of its own: the Batch's run is one.
-            EndpointPanel {
-                id: itemPane
-                objectName: "batchItemPane"
-                // The Batch pane's columns are its own (CO-1).
-                columnsKey: "batch.item"
+            // A list that names no item object (BatchList.item is null) has no
+            // pane: the list takes the room.
+            Loader {
+                id: itemLoader
+                active: !!panel.batch && !!panel.batch.item
+                visible: active
                 SplitView.fillWidth: batchSplit.sideBySide
                 SplitView.fillHeight: !batchSplit.sideBySide
                 SplitView.minimumWidth: batchSplit.sideBySide ? 220 : 0
                 SplitView.minimumHeight: batchSplit.sideBySide ? 0 : Type.rowHeight * 6
+                sourceComponent: itemPaneComponent
+            }
+            Component {
+              id: itemPaneComponent
+              EndpointPanel {
+                id: itemPane
+                objectName: "batchItemPane"
+                anchors.fill: parent
+                // The Batch pane's columns are its own (CO-1).
+                columnsKey: "batch.item"
                 progressShown: false
                 reducedMotion: panel.reducedMotion
                 // What was opened in each item's values stays open for as long as
@@ -1261,8 +1284,8 @@ ThemedPane {
                 foldMemory: batchFolds
                 foldScope: items.currentItem && items.currentItem.model && items.currentItem.model.uid !== undefined
                            ? "item:" + items.currentItem.model.uid : ""
-                readonly property var item: panel.provider.batchItem
-                provider: item
+                readonly property var item: panel.batch ? panel.batch.item : null
+                details: item
                 // "Item 33 · Transfer 2 of 3, done 14:02:11.231 · ": its transfer
                 // and that transfer's time, so the values sharing an instant show (BA-5).
                 readonly property var transfer: {
@@ -1325,6 +1348,7 @@ ThemedPane {
                         }
                     }
                 }
+              }
             }
         }
     }
@@ -1335,7 +1359,7 @@ ThemedPane {
         y: 0
         z: 2
         width: panel.width
-        running: panel.provider.batchPending === true
+        running: panel.pending
         reducedMotion: panel.reducedMotion
         description: panel.statusText
         // Two transfers or more: it fills by the transfers done (BA-5).
@@ -1355,7 +1379,7 @@ ThemedPane {
     // The rows of this addition that have started settling, by index.
     property var settled: ({})
     function armSettle() {
-        settleFrom = provider.batchCount || 0
+        settleFrom = batchCount
         settleUntil = Date.now() + 600
         settled = {}
     }
@@ -1385,13 +1409,24 @@ ThemedPane {
     // "Execute from item 40" and "Execute from here" (BA-5).
     function canExecuteFrom(row, revision) {
         void revision
-        return row >= 0 && !pending && typeof provider.canExecuteBatchFrom === "function" && provider.canExecuteBatchFrom(row)
+        return row >= 0 && !pending && !!batch && batch.canExecuteFrom(row)
     }
     function executeFrom(row) {
         if (!canExecuteFrom(row, providerRevision))
             return false
         tell("", 0, false)
-        return provider.executeBatchFrom(row)
+        return batch.executeFrom(row)
+    }
+    // The resume link and the row menu's "Execute from here": when the range holds items that may have run (a reply
+    // lost) or that the device checked done, it asks first, naming them.
+    function executeFromAfterAsking(row) {
+        if (!canExecuteFrom(row, providerRevision))
+            return false
+        const words = batch && typeof batch.repeatWords === "function" ? batch.repeatWords(row) : ""
+        if (words.length === 0)
+            return executeFrom(row)
+        repeatDialog.ask(row, words)
+        return false
     }
     // Paths dropped on the list, added as the "+" row adds them; said on its
     // notice line.
@@ -1399,9 +1434,9 @@ ThemedPane {
     // them at any depth, a Command or a Service only when picked by itself,
     // all or none, as one step.
     function dropItems(dropped) {
-        if (!Array.isArray(dropped) || dropped.length === 0 || typeof provider.dropOn !== "function")
+        if (!Array.isArray(dropped) || dropped.length === 0 || !drops)
             return false
-        const result = provider.dropOn(dropped, "batch")
+        const result = drops.drop(dropped, "batch")
         const ok = result.status === "ok" && result.added > 0
         batchAdd.lastRefused = !ok
         const kinds = result.kinds || {}
@@ -1417,7 +1452,7 @@ ThemedPane {
         return ok
     }
     function dropPaths(paths) {
-        if (paths.length === 0 || typeof provider.addBatchPaths !== "function")
+        if (paths.length === 0 || !batch || !batch.canAdd)
             return false
         const result = batchAdd.adapter.add(paths)
         if (!result)
@@ -1451,9 +1486,9 @@ ThemedPane {
     // "Keep only the reads": the last addition's Commands and Services out,
     // in one step to undo.
     function keepOnlyReads() {
-        if (noticeCalls.length === 0 || typeof provider.removeBatchItems !== "function")
+        if (noticeCalls.length === 0 || !batch)
             return false
-        const result = provider.removeBatchItems(noticeCalls, "")
+        const result = batch.removeItems(noticeCalls, "")
         if (!result || result.status !== "ok")
             return false
         tell(result.removed === 1 ? qsTr("Removed 1 Command or Service; the reads stay")
@@ -1464,11 +1499,11 @@ ThemedPane {
     // Ctrl+C: the item at row in the "+" row's own form, or every item (row
     // -1), one per line.
     function copyItems(row) {
-        const model = provider.batchItems
-        if (!model || items.count === 0)
+        if (!batch || !batch.items || items.count === 0)
             return false
         // The provider's lines, every item's; a host's own list, the rows made.
-        const all = typeof provider.batchLines === "function" ? provider.batchLines() : null
+        const listed = batch.lines()
+        const all = listed.length > 0 ? listed : null
         const lines = []
         const first = row < 0 ? 0 : row
         const last = row < 0 ? items.count - 1 : row
@@ -1488,43 +1523,34 @@ ThemedPane {
     // An item dragged from one place to another (BA-4c): one step where the
     // provider moves to a place, else one place at a time.
     function moveItem(from, to) {
-        if (from === to || from < 0 || to < 0 || provider.batchPending || provider.busy)
+        if (from === to || from < 0 || to < 0 || !batch || pending || batchBusy)
             return false
-        let moved = false
-        if (typeof provider.moveBatchTo === "function") {
-            moved = provider.moveBatchTo(from, to)
-        } else {
-            const step = to > from ? 1 : -1
-            moved = true
-            for (let at = from; at !== to && moved; at += step)
-                moved = provider.moveBatch(at, step)
-        }
-        if (!moved)
+        if (!batch.moveTo(from, to))
             return false
         items.currentIndex = to
-        provider.selectBatch(to)
+        batch.select(to)
         return true
     }
     // The current item one place up or down (Alt+Up, Alt+Down, the menu).
     function moveCurrent(delta) {
         const at = items.currentIndex
-        if (at < 0 || provider.batchPending || !provider.moveBatch(at, delta))
+        if (at < 0 || !batch || pending || !batch.move(at, delta))
             return false
         items.currentIndex = at + delta
-        provider.selectBatch(at + delta)
+        batch.select(at + delta)
         return true
     }
     // A copy of the item at row right below it, current (BA-7): add a Field,
     // duplicate it and make the first a write - a write and its read-back.
     function duplicateItem(row) {
-        if (row < 0 || typeof provider.duplicateBatch !== "function")
+        if (row < 0 || !batch)
             return false
-        const result = provider.duplicateBatch(row)
+        const result = batch.duplicate(row)
         const ok = result.status === "ok"
         tell(result.message || "", ok ? result.serial || 0 : 0, !ok)
         if (ok) {
             items.currentIndex = row + 1
-            provider.selectBatch(row + 1)
+            batch.select(row + 1)
         }
         return ok
     }
@@ -1541,7 +1567,8 @@ ThemedPane {
         if (row < 0)
             return
         items.currentIndex = row
-        provider.selectBatch(row)
+        if (batch)
+            batch.select(row)
         rowMenu.row = row
         rowMenu.openAt(at || items, x, y)
     }
@@ -1549,8 +1576,8 @@ ThemedPane {
         id: rowMenu
         objectName: "batchRowMenu"
         property int row: -1
-        readonly property var detail: panel.provider.batchItem
-        readonly property bool idle: !panel.provider.busy && !panel.provider.batchPending
+        readonly property var detail: panel.batch ? panel.batch.item : null
+        readonly property bool idle: !panel.batchBusy && !panel.pending
         MenuItem {
             objectName: "batchMenuMoveUp"
             text: qsTr("Move up") + "\t" + qsTr("Alt+Up")
@@ -1560,7 +1587,7 @@ ThemedPane {
         MenuItem {
             objectName: "batchMenuMoveDown"
             text: qsTr("Move down") + "\t" + qsTr("Alt+Down")
-            enabled: rowMenu.idle && rowMenu.row >= 0 && rowMenu.row + 1 < panel.provider.batchCount
+            enabled: rowMenu.idle && rowMenu.row >= 0 && rowMenu.row + 1 < panel.batchCount
             onTriggered: panel.moveCurrent(1)
         }
         // A copy right below (BA-7); offered whenever the Batch can take one,
@@ -1578,7 +1605,7 @@ ThemedPane {
             objectName: "batchMenuExecuteFrom"
             text: qsTr("Execute from here")
             enabled: rowMenu.idle && panel.canExecuteFrom(rowMenu.row, panel.providerRevision)
-            onTriggered: panel.executeFrom(rowMenu.row)
+            onTriggered: panel.executeFromAfterAsking(rowMenu.row)
         }
         RowMenuSeparator {}
         // Read | Write, as the switch in the item's pane: each offered when
@@ -1613,7 +1640,7 @@ ThemedPane {
         MenuItem {
             objectName: "batchMenuCopyAll"
             text: qsTr("Copy all items") + "\t" + qsTr("Ctrl+Shift+C")
-            enabled: panel.provider.batchCount > 0
+            enabled: panel.batchCount > 0
             onTriggered: panel.copyItems(-1)
         }
         RowMenuSeparator {}
@@ -1621,12 +1648,12 @@ ThemedPane {
             objectName: "batchMenuRemove"
             text: qsTr("Remove") + "\t" + qsTr("Delete")
             enabled: rowMenu.idle && rowMenu.row >= 0
-            onTriggered: panel.provider.removeBatch(rowMenu.row)
+            onTriggered: if (panel.batch) panel.batch.remove(rowMenu.row)
         }
     }
     Connections {
-        target: panel.provider
-        function onStateChanged() {
+        target: panel.batch
+        function onChanged() {
             ++panel.providerRevision
             // The Batch changed under the row: what Enter would do may too.
             if (batchAdd.editing)
@@ -1634,7 +1661,7 @@ ThemedPane {
             // The provider chose the current item (a stopped run's refused
             // item, BA-5): the list follows, in view, so the pane and its
             // folds are that item's.
-            const chosen = typeof panel.provider.batchSelection === "number" ? panel.provider.batchSelection : -1
+            const chosen = panel.batch ? panel.batch.selection : -1
             const stopped = panel.resumeFrom > 0 && panel.resumeFrom !== panel.resumeShown
             panel.resumeShown = panel.resumeFrom
             if (chosen >= 0 && chosen < items.count && (chosen !== items.currentIndex || stopped)) {
@@ -1645,4 +1672,32 @@ ThemedPane {
     }
     // The stop last brought into view (its "Execute from" item).
     property int resumeShown: 0
+    // "Items 33-64 may already have run on the device. Send them again?"
+    Dialog {
+        id: repeatDialog
+        objectName: "batchRepeatDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.max(280, Math.min(480, (parent ? parent.width : 480) - 32))
+        modal: true
+        title: qsTr("Send items again?")
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        property int row: -1
+        property string words: ""
+        function ask(at, said) {
+            row = at
+            words = said
+            open()
+        }
+        Label {
+            objectName: "batchRepeatWords"
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: repeatDialog.words
+        }
+        Component.onCompleted: standardButton(Dialog.Ok).text = qsTr("Send again")
+        // Cancel is the default: sending again is never the easy press.
+        onOpened: standardButton(Dialog.Cancel).forceActiveFocus()
+        onAccepted: panel.executeFrom(repeatDialog.row)
+    }
 }

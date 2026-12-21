@@ -674,6 +674,17 @@ ApplicationWindow {
 		// A line naming nothing whole is inserted only.
 		watch.paste(QStringLiteral("dem"));
 		CHECK(watch.text() == QStringLiteral("dem") && provider->watchCount() == 7);
+		// The same with a line break after it, as copied from an editor or a
+		// terminal: inserted without the break, nothing lost.
+		watch.key(Qt::Key_Escape);
+		watch.key(Qt::Key_Escape);
+		CHECK(watch.text().isEmpty());
+		watch.begin();
+		watch.paste(QStringLiteral("dem\n"));
+		CHECK(watch.text() == QStringLiteral("dem") && provider->watchCount() == 7);
+		// The restored text is completed again: its candidates are listed.
+		QTest::qWait(400);
+		CHECK(watch.popupOpen() && !watch.paths().isEmpty());
 		// Narrow, a long path drops whole segments, its leaf whole - never
 		// cut by characters.
 		show(0, 280);
@@ -1211,31 +1222,40 @@ ApplicationWindow {
 			CHECK(offline.state() == QStringLiteral("unreadable"));
 			batch.begin();
 		}
-		// path = value: a write of the Field with that value set.
+		// path = value for one value of a struct Field: the Field is written
+		// whole, and a Batch cannot keep what was not given as the device has
+		// it, so the line is refused in words that name the Field - never
+		// added as a write that sends zero for the rest.
 		batch.type(QStringLiteral("device/Config.Gain = 2"));
-		CHECK(batch.line().startsWith(QStringLiteral("Enter adds a write of device/Config as item 2")));
+		CHECK(batch.refusedLine() && batch.line().contains(QStringLiteral("device/Config is written whole")) &&
+		      batch.line().contains(QStringLiteral("cannot keep what you did not give")));
 		batch.key(Qt::Key_Return);
+		CHECK(provider->batchCount() == 1);
+		{
+			const auto pasted = provider->addBatchPaths({QStringLiteral("device/Config.Gain = 2"), QStringLiteral("device/Config.Enabled = true")});
+			CHECK(pasted.value(QStringLiteral("added")).toInt() == 0 && provider->batchCount() == 1 &&
+			      pasted.value(QStringLiteral("message")).toString().contains(QStringLiteral("device/Config is written whole")));
+		}
 		batch.type(QStringLiteral("measure/Voltage"));
 		batch.key(Qt::Key_Return);
-		CHECK(provider->batchCount() == 3);
+		CHECK(provider->batchCount() == 2);
 		// Ctrl+C copies every item in that form; a Batch pastes into a Batch.
 		auto* list = need(batchPanel, QStringLiteral("batchList"));
 		list->forceActiveFocus();
 		QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
 		settle();
 		const auto copied = QGuiApplication::clipboard()->text();
-		CHECK(copied.startsWith(QStringLiteral("control/Scale value=2 factor=3\ndevice/Config ")));
-		CHECK(copied.contains(QStringLiteral("Gain=2")) && copied.endsWith(QStringLiteral("\nmeasure/Voltage")));
+		CHECK(copied == QStringLiteral("control/Scale value=2 factor=3\nmeasure/Voltage"));
 		CHECK(provider->clearBatch() && provider->batchCount() == 0);
 		batch.begin();
 		batch.paste(copied);
-		CHECK(provider->batchCount() == 3);
+		CHECK(provider->batchCount() == 2);
 		SAME(provider->batchLines().join(QLatin1Char('\n')), copied);
 		// A click away never adds: a stray click must not schedule a Command.
 		batch.type(QStringLiteral("control/Reset"));
 		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(need(treePanel, QStringLiteral("endpointTree"))));
 		settle();
-		CHECK(provider->batchCount() == 3 && batch.text() == QStringLiteral("control/Reset"));
+		CHECK(provider->batchCount() == 2 && batch.text() == QStringLiteral("control/Reset"));
 		// Changes off: a group's reads join, what acts is left out, in words
 		// with "Allow changes".
 		CHECK(provider->clearBatch());

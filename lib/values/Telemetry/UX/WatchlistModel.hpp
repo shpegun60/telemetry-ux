@@ -254,7 +254,11 @@ public:
 	[[nodiscard]] bool hasBound() const;
 	// Moves whenever the set of Fields held changes.
 	[[nodiscard]] quint64 membership() const noexcept;
-	void invalidateValues();
+	// Marks the rows that show a value stale: all of them, or only those of the
+	// Fields in only. A row that was never read has no value to go stale.
+	// With failed set (a read that failed as a whole), a row that never showed a
+	// value says so as a read error instead of looking unpolled.
+	void invalidateValues(const QSet<quint32>* only = nullptr, bool failed = false);
 	// The sample is required: a reading published without its typed number would
 	// be shown but never plotted. Pass sampleOf() of the value formatted as text.
 	bool setResult(int row, QString status, QString text, WatchSample sample,

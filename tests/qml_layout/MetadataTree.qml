@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Window
 import Telemetry.UX
+import Telemetry.Fakes
 
 Window {
     id: win
@@ -34,19 +35,20 @@ Window {
         signal readFinished(bool published)
         function refresh() { }
     }
+    QmlObjectDetails { id: facets; source: fake }
     FoldMemory { id: hostMemory }
     Row {
         anchors.fill: parent
         EndpointPanel {
             objectName: "detailsPanel"
             width: parent.width / 2; height: parent.height
-            provider: fake
+            details: facets
         }
         // The Batch item's pane: the same panel with the host's folds.
         EndpointPanel {
             objectName: "batchItemPanel"
             width: parent.width / 2; height: parent.height
-            provider: fake
+            details: facets
             foldMemory: hostMemory
             foldScope: "item:1"
             infoPrefix: qsTr("Item 1 · ")

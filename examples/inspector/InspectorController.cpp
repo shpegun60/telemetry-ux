@@ -8,6 +8,7 @@
 #include <Telemetry/UX/ScalarEditor.hpp>
 #include "DemoPeer.hpp"
 #include <integration/qt/ConnectionSession.hpp>
+#include <integration/qt/SessionTransport.hpp>
 #ifdef INSPECTOR_ENABLE_SERIAL
 #include <integration/qt/SerialTransport.hpp>
 #include <QtSerialPort/QSerialPortInfo>
@@ -174,6 +175,82 @@ struct InspectorController::State : telemetry::integration::qt::ConnectionStorag
 	}
 };
 
+namespace {
+// Details' facets over the controller: every member forwards to the
+// controller's own method of the same meaning; changed() is its stateChanged().
+class InspectorFields final : public telemetry::ux::FieldActions {
+public:
+	explicit InspectorFields(InspectorController* c) : FieldActions(c), c_(c) {}
+	bool connected() const override { return c_->connected(); }
+	bool busy() const override { return c_->busy(); }
+	bool canRefresh() const override { return c_->canRefresh(); }
+	bool canApply() const override { return c_->canApply(); }
+	QString outcomeText() const override { return c_->writeOutcome(); }
+	bool refresh() override { return c_->refresh(); }
+	bool apply() override { return c_->apply(); }
+	bool beginEdit() override { return c_->beginEdit(); }
+	void cancelEdit() override { c_->cancelEdit(); }
+
+private:
+	InspectorController* c_;
+};
+
+class InspectorCalls final : public telemetry::ux::CallActions {
+public:
+	explicit InspectorCalls(InspectorController* c) : CallActions(c), c_(c) {}
+	bool connected() const override { return c_->connected(); }
+	bool busy() const override { return c_->busy(); }
+	bool canExecute() const override { return c_->canExecute(); }
+	bool canCallService() const override { return c_->canCallService(); }
+	QString commandOutcomeText() const override { return c_->commandOutcome(); }
+	QString serviceOutcomeText() const override { return c_->serviceOutcome(); }
+	bool executeCommand() override { return c_->executeCommand(); }
+	bool callService() override { return c_->callService(); }
+
+private:
+	InspectorController* c_;
+};
+
+class InspectorDetails final : public telemetry::ux::EndpointDetails {
+public:
+	explicit InspectorDetails(InspectorController* c)
+	    : EndpointDetails(c), c_(c), fields_(new InspectorFields(c)), calls_(new InspectorCalls(c))
+	{
+		connect(c, &InspectorController::stateChanged, this, [this] {
+			Q_EMIT changed();
+			Q_EMIT fields_->changed();
+			Q_EMIT calls_->changed();
+		});
+		connect(c, &InspectorController::readFinished, this, &EndpointDetails::readFinished);
+		connect(c, &InspectorController::applyFinished, fields_, &telemetry::ux::FieldActions::applyFinished);
+		connect(c, &InspectorController::commandFinished, calls_, &telemetry::ux::CallActions::commandFinished);
+		connect(c, &InspectorController::serviceFinished, calls_, &telemetry::ux::CallActions::serviceFinished);
+	}
+	QString selection() const override { return c_->selection(); }
+	QAbstractItemModel* values() const override { return c_->values(); }
+	QAbstractItemModel* responses() const override { return c_->responses(); }
+	bool commandSelected() const override { return c_->commandSelected(); }
+	bool serviceSelected() const override { return c_->serviceSelected(); }
+	QString serviceResponseEndpoint() const override { return c_->serviceResponseEndpoint(); }
+	bool editing() const override { return c_->editing(); }
+	bool canEdit() const override { return c_->canEdit(); }
+	bool connected() const override { return c_->connected(); }
+	bool busy() const override { return c_->busy(); }
+	// The controller's write switch is Details' "Allow changes". (Details reads a
+	// Field picked while changes are allowed: new traffic for this example, see the PR.)
+	bool allowMutations() const override { return c_->writesEnabled(); }
+	void setAllowMutations(bool allowed) override { c_->setWritesEnabled(allowed); }
+	telemetry::ux::FieldActions* fieldActions() const override { return fields_; }
+	telemetry::ux::CallActions* calls() const override { return calls_; }
+	bool setScalarText(const QModelIndex& index, const QString& text) override { return c_->setScalarText(index, text); }
+
+private:
+	InspectorController* c_;
+	telemetry::ux::FieldActions* fields_;
+	telemetry::ux::CallActions* calls_;
+};
+} // namespace
+
 InspectorTree::InspectorTree(InspectorController* controller)
     : telemetry::ux::DeviceTree(controller), controller_(controller),
       model_(static_cast<EndpointModel*>(controller->endpoints()))
@@ -183,6 +260,39 @@ InspectorTree::InspectorTree(InspectorController* controller)
 	connect(model_, &EndpointModel::totalsChanged, this, &InspectorTree::changed);
 	connect(model_, &EndpointModel::fingerprintChanged, this, &InspectorTree::changed);
 }
+InspectorWatch::InspectorWatch(InspectorController* controller)
+    : telemetry::ux::WatchValues(controller), controller_(controller)
+{
+	connect(controller, &InspectorController::stateChanged, this, &InspectorWatch::changed);
+}
+QAbstractItemModel* InspectorWatch::rows() const { return controller_->watchlist(); }
+bool InspectorWatch::connected() const { return controller_->connected(); }
+bool InspectorWatch::busy() const { return controller_->busy(); }
+bool InspectorWatch::active() const { return controller_->watchActive(); }
+int InspectorWatch::interval() const { return controller_->watchIntervalMs(); }
+void InspectorWatch::setInterval(int milliseconds) { controller_->setWatchIntervalMs(milliseconds); }
+void InspectorWatch::start() { controller_->startWatch(); }
+void InspectorWatch::stop() { controller_->stopWatch(); }
+void InspectorWatch::refresh() { controller_->refreshWatch(); }
+int InspectorWatch::count() const { return controller_->watchCount(); }
+bool InspectorWatch::pending() const { return controller_->watchPending(); }
+QString InspectorWatch::status() const { return controller_->watchStatus(); }
+bool InspectorWatch::individual() const { return controller_->watchIndividual(); }
+void InspectorWatch::setIndividual(bool individual) { controller_->setWatchIndividual(individual); }
+bool InspectorWatch::canAdd() const { return controller_->canAddWatch(); }
+bool InspectorWatch::addSelection() { return controller_->addWatch(); }
+// One row at a time, last first, as the panel removed them before; said nothing.
+QVariantMap InspectorWatch::removeRows(const QVariantList& rows)
+{
+	QList<int> sorted;
+	for (const auto& row : rows)
+		sorted << row.toInt();
+	std::sort(sorted.rbegin(), sorted.rend());
+	for (int row : std::as_const(sorted))
+		controller_->removeWatch(row);
+	return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("changed"), 0}};
+}
+void InspectorWatch::clear() { controller_->clearWatch(); }
 QAbstractItemModel* InspectorTree::endpoints() const { return model_; }
 bool InspectorTree::connected() const { return controller_->connected(); }
 bool InspectorTree::busy() const { return controller_->busy(); }
@@ -204,6 +314,8 @@ QString InspectorTree::requestHex(const QModelIndex& index) const { return model
 InspectorController::InspectorController(QObject* parent) : QObject(parent)
 {
 	tree_ = new InspectorTree(this);
+	details_ = new InspectorDetails(this);
+	watch_ = new InspectorWatch(this);
 	// A Field's cells take text while it may be edited; the first change opens
 	// the draft (setScalarText).
 	connect(this, &InspectorController::stateChanged, this,
@@ -554,6 +666,12 @@ bool InspectorController::replaceDescriptor(QByteArray bytes, bool demo, bool re
 		const auto capabilityBytes =
 		    static_cast<telemetry::integration::qt::SerialTransport*>(transport_.get())
 		        ->readManyCapability();
+		if (capabilityBytes.isEmpty() && requireReadMany_) {
+			status_ = QStringLiteral(
+			    "ReadMany is required, but this device lists no /telemetry/read-many.bin.");
+			Q_EMIT stateChanged();
+			return false;
+		}
 		if (!capabilityBytes.isEmpty()) {
 			const auto parsed = rm::wire::parseCapability(
 			    {reinterpret_cast<const std::byte*>(capabilityBytes.constData()),
@@ -813,6 +931,46 @@ void InspectorController::bindTransportSignals()
 		    transportFailed(epoch, error);
 	    },
 	    Qt::QueuedConnection);
+	// A device whose files were listed but whose descriptor cannot be used. This
+	// Inspector shows telemetry only, so the connection ends and says why;
+	// without this it would wait for ever, since only the files stay open.
+	if (const auto* session =
+	        qobject_cast<telemetry::integration::qt::SessionTransport*>(transport_.get()))
+		connect(
+		    session, &telemetry::integration::qt::SessionTransport::filesOnlyReached, this,
+		    [this, epoch] {
+			    if (epoch == epoch_ && transport_)
+				    transportFailed(epoch, filesOnlyText());
+		    },
+		    Qt::QueuedConnection);
+}
+
+QString InspectorController::filesOnlyText() const
+{
+	using Refusal = telemetry::integration::qt::DescriptorBootstrap::Refusal;
+	const auto* session =
+	    qobject_cast<const telemetry::integration::qt::SessionTransport*>(transport_.get());
+	switch (session ? session->discoveryRefusal() : Refusal::None) {
+		case Refusal::NoDescriptor:
+			return QStringLiteral(
+			    "Not a Telemetry device: its file list has no /telemetry/descriptor.bin");
+		case Refusal::DescriptorUnreadable:
+			return QStringLiteral(
+			    "Telemetry is not available: the device refused to read /telemetry/descriptor.bin");
+		case Refusal::DescriptorSize:
+			return QStringLiteral("Telemetry is not available: /telemetry/descriptor.bin is %1 bytes")
+			    .arg(session->refusedDescriptorSize());
+		case Refusal::DescriptorLength:
+			return QStringLiteral(
+			    "Telemetry is not available: /telemetry/descriptor.bin is not the size the device reported");
+		case Refusal::Capability:
+			return QStringLiteral(
+			    "Telemetry is not available: a ReadMany, Batch or session file does not match");
+		case Refusal::Protocol:
+		case Refusal::None:
+			break;
+	}
+	return QStringLiteral("Telemetry is not available: the device's descriptor cannot be used");
 }
 
 bool InspectorController::serialAvailable() const noexcept
@@ -868,12 +1026,12 @@ bool InspectorController::connectSerial(const QString& port, qint32 baud)
 	transport_ = std::make_unique<telemetry::integration::qt::SerialTransport>();
 	transport_->setWriteChunkBytes(serialWriteChunk_);
 	auto* serial = static_cast<telemetry::integration::qt::SerialTransport*>(transport_.get());
-	serial->setReadManyDiscovery(readManyDiscovery_);
 	bindTransportSignals();
 	// The device's Encoded profile under the next session: written to its
 	// session.bin (a DeviceServer), or the session an older epoch board names
 	// in read-many.bin; admission takes it from the capability either way.
-	serial->connectToWithEncoded(name, baud, session_ + 1);
+	serial->setTarget(name, baud);
+	serial->open(telemetry::integration::qt::Opening::encoded(session_ + 1));
 	updating_ = false;
 	notifyState(retiredApply);
 	return true;
@@ -1464,11 +1622,11 @@ void InspectorController::setWatchIndividual(bool individual)
 	Q_EMIT stateChanged();
 }
 
-void InspectorController::setReadManyDiscovery(bool enabled)
+void InspectorController::setRequireReadMany(bool required)
 {
-	if (updating_ || connecting_ || readManyDiscovery_ == enabled)
+	if (updating_ || connecting_ || requireReadMany_ == required)
 		return;
-	readManyDiscovery_ = enabled;
+	requireReadMany_ = required;
 	Q_EMIT stateChanged();
 }
 

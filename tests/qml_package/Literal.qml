@@ -19,11 +19,29 @@ Window {
 
     // The Device tree the host's rows come through: a facet over its own list.
     FakeDeviceTree { id: ownerTree; model: owner.endpoints }
+    // Details: the selection, tables and sentences the host's own object holds.
+    FakeEndpointDetails {
+        id: ownerDetails
+        selection: owner.selection
+        values: owner.values
+        responses: owner.responses
+        serviceResponseEndpoint: owner.serviceResponseEndpoint
+        connected: owner.connected
+        commandSelected: owner.commandSelected
+        serviceSelected: owner.serviceSelected
+        writeOutcome: owner.writeOutcome
+        commandOutcome: owner.commandOutcome
+        serviceOutcome: owner.serviceOutcome
+    }
+    // The Watchlist's source: the host's own rows and status line.
+    FakeWatch { id: ownerWatch; objectName: "literalWatch"; model: owner.watchlist; line: host.hostile("watchSummary"); total: 1 }
     QtObject {
         id: owner
         objectName: "literalOwner"
+        property var details: ownerDetails
         property ListModel endpoints: ListModel {}
         property var tree: ownerTree
+        property var watch: ownerWatch
         property ListModel values: ListModel {}
         property ListModel responses: ListModel {}
         property ListModel watchlist: ListModel {}

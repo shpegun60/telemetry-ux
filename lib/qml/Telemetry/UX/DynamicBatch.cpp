@@ -1374,6 +1374,42 @@ int DynamicBatch::resumeFrom() const
 	return run && !d->request && run->resume >= 0 && run->resume < count() && run->uids == d->uids() ? run->resume : -1;
 }
 
+QString DynamicBatch::repeatWords(int from) const
+{
+	const auto& rows = d->model.rows();
+	if (from < 0 || from >= int(rows.size()))
+		return {};
+	int doneFirst = -1, doneLast = -1, unknownFirst = -1, unknownLast = -1;
+	for (int at = from; at < int(rows.size()); ++at) {
+		const auto& row = rows[std::size_t(at)];
+		// Sent, and answered by nothing the device checked: it may have run.
+		const bool unknown = row.result.isEmpty() && !row.sent.isNull() && row.status != QStringLiteral("Draft") &&
+		                     row.status != QStringLiteral("Pending") && row.status != QStringLiteral("Waiting") &&
+		                     row.status != QStringLiteral("NotSent");
+		if (!row.result.isEmpty() && itemDone(row.result)) {
+			doneFirst = doneFirst < 0 ? at : doneFirst;
+			doneLast = at;
+		} else if (unknown) {
+			unknownFirst = unknownFirst < 0 ? at : unknownFirst;
+			unknownLast = at;
+		}
+	}
+	QStringList out;
+	if (doneFirst >= 0)
+		out << (doneFirst == doneLast
+		            ? batchSaid("Item %L1 already ran; executing from item %L2 runs it again.").arg(doneFirst + 1).arg(from + 1)
+		            : batchSaid("Items %L1-%L2 already ran; executing from item %L3 runs them again.")
+		                  .arg(doneFirst + 1)
+		                  .arg(doneLast + 1)
+		                  .arg(from + 1));
+	if (unknownFirst >= 0)
+		out << (unknownFirst == unknownLast ? batchSaid("Item %L1 may already have run on the device. Send it again?")
+		                                    : batchSaid("Items %L1-%L2 may already have run on the device. Send them again?"))
+		           .arg(unknownFirst + 1)
+		           .arg(unknownLast + 1);
+	return out.join(QLatin1Char(' '));
+}
+
 bool DynamicBatch::add(std::vector<BatchRow> rows)
 {
 	auto p = d;

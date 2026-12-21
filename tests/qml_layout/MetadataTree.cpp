@@ -2,6 +2,7 @@
 // read: a real selection driven three times (Config, another Field, Config) and
 // the rows counted each time. The model is the twin of the provider's own filter.
 // MIT.
+#include "../support/PanelFakes.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QtCore/QPersistentModelIndex>
 #include <QtCore/QSortFilterProxyModel>
@@ -126,6 +127,7 @@ int main(int argc, char** argv)
 	QQuickStyle::setStyle(QStringLiteral("Basic"));
 	// Details shows each row's kind with KindIcon (a ToolIcon).
 	telemetry::ux::registerQmlTypes();
+	telemetry::ux::fakes::QmlObjectDetails::registerQml();
 	qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& message) {
 		if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
 			++warnings;

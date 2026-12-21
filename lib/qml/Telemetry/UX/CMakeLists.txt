@@ -19,14 +19,17 @@ add_library(TelemetryUX::configurator ALIAS telemetry_ux_configurator)
 set_target_properties(telemetry_ux_configurator PROPERTIES EXPORT_NAME configurator)
 target_sources(telemetry_ux_configurator PRIVATE PresentationOverlay.cpp PresentationOverlay.hpp
     FileContent.cpp FileContent.hpp FileTextModels.cpp FileTextModels.hpp HexView.cpp HexView.hpp QmlTypes.cpp QmlTypes.hpp
-    Clipboard.cpp Clipboard.hpp JsonContent.cpp JsonContent.hpp TreeFilter.cpp TreeFilter.hpp
+    Clipboard.cpp Clipboard.hpp DragImages.cpp DragImages.hpp JsonContent.cpp JsonContent.hpp TreeFilter.cpp TreeFilter.hpp
     LazyTreeModel.hpp TreeFind.hpp ToolIcon.cpp ToolIcon.hpp
     PathCompletion.cpp PathCompletion.hpp
     DeviceBytes.cpp DeviceBytes.hpp WatchCoverage.cpp WatchCoverage.hpp EventLog.cpp EventLog.hpp
     WatchRows.cpp WatchRows.hpp WatchTraces.cpp WatchTraces.hpp TraceView.cpp TraceView.hpp TraceFrame.hpp TraceCurves.cpp TraceCurves.hpp
     UndoStep.cpp UndoStep.hpp UndoHistory.cpp UndoHistory.hpp UndoScope.cpp UndoScope.hpp UndoRouter.cpp UndoRouter.hpp
     Motion.cpp Motion.hpp Wording.cpp Wording.hpp ColumnArrangement.cpp ColumnArrangement.hpp
-    PanelFacet.hpp PanelProvider.hpp ModbusMap.hpp DeviceTree.cpp DeviceTree.hpp TreePreviews.hpp TreeDrops.hpp ValueDeclarations.hpp)
+    PanelFacet.hpp PanelProvider.hpp ModbusMap.hpp DeviceTree.cpp DeviceTree.hpp TreePreviews.hpp TreeDrops.hpp ValueDeclarations.hpp
+    EndpointDetails.hpp FieldActions.hpp CallActions.hpp
+    WatchValues.cpp WatchValues.hpp WatchFormats.hpp WatchLimits.hpp WatchSets.hpp
+    PlotFeed.hpp BatchList.hpp)
 target_compile_features(telemetry_ux_configurator PUBLIC cxx_std_17)
 target_include_directories(telemetry_ux_configurator PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../..>"
@@ -64,6 +67,9 @@ install(FILES PresentationOverlay.hpp FileContent.hpp FileTextModels.hpp HexView
     JsonContent.hpp TreeFilter.hpp LazyTreeModel.hpp TreeFind.hpp ToolIcon.hpp DeviceBytes.hpp WatchCoverage.hpp EventLog.hpp WatchRows.hpp WatchTraces.hpp TraceView.hpp TraceFrame.hpp
     UndoStep.hpp UndoHistory.hpp UndoScope.hpp UndoRouter.hpp PathCompletion.hpp Motion.hpp Wording.hpp ColumnArrangement.hpp
     PanelFacet.hpp PanelProvider.hpp ModbusMap.hpp DeviceTree.hpp TreePreviews.hpp TreeDrops.hpp ValueDeclarations.hpp
+    EndpointDetails.hpp FieldActions.hpp CallActions.hpp
+    WatchValues.hpp WatchFormats.hpp WatchLimits.hpp WatchSets.hpp
+    PlotFeed.hpp BatchList.hpp
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")
 
 # Runtime providers are a separate optional export. A pure Qt consumer of the

@@ -27,6 +27,11 @@ nothing else linked with it.
 | `qml_recording` | both `QT_CONNECTION` and `RECORDING` | `TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPlot` |
 | `qml_serial` | `TELEMETRY_UX_BUILD_SERIAL` | [`SerialLink`](QmlElements.md#over-a-serial-port); Qt Serial Port and the SDK's `qt_serial_transport` |
 
+`style` is a component name of its own for `find_package`, and the same package as `configurator`
+(`COMPONENTS configurator style` works); a program links `TelemetryUX::style` itself to select
+it. A static module has no plugin, so a program that loads `Telemetry.UX` types (the Plot, the
+Device tree) calls `telemetry::ux::registerQmlTypes()` once before loading QML.
+
 An option builds what it stands on. Any of them alone is a package:
 
 ```sh

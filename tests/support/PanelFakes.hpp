@@ -5,15 +5,25 @@
 #ifndef TELEMETRY_TESTS_PANEL_FAKES_HPP
 #define TELEMETRY_TESTS_PANEL_FAKES_HPP
 #pragma once
+#include <Telemetry/UX/CallActions.hpp>
 #include <Telemetry/UX/DeviceTree.hpp>
+#include <Telemetry/UX/EndpointDetails.hpp>
+#include <Telemetry/UX/FieldActions.hpp>
 #include <Telemetry/UX/ModbusMap.hpp>
 #include <Telemetry/UX/TreeDrops.hpp>
 #include <Telemetry/UX/TreePreviews.hpp>
+#include <Telemetry/UX/UndoHistory.hpp>
+#include <Telemetry/UX/UndoStep.hpp>
 #include <Telemetry/UX/ValueDeclarations.hpp>
+#include <QtCore/QAbstractItemModel>
+#include <QtCore/QMetaMethod>
+#include <QtCore/QMetaObject>
+#include <QtCore/QMetaProperty>
 #include <QtCore/QStringList>
 #include <QtCore/QVariantList>
 #include <QtQml/qqml.h>
 #include <array>
+#include <functional>
 #include <QtCore/QPair>
 
 namespace telemetry::ux::fakes {
@@ -179,16 +189,25 @@ private:
 	bool refuse_ = false;
 };
 
-// Drops that plan and record: every item is a value, a group counts as `fan`.
+// Drops that plan and record: every item is a value. A drop keeps an Undo step
+// in the facet's own history and answers its serial, as a backend that takes
+// drops as steps does; `held` makes the plan say everything is in already.
 class FakeTreeDrops final : public TreeDrops {
 	Q_OBJECT
 public:
+	FakeTreeDrops()
+	    : target_([](const QString&, const QVariantMap&, const QStringList&) { return UndoOutcome{}; },
+	              [] { return QString{}; })
+	{
+	}
 	QVariantMap plan(const QVariantList& items, const QString& target) const override
 	{
 		const int count = int(items.size());
 		if (refuse_)
 			return {{QStringLiteral("status"), QStringLiteral("refused")}, {QStringLiteral("refusal"), QStringLiteral("not here")}};
-		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("count"), count},
+		const bool held = held_ && target == QLatin1String("watchlist");
+		return {{QStringLiteral("status"), held ? QStringLiteral("held") : QStringLiteral("ok")}, {QStringLiteral("count"), count},
+		        {QStringLiteral("from"), QStringLiteral("measure")},
 		        {QStringLiteral("words"), QStringLiteral("%1 into %2").arg(count).arg(target)}};
 	}
 	QVariantMap drop(const QVariantList& items, const QString& target) override
@@ -198,15 +217,21 @@ public:
 		if (!refuse_) {
 			result.insert(QStringLiteral("added"), int(items.size()));
 			result.insert(QStringLiteral("message"), QStringLiteral("Added %1 to %2").arg(items.size()).arg(target));
+			UndoPart part{&target_, QStringLiteral("watch.rows"), {}, {{QStringLiteral("n"), int(dropped_.size())}}};
+			result.insert(QStringLiteral("serial"), history_.record(QStringLiteral("Add to %1").arg(target), {part}));
 		}
 		return result;
 	}
+	UndoHistory* history() const override { return &history_; }
 	void setRefuse(bool refuse) { refuse_ = refuse; }
+	void setHeld(bool held) { held_ = held; }
 	// target and items of each drop, in order.
 	const QList<QPair<QString, QVariantList>>& dropped() const { return dropped_; }
 
 private:
-	bool refuse_ = false;
+	bool refuse_ = false, held_ = false;
+	mutable UndoHistory history_;
+	UndoFunctions target_;
 	QList<QPair<QString, QVariantList>> dropped_;
 };
 
@@ -227,6 +252,300 @@ public:
 private:
 	QStringList paths_;
 	mutable QStringList asked_;
+};
+
+// Details over a QML object of the old hand-written kind (UX-4c): a QtObject
+// whose properties and functions are what the panel used to read from its
+// `provider` - selection, values, busy, canRefresh, refresh(), setScalarText()
+// and so on - and the check script that drives them. This turns it into the
+// facets: every getter reads the property of the same name when it has one and
+// the facet's default when it has not; every action calls the function of the
+// same name; changed() follows the object's own notify signals. It adds
+// nothing the object does not say, so the checks keep their fakes as they
+// were. A QML QtObject cannot be assigned to a typed property; this can.
+// Creatable from QML for the checks (registerQml()).
+class QmlObjectDetails : public EndpointDetails {
+	Q_OBJECT
+	Q_PROPERTY(QObject* source READ source WRITE setSource NOTIFY sourceChanged)
+public:
+	explicit QmlObjectDetails(QObject* parent = nullptr)
+	    : EndpointDetails(parent), fields_(*this), calls_(*this)
+	{
+	}
+	QObject* source() const { return source_; }
+	void setSource(QObject* source)
+	{
+		if (source_ == source)
+			return;
+		source_ = source;
+		if (source_) {
+			const auto* meta = source_->metaObject();
+			const auto relay = metaObject()->method(metaObject()->indexOfMethod("touch()"));
+			for (int i = 0; i < meta->propertyCount(); ++i)
+				if (meta->property(i).hasNotifySignal())
+					connect(source_, meta->property(i).notifySignal(), this, relay);
+			if (meta->indexOfSignal("readFinished(bool)") >= 0)
+				connect(source_, SIGNAL(readFinished(bool)), this, SIGNAL(readFinished(bool)));
+		}
+		Q_EMIT sourceChanged();
+		Q_EMIT changed();
+	}
+	QString selection() const override { return text("selection"); }
+	QAbstractItemModel* values() const override { return model("values"); }
+	QAbstractItemModel* responses() const override { return model("responses"); }
+	bool commandSelected() const override { return flag("commandSelected"); }
+	bool serviceSelected() const override { return flag("serviceSelected"); }
+	QVariantMap selectionInfo() const override { return map("selectionInfo"); }
+	QAbstractItemModel* definitions() const override { return model("definitions"); }
+	QModelIndex definitionRootIndex() const override
+	{
+		return source_ ? source_->property("definitionRootIndex").toModelIndex() : QModelIndex{};
+	}
+	QString serviceResponseEndpoint() const override { return text("serviceResponseEndpoint"); }
+	bool editing() const override { return flag("editing"); }
+	bool canEdit() const override { return flag("canEdit"); }
+	QVariantMap status() const override { return map("detailsStatus"); }
+	QString valueNote() const override { return text("valueNote"); }
+	bool switchable() const override { return flag("switchable"); }
+	bool connected() const override { return !has("connected") || flag("connected"); }
+	bool busy() const override { return flag("busy"); }
+	bool allowMutations() const override { return !has("allowMutations") || flag("allowMutations"); }
+	void setAllowMutations(bool allowed) override
+	{
+		if (has("allowMutations"))
+			source_->setProperty("allowMutations", allowed);
+	}
+	FieldActions* fieldActions() const override { return &fields_; }
+	CallActions* calls() const override { return &calls_; }
+	bool setScalarText(const QModelIndex& index, const QString& text) override
+	{
+		QVariant taken;
+		return call("setScalarText", {QVariant::fromValue(index), text}, &taken) && taken.toBool();
+	}
+	void closeValue() override { call("closeValue", {}); }
+	QVariantMap defaultsUnder(const QString& row) const override
+	{
+		QVariant out;
+		return call("defaultsUnder", {row}, &out) ? out.toMap() : EndpointDetails::defaultsUnder(row);
+	}
+	QVariantMap replyProperties(const QString& row) const override
+	{
+		QVariant out;
+		return call("replyProperties", {row}, &out) ? out.toMap() : EndpointDetails::replyProperties(row);
+	}
+	static void registerQml() { qmlRegisterType<QmlObjectDetails>("Telemetry.Fakes", 1, 0, "QmlObjectDetails"); }
+
+public Q_SLOTS:
+	void touch()
+	{
+		Q_EMIT changed();
+		fields_.relay();
+		calls_.relay();
+	}
+Q_SIGNALS:
+	void sourceChanged();
+
+private:
+	bool has(const char* name) const { return source_ && source_->metaObject()->indexOfProperty(name) >= 0; }
+	bool flag(const char* name) const { return source_ && source_->property(name).toBool(); }
+	QString text(const char* name) const { return source_ ? source_->property(name).toString() : QString{}; }
+	QVariantMap map(const char* name) const
+	{
+		return source_ ? source_->property(name).toMap() : QVariantMap{};
+	}
+	QAbstractItemModel* model(const char* name) const
+	{
+		return source_ ? qobject_cast<QAbstractItemModel*>(source_->property(name).value<QObject*>()) : nullptr;
+	}
+	// Calls the object's function of this name; false when it has none.
+	bool call(const char* name, const QVariantList& arguments, QVariant* out = nullptr) const
+	{
+		if (!source_)
+			return false;
+		const auto* meta = source_->metaObject();
+		for (int i = 0; i < meta->methodCount(); ++i) {
+			const auto method = meta->method(i);
+			// A QML function is a slot of its object.
+			if (method.methodType() == QMetaMethod::Signal || method.name() != name ||
+			    method.parameterCount() != int(arguments.size()))
+				continue;
+			QVariant result;
+			auto first = arguments.value(0), second = arguments.value(1);
+			bool called = false;
+			switch (arguments.size()) {
+				case 0:
+					called = QMetaObject::invokeMethod(source_, name, Qt::DirectConnection, Q_RETURN_ARG(QVariant, result));
+					break;
+				case 1:
+					called = QMetaObject::invokeMethod(source_, name, Qt::DirectConnection, Q_RETURN_ARG(QVariant, result),
+					                                   Q_ARG(QVariant, first));
+					break;
+				default:
+					called = QMetaObject::invokeMethod(source_, name, Qt::DirectConnection, Q_RETURN_ARG(QVariant, result),
+					                                   Q_ARG(QVariant, first), Q_ARG(QVariant, second));
+					break;
+			}
+			if (out)
+				*out = result;
+			return called;
+		}
+		return false;
+	}
+	class Fields final : public FieldActions {
+	public:
+		explicit Fields(QmlObjectDetails& owner) : owner_(owner) {}
+		bool canRefresh() const override { return owner_.flag("canRefresh"); }
+		bool canApply() const override { return owner_.flag("canApply"); }
+		bool selectionRequiresDiscard() const override { return owner_.flag("selectionRequiresDiscard"); }
+		QString outcomeText() const override { return owner_.text("writeOutcome"); }
+		bool outcomeNeedsAttention() const override { return owner_.flag("writeOutcomeNeedsAttention"); }
+		bool refresh() override { return owner_.call("refresh", {}); }
+		bool apply() override { return owner_.call("apply", {}); }
+		bool beginEdit() override { return owner_.call("beginEdit", {}); }
+		void cancelEdit() override { owner_.call("cancelEdit", {}); }
+		void relay() { Q_EMIT changed(); }
+
+	private:
+		QmlObjectDetails& owner_;
+	};
+	class Calls final : public CallActions {
+	public:
+		explicit Calls(QmlObjectDetails& owner) : owner_(owner) {}
+		bool canExecute() const override { return owner_.flag("canExecute"); }
+		bool canCallService() const override { return owner_.flag("canCallService"); }
+		QString commandOutcomeText() const override { return owner_.text("commandOutcome"); }
+		QString serviceOutcomeText() const override { return owner_.text("serviceOutcome"); }
+		bool commandOutcomeNeedsAttention() const override { return owner_.flag("commandOutcomeNeedsAttention"); }
+		bool serviceOutcomeNeedsAttention() const override { return owner_.flag("serviceOutcomeNeedsAttention"); }
+		bool executeCommand() override { return owner_.call("executeCommand", {}); }
+		bool callService() override { return owner_.call("callService", {}); }
+		void relay() { Q_EMIT changed(); }
+
+	private:
+		QmlObjectDetails& owner_;
+	};
+	QObject* source_ = nullptr;
+	mutable Fields fields_;
+	mutable Calls calls_;
+};
+
+// Read and Apply of a program's own: counts what it was asked and runs the
+// hook the check gives it (which moves the details' state, as a device would).
+class FakeFieldActions final : public FieldActions {
+	Q_OBJECT
+public:
+	bool canRefresh() const override { return refreshable; }
+	bool canApply() const override { return applicable; }
+	QString outcomeText() const override { return outcome; }
+	bool outcomeNeedsAttention() const override { return attention; }
+	bool refresh() override
+	{
+		++refreshes;
+		if (onRefresh)
+			onRefresh();
+		return true;
+	}
+	bool apply() override
+	{
+		++applies;
+		if (onApply)
+			onApply();
+		return true;
+	}
+	void cancelEdit() override
+	{
+		++cancels;
+		if (onCancel)
+			onCancel();
+	}
+	bool refreshable = true, applicable = false, attention = false;
+	QString outcome;
+	int refreshes = 0, applies = 0, cancels = 0;
+	std::function<void()> onRefresh, onApply, onCancel;
+};
+
+// Execute and Call of a program's own, the same way.
+class FakeCallActions final : public CallActions {
+	Q_OBJECT
+public:
+	bool canExecute() const override { return executable; }
+	bool canCallService() const override { return callable; }
+	QString commandOutcomeText() const override { return commandOutcome; }
+	QString serviceOutcomeText() const override { return serviceOutcome; }
+	bool commandOutcomeNeedsAttention() const override { return commandAttention; }
+	bool serviceOutcomeNeedsAttention() const override { return serviceAttention; }
+	bool executeCommand() override
+	{
+		++executes;
+		if (onExecute)
+			onExecute();
+		return true;
+	}
+	bool callService() override
+	{
+		++calls;
+		if (onCall)
+			onCall();
+		return true;
+	}
+	bool executable = true, callable = true, commandAttention = false, serviceAttention = false;
+	QString commandOutcome, serviceOutcome;
+	int executes = 0, calls = 0;
+	std::function<void()> onExecute, onCall;
+};
+
+// The selected endpoint of a program's own: plain item models for the tables
+// (the roles EndpointDetails.hpp lists) and what the check sets, with the
+// facet's defaults for everything else. The actions are whichever the check
+// attaches; none attached is a read-only panel.
+class FakeEndpointDetails final : public EndpointDetails {
+	Q_OBJECT
+public:
+	QString selection() const override { return path; }
+	QAbstractItemModel* values() const override { return valueModel; }
+	QAbstractItemModel* responses() const override { return responseModel; }
+	bool commandSelected() const override { return command; }
+	bool serviceSelected() const override { return service; }
+	QVariantMap selectionInfo() const override { return info; }
+	bool editing() const override { return drafting; }
+	bool canEdit() const override { return editable; }
+	QVariantMap status() const override { return statusLine; }
+	bool allowMutations() const override { return allowed; }
+	void setAllowMutations(bool allowed_) override
+	{
+		allowed = allowed_;
+		touch();
+	}
+	bool busy() const override { return working; }
+	QVariantMap replyProperties(const QString& row) const override
+	{
+		return {{QStringLiteral("path"), row}, {QStringLiteral("declared"), replies}};
+	}
+	FieldActions* fieldActions() const override { return field; }
+	CallActions* calls() const override { return callActions; }
+	bool setScalarText(const QModelIndex& index, const QString& text) override
+	{
+		typed << text;
+		return onText ? onText(index, text) : false;
+	}
+	// Everything the panel shows moves with one notice, as the provider's does.
+	void touch()
+	{
+		Q_EMIT changed();
+		if (field)
+			Q_EMIT field->changed();
+		if (callActions)
+			Q_EMIT callActions->changed();
+	}
+
+	QString path;
+	QAbstractItemModel *valueModel = nullptr, *responseModel = nullptr;
+	bool command = false, service = false, drafting = false, editable = false, allowed = true, working = false, replies = false;
+	QVariantMap info, statusLine;
+	FieldActions* field = nullptr;
+	CallActions* callActions = nullptr;
+	QStringList typed;
+	std::function<bool(const QModelIndex&, const QString&)> onText;
 };
 
 } // namespace telemetry::ux::fakes

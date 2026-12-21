@@ -78,6 +78,12 @@ public:
 	std::optional<wb::ServiceResult> serviced;
 	bool retired = false, dirty = false, staleData = false;
 	bool eventReported = true;
+	// Which Fields the mutations since the last synchronisation wrote, or all
+	// of them (a Command or a Service may have changed anything); and a draft
+	// or a prepared request kept through them, with whether the Field written
+	// is the draft's.
+	bool staleAll = false, keepDraft = false, draftOutdated = false;
+	std::vector<std::uint32_t> staleFields;
 	std::uint32_t endpointId = 0, submittedSession = 0;
 	std::uint64_t sequence = 0;
 
@@ -103,6 +109,13 @@ struct DynamicConfiguratorBinding::Impl {
 	std::uint32_t session;
 	QString fingerprint;
 	bool retired = false, allowed = false, notifying = false;
+	// The write in hand (WriteScope), if any.
+	struct Scope {
+		std::uint32_t field = 0;
+		const DynamicViewState* origin = nullptr;
+		bool keepDrafts = false;
+	};
+	std::optional<Scope> scope;
 	// The host's admitted schema, for the tables' structure (setSchemaSource).
 	std::function<runtime::RuntimeSchema()> schema;
 
@@ -267,14 +280,51 @@ void DynamicConfiguratorBinding::poll()
 	}
 }
 
+DynamicConfiguratorBinding::WriteScope::WriteScope(DynamicConfiguratorBinding* binding, std::uint32_t field,
+                                                   const DynamicViewState* origin, bool keepDrafts)
+    : binding_(binding)
+{
+	if (!binding_)
+		return;
+	if ((had_ = binding_->d->scope.has_value())) {
+		field_ = binding_->d->scope->field;
+		origin_ = binding_->d->scope->origin;
+		keep_ = binding_->d->scope->keepDrafts;
+	}
+	binding_->d->scope = Impl::Scope{field, origin, keepDrafts};
+}
+
+DynamicConfiguratorBinding::WriteScope::~WriteScope()
+{
+	if (!binding_)
+		return;
+	if (had_)
+		binding_->d->scope = Impl::Scope{field_, origin_, keep_};
+	else
+		binding_->d->scope.reset();
+}
+
 void DynamicConfiguratorBinding::mutationAccepted(const std::shared_ptr<DynamicViewState>& origin)
 {
 	QPointer<DynamicConfiguratorBinding> alive(this);
+	const auto scope = d->scope;
 	for (const auto& state : d->views) {
 		if (state == origin || state->retired)
 			continue;
-		state->view.invalidateData();
+		// A write from a row leaves a draft and typed arguments where they are.
+		const bool keeps = scope && scope->keepDrafts && state.get() != scope->origin &&
+		                   (state->view.editing() || state->view.commandSelected() || state->view.serviceSelected());
+		if (keeps) {
+			state->keepDraft = true;
+			state->draftOutdated = state->draftOutdated || (state->view.editing() && state->endpointId == scope->field);
+		} else {
+			state->view.invalidateData();
+		}
 		state->staleData = state->dirty = true;
+		if (scope)
+			state->staleFields.push_back(scope->field);
+		else
+			state->staleAll = true;
 	}
 	if (origin)
 		Q_EMIT managedMutationAccepted();
@@ -1349,9 +1399,14 @@ struct DynamicConfiguratorProvider::Impl {
 	QString modbusState = QStringLiteral("absent"), modbusProblem;
 	QByteArray modbusBytes;
 	ProviderModbusMap* modbusFacet = nullptr;
+	// UX-4e: the Plot's and the Batch's facets.
+	ProviderPlotFeed* plotFacet = nullptr;
+	ProviderBatchList* batchFacet = nullptr;
 	ProviderDeviceTree* treeFacet = nullptr;
 	ProviderTreeDrops* dropsFacet = nullptr;
 	ProviderValueDeclarations* declarationsFacet = nullptr;
+	ProviderEndpointDetails* detailsFacet = nullptr;
+	ProviderWatchValues* watchFacet = nullptr;
 	mutable modbus_rows::Map modbusMap;
 	mutable quint64 modbusBuiltFor = 0;
 	mutable bool modbusBuilt = false;
@@ -1687,6 +1742,10 @@ struct DynamicConfiguratorProvider::Impl {
 				watchAction = {};
 			}
 		}
+		// What the writer view reported is consumed: its mark is cleared, so a
+		// later progress pass with nothing new does not synchronise again.
+		if (writer)
+			writer->dirty = false;
 		std::optional<std::pair<bool, bool>> commandDone, serviceDone;
 		if (state) {
 			if (state->read) {
@@ -1865,24 +1924,43 @@ struct DynamicConfiguratorProvider::Impl {
 				if (state->staleData) {
 					// Polling goes on and reads again at once; a stopped list
 					// shows its values as stale.
-					watch.dataChanged();
-					plotWatch.dataChanged();
+					// A write marks the Fields it wrote; a Command or a Service
+					// may have changed anything.
+					const auto written = std::exchange(state->staleFields, {});
+					const bool everything = std::exchange(state->staleAll, false) || written.empty();
+					const bool kept = std::exchange(state->keepDraft, false);
+					const bool outdated = std::exchange(state->draftOutdated, false);
+					watch.dataChanged(written, everything);
+					plotWatch.dataChanged(written, everything);
 					batch.invalidateValues();
-					// The structure stays: a Field's from its definition, a
-					// request's and a response's with "–".
-					values.clear();
-					if (category == 2 || category == 3) {
-						const auto known = schema();
-						if (known.type(valueType))
-							values.resetShape(known, valueType, ValueModel::Section::Request);
+					if (kept) {
+						// A draft and typed arguments stay as they are (a row's
+						// write does not discard them); when the Field written
+						// is the draft's, the status line says so.
+						if (outdated)
+							status = QStringLiteral(
+							    "The device value changed since this draft was made - Apply writes over it");
+						// The draft is the user's, not data gone stale: Apply and
+						// Execute stay what they were.
+						state->staleData = false;
+						watchWroteLast = false;
+					} else {
+						// The structure stays: a Field's from its definition, a
+						// request's and a response's with "–".
+						values.clear();
+						if (category == 2 || category == 3) {
+							const auto known = schema();
+							if (known.type(valueType))
+								values.resetShape(known, valueType, ValueModel::Section::Request);
+						}
+						shapeResponse();
+						invalid.clear();
+						status = watchWroteLast
+						             ? QStringLiteral("A Watchlist write changed device data - read again")
+						             : QStringLiteral(
+						                   "Data changed in another panel - read or prepare arguments again");
+						watchWroteLast = false;
 					}
-					shapeResponse();
-					invalid.clear();
-					status = watchWroteLast
-					             ? QStringLiteral("A Watchlist write changed device data - read again")
-					             : QStringLiteral(
-					                   "Data changed in another panel - read or prepare arguments again");
-					watchWroteLast = false;
 				} else {
 					// What showed before, for the cells that changed and for
 					// a failed action's table, which keeps it.
@@ -2181,8 +2259,13 @@ struct DynamicConfiguratorProvider::Impl {
 	// exact draft of the new value and write it with a confirming read.
 	void submitWatchWrite()
 	{
-		if (!writer || writer->retired || !current() || !allowed || !binding ||
-		    !binding->mutationsAllowed()) {
+		// The connection ending between the read and the write is not a
+		// missing permission: the words say which.
+		if (!writer || writer->retired || !current() || !binding || !binding->current()) {
+			failWatchWrite(QStringLiteral("the connection ended"));
+			return;
+		}
+		if (!allowed || !binding->mutationsAllowed()) {
 			failWatchWrite(QStringLiteral("changes are not allowed now"));
 			return;
 		}
@@ -2214,6 +2297,9 @@ struct DynamicConfiguratorProvider::Impl {
 			return;
 		}
 		auto target = writer;
+		// A row's write: the Field's own rows go stale; a draft and typed
+		// arguments in other views stay.
+		const DynamicConfiguratorBinding::WriteScope scope(binding, writeId, writer.get(), true);
 		const auto submitted = view.apply([target](const wb::ApplyResult& value) noexcept {
 			target->applied = value;
 			target->dirty = true;
@@ -2243,9 +2329,13 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
 {
 	d->item = new BatchItemDetails(this);
 	d->modbusFacet = new ProviderModbusMap(this);
+	d->plotFacet = new ProviderPlotFeed(this);
+	d->batchFacet = new ProviderBatchList(this);
 	d->treeFacet = new ProviderDeviceTree(this);
 	d->dropsFacet = new ProviderTreeDrops(this);
 	d->declarationsFacet = new ProviderValueDeclarations(this);
+	d->detailsFacet = new ProviderEndpointDetails(this);
+	d->watchFacet = new ProviderWatchValues(this);
 	connect(this, &DynamicConfiguratorProvider::stateChanged, this, &PanelProvider::changed);
 	d->definitions.setSourceModel(&d->endpoints);
 	d->itemDefinitions.setSourceModel(&d->endpoints);
@@ -2935,7 +3025,8 @@ QString leafName(const QString& group)
 // request of one value takes the value alone), set into its request at
 // their places; why not, in words (WL-10b). Missing ones keep their initial
 // values.
-QString setValues(const rt::RuntimeSchema& schema, TypeId type, QByteArray& bytes, const QString& path, const QString& tail)
+QString setValues(const rt::RuntimeSchema& schema, TypeId type, QByteArray& bytes, const QString& path, const QString& tail,
+                  QSet<QString>* given = nullptr)
 {
 	const auto arguments = request_arguments::arguments(schema, type);
 	QStringList names;
@@ -3001,6 +3092,8 @@ QString setValues(const rt::RuntimeSchema& schema, TypeId type, QByteArray& byte
 		if (encoded.value.size == 0 || qsizetype(argument->offset) + encoded.value.size > bytes.size())
 			return batchWords("%1 of %2 does not take %3.").arg(argument->name, path, value);
 		std::memcpy(bytes.data() + argument->offset, encoded.value.bytes.data(), encoded.value.size);
+		if (given)
+			given->insert(argument->name);
 	}
 	return {};
 }
@@ -3069,9 +3162,37 @@ QVariantMap batchLine(const P& p, const QString& device, const QString& text, st
 				return say(QStringLiteral("error"), batchWords("Set %1 on the item: here a write sets the Field's own values.").arg(pick.path));
 			values = member.isEmpty() ? pick.value : member + QLatin1Char('=') + pick.value;
 		}
-		const auto why = setValues(p.batch.schema(), row->requestType, row->request, entry.path, values);
+		QSet<QString> given;
+		const auto why = setValues(p.batch.schema(), row->requestType, row->request, entry.path, values, &given);
 		if (!why.isEmpty())
 			return say(QStringLiteral("error"), why);
+		// A Field is written whole, and a Batch cannot keep the values that
+		// were not given as the device has them: the rest would go as zero.
+		if (write) {
+			const auto arguments = request_arguments::arguments(p.batch.schema(), row->requestType);
+			QStringList left;
+			bool unsettable = false;
+			for (const auto& argument : arguments)
+				if (!given.contains(argument.name)) {
+					left << (argument.name.isEmpty() ? entry.path : argument.name);
+					unsettable = unsettable || !argument.scalar;
+				}
+			if (!left.isEmpty()) {
+				QStringList names, example;
+				for (const auto& argument : arguments) {
+					names << (argument.name.isEmpty() ? entry.path : argument.name);
+					example << names.last() + QStringLiteral("=\u2026");
+				}
+				return say(QStringLiteral("error"),
+				           unsettable
+				               ? batchWords("%1 is written whole, and a Batch cannot keep what you did not give as the device "
+				                            "has it: %2 cannot be set on a line. Write it from its row in the Watchlist.")
+				                     .arg(entry.path, joinAnd(left))
+				               : batchWords("%1 is written whole, and a Batch cannot keep what you did not give as the device "
+				                            "has it: give all of %2 on one line, %1 %3.")
+				                     .arg(entry.path, joinAnd(names), example.join(QLatin1Char(' '))));
+			}
+		}
 	}
 	const auto refusal = p.batch.refusal({&*row, 1});
 	if (refusal != DynamicBatch::Refusal::None) {
@@ -3527,6 +3648,11 @@ bool DynamicConfiguratorProvider::executeBatchFrom(int row)
 bool DynamicConfiguratorProvider::canExecuteBatchFrom(int row) const
 {
 	return d->batch.canExecute(row);
+}
+
+QString DynamicConfiguratorProvider::batchRepeatWords(int row) const
+{
+	return d->batch.repeatWords(row);
 }
 
 void DynamicConfiguratorProvider::setBatchSource(BatchSource source)
@@ -4628,6 +4754,16 @@ ModbusMap* DynamicConfiguratorProvider::modbusMap() const
 	return d->modbusFacet;
 }
 
+PlotFeed* DynamicConfiguratorProvider::plot() const
+{
+	return d->plotFacet;
+}
+
+BatchList* DynamicConfiguratorProvider::batch() const
+{
+	return d->batchFacet;
+}
+
 DeviceTree* DynamicConfiguratorProvider::tree() const
 {
 	return d->treeFacet;
@@ -4641,6 +4777,16 @@ TreeDrops* DynamicConfiguratorProvider::drops() const
 ValueDeclarations* DynamicConfiguratorProvider::declarations() const
 {
 	return d->declarationsFacet;
+}
+
+EndpointDetails* DynamicConfiguratorProvider::details() const
+{
+	return d->detailsFacet;
+}
+
+WatchValues* DynamicConfiguratorProvider::watch() const
+{
+	return d->watchFacet;
 }
 
 ProviderModbusMap::ProviderModbusMap(DynamicConfiguratorProvider* provider)
@@ -6133,6 +6279,8 @@ bool DynamicConfiguratorProvider::apply()
 	auto state = p->state;
 	// What the draft changed, kept should the device refuse it (WL-9 C4).
 	auto draft = p->values.unsentTexts();
+	// One write of the draft's Field: only what shows that Field goes stale.
+	const DynamicConfiguratorBinding::WriteScope scope(p->binding, state->endpointId, state.get(), false);
 	const auto submitted = state->view.apply([state](const wb::ApplyResult& value) noexcept {
 		state->applied = value;
 		state->dirty = true;
@@ -6501,9 +6649,9 @@ QVariantMap DynamicConfiguratorProvider::completionCheck(int target, const QStri
 }
 
 BatchItemDetails::BatchItemDetails(DynamicConfiguratorProvider* provider)
-    : QObject(provider), provider_(provider)
+    : EndpointDetails(provider), provider_(provider)
 {
-	connect(provider, &DynamicConfiguratorProvider::stateChanged, this, &BatchItemDetails::stateChanged);
+	connect(provider, &DynamicConfiguratorProvider::stateChanged, this, &EndpointDetails::changed);
 	connect(provider, &DynamicConfiguratorProvider::batchFinished, this, [this] { Q_EMIT readFinished(true); });
 }
 
@@ -6630,7 +6778,7 @@ bool BatchItemDetails::canEdit() const
 	return provider_->d->batch.canEdit() && provider_->allowMutations();
 }
 
-QVariantMap BatchItemDetails::detailsStatus() const
+QVariantMap BatchItemDetails::status() const
 {
 	const auto& p = *provider_->d;
 	const auto* row = p.batch.selectedRow();

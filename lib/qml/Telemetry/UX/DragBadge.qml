@@ -9,7 +9,6 @@
 // The surface, a 1 px outline and the caption type. MIT.
 import QtQuick
 import QtQuick.Controls
-import QtCore
 
 Rectangle {
     id: badge
@@ -27,20 +26,15 @@ Rectangle {
     readonly property real most: 240
     signal made(url image)
 
-    // The grab written to one of a few rotating temp files (a name is never
-    // reused while the last drag may still hold it); "" when it cannot be.
-    property int slot: 0
-    readonly property string token: Math.random().toString(36).slice(2, 10)
+    // The grab written to one of eight rotating files in the process's private
+    // folder (DragImages: owner-only, removed at exit; a name is never reused
+    // while the last drag may still hold it); "" when it cannot be.
     function saved(result) {
-        const dir = StandardPaths.writableLocation(StandardPaths.TempLocation).toString()
-        badge.slot = (badge.slot + 1) % 8
-        const name = dir + "/telemetry-ux-drag-" + badge.token + "-" + badge.slot + ".png"
-        // The url's path: "/tmp/…" on Linux and macOS, "C:/…" on Windows
-        // (its "/C:/…" without the first slash).
-        let file = decodeURIComponent(name.replace(/^file:\/\//, ""))
-        if (/^\/[A-Za-z]:\//.test(file))
-            file = file.slice(1)
-        return result.saveToFile(file) ? name : ""
+        const file = DragImages.nextPath()
+        if (file.length === 0)
+            return ""
+        // The file's url: "file:///tmp/…" on Linux and macOS, "file:///C:/…" on Windows.
+        return result.saveToFile(file) ? "file://" + (file.charAt(0) === "/" ? "" : "/") + file : ""
     }
     // Grabs what it shows now; made() carries the image's url.
     function make(kind, path, detail) {

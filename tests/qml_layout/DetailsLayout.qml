@@ -24,14 +24,15 @@ ApplicationWindow {
         objectName: "details"
         visible: win.mode === "details"
         anchors.fill: parent
-        provider: detailsProvider
+        details: detailsProvider
+        tree: detailsProvider.tree
     }
     BatchPanel {
         id: batch
         objectName: "batch"
         visible: win.mode === "batch"
         anchors.fill: parent
-        provider: batchProvider
+        batch: batchFacet
     }
     // Every visible Label (and Text) under an item whose text holds words.
     function labelsWith(item, words, out) {

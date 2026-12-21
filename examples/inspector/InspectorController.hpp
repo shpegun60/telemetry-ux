@@ -30,6 +30,42 @@ namespace inspector_qml {
 
 class InspectorController;
 
+// The controller's Watchlist as the panel reads it (UX-4d): the rows model,
+// polling, the interval and the Read modes, each forwarded to the controller.
+// No writes, formats, limits or sets are offered: the controller hands the
+// panel none of those, and a list of rows read as the controller reads them.
+class InspectorWatch final : public telemetry::ux::WatchValues {
+	Q_OBJECT
+public:
+	explicit InspectorWatch(InspectorController* controller);
+	QAbstractItemModel* rows() const override;
+	// A plain list, as the inspector always showed its rows.
+	QObject* shown() const override { return nullptr; }
+	bool connected() const override;
+	bool busy() const override;
+	bool active() const override;
+	int interval() const override;
+	void setInterval(int milliseconds) override;
+	void start() override;
+	void stop() override;
+	void refresh() override;
+	int count() const override;
+	bool pending() const override;
+	QString status() const override;
+	bool individual() const override;
+	void setIndividual(bool individual) override;
+	bool readManySupported() const override { return true; }
+	// The controller reads between rows one cycle at a time: the list is locked while it polls.
+	bool changesWhilePolling() const override { return false; }
+	bool canAdd() const override;
+	bool addSelection() override;
+	QVariantMap removeRows(const QVariantList& rows) override;
+	void clear() override;
+
+private:
+	InspectorController* controller_;
+};
+
 // The controller's Device tree as the panel reads it (UX-4b): the endpoints
 // model, the connection state and the selection request, each forwarded to the
 // controller, and the model's descriptions (widest type, totals, paths, IDs)
@@ -70,6 +106,8 @@ class InspectorController final : public QObject {
 	Q_PROPERTY(telemetry::ux::DeviceTree* tree READ tree CONSTANT)
 	Q_PROPERTY(QAbstractItemModel* values READ values CONSTANT)
 	Q_PROPERTY(QAbstractItemModel* responses READ responses CONSTANT)
+	// The selected endpoint as Details shows it (UX-4c): the facets over this controller.
+	Q_PROPERTY(telemetry::ux::EndpointDetails* details READ details CONSTANT)
 	Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
 	Q_PROPERTY(bool busy READ busy NOTIFY stateChanged)
 	Q_PROPERTY(bool canRefresh READ canRefresh NOTIFY stateChanged)
@@ -94,6 +132,7 @@ class InspectorController final : public QObject {
 	Q_PROPERTY(QString serviceOutcome READ serviceOutcome NOTIFY stateChanged)
 	Q_PROPERTY(QString serviceResponseEndpoint READ serviceResponseEndpoint NOTIFY stateChanged)
 	Q_PROPERTY(QAbstractItemModel* watchlist READ watchlist CONSTANT)
+	Q_PROPERTY(telemetry::ux::WatchValues* watch READ watch CONSTANT)
 	Q_PROPERTY(bool watchRunning READ watchRunning NOTIFY stateChanged)
 	Q_PROPERTY(bool watchPending READ watchPending NOTIFY stateChanged)
 	Q_PROPERTY(bool watchActive READ watchActive NOTIFY stateChanged)
@@ -104,7 +143,7 @@ class InspectorController final : public QObject {
 	    int watchIntervalMs READ watchIntervalMs WRITE setWatchIntervalMs NOTIFY stateChanged)
 	Q_PROPERTY(
 	    bool watchIndividual READ watchIndividual WRITE setWatchIndividual NOTIFY stateChanged)
-	Q_PROPERTY(bool readManyDiscovery READ readManyDiscovery WRITE setReadManyDiscovery NOTIFY
+	Q_PROPERTY(bool requireReadMany READ requireReadMany WRITE setRequireReadMany NOTIFY
 	               stateChanged)
 
 public:
@@ -119,6 +158,10 @@ public:
 	{
 		return tree_;
 	}
+	telemetry::ux::WatchValues* watch() noexcept
+	{
+		return watch_;
+	}
 
 	QAbstractItemModel* values() noexcept
 	{
@@ -128,6 +171,11 @@ public:
 	QAbstractItemModel* responses() noexcept
 	{
 		return &responses_;
+	}
+
+	telemetry::ux::EndpointDetails* details() const noexcept
+	{
+		return details_;
 	}
 
 	bool connected() const noexcept
@@ -279,14 +327,17 @@ public:
 		return watchIndividual_;
 	}
 
-	bool readManyDiscovery() const noexcept
+	// Whether the next UART connection must end in a device that lists
+	// read-many.bin. The transport admits a device without it; this is the
+	// Inspector's own policy, checked once the Descriptor is read.
+	bool requireReadMany() const noexcept
 	{
-		return readManyDiscovery_;
+		return requireReadMany_;
 	}
 
 	void setWatchIntervalMs(int milliseconds);
 	void setWatchIndividual(bool individual);
-	void setReadManyDiscovery(bool enabled);
+	void setRequireReadMany(bool required);
 	Q_INVOKABLE bool addWatch();
 	Q_INVOKABLE bool removeWatch(int row);
 	Q_INVOKABLE void clearWatch();
@@ -321,6 +372,7 @@ Q_SIGNALS:
 	void serviceFinished(bool operationSucceeded, bool responsePublished);
 
 private:
+	telemetry::ux::EndpointDetails* details_ = nullptr;
 	struct Completion {
 		std::optional<bool> applied;
 		std::optional<std::pair<bool, bool>> command;
@@ -334,6 +386,7 @@ private:
 	std::unique_ptr<telemetry::integration::qt::ConnectionSession> tcpSession_;
 	EndpointModel endpoints_;
 	InspectorTree* tree_ = nullptr;
+	InspectorWatch* watch_ = nullptr;
 	ValueModel values_;
 	ValueModel responses_;
 	WatchlistModel watchlist_;
@@ -355,7 +408,7 @@ private:
 	bool connected_ = false, busy_ = false, dropReplies_ = false, updating_ = false;
 	bool writesEnabled_ = false;
 	bool watchRunning_ = false, watchPending_ = false, watchIndividual_ = false;
-	bool readManyDiscovery_ = false, watchCycle_ = false;
+	bool requireReadMany_ = false, watchCycle_ = false;
 	int watchIntervalMs_ = 1000, watchCursor_ = 0;
 	quint32 watchDue_ = 0;
 	quint64 watchRevision_ = 0;
@@ -380,6 +433,7 @@ private:
 	std::optional<std::pair<bool, bool>> consumeService(State& state, bool live);
 	void notifyState(Completion completion, std::optional<bool> read = {});
 	void bindTransportSignals();
+	QString filesOnlyText() const;
 	void bindCurrentState();
 	// A request accepted straight into the TCP session's Workbench, past the
 	// session: wake it, since it runs only when it has work.

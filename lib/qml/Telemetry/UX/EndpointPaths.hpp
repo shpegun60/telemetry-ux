@@ -57,11 +57,6 @@ struct Pick {
 // takes no input refuses values. A write-only Field is added as a write.
 [[nodiscard]] Pick resolve(const QString& line, const QVector<EndpointEntry>& list);
 
-// The category a leading kind word chooses: 1 for "read", "field" or
-// "fields"; 2 for "command" or "commands"; 3 for "service" or "services";
-// 0 for anything else. Case does not matter.
-[[nodiscard]] int kindCategory(const QString& word);
-
 // The kind word for a category: "Field", "Command", "Service".
 [[nodiscard]] QString kindWord(int category);
 

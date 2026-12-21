@@ -3704,6 +3704,96 @@ protocol) implements it. This step brings the base and one facet; the others fol
   as it was until the facets that read it arrive), the other facets and the panels'
   own typed facet properties (`modbusMap` on the panels follows with them).
 
+## The Plot and the Batch take typed contracts; a program feeds the Plot its own samples (UX-4e, December 2026)
+
+Two more facets of the API design (section 3), the panels typed on them, and the owner's Q12.
+
+- **`PlotFeed`** (`traces`, `canAdd`, `checkPath(text)`, `addPaths(lines)`) and **`BatchList`**
+  (`items`, `count`, `selection`, `pending`, `canExecute`, `select(row)`, `execute()`, and
+  the optional `item`, `supported`, `status`, `attention`, `kinds`, `limits`, `transfers`,
+  `resumeFrom`, `canAdd`, `canExecuteFrom`, `executeFrom`, `remove`, `move`, `moveTo`,
+  `clear`, `duplicate`, `checkDuplicate`, `checkPath`, `addPaths`, `itemCount`,
+  `removeItems`, `lines`, the signal `finished`) are `Telemetry.UX` types, not creatable
+  from QML, installed as `<Telemetry/UX/PlotFeed.hpp>` and `BatchList.hpp`. `PanelProvider`
+  gains `plot` and `batch`; `DynamicConfiguratorProvider` provides both.
+- **`TracePlot`** takes `plot` (a `PlotFeed`, defaulting from `provider.plot`) and `traces`
+  (now typed `WatchTraces`, defaulting to `plot.traces`); `provider` stays optional.
+  `TracePlot { traces: x }` still works (the history Plot, `TelemetryPlot`). `adds`
+  (the "+ Value" chip) is now `plot.canAdd`. **`PlotAddChip`**: its `plot` is now the
+  `PlotFeed`; the `TracePlot` it sits in is `tracePlot` (it was `plot`). **`BatchPanel`** takes
+  `batch` (a `BatchList`, defaulting from `provider.batch`); `provider` is no longer
+  `required`. **`BatchAddRow`** takes `batch`; `provider` is still what lists the paths typed
+  (a `PathCompletionSource`) and may be left out when the list adds nothing.
+- **`BatchList.canAdd`** (not in the design's 3.3) is off by default: the "+" row is
+  shown only where a list can add by path - as `PlotFeed.canAdd` offers "+ Value". It
+  replaces the old test that the provider had a function `addBatchPaths`.
+- **`BatchList.repeatWords(row)`** (not in the design's 3.3; added when the "send again?"
+  confirmation of #246 met this contract) names, as a question, the items that executing
+  from `row` would send again although they may already have run. The panel asks it first
+  and sends at once only when it is empty, which is the default. A list that offers
+  `executeFrom` after a lost reply should implement it, or a repeat goes out without asking.
+- `BatchList.item` is typed `QObject*` until `EndpointDetails` exists (UX-4c); it becomes
+  that type then.
+- `BatchPanel` moved an item by `moveBatchTo`, or one place at a time when the provider
+  had no `moveBatchTo`; a `BatchList` answers `moveTo` (false by default), so a list
+  that offers only `move` no longer gets dragged items: implement `moveTo`.
+- **The provider's QML members that the facets carry are gone**; their C++ methods stay.
+
+| Was (QML) | Now |
+| --- | --- |
+| `provider.batchCount`, `batchSelection`, `batchStatus`, `batchAttention`, `canExecuteBatch`, `batchKinds`, `batchLimits`, `batchTransfers`, `batchResumeFrom` | `provider.batch.count`, `.selection`, `.status`, `.attention`, `.canExecute`, `.kinds`, `.limits`, `.transfers`, `.resumeFrom` |
+| `provider.batchItem` | `provider.batch.item` |
+| `provider.selectBatch(row)`, `executeBatch()`, `clearBatch()`, `removeBatch(row)` | `provider.batch.select(row)`, `.execute()`, `.clear()`, `.remove(row)` |
+| `provider.moveBatch(row, delta)`, `moveBatchTo(row, to)`, `duplicateBatch(row)`, `checkDuplicateBatch(row)` | `provider.batch.move(...)`, `.moveTo(...)`, `.duplicate(row)`, `.checkDuplicate(row)` |
+| `provider.executeBatchFrom(row)`, `canExecuteBatchFrom(row)` | `provider.batch.executeFrom(row)`, `.canExecuteFrom(row)` |
+| `provider.checkBatchPath(text)`, `batchItemCount(lines)`, `batchLines()` | `provider.batch.checkPath(text)`, `.itemCount(lines)`, `.lines()` |
+| `provider.checkPlotPath(text)`, `provider.plotPaths(lines)` | `provider.plot.checkPath(text)`, `provider.plot.addPaths(lines)` |
+| the provider's `stateChanged()` as the Batch's change | `provider.batch.changed()` (one for every `stateChanged()`, as the panel heard it), `provider.batch.finished()` for `batchFinished()` |
+
+- **Still QML members of the provider, for now:** `batchItems`, `batchSupported`,
+  `batchPending`, `addBatchPaths`, `removeBatchItems` and `watchTraces`, because panels not
+  yet on facets read them (the Device tree, the Watchlist, `Configurator`, two examples).
+  They go with those panels (UX-4f); `provider.batch.items`, `.supported`, `.pending`,
+  `.addPaths`, `.removeItems` and `provider.plot.traces` are the facet's names.
+- A drag from the Device tree is planned and taken by the `drops` facet (`TreeDrops`, UX-4b):
+  `TracePlot.drops` and `BatchPanel.drops` default from `provider.drops` and call
+  `drops.plan(items, "plot"|"batch")` and `drops.drop(items, ...)`, not `provider.dropPlan`/`dropOn`.
+  A host that set `provider` needs nothing; one with its own provider sets `drops`. "Add to the
+  Watchlist" on a curve's menu stays on `provider` until the Watchlist's facet (UX-4d).
+
+### Q12: `WatchTraces::append(path, reading)` and a burst
+
+```cpp
+void append(const QString& path, TraceReading reading);
+void append(const QString& path, std::span<const TraceReading> readings);
+```
+
+A program's own numbers on the live Plot, with no `WatchFrame`, protocol ID or `setPaths`:
+the same ten minutes and 65,536 readings a path and 256 MB (16,777,216 readings) together as
+every trace, the oldest first. `ns` is the sample's time on the steady clock (`nowNs()`), the
+anchor (wall clock at one steady instant) is set by the first reading; only the GUI thread
+may call it (asserted in a debug build); one revision per call. `setRecorded` and
+`appendRecorded` remain for recordings only. See the module README and the header comment
+for the time base, the threads and the memory limit in full.
+
+### What a client changes (read-only list)
+
+`telemetry-qt-client` (read at 0d5b6f6, nothing changed there) moves with the facets, not in
+this step: its QML names that move are `device.watchTraces` and `BatchPanel`/`TracePlot`
+lines. `device.watchTraces` stays a QML member of the provider until UX-4f, so the client
+keeps working unchanged until it moves.
+
+| File:line | Now | When the client moves |
+| --- | --- | --- |
+| `app/qml/Main.qml:39`, `:1034`, `:1036`, `:1161` (twice `:1162`) | `device.watchTraces` (`property var lastPlotTraces`, `capture()`, `restore()`) | `device.plot.traces` |
+| `app/qml/PlotDock.qml:16`, `:26` | `device.watchTraces`; `TracePlot { traces: device.watchTraces }` | `device.plot.traces`; `TracePlot { plot: device.plot }` (or keep `traces:`) |
+| `app/qml/ExtraPlotDock.qml:19`, `:26`, `:31` | `device.watchTraces.newPlot(extra)`, `.history` | `device.plot.traces.newPlot(extra)`, `.history` |
+| `app/qml/ExtraPlotDock.qml:36`, `app/qml/HistoryContent.qml:58` | `TracePlot { traces: ...; provider: ... }` | unchanged (`traces` still sets it); the history Plot has no feed |
+| `app/qml/TrendContent.qml:14` | `device.watchTraces.plotted` | `device.plot.traces.plotted` |
+| `app/qml/BatchDock.qml:17` | `BatchPanel { provider: device }` | unchanged (`batch` defaults from `provider.batch`) |
+| `tests/ProjectWorkflow.cpp:278-299` | QML strings `device.watchTraces.plot(...)`, `.unplot`, `.setAppearance`, `.plotted` | `device.plot.traces...` |
+| `tests/*.cpp` (Batch, Lifecycle, KeyboardWalk, KindWords, RowMenus, ValueLimitsCheck, StampMeasure, checks) | C++ calls on the provider: `batchCount()`, `selectBatch`, `executeBatch`, `plotPaths`, `watchTraces()` | unchanged: the C++ methods stay (Q6) |
+
 ## One name for why, one for how it ended, one for how often (UX-3, December 2026)
 
 Three rules for names in the UX library, one commit each. QML names fail when the line
@@ -3831,6 +3921,25 @@ WatchlistPanel { provider: dev.provider }
 TracePlot { traces: dev.provider.watchTraces; provider: dev.provider }
 ```
 
+## One way to open a transport (UX side of SDK-5, December 2026)
+
+The SDK opens every transport the same way: `setTarget(...)`, then `open(Opening)`, where an
+`Opening` is `Opening::descriptorOnly()` or `Opening::encoded(session)` and cannot be made from
+an integer. The `connectTo` family and `setReadManyDiscovery` are gone from the SDK. Needs the
+SDK of the paired pull request (`One way to open a transport`).
+
+| Removed | Use instead |
+| --- | --- |
+| `TcpTransport::connectTo(host, port)` (`tests/inspector_tcp`) | `setTarget(host, port)`, `open(Opening::descriptorOnly())` |
+| `SerialTransport::connectToWithEncoded(name, baud, session)` (`InspectorController::connectSerial`) | `setTarget(name, baud)`, `open(Opening::encoded(session))` |
+| `SerialTransport::setReadManyDiscovery(bool)`, `InspectorController::readManyDiscovery` and `setReadManyDiscovery` | The transport admits a device with or without `read-many.bin`. `InspectorController::requireReadMany` (and `setRequireReadMany`) is the Inspector's own policy: after the Descriptor is read, a device that lists no ReadMany closes the connection with the status "ReadMany is required, but this device lists no /telemetry/read-many.bin." The checkbox is `requireReadManyCheck`: "Require ReadMany on the next UART connection". |
+
+A device on the serial link whose files are listed but whose descriptor cannot be used (no
+`descriptor.bin`, refused, wrong size) used to wait for ever in the Inspector once the SDK's serial
+transport kept such a device open for its files. The Inspector shows telemetry only, so it now ends
+that connection on `filesOnlyReached()` and says why in the status, in the words the TCP side uses.
+A host that opens an SDK transport itself changes the same way as above.
+
 ## The Device tree takes typed contracts, its model's contract written down (UX-4b, December 2026)
 
 The second of the typed panel contracts (the first, UX-4a, is above): the Device tree's source,
@@ -3884,3 +3993,127 @@ QML, installed as `<Telemetry/UX/DeviceTree.hpp>`, `TreePreviews.hpp`, `TreeDrop
   Properties.
 - A host with its own provider that is no `PanelProvider` (a `QtObject`) hands the panel
   `tree: ...` and keeps `provider: ...` for the Watchlist and Batch members.
+
+## The Details panel takes typed contracts (UX-4c, December 2026)
+
+The third of the typed panel contracts (UX-4a and UX-4b are above): the selected endpoint as Details
+shows it, and what it can do. Three `Telemetry.UX` types, not creatable from QML, installed as
+`<Telemetry/UX/EndpointDetails.hpp>`, `FieldActions.hpp` and `CallActions.hpp`; `PanelProvider` gains
+`details`, `DynamicConfiguratorProvider` provides it, and `BatchItemDetails` now derives from
+`EndpointDetails`.
+
+- **`EndpointDetails`**: `selection`, `values`, `responses`, `commandSelected`, `serviceSelected` (pure),
+  `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`,
+  `canEdit`, `status`, `valueNote`, `switchable`, the sub-facets `fieldActions` and `calls` (null: not
+  offered), `setScalarText(index, text)`, `closeValue()`, `setOperation(op)`,
+  `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `path(row)`, `replyProperties(row)` and the signal
+  `readFinished(published)`. **`FieldActions`**: `canRefresh`, `refresh()` (pure), `canApply`, `apply()`,
+  `beginEdit()`, `cancelEdit()`, `selectionRequiresDiscard`, `outcomeText`, `outcomeNeedsAttention`,
+  `applyFinished(confirmed)`. **`CallActions`**: `canExecute`, `executeCommand()`, `canCallService`,
+  `callService()` (all pure), `commandOutcomeText`, `serviceOutcomeText`, `commandOutcomeNeedsAttention`,
+  `serviceOutcomeNeedsAttention`, `commandFinished`, `serviceFinished`.
+- **The models' contract is written down** in `EndpointDetails.hpp` and the module README, as 4b did for the
+  tree: required roles of the value delegate (`name`, `detail`, `value`, `isAggregate`, `childCount`,
+  `loadedCount`, and `editable`, `editorText` for `values`), of `definitions` (`name`, `detail`,
+  `isEndpoint`), every optional role with its default, and the optional methods the panel asks of the
+  tables (`contentRoot()`, `sectioned()`, `isGrid(index)`, `pathOf(index)`, `indexOfPath(path)`,
+  `limitsRefusal`, `limitsStepped`, `shape`, `deepest`, `stale`, `staleNote`, `refreshing()`).
+- **`EndpointPanel`** (so `FieldEditor`, `CommandPanel`, `ServicePanel`) has typed properties `details`,
+  `tree`, `modbusMap`, `declarations`, each defaulting from `provider`; `provider` is now optional (it
+  was `required`), `fieldActions` and `calls` are read from `details`. `Configurator` has `details`,
+  `tree`, `modbusMap` and `declarations` and hands them on; its `provider` is optional too. The `typeof`
+  probes for these members are gone: a sub-facet that is not offered is null. Every `objectName` and word
+  stays. **With no `fieldActions` the panel shows no Read, Cancel or Apply, and with no `calls` no
+  Execute or Call** (before, a provider without `canRefresh` showed a disabled Read); `FieldActions`
+  that is there but has `canRefresh` false still shows Read disabled.
+- **`BatchPanel`** hands its item pane `details: item` (it was `provider: item`), the one line of
+  `BatchPanel` that changed; the Batch's own members are still read from `provider`.
+
+## The Watchlist takes typed contracts; a poller of one's own can fill it (UX-4d, December 2026)
+
+The third of the typed panel contracts (UX-4a and UX-4b are above): the Watchlist's source and
+its three optional abilities. Four `Telemetry.UX` types, not creatable from QML, installed as
+`<Telemetry/UX/WatchValues.hpp>`, `WatchFormats.hpp`, `WatchLimits.hpp` and `WatchSets.hpp`;
+`PanelProvider` gains `watch`, and `DynamicConfiguratorProvider` provides it (the abilities as
+`watch.formats`, `watch.limits`, `watch.sets`). `PathCompletion.hpp` is installed too: the
+facet implements `PathCompletionSource` (with "nothing listed"), so the "+ Add a path" row works
+on a facet alone.
+
+- **`WatchValues`** is one `PanelFacet` with a minimum of `rows` (any `QAbstractItemModel`),
+  `active`, `interval`/`setInterval()`, `start()` and `stop()`; everything else has a default
+  meaning "not offered" (writing a row, the "+" row, the tree's boxes, ...). `shown` defaults to a
+  `WatchRows` over `rows`. **The model's contract is written down** in `WatchValues.hpp` and
+  the module README: required roles `name`, `status`, `text`; every other role optional with a
+  stated default; the members of `shown` the panel calls.
+- **`WatchlistPanel`** has typed properties `watch`, `drops` and `declarations`, and
+  `WatchAddRow` has `watch`, each defaulting from `provider`; `provider` is now optional (it was
+  `required` on the Watchlist). Without a `watch` the panel is an empty Watchlist. Its `typeof`
+  probes for these members are gone; a facet that is not offered is null (`watch.formats` null:
+  no format control, and so on). The Batch ("Add to Batch", a parameter set's Batch step) and the
+  Plot ("Plot", the Min/Max/Mean columns) are still read from `provider` until their facets
+  arrive (UX-4e). `EndpointTreePanel` has `watch` too, for its boxes. Every `objectName`, word and
+  behaviour stays.
+- **A write's outcome is an `Outcome`.** `watch.writeOutcome` is a `Telemetry.Outcome`,
+  `watch.writing` says it is on its way, `writeOutcomeText` and `writeOutcomeAt` are the words and
+  the time (rule R2). The provider's word becomes: `confirmed` `Done`; `differs` `Differs`;
+  `unconfirmed` `Unknown`; `refused` `Refused`; `writing` and "" `None` with `writing`. `Outcome`
+  gains `Differs`, appended (the same line as the names PR, UX-names).
+- **`watch.interval`/`intervalMinimum`** are `watchIntervalMs`/`watchIntervalMinimumMs` (rule R3).
+- **Two members the design did not name**, because a default that refuses cannot say "not
+  offered": `canAddPaths` (the "+" row is shown) and `treeBoxes` (the Device tree shows boxes
+  and not "Add N" marks, and the Watchlist's empty state says "Tick Fields" and not "Select a
+  Field").
+- **The provider's QML members that the facets carry are gone**; their C++ methods stay.
+
+| Was (QML) | Now |
+| --- | --- |
+| `provider.selection`, `values`, `responses`, `commandSelected`, `serviceSelected`, `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`, `canEdit` | the same names on `provider.details` |
+| `provider.detailsStatus` | `provider.details.status` |
+| `provider.setScalarText(index, text)`, `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `replyProperties(row)` | the same names on `provider.details` |
+| `provider.detailsPath(row)` | `provider.details.path(row)` |
+| `provider.canRefresh`, `canApply`, `selectionRequiresDiscard`, `refresh()`, `apply()`, `beginEdit()`, `cancelEdit()` | the same names on `provider.details.fieldActions` |
+| `provider.writeOutcome`, `writeOutcomeNeedsAttention` | `provider.details.fieldActions.outcomeText`, `.outcomeNeedsAttention` |
+| `provider.canExecute`, `canCallService`, `executeCommand()`, `callService()` | the same names on `provider.details.calls` |
+| `provider.commandOutcome`, `serviceOutcome` | `provider.details.calls.commandOutcomeText`, `.serviceOutcomeText` |
+| `provider.commandOutcomeNeedsAttention`, `serviceOutcomeNeedsAttention` | the same names on `provider.details.calls` |
+| `BatchItemDetails.detailsStatus` | `.status` |
+| `BatchItemDetails.stateChanged()` | `.changed()` (also `PanelFacet.connected`, `busy`, `allowMutations` are now its base members) |
+
+- Kept: `provider.connected`, `busy`, `allowMutations`, `statusText` and the Watchlist, Batch and Plot
+  members stay on the provider until their facets arrive (UX-4d, 4e).
+- A host with its own provider that is no `PanelProvider` (a `QtObject`) may give it a `details`
+  property that holds an `EndpointDetails`, or hand the panel `details: ...` itself. A QML `QtObject`
+  cannot stand in for the facet: a typed property takes a C++ object.
+- Response rows' Properties: offered only where `details.replyProperties(row).declared` is true (the
+  default answers `{declared: false}`; `BatchItemDetails` keeps it), so the Batch item's pane offers none,
+  as before. A provider-backed response row that declares nothing loses its "declares nothing" item.
+- With no `fieldActions` the panel shows no Read, Cancel or Apply, and with no `calls` no Execute or Call
+  (before, they were shown disabled).
+
+| `provider.watchlist` | `provider.watch.rows` (`watchlist` stays for the Trend) |
+| `provider.watchRows` | `provider.watch.shown` |
+| `provider.watchActive`, `watchPending`, `watchStatus`, `watchPace`, `watchReadable`, `watchLimit`, `watchRevision` | `provider.watch.active`, `.pending`, `.status`, `.pace`, `.readable`, `.limit`, `.revision` |
+| `provider.watchIntervalMs`, `watchIntervalMinimumMs` | `provider.watch.interval`, `.intervalMinimum` |
+| `provider.watchIndividual`, `watchReadManySupported`, `watchRequiresExplicitIndividual`, `watchPushAllowed`, `watchPushOffered`, `watchChangesWhilePolling` | the same words without `watch`, on `provider.watch` (`.individual`, `.readManySupported`, ...) |
+| `provider.startWatch()`, `stopWatch()`, `refreshWatch()`, `clearWatch()` | `provider.watch.start()`, `.stop()`, `.refresh()`, `.clear()` |
+| `provider.canAddWatch`, `addWatch()` | `provider.watch.canAdd`, `.addSelection()` |
+| `provider.checkWatchPath(text)`, `addWatchPaths(lines)` | `provider.watch.checkPath(text)`, `.addPaths(lines)` (`addWatchPaths` stays a QML member: the Plot's panel calls it) |
+| `provider.removeWatch(row)`, `removeWatchRows(rows)` | `provider.watch.removeRows(rows)` |
+| `provider.watchRowOf(path)` | `provider.watch.rowOf(path)` (`watchPaths` stays QML: the Plot) |
+| `provider.canWriteWatch`, `watchWriting`, `writeWatch(row, text)`, `holdWatchText`, `dropWatchHeld` | `provider.watch.canWrite`, `.writing`, `.write(row, text)`, `.hold(row, text, reason)`, `.dropHeld(row)` |
+| `provider.watchWriteKind` (string), `watchWriteOutcome`, `watchWriteAt` | `provider.watch.writeOutcome` (an `Outcome`), `.writeOutcomeText`, `.writeOutcomeAt`; signal `watchWriteFinished` is `watch.writeFinished` |
+| `provider.watchEditPreview`, `watchEditStep`, `watchRangeRefusal` | `provider.watch.editPreview`, `.editStep`, `.rangeRefusal` |
+| `provider.watchFormat`, `chooseWatchFormat`, `setWatchRowFormat`, `resetWatchFormats`, `watchFormatsDiffer`, `watchOwnFormatCount` | `provider.watch.formats.format`, `.choose`, `.setRowFormat`, `.reset`, `.differ()`, `.ownCount` |
+| `provider.watchLimits`, `watchRangeBeyond`, `setWatchLimits`, `watchDefaultLines` | `provider.watch.limits.limits`, `.rangeBeyond`, `.setLimits`, `.defaultLines` |
+| `provider.watchSet`, `watchSetName`, `saveWatchSet`, `loadWatchSet`, `clearWatchSet`, `watchSetEntry`, `watchSetMissing` | `provider.watch.sets.set`, `.name`, `.save`, `.load`, `.clear`, `.entry`, `.missing` |
+| `provider.watchState`, `watchRefusal`, `watchTally`, `watchCandidate`, `setWatchMany`, `addWatchMany` | `provider.watch.treeState`, `.treeRefusal`, `.treeTally`, `.treeCandidate`, `.setTreeWatched`, `.addTreeRows` |
+
+- Kept for now as QML members, because the Plot's and the Trend's panels still read them (UX-4e,
+  UX-4f): `watchlist`, `watchCount`, `watchPaths`, `addWatchPaths`, `watchTraces`, `dropPlan`,
+  `dropOn`, and the host API (`watchBindings`, `addWatchBindings`, `restoreWatchBindings`,
+  `watchRowFormats`, `setWatchRowFormats`, `restoreWatchLimits`).
+- The Watchlist row roles the panel reads for a write are `writeOutcome` (an `Outcome` number) and `writing` (a bool), as the names PR made them.
+- A host with its own provider that is no `PanelProvider` (a `QtObject`) hands the panel
+  `watch: ...` and keeps `provider: ...` for the Batch and the Plot.
+- A `rows` model of a backend with no `watchRows` is now shown as a list or a tree, and its rows can
+  be selected: `shown` always exists (the facet makes a `WatchRows` over `rows`).

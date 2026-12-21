@@ -266,6 +266,26 @@ int main(int argc, char** argv)
 		CHECK(item.value(QStringLiteral("path")).toString() == QStringLiteral("measure/Voltage") &&
 		      item.value(QStringLiteral("kind")).toString() == QStringLiteral("field"));
 
+		// 5b. A plan that says everything is watched already, with no provider
+		// behind the tree: Space has nothing to take rows out of, so the drop
+		// goes to the facet like any other and nothing raises a TypeError.
+		drops.setHeld(true);
+		QVariant heldPlan, heldTook;
+		CHECK(QMetaObject::invokeMethod(panel, "dropPlanFor", Q_RETURN_ARG(QVariant, heldPlan),
+		                                Q_ARG(QVariant, QVariant::fromValue(voltageIndex)), Q_ARG(QVariant, QStringLiteral("watchlist"))));
+		CHECK(heldPlan.toMap().value(QStringLiteral("status")).toString() == QStringLiteral("held"));
+		CHECK(QMetaObject::invokeMethod(panel, "watchPicked", Q_RETURN_ARG(QVariant, heldTook),
+		                                Q_ARG(QVariant, QVariant::fromValue(voltageIndex))));
+		CHECK(heldTook.toBool() && drops.dropped().size() == 2 && drops.dropped().last().first == QStringLiteral("watchlist"));
+		CHECK(warnings == 0);
+		drops.setHeld(false);
+		// 5c. The drop kept an Undo step in the facet's own history; the tree's
+		// status line offers it, with no provider to take the history from.
+		CHECK(evaluate(panel, QStringLiteral("history")).value<QObject*>() == drops.history());
+		auto* notice = named(panel, "endpointWatchSelectionStatus");
+		CHECK(notice && notice->property("offersUndo").toBool());
+		CHECK(drops.history()->canUndo() && drops.history()->undoSerial() == notice->property("serial").toInt());
+
 		// 6. Declarations: a value's properties open with the facet's facts.
 		QVariant shownVoltage;
 		int voltageRow = -1;

@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Window
 import Telemetry.UX
+import Telemetry.Fakes
 
 Window {
     visible: true
@@ -65,9 +66,10 @@ Window {
         function executeCommand() { ++commands }
         function callService() { ++services }
     }
+    QmlObjectDetails { id: facets; source: fake }
     EndpointPanel {
         objectName: "endpointStatePanel"
         anchors.fill: parent
-        provider: fake
+        details: facets
     }
 }

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Telemetry.UX
+import Telemetry.Fakes
 
 ApplicationWindow {
     width: 480
@@ -10,6 +11,7 @@ ApplicationWindow {
     color: Theme.surfaceWindow
     QtObject {
         id: fixtureProvider
+        property var watch: ScriptedWatch {}
         readonly property var watchlist: typedWatchModel
         readonly property int watchCount: 4
         readonly property bool connected: true

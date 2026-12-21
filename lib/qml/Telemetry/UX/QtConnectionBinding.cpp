@@ -611,8 +611,12 @@ void QtConnectionBinding::read(const WatchFrame& frame)
 
 client::Submission QtConnectionBinding::write(quint32 field, const QByteArray& value, Written done)
 {
-	const auto submitted = writeField(session_, field, value, std::move(done));
 	const QPointer<ConnectionViews> registry(dynamic_cast<ConnectionViews*>(views_.data()));
+	// One write of this Field, from a reading host's own control: what shows
+	// that Field goes stale, a draft or typed arguments in a panel stay.
+	const DynamicConfiguratorBinding::WriteScope scope(registry && registry->current ? registry->current.get() : nullptr,
+	                                                   field, nullptr, true);
+	const auto submitted = writeField(session_, field, value, std::move(done));
 	if (submitted && registry)
 		registry->previews.invalidateValues();
 	if (submitted && registry && registry->current)

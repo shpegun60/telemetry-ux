@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
 import Telemetry.UX
+import Telemetry.Fakes
 
 Window {
     visible: true
@@ -12,6 +13,8 @@ Window {
     QtObject {
         id: source
         objectName: "narrowProvider"
+        // The panel reads this fixture through its facets (UX-4d).
+        property var watch: ScriptedWatch {}
         property var watchlist: values
         property int watchCount: values.count
         property bool canAddWatch: true

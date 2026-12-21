@@ -47,7 +47,7 @@ between the search field and its results.
 over fake rows: a value until clicked, hovered with its pencil in the gap after
 it, one row tall open or not, live text, the type's words only for text that is
 no value (and the row a caption taller then), Enter and leaving with no value
-putting the last value back, Escape the value it had when opened, Tab and
+putting the opened value back, Escape the value it had when opened, Tab and
 Shift+Tab asking for the next and previous cell, a bool's and an enum's choice
 as wide as its items with "Enter code…", a float's Encoded caption, and a locked
 or read-only cell that never opens (`value-cell-*.png`).
@@ -199,3 +199,27 @@ fake providers of `Bulk`, `Search`, `Standalone` and `TreeActions` hand their tr
 `FakeDeviceTree` (registered to QML as `Telemetry.Fakes` by `FakeDeviceTree::registerQml()`),
 which counts and refuses selections; `DeviceTreeKinds` and `DeviceTreeNamed` use
 `tests/support/EndpointModelTree.hpp`, a `DeviceTree` over a real `EndpointModel`.
+
+UX-4c: `telemetry_qml_independent_details` (`IndependentDetails.cpp`) drives `EndpointPanel` with plain
+`QStandardItemModel` tables and the fakes of `tests/support/PanelFakes.hpp` that derive from the facets
+alone (`FakeEndpointDetails`, `FakeFieldActions`, `FakeCallActions`): a Field read, edited (the cell's
+text reaching the facet), cancelled and applied with its outcome sentence and a failure shown as one,
+changes off and the switch, a Command executed, a Service called with its response filling in, a panel
+with no actions (nothing to press, `primaryAction()` does nothing, nothing sent) and a panel handed no
+details. It relies only on what `EndpointDetails.hpp` writes down. The older QML fakes of Details
+(`EndpointStates`, `DetailsTree`, `MetadataTree`, `BatchAdd`) keep their QML objects and hand them to the
+panel through `QmlObjectDetails` (`Telemetry.Fakes`), which turns a QML object's properties and
+functions into the facets; `DetailsLayout.cpp`'s provider derives from `EndpointDetails` itself.
+
+UX-4d: `telemetry_qml_independent_watch` (`IndependentWatch.cpp`) drives `WatchlistPanel` with the
+design's `PollerWatch` (doc/AC1H_API_DESIGN.md of the client, 3.7), completed, over a plain
+`QStandardItemModel` and a poller of the program's own - a facet that derives from `WatchValues`
+alone, handed as `watch:`, no provider, session or protocol: the three rows shown through the
+facet's own `WatchRows`, Start and Stop, the interval chosen from the list, a reading and a
+failed read in their rows, and everything the facet does not offer absent (no write box, no
+format, limits or sets, no "+" row, no tree boxes, no Batch or Plot). A second facet that adds
+`WatchFormats` shows the format control and takes a choice and a reset. It relies only on what
+`WatchValues.hpp` writes down. The fixtures of `Narrow`, `Standalone`, `TypedWatch`, `WatchTree`,
+`WatchLook`, `Bulk`, `TreeActions`, `DeviceTreeKinds` and `DeviceTreeNamed` keep their flat watch
+members and hand the panel a `ScriptedWatch` (`tests/support/ScriptedWatch.hpp`), a `WatchValues`
+over any object that has them.
