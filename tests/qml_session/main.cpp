@@ -363,10 +363,18 @@ void window()
 	CHECK(await([&] { return session->connected(); }));
 	CHECK(await([&] { return endpoint(provider.endpoints(), QStringLiteral("device/Config")).isValid(); }));
 
+	// A connection ended with a request on the wire needs the same peer to finish
+	// its recovery, and refuses another address (SDK #135): the watch ends and the
+	// line goes quiet before each close that is followed by another address.
+	const auto closeQuietly = [&] {
+		provider.stopWatch();
+		QTest::qWait(300);
+		session->close();
+		return await([&] { return !session->connected(); }) && !session->connection()->recoveryRequired();
+	};
 	// An address that names no device: why, in words, and it is forgotten
 	// with the next attempt.
-	session->close();
-	CHECK(await([&] { return !session->connected(); }));
+	CHECK(closeQuietly());
 	session->setPort(0);
 	CHECK(!session->open() && session->problem() == QStringLiteral("0 is no port: a port is 1 to 65535."));
 	session->setPort(70000);
@@ -379,8 +387,7 @@ void window()
 	session->setHost(QStringLiteral(" 127.0.0.1 "));
 	CHECK(session->open() && await([&] { return session->connected(); }) && session->problem().isEmpty());
 	// Nobody answers there.
-	session->close();
-	CHECK(await([&] { return !session->connected(); }));
+	CHECK(closeQuietly());
 	{
 		// A port that was free a moment ago.
 		tcp::DeviceServer<model> unused;
