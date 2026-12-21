@@ -6,7 +6,8 @@ find_package(Telemetry 0.1.0 CONFIG REQUIRED COMPONENTS qt_connection workbench 
 set(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR ON)
 set(TELEMETRY_UX_BUILD_QT_CONNECTION ON)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../lib" ux)
-qt_add_executable(telemetry_qml_layout_check main.cpp)
+qt_add_executable(telemetry_qml_layout_check main.cpp ../support/PanelFakes.hpp)
+set_target_properties(telemetry_qml_layout_check PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_layout_check "layout-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES Main.qml Standalone.qml Narrow.qml Search.qml EndpointStates.qml)
 target_compile_features(telemetry_qml_layout_check PRIVATE cxx_std_20)
 target_link_libraries(telemetry_qml_layout_check PRIVATE TelemetryUX::qt_connection Qt6::Test)
@@ -16,7 +17,7 @@ target_compile_features(telemetry_qml_search_providers PRIVATE cxx_std_20)
 target_compile_definitions(telemetry_qml_search_providers PRIVATE QT_NO_KEYWORDS)
 target_link_libraries(telemetry_qml_search_providers PRIVATE TelemetryUX::dynamic_configurator
     Telemetry::core Telemetry::encoded_server Telemetry::encoded_backend Qt6::Test)
-qt_add_executable(telemetry_qml_bulk_selection Bulk.cpp ScriptSteps.hpp)
+qt_add_executable(telemetry_qml_bulk_selection Bulk.cpp ScriptSteps.hpp ../support/PanelFakes.hpp)
 set_target_properties(telemetry_qml_bulk_selection PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_bulk_selection "bulk-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES Bulk.qml)
 target_compile_features(telemetry_qml_bulk_selection PRIVATE cxx_std_20)
@@ -49,12 +50,19 @@ set_target_properties(telemetry_qml_modbus_export PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_modbus_export "modbus-export-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ModbusExport.qml)
 target_compile_features(telemetry_qml_modbus_export PRIVATE cxx_std_20)
 target_link_libraries(telemetry_qml_modbus_export PRIVATE TelemetryUX::configurator Qt6::Test)
+# UX-4b: the Device tree over a backend of someone's own - a plain item model and
+# facets that derive from the contract alone, no provider, session or protocol.
+qt_add_executable(telemetry_qml_independent_tree IndependentTree.cpp ../support/PanelFakes.hpp)
+set_target_properties(telemetry_qml_independent_tree PROPERTIES AUTOMOC ON)
+qt_add_resources(telemetry_qml_independent_tree "independent-tree-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES IndependentTree.qml)
+target_compile_features(telemetry_qml_independent_tree PRIVATE cxx_std_20)
+target_link_libraries(telemetry_qml_independent_tree PRIVATE TelemetryUX::configurator Qt6::Test)
 qt_add_executable(telemetry_qml_trace_plot TracePlot.cpp)
 set_target_properties(telemetry_qml_trace_plot PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_trace_plot "trace-plot-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES TracePlot.qml)
 target_compile_features(telemetry_qml_trace_plot PRIVATE cxx_std_20)
 target_link_libraries(telemetry_qml_trace_plot PRIVATE TelemetryUX::qt_connection Qt6::Test)
-qt_add_executable(telemetry_qml_tree_actions TreeActions.cpp)
+qt_add_executable(telemetry_qml_tree_actions TreeActions.cpp ../support/PanelFakes.hpp)
 set_target_properties(telemetry_qml_tree_actions PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_tree_actions "tree-actions-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES TreeActions.qml)
 target_compile_features(telemetry_qml_tree_actions PRIVATE cxx_std_20)
@@ -90,7 +98,7 @@ target_link_libraries(telemetry_qml_metadata_tree PRIVATE TelemetryUX::qt_connec
 # The Details layout spec's checks (one stack from the top, every structure
 # shown, the Batch's split and list, the action's result seen) over real
 # ValueModels made from a real descriptor.
-qt_add_executable(telemetry_qml_details_layout DetailsLayout.cpp PathLabelChecks.hpp)
+qt_add_executable(telemetry_qml_details_layout DetailsLayout.cpp PathLabelChecks.hpp ../support/PanelFakes.hpp)
 set_target_properties(telemetry_qml_details_layout PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_details_layout "details-layout-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES DetailsLayout.qml)
 target_compile_features(telemetry_qml_details_layout PRIVATE cxx_std_20)
@@ -98,7 +106,7 @@ target_compile_definitions(telemetry_qml_details_layout PRIVATE QT_NO_KEYWORDS)
 target_link_libraries(telemetry_qml_details_layout PRIVATE TelemetryUX::qt_connection Telemetry::core Telemetry::workbench Qt6::Test)
 # The Device tree design's checks (kinds, types, keys, find, memory) over a
 # real EndpointModel made from a real descriptor.
-qt_add_executable(telemetry_qml_device_tree_kinds DeviceTreeKinds.cpp)
+qt_add_executable(telemetry_qml_device_tree_kinds DeviceTreeKinds.cpp ../support/EndpointModelTree.hpp ../support/PanelFakes.hpp)
 set_target_properties(telemetry_qml_device_tree_kinds PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_device_tree_kinds "device-tree-kinds-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES DeviceTreeKinds.qml)
 target_compile_features(telemetry_qml_device_tree_kinds PRIVATE cxx_std_20)
@@ -118,7 +126,7 @@ target_link_libraries(telemetry_qml_device_tree_groups PRIVATE TelemetryUX::qt_c
 # Part B of that review and the tree's side of drag and drop (section 16),
 # over real EndpointModels made from real descriptors v3.1: nested groups,
 # scoped type names, the ceilings, attributes skipped, picking and drops.
-qt_add_executable(telemetry_qml_device_tree_named DeviceTreeNamed.cpp)
+qt_add_executable(telemetry_qml_device_tree_named DeviceTreeNamed.cpp ../support/EndpointModelTree.hpp)
 set_target_properties(telemetry_qml_device_tree_named PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_device_tree_named "device-tree-named-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES DeviceTreeNamed.qml)
 target_compile_features(telemetry_qml_device_tree_named PRIVATE cxx_std_20)

@@ -4,6 +4,7 @@ import QtQuick.Window
 import QtQuick.Controls
 import QtQuick.Layouts
 import Telemetry.UX
+import Telemetry.Fakes
 
 Window {
     visible: true
@@ -16,20 +17,19 @@ Window {
     }
     ListModel { id: values }
     // Existing custom providers are not required to implement selection identity.
+    FakeDeviceTree { id: legacyTree; model: endpoints }
+    FakeDeviceTree { id: sharedTree; objectName: "standaloneTreeFacet"; model: endpoints }
     QtObject {
         id: legacy
-        property var endpoints: endpoints
-        function selectEndpoint(index) {}
+        property var tree: legacyTree
     }
     QtObject {
         id: shared
         objectName: "standaloneProvider"
-        property var endpoints: endpoints
+        property var tree: sharedTree
         property var watchlist: values
-        property string selection: ""
-        property var selectedEndpointIndex
-        property bool refuseSelection: false
-        property int selections: 0
+        readonly property var picked: sharedTree.selectedEndpointIndex
+        property string selection: picked.valid ? (picked.row === 0 ? "Field voltage" : "Command voltage") : ""
         property int starts: 0
         property int stops: 0
         property int watchCount: values.count
@@ -42,13 +42,6 @@ Window {
         property bool watchRequiresExplicitIndividual: false
         property int watchIntervalMs: 100
         property string watchStatus: "Ready"
-        function selectEndpoint(index) {
-            if (refuseSelection) return false
-            selection = index.row === 0 ? "Field voltage" : "Command voltage"
-            selectedEndpointIndex = index
-            ++selections
-            return true
-        }
         function addWatch() { values.append({name: selection, text: "", status: "Pending"}); return true }
         function startWatch() { ++starts; watchActive = true }
         function stopWatch() { ++stops; watchActive = false }
