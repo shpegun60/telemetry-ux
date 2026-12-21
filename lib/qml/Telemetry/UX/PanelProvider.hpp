@@ -1,14 +1,18 @@
-// What a host hands a panel as `provider` (UX-4a, UX-4b; doc/AC1H_API_DESIGN.md of the
+// What a host hands a panel as `provider` (UX-4a, UX-4b, UX-4c; doc/AC1H_API_DESIGN.md of the
 // client, section 3): an optional convenience that only supplies the default
 // of each facet property a panel has. A host may set the facets directly and
 // never make one. A facet a provider does not offer is null. MIT.
 #ifndef TELEMETRY_UX_PANEL_PROVIDER_HPP
 #define TELEMETRY_UX_PANEL_PROVIDER_HPP
 #pragma once
+#include "BatchList.hpp"
 #include "DeviceTree.hpp"
+#include "EndpointDetails.hpp"
 #include "ModbusMap.hpp"
+#include "PlotFeed.hpp"
 #include "TreeDrops.hpp"
 #include "ValueDeclarations.hpp"
+#include "WatchValues.hpp"
 #include <QtCore/QObject>
 #include <QtQml/qqmlregistration.h>
 
@@ -27,6 +31,16 @@ class PanelProvider : public QObject {
 	Q_PROPERTY(telemetry::ux::TreeDrops* drops READ drops CONSTANT)
 	// What the device declares of a value: unit, range, step, default.
 	Q_PROPERTY(telemetry::ux::ValueDeclarations* declarations READ declarations CONSTANT)
+	// The selected endpoint as Details shows it: values, request, response and,
+	// as details.fieldActions and details.calls, what it can do (UX-4c).
+	Q_PROPERTY(telemetry::ux::EndpointDetails* details READ details CONSTANT)
+	// The Watchlist's values and, as watch.formats, watch.limits and watch.sets,
+	// its optional abilities (UX-4d).
+	Q_PROPERTY(telemetry::ux::WatchValues* watch READ watch CONSTANT)
+	// The live Plot's data and its "+ Value" (UX-4e).
+	Q_PROPERTY(telemetry::ux::PlotFeed* plot READ plot CONSTANT)
+	// The Batch (UX-4e).
+	Q_PROPERTY(telemetry::ux::BatchList* batch READ batch CONSTANT)
 public:
 	explicit PanelProvider(QObject* parent = nullptr) : QObject(parent) {}
 
@@ -34,6 +48,10 @@ public:
 	virtual DeviceTree* tree() const { return nullptr; }
 	virtual TreeDrops* drops() const { return nullptr; }
 	virtual ValueDeclarations* declarations() const { return nullptr; }
+	virtual EndpointDetails* details() const { return nullptr; }
+	virtual WatchValues* watch() const { return nullptr; }
+	virtual PlotFeed* plot() const { return nullptr; }
+	virtual BatchList* batch() const { return nullptr; }
 
 Q_SIGNALS:
 	void changed();

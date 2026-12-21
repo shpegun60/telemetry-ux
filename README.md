@@ -77,6 +77,19 @@ Configurator {
 }
 ```
 
+A program that draws its own samples, with no SDK, needs three steps beyond the link: call
+`telemetry::ux::registerQmlTypes()` before loading QML (the module is a static library and a
+linker drops its registration otherwise; `TracePlot` and the panels' C++ types need it),
+select the style (`QQuickStyle::setStyle("TelemetryDark")`, fallback `Basic`) and link it:
+
+```cmake
+find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS configurator style)
+target_link_libraries(app PRIVATE TelemetryUX::configurator TelemetryUX::style)
+```
+
+[The Plot over a program's own samples](lib/qml/Telemetry/UX/README.md#the-plot-and-the-batch-ux-4e)
+is that program, checked by `tests/qml_package` (`OwnPlot`).
+
 The [provider contract](lib/qml/Telemetry/UX/README.md) keeps connection controls,
 permission opt-in and device ownership in the host. The view creates no client,
 transport or FIFO; device progress remains host-owned. Use the installed
@@ -114,8 +127,9 @@ The Session-backed Dynamic Qt provider also supports
 [device-tree previews and typed Details](doc/ENDPOINT_PREVIEWS.md). Selecting a
 Field shows its type, access, size and expandable local definition before Read.
 Selection and definition expansion send no request; Refresh reads the Field.
-The tree's **Preview values** control starts enabled for a supported provider
-and requests Fields visible under expanded branches at low priority. An
+The tree's **Preview values** control starts off; turned
+on for a supported provider, it requests Fields visible under expanded branches at
+low priority. An
 aggregate's payload is requested only when expanded, then its children share
 one owned Field payload. Commands and Services are metadata only in this tree.
 

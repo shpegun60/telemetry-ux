@@ -21,10 +21,15 @@ set PATH=C:\Qt\6.12.0\mingw_64\bin;C:\Qt\Tools\mingw1510_64\bin;C:\Qt\Tools\CMak
 ## 1. Install the two packages, once
 
 The quarter of an hour starts after this step: the packages are built from their
-sources, the first time only.
+sources, the first time only. The `checkout` line puts the SDK at the revision this
+UX is released with (the one in [`release-pair.json`](../.github/release-pair.json));
+the installer says so when the SDK beside it is at another one, and builds it anyway.
+For recording and a serial port too, the installer takes one more option, named in
+[Recording](QmlElements.md#recording) and [over a serial port](QmlElements.md#over-a-serial-port).
 
 ```sh
 git clone https://github.com/shpegun60/telemetry-sdk
+git -C telemetry-sdk checkout f9d7cc0bc189bfcd98a1399dd703e2cb2636c07a
 git clone https://github.com/shpegun60/telemetry-ux
 python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output installed
 ```
@@ -44,7 +49,9 @@ The project is yours: five short files and a `README.md`. Qt Creator opens it by
 ## 3. Run both
 
 In the project's `build` directory, the device in one terminal and the window in
-another:
+another. On Windows a new Command Prompt does not have the `PATH` line above: set it
+again in the second one, or open that one from the first by typing `start cmd`, which
+passes it on.
 
 ```sh
 ./thermostat-device
@@ -52,8 +59,10 @@ another:
 ```
 
 (On Windows without the `./`.) Move the slider: the room warms up. Stop the device: the
-window says so; start it and press Connect. In the tree, tick what else you want in
-the Watchlist.
+window says so; start it and press Connect (the window does not look for the device
+again by itself: its `reconnectInterval` is 0). In the tree, tick what else you want
+in the Watchlist, then press Start in the Watchlist: its rows show "–" and "not started"
+until you do.
 
 ## What you have written
 
@@ -187,6 +196,8 @@ ready panels take the connection's provider:
             objectName: "tree"
             provider: dev.provider
             Layout.preferredWidth: 300
+            Layout.minimumWidth: 270
+            Layout.fillWidth: true
             Layout.fillHeight: true
         }
 ```

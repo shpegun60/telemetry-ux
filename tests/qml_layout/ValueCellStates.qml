@@ -150,6 +150,20 @@ ApplicationWindow {
                     : ({ ok: false, error: "Enter a number from 0 to 255." })
             }
         }
+        // A draft on a choice: "Enter code..." then leaving with nothing typed.
+        QtObject { id: codeLog; objectName: "codeLog"; property var committed: []; property string shown: "1" }
+        ValueCell {
+            objectName: "draftCodeCell"
+            width: parent.width
+            name: "Mode"; typeText: "enum (3)"; editable: true; editorKind: "enum"
+            editorChoices: [{ label: "Idle (0)", text: "0" }, { label: "Run (1)", text: "1" }, { label: "Stop (2)", text: "2" }]
+            value: codeLog.shown; editorText: codeLog.shown
+            takes: "Enter Idle, Run or Stop, or a code."
+            commitText: function(text) { codeLog.committed = codeLog.committed.concat([text]); codeLog.shown = text }
+            checkText: function(text) {
+                return /^\d+$/.test(text) ? ({ ok: true, preview: "" }) : ({ ok: false, error: "Enter a number." })
+            }
+        }
         // Q2: a draft whose value declares the unit "B", a hex digit too.
         QtObject { id: unitLog; objectName: "unitLog"; property var committed: []; property string shown: "1" }
         ValueCell {

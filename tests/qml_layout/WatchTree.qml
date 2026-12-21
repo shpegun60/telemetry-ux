@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Telemetry.UX
+import Telemetry.Fakes
 
 ApplicationWindow {
     width: 480
@@ -14,6 +15,7 @@ ApplicationWindow {
     UndoRouter { objectName: "undoRouter"; workspace: workspaceHistory }
     QtObject {
         id: fixtureProvider
+        property var watch: ScriptedWatch {}
         readonly property var watchlist: watchTreeModel
         readonly property var watchRows: watchTreeRows
         readonly property int watchCount: 5

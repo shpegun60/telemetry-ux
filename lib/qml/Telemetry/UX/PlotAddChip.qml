@@ -15,15 +15,18 @@ import QtQuick.Layouts
 FocusScope {
     id: chip
     objectName: "plotAddChip"
-    // The Plot it adds to (TracePlot), and its provider.
-    required property var plot
+    // The TracePlot it is in, the PlotFeed it adds to, and the provider, which
+    // lists the paths typed (a PathCompletionSource) and may be left out: the
+    // feed defaults from it.
+    required property var tracePlot
     property var provider: null
+    property PlotFeed plot: provider && provider.plot ? provider.plot : null
     // The host has several Plots (LP-2): Ctrl+Enter plots in a new one.
     property bool newPlotAvailable: false
     signal newPlot(var lines)
-    readonly property bool usable: !!provider && typeof provider.plotPaths === "function" && provider.connected !== false
-    readonly property int plotted: plot && plot.plotted ? plot.plotted.length : 0
-    readonly property int limit: plot ? plot.traceLimit : 16
+    readonly property bool usable: !!plot && plot.canAdd && plot.connected
+    readonly property int plotted: tracePlot && tracePlot.plotted ? tracePlot.plotted.length : 0
+    readonly property int limit: tracePlot ? tracePlot.traceLimit : 16
     readonly property bool full: plotted >= limit
     readonly property bool open: addRow.editing
     // The room the legend row gives it.
@@ -135,8 +138,9 @@ FocusScope {
             objectName: "plotAddRow"
             namePrefix: "plotAdd"
             target: PathCompletion.Plot
+            checker: chip.plot
             provider: chip.provider
-            curveColors: chip.plot ? chip.plot.curveColors : []
+            curveColors: chip.tracePlot ? chip.tracePlot.curveColors : []
             Layout.fillWidth: true
             plusX: 0
             plusWidth: Type.iconSize
@@ -145,16 +149,16 @@ FocusScope {
             accessibleName: qsTr("Plot a value")
             accessibleDescription: qsTr("Type a path. Tab completes a segment; Enter plots it, or every value of a group, and adds it to the Watchlist.")
             idleWords: chip.full ? qsTr("This Plot is full: take a curve off with ×.") : ""
-            onLeaveUp: chip.plot.forceActiveFocus()
+            onLeaveUp: chip.tracePlot.forceActiveFocus()
             adapter: QtObject {
                 function add(lines) {
-                    const result = chip.provider.plotPaths(lines)
+                    const result = chip.plot.addPaths(lines)
                     if (!result)
                         return null
                     const ok = result.status === "ok" && result.added > 0
                     const words = result.message || result.refusal || ""
                     if (words.length > 0)
-                        chip.plot.tell(words, ok ? "plotted" : "refusal")
+                        chip.tracePlot.tell(words, ok ? "plotted" : "refusal")
                     return { notice: words, undoable: ok, serial: ok ? result.serial || 0 : 0, clear: ok, refused: !ok }
                 }
                 // Ctrl+Enter: in a new Plot, where the host has several.
@@ -162,7 +166,7 @@ FocusScope {
                     if (check.status !== "adds")
                         return false
                     if (!chip.newPlotAvailable) {
-                        chip.plot.tell(qsTr("A new Plot needs several Plots in the window; this window has one. Enter plots here."), "refusal")
+                        chip.tracePlot.tell(qsTr("A new Plot needs several Plots in the window; this window has one. Enter plots here."), "refusal")
                         return true
                     }
                     chip.newPlot([addRow.text])

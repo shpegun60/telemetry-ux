@@ -168,7 +168,7 @@ void WatchRows::setTree(bool tree)
 	if (tree_ && values.size() <= unfoldForSelection)
 		for (const auto& id : values) {
 			const auto folds = folded_.size();
-			unfoldAbove(id.mid(valuePrefix.size()));
+			unfoldAbove(id.mid(valuePrefix.size()).section(QChar(0x1e), 0, 0));
 			unfolded = unfolded || folded_.size() != folds;
 		}
 	selected_ = values;
@@ -711,7 +711,14 @@ WatchRows::Shape WatchRows::build() const
 			groups += step.group ? 1 : 0;
 		return groups;
 	};
-	auto addValue = [&shape](const Entry& entry, int parent, int labelStart, int typeLevel) {
+	// A path shown twice (a bound and an unbound row of one Field) is two rows:
+	// its identity carries which one, so the diff never takes one for the other.
+	QHash<QString, int> seenPaths;
+	const auto occurrence = [&seenPaths](const QString& path) {
+		const int nth = seenPaths[path]++;
+		return nth == 0 ? QString{} : QString(QChar(0x1e)) + QString::number(nth);
+	};
+	auto addValue = [&shape, &occurrence](const Entry& entry, int parent, int labelStart, int typeLevel) {
 		Node node;
 		node.path = entry.path;
 		node.labelStart = labelStart;
@@ -721,7 +728,7 @@ WatchRows::Shape WatchRows::build() const
 		node.leaves = 1;
 		node.order = entry.order;
 		node.typeLevel = typeLevel;
-		node.identity = valuePrefix + entry.path;
+		node.identity = valuePrefix + entry.path + occurrence(entry.path);
 		const auto at = static_cast<int>(shape.nodes.size());
 		shape.nodes.append(std::move(node));
 		shape.nodes[parent].children.append(at);
@@ -834,11 +841,12 @@ void WatchRows::reset()
 	identities_.reserve(shape_.rows.size());
 	for (const int node : std::as_const(shape_.rows))
 		identities_.append(shape_.nodes.at(node).identity);
-	endResetModel();
+	// The map of the new shape is made before anyone is told of it.
 	dirtyParents_.clear();
 	rowOfNode_.fill(-1, shape_.nodes.size());
 	for (qsizetype row = 0; row < shape_.rows.size(); ++row)
 		rowOfNode_[shape_.rows.at(row)] = static_cast<int>(row);
+	endResetModel();
 	setCount(before);
 	pruneSelection();
 }

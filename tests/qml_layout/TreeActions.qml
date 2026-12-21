@@ -13,6 +13,7 @@ Window {
         id: fake
         objectName: "treeActionsProvider"
         property var tree: fakeTree
+        property var watch: ScriptedWatch {}
         property bool watchActive: false
         property int submissions: 0
         property var watched: []

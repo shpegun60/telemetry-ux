@@ -27,6 +27,7 @@ Window {
         id: shared
         objectName: "standaloneProvider"
         property var tree: sharedTree
+        property var watch: ScriptedWatch {}
         property var watchlist: values
         readonly property var picked: sharedTree.selectedEndpointIndex
         property string selection: picked.valid ? (picked.row === 0 ? "Field voltage" : "Command voltage") : ""

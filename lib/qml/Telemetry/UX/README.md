@@ -6,6 +6,8 @@ It has no Telemetry SDK, transport, client, FIFO, Descriptor parser or snapshot
 ownership. The host owns a non-null QObject provider and its models for the
 entire view lifetime. The existing InspectorController is one dynamic provider. The optional
 
+Internal helpers are not API even where they appear among the module's types: `DragImages` (the drag badge's private image folder) is one; the module has no internal URI, so it is registered like the rest and may change without notice.
+
 ```qml
 import Telemetry.UX
 
@@ -15,7 +17,7 @@ Configurator {
 }
 ```
 
-`provider` is a required property. No `controller` context property or global
+`provider` is optional (UX-4b, UX-4c: each panel takes typed facets, see below; the provider only supplies their defaults). No `controller` context property or global
 singleton is read. A host may place the view in its own page or tabs without
 copying the view or editing generated files. Connection controls, discovery,
 permission opt-in and device ownership remain host responsibilities.
@@ -47,26 +49,39 @@ The provider exposes notifying properties:
 
 | Properties | Contract |
 | --- | --- |
-| `values`, `responses` | QAbstractItemModel objects owned by the host (`endpoints` is `tree.endpoints`, below) |
+| `details.values`, `details.responses` | QAbstractItemModel objects owned by the host (`endpoints` is `tree.endpoints`; the tables' contract is `EndpointDetails.hpp`, below) |
 | `watchlist` | QAbstractListModel owned by the host |
+| `details.selection`, `details.serviceResponseEndpoint` | QString display names |
+| `tree.selectedEndpointIndex` | The current `QModelIndex` in `tree.endpoints`; invalid when none is selected. Enables selection highlighting in `EndpointTreePanel`. |
+| `connected`, `busy`, `details.editing` | Connection/operation/draft state |
+| `details.fieldActions.selectionRequiresDiscard` | Optional host guard for changed input, including invalid editor text. Supplied by both built-in providers; independent of `canApply`. |
+| `details.canEdit`, `details.fieldActions.canApply`, `.canRefresh` | Host-authorized Field actions |
+| `details.commandSelected`, `details.serviceSelected`, `details.calls.canExecute`, `.canCallService` | Operation selection and action gates |
+| `watchActive`, `watchPending`, `canAddWatch`, `watchCount` | Watchlist state and gates |
+| `watchStatus`, `details.fieldActions.outcomeText`, `details.calls.commandOutcomeText`, `.serviceOutcomeText`, `statusText` | Already-classified display text; the view does not infer execution certainty |
+| `watchIndividual`, `watchIntervalMs` | Writable watch mode and polling interval (0 to 60000 ms; 0 reads continuously at low priority); the provider validates changes |
+| `watchIntervalMinimumMs` | The smallest interval the provider accepts (0 here); the interval box starts there, at 1 for a provider that does not say |
+
+| `values`, `responses` | QAbstractItemModel objects owned by the host (`endpoints` is `tree.endpoints`, below) |
+| `watchlist` | QAbstractListModel owned by the host (the Watchlist reads `watch.rows`, below) |
 | `selection`, `serviceResponseEndpoint` | QString display names |
 | `tree.selectedEndpointIndex` | The current `QModelIndex` in `tree.endpoints`; invalid when none is selected. Enables selection highlighting in `EndpointTreePanel`. |
 | `connected`, `busy`, `editing` | Connection/operation/draft state |
 | `selectionRequiresDiscard` | Optional host guard for changed input, including invalid editor text. Supplied by both built-in providers; independent of `canApply`. |
 | `canEdit`, `canApply`, `canRefresh` | Host-authorized Field actions |
 | `commandSelected`, `canExecute`, `serviceSelected`, `canCallService` | Operation selection and action gates |
-| `watchActive`, `watchPending`, `canAddWatch`, `watchCount` | Watchlist state and gates |
-| `watchStatus`, `writeOutcome`, `commandOutcome`, `serviceOutcome`, `statusText` | Already-classified display text; the view does not infer execution certainty |
-| `watchIndividual`, `watchIntervalMs` | Writable watch mode and polling interval (0 to 60000 ms; 0 reads continuously at low priority); the provider validates changes |
-| `watchIntervalMinimumMs` | The smallest interval the provider accepts (0 here); the interval box starts there, at 1 for a provider that does not say |
+| `watch.active`, `watch.pending`, `watch.canAdd`, `watch.count` | Watchlist state and gates (UX-4d: the former `watchActive`, `watchPending`, `canAddWatch`; `watchCount` stays a provider member too) |
+| `watch.status`, `writeOutcome`, `commandOutcome`, `serviceOutcome`, `statusText` | Already-classified display text; the view does not infer execution certainty |
+| `watch.individual`, `watch.interval` | Writable watch mode and polling interval (0 to 60000 ms; 0 reads continuously at low priority); the provider validates changes |
+| `watch.intervalMinimum` | The smallest interval the provider accepts (0 here); the interval box starts there, at 1 for a provider that does not say |
 | `tree.previews.supported` | Optional Dynamic Qt Session capability; shows the tree's Preview values control when available (`tree.previews` is null where there are none) |
-| `selectionInfo`, `definitions`, `definitionRootIndex` | Optional Dynamic metadata map and filtered definition tree for the selected endpoint before a value is read |
+| `details.selectionInfo`, `details.definitions`, `details.definitionRootIndex` | Optional Dynamic metadata map and filtered definition tree for the selected endpoint before a value is read |
 
 Actions retain the existing provider signatures:
 
-- `tree.selectEndpoint(QModelIndex)`, `refresh()`, `beginEdit()`, `cancelEdit()`,
-  `apply()`, `executeCommand()` and `callService()`.
-- `setScalarText(QModelIndex, QString) -> bool` takes a cell's text as it is
+- `tree.selectEndpoint(QModelIndex)`, `details.fieldActions.refresh()`, `.beginEdit()`, `.cancelEdit()`,
+  `.apply()`, `details.calls.executeCommand()` and `.callService()`.
+- `details.setScalarText(QModelIndex, QString) -> bool` takes a cell's text as it is
   typed. For a Field the draft is implicit (BA-4): the first valid change opens
   it, and a change that leaves it equal to the value read, with no invalid text
   left, closes it again. `beginEdit()` stays for hosts that open a draft
@@ -79,8 +94,8 @@ Actions retain the existing provider signatures:
   puts back the value the cell had when it was opened. On text that is no
   value Enter and Ctrl+Enter are refused (WL-9 C2): the editor stays open, its
   border and line 2 in the error colour, the refusal announced; Escape, Tab,
-  Shift+Tab and a click always leave, and leaving puts back the last value
-  with "Not changed: “300” · u8 takes 0 to 255." under the cell. Ctrl+Enter
+  Shift+Tab and a click always leave, and leaving puts back the value the
+  cell opened with, with "Not changed: “300” · u8 takes 0 to 255." under the cell. Ctrl+Enter
   applies the draft, or executes or calls, never from text that is no value.
   A cell opens only on a row whose `editable` role is true and never while
   changes are off or the provider is busy. While its text is no value the
@@ -102,7 +117,7 @@ Actions retain the existing provider signatures:
 - **Details reads as the row family (BA-4·0b).** The header holds the path and
   the actions, a `ProgressLine` runs while the provider is busy, line 2 says the
   selection in words (`selectionInfo.detail`, composed when a provider has
-  none) and one status line says what happened last (`detailsStatus`, or one
+  none) and one status line says what happened last (`details.status`, or one
   made from the outcomes). The tables have no root rows (`contentRoot()`),
   stripes, columns after family spec A3 (`Type.columnGap`, nothing sideways),
   and the headings Arguments, Request and Response once each. A value not yet
@@ -458,8 +473,8 @@ resets the model), so a persistent index — a view's current row or
 selection — keeps following its Field. Each row has its own index identity: an
 index kept from before a removal reads nothing rather than another row's data.
 
-The live `TracePlot` over `provider.watchTraces` plots the watched values
-(`TracePlot { traces: provider.watchTraces; provider: provider }`); it keeps the
+The live `TracePlot` over a provider's `plot` plots the watched values
+(`TracePlot { provider: provider }`, or `TracePlot { plot: provider.plot }`); it keeps the
 last ten minutes stamped with this computer's time, never starts, stops or
 issues a read, and leaves a gap when a value goes stale, fails, changes session
 or cannot be plotted exactly. The old `TrendPanel` and `TrendHistory` are gone
@@ -500,6 +515,73 @@ ModbusExportDialog { modbusMap: host.myMap }   // any ModbusMap
 
 `tests/support/PanelFakes.hpp` holds the test backends (a `FakeModbusMap` that derives from
 the facet alone); `tests/qml_layout/ModbusExport.cpp` drives the dialog with it.
+
+### The Plot and the Batch (UX-4e)
+
+`PlotFeed` is what `TracePlot` and `PlotAddChip` read: `traces` (the `WatchTraces` the Plot
+draws, pure virtual), `canAdd` (off by default: "+ Value" and a drop of paths are offered
+only where it is on), `checkPath(text)` and `addPaths(lines)`. `BatchList` is what
+`BatchPanel` and `BatchAddRow` read: `items` (a model), `count`, `selection`, `pending`,
+`canExecute`, `select(row)` and `execute()` are the minimum; `item` (the selected item's
+Details object), `supported`, `status`, `attention`, `kinds`, `limits`, `transfers`,
+`resumeFrom`, `canAdd`, `canExecuteFrom`/`executeFrom`, `remove`, `move`, `moveTo`, `clear`,
+`duplicate`, `checkDuplicate`, `checkPath`, `addPaths`, `itemCount`, `removeItems`, `lines`
+and the signal `finished` answer "not offered" until a backend overrides them; the roles
+the items model must carry are in `BatchList.hpp`. `provider.plot` and `provider.batch`
+are the provider's, adapters over its existing methods.
+
+```qml
+TracePlot  { plot: analyzer.plotFeed }    // or traces: someWatchTraces
+BatchPanel { batch: recipe.list }         // provider stays optional
+```
+
+Each panel takes its facet as a typed property that defaults from `provider`
+(`TracePlot.plot`, `BatchPanel.batch`, `BatchAddRow.batch`, `PlotAddChip.plot`); a host sets
+either. A `BatchPanel` or `TracePlot` with no facet shows its empty self. A drag from the
+Device tree is planned and taken by the `drops` facet (`TracePlot.drops`, `BatchPanel.drops`,
+defaulting from `provider.drops`); "Add to the Watchlist" stays on `provider` (the Watchlist's facet).
+
+**A Plot of a program's own samples (Q12).** A program that has numbers and no device makes a
+`PlotFeed` over a `WatchTraces` it owns and appends to it. It needs the package alone, no SDK:
+`find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS configurator style)`, link
+`TelemetryUX::configurator` and `TelemetryUX::style`, call `telemetry::ux::registerQmlTypes()`
+before loading QML and select `TelemetryDark` (fallback `Basic`). `TracePlot` paints the Theme's
+ground itself, so a plain `ApplicationWindow` shows it as the panels look:
+
+```cpp
+traces->append(QStringLiteral("analyzer/U1"), telemetry::ux::TraceReading{ns, volts});   // one sample
+traces->append(QStringLiteral("analyzer/U1"), std::span<const telemetry::ux::TraceReading>(burst)); // a burst
+```
+
+No `WatchFrame`, no protocol ID, no `setPaths` (a hand-built `WatchFrame` left at its defaults
+draws nothing - three statuses default to -1, "no reading" - and `append(frame)` now says so once
+as a warning): the path is the name, the value is a number
+(`NaN` marks "no number" and breaks the line, as everywhere), and a path fed this way counts
+as watched and can be plotted at once (`plot`, `plotMany`). What is held, as for every
+trace:
+
+- **Time base.** `ns` is the sample's own time on the steady clock the frames carry
+  (`std::chrono::steady_clock`, `WatchTraces::nowNs()`), so a source that samples faster
+  than it delivers keeps the true time of each sample. A program with a clock of its own
+  converts: `ns = nowNs() - (its now - the sample's time)`. The Plot's time of day comes
+  from `anchor()`, the wall clock at one steady instant, set once by the first reading
+  of the first path and never moved by `append`. A sample older than the newest joins at its
+  place; one more than ten minutes older is dropped.
+- **Threads.** The GUI thread only - the thread the `WatchTraces` lives in. The rings are not
+  locked and the notification is queued on the application's loop. A program that samples
+  elsewhere hands its readings over (a queued signal, or a mutex-guarded buffer drained on
+  the GUI thread) and calls `append` there; a debug build asserts the thread.
+- **Memory.** The last ten minutes and at most 65,536 readings of a path; all paths together
+  at most 16,777,216 readings (256 MB), the oldest dropped first - of values no longer fed,
+  then of values not plotted, the plotted last. Nothing grows without bound;
+  `setRecorded`/`appendRecorded` are for a recording and are not this.
+- **One notification per call**: a burst of high-rate samples is one call of the `std::span`
+  form - one revision, and one `appended()` per event-loop turn however many calls.
+
+`tests/qml_layout/IndependentPlot.cpp` is the check: the design's `AnalyzerPlot`, fed single
+samples and bursts, drawn by `TracePlot` with no provider; it holds the window, the
+per-path cap and the global cap. `IndependentBatch.cpp` drives `BatchPanel` with a
+`BatchList` of its own (`tests/support/PlotBatchFakes.hpp`).
 
 ### The Device tree's facets (UX-4b)
 
@@ -545,6 +627,109 @@ answers from its descriptor and the provider's adapter forwards to it.
 `FakeValueDeclarations`; `tests/qml_layout/IndependentTree.cpp` drives `EndpointTreePanel` with a
 plain `QStandardItemModel` and these - no provider, no session, no protocol - and relies on
 nothing the contract does not say.
+
+### Details' facets (UX-4c)
+
+`EndpointPanel` - and so `FieldEditor`, `CommandPanel` and `ServicePanel`, which are it with a
+`categoryFilter` - is typed on facets, each a settable property that defaults from `provider`
+(optional). `Configurator` has `details`, `tree`, `modbusMap` and `declarations` and hands them on.
+
+| Panel property | Facet | What it carries |
+| --- | --- | --- |
+| `details` | `EndpointDetails` | `selection`, `values`, `responses`, `commandSelected`, `serviceSelected`, `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`, `canEdit`, `status` (the status line), `valueNote`, `switchable`; `setScalarText(index, text)`, `closeValue()`, `setOperation(op)`, `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `path(row)`, `replyProperties(row)`; the signal `readFinished(published)`; and the base `connected`, `busy`, `allowMutations` |
+| `details.fieldActions` (`fieldActions`) | `FieldActions` | `canRefresh`, `refresh()`, `canApply`, `apply()`, `beginEdit()`, `cancelEdit()`, `selectionRequiresDiscard`, `outcomeText`, `outcomeNeedsAttention`, the signal `applyFinished(confirmed)`; null: no Read, Cancel or Apply |
+| `details.calls` (`calls`) | `CallActions` | `canExecute`, `executeCommand()`, `canCallService`, `callService()`, `commandOutcomeText`, `serviceOutcomeText`, `...OutcomeNeedsAttention`, the signals `commandFinished`, `serviceFinished`; null: no Execute and no Call |
+
+`tree`, `modbusMap` and `declarations` are the 4a and 4b facets (the breadcrumb's reveal, the Modbus
+line, a value's Properties). `EndpointPanel { provider: device }` takes all of them from `device`; a
+host without one writes `EndpointPanel { details: myDetails }`. Handed no `details` the panel shows
+its empty state. The Batch's item pane is one: `BatchItemDetails` derives from `EndpointDetails`
+with no actions, and `BatchPanel` hands it as `details: item`.
+
+**The contract of the models `EndpointDetails` hands out** is written in full in the header comment of
+`EndpointDetails.hpp`; in short. `values` (a Field's rows, a Command's arguments, a Service's request),
+`responses` and `definitions` are any `QAbstractItemModel`: nested rows, batches through
+`canFetchMore`/`fetchMore`, roles found by name. The value delegate requires `name`, `detail`, `value`,
+`isAggregate`, `childCount`, `loadedCount` and, for `values`, `editable` and `editorText`;
+`definitions` requires `name`, `detail`, `isEndpoint`. Every other role is optional with a stated
+default (`path`, `typeText`, `kind`, `summaryKind`, `summaryParts`, `itemCount`, `unit`, `limitsHint`,
+`beyond`, `beyondWords`, `defaultWords`, `defaultText`, `takes`, `canonicalText`, `editorKind`,
+`editorChoices`, `editorChoicesTruncated`, `stale`, `staleNote`, `updated`, `unsent`, `unsentCount`,
+`note`, `grid`, `gridCells`, `gridParent`). The panel also asks the model, when it has them, for
+`contentRoot()`, `sectioned()`, `shape`, `deepest`, `pathOf(index)`, `indexOfPath(path)`,
+`isGrid(index)`, `limitsRefusal(index, text)`, `limitsStepped(index, text, direction)`, `stale`,
+`staleNote` and the signal `refreshing()`; each is optional and the panel asks before it calls.
+
+`tests/support/PanelFakes.hpp` has `FakeEndpointDetails`, `FakeFieldActions` and `FakeCallActions`;
+`tests/qml_layout/IndependentDetails.cpp` drives `EndpointPanel` with plain `QStandardItemModel`s and
+these - a Field read, edited and applied, a Command executed, a Service called, a panel with no
+actions - with no provider, session or protocol, and relies on nothing the contract does not say.
+
+### The Watchlist's facets (UX-4d)
+
+`WatchlistPanel` and `WatchAddRow` (and `EndpointTreePanel`'s watch boxes) read the
+Watchlist through `WatchValues` and three optional abilities reached from it. Each is a
+settable typed property of the panel that defaults from `provider` (a `PanelProvider`,
+optional: a host with none sets the facets itself, a panel with no `watch` is an empty
+Watchlist):
+
+| Panel property | Facet | What it carries |
+| --- | --- | --- |
+| `watch` | `WatchValues` | `rows` (the model), `shown` (what the list or tree draws), `active`, `interval` (ms), `intervalMinimum`, `start()`, `stop()`, `refresh()`, `count`, `limit`, `readable`, `pending`, `status`, `pace`, `individual`, `readManySupported`, `requiresExplicitIndividual`, `pushAllowed`, `pushOffered`, `changesWhilePolling`, `revision`; `canAdd` / `addSelection()`, `canAddPaths`, `checkPath(text)`, `addPaths(lines)`, `removeRows(rows)`, `clear()`, `paths()`, `rowOf(path)`; writing a row: `canWrite`, `writing`, `writeOutcome` (an `Outcome`), `writeOutcomeText`, `writeOutcomeAt`, `write(row, text)`, `hold(row, text, reason)`, `dropHeld(row)`, `editPreview`, `editStep`, `rangeRefusal`, the signal `writeFinished(confirmed)`; the Device tree's boxes: `treeBoxes`, `treeState(index)`, `treeRefusal(index)`, `treeTally(index)`, `treeCandidate(index)`, `setTreeWatched(indexes, watched)`, `addTreeRows(indexes)` |
+| `watch.formats` | `WatchFormats` | `format`, `ownCount`, `choose(format)`, `setRowFormat(rows, format)`, `reset()`, `differ()`; null: no format control |
+| `watch.limits` | `WatchLimits` | `limits`, `rangeBeyond`, `setLimits(rows, low, high)`, `defaultLines(rows)`; null: no Limits, no range marks |
+| `watch.sets` | `WatchSets` | `set`, `name`, `save(file, rows)`, `load(file)`, `clear()`, `entry(row)`, `missing()`; null: no parameter sets |
+| `drops` | `TreeDrops` | the drop's plan and effect (UX-4b) |
+| `declarations` | `ValueDeclarations` | a value's properties (UX-4b) |
+
+**The minimum** is `rows`, `active`, `interval`, `setInterval()`, `start()` and `stop()`: the
+panel then shows the rows as a list or a tree, Start, Stop and the interval, and nothing it
+cannot do - no write box (`canWrite` false), no format, limits or sets menus (null
+sub-facets), no "+" row (`canAddPaths` false), no boxes in the Device tree (`treeBoxes` false),
+no drops. `tests/qml_layout/IndependentWatch.cpp` drives the panel with exactly that: the
+design's `PollerWatch` over a plain `QStandardItemModel`, no provider, session or protocol, and a
+second facet that adds number formats and so shows the format control. The Batch and the Plot
+are still read from `provider` (`batchSupported`, `addBatchPaths`, `watchTraces`) until their
+facets arrive (UX-4e); a panel with no `provider` has no Plot item and no Batch step.
+
+**The contract of `rows`** is written in full in the header comment of `WatchValues.hpp`; in
+short. `rows` is any `QAbstractItemModel`, one row per watched value; the panel never reads it
+itself, it reads `shown`, which finds the roles by name, so a `QStandardItemModel`, a
+`ListModel` or a class of your own serves. Required roles (the row delegate declares them):
+`name` (the value's path), `status` (`"Ok"`; `"Pending"`, `"Not read"`, `"Stale"`,
+`"ReadError"` or `"Failed: <why>"`; any other word is shown as it is) and `text` (the value as
+text). Optional roles, each with the default a missing one reads as: `writable` (false),
+`writeRefusal`, `editorKind` (`"text"`, `"bool"`, `"enum"`), `editorText`, `editorChoices`,
+`editorChoicesTruncated`, `writeScope`, `typeText`, `access` (`"rw"` / `"r-"`), `unit`,
+`sampleValue`, `sampleExact`, `shownText` (the value in its format; default `text`), `format`,
+`valueWord`, `valueCode`, `heldText`, `heldReason`, `heldKind`, `writeOutcome` (an `Outcome` number), `writing`, `writtenText`,
+`writtenAt`, `changedAt`, `pushed`, `limitsHint`, `rangeBeyond`, `rangeStatus`, `rangeWords`,
+`rangeText`, `defaultShort`, `defaultWords`, `defaultText`, `watchKey` (the tree's order; without
+it the rows' own), `leafStart`, `member`, `pathTypes`. A fixed fact of the contract: a
+"source row" in every facet member is a row of `rows`.
+
+**The contract of `shown`** is a `QObject` that is also a list model. The default - what the
+base makes when a backend does not override `shown()` - is a `WatchRows` over `rows`, and it is
+what a backend should use: it supplies the list and the tree, folds, sorting, optional columns,
+and the selection. A backend that returns its own object takes on the members of `WatchRows`
+the panel calls, each probed so a missing one switches off only what it serves: the properties
+`tree`, `sorted`, `columns`, `selectedCount`, `count` and the invokables `select`,
+`selectRange`, `selectAll`, `clearSelection`, `isSelected`, `anchorRow`, `selectedRows`,
+`selectedSourceRows`, `selectedLines`, `allSourceRows`, `sourceRows`, `lines`, `cells`,
+`plotValues`, `reveal`, `revealPath`, `setExpanded`, `setExpandedUnder`, `expandAll`,
+`collapseAll`, `parentRow`, `branchSpan`.
+
+**How the Dynamic provider provides them.** Small adapters in `ProviderFacets.hpp`, as for
+the tree: every member forwards to the provider's method of the same meaning, `changed()`
+is the provider's `stateChanged()` passed on (always, for `watch`, which the panel reads almost
+whole; only when the format, the limits or the set moved, for the three abilities). The
+provider's `writeKind` word is an `Outcome` on the facet: `confirmed` is `Done`, `differs`
+is `Differs`, `unconfirmed` is `Unknown`, `refused` is `Refused`, and `writing` and "" are
+`None` (a write on its way is `writing`).
+
+`tests/support/ScriptedWatch.hpp` is a `WatchValues` over any object that has the provider's
+flat watch members (a QML `QtObject` fixture, a C++ fake); the panel checks that drive scripted
+fixtures use it, and `tests/qml_layout/IndependentWatch.cpp` uses none of it.
 
 ## Undo and Redo (UR-1)
 

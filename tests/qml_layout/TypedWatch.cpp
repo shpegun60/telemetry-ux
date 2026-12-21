@@ -1,4 +1,5 @@
 // Real keyboard/pointer checks over the reusable typed Watchlist editor. MIT.
+#include "../support/ScriptedWatch.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QtCore/QDir>
 #include <QtGui/QColor>
@@ -97,6 +98,7 @@ int main(int argc, char** argv) {
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     // The Watchlist's tree uses the module's KindIcon (ToolIcon).
     telemetry::ux::registerQmlTypes();
+    telemetry::ux::fakes::ScriptedWatch::registerQml();
     qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& text) {
         if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) ++warnings;
         std::fprintf(stderr,"%s\n",qPrintable(text));

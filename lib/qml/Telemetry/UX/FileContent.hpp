@@ -176,6 +176,7 @@ class FileContent final : public QObject {
 	Q_PROPERTY(QAbstractItemModel* hex READ hex CONSTANT)
 	// Reads the device's file again and again for a live view; see live().
 	Q_PROPERTY(QObject* live READ live NOTIFY changed)
+	Q_PROPERTY(QString liveRefusal READ liveRefusal NOTIFY changed)
 	// Logical close precedes model removal and QML context retirement.
 	Q_PROPERTY(bool retiring READ retiring NOTIFY retiringChanged)
 	// Editing, in Hex only: bytes overwritten in memory - a device file has a
@@ -311,6 +312,12 @@ public:
 	// It offers `running`, `interval`, `problem` and the signal
 	// `snapshot(bytes)`; a codec view shows its snapshots.
 	QObject* live();
+	// Why this content has no Live, in words, when it is a copy opened from
+	// disk (OpenFiles::open with a device path): Live reads the connected
+	// device's file, and a copy may be of another device's, so it is never
+	// bound to whichever is connected. Empty when there is a Live to show, or
+	// no device file at all. A file just read from the device has Live.
+	QString liveRefusal() const;
 	bool retiring() const noexcept { return retiring_; }
 	// Stops only the existing reader; never creates one while closing a view.
 	// An already accepted read may finish; none follows it.
@@ -461,6 +468,10 @@ private:
 	QDateTime referenceAt_, savedAt_;
 	QObject* decoded_ = nullptr; // a child of this
 	QPointer<QObject> live_;    // a child of this, for devicePath_
+	// Opened from disk as a copy of devicePath_, not read from the connected device.
+	bool copyFromDisk_ = false;
+	// Only OpenFiles::open sets it: a tab read from the device is never a copy.
+	void setCopyFromDisk(bool copy) noexcept { copyFromDisk_ = copy; }
 	bool retiring_ = false, retirementReady_ = false;
 	QUrl codecView_;
 	QByteArray bytes_;

@@ -39,7 +39,14 @@ TelemetryWindow {
 | [`TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPlot`](#recording) | values over weeks, in a file (`import Telemetry.Recording`) |
 
 Every panel of [`Telemetry.UX`](../lib/qml/Telemetry/UX/README.md) comes with the same
-import and takes `provider: dev.provider`.
+import and takes `provider: dev.provider`. The Watchlist comes folded, showing only
+its title; one that has the room to itself says so, so that its rows are shown:
+
+```qml
+WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: true; Layout.preferredHeight: 230 }
+```
+
+(`expanded: true` shows the rows and leaves the title to fold them again.)
 
 ## What holds for all of them
 
@@ -124,6 +131,15 @@ in `problem` ("Cannot open serial port: ..."); `reconnectInterval` tries it agai
 `Telemetry.Serial` is a module of its own, in the package's `qml_serial` component
 (`TELEMETRY_UX_BUILD_SERIAL`): a program without it links no Qt Serial Port.
 
+The packages the 15-minute page installs do not hold it. Install them with
+`--recording-and-serial` and a checkout of [COBS](https://github.com/shpegun60/cobs),
+which the SDK's serial transport is built from (it also builds `qml_recording`, below):
+
+```sh
+git clone https://github.com/shpegun60/cobs
+python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output installed --recording-and-serial --cobs-root cobs
+```
+
 ```cmake
 find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qml_serial)
 target_link_libraries(app PRIVATE TelemetryUX::qml_serial)
@@ -133,7 +149,8 @@ target_link_libraries(app PRIVATE TelemetryUX::qml_serial)
 
 An `ApplicationWindow` whose palette is the panels': the controls beside them take it. The panels
 take the Theme's colours in any window, this one or a plain `ApplicationWindow` (they derive from
-`ThemedPane`); the window's palette is for what stands beside them.
+`ThemedPane`; `TracePlot` paints the same ground itself, its first child, `plotGround`); the
+window's palette is for what stands beside them.
 Select the style before the first window loads:
 
 ```cpp
@@ -242,6 +259,10 @@ Every peak is drawn, however many samples share a pixel. An array past one trans
 the device gave.
 
 ## Recording
+
+The packages the 15-minute page installs do not hold it. Install them with
+`--recording-and-serial`, as under [Over a serial port](#over-a-serial-port); that
+builds `qml_serial` too and needs the COBS checkout shown there.
 
 ```cmake
 find_package(TelemetryUX 0.1.0 CONFIG REQUIRED COMPONENTS qml_recording)

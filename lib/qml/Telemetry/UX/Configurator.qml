@@ -7,7 +7,16 @@ import QtQuick.Window
 // Presentation only: the caller owns this provider, its models and all I/O.
 Control {
     id: configurator
-    required property var provider
+    // Optional: a host hands the facets below one by one, or the provider that
+    // has them all (UX-4c). The Watchlist and the Batch still come from it.
+    property var provider: null
+    // The selected endpoint, as Details shows it (see EndpointDetails).
+    property EndpointDetails details: provider && provider.details ? provider.details : null
+    // The device's tree.
+    property DeviceTree tree: provider && provider.tree ? provider.tree : null
+    // The device's Modbus map and the declarations of its values.
+    property ModbusMap modbusMap: provider && provider.modbusMap ? provider.modbusMap : null
+    property ValueDeclarations declarations: provider && provider.declarations ? provider.declarations : null
     property bool watchlistVisible: true
     property bool batchVisible: true
     property Component headerComponent: null
@@ -67,12 +76,19 @@ Control {
                 orientation: Qt.Horizontal
                 EndpointTreePanel {
                     provider: configurator.provider
+                    tree: configurator.tree
+                    modbusMap: configurator.modbusMap
+                    declarations: configurator.declarations
                     palette: configurator.palette
                     SplitView.preferredWidth: 300
                     SplitView.minimumWidth: 220
                 }
                 EndpointPanel {
                     provider: configurator.provider
+                    details: configurator.details
+                    tree: configurator.tree
+                    modbusMap: configurator.modbusMap
+                    declarations: configurator.declarations
                     SplitView.fillWidth: true
                     SplitView.minimumWidth: 360
                 }
@@ -82,7 +98,7 @@ Control {
                 Layout.fillWidth: true
                 Layout.preferredHeight: item ? item.implicitHeight : 0
                 Layout.minimumHeight: Layout.preferredHeight
-                active: configurator.provider.watchlist !== undefined && configurator.provider.watchlist !== null
+                active: !!configurator.provider && configurator.provider.watchlist !== undefined && configurator.provider.watchlist !== null
                 visible: configurator.watchlistVisible && active
                 sourceComponent: Component { WatchlistPanel { provider: configurator.provider; palette: configurator.palette } }
             }
@@ -91,7 +107,7 @@ Control {
                 Layout.fillWidth: true
                 Layout.preferredHeight: item ? item.implicitHeight : 0
                 Layout.minimumHeight: Layout.preferredHeight
-                active: configurator.provider.batchItems !== undefined && configurator.provider.batchItems !== null
+                active: !!configurator.provider && configurator.provider.batchItems !== undefined && configurator.provider.batchItems !== null
                 visible: configurator.batchVisible && active
                 sourceComponent: Component { BatchPanel { provider: configurator.provider } }
             }
@@ -99,8 +115,8 @@ Control {
                 id: connectionStatus
                 textFormat: Text.PlainText
                 objectName: "statusLabel"
-                text: configurator.provider.statusText
-                color: configurator.provider.connected ? Theme.success : Theme.textSecondary
+                text: configurator.provider ? configurator.provider.statusText : ""
+                color: configurator.details && configurator.details.connected ? Theme.success : Theme.textSecondary
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
             }

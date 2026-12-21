@@ -104,8 +104,9 @@ void ColumnArrangement::setColumns(const QVariantList& columns)
 		spec.shown = map.value(QStringLiteral("shown"), true).toBool();
 		specs_.append(spec);
 	}
-	Q_EMIT columnsChanged();
+	// The order is made whole before anyone is told: a handler may move a column.
 	load();
+	Q_EMIT columnsChanged();
 }
 
 bool ColumnArrangement::touched() const
@@ -213,9 +214,13 @@ bool ColumnArrangement::move(const QString& id, int index)
 		return false;
 	order.removeAt(from);
 	int first = 0, last = int(order.size());
-	while (first < last && !spec(order.at(first))->anchor.isEmpty() && spec(order.at(first))->anchor == QLatin1String("start"))
+	const auto anchored = [this, &order](qsizetype at, const char* anchor) {
+		const auto* known = spec(order.at(at));
+		return known && known->anchor == QLatin1String(anchor);
+	};
+	while (first < last && anchored(first, "start"))
 		++first;
-	while (last > first && spec(order.at(last - 1))->anchor == QLatin1String("end"))
+	while (last > first && anchored(last - 1, "end"))
 		--last;
 	index = std::clamp(index, first, last);
 	order.insert(index, id);

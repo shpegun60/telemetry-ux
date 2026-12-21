@@ -13,8 +13,10 @@
 #include <QtQml/qqmlregistration.h>
 #include <deque>
 #include <limits>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace telemetry::ux {
@@ -93,6 +95,16 @@ public:
 	void setPaths(quint64 membership, QHash<quint64, QString> paths, QHash<QString, bool> categorical = {}, qint64 at = 0);
 	// An enum value's state names by code, for its lane and its chip (LP-1d).
 	void setStates(const QString& path, QHash<qint64, QString> names);
+	// The code a reading's number stands for, as setStates keys it: the
+	// number cut to what a qint64 holds, so that a 64-bit code never makes
+	// an out-of-range conversion.
+	[[nodiscard]] static qint64 stateCode(double number) noexcept
+	{
+		constexpr double limit = 9223372036854775808.0; // 2^63
+		if (!(number > -limit))
+			return std::numeric_limits<qint64>::min();
+		return number >= limit ? std::numeric_limits<qint64>::max() : static_cast<qint64>(number);
+	}
 	// A value's unit as its device declares it (VL-1), for its chip, its
 	// difference and its Measure row; empty where it declares none.
 	void setUnit(const QString& path, const QString& unit);
@@ -130,8 +142,52 @@ public:
 	Q_INVOKABLE QString beyondWords(const QString& path, const QVariant& value) const;
 	// Every reading kept, over every ring.
 	[[nodiscard]] std::size_t total() const noexcept { return store_->total; }
-	// A completed read: each of its rows appended to its value's ring.
+	// A completed read: each of its rows appended to its value's ring. This is
+	// the provider's door and is shaped by the protocol: a series is
+	// `id | leaf << 32` (setPaths), and a row counts as a reading only when the
+	// frame is Current and its native, item and value statuses are 0 - three of
+	// them default to -1, "no reading". A row that carries a value but has a
+	// status left at -1 is drawn as a gap, and says so once as a warning. A
+	// program with its own numbers uses append(path, reading) below.
 	void append(const WatchFrame& frame);
+
+	// A program's own samples (Q12): a number of path, with no WatchFrame,
+	// no protocol ID and no setPaths. Every rule of the live readings
+	// applies as it does to a frame's: the last ten minutes and at most
+	// 65,536 readings of a path, and all paths together at most keptTotal
+	// (256 MB), the oldest dropped first - of values no longer fed, then of
+	// values not plotted, the plotted last. Nothing grows without bound;
+	// setRecorded and appendRecorded are for a recording and are not these.
+	//
+	// The time base. Each reading carries its own time, ns, on the steady
+	// clock the frames carry - std::chrono::steady_clock's own epoch, which
+	// nowNs() reads - so a program that samples faster than it delivers
+	// keeps the true time of every sample. A program with a clock of its own
+	// converts at the door: ns = nowNs() - (its now - the sample's time). The
+	// Plot's time of day comes from anchor(), the wall clock at one steady
+	// instant, set by the first reading of the first path fed (or frame)
+	// and never moved by append: a sample taken at a steady time shows at
+	// that time's wall-clock reading. A reading older than the ring's
+	// newest joins at its place by time; one more than ten minutes older
+	// than the newest is dropped at once. NaN marks "no number" and breaks
+	// the line, as everywhere (the Plot draws no line through it).
+	// A path fed this way counts as watched, so its chip never says "not
+	// read since"; it is plottable at once (plot, plotMany) and numeric -
+	// a bool or an enum is fed as 0/1 or its code and drawn as a number.
+	//
+	// Threads. Only the thread this WatchTraces lives in, the GUI thread
+	// for one a QML engine shows: the rings are not locked, and the
+	// notification is queued on the application's loop (one appended() per
+	// event-loop turn, as every feed). A program that samples on another
+	// thread hands the readings over (queued signal, or a mutex-guarded
+	// buffer drained on the GUI thread) and calls append there; a debug
+	// build asserts the thread.
+	//
+	// One notification per call, whatever the number of readings: a burst
+	// of high-rate samples is one call of the span form. An empty span or an
+	// empty path does nothing.
+	void append(const QString& path, TraceReading reading);
+	void append(const QString& path, std::span<const TraceReading> readings);
 
 	[[nodiscard]] const std::deque<TraceReading>* readings(const QString& path) const;
 	Q_INVOKABLE bool categorical(const QString& path) const;
@@ -317,6 +373,9 @@ private:
 		bool axisFromStart = false;
 		QHash<quint64, QString> paths;
 		QSet<QString> watched;
+		// Paths a program feeds with append(path, ...): watched, whatever the
+		// Watchlist's membership says.
+		QSet<QString> fed;
 		std::deque<Pause> pauses;
 		QHash<QString, bool> categorical;
 		QHash<QString, QHash<qint64, QString>> states;
@@ -339,6 +398,8 @@ private:
 		std::size_t total = 0;
 		quint64 revision = 0;
 		bool announcing = false;
+		// A frame row with a value and a status left at the default said so.
+		bool warnedDefaults = false;
 		// Every Plot on these readings.
 		QList<QPointer<WatchTraces>> views;
 	};

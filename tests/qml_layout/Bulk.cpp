@@ -1,4 +1,5 @@
 // A real QQuickWindow exercises marking without changing editor selection or I/O. MIT.
+#include "../support/ScriptedWatch.hpp"
 #include "../support/PanelFakes.hpp"
 #include "ScriptSteps.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
@@ -97,6 +98,7 @@ int main(int argc, char** argv) {
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     telemetry::ux::registerQmlTypes();
     telemetry::ux::fakes::FakeDeviceTree::registerQml();
+    telemetry::ux::fakes::ScriptedWatch::registerQml();
     qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& message) {
         if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) ++warnings;
         std::fprintf(stderr, "%s\n", qPrintable(message));

@@ -128,7 +128,5 @@ palette background so pale outcome/status text remains readable.
 The host
 can unload its view after disconnect while the same engine and provider remain
 alive; queued layout work must not warn or touch destroyed tree items. Valid
-embedding runs retain strict QML-warning checks. The missing required-provider
-case runs in a separate negative process: Qt may emit constructor binding
-diagnostics before rejecting the missing dependency. The exact required-property
-creation error is checked, and the complete negative log is retained.
+embedding runs retain strict QML-warning checks. The no-provider case runs in a separate
+process: `provider` is optional (UX-4c), so a `Configurator {}` with none loads, with no error.

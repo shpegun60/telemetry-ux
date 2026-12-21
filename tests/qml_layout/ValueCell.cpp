@@ -512,6 +512,29 @@ int main(int argc, char** argv)
 		named(content, QStringLiteral("elsewhere"))->forceActiveFocus();
 		settle();
 		CHECK(committed() == 2 && !draft->property("open").toBool());
+		// "Enter code..." in a draft, left with nothing typed, writes nothing:
+		// "" is no value, whatever Enter, Tab or a click away says.
+		{
+			auto* coded = named(content, QStringLiteral("draftCodeCell"));
+			auto* codeLog = window->findChild<QObject*>(QStringLiteral("codeLog"));
+			CHECK(coded && codeLog);
+			auto* codeChoice = named(coded, QStringLiteral("valueChoice"));
+			CHECK(codeChoice);
+			for (const Qt::Key leave : {Qt::Key_Return, Qt::Key_Tab}) {
+				CHECK(QMetaObject::invokeMethod(coded, "begin"));
+				settle();
+				CHECK(QMetaObject::invokeMethod(codeChoice, "activated", Q_ARG(int, 3)));
+				settle();
+				CHECK(coded->property("manualCode").toBool());
+				QTest::keyClick(window, leave);
+				settle();
+				if (coded->property("open").toBool()) {
+					QTest::keyClick(window, Qt::Key_Escape);
+					settle();
+				}
+				CHECK(codeLog->property("committed").toList().isEmpty());
+			}
+		}
 		// Q2 (VL-3): a number typed with its declared unit after it is the
 		// number - after one space or none, the exact unit only - and a text
 		// that is a value as typed keeps its last letter.
