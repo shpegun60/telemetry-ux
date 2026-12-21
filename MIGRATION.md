@@ -4211,3 +4211,23 @@ The SDK's changes between the two were read for what this library meets:
 
 Built against the SDK installed at that revision with `-Wall -Wextra -Werror`; `tests/qt_connection` and
 `tests/packages` pass unchanged.
+
+## A deliberate close leaves the line quiet first (December 2026)
+
+`TelemetrySession::close()` with a request on the wire used to disconnect at once, and the SDK retires such a
+session as recoverable: `recoveryRequired()` turned true and any other address was refused ("Reconnect the
+previous peer to finish session recovery"). With a watch running that was the usual case. Now a close that finds
+the session busy stops the session's reading, waits for what is on the wire to be answered (`progressed`,
+`admissionChanged`, `stateChanged`), and then disconnects; it disconnects anyway after 10 s (the SDK's exchange
+time limit; a request's own limit is 30 s and the transport waits 250 ms more), and recovery then applies as
+before. A close with nothing on the wire, a link that drops on its own, and destruction are unchanged and
+immediate. While a close waits, `connected()` stays true and `open()` is refused with `problem()` saying the
+connection is closing (it does not queue); the refusal clears when the close ends.
+
+| Added (library header `Telemetry/UX/WatchSource.hpp`) | Why |
+| --- | --- |
+| `holdReads(ConnectionSession*, bool)` and `readsHeld(const ConnectionSession*)` | The one switch every poller consults: the sources of `watchSource()` (the Watchlist, the Plot's reads, `ValueReader`, the Reading host), the Batch and the endpoint previews report busy while it is held, and `ArrayReader` asks for nothing. `TelemetrySession` is the only caller; it keeps the hold on the session as a dynamic property, so it goes with the session |
+
+No call site changes. `tests/qml_session` closes plainly again, with a watch running, before every other address,
+and holds two checks of its own: a close with a poll on the wire repeated twelve times against two devices, and a
+close whose request never answers (a relay that stops the answers) that ends at its bound with recovery required.

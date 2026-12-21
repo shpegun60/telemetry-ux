@@ -137,6 +137,8 @@ private:
 	void refuse(const QString& why);
 	void keep();
 	void putWatchPaths();
+	// A close waits for the line to go quiet; this ends it, at once or at its bound.
+	void settleClose(bool bound = false);
 	// The reader behind this session's elements, made with the first.
 	ValueReader* reader();
 	ArrayReader* arrays();
@@ -152,10 +154,11 @@ private:
 	QStringList watchPaths_;
 	QPointer<TelemetryLink> link_;
 	int port_ = 5577, fieldInterval_ = 500;
-	QTimer again_;
+	QTimer again_, closeBound_;
 	int reconnectInterval_ = 0;
 	// wanted_: from open() until close().
-	bool autoConnect_ = false, watchPathsPut_ = true, wanted_ = false;
+	// closing_: close() has stopped the reading and waits for what is on the wire.
+	bool autoConnect_ = false, watchPathsPut_ = true, wanted_ = false, closing_ = false;
 	// The program's word; whether a device can be changed now is the binding's.
 	bool allowChanges_ = false;
 };

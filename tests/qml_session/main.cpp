@@ -15,6 +15,9 @@
 #include <telemetry/Telemetry.hpp>
 #include <QtCore/QElapsedTimer>
 #include <QtGui/QGuiApplication>
+#include <QtNetwork/QHostAddress>
+#include <QtNetwork/QTcpServer>
+#include <QtNetwork/QTcpSocket>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QJSValue>
@@ -30,6 +33,7 @@
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#include <utility>
 
 namespace ux = telemetry::ux;
 namespace qt = telemetry::integration::qt;
@@ -363,12 +367,10 @@ void window()
 	CHECK(await([&] { return session->connected(); }));
 	CHECK(await([&] { return endpoint(provider.endpoints(), QStringLiteral("device/Config")).isValid(); }));
 
-	// A connection ended with a request on the wire needs the same peer to finish
-	// its recovery, and refuses another address (SDK #135): the watch ends and the
-	// line goes quiet before each close that is followed by another address.
+	// A close with the watch running, and another address after it: the close
+	// leaves the line quiet before it disconnects, so nothing is left to recover
+	// (SDK #135 refuses another address until the same peer finishes a recovery).
 	const auto closeQuietly = [&] {
-		provider.stopWatch();
-		QTest::qWait(300);
 		session->close();
 		return await([&] { return !session->connected(); }) && !session->connection()->recoveryRequired();
 	};
@@ -404,6 +406,98 @@ void window()
 	provider.startWatch();
 	engine.reset();
 	CHECK(await([&] { return !device.listener.connected(); }));
+}
+
+// A device behind a relay that can stop passing its answers back: a request that
+// never comes home.
+struct Relay {
+	QTcpServer server;
+	QTcpSocket* toClient = nullptr;
+	QTcpSocket toDevice;
+	bool mute = false;
+
+	explicit Relay(quint16 device)
+	{
+		CHECK(server.listen(QHostAddress::LocalHost));
+		QObject::connect(&server, &QTcpServer::newConnection, &server, [this, device] {
+			toClient = server.nextPendingConnection();
+			toDevice.connectToHost(QHostAddress::LocalHost, device);
+			QObject::connect(toClient, &QTcpSocket::readyRead, toClient, [this] { toDevice.write(toClient->readAll()); });
+			QObject::connect(&toDevice, &QTcpSocket::readyRead, toClient, [this] {
+				const auto bytes = toDevice.readAll();
+				if (!mute)
+					toClient->write(bytes);
+			});
+		});
+	}
+	quint16 port() const { return server.serverPort(); }
+};
+
+// A close with a watch running does not leave the session to be recovered, and
+// lets another address in; repeated, since the request on the wire is a matter of timing.
+void quietClose()
+{
+	voltage = 230.5F;
+	Device first, second;
+	ux::TelemetrySession session;
+	session.setAllowChanges(true);
+	auto& provider = *session.provider();
+	provider.setWatchIntervalMs(1);
+	bool started = false;
+	for (int round = 0; round < 12; ++round) {
+		auto& device = round % 2 ? second : first;
+		session.setPort(int(device.listener.port()));
+		CHECK(session.open() && await([&] { return session.connected(); }));
+		CHECK(await([&] { return provider.connected(); }));
+		if (!std::exchange(started, true))
+			CHECK(provider.addWatchPaths({QStringLiteral("measure/Voltage")}).value(QStringLiteral("status")) == QStringLiteral("ok"));
+		provider.startWatch();
+		CHECK(await([&] { return watched(provider, QStringLiteral("measure/Voltage")) == QStringLiteral("230.5"); }));
+		// A poll is on the wire: the close is the one that used to cut it off.
+		CHECK(await([&] { return session.connection()->busy(); }));
+		session.close();
+		// While it waits, another address is refused in words, and is not made.
+		if (session.connected()) {
+			CHECK(!session.open() && session.problem().contains(QStringLiteral("is closing")));
+			CHECK(!session.connecting());
+		}
+		CHECK(await([&] { return !session.connected(); }));
+		CHECK(!session.connection()->recoveryRequired() && session.problem().isEmpty());
+		// The other device, at once.
+		auto& other = round % 2 ? first : second;
+		session.setPort(int(other.listener.port()));
+		CHECK(session.open() && await([&] { return session.connected(); }));
+		session.close();
+		CHECK(await([&] { return !session.connected(); }) && !session.connection()->recoveryRequired());
+	}
+}
+
+// A close whose request never answers still ends, at its bound, and says what the
+// SDK says: the same peer has to finish the recovery.
+void closeOnSilence()
+{
+	voltage = 230.5F;
+	Device device;
+	Relay relay(device.listener.port());
+	ux::TelemetrySession session;
+	auto& provider = *session.provider();
+	provider.setWatchIntervalMs(1);
+	session.setPort(int(relay.port()));
+	CHECK(session.open() && await([&] { return session.connected(); }));
+	CHECK(provider.addWatchPaths({QStringLiteral("measure/Voltage")}).value(QStringLiteral("status")) == QStringLiteral("ok"));
+	provider.startWatch();
+	CHECK(await([&] { return watched(provider, QStringLiteral("measure/Voltage")) == QStringLiteral("230.5"); }));
+	relay.mute = true;
+	CHECK(await([&] { return session.connection()->busy(); }));
+	QElapsedTimer waited;
+	waited.start();
+	session.close();
+	// It waits for the answer, which does not come.
+	QTest::qWait(1000);
+	CHECK(session.connected() && !session.connection()->recoveryRequired());
+	CHECK(await([&] { return !session.connected(); }, 15000));
+	CHECK(waited.elapsed() > 5000 && waited.elapsed() < 13000);
+	CHECK(session.connection()->recoveryRequired());
 }
 
 // Without autoConnect nothing is done until it is asked; the defaults.
@@ -1745,6 +1839,8 @@ int main(int argc, char** argv)
 	controlsOfTheStyle();
 	arrays();
 	kept();
+	quietClose();
+	closeOnSilence();
 	QTest::qWait(50);
 	std::printf("Qml session checks=%u warnings=%u\n", checks, warnings);
 	return warnings == 0 ? 0 : 1;

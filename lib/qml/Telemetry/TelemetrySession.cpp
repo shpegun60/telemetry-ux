@@ -9,6 +9,7 @@
 #include "TelemetryLink.hpp"
 #include "Telling.hpp"
 #include <Telemetry/UX/ValueReader.hpp>
+#include <Telemetry/UX/WatchSource.hpp>
 #include <QtCore/QTimer>
 #include <algorithm>
 #include <utility>
@@ -16,11 +17,24 @@
 namespace telemetry::ux {
 using integration::qt::ConnectionSession;
 
+namespace {
+// How long a deliberate close waits for what is on the wire: the SDK's own
+// exchange time limit. A request's limit is 30 s and the transport waits it
+// out and 250 ms more; a device silent for this long is not coming back, and
+// the session then retires as recoverable, as it does for any close that cuts a request off.
+constexpr int quietBoundMs = 10000;
+} // namespace
+
 TelemetrySession::TelemetrySession(QObject* parent)
     : QObject(parent), provider_(binding_.createProvider())
 {
 	again_.setSingleShot(true);
 	connect(&again_, &QTimer::timeout, this, &TelemetrySession::open);
+	closeBound_.setSingleShot(true);
+	connect(&closeBound_, &QTimer::timeout, this, [this] { settleClose(true); });
+	connect(&session_, &ConnectionSession::progressed, this, [this] { settleClose(); });
+	connect(&session_, &ConnectionSession::admissionChanged, this, [this] { settleClose(); });
+	connect(&session_, &ConnectionSession::stateChanged, this, [this] { settleClose(); });
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::keep);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::stateChanged);
 	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::deviceChanged);
@@ -222,6 +236,10 @@ void TelemetrySession::setLink(TelemetryLink* link)
 
 bool TelemetrySession::open()
 {
+	if (closing_) {
+		refuse(tr("The connection is closing: the requests on the wire are being answered first."));
+		return false;
+	}
 	if (session_.ready() || session_.connecting())
 		return false;
 	if (link_) {
@@ -293,8 +311,32 @@ void TelemetrySession::close()
 	again_.stop();
 	const QPointer<TelemetrySession> alive(this);
 	refuse({});
+	if (!alive || closing_)
+		return;
+	// A request still on the wire cut off by the disconnect leaves the session to be
+	// recovered from the same peer: the reading stops, what is out is answered, then it ends.
+	if (session_.ready() && session_.busy()) {
+		closing_ = true;
+		holdReads(&session_, true);
+		closeBound_.start(quietBoundMs);
+		return;
+	}
+	session_.disconnect();
+}
+
+void TelemetrySession::settleClose(bool bound)
+{
+	if (!closing_ || (!bound && session_.ready() && session_.busy()))
+		return;
+	closing_ = false;
+	closeBound_.stop();
+	const QPointer<TelemetrySession> alive(this);
+	refuse({});
+	if (!alive)
+		return;
+	session_.disconnect();
 	if (alive)
-		session_.disconnect();
+		holdReads(&session_, false);
 }
 
 DynamicConfiguratorProvider* TelemetrySession::newProvider()
