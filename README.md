@@ -9,6 +9,14 @@ one existing client/FIFO per session. Complete application examples live under
 `examples/`; the root CMake project builds the reusable
 Qt view by default; applications and SDK-backed providers are explicit options.
 
+## Version and the API
+
+This is version `1.0.0`, paired with Telemetry SDK `1.0.0` (the revision in
+`.github/release-pair.json`). The API is frozen: `1.0.x` fixes without breaking it, `1.1.0`
+adds compatible features, `2.0.0` is for an incompatible change. The frozen surface is listed in
+[`api/listing.txt`](api/listing.txt) and held by `tools/api_listing/check.py` in CI; what it covers
+and does not is in [MIGRATION.md](MIGRATION.md#100-the-api-frozen-december-2026).
+
 ## Universal Inspector
 
 The [Inspector](examples/inspector/README.md) discovers an unknown device, reads

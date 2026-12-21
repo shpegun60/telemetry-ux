@@ -6,7 +6,22 @@ It has no Telemetry SDK, transport, client, FIFO, Descriptor parser or snapshot
 ownership. The host owns a non-null QObject provider and its models for the
 entire view lifetime. The existing InspectorController is one dynamic provider. The optional
 
-Internal helpers are not API even where they appear among the module's types: `DragImages` (the drag badge's private image folder) is one; the module has no internal URI, so it is registered like the rest and may change without notice.
+Internal types are not API: `DragImages` (the drag badge's private image folder) is a C++ one that is registered like the rest and may change without notice, and 28 of the module's QML files are marked internal (below).
+
+## Public and internal QML types (frozen in 1.0.0)
+
+The 43 public types of `Telemetry.UX` are frozen with the rest of the API (see [MIGRATION.md](../../../../MIGRATION.md#100-the-api-frozen-december-2026)).
+The 28 internal ones are the implementation details of the panels: the installed `qmldir` says `internal`, so only this module's own files may name them,
+and they may change without notice. Nothing was removed.
+
+- **Panels:** `Configurator`, `FieldEditor`, `CommandPanel`, `ServicePanel`, `EndpointPanel`, `EndpointTreePanel`, `WatchlistPanel`, `BatchPanel`, `TracePlot`, `DeviceFilesPanel`, `DeviceTransfersPanel`, `FileViewer`.
+- **The Viewer's views, each usable on its own:** `HexPane`, `TextPane`, `TablePane`, `JsonView`, `DescriptorView`, `ValuesView`, `CapabilityView`, `ModbusMapView`.
+- **Dialogs, toolbars and lines:** `ModbusExportDialog`, `UnsavedChangesDialog`, `FileEditTools`, `UndoButtons`, `UndoNotice`, `LogLine`, `IconToolButton`, `LinkButton`, `FoldTitle`, `ProgressLine`.
+- **Pieces any panel of a program can use:** `ThemedPane`, `PathLabel`, `TypeLabel`, `ErrorGlyph`, `Chevron`, `TreeChevron`, `ValueCell`, `ValuesRow`, `FoldMemory`, `DragBadge`, `DropGhost`.
+- **Styling:** the singletons `Theme` and `Type`.
+- **Internal:** `BatchAddRow`, `BranchGuide`, `ColumnHeader`, `DecodedTreeView`, `DescriptorRow`, `DeviceFileAccessLetter`, `DeviceFileMenu`, `DeviceFileProperties`, `DeviceFileRow`, `EndpointTreeRow`, `FindBar`, `GridCells`, `HouseTree`, `InspectorTable`, `KindIcon`, `KindsMenuItem`, `PathAddRow`, `PathAddRowCandidate`, `PlainToolTip`, `PlotAddChip`, `RowCheckBox`, `RowMenu`, `RowMenuItem`, `RowMenuSeparator`, `TreeGuides`, `TreeRowFill`, `ValueProperties`, `WatchAddRow`.
+
+The rule the split follows: mark internal only the implementation details of the panels; a standalone universal component that a third-party application could use stays public; remove nothing; that no consumer uses a component today is no reason to make it internal.
 
 ```qml
 import Telemetry.UX
@@ -42,8 +57,9 @@ observe one provider, sharing its selection and busy state.
 
 `Configurator` also accepts `headerComponent` and `footerComponent` for host
 content around the complete view. Narrow panels display only their category's
-operation history. `EndpointPanel` and `PlainToolTip` are implementation details;
-applications should use the four public components above.
+operation history. `EndpointPanel` is the base of the three narrow panels (a host that wants one panel with all
+three sections may use it, as the client does) and `PlainToolTip` is internal; applications should
+use the four public components above.
 
 The provider exposes notifying properties:
 

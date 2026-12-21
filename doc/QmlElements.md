@@ -1,6 +1,8 @@
 # A device's program in QML
 
-Everything a program of one's own declares, in one place. To start from nothing, go
+Everything a program of one's own declares, in one place. **Frozen since 1.0.0:** what this page documents
+is API; a member removed or changed needs a major version and a [MIGRATION](../MIGRATION.md#100-the-api-frozen-december-2026)
+entry, and `tests/qml_recording` fails on a documented member that is gone, as it does on an undocumented one. To start from nothing, go
 through [Your device in 15 minutes](YourDeviceIn15Minutes.md) first.
 
 ```qml

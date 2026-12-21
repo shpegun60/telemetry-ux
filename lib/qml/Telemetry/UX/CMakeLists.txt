@@ -2,6 +2,17 @@
 # Qt 6.12 places it under /qt/qml, a default import path.
 # Theme (colour roles) and Type (the type scale) are singletons a host may set.
 set_source_files_properties(Theme.qml Type.qml DropGhost.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+# The panels' implementation details are internal: the installed qmldir says so, and only this
+# module's own files may name them. What a program could use on its own, and every type a host
+# or a test names, stays public (README.md in this directory lists both).
+set_source_files_properties(
+    BatchAddRow.qml BranchGuide.qml ColumnHeader.qml DecodedTreeView.qml DescriptorRow.qml
+    DeviceFileAccessLetter.qml DeviceFileMenu.qml DeviceFileProperties.qml DeviceFileRow.qml
+    EndpointTreeRow.qml FindBar.qml GridCells.qml HouseTree.qml InspectorTable.qml KindIcon.qml
+    KindsMenuItem.qml PathAddRow.qml PathAddRowCandidate.qml PlainToolTip.qml PlotAddChip.qml
+    RowCheckBox.qml RowMenu.qml RowMenuItem.qml RowMenuSeparator.qml TreeGuides.qml TreeRowFill.qml
+    ValueProperties.qml WatchAddRow.qml
+    PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
 qt_add_qml_module(telemetry_ux_configurator STATIC NO_PLUGIN NO_CACHEGEN
     URI Telemetry.UX VERSION 1.0
     DEPENDENCIES QtQuick QtQuick.Shapes

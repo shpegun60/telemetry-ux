@@ -4270,3 +4270,48 @@ Inspector tests that read it expect that.
 A consumer that pinned `0.1.0` changes the number in its `find_package` and takes the SDK at `1.0.0`; the
 pair is taken together. This entry moves the version and the pin only: no API changes here. The sections
 above stay as the record of the earlier versions, with their `0.1.0` labels.
+
+## 1.0.0: the API frozen (December 2026)
+
+From `1.0.0` the surface below is frozen with the SDK's `1.0.0` (the pair named in `.github/release-pair.json`).
+The policy is the owner's: `1.0.x` fixes without breaking the API; `1.1.0` and later add compatible features;
+`2.0.0` is the version for an incompatible change.
+
+**What is frozen** (source compatibility; every library here is static, so no binary interface is held):
+
+- The QML modules `Telemetry`, `Telemetry.Recording`, `Telemetry.Serial`, `Telemetry.UX` and `TelemetryDark`: their
+  public types, and each type's properties, signals, methods and enums. In `Telemetry.UX` that is the facets
+  (`PanelFacet` and the facets of the panels), the panels, `Theme` and `Type`; the root-level `property`, `signal` and
+  `function` members of the public QML files are part of it.
+- The C++ headers the package installs, `PanelProvider`, `WatchTraces` with `append(path, ...)`, and the CMake package
+  `TelemetryUX` with its components and targets (`SameMajorVersion`).
+- Of `DynamicConfiguratorProvider` only the host API that design section 3.6 of the client's `AC1H_API_DESIGN.md` names:
+  `setBinding`, `deviceName`, `setHistory`, `setPresentation`/`presentationProblem`, the project persistence
+  (`watchBindings`, `addWatchBindings`, `restoreWatchBindings`, `watchRowFormats`/`setWatchRowFormats`,
+  `restoreWatchLimits`), the recording feed and the Log. The provider's other C++ methods are the concrete class's own
+  and are not frozen by this entry.
+- The npm package `telemetry-ux`, with its `web/*.d.ts` and the `exports` of `package.json`.
+
+**Held by a listing.** `api/listing.txt` lists that surface line by line: the installed `.qmltypes` members of the five
+modules (normalised), the `qmldir` type lines (so an internal mark is part of it), the root-level declarations of the
+public QML files, `Telemetry.Serial` (from its header), `web/*.d.ts` and the installed header paths.
+`tools/api_listing/check.py` regenerates it in the job "Installed Dynamic QML Configurator (Linux)". It fails when the
+committed listing is stale, and on a pull request when a line was removed or changed, unless `VERSION`'s major rose and
+`MIGRATION.md` changed in the same pull request. Additions pass. Removing or changing a listed line needs a major
+version and an entry here.
+
+**What the listing does not guard.** It catches only part of the incompatible interface changes: a change inside a C++
+signature that it does not carry (a default argument, a narrowed template, a changed return value of the same type)
+passes it. And it says nothing of behaviour: that a compatible interface still behaves compatibly is held by the
+regression suites, which stay as important as before: `tests/qml_session`, `tests/qml_life`, `tests/qt_device`,
+`tests/qt_connection`, `tests/device_files`, `tests/dynamic_qml_configurator`, `tests/qml_layout`,
+`tests/qml_recording`, `tests/qml_package` (the installed package from a consumer's side) and `tests/packages` (every
+configuration of the package), with the web and example suites.
+
+**Internal types.** In `Telemetry.UX` the panels' implementation details are marked internal (`QT_QML_INTERNAL_TYPE`, the
+installed `qmldir` says `internal`): only the module's own files may name them. Nothing was removed and no file moved;
+the 28 are the rows, menus, popups and helpers the panels are made of, listed in `lib/qml/Telemetry/UX/README.md`. A
+standalone component a program could use on its own, and everything a host or a test names, stays public.
+
+`QmlElements.md` is frozen with the rest, and its check (`tests/qml_recording`) runs both ways: an undocumented member
+fails, and so does a documented one that is gone.

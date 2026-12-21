@@ -580,6 +580,11 @@ jobs:
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
               --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
           done
+      # The frozen surface (api/listing.txt): regenerated from the installed gcc prefix
+      # above; stale fails; on a pull request a removed or changed line needs a higher
+      # major VERSION and a MIGRATION.md change in the same pull request.
+      - name: Frozen API listing
+        run: python3 -B tools/api_listing/check.py --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-gcc"
       - name: Retain QML and installed package evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -27,4 +27,28 @@ with Installed(__doc__) as check:
         missing = [each for each in names if each not in said]
         if missing or element.stem not in page:
             raise RuntimeError(f'doc/QmlElements.md says nothing of {element.stem}: {missing}')
+    # And the other way: what the page says of an element is still there. Each
+    # name in the first cell of a row of its tables is a member of an installed
+    # type, a root-level declaration of a public file, or a type itself.
+    members = set()
+    for types in sorted(p for p in check.prefix['ux'].rglob('*.qmltypes') if p.parent.name in ('Telemetry', 'Recording')):
+        text = types.read_text(encoding='utf8')
+        members |= set(re.findall(r'(?:Property|Method|Signal|Enum) \{[^}]*?name: "(\w+)"', text, re.S))
+        members |= set(re.findall(r'"Telemetry(?:\.Recording)?/(\w+) 1\.0"', text))
+        members |= set(re.findall(r'^\s+"(\w+)",?$', text, re.M))
+    for element in sorted(p for p in check.prefix['ux'].rglob('*.qml') if p.parent.name in ('Telemetry', 'Recording')):
+        text = element.read_text(encoding='utf8')
+        members |= {element.stem, *re.findall(r'^    (?:default |readonly |required )*(?:property [\w<>.]+|signal|function) (\w+)', text, re.M)}
+    # Telemetry.Serial is not built here (it needs Qt SerialPort): its header says.
+    header = (ROOT / 'lib/qml/Telemetry/Serial/SerialLink.hpp').read_text(encoding='utf8')
+    members |= {name for pair in re.findall(r'Q_PROPERTY\([\w:<>]+ (\w+)|Q_INVOKABLE [\w:<>]+ (\w+)', header)
+                for name in pair if name}
+    gone = []
+    for row in page.splitlines():
+        cell = re.match(r'\| (`[^|]*`) \|', row)
+        for name in re.findall(r'`(\w+)(?:\([^`]*\))?`', cell[1]) if cell else []:
+            if name not in members:
+                gone.append(name)
+    if gone:
+        raise RuntimeError(f'doc/QmlElements.md documents what no installed type has any more: {sorted(set(gone))}')
     check.run_check('check', 'telemetry_qml_recording_check', 'Qml recording', 96)

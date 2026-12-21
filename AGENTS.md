@@ -20,3 +20,23 @@ plugin for Claude Code; `dataviz` is a separate skill.
 Why: on 17 November 2026 the owner found windows that looked unstyled. The
 designers had been told only that they *may* use `qt-ui-design`, and most of
 the other skills had not been used at all.
+
+## The API is frozen (1.0.0)
+
+`api/listing.txt` lists the frozen surface (installed `.qmltypes` members, `qmldir`
+type lines, root-level members of the public QML files, `web/*.d.ts`, installed
+header paths). Rules:
+
+- Removing or changing a listed line needs a higher major version in `VERSION`
+  and an entry in `MIGRATION.md`, in the same pull request. Additions are
+  compatible features (a minor version). Fixes (a patch version) do not touch
+  the listing except to repair it.
+- After touching a public type, regenerate with
+  `python3 tools/api_listing/check.py --ux-prefix <installed prefix> --write`
+  and commit the result. CI (the job "Installed Dynamic QML Configurator
+  (Linux)") fails on a stale listing.
+- The listing guards only part of the incompatible changes and nothing of
+  behaviour; the regression suites hold behaviour and stay as important as
+  before.
+- Mark a QML type internal only if it is an implementation detail of the
+  panels; a standalone universal component stays public. Remove nothing.
