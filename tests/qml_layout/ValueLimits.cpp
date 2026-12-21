@@ -431,25 +431,6 @@ int main(int argc, char** argv)
 	SAME(vl::stepped(steppedTrim, QStringLiteral("-120"), ScalarCode::S16, 1), "-100");
 	SAME(vl::stepped(stepCount, QStringLiteral("2147483645"), ScalarCode::S32, 1), "2147483647");
 	SAME(vl::stepped(stepCount, QStringLiteral("-2147483646"), ScalarCode::S32, -1), "-2147483648");
-	// A step the SDK refuses to declare (zero or negative) and one at the width's own
-	// minimum are still held in range with no signed overflow: up by a negative
-	// step goes down, and the minimum's magnitude is taken in unsigned arithmetic.
-	{
-		vl::Facts wide;
-		wide.hasStep = true;
-		wide.number = ScalarCode::S64;
-		wide.step = std::uint64_t(std::int64_t{-5});
-		SAME(vl::stepped(wide, QStringLiteral("0"), ScalarCode::S64, 1), "-5");
-		SAME(vl::stepped(wide, QStringLiteral("0"), ScalarCode::S64, -1), "5");
-		SAME(vl::stepped(wide, QStringLiteral("9223372036854775805"), ScalarCode::S64, -1), "9223372036854775807");
-		wide.step = std::uint64_t(std::numeric_limits<std::int64_t>::min());
-		SAME(vl::stepped(wide, QStringLiteral("0"), ScalarCode::S64, 1), "-9223372036854775808");
-		SAME(vl::stepped(wide, QStringLiteral("0"), ScalarCode::S64, -1), "9223372036854775807");
-		SAME(vl::stepped(wide, QStringLiteral("-5"), ScalarCode::S64, -1), "9223372036854775803");
-		wide.step = std::uint64_t(std::numeric_limits<std::int64_t>::max());
-		SAME(vl::stepped(wide, QStringLiteral("-2"), ScalarCode::S64, 1), "9223372036854775805");
-		SAME(vl::stepped(wide, QStringLiteral("2"), ScalarCode::S64, -1), "-9223372036854775805");
-	}
 	// Floats in the decimals the text and the step show, never 0.30000000000000004.
 	SAME(vl::stepped(steppedGain, QStringLiteral("1"), ScalarCode::F32, 1), "1.5");
 	SAME(vl::stepped(steppedGain, QStringLiteral("9.8"), ScalarCode::F32, 1), "10");

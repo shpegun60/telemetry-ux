@@ -15,21 +15,6 @@
 
 namespace telemetry::ux {
 namespace {
-
-// The ticks from the first to the last by the step, as many as the axis has room
-// for: it ends where the step no longer moves the tick (a step under the spacing
-// of doubles at it) and after a few hundred, whatever the program's range.
-template <class Each>
-void eachTick(double tick, double last, double step, Each&& each)
-{
-	for (int count = 0; count < 512 && tick <= last; ++count) {
-		each(tick);
-		const double next = tick + step;
-		if (!(next > tick))
-			break;
-		tick = next;
-	}
-}
 // 1, 2 or 5 times a power of ten: at most that many steps over a span.
 double niceStep(double span, int most)
 {
@@ -175,8 +160,8 @@ QRectF TelemetryArrayView::area() const
 	const QFontMetricsF metrics(font_);
 	const double step = niceStep(high_ - low_, 5);
 	double widest = 0;
-	eachTick(std::ceil(low_ / step - 1e-9) * step, high_ + step * 1e-6, step,
-	         [&](double tick) { widest = std::max(widest, metrics.horizontalAdvance(tickText(tick, step))); });
+	for (double tick = std::ceil(low_ / step - 1e-9) * step; tick <= high_ + step * 1e-6; tick += step)
+		widest = std::max(widest, metrics.horizontalAdvance(tickText(tick, step)));
 	if (array_)
 		widest = std::max(widest, metrics.horizontalAdvance(array_->unit()));
 	const double left = widest + 8, below = metrics.height() + 6, above = metrics.height() + 6;
@@ -214,14 +199,14 @@ void TelemetryArrayView::paint(QPainter* painter)
 	// The values' lines and numbers, quiet under the curve.
 	const QPen grid(gridColor_, 1);
 	const double step = niceStep(high_ - low_, 5);
-	eachTick(std::ceil(low_ / step - 1e-9) * step, high_ + step * 1e-6, step, [&](double tick) {
+	for (double tick = std::ceil(low_ / step - 1e-9) * step; tick <= high_ + step * 1e-6; tick += step) {
 		const double y = std::round(yOf(tick)) + 0.5;
 		painter->setPen(grid);
 		painter->drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
 		painter->setPen(labelColor_);
 		const auto text = tickText(tick, step);
 		painter->drawText(QPointF(plot.left() - 6 - metrics.horizontalAdvance(text), y + metrics.capHeight() / 2), text);
-	});
+	}
 	const int count = array_ ? array_->count() : 0;
 	if (array_ && !array_->unit().isEmpty()) {
 		painter->setPen(labelColor_);
@@ -234,7 +219,7 @@ void TelemetryArrayView::paint(QPainter* painter)
 	const double begin = first_ * scale.unit, span = step_ * scale.unit * std::max(1, count - 1);
 	const double places = niceStep(std::abs(span), std::max(2, int(plot.width() / 90)));
 	const double least = std::min(begin, begin + span), most = std::max(begin, begin + span);
-	eachTick(std::ceil(least / places - 1e-9) * places, most + places * 1e-6, places, [&](double tick) {
+	for (double tick = std::ceil(least / places - 1e-9) * places; tick <= most + places * 1e-6; tick += places) {
 		const double x = std::round(placeOf(plot, (tick - begin) / (step_ * scale.unit))) + 0.5;
 		painter->setPen(grid);
 		painter->drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
@@ -244,7 +229,7 @@ void TelemetryArrayView::paint(QPainter* painter)
 			text += u' ' + scale.name;
 		const double wide = metrics.horizontalAdvance(text);
 		painter->drawText(QPointF(std::clamp(x - wide / 2, 0.0, std::max(0.0, width() - wide)), height() - metrics.descent() - 1), text);
-	});
+	}
 
 	const auto& values = array_->values();
 	painter->save();

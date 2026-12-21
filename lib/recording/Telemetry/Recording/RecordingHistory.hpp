@@ -169,7 +169,6 @@ private:
         quint32 lane = 0;
         std::shared_ptr<Job> job;
         Delivery done;
-        bool delivered = false; // its result is posted to the consumer and not yet run
     };
     struct Release {
         QString root;

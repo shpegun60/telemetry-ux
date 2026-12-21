@@ -20,9 +20,7 @@
 #include <QtSql/QSqlError>
 #include <QtSql/QSqlQuery>
 #include <algorithm>
-#include <atomic>
 #include <functional>
-#include <thread>
 #include <utility>
 
 using namespace telemetry::recording;
@@ -636,83 +634,6 @@ void memberSeries(const QString& root)
 // A file of the older form (versions 1 to 5, whose series were named
 // "group.name") is not converted: recording into it is refused in words, and
 // the file stays as it was.
-// A frame the store accepted never ends the run: what its worker would refuse is
-// refused at submit(), and a value that could not be read is a status gap.
-void acceptedFramesDoNotFail(const QString& root)
-{
-    RecordingStore store;
-    CHECK(start(store, context(root, QStringLiteral("devices/local_1/recordings/accepted.sqlite"))));
-    CHECK(store.submit(frame(1)) == RecordingStore::Submission::Queued);
-    // No value and no status of any kind says nothing: not a row of the format.
-    auto silent = frame(2);
-    silent.rows[2].width = 0;
-    CHECK(store.submit(silent) == RecordingStore::Submission::Refused);
-    // A field its session never declared; a width other than the declared one
-    // (field 2 is 4 bytes); a session nobody began.
-    auto unknown = frame(2);
-    unknown.rows[0].field = 99;
-    CHECK(store.submit(unknown) == RecordingStore::Submission::Refused);
-    auto narrow = frame(2);
-    narrow.rows[1].width = 2;
-    CHECK(store.submit(narrow) == RecordingStore::Submission::Refused);
-    CHECK(store.submit(frame(2, 3)) == RecordingStore::Submission::Refused);
-    CHECK(store.progress().accepted == 1);
-    // The reply that could not be read as the value (4, InvalidPayload) is a gap
-    // with its status, and the run goes on.
-    auto unreadable = frame(2);
-    unreadable.rows[2].width = 0;
-    unreadable.rows[2].valueStatus = 4;
-    CHECK(store.submit(unreadable) == RecordingStore::Submission::Queued);
-    // A session begun while recording is known to what follows it.
-    CHECK(store.beginSession(session(2)));
-    CHECK(store.submit(frame(3, 2)) == RecordingStore::Submission::Queued);
-    CHECK(store.submit(frame(4, 3)) == RecordingStore::Submission::Refused);
-    CHECK(store.submit(frame(4)) == RecordingStore::Submission::Queued);
-    CHECK(store.stop() && terminal(store));
-    const auto progress = store.progress();
-    CHECK(progress.state == RecordingStore::State::Finished && progress.error.isEmpty());
-    CHECK(progress.accepted == 4 && progress.committed == 4);
-    Database db(progress.databasePath);
-    CHECK(db.scalar(QStringLiteral("SELECT value_status FROM samples WHERE sequence=2 AND ordinal=2")).toInt() == 4);
-    CHECK(db.scalar(QStringLiteral("SELECT raw IS NULL FROM samples WHERE sequence=2 AND ordinal=2")).toBool());
-}
-// A run that is over has only its thread's exit left: the next run waits for the
-// exit and is not refused. The hook holds the worker there, after its end is
-// published and told, so the window is not left to the scheduler.
-void exitingWorker(const QString& root)
-{
-    std::atomic<bool> released{false};
-    std::atomic<int> held{0};
-    detail::setWorkerExitHook([&] {
-        ++held;
-        QElapsedTimer waited;
-        waited.start();
-        while (!released && waited.elapsed() < 3000) QThread::msleep(1);
-    });
-    RecordingStore store;
-    CHECK(start(store, context(root, QStringLiteral("devices/local_1/recordings/exit-first.sqlite"))));
-    CHECK(store.submit(frame(1)) == RecordingStore::Submission::Queued);
-    CHECK(store.stop() && terminal(store));
-    CHECK(waitFor([&] { return held == 1; }));
-    // Over, and the thread still there. Another thread lets it go a little later.
-    std::thread letGo([&] { QThread::msleep(100); released = true; });
-    CHECK(store.start(context(root, QStringLiteral("devices/local_1/recordings/exit-second.sqlite"))));
-    letGo.join();
-    released = false;
-    CHECK(waitFor([&] { return store.progress().state == RecordingStore::State::Recording; }));
-    CHECK(store.stop() && terminal(store) && store.progress().state == RecordingStore::State::Finished);
-    // The same for a reset.
-    CHECK(waitFor([&] { return held == 2; }));
-    std::thread again([&] { QThread::msleep(100); released = true; });
-    CHECK(store.reset() && store.progress().state == RecordingStore::State::Idle);
-    again.join();
-    // A run still going is refused, as before.
-    detail::setWorkerExitHook({});
-    CHECK(start(store, context(root, QStringLiteral("devices/local_1/recordings/exit-third.sqlite"))));
-    CHECK(!store.start(context(root, QStringLiteral("devices/local_1/recordings/exit-fourth.sqlite"))));
-    CHECK(!store.reset());
-    CHECK(store.stop() && terminal(store));
-}
 void oldFiles(const QString& root)
 {
     for (const int version : {1, 2, 3, 4, 5}) {
@@ -758,8 +679,6 @@ int main(int argc, char** argv)
     lifetime(project.path());
     refusals(project.path());
     memberSeries(project.path());
-    acceptedFramesDoNotFail(project.path());
-    exitingWorker(project.path());
     oldFiles(project.path());
     QCoreApplication::processEvents(QEventLoop::AllEvents, 1);
     CHECK(warnings == 0);

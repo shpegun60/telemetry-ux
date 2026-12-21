@@ -423,18 +423,8 @@ inline QString stepped(const Facts& facts, const QString& text, ScalarCode code,
 			const std::int64_t high =
 			    width == 64 ? std::numeric_limits<std::int64_t>::max() : (std::int64_t{1} << (width - 1)) - 1;
 			const std::int64_t low = width == 64 ? std::numeric_limits<std::int64_t>::min() : -high - 1;
-			// In unsigned arithmetic, for any step - a declared one may be negative,
-			// or the width's own minimum, and a signed sum of those overflows. The
-			// way is the step's magnitude up or down; the room is the distance to
-			// the bound, which an unsigned difference holds exactly.
-			const std::uint64_t magnitude = step < 0 ? std::uint64_t{0} - std::uint64_t(step) : std::uint64_t(step);
-			const bool rising = step == 0 ? up : (step > 0) == up;
-			std::int64_t moved = value;
-			if (rising) {
-				moved = magnitude > std::uint64_t(high) - std::uint64_t(value) ? high : std::int64_t(std::uint64_t(value) + magnitude);
-			} else {
-				moved = magnitude > std::uint64_t(value) - std::uint64_t(low) ? low : std::int64_t(std::uint64_t(value) - magnitude);
-			}
+			const std::int64_t moved = up ? (value > high - step ? high : value + step)
+			                              : (value < low + step ? low : value - step);
 			next = std::uint64_t(moved) & mask;
 			break;
 		}

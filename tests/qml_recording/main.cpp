@@ -2,9 +2,7 @@
 // by the SDK's DeviceListener: what is kept and how often, the device gone and
 // back, other values, another file, a file that is none, two writers, the run
 // followed as it is written, and the recording read back by itself. MIT.
-#include <Telemetry/Recording/RecordedValues.hpp>
 #include <Telemetry/Recording/RecordingHistory.hpp>
-#include <Telemetry/Recording/RecordingStore.hpp>
 #include <Telemetry/Recording/TelemetryHistory.hpp>
 #include <Telemetry/TelemetryField.hpp>
 #include <integration/qt/DeviceListener.hpp>
@@ -13,9 +11,7 @@
 #include <telemetry/Telemetry.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
-#include <QtCore/QFileInfo>
 #include <QtCore/QStandardPaths>
-#include <QtCore/QUuid>
 #include <QtCore/QTemporaryDir>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
@@ -26,10 +22,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <array>
 #include <functional>
 #include <memory>
-#include <optional>
 
 namespace ux = telemetry::ux;
 namespace qt = telemetry::integration::qt;
@@ -244,14 +238,9 @@ TelemetryWindow {
 	CHECK(await([&] { return recorder.saved() > with + 2; }) && recorder.recording());
 
 	// Another file: the first is whole, the second has a run of its own.
-	// The first run's thread is still on its way out when the recorder reacts to its
-	// end (held so here, not left to the scheduler): the next is begun at once, not
-	// refused and tried again ten seconds later.
-	rec::detail::setWorkerExitHook([] { QThread::msleep(300); });
 	window->setProperty("kept", QStringList({QLatin1String(counterPath)}));
 	window->setProperty("name", QStringLiteral("second.sqlite"));
-	CHECK(await([&] { return recorder.recording() && recorder.runId() != run && recorder.saved() > 2; }, 4000));
-	rec::detail::setWorkerExitHook({});
+	CHECK(await([&] { return recorder.recording() && recorder.runId() != run && recorder.saved() > 2; }));
 	const auto second = recorder.filePath();
 	CHECK(second.endsWith(QStringLiteral("/second.sqlite")) && QFileInfo(second).isFile());
 	CHECK(await([&] { return past.databasePath() == second; }) && holds(1));
@@ -414,80 +403,6 @@ TelemetryWindow {
 	file.setFile(QStringLiteral("none.txt"));
 	CHECK(await([&] { return history.problem().contains(QStringLiteral("ends in .sqlite")); }) && file.filePath().isEmpty());
 }
-// A reply that came and could not be read as the value it is of (a member the
-// reply lacks, bytes that do not fit): the Watchlist's frame has no value and
-// the statuses of the device's own are all zero. It is recorded as the reply that
-// cannot be read as it (status 4), the run goes on, and it reads back as a gap.
-void unreadableMember(const QString& folder)
-{
-	rec::RecordedSession session;
-	session.key = 1;
-	session.nativeSession = QStringLiteral("1");
-	session.admission = QStringLiteral("1");
-	session.fingerprint = QByteArray::fromHex("0123456789abcdef");
-	session.utcMs = 1000;
-	session.monotonicNs = 100;
-	const auto member = quint64(7) | quint64(1) << 32; // the first value inside Field 7
-	rec::RecordedField field{member, QStringLiteral("device/Config.Gain"), rec::RecordedScalar::F32, false};
-	field.endpoint = 7;
-	session.fields = {field};
-	rec::RecordingContext context;
-	context.folder = QFileInfo(folder).canonicalFilePath();
-	context.file = QStringLiteral("unreadable.sqlite");
-	context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-	context.sourceId = QStringLiteral("local_1");
-	context.sourceConfidence = QStringLiteral("connection-local");
-	context.startedUtcMs = 1000;
-	context.monotonicOriginNs = 100;
-	context.initialSession = session;
-	rec::RecordingStore store;
-	CHECK(store.start(context));
-	CHECK(await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }));
-	const auto read = [&](qint64 sequence, bool value) {
-		ux::WatchFrame frame;
-		frame.sequence = sequence;
-		frame.startedNs = 200 + sequence * 10;
-		frame.completed = {frame.startedNs + 5, 2000};
-		frame.native.value = 0;
-		frame.operation = ux::WatchOperation::FieldRead;
-		frame.phase = ux::WatchCompletionPhase::Current;
-		frame.count = 1;
-		frame.rows[0].id = 7;
-		frame.rows[0].leaf = 1;
-		frame.rows[0].itemStatus = frame.rows[0].valueStatus = 0;
-		if (value) {
-			const std::array<std::byte, 4> one{std::byte{0}, std::byte{0}, std::byte{0x80}, std::byte{0x3f}};
-			frame.rows[0].value.type = {1, ux::WatchScalar::F32, 4, false};
-			CHECK(frame.rows[0].value.assign(one.data(), one.size()));
-		}
-		return ux::recordedFrame(frame, 1);
-	};
-	CHECK(store.submit(read(1, true)) == rec::RecordingStore::Submission::Queued);
-	CHECK(store.submit(read(2, false)) == rec::RecordingStore::Submission::Queued);
-	CHECK(store.submit(read(3, true)) == rec::RecordingStore::Submission::Queued);
-	CHECK(store.stop() && await([&] { return store.progress().state != rec::RecordingStore::State::Draining; }));
-	CHECK(store.progress().state == rec::RecordingStore::State::Finished && store.progress().error.isEmpty() &&
-	      store.progress().committed == 3);
-	rec::RecordingHistory history;
-	rec::HistoryRequest request;
-	request.folder = context.folder;
-	request.file = context.file;
-	request.runId = context.runId;
-	request.session = 1;
-	request.field = member;
-	request.mode = rec::HistoryRequest::Mode::RawRange;
-	request.fromNs = 0;
-	request.throughNs = 100000;
-	std::optional<rec::HistoryResult> result;
-	QObject::connect(&history, &rec::RecordingHistory::finished, &history, [&](const rec::HistoryResult& value) { result = value; });
-	CHECK(history.query(request) != 0 && await([&] { return result.has_value(); }));
-	CHECK(result && result->error.isEmpty() && result->points.size() == 3);
-	if (result && result->points.size() == 3) {
-		const auto& points = result->points;
-		CHECK(points[0].gap == rec::HistoryPoint::Gap::None && points[2].gap == rec::HistoryPoint::Gap::None);
-		CHECK(points[1].gap == rec::HistoryPoint::Gap::Status && points[1].itemValueStatus == 4 && points[1].raw.isEmpty());
-	}
-}
 } // namespace
 
 int main(int argc, char** argv)
@@ -506,11 +421,6 @@ int main(int argc, char** argv)
 		recording(folder.path());
 	}
 	alone();
-	{
-		QTemporaryDir folder;
-		CHECK(folder.isValid());
-		unreadableMember(folder.path());
-	}
 	QDir(own).removeRecursively();
 	std::printf("Qml recording checks=%u warnings=%u\n", checks, warnings);
 	return warnings == 0 ? 0 : 1;

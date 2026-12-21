@@ -590,12 +590,6 @@ void ValueReader::send(const Write& write, const QByteArray& field)
 		bytes = bits;
 	else if (qsizetype(value.offset) + bits.size() <= bytes.size())
 		std::memcpy(bytes.data() + value.offset, bits.constData(), std::size_t(bits.size()));
-	else {
-		// An answer shorter than the value's place in it: nothing of it was set, and
-		// nothing is sent or said to be done.
-		written(write, Outcome::Refused, said("The device's answer could not be read."));
-		return;
-	}
 	// The device has it already: there is nothing to send.
 	if (!field.isEmpty() && bytes == field) {
 		written(write, Outcome::Done, {});

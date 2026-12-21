@@ -39,8 +39,6 @@ struct PathValue {
 	value_limits::Facts facts;
 	// An enum's, by the code's bits at its width.
 	QHash<quint64, QString> names;
-	// The enum's own name, for words about it; empty for any other type.
-	QString enumName;
 
 	explicit operator bool() const
 	{

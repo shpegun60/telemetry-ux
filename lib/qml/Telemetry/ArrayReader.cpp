@@ -54,8 +54,6 @@ ArrayReader::ArrayReader(TelemetrySession& session) : session_(session)
 	timer_.setTimerType(Qt::PreciseTimer);
 	connect(&timer_, &QTimer::timeout, this, [this] { look(); });
 	connect(&session_, &TelemetrySession::stateChanged, this, [this] { later(); });
-	// A new admission is a new device: what was asked of the one before is not waited for.
-	connect(session_.connection(), &integration::qt::ConnectionSession::admissionChanged, this, [this] { later(); });
 }
 
 TelemetryArray::State ArrayReader::add(TelemetryArray& array)
@@ -108,13 +106,6 @@ void ArrayReader::look()
 		return;
 	}
 	const auto now = nowMs();
-	const auto storage = session_.connection()->storage();
-	for (auto& entry : entries_)
-		if (entry.asked && entry.asked->storage != storage) {
-			// Asked of a connection that is gone: its answer is dropped, and this asked again.
-			entry.asked.reset();
-			entry.begunMs = 0;
-		}
 	qint64 next = -1;
 	const auto wake = [&next](qint64 after) { next = next < 0 ? after : std::min(next, after); };
 	for (const auto& path : paths) {
@@ -170,7 +161,6 @@ void ArrayReader::ask(const QString& path, Entry& entry)
 	reply->to = this;
 	reply->path = path;
 	reply->type = type->id;
-	reply->storage = storage;
 	const auto submitted = endpoint.read([reply](const integration::dynamic::DynamicResult& result) noexcept {
 		reply->operation = result.operation;
 		reply->operation.payload = {};
@@ -200,11 +190,6 @@ void ArrayReader::answered(const std::shared_ptr<Reply>& reply)
 		return;
 	at->asked.reset();
 	const auto storage = session_.connected() ? session_.connection()->storage() : nullptr;
-	if (reply->storage != storage) {
-		// Another admission's answer is no number of this device's.
-		later();
-		return;
-	}
 	const auto* type = storage ? storage->schema.type(reply->type) : nullptr;
 	const auto* element = storage ? elementOf(storage->schema, type) : nullptr;
 	if (reply->held && element && reply->bytes.size() == qsizetype(type->elementCount) * qsizetype(element->wireBytes)) {

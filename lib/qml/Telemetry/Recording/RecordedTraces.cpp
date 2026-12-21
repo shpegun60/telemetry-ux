@@ -287,7 +287,6 @@ void RecordedTraces::clear()
     catalogLimited_ = emptyView_ = false;
     pending_.reset();
     tailsOut_ = 0;
-    ++followEpoch_;
     refreshLists();
     tell(Run);
     notify();
@@ -838,7 +837,6 @@ bool RecordedTraces::choose(int index, bool keepPlotted)
     allRuns_ = false;
     traces_.clear();
     tailsOut_ = 0;
-    ++followEpoch_;
     runIndex_ = index;
     // Every time of day of the run: its UTC at its steady-clock origin.
     traces_.setAnchor({row.originNs, row.runUtcMs});
@@ -891,7 +889,6 @@ void RecordedTraces::enterAllRuns(bool keepPlotted)
     joins_.clear();
     traces_.clear();
     tailsOut_ = 0;
-    ++followEpoch_;
     allRuns_ = true;
     // The oldest run's clock is the axis's: every other run is moved onto it
     // by its time of day, so no reading lands before the clock's origin.
@@ -1441,8 +1438,6 @@ void RecordedTraces::follow(bool force)
         return;
     }
     tailsOut_ = int(paths.size());
-    // A read of an earlier follow that finishes late is not counted in this one's.
-    const auto epoch = followEpoch_;
     tell(Refreshing);
     for (const auto& path : paths) {
         auto& curve = curves_.at(path);
@@ -1459,7 +1454,7 @@ void RecordedTraces::follow(bool force)
         // After the newest reading read: every row at a later time.
         if (curve.lastNs > 0)
             request.after = {curve.lastNs, std::numeric_limits<qint64>::max(), 31, true};
-        read(path, Tail, request, 8, [this, path, epoch](Curve* curve, Read& got) {
+        read(path, Tail, request, 8, [this, path](Curve* curve, Read& got) {
             if (curve) {
                 const auto after = curve->lastNs;
                 std::vector<TraceReading> rows;
@@ -1495,7 +1490,7 @@ void RecordedTraces::follow(bool force)
                         loadWhole(path);
                 }
             }
-            if (epoch == followEpoch_ && tailsOut_ > 0 && --tailsOut_ == 0) {
+            if (tailsOut_ > 0 && --tailsOut_ == 0) {
                 updateEmptyView();
                 tell(Refreshed);
             }

@@ -155,7 +155,6 @@ jobs:
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
-      LSAN_OPTIONS: fast_unwind_on_malloc=0:report_objects=1
     steps:
       - name: Checkout UX
         uses: actions/checkout@v4
@@ -478,7 +477,6 @@ jobs:
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
-      LSAN_OPTIONS: fast_unwind_on_malloc=0:report_objects=1
     steps:
       - name: Checkout UX
         uses: actions/checkout@v4

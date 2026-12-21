@@ -1,6 +1,5 @@
 #include "RecordedValues.hpp"
 #include <Telemetry/UX/WatchKey.hpp>
-#include <client/ClientResult.hpp>
 #include <QtCore/QSet>
 #include <algorithm>
 #include <span>
@@ -120,13 +119,6 @@ recording::RecordedFrame recordedFrame(const WatchFrame& frame, qint64 session)
         target.status = row.itemStatus; target.valueStatus = row.valueStatus;
         target.width = row.value.size;
         for (std::size_t b = 0; b < target.raw.size(); ++b) target.raw[b] = std::to_integer<quint8>(row.value.bytes[b]);
-        // A reply that came and could not be read as the value (a member the reply
-        // lacks, bytes that do not fit its type, a reading with no view) has no value
-        // and no status of the device's: it is a gap of the file's own kind, the
-        // reply that cannot be read as it. A row with neither is no row the store takes.
-        if (!target.width && !target.status && !target.valueStatus && !out.status && !out.dispatch &&
-            !out.endpointStatus && !out.codec && !out.valueStatus)
-            target.valueStatus = qint32(client::ValueStatus::InvalidPayload);
     }
     return out;
 }

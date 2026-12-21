@@ -32,9 +32,8 @@ void TelemetryArray::lost()
 		return;
 	auto state = state_;
 	state.available = false;
-	// Its session is gone: no session, as one never given reads.
-	state.status = Status::Idle;
-	state.problem.clear();
+	state.status = Status::NoDevice;
+	state.problem = tr("No device is connected.");
 	take(state);
 }
 
@@ -75,7 +74,7 @@ void TelemetryArray::setInterval(int milliseconds)
 void TelemetryArray::join()
 {
 	reader_ = session() && !path_.isEmpty() ? session()->arrays() : nullptr;
-	take(reader_ ? reader_->add(*this) : State{}, true);
+	take(reader_ ? reader_->add(*this) : State{});
 }
 
 void TelemetryArray::leave()
@@ -85,9 +84,7 @@ void TelemetryArray::leave()
 	reader_ = nullptr;
 }
 
-// Moved: this reads another entry now, whose count of readings is its own and
-// may equal the one before's; its numbers are told when they differ.
-void TelemetryArray::take(const State& state, bool moved)
+void TelemetryArray::take(const State& state)
 {
 	// Both kept: what hears one of these may move this to another path or
 	// destroy it.
@@ -96,7 +93,7 @@ void TelemetryArray::take(const State& state, bool moved)
 	tell(&TelemetryArray::unitChanged, was.unit != now.unit);
 	tell(&TelemetryArray::rangeChanged, was.low != now.low || was.high != now.high);
 	tell(&TelemetryArray::countChanged, was.values.size() != now.values.size());
-	tell(&TelemetryArray::valuesChanged, was.reading != now.reading || (moved && was.values != now.values));
+	tell(&TelemetryArray::valuesChanged, was.reading != now.reading);
 	tell(&TelemetryArray::availableChanged, was.available != now.available);
 	tell(&TelemetryArray::problemChanged, was.problem != now.problem);
 	tell(&TelemetryArray::statusChanged, was.status != now.status);
