@@ -166,8 +166,15 @@ void TelemetryCall::take(const State& state)
 
 bool TelemetryCall::ask(const QVariant& request)
 {
-	if (asked_)
+	if (asked_) {
+		// Not made, and said so: the call on its way goes on and ends as it ends
+		// (finished() is its, and is not told for this one).
+		auto state = state_;
+		state.outcome = Outcome::Refused;
+		state.outcomeText = said("The previous call is still on its way.");
+		take(state);
 		return false;
+	}
 	const Telling tell(*this);
 	// Called from the handler of a property of the last one's end: that end is
 	// told first, while the properties still say how it was.

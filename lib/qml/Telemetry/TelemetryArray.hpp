@@ -88,7 +88,7 @@ private:
 	void lost() override;
 	void join();
 	void leave();
-	void take(const State& state);
+	void take(const State& state, bool moved = false);
 
 	QPointer<ArrayReader> reader_;
 	QString path_;

@@ -552,10 +552,10 @@ jobs:
               --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
               --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            python -B tests/recording/run.py --build-dir "$RUNNER_TEMP/ux-recording-$profile" \
+            LSAN_OPTIONS=fast_unwind_on_malloc=0:report_objects=1 python -B tests/recording/run.py --build-dir "$RUNNER_TEMP/ux-recording-$profile" \
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
               --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            python -B tests/qml_recording/run.py --build-dir "$RUNNER_TEMP/ux-qml-recording-$profile" \
+            LSAN_OPTIONS=fast_unwind_on_malloc=0:report_objects=1 python -B tests/qml_recording/run.py --build-dir "$RUNNER_TEMP/ux-qml-recording-$profile" \
               --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
               --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
