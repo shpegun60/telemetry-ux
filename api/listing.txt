@@ -2720,34 +2720,34 @@ qmldir Telemetry.UX ValueCell 1.0 ValueCell.qml
 qmldir Telemetry.UX ValuesRow 1.0 ValuesRow.qml
 qmldir Telemetry.UX ValuesView 1.0 ValuesView.qml
 qmldir Telemetry.UX WatchlistPanel 1.0 WatchlistPanel.qml
-qmldir Telemetry.UX internal BatchAddRow 1.0 BatchAddRow.qml
-qmldir Telemetry.UX internal BranchGuide 1.0 BranchGuide.qml
-qmldir Telemetry.UX internal ColumnHeader 1.0 ColumnHeader.qml
-qmldir Telemetry.UX internal DecodedTreeView 1.0 DecodedTreeView.qml
-qmldir Telemetry.UX internal DescriptorRow 1.0 DescriptorRow.qml
-qmldir Telemetry.UX internal DeviceFileAccessLetter 1.0 DeviceFileAccessLetter.qml
-qmldir Telemetry.UX internal DeviceFileMenu 1.0 DeviceFileMenu.qml
-qmldir Telemetry.UX internal DeviceFileProperties 1.0 DeviceFileProperties.qml
-qmldir Telemetry.UX internal DeviceFileRow 1.0 DeviceFileRow.qml
-qmldir Telemetry.UX internal EndpointTreeRow 1.0 EndpointTreeRow.qml
-qmldir Telemetry.UX internal FindBar 1.0 FindBar.qml
-qmldir Telemetry.UX internal GridCells 1.0 GridCells.qml
-qmldir Telemetry.UX internal HouseTree 1.0 HouseTree.qml
-qmldir Telemetry.UX internal InspectorTable 1.0 InspectorTable.qml
-qmldir Telemetry.UX internal KindIcon 1.0 KindIcon.qml
-qmldir Telemetry.UX internal KindsMenuItem 1.0 KindsMenuItem.qml
-qmldir Telemetry.UX internal PathAddRow 1.0 PathAddRow.qml
-qmldir Telemetry.UX internal PathAddRowCandidate 1.0 PathAddRowCandidate.qml
-qmldir Telemetry.UX internal PlainToolTip 1.0 PlainToolTip.qml
-qmldir Telemetry.UX internal PlotAddChip 1.0 PlotAddChip.qml
-qmldir Telemetry.UX internal RowCheckBox 1.0 RowCheckBox.qml
-qmldir Telemetry.UX internal RowMenu 1.0 RowMenu.qml
-qmldir Telemetry.UX internal RowMenuItem 1.0 RowMenuItem.qml
-qmldir Telemetry.UX internal RowMenuSeparator 1.0 RowMenuSeparator.qml
-qmldir Telemetry.UX internal TreeGuides 1.0 TreeGuides.qml
-qmldir Telemetry.UX internal TreeRowFill 1.0 TreeRowFill.qml
-qmldir Telemetry.UX internal ValueProperties 1.0 ValueProperties.qml
-qmldir Telemetry.UX internal WatchAddRow 1.0 WatchAddRow.qml
+qmldir Telemetry.UX internal BatchAddRow BatchAddRow.qml
+qmldir Telemetry.UX internal BranchGuide BranchGuide.qml
+qmldir Telemetry.UX internal ColumnHeader ColumnHeader.qml
+qmldir Telemetry.UX internal DecodedTreeView DecodedTreeView.qml
+qmldir Telemetry.UX internal DescriptorRow DescriptorRow.qml
+qmldir Telemetry.UX internal DeviceFileAccessLetter DeviceFileAccessLetter.qml
+qmldir Telemetry.UX internal DeviceFileMenu DeviceFileMenu.qml
+qmldir Telemetry.UX internal DeviceFileProperties DeviceFileProperties.qml
+qmldir Telemetry.UX internal DeviceFileRow DeviceFileRow.qml
+qmldir Telemetry.UX internal EndpointTreeRow EndpointTreeRow.qml
+qmldir Telemetry.UX internal FindBar FindBar.qml
+qmldir Telemetry.UX internal GridCells GridCells.qml
+qmldir Telemetry.UX internal HouseTree HouseTree.qml
+qmldir Telemetry.UX internal InspectorTable InspectorTable.qml
+qmldir Telemetry.UX internal KindIcon KindIcon.qml
+qmldir Telemetry.UX internal KindsMenuItem KindsMenuItem.qml
+qmldir Telemetry.UX internal PathAddRow PathAddRow.qml
+qmldir Telemetry.UX internal PathAddRowCandidate PathAddRowCandidate.qml
+qmldir Telemetry.UX internal PlainToolTip PlainToolTip.qml
+qmldir Telemetry.UX internal PlotAddChip PlotAddChip.qml
+qmldir Telemetry.UX internal RowCheckBox RowCheckBox.qml
+qmldir Telemetry.UX internal RowMenu RowMenu.qml
+qmldir Telemetry.UX internal RowMenuItem RowMenuItem.qml
+qmldir Telemetry.UX internal RowMenuSeparator RowMenuSeparator.qml
+qmldir Telemetry.UX internal TreeGuides TreeGuides.qml
+qmldir Telemetry.UX internal TreeRowFill TreeRowFill.qml
+qmldir Telemetry.UX internal ValueProperties ValueProperties.qml
+qmldir Telemetry.UX internal WatchAddRow WatchAddRow.qml
 qmldir Telemetry.UX singleton DropGhost 1.0 DropGhost.qml
 qmldir Telemetry.UX singleton Theme 1.0 Theme.qml
 qmldir Telemetry.UX singleton Type 1.0 Type.qml

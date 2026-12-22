@@ -121,11 +121,11 @@ def qml_lines(module, folder, qmldir):
     """The qmldir's type lines, then the root-level declarations of each public file."""
     lines, files = [], []
     for line in qmldir.read_text(encoding="utf-8").splitlines():
-        found = re.fullmatch(r"((?:singleton |internal )?)(\w+) (\d+\.\d+) (\S+)", line.strip())
+        found = re.fullmatch(r"((?:singleton |internal )?)(\w+)(?: \d+\.\d+)? (\S+\.(?:qml|js))", line.strip())
         if found:
             lines.append("qmldir " + module + " " + line.strip())
             if not found[1].startswith("internal"):
-                files.append(found[4])
+                files.append(found[3])
     for name in files:
         source = QML / folder / name
         if not source.is_file() or source.suffix != ".qml":
