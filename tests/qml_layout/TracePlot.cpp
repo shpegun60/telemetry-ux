@@ -21,12 +21,14 @@
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
 #include <QtGui/QNativeGestureEvent>
+#include <QtGui/QPainter>
 #include <QtGui/QPointingDevice>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlExpression>
 #include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickPaintedItem>
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
 #include <QtTest/QTest>
@@ -3546,6 +3548,35 @@ int main(int argc, char** argv)
 			      plotRoot->property("notice").toString().startsWith(QStringLiteral("Copied only the first ")));
 		}
 
+		// Hidden - a tab behind another - the scene graph still calls paint() at
+		// every change of the view's size: it draws nothing then (a hidden Trend
+		// cost 360 ms a call), and the whole picture once it is shown again.
+		{
+			auto* plotItem = window->findChild<QQuickItem*>(QStringLiteral("tracePlot"));
+			auto* painted = qobject_cast<QQuickPaintedItem*>(view);
+			CHECK(plotItem && painted && view->isVisible());
+			const auto draws = [&] {
+				QImage image(view->size().toSize(), QImage::Format_ARGB32_Premultiplied);
+				image.fill(Qt::transparent);
+				const QImage blank = image.copy();
+				QPainter painter(&image);
+				painted->paint(&painter);
+				painter.end();
+				return image != blank;
+			};
+			CHECK(draws());
+			plotItem->setVisible(false);
+			settle(100);
+			const auto widthBefore = view->width();
+			window->resize(window->width() + 80, window->height() + 40);
+			settle(100);
+			CHECK(!view->isVisible() && view->width() == widthBefore + 80);
+			CHECK(!draws());
+			plotItem->setVisible(true);
+			settle(200);
+			CHECK(view->isVisible() && draws() && labelsWhole(view));
+			CHECK(view->property("timeLabelRects").toList().last().toRectF().right() > view->width() * 0.6);
+		}
 
 		window->close();
 		settle();

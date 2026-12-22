@@ -2,6 +2,7 @@
 // by the SDK's DeviceListener: what is kept and how often, the device gone and
 // back, other values, another file, a file that is none, two writers, the run
 // followed as it is written, and the recording read back by itself. MIT.
+#include <Telemetry/Recording/RecordedTraces.hpp>
 #include <Telemetry/Recording/RecordedValues.hpp>
 #include <Telemetry/Recording/RecordingHistory.hpp>
 #include <Telemetry/Recording/RecordingStore.hpp>
@@ -488,6 +489,99 @@ void unreadableMember(const QString& folder)
 		CHECK(points[1].gap == rec::HistoryPoint::Gap::Status && points[1].itemValueStatus == 4 && points[1].raw.isEmpty());
 	}
 }
+// A read that took long: the pushes that came meanwhile are numbered after it and
+// keep their own, earlier times (DynamicWatchlist::makeRoomWaiting), more of them than
+// the catalogue looks over for a value's last time. The Trend of the stopped run draws
+// the read too: a value it draws in full and one it draws from a page of readings.
+// With every run shown, the band of the time nothing was recorded begins after it.
+void slowReadLast(const QString& folder)
+{
+	rec::RecordedSession session;
+	session.key = 1;
+	session.nativeSession = QStringLiteral("1");
+	session.admission = QStringLiteral("1");
+	session.fingerprint = QByteArray::fromHex("0123456789abcdef");
+	session.utcMs = 1000;
+	session.monotonicNs = 1;
+	rec::RecordedField field{7, QStringLiteral("measure/Voltage"), rec::RecordedScalar::F32, false};
+	field.endpoint = 7;
+	rec::RecordedField state{8, QStringLiteral("measure/Ready"), rec::RecordedScalar::Boolean, false};
+	state.endpoint = 8;
+	session.fields = {field, state};
+	rec::RecordingContext context;
+	context.folder = QFileInfo(folder).canonicalFilePath();
+	context.file = QStringLiteral("slow.sqlite");
+	context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	context.sourceId = QStringLiteral("local_1");
+	context.sourceConfidence = QStringLiteral("connection-local");
+	context.startedUtcMs = 1000;
+	context.monotonicOriginNs = 1;
+	context.initialSession = session;
+	rec::RecordingStore store;
+	CHECK(store.start(context));
+	CHECK(await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }));
+	constexpr qint64 pushes = 25, readAt = 500'000'000;
+	for (qint64 sequence = 1; sequence <= 1 + pushes; ++sequence) {
+		rec::RecordedFrame frame;
+		frame.sequence = sequence;
+		frame.session = 1;
+		frame.completedNs = sequence == 1 ? readAt : 4'000'000 + (sequence - 2) * 20'000'000;
+		frame.startedNs = sequence == 1 ? 2'000'000 : frame.completedNs;
+		frame.utcMs = 2000;
+		frame.count = 2;
+		frame.rows[0].field = 7;
+		frame.rows[0].width = 4;
+		frame.rows[0].raw = {0, 0, 0x80, 0x3f};
+		frame.rows[1].field = 8;
+		frame.rows[1].width = 1;
+		frame.rows[1].raw = {quint8(sequence == 1)};
+		CHECK(store.submit(frame) == rec::RecordingStore::Submission::Queued);
+	}
+	CHECK(store.stop() && await([&] { return store.progress().state != rec::RecordingStore::State::Draining; }));
+	CHECK(store.progress().error.isEmpty() && store.progress().committed == 1 + pushes);
+	ux::RecordedTraces traces;
+	traces.setFolder(context.folder);
+	CHECK(traces.open(context.folder + u'/' + context.file, context.runId));
+	const auto settled = [&] { return await([&] { return !traces.busy() && !traces.loading(); }) && traces.problem().isEmpty(); };
+	CHECK(settled() && traces.runs().size() == 1);
+	CHECK(traces.add(field.path).isEmpty() && traces.add(state.path).isEmpty() && settled());
+	const auto* volts = traces.watchTraces().readings(field.path);
+	CHECK(volts && volts->size() == 1 + pushes && volts->back().ns == readAt);
+	const auto* ready = traces.watchTraces().readings(state.path);
+	CHECK(ready && !ready->empty() && ready->back().ns == readAt && ready->back().value == 1);
+
+	// The next run, 600 ms after this one began.
+	auto next = context;
+	next.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	next.startedUtcMs = next.initialSession.utcMs = context.startedUtcMs + 600;
+	rec::RecordingStore later;
+	CHECK(later.start(next));
+	CHECK(await([&] { return later.progress().state == rec::RecordingStore::State::Recording; }));
+	constexpr qint64 laterAt = 4'000'000;
+	rec::RecordedFrame frame;
+	frame.sequence = 1;
+	frame.session = 1;
+	frame.startedNs = frame.completedNs = laterAt;
+	frame.utcMs = 2600;
+	frame.count = 1;
+	frame.rows[0].field = 7;
+	frame.rows[0].width = 4;
+	frame.rows[0].raw = {0, 0, 0x80, 0x3f};
+	CHECK(later.submit(frame) == rec::RecordingStore::Submission::Queued);
+	CHECK(later.stop() && await([&] { return later.progress().state != rec::RecordingStore::State::Draining; }));
+	CHECK(later.progress().error.isEmpty() && later.progress().committed == 1);
+	const auto band = [&] {
+		const auto& pauses = traces.watchTraces().pauses();
+		return pauses.size() == 1 && pauses[0].reason == ux::WatchTraces::PauseReason::NotRecorded &&
+		       pauses[0].fromNs == readAt && pauses[0].toNs == 600'000'000 + laterAt;
+	};
+	traces.refresh();
+	CHECK(settled() && traces.runs().size() == 2);
+	CHECK(traces.selectAllRuns() && settled() && band());
+	// And after the file's runs are read again.
+	traces.refresh();
+	CHECK(settled() && band());
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -510,6 +604,11 @@ int main(int argc, char** argv)
 		QTemporaryDir folder;
 		CHECK(folder.isValid());
 		unreadableMember(folder.path());
+	}
+	{
+		QTemporaryDir folder;
+		CHECK(folder.isValid());
+		slowReadLast(folder.path());
 	}
 	QDir(own).removeRecursively();
 	std::printf("Qml recording checks=%u warnings=%u\n", checks, warnings);

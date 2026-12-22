@@ -491,6 +491,8 @@ private:
 	std::shared_ptr<const TraceCurveList> curveList_;
 	TraceCurves* curvesLayer_ = nullptr;
 	QQuickPaintedItem* overLayer_ = nullptr;
+	// Whether the window's scene graph has a GPU to stroke the curves.
+	bool gpuLayers_ = false;
 	// A frame is wanted: set by update(), cleared once composed; and the size
 	// and pixel ratio the frame was composed for.
 	bool composeWanted_ = true;

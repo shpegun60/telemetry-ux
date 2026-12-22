@@ -221,21 +221,12 @@ void exactAndSessions(const QString& root)
     CHECK(db.scalar(QStringLiteral("SELECT count(*) FROM events WHERE kind='gap'")).toInt() == 2);
     CHECK(db.scalar(QStringLiteral("SELECT reason FROM events WHERE kind='session' AND session=1")).toString() == QStringLiteral("admission") &&
         db.scalar(QStringLiteral("SELECT reason FROM events WHERE kind='session' AND session=2")).toString() == QStringLiteral("watchlist"));
-    // The gap marks and a session's batch ends are indexed, with no new
-    // version an older reader would refuse; the gap lookup uses its index.
-    CHECK(db.scalar(QStringLiteral("PRAGMA user_version")).toInt() == 6);
+    // The gap marks and a session's batch ends are indexed.
+    CHECK(db.scalar(QStringLiteral("PRAGMA user_version")).toInt() == 7);
     CHECK(db.scalar(QStringLiteral("SELECT count(*) FROM fields WHERE endpoint=id")).toInt() == 12);
     CHECK(db.scalar(QStringLiteral("SELECT count(*) FROM sqlite_master WHERE type='index' AND name IN('events_gap','batch_end')")).toInt() == 2);
-    {
-        auto plan = db.query(QStringLiteral(
-            "EXPLAIN QUERY PLAN SELECT 1 FROM batches b WHERE b.run=? AND b.session=? "
-            "AND EXISTS(SELECT 1 FROM events e WHERE e.run=b.run AND e.sequence=b.sequence AND e.kind='gap')"),
-            {parameters.runId, 1});
-        QString steps;
-        while (plan.next()) steps += plan.value(3).toString() + QLatin1Char('\n');
-        CHECK(steps.contains(QStringLiteral("events_gap")));
-    }
-    CHECK(db.scalar(QStringLiteral("SELECT state FROM runs WHERE id=?"), {parameters.runId}).toString() == QStringLiteral("closed"));
+    // The plans of what the reader asks are checked in ReaderCheck.cpp, on its own statements.
+    CHECK(db.scalar(QStringLiteral("SELECT state FROM runs WHERE uuid=?"), {parameters.runId}).toString() == QStringLiteral("closed"));
     CHECK(db.scalar(QStringLiteral("PRAGMA integrity_check")).toString() == QStringLiteral("ok"));
 }
 void boundedQueue(const QString& root)
@@ -334,14 +325,14 @@ void rawDataOwnership(const QString& root)
     blocker.query(QStringLiteral("COMMIT"));
     CHECK(waitFor([&] { return store.progress().state != RecordingStore::State::Starting; }) &&
         store.progress().state == RecordingStore::State::Recording);
-    CHECK(blocker.scalar(QStringLiteral("SELECT source FROM runs WHERE id=?"), {parameters.runId}).toString() == QStringLiteral("borrowed-source"));
-    CHECK(blocker.scalar(QStringLiteral("SELECT confidence FROM runs WHERE id=?"), {parameters.runId}).toString() == QStringLiteral("connection-local"));
-    CHECK(blocker.scalar(QStringLiteral("SELECT native FROM sessions WHERE run=? AND key=1"), {parameters.runId}).toString() == QStringLiteral("18446744073709551615"));
-    CHECK(blocker.scalar(QStringLiteral("SELECT fingerprint FROM sessions WHERE run=? AND key=1"), {parameters.runId}).toByteArray() == QByteArray::fromHex("feed0123456789ab"));
-    CHECK(blocker.scalar(QStringLiteral("SELECT path FROM fields WHERE run=? AND session=1 AND id=1"), {parameters.runId}).toString() == QStringLiteral("borrowed\\.group/BorrowedName"));
-    CHECK(blocker.scalar(QStringLiteral("SELECT name FROM enum_labels WHERE run=? AND session=1 AND field=5"), {parameters.runId}).toString() == QStringLiteral("FrozenFault"));
-    CHECK(blocker.scalar(QStringLiteral("SELECT raw FROM enum_labels WHERE run=? AND session=1 AND field=5"), {parameters.runId}).toByteArray() == QByteArray::fromHex("ffff"));
-    CHECK(blocker.scalar(QStringLiteral("SELECT complete FROM enum_metadata WHERE run=? AND session=1 AND field=5"), {parameters.runId}).toInt() == 1);
+    CHECK(blocker.scalar(QStringLiteral("SELECT source FROM runs WHERE uuid=?"), {parameters.runId}).toString() == QStringLiteral("borrowed-source"));
+    CHECK(blocker.scalar(QStringLiteral("SELECT confidence FROM runs WHERE uuid=?"), {parameters.runId}).toString() == QStringLiteral("connection-local"));
+    CHECK(blocker.scalar(QStringLiteral("SELECT native FROM sessions WHERE run=(SELECT id FROM runs WHERE uuid=?) AND key=1"), {parameters.runId}).toString() == QStringLiteral("18446744073709551615"));
+    CHECK(blocker.scalar(QStringLiteral("SELECT fingerprint FROM sessions WHERE run=(SELECT id FROM runs WHERE uuid=?) AND key=1"), {parameters.runId}).toByteArray() == QByteArray::fromHex("feed0123456789ab"));
+    CHECK(blocker.scalar(QStringLiteral("SELECT path FROM fields WHERE run=(SELECT id FROM runs WHERE uuid=?) AND session=1 AND id=1"), {parameters.runId}).toString() == QStringLiteral("borrowed\\.group/BorrowedName"));
+    CHECK(blocker.scalar(QStringLiteral("SELECT name FROM enum_labels WHERE run=(SELECT id FROM runs WHERE uuid=?) AND session=1 AND field=5"), {parameters.runId}).toString() == QStringLiteral("FrozenFault"));
+    CHECK(blocker.scalar(QStringLiteral("SELECT raw FROM enum_labels WHERE run=(SELECT id FROM runs WHERE uuid=?) AND session=1 AND field=5"), {parameters.runId}).toByteArray() == QByteArray::fromHex("ffff"));
+    CHECK(blocker.scalar(QStringLiteral("SELECT complete FROM enum_metadata WHERE run=(SELECT id FROM runs WHERE uuid=?) AND session=1 AND field=5"), {parameters.runId}).toInt() == 1);
     blocker.query(QStringLiteral("BEGIN IMMEDIATE"));
     CHECK(store.submit(frame(1)) == RecordingStore::Submission::Queued);
     auto next = session(2);
@@ -363,12 +354,12 @@ void rawDataOwnership(const QString& root)
     enumRaw.fill(char(0)); enumName.fill(u'Y');
     blocker.query(QStringLiteral("COMMIT"));
     CHECK(store.stop() && terminal(store) && store.progress().committed == 2);
-    CHECK(blocker.scalar(QStringLiteral("SELECT native FROM sessions WHERE run=? AND key=2"), {parameters.runId}).toString() == QStringLiteral("next-native"));
-    CHECK(blocker.scalar(QStringLiteral("SELECT admission FROM sessions WHERE run=? AND key=2"), {parameters.runId}).toString() == QStringLiteral("next-admission"));
-    CHECK(blocker.scalar(QStringLiteral("SELECT fingerprint FROM sessions WHERE run=? AND key=2"), {parameters.runId}).toByteArray() == QByteArray::fromHex("aabbccddeeff0011"));
-    CHECK(blocker.scalar(QStringLiteral("SELECT path FROM fields WHERE run=? AND session=2 AND id=1"), {parameters.runId}).toString() == QStringLiteral("next\\.group/NextName"));
-    CHECK(blocker.scalar(QStringLiteral("SELECT name FROM enum_labels WHERE run=? AND session=2 AND field=5"), {parameters.runId}).toString() == QStringLiteral("NewMeaning"));
-    CHECK(blocker.scalar(QStringLiteral("SELECT name FROM enum_labels WHERE run=? AND session=1 AND field=5"), {parameters.runId}).toString() == QStringLiteral("FrozenFault"));
+    CHECK(blocker.scalar(QStringLiteral("SELECT native FROM sessions WHERE run=(SELECT id FROM runs WHERE uuid=?) AND key=2"), {parameters.runId}).toString() == QStringLiteral("next-native"));
+    CHECK(blocker.scalar(QStringLiteral("SELECT admission FROM sessions WHERE run=(SELECT id FROM runs WHERE uuid=?) AND key=2"), {parameters.runId}).toString() == QStringLiteral("next-admission"));
+    CHECK(blocker.scalar(QStringLiteral("SELECT fingerprint FROM sessions WHERE run=(SELECT id FROM runs WHERE uuid=?) AND key=2"), {parameters.runId}).toByteArray() == QByteArray::fromHex("aabbccddeeff0011"));
+    CHECK(blocker.scalar(QStringLiteral("SELECT path FROM fields WHERE run=(SELECT id FROM runs WHERE uuid=?) AND session=2 AND id=1"), {parameters.runId}).toString() == QStringLiteral("next\\.group/NextName"));
+    CHECK(blocker.scalar(QStringLiteral("SELECT name FROM enum_labels WHERE run=(SELECT id FROM runs WHERE uuid=?) AND session=2 AND field=5"), {parameters.runId}).toString() == QStringLiteral("NewMeaning"));
+    CHECK(blocker.scalar(QStringLiteral("SELECT name FROM enum_labels WHERE run=(SELECT id FROM runs WHERE uuid=?) AND session=1 AND field=5"), {parameters.runId}).toString() == QStringLiteral("FrozenFault"));
     auto invalidLabels = context(root);
     invalidLabels.initialSession.fields[4].labels = {{QByteArray::fromHex("01"), QStringLiteral("wrong width")}};
     RecordingStore invalidWidth; CHECK(!invalidWidth.start(invalidLabels));
@@ -412,7 +403,7 @@ void writeFailureAndRestart(const QString& root)
     CHECK(restarted.stop());
     CHECK(terminal(restarted));
     Database db(restarted.progress().databasePath);
-    CHECK(db.scalar(QStringLiteral("SELECT state FROM runs WHERE id=?"), {firstRun}).toString() == QStringLiteral("unclean"));
+    CHECK(db.scalar(QStringLiteral("SELECT state FROM runs WHERE uuid=?"), {firstRun}).toString() == QStringLiteral("unclean"));
     CHECK(db.scalar(QStringLiteral("SELECT count(*) FROM batches")).toInt() == 1);
     CHECK(db.scalar(QStringLiteral("PRAGMA integrity_check")).toString() == QStringLiteral("ok"));
 }
@@ -621,7 +612,7 @@ void memberSeries(const QString& root)
     CHECK(store.stop());
     CHECK(terminal(store) && store.progress().state == RecordingStore::State::Finished);
     Database db(store.progress().databasePath);
-    CHECK(db.scalar(QStringLiteral("PRAGMA user_version")).toInt() == 6);
+    CHECK(db.scalar(QStringLiteral("PRAGMA user_version")).toInt() == 7);
     CHECK(db.scalar(QStringLiteral("SELECT path FROM fields WHERE id=?"), {qint64(gain.id)}).toString() == "device/Config.Gain");
     // The Batch frame: one Field's values, operation 3.
     CHECK(db.scalar(QStringLiteral("SELECT operation FROM batches WHERE sequence=3")).toInt() == 3);
@@ -633,7 +624,7 @@ void memberSeries(const QString& root)
     CHECK(db.scalar(QStringLiteral("SELECT raw FROM samples WHERE field=?"), {qint64(gain.id)}).toByteArray() == oneAndHalf);
 }
 
-// A file of the older form (versions 1 to 5, whose series were named
+// A file of an older format (versions 1 to 6; 1 to 5 named the series
 // "group.name") is not converted: recording into it is refused in words, and
 // the file stays as it was.
 // A frame the store accepted never ends the run: what its worker would refuse is
@@ -715,7 +706,7 @@ void exitingWorker(const QString& root)
 }
 void oldFiles(const QString& root)
 {
-    for (const int version : {1, 2, 3, 4, 5}) {
+    for (const int version : {1, 2, 3, 4, 5, 6}) {
         const auto relative = QStringLiteral("devices/local_1/recordings/v%1.sqlite").arg(version);
         RecordingStore first;
         CHECK(start(first, context(root, relative)));
@@ -732,7 +723,7 @@ void oldFiles(const QString& root)
         RecordingStore second;
         CHECK(second.start(context(root, relative)));
         CHECK(terminal(second) && second.progress().state == RecordingStore::State::Failed);
-        CHECK(second.progress().error.contains(QStringLiteral("old way")) &&
+        CHECK(second.progress().error.contains(QStringLiteral("older format")) &&
               second.progress().error.contains(QStringLiteral("v%1.sqlite").arg(version)));
         CHECK(!before.isEmpty() && digest(path) == before);
         Database db(path);

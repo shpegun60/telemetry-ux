@@ -930,15 +930,23 @@ void RecordedTraces::setRunGaps()
 {
     if (!allRuns_ || !chosen())
         return;
-    // Each run's readings, all its sessions together, on the axis's clock.
+    // Each run's readings, all its sessions together, on the axis's clock. The catalogue's
+    // times are near enough for a list; a drawn value's own are exact (loadWhole), and no
+    // band lies over a reading that is drawn.
     std::vector<std::pair<qint64, qint64>> spans;
     QSet<QString> seen;
     for (const auto& row : runs_) {
         if (!row.any || seen.contains(row.runId))
             continue;
         seen.insert(row.runId);
+        qint64 first = row.firstNs, last = row.lastNs;
+        for (const auto& [key, curve] : curves_)
+            if (curve.series.runId == row.runId && curve.series.firstSampleNs > 0) {
+                first = std::min(first, curve.series.firstSampleNs);
+                last = std::max(last, curve.series.lastSampleNs);
+            }
         const qint64 shift = runShift(row);
-        spans.emplace_back(row.firstNs + shift, row.lastNs + shift);
+        spans.emplace_back(first + shift, last + shift);
     }
     std::sort(spans.begin(), spans.end());
     std::deque<WatchTraces::Pause> gaps;
@@ -1143,9 +1151,6 @@ void RecordedTraces::startPart(const QString& path, const HistorySeries& series,
 void RecordedTraces::loadWhole(const QString& path)
 {
     auto& curve = curves_.at(path);
-    // A run's part of a value across every run reads its share: the page,
-    // the buckets and what is read whole, divided among the runs.
-    const int share = std::max(1, curve.share);
     if (!curve.series.hasSamples) {
         // Nothing recorded yet: Follow reads it from its first reading.
         curve.loaded = curve.exact = true;
@@ -1153,6 +1158,35 @@ void RecordedTraces::loadWhole(const QString& path)
         publish(path);
         return;
     }
+    // The whole is asked for, and clipped, from the value's first time to its last. The
+    // catalogue takes those over a few readings at each end of its hundreds of values, and
+    // a slow read may end after more pushes than that: a read of the one value knows them.
+    auto bounds = base();
+    bounds.runId = curve.series.runId;
+    bounds.session = curve.series.session;
+    bounds.field = curve.series.field;
+    bounds.mode = HistoryRequest::Mode::Nearest;
+    bounds.cursorNs = curve.series.lastSampleNs;
+    read(path, Overview, bounds, 1, [this, path](Curve* curve, Read& got) {
+        if (!curve)
+            return;
+        if (got.lastNs > 0) {
+            const bool wider = got.firstNs < curve->series.firstSampleNs || got.lastNs > curve->series.lastSampleNs;
+            curve->series.firstSampleNs = got.firstNs;
+            curve->series.lastSampleNs = got.lastNs;
+            if (wider)
+                setRunGaps();
+        }
+        readWhole(path);
+    });
+}
+
+void RecordedTraces::readWhole(const QString& path)
+{
+    auto& curve = curves_.at(path);
+    // A run's part of a value across every run reads its share: the page,
+    // the buckets and what is read whole, divided among the runs.
+    const int share = std::max(1, curve.share);
     const qint64 first = curve.series.firstSampleNs, last = curve.series.lastSampleNs;
     auto request = base();
     request.runId = curve.series.runId;
@@ -1312,6 +1346,10 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
                 curve->series.labels = result.series.labels;
                 curve->series.labelsComplete = result.series.labelsComplete;
                 traces_.setStates(path, namesOf(curve->series));
+            }
+            if (result.series.hasSamples) {
+                state->firstNs = result.series.firstSampleNs;
+                state->lastNs = result.series.lastSampleNs;
             }
             const auto& columns = result.columns;
             state->rows.reserve(state->rows.size() + std::size_t(columns.size()));

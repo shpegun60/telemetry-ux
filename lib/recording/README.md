@@ -24,7 +24,14 @@ are made. A host that keeps recordings in a layout of its own checks that before
 From QML it is `TelemetryRecorder`, `TelemetryHistory` and `TelemetryHistoryPlot`
 (`TelemetryUX::qml_recording`): [A device's program in QML](../../doc/QmlElements.md#recording).
 
-The file's format (version 6) is the Telemetry Client's: it opens what any program
-recorded. The Client's
+The file's format is version 7, the compact layout, the Telemetry Client's: it opens
+what any program recorded. A run is named by an integer, its UUID kept once; a sample
+is one row of a table keyed by (run, session, value, sequence, ordinal), so a value's
+readings are one range of one B-tree, and it has no time of its own: the time is its
+batch's end (`batches.end_ns`), found by the sequence. A recording of 15 samples a
+batch costs about 36 bytes a sample on disk, with every index (version 6: 215).
+**Recordings of an older format (versions 1 to 6) are refused in words, never read and
+never converted**: `HistoryResult::oldPaths` is set and `recordingOldPathsWords()` is
+the text. The Client's
 [RECORDING_STORAGE.md](https://github.com/shpegun60/telemetry-qt-client/blob/main/doc/RECORDING_STORAGE.md)
 describes the tables. [`tests/recording`](../../tests/recording/README.md) holds it.

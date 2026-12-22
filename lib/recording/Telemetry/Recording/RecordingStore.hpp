@@ -18,12 +18,17 @@ class QSqlDatabase;
 class QThread;
 
 namespace telemetry::recording {
-// The recording format written and read here: version 6, whose
-// series are named by their full path (RecordedField::path). Versions 1 to 5
-// named them "group.name" with the leaf group only; such a file is neither
-// read nor converted, and recordingOldPathsWords() says so.
-inline constexpr int recordingVersion = 6;
+// The recording format written and read here: version 7, the compact layout (a
+// run an integer, a sample a row of a WITHOUT ROWID table keyed by its value and
+// sequence, its time its batch's). Versions 1 to 6 are older formats (1 to 5 named
+// the series "group.name", 6 kept a time, a UUID and two B-trees with every
+// sample): such a file is neither read nor converted, and recordingOldPathsWords()
+// says so.
+inline constexpr int recordingVersion = 7;
 QString recordingOldPathsWords();
+// The same for a file made by a newer version of this program (a schema version
+// above recordingVersion): not read, not touched.
+QString recordingNewerWords();
 // A recording may lie deeper than Windows' MAX_PATH (260): SQLite opens it by
 // its extended-length name (LocalPath.hpp), through the long-path VFS.
 void nameRecordingDatabase(QSqlDatabase& db, const QString& path, const QString& options);
@@ -75,6 +80,12 @@ struct RecordedRow {
     quint8 width = 0; // 0 means no value. Otherwise exactly the declared scalar width.
     std::array<quint8, 8> raw{}; // canonical little-endian wire bytes, never a double
 };
+// A value's readings lie at most 256 places out of time order: a read takes its sequence
+// when it is sent, and the pushes that waited behind it (up to 256,
+// DynamicWatchlist::makeRoomWaiting()) are numbered after it with their own, earlier times.
+// The reader finds a value's first and last time among 257 readings from each end of its
+// sequence, so a range read holds every reading within that. A reading further out of time
+// order may be left out of a range read; it is still in the file.
 struct RecordedFrame {
     qint64 sequence = 0, session = 0, cycle = 0, portion = 0;
     qint64 startedNs = 0, completedNs = 0, utcMs = 0;
@@ -151,6 +162,13 @@ private:
     Widths widths_; // owner thread: the sessions queued so far, for submit()
 };
 namespace detail {
+// NOT API, and may change or go: what the first 100 bytes of a file say of it,
+// before SQLite opens it (opening a WAL file leaves -wal and -shm beside it, and a
+// writer that closes one checkpoints into it). Ours (TLR1) with a schema version of
+// 1 to 6 is Older, above recordingVersion is Newer; anything else, a file that is
+// no recording or does not exist included, is Fine here and judged by the open.
+enum class FileVerdict { Fine, Older, Newer };
+FileVerdict recordingFileVerdict(const QString& path);
 // NOT API, and may change or go: for this library's own checks, which can reach
 // installed headers only. Run by the worker after it has published its end and told
 // the owner, and before its thread returns - the window in which a run is over and

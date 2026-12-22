@@ -4332,3 +4332,81 @@ as a broken one and showed "Not a valid Modbus map file: the device publishes no
 
 The device's own state (`modbusMapState`) and the Export dialog already treated an empty file as absent; nothing
 changes there. `ModbusMapContent` (not a QML element) gains the read-only property `absent`.
+
+## 1.0.0: a compact recording format, schema version 7 (December 2026)
+
+A change of the recording file made before the 1.0.0 tag, so it is part of 1.0.0; the API is unchanged
+(`api/listing.txt` does not move: no header, type or member is added or removed; `TelemetryUX::recording`'s
+classes keep every signature). The owner's emulator project of 9 minutes took 424 MB for 2,098,866 samples in
+137,809 batches: **about 211 bytes a sample**, of which the value is at most 8. A run's UUID was stored three times
+a sample, a time that is the batch's was stored twice, and the primary key of a rowid table is a second B-tree.
+
+**Old projects and old recordings are not supported.** There is no migration and no reader for the old format.
+`PRAGMA user_version` is now `7` (was `6`; the application id stays `TLR1`). A file of version 1 to 6 is refused in
+plain words and never read, converted or touched: `RecordingStore` fails with "`<name>` is in an older format and is
+not converted. Move it away to record.", and `HistoryReader` answers with `HistoryResult::oldPaths` set and
+`recordingOldPathsWords()` ("This recording is in an older format and is not read or converted. Record again to see
+these values here."; the function and the field keep their names, their words no longer say only "group.name"). A
+version this code does not know (8 and up) is refused as unsupported, as before.
+
+| Where | Before (version 6) | Now (version 7) |
+| --- | --- | --- |
+| A run | `run TEXT`, the 36-character UUID, in every table | `run INTEGER`; the UUID once, in `runs.uuid` |
+| `samples` | rowid table `(run, sequence, ordinal, session, field, mono_ns, status, value_status, raw)` + its primary key index + `sample_time(run, session, field, mono_ns, sequence)` | `WITHOUT ROWID` `(run, session, field, sequence, ordinal, status, value_status, raw)`, its key the table: no time, no index beside it |
+| A sample's time | `samples.mono_ns`, equal to its batch's `end_ns` in every row | its batch's `batches.end_ns`, found by the sequence |
+| `batches` | rowid table + primary key index | `WITHOUT ROWID` `(run, sequence)`; `batch_end` on `(run, session, end_ns)` is kept |
+| Bytes on disk a sample, every table and index counted | 215 (the measured mixture of the owner's file: batches of 3, 32, 21, 22 and 1 samples), 216 (78-sample ticks), 270 (only batches of 3) | 36 (mixture), 37 (78-sample ticks), 54 (only batches of 3) |
+| Writing 1.5 M samples (99,802 batches) at full speed | 41,500 samples/s, 363 microseconds a batch | 71,500 samples/s, 210 microseconds a batch; in real time at 256 batches/s the queue peaks at 25 frames of 128, as before (40) |
+
+The reads, on one generated recording of 1.5 M samples (the mixture), medians in ms, before and after. The reader
+reads a time range from `batch_end` and seeks the samples by key. A session with no gap event asks the samples
+alone; with gap events it runs a second statement for them and merges the two by `(t, sequence, ordinal)`, so
+one gap event no longer puts every page back on a `UNION ALL` that sorted everything left in range.
+
+| Read | Before | Now |
+| --- | --- | --- |
+| Opening a file (Catalog, 100 series) | 0.8 | 1.1 (a value's first and last time are the earliest of its first eight readings and the latest of its last eight, so one reading out of order cannot make a file unreadable) |
+| Trend, whole run, 1 curve (2 x 1,024 buckets) / 8 curves | 165 / 1,378 | 61 / 488 |
+| Trend, a state's changes over the whole run | 249 | 59 |
+| Zoomed, every reading of 10 % / 2 % of the run | 80 / 77 | 6.2 / 1.8 |
+| Follow poll (the readings after the last one) | 0.79 | 0.66 |
+| Next change of a state | 80 | 2.1 |
+| Readout at a cursor (`AtOrBefore`) / Measure (`Nearest`) | 39 / 0.29 | 0.42 / 0.47 |
+| Every row of one value, 15,001 rows (CSV, Copy values) | 119 | 63 |
+| Latest 10 s window | 78 | 1.9 |
+| Trend, whole run, 1 curve, **one gap event** in the session (what an ordinary Stop writes) | 147 | 67 |
+| Trend, whole run, 1 curve, 49,900 gap events | 2,204 | 616 |
+| Follow poll in a session with 49,900 gap events | 0.86 | 0.87 |
+
+A value's first and last time come from the earliest/latest of its first/last **257** readings when one value is read (8 in
+the Catalog): a read takes its sequence when it is sent and up to 256 pushes that waited behind it are numbered after
+it with their own earlier times (`DynamicWatchlist::makeRoomWaiting()`). A reading further out of time order than
+that may be left out of a range read; it is still in the file (`RecordedFrame` says so).
+
+A recording is refused before SQLite opens it when its header says it is one of ours (`TLR1`) of version 1 to 6, or
+above 7: the header is read (on Windows its first 100 bytes, elsewhere through SQLite, read-only and immutable, which
+keeps the live writer's POSIX locks), so a refused WAL file gets no `-wal`/`-shm` beside it and nothing is
+checkpointed into it; a file whose header says 0/0 with a non-empty `-wal` beside it (a writer that died before its
+first checkpoint) is asked through a read-only connection. A file made by a newer version says so in its own words (`recordingNewerWords()`: "This recording
+was made by a newer version of this program and is not read. Open it with that version."). A file without `batch_end`
+is "incomplete" in the reader's words.
+
+`tests/recording/SizeCheck.cpp` holds the size (at most 50 bytes a sample on the mixture and on the 78-sample
+shape, the worst case printed) and the refusal of an older file; `ReaderCheck.cpp` holds the reader against a
+reference on random recordings with gaps, the plans of the statements it runs and the refusals without a trace;
+`recording_bench` repeats the table.
+
+A program that kept recordings of version 6 loses them as readable files: record again. The format is the one
+the Telemetry Client opens; its `RECORDING_STORAGE.md` and `HISTORY.md` change with this (see the pull request).
+
+## 1.0.0: a hidden plot draws nothing (December 2026)
+
+A performance fix made before the 1.0.0 tag; the API is unchanged (`api/listing.txt` does not move). A `TraceView`
+behind another tab was painted at every size change, and its curves were stroked on the CPU: it asked
+whether its GPU layer was *visible*, which Qt answers "no" for every child of a hidden item. In the client a Trend
+with a recording behind the Plot's tab cost about 360 ms at each step of a separator.
+
+| Where | Before | Now |
+| --- | --- | --- |
+| A `TraceView` that is not shown (a tab behind another, a closed panel) | painted at each new size, the curves on the CPU | paints nothing; its state and signals are kept as before, and it is painted once when it is shown |
+| A `TraceView` that is shown | the curves on the GPU, or on the CPU with the software scene graph | unchanged |

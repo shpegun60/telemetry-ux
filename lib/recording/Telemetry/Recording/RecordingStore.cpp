@@ -2,6 +2,7 @@
 #include "RecordingStore.hpp"
 
 #include <QtCore/QDir>
+#include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QLockFile>
 #include <QtCore/QMutex>
@@ -26,9 +27,79 @@
 namespace telemetry::recording {
 QString recordingOldPathsWords()
 {
-    return RecordingStore::tr("This recording names its values the old way (group.name) instead of by their full "
-                              "path, and is not read or converted. Record again to see these values here.");
+    return RecordingStore::tr("This recording is in an older format and is not read or converted. "
+                              "Record again to see these values here.");
 }
+
+QString recordingNewerWords()
+{
+    return RecordingStore::tr("This recording was made by a newer version of this program and is not read. "
+                              "Open it with that version.");
+}
+namespace detail {
+namespace {
+// application_id and user_version as SQLite reads them: read-only, and immutable (the main
+// file alone, no -wal, no -shm, no lock) or not (a -wal beside it counts). False when it is
+// no database it can open.
+bool readIdentity(const QString& path, bool immutable, quint32& application, quint32& version)
+{
+    const auto name = QStringLiteral("telemetry-recording-header-%1").arg(QUuid::createUuid().toString());
+    bool ok = false;
+    {
+        auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
+        db.setDatabaseName(QStringLiteral("file:") + QString::fromLatin1(QUrl::toPercentEncoding(path, "/")) +
+                           (immutable ? QStringLiteral("?immutable=1") : QString()));
+        db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_OPEN_URI"));
+        if (db.open()) {
+            QSqlQuery query(db);
+            ok = query.exec(QStringLiteral("PRAGMA application_id")) && query.next();
+            if (ok) application = quint32(query.value(0).toLongLong());
+            ok = ok && query.exec(QStringLiteral("PRAGMA user_version")) && query.next();
+            if (ok) version = quint32(query.value(0).toLongLong());
+        }
+        db.close();
+        db = {};
+    }
+    QSqlDatabase::removeDatabase(name);
+    return ok;
+}
+} // namespace
+
+FileVerdict recordingFileVerdict(const QString& path)
+{
+    quint32 application = 0, version = 0;
+#ifdef Q_OS_WIN
+    // The first 100 bytes: application_id at 68 and user_version at 60, big-endian.
+    {
+        QFile file(extendedLengthPath(path));
+        if (!file.open(QIODevice::ReadOnly)) return FileVerdict::Fine;
+        const auto head = file.read(100);
+        if (head.size() < 100 || !head.startsWith(QByteArray("SQLite format 3\0", 16))) return FileVerdict::Fine;
+        const auto be32 = [&](int at) {
+            return (quint32(quint8(head[at])) << 24) | (quint32(quint8(head[at + 1])) << 16) |
+                   (quint32(quint8(head[at + 2])) << 8) | quint32(quint8(head[at + 3]));
+        };
+        application = be32(68);
+        version = be32(60);
+    }
+#else
+    // Closing any descriptor of a file drops every POSIX lock this process holds on it, the
+    // live writer's too: the file is not opened by QFile here but by SQLite, whose own
+    // descriptors it keeps for exactly that. Immutable and read-only: nothing is created
+    // beside it and nothing is locked.
+    if (!QFileInfo(path).isFile() || !readIdentity(path, true, application, version)) return FileVerdict::Fine;
+#endif
+    // A writer that died before its first checkpoint left the header at 0/0 and the identity in
+    // the -wal beside it: SQLite opens it, and a writer's close checkpoints it. Ask through a
+    // read-only connection, which cannot checkpoint.
+    if (application == 0 && version == 0 && QFileInfo(path + QStringLiteral("-wal")).size() > 0 &&
+        !readIdentity(path, false, application, version))
+        return FileVerdict::Fine;
+    if (application != quint32(0x544c5231)) return FileVerdict::Fine;
+    return version >= 1 && version < quint32(recordingVersion) ? FileVerdict::Older
+         : version > quint32(recordingVersion) ? FileVerdict::Newer : FileVerdict::Fine;
+}
+} // namespace detail
 
 namespace {
 constexpr qint64 maxMetadata = 1024 * 1024;
@@ -254,7 +325,7 @@ private:
 // session is inserted: a sample row is checked against it without a query.
 using FieldWidths = QHash<QPair<qint64, qint64>, int>;
 
-void insertSession(Sql& sql, const QString& run, const RecordedSession& session, FieldWidths& widths)
+void insertSession(Sql& sql, qint64 run, const RecordedSession& session, FieldWidths& widths)
 {
     sql.query(QStringLiteral("INSERT INTO sessions VALUES(?,?,?,?,?,?,?)"),
         {run, session.key, session.nativeSession, session.admission, session.fingerprint,
@@ -284,7 +355,7 @@ void insertSession(Sql& sql, const QString& run, const RecordedSession& session,
     sql.query(QStringLiteral("INSERT INTO events(run,session,kind,reason) VALUES(?,?,'session',?)"),
         {run, session.key, session.reason});
 }
-void insertFrame(Sql& sql, const QString& run, const RecordedFrame& frame, const FieldWidths& widths)
+void insertFrame(Sql& sql, qint64 run, const RecordedFrame& frame, const FieldWidths& widths)
 {
     sql.query(QStringLiteral("INSERT INTO batches VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"),
         {run, frame.sequence, frame.session, frame.cycle, frame.portion, frame.startedNs,
@@ -301,8 +372,9 @@ void insertFrame(Sql& sql, const QString& run, const RecordedFrame& frame, const
             Sql::fail(QStringLiteral("The completed value width/status disagrees with its frozen field definition."));
         const QVariant raw = row.width ? QVariant(QByteArray(reinterpret_cast<const char*>(row.raw.data()), row.width))
             : QVariant(QMetaType(QMetaType::QByteArray));
-        sql.query(QStringLiteral("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?,?)"),
-            {run, frame.sequence, i, frame.session, qint64(row.field), frame.completedNs, row.status, row.valueStatus, raw});
+        // No time of its own: a sample's time is its batch's end (batches.end_ns).
+        sql.query(QStringLiteral("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?)"),
+            {run, frame.session, qint64(row.field), frame.sequence, i, row.status, row.valueStatus, raw});
     }
     if (frame.status != 0 || frame.dispatch != 0 || frame.endpointStatus != 0 || frame.codec != 0 ||
         frame.valueStatus != 0 || frame.disposition != FrameDisposition::Applied)
@@ -538,6 +610,17 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
             if (!owner->tryLock(0)) Sql::fail(QStringLiteral("Another writer owns %1.").arg(path));
             // Revalidate after acquiring ownership, before SQLite creates sidecars.
             if (checkedDatabase(context) != path) Sql::fail(QStringLiteral("The recording path changed."));
+            // Before SQLite opens it: opening leaves traces beside a WAL file, and
+            // closing one checkpoints into it.
+            switch (detail::recordingFileVerdict(path)) {
+            case detail::FileVerdict::Older:
+                Sql::fail(RecordingStore::tr("%1 is in an older format and is not converted. Move it away to record.")
+                              .arg(QFileInfo(path).fileName()));
+            case detail::FileVerdict::Newer:
+                Sql::fail(RecordingStore::tr("%1 was made by a newer version of this program. Move it away to record.")
+                              .arg(QFileInfo(path).fileName()));
+            case detail::FileVerdict::Fine: break;
+            }
             db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
             nameRecordingDatabase(db, path, QStringLiteral("QSQLITE_BUSY_TIMEOUT=1000"));
             if (!db.open()) Sql::fail(db.lastError());
@@ -550,8 +633,11 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
             } else if (application == applicationId && version >= 1 && version < recordingVersion) {
                 // Nothing old is converted: a recording of the older form stays
                 // as it is, and a new one needs a file of its own.
-                Sql::fail(RecordingStore::tr("%1 names its values the old way (group.name) instead of by their "
-                                             "full path and is not converted. Move it away to record.")
+                Sql::fail(RecordingStore::tr("%1 is in an older format and is not converted. "
+                                             "Move it away to record.")
+                              .arg(QFileInfo(path).fileName()));
+            } else if (application == applicationId && version > recordingVersion) {
+                Sql::fail(RecordingStore::tr("%1 was made by a newer version of this program. Move it away to record.")
                               .arg(QFileInfo(path).fileName()));
             } else if (version != recordingVersion || application != applicationId) {
                 Sql::fail(QStringLiteral("Unsupported recording database format."));
@@ -562,46 +648,50 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                 Sql::fail(QStringLiteral("SQLite did not enable WAL recording."));
             sql.query(QStringLiteral("PRAGMA synchronous=FULL"));
             sql.query(QStringLiteral("PRAGMA foreign_keys=ON"));
-            // Version 6: each series is named by its full path. Operation 3
-            // in batches is a Field of a Batch (WL-6).
+            // Version 7, the compact layout. A run is named by an integer, its UUID
+            // kept once in runs. A sample is a row of its own, keyed so that one
+            // value's readings are a range of one B-tree (WITHOUT ROWID: the key
+            // is the table), with no time of its own and no index beside it: the
+            // time is its batch's end, found by the sequence. Operation 3 in
+            // batches is a Field of a Batch (WL-6).
             if (version == 0) {
                 sql.begin();
                 for (const auto* statement : {
-                    "CREATE TABLE runs(id TEXT PRIMARY KEY,source TEXT NOT NULL,confidence TEXT NOT NULL,utc INTEGER NOT NULL,origin_ns INTEGER NOT NULL,state TEXT NOT NULL,reason TEXT)",
-                    "CREATE TABLE sessions(run TEXT NOT NULL,key INTEGER NOT NULL,native TEXT NOT NULL,admission TEXT NOT NULL,fingerprint BLOB NOT NULL,utc INTEGER NOT NULL,mono_ns INTEGER NOT NULL,PRIMARY KEY(run,key),FOREIGN KEY(run) REFERENCES runs(id))",
-                    "CREATE TABLE fields(run TEXT NOT NULL,session INTEGER NOT NULL,id INTEGER NOT NULL,path TEXT NOT NULL,enumeration INTEGER NOT NULL,scalar INTEGER NOT NULL,width INTEGER NOT NULL CHECK(width IN(1,2,4,8)),endpoint INTEGER NOT NULL,PRIMARY KEY(run,session,id),FOREIGN KEY(run,session) REFERENCES sessions(run,key))",
-                    "CREATE TABLE batches(run TEXT NOT NULL,sequence INTEGER NOT NULL,session INTEGER NOT NULL,cycle INTEGER NOT NULL,portion INTEGER NOT NULL,start_ns INTEGER NOT NULL,end_ns INTEGER NOT NULL,utc INTEGER NOT NULL,status INTEGER NOT NULL,dispatch INTEGER NOT NULL,endpoint_status INTEGER NOT NULL,codec INTEGER NOT NULL,value_status INTEGER NOT NULL,operation INTEGER NOT NULL,disposition INTEGER NOT NULL,PRIMARY KEY(run,sequence),FOREIGN KEY(run,session) REFERENCES sessions(run,key))",
-                    "CREATE TABLE samples(run TEXT NOT NULL,sequence INTEGER NOT NULL,ordinal INTEGER NOT NULL,session INTEGER NOT NULL,field INTEGER NOT NULL,mono_ns INTEGER NOT NULL,status INTEGER NOT NULL,value_status INTEGER NOT NULL,raw BLOB CHECK(raw IS NULL OR length(raw) IN(1,2,4,8)),PRIMARY KEY(run,sequence,ordinal),FOREIGN KEY(run,sequence) REFERENCES batches(run,sequence),FOREIGN KEY(run,session,field) REFERENCES fields(run,session,id))",
-                    "CREATE INDEX sample_time ON samples(run,session,field,mono_ns,sequence)",
-                    "CREATE TABLE events(id INTEGER PRIMARY KEY,run TEXT NOT NULL,session INTEGER,sequence INTEGER,kind TEXT NOT NULL,reason TEXT NOT NULL,FOREIGN KEY(run) REFERENCES runs(id))",
-                    "CREATE TABLE enum_metadata(run TEXT NOT NULL,session INTEGER NOT NULL,field INTEGER NOT NULL,complete INTEGER NOT NULL CHECK(complete IN(0,1)),PRIMARY KEY(run,session,field),FOREIGN KEY(run,session,field) REFERENCES fields(run,session,id))",
-                    "CREATE TABLE enum_labels(run TEXT NOT NULL,session INTEGER NOT NULL,field INTEGER NOT NULL,ordinal INTEGER NOT NULL CHECK(ordinal>=0 AND ordinal<256),raw BLOB NOT NULL CHECK(length(raw) IN(1,2,4,8)),name TEXT NOT NULL,PRIMARY KEY(run,session,field,ordinal),UNIQUE(run,session,field,raw),FOREIGN KEY(run,session,field) REFERENCES enum_metadata(run,session,field))"})
+                    "CREATE TABLE runs(id INTEGER PRIMARY KEY,uuid TEXT NOT NULL UNIQUE,source TEXT NOT NULL,confidence TEXT NOT NULL,utc INTEGER NOT NULL,origin_ns INTEGER NOT NULL,state TEXT NOT NULL,reason TEXT)",
+                    "CREATE TABLE sessions(run INTEGER NOT NULL,key INTEGER NOT NULL,native TEXT NOT NULL,admission TEXT NOT NULL,fingerprint BLOB NOT NULL,utc INTEGER NOT NULL,mono_ns INTEGER NOT NULL,PRIMARY KEY(run,key),FOREIGN KEY(run) REFERENCES runs(id))",
+                    "CREATE TABLE fields(run INTEGER NOT NULL,session INTEGER NOT NULL,id INTEGER NOT NULL,path TEXT NOT NULL,enumeration INTEGER NOT NULL,scalar INTEGER NOT NULL,width INTEGER NOT NULL CHECK(width IN(1,2,4,8)),endpoint INTEGER NOT NULL,PRIMARY KEY(run,session,id),FOREIGN KEY(run,session) REFERENCES sessions(run,key))",
+                    "CREATE TABLE batches(run INTEGER NOT NULL,sequence INTEGER NOT NULL,session INTEGER NOT NULL,cycle INTEGER NOT NULL,portion INTEGER NOT NULL,start_ns INTEGER NOT NULL,end_ns INTEGER NOT NULL,utc INTEGER NOT NULL,status INTEGER NOT NULL,dispatch INTEGER NOT NULL,endpoint_status INTEGER NOT NULL,codec INTEGER NOT NULL,value_status INTEGER NOT NULL,operation INTEGER NOT NULL,disposition INTEGER NOT NULL,PRIMARY KEY(run,sequence),FOREIGN KEY(run,session) REFERENCES sessions(run,key)) WITHOUT ROWID",
+                    "CREATE TABLE samples(run INTEGER NOT NULL,session INTEGER NOT NULL,field INTEGER NOT NULL,sequence INTEGER NOT NULL,ordinal INTEGER NOT NULL,status INTEGER NOT NULL,value_status INTEGER NOT NULL,raw BLOB CHECK(raw IS NULL OR length(raw) IN(1,2,4,8)),PRIMARY KEY(run,session,field,sequence,ordinal),FOREIGN KEY(run,sequence) REFERENCES batches(run,sequence),FOREIGN KEY(run,session,field) REFERENCES fields(run,session,id)) WITHOUT ROWID",
+                    "CREATE TABLE events(id INTEGER PRIMARY KEY,run INTEGER NOT NULL,session INTEGER,sequence INTEGER,kind TEXT NOT NULL,reason TEXT NOT NULL,FOREIGN KEY(run) REFERENCES runs(id))",
+                    "CREATE TABLE enum_metadata(run INTEGER NOT NULL,session INTEGER NOT NULL,field INTEGER NOT NULL,complete INTEGER NOT NULL CHECK(complete IN(0,1)),PRIMARY KEY(run,session,field),FOREIGN KEY(run,session,field) REFERENCES fields(run,session,id))",
+                    "CREATE TABLE enum_labels(run INTEGER NOT NULL,session INTEGER NOT NULL,field INTEGER NOT NULL,ordinal INTEGER NOT NULL CHECK(ordinal>=0 AND ordinal<256),raw BLOB NOT NULL CHECK(length(raw) IN(1,2,4,8)),name TEXT NOT NULL,PRIMARY KEY(run,session,field,ordinal),UNIQUE(run,session,field,raw),FOREIGN KEY(run,session,field) REFERENCES enum_metadata(run,session,field))"})
                     sql.query(QLatin1String(statement));
                 sql.query(QStringLiteral("PRAGMA application_id=%1").arg(applicationId));
                 sql.query(QStringLiteral("PRAGMA user_version=%1").arg(recordingVersion));
                 sql.commit();
             }
-            // Made on every open and never a new version: a reader of any
-            // version still reads the file. Indexes first: the gap events a plot
-            // marks, found without a scan of every event, and a session's
-            // batches in time order.
+            // Made on every open of a version-7 file, when it lacks them (a file this
+            // code made has them from its first open). Indexes first: the gap events
+            // a plot marks, found without a scan of every event, and a session's
+            // batches in time order - the reader reads a time range from batch_end.
             sql.begin();
             sql.query(QStringLiteral("CREATE INDEX IF NOT EXISTS events_gap ON events(run,sequence) WHERE kind='gap'"));
             sql.query(QStringLiteral("CREATE INDEX IF NOT EXISTS batch_end ON batches(run,session,end_ns)"));
             // And what the device declared for each value (CL-3): a table of
-            // its own, so a file from before it only lacks the rows, and a
-            // reader from before it reads the file as it did.
+            // its own, apart from the series, so a file made before the table
+            // was added to version 7 only lacks it and its rows.
             sql.query(QStringLiteral(
-                "CREATE TABLE IF NOT EXISTS field_limits(run TEXT NOT NULL,session INTEGER NOT NULL,field INTEGER NOT NULL,"
+                "CREATE TABLE IF NOT EXISTS field_limits(run INTEGER NOT NULL,session INTEGER NOT NULL,field INTEGER NOT NULL,"
                 "unit TEXT NOT NULL,low BLOB,high BLOB,CHECK((low IS NULL)=(high IS NULL)),"
                 "PRIMARY KEY(run,session,field),FOREIGN KEY(run,session,field) REFERENCES fields(run,session,id))"));
             sql.commit();
             sql.begin();
             sql.query(QStringLiteral("UPDATE runs SET state='unclean',reason='previous writer did not stop cleanly' WHERE state='open'"));
-            sql.query(QStringLiteral("INSERT INTO runs VALUES(?,?,?,?,?,'open',NULL)"),
-                {context.runId, context.sourceId, context.sourceConfidence, context.startedUtcMs, context.monotonicOriginNs});
+            const auto runKey = sql.query(QStringLiteral("INSERT INTO runs(uuid,source,confidence,utc,origin_ns,state,reason) VALUES(?,?,?,?,?,'open',NULL)"),
+                {context.runId, context.sourceId, context.sourceConfidence, context.startedUtcMs, context.monotonicOriginNs})
+                .lastInsertId().toLongLong();
             FieldWidths widths;
-            insertSession(sql, context.runId, context.initialSession, widths);
+            insertSession(sql, runKey, context.initialSession, widths);
             sql.commit();
             {
                 QMutexLocker lock(&state->mutex);
@@ -645,7 +735,7 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                 if (!next) { commit(); continue; }
                 if (!transaction) { sql.begin(); transaction = true; }
                 if (const auto* session = std::get_if<RecordedSession>(&*next)) {
-                    insertSession(sql, context.runId, *session, widths);
+                    insertSession(sql, runKey, *session, widths);
                     // Metadata-only producers cannot keep an unbounded SQL
                     // transaction open while never adding a sample frame.
                     commit();
@@ -653,7 +743,7 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                     const auto& frame = std::get<RecordedFrame>(*next);
                     if (!transactionFrames) transactionFirst = frame.sequence;
                     transactionLast = frame.sequence;
-                    insertFrame(sql, context.runId, frame, widths);
+                    insertFrame(sql, runKey, frame, widths);
                     ++transactionFrames;
                 }
                 if (transactionFrames >= 64) commit();
@@ -667,9 +757,9 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                 capacityFailure = !state->progress.error.isEmpty();
             }
             sql.begin();
-            sql.query(QStringLiteral("INSERT INTO events(run,kind,reason) VALUES(?,'stop',?)"), {context.runId, reason});
+            sql.query(QStringLiteral("INSERT INTO events(run,kind,reason) VALUES(?,'stop',?)"), {runKey, reason});
             sql.query(QStringLiteral("UPDATE runs SET state=?,reason=? WHERE id=?"),
-                {capacityFailure ? QStringLiteral("backpressure") : QStringLiteral("closed"), reason, context.runId});
+                {capacityFailure ? QStringLiteral("backpressure") : QStringLiteral("closed"), reason, runKey});
             sql.commit();
             // Commit is the durability acknowledgement. A concurrent reader may keep
             // WAL pages alive; checkpoint progress is not a stronger durability claim.

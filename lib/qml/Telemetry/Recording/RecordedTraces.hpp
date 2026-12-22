@@ -247,6 +247,7 @@ private:
         quint64 generation = 0, ticket = 0;
         std::vector<TraceReading> rows;
         qint64 scanned = 0;
+        qint64 firstNs = 0, lastNs = 0; // the value's first and last time, as a read of it alone finds them
         int pages = 0, maximumPages = 1;
         bool capped = false;
     };
@@ -302,6 +303,7 @@ private:
     void startCurve(const QString& path);
     void stopCurve(const QString& path);
     void loadWhole(const QString& path);
+    void readWhole(const QString& path);
     void read(const QString& path, Kind kind, HistoryRequest request, int maximumPages, Finish finish);
     void submitPage(const QString& path, Kind kind, std::shared_ptr<Read> state, Finish finish);
     void publish(const QString& path);
