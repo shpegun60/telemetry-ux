@@ -4332,3 +4332,50 @@ as a broken one and showed "Not a valid Modbus map file: the device publishes no
 
 The device's own state (`modbusMapState`) and the Export dialog already treated an empty file as absent; nothing
 changes there. `ModbusMapContent` (not a QML element) gains the read-only property `absent`.
+
+## 1.0.0: a compact recording format, schema version 7 (December 2026)
+
+A change of the recording file made before the 1.0.0 tag, so it is part of 1.0.0; the API is unchanged
+(`api/listing.txt` does not move: no header, type or member is added or removed; `TelemetryUX::recording`'s
+classes keep every signature). The owner's emulator project of 9 minutes took 424 MB for 2,098,866 samples in
+137,809 batches: **about 211 bytes a sample**, of which the value is at most 8. A run's UUID was stored three times
+a sample, a time that is the batch's was stored twice, and the primary key of a rowid table is a second B-tree.
+
+**Old projects and old recordings are not supported.** There is no migration and no reader for the old format.
+`PRAGMA user_version` is now `7` (was `6`; the application id stays `TLR1`). A file of version 1 to 6 is refused in
+plain words and never read, converted or touched: `RecordingStore` fails with "`<name>` is in an older format and is
+not converted. Move it away to record.", and `HistoryReader` answers with `HistoryResult::oldPaths` set and
+`recordingOldPathsWords()` ("This recording is in an older format and is not read or converted. Record again to see
+these values here."; the function and the field keep their names, their words no longer say only "group.name"). A
+version this code does not know (8 and up) is refused as unsupported, as before.
+
+| Where | Before (version 6) | Now (version 7) |
+| --- | --- | --- |
+| A run | `run TEXT`, the 36-character UUID, in every table | `run INTEGER`; the UUID once, in `runs.uuid` |
+| `samples` | rowid table `(run, sequence, ordinal, session, field, mono_ns, status, value_status, raw)` + its primary key index + `sample_time(run, session, field, mono_ns, sequence)` | `WITHOUT ROWID` `(run, session, field, sequence, ordinal, status, value_status, raw)`, its key the table: no time, no index beside it |
+| A sample's time | `samples.mono_ns`, equal to its batch's `end_ns` in every row | its batch's `batches.end_ns`, found by the sequence |
+| `batches` | rowid table + primary key index | `WITHOUT ROWID` `(run, sequence)`; `batch_end` on `(run, session, end_ns)` is kept |
+| Bytes on disk a sample, every table and index counted | 215 (the measured mixture of the owner's file: batches of 3, 32, 21, 22 and 1 samples), 216 (78-sample ticks), 270 (only batches of 3) | 36 (mixture), 37 (78-sample ticks), 54 (only batches of 3) |
+| Writing 1.5 M samples (99,802 batches) at full speed | 41,500 samples/s, 363 microseconds a batch | 68,100 samples/s, 220 microseconds a batch; in real time at 256 batches/s the queue peaks at 24 frames of 128, as before (40) |
+
+The reads, on one generated recording of 1.5 M samples (the mixture), medians in ms, before and after (the new
+reader reads a time range from `batch_end` and seeks the samples by key, and asks the samples alone when the
+session holds no gap event: the `UNION ALL` of gap events under `ORDER BY` sorted everything in range on every page):
+
+| Read | Before | Now |
+| --- | --- | --- |
+| Opening a file (Catalog, 100 series) | 0.8 | 0.7 |
+| Trend, whole run, 1 curve (2 x 1,024 buckets) / 8 curves | 165 / 1,378 | 60 / 499 |
+| Trend, a state's changes over the whole run | 249 | 61 |
+| Zoomed, every reading of 10 % / 2 % of the run | 80 / 77 | 6.1 / 1.6 |
+| Follow poll (the readings after the last one) | 0.79 | 0.49 |
+| Next change of a state | 80 | 1.9 |
+| Readout at a cursor (`AtOrBefore`) / Measure (`Nearest`) | 39 / 0.29 | 0.28 / 0.30 |
+| Every row of one value, 15,001 rows (CSV, Copy values) | 119 | 63 |
+| Latest 10 s window | 78 | 2.0 |
+
+`tests/recording/SizeCheck.cpp` holds the size (at most 50 bytes a sample on the mixture and on the 78-sample
+shape, the worst case printed) and the refusal of an older file; `recording_bench` repeats the table.
+
+A program that kept recordings of version 6 loses them as readable files: record again. The format is the one
+the Telemetry Client opens; its `RECORDING_STORAGE.md` and `HISTORY.md` change with this (see the pull request).
