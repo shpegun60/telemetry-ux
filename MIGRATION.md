@@ -4317,12 +4317,12 @@ standalone component a program could use on its own, and everything a host or a 
 `QmlElements.md` is frozen with the rest, and its check (`tests/qml_recording`) runs both ways: an undocumented member
 fails, and so does a documented one that is gone.
 
-## 1.0.x: an empty modbus.bin is no map, not an invalid one (December 2026)
+## 1.0.0: an empty modbus.bin is no map, not an invalid one (December 2026)
 
-A behaviour fix; the API is unchanged (`api/listing.txt` does not move). The SDK's contract is that a device whose
-Modbus map is off lists `/telemetry/modbus.bin` with 0 bytes, and that "an empty file is no map"
-(`DeviceFileConventions.md`, `ModbusMap.md`). The Viewer used to read the empty file as a broken one and showed
-"Not a valid Modbus map file: the device publishes no Modbus map" in the warning colour.
+A behaviour fix made before the 1.0.0 tag, so it is part of 1.0.0; the API is unchanged (`api/listing.txt` does not
+move). The SDK's contract is that a device whose Modbus map is off lists `/telemetry/modbus.bin` with 0 bytes, and
+that "an empty file is no map" (`DeviceFileConventions.md`, `ModbusMap.md`). The Viewer used to read the empty file
+as a broken one and showed "Not a valid Modbus map file: the device publishes no Modbus map" in the warning colour.
 
 | Where | Before | Now |
 | --- | --- | --- |
