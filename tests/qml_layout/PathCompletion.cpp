@@ -1256,6 +1256,18 @@ ApplicationWindow {
 				oneOffline.setFolder(oneKept);
 				SAME(oneOffline.summary(), oneWords);
 				oneConnection.disconnect();
+				// A project's copy whose modbus.bin is empty - the device said it has no
+				// map - is "absent" with no problem, descriptor kept beside it or not.
+				{
+					const QString emptyKept = QDir(output).filePath(QStringLiteral("devices/empty-map"));
+					CHECK(QDir().mkpath(QDir(emptyKept).filePath(QStringLiteral("telemetry"))));
+					QFile emptyMap(QDir(emptyKept).filePath(QStringLiteral("telemetry/modbus.bin")));
+					CHECK(emptyMap.open(QIODevice::WriteOnly | QIODevice::Truncate));
+					emptyMap.close();
+					ux::ModbusMapFile noMap;
+					noMap.setFolder(emptyKept);
+					CHECK(noMap.state() == QStringLiteral("absent") && noMap.problem().isEmpty());
+				}
 			}
 			SAME(offline.exportName(QStringLiteral("xlsx")),
 			     QStringLiteral("bench-a-modbus-%1.xlsx").arg(QDate::currentDate().toString(Qt::ISODate)));
