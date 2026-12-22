@@ -1,0 +1,58 @@
+# Tests
+
+One directory per suite; [support/](support) holds the code several suites share. The last column
+names the job of [ci.yml](../.github/workflows/ci.yml) that runs a suite.
+
+Job names: **Qt** = "Installed pure Qt Configurator (Linux)", **Inspector** = "Installed SDK
+Inspector (Linux)", **Web** = "Installed web Configurator (Linux)", **QML** = "Installed Dynamic
+QML Configurator (Linux)", **15 minutes** = "Your device in 15 minutes, as the page says (Linux)".
+
+## Qt panels, models and QML elements
+
+| Suite | What it covers | CI |
+|---|---|---|
+| [dynamic_qml_configurator](dynamic_qml_configurator/README.md) | the installed Dynamic QML providers | QML |
+| [qt_connection](qt_connection/README.md) | the Session-backed Qt connection over installed packages | QML |
+| [dynamic_watchlist](dynamic_watchlist/README.md) | the Watchlist scheduler and rows | QML, built and run by qt_connection |
+| [dynamic_batch](dynamic_batch/README.md) | the Batch presentation | QML, built and run by qt_connection |
+| [endpoint_previews](endpoint_previews/README.md) | endpoint metadata and lazy previews | QML, built and run by qt_connection |
+| [qml_layout](qml_layout/README.md) | geometry and interaction of the panels | Inspector; also QML through qt_connection |
+| [device_files](device_files/README.md) | the Device files models and panel | QML |
+| [presentation_metadata](presentation_metadata/README.md) | the labels, units and hints document | QML |
+| [qml_session](qml_session/README.md) | the connection made in QML | QML |
+| [qml_life](qml_life/README.md) | every element through a connection's whole life | QML |
+| [qml_recording](qml_recording/README.md) | recording and history plots from QML | QML |
+| [qml_serial](qml_serial/README.md) | a session over a serial port | Inspector |
+| [recording](recording/README.md) | the recording store and reader | QML |
+| [qt_device](qt_device/README.md) | the starter device and window | QML; `page.py` in 15 minutes |
+| [theme_contrast](theme_contrast/README.md) | WCAG 2.2 contrast of the colour roles | Inspector |
+
+## Inspector example
+
+| Suite | What it covers | CI |
+|---|---|---|
+| [inspector_qml](inspector_qml/README.md) | the Inspector's models, input and windows | Inspector |
+| [inspector_tcp](inspector_tcp/README.md) | the Inspector over loopback TCP | Inspector |
+
+## Browser
+
+| Suite | What it covers | CI |
+|---|---|---|
+| [web_configurator](web_configurator/README.md) | the installed browser Configurator | Web |
+| [session_provider](session_provider/README.md) | the Session providers and independent views | Web |
+| [watchlist_scaling](watchlist_scaling/README.md) | a 65-Field Watchlist | Web |
+| [web_element](web_element/README.md) | the custom element, SSR and types | Web |
+| [websocket_transport](websocket_transport/README.md) | the WebSocket carrier and lease | Web |
+| [web_assets](web_assets) | the exported deploy assets | Web |
+| [structured_client](structured_client/README.md) | the Descriptor and payload file tools | Web |
+| [web_device_starter](web_device_starter/README.md) | the own-device starter in a browser | Web |
+| [web_type_names](web_type_names/README.md) | descriptor v3.1 named types and groups in the browser | not in CI |
+
+## Package and tools
+
+| Suite | What it covers | CI |
+|---|---|---|
+| [packages](packages/README.md) | the layers and every configuration of the package | QML |
+| [qml_package](qml_package/README.md) | the installed pure Qt view | Qt |
+| [project_starter](project_starter/README.md) | the project creator | Web and QML |
+| [install_packages](install_packages/run.py) | the options of `tools/install_packages.py` | not in CI |
