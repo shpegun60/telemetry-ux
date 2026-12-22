@@ -493,6 +493,7 @@ void unreadableMember(const QString& folder)
 // keep their own, earlier times (DynamicWatchlist::makeRoomWaiting), more of them than
 // the catalogue looks over for a value's last time. The Trend of the stopped run draws
 // the read too: a value it draws in full and one it draws from a page of readings.
+// With every run shown, the band of the time nothing was recorded begins after it.
 void slowReadLast(const QString& folder)
 {
 	rec::RecordedSession session;
@@ -548,6 +549,38 @@ void slowReadLast(const QString& folder)
 	CHECK(volts && volts->size() == 1 + pushes && volts->back().ns == readAt);
 	const auto* ready = traces.watchTraces().readings(state.path);
 	CHECK(ready && !ready->empty() && ready->back().ns == readAt && ready->back().value == 1);
+
+	// The next run, 600 ms after this one began.
+	auto next = context;
+	next.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	next.startedUtcMs = next.initialSession.utcMs = context.startedUtcMs + 600;
+	rec::RecordingStore later;
+	CHECK(later.start(next));
+	CHECK(await([&] { return later.progress().state == rec::RecordingStore::State::Recording; }));
+	constexpr qint64 laterAt = 4'000'000;
+	rec::RecordedFrame frame;
+	frame.sequence = 1;
+	frame.session = 1;
+	frame.startedNs = frame.completedNs = laterAt;
+	frame.utcMs = 2600;
+	frame.count = 1;
+	frame.rows[0].field = 7;
+	frame.rows[0].width = 4;
+	frame.rows[0].raw = {0, 0, 0x80, 0x3f};
+	CHECK(later.submit(frame) == rec::RecordingStore::Submission::Queued);
+	CHECK(later.stop() && await([&] { return later.progress().state != rec::RecordingStore::State::Draining; }));
+	CHECK(later.progress().error.isEmpty() && later.progress().committed == 1);
+	const auto band = [&] {
+		const auto& pauses = traces.watchTraces().pauses();
+		return pauses.size() == 1 && pauses[0].reason == ux::WatchTraces::PauseReason::NotRecorded &&
+		       pauses[0].fromNs == readAt && pauses[0].toNs == 600'000'000 + laterAt;
+	};
+	traces.refresh();
+	CHECK(settled() && traces.runs().size() == 2);
+	CHECK(traces.selectAllRuns() && settled() && band());
+	// And after the file's runs are read again.
+	traces.refresh();
+	CHECK(settled() && band());
 }
 } // namespace
 
