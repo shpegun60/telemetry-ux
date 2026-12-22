@@ -21,9 +21,11 @@
 // and the Execute guard. MIT.
 #include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
 #include <Telemetry/UX/DynamicModels.hpp>
+#include <Telemetry/UX/FileContent.hpp>
 #include <Telemetry/UX/PathCompletion.hpp>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
+#include <Telemetry/UX/TelemetryCodecs.hpp>
 #include <Telemetry/UX/TreeFilter.hpp>
 #include <Telemetry/UX/UndoHistory.hpp>
 #include <Telemetry/UX/WatchTraces.hpp>
@@ -37,6 +39,7 @@
 #include <Telemetry/UX/ModbusMapContent.hpp>
 #include <Telemetry/UX/ModbusMapFile.hpp>
 #include <QtCore/QDir>
+#include <QtCore/QFile>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -1052,6 +1055,70 @@ ApplicationWindow {
 			CHECK(calledByPart);
 			ux::ModbusMapContent broken(modbusBytes.left(40), descriptorBytes, false, 0);
 			CHECK(!broken.valid() && broken.problem() == QStringLiteral("modbus.bin has a size no map has"));
+			// AC-1i UX-C: an empty modbus.bin is no map, not a broken one (the SDK's
+			// DeviceFileConventions.md and ModbusMap.md: "an empty file is no map"). The
+			// Viewer opens it as the state "This device publishes no Modbus map" - no
+			// codec problem, so no "Not a valid ... file" warning - while a malformed
+			// map still warns exactly as before.
+			{
+				const auto writeBin = [&](const char* name, const QByteArray& bytes) {
+					const QString path = QDir(output).filePath(QString::fromLatin1(name));
+					QFile file(path);
+					CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size());
+					return path;
+				};
+				ux::OpenFiles viewerFiles;
+				ux::installTelemetryCodecs(viewerFiles);
+				const auto emptyFile = writeBin("modbus-empty.bin", QByteArray());
+				viewerFiles.open(emptyFile, QStringLiteral("/telemetry/modbus.bin"));
+				auto* emptyOpen = viewerFiles.contentFor(emptyFile);
+				CHECK(emptyOpen != nullptr);
+				CHECK(emptyOpen && emptyOpen->codecProblem().isEmpty());
+				auto* absent = emptyOpen ? emptyOpen->decoded() : nullptr;
+				CHECK(absent != nullptr && absent->property("absent").toBool() && absent->property("problem").toString().isEmpty() &&
+				      !absent->property("valid").toBool() && absent->property("rows").toList().isEmpty());
+				CHECK(emptyOpen && emptyOpen->codecName() == QStringLiteral("Modbus map") &&
+				      emptyOpen->codecView().toString().endsWith(QStringLiteral("ModbusMapView.qml")));
+				const auto brokenFile = writeBin("modbus-broken.bin", modbusBytes.left(40));
+				viewerFiles.open(brokenFile, QStringLiteral("/telemetry/modbus.bin"));
+				auto* brokenOpen = viewerFiles.contentFor(brokenFile);
+				CHECK(brokenOpen && brokenOpen->decoded() == nullptr &&
+				      brokenOpen->codecProblem() ==
+				          QStringLiteral("Not a valid Modbus map file: modbus.bin has a size no map has"));
+				// The view says the state in the ordinary secondary text colour, without
+				// the table or a warning.
+				engine.rootContext()->setContextProperty(QStringLiteral("absentContent"), absent);
+				QQmlComponent absentView(&engine);
+				absentView.setData("import QtQuick\nimport Telemetry.UX\nModbusMapView { width: 900; height: 400; decoded: absentContent }",
+				                   QUrl(QStringLiteral("modbus-absent-view.qml")));
+				std::unique_ptr<QObject> shownAbsent(absentView.create());
+				if (!shownAbsent)
+					std::fprintf(stderr, "%s\n", qPrintable(absentView.errorString()));
+				CHECK(shownAbsent != nullptr);
+				if (auto* item = qobject_cast<QQuickItem*>(shownAbsent.get())) {
+					item->setParentItem(window->contentItem());
+					settle();
+					auto* said = item->findChild<QQuickItem*>(QStringLiteral("modbusMapAbsent"));
+					CHECK(said && said->isVisible() &&
+					      said->property("text").toString() == QStringLiteral("This device publishes no Modbus map"));
+					QQmlComponent roles(&engine);
+					roles.setData("import QtQuick\nimport Telemetry.UX\nQtObject { property color secondary: Theme.textSecondary; property color warning: Theme.warning }",
+					              QUrl(QStringLiteral("modbus-absent-roles.qml")));
+					std::unique_ptr<QObject> themeRoles(roles.create());
+					CHECK(themeRoles != nullptr);
+					if (said && themeRoles) {
+						CHECK(said->property("color").value<QColor>() == themeRoles->property("secondary").value<QColor>() &&
+						      said->property("color").value<QColor>() != themeRoles->property("warning").value<QColor>());
+					}
+					for (const char* hidden : {"modbusMapRows", "modbusMapOtherDescriptor", "modbusMapJoinProblem", "modbusMapCopy"}) {
+						auto* part = item->findChild<QQuickItem*>(QString::fromLatin1(hidden));
+						CHECK(part == nullptr || !part->isVisible());
+					}
+					item->setParentItem(nullptr);
+				}
+				shownAbsent.reset();
+				settle();
+			}
 			// UX-4a: the provider's `modbusMap` facet answers as the members it
 			// forwards to; the project's kept copy (ModbusMapFile) below is the same
 			// facet, and one ModbusExportDialog exports from either through its
