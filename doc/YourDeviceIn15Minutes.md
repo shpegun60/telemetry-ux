@@ -249,7 +249,7 @@ be watched. The window was not touched. For a widget of its own:
 `<telemetry/Device.hpp>` and nothing of a computer's. `device.cpp` stays here; in its
 place the firmware's TCP task hands what it receives to the same
 `tcp::DeviceServer` and sends what it answers
-([the SDK's TCP server](https://github.com/shpegun60/telemetry-sdk/blob/main/lib/integration/tcp/README.md)).
+([the SDK's TCP server](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/lib/integration/tcp/README.md)).
 In the window, the address:
 
 ```qml

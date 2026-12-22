@@ -16,7 +16,7 @@ await session.close(); // The application owns this decision.
 
 `demoWebSocket` selects the existing reference server's bootstrap/lease contract.
 It does not infer an arbitrary STM32 server, authentication scheme or safe remote
-cleanup from a URL. See the [SDK connection contract](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/ConnectionSession.md).
+cleanup from a URL. See the [SDK connection contract](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/doc/ConnectionSession.md).
 
 The view takes a Dynamic Session only. A Static Session (`connectStatic`) is
 refused: the SDK's Static clients serve host code, not the GUI.

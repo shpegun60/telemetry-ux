@@ -1,7 +1,7 @@
 # Qt/QML Universal Inspector and Workbench
 
 This application displays a Descriptor v3 without a generated SDK. It builds on
-the portable [InspectorModel](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/InspectorModel.md), keeps one selected
+the portable [InspectorModel](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/doc/InspectorModel.md), keeps one selected
 Field snapshot, and uses the existing DynamicClient / DeviceClient FIFO.
 
 The default **Demo device** is an in-process native Telemetry Model. Refresh
@@ -9,7 +9,7 @@ passes actual Encoded request/reply packets through its dispatcher. Demonstratio
 values are not measurements from a connected controller. Importing a Descriptor
 file enables metadata browsing only; its endpoint IDs are never sent to the demo.
 
-The [scalar Watchlist](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/ReadManyWatchlist.md) reads selected Fields in sequence, including lists larger
+The [scalar Watchlist](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/doc/ReadManyWatchlist.md) reads selected Fields in sequence, including lists larger
 than 32 entries. Each ReadMany request respects the device's advertised item
 and byte limits, with at most 32 Fields per request and one pending request at a
 time. Use **ReadMany demo**, or explicitly enable TRM1 discovery for the UART
@@ -162,7 +162,7 @@ After a new session is admitted, the retained outcome is labelled
 OutcomeUnknown, remains visible as history. A newly accepted Apply replaces
 that history with its own Pending/result; a refused Apply leaves it intact.
 
-The portable [Workbench contract and API](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/Workbench.md) describe its
+The portable [Workbench contract and API](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/doc/Workbench.md) describe its
 single-client ownership, draft storage and independent operation results.
 
 ## Command arguments and Execute
@@ -259,14 +259,14 @@ Run a reproducible local TCP device in a second terminal:
 
 The demo listener binds only to loopback. `--serve-demo 0` selects and prints an
 ephemeral port. It uses the real native Model, Resource file providers and
-[TCP server adapter](https://github.com/shpegun60/telemetry-sdk/blob/main/lib/integration/tcp/README.md); its values remain
+[TCP server adapter](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/lib/integration/tcp/README.md); its values remain
 demonstration data. The optional serial profile is described below.
 
 ## NUCLEO-H7S3L8 through ST-LINK serial
 
 The optional serial build uses the installed SDK Qt serial adapter. Its public
 headers and libraries are sufficient; no COBS source path is supplied here.
-The SDK's [Qt transport module documentation](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/QtTransport.md)
+The SDK's [Qt transport module documentation](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/doc/QtTransport.md)
 describes the producer-side dependency.
 
 ```sh
@@ -299,9 +299,9 @@ external; no copying into `C:\Qt` is required.
 
 `COM6` and `/dev/ttyACM0` are examples; select the actual ST-LINK port in the window.
 UART controls appear only in a build configured with `INSPECTOR_ENABLE_SERIAL=ON`.
-The matching [Nucleo firmware](https://github.com/shpegun60/telemetry-sdk/blob/main/examples/nucleo_h7s3l8/README.md) serves demonstration
+The matching [Nucleo firmware](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/examples/nucleo_h7s3l8/README.md) serves demonstration
 values through USART3 DMA. Both peers use
-[Profile.hpp](https://github.com/shpegun60/telemetry-sdk/blob/main/lib/integration/serial/Profile.hpp): existing COBS framing/CRC
+[Profile.hpp](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/lib/integration/serial/Profile.hpp): existing COBS framing/CRC
 with at most 2048 body bytes. Each body is an ordinary Resource packet or complete
 TEQ1 message, without an extra application route. Descriptor and TEQ1 formats
 are unchanged. Field payloads above 2016 bytes remain browsable as metadata but
@@ -353,10 +353,10 @@ With the serial Windows build, use:
 It reads all demo Fields, preserves integer values as strings, verifies all
 three F32 voltages, the exact U64 Counter, demonstration flag, nested matrix,
 boolean and unknown signed enum. Run it on the Nucleo demo firmware.
-The [guarded hardware runner](https://github.com/shpegun60/telemetry-sdk/blob/main/tests/nucleo_h7s3l8/README.md)
+The [guarded hardware runner](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/tests/nucleo_h7s3l8/README.md)
 backs up and restores the original internal Flash. Host PTY tests are maintained
-in [inspector_serial](https://github.com/shpegun60/telemetry-sdk/blob/main/tests/inspector_serial/README.md).
-The [published Nucleo evidence](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/evidence/inspector-serial-h7s-2026-10-28/README.md)
+in [inspector_serial](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/tests/inspector_serial/README.md).
+The [published Nucleo evidence](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/doc/evidence/inspector-serial-h7s-2026-10-28/README.md)
 includes a physical four-Field serial check and the QML window. It qualifies the
 captured board/profile and source inputs; support for another board or transport
 still needs its own checks.
