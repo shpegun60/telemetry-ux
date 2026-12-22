@@ -930,15 +930,23 @@ void RecordedTraces::setRunGaps()
 {
     if (!allRuns_ || !chosen())
         return;
-    // Each run's readings, all its sessions together, on the axis's clock.
+    // Each run's readings, all its sessions together, on the axis's clock. The catalogue's
+    // times are near enough for a list; a drawn value's own are exact (loadWhole), and no
+    // band lies over a reading that is drawn.
     std::vector<std::pair<qint64, qint64>> spans;
     QSet<QString> seen;
     for (const auto& row : runs_) {
         if (!row.any || seen.contains(row.runId))
             continue;
         seen.insert(row.runId);
+        qint64 first = row.firstNs, last = row.lastNs;
+        for (const auto& [key, curve] : curves_)
+            if (curve.series.runId == row.runId && curve.series.firstSampleNs > 0) {
+                first = std::min(first, curve.series.firstSampleNs);
+                last = std::max(last, curve.series.lastSampleNs);
+            }
         const qint64 shift = runShift(row);
-        spans.emplace_back(row.firstNs + shift, row.lastNs + shift);
+        spans.emplace_back(first + shift, last + shift);
     }
     std::sort(spans.begin(), spans.end());
     std::deque<WatchTraces::Pause> gaps;
@@ -1163,8 +1171,11 @@ void RecordedTraces::loadWhole(const QString& path)
         if (!curve)
             return;
         if (got.lastNs > 0) {
+            const bool wider = got.firstNs < curve->series.firstSampleNs || got.lastNs > curve->series.lastSampleNs;
             curve->series.firstSampleNs = got.firstNs;
             curve->series.lastSampleNs = got.lastNs;
+            if (wider)
+                setRunGaps();
         }
         readWhole(path);
     });
