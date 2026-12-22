@@ -17,7 +17,7 @@ with Installed(__doc__, ('ux', 'qt')) as check:
         names = re.findall(r'#include\s*<([^>]+)>', header.read_text(encoding='utf8'))
         if any(re.match(r'(client|integration|telemetry|QtQml|QtQuick|QtGui|Telemetry/UX)/', name) for name in names):
             raise RuntimeError(header.name + ' names the SDK or QML')
-    for name in ('store', 'history'):
+    for name in ('store', 'history', 'size'):
         work = check.out / ('run-' + name)
         work.mkdir()
         check.report[name] = check.run(name, [build / ('recording_' + name + SUFFIX)], cwd=work).strip().splitlines()[-1:]
