@@ -1,6 +1,6 @@
 # Recordings
 
-[`run.py`](run.py) builds the store's and the reader's checks against the installed
+[`run.py`](run.py) builds the store's, the reader's and the size check against the installed
 component `recording`, with no device and no window:
 
 ```sh
@@ -20,3 +20,19 @@ that is a link, a file that is no recording left as it was; values inside a stru
 bucket, states by their changes, gaps; a cursor; a file being written; enum names
 and units as they were recorded; one reader for many consumers with lanes and
 cancelling; a file removed under it; names past Windows' 260 characters.
+
+`SizeCheck.cpp`: what a recording costs on disk. It writes recordings shaped like the
+emulator's (`RealisticRecording.hpp`: the measured mixture of batches of 3, 32, 21, 22
+and 1 samples with 8, 4, 1 and 2-byte values, and 78-sample ticks) and asserts the
+file's bytes, every table and index counted, divided by its samples is at most 50 (it
+was 215; the worst case, only batches of 3, is printed). A file of an older format
+(versions 1 to 6) is refused in words by the writer and the reader and left as it was.
+
+`BenchRecording.cpp` (`recording_bench`, built with the checks, run by hand, never by
+`run.py`): the write speed (full speed, and in real time with the application's queue,
+which must never fill), the file's size and the time of every read the Trend, Follow,
+Measure and the exports make, on one generated recording of a million or more samples.
+`recording_bench <folder> [samples] [paced seconds] [mixture|three|wide]`; run it once
+against each library to compare, on a machine doing nothing else. `BENCH_ONLY=text` runs
+the measurements with that text in their name, `BENCH_REUSE=1` reads the file a former
+run left in the folder.

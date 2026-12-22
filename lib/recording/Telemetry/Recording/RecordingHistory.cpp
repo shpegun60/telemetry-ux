@@ -85,17 +85,17 @@ int schema(QSqlDatabase& db)
 {
     const int version = scalar(db, QStringLiteral("PRAGMA user_version")).toInt();
     const bool ours = scalar(db, QStringLiteral("PRAGMA application_id")).toInt() == applicationId;
-    // Versions 1 to 5 named a series "group.name": not read, not converted.
+    // Versions 1 to 6 are older formats: not read, not converted.
     if (ours && version >= 1 && version < recordingVersion)
         throw ReadFailure(recordingOldPathsWords(), oldPathsCode);
     if (!ours || version != recordingVersion)
         fail(QStringLiteral("Unsupported history database application/version."));
     const std::pair<const char*, const char*> tables[] = {
-        {"runs", "id,source,confidence,utc,origin_ns,state,reason"},
+        {"runs", "id,uuid,source,confidence,utc,origin_ns,state,reason"},
         {"sessions", "run,key,native,admission,fingerprint,utc,mono_ns"},
         {"fields", "run,session,id,path,enumeration,scalar,width,endpoint"},
         {"batches", "run,sequence,session,cycle,portion,start_ns,end_ns,utc,status,dispatch,endpoint_status,codec,value_status,operation,disposition"},
-        {"samples", "run,sequence,ordinal,session,field,mono_ns,status,value_status,raw"},
+        {"samples", "run,session,field,sequence,ordinal,status,value_status,raw"},
         {"events", "id,run,session,sequence,kind,reason"}};
     for (const auto& [table, expected] : tables) {
         if (scalar(db, QStringLiteral("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?"), {QLatin1String(table)}).toInt() != 1)
@@ -103,7 +103,7 @@ int schema(QSqlDatabase& db)
         QStringList columns;
         auto info = sql(db, QStringLiteral("PRAGMA table_info(%1)").arg(QLatin1String(table)));
         while (info.next()) columns.push_back(info.value(1).toString());
-        if (columns.join(u',') != QLatin1String(expected)) fail(QStringLiteral("The recording schema columns do not match version 6."));
+        if (columns.join(u',') != QLatin1String(expected)) fail(QStringLiteral("The recording schema columns do not match version 7."));
     }
     for (const auto& [table, expected] : std::array{
              std::pair{"enum_metadata", "run,session,field,complete"},
@@ -114,13 +114,17 @@ int schema(QSqlDatabase& db)
         auto info = sql(db, QStringLiteral("PRAGMA table_info(%1)").arg(QLatin1String(table)));
         while (info.next()) columns.push_back(info.value(1).toString());
         if (columns.join(u',') != QLatin1String(expected))
-            fail(QStringLiteral("The recording enum metadata columns do not match version 6."));
+            fail(QStringLiteral("The recording enum metadata columns do not match version 7."));
     }
-    // The samples' primary key, which a page's gap lookup names.
-    QStringList key;
-    auto keyInfo = sql(db, QStringLiteral("PRAGMA index_info(sqlite_autoindex_samples_1)"));
-    while (keyInfo.next()) key.push_back(keyInfo.value(2).toString());
-    if (key.join(u',') != u"run,sequence,ordinal") fail(QStringLiteral("The recording schema is incomplete."));
+    // The samples are their own primary key (WITHOUT ROWID): a value's readings
+    // are a range of it, in this order.
+    QStringList key(5);
+    auto keyInfo = sql(db, QStringLiteral("PRAGMA table_info(samples)"));
+    while (keyInfo.next()) {
+        const int at = keyInfo.value(5).toInt();
+        if (at >= 1 && at <= 5) key[at - 1] = keyInfo.value(1).toString();
+    }
+    if (key.join(u',') != u"run,session,field,sequence,ordinal") fail(QStringLiteral("The recording schema is incomplete."));
     return version;
 }
 int width(RecordedScalar value)
@@ -136,10 +140,14 @@ int width(RecordedScalar value)
 // limits: with the value's declared unit and range, columns 20 to 22.
 QString seriesSql(bool limits = false)
 {
+    // A series' first and last readings are its first and last in the order they were
+    // recorded, the time of each its batch's end: the ends of the key's range.
     const auto text = QStringLiteral(
-        "SELECT f.run,f.session,f.id,r.source,r.confidence,s.native,s.admission,s.fingerprint,f.path,f.enumeration,f.scalar,f.width,r.origin_ns,"
-        "(SELECT min(v.mono_ns) FROM samples v WHERE v.run=f.run AND v.session=f.session AND v.field=f.id),"
-        "(SELECT max(v.mono_ns) FROM samples v WHERE v.run=f.run AND v.session=f.session AND v.field=f.id),f.endpoint,"
+        "SELECT r.uuid,f.session,f.id,r.source,r.confidence,s.native,s.admission,s.fingerprint,f.path,f.enumeration,f.scalar,f.width,r.origin_ns,"
+        "(SELECT b.end_ns FROM samples v JOIN batches b ON b.run=v.run AND b.sequence=v.sequence "
+        "WHERE v.run=f.run AND v.session=f.session AND v.field=f.id ORDER BY v.sequence,v.ordinal LIMIT 1),"
+        "(SELECT b.end_ns FROM samples v JOIN batches b ON b.run=v.run AND b.sequence=v.sequence "
+        "WHERE v.run=f.run AND v.session=f.session AND v.field=f.id ORDER BY v.sequence DESC,v.ordinal DESC LIMIT 1),f.endpoint,"
         "r.utc,r.state,s.utc,s.mono_ns%1 "
         "FROM fields f JOIN sessions s ON s.run=f.run AND s.key=f.session JOIN runs r ON r.id=f.run %2");
     return limits ? text.arg(QStringLiteral(",l.unit,l.low,l.high"),
@@ -209,22 +217,22 @@ bool keepsLimits(QSqlDatabase& db)
     QStringList columns;
     auto info = sql(db, QStringLiteral("PRAGMA table_info(field_limits)"));
     while (info.next()) columns.push_back(info.value(1).toString());
-    if (columns.join(u',') != u"run,session,field,unit,low,high") fail(QStringLiteral("The recorded units do not match version 6."));
+    if (columns.join(u',') != u"run,session,field,unit,low,high") fail(QStringLiteral("The recorded units do not match version 7."));
     return true;
 }
-HistorySeries series(QSqlDatabase& db, const HistoryRequest& request)
+HistorySeries series(QSqlDatabase& db, const HistoryRequest& request, qint64 run)
 {
     auto query = sql(db, seriesSql() + QStringLiteral("WHERE f.run=? AND f.session=? AND f.id=?"),
-        {request.runId, request.session, request.field});
+        {run, request.session, request.field});
     if (!query.next()) fail(QStringLiteral("The requested run/session/field does not exist."));
     auto result = series(query);
     if (query.next()) fail(QStringLiteral("The recording field identity is ambiguous."));
     return result;
 }
-void enumLabels(QSqlDatabase& db, HistorySeries& definition)
+void enumLabels(QSqlDatabase& db, HistorySeries& definition, qint64 run)
 {
     if (!definition.enumeration) return;
-    const QVariantList identity{definition.runId, definition.session, definition.field};
+    const QVariantList identity{run, definition.session, definition.field};
     auto metadata = sql(db, QStringLiteral("SELECT complete,typeof(complete) FROM enum_metadata WHERE run=? AND session=? AND field=?"), identity);
     if (!metadata.next()) return;
     const auto complete = metadata.value(0).toLongLong();
@@ -302,32 +310,41 @@ HistoryPoint point(QSqlQuery& row, const HistorySeries& definition)
     }
     return result;
 }
+// The rows of one series: the batches of its session in time order, each joined to
+// the series' samples in it by the key (run, session, field, sequence). The batches
+// come from batch_end, so a time range is a range scan of it and a seek in the
+// samples for each batch, and the order (t, sequence, ordinal) needs no sort.
 QString rowsSql(bool events)
 {
     const auto rows = QStringLiteral(
-        "SELECT s.mono_ns AS t,b.sequence AS seq,s.ordinal AS ord,s.status AS item,s.raw AS raw,b.status AS status,"
+        "SELECT b.end_ns AS t,b.sequence AS seq,s.ordinal AS ord,s.status AS item,s.raw AS raw,b.status AS status,"
         "b.dispatch AS dispatch,b.endpoint_status AS endpoint,b.codec AS codec,b.value_status AS value_status,"
         "b.operation AS operation,b.disposition AS disposition,b.utc AS utc,b.start_ns AS started,0 AS event,s.value_status AS item_value_status,typeof(s.raw) AS raw_type "
-        "FROM samples s JOIN batches b ON b.run=s.run AND b.sequence=s.sequence "
-        "WHERE s.run=? AND s.session=? AND s.field=?");
+        "FROM batches b INDEXED BY batch_end CROSS JOIN samples s ON s.run=b.run AND s.session=b.session AND s.field=? AND s.sequence=b.sequence "
+        "WHERE b.run=? AND b.session=?");
     if (!events) return rows;
-    // A gap event: a batch with a recorded gap and no row of this series.
-    // CASE asks about the row only for a batch with a gap, and the row is
-    // looked up by the primary key (run, sequence): at most 32 rows. Left to
-    // itself, SQLite 3.53 asked first, for every batch in range, through
-    // sample_time's (run, session, field) - every sample of the series - so
-    // a page cost batches x samples: 0.37 s for 4,000 of each, against 1 ms.
+    // A gap event: a batch with a recorded gap and no row of this series. It
+    // starts from the gap events (events_gap) and not from every batch, and the
+    // row is looked up by the primary key: at most 32 rows.
     return rows + QStringLiteral(
         " UNION ALL SELECT b.end_ns,b.sequence,-1,0,NULL,b.status,b.dispatch,b.endpoint_status,b.codec,b.value_status,"
-        "b.operation,b.disposition,b.utc,b.start_ns,1,0,'null' FROM batches b WHERE b.run=? AND b.session=? "
-        "AND CASE WHEN EXISTS(SELECT 1 FROM events e WHERE e.run=b.run AND e.sequence=b.sequence AND e.kind='gap') "
-        "THEN NOT EXISTS(SELECT 1 FROM samples s INDEXED BY sqlite_autoindex_samples_1 "
-        "WHERE s.run=b.run AND s.sequence=b.sequence AND s.session=b.session AND s.field=?) ELSE 0 END");
+        "b.operation,b.disposition,b.utc,b.start_ns,1,0,'null' FROM events e CROSS JOIN batches b ON b.run=e.run AND b.sequence=e.sequence "
+        "WHERE e.run=? AND e.kind='gap' AND b.session=? "
+        "AND NOT EXISTS(SELECT 1 FROM samples s "
+        "WHERE s.run=b.run AND s.session=b.session AND s.field=? AND s.sequence=b.sequence)");
 }
-QVariantList rowValues(const HistoryRequest& request, bool events)
+// Whether the session has a recorded gap at all. When it has none, the gap events
+// are no rows: a read asks the samples alone, which come in the order asked for
+// straight from the index, and stop at their limit, where a UNION ALL under ORDER BY
+// sorts everything in range on every page.
+bool hasGaps(QSqlDatabase& db, qint64 run, qint64 session)
 {
-    QVariantList values{request.runId, request.session, request.field};
-    if (events) values.append(QVariantList{request.runId, request.session, request.field});
+    return sql(db, QStringLiteral("SELECT 1 FROM events WHERE run=? AND kind='gap' AND session=? LIMIT 1"), {run, session}).next();
+}
+QVariantList rowValues(const HistoryRequest& request, qint64 run, bool events)
+{
+    QVariantList values{request.field, run, request.session};
+    if (events) values.append(QVariantList{run, request.session, request.field});
     return values;
 }
 bool sameRoot(const QString& left, const QString& right)
@@ -372,11 +389,18 @@ void readHistory(QSqlDatabase& db, HistoryRequest request, const std::atomic_boo
             if (limits) limitsOf(rows, result.seriesList.back());
         }
     } else {
-    result.series = series(db, request);
-    enumLabels(db, result.series);
+    // The run's integer: every table below is keyed by it, the UUID is kept once.
+    auto runRow = sql(db, QStringLiteral("SELECT id FROM runs WHERE uuid=?"), {request.runId});
+    if (!runRow.next()) fail(QStringLiteral("The requested run/session/field does not exist."));
+    const qint64 run = runRow.value(0).toLongLong();
+    result.series = series(db, request, run);
+    enumLabels(db, result.series, run);
+    const bool gaps = hasGaps(db, run, request.session);
     if (request.mode == HistoryRequest::Mode::LatestPlot) {
-        const auto latest = scalar(db, QStringLiteral("SELECT max(mono_ns) FROM samples WHERE run=? AND session=? AND field=?"),
-            {request.runId, request.session, request.field});
+        // The last reading recorded: its batch's end.
+        const auto latest = scalar(db, QStringLiteral("SELECT (SELECT b.end_ns FROM batches b WHERE b.run=s.run AND b.sequence=s.sequence) "
+            "FROM samples s WHERE s.run=? AND s.session=? AND s.field=? ORDER BY s.sequence DESC,s.ordinal DESC LIMIT 1"),
+            {run, request.session, request.field});
         request.throughNs = latest.isNull() ? 0 : latest.toLongLong();
         request.fromNs = qMax(qint64(0), request.throughNs - request.latestWindowNs);
     }
@@ -385,15 +409,15 @@ void readHistory(QSqlDatabase& db, HistoryRequest request, const std::atomic_boo
         // Categorical readouts must not show a future state. Include
         // recorded gap events, and resolve equal arrival times by the
         // last retained sequence/ordinal, without crossing admissions.
-        auto values = rowValues(request, true); values.push_back(request.cursorNs);
-        auto row = sql(db, QStringLiteral("SELECT * FROM (") + rowsSql(true) +
+        auto values = rowValues(request, run, gaps); values.push_back(request.cursorNs);
+        auto row = sql(db, QStringLiteral("SELECT * FROM (") + rowsSql(gaps) +
             QStringLiteral(") WHERE t<=? ORDER BY t DESC,seq DESC,ord DESC LIMIT 1"), values);
         if (row.next()) { result.points.push_back(point(row, result.series)); ++result.scannedRows; }
     } else if (request.mode == HistoryRequest::Mode::Nearest) {
         std::optional<HistoryPoint> nearest;
         for (const bool before : {true, false}) {
             if (cancelled.load(std::memory_order_relaxed)) break;
-            auto values = rowValues(request, false); values.push_back(request.cursorNs);
+            auto values = rowValues(request, run, false); values.push_back(request.cursorNs);
             auto row = sql(db, QStringLiteral("SELECT * FROM (") + rowsSql(false) +
                 (before ? QStringLiteral(") WHERE t<=? ORDER BY t DESC,seq ASC,ord ASC LIMIT 1")
                         : QStringLiteral(") WHERE t>=? ORDER BY t ASC,seq ASC,ord ASC LIMIT 1")), values);
@@ -429,9 +453,9 @@ void readHistory(QSqlDatabase& db, HistoryRequest request, const std::atomic_boo
             // it again would spend an uncharged decoded row on every
             // small-budget continuation.
             if (before && request.after.valid) return;
-            auto values = rowValues(request, true);
+            auto values = rowValues(request, run, gaps);
             values.push_back(before ? request.fromNs : request.throughNs);
-            auto row = sql(db, QStringLiteral("SELECT * FROM (") + rowsSql(true) +
+            auto row = sql(db, QStringLiteral("SELECT * FROM (") + rowsSql(gaps) +
                 (before ? QStringLiteral(") WHERE t<? ORDER BY t DESC,seq DESC,ord DESC LIMIT 1")
                         : QStringLiteral(") WHERE t>? ORDER BY t ASC,seq ASC,ord ASC LIMIT 1")), values);
             if (!row.next()) return;
@@ -466,12 +490,15 @@ void readHistory(QSqlDatabase& db, HistoryRequest request, const std::atomic_boo
         if (changes && !result.points.isEmpty())
             kept = result.points.back().gap == HistoryPoint::Gap::None ? result.points.back().plot : std::nullopt;
         while (!done && !cancelled.load(std::memory_order_relaxed)) {
-            auto values = rowValues(request, events);
-            values.append(QVariantList{request.fromNs, request.throughNs,
+            auto values = rowValues(request, run, events && gaps);
+            // A page that resumes after a row starts at that row's time: the rows
+            // before it are never read again (the keyed test below says the same
+            // and is no range for the index).
+            values.append(QVariantList{after.valid ? std::max(request.fromNs, after.monotonicNs) : request.fromNs, request.throughNs,
                 after.valid ? after.monotonicNs : qint64(-1), after.valid ? after.monotonicNs : qint64(-1),
                 after.valid ? after.sequence : qint64(-1), after.valid ? after.sequence : qint64(-1), after.valid ? after.ordinal : -2,
                 int(qMin(qint64(pageRows), request.maximumScannedRows - result.scannedRows + 1))});
-            auto rows = sql(db, QStringLiteral("SELECT * FROM (") + rowsSql(events) + QStringLiteral(
+            auto rows = sql(db, QStringLiteral("SELECT * FROM (") + rowsSql(events && gaps) + QStringLiteral(
                 ") WHERE t>=? AND t<=? AND (t>? OR (t=? AND (seq>? OR (seq=? AND ord>?)))) ORDER BY t,seq,ord LIMIT ?"), values);
             int count = 0;
             while (rows.next()) {

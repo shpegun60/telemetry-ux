@@ -11,6 +11,7 @@
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFileInfo>
+#include <QtCore/QtGlobal>
 #include <QtCore/QThread>
 #include <QtSql/QSqlDatabase>
 #include <QtSql/QSqlQuery>
@@ -117,12 +118,18 @@ void writePaced(const QString& folder, qint64 seconds)
 struct Reader {
     HistoryReader reader;
     QObject consumer;
+    // The result is waited for in an event loop that wakes on delivery: a sleep of
+    // 1 ms lasts 15 ms on Windows and would hide every read under it.
     HistoryResult run(HistoryRequest request)
     {
         std::optional<HistoryResult> result;
-        reader.submit(&consumer, std::move(request), [&](HistoryResult value) { result = std::move(value); });
-        waitFor([&] { return result.has_value(); });
-        return result ? std::move(*result) : HistoryResult{.error = QStringLiteral("no result")};
+        QEventLoop loop;
+        if (!reader.submit(&consumer, std::move(request), [&](HistoryResult value) { result = std::move(value); loop.quit(); }))
+            return HistoryResult{.error = QStringLiteral("refused: ") + reader.problem()};
+        if (!result) loop.exec();
+        if (!result) return HistoryResult{.error = QStringLiteral("no result")};
+        if (!result->error.isEmpty()) std::printf("BENCH ERROR %s\n", qPrintable(result->error));
+        return std::move(*result);
     }
 };
 double median(std::vector<double> values)
@@ -134,6 +141,9 @@ double median(std::vector<double> values)
 // for it, over any number of queries, and returns the rows it read.
 void measure(const char* name, int runs, const std::function<qint64()>& work)
 {
+    // BENCH_ONLY=text: only the measurements whose name has it (the rest are skipped).
+    const auto only = qEnvironmentVariable("BENCH_ONLY");
+    if (!only.isEmpty() && !QString::fromLatin1(name).contains(only)) return;
     qint64 rows = work();
     std::vector<double> times;
     for (int i = 0; i != runs; ++i) {
@@ -155,21 +165,28 @@ int main(int argc, char** argv)
     const qint64 samples = argc > 2 ? QString::fromLocal8Bit(argv[2]).toLongLong() : 1500000;
     if (argc > 4) shape = QString::fromLocal8Bit(argv[4]) == QLatin1String("three") ? realistic::Shape::Three : QString::fromLocal8Bit(argv[4]) == QLatin1String("wide") ? realistic::Shape::Wide : realistic::Shape::Mixture;
     const qint64 pacedSeconds = argc > 3 ? QString::fromLocal8Bit(argv[3]).toLongLong() : 10;
-    auto written = writeFast(folder, QStringLiteral("fast/history.sqlite"), samples);
-    if (!written.ok) {
-        std::printf("BENCH write FAILED\n");
-        return 1;
+    // BENCH_REUSE=1: read the file a former run left in the folder; nothing is written.
+    const bool reuse = qEnvironmentVariableIsSet("BENCH_REUSE");
+    Written written;
+    if (reuse) {
+        written.context = realistic::context(folder, shape, QStringLiteral("fast/history.sqlite"));
+    } else {
+        written = writeFast(folder, QStringLiteral("fast/history.sqlite"), samples);
+        if (!written.ok) {
+            std::printf("BENCH write FAILED\n");
+            return 1;
+        }
+        written.bytes = fileBytes(written.context);
+        std::printf("BENCH write %.0f samples/s (%lld samples, %lld frames in %.1f s), peak queue %lld\n",
+                    double(written.samples) / written.seconds, (long long)written.samples, (long long)written.frames,
+                    written.seconds, (long long)written.peakQueued);
+        std::printf("BENCH size %lld bytes, %.1f bytes per sample\n", (long long)written.bytes, double(written.bytes) / double(written.samples));
+        if (pacedSeconds > 0) writePaced(folder, pacedSeconds);
     }
-    written.bytes = fileBytes(written.context);
-    std::printf("BENCH write %.0f samples/s (%lld samples, %lld frames in %.1f s), peak queue %lld\n",
-                double(written.samples) / written.seconds, (long long)written.samples, (long long)written.frames,
-                written.seconds, (long long)written.peakQueued);
-    std::printf("BENCH size %lld bytes, %.1f bytes per sample\n", (long long)written.bytes, double(written.bytes) / double(written.samples));
-    if (pacedSeconds > 0) writePaced(folder, pacedSeconds);
     std::fflush(stdout);
 
     Reader reader;
-    const auto& context = written.context;
+    auto& context = written.context;
     const auto base = [&] {
         HistoryRequest request;
         request.folder = context.folder;
@@ -181,7 +198,8 @@ int main(int argc, char** argv)
     HistoryRequest catalog = base();
     catalog.mode = HistoryRequest::Mode::Catalog;
     catalog.maximumSeries = 4096;
-    HistoryResult found;
+    HistoryResult found = reader.run(catalog);
+    if (reuse && !found.seriesList.isEmpty()) context.runId = found.seriesList.first().runId;
     measure("catalog", 5, [&] { found = reader.run(catalog); return qint64(found.seriesList.size()); });
     if (found.seriesList.size() != realistic::fieldsOf(shape)) { std::printf("BENCH catalog WRONG\n"); return 1; }
     const auto series = [&](int index) {
@@ -274,7 +292,6 @@ int main(int argc, char** argv)
         const qint64 cursor = first + (last - first) / 2;
         request.fromNs = cursor;
         request.throughNs = last;
-        request.after = {cursor, 0, -2, true};
         measure("next change (a state, from the middle)", 15, [&] {
             const auto result = reader.run(request);
             return qint64(result.points.size());

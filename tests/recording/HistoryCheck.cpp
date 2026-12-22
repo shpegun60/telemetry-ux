@@ -380,7 +380,7 @@ void categorical(const QString& root)
     values=read(reader,q);CHECK(values.points.size()==1&&values.points[0].plot==0);
     q.cursorNs=20;values=read(reader,q);CHECK(values.points.size()==1&&values.points[0].plot==2&&values.points[0].key.sequence==3);
     q.cursorNs=0;values=read(reader,q);CHECK(values.points.isEmpty());
-    // A recording of the older form, named "group.name" (version 1 to 5), is
+    // A recording of an older format (version 1 to 6) is
     // not read: it says so in words and stays as it was; nothing is converted,
     // and a new run is not added to it.
     const auto path=QDir(root).filePath(c.file);
@@ -393,7 +393,7 @@ void categorical(const QString& root)
     auto next=c;next.runId=QUuid::createUuid().toString(QUuid::WithoutBraces);next.file=q.file;
     RecordingStore append;CHECK(append.start(next));
     CHECK(waitFor([&]{return append.progress().state==RecordingStore::State::Failed;})&&
-          append.progress().error.contains(QStringLiteral("old way"))&&digest(legacy)==before);
+          append.progress().error.contains(QStringLiteral("older format"))&&digest(legacy)==before);
 
     for (const bool badComplete : {true, false}) {
         const auto relative=badComplete ? QStringLiteral("devices/source_1/recordings/bad-complete.sqlite")
@@ -541,8 +541,8 @@ void memberCatalogue(const QString& root)
           result.points[2].operation == RecordedOperation::Batch);
 }
 
-// Every older version (1 to 5) is refused in words, its catalogue too; a
-// value's key that names another endpoint is refused in version 6.
+// Every older version (1 to 6) is refused in words, its catalogue too; a
+// value's key that names another endpoint is refused in version 7.
 void legacyFile(const QString& root)
 {
     const auto relative = QStringLiteral("devices/source_1/recordings/legacy.sqlite");
@@ -554,7 +554,7 @@ void legacyFile(const QString& root)
     CHECK(store.stop()); CHECK(waitFor([&]{return store.progress().state==RecordingStore::State::Finished;}));
     const auto path = QDir(parameters.folder).filePath(relative);
     RecordingHistory reader;
-    for (const int version : {1, 2, 3, 4, 5}) {
+    for (const int version : {1, 2, 3, 4, 5, 6}) {
         const auto name = QStringLiteral("devices/source_1/recordings/legacy-v%1.sqlite").arg(version);
         const auto copy = QDir(parameters.folder).filePath(name);
         CHECK(QFile::copy(path, copy));
@@ -567,9 +567,9 @@ void legacyFile(const QString& root)
     }
     // A version this reader does not know is refused too, and not as old.
     {
-        const auto name = QStringLiteral("devices/source_1/recordings/legacy-v7.sqlite");
+        const auto name = QStringLiteral("devices/source_1/recordings/legacy-v8.sqlite");
         CHECK(QFile::copy(path, QDir(parameters.folder).filePath(name)));
-        {Db db(QDir(parameters.folder).filePath(name));db.exec("PRAGMA user_version=7");}
+        {Db db(QDir(parameters.folder).filePath(name));db.exec("PRAGMA user_version=8");}
         HistoryRequest newer;
         newer.mode = HistoryRequest::Mode::Catalog;
         newer.folder = parameters.folder; newer.file = name;

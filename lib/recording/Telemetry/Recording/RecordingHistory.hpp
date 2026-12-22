@@ -110,9 +110,9 @@ struct HistoryResult {
     // superseded: a newer request on the same consumer and lane replaced this
     // one before it started; it is also cancelled.
     bool truncated = false, cancelled = false, superseded = false;
-    // The file is a recording of the older form, whose series were named
-    // "group.name" (recordingOldPathsWords()): error says so, and nothing
-    // in it is read.
+    // The file is a recording of an older format (a version before the
+    // present one, recordingVersion): error says so in words
+    // (recordingOldPathsWords()), and nothing in it is read.
     bool oldPaths = false;
     QString error, sqlErrorCode;
 };

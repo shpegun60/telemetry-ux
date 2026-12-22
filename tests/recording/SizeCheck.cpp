@@ -22,7 +22,7 @@ int checks = 0, failures = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::fprintf(stderr, "FAIL %d: %s\n", __LINE__, #x); } } while (false)
 // The cost on disk, in bytes of file per sample, of the real mixture (RealisticRecording.hpp)
 // and of the 78-sample shape; the worst case, only batches of 3, is reported.
-constexpr double maximumBytesPerSample = 60.0;
+constexpr double maximumBytesPerSample = 50.0;
 constexpr qint64 targetSamples = 250'000;
 
 bool waitFor(const std::function<bool()>& done, int milliseconds = 120000)

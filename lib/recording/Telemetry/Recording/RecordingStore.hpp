@@ -18,11 +18,13 @@ class QSqlDatabase;
 class QThread;
 
 namespace telemetry::recording {
-// The recording format written and read here: version 6, whose
-// series are named by their full path (RecordedField::path). Versions 1 to 5
-// named them "group.name" with the leaf group only; such a file is neither
-// read nor converted, and recordingOldPathsWords() says so.
-inline constexpr int recordingVersion = 6;
+// The recording format written and read here: version 7, the compact layout (a
+// run an integer, a sample a row of a WITHOUT ROWID table keyed by its value and
+// sequence, its time its batch's). Versions 1 to 6 are older formats (1 to 5 named
+// the series "group.name", 6 kept a time, a UUID and two B-trees with every
+// sample): such a file is neither read nor converted, and recordingOldPathsWords()
+// says so.
+inline constexpr int recordingVersion = 7;
 QString recordingOldPathsWords();
 // A recording may lie deeper than Windows' MAX_PATH (260): SQLite opens it by
 // its extended-length name (LocalPath.hpp), through the long-path VFS.

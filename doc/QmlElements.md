@@ -321,5 +321,5 @@ own: two of one history have their runs, values and zoom apart.
 
 The exact values are kept, with their units, ranges and enum names, in the file format
 of the [Telemetry Client](https://github.com/shpegun60/telemetry-qt-client): it opens
-what any program recorded. The engine alone, without QML, is
+what any program recorded. The format is compact (about 36 bytes a sample on disk, every index counted); a recording of an older format is refused in words and not read. The engine alone, without QML, is
 [`TelemetryUX::recording`](../lib/recording/README.md).
