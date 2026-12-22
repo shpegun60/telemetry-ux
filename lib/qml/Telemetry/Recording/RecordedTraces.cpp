@@ -1143,9 +1143,6 @@ void RecordedTraces::startPart(const QString& path, const HistorySeries& series,
 void RecordedTraces::loadWhole(const QString& path)
 {
     auto& curve = curves_.at(path);
-    // A run's part of a value across every run reads its share: the page,
-    // the buckets and what is read whole, divided among the runs.
-    const int share = std::max(1, curve.share);
     if (!curve.series.hasSamples) {
         // Nothing recorded yet: Follow reads it from its first reading.
         curve.loaded = curve.exact = true;
@@ -1153,6 +1150,32 @@ void RecordedTraces::loadWhole(const QString& path)
         publish(path);
         return;
     }
+    // The whole is asked for, and clipped, from the value's first time to its last. The
+    // catalogue takes those over a few readings at each end of its hundreds of values, and
+    // a slow read may end after more pushes than that: a read of the one value knows them.
+    auto bounds = base();
+    bounds.runId = curve.series.runId;
+    bounds.session = curve.series.session;
+    bounds.field = curve.series.field;
+    bounds.mode = HistoryRequest::Mode::Nearest;
+    bounds.cursorNs = curve.series.lastSampleNs;
+    read(path, Overview, bounds, 1, [this, path](Curve* curve, Read& got) {
+        if (!curve)
+            return;
+        if (got.lastNs > 0) {
+            curve->series.firstSampleNs = got.firstNs;
+            curve->series.lastSampleNs = got.lastNs;
+        }
+        readWhole(path);
+    });
+}
+
+void RecordedTraces::readWhole(const QString& path)
+{
+    auto& curve = curves_.at(path);
+    // A run's part of a value across every run reads its share: the page,
+    // the buckets and what is read whole, divided among the runs.
+    const int share = std::max(1, curve.share);
     const qint64 first = curve.series.firstSampleNs, last = curve.series.lastSampleNs;
     auto request = base();
     request.runId = curve.series.runId;
@@ -1312,6 +1335,10 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
                 curve->series.labels = result.series.labels;
                 curve->series.labelsComplete = result.series.labelsComplete;
                 traces_.setStates(path, namesOf(curve->series));
+            }
+            if (result.series.hasSamples) {
+                state->firstNs = result.series.firstSampleNs;
+                state->lastNs = result.series.lastSampleNs;
             }
             const auto& columns = result.columns;
             state->rows.reserve(state->rows.size() + std::size_t(columns.size()));
