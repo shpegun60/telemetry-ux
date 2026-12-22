@@ -426,7 +426,9 @@ void pushedBehindARead(const QString& root)
         auto latest = requestOf(parameters, f64);
         latest.mode = HistoryRequest::Mode::LatestPlot; latest.detail = HistoryRequest::Detail::Every;
         const auto last = read(reader, consumer, latest);
-        CHECK(last.error.isEmpty() && last.throughNs == 500 && !last.points.empty() && last.points.back().key.monotonicNs == 500);
+        qint64 end = -1; // the last reading of the window (the point after it, a boundary, is the neighbour beyond)
+        for (const auto& point : last.points) if (!point.boundary) end = point.key.monotonicNs;
+        CHECK(last.error.isEmpty() && last.throughNs == 500 && end == 500);
     }
 }
 
