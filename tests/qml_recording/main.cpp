@@ -453,7 +453,7 @@ void unreadableMember(const QString& folder)
 		frame.operation = ux::WatchOperation::FieldRead;
 		frame.phase = ux::WatchCompletionPhase::Current;
 		frame.count = 1;
-		frame.rows[0].field = 7;
+		frame.rows[0].id = 7;
 		frame.rows[0].leaf = 1;
 		frame.rows[0].itemStatus = frame.rows[0].valueStatus = 0;
 		if (value) {
