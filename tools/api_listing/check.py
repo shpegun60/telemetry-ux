@@ -127,9 +127,12 @@ def qml_lines(module, folder, qmldir):
             if not found[1].startswith("internal"):
                 files.append(found[3])
     for name in files:
-        source = QML / folder / name
-        if not source.is_file() or source.suffix != ".qml":
+        if name.endswith(".js"):
             continue
+        source = QML / folder / name
+        if not source.is_file():
+            # A public file that is not where this looks would drop out of the listing in silence.
+            raise SystemExit(module + ": the qmldir names the public file " + name + ", and there is no " + str(source))
         for line in source.read_text(encoding="utf-8").splitlines():
             line = line.rstrip()
             member = re.fullmatch(r"    ((?:default |readonly |required )*property [\w<>.]+ \w+)(?:\s*:.*)?", line) \
