@@ -494,7 +494,7 @@ The live `TracePlot` over a provider's `plot` plots the watched values
 last ten minutes stamped with this computer's time, never starts, stops or
 issues a read, and leaves a gap when a value goes stale, fails, changes session
 or cannot be plotted exactly. The old `TrendPanel` and `TrendHistory` are gone
-(see MIGRATION.md).
+(see [History](../../../../doc/History.md)).
 
 All model/provider display strings and tooltip details are rendered as plain
 text. Names or enum labels containing markup remain literal data and cannot

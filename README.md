@@ -256,9 +256,9 @@ Every panel names an endpoint and the values inside it one way, as device code
 does: groups and the endpoint joined by `/`, then `.member` and `[i]`
 (`adc/channel1/Gain`, `adc/Config.rateHz`, `data/Samples[3]`). A key of the
 older dotted grammar (`device.Config.Gain`) names nothing; nothing converts it.
-The UX reads descriptor v3.1 only, as the SDK does. [Migration](MIGRATION.md)
+The UX reads descriptor v3.1 only, as the SDK does. [History](doc/History.md)
 says what a host that used the Static GUI, the generator package or old keys
-changes. [Source provenance](MIGRATION.md)
+changed. [Source provenance](doc/History.md#generator-source-provenance)
 records the SDK revisions from which the implementations were moved.
 No registry publication or new hardware qualification is implied.
 

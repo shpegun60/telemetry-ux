@@ -22,4 +22,5 @@
 
 - [The library by its layers](Layers.md): what each target links.
 - [Compatibility qualification](CompatibilityQualification.md): how CI pairs this library with an SDK commit.
-- [Migration](../MIGRATION.md): what a host changes between versions.
+- [Migration](../MIGRATION.md): what a host changes from 1.0.0 on.
+- [History](History.md): the changes before 1.0.0 and where the sources came from.
