@@ -79,7 +79,9 @@ inline RecordingContext context(const QString& root, Shape shape = Shape::Mixtur
 // next values in turn, so every value is read about as often as the others.
 class Generator {
 public:
-    explicit Generator(Shape shape, qint64 admission = 1) : shape_(shape), admission_(admission)
+    // gapEvery: every that many frames is delivered Drained, which the store records as a gap
+    // event (0: none).
+    explicit Generator(Shape shape, qint64 admission = 1, qint64 gapEvery = 0) : shape_(shape), admission_(admission), gapEvery_(gapEvery)
     {
         if (shape == Shape::Mixture) {
             // Per 100 frames, in a fixed scrambled order: 52 of 3, 32 of 32, 8 of 21, 7 of 22, 1 of 1.
@@ -106,6 +108,7 @@ public:
         value.sequence = sequence_;
         value.session = admission_;
         value.operation = RecordedOperation::ReadMany;
+        if (gapEvery_ && sequence_ % gapEvery_ == 0) value.disposition = FrameDisposition::Drained;
         // 256 frames a second for the first two shapes, five every 20 ms for the third.
         value.completedNs = shape_ == Shape::Wide ? 1'000'000'000 + (sequence_ - 1) * 4'000'000 : 1'000'000'000 + (sequence_ - 1) * 3'906'250;
         value.cycle = sequence_ / 5;
@@ -136,7 +139,7 @@ public:
     }
 private:
     Shape shape_;
-    qint64 admission_, sequence_ = 0, samples_ = 0;
+    qint64 admission_, gapEvery_, sequence_ = 0, samples_ = 0;
     std::vector<int> sizes_;
 };
 } // namespace realistic

@@ -221,20 +221,11 @@ void exactAndSessions(const QString& root)
     CHECK(db.scalar(QStringLiteral("SELECT count(*) FROM events WHERE kind='gap'")).toInt() == 2);
     CHECK(db.scalar(QStringLiteral("SELECT reason FROM events WHERE kind='session' AND session=1")).toString() == QStringLiteral("admission") &&
         db.scalar(QStringLiteral("SELECT reason FROM events WHERE kind='session' AND session=2")).toString() == QStringLiteral("watchlist"));
-    // The gap marks and a session's batch ends are indexed, with no new
-    // version an older reader would refuse; the gap lookup uses its index.
+    // The gap marks and a session's batch ends are indexed.
     CHECK(db.scalar(QStringLiteral("PRAGMA user_version")).toInt() == 7);
     CHECK(db.scalar(QStringLiteral("SELECT count(*) FROM fields WHERE endpoint=id")).toInt() == 12);
     CHECK(db.scalar(QStringLiteral("SELECT count(*) FROM sqlite_master WHERE type='index' AND name IN('events_gap','batch_end')")).toInt() == 2);
-    {
-        auto plan = db.query(QStringLiteral(
-            "EXPLAIN QUERY PLAN SELECT 1 FROM batches b WHERE b.run=? AND b.session=? "
-            "AND EXISTS(SELECT 1 FROM events e WHERE e.run=b.run AND e.sequence=b.sequence AND e.kind='gap')"),
-            {1, 1});
-        QString steps;
-        while (plan.next()) steps += plan.value(3).toString() + QLatin1Char('\n');
-        CHECK(steps.contains(QStringLiteral("events_gap")));
-    }
+    // The plans of what the reader asks are checked in ReaderCheck.cpp, on its own statements.
     CHECK(db.scalar(QStringLiteral("SELECT state FROM runs WHERE uuid=?"), {parameters.runId}).toString() == QStringLiteral("closed"));
     CHECK(db.scalar(QStringLiteral("PRAGMA integrity_check")).toString() == QStringLiteral("ok"));
 }
@@ -633,7 +624,7 @@ void memberSeries(const QString& root)
     CHECK(db.scalar(QStringLiteral("SELECT raw FROM samples WHERE field=?"), {qint64(gain.id)}).toByteArray() == oneAndHalf);
 }
 
-// A file of the older form (versions 1 to 5, whose series were named
+// A file of an older format (versions 1 to 6; 1 to 5 named the series
 // "group.name") is not converted: recording into it is refused in words, and
 // the file stays as it was.
 // A frame the store accepted never ends the run: what its worker would refuse is

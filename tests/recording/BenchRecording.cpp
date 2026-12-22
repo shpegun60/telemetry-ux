@@ -71,7 +71,7 @@ Written writeFast(const QString& folder, const QString& file, qint64 samples)
         return out;
     QElapsedTimer timer;
     timer.start();
-    realistic::Generator generator(shape);
+    realistic::Generator generator(shape, 1, qEnvironmentVariableIntValue("BENCH_GAPEVERY"));
     while (generator.samples() < samples) {
         while (!store.hasCapacity()) pump();
         if (store.submit(generator.next()) != RecordingStore::Submission::Queued) return out;
@@ -144,8 +144,8 @@ std::function<quint64()> queryCount;
 void measure(const char* name, int runs, const std::function<qint64()>& work)
 {
     // BENCH_ONLY=text: only the measurements whose name has it (the rest are skipped).
-    const auto only = qEnvironmentVariable("BENCH_ONLY");
-    if (!only.isEmpty() && !QString::fromLatin1(name).contains(only)) return;
+    const auto only = qEnvironmentVariable("BENCH_ONLY").split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (!only.isEmpty() && std::none_of(only.begin(), only.end(), [&](const QString& part) { return QString::fromLatin1(name).contains(part); })) return;
     const auto before = queryCount ? queryCount() : 0;
     qint64 rows = work();
     queriesRun = (queryCount ? queryCount() : 0) - before;

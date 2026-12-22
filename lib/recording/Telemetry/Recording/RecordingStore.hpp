@@ -26,6 +26,9 @@ namespace telemetry::recording {
 // says so.
 inline constexpr int recordingVersion = 7;
 QString recordingOldPathsWords();
+// The same for a file made by a newer version of this program (a schema version
+// above recordingVersion): not read, not touched.
+QString recordingNewerWords();
 // A recording may lie deeper than Windows' MAX_PATH (260): SQLite opens it by
 // its extended-length name (LocalPath.hpp), through the long-path VFS.
 void nameRecordingDatabase(QSqlDatabase& db, const QString& path, const QString& options);
@@ -153,6 +156,13 @@ private:
     Widths widths_; // owner thread: the sessions queued so far, for submit()
 };
 namespace detail {
+// NOT API, and may change or go: what the first 100 bytes of a file say of it,
+// before SQLite opens it (opening a WAL file leaves -wal and -shm beside it, and a
+// writer that closes one checkpoints into it). Ours (TLR1) with a schema version of
+// 1 to 6 is Older, above recordingVersion is Newer; anything else, a file that is
+// no recording or does not exist included, is Fine here and judged by the open.
+enum class FileVerdict { Fine, Older, Newer };
+FileVerdict recordingFileVerdict(const QString& path);
 // NOT API, and may change or go: for this library's own checks, which can reach
 // installed headers only. Run by the worker after it has published its end and told
 // the owner, and before its thread returns - the window in which a run is over and

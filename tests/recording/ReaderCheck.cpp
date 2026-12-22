@@ -178,16 +178,17 @@ void againstTheBook(const QString& root)
     std::mt19937 random(20261222);
     HistoryReader reader;
     QObject consumer;
-    for (int round = 0; round != 12; ++round) {
+    for (int round = 0; round != 14; ++round) {
+        const bool many = round >= 12; // more than 64 gap events: the other statement
         const bool withGaps = round % 3 != 0;
         std::vector<Spec> specs;
         qint64 time = 100;
-        const int count = 20 + int(random() % 60);
+        const int count = many ? 260 : 20 + int(random() % 60);
         for (int i = 1; i <= count; ++i) {
             const int kind = int(random() % 6);
             time += kind == 0 ? 0 : kind == 1 ? -int(random() % 4) : 1 + int(random() % 5); // equal, back, forward
             time = std::max<qint64>(time, 1);
-            Spec spec{i, time, {}, withGaps && random() % 5 == 0};
+            Spec spec{i, time, {}, (withGaps || many) && random() % (many ? 3 : 5) == 0};
             const int rows = 1 + int(random() % 3);
             for (int r = 0; r != rows; ++r) spec.fields.push_back(random() % 2 ? f64 : f32); // u64 is never read
             if (random() % 7 == 0 && !spec.gap) spec.fields.push_back(spec.fields.front()); // a value twice in a batch
@@ -198,13 +199,13 @@ void againstTheBook(const QString& root)
         for (const quint64 field : {f64, f32, u64}) {
             for (const bool every : {false, true}) {
                 const auto all = expected(specs, field, every);
-                for (int trial = 0; trial != 8; ++trial) {
+                for (int trial = 0; trial != (many ? 3 : 8); ++trial) {
                     auto request = requestOf(parameters, field);
                     request.mode = every ? HistoryRequest::Mode::PlotRange : HistoryRequest::Mode::RawRange;
                     request.detail = HistoryRequest::Detail::Every;
                     request.fromNs = qint64(random() % uint(time + 10));
                     request.throughNs = request.fromNs + qint64(random() % uint(time + 10));
-                    request.maximumScannedRows = 1 + qint64(random() % 6);
+                    request.maximumScannedRows = 1 + qint64(random() % (many ? 40 : 6));
                     request.maximumPoints = 4 + int(random() % 5);
                     bool ok = true;
                     const auto got = readRange(reader, consumer, request, ok);
@@ -281,6 +282,42 @@ void backwardTimes(const QString& root)
     }
 }
 
+// The plans of the statements the reader really runs: the range is a range of
+// batch_end, no sort of what is in it, no scan of every gap event.
+void plans(const QString& root)
+{
+    const auto parameters = context(root, QStringLiteral("plans/history.sqlite"));
+    CHECK(record(parameters, {{1, 10, {f64}, false}, {2, 20, {f64}, true}}));
+    Db db(QDir(parameters.folder).filePath(parameters.file));
+    // 0: no gap event, the samples alone; 1: few (the gap events are the outer loop, each
+    // looked up in the batches by key, at most 64 of them, so their few rows are sorted);
+    // 2: many (the range of batch_end is the outer loop, no sort of what is in it).
+    for (const int mode : {0, 1, 2}) {
+        const auto statements = detail::historyStatements(mode);
+        CHECK(statements.size() == (mode ? 2 : 1));
+        for (const auto& statement : statements) {
+            const auto count = statement.count(QLatin1Char('?'));
+            QVariantList values;
+            for (int i = 0; i != count; ++i) values.push_back(1);
+            QString steps;
+            auto plan = db.exec(QStringLiteral("EXPLAIN QUERY PLAN ") + statement, values);
+            while (plan.next()) steps += plan.value(3).toString() + QLatin1Char('\n');
+            const bool gapStatement = statement.contains(QStringLiteral("events e"));
+            const bool fewGaps = gapStatement && mode == 1;
+            CHECK(!steps.contains(QStringLiteral("COMPOUND")));
+            if (fewGaps) {
+                // From the events by their index, the batches by their key: never a scan of batches.
+                CHECK(steps.contains(QStringLiteral("events_gap (run=?)")) && steps.contains(QStringLiteral("b USING PRIMARY KEY (run=? AND sequence=?)")));
+                CHECK(!steps.contains(QStringLiteral("SCAN b")) && !steps.contains(QStringLiteral("SCAN e")));
+            } else {
+                CHECK(steps.contains(QStringLiteral("batch_end (run=? AND session=? AND end_ns>? AND end_ns<?)")));
+                CHECK(!steps.contains(QStringLiteral("USE TEMP B-TREE FOR ORDER BY")) && !steps.contains(QStringLiteral("SCAN")));
+                if (gapStatement) CHECK(steps.contains(QStringLiteral("events_gap (run=? AND sequence=?)")));
+            }
+        }
+    }
+}
+
 // What an older or a newer file leaves beside it when the reader or the writer
 // refuses it: nothing, in WAL mode too, clean and with a -wal left behind.
 void refusedWithoutTraces(const QString& root)
@@ -323,7 +360,7 @@ void refusedWithoutTraces(const QString& root)
                 const auto refused = read(reader, consumer, catalog);
                 CHECK(!refused.error.isEmpty());
                 CHECK(version == 6 ? refused.oldPaths && refused.error == recordingOldPathsWords()
-                                   : !refused.oldPaths && refused.error.contains(QStringLiteral("newer version")));
+                                   : !refused.oldPaths && refused.error == recordingNewerWords());
             }
             CHECK(snapshot(parameters.folder) == before);
             {
@@ -363,6 +400,7 @@ int main(int argc, char** argv)
     againstTheBook(directory.path());
     noReadings(directory.path());
     backwardTimes(directory.path());
+    plans(directory.path());
     refusedWithoutTraces(directory.path());
     missingIndex(directory.path());
     std::printf("Reader checks=%d failures=%d\n", checks, failures);

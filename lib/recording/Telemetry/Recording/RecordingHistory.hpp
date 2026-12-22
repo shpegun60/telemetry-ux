@@ -7,6 +7,7 @@
 #include <QtCore/QObject>
 #include <QtCore/QMetaType>
 #include <QtCore/QPointer>
+#include <QtCore/QStringList>
 #include <QtCore/QVector>
 #include <functional>
 #include <memory>
@@ -219,5 +220,13 @@ private:
     QString problem_;
 };
 } // namespace telemetry::recording
+namespace telemetry::recording::detail {
+// NOT API, and may change or go: the statements a page of a range runs (the
+// samples, and with gap events, gapMode 1 for few of them and 2 for many, theirs), for this library's checks to ask SQLite
+// for their plans. Bound as the reader binds them: the value's key and the run
+// and session first (the gap statement: run, session, value), then from, through,
+// the resume key (time twice, sequence twice, ordinal) and the limit.
+QStringList historyStatements(int gapMode);
+} // namespace telemetry::recording::detail
 Q_DECLARE_METATYPE(telemetry::recording::HistoryResult)
 #endif

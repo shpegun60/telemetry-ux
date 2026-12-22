@@ -2,6 +2,7 @@
 #include "RecordingStore.hpp"
 
 #include <QtCore/QDir>
+#include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QLockFile>
 #include <QtCore/QMutex>
@@ -29,6 +30,29 @@ QString recordingOldPathsWords()
     return RecordingStore::tr("This recording is in an older format and is not read or converted. "
                               "Record again to see these values here.");
 }
+
+QString recordingNewerWords()
+{
+    return RecordingStore::tr("This recording was made by a newer version of this program and is not read. "
+                              "Open it with that version.");
+}
+namespace detail {
+FileVerdict recordingFileVerdict(const QString& path)
+{
+    QFile file(extendedLengthPath(path));
+    if (!file.open(QIODevice::ReadOnly)) return FileVerdict::Fine;
+    const auto head = file.read(100);
+    if (head.size() < 100 || !head.startsWith(QByteArray("SQLite format 3\0", 16))) return FileVerdict::Fine;
+    const auto be32 = [&](int at) {
+        return (quint32(quint8(head[at])) << 24) | (quint32(quint8(head[at + 1])) << 16) |
+               (quint32(quint8(head[at + 2])) << 8) | quint32(quint8(head[at + 3]));
+    };
+    if (be32(68) != quint32(0x544c5231)) return FileVerdict::Fine;
+    const auto version = be32(60);
+    return version >= 1 && version < quint32(recordingVersion) ? FileVerdict::Older
+         : version > quint32(recordingVersion) ? FileVerdict::Newer : FileVerdict::Fine;
+}
+} // namespace detail
 
 namespace {
 constexpr qint64 maxMetadata = 1024 * 1024;
@@ -539,6 +563,17 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
             if (!owner->tryLock(0)) Sql::fail(QStringLiteral("Another writer owns %1.").arg(path));
             // Revalidate after acquiring ownership, before SQLite creates sidecars.
             if (checkedDatabase(context) != path) Sql::fail(QStringLiteral("The recording path changed."));
+            // Before SQLite opens it: opening leaves traces beside a WAL file, and
+            // closing one checkpoints into it.
+            switch (detail::recordingFileVerdict(path)) {
+            case detail::FileVerdict::Older:
+                Sql::fail(RecordingStore::tr("%1 is in an older format and is not converted. Move it away to record.")
+                              .arg(QFileInfo(path).fileName()));
+            case detail::FileVerdict::Newer:
+                Sql::fail(RecordingStore::tr("%1 was made by a newer version of this program. Move it away to record.")
+                              .arg(QFileInfo(path).fileName()));
+            case detail::FileVerdict::Fine: break;
+            }
             db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
             nameRecordingDatabase(db, path, QStringLiteral("QSQLITE_BUSY_TIMEOUT=1000"));
             if (!db.open()) Sql::fail(db.lastError());
@@ -553,6 +588,9 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                 // as it is, and a new one needs a file of its own.
                 Sql::fail(RecordingStore::tr("%1 is in an older format and is not converted. "
                                              "Move it away to record.")
+                              .arg(QFileInfo(path).fileName()));
+            } else if (application == applicationId && version > recordingVersion) {
+                Sql::fail(RecordingStore::tr("%1 was made by a newer version of this program. Move it away to record.")
                               .arg(QFileInfo(path).fileName()));
             } else if (version != recordingVersion || application != applicationId) {
                 Sql::fail(QStringLiteral("Unsupported recording database format."));
@@ -585,16 +623,16 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                 sql.query(QStringLiteral("PRAGMA user_version=%1").arg(recordingVersion));
                 sql.commit();
             }
-            // Made on every open and never a new version: a reader of any
-            // version still reads the file. Indexes first: the gap events a plot
-            // marks, found without a scan of every event, and a session's
-            // batches in time order.
+            // Made on every open of a version-7 file, when it lacks them (a file this
+            // code made has them from its first open). Indexes first: the gap events
+            // a plot marks, found without a scan of every event, and a session's
+            // batches in time order - the reader reads a time range from batch_end.
             sql.begin();
             sql.query(QStringLiteral("CREATE INDEX IF NOT EXISTS events_gap ON events(run,sequence) WHERE kind='gap'"));
             sql.query(QStringLiteral("CREATE INDEX IF NOT EXISTS batch_end ON batches(run,session,end_ns)"));
             // And what the device declared for each value (CL-3): a table of
-            // its own, so a file from before it only lacks the rows, and a
-            // reader from before it reads the file as it did.
+            // its own, apart from the series, so a file made before the table
+            // was added to version 7 only lacks it and its rows.
             sql.query(QStringLiteral(
                 "CREATE TABLE IF NOT EXISTS field_limits(run INTEGER NOT NULL,session INTEGER NOT NULL,field INTEGER NOT NULL,"
                 "unit TEXT NOT NULL,low BLOB,high BLOB,CHECK((low IS NULL)=(high IS NULL)),"
