@@ -49,6 +49,11 @@ ModbusMapContent::ModbusMapContent(const QByteArray& bytes, const QByteArray& de
 	const auto input = bytesOf(bytes);
 	wire::Header header;
 	if (const auto problem = wire::parse(input, header); problem != wire::Problem::None) {
+		// An empty file is the device saying it publishes no map (ModbusMap.md): a state.
+		if (problem == wire::Problem::Empty) {
+			absent_ = true;
+			return;
+		}
 		const auto words = wire::words(problem);
 		problem_ = QString::fromLatin1(words.data(), qsizetype(words.size()));
 		return;

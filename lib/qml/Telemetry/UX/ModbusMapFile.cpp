@@ -96,10 +96,13 @@ void ModbusMapFile::reload()
 		if (!readAll(QDir(where).filePath(QStringLiteral("modbus.bin")), mapLimit, bytes)) {
 			p.state = QStringLiteral("unreadable");
 			p.problem = tr("its modbus.bin cannot be read");
+		} else if (bytes.isEmpty()) {
+			// An empty modbus.bin is the device saying it publishes no map: absent, with
+			// or without a descriptor beside it (the SDK's ModbusMap.md).
 		} else if (!readAll(QDir(where).filePath(QStringLiteral("descriptor.bin")), descriptorLimit, descriptor)) {
 			p.state = QStringLiteral("unreadable");
 			p.problem = tr("no descriptor is kept beside its modbus.bin");
-		} else if (!bytes.isEmpty()) {
+		} else {
 			p.map = modbus_rows::read(descriptor, {reinterpret_cast<const std::byte*>(bytes.constData()),
 			                                       std::size_t(bytes.size())});
 			p.state = p.map.problem.isEmpty() ? QStringLiteral("known") : QStringLiteral("unreadable");
