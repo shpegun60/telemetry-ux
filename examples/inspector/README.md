@@ -9,7 +9,7 @@ passes actual Encoded request/reply packets through its dispatcher. Demonstratio
 values are not measurements from a connected controller. Importing a Descriptor
 file enables metadata browsing only; its endpoint IDs are never sent to the demo.
 
-The [scalar Watchlist](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/doc/ReadManyWatchlist.md) reads selected Fields in sequence, including lists larger
+The [scalar Watchlist](../../doc/ReadManyWatchlist.md) reads selected Fields in sequence, including lists larger
 than 32 entries. Each ReadMany request respects the device's advertised item
 and byte limits, with at most 32 Fields per request and one pending request at a
 time. Use **ReadMany demo**, or explicitly enable TRM1 discovery for the UART
@@ -355,7 +355,7 @@ three F32 voltages, the exact U64 Counter, demonstration flag, nested matrix,
 boolean and unknown signed enum. Run it on the Nucleo demo firmware.
 The [guarded hardware runner](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/tests/nucleo_h7s3l8/README.md)
 backs up and restores the original internal Flash. Host PTY tests are maintained
-in [inspector_serial](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/tests/inspector_serial/README.md).
+in [inspector_serial](../../tests/inspector_serial/README.md).
 The [published Nucleo evidence](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/doc/evidence/inspector-serial-h7s-2026-10-28/README.md)
 includes a physical four-Field serial check and the QML window. It qualifies the
 captured board/profile and source inputs; support for another board or transport

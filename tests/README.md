@@ -33,6 +33,7 @@ QML Configurator (Linux)", **15 minutes** = "Your device in 15 minutes, as the p
 |---|---|---|
 | [inspector_qml](inspector_qml/README.md) | the Inspector's models, input and windows | Inspector |
 | [inspector_tcp](inspector_tcp/README.md) | the Inspector over loopback TCP | Inspector |
+| [inspector_serial](inspector_serial/README.md) | the Inspector over a serial port on host PTYs | not in CI |
 
 ## Browser
 

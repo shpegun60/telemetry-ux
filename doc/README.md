@@ -12,6 +12,7 @@
 - [Independent Dynamic QML panels](DynamicConfigurator.md): the provider and models over your own Workbench.
 - [Typed values and compact tree-tables](TypedValues.md): columns, editors, categorical curves.
 - [Device-tree previews](EndpointPreviews.md): Field metadata before Read and bounded previews.
+- [Scalar Watchlist over ReadMany](ReadManyWatchlist.md): the Inspector's polling of many Fields.
 - [Labels, units and editor hints](PresentationMetadata.md): one presentation document for Web and Qt.
 
 ## The browser view
