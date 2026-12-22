@@ -4,7 +4,7 @@
 #include <Telemetry/UX/DynamicWatchlist.hpp>
 #include <Telemetry/UX/WatchKey.hpp>
 #include <Telemetry/UX/WatchLeaves.hpp>
-#include "../dynamic_qml_configurator/Fixture.hpp"
+#include "../support/DynamicFixture.hpp"
 #include <integration/read_many/Workbench.hpp>
 #include <QtCore/QPersistentModelIndex>
 #include <QtCore/QPointer>

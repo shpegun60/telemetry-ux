@@ -1,6 +1,6 @@
 // Search against the actual Dynamic provider implementation. MIT.
 #include <Telemetry/UX/QmlTypes.hpp>
-#include "../dynamic_qml_configurator/Fixture.hpp"
+#include "../support/DynamicFixture.hpp"
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlError>

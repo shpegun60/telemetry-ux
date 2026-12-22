@@ -11,7 +11,7 @@ is held to:
 | `attrs.hex` | 1106 | the same model with advisory and application attributes on every record kind |
 | `tree.hex` | 1130 | a group tree: the `adc` (two channel subgroups, `Config`, `Status`, `Reset`, `Calibrate`) and `metrology` branches |
 
-`DeviceTreeNamed.cpp` checks that `attrs.hex` gives the Qt models the same tree
+`tests/qml_layout/DeviceTreeNamed.cpp` checks that `attrs.hex` gives the Qt models the same tree
 as `named.hex` (attributes are skipped, never shown), and builds its other
 group trees from C++ with the SDK's own producer. Refresh a copy only when
 the SDK's golden changes.

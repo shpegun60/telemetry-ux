@@ -14,7 +14,7 @@ of section 7b):
 It uses the SDK's own `parseDescriptor` and this repository's real dynamic
 provider and renderer; the client is a stand-in that answers a Field read with
 the type's zero value, so no device or SDK package is needed. The descriptors
-are the SDK's goldens copied in [../qml_layout/fixtures](../qml_layout/fixtures).
+are the SDK's goldens copied in [../support/descriptors](../support/descriptors).
 
 ```sh
 python -B tests/web_type_names/run.py --build-dir /external/web-type-names \

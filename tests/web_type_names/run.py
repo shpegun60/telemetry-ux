@@ -2,7 +2,7 @@
 """The web Configurator over descriptors v3.1 in headless Chromium. MIT.
 
 Serves the SDK's web modules (its source checkout), this repository's web
-modules and the golden descriptors copied in tests/qml_layout/fixtures from
+modules and the golden descriptors copied in tests/support/descriptors from
 one local HTTP server, opens page.html in Chromium through Playwright, and
 checks what Page.mjs found: a descriptor with advisory attributes gives the
 same endpoints, headings and value rows as the same model without them; a
@@ -76,7 +76,7 @@ def main():
     if not (args.sdk_source / 'web/telemetry.js').is_file():
         print('Web type names: no SDK web modules under ' + str(args.sdk_source) + '; pass --sdk-source', file=sys.stderr)
         return 2
-    Handler.roots = {'/sdk/': args.sdk_source.resolve(), '/ux/': ROOT, '/fixtures/': ROOT / 'tests/qml_layout/fixtures'}
+    Handler.roots = {'/sdk/': args.sdk_source.resolve(), '/ux/': ROOT, '/fixtures/': ROOT / 'tests/support/descriptors'}
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     checks = 0

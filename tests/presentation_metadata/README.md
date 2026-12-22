@@ -19,7 +19,7 @@ The runner copies current UX sources into its fresh external directory, installs
 them, moves the prefix and hides the producer source/build directories. It then
 copies the native fixture and builds an independent consumer using only installed
 SDK/UX packages. The existing native host fixture is reused from
-`tests/dynamic_qml_configurator/Fixture.hpp`; no second dispatcher or client is
+`tests/support/DynamicFixture.hpp`; no second dispatcher or client is
 implemented for metadata testing.
 
 The fixture checks parser agreement, matching and mismatching fingerprints,

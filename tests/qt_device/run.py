@@ -7,7 +7,7 @@ import re
 import sys
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE.parent / 'support'))
 from installed import ROOT, SUFFIX, Installed
 
 EXAMPLE = ROOT / 'examples/qt_device'

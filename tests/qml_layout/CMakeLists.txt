@@ -157,7 +157,7 @@ set_target_properties(telemetry_qml_device_tree_named PROPERTIES AUTOMOC ON)
 qt_add_resources(telemetry_qml_device_tree_named "device-tree-named-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES DeviceTreeNamed.qml)
 target_compile_features(telemetry_qml_device_tree_named PRIVATE cxx_std_20)
 target_compile_definitions(telemetry_qml_device_tree_named PRIVATE QT_NO_KEYWORDS
-    UX_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+    UX_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../support/descriptors")
 target_link_libraries(telemetry_qml_device_tree_named PRIVATE TelemetryUX::qt_connection Telemetry::core Telemetry::workbench
     Telemetry::encoded_backend Qt6::Test)
 # The Watchlist's and the Batch's "+" completing in the one grammar (WL-10a),

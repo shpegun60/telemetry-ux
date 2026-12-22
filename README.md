@@ -42,7 +42,7 @@ build leaves the application disabled and does not discover the SDK.
 
 ## Embed the Configurator in your application
 
-The [typed-value and tree-table guide](doc/CategoricalSignals.md) describes the
+The [typed-value and tree-table guide](doc/TypedValues.md) describes the
 shared Device-tree/Details columns, bool/enum editors, exact float input and
 categorical (boolean and enum) curves on the live Plot.
 
@@ -132,7 +132,7 @@ same JSON document. It is matched to a schema fingerprint; it does not change
 wire values, permissions, validation or connection ownership.
 
 The Session-backed Dynamic Qt provider also supports
-[device-tree previews and typed Details](doc/ENDPOINT_PREVIEWS.md). Selecting a
+[device-tree previews and typed Details](doc/EndpointPreviews.md). Selecting a
 Field shows its type, access, size and expandable local definition before Read.
 Selection and definition expansion send no request; Refresh reads the Field.
 The tree's **Preview values** control starts off; turned

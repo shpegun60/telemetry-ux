@@ -320,7 +320,7 @@ host remains responsible for lifetime checks, default Cancel and focus return.
 
 ### Dynamic tree previews and typed Details
 
-The [device-tree contract](../../../../doc/ENDPOINT_PREVIEWS.md) describes the
+The [device-tree contract](../../../../doc/EndpointPreviews.md) describes the
 Session-backed Dynamic presentation. `QtConnectionBinding::createProvider()`
 attaches the existing Session's preview cache automatically; hosts do not create
 another client, queue or owner loop. Providers without this optional capability

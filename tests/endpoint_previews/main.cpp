@@ -1,6 +1,6 @@
 // Controlled clock/native completions over actual parsed descriptor bytes. MIT.
 #include <Telemetry/UX/EndpointPreviews.hpp>
-#include "../dynamic_qml_configurator/Fixture.hpp"
+#include "../support/DynamicFixture.hpp"
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QEventLoop>
 #include <QtCore/QPointer>

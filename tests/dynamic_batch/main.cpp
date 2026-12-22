@@ -1,8 +1,8 @@
 // Deterministic presentation fixture. It does not claim native execution. MIT.
 #include <Telemetry/UX/DynamicBatch.hpp>
 #include <Telemetry/UX/RequestArguments.hpp>
-#include "../dynamic_qml_configurator/Fixture.hpp"
-#include "../helpers/UndoKinds.hpp"
+#include "../support/DynamicFixture.hpp"
+#include "../support/UndoKinds.hpp"
 #include <QtTest/QAbstractItemModelTester>
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>

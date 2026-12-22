@@ -35,7 +35,7 @@ TCP payload bytes, and the sign bit in each separate confirming readback. These
 use test-only scalar Fields; the normal demonstration Descriptor is unchanged.
 
 The central Undo (UR-1) runs over the same TCP session: every Watchlist kind
-(`watch.rows`, `watch.format`) is held to `tests/helpers/UndoKinds.hpp`'s
+(`watch.rows`, `watch.format`) is held to `tests/support/UndoKinds.hpp`'s
 property - done, undone and redone the same, across a disconnect and across a
 device with another descriptor - then steps one after another, rows removed
 and put back with no device and found again on reconnect, the words said after

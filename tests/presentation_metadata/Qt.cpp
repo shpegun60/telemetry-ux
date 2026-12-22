@@ -1,5 +1,5 @@
 // Shared metadata vectors, real native execution and installed QML rendering. MIT.
-#include "Fixture.hpp"
+#include "DynamicFixture.hpp"
 #include <Telemetry/UX/PresentationOverlay.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <QtCore/QFile>
