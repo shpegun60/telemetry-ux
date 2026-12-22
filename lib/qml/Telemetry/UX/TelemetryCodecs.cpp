@@ -187,7 +187,7 @@ void installTelemetryCodecs(OpenFiles& files)
 		    quint64 connected = 0;
 		    const bool hasConnected = context.connectedFingerprint && context.connectedFingerprint(connected);
 		    auto content = std::make_unique<ModbusMapContent>(bytes, descriptor, hasConnected, connected);
-		    if (!content->valid()) {
+		    if (!content->valid() && !content->absent()) {
 			    error = content->problem();
 			    return nullptr;
 		    }

@@ -27,6 +27,9 @@ class ModbusMapContent final : public QObject {
 	Q_OBJECT
 	Q_PROPERTY(bool valid READ valid CONSTANT)
 	Q_PROPERTY(QString problem READ problem CONSTANT)
+	// An empty file: the device publishes no map. A state, not a problem - the
+	// SDK's "an empty file is no map" - so `valid` is false and `problem` empty.
+	Q_PROPERTY(bool absent READ absent CONSTANT)
 	// "31 values · unit any · port 502 · high word first".
 	Q_PROPERTY(QString summary READ summary CONSTANT)
 	// Whether the rows carry paths: a descriptor of the map's fingerprint was found.
@@ -50,6 +53,7 @@ public:
 	                 QObject* parent = nullptr);
 
 	bool valid() const noexcept { return valid_; }
+	bool absent() const noexcept { return absent_; }
 	QString problem() const { return problem_; }
 	QString summary() const { return summary_; }
 	bool joined() const noexcept { return joined_; }
@@ -71,7 +75,7 @@ public:
 	static bool fingerprintOf(const QByteArray& bytes, quint64& fingerprint);
 
 private:
-	bool valid_ = false, joined_ = false;
+	bool valid_ = false, absent_ = false, joined_ = false;
 	QString problem_, summary_, joinProblem_, fingerprintGroups_, binding_;
 	QStringList columns_;
 	QVariantList rows_, regions_;

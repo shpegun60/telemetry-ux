@@ -103,6 +103,7 @@ FocusScope {
             }
             LinkButton {
                 objectName: "modbusMapCopy"
+                visible: !view.decoded.absent
                 tint: Theme.textSecondary
                 text: qsTr("Copy")
                 Accessible.name: qsTr("Copy the whole map as a table")
@@ -114,7 +115,7 @@ FocusScope {
         // firmware's, so this comes first.
         Label {
             objectName: "modbusMapOtherDescriptor"
-            visible: view.decoded.binding === "other"
+            visible: view.decoded.binding === "other" && !view.decoded.absent
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Theme.warning
@@ -123,9 +124,20 @@ FocusScope {
                   .arg(view.decoded.fingerprintGroups)
             Accessible.role: Accessible.AlertMessage
         }
+        // An empty modbus.bin is no map, not a broken one (the SDK's ModbusMap.md): the
+        // device's state, said in the ordinary secondary text, with no table.
+        Label {
+            objectName: "modbusMapAbsent"
+            visible: view.decoded.absent
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: Theme.textSecondary
+            text: qsTr("This device publishes no Modbus map")
+            Accessible.role: Accessible.StaticText
+        }
         Label {
             objectName: "modbusMapJoinProblem"
-            visible: !view.decoded.joined
+            visible: !view.decoded.joined && !view.decoded.absent
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             font.pointSize: Type.caption
@@ -136,6 +148,7 @@ FocusScope {
         ListView {
             id: table
             objectName: "modbusMapRows"
+            visible: !view.decoded.absent
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true

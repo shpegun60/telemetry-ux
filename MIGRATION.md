@@ -4316,3 +4316,19 @@ standalone component a program could use on its own, and everything a host or a 
 
 `QmlElements.md` is frozen with the rest, and its check (`tests/qml_recording`) runs both ways: an undocumented member
 fails, and so does a documented one that is gone.
+
+## 1.0.x: an empty modbus.bin is no map, not an invalid one (December 2026)
+
+A behaviour fix; the API is unchanged (`api/listing.txt` does not move). The SDK's contract is that a device whose
+Modbus map is off lists `/telemetry/modbus.bin` with 0 bytes, and that "an empty file is no map"
+(`DeviceFileConventions.md`, `ModbusMap.md`). The Viewer used to read the empty file as a broken one and showed
+"Not a valid Modbus map file: the device publishes no Modbus map" in the warning colour.
+
+| Where | Before | Now |
+| --- | --- | --- |
+| The Viewer, an empty `modbus.bin` | codec problem "Not a valid Modbus map file: ...", a warning, the file shown as Binary | the Modbus map view says "This device publishes no Modbus map" in the ordinary secondary text colour: a state, no problem, no table |
+| A project's kept copy (`ModbusMapFile`) with an empty `modbus.bin` and no descriptor beside it | `unreadable`: "no descriptor is kept beside its modbus.bin" | `absent`, no problem, as with a descriptor |
+| A malformed map (too short, wrong magic, a version this program does not read) | the warning "Not a valid Modbus map file: ..." | unchanged |
+
+The device's own state (`modbusMapState`) and the Export dialog already treated an empty file as absent; nothing
+changes there. `ModbusMapContent` (not a QML element) gains the read-only property `absent`.
