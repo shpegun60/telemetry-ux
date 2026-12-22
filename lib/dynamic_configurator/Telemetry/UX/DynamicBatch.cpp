@@ -4,7 +4,7 @@
 #include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
-#include "Wording.hpp"
+#include <Telemetry/UX/Wording.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
 #include <QtCore/QPointer>

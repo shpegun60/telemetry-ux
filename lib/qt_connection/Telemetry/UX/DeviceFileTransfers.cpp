@@ -7,9 +7,9 @@
 #include "DeviceFileTransfers.hpp"
 #include "FileStatusWords.hpp"
 #include <Telemetry/UX/StatusWords.hpp>
-#include "DeviceBytes.hpp"
+#include <Telemetry/UX/DeviceBytes.hpp>
 #include "DeviceFilesModel.hpp"
-#include "FileContent.hpp"
+#include <Telemetry/UX/FileContent.hpp>
 #include <integration/files/Client.hpp>
 #include <integration/qt/ConnectionStorage.hpp>
 #include <QtCore/QDateTime>

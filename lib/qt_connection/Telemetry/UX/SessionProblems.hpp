@@ -21,7 +21,7 @@
 #define TELEMETRY_UX_SESSION_PROBLEMS_HPP
 #pragma once
 
-#include "EventLog.hpp"
+#include <Telemetry/UX/EventLog.hpp>
 #include <integration/qt/ConnectionSession.hpp>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>

@@ -1,7 +1,7 @@
 // Ordered, bounded presentation over one borrowed Session execution source. MIT.
 #pragma once
 #include "DynamicModels.hpp"
-#include "UndoHistory.hpp"
+#include <Telemetry/UX/UndoHistory.hpp>
 #include <QtCore/QAbstractListModel>
 #include <array>
 #include <functional>

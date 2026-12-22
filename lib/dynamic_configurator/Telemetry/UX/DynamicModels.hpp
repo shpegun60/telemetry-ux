@@ -8,7 +8,7 @@
 #define TELEMETRY_UX_DYNAMIC_MODELS_HPP
 #pragma once
 
-#include "PresentationOverlay.hpp"
+#include <Telemetry/UX/PresentationOverlay.hpp>
 
 #include <Telemetry/UX/WorkbenchTypes.hpp>
 #include <integration/inspector/InspectorModel.hpp>

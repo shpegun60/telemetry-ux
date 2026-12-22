@@ -2,8 +2,8 @@
 #include "QtConnectionBinding.hpp"
 #include <Telemetry/UX/StatusWords.hpp>
 #include <Telemetry/UX/DynamicWatchlist.hpp>
-#include "DynamicBatch.hpp"
-#include "EndpointPreviews.hpp"
+#include <Telemetry/UX/DynamicBatch.hpp>
+#include <Telemetry/UX/EndpointPreviews.hpp>
 #include <QtCore/QDateTime>
 #include <QtCore/QHash>
 #include <QtCore/QThread>

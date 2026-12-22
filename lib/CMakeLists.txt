@@ -89,6 +89,12 @@ endif()
 if(TELEMETRY_UX_BUILD_CONFIGURATOR)
     add_subdirectory(qml)
 endif()
+if(TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR)
+    add_subdirectory(dynamic_configurator)
+endif()
+if(TELEMETRY_UX_BUILD_QT_CONNECTION)
+    add_subdirectory(qt_connection)
+endif()
 
 configure_package_config_file("${CMAKE_CURRENT_SOURCE_DIR}/TelemetryUXConfig.cmake.in"
     "${CMAKE_CURRENT_BINARY_DIR}/TelemetryUXConfig.cmake"

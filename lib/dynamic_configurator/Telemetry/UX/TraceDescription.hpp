@@ -4,7 +4,7 @@
 // plot declared in QML. Not installed. MIT.
 #pragma once
 #include <Telemetry/UX/PathValue.hpp>
-#include "WatchTraces.hpp"
+#include <Telemetry/UX/WatchTraces.hpp>
 
 namespace telemetry::ux {
 // True for a state, a bool or an enum, which is drawn in a lane.

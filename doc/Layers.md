@@ -14,6 +14,10 @@ nothing else linked with it.
  core                                                  paths, what a reading is           Qt Core
 ```
 
+Each target has a directory: `lib/core`, `lib/values`, `lib/reading`, `lib/recording`, `lib/dynamic_configurator`
+and `lib/qt_connection` hold their headers as `Telemetry/UX/X.hpp` under it, so a target sees only the headers of
+what it links; `lib/qml` holds the panels (`configurator`, `style`) and what a program declares in QML.
+
 | Component | Built with | What is in it |
 | --- | --- | --- |
 | `core` | any of the others | `PathGrammar`, `WatchKey`, `WatchFrame` |

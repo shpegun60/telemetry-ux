@@ -17,7 +17,7 @@
 #define TELEMETRY_UX_MODBUS_MAP_FILE_HPP
 #pragma once
 
-#include "ModbusMap.hpp"
+#include <Telemetry/UX/ModbusMap.hpp>
 #include <QtCore/QByteArray>
 #include <QtCore/QObject>
 #include <QtCore/QString>

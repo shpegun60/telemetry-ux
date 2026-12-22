@@ -9,8 +9,8 @@
 #include "DescriptorContent.hpp"
 #include "DeviceFileLive.hpp"
 #include "DeviceFilesModel.hpp"
-#include "FileContent.hpp"
-#include "JsonContent.hpp"
+#include <Telemetry/UX/FileContent.hpp>
+#include <Telemetry/UX/JsonContent.hpp>
 #include "ModbusMapContent.hpp"
 #include "ValuesContent.hpp"
 #include <integration/qt/ConnectionSession.hpp>

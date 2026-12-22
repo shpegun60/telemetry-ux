@@ -8,7 +8,7 @@
 #include <Telemetry/UX/DynamicWatchlist.hpp>
 #include "DynamicBatch.hpp"
 #include "EndpointPaths.hpp"
-#include "EventLog.hpp"
+#include <Telemetry/UX/EventLog.hpp>
 #include "ModbusExport.hpp"
 #include "ModbusMapRows.hpp"
 #include "ProviderFacets.hpp"
@@ -16,10 +16,10 @@
 #include <Telemetry/UX/ScalarEditor.hpp>
 #include <Telemetry/UX/ScalarEditorMetadata.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
-#include "Wording.hpp"
-#include "WatchCoverage.hpp"
-#include "WatchRows.hpp"
-#include "WatchTraces.hpp"
+#include <Telemetry/UX/Wording.hpp>
+#include <Telemetry/UX/WatchCoverage.hpp>
+#include <Telemetry/UX/WatchRows.hpp>
+#include <Telemetry/UX/WatchTraces.hpp>
 #include <Telemetry/UX/WatchFormat.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>

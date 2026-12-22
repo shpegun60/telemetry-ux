@@ -7,7 +7,7 @@
 #include <QtCore/QRegularExpression>
 #include "DynamicModels.hpp"
 #include "EndpointPreviews.hpp"
-#include "QmlTypes.hpp"
+#include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
 #include <Telemetry/UX/ScalarEditorMetadata.hpp>
 #include <Telemetry/UX/ValueLimitsWords.hpp>

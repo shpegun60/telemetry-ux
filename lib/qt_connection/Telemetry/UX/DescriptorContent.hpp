@@ -17,8 +17,8 @@
 #include <QtCore/QByteArray>
 #include <QtCore/QObject>
 #include <QtCore/QVariantList>
-#include "LazyTreeModel.hpp"
-#include "TreeFilter.hpp"
+#include <Telemetry/UX/LazyTreeModel.hpp>
+#include <Telemetry/UX/TreeFilter.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>

@@ -1,9 +1,9 @@
 // Independent Qt panel over one borrowed native view. Ruslan Kovtun, codexAi. MIT.
 #pragma once
 #include "DynamicConfiguratorBinding.hpp"
-#include "PanelProvider.hpp"
-#include "PathCompletion.hpp"
-#include "UndoHistory.hpp"
+#include <Telemetry/UX/PanelProvider.hpp>
+#include <Telemetry/UX/PathCompletion.hpp>
+#include <Telemetry/UX/UndoHistory.hpp>
 #include <Telemetry/UX/WatchSample.hpp>
 #include <Telemetry/UX/WatchFrame.hpp>
 #include <QtCore/QAbstractItemModel>

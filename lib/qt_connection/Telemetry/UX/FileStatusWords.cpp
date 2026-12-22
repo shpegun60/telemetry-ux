@@ -5,7 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "FileStatusWords.hpp"
-#include "Wording.hpp"
+#include <Telemetry/UX/Wording.hpp>
 #include <QtCore/QCoreApplication>
 
 namespace telemetry::ux::file_status_words {

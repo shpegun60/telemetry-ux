@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: MIT
  */
 #include "ModbusMapContent.hpp"
-#include "ModbusExport.hpp"
-#include "ModbusMapRows.hpp"
+#include <Telemetry/UX/ModbusExport.hpp>
+#include <Telemetry/UX/ModbusMapRows.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
 #include <wire/ModbusMapWire.hpp>
 #include <QtCore/QSet>

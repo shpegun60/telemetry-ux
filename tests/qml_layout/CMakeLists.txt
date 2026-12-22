@@ -170,9 +170,9 @@ qt_add_executable(telemetry_qml_path_completion PathCompletion.cpp
     ../../examples/inspector/DemoPeer.cpp ../../examples/inspector/TcpDemoServer.cpp)
 target_compile_features(telemetry_qml_path_completion PRIVATE cxx_std_20)
 target_compile_definitions(telemetry_qml_path_completion PRIVATE QT_NO_KEYWORDS QT_NO_FOREACH)
-# lib/qml: the export's internal header (ModbusExport.hpp), never installed,
+# lib/dynamic_configurator: the export's internal header (ModbusExport.hpp), never installed,
 # for reading back the workbook it writes.
-target_include_directories(telemetry_qml_path_completion PRIVATE ../../examples/inspector ../../lib/qml)
+target_include_directories(telemetry_qml_path_completion PRIVATE ../../examples/inspector ../../lib/dynamic_configurator)
 target_link_libraries(telemetry_qml_path_completion PRIVATE TelemetryUX::qt_connection Telemetry::tcp_server
     Telemetry::modbus_server Qt6::Network Qt6::Quick Qt6::QuickControls2 Qt6::Test)
 # The Log's lines (LG-1): a Command, a refused write, a Service, a grouped

@@ -7,7 +7,7 @@
 #include "DeviceFileLive.hpp"
 #include <Telemetry/UX/StatusWords.hpp>
 #include "DeviceFilesModel.hpp"
-#include "FileContent.hpp"
+#include <Telemetry/UX/FileContent.hpp>
 #include <integration/files/Client.hpp>
 #include <algorithm>
 

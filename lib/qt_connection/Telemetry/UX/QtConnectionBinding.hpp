@@ -1,7 +1,7 @@
 // Automatic presentation binding for an owned SDK Qt session. MIT.
 #pragma once
-#include "DynamicConfiguratorProvider.hpp"
-#include "PresentationOverlay.hpp"
+#include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
+#include <Telemetry/UX/PresentationOverlay.hpp>
 #include <Telemetry/UX/WatchSource.hpp>
 #include <integration/qt/ConnectionSession.hpp>
 #include <QtCore/QPointer>

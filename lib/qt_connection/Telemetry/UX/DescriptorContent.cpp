@@ -5,9 +5,9 @@
  * SPDX-License-Identifier: MIT
  */
 #include "DescriptorContent.hpp"
-#include "DynamicModels.hpp"
+#include <Telemetry/UX/DynamicModels.hpp>
 #include "TreeCopy.hpp"
-#include "TreeFind.hpp"
+#include <Telemetry/UX/TreeFind.hpp>
 #include <Telemetry/UX/PathGrammar.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
 #include <telemetry/descriptor/Format.hpp>

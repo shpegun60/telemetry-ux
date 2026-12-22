@@ -8,7 +8,7 @@
 #include "CapabilityContent.hpp"
 #include "ModbusMapContent.hpp"
 #include "DescriptorContent.hpp"
-#include "DeviceBytes.hpp"
+#include <Telemetry/UX/DeviceBytes.hpp>
 #include "DeviceFileTransfers.hpp"
 #include "FileStatusWords.hpp"
 #include <Telemetry/UX/StatusWords.hpp>

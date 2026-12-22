@@ -4,16 +4,16 @@
 #ifndef TELEMETRY_UX_PROVIDER_FACETS_HPP
 #define TELEMETRY_UX_PROVIDER_FACETS_HPP
 #pragma once
-#include "BatchList.hpp"
-#include "DeviceTree.hpp"
+#include <Telemetry/UX/BatchList.hpp>
+#include <Telemetry/UX/DeviceTree.hpp>
 #include "DynamicConfiguratorProvider.hpp"
 #include "DynamicModels.hpp"
-#include "EndpointDetails.hpp"
-#include "PlotFeed.hpp"
-#include "TreeDrops.hpp"
-#include "TreePreviews.hpp"
-#include "ValueDeclarations.hpp"
-#include "WatchValues.hpp"
+#include <Telemetry/UX/EndpointDetails.hpp>
+#include <Telemetry/UX/PlotFeed.hpp>
+#include <Telemetry/UX/TreeDrops.hpp>
+#include <Telemetry/UX/TreePreviews.hpp>
+#include <Telemetry/UX/ValueDeclarations.hpp>
+#include <Telemetry/UX/WatchValues.hpp>
 
 namespace telemetry::ux {
 
