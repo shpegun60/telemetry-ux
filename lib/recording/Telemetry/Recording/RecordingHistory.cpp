@@ -143,23 +143,31 @@ int width(RecordedScalar value)
     return 0;
 }
 // limits: with the value's declared unit and range, columns 20 to 22.
-QString seriesSql(bool limits = false)
+// The readings a series' first and last time are taken over (see the comment in seriesSql):
+// the Catalog reads 100s of series and takes 8; the one series a read is about takes all
+// the readings a push waiting behind a read can lie out of order by.
+constexpr int catalogWindow = 8, seriesWindow = 257;
+QString seriesSql(bool limits = false, int window = catalogWindow)
 {
-    // A series' first and last readings are the earliest end of its first eight
-    // recorded readings and the latest of its last eight, found by the key's ends
-    // (a read takes its sequence when it is sent and a push that waited is numbered
-    // later but keeps its earlier time: an ordinary inversion stays inside).
+    // A series' first and last time are the earliest end of its first `window`
+    // recorded readings and the latest of its last `window`, found by the key's ends.
+    // A read takes its sequence when it is sent and a push that waited behind it is
+    // numbered later but keeps its earlier time, so the readings lie out of time order
+    // by at most 256 places (DynamicWatchlist::makeRoomWaiting, RecordedFrame): a window
+    // of 257 holds the true first and last; the Catalog takes 8, one ordinary inversion
+    // wide, for its hundreds of series.
     const auto text = QStringLiteral(
         "SELECT r.uuid,f.session,f.id,r.source,r.confidence,s.native,s.admission,s.fingerprint,f.path,f.enumeration,f.scalar,f.width,r.origin_ns,"
         "(SELECT min(b.end_ns) FROM batches b WHERE b.run=f.run AND b.sequence IN (SELECT v.sequence FROM samples v "
-        "WHERE v.run=f.run AND v.session=f.session AND v.field=f.id ORDER BY v.sequence LIMIT 8)),"
+        "WHERE v.run=f.run AND v.session=f.session AND v.field=f.id ORDER BY v.sequence LIMIT %3)),"
         "(SELECT max(b.end_ns) FROM batches b WHERE b.run=f.run AND b.sequence IN (SELECT v.sequence FROM samples v "
-        "WHERE v.run=f.run AND v.session=f.session AND v.field=f.id ORDER BY v.sequence DESC LIMIT 8)),f.endpoint,"
+        "WHERE v.run=f.run AND v.session=f.session AND v.field=f.id ORDER BY v.sequence DESC LIMIT %3)),f.endpoint,"
         "r.utc,r.state,s.utc,s.mono_ns%1 "
         "FROM fields f JOIN sessions s ON s.run=f.run AND s.key=f.session JOIN runs r ON r.id=f.run %2");
+    const auto count = QString::number(window);
     return limits ? text.arg(QStringLiteral(",l.unit,l.low,l.high"),
-                             QStringLiteral("LEFT JOIN field_limits l ON l.run=f.run AND l.session=f.session AND l.field=f.id "))
-                  : text.arg(QString(), QString());
+                             QStringLiteral("LEFT JOIN field_limits l ON l.run=f.run AND l.session=f.session AND l.field=f.id "), count)
+                  : text.arg(QString(), QString(), count);
 }
 HistorySeries series(QSqlQuery& query)
 {
@@ -233,7 +241,7 @@ bool keepsLimits(QSqlDatabase& db)
 }
 HistorySeries series(QSqlDatabase& db, const HistoryRequest& request, qint64 run)
 {
-    auto query = sql(db, seriesSql() + QStringLiteral("WHERE f.run=? AND f.session=? AND f.id=?"),
+    auto query = sql(db, seriesSql(false, seriesWindow) + QStringLiteral("WHERE f.run=? AND f.session=? AND f.id=?"),
         {run, request.session, request.field});
     if (!query.next()) fail(QStringLiteral("The requested run/session/field does not exist."));
     auto result = series(query);
@@ -361,12 +369,12 @@ QString gapsSql(bool few)
                : columns + QStringLiteral("FROM batches b INDEXED BY batch_end CROSS JOIN events e ON e.run=b.run AND e.sequence=b.sequence AND e.kind='gap' "
                                           "WHERE b.run=? AND b.session=? ") + absent;
 }
-// How the session's gap events are asked for: 0 none (their statement is not run), 1 few,
-// 2 many.
-int gapMode(QSqlDatabase& db, qint64 run, qint64 session)
+// How the run's gap events are asked for (the statements read the run's): 0 none (their
+// statement is not run), 1 few, 2 many.
+int gapMode(QSqlDatabase& db, qint64 run)
 {
-    const auto count = scalar(db, QStringLiteral("SELECT count(*) FROM (SELECT 1 FROM events WHERE run=? AND kind='gap' AND session=? LIMIT ?)"),
-                              {run, session, fewGaps + 1}).toInt();
+    const auto count = scalar(db, QStringLiteral("SELECT count(*) FROM (SELECT 1 FROM events WHERE run=? AND kind='gap' LIMIT ?)"),
+                              {run, fewGaps + 1}).toInt();
     return count == 0 ? 0 : count <= fewGaps ? 1 : 2;
 }
 QVariantList sampleValues(const HistoryRequest& request, qint64 run) { return {request.field, run, request.session}; }
@@ -376,15 +384,15 @@ QVariantList gapValues(const HistoryRequest& request, qint64 run) { return {run,
 // the rows of two statements merged and held.
 class Rows final {
 public:
-    explicit Rows(QSqlQuery query) : query_(std::move(query)), lazy_(true) {}
+    explicit Rows(QSqlQuery query) : query_(std::move(query)) {}
     explicit Rows(std::vector<QVariantList> rows) : rows_(std::move(rows)) {}
-    bool next() { return lazy_ ? query_.next() : ++at_ < qsizetype(rows_.size()); }
-    QVariant value(int column) const { return lazy_ ? query_.value(column) : rows_[size_t(at_)][column]; }
+    bool next() { return query_ ? query_->next() : ++at_ < qsizetype(rows_.size()); }
+    QVariant value(int column) const { return query_ ? query_->value(column) : rows_[size_t(at_)][column]; }
 private:
-    QSqlQuery query_;
+    // Not default-constructed: that warns when the host has a default connection on another thread.
+    std::optional<QSqlQuery> query_;
     std::vector<QVariantList> rows_;
     qsizetype at_ = -1;
-    bool lazy_ = false;
 };
 std::vector<QVariantList> drained(QSqlQuery& query)
 {
@@ -398,29 +406,47 @@ std::vector<QVariantList> drained(QSqlQuery& query)
     return rows;
 }
 auto rowKey(const QVariantList& row) { return std::tuple(row[0].toLongLong(), row[1].toLongLong(), row[2].toInt()); }
-// A page of the range after a key. Without gap events, the samples' own cursor. With
-// them, the samples first and then the gap events no later than the page's last
-// sample when the page is full (the next page takes the rest), so every page reads
-// its own part of the range of both statements and the pages together read it once.
-Rows page(QSqlDatabase& db, const HistoryRequest& request, qint64 run, int gaps, qint64 from, qint64 through,
-          const HistoryKey& after, int limit)
+// What follows the two statements' inner select in a page: the range, the resume key, the
+// order and the limit. Bound as page() binds it; historyStatements() asks the same text.
+const QString& pageTail()
 {
     static const QString tail = QStringLiteral(
         ") WHERE t>=? AND t<=? AND (t>? OR (t=? AND (seq>? OR (seq=? AND ord>?)))) ORDER BY t,seq,ord LIMIT ?");
-    const auto bounds = [&](qint64 to) {
-        return QVariantList{from, to,
+    return tail;
+}
+// A page of the range after a key. The samples' statement is held to [first, last] of the
+// series and is not run when that is empty (a value silent for most of the run costs nothing
+// to ask about); the gap events keep the whole range. Without gap events, the samples' own
+// cursor. With them, the samples first and then the gap events no later than the page's last
+// sample when the page is full (the next page takes the rest), so every page reads its own
+// part of the range of both statements and the pages together read it once.
+Rows page(QSqlDatabase& db, const HistoryRequest& request, const HistorySeries& known, qint64 run, int gaps,
+          qint64 from, qint64 through, const HistoryKey& after, int limit)
+{
+    const auto bounds = [&](qint64 lowest, qint64 highest) {
+        return QVariantList{lowest, highest,
             after.valid ? after.monotonicNs : qint64(-1), after.valid ? after.monotonicNs : qint64(-1),
             after.valid ? after.sequence : qint64(-1), after.valid ? after.sequence : qint64(-1), after.valid ? after.ordinal : -2, limit};
     };
-    auto values = sampleValues(request, run);
-    values.append(bounds(through));
-    auto samples = sql(db, QStringLiteral("SELECT * FROM (") + samplesSql() + tail, values);
-    if (!gaps) return Rows(std::move(samples));
-    auto held = drained(samples);
+    std::vector<QVariantList> held;
+    const qint64 lowest = std::max(from, known.firstSampleNs), highest = std::min(through, known.lastSampleNs);
+    const bool asks = known.hasSamples && lowest <= highest;
+    if (!gaps) {
+        if (!asks) return Rows(std::move(held));
+        auto values = sampleValues(request, run);
+        values.append(bounds(lowest, highest));
+        return Rows(sql(db, QStringLiteral("SELECT * FROM (") + samplesSql() + pageTail(), values));
+    }
+    if (asks) {
+        auto values = sampleValues(request, run);
+        values.append(bounds(lowest, highest));
+        auto samples = sql(db, QStringLiteral("SELECT * FROM (") + samplesSql() + pageTail(), values);
+        held = drained(samples);
+    }
     const qint64 to = qsizetype(held.size()) == limit ? std::min(through, held.back()[0].toLongLong()) : through;
     auto gapBinds = gapValues(request, run);
-    gapBinds.append(bounds(to));
-    auto events = sql(db, QStringLiteral("SELECT * FROM (") + gapsSql(gaps == 1) + tail, gapBinds);
+    gapBinds.append(bounds(from, to));
+    auto events = sql(db, QStringLiteral("SELECT * FROM (") + gapsSql(gaps == 1) + pageTail(), gapBinds);
     auto more = drained(events);
     std::vector<QVariantList> merged;
     merged.reserve(held.size() + more.size());
@@ -431,14 +457,19 @@ Rows page(QSqlDatabase& db, const HistoryRequest& request, qint64 run, int gaps,
 }
 // The one row nearest after (or before) a bound, of the two statements the better:
 // positioned on its row and not read, for the caller's budget to decide first.
-std::optional<QSqlQuery> edge(QSqlDatabase& db, const HistoryRequest& request, qint64 run, int gaps,
+std::optional<QSqlQuery> edge(QSqlDatabase& db, const HistoryRequest& request, const HistorySeries& known, qint64 run, int gaps,
                               const QString& condition, bool descending, qint64 bound)
 {
+    // No reading lies beyond the series' first and last: its samples' statement is not run then.
+    const bool inclusive = condition.contains(QLatin1Char('='));
+    const bool none = !known.hasSamples || (descending ? (inclusive ? bound < known.firstSampleNs : bound <= known.firstSampleNs)
+                                                       : (inclusive ? bound > known.lastSampleNs : bound >= known.lastSampleNs));
     const QString order = descending ? QStringLiteral(" ORDER BY t DESC,seq DESC,ord DESC LIMIT 1")
                                      : QStringLiteral(" ORDER BY t ASC,seq ASC,ord ASC LIMIT 1");
     std::optional<QSqlQuery> best;
     for (const bool gap : {false, true}) {
         if (gap && !gaps) break;
+        if (!gap && none) continue;
         auto values = gap ? gapValues(request, run) : sampleValues(request, run);
         values.push_back(bound);
         auto row = sql(db, QStringLiteral("SELECT * FROM (") + (gap ? gapsSql(gaps == 1) : samplesSql()) + QStringLiteral(") WHERE ") + condition + order, values);
@@ -500,7 +531,7 @@ void readHistory(QSqlDatabase& db, HistoryRequest request, const std::atomic_boo
     const qint64 run = runRow.value(0).toLongLong();
     result.series = series(db, request, run);
     enumLabels(db, result.series, run);
-    const int gaps = gapMode(db, run, request.session);
+    const int gaps = gapMode(db, run);
     const auto& known = result.series;
     if (request.mode == HistoryRequest::Mode::LatestPlot) {
         // The last reading recorded, read with the series: 0 when there is none.
@@ -512,10 +543,7 @@ void readHistory(QSqlDatabase& db, HistoryRequest request, const std::atomic_boo
         // Categorical readouts must not show a future state. Include
         // recorded gap events, and resolve equal arrival times by the
         // last retained sequence/ordinal, without crossing admissions.
-        // With no gap event, the readings alone: none when the value has none or the
-        // cursor is before its first.
-        const bool none = !gaps && (!known.hasSamples || request.cursorNs < known.firstSampleNs);
-        if (auto row = none ? std::nullopt : edge(db, request, run, gaps, QStringLiteral("t<=?"), true, request.cursorNs)) {
+        if (auto row = edge(db, request, known, run, gaps, QStringLiteral("t<=?"), true, request.cursorNs)) {
             result.points.push_back(point(*row, result.series)); ++result.scannedRows;
         }
     } else if (request.mode == HistoryRequest::Mode::Nearest) {
@@ -560,10 +588,7 @@ void readHistory(QSqlDatabase& db, HistoryRequest request, const std::atomic_boo
             // it again would spend an uncharged decoded row on every
             // small-budget continuation.
             if (before && request.after.valid) return;
-            // Nothing lies beyond the readings of a value that has none there.
-            if (!gaps && (!known.hasSamples || (before ? request.fromNs <= known.firstSampleNs : request.throughNs >= known.lastSampleNs)))
-                return;
-            auto found = edge(db, request, run, gaps, before ? QStringLiteral("t<?") : QStringLiteral("t>?"), before,
+            auto found = edge(db, request, known, run, gaps, before ? QStringLiteral("t<?") : QStringLiteral("t>?"), before,
                               before ? request.fromNs : request.throughNs);
             if (!found) return;
             auto& row = *found;
@@ -599,18 +624,10 @@ void readHistory(QSqlDatabase& db, HistoryRequest request, const std::atomic_boo
             kept = result.points.back().gap == HistoryPoint::Gap::None ? result.points.back().plot : std::nullopt;
         while (!done && !cancelled.load(std::memory_order_relaxed)) {
             const int limit = int(qMin(qint64(pageRows), request.maximumScannedRows - result.scannedRows + 1));
-            // With no gap event the range is the value's own readings: no reading
-            // outside [first, last] is asked for, and a range that misses them is empty.
-            qint64 lowest = after.valid ? std::max(request.fromNs, after.monotonicNs) : request.fromNs, highest = request.throughNs;
-            if (!(events && gaps)) {
-                if (!known.hasSamples) break;
-                lowest = std::max(lowest, known.firstSampleNs);
-                highest = std::min(highest, known.lastSampleNs);
-                if (lowest > highest) break;
-            }
             // A page that resumes after a row starts at that row's time: the rows
             // before it are never read again (the keyed test is no range for the index).
-            auto rows = page(db, request, run, events ? gaps : 0, lowest, highest, after, limit);
+            const qint64 lowest = after.valid ? std::max(request.fromNs, after.monotonicNs) : request.fromNs;
+            auto rows = page(db, request, known, run, events ? gaps : 0, lowest, request.throughNs, after, limit);
             int count = 0;
             while (count < limit && rows.next()) {
                 ++count;
@@ -705,8 +722,7 @@ QStringList historyStatements(int gapMode)
 {
     // The ones a page runs, as the reader binds them (see page()): the samples, and
     // with gap events (1 few, 2 many) the gap statement.
-    static const QString tail = QStringLiteral(
-        ") WHERE t>=? AND t<=? AND (t>? OR (t=? AND (seq>? OR (seq=? AND ord>?)))) ORDER BY t,seq,ord LIMIT ?");
+    const auto& tail = pageTail();
     QStringList statements{QStringLiteral("SELECT * FROM (") + samplesSql() + tail};
     if (gapMode) statements << QStringLiteral("SELECT * FROM (") + gapsSql(gapMode == 1) + tail;
     return statements;

@@ -80,6 +80,12 @@ struct RecordedRow {
     quint8 width = 0; // 0 means no value. Otherwise exactly the declared scalar width.
     std::array<quint8, 8> raw{}; // canonical little-endian wire bytes, never a double
 };
+// A value's readings lie at most 256 places out of time order: a read takes its sequence
+// when it is sent, and the pushes that waited behind it (up to 256,
+// DynamicWatchlist::makeRoomWaiting()) are numbered after it with their own, earlier times.
+// The reader finds a value's first and last time among 257 readings from each end of its
+// sequence, so a range read holds every reading within that. A reading further out of time
+// order may be left out of a range read; it is still in the file.
 struct RecordedFrame {
     qint64 sequence = 0, session = 0, cycle = 0, portion = 0;
     qint64 startedNs = 0, completedNs = 0, utcMs = 0;

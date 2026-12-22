@@ -286,6 +286,19 @@ int main(int argc, char** argv)
         request.after = {request.fromNs, std::numeric_limits<qint64>::max(), 31, true};
         measure("follow poll (0.5 s behind)", 15, [&] { return all(request); });
     }
+    // A poll of a value that has been silent since: the range after its last reading.
+    {
+        auto request = base();
+        request.field = number.field;
+        request.mode = HistoryRequest::Mode::PlotRange;
+        request.shape = HistoryRequest::Shape::Columns;
+        request.detail = HistoryRequest::Detail::Every;
+        request.maximumPoints = 4096;
+        request.fromNs = last + 1'000'000'000;
+        request.throughNs = std::numeric_limits<qint64>::max();
+        request.after = {request.fromNs, std::numeric_limits<qint64>::max(), 31, true};
+        measure("poll of a silent value", 15, [&] { return all(request); });
+    }
     // Next change of a state: the first change after a cursor in the middle.
     {
         auto request = base();

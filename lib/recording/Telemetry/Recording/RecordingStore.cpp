@@ -37,18 +37,65 @@ QString recordingNewerWords()
                               "Open it with that version.");
 }
 namespace detail {
+namespace {
+// application_id and user_version as SQLite reads them: read-only, and immutable (the main
+// file alone, no -wal, no -shm, no lock) or not (a -wal beside it counts). False when it is
+// no database it can open.
+bool readIdentity(const QString& path, bool immutable, quint32& application, quint32& version)
+{
+    const auto name = QStringLiteral("telemetry-recording-header-%1").arg(QUuid::createUuid().toString());
+    bool ok = false;
+    {
+        auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
+        db.setDatabaseName(QStringLiteral("file:") + QString::fromLatin1(QUrl::toPercentEncoding(path, "/")) +
+                           (immutable ? QStringLiteral("?immutable=1") : QString()));
+        db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_OPEN_URI"));
+        if (db.open()) {
+            QSqlQuery query(db);
+            ok = query.exec(QStringLiteral("PRAGMA application_id")) && query.next();
+            if (ok) application = quint32(query.value(0).toLongLong());
+            ok = ok && query.exec(QStringLiteral("PRAGMA user_version")) && query.next();
+            if (ok) version = quint32(query.value(0).toLongLong());
+        }
+        db.close();
+        db = {};
+    }
+    QSqlDatabase::removeDatabase(name);
+    return ok;
+}
+} // namespace
+
 FileVerdict recordingFileVerdict(const QString& path)
 {
-    QFile file(extendedLengthPath(path));
-    if (!file.open(QIODevice::ReadOnly)) return FileVerdict::Fine;
-    const auto head = file.read(100);
-    if (head.size() < 100 || !head.startsWith(QByteArray("SQLite format 3\0", 16))) return FileVerdict::Fine;
-    const auto be32 = [&](int at) {
-        return (quint32(quint8(head[at])) << 24) | (quint32(quint8(head[at + 1])) << 16) |
-               (quint32(quint8(head[at + 2])) << 8) | quint32(quint8(head[at + 3]));
-    };
-    if (be32(68) != quint32(0x544c5231)) return FileVerdict::Fine;
-    const auto version = be32(60);
+    quint32 application = 0, version = 0;
+#ifdef Q_OS_WIN
+    // The first 100 bytes: application_id at 68 and user_version at 60, big-endian.
+    {
+        QFile file(extendedLengthPath(path));
+        if (!file.open(QIODevice::ReadOnly)) return FileVerdict::Fine;
+        const auto head = file.read(100);
+        if (head.size() < 100 || !head.startsWith(QByteArray("SQLite format 3\0", 16))) return FileVerdict::Fine;
+        const auto be32 = [&](int at) {
+            return (quint32(quint8(head[at])) << 24) | (quint32(quint8(head[at + 1])) << 16) |
+                   (quint32(quint8(head[at + 2])) << 8) | quint32(quint8(head[at + 3]));
+        };
+        application = be32(68);
+        version = be32(60);
+    }
+#else
+    // Closing any descriptor of a file drops every POSIX lock this process holds on it, the
+    // live writer's too: the file is not opened by QFile here but by SQLite, whose own
+    // descriptors it keeps for exactly that. Immutable and read-only: nothing is created
+    // beside it and nothing is locked.
+    if (!QFileInfo(path).isFile() || !readIdentity(path, true, application, version)) return FileVerdict::Fine;
+#endif
+    // A writer that died before its first checkpoint left the header at 0/0 and the identity in
+    // the -wal beside it: SQLite opens it, and a writer's close checkpoints it. Ask through a
+    // read-only connection, which cannot checkpoint.
+    if (application == 0 && version == 0 && QFileInfo(path + QStringLiteral("-wal")).size() > 0 &&
+        !readIdentity(path, false, application, version))
+        return FileVerdict::Fine;
+    if (application != quint32(0x544c5231)) return FileVerdict::Fine;
     return version >= 1 && version < quint32(recordingVersion) ? FileVerdict::Older
          : version > quint32(recordingVersion) ? FileVerdict::Newer : FileVerdict::Fine;
 }

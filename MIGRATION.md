@@ -4356,7 +4356,7 @@ version this code does not know (8 and up) is refused as unsupported, as before.
 | A sample's time | `samples.mono_ns`, equal to its batch's `end_ns` in every row | its batch's `batches.end_ns`, found by the sequence |
 | `batches` | rowid table + primary key index | `WITHOUT ROWID` `(run, sequence)`; `batch_end` on `(run, session, end_ns)` is kept |
 | Bytes on disk a sample, every table and index counted | 215 (the measured mixture of the owner's file: batches of 3, 32, 21, 22 and 1 samples), 216 (78-sample ticks), 270 (only batches of 3) | 36 (mixture), 37 (78-sample ticks), 54 (only batches of 3) |
-| Writing 1.5 M samples (99,802 batches) at full speed | 41,500 samples/s, 363 microseconds a batch | 72,100 samples/s, 208 microseconds a batch; in real time at 256 batches/s the queue peaks at 25 frames of 128, as before (40) |
+| Writing 1.5 M samples (99,802 batches) at full speed | 41,500 samples/s, 363 microseconds a batch | 71,500 samples/s, 210 microseconds a batch; in real time at 256 batches/s the queue peaks at 25 frames of 128, as before (40) |
 
 The reads, on one generated recording of 1.5 M samples (the mixture), medians in ms, before and after. The reader
 reads a time range from `batch_end` and seeks the samples by key. A session with no gap event asks the samples
@@ -4365,22 +4365,29 @@ one gap event no longer puts every page back on a `UNION ALL` that sorted everyt
 
 | Read | Before | Now |
 | --- | --- | --- |
-| Opening a file (Catalog, 100 series) | 0.8 | 1.1 (a value's first and last are now the earliest of its first eight readings and the latest of its last eight, so one reading out of order cannot make a file unreadable) |
-| Trend, whole run, 1 curve (2 x 1,024 buckets) / 8 curves | 165 / 1,378 | 60 / 490 |
+| Opening a file (Catalog, 100 series) | 0.8 | 1.1 (a value's first and last time are the earliest of its first eight readings and the latest of its last eight, so one reading out of order cannot make a file unreadable) |
+| Trend, whole run, 1 curve (2 x 1,024 buckets) / 8 curves | 165 / 1,378 | 61 / 488 |
 | Trend, a state's changes over the whole run | 249 | 59 |
-| Zoomed, every reading of 10 % / 2 % of the run | 80 / 77 | 6.2 / 1.7 |
-| Follow poll (the readings after the last one) | 0.79 | 0.39 |
+| Zoomed, every reading of 10 % / 2 % of the run | 80 / 77 | 6.2 / 1.8 |
+| Follow poll (the readings after the last one) | 0.79 | 0.66 |
 | Next change of a state | 80 | 2.1 |
-| Readout at a cursor (`AtOrBefore`) / Measure (`Nearest`) | 39 / 0.29 | 0.28 / 0.36 |
-| Every row of one value, 15,001 rows (CSV, Copy values) | 119 | 61 |
+| Readout at a cursor (`AtOrBefore`) / Measure (`Nearest`) | 39 / 0.29 | 0.42 / 0.47 |
+| Every row of one value, 15,001 rows (CSV, Copy values) | 119 | 63 |
 | Latest 10 s window | 78 | 1.9 |
-| Trend, whole run, 1 curve, **one gap event** in the session (what an ordinary Stop writes) | 147 | 64 |
-| Trend, whole run, 1 curve, 49,900 gap events | 2,204 | 613 |
-| Follow poll in a session with 49,900 gap events | 0.86 | 0.77 |
+| Trend, whole run, 1 curve, **one gap event** in the session (what an ordinary Stop writes) | 147 | 67 |
+| Trend, whole run, 1 curve, 49,900 gap events | 2,204 | 616 |
+| Follow poll in a session with 49,900 gap events | 0.86 | 0.87 |
+
+A value's first and last time come from the earliest/latest of its first/last **257** readings when one value is read (8 in
+the Catalog): a read takes its sequence when it is sent and up to 256 pushes that waited behind it are numbered after
+it with their own earlier times (`DynamicWatchlist::makeRoomWaiting()`). A reading further out of time order than
+that may be left out of a range read; it is still in the file (`RecordedFrame` says so).
 
 A recording is refused before SQLite opens it when its header says it is one of ours (`TLR1`) of version 1 to 6, or
-above 7: the first 100 bytes are read, so a refused WAL file gets no `-wal`/`-shm` beside it and nothing is
-checkpointed into it. A file made by a newer version says so in its own words (`recordingNewerWords()`: "This recording
+above 7: the header is read (on Windows its first 100 bytes, elsewhere through SQLite, read-only and immutable, which
+keeps the live writer's POSIX locks), so a refused WAL file gets no `-wal`/`-shm` beside it and nothing is
+checkpointed into it; a file whose header says 0/0 with a non-empty `-wal` beside it (a writer that died before its
+first checkpoint) is asked through a read-only connection. A file made by a newer version says so in its own words (`recordingNewerWords()`: "This recording
 was made by a newer version of this program and is not read. Open it with that version."). A file without `batch_end`
 is "incomplete" in the reader's words.
 
