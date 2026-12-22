@@ -217,9 +217,9 @@ the [own-device deploy guide](doc/OwnDeviceDeploy.md) for file budgets and extra
 The target needs no Node or Python. Its HTTP/WebSocket stack and admission policy
 remain application-owned; exporting files does not supply an STM32 Ethernet port.
 
-The [presentation/deploy acceptance snapshot](doc/evidence/presentation-deploy-2026-11-08/README.md)
-publishes exact revisions, CI links and a read-only archive verification recipe,
-including the limits of retained evidence.
+The [presentation/deploy acceptance snapshot](https://github.com/shpegun60/telemetry-ux/tree/v1.0.0/doc/evidence/presentation-deploy-2026-11-08)
+of the 1.0.0 release publishes exact revisions, CI links and the limits of the
+retained evidence.
 
 For an existing browser WebSocket connection, the optional
 [`telemetry-ux/transports/websocket` carrier](web/README.md#browser-websocket-carrier)
@@ -262,4 +262,4 @@ changes. [Source provenance](MIGRATION.md)
 records the SDK revisions from which the implementations were moved.
 No registry publication or new hardware qualification is implied.
 
-[SDK + UX source audit](doc/evidence/sdk-ux-audit-2026-11-05/README.md) records source coverage, confirmed repairs and qualification limits.
+[SDK + UX source audit](https://github.com/shpegun60/telemetry-ux/tree/v1.0.0/doc/evidence/sdk-ux-audit-2026-11-05) records source coverage, confirmed repairs and qualification limits.
