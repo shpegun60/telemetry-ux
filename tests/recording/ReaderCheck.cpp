@@ -12,6 +12,7 @@
 #include <QtCore/QEventLoop>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QProcess>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QThread>
 #include <QtCore/QUuid>
@@ -65,12 +66,13 @@ private:
     QSqlDatabase db_;
 };
 // Every file under a folder with its size and hash, the traces a refusal may leave.
-QMap<QString, QByteArray> snapshot(const QString& folder)
+QMap<QString, QByteArray> snapshot(const QString& folder, bool withoutShm = false)
 {
     QMap<QString, QByteArray> files;
     QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories);
     while (it.hasNext()) {
         QFile file(it.next());
+        if (withoutShm && file.fileName().endsWith(QStringLiteral("-shm"))) continue;
         if (!file.open(QIODevice::ReadOnly)) continue;
         files[QDir(folder).relativeFilePath(file.fileName())] = QByteArray::number(file.size()) + ' ' + QCryptographicHash::hash(file.readAll(), QCryptographicHash::Sha256).toHex();
     }
@@ -323,8 +325,12 @@ void plans(const QString& root)
 void refusedWithoutTraces(const QString& root)
 {
     for (const int version : {6, 8}) {
-        for (const bool leftover : {false, true}) {
-            const auto relative = QStringLiteral("wal/v%1-%2.sqlite").arg(version).arg(leftover ? "wal" : "clean");
+        // 0: a clean file; 1: a -wal left behind after the header was written; 2 (version 6 only): a
+        // writer that died before its first checkpoint, the header 0/0 and the identity only in the -wal.
+        for (const int variant : {0, 1, 2}) {
+            if (variant == 2 && version != 6) continue;
+            const bool leftover = variant != 0;
+            const auto relative = QStringLiteral("wal/v%1-%2.sqlite").arg(version).arg(variant == 0 ? "clean" : variant == 1 ? "wal" : "walonly");
             const auto parameters = context(root, relative);
             const auto path = QDir(parameters.folder).filePath(parameters.file);
             QDir().mkpath(QFileInfo(path).absolutePath());
@@ -344,14 +350,14 @@ void refusedWithoutTraces(const QString& root)
                     db.exec(QStringLiteral("CREATE TABLE stand_in(x)"));
                     db.exec(QStringLiteral("PRAGMA application_id=1414287921"));
                     db.exec(QStringLiteral("PRAGMA user_version=%1").arg(version));
-                    db.exec(QStringLiteral("PRAGMA wal_checkpoint(FULL)"));
+                    if (variant == 1) db.exec(QStringLiteral("PRAGMA wal_checkpoint(FULL)"));
                     db.exec(QStringLiteral("INSERT INTO stand_in VALUES(1)"));
                     CHECK(QFile::copy(source, path));
                     CHECK(QFile::copy(source + QStringLiteral("-wal"), path + QStringLiteral("-wal")));
                 }
                 QFile::remove(source); QFile::remove(source + QStringLiteral("-wal")); QFile::remove(source + QStringLiteral("-shm"));
             }
-            const auto before = snapshot(parameters.folder);
+            const auto before = snapshot(parameters.folder, variant == 2);
             {
                 HistoryReader reader;
                 QObject consumer;
@@ -362,14 +368,14 @@ void refusedWithoutTraces(const QString& root)
                 CHECK(version == 6 ? refused.oldPaths && refused.error == recordingOldPathsWords()
                                    : !refused.oldPaths && refused.error == recordingNewerWords());
             }
-            CHECK(snapshot(parameters.folder) == before);
+            CHECK(snapshot(parameters.folder, variant == 2) == before);
             {
                 RecordingStore store;
                 CHECK(store.start(parameters));
                 CHECK(waitFor([&] { return store.progress().state == RecordingStore::State::Failed; }));
                 CHECK(store.progress().error.contains(version == 6 ? QStringLiteral("older format") : QStringLiteral("newer version")));
             }
-            CHECK(snapshot(parameters.folder) == before);
+            CHECK(snapshot(parameters.folder, variant == 2) == before);
         }
     }
 }
@@ -390,15 +396,162 @@ void missingIndex(const QString& root)
     const auto refused = read(reader, consumer, request);
     CHECK(refused.error.contains(QStringLiteral("incomplete")) && !refused.error.contains(QStringLiteral("no such index")));
 }
+// A read takes its sequence when it is sent, and up to 256 pushes that waited behind it
+// (DynamicWatchlist::makeRoomWaiting) are numbered after it with their own, earlier
+// times: a read at 500, then pushes at 4, 24 ... 484. The reading at 500 is the last one
+// by time and the first by sequence; none may be lost to the range of the series.
+void pushedBehindARead(const QString& root)
+{
+    for (const bool gap : {false, true}) {
+        const auto parameters = context(root, QStringLiteral("late/g%1.sqlite").arg(gap));
+        std::vector<Spec> specs{{1, 500, {f64}, false}};
+        for (int k = 2; k <= 26; ++k) specs.push_back({k, 4 + 20 * (k - 2), {f64}, false});
+        if (gap) specs.push_back({27, 600, {f32}, true});
+        CHECK(record(parameters, specs));
+        HistoryReader reader;
+        QObject consumer;
+        for (const auto mode : {HistoryRequest::Mode::RawRange, HistoryRequest::Mode::PlotRange}) {
+            auto request = requestOf(parameters, f64);
+            request.mode = mode; request.detail = HistoryRequest::Detail::Every;
+            request.fromNs = 0; request.throughNs = 1000;
+            bool ok = true;
+            const auto got = readRange(reader, consumer, request, ok);
+            CHECK(ok && got.size() == (mode == HistoryRequest::Mode::PlotRange && gap ? 27u : 26u));
+            CHECK(std::count(got.begin(), got.end(), Key{500, 1, 0}) == 1);
+        }
+        auto nearest = requestOf(parameters, f64);
+        nearest.mode = HistoryRequest::Mode::Nearest; nearest.cursorNs = 600;
+        const auto closest = read(reader, consumer, nearest);
+        CHECK(closest.error.isEmpty() && closest.points.size() == 1 && closest.points[0].key.monotonicNs == 500);
+        auto latest = requestOf(parameters, f64);
+        latest.mode = HistoryRequest::Mode::LatestPlot; latest.detail = HistoryRequest::Detail::Every;
+        const auto last = read(reader, consumer, latest);
+        CHECK(last.error.isEmpty() && last.throughNs == 500 && !last.points.empty() && last.points.back().key.monotonicNs == 500);
+    }
+}
+
+// The same, in the case Codex found: twenty batches at 100 ... 119 and sequence 11 at 50.
+void oneReadingEarly(const QString& root)
+{
+    const auto parameters = context(root, QStringLiteral("early/history.sqlite"));
+    std::vector<Spec> specs;
+    for (int k = 1; k <= 20; ++k) specs.push_back({k, k == 11 ? 50 : k <= 10 ? 99 + k : 98 + k, {f64}, false});
+    CHECK(record(parameters, specs));
+    HistoryReader reader;
+    QObject consumer;
+    auto request = requestOf(parameters, f64);
+    request.mode = HistoryRequest::Mode::RawRange; request.fromNs = 0; request.throughNs = 1000;
+    bool ok = true;
+    const auto got = readRange(reader, consumer, request, ok);
+    CHECK(ok && got.size() == 20 && std::count(got.begin(), got.end(), Key{50, 11, 0}) == 1);
+}
+
+// A value silent for most of the run, with and without a gap event in the session:
+// every range, page and cursor agrees with the book.
+void silentValue(const QString& root)
+{
+    std::mt19937 random(7);
+    HistoryReader reader;
+    QObject consumer;
+    for (const bool gap : {false, true}) {
+        const auto parameters = context(root, QStringLiteral("silent/g%1.sqlite").arg(gap));
+        std::vector<Spec> specs;
+        for (int i = 1; i <= 300; ++i) {
+            Spec spec{i, 10 * i, {f64}, gap && i == 150};
+            if (!gap || i != 150) if (i == 5 || i == 6 || i == 290) spec.fields.push_back(f32);
+            specs.push_back(spec);
+        }
+        CHECK(record(parameters, specs));
+        for (const bool every : {false, true}) {
+            const auto all = expected(specs, f32, every);
+            for (int trial = 0; trial != 40; ++trial) {
+                auto request = requestOf(parameters, f32);
+                request.mode = every ? HistoryRequest::Mode::PlotRange : HistoryRequest::Mode::RawRange;
+                request.detail = HistoryRequest::Detail::Every;
+                request.fromNs = qint64(random() % 3100u);
+                request.throughNs = request.fromNs + qint64(random() % 3100u);
+                request.maximumScannedRows = 1 + qint64(random() % 6);
+                request.maximumPoints = 4 + int(random() % 5);
+                bool ok = true;
+                const auto got = readRange(reader, consumer, request, ok);
+                std::vector<Key> want;
+                for (const auto& key : all)
+                    if (std::get<0>(key) >= request.fromNs && std::get<0>(key) <= request.throughNs) want.push_back(key);
+                CHECK(ok && got == want);
+            }
+            if (every)
+                for (int trial = 0; trial != 30; ++trial) {
+                    auto request = requestOf(parameters, f32);
+                    request.mode = HistoryRequest::Mode::AtOrBefore;
+                    request.cursorNs = qint64(random() % 3100u);
+                    const auto result = read(reader, consumer, request);
+                    std::optional<Key> want;
+                    for (const auto& key : all)
+                        if (std::get<0>(key) <= request.cursorNs) want = key;
+                    CHECK(result.error.isEmpty() && result.points.size() == (want ? 1u : 0u) && (!want || keyOf(result.points[0]) == *want));
+                }
+        }
+    }
+}
+
+#ifdef Q_OS_UNIX
+// Closing any descriptor of a file drops every POSIX lock this process holds on it, a
+// live writer's too. The reader looks at the header of a file it opens: while a store
+// records, a reader reads, then another process opens the file read-write and closes
+// it (which checkpoints and removes a -wal it believes nobody uses). Every committed row
+// must still be there.
+void liveWriterKeepsItsLocks(const QString& root)
+{
+    const auto parameters = context(root, QStringLiteral("locks/history.sqlite"));
+    const auto path = QDir(parameters.folder).filePath(parameters.file);
+    RecordingStore store;
+    CHECK(store.start(parameters, {4096, 64 * 1024 * 1024}));
+    CHECK(waitFor([&] { return store.progress().state == RecordingStore::State::Recording; }));
+    const auto send = [&](int from, int to) {
+        for (int i = from; i <= to; ++i)
+            while (store.submit(frameOf({i, 10 * i, {f64}, false})) != RecordingStore::Submission::Queued) QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+    };
+    send(1, 100);
+    CHECK(waitFor([&] { return store.progress().committed == 100; }));
+    {
+        HistoryReader reader;
+        QObject consumer;
+        HistoryRequest catalog;
+        catalog.folder = parameters.folder; catalog.file = parameters.file; catalog.mode = HistoryRequest::Mode::Catalog;
+        CHECK(read(reader, consumer, catalog).error.isEmpty());
+        QProcess child;
+        child.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--open-readwrite"), path});
+        CHECK(child.waitForFinished(20000) && child.exitCode() == 0);
+    }
+    send(101, 200);
+    store.stop();
+    CHECK(waitFor([&] { return store.progress().state == RecordingStore::State::Finished; }));
+    Db db(path);
+    CHECK(db.scalar(QStringLiteral("SELECT count(*) FROM samples")).toInt() == 200);
+}
+#endif
 } // namespace
 
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
+#ifdef Q_OS_UNIX
+    if (argc == 3 && QString::fromLocal8Bit(argv[1]) == QLatin1String("--open-readwrite")) {
+        // The other process of liveWriterKeepsItsLocks: opens the file read-write and closes it.
+        Db db(QString::fromLocal8Bit(argv[2]));
+        return db.scalar(QStringLiteral("SELECT count(*) FROM samples")).isValid() ? 0 : 1;
+    }
+#endif
     QTemporaryDir directory;
     CHECK(directory.isValid());
     againstTheBook(directory.path());
     noReadings(directory.path());
+    pushedBehindARead(directory.path());
+    oneReadingEarly(directory.path());
+    silentValue(directory.path());
+#ifdef Q_OS_UNIX
+    liveWriterKeepsItsLocks(directory.path());
+#endif
     backwardTimes(directory.path());
     plans(directory.path());
     refusedWithoutTraces(directory.path());
