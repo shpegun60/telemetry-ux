@@ -4379,3 +4379,15 @@ shape, the worst case printed) and the refusal of an older file; `recording_benc
 
 A program that kept recordings of version 6 loses them as readable files: record again. The format is the one
 the Telemetry Client opens; its `RECORDING_STORAGE.md` and `HISTORY.md` change with this (see the pull request).
+
+## 1.0.0: a hidden plot draws nothing (December 2026)
+
+A performance fix made before the 1.0.0 tag; the API is unchanged (`api/listing.txt` does not move). A `TraceView`
+behind another tab was painted at every size change, and its curves were stroked on the CPU: it asked
+whether its GPU layer was *visible*, which Qt answers "no" for every child of a hidden item. In the client a Trend
+with a recording behind the Plot's tab cost about 360 ms at each step of a separator.
+
+| Where | Before | Now |
+| --- | --- | --- |
+| A `TraceView` that is not shown (a tab behind another, a closed panel) | painted at each new size, the curves on the CPU | paints nothing; its state and signals are kept as before, and it is painted once when it is shown |
+| A `TraceView` that is shown | the curves on the GPU, or on the CPU with the software scene graph | unchanged |

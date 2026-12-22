@@ -2228,12 +2228,18 @@ void TraceView::itemChange(ItemChange change, const ItemChangeData& value)
 	QQuickPaintedItem::itemChange(change, value);
 	if (change == ItemSceneChange)
 		chooseLayers();
-	if (change == ItemSceneChange || change == ItemDevicePixelRatioHasChanged)
+	// Shown again: paint() drew nothing while the view was hidden.
+	if (change == ItemSceneChange || change == ItemDevicePixelRatioHasChanged ||
+	    (change == ItemVisibleHasChanged && value.boolValue))
 		update();
 }
 
 void TraceView::paint(QPainter* painter)
 {
+	// The scene graph paints a hidden item too - a tab behind another - at
+	// every change of its size: nothing to draw until it is shown.
+	if (!isVisible())
+		return;
 	// A paint nobody polished for - a new size or a window's first frame -
 	// composes here, as every paint did before PL-2.
 	const qreal ratio = window() ? window()->effectiveDevicePixelRatio() : 1.0;
@@ -2250,7 +2256,9 @@ void TraceView::paint(QPainter* painter)
 
 bool TraceView::layered() const
 {
-	return curvesLayer_ && curvesLayer_->isVisible();
+	// chooseLayers()' answer, not curvesLayer_->isVisible(): Qt says false
+	// for every child of a hidden item.
+	return gpuLayers_;
 }
 
 void TraceView::chooseLayers()
@@ -2275,6 +2283,7 @@ void TraceView::chooseLayers()
 		curvesLayer_->setSize(size());
 		overLayer_->setSize(size());
 	}
+	gpuLayers_ = gpu;
 	if (curvesLayer_) {
 		curvesLayer_->setVisible(gpu);
 		overLayer_->setVisible(gpu);
