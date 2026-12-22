@@ -139,12 +139,16 @@ double median(std::vector<double> values)
 }
 // One measurement: a warm-up, then the median of runs; work does what the application does
 // for it, over any number of queries, and returns the rows it read.
+quint64 queriesRun = 0; // the reader's, to say how many queries a measurement took
+std::function<quint64()> queryCount;
 void measure(const char* name, int runs, const std::function<qint64()>& work)
 {
     // BENCH_ONLY=text: only the measurements whose name has it (the rest are skipped).
     const auto only = qEnvironmentVariable("BENCH_ONLY");
     if (!only.isEmpty() && !QString::fromLatin1(name).contains(only)) return;
+    const auto before = queryCount ? queryCount() : 0;
     qint64 rows = work();
+    queriesRun = (queryCount ? queryCount() : 0) - before;
     std::vector<double> times;
     for (int i = 0; i != runs; ++i) {
         QElapsedTimer timer;
@@ -152,7 +156,7 @@ void measure(const char* name, int runs, const std::function<qint64()>& work)
         rows = work();
         times.push_back(double(timer.nsecsElapsed()) / 1e6);
     }
-    std::printf("BENCH %s %.2f ms (median of %d), %lld rows\n", name, median(times), runs, (long long)rows);
+    std::printf("BENCH %s %.2f ms (median of %d), %lld rows, %llu queries each\n", name, median(times), runs, (long long)rows, (unsigned long long)queriesRun);
     std::fflush(stdout);
 }
 } // namespace
@@ -186,6 +190,7 @@ int main(int argc, char** argv)
     std::fflush(stdout);
 
     Reader reader;
+    queryCount = [&] { return reader.reader.statistics().queries; };
     auto& context = written.context;
     const auto base = [&] {
         HistoryRequest request;
