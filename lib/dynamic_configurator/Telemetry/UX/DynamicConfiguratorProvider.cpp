@@ -995,9 +995,14 @@ struct DynamicConfiguratorProvider::Impl {
 	// The values as the view holds them now.
 	void showValues()
 	{
-		// A Field with no snapshot keeps the structure it shows.
+		// A Field with no snapshot keeps the structure it shows; a draft sent
+		// and not confirmed by a read gives way to what was read before it.
+		const bool draft = std::exchange(draftFrozen, false);
 		if (category == 1 && !state->view.snapshotInfo().ready && values.shape()) {
-			markHeld();
+			if (draft)
+				shapeValues();
+			else
+				markHeld();
 			return;
 		}
 		values.resetSnapshot(state->view);
@@ -1015,7 +1020,16 @@ struct DynamicConfiguratorProvider::Impl {
 		if (category == 1 && valuesKept && !values.shape())
 			heldValues = values.allTexts();
 	}
+	// A draft begins; what was read is kept, should its write and the read
+	// after it both not come.
+	rt::Status beginDraft()
+	{
+		holdTexts();
+		return state->view.beginEdit();
+	}
 	bool changedSince = false;
+	// Whether the Field's table shows a draft on its way to the device.
+	bool draftFrozen = false;
 	// The values as they show now, kept while an action runs: nothing in
 	// them takes text, and they do not go away.
 	void freezeValues()
@@ -1027,6 +1041,7 @@ struct DynamicConfiguratorProvider::Impl {
 		}
 		values.resetShape(known, valueType, category == 1 ? ValueModel::Section::Value : ValueModel::Section::Request,
 		                  values.shownTexts());
+		draftFrozen = category == 1;
 	}
 	// The request sent last, for its unsent marks and a stale response.
 	struct Sent {
@@ -2255,7 +2270,7 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		const auto draft = std::exchange(refusedDraft, {});
 		const auto refused = std::exchange(refusedAction, {});
-		if (draft.isEmpty() || category != 1 || !state || state->view.beginEdit() != rt::Status::Ok)
+		if (draft.isEmpty() || category != 1 || !state || beginDraft() != rt::Status::Ok)
 			return;
 		const auto device = values.shownTexts();
 		// The refused value's Log line says what the device holds instead,
@@ -6451,6 +6466,9 @@ bool DynamicConfiguratorProvider::refresh()
 	if (!canRefresh())
 		return false;
 	auto state = p->state;
+	// The view drops its snapshot as it takes the request: a read that does
+	// not come leaves the values from before it, whole.
+	p->holdTexts();
 	const auto submitted = state->view.refresh([state](const ins::ReadResult& value) noexcept {
 		state->read = value;
 		state->dirty = true;
@@ -6468,8 +6486,8 @@ bool DynamicConfiguratorProvider::refresh()
 	p->actionTimer.start();
 	if (p->binding)
 		p->binding->requestSubmitted();
-	// The values read before stay while the read runs: the snapshot they
-	// show is replaced only when the reply is published.
+	// The rows hold their texts: the values read before stay in sight while
+	// the read runs.
 	p->status = QStringLiteral("Read pending");
 	p->notify();
 	return true;
@@ -6480,7 +6498,7 @@ bool DynamicConfiguratorProvider::beginEdit()
 	auto p = d;
 	if (!canEdit())
 		return false;
-	if (p->state->view.beginEdit() != rt::Status::Ok)
+	if (p->beginDraft() != rt::Status::Ok)
 		return false;
 	p->updating = true;
 	p->invalid.clear();
@@ -6698,7 +6716,7 @@ bool DynamicConfiguratorProvider::setScalarText(const QModelIndex& index, const 
 	const auto info = request ? p->state->view.editorInfo(node.value) : p->state->view.info(node.value);
 	if (!info)
 		return false;
-	if (!request && !editing() && p->state->view.beginEdit() != rt::Status::Ok)
+	if (!request && !editing() && p->beginDraft() != rt::Status::Ok)
 		return false;
 	bool parsed = false;
 	const auto status =

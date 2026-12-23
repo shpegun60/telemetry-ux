@@ -1905,6 +1905,87 @@ static void unansweredInDetails()
 		}
 }
 
+// A read that does not come after one that did, its reply lost or itself never
+// sent: what was read stays, marked, with the time it is from.
+static void failedReadKeepsValues()
+{
+	for (const bool sent : {true, false}) {
+		Harness h;
+		giveSchema(h);
+		Provider provider{h.binding.get()};
+		const auto shown = [&] {
+			auto* model = provider.values();
+			const auto roles = model->roleNames();
+			QStringList out;
+			const std::function<void(const QModelIndex&)> walk = [&](const QModelIndex& parent) {
+				if (model->canFetchMore(parent))
+					model->fetchMore(parent);
+				for (int row = 0; row < model->rowCount(parent); ++row) {
+					const auto index = model->index(row, 0, parent);
+					if (!index.data(roles.key("isAggregate")).toBool())
+						out << index.data(roles.key("value")).toString();
+					walk(index);
+				}
+			};
+			walk({});
+			return out;
+		};
+		select(provider, "Config");
+		if (!provider.busy())
+			CHECK(provider.refresh());
+		h.pump();
+		const auto good = shown();
+		CHECK(good.size() > 5 && !good.contains(QStringLiteral("\u2013")) && !provider.values()->property("stale").toBool());
+		const auto from = provider.detailsStatus().value(QStringLiteral("text")).toString().section(QLatin1Char(' '), 1, 1);
+		CHECK(provider.refresh());
+		if (sent)
+			static_cast<void>(h.storage->execute(h.storage->offered(), false));
+		h.storage->now += 30001;
+		h.storage->owner.process(h.storage->now);
+		h.binding->poll();
+		const auto status = provider.detailsStatus().value(QStringLiteral("text")).toString();
+		if (shown() != good || !provider.values()->property("stale").toBool())
+			std::fprintf(stderr, "sent=%d stale=%d '%s'\n was: %s\n now: %s\n", int(sent),
+			             int(provider.values()->property("stale").toBool()), qPrintable(status),
+			             qPrintable(good.join(QLatin1Char(' '))), qPrintable(shown().join(QLatin1Char(' '))));
+		CHECK(status.startsWith(QStringLiteral("Read unknown ")));
+		CHECK(shown() == good && provider.values()->property("stale").toBool());
+		CHECK(provider.values()->property("staleNote").toString() == QStringLiteral("From the read at %1.").arg(from));
+	}
+	// A write that was not done, or was, and the read after it that does not
+	// come: the device's values from before, not the draft's - sent again too,
+	// and whether the draft began with a button or a typed text.
+	for (const bool written : {false, true})
+		for (const bool typed : {false, true}) {
+			Harness h;
+			giveSchema(h);
+			Provider provider{h.binding.get()};
+			provider.setAllowMutations(true);
+			select(provider, "Config");
+			if (!provider.busy())
+				CHECK(provider.refresh());
+			h.pump();
+			const auto limit = [&] {
+				return member(provider.values(), "limit").data(provider.values()->roleNames().key("value")).toString();
+			};
+			const auto good = limit();
+			CHECK(good != QStringLiteral("55") && !provider.values()->property("stale").toBool());
+			CHECK((typed || provider.beginEdit()) && edit(provider, "limit", "55") && provider.apply());
+			if (written) {
+				CHECK(h.storage->execute(h.storage->offered(), true));
+				h.storage->owner.process(h.storage->now);
+				h.binding->poll();
+			}
+			for (int i = 0; i < 2; ++i) {
+				h.storage->now += 30001;
+				h.storage->owner.process(h.storage->now);
+				h.binding->poll();
+			}
+			CHECK(!provider.busy());
+			CHECK(limit() == good && provider.values()->property("stale").toBool());
+		}
+}
+
 // A value that can be changed has a frame at rest, and the frame stays while
 // the owner is busy; nothing that only shows has one.
 static void framesOnWritableValues()
@@ -2942,6 +3023,8 @@ int main(int argc, char** argv)
 		refusedOrFailedInDetails();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("reasons"))
 		unansweredInDetails();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("failed-read"))
+		failedReadKeepsValues();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("frames"))
 		framesOnWritableValues();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("form-width"))
@@ -2950,6 +3033,7 @@ int main(int argc, char** argv)
 		readOnPickWithChangesOff();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("units"))
 		unitsInSight();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("units"))
 		rangeColumn();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("pick-kept"))
 		pickWhileReading();

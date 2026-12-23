@@ -110,7 +110,9 @@ Compatible additions: an application changes nothing.
   ends. After a write, a Command or a Service accepted elsewhere it is muted and italic, with *Read 12:44:44
   · the device may have changed since* (tooltip *A write, a Command or a Service was accepted after this
   read. Read shows the present values.*) and *From the read at 12:44:44.* under the table. Where nothing can
-  be kept the line says *No values held · last read 12:44:44*.
+  be kept the line says *No values held · last read 12:44:44*. So it is after a read that fails, every
+  member kept, opened or not; and after a write that no read confirms (`1.0.1` showed the definition), so a
+  draft never passes for what the device holds.
 
 - **Refused is not failed.** What the device did not take (values, busy, unavailable, not there) is
   *Call refused*, *Execute refused* or *Read refused*; *failed* stays for what ran and did not succeed, and
