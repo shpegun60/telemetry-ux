@@ -347,20 +347,28 @@ void twoPanels()
 	auto* right = control(window->contentItem(), QStringLiteral("measurementPanel"));
 	click(*window, *control(right, QStringLiteral("endpointRow"), QStringLiteral("Config")));
 	CHECK(!second->selection().isEmpty() && first->selection().isEmpty());
-	CHECK(peer.fieldReads() == 0 && connection.workbench()->pending() == 0);
+	// A picked Field is read once by itself, for the panel that picked it.
+	CHECK(await([&] {
+		return !second->busy() && peer.fieldReads() == 1;
+	}));
+	CHECK(second->values()->rowCount() == 1 && first->values()->rowCount() == 0);
+	CHECK(connection.workbench()->pending() == 0);
 	auto* left = control(window->contentItem(), QStringLiteral("configurationPanel"));
 	click(*window, *control(left, QStringLiteral("endpointRow"), QStringLiteral("Config")));
-	CHECK(first->selection() == second->selection() && peer.fieldReads() == 0);
+	CHECK(first->selection() == second->selection());
+	CHECK(await([&] {
+		return !first->busy() && peer.fieldReads() == 2;
+	}));
 	click(*window, *control(left, QStringLiteral("refreshButton")));
 	CHECK(await([&] {
 		return !first->busy() && first->values()->rowCount() == 1;
 	}));
-	CHECK(peer.fieldReads() == 1 && second->values()->rowCount() == 0);
+	CHECK(peer.fieldReads() == 3 && !second->busy());
 	click(*window, *control(right, QStringLiteral("refreshButton")));
 	CHECK(await([&] {
 		return !second->busy() && second->values()->rowCount() == 1;
 	}));
-	CHECK(peer.fieldReads() == 2);
+	CHECK(peer.fieldReads() == 4);
 	// Concurrent explicit reads still use the one existing FIFO after those
 	// independent real-QML selections and Refresh actions.
 	CHECK(first->refresh());
@@ -369,7 +377,7 @@ void twoPanels()
 	CHECK(await([&] {
 		return !first->busy() && !second->busy();
 	}));
-	CHECK(peer.fieldReads() == 4);
+	CHECK(peer.fieldReads() == 6);
 	CHECK(first->selection() == second->selection());
 	const auto maximum = member(second->values(), QStringLiteral("Counter"));
 	CHECK(second->values()->data(maximum, ux::ValueModel::ValueRole).toString() ==
@@ -419,8 +427,11 @@ void twoPanels()
 	CHECK(peer.lastWritePayload() == controlPayload); // Entire canonical write payload, byte for byte.
 	CHECK(first->values()->data(member(first->values(), QStringLiteral("Gain")),
 	                            ux::ValueModel::ValueRole).toString() == "4.25");
-	CHECK(second->values()->rowCount() ==
-	      0); // Shared registry invalidates sibling, even other adapter.
+	// The shared registry tells the sibling, even through another adapter: what
+	// it read stays on show, marked as read before the write.
+	const auto kept = member(second->values(), QStringLiteral("Gain"));
+	CHECK(kept.isValid() && second->values()->data(kept, ux::ValueModel::StaleRole).toBool());
+	CHECK(second->values()->data(kept, ux::ValueModel::ValueRole).toString() != "4.25");
 	connection.disconnect();
 	CHECK(!first->connected() && !second->connected());
 	CHECK(!first->writeOutcome().isEmpty());
