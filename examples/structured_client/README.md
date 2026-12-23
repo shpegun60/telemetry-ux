@@ -13,8 +13,8 @@ The UI and HTTP adapter belong to Telemetry UX. The browser imports the installe
 
 ## Run the example
 
-Start from the Telemetry UX checkout. Obtain an installed SDK 1.0.1 prefix with
-`core` and `resource_adapter`, and the matching `telemetry-sdk-1.0.1.tgz` npm
+Start from the Telemetry UX checkout. Obtain an installed SDK 1.0.2 prefix with
+`core` and `resource_adapter`, and the matching `telemetry-sdk-1.0.2.tgz` npm
 archive. These development packages are explicit inputs, not registry releases.
 The following POSIX commands keep all generated files outside the checkout:
 
@@ -24,7 +24,7 @@ cmake -S examples/structured_client -B /tmp/telemetry-payload/native \
 cmake --build /tmp/telemetry-payload/native --parallel 2
 mkdir -p /tmp/telemetry-payload/runtime
 npm install --prefix /tmp/telemetry-payload/runtime --offline --ignore-scripts \
-  --no-audit --no-fund /path/to/telemetry-sdk-1.0.1.tgz
+  --no-audit --no-fund /path/to/telemetry-sdk-1.0.2.tgz
 python3 examples/structured_client/serve.py \
   --device /tmp/telemetry-payload/native/telemetry_structured_device \
   --data-dir /tmp/telemetry-payload/data \

@@ -3,7 +3,7 @@
 Author: Ruslan Kovtun (shpegun60), codexAi. SPDX-License-Identifier: MIT.
 
 This application-specific process owns a simulated native Model. It links only
-installed SDK 1.0.1 `core`, `encoded_server` and `batch_server` components. There is no Qt,
+installed SDK 1.0.2 `core`, `encoded_server` and `batch_server` components. There is no Qt,
 Resource, COBS, client queue or SDK source checkout dependency. It is not a
 production HTTP server or physical-device transport.
 
