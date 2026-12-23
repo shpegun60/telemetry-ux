@@ -30,6 +30,12 @@ Corrections: an application changes nothing.
 - **The row of a single value keeps its Field's name** before a read and after a change of the device's data too,
   in Details and in the Batch's item pane: under *Name* stood only the mark of its kind, and a screen reader heard
   *, Field*. It is the end of the Field's path, or the label a presentation file gives it.
+- **A file is written in pieces the device takes.** `DeviceFileTransfers::upload` sent pieces of 1024 bytes to
+  every device, and a `DeviceServer` takes requests of 512 unless told otherwise: the first piece of a longer file
+  closed the connection. A piece now follows the request the device announces in `/telemetry/batch.bin`, 496 bytes
+  for a buffer of 512 and 112 for one of 128; it stays 1024 at most, and for a device that announces nothing. A
+  firmware says its real buffers when it is built with SDK 1.0.2; one built with an older SDK says the protocol's
+  largest whatever they are, and is still sent 1024.
 
 ## 1.1.0, with SDK 1.0.1 (December 2026)
 

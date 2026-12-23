@@ -17,6 +17,8 @@
 #include <Telemetry/UX/FileStatusWords.hpp>
 #include <Telemetry/UX/Wording.hpp>
 #include "../support/UndoKinds.hpp"
+#include <integration/qt/DeviceListener.hpp>
+#include <integration/tcp/DeviceServer.hpp>
 #include <integration/tcp/Server.hpp>
 #include <integration/telemetry/v3/IdentityFile.hpp>
 #include <integration/telemetry/v3/ValuesFile.hpp>
@@ -537,6 +539,8 @@ struct Store {
 	std::array<std::byte, N> incoming{};
 	std::size_t taken = 0;
 	unsigned applied = 0, saves = 0;
+	// The pieces of the last write, and the largest of them.
+	std::size_t pieces = 0, largest = 0;
 	bool guarded = false, ownFirstByte = false;
 	// Called as a WRITE reaches the file, before its reply: the request is in flight.
 	std::function<void()> onWrite;
@@ -556,7 +560,9 @@ struct Store {
 		if (onWrite)
 			onWrite();
 		if (cursor == 0)
-			taken = 0;
+			taken = pieces = largest = 0;
+		++pieces;
+		largest = (std::max)(largest, in.size());
 		if (cursor != taken || in.size() > N - taken)
 			return {resource::Status::InvalidCursor, cursor};
 		std::copy(in.begin(), in.end(), incoming.begin() + static_cast<std::ptrdiff_t>(taken));
@@ -1303,6 +1309,8 @@ void uploads(const QString& folder)
 	CHECK(retried(row, true) == State::Written && outcome(row) == Outcome::Checked &&
 	      bigStore.bytes[65535] == std::byte{'j'} &&
 	      DeviceBytes::matches(local, QStringLiteral("/cfg/big.bin"), QByteArray(65536, 'j')));
+	// This device announces nothing: pieces of 1024 bytes.
+	CHECK(!session.batchCapability() && bigStore.largest == 1024 && bigStore.pieces == 64);
 	CHECK(transfers.activeCount() == 0);
 	session.disconnect();
 }
@@ -1310,6 +1318,54 @@ void uploads(const QString& folder)
 // The device's layer: the bytes as read, kept in the device's folder and
 // found from the copy alone; a copy compared with them, edits not saved
 // included; Restore as one step; a record that does not check is not known.
+// SV-1: a file goes to the device in pieces its receive buffer takes - the
+// request it announces in batch.bin, less a file request's own 16 bytes - and
+// 1024 at most. The last of them is the buffer exactly: one byte more and the
+// device ends the connection.
+template<std::size_t Rx>
+void filePieces(const QString& folder, std::size_t largest)
+{
+	using telemetry::ux::DeviceBytes;
+	static Store<3000, true> store;
+	static tcp::DeviceServer<model, {.rxBytes = Rx, .txBytes = 512, .files = 1}> server{
+	    resource::file("/cfg/store.bin", store)};
+	CHECK(server.fault() == tcp::DeviceServerFault::None);
+	qt::DeviceListener listener{server};
+	CHECK(listener.listen());
+	qt::ConnectionSession session;
+	int left = 0;
+	QObject::connect(&listener, &qt::DeviceListener::clientDisconnected, &listener, [&] { ++left; });
+	DeviceFilesModel files(&session);
+	DeviceFileTransfers transfers(&session);
+	CHECK(session.connectTcpReference(QStringLiteral("127.0.0.1"), listener.port()));
+	CHECK(await([&] {
+		return files.available() && !files.loading() && files.indexOfPath(QStringLiteral("/cfg/store.bin")).isValid();
+	}));
+	const auto path = QStringLiteral("/cfg/store.bin");
+	const auto device = folder + QStringLiteral("/pieces/Device %1").arg(Rx);
+	const auto local = DeviceFileTransfers::localPathFor(device, path);
+	QByteArray bytes(3000, Qt::Uninitialized);
+	for (qsizetype at = 0; at < bytes.size(); ++at)
+		bytes[at] = static_cast<char>(at % 251);
+	CHECK(QDir().mkpath(QFileInfo(local).absolutePath()));
+	{
+		QFile file(local);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size());
+	}
+	const auto row = transfers.upload(path, files.data(files.indexOfPath(path), DeviceFilesModel::FileIndexRole).toInt(),
+	                                  local, device, true);
+	CHECK(row >= 0);
+	const auto state = ended(transfers, row);
+	const auto outcome = transfers.data(transfers.index(row), DeviceFileTransfers::OutcomeRole).toInt();
+	if (state != DeviceFileTransfers::State::Written || left)
+		std::fprintf(stderr, "a device of %zu bytes: %zu pieces, the largest %zu, %d connections ended\n", Rx, store.pieces,
+		             store.largest, left);
+	CHECK(state == DeviceFileTransfers::State::Written && outcome == static_cast<int>(DeviceFileTransfers::Outcome::Checked) &&
+	      !left && listener.connected());
+	CHECK(store.applied == 1 && store.largest == largest && store.pieces == (3000 + largest - 1) / largest &&
+	      sameBytes(local, store.bytes));
+}
+
 void deviceLayer(const QString& folder)
 {
 	using telemetry::ux::DeviceBytes;
@@ -5041,6 +5097,9 @@ int main(int argc, char** argv)
 	deviceLayer(folder.path());
 	deviceRecordSizes(folder.path());
 	uploads(folder.path());
+	filePieces<512>(folder.path(), 496);
+	filePieces<128>(folder.path(), 112);
+	filePieces<2048>(folder.path(), 1024);
 	fileAppendPublication(folder.path());
 	fileViewRetirement(folder.path());
 	liveValues(folder.path());

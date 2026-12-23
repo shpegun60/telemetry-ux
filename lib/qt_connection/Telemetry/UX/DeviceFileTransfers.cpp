@@ -161,6 +161,19 @@ void discard(QSaveFile& file)
 	(void)file.commit();
 }
 
+// The largest piece of a file the device takes in one request (SV-1). A frame
+// over its receive buffer closes the connection, and the Batch request it
+// announces is that buffer less the frame's header; a file's piece comes with
+// 16 bytes of its own. 1024 at most, and for a device that announces none.
+std::size_t pieceBytes(const Session& session)
+{
+	constexpr std::size_t most = 1024;
+	const auto batch = session.batchCapability();
+	return batch ? (std::min)(most, batch->requestLimit + protocol::encoded::headerBytes -
+	                                    ::resource::protocol::wire::writeRequestHeaderSize)
+	             : most;
+}
+
 constexpr qint64 publishEveryMs = 500;
 constexpr double rateWindowSeconds = 2.0;
 
@@ -971,7 +984,8 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 			job.writer = std::make_unique<Job::Writer>(*session_);
 			(void)job.writer->start(index,
 			                        client::Input{reinterpret_cast<const std::byte*>(job.local.constData()),
-			                                      static_cast<std::size_t>(job.local.size())});
+			                                      static_cast<std::size_t>(job.local.size())},
+			                        pieceBytes(*session_));
 			return false;
 		}
 		// Read back: what the device holds now is the record.

@@ -40,6 +40,11 @@ over localhost TCP to the SDK's native server. No board.
     while checking writes nothing; a 64 KiB write - its check and progress
     seen - cancelled part way (`Partial`, the record forgotten), then written
     whole by `retry(row, true)`.
+  - A 3000-byte file written to a `DeviceServer` with a receive buffer of 512,
+    128 and 2048 bytes: pieces of 496, 112 and 1024, as the device announces,
+    the file whole and the connection still open; pieces of 1024 for a device
+    that announces nothing. It needs an SDK whose device announces its buffers
+    (1.0.2).
   - A device without a descriptor still lists and downloads its files.
   - `localPathFor` keeps hostile device paths inside the chosen folder: `..`,
     backslashes, a drive, a UNC prefix, reserved Windows names, forbidden and
