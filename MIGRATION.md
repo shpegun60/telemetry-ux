@@ -13,6 +13,13 @@ Compatible additions, for `1.1.0`. An application changes nothing.
 - **`Copy value` in Details.** A value row's menu, in Details and in the Batch's item pane, copies the bare
   value without its unit: the shortest decimal that reads back to the same number, an enum or a boolean as
   its editor takes it. A grid row copies its current cell. Not offered on a dash or a branch.
+- **A Range column stands in Details and in the Batch's item pane**, right after Value, for an endpoint any
+  value of which declares a range: `0 to 300`, an end that is the type's own left out (`≥ 5`, `≤ 300`), both
+  the type's own: an empty cell and, if that is all, no column. Type gives way first, Range second; what is
+  hidden is in the row's tooltip; the header's menu hides, shows and moves it, each pane for itself. Stored
+  column layouts without it load as they are. An open array says its range on a line under its name. The
+  value model has the role `rangeText` (the last of `ValueModel::Role`), `selectionInfo` may carry
+  `widestRange`, and `ValueLimitsWords.hpp` has `rangeShort`.
 - **The Batch's rows say units.** `BatchRow::line` and the role `line` of the Batch's list now read
   `value=2.5 V  factor=1.2 V/V`, two spaces between values. `BatchItemDetails::line()`, the list's Ctrl+C,
   parameter sets and the Log keep the bare `value=2.5 factor=1.2`, which the "+" row takes.

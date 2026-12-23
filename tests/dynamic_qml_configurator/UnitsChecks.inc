@@ -250,3 +250,208 @@ static void unitsInSight()
 	}
 	CHECK(warnings == 0);
 }
+
+namespace {
+// The Range column's cells of the rows named, as shown: "name=text"; a row
+// whose cell is not there says "-".
+QString ranges(QQuickItem* panel, std::initializer_list<const char*> names, const char* rows = "valueRow")
+{
+	QStringList out;
+	for (const char* name : names) {
+		auto* cell = visibleItem(needRow(panel, rows, QString::fromLatin1(name)), QStringLiteral("detailCellRange"));
+		out << QString::fromLatin1(name) + QLatin1Char('=') +
+		           (cell ? cell->property("text").toString() : QStringLiteral("-"));
+		CHECK(!cell || !cell->property("truncated").toBool());
+	}
+	return out.join(QLatin1Char('|'));
+}
+
+QQuickItem* valueHeader(QQuickItem* panel)
+{
+	auto* header = visibleItem(panel, QStringLiteral("valueTableHeader"));
+	CHECK(header);
+	return header;
+}
+
+// Which columns the value table shows.
+QString headings(QQuickItem* panel)
+{
+	QStringList out;
+	auto* header = valueHeader(panel);
+	for (const char* name : {"Name", "Value", "Range", "Type"})
+		if (header && visibleItem(header, QStringLiteral("tableHeading") + QLatin1String(name)))
+			out << QString::fromLatin1(name);
+	return out.join(QLatin1Char(','));
+}
+
+void toggleColumn(UnitsBench& bench, QQuickItem* panel, const char* column)
+{
+	auto* header = visibleItem(valueHeader(panel), QStringLiteral("detailColumnHeader"));
+	CHECK(header);
+	if (!header)
+		return;
+	CHECK(QMetaObject::invokeMethod(header, "openMenu", Q_ARG(QVariant, 1)));
+	bench.settle();
+	auto* item = bench.window->contentItem()->window()->findChild<QObject*>(QStringLiteral("columnMenuShow_") +
+	                                                                       QLatin1String(column));
+	if (!item)
+		for (auto* each : allItems(bench.window->contentItem(), QStringLiteral("columnMenuShow_") + QLatin1String(column)))
+			item = each;
+	CHECK(item);
+	if (item)
+		CHECK(QMetaObject::invokeMethod(item, "triggered"));
+	auto* menu = header->findChild<QObject*>(QStringLiteral("columnHeaderMenu"));
+	CHECK(menu && QMetaObject::invokeMethod(menu, "close"));
+	bench.settle();
+}
+
+QString tip(QQuickItem* row)
+{
+	auto* found = row->findChild<QObject*>(QStringLiteral("valueToolTip"));
+	CHECK(found);
+	return found ? found->property("text").toString() : QString{};
+}
+} // namespace
+
+// Slice 2: the Range column, its words, when it gives way and what says it then.
+static void rangeColumn()
+{
+	const auto width = [](UnitsBench& bench, int px) {
+		bench.window->setWidth(px);
+		bench.settle();
+	};
+	{
+		UnitsBench bench{detailsWindow};
+		auto* panel = control(bench.window->contentItem(), "panel");
+		bench.pick("Edges");
+		CHECK(headings(panel) == QStringLiteral("Name,Value,Range,Type"));
+		CHECK(ranges(panel, {"below", "above", "plain", "from", "whole"}) ==
+		      QString::fromUtf8("below=≤ 300|above=≥ 0|plain=0 to 300|from=≥ 5|whole="));
+		auto* cell = visibleItem(needRow(panel, "valueRow", QStringLiteral("plain")), QStringLiteral("detailCellRange"));
+		CHECK(cell && attachedText(cell, "String(color) === String(Theme.textSecondary)") == QStringLiteral("true"));
+		CHECK(cell && attachedText(cell, "font.family === Type.fixedFamily") == QStringLiteral("true"));
+		bench.shot(QStringLiteral("edges-690"));
+
+		// No range anywhere: no column. A range as wide as the type: none either,
+		// and the tooltip says it as declared.
+		bench.pick("Exact");
+		CHECK(headings(panel) == QStringLiteral("Name,Value,Type"));
+		bench.pick("Whole");
+		CHECK(headings(panel) == QStringLiteral("Name,Value,Type"));
+		CHECK(tip(needRow(panel, "valueRow", QStringLiteral("any")))
+		          .contains(QStringLiteral("Range -2147483648 to 2147483647")));
+
+		// The widths of the design.
+		bench.pick("Config");
+		for (const int px : {1200, 690}) {
+			width(bench, px);
+			CHECK(headings(panel) == QStringLiteral("Name,Value,Range,Type"));
+			CHECK(ranges(panel, {"Gain", "Enabled", "SamplePeriodMs"}) ==
+			      QStringLiteral("Gain=0 to 10|Enabled=|SamplePeriodMs=1 to 60000"));
+		}
+		bench.shot(QStringLiteral("config-690"));
+		width(bench, 420);
+		CHECK(headings(panel) == QStringLiteral("Name,Value,Range"));
+		CHECK(ranges(panel, {"Gain", "SamplePeriodMs"}) == QStringLiteral("Gain=0 to 10|SamplePeriodMs=1 to 60000"));
+		bench.shot(QStringLiteral("config-420"));
+		// What gave way is in the row's tooltip.
+		auto said = tip(needRow(panel, "valueRow", QStringLiteral("Gain")));
+		CHECK(said.contains(QStringLiteral("f32")) && said.contains(QStringLiteral("Range 0 to 10 V/V")));
+		width(bench, 280);
+		CHECK(headings(panel) == QStringLiteral("Name,Value"));
+		said = tip(needRow(panel, "valueRow", QStringLiteral("Gain")));
+		CHECK(said.contains(QStringLiteral("f32")) && said.contains(QStringLiteral("Range 0 to 10 V/V")));
+		bench.shot(QStringLiteral("config-280"));
+	}
+	// A window of its own for each: a row the view keeps aside still tells the
+	// Type column its width after another endpoint is picked.
+	{
+		UnitsBench bench{detailsWindow};
+		auto* panel = control(bench.window->contentItem(), "panel");
+		bench.pick("Scale");
+		width(bench, 420);
+		CHECK(headings(panel) == QStringLiteral("Name,Value,Range,Type"));
+		bench.shot(QStringLiteral("scale-420"));
+		width(bench, 690);
+		// A reply has the column, before a call and after it.
+		CHECK(ranges(panel, {"result"}, "responseRow") == QStringLiteral("result=0 to 300"));
+		const auto before = geometry(panel);
+		CHECK(bench.p->callService());
+		bench.h.pump();
+		bench.settle();
+		CHECK(geometry(panel) == before);
+		CHECK(!before.filter(QStringLiteral("detailCellRange")).isEmpty());
+		bench.shot(QStringLiteral("scale-690"));
+
+	}
+	{
+		UnitsBench bench{detailsWindow};
+		auto* panel = control(bench.window->contentItem(), "panel");
+		// An array: its range on a line under its name while open, in the
+		// column folded; the column costs no cells.
+		bench.pick("Calibration");
+		auto* gains = needRow(panel, "valueRow", QStringLiteral("Gains"));
+		CHECK(ranges(panel, {"Gains"}) == QStringLiteral("Gains=0 to 10"));
+		CHECK(!visibleItem(gains, QStringLiteral("detailArrayRange")));
+		auto* table = gains->property("tree").value<QObject*>();
+		CHECK(QMetaObject::invokeMethod(table, "expand", Q_ARG(int, gains->property("row").toInt())));
+		bench.settle();
+		gains = needRow(panel, "valueRow", QStringLiteral("Gains"));
+		auto* line = visibleItem(gains, QStringLiteral("detailArrayRange"));
+		CHECK(line && line->property("text").toString() == QStringLiteral("Range 0 to 10 V/V · step 0.5"));
+		CHECK(ranges(panel, {"Gains"}) == QStringLiteral("Gains="));
+		const auto cells = [&] {
+			QStringList out;
+			for (auto* each : allItems(panel, QStringLiteral("gridCells")))
+				out << QStringLiteral("%1x%2").arg(each->width()).arg(each->height());
+			return out.join(QLatin1Char(' '));
+		};
+		const auto with = cells();
+		bench.shot(QStringLiteral("calibration-690"));
+		toggleColumn(bench, panel, "range");
+		CHECK(headings(panel) == QStringLiteral("Name,Value,Type"));
+		CHECK(!with.isEmpty() && cells() == with);
+		// The open array's line is not the column's.
+		CHECK(visibleItem(needRow(panel, "valueRow", QStringLiteral("Gains")), QStringLiteral("detailArrayRange")));
+
+	}
+	{
+		// Hidden in Details, past the range is still said, the tooltip says
+		// the range, and the Batch keeps its own choice.
+		UnitsBench bench{detailsWindow};
+		auto* panel = control(bench.window->contentItem(), "panel");
+		auto* store = telemetry::ux::ColumnStore::instance();
+		CHECK(!store->layout(QStringLiteral("details")).isEmpty() && store->layout(QStringLiteral("batch.item")).isEmpty());
+		bench.pick("Config");
+		units_fixture::device.config.SamplePeriodMs = 70000;
+		CHECK(bench.p->refresh());
+		bench.h.pump();
+		bench.settle();
+		auto* period = needRow(panel, "valueRow", QStringLiteral("SamplePeriodMs"));
+		CHECK(period->property("valueBeyond").toString().contains(QStringLiteral("range")));
+		CHECK(cellOf(period)->property("outOfRange").toBool());
+		CHECK(tip(period).contains(QStringLiteral("Range 1 to 60000 ms")));
+		bench.shot(QStringLiteral("config-past-hidden"));
+		toggleColumn(bench, panel, "range");
+		CHECK(headings(panel) == QStringLiteral("Name,Value,Range,Type"));
+		// Chosen, it stays at any width.
+		width(bench, 280);
+		CHECK(headings(panel).contains(QStringLiteral("Range")));
+		width(bench, 690);
+
+		// A layout stored before there was a Range column.
+		auto stored = store->layout(QStringLiteral("details"));
+		auto order = stored.value(QStringLiteral("order")).toStringList();
+		order.removeAll(QStringLiteral("range"));
+		stored.insert(QStringLiteral("order"), order);
+		stored.insert(QStringLiteral("shown"), QStringList{});
+		stored.insert(QStringLiteral("hidden"), QStringList{QStringLiteral("type")});
+		store->setLayouts({{QStringLiteral("details"), stored}});
+		bench.settle();
+		CHECK(headings(panel) == QStringLiteral("Name,Value,Range"));
+		store->setLayouts({});
+		bench.settle();
+		CHECK(headings(panel) == QStringLiteral("Name,Value,Range,Type"));
+	}
+	CHECK(warnings == 0);
+}

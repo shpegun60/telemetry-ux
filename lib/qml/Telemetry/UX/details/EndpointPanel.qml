@@ -278,12 +278,14 @@ ThemedPane {
         columns: [
             {id: "name", title: qsTr("Name"), kind: "name", anchor: "start"},
             {id: "value", title: qsTr("Value"), kind: "number"},
+            {id: "range", title: qsTr("Range"), kind: "text", optional: true},
             {id: "type", title: qsTr("Type"), kind: "text", optional: true}
         ]
     }
     readonly property var userEms: {
         void columnLayout.revision
-        return {value: columnLayout.widthEms("value"), type: columnLayout.widthEms("type")}
+        return {value: columnLayout.widthEms("value"), range: columnLayout.widthEms("range"),
+                type: columnLayout.widthEms("type")}
     }
     // A width the user gave, in pixels at this zoom; never past 60 % of the table.
     function userWidth(id, width) {
@@ -315,48 +317,108 @@ ThemedPane {
     // less than 7.2 body heights.
     function typeScopesCut(width) {
         return userWidth("type", width) <= 0 && typeNarrowWidth() < typeWideWidth()
-            && nameRoom(width, typeWideWidth()) < Type.bodyPixels * 7.2
+            && ranges.roomBeside(width, typeWideWidth()) < 0
     }
     function typeWidth(width) {
         const user = userWidth("type", width)
         return user > 0 ? Math.max(Type.bodyPixels * 1.5, user) : typeScopesCut(width) ? typeNarrowWidth() : typeWideWidth()
     }
-    // Type shows while Name keeps 7.2 body heights - or always, or never, as
-    // the user chose in the header's menu.
-    function typeByRoom(width) { return nameRoom(width, typeWidth(width)) >= Type.bodyPixels * 7.2 }
+    // Type shows while Name keeps 7.2 body heights, 9 beside a Range column,
+    // and never where Range itself had to give way (DE-2) - or always, or
+    // never, as the user chose in the header's menu.
+    function typeByRoom(width) { return ranges.typeFits(width) && ranges.roomBeside(width, typeWidth(width)) >= 0 }
     // Held while a line is dragged: a column that came or went by room would
     // take the line from under the pointer.
-    QtObject { id: dragged; property var typeHeld: null }
+    QtObject { id: dragged; property var typeHeld: null; property var rangeHeld: null }
+    // The Range column (DE-2): the declared range right after the value, for an
+    // endpoint any value of which declares one. It is never cut: where its
+    // longest text does not leave Name 7.2 body heights, the column is not
+    // there and the row's tooltip says the range.
+    TextMetrics { id: rangeWidestText; font.family: Type.fixedFamily; font.pointSize: Type.caption; text: ranges.widest }
+    TextMetrics { id: rangeHeadingText; font.pointSize: Type.caption; text: qsTr("Range") }
+    QtObject {
+        id: ranges
+        // The endpoint's longest range text, from its types (selectionInfo).
+        property string widest: ""
+        readonly property bool declared: widest.length > 0
+        readonly property string visibility: { void columnLayout.revision; return columnLayout.visibility("range") }
+        readonly property real natural: declared
+            ? Math.ceil(Math.max(rangeWidestText.advanceWidth, rangeHeadingText.advanceWidth)) + 1 : 0
+        function width(table) { return Math.max(natural, panel.userWidth("range", table)) }
+        function byRoom(table) { return declared && panel.nameRoom(table, width(table)) >= Type.bodyPixels * 7.2 }
+        function shown(table) {
+            return !declared || visibility === "hidden" ? false : visibility === "shown" ? true
+                 : dragged.rangeHeld !== null ? dragged.rangeHeld === true : byRoom(table)
+        }
+        function typeFits(table) { return !declared || visibility === "hidden" || shown(table) }
+        // What Name has to spare beside Value and a Type this wide.
+        function roomBeside(table, typeWidth) {
+            return shown(table)
+                ? panel.nameRoom(table, typeWidth) - width(table) - Type.columnGap - Type.bodyPixels * 9
+                : panel.nameRoom(table, typeWidth) - Type.bodyPixels * 7.2
+        }
+        // The columns right of Name that show, in the user's order.
+        function order(table) {
+            void columnLayout.revision
+            const list = ["value"]
+            if (shown(table))
+                list.push("range")
+            if (panel.typeShown(table))
+                list.push("type")
+            return list.sort(function(a, b) { return columnLayout.indexOf(a) - columnLayout.indexOf(b) })
+        }
+        function widthOf(id, table) {
+            return id === "value" ? panel.valueWidth(table) : id === "range" ? width(table) : panel.typeWidth(table)
+        }
+        // They hang from the right edge.
+        function x(id, table) {
+            const list = order(table)
+            let right = table - Type.padding
+            for (let at = list.length - 1; at >= 0; --at) {
+                const left = right - widthOf(list[at], table)
+                if (list[at] === id)
+                    return left
+                right = left - Type.columnGap
+            }
+            return right - widthOf(id, table)
+        }
+        // Where an array's grid lines end: the Range column's room is theirs
+        // while it stands right of Value, so it costs no cells.
+        function gridEnd(table) {
+            const list = order(table)
+            const after = list[list.indexOf("value") + 1] === "range" ? Type.columnGap + width(table) : 0
+            return x("value", table) + panel.valueWidth(table) + after
+        }
+    }
     function typeShown(width) {
         return typeVisibility === "shown" ? true : typeVisibility === "hidden" ? false
              : dragged.typeHeld !== null ? dragged.typeHeld === true : typeByRoom(width)
     }
-    // Value and Type hang from the right edge in the user's order.
-    function typeX(width) {
-        return typeFirst ? width - Type.padding - valueWidth(width) - Type.columnGap - typeWidth(width)
-                         : width - Type.padding - typeWidth(width)
-    }
-    function valueX(width) {
-        return typeFirst ? width - Type.padding - valueWidth(width)
-             : (typeShown(width) ? typeX(width) - Type.columnGap : width - Type.padding) - valueWidth(width)
-    }
+    // Value, Range and Type hang from the right edge in the user's order.
+    function typeX(width) { return ranges.x("type", width) }
+    function valueX(width) { return ranges.x("value", width) }
     // Where the first column starts, whichever it is; Name ends a gap before it.
-    function firstX(width) { return typeFirst && typeShown(width) ? typeX(width) : valueX(width) }
+    function firstX(width) { return ranges.x(ranges.order(width)[0], width) }
     function nameEnd(width) { return firstX(width) - Type.columnGap }
     // The header's columns of a table this wide, left to right.
     function columnCells(width) {
-        const shown = typeShown(width)
-        // Name keeps the room that lets Type show by itself.
-        const room = nameRoom(width, typeWidth(width)) - Type.bodyPixels * 7.2
+        const order = ranges.order(width)
+        // Name keeps the room that lets the last automatic column show by itself.
+        const room = typeShown(width) && typeVisibility === "auto" ? ranges.roomBeside(width, typeWidth(width))
+                   : ranges.shown(width) && ranges.visibility === "auto"
+                     ? nameRoom(width, ranges.width(width)) - Type.bodyPixels * 7.2 : -1
         const nameWidth = Math.max(0, nameEnd(width) - Type.padding)
         const name = {id: "name", x: Type.padding, width: nameWidth, title: qsTr("Name"), movable: false, resizable: false,
-                      flex: true, min: shown && typeVisibility === "auto" && room >= 0 ? Math.max(Type.nameFloor, nameWidth - room)
-                                                                                      : Type.nameFloor}
-        const value = {id: "value", x: valueX(width), width: valueWidth(width), title: qsTr("Value"), movable: true,
-                       resizable: true, min: Math.max(Type.bodyPixels * 4.2, numberSeen), max: width * 0.6}
-        const type = {id: "type", x: typeX(width), width: typeWidth(width), title: qsTr("Type"), movable: true,
-                      resizable: true, min: Type.bodyPixels * 1.5, max: width * 0.6}
-        return !shown ? [name, value] : typeFirst ? [name, type, value] : [name, value, type]
+                      flex: true, min: room >= 0 ? Math.max(Type.nameFloor, nameWidth - room) : Type.nameFloor}
+        const cells = {
+            value: {id: "value", title: qsTr("Value"), min: Math.max(Type.bodyPixels * 4.2, numberSeen)},
+            range: {id: "range", title: qsTr("Range"), min: ranges.natural},
+            type: {id: "type", title: qsTr("Type"), min: Type.bodyPixels * 1.5}
+        }
+        return [name].concat(order.map(function(id) {
+            return Object.assign(cells[id], {x: ranges.x(id, width), width: ranges.widthOf(id, width), movable: true,
+                                             resizable: true, max: width * 0.6})
+        }))
     }
 
     // The room a value of a type may need, in characters: a value not read
@@ -658,6 +720,15 @@ ThemedPane {
             Accessible.ignored: true
         }
         Label {
+            objectName: "tableHeadingRange"
+            x: ranges.x("range", heading.tableWidth)
+            width: ranges.width(heading.tableWidth)
+            visible: !heading.bare && ranges.shown(heading.tableWidth)
+            anchors.verticalCenter: parent.verticalCenter
+            text: qsTr("Range"); color: Theme.textSecondary; font.pointSize: Type.caption
+            Accessible.ignored: true
+        }
+        Label {
             objectName: "tableHeadingType"
             x: panel.typeX(heading.tableWidth)
             width: panel.typeWidth(heading.tableWidth)
@@ -682,8 +753,12 @@ ThemedPane {
             gap: Type.columnGap
             guideHeight: heading.view ? heading.view.height : 0
             fromRight: true
-            automatic: ({type: panel.typeByRoom(heading.tableWidth)})
-            onResizingChanged: dragged.typeHeld = resizing >= 0 ? panel.typeShown(heading.tableWidth) : null
+            automatic: ({range: ranges.byRoom(heading.tableWidth), type: panel.typeByRoom(heading.tableWidth)})
+            onResizingChanged: {
+                const range = resizing >= 0 ? ranges.shown(heading.tableWidth) : null
+                dragged.typeHeld = resizing >= 0 ? panel.typeShown(heading.tableWidth) : null
+                dragged.rangeHeld = range
+            }
             onLeave: if (heading.view) heading.view.forceActiveFocus()
         }
     }
@@ -708,15 +783,21 @@ ThemedPane {
         id: form
         property string scope: ""
         property bool compact: false
-        readonly property real width: compact ? Math.round(Type.bodyPixels * 34) : Number.POSITIVE_INFINITY
+        // A Range column takes what it needs past a short range's room.
+        readonly property real width: compact ? Math.round(Type.bodyPixels * 34
+            + (ranges.visibility === "hidden" ? 0 : Math.max(0, ranges.natural - Type.bodyPixels * 6)))
+            : Number.POSITIVE_INFINITY
         function decide() {
             const said = panel.selectionInfo.compactForm
+            const range = panel.selectionInfo.widestRange
             if (typeof said === "boolean") {
                 scope = panel.memoryScope
                 compact = said
+                ranges.widest = typeof range === "string" ? range : ""
             } else if (scope !== panel.memoryScope) {
                 scope = panel.memoryScope
                 compact = false
+                ranges.widest = typeof range === "string" ? range : ""
             }
         }
     }
@@ -1334,6 +1415,12 @@ ThemedPane {
         property string cellValue: ""
         property string editorText: ""
         property string cellHint: ""
+        // The range column's text (DE-2); an open array says its range on a
+        // line under its name instead, its column's room being the offsets'.
+        property string rangeText: ""
+        readonly property bool arrayRange: gridParent && expanded && rangeText.length > 0 && valueHint.length > 0
+        readonly property bool typeGone: cellType.length > 0 && !panel.typeShown(width)
+        readonly property bool rangeGone: rangeText.length > 0 && !arrayRange && !ranges.shown(width)
         // The row's path under the table's first level, and the words before it.
         property string cellPath: ""
         property string pathPrefix: ""
@@ -1396,9 +1483,16 @@ ThemedPane {
         readonly property real captionRightRoom: Math.max(0, width - Type.padding - panel.valueX(width) - panel.valueWidth(width))
         indentation: Type.indent
         leftPadding: 0; rightPadding: 0; topPadding: 0; bottomPadding: 0
-        indicator: TreeChevron { row: cellRow; x: cellRow.chevronX }
+        // An array carrying its range line keeps its chevron beside its name.
+        indicator: TreeChevron {
+            row: cellRow
+            x: cellRow.chevronX
+            height: cellRow.arrayRange ? Type.rowHeight : cellRow.height
+            y: cellRow.arrayRange ? 0 : Math.round((cellRow.height - height) / 2)
+        }
         implicitWidth: treeView ? treeView.width : 0
         implicitHeight: Math.max(Type.rowHeight, cellRow.isGrid ? gridLoader.implicitHeight : valueCell.implicitHeight)
+                        + (arrayRange ? arrayRangeLabel.implicitHeight : 0)
         // A grid row never opens: its elements are its cells (DT-1).
         onExpandedChanged: if (expanded && isGrid && treeView) treeView.collapse(row)
         text: cellName
@@ -1479,8 +1573,12 @@ ThemedPane {
         PlainToolTip {
             objectName: cellRow.toolTipName
             delay: 700
-            visible: nameHover.hovered && (cellRow.depth >= 1 || nameLabel.truncated) && cellRow.pathText.length > 0
-            text: [cellRow.pathText, cellRow.cellHint, cellRow.valueHint]
+            visible: nameHover.hovered && cellRow.pathText.length > 0
+                     && (cellRow.depth >= 1 || nameLabel.truncated || cellRow.typeGone || cellRow.rangeGone
+                         || arrayRangeLabel.truncated)
+            // What a column that gave way held is said here (DE-2).
+            text: [cellRow.pathText, cellRow.typeGone && cellRow.cellHint.indexOf(cellRow.cellType) < 0
+                       ? cellRow.cellType : "", cellRow.cellHint, cellRow.valueHint]
                 .filter(function(part) { return part.length > 0 }).join("\n")
         }
         background: Rectangle {
@@ -1536,7 +1634,7 @@ ThemedPane {
                 readonly property real childNameX: Type.padding + Math.min((cellRow.depth + 1) * cellRow.step + Type.indent,
                     Math.max(Type.indent, panel.nameEnd(cellRow.width) - Type.nameFloor - cellRow.glyphSlot - Type.padding))
                     + cellRow.glyphSlot
-                readonly property real endX: panel.valueX(cellRow.width) + panel.valueWidth(cellRow.width)
+                readonly property real endX: ranges.gridEnd(cellRow.width)
                 readonly property real startX: Math.min(panel.valueX(cellRow.width), childNameX + panel.widestGridIndex + Type.columnGap,
                                                         endX - (item ? item.needed : 0))
                 x: startX
@@ -1590,7 +1688,7 @@ ThemedPane {
                 active: cellRow.isGrid
                 // A single number wider than that room takes the name's spare
                 // room, as an ordinary value's editor does: never cut.
-                readonly property real endX: panel.valueX(cellRow.width) + panel.valueWidth(cellRow.width)
+                readonly property real endX: ranges.gridEnd(cellRow.width)
                 readonly property real startX: Math.max(cellRow.nameTextEnd + Type.columnGap,
                     Math.min(panel.valueX(cellRow.width), cellRow.nameX + panel.widestGridIndex + Type.columnGap,
                              endX - (item ? item.needed : 0)))
@@ -1633,6 +1731,34 @@ ThemedPane {
                             cellRow.treeView.forceActiveFocus()
                     }
                 }
+            }
+            Label {
+                objectName: "detailCellRange"
+                x: ranges.x("range", cellRow.width)
+                width: ranges.width(cellRow.width)
+                height: Type.rowHeight
+                visible: ranges.shown(cellRow.width) && !cellRow.isGrid
+                verticalAlignment: Text.AlignVCenter
+                textFormat: Text.PlainText
+                text: cellRow.arrayRange ? "" : cellRow.rangeText
+                font.family: Type.fixedFamily
+                font.pointSize: Type.caption
+                color: cellRow.highlighted ? Theme.selectedForeground : Theme.textSecondary
+                Accessible.ignored: true
+            }
+            Label {
+                id: arrayRangeLabel
+                objectName: "detailArrayRange"
+                x: cellRow.nameX
+                y: Type.rowHeight
+                width: Math.max(0, cellRow.width - Type.padding - x)
+                visible: cellRow.arrayRange
+                textFormat: Text.PlainText
+                text: cellRow.valueHint
+                elide: Text.ElideRight
+                font.pointSize: Type.caption
+                color: cellRow.highlighted ? Theme.selectedForeground : Theme.textSecondary
+                Accessible.ignored: true
             }
             // A named type in two tones, "…::" while the column gives its
             // scopes way (the review's 14.2).
@@ -2277,6 +2403,7 @@ ThemedPane {
                             // The elements' type is said once, on the array's row.
                             cellType: gridRow ? "" : typeText; cellHint: detail; cellValue: value
                             editorText: typeof model.editorText === "string" ? model.editorText : ""
+                            rangeText: typeof model.rangeText === "string" ? model.rangeText : ""
                             cellPath: rowPath
                             pathPrefix: panel.headed ? panel.selection + (panel.serviceSelected ? qsTr(" request: ") : qsTr(" arguments: "))
                                                       : panel.selection
@@ -2470,6 +2597,7 @@ ThemedPane {
                             cellPath: typeof model.path === "string" ? model.path : ""
                             pathPrefix: panel.selection + qsTr(" response: ")
                             editorText: typeof model.editorText === "string" ? model.editorText : ""
+                            rangeText: typeof model.rangeText === "string" ? model.rangeText : ""
                             container: false
                             kind: typeof model.kind === "string" && model.kind.length > 0 ? model.kind
                                 : !isAggregate ? "value" : summaryKind === "struct" ? "struct" : "array"

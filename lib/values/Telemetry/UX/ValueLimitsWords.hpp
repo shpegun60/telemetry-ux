@@ -267,6 +267,47 @@ inline QString rangeWords(const Facts& facts, bool withUnit = true)
 	                                         : words("%1 to %2").arg(facts.lowText(), facts.highText());
 }
 
+// The range as a column says it, without the unit: "0 to 300"; one end where
+// the other is the type's own ("\u2265 0", "\u2264 300"); nothing where both are.
+inline QString rangeShort(const Facts& facts)
+{
+	if (!facts.range)
+		return {};
+	const auto code = facts.number;
+	const bool isSigned = code == ScalarCode::S8 || code == ScalarCode::S16 ||
+	                      code == ScalarCode::S32 || code == ScalarCode::S64;
+	const int width = code == ScalarCode::U8 || code == ScalarCode::S8     ? 8
+	                  : code == ScalarCode::U16 || code == ScalarCode::S16 ? 16
+	                  : code == ScalarCode::U64 || code == ScalarCode::S64 ? 64
+	                                                                       : 32;
+	bool lowOwn = false, highOwn = false;
+	if (code == ScalarCode::F32) {
+		const auto most = std::numeric_limits<float>::max();
+		lowOwn = std::bit_cast<float>(static_cast<std::uint32_t>(facts.low)) == -most;
+		highOwn = std::bit_cast<float>(static_cast<std::uint32_t>(facts.high)) == most;
+	} else if (code == ScalarCode::F64) {
+		const auto most = std::numeric_limits<double>::max();
+		lowOwn = std::bit_cast<double>(facts.low) == -most;
+		highOwn = std::bit_cast<double>(facts.high) == most;
+	} else {
+		const std::uint64_t mask =
+		    width == 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << width) - 1;
+		const std::uint64_t sign = std::uint64_t{1} << (width - 1);
+		lowOwn = facts.low == (isSigned ? sign : 0);
+		highOwn = facts.high == (isSigned ? sign - 1 : mask);
+	}
+	if (lowOwn && highOwn)
+		return {};
+	if (highOwn && !lowOwn)
+		return words("\u2265 %1").arg(facts.lowText());
+	// An unsigned type's zero is a limit of the value, not an open end.
+	const bool unsignedType = code == ScalarCode::U8 || code == ScalarCode::U16 ||
+	                          code == ScalarCode::U32 || code == ScalarCode::U64;
+	if (lowOwn && !unsignedType)
+		return words("\u2264 %1").arg(facts.highText());
+	return words("%1 to %2").arg(facts.lowText(), facts.highText());
+}
+
 // Line 2 while the text is valid, tooltips and descriptions (H1-H5):
 // "Range 100 to 10000 Hz · step 100 · default 1000"; empty when nothing is
 // declared but a unit, which stands beside the value itself. The unit is said

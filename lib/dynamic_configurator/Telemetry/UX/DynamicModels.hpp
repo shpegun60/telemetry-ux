@@ -405,7 +405,10 @@ public:
 		GridCellsRole,
 		// An array, or a range of one, whose rows are grid rows: open, it
 		// carries the offsets over their cells.
-		GridParentRole
+		GridParentRole,
+		// The declared range as the Range column says it ("0 to 300", "\u2265 5");
+		// empty where none is declared and for a struct.
+		RangeTextRole
 	};
 	Q_ENUM(Role)
 	// Which table a structure-only state is shown in: a Field's value (with

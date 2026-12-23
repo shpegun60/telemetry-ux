@@ -15,6 +15,7 @@
 #include <integration/telemetry/v3/IdentityFile.hpp>
 #include <telemetry/Telemetry.hpp>
 #include <QtCore/QElapsedTimer>
+#include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtNetwork/QHostAddress>
 #include <QtNetwork/QTcpServer>
@@ -2058,6 +2059,19 @@ void batchUnits()
 	// widens the Type column, which is not this change.)
 	const auto after = geometry();
 	CHECK(after.filter(QStringLiteral("valueUnit")).size() == after.filter(QStringLiteral("Cell ")).size());
+	// The pane's row menu copies the bare value, as Details' does.
+	auto* row = named(pane, QStringLiteral("valueRow"));
+	CHECK(row);
+	CHECK(QMetaObject::invokeMethod(pane, "openMenu", Q_ARG(QVariant, row->property("tree")),
+	                                Q_ARG(QVariant, row->property("row")), Q_ARG(QVariant, QVariant(4)),
+	                                Q_ARG(QVariant, QVariant(4))));
+	QTest::qWait(100);
+	auto* copy = pane->findChild<QObject*>(QStringLiteral("detailsCopyValue"));
+	CHECK(copy && copy->property("offered").toBool());
+	CHECK(QMetaObject::invokeMethod(copy, "triggered"));
+	CHECK(QGuiApplication::clipboard()->text() == QStringLiteral("1000"));
+	auto* menu = pane->findChild<QObject*>(QStringLiteral("detailsRowMenu"));
+	CHECK(menu && QMetaObject::invokeMethod(menu, "close"));
 	add(QStringLiteral("device/Config gain=2 enabled=false mode=Idle"));
 	CHECK(line(1) == QStringLiteral("gain=2 V/V  enabled=false  mode=Idle (0)"));
 	const auto bare = provider.batchLines();
@@ -2072,6 +2086,7 @@ void batchUnits()
 	CHECK(provider.batchItem()->property("line").toString() == QStringLiteral("value=1000 factor=1000"));
 
 	const auto shots = qEnvironmentVariable("TELEMETRY_UNITS_SHOTS");
+	QTest::qWait(300);
 	if (!shots.isEmpty())
 		CHECK(view->grabWindow().save(shots + QStringLiteral("/batch.png")));
 	session->close();

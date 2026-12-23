@@ -1507,6 +1507,9 @@ struct DynamicConfiguratorProvider::Impl {
 	ProviderValueDeclarations* declarationsFacet = nullptr;
 	ProviderEndpointDetails* detailsFacet = nullptr;
 	ProviderWatchValues* watchFacet = nullptr;
+	// widestRange() of the last endpoint asked about, walked once per endpoint.
+	mutable QString rangeFor, rangeWidest;
+	void declareRange(QVariantMap& info, const QString& endpoint) const;
 	mutable modbus_rows::Map modbusMap;
 	mutable quint64 modbusBuiltFor = 0;
 	mutable bool modbusBuilt = false;
@@ -2763,12 +2766,69 @@ static void declareForm(QVariantMap& info, const runtime::RuntimeSchema& schema)
 	                && (!service || compactType(schema, TypeId(info.value(QStringLiteral("responseTypeId")).toUInt()))));
 }
 
+// The longest text the Range column can hold for an endpoint, from its types
+// alone: the request's and the reply's values at any depth, an array by one
+// element. Empty when no value declares a range; the panel's column then is not.
+static QString widestRange(const runtime::RuntimeSchema& schema, const QVariantMap& info,
+                           const QString& endpoint)
+{
+	QString widest;
+	const auto note = [&widest](const value_limits::Facts& facts) {
+		if (const auto text = value_limits::rangeShort(facts); text.size() > widest.size())
+			widest = text;
+	};
+	// reply 0: a request's value, named by its path; else a member of the
+	// reply's type, which no path names.
+	const auto walk = [&](const auto& self, TypeId type, const std::string& at, TypeId reply,
+	                      int depth) -> void {
+		const auto* shown = schema.type(type);
+		if (!shown || depth > 32)
+			return;
+		if (!at.empty())
+			note(reply ? value_limits::replyFacts(schema, reply, at)
+			           : value_limits::facts(schema, at));
+		if (shown->kind == TypeKind::Struct) {
+			for (const auto& member : schema.members(type)) {
+				const auto name = std::string(schema_text::text(member.name).toUtf8().constData());
+				self(self, member.typeId, at.empty() ? name : at + "." + name, reply, depth + 1);
+			}
+		} else if (shown->kind == TypeKind::Array && shown->elementCount > 0) {
+			self(self, shown->relatedTypeId, at + "[0]", reply, depth + 1);
+		}
+	};
+	const auto category = info.value(QStringLiteral("category")).toInt();
+	walk(walk, TypeId(info.value(QStringLiteral("typeId")).toUInt()), endpoint.toStdString(), 0, 0);
+	if (category == 3) {
+		const auto response = TypeId(info.value(QStringLiteral("responseTypeId")).toUInt());
+		walk(walk, response, {}, response, 0);
+	}
+	return widest;
+}
+
+void DynamicConfiguratorProvider::Impl::declareRange(QVariantMap& info,
+                                                     const QString& endpoint) const
+{
+	const auto known = schema();
+	if (!known.valid() || endpoint.isEmpty() || !info.contains(QStringLiteral("typeId")))
+		return;
+	const auto key = QString::number(known.fingerprint()) + QLatin1Char('|') +
+	                 info.value(QStringLiteral("category")).toString() + QLatin1Char('|') +
+	                 endpoint;
+	if (key != rangeFor) {
+		rangeFor = key;
+		rangeWidest = widestRange(known, info, endpoint);
+	}
+	if (!rangeWidest.isEmpty())
+		info.insert(QStringLiteral("widestRange"), rangeWidest);
+}
+
 QVariantMap DynamicConfiguratorProvider::selectionInfo() const
 {
 	if (!d->current())
 		return {};
 	auto info = d->endpoints.endpoint(d->selectedIndex);
 	declareForm(info, d->schema());
+	d->declareRange(info, d->selection);
 	// A Field's range, unit and default as Details' header says them (VL-1).
 	if (d->category == 1 && !d->selection.isEmpty()) {
 		const auto schema = d->schema();
@@ -6873,7 +6933,8 @@ QString BatchItemDetails::line() const
 {
 	// Bare, as it is typed into the "+" row; the list's own line has units.
 	const auto* row = provider_->d->batch.selectedRow();
-	return row ? DynamicBatch::lineOf(provider_->d->batch.schema(), row->requestType, row->request) : QString{};
+	return row ? DynamicBatch::lineOf(provider_->d->batch.schema(), row->requestType, row->request)
+	           : QString{};
 }
 
 QVariantMap BatchItemDetails::selectionInfo() const
@@ -6886,6 +6947,7 @@ QVariantMap BatchItemDetails::selectionInfo() const
 	auto info = p.current() && !row->historical ? p.endpoints.endpoint(p.endpoints.endpointIndex(category, row->id))
 	                                            : QVariantMap{};
 	declareForm(info, p.schema());
+	p.declareRange(info, row->name);
 	// A read is not a change: its pane offers no edit, and changes off do not refuse it.
 	info.insert(QStringLiteral("writable"), row->operation == cl::Operation::FieldWrite);
 	if (!info.contains(QStringLiteral("detail")))

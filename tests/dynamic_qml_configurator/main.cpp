@@ -2950,6 +2950,7 @@ int main(int argc, char** argv)
 		readOnPickWithChangesOff();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("units"))
 		unitsInSight();
+		rangeColumn();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("pick-kept"))
 		pickWhileReading();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("outcomes"))

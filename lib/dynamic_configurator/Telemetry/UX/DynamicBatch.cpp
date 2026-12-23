@@ -36,13 +36,14 @@ QString operationName(client::Operation op)
 // A request in the "+" row's form, "value=2 factor=3", or the value alone.
 // With the endpoint's path, each number says the unit its device declares and
 // two spaces part the values, as a row shows them (DE-2); without, bare.
-QString requestLine(const runtime::RuntimeSchema& schema, TypeId type, const QByteArray& bytes, bool scalarsOnly,
-                    const QString& path)
+QString requestLine(const runtime::RuntimeSchema& schema, TypeId type, const QByteArray& bytes,
+                    bool scalarsOnly, const QString& path)
 {
 	if (type == 0 || bytes.isEmpty() || !schema.valid())
 		return {};
-	const auto view = schema.view(type, runtime::Input{reinterpret_cast<const std::byte*>(bytes.constData()),
-	                                                   std::size_t(bytes.size())});
+	const auto view =
+	    schema.view(type, runtime::Input{reinterpret_cast<const std::byte*>(bytes.constData()),
+		                                 std::size_t(bytes.size())});
 	if (!view)
 		return {};
 	const auto one = [&schema](const runtime::DynamicValueView& value, const QString& at) {
@@ -50,9 +51,13 @@ QString requestLine(const runtime::RuntimeSchema& schema, TypeId type, const QBy
 		if (!shown || (shown->kind != TypeKind::Scalar && shown->kind != TypeKind::Enum))
 			return schema_text::summaryText(schema, value, at);
 		auto words = schema_text::valueText(schema, value).text;
-		if (!at.isEmpty() && shown->kind == TypeKind::Scalar && shown->scalarCode != ScalarCode::Bool) {
+		if (!at.isEmpty() && shown->kind == TypeKind::Scalar &&
+		    shown->scalarCode != ScalarCode::Bool) {
 			const auto utf8 = at.toUtf8();
-			const auto unit = value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size()))).unit;
+			const auto unit =
+			    value_limits::facts(schema,
+				                    std::string_view(utf8.constData(), std::size_t(utf8.size())))
+			        .unit;
 			if (!unit.isEmpty())
 				words += QLatin1Char(' ') + unit;
 		}
@@ -66,11 +71,13 @@ QString requestLine(const runtime::RuntimeSchema& schema, TypeId type, const QBy
 	for (std::uint32_t at = 0; at < members.size(); ++at)
 		if (const auto member = view.value.member(at)) {
 			const auto* kind = schema.type(member.value.typeId());
-			if (scalarsOnly && !(kind && (kind->kind == TypeKind::Scalar || kind->kind == TypeKind::Enum)))
+			if (scalarsOnly &&
+			    !(kind && (kind->kind == TypeKind::Scalar || kind->kind == TypeKind::Enum)))
 				continue;
 			const auto name = schema_text::text(members[at].name);
 			parts << name + QLatin1Char('=') +
-			             one(member.value, path.isEmpty() ? QString{} : path + QLatin1Char('.') + name);
+			             one(member.value,
+						     path.isEmpty() ? QString{} : path + QLatin1Char('.') + name);
 		}
 	return parts.join(path.isEmpty() ? QStringLiteral(" ") : QStringLiteral("  "));
 }

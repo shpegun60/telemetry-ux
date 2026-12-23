@@ -480,6 +480,49 @@ int main(int argc, char** argv)
 		SAME(outside.refusal, "Enter a whole number from 1 to 5000 ms.");
 	}
 
+	// DE-2: the Range column's words. An end at the type's own is left out,
+	// compared in the value's own type; a zero lower end of an unsigned type
+	// is a limit like any other.
+	{
+		using telemetry::ScalarCode;
+		const auto shorter = [](ScalarCode code, std::uint64_t low, std::uint64_t high) {
+			vl::Facts facts;
+			facts.range = true;
+			facts.number = code;
+			facts.low = low;
+			facts.high = high;
+			facts.unit = QStringLiteral("V");
+			return vl::rangeShort(facts);
+		};
+		SAME(vl::rangeShort(vl::Facts{}), "");
+		SAME(shorter(ScalarCode::U8, 0, 255), "");
+		SAME(shorter(ScalarCode::U8, 0, 254), "0 to 254");
+		SAME(shorter(ScalarCode::U8, 1, 255), "\u2265 1");
+		SAME(shorter(ScalarCode::U16, 0, 65535), "");
+		SAME(shorter(ScalarCode::U16, 0, 300), "0 to 300");
+		SAME(shorter(ScalarCode::U16, 5, 65535), "\u2265 5");
+		SAME(shorter(ScalarCode::S16, 0x8000, 0x7FFF), "");
+		SAME(shorter(ScalarCode::S16, 0x8000, 300), "\u2264 300");
+		SAME(shorter(ScalarCode::S16, 0, 0x7FFF), "\u2265 0");
+		SAME(shorter(ScalarCode::S32, 0x80000000u, 0x7FFFFFFFu), "");
+		SAME(shorter(ScalarCode::S32, 0x80000000u, 0), "\u2264 0");
+		SAME(shorter(ScalarCode::S32, 0x80000001u, 0x7FFFFFFFu), "\u2265 -2147483647");
+		SAME(shorter(ScalarCode::U32, 0, 0xFFFFFFFFu), "");
+		SAME(shorter(ScalarCode::U32, 0, 0xFFFFFFFEu), "0 to 4294967294");
+		SAME(shorter(ScalarCode::U64, 0, ~std::uint64_t{0}), "");
+		SAME(shorter(ScalarCode::U64, 0, ~std::uint64_t{0} - 1), "0 to 18446744073709551614");
+		SAME(shorter(ScalarCode::U64, 1, ~std::uint64_t{0}), "\u2265 1");
+		SAME(shorter(ScalarCode::S64, 0x8000000000000000u, 0x7FFFFFFFFFFFFFFFu), "");
+		constexpr auto most = std::numeric_limits<float>::max();
+		SAME(shorter(ScalarCode::F32, f32(-most), f32(most)), "");
+		SAME(shorter(ScalarCode::F32, f32(-most), f32(100)), "\u2264 100");
+		SAME(shorter(ScalarCode::F32, f32(0), f32(most)), "\u2265 0");
+		SAME(shorter(ScalarCode::F32, f32(0), f32(100)), "0 to 100");
+		constexpr auto wide = std::numeric_limits<double>::max();
+		SAME(shorter(ScalarCode::F64, f64(-wide), f64(wide)), "");
+		SAME(shorter(ScalarCode::F64, f64(-most), f64(most)), "-3.4028234663852886e+38 to 3.4028234663852886e+38");
+	}
+
 	std::printf("Value limits checks=%d failures=%d warnings=0\n", checks, failures);
 	return failures == 0 ? 0 : 1;
 }

@@ -2318,8 +2318,9 @@ void ValueModel::takeLimits(std::function<telemetry::runtime::RuntimeSchema()> s
 		if (!alive)
 			return;
 		if (impl_->tree.at(this, index))
-			Q_EMIT dataChanged(index, index, {ValueRole, UnitRole, LimitsHintRole, DefaultWordsRole, BeyondRole,
-			                                 BeyondWordsRole});
+			Q_EMIT dataChanged(index, index,
+			                   {ValueRole, UnitRole, LimitsHintRole, DefaultWordsRole, BeyondRole,
+			                    BeyondWordsRole, RangeTextRole});
 	}
 	if (alive)
 		announceGrids();
@@ -2643,6 +2644,10 @@ QVariant ValueModel::data(const QModelIndex& index, int role) const
 			return row->aggregate && row->type == QStringLiteral("struct") ? QString{} : impl_->limitsOf(*row).unit;
 		case LimitsHintRole:
 			return value_limits::hint(impl_->limitsOf(*row));
+		case RangeTextRole:
+			return row->aggregate && row->type == QStringLiteral("struct")
+			           ? QString{}
+					   : value_limits::rangeShort(impl_->limitsOf(*row));
 		case DefaultWordsRole:
 			return impl_->limitsOf(*row).defaultWords;
 		case BeyondRole:
@@ -2797,7 +2802,8 @@ QHash<int, QByteArray> ValueModel::roleNames() const
 	        {DefaultTextRole, "defaultText"},
 	        {GridRole, "grid"},
 	        {GridCellsRole, "gridCells"},
-	        {GridParentRole, "gridParent"}};
+	        {GridParentRole, "gridParent"},
+	        {RangeTextRole, "rangeText"}};
 }
 
 void ValueModel::announceGrids()

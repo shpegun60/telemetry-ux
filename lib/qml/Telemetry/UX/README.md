@@ -695,6 +695,12 @@ default (`path`, `typeText`, `kind`, `summaryKind`, `summaryParts`, `itemCount`,
 not read, never beside a held text. A row's menu offers `Copy value`: the role `editorText`, a float's
 as the shortest decimal that reads back to the same number.
 
+**The Range column.** Where `selectionInfo.widestRange` (the longest range text of the endpoint, from its
+types) is a non-empty string, a column shows the role `rangeText`. It shows while Name keeps 7.2 body
+heights, and beside it Type only while Name keeps 9; it is never cut, and what gave way is in the row's
+tooltip. A panel's columns are `name`, `value`, `range`, `type`; the last two are optional in the header's
+menu.
+
 `tests/support/PanelFakes.hpp` has `FakeEndpointDetails`, `FakeFieldActions` and `FakeCallActions`;
 `tests/qml_layout/IndependentDetails.cpp` drives `EndpointPanel` with plain `QStandardItemModel`s and
 these - a Field read, edited and applied, a Command executed, a Service called, a panel with no
