@@ -27,6 +27,9 @@ struct BatchRow {
 	// What the run ended with for an item it checked no result of: "Unknown"
 	// (it left, and may have run) or "NotSent" (it certainly never left).
 	client::Status lost = client::Status::Ok;
+	// Its value was read, and something other than this run changed the
+	// device since: kept, and shown old.
+	bool old = false;
 	// The request's values in one line, "value=2 factor=0.1", and when the
 	// item last ran, "14:02:11".
 	QString line, at;
@@ -70,7 +73,9 @@ public:
 		// "Refused at 12:18:08; its values changed since."; else empty.
 		OutcomeTipRole,
 		// Sent, and no checked result: a warning, not a failure.
-		UnknownRole
+		UnknownRole,
+		// Held, and the device may have changed since.
+		OldRole
 	};
 	Q_ENUM(Role)
 	int rowCount(const QModelIndex& parent = {}) const override;

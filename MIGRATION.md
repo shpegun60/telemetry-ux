@@ -126,6 +126,13 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   `Unknown`, `Not sent` or `Cancelled`; Details says `Write unknown …`, `Execute not sent …` and so
   on where it said `… failed …`.
 
+- **A run of the Batch keeps every item's value.** A write, a Command or a Service in a later
+  transfer used to drop the values the earlier transfers had read, while their rows still said
+  *Read*. Each value now stays until its item is run again or removed, or the connection ends. A
+  change made elsewhere (a Watchlist write, a Command in Details) no longer drops them either: the
+  item's pane shows the value muted, with *Read 12:18:08 · the device may have changed since*, and
+  the model's role `old` is true.
+
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 
 A correction release: an application changes nothing.

@@ -6437,8 +6437,11 @@ bool DynamicConfiguratorProvider::apply()
 	p->freezeValues();
 	p->responses.clear();
 	p->updating = false;
-	if (p->binding)
+	if (p->binding) {
 		p->binding->mutationAccepted(state);
+		// This panel's own change is elsewhere to the Batch's values.
+		p->batch.invalidateValues();
+	}
 	const QPointer<DynamicConfiguratorProvider> alive(this);
 	p->notify();
 	if (alive && p->action.active())
@@ -6483,8 +6486,11 @@ bool DynamicConfiguratorProvider::executeCommand()
 	p->freezeValues();
 	p->responses.clear();
 	p->updating = false;
-	if (p->binding)
+	if (p->binding) {
 		p->binding->mutationAccepted(state);
+		// This panel's own change is elsewhere to the Batch's values.
+		p->batch.invalidateValues();
+	}
 	const QPointer<DynamicConfiguratorProvider> alive(this);
 	p->notify();
 	if (alive && p->action.active())
@@ -6536,8 +6542,11 @@ bool DynamicConfiguratorProvider::callService()
 	p->shapeResponse(p->responses.shownTexts());
 	p->present();
 	p->updating = false;
-	if (p->binding)
+	if (p->binding) {
 		p->binding->mutationAccepted(state);
+		// This panel's own change is elsewhere to the Batch's values.
+		p->batch.invalidateValues();
+	}
 	const QPointer<DynamicConfiguratorProvider> alive(this);
 	p->notify();
 	if (alive && p->action.active())
@@ -6945,6 +6954,9 @@ QVariantMap BatchItemDetails::status() const
 	}
 	switch (row->operation) {
 		case cl::Operation::FieldRead:
+			if (row->old)
+				return line(said("Read %1 \u00b7 the device may have changed since").arg(row->at), false,
+				            said("A write, a Command or a Service was accepted after this read."));
 			return line(said("Read %1 \u00b7 in the Batch").arg(row->at));
 		case cl::Operation::FieldWrite:
 			return line(said("Written %1 \u00b7 in the Batch").arg(row->at));

@@ -328,6 +328,8 @@ QVariant BatchListModel::data(const QModelIndex& index, int role) const
 		}
 		case UnknownRole:
 			return unknown(row);
+		case OldRole:
+			return row.old && !row.historical;
 		case OutcomeRole:
 			return outcomeWords(row);
 		case TransferRole:
@@ -346,7 +348,7 @@ QHash<int, QByteArray> BatchListModel::roleNames() const
 	        {ResultRole, "result"},    {LineRole, "line"},           {ChangedRole, "changed"},
 	        {AtRole, "at"},            {UidRole, "uid"},             {FailedRole, "failed"},
 	        {OutcomeRole, "outcome"},  {TransferRole, "transfer"},   {NotSentRole, "notSent"},
-	        {UnknownRole, "unknown"},
+	        {UnknownRole, "unknown"},   {OldRole, "old"},
 	        {OutcomeTipRole, "outcomeTip"}};
 }
 
@@ -486,6 +488,9 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 	quint64 nextUid = 1;
 	int lastSerial = 0;
 	int selected = -1;
+	// A transfer that changes the device is being sent: the next "data
+	// changed" is its own, and leaves the values of the run as they are.
+	bool ownChange = false;
 	bool publishing = false, invalidationPending = false, pendingHistorical = false,
 	     invalidationQueued = false, retired = true;
 	// The status line: empty while there is nothing to say (BA-4c).
@@ -669,9 +674,13 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		}
 		request->rows.shrink_to_fit();
 		this->request = request;
+		ownChange = std::any_of(request->rows.begin(), request->rows.end(), [](const BatchRow& row) {
+			return row.operation != client::Operation::FieldRead;
+		});
 		const auto submitted =
 		    source.submit(std::span{inputs}.first(request->rows.size()), BatchSource::Completion{request, &request->completion});
 		if (!submitted) {
+			ownChange = false;
 			this->request.reset();
 			return submitted;
 		}
@@ -684,6 +693,7 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			row.sent = row.request.isNull() ? QByteArray("") : row.request;
 			row.at = time;
 			row.status = QStringLiteral("Pending");
+			row.old = false;
 			row.result.clear();
 			row.response.clear();
 			row.hasValue = false;
@@ -722,6 +732,7 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			for (int row = transfer.first; row < transfer.first + transfer.count && row < int(rows.size()); ++row) {
 				auto& item = rows[std::size_t(row)];
 				item.status = QStringLiteral("NotSent");
+				item.old = false;
 				item.lost = client::Status::Ok;
 				item.sent = QByteArray();
 				item.result.clear();
@@ -1101,6 +1112,7 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			if (row.hasValue && snapshot.isCurrent()) {
 				responses.clear();
 				values.resetSnapshot(snapshot);
+				showOld();
 			} else if (schema.type(row.responseType)) {
 				values.resetShape(schema, row.responseType, ValueModel::Section::Value);
 			}
@@ -1191,17 +1203,35 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		staleResponse();
 	}
 
-	// A Service's response from a run whose request changed since: muted,
-	// with the note under it.
+	// The selected item's read value, old: muted, with the note under it.
+	void showOld()
+	{
+		if (selected < 0 || selected >= int(model.rows().size()))
+			return;
+		const auto& row = model.rows()[std::size_t(selected)];
+		if (row.operation == client::Operation::FieldRead) {
+			const bool old = row.old && row.hasValue && !values.shape();
+			values.setStale(old, old ? batchSaid("From the run at %1; the device may have changed since.").arg(row.at)
+			                         : QString{});
+		}
+		staleResponse();
+	}
+
+	// A Service's response from a run whose request, or the device, changed
+	// since: muted, with the note under it.
 	void staleResponse()
 	{
 		if (selected < 0 || selected >= int(model.rows().size()))
 			return;
 		const auto& row = model.rows()[std::size_t(selected)];
-		const bool changed = row.operation == client::Operation::Service && row.hasValue && !row.sent.isNull() &&
-		                     row.sent != row.request && responses.rowCount() > 0 && !responses.shape();
-		responses.setStale(changed, changed ? batchSaid("From the run at %1; the values changed since.").arg(row.at)
-		                                    : QString{});
+		const bool shown = row.operation == client::Operation::Service && row.hasValue && !row.sent.isNull() &&
+		                   responses.rowCount() > 0 && !responses.shape();
+		const bool changed = shown && row.sent != row.request;
+		const bool old = shown && !changed && row.old;
+		responses.setStale(changed || old,
+		                   changed ? batchSaid("From the run at %1; the values changed since.").arg(row.at)
+		                   : old   ? batchSaid("From the run at %1; the device may have changed since.").arg(row.at)
+		                           : QString{});
 	}
 
 	void deferInvalidation()
@@ -1240,21 +1270,38 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			deferInvalidation();
 			return;
 		}
-		if (std::none_of(model.rows().begin(), model.rows().end(), [historical](const auto& row) {
-			    return row.hasValue || !row.response.isEmpty() || (historical && !row.historical);
+		const auto holds = [](const BatchRow& row) {
+			return row.hasValue || !row.response.isEmpty();
+		};
+		if (std::none_of(model.rows().begin(), model.rows().end(), [&](const auto& row) {
+			    return historical ? holds(row) || !row.historical : holds(row) && !row.old;
 		    }))
 			return;
 		publishing = true;
 		auto rows = model.rows();
 		for (auto& row : rows) {
-			row.hasValue = false;
-			row.response.clear();
-			row.historical |= historical;
+			if (historical) {
+				row.hasValue = false;
+				row.response.clear();
+				row.historical = true;
+				row.old = false;
+			} else if (holds(row)) {
+				row.old = true;
+			}
 		}
-		responses.clear();
-		clearItem();
-		snapshot.invalidate();
+		if (historical) {
+			responses.clear();
+			clearItem();
+			snapshot.invalidate();
+		}
 		model.replace(std::move(rows));
+		if (!historical) {
+			// A pane the change caught half made is made again.
+			if (values.rowCount() == 0)
+				showItem();
+			else
+				showOld();
+		}
 		// Items of an earlier connection, said on the status line (BA-4c).
 		if (historical && !request && !attention) {
 			status = batchSaid("These items are from an earlier connection and are never sent again. Clear them to start a new Batch.");
@@ -1311,6 +1358,7 @@ void DynamicBatch::setSource(BatchSource source)
 {
 	auto p = d;
 	p->invalidate(true);
+	p->ownChange = false;
 	p->source = std::move(source);
 	p->retired = false;
 	p->signal();
@@ -1328,6 +1376,10 @@ void DynamicBatch::retire()
 void DynamicBatch::invalidateValues()
 {
 	auto p = d;
+	// The run's own write, Command or Service: each value it read is the one at
+	// its place in the sequence.
+	if (std::exchange(p->ownChange, false))
+		return;
 	p->invalidate(false);
 }
 
@@ -1607,6 +1659,7 @@ bool DynamicBatch::duplicate(int row)
 	BatchRow copy = rows[std::size_t(row)];
 	copy.uid = p->nextUid++;
 	copy.status = QStringLiteral("Draft");
+	copy.old = false;
 	copy.response.clear();
 	copy.result.clear();
 	copy.hasValue = false;
@@ -1756,6 +1809,7 @@ bool DynamicBatch::execute(int from)
 	for (auto at = std::size_t(from); at < rows.size(); ++at) {
 		auto& row = rows[at];
 		row.status = QStringLiteral("Waiting");
+		row.old = false;
 		row.sent = QByteArray();
 		row.at.clear();
 		row.result.clear();

@@ -11,6 +11,7 @@
 #include <Telemetry/UX/WatchlistModel.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <integration/tcp/DeviceServer.hpp>
+#include <QtCore/QJsonDocument>
 #include <integration/telemetry/v3/IdentityFile.hpp>
 #include <telemetry/Telemetry.hpp>
 #include <QtCore/QElapsedTimer>
@@ -231,18 +232,21 @@ constexpr telemetry::Model model{
     telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"), telemetry::command<&reset>("Reset"))};
 
 // The device: what a firmware serves, on a port of this computer's.
-struct Device {
+template<std::size_t TxBytes = 32768>
+struct DeviceOf {
 	resource::telemetry::v3::IdentityFile identity;
-	tcp::DeviceServer<model, {.rxBytes = 4096, .txBytes = 32768, .files = 1, .pushFields = 32}> server{
+	tcp::DeviceServer<model, {.rxBytes = 4096, .txBytes = TxBytes, .files = 1, .pushFields = 32}> server{
 	    resource::file(telemetry::protocol::identity::path, identity)};
 	qt::DeviceListener listener{server};
 
-	explicit Device(quint16 port = 0)
+	explicit DeviceOf(quint16 port = 0)
 	{
 		CHECK(identity.set("QML-0001", "Bench", "Test device", "1.0"));
 		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen(port));
 	}
 };
+
+using Device = DeviceOf<>;
 
 // The window's item of that name, through the visual tree.
 QQuickItem* named(QQuickItem* root, const QString& name)
@@ -1817,6 +1821,141 @@ void kept()
 }
 } // namespace
 
+// A run of the Batch keeps the value of every item it read, whatever its later
+// items do; a change made elsewhere makes the values old and keeps them.
+void runs()
+{
+	config = {};
+	climbing = true;
+	// Room for the longest reply a Batch of this library takes.
+	const auto held_ = std::make_unique<DeviceOf<70000>>();
+	auto& device = *held_;
+	QQmlApplicationEngine engine;
+	QQmlComponent component(&engine);
+	component.setData("import Telemetry\nTelemetrySession {}", QUrl(QStringLiteral("qrc:/runs.qml")));
+	std::unique_ptr<QObject> made(component.create());
+	auto* session = qobject_cast<ux::TelemetrySession*>(made.get());
+	CHECK(session);
+	session->setPort(int(device.listener.port()));
+	session->setAllowChanges(true);
+	CHECK(session->open() && await([&] { return session->connected(); }));
+	auto& provider = *session->provider();
+	provider.setAllowMutations(true);
+	CHECK(await([&] { return provider.batchSupported() && endpoint(provider.endpoints(), QStringLiteral("device/Reset")).isValid(); }));
+
+	const auto items = [&] { return provider.batchItems(); };
+	const auto role = [&](int row, const char* name) {
+		return items()->index(row, 0).data(items()->roleNames().key(name, -1));
+	};
+	const auto add = [&](const char* path, int times = 1) {
+		for (int i = 0; i < times; ++i)
+			CHECK(provider.addBatchPaths({QLatin1String(path)}).value(QStringLiteral("refused")).toList().isEmpty());
+	};
+	const auto run = [&](const std::function<bool()>& start) {
+		CHECK(start());
+		CHECK(await([&] { return !provider.batchPending() && !provider.busy(); }));
+		QTest::qWait(30);
+	};
+	// The item's value as its pane shows it, and whether it is old there.
+	struct Shown {
+		QString text, status;
+		bool old = false;
+	};
+	const auto pane = [&](int row) {
+		CHECK(provider.selectBatch(row));
+		QTest::qWait(10);
+		auto* item = provider.batchItem();
+		auto* values = item->property("values").value<QAbstractItemModel*>();
+		CHECK(values && values->rowCount() > 0);
+		return Shown{values->index(0, 0).data(values->roleNames().key("editorText", -1)).toString(),
+		             item->property("status").toMap().value(QStringLiteral("text")).toString(),
+		             values->property("stale").toBool()};
+	};
+	const auto held = [&](const std::vector<int>& rows) {
+		for (const int row : rows)
+			if (!role(row, "hasValue").toBool())
+				std::fprintf(stderr, "item %d of %d holds no value: %s\n", row + 1, items()->rowCount(),
+				             qPrintable(role(row, "outcome").toString()));
+		for (const int row : rows)
+			CHECK(role(row, "hasValue").toBool() && !role(row, "old").toBool());
+	};
+
+	// Runs of one, two and three transfers: every read item's value stays.
+	for (const auto& [count, transfers] : std::vector<std::pair<int, int>>{{31, 1}, {32, 1}, {33, 2}, {64, 2}, {65, 3}}) {
+		CHECK(provider.batchCount() == 0 || provider.clearBatch());
+		add("measure/Voltage", count - 1);
+		add("device/Reset");
+		CHECK(provider.batchTransfers().size() == transfers);
+		run([&] { return provider.executeBatch(); });
+		std::vector<int> reads;
+		for (int row = 0; row < count - 1; ++row)
+			reads.push_back(row);
+		held(reads);
+	}
+
+	// Read Voltage, Read Serial, a Command, Read Voltage, ... a Command.
+	CHECK(provider.clearBatch());
+	add("measure/Voltage");
+	add("measure/Part", 30);
+	add("measure/Serial");
+	add("device/Reset");
+	add("measure/Voltage");
+	add("measure/Part", 30);
+	add("device/Reset");
+	CHECK(provider.batchCount() == 65 && provider.batchTransfers().size() == 3);
+	run([&] { return provider.executeBatch(); });
+	held({0, 31, 33, 34, 63});
+	const auto first = pane(0), serialShown = pane(31), second = pane(33);
+	for (const auto& shown : {first, serialShown, second})
+		std::printf("pane '%s' old=%d '%s'\n", qPrintable(shown.text), int(shown.old), qPrintable(shown.status));
+	CHECK(!first.old && !second.old && !serialShown.old && first.text != second.text);
+	CHECK(first.text.toDouble() > 200 && second.text.toDouble() > first.text.toDouble() && serialShown.text == QStringLiteral("18446744073709551615"));
+	CHECK(second.status.endsWith(QStringLiteral("in the Batch")));
+	// Again from the second transfer: what it does not run keeps its values.
+	run([&] { return provider.executeBatchFrom(32); });
+	held({0, 31, 33});
+	CHECK(pane(0).text == first.text && pane(33).text != second.text && !pane(0).old);
+
+	// A Command elsewhere, from Details: the values stay, old.
+	CHECK(provider.selectEndpoint(endpoint(provider.endpoints(), QStringLiteral("device/Reset"))));
+	CHECK(provider.executeCommand());
+	CHECK(await([&] { return !provider.busy(); }));
+	QTest::qWait(30);
+	CHECK(role(0, "hasValue").toBool() && role(33, "hasValue").toBool() && role(0, "old").toBool());
+	const auto after = pane(0);
+	CHECK(after.text == first.text && after.old && after.status.endsWith(QStringLiteral("the device may have changed since")));
+
+	// A stop: the values read before it stay, the rest is not sent.
+	CHECK(provider.clearBatch());
+	add("measure/Voltage");
+	add("control/Start");
+	add("measure/Part", 31);
+	run([&] { return provider.executeBatch(); });
+	held({0});
+	CHECK(role(32, "outcome").toString() == QStringLiteral("Not sent"));
+	run([&] { return provider.executeBatchFrom(32); });
+	held({0, 32});
+
+	// The reply's bytes, not the count, end a transfer.
+	CHECK(provider.clearBatch());
+	add("measure/Voltage");
+	add("scope/First");
+	add("scope/Second");
+	add("scope/Samples");
+	add("scope/First");
+	add("scope/Second");
+	add("measure/Voltage");
+	add("device/Reset");
+	std::printf("limits %s transfers %d\n",
+	            qPrintable(QString::fromUtf8(QJsonDocument::fromVariant(provider.batchLimits()).toJson(QJsonDocument::Compact))),
+	            int(provider.batchTransfers().size()));
+	CHECK(provider.batchTransfers().size() > 1);
+	run([&] { return provider.executeBatch(); });
+	held({0, 1, 2, 3, 4, 5, 6});
+	climbing = false;
+	voltage = 230.5F;
+}
+
 int main(int argc, char** argv)
 {
 	qInstallMessageHandler(messages);
@@ -1839,6 +1978,7 @@ int main(int argc, char** argv)
 	controlsOfTheStyle();
 	arrays();
 	kept();
+	runs();
 	quietClose();
 	closeOnSilence();
 	QTest::qWait(50);

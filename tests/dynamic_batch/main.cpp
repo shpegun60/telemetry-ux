@@ -330,8 +330,12 @@ void reentrantInvalidation()
 			                 }
 		                 });
 		CHECK(batch.select(0));
-		CHECK(invalidated && !role(batch, 0, ux::BatchListModel::HasValueRole).toBool());
-		CHECK(batch.values()->rowCount() == 0);
+		// The connection's end drops the value; a change of the data keeps it,
+		// old.
+		CHECK(invalidated && role(batch, 0, ux::BatchListModel::HasValueRole).toBool() == !retire);
+		CHECK(role(batch, 0, ux::BatchListModel::OldRole).toBool() == !retire);
+		CHECK((batch.values()->rowCount() == 0) == retire);
+		CHECK(retire || batch.values()->property("stale").toBool());
 		CHECK(role(batch, 0, ux::BatchListModel::HistoricalRole).toBool() == retire);
 		CHECK(!role(batch, 0, ux::BatchListModel::ResultRole).toMap().isEmpty());
 	}
@@ -359,8 +363,9 @@ void externalModelInvalidation()
 	});
 	values->fetchMore(root);
 	f::events();
-	CHECK(invalidated && values->rowCount() == 0);
-	CHECK(!role(batch, 0, ux::BatchListModel::HasValueRole).toBool());
+	// Deferred, then the value is kept and old.
+	CHECK(invalidated && values->rowCount() > 0 && values->property("stale").toBool());
+	CHECK(role(batch, 0, ux::BatchListModel::HasValueRole).toBool() && role(batch, 0, ux::BatchListModel::OldRole).toBool());
 	CHECK(!role(batch, 0, ux::BatchListModel::ResultRole).toMap().isEmpty());
 }
 } // namespace
@@ -1177,6 +1182,46 @@ void fourResults()
 	CHECK(batch.remove(69) && batch.status().contains(QStringLiteral(" \u00b7 Items 33-64 have an unknown result")));
 }
 
+// A run keeps the value of every item it read. A change made elsewhere makes
+// the values old and keeps them; only an item run again loses its own.
+void keptValues()
+{
+	using M = ux::BatchListModel;
+	Peer peer;
+	ux::DynamicBatch batch;
+	peer.attach(batch);
+	const auto has = [&](int row) {
+		return role(batch, row, M::HasValueRole).toBool();
+	};
+	const auto old = [&](int row) {
+		return role(batch, row, M::OldRole).toBool();
+	};
+	const auto finish = [&](cl::Status status = cl::Status::Ok) {
+		peer.finish(status);
+		batch.poll();
+		f::events();
+	};
+	CHECK(batch.add(std::vector<ux::BatchRow>(70, readRow(peer))) && batch.execute());
+	finish();
+	finish();
+	finish();
+	CHECK(has(0) && has(32) && has(69) && !old(0) && !old(69));
+	batch.invalidateValues();
+	CHECK(has(0) && has(32) && has(69) && old(0) && old(69));
+	// Run again from the second transfer: the first keeps its values, old as
+	// they were.
+	CHECK(batch.execute(32));
+	CHECK(has(0) && old(0) && !has(32) && !old(32));
+	finish();
+	finish();
+	CHECK(has(0) && old(0) && has(32) && !old(32) && has(69) && !old(69));
+	// A reply lost in the middle: what was read before it stays.
+	CHECK(batch.execute());
+	finish();
+	finish(cl::Status::Timeout);
+	CHECK(has(0) && has(31) && !old(0) && !has(32) && role(batch, 32, M::OutcomeRole).toString() == QStringLiteral("Unknown"));
+}
+
 // The status line stays true when the list changes after a run.
 void statusAfterListChanges()
 {
@@ -1237,6 +1282,7 @@ int main(int argc, char** argv)
 	sameReasons();
 	statusAfterListChanges();
 	fourResults();
+	keptValues();
 	batchUndoKinds();
 	std::printf("Dynamic Batch checks=%u no_native_callback_signals=1 bounded_items=1024 transfer_items=32\n",
 	            f::checks);
