@@ -269,8 +269,11 @@ FocusScope {
                     added.push(line)
                 } else if (entry.items) {
                     const sub = entryMenu.createObject(contextMenu, {title: entry.text, objectName: entry.name})
+                    // Made in the submenu: an item made in this menu's list is
+                    // laid out there as a row of its own until the submenu opens
+                    // (MV-3).
                     for (const item of entry.items)
-                        sub.addItem(entryItem.createObject(contextMenu.contentItem, {entry: item}))
+                        sub.addItem(entryItem.createObject(sub.contentItem, {entry: item}))
                     contextMenu.insertMenu(at, sub)
                     added.push(sub)
                 } else {

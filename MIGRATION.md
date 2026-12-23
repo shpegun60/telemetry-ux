@@ -24,6 +24,9 @@ Corrections: an application changes nothing.
   words of the column *Note*. Three of those words say more than before, on the screen and in an exported map:
   the request and a new call number go in one FC 16, *neither alone*; the number is *the last call served, the
   one the status belongs to*; and the code is *how the last call ended: 0 none, 1 done, …*
+- **The Modbus map's row menu is as tall as its items.** The items of *Copy address* stood in the main menu's
+  list until that submenu was opened: an empty strip at the end, then *Hex* over the first item. They are made
+  in their own menu now. Any `TablePane` whose `menuEntries` gives `items` had it.
 
 ## 1.1.0, with SDK 1.0.1 (December 2026)
 

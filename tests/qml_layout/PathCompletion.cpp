@@ -1657,6 +1657,65 @@ ApplicationWindow {
 					SAME(asked.at(0).at(0).toString(), path);
 					SAME(asked.at(0).at(1).toString(), QString::fromLatin1(place));
 				}
+				// MV-3: the menu is as tall as its shown items at every opening,
+				// and the items of "Copy address" stand in their own menu, all
+				// three shown when it opens.
+				for (int opening = 1; opening <= 3; ++opening) {
+					menuOf(member);
+					auto* list = menu->property("contentItem").value<QQuickItem*>();
+					const auto itemOf = [](QObject* of, int at) {
+						QQuickItem* entry = nullptr;
+						QMetaObject::invokeMethod(of, "itemAt", Q_RETURN_ARG(QQuickItem*, entry), Q_ARG(int, at));
+						return entry;
+					};
+					const auto within = [](const QQuickItem* entry, const QQuickItem* parent) {
+						while (entry && entry != parent)
+							entry = entry->parentItem();
+						return entry != nullptr;
+					};
+					qreal tall = 0;
+					QObject* sub = nullptr;
+					QQuickItem* opener = nullptr;
+					for (int at = 0; at < menu->property("count").toInt(); ++at) {
+						auto* entry = itemOf(menu, at);
+						CHECK(entry);
+						tall += entry->isVisible() ? entry->height() : 0;
+						auto* below = entry->property("subMenu").value<QObject*>();
+						if (below && below->objectName() == QStringLiteral("modbusMapCopyAddress")) {
+							sub = below;
+							opener = entry;
+						}
+					}
+					CHECK(list && sub && sub->property("count").toInt() == 3);
+					const auto strays = [&] {
+						int out = 0;
+						for (int at = 0; at < 3; ++at)
+							out += within(itemOf(sub, at), list);
+						return out;
+					};
+					CHECK(strays() == 0);
+					const auto padding = menu->property("topPadding").toReal() + menu->property("bottomPadding").toReal();
+					if (std::abs(menu->property("height").toReal() - tall - padding) > 0.5)
+						std::fprintf(stderr, "Opening %d: the menu is %g tall, its shown items %g\n", opening,
+						             menu->property("height").toReal() - padding, tall);
+					CHECK(std::abs(menu->property("height").toReal() - tall - padding) <= 0.5);
+					CHECK(std::abs(list->property("contentHeight").toReal() - tall) <= 0.5);
+					if (opening == 1 || opening == 3)
+						CHECK(opener->window()->grabWindow().save(QDir(output).filePath(QStringLiteral("modbus-menu-%1.png").arg(opening))));
+					CHECK(QMetaObject::invokeMethod(sub, "open"));
+					settle();
+					CHECK(sub->property("visible").toBool() && strays() == 0);
+					qreal below = 0;
+					for (int at = 0; at < 3; ++at) {
+						auto* entry = itemOf(sub, at);
+						CHECK(entry->isVisible() && entry->height() > 0 && !entry->property("text").toString().isEmpty());
+						CHECK(std::abs(entry->y() - below) <= 0.5);
+						below += entry->height();
+					}
+					CHECK(sub->property("height").toReal() + 0.5 >= below);
+					CHECK(QMetaObject::invokeMethod(sub, "close") && QMetaObject::invokeMethod(menu, "close"));
+					settle();
+				}
 				// A call's part is neither watched nor plotted.
 				menuOf(part);
 				CHECK(menuHas(menu, "modbusMapShowDetails") && !menuHas(menu, "modbusMapWatch") &&
