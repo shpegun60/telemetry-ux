@@ -193,8 +193,9 @@ UX-4b: `telemetry_qml_independent_tree` (`IndependentTree.cpp`) drives `Endpoint
 plain `QStandardItemModel` and the fakes of `tests/support/PanelFakes.hpp` that derive from the
 facets alone: groups and Fields shown, a group revealed and opened, selection taken and refused,
 previews offered (a demand with the model's own indexes, a reading in its row, the interval and
-Read now) and absent, a drop plan and a drop, a value's declarations, and the tree alone with
-no previews, drops or properties. It relies only on what `DeviceTree.hpp` writes down. The
+Read now) and absent, a drop plan and a drop, a value's declarations, the tree alone with
+no previews, drops or properties, and a disconnect, whose message no frame draws over the rows
+it replaces. It relies only on what `DeviceTree.hpp` writes down. The
 fake providers of `Bulk`, `Search`, `Standalone` and `TreeActions` hand their trees as
 `FakeDeviceTree` (registered to QML as `Telemetry.Fakes` by `FakeDeviceTree::registerQml()`),
 which counts and refuses selections; `DeviceTreeKinds` and `DeviceTreeNamed` use

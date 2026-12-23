@@ -17,6 +17,7 @@
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
 #include <QtTest/QTest>
+#include <algorithm>
 #include <cstdio>
 #include <stdexcept>
 
@@ -108,6 +109,13 @@ QQuickItem* rowNamed(QQuickItem* root, const QString& name)
 		if (auto* found = rowNamed(child, name))
 			return found;
 	return nullptr;
+}
+bool anyRowShown(QQuickItem* root)
+{
+	if (root->objectName() == QLatin1String("endpointRow") && root->isVisible())
+		return true;
+	const auto children = root->childItems();
+	return std::any_of(children.cbegin(), children.cend(), [](QQuickItem* child) { return anyRowShown(child); });
 }
 void settle(int ms = 100)
 {
@@ -343,6 +351,30 @@ int main(int argc, char** argv)
 			CHECK(evaluate(lone, QStringLiteral("kindTotal(1)")).toInt() == -1);
 			CHECK(!evaluate(lone, QStringLiteral("previewsSupported")).toBool());
 		}
+
+		// 10. Disconnected: the message says how the tree fills, and no frame
+		// draws it over the rows it replaces - the view lets go of them in one
+		// frame and they are deleted after it.
+		auto* message = named(panel, "endpointTreeEmpty");
+		CHECK(message && !message->isVisible() && anyRowShown(panel));
+		int frames = 0, both = 0;
+		const auto drawn = QObject::connect(window, &QQuickWindow::beforeSynchronizing, window, [&] {
+			++frames;
+			if (message->isVisible() && anyRowShown(panel))
+				++both;
+		}, Qt::DirectConnection);
+		full.setConnected(false);
+		model.clear();
+		window->grabWindow();
+		settle(200);
+		QObject::disconnect(drawn);
+		CHECK(frames > 0 && message->isVisible());
+		CHECK(both == 0);
+		// Connected again, the rows are back.
+		full.setConnected(true);
+		model.appendRow(OwnModel::node(QStringLiteral("again"), QStringLiteral("again"), true, QStringLiteral("value"), 1, QStringLiteral("f32")));
+		settle(200);
+		CHECK(!message->isVisible() && rowNamed(panel, QStringLiteral("again")));
 		CHECK(warnings == 0);
 		std::printf("Independent tree checks=%d warnings=%d\n", checks, warnings);
 		return warnings == 0 ? 0 : 1;

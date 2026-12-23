@@ -2446,6 +2446,13 @@ ThemedPane {
                 }
             }
             ScrollBar.vertical: ScrollBar { id: endpointScroll }
+            // The view lets go of its last rows in one frame and they are
+            // deleted after it: hidden with it, they never show under the message.
+            Binding {
+                target: endpointTree.contentItem
+                property: "visible"
+                value: endpointTree.rows > 0
+            }
             // Not connected, the tree says how it fills, on the view itself.
             Label {
                 objectName: "endpointTreeEmpty"

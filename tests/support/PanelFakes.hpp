@@ -142,6 +142,12 @@ public:
 		model_ = model;
 		Q_EMIT changed();
 	}
+	bool connected() const override { return connected_; }
+	void setConnected(bool connected)
+	{
+		connected_ = connected;
+		Q_EMIT changed();
+	}
 	QModelIndex selectedEndpointIndex() const override { return selected_; }
 	TreePreviews* previews() const override { return previews_; }
 	void setPreviews(TreePreviews* previews) { previews_ = previews; }
@@ -185,6 +191,7 @@ private:
 	QStringList revealed_;
 	QString fingerprint_;
 	std::array<int, 3> totals_{-1, -1, -1};
+	bool connected_ = true;
 	int selections_ = 0;
 	bool refuse_ = false;
 };
