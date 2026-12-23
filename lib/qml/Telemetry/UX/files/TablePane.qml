@@ -287,6 +287,13 @@ FocusScope {
         }
         function openMenu(item, x, y) {
             place()
+            // Wide enough for its longest item: a reason in brackets and a
+            // shortcut are not cut.
+            let widest = 0
+            for (let i = 0; i < contextMenu.count; ++i)
+                widest = Math.max(widest, contextMenu.itemAt(i) ? contextMenu.itemAt(i).implicitWidth : 0)
+            contextMenu.width = Math.max(contextMenu.implicitWidth,
+                                         widest + contextMenu.leftPadding + contextMenu.rightPadding)
             contextMenu.openAt(item, x, y)
         }
         // ---- the pointer over the rows ----

@@ -1612,6 +1612,12 @@ ApplicationWindow {
 				asked.clear();
 				menuOf(member);
 				CHECK(menuHas(menu, "modbusMapShowDetails"));
+				// The reason is not cut: the menu is as wide as its longest item.
+				for (int i = 0; i < menu->property("count").toInt(); ++i) {
+					QQuickItem* entry = nullptr;
+					QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, entry), Q_ARG(int, i));
+					CHECK(!entry || entry->implicitWidth() <= menu->property("width").toReal());
+				}
 				CHECK(choose("modbusMapShowDetails").isEmpty());
 				key(Qt::Key_Return);
 				CHECK(asked.isEmpty());
