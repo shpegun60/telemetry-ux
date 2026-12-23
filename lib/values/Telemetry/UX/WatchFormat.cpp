@@ -13,6 +13,7 @@
 #include <array>
 #include <bit>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 
@@ -90,24 +91,16 @@ QString outOfRangeText(const QString& typed, const WatchValueType& type, ScalarC
 	return tr("%1 takes %2.").arg(typeName(type), range(type, form));
 }
 
-// A float in the shortest decimal that reads back to the same bits; NaN,
+// A float with every digit its bits hold, 9 for f32 and 17 for f64 (Dec); NaN,
 // -0 and the infinities as the editor writes them.
-template<class T, class B>
-QString shortest(B bits)
+template<class T>
+QString everyDigit(T value)
 {
-	constexpr int fraction = sizeof(T) == 4 ? 23 : 52;
-	constexpr B exponent = sizeof(T) == 4 ? B{0xff} : B{0x7ff};
-	const auto magnitude = bits & ((std::numeric_limits<B>::max)() >> 1);
-	const bool negative = (bits >> (sizeof(T) * 8 - 1)) != 0;
-	if (magnitude == 0)
-		return negative ? QStringLiteral("-0") : QStringLiteral("0");
-	if ((magnitude >> fraction) == exponent) {
-		if ((magnitude & ((B{1} << fraction) - 1)) != 0)
-			return QStringLiteral("NaN");
-		return negative ? QStringLiteral("-inf") : QStringLiteral("inf");
-	}
+	if (value == 0 || !std::isfinite(value))
+		return detail::scalarEditorText(value);
 	std::array<char, 64> buffer{};
-	const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), std::bit_cast<T>(bits));
+	const auto result = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value, std::chars_format::general,
+	                                  std::numeric_limits<T>::max_digits10);
 	return result.ec == std::errc{} ? QString::fromLatin1(buffer.data(), result.ptr - buffer.data()) : QString{};
 }
 
@@ -170,11 +163,10 @@ Parts parts(const WatchValueBits& value, WatchNumberFormat format, const QHash<q
 	}
 	if (hex)
 		return {{}, hexAt(bits, value.type.width)};
-	if (format == WatchNumberFormat::Original && *code == ScalarCode::F32)
-		return {{}, shortest<float, std::uint32_t>(static_cast<std::uint32_t>(bits))};
-	if (format == WatchNumberFormat::Original && *code == ScalarCode::F64)
-		return {{}, shortest<double, std::uint64_t>(bits)};
-	// Every digit a float's bits hold (max_digits10), integers as they are.
+	if (format == WatchNumberFormat::Dec && *code == ScalarCode::F32)
+		return {{}, everyDigit(std::bit_cast<float>(static_cast<std::uint32_t>(bits)))};
+	if (format == WatchNumberFormat::Dec && *code == ScalarCode::F64)
+		return {{}, everyDigit(std::bit_cast<double>(bits))};
 	return {{}, detail::scalarEditorBits(bits, *code)};
 }
 

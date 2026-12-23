@@ -35,8 +35,9 @@ cancels it. The active Watch editor can use a second row so a long numeric code
 has usable space. Ordinary Watch and Device-tree rows remain compact.
 
 Details keeps the text typed by the user separate from the prepared value.
-For example, F32 input `0.1` can show **Encoded: 0.100000001 (f32)** below the
-input. That caption appears when the prepared float differs from the edited
+For example, F32 input `0.123456789` shows **Encoded: 0.12345679 (f32)** below
+the input, and `0.1` shows nothing: a float reads as the shortest decimal that
+reads back to it. That caption appears when the prepared float differs from the edited
 text, or when validation needs attention. It does not report device acceptance.
 U64/S64 and enum codes remain exact strings throughout editing.
 

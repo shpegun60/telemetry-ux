@@ -125,8 +125,9 @@ Field, Command and Service editors use the same `ValueModel` roles:
 
 An enum remains open: an unknown numeric code can be entered manually. U64/S64
 codes and values stay strings and do not pass through a QML Number. F32/F64
-canonical readouts use 9/17 significant digits for round trip; the GUI can retain
-the entered `0.1` while showing the F32 encoded readout `0.100000001`. Overflow
+canonical readouts are the shortest decimal that reads back to the same number;
+the GUI can retain the entered `0.123456789` while showing the F32 encoded
+readout `0.12345679`. Overflow
 and underflow are rejected by the existing typed conversion before submission.
 No promise is made that zero initial arguments are device defaults. This slice
 adds Dynamic provider metadata/editors.

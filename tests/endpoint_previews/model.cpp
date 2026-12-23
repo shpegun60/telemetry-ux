@@ -276,16 +276,21 @@ void editorMetadataAndPrecision() {
 	CHECK(!values->data(mode, ux::ValueModel::EditorChoicesTruncatedRole).toBool());
 	CHECK(values->data(gain, ux::ValueModel::TypeRole) == "f32" &&
 	      values->data(gain, ux::ValueModel::TypeTextRole) == "f32");
+	// The shortest decimal that reads back (NU-1), as exact as typed for its width.
+	CHECK(f::edit(provider, "gain", "0.123456789"));
+	CHECK(values->data(gain, ux::ValueModel::CanonicalTextRole) == "0.12345679");
 	CHECK(f::edit(provider, "gain", "0.1"));
-	CHECK(values->data(gain, ux::ValueModel::CanonicalTextRole) == "0.100000001");
+	CHECK(values->data(gain, ux::ValueModel::CanonicalTextRole) == "0.1");
 	CHECK(f::edit(provider, "precise", "0.1"));
-	CHECK(values->data(f::member(values, "precise"), ux::ValueModel::CanonicalTextRole) == "0.10000000000000001");
+	CHECK(values->data(f::member(values, "precise"), ux::ValueModel::CanonicalTextRole) == "0.1");
+	CHECK(f::edit(provider, "precise", "0.30000000000000004"));
+	CHECK(values->data(f::member(values, "precise"), ux::ValueModel::CanonicalTextRole) == "0.30000000000000004");
 	CHECK(values->data(f::member(values, "serial"), ux::ValueModel::CanonicalTextRole) == "18446744073709551615");
 	CHECK(values->data(f::member(values, "offset"), ux::ValueModel::CanonicalTextRole) == "-9223372036854775808");
 	const auto packets = h.storage->packets;
 	CHECK(!f::edit(provider, "gain", "1e999") && !f::edit(provider, "gain", "1e-999"));
 	CHECK(!f::edit(provider, "serial", "18446744073709551616"));
-	CHECK(values->data(gain, ux::ValueModel::CanonicalTextRole) == "0.100000001");
+	CHECK(values->data(gain, ux::ValueModel::CanonicalTextRole) == "0.1");
 	CHECK(h.storage->packets == packets && f::device.writes == 0);
 	CHECK(f::edit(provider, "gain", "1e-30") && f::edit(provider, "gain", "3e30"));
 	CHECK(f::edit(provider, "mode", "-1")); // an unnamed code is not a closed enum choice set.

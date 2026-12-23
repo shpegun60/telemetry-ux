@@ -2,6 +2,7 @@
 // panel shows them (VL-1, the designer's spec of 12 December 2026; the step,
 // VL-2). MIT.
 #pragma once
+#include "ScalarEditorMetadata.hpp"
 #include "SchemaText.hpp"
 #include <QtCore/QCoreApplication>
 #include <QtCore/QString>
@@ -219,9 +220,9 @@ inline Facts factsOf(const runtime::RuntimeSchema& schema,
 		const auto* type = schema.type(limits.type);
 		if (const auto view = schema.view(limits.type, limits.defaultValue); view && type) {
 			if (type->kind == TypeKind::Scalar)
-				facts.defaultText = numberText(littleEndian(limits.defaultValue), type->scalarCode);
+				facts.defaultText = detail::scalarEditorBits(littleEndian(limits.defaultValue), type->scalarCode);
 			else if (const auto* underlying = type->kind == TypeKind::Enum ? schema.type(type->relatedTypeId) : nullptr)
-				facts.defaultText = numberText(littleEndian(limits.defaultValue), underlying->scalarCode);
+				facts.defaultText = detail::scalarEditorBits(littleEndian(limits.defaultValue), underlying->scalarCode);
 			if (type->kind == TypeKind::Scalar && type->scalarCode != ScalarCode::Bool) {
 				facts.defaultBare = numberText(littleEndian(limits.defaultValue), type->scalarCode);
 			} else if (type->kind == TypeKind::Scalar || type->kind == TypeKind::Enum) {
@@ -519,7 +520,7 @@ inline QString stepped(const Facts& facts, const QString& text, ScalarCode code,
 		next = beyond(facts, *bits) == Beyond::Below ? *bits : facts.low;
 	else if (!up && ends == Beyond::Above)
 		next = facts.high;
-	return numberText(next, code);
+	return detail::scalarEditorBits(next, code);
 }
 
 // The refusal of a typed value outside the range (E1, E2, E5-E8), said
@@ -699,7 +700,7 @@ inline Outside firstOutside(const runtime::RuntimeSchema& schema, const QString&
 			    return;
 		    const auto bits = littleEndian(bytes.subspan(offset, type->wireBytes));
 		    if (beyond(found, bits) != Beyond::Within)
-			    out = {true, row, numberText(bits, type->scalarCode), refusal(found)};
+			    out = {true, row, detail::scalarEditorBits(bits, type->scalarCode), refusal(found)};
 	    },
 	    budget);
 	return out;

@@ -1972,6 +1972,91 @@ void runs()
 	voltage = 230.5F;
 }
 
+// A session of its own over a device, with its panels' provider.
+struct Bench {
+	DeviceOf<70000> device;
+	QQmlApplicationEngine engine;
+	std::unique_ptr<QObject> made;
+	ux::TelemetrySession* session = nullptr;
+	ux::DynamicConfiguratorProvider* provider = nullptr;
+
+	Bench()
+	{
+		QQmlComponent component(&engine);
+		component.setData("import Telemetry\nTelemetrySession {}", QUrl(QStringLiteral("qrc:/bench.qml")));
+		made.reset(component.create());
+		session = qobject_cast<ux::TelemetrySession*>(made.get());
+		CHECK(session);
+		session->setPort(int(device.listener.port()));
+		session->setAllowChanges(true);
+		CHECK(session->open() && await([&] { return session->connected(); }));
+		provider = session->provider();
+		provider->setAllowMutations(true);
+		CHECK(await([&] { return provider->batchSupported() && endpoint(provider->endpoints(), QStringLiteral("device/Config")).isValid(); }));
+		CHECK(!provider->batchCount() || provider->clearBatch());
+	}
+	bool idle()
+	{
+		const bool done = await([&] { return !provider->batchPending() && !provider->busy(); });
+		QTest::qWait(30);
+		return done;
+	}
+	void close()
+	{
+		session->close();
+		CHECK(await([&] { return !session->connected(); }));
+	}
+};
+
+// A row's text under a role's name.
+QString cellText(const QAbstractItemModel* model, int row, const char* role)
+{
+	return model && row < model->rowCount() ? model->index(row, 0).data(model->roleNames().key(role, -1)).toString()
+	                                        : QStringLiteral("no row");
+}
+
+// NU-1: a float reads as it was meant, and alike, wherever it stands: Details,
+// the Watchlist, a Batch row, its item's pane and the line Ctrl+C writes.
+void floatsAsMeant()
+{
+	config = {};
+	Bench bench;
+	auto& provider = *bench.provider;
+	const auto same = [](const QString& seen, const char* meant, const char* where) {
+		if (seen != QLatin1String(meant))
+			std::fprintf(stderr, "%s shows %s for %s\n", where, qPrintable(seen), meant);
+		CHECK(seen == QLatin1String(meant));
+	};
+	CHECK(provider.addWatchPaths({QStringLiteral("measure/Voltage")}).value(QStringLiteral("status")) == QStringLiteral("ok"));
+	provider.startWatch();
+	const std::pair<float, const char*> cases[] = {
+	    {0.2F, "0.2"},          {0.1F, "0.1"},   {229.87F, "229.87"},     {-3.3F, "-3.3"},
+	    {100000.0F, "100000"},  {0.0001F, "0.0001"}, {1e-5F, "1e-05"},    {123456789.0F, "123456792"},
+	    {2e9F, "2e+09"},        {0.0F, "0"},     {3.4028235e38F, "3.4028235e+38"}, {1.0F / 3, "0.33333334"}};
+	for (const auto& [number, meant] : cases) {
+		CHECK(QString::fromLatin1(meant).toFloat() == number);
+		voltage = number;
+		CHECK(provider.selectEndpoint(endpoint(provider.endpoints(), QStringLiteral("measure/Voltage"))));
+		CHECK(provider.refresh() && bench.idle());
+		same(cellText(provider.values(), 0, "value"), meant, "Details");
+		same(cellText(provider.values(), 0, "editorText"), meant, "Copy value");
+		CHECK(await([&] { return cellText(provider.watchlist(), 0, "sampleValue").toFloat() == number; }));
+		same(cellText(provider.watchlist(), 0, "shownText"), meant, "The Watchlist");
+		CHECK(!provider.batchCount() || provider.clearBatch());
+		CHECK(provider.addBatchPaths({QStringLiteral("measure/Voltage"), QStringLiteral("control/Scale value=%1 factor=1").arg(double(number), 0, 'g', 17)})
+		          .value(QStringLiteral("added")).toInt() == 2);
+		CHECK(provider.executeBatch() && bench.idle());
+		same(cellText(provider.batchItems(), 0, "value"), meant, "The Batch row");
+		CHECK(provider.batchLines().at(1) == QStringLiteral("control/Scale value=%1 factor=1").arg(QLatin1String(meant)));
+		CHECK(provider.selectBatch(0));
+		QTest::qWait(10);
+		same(cellText(provider.batchItem()->property("values").value<QAbstractItemModel*>(), 0, "value"), meant, "The item's pane");
+	}
+	provider.stopWatch();
+	voltage = 230.5F;
+	bench.close();
+}
+
 // DE-2: a Batch row says its request with the units; Ctrl+C, the "+" row's
 // form and BatchItemDetails::line() stay bare; the row's line typed into "+"
 // makes the same request; the item's pane stands still when the reply arrives
@@ -2104,6 +2189,7 @@ int main(int argc, char** argv)
 	QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
 	if (application.arguments().contains(QStringLiteral("--units"))) {
+		floatsAsMeant();
 		batchUnits();
 		std::printf("Qml session units checks=%u warnings=%u\n", checks, warnings);
 		return warnings == 0 ? 0 : 1;
@@ -2124,6 +2210,7 @@ int main(int argc, char** argv)
 	arrays();
 	kept();
 	runs();
+	floatsAsMeant();
 	batchUnits();
 	quietClose();
 	closeOnSilence();

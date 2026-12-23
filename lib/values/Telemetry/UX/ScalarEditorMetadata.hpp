@@ -12,6 +12,10 @@
 #include <type_traits>
 
 namespace telemetry::ux::detail {
+// A value as every panel writes it and an editor takes it back: an integer in
+// decimal, a float as the shortest decimal that reads back to the same number
+// (NU-1: 0.2, not 0.200000003). It is written out, 100000 and 0.0001, as far as
+// its type's digits reach (9 of an f32, 17 of an f64), with an exponent past them.
 template<class T> QString scalarEditorText(T value)
 {
 	if constexpr (std::is_same_v<T, bool>)
@@ -31,13 +35,20 @@ template<class T> QString scalarEditorText(T value)
 			}
 		}
 		std::array<char, 64> buffer{};
-		const auto result = [&] {
-			if constexpr (std::is_floating_point_v<T>)
-				return std::to_chars(buffer.data(), buffer.data() + buffer.size(), value,
-				                     std::chars_format::general, std::numeric_limits<T>::max_digits10);
-			else
-				return std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
-		}();
+		auto* const first = buffer.data();
+		auto* const last = first + buffer.size();
+		auto result = std::to_chars_result{};
+		if constexpr (std::is_floating_point_v<T>) {
+			result = std::to_chars(first, last, value, std::chars_format::scientific);
+			const auto* const mark = std::find(first, result.ptr, 'e');
+			int exponent = 0;
+			if (result.ec == std::errc{} && mark != result.ptr)
+				std::from_chars(mark + (mark[1] == '+' ? 2 : 1), result.ptr, exponent);
+			if (exponent >= -4 && exponent < std::numeric_limits<T>::max_digits10)
+				result = std::to_chars(first, last, value, std::chars_format::fixed);
+		} else {
+			result = std::to_chars(first, last, value);
+		}
 		return result.ec == std::errc{} ? QString::fromLatin1(buffer.data(), result.ptr - buffer.data())
 		                                : QString{};
 	}

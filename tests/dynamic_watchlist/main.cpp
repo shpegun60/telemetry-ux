@@ -6,6 +6,8 @@
 #include <telemetry/Telemetry.hpp>
 #include <telemetry/descriptor/Descriptor.hpp>
 #include <algorithm>
+#include <bit>
+#include <cmath>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QByteArray>
 #include <QtCore/QElapsedTimer>
@@ -247,6 +249,29 @@ void numberFormats()
 	CHECK(all(bits(ux::WatchScalar::F32, 4, 0x7fc00000)) == QStringList({"NaN", "NaN", "0x7FC00000"}));
 	CHECK(all(bits(ux::WatchScalar::F32, 4, 0x43660000)) == QStringList({"230", "230", "0x43660000"}));
 	CHECK(all(bits(ux::WatchScalar::F64, 8, 0x8010000000000000ULL))[1] == "-2.2250738585072014e-308");
+	// Written out while the type's digits reach (NU-1), and every text reads
+	// back to its bits: numbers of every size, from a fixed row of them.
+	const auto original = [&](const ux::WatchValueBits& value) { return wf::text(value, WatchNumberFormat::Original); };
+	CHECK(original(bits(ux::WatchScalar::F32, 4, std::bit_cast<quint32>(100000.0F))) == "100000");
+	CHECK(original(bits(ux::WatchScalar::F32, 4, std::bit_cast<quint32>(1e9F))) == "1e+09");
+	CHECK(original(bits(ux::WatchScalar::F64, 8, std::bit_cast<quint64>(1e9))) == "1000000000");
+	CHECK(original(bits(ux::WatchScalar::F64, 8, std::bit_cast<quint64>(0.0001))) == "0.0001");
+	CHECK(original(bits(ux::WatchScalar::F64, 8, std::bit_cast<quint64>(0.00001))) == "1e-05");
+	quint64 state = 0x9e3779b97f4a7c15ULL;
+	int unlike = 0;
+	for (int at = 0; at < 200000; ++at) {
+		state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+		// Half of them near what a device measures, half any bits at all.
+		const float narrow = at % 2 ? std::bit_cast<float>(quint32(state >> 32)) : float(qint32(state >> 40)) / 1000.0F;
+		const double wide = at % 2 ? std::bit_cast<double>(state) : double(qint64(state >> 20)) / 1e6;
+		if (std::isfinite(narrow) &&
+		    std::bit_cast<quint32>(original(bits(ux::WatchScalar::F32, 4, std::bit_cast<quint32>(narrow))).toFloat()) != std::bit_cast<quint32>(narrow))
+			++unlike;
+		if (std::isfinite(wide) &&
+		    std::bit_cast<quint64>(original(bits(ux::WatchScalar::F64, 8, std::bit_cast<quint64>(wide))).toDouble()) != std::bit_cast<quint64>(wide))
+			++unlike;
+	}
+	CHECK(unlike == 0);
 	// A bool or an enum: its word with its code in every form; Hex turns
 	// only the code, at the type's width (a negative code is its bits).
 	CHECK(all(bits(ux::WatchScalar::Boolean, 1, 1)) == QStringList({"true (1)", "true (1)", "true (0x01)"}));

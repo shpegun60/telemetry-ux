@@ -380,9 +380,12 @@ Up to 256 named enum choices are shown; **Enter code…** keeps unnamed or omitt
 codes editable. A missing enum metadata cache uses the text fallback.
 
 `canonicalText` is backend-formatted from the prepared typed value, separate
-from the user's incomplete or invalid input. Finite F32/F64 readouts use 9/17
-significant digits for round trip: entered `0.1` can remain visible while its
-F32 caption says **Encoded: 0.100000001 (f32)**. It does not claim successful
+from the user's incomplete or invalid input. A finite F32/F64 reads as the
+shortest decimal that reads back to the same number, `0.2` and not
+`0.200000003`, written out while the type's 9/17 digits reach (`100000`) and
+with an exponent past them (`1e+09` for F32). A typed text that says more than
+the type holds stays visible while its caption says what is held: `0.123456789`
+**Encoded: 0.12345679 (f32)**. It does not claim successful
 transmission or device storage. Overflow/underflow refusals do not replace the
 previous typed value or send a request; existing permission and Apply gates
 remain authoritative.

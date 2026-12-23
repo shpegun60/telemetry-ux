@@ -43,10 +43,6 @@ QString canonicalText(const WatchValueBits& value)
 	if (!value.type.valid() || value.size != value.type.width) return {};
 	const auto code = scalarCode(value.type.scalar);
 	if (!code) return {};
-	// A float in its shortest exact text, as Original shows it (WL-9 B1): it
-	// reads back to the same bits.
-	if (*code == ScalarCode::F32 || *code == ScalarCode::F64)
-		return watch_format::parts(value, WatchNumberFormat::Original).code;
 	std::uint64_t bits = 0;
 	for (unsigned i = 0; i < value.size; ++i)
 		bits |= std::uint64_t(std::to_integer<unsigned char>(value.bytes[i])) << (8 * i);

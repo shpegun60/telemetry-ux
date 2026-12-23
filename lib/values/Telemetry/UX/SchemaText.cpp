@@ -5,11 +5,11 @@
  * SPDX-License-Identifier: MIT
  */
 #include "SchemaText.hpp"
+#include "ScalarEditorMetadata.hpp"
 #include <Telemetry/UX/PathGrammar.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QStringList>
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 
@@ -51,7 +51,7 @@ QString scalarName(ScalarCode code)
 	return QStringLiteral("?");
 }
 
-// The shortest text that reads back to the same number; words for the rest.
+// A number as an editor writes it, the shortest that reads back; words for the rest.
 template<class F>
 Value floating(F value)
 {
@@ -59,11 +59,7 @@ Value floating(F value)
 		return {QStringLiteral("NaN"), Json::Text, {}};
 	if (std::isinf(value))
 		return {value > 0 ? QStringLiteral("Infinity") : QStringLiteral("-Infinity"), Json::Text, {}};
-	char buffer[64];
-	const auto written = std::to_chars(buffer, buffer + sizeof(buffer), value);
-	if (written.ec != std::errc{})
-		return {QStringLiteral("?"), Json::Text, {}};
-	return {QString::fromLatin1(buffer, static_cast<qsizetype>(written.ptr - buffer)), Json::Number, {}};
+	return {detail::scalarEditorText(value), Json::Number, {}};
 }
 
 template<class T>

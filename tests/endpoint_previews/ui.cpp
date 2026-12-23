@@ -509,10 +509,16 @@ void editorsAndActualCalls(Window& ui, ux::DynamicConfiguratorProvider& provider
 	CHECK(provider.editing());
 	ui.enter("Gain", "0.1");
 	CHECK(control(ui.valueRow("Gain"), "scalarEditor")->property("text").toString() == "0.1");
-	CHECK(value(provider, "Gain").startsWith(QStringLiteral("0.100000001")));
+	// 0.1 is what the type holds as it reads: nothing to say under it (NU-1).
+	CHECK(value(provider, "Gain") == QStringLiteral("0.1"));
+	auto* plain = visual(ui.valueRow("Gain"), QStringLiteral("valueCaption"));
+	CHECK(!plain || !plain->isVisible() || !plain->property("text").toString().contains(QStringLiteral("Encoded")));
+	ui.enter("Gain", "0.123456789");
+	CHECK(control(ui.valueRow("Gain"), "scalarEditor")->property("text").toString() == "0.123456789");
 	const auto canonicalGain = value(provider, "Gain");
+	CHECK(canonicalGain == QStringLiteral("0.12345679"));
 	auto* caption = control(ui.valueRow("Gain"), "valueCaption");
-	CHECK(caption->property("text").toString().startsWith(QStringLiteral("Encoded: 0.100000001")));
+	CHECK(caption->property("text").toString().startsWith(QStringLiteral("Encoded: 0.12345679")));
 	CHECK(caption->property("text").toString().endsWith(QStringLiteral("(f32)")));
 	const auto draftSelection = provider.selectedEndpointIndex();
 	const auto readBefore = peer.fieldReads();
@@ -524,7 +530,7 @@ void editorsAndActualCalls(Window& ui, ux::DynamicConfiguratorProvider& provider
 	ui.capture("details-edit-480");
 	ui.page("details", 320, 820);
 	editorBounds(ui);
-	ui.enter("Gain", "0.1");
+	ui.enter("Gain", "0.123456789");
 	geometry(*ui.window, control(ui.valueRow("Gain"), "valueCaption"));
 	ui.capture("details-edit-320");
 	ui.page("details", 880, 820);
@@ -597,7 +603,7 @@ void editorsAndActualCalls(Window& ui, ux::DynamicConfiguratorProvider& provider
 	CHECK(await([&] { return visual(responseTree, QStringLiteral("responseRow"), QStringLiteral("name"), QStringLiteral("Enabled")); }));
 	CHECK(control(responseTree, "responseRow", "name", QStringLiteral("Enabled"))->property("value").toString() == "false");
 	CHECK(control(responseTree, "responseRow", "name", QStringLiteral("OperatingMode"))->property("value").toString() == "-123 (unknown)");
-	CHECK(control(responseTree, "responseRow", "name", QStringLiteral("Gain"))->property("value").toString().startsWith(QStringLiteral("0.100000001")));
+	CHECK(control(responseTree, "responseRow", "name", QStringLiteral("Gain"))->property("value").toString() == QStringLiteral("0.1"));
 	CHECK(control(ui.details, "endpointStatusLine")->property("text").toString().startsWith(QStringLiteral("Called ")));
 	CHECK(control(ui.details, "endpointStatusLine")->property("text").toString().endsWith(QStringLiteral(" ms")));
 	ui.capture("service-request-response-880");

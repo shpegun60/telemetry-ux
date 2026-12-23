@@ -3421,6 +3421,14 @@ void valuesFormatting()
 	CHECK(values.update(readWhole(richValues)).isEmpty());
 	CHECK(value(voltage) == QStringLiteral("231") && fields->data(voltage, ValuesTreeModel::ChangedRole).toBool() &&
 	      value(pair) == QStringLiteral("{voltage 231, mode Run (1)}"));
+	// As Details writes it (NU-1); JSON's number is the same one either way.
+	for (const auto& [number, meant] : {std::pair{0.2f, "0.2"}, {100000.0f, "100000"}, {1e-5f, "1e-05"}}) {
+		rich.pair.voltage = number;
+		CHECK(values.update(readWhole(richValues)).isEmpty());
+		CHECK(value(voltage) == QLatin1String(meant) &&
+		      value(pair) == QStringLiteral("{voltage %1, mode Run (1)}").arg(QLatin1String(meant)));
+	}
+	CHECK(values.textOfAll(QStringLiteral("json")).contains(QStringLiteral("\"voltage\": 1e-05")));
 	rich.pair.voltage = 230.5f;
 }
 

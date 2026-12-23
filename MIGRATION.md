@@ -3,6 +3,18 @@
 What changes for a user of the library, from 1.0.0 on. The changes before it, and the
 provenance of the sources, are in [doc/History.md](doc/History.md).
 
+## 1.1.1, with SDK 1.0.2 (December 2026)
+
+Corrections: an application changes nothing.
+
+- **A float reads as it was meant.** Details, the Batch's item pane and the editors showed an `f32` with all
+  its nine digits, `0.200000003`; every window now writes the shortest decimal that reads back to the same
+  number, `0.2`, and all of them write it alike: `100000` where the Watchlist, a Batch row, the Viewer and a
+  `TelemetryField`'s `text` had `1e+05`. The roles `value`, `editorText` and `canonicalText` of a value model
+  carry the same text. *Encoded:* stands under a typed number only when the type holds another one
+  (`0.123456789` in an `f32`), and *Reset to default* is not offered for a value that is its default. The
+  Watchlist's *Dec* keeps every digit; a recording, an exported table and the Modbus map are written as before.
+
 ## 1.1.0, with SDK 1.0.1 (December 2026)
 
 Compatible additions: an application changes nothing.

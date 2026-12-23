@@ -1110,28 +1110,12 @@ ThemedPane {
                 return ""
             if (item.isGrid === true) {
                 const element = item.gridCells[Math.min(view.gridColumn, item.gridCount - 1)]
-                return element && element.value !== "\u2013" ? shortest(String(element.editorText), element.typeText) : ""
+                return element && element.value !== "\u2013" ? String(element.editorText) : ""
             }
             const cell = item.valueItem
             if (!cell || cell.isAggregate !== false || item.cellValue === "\u2013" || typeof item.editorText !== "string")
                 return ""
-            return shortest(item.editorText, item.cellType)
-        }
-        // A float's editor text carries every digit of its type ("0.100000001");
-        // the shortest decimal that reads back to the same number says it.
-        function shortest(text, typeText) {
-            const number = Number(text)
-            if (!/^f(?:32|64)$/.test(typeText) || !isFinite(number) || number === 0)
-                return text
-            if (typeText === "f64")
-                return String(number)
-            const single = Math.fround(number)
-            for (let digits = 1; digits < 9; ++digits) {
-                const rounded = Number(single.toPrecision(digits))
-                if (Math.fround(rounded) === single)
-                    return String(rounded)
-            }
-            return String(Number(single.toPrecision(9)))
+            return item.editorText
         }
     }
     // A value row's whole path in the one grammar (adc/Config.Gain[2]), as
