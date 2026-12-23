@@ -711,13 +711,45 @@ ThemedPane {
     Component.onDestruction: clearPreviews()
 
     // Every explicit activation passes its source index through this route.
-    // Never optimistically change selectedEndpointIndex or the row highlight.
+    // Never optimistically change selectedEndpointIndex. A pick refused while a
+    // Field's read is on the way is kept, the last one only, and goes the same
+    // route again when the read has ended.
     function requestSelection(index) {
         if (!panel.tree || !index || !index.valid)
             return false
-        if (typeof panel.selectionHandler === "function")
-            return panel.selectionHandler(index)
-        return panel.tree.selectEndpoint(index)
+        const reading = kept.reading
+        keptPick.clearSelection()
+        // The one already shown, picked again, only drops what was kept.
+        if (reading && index === panel.selectedEndpointIndex)
+            return true
+        const taken = typeof panel.selectionHandler === "function" ? panel.selectionHandler(index)
+                                                                    : panel.tree.selectEndpoint(index)
+        if (taken === false && reading)
+            keptPick.select(index, ItemSelectionModel.ClearAndSelect)
+        return taken
+    }
+    // It holds the kept index through the model's changes: a reset or the row's
+    // removal drops it.
+    ItemSelectionModel { id: keptPick; model: panel.tree ? panel.tree.endpoints : null }
+    QtObject {
+        id: kept
+        readonly property var index: keptPick.hasSelection ? keptPick.selectedIndexes[0] : undefined
+        readonly property var details: panel.provider && panel.provider.details ? panel.provider.details : null
+        readonly property bool busy: !!details && details.busy
+        // A read of a Field is what is on the way: not a write (the Field's
+        // outcome says "Write pending" until it is answered), a Command, a
+        // Service or the Batch.
+        readonly property bool reading: busy && !details.commandSelected && !details.serviceSelected
+            && !(details.fieldActions && details.fieldActions.outcomeText === "Write pending")
+            && !(panel.batch && panel.batch.pending)
+        readonly property bool connected: !!panel.tree && panel.tree.connected
+        onConnectedChanged: if (!connected) keptPick.clearSelection()
+        onBusyChanged: if (!busy && index !== undefined) keptTimer.restart()
+    }
+    Timer {
+        id: keptTimer
+        interval: 0
+        onTriggered: if (kept.index !== undefined) panel.requestSelection(kept.index)
     }
 
     // A row's box: -1 none, else Qt.Unchecked, PartiallyChecked or Checked.
@@ -2412,8 +2444,8 @@ ThemedPane {
                 previewsShown: panel.previewsSupported && panel.previewValues
                 // Optional for third-party providers. Selection stays owned by the
                 // provider, including when it refuses a click while busy.
-                highlighted: (isEndpoint && panel.selectedEndpointIndex !== undefined
-                    && sourceIndex === panel.selectedEndpointIndex) || picked
+                highlighted: (isEndpoint && (kept.index !== undefined ? sourceIndex === kept.index
+                    : panel.selectedEndpointIndex !== undefined && sourceIndex === panel.selectedEndpointIndex)) || picked
                 readonly property int boxState: panel.stateOf(sourceIndex, panel.watchRevision)
                 // A struct's, an array's or a group's box counts its values;
                 // its tooltip says what a click does before it adds hundreds.

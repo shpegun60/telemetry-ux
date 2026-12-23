@@ -489,10 +489,11 @@ ThemedPane {
         if (item && item.valueItem && item.valueItem.canOpen)
             event.accepted = item.valueItem.begin()
     }
-    // A Field picked while changes are allowed is read once, so its cells can
-    // be edited at once: one read per selection, none while another is pending
-    // and none for a Field already read. Anything the provider starts before
-    // the turn ends (a Read pressed, a host's own request) takes its place.
+    // A Field picked is read once by itself, with changes off too, since a read
+    // changes nothing: one read per selection, none for a Field already read and
+    // none while another request is pending and none over a draft. Anything the
+    // provider starts before the turn ends (a Read pressed, a host's own
+    // request) takes its place.
     readonly property string selectedPath: hasSelection ? selection : ""
     // The definition table is made again for every selection. A filter change
     // under a table that has rows open leaves the TreeView's flattened rows
@@ -548,7 +549,7 @@ ThemedPane {
             return
         readArmed = false
         if (!showSelection || !hasSelection || selectedCategory !== 1 || disconnected
-            || !details || !details.allowMutations || selectionInfo.readable === false
+            || !details || selectionInfo.readable === false
             || providerBusy || editing || !fieldActions || !fieldActions.canRefresh)
             return
         // A structure-only table (shape) is not read yet.

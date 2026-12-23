@@ -282,14 +282,14 @@ void metadataBeforeRead(Window& ui, ux::DynamicConfiguratorProvider& provider,
                         inspector_qml::TcpDemoServer& peer) {
 	CHECK(peer.fieldReads() == 0 && peer.nativeCommands() == 0 && peer.nativeServices() == 0);
 	CHECK(!ui.treePanel->property("previewValues").toBool());
-	// With changes off a picked Field is not read: Details shows its
-	// definition (with changes allowed it would read it, below).
+	// A picked Field is read once by itself, with changes off too: a read
+	// changes nothing.
 	provider.setAllowMutations(false);
 	click(*ui.window, control(ui.treePanel, "endpointRow", "name", QStringLiteral("Config")));
 	CHECK(provider.selection().endsWith(QStringLiteral("Config")));
-	// The table it will have, with dashes: its structure, no values.
-	CHECK(peer.fieldReads() == 0 && provider.values()->rowCount() == 1);
-	CHECK(provider.values()->property("shape").toBool());
+	CHECK(await([&] { return !provider.busy() && !provider.values()->property("shape").toBool(); }));
+	settle();
+	CHECK(peer.fieldReads() == 1 && provider.values()->rowCount() == 1);
 	// The struct by its name (descriptor v3.1): inspector_qml::demo::Config.
 	CHECK(provider.selectionInfo().value(QStringLiteral("typeText")).toString() == QStringLiteral("demo::Config"));
 	CHECK(provider.selectionInfo().value(QStringLiteral("wireBytes")).toUInt() > 8);
@@ -316,13 +316,13 @@ void metadataBeforeRead(Window& ui, ux::DynamicConfiguratorProvider& provider,
 	geometry(*ui.window, tree, tree->property("rows").toInt() * 20);
 	geometry(*ui.window, control(ui.details, "endpointSelectionInfo"));
 	geometry(*ui.window, control(ui.details, "endpointStatusLine"));
-	CHECK(control(ui.details, "endpointStatusLine")->property("text").toString() == QStringLiteral("Not read yet"));
+	CHECK(control(ui.details, "endpointStatusLine")->property("text").toString().startsWith(QStringLiteral("Read ")));
 	for (const auto& name : {"Gain", "Counter"}) {
 		auto* row = control(tree, "valueRow", "cellName", QString::fromLatin1(name));
 		std::printf("Metadata geometry %s width=%.1f height=%.1f implicit=%.1f\n", name,
 		    row->width(), row->height(), row->implicitHeight());
 	}
-	CHECK(peer.fieldReads() == 0 && provider.values()->rowCount() == 1);
+	CHECK(peer.fieldReads() == 1 && provider.values()->rowCount() == 1);
 	ui.capture("details-unread-320");
 	ui.page("details", 480, 820); geometry(*ui.window, tree, tree->property("rows").toInt() * 20); ui.capture("details-unread-480");
 	provider.setAllowMutations(true);
@@ -382,7 +382,8 @@ void previewVisibility(Window& ui, ux::DynamicConfiguratorProvider& provider,
         CHECK(std::abs(row->height() - row->implicitHeight()) < 0.5);
         CHECK(row->height() > 0 && row->width() >= tree->width());
 	}
-	CHECK(provider.values()->property("shape").toBool()); // previews never publish a Details snapshot.
+	// Previews never publish a Details snapshot: what it shows is still its own read.
+	CHECK(provider.detailsStatus().value(QStringLiteral("text")).toString().startsWith(QStringLiteral("Read ")));
 	ui.capture("tree-preview-480");
 	ui.page("tree", 320, 820);
 	ui.capture("tree-preview-320");
@@ -444,7 +445,7 @@ void previewVisibility(Window& ui, ux::DynamicConfiguratorProvider& provider,
         const auto capture = QStringLiteral("tree-metadata-only-%1").arg(width).toLatin1();
         ui.capture(capture.constData());
     }
-    CHECK(peer.fieldReads() == beforeLayoutReads && provider.values()->property("shape").toBool());
+    CHECK(peer.fieldReads() == beforeLayoutReads);
     CHECK(ui.treePanel->setProperty("previewValues", true));
 	ui.page("details", 480, 820);
 	CHECK(await([&] { return !session.busy(); }));

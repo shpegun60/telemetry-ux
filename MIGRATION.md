@@ -153,6 +153,16 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   `selectionInfo` map, `compactForm`; a host's own provider that does not say it changes nothing.
 - While a column line is dragged, Type neither hides nor appears by room.
 
+- **A picked Field is read once with changes off too.** One `FieldRead` per selection that holds no
+  value; never a write, a Command or a Service, and never over a draft. A check that counts reads, or
+  one that wanted the unread table by turning changes off, sees the read on the way (`Reading…`) until
+  the device answers.
+- **A pick is no longer lost while a Field is being read.** The Device tree keeps the last pick made
+  meanwhile (the picks between are dropped) and takes the same route again when the read has ended,
+  through the host's `selectionHandler` too; the row shows as picked. While a write, a Command, a
+  Service or a Batch is on the way a pick is refused as before; a lost connection or a new descriptor
+  drops the kept one.
+
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 
 A correction release: an application changes nothing.

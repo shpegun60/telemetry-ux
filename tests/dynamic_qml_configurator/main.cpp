@@ -598,6 +598,8 @@ static void gridJourney()
 		QTest::qWait(200);
 		window->grabWindow().save(shots + QStringLiteral("/grid-before-read.png"));
 	}
+	// The reads the picked Fields started by themselves.
+	h.pump();
 	click(*window, *control(window->contentItem(), "configMutationsCheck"));
 	click(*window, *control(configPanel, "refreshButton"), configPanel);
 	h.pump();
@@ -751,14 +753,15 @@ static void actualExampleInputJourney()
 	CHECK(!config.allowMutations() && !value.allowMutations());
 	CHECK(!configPermission->property("checked").toBool() &&
 	      !valuePermission->property("checked").toBool());
-	CHECK(h.storage->owner.pending() == 0 && device.reads == 0);
-	// Before any read Details shows the Field's definition from the schema,
-	// never an empty table: rows, and still no read.
+	// Each panel's Field is picked, so with changes off it is read by itself,
+	// one read for each, and Details shows its table of values.
+	CHECK(until([&] { return h.storage->owner.pending() == 2; }));
+	h.pump();
+	CHECK(h.storage->owner.pending() == 0 && device.reads == 2 && device.writes == 0);
 	for (auto* panel : {configPanel, valuePanel}) {
-		auto* definitions = control(panel, "metadataTree");
-		CHECK(until([&] { return definitions->property("rows").toInt() > 0; }));
+		auto* values = control(panel, "valueTree");
+		CHECK(until([&] { return values->property("rows").toInt() > 0; }));
 	}
-	CHECK(h.storage->owner.pending() == 0 && device.reads == 0);
 	click(*window, *configPermission);
 	CHECK(config.allowMutations() && !value.allowMutations());
 	CHECK(configPermission->property("checked").toBool() &&
@@ -925,6 +928,9 @@ static void serviceResponseJourney()
 	auto* window = qobject_cast<QQuickWindow*>(root.get());
 	CHECK(window);
 	auto* panel = control(window->contentItem(), "configPanel");
+	// The reads the picked Fields started by themselves.
+	events();
+	h.pump();
 	click(*window, *control(window->contentItem(), "configMutationsCheck"));
 	CHECK(config.allowMutations());
 	select(config, "Scale");
@@ -1085,13 +1091,14 @@ static void fieldReadJourney()
 		return out;
 	};
 	const auto status = [&] { return control(panel, "endpointStatusLine")->property("text").toString(); };
-	// Not read: the table the values will take - the root open and every
-	// member under it, "–" where each value will be - and the status line
-	// says it once. Its members come from the host's schema (no previews here).
+	// On the way, the read the picked Field started by itself: the table the
+	// values will take - the root open and every member under it, "–" where
+	// each value will be - and the status line says it once. Its members come
+	// from the host's schema (no previews here).
 	const QStringList once = QStringList{QStringLiteral("Config")} + members;
 	CHECK(until([&] { return names(settled(QStringLiteral("valueRow"))) == once; }));
 	CHECK(settled(QStringLiteral("endpointRow")).isEmpty());
-	CHECK(status() == QStringLiteral("Not read yet"));
+	CHECK(status() == QStringLiteral("Reading\u2026"));
 	CHECK(config.values()->rowCount() == 1 && config.values()->property("shape").toBool());
 	{
 		const auto lines = settled(QStringLiteral("valueRow"));
@@ -1112,12 +1119,11 @@ static void fieldReadJourney()
 	CHECK(device.reads == 0);
 	// Every frame drawn holds that one table.
 	FrameWatch firstPress{*window, details, once, {}};
-	click(*window, *read, panel);
 	// In flight: "Reading…", off, and the same message on the status line.
 	CHECK(read->property("text").toString() == QStringLiteral("Reading\u2026") && !read->isEnabled());
 	CHECK(status() == QStringLiteral("Reading\u2026"));
 	h.pump();
-	// The first press: the root and its members, each once, in the table
+	// The first read: the root and its members, each once, in the table
 	// of values that takes the definition's place - in every frame drawn.
 	CHECK(until([&] { return names(settled(QStringLiteral("valueRow"))) == once; }));
 	for (int round = 0; round < 6; ++round)
@@ -1152,8 +1158,10 @@ static void fieldReadJourney()
 	// Another Field and back: no row is current that the user did not choose.
 	select(config, "Serial");
 	events();
+	h.pump();
 	select(config, "Config");
-	// Picking another lets the values go: the same table again, with dashes.
+	// Picking another lets the values go: the same table again, with dashes,
+	// while it is read again.
 	CHECK(until([&] { return names(settled(QStringLiteral("valueRow"))) == once; }));
 	CHECK(settled(QStringLiteral("endpointRow")).isEmpty());
 	{
@@ -1244,7 +1252,9 @@ static void fieldReadFromDefinition()
 		// Every frame drawn: the definition as it was, or the values.
 		FrameWatch watch{*window, details, once, press == 0 ? definition : once};
 		resets.clear();
-		click(*window, *control(details, "refreshButton"), details);
+		// The first read is the one the picked Field started by itself.
+		if (press > 0)
+			click(*window, *control(details, "refreshButton"), details);
 		h.pump();
 		CHECK(until([&] { return settled(QStringLiteral("valueRow")) == once; }));
 		for (int round = 0; round < (press < 2 ? 6 : 1); ++round)
@@ -1342,21 +1352,29 @@ Window { width: 714; height: 900; visible: true
 	select(p, "Config");
 	auto* details = detailsOf(panel);
 	const auto status = [&] { return control(panel, "endpointStatusLine")->property("text").toString(); };
+	// The read the picked Field has on the way, or one asked for with Read.
 	const auto read = [&] {
-		click(*window, *control(panel, "refreshButton"), panel);
+		if (!p.busy())
+			click(*window, *control(panel, "refreshButton"), panel);
 		h.pump();
+		settle();
+	};
+	// Another Field picked once this one's own read has ended.
+	const auto pick = [&](const char* name) {
+		settle();
+		h.pump();
+		settle();
+		select(p, name);
 		settle();
 	};
 	for (const int width : {420, 714, 1200}) {
 		window->setWidth(width);
 		for (const char* name : {"Spectrum", "Config"}) {
-			select(p, "Serial");
-			settle();
-			select(p, name);
-			settle();
+			pick("Serial");
+			pick(name);
 			auto* table = details->findChild<QQuickItem*>(QStringLiteral("valueTree"));
 			CHECK(table && until([&] { return table->isVisible() && table->property("rows").toInt() > 1; }));
-			// Nothing is read: no read was asked for, changes being off.
+			// Not read yet: the picked Field's own read is on the way.
 			CHECK(!visibleItem(details, QStringLiteral("metadataTree")));
 			if (std::string_view(name) == "Config") {
 				QList<QQuickItem*> rows;
@@ -1401,10 +1419,8 @@ Window { width: 714; height: 900; visible: true
 	// A Command accepted elsewhere: what was read stays, muted and said so;
 	// a branch never opened keeps its summary.
 	window->setWidth(714);
-	select(p, "Serial");
-	settle();
-	select(p, "Config");
-	settle();
+	pick("Serial");
+	pick("Config");
 	read();
 	const auto shown = tableShape(details);
 	// The members' values; a branch's own is its member count while its rows
@@ -1446,8 +1462,7 @@ Window { width: 714; height: 900; visible: true
 	if (!shots.isEmpty())
 		window->grabWindow().save(shots + QStringLiteral("/de1-stale.png"));
 	// The array's cells, muted with the rest.
-	select(p, "Spectrum");
-	settle();
+	pick("Spectrum");
 	read();
 	select(other, "Reset");
 	CHECK(other.executeCommand());
@@ -1458,21 +1473,16 @@ Window { width: 714; height: 900; visible: true
 		      label->property("text").toString() != QStringLiteral("\u2013"));
 	if (!shots.isEmpty())
 		window->grabWindow().save(shots + QStringLiteral("/de1-stale-array.png"));
-	// Read earlier, nothing held: another Field was picked in between.
-	const QString when = status().section(QLatin1Char(' '), 1, 1);
-	select(p, "Serial");
-	settle();
-	select(p, "Spectrum");
-	settle();
-	CHECK(status() == QStringLiteral("No values held \u00b7 last read %1").arg(when));
+	// Picked again after another: nothing held, and read again.
+	pick("Serial");
+	pick("Spectrum");
+	CHECK(status() == QStringLiteral("Reading\u2026"));
 	CHECK(gridTexts(details).count(QStringLiteral("\u2013")) == gridTexts(details).size());
 	// A first read that fails: the same table, "\u2013", nothing stale.
-	select(p, "Serial");
-	settle();
-	select(p, "Config");
-	settle();
+	pick("Serial");
+	pick("Config");
 	const auto unread = tableShape(details);
-	CHECK(p.refresh());
+	CHECK(p.busy());
 	static_cast<void>(h.storage->execute(h.storage->offered(), false));
 	h.storage->now += 30001;
 	h.storage->owner.process(h.storage->now);
@@ -2030,6 +2040,157 @@ Window { width: 1200; height: 900; visible: true
 	window->setWidth(420);
 	const auto narrow = widths("Serial");
 	CHECK(std::abs(narrow[0] - panel->width()) < 1.0 && narrow[1] > 390);
+	CHECK(warnings == 0);
+}
+
+// A picked Field is read once by itself, with changes off too: reading changes
+// nothing. A Command, a Service and a Field with a draft send nothing.
+static void readOnPickWithChangesOff()
+{
+	Harness h;
+	giveSchema(h);
+	Provider p{h.binding.get()};
+	p.setAllowMutations(false);
+	QQmlEngine engine;
+	engine.rootContext()->setContextProperty(QStringLiteral("fieldProvider"), &p);
+	QQmlComponent component{&engine};
+	component.setData(R"qml(import QtQuick
+import QtQuick.Window
+import Telemetry.UX
+Window { width: 714; height: 900; visible: true
+    EndpointPanel { objectName: "panel"; anchors.fill: parent; provider: fieldProvider }
+})qml", QUrl{QStringLiteral("qrc:/PickRead.qml")});
+	std::unique_ptr<QObject> root{component.create()};
+	CHECK(qobject_cast<QQuickWindow*>(root.get()));
+	const auto settle = [] {
+		for (int i = 0; i < 4; ++i) {
+			events();
+			QTest::qWait(20);
+		}
+	};
+	const auto picked = [&](const char* name) {
+		const auto reads = device.reads;
+		const auto packets = h.storage->packets;
+		select(p, name);
+		settle();
+		h.pump();
+		settle();
+		return std::pair{device.reads - reads, h.storage->packets - packets};
+	};
+	using Sent = std::pair<std::uint32_t, unsigned>;
+	CHECK(picked("Serial") == Sent(1, 1));
+	CHECK(p.values()->rowCount() == 1);
+	CHECK(picked("Config") == Sent(1, 1));
+	CHECK(picked("Serial") == Sent(1, 1));
+	for (const char* other : {"Reset", "Scale", "Ping"})
+		CHECK(picked(other) == Sent(0, 0));
+	// A draft that is not applied is left alone.
+	p.setAllowMutations(true);
+	picked("Config");
+	CHECK(p.beginEdit() && edit(p, "limit", "77"));
+	p.setAllowMutations(false);
+	const auto packets = h.storage->packets;
+	select(p, "Config");
+	settle();
+	CHECK(h.storage->packets == packets && h.storage->owner.pending() == 0);
+	CHECK(p.editing() && p.values()->data(member(p.values(), "limit"), ValueModel::EditorTextRole).toString() == "77");
+	CHECK(device.writes == 0 && device.commands == 0 && device.services == 0);
+	p.cancelEdit();
+	// Read is not refused with changes off.
+	auto reads = device.reads;
+	CHECK(p.refresh());
+	h.pump();
+	CHECK(device.reads == reads + 1);
+	CHECK(device.writes == 0 && device.commands == 0 && device.services == 0 && warnings == 0);
+}
+
+// A pick made in the Device tree while a Field's read is on the way is kept:
+// ten picks are two reads, the first and the last, and the last is shown. A
+// write on the way still refuses a pick, and a lost connection drops it.
+static void pickWhileReading()
+{
+	Harness h;
+	giveSchema(h);
+	Provider p{h.binding.get()};
+	p.setAllowMutations(true);
+	QQmlEngine engine;
+	engine.rootContext()->setContextProperty(QStringLiteral("fieldProvider"), &p);
+	QQmlComponent component{&engine};
+	component.setData(R"qml(import QtQuick
+import QtQuick.Window
+import Telemetry.UX
+Window { width: 1100; height: 900; visible: true
+    EndpointTreePanel { id: tree; objectName: "tree"; width: 360; height: parent.height; provider: fieldProvider }
+    EndpointPanel { x: 360; width: 740; height: parent.height; provider: fieldProvider }
+    function pick(index) { return tree.requestSelection(index) }
+})qml", QUrl{QStringLiteral("qrc:/PickKept.qml")});
+	std::unique_ptr<QObject> root{component.create()};
+	auto* window = qobject_cast<QQuickWindow*>(root.get());
+	CHECK(window);
+	const auto settle = [] {
+		for (int i = 0; i < 4; ++i) {
+			events();
+			QTest::qWait(20);
+		}
+	};
+	const auto pick = [&](const char* name) {
+		QVariant taken;
+		CHECK(QMetaObject::invokeMethod(window, "pick", Q_RETURN_ARG(QVariant, taken),
+		                                Q_ARG(QVariant, QVariant::fromValue(endpoint(p, name)))));
+		settle();
+		return taken.toBool();
+	};
+	const auto looksPicked = [&](const char* name) {
+		auto* row = endpointRow(window->contentItem(), QLatin1String(name));
+		return row && row->property("highlighted").toBool();
+	};
+	// The device answers, and what the panels ask next, until it is quiet: the
+	// kept pick goes out on a later turn than the answer.
+	const auto answer = [&] {
+		for (int i = 0; i < 16 && h.storage->owner.pending(); ++i) {
+			h.storage->execute(h.storage->offered());
+			h.binding->poll();
+			settle();
+		}
+		CHECK(h.storage->owner.pending() == 0);
+	};
+	settle();
+	// Ten picks before the device answers.
+	auto reads = device.reads;
+	CHECK(pick("Serial"));
+	CHECK(h.storage->owner.pending() == 1);
+	const char* names[] = {"Spectrum", "Config"};
+	for (int i = 0; i < 9; ++i) {
+		CHECK(!pick(names[i % 2]));
+		CHECK(h.storage->owner.pending() == 1 && p.selection() == QStringLiteral("device/Serial"));
+		CHECK(looksPicked(names[i % 2]) && !looksPicked("Serial"));
+	}
+	answer();
+	CHECK(device.reads - reads == 2);
+	CHECK(p.selection() == QStringLiteral("device/Spectrum") && looksPicked("Spectrum"));
+	// The one shown picked again drops what was kept.
+	reads = device.reads;
+	CHECK(pick("Config") && !pick("Serial"));
+	CHECK(pick("Config") && looksPicked("Config") && !looksPicked("Serial"));
+	answer();
+	CHECK(device.reads - reads == 1 && p.selection() == QStringLiteral("device/Config"));
+	// A write on the way: the pick is refused and not made later.
+	CHECK(p.beginEdit() && edit(p, "limit", "77") && p.apply());
+	settle();
+	CHECK(!pick("Serial") && looksPicked("Config"));
+	answer();
+	CHECK(p.selection() == QStringLiteral("device/Config") && device.writes == 1);
+	// The connection lost in between.
+	CHECK(p.refresh());
+	settle();
+	CHECK(!pick("Serial") && looksPicked("Serial"));
+	reads = device.reads;
+	h.binding->retire();
+	h.storage->owner.invalidate();
+	h.storage->owner.process(h.storage->now);
+	h.binding->poll();
+	settle();
+	CHECK(device.reads == reads && !p.selectedEndpointIndex().isValid());
 	CHECK(warnings == 0);
 }
 
@@ -2767,7 +2928,12 @@ int main(int argc, char** argv)
 		unansweredInDetails();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("frames"))
 		framesOnWritableValues();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("form-width"))
 		formWidthByType();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("pick-read"))
+		readOnPickWithChangesOff();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("pick-kept"))
+		pickWhileReading();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("outcomes"))
 		operationOutcomes();
 	// Before "history", which declares a kind of the check's own that no

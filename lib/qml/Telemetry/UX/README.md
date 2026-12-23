@@ -139,9 +139,12 @@ Actions retain the existing provider signatures:
   Dynamic provider and the Inspector example keep up to date). Cancel and the accent Apply show
   only while a draft exists; Read hides meanwhile. Execute and Call are the
   accent action of a Command and a Service.
-- **A Field picked with changes allowed is read once** by Details, so its cells
-  can be edited at once: one read per selection, none while another is
-  pending, none for a Field already read. With changes off nothing is read.
+- **A picked Field is read once** by Details, with changes off too (a read
+  changes nothing): one read per selection, none while another is pending, none
+  for a Field already read, none over a draft. A pick made in the Device tree
+  while a Field's read is on the way is kept, the last one only, and goes out
+  when the read has ended; while a write, a Command or a Service is on the way
+  a pick is refused.
 - **Details reads as the row family (BA-4·0b).** The header holds the path and
   the actions, a `ProgressLine` runs while the provider is busy, line 2 says the
   selection in words (`selectionInfo.detail`, composed when a provider has
