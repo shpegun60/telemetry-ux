@@ -108,6 +108,22 @@ TypeId membersOf(const rt::RuntimeSchema& schema, TypeId id)
 	return type && type->kind == TypeKind::Array ? type->relatedTypeId : id;
 }
 
+// Whether a value of this type holds a number the Plot draws.
+bool hasNumbers(const rt::RuntimeSchema& schema, TypeId id, int depth = 0)
+{
+	const auto* type = schema.type(id);
+	if (!type || depth > 64)
+		return false;
+	if (type->kind == TypeKind::Scalar || type->kind == TypeKind::Enum)
+		return true;
+	if (type->kind == TypeKind::Array)
+		return hasNumbers(schema, type->relatedTypeId, depth + 1);
+	for (const auto& member : schema.members(id))
+		if (hasNumbers(schema, member.typeId, depth + 1))
+			return true;
+	return false;
+}
+
 bool hasMembers(const rt::RuntimeSchema& schema, TypeId id)
 {
 	return !schema.members(membersOf(schema, id)).empty();
@@ -900,6 +916,34 @@ QString DescriptorContent::pathOf(const QModelIndex& index) const
 {
 	const auto* at = nodeOf(index);
 	return at ? at->path : QString{};
+}
+
+QVariantMap DescriptorContent::about(const QModelIndex& index) const
+{
+	const auto* at = nodeOf(index);
+	if (!at)
+		return {};
+	// A member belongs to its endpoint, whose path no member's name is part of.
+	const auto* owner = at;
+	while (owner && owner->kind != QStringLiteral("endpoint"))
+		owner = owner->parent;
+	QVariantMap out{{QStringLiteral("path"), at->path},
+	                {QStringLiteral("endpoint"), owner ? owner->path : at->path},
+	                {QStringLiteral("name"), at->name},
+	                {QStringLiteral("kind"), at->kind},
+	                {QStringLiteral("shownKind"), at->shownKind},
+	                {QStringLiteral("type"), at->type},
+	                {QStringLiteral("mark"), at->mark}};
+	// A Command has no mark and a Service none: only a Field is read.
+	const bool readable = owner && owner->mark.startsWith(QLatin1Char('r'));
+	out.insert(QStringLiteral("readable"), readable);
+	out.insert(QStringLiteral("plottable"), readable && schema_ && hasNumbers(schema_->schema, owner->typeId));
+	using Tree = DescriptorTreeModel;
+	out.insert(QStringLiteral("idText"), index.data(Tree::IdTextRole));
+	out.insert(QStringLiteral("idWire"), index.data(Tree::IdWireRole));
+	out.insert(QStringLiteral("facts"), index.data(Tree::FactsRole));
+	out.insert(QStringLiteral("countText"), index.data(Tree::CountTextRole));
+	return out;
 }
 
 QString DescriptorContent::rowOf(const QModelIndex& index) const

@@ -2,6 +2,7 @@
 // states, the tree, the download button following the marks, a transfer row
 // with its progress and its result, and not one QML warning. MIT.
 #include "../support/ColumnSizingChecks.hpp"
+#include <Telemetry/UX/ColumnArrangement.hpp>
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <Telemetry/UX/DeviceFileTransfers.hpp>
 #include <Telemetry/UX/DeviceFilesModel.hpp>
@@ -34,6 +35,7 @@
 #include <QQuickStyle>
 #include <QQuickItemGrabResult>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QStyleHints>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -113,6 +115,56 @@ const resource::BytesFile largeFile{largeBytes};
 const auto table = resource::filesystem(resource::file("/telemetry/descriptor.bin", descriptorFile),
                                         resource::file("/logs/events.csv", eventsFile),
                                         resource::file("/logs/large.bin", largeFile));
+
+// A descriptor that declares everything a column shows (DV-2): a long enum,
+// a struct, a Command and a Service.
+enum class Stage : std::uint8_t {
+	Idle,
+	Running,
+	Faulted,
+	Servicing,
+	Calibrating
+};
+
+struct Setup {
+	std::uint32_t rateHz = 1000;
+	Stage stage = Stage::Running;
+};
+
+struct Gain {
+	float gain = 1.0f;
+};
+
+struct Facts {
+	float volts = 230.0f;
+	Setup setup{};
+
+	Setup readSetup() noexcept
+	{
+		return setup;
+	}
+
+	void apply(Gain to) noexcept
+	{
+		volts = to.gain;
+	}
+
+	Setup measure(Gain to) noexcept
+	{
+		volts = to.gain;
+		return setup;
+	}
+} facts;
+
+constexpr telemetry::Model factsModel{
+    telemetry::group("facts",
+        telemetry::field("Volts", facts.volts).range(0, 300).unit("V").defaultValue(230).step(0.5),
+        telemetry::field("Stage", facts.setup.stage).defaultValue(Stage::Running),
+        telemetry::field<&Facts::readSetup>("Setup", facts),
+        telemetry::command<&Facts::apply>("Apply", facts),
+        telemetry::service<&Facts::measure>("Measure", facts))};
+constexpr telemetry::descriptor::Descriptor factsDescriptor{factsModel};
+constexpr auto factsPacked = telemetry::descriptor::packDescriptor<factsDescriptor>();
 
 // values.bin as the device serves it, for the Viewer's Values view.
 alignas(32) std::array<std::byte, model.maxScratch() + 1> valuesScratch{};
@@ -260,6 +312,361 @@ QQuickItem* delegateWhere(QObject* root, const char* name, const char* property,
 		if (item->isVisible() && item->property(property) == value)
 			return item;
 	return nullptr;
+}
+
+// DV-2: the Descriptor's columns. Which of them there is room for at each
+// width, the titles over the cells, the unit read with the range, the whole
+// text on hover, the words for a screen reader, the menu's Copy ID and what
+// it asks the host; a column the user hid or asked for.
+void descriptorColumns(QObject* root, const QString& folder)
+{
+	auto* window = qobject_cast<QQuickWindow*>(root);
+	auto* viewer = child(root, "viewer");
+	auto* panel = qobject_cast<QQuickItem*>(child(root, "panel"));
+	CHECK(window && viewer && panel);
+	const auto contentBefore = viewer->property("content");
+	const auto modeBefore = viewer->property("mode");
+	const auto sizeBefore = window->size();
+	CHECK(QDir(folder).mkpath(QStringLiteral("dv2/telemetry")));
+	const auto path = folder + QStringLiteral("/dv2/telemetry/descriptor.bin");
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly) &&
+		      file.write(reinterpret_cast<const char*>(factsPacked.data()), qint64(factsPacked.size())) ==
+		          qint64(factsPacked.size()));
+	}
+	telemetry::ux::OpenFiles open;
+	telemetry::ux::installTelemetryCodecs(open);
+	open.open(path, QStringLiteral("/telemetry/descriptor.bin"));
+	auto* content = open.contentFor(path);
+	CHECK(content && content->decoded());
+	panel->setVisible(false);
+	// The pictures on the panel's own ground, not the harness's window.
+	QQmlComponent groundMaker(qmlContext(viewer)->engine());
+	groundMaker.setData("import QtQuick\nimport Telemetry.UX\nRectangle { z: -1; anchors.fill: parent; "
+	                    "color: Theme.surfaceWindow }", QUrl());
+	std::unique_ptr<QQuickItem> ground(qobject_cast<QQuickItem*>(groundMaker.beginCreate(qmlContext(viewer))));
+	CHECK(ground);
+	groundMaker.completeCreate();
+	// The toolbar's own buttons would hold the viewer wider than 280 px.
+	const auto toolsBefore = viewer->property("editToolsShown");
+	const auto menuBefore = viewer->property("menuButtonShown");
+	viewer->setProperty("editToolsShown", false);
+	viewer->setProperty("menuButtonShown", false);
+	viewer->setProperty("mode", QStringLiteral("decoded"));
+	viewer->setProperty("content", QVariant::fromValue<QObject*>(content));
+	const auto resize = [&](int width, int height = 600) {
+		window->resize(width, height);
+		CHECK(await([&] { return window->width() == width; }));
+		QTest::qWait(60);
+	};
+	resize(1200);
+	CHECK(await([&] { return delegateWhere(root, "descriptorRow", "name", QStringLiteral("facts")) != nullptr; }));
+	auto* view = qobject_cast<QQuickItem*>(child(root, "descriptorView"));
+	auto* tree = qobject_cast<QQuickItem*>(child(root, "descriptorTree"));
+	auto* headings = qobject_cast<QQuickItem*>(child(root, "descriptorHeadings"));
+	auto* layout = child(root, "descriptorColumnLayout");
+	CHECK(view && tree && headings && layout);
+	const auto rows = [&] { return tree->property("rows").toInt(); };
+	tree->forceActiveFocus();
+	QTest::keyClick(window, Qt::Key_Home);
+	QTest::keyClick(window, Qt::Key_Asterisk);
+	// The group's five, the struct's two members, the Command's argument and
+	// the Service's Request and Response with theirs.
+	CHECK(await([&] { return rows() >= 12; }));
+	const auto row = [&](const char* name) {
+		return delegateWhere(root, "descriptorRow", "name", QString::fromLatin1(name));
+	};
+	const auto cell = [&](const char* name, const char* part) {
+		return visualChild(row(name), QStringLiteral("descriptorRow") + QLatin1String(part));
+	};
+	const auto title = [&](const char* part) {
+		return visualChild(headings, QStringLiteral("descriptor") + QLatin1String(part) + QStringLiteral("Heading"));
+	};
+	const auto sceneX = [](QQuickItem* item) { return item->mapToScene(QPointF{}).x(); };
+	const std::array<const char*, 7> parts{"Type", "Access", "Unit", "Range", "Step", "Default", "Id"};
+	const auto shown = [&] {
+		QStringList out;
+		for (const auto* part : parts)
+			if (auto* heading = title(part); heading && heading->isVisible())
+				out << QLatin1String(part);
+		return out.join(QLatin1Char(' '));
+	};
+	// Every row's cells stand under their titles; a column with no title has none.
+	const auto lined = [&] {
+		QList<QQuickItem*> all;
+		visualChildren(tree, QStringLiteral("descriptorRow"), all);
+		int seen = 0;
+		for (auto* item : all) {
+			if (!item->isVisible() || item->property("container").toBool())
+				continue;
+			for (const auto* part : parts) {
+				auto* found = visualChild(item, QStringLiteral("descriptorRow") + QLatin1String(part));
+				auto* heading = title(part);
+				const bool titled = heading && heading->isVisible();
+				if ((found && found->isVisible()) != titled)
+					return false;
+				if (titled && (std::abs(sceneX(found) - sceneX(heading)) > 0.5 ||
+				               std::abs(found->width() - heading->width()) > 0.5))
+					return false;
+				seen += titled;
+			}
+		}
+		return seen > 0;
+	};
+	const auto nameWidth = [&] { return title("Name")->width(); };
+	const auto picture = [&](int width) {
+		const auto shots = qEnvironmentVariable("TELEMETRY_UX_SHOTS");
+		if (shots.isEmpty())
+			return;
+		ground->setParentItem(view);
+		QTest::qWait(100);
+		CHECK(window->grabWindow().save(QDir(shots).filePath(QStringLiteral("descriptor-%1.png").arg(width))));
+	};
+	const auto evaluate = [](QObject* object, const char* expression) {
+		QQmlExpression read(qmlContext(object), object, QString::fromLatin1(expression));
+		return read.evaluate().toString();
+	};
+	// Columns leave in order as the view narrows: Step, ID and Default, then
+	// the unit (into the range), the access, and at last the range.
+	const struct {
+		int width;
+		const char* columns;
+	} sizes[] = {{1200, "Type Access Unit Range Step Default Id"},
+	             {900, "Type Access Unit Range Step Default Id"},
+	             {600, "Type Access Unit Range"},
+	             {420, "Type Range"},
+	             {280, "Type"}};
+	for (const auto& size : sizes) {
+		resize(size.width);
+		CHECK(await([&] { return shown() == QLatin1String(size.columns) && lined(); }));
+		// Name never under 13 em while anything can give.
+		CHECK(nameWidth() >= 173 - 1);
+		// Nothing reaches past the view.
+		CHECK(headings->width() <= view->width() + 0.5 && tree->width() <= view->width() + 0.5);
+		// And midway up their rows.
+		CHECK(midway(tree, "descriptorRow", {"descriptorRowKind", "descriptorRowName", "descriptorRowType",
+		                                     "descriptorRowAccess", "descriptorRowRange", "descriptorRowUnit",
+		                                     "descriptorRowCount"}) >= 12);
+		picture(size.width);
+		// A group's count starts where Type does.
+		auto* count = cell("facts", "Count");
+		CHECK(count && count->isVisible() && std::abs(sceneX(count) - sceneX(title("Type"))) < 0.5);
+	}
+	CHECK(view->property("accessShown").toBool() == false);
+	// The unit stands apart while there is room, and joins the range when not.
+	resize(1200);
+	CHECK(await(lined));
+	CHECK(title("Range")->property("text").toString() == QStringLiteral("Range"));
+	CHECK(cell("Volts", "Range")->property("text").toString() == QStringLiteral("0 to 300") &&
+	      cell("Volts", "Unit")->property("text").toString() == QStringLiteral("V") &&
+	      cell("Volts", "Step")->property("text").toString() == QStringLiteral("0.5") &&
+	      cell("Volts", "Default")->property("text").toString() == QStringLiteral("230") &&
+	      cell("Volts", "Id")->property("text").toString().contains(QLatin1Char(':')));
+	CHECK(cell("rateHz", "Id")->property("text").toString().isEmpty() &&
+	      cell("rateHz", "Step")->property("text").toString().isEmpty());
+	// A long list ends in "…", whole on hover.
+	{
+		const auto whole = QStringLiteral("Idle (0), Running (1), Faulted (2), Servicing (3), Calibrating (4)");
+		auto* range = cell("Stage", "Range");
+		CHECK(range && range->property("text").toString() == whole && range->property("truncated").toBool());
+		QTest::mouseMove(window, range->mapToScene(QPointF(20, range->height() / 2)).toPoint());
+		auto* tip = range->findChild<QObject*>(QStringLiteral("descriptorCellTip"));
+		CHECK(tip && await([&] { return tip->property("visible").toBool(); }) && tip->property("text").toString() == whole);
+		QTest::mouseMove(window, QPoint(1, window->height() - 2));
+	}
+	// A screen reader hears the row, then what its columns say.
+	{
+		auto* volts = row("Volts");
+		CHECK(evaluate(volts, "Accessible.name") == QStringLiteral("Volts, Field, f32, read and write"));
+		const auto id = cell("Volts", "Id")->property("text").toString();
+		CHECK(evaluate(volts, "Accessible.description") ==
+		      QStringLiteral("range 0 to 300 V, step 0.5, default 230, ID %1").arg(id));
+		CHECK(evaluate(row("Request"), "Accessible.name").startsWith(QStringLiteral("Request, part of a Service, ")) &&
+		      evaluate(row("Response"), "Accessible.name").startsWith(QStringLiteral("Response, part of a Service, ")));
+	}
+	resize(420);
+	CHECK(await(lined));
+	CHECK(title("Range")->property("text").toString() == QStringLiteral("Range, unit"));
+	CHECK(cell("Volts", "Range")->property("text").toString() == QStringLiteral("0 to 300 V"));
+	// A column the user asked for goes after the others; one they hid stays away.
+	{
+		const auto set = [&](const char* id, bool on) {
+			bool done = false;
+			CHECK(QMetaObject::invokeMethod(layout, "setShown", Q_RETURN_ARG(bool, done),
+			                                Q_ARG(QString, QString::fromLatin1(id)), Q_ARG(bool, on)));
+		};
+		resize(600);
+		set("default", true);
+		CHECK(await([&] { return shown() == QStringLiteral("Type Access Range Default") && lined(); }));
+		CHECK(title("Range")->property("text").toString() == QStringLiteral("Range, unit"));
+		set("default", false);
+		set("unit", false);
+		CHECK(await([&] { return shown() == QStringLiteral("Type Access Range Id") && lined(); }) ||
+		      (std::fprintf(stderr, "shown: %s\n", qPrintable(shown())), false));
+		// A unit the user hid is not read with the range either.
+		CHECK(cell("Volts", "Range")->property("text").toString() == QStringLiteral("0 to 300"));
+		bool done = false;
+		CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, done)));
+	}
+	// What the user did to the columns comes back through the store, by the
+	// view's key, as after a restart.
+	{
+		resize(1200);
+		auto* store = telemetry::ux::ColumnStore::instance();
+		const auto before = store->layouts();
+		const auto call = [&](const char* method, const char* id, auto value) {
+			bool done = false;
+			CHECK(QMetaObject::invokeMethod(layout, method, Q_RETURN_ARG(bool, done),
+			                                Q_ARG(QString, QString::fromLatin1(id)), Q_ARG(decltype(value), value)));
+			CHECK(done);
+		};
+		call("setWidthEms", "unit", 8.0);
+		call("move", "default", 2);
+		call("setShown", "step", false);
+		const auto sized = [&] {
+			return shown() == QStringLiteral("Type Access Unit Range Default Id") && lined() &&
+			       sceneX(title("Default")) < sceneX(title("Type")) + title("Type")->width() + 40 &&
+			       sceneX(title("Default")) < sceneX(title("Access")) &&
+			       std::abs(title("Unit")->width() - 8 * evaluate(view, "Type.bodyPixels").toDouble()) < 1;
+		};
+		CHECK(await(sized));
+		const auto kept = store->layouts();
+		CHECK(kept.contains(QStringLiteral("viewer.descriptor")));
+		store->setLayouts({});
+		CHECK(await([&] { return shown() == QStringLiteral("Type Access Unit Range Step Default Id"); }));
+		store->setLayouts(kept);
+		CHECK(await(sized));
+		// And in a view made anew.
+		viewer->setProperty("content", contentBefore);
+		CHECK(await([&] { return !row("facts"); }));
+		viewer->setProperty("content", QVariant::fromValue<QObject*>(content));
+		CHECK(await([&] { return row("facts") != nullptr; }));
+		// The view before is gone, not only out of sight.
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		view = qobject_cast<QQuickItem*>(child(root, "descriptorView"));
+		tree = qobject_cast<QQuickItem*>(child(root, "descriptorTree"));
+		headings = qobject_cast<QQuickItem*>(child(root, "descriptorHeadings"));
+		layout = child(root, "descriptorColumnLayout");
+		CHECK(view && tree && headings && layout);
+		tree->forceActiveFocus();
+		QTest::keyClick(window, Qt::Key_Home);
+		QTest::keyClick(window, Qt::Key_Asterisk);
+		CHECK(await([&] { return rows() >= 12 && sized(); }));
+		store->setLayouts(before);
+		CHECK(await([&] { return shown() == QStringLiteral("Type Access Unit Range Step Default Id"); }));
+	}
+	// The header's lines, by the rules of every header (CO-2).
+	for (const int width : {1200, 420}) {
+		resize(width);
+		CHECK(await(lined));
+		auto* sizing = qobject_cast<QQuickItem*>(child(root, "descriptorColumnHeader"));
+		CHECK(sizing && column_sizing::passes(window, sizing, QStringLiteral("descriptor-%1").arg(width)));
+	}
+	// The row's menu: Copy ID, and what it asks a host that shows the device.
+	{
+		resize(900);
+		tree->forceActiveFocus();
+		const auto choose = [&](const char* name) {
+			for (int i = 0; i < rows(); ++i) {
+				QModelIndex index;
+				CHECK(QMetaObject::invokeMethod(tree, "index", Q_RETURN_ARG(QModelIndex, index), Q_ARG(int, i),
+				                                Q_ARG(int, 0)));
+				if (index.data().toString() == QLatin1String(name)) {
+					auto* selection = tree->property("selectionModel").value<QItemSelectionModel*>();
+					selection->setCurrentIndex(index, QItemSelectionModel::NoUpdate);
+					return true;
+				}
+			}
+			return false;
+		};
+		auto* menu = child(root, "descriptorMenu");
+		const auto openMenu = [&] {
+			QTest::keyClick(window, Qt::Key_Menu);
+			CHECK(await([&] { return menu->property("opened").toBool(); }));
+		};
+		const auto closeMenu = [&] {
+			CHECK(QMetaObject::invokeMethod(menu, "close"));
+			CHECK(await([&] { return !menu->property("visible").toBool(); }));
+		};
+		const auto item = [&](const char* name) { return child(root, name); };
+		auto* copyId = item("descriptorCopyId");
+		auto* details = item("descriptorShowDetails");
+		auto* inTree = item("descriptorShowInTree");
+		auto* watch = item("descriptorAddToWatchlist");
+		auto* plot = item("descriptorAddToPlot");
+		CHECK(menu && copyId && details && inTree && watch && plot);
+		CHECK(choose("Volts"));
+		openMenu();
+		// No host that shows the device: nothing is asked of one.
+		CHECK(!details->property("offered").toBool() && !inTree->property("offered").toBool() &&
+		      !watch->property("offered").toBool() && !plot->property("offered").toBool());
+		CHECK(copyId->property("enabled").toBool());
+		const auto id = cell("Volts", "Id")->property("text").toString();
+		QGuiApplication::clipboard()->clear();
+		CHECK(QMetaObject::invokeMethod(copyId, "triggered"));
+		const auto copied = QGuiApplication::clipboard()->text();
+		CHECK(copied.startsWith(id + QStringLiteral(" 0x")) && copied.contains(QStringLiteral(" descriptor 0x")));
+		closeMenu();
+		view->setProperty("endpointsShown", true);
+		QSignalSpy asked(view, SIGNAL(endpointRequested(QString,QString)));
+		CHECK(asked.isValid());
+		const auto ask = [&](const char* name, QObject* entry) {
+			CHECK(choose(name));
+			openMenu();
+			CHECK(entry->property("offered").toBool() && entry->property("enabled").toBool());
+			CHECK(QMetaObject::invokeMethod(entry, "triggered"));
+			closeMenu();
+		};
+		ask("Volts", details);
+		ask("gain", inTree);
+		ask("facts", inTree);
+		CHECK(asked.size() == 3 && asked[0] == (QVariantList{QStringLiteral("facts/Volts"), QStringLiteral("details")}) &&
+		      asked[1].at(0).toString().startsWith(QStringLiteral("facts/")) &&
+		      !asked[1].at(0).toString().contains(QLatin1Char('.')) && asked[1].at(1).toString() == QStringLiteral("tree") &&
+		      asked[2] == (QVariantList{QStringLiteral("facts"), QStringLiteral("tree")}));
+		// The Watchlist and the Plot take a Field that can be read, a member's row
+		// with its Field's path.
+		asked.clear();
+		ask("Volts", watch);
+		ask("rateHz", plot);
+		CHECK(asked.size() == 2 && asked[0] == (QVariantList{QStringLiteral("facts/Volts"), QStringLiteral("watchlist")}) &&
+		      asked[1] == (QVariantList{QStringLiteral("facts/Setup"), QStringLiteral("plot")}));
+		for (const auto* name : {"facts", "Apply", "Measure", "gain", "Request", "Response"}) {
+			CHECK(choose(name));
+			openMenu();
+			CHECK(!watch->property("offered").toBool() && !plot->property("offered").toBool());
+			closeMenu();
+		}
+		// A group has no Details, and a member no ID of its own.
+		CHECK(choose("facts"));
+		openMenu();
+		CHECK(!details->property("offered").toBool() && !copyId->property("offered").toBool());
+		closeMenu();
+		CHECK(choose("rateHz"));
+		openMenu();
+		CHECK(copyId->property("offered").toBool() && !copyId->property("enabled").toBool());
+		closeMenu();
+		view->setProperty("endpointsAway", QStringLiteral("not connected"));
+		CHECK(choose("Volts"));
+		openMenu();
+		CHECK(!details->property("enabled").toBool() && !inTree->property("enabled").toBool() &&
+		      details->property("text").toString() == QStringLiteral("Show &details (not connected)") &&
+		      inTree->property("text").toString() == QStringLiteral("Show in the Device &tree (not connected)") &&
+		      !watch->property("enabled").toBool() && !plot->property("enabled").toBool() &&
+		      watch->property("text").toString() == QStringLiteral("Add to &Watchlist (not connected)") &&
+		      plot->property("text").toString() == QStringLiteral("Add to the Pl&ot (not connected)"));
+		closeMenu();
+		view->setProperty("endpointsShown", false);
+		view->setProperty("endpointsAway", QString());
+	}
+
+	viewer->setProperty("content", contentBefore);
+	viewer->setProperty("mode", modeBefore);
+	CHECK(await([&] { return !row("facts"); }));
+	panel->setVisible(true);
+	window->resize(sizeBefore);
+	CHECK(await([&] { return window->size() == sizeBefore; }));
 }
 
 void press(QObject* target, int key, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
@@ -2340,8 +2747,9 @@ int main(int argc, char** argv)
 					QList<QQuickItem*> types, access;
 					visualChildren(tree, QStringLiteral("descriptorRowType"), types);
 					visualChildren(tree, QStringLiteral("descriptorRowAccess"), access);
-					auto* typeTitle = qobject_cast<QQuickItem*>(child(root, "descriptorTypeHeading"));
-					auto* accessTitle = qobject_cast<QQuickItem*>(child(root, "descriptorAccessHeading"));
+					auto* headings = qobject_cast<QQuickItem*>(child(root, "descriptorHeadings"));
+					auto* typeTitle = visualChild(headings, QStringLiteral("descriptorTypeHeading"));
+					auto* accessTitle = visualChild(headings, QStringLiteral("descriptorAccessHeading"));
 					int seen = 0;
 					for (auto* item : types)
 						if (item->isVisible() && ++seen && std::abs(scene(item) - scene(typeTitle)) > 0.5)
@@ -2574,6 +2982,8 @@ int main(int argc, char** argv)
 		viewer->setProperty("mode", modeBefore);
 		CHECK(await([&] { return !delegateWhere(root, "valuesRow", "name", QStringLiteral("test")); }));
 	}
+
+	descriptorColumns(root, folder.path());
 
 	// Disconnected: back to the words.
 	session.disconnect();

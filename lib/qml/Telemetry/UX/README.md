@@ -986,7 +986,7 @@ title (a sort where the panel sorts), Esc goes back to the rows.
   every panel's arrangement by key: `watchlist.list`, `watchlist.tree`,
   `deviceTree`, `details`, `batch.item`, `batch.list`, `files`,
   `viewer.table.<hash of the headings>` (one per CSV format),
-  `viewer.modbus`, `viewer.values`, `plot.measure`. A host sets `layouts` at
+  `viewer.modbus`, `viewer.values`, `viewer.descriptor`, `plot.measure`. A host sets `layouts` at
   start and saves it on `layoutsChanged`; without one nothing outlives the
   process. With `history` set, Reset Columns is a step of that Undo (kind
   `columns`); moving and sizing are undone by moving and sizing again.
@@ -994,6 +994,28 @@ title (a sort where the panel sorts), Esc goes back to the rows.
   kind, anchor, optional), **`ColumnHeader.qml`** the gestures over the
   titles a panel draws itself; a panel of the host's own can use both the
   same way.
+
+## The Viewer's Descriptor
+
+`DescriptorView` draws every endpoint as a tree with all a descriptor declares
+in columns: **Name, Type, rw, Unit, Range, Step, Default, ID**. An empty cell
+says nothing is declared. Any column but Name can be hidden, moved and sized
+(key `viewer.descriptor`).
+
+- While Name would have under 13 em, a column leaves, in this order: Step, ID,
+  Default, Unit, rw, Range. Type stays. A column the user asked for in the
+  header's menu leaves after all the others. A unit that left for room is read
+  with the range, under **Range, unit**.
+- A long range or list of names ends in "…", whole on hover.
+- The row's menu copies the path (Alt+Shift+C), the ID as the Device tree
+  writes it (with the descriptor it is for), the row or the subtree.
+- A host that can show the endpoint in its own panels sets `endpointsShown`
+  and answers `endpointRequested(path, place)`, `place` being `details`,
+  `tree`, `watchlist` or `plot`, `path` the endpoint's (never a member's) or,
+  for `tree`, a group's too. `endpointsAway` says why it cannot now ("not
+  connected"); the items then stay, switched off, with the reason. The
+  Watchlist and the Plot are offered for a Field that can be read, the Plot
+  where it holds a number (a bool and an enum are drawn as one).
 
 ## Theme and Type
 

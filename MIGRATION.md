@@ -28,6 +28,11 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   `response`); until now the request's stood directly below it and the reply's nowhere. A reply's member has the
   path `actions/Measure -> Mean`. The copies say the same: TSV has the columns `unit`, `range`, `step`, `default`
   and `id` after `typeName`, JSON the keys of those names, text ends a line with ` · range 0 to 300 V`.
+- **The Viewer's Descriptor shows it, in columns.** Name, Type, rw, Unit, Range, Step, Default and ID; any but
+  Name can be hidden, moved and sized, and a narrow view gives them up one by one (Range then carries the unit).
+  A group's count stands where Type starts. The row's menu has **Copy ID**. `DescriptorView` has
+  `endpointsShown`, `endpointsAway` and the signal `endpointRequested(path, place)` for a host that shows an
+  endpoint in its own panels, and `DescriptorContent` the invokable `about(index)`.
 
 - **Columns are sized as they should be (CO-2).** A line stands between every two titles before the
   pointer comes near; its zone is about 12 px, the drag starts at the press and the line stays under the

@@ -163,6 +163,8 @@ FocusScope {
                 id: findField
                 objectName: view.prefix + "Find"
                 Layout.fillWidth: true
+                // A narrow view squeezes the field, never the tree below it.
+                Layout.minimumWidth: 0
                 Layout.maximumWidth: 320
                 placeholderText: view.findPlaceholder
                 Accessible.name: view.findName

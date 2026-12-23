@@ -190,6 +190,13 @@ public:
 	// path, kind, type, access, typeName and the same five). Empty for an
 	// index that is not one of endpoints' current rows.
 	Q_INVOKABLE QString pathOf(const QModelIndex& index) const;
+	// What a shown row is, for the view's strip and menu: {path, endpoint, name,
+	// kind, shownKind, type, mark, idText, idWire, facts, countText, readable,
+	// plottable}; endpoint is the path of the endpoint the row belongs to, a
+	// group's own; readable, that it is a Field that can be read, and plottable,
+	// one with a number in it (a bool or an enum is drawn as one). Empty for an
+	// index that is not one of endpoints' current rows.
+	Q_INVOKABLE QVariantMap about(const QModelIndex& index) const;
 	Q_INVOKABLE QString rowOf(const QModelIndex& index) const;
 	Q_INVOKABLE QString textOf(const QModelIndex& index, const QString& format) const;
 	// Everything shown, the same three ways.
