@@ -13,7 +13,7 @@ Create an application-owned project with matching installed SDK and npm packages
 python -B tools/create_project.py --target web-device --name MyDevice \
   --output /projects/MyDevice --sdk-prefix /installed/sdk \
   --sdk-package /packages/telemetry-sdk-1.0.1.tgz \
-  --ux-package /packages/telemetry-ux-1.0.0.tgz
+  --ux-package /packages/telemetry-ux-1.0.1.tgz
 cd /projects/MyDevice
 python -B prepare.py --export-web cpp
 python -B serve.py --exported
@@ -44,7 +44,7 @@ The same feature is available directly from the checkout:
 ```sh
 python -B examples/web_device_starter/prepare.py --output /external/my-device \
   --sdk-prefix /installed/sdk --sdk-package /packages/telemetry-sdk-1.0.1.tgz \
-  --ux-package /packages/telemetry-ux-1.0.0.tgz --export-web files
+  --ux-package /packages/telemetry-ux-1.0.1.tgz --export-web files
 python -B examples/web_device_starter/serve.py --prepared /external/my-device --exported
 ```
 

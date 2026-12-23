@@ -176,7 +176,7 @@ def main():
         check('add_library(TelemetryUX::style STATIC IMPORTED)' in exported, 'The public style target is missing')
         check(any(path.endswith('share/telemetry-ux/LICENSE') for path in report['installed_sha256_before']),
               'Installed view license is missing')
-        report['module'] = dict(uri='Telemetry.UX', version='1.0', package_version='1.0.0',
+        report['module'] = dict(uri='Telemetry.UX', version='1.0', package_version=(ROOT / 'VERSION').read_text().strip(),
             target='TelemetryUX::configurator', resource_prefix='/qt/qml',
             plugin=False, cachegen=False, sdk_dependency=False, export_sha256=digest(exports[0]),
             qmldir_sha256=digest(qmldirs[0]), config_sha256=digest(configs[0]))

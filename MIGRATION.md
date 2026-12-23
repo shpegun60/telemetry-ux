@@ -3,13 +3,19 @@
 What changes for a user of the library, from 1.0.0 on. The changes before it, and the
 provenance of the sources, are in [doc/History.md](doc/History.md).
 
-## The pair moves to SDK 1.0.1 (December 2026)
+## 1.0.1, with SDK 1.0.1 (December 2026)
 
-SDK `1.0.1` repairs an example and changes no header, target, export or wire format, so an application
-changes nothing. The release pair's SDK is `11028de8ab1db4eff1aa17b9659e162d2e45aa80`.
+A correction release: an application changes nothing.
 
-`tools/create_project.py` and `examples/structured_client/serve.py` asked for the packages at exactly
-`1.0.0` and refused SDK `1.0.1`. They take any `1.x` now, as `find_package(Telemetry 1.0.0 ...)` does.
+- **The project creator takes any SDK 1.x.** `tools/create_project.py` and
+  `examples/structured_client/serve.py` asked for the packages at exactly `1.0.0` and refused SDK
+  `1.0.1`. They take any `1.x` now, as `find_package(Telemetry 1.0.0 ...)` does.
+- **Device tree:** after a disconnect, one frame drew "Connect to see..." over the rows it replaces.
+- **The Inspector's `--check-device`** took a grid row of an array for a part of an element's path and
+  refused a board with one.
+
+The pair's SDK is `11028de8ab1db4eff1aa17b9659e162d2e45aa80` (`1.0.1`): it repairs an example and
+changes no header, target, export or wire format.
 
 ## UX 1.0.0 and the pair moves to SDK 1.0.0 (December 2026)
 
