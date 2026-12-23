@@ -324,10 +324,10 @@ ThemedPane {
     function typeByRoom(width) { return nameRoom(width, typeWidth(width)) >= Type.bodyPixels * 7.2 }
     // Held while a line is dragged: a column that came or went by room would
     // take the line from under the pointer.
-    property var typeHeld: null
+    QtObject { id: dragged; property var typeHeld: null }
     function typeShown(width) {
         return typeVisibility === "shown" ? true : typeVisibility === "hidden" ? false
-             : typeHeld !== null ? typeHeld === true : typeByRoom(width)
+             : dragged.typeHeld !== null ? dragged.typeHeld === true : typeByRoom(width)
     }
     // Value and Type hang from the right edge in the user's order.
     function typeX(width) {
@@ -680,7 +680,7 @@ ThemedPane {
             guideHeight: heading.view ? heading.view.height : 0
             fromRight: true
             automatic: ({type: panel.typeByRoom(heading.tableWidth)})
-            onResizingChanged: panel.typeHeld = resizing >= 0 ? panel.typeShown(heading.tableWidth) : null
+            onResizingChanged: dragged.typeHeld = resizing >= 0 ? panel.typeShown(heading.tableWidth) : null
             onLeave: if (heading.view) heading.view.forceActiveFocus()
         }
     }
