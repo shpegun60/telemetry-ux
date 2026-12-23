@@ -2,31 +2,29 @@
 # Qt 6.12 places it under /qt/qml, a default import path.
 # The module's files, a directory per topic; the contracts and what every panel shares stay here.
 set(_topics controls trees device_tree details watchlist plot files undo)
+# (the order is the installed qmldir's)
 set(_qml
-    BatchAddRow.qml BatchPanel.qml ModbusExportDialog.qml LogLine.qml
-    controls/ThemedPane.qml controls/PathAddRow.qml controls/PathAddRowCandidate.qml
+    controls/ThemedPane.qml details/Configurator.qml details/FieldEditor.qml
+    details/CommandPanel.qml details/ServicePanel.qml details/EndpointPanel.qml
+    device_tree/EndpointTreePanel.qml device_tree/EndpointTreeRow.qml watchlist/WatchlistPanel.qml
+    controls/PathAddRow.qml controls/PathAddRowCandidate.qml plot/PlotAddChip.qml
+    watchlist/WatchAddRow.qml BatchAddRow.qml BatchPanel.qml plot/TracePlot.qml
     controls/PlainToolTip.qml controls/Theme.qml controls/Type.qml controls/ProgressLine.qml
-    controls/LinkButton.qml controls/RowCheckBox.qml controls/Chevron.qml controls/FoldTitle.qml
-    controls/IconToolButton.qml controls/KindIcon.qml controls/ErrorGlyph.qml controls/PathLabel.qml
-    controls/TypeLabel.qml controls/RowMenu.qml controls/RowMenuItem.qml
-    controls/RowMenuSeparator.qml
-    trees/TreeChevron.qml trees/HouseTree.qml trees/ColumnHeader.qml trees/TreeGuides.qml
-    trees/TreeBranch.js trees/TreeKeys.js trees/BranchGuide.qml trees/TreeRowFill.qml
-    device_tree/EndpointTreePanel.qml device_tree/EndpointTreeRow.qml device_tree/KindsMenuItem.qml
-    device_tree/DragBadge.qml device_tree/DropGhost.qml
-    details/Configurator.qml details/FieldEditor.qml details/CommandPanel.qml
-    details/ServicePanel.qml details/EndpointPanel.qml details/ValueProperties.qml
-    details/ValueCell.qml details/GridCells.qml details/FoldMemory.qml
-    watchlist/WatchlistPanel.qml watchlist/WatchAddRow.qml
-    plot/PlotAddChip.qml plot/TracePlot.qml
-    files/DeviceFileRow.qml files/DeviceFileAccessLetter.qml files/DeviceFilesPanel.qml
-    files/FileViewer.qml files/HexPane.qml files/InspectorTable.qml files/DeviceFileMenu.qml
-    files/DeviceTransfersPanel.qml files/DeviceFileProperties.qml files/ModbusMapView.qml
+    controls/LinkButton.qml files/DeviceFileRow.qml files/DeviceFileAccessLetter.qml
+    files/DeviceFilesPanel.qml files/FileViewer.qml files/HexPane.qml files/InspectorTable.qml
+    files/DeviceFileMenu.qml files/DeviceTransfersPanel.qml controls/RowCheckBox.qml
+    controls/Chevron.qml trees/TreeChevron.qml controls/FoldTitle.qml files/DeviceFileProperties.qml
+    details/ValueProperties.qml ModbusExportDialog.qml files/ModbusMapView.qml
     files/DescriptorView.qml files/DescriptorRow.qml files/ValuesView.qml files/ValuesRow.qml
     files/FindBar.qml files/TextPane.qml files/TablePane.qml files/CapabilityView.qml
-    files/JsonView.qml files/DecodedTreeView.qml files/UnsavedChangesDialog.qml
-    files/FileEditTools.qml
-    undo/UndoNotice.qml undo/UndoButtons.qml)
+    files/JsonView.qml files/DecodedTreeView.qml trees/HouseTree.qml files/UnsavedChangesDialog.qml
+    controls/IconToolButton.qml files/FileEditTools.qml details/ValueCell.qml details/GridCells.qml
+    details/FoldMemory.qml trees/ColumnHeader.qml undo/UndoNotice.qml undo/UndoButtons.qml
+    controls/KindIcon.qml controls/ErrorGlyph.qml controls/PathLabel.qml
+    device_tree/KindsMenuItem.qml controls/TypeLabel.qml device_tree/DragBadge.qml
+    device_tree/DropGhost.qml LogLine.qml trees/TreeGuides.qml trees/TreeBranch.js trees/TreeKeys.js
+    controls/RowMenu.qml controls/RowMenuItem.qml controls/RowMenuSeparator.qml
+    trees/BranchGuide.qml trees/TreeRowFill.qml)
 # The installed headers, flat: Telemetry/UX/<name>.
 set(_headers
     PresentationOverlay.hpp QmlTypes.hpp EventLog.hpp PanelFacet.hpp PanelProvider.hpp ModbusMap.hpp
