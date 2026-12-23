@@ -163,6 +163,10 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   Service or a Batch is on the way a pick is refused as before; a lost connection or a new descriptor
   drops the kept one.
 
+- **The Batch's list is wider side by side, and its transfer heading stays.** The list takes 60 % of
+  the panel (320 to 760 px) where it took half (at most 520); under 720 px nothing changes, and the
+  rule still drags. The current transfer's heading stays at the top while the list scrolls.
+
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 
 A correction release: an application changes nothing.

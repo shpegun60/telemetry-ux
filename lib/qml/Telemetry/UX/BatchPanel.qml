@@ -521,7 +521,7 @@ ThemedPane {
             Item {
                 id: listColumn
                 objectName: "batchListColumn"
-                SplitView.preferredWidth: Math.max(320, Math.min(520, Math.floor(batchSplit.width / 2)))
+                SplitView.preferredWidth: Math.max(320, Math.min(760, Math.floor(batchSplit.width * 0.6)))
                 SplitView.minimumWidth: batchSplit.sideBySide ? 320 : 0
                 SplitView.fillWidth: false
                 // Narrow: the header, up to eight rows, the "+" row and its
@@ -619,6 +619,8 @@ ThemedPane {
                         // its header, the first too; one transfer draws nothing new.
                         section.property: panel.transferCount > 1 ? "transfer" : ""
                         section.criteria: ViewSection.FullString
+                        // The current transfer's heading stays in sight.
+                        section.labelPositioning: ViewSection.InlineLabels | ViewSection.CurrentLabelAtStart
                         section.delegate: Item {
                             id: header
                             objectName: "batchTransferHeader"
@@ -645,6 +647,8 @@ ThemedPane {
                             readonly property string tip: !transfer ? "" : stoppedHere
                                 ? qsTr("A run stops before the next transfer when an item is not done. %1").arg(transfer.why) : transfer.why
                             Accessible.description: tip
+                            // Rows pass under the heading that stays.
+                            Rectangle { anchors.fill: parent; color: Theme.surfaceWindow }
                             HoverHandler { id: headerHover }
                             PlainToolTip {
                                 visible: headerHover.hovered && !!header.transfer
@@ -685,8 +689,21 @@ ThemedPane {
                                 color: Theme.textMuted
                             }
                         }
-                        onCurrentIndexChanged: if (currentIndex >= 0 && panel.batch && currentIndex !== panel.batch.selection)
-                            panel.batch.select(currentIndex)
+                        onCurrentIndexChanged: {
+                            if (currentIndex >= 0 && panel.batch && currentIndex !== panel.batch.selection)
+                                panel.batch.select(currentIndex)
+                            Qt.callLater(underHeading.clear)
+                        }
+                        // A row reached with Up never stays under the heading
+                        // that stays at the top.
+                        QtObject {
+                            id: underHeading
+                            function clear() {
+                                const row = items.currentItem
+                                if (row && panel.transferCount > 1 && row.y - items.contentY < Type.rowHeight)
+                                    items.contentY = Math.max(items.originY, row.y - Type.rowHeight)
+                            }
+                        }
                         // Down from the last item, or Insert, goes to the "+" row.
                         Keys.onUpPressed: event => {
                             if (event.modifiers & Qt.AltModifier) {

@@ -263,12 +263,12 @@ private:
 class Batch final : public telemetry::ux::BatchList {
 	Q_OBJECT
 public:
-	enum Role { Name = Qt::UserRole + 1, Operation, Status, HasValue, Historical, Line, Changed, Failed, Uid, Outcome };
+	enum Role { Name = Qt::UserRole + 1, Operation, Status, HasValue, Historical, Line, Changed, Failed, Uid, Outcome, Transfer };
 	explicit Batch(Provider* shown) : shownItem(shown)
 	{
 		items_.setItemRoleNames({{Name, "name"}, {Operation, "operation"}, {Status, "status"}, {HasValue, "hasValue"},
 		                        {Historical, "historical"}, {Line, "line"}, {Changed, "changed"}, {Failed, "failed"},
-		                        {Uid, "uid"}, {Outcome, "outcome"}});
+		                        {Uid, "uid"}, {Outcome, "outcome"}, {Transfer, "transfer"}});
 	}
 	QAbstractItemModel* items() const override { return &items_; }
 	ux::EndpointDetails* item() const override { return shownItem; }
@@ -1165,10 +1165,10 @@ int main(int argc, char** argv)
 			};
 			if (exact) {
 				const auto at760 = sizes(760);
-				CHECK(near(at760.first, 380) && near(at760.second, 379));
+				CHECK(near(at760.first, 456) && near(at760.second, 303));
 				CHECK(split->property("orientation").toInt() == Qt::Horizontal);
 				const auto at1200 = sizes(1200);
-				CHECK(near(at1200.first, 520) && near(at1200.second, 679));
+				CHECK(near(at1200.first, 720) && near(at1200.second, 479));
 			}
 			sizes(719);
 			CHECK(split->property("orientation").toInt() == Qt::Vertical);
@@ -1383,7 +1383,8 @@ int main(int argc, char** argv)
 				// sent goes at once; going again from item 33 asks.
 				const auto transfer = [](int index, int first, int last, const char* state) {
 					return QVariantMap{{QStringLiteral("index"), index}, {QStringLiteral("first"), first}, {QStringLiteral("last"), last},
-					                   {QStringLiteral("state"), QLatin1String(state)}, {QStringLiteral("stateText"), QLatin1String(state)}};
+					                   {QStringLiteral("state"), QLatin1String(state)}, {QStringLiteral("stateText"), QLatin1String(state)},
+					                   {QStringLiteral("why"), QString{}}};
 				};
 				batch.total = 170;
 				batch.resume = 33;
@@ -1408,6 +1409,49 @@ int main(int argc, char** argv)
 				batch.changed();
 				settle(4);
 				CHECK(!link->isVisible() && unsent->isVisible());
+				// The current transfer's heading stays in sight while the list
+				// scrolls, and Up never takes the row under it.
+				{
+					batch.items_.clear();
+					for (int i = 0; i < 96; ++i) {
+						batch.add(QStringLiteral("measure/Current"), QStringLiteral("read"), QString{}, QStringLiteral("Read"));
+						batch.items_.item(i)->setData(QString::number(i / 32 + 1), Batch::Transfer);
+					}
+					batch.moved = {transfer(1, 1, 32, "done"), transfer(2, 33, 64, "done"), transfer(3, 65, 96, "done")};
+					batch.total = 96;
+					batch.changed();
+					settle(4);
+					const auto row = size("rowHeight");
+					// The heading standing at the top of the list, if any.
+					const auto pinned = [&] {
+						QList<QQuickItem*> headings;
+						collect(list, QStringLiteral("batchTransferHeader"), headings);
+						for (auto* heading : headings)
+							if (heading->isVisible() && near(heading->y() - list->property("contentY").toReal(), 0))
+								return need(heading, "batchTransferTitle")->property("text").toString();
+						return QString{};
+					};
+					QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, 90), Q_ARG(int, 0));
+					settle(4);
+					CHECK(pinned().startsWith(QStringLiteral("Transfer 3 of 3")));
+					list->setProperty("currentIndex", 95);
+					QMetaObject::invokeMethod(list, "positionViewAtEnd");
+					QMetaObject::invokeMethod(list, "forceActiveFocus");
+					settle(4);
+					for (int step = 0; step < 40; ++step) {
+						QTest::keyClick(window, Qt::Key_Up);
+						settle();
+						auto* current = list->property("currentItem").value<QQuickItem*>();
+						CHECK(current && current->y() - list->property("contentY").toReal() >= row - 0.75);
+					}
+					CHECK(list->property("currentIndex").toInt() == 55 && pinned().startsWith(QStringLiteral("Transfer 2 of 3")));
+					shot(window, output, QStringLiteral("batch-heading") + (exact ? QString{} : QStringLiteral("-125")));
+					batch.items_.clear();
+					batch.total = 0;
+				}
+				batch.add(QStringLiteral("control/Scale"), QStringLiteral("service"), QStringLiteral("value=0 factor=0"), QStringLiteral("–"));
+				batch.add(QStringLiteral("control/Reset"), QStringLiteral("command"), QString{}, QStringLiteral("–"));
+				batch.add(QStringLiteral("device/Config"), QStringLiteral("read"), QString{}, QStringLiteral("–"));
 				batch.moved.clear();
 				batch.resume = 0;
 				batch.repeat.clear();
@@ -1533,7 +1577,7 @@ int main(int argc, char** argv)
 			if (shots)
 				CHECK(!power->property("elided").toBool() && !need(power, "pathLabelLeaf")->property("truncated").toBool());
 			sweep(1200, "batch-paths-1200-hover");
-			// At 1,200 px the list is 520 px and every row is whole (the
+			// At 1,200 px the list is 720 px and every row is whole (the
 			// design's 100 %; at 125 % the rules above hold).
 			for (auto* row : shots ? all(batchPanel, QStringLiteral("batchRow")) : QList<QQuickItem*>{}) {
 				CHECK(!need(row, "batchRowPath")->property("elided").toBool());
