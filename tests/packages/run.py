@@ -68,6 +68,19 @@ def layers():
     return files
 
 
+def quoted():
+    """A quoted include finds a file only from the including header's own directory, so it must
+    lie there. Telemetry.UX quotes nothing: its directory is under no include root, a build tree
+    reaches it through forwarding headers, and its files may move between topic directories."""
+    wrong = []
+    for path in sorted(LIB.rglob('*.hpp')):
+        for name in re.findall(r'#\s*include\s*"([^"]+)"', path.read_text(encoding='utf8')):
+            if LIB / 'qml/Telemetry/UX' in path.parents or not (path.parent / name).is_file():
+                wrong.append(f'{path.relative_to(ROOT).as_posix()}: "{name}" must be <Telemetry/...>')
+    if wrong:
+        raise RuntimeError('a source-tree consumer may not find these includes:\n' + '\n'.join(wrong))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('--build-dir', '--sdk-prefix', '--qt-prefix'):
@@ -107,6 +120,7 @@ def main():
                 '-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF', '-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF']
 
     try:
+        quoted()
         report['layers'] = layers()
         for name, (with_sdk, options, has, default) in CONFIGURATIONS.items():
             chosen = dict(each.split('=') for each in options.split())

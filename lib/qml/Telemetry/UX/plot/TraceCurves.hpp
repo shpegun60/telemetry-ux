@@ -3,7 +3,7 @@
 #define TELEMETRY_UX_TRACE_CURVES_HPP
 #pragma once
 
-#include "TraceFrame.hpp"
+#include <Telemetry/UX/TraceFrame.hpp>
 #include <QtCanvasPainter/QCanvasPainterItem>
 #include <memory>
 

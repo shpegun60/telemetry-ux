@@ -90,6 +90,9 @@ qt_add_qml_module(telemetry_ux_configurator STATIC NO_PLUGIN NO_CACHEGEN
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     QML_FILES ${_qml}
     OUTPUT_TARGETS _telemetry_ux_qml_objects)
+# Qt Creator shows the files as they lie on the disk, a topic's C++ beside its QML; this is no
+# list to keep, it is the lists the module is built from.
+source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${_qml} ${_headers} ${_sources})
 add_library(TelemetryUX::configurator ALIAS telemetry_ux_configurator)
 set_target_properties(telemetry_ux_configurator PROPERTIES EXPORT_NAME configurator)
 target_sources(telemetry_ux_configurator PRIVATE ${_sources} ${_headers})

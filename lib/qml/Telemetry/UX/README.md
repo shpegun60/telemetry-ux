@@ -17,7 +17,8 @@ Viewer) and `undo`. The contracts and what every panel shares stay at the top.
 A directory is where a file lies, not part of its name. The module is flat for a program:
 `qrc:/qt/qml/Telemetry/UX/<name>.qml`, and `<Telemetry/UX/<name>.hpp>` from the installed package
 and from the source tree alike, where a header of one line in the build directory includes the
-real one. A header that is installed includes another by that public name, so that it can be moved.
+real one. A header that is installed includes another by that public name, so that it can be moved;
+`tests/packages` stops on a quoted include that would not be found.
 
 ## Public and internal QML types (frozen in 1.0.0)
 
