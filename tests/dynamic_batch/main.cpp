@@ -1062,6 +1062,12 @@ void wayOn()
 	finish();
 	CHECK(batch.repeatWords(-1).isEmpty() &&
 	      batch.repeatWords(1) == QStringLiteral("Item 2 already ran; executing from item 2 runs it again."));
+	// Items with a gap between them are named one by one, not as a range.
+	std::vector<ux::BatchRow> gap(5, readRow(peer));
+	gap[0] = gap[4] = write;
+	CHECK(batch.clear() && batch.add(gap) && batch.execute());
+	finish();
+	CHECK(batch.repeatWords(0) == QStringLiteral("Items 1 and 5 already ran; executing from item 1 runs them again."));
 	// Reads ask nothing, unknown or done.
 	CHECK(batch.clear() && batch.add(std::vector<ux::BatchRow>(70, readRow(peer))) && batch.execute());
 	finish();

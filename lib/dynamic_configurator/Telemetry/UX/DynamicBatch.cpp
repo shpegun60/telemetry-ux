@@ -1528,15 +1528,12 @@ QString DynamicBatch::repeatWords(int from) const
 		                                     std::uint8_t(row.result.value(QStringLiteral("endpointStatus")).toUInt()))))
 			ran.push_back(at);
 	}
-	const auto range = [](const std::vector<int>& at) {
-		return QStringLiteral("%L1-%L2").arg(at.front() + 1).arg(at.back() + 1);
-	};
 	if (may.empty()) {
 		if (ran.empty())
 			return {};
 		return ran.size() == 1
 		           ? batchSaid("Item %L1 already ran; executing from item %L2 runs it again.").arg(ran.front() + 1).arg(from + 1)
-		           : batchSaid("Items %1 already ran; executing from item %L2 runs them again.").arg(range(ran)).arg(from + 1);
+		           : batchSaid("Items %1 already ran; executing from item %L2 runs them again.").arg(numberNames(ran)).arg(from + 1);
 	}
 	// The unknown first.
 	if (ran.empty())
@@ -1550,7 +1547,7 @@ QString DynamicBatch::repeatWords(int from) const
 	                                         .arg(rows[std::size_t(may.front())].name)
 	                                   : batchSaid("Items %1 may already have run on the device").arg(numberNames(may));
 	return ran.size() == 1 ? batchSaid("%1, and item %L2 already ran. Send them again?").arg(first).arg(ran.front() + 1)
-	                       : batchSaid("%1, and items %2 already ran. Send them again?").arg(first, range(ran));
+	                       : batchSaid("%1, and items %2 already ran. Send them again?").arg(first, numberNames(ran));
 }
 
 bool DynamicBatch::add(std::vector<BatchRow> rows)
