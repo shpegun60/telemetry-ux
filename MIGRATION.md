@@ -7,6 +7,13 @@ provenance of the sources, are in [doc/History.md](doc/History.md).
 
 Compatible additions, for `1.1.0`. An application changes nothing.
 
+- **A decoded view can ask the host for an endpoint.** `FileViewer` has `endpointsShown` and the signal
+  `endpointRequested(path, place)` with the places `"details"`, `"tree"`, `"watchlist"` and `"plot"`. For the
+  first two the path is the endpoint's, without member or `#call`; for the last two it is the row's own value
+  path, member or element included, and only a Field's rows send them. It passes `endpointsShown` and
+  `endpointsAway` (why the device cannot be asked) to a codec's view that declares them, and takes its
+  `endpointRequested`. `ModbusMapView` declares all three; `ModbusMapContent` has `endpointOf`. A host that
+  sets nothing sees no new menu items.
 - **The Viewer's Modbus map stands on the common table.** Path, Table, FC, Access, Type and the rest, with
   *Address* and *Modicon* that do not scroll away; *Name*, *Default*, *Origin* and the new *Decimal* (the
   address counted from 0) are hidden until chosen in the header's menu. It has rows selected and copied, a

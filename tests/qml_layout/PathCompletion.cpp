@@ -62,6 +62,7 @@
 #include <array>
 #include <cstdio>
 #include <functional>
+#include <tuple>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -1217,11 +1218,48 @@ ApplicationWindow {
 							settle();
 							auto* bar = any(item, QStringLiteral("modbusMapGotoBar"));
 							CHECK(bar && bar->isVisible() == map);
+							auto* shown = any(item, QStringLiteral("modbusMapView"));
+							CHECK(shown && !shown->property("endpointsShown").toBool());
+							item->setProperty("endpointsShown", true);
+							settle();
+							// The bare map is of no connected device; this Viewer has none either.
+							CHECK(shown->property("endpointsShown").toBool() &&
+							      shown->property("endpointsAway").toString() == QStringLiteral("not connected"));
+							item->setProperty("deviceConnected", true);
+							settle();
+							CHECK(shown->property("endpointsAway").toString().isEmpty());
+							QSignalSpy asked(item, SIGNAL(endpointRequested(QString, QString)));
+							CHECK(QMetaObject::invokeMethod(shown, "endpointRequested", Q_ARG(QString, QStringLiteral("a/B")),
+							                                Q_ARG(QString, QStringLiteral("tree"))));
+							CHECK(asked.count() == 1 && asked.at(0).at(0).toString() == QStringLiteral("a/B") &&
+							      asked.at(0).at(1).toString() == QStringLiteral("tree"));
 							item->setParentItem(nullptr);
 						}
 						shownViewer.reset();
 						settle();
 					}
+				}
+				// MV-1d: a decoded view without the endpoint names is left alone.
+				{
+					const auto descriptorFile = writeBin("viewed-descriptor.bin", descriptorBytes);
+					viewerFiles.open(descriptorFile, QStringLiteral("/telemetry/descriptor.bin"));
+					auto* opened = viewerFiles.contentFor(descriptorFile);
+					CHECK(opened && opened->decoded() != nullptr);
+					engine.rootContext()->setContextProperty(QStringLiteral("viewedContent"), opened);
+					QQmlComponent viewerView(&engine);
+					viewerView.setData("import QtQuick\nimport Telemetry.UX\nFileViewer { width: 900; height: 400; "
+					                   "content: viewedContent; endpointsShown: true }",
+					                   QUrl(QStringLiteral("qrc:/test_viewer_descriptor.qml")));
+					std::unique_ptr<QObject> shownViewer(viewerView.create());
+					CHECK(shownViewer != nullptr);
+					if (auto* item = qobject_cast<QQuickItem*>(shownViewer.get())) {
+						item->setParentItem(window->contentItem());
+						settle();
+						CHECK(!item->property("goable").toBool());
+						item->setParentItem(nullptr);
+					}
+					shownViewer.reset();
+					settle();
 				}
 				// The view says the state in the ordinary secondary text colour, without
 				// the table or a warning.
@@ -1505,6 +1543,78 @@ ApplicationWindow {
 				      menuHas(menu, "modbusMapCopyAddress") && menuHas(menu, "tableCopyTitles"));
 				CHECK(QMetaObject::invokeMethod(menu, "close"));
 				settle();
+				// MV-1d: a row asks the host for its endpoint. Without a host that
+				// answers there is nothing to ask.
+				CHECK(!menuHas(menu, "modbusMapShowDetails"));
+				CHECK(item->setProperty("endpointsShown", true));
+				QSignalSpy asked(item, SIGNAL(endpointRequested(QString, QString)));
+				// A member's row, and a call's part.
+				int member = -1, part = -1;
+				for (int row = 0; row < joined.rows().size(); ++row) {
+					const auto names = joined.endpointOf(row);
+					const QString value = names.value(QStringLiteral("value")).toString();
+					if (member < 0 && value.startsWith(names.value(QStringLiteral("endpoint")).toString() + QLatin1Char('.')))
+						member = row;
+					if (part < 0 && value.isEmpty())
+						part = row;
+				}
+				CHECK(member >= 0 && part >= 0);
+				const auto menuOf = [&](int row) {
+					CHECK(QMetaObject::invokeMethod(pane, "showCell", Q_ARG(QVariant, row), Q_ARG(QVariant, 2)));
+					table->clearPicked();
+					settle();
+					rowsView->forceActiveFocus();
+					key(Qt::Key_Menu);
+					CHECK(menu->property("visible").toBool());
+				};
+				const auto choose = [&](const char* name) {
+					for (int i = 0; i < menu->property("count").toInt(); ++i) {
+						QQuickItem* entry = nullptr;
+						QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, entry), Q_ARG(int, i));
+						if (entry && entry->objectName() == QLatin1String(name)) {
+							const bool able = entry->isEnabled();
+							if (able)
+								QMetaObject::invokeMethod(entry, "click");
+							QMetaObject::invokeMethod(menu, "close");
+							settle();
+							return able ? entry->property("text").toString() : QString();
+						}
+					}
+					return QString();
+				};
+				const auto names = joined.endpointOf(member);
+				const QString endpoint = names.value(QStringLiteral("endpoint")).toString();
+				const QString value = names.value(QStringLiteral("value")).toString();
+				for (const auto& [name, place, path] :
+				     {std::tuple{"modbusMapShowDetails", "details", endpoint}, std::tuple{"modbusMapShowInTree", "tree", endpoint},
+				      std::tuple{"modbusMapWatch", "watchlist", value}, std::tuple{"modbusMapPlot", "plot", value}}) {
+					asked.clear();
+					menuOf(member);
+					CHECK(!choose(name).isEmpty());
+					CHECK(asked.count() == 1);
+					SAME(asked.at(0).at(0).toString(), path);
+					SAME(asked.at(0).at(1).toString(), QString::fromLatin1(place));
+				}
+				// A call's part is neither watched nor plotted.
+				menuOf(part);
+				CHECK(menuHas(menu, "modbusMapShowDetails") && !menuHas(menu, "modbusMapWatch") &&
+				      !menuHas(menu, "modbusMapPlot"));
+				CHECK(QMetaObject::invokeMethod(menu, "close"));
+				settle();
+				// Enter is Show details.
+				asked.clear();
+				CHECK(QMetaObject::invokeMethod(pane, "showCell", Q_ARG(QVariant, member), Q_ARG(QVariant, 2)));
+				rowsView->forceActiveFocus();
+				key(Qt::Key_Return);
+				CHECK(asked.count() == 1 && asked.at(0).at(1).toString() == QStringLiteral("details"));
+				// Where it cannot be asked: off, with the reason, and Enter does nothing.
+				CHECK(item->setProperty("endpointsAway", QStringLiteral("not connected")));
+				asked.clear();
+				menuOf(member);
+				CHECK(menuHas(menu, "modbusMapShowDetails"));
+				CHECK(choose("modbusMapShowDetails").isEmpty());
+				key(Qt::Key_Return);
+				CHECK(asked.isEmpty());
 				item->setParentItem(nullptr);
 			}
 			shownMap.reset();

@@ -83,7 +83,8 @@ ModbusMapContent::ModbusMapContent(const QByteArray& bytes, const QByteArray& de
 			for (const auto& row : map.rows) {
 				rows_.push_back(modbus_export::cells(row));
 				places_.push_back({static_cast<std::uint8_t>(row.table), row.address, row.registers, row.writable,
-				                   row.modicon, row.fieldPath});
+				                   row.modicon, row.fieldPath,
+				                   row.category == wire::Category::Field ? row.path : QString()});
 			}
 			makeTable();
 			return;
@@ -129,7 +130,7 @@ ModbusMapContent::ModbusMapContent(const QByteArray& bytes, const QByteArray& de
 		row.part = entry.part;
 		row.withRequest = requests.contains(keyOf(entry));
 		places_.push_back({static_cast<std::uint8_t>(entry.table), entry.address, static_cast<std::uint8_t>(entry.span()),
-		                   entry.writable(), entry.modicon(), QString()});
+		                   entry.writable(), entry.modicon(), QString(), QString()});
 		rows_.push_back(QStringList{modbus_rows::hexAddress(entry.address), QString::number(entry.modicon()),
 		                            modbus_rows::tableWords(entry.table), modbus_rows::functionCodes(row),
 		                            QStringLiteral("0x%1").arg(entry.packedId, 8, 16, QLatin1Char('0')),
@@ -377,6 +378,17 @@ QString ModbusMapContent::addressWords(int row) const
 	return tr("%1 to %2 · %3 to %4 in decimal · %5 to %6 Modicon")
 	    .arg(hexWords(place.address), hexWords(last), QString::number(place.address), QString::number(last), modicon,
 	         QString::number(place.modicon + place.span - 1));
+}
+
+QVariantMap ModbusMapContent::endpointOf(int row) const
+{
+	if (row < 0 || row >= static_cast<int>(places_.size()) || places_[static_cast<std::size_t>(row)].endpoint.isEmpty())
+		return {};
+	const auto& place = places_[static_cast<std::size_t>(row)];
+	QVariantMap result{{QStringLiteral("endpoint"), place.endpoint}};
+	if (!place.value.isEmpty())
+		result.insert(QStringLiteral("value"), place.value);
+	return result;
 }
 
 bool ModbusMapContent::names(const QString& devicePath)

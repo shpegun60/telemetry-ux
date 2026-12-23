@@ -75,6 +75,9 @@ Pane {
     property bool editToolsShown: true
     // The `⋯` button on the top row; false when the host has one of its own.
     property bool menuButtonShown: true
+    // The host shows the device's endpoints and answers endpointRequested; a
+    // decoded view then offers them from its rows.
+    property bool endpointsShown: false
     readonly property bool ready: !!content && content.loaded
     readonly property bool reading: !!content && content.loading
     readonly property string problem: content ? content.problem : ""
@@ -93,6 +96,11 @@ Pane {
         return path.substring(path.lastIndexOf("/") + 1)
     }
 
+    // A decoded view's row asks for its endpoint. For "details" and "tree" path
+    // is the endpoint's, without member or #call; for "watchlist" and "plot" it
+    // is the row's own value path, member or element included, and only a
+    // Field's rows ask these.
+    signal endpointRequested(string path, string place)
     signal reloadRequested()
     signal cancelRequested()
     signal openExternallyRequested(string localFile)
@@ -682,6 +690,30 @@ Pane {
                         if (viewer.content && viewer.content.retiring === true)
                             viewer.prepareForUnload()
                     }
+                }
+                // A codec's view takes these only if it declares them.
+                Binding {
+                    target: decodedView.item
+                    property: "endpointsShown"
+                    value: viewer.endpointsShown
+                    when: !!decodedView.item && decodedView.item.endpointsShown !== undefined
+                    restoreMode: Binding.RestoreNone
+                }
+                Binding {
+                    target: decodedView.item
+                    property: "endpointsAway"
+                    when: !!decodedView.item && decodedView.item.endpointsAway !== undefined
+                    restoreMode: Binding.RestoreNone
+                    // Why the device cannot be asked about this file's endpoints now.
+                    value: viewer.content && viewer.content.decoded && viewer.content.decoded.binding === "other"
+                           ? qsTr("another firmware's map")
+                           : viewer.otherDescriptor ? qsTr("another firmware's descriptor")
+                           : !viewer.deviceConnected ? qsTr("not connected") : ""
+                }
+                Connections {
+                    target: decodedView.item
+                    ignoreUnknownSignals: true
+                    function onEndpointRequested(path, place) { viewer.endpointRequested(path, place) }
                 }
                 function prepareItem() {
                     if (item && typeof item.prepareForUnload === "function")

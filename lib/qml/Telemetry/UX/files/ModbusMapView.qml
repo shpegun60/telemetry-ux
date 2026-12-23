@@ -21,6 +21,13 @@ FocusScope {
     required property var decoded
     property var content: null
 
+    // A host that shows the device's endpoints sets endpointsShown and answers
+    // endpointRequested; endpointsAway says in words why it cannot be asked now.
+    // place is "details" or "tree", with the endpoint's path, or "watchlist" or
+    // "plot", with the row's own value path (a Field's rows only).
+    property bool endpointsShown: false
+    property string endpointsAway: ""
+    signal endpointRequested(string path, string place)
     function focusContent() { pane.focusContent() }
     function openFind() { pane.openFind() }
     // Go to address (Ctrl+G), where there is a map to go in.
@@ -41,6 +48,11 @@ FocusScope {
     // Keys the table and the bar pass up.
     Keys.onShortcutOverride: function(event) { event.accepted = going.takes(event) }
     Keys.onPressed: function(event) {
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && event.modifiers === Qt.NoModifier
+                && pane.view.activeFocus && going.request("details")) {
+            event.accepted = true
+            return
+        }
         if (!going.takes(event))
             return
         if (event.key === Qt.Key_G)
@@ -132,9 +144,43 @@ FocusScope {
                     {name: "modbusMapCopyModicon", text: one ? modicon : qsTr("Modicon"),
                      run: function() { Clipboard.setText(modicon) }}]
         }
+        // The current row's names on the device, or none.
+        function current() {
+            const at = pane.current()
+            return view.endpointsShown && at.valid
+                   ? view.decoded.endpointOf(view.decoded.table.sourceRow(at.row)) : ({})
+        }
+        // Asks the host for the current row; false when there is nothing to ask.
+        function request(place) {
+            const names = current()
+            const path = place === "details" || place === "tree" ? names.endpoint : names.value
+            if (!path || view.endpointsAway.length > 0)
+                return false
+            view.endpointRequested(path, place)
+            return true
+        }
+        function endpointEntries() {
+            const names = current()
+            if (!names.endpoint)
+                return []
+            const away = view.endpointsAway
+            const entry = function(name, text, keys, place) {
+                const words = away.length > 0 ? qsTr("%1 (%2)").arg(text).arg(away) : text
+                return {section: "top", name: name, text: keys ? qsTr("%1\t%2").arg(words).arg(keys) : words,
+                        able: away.length === 0, run: function() { going.request(place) }}
+            }
+            const out = [entry("modbusMapShowDetails", qsTr("Show de&tails"), "Enter", "details"),
+                         entry("modbusMapShowInTree", qsTr("Show in the Device tr&ee"), "", "tree")]
+            if (names.value) {
+                out.push(entry("modbusMapWatch", qsTr("Add to &Watchlist"), "", "watchlist"))
+                out.push(entry("modbusMapPlot", qsTr("Add to the &Plot"), "", "plot"))
+            }
+            out.push({section: "top", separator: true})
+            return out
+        }
         function menuEntries() {
             const any = actedRows().length > 0
-            const out = []
+            const out = endpointEntries()
             if (view.decoded.pathColumn.length > 0)
                 out.push({section: "copy", name: "modbusMapCopyPath", text: qsTr("Copy &path\tAlt+Shift+C"), able: any,
                           run: copyPaths})
@@ -298,7 +344,10 @@ FocusScope {
                     placeholderText: qsTr("12, 0x0c, 40013 or h12")
                     Accessible.name: qsTr("Address to go to")
                     onTextChanged: if (gotoBar.visible) going.ask()
-                    onAccepted: going.enter()
+                    // Taken whole: the table gets the keyboard back and Enter means
+                    // something else there.
+                    Keys.onReturnPressed: going.enter()
+                    Keys.onEnterPressed: going.enter()
                     Keys.onEscapePressed: view.closeGoTo()
                 }
                 ToolButton {

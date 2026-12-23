@@ -991,6 +991,12 @@ tables and accesses only. *Copy whole map* copies the whole map whatever is show
   one table per request, no gap, at most 125 registers or 2,000 bits, no value cut in two.
 - The menu copies the paths (Alt+Shift+C) and the addresses in hex, decimal or Modicon; an address cell's
   hover text says all three over the whole value.
+- **Asking the host** (every decoded view of `FileViewer`). A host that sets `endpointsShown` gets
+  `endpointRequested(path, place)` from the row menu: *Show details* (Enter), *Show in the Device tree*, *Add
+  to Watchlist*, *Add to the Plot*. For `"details"` and `"tree"` the path is the endpoint's, without member or
+  `#call`; for `"watchlist"` and `"plot"` it is the row's own value path, member or element included, and
+  only a Field's rows offer them. The menu says why nothing can be asked: another firmware's map or
+  descriptor, or not connected. The host does with the path what its Device tree does.
 
 ## Columns the user arranges (CO-1)
 

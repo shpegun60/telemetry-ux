@@ -89,6 +89,10 @@ public:
 	Q_INVOKABLE QString selectionWords() const;
 	// A row's address in every numbering, over all it spans.
 	Q_INVOKABLE QString addressWords(int row) const;
+	// What a row names on the device: "endpoint", its endpoint's path, and for
+	// a Field's row "value", the row's own path, member or element included.
+	// Empty when the entries are not named.
+	Q_INVOKABLE QVariantMap endpointOf(int row) const;
 
 	// Whether a device path names the map: the protocol's own file.
 	static bool names(const QString& devicePath);
@@ -107,6 +111,7 @@ private:
 		bool writable = false;
 		std::uint32_t modicon = 0;
 		QString endpoint; // the endpoint's path, empty when not named
+		QString value;    // a Field's row: its own value's path
 	};
 	void makeTable();
 
