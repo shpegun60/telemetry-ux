@@ -1763,11 +1763,11 @@ void tableSelection(const QString& folder)
 	CHECK(await([&] {
 		table = visualChild(window->contentItem(), QStringLiteral("fileViewerTable"));
 		stay = visualChild(window->contentItem(), QStringLiteral("fileViewerTableStay"));
-		return table && stay && table->property("rows").toInt() == 60 && pane->property("stayShown").toInt() == 1;
+		return table && stay && table->property("rows").toInt() == 60 && child(pane, "tableState")->property("stayShown").toInt() == 1;
 	}));
 	QTest::qWait(100);
 	const auto cell = [&](int row, int column) {
-		QQuickItem* view = column < pane->property("stayShown").toInt() ? stay : table;
+		QQuickItem* view = column < child(pane, "tableState")->property("stayShown").toInt() ? stay : table;
 		QQuickItem* item = nullptr;
 		QMetaObject::invokeMethod(view, "itemAtCell", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(QPoint, QPoint(column, row)));
 		return item;

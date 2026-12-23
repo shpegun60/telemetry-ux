@@ -978,6 +978,11 @@ table. A heading sorts, *Filter rows* (Ctrl+L) narrows the rows and Find (Ctrl+F
   selected rows or the cell, Ctrl+Shift+C with their titles, Menu / Shift+F10. The copies are the columns
   shown, as shown, with tabs.
 
+`ModbusMapView` shows the Path, the Table, the function codes, the Access, the Type and the rest of the map;
+*Name*, *Default*, *Origin* and *Decimal* (the address from 0 as a decimal number) are hidden at first and
+come back from the header's menu. Hex addresses sort as numbers. The funnel beside the filter shows chosen
+tables and accesses only. *Copy whole map* copies the whole map whatever is shown, sorted or filtered.
+
 ## Columns the user arranges (CO-1)
 
 Every panel with column titles lets the user move, size and hide its columns

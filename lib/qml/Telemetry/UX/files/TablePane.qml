@@ -29,35 +29,257 @@ FocusScope {
     readonly property alias view: table
     // Shown columns that stay at the left.
     property int stay: 1
-    // Those that fit in half the view now; held while a column is being sized,
-    // so that a column widened does not leave the part it is dragged in.
-    property int stayShown: 0
-    Binding on stayShown {
-        value: pane.fitting
-        when: columnHeader.resizing < 0
-        restoreMode: Binding.RestoreNone
-    }
-    readonly property int fitting: {
-        void widthTick
-        void columnLayout.revision
-        const columns = table.columns
-        let sum = 0, count = 0
-        while (count < Math.min(stay, columns)) {
-            sum += widthOf(count) + (count > 0 ? table.columnSpacing : 0)
-            if (sum > body.width / 2)
-                break
-            ++count
-        }
-        return count
-    }
-    // The row a range of rows starts from; -1 before any.
-    property int anchorRow: -1
-    property int widthTick: 0
+    // ---- what a host of other rows than a CSV's says ----
+    // What the file's order is called, and the arrangement the columns are
+    // kept under (empty: one per set of headings).
+    property string orderWord: qsTr("file order")
+    property string arrangementKey: ""
+    // Column ids hidden until the user shows them; each column's width in
+    // characters (else as wide as its cells); shorter titles to draw.
+    property var hiddenAtFirst: []
+    property var columnCharacters: ({})
+    property var shortTitles: ({})
+    // The start of the object names, for a host's own views and checks.
+    property string namePrefix: "table"
     // The text the last search was for: typing a new one waits, Enter on it does not.
     property string lastFound: ""
 
     function focusContent() { table.forceActiveFocus() }
+    // What the pane does for itself: not a host's.
+    QtObject {
+        id: own
+        objectName: "tableState"
+        readonly property string viewName: namePrefix === "table" ? "fileViewerTable" : namePrefix + "Rows"
+        // Those that fit in half the view now; held while a column is being sized,
+        // so that a column widened does not leave the part it is dragged in.
+        property int stayShown: 0
+        Binding on stayShown {
+            value: own.fitting
+            when: columnHeader.resizing < 0
+            restoreMode: Binding.RestoreNone
+        }
+        readonly property int fitting: {
+            void widthTick
+            void columnLayout.revision
+            const columns = table.columns
+            let sum = 0, count = 0
+            while (count < Math.min(stay, columns)) {
+                sum += widthOf(count) + (count > 0 ? table.columnSpacing : 0)
+                if (sum > body.width / 2)
+                    break
+                ++count
+            }
+            return count
+        }
+        // The row a range of rows starts from; -1 before any.
+        property int anchorRow: -1
+        property int widthTick: 0
+        // How many rows are shown, or how many are selected.
+        readonly property string statusWords: {
+            if (!rows)
+                return ""
+            const picked = rows.pickedCount
+            if (picked > 0)
+                return picked === 1 ? qsTr("1 row selected") : qsTr("%L1 rows selected").arg(picked)
+            return rows.shownRows === rows.totalRows
+                ? (rows.totalRows === 1 ? qsTr("1 row") : qsTr("%1 rows").arg(rows.totalRows))
+                : qsTr("%1 of %2 rows").arg(rows.shownRows).arg(rows.totalRows)
+        }
+        // The funnel's entries and, in words, those chosen.
+        readonly property var choices: rows && rows.choices !== undefined ? rows.choices : []
+        readonly property string chosenWords: choices.filter(function(entry) { return entry.chosen })
+            .map(function(entry) { return entry.tip }).join(", ")
+        function setCurrent(row, column) {
+            table.selectionModel.setCurrentIndex(rows.index(row, column), ItemSelectionModel.NoUpdate)
+        }
+        // ---- selected rows and their copies ----
+        // The selected rows, else the row of the current cell.
+        function actedRows() {
+            if (rows.pickedCount > 0)
+                return rows.pickedRows()
+            const at = current()
+            return at.valid ? [at.row] : []
+        }
+        function copy() {
+            if (rows.pickedCount > 0)
+                Clipboard.setText(rows.rowsText(rows.pickedRows(), false, "tsv"))
+            else
+                copyCell()
+        }
+        function copyWithTitles() {
+            const acted = actedRows()
+            if (acted.length > 0)
+                Clipboard.setText(rows.rowsText(acted, true, "tsv"))
+        }
+        function selectAll() {
+            rows.pickAll()
+            anchorRow = 0
+        }
+        function clearSelection() {
+            rows.clearPicked()
+            anchorRow = -1
+        }
+        // A click on a cell: alone it only marks it; Shift takes the rows from
+        // the last one to here; Ctrl takes one row in or out.
+        function clickCell(row, column, modifiers) {
+            table.forceActiveFocus()
+            if (row < 0) {
+                clearSelection()
+                return
+            }
+            const at = current()
+            if (modifiers & Qt.ShiftModifier) {
+                if (anchorRow < 0)
+                    anchorRow = at.valid ? at.row : row
+                rows.holdPicked()
+                rows.pickRange(anchorRow, row, (modifiers & Qt.ControlModifier) !== 0)
+            } else if (modifiers & Qt.ControlModifier) {
+                // The cell marked by a click before is the first of them.
+                if (rows.pickedCount === 0 && at.valid && at.row !== row)
+                    rows.togglePicked(at.row)
+                rows.togglePicked(row)
+                anchorRow = row
+            } else {
+                clearSelection()
+                anchorRow = row
+            }
+            setCurrent(row, column)
+        }
+        // The keys' move of the current cell; with Shift, over a range of rows.
+        function moveTo(row, column, range) {
+            const count = rows.shownRows, columns = table.columns
+            if (count === 0 || columns === 0)
+                return
+            const at = current()
+            row = Math.max(0, Math.min(count - 1, row))
+            column = Math.max(0, Math.min(columns - 1, column))
+            if (range) {
+                if (anchorRow < 0 || rows.pickedCount === 0)
+                    anchorRow = at.valid ? at.row : row
+                rows.pickRange(anchorRow, row, false)
+            } else if (!at.valid || row !== at.row) {
+                clearSelection()
+            }
+            showCell(row, column)
+        }
+        function keyMove(event) {
+            const at = current()
+            const row = at.valid ? at.row : 0, column = at.valid ? at.column : 0
+            const control = (event.modifiers & Qt.ControlModifier) !== 0
+            const range = (event.modifiers & Qt.ShiftModifier) !== 0
+            const page = Math.max(1, Math.floor(rowsArea.height / (Type.rowHeight + table.rowSpacing)) - 1)
+            switch (event.key) {
+            case Qt.Key_Up: moveTo(at.valid ? row - 1 : 0, column, range); break
+            case Qt.Key_Down: moveTo(at.valid ? row + 1 : 0, column, range); break
+            case Qt.Key_PageUp: moveTo(row - page, column, range); break
+            case Qt.Key_PageDown: moveTo(row + page, column, range); break
+            case Qt.Key_Left: moveTo(row, at.valid ? column - 1 : 0, false); break
+            case Qt.Key_Right: moveTo(row, at.valid ? column + 1 : 0, false); break
+            case Qt.Key_Home: moveTo(control ? 0 : row, control ? column : 0, control && range); break
+            case Qt.Key_End: moveTo(control ? rows.shownRows - 1 : row, control ? column : table.columns - 1, control && range); break
+            default: return false
+            }
+            return true
+        }
+        // The keys the table takes before any window's shortcut.
+        function takes(event) {
+            const control = (event.modifiers & Qt.ControlModifier) !== 0
+            const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+            const alt = (event.modifiers & Qt.AltModifier) !== 0
+            return (event.key === Qt.Key_C && control && !alt) || (event.key === Qt.Key_A && control && !alt && !shift)
+                || (event.key === Qt.Key_Escape && !!rows && rows.pickedCount > 0)
+        }
+        function press(event) {
+            if (!rows)
+                return
+            const control = (event.modifiers & Qt.ControlModifier) !== 0
+            const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+            if (event.key === Qt.Key_C && control && shift)
+                copyWithTitles()
+            else if (event.key === Qt.Key_C && control)
+                copy()
+            else if (event.key === Qt.Key_A && control && !shift)
+                selectAll()
+            else if (event.key === Qt.Key_Escape && rows.pickedCount > 0)
+                clearSelection()
+            else if (event.key === Qt.Key_Space && control) {
+                const at = current()
+                if (at.valid) {
+                    rows.togglePicked(at.row)
+                    anchorRow = at.row
+                }
+            } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && shift)) {
+                const at = current()
+                const cell = at.valid ? cellItem(at.row, at.column) : null
+                openMenu(cell ? cell : table, 16, cell ? cell.height : 16)
+            } else if (!keyMove(event))
+                return
+            event.accepted = true
+        }
+        function cellItem(row, column) {
+            return (column < stayShown ? fixed : table).itemAtCell(Qt.point(column, row))
+        }
+        function openMenu(item, x, y) { contextMenu.openAt(item, x, y) }
+        // ---- the pointer over the rows ----
+        // The row and the column at a place in rowsArea; a row outside the file
+        // is -1, or with `within` the nearest one.
+        function rowAt(y, within) {
+            const row = Math.floor((table.contentY - table.originY + y) / (Type.rowHeight + table.rowSpacing))
+            const count = rows ? rows.shownRows : 0
+            return within ? Math.max(0, Math.min(count - 1, row)) : row >= 0 && row < count ? row : -1
+        }
+        function columnAt(x) {
+            const left = x < table.x
+            let at = left ? x : x - table.x + table.contentX - table.originX
+            const last = left ? stayShown : table.columns
+            for (let column = left ? 0 : stayShown; column < last; ++column) {
+                at -= widthOf(column) + table.columnSpacing
+                if (at < 0)
+                    return column
+            }
+            return Math.max(0, last - 1)
+        }
+        function dragTo(x, y) {
+            const row = rowAt(y, true)
+            if (row < 0 || anchorRow < 0)
+                return
+            rows.pickRange(anchorRow, row, true)
+            setCurrent(row, columnAt(x))
+        }
+        // A column's cells as laid out so far, in whichever part has it.
+        function measured(column) {
+            return Math.max(table.implicitColumnWidth(column), fixed.implicitColumnWidth(column), 0)
+        }
+        function widthOf(column) {
+            const cells = measured(column)
+            // The user's width, never under a number column's widest number.
+            const user = userWidth(idAt(column))
+            if (user > 0)
+                return Math.max(user, rows && rows.numeric(column) ? cells : 0, 24)
+            const heading = rows ? headingMetrics.advanceWidth(titleOf(rows.heading(column))) + 40 : 0
+            // A column of known width is never measured by its rows.
+            const characters = columnCharacters[idAt(column)]
+            if (characters > 0)
+                return Math.ceil(Math.max(characters * fixedMetrics.averageCharacterWidth + Type.groupSpacing, heading))
+            return Math.min(420, Math.max(cells, heading, 72))
+        }
+        function relayout() {
+            if (table && fixed) {
+                table.forceLayout()
+                fixed.forceLayout()
+            }
+        }
+        function titleOf(id) { return shortTitles[id] || id }
+        onStayShownChanged: Qt.callLater(relayout)
+        // A selection is news for a screen reader.
+        onStatusWordsChanged: if (visible && rows && rows.pickedCount > 0) pane.Accessible.announce(statusWords)
+    }
+
     // A heading is never cut: a column is as wide as its widest cell or its heading.
+    FontMetrics {
+        id: fixedMetrics
+        font.family: Type.fixedFamily
+    }
     FontMetrics {
         id: headingMetrics
         font.weight: Type.headingWeight
@@ -66,15 +288,12 @@ FocusScope {
     function showCell(row, column) {
         if (row < 0)
             return
-        setCurrent(row, column)
+        own.setCurrent(row, column)
         // A column that stays is in view sideways; only the row may not be.
-        if (column < stayShown)
+        if (column < own.stayShown)
             table.positionViewAtRow(row, TableView.Contain)
         else
             table.positionViewAtCell(Qt.point(column, row), TableView.Contain)
-    }
-    function setCurrent(row, column) {
-        table.selectionModel.setCurrentIndex(rows.index(row, column), ItemSelectionModel.NoUpdate)
     }
     // A pause in typing before a large table is filtered or searched.
     Timer {
@@ -87,19 +306,6 @@ FocusScope {
         interval: 200
         onTriggered: pane.findNext(true)
     }
-    // How many rows are shown, or how many are selected.
-    readonly property string statusWords: {
-        if (!rows)
-            return ""
-        const picked = rows.pickedCount
-        if (picked > 0)
-            return picked === 1 ? qsTr("1 row selected") : qsTr("%L1 rows selected").arg(picked)
-        return rows.shownRows === rows.totalRows
-            ? (rows.totalRows === 1 ? qsTr("1 row") : qsTr("%1 rows").arg(rows.totalRows))
-            : qsTr("%1 of %2 rows").arg(rows.shownRows).arg(rows.totalRows)
-    }
-    // A selection is news for a screen reader.
-    onStatusWordsChanged: if (visible && rows && rows.pickedCount > 0) pane.Accessible.announce(statusWords)
     function findNext(forward) {
         if (findBar.text.length === 0) {
             rows.clearFind()
@@ -120,161 +326,7 @@ FocusScope {
             Clipboard.setText(rows.cellText(at.row, at.column))
     }
 
-    // ---- selected rows and their copies ----
-    // The selected rows, else the row of the current cell.
-    function actedRows() {
-        if (rows.pickedCount > 0)
-            return rows.pickedRows()
-        const at = current()
-        return at.valid ? [at.row] : []
-    }
-    function copy() {
-        if (rows.pickedCount > 0)
-            Clipboard.setText(rows.rowsText(rows.pickedRows(), false, "tsv"))
-        else
-            copyCell()
-    }
-    function copyWithTitles() {
-        const acted = actedRows()
-        if (acted.length > 0)
-            Clipboard.setText(rows.rowsText(acted, true, "tsv"))
-    }
-    function selectAll() {
-        rows.pickAll()
-        anchorRow = 0
-    }
-    function clearSelection() {
-        rows.clearPicked()
-        anchorRow = -1
-    }
-    // A click on a cell: alone it only marks it; Shift takes the rows from
-    // the last one to here; Ctrl takes one row in or out.
-    function clickCell(row, column, modifiers) {
-        table.forceActiveFocus()
-        if (row < 0) {
-            clearSelection()
-            return
-        }
-        const at = current()
-        if (modifiers & Qt.ShiftModifier) {
-            if (anchorRow < 0)
-                anchorRow = at.valid ? at.row : row
-            rows.holdPicked()
-            rows.pickRange(anchorRow, row, (modifiers & Qt.ControlModifier) !== 0)
-        } else if (modifiers & Qt.ControlModifier) {
-            // The cell marked by a click before is the first of them.
-            if (rows.pickedCount === 0 && at.valid && at.row !== row)
-                rows.togglePicked(at.row)
-            rows.togglePicked(row)
-            anchorRow = row
-        } else {
-            clearSelection()
-            anchorRow = row
-        }
-        setCurrent(row, column)
-    }
-    // The keys' move of the current cell; with Shift, over a range of rows.
-    function moveTo(row, column, range) {
-        const count = rows.shownRows, columns = table.columns
-        if (count === 0 || columns === 0)
-            return
-        const at = current()
-        row = Math.max(0, Math.min(count - 1, row))
-        column = Math.max(0, Math.min(columns - 1, column))
-        if (range) {
-            if (anchorRow < 0 || rows.pickedCount === 0)
-                anchorRow = at.valid ? at.row : row
-            rows.pickRange(anchorRow, row, false)
-        } else if (!at.valid || row !== at.row) {
-            clearSelection()
-        }
-        showCell(row, column)
-    }
-    function keyMove(event) {
-        const at = current()
-        const row = at.valid ? at.row : 0, column = at.valid ? at.column : 0
-        const control = (event.modifiers & Qt.ControlModifier) !== 0
-        const range = (event.modifiers & Qt.ShiftModifier) !== 0
-        const page = Math.max(1, Math.floor(rowsArea.height / (Type.rowHeight + table.rowSpacing)) - 1)
-        switch (event.key) {
-        case Qt.Key_Up: moveTo(at.valid ? row - 1 : 0, column, range); break
-        case Qt.Key_Down: moveTo(at.valid ? row + 1 : 0, column, range); break
-        case Qt.Key_PageUp: moveTo(row - page, column, range); break
-        case Qt.Key_PageDown: moveTo(row + page, column, range); break
-        case Qt.Key_Left: moveTo(row, at.valid ? column - 1 : 0, false); break
-        case Qt.Key_Right: moveTo(row, at.valid ? column + 1 : 0, false); break
-        case Qt.Key_Home: moveTo(control ? 0 : row, control ? column : 0, control && range); break
-        case Qt.Key_End: moveTo(control ? rows.shownRows - 1 : row, control ? column : table.columns - 1, control && range); break
-        default: return false
-        }
-        return true
-    }
-    // The keys the table takes before any window's shortcut.
-    function takes(event) {
-        const control = (event.modifiers & Qt.ControlModifier) !== 0
-        const shift = (event.modifiers & Qt.ShiftModifier) !== 0
-        const alt = (event.modifiers & Qt.AltModifier) !== 0
-        return (event.key === Qt.Key_C && control && !alt) || (event.key === Qt.Key_A && control && !alt && !shift)
-            || (event.key === Qt.Key_Escape && !!rows && rows.pickedCount > 0)
-    }
-    function press(event) {
-        if (!rows)
-            return
-        const control = (event.modifiers & Qt.ControlModifier) !== 0
-        const shift = (event.modifiers & Qt.ShiftModifier) !== 0
-        if (event.key === Qt.Key_C && control && shift)
-            copyWithTitles()
-        else if (event.key === Qt.Key_C && control)
-            copy()
-        else if (event.key === Qt.Key_A && control && !shift)
-            selectAll()
-        else if (event.key === Qt.Key_Escape && rows.pickedCount > 0)
-            clearSelection()
-        else if (event.key === Qt.Key_Space && control) {
-            const at = current()
-            if (at.valid) {
-                rows.togglePicked(at.row)
-                anchorRow = at.row
-            }
-        } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && shift)) {
-            const at = current()
-            const cell = at.valid ? cellItem(at.row, at.column) : null
-            openMenu(cell ? cell : table, 16, cell ? cell.height : 16)
-        } else if (!keyMove(event))
-            return
-        event.accepted = true
-    }
-    function cellItem(row, column) {
-        return (column < stayShown ? fixed : table).itemAtCell(Qt.point(column, row))
-    }
-    function openMenu(item, x, y) { contextMenu.openAt(item, x, y) }
 
-    // ---- the pointer over the rows ----
-    // The row and the column at a place in rowsArea; a row outside the file
-    // is -1, or with `within` the nearest one.
-    function rowAt(y, within) {
-        const row = Math.floor((table.contentY - table.originY + y) / (Type.rowHeight + table.rowSpacing))
-        const count = rows ? rows.shownRows : 0
-        return within ? Math.max(0, Math.min(count - 1, row)) : row >= 0 && row < count ? row : -1
-    }
-    function columnAt(x) {
-        const left = x < table.x
-        let at = left ? x : x - table.x + table.contentX - table.originX
-        const last = left ? stayShown : table.columns
-        for (let column = left ? 0 : stayShown; column < last; ++column) {
-            at -= widthOf(column) + table.columnSpacing
-            if (at < 0)
-                return column
-        }
-        return Math.max(0, last - 1)
-    }
-    function dragTo(x, y) {
-        const row = rowAt(y, true)
-        if (row < 0 || anchorRow < 0)
-            return
-        rows.pickRange(anchorRow, row, true)
-        setCurrent(row, columnAt(x))
-    }
 
     // ---- CO-1: columns the user arranges (the client's doc/COLUMNS_IN_EVERY_VIEW.md) ----
     // The file's columns, named by their headings: an empty heading by its
@@ -292,11 +344,13 @@ FocusScope {
     }
     ColumnArrangement {
         id: columnLayout
-        objectName: "tableColumnLayout"
-        key: pane.columnIds.length > 0 ? "viewer.table." + Qt.md5(pane.columnIds.join("\u001f")).slice(0, 12) : ""
+        objectName: pane.namePrefix + "ColumnLayout"
+        key: pane.arrangementKey.length > 0 ? pane.arrangementKey
+             : pane.columnIds.length > 0 ? "viewer.table." + Qt.md5(pane.columnIds.join("\u001f")).slice(0, 12) : ""
         // Any column may be hidden but the file's first.
         columns: pane.columnIds.map(function(id, i) {
-            return {id: id, title: id, kind: pane.fileColumns[i].numeric ? "number" : "text", optional: i > 0}
+            return {id: id, title: id, kind: pane.fileColumns[i].numeric ? "number" : "text", optional: i > 0,
+                    shown: pane.hiddenAtFirst.indexOf(id) < 0}
         })
     }
     // The shown columns, as the file's columns in the user's order, go to
@@ -307,7 +361,7 @@ FocusScope {
         const order = []
         for (const id of columnLayout.order) {
             const at = columnIds.indexOf(id)
-            if (at >= 0 && columnLayout.shownWhen(id, true))
+            if (at >= 0 && columnLayout.shownWhen(id, hiddenAtFirst.indexOf(id) < 0))
                 order.push(at)
         }
         rows.setColumnOrder(order)
@@ -327,8 +381,18 @@ FocusScope {
     onColumnIdsChanged: arrangeLater.restart()
     function applyArranged() {
         applyOrder()
-        if (table)
-            table.forceLayout()
+        own.relayout()
+    }
+    // Every column in the user's order, as arranged now: {id, shown, width}.
+    readonly property var arranged: {
+        void columnLayout.revision
+        return columnLayout.order.filter(function(id) { return columnIds.indexOf(id) >= 0 }).map(function(id) {
+            const user = userWidth(id)
+            return {id: id, shown: columnLayout.shownWhen(id, hiddenAtFirst.indexOf(id) < 0),
+                    width: user > 0 ? Math.max(user, Type.groupSpacing * 2)
+                                    : Math.ceil((columnCharacters[id] || 12) * fixedMetrics.averageCharacterWidth)
+                                      + Type.groupSpacing}
+        })
     }
     // The id of the column shown at column.
     function idAt(column) {
@@ -340,56 +404,51 @@ FocusScope {
         const ems = id.length > 0 ? columnLayout.widthEms(id) : -1
         return ems > 0 ? Math.min(ems * Type.bodyPixels, Math.max(420, body.width * 0.6)) : 0
     }
-    // A column's cells as laid out so far, in whichever part has it.
-    function measured(column) {
-        return Math.max(table.implicitColumnWidth(column), fixed.implicitColumnWidth(column), 0)
-    }
-    function widthOf(column) {
-        const cells = measured(column)
-        // The user's width, never under a number column's widest number.
-        const user = userWidth(idAt(column))
-        if (user > 0)
-            return Math.max(user, rows && rows.numeric(column) ? cells : 0, 24)
-        const heading = rows ? headingMetrics.advanceWidth(rows.heading(column)) + 40 : 0
-        return Math.min(420, Math.max(cells, heading, 72))
-    }
-    function relayout() {
-        if (table && fixed) {
-            table.forceLayout()
-            fixed.forceLayout()
-        }
-    }
-    onStayShownChanged: Qt.callLater(relayout)
-    // The header's columns as laid out now, left to right: those the view
-    // has made (the ones in view), from its own heading cells, in the
-    // gestures' pixels; column is where each is shown in the model.
+    // The header's columns as laid out now, left to right, in the gestures'
+    // pixels; column is where each is shown in the model. Every column, in
+    // view or not, so that none comes or goes while one is being sized: the
+    // ones that stay from their widths, the others from the first title in
+    // view.
     property int cellsTick: 0
     readonly property var columnCells: {
         void cellsTick
         void columnLayout.revision
+        void own.widthTick
         const out = []
         if (!rows || table.columns === 0)
             return out
-        const add = function(view, column) {
-            const item = view.itemAtCell(Qt.point(column, 0))
-            if (!item)
-                return
-            const at = item.mapToItem(columnHeader, 0, 0)
-            // Scrolled away under the columns that stay.
-            if (column >= stayShown && at.x + item.width <= table.x)
-                return
+        const count = table.columns, gap = table.columnSpacing
+        const widths = []
+        for (let column = 0; column < count; ++column)
+            widths.push(own.widthOf(column))
+        const stays = own.stayShown
+        const first = Math.max(stays, header.leftColumn)
+        const item = first < count ? header.itemAtCell(Qt.point(first, 0)) : null
+        // Where the column `first` begins.
+        let x = item ? item.mapToItem(columnHeader, 0, 0).x : table.x - (table.contentX - table.originX)
+        for (let column = item ? first - 1 : -1; column >= stays; --column)
+            x -= widths[column] + gap
+        const add = function(column, at) {
             const id = idAt(column)
             // A number column never under its widest cell, no column under
             // its heading.
-            const heading = Math.ceil(headingMetrics.advanceWidth(rows.heading(column))) + 28
-            const cells = rows.numeric(column) ? measured(column) : 0
-            out.push({id: id, column: column, x: at.x, width: item.width, title: id, movable: true, resizable: true,
+            const heading = Math.ceil(headingMetrics.advanceWidth(own.titleOf(rows.heading(column)))) + 28
+            const cells = rows.numeric(column) ? own.measured(column) : 0
+            out.push({id: id, column: column, x: at, width: widths[column], title: id, label: own.titleOf(id),
+                      movable: true, resizable: true,
                       min: Math.max(24, heading, cells), max: Math.max(420, body.width * 0.6)})
         }
-        for (let column = 0; column < stayShown; ++column)
-            add(fixedHeader, column)
-        for (let column = Math.max(stayShown, header.leftColumn); column <= header.rightColumn; ++column)
-            add(header, column)
+        let left = 0
+        for (let column = 0; column < stays; ++column) {
+            add(column, left)
+            left += widths[column] + gap
+        }
+        for (let column = stays; column < count; ++column) {
+            // Not those scrolled away under the columns that stay.
+            if (x + widths[column] > table.x)
+                add(column, x)
+            x += widths[column] + gap
+        }
         return out
     }
 
@@ -419,7 +478,7 @@ FocusScope {
     }
     RowMenu {
         id: contextMenu
-        objectName: "tableMenu"
+        objectName: pane.namePrefix + "Menu"
         letters: true
         RowMenuItem {
             objectName: "tableCopy"
@@ -427,13 +486,13 @@ FocusScope {
             text: picked > 1 ? qsTr("&Copy %L1 rows\tCtrl+C").arg(picked)
                 : picked === 1 ? qsTr("&Copy 1 row\tCtrl+C") : qsTr("&Copy cell\tCtrl+C")
             able: picked > 0 || pane.current().valid
-            onTriggered: pane.copy()
+            onTriggered: own.copy()
         }
         RowMenuItem {
             objectName: "tableCopyTitles"
             text: qsTr("Copy with &titles\tCtrl+Shift+C")
             able: !!pane.rows && (pane.rows.pickedCount > 0 || pane.current().valid)
-            onTriggered: pane.copyWithTitles()
+            onTriggered: own.copyWithTitles()
         }
         Menu {
             title: filterField.text.length > 0 ? qsTr("Copy shown rows a&s") : qsTr("Copy a&ll as")
@@ -473,7 +532,8 @@ FocusScope {
         }
         MenuItem {
             objectName: "tableClearSort"
-            text: qsTr("Clear sort (file &order)")
+            text: pane.orderWord === qsTr("file order") ? qsTr("Clear sort (file &order)")
+                                                        : qsTr("Back to %1").arg(pane.orderWord)
             enabled: pane.rows && pane.rows.sortedColumn >= 0
             onTriggered: pane.rows.clearSort()
         }
@@ -507,7 +567,7 @@ FocusScope {
                 }
                 TextField {
                     id: filterField
-                    objectName: "tableFilter"
+                    objectName: pane.namePrefix + "Filter"
                     Layout.fillWidth: true
                     Layout.maximumWidth: 260
                     placeholderText: qsTr("Filter rows (Ctrl+L)")
@@ -524,7 +584,7 @@ FocusScope {
                     }
                 }
                 ToolButton {
-                    objectName: "tableFilterClear"
+                    objectName: pane.namePrefix + "FilterClear"
                     visible: filterField.text.length > 0
                     flat: true
                     implicitWidth: Type.rowHeight
@@ -538,24 +598,70 @@ FocusScope {
                         table.forceActiveFocus()
                     }
                 }
+                // The funnel, as the Device tree's: nothing chosen shows all.
+                IconToolButton {
+                    id: funnel
+                    objectName: pane.namePrefix + "Funnel"
+                    visible: own.choices.length > 0
+                    iconName: "filter"
+                    switchedOn: own.chosenWords.length > 0
+                    text: switchedOn ? qsTr("Shown: %1").arg(own.chosenWords) : qsTr("Show only some rows")
+                    onClicked: funnelMenu.open()
+                    Accessible.role: Accessible.ButtonMenu
+                    Menu {
+                        id: funnelMenu
+                        objectName: pane.namePrefix + "FunnelMenu"
+                        y: funnel.height
+                        Repeater {
+                            model: own.choices.filter(function(entry) { return entry.group === 0 })
+                            KindsMenuItem {
+                                required property var modelData
+                                objectName: pane.namePrefix + "Choice_" + modelData.group + "_" + modelData.value
+                                word: modelData.word
+                                total: modelData.count
+                                checked: modelData.chosen
+                                onTriggered: pane.rows.toggleChoice(modelData.group, modelData.value)
+                            }
+                        }
+                        MenuSeparator {}
+                        Repeater {
+                            model: own.choices.filter(function(entry) { return entry.group === 1 })
+                            KindsMenuItem {
+                                required property var modelData
+                                objectName: pane.namePrefix + "Choice_" + modelData.group + "_" + modelData.value
+                                word: modelData.word
+                                total: modelData.count
+                                checked: modelData.chosen
+                                onTriggered: pane.rows.toggleChoice(modelData.group, modelData.value)
+                            }
+                        }
+                        MenuSeparator {}
+                        MenuItem {
+                            objectName: pane.namePrefix + "ChoicesAll"
+                            text: qsTr("Show all")
+                            enabled: own.chosenWords.length > 0
+                            onTriggered: pane.rows.clearChoices()
+                        }
+                    }
+                }
             }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Type.padding
                 Label {
                     id: countLabel
-                    objectName: "tableShown"
+                    objectName: pane.namePrefix + "Shown"
                     Layout.minimumWidth: 0
                     elide: Text.ElideRight
                     color: Theme.textSecondary
                     font.pointSize: Type.caption
-                    text: pane.statusWords
+                    text: own.statusWords
                     HoverHandler { id: countHover }
                     ToolTip.visible: countHover.hovered && countLabel.truncated
-                    ToolTip.text: pane.statusWords
+                    ToolTip.text: own.statusWords
                 }
                 Label {
-                    objectName: "tableSortedBy"
+                    objectName: pane.namePrefix + "SortedBy"
                     visible: sortedBack.visible
                     Layout.minimumWidth: 0
                     elide: Text.ElideRight
@@ -565,11 +671,11 @@ FocusScope {
                 }
                 LinkButton {
                     id: sortedBack
-                    objectName: "tableSortedBack"
+                    objectName: pane.namePrefix + "SortedBack"
                     visible: !!pane.rows && pane.rows.sortedColumn >= 0
                     tint: Theme.textSecondary
                     font.pointSize: Type.caption
-                    text: qsTr("Back to file order")
+                    text: qsTr("Back to %1").arg(pane.orderWord)
                     onClicked: {
                         pane.rows.clearSort()
                         table.forceActiveFocus()
@@ -581,7 +687,7 @@ FocusScope {
 
         FindBar {
             id: findBar
-            objectName: "tableFind"
+            objectName: pane.namePrefix + "Find"
             Layout.fillWidth: true
             Layout.leftMargin: Type.padding
             Layout.rightMargin: Type.padding
@@ -614,7 +720,7 @@ FocusScope {
                 objectName: "fileViewerTableStayHeader"
                 width: fixed.width
                 height: parent.height
-                visible: pane.stayShown > 0
+                visible: own.stayShown > 0
                 syncView: fixed
                 clip: true
                 onLayoutChanged: pane.cellsTick++
@@ -636,22 +742,29 @@ FocusScope {
             // Drag a gap to size a column, a title to move it, right-click for
             // the columns and Reset; one Tab stop. Enter on a title sorts by it,
             // as a click does.
-            ColumnHeader {
-                id: columnHeader
-                objectName: "tableColumnHeader"
+            // Clipped to the header and the rows: a column out of view takes
+            // no clicks, and the resize guide runs down over the rows.
+            Item {
                 width: rowsArea.width
-                height: parent.height
-                layout: columnLayout
-                cells: pane.columnCells
-                gap: table.columnSpacing
-                scrolls: true
-                guideHeight: rowsArea.height
-                onActivated: function(id) {
-                    const column = pane.columnCells.findIndex(function(cell) { return cell.id === id })
-                    if (column >= 0)
-                        pane.rows.sortBy(pane.columnCells[column].column)
+                height: parent.height + rowsArea.height
+                clip: true
+                ColumnHeader {
+                    id: columnHeader
+                    objectName: pane.namePrefix + "ColumnHeader"
+                    width: rowsArea.width
+                    height: parent.parent.height
+                    layout: columnLayout
+                    cells: pane.columnCells
+                    gap: table.columnSpacing
+                    scrolls: true
+                    guideHeight: rowsArea.height
+                    onActivated: function(id) {
+                        const cell = pane.columnCells.find(function(c) { return c.id === id })
+                        if (cell)
+                            pane.rows.sortBy(cell.column)
+                    }
+                    onLeave: table.forceActiveFocus()
                 }
-                onLeave: table.forceActiveFocus()
             }
         }
 
@@ -662,14 +775,14 @@ FocusScope {
             Layout.fillWidth: true
             Layout.fillHeight: true
             readonly property real fixedWidth: {
-                void pane.widthTick
+                void own.widthTick
                 void columnLayout.revision
                 let sum = 0
-                for (let column = 0; column < pane.stayShown; ++column)
-                    sum += pane.widthOf(column) + (column > 0 ? table.columnSpacing : 0)
+                for (let column = 0; column < own.stayShown; ++column)
+                    sum += own.widthOf(column) + (column > 0 ? table.columnSpacing : 0)
                 return Math.ceil(sum)
             }
-            readonly property real scrollingX: pane.stayShown > 0 ? fixedWidth + 1 : 0
+            readonly property real scrollingX: own.stayShown > 0 ? fixedWidth + 1 : 0
             readonly property real rowsHeight: table.rows * (Type.rowHeight + table.rowSpacing)
             // A bar takes room, which may call for the other one.
             readonly property bool needVertical: rowsHeight - table.rowSpacing
@@ -684,10 +797,10 @@ FocusScope {
 
                 TableView {
                     id: fixed
-                    objectName: "fileViewerTableStay"
+                    objectName: own.viewName + "Stay"
                     width: body.fixedWidth
                     height: parent.height
-                    visible: pane.stayShown > 0
+                    visible: own.stayShown > 0
                     clip: true
                     syncView: table
                     syncDirection: Qt.Vertical
@@ -698,13 +811,13 @@ FocusScope {
                     model: table.model
                     selectionModel: table.selectionModel
                     keyNavigationEnabled: false
-                    columnWidthProvider: function(column) { return column < pane.stayShown ? pane.widthOf(column) : 0 }
-                    onLayoutChanged: pane.widthTick++
+                    columnWidthProvider: function(column) { return column < own.stayShown ? own.widthOf(column) : 0 }
+                    onLayoutChanged: own.widthTick++
                     delegate: cellDelegate
                 }
                 Rectangle {
                     objectName: "fileViewerTableEdge"
-                    visible: pane.stayShown > 0
+                    visible: own.stayShown > 0
                     x: body.fixedWidth
                     width: 1
                     height: Math.min(parent.height, body.rowsHeight)
@@ -717,9 +830,11 @@ FocusScope {
                     // A zoom changes the row height: the rows already laid out follow it.
                     Connections {
                         target: Type
-                        function onRowHeightChanged() { Qt.callLater(pane.relayout) }
+                        function onRowHeightChanged() { Qt.callLater(own.relayout) }
                     }
-                    objectName: "fileViewerTable"
+                    objectName: own.viewName
+                    Accessible.role: Accessible.Table
+                    Accessible.name: pane.Accessible.name.length > 0 ? pane.Accessible.name : qsTr("Table")
                     x: body.scrollingX
                     width: parent.width - x
                     height: parent.height
@@ -737,12 +852,12 @@ FocusScope {
                     // grid; TableView itself would step through every cell first (S4-E).
                     Keys.onTabPressed: table.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
                     Keys.onBacktabPressed: table.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
-                    Keys.onShortcutOverride: function(event) { event.accepted = pane.takes(event) }
-                    Keys.onPressed: function(event) { pane.press(event) }
+                    Keys.onShortcutOverride: function(event) { event.accepted = own.takes(event) }
+                    Keys.onPressed: function(event) { own.press(event) }
                     // Only while the table is shown: a hidden tab keeps no cells.
                     model: pane.visible ? pane.rows : null
-                    columnWidthProvider: function(column) { return column < pane.stayShown ? 0 : pane.widthOf(column) }
-                    onLayoutChanged: pane.widthTick++
+                    columnWidthProvider: function(column) { return column < own.stayShown ? 0 : own.widthOf(column) }
+                    onLayoutChanged: own.widthTick++
                     delegate: cellDelegate
                     ScrollBar.vertical: ScrollBar {
                         id: down
@@ -772,11 +887,11 @@ FocusScope {
                         if (!pressed || point.device.type === PointerDevice.TouchScreen)
                             return
                         const at = point.position
-                        pane.clickCell(pane.rowAt(at.y, false), pane.columnAt(at.x), point.modifiers)
+                        own.clickCell(own.rowAt(at.y, false), own.columnAt(at.x), point.modifiers)
                     }
                     onTapped: function(point) {
                         if (point.device.type === PointerDevice.TouchScreen)
-                            pane.clickCell(pane.rowAt(point.position.y, false), pane.columnAt(point.position.x), Qt.NoModifier)
+                            own.clickCell(own.rowAt(point.position.y, false), own.columnAt(point.position.x), Qt.NoModifier)
                     }
                 }
                 DragHandler {
@@ -790,17 +905,17 @@ FocusScope {
                         if (!active)
                             return
                         const at = centroid.pressPosition
-                        const row = pane.rowAt(at.y, false)
+                        const row = own.rowAt(at.y, false)
                         if (row < 0) {
-                            pane.anchorRow = -1
+                            own.anchorRow = -1
                             return
                         }
-                        if (pane.anchorRow < 0)
-                            pane.anchorRow = row
+                        if (own.anchorRow < 0)
+                            own.anchorRow = row
                         // What Ctrl or Shift kept stays; the drag adds to it.
                         pane.rows.holdPicked()
                     }
-                    onCentroidChanged: if (active) pane.dragTo(centroid.position.x, centroid.position.y)
+                    onCentroidChanged: if (active) own.dragTo(centroid.position.x, centroid.position.y)
                 }
                 // Past the top or bottom edge the rows scroll on, the faster
                 // the farther.
@@ -815,7 +930,7 @@ FocusScope {
                         const step = Math.sign(over) * Math.min(rowsArea.height, Math.max(Type.rowHeight / 2, Math.abs(over)))
                         table.contentY = Math.max(table.originY, Math.min(table.originY + table.contentHeight - table.height,
                                                                           table.contentY + step))
-                        pane.dragTo(sweep.centroid.position.x, sweep.centroid.position.y)
+                        own.dragTo(sweep.centroid.position.x, sweep.centroid.position.y)
                     }
                 }
             }
@@ -830,6 +945,7 @@ FocusScope {
             required property string display
             readonly property bool sorted: pane.rows && pane.rows.sortedColumn === column
             readonly property bool numeric: pane.rows && pane.rows.numeric(column)
+            objectName: pane.namePrefix + "Title_" + pane.idAt(column)
             implicitWidth: Math.max(72, title.implicitWidth + 32)
             implicitHeight: Type.rowHeight
             color: hover.hovered ? Theme.stateHover : Theme.surfaceBar
@@ -848,7 +964,7 @@ FocusScope {
                 elide: Text.ElideRight
                 font.weight: Type.headingWeight
                 color: Theme.textPrimary
-                text: heading.display
+                text: own.titleOf(heading.display)
             }
             Label {
                 x: heading.numeric ? 6 : parent.width - width - 6
@@ -868,7 +984,7 @@ FocusScope {
             // What the next click does.
             ToolTip.text: !heading.sorted ? qsTr("Sort ascending by %1").arg(heading.display)
                         : !pane.rows.descending ? qsTr("Sort descending by %1").arg(heading.display)
-                        : qsTr("Back to file order")
+                        : qsTr("Back to %1").arg(pane.orderWord)
         }
     }
 
@@ -882,6 +998,8 @@ FocusScope {
             required property bool current
             readonly property bool picked: !!pane.rows && pane.rows.pickedRevision >= 0 && pane.rows.isPicked(row)
             readonly property bool currentRow: table.selectionModel.currentIndex.row === row
+            readonly property string kind: pane.rows ? pane.rows.kind(column) : ""
+            objectName: pane.namePrefix + "Cell_" + pane.idAt(column)
             // A cell Find would land on, while Find is open.
             readonly property bool match: findBar.visible && findBar.text.length > 0 &&
                                           display.toLowerCase().indexOf(findBar.text.toLowerCase()) >= 0
@@ -915,6 +1033,7 @@ FocusScope {
                 elide: Text.ElideRight
                 color: tableCell.picked ? Theme.selectedForeground : Theme.textPrimary
                 text: tableCell.display
+                font.family: tableCell.kind === "hex" || tableCell.kind === "code" ? Type.fixedFamily : Qt.application.font.family
             }
             HoverHandler { id: cellHover }
             ToolTip.visible: cellHover.hovered && cell.truncated
@@ -924,10 +1043,10 @@ FocusScope {
                 onTapped: function(point) {
                     // A right click on a selected row keeps the selection.
                     if (!tableCell.picked)
-                        pane.clearSelection()
+                        own.clearSelection()
                     table.forceActiveFocus()
-                    pane.setCurrent(tableCell.row, tableCell.column)
-                    pane.openMenu(tableCell, point.position.x, point.position.y)
+                    own.setCurrent(tableCell.row, tableCell.column)
+                    own.openMenu(tableCell, point.position.x, point.position.y)
                 }
             }
         }

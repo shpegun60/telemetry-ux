@@ -7,6 +7,13 @@ provenance of the sources, are in [doc/History.md](doc/History.md).
 
 Compatible additions, for `1.1.0`. An application changes nothing.
 
+- **The Viewer's Modbus map stands on the common table.** Path, Table, FC, Access, Type and the rest, with
+  *Address* and *Modicon* that do not scroll away; *Name*, *Default*, *Origin* and the new *Decimal* (the
+  address counted from 0) are hidden until chosen in the header's menu. It has rows selected and copied, a
+  filter with a funnel for the table and the access, and Find. *Copy whole map* writes the same text as before.
+  `ModbusMapContent` has the new properties `table`, `hiddenColumns` and `pathColumn`; `TablePane` has
+  `stay`, `orderWord`, `arrangementKey`, `hiddenAtFirst`, `columnCharacters`, `shortTitles`, `namePrefix`
+  and `arranged`.
 - **The Viewer's Text mode selects as an editor does.** One selection over all the lines, by a drag (past an
   edge the view scrolls on), Shift+click, double and triple click, the line numbers and the keys (arrows,
   Home, End, Page Up and Down, with Ctrl and Shift); Copy takes exactly it. A click alone puts the caret

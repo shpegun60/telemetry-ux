@@ -1154,8 +1154,10 @@ ApplicationWindow {
 			if (auto* item = qobject_cast<QQuickItem*>(shownMap.get())) {
 				item->setParentItem(window->contentItem());
 				settle();
-				auto* rowsView = item->findChild<QQuickItem*>(QStringLiteral("modbusMapRows"));
-				CHECK(rowsView && rowsView->property("count").toInt() == joined.rows().size());
+				auto* rowsView = need(item, QStringLiteral("modbusMapRows"));
+				auto* stayView = need(item, QStringLiteral("modbusMapRowsStay"));
+				auto* pane = need(item, QStringLiteral("modbusMapTable"));
+				CHECK(rowsView && stayView && pane && rowsView->property("rows").toInt() == joined.rows().size());
 				// CO-1c: the map's columns the user arranges - Path moved first,
 				// Modicon hidden, Path narrowed - the titles and the rows' cells
 				// together, the header's gestures over the titles; Reset.
@@ -1180,13 +1182,26 @@ ApplicationWindow {
 				settle();
 				CHECK(done && titleX("Path") == 0 && titleX("Address") > 0 && std::abs(cellX("Address") - titleX("Address")) < 0.5);
 				// The first row's cells moved with the titles: its path first.
-				QQuickItem* firstRow = nullptr;
-				CHECK(QMetaObject::invokeMethod(rowsView, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, firstRow), Q_ARG(int, 0)));
-				auto* firstPath = firstRow ? any(firstRow, QStringLiteral("modbusMapCell_Path")) : nullptr;
-				auto* firstAddress = firstRow ? any(firstRow, QStringLiteral("modbusMapCell_Address")) : nullptr;
-				CHECK(firstPath && firstAddress && firstPath->x() == 0 &&
+				const auto cellAt = [&](const char* id) -> QQuickItem* {
+					const QString name = QStringLiteral("modbusMapCell_") + QString::fromLatin1(id);
+					// Delegates are children of the views' items, not of the views as objects.
+					std::function<QQuickItem*(QQuickItem*)> walk = [&](QQuickItem* from) -> QQuickItem* {
+						if (from->objectName() == name && from->property("row").toInt() == 0 && from->isVisible())
+							return from;
+						for (auto* next : from->childItems())
+							if (auto* found = walk(next))
+								return found;
+						return nullptr;
+					};
+					if (auto* found = walk(stayView))
+						return found;
+					return walk(rowsView);
+				};
+				auto* firstPath = cellAt("Path");
+				auto* firstAddress = cellAt("Address");
+				CHECK(firstPath && firstAddress && firstPath->mapToItem(gestures, QPointF{}).x() == 0 &&
 				      std::abs(firstAddress->mapToItem(gestures, QPointF{}).x() - titleX("Address")) < 0.5 &&
-				      firstPath->property("text").toString().contains(QLatin1Char('/')));
+				      firstPath->property("display").toString().contains(QLatin1Char('/')));
 				CHECK(QMetaObject::invokeMethod(layout, "setShown", Q_RETURN_ARG(bool, done),
 				                                Q_ARG(QString, QStringLiteral("Modicon")), Q_ARG(bool, false)));
 				settle();
@@ -1200,6 +1215,79 @@ ApplicationWindow {
 				CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, reset)));
 				settle();
 				CHECK(reset && titleX("Address") == 0 && titleX("Modicon") > 0);
+				// MV-1b: the address pair and the path first, four columns hidden
+				// until asked for, the first two staying.
+				const auto ids = [&] {
+					QStringList out;
+					for (const auto& cell : gestures->property("cells").toList())
+						out << cell.toMap().value(QStringLiteral("id")).toString();
+					return out;
+				};
+				CHECK(pane->findChild<QObject*>(QStringLiteral("tableState"))->property("stayShown").toInt() == 2);
+				CHECK(ids().value(0) == QStringLiteral("Address") && ids().value(1) == QStringLiteral("Modicon") &&
+				      ids().value(2) == QStringLiteral("Path"));
+				CHECK(joined.hiddenColumns() == QStringList({QStringLiteral("Name"), QStringLiteral("Default"),
+				                                             QStringLiteral("Origin"), QStringLiteral("Decimal")}));
+				QStringList shownIds;
+				for (const auto& column : pane->property("arranged").toList())
+					if (column.toMap().value(QStringLiteral("shown")).toBool())
+						shownIds << column.toMap().value(QStringLiteral("id")).toString();
+				CHECK(shownIds ==
+				      QStringList({QStringLiteral("Address"), QStringLiteral("Modicon"), QStringLiteral("Path"),
+				                   QStringLiteral("Table"), QStringLiteral("Function codes"), QStringLiteral("Access"),
+				                   QStringLiteral("Type"), QStringLiteral("Served"), QStringLiteral("Registers"),
+				                   QStringLiteral("Scale"), QStringLiteral("Unit"), QStringLiteral("Range"),
+				                   QStringLiteral("Note")}));
+				// Decimal shown: the address from 0 beside its hex, sorted as a number.
+				CHECK(QMetaObject::invokeMethod(layout, "setShown", Q_RETURN_ARG(bool, done),
+				                                Q_ARG(QString, QStringLiteral("Decimal")), Q_ARG(bool, true)));
+				settle();
+				{
+					auto* shown = joined.table();
+					const int decimal = shown->columnCount() - 1;
+					CHECK(done && shown->heading(decimal) == QStringLiteral("Decimal") && shown->numeric(decimal));
+					for (int row = 0; row < shown->rowCount(); ++row)
+						CHECK(shown->cellText(row, decimal).toUInt() == shown->cellText(row, 0).toUInt(nullptr, 16));
+				}
+				CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, done)));
+				settle();
+				CHECK(!joined.columns().contains(QStringLiteral("Decimal")));
+				// Copy whole map: every row and column in the map's own order.
+				QString whole = joined.columns().join(QLatin1Char('\t'));
+				for (const auto& row : joined.rows())
+					whole += QLatin1Char('\n') + row.toStringList().join(QLatin1Char('\t'));
+				auto* copyLink = need(item, QStringLiteral("modbusMapCopy"));
+				CHECK(copyLink && QMetaObject::invokeMethod(copyLink, "clicked"));
+				CHECK(QGuiApplication::clipboard()->text() == whole);
+				// Sorted by address as numbers, the funnel by table and access,
+				// Find over the columns shown.
+				auto* table = joined.table();
+				CHECK(table);
+				table->sortColumn(0, true);
+				for (int row = 1; row < table->rowCount(); ++row)
+					CHECK(table->cellText(row - 1, 0).toUInt(nullptr, 16) >= table->cellText(row, 0).toUInt(nullptr, 16));
+				table->clearSort();
+				int holding = 0, written = 0;
+				for (const auto& row : joined.rows()) {
+					const auto cells = row.toStringList();
+					holding += cells.value(2) == QStringLiteral("Holding register");
+					written += cells.value(2) == QStringLiteral("Holding register") &&
+					           cells.value(10) == QStringLiteral("read and write");
+				}
+				CHECK(table->choices().size() >= 4);
+				table->toggleChoice(0, 3);
+				CHECK(table->shownRows() == holding);
+				table->toggleChoice(1, 1);
+				CHECK(table->shownRows() == written);
+				CHECK(pane->findChild<QObject*>(QStringLiteral("tableState"))->property("chosenWords").toString() == QStringLiteral("Holding registers, read and write"));
+				table->clearChoices();
+				CHECK(table->shownRows() == int(joined.rows().size()));
+				CHECK(QMetaObject::invokeMethod(item, "openFind"));
+				settle();
+				CHECK(need(item, QStringLiteral("modbusMapFind"))->isVisible());
+				const auto found = table->find(QStringLiteral("device/"), true, 0, 0);
+				CHECK(found.value(QStringLiteral("row")).toInt() >= 0);
+				CHECK(table->find(QStringLiteral("automatic"), true, 0, 0).value(QStringLiteral("row")).toInt() < 0);
 				item->setParentItem(nullptr);
 			}
 			shownMap.reset();

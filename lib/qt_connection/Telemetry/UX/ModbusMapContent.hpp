@@ -16,11 +16,14 @@
 #define TELEMETRY_UX_MODBUS_MAP_CONTENT_HPP
 #pragma once
 
+#include <Telemetry/UX/FileContent.hpp>
 #include <QtCore/QByteArray>
 #include <QtCore/QObject>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 #include <QtCore/QVariantList>
+#include <cstdint>
+#include <vector>
 
 namespace telemetry::ux {
 class ModbusMapContent final : public QObject {
@@ -43,6 +46,13 @@ class ModbusMapContent final : public QObject {
 	// The column titles, and one list of cells per row in their order.
 	Q_PROPERTY(QStringList columns READ columns CONSTANT)
 	Q_PROPERTY(QVariantList rows READ rows CONSTANT)
+	// The same rows as the view's table: its columns in the order it shows
+	// them first (Path by the address), sorted, filtered and selected there.
+	Q_PROPERTY(telemetry::ux::TableRowsModel* table READ table CONSTANT)
+	// The columns the view hides at first, and the column with a value's path
+	// (empty when the entries are not named).
+	Q_PROPERTY(QStringList hiddenColumns READ hiddenColumns CONSTANT)
+	Q_PROPERTY(QString pathColumn READ pathColumn CONSTANT)
 	// The header and every entry, for the hex view.
 	Q_PROPERTY(QVariantList regions READ regions CONSTANT)
 public:
@@ -63,6 +73,9 @@ public:
 	QStringList columns() const { return columns_; }
 	QVariantList rows() const { return rows_; }
 	QVariantList regions() const { return regions_; }
+	TableRowsModel* table() const { return table_; }
+	QStringList hiddenColumns() const { return hidden_; }
+	QString pathColumn() const { return pathColumn_; }
 	// The rows as tab-separated lines under their titles, for Copy.
 	Q_INVOKABLE QString text() const;
 
@@ -75,6 +88,21 @@ public:
 	static bool fingerprintOf(const QByteArray& bytes, quint64& fingerprint);
 
 private:
+	// Where a row is served, beside its words; the rows are in address order.
+	struct Place {
+		std::uint8_t table = 4; // modbus_map::Table
+		std::uint16_t address = 0;
+		std::uint8_t span = 1; // registers, or one bit
+		bool writable = false;
+		std::uint32_t modicon = 0;
+		QString endpoint; // the endpoint's path, empty when not named
+	};
+	void makeTable();
+
+	std::vector<Place> places_;
+	TableRowsModel* table_ = nullptr;
+	QStringList hidden_;
+	QString pathColumn_;
 	bool valid_ = false, absent_ = false, joined_ = false;
 	QString problem_, summary_, joinProblem_, fingerprintGroups_, binding_;
 	QStringList columns_;

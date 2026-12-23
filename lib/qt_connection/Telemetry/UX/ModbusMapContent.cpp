@@ -79,8 +79,12 @@ ModbusMapContent::ModbusMapContent(const QByteArray& bytes, const QByteArray& de
 		if (map.problem.isEmpty()) {
 			joined_ = true;
 			columns_ = modbus_export::columns();
-			for (const auto& row : map.rows)
+			for (const auto& row : map.rows) {
 				rows_.push_back(modbus_export::cells(row));
+				places_.push_back({static_cast<std::uint8_t>(row.table), row.address, row.registers, row.writable,
+				                   row.modicon, row.fieldPath});
+			}
+			makeTable();
 			return;
 		}
 		joinProblem_ = tr("The entries cannot be named: %1.").arg(map.problem);
@@ -123,6 +127,8 @@ ModbusMapContent::ModbusMapContent(const QByteArray& bytes, const QByteArray& de
 		row.category = entry.category;
 		row.part = entry.part;
 		row.withRequest = requests.contains(keyOf(entry));
+		places_.push_back({static_cast<std::uint8_t>(entry.table), entry.address, static_cast<std::uint8_t>(entry.span()),
+		                   entry.writable(), entry.modicon(), QString()});
 		rows_.push_back(QStringList{modbus_rows::hexAddress(entry.address), QString::number(entry.modicon()),
 		                            modbus_rows::tableWords(entry.table), modbus_rows::functionCodes(row),
 		                            QStringLiteral("0x%1").arg(entry.packedId, 8, 16, QLatin1Char('0')),
@@ -133,6 +139,63 @@ ModbusMapContent::ModbusMapContent(const QByteArray& bytes, const QByteArray& de
 		                            QString::number(entry.registers), modbus_rows::accessWords(row),
 		                            modbus_rows::originWords(entry.origin)});
 	}
+	makeTable();
+}
+
+void ModbusMapContent::makeTable()
+{
+	// The columns by their place in columns_: the address pair and what it is
+	// first, the columns the view hides at first last. After them one of the
+	// view's own, which the whole map's copy does not carry: the address from
+	// 0 as a decimal number.
+	const int decimal = static_cast<int>(columns_.size());
+	const std::vector<int> order =
+	    joined_ ? std::vector<int>{0, 1, 4, 2, 3, 10, 6, 7, 9, 8, 11, 12, 15, 5, 13, 14, decimal}
+	            : std::vector<int>{0, 1, 4, 5, 6, 2, 3, 10, 7, 9, 8, 11, decimal};
+	const int hidden = joined_ ? 4 : 2;
+	if (static_cast<int>(order.size()) != decimal + 1)
+		return;
+	// Sorted as numbers or drawn in the fixed font, by columns_.
+	const auto kindOf = [this, decimal](int column) {
+		if (column == 0 || (!joined_ && column == 4))
+			return QStringLiteral("hex");
+		if (column == 1 || (joined_ && column == 4))
+			return QStringLiteral("code");
+		if (column == decimal || (joined_ && (column == 8 || column == 9)) ||
+		    (!joined_ && (column == 6 || column == 8 || column == 9)))
+			return QStringLiteral("number");
+		return QString();
+	};
+	QStringList headings, kinds;
+	for (const int column : order) {
+		headings << (column == decimal ? tr("Decimal") : columns_.at(column));
+		kinds << kindOf(column);
+	}
+	for (std::size_t i = order.size() - static_cast<std::size_t>(hidden); i < order.size(); ++i)
+		hidden_ << headings.at(static_cast<qsizetype>(i));
+	if (joined_)
+		pathColumn_ = columns_.at(4);
+	std::vector<QStringList> rows;
+	std::vector<std::vector<int>> facets;
+	for (qsizetype i = 0; i < rows_.size(); ++i) {
+		const auto cells = rows_.at(i).toStringList();
+		const auto& place = places_[static_cast<std::size_t>(i)];
+		QStringList row;
+		for (const int column : order)
+			row << (column == decimal ? QString::number(place.address) : cells.value(column));
+		rows.push_back(std::move(row));
+		facets.push_back({place.table - 1, place.writable ? 1 : 0});
+	}
+	const auto choice = [](const QString& word, const QString& tip) {
+		return QVariantMap{{QStringLiteral("word"), word}, {QStringLiteral("tip"), tip}};
+	};
+	std::vector<QVariantList> groups{
+	    {choice(tr("Coils"), tr("Coils")), choice(tr("Discrete inputs"), tr("Discrete inputs")),
+	     choice(tr("Input registers"), tr("Input registers")), choice(tr("Holding registers"), tr("Holding registers"))},
+	    {choice(tr("Read only"), tr("read only")), choice(tr("Read and write"), tr("read and write"))}};
+	auto* source = new FileTableModel(this);
+	source->setRows(headings, std::move(rows), kinds, std::move(groups), std::move(facets));
+	table_ = new TableRowsModel(source, this);
 }
 
 QString ModbusMapContent::text() const
