@@ -1826,6 +1826,7 @@ qml Telemetry.UX FileViewer.qml function stopEditing()
 qml Telemetry.UX FileViewer.qml function timeText(when)
 qml Telemetry.UX FileViewer.qml property bool deviceConnected
 qml Telemetry.UX FileViewer.qml property bool editToolsShown
+qml Telemetry.UX FileViewer.qml property bool endpointsShown
 qml Telemetry.UX FileViewer.qml property bool menuButtonShown
 qml Telemetry.UX FileViewer.qml property bool reloadable
 qml Telemetry.UX FileViewer.qml property bool retiring
@@ -1852,6 +1853,7 @@ qml Telemetry.UX FileViewer.qml readonly property string stateText
 qml Telemetry.UX FileViewer.qml required property var content
 qml Telemetry.UX FileViewer.qml signal cancelRequested()
 qml Telemetry.UX FileViewer.qml signal closeRequested()
+qml Telemetry.UX FileViewer.qml signal endpointRequested(string path, string place)
 qml Telemetry.UX FileViewer.qml signal openExternallyRequested(string localFile)
 qml Telemetry.UX FileViewer.qml signal reloadRequested()
 qml Telemetry.UX FileViewer.qml signal showInFolderRequested(string localFile)
@@ -1952,13 +1954,19 @@ qml Telemetry.UX ModbusExportDialog.qml readonly property bool usable
 qml Telemetry.UX ModbusExportDialog.qml readonly property int values
 qml Telemetry.UX ModbusExportDialog.qml signal exported(var result)
 qml Telemetry.UX ModbusMapView.qml function focusContent()
+qml Telemetry.UX ModbusMapView.qml function openFind()
+qml Telemetry.UX ModbusMapView.qml function openGoTo()
+qml Telemetry.UX ModbusMapView.qml property bool endpointsShown
+qml Telemetry.UX ModbusMapView.qml property string endpointsAway
 qml Telemetry.UX ModbusMapView.qml property var content
+qml Telemetry.UX ModbusMapView.qml readonly property bool goable
 qml Telemetry.UX ModbusMapView.qml readonly property real rowWidth
 qml Telemetry.UX ModbusMapView.qml readonly property var characters
 qml Telemetry.UX ModbusMapView.qml readonly property var columnCells
 qml Telemetry.UX ModbusMapView.qml readonly property var shownColumns
 qml Telemetry.UX ModbusMapView.qml readonly property var widths
 qml Telemetry.UX ModbusMapView.qml required property var decoded
+qml Telemetry.UX ModbusMapView.qml signal endpointRequested(string path, string place)
 qml Telemetry.UX PathLabel.qml function activate(index)
 qml Telemetry.UX PathLabel.qml function measure(s)
 qml Telemetry.UX PathLabel.qml function prefixAdvance(s)
@@ -2006,6 +2014,7 @@ qml Telemetry.UX ProgressLine.qml property string description
 qml Telemetry.UX ProgressLine.qml property string valueText
 qml Telemetry.UX TablePane.qml function applyArranged()
 qml Telemetry.UX TablePane.qml function applyOrder()
+qml Telemetry.UX TablePane.qml function clearFilter()
 qml Telemetry.UX TablePane.qml function copyCell()
 qml Telemetry.UX TablePane.qml function current()
 qml Telemetry.UX TablePane.qml function findNext(forward)
@@ -2015,8 +2024,20 @@ qml Telemetry.UX TablePane.qml function openFind()
 qml Telemetry.UX TablePane.qml function showCell(row, column)
 qml Telemetry.UX TablePane.qml function userWidth(id)
 qml Telemetry.UX TablePane.qml property int cellsTick
+qml Telemetry.UX TablePane.qml property int stay
+qml Telemetry.UX TablePane.qml property string arrangementKey
 qml Telemetry.UX TablePane.qml property string lastFound
+qml Telemetry.UX TablePane.qml property string namePrefix
+qml Telemetry.UX TablePane.qml property string orderWord
+qml Telemetry.UX TablePane.qml property string pickedNote
+qml Telemetry.UX TablePane.qml property string pickedNoteTip
+qml Telemetry.UX TablePane.qml property var cellTip
+qml Telemetry.UX TablePane.qml property var columnCharacters
+qml Telemetry.UX TablePane.qml property var hiddenAtFirst
+qml Telemetry.UX TablePane.qml property var menuEntries
+qml Telemetry.UX TablePane.qml property var shortTitles
 qml Telemetry.UX TablePane.qml readonly property alias view
+qml Telemetry.UX TablePane.qml readonly property var arranged
 qml Telemetry.UX TablePane.qml readonly property var columnCells
 qml Telemetry.UX TablePane.qml readonly property var columnIds
 qml Telemetry.UX TablePane.qml readonly property var fileColumns

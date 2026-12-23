@@ -77,6 +77,10 @@ FocusScope {
                 || (event.key === Qt.Key_C && event.modifiers === Qt.AltModifier + Qt.ShiftModifier
                     && view.decoded.pathColumn.length > 0)
         }
+        function close() {
+            gotoBar.visible = false
+            pane.focusContent()
+        }
         // While typing: what the text names, before Enter.
         function ask() {
             const at = pane.current()
@@ -113,7 +117,7 @@ FocusScope {
             }
             if (answers.length === 1) {
                 show(answers[0].row)
-                view.closeGoTo()
+                going.close()
                 return
             }
             index = (index + 1) % shown.length
@@ -203,10 +207,6 @@ FocusScope {
             void rows.pickedRevision
             return rows.pickedCount > 0 ? view.decoded.selectionWords() : ""
         }
-    }
-    function closeGoTo() {
-        gotoBar.visible = false
-        pane.focusContent()
     }
 
     // Characters each column is wide, by its title; others take 12.
@@ -348,7 +348,7 @@ FocusScope {
                     // something else there.
                     Keys.onReturnPressed: going.enter()
                     Keys.onEnterPressed: going.enter()
-                    Keys.onEscapePressed: view.closeGoTo()
+                    Keys.onEscapePressed: going.close()
                 }
                 ToolButton {
                     objectName: "modbusMapGotoClose"
@@ -358,7 +358,7 @@ FocusScope {
                     implicitHeight: Type.rowHeight
                     text: qsTr("×")
                     Accessible.name: qsTr("Close Go to address")
-                    onClicked: view.closeGoTo()
+                    onClicked: going.close()
                 }
             }
             RowLayout {
@@ -395,7 +395,7 @@ FocusScope {
                     implicitHeight: Type.rowHeight
                     text: qsTr("×")
                     Accessible.name: qsTr("Close Go to address")
-                    onClicked: view.closeGoTo()
+                    onClicked: going.close()
                 }
             }
         }
