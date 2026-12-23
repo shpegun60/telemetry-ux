@@ -786,7 +786,7 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		if (category >= 1 && category <= 3)
 			outcomes[std::size_t(category - 1)] = {state ? state->endpointId : 0, state ? state->view.session() : 0,
-			                                       std::move(text), std::move(tip), failed, warning};
+			                                       std::move(text), std::move(tip), failed, warning, {}};
 	}
 	// An operation of this kind that did not succeed, in the status line's
 	// words; an unknown result is a warning, not a failure.
