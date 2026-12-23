@@ -103,6 +103,10 @@ class TraceView : public QQuickPaintedItem {
 	Q_PROPERTY(bool following READ following WRITE setFollowing NOTIFY viewChanged)
 	// Everything kept, oldest to newest, growing while following.
 	Q_PROPERTY(bool showAll READ showAll WRITE setShowAll NOTIFY viewChanged)
+	// While it follows a span, the right edge moves with the clock between the
+	// readings, at up to 60 frames a second. Off, it moves with the readings,
+	// some twenty times a second, for about half the processor's work.
+	Q_PROPERTY(bool glide READ glide WRITE setGlide NOTIFY viewChanged)
 	// The chosen span: 10, 60 or 600 seconds, 0 for All, -1 after a zoom.
 	Q_PROPERTY(int preset READ preset NOTIFY viewChanged)
 	// Held, how far the right edge is behind the newest reading.
@@ -235,6 +239,8 @@ public:
 	void setFollowing(bool following);
 	bool showAll() const { return showAll_; }
 	void setShowAll(bool all);
+	bool glide() const { return glide_; }
+	void setGlide(bool glide);
 	int preset() const;
 	qreal behindSeconds() const { return behindSeconds_; }
 
@@ -463,9 +469,10 @@ private:
 	// invalid one when that is too narrow or too wide to draw.
 	static Range zoomed(const Range& range, qreal factor, qreal at);
 	qint64 rightNs() const;
-	// Whether the right edge glides between readings: while following a span,
-	// where the GPU strokes the curves. All only grows, and the software scene
-	// graph would draw every one of those frames on the processor.
+	// Whether the right edge glides between readings now: glide(), while
+	// following a span, where the GPU strokes the curves. All only grows, and
+	// the software scene graph would draw every one of those frames on the
+	// processor.
 	bool glides() const;
 	// How long until the next frame while following: 50 ms, or sooner where
 	// the picture would move by more than a pixel, 60 frames a second at most.
@@ -517,7 +524,7 @@ private:
 	// When drawn() was last given.
 	qint64 drawnAt_ = 0;
 	qreal spanSeconds_ = 60;
-	bool following_ = true, showAll_ = false;
+	bool following_ = true, showAll_ = false, glide_ = true;
 	// All, held: its span when it was held, so new readings do not
 	// rescale a picture that should stand still.
 	qint64 heldAllNs_ = 0;

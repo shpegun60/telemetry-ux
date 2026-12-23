@@ -6157,6 +6157,11 @@ bool DynamicConfiguratorProvider::busy() const
 	return d->busy() || d->batch.pending();
 }
 
+bool DynamicConfiguratorProvider::reading() const
+{
+	return d->state && d->state->action == DynamicViewState::Action::Read;
+}
+
 bool DynamicConfiguratorProvider::editing() const
 {
 	return d->current() && d->state->view.editing();

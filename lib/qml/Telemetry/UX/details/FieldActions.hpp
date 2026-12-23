@@ -21,6 +21,10 @@ class FieldActions : public PanelFacet {
 	Q_PROPERTY(bool canRefresh READ canRefresh NOTIFY changed)
 	// Apply is offered now: there is a draft that can be written.
 	Q_PROPERTY(bool canApply READ canApply NOTIFY changed)
+	// The selected Field's own read is on its way: started, not answered. Not
+	// a write, nor the read back after one. The Device tree keeps an endpoint
+	// picked meanwhile and selects it when the read has ended.
+	Q_PROPERTY(bool reading READ reading NOTIFY changed)
 	// Choosing another endpoint would throw away a draft, invalid text included;
 	// a host may ask before it lets the selection move.
 	Q_PROPERTY(bool selectionRequiresDiscard READ selectionRequiresDiscard NOTIFY changed)
@@ -35,6 +39,7 @@ public:
 
 	virtual bool canRefresh() const = 0;
 	virtual bool canApply() const { return false; }
+	virtual bool reading() const { return false; }
 	virtual bool selectionRequiresDiscard() const { return false; }
 	virtual QString outcomeText() const { return {}; }
 	virtual bool outcomeNeedsAttention() const { return false; }

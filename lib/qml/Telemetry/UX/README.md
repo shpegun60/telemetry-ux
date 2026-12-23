@@ -668,7 +668,7 @@ nothing the contract does not say.
 | Panel property | Facet | What it carries |
 | --- | --- | --- |
 | `details` | `EndpointDetails` | `selection`, `values`, `responses`, `commandSelected`, `serviceSelected`, `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`, `canEdit`, `status` (the status line), `valueNote`, `switchable`; `setScalarText(index, text)`, `closeValue()`, `setOperation(op)`, `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `path(row)`, `replyProperties(row)`; the signal `readFinished(published)`; and the base `connected`, `busy`, `allowMutations` |
-| `details.fieldActions` (`fieldActions`) | `FieldActions` | `canRefresh`, `refresh()`, `canApply`, `apply()`, `beginEdit()`, `cancelEdit()`, `selectionRequiresDiscard`, `outcomeText`, `outcomeNeedsAttention`, the signal `applyFinished(confirmed)`; null: no Read, Cancel or Apply |
+| `details.fieldActions` (`fieldActions`) | `FieldActions` | `canRefresh`, `refresh()`, `canApply`, `apply()`, `reading` (the Field's own read is on its way), `beginEdit()`, `cancelEdit()`, `selectionRequiresDiscard`, `outcomeText`, `outcomeNeedsAttention`, the signal `applyFinished(confirmed)`; null: no Read, Cancel or Apply |
 | `details.calls` (`calls`) | `CallActions` | `canExecute`, `executeCommand()`, `canCallService`, `callService()`, `commandOutcomeText`, `serviceOutcomeText`, `...OutcomeNeedsAttention`, the signals `commandFinished`, `serviceFinished`; null: no Execute and no Call |
 
 `tree`, `modbusMap` and `declarations` are the 4a and 4b facets (the breadcrumb's reveal, the Modbus

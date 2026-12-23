@@ -799,6 +799,15 @@ void WatchTraces::setShowLimits(bool show)
 	       {{QString{}, show}});
 }
 
+void WatchTraces::setGlide(bool glide)
+{
+	if (glide == glide_)
+		return;
+	glide_ = glide;
+	++appearanceRevision_;
+	Q_EMIT appearanceChanged();
+}
+
 void WatchTraces::setStacked(bool stacked)
 {
 	if (stacked == stacked_)
@@ -820,7 +829,7 @@ QVariantMap WatchTraces::capture() const
 		                                    {QStringLiteral("points"), it->points}});
 	return {{QStringLiteral("plotted"), plotted_}, {QStringLiteral("curves"), curves},
 	        {QStringLiteral("showPoints"), showPoints_}, {QStringLiteral("stacked"), stacked_},
-	        {QStringLiteral("showLimits"), showLimits_}};
+	        {QStringLiteral("showLimits"), showLimits_}, {QStringLiteral("glide"), glide_}};
 }
 
 bool WatchTraces::restore(const QVariantMap& state)
@@ -842,6 +851,7 @@ bool WatchTraces::restore(const QVariantMap& state)
 	setStacked(state.value(QStringLiteral("stacked")).toBool());
 	// A project from before the lines shows them, as a new one does.
 	setShowLimits(state.value(QStringLiteral("showLimits"), true).toBool());
+	setGlide(state.value(QStringLiteral("glide"), true).toBool());
 	const auto chosen = state.value(QStringLiteral("plotted")).toStringList();
 	// In the saved order; each keeps its colour, as a curve plotted again does.
 	if (plotted_ == chosen)

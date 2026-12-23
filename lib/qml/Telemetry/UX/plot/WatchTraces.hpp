@@ -53,6 +53,9 @@ class WatchTraces final : public QObject {
 	// What bounds a number is drawn as lines (bounds()), this Plot's choice; on
 	// until the user turns it off.
 	Q_PROPERTY(bool showLimits READ showLimits WRITE setShowLimits NOTIFY appearanceChanged)
+	// The Plot moves smoothly while it follows (TraceView::glide), its user's
+	// choice; on until turned off. How it is looked at, as Follow is: no step.
+	Q_PROPERTY(bool glide READ glide WRITE setGlide NOTIFY appearanceChanged)
 	// Each number in a lane of its own, with its own values (analysis, L).
 	Q_PROPERTY(bool stacked READ stacked WRITE setStacked NOTIFY appearanceChanged)
 	// Bumped whenever a curve's colour, multiplier, offset or points change.
@@ -293,6 +296,8 @@ public:
 	bool showLimits() const noexcept { return showLimits_; }
 	// One step: "Show limit lines", "Hide limit lines".
 	void setShowLimits(bool show);
+	bool glide() const noexcept { return glide_; }
+	void setGlide(bool glide);
 	bool stacked() const noexcept { return stacked_; }
 	// One step: "Stack the numbers in lanes", "Put the numbers on one axis".
 	void setStacked(bool stacked);
@@ -414,7 +419,7 @@ private:
 		bool plain() const { return color.isEmpty() && multiplier == 1 && offset == 0 && points == 0; }
 	};
 	QHash<QString, Appearance> appearance_;
-	bool showPoints_ = false, stacked_ = false, showLimits_ = true;
+	bool showPoints_ = false, stacked_ = false, showLimits_ = true, glide_ = true;
 	quint64 appearanceRevision_ = 0;
 	QPointer<UndoHistory> history_;
 	UndoFunctions target_;

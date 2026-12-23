@@ -40,6 +40,13 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   picture by a pixel; its `drawn()` signal still comes about twenty times a second. At a span of 10 s with
   four curves the Plot took 24-27 % of one processor core instead of 9-12 %, at a minute 16 % instead of 6 %
   (a 32-thread laptop, D3D11). *All*, a held picture and the software scene graph are as before.
+  *Move smoothly* in the graph's menu turns it off (`WatchTraces.glide`, kept with the Plot's look in
+  `capture()`; a state without it moves smoothly), and `TracePlot.reducedMotion` does too, so by default
+  the system's animation setting. The Plot then steps with the readings and costs what it did. A
+  `TraceView` of a host's own has `glide`, on unless it sets it.
+- **`FieldActions.reading` says the selected Field's own read is on its way.** Not a write, nor the read back
+  after one. The Device tree keeps an endpoint picked meanwhile by it, and selects it when the read has
+  ended. A backend of one's own that does not override it says no, and such a pick is refused as before.
 - **The Descriptor's model says all a descriptor declares.** `DescriptorTreeModel` has the roles `unit`, `range`
   (an enum's values with their codes too), `step`, `defaultText`, `facts` (all of it as one phrase), `idText` and
   `idWire`. A Service's members stand under two rows, *Request* and *Response* (`kind` is `request` and

@@ -529,6 +529,9 @@ public:
 	bool connected() const;
 	bool busy() const;
 	bool editing() const;
+	// The selected Field's own read is on its way: not a write, a Command, a
+	// Service or the Batch.
+	bool reading() const;
 	// Includes invalid user text; a host may ask before changing endpoints.
 	bool selectionRequiresDiscard() const;
 	bool allowMutations() const;

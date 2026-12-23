@@ -1822,6 +1822,8 @@ FocusScope {
                     font.family: Type.fixedFamily
                     font.pointSize: Type.caption
                     visible: plot.plotted.length > 0 && !plot.waiting
+                    // The user's choice, and never with animations off.
+                    glide: !plot.reducedMotion && (plot.traces === null || plot.traces.glide)
                     // Space and H hold or follow only where Follow is offered.
                     followable: plot.followable
                     // The graph's menu: a right click, at the pointer.
@@ -2310,6 +2312,20 @@ FocusScope {
             onTriggered: {
                 view.following = !view.following
                 checked = Qt.binding(() => view.following)
+            }
+        }
+        // Smooth while it follows, or a step with the readings for about half
+        // the processor's work (PL-3).
+        RowMenuItem {
+            objectName: "plotMenuGlide"
+            offered: plot.followable
+            able: plot.traces !== null && !plot.reducedMotion
+            text: plot.reducedMotion ? qsTr("Move smoothly (animations are off)") : qsTr("Move smoothly")
+            checkable: true
+            checked: view.glide
+            onTriggered: {
+                plot.traces.glide = !plot.traces.glide
+                checked = Qt.binding(() => view.glide)
             }
         }
         // The double-click's and F's work, findable here.

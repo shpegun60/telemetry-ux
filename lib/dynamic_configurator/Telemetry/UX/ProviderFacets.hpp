@@ -178,6 +178,7 @@ public:
 	}
 	bool canRefresh() const override { return provider_->canRefresh(); }
 	bool canApply() const override { return provider_->canApply(); }
+	bool reading() const override { return provider_->reading(); }
 	bool selectionRequiresDiscard() const override { return provider_->selectionRequiresDiscard(); }
 	QString outcomeText() const override { return provider_->writeOutcome(); }
 	bool outcomeNeedsAttention() const override { return provider_->writeOutcomeNeedsAttention(); }

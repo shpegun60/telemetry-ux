@@ -311,6 +311,15 @@ void TraceView::setShowAll(bool all)
 	update();
 }
 
+void TraceView::setGlide(bool glide)
+{
+	if (glide == glide_)
+		return;
+	glide_ = glide;
+	Q_EMIT viewChanged();
+	update();
+}
+
 void TraceView::setFollowable(bool followable)
 {
 	if (followable == followable_)
@@ -2195,7 +2204,7 @@ qint64 TraceView::rightNs() const
 
 bool TraceView::glides() const
 {
-	return following_ && !showAll_ && layered();
+	return glide_ && following_ && !showAll_ && layered();
 }
 
 int TraceView::frameMs() const

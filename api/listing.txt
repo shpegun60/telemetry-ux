@@ -744,6 +744,7 @@ member Telemetry.UX Telemetry.UX/FieldActions 1.0 property canApply: bool readon
 member Telemetry.UX Telemetry.UX/FieldActions 1.0 property canRefresh: bool readonly
 member Telemetry.UX Telemetry.UX/FieldActions 1.0 property outcomeNeedsAttention: bool readonly
 member Telemetry.UX Telemetry.UX/FieldActions 1.0 property outcomeText: QString readonly
+member Telemetry.UX Telemetry.UX/FieldActions 1.0 property reading: bool readonly
 member Telemetry.UX Telemetry.UX/FieldActions 1.0 property selectionRequiresDiscard: bool readonly
 member Telemetry.UX Telemetry.UX/FieldActions 1.0 signal applyFinished(confirmed: bool)
 member Telemetry.UX Telemetry.UX/HexView 1.0 method clearFind()
@@ -954,6 +955,7 @@ member Telemetry.UX Telemetry.UX/TraceView 1.0 property following: bool
 member Telemetry.UX Telemetry.UX/TraceView 1.0 property font: QFont
 member Telemetry.UX Telemetry.UX/TraceView 1.0 property fromStart: bool
 member Telemetry.UX Telemetry.UX/TraceView 1.0 property gapColor: QColor
+member Telemetry.UX Telemetry.UX/TraceView 1.0 property glide: bool
 member Telemetry.UX Telemetry.UX/TraceView 1.0 property gridColor: QColor
 member Telemetry.UX Telemetry.UX/TraceView 1.0 property hoverGap: QString readonly
 member Telemetry.UX Telemetry.UX/TraceView 1.0 property hoverGapX: double readonly
@@ -1156,6 +1158,7 @@ member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method unplot(path: QString)
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method unplotMany(paths: QStringList)
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method watched(path: QString) -> bool
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property appearanceRevision: qulonglong readonly
+member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property glide: bool
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property history: telemetry::ux::UndoHistory pointer
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property plotLimit: int readonly
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property plotted: QStringList readonly

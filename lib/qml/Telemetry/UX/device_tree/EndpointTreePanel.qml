@@ -736,12 +736,9 @@ ThemedPane {
         readonly property var index: keptPick.hasSelection ? keptPick.selectedIndexes[0] : undefined
         readonly property var details: panel.provider && panel.provider.details ? panel.provider.details : null
         readonly property bool busy: !!details && details.busy
-        // A read of a Field is what is on the way: not a write (the Field's
-        // outcome says "Write pending" until it is answered), a Command, a
+        // A read of the Field is what is on the way: not a write, a Command, a
         // Service or the Batch.
-        readonly property bool reading: busy && !details.commandSelected && !details.serviceSelected
-            && !(details.fieldActions && details.fieldActions.outcomeText === "Write pending")
-            && !(panel.batch && panel.batch.pending)
+        readonly property bool reading: busy && !!details.fieldActions && details.fieldActions.reading === true
         readonly property bool connected: !!panel.tree && panel.tree.connected
         onConnectedChanged: if (!connected) keptPick.clearSelection()
         onBusyChanged: if (!busy && index !== undefined) keptTimer.restart()

@@ -525,6 +525,26 @@ int main(int argc, char** argv)
 			CHECK(traces.restore(older) && traces.showLimits());
 			settle(200);
 			CHECK(words().size() == 1);
+			// Moving smoothly is the Plot's own switch too, kept the same way and
+			// no step of Undo; with animations off it is off, whatever is chosen.
+			auto* glideSwitch = window->findChild<QObject*>(QStringLiteral("plotMenuGlide"));
+			CHECK(glideSwitch && glideSwitch->property("checked").toBool() && glideSwitch->property("enabled").toBool());
+			CHECK(view->property("glide").toBool() && traces.glide());
+			QMetaObject::invokeMethod(glideSwitch, "triggered");
+			CHECK(!traces.glide() && !view->property("glide").toBool() && !glideSwitch->property("checked").toBool());
+			CHECK(traces.capture().value(QStringLiteral("glide")) == QVariant(false));
+			older = traces.capture();
+			older.remove(QStringLiteral("glide"));
+			CHECK(traces.restore(older) && traces.glide() && view->property("glide").toBool());
+			auto* plotItem = window->findChild<QObject*>(QStringLiteral("plotGraphMenu"))->parent();
+			while (plotItem && !plotItem->property("reducedMotion").isValid())
+				plotItem = plotItem->parent();
+			CHECK(plotItem);
+			const auto motion = plotItem->property("reducedMotion");
+			plotItem->setProperty("reducedMotion", true);
+			CHECK(!view->property("glide").toBool() && traces.glide() && !glideSwitch->property("enabled").toBool());
+			plotItem->setProperty("reducedMotion", motion);
+			CHECK(view->property("glide").toBool() && glideSwitch->property("enabled").toBool());
 			// A state has none, whatever it was given.
 			traces.setLimits({{QStringLiteral("device.Ready"), {0, 1}}});
 			CHECK(traces.bounds(QStringLiteral("device.Ready")).isEmpty() && traces.boundsWords(QStringLiteral("device.Ready")).isEmpty());
