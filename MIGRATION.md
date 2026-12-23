@@ -14,7 +14,7 @@ A correction release: an application changes nothing.
 - **The Inspector's `--check-device`** took a grid row of an array for a part of an element's path and
   refused a board with one.
 
-The pair's SDK is `11028de8ab1db4eff1aa17b9659e162d2e45aa80` (`1.0.1`): it repairs an example and
+The pair's SDK is `9a8887b73a881b4aa6cd7ba3fb3e4f910f03722d` (`1.0.1`): it repairs an example and
 changes no header, target, export or wire format.
 
 ## UX 1.0.0 and the pair moves to SDK 1.0.0 (December 2026)
