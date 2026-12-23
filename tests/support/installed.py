@@ -14,7 +14,7 @@ import re
 import shutil
 import subprocess
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SUFFIX = '.exe' if os.name == 'nt' else ''
 SANITIZED = ('-DCMAKE_CXX_FLAGS_RELEASE=-O1 -g -DNDEBUG -fsanitize=address,undefined '
              '-fno-sanitize-recover=all -fno-omit-frame-pointer')

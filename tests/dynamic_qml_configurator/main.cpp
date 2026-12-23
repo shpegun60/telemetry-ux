@@ -1,6 +1,6 @@
 // Three independent installed QML panels over one actual native client/FIFO. MIT.
-#include "Fixture.hpp"
-#include "../helpers/UndoKinds.hpp"
+#include "../support/DynamicFixture.hpp"
+#include "../support/UndoKinds.hpp"
 #include <Telemetry/UX/ColumnArrangement.hpp>
 #include <Telemetry/UX/EventLog.hpp>
 #include <Telemetry/UX/StatusWords.hpp>

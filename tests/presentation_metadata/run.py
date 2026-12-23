@@ -14,7 +14,7 @@ import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-FIXTURE = ROOT / 'tests/dynamic_qml_configurator/Fixture.hpp'
+FIXTURE = ROOT / 'tests/support/DynamicFixture.hpp'
 
 
 def digest(path):
@@ -202,7 +202,7 @@ def main():
         consumer.mkdir()
         for name in ('Qt.cpp', 'CMakeLists.txt', 'cases.json'):
             shutil.copyfile(HERE / name, consumer / name)
-        shutil.copyfile(FIXTURE, consumer / 'Fixture.hpp')
+        shutil.copyfile(FIXTURE, consumer / 'DynamicFixture.hpp')
         report['consumer_inputs_sha256'] = inventory(consumer)
         build = output / 'consumer-build'
         run('configure-consumer', [tools['cmake'], '-S', consumer, '-B', build, *common,

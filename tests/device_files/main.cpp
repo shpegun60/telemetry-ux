@@ -16,7 +16,7 @@
 #include <Telemetry/UX/TelemetryCodecs.hpp>
 #include <Telemetry/UX/FileStatusWords.hpp>
 #include <Telemetry/UX/Wording.hpp>
-#include "../helpers/UndoKinds.hpp"
+#include "../support/UndoKinds.hpp"
 #include <integration/tcp/Server.hpp>
 #include <integration/telemetry/v3/IdentityFile.hpp>
 #include <integration/telemetry/v3/ValuesFile.hpp>

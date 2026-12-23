@@ -134,5 +134,5 @@ historical mutation outcomes, including OutcomeUnknown, with the existing
 Previous connection caption; they expose no mutation actions or response body.
 
 Typed Watch editing and bounded Boolean/enum graph presentation are described
-in [Categorical signals](CategoricalSignals.md). Numeric graph coordinates
+in [Typed values](TypedValues.md). Numeric graph coordinates
 never imply completed commands or replace exact raw history.

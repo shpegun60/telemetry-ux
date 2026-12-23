@@ -189,7 +189,7 @@ QByteArray bytesOf(const std::array<std::byte, N>& packed)
 	return QByteArray(reinterpret_cast<const char*>(packed.data()), qsizetype(N));
 }
 
-// A fixture copied from the SDK's goldens (fixtures/README.md): hex pairs.
+// A fixture copied from the SDK's goldens (tests/support/descriptors/README.md): hex pairs.
 QByteArray hexFixture(const QString& name)
 {
 	QFile file(QStringLiteral(UX_FIXTURES) + QLatin1Char('/') + name);

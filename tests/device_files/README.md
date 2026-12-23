@@ -152,7 +152,7 @@ over localhost TCP to the SDK's native server. No board.
     elsewhere; Discard; Reload dropping the edits; `OpenFiles` naming what is
     not saved, saving or discarding it all.
   - The file's own history (UR-1): every edit kind held to
-    `tests/helpers/UndoKinds.hpp` - done, undone and redone the same, across
+    `tests/support/UndoKinds.hpp` - done, undone and redone the same, across
     a disconnect and a device with another descriptor; the steps' words with
     the file's name ("Overwrite 2 bytes in values.bin"); typing merged where
     it stopped within two seconds, apart after a pause, elsewhere and after a

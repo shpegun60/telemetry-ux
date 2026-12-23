@@ -23,7 +23,20 @@ int checks = 0, failures = 0;
 // The cost on disk, in bytes of file per sample, of the real mixture (RealisticRecording.hpp)
 // and of the 78-sample shape; the worst case, only batches of 3, is reported.
 constexpr double maximumBytesPerSample = 50.0;
+// Under a sanitizer the same code runs over a tenth of the samples: 250,000 took
+// seven minutes there, and the cost per sample is the plain build's to measure.
+#if defined(__SANITIZE_ADDRESS__)
+#define RECORDING_SIZE_SANITIZED 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define RECORDING_SIZE_SANITIZED 1
+#endif
+#endif
+#ifdef RECORDING_SIZE_SANITIZED
+constexpr qint64 targetSamples = 25'000;
+#else
 constexpr qint64 targetSamples = 250'000;
+#endif
 
 bool waitFor(const std::function<bool()>& done, int milliseconds = 120000)
 {

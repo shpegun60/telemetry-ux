@@ -1,7 +1,7 @@
 # Compatibility qualification
 
-`workflows/ci.yml` runs the current UX consumers against the same immutable SDK
-commit recorded in `release-pair.json`. The four SDK defaults must match that
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs the current UX consumers against the same immutable SDK
+commit recorded in [`.github/release-pair.json`](../.github/release-pair.json). The four SDK defaults must match that
 canonical pair; the identity check rejects drift between them. These are current
 consumer checks, not a claim that new UX APIs work with an older SDK. There is
 one implementation of each consumer suite.
@@ -10,7 +10,7 @@ An explicit full SDK/UX pair supplied through `workflow_call` overrides the
 normal SDK default for that run. The separately pinned `setup-apt` action is a
 CI helper, not the SDK library installed by the consumers.
 
-`workflows/release-pair.yml` calls those same four jobs with the SDK commit in
+[`.github/workflows/release-pair.yml`](../.github/workflows/release-pair.yml) calls those same four jobs with the SDK commit in
 `release-pair.json` and the exact UX PR head (or pushed main commit). This covers
 Inspector, the Dynamic QML Configurator, browser providers/WebSocket and the
 independently installed pure Qt view. The aggregate
@@ -27,7 +27,7 @@ compatibility profile alone does not qualify the selected release pair. Add the
 aggregate check to the required checks after its first successful qualification.
 
 The separate Windows portable producer and clean consumer in
-`workflows/windows-portable.yml` are currently disabled while the Qt 6.12 Windows
+[`.github/workflows/windows-portable.yml`](../.github/workflows/windows-portable.yml) are currently disabled while the Qt 6.12 Windows
 kit is unavailable through the CI installer. The aggregate permits that one
 explicit skip; its success does not qualify a Windows ZIP. When enabled, that
 consumer installs no development dependencies and runs actual QML read/edit/TCP

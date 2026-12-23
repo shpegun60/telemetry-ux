@@ -7,7 +7,7 @@ QueueFull preservation, checked outcomes versus unavailable values, explicit
 post-callback publication, previous-session history and reentrant detachment.
 It does not claim that the controlled source executes native operations.
 
-The Batch's steps (UR-1) are held here to `tests/helpers/UndoKinds.hpp`: add,
+The Batch's steps (UR-1) are held here to `tests/support/UndoKinds.hpp`: add,
 add several, remove, a move made twice within two seconds (one step) and
 Clear - done, undone and redone the same, across a disconnect and a source of
 another session, rows by uid in their places. Rows put back after a reconnect

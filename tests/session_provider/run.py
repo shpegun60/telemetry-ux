@@ -25,7 +25,7 @@ def inventory(root):
 
 def sources():
     paths=[ROOT/'package.json', ROOT/'tests/web_configurator/Provider.mjs',
-           ROOT/'tests/helpers/Publication.mjs', ROOT/'tests/helpers/PublicationControls.mjs']
+           ROOT/'tests/support/Publication.mjs', ROOT/'tests/support/PublicationControls.mjs']
     for directory in (ROOT/'web', ROOT/'examples/web_demo', ROOT/'examples/session_web', HERE):
         paths.extend(p for p in directory.rglob('*') if p.is_file() and '__pycache__' not in p.parts)
     return {p.relative_to(ROOT).as_posix():digest(p) for p in sorted(paths) if p.is_file()}
@@ -117,7 +117,7 @@ def main():
         for name in ('Consumer.ts','Provider.mjs','App.js','index.html'):
             shutil.copy2(HERE/name,public/name)
         for name in ('Publication.mjs','PublicationControls.mjs'):
-            shutil.copy2(ROOT/'tests/helpers'/name,public/name)
+            shutil.copy2(ROOT/'tests/support'/name,public/name)
         shutil.copy2(ROOT/'examples/session_web/index.html',public/'demo.html')
         shutil.copy2(ROOT/'examples/session_web/SessionDemo.js',public/'SessionDemo.js')
         shutil.copy2(output/'descriptor.bin',public/'descriptor.bin')

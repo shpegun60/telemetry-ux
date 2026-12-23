@@ -9,7 +9,7 @@
 #include <Telemetry/UX/WatchTraces.hpp>
 #include <integration/qt/ConnectionSession.hpp>
 #include "TcpDemoServer.hpp"
-#include "../helpers/UndoKinds.hpp"
+#include "../support/UndoKinds.hpp"
 #include <QtCore/QRegularExpression>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QEventLoop>

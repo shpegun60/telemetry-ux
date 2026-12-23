@@ -42,7 +42,7 @@ build leaves the application disabled and does not discover the SDK.
 
 ## Embed the Configurator in your application
 
-The [typed-value and tree-table guide](doc/CategoricalSignals.md) describes the
+The [typed-value and tree-table guide](doc/TypedValues.md) describes the
 shared Device-tree/Details columns, bool/enum editors, exact float input and
 categorical (boolean and enum) curves on the live Plot.
 
@@ -132,7 +132,7 @@ same JSON document. It is matched to a schema fingerprint; it does not change
 wire values, permissions, validation or connection ownership.
 
 The Session-backed Dynamic Qt provider also supports
-[device-tree previews and typed Details](doc/ENDPOINT_PREVIEWS.md). Selecting a
+[device-tree previews and typed Details](doc/EndpointPreviews.md). Selecting a
 Field shows its type, access, size and expandable local definition before Read.
 Selection and definition expansion send no request; Refresh reads the Field.
 The tree's **Preview values** control starts off; turned
@@ -217,9 +217,9 @@ the [own-device deploy guide](doc/OwnDeviceDeploy.md) for file budgets and extra
 The target needs no Node or Python. Its HTTP/WebSocket stack and admission policy
 remain application-owned; exporting files does not supply an STM32 Ethernet port.
 
-The [presentation/deploy acceptance snapshot](doc/evidence/presentation-deploy-2026-11-08/README.md)
-publishes exact revisions, CI links and a read-only archive verification recipe,
-including the limits of retained evidence.
+The [presentation/deploy acceptance snapshot](https://github.com/shpegun60/telemetry-ux/tree/v1.0.0/doc/evidence/presentation-deploy-2026-11-08)
+of the 1.0.0 release publishes exact revisions, CI links and the limits of the
+retained evidence.
 
 For an existing browser WebSocket connection, the optional
 [`telemetry-ux/transports/websocket` carrier](web/README.md#browser-websocket-carrier)
@@ -262,4 +262,4 @@ changes. [Source provenance](MIGRATION.md)
 records the SDK revisions from which the implementations were moved.
 No registry publication or new hardware qualification is implied.
 
-[SDK + UX source audit](doc/evidence/sdk-ux-audit-2026-11-05/README.md) records source coverage, confirmed repairs and qualification limits.
+[SDK + UX source audit](https://github.com/shpegun60/telemetry-ux/tree/v1.0.0/doc/evidence/sdk-ux-audit-2026-11-05) records source coverage, confirmed repairs and qualification limits.
