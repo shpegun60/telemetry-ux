@@ -57,26 +57,29 @@ QString statusText(client::Status status)
 	return Wording::withTerm(sentence(), status_words::term(status));
 }
 
+// Two rows or more by their numbers: "5 and 7", "5, 6 and 7", "33-64".
+QString numberNames(const std::vector<int>& rows)
+{
+	const auto number = [](int row) {
+		return QStringLiteral("%L1").arg(row + 1);
+	};
+	if (rows.back() - rows.front() == int(rows.size()) - 1 && rows.size() > 3)
+		return number(rows.front()) + QLatin1Char('-') + number(rows.back());
+	QString names;
+	const auto shown = rows.size() > 4 ? std::size_t(3) : rows.size() - 1;
+	for (std::size_t i = 0; i < shown; ++i)
+		names += (i ? QStringLiteral(", ") : QString{}) + number(rows[i]);
+	return rows.size() > 4 ? batchSaid("%1 and %L2 more").arg(names).arg(int(rows.size() - shown))
+	                       : batchSaid("%1 and %2").arg(names, number(rows.back()));
+}
+
 // "item 1 has an unknown result", "items 5, 6 and 9 have an unknown result":
 // the items by their rows, in order.
 QString unknownWords(const std::vector<int>& rows)
 {
 	if (rows.size() == 1)
 		return batchSaid("item %L1 has an unknown result").arg(rows.front() + 1);
-	const auto number = [](int row) {
-		return QStringLiteral("%L1").arg(row + 1);
-	};
-	QString names;
-	if (rows.back() - rows.front() == int(rows.size()) - 1 && rows.size() > 2) {
-		names = number(rows.front()) + QLatin1Char('-') + number(rows.back());
-	} else {
-		const auto shown = rows.size() > 4 ? std::size_t(3) : rows.size() - 1;
-		for (std::size_t i = 0; i < shown; ++i)
-			names += (i ? QStringLiteral(", ") : QString{}) + number(rows[i]);
-		names = rows.size() > 4 ? batchSaid("%1 and %L2 more").arg(names).arg(int(rows.size() - shown))
-		                        : batchSaid("%1 and %2").arg(names, number(rows.back()));
-	}
-	return batchSaid("items %1 have an unknown result").arg(names);
+	return batchSaid("items %1 have an unknown result").arg(numberNames(rows));
 }
 
 QString capitalised(QString text)
@@ -722,7 +725,7 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 	// A run stopped after (or before) the transfer at: the transfers after it
 	// are not sent, nor their items. The words: what stopped it, then the
 	// items left; the row to go on from.
-	void stop(int at, const QString& why, int resume)
+	void stop(int at, const QString& why, int resume, bool sentence = false)
 	{
 		auto rows = model.rows();
 		int first = -1, last = -1;
@@ -745,7 +748,21 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		}
 		model.replace(std::move(rows));
 		run->resume = resume;
-		status = first >= 0 ? why + batchSaid(" · %1 not sent").arg(itemsWords(first, last)) : why;
+		if (first < 0)
+			status = why;
+		else if (!sentence)
+			status = why + batchSaid(" · %1 not sent").arg(itemsWords(first, last));
+		else
+			status = why + QLatin1Char(' ') +
+			         (first == last ? batchSaid("The run stopped after transfer %L1 of %L2; item %L3 was not sent.")
+			                              .arg(at + 1)
+			                              .arg(int(run->transfers.size()))
+			                              .arg(first + 1)
+			                        : batchSaid("The run stopped after transfer %L1 of %L2; items %L3-%L4 were not sent.")
+			                              .arg(at + 1)
+			                              .arg(int(run->transfers.size()))
+			                              .arg(first + 1)
+			                              .arg(last + 1));
 		attention = true;
 	}
 
@@ -1482,37 +1499,58 @@ int DynamicBatch::resumeFrom() const
 QString DynamicBatch::repeatWords(int from) const
 {
 	const auto& rows = d->model.rows();
+	const auto changes = [](const BatchRow& row) {
+		return row.operation != client::Operation::FieldRead;
+	};
+	// Execute Batch asks only about a run that did not end: an unknown result
+	// of an item that changes the device, or items a stop left unsent.
+	if (from == -1) {
+		if (std::none_of(rows.begin(), rows.end(), [&](const BatchRow& row) {
+			    return row.status == QStringLiteral("NotSent") || (unknown(row) && changes(row));
+		    }))
+			return {};
+		from = 0;
+	}
 	if (from < 0 || from >= int(rows.size()))
 		return {};
-	int doneFirst = -1, doneLast = -1, unknownFirst = -1, unknownLast = -1;
+	// What a repeat can harm: a write, a Command or a Service that may have run
+	// or did. A read repeats nothing but a read.
+	std::vector<int> may, ran;
 	for (int at = from; at < int(rows.size()); ++at) {
 		const auto& row = rows[std::size_t(at)];
-		// Sent, and answered by nothing the device checked: it may have run.
-		const bool unknown = row.result.isEmpty() && !row.sent.isNull() && row.status != QStringLiteral("Draft") &&
-		                     row.status != QStringLiteral("Pending") && row.status != QStringLiteral("Waiting") &&
-		                     row.status != QStringLiteral("NotSent");
-		if (!row.result.isEmpty() && itemDone(row.result)) {
-			doneFirst = doneFirst < 0 ? at : doneFirst;
-			doneLast = at;
-		} else if (unknown) {
-			unknownFirst = unknownFirst < 0 ? at : unknownFirst;
-			unknownLast = at;
-		}
+		if (!changes(row))
+			continue;
+		if (unknown(row))
+			may.push_back(at);
+		else if (!row.result.isEmpty() &&
+		         (itemDone(row.result) ||
+		          status_words::ranAndFailed(row.operation, std::uint8_t(row.result.value(QStringLiteral("dispatch")).toUInt()),
+		                                     std::uint8_t(row.result.value(QStringLiteral("endpointStatus")).toUInt()))))
+			ran.push_back(at);
 	}
-	QStringList out;
-	if (doneFirst >= 0)
-		out << (doneFirst == doneLast
-		            ? batchSaid("Item %L1 already ran; executing from item %L2 runs it again.").arg(doneFirst + 1).arg(from + 1)
-		            : batchSaid("Items %L1-%L2 already ran; executing from item %L3 runs them again.")
-		                  .arg(doneFirst + 1)
-		                  .arg(doneLast + 1)
-		                  .arg(from + 1));
-	if (unknownFirst >= 0)
-		out << (unknownFirst == unknownLast ? batchSaid("Item %L1 may already have run on the device. Send it again?")
-		                                    : batchSaid("Items %L1-%L2 may already have run on the device. Send them again?"))
-		           .arg(unknownFirst + 1)
-		           .arg(unknownLast + 1);
-	return out.join(QLatin1Char(' '));
+	const auto range = [](const std::vector<int>& at) {
+		return QStringLiteral("%L1-%L2").arg(at.front() + 1).arg(at.back() + 1);
+	};
+	if (may.empty()) {
+		if (ran.empty())
+			return {};
+		return ran.size() == 1
+		           ? batchSaid("Item %L1 already ran; executing from item %L2 runs it again.").arg(ran.front() + 1).arg(from + 1)
+		           : batchSaid("Items %1 already ran; executing from item %L2 runs them again.").arg(range(ran)).arg(from + 1);
+	}
+	// The unknown first.
+	if (ran.empty())
+		return may.size() == 1
+		           ? batchSaid("Item %L1, %2, may already have run on the device. Send it again?")
+		                 .arg(may.front() + 1)
+		                 .arg(rows[std::size_t(may.front())].name)
+		           : batchSaid("Items %1 may already have run on the device. Send them again?").arg(numberNames(may));
+	const auto first = may.size() == 1 ? batchSaid("Item %L1, %2, may already have run on the device")
+	                                         .arg(may.front() + 1)
+	                                         .arg(rows[std::size_t(may.front())].name)
+	                                   : batchSaid("Items %1 may already have run on the device").arg(numberNames(may));
+	return ran.size() == 1 ? batchSaid("%1, and item %L2 already ran. Send them again?").arg(first).arg(ran.front() + 1)
+	                       : batchSaid("%1, and items %2 already ran. Send them again?").arg(first, range(ran));
 }
 
 bool DynamicBatch::add(std::vector<BatchRow> rows)
@@ -1955,14 +1993,26 @@ void DynamicBatch::poll()
 			p->stop(at, batchSaid("Stopped at transfer %L1 of %L2: %3").arg(at + 1).arg(total).arg(wholeWords),
 			        transfer.first);
 		} else {
-			const auto& row = p->model.rows()[std::size_t(failedAt)];
-			p->stop(at,
-			        batchSaid("Stopped after transfer %L1 of %L2: item %L3, %4, %5")
-			            .arg(at + 1)
-			            .arg(total)
-			            .arg(failedAt + 1)
-			            .arg(row.name, why(row).sentence),
-			        failedAt);
+			// What was not done in the transfer: one item named, two or three
+			// of a kind by number, more counted.
+			const auto& held = p->model.rows();
+			std::vector<int> notDone;
+			bool refused = true, ranThere = true;
+			for (int row = transfer.first; row < transfer.first + transfer.count && row < int(held.size()); ++row)
+				if (failed(held[std::size_t(row)])) {
+					notDone.push_back(row);
+					const auto outcome = why(held[std::size_t(row)]);
+					refused = refused && outcome.refused;
+					ranThere = ranThere && outcome.outcome == batchSaid("Failed");
+				}
+			const auto& row = held[std::size_t(failedAt)];
+			const auto said = notDone.size() == 1 ? batchSaid("Item %L1, %2, %3.").arg(failedAt + 1).arg(row.name, why(row).sentence)
+			                  : notDone.size() <= 3 && refused ? batchSaid("Items %1 were refused.").arg(numberNames(notDone))
+			                  : notDone.size() <= 3 && ranThere ? batchSaid("Items %1 failed on the device.").arg(numberNames(notDone))
+			                      : batchSaid("%L1 items were not done, the first is item %L2.")
+			                            .arg(int(notDone.size()))
+			                            .arg(failedAt + 1);
+			p->stop(at, said, failedAt, true);
 			// The refused item becomes the current one, its pane showing why:
 			// on the next turn, as a click would choose it, never inside the
 			// completion's publication.

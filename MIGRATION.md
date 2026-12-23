@@ -133,6 +133,17 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   item's pane shows the value muted, with *Read 12:18:08 · the device may have changed since*, and
   the model's role `old` is true.
 
+- **A stopped run of the Batch says why and offers the way on.** A stop by a refusal reads *Item 5,
+  control/Reset, was refused: <why>. The run stopped after transfer 1 of 6; items 33-170 were not
+  sent.* (two or three items by number, more counted), where it read *Stopped after transfer …*.
+  Under it, *Execute items 33-170* sends only what was never sent, and *Execute again from item 5*
+  (it was *Execute from item 5*) asks first. The first unsent transfer's heading says *not sent,
+  stopped at item 5*, an unsent item's pane *Not sent · the run stopped at item 5*.
+- **The question before a repeat** is asked for what a repeat can harm: writes, Commands and
+  Services that ran or may have run, the unknown ones first. A repeat that only reads again asks
+  nothing. *Execute Batch* asks too, after a run that did not end (items left unsent, or a result
+  unknown). A host's own `BatchList` is asked `repeatWords(-1)` before `execute()`.
+
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 
 A correction release: an application changes nothing.

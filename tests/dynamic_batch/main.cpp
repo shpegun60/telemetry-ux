@@ -29,6 +29,8 @@ struct Peer {
 	bool unchecked = false;
 	// The item of the next reply the device refuses, by its place in the transfer; -1 none.
 	int refuseAt = -1;
+	// And these as well.
+	std::vector<int> refuseAlso;
 	// With what: the endpoint's code, or the router's.
 	int refuseCode = 1, refuseDispatch = 0;
 
@@ -118,7 +120,7 @@ struct Peer {
 			if (row.hasValue)
 				row.payload = QByteArray(payloadBytes, payloadBytes == 8 ? char(0xff) : char(0));
 			// The device refuses this one item and goes on with the others.
-			if (i == refuseAt) {
+			if (i == refuseAt || std::find(refuseAlso.begin(), refuseAlso.end(), i) != refuseAlso.end()) {
 				row.result[QStringLiteral("succeeded")] = false;
 				row.result[QStringLiteral("accepted")] = false;
 				row.result[QStringLiteral("dispatch")] = refuseDispatch;
@@ -946,7 +948,7 @@ void transfersInOrder()
 	f::events();
 	CHECK(!batch.pending() && peer.calls == 5 && peer.finishes == 2 && batch.attention());
 	CHECK(batch.status() ==
-	      QStringLiteral("Stopped after transfer 2 of 3: item 40, device/Serial, was refused: the device does not have it · items 65-70 not sent"));
+	      QStringLiteral("Item 40, device/Serial, was refused: the device does not have it. The run stopped after transfer 2 of 3; items 65-70 were not sent."));
 	shown = batch.transfers();
 	CHECK(shown[0].state == T::State::Done && shown[1].state == T::State::Stopped && shown[1].at > 0 &&
 	      shown[2].state == T::State::NotSent && shown[2].at == 0);
@@ -957,8 +959,8 @@ void transfersInOrder()
 	CHECK(batch.selection() == 39 && batch.resumeFrom() == 39);
 	// The items after the refused one in its transfer ran and were checked
 	// done: the resume range holds them, and says so before anything is sent.
-	CHECK(batch.repeatWords(39) ==
-	      QStringLiteral("Items 41-64 already ran; executing from item 40 runs them again."));
+	// Reading again harms nothing: nothing is asked.
+	CHECK(batch.repeatWords(39).isEmpty() && batch.repeatWords(-1).isEmpty());
 	CHECK(batch.repeatWords(64).isEmpty());
 	// Execute from item 40: items 40-70 in transfers made afresh, the ones
 	// before it kept as they ran.
@@ -1017,23 +1019,71 @@ void transfersInOrder()
 	batch.poll();
 	CHECK(batch.status().startsWith(QStringLiteral("Executed ")) && batch.status().endsWith(QStringLiteral(" · 3 of 3 done")) &&
 	      !batch.status().contains(QStringLiteral("transfer")));
-	// A transfer whose reply is lost: its items may have run, and "Execute
-	// from item 33" would send them again - so it says so first.
-	CHECK(batch.clear() && batch.add(std::vector<ux::BatchRow>(70, row)) && batch.execute());
-	peer.finish();
-	batch.poll();
-	f::events();
-	peer.finish(cl::Status::Timeout);
-	batch.poll();
-	f::events();
-	CHECK(!batch.pending() && batch.resumeFrom() == 32);
-	CHECK(batch.repeatWords(32) ==
-	      QStringLiteral("Items 33-64 may already have run on the device. Send them again?"));
-	// Both kinds in one range say both.
+}
+
+// The way on after a stop: what was never sent goes without a question; what
+// would repeat a write, a Command or a Service asks first, the unknown ones
+// named first.
+void wayOn()
+{
+	using T = ux::BatchTransfer;
+	Peer peer;
+	ux::DynamicBatch batch;
+	peer.attach(batch);
+	const auto finish = [&](cl::Status status = cl::Status::Ok) {
+		peer.finish(status);
+		batch.poll();
+		f::events();
+	};
+	auto write = readRow(peer);
+	write.operation = cl::Operation::FieldWrite;
+	// No reply in transfer 2 of 6.
+	CHECK(batch.add(std::vector<ux::BatchRow>(170, write)) && batch.execute());
+	finish();
+	finish(cl::Status::OutcomeUnknown);
+	const auto shown = batch.transfers();
+	CHECK(shown.size() == 6 && shown[1].state == T::State::Stopped && shown[2].state == T::State::NotSent && shown[2].first == 64);
+	CHECK(batch.resumeFrom() == 32 && batch.repeatWords(64).isEmpty());
+	CHECK(batch.repeatWords(32) == QStringLiteral("Items 33-64 may already have run on the device. Send them again?"));
 	CHECK(batch.repeatWords(0) ==
-	      QStringLiteral("Items 1-32 already ran; executing from item 1 runs them again. "
-	                     "Items 33-64 may already have run on the device. Send them again?"));
-	CHECK(batch.repeatWords(64).isEmpty() && batch.repeatWords(-1).isEmpty());
+	      QStringLiteral("Items 33-64 may already have run on the device, and items 1-32 already ran. Send them again?"));
+	// Execute Batch would send them again too.
+	CHECK(batch.repeatWords(-1) == batch.repeatWords(0));
+	// One unknown item is named.
+	auto command = readRow(peer);
+	command.operation = cl::Operation::Command;
+	command.name = QStringLiteral("control/Reset");
+	CHECK(batch.clear() && batch.add(command) && batch.execute());
+	finish(cl::Status::OutcomeUnknown);
+	CHECK(batch.repeatWords(-1) == QStringLiteral("Item 1, control/Reset, may already have run on the device. Send it again?"));
+	// A run that ended repeats what it did on a press of Execute Batch without
+	// asking; "from here" asks.
+	CHECK(batch.clear() && batch.add(std::vector<ux::BatchRow>(2, write)) && batch.execute());
+	finish();
+	CHECK(batch.repeatWords(-1).isEmpty() &&
+	      batch.repeatWords(1) == QStringLiteral("Item 2 already ran; executing from item 2 runs it again."));
+	// Reads ask nothing, unknown or done.
+	CHECK(batch.clear() && batch.add(std::vector<ux::BatchRow>(70, readRow(peer))) && batch.execute());
+	finish();
+	finish(cl::Status::Timeout);
+	CHECK(batch.repeatWords(0).isEmpty() && batch.repeatWords(32).isEmpty() && batch.repeatWords(-1).isEmpty());
+
+	// The words of a stop: one item named, up to three by number, more counted.
+	const auto stopped = [&](const ux::BatchRow& row, std::vector<int> refused, int code = 1) {
+		CHECK(batch.clear() && batch.add(std::vector<ux::BatchRow>(170, row)) && batch.execute());
+		peer.refuseAlso = std::move(refused);
+		peer.refuseCode = code;
+		finish();
+		peer.refuseAlso.clear();
+		peer.refuseCode = 1;
+		return batch.status();
+	};
+	const auto rest = QStringLiteral(" The run stopped after transfer 1 of 6; items 33-170 were not sent.");
+	CHECK(stopped(write, {4}) ==
+	      QStringLiteral("Item 5, device/Serial, was refused: the device does not have it.") + rest);
+	CHECK(stopped(write, {4, 5, 6}) == QStringLiteral("Items 5, 6 and 7 were refused.") + rest);
+	CHECK(stopped(write, {4, 6, 8, 9}) == QStringLiteral("4 items were not done, the first is item 5.") + rest);
+	CHECK(stopped(command, {4}, 7) == QStringLiteral("Item 5, control/Reset, failed on the device.") + rest);
 }
 
 // Three kinds of "not done", three words, the reason from the one table: what
@@ -1157,7 +1207,7 @@ void fourResults()
 		CHECK(tip(0) == QStringLiteral("Unknown at %1: %2.").arg(role(batch, 0, M::AtRole).toString(), why));
 		CHECK(batch.status().contains(QStringLiteral("item 1 has an unknown result")) && batch.attention());
 		CHECK(batch.status().contains(QStringLiteral("may have run")) == mutating);
-		CHECK(!batch.repeatWords(0).isEmpty());
+		CHECK(batch.repeatWords(0).isEmpty() != mutating);
 	}
 	for (const bool mutating : {false, true}) {
 		run(mutating, S::Ok, true);
@@ -1258,7 +1308,7 @@ void statusAfterListChanges()
 	peer.refuseAt = -1;
 	batch.poll();
 	f::events();
-	CHECK(batch.status().startsWith(QStringLiteral("Stopped after transfer 1 of 3: ")));
+	CHECK(batch.status().endsWith(QStringLiteral(" The run stopped after transfer 1 of 3; items 33-70 were not sent.")));
 	CHECK(batch.remove(69));
 	CHECK(batch.status() == QStringLiteral("The list changed since the run stopped \u00b7 37 of 69 items not sent"));
 }
@@ -1283,6 +1333,7 @@ int main(int argc, char** argv)
 	statusAfterListChanges();
 	fourResults();
 	keptValues();
+	wayOn();
 	batchUndoKinds();
 	std::printf("Dynamic Batch checks=%u no_native_callback_signals=1 bounded_items=1024 transfer_items=32\n",
 	            f::checks);

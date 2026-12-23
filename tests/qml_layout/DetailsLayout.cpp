@@ -324,7 +324,11 @@ public:
 	int resumeFrom() const override { return resume; }
 	bool canExecuteFrom(int) const override { return true; }
 	bool executeFrom(int row) override { executedFrom << row; return true; }
-	QString repeatWords(int) const override { return repeat; }
+	// The transfers of a stopped run, when a check gives them; nothing from the
+	// first unsent item on has run, so nothing is asked there.
+	QVariantList moved;
+	QVariantList transfers() const override { return moved; }
+	QString repeatWords(int row) const override { return !moved.isEmpty() && row >= 64 ? QString{} : repeat; }
 	bool clear() override { return true; }
 	bool remove(int) override { return true; }
 	bool move(int, int) override { return true; }
@@ -1361,6 +1365,36 @@ int main(int argc, char** argv)
 					settle(4);
 					CHECK(batch.executedFrom == QList<int>{0});
 				}
+				// A run stopped by no reply in transfer 2 of 6: what was not
+				// sent goes at once; going again from item 33 asks.
+				const auto transfer = [](int index, int first, int last, const char* state) {
+					return QVariantMap{{QStringLiteral("index"), index}, {QStringLiteral("first"), first}, {QStringLiteral("last"), last},
+					                   {QStringLiteral("state"), QLatin1String(state)}, {QStringLiteral("stateText"), QLatin1String(state)}};
+				};
+				batch.total = 170;
+				batch.resume = 33;
+				batch.moved = {transfer(1, 1, 32, "done"), transfer(2, 33, 64, "stopped"), transfer(3, 65, 96, "notSent")};
+				batch.repeat = QStringLiteral("Items 33-64 may already have run on the device. Send them again?");
+				batch.executedFrom.clear();
+				batch.changed();
+				settle(4);
+				auto* unsent = need(batchPanel, "batchExecuteUnsent");
+				CHECK(unsent->isVisible() && unsent->property("text").toString() == QStringLiteral("Execute items 65-170"));
+				CHECK(link->property("text").toString() == QStringLiteral("Execute again from item 33"));
+				click(window, unsent);
+				CHECK(batch.executedFrom == QList<int>{64} && !dialog->property("visible").toBool());
+				batch.executedFrom.clear();
+				click(window, link);
+				CHECK(batch.executedFrom.isEmpty() && dialog->property("visible").toBool());
+				QMetaObject::invokeMethod(dialog, "reject");
+				settle(4);
+				// A send that was never made: only what is unsent.
+				batch.moved = {transfer(1, 1, 32, "done"), transfer(2, 33, 64, "notSent")};
+				batch.resume = 33;
+				batch.changed();
+				settle(4);
+				CHECK(!link->isVisible() && unsent->isVisible());
+				batch.moved.clear();
 				batch.resume = 0;
 				batch.repeat.clear();
 				batch.attend = false;

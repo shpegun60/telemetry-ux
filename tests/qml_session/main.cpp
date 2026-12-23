@@ -1933,6 +1933,7 @@ void runs()
 	run([&] { return provider.executeBatch(); });
 	held({0});
 	CHECK(role(32, "outcome").toString() == QStringLiteral("Not sent"));
+	CHECK(pane(32).status == QStringLiteral("Not sent \u00b7 the run stopped at item 2"));
 	run([&] { return provider.executeBatchFrom(32); });
 	held({0, 32});
 

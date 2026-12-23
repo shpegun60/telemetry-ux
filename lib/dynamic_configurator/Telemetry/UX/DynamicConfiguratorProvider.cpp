@@ -6933,6 +6933,13 @@ QVariantMap BatchItemDetails::status() const
 	// A run that never left this computer.
 	if (row->status == QStringLiteral("NotSent") && row->lost != cl::Status::Ok)
 		return line(said("Not sent \u00b7 %1").arg(DynamicBatch::why(*row).words));
+	// Left unsent by a stop: where the run stopped, while the list is as it ran.
+	if (row->status == QStringLiteral("NotSent")) {
+		const int resume = p.batch.resumeFrom();
+		const bool stoppedThere = resume >= 0 && p.batch.model()->rows()[std::size_t(resume)].status != QStringLiteral("NotSent");
+		return line(stoppedThere ? said("Not sent \u00b7 the run stopped at item %L1").arg(resume + 1)
+		                         : said("Not sent \u00b7 the run stopped before it"));
+	}
 	// Before the first run: what Execute Batch will do with it.
 	if (row->sent.isNull()) {
 		switch (row->operation) {

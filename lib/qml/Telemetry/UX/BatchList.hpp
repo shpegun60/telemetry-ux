@@ -96,7 +96,8 @@ public:
 	}
 	// What executing from row sends again that may already have run, in words that end in
 	// the question to ask first ("Items 33-64 may already have run on the device. Send
-	// them again?"); empty when nothing would be: the panel then sends at once.
+	// them again?"); empty when nothing would be: the panel then sends at once. Row -1 asks
+	// the same of Execute Batch: what it would send again of a run that did not end.
 	Q_INVOKABLE virtual QString repeatWords(int row) const
 	{
 		Q_UNUSED(row)

@@ -238,6 +238,32 @@ ThemedPane {
                 return transfers[at]
         return null
     }
+    // The way on after a stop. (An object's own, not the panel's: every root
+    // property is in the API listing.)
+    QtObject {
+        id: wayOn
+        // The first item the stopped run left unsent, from 1; 0 with none.
+        readonly property int firstUnsent: {
+            for (let at = 0; at < panel.transfers.length; ++at)
+                if (panel.transfers[at].state === "notSent")
+                    return panel.transfers[at].first
+            return 0
+        }
+        // The item the run stopped at, where the run can go on from it again:
+        // one that was sent. 0 with none.
+        readonly property int stoppedAt: panel.resumeFrom > 0 && (firstUnsent === 0 || panel.resumeFrom < firstUnsent)
+                                         ? panel.resumeFrom : 0
+        // Execute Batch: it asks first when it would send again what a run that
+        // did not end may have done.
+        function executeAll() {
+            const words = panel.batch && typeof panel.batch.repeatWords === "function" ? panel.batch.repeatWords(-1) : ""
+            if (words.length === 0)
+                panel.batch.execute()
+            else
+                repeatDialog.ask(-1, words)
+        }
+    }
+
     // Execute's tooltip: what it sends - in how many transfers - and the
     // Commands and Services it runs.
     readonly property string executeTip: {
@@ -360,7 +386,7 @@ ThemedPane {
                 onClicked: {
                     panel.tell("", 0, false)
                     if (panel.batch)
-                        panel.batch.execute()
+                        wayOn.executeAll()
                 }
             }
         }
@@ -388,7 +414,8 @@ ThemedPane {
                 color: panel.batch && panel.batch.attention ? Theme.textPrimary : Theme.textSecondary
                 font.pointSize: Type.caption
                 wrapMode: Text.Wrap
-                maximumLineCount: 3
+                // Narrow, the words of a stop take five.
+                maximumLineCount: batchSplit.sideBySide ? 3 : 5
                 elide: Text.ElideRight
                 Layout.fillWidth: true
                 Accessible.name: text
@@ -423,21 +450,46 @@ ThemedPane {
                     easing.type: Easing.InQuad
                 }
             }
-            // A run stopped by a refusal goes on from the refused item, in
-            // transfers made afresh (BA-5); the row menu's "Execute from here"
-            // does the same from any item.
+        }
+        // The way on after a stop, under the words that say why: what was never
+        // sent goes at once; going again from the item the run stopped at asks
+        // first when something there may have run (BA-5).
+        Flow {
+            objectName: "batchWayOn"
+            Layout.fillWidth: true
+            Layout.leftMargin: Type.padding
+            Layout.rightMargin: Type.padding
+            spacing: 12
+            // Not from the links' own visibility: in a hidden row they read hidden.
+            visible: wayOn.stoppedAt > 0 || (wayOn.firstUnsent > 0 && !panel.pending)
             LinkButton {
-                objectName: "batchResume"
-                visible: panel.resumeFrom > 0
-                Layout.alignment: Qt.AlignTop
+                id: unsentLink
+                objectName: "batchExecuteUnsent"
+                visible: wayOn.firstUnsent > 0 && !panel.pending
                 font.pointSize: Type.caption
-                text: qsTr("Execute from item %L1").arg(panel.resumeFrom)
-                enabled: panel.canExecuteFrom(panel.resumeFrom - 1, panel.providerRevision)
+                text: wayOn.firstUnsent === panel.batchCount ? qsTr("Execute item %L1").arg(panel.batchCount)
+                      : qsTr("Execute items %L1-%L2").arg(wayOn.firstUnsent).arg(panel.batchCount)
+                enabled: panel.canExecuteFrom(wayOn.firstUnsent - 1, panel.providerRevision)
+                ToolTip.visible: hovered
+                ToolTip.delay: 700
+                ToolTip.text: (wayOn.firstUnsent === panel.batchCount ? qsTr("Sends item %L1.").arg(panel.batchCount)
+                               : qsTr("Sends items %L1 to %L2.").arg(wayOn.firstUnsent).arg(panel.batchCount))
+                              + (wayOn.firstUnsent > 1 ? " " + qsTr("The items before keep their outcomes.") : "")
+                              + " " + qsTr("Commands and Services among them run.")
+                onClicked: panel.executeFromAfterAsking(wayOn.firstUnsent - 1)
+            }
+            LinkButton {
+                id: againLink
+                objectName: "batchResume"
+                visible: wayOn.stoppedAt > 0
+                font.pointSize: Type.caption
+                text: qsTr("Execute again from item %L1").arg(wayOn.stoppedAt)
+                enabled: panel.canExecuteFrom(wayOn.stoppedAt - 1, panel.providerRevision)
                 ToolTip.visible: hovered
                 ToolTip.delay: 700
                 ToolTip.text: qsTr("Sends items %L1 to %L2 again, in transfers made afresh. This cannot be undone.")
-                              .arg(panel.resumeFrom).arg(panel.batchCount)
-                onClicked: panel.executeFromAfterAsking(panel.resumeFrom - 1)
+                              .arg(wayOn.stoppedAt).arg(panel.batchCount)
+                onClicked: panel.executeFromAfterAsking(wayOn.stoppedAt - 1)
             }
         }
         // The list beside the item's pane from 720 px; narrower, the list
@@ -584,12 +636,19 @@ ThemedPane {
                             width: items.width
                             height: Type.rowHeight
                             Accessible.role: Accessible.Heading
-                            Accessible.name: transfer ? qsTr("%1, %2").arg(title).arg(transfer.stateText) : ""
-                            Accessible.description: transfer ? transfer.why : ""
+                            Accessible.name: transfer ? qsTr("%1, %2").arg(title).arg(stateWords) : ""
+                            // The first transfer a stop left unsent says where.
+                            readonly property bool stoppedHere: !!transfer && wayOn.stoppedAt > 0 && transfer.first === wayOn.firstUnsent
+                            readonly property string stateWords: !transfer ? ""
+                                : stoppedHere && items.width >= 480 ? qsTr("not sent, stopped at item %L1").arg(wayOn.stoppedAt)
+                                : transfer.stateText
+                            readonly property string tip: !transfer ? "" : stoppedHere
+                                ? qsTr("A run stops before the next transfer when an item is not done. %1").arg(transfer.why) : transfer.why
+                            Accessible.description: tip
                             HoverHandler { id: headerHover }
                             PlainToolTip {
                                 visible: headerHover.hovered && !!header.transfer
-                                text: header.transfer ? header.transfer.why : ""
+                                text: header.tip
                                 delay: 700
                             }
                             Label {
@@ -620,7 +679,7 @@ ThemedPane {
                                 anchors.rightMargin: Type.padding + Type.rowHeight * 2 + Type.columnGap
                                 anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.PlainText
-                                text: header.transfer ? header.transfer.stateText : ""
+                                text: header.stateWords
                                 font.family: Type.fixedFamily
                                 font.pointSize: Type.caption
                                 color: Theme.textMuted
@@ -1008,7 +1067,7 @@ ThemedPane {
                                         implicitHeight: Type.rowHeight
                                         ToolTip.visible: hovered
                                         ToolTip.delay: 700
-                                        ToolTip.text: qsTr("Item %L1: move, read or write, remove (Shift+F10)").arg(item.index + 1)
+                                        ToolTip.text: qsTr("Item %L1: execute from here, move, read or write, remove (Shift+F10)").arg(item.index + 1)
                                         Accessible.name: qsTr("Menu of item %L1").arg(item.index + 1)
                                         onClicked: panel.openRowMenu(item.index, rowMore)
                                     }
@@ -1725,6 +1784,11 @@ ThemedPane {
         Component.onCompleted: standardButton(Dialog.Ok).text = qsTr("Send again")
         // Cancel is the default: sending again is never the easy press.
         onOpened: standardButton(Dialog.Cancel).forceActiveFocus()
-        onAccepted: panel.executeFrom(repeatDialog.row)
+        onAccepted: {
+            if (repeatDialog.row >= 0)
+                panel.executeFrom(repeatDialog.row)
+            else if (panel.batch)
+                panel.batch.execute()
+        }
     }
 }
