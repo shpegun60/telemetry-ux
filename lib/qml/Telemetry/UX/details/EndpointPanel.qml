@@ -304,9 +304,11 @@ ThemedPane {
     function typeNarrowWidth() {
         return typeShortSeen > 0 ? Math.min(typeWideWidth(), Math.max(Type.bodyPixels * 3, typeShortSeen)) : typeWideWidth()
     }
-    // What Name keeps beside a type column this wide.
+    // What Name keeps beside a type column this wide: past the chevron and
+    // the kind's glyph.
     function nameRoom(width, type) {
         return width - Type.padding * 2 - valueWidth(width) - type - Type.columnGap * 2 - Type.indent
+             - Type.iconSize - Type.spacing
     }
     // The type scopes give way before Type hides (the review's 14.2): the
     // whole column reads "…::Config" while the full names would leave Name
