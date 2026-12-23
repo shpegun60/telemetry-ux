@@ -170,7 +170,8 @@ Item {
             visible: grid.editing !== index || !grid.editorOpen
             Accessible.role: Accessible.Cell
             Accessible.name: {
-                const shown = noValue ? qsTr("not read") : String(element.value || "")
+                const shown = !noValue ? String(element.value || "")
+                    : grid.unit.length > 0 ? qsTr("not read, unit %1").arg(grid.unit) : qsTr("not read")
                 const spoken = grid.unit.length > 0 && shown.length > 0 && !noValue
                     ? qsTr("%1 %2").arg(shown).arg(grid.unit) : shown
                 return qsTr("%1, %2").arg(element.name || "").arg(spoken)

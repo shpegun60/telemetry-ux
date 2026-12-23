@@ -1,5 +1,6 @@
 // Three independent installed QML panels over one actual native client/FIFO. MIT.
 #include "../support/DynamicFixture.hpp"
+#include "../support/UnitsFixture.hpp"
 #include "../support/UndoKinds.hpp"
 #include <Telemetry/UX/ColumnArrangement.hpp>
 #include <Telemetry/UX/EventLog.hpp>
@@ -13,17 +14,22 @@
 #include <QtCore/QSet>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QTime>
+#include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlEngine>
+#include <QtQml/QQmlExpression>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
 #include <QtTest/QSignalSpy>
 #include <QtTest/QTest>
+#include <cmath>
 #include <functional>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 
 // Calls a function at each emission of a signal named at run time: the
@@ -2875,6 +2881,8 @@ static void columnsChangedFindsOrderWhole()
 		CHECK(columns.column(id).contains(QStringLiteral("id")));
 }
 
+#include "UnitsChecks.inc"
+
 int main(int argc, char** argv)
 {
 	QGuiApplication application(argc, argv);
@@ -2940,6 +2948,8 @@ int main(int argc, char** argv)
 		formWidthByType();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("pick-read"))
 		readOnPickWithChangesOff();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("units"))
+		unitsInSight();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("pick-kept"))
 		pickWhileReading();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("outcomes"))

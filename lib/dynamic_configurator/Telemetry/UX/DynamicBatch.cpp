@@ -33,6 +33,48 @@ QString operationName(client::Operation op)
 	}
 }
 
+// A request in the "+" row's form, "value=2 factor=3", or the value alone.
+// With the endpoint's path, each number says the unit its device declares and
+// two spaces part the values, as a row shows them (DE-2); without, bare.
+QString requestLine(const runtime::RuntimeSchema& schema, TypeId type, const QByteArray& bytes, bool scalarsOnly,
+                    const QString& path)
+{
+	if (type == 0 || bytes.isEmpty() || !schema.valid())
+		return {};
+	const auto view = schema.view(type, runtime::Input{reinterpret_cast<const std::byte*>(bytes.constData()),
+	                                                   std::size_t(bytes.size())});
+	if (!view)
+		return {};
+	const auto one = [&schema](const runtime::DynamicValueView& value, const QString& at) {
+		const auto* shown = schema.type(value.typeId());
+		if (!shown || (shown->kind != TypeKind::Scalar && shown->kind != TypeKind::Enum))
+			return schema_text::summaryText(schema, value, at);
+		auto words = schema_text::valueText(schema, value).text;
+		if (!at.isEmpty() && shown->kind == TypeKind::Scalar && shown->scalarCode != ScalarCode::Bool) {
+			const auto utf8 = at.toUtf8();
+			const auto unit = value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size()))).unit;
+			if (!unit.isEmpty())
+				words += QLatin1Char(' ') + unit;
+		}
+		return words;
+	};
+	const auto* root = schema.type(type);
+	if (!root || root->kind != TypeKind::Struct)
+		return one(view.value, path);
+	QStringList parts;
+	const auto members = schema.members(type);
+	for (std::uint32_t at = 0; at < members.size(); ++at)
+		if (const auto member = view.value.member(at)) {
+			const auto* kind = schema.type(member.value.typeId());
+			if (scalarsOnly && !(kind && (kind->kind == TypeKind::Scalar || kind->kind == TypeKind::Enum)))
+				continue;
+			const auto name = schema_text::text(members[at].name);
+			parts << name + QLatin1Char('=') +
+			             one(member.value, path.isEmpty() ? QString{} : path + QLatin1Char('.') + name);
+		}
+	return parts.join(path.isEmpty() ? QStringLiteral(" ") : QStringLiteral("  "));
+}
+
 // What a read brought, in words for its row: a scalar's or an enum's value
 // with its unit, else the value's summary.
 void describeValue(const runtime::RuntimeSchema& schema, BatchRow& row)
@@ -929,7 +971,7 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			return false;
 		const auto before = row.request;
 		row.request = bytes;
-		row.line = DynamicBatch::lineOf(schema, row.requestType, bytes);
+		row.line = requestLine(schema, row.requestType, bytes, false, row.name);
 		const auto uid = key(row);
 		publishing = true;
 		model.update(at, std::move(row));
@@ -1460,7 +1502,7 @@ bool DynamicBatch::add(BatchRow row)
 		return false;
 	row.request = QByteArray(row.request.constData(), row.request.size());
 	if (row.line.isEmpty())
-		row.line = lineOf(schema(), row.requestType, row.request);
+		row.line = requestLine(schema(), row.requestType, row.request, false, row.name);
 	row.uid = p->nextUid++;
 	p->lastSerial = 0;
 	p->publishing = true;
@@ -1590,7 +1632,7 @@ bool DynamicBatch::add(std::vector<BatchRow> rows)
 	for (auto& row : rows) {
 		row.request = QByteArray(row.request.constData(), row.request.size());
 		if (row.line.isEmpty())
-			row.line = lineOf(schema(), row.requestType, row.request);
+			row.line = requestLine(schema(), row.requestType, row.request, false, row.name);
 		row.uid = p->nextUid++;
 		all.push_back(std::move(row));
 	}
@@ -2363,7 +2405,7 @@ bool DynamicBatch::replace(int row, BatchRow value, const QString& words)
 	const auto before = p->model.rows()[std::size_t(row)];
 	value.uid = before.uid;
 	value.request = QByteArray(value.request.constData(), value.request.size());
-	value.line = lineOf(schema(), value.requestType, value.request);
+	value.line = requestLine(schema(), value.requestType, value.request, false, value.name);
 	p->publishing = true;
 	p->model.update(row, value);
 	p->selected = row;
@@ -2376,30 +2418,6 @@ bool DynamicBatch::replace(int row, BatchRow value, const QString& words)
 
 QString DynamicBatch::lineOf(const runtime::RuntimeSchema& schema, TypeId type, const QByteArray& bytes, bool scalarsOnly)
 {
-	if (type == 0 || bytes.isEmpty() || !schema.valid())
-		return {};
-	const auto view = schema.view(type, runtime::Input{reinterpret_cast<const std::byte*>(bytes.constData()),
-	                                                   std::size_t(bytes.size())});
-	if (!view)
-		return {};
-	const auto one = [&schema](const runtime::DynamicValueView& value) {
-		const auto* shown = schema.type(value.typeId());
-		if (shown && (shown->kind == TypeKind::Scalar || shown->kind == TypeKind::Enum))
-			return schema_text::valueText(schema, value).text;
-		return schema_text::summaryText(schema, value);
-	};
-	const auto* root = schema.type(type);
-	if (!root || root->kind != TypeKind::Struct)
-		return one(view.value);
-	QStringList parts;
-	const auto members = schema.members(type);
-	for (std::uint32_t at = 0; at < members.size(); ++at)
-		if (const auto member = view.value.member(at)) {
-			const auto* kind = schema.type(member.value.typeId());
-			if (scalarsOnly && !(kind && (kind->kind == TypeKind::Scalar || kind->kind == TypeKind::Enum)))
-				continue;
-			parts << schema_text::text(members[at].name) + QLatin1Char('=') + one(member.value);
-		}
-	return parts.join(QLatin1Char(' '));
+	return requestLine(schema, type, bytes, scalarsOnly, {});
 }
 } // namespace telemetry::ux

@@ -691,6 +691,10 @@ default (`path`, `typeText`, `kind`, `summaryKind`, `summaryParts`, `itemCount`,
 `isGrid(index)`, `limitsRefusal(index, text)`, `limitsStepped(index, text, direction)`, `stale`,
 `staleNote` and the signal `refreshing()`; each is optional and the panel asks before it calls.
 
+**Units and copying.** A value's unit (the role `unit`) stands beside it and beside its dash while it is
+not read, never beside a held text. A row's menu offers `Copy value`: the role `editorText`, a float's
+as the shortest decimal that reads back to the same number.
+
 `tests/support/PanelFakes.hpp` has `FakeEndpointDetails`, `FakeFieldActions` and `FakeCallActions`;
 `tests/qml_layout/IndependentDetails.cpp` drives `EndpointPanel` with plain `QStandardItemModel`s and
 these - a Field read, edited and applied, a Command executed, a Service called, a panel with no

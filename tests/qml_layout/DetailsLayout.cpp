@@ -715,7 +715,11 @@ int main(int argc, char** argv)
 					return in(need(heading, name), column).left();
 				};
 				CHECK(near(labelX(request, "tableHeadingValue"), labelX(response, "tableHeadingValue")));
-				CHECK(near(labelX(request, "tableHeadingType"), labelX(response, "tableHeadingType")));
+				// The reply's room is the request's: at the narrowest, Type may give
+				// way, in both at once (DE-2).
+				const bool typed = find(request, QStringLiteral("tableHeadingType"));
+				CHECK(typed == bool(find(response, QStringLiteral("tableHeadingType"))) && (typed || width < 560));
+				CHECK(!typed || near(labelX(request, "tableHeadingType"), labelX(response, "tableHeadingType")));
 				// 7. Grid lines: everything on L and R.
 				const auto left = size("padding");
 				CHECK(near(in(need(panel, "endpointSelectionTitle"), column).left(), left));
@@ -724,7 +728,7 @@ int main(int argc, char** argv)
 				CHECK(near(in(need(request, "tableHeadingName"), column).left(), left));
 				const auto right = column->width() - size("padding");
 				CHECK(near(in(need(panel, "callServiceButton"), column).right(), right));
-				CHECK(near(in(need(request, "tableHeadingType"), column).right(), right));
+				CHECK(near(in(need(request, typed ? "tableHeadingType" : "tableHeadingValue"), column).right(), right));
 				auto* row = all(panel, QStringLiteral("valueRow")).value(0);
 				CHECK(row);
 				auto* fill = qvariant_cast<QQuickItem*>(row->property("background"));

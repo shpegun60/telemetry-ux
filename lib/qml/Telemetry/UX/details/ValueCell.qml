@@ -548,9 +548,10 @@ Item {
             Text {
                 id: unitLabel
                 objectName: "valueUnit"
-                // Beside a value only (VL-3a U2): never beside "–" or a held
-                // text; the slot keeps its width, so nothing moves.
-                visible: cell.unitSlot > 0 && (cell.open || cell.pending || (!cell.noValue && !cell.held))
+                // Beside a value and beside the dash of one not read (DE-2): a
+                // reading changes the dash only. Never beside a held text; the
+                // slot keeps its width, so nothing moves.
+                visible: cell.unitSlot > 0 && (cell.open || cell.pending || !cell.held)
                 x: parent.width + Type.groupSpacing
                 width: cell.unitWidth
                 anchors.verticalCenter: parent.verticalCenter
@@ -617,7 +618,9 @@ Item {
                 font.family: Type.fixedFamily
                 font.italic: cell.stale
                 horizontalAlignment: cell.numeric ? Text.AlignRight : Text.AlignLeft
-                Accessible.name: cell.unit.length > 0 && !cell.noValue ? qsTr("%1 %2").arg(text).arg(cell.unit) : text
+                // The dash is said in words, with the unit it will be read in.
+                Accessible.name: cell.noValue ? (cell.unit.length > 0 ? qsTr("not read, unit %1").arg(cell.unit) : qsTr("not read"))
+                    : cell.unit.length > 0 ? qsTr("%1 %2").arg(text).arg(cell.unit) : text
                 Accessible.description: [cell.stale ? qsTr("From an earlier run; the values have changed since.") : "",
                                          cell.outOfRange ? cell.beyondWords : "", cell.limitsHint]
                     .filter(function(part) { return part.length > 0 }).join(" ")

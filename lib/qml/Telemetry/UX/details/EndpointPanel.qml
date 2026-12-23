@@ -1007,6 +1007,41 @@ ThemedPane {
             properties: r => panel.showProperties(view, r)
         }
     }
+    // The bare value of a row, exact enough to be written back to the same
+    // bits (DE-2): never a text cut or rounded for the screen, no unit. None
+    // for a dash and a branch; a grid row's is its current cell's.
+    QtObject {
+        id: bareValue
+        function of(view, row) {
+            const item = view ? view.itemAtCell(Qt.point(0, row)) : null
+            if (!item)
+                return ""
+            if (item.isGrid === true) {
+                const element = item.gridCells[Math.min(view.gridColumn, item.gridCount - 1)]
+                return element && element.value !== "\u2013" ? shortest(String(element.editorText), element.typeText) : ""
+            }
+            const cell = item.valueItem
+            if (!cell || cell.isAggregate !== false || item.cellValue === "\u2013" || typeof item.editorText !== "string")
+                return ""
+            return shortest(item.editorText, item.cellType)
+        }
+        // A float's editor text carries every digit of its type ("0.100000001");
+        // the shortest decimal that reads back to the same number says it.
+        function shortest(text, typeText) {
+            const number = Number(text)
+            if (!/^f(?:32|64)$/.test(typeText) || !isFinite(number) || number === 0)
+                return text
+            if (typeText === "f64")
+                return String(number)
+            const single = Math.fround(number)
+            for (let digits = 1; digits < 9; ++digits) {
+                const rounded = Number(single.toPrecision(digits))
+                if (Math.fround(rounded) === single)
+                    return String(rounded)
+            }
+            return String(Number(single.toPrecision(9)))
+        }
+    }
     // A value row's whole path in the one grammar (adc/Config.Gain[2]), as
     // every window copies one (NT-1); "" on the rows of a request or a reply,
     // which name no endpoint.
@@ -1020,6 +1055,7 @@ ThemedPane {
         rowMenu.view = view
         rowMenu.row = row
         rowMenu.path = copyablePath(view, row)
+        rowMenu.bare = bareValue.of(view, row)
         // The device's default for the value (VL-1): offered where it is
         // declared, enabled where the value may change and differs from it.
         const cell = view ? view.itemAtCell(Qt.point(0, row)) : null
@@ -1053,6 +1089,8 @@ ThemedPane {
         property var view: null
         property int row: -1
         property string path: ""
+        // The row's value as its editor takes it; "" where it has none.
+        property string bare: ""
         property string defaultText: ""
         property string defaultWords: ""
         property bool canReset: false
@@ -1086,6 +1124,12 @@ ThemedPane {
         }
         RowMenuSeparator {}
         RowMenuItem {
+            objectName: "detailsCopyValue"
+            offered: rowMenu.bare.length > 0
+            text: qsTr("Copy value")
+            onTriggered: Clipboard.setText(rowMenu.bare)
+        }
+        RowMenuItem {
             objectName: "treeMenuCopyPath"
             offered: rowMenu.path.length > 0
             text: qsTr("Copy path") + "\t" + qsTr("Alt+Shift+C")
@@ -1103,15 +1147,17 @@ ThemedPane {
     component DetailValue: ValueCell {
         id: measuredValue
         // A value that can be changed looks like a field at rest: the box the
-        // open editor has, ending a little past the figures. No room of its
+        // open editor has, a little wider than the column on both sides, so
+        // neither a long number nor an enum's words touch it. No room of its
         // own, so nothing moves with it.
         property bool framed: false
         Rectangle {
             objectName: "valueFrame"
             visible: measuredValue.framed && !measuredValue.open
             z: -1
+            x: -Type.tight
             y: 1
-            width: measuredValue.width - measuredValue.unitSlot + Type.tight
+            width: measuredValue.width - measuredValue.unitSlot + 2 * Type.tight
             height: Type.rowHeight - 2
             radius: Type.radius
             color: measuredValue.highlighted ? "transparent" : Theme.surfaceWindow
@@ -1286,6 +1332,7 @@ ThemedPane {
         property string cellName: ""
         property string cellType: ""
         property string cellValue: ""
+        property string editorText: ""
         property string cellHint: ""
         // The row's path under the table's first level, and the words before it.
         property string cellPath: ""
@@ -1377,16 +1424,17 @@ ThemedPane {
         readonly property string valueHint: valueItem && typeof valueItem.limitsHint === "string" ? valueItem.limitsHint : ""
         readonly property string valueBeyond: valueItem && valueItem.outOfRange === true
                                               && typeof valueItem.beyondWords === "string" ? valueItem.beyondWords : ""
-        readonly property string spokenValue: valueUnit.length > 0 && cellValue.length > 0 && cellValue !== "\u2013"
-                                              ? qsTr("%1 %2").arg(cellValue).arg(valueUnit) : cellValue
+        readonly property string spokenValue: cellValue === "\u2013"
+            ? (valueUnit.length > 0 ? qsTr("not read, unit %1").arg(valueUnit) : qsTr("not read"))
+            : valueUnit.length > 0 && cellValue.length > 0 ? qsTr("%1 %2").arg(cellValue).arg(valueUnit) : cellValue
         readonly property string accessibleText: [cellType, summaryShown.length > 0 ? summaryShown : spokenValue,
             depth >= 1 && parentEnd > 0 ? qsTr("in %1").arg(cellPath.substring(0, parentEnd)) : "",
             unsentWords, valueBeyond, cellHint, valueHint].filter(function(part) { return part.length > 0 }).join("\n")
         Accessible.description: accessibleText
         readonly property real measuredValue: {
             const shown = valueCell.item && typeof valueCell.item.textWidth === "number" ? valueCell.item.textWidth : 0
-            // A Field not read yet keeps the column its values will need.
-            return panel.selectedCategory === 1 && cellValue === "\u2013" && shown > 0
+            // A value not read or returned yet keeps the column it will need.
+            return cellValue === "\u2013" && shown > 0
                 ? Math.max(shown, Math.ceil(digitMetrics.advanceWidth("0".repeat(typeRoom.chars(cellType)))) + valueCell.item.unitSlot)
                 : shown
         }
@@ -2176,7 +2224,6 @@ ThemedPane {
                             required property int childCount
                             required property int loadedCount
                             required property bool editable
-                            required property string editorText
                             readonly property var summaryParts: model.summaryParts !== undefined ? model.summaryParts : []
                             readonly property string summaryKind: typeof model.summaryKind === "string" ? model.summaryKind : ""
                             readonly property int itemCount: typeof model.itemCount === "number" ? model.itemCount : -1
@@ -2229,6 +2276,7 @@ ThemedPane {
                                 : gridRow && name.indexOf("\u2026") > 0 ? name.substring(0, name.indexOf("\u2026")) + "]" : name
                             // The elements' type is said once, on the array's row.
                             cellType: gridRow ? "" : typeText; cellHint: detail; cellValue: value
+                            editorText: typeof model.editorText === "string" ? model.editorText : ""
                             cellPath: rowPath
                             pathPrefix: panel.headed ? panel.selection + (panel.serviceSelected ? qsTr(" request: ") : qsTr(" arguments: "))
                                                       : panel.selection
@@ -2421,6 +2469,7 @@ ThemedPane {
                             cellValue: value
                             cellPath: typeof model.path === "string" ? model.path : ""
                             pathPrefix: panel.selection + qsTr(" response: ")
+                            editorText: typeof model.editorText === "string" ? model.editorText : ""
                             container: false
                             kind: typeof model.kind === "string" && model.kind.length > 0 ? model.kind
                                 : !isAggregate ? "value" : summaryKind === "struct" ? "struct" : "array"

@@ -7,6 +7,15 @@ provenance of the sources, are in [doc/History.md](doc/History.md).
 
 Compatible additions, for `1.1.0`. An application changes nothing.
 
+- **Units stand where a value is typed.** In Details and in the Batch's item pane the unit stands beside
+  the value and beside the dash of a value not read or returned yet (a screen reader hears *not read, unit
+  V*), so a reading changes the dash only. A held text has no unit, as before.
+- **`Copy value` in Details.** A value row's menu, in Details and in the Batch's item pane, copies the bare
+  value without its unit: the shortest decimal that reads back to the same number, an enum or a boolean as
+  its editor takes it. A grid row copies its current cell. Not offered on a dash or a branch.
+- **The Batch's rows say units.** `BatchRow::line` and the role `line` of the Batch's list now read
+  `value=2.5 V  factor=1.2 V/V`, two spaces between values. `BatchItemDetails::line()`, the list's Ctrl+C,
+  parameter sets and the Log keep the bare `value=2.5 factor=1.2`, which the "+" row takes.
 - **A decoded view can ask the host for an endpoint.** `FileViewer` has `endpointsShown` and the signal
   `endpointRequested(path, place)` with the places `"details"`, `"tree"`, `"watchlist"` and `"plot"`. For the
   first two the path is the endpoint's, without member or `#call`; for the last two it is the row's own value

@@ -21,6 +21,7 @@
 #include <QtNetwork/QTcpSocket>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQml/QQmlComponent>
+#include <QtQml/QQmlContext>
 #include <QtQml/QJSValue>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
@@ -150,6 +151,19 @@ struct Answer {
 	Mode mode = Mode::Idle;
 	std::uint64_t serial = 0;
 };
+} // namespace
+
+// The Scale Service's units (DE-2), as the emulator's declares them.
+template<>
+struct telemetry::reflection::TypeReflection<Sum> {
+	static constexpr auto limits = telemetry::memberLimits(telemetry::unit("value", "V"), telemetry::unit("factor", "V/V"));
+};
+template<>
+struct telemetry::reflection::TypeReflection<Answer> {
+	static constexpr auto limits = telemetry::memberLimits(telemetry::unit("result", "V"), telemetry::range("result", 0, 1000000));
+};
+
+namespace {
 Start started{};
 unsigned starts = 0, vanished = 0;
 std::function<void()> vanish;
@@ -1957,6 +1971,113 @@ void runs()
 	voltage = 230.5F;
 }
 
+// DE-2: a Batch row says its request with the units; Ctrl+C, the "+" row's
+// form and BatchItemDetails::line() stay bare; the row's line typed into "+"
+// makes the same request; the item's pane stands still when the reply arrives
+// and copies a value bare.
+void batchUnits()
+{
+	config = {};
+	const auto held_ = std::make_unique<DeviceOf<70000>>();
+	auto& device = *held_;
+	QQmlApplicationEngine engine;
+	QQmlComponent component(&engine);
+	component.setData("import Telemetry\nTelemetrySession {}", QUrl(QStringLiteral("qrc:/units.qml")));
+	std::unique_ptr<QObject> made(component.create());
+	auto* session = qobject_cast<ux::TelemetrySession*>(made.get());
+	CHECK(session);
+	session->setPort(int(device.listener.port()));
+	session->setAllowChanges(true);
+	CHECK(session->open() && await([&] { return session->connected(); }));
+	auto& provider = *session->provider();
+	provider.setAllowMutations(true);
+	CHECK(await([&] { return provider.batchSupported() && endpoint(provider.endpoints(), QStringLiteral("control/Scale")).isValid(); }));
+	CHECK(!provider.batchCount() || provider.clearBatch());
+
+	const auto add = [&](const QString& line) {
+		const auto refused = provider.addBatchPaths({line}).value(QStringLiteral("refused")).toList();
+		if (!refused.isEmpty())
+			std::fprintf(stderr, "Not added: %s: %s\n", qPrintable(line),
+			             qPrintable(refused.first().toMap().value(QStringLiteral("reason")).toString()));
+		CHECK(refused.isEmpty());
+	};
+	const auto line = [&](int row) {
+		auto* items = provider.batchItems();
+		return items->index(row, 0).data(items->roleNames().key("line", -1)).toString();
+	};
+	add(QStringLiteral("control/Scale value=1000 factor=1000"));
+	CHECK(line(0) == QStringLiteral("value=1000 V  factor=1000 V/V"));
+	CHECK(provider.selectBatch(0));
+
+	QQmlComponent window(&engine);
+	engine.rootContext()->setContextProperty(QStringLiteral("unitsProvider"), &provider);
+	window.setData("import QtQuick\nimport QtQuick.Window\nimport Telemetry.UX\n"
+	               "Window { width: 1200; height: 640; visible: true; color: Theme.surfaceWindow\n"
+	               "    BatchPanel { anchors.fill: parent; provider: unitsProvider }\n}\n",
+	               QUrl(QStringLiteral("qrc:/unitsWindow.qml")));
+	std::unique_ptr<QObject> shown(window.create());
+	auto* view = qobject_cast<QQuickWindow*>(shown.get());
+	if (!view)
+		std::fprintf(stderr, "%s\n", qPrintable(window.errorString()));
+	CHECK(view);
+	QQuickItem* pane = nullptr;
+	auto* toggle = named(view->contentItem(), QStringLiteral("batchToggle"));
+	CHECK(toggle && toggle->setProperty("checked", true));
+	CHECK(await([&] {
+		pane = named(view->contentItem(), QStringLiteral("batchItemPane"));
+		return pane && pane->isVisible() && pane->width() > 0;
+	}));
+	QTest::qWait(200);
+	// Every value's cell, unit and column title: where each stands.
+	const auto geometry = [&] {
+		QStringList out;
+		const std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+			if (!item->isVisible())
+				return;
+			const auto name = item->objectName();
+			if (name == QStringLiteral("valueCell") || name == QStringLiteral("responseCell") || name == QStringLiteral("valueUnit")
+			    || name == QStringLiteral("valueFrame") || name.startsWith(QStringLiteral("tableHeading")))
+				out << QStringLiteral("%1 %2 %3").arg(name).arg(item->mapToItem(pane, QPointF{}).x()).arg(item->width());
+			for (auto* child : item->childItems())
+				walk(child);
+		};
+		walk(pane);
+		out.sort();
+		return out;
+	};
+	const auto before = geometry();
+	// Every value cell, of the request and of the reply not yet come, has its unit.
+	CHECK(before.filter(QStringLiteral("valueUnit")).size() >= 3);
+	CHECK(before.filter(QStringLiteral("valueUnit")).size() == before.filter(QStringLiteral("Cell ")).size());
+	CHECK(provider.executeBatch());
+	CHECK(await([&] { return !provider.batchPending() && !provider.busy(); }));
+	CHECK(provider.selectBatch(0));
+	QTest::qWait(200);
+	// The reply takes the dash's place and the unit stays. (What a reply moves is
+	// held in the units case of the dynamic checks: here the reply's enum also
+	// widens the Type column, which is not this change.)
+	const auto after = geometry();
+	CHECK(after.filter(QStringLiteral("valueUnit")).size() == after.filter(QStringLiteral("Cell ")).size());
+	add(QStringLiteral("device/Config gain=2 enabled=false mode=Idle"));
+	CHECK(line(1) == QStringLiteral("gain=2 V/V  enabled=false  mode=Idle (0)"));
+	const auto bare = provider.batchLines();
+	std::printf("bare '%s'\n", qPrintable(bare.join(QStringLiteral(" | "))));
+	CHECK(bare.first() == QStringLiteral("control/Scale value=1000 factor=1000"));
+	add(QStringLiteral("control/Scale ") + line(0));
+	CHECK(line(2) == line(0) && provider.batchLines().at(2) == bare.first());
+	// The enum's "(0)" after its name is not taken by a "+" row, bare or not.
+	add(QStringLiteral("device/Config ") + QString(line(1)).remove(QStringLiteral(" (0)")));
+	CHECK(line(3) == line(1));
+	CHECK(provider.selectBatch(0));
+	CHECK(provider.batchItem()->property("line").toString() == QStringLiteral("value=1000 factor=1000"));
+
+	const auto shots = qEnvironmentVariable("TELEMETRY_UNITS_SHOTS");
+	if (!shots.isEmpty())
+		CHECK(view->grabWindow().save(shots + QStringLiteral("/batch.png")));
+	session->close();
+	CHECK(await([&] { return !session->connected(); }));
+}
+
 int main(int argc, char** argv)
 {
 	qInstallMessageHandler(messages);
@@ -1964,6 +2085,11 @@ int main(int argc, char** argv)
 	// The panels' own style, which TelemetryUX::qml brings.
 	QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
+	if (application.arguments().contains(QStringLiteral("--units"))) {
+		batchUnits();
+		std::printf("Qml session units checks=%u warnings=%u\n", checks, warnings);
+		return warnings == 0 ? 0 : 1;
+	}
 	window();
 	asked();
 	fields();
@@ -1980,6 +2106,7 @@ int main(int argc, char** argv)
 	arrays();
 	kept();
 	runs();
+	batchUnits();
 	quietClose();
 	closeOnSilence();
 	QTest::qWait(50);

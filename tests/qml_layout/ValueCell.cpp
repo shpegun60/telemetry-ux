@@ -594,7 +594,8 @@ int main(int argc, char** argv)
 		// VL-3a (the designer's spec of 12 December 2026): a closed cell tells
 		// what its device declares - the range line in its tooltip and in what
 		// it speaks, the value spoken with its unit - and its unit stands
-		// beside a value only, never beside "-" or a held text, in one place.
+		// beside a value and beside "-", never beside a held text, in one
+		// place (DE-2).
 		auto* limits = named(content, QStringLiteral("limitsCell"));
 		auto* limitsRow = window->findChild<QObject*>(QStringLiteral("limitsRow"));
 		CHECK(limits && limitsRow);
@@ -621,7 +622,8 @@ int main(int argc, char** argv)
 		settle();
 		limitsRow->setProperty("text", QStringLiteral("\u2013"));
 		settle();
-		CHECK(!limitsUnit->isVisible());
+		CHECK(limitsUnit->isVisible() && std::abs(limitsUnit->mapToScene(QPointF(0, 0)).x() - unitX) < 0.5);
+		CHECK(attached(limitsText, "Accessible.name") == QStringLiteral("not read, unit V/V"));
 		limitsRow->setProperty("text", QStringLiteral("1"));
 		limits->setProperty("heldText", QStringLiteral("300"));
 		settle();

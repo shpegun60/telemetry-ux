@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace dynamic_qml_fixture {
@@ -200,11 +201,13 @@ struct Backing {
 	cl::Clock clock{this, +[](void* self) noexcept {
 		                return static_cast<Backing*>(self)->now;
 	                }};
-	std::array<std::byte, descriptorBytes.size()> bytes = descriptorBytes;
+	// The device served: the fixture's own, or a check's.
+	decltype(model.view()) served = model.view();
+	std::vector<std::byte> bytes{descriptorBytes.begin(), descriptorBytes.end()};
 	std::array<rt::RuntimeType, 64> types{};
 	std::array<rt::RuntimeMember, 128> members{};
 	std::array<rt::RuntimeEnumEntry, 16> enums{};
-	std::array<rt::RuntimeCatalog, 8> catalogs{};
+	std::array<rt::RuntimeCatalog, 16> catalogs{};
 	std::array<rt::RuntimeEndpoint, 32> endpoints{};
 	rt::RuntimeSchemaWorkspace metadata{types, members, enums, catalogs, endpoints};
 	rt::RuntimeSchema schema;
@@ -215,12 +218,20 @@ struct Backing {
 	std::vector<std::uint32_t> requestIds;
 	unsigned packets = 0;
 
-	explicit Backing(std::uint32_t session = 17) : generation(session)
+	explicit Backing(std::uint32_t session = 17) : generation(session) { admit(); }
+
+	Backing(decltype(model.view()) view, std::span<const std::byte> described)
+	    : served(view), bytes(described.begin(), described.end())
+	{
+		admit();
+	}
+
+	void admit()
 	{
 		const auto parsed = rt::RuntimeSchema::parse(bytes, metadata);
 		CHECK(parsed);
 		schema = parsed.schema;
-		CHECK(owner.admit(schema, cl::Input{bytes}.first(64), session) == cl::Status::Ok);
+		CHECK(owner.admit(schema, cl::Input{bytes}.first(64), generation) == cl::Status::Ok);
 	}
 
 	~Backing()
@@ -245,7 +256,7 @@ struct Backing {
 		CHECK(owner.prepareHandoff(packet.session, packet.requestId));
 		CHECK(owner.onSendAccepted(packet.session, packet.requestId));
 		const auto result =
-		    en::dispatchEncoded(model.view(), workspace, packet.session, packet.bytes, reply);
+		    en::dispatchEncoded(served, workspace, packet.session, packet.bytes, reply);
 		CHECK(result);
 		requestIds.push_back(packet.requestId);
 		++packets;
@@ -276,6 +287,13 @@ struct Harness {
 	Harness()
 	{
 		device = {};
+		binding->setMutationsAllowed(true);
+	}
+	// A check's own device, by its model and descriptor bytes.
+	Harness(decltype(model.view()) view, std::span<const std::byte> described)
+	    : storage(std::make_shared<Backing>(view, described)),
+	      binding(std::make_unique<Binding>(storage->owner, storage))
+	{
 		binding->setMutationsAllowed(true);
 	}
 	// A device known by its descriptor's fingerprint, as a connection gives one.

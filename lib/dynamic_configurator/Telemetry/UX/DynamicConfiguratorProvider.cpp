@@ -6871,8 +6871,9 @@ QString BatchItemDetails::operation() const
 
 QString BatchItemDetails::line() const
 {
+	// Bare, as it is typed into the "+" row; the list's own line has units.
 	const auto* row = provider_->d->batch.selectedRow();
-	return row ? row->line : QString{};
+	return row ? DynamicBatch::lineOf(provider_->d->batch.schema(), row->requestType, row->request) : QString{};
 }
 
 QVariantMap BatchItemDetails::selectionInfo() const
