@@ -3,9 +3,9 @@
 What changes for a user of the library, from 1.0.0 on. The changes before it, and the
 provenance of the sources, are in [doc/History.md](doc/History.md).
 
-## After 1.0.1 (December 2026)
+## 1.1.0, with SDK 1.0.1 (December 2026)
 
-Compatible additions, for `1.1.0`. An application changes nothing.
+Compatible additions: an application changes nothing.
 
 - **Units stand where a value is typed.** In Details and in the Batch's item pane the unit stands beside
   the value and beside the dash of a value not read or returned yet (a screen reader hears *not read, unit
