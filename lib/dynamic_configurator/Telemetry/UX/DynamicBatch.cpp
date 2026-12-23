@@ -33,6 +33,28 @@ QString operationName(client::Operation op)
 	}
 }
 
+// What a read brought, in words for its row: a scalar's or an enum's value
+// with its unit, else the value's summary.
+void describeValue(const runtime::RuntimeSchema& schema, BatchRow& row)
+{
+	row.shown.clear();
+	row.unit.clear();
+	if (!schema.valid() || row.response.isEmpty())
+		return;
+	const auto view = schema.view(row.responseType,
+	                              runtime::Input{reinterpret_cast<const std::byte*>(row.response.constData()),
+	                                             std::size_t(row.response.size())});
+	if (!view)
+		return;
+	const auto* type = schema.type(row.responseType);
+	if (!type || (type->kind != TypeKind::Scalar && type->kind != TypeKind::Enum)) {
+		row.shown = schema_text::summaryText(schema, view.value);
+		return;
+	}
+	row.shown = schema_text::valueText(schema, view.value).text;
+	const auto path = row.name.toUtf8();
+	row.unit = value_limits::facts(schema, std::string_view(path.constData(), std::size_t(path.size()))).unit;
+}
 QString batchSaid(const char* text)
 {
 	return QCoreApplication::translate("DynamicBatch", text);
@@ -329,6 +351,11 @@ QVariant BatchListModel::data(const QModelIndex& index, int role) const
 				return batchSaid("%1 at %2; its values changed since.").arg(why.outcome, row.at);
 			return batchSaid("%1 at %2: %3.").arg(why.outcome, row.at, why.words);
 		}
+		case ValueRole:
+		case ValueUnitRole:
+			if (row.operation != client::Operation::FieldRead || !row.hasValue || row.historical)
+				return QString{};
+			return role == ValueRole ? row.shown : row.unit;
 		case UnknownRole:
 			return unknown(row);
 		case OldRole:
@@ -352,6 +379,7 @@ QHash<int, QByteArray> BatchListModel::roleNames() const
 	        {AtRole, "at"},            {UidRole, "uid"},             {FailedRole, "failed"},
 	        {OutcomeRole, "outcome"},  {TransferRole, "transfer"},   {NotSentRole, "notSent"},
 	        {UnknownRole, "unknown"},   {OldRole, "old"},
+	        {ValueRole, "value"},      {ValueUnitRole, "valueUnit"},
 	        {OutcomeTipRole, "outcomeTip"}};
 }
 
@@ -1940,6 +1968,8 @@ void DynamicBatch::poll()
 			if (current && result.hasValue) {
 				row.response = result.payload;
 				row.hasValue = true;
+				if (row.operation == client::Operation::FieldRead)
+					describeValue(p->source.schema ? p->source.schema() : runtime::RuntimeSchema{}, row);
 			}
 			row.lost = client::Status::Ok;
 		} else {

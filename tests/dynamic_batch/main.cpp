@@ -1262,8 +1262,14 @@ void keptValues()
 	finish();
 	finish();
 	CHECK(has(0) && has(32) && has(69) && !old(0) && !old(69));
+	// The value read, for the row (DE-1); it stays, old, with the value.
+	const auto value = role(batch, 69, M::ValueRole).toString();
+	std::printf("read row value '%s' unit '%s'\n", qPrintable(value),
+	            qPrintable(role(batch, 69, M::ValueUnitRole).toString()));
+	CHECK(!value.isEmpty());
 	batch.invalidateValues();
 	CHECK(has(0) && has(32) && has(69) && old(0) && old(69));
+	CHECK(role(batch, 69, M::ValueRole).toString() == value);
 	// Run again from the second transfer: the first keeps its values, old as
 	// they were.
 	CHECK(batch.execute(32));

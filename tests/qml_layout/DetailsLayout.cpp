@@ -263,12 +263,13 @@ private:
 class Batch final : public telemetry::ux::BatchList {
 	Q_OBJECT
 public:
-	enum Role { Name = Qt::UserRole + 1, Operation, Status, HasValue, Historical, Line, Changed, Failed, Uid, Outcome, Transfer };
+	enum Role { Name = Qt::UserRole + 1, Operation, Status, HasValue, Historical, Line, Changed, Failed, Uid, Outcome, Transfer, Value, ValueUnit, Old, At };
 	explicit Batch(Provider* shown) : shownItem(shown)
 	{
 		items_.setItemRoleNames({{Name, "name"}, {Operation, "operation"}, {Status, "status"}, {HasValue, "hasValue"},
 		                        {Historical, "historical"}, {Line, "line"}, {Changed, "changed"}, {Failed, "failed"},
-		                        {Uid, "uid"}, {Outcome, "outcome"}, {Transfer, "transfer"}});
+		                        {Uid, "uid"}, {Outcome, "outcome"}, {Transfer, "transfer"},
+		                        {Value, "value"}, {ValueUnit, "valueUnit"}, {Old, "old"}, {At, "at"}});
 	}
 	QAbstractItemModel* items() const override { return &items_; }
 	ux::EndpointDetails* item() const override { return shownItem; }
@@ -1446,6 +1447,45 @@ int main(int argc, char** argv)
 					}
 					CHECK(list->property("currentIndex").toInt() == 55 && pinned().startsWith(QStringLiteral("Transfer 2 of 3")));
 					shot(window, output, QStringLiteral("batch-heading") + (exact ? QString{} : QStringLiteral("-125")));
+					// The value a read brought stands in its row, with its unit; an
+					// old one muted, italic and said so. Without one, the word.
+					batch.items_.clear();
+					batch.moved.clear();
+					batch.total = 0;
+					batch.add(QStringLiteral("measure/Voltage"), QStringLiteral("read"), QString{}, QStringLiteral("Read"));
+					batch.add(QStringLiteral("measure/Mode"), QStringLiteral("read"), QString{}, QStringLiteral("Read"));
+					batch.add(QStringLiteral("measure/Current"), QStringLiteral("read"), QString{}, QStringLiteral("Read"));
+					auto* first = batch.items_.item(0);
+					first->setData(QStringLiteral("230.4"), Batch::Value);
+					first->setData(QStringLiteral("V"), Batch::ValueUnit);
+					first->setData(QStringLiteral("12:18:08"), Batch::At);
+					batch.items_.item(1)->setData(QStringLiteral("Slow (0)"), Batch::Value);
+					batch.items_.item(1)->setData(true, Batch::Old);
+					list->setProperty("currentIndex", 2);
+					batch.changed();
+					settle(4);
+					const auto cell = [&](int at, const char* name) {
+						for (auto* shown : all(batchPanel, QStringLiteral("batchRow")))
+							if (shown->property("index").toInt() == at)
+								return need(shown, name);
+						CHECK(false);
+						return static_cast<QQuickItem*>(nullptr);
+					};
+					CHECK(cell(0, "batchRowOutcome")->property("text").toString() == QStringLiteral("230.4"));
+					CHECK(!cell(0, "batchRowOutcome")->property("truncated").toBool());
+					CHECK(cell(0, "batchRowUnit")->isVisible() &&
+					      cell(0, "batchRowUnit")->property("text").toString() == QStringLiteral("V"));
+					CHECK(!cell(0, "batchRowOutcome")->property("font").value<QFont>().italic());
+					CHECK(cell(1, "batchRowOutcome")->property("text").toString() == QStringLiteral("Slow (0)"));
+					CHECK(cell(1, "batchRowOutcome")->property("font").value<QFont>().italic() &&
+					      [&] {
+						      for (auto* shown : all(batchPanel, QStringLiteral("batchRow")))
+							      if (shown->property("index").toInt() == 1)
+								      return !find(shown, QStringLiteral("batchRowUnit"));
+						      return false;
+					      }());
+					CHECK(cell(2, "batchRowOutcome")->property("text").toString() == QStringLiteral("Read"));
+					shot(window, output, QStringLiteral("batch-values") + (exact ? QString{} : QStringLiteral("-125")));
 					batch.items_.clear();
 					batch.total = 0;
 				}

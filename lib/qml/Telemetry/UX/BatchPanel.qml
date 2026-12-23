@@ -795,6 +795,14 @@ ThemedPane {
                             // The values after the path: "value=2 factor=0.1", "= 3" for a write.
                             readonly property string values: line.length === 0 ? ""
                                 : operation === "write" && line.indexOf("=") < 0 ? "= " + line : line
+                            // A read's row shows the value it brought, where the
+                            // list tells it.
+                            readonly property string shown: typeof model.value === "string" ? model.value : ""
+                            readonly property string unit: shown.length > 0 && typeof model.valueUnit === "string"
+                                ? model.valueUnit : ""
+                            readonly property bool old: model.old === true
+                            readonly property string at: typeof model.at === "string" ? model.at : ""
+                            readonly property string shownWords: unit.length > 0 ? shown + " " + unit : shown
                             // The outcome in words: the provider's, else made from the status.
                             readonly property string outcome: typeof model.outcome === "string" ? model.outcome
                                 : historical ? qsTr("earlier connection")
@@ -818,7 +826,8 @@ ThemedPane {
                             Accessible.name: [qsTr("Item %L1").arg(item.index + 1),
                                               item.transfer ? qsTr("transfer %L1 of %L2").arg(item.transfer.index).arg(panel.transferCount) : "",
                                               qsTr("%1 %2 %3").arg(panel.kindWord(item.operation)).arg(panel.kindNoun(item.operation)).arg(item.name),
-                                              item.line, item.notRun ? qsTr("not run yet") : item.outcome]
+                                              item.line, item.notRun ? qsTr("not run yet")
+                                                 : item.shown.length > 0 ? item.shownWords : item.outcome]
                                              .filter(part => part.length > 0).join(", ")
                             // Added by the last drop or "+": the rows settle in as one
                             // block (DD-1), the slot back to "+"; nothing moves with
@@ -1029,8 +1038,11 @@ ThemedPane {
                                     HoverHandler { id: outcomeHover }
                                     PlainToolTip {
                                         delay: 700
-                                        visible: outcomeHover.hovered && item.outcomeTip.length > 0
-                                        text: item.outcomeTip
+                                        visible: outcomeHover.hovered && text.length > 0
+                                        text: item.shown.length === 0 ? item.outcomeTip
+                                            : item.old ? qsTr("%1 · read %2; the device may have changed since.")
+                                                             .arg(item.shownWords).arg(item.at)
+                                            : qsTr("%1 · read %2").arg(item.shownWords).arg(item.at)
                                     }
                                     Row {
                                         anchors.right: parent.right
@@ -1047,22 +1059,37 @@ ThemedPane {
                                             objectName: "batchRowOutcome"
                                             anchors.verticalCenter: parent.verticalCenter
                                             textFormat: Text.PlainText
-                                            text: item.outcome
+                                            readonly property bool valued: item.shown.length > 0
+                                            text: valued ? item.shown : item.outcome
                                             font.pointSize: Type.caption
-                                            font.italic: (item.changed && !item.notRun) || item.notSent
+                                            font.family: valued ? Type.fixedFamily : panel.font.family
+                                            font.italic: (item.changed && !item.notRun) || item.notSent || (valued && item.old)
                                             color: item.unknown && !item.historical ? Theme.warning
                                                  : item.failed && !item.historical ? Theme.error
                                                  : item.current ? Theme.selectedForeground
+                                                 : valued ? (item.old ? Theme.textMuted : Theme.textPrimary)
                                                  : item.notRun || item.changed || item.historical || item.notSent ? Theme.textMuted
                                                  : Theme.textSecondary
                                             horizontalAlignment: Text.AlignRight
                                             elide: Text.ElideRight
-                                            width: Math.min(implicitWidth, panel.outcomeColumn
-                                                            - (item.marked ? Math.round(Type.bodyPixels * 0.9) + Type.tight : 0))
-                                            onImplicitWidthChanged: panel.noteOutcome(implicitWidth
-                                                + (item.marked ? Math.round(Type.bodyPixels * 0.9) + Type.tight : 0))
-                                            Component.onCompleted: panel.noteOutcome(implicitWidth
-                                                + (item.marked ? Math.round(Type.bodyPixels * 0.9) + Type.tight : 0))
+                                            // Beside it: the failure's glyph, or the value's unit.
+                                            readonly property real beside: item.marked ? Math.round(Type.bodyPixels * 0.9) + Type.tight
+                                                : unitText.visible ? unitText.implicitWidth + Type.tight : 0
+                                            readonly property real wanted: (valued ? Math.min(implicitWidth, Type.bodyPixels * 9 - beside)
+                                                                                   : implicitWidth) + beside
+                                            width: Math.min(implicitWidth, wanted - beside, panel.outcomeColumn - beside)
+                                            onWantedChanged: panel.noteOutcome(wanted)
+                                            Component.onCompleted: panel.noteOutcome(wanted)
+                                        }
+                                        Label {
+                                            id: unitText
+                                            objectName: "batchRowUnit"
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            visible: item.unit.length > 0
+                                            textFormat: Text.PlainText
+                                            text: item.unit
+                                            font: outcomeText.font
+                                            color: item.current ? Theme.selectedForeground : Theme.textSecondary
                                         }
                                     }
                                 }

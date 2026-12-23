@@ -167,6 +167,12 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   the panel (320 to 760 px) where it took half (at most 520); under 720 px nothing changes, and the
   rule still drags. The current transfer's heading stays at the top while the list scrolls.
 
+- **A read's row in the Batch shows the value it brought** (`230.4 V`, `Slow (0)`, a structure's
+  summary) where it said *Read*, with *230.4 V · read 12:18:08* on hover; after a change elsewhere
+  muted and italic, *… the device may have changed since.* The list model has two new roles, `value`
+  and `valueUnit`; a host's own list without them shows the word as before. Writes, Commands and
+  Services keep their words.
+
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 
 A correction release: an application changes nothing.

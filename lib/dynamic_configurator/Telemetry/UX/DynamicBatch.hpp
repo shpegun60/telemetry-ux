@@ -30,6 +30,9 @@ struct BatchRow {
 	// Its value was read, and something other than this run changed the
 	// device since: kept, and shown old.
 	bool old = false;
+	// The value a read brought, for its row: "230.4" and "V", or a
+	// structure's summary.
+	QString shown, unit;
 	// The request's values in one line, "value=2 factor=0.1", and when the
 	// item last ran, "14:02:11".
 	QString line, at;
@@ -75,7 +78,10 @@ public:
 		// Sent, and no checked result: a warning, not a failure.
 		UnknownRole,
 		// Held, and the device may have changed since.
-		OldRole
+		OldRole,
+		// The value a read brought and its unit, empty for anything else.
+		ValueRole,
+		ValueUnitRole
 	};
 	Q_ENUM(Role)
 	int rowCount(const QModelIndex& parent = {}) const override;
