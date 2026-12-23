@@ -33,6 +33,7 @@
 #include <QQuickStyle>
 #include <QQuickItemGrabResult>
 #include <QQuickWindow>
+#include <QStyleHints>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -863,6 +864,357 @@ Window {
 	QTest::mouseMove(window, QPoint(195, 115));
 	CHECK(await([&] { return !tool->property("hovered").toBool(); }, 3000));
 }
+// The Viewer's Text mode selects as an editor does: one selection across the
+// lines, by the mouse and the keys, and Copy takes exactly it. Events only
+// through the window (off screen: the clipboard is the program's own).
+void textSelection(const QString& folder)
+{
+	CHECK(QGuiApplication::platformName() == QStringLiteral("offscreen"));
+	const auto emoji = QString::fromUcs4(U"\U0001F600");
+	const auto accented = QStringLiteral("e") + QChar(0x0301);
+	QStringList text{
+	    QStringLiteral("zero"),
+	    QStringLiteral("alpha beta gamma"),
+	    QStringLiteral("one two three"),
+	    QStringLiteral("\tindented\twith tabs"),
+	    QString(),
+	    QStringLiteral("em ") + emoji + QStringLiteral(" and ") + accented + QStringLiteral(" done"),
+	    QStringLiteral("word ").repeated(40),
+	    QStringLiteral("seventh line here"),
+	    QString(10050, QLatin1Char('x')),
+	    QStringLiteral("after the long one"),
+	};
+	for (int row = 10; row < 200; ++row)
+		text << QStringLiteral("row %1 of the log").arg(row);
+	const auto path = folder + QStringLiteral("/select.txt");
+	const auto write = [&](const QStringList& lines) {
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(lines.join(QLatin1Char('\n')).toUtf8()) >= 0);
+	};
+	write(text);
+	telemetry::ux::FileContent content;
+	content.setLocalFile(path);
+	CHECK(await([&] { return content.loaded(); }));
+
+	QQmlApplicationEngine engine;
+	engine.setInitialProperties({{QStringLiteral("textContent"), QVariant::fromValue<QObject*>(&content)}});
+	engine.loadData(QByteArrayLiteral(R"(
+import QtQuick
+import QtQuick.Controls
+import Telemetry.UX
+ApplicationWindow {
+    width: 500; height: 300; visible: true
+    color: Theme.surfaceWindow
+    required property var textContent
+    TextPane { anchors.fill: parent; content: textContent }
+}
+)"));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	CHECK(window && QTest::qWaitForWindowExposed(window));
+	window->requestActivate();
+	CHECK(await([&] { return window->isActive(); }, 3000));
+	auto* pane = qobject_cast<QQuickItem*>(window->findChild<QObject*>(QStringLiteral("textPane")));
+	auto* list = qobject_cast<QQuickItem*>(window->findChild<QObject*>(QStringLiteral("textLines")));
+	CHECK(pane && list);
+	CHECK(await([&] { return list->property("count").toInt() == text.size() && list->height() > 100; }));
+	QTest::qWait(100);
+
+	const auto row = [&](int line) {
+		QQuickItem* item = nullptr;
+		QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, line));
+		return item;
+	};
+	const auto edit = [&](int line) -> QQuickItem* {
+		if (auto* item = row(line))
+			for (auto* child : item->childItems())
+				if (QByteArray(child->metaObject()->className()).contains("TextEdit"))
+					return child;
+		return nullptr;
+	};
+	const auto top = [&] {
+		QMetaObject::invokeMethod(list, "positionViewAtBeginning");
+		list->setProperty("contentX", 0);
+		QTest::qWait(30);
+	};
+	// The point in the window just right of the boundary before column.
+	const auto at = [&](int line, int column, qreal into = 1) {
+		auto* field = edit(line);
+		CHECK(field);
+		QRectF box;
+		QMetaObject::invokeMethod(field, "positionToRectangle", Q_RETURN_ARG(QRectF, box), Q_ARG(int, column));
+		return field->mapToScene(QPointF(box.x() + into, box.center().y())).toPoint();
+	};
+	const auto number = [&](int line) {
+		auto* item = row(line);
+		CHECK(item);
+		return item->mapToScene(QPointF(8, 10)).toPoint();
+	};
+	auto* clipboard = QGuiApplication::clipboard();
+	const auto copied = [&] {
+		clipboard->setText(QStringLiteral("(nothing)"));
+		QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+		return clipboard->text();
+	};
+	const auto pause = [] { QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 60); };
+	const auto click = [&](const QPoint& point, Qt::KeyboardModifiers keys = Qt::NoModifier) {
+		pause();
+		QTest::mouseClick(window, Qt::LeftButton, keys, point);
+	};
+	const auto drag = [&](const QPoint& from, const QPoint& to) {
+		pause();
+		QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+		QTest::mouseMove(window, (from + to) / 2);
+		QTest::mouseMove(window, to);
+		QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to);
+	};
+	// The text from (a, x) to (b, y) as Copy takes it.
+	const auto between = [&](int a, int x, int b, int y) {
+		if (a == b)
+			return text.at(a).mid(x, y - x);
+		QStringList out{text.at(a).mid(x)};
+		for (int line = a + 1; line < b; ++line)
+			out << text.at(line);
+		out << text.at(b).left(y);
+		return out.join(QLatin1Char('\n'));
+	};
+	const auto current = [&] { return list->property("currentIndex").toInt(); };
+
+	// Drag down from the middle of line 3 to the middle of line 8, and up.
+	drag(at(2, 4), at(7, 7));
+	CHECK(copied() == between(2, 4, 7, 7));
+	CHECK(current() == 7);
+	CHECK(pane->property("firstSelected").toInt() == 2 && pane->property("lastSelected").toInt() == 7);
+	CHECK(edit(3)->property("selectedText").toString() == text.at(3));
+	CHECK(edit(7)->property("selectedText").toString() == text.at(7).left(7));
+	{
+		QQmlExpression says(qmlContext(list), list, QStringLiteral("Accessible.description"));
+		CHECK(says.evaluate().toString().startsWith(QStringLiteral("6 lines selected")));
+	}
+	drag(at(7, 7), at(2, 4));
+	CHECK(copied() == between(2, 4, 7, 7) && current() == 2);
+	// Within one line, and a click alone clears it.
+	drag(at(1, 6), at(1, 10));
+	CHECK(copied() == QStringLiteral("beta") && current() == 1);
+	click(at(2, 3));
+	CHECK(current() == 2 && copied() == text.at(2) && pane->property("anchorLine").toInt() == -1);
+	// Shift+click extends from the caret, again from the same anchor.
+	click(at(7, 3), Qt::ShiftModifier);
+	CHECK(copied() == between(2, 3, 7, 3) && current() == 7);
+	click(at(1, 2), Qt::ShiftModifier);
+	CHECK(copied() == between(1, 2, 2, 3) && current() == 1);
+	// Right click inside keeps the selection, outside moves the caret; the menu.
+	auto* menu = window->findChild<QObject*>(QStringLiteral("textMenu"));
+	QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, at(2, 1));
+	CHECK(await([&] { return menu->property("visible").toBool(); }, 3000));
+	CHECK(pane->property("anchorLine").toInt() == 2);
+	QMetaObject::invokeMethod(menu, "close");
+	CHECK(await([&] { return !menu->property("visible").toBool(); }, 3000));
+	QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, at(7, 2));
+	CHECK(await([&] { return menu->property("visible").toBool(); }, 3000));
+	CHECK(current() == 7 && pane->property("anchorLine").toInt() == -1);
+	QMetaObject::invokeMethod(menu, "close");
+	CHECK(await([&] { return !menu->property("visible").toBool(); }, 3000));
+
+	// Past the bottom edge the view scrolls on and the selection with it.
+	top();
+	pause();
+	const auto start = at(1, 0);
+	QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+	QTest::mouseMove(window, QPoint(120, window->height() + 10));
+	const auto y = [&] { return list->property("contentY").toReal(); };
+	const auto y0 = y();
+	QTest::qWait(300);
+	const auto slow = y() - y0;
+	CHECK(slow > 0);
+	QTest::mouseMove(window, QPoint(120, window->height() + 200));
+	const auto y1 = y();
+	QTest::qWait(300);
+	CHECK(y() - y1 > slow * 2);
+	CHECK(await([&] { return current() == text.size() - 1; }, 20000));
+	QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, QPoint(120, window->height() + 200));
+	CHECK(copied().startsWith(between(1, 0, 3, int(text.at(3).size()))) && copied().contains(text.at(8)));
+	const auto rested = y();
+	QTest::qWait(150);
+	CHECK(y() == rested);
+	// Past the top edge, upwards.
+	pause();
+	QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, QPoint(150, 100));
+	QTest::mouseMove(window, QPoint(150, -150));
+	CHECK(await([&] { return current() == 0; }, 20000));
+	QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, QPoint(150, -150));
+	// Sideways too, unwrapped.
+	top();
+	pause();
+	QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at(1, 0));
+	QTest::mouseMove(window, QPoint(window->width() + 80, at(1, 0).y()));
+	CHECK(await([&] { return list->property("contentX").toReal() > 200; }, 5000));
+	QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier,
+	                    QPoint(window->width() + 80, list->mapToScene(QPointF(0, 30)).toPoint().y()));
+	top();
+
+	// Double click takes a word, dragging on takes words; triple click a line.
+	click(at(1, 7));
+	QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(1, 7));
+	CHECK(copied() == QStringLiteral("beta"));
+	pause();
+	QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(1, 7));
+	QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at(1, 7));
+	QTest::mouseMove(window, at(2, 5));
+	QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, at(2, 5));
+	CHECK(copied() == between(1, 6, 2, 7));
+	pause();
+	QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(2, 5));
+	QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at(2, 5));
+	QTest::mouseMove(window, at(1, 8));
+	QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, at(1, 8));
+	CHECK(copied() == between(1, 6, 2, 7));
+	pause();
+	for (int i = 0; i < 3; ++i)
+		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(2, 5));
+	CHECK(copied() == text.at(2));
+
+	// The numbers: a click takes the line, a drag takes lines, Shift up to it.
+	click(number(2));
+	CHECK(copied() == text.at(2));
+	drag(number(1), number(4));
+	CHECK(copied() == between(1, 0, 4, 0));
+	click(number(7), Qt::ShiftModifier);
+	CHECK(copied() == between(1, 0, 7, int(text.at(7).size())));
+	drag(number(3), number(1));
+	CHECK(copied() == between(1, 0, 3, int(text.at(3).size())));
+
+	// The keys.
+	const auto key = [&](Qt::Key code, Qt::KeyboardModifiers held = Qt::NoModifier) { QTest::keyClick(window, code, held); };
+	top();
+	click(at(1, 0));
+	key(Qt::Key_Right);
+	key(Qt::Key_Right, Qt::ShiftModifier);
+	key(Qt::Key_Right, Qt::ShiftModifier);
+	CHECK(copied() == QStringLiteral("lp"));
+	key(Qt::Key_Left);
+	key(Qt::Key_Right, Qt::ShiftModifier);
+	CHECK(copied() == QStringLiteral("l"));
+	key(Qt::Key_Home);
+	key(Qt::Key_End, Qt::ShiftModifier);
+	CHECK(copied() == text.at(1));
+	key(Qt::Key_Home);
+	key(Qt::Key_Right, Qt::ControlModifier | Qt::ShiftModifier);
+	CHECK(copied() == QStringLiteral("alpha "));
+	key(Qt::Key_End);
+	key(Qt::Key_Left, Qt::ControlModifier | Qt::ShiftModifier);
+	CHECK(copied() == QStringLiteral("gamma"));
+	key(Qt::Key_Home);
+	key(Qt::Key_Down, Qt::ShiftModifier);
+	CHECK(copied() == between(1, 0, 2, 0) && current() == 2);
+	key(Qt::Key_Up);
+	CHECK(current() == 1 && pane->property("anchorLine").toInt() == -1);
+	key(Qt::Key_Right, Qt::ShiftModifier);
+	key(Qt::Key_Escape);
+	CHECK(pane->property("anchorLine").toInt() == -1 && copied() == text.at(1));
+	key(Qt::Key_PageDown);
+	CHECK(current() > 8);
+	key(Qt::Key_PageUp);
+	CHECK(current() == 1);
+	key(Qt::Key_End, Qt::ControlModifier);
+	CHECK(current() == text.size() - 1 && row(text.size() - 1));
+	key(Qt::Key_Home, Qt::ControlModifier | Qt::ShiftModifier);
+	CHECK(current() == 0 && copied() == text.join(QLatin1Char('\n')));
+	key(Qt::Key_Home, Qt::ControlModifier);
+	key(Qt::Key_A, Qt::ControlModifier);
+	CHECK(copied() == text.join(QLatin1Char('\n')));
+
+	// A surrogate pair and a combining mark are one step each, never halves.
+	top();
+	click(at(5, 3));
+	key(Qt::Key_Right, Qt::ShiftModifier);
+	CHECK(copied() == emoji);
+	click(at(5, int(text.at(5).indexOf(accented))));
+	key(Qt::Key_Right, Qt::ShiftModifier);
+	CHECK(copied() == accented);
+	click(at(5, 3));
+	key(Qt::Key_Right);
+	key(Qt::Key_Left, Qt::ShiftModifier);
+	CHECK(copied() == emoji);
+	click(at(5, 3, 3));
+	QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(5, 3, 3));
+	CHECK(copied() == emoji);
+	// Tabs stay tabs; an empty line inside a selection shows its mark.
+	drag(at(3, 0), at(5, 2));
+	CHECK(copied() == between(3, 0, 5, 2) && copied().startsWith(QStringLiteral("\tindented\t")));
+	{
+		auto* mark = row(4)->findChild<QQuickItem*>(QStringLiteral("textEmptyMark"));
+		CHECK(mark && mark->isVisible() && mark->width() > 1);
+	}
+
+	// A line longer than is shown: past its shown end Copy takes it whole.
+	QMetaObject::invokeMethod(pane, "showLine", Q_ARG(QVariant, 9));
+	QTest::qWait(30);
+	CHECK(edit(8) && edit(9));
+	drag(at(8, 3), at(9, 5));
+	CHECK(copied() == between(8, 3, 9, 5) && copied().size() > 10000);
+	click(at(9, 0));
+	key(Qt::Key_Up);
+	key(Qt::Key_Home);
+	key(Qt::Key_Right);
+	key(Qt::Key_End, Qt::ShiftModifier);
+	CHECK(copied() == text.at(8).mid(1));
+
+	// Wrapped: a wrapped line is one line in the clipboard.
+	top();
+	pane->setProperty("wrap", true);
+	QTest::qWait(100);
+	click(at(0, 0));
+	QMetaObject::invokeMethod(pane, "showLine", Q_ARG(QVariant, 8));
+	QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, 6), Q_ARG(int, 0));
+	QTest::qWait(30);
+	drag(at(6, 2), at(6, 150));
+	CHECK(edit(6)->height() > 30 && copied() == text.at(6).mid(2, 148) && !copied().contains(QLatin1Char('\n')));
+	// Down moves a row on the screen, within the line.
+	click(at(6, 2));
+	key(Qt::Key_Down, Qt::ShiftModifier);
+	CHECK(current() == 6 && copied().size() > 20 && text.at(6).mid(2).startsWith(copied()));
+	drag(at(6, 100), at(7, 7));
+	CHECK(copied() == between(6, 100, 7, 7));
+	pane->setProperty("wrap", false);
+	QTest::qWait(100);
+
+	// The current line's tint follows the caret.
+	top();
+	const auto tint = [&](int line) {
+		auto* item = row(line);
+		for (auto* child : item->childItems())
+			if (QByteArray(child->metaObject()->className()) == "QQuickRectangle")
+				return child->property("color").value<QColor>().alpha() > 0;
+		return false;
+	};
+	drag(at(1, 2), at(6, 2));
+	CHECK(tint(6) && !tint(1) && !tint(3));
+	drag(at(6, 2), at(1, 2));
+	CHECK(tint(1) && !tint(6));
+	click(at(3, 1));
+	CHECK(tint(3) && !tint(1));
+
+	// Hidden and shown again the selection is as it was; new text clears it.
+	drag(at(1, 2), at(3, 2));
+	pane->setVisible(false);
+	QTest::qWait(50);
+	pane->setVisible(true);
+	CHECK(await([&] { return edit(3) != nullptr; }, 3000));
+	QMetaObject::invokeMethod(pane, "focusContent");
+	QTest::qWait(30);
+	CHECK(copied() == between(1, 2, 3, 2) && current() == 3 && tint(3));
+	for (int line = 0; line < 6; ++line)
+		CHECK(edit(line) && edit(line)->property("text").toString() == text.at(line));
+	CHECK(edit(2)->property("selectedText").toString() == text.at(2));
+	// The view's rows ahead are made in the background: let them finish first.
+	QTest::qWait(600);
+	write({QStringLiteral("another"), QStringLiteral("text")});
+	CHECK(content.reload());
+	CHECK(await([&] { return list->property("count").toInt() == 2; }));
+	CHECK(pane->property("anchorLine").toInt() == -1 && current() == 0);
+	warnings.removeIf([](const QString& said) { return said.startsWith(QStringLiteral("Mouse event at")); });
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -887,6 +1239,7 @@ int main(int argc, char** argv)
 	hexReplacing(folder.path());
 	toolIcons();
 	toolReasons();
+	textSelection(folder.path());
 
 	Peer peer;
 	qt::ConnectionSession session;

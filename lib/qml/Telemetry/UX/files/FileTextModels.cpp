@@ -281,7 +281,12 @@ QVariant TextLinesModel::data(const QModelIndex& index, int role) const
 		return {};
 	const auto start = starts_[static_cast<std::size_t>(line)];
 	const auto length = lengths_[static_cast<std::size_t>(line)];
-	const auto shown = std::min(length, maxShownChars);
+	auto shown = std::min(length, maxShownChars);
+	// What is shown of a longer line ends between characters, never inside a
+	// surrogate pair or between a letter and its marks.
+	while (shown > 0 && shown < length &&
+	       (text_.at(start + shown).isLowSurrogate() || text_.at(start + shown).isMark()))
+		--shown;
 	switch (role) {
 		case NumberRole:
 			return line + 1;

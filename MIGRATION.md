@@ -7,6 +7,14 @@ provenance of the sources, are in [doc/History.md](doc/History.md).
 
 Compatible additions, for `1.1.0`. An application changes nothing.
 
+- **The Viewer's Text mode selects as an editor does.** One selection over all the lines, by a drag (past an
+  edge the view scrolls on), Shift+click, double and triple click, the line numbers and the keys (arrows,
+  Home, End, Page Up and Down, with Ctrl and Shift); Copy takes exactly it. A click alone puts the caret
+  there, the current line's tint follows it, and a wrapped line stays one line in the clipboard. Selected
+  lines are no longer tinted whole. `TextPane`'s `anchorLine` and `lastLine` are now the lines of the
+  selection's two ends, and `editor` is the caret line's text field while it is on screen. Also repaired:
+  after a tab switch a long text could show another line at its top, and a line longer than is shown could
+  be cut inside one character.
 - **The Plot glides while it follows.** Its right edge used to stand on the newest reading, so the picture
   moved in steps, some twenty a second. Where the GPU draws the curves and the readings come at least every
   400 ms, the edge now moves with the clock, as far behind it as the readings are late, and rests on the

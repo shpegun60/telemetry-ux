@@ -208,6 +208,14 @@ over localhost TCP to the SDK's native server. No board.
     it is disabled, and as its accessible description; enabled, the name and
     the shortcut only.
 
+  - **Selecting in Text** (`TextPane`), by mouse and key events through a window,
+    each held to the exact clipboard text: a drag over lines down and up, past
+    the bottom, top and side edges (faster the further), Shift+click, double and
+    triple click with their drags, the line numbers, the caret's keys, a
+    surrogate pair and a combining mark as one step, tabs, an empty line's mark,
+    a line longer than shown, wrapped lines, the current line's tint, and the
+    selection kept over a hidden tab and dropped with new text.
+
   The panel itself:
   - the not-connected words, the tree once connected, the column headings;
   - the Download button and the marked line following the marks;
