@@ -208,7 +208,7 @@ Map read(const rt::RuntimeSchema& schema, std::span<const std::byte> bytes)
 				const auto utf8 = (path + leaf.suffix).toUtf8();
 				limits = value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size())));
 				if (entry.part == wire::Part::Request)
-					row.note = tr("written with the call number, in one FC 16");
+					row.note = tr("written with a new call number in one FC 16, neither alone");
 				break;
 			}
 			case wire::Part::Response: {
@@ -227,8 +227,9 @@ Map read(const rt::RuntimeSchema& schema, std::span<const std::byte> bytes)
 				row.path = path + QStringLiteral("#call");
 				row.name = tr("call number");
 				row.type = QStringLiteral("u16");
-				row.note = row.withRequest ? tr("a new number calls it, written with its request")
-				                           : tr("a new number calls it");
+				row.note = row.withRequest
+				               ? tr("a new number calls it, written with its request in one FC 16, neither alone")
+				               : tr("a new number calls it");
 				break;
 			case wire::Part::Status:
 				row.path = path + (entry.byteOffset == 0 ? QStringLiteral("#status.number")
@@ -236,8 +237,8 @@ Map read(const rt::RuntimeSchema& schema, std::span<const std::byte> bytes)
 				row.name = entry.byteOffset == 0 ? tr("last call number") : tr("result code");
 				row.type = QStringLiteral("u16");
 				row.note = entry.byteOffset == 0
-				               ? tr("the number of the last call served")
-				               : tr("0 none, 1 done, 2 accepted, 3 busy, 4 failed, 5 invalid argument");
+				               ? tr("the last call served, the one the status belongs to")
+				               : tr("how the last call ended: 0 none, 1 done, 2 accepted, 3 busy, 4 failed, 5 invalid argument");
 				break;
 		}
 		if (entry.bit())

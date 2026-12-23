@@ -19,6 +19,11 @@ Corrections: an application changes nothing.
   refused (*mode: Run is 1, not 2.*). Names of codes past 2^63 are taken too.
 - **A reply's enum keeps its type's name** in the Batch's item pane, `Mode` before the call and after it,
   where it turned into `enum (u8)`.
+- **The Modbus map says what a `#` part is.** Over the path of a Command's or a Service's row, such as
+  `control/Reset#status.code`, the Viewer's map says whose part it is and what is written or read there, in the
+  words of the column *Note*. Three of those words say more than before, on the screen and in an exported map:
+  the request and a new call number go in one FC 16, *neither alone*; the number is *the last call served, the
+  one the status belongs to*; and the code is *how the last call ended: 0 none, 1 done, …*
 
 ## 1.1.0, with SDK 1.0.1 (December 2026)
 

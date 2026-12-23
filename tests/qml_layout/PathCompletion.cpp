@@ -955,13 +955,13 @@ ApplicationWindow {
 			SAME(scaleLines.value(1), QStringLiteral("0x003e,30063,Input register,04,control/Scale#response.result,result,f32,f32,1,2,"
 			                                         "read only,V,-50 to 50 V,,automatic,the answer to the last call,any,high word first"));
 			SAME(scaleLines.value(3), QStringLiteral("0x0041,30066,Input register,04,control/Scale#status.code,result code,u16,u16,1,1,"
-			                                         "read only,,,,automatic,\"0 none, 1 done, 2 accepted, 3 busy, 4 failed, 5 invalid argument\","
+			                                         "read only,,,,automatic,\"how the last call ended: 0 none, 1 done, 2 accepted, 3 busy, 4 failed, 5 invalid argument\","
 			                                         "any,high word first"));
 			SAME(scaleLines.value(4), QStringLiteral("0x000a,40011,Holding register,03/16,control/Scale#request.value,value,f32,f32,1,2,"
-			                                         "read and write,,,,automatic,\"written with the call number, in one FC 16\","
+			                                         "read and write,,,,automatic,\"written with a new call number in one FC 16, neither alone\","
 			                                         "any,high word first"));
 			SAME(scaleLines.value(6), QStringLiteral("0x000e,40015,Holding register,03/16,control/Scale#call,call number,u16,u16,1,1,"
-			                                         "read and write,,,,automatic,\"a new number calls it, written with its request\","
+			                                         "read and write,,,,automatic,\"a new number calls it, written with its request in one FC 16, neither alone\","
 			                                         "any,high word first"));
 			const QString xlsxPath = QDir(output).filePath(QStringLiteral("modbus-device.xlsx"));
 			const auto xlsx = provider->exportModbusMap(QString(), QUrl::fromLocalFile(xlsxPath), QStringLiteral("xlsx"));
@@ -1543,6 +1543,68 @@ ApplicationWindow {
 				      menuHas(menu, "modbusMapCopyAddress") && menuHas(menu, "tableCopyTitles"));
 				CHECK(QMetaObject::invokeMethod(menu, "close"));
 				settle();
+				// MV-2: the Path cell of a call's part says on hover whose part
+				// it is and, in Note's own words, what is written or read there.
+				const auto cellTip = [&](int row, const QString& title) {
+					QQmlExpression tip(qmlContext(item), item,
+					                   QStringLiteral("(function(pane, row, title) { for (let at = 0; at < pane.rows.columnCount(); ++at) "
+					                                  "if (pane.rows.heading(at) === title) return pane.cellTip(row, at) })"));
+					auto call = tip.evaluate().value<QJSValue>();
+					const auto said = call.call({engine.newQObject(pane), row, title});
+					if (said.isError())
+						std::fprintf(stderr, "%s\n", qPrintable(said.toString()));
+					return said.toString();
+				};
+				QHash<QString, QString> tips;
+				for (int row = 0; row < joined.rows().size(); ++row)
+					tips.insert(table->columnText({row}, joined.pathColumn()), cellTip(row, joined.pathColumn()));
+				const auto tipOf = [&](const char* path) { return tips.value(QString::fromLatin1(path), QStringLiteral("no such row")); };
+				SAME(tipOf("control/Scale#request.value"),
+				     QStringLiteral("Request of control/Scale: value\nwritten with a new call number in one FC 16, neither alone"));
+				SAME(tipOf("control/Scale#call"),
+				     QStringLiteral("Call number of control/Scale\na new number calls it, written with its request in one FC 16, neither alone"));
+				SAME(tipOf("control/Reset#call"), QStringLiteral("Call number of control/Reset\na new number calls it"));
+				SAME(tipOf("control/Scale#response.result"),
+				     QStringLiteral("Response of control/Scale: result\nthe answer to the last call"));
+				SAME(tipOf("control/Scale#status.number"),
+				     QStringLiteral("Status of control/Scale: last call number\nthe last call served, the one the status belongs to"));
+				SAME(tipOf("control/Reset#status.code"),
+				     QStringLiteral("Status of control/Reset: result code\nhow the last call ended: 0 none, 1 done, 2 accepted, 3 busy, 4 failed, "
+				                    "5 invalid argument"));
+				// A row without a part says nothing new; the address says what it did.
+				int parts = 0;
+				for (auto at = tips.cbegin(); at != tips.cend(); ++at) {
+					CHECK(at.key().contains(QLatin1Char('#')) == !at.value().isEmpty());
+					parts += at.key().contains(QLatin1Char('#'));
+				}
+				CHECK(parts > 8 && parts < tips.size());
+				CHECK(cellTip(0, joined.columns().at(0)).contains(QStringLiteral("in decimal")) && cellTip(0, QStringLiteral("Type")).isEmpty());
+				// The pointer over the cell brings it up.
+				{
+					int row = 0;
+					while (row < joined.rows().size() && table->columnText({row}, joined.pathColumn()) != QStringLiteral("control/Reset#status.code"))
+						++row;
+					CHECK(QMetaObject::invokeMethod(pane, "showCell", Q_ARG(QVariant, row), Q_ARG(QVariant, 2)));
+					settle();
+					std::function<QQuickItem*(QQuickItem*)> walk = [&](QQuickItem* from) -> QQuickItem* {
+						if (from->objectName() == QStringLiteral("modbusMapCell_Path") && from->property("row").toInt() == row && from->isVisible())
+							return from;
+						for (auto* next : from->childItems())
+							if (auto* found = walk(next))
+								return found;
+						return nullptr;
+					};
+					auto* cell = walk(rowsView);
+					CHECK(cell);
+					QTest::mouseMove(window, centre(cell) + QPoint(3, 0));
+					QTest::mouseMove(window, centre(cell));
+					QQmlExpression seen(qmlContext(cell), cell, QStringLiteral("ToolTip.toolTip.visible ? ToolTip.toolTip.text : \"\""));
+					CHECK(waitFor([&] { return seen.evaluate().toString() == tipOf("control/Reset#status.code"); }));
+					settle();
+					CHECK(window->grabWindow().save(QDir(output).filePath(QStringLiteral("modbus-part-tip.png"))));
+					QTest::mouseMove(window, QPoint(1, 1));
+					settle();
+				}
 				// MV-1d: a row asks the host for its endpoint. Without a host that
 				// answers there is nothing to ask.
 				CHECK(!menuHas(menu, "modbusMapShowDetails"));

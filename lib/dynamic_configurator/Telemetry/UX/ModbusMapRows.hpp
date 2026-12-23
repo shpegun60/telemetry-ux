@@ -54,7 +54,7 @@ struct Row {
 	QString type;                // the value's own type: "f32", "adc::Mode", "bool"
 	QString served;              // what the registers carry: "f32", "u16 × 0.01"
 	QString unit, range, defaultWords;
-	QString note;                // a call part's use: "written with the call number, in one FC 16"
+	QString note;                // a call part's use: "a new number calls it"
 };
 
 // The map's header in words beside its rows.

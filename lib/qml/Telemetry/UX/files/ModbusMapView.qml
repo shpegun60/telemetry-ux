@@ -197,8 +197,28 @@ FocusScope {
         }
         function cellTip(row, column) {
             const heading = view.decoded.table.heading(column)
+            if (heading === view.decoded.pathColumn && heading.length > 0)
+                return partWords(row)
             return heading === view.decoded.columns[0] || heading === view.decoded.columns[1]
                    ? view.decoded.addressWords(view.decoded.table.sourceRow(row)) : ""
+        }
+        // What the "#" part of a call's path is: whose it is, then the words of
+        // the row's Note (MV-2). Nothing for a Field's row, which has no part.
+        function partWords(row) {
+            const names = view.decoded.endpointOf(view.decoded.table.sourceRow(row))
+            if (!names.endpoint || names.value)
+                return ""
+            const text = function(heading) { return view.decoded.table.columnText([row], heading) }
+            const part = text(view.decoded.pathColumn).slice(names.endpoint.length + 1)
+            // Of a request or a response the member as the path has it, of a
+            // status the number's or the code's name.
+            const member = part.replace(/^[a-z]+\.?/, "")
+            const whole = part.startsWith("request") ? qsTr("Request of %1")
+                        : part.startsWith("call") ? qsTr("Call number of %1")
+                        : part.startsWith("response") ? qsTr("Response of %1") : qsTr("Status of %1")
+            const of = whole.arg(names.endpoint)
+            const what = part.startsWith("status") ? text("Name") : member
+            return qsTr("%1\n%2").arg(what.length > 0 ? qsTr("%1: %2").arg(of).arg(what) : of).arg(text("Note"))
         }
         readonly property string selectionWords: {
             const rows = view.decoded.table
