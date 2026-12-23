@@ -84,6 +84,9 @@ public:
 	// is the draft's.
 	bool staleAll = false, keepDraft = false, draftOutdated = false;
 	std::vector<std::uint32_t> staleFields;
+	// Told just before a mutation invalidates the view, while its values can
+	// still be read.
+	std::function<void()> losing;
 	std::uint32_t endpointId = 0, submittedSession = 0;
 	std::uint64_t sequence = 0;
 
@@ -318,6 +321,8 @@ void DynamicConfiguratorBinding::mutationAccepted(const std::shared_ptr<DynamicV
 			state->keepDraft = true;
 			state->draftOutdated = state->draftOutdated || (state->view.editing() && state->endpointId == scope->field);
 		} else {
+			if (state->losing)
+				state->losing();
 			state->view.invalidateData();
 		}
 		state->staleData = state->dirty = true;
@@ -999,10 +1004,17 @@ struct DynamicConfiguratorProvider::Impl {
 		if (values.rowCount() == 0)
 			shapeValues();
 	}
-	// Every value of the last read of the selected Field, kept while it stays
-	// selected and the connection lasts; and whether a write, a Command or a
-	// Service was accepted since.
+	// Whether the selected Field has been read, its values kept while it stays
+	// selected and the connection lasts; their texts, taken only when a change
+	// is about to take them from the view (a whole array's cost milliseconds);
+	// and whether a write, a Command or a Service was accepted since.
+	bool valuesKept = false;
 	QHash<QString, QString> heldValues;
+	void holdTexts()
+	{
+		if (category == 1 && valuesKept && !values.shape())
+			heldValues = values.allTexts();
+	}
 	bool changedSince = false;
 	// The values as they show now, kept while an action runs: nothing in
 	// them takes text, and they do not go away.
@@ -2009,6 +2021,7 @@ struct DynamicConfiguratorProvider::Impl {
 				responseEndpoint.clear();
 				invalid.clear();
 				values.clear();
+				valuesKept = false;
 				heldValues.clear();
 				changedSince = false;
 				responses.clear();
@@ -2040,7 +2053,7 @@ struct DynamicConfiguratorProvider::Impl {
 					} else {
 						// The structure stays: a Field's with what was read,
 						// muted, a request's and a response's with "\u2013".
-						changedSince = !heldValues.isEmpty();
+						changedSince = valuesKept;
 						if (category == 1 && schema().type(valueType)) {
 							shapeValues();
 						} else {
@@ -2076,7 +2089,8 @@ struct DynamicConfiguratorProvider::Impl {
 					                    values.refreshSnapshot(state->view)))
 						showValues();
 					if (category == 1 && !rereadNow && (readDone.value_or(false) || applyDone.value_or(false))) {
-						heldValues = values.allTexts();
+						valuesKept = values.rowCount() > 0 && !values.shape();
+						heldValues.clear();
 						changedSince = false;
 					}
 					responses.resetServiceResponse(state->view);
@@ -2624,6 +2638,10 @@ void DynamicConfiguratorProvider::setBinding(DynamicConfiguratorBinding* binding
 	p->invalid.clear();
 	if (target) {
 		p->state = target->acquire();
+		p->state->losing = [weak = std::weak_ptr(p)] {
+			if (const auto held = weak.lock())
+				held->holdTexts();
+		};
 		p->writer = target->acquire();
 		p->present(false);
 		std::weak_ptr<Impl> weak = p;
@@ -6231,7 +6249,7 @@ QVariantMap DynamicConfiguratorProvider::detailsStatus() const
 	if (const auto& last = p.outcomes[std::size_t(p.category - 1)];
 	    !last.text.isEmpty() && last.id == p.state->endpointId && last.session == p.state->view.session()) {
 		// A read's line stands only over the values it speaks of.
-		if (!last.readAt.isEmpty() && p.heldValues.isEmpty())
+		if (!last.readAt.isEmpty() && !p.valuesKept)
 			return line(said("No values held · last read %1").arg(last.readAt));
 		if (!last.readAt.isEmpty() && p.changedSince)
 			return line(said("Read %1 · the device may have changed since").arg(last.readAt), false,
@@ -6242,7 +6260,7 @@ QVariantMap DynamicConfiguratorProvider::detailsStatus() const
 		return line(said("Not executed yet"));
 	if (p.category == 3)
 		return line(said("Not called yet"));
-	return line(p.heldValues.isEmpty() ? said("Not read yet") : said("Read"));
+	return line(!p.valuesKept ? said("Not read yet") : said("Read"));
 }
 
 bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
@@ -6253,7 +6271,7 @@ bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
 	// Keep a fresh Field, one that shows what was read, or a prepared request
 	// draft. An invalidated or cancelled request still needs explicit
 	// preparation on selection.
-	if (index.isValid() && index == p->selectedIndex && (!p->state->staleData || (p->category == 1 && !p->heldValues.isEmpty())) &&
+	if (index.isValid() && index == p->selectedIndex && (!p->state->staleData || (p->category == 1 && p->valuesKept)) &&
 	    (p->category == 1 || p->state->view.editing()))
 		return true;
 	const auto endpoint = p->endpoints.endpoint(index);
@@ -6295,6 +6313,7 @@ bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
 	p->valuesAt.clear();
 	p->responseAt.clear();
 	p->valuesFailed = p->responseFailed = false;
+	p->valuesKept = false;
 	p->heldValues.clear();
 	p->changedSince = false;
 	p->values.resetSnapshot(p->state->view);
