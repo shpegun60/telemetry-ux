@@ -3,6 +3,18 @@
 What changes for a user of the library, from 1.0.0 on. The changes before it, and the
 provenance of the sources, are in [doc/History.md](doc/History.md).
 
+## After 1.0.1 (December 2026)
+
+Compatible additions, for `1.1.0`. An application changes nothing.
+
+- **The Plot glides while it follows.** Its right edge used to stand on the newest reading, so the picture
+  moved in steps, some twenty a second. Where the GPU draws the curves and the readings come at least every
+  400 ms, the edge now moves with the clock, as far behind it as the readings are late, and rests on the
+  newest one when reading stops. `TraceView` draws up to 60 frames a second for it, only as many as move the
+  picture by a pixel; its `drawn()` signal still comes about twenty times a second. At a span of 10 s with
+  four curves the Plot took 24-27 % of one processor core instead of 9-12 %, at a minute 16 % instead of 6 %
+  (a 32-thread laptop, D3D11). *All*, a held picture and the software scene graph are as before.
+
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 
 A correction release: an application changes nothing.

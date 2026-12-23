@@ -9,6 +9,8 @@
 #include "Telemetry/UX/QmlTypes.hpp"
 #include "Telemetry/UX/WatchTraces.hpp"
 #include "Telemetry/UX/UndoHistory.hpp"
+// Not in the library's headers: the view's own.
+#include "../../lib/qml/Telemetry/UX/plot/FollowEdge.hpp"
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
@@ -161,6 +163,54 @@ ux::WatchFrame frame(qint64 ns, std::initializer_list<Row> rows, bool answered =
 	}
 	return out;
 }
+
+// The right edge of a Plot that follows (PL-3), on a clock of the check's own:
+// readings every 60 ms give or take 6, the edge asked for 60 times a second.
+void followEdge()
+{
+	constexpr qint64 ms = 1'000'000, start = 1'000'000 * ms, frame = 16'666'667;
+	const auto arrivalAfter = [](qint64 at, int i) { return at + (60 + (i * 7919) % 13 - 6) * ms; };
+	ux::FollowEdge edge;
+	qint64 newest = 0, next = start, before = 0;
+	int arrivals = 0;
+	qint64 longest = 0, shortest = std::numeric_limits<qint64>::max();
+	for (qint64 now = start; now < start + 5'000 * ms; now += frame) {
+		for (; next <= now; next = arrivalAfter(next, arrivals++))
+			edge.arrived(newest = next, next);
+		const auto at = edge.at(newest, now);
+		CHECK(at <= newest && at >= before);
+		// Once it glides it moves by the time between two frames, never by a
+		// reading's step: what the eye sees as smooth.
+		if (now > start + 1'000 * ms) {
+			longest = std::max(longest, at - before);
+			shortest = std::min(shortest, at - before);
+			CHECK(edge.moving() && now - at <= 90 * ms);
+		}
+		before = at;
+	}
+	CHECK(longest <= frame * 11 / 10 && shortest >= frame * 8 / 10);
+	// Reading stops: the edge comes to rest on the newest reading and stays.
+	const qint64 stopped = start + 5'000 * ms;
+	CHECK(edge.at(newest, stopped + 200 * ms) == newest && !edge.moving());
+	CHECK(edge.at(newest, stopped + 10'000 * ms) == newest && !edge.moving());
+	// It goes on: straight to the first reading, never over the time between.
+	const qint64 again = stopped + 10'000 * ms;
+	edge.arrived(again, again);
+	CHECK(edge.at(again, again) == again && !edge.moving());
+
+	// A reading a second, or times by another clock: the step stays.
+	ux::FollowEdge slow, elsewhere;
+	for (int i = 1; i <= 20; ++i) {
+		const qint64 now = start + i * 1'000 * ms, other = i * 60 * ms;
+		slow.arrived(now, now);
+		CHECK(slow.at(now, now + 500 * ms) == now && !slow.moving());
+		elsewhere.arrived(other, start + other);
+		CHECK(elsewhere.at(other, start + other + 5 * ms) == other && !elsewhere.moving());
+	}
+	// Cleared readings begin afresh, further back.
+	edge.arrived(start, start);
+	CHECK(edge.at(start, start) == start && !edge.moving());
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -176,6 +226,7 @@ int main(int argc, char** argv)
 		std::fprintf(stderr, "%s\n", qPrintable(text));
 	});
 	try {
+		followEdge();
 		using S = ux::WatchScalar;
 		// The decoder the recording shares: a number a double holds exactly,
 		// a finite float, a bool as 0 or 1, nothing else.

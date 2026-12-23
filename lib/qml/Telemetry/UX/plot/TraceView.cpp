@@ -1,5 +1,6 @@
 // The live Plot's drawing: plotted values over time of day (LP-1). MIT.
 #include "TraceView.hpp"
+#include "FollowEdge.hpp"
 #include "TraceCurves.hpp"
 #include <Telemetry/UX/PathGrammar.hpp>
 #include "WatchTraces.hpp"
@@ -161,7 +162,7 @@ private:
 };
 } // namespace
 
-TraceView::TraceView(QQuickItem* parent) : QQuickPaintedItem(parent)
+TraceView::TraceView(QQuickItem* parent) : QQuickPaintedItem(parent), edge_(std::make_unique<FollowEdge>())
 {
 	setAntialiasing(true);
 	setOpaquePainting(false);
@@ -170,9 +171,9 @@ TraceView::TraceView(QQuickItem* parent) : QQuickPaintedItem(parent)
 	setActiveFocusOnTab(true);
 	setCursor(Qt::CrossCursor);
 	// New readings mark the picture; it is drawn again at most every 50 ms,
-	// however fast they come.
-	frames_.setInterval(50);
+	// however fast they come - more often only while the right edge glides.
 	frames_.setSingleShot(true);
+	frames_.setTimerType(Qt::PreciseTimer);
 	connect(&frames_, &QTimer::timeout, this, &TraceView::tick);
 	// A run of wheel steps ends after 600 ms of quiet: Auto may narrow again.
 	wheelQuiet_.setInterval(600);
@@ -180,6 +181,8 @@ TraceView::TraceView(QQuickItem* parent) : QQuickPaintedItem(parent)
 	connect(&wheelQuiet_, &QTimer::timeout, this, [this] { update(); });
 	connect(this, &QQuickItem::visibleChanged, this, [this] { update(); });
 }
+
+TraceView::~TraceView() = default;
 
 QObject* TraceView::traces() const
 {
@@ -200,6 +203,8 @@ void TraceView::setTraces(QObject* traces)
 	// old ones stays.
 	range_ = {};
 	aggregated_.clear();
+	edge_->reset();
+	edgeNs_ = 0;
 	if (traces_) {
 		connect(traces_, &WatchTraces::appended, this, &TraceView::schedule);
 		connect(traces_, &WatchTraces::plottedChanged, this, [this] {
@@ -2180,17 +2185,38 @@ qint64 TraceView::rightNs() const
 {
 	if (!following_)
 		return frozenNs_;
-	// Following, the right edge is the newest reading: it moves when one
-	// comes and rests when reading stops, never sliding over empty time.
+	// Following, the right edge is the newest reading, or on its way there:
+	// it rests when reading stops, never sliding over empty time.
+	if (edgeNs_)
+		return edgeNs_;
 	const auto newest = traces_ ? traces_->newestNs() : 0;
 	return newest ? newest : WatchTraces::nowNs();
 }
 
+bool TraceView::glides() const
+{
+	return following_ && !showAll_ && layered();
+}
+
+int TraceView::frameMs() const
+{
+	constexpr int slowest = 50;
+	if (!edge_->moving() || !glides())
+		return slowest;
+	const qreal ratio = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+	const qreal pixelsPerSecond = plotArea_.width() * ratio / spanSeconds_;
+	// 14 ms and the wait for the display's next refresh: 60 frames a second at
+	// 60, 120 and 240 Hz.
+	return pixelsPerSecond > 0 ? std::clamp(int(1000 / pixelsPerSecond), 14, slowest) : slowest;
+}
+
 void TraceView::schedule()
 {
+	if (traces_)
+		edge_->arrived(traces_->newestNs(), WatchTraces::nowNs());
 	// Held, the picture stays but how far behind it is still changes.
 	if (!frames_.isActive() && isVisible() && traces_ && !traces_->plotted().isEmpty())
-		frames_.start();
+		frames_.start(frameMs());
 }
 
 void TraceView::tick()
@@ -2295,7 +2321,11 @@ void TraceView::handLayers()
 	if (!layered())
 		return;
 	curvesLayer_->setCurves(curveList_);
-	overLayer_->update();
+	// Nothing over the curves, now or in the frame before: as large as the
+	// Plot, the layer costs as much empty as full.
+	if (!over_.blank() || !overBlank_)
+		overLayer_->update();
+	overBlank_ = over_.blank();
 }
 
 void TraceView::compose()
@@ -2310,6 +2340,9 @@ void TraceView::compose()
 	const QFontMetricsF metrics(font_);
 	const qreal pad = std::max<qreal>(4, std::round(metrics.height() * 0.3));
 	const qreal ratio = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+	const qint64 composedAt = WatchTraces::nowNs();
+	const auto newestNow = traces_ ? traces_->newestNs() : 0;
+	edgeNs_ = newestNow && glides() ? edge_->at(newestNow, composedAt) : 0;
 	const qint64 right = rightNs();
 	const auto span = spanNs();
 	const qint64 left = right - span;
@@ -3183,14 +3216,27 @@ void TraceView::compose()
 	stackFits_ = fits;
 	if (layoutSwitched || pruned)
 		QMetaObject::invokeMethod(this, &TraceView::viewChanged, Qt::QueuedConnection);
-	if (changed || following_ || behindChanged || linesMoved || dotsChanged || lanesChanged || limitsChanged)
-		QMetaObject::invokeMethod(this, &TraceView::drawn, Qt::QueuedConnection);
+	if (changed || following_ || behindChanged || linesMoved || dotsChanged || lanesChanged || limitsChanged) {
+		// The host's bindings cost more than the frame itself. While the edge
+		// only glides they hear of it as often as of new readings, and of the
+		// frame it comes to rest in - at once only where something the host
+		// draws moves with the picture, or a button is held.
+		const bool gliding = edgeNs_ && edge_->moving() && !linesMoved && gesture_ == Gesture::None;
+		if (!gliding || composedAt - drawnAt_ >= 50 * msNs) {
+			drawnAt_ = composedAt;
+			QMetaObject::invokeMethod(this, &TraceView::drawn, Qt::QueuedConnection);
+		}
+	}
 	// The layers take the new frame on the GUI thread; a compose in paint()
 	// (the render thread, the GUI thread held) hands them over after the sync.
-	if (QThread::currentThread() == thread())
+	if (QThread::currentThread() == thread()) {
 		handLayers();
-	else
+		// Short of the newest reading, the edge moves on without a new one.
+		if (edgeNs_ && edge_->moving() && !frames_.isActive() && isVisible())
+			frames_.start(std::max(1, frameMs() - int((WatchTraces::nowNs() - composedAt) / msNs)));
+	} else {
 		QMetaObject::invokeMethod(this, &TraceView::handLayers, Qt::QueuedConnection);
+	}
 }
 QString TraceView::gapWordsAt(qreal x) const
 {

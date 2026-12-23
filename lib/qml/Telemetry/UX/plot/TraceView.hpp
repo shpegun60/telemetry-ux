@@ -19,6 +19,7 @@
 #include <vector>
 
 namespace telemetry::ux {
+class FollowEdge;
 class TraceCurves;
 class WatchTraces;
 
@@ -224,6 +225,7 @@ class TraceView : public QQuickPaintedItem {
 	Q_PROPERTY(QString boxCaption READ boxCaption NOTIFY drawn)
 public:
 	explicit TraceView(QQuickItem* parent = nullptr);
+	~TraceView() override;
 
 	QObject* traces() const;
 	void setTraces(QObject* traces);
@@ -461,6 +463,13 @@ private:
 	// invalid one when that is too narrow or too wide to draw.
 	static Range zoomed(const Range& range, qreal factor, qreal at);
 	qint64 rightNs() const;
+	// Whether the right edge glides between readings: while following a span,
+	// where the GPU strokes the curves. All only grows, and the software scene
+	// graph would draw every one of those frames on the processor.
+	bool glides() const;
+	// How long until the next frame while following: 50 ms, or sooner where
+	// the picture would move by more than a pixel, 60 frames a second at most.
+	int frameMs() const;
 	qint64 spanNs() const;
 	// The oldest and newest reading of the plotted values; 0 when none.
 	std::pair<qint64, qint64> kept() const;
@@ -491,6 +500,8 @@ private:
 	std::shared_ptr<const TraceCurveList> curveList_;
 	TraceCurves* curvesLayer_ = nullptr;
 	QQuickPaintedItem* overLayer_ = nullptr;
+	// Whether the layer over the curves was given a frame with nothing in it.
+	bool overBlank_ = false;
 	// Whether the window's scene graph has a GPU to stroke the curves.
 	bool gpuLayers_ = false;
 	// A frame is wanted: set by update(), cleared once composed; and the size
@@ -500,6 +511,11 @@ private:
 	qreal composedRatio_ = 0;
 	QPointer<WatchTraces> traces_;
 	QTimer frames_;
+	std::unique_ptr<FollowEdge> edge_;
+	// The right edge of the frame composed last, while it glides; else 0.
+	qint64 edgeNs_ = 0;
+	// When drawn() was last given.
+	qint64 drawnAt_ = 0;
 	qreal spanSeconds_ = 60;
 	bool following_ = true, showAll_ = false;
 	// All, held: its span when it was held, so new readings do not

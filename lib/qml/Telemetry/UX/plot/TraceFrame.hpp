@@ -24,8 +24,14 @@ namespace telemetry::ux {
 // its arguments by value.
 class TraceFrame {
 public:
-	void clear() { ops_.clear(); }
+	void clear()
+	{
+		ops_.clear();
+		blank_ = true;
+	}
 	[[nodiscard]] bool empty() const noexcept { return ops_.empty(); }
+	// Nothing drawn: only the pens and clips to draw with.
+	[[nodiscard]] bool blank() const noexcept { return blank_; }
 	[[nodiscard]] std::size_t size() const noexcept { return ops_.size(); }
 	void replay(QPainter* painter) const
 	{
@@ -47,40 +53,46 @@ public:
 	void setClipRect(const QRectF& rect) { record([rect](QPainter* p) { p->setClipRect(rect); }); }
 	void setClipping(bool on) { record([on](QPainter* p) { p->setClipping(on); }); }
 
-	void drawLine(const QPointF& from, const QPointF& to) { record([from, to](QPainter* p) { p->drawLine(from, to); }); }
-	void drawRect(const QRectF& rect) { record([rect](QPainter* p) { p->drawRect(rect); }); }
+	void drawLine(const QPointF& from, const QPointF& to) { mark([from, to](QPainter* p) { p->drawLine(from, to); }); }
+	void drawRect(const QRectF& rect) { mark([rect](QPainter* p) { p->drawRect(rect); }); }
 	void fillRect(const QRectF& rect, const QColor& color)
 	{
-		record([rect, color](QPainter* p) { p->fillRect(rect, color); });
+		mark([rect, color](QPainter* p) { p->fillRect(rect, color); });
 	}
 	void drawRects(const QRectF* rects, int count)
 	{
 		QVector<QRectF> all(rects, rects + count);
-		record([all = std::move(all)](QPainter* p) { p->drawRects(all.constData(), int(all.size())); });
+		mark([all = std::move(all)](QPainter* p) { p->drawRects(all.constData(), int(all.size())); });
 	}
 	void drawRoundedRect(const QRectF& rect, qreal x, qreal y)
 	{
-		record([rect, x, y](QPainter* p) { p->drawRoundedRect(rect, x, y); });
+		mark([rect, x, y](QPainter* p) { p->drawRoundedRect(rect, x, y); });
 	}
 	void drawText(const QRectF& rect, int flags, const QString& text)
 	{
-		record([rect, flags, text](QPainter* p) { p->drawText(rect, flags, text); });
+		mark([rect, flags, text](QPainter* p) { p->drawText(rect, flags, text); });
 	}
-	void drawText(const QPointF& at, const QString& text) { record([at, text](QPainter* p) { p->drawText(at, text); }); }
+	void drawText(const QPointF& at, const QString& text) { mark([at, text](QPainter* p) { p->drawText(at, text); }); }
 	void drawEllipse(const QPointF& centre, qreal rx, qreal ry)
 	{
-		record([centre, rx, ry](QPainter* p) { p->drawEllipse(centre, rx, ry); });
+		mark([centre, rx, ry](QPainter* p) { p->drawEllipse(centre, rx, ry); });
 	}
-	void drawPoint(const QPointF& at) { record([at](QPainter* p) { p->drawPoint(at); }); }
+	void drawPoint(const QPointF& at) { mark([at](QPainter* p) { p->drawPoint(at); }); }
 	void drawPolyline(const QPointF* points, int count)
 	{
 		QVector<QPointF> all(points, points + count);
-		record([all = std::move(all)](QPainter* p) { p->drawPolyline(all.constData(), int(all.size())); });
+		mark([all = std::move(all)](QPainter* p) { p->drawPolyline(all.constData(), int(all.size())); });
 	}
 
 private:
 	void record(std::function<void(QPainter*)> op) { ops_.push_back(std::move(op)); }
+	void mark(std::function<void(QPainter*)> op)
+	{
+		blank_ = false;
+		record(std::move(op));
+	}
 	std::vector<std::function<void(QPainter*)>> ops_;
+	bool blank_ = true;
 };
 
 // One curve as the Plot draws it, in item coordinates: raw polylines, or a bar

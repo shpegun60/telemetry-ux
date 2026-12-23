@@ -49,6 +49,7 @@ set(_sources
     device_tree/DragImages.cpp device_tree/DragImages.hpp device_tree/DeviceTree.cpp
     watchlist/WatchCoverage.cpp watchlist/WatchRows.cpp watchlist/WatchValues.cpp
     plot/WatchTraces.cpp plot/TraceView.cpp plot/TraceCurves.cpp plot/TraceCurves.hpp
+    plot/FollowEdge.hpp
     files/FileContent.cpp files/FileTextModels.cpp files/HexView.cpp files/JsonContent.cpp
     files/DeviceBytes.cpp
     undo/UndoStep.cpp undo/UndoHistory.cpp undo/UndoScope.cpp undo/UndoRouter.cpp)
