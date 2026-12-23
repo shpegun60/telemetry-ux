@@ -1080,6 +1080,7 @@ FocusScope {
                 // gestures that arrange the columns.
                 Item {
                     objectName: "plotMeasureTitles"
+                    z: 1 // the resize guide lies over the rows
                     Layout.fillWidth: true
                     Layout.preferredHeight: nameTitle.implicitHeight
                     Text {

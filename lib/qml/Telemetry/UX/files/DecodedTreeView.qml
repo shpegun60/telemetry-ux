@@ -205,6 +205,7 @@ FocusScope {
         // The columns' titles, at the rows' widths.
         ColumnLayout {
             id: headingSlot
+            z: 1 // the resize guide lies over the rows
             Layout.fillWidth: true
             spacing: 0
         }

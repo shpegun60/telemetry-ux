@@ -230,6 +230,17 @@ inline QStringList check(QQuickWindow* window, QQuickItem* header, const QString
 		}
 		// Esc during the drag puts the widths back.
 		to(-31);
+		// The guide lies over the rows from the header down, unbroken.
+		if (auto* guide = findItem(header, QStringLiteral("columnResizeGuide"))) {
+			const auto shot = window->grabWindow();
+			const QPoint top = guide->mapToScene(QPointF(0, header->height() / 2)).toPoint();
+			const int end = std::min({shot.height(), int(guide->mapToScene(QPointF(0, guide->height())).y()), top.y() + 200});
+			int broken = 0;
+			for (int y = top.y(); y < end - 1 && shot.rect().contains(top.x(), y); ++y)
+				broken += shot.pixel(top.x(), y) != shot.pixel(top);
+			if (!guide->isVisible() || broken > 0)
+				fault(name + QStringLiteral(": the guide is hidden over %1 px of the rows").arg(broken));
+		}
 		if (k == 0)
 			picture(QStringLiteral("drag"));
 		QTest::keyClick(window, Qt::Key_Escape);

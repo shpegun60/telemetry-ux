@@ -334,6 +334,7 @@ FocusScope {
         Item {
             Layout.fillWidth: true
             Layout.preferredHeight: header.implicitHeight
+            z: 1 // the resize guide lies over the rows
             HorizontalHeaderView {
                 id: header
                 objectName: "fileViewerTableHeader"

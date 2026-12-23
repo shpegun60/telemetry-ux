@@ -2141,6 +2141,7 @@ ThemedPane {
         }
         Item {
             objectName: "endpointColumnHeaders"
+            z: 1 // the resize guide lies over the rows
             visible: endpointTree.rows > 0
             Layout.fillWidth: true
             Layout.preferredHeight: Type.rowHeight

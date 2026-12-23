@@ -603,6 +603,7 @@ ThemedPane {
         property string title: ""
         property bool bare: false
         implicitHeight: Type.rowHeight
+        z: 1 // the resize guide lies over the rows
         readonly property real tableWidth: view ? view.width : width
         Accessible.role: title.length > 0 ? Accessible.Heading : Accessible.ColumnHeader
         Accessible.name: title.length > 0 ? title : qsTr("Name, Value, Type")

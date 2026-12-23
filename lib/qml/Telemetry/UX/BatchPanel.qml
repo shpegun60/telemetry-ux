@@ -481,6 +481,7 @@ ThemedPane {
                     Item {
                         id: listHeader
                         objectName: "batchListHeader"
+                        z: 1 // the resize guide lies over the rows
                         Layout.fillWidth: true
                         Layout.preferredHeight: Type.rowHeight
                         Accessible.role: Accessible.ColumnHeader

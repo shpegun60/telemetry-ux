@@ -57,6 +57,8 @@ Item {
     // One of extraItems chosen in the menu.
     signal extraToggled(string id)
 
+    // The guide crosses the panel's rule under the titles too.
+    z: 1
     activeFocusOnTab: true
     Accessible.role: Accessible.ColumnHeader
     Accessible.name: focusCell ? focusCell.title : qsTr("Columns")
@@ -331,7 +333,13 @@ Item {
                 delay: 700
                 text: qsTr("Drag to resize. Double-click to fit.")
             }
-            Component.onDestruction: if (header.hoveredDivider === index) header.hoveredDivider = -1
+            Component.onDestruction: {
+                if (header.hoveredDivider === index)
+                    header.hoveredDivider = -1
+                // A column hidden while its line is held takes the line with it.
+                if (header.resizing === index)
+                    header.dropLine()
+            }
         }
     }
     DragHandler {

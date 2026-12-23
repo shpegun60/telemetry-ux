@@ -2527,6 +2527,7 @@ ThemedPane {
         Item {
             id: columnTitles
             objectName: "watchColumns"
+            z: 1 // the resize guide lies over the rows
             visible: panel.open && panel.count > 0
             Layout.fillWidth: true
             Layout.topMargin: Type.groupSpacing - Type.tight

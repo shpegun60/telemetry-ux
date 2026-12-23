@@ -556,6 +556,7 @@ Pane {
             Item {
                 id: heading
                 objectName: "deviceFilesHeading"
+                z: 1 // the resize guide crosses the hairline
                 visible: fileTree.visible
                 anchors.left: parent.left
                 anchors.right: parent.right
