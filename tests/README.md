@@ -33,7 +33,7 @@ QML Configurator (Linux)", **15 minutes** = "Your device in 15 minutes, as the p
 |---|---|---|
 | [inspector_qml](inspector_qml/README.md) | the Inspector's models, input and windows | Inspector |
 | [inspector_tcp](inspector_tcp/README.md) | the Inspector over loopback TCP | Inspector |
-| [inspector_serial](inspector_serial/README.md) | the Inspector over a serial port on host PTYs | not in CI |
+| [inspector_serial](inspector_serial/README.md) | the Inspector over a serial port on host PTYs | Inspector |
 
 ## Browser
 
@@ -47,7 +47,7 @@ QML Configurator (Linux)", **15 minutes** = "Your device in 15 minutes, as the p
 | [web_assets](web_assets) | the exported deploy assets | Web |
 | [structured_client](structured_client/README.md) | the Descriptor and payload file tools | Web |
 | [web_device_starter](web_device_starter/README.md) | the own-device starter in a browser | Web |
-| [web_type_names](web_type_names/README.md) | descriptor v3.1 named types and groups in the browser | not in CI |
+| [web_type_names](web_type_names/README.md) | descriptor v3.1 named types and groups in the browser | Web |
 
 ## Package and tools
 
@@ -56,4 +56,4 @@ QML Configurator (Linux)", **15 minutes** = "Your device in 15 minutes, as the p
 | [packages](packages/README.md) | the layers and every configuration of the package | QML |
 | [qml_package](qml_package/README.md) | the installed pure Qt view | Qt |
 | [project_starter](project_starter/README.md) | the project creator | Web and QML |
-| [install_packages](install_packages/run.py) | the options of `tools/install_packages.py` | not in CI |
+| [install_packages](install_packages/run.py) | the options of `tools/install_packages.py` | Web |

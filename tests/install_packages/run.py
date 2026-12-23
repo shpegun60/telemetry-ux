@@ -8,6 +8,7 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,7 +33,7 @@ def main():
            'option turns recording and serial on')
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        refused = subprocess.run(['python', '-I', str(ROOT / 'tools/install_packages.py'), '--qt', str(folder),
+        refused = subprocess.run([sys.executable, '-I', str(ROOT / 'tools/install_packages.py'), '--qt', str(folder),
                                   '--output', str(folder / 'out'), '--recording-and-serial'],
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf8')
         expect(refused.returncode == 2 and '--cobs-root' in refused.stderr, 'serial without a COBS checkout is refused in words')

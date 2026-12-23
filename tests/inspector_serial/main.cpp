@@ -750,15 +750,15 @@ void lowBaudDeadlines()
 	auto& values = *qobject_cast<ui::ValueModel*>(fieldClient.values());
 	CHECK(values.rowCount() == 1);
 	const auto root = values.index(0, 0);
-	// A long array shows ranges of 128, each fetched when opened.
+	// An array of scalars shows grid rows of eight that come with their elements (DT-1).
 	CHECK(values.data(root, ui::ValueModel::ItemCountRole).toUInt() == 512);
-	CHECK(values.data(root, ui::ValueModel::ChildCountRole).toUInt() == 4);
+	CHECK(values.data(root, ui::ValueModel::ChildCountRole).toUInt() == 64);
 	values.fetchMore(root);
-	CHECK(values.rowCount(root) == 4);
-	const auto range = values.index(0, 0, root);
-	values.fetchMore(range);
-	CHECK(values.rowCount(range) == 128);
-	CHECK(values.data(values.index(0, 0, range), ui::ValueModel::ValueRole).toString() == "90");
+	CHECK(values.rowCount(root) == 64);
+	const auto grid = values.index(0, 0, root);
+	CHECK(values.data(grid, ui::ValueModel::GridRole).toBool() && values.rowCount(grid) == 8 &&
+	      !values.canFetchMore(grid));
+	CHECK(values.data(values.index(0, 0, grid), ui::ValueModel::ValueRole).toString() == "90");
 	CHECK(await(
 	    [&] {
 		    return bootstrapClient.connected();

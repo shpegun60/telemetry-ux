@@ -109,6 +109,11 @@ jobs:
         run: |
           python3 -B tests/inspector_tcp/run.py --build-dir "$RUNNER_TEMP/ux-inspector-tcp" \
             --sdk-prefix "$RUNNER_TEMP/sdk-prefix" --qt-prefix "$QT_ROOT_DIR" --cxx clang++-18 --sanitize --cmake cmake --ninja ninja
+      - name: Inspector over a serial port on PTYs
+        run: |
+          python3 -B tests/inspector_serial/run.py --build-dir "$RUNNER_TEMP/ux-inspector-serial" \
+            --sdk-source .ci/telemetry-sdk --sdk-prefix "$RUNNER_TEMP/sdk-prefix" --qt-prefix "$QT_ROOT_DIR" \
+            --cobs-root .ci/cobs --cxx g++ --cmake cmake --ninja ninja
       # A TelemetrySession over a serial port, declared in QML: the package's
       # qml_serial component over this SDK, and the board's protocol on a PTY.
       - name: QML session over a serial port
@@ -270,6 +275,12 @@ jobs:
             --browser-python "$RUNNER_TEMP/web-builder/bin/python" \
             --node "$(command -v node)" --tsc "$RUNNER_TEMP/web-tools/node_modules/typescript/bin/tsc" \
             --npm-js "$(npm root -g)/npm/bin/npm-cli.js"
+      - name: Named types and groups of descriptor v3.1 in the browser
+        run: |
+          python -B tests/web_type_names/run.py --build-dir "$RUNNER_TEMP/ux-web-type-names" \
+            --browser-python "$RUNNER_TEMP/web-builder/bin/python" --sdk-source .ci/telemetry-sdk
+      - name: Options of tools/install_packages.py
+        run: python -B tests/install_packages/run.py
       - name: Installed WebSocket carrier, lease and browser journeys
         run: |
           set -euo pipefail

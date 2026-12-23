@@ -151,7 +151,9 @@ int checkSerialDevice(QCoreApplication& app, InspectorController& controller,
 					    return false;
 				    const auto index = model->index(row, 0, parent);
 				    const auto name = model->data(index, ValueModel::NameRole).toString();
-				    const auto location = path + QLatin1Char('.') + name;
+				    // A grid row (DT-1) groups elements on the screen; it is no part of their path.
+				    const auto location = model->data(index, ValueModel::GridRole).toBool()
+				                              ? path : path + QLatin1Char('.') + name;
 				    if (!model->data(index, ValueModel::AggregateRole).toBool()) {
 					    const auto value = model->data(index, ValueModel::ValueRole).toString();
 					    values.append(QJsonObject{

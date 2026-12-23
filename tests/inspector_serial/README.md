@@ -11,11 +11,8 @@ python3 -B tests/inspector_serial/run.py --build-dir /external/inspector-serial 
   --qt-prefix /usr --cobs-root /path/to/COBS --cxx /usr/bin/g++
 ```
 
-No workflow runs this suite. It came from the SDK with the Inspector it checks. At SDK
-`d0722a1` it builds on Windows and Linux, and on Linux PTYs the Watchlist program passes
-its 160 checks, while the first program stops at its check 994 (`main.cpp`, the child
-count of a 512-item array read at 1,200 baud): whether the check or the Inspector is behind
-the other is not established, and neither is changed here.
+The Inspector job of [ci.yml](../../.github/workflows/ci.yml) runs this suite. It came from the
+SDK with the Inspector it checks.
 
 It needs Qt 6.12 LTS or newer with SerialPort, Network, Quick Controls and Test. COBS remains
 an explicitly selected external checkout for the test peer. The GUI comes from
