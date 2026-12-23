@@ -31,6 +31,7 @@ struct Cell {
 	QString title;
 	bool resizable = false, fixed = false;
 	double least = 0;
+	bool flex = false;
 };
 
 inline QList<Cell> cellsOf(QQuickItem* header)
@@ -44,7 +45,7 @@ inline QList<Cell> cellsOf(QQuickItem* header)
 		out.append({map.value(QStringLiteral("id")).toString(), map.value(QStringLiteral("x")).toDouble(),
 		            map.value(QStringLiteral("width")).toDouble(), map.value(QStringLiteral("label"), map.value(QStringLiteral("title"))).toString(),
 		            map.value(QStringLiteral("resizable")).toBool(), map.value(QStringLiteral("fixed")).toBool(),
-		            map.value(QStringLiteral("min")).toDouble()});
+		            map.value(QStringLiteral("min")).toDouble(), map.value(QStringLiteral("flex")).toBool()});
 	}
 	return out;
 }
@@ -185,12 +186,18 @@ inline QStringList check(QQuickWindow* window, QQuickItem* header, const QString
 		if (std::abs(near3 - start - 3) > 1 && std::abs(back3 - start + 3) > 1)
 			fault(name + QStringLiteral(": 3 px of the pointer move the line by %1 / %2").arg(near3 - start).arg(back3 - start));
 		const double high = to(900), low = to(-900);
-		// What the columns can give: with wide figures or titles a pane this
-		// narrow may leave less than 8 px in all.
-		double room = std::max(0.0, spare);
-		for (const auto& cell : before)
-			if (cell.resizable && !cell.fixed)
-				room += std::max(0.0, cell.width - std::max(cell.least, metrics.horizontalAdvance(cell.title)));
+		// What the line can be given: on each side the nearest column with
+		// room gives, and with wide figures that may be less than 8 px.
+		auto gives = [&](int from, int step) {
+			for (int i = from; i >= 0 && i < before.size(); i += step) {
+				const auto& cell = before[i];
+				const double room = cell.width - std::max(cell.least, std::ceil(metrics.horizontalAdvance(cell.title)));
+				if ((cell.resizable || cell.flex) && !cell.fixed && room > 0.5)
+					return room;
+			}
+			return 0.0;
+		};
+		const double room = scrolls ? 9 : gives(k, -1) + gives(k + 1, 1) + std::max(0.0, spare);
 		if (high - low < std::min(8.0, room - 1))
 			fault(name + QStringLiteral(": the line does not move (%1..%2)").arg(low - start).arg(high - start));
 		double worst = 0;

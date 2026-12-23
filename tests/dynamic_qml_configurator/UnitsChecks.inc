@@ -372,9 +372,10 @@ static void rangeColumn()
 		UnitsBench bench{detailsWindow};
 		auto* panel = control(bench.window->contentItem(), "panel");
 		bench.pick("Scale");
-		width(bench, 420);
+		// All four stand from about here on; DejaVu needs 425 px for them.
+		width(bench, 440);
 		CHECK(headings(panel) == QStringLiteral("Name,Value,Range,Type"));
-		bench.shot(QStringLiteral("scale-420"));
+		bench.shot(QStringLiteral("scale-440"));
 		width(bench, 690);
 		// A reply has the column, before a call and after it.
 		CHECK(ranges(panel, {"result"}, "responseRow") == QStringLiteral("result=0 to 300"));
