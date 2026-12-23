@@ -95,7 +95,7 @@ def main():
         run('sdk-configure', [tools['cmake'], '-S', sdk, '-B', output/'sdk-build', *common, *sdk_options])
         run('sdk-install', [tools['cmake'], '--build', output/'sdk-build', '--target', 'install', '--parallel', '2'])
         metadata = json.loads((prefix/'share/telemetry/SDKMetadata.json').read_text())
-        if metadata['sourceRevision'] != args.sdk_revision or metadata['sdkVersion'] != '1.0.0':
+        if metadata['sourceRevision'] != args.sdk_revision or not metadata['sdkVersion'].startswith('1.'):
             raise RuntimeError('Installed SDK identity mismatch')
         report['sdk_metadata'] = metadata
         run('app-configure', [tools['cmake'], '-S', ROOT/'examples/inspector', '-B', output/'app-build',

@@ -42,7 +42,7 @@ jobs:
               if len(defaults) != 4 or set(defaults) != {expected}:
                   raise SystemExit('ci.yml SDK defaults must match .github/release-pair.json; explicit workflow_call overrides remain allowed')
           require_default_pair(Path('.github/workflows/ci.yml').read_text(), sdk)
-          if pair['uxVersion'] != Path('VERSION').read_text().strip() or pair['sdkVersion'] != '1.0.0':
+          if pair['uxVersion'] != Path('VERSION').read_text().strip() or not re.fullmatch(r'1\.\d+\.\d+', pair['sdkVersion']):
               raise SystemExit('The release pair versions do not match this consumer contract')
           with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
               stream.write(f'sdk_revision={sdk}\nux_revision={ux}\n')

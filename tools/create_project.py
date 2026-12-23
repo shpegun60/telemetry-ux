@@ -80,8 +80,8 @@ def package(path, expected):
             metadata = json.load(stream)
         if not isinstance(metadata, dict):
             raise ValueError('Package metadata must be a JSON object')
-        if metadata.get('name') != expected or metadata.get('version') != '1.0.0':
-            raise ValueError('Expected matching ' + expected + '@1.0.0 package')
+        if metadata.get('name') != expected or not re.fullmatch(r'1\.\d+\.\d+', str(metadata.get('version'))):
+            raise ValueError('Expected a ' + expected + ' package of version 1.x')
     return sha(path.read_bytes())
 
 

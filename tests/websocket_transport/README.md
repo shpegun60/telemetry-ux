@@ -1,7 +1,7 @@
 # Installed WebSocket carrier and browser journeys
 
 This offline gate builds the existing application-owned native Model against an
-installed SDK 1.0.0 prefix, packs/installs the real npm packages outside both
+installed SDK 1.0.1 prefix, packs/installs the real npm packages outside both
 repositories, and
 uses Chromium against the localhost HTTP/WebSocket host. No SDK source fallback,
 device, firmware, UART or DMA is involved.
@@ -10,7 +10,7 @@ device, firmware, UART or DMA is involved.
 python3 -B tests/websocket_transport/run.py \
   --build-dir /external/websocket-gcc \
   --sdk-prefix /external/installed-sdk \
-  --sdk-package /external/telemetry-sdk-1.0.0.tgz \
+  --sdk-package /external/telemetry-sdk-1.0.1.tgz \
 \
   --browser-python /external/browser-venv/bin/python \
   --node /external/node/bin/node --tsc /external/typescript/lib/tsc.js
