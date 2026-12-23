@@ -98,7 +98,7 @@ ThemedPane {
     // moves and sizes the three between (CO-1, the client's
     // doc/COLUMNS_IN_EVERY_VIEW.md). kindX is where the first of them starts,
     // under which the "+" row writes.
-    readonly property real kindX: Type.padding + numberColumn + Type.columnGap
+    readonly property real kindX: Type.padding + listParts.number + Type.columnGap
     ColumnArrangement {
         id: listColumns
         objectName: "batchListColumnLayout"
@@ -130,9 +130,13 @@ ThemedPane {
     readonly property real outcomeColumn: listUserWidths.outcome > 0
         ? Math.max(Math.min(Type.nameFloor, outcomeWidth), listUserWidths.outcome) : outcomeWidth
     readonly property real actionsWidth: Type.rowHeight * 2
-    readonly property real numberColumn: Math.max(numberWidth, listUserWidths.number || 0)
+    QtObject {
+        id: listParts
+        // "#" as the user made it, never under its numbers.
+        readonly property real number: Math.max(panel.numberWidth, panel.listUserWidths.number || 0)
+    }
     function listColumnWidth(id) {
-        return id === "number" ? numberColumn : id === "operation" ? operationWidth
+        return id === "number" ? listParts.number : id === "operation" ? operationWidth
              : id === "outcome" ? outcomeColumn : id === "actions" ? actionsWidth : 0
     }
     // Item takes what the others leave, or less when the user narrowed it;
@@ -489,7 +493,7 @@ ThemedPane {
                         ColumnLabel {
                             objectName: "batchListNumberLabel"
                             x: panel.listColumnX.number
-                            width: panel.numberColumn
+                            width: listParts.number
                             height: parent.height
                             text: qsTr("#")
                             horizontalAlignment: Text.AlignRight
@@ -832,7 +836,7 @@ ThemedPane {
                                 Label {
                                     objectName: "batchRowNumber"
                                     x: panel.listColumnX.number
-                                    width: panel.numberColumn
+                                    width: listParts.number
                                     height: parent.height
                                     verticalAlignment: Text.AlignVCenter
                                     textFormat: Text.PlainText
@@ -1027,7 +1031,7 @@ ThemedPane {
                         batch: panel.batch
                         Layout.fillWidth: true
                         plusX: Type.padding
-                        plusWidth: panel.numberColumn
+                        plusWidth: listParts.number
                         plusAlignment: Text.AlignRight
                         textX: panel.kindX
                         reducedMotion: panel.reducedMotion

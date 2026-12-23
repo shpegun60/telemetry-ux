@@ -1148,11 +1148,18 @@ ThemedPane {
     readonly property real typeWideColumn: typeSeen > 0 ? Math.max(Type.bodyPixels * 3, Math.min(Math.ceil(typeSeen), Type.bodyPixels * 9.6)) : 0
     readonly property real typeNarrowColumn: typeShortSeen > 0
         ? Math.max(Type.bodyPixels * 3, Math.min(Math.ceil(typeShortSeen), typeWideColumn)) : typeWideColumn
+    QtObject {
+        id: columnRules
+        // The type the by-room rules count: the user's while he sized it.
+        readonly property real typeBasis: panel.userWidth("type") > 0 ? Math.max(panel.typeLeast, panel.userWidth("type")) : panel.typeWideColumn
+        // The least width of an extra column: its widest number.
+        function extraLeast(name) {
+            return name === "age" ? panel.ageColumn : Math.max(Math.ceil(panel.statSeen), Type.bodyPixels * 2)
+        }
+    }
     // The type scopes give way third (the review's 14.2, after rw and
     // Status, before any name elides): the whole column shows "…::Config"
     // while the deepest name would keep less than 7.2 body heights.
-    // The type the by-room rules below count: the user's while he sized it.
-    readonly property real typeBasis: userWidth("type") > 0 ? Math.max(typeLeast, userWidth("type")) : typeWideColumn
     readonly property bool typeScopesCut: userWidth("type") <= 0 && typeNarrowColumn < typeWideColumn
         && deepestRoom(accessColumn, statusColumn, typeWideColumn) < Type.bodyPixels * 7.2
     readonly property real typeColumn: typeSeen <= 0 ? 0
@@ -1215,7 +1222,7 @@ ThemedPane {
         // Name takes what the others leave while the cap does not bind it; a
         // line never takes from it past where a column would give way for room.
         const nameWidth = Math.max(0, groupX - columnGap - nameXAt(0))
-        const spare = deepestRoom(accessColumn, statusColumn, typeBasis) - Type.bodyPixels * 7.2
+        const spare = deepestRoom(accessColumn, statusColumn, columnRules.typeBasis) - Type.bodyPixels * 7.2
         const holds = (accessColumn > 0 && userVisibility.access !== "shown") || extrasWidth > 0
                       || (statusColumn > glyphWidth && userWidth("status") <= 0)
         const out = [{id: "name", x: nameXAt(0), width: nameWidth, title: qsTr("Name"), movable: false, resizable: true,
@@ -1228,7 +1235,7 @@ ThemedPane {
             const column = groupColumns[i]
             out.push({id: column.id, x: x, width: column.width, title: titles[column.id] || column.id,
                       movable: true, resizable: true, fixed: column.id === "access", max: most,
-                      min: least[column.id] !== undefined ? least[column.id] : extraLeast(column.id)})
+                      min: least[column.id] !== undefined ? least[column.id] : columnRules.extraLeast(column.id)})
             x += column.width + columnGap
         }
         return out
@@ -1349,14 +1356,11 @@ ThemedPane {
     // An extra column's width: the user's, never under its widest number,
     // else the automatic one. The widest number is read only for a user's
     // width, so the automatic one follows statColumn alone, as before CO-1.
-    function extraLeast(name) {
-        return name === "age" ? ageColumn : Math.max(Math.ceil(statSeen), Type.bodyPixels * 2)
-    }
     function extraWidth(name) {
         const user = userWidth(name)
         if (user <= 0)
             return name === "age" ? ageColumn : statColumn
-        return Math.max(extraLeast(name), user)
+        return Math.max(columnRules.extraLeast(name), user)
     }
     readonly property real extrasFull: {
         let room = 0
@@ -1365,7 +1369,7 @@ ThemedPane {
         return count > 0 ? room : 0
     }
     readonly property real extrasWidth: extrasFull > 0
-        && deepestRoom(accessFull, statusFull, typeBasis, extrasFull) >= Type.bodyPixels * 7.2 ? extrasFull : 0
+        && deepestRoom(accessFull, statusFull, columnRules.typeBasis, extrasFull) >= Type.bodyPixels * 7.2 ? extrasFull : 0
     // Whether an optional column is chosen but gives way for room.
     readonly property bool extrasHidden: extrasFull > 0 && extrasWidth === 0
     // An optional column's x after Value's end and its gap; -1 when not shown.
@@ -1533,10 +1537,10 @@ ThemedPane {
     }
     // rw shows while the deepest name keeps 7.2 body heights - or always, or
     // never, as the user chose in the header's menu (CO-1).
-    readonly property bool accessByRoom: accessFull > 0 && deepestRoom(accessFull, statusFull, typeBasis) >= Type.bodyPixels * 7.2
+    readonly property bool accessByRoom: accessFull > 0 && deepestRoom(accessFull, statusFull, columnRules.typeBasis) >= Type.bodyPixels * 7.2
     readonly property real accessColumn: accessFull > 0 && shownBy("access", accessByRoom) ? Math.max(accessFull, userWidth("access")) : 0
     readonly property bool statusGlyph: statusFull > 0 && (userWidth("status") > 0 ? userWidth("status") < statusFull
-                                                           : deepestRoom(accessColumn, statusFull, typeBasis) < Type.bodyPixels * 7.2)
+                                                           : deepestRoom(accessColumn, statusFull, columnRules.typeBasis) < Type.bodyPixels * 7.2)
     readonly property real statusColumn: statusFull <= 0 || !shownBy("status", true) ? 0
         : userWidth("status") > 0 ? Math.max(glyphWidth, userWidth("status"))
         : statusGlyph ? glyphWidth : statusFull

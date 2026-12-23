@@ -99,8 +99,11 @@ Pane {
     readonly property bool kindByRoom: fileTree.width >= 360
     readonly property bool kindShown: { void columnLayout.revision; return columnLayout.shownWhen("kind", kindByRoom) }
     readonly property bool accessShown: { void columnLayout.revision; return columnLayout.shownWhen("access", true) }
-    readonly property real markLeast: Math.ceil(markMetrics.advanceWidth) + 2
-    readonly property real markWidth: Math.max(markLeast, userWidths.access || 0)
+    readonly property real markWidth: Math.max(columnLeast.mark, userWidths.access || 0)
+    QtObject {
+        id: columnLeast
+        readonly property real mark: Math.ceil(markMetrics.advanceWidth) + 2
+    }
     TextMetrics { id: sizeMetrics; font.pointSize: Type.caption; text: "888.8 KiB" }
     TextMetrics { id: kindMetrics; font.pointSize: Type.caption; text: qsTr("Capability") }
     TextMetrics { id: kindTitleMetrics; font.pointSize: Type.caption; text: qsTr("Kind") }
@@ -155,7 +158,7 @@ Pane {
                       title: id === "size" ? qsTr("Size") : id === "kind" ? qsTr("Kind") : qsTr("Access"),
                       movable: true, resizable: true, fixed: id === "access", label: id === "access" ? "rws" : undefined,
                       min: id === "size" ? Math.ceil(sizeMetrics.advanceWidth) + 4
-                         : id === "kind" ? Math.ceil(kindTitleMetrics.advanceWidth) + 4 : markLeast,
+                         : id === "kind" ? Math.ceil(kindTitleMetrics.advanceWidth) + 4 : columnLeast.mark,
                       max: fileTree.width * 0.6})
             x += width + Type.padding
         }
