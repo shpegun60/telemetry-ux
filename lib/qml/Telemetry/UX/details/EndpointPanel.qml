@@ -2391,7 +2391,10 @@ ThemedPane {
                             readonly property bool stale: model.stale === true
                             readonly property string staleNote: typeof model.staleNote === "string" ? model.staleNote : ""
                             readonly property bool updated: model.updated === true
-                            readonly property bool rootRow: isAggregate && !panel.headed && depth === 0
+                            // The Field's own row, which its type alone, before a read
+                            // or after a change, names with nothing.
+                            readonly property bool fieldRow: !panel.headed && depth === 0
+                            readonly property bool rootRow: isAggregate && fieldRow
                             // A grid row's name is its first index (DT-1).
                             readonly property bool gridRow: model.grid === true
                             gridCells: gridRow && model.gridCells !== undefined ? model.gridCells : []
@@ -2419,7 +2422,7 @@ ThemedPane {
                             readonly property string note: typeof model.note === "string" ? model.note : ""
                             kind: typeof model.kind === "string" && model.kind.length > 0 ? model.kind
                                 : !isAggregate ? "value" : summaryKind === "struct" ? "struct" : "array"
-                            cellName: rootRow ? panel.lastSegment(panel.selection, name)
+                            cellName: rootRow || (fieldRow && name.length === 0) ? panel.lastSegment(panel.selection, name)
                                 : gridRow && name.indexOf("\u2026") > 0 ? name.substring(0, name.indexOf("\u2026")) + "]" : name
                             // The elements' type is said once, on the array's row.
                             cellType: gridRow ? "" : typeText; cellHint: detail; cellValue: value
@@ -2441,7 +2444,7 @@ ThemedPane {
                             valueComponent: DetailValue {
                                 objectName: "valueCell"
                                 editorRoom: valueDelegate.valueRoom
-                                name: valueDelegate.name
+                                name: valueDelegate.fieldRow ? valueDelegate.cellName : valueDelegate.name
                                 value: valueDelegate.value
                                 typeText: valueDelegate.typeText
                                 detail: valueDelegate.detail

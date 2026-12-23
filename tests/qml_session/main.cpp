@@ -8,6 +8,7 @@
 #include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/TelemetryTraces.hpp>
+#include <Telemetry/UX/DynamicModels.hpp>
 #include <Telemetry/UX/WatchlistModel.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <integration/tcp/DeviceServer.hpp>
@@ -23,6 +24,7 @@
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
+#include <QtQml/QQmlExpression>
 #include <QtQml/QJSValue>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
@@ -2288,6 +2290,131 @@ void batchUnits()
 	CHECK(await([&] { return !session->connected(); }));
 }
 
+// DE-4: the first row of every Field's table has the Field's name, a single
+// value's as a struct's, in Details and in the Batch's item pane, before a
+// read, after it and after a write by the Batch; a screen reader hears it too. The name stands whole
+// where there is room, and the columns end where they did when the value
+// comes.
+void fieldsNameTheirRow()
+{
+	config = {};
+	voltage = 230.5F;
+	Bench bench;
+	auto& provider = *bench.provider;
+	bench.engine.rootContext()->setContextProperty(QStringLiteral("namesProvider"), &provider);
+	QQmlComponent window(&bench.engine);
+	window.setData("import QtQuick\nimport QtQuick.Window\nimport Telemetry.UX\n"
+	               "Window { width: 1400; height: 620; visible: true; color: Theme.surfaceWindow\n"
+	               "    EndpointPanel { objectName: \"details\"; width: 460; height: parent.height; provider: namesProvider }\n"
+	               "    BatchPanel { x: 480; width: 920; height: parent.height; provider: namesProvider }\n}\n",
+	               QUrl(QStringLiteral("qrc:/namesWindow.qml")));
+	std::unique_ptr<QObject> shown(window.create());
+	auto* view = qobject_cast<QQuickWindow*>(shown.get());
+	if (!view)
+		std::fprintf(stderr, "%s\n", qPrintable(window.errorString()));
+	CHECK(view);
+	auto* details = named(view->contentItem(), QStringLiteral("details"));
+	auto* toggle = named(view->contentItem(), QStringLiteral("batchToggle"));
+	CHECK(details && toggle && toggle->setProperty("checked", true));
+
+	// The top row of a panel's value table, whichever table shows it.
+	const auto first = [](QQuickItem* panel) {
+		QQuickItem* top = nullptr;
+		const std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+			if (!item->isVisible())
+				return;
+			if ((item->objectName() == QStringLiteral("valueRow") || item->objectName() == QStringLiteral("endpointRow")) &&
+			    (!top || item->mapToItem(panel, QPointF{}).y() < top->mapToItem(panel, QPointF{}).y()))
+				top = item;
+			for (auto* child : item->childItems())
+				walk(child);
+		};
+		walk(panel);
+		return top;
+	};
+	struct Row {
+		QString name, spoken, ends;
+		bool cut = true;
+		bool operator==(const Row&) const = default;
+	};
+	const auto read = [&](QQuickItem* panel) {
+		Row out;
+		if (auto* row = first(panel)) {
+			out.name = row->property("cellName").toString();
+			out.spoken = QQmlExpression(qmlContext(row), row, QStringLiteral("Accessible.name")).evaluate().toString();
+			if (auto* label = named(row, QStringLiteral("detailCellName")))
+				out.cut = label->property("truncated").toBool();
+			for (const char* title : {"tableHeadingValue", "tableHeadingRange", "tableHeadingType"})
+				if (auto* heading = named(panel, QLatin1String(title)); heading && heading->isVisible())
+					out.ends += QStringLiteral("%1 ").arg(heading->mapToItem(panel, QPointF{heading->width(), 0}).x());
+		}
+		return out;
+	};
+	const auto shots = qEnvironmentVariable("TELEMETRY_UNITS_SHOTS");
+	const auto same = [&](QQuickItem* panel, const QString& path, const char* where) {
+		const auto name = path.section(QLatin1Char('/'), -1);
+		const auto row = read(panel);
+		if (row.name != name || row.spoken != name + QStringLiteral(", Field") || row.cut)
+			std::fprintf(stderr, "%s, %s: the first row is '%s', heard as '%s'%s\n", qPrintable(path), where, qPrintable(row.name),
+			             qPrintable(row.spoken), row.cut ? ", cut" : "");
+		CHECK(row.name == name && row.spoken == name + QStringLiteral(", Field") && !row.cut);
+		return row;
+	};
+	for (const char* field : {"measure/Voltage", "measure/Choice", "measure/Serial", "device/Config", "measure/Samples"}) {
+		const auto path = QString::fromLatin1(field);
+		// Details, held from reading by itself (the table of the type), and read.
+		CHECK(provider.selectEndpoint(endpoint(provider.endpoints(), QStringLiteral("device/Reset"))) && bench.idle());
+		CHECK(provider.selectEndpoint(endpoint(provider.endpoints(), path)));
+		CHECK(details->property("readArmed").toBool() && details->setProperty("readArmed", false));
+		QTest::qWait(150);
+		CHECK(static_cast<ux::ValueModel*>(provider.values())->shape());
+		same(details, path, "Details, not read");
+		CHECK(provider.refresh() && bench.idle());
+		QTest::qWait(150);
+		same(details, path, "Details, read");
+		// The item's pane, before the Batch has run and after it.
+		CHECK(!provider.batchCount() || provider.clearBatch());
+		CHECK(provider.addBatchPaths({path}).value(QStringLiteral("added")).toInt() == 1 && provider.selectBatch(0));
+		QQuickItem* pane = nullptr;
+		CHECK(await([&] {
+			pane = named(view->contentItem(), QStringLiteral("batchItemPane"));
+			return pane && pane->isVisible() && first(pane);
+		}));
+		QTest::qWait(150);
+		const auto before = same(pane, path, "the Batch's item, not read");
+		if (!shots.isEmpty())
+			CHECK(view->grabWindow().save(shots + QStringLiteral("/names-%1-before.png").arg(path.section(QLatin1Char('/'), -1))));
+		CHECK(provider.executeBatch() && bench.idle() && provider.selectBatch(0));
+		QTest::qWait(150);
+		const auto after = same(pane, path, "the Batch's item, read");
+		if (!shots.isEmpty())
+			CHECK(view->grabWindow().save(shots + QStringLiteral("/names-%1.png").arg(path.section(QLatin1Char('/'), -1))));
+		if (after.ends != before.ends)
+			std::fprintf(stderr, "%s: the columns ended at %s, end at %s\n", field, qPrintable(before.ends), qPrintable(after.ends));
+		CHECK(!before.ends.isEmpty() && after.ends == before.ends);
+	}
+	// A write of one value: the editor's name says whose. The Batch writes
+	// it, and Details, with what it had read, keeps the row's name.
+	CHECK(provider.selectEndpoint(endpoint(provider.endpoints(), QStringLiteral("measure/Choice"))));
+	QTest::qWait(150);
+	CHECK(bench.idle());
+	CHECK(provider.clearBatch() && provider.addBatchPaths({QStringLiteral("measure/Choice = Odd")}).value(QStringLiteral("added")).toInt() == 1);
+	CHECK(provider.selectBatch(0));
+	QTest::qWait(200);
+	auto* pane = named(view->contentItem(), QStringLiteral("batchItemPane"));
+	same(pane, QStringLiteral("measure/Choice"), "the Batch's write");
+	CHECK(named(pane, QStringLiteral("valueCell"))->property("scalarName").toString() == QStringLiteral("Choice"));
+	if (!shots.isEmpty())
+		CHECK(view->grabWindow().save(shots + QStringLiteral("/names-write.png")));
+	CHECK(provider.executeBatch() && bench.idle());
+	QTest::qWait(150);
+	CHECK(choice == Ticket::Odd && static_cast<ux::ValueModel*>(provider.values())->shape());
+	same(details, QStringLiteral("measure/Choice"), "Details, written by the Batch");
+	if (!shots.isEmpty())
+		CHECK(view->grabWindow().save(shots + QStringLiteral("/names-written.png")));
+	bench.close();
+}
+
 int main(int argc, char** argv)
 {
 	qInstallMessageHandler(messages);
@@ -2299,6 +2426,7 @@ int main(int argc, char** argv)
 		floatsAsMeant();
 		batchTakesItsLines();
 		batchUnits();
+		fieldsNameTheirRow();
 		std::printf("Qml session units checks=%u warnings=%u\n", checks, warnings);
 		return warnings == 0 ? 0 : 1;
 	}
@@ -2321,6 +2449,7 @@ int main(int argc, char** argv)
 	floatsAsMeant();
 	batchTakesItsLines();
 	batchUnits();
+	fieldsNameTheirRow();
 	quietClose();
 	closeOnSilence();
 	QTest::qWait(50);

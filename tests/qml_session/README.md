@@ -82,6 +82,12 @@ A connection the program keeps: tried until a device comes, made again each time
 ends and when the device itself was started again, not once it is closed, and not where
 the program did not ask for it.
 
+What the panels write, by themselves with `--units`: one text of a float in every
+window; the lines Ctrl+C gives in the Batch taken back by its "+" row, enums included;
+a reply's units and types the same before the call and after it; and the first row of
+a Field named by its path's end, in Details and in the Batch's item pane, read or not.
+`TELEMETRY_UNITS_SHOTS=<folder>` keeps their pictures.
+
 Last, the style's controls as one page: switches, radio buttons, sliders, a range,
 a dial, a text over two lines worked by the keyboard, the same disabled beside them,
 and none lower than a control. `TELEMETRY_SHOTS=<folder>` keeps pictures of this and
