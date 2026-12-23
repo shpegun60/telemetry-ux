@@ -351,6 +351,8 @@ Item {
         yAxis.enabled: false
         enabled: header.resizing < 0
         dragThreshold: 6
+        // Never from an item: a window's button over the titles keeps its press.
+        grabPermissions: PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything
         onActiveChanged: {
             const pressX = centroid.pressPosition.x
             if (active) {

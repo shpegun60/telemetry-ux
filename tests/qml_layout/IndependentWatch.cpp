@@ -8,6 +8,7 @@
 // (rows, Start, Stop, the interval); the second a facet that also offers number
 // formats. MIT.
 #include "../support/PanelFakes.hpp"
+#include "../support/PressUnderChecks.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/Status.hpp>
 #include <Telemetry/UX/WatchValues.hpp>
@@ -379,6 +380,11 @@ int main(int argc, char** argv)
 		      evaluate(panel, QStringLiteral("outcomeUnknown")).toInt() == int(Outcome::Unknown) &&
 		      evaluate(panel, QStringLiteral("outcomeDiffers")).toInt() == int(Outcome::Differs));
 		CHECK(evaluate(panel, QStringLiteral("writeKind")).toString().isEmpty());
+
+		// 5d. A window's button over a row or the titles gets its click, and no
+		// row is carried off under it.
+		CHECK(press_under::clicked(later, rowNamed(lateWatch, QStringLiteral("analyzer/Late"))));
+		CHECK(press_under::clicked(later, named(lateWatch, "watchColumnHeader")));
 
 		// 6. The second window: a facet that also offers formats shows the
 		// format control, and a choice reaches the facet.

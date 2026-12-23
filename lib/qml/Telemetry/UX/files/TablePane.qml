@@ -997,6 +997,8 @@ FocusScope {
                     acceptedButtons: Qt.LeftButton
                     acceptedModifiers: Qt.KeyboardModifierMask
                     dragThreshold: 4
+                    // Never from an item: a window's button over this row keeps its press.
+                    grabPermissions: PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything
                     onActiveChanged: {
                         if (!active)
                             return

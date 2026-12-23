@@ -2,6 +2,7 @@
 // states, the tree, the download button following the marks, a transfer row
 // with its progress and its result, and not one QML warning. MIT.
 #include "../support/ColumnSizingChecks.hpp"
+#include "../support/PressUnderChecks.hpp"
 #include <Telemetry/UX/ColumnArrangement.hpp>
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <Telemetry/UX/DeviceFileTransfers.hpp>
@@ -1819,6 +1820,8 @@ void tableSelection(const QString& folder)
 	// Ctrl+C then copies the cell.
 	key(Qt::Key_C, Qt::ControlModifier);
 	CHECK(clipboard() == QStringLiteral("t2"));
+	// Not under a window: its button gets the click, and no row is selected.
+	CHECK(press_under::clicked(window, table) && press_under::clicked(window, stay) && rows->pickedCount() == 0);
 	// A drag selects the rows it passes; across the two parts.
 	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 10);
 	QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, point(2, 0));

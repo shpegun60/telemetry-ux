@@ -2353,6 +2353,17 @@ ThemedPane {
                                                                                            height: dragBadge.height}}),
                                 "text/plain": endpointDelegate.draggedPaths.join("\n")})
                 Drag.onDragFinished: dropAction => panel.dragEnded(endpointDelegate, dropAction)
+                DragHandler {
+                    id: endpointDrag
+                    target: null
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    // Only from a press on the row itself: a window's button over
+                    // it keeps its own. Declared before pressPoint, so asked
+                    // after it at the press.
+                    enabled: pressPoint.active
+                    // The lift: the picked rows show they are carried.
+                    onActiveChanged: if (active) panel.liftCarried(endpointDelegate.draggedPaths)
+                }
                 // What is picked is taken at the press, before the drag
                 // starts, and its badge made.
                 PointHandler {
@@ -2373,13 +2384,6 @@ ThemedPane {
                                        first ? first.path : "", panel.badgeDetail(sourceIndex, picked),
                                        panel.badgeCounts(sourceIndex, picked))
                     }
-                }
-                DragHandler {
-                    id: endpointDrag
-                    target: null
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    // The lift: the picked rows show they are carried.
-                    onActiveChanged: if (active) panel.liftCarried(endpointDelegate.draggedPaths)
                 }
                 nameColumnWidth: endpointTree.width
                 valueColumnWidth: panel.valueColumn

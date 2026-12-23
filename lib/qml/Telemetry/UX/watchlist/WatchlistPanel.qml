@@ -2931,6 +2931,8 @@ ThemedPane {
                     target: null
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                     enabled: !watchRow.editing
+                    // Never from an item: a window's button over this row keeps its press.
+                    grabPermissions: PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything
                 }
                 // A writable Field is changed in its own row, as in Live
                 // Expressions: double-click the value (or F2), Enter writes,

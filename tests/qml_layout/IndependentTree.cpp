@@ -6,6 +6,7 @@
 // the rest. The first window is handed every facet, the second only the tree:
 // previews, drops and declarations are then absent. MIT.
 #include "../support/PanelFakes.hpp"
+#include "../support/PressUnderChecks.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QtCore/QUrl>
 #include <QtGui/QGuiApplication>
@@ -351,6 +352,11 @@ int main(int argc, char** argv)
 			CHECK(evaluate(lone, QStringLiteral("kindTotal(1)")).toInt() == -1);
 			CHECK(!evaluate(lone, QStringLiteral("previewsSupported")).toBool());
 		}
+
+		// 9b. A window's button over a row or the titles gets its click, and no
+		// row is carried off under it.
+		CHECK(press_under::clicked(window, rowNamed(panel, QStringLiteral("Voltage"))));
+		CHECK(press_under::clicked(window, named(panel, "endpointColumnHeader")));
 
 		// 10. Disconnected: the message says how the tree fills, and no frame
 		// draws it over the rows it replaces - the view lets go of them in one

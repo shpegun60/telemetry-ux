@@ -869,7 +869,8 @@ ThemedPane {
                                 target: null
                                 xAxis.enabled: false
                                 acceptedDevices: PointerDevice.Mouse | PointerDevice.Stylus
-                                grabPermissions: PointerHandler.CanTakeOverFromAnything
+                                // Never from an item: a window's button over this row keeps its press.
+                                grabPermissions: PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything
                                 enabled: panel.canReorder
                                 onActiveChanged: {
                                     if (active) {

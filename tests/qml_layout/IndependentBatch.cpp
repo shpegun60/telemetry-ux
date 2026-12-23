@@ -4,6 +4,7 @@
 // no session, no protocol, no "+" row (the list adds nothing), no Details pane
 // (it names no item object). MIT.
 #include "../support/PlotBatchFakes.hpp"
+#include "../support/PressUnderChecks.hpp"
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <QtCore/QDir>
 #include <QtGui/QGuiApplication>
@@ -138,6 +139,11 @@ int main(int argc, char** argv)
 		CHECK(!named(content, "batchAddRow") && !named(content, "batchAddRest") && !named(content, "batchItemPane"));
 		// The status line says what to do until a run has said more.
 		CHECK(textOf(content, "batchStatus") .isEmpty() || shown(content, "batchOutcomeLabel")->property("text").toString().startsWith(QStringLiteral("Not executed")));
+
+		// A window's button over the rows or the titles gets its click, and no
+		// row is carried off under it.
+		CHECK(press_under::clicked(window, lines[1]));
+		CHECK(press_under::clicked(window, shown(content, "batchListColumnHeader")));
 
 		// Select: the list asks its own list, and follows the list's choice.
 		auto* view = shown(content, "batchList");

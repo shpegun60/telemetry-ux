@@ -204,6 +204,10 @@ Compatible additions: an application changes nothing.
   and `valueUnit`; a host's own list without them shows the word as before. Writes, Commands and
   Services keep their words.
 
+- **A window's button over a panel gets its click.** With a dialog, a menu or a list open over the Device
+  tree, the Watchlist, the Batch or a row of titles, a click whose mouse moved a few pixels was lost: the row
+  underneath took the press and began to be dragged. It now stays with the button; `1.0.1` had it too.
+
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 
 A correction release: an application changes nothing.
