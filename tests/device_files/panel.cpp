@@ -373,6 +373,14 @@ void descriptorColumns(QObject* root, const QString& folder)
 	auto* layout = child(root, "descriptorColumnLayout");
 	CHECK(view && tree && headings && layout);
 	const auto rows = [&] { return tree->property("rows").toInt(); };
+	// DV-2b: the strip under the tree, with no row chosen yet.
+	const auto stripText = [&](const char* part) {
+		auto* strip = qobject_cast<QQuickItem*>(child(root, "descriptorStrip"));
+		auto* label = strip ? visualChild(strip, QStringLiteral("descriptorStrip") + QLatin1String(part)) : nullptr;
+		return label && label->isVisible() ? label->property("text").toString() : QString();
+	};
+	CHECK(await([&] { return stripText("Facts") == QStringLiteral("Choose a row to see all that is declared for it."); }) &&
+	      stripText("Path").isEmpty() && stripText("Kind").isEmpty());
 	tree->forceActiveFocus();
 	QTest::keyClick(window, Qt::Key_Home);
 	QTest::keyClick(window, Qt::Key_Asterisk);
@@ -420,13 +428,13 @@ void descriptorColumns(QObject* root, const QString& folder)
 		return seen > 0;
 	};
 	const auto nameWidth = [&] { return title("Name")->width(); };
-	const auto picture = [&](int width) {
+	const auto picture = [&](int width, const char* what = "descriptor") {
 		const auto shots = qEnvironmentVariable("TELEMETRY_UX_SHOTS");
 		if (shots.isEmpty())
 			return;
 		ground->setParentItem(view);
 		QTest::qWait(100);
-		CHECK(window->grabWindow().save(QDir(shots).filePath(QStringLiteral("descriptor-%1.png").arg(width))));
+		CHECK(window->grabWindow().save(QDir(shots).filePath(QStringLiteral("%1-%2.png").arg(QLatin1String(what)).arg(width))));
 	};
 	const auto evaluate = [](QObject* object, const char* expression) {
 		QQmlExpression read(qmlContext(object), object, QString::fromLatin1(expression));
@@ -513,6 +521,76 @@ void descriptorColumns(QObject* root, const QString& folder)
 		CHECK(cell("Volts", "Range")->property("text").toString() == QStringLiteral("0 to 300"));
 		bool done = false;
 		CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, done)));
+	}
+	// The strip: the current row in full, always as high; the whole of a long
+	// list; a Tab stop whose text can be selected; gone from a view too low.
+	{
+		auto* strip = qobject_cast<QQuickItem*>(child(root, "descriptorStrip"));
+		CHECK(strip);
+		const auto choose = [&](const char* name) {
+			for (int i = 0; i < rows(); ++i) {
+				QModelIndex index;
+				CHECK(QMetaObject::invokeMethod(tree, "index", Q_RETURN_ARG(QModelIndex, index), Q_ARG(int, i),
+				                                Q_ARG(int, 0)));
+				if (index.data().toString() == QLatin1String(name)) {
+					tree->property("selectionModel")
+					    .value<QItemSelectionModel*>()
+					    ->setCurrentIndex(index, QItemSelectionModel::NoUpdate);
+					return true;
+				}
+			}
+			return false;
+		};
+		const auto whole = QStringLiteral("values Idle (0), Running (1), Faulted (2), Servicing (3), Calibrating (4) · "
+		                                  "default Running (1)");
+		resize(1200);
+		const double high = strip->height();
+		CHECK(high > 4 * 12 && high < 100 && strip->isVisible());
+		for (const int width : {1200, 420, 280}) {
+			resize(width);
+			for (const auto* name : {"facts", "Volts", "rateHz", "Apply", "Request", "Stage"}) {
+				CHECK(choose(name));
+				QTest::qWait(30);
+				CHECK(strip->isVisible() && strip->height() == high && strip->width() <= view->width() + 0.5);
+			}
+			CHECK(await([&] { return stripText("Facts") == whole; }));
+			picture(width, "descriptor-strip");
+		}
+		resize(1200);
+		CHECK(choose("Volts"));
+		CHECK(await([&] { return stripText("Path") == QStringLiteral("facts/Volts"); }));
+		CHECK(stripText("Facts") == QStringLiteral("range 0 to 300 V · step 0.5 · default 230"));
+		const auto id = cell("Volts", "Id")->property("text").toString();
+		CHECK(stripText("Kind").startsWith(QStringLiteral("Field · f32 · read and write · ID %1 (0x").arg(id)));
+		CHECK(choose("rateHz"));
+		CHECK(await([&] { return stripText("Path") == QStringLiteral("facts/Setup.rateHz"); }));
+		CHECK(stripText("Kind") == QStringLiteral("member · u32") &&
+		      stripText("Facts") == QStringLiteral("No unit, range, step or default is given."));
+		CHECK(choose("facts"));
+		CHECK(await([&] { return stripText("Kind") == QStringLiteral("group"); }));
+		CHECK(stripText("Facts") == QStringLiteral("3 Fields · 1 Command · 1 Service"));
+		resize(280);
+		CHECK(choose("Stage"));
+		CHECK(await([&] { return stripText("Facts") == whole; }));
+		auto* text = visualChild(strip, QStringLiteral("descriptorStripFacts"));
+		CHECK(text && text->activeFocusOnTab() && text->height() > 2 * strip->property("lineHeight").toReal());
+		tree->forceActiveFocus();
+		QTest::keyClick(window, Qt::Key_Tab);
+		CHECK(await([&] { return text->hasActiveFocus(); }));
+		CHECK(QMetaObject::invokeMethod(text, "selectAll") && text->property("selectedText").toString() == whole);
+		// The keys reach what two lines do not hold, and Esc goes back.
+		auto* flick = text->parentItem()->parentItem();
+		QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
+		CHECK(await([&] { return flick->property("contentY").toReal() > 0; }));
+		QTest::keyClick(window, Qt::Key_Escape);
+		CHECK(await([&] { return tree->hasActiveFocus(); }));
+		// Fewer than six rows left for the tree: no strip.
+		resize(900, 330);
+		CHECK(await([&] { return !strip->isVisible(); }));
+		CHECK(tree->height() >= 6 * evaluate(view, "Type.rowHeight").toDouble());
+		resize(900, 600);
+		CHECK(await([&] { return strip->isVisible(); }));
+		CHECK(tree->height() >= 6 * evaluate(view, "Type.rowHeight").toDouble());
 	}
 	// What the user did to the columns comes back through the store, by the
 	// view's key, as after a restart.

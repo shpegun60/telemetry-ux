@@ -15,7 +15,7 @@ set(_qml
     files/DeviceFileMenu.qml files/DeviceTransfersPanel.qml controls/RowCheckBox.qml
     controls/Chevron.qml trees/TreeChevron.qml controls/FoldTitle.qml files/DeviceFileProperties.qml
     details/ValueProperties.qml ModbusExportDialog.qml files/ModbusMapView.qml
-    files/DescriptorView.qml files/DescriptorRow.qml files/ValuesView.qml files/ValuesRow.qml
+    files/DescriptorView.qml files/DescriptorRow.qml files/DescriptorStrip.qml files/ValuesView.qml files/ValuesRow.qml
     files/FindBar.qml files/TextPane.qml files/TablePane.qml files/CapabilityView.qml
     files/JsonView.qml files/DecodedTreeView.qml trees/HouseTree.qml files/UnsavedChangesDialog.qml
     controls/IconToolButton.qml files/FileEditTools.qml details/ValueCell.qml details/GridCells.qml
@@ -76,7 +76,7 @@ set_source_files_properties(
 # or a test names, stays public (README.md in this directory lists both).
 set_source_files_properties(
     BatchAddRow.qml trees/BranchGuide.qml trees/ColumnHeader.qml files/DecodedTreeView.qml
-    files/DescriptorRow.qml files/DeviceFileAccessLetter.qml files/DeviceFileMenu.qml
+    files/DescriptorRow.qml files/DescriptorStrip.qml files/DeviceFileAccessLetter.qml files/DeviceFileMenu.qml
     files/DeviceFileProperties.qml files/DeviceFileRow.qml device_tree/EndpointTreeRow.qml
     files/FindBar.qml details/GridCells.qml trees/HouseTree.qml files/InspectorTable.qml
     controls/KindIcon.qml device_tree/KindsMenuItem.qml controls/PathAddRow.qml

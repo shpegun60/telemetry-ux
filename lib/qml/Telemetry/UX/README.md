@@ -23,7 +23,7 @@ real one. A header that is installed includes another by that public name, so th
 ## Public and internal QML types (frozen in 1.0.0)
 
 The 43 public types of `Telemetry.UX` are frozen with the rest of the API (see [MIGRATION.md](../../../../MIGRATION.md#100-the-api-frozen-december-2026)).
-The 28 internal ones are the implementation details of the panels: the installed `qmldir` says `internal`, so only this module's own files may name them,
+The 29 internal ones are the implementation details of the panels: the installed `qmldir` says `internal`, so only this module's own files may name them,
 and they may change without notice. Nothing was removed.
 
 - **Panels:** `Configurator`, `FieldEditor`, `CommandPanel`, `ServicePanel`, `EndpointPanel`, `EndpointTreePanel`, `WatchlistPanel`, `BatchPanel`, `TracePlot`, `DeviceFilesPanel`, `DeviceTransfersPanel`, `FileViewer`.
@@ -31,7 +31,7 @@ and they may change without notice. Nothing was removed.
 - **Dialogs, toolbars and lines:** `ModbusExportDialog`, `UnsavedChangesDialog`, `FileEditTools`, `UndoButtons`, `UndoNotice`, `LogLine`, `IconToolButton`, `LinkButton`, `FoldTitle`, `ProgressLine`.
 - **Pieces any panel of a program can use:** `ThemedPane`, `PathLabel`, `TypeLabel`, `ErrorGlyph`, `Chevron`, `TreeChevron`, `ValueCell`, `ValuesRow`, `FoldMemory`, `DragBadge`, `DropGhost`.
 - **Styling:** the singletons `Theme` and `Type`.
-- **Internal:** `BatchAddRow`, `BranchGuide`, `ColumnHeader`, `DecodedTreeView`, `DescriptorRow`, `DeviceFileAccessLetter`, `DeviceFileMenu`, `DeviceFileProperties`, `DeviceFileRow`, `EndpointTreeRow`, `FindBar`, `GridCells`, `HouseTree`, `InspectorTable`, `KindIcon`, `KindsMenuItem`, `PathAddRow`, `PathAddRowCandidate`, `PlainToolTip`, `PlotAddChip`, `RowCheckBox`, `RowMenu`, `RowMenuItem`, `RowMenuSeparator`, `TreeGuides`, `TreeRowFill`, `ValueProperties`, `WatchAddRow`.
+- **Internal:** `BatchAddRow`, `BranchGuide`, `ColumnHeader`, `DecodedTreeView`, `DescriptorRow`, `DescriptorStrip`, `DeviceFileAccessLetter`, `DeviceFileMenu`, `DeviceFileProperties`, `DeviceFileRow`, `EndpointTreeRow`, `FindBar`, `GridCells`, `HouseTree`, `InspectorTable`, `KindIcon`, `KindsMenuItem`, `PathAddRow`, `PathAddRowCandidate`, `PlainToolTip`, `PlotAddChip`, `RowCheckBox`, `RowMenu`, `RowMenuItem`, `RowMenuSeparator`, `TreeGuides`, `TreeRowFill`, `ValueProperties`, `WatchAddRow`.
 
 The rule the split follows: mark internal only the implementation details of the panels; a standalone universal component that a third-party application could use stays public; remove nothing; that no consumer uses a component today is no reason to make it internal.
 
@@ -1006,7 +1006,11 @@ says nothing is declared. Any column but Name can be hidden, moved and sized
   Default, Unit, rw, Range. Type stays. A column the user asked for in the
   header's menu leaves after all the others. A unit that left for room is read
   with the range, under **Range, unit**.
-- A long range or list of names ends in "…", whole on hover.
+- A long range or list of names ends in "…", whole on hover and, for the
+  current row, in the strip under the tree: its path, kind, type, access and
+  ID, and two lines of what is declared (they scroll, and the text can be
+  selected). The strip is always as high; a view too low for six rows of the
+  tree does without it.
 - The row's menu copies the path (Alt+Shift+C), the ID as the Device tree
   writes it (with the descriptor it is for), the row or the subtree.
 - A host that can show the endpoint in its own panels sets `endpointsShown`

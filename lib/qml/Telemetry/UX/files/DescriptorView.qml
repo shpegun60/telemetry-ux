@@ -5,7 +5,8 @@
 // icon and everything declared for it in columns (DV-2): type (a named one in
 // two tones), access, unit, range, step, default and ID; a narrow view gives
 // columns up one by one. Paths are in the one grammar,
-// "group/sub/Endpoint.member[2]". The tree opens
+// "group/sub/Endpoint.member[2]". A strip under the tree says all of the
+// current row. The tree opens
 // folded, and a struct's members are made when it is opened, so a descriptor
 // of megabytes opens at once. Find narrows the tree to the matches and their
 // parents. Copy takes a node's path, its ID, its value line, or its whole
@@ -285,6 +286,7 @@ FocusScope {
         // fingerprint in groups of four, with Copy. The mode's segment above
         // already says Descriptor.
         RowLayout {
+            id: summaryLine
             Layout.fillWidth: true
             Layout.leftMargin: Type.padding
             Layout.rightMargin: Type.padding
@@ -400,6 +402,17 @@ FocusScope {
                 unitJoined: sizes.layout.unitJoined
                 onContextMenuRequested: function(index, x, y) { decodedTree.openMenu(index, this, x, y) }
             }
+        }
+
+        // The current row in full; it leaves a view too low for six rows.
+        DescriptorStrip {
+            Layout.fillWidth: true
+            // From the view's height, not the tree's, which this changes.
+            visible: view.height - summaryLine.height - decodedTree.tree.y - implicitHeight - 2 * Type.tight
+                     >= 6 * Type.rowHeight
+            about: currentRow.about
+            words: rowWords
+            onLeave: decodedTree.focusContent()
         }
     }
 }
