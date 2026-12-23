@@ -82,6 +82,9 @@ struct Value {
 	QString jsonText;
 };
 
+// A code its enum does not name, "7 (no name)", as valueText writes it.
+QString unnamedText(const QString& code);
+
 // A scalar or an enum, read through the view; "?" for anything else.
 Value valueText(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view);
 

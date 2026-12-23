@@ -330,6 +330,11 @@ QString signatureText(const rt::RuntimeSchema& schema, TypeId request, TypeId re
 	return argumentsText(schema, request) + QStringLiteral(" -> ") + out;
 }
 
+QString unnamedText(const QString& code)
+{
+	return tr("%1 (no name)").arg(code);
+}
+
 Value valueText(const rt::RuntimeSchema& schema, const rt::DynamicValueView& view)
 {
 	const auto* type = schema.type(view.typeId());
@@ -345,7 +350,7 @@ Value valueText(const rt::RuntimeSchema& schema, const rt::DynamicValueView& vie
 			const auto code = underlying ? number(view, underlying->scalarCode, true) : Value{QStringLiteral("?"), Json::Text, {}};
 			const auto name = view.enumName();
 			const auto shown = name && name.value.known ? QStringLiteral("%1 (%2)").arg(text(name.value.name), code.text)
-			                                            : tr("%1 (no name)").arg(code.text);
+			                                            : unnamedText(code.text);
 			return {shown, code.json, code.text};
 		}
 		default:

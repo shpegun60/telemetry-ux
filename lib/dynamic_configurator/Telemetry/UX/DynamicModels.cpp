@@ -2211,10 +2211,11 @@ struct ValueModel::Impl {
 
 	bool metadataCurrent() const
 	{
-		// A draft's owner sets the schema's metadata before each draft it shows.
-		if (inspector.draft)
+		// The owner of a draft or of a bare snapshot sets the schema's metadata
+		// before each one it shows.
+		if (inspector.draft || inspector.snapshot)
 			return inspector.isCurrent();
-		if (!inspector || inspector.snapshot || !inspector.isCurrent())
+		if (!inspector || !inspector.isCurrent())
 			return false;
 		detail::ScalarEditorMetadata::EndpointIdentity identity{};
 		std::size_t n = 0;

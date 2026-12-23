@@ -14,6 +14,11 @@ Corrections: an application changes nothing.
   carry the same text. *Encoded:* stands under a typed number only when the type holds another one
   (`0.123456789` in an `f32`), and *Reset to default* is not offered for a value that is its default. The
   Watchlist's *Dec* keeps every digit; a recording, an exported table and the Modbus map are written as before.
+- **The Batch's "+" row takes what Ctrl+C copies.** An enum by its name, its code or the two together,
+  `mode=Idle (0)`, and a code with no name as it is copied, `mode=7 (no name)`; a name with another's code is
+  refused (*mode: Run is 1, not 2.*). Names of codes past 2^63 are taken too.
+- **A reply's enum keeps its type's name** in the Batch's item pane, `Mode` before the call and after it,
+  where it turned into `enum (u8)`.
 
 ## 1.1.0, with SDK 1.0.1 (December 2026)
 

@@ -74,6 +74,8 @@ bool await(const std::function<bool()>& done, int milliseconds = 10000)
 enum class Mode : std::uint8_t { Idle, Run, Fault };
 // Codes past what a double holds exactly, as a device with 64-bit ids has them.
 enum class Part : std::uint64_t { None = 0, Odd = 9007199254740993ULL };
+// The same, each code with its name.
+enum class Ticket : std::uint64_t { None = 0, Odd = 9007199254740993ULL, Last = 18446744073709551615ULL };
 
 struct Config {
 	float gain = 1.5F;
@@ -82,6 +84,11 @@ struct Config {
 };
 } // namespace
 
+template<>
+struct telemetry::reflection::EnumReflection<Ticket> {
+	static constexpr auto entries =
+	    enumEntries(enumEntry(Ticket::None, "None"), enumEntry(Ticket::Odd, "Odd"), enumEntry(Ticket::Last, "Last"));
+};
 template<>
 struct telemetry::reflection::TypeReflection<Config> {
 	static constexpr auto limits = telemetry::memberLimits(telemetry::unit("gain", "V/V"), telemetry::range("gain", 0, 10));
@@ -92,6 +99,7 @@ float voltage = 230.5F;
 std::uint64_t serial = 18446744073709551615ULL;
 std::array<std::uint16_t, 40> samples{};
 Part part = Part::Odd;
+Ticket choice = Ticket::None;
 Config config{};
 // What the device is asked for.
 unsigned voltageReads = 0, configWrites = 0;
@@ -130,6 +138,14 @@ Config getConfig() noexcept
 	if (configRead)
 		configRead();
 	return config;
+}
+
+// An enum that is a Field by itself, to write.
+Ticket getChoice() noexcept { return choice; }
+telemetry::WriteResult setChoice(Ticket value) noexcept
+{
+	choice = value;
+	return telemetry::WriteResult::Applied;
 }
 
 telemetry::CommandResult reset() noexcept
@@ -243,7 +259,8 @@ constexpr telemetry::Model model{
     telemetry::group("control", telemetry::command<&start>("Start"), telemetry::command<&go>("Go"),
                      telemetry::service<&scale>("Scale"), telemetry::service<&twice>("Twice")),
     telemetry::group("measure", telemetry::field<&readVoltage>("Voltage").unit("V").range(0, 300),
-                     telemetry::field("Serial", serial), telemetry::field("Samples", samples), telemetry::field("Part", part)),
+                     telemetry::field("Serial", serial), telemetry::field("Samples", samples), telemetry::field("Part", part),
+                     telemetry::field<&getChoice, &setChoice>("Choice")),
     telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"), telemetry::command<&reset>("Reset"))};
 
 // The device: what a firmware serves, on a port of this computer's.
@@ -2057,6 +2074,94 @@ void floatsAsMeant()
 	bench.close();
 }
 
+// BA-9: what Ctrl+C copies from a Batch item, the "+" row takes back whole; an
+// enum by its name, by its code or by the two together; and a reply's enum has
+// its type's name, in the Batch as in Details, before the call and after it.
+void batchTakesItsLines()
+{
+	config = {};
+	Bench bench;
+	auto& provider = *bench.provider;
+	const auto add = [&](const char* line) {
+		const auto answer = provider.addBatchPaths({QString::fromUtf8(line)});
+		const auto refused = answer.value(QStringLiteral("refused")).toList();
+		return refused.isEmpty() ? QString{} : refused.first().toMap().value(QStringLiteral("reason")).toString();
+	};
+	const auto taken = [&](const char* line, const char* copied) {
+		const auto why = add(line);
+		const auto last = provider.batchLines().value(provider.batchCount() - 1);
+		if (!why.isEmpty() || last != QLatin1String(copied))
+			std::fprintf(stderr, "'%s': %s, copied as '%s'\n", line, qPrintable(why), qPrintable(last));
+		CHECK(why.isEmpty() && last == QLatin1String(copied));
+	};
+	const auto refused = [&](const char* line, const char* words) {
+		const int before = provider.batchCount();
+		const auto why = add(line);
+		if (why != QString::fromUtf8(words))
+			std::fprintf(stderr, "'%s' is refused with: %s\n", line, qPrintable(why));
+		CHECK(why == QString::fromUtf8(words) && provider.batchCount() == before);
+	};
+	for (const char* mode : {"Run", "1", "Run (1)", "Run(1)", "run (1)", "0x1", "Run (0x01)"})
+		taken(qPrintable(QStringLiteral("control/Start rate=0.2 mode=%1 times=3").arg(QLatin1String(mode))),
+		      "control/Start rate=0.2 mode=Run (1) times=3");
+	taken("control/Start rate=2 times=3 mode=7", "control/Start rate=2 mode=7 (no name) times=3");
+	taken("control/Start rate=2 mode=7 (no name) times=3", "control/Start rate=2 mode=7 (no name) times=3");
+	taken("control/Start mode=Fault (2)", "control/Start rate=0 mode=Fault (2) times=0");
+	// A code that is not the name's, and no name of the type's.
+	refused("control/Start rate=2 mode=Run (2) times=3", "mode: Run is 1, not 2.");
+	refused("control/Start mode=Run (x)", "mode: Run is 1, not x.");
+	CHECK(add("control/Start mode=Walk (1) times=3").contains(QStringLiteral("Walk")));
+	CHECK(add("control/Start mode=Walk").contains(QStringLiteral("Walk")));
+	// An enum alone, codes past what a double holds, and a Field written whole.
+	taken("measure/Choice = Odd (9007199254740993)", "measure/Choice = Odd (9007199254740993)");
+	taken("measure/Choice = Last", "measure/Choice = Last (18446744073709551615)");
+	taken("measure/Choice = 18446744073709551615", "measure/Choice = Last (18446744073709551615)");
+	taken("measure/Choice = 5 (no name)", "measure/Choice = 5 (no name)");
+	taken("device/Config gain=0.2 enabled=false mode=Fault (2)", "device/Config gain=0.2 enabled=false mode=Fault (2)");
+	// The rest of what a line can hold.
+	taken("control/Scale value=NaN factor=-Infinity", "control/Scale value=NaN factor=-Infinity");
+	taken("control/Scale value=-0 factor=3.4028235e+38", "control/Scale value=-0 factor=3.4028235e+38");
+	taken("measure/Voltage", "measure/Voltage");
+
+	const auto copied = provider.batchLines();
+	CHECK(provider.batchCount() == copied.size() && copied.size() > 10);
+	CHECK(provider.clearBatch());
+	const auto pasted = provider.addBatchPaths(copied);
+	CHECK(pasted.value(QStringLiteral("refused")).toList().isEmpty() && provider.batchLines() == copied);
+
+	// The reply's types, row by row, with the shape and with the answer.
+	const auto types = [](QAbstractItemModel* rows) {
+		QStringList out;
+		const auto root = rows->index(0, 0);
+		if (rows->canFetchMore(root))
+			rows->fetchMore(root);
+		const auto parent = rows->rowCount(root) ? root : QModelIndex{};
+		for (int row = 0; row < rows->rowCount(parent); ++row)
+			out << rows->index(row, 0, parent).data(rows->roleNames().key("typeText", -1)).toString();
+		return out.join(QLatin1Char(' '));
+	};
+	CHECK(provider.clearBatch() && add("control/Scale value=2 factor=3").isEmpty() && add("measure/Part").isEmpty());
+	CHECK(provider.selectBatch(0));
+	QTest::qWait(10);
+	const auto responses = [&] { return provider.batchItem()->property("responses").value<QAbstractItemModel*>(); };
+	const auto values = [&] { return provider.batchItem()->property("values").value<QAbstractItemModel*>(); };
+	const auto shape = types(responses());
+	CHECK(shape == QStringLiteral("f32 Mode u64"));
+	CHECK(provider.executeBatch() && bench.idle());
+	CHECK(provider.selectBatch(0));
+	QTest::qWait(10);
+	if (types(responses()) != shape)
+		std::fprintf(stderr, "The reply's types were '%s', are '%s'\n", qPrintable(shape), qPrintable(types(responses())));
+	CHECK(types(responses()) == shape);
+	CHECK(provider.selectBatch(1));
+	QTest::qWait(10);
+	CHECK(types(values()) == QStringLiteral("Part"));
+	CHECK(provider.selectEndpoint(endpoint(provider.endpoints(), QStringLiteral("control/Scale"))));
+	CHECK(bench.idle() && types(provider.responses()) == shape);
+	CHECK(provider.callService() && bench.idle() && types(provider.responses()) == shape);
+	bench.close();
+}
+
 // DE-2: a Batch row says its request with the units; Ctrl+C, the "+" row's
 // form and BatchItemDetails::line() stay bare; the row's line typed into "+"
 // makes the same request; the item's pane stands still when the reply arrives
@@ -2142,11 +2247,14 @@ void batchUnits()
 	CHECK(await([&] { return !provider.batchPending() && !provider.busy(); }));
 	CHECK(provider.selectBatch(0));
 	QTest::qWait(200);
-	// The reply takes the dash's place and the unit stays. (What a reply moves is
-	// held in the units case of the dynamic checks: here the reply's enum also
-	// widens the Type column, which is not this change.)
+	// The reply takes the dash's place: the unit stays, and so do the columns,
+	// for the reply's enum keeps its type's name (BA-9).
 	const auto after = geometry();
 	CHECK(after.filter(QStringLiteral("valueUnit")).size() == after.filter(QStringLiteral("Cell ")).size());
+	if (before != after)
+		std::fprintf(stderr, "Before: %s\nAfter: %s\n", qPrintable(before.join(QStringLiteral("; "))),
+		             qPrintable(after.join(QStringLiteral("; "))));
+	CHECK(before == after);
 	// The pane's row menu copies the bare value, as Details' does.
 	auto* row = named(pane, QStringLiteral("valueRow"));
 	CHECK(row);
@@ -2167,8 +2275,7 @@ void batchUnits()
 	CHECK(bare.first() == QStringLiteral("control/Scale value=1000 factor=1000"));
 	add(QStringLiteral("control/Scale ") + line(0));
 	CHECK(line(2) == line(0) && provider.batchLines().at(2) == bare.first());
-	// The enum's "(0)" after its name is not taken by a "+" row, bare or not.
-	add(QStringLiteral("device/Config ") + QString(line(1)).remove(QStringLiteral(" (0)")));
+	add(QStringLiteral("device/Config ") + line(1));
 	CHECK(line(3) == line(1));
 	CHECK(provider.selectBatch(0));
 	CHECK(provider.batchItem()->property("line").toString() == QStringLiteral("value=1000 factor=1000"));
@@ -2190,6 +2297,7 @@ int main(int argc, char** argv)
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
 	if (application.arguments().contains(QStringLiteral("--units"))) {
 		floatsAsMeant();
+		batchTakesItsLines();
 		batchUnits();
 		std::printf("Qml session units checks=%u warnings=%u\n", checks, warnings);
 		return warnings == 0 ? 0 : 1;
@@ -2211,6 +2319,7 @@ int main(int argc, char** argv)
 	kept();
 	runs();
 	floatsAsMeant();
+	batchTakesItsLines();
 	batchUnits();
 	quietClose();
 	closeOnSilence();

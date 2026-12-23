@@ -246,7 +246,7 @@ public:
 	QVariantMap removeBatchItems(const QVariantList& uids, const QString& words = {});
 	QVariantMap batchKinds() const;
 	// Every item in the "+" row's own form, one per item (Ctrl+C, WL-10b):
-	// "device/Config", "device/Setpoint = 3", "adc/Config Gain=2 mode=Run",
+	// "device/Config", "device/Setpoint = 3", "adc/Config Gain=2 mode=Run (1)",
 	// "control/Scale value=2 factor=3" - a Batch pastes into a Batch.
 	QStringList batchLines() const;
 	QString deviceName() const;

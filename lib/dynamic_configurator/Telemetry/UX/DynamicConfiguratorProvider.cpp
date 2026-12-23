@@ -3253,6 +3253,43 @@ QString leafName(const QString& group)
 	return path_grammar::unescaped(QStringView(group).mid(path_grammar::lastSeparator(group, QLatin1Char('/')) + 1));
 }
 
+// An enum's value as a line has it, turned into the code to encode: a name
+// ("Idle"), a code, or both as a copied line writes them, "Idle (0)" and
+// "7 (no name)" (BA-9). A name with another's code is refused in `why`; what is
+// none of them stays as typed, for the type to refuse.
+QString enumCode(const request_arguments::Argument& argument, const QString& typed, QString& why)
+{
+	const auto encoded = [&argument](const QString& text) { return watch_format::encode(text, argument.value); };
+	const auto codeAt = [&argument](qsizetype at) {
+		const auto code = argument.codes.at(at);
+		return argument.value.scalar == WatchScalar::U64 ? QString::number(quint64(code)) : QString::number(code);
+	};
+	const auto named = [&argument](const QString& name) {
+		const auto known = std::min(argument.choices.size(), argument.codes.size());
+		for (const auto match : {Qt::CaseSensitive, Qt::CaseInsensitive})
+			for (qsizetype at = 0; at < known; ++at)
+				if (argument.choices.at(at).compare(name, match) == 0)
+					return at;
+		return qsizetype(-1);
+	};
+	if (const auto at = named(typed); at >= 0)
+		return codeAt(at);
+	static const QRegularExpression both(QStringLiteral("^([^\\s(]+)\\s*\\(\\s*([^)]*?)\\s*\\)$"));
+	const auto parts = both.match(typed);
+	if (!parts.hasMatch())
+		return typed;
+	const auto word = parts.captured(1);
+	if (typed.simplified() == schema_text::unnamedText(word))
+		return word;
+	const auto at = named(word);
+	if (at < 0)
+		return typed;
+	const auto meant = encoded(codeAt(at)), given = encoded(parts.captured(2));
+	if (!given.error.isEmpty() || given.value.size != meant.value.size || given.value.bytes != meant.value.bytes)
+		why = batchWords("%1 is %2, not %3.").arg(argument.choices.at(at), codeAt(at), parts.captured(2));
+	return codeAt(at);
+}
+
 // Values typed with an item in its own line form, "value=2 factor=3" (a
 // request of one value takes the value alone), set into its request at
 // their places; why not, in words (WL-10b). Missing ones keep their initial
@@ -3270,7 +3307,8 @@ QString setValues(const rt::RuntimeSchema& schema, TypeId type, QByteArray& byte
 	// it is that value's (Q2).
 	QString unitBefore;
 	const auto parts = tail.split(space, Qt::SkipEmptyParts);
-	for (const auto& token : parts) {
+	for (qsizetype next = 0; next < parts.size(); ++next) {
+		const auto& token = parts.at(next);
 		if (!unitBefore.isEmpty() && token == unitBefore) {
 			unitBefore.clear();
 			continue;
@@ -3290,10 +3328,17 @@ QString setValues(const rt::RuntimeSchema& schema, TypeId type, QByteArray& byte
 		if (!argument->scalar)
 			return batchWords("%1 of %2 is %3: set it on the item.").arg(argument->name, path, argument->typeText);
 		auto text = value;
-		// An enum by its name.
-		for (qsizetype at = 0; at < argument->choices.size() && at < argument->codes.size(); ++at)
-			if (argument->choices.at(at).compare(value, Qt::CaseInsensitive) == 0)
-				text = QString::number(argument->codes.at(at));
+		if (argument->value.enumeration) {
+			// The code after a name is this value's: "mode=Idle (0)".
+			if (next + 1 < parts.size() && parts.at(next + 1).startsWith(QLatin1Char('(')))
+				do
+					value += QLatin1Char(' ') + parts.at(++next);
+				while (!parts.at(next).endsWith(QLatin1Char(')')) && next + 1 < parts.size());
+			QString why;
+			text = enumCode(*argument, value, why);
+			if (!why.isEmpty())
+				return batchWords("%1: %2").arg(argument->name.isEmpty() ? path : argument->name, why);
+		}
 		const QString member = argument->name.isEmpty() ? path : path + QLatin1Char('.') + argument->name;
 		const auto utf8 = member.toUtf8();
 		const auto declared = argument->value.enumeration
