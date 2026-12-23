@@ -121,6 +121,15 @@ class TableRowsModel final : public QSortFilterProxyModel {
 	// Every column of the file in its own order, shown or not (CO-1c):
 	// [{heading, numeric}]. A new file changes it; an order does not.
 	Q_PROPERTY(QVariantList fileColumns READ fileColumns NOTIFY fileColumnsChanged)
+	// The rows the user selected, by the file's rows, so a sort, a filter or a
+	// moved column keeps them; a hidden row is not selected any more. The
+	// revision changes whenever isPicked() may answer otherwise: other rows
+	// selected, or the rows in another order.
+	Q_PROPERTY(int pickedCount READ pickedCount NOTIFY pickedChanged)
+	Q_PROPERTY(int pickedRevision READ pickedRevision NOTIFY pickedChanged)
+	// The funnel's groups: [{group, value, word, tip, count, chosen}], by
+	// group. In a group any chosen entry keeps a row; nothing chosen, all.
+	Q_PROPERTY(QVariantList choices READ choices NOTIFY choicesChanged)
 public:
 	static constexpr int maxMatches = 100000;
 
@@ -166,12 +175,42 @@ public:
 	// A shown row, or everything shown with the headings, as "tsv" or "csv".
 	Q_INVOKABLE QString rowText(int row, const QString& format) const;
 	Q_INVOKABLE QString shownText(const QString& format) const;
+	Q_INVOKABLE QString kind(int column) const;
+
+	// ---- selected rows (shown row numbers in and out) ----
+	int pickedCount() const noexcept { return pickedCount_; }
+	int pickedRevision() const noexcept { return pickedRevision_; }
+	Q_INVOKABLE bool isPicked(int row) const;
+	Q_INVOKABLE void togglePicked(int row);
+	// Remembers the selection pickRange() may add to.
+	Q_INVOKABLE void holdPicked();
+	// The rows from..to, alone or added to what holdPicked() remembered.
+	Q_INVOKABLE void pickRange(int from, int to, bool keep);
+	Q_INVOKABLE void pickAll();
+	Q_INVOKABLE void clearPicked();
+	// The selected rows as shown, in order.
+	Q_INVOKABLE QVariantList pickedRows() const;
+	// The file's row behind a shown row, and the other way; -1 when none.
+	Q_INVOKABLE int sourceRow(int row) const;
+	Q_INVOKABLE int rowOfSource(int sourceRow) const;
+	// Shown rows as lines, the shown columns in "tsv" or "csv", with their
+	// titles or not; the lines of one of the file's columns, shown or not.
+	Q_INVOKABLE QString rowsText(const QVariantList& rows, bool titles, const QString& format) const;
+	Q_INVOKABLE QString columnText(const QVariantList& rows, const QString& heading) const;
+	Q_INVOKABLE int fileColumnOf(const QString& heading) const;
+
+	// ---- the funnel ----
+	QVariantList choices() const;
+	Q_INVOKABLE void toggleChoice(int group, int value);
+	Q_INVOKABLE void clearChoices();
 
 Q_SIGNALS:
 	void sortChanged();
 	void shownChanged();
 	void matchesChanged();
 	void fileColumnsChanged();
+	void pickedChanged();
+	void choicesChanged();
 
 protected:
 	bool lessThan(const QModelIndex& left, const QModelIndex& right) const override;
@@ -184,8 +223,16 @@ private:
 	void readKeys();
 	// Shows what the filter keeps, in one pass over the rows.
 	void refilter();
+	// picked_ and held_ as long as the file has rows.
+	void sizePicks() const;
+	void picksChanged();
+	bool passesChoices(int sourceRow) const;
 
 	FileTableModel* table_;
+	mutable std::vector<char> picked_, held_;
+	int pickedCount_ = 0, pickedRevision_ = 0;
+	// Chosen funnel entries as (group, value).
+	std::vector<std::pair<int, int>> chosen_;
 	std::vector<double> numberKeys_;
 	std::vector<QString> textKeys_;
 	QString filter_, findText_;

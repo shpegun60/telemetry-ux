@@ -27,6 +27,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QStringList>
 #include <QtCore/QUrl>
+#include <QtCore/QVariantList>
 #include <Telemetry/UX/FileTextModels.hpp>
 #include <Telemetry/UX/UndoHistory.hpp>
 #include <functional>
@@ -61,6 +62,19 @@ public:
 	// open, and the table is then empty.
 	bool setText(const QString& text);
 	void clear();
+	// Rows that are not a CSV (a codec's table): every row as wide as the
+	// headings. A column's kind says how it is sorted and drawn: "number",
+	// "hex" (sorted as a number, fixed font), "code" (fixed font) or "" (text).
+	// A choice group narrows the rows by one value of each row (the table's
+	// funnel): groups[g] is its entries [{word, tip}] and facets[row][g] the
+	// row's entry.
+	void setRows(const QStringList& headings, std::vector<QStringList> rows, const QStringList& kinds,
+	             std::vector<QVariantList> groups = {}, std::vector<std::vector<int>> facets = {});
+	// The shown column's kind.
+	QString kind(int column) const;
+	const std::vector<QVariantList>& choiceGroups() const noexcept { return groups_; }
+	// The row's entry in the group, or -1.
+	int facet(int row, int group) const noexcept;
 	int rowCount(const QModelIndex& parent = {}) const override;
 	int columnCount(const QModelIndex& parent = {}) const override;
 	QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
@@ -70,6 +84,8 @@ public:
 	// A cell's text without a QVariant, for sorting and filtering many rows;
 	// empty outside the table.
 	const QString& cell(int row, int column) const noexcept;
+	// The same by the file's column, shown or not.
+	const QString& fileCell(int row, int fileColumn) const noexcept;
 
 	// The columns shown, as the file's columns in their order (CO-1c): the
 	// model's columns are these, the rest are not shown. Empty shows every
@@ -87,8 +103,10 @@ public:
 private:
 	QStringList header_;
 	std::vector<QStringList> rows_;
-	std::vector<bool> numeric_;
+	QStringList kinds_;
 	std::vector<int> order_;
+	std::vector<QVariantList> groups_;
+	std::vector<std::vector<int>> facets_;
 };
 
 // What a codec knows of a file before it parses it.

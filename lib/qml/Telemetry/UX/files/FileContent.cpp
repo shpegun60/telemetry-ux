@@ -125,8 +125,10 @@ bool FileTableModel::setText(const QString& text)
 	beginResetModel();
 	header_.clear();
 	rows_.clear();
-	numeric_.clear();
+	kinds_.clear();
 	order_.clear();
+	groups_.clear();
+	facets_.clear();
 	const bool parsed = parseCsv(text, records) && !records.empty() && !records.front().isEmpty();
 	if (parsed) {
 		header_ = records.front();
@@ -139,7 +141,8 @@ bool FileTableModel::setText(const QString& text)
 		for (auto& row : rows_)
 			while (row.size() < columns)
 				row << QString();
-		numeric_.assign(static_cast<std::size_t>(columns), true);
+		for (qsizetype column = 0; column < columns; ++column)
+			kinds_ << QStringLiteral("number");
 		for (qsizetype column = 0; column < columns; ++column) {
 			bool any = false;
 			for (const auto& row : rows_) {
@@ -150,12 +153,12 @@ bool FileTableModel::setText(const QString& text)
 				bool number = false;
 				cell.trimmed().toDouble(&number);
 				if (!number) {
-					numeric_[static_cast<std::size_t>(column)] = false;
+					kinds_[column].clear();
 					break;
 				}
 			}
 			if (!any)
-				numeric_[static_cast<std::size_t>(column)] = false;
+				kinds_[column].clear();
 		}
 	}
 	endResetModel();
@@ -167,9 +170,43 @@ void FileTableModel::clear()
 	beginResetModel();
 	header_.clear();
 	rows_.clear();
-	numeric_.clear();
+	kinds_.clear();
 	order_.clear();
+	groups_.clear();
+	facets_.clear();
 	endResetModel();
+}
+
+void FileTableModel::setRows(const QStringList& headings, std::vector<QStringList> rows, const QStringList& kinds,
+                             std::vector<QVariantList> groups, std::vector<std::vector<int>> facets)
+{
+	beginResetModel();
+	header_ = headings;
+	rows_ = std::move(rows);
+	for (auto& row : rows_)
+		while (row.size() < header_.size())
+			row << QString();
+	kinds_ = kinds;
+	while (kinds_.size() < header_.size())
+		kinds_ << QString();
+	order_.clear();
+	groups_ = std::move(groups);
+	facets_ = std::move(facets);
+	endResetModel();
+}
+
+QString FileTableModel::kind(int column) const
+{
+	const int file = fileColumn(column);
+	return file >= 0 ? kinds_.value(file) : QString{};
+}
+
+int FileTableModel::facet(int row, int group) const noexcept
+{
+	if (row < 0 || row >= static_cast<int>(facets_.size()) || group < 0 ||
+	    group >= static_cast<int>(facets_[static_cast<std::size_t>(row)].size()))
+		return -1;
+	return facets_[static_cast<std::size_t>(row)][static_cast<std::size_t>(group)];
 }
 
 bool FileTableModel::setColumnOrder(std::vector<int> order)
@@ -203,8 +240,8 @@ int FileTableModel::fileColumn(int column) const noexcept
 
 bool FileTableModel::fileNumeric(int fileColumn) const noexcept
 {
-	return fileColumn >= 0 && fileColumn < static_cast<int>(numeric_.size()) &&
-	       numeric_[static_cast<std::size_t>(fileColumn)];
+	return fileColumn >= 0 && fileColumn < static_cast<int>(kinds_.size()) &&
+	       kinds_.at(fileColumn) == QLatin1String("number");
 }
 
 int FileTableModel::rowCount(const QModelIndex& parent) const
@@ -226,6 +263,14 @@ const QString& FileTableModel::cell(int row, int column) const noexcept
 	if (row < 0 || row >= rowCount() || file < 0)
 		return none;
 	return rows_[static_cast<std::size_t>(row)].at(file);
+}
+
+const QString& FileTableModel::fileCell(int row, int fileColumn) const noexcept
+{
+	static const QString none;
+	if (row < 0 || row >= rowCount() || fileColumn < 0 || fileColumn >= fileColumnCount())
+		return none;
+	return rows_[static_cast<std::size_t>(row)].at(fileColumn);
 }
 
 QVariant FileTableModel::data(const QModelIndex& index, int role) const

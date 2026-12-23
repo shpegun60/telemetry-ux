@@ -45,6 +45,16 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   descriptor view has the same header. A width is now kept to a 64th of an em (it was a quarter), and a
   glyph column beside the panel's edge may be widened; the saved layouts' format is unchanged.
 
+- **The Viewer's Table mode selects and copies rows.** A drag (past an edge the view scrolls on),
+  Shift+click and Ctrl+click select rows; a click alone only marks the cell. Ctrl+C copies the selected rows
+  with tabs and no titles (with none selected the cell, as before), Ctrl+Shift+C the same rows with their
+  titles, Ctrl+A all rows shown, Esc none; a sort, a filter and a moved column keep the selection of the rows
+  still shown. The count under the filter says how many are selected, and while a column is sorted, by which,
+  with *Back to file order*. **The first column stays** when the others scroll, the scroll bars stand beside
+  the rows. The menu's *Copy row* is now *Copy with titles*.
+  `TablePane` adds `stay`, `stayShown` and its keys; a host that read its `view` sees only the columns that
+  scroll (the ones that stay are a second view).
+
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 
 A correction release: an application changes nothing.

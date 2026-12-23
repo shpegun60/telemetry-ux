@@ -1716,6 +1716,228 @@ ApplicationWindow {
 	CHECK(pane->property("anchorLine").toInt() == -1 && current() == 0);
 	warnings.removeIf([](const QString& said) { return said.startsWith(QStringLiteral("Mouse event at")); });
 }
+// The table's rows as the user takes them (MV-1a): the first column stays when
+// the others scroll, the bars stand beside the rows, a drag, Shift and Ctrl
+// select rows that a sort, a filter and a moved column keep, and the keys copy
+// them; then 5,000 rows within 100 ms a step.
+void tableSelection(const QString& folder)
+{
+	const auto path = folder + QStringLiteral("/selection.csv");
+	{
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly));
+		QByteArray text = "time";
+		for (int c = 1; c < 16; ++c)
+			text += ",column " + QByteArray::number(c);
+		text += '\n';
+		for (int r = 0; r < 60; ++r) {
+			text += "t" + QByteArray::number(r);
+			for (int c = 1; c < 16; ++c)
+				text += ',' + (c == 1 ? (r % 2 ? QByteArray("odd") : QByteArray("even")) : QByteArray::number(r * 100 + c));
+			text += '\n';
+		}
+		file.write(text);
+	}
+	telemetry::ux::FileContent content;
+	content.setDevicePath(QStringLiteral("/logs/selection.csv"));
+	content.setLocalFile(path);
+	QQmlEngine engine;
+	QQmlComponent component(&engine);
+	component.setData("import QtQuick\nimport QtQuick.Controls\nimport Telemetry.UX\n"
+	                  "ApplicationWindow { id: w; width: 700; height: 400; visible: true\n"
+	                  "  required property var shown\n"
+	                  "  TablePane { objectName: \"pane\"; anchors.fill: parent; anchors.bottomMargin: 40; content: w.shown } }",
+	                  QUrl());
+	std::unique_ptr<QObject> made(component.createWithInitialProperties(
+	    {{QStringLiteral("shown"), QVariant::fromValue<QObject*>(&content)}}));
+	if (!made)
+		std::fprintf(stderr, "%s\n", qPrintable(component.errorString()));
+	auto* window = qobject_cast<QQuickWindow*>(made.get());
+	CHECK(window);
+	window->requestActivate();
+	auto* pane = visualChild(window->contentItem(), QStringLiteral("pane"));
+	auto* rows = content.rows() ? qobject_cast<telemetry::ux::TableRowsModel*>(content.rows()) : nullptr;
+	CHECK(pane && rows);
+	QQuickItem* table = nullptr;
+	QQuickItem* stay = nullptr;
+	CHECK(await([&] {
+		table = visualChild(window->contentItem(), QStringLiteral("fileViewerTable"));
+		stay = visualChild(window->contentItem(), QStringLiteral("fileViewerTableStay"));
+		return table && stay && table->property("rows").toInt() == 60 && pane->property("stayShown").toInt() == 1;
+	}));
+	QTest::qWait(100);
+	const auto cell = [&](int row, int column) {
+		QQuickItem* view = column < pane->property("stayShown").toInt() ? stay : table;
+		QQuickItem* item = nullptr;
+		QMetaObject::invokeMethod(view, "itemAtCell", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(QPoint, QPoint(column, row)));
+		return item;
+	};
+	const auto point = [&](int row, int column) {
+		auto* item = cell(row, column);
+		return item ? item->mapToScene(QPointF(12, item->height() / 2)).toPoint() : QPoint(-1, -1);
+	};
+	const auto click = [&](int row, int column, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+		QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 10);
+		QTest::mouseClick(window, Qt::LeftButton, modifiers, point(row, column));
+		QCoreApplication::processEvents();
+	};
+	const auto key = [&](int code, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+		QTest::keyClick(window, Qt::Key(code), modifiers);
+		QCoreApplication::processEvents();
+	};
+	const auto picked = [&] {
+		QStringList out;
+		for (const auto& row : rows->pickedRows())
+			out << rows->cellText(row.toInt(), 0);
+		return out.join(QLatin1Char(' '));
+	};
+	const auto words = [&] { return visualChild(window->contentItem(), QStringLiteral("tableShown"))->property("text").toString(); };
+	const auto clipboard = [] { return QGuiApplication::clipboard()->text(); };
+
+	// The bars are beside the rows.
+	auto* down = visualChild(window->contentItem(), QStringLiteral("fileViewerTableVerticalBar"));
+	auto* across = visualChild(window->contentItem(), QStringLiteral("fileViewerTableHorizontalBar"));
+	CHECK(down && down->isVisible() && across && across->isVisible());
+	CHECK(down->mapToScene(QPointF(0, 0)).x() >= table->mapToScene(QPointF(table->width(), 0)).x() - 0.5);
+	CHECK(across->mapToScene(QPointF(0, 0)).y() >= table->mapToScene(QPointF(0, table->height())).y() - 0.5);
+	CHECK(std::abs(across->mapToScene(QPointF(0, 0)).x() - table->mapToScene(QPointF(0, 0)).x()) < 0.5);
+	// The first column stays when the others scroll.
+	const auto timeAt = point(0, 0);
+	table->setProperty("contentX", 400.0);
+	QTest::qWait(50);
+	CHECK(point(0, 0) == timeAt && cell(0, 0)->property("display").toString() == QStringLiteral("t0"));
+	table->setProperty("contentX", 0.0);
+	QTest::qWait(50);
+
+	// A click marks the cell and selects nothing.
+	click(2, 0);
+	CHECK(rows->pickedCount() == 0 && words() == QStringLiteral("60 rows"));
+	CHECK(cell(2, 0)->property("current").toBool());
+	// Ctrl+C then copies the cell.
+	key(Qt::Key_C, Qt::ControlModifier);
+	CHECK(clipboard() == QStringLiteral("t2"));
+	// A drag selects the rows it passes; across the two parts.
+	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 10);
+	QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, point(2, 0));
+	QTest::mouseMove(window, point(3, 1), 10);
+	QTest::mouseMove(window, point(5, 2), 10);
+	QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, point(5, 2), 10);
+	CHECK(await([&] { return rows->pickedCount() == 4; }));
+	CHECK(picked() == QStringLiteral("t2 t3 t4 t5") && words() == QStringLiteral("4 rows selected"));
+	CHECK(cell(3, 0)->property("picked").toBool() && !cell(6, 0)->property("picked").toBool());
+	key(Qt::Key_C, Qt::ControlModifier);
+	CHECK(clipboard().count(QLatin1Char('\n')) == 3 && clipboard().startsWith(QStringLiteral("t2\teven\t202\t")));
+	key(Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+	CHECK(clipboard().count(QLatin1Char('\n')) == 4 && clipboard().startsWith(QStringLiteral("time\tcolumn 1\t")));
+	// Shift+click to a row, Ctrl+click one in and out.
+	click(7, 0, Qt::ShiftModifier);
+	CHECK(picked() == QStringLiteral("t2 t3 t4 t5 t6 t7"));
+	click(9, 0, Qt::ControlModifier);
+	CHECK(picked() == QStringLiteral("t2 t3 t4 t5 t6 t7 t9"));
+	click(3, 1, Qt::ControlModifier);
+	CHECK(picked() == QStringLiteral("t2 t4 t5 t6 t7 t9"));
+	// A sort keeps the rows; so does a moved column.
+	rows->sortColumn(2, true);
+	CHECK(rows->pickedCount() == 6 && picked() == QStringLiteral("t9 t7 t6 t5 t4 t2"));
+	CHECK(await([&] { return visualChild(window->contentItem(), QStringLiteral("tableSortedBy"))->isVisible(); }));
+	auto* layout = child(pane, "tableColumnLayout");
+	bool done = false;
+	CHECK(layout && QMetaObject::invokeMethod(layout, "move", Q_RETURN_ARG(bool, done),
+	                                          Q_ARG(QString, QStringLiteral("column 3")), Q_ARG(int, 1)));
+	CHECK(done && await([&] { return rows->heading(1) == QStringLiteral("column 3"); }));
+	CHECK(rows->pickedCount() == 6);
+	CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, done)));
+	CHECK(await([&] { return rows->heading(1) == QStringLiteral("column 1"); }));
+	rows->clearSort();
+	// A filter: of the selected rows those still shown.
+	rows->setFilter(QStringLiteral("even"));
+	CHECK(picked() == QStringLiteral("t2 t4 t6") && words() == QStringLiteral("3 rows selected"));
+	rows->setFilter(QString());
+	CHECK(picked() == QStringLiteral("t2 t4 t6"));
+	// The keys: Esc none, Ctrl+A all shown, Shift+arrows a range, Ctrl+Space.
+	CHECK(QMetaObject::invokeMethod(pane, "focusContent"));
+	key(Qt::Key_Escape);
+	CHECK(rows->pickedCount() == 0);
+	key(Qt::Key_A, Qt::ControlModifier);
+	CHECK(rows->pickedCount() == 60 && words() == QStringLiteral("60 rows selected"));
+	key(Qt::Key_Home, Qt::ControlModifier);
+	CHECK(rows->pickedCount() == 0);
+	key(Qt::Key_Down, Qt::ShiftModifier);
+	key(Qt::Key_Down, Qt::ShiftModifier);
+	CHECK(picked() == QStringLiteral("t0 t1 t2"));
+	key(Qt::Key_Space, Qt::ControlModifier);
+	CHECK(picked() == QStringLiteral("t0 t1"));
+	key(Qt::Key_End, Qt::ControlModifier);
+	CHECK(await([&] { return cell(59, 0) && cell(59, 0)->property("current").toBool(); }));
+	CHECK(rows->pickedCount() == 0);
+	key(Qt::Key_Home, Qt::ControlModifier);
+	// A right click on a selected row keeps the selection; elsewhere it ends.
+	click(1, 0);
+	click(4, 0, Qt::ShiftModifier);
+	const auto menuClick = [&](int row) {
+		QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 10);
+		QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, point(row, 0));
+		auto* menu = child(pane, "tableMenu");
+		CHECK(menu && await([&] { return menu->property("opened").toBool(); }));
+		const auto text = child(pane, "tableCopy")->property("text").toString();
+		QMetaObject::invokeMethod(menu, "close");
+		CHECK(await([&] { return !menu->property("visible").toBool(); }));
+		return text;
+	};
+	CHECK(menuClick(2) == QStringLiteral("&Copy 4 rows\tCtrl+C") && rows->pickedCount() == 4);
+	CHECK(menuClick(8) == QStringLiteral("&Copy cell\tCtrl+C") && rows->pickedCount() == 0);
+	// A drag past the bottom edge scrolls on and selects on.
+	table->setProperty("contentY", 0.0);
+	QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 10);
+	const auto from = point(1, 0);
+	const auto below = QPoint(from.x(), int(table->mapToScene(QPointF(0, table->height())).y()) + 20);
+	QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+	QTest::mouseMove(window, from + QPoint(0, 30), 10);
+	QTest::mouseMove(window, below, 10);
+	CHECK(await([&] { return rows->pickedCount() > 30; }));
+	QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, below, 10);
+	CHECK(table->property("contentY").toReal() > 100);
+
+	// 5,000 rows: filter, find, sort and Ctrl+A each within 100 ms.
+	{
+		const auto big = folder + QStringLiteral("/big.csv");
+		QFile file(big);
+		CHECK(file.open(QIODevice::WriteOnly));
+		QByteArray text = "time";
+		for (int c = 1; c < 16; ++c)
+			text += ",column " + QByteArray::number(c);
+		text += '\n';
+		for (int r = 0; r < 5000; ++r) {
+			text += "t" + QByteArray::number(r);
+			for (int c = 1; c < 16; ++c)
+				text += ',' + QByteArray::number((r * 7919 + c) % 5003);
+			text += '\n';
+		}
+		file.write(text);
+		file.close();
+		content.setLocalFile(big);
+		CHECK(await([&] { return table->property("rows").toInt() == 5000; }));
+		QTest::qWait(200);
+		QElapsedTimer timer;
+		const auto took = [&](const std::function<void()>& step) {
+			timer.start();
+			step();
+			QCoreApplication::processEvents();
+			return timer.nsecsElapsed() / 1e6;
+		};
+		const auto find = took([&] { rows->find(QStringLiteral("t4999"), true, 0, 0); });
+		const auto filter = took([&] { rows->setFilter(QStringLiteral("1")); });
+		rows->setFilter(QString());
+		const auto sort = took([&] { rows->sortColumn(3, false); });
+		CHECK(QMetaObject::invokeMethod(pane, "focusContent"));
+		const auto all = took([&] { key(Qt::Key_A, Qt::ControlModifier); });
+		CHECK(rows->pickedCount() == 5000);
+		const auto sortAll = took([&] { rows->sortColumn(4, true); });
+		std::printf("5000 rows x 16: find %.1f ms, filter %.1f ms, sort %.1f ms, Ctrl+A %.1f ms, sort all selected %.1f ms\n",
+		            find, filter, sort, all, sortAll);
+		CHECK(find < 100 && filter < 100 && sort < 100 && all < 100 && sortAll < 100);
+	}
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -1741,6 +1963,7 @@ int main(int argc, char** argv)
 	toolIcons();
 	toolReasons();
 	textSelection(folder.path());
+	tableSelection(folder.path());
 
 	Peer peer;
 	qt::ConnectionSession session;

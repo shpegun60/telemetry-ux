@@ -330,12 +330,26 @@ TableRowsModel::TableRowsModel(FileTableModel* source, QObject* parent) : QSortF
 {
 	setSourceModel(source);
 	setDynamicSortFilter(false);
+	// The same rows in another order: the selected ones stand elsewhere.
+	connect(this, &QAbstractItemModel::layoutChanged, this, [this] {
+		++pickedRevision_;
+		Q_EMIT pickedChanged();
+	});
 	// The file read again (Reload): the same filter and sort, while its column is still there.
 	connect(source, &QAbstractItemModel::modelReset, this, [this] {
 		clearFind();
 		if (sorted_ >= table_->columnCount()) {
 			sorted_ = -1;
 			descending_ = false;
+		}
+		// A new file has its own rows: nothing is selected or chosen. A new
+		// order of columns keeps both.
+		if (!reordering_) {
+			picked_.clear();
+			held_.clear();
+			chosen_.clear();
+			picksChanged();
+			Q_EMIT choicesChanged();
 		}
 		readKeys();
 		sort(sorted_, descending_ ? Qt::DescendingOrder : Qt::AscendingOrder);
@@ -433,13 +447,14 @@ void TableRowsModel::readKeys()
 		return;
 	const auto rows = table_->rowCount();
 	textKeys_.resize(static_cast<std::size_t>(rows));
-	if (numeric(sorted_))
+	const bool hex = kind(sorted_) == QLatin1String("hex");
+	if (hex || numeric(sorted_))
 		numberKeys_.resize(static_cast<std::size_t>(rows));
 	for (int row = 0; row < rows; ++row) {
 		auto text = table_->cell(row, sorted_).trimmed();
 		if (!numberKeys_.empty()) {
 			bool ok = false;
-			const double value = text.toDouble(&ok);
+			const double value = hex ? double(text.toULongLong(&ok, 16)) : text.toDouble(&ok);
 			// An empty cell or NaN is no number: NaN as the key says so.
 			numberKeys_[static_cast<std::size_t>(row)] = ok ? value : std::nan("");
 		}
@@ -519,14 +534,26 @@ void TableRowsModel::refilter()
 	// The shown rows made again in one pass, the sort with them - not removed
 	// and inserted interval by interval, which in a large table is slow.
 	invalidate();
+	// A row the filter hid is not selected any more.
+	sizePicks();
+	bool dropped = false;
+	for (std::size_t row = 0; row < picked_.size(); ++row) {
+		if (picked_[row] && !filterAcceptsRow(static_cast<int>(row), {})) {
+			picked_[row] = 0;
+			--pickedCount_;
+			dropped = true;
+		}
+	}
+	if (dropped)
+		picksChanged();
 }
 
 bool TableRowsModel::filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const
 {
+	if (sourceParent.isValid() || !table_ || !passesChoices(sourceRow))
+		return false;
 	if (filter_.isEmpty())
 		return true;
-	if (sourceParent.isValid() || !table_)
-		return false;
 	for (int column = 0; column < table_->columnCount(); ++column)
 		if (table_->cell(sourceRow, column).contains(filter_, Qt::CaseInsensitive))
 			return true;
@@ -638,6 +665,211 @@ QString TableRowsModel::rowText(int row, const QString& format) const
 	for (int column = 0; column < columnCount(); ++column)
 		cells << cellText(row, column);
 	return joined(cells, format);
+}
+
+QString TableRowsModel::kind(int column) const
+{
+	return table_ ? table_->kind(column) : QString{};
+}
+
+// ---- selected rows ---------------------------------------------------------
+
+void TableRowsModel::sizePicks() const
+{
+	const auto rows = static_cast<std::size_t>(table_ ? table_->rowCount() : 0);
+	if (picked_.size() != rows)
+		picked_.assign(rows, 0);
+	if (held_.size() != rows)
+		held_.assign(rows, 0);
+}
+
+void TableRowsModel::picksChanged()
+{
+	++pickedRevision_;
+	pickedCount_ = static_cast<int>(std::count(picked_.begin(), picked_.end(), 1));
+	Q_EMIT pickedChanged();
+}
+
+int TableRowsModel::sourceRow(int row) const
+{
+	return mapToSource(index(row, 0)).row();
+}
+
+int TableRowsModel::rowOfSource(int sourceRow) const
+{
+	if (!table_ || sourceRow < 0 || sourceRow >= table_->rowCount())
+		return -1;
+	return mapFromSource(table_->index(sourceRow, 0)).row();
+}
+
+bool TableRowsModel::isPicked(int row) const
+{
+	const int source = sourceRow(row);
+	return source >= 0 && source < static_cast<int>(picked_.size()) && picked_[static_cast<std::size_t>(source)];
+}
+
+void TableRowsModel::togglePicked(int row)
+{
+	const int source = sourceRow(row);
+	if (source < 0)
+		return;
+	sizePicks();
+	picked_[static_cast<std::size_t>(source)] ^= 1;
+	picksChanged();
+}
+
+void TableRowsModel::holdPicked()
+{
+	sizePicks();
+	held_ = picked_;
+}
+
+void TableRowsModel::pickRange(int from, int to, bool keep)
+{
+	sizePicks();
+	std::vector<char> next = keep ? held_ : std::vector<char>(picked_.size(), 0);
+	if (from >= 0 && to >= 0)
+		for (int row = std::min(from, to); row <= std::max(from, to) && row < rowCount(); ++row)
+			next[static_cast<std::size_t>(sourceRow(row))] = 1;
+	if (next == picked_)
+		return;
+	picked_ = std::move(next);
+	picksChanged();
+}
+
+void TableRowsModel::pickAll()
+{
+	sizePicks();
+	// Every row of the file shown: no need to ask which.
+	const bool all = rowCount() == static_cast<int>(picked_.size());
+	std::vector<char> next(picked_.size(), all ? 1 : 0);
+	for (int row = 0; !all && row < rowCount(); ++row)
+		next[static_cast<std::size_t>(sourceRow(row))] = 1;
+	if (next == picked_)
+		return;
+	picked_ = std::move(next);
+	picksChanged();
+}
+
+void TableRowsModel::clearPicked()
+{
+	if (pickedCount_ == 0)
+		return;
+	std::fill(picked_.begin(), picked_.end(), 0);
+	picksChanged();
+}
+
+QVariantList TableRowsModel::pickedRows() const
+{
+	QVariantList rows;
+	if (pickedCount_ == 0)
+		return rows;
+	for (int row = 0; row < rowCount(); ++row)
+		if (isPicked(row))
+			rows << row;
+	return rows;
+}
+
+QString TableRowsModel::rowsText(const QVariantList& rows, bool titles, const QString& format) const
+{
+	QStringList lines;
+	if (titles) {
+		QStringList headings;
+		for (int column = 0; column < columnCount(); ++column)
+			headings << heading(column);
+		lines << joined(headings, format);
+	}
+	for (const auto& row : rows)
+		lines << rowText(row.toInt(), format);
+	return lines.join(QLatin1Char('\n'));
+}
+
+int TableRowsModel::fileColumnOf(const QString& heading) const
+{
+	return table_ ? static_cast<int>(table_->fileHeadings().indexOf(heading)) : -1;
+}
+
+QString TableRowsModel::columnText(const QVariantList& rows, const QString& heading) const
+{
+	const int column = fileColumnOf(heading);
+	QStringList lines;
+	for (const auto& row : rows) {
+		const int source = sourceRow(row.toInt());
+		if (source >= 0 && column >= 0)
+			lines << table_->fileCell(source, column);
+	}
+	return lines.join(QLatin1Char('\n'));
+}
+
+// ---- the funnel ------------------------------------------------------------
+
+bool TableRowsModel::passesChoices(int sourceRow) const
+{
+	// Any chosen entry of a group keeps the row; every group with a choice.
+	for (std::size_t i = 0; i < chosen_.size(); ++i) {
+		const int group = chosen_[i].first;
+		bool asked = false, kept = false;
+		for (const auto& [other, value] : chosen_) {
+			if (other != group)
+				continue;
+			asked = true;
+			kept = kept || table_->facet(sourceRow, group) == value;
+		}
+		if (asked && !kept)
+			return false;
+	}
+	return true;
+}
+
+QVariantList TableRowsModel::choices() const
+{
+	QVariantList out;
+	if (!table_)
+		return out;
+	const auto& groups = table_->choiceGroups();
+	for (int group = 0; group < static_cast<int>(groups.size()); ++group) {
+		const auto& entries = groups[static_cast<std::size_t>(group)];
+		std::vector<int> counts(static_cast<std::size_t>(entries.size()), 0);
+		for (int row = 0; row < table_->rowCount(); ++row)
+			if (const int value = table_->facet(row, group); value >= 0 && value < static_cast<int>(counts.size()))
+				++counts[static_cast<std::size_t>(value)];
+		for (int value = 0; value < static_cast<int>(entries.size()); ++value) {
+			if (counts[static_cast<std::size_t>(value)] == 0)
+				continue;
+			auto entry = entries.at(value).toMap();
+			entry.insert(QStringLiteral("group"), group);
+			entry.insert(QStringLiteral("value"), value);
+			entry.insert(QStringLiteral("count"), counts[static_cast<std::size_t>(value)]);
+			entry.insert(QStringLiteral("chosen"),
+			             std::find(chosen_.begin(), chosen_.end(), std::pair{group, value}) != chosen_.end());
+			out << entry;
+		}
+	}
+	return out;
+}
+
+void TableRowsModel::toggleChoice(int group, int value)
+{
+	const std::pair choice{group, value};
+	if (const auto at = std::find(chosen_.begin(), chosen_.end(), choice); at != chosen_.end())
+		chosen_.erase(at);
+	else
+		chosen_.push_back(choice);
+	clearFind();
+	refilter();
+	Q_EMIT shownChanged();
+	Q_EMIT choicesChanged();
+}
+
+void TableRowsModel::clearChoices()
+{
+	if (chosen_.empty())
+		return;
+	chosen_.clear();
+	clearFind();
+	refilter();
+	Q_EMIT shownChanged();
+	Q_EMIT choicesChanged();
 }
 
 QString TableRowsModel::shownText(const QString& format) const

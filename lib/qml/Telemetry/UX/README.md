@@ -966,6 +966,18 @@ UndoButtons { router: router }
   at all - no boxes, no Add bar, no Watch in its menu - for a second device's
   tree beside the first.
 
+## The Viewer's table
+
+`TablePane` shows a CSV's rows, and `ModbusMapView` the values of a device's Modbus map on the same
+table. A heading sorts, *Filter rows* (Ctrl+L) narrows the rows and Find (Ctrl+F, F3) walks the shown cells.
+
+- The first `stay` columns (1; 2 in the map) do not scroll sideways, as long as they take no more than half
+  the view. Both scroll bars stand beside the rows.
+- A click marks a cell; a drag, Shift+click and Ctrl+click select rows. Keys: arrows, Page Up and Down, Home
+  and End (with Ctrl the first and last row; with Shift a range), Ctrl+Space, Ctrl+A, Esc, Ctrl+C the
+  selected rows or the cell, Ctrl+Shift+C with their titles, Menu / Shift+F10. The copies are the columns
+  shown, as shown, with tabs.
+
 ## Columns the user arranges (CO-1)
 
 Every panel with column titles lets the user move, size and hide its columns
