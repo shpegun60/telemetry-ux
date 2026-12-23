@@ -126,9 +126,14 @@ enum class Stage : std::uint8_t {
 	Calibrating
 };
 
+struct Trim {
+	float offset = 0.0f;
+};
+
 struct Setup {
 	std::uint32_t rateHz = 1000;
 	Stage stage = Stage::Running;
+	std::array<Trim, 2> trims{};
 };
 
 struct Gain {
@@ -625,14 +630,24 @@ void descriptorColumns(QObject* root, const QString& folder)
 		      asked[1].at(0).toString().startsWith(QStringLiteral("facts/")) &&
 		      !asked[1].at(0).toString().contains(QLatin1Char('.')) && asked[1].at(1).toString() == QStringLiteral("tree") &&
 		      asked[2] == (QVariantList{QStringLiteral("facts"), QStringLiteral("tree")}));
-		// The Watchlist and the Plot take a Field that can be read, a member's row
-		// with its Field's path.
+		// The Watchlist and the Plot take the value right-clicked, a member by
+		// its own path; Details and the tree its endpoint.
 		asked.clear();
 		ask("Volts", watch);
+		ask("rateHz", watch);
 		ask("rateHz", plot);
-		CHECK(asked.size() == 2 && asked[0] == (QVariantList{QStringLiteral("facts/Volts"), QStringLiteral("watchlist")}) &&
-		      asked[1] == (QVariantList{QStringLiteral("facts/Setup"), QStringLiteral("plot")}));
-		for (const auto* name : {"facts", "Apply", "Measure", "gain", "Request", "Response"}) {
+		ask("trims", plot);
+		ask("rateHz", details);
+		ask("rateHz", inTree);
+		const auto sent = [&](int at, const char* path, const char* place) {
+			return asked.at(at) == (QVariantList{QString::fromLatin1(path), QString::fromLatin1(place)});
+		};
+		CHECK(asked.size() == 6 && sent(0, "facts/Volts", "watchlist") && sent(1, "facts/Setup.rateHz", "watchlist") &&
+		      sent(2, "facts/Setup.rateHz", "plot") && sent(3, "facts/Setup.trims", "plot") &&
+		      sent(4, "facts/Setup", "details") && sent(5, "facts/Setup", "tree"));
+		// Not a group, a call or its members, nor a row below an array, which
+		// stands for every element and no one value of them.
+		for (const auto* name : {"facts", "Apply", "Measure", "gain", "Request", "Response", "offset"}) {
 			CHECK(choose(name));
 			openMenu();
 			CHECK(!watch->property("offered").toBool() && !plot->property("offered").toBool());

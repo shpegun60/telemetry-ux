@@ -33,8 +33,9 @@ FocusScope {
     // ("not connected"), empty while it can.
     property bool endpointsShown: false
     property string endpointsAway: ""
-    // place: "details", "tree", "watchlist" or "plot"; path is the endpoint's,
-    // or a group's, never a member's.
+    // place: "details", "tree", "watchlist" or "plot". For "details" and "tree"
+    // path is the endpoint's (for "tree" also a group's); for "watchlist" and
+    // "plot" the row's own, a member's included.
     signal endpointRequested(string path, string place)
 
     // ---- the columns the user sizes (CO-1, CO-2) ----
@@ -221,14 +222,15 @@ FocusScope {
                                                   : qsTr("Show in the Device &tree (%1)").arg(view.endpointsAway)
             onTriggered: view.endpointRequested(currentRow.about.endpoint, "tree")
         }
-        // A Field that can be read; the Plot takes one with a number in it.
+        // The value right-clicked, of a Field that can be read; the Plot takes
+        // one with a number in it.
         RowMenuItem {
             objectName: "descriptorAddToWatchlist"
-            offered: view.endpointsShown && currentRow.about.readable === true
+            offered: view.endpointsShown && currentRow.about.watchable === true
             able: view.endpointsAway.length === 0
             text: view.endpointsAway.length === 0 ? qsTr("Add to &Watchlist")
                                                   : qsTr("Add to &Watchlist (%1)").arg(view.endpointsAway)
-            onTriggered: view.endpointRequested(currentRow.about.endpoint, "watchlist")
+            onTriggered: view.endpointRequested(currentRow.about.path, "watchlist")
         }
         RowMenuItem {
             objectName: "descriptorAddToPlot"
@@ -236,7 +238,7 @@ FocusScope {
             able: view.endpointsAway.length === 0
             text: view.endpointsAway.length === 0 ? qsTr("Add to the Pl&ot")
                                                   : qsTr("Add to the Pl&ot (%1)").arg(view.endpointsAway)
-            onTriggered: view.endpointRequested(currentRow.about.endpoint, "plot")
+            onTriggered: view.endpointRequested(currentRow.about.path, "plot")
         }
         RowMenuSeparator {}
         MenuItem {

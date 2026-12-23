@@ -934,10 +934,11 @@ QVariantMap DescriptorContent::about(const QModelIndex& index) const
 	                {QStringLiteral("shownKind"), at->shownKind},
 	                {QStringLiteral("type"), at->type},
 	                {QStringLiteral("mark"), at->mark}};
-	// A Command has no mark and a Service none: only a Field is read.
-	const bool readable = owner && owner->mark.startsWith(QLatin1Char('r'));
-	out.insert(QStringLiteral("readable"), readable);
-	out.insert(QStringLiteral("plottable"), readable && schema_ && hasNumbers(schema_->schema, owner->typeId));
+	// A Command has no mark and a Service none: only a Field is read. A row
+	// below an array stands for every element: it has no path of one value.
+	const bool watchable = owner && owner->mark.startsWith(QLatin1Char('r')) && !at->place.repeated;
+	out.insert(QStringLiteral("watchable"), watchable);
+	out.insert(QStringLiteral("plottable"), watchable && schema_ && hasNumbers(schema_->schema, at->typeId));
 	using Tree = DescriptorTreeModel;
 	out.insert(QStringLiteral("idText"), index.data(Tree::IdTextRole));
 	out.insert(QStringLiteral("idWire"), index.data(Tree::IdWireRole));

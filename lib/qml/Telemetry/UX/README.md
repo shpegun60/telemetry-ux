@@ -1011,11 +1011,14 @@ says nothing is declared. Any column but Name can be hidden, moved and sized
   writes it (with the descriptor it is for), the row or the subtree.
 - A host that can show the endpoint in its own panels sets `endpointsShown`
   and answers `endpointRequested(path, place)`, `place` being `details`,
-  `tree`, `watchlist` or `plot`, `path` the endpoint's (never a member's) or,
-  for `tree`, a group's too. `endpointsAway` says why it cannot now ("not
-  connected"); the items then stay, switched off, with the reason. The
-  Watchlist and the Plot are offered for a Field that can be read, the Plot
-  where it holds a number (a bool and an enum are drawn as one).
+  `tree`, `watchlist` or `plot`. For `details` and `tree` the path is the
+  endpoint's (for `tree` also a group's); for `watchlist` and `plot` it is the
+  row's own, a member's included (`adc/Config.Gain`). `endpointsAway` says why
+  the host cannot now ("not connected"); the items then stay, switched off,
+  with the reason. The Watchlist and the Plot are offered for a value of a
+  Field that can be read (not for a row below an array, which stands for every
+  element), the Plot where it holds a number (a bool and an enum are drawn as
+  one).
 
 ## Theme and Type
 
