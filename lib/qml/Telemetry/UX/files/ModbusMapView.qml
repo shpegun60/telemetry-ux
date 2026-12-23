@@ -23,6 +23,145 @@ FocusScope {
 
     function focusContent() { pane.focusContent() }
     function openFind() { pane.openFind() }
+    // Go to address (Ctrl+G), where there is a map to go in.
+    readonly property bool goable: !decoded.absent
+    function openGoTo() {
+        if (!goable)
+            return
+        gotoBar.visible = true
+        going.ask()
+        Qt.callLater(function() {
+            // Closed again meanwhile: a hidden field would keep the keyboard.
+            if (!gotoBar.visible)
+                return
+            gotoField.forceActiveFocus()
+            gotoField.selectAll()
+        })
+    }
+    // Keys the table and the bar pass up.
+    Keys.onShortcutOverride: function(event) { event.accepted = going.takes(event) }
+    Keys.onPressed: function(event) {
+        if (!going.takes(event))
+            return
+        if (event.key === Qt.Key_G)
+            view.openGoTo()
+        else
+            going.copyPaths()
+        event.accepted = true
+    }
+    // What the view does for itself: not a host's.
+    QtObject {
+        id: going
+        objectName: "modbusMapState"
+        property var found: ({})
+        // The answer shown, and whether Enter has been pressed on this text.
+        property int index: -1
+        property bool hidden: false
+        property string words: ""
+        property bool bad: false
+        function takes(event) {
+            const only = event.modifiers === Qt.ControlModifier
+            return (event.key === Qt.Key_G && only && view.goable)
+                || (event.key === Qt.Key_C && event.modifiers === Qt.AltModifier + Qt.ShiftModifier
+                    && view.decoded.pathColumn.length > 0)
+        }
+        // While typing: what the text names, before Enter.
+        function ask() {
+            const at = pane.current()
+            found = view.decoded.lookup(gotoField.text, at.valid ? view.decoded.table.sourceRow(at.row) : -1)
+            index = -1
+            hidden = false
+            bad = false
+            words = found.understood || found.none || ""
+        }
+        function show(row) {
+            const at = view.decoded.table.rowOfSource(row)
+            if (at >= 0)
+                pane.showCell(at, 0)
+        }
+        function enter() {
+            if (found.problem) {
+                words = found.problem
+                bad = true
+                return
+            }
+            const answers = found.answers
+            if (!answers)
+                return
+            if (answers.length === 0) {
+                if (found.next >= 0)
+                    show(found.next)
+                return
+            }
+            const shown = answers.filter(function(a) { return view.decoded.table.rowOfSource(a.row) >= 0 })
+            hidden = shown.length < answers.length
+            if (shown.length === 0) {
+                words = qsTr("%1 is hidden by the filter.").arg(answers[0].hex)
+                return
+            }
+            if (answers.length === 1) {
+                show(answers[0].row)
+                view.closeGoTo()
+                return
+            }
+            index = (index + 1) % shown.length
+            show(shown[index].row)
+            words = qsTr("%1 of %2 · %3").arg(index + 1).arg(shown.length).arg(shown[index].words)
+        }
+        // The rows acted on: the selected ones, else the current cell's.
+        function actedRows() {
+            if (view.decoded.table.pickedCount > 0)
+                return view.decoded.table.pickedRows()
+            const at = pane.current()
+            return at.valid ? [at.row] : []
+        }
+        function textOf(column) { return view.decoded.table.columnText(actedRows(), view.decoded.columns[column]) }
+        function copyPaths() {
+            const paths = view.decoded.table.columnText(actedRows(), view.decoded.pathColumn)
+            if (paths.length > 0)
+                Clipboard.setText(paths)
+        }
+        // Each numbering of the rows acted on, named by its value for one row.
+        function addressItems() {
+            const hex = textOf(0), modicon = textOf(1)
+            const decimal = hex.split("\n").map(function(word) { return parseInt(word, 16) }).join("\n")
+            const one = actedRows().length === 1
+            return [{name: "modbusMapCopyHex", text: one ? hex : qsTr("Hex"), run: function() { Clipboard.setText(hex) }},
+                    {name: "modbusMapCopyDecimal", text: one ? decimal : qsTr("Decimal"),
+                     run: function() { Clipboard.setText(decimal) }},
+                    {name: "modbusMapCopyModicon", text: one ? modicon : qsTr("Modicon"),
+                     run: function() { Clipboard.setText(modicon) }}]
+        }
+        function menuEntries() {
+            const any = actedRows().length > 0
+            const out = []
+            if (view.decoded.pathColumn.length > 0)
+                out.push({section: "copy", name: "modbusMapCopyPath", text: qsTr("Copy &path\tAlt+Shift+C"), able: any,
+                          run: copyPaths})
+            if (any)
+                out.push({section: "copy", name: "modbusMapCopyAddress", text: qsTr("Copy a&ddress"),
+                          items: addressItems()})
+            out.push({section: "find", name: "modbusMapGoToItem", text: qsTr("&Go to address…\tCtrl+G"),
+                      run: view.openGoTo})
+            return out
+        }
+        function cellTip(row, column) {
+            const heading = view.decoded.table.heading(column)
+            return heading === view.decoded.columns[0] || heading === view.decoded.columns[1]
+                   ? view.decoded.addressWords(view.decoded.table.sourceRow(row)) : ""
+        }
+        readonly property string selectionWords: {
+            const rows = view.decoded.table
+            if (!rows)
+                return ""
+            void rows.pickedRevision
+            return rows.pickedCount > 0 ? view.decoded.selectionWords() : ""
+        }
+    }
+    function closeGoTo() {
+        gotoBar.visible = false
+        pane.focusContent()
+    }
 
     // Characters each column is wide, by its title; others take 12.
     readonly property var characters: ({
@@ -129,6 +268,89 @@ FocusScope {
             text: view.decoded.joinProblem
         }
 
+        // Go to address (Ctrl+G): what the text names stands beside it as it
+        // is typed; Enter goes there, and on to the next of several.
+        GridLayout {
+            id: gotoBar
+            objectName: "modbusMapGotoBar"
+            visible: false
+            Layout.fillWidth: true
+            Layout.leftMargin: Type.padding
+            Layout.rightMargin: Type.padding
+            columnSpacing: Type.padding
+            rowSpacing: Type.tight
+            readonly property bool narrow: view.width < 560 * Type.bodyPixels / 13
+            columns: narrow ? 1 : 2
+            RowLayout {
+                Layout.fillWidth: !gotoBar.narrow ? false : true
+                spacing: Type.padding
+                Label {
+                    visible: !gotoBar.narrow
+                    text: qsTr("Go to address")
+                    color: Theme.textSecondary
+                }
+                TextField {
+                    id: gotoField
+                    objectName: "modbusMapGotoField"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 220
+                    font.family: Type.fixedFamily
+                    placeholderText: qsTr("12, 0x0c, 40013 or h12")
+                    Accessible.name: qsTr("Address to go to")
+                    onTextChanged: if (gotoBar.visible) going.ask()
+                    onAccepted: going.enter()
+                    Keys.onEscapePressed: view.closeGoTo()
+                }
+                ToolButton {
+                    objectName: "modbusMapGotoClose"
+                    visible: gotoBar.narrow
+                    flat: true
+                    implicitWidth: Type.rowHeight
+                    implicitHeight: Type.rowHeight
+                    text: qsTr("×")
+                    Accessible.name: qsTr("Close Go to address")
+                    onClicked: view.closeGoTo()
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Type.padding
+                Label {
+                    id: gotoWords
+                    objectName: "modbusMapGotoWords"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    wrapMode: Text.Wrap
+                    color: going.bad ? Theme.error : Theme.textSecondary
+                    font.pointSize: Type.caption
+                    text: going.words
+                    Accessible.role: going.bad ? Accessible.AlertMessage : Accessible.StaticText
+                }
+                LinkButton {
+                    objectName: "modbusMapGotoClear"
+                    visible: going.hidden
+                    tint: Theme.textSecondary
+                    font.pointSize: Type.caption
+                    text: qsTr("Clear the filter")
+                    onClicked: {
+                        pane.clearFilter()
+                        going.hidden = false
+                        going.index = -1
+                        going.enter()
+                    }
+                }
+                ToolButton {
+                    visible: !gotoBar.narrow
+                    flat: true
+                    implicitWidth: Type.rowHeight
+                    implicitHeight: Type.rowHeight
+                    text: qsTr("×")
+                    Accessible.name: qsTr("Close Go to address")
+                    onClicked: view.closeGoTo()
+                }
+            }
+        }
+
         QtObject {
             id: mapRows
             readonly property var rows: view.decoded.table
@@ -148,6 +370,11 @@ FocusScope {
             columnCharacters: view.characters
             shortTitles: ({"Function codes": qsTr("FC")})
             namePrefix: "modbusMap"
+            pickedNote: going.selectionWords
+            pickedNoteTip: qsTr("A read request asks one table for values next to each other: at most 125 registers "
+                                + "or 2,000 bits, no value cut in two. A device refuses a read across an unused address.")
+            cellTip: going.cellTip
+            menuEntries: going.menuEntries
             Accessible.name: qsTr("Modbus map, %1").arg(view.decoded.summary)
         }
         // Without a table the words stand at the top.

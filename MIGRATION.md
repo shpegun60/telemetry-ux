@@ -11,7 +11,11 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   *Address* and *Modicon* that do not scroll away; *Name*, *Default*, *Origin* and the new *Decimal* (the
   address counted from 0) are hidden until chosen in the header's menu. It has rows selected and copied, a
   filter with a funnel for the table and the access, and Find. *Copy whole map* writes the same text as before.
-  `ModbusMapContent` has the new properties `table`, `hiddenColumns` and `pathColumn`; `TablePane` has
+  It goes to an address (Ctrl+G, so the Viewer's `goable` is true for it too), says how many read requests
+  the selected rows take, and copies paths and addresses.
+  `ModbusMapContent` has the new properties `table`, `hiddenColumns` and `pathColumn` and the functions
+  `lookup`, `selectionWords` and `addressWords`; `ModbusMapView` has `goable` and `openGoTo`; `TablePane` has
+  `pickedNote`, `pickedNoteTip`, `cellTip`, `menuEntries`, `clearFilter`,
   `stay`, `orderWord`, `arrangementKey`, `hiddenAtFirst`, `columnCharacters`, `shortTitles`, `namePrefix`
   and `arranged`.
 - **The Viewer's Text mode selects as an editor does.** One selection over all the lines, by a drag (past an

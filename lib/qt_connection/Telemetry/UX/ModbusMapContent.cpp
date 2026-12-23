@@ -12,6 +12,7 @@
 #include <QtCore/QSet>
 #include <QtCore/QLocale>
 #include <QtCore/QVariantMap>
+#include <algorithm>
 #include <span>
 
 namespace telemetry::ux {
@@ -204,6 +205,178 @@ QString ModbusMapContent::text() const
 	for (const auto& row : rows_)
 		lines << row.toStringList().join(QLatin1Char('\t'));
 	return lines.join(QLatin1Char('\n'));
+}
+
+QVariantMap ModbusMapContent::lookup(const QString& text, int currentRow) const
+{
+	QString word = text.trimmed();
+	if (word.isEmpty())
+		return {};
+	const auto problem = [&] {
+		return QVariantMap{{QStringLiteral("problem"),
+		                    tr("\"%1\" is no address. Try 12, 0x0c, 40013 or h12.").arg(text.trimmed())}};
+	};
+	// modbus_map::Table: coils 1, discrete inputs 2, input 3, holding 4.
+	int table = 0;
+	switch (word.at(0).toLower().unicode()) {
+		case u'c': table = 1; break;
+		case u'd': table = 2; break;
+		case u'i': table = 3; break;
+		case u'h': table = 4; break;
+		default: break;
+	}
+	if (table != 0)
+		word = word.mid(1).trimmed();
+	const bool hex = word.startsWith(QLatin1String("0x"), Qt::CaseInsensitive);
+	const QString digits = hex ? word.mid(2) : word;
+	bool ok = false;
+	const quint32 value = digits.toUInt(&ok, hex ? 16 : 10);
+	if (!ok || digits.startsWith(QLatin1Char('+')))
+		return problem();
+	// 40013 and 400013: a table's digit and the number counted from 1.
+	int modiconTable = 0;
+	quint32 modiconAddress = 0;
+	if (table == 0 && !hex && (digits.size() == 5 || digits.size() == 6)) {
+		const int lead = digits.at(0).digitValue();
+		const quint32 number = digits.mid(1).toUInt();
+		const int named = lead == 0 ? 1 : lead == 1 ? 2 : lead == 3 ? 3 : lead == 4 ? 4 : 0;
+		if (named != 0 && number >= 1 && number <= 65536) {
+			modiconTable = named;
+			modiconAddress = number - 1;
+		}
+	}
+	const auto rowsAt = [this](int wanted, quint32 address) {
+		std::vector<int> rows;
+		for (std::size_t i = 0; i < places_.size(); ++i) {
+			const auto& place = places_[i];
+			if ((wanted == 0 || place.table == wanted) && address >= place.address &&
+			    address < quint32(place.address) + place.span)
+				rows.push_back(static_cast<int>(i));
+		}
+		return rows;
+	};
+	const auto hexWords = [](quint32 address) {
+		return address <= 0xffffU ? modbus_rows::hexAddress(static_cast<std::uint16_t>(address))
+		                          : QStringLiteral("0x%1").arg(address, 0, 16);
+	};
+	const auto shortWords = [](int of) {
+		return of == 1 ? tr("coil") : of == 2 ? tr("discrete input") : of == 3 ? tr("input") : tr("holding");
+	};
+	std::vector<int> modicon = modiconTable != 0 ? rowsAt(modiconTable, modiconAddress) : std::vector<int>{};
+	std::vector<int> plain = rowsAt(table, value);
+	if (currentRow >= 0 && currentRow < static_cast<int>(places_.size())) {
+		const auto first = places_[static_cast<std::size_t>(currentRow)].table;
+		std::stable_partition(plain.begin(), plain.end(),
+		                      [&](int row) { return places_[static_cast<std::size_t>(row)].table == first; });
+	}
+	QVariantList answers;
+	QStringList modiconWords, plainWords;
+	const auto add = [&](int row, quint32 address, QStringList& said) {
+		const QString words = tr("%1 %2").arg(shortWords(places_[static_cast<std::size_t>(row)].table), hexWords(address));
+		answers << QVariantMap{{QStringLiteral("row"), row},
+		                       {QStringLiteral("words"), words},
+		                       {QStringLiteral("hex"), hexWords(address)}};
+		said << words;
+	};
+	for (const int row : modicon)
+		add(row, modiconAddress, modiconWords);
+	for (const int row : plain)
+		if (std::find(modicon.begin(), modicon.end(), row) == modicon.end())
+			add(row, value, plainWords);
+	QVariantMap result{{QStringLiteral("answers"), answers}};
+	if (answers.isEmpty()) {
+		const quint32 address = modiconTable != 0 ? modiconAddress : value;
+		const int wanted = modiconTable != 0 ? modiconTable : table;
+		int next = -1;
+		for (std::size_t i = 0; i < places_.size(); ++i) {
+			const auto& place = places_[i];
+			if ((wanted == 0 || place.table == wanted) && place.address > address &&
+			    (next < 0 || place.address < places_[static_cast<std::size_t>(next)].address))
+				next = static_cast<int>(i);
+		}
+		result.insert(QStringLiteral("next"), next);
+		result.insert(QStringLiteral("none"),
+		              next < 0 ? tr("Nothing is served at %1.").arg(hexWords(address))
+		                       : tr("Nothing is served at %1. The next value is at %2.")
+		                             .arg(hexWords(address), hexWords(places_[static_cast<std::size_t>(next)].address)));
+		return result;
+	}
+	// A number with two meanings is said with both.
+	QString understood;
+	if (!modiconWords.isEmpty() && !plainWords.isEmpty())
+		understood = tr("Modicon %1: %2 · from 0: %3")
+		                 .arg(digits, modiconWords.join(QStringLiteral(" · ")), plainWords.join(QStringLiteral(" · ")));
+	else if (answers.size() == 1) {
+		const auto& place = places_[static_cast<std::size_t>(answers.at(0).toMap().value(QStringLiteral("row")).toInt())];
+		const quint32 address = modiconWords.isEmpty() ? value : modiconAddress;
+		const QString kind = place.table == 1   ? tr("Coil")
+		                     : place.table == 2 ? tr("Discrete input")
+		                     : place.table == 3 ? tr("Input register")
+		                                        : tr("Holding register");
+		understood = modiconWords.isEmpty()
+		                 ? tr("%1 %2").arg(kind, hexWords(address))
+		                 : tr("%1 %2, Modicon %3").arg(kind, hexWords(address), digits);
+	} else {
+		understood = (modiconWords + plainWords).join(QStringLiteral(" · "));
+	}
+	result.insert(QStringLiteral("understood"), understood);
+	return result;
+}
+
+QString ModbusMapContent::selectionWords() const
+{
+	if (table_ == nullptr)
+		return {};
+	std::vector<const Place*> picked;
+	for (const auto& row : table_->pickedRows())
+		if (const int source = table_->sourceRow(row.toInt()); source >= 0 && source < static_cast<int>(places_.size()))
+			picked.push_back(&places_[static_cast<std::size_t>(source)]);
+	if (picked.empty())
+		return {};
+	std::stable_sort(picked.begin(), picked.end(), [](const Place* a, const Place* b) {
+		return a->table != b->table ? a->table < b->table : a->address < b->address;
+	});
+	// One table, no gap, at most 125 registers or 2000 bits, no value cut.
+	quint64 registers = 0, bits = 0, requests = 0;
+	int table = 0;
+	quint32 end = 0, used = 0;
+	for (const auto* place : picked) {
+		const bool bit = place->table <= 2;
+		const quint32 limit = bit ? 2000U : 125U, span = place->span;
+		(bit ? bits : registers) += span;
+		if (place->table == table && place->address == end && used + span <= limit) {
+			used += span;
+		} else {
+			// A value wider than a request is read in several.
+			requests += (span + limit - 1) / limit;
+			used = span - (span - 1) / limit * limit;
+		}
+		table = place->table;
+		end = quint32(place->address) + span;
+	}
+	const QLocale locale;
+	QStringList words;
+	if (registers > 0)
+		words << (registers == 1 ? tr("1 register") : tr("%1 registers").arg(locale.toString(registers)));
+	if (bits > 0)
+		words << (bits == 1 ? tr("1 bit") : tr("%1 bits").arg(locale.toString(bits)));
+	words << (requests == 1 ? tr("1 read request") : tr("%1 read requests").arg(locale.toString(requests)));
+	return words.join(QStringLiteral(" · "));
+}
+
+QString ModbusMapContent::addressWords(int row) const
+{
+	if (row < 0 || row >= static_cast<int>(places_.size()))
+		return {};
+	const auto& place = places_[static_cast<std::size_t>(row)];
+	const quint32 last = quint32(place.address) + place.span - 1;
+	const auto hexWords = [](quint32 address) { return modbus_rows::hexAddress(static_cast<std::uint16_t>(address)); };
+	const QString modicon = QString::number(place.modicon);
+	if (place.span <= 1)
+		return tr("%1 · %2 in decimal · %3 Modicon").arg(hexWords(place.address), QString::number(place.address), modicon);
+	return tr("%1 to %2 · %3 to %4 in decimal · %5 to %6 Modicon")
+	    .arg(hexWords(place.address), hexWords(last), QString::number(place.address), QString::number(last), modicon,
+	         QString::number(place.modicon + place.span - 1));
 }
 
 bool ModbusMapContent::names(const QString& devicePath)

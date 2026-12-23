@@ -1054,6 +1054,113 @@ ApplicationWindow {
 				calledByPart = calledByPart || (row.toStringList().value(5) == QStringLiteral("Service call number") &&
 				                                row.toStringList().value(3) == QStringLiteral("03/16"));
 			CHECK(calledByPart);
+			// MV-1c: Go to address and what reading a selection costs, on a map
+			// with a gap, the same addresses in three tables, values up to and
+			// over 125 registers and more than 2000 bits.
+			{
+				namespace wire = telemetry::protocol::modbus_map;
+				QByteArray entries;
+				std::uint32_t count = 0;
+				const auto put = [](QByteArray& out, quint64 value, int size) {
+					for (int i = 0; i < size; ++i)
+						out.append(char(value >> (8 * i)));
+				};
+				const auto entry = [&](int table, int registers, int address) {
+					put(entries, quint64(table), 1);
+					put(entries, quint64(registers), 1);
+					put(entries, quint64(address), 2);
+					put(entries, count + 1, 4); // packed id
+					put(entries, 0, 4);
+					put(entries, 1, 1);
+					put(entries, 1, 1);
+					put(entries, 1, 1); // read only
+					put(entries, 0, 1);
+					put(entries, std::bit_cast<quint64>(1.0), 8);
+					put(entries, 1, 1); // a Field's value
+					put(entries, 0, 7);
+					++count;
+				};
+				for (int i = 0; i <= 2000; ++i)
+					entry(1, 1, i); // rows 0..2000, coils
+				entry(3, 2, 0x10);  // 2001
+				entry(3, 2, 0x12);  // 2002
+				entry(3, 1, 0x16);  // 2003, after a gap
+				for (int i = 0; i < 31; ++i)
+					entry(4, 4, i * 4); // 2004..2034: registers 0..123
+				entry(4, 1, 124);       // 2035: 125 registers in all
+				entry(4, 1, 125);       // 2036: the 126th
+				entry(4, 4, 126);       // 2037
+				entry(4, 1, 0x9c4d);    // 2038: 40013 counted from 0
+				QByteArray map("TMB1");
+				put(map, 2, 1);
+				put(map, 0, 3); // word order, unit, flags
+				put(map, 0, 4); // port, reserved
+				put(map, count, 4);
+				put(map, 1, 8);
+				quint64 hash = wire::fnvBasis;
+				for (int i = 0; i < entries.size(); ++i)
+					if (i % 32 != 15)
+						hash = (hash ^ quint8(entries.at(i))) * wire::fnvPrime;
+				put(map, hash, 8);
+				map += entries;
+				ux::ModbusMapContent plan(map, QByteArray(), false, 0);
+				CHECK(plan.valid() && plan.rows().size() == int(count));
+				auto* table = plan.table();
+				const auto cost = [&](std::initializer_list<std::pair<int, int>> ranges) {
+					table->clearPicked();
+					for (const auto& [from, to] : ranges) {
+						table->holdPicked();
+						table->pickRange(from, to, true);
+					}
+					return plan.selectionWords();
+				};
+				SAME(cost({{2001, 2002}}), QStringLiteral("4 registers · 1 read request"));
+				SAME(cost({{2001, 2003}}), QStringLiteral("5 registers · 2 read requests"));
+				SAME(cost({{2001, 2001}, {2004, 2004}}), QStringLiteral("6 registers · 2 read requests"));
+				SAME(cost({{2004, 2035}}), QStringLiteral("125 registers · 1 read request"));
+				SAME(cost({{2004, 2036}}), QStringLiteral("126 registers · 2 read requests"));
+				// A value of 4 that would cross the limit is not cut in two.
+				SAME(cost({{2005, 2037}}), QStringLiteral("126 registers · 2 read requests"));
+				SAME(cost({{0, 1999}}), QStringLiteral("2,000 bits · 1 read request"));
+				SAME(cost({{0, 2000}}), QStringLiteral("2,001 bits · 2 read requests"));
+				SAME(cost({{2000, 2001}}), QStringLiteral("2 registers · 1 bit · 2 read requests"));
+				table->clearPicked();
+				SAME(plan.selectionWords(), QString());
+
+				const auto said = [&](const char* text, int current = -1) {
+					return plan.lookup(QString::fromLatin1(text), current);
+				};
+				const auto rowsOf = [](const QVariantMap& found) {
+					QList<int> rows;
+					for (const auto& answer : found.value(QStringLiteral("answers")).toList())
+						rows << answer.toMap().value(QStringLiteral("row")).toInt();
+					return rows;
+				};
+				// A number that can mean two served places says both, Modicon first.
+				SAME(said("40013").value(QStringLiteral("understood")).toString(),
+				     QStringLiteral("Modicon 40013: holding 0x000c · from 0: holding 0x9c4d"));
+				CHECK(rowsOf(said("40013")) == (QList<int>{2007, 2038}));
+				SAME(said("h12").value(QStringLiteral("understood")).toString(), QStringLiteral("Holding register 0x000c"));
+				SAME(said("400013").value(QStringLiteral("understood")).toString(),
+				     QStringLiteral("Holding register 0x000c, Modicon 400013"));
+				SAME(said("30017").value(QStringLiteral("understood")).toString(),
+				     QStringLiteral("Input register 0x0010, Modicon 30017"));
+				// From 0, every table that has the address, the current row's first.
+				CHECK(rowsOf(said("0x10")) == (QList<int>{16, 2001, 2008}));
+				CHECK(rowsOf(said("16", 2003)) == (QList<int>{2001, 16, 2008}));
+				SAME(said("16", 2003).value(QStringLiteral("understood")).toString(),
+				     QStringLiteral("input 0x0010 · coil 0x0010 · holding 0x0010"));
+				CHECK(rowsOf(said("i0x13")) == (QList<int>{2002})); // inside a value
+				CHECK(rowsOf(said("c12")) == (QList<int>{12}) && rowsOf(said("d12")).isEmpty());
+				SAME(said("i20").value(QStringLiteral("none")).toString(),
+				     QStringLiteral("Nothing is served at 0x0014. The next value is at 0x0016."));
+				CHECK(said("i20").value(QStringLiteral("next")).toInt() == 2003);
+				SAME(said("x12").value(QStringLiteral("problem")).toString(),
+				     QStringLiteral("\"x12\" is no address. Try 12, 0x0c, 40013 or h12."));
+				SAME(plan.addressWords(2001),
+				     QStringLiteral("0x0010 to 0x0011 · 16 to 17 in decimal · 30017 to 30018 Modicon"));
+				SAME(plan.addressWords(2003), QStringLiteral("0x0016 · 22 in decimal · 30023 Modicon"));
+			}
 			ux::ModbusMapContent broken(modbusBytes.left(40), descriptorBytes, false, 0);
 			CHECK(!broken.valid() && broken.problem() == QStringLiteral("modbus.bin has a size no map has"));
 			// AC-1i UX-C: an empty modbus.bin is no map, not a broken one (the SDK's
@@ -1086,6 +1193,36 @@ ApplicationWindow {
 				CHECK(brokenOpen && brokenOpen->decoded() == nullptr &&
 				      brokenOpen->codecProblem() ==
 				          QStringLiteral("Not a valid Modbus map file: modbus.bin has a size no map has"));
+				// MV-1c: the Viewer's Go to (Edit > Go to, Ctrl+G) reaches the map's
+				// bar; a file with no map has nowhere to go.
+				{
+					const auto mapFile = writeBin("modbus-goto.bin", modbusBytes);
+					viewerFiles.open(mapFile, QStringLiteral("/telemetry/modbus.bin"));
+					auto* mapOpen = viewerFiles.contentFor(mapFile);
+					CHECK(mapOpen && mapOpen->decoded() != nullptr);
+					for (auto* content : {mapOpen, emptyOpen}) {
+						engine.rootContext()->setContextProperty(QStringLiteral("viewedContent"), content);
+						QQmlComponent viewerView(&engine);
+						viewerView.setData("import QtQuick\nimport Telemetry.UX\nFileViewer { width: 900; height: 400; "
+						                   "content: viewedContent }",
+						                   QUrl(QStringLiteral("qrc:/test_viewer.qml")));
+						std::unique_ptr<QObject> shownViewer(viewerView.create());
+						CHECK(shownViewer != nullptr);
+						if (auto* item = qobject_cast<QQuickItem*>(shownViewer.get())) {
+							item->setParentItem(window->contentItem());
+							settle();
+							const bool map = content == mapOpen;
+							CHECK(item->property("goable").toBool() == map);
+							CHECK(QMetaObject::invokeMethod(item, "openGoTo"));
+							settle();
+							auto* bar = any(item, QStringLiteral("modbusMapGotoBar"));
+							CHECK(bar && bar->isVisible() == map);
+							item->setParentItem(nullptr);
+						}
+						shownViewer.reset();
+						settle();
+					}
+				}
 				// The view says the state in the ordinary secondary text colour, without
 				// the table or a warning.
 				engine.rootContext()->setContextProperty(QStringLiteral("absentContent"), absent);
@@ -1288,6 +1425,86 @@ ApplicationWindow {
 				const auto found = table->find(QStringLiteral("device/"), true, 0, 0);
 				CHECK(found.value(QStringLiteral("row")).toInt() >= 0);
 				CHECK(table->find(QStringLiteral("automatic"), true, 0, 0).value(QStringLiteral("row")).toInt() < 0);
+				// MV-1c: the selection says its cost, the keys copy and go, the
+				// menu has the map's items.
+				const auto copied = [] { return QGuiApplication::clipboard()->text(); };
+				table->clearFind();
+				table->clearPicked();
+				settle();
+				rowsView->forceActiveFocus();
+				CHECK(QMetaObject::invokeMethod(pane, "showCell", Q_ARG(QVariant, 0), Q_ARG(QVariant, 0)));
+				table->pickRange(0, 1, false);
+				settle();
+				auto* count = need(item, QStringLiteral("modbusMapShown"));
+				CHECK(count->property("text").toString().startsWith(QStringLiteral("2 rows selected · ")) &&
+				      count->property("text").toString().contains(QStringLiteral("read request")));
+				QTest::keyClick(window, Qt::Key_C, Qt::AltModifier | Qt::ShiftModifier);
+				settle();
+				SAME(copied(), table->columnText(QVariantList{0, 1}, joined.pathColumn()));
+				CHECK(copied().count(QLatin1Char('\n')) == 1 && copied().contains(QLatin1Char('/')));
+				table->clearPicked();
+				const auto key = [&](Qt::Key which, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+					QTest::keyClick(window, which, modifiers);
+					settle();
+				};
+				const auto typed = [&](const QString& text) {
+					auto* field = need(item, QStringLiteral("modbusMapGotoField"));
+					field->setProperty("text", text);
+					settle();
+					return need(item, QStringLiteral("modbusMapGotoWords"))->property("text").toString();
+				};
+				CHECK(item->property("goable").toBool());
+				key(Qt::Key_G, Qt::ControlModifier);
+				auto* bar = need(item, QStringLiteral("modbusMapGotoBar"));
+				CHECK(bar->isVisible() && need(item, QStringLiteral("modbusMapGotoField"))->hasActiveFocus());
+				// Understood while typed; nothing moves before Enter.
+				const auto address = table->columnText(QVariantList{2}, joined.columns().at(0));
+				CHECK(typed(address).contains(address));
+				CHECK(typed(QStringLiteral("x12")).isEmpty());
+				key(Qt::Key_Return);
+				CHECK(need(item, QStringLiteral("modbusMapGotoWords"))->property("text").toString().contains(
+				    QStringLiteral("is no address")));
+				// Row 2 is an input register.
+				const QString place = QLatin1Char('i') + address;
+				CHECK(typed(place).contains(address));
+				key(Qt::Key_Return);
+				CHECK(!bar->isVisible() && pane->property("view").value<QQuickItem*>()->hasActiveFocus());
+				const auto currentRow = [&] {
+					QVariant at;
+					QMetaObject::invokeMethod(pane, "current", Q_RETURN_ARG(QVariant, at));
+					return at.value<QModelIndex>().row();
+				};
+				CHECK(currentRow() == 2);
+				// Hidden by the funnel: said, and shown again from there.
+				table->toggleChoice(1, 1);
+				settle();
+				key(Qt::Key_G, Qt::ControlModifier);
+				CHECK(typed(place).contains(address));
+				key(Qt::Key_Return);
+				CHECK(need(item, QStringLiteral("modbusMapGotoWords"))->property("text").toString().contains(
+				    QStringLiteral("hidden by the filter")));
+				auto* clear = need(item, QStringLiteral("modbusMapGotoClear"));
+				CHECK(clear->isVisible() && QMetaObject::invokeMethod(clear, "click"));
+				settle();
+				CHECK(!bar->isVisible() && table->shownRows() == int(joined.rows().size()) && currentRow() == 2);
+				key(Qt::Key_Menu);
+				auto* menu = item->findChild<QObject*>(QStringLiteral("modbusMapMenu"));
+				CHECK(menu && menu->property("visible").toBool());
+				const auto menuHas = [&](QObject* of, const char* name) {
+					for (int i = 0; i < of->property("count").toInt(); ++i) {
+						QQuickItem* item = nullptr;
+						QMetaObject::invokeMethod(of, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, i));
+						QObject* sub = item ? item->property("subMenu").value<QObject*>() : nullptr;
+						if ((item && item->objectName() == QLatin1String(name)) ||
+						    (sub && sub->objectName() == QLatin1String(name)))
+							return true;
+					}
+					return false;
+				};
+				CHECK(menuHas(menu, "modbusMapCopyPath") && menuHas(menu, "modbusMapGoToItem") &&
+				      menuHas(menu, "modbusMapCopyAddress") && menuHas(menu, "tableCopyTitles"));
+				CHECK(QMetaObject::invokeMethod(menu, "close"));
+				settle();
 				item->setParentItem(nullptr);
 			}
 			shownMap.reset();

@@ -146,6 +146,7 @@ Pane {
     // Go to (an offset, a line) in Hex and Text.
     readonly property bool findable: shownMode.length > 0
     readonly property bool goable: shownMode === "hex" || shownMode === "text"
+        || (shownMode === "decoded" && !!decodedView.item && decodedView.item.goable === true)
     function openFind() {
         if (shownMode === "hex")
             hexPane.openFind()
@@ -161,6 +162,8 @@ Pane {
             hexPane.openGoTo()
         else if (shownMode === "text")
             textPane.openGoto()
+        else if (shownMode === "decoded" && goable)
+            decodedView.item.openGoTo()
     }
     // Next and Previous difference, from a menu: in Hex, where they are drawn.
     function nextDifference(forward) {

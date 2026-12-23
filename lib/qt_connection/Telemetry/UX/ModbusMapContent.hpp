@@ -21,6 +21,7 @@
 #include <QtCore/QObject>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
+#include <QtCore/QVariantMap>
 #include <QtCore/QVariantList>
 #include <cstdint>
 #include <vector>
@@ -78,6 +79,16 @@ public:
 	QString pathColumn() const { return pathColumn_; }
 	// The rows as tab-separated lines under their titles, for Copy.
 	Q_INVOKABLE QString text() const;
+	// Go to address: what `text` names ("12" and "0x0c" from 0, "40013" also
+	// as Modicon, "h12", "i12", "d12", "c12" in one table). The answers are
+	// {row, words, hex}, rows of the map, the current row's table first;
+	// "understood" says them; without one "none" and the next served row
+	// "next"; "problem" for a text that is no address.
+	Q_INVOKABLE QVariantMap lookup(const QString& text, int currentRow = -1) const;
+	// What reading the table's selected rows costs: "24 registers · 1 read request".
+	Q_INVOKABLE QString selectionWords() const;
+	// A row's address in every numbering, over all it spans.
+	Q_INVOKABLE QString addressWords(int row) const;
 
 	// Whether a device path names the map: the protocol's own file.
 	static bool names(const QString& devicePath);

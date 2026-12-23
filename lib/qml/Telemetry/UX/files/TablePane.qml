@@ -39,12 +39,31 @@ FocusScope {
     property var hiddenAtFirst: []
     property var columnCharacters: ({})
     property var shortTitles: ({})
+    // What the selected rows come to, after their count, and why.
+    property string pickedNote: ""
+    property string pickedNoteTip: ""
+    // What a cell says on hover, beside its own text: function(row, column).
+    property var cellTip: null
+    // The host's own items of the row menu, asked as it opens: a function
+    // giving {section: "top", "copy" or "find", name, text, able, run, items},
+    // or {section, separator: true}.
+    property var menuEntries: null
     // The start of the object names, for a host's own views and checks.
     property string namePrefix: "table"
     // The text the last search was for: typing a new one waits, Enter on it does not.
     property string lastFound: ""
 
     function focusContent() { table.forceActiveFocus() }
+    // Every row again: no filter text, nothing chosen in the funnel.
+    function clearFilter() {
+        filterField.text = ""
+        filterLater.stop()
+        if (rows) {
+            rows.setFilter("")
+            if (rows.clearChoices !== undefined)
+                rows.clearChoices()
+        }
+    }
     // What the pane does for itself: not a host's.
     QtObject {
         id: own
@@ -79,8 +98,10 @@ FocusScope {
             if (!rows)
                 return ""
             const picked = rows.pickedCount
-            if (picked > 0)
-                return picked === 1 ? qsTr("1 row selected") : qsTr("%L1 rows selected").arg(picked)
+            if (picked > 0) {
+                const counted = picked === 1 ? qsTr("1 row selected") : qsTr("%L1 rows selected").arg(picked)
+                return pane.pickedNote.length > 0 ? qsTr("%1 · %2").arg(counted).arg(pane.pickedNote) : counted
+            }
             return rows.shownRows === rows.totalRows
                 ? (rows.totalRows === 1 ? qsTr("1 row") : qsTr("%1 rows").arg(rows.totalRows))
                 : qsTr("%1 of %2 rows").arg(rows.shownRows).arg(rows.totalRows)
@@ -219,7 +240,55 @@ FocusScope {
         function cellItem(row, column) {
             return (column < stayShown ? fixed : table).itemAtCell(Qt.point(column, row))
         }
-        function openMenu(item, x, y) { contextMenu.openAt(item, x, y) }
+        // The host's items in the menu, made anew each time it opens.
+        property var added: []
+        function place(menu) {
+            for (let i = added.length - 1; i >= 0; --i) {
+                if (added[i] instanceof Menu)
+                    contextMenu.removeMenu(added[i])
+                else
+                    contextMenu.removeItem(added[i])
+            }
+            added = []
+            const entries = pane.menuEntries ? pane.menuEntries() : []
+            const indexOf = function(name) {
+                for (let i = 0; i < contextMenu.count; ++i)
+                    if (contextMenu.itemAt(i).objectName === name)
+                        return i
+                return contextMenu.count
+            }
+            const next = {top: 0}
+            for (const entry of entries) {
+                const section = entry.section
+                if (next[section] === undefined)
+                    next[section] = section === "copy" ? indexOf("tableCopyTitles") + 1 : indexOf("tableFilterRows") + 1
+                const at = next[section]
+                if (entry.separator) {
+                    const line = entrySeparator.createObject(contextMenu.contentItem)
+                    contextMenu.insertItem(at, line)
+                    added.push(line)
+                } else if (entry.items) {
+                    const sub = entryMenu.createObject(contextMenu, {title: entry.text, objectName: entry.name})
+                    for (const item of entry.items)
+                        sub.addItem(entryItem.createObject(contextMenu.contentItem, {entry: item}))
+                    contextMenu.insertMenu(at, sub)
+                    added.push(sub)
+                } else {
+                    const item = entryItem.createObject(contextMenu.contentItem, {entry: entry})
+                    contextMenu.insertItem(at, item)
+                    added.push(item)
+                }
+                next[section] = at + 1
+                // What stands below moves down with every one put above it.
+                for (const other in next)
+                    if (other !== section && next[other] >= at)
+                        ++next[other]
+            }
+        }
+        function openMenu(item, x, y) {
+            place()
+            contextMenu.openAt(item, x, y)
+        }
         // ---- the pointer over the rows ----
         // The row and the column at a place in rowsArea; a row outside the file
         // is -1, or with `within` the nearest one.
@@ -452,6 +521,24 @@ FocusScope {
         return out
     }
 
+    Component {
+        id: entryItem
+        MenuItem {
+            property var entry
+            objectName: entry.name || ""
+            text: entry.text
+            enabled: entry.able !== false
+            onTriggered: entry.run()
+        }
+    }
+    Component {
+        id: entryMenu
+        Menu {}
+    }
+    Component {
+        id: entrySeparator
+        RowMenuSeparator {}
+    }
     Shortcut {
         sequence: "Ctrl+F"
         // Only while the table has the keyboard: elsewhere these keys are others'.
@@ -505,6 +592,7 @@ FocusScope {
             onTriggered: findBar.open()
         }
         MenuItem {
+            objectName: "tableFilterRows"
             text: qsTr("F&ilter rows…\tCtrl+L")
             onTriggered: {
                 filterField.forceActiveFocus()
@@ -657,8 +745,9 @@ FocusScope {
                     font.pointSize: Type.caption
                     text: own.statusWords
                     HoverHandler { id: countHover }
-                    ToolTip.visible: countHover.hovered && countLabel.truncated
-                    ToolTip.text: own.statusWords
+                    readonly property bool noted: pane.pickedNoteTip.length > 0 && !!pane.rows && pane.rows.pickedCount > 0
+                    ToolTip.visible: countHover.hovered && (countLabel.truncated || noted)
+                    ToolTip.text: noted ? qsTr("%1\n%2").arg(own.statusWords).arg(pane.pickedNoteTip) : own.statusWords
                 }
                 Label {
                     objectName: pane.namePrefix + "SortedBy"
@@ -1035,9 +1124,10 @@ FocusScope {
                 text: tableCell.display
                 font.family: tableCell.kind === "hex" || tableCell.kind === "code" ? Type.fixedFamily : Qt.application.font.family
             }
+            readonly property string tip: cellHover.hovered && pane.cellTip ? pane.cellTip(row, column) : ""
             HoverHandler { id: cellHover }
-            ToolTip.visible: cellHover.hovered && cell.truncated
-            ToolTip.text: tableCell.display
+            ToolTip.visible: cellHover.hovered && (cell.truncated || tip.length > 0)
+            ToolTip.text: tip.length > 0 ? tip : tableCell.display
             TapHandler {
                 acceptedButtons: Qt.RightButton
                 onTapped: function(point) {

@@ -983,6 +983,15 @@ table. A heading sorts, *Filter rows* (Ctrl+L) narrows the rows and Find (Ctrl+F
 come back from the header's menu. Hex addresses sort as numbers. The funnel beside the filter shows chosen
 tables and accesses only. *Copy whole map* copies the whole map whatever is shown, sorted or filtered.
 
+- **Go to address** (Ctrl+G, or `FileViewer.openGoTo()`): `12` and `0x0c` count from 0, in every table
+  that has the address, the current row's first; `40013` is also read as Modicon; `h12`, `i12`, `d12` and
+  `c12` name the table. What the text means stands beside it before Enter, both meanings where there are
+  two; Enter goes to the first and then to the next. An address inside a value finds its row.
+- **Read requests.** The selected rows say what reading them costs, `24 registers · 1 read request`:
+  one table per request, no gap, at most 125 registers or 2,000 bits, no value cut in two.
+- The menu copies the paths (Alt+Shift+C) and the addresses in hex, decimal or Modicon; an address cell's
+  hover text says all three over the whole value.
+
 ## Columns the user arranges (CO-1)
 
 Every panel with column titles lets the user move, size and hide its columns
