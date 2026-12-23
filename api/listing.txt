@@ -1344,11 +1344,14 @@ qml Telemetry.UX DescriptorView.qml function current()
 qml Telemetry.UX DescriptorView.qml function focusContent()
 qml Telemetry.UX DescriptorView.qml function openFind()
 qml Telemetry.UX DescriptorView.qml property alias findText
+qml Telemetry.UX DescriptorView.qml property bool endpointsShown
+qml Telemetry.UX DescriptorView.qml property string endpointsAway
 qml Telemetry.UX DescriptorView.qml property var content
 qml Telemetry.UX DescriptorView.qml readonly property bool accessShown
 qml Telemetry.UX DescriptorView.qml readonly property real accessWidth
 qml Telemetry.UX DescriptorView.qml readonly property real typeWidth
 qml Telemetry.UX DescriptorView.qml required property var decoded
+qml Telemetry.UX DescriptorView.qml signal endpointRequested(string path, string place)
 qml Telemetry.UX DeviceFilesPanel.qml function activateCurrent()
 qml Telemetry.UX DeviceFilesPanel.qml function allReadable()
 qml Telemetry.UX DeviceFilesPanel.qml function anchorRow(fallback)
@@ -2725,6 +2728,7 @@ qmldir Telemetry.UX internal BranchGuide BranchGuide.qml
 qmldir Telemetry.UX internal ColumnHeader ColumnHeader.qml
 qmldir Telemetry.UX internal DecodedTreeView DecodedTreeView.qml
 qmldir Telemetry.UX internal DescriptorRow DescriptorRow.qml
+qmldir Telemetry.UX internal DescriptorStrip DescriptorStrip.qml
 qmldir Telemetry.UX internal DeviceFileAccessLetter DeviceFileAccessLetter.qml
 qmldir Telemetry.UX internal DeviceFileMenu DeviceFileMenu.qml
 qmldir Telemetry.UX internal DeviceFileProperties DeviceFileProperties.qml
