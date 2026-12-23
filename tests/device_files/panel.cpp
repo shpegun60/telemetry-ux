@@ -691,8 +691,12 @@ void descriptorColumns(QObject* root, const QString& folder)
 		const auto copied = QGuiApplication::clipboard()->text();
 		CHECK(copied.startsWith(id + QStringLiteral(" 0x")) && copied.contains(QStringLiteral(" descriptor 0x")));
 		closeMenu();
-		view->setProperty("endpointsShown", true);
-		QSignalSpy asked(view, SIGNAL(endpointRequested(QString,QString)));
+		// The host says it once to the Viewer, which hands it to the view and the
+		// view's requests back; the file's device is the one connected.
+		viewer->setProperty("endpointsShown", true);
+		viewer->setProperty("reloadable", true);
+		CHECK(view->property("endpointsShown").toBool() && view->property("endpointsAway").toString().isEmpty());
+		QSignalSpy asked(viewer, SIGNAL(endpointRequested(QString,QString)));
 		CHECK(asked.isValid());
 		const auto ask = [&](const char* name, QObject* entry) {
 			CHECK(choose(name));
@@ -740,7 +744,7 @@ void descriptorColumns(QObject* root, const QString& folder)
 		openMenu();
 		CHECK(copyId->property("offered").toBool() && !copyId->property("enabled").toBool());
 		closeMenu();
-		view->setProperty("endpointsAway", QStringLiteral("not connected"));
+		viewer->setProperty("reloadable", false);
 		CHECK(choose("Volts"));
 		openMenu();
 		CHECK(!details->property("enabled").toBool() && !inTree->property("enabled").toBool() &&
@@ -750,8 +754,7 @@ void descriptorColumns(QObject* root, const QString& folder)
 		      watch->property("text").toString() == QStringLiteral("Add to &Watchlist (not connected)") &&
 		      plot->property("text").toString() == QStringLiteral("Add to the Pl&ot (not connected)"));
 		closeMenu();
-		view->setProperty("endpointsShown", false);
-		view->setProperty("endpointsAway", QString());
+		viewer->setProperty("endpointsShown", false);
 	}
 
 	viewer->setProperty("content", contentBefore);
