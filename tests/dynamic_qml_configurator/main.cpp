@@ -1840,6 +1840,91 @@ static void refusedOrFailedInDetails()
 	device.accepts = R::Accepted;
 }
 
+// A value that can be changed has a frame at rest, and the frame stays while
+// the owner is busy; nothing that only shows has one.
+static void framesOnWritableValues()
+{
+	Harness h;
+	giveSchema(h);
+	Provider p{h.binding.get()};
+	p.setAllowMutations(true);
+	QQmlEngine engine;
+	engine.rootContext()->setContextProperty(QStringLiteral("fieldProvider"), &p);
+	QQmlComponent component{&engine};
+	component.setData(R"qml(import QtQuick
+import QtQuick.Window
+import Telemetry.UX
+Window { width: 714; height: 900; visible: true
+    EndpointPanel { objectName: "panel"; anchors.fill: parent; provider: fieldProvider }
+})qml", QUrl{QStringLiteral("qrc:/Frames.qml")});
+	std::unique_ptr<QObject> root{component.create()};
+	auto* window = qobject_cast<QQuickWindow*>(root.get());
+	CHECK(window);
+	auto* panel = control(window->contentItem(), "panel");
+	const auto settle = [] {
+		for (int i = 0; i < 4; ++i) {
+			events();
+			QTest::qWait(30);
+		}
+	};
+	// "framed/cells" of a table, and where each cell stands.
+	const auto cells = [&](const QString& tree) {
+		auto* table = panel->findChild<QQuickItem*>(tree);
+		QList<QQuickItem*> found;
+		int framed = 0;
+		QStringList places;
+		if (table && table->isVisible())
+			found = allItems(table, QStringLiteral("valueCell"));
+		for (auto* cell : found) {
+			framed += allItems(cell, QStringLiteral("valueFrame")).size();
+			const auto at = cell->mapToItem(window->contentItem(), QPointF{});
+			places << QStringLiteral("%1,%2 %3x%4").arg(at.x()).arg(at.y()).arg(cell->width()).arg(cell->height());
+		}
+		return std::pair{QStringLiteral("%1/%2").arg(framed).arg(found.size()), places};
+	};
+	// Picked with changes on, it is read by itself.
+	select(p, "Config");
+	settle();
+	h.pump();
+	settle();
+	// The Field's own row is a struct: no frame; its seven members: the six
+	// scalars framed, the array folded.
+	const auto writable = cells(QStringLiteral("valueTree"));
+	CHECK(writable.first == QStringLiteral("6/8"));
+	click(*window, *control(panel, "refreshButton"), panel);
+	CHECK(p.busy());
+	events();
+	CHECK(cells(QStringLiteral("valueTree")) == writable);
+	h.pump();
+	settle();
+	CHECK(cells(QStringLiteral("valueTree")) == writable);
+	p.setAllowMutations(false);
+	settle();
+	CHECK(cells(QStringLiteral("valueTree")).first == QStringLiteral("0/8"));
+	p.setAllowMutations(true);
+	// Read-only: none.
+	select(p, "Serial");
+	settle();
+	h.pump();
+	settle();
+	CHECK(cells(QStringLiteral("valueTree")).first == QStringLiteral("0/1"));
+	// A Service: its request framed, its response not, before a call and after.
+	select(p, "Scale");
+	settle();
+	CHECK(cells(QStringLiteral("valueTree")).first == QStringLiteral("2/2"));
+	CHECK(cells(QStringLiteral("responseTree")).first.startsWith(QStringLiteral("0/")));
+	CHECK(edit(p, "value", "2") && edit(p, "factor", "3"));
+	const auto request = cells(QStringLiteral("valueTree"));
+	CHECK(p.callService());
+	events();
+	CHECK(cells(QStringLiteral("valueTree")) == request);
+	h.pump();
+	settle();
+	CHECK(cells(QStringLiteral("valueTree")) == request);
+	CHECK(cells(QStringLiteral("responseTree")).first.startsWith(QStringLiteral("0/")));
+	CHECK(warnings == 0);
+}
+
 static void operationOutcomes()
 {
 	using telemetry::ux::LogModel;
@@ -2570,6 +2655,8 @@ int main(int argc, char** argv)
 		submittedOncePerAcceptedRequest();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("reasons"))
 		refusedOrFailedInDetails();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("frames"))
+		framesOnWritableValues();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("outcomes"))
 		operationOutcomes();
 	// Before "history", which declares a kind of the check's own that no

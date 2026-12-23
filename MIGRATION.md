@@ -101,6 +101,11 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   *Start at the device's defaults where it declares them, else at zero.* is gone from under a request (it
   stays in the technical line's help); the values start as before.
 
+- **A value that can be changed has a frame at rest** (a 1 px outline, in the colour of the selection's
+  text on the current row): request values, arguments, a writable Field's and a writing Batch item's
+  values. It stays while the owner is busy. Read-only values, responses, array grid cells, and everything
+  with changes off or disconnected have none; no size changes with it.
+
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 
 A correction release: an application changes nothing.

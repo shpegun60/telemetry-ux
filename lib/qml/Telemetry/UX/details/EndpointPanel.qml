@@ -1071,6 +1071,22 @@ ThemedPane {
     // request and of its response end at one x.
     component DetailValue: ValueCell {
         id: measuredValue
+        // A value that can be changed looks like a field at rest: the box the
+        // open editor has, ending a little past the figures. No room of its
+        // own, so nothing moves with it.
+        property bool framed: false
+        Rectangle {
+            objectName: "valueFrame"
+            visible: measuredValue.framed && !measuredValue.open
+            z: -1
+            y: 1
+            width: measuredValue.width - measuredValue.unitSlot + Type.tight
+            height: Type.rowHeight - 2
+            radius: Type.radius
+            color: measuredValue.highlighted ? "transparent" : Theme.surfaceWindow
+            border.width: 1
+            border.color: measuredValue.highlighted ? Theme.selectedForeground : Theme.outline
+        }
         unitWidth: Math.max(ownUnitWidth, panel.widestUnit)
         onOwnUnitWidthChanged: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
         Component.onCompleted: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
@@ -2217,6 +2233,12 @@ ThemedPane {
                                 // Changes off: the value shows, nothing takes input,
                                 // and the strip above says why.
                                 locked: panel.changesOff || panel.providerBusy
+                                // While the owner is busy the frames stay, though
+                                // no cell takes text then: a request's, and a
+                                // writable Field's values as they stand.
+                                framed: !panel.changesOff && !panel.disconnected && !isAggregate
+                                        && (editable || (panel.providerBusy && (valueTree.headed
+                                            || (panel.selectionInfo.writable === true && !noValue && !stale))))
                                 setText: function(text) {
                                     return panel.details.setScalarText(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), text)
                                 }
