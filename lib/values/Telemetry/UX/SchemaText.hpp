@@ -47,6 +47,10 @@ QString typeSpoken(const runtime::RuntimeSchema& schema, TypeId id);
 // -> "…::Config", "(adc::Reference) -> adc::Offset" -> "(…::Reference) ->
 // …::Offset"; a global name and a text without one stay as they are.
 QString shortScopes(const QString& text);
+// An endpoint's ID (NT-1): "1:0", group and entry as the SDK packs them
+// (group << 16 | entry), and the packed form the wire carries, "0x00010000".
+QString idText(std::uint32_t id);
+QString idWire(std::uint32_t id);
 // A catalog's group as a key and as a path writes it (PathGrammar.hpp): a
 // group tree's group by its groups' names joined by "/" ("demo/adc") -
 // tree names hold no path characters, so the two are equal; a flat

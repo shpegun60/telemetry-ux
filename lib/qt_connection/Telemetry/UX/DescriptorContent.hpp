@@ -28,12 +28,40 @@
 #include <vector>
 
 namespace telemetry::ux {
+// What a descriptor declares about a value beyond its type (DV-2), in the
+// words every panel uses; empty for what it does not declare.
+struct DescriptorFacts {
+	QString unit;        // "V"
+	QString range;       // "0 to 300"; an enum's values, "Idle (0), Run (1)"
+	QString step;        // "0.5"
+	QString defaultText; // "230", "Run (1)"
+	QString words;       // all of it as one phrase: "range 0 to 300 V · step 0.5"
+};
+
+// Where the schema answers for a value's facts: the path of a Field or of a
+// request, an array's members through its first element; within a reply, which
+// no path names, the reply's type and the way from it.
+struct DescriptorPlace {
+	QString path;
+	std::uint32_t replyType = 0;
+	bool inReply = false;
+	// Below an array: the row stands for every element, and an element's
+	// default is its own part of the whole, so none is said here.
+	bool repeated = false;
+};
+
 // A row of the tree.
 struct DescriptorNode : TreeLinks<DescriptorNode> {
 	// path: groups and the endpoint joined by "/", members by "."
-	// ("demo/adc/Config.Gain"), as PathGrammar writes it. typeName: the named
-	// type the row shows ("adc::Config"), for copies and exports.
+	// ("demo/adc/Config.Gain"), as PathGrammar writes it; a reply's member, which
+	// no path names, after " -> ". typeName: the named type the row shows
+	// ("adc::Config"), for copies and exports.
 	QString name, kind, type, access, path, mark, typeName, shownKind;
+	DescriptorPlace place;
+	// An endpoint's ID on the wire; none for any other row.
+	std::uint32_t id = 0;
+	// Made when the row is first shown.
+	mutable std::unique_ptr<DescriptorFacts> facts;
 	int count = 0;
 	// A group's endpoints at any depth below it, by family.
 	std::array<int, 3> counts{};
@@ -49,14 +77,15 @@ struct DescriptorNode : TreeLinks<DescriptorNode> {
 
 // The descriptor's groups as one tree, as the Device tree draws them (DV-1):
 // subgroups first, then a group's Fields, Commands and Services, and the
-// members of a struct type below its endpoint. Members are made when their row is first
+// members of a struct type below its endpoint; a Service's under two rows,
+// Request and Response, as Details names them. Members are made when their row is first
 // opened: a descriptor of any size opens at once.
 class DescriptorTreeModel final : public LazyTreeModel<DescriptorNode> {
 	Q_OBJECT
 public:
 	enum Role {
 		NameRole = Qt::UserRole + 1,
-		KindRole,   // "group", "endpoint", "member"
+		KindRole,   // "group", "endpoint", "member"; a Service's "request" and "response"
 		TypeRole,   // the type in words: "u32", "f32[8]", "struct (3)", "(bool)"
 		AccessRole, // a Field's access in words, "read, write"; empty for a call
 		CountRole,    // endpoints at any depth below a group
@@ -67,12 +96,23 @@ public:
 		// "array", "command", "service".
 		ShownKindRole,
 		// A group's count in its families' words: "7 Fields · 1 Command".
-		CountTextRole
+		CountTextRole,
+		// What the device declares for a value (DescriptorFacts), and an
+		// endpoint's ID, "1:0" and "0x00010000"; empty where there is none.
+		UnitRole,
+		RangeRole,
+		StepRole,
+		DefaultRole,
+		FactsRole,
+		IdTextRole,
+		IdWireRole
 	};
 	Q_ENUM(Role)
 
 	using Node = DescriptorNode;
 	explicit DescriptorTreeModel(QObject* parent = nullptr) : LazyTreeModel(parent) {}
+	// What the descriptor declares for a row's value; asked once a row.
+	std::function<DescriptorFacts(const Node&)> declared;
 	QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
 	QHash<int, QByteArray> roleNames() const override;
 };
@@ -144,10 +184,11 @@ public:
 	// After a copy that stopped at maxCopiedRows, what the view says about it
 	// (the copied text ends saying so too); empty after a whole copy.
 	Q_INVOKABLE QString copyNote() const;
-	// A shown node's path, its row (name, type, access with tabs), or the node
-	// with everything below it as "text" (indented), "json" (nested by name)
-	// or "tsv" (path, kind, type, access). Empty for an index that is not one
-	// of endpoints' current rows.
+	// A shown node's path, its row (name, type, access, unit, range, step,
+	// default and ID with tabs), or the node with everything below it as
+	// "text" (indented), "json" (nested by name) or "tsv" (a title line, then
+	// path, kind, type, access, typeName and the same five). Empty for an
+	// index that is not one of endpoints' current rows.
 	Q_INVOKABLE QString pathOf(const QModelIndex& index) const;
 	Q_INVOKABLE QString rowOf(const QModelIndex& index) const;
 	Q_INVOKABLE QString textOf(const QModelIndex& index, const QString& format) const;
@@ -180,6 +221,8 @@ private:
 	const Node* nodeOf(const QModelIndex& index) const;
 	// A row's members, made when it is first opened.
 	void populate(Node& node);
+	// A Service's Request and Response rows, each where its type has members.
+	void addSections(Node& service, std::uint32_t responseType);
 	// Makes the rows Find matches, and the way to them.
 	void openMatches(const QString& text);
 	// The first line of a copy as TSV.

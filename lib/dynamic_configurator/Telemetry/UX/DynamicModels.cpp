@@ -199,17 +199,8 @@ bool previewEligible(const Row& row)
 	       row.previewFieldBytes <= EndpointPreviews::fieldBytesLimit;
 }
 
-// An endpoint's ID (NT-1): "1:0", group and entry as the SDK packs them
-// (group << 16 | entry), and the packed form the wire carries, "0x00010000".
-QString idText(std::uint32_t id)
-{
-	return QStringLiteral("%1:%2").arg(id >> 16).arg(id & 0xffffu);
-}
-
-QString idWire(std::uint32_t id)
-{
-	return QStringLiteral("0x%1").arg(id, 8, 16, QLatin1Char('0'));
-}
+using schema_text::idText;
+using schema_text::idWire;
 
 // The row in words, for its tooltip and a screen reader - never internal ids:
 // "Field · f32 · 4 bytes · read only", "Command · (bool) · 1-byte argument",

@@ -14,6 +14,12 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   picture by a pixel; its `drawn()` signal still comes about twenty times a second. At a span of 10 s with
   four curves the Plot took 24-27 % of one processor core instead of 9-12 %, at a minute 16 % instead of 6 %
   (a 32-thread laptop, D3D11). *All*, a held picture and the software scene graph are as before.
+- **The Descriptor's model says all a descriptor declares.** `DescriptorTreeModel` has the roles `unit`, `range`
+  (an enum's values with their codes too), `step`, `defaultText`, `facts` (all of it as one phrase), `idText` and
+  `idWire`. A Service's members stand under two rows, *Request* and *Response* (`kind` is `request` and
+  `response`); until now the request's stood directly below it and the reply's nowhere. A reply's member has the
+  path `actions/Measure -> Mean`. The copies say the same: TSV has the columns `unit`, `range`, `step`, `default`
+  and `id` after `typeName`, JSON the keys of those names, text ends a line with ` · range 0 to 300 V`.
 
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 

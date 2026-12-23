@@ -175,6 +175,80 @@ alignas(32) std::array<std::byte, limitedModel.maxScratch() + 1> limitedScratch{
 telemetry::Workspace limitedWorkspace{limitedScratch};
 const resource::telemetry::v3::ValuesFile limitedValues{limitedDescriptor, limitedWorkspace};
 
+// Everything a descriptor can say of a value (DV-2): a range, a unit, a step
+// and a default on a Field and on a type's members, an enum's values, an array
+// of structs, a Command's arguments, a Service's request and its reply.
+struct Channel {
+	float gain = 1.0f;
+	Mode mode = Mode::Run;
+};
+
+struct Setup {
+	std::uint32_t rateHz = 1000;
+	std::array<Channel, 3> channels{};
+};
+
+struct Reading {
+	float voltage = 0;
+	std::array<Channel, 2> used{};
+};
+} // namespace
+
+template<>
+struct telemetry::reflection::TypeReflection<Channel> {
+	static constexpr auto limits =
+	    telemetry::memberLimits(telemetry::range("gain", 0.0, 10.0), telemetry::unit("gain", "V/V"),
+	                            telemetry::step("gain", 0.25), telemetry::defaults());
+};
+
+template<>
+struct telemetry::reflection::TypeReflection<Setup> {
+	static constexpr auto limits = telemetry::memberLimits(
+	    telemetry::range("rateHz", 100, 10000), telemetry::unit("rateHz", "Hz"), telemetry::defaults("rateHz"));
+};
+
+template<>
+struct telemetry::reflection::TypeReflection<Reading> {
+	static constexpr auto limits =
+	    telemetry::memberLimits(telemetry::range("voltage", 0.0, 300.0), telemetry::unit("voltage", "V"));
+};
+
+namespace {
+struct Declared {
+	Setup setup{};
+
+	Setup readSetup() noexcept
+	{
+		return setup;
+	}
+
+	void apply(Channel channel) noexcept
+	{
+		setup.channels[0] = channel;
+	}
+
+	Reading measure(Channel channel) noexcept
+	{
+		return {channel.gain, {}};
+	}
+
+	Reading latest() noexcept
+	{
+		return {};
+	}
+} declared;
+
+float declaredVolts = 230.0f;
+constexpr telemetry::Model declaredModel{
+    telemetry::group("facts",
+        telemetry::field("Volts", declaredVolts).range(0, 300).unit("V").defaultValue(230).step(0.5),
+        telemetry::field<&Declared::readSetup>("Setup", declared),
+        telemetry::command<&Declared::apply>("Apply", declared),
+        telemetry::service<&Declared::measure>("Measure", declared),
+        telemetry::service<&Declared::latest>("Latest", declared))};
+constexpr telemetry::descriptor::Descriptor declaredDescriptor{declaredModel};
+constexpr auto declaredPacked = telemetry::descriptor::packDescriptor<declaredDescriptor>();
+
 // Groups that nest (DV-1), a group's own Field named before its subgroup.
 struct Nest {
 	float volts = 231.5f;
@@ -2449,7 +2523,10 @@ void descriptorCodec(const QString& folder)
 	      model->data(group, Tree::CountTextRole).toString() == QStringLiteral("1 Field") &&
 	      model->data(value, Tree::ShownKindRole).toString() == QStringLiteral("value"));
 	CHECK(decoded->pathOf(value) == QStringLiteral("test/Value"));
-	CHECK(decoded->rowOf(value) == QStringLiteral("Value\tu32\tread"));
+	// A row copied whole, a cell for each column: nothing declared, then its ID.
+	const auto id = model->data(value, Tree::IdTextRole).toString();
+	CHECK(id.count(QLatin1Char(':')) == 1 && model->data(group, Tree::IdTextRole).toString().isEmpty());
+	CHECK(decoded->rowOf(value) == QStringLiteral("Value\tu32\tread\t\t\t\t\t") + id);
 	CHECK(decoded->textOfAll(QStringLiteral("tsv")).contains(QStringLiteral("test/Value\tendpoint\tu32\tread")));
 	// An endpoint's JSON: its type and access by name, members (none here) apart.
 	CHECK(decoded->textOf(value, QStringLiteral("json")).contains(QStringLiteral("\"access\": \"read\"")));
@@ -2514,6 +2591,110 @@ void descriptorCodec(const QString& folder)
 	const auto both = write("both.x", "SIG and a name");
 	ranked.open(both, QStringLiteral("/data/both.x"));
 	CHECK(ranked.contentFor(both)->codecName() == QStringLiteral("BySignature") && bySignature == 1 && byName == 0);
+}
+
+// What a descriptor says of a value beyond its type (DV-2): the unit, range,
+// step and default of a Field and of a type's members, an enum's values with
+// their codes, an endpoint's ID; a Service's request and its reply apart, the
+// reply's members with what their type declares. A copy says the same, whether
+// the rows were opened or not.
+void descriptorFacts()
+{
+	using telemetry::ux::DescriptorContent;
+	using Tree = telemetry::ux::DescriptorTreeModel;
+	DescriptorContent content(bytesOf(declaredPacked));
+	CHECK(content.valid() && content.fieldCount() == 2 && content.commandCount() == 1 && content.serviceCount() == 2);
+	auto* model = content.endpoints();
+	const QStringList formats{QStringLiteral("text"), QStringLiteral("json"), QStringLiteral("tsv")};
+	QStringList unopened;
+	for (const auto& format : formats)
+		unopened << content.textOfAll(format);
+
+	const auto child = [&](const QModelIndex& parent, const char* name) {
+		if (model->canFetchMore(parent))
+			model->fetchMore(parent);
+		for (int row = 0; row < model->rowCount(parent); ++row)
+			if (const auto index = model->index(row, 0, parent); model->data(index).toString() == QLatin1String(name))
+				return index;
+		return QModelIndex{};
+	};
+	const auto said = [&](const QModelIndex& index) {
+		CHECK(index.isValid());
+		QStringList cells;
+		for (const int role : {int(Tree::UnitRole), int(Tree::RangeRole), int(Tree::StepRole), int(Tree::DefaultRole)})
+			cells << model->data(index, role).toString();
+		return cells.join(QLatin1Char('|'));
+	};
+	const auto group = child({}, "facts");
+	const auto volts = child(group, "Volts");
+	CHECK(said(group) == QStringLiteral("|||"));
+	CHECK(said(volts) == QStringLiteral("V|0 to 300|0.5|230"));
+	CHECK(model->data(volts, Tree::FactsRole).toString() == QStringLiteral("range 0 to 300 V · step 0.5 · default 230"));
+
+	const auto setup = child(group, "Setup");
+	CHECK(said(setup) == QStringLiteral("|||") && said(child(setup, "rateHz")) == QStringLiteral("Hz|100 to 10000||1000"));
+	// Below an array a row stands for every element: no one default is theirs.
+	const auto channels = child(setup, "channels");
+	CHECK(content.pathOf(child(channels, "gain")) == QStringLiteral("facts/Setup.channels.gain"));
+	CHECK(said(child(channels, "gain")) == QStringLiteral("V/V|0 to 10|0.25|"));
+	CHECK(said(child(channels, "mode")) == QStringLiteral("|Idle (0), Run (1)||"));
+	CHECK(model->data(child(channels, "mode"), Tree::FactsRole).toString() == QStringLiteral("values Idle (0), Run (1)"));
+
+	// A Command's arguments below it, with their defaults.
+	const auto apply = child(group, "Apply");
+	CHECK(said(child(apply, "gain")) == QStringLiteral("V/V|0 to 10|0.25|1"));
+	CHECK(said(child(apply, "mode")) == QStringLiteral("|Idle (0), Run (1)||Run (1)"));
+
+	// A Service's request and its reply, each under its own row; one that asks
+	// for nothing has its reply alone.
+	const auto measure = child(group, "Measure");
+	CHECK(model->rowCount(measure) == 2 && !model->canFetchMore(measure));
+	const auto request = child(measure, "Request"), response = child(measure, "Response");
+	CHECK(model->data(request, Tree::KindRole).toString() == QStringLiteral("request") &&
+	      model->data(response, Tree::KindRole).toString() == QStringLiteral("response") &&
+	      model->data(response, Tree::TypeRole).toString().endsWith(QStringLiteral("Reading")));
+	CHECK(content.pathOf(request) == QStringLiteral("facts/Measure") &&
+	      content.pathOf(child(request, "gain")) == QStringLiteral("facts/Measure.gain") &&
+	      content.pathOf(child(response, "voltage")) == QStringLiteral("facts/Measure -> voltage"));
+	CHECK(said(child(request, "gain")) == QStringLiteral("V/V|0 to 10|0.25|1"));
+	CHECK(said(child(response, "voltage")) == QStringLiteral("V|0 to 300||"));
+	// Of a reply the unit and the range: nobody enters its values.
+	const auto used = child(response, "used");
+	CHECK(content.pathOf(child(used, "gain")) == QStringLiteral("facts/Measure -> used.gain") &&
+	      said(child(used, "gain")) == QStringLiteral("V/V|0 to 10||"));
+	const auto latest = child(group, "Latest");
+	CHECK(model->rowCount(latest) == 1 && !child(latest, "Request").isValid() && child(latest, "Response").isValid());
+
+	// The ID in its two forms, of an endpoint only.
+	const auto idText = model->data(measure, Tree::IdTextRole).toString();
+	const auto wire = model->data(measure, Tree::IdWireRole).toString().mid(2).toUInt(nullptr, 16);
+	CHECK(idText == QStringLiteral("%1:%2").arg(wire >> 16).arg(wire & 0xffffu));
+	CHECK(model->data(request, Tree::IdTextRole).toString().isEmpty() &&
+	      model->data(child(apply, "gain"), Tree::IdWireRole).toString().isEmpty());
+
+	// A copy says the same of rows opened and rows never opened.
+	for (qsizetype i = 0; i < formats.size(); ++i)
+		CHECK(content.textOfAll(formats[i]) == unopened[i]);
+	CHECK(unopened[0].contains(QStringLiteral("  Volts: f32 (read, write) · range 0 to 300 V · step 0.5 · default 230\n")) &&
+	      unopened[0].contains(QStringLiteral("voltage: f32 · range 0 to 300 V\n")));
+	CHECK(unopened[1].contains(QStringLiteral("\"default\": \"230\"")) &&
+	      unopened[1].contains(QStringLiteral("\"range\": \"Idle (0), Run (1)\"")) &&
+	      unopened[1].contains(QStringLiteral("\"id\": \"%1\"").arg(idText)));
+	const auto lines = unopened[2].split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+	CHECK(lines.front() == QStringLiteral("path\tkind\ttype\taccess\ttypeName\tunit\trange\tstep\tdefault\tid"));
+	for (const auto& line : lines)
+		CHECK(line.count(QLatin1Char('\t')) == 9);
+	CHECK(unopened[2].contains(QStringLiteral("facts/Measure -> voltage\tmember\tf32\t\t\tV\t0 to 300\t\t\t\n")));
+
+	// Find reaches a reply's member and opens the way to it.
+	DescriptorContent fresh(bytesOf(declaredPacked));
+	CHECK(fresh.setFilter(QStringLiteral("voltage")) == 2 && fresh.setFilter(QStringLiteral("measure -> volt")) == 1);
+	auto* found = fresh.endpoints();
+	auto at = found->index(0, 0, found->index(0, 0));
+	CHECK(found->data(at).toString() == QStringLiteral("Measure") && found->rowCount(at) == 1);
+	at = found->index(0, 0, at);
+	CHECK(found->data(at).toString() == QStringLiteral("Response") &&
+	      fresh.pathOf(found->index(0, 0, at)) == QStringLiteral("facts/Measure -> voltage"));
 }
 
 namespace {
@@ -3412,8 +3593,10 @@ void lazyDescriptor()
 	const auto lines = decoded.textOf(second, QStringLiteral("text"));
 	const auto copyOneMs = clock.elapsed();
 	CHECK(lines.count(QLatin1Char('\n')) == 1 + 54612 && model->rowCount(second) == 0 && decoded.copyNote().isEmpty());
-	// The last column is the named type (v3.1); an f32 has none.
-	CHECK(decoded.textOf(second, QStringLiteral("tsv")).contains(QStringLiteral("deep/d001.a.a.a.a.a.a.a.x\tmember\tf32\t\t\n")));
+	// The fifth column is the named type (v3.1); an f32 has none, and nothing
+	// is declared for it (DV-2).
+	CHECK(decoded.textOf(second, QStringLiteral("tsv"))
+	          .contains(QStringLiteral("deep/d001.a.a.a.a.a.a.a.x\tmember\tf32\t\t\t\t\t\t\t\n")));
 	CHECK(decoded.textOf(second, QStringLiteral("json")).contains(QStringLiteral("\"members\"")));
 
 	// Find by path into members not made: the way there made, one match. The
@@ -4831,6 +5014,7 @@ int main(int argc, char** argv)
 	codecs(folder.path());
 	textAndTable();
 	descriptorCodec(folder.path());
+	descriptorFacts();
 	valuesCodec(folder.path());
 	descriptorWords(folder.path());
 	readOnlyFiles(folder.path());

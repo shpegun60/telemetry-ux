@@ -266,6 +266,16 @@ GroupPath groupPath(const rt::RuntimeSchema& schema, descriptor::Category catego
 	return {names.join(QLatin1Char('/')), written.join(QLatin1Char('/'))};
 }
 
+QString idText(std::uint32_t id)
+{
+	return QStringLiteral("%1:%2").arg(id >> 16).arg(id & 0xffffu);
+}
+
+QString idWire(std::uint32_t id)
+{
+	return QStringLiteral("0x%1").arg(id, 8, 16, QLatin1Char('0'));
+}
+
 QString enumNames(const rt::RuntimeSchema& schema, TypeId id)
 {
 	const auto* type = schema.type(id);

@@ -10,6 +10,7 @@
 #include <Telemetry/UX/TreeFind.hpp>
 #include <Telemetry/UX/PathGrammar.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
+#include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <telemetry/descriptor/Format.hpp>
 #include <telemetry/runtime/RuntimeSchema.hpp>
 #include <QtCore/QJsonArray>
@@ -18,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <string_view>
 
 namespace telemetry::ux {
 namespace rt = telemetry::runtime;
@@ -61,6 +63,24 @@ QVariant DescriptorTreeModel::data(const QModelIndex& index, int role) const
 				return words;
 			return tr("%1 in %2").arg(words, at->groups == 1 ? tr("1 group") : tr("%L1 groups").arg(at->groups));
 		}
+		case UnitRole:
+		case RangeRole:
+		case StepRole:
+		case DefaultRole:
+		case FactsRole: {
+			if (!at->facts)
+				at->facts = std::make_unique<DescriptorFacts>(declared ? declared(*at) : DescriptorFacts{});
+			const auto& facts = *at->facts;
+			return role == UnitRole    ? facts.unit
+			     : role == RangeRole   ? facts.range
+			     : role == StepRole    ? facts.step
+			     : role == DefaultRole ? facts.defaultText
+			                           : facts.words;
+		}
+		case IdTextRole:
+			return at->kind == QStringLiteral("endpoint") ? schema_text::idText(at->id) : QString{};
+		case IdWireRole:
+			return at->kind == QStringLiteral("endpoint") ? schema_text::idWire(at->id) : QString{};
 		default:
 			return {};
 	}
@@ -70,7 +90,9 @@ QHash<int, QByteArray> DescriptorTreeModel::roleNames() const
 {
 	return {{NameRole, "name"},   {KindRole, "kind"},         {TypeRole, "typeText"}, {AccessRole, "access"},
 	        {CountRole, "count"}, {CategoryRole, "category"}, {PathRole, "path"},
-	        {AccessMarkRole, "accessMark"}, {ShownKindRole, "shownKind"}, {CountTextRole, "countText"}};
+	        {AccessMarkRole, "accessMark"}, {ShownKindRole, "shownKind"}, {CountTextRole, "countText"},
+	        {UnitRole, "unit"},   {RangeRole, "range"},       {StepRole, "step"},     {DefaultRole, "defaultText"},
+	        {FactsRole, "facts"}, {IdTextRole, "idText"},     {IdWireRole, "idWire"}};
 }
 
 namespace {
@@ -89,6 +111,76 @@ TypeId membersOf(const rt::RuntimeSchema& schema, TypeId id)
 bool hasMembers(const rt::RuntimeSchema& schema, TypeId id)
 {
 	return !schema.members(membersOf(schema, id)).empty();
+}
+
+// The place of a member of the type at `place`.
+DescriptorPlace memberPlace(const rt::RuntimeSchema& schema, const DescriptorPlace& place, TypeId id, const QString& member)
+{
+	auto below = place;
+	if (const auto* type = schema.type(id); type && type->kind == TypeKind::Array) {
+		below.path += QStringLiteral("[0]");
+		below.repeated = true;
+	}
+	if (!below.path.isEmpty())
+		below.path += QLatin1Char('.');
+	below.path += member;
+	return below;
+}
+
+// A member's path below a row: a reply's own members, which no path names,
+// after an arrow, as the Service's type is written.
+QString memberPath(const QString& path, bool ofReply, const QString& member)
+{
+	return path + (ofReply ? QStringLiteral(" -> ") : QStringLiteral(".")) + member;
+}
+
+// An enum's values with their codes, "Idle (0), Run (1)", as a value of it is
+// written; an array's, its element's. The first 64, then "…".
+QString enumValues(const rt::RuntimeSchema& schema, TypeId id)
+{
+	const auto* type = schema.type(id);
+	for (int guard = 0; type && type->kind == TypeKind::Array && guard < 64; ++guard)
+		type = schema.type(id = type->relatedTypeId);
+	const auto* underlying = type && type->kind == TypeKind::Enum ? schema.type(type->relatedTypeId) : nullptr;
+	if (!underlying)
+		return {};
+	constexpr std::size_t most = 64;
+	QStringList values;
+	const auto entries = schema.enumEntries(id);
+	for (const auto& entry : entries.first(std::min(entries.size(), most)))
+		values << QStringLiteral("%1 (%2)").arg(text(entry.name),
+		                                        value_limits::numberText(entry.codeBits, underlying->scalarCode));
+	if (entries.size() > most)
+		values << QStringLiteral("…");
+	return values.join(QStringLiteral(", "));
+}
+
+// What the descriptor declares for the value at `place`, of type `id`.
+DescriptorFacts factsAt(const rt::RuntimeSchema& schema, const DescriptorPlace& place, TypeId id)
+{
+	const auto utf8 = place.path.toUtf8();
+	const std::string_view path{utf8.constData(), static_cast<std::size_t>(utf8.size())};
+	value_limits::Facts found;
+	if (!place.inReply)
+		found = value_limits::facts(schema, path);
+	else if (!path.empty())
+		found = value_limits::replyFacts(schema, place.replyType, path);
+	if (place.repeated)
+		found.hasDefault = false;
+	DescriptorFacts facts;
+	facts.unit = found.unit;
+	facts.range = value_limits::rangeWords(found, false);
+	facts.step = found.stepText();
+	if (found.hasDefault)
+		facts.defaultText = found.defaultBare;
+	auto segments = value_limits::headerSegments(found);
+	if (facts.range.isEmpty()) {
+		facts.range = enumValues(schema, id);
+		if (!facts.range.isEmpty())
+			segments.prepend(DescriptorContent::tr("values %1").arg(facts.range));
+	}
+	facts.words = segments.join(QStringLiteral(" · "));
+	return facts;
 }
 
 // A Field's access in words, as copies and JSON carry it; the view draws it
@@ -273,6 +365,10 @@ DescriptorContent::DescriptorContent(const QByteArray& bytes, QObject* parent)
 {
 	shown_.setSourceModel(&tree_);
 	tree_.populate = [this](Node& node) { populate(node); };
+	tree_.declared = [this](const Node& node) {
+		return schema_ && node.kind != QStringLiteral("group") ? factsAt(schema_->schema, node.place, node.typeId)
+		                                                       : DescriptorFacts{};
+	};
 	// The reason in words first; the parse below then only builds.
 	if (const auto problem = check(bytes); problem.kind != Problem::None) {
 		problem_ = phrase(problem);
@@ -351,7 +447,12 @@ DescriptorContent::DescriptorContent(const QByteArray& bytes, QObject* parent)
 				item->mark = accessMark(category, endpoint);
 				item->category = static_cast<int>(c);
 				item->typeId = endpoint.typeId;
-				item->expandable = hasMembers(schema, endpoint.typeId);
+				item->id = endpoint.id;
+				item->place.path = item->path;
+				if (category == descriptor::Category::Service)
+					addSections(*item, endpoint.responseTypeId);
+				else
+					item->expandable = hasMembers(schema, endpoint.typeId);
 				item->parent = node.get();
 				item->row = static_cast<int>(node->children.size());
 				node->children.push_back(std::move(item));
@@ -398,16 +499,48 @@ DescriptorContent::DescriptorContent(const QByteArray& bytes, QObject* parent)
 
 DescriptorContent::~DescriptorContent() = default;
 
+void DescriptorContent::addSections(Node& service, std::uint32_t responseType)
+{
+	const auto& schema = schema_->schema;
+	const auto add = [&](const QString& name, const QString& kind, TypeId type, bool reply) {
+		if (!hasMembers(schema, type))
+			return;
+		auto row = std::make_unique<Node>();
+		row->name = name;
+		row->kind = kind;
+		row->path = service.path;
+		row->type = typeText(schema, type);
+		row->typeName = schema_text::typeName(schema, type);
+		row->shownKind = schema_text::valueKind(schema, type);
+		row->category = service.category;
+		row->typeId = type;
+		row->expandable = true;
+		if (reply) {
+			row->place.inReply = true;
+			row->place.replyType = type;
+		} else {
+			row->place = service.place;
+		}
+		row->parent = &service;
+		row->row = static_cast<int>(service.children.size());
+		service.children.push_back(std::move(row));
+	};
+	add(tr("Request"), QStringLiteral("request"), service.typeId, false);
+	add(tr("Response"), QStringLiteral("response"), responseType, true);
+}
+
 void DescriptorContent::populate(Node& node)
 {
 	if (!schema_ || !node.expandable || !node.children.empty())
 		return;
 	const auto& schema = schema_->schema;
+	const bool ofReply = node.kind == QStringLiteral("response");
 	std::vector<std::unique_ptr<Node>> rows;
 	for (const auto& member : schema.members(membersOf(schema, node.typeId))) {
 		auto child = std::make_unique<Node>();
 		child->name = text(member.name);
-		child->path = node.path + QLatin1Char('.') + child->name;
+		child->path = memberPath(node.path, ofReply, child->name);
+		child->place = memberPlace(schema, node.place, node.typeId, child->name);
 		child->kind = QStringLiteral("member");
 		child->type = typeText(schema, member.typeId);
 		child->typeName = schema_text::typeName(schema, member.typeId);
@@ -428,7 +561,8 @@ void DescriptorContent::openMatches(const QString& filter)
 	const auto hit = [&](const QString& name, const QString& path) {
 		return name.contains(filter, Qt::CaseInsensitive) || path.contains(filter, Qt::CaseInsensitive);
 	};
-	// The way to every match not inside another: member indexes from its endpoint.
+	// The way to every match not inside another: member indexes from its
+	// endpoint, or from its Service's Request or Response.
 	struct Route {
 		Node* endpoint;
 		std::vector<std::uint32_t> steps;
@@ -439,7 +573,8 @@ void DescriptorContent::openMatches(const QString& filter)
 	schema_text::RowBudget budget{maxFindVisits};
 	std::vector<std::uint32_t> steps;
 	// The schema bounds the depth: a type nests at most Limits::maxTypeDepth.
-	std::function<void(Node*, TypeId, const QString&)> walk = [&](Node* endpoint, TypeId id, const QString& path) {
+	std::function<void(Node*, TypeId, const QString&, bool)> walk = [&](Node* endpoint, TypeId id, const QString& path,
+	                                                                    bool ofReply) {
 		const auto members = schema.members(membersOf(schema, id));
 		for (std::uint32_t i = 0; i < members.size(); ++i) {
 			if (routes.size() >= maxFindMatches)
@@ -447,12 +582,12 @@ void DescriptorContent::openMatches(const QString& filter)
 			if (budget.cut || !budget.take())
 				return;
 			const auto name = text(members[i].name);
-			const auto childPath = path + QLatin1Char('.') + name;
+			const auto childPath = memberPath(path, ofReply, name);
 			steps.push_back(i);
 			if (hit(name, childPath))
 				routes.push_back({endpoint, steps});
 			else
-				walk(endpoint, members[i].typeId, childPath);
+				walk(endpoint, members[i].typeId, childPath, false);
 			steps.pop_back();
 		}
 	};
@@ -460,8 +595,15 @@ void DescriptorContent::openMatches(const QString& filter)
 		for (auto& child : node.children) {
 			if (child->kind == QStringLiteral("endpoint")) {
 				// A match shows everything below it: nothing to open.
-				if (!hit(child->name, child->path))
-					walk(child.get(), child->typeId, child->path);
+				if (hit(child->name, child->path))
+					continue;
+				if (child->category != 2) {
+					walk(child.get(), child->typeId, child->path, false);
+					continue;
+				}
+				for (auto& section : child->children)
+					if (!hit(section->name, section->path))
+						walk(section.get(), section->typeId, section->path, section->place.inReply);
 			} else {
 				endpoints(*child);
 			}
@@ -523,6 +665,38 @@ struct Walk {
 
 	static bool unmade(const Node* at) { return at && at->expandable && at->children.empty(); }
 
+	// What the descriptor declares for a row, ending a line of text.
+	static QString said(const DescriptorFacts& facts)
+	{
+		return facts.words.isEmpty() ? QString{} : QStringLiteral(" · ") + cell(facts.words);
+	}
+	// The same as JSON's keys and as TSV's last cells.
+	static void insert(QJsonObject& object, const DescriptorFacts& facts)
+	{
+		if (!facts.unit.isEmpty())
+			object.insert(QStringLiteral("unit"), facts.unit);
+		if (!facts.range.isEmpty())
+			object.insert(QStringLiteral("range"), facts.range);
+		if (!facts.step.isEmpty())
+			object.insert(QStringLiteral("step"), facts.step);
+		if (!facts.defaultText.isEmpty())
+			object.insert(QStringLiteral("default"), facts.defaultText);
+	}
+	static QString cells(const DescriptorFacts& facts)
+	{
+		return cell(facts.unit) + QLatin1Char('\t') + cell(facts.range) + QLatin1Char('\t') + cell(facts.step) +
+		       QLatin1Char('\t') + cell(facts.defaultText);
+	}
+	static bool isGroup(const Node* at) { return at->kind == QStringLiteral("group"); }
+	static QString idOf(const Node* at)
+	{
+		return at->kind == QStringLiteral("endpoint") ? schema_text::idText(at->id) : QString{};
+	}
+	DescriptorFacts factsOf(const Node* at) const
+	{
+		return isGroup(at) ? DescriptorFacts{} : factsAt(schema, at->place, at->typeId);
+	}
+
 	QString lines(const QModelIndex& index, int depth, bool withSelf) const
 	{
 		QString out;
@@ -535,25 +709,27 @@ struct Walk {
 				out += QStringLiteral(": ") + cell(at->type);
 			if (!at->access.isEmpty())
 				out += QStringLiteral(" (") + cell(at->access) + QLatin1Char(')');
-			out += QLatin1Char('\n');
+			out += said(factsOf(at)) + QLatin1Char('\n');
 		}
 		const auto below = withSelf ? depth + 1 : depth;
 		if (unmade(at))
-			return out + memberLines(at->typeId, below);
+			return out + memberLines(at->typeId, at->place, below);
 		for (int row = 0; row < model.rowCount(index); ++row)
 			out += lines(model.index(row, 0, index), below, true);
 		return out;
 	}
 
-	QString memberLines(TypeId id, int depth) const
+	QString memberLines(TypeId id, const DescriptorPlace& place, int depth) const
 	{
 		QString out;
 		for (const auto& member : schema.members(membersOf(schema, id))) {
 			if (!take())
 				break;
-			out += QString(depth * 2, QLatin1Char(' ')) + cell(text(member.name)) + QStringLiteral(": ") +
-			       cell(typeText(schema, member.typeId)) + QLatin1Char('\n');
-			out += memberLines(member.typeId, depth + 1);
+			const auto name = text(member.name);
+			const auto at = memberPlace(schema, place, id, name);
+			out += QString(depth * 2, QLatin1Char(' ')) + cell(name) + QStringLiteral(": ") +
+			       cell(typeText(schema, member.typeId)) + said(factsAt(schema, at, member.typeId)) + QLatin1Char('\n');
+			out += memberLines(member.typeId, at, depth + 1);
 		}
 		return out;
 	}
@@ -565,7 +741,7 @@ struct Walk {
 		const auto* at = node(index);
 		QJsonObject children;
 		if (unmade(at)) {
-			children = memberJson(at->typeId);
+			children = memberJson(at->typeId, at->place);
 		} else {
 			for (int row = 0; row < model.rowCount(index); ++row) {
 				const auto child = model.index(row, 0, index);
@@ -582,12 +758,15 @@ struct Walk {
 			object.insert(QStringLiteral("typeName"), at->typeName);
 		if (!at->access.isEmpty())
 			object.insert(QStringLiteral("access"), at->access);
+		insert(object, factsOf(at));
+		if (const auto id = idOf(at); !id.isEmpty())
+			object.insert(QStringLiteral("id"), id);
 		if (!children.isEmpty())
 			object.insert(QStringLiteral("members"), children);
 		return object;
 	}
 
-	QJsonObject memberJson(TypeId id) const
+	QJsonObject memberJson(TypeId id, const DescriptorPlace& place) const
 	{
 		QJsonObject out;
 		for (const auto& member : schema.members(membersOf(schema, id))) {
@@ -596,9 +775,12 @@ struct Walk {
 			QJsonObject object{{QStringLiteral("type"), typeText(schema, member.typeId)}};
 			if (const auto name = schema_text::typeName(schema, member.typeId); !name.isEmpty())
 				object.insert(QStringLiteral("typeName"), name);
-			if (const auto members = memberJson(member.typeId); !members.isEmpty())
+			const auto memberName = text(member.name);
+			const auto at = memberPlace(schema, place, id, memberName);
+			insert(object, factsAt(schema, at, member.typeId));
+			if (const auto members = memberJson(member.typeId, at); !members.isEmpty())
 				object.insert(QStringLiteral("members"), members);
-			out.insert(text(member.name), object);
+			out.insert(memberName, object);
 		}
 		return out;
 	}
@@ -612,25 +794,28 @@ struct Walk {
 				return out;
 			out += cell(at->path) + QLatin1Char('\t') + at->kind + QLatin1Char('\t') + cell(at->type) +
 			       QLatin1Char('\t') + cell(at->access) + QLatin1Char('\t') + cell(at->typeName) +
-			       QLatin1Char('\n');
+			       QLatin1Char('\t') + cells(factsOf(at)) + QLatin1Char('\t') + idOf(at) + QLatin1Char('\n');
 		}
 		if (unmade(at))
-			return out + memberTsv(at->typeId, at->path);
+			return out + memberTsv(at->typeId, at->place, at->path, at->kind == QStringLiteral("response"));
 		for (int row = 0; row < model.rowCount(index); ++row)
 			out += tsv(model.index(row, 0, index), true);
 		return out;
 	}
 
-	QString memberTsv(TypeId id, const QString& path) const
+	QString memberTsv(TypeId id, const DescriptorPlace& place, const QString& path, bool ofReply) const
 	{
 		QString out;
 		for (const auto& member : schema.members(membersOf(schema, id))) {
 			if (!take())
 				break;
-			const auto childPath = path + QLatin1Char('.') + text(member.name);
+			const auto name = text(member.name);
+			const auto childPath = memberPath(path, ofReply, name);
+			const auto at = memberPlace(schema, place, id, name);
 			out += cell(childPath) + QStringLiteral("\tmember\t") + cell(typeText(schema, member.typeId)) +
-			       QStringLiteral("\t\t") + cell(schema_text::typeName(schema, member.typeId)) + QLatin1Char('\n');
-			out += memberTsv(member.typeId, childPath);
+			       QStringLiteral("\t\t") + cell(schema_text::typeName(schema, member.typeId)) + QLatin1Char('\t') +
+			       cells(factsAt(schema, at, member.typeId)) + QStringLiteral("\t\n");
+			out += memberTsv(member.typeId, at, childPath, false);
 		}
 		return out;
 	}
@@ -720,8 +905,12 @@ QString DescriptorContent::pathOf(const QModelIndex& index) const
 QString DescriptorContent::rowOf(const QModelIndex& index) const
 {
 	const auto* at = nodeOf(index);
-	return at ? cell(at->name) + QLatin1Char('\t') + cell(at->type) + QLatin1Char('\t') + cell(at->access)
-	          : QString{};
+	if (!at || !schema_)
+		return {};
+	const auto facts = at->kind == QStringLiteral("group") ? DescriptorFacts{}
+	                                                       : factsAt(schema_->schema, at->place, at->typeId);
+	return cell(at->name) + QLatin1Char('\t') + cell(at->type) + QLatin1Char('\t') + cell(at->access) +
+	       QLatin1Char('\t') + Walk::cells(facts) + QLatin1Char('\t') + Walk::idOf(at);
 }
 
 QString DescriptorContent::textOf(const QModelIndex& index, const QString& format) const
@@ -767,7 +956,7 @@ QString DescriptorContent::copyNote() const
 
 QString DescriptorContent::tsvHeader()
 {
-	return QStringLiteral("path\tkind\ttype\taccess\ttypeName\n");
+	return QStringLiteral("path\tkind\ttype\taccess\ttypeName\tunit\trange\tstep\tdefault\tid\n");
 }
 
 QString DescriptorContent::summary() const
