@@ -386,6 +386,14 @@ QString operationText(const ins::OperationResult& result)
 	    .arg(result.endpointStatus);
 }
 
+// The device answered and did not take it (values, busy, unavailable, not
+// there). A request never answered, and one that ran and failed there, failed.
+bool refusedByDevice(const ins::OperationResult& result)
+{
+	return result.status == cl::Status::Ok &&
+	       !status_words::ranAndFailed(result.operation, result.dispatch, result.endpointStatus);
+}
+
 using OperationOutcome = telemetry::ux::Outcome; // Impl has an Outcome of its own
 
 // The Log's Outcome for an operation that did not succeed (LG-1): the reply
@@ -1809,7 +1817,9 @@ struct DynamicConfiguratorProvider::Impl {
 					readValuesSaid();
 				} else if (!result.operation.succeeded()) {
 					valuesFailed = true;
-					finished(said("Read failed %1 · %2").arg(clockText(), whyText(result.operation)), true);
+					finished((refusedByDevice(result.operation) ? said("Read refused %1 · %2") : said("Read failed %1 · %2"))
+						         .arg(clockText(), whyText(result.operation)),
+					         true);
 				}
 			}
 			if (state->applied) {
@@ -1884,7 +1894,9 @@ struct DynamicConfiguratorProvider::Impl {
 					finished(said("Executed %1 · accepted · took %L2 ms").arg(clockText()).arg(took()), false,
 					         said("Accepted means the device took the Command, not that it finished."));
 				else
-					finished(said("Execute failed %1 · %2").arg(clockText(), whyText(result)), true);
+					finished((refusedByDevice(result) ? said("Execute refused %1 · %2") : said("Execute failed %1 · %2"))
+					         .arg(clockText(), whyText(result)),
+					         true);
 				if (action.active()) {
 					const auto operation = std::exchange(action, {});
 					// Accepted is not confirmed finished: a doubt.
@@ -1908,7 +1920,9 @@ struct DynamicConfiguratorProvider::Impl {
 					finished(said("Called %1 · took %L2 ms").arg(responseAt).arg(took()), false);
 				} else {
 					responseFailed = true;
-					finished(said("Call failed %1 · %2").arg(clockText(), whyText(result.operation)), true);
+					finished((refusedByDevice(result.operation) ? said("Call refused %1 · %2") : said("Call failed %1 · %2"))
+					         .arg(clockText(), whyText(result.operation)),
+					         true);
 				}
 				serviceAttention = !result.operation.succeeded() ||
 				                   (!result.published &&
@@ -6865,8 +6879,22 @@ QVariantMap BatchItemDetails::status() const
 		return line(said("Changed since the run %1").arg(row->at));
 	if (DynamicBatch::itemFailed(*row)) {
 		const auto why = DynamicBatch::why(*row);
-		return line((why.refused ? said("Refused %1 \u00b7 %2") : said("Failed %1 \u00b7 %2")).arg(row->at, why.words),
-		            true);
+		QString words;
+		switch (row->operation) {
+			case cl::Operation::FieldRead:
+				words = why.refused ? said("Read refused %1 \u00b7 %2") : said("Read failed %1 \u00b7 %2");
+				break;
+			case cl::Operation::FieldWrite:
+				words = why.refused ? said("Write refused %1 \u00b7 %2") : said("Write failed %1 \u00b7 %2");
+				break;
+			case cl::Operation::Command:
+				words = why.refused ? said("Execute refused %1 \u00b7 %2") : said("Execute failed %1 \u00b7 %2");
+				break;
+			default:
+				words = why.refused ? said("Call refused %1 \u00b7 %2") : said("Call failed %1 \u00b7 %2");
+				break;
+		}
+		return line(words.arg(row->at, why.words), true);
 	}
 	switch (row->operation) {
 		case cl::Operation::FieldRead:

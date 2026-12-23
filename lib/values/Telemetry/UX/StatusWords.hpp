@@ -42,6 +42,13 @@ QString said(client::Operation operation, std::uint8_t dispatch, std::uint8_t en
 QString why(client::Status status, client::Operation operation, std::uint8_t dispatch, std::uint8_t endpoint);
 QString term(client::Status status, client::Operation operation, std::uint8_t dispatch, std::uint8_t endpoint);
 QString said(client::Status status, client::Operation operation, std::uint8_t dispatch, std::uint8_t endpoint);
+// Whether an answer that was not success ran on the device and failed there
+// (a Service's 4, a Command's 7); every other one the device did not take.
+[[nodiscard]] inline bool ranAndFailed(client::Operation operation, std::uint8_t dispatch, std::uint8_t endpoint)
+{
+	return dispatch == 0 && ((operation == client::Operation::Service && endpoint == 4) ||
+	                         (operation == client::Operation::Command && endpoint == 7));
+}
 } // namespace telemetry::ux::status_words
 
 #endif // TELEMETRY_UX_STATUSWORDS_HPP

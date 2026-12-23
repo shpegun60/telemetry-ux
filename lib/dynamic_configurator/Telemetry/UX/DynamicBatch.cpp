@@ -149,8 +149,11 @@ QString outcomeWords(const BatchRow& row)
 	QString word;
 	const auto& result = row.result;
 	if (failed(row)) {
-		const auto why = DynamicBatch::why(row);
-		word = why.refused ? batchSaid("Refused") : why.outcome;
+		// Its values changed since: the failure is not theirs, and the tooltip
+		// says which it was.
+		if (row.sent != row.request)
+			return batchSaid("Changed");
+		return DynamicBatch::why(row).outcome;
 	} else if (result.value(QStringLiteral("accepted")).toBool()) {
 		word = batchSaid("Accepted, not confirmed");
 	} else {
@@ -196,61 +199,20 @@ DynamicBatch::Why DynamicBatch::why(const BatchRow& row)
 		out.outcome = batchSaid("Unreadable");
 		return out;
 	}
-	out.refused = true;
-	if (result.value(QStringLiteral("dispatch")).toUInt() != 0) {
-		out.words = batchSaid("refused by the device");
-		out.sentence = batchSaid("was refused");
-		return out;
-	}
-	const auto code = result.value(QStringLiteral("endpointStatus")).toUInt();
-	const auto set = [&out](const char* words, const char* sentence) {
-		out.words = batchSaid(words);
-		out.sentence = batchSaid(sentence);
-	};
-	switch (row.operation) {
-		case client::Operation::Command:
-			if (code == 4 || code == 5)
-				set("arguments refused", "refused its arguments");
-			else if (code == 6)
-				set("the device was busy", "found the device busy");
-			else if (code == 3)
-				set("unavailable", "was unavailable");
-			else if (code == 7)
-				set("failed on the device", "failed on the device");
-			else if (code == 2)
-				set("not found on the device", "was not found on the device");
-			else
-				set("refused by the device", "was refused");
-			break;
-		case client::Operation::Service:
-			if (code == 1)
-				set("request values refused", "refused its request values");
-			else if (code == 3)
-				set("the device was busy", "found the device busy");
-			else if (code == 2)
-				set("unavailable", "was unavailable");
-			else if (code == 4)
-				set("failed on the device", "failed on the device");
-			else
-				set("refused by the device", "was refused");
-			break;
-		case client::Operation::FieldWrite:
-			if (code == 3)
-				set("value refused", "refused its value");
-			else if (code == 2)
-				set("read-only on the device", "is read-only on the device");
-			else if (code == 4)
-				set("the device was busy", "found the device busy");
-			else if (code == 5)
-				set("unavailable", "was unavailable");
-			else if (code == 1)
-				set("not found on the device", "was not found on the device");
-			else
-				set("refused by the device", "was refused");
-			break;
-		default:
-			set("read refused", "was not read");
-			break;
+	// The reason from the one table (S4-F), the same as Details says.
+	const auto status = static_cast<client::Status>(result.value(QStringLiteral("status")).toUInt());
+	const auto dispatch = std::uint8_t(result.value(QStringLiteral("dispatch")).toUInt());
+	const auto code = std::uint8_t(result.value(QStringLiteral("endpointStatus")).toUInt());
+	const bool ran = status == client::Status::Ok && status_words::ranAndFailed(row.operation, dispatch, code);
+	const auto reason = status_words::why(status, row.operation, dispatch, code);
+	out.words = status_words::said(status, row.operation, dispatch, code);
+	out.refused = status == client::Status::Ok && !ran;
+	if (!out.refused) {
+		out.sentence = ran ? batchSaid("failed on the device") : batchSaid("failed: %1").arg(reason);
+		out.outcome = batchSaid("Failed");
+	} else {
+		out.sentence = batchSaid("was refused: %1").arg(reason);
+		out.outcome = batchSaid("Refused");
 	}
 	return out;
 }
@@ -291,7 +253,12 @@ QVariant BatchListModel::data(const QModelIndex& index, int role) const
 		case UidRole:
 			return QString::number(row.uid);
 		case FailedRole:
-			return failed(row);
+			// Changed since it failed: the item no longer looks refused.
+			return failed(row) && (row.sent.isNull() || row.sent == row.request);
+		case OutcomeTipRole:
+			return !row.historical && failed(row) && !row.sent.isNull() && row.sent != row.request
+			           ? batchSaid("%1 at %2; its values changed since.").arg(DynamicBatch::why(row).outcome, row.at)
+			           : QString{};
 		case OutcomeRole:
 			return outcomeWords(row);
 		case TransferRole:
@@ -309,7 +276,8 @@ QHash<int, QByteArray> BatchListModel::roleNames() const
 	        {StatusRole, "status"},   {HasValueRole, "hasValue"},   {HistoricalRole, "historical"},
 	        {ResultRole, "result"},    {LineRole, "line"},           {ChangedRole, "changed"},
 	        {AtRole, "at"},            {UidRole, "uid"},             {FailedRole, "failed"},
-	        {OutcomeRole, "outcome"},  {TransferRole, "transfer"},   {NotSentRole, "notSent"}};
+	        {OutcomeRole, "outcome"},  {TransferRole, "transfer"},   {NotSentRole, "notSent"},
+	        {OutcomeTipRole, "outcomeTip"}};
 }
 
 void BatchListModel::setTransfers(std::vector<int> transfers)
@@ -660,6 +628,17 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		return first == last ? batchSaid("item %L1").arg(first + 1) : batchSaid("items %L1-%L2").arg(first + 1).arg(last + 1);
 	}
 
+	// The list is not what ran any more: the words of the run go, as when an
+	// item is added. Words about an earlier connection stay.
+	void changedList()
+	{
+		const auto& rows = model.rows();
+		if (std::any_of(rows.begin(), rows.end(), [](const BatchRow& row) { return row.historical; }))
+			return;
+		status.clear();
+		attention = false;
+	}
+
 	// A run stopped after (or before) the transfer at: the transfers after it
 	// are not sent, nor their items. The words: what stopped it, then the
 	// items left; the row to go on from.
@@ -949,6 +928,7 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			clearItem();
 			snapshot.invalidate();
 			model.replace(std::move(rows));
+			changedList();
 			finishPublication();
 			signal();
 		}
@@ -1457,6 +1437,7 @@ bool DynamicBatch::remove(int row)
 	p->clearItem();
 	p->snapshot.invalidate();
 	p->model.replace(std::move(rows));
+	p->changedList();
 	p->finishPublication();
 	p->record(QCoreApplication::translate("DynamicBatch", "Remove %1 from the Batch").arg(taken.name),
 	          {{Impl::key(taken), Impl::fragment(row, taken)}}, {});
@@ -1487,6 +1468,7 @@ bool DynamicBatch::removeMany(const QList<quint64>& uids, const QString& words)
 	p->clearItem();
 	p->snapshot.invalidate();
 	p->model.replace(std::move(kept));
+	p->changedList();
 	p->finishPublication();
 	p->record(words, std::move(before), {});
 	p->signal();
@@ -1519,6 +1501,7 @@ bool DynamicBatch::moveTo(int row, int to)
 	else if (to < row && p->selected >= to && p->selected < row)
 		++p->selected;
 	p->model.replace(std::move(rows));
+	p->changedList();
 	p->finishPublication();
 	// One item moved again within two seconds is one step; back where it
 	// started, none. Only the moved item's place is kept: putting it back
@@ -1656,9 +1639,13 @@ bool DynamicBatch::execute(int from)
 			                               std::size_t(row.request.size())));
 			if (!outside.found)
 				continue;
-			p->status = QCoreApplication::translate("DynamicBatch", "Not executed: item %1, %2 = %3. %4")
+			// The whole path: the item's, then the member's in it.
+			const auto path = outside.row.isEmpty() ? row.name
+			                  : outside.row.startsWith(QLatin1Char('[')) ? row.name + outside.row
+			                                                           : row.name + QLatin1Char('.') + outside.row;
+			p->status = QCoreApplication::translate("DynamicBatch", "Nothing was sent: item %1, %2 = %3. %4")
 			                .arg(int(at) + 1)
-			                .arg(outside.row.isEmpty() ? row.name : outside.row, outside.text, outside.refusal);
+			                .arg(path, outside.text, outside.refusal);
 			p->attention = true;
 			select(int(at));
 			p->signal();
@@ -1931,26 +1918,40 @@ QString DynamicBatch::status() const
 	const auto& rows = d->model.rows();
 	if (rows.empty())
 		return batchSaid("Add Fields, Commands and Services; Execute Batch sends them in one request, in order.");
-	// Until a run, what acts is named (DD-2): a drop may wait an hour for Execute.
-	int commands = 0, services = 0;
+	// Until a run, and after the list changed, what acts is named (DD-2): a
+	// drop may wait an hour for Execute.
+	const auto total = int(rows.size());
+	int commands = 0, services = 0, unsent = 0, stopped = 0, ran = 0;
 	for (const auto& row : rows) {
 		commands += row.operation == client::Operation::Command;
 		services += row.operation == client::Operation::Service;
+		const bool notSent = row.status == QStringLiteral("NotSent");
+		stopped += notSent;
+		unsent += notSent || row.sent.isNull();
+		ran += !notSent && !row.sent.isNull();
 	}
-	// Not one instant (BA-5): said where it applies, before a run.
-	const auto apart = d->shown().size() > 1 ? batchSaid("values from different transfers are read at different moments")
-	                                         : QString{};
-	if (commands + services == 0)
-		return apart.isEmpty() ? batchSaid("Not executed yet") : batchSaid("Not executed yet · %1").arg(apart);
-	QStringList parts{batchSaid("Not executed yet"),
-	                  rows.size() == 1 ? batchSaid("1 item") : batchSaid("%L1 items").arg(rows.size())};
+	QStringList acting;
 	if (commands)
-		parts << (commands == 1 ? batchSaid("runs 1 Command") : batchSaid("runs %L1 Commands").arg(commands));
+		acting << (commands == 1 ? batchSaid("runs 1 Command") : batchSaid("runs %L1 Commands").arg(commands));
 	if (services)
-		parts << (services == 1 ? batchSaid("calls 1 Service") : batchSaid("calls %L1 Services").arg(services));
-	if (!apart.isEmpty())
-		parts << apart;
-	return parts.join(QStringLiteral(" · "));
+		acting << (services == 1 ? batchSaid("calls 1 Service") : batchSaid("calls %L1 Services").arg(services));
+	const auto sends = total == 1 ? batchSaid("Execute Batch sends it") : batchSaid("Execute Batch sends all %L1").arg(total);
+	QStringList parts;
+	if (stopped > 0) {
+		parts << batchSaid("The list changed since the run stopped")
+		      << batchSaid("%L1 of %L2 items not sent").arg(unsent).arg(total);
+	} else if (ran > 0 && unsent > 0) {
+		parts << batchSaid("%L1 of %L2 items not executed yet").arg(unsent).arg(total);
+		parts << (acting.isEmpty() ? sends : sends + QStringLiteral(": ") + acting.join(QStringLiteral(", ")));
+	} else if (ran > 0) {
+		parts << batchSaid("The list changed since the run") << sends;
+	} else {
+		parts << batchSaid("Not executed yet") << acting;
+	}
+	// Not one instant (BA-5): said before a run, and with items still to run.
+	if (d->shown().size() > 1 && stopped == 0 && (ran == 0 || unsent > 0))
+		parts << batchSaid("values from different transfers are read at different moments");
+	return parts.join(QStringLiteral(" \u00b7 "));
 }
 
 bool DynamicBatch::attention() const

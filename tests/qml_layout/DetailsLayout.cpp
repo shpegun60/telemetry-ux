@@ -645,9 +645,9 @@ int main(int argc, char** argv)
 					return QRectF{};
 				};
 				CHECK(near(top(QStringLiteral("title")).top(), size("groupSpacing")));
-				CHECK(near(top(QStringLiteral("line2")).top(), top(QStringLiteral("title")).bottom() + size("tight")));
-				CHECK(near(top(QStringLiteral("status")).top(), top(QStringLiteral("line2")).bottom() + size("tight")));
-				const auto above = top(QStringLiteral("strip")).isNull() ? top(QStringLiteral("status")) : top(QStringLiteral("strip"));
+				CHECK(near(top(QStringLiteral("status")).top(), top(QStringLiteral("title")).bottom() + size("tight")));
+				CHECK(near(top(QStringLiteral("line2")).top(), top(QStringLiteral("status")).bottom() + size("tight")));
+				const auto above = top(QStringLiteral("strip")).isNull() ? top(QStringLiteral("line2")) : top(QStringLiteral("strip"));
 				CHECK(near(top(QStringLiteral("valueHeading")).top(), above.bottom() + size("sectionSpacing")));
 				// No gap between two consecutive blocks exceeds sectionSpacing;
 				// blocks never overlap.
@@ -677,17 +677,19 @@ int main(int argc, char** argv)
 					            top(QStringLiteral("responseTree")).top(), body->property("contentHeight").toReal(),
 					            top(QStringLiteral("line2")).height());
 					std::fflush(stdout);
-					// The spec's numbers at 100 %: 8, 35, 54, 86, 108, 155, 187,
-					// 209, content 239 with Segoe UI's 16 px caption line; with
-					// another font's caption line c the same sums.
+					// At 100 % with Segoe UI's 16 px caption line: 8, 35, 54, 86,
+					// 108, 168, 190, content 220; with another caption line c the
+					// same sums.
 					const auto c = top(QStringLiteral("line2")).height();
 					CHECK(c >= 12 && c <= 18);
-					CHECK(near(top(QStringLiteral("title")).top(), 8) && near(top(QStringLiteral("line2")).top(), 35));
-					CHECK(near(top(QStringLiteral("status")).top(), 38 + c) && near(top(QStringLiteral("valueHeading")).top(), 54 + 2 * c));
-					CHECK(near(top(QStringLiteral("valueTree")).top(), 76 + 2 * c) && near(top(QStringLiteral("valueNote")).top(), 123 + 2 * c));
-					CHECK(near(top(QStringLiteral("responseHeading")).top(), 139 + 3 * c) &&
-					      near(top(QStringLiteral("responseTree")).top(), 161 + 3 * c));
-					CHECK(near(body->property("contentHeight").toReal(), 191 + 3 * c));
+					// What happened stands under the title, what it is under that.
+					CHECK(near(top(QStringLiteral("title")).top(), 8) && near(top(QStringLiteral("status")).top(), 35));
+					CHECK(near(top(QStringLiteral("line2")).top(), 38 + c) && near(top(QStringLiteral("valueHeading")).top(), 54 + 2 * c));
+					// No standing words under the request: the place is for news.
+					CHECK(near(top(QStringLiteral("valueTree")).top(), 76 + 2 * c) && top(QStringLiteral("valueNote")).isNull());
+					CHECK(near(top(QStringLiteral("responseHeading")).top(), 136 + 2 * c) &&
+					      near(top(QStringLiteral("responseTree")).top(), 158 + 2 * c));
+					CHECK(near(body->property("contentHeight").toReal(), 188 + 2 * c));
 				}
 			}
 			// 4. One arrangement: Request above Response at every width, the
@@ -703,7 +705,7 @@ int main(int argc, char** argv)
 				const auto requestRect = in(request, column), responseRect = in(response, column);
 				CHECK(near(requestRect.left(), 0) && near(responseRect.left(), 0));
 				CHECK(near(requestRect.width(), responseRect.width()) && near(requestRect.width(), column->width()));
-				CHECK(responseRect.top() > in(need(panel, "valueSectionCaption"), column).bottom());
+				CHECK(responseRect.top() > in(need(panel, "valueTree"), column).bottom());
 				const auto labelX = [&](QQuickItem* heading, const char* name) {
 					return in(need(heading, name), column).left();
 				};

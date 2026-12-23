@@ -743,7 +743,7 @@ ApplicationWindow {
 		                          QStringLiteral("service")}));
 		// Until a run the status line and Execute's tooltip name what acts.
 		SAME(text(need(batchPanel, QStringLiteral("batchOutcomeLabel"))),
-		     QStringLiteral("Not executed yet · 5 items · runs 1 Command · calls 1 Service"));
+		     QStringLiteral("Not executed yet · runs 1 Command · calls 1 Service"));
 		SAME(batchPanel->property("executeTip").toString(),
 		     QStringLiteral("Sends 5 items in order: runs 1 Command and calls 1 Service. This cannot be undone."));
 		// "Keep only the reads": the addition's Command and Service out, one step.
@@ -805,7 +805,7 @@ ApplicationWindow {
 			CHECK(set && provider->batchLines().value(0).contains(QStringLiteral("factor=20")));
 			CHECK(provider->selectBatch(-1) || true);
 			CHECK(!provider->executeBatch());
-			SAME(provider->batchStatus(), QStringLiteral("Not executed: item 1, factor = 20. Enter a number from 0 to 10 V/V."));
+			SAME(provider->batchStatus(), QStringLiteral("Nothing was sent: item 1, control/Scale.factor = 20. Enter a number from 0 to 10 V/V."));
 			CHECK(provider->batchSelection() == 0);
 			QMetaObject::invokeMethod(itemValues, "indexOfPath", Q_RETURN_ARG(QModelIndex, factor),
 			                          Q_ARG(QString, QStringLiteral("factor")));

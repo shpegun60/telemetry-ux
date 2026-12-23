@@ -83,6 +83,24 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   read. Read shows the present values.*) and *From the read at 12:44:44.* under the table. Where nothing can
   be kept the line says *No values held · last read 12:44:44*.
 
+- **Refused is not failed.** What the device did not take (values, busy, unavailable, not there) is
+  *Call refused*, *Execute refused* or *Read refused*; *failed* stays for what ran and did not succeed, and
+  for what was never answered. Details and the Batch say the reason from the same table. Texts that changed:
+
+  | Where | Before | Now |
+  | --- | --- | --- |
+  | Details, status line | `Call failed 12:18:08 · …`, `Execute failed …`, `Read failed …` when the device turned it down | `Call refused 12:18:08 · …`, `Execute refused …`, `Read refused …` |
+  | Batch item's pane | `Refused 12:18:08 · request values refused` | `Call refused 12:18:08 · the device does not take these request values` (also `Write refused`, `Execute refused`, `Read refused`; `… failed` for what ran) |
+  | Batch status line | `item 3 refused its arguments`, `item 40, device/Serial, was not read` | `item 3 was refused: the device does not take these arguments`, `item 3 failed on the device` |
+  | Batch, a value past its range | `Not executed: item 1, factor = 20. …` | `Nothing was sent: item 1, control/Scale.factor = 20. …` |
+  | Batch Outcome column | `Refused, changed since` | `Changed` (no error glyph; tooltip `Refused at 12:18:08; its values changed since.`, model role `outcomeTip`) |
+  | Batch status line, nothing run | `Not executed yet · 5 items · runs 1 Command · calls 1 Service` | `Not executed yet · runs 1 Command · calls 1 Service` |
+  | Batch status line, list changed after a run | the run's words stayed, or `Not executed yet …` | `3 of 5 items not executed yet · Execute Batch sends all 5: …`, `The list changed since the run · Execute Batch sends all 4`, `The list changed since the run stopped · 138 of 169 items not sent` |
+
+- **Details:** the status line stands under the title, above the technical line. The standing sentence
+  *Start at the device's defaults where it declares them, else at zero.* is gone from under a request (it
+  stays in the technical line's help); the values start as before.
+
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 
 A correction release: an application changes nothing.

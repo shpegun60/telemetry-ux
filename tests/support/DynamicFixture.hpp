@@ -132,10 +132,13 @@ struct Device {
 		return telemetry::CommandResult::Executed;
 	}
 
+	// What Accept answers, and Scale with a factor of -1 fails on the device.
+	telemetry::CommandResult accepts = telemetry::CommandResult::Accepted;
+
 	telemetry::CommandResult accept() noexcept
 	{
 		++commands;
-		return telemetry::CommandResult::Accepted;
+		return accepts;
 	}
 
 	telemetry::ServiceResult<Config> inspect(const Request& request) noexcept
@@ -152,6 +155,8 @@ struct Device {
 	telemetry::ServiceResult<ScaleResult> scale(const ScaleRequest& request) noexcept
 	{
 		++services;
+		if (request.factor == -1)
+			return telemetry::ServiceResult<ScaleResult>::failure(telemetry::ServiceStatus::Failed);
 		return telemetry::ServiceResult<ScaleResult>::success({request.value * request.factor});
 	}
 

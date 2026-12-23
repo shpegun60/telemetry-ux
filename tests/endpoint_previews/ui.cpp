@@ -600,6 +600,20 @@ void editorsAndActualCalls(Window& ui, ux::DynamicConfiguratorProvider& provider
 	CHECK(control(ui.details, "endpointStatusLine")->property("text").toString().startsWith(QStringLiteral("Called ")));
 	CHECK(control(ui.details, "endpointStatusLine")->property("text").toString().endsWith(QStringLiteral(" ms")));
 	ui.capture("service-request-response-880");
+	// A Service the device does not take is refused, not failed, with the
+	// reason from the one table.
+	{
+		const auto refusedWords = [](const QString& text) {
+			static const QRegularExpression words(QStringLiteral(
+			    "^Call refused \\d\\d:\\d\\d:\\d\\d \u00b7 the device does not take these request values$"));
+			return words.match(text).hasMatch();
+		};
+		CHECK(provider.selectEndpoint(endpoint(provider.endpoints(), QStringLiteral("Reject"))));
+		settle();
+		CHECK(provider.callService());
+		CHECK(await([&] { return !provider.busy(); }));
+		CHECK(refusedWords(provider.detailsStatus().value(QStringLiteral("text")).toString()));
+	}
 	CHECK(provider.selectEndpoint(endpoint(provider.endpoints(), QStringLiteral("Config"))));
 	settle();
 	CHECK(!visual(ui.details, QStringLiteral("responseTree")));

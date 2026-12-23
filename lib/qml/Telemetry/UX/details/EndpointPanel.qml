@@ -1762,69 +1762,9 @@ ThemedPane {
                             }
                         }
                     }
-                    // Line 2: what the endpoint is, one line, the whole of it in
-                    // the tooltip and the accessible name.
-                    Label {
-                        id: selectionInfoLabel
-                        objectName: "endpointSelectionInfo"
-                        Layout.fillWidth: true
-                        Layout.topMargin: Type.tight
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                        font.pointSize: Type.caption
-                        color: Theme.textMuted
-                        text: panel.selectionLine
-                        Accessible.name: panel.selectionLine
-                        Accessible.description: panel.contextHelp
-                        HoverHandler { id: infoHover }
-                        PlainToolTip {
-                            objectName: "endpointSelectionInfoToolTip"
-                            delay: 700
-                            visible: infoHover.hovered && (selectionInfoLabel.truncated || panel.idNote.length > 0)
-                            text: panel.idNote.length > 0 ? panel.selectionLine + "\n" + panel.idNote : panel.selectionLine
-                        }
-                    }
-                    // The Modbus line: one line like line 2, the whole of it in the
-                    // tooltip; right-click copies it for a SCADA's configuration.
-                    Label {
-                        id: modbusLineLabel
-                        objectName: "endpointModbusLine"
-                        visible: panel.modbusLine.length > 0
-                        Layout.fillWidth: true
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                        font.pointSize: Type.caption
-                        color: Theme.textMuted
-                        text: qsTr("Modbus %1").arg(panel.modbusLine)
-                        Accessible.name: text
-                        Accessible.description: panel.selectedCategory === 1
-                                                ? qsTr("Where a Modbus master reads this Field. Right-click to copy.")
-                                                : qsTr("Where a Modbus master calls it and reads its answer. Right-click to copy.")
-                        HoverHandler { id: modbusHover }
-                        PlainToolTip {
-                            delay: 700
-                            visible: modbusHover.hovered
-                            text: modbusLineLabel.text + "\n" + qsTr("Right-click to copy.")
-                        }
-                        TapHandler {
-                            acceptedButtons: Qt.RightButton
-                            onTapped: modbusMenu.popup()
-                        }
-                        Menu {
-                            id: modbusMenu
-                            objectName: "endpointModbusMenu"
-                            MenuItem {
-                                objectName: "endpointModbusCopy"
-                                text: qsTr("Copy Modbus Line")
-                                onTriggered: Clipboard.setText(panel.modbusLine)
-                            }
-                        }
-                    }
                 }
-                // The status line: what happened last, or what is happening, once;
-                // a failure has its glyph and the reason in the primary text colour.
+                // The status line, under the title: what happened last, or what is
+                // happening, once; a failure has its glyph and the reason in the primary text colour.
                 RowLayout {
                     objectName: "endpointStatus"
                     visible: (panel.showSelection && panel.hasSelection && panel.statusInfo.text.length > 0)
@@ -1892,6 +1832,75 @@ ThemedPane {
                             to: 0
                             duration: Motion.flash
                             easing.type: Easing.InQuad
+                        }
+                    }
+                }
+                // What it is, under what happened (the news first).
+                ColumnLayout {
+                    objectName: "endpointIdentity"
+                    visible: panel.showSelection && panel.hasSelection
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Type.padding
+                    Layout.rightMargin: Type.padding
+                    spacing: 0
+                    // Line 2: what the endpoint is, one line, the whole of it in
+                    // the tooltip and the accessible name.
+                    Label {
+                        id: selectionInfoLabel
+                        objectName: "endpointSelectionInfo"
+                        Layout.fillWidth: true
+                        Layout.topMargin: Type.tight
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        font.pointSize: Type.caption
+                        color: Theme.textMuted
+                        text: panel.selectionLine
+                        Accessible.name: panel.selectionLine
+                        Accessible.description: panel.contextHelp
+                        HoverHandler { id: infoHover }
+                        PlainToolTip {
+                            objectName: "endpointSelectionInfoToolTip"
+                            delay: 700
+                            visible: infoHover.hovered && (selectionInfoLabel.truncated || panel.idNote.length > 0)
+                            text: panel.idNote.length > 0 ? panel.selectionLine + "\n" + panel.idNote : panel.selectionLine
+                        }
+                    }
+                    // The Modbus line: one line like line 2, the whole of it in the
+                    // tooltip; right-click copies it for a SCADA's configuration.
+                    Label {
+                        id: modbusLineLabel
+                        objectName: "endpointModbusLine"
+                        visible: panel.modbusLine.length > 0
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        maximumLineCount: 1
+                        font.pointSize: Type.caption
+                        color: Theme.textMuted
+                        text: qsTr("Modbus %1").arg(panel.modbusLine)
+                        Accessible.name: text
+                        Accessible.description: panel.selectedCategory === 1
+                                                ? qsTr("Where a Modbus master reads this Field. Right-click to copy.")
+                                                : qsTr("Where a Modbus master calls it and reads its answer. Right-click to copy.")
+                        HoverHandler { id: modbusHover }
+                        PlainToolTip {
+                            delay: 700
+                            visible: modbusHover.hovered
+                            text: modbusLineLabel.text + "\n" + qsTr("Right-click to copy.")
+                        }
+                        TapHandler {
+                            acceptedButtons: Qt.RightButton
+                            onTapped: modbusMenu.popup()
+                        }
+                        Menu {
+                            id: modbusMenu
+                            objectName: "endpointModbusMenu"
+                            MenuItem {
+                                objectName: "endpointModbusCopy"
+                                text: qsTr("Copy Modbus Line")
+                                onTriggered: Clipboard.setText(panel.modbusLine)
+                            }
                         }
                     }
                 }
@@ -2248,7 +2257,7 @@ ThemedPane {
                                                       && panel.valuesModel.staleNote.length > 0
                         visible: !panel.noArguments && text.length > 0
                         text: stale ? panel.valuesModel.staleNote
-                            : panel.selectedCategory !== 1 ? qsTr("Start at the device's defaults where it declares them, else at zero.")
+                            : panel.selectedCategory !== 1 ? ""
                             : panel.details ? panel.details.valueNote : ""
                     }
                 }

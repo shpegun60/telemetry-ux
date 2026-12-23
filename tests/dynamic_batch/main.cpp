@@ -1,6 +1,7 @@
 // Deterministic presentation fixture. It does not claim native execution. MIT.
 #include <Telemetry/UX/DynamicBatch.hpp>
 #include <Telemetry/UX/RequestArguments.hpp>
+#include <Telemetry/UX/StatusWords.hpp>
 #include "../support/DynamicFixture.hpp"
 #include "../support/UndoKinds.hpp"
 #include <QtTest/QAbstractItemModelTester>
@@ -26,6 +27,8 @@ struct Peer {
 	unsigned calls = 0, notifications = 0, finishes = 0;
 	// The item of the next reply the device refuses, by its place in the transfer; -1 none.
 	int refuseAt = -1;
+	// With what: the endpoint's code, or the router's.
+	int refuseCode = 1, refuseDispatch = 0;
 
 	ux::BatchSource source()
 	{
@@ -115,7 +118,9 @@ struct Peer {
 			// The device refuses this one item and goes on with the others.
 			if (i == refuseAt) {
 				row.result[QStringLiteral("succeeded")] = false;
-				row.result[QStringLiteral("endpointStatus")] = 1;
+				row.result[QStringLiteral("accepted")] = false;
+				row.result[QStringLiteral("dispatch")] = refuseDispatch;
+				row.result[QStringLiteral("endpointStatus")] = refuseDispatch ? 0 : refuseCode;
 				row.hasValue = false;
 				row.payload.clear();
 			}
@@ -546,7 +551,7 @@ void itemValues()
 	// that it has not run, naming what acts until a run (DD-2).
 	CHECK(batch.status() == QStringLiteral("Add Fields, Commands and Services; Execute Batch sends them in one request, in order."));
 	CHECK(batch.add(serviceRow(peer)));
-	CHECK(batch.status() == QStringLiteral("Not executed yet · 1 item · calls 1 Service"));
+	CHECK(batch.status() == QStringLiteral("Not executed yet · calls 1 Service"));
 	// Before its run the item's outcome is "–", and its response shows its
 	// whole structure with "–" in every value.
 	CHECK(role(batch, 0, ux::BatchListModel::OutcomeRole).toString() == QStringLiteral("\u2013"));
@@ -934,7 +939,7 @@ void transfersInOrder()
 	f::events();
 	CHECK(!batch.pending() && peer.calls == 5 && peer.finishes == 2 && batch.attention());
 	CHECK(batch.status() ==
-	      QStringLiteral("Stopped after transfer 2 of 3: item 40, device/Serial, was not read · items 65-70 not sent"));
+	      QStringLiteral("Stopped after transfer 2 of 3: item 40, device/Serial, was refused: the device does not have it · items 65-70 not sent"));
 	shown = batch.transfers();
 	CHECK(shown[0].state == T::State::Done && shown[1].state == T::State::Stopped && shown[1].at > 0 &&
 	      shown[2].state == T::State::NotSent && shown[2].at == 0);
@@ -1024,6 +1029,107 @@ void transfersInOrder()
 	CHECK(batch.repeatWords(64).isEmpty() && batch.repeatWords(-1).isEmpty());
 }
 
+// Three kinds of "not done", three words, the reason from the one table: what
+// the device did not take is Refused (a read too), what ran and did not
+// succeed is Failed, and a refused item changed since is Changed, no failure.
+void sameReasons()
+{
+	using M = ux::BatchListModel;
+	using Op = cl::Operation;
+	Peer peer;
+	ux::DynamicBatch batch;
+	peer.attach(batch);
+	for (const auto operation : {Op::Command, Op::Service, Op::FieldWrite, Op::FieldRead}) {
+		const int first = operation == Op::Command ? 2 : 1;
+		const int last = operation == Op::Command ? 7 : operation == Op::FieldWrite ? 5 : 4;
+		std::vector<std::pair<int, int>> codes;
+		for (int code = first; code <= last; ++code)
+			codes.push_back({0, code});
+		for (const int dispatch : {4, 5, 6, 7, 8, 9, 12})
+			codes.push_back({dispatch, 0});
+		for (const auto& [dispatch, code] : codes) {
+			auto row = operation == Op::Service ? serviceRow(peer) : readRow(peer);
+			row.operation = operation;
+			CHECK(batch.clear() || batch.count() == 0);
+			CHECK(batch.add(row) && batch.execute());
+			peer.refuseAt = 0;
+			peer.refuseCode = code;
+			peer.refuseDispatch = dispatch;
+			peer.finish();
+			peer.refuseAt = -1;
+			batch.poll();
+			f::events();
+			const bool ran = dispatch == 0 && ((operation == Op::Service && code == 4) ||
+			                                   (operation == Op::Command && code == 7));
+			const auto why = ux::status_words::why(operation, std::uint8_t(dispatch), std::uint8_t(code));
+			CHECK(!why.isEmpty());
+			CHECK(role(batch, 0, M::OutcomeRole).toString() ==
+			      (ran ? QStringLiteral("Failed") : QStringLiteral("Refused")));
+			const auto clause = ran ? QStringLiteral("failed on the device")
+			                    : QStringLiteral("was refused: ") + why;
+			CHECK(batch.status().endsWith(QStringLiteral(" \u00b7 item 1 ") + clause));
+			CHECK(role(batch, 0, M::FailedRole).toBool() && batch.attention());
+			// The pane says the words Details says for the same answer.
+			CHECK(ux::DynamicBatch::why(batch.model()->rows()[0]).words ==
+			      ux::status_words::said(operation, std::uint8_t(dispatch), std::uint8_t(code)));
+		}
+	}
+	peer.refuseCode = 1;
+	peer.refuseDispatch = 0;
+	CHECK(batch.clear() && batch.add(serviceRow(peer)) && batch.execute());
+	peer.refuseAt = 0;
+	peer.finish();
+	peer.refuseAt = -1;
+	batch.poll();
+	f::events();
+	CHECK(batch.select(0) && batch.setScalarText(itemValue(batch, QStringLiteral("multiplier")), QStringLiteral("6")));
+	CHECK(role(batch, 0, M::OutcomeRole).toString() == QStringLiteral("Changed") && !role(batch, 0, M::FailedRole).toBool());
+	const auto at = role(batch, 0, M::AtRole).toString();
+	CHECK(batch.model()->index(0, 0).data(batch.model()->roleNames().key("outcomeTip", -1)).toString() ==
+	      QStringLiteral("Refused at %1; its values changed since.").arg(at));
+}
+
+// The status line stays true when the list changes after a run.
+void statusAfterListChanges()
+{
+	Peer peer;
+	ux::DynamicBatch batch;
+	peer.attach(batch);
+	const auto run = [&] {
+		CHECK(batch.execute());
+		peer.finish();
+		batch.poll();
+		f::events();
+	};
+	CHECK(batch.add(serviceRow(peer)) && batch.add(serviceRow(peer)));
+	CHECK(batch.status() == QStringLiteral("Not executed yet \u00b7 calls 2 Services"));
+	run();
+	CHECK(batch.status().startsWith(QStringLiteral("Executed ")));
+	CHECK(batch.add(serviceRow(peer)));
+	CHECK(batch.status() == QStringLiteral("1 of 3 items not executed yet \u00b7 Execute Batch sends all 3: calls 3 Services"));
+	CHECK(batch.remove(2));
+	CHECK(batch.status() == QStringLiteral("The list changed since the run \u00b7 Execute Batch sends all 2"));
+	run();
+	CHECK(batch.move(0, 1) && batch.status() == QStringLiteral("The list changed since the run \u00b7 Execute Batch sends all 2"));
+	run();
+	CHECK(batch.remove(1) && batch.status() == QStringLiteral("The list changed since the run \u00b7 Execute Batch sends it"));
+	// Reads alone name nothing that acts.
+	CHECK(batch.clear() && batch.add(readRow(peer)));
+	run();
+	CHECK(batch.add(readRow(peer)));
+	CHECK(batch.status() == QStringLiteral("1 of 2 items not executed yet \u00b7 Execute Batch sends all 2"));
+	// After a stop: what is still unsent, of what there is.
+	CHECK(batch.clear() && batch.add(std::vector<ux::BatchRow>(70, readRow(peer))) && batch.execute());
+	peer.refuseAt = 0;
+	peer.finish();
+	peer.refuseAt = -1;
+	batch.poll();
+	f::events();
+	CHECK(batch.status().startsWith(QStringLiteral("Stopped after transfer 1 of 3: ")));
+	CHECK(batch.remove(69));
+	CHECK(batch.status() == QStringLiteral("The list changed since the run stopped \u00b7 37 of 69 items not sent"));
+}
+
 int main(int argc, char** argv)
 {
 	QCoreApplication app(argc, argv);
@@ -1040,6 +1146,8 @@ int main(int argc, char** argv)
 	busySessionKeepsBatch();
 	severalRows();
 	transfersInOrder();
+	sameReasons();
+	statusAfterListChanges();
 	batchUndoKinds();
 	std::printf("Dynamic Batch checks=%u no_native_callback_signals=1 bounded_items=1024 transfer_items=32\n",
 	            f::checks);

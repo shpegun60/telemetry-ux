@@ -1800,6 +1800,46 @@ static void submittedOncePerAcceptedRequest()
 // LG-1: every operation tells the Log its target and its outcome - one key
 // from its start to its end, the kind of the outcome beside its words - and
 // a LogModel given them keeps one line per operation.
+// What the device did not take was refused; what ran and did not succeed
+// failed, the reason from the one table.
+static void refusedOrFailedInDetails()
+{
+	Harness h;
+	Provider provider{h.binding.get()};
+	provider.setAllowMutations(true);
+	const auto details = [&] { return provider.detailsStatus().value(QStringLiteral("text")).toString(); };
+	const auto said = [](const QString& text, const QString& verb, const QString& reason) {
+		return QRegularExpression(QStringLiteral("^") + verb + QStringLiteral(" \\d\\d:\\d\\d:\\d\\d \u00b7 ") +
+		                          QRegularExpression::escape(reason) + QStringLiteral("$"))
+		    .match(text)
+		    .hasMatch();
+	};
+	struct Case {
+		const char* endpoint;
+		std::vector<std::pair<const char*, const char*>> request;
+		telemetry::CommandResult command;
+		const char* verb;
+		const char* reason;
+	};
+	using R = telemetry::CommandResult;
+	const std::vector<Case> cases{
+	    {"Inspect", {{"multiplier", "0"}}, R::Accepted, "Call refused", "the device does not take these request values"},
+	    {"Scale", {{"value", "2"}, {"factor", "-1"}}, R::Accepted, "Call failed", "it failed on the device"},
+	    {"Accept", {}, R::Unavailable, "Execute refused", "it is unavailable on the device"},
+	    {"Accept", {}, R::Failed, "Execute failed", "it failed on the device"},
+	};
+	for (const auto& each : cases) {
+		device.accepts = each.command;
+		select(provider, each.endpoint);
+		for (const auto& [name, text] : each.request)
+			CHECK(edit(provider, name, text));
+		CHECK(each.request.empty() ? provider.executeCommand() : provider.callService());
+		h.pump();
+		CHECK(said(details(), QLatin1String(each.verb), QLatin1String(each.reason)));
+	}
+	device.accepts = R::Accepted;
+}
+
 static void operationOutcomes()
 {
 	using telemetry::ux::LogModel;
@@ -2528,6 +2568,8 @@ int main(int argc, char** argv)
 		watchWithoutSource();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("submitted"))
 		submittedOncePerAcceptedRequest();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("reasons"))
+		refusedOrFailedInDetails();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("outcomes"))
 		operationOutcomes();
 	// Before "history", which declares a kind of the check's own that no

@@ -56,12 +56,15 @@ public:
 		// The Outcome column's words: "–" before a run, "Read", "Written",
 		// "Executed", "Done", "Accepted, not confirmed", "Refused", "No
 		// reply", "Not sent", with ", changed since" when the values changed
-		// after it.
+		// after it. A failed item changed since says "Changed" alone.
 		OutcomeRole,
 		// BA-5: the transfer the item goes in, from 1 (the list's section),
 		// and whether a stop left it unsent.
 		TransferRole,
-		NotSentRole
+		NotSentRole,
+		// What "Changed" was before: "Refused at 12:18:08; its values changed
+		// since."; else empty.
+		OutcomeTipRole
 	};
 	Q_ENUM(Role)
 	int rowCount(const QModelIndex& parent = {}) const override;
@@ -270,11 +273,12 @@ public:
 	// it ends "· values from different transfers are read at different
 	// moments".
 	QString status() const;
-	// Why an item that ran was not done, in words: whether the device
-	// refused it; the item pane's words ("arguments refused"), the status
-	// line's after "item 3 " ("refused its arguments"), and the Outcome
-	// column's ("No reply") when it was not refused.
+	// Why an item that ran was not done, in words: whether the device did not
+	// take it; the reason from the one status table (the item pane's words);
+	// the status line's after "item 3 " ("was refused: ...", "failed on the
+	// device"); and the Outcome column's ("Refused", "Failed").
 	struct Why {
+		// The device did not take it (else it ran and failed, or was never answered).
 		bool refused = false;
 		QString words, sentence, outcome;
 	};
