@@ -2723,11 +2723,52 @@ QAbstractItemModel* DynamicConfiguratorProvider::endpoints() const
 	return &d->endpoints;
 }
 
+// A type short enough to read at a glance: a scalar, or a structure of
+// scalars, with no enum name past 22 characters. Details caps such a form's
+// width; a void has nothing to widen it.
+static bool compactType(const runtime::RuntimeSchema& schema, TypeId id, bool member = false)
+{
+	const auto* type = schema.type(id);
+	if (!type)
+		return false;
+	switch (type->kind) {
+		case TypeKind::Void:
+		case TypeKind::Scalar:
+			return true;
+		case TypeKind::Enum:
+			for (const auto& entry : schema.enumEntries(id))
+				if (QString::fromUtf8(entry.name.data(), qsizetype(entry.name.size())).size() > 22)
+					return false;
+			return true;
+		case TypeKind::Struct:
+			if (member)
+				return false;
+			for (const auto& part : schema.members(id))
+				if (!compactType(schema, part.typeId, true))
+					return false;
+			return true;
+		default:
+			return false;
+	}
+}
+
+// Said from the endpoint's types alone, so no value that arrives moves it.
+static void declareForm(QVariantMap& info, const runtime::RuntimeSchema& schema)
+{
+	if (!schema.valid() || !info.contains(QStringLiteral("typeId")))
+		return;
+	const bool service = info.value(QStringLiteral("category")).toInt() == 3;
+	info.insert(QStringLiteral("compactForm"),
+	            compactType(schema, TypeId(info.value(QStringLiteral("typeId")).toUInt()))
+	                && (!service || compactType(schema, TypeId(info.value(QStringLiteral("responseTypeId")).toUInt()))));
+}
+
 QVariantMap DynamicConfiguratorProvider::selectionInfo() const
 {
 	if (!d->current())
 		return {};
 	auto info = d->endpoints.endpoint(d->selectedIndex);
+	declareForm(info, d->schema());
 	// A Field's range, unit and default as Details' header says them (VL-1).
 	if (d->category == 1 && !d->selection.isEmpty()) {
 		const auto schema = d->schema();
@@ -6838,6 +6879,7 @@ QVariantMap BatchItemDetails::selectionInfo() const
 	const int category = row->operation == cl::Operation::Command ? 2 : row->operation == cl::Operation::Service ? 3 : 1;
 	auto info = p.current() && !row->historical ? p.endpoints.endpoint(p.endpoints.endpointIndex(category, row->id))
 	                                            : QVariantMap{};
+	declareForm(info, p.schema());
 	// A read is not a change: its pane offers no edit, and changes off do not refuse it.
 	info.insert(QStringLiteral("writable"), row->operation == cl::Operation::FieldWrite);
 	if (!info.contains(QStringLiteral("detail")))

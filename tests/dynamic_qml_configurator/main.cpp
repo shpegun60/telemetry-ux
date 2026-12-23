@@ -1969,6 +1969,70 @@ Window { width: 714; height: 900; visible: true
 	CHECK(warnings == 0);
 }
 
+// A simple form is no wider than it reads: a scalar, or a flat structure of
+// scalars, stops at 34 em; anything else takes the pane. The status and the
+// technical line keep the whole width.
+static void formWidthByType()
+{
+	Harness h;
+	giveSchema(h);
+	Provider p{h.binding.get()};
+	p.setAllowMutations(true);
+	QQmlEngine engine;
+	engine.rootContext()->setContextProperty(QStringLiteral("fieldProvider"), &p);
+	QQmlComponent component{&engine};
+	component.setData(R"qml(import QtQuick
+import QtQuick.Window
+import Telemetry.UX
+Window { width: 1200; height: 900; visible: true
+    EndpointPanel { objectName: "panel"; anchors.fill: parent; provider: fieldProvider }
+    function em() { return Math.round(Type.bodyPixels * 34) }
+})qml", QUrl{QStringLiteral("qrc:/FormWidth.qml")});
+	std::unique_ptr<QObject> root{component.create()};
+	auto* window = qobject_cast<QQuickWindow*>(root.get());
+	CHECK(window);
+	auto* panel = control(window->contentItem(), "panel");
+	const auto settle = [] {
+		for (int i = 0; i < 4; ++i) {
+			events();
+			QTest::qWait(30);
+		}
+	};
+	QVariant cap;
+	CHECK(QMetaObject::invokeMethod(window, "em", Q_RETURN_ARG(QVariant, cap)));
+	const auto right = [&](const char* name) {
+		auto* item = panel->findChild<QQuickItem*>(QLatin1String(name));
+		return item ? item->mapToItem(panel, QPointF{item->width(), 0}).x() : -1.0;
+	};
+	// The table's right edge, the button's, and the status line's.
+	const auto widths = [&](const char* endpointName) {
+		select(p, endpointName);
+		settle();
+		h.pump();
+		settle();
+		return std::array{right("valueTableHeader"), right("endpointTitleRow"), right("endpointStatus")};
+	};
+	const auto padding = panel->width() - right("endpointStatus");
+	Q_UNUSED(padding)
+	for (const char* simple : {"Serial", "Reset", "Scale", "Ping"}) {
+		const auto at = widths(simple);
+		std::fprintf(stderr, "form %s: table %.0f title %.0f status %.0f cap %d\n", simple, at[0], at[1], at[2],
+		             cap.toInt());
+		CHECK(std::abs(at[0] - cap.toDouble()) < 1.0 && at[1] < cap.toDouble() && at[2] > 1000);
+		if (std::string_view(simple) == "Scale")
+			CHECK(std::abs(right("responseTableHeader") - cap.toDouble()) < 1.0);
+	}
+	for (const char* wide : {"Config", "Spectrum"}) {
+		const auto at = widths(wide);
+		CHECK(at[0] > 1000 && at[1] > 1000 && at[2] > 1000);
+	}
+	// Narrower than the cap, a simple form takes the pane.
+	window->setWidth(420);
+	const auto narrow = widths("Serial");
+	CHECK(std::abs(narrow[0] - panel->width()) < 1.0 && narrow[1] > 390);
+	CHECK(warnings == 0);
+}
+
 static void operationOutcomes()
 {
 	using telemetry::ux::LogModel;
@@ -2703,6 +2767,7 @@ int main(int argc, char** argv)
 		unansweredInDetails();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("frames"))
 		framesOnWritableValues();
+		formWidthByType();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("outcomes"))
 		operationOutcomes();
 	// Before "history", which declares a kind of the check's own that no

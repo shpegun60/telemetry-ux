@@ -934,6 +934,20 @@ int main(int argc, char** argv)
 			auto* layout = panel->findChild<QObject*>(QStringLiteral("detailColumnLayout"));
 			CHECK(layout && header->property("fromRight").toBool());
 			CHECK(column_sizing::passes(window, header, QStringLiteral("details")));
+			// And inside a simple form, which stops at 34 em in a wide pane.
+			{
+				const auto width = window->width();
+				window->setWidth(1000);
+				details.selectionInfo_.insert(QStringLiteral("compactForm"), true);
+				details.touch();
+				settle();
+				CHECK(header->width() < 500 && panel->width() > 600);
+				CHECK(column_sizing::passes(window, header, QStringLiteral("details-compact")));
+				details.selectionInfo_.remove(QStringLiteral("compactForm"));
+				fixtures.field(details, true);
+				window->setWidth(width);
+				settle();
+			}
 			const auto order = [&] { return layout->property("order").toStringList(); };
 			const auto cellIndex = [&](const char* id) {
 				const auto cells = header->property("cells").toList();

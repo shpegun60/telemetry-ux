@@ -322,8 +322,12 @@ ThemedPane {
     // Type shows while Name keeps 7.2 body heights - or always, or never, as
     // the user chose in the header's menu.
     function typeByRoom(width) { return nameRoom(width, typeWidth(width)) >= Type.bodyPixels * 7.2 }
+    // Held while a line is dragged: a column that came or went by room would
+    // take the line from under the pointer.
+    property var typeHeld: null
     function typeShown(width) {
-        return typeVisibility === "shown" ? true : typeVisibility === "hidden" ? false : typeByRoom(width)
+        return typeVisibility === "shown" ? true : typeVisibility === "hidden" ? false
+             : typeHeld !== null ? typeHeld === true : typeByRoom(width)
     }
     // Value and Type hang from the right edge in the user's order.
     function typeX(width) {
@@ -587,7 +591,7 @@ ThemedPane {
     // The tables are set to their defaults and what the user had opened when
     // the model, the selection or the panel itself arrives.
     onValuesModelChanged: rootFetch.restart()
-    Component.onCompleted: rootFetch.restart()
+    Component.onCompleted: { form.decide(); rootFetch.restart() }
     Timer {
         id: rootFetch
         interval: 0
@@ -676,6 +680,7 @@ ThemedPane {
             guideHeight: heading.view ? heading.view.height : 0
             fromRight: true
             automatic: ({type: panel.typeByRoom(heading.tableWidth)})
+            onResizingChanged: panel.typeHeld = resizing >= 0 ? panel.typeShown(heading.tableWidth) : null
             onLeave: if (heading.view) heading.view.forceActiveFocus()
         }
     }
@@ -691,6 +696,29 @@ ThemedPane {
     readonly property bool rootOpenByDefault: true
     // Bumped when the columns are measured again (zoom, another selection).
     property int columnEpoch: 0
+
+    // The form is no wider than it reads: the title row and the tables of a
+    // simple endpoint stop at 34 em; the status and technical lines do not.
+    // The provider says which from the type. An endpoint keeps its answer while
+    // the device is away and the provider has nothing to say.
+    QtObject {
+        id: form
+        property string scope: ""
+        property bool compact: false
+        readonly property real width: compact ? Math.round(Type.bodyPixels * 34) : Number.POSITIVE_INFINITY
+        function decide() {
+            const said = panel.selectionInfo.compactForm
+            if (typeof said === "boolean") {
+                scope = panel.memoryScope
+                compact = said
+            } else if (scope !== panel.memoryScope) {
+                scope = panel.memoryScope
+                compact = false
+            }
+        }
+    }
+    onSelectionInfoChanged: form.decide()
+    onMemoryScopeChanged: form.decide()
 
     // The tail of a path, after its last "/" or "." a backslash does not
     // escape: "device/Config" -> "Config", "device/Config.Gain" -> "Gain",
@@ -1663,6 +1691,9 @@ ThemedPane {
                     Layout.topMargin: hostHeader.visible ? Type.groupSpacing : 0
                     Layout.leftMargin: Type.padding
                     Layout.rightMargin: Type.padding
+                    // A path longer than a simple form widens this row alone,
+                    // with room kept for Cancel and Apply.
+                    Layout.maximumWidth: Math.max(form.width - 2 * Type.padding, selectionHeader.pathWidth)
                     spacing: 0
                     // The title row: the path on L, the actions ending on R. They
                     // share the row down to a title of six characters; only below
@@ -1675,6 +1706,10 @@ ThemedPane {
                                                                                              : selectionActions.implicitWidth
                         readonly property bool wraps: width - actionsWidth - Type.groupSpacing < Type.bodyPixels * 6
                         columns: wraps ? 1 : 2
+                        readonly property real pathWidth: titleLabel.implicitWidth + Type.groupSpacing
+                            + (panel.actionsComponent !== null || panel.selectedCategory !== 1 ? actionsWidth
+                               : refreshButton.implicitWidth + cancelButton.implicitWidth + applyButton.implicitWidth
+                                 + 2 * Type.groupSpacing)
                         columnSpacing: Type.groupSpacing; rowSpacing: Type.tight
                         // The title is a breadcrumb (the review's 14.3): the
                         // path label with its leaf DemiBold; each group before
@@ -1724,6 +1759,7 @@ ThemedPane {
                                 ToolTip.visible: hovered; ToolTip.delay: 700; ToolTip.text: qsTr("Read this Field from the device")
                             }
                             Button {
+                                id: cancelButton
                                 objectName: "cancelEditButton"; text: qsTr("Cancel")
                                 visible: !!panel.fieldActions && panel.editing && !panel.commandSelected && !panel.serviceSelected
                                 enabled: !panel.providerBusy; onClicked: panel.fieldActions.cancelEdit()
@@ -1979,6 +2015,7 @@ ThemedPane {
                     objectName: "valueSection"
                     visible: panel.showSelection && panel.hasSelection
                     Layout.fillWidth: true
+                    Layout.maximumWidth: form.width
                     Layout.topMargin: Type.sectionSpacing
                     spacing: 0
                     readonly property string sectionName: panel.selectedCategory === 1 ? ""
@@ -2294,6 +2331,7 @@ ThemedPane {
                     objectName: "responseSection"
                     visible: panel.showResponse
                     Layout.fillWidth: true
+                    Layout.maximumWidth: form.width
                     Layout.topMargin: Type.sectionSpacing
                     spacing: 0
                     readonly property bool hasRows: {

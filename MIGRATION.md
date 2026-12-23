@@ -144,6 +144,15 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   nothing. *Execute Batch* asks too, after a run that did not end (items left unsent, or a result
   unknown). A host's own `BatchList` is asked `repeatWords(-1)` before `execute()`.
 
+- **A simple form is no wider than it reads.** In a pane wider than 34 em (about 450 px at 100 %)
+  Details and the Batch's item pane stop the title row and the tables at 34 em, at the left, where
+  the endpoint is a scalar or a structure of scalars with no enum name past 22 characters (a
+  Command's arguments the same; a Service's request and response both). An array, a structure in a
+  structure or a longer enum name keeps the pane's width, as before. Decided from the type, never
+  from values; the status and technical lines keep the whole width. The provider says it in the
+  `selectionInfo` map, `compactForm`; a host's own provider that does not say it changes nothing.
+- While a column line is dragged, Type neither hides nor appears by room.
+
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 
 A correction release: an application changes nothing.
