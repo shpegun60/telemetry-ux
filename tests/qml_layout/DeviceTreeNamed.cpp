@@ -584,8 +584,8 @@ int main(int argc, char** argv)
 			const auto json = tree.textOfAll(QStringLiteral("json"));
 			CHECK(json.contains(QStringLiteral("\"typeName\": \"adc::Config\"")));
 			const auto tsv = tree.textOfAll(QStringLiteral("tsv"));
-			CHECK(tsv.startsWith(QStringLiteral("path\tkind\ttype\taccess\ttypeName\n")) &&
-			      tsv.contains(QStringLiteral("\tadc::Config\n")));
+			CHECK(tsv.startsWith(QStringLiteral("path\tkind\ttype\taccess\ttypeName\tunit\trange\tstep\tdefault\tid\n")) &&
+			      tsv.contains(QStringLiteral("\tadc::Config\t")));
 			// A host's ceiling, in words.
 			const auto limit = ux::DescriptorContent::phrase({ux::DescriptorContent::Problem::Limit});
 			// In the locale's digits: "4,096" in English, "4096" in Linux CI's C locale.
