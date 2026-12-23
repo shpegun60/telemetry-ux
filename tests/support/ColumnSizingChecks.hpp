@@ -185,7 +185,13 @@ inline QStringList check(QQuickWindow* window, QQuickItem* header, const QString
 		if (std::abs(near3 - start - 3) > 1 && std::abs(back3 - start + 3) > 1)
 			fault(name + QStringLiteral(": 3 px of the pointer move the line by %1 / %2").arg(near3 - start).arg(back3 - start));
 		const double high = to(900), low = to(-900);
-		if (high - low < 8)
+		// What the columns can give: with wide figures or titles a pane this
+		// narrow may leave less than 8 px in all.
+		double room = std::max(0.0, spare);
+		for (const auto& cell : before)
+			if (cell.resizable && !cell.fixed)
+				room += std::max(0.0, cell.width - std::max(cell.least, metrics.horizontalAdvance(cell.title)));
+		if (high - low < std::min(8.0, room - 1))
 			fault(name + QStringLiteral(": the line does not move (%1..%2)").arg(low - start).arg(high - start));
 		double worst = 0;
 		for (int dx : {2, 7, 19, 41, 0, -4, -11, -23, -57, -5, 13}) {

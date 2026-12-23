@@ -350,6 +350,9 @@ static void rangeColumn()
 			      QStringLiteral("Gain=0 to 10|Enabled=|SamplePeriodMs=1 to 60000"));
 		}
 		bench.shot(QStringLiteral("config-690"));
+		// The form gives a long name its room while the pane has some.
+		for (auto* name : allItems(panel, QStringLiteral("detailCellName")))
+			CHECK(!name->property("truncated").toBool());
 		width(bench, 420);
 		CHECK(headings(panel) == QStringLiteral("Name,Value,Range"));
 		CHECK(ranges(panel, {"Gain", "SamplePeriodMs"}) == QStringLiteral("Gain=0 to 10|SamplePeriodMs=1 to 60000"));

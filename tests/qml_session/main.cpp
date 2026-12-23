@@ -2029,6 +2029,9 @@ void batchUnits()
 		return pane && pane->isVisible() && pane->width() > 0;
 	}));
 	QTest::qWait(200);
+	// Chosen before the pane was made, the item has each of its values once.
+	auto* shownTree = named(pane, QStringLiteral("valueTree"));
+	CHECK(shownTree && shownTree->property("rows").toInt() == 2);
 	// Every value's cell, unit and column title: where each stands.
 	const auto geometry = [&] {
 		QStringList out;

@@ -102,6 +102,10 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   `rowCount()` is 1, where it was 0; ask `shape` before reading "has rows" as "has values".
 - **No row of Details goes missing.** Rows hidden while the pane changed from one Field to another could be
   used again and stay hidden, so a table began some rows down with a gap above; `1.0.1` had it too.
+- **No row stands twice.** An item chosen before the Batch's pane was opened showed its values twice in the
+  pane (`value, factor, value, factor`) until the next choice or run; `1.0.1` had it too.
+- **A simple form gives a long name its room.** It is up to 12 em wider where the pane has the room and the
+  longest name would be cut.
 - **A value once read stays on show** until it is read again, another endpoint is picked or the connection
   ends. After a write, a Command or a Service accepted elsewhere it is muted and italic, with *Read 12:44:44
   · the device may have changed since* (tooltip *A write, a Command or a Service was accepted after this

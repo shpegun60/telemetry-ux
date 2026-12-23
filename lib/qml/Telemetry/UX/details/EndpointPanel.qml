@@ -265,7 +265,7 @@ ThemedPane {
     // The widest type with its scopes cut to "…::" (the review's 14.2).
     property real typeShortSeen: 0
     function noteShortType(width) { if (width > typeShortSeen) typeShortSeen = width }
-    function resetColumns() { valueSeen = 0; numberSeen = 0; typeSeen = 0; typeShortSeen = 0; ++columnEpoch }
+    function resetColumns() { valueSeen = 0; numberSeen = 0; typeSeen = 0; typeShortSeen = 0; form.names = 0; ++columnEpoch }
     Connections { target: Type; function onBodyChanged() { panel.resetColumns() } }
     // ---- CO-1: columns the user arranges (the client's doc/COLUMNS_IN_EVERY_VIEW.md) ----
     // One arrangement for every section of the panel: Details' by default,
@@ -297,10 +297,7 @@ ThemedPane {
     readonly property bool typeFirst: { void columnLayout.revision; return columnLayout.indexOf("type") < columnLayout.indexOf("value") }
     function valueWidth(width) {
         const user = userWidth("value", width)
-        if (user > 0)
-            return Math.max(Type.bodyPixels * 4.2, numberSeen, user)
-        const most = Math.max(Math.min(Type.bodyPixels * 16.5, width * 0.4), numberSeen)
-        return Math.min(Math.max(Type.bodyPixels * 4.2, valueSeen), most)
+        return user > 0 ? Math.max(Type.bodyPixels * 4.2, numberSeen, user) : form.valueWidth(width)
     }
     function typeWideWidth() { return Math.min(Type.bodyPixels * 9.6, Math.max(Type.bodyPixels * 3, typeSeen)) }
     function typeNarrowWidth() {
@@ -323,7 +320,7 @@ ThemedPane {
         const user = userWidth("type", width)
         return user > 0 ? Math.max(Type.bodyPixels * 1.5, user) : typeScopesCut(width) ? typeNarrowWidth() : typeWideWidth()
     }
-    // Type shows while Name keeps 7.2 body heights, 9 beside a Range column,
+    // Type shows while Name keeps 7.2 body heights, 7.5 beside a Range column,
     // and never where Range itself had to give way (DE-2) - or always, or
     // never, as the user chose in the header's menu.
     function typeByRoom(width) { return ranges.typeFits(width) && ranges.roomBeside(width, typeWidth(width)) >= 0 }
@@ -354,7 +351,7 @@ ThemedPane {
         // What Name has to spare beside Value and a Type this wide.
         function roomBeside(table, typeWidth) {
             return shown(table)
-                ? panel.nameRoom(table, typeWidth) - width(table) - Type.columnGap - Type.bodyPixels * 9
+                ? panel.nameRoom(table, typeWidth) - width(table) - Type.columnGap - Type.bodyPixels * 7.5
                 : panel.nameRoom(table, typeWidth) - Type.bodyPixels * 7.2
         }
         // The columns right of Name that show, in the user's order.
@@ -783,9 +780,23 @@ ThemedPane {
         id: form
         property string scope: ""
         property bool compact: false
+        // The right end of the longest name, by its row's place in the tree.
+        property real names: 0
+        // Value's own width, before the user sizes it.
+        function valueWidth(table) {
+            const most = Math.max(Math.min(Type.bodyPixels * 16.5, table * 0.4), panel.numberSeen)
+            return Math.min(Math.max(Type.bodyPixels * 4.2, panel.valueSeen), most)
+        }
         // A Range column takes what it needs past a short range's room.
-        readonly property real width: compact ? Math.round(Type.bodyPixels * 34
+        readonly property real least: Math.round(Type.bodyPixels * 34
             + (ranges.visibility === "hidden" ? 0 : Math.max(0, ranges.natural - Type.bodyPixels * 6)))
+        // Nor is a name cut beside free room: the form gives it 12 em more at
+        // most. By the columns' own widths, so a dragged line moves no edge.
+        readonly property real nameRoom: least - Type.padding - valueWidth(least) - Type.columnGap
+            - (ranges.declared && ranges.visibility !== "hidden" ? ranges.natural + Type.columnGap : 0)
+            - (panel.typeVisibility !== "hidden" ? panel.typeNarrowWidth() + Type.columnGap : 0)
+        readonly property real width: compact
+            ? least + Math.ceil(Math.max(0, Math.min(Type.bodyPixels * 12, names - nameRoom)))
             : Number.POSITIVE_INFINITY
         function decide() {
             const said = panel.selectionInfo.compactForm
@@ -1274,6 +1285,23 @@ ThemedPane {
                        : section === "response" ? qsTr("Response of %1").arg(panel.title)
                        : section === "value" ? qsTr("Values of %1").arg(panel.title)
                        : qsTr("Definition of %1").arg(panel.title)
+        // The model this table took its root in; an object, so that writing it
+        // re-evaluates nothing.
+        readonly property var rooted: ({ model: null })
+        // The root it takes. Outside a reset (the table is made, or is given
+        // another model) the root's rows are fetched first: TreeView fetches
+        // what is missing while it takes a root, and then lists it twice.
+        function takenRoot(model, withHeading) {
+            const root = panel.contentRoot(model, withHeading)
+            if (rooted.model !== model) {
+                rooted.model = model
+                for (let rows = -1; root && root.valid && model.canFetchMore(root) && model.rowCount(root) !== rows;) {
+                    rows = model.rowCount(root)
+                    model.fetchMore(root)
+                }
+            }
+            return root
+        }
         property int restoreTries: 0
         readonly property Timer restoreRetry: Timer { interval: 40; onTriggered: panel.restoreFolds(tree) }
         onVisibleChanged: if (visible) rootFetch.restart()
@@ -1533,7 +1561,15 @@ ThemedPane {
                 : shown
         }
         FontMetrics { id: digitMetrics; font.family: Type.fixedFamily; font.pixelSize: Type.bodyPixels }
+        // A row the table keeps for reuse still holds another endpoint's texts:
+        // it measures nothing until it is used.
+        property bool aside: false
+        TableView.onPooled: aside = true
         function noteMeasured() {
+            if (aside)
+                return
+            if (!isGrid)
+                form.names = Math.max(form.names, nameX + Math.ceil(nameLabel.implicitWidth))
             if (valueCell.item)
                 panel.noteValue(measuredValue, valueCell.item.numeric === true)
             // The type in both forms, again after the columns are forgotten.
@@ -1547,6 +1583,7 @@ ThemedPane {
         TableView.onReused: {
             // Hidden with the others at a reset while it waited for its use.
             visible = true
+            aside = false
             noteMeasured()
         }
         readonly property int epoch: panel.columnEpoch
@@ -2324,7 +2361,7 @@ ThemedPane {
                         rootIndex: {
                             void panel.valueModelRevision
                             void panel.valueRowsRevision
-                            return panel.contentRoot(panel.valuesModel, panel.headed)
+                            return valueTree.takenRoot(panel.valuesModel, panel.headed)
                         }
                         activeFocusOnTab: true
                         editTriggers: TableView.NoEditTriggers
@@ -2554,7 +2591,7 @@ ThemedPane {
                         model: panel.responsesModel
                         rootIndex: {
                             void panel.responseModelRevision
-                            return panel.contentRoot(panel.responsesModel, true)
+                            return responseTree.takenRoot(panel.responsesModel, true)
                         }
                         activeFocusOnTab: true
                         Keys.onPressed: function(event) { event.accepted = panel.treeKey(responseTree, event) }
