@@ -84,6 +84,8 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   known), so the same rows, folds and cells per line are there when the values come. So does an unread read
   item in the Batch's pane. An unread Field's `values` model now holds its structure: `shape` is true and
   `rowCount()` is 1, where it was 0; ask `shape` before reading "has rows" as "has values".
+- **No row of Details goes missing.** Rows hidden while the pane changed from one Field to another could be
+  used again and stay hidden, so a table began some rows down with a gap above; `1.0.1` had it too.
 - **A value once read stays on show** until it is read again, another endpoint is picked or the connection
   ends. After a write, a Command or a Service accepted elsewhere it is muted and italic, with *Read 12:44:44
   · the device may have changed since* (tooltip *A write, a Command or a Service was accepted after this

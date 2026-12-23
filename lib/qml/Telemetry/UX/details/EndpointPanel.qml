@@ -1236,9 +1236,9 @@ ThemedPane {
         // What the user had open is kept by path and opened again afterwards.
         // Nor does a row stay drawn: after a reset the table deletes every
         // row's delegate a turn later, and a frame drawn in between showed
-        // them beside the rows made after it (DT-2). They are hidden now, as
-        // the table hides a row it keeps for reuse; the rows made after the
-        // reset the table shows itself.
+        // them beside the rows made after it (DT-2). They are hidden now. The
+        // rows kept for reuse are hidden with them, and the table does not
+        // show such a row again: DetailRow does when it is reused.
         Connections {
             target: tree.model
             ignoreUnknownSignals: true
@@ -1400,7 +1400,11 @@ ThemedPane {
         }
         onMeasuredValueChanged: noteMeasured()
         Component.onCompleted: noteMeasured()
-        TableView.onReused: noteMeasured()
+        TableView.onReused: {
+            // Hidden with the others at a reset while it waited for its use.
+            visible = true
+            noteMeasured()
+        }
         readonly property int epoch: panel.columnEpoch
         onEpochChanged: noteMeasured()
         // The row may be gone by the next turn of the event loop.

@@ -1389,6 +1389,10 @@ Window { width: 714; height: 900; visible: true
 				settle();
 			}
 			const auto before = tableShape(details);
+			// From its first row on: rows hidden at a reset and used again stayed
+			// hidden, and the table then began at its ninth row.
+			const auto first = QString::fromLatin1(name) + QLatin1Char('|');
+			CHECK(before.size() > 1 && before[1].startsWith(first));
 			const auto texts = gridTexts(details);
 			CHECK(!texts.isEmpty() && texts.count(QStringLiteral("\u2013")) == texts.size());
 			if (!shots.isEmpty())
@@ -1399,7 +1403,8 @@ Window { width: 714; height: 900; visible: true
 				const auto shown = tableShape(details);
 				++frames;
 				if (shown != before && ++wrong == 1)
-					std::fprintf(stderr, "another table in a frame: %s\n", qPrintable(shown.join(QStringLiteral("; "))));
+					std::fprintf(stderr, "%s at %d, another table in frame %d: %s\n before: %s\n", name, width, frames,
+					             qPrintable(shown.join(QStringLiteral("; "))), qPrintable(before.join(QStringLiteral("; "))));
 			});
 			read();
 			QObject::disconnect(watched);
@@ -2875,7 +2880,10 @@ int main(int argc, char** argv)
 	QGuiApplication application(argc, argv);
 	QQuickStyle::setStyle(QStringLiteral("Basic"));
 	qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& message) {
-		if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
+		// Qt's own words about its animation timer off screen, on a busy
+		// machine (tests/device_files/panel.cpp has the same case).
+		const bool driver = message == QStringLiteral("QUnifiedTimer::stopAnimationDriver: driver is not running");
+		if (!driver && (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg))
 			++warnings;
 		std::fprintf(stderr, "%s\n", qPrintable(message));
 	});
