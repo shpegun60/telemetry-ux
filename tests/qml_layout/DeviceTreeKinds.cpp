@@ -4,6 +4,7 @@
 // struct and enum Fields, a struct's members, Commands and a Service - and a
 // group of 65 Fields. Check 15 (contrast) is tests/theme_contrast's. No
 // network or device I/O. MIT.
+#include "../support/ColumnSizingChecks.hpp"
 #include "../support/EndpointModelTree.hpp"
 #include "../support/PanelFakes.hpp"
 #include "../support/ScriptedWatch.hpp"
@@ -703,6 +704,7 @@ int main(int argc, char** argv)
 			auto* layout = t.panel->findChild<QObject*>(QStringLiteral("endpointColumnLayout"));
 			auto* header = named(t.panel, QStringLiteral("endpointColumnHeader"));
 			CHECK(layout && header && header->property("fromRight").toBool());
+			CHECK(column_sizing::passes(t.window, header, QStringLiteral("devicetree")));
 			const auto order = [&] { return layout->property("order").toStringList(); };
 			const double body = type("bodyPixels").toDouble();
 			const auto ems = [&](const char* id) {

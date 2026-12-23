@@ -26,11 +26,51 @@ FocusScope {
     // The file it shows; a descriptor does not change, so it is not read again.
     property var content: null
 
+    // ---- the columns the user sizes (CO-1, CO-2) ----
+    ColumnArrangement {
+        id: columnLayout
+        objectName: "descriptorColumnLayout"
+        key: "viewer.descriptor"
+        columns: [
+            {id: "name", title: qsTr("Name"), kind: "name", anchor: "start"},
+            {id: "type", title: qsTr("Type"), kind: "text"},
+            {id: "access", title: qsTr("rw"), kind: "glyph"}
+        ]
+    }
+    // The widths the user gave, in pixels at this zoom; a column never takes
+    // more than 60 % of the view.
+    readonly property var userWidths: {
+        void columnLayout.revision
+        const out = {}
+        for (const id of ["type", "access"]) {
+            const ems = columnLayout.widthEms(id)
+            if (ems > 0)
+                out[id] = Math.min(ems * Type.bodyPixels, width * 0.6)
+        }
+        return out
+    }
     // The row family's widths (family_spec A3): Type as its words need, the
     // access two letters under "rw"; it gives way first when names run short.
-    readonly property real typeWidth: Math.min(Math.round(Type.bodyPixels * 13), Math.max(Math.round(Type.bodyPixels * 6), width * 0.3))
-    readonly property real accessWidth: Math.ceil(accessMetrics.advanceWidth) + 2
+    readonly property real typeLeast: Math.round(Type.bodyPixels * 6)
+    readonly property real typeWidth: userWidths.type > 0 ? Math.max(Type.nameFloor, userWidths.type)
+        : Math.min(Math.round(Type.bodyPixels * 13), Math.max(typeLeast, width * 0.3))
+    readonly property real accessLeast: Math.ceil(accessMetrics.advanceWidth) + 2
+    readonly property real accessWidth: Math.max(accessLeast, userWidths.access || 0)
     readonly property bool accessShown: width >= Type.bodyPixels * 24
+    // The header's columns as the rows lay them out, from the right edge.
+    function columnCells(width) {
+        const right = width - Type.padding
+        const accessX = right - accessWidth
+        const typeX = (accessShown ? accessX - Type.padding : right) - typeWidth
+        const out = [{id: "name", x: Type.padding, width: Math.max(0, typeX - 2 * Type.padding), title: qsTr("Name"),
+                      movable: false, resizable: false, flex: true, min: Type.nameFloor},
+                     {id: "type", x: typeX, width: typeWidth, title: qsTr("Type"), movable: false, resizable: true,
+                      min: Type.nameFloor, max: view.width * 0.6}]
+        if (accessShown)
+            out.push({id: "access", x: accessX, width: accessWidth, title: qsTr("rw"), movable: false, resizable: true,
+                      fixed: true, min: accessLeast, max: view.width * 0.6})
+        return out
+    }
     TextMetrics { id: accessMetrics; font.family: Type.fixedFamily; font.pointSize: Type.caption; text: "rw" }
     property alias findText: decodedTree.findText
 
@@ -134,22 +174,52 @@ FocusScope {
             onCopyRequested: decodedTree.copyAs("text", false)
             onSubtreeCopyRequested: decodedTree.copyAs("text", false)
 
-            // The columns' titles, at the rows' widths.
-            RowLayout {
+            // The columns' titles where the rows' cells stand, and over them
+            // the gestures that size the columns.
+            Item {
+                id: headings
+                objectName: "descriptorHeadings"
                 Layout.fillWidth: true
-                Layout.leftMargin: Type.padding
-                Layout.rightMargin: Type.padding
-                spacing: Type.padding
-                Label { Layout.fillWidth: true; text: qsTr("Name"); font.pointSize: Type.caption; color: Theme.textSecondary }
-                Label { Layout.preferredWidth: view.typeWidth; text: qsTr("Type"); font.pointSize: Type.caption; color: Theme.textSecondary }
+                Layout.preferredHeight: nameHeading.implicitHeight
+                readonly property var cells: view.columnCells(width)
                 Label {
+                    id: nameHeading
+                    x: Type.padding
+                    width: headings.cells[0].width
+                    elide: Text.ElideRight
+                    text: qsTr("Name")
+                    font.pointSize: Type.caption
+                    color: Theme.textSecondary
+                }
+                Label {
+                    objectName: "descriptorTypeHeading"
+                    x: headings.cells[1].x
+                    width: headings.cells[1].width
+                    elide: Text.ElideRight
+                    text: qsTr("Type")
+                    font.pointSize: Type.caption
+                    color: Theme.textSecondary
+                }
+                Label {
+                    objectName: "descriptorAccessHeading"
                     visible: view.accessShown
-                    Layout.preferredWidth: view.accessWidth
+                    x: headings.cells.length > 2 ? headings.cells[2].x : 0
+                    width: view.accessWidth
                     font.family: Type.fixedFamily
                     text: qsTr("rw")
                     Accessible.name: qsTr("Access")
                     font.pointSize: Type.caption
                     color: Theme.textSecondary
+                }
+                ColumnHeader {
+                    objectName: "descriptorColumnHeader"
+                    anchors.fill: parent
+                    layout: columnLayout
+                    cells: headings.cells
+                    gap: Type.padding
+                    fromRight: true
+                    guideHeight: decodedTree.tree.height
+                    onLeave: decodedTree.focusContent()
                 }
             }
 

@@ -81,7 +81,7 @@ Pane {
     readonly property var userWidths: {
         void columnLayout.revision
         const out = {}
-        for (const id of ["name", "size", "kind"]) {
+        for (const id of ["name", "size", "kind", "access"]) {
             const ems = columnLayout.widthEms(id)
             if (ems > 0)
                 out[id] = id === "name" ? ems * Type.bodyPixels : Math.min(ems * Type.bodyPixels, fileTree.width * 0.6)
@@ -99,7 +99,8 @@ Pane {
     readonly property bool kindByRoom: fileTree.width >= 360
     readonly property bool kindShown: { void columnLayout.revision; return columnLayout.shownWhen("kind", kindByRoom) }
     readonly property bool accessShown: { void columnLayout.revision; return columnLayout.shownWhen("access", true) }
-    readonly property real markWidth: Math.ceil(markMetrics.advanceWidth) + 2
+    readonly property real markLeast: Math.ceil(markMetrics.advanceWidth) + 2
+    readonly property real markWidth: Math.max(markLeast, userWidths.access || 0)
     TextMetrics { id: sizeMetrics; font.pointSize: Type.caption; text: "888.8 KiB" }
     TextMetrics { id: kindMetrics; font.pointSize: Type.caption; text: qsTr("Capability") }
     TextMetrics { id: kindTitleMetrics; font.pointSize: Type.caption; text: qsTr("Kind") }
@@ -143,7 +144,8 @@ Pane {
         let x = Type.padding
         for (const id of shownOrder) {
             if (id === "name") {
-                out.push({id: id, x: x, width: nameWidth, title: qsTr("Name"), movable: false, resizable: true})
+                out.push({id: id, x: x, width: nameWidth, title: qsTr("Name"), movable: false, resizable: true,
+                          flex: !userWidths.name, min: Type.nameFloor})
                 x += nameWidth + Type.padding
                 continue
             }
@@ -151,7 +153,10 @@ Pane {
             const gutter = id === "access" ? Type.padding : 0
             out.push({id: id, x: x + gutter, width: width - gutter,
                       title: id === "size" ? qsTr("Size") : id === "kind" ? qsTr("Kind") : qsTr("Access"),
-                      movable: true, resizable: id !== "access"})
+                      movable: true, resizable: true, fixed: id === "access", label: id === "access" ? "rws" : undefined,
+                      min: id === "size" ? Math.ceil(sizeMetrics.advanceWidth) + 4
+                         : id === "kind" ? Math.ceil(kindTitleMetrics.advanceWidth) + 4 : markLeast,
+                      max: fileTree.width * 0.6})
             x += width + Type.padding
         }
         return out
@@ -611,6 +616,10 @@ Pane {
                 layout: columnLayout
                 cells: panel.columnCells
                 gap: Type.padding
+                spare: {
+                    const last = panel.columnCells[panel.columnCells.length - 1]
+                    return last ? Math.max(0, fileTree.width - Type.padding - last.x - last.width) : 0
+                }
                 guideHeight: fileTree.height
                 automatic: ({kind: panel.kindByRoom, access: true})
                 onLeave: fileTree.forceActiveFocus()

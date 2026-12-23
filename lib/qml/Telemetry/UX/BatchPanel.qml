@@ -98,7 +98,7 @@ ThemedPane {
     // moves and sizes the three between (CO-1, the client's
     // doc/COLUMNS_IN_EVERY_VIEW.md). kindX is where the first of them starts,
     // under which the "+" row writes.
-    readonly property real kindX: Type.padding + numberWidth + Type.columnGap
+    readonly property real kindX: Type.padding + numberColumn + Type.columnGap
     ColumnArrangement {
         id: listColumns
         objectName: "batchListColumnLayout"
@@ -116,7 +116,7 @@ ThemedPane {
     readonly property var listUserWidths: {
         void listColumns.revision
         const out = {}
-        for (const id of ["operation", "item", "outcome"]) {
+        for (const id of ["number", "operation", "item", "outcome"]) {
             const ems = listColumns.widthEms(id)
             if (ems > 0)
                 out[id] = id === "item" ? ems * Type.bodyPixels : Math.min(ems * Type.bodyPixels, items.width * 0.6)
@@ -128,10 +128,11 @@ ThemedPane {
     readonly property real operationWidth: listUserWidths.operation > 0
         ? Math.max(Type.iconSize + Type.tight, listUserWidths.operation) : kindWidth
     readonly property real outcomeColumn: listUserWidths.outcome > 0
-        ? Math.max(Type.nameFloor, listUserWidths.outcome) : outcomeWidth
+        ? Math.max(Math.min(Type.nameFloor, outcomeWidth), listUserWidths.outcome) : outcomeWidth
     readonly property real actionsWidth: Type.rowHeight * 2
+    readonly property real numberColumn: Math.max(numberWidth, listUserWidths.number || 0)
     function listColumnWidth(id) {
-        return id === "number" ? numberWidth : id === "operation" ? operationWidth
+        return id === "number" ? numberColumn : id === "operation" ? operationWidth
              : id === "outcome" ? outcomeColumn : id === "actions" ? actionsWidth : 0
     }
     // Item takes what the others leave, or less when the user narrowed it;
@@ -166,11 +167,15 @@ ThemedPane {
     readonly property var listCells: {
         void listColumns.revision
         const out = []
+        const least = {number: numberWidth, operation: Type.iconSize + Type.tight, item: Type.nameFloor,
+                       outcome: Math.min(Type.nameFloor, outcomeWidth)}
         for (const id of listColumns.order) {
             if (id === "actions")
                 continue
             out.push({id: id, x: listColumnX[id], width: id === "item" ? itemWidth : listColumnWidth(id),
-                      title: listTitles[id], movable: id !== "number", resizable: id !== "number"})
+                      title: listTitles[id], movable: id !== "number", resizable: true, fixed: id === "number",
+                      flex: id === "item" && !listUserWidths.item, min: least[id],
+                      max: id === "item" ? 0 : items.width * 0.6})
         }
         return out
     }
@@ -483,7 +488,7 @@ ThemedPane {
                         ColumnLabel {
                             objectName: "batchListNumberLabel"
                             x: panel.listColumnX.number
-                            width: panel.numberWidth
+                            width: panel.numberColumn
                             height: parent.height
                             text: qsTr("#")
                             horizontalAlignment: Text.AlignRight
@@ -518,6 +523,11 @@ ThemedPane {
                             layout: listColumns
                             cells: panel.listCells
                             gap: Type.columnGap
+                            // The room a narrowed Item leaves before the row's × .
+                            spare: {
+                                const last = panel.listCells[panel.listCells.length - 1]
+                                return last ? Math.max(0, panel.listColumnX.actions - Type.columnGap - last.x - last.width) : 0
+                            }
                             guideHeight: items.height
                             onLeave: items.forceActiveFocus()
                         }
@@ -821,7 +831,7 @@ ThemedPane {
                                 Label {
                                     objectName: "batchRowNumber"
                                     x: panel.listColumnX.number
-                                    width: panel.numberWidth
+                                    width: panel.numberColumn
                                     height: parent.height
                                     verticalAlignment: Text.AlignVCenter
                                     textFormat: Text.PlainText
@@ -1016,7 +1026,7 @@ ThemedPane {
                         batch: panel.batch
                         Layout.fillWidth: true
                         plusX: Type.padding
-                        plusWidth: panel.numberWidth
+                        plusWidth: panel.numberColumn
                         plusAlignment: Text.AlignRight
                         textX: panel.kindX
                         reducedMotion: panel.reducedMotion

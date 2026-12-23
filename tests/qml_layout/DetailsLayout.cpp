@@ -11,6 +11,7 @@
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/DynamicModels.hpp>
 #include "PathLabelChecks.hpp"
+#include "../support/ColumnSizingChecks.hpp"
 #include <integration/inspector/SnapshotStore.hpp>
 #include <integration/workbench/RequestEditor.hpp>
 #include <telemetry/Telemetry.hpp>
@@ -926,6 +927,7 @@ int main(int argc, char** argv)
 			auto* header = need(panel, "detailColumnHeader");
 			auto* layout = panel->findChild<QObject*>(QStringLiteral("detailColumnLayout"));
 			CHECK(layout && header->property("fromRight").toBool());
+			CHECK(column_sizing::passes(window, header, QStringLiteral("details")));
 			const auto order = [&] { return layout->property("order").toStringList(); };
 			const auto cellIndex = [&](const char* id) {
 				const auto cells = header->property("cells").toList();
@@ -1193,6 +1195,7 @@ int main(int argc, char** argv)
 				const QStringList defaults{QStringLiteral("number"), QStringLiteral("operation"), QStringLiteral("item"),
 				                           QStringLiteral("outcome"), QStringLiteral("actions")};
 				CHECK(order() == defaults);
+				CHECK(column_sizing::passes(window, columns, QStringLiteral("batch")));
 				const auto left = [](QQuickItem* item) { return item->mapToScene(QPointF{0, 0}).x(); };
 				const auto lined = [&] {
 					for (auto* row : all(batchPanel, QStringLiteral("batchRow")))

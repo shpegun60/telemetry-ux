@@ -498,7 +498,7 @@ ThemedPane {
     readonly property real idFull: Math.ceil(idMetrics.advanceWidth)
     readonly property real idColumn: idColumnShown
         && roomAt(3) - (idFull + columnGap) - (accessFull + columnGap) - (typeWide + columnGap)
-           - (valueWanted > 0 ? valueWanted + columnGap : 0) >= Type.bodyPixels * 7.2 ? idFull : 0
+           - (valueWanted > 0 ? valueWanted + columnGap : 0) >= Type.bodyPixels * 7.2 ? Math.max(idFull, userWidth("id")) : 0
     readonly property real idPart: idColumn > 0 ? idColumn + columnGap : 0
     readonly property real valueWanted: valueColumnShown
         ? Math.max(Math.round(Type.bodyPixels * 4.2),
@@ -507,7 +507,7 @@ ThemedPane {
     // 1. rw gives way first: shown while a depth-3 name keeps 7.2 body heights with it.
     readonly property bool accessByRoom: roomAt(3) - idPart - (accessFull + columnGap) - (typeWide + columnGap)
         - (valueWanted > 0 ? valueWanted + columnGap : 0) >= Type.bodyPixels * 7.2
-    readonly property real accessColumn: shownBy("access", accessByRoom) ? accessFull : 0
+    readonly property real accessColumn: shownBy("access", accessByRoom) ? Math.max(accessFull, userWidth("access")) : 0
     readonly property real accessPart: accessColumn > 0 ? accessColumn + columnGap : 0
     // 2. Value narrows to its least before a name drops below its floor.
     readonly property real valueColumn: !valueColumnShown ? 0
@@ -591,12 +591,15 @@ ThemedPane {
     readonly property var columnCells: {
         const titles = {value: columnTitles[1], type: columnTitles[2], access: columnTitles[3], id: qsTr("ID")}
         const out = [{id: "name", x: Type.padding, width: Math.max(0, groupLeft - columnGap - Type.padding),
-                      title: columnTitles[0], movable: false, resizable: false}]
+                      title: columnTitles[0], movable: false, resizable: false, flex: true, min: Type.nameFloor}]
+        const least = {value: Math.round(Type.bodyPixels * 4.2), type: Math.ceil(leastTypeMetrics.advanceWidth),
+                       access: accessFull, id: idFull}
         let x = groupLeft
         for (let i = 0; i < groupColumns.length; ++i) {
             const column = groupColumns[i]
             out.push({id: column.id, x: x, width: column.width, title: titles[column.id], movable: true,
-                      resizable: column.id === "value" || column.id === "type"})
+                      resizable: true, fixed: column.id === "access" || column.id === "id",
+                      min: least[column.id], max: endpointTree.width * 0.6})
             x += column.width + columnGap
         }
         return out

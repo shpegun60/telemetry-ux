@@ -339,11 +339,17 @@ ThemedPane {
     function nameEnd(width) { return firstX(width) - Type.columnGap }
     // The header's columns of a table this wide, left to right.
     function columnCells(width) {
-        const name = {id: "name", x: Type.padding, width: Math.max(0, nameEnd(width) - Type.padding), title: qsTr("Name"),
-                      movable: false, resizable: false}
-        const value = {id: "value", x: valueX(width), width: valueWidth(width), title: qsTr("Value"), movable: true, resizable: true}
-        const type = {id: "type", x: typeX(width), width: typeWidth(width), title: qsTr("Type"), movable: true, resizable: true}
         const shown = typeShown(width)
+        // Name keeps the room that lets Type show by itself.
+        const room = nameRoom(width, typeWidth(width)) - Type.bodyPixels * 7.2
+        const nameWidth = Math.max(0, nameEnd(width) - Type.padding)
+        const name = {id: "name", x: Type.padding, width: nameWidth, title: qsTr("Name"), movable: false, resizable: false,
+                      flex: true, min: shown && typeVisibility === "auto" && room >= 0 ? Math.max(Type.nameFloor, nameWidth - room)
+                                                                                      : Type.nameFloor}
+        const value = {id: "value", x: valueX(width), width: valueWidth(width), title: qsTr("Value"), movable: true,
+                       resizable: true, min: Math.max(Type.bodyPixels * 4.2, numberSeen), max: width * 0.6}
+        const type = {id: "type", x: typeX(width), width: typeWidth(width), title: qsTr("Type"), movable: true,
+                      resizable: true, min: Type.bodyPixels * 1.5, max: width * 0.6}
         return !shown ? [name, value] : typeFirst ? [name, type, value] : [name, value, type]
     }
 

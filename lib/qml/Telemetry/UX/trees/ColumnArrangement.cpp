@@ -17,6 +17,9 @@ namespace {
 constexpr int stateVersion = 1;
 // The widest a user may make a column, in ems: past this it is a drag gone wrong.
 constexpr double widestEms = 200.0;
+// A width is kept to a 64th of an em (a fifth of a pixel at 100 %), so that a
+// dragged line stays under the pointer (CO-2).
+constexpr double widthSteps = 64.0;
 } // namespace
 
 ColumnStore::ColumnStore(QObject* parent) : QObject(parent)
@@ -242,10 +245,10 @@ bool ColumnArrangement::moveBy(const QString& id, int step)
 bool ColumnArrangement::setWidthEms(const QString& id, double ems)
 {
 	const auto* known = spec(id);
-	if (!known || known->kind == QLatin1String("glyph") || known->kind == QLatin1String("action") ||
+	if (!known || known->kind == QLatin1String("action") ||
 	    !std::isfinite(ems) || ems <= 0)
 		return false;
-	ems = std::min(widestEms, std::round(ems * 4.0) / 4.0);
+	ems = std::min(widestEms, std::round(ems * widthSteps) / widthSteps);
 	if (widths_.value(id, -1.0) == ems)
 		return false;
 	widths_.insert(id, ems);
@@ -324,7 +327,7 @@ void ColumnArrangement::apply(const QVariantMap& state)
 	for (auto it = widths.cbegin(); it != widths.cend(); ++it) {
 		const auto* column = spec(it.key());
 		const auto ems = it.value().toDouble();
-		if (column && column->kind != QLatin1String("glyph") && column->kind != QLatin1String("action") &&
+		if (column && column->kind != QLatin1String("action") &&
 		    std::isfinite(ems) && ems > 0)
 			widths_.insert(it.key(), std::min(widestEms, ems));
 	}

@@ -6,6 +6,7 @@
 // extremes beyond, Follow moving the right edge with now and holding it when
 // unticked, sixteen curves at most. Fed with frames as the provider's
 // completed reads deliver them. MIT.
+#include "../support/ColumnSizingChecks.hpp"
 #include "Telemetry/UX/QmlTypes.hpp"
 #include "Telemetry/UX/WatchTraces.hpp"
 #include "Telemetry/UX/UndoHistory.hpp"
@@ -3627,6 +3628,16 @@ int main(int argc, char** argv)
 			settle(200);
 			CHECK(view->isVisible() && draws() && labelsWhole(view));
 			CHECK(view->property("timeLabelRects").toList().last().toRectF().right() > view->width() * 0.6);
+		}
+
+		// CO-2: the Measure table's columns, sized with the mouse; at the end,
+		// the waits of the drags moving the live Plot on.
+		{
+			window->resize(760, 520);
+			auto* plotRoot = window->findChild<QObject*>(QStringLiteral("tracePlot"));
+			CHECK(plotRoot && plotRoot->setProperty("measuring", true));
+			settle(300);
+			CHECK(column_sizing::passes(window, shown(content, "plotMeasureColumnHeader"), QStringLiteral("measure")));
 		}
 
 		window->close();

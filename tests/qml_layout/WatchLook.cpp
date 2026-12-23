@@ -9,6 +9,7 @@
 #include "PathLabelChecks.hpp"
 #include "../support/ScriptedWatch.hpp"
 #include "ScriptSteps.hpp"
+#include "../support/ColumnSizingChecks.hpp"
 #include <algorithm>
 #include <Telemetry/UX/QmlTypes.hpp>
 #include <Telemetry/UX/Status.hpp>
@@ -1967,6 +1968,11 @@ void run(const QString& output, double points, int& screens)
 		auto* layout = v.panel->findChild<QObject*>(QStringLiteral("watchColumnLayout"));
 		auto* header = shown(v.content, "watchColumnHeader");
 		CHECK(layout && header && headerCell(header, QStringLiteral("name")).value(QStringLiteral("movable")).toBool() == false);
+		CHECK(column_sizing::passes(v.window, header, QStringLiteral("watchlist")));
+		resize(v, 1400);
+		CHECK(column_sizing::passes(v.window, shown(v.content, "watchColumnHeader"), QStringLiteral("watchlist-wide")));
+		resize(v, 900);
+		header = shown(v.content, "watchColumnHeader");
 		const auto order = [&] { return layout->property("order").toStringList(); };
 		const auto ems = [&](const char* id) {
 			double out = -1;
@@ -2016,7 +2022,7 @@ void run(const QString& output, double points, int& screens)
 			CHECK(divider);
 			QTest::mouseMove(v.window, edge(type).toPoint());
 			settle(60);
-			CHECK(hovered(divider) && v.window->cursor().shape() == Qt::SizeHorCursor && !hovered(access));
+			CHECK(divider->property("containsMouse").toBool() && v.window->cursor().shape() == Qt::SizeHorCursor && !hovered(access));
 			QTest::mouseMove(v.window, QPoint(4, 4));
 			settle(40);
 		}

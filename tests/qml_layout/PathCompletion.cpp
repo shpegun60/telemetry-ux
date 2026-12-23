@@ -19,6 +19,7 @@
 // naming what acts; a refused drop says why after the release in all three
 // targets. Screenshots of each add row at 280 and 1,200 px, the mixed drop
 // and the Execute guard. MIT.
+#include "../support/ColumnSizingChecks.hpp"
 #include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
 #include <Telemetry/UX/DynamicModels.hpp>
 #include <Telemetry/UX/FileContent.hpp>
@@ -1161,6 +1162,7 @@ ApplicationWindow {
 				auto* layout = item->findChild<QObject*>(QStringLiteral("modbusMapColumnLayout"));
 				auto* gestures = need(item, QStringLiteral("modbusMapColumnHeader"));
 				CHECK(layout && layout->property("key").toString() == QStringLiteral("viewer.modbus"));
+				CHECK(column_sizing::passes(window, gestures, QStringLiteral("modbusmap"), true));
 				const auto titleX = [&](const char* title) {
 					auto* label = any(item, QStringLiteral("modbusMapTitle_") + QString::fromLatin1(title));
 					return label && label->isVisible() ? label->mapToItem(gestures, QPointF{}).x() : -1.0;

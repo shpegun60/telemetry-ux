@@ -69,7 +69,7 @@ FocusScope {
     readonly property var userWidths: {
         void columnLayout.revision
         const out = {}
-        for (const id of ["value", "type"]) {
+        for (const id of ["value", "type", "access"]) {
             const ems = columnLayout.widthEms(id)
             if (ems > 0)
                 out[id] = Math.min(ems * Type.bodyPixels, width * 0.6)
@@ -94,7 +94,8 @@ FocusScope {
     readonly property bool typeShown: { void columnLayout.revision; return columnLayout.shownWhen("type", typeByRoom) }
     readonly property real accessWidth: {
         void columnLayout.revision
-        return columnLayout.shownWhen("access", accessByRoom) ? Math.ceil(accessMetrics.advanceWidth) + 2 : 0
+        const least = Math.ceil(accessMetrics.advanceWidth) + 2
+        return columnLayout.shownWhen("access", accessByRoom) ? Math.max(least, userWidths.access || 0) : 0
     }
     TextMetrics { id: accessMetrics; font.family: Type.fixedFamily; font.pointSize: Type.caption; text: "rw" }
     // The columns right of Name, in the user's order, hung from the tree's
@@ -131,10 +132,14 @@ FocusScope {
     readonly property var columnCells: {
         const titles = {value: qsTr("Value"), type: qsTr("Type"), access: qsTr("rw")}
         const out = [{id: "name", x: Type.padding, width: Math.max(0, groupLeft - Type.padding * 2), title: qsTr("Name"),
-                      movable: false, resizable: false}]
+                      movable: false, resizable: false, flex: true, min: Type.nameFloor}]
+        // The value's glyph's 10 px are no part of its stored width.
+        const least = {value: 10 + Math.round(Type.bodyPixels * 3), type: Type.nameFloor,
+                       access: Math.ceil(accessMetrics.advanceWidth) + 2}
         for (const id of groupOrder)
-            out.push({id: id, x: columnX[id], width: columnWidth(id), title: titles[id], movable: true,
-                      resizable: id !== "access"})
+            out.push({id: id, x: columnX[id], width: columnWidth(id), title: titles[id], movable: true, resizable: true,
+                      fixed: id === "access", pad: id === "value" ? 10 : 0,
+                      min: least[id], max: (id === "value" ? 10 : 0) + view.width * 0.6})
         return out
     }
     property alias findText: decodedTree.findText

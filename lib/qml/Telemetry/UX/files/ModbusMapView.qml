@@ -70,7 +70,9 @@ FocusScope {
         let x = 0
         for (const column of shownColumns) {
             const title = view.decoded.columns[column]
-            out.push({id: title, x: x, width: widths[column], title: title, movable: true, resizable: true})
+            const shown = title === "Function codes" ? qsTr("FC") : title
+            out.push({id: title, x: x, width: widths[column], title: title, label: shown, movable: true, resizable: true,
+                      min: Type.groupSpacing * 2})
             x += widths[column]
         }
         return out
@@ -253,6 +255,7 @@ FocusScope {
             layout: columnLayout
             cells: view.columnCells
             gap: 0
+            scrolls: true
             guideHeight: table.height
             onLeave: table.forceActiveFocus()
         }

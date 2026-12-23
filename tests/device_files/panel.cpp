@@ -1,6 +1,7 @@
 // DeviceFilesPanel with live models over a real session, off screen: the
 // states, the tree, the download button following the marks, a transfer row
 // with its progress and its result, and not one QML warning. MIT.
+#include "../support/ColumnSizingChecks.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <Telemetry/UX/DeviceFileTransfers.hpp>
 #include <Telemetry/UX/DeviceFilesModel.hpp>
@@ -1335,6 +1336,7 @@ int main(int argc, char** argv)
 		auto* header = child(root, "deviceFilesColumnHeader");
 		CHECK(layout && tree && header && header->property("activeFocusOnTab").toBool());
 		CHECK(layout->property("key").toString() == QStringLiteral("files"));
+		CHECK(column_sizing::passes(qobject_cast<QQuickWindow*>(root), qobject_cast<QQuickItem*>(header), QStringLiteral("files")));
 		const QStringList defaults{QStringLiteral("name"), QStringLiteral("size"), QStringLiteral("kind"),
 		                           QStringLiteral("access")};
 		CHECK(layout->property("order").toStringList() == defaults);
@@ -1822,6 +1824,8 @@ int main(int argc, char** argv)
 			return -1.0;
 		};
 		CHECK(await([&] { return ids() == QStringLiteral("name|value"); }));
+		CHECK(column_sizing::passes(qobject_cast<QQuickWindow*>(root), qobject_cast<QQuickItem*>(header), QStringLiteral("table"), true));
+		rows->clearSort();
 		bool done = false;
 		CHECK(QMetaObject::invokeMethod(layout, "move", Q_RETURN_ARG(bool, done), Q_ARG(QString, QStringLiteral("value")),
 		                                Q_ARG(int, 0)));
@@ -2307,6 +2311,12 @@ int main(int argc, char** argv)
 		auto* kind = visualChild(group, QStringLiteral("descriptorRowKind"));
 		CHECK(kind && kind->isVisible() && kind->property("name").toString() == QStringLiteral("group"));
 		CHECK(visualChild(group, QStringLiteral("descriptorRowCount"))->property("text").toString() == QStringLiteral("1 Field"));
+		{
+			auto* sizing = qobject_cast<QQuickItem*>(child(root, "descriptorColumnHeader"));
+			CHECK(sizing);
+			if (sizing)
+				CHECK(column_sizing::passes(qobject_cast<QQuickWindow*>(root), sizing, QStringLiteral("descriptor")));
+		}
 		// NT-1, one key map: "*" opens everything under the row, its rows not
 		// made yet included, "-" folds it, Enter opens the row alone.
 		{
@@ -2322,6 +2332,33 @@ int main(int argc, char** argv)
 			CHECK(await([&] { return rows() == 1; }));
 			QTest::keyClick(window, Qt::Key_Asterisk);
 			CHECK(await([&] { return rows() > 1 && current() == 0; }));
+			// CO-2: the rows' cells stand under the headings' titles, also
+			// after a column was sized.
+			{
+				const auto scene = [](QQuickItem* item) { return item->mapToScene(QPointF{}).x(); };
+				const auto lined = [&] {
+					QList<QQuickItem*> types, access;
+					visualChildren(tree, QStringLiteral("descriptorRowType"), types);
+					visualChildren(tree, QStringLiteral("descriptorRowAccess"), access);
+					auto* typeTitle = qobject_cast<QQuickItem*>(child(root, "descriptorTypeHeading"));
+					auto* accessTitle = qobject_cast<QQuickItem*>(child(root, "descriptorAccessHeading"));
+					int seen = 0;
+					for (auto* item : types)
+						if (item->isVisible() && ++seen && std::abs(scene(item) - scene(typeTitle)) > 0.5)
+							return false;
+					for (auto* item : access)
+						if (item->isVisible() && std::abs(scene(item) - scene(accessTitle)) > 0.5)
+							return false;
+					return seen > 0;
+				};
+				CHECK(await(lined));
+				auto* layout = child(root, "descriptorColumnLayout");
+				bool done = false;
+				CHECK(QMetaObject::invokeMethod(layout, "setWidthEms", Q_RETURN_ARG(bool, done),
+				                                Q_ARG(QString, QStringLiteral("type")), Q_ARG(double, 9.0)));
+				CHECK(done && await(lined));
+				CHECK(QMetaObject::invokeMethod(layout, "reset", Q_RETURN_ARG(bool, done)) && await(lined));
+			}
 			QTest::keyClick(window, Qt::Key_End);
 			CHECK(await([&] { return current() == rows() - 1; }));
 			QTest::keyClick(window, Qt::Key_Home);
@@ -2367,6 +2404,8 @@ int main(int argc, char** argv)
 				       (!type->isVisible() || std::abs(xIn(type) - xIn(typeTitle)) < 0.5);
 			};
 			CHECK(await(lined) && xIn(title("valuesValueHeading")) < xIn(title("valuesTypeHeading")));
+			CHECK(column_sizing::passes(qobject_cast<QQuickWindow*>(root),
+			                            qobject_cast<QQuickItem*>(child(root, "valuesColumnHeader")), QStringLiteral("values")));
 			CHECK(await([&] { return midway(valuesTree, "valuesRow", {"valuesRowKind", "valuesRowValue", "valuesRowType"}) >= 4; }));
 			// NT-1: a row starts as every tree's does - the glyph as large as
 			// its slot in the type scale, at the chevron's slot's end - and has

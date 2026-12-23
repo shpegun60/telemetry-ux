@@ -1,5 +1,5 @@
 // Columns the user arranges (CO-1, the client's doc/COLUMNS_IN_EVERY_VIEW.md):
-// the model - order past no anchor, widths in quarter ems, shown and hidden,
+// the model - order past no anchor, widths to a 64th of an em, shown and hidden,
 // Reset as one undo step - kept by key in the store and read back by the next
 // panel of the key, a column the panel no longer has dropped and a new one
 // put at its default place. MIT.
@@ -64,9 +64,12 @@ void model()
 	      !layout.canMove(QStringLiteral("name")) && layout.canMove(QStringLiteral("type")));
 	CHECK(layout.moveBy(QStringLiteral("type"), -1) && !layout.moveBy(QStringLiteral("status"), -1));
 	CHECK(layout.order() == ids({"name", "status", "access", "value", "type", "minimum", "remove"}));
-	// Widths: quarter ems, never for a glyph or an action; fit gives it back.
-	CHECK(layout.setWidthEms(QStringLiteral("type"), 7.38) && layout.widthEms(QStringLiteral("type")) == 7.5);
-	CHECK(!layout.setWidthEms(QStringLiteral("access"), 4) && !layout.setWidthEms(QStringLiteral("remove"), 4) &&
+	// Widths: to a 64th of an em, so a dragged line stays under the pointer,
+	// and a glyph's too (CO-2); never for an action; fit gives it back.
+	CHECK(layout.setWidthEms(QStringLiteral("type"), 7.38) && layout.widthEms(QStringLiteral("type")) == 472.0 / 64);
+	CHECK(layout.setWidthEms(QStringLiteral("access"), 4) && layout.widthEms(QStringLiteral("access")) == 4 &&
+	      layout.fit(QStringLiteral("access")));
+	CHECK(!layout.setWidthEms(QStringLiteral("remove"), 4) &&
 	      !layout.setWidthEms(QStringLiteral("value"), 0) && !layout.setWidthEms(QStringLiteral("nope"), 4));
 	CHECK(layout.setWidthEms(QStringLiteral("name"), 900) && layout.widthEms(QStringLiteral("name")) == 200);
 	CHECK(layout.fit(QStringLiteral("name")) && layout.widthEms(QStringLiteral("name")) < 0 &&

@@ -148,7 +148,12 @@ FocusScope {
                 continue
             const at = item.mapToItem(columnHeader, 0, 0)
             const id = idAt(column)
-            out.push({id: id, column: column, x: at.x, width: item.width, title: id, movable: true, resizable: true})
+            // A number column never under its widest cell, no column under
+            // its heading.
+            const heading = Math.ceil(headingMetrics.advanceWidth(rows.heading(column))) + 28
+            const cells = rows.numeric(column) ? table.implicitColumnWidth(column) : 0
+            out.push({id: id, column: column, x: at.x, width: item.width, title: id, movable: true, resizable: true,
+                      min: Math.max(24, heading, cells), max: Math.max(420, table.width * 0.6)})
         }
         return out
     }
@@ -395,6 +400,7 @@ FocusScope {
                 layout: columnLayout
                 cells: pane.columnCells
                 gap: table.columnSpacing
+                scrolls: true
                 guideHeight: table.height
                 onActivated: function(id) {
                     const column = pane.columnCells.findIndex(function(cell) { return cell.id === id })

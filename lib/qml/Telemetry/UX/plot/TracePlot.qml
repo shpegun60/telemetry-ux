@@ -967,9 +967,10 @@ FocusScope {
                 }
                 // A figure never narrower than the widest number it writes.
                 readonly property real numberLeast: Math.ceil(valueCell.advanceWidth) + Type.spacing
+                readonly property real unitLeast: Math.ceil(unitMetrics.advanceWidth(qsTr("Unit"))) + Type.spacing
                 function figureWidth(key) { return userWidths[key] > 0 ? Math.max(numberLeast, userWidths[key]) : cell }
                 function middleWidth(id) {
-                    return id === "unit" ? (userWidths.unit > 0 && unitShown ? Math.max(Type.nameFloor, userWidths.unit) : unitColumn)
+                    return id === "unit" ? (userWidths.unit > 0 && unitShown ? Math.max(unitLeast, userWidths.unit) : unitColumn)
                                          : figureWidth(id)
                 }
                 // The columns between the name and the ×, in the user's order.
@@ -1017,10 +1018,12 @@ FocusScope {
                 }
                 // The header's columns as laid out now, left to right.
                 readonly property var columnCells: {
-                    const out = [{id: "name", x: Type.chipHeight, width: nameColumn, title: qsTr("Name"), movable: false, resizable: true}]
+                    const out = [{id: "name", x: Type.chipHeight, width: nameColumn, title: qsTr("Name"), movable: false,
+                                  resizable: true, flex: !userWidths.name, min: Type.nameFloor}]
                     for (const id of middleOrder)
                         out.push({id: id, x: columnX[id], width: middleWidth(id), title: id === "unit" ? qsTr("Unit") : title(id),
-                                  movable: true, resizable: true})
+                                  movable: true, resizable: true, min: id === "unit" ? unitLeast : numberLeast,
+                                  max: width * 0.6})
                     return out
                 }
                 // A column's title. The first says whose reading it is: the
@@ -1140,6 +1143,10 @@ FocusScope {
                         layout: measureColumns
                         cells: measureTable.columnCells
                         gap: 0
+                        spare: {
+                            const last = measureTable.columnCells[measureTable.columnCells.length - 1]
+                            return Math.max(0, measureTable.removeX - Type.spacing - last.x - last.width)
+                        }
                         guideHeight: measureRows.height
                         automatic: ({unit: measureTable.unitWidth > 0, now: measureTable.roomKeys.indexOf("now") >= 0,
                                      delta: measureTable.roomKeys.indexOf("delta") >= 0, min: true, max: true,

@@ -29,6 +29,15 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   path `actions/Measure -> Mean`. The copies say the same: TSV has the columns `unit`, `range`, `step`, `default`
   and `id` after `typeName`, JSON the keys of those names, text ends a line with ` · range 0 to 300 V`.
 
+- **Columns are sized as they should be (CO-2).** A line stands between every two titles before the
+  pointer comes near; its zone is about 12 px, the drag starts at the press and the line stays under the
+  pointer. Where the columns fill the panel (the trees, the Watchlist, the Batch, Files, Values, the
+  Measure table) the two columns beside the line share the room; where the column beside it is already at
+  its least the next one gives, and a fixed glyph (`rw`, `#`) rides along. In the Table and the Modbus
+  map, which scroll, the column on the left changes. Esc during a drag puts the widths back. The
+  descriptor view has the same header. A width is now kept to a 64th of an em (it was a quarter), and a
+  glyph column beside the panel's edge may be widened; the saved layouts' format is unchanged.
+
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 
 A correction release: an application changes nothing.
