@@ -10,7 +10,7 @@ import pathlib
 import re
 import sys
 
-THEME = pathlib.Path(__file__).resolve().parents[2] / 'lib/qml/Telemetry/UX/Theme.qml'
+THEME = pathlib.Path(__file__).resolve().parents[2] / 'lib/qml/Telemetry/UX/controls/Theme.qml'
 
 TEXT = 4.5
 GRAPHIC = 3.0

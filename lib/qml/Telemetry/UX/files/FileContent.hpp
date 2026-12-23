@@ -27,8 +27,8 @@
 #include <QtCore/QPointer>
 #include <QtCore/QStringList>
 #include <QtCore/QUrl>
-#include "FileTextModels.hpp"
-#include "UndoHistory.hpp"
+#include <Telemetry/UX/FileTextModels.hpp>
+#include <Telemetry/UX/UndoHistory.hpp>
 #include <functional>
 #include <memory>
 #include <optional>

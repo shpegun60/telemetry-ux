@@ -23,7 +23,7 @@
 #define TELEMETRY_UX_DEVICE_BYTES_HPP
 #pragma once
 
-#include "FileContent.hpp"
+#include <Telemetry/UX/FileContent.hpp>
 #include <QtCore/QByteArray>
 #include <QtCore/QDateTime>
 #include <QtCore/QString>

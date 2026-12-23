@@ -74,8 +74,8 @@
 #ifndef TELEMETRY_UX_DEVICE_TREE_HPP
 #define TELEMETRY_UX_DEVICE_TREE_HPP
 #pragma once
-#include "PanelFacet.hpp"
-#include "TreePreviews.hpp"
+#include <Telemetry/UX/PanelFacet.hpp>
+#include <Telemetry/UX/TreePreviews.hpp>
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QModelIndex>
 #include <QtCore/QString>

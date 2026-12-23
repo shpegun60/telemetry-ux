@@ -1,7 +1,7 @@
 # Theme contrast
 
 `python3 -B tests/theme_contrast/run.py` reads the colour roles from
-[Theme.qml](../../lib/qml/Telemetry/UX/Theme.qml) and computes the WCAG 2.2 contrast
+[Theme.qml](../../lib/qml/Telemetry/UX/controls/Theme.qml) and computes the WCAG 2.2 contrast
 of every pair the panels draw:
 
 - text on each surface it appears on: 4.5:1 or more (1.4.3);

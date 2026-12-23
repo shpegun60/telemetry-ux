@@ -8,7 +8,7 @@
 #ifndef TELEMETRY_UX_PANEL_FACET_HPP
 #define TELEMETRY_UX_PANEL_FACET_HPP
 #pragma once
-#include "UndoHistory.hpp"
+#include <Telemetry/UX/UndoHistory.hpp>
 #include <QtCore/QObject>
 #include <QtQml/qqmlregistration.h>
 

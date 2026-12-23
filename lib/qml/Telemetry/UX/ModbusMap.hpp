@@ -7,7 +7,7 @@
 #ifndef TELEMETRY_UX_MODBUS_MAP_HPP
 #define TELEMETRY_UX_MODBUS_MAP_HPP
 #pragma once
-#include "PanelFacet.hpp"
+#include <Telemetry/UX/PanelFacet.hpp>
 #include <QtCore/QString>
 #include <QtCore/QUrl>
 #include <QtCore/QVariantMap>

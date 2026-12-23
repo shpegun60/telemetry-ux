@@ -102,11 +102,11 @@
 #ifndef TELEMETRY_UX_WATCH_VALUES_HPP
 #define TELEMETRY_UX_WATCH_VALUES_HPP
 #pragma once
-#include "PanelFacet.hpp"
-#include "PathCompletion.hpp"
-#include "WatchFormats.hpp"
-#include "WatchLimits.hpp"
-#include "WatchSets.hpp"
+#include <Telemetry/UX/PanelFacet.hpp>
+#include <Telemetry/UX/PathCompletion.hpp>
+#include <Telemetry/UX/WatchFormats.hpp>
+#include <Telemetry/UX/WatchLimits.hpp>
+#include <Telemetry/UX/WatchSets.hpp>
 #include <Telemetry/UX/Status.hpp>
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QModelIndex>

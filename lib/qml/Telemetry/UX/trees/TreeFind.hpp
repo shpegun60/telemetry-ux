@@ -15,7 +15,7 @@
 #define TELEMETRY_UX_TREE_FIND_HPP
 #pragma once
 
-#include "TreeFilter.hpp"
+#include <Telemetry/UX/TreeFilter.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QString>
 #include <algorithm>

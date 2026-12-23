@@ -2,7 +2,7 @@
 #ifndef TELEMETRY_UX_UNDO_HISTORY_HPP
 #define TELEMETRY_UX_UNDO_HISTORY_HPP
 #pragma once
-#include "UndoStep.hpp"
+#include <Telemetry/UX/UndoStep.hpp>
 #include <QtCore/QObject>
 #include <QtCore/QString>
 #include <QtCore/QStringList>

@@ -1,50 +1,106 @@
 # One provider-neutral renderer, linked directly without a runtime plugin. MIT.
 # Qt 6.12 places it under /qt/qml, a default import path.
+# The module's files, a directory per topic; the contracts and what every panel shares stay here.
+set(_topics controls trees device_tree details watchlist plot files undo)
+set(_qml
+    BatchAddRow.qml BatchPanel.qml ModbusExportDialog.qml LogLine.qml
+    controls/ThemedPane.qml controls/PathAddRow.qml controls/PathAddRowCandidate.qml
+    controls/PlainToolTip.qml controls/Theme.qml controls/Type.qml controls/ProgressLine.qml
+    controls/LinkButton.qml controls/RowCheckBox.qml controls/Chevron.qml controls/FoldTitle.qml
+    controls/IconToolButton.qml controls/KindIcon.qml controls/ErrorGlyph.qml controls/PathLabel.qml
+    controls/TypeLabel.qml controls/RowMenu.qml controls/RowMenuItem.qml
+    controls/RowMenuSeparator.qml
+    trees/TreeChevron.qml trees/HouseTree.qml trees/ColumnHeader.qml trees/TreeGuides.qml
+    trees/TreeBranch.js trees/TreeKeys.js trees/BranchGuide.qml trees/TreeRowFill.qml
+    device_tree/EndpointTreePanel.qml device_tree/EndpointTreeRow.qml device_tree/KindsMenuItem.qml
+    device_tree/DragBadge.qml device_tree/DropGhost.qml
+    details/Configurator.qml details/FieldEditor.qml details/CommandPanel.qml
+    details/ServicePanel.qml details/EndpointPanel.qml details/ValueProperties.qml
+    details/ValueCell.qml details/GridCells.qml details/FoldMemory.qml
+    watchlist/WatchlistPanel.qml watchlist/WatchAddRow.qml
+    plot/PlotAddChip.qml plot/TracePlot.qml
+    files/DeviceFileRow.qml files/DeviceFileAccessLetter.qml files/DeviceFilesPanel.qml
+    files/FileViewer.qml files/HexPane.qml files/InspectorTable.qml files/DeviceFileMenu.qml
+    files/DeviceTransfersPanel.qml files/DeviceFileProperties.qml files/ModbusMapView.qml
+    files/DescriptorView.qml files/DescriptorRow.qml files/ValuesView.qml files/ValuesRow.qml
+    files/FindBar.qml files/TextPane.qml files/TablePane.qml files/CapabilityView.qml
+    files/JsonView.qml files/DecodedTreeView.qml files/UnsavedChangesDialog.qml
+    files/FileEditTools.qml
+    undo/UndoNotice.qml undo/UndoButtons.qml)
+# The installed headers, flat: Telemetry/UX/<name>.
+set(_headers
+    PresentationOverlay.hpp QmlTypes.hpp EventLog.hpp PanelFacet.hpp PanelProvider.hpp ModbusMap.hpp
+    BatchList.hpp
+    controls/Clipboard.hpp controls/ToolIcon.hpp controls/PathCompletion.hpp controls/Motion.hpp
+    controls/Wording.hpp
+    trees/TreeFilter.hpp trees/LazyTreeModel.hpp trees/TreeFind.hpp trees/ColumnArrangement.hpp
+    device_tree/DeviceTree.hpp device_tree/TreePreviews.hpp device_tree/TreeDrops.hpp
+    details/ValueDeclarations.hpp details/EndpointDetails.hpp details/FieldActions.hpp
+    details/CallActions.hpp
+    watchlist/WatchCoverage.hpp watchlist/WatchRows.hpp watchlist/WatchValues.hpp
+    watchlist/WatchFormats.hpp watchlist/WatchLimits.hpp watchlist/WatchSets.hpp
+    plot/WatchTraces.hpp plot/TraceView.hpp plot/TraceFrame.hpp plot/PlotFeed.hpp
+    files/FileContent.hpp files/FileTextModels.hpp files/HexView.hpp files/JsonContent.hpp
+    files/DeviceBytes.hpp
+    undo/UndoStep.hpp undo/UndoHistory.hpp undo/UndoScope.hpp undo/UndoRouter.hpp)
+set(_sources
+    PresentationOverlay.cpp QmlTypes.cpp EventLog.cpp
+    controls/Clipboard.cpp controls/ToolIcon.cpp controls/PathCompletion.cpp controls/Motion.cpp
+    controls/Wording.cpp
+    trees/TreeFilter.cpp trees/ColumnArrangement.cpp
+    device_tree/DragImages.cpp device_tree/DragImages.hpp device_tree/DeviceTree.cpp
+    watchlist/WatchCoverage.cpp watchlist/WatchRows.cpp watchlist/WatchValues.cpp
+    plot/WatchTraces.cpp plot/TraceView.cpp plot/TraceCurves.cpp plot/TraceCurves.hpp
+    files/FileContent.cpp files/FileTextModels.cpp files/HexView.cpp files/JsonContent.cpp
+    files/DeviceBytes.cpp
+    undo/UndoStep.cpp undo/UndoHistory.cpp undo/UndoScope.cpp undo/UndoRouter.cpp)
+
+# A directory is where a file lies, not part of its name. A QML file keeps its resource name at
+# the module's root, and in the build tree Telemetry/UX/X.hpp is a header of one line that
+# includes the real one, written only when its content changes.
+set(_forward "${CMAKE_CURRENT_BINARY_DIR}/include")
+foreach(file IN LISTS _qml)
+    get_filename_component(name "${file}" NAME)
+    set_source_files_properties("${file}" PROPERTIES QT_RESOURCE_ALIAS "${name}")
+endforeach()
+foreach(file IN LISTS _headers)
+    get_filename_component(name "${file}" NAME)
+    file(CONFIGURE OUTPUT "${_forward}/Telemetry/UX/${name}" @ONLY
+        CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/${file}\"\n")
+endforeach()
 # Theme (colour roles) and Type (the type scale) are singletons a host may set.
-set_source_files_properties(Theme.qml Type.qml DropGhost.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(
+    controls/Theme.qml controls/Type.qml device_tree/DropGhost.qml
+    PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 # The panels' implementation details are internal: the installed qmldir says so, and only this
 # module's own files may name them. What a program could use on its own, and every type a host
 # or a test names, stays public (README.md in this directory lists both).
 set_source_files_properties(
-    BatchAddRow.qml BranchGuide.qml ColumnHeader.qml DecodedTreeView.qml DescriptorRow.qml
-    DeviceFileAccessLetter.qml DeviceFileMenu.qml DeviceFileProperties.qml DeviceFileRow.qml
-    EndpointTreeRow.qml FindBar.qml GridCells.qml HouseTree.qml InspectorTable.qml KindIcon.qml
-    KindsMenuItem.qml PathAddRow.qml PathAddRowCandidate.qml PlainToolTip.qml PlotAddChip.qml
-    RowCheckBox.qml RowMenu.qml RowMenuItem.qml RowMenuSeparator.qml TreeGuides.qml TreeRowFill.qml
-    ValueProperties.qml WatchAddRow.qml
+    BatchAddRow.qml trees/BranchGuide.qml trees/ColumnHeader.qml files/DecodedTreeView.qml
+    files/DescriptorRow.qml files/DeviceFileAccessLetter.qml files/DeviceFileMenu.qml
+    files/DeviceFileProperties.qml files/DeviceFileRow.qml device_tree/EndpointTreeRow.qml
+    files/FindBar.qml details/GridCells.qml trees/HouseTree.qml files/InspectorTable.qml
+    controls/KindIcon.qml device_tree/KindsMenuItem.qml controls/PathAddRow.qml
+    controls/PathAddRowCandidate.qml controls/PlainToolTip.qml plot/PlotAddChip.qml
+    controls/RowCheckBox.qml controls/RowMenu.qml controls/RowMenuItem.qml
+    controls/RowMenuSeparator.qml trees/TreeGuides.qml trees/TreeRowFill.qml
+    details/ValueProperties.qml watchlist/WatchAddRow.qml
     PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
 qt_add_qml_module(telemetry_ux_configurator STATIC NO_PLUGIN NO_CACHEGEN
     URI Telemetry.UX VERSION 1.0
     DEPENDENCIES QtQuick QtQuick.Shapes
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-    QML_FILES ThemedPane.qml Configurator.qml FieldEditor.qml CommandPanel.qml ServicePanel.qml
-              EndpointPanel.qml EndpointTreePanel.qml EndpointTreeRow.qml WatchlistPanel.qml PathAddRow.qml PathAddRowCandidate.qml PlotAddChip.qml WatchAddRow.qml BatchAddRow.qml BatchPanel.qml TracePlot.qml PlainToolTip.qml
-              Theme.qml Type.qml ProgressLine.qml LinkButton.qml DeviceFileRow.qml DeviceFileAccessLetter.qml DeviceFilesPanel.qml FileViewer.qml
-              HexPane.qml InspectorTable.qml DeviceFileMenu.qml DeviceTransfersPanel.qml RowCheckBox.qml Chevron.qml TreeChevron.qml FoldTitle.qml DeviceFileProperties.qml ValueProperties.qml ModbusExportDialog.qml ModbusMapView.qml DescriptorView.qml DescriptorRow.qml
-              ValuesView.qml ValuesRow.qml FindBar.qml TextPane.qml TablePane.qml CapabilityView.qml
-              JsonView.qml DecodedTreeView.qml HouseTree.qml UnsavedChangesDialog.qml IconToolButton.qml FileEditTools.qml ValueCell.qml GridCells.qml FoldMemory.qml ColumnHeader.qml
-              UndoNotice.qml UndoButtons.qml KindIcon.qml ErrorGlyph.qml PathLabel.qml KindsMenuItem.qml
-              TypeLabel.qml DragBadge.qml DropGhost.qml LogLine.qml TreeGuides.qml TreeBranch.js TreeKeys.js RowMenu.qml RowMenuItem.qml RowMenuSeparator.qml BranchGuide.qml TreeRowFill.qml
-              OUTPUT_TARGETS _telemetry_ux_qml_objects)
+    QML_FILES ${_qml}
+    OUTPUT_TARGETS _telemetry_ux_qml_objects)
 add_library(TelemetryUX::configurator ALIAS telemetry_ux_configurator)
 set_target_properties(telemetry_ux_configurator PROPERTIES EXPORT_NAME configurator)
-target_sources(telemetry_ux_configurator PRIVATE PresentationOverlay.cpp PresentationOverlay.hpp
-    FileContent.cpp FileContent.hpp FileTextModels.cpp FileTextModels.hpp HexView.cpp HexView.hpp QmlTypes.cpp QmlTypes.hpp
-    Clipboard.cpp Clipboard.hpp DragImages.cpp DragImages.hpp JsonContent.cpp JsonContent.hpp TreeFilter.cpp TreeFilter.hpp
-    LazyTreeModel.hpp TreeFind.hpp ToolIcon.cpp ToolIcon.hpp
-    PathCompletion.cpp PathCompletion.hpp
-    DeviceBytes.cpp DeviceBytes.hpp WatchCoverage.cpp WatchCoverage.hpp EventLog.cpp EventLog.hpp
-    WatchRows.cpp WatchRows.hpp WatchTraces.cpp WatchTraces.hpp TraceView.cpp TraceView.hpp TraceFrame.hpp TraceCurves.cpp TraceCurves.hpp
-    UndoStep.cpp UndoStep.hpp UndoHistory.cpp UndoHistory.hpp UndoScope.cpp UndoScope.hpp UndoRouter.cpp UndoRouter.hpp
-    Motion.cpp Motion.hpp Wording.cpp Wording.hpp ColumnArrangement.cpp ColumnArrangement.hpp
-    PanelFacet.hpp PanelProvider.hpp ModbusMap.hpp DeviceTree.cpp DeviceTree.hpp TreePreviews.hpp TreeDrops.hpp ValueDeclarations.hpp
-    EndpointDetails.hpp FieldActions.hpp CallActions.hpp
-    WatchValues.cpp WatchValues.hpp WatchFormats.hpp WatchLimits.hpp WatchSets.hpp
-    PlotFeed.hpp BatchList.hpp)
+target_sources(telemetry_ux_configurator PRIVATE ${_sources} ${_headers})
 target_compile_features(telemetry_ux_configurator PUBLIC cxx_std_17)
 target_include_directories(telemetry_ux_configurator PUBLIC
-    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../..>"
+    "$<BUILD_INTERFACE:${_forward}>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+# The module's own files, and Qt's generated registration, include each other by bare name.
+target_include_directories(telemetry_ux_configurator PRIVATE . ${_topics})
 target_link_libraries(telemetry_ux_configurator PUBLIC TelemetryUX::core Qt6::Quick Qt6::QuickControls2)
 # Private: Qt Canvas Painter links Qt6::Widgets publicly, and QT_WIDGETS_LIB in a
 # consumer makes QtTest take its QGuiApplication for a QApplication.
@@ -63,22 +119,8 @@ install(TARGETS telemetry_ux_configurator ${_telemetry_ux_qml_objects}
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
     RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     OBJECTS DESTINATION "${CMAKE_INSTALL_LIBDIR}/telemetry-ux/objects")
-install(FILES ThemedPane.qml Configurator.qml FieldEditor.qml CommandPanel.qml ServicePanel.qml
-    EndpointPanel.qml EndpointTreePanel.qml EndpointTreeRow.qml WatchlistPanel.qml PathAddRow.qml PathAddRowCandidate.qml PlotAddChip.qml WatchAddRow.qml BatchAddRow.qml BatchPanel.qml TracePlot.qml PlainToolTip.qml
-    Theme.qml Type.qml ProgressLine.qml LinkButton.qml DeviceFileRow.qml DeviceFileAccessLetter.qml DeviceFilesPanel.qml FileViewer.qml
-    HexPane.qml InspectorTable.qml DeviceFileMenu.qml DeviceTransfersPanel.qml RowCheckBox.qml Chevron.qml TreeChevron.qml FoldTitle.qml DeviceFileProperties.qml ValueProperties.qml ModbusExportDialog.qml ModbusMapView.qml DescriptorView.qml DescriptorRow.qml
-    ValuesView.qml ValuesRow.qml FindBar.qml TextPane.qml TablePane.qml CapabilityView.qml
-    JsonView.qml DecodedTreeView.qml HouseTree.qml UnsavedChangesDialog.qml IconToolButton.qml FileEditTools.qml ValueCell.qml GridCells.qml FoldMemory.qml ColumnHeader.qml
-    UndoNotice.qml UndoButtons.qml KindIcon.qml ErrorGlyph.qml PathLabel.qml KindsMenuItem.qml
-    TypeLabel.qml DragBadge.qml DropGhost.qml LogLine.qml TreeGuides.qml TreeBranch.js TreeKeys.js RowMenu.qml RowMenuItem.qml RowMenuSeparator.qml BranchGuide.qml TreeRowFill.qml
+install(FILES ${_qml}
     "${CMAKE_CURRENT_BINARY_DIR}/qmldir"
     "${CMAKE_CURRENT_BINARY_DIR}/telemetry_ux_configurator.qmltypes"
     DESTINATION "${TELEMETRY_UX_QML_INSTALL_DIR}/Telemetry/UX")
-install(FILES PresentationOverlay.hpp FileContent.hpp FileTextModels.hpp HexView.hpp QmlTypes.hpp Clipboard.hpp
-    JsonContent.hpp TreeFilter.hpp LazyTreeModel.hpp TreeFind.hpp ToolIcon.hpp DeviceBytes.hpp WatchCoverage.hpp EventLog.hpp WatchRows.hpp WatchTraces.hpp TraceView.hpp TraceFrame.hpp
-    UndoStep.hpp UndoHistory.hpp UndoScope.hpp UndoRouter.hpp PathCompletion.hpp Motion.hpp Wording.hpp ColumnArrangement.hpp
-    PanelFacet.hpp PanelProvider.hpp ModbusMap.hpp DeviceTree.hpp TreePreviews.hpp TreeDrops.hpp ValueDeclarations.hpp
-    EndpointDetails.hpp FieldActions.hpp CallActions.hpp
-    WatchValues.hpp WatchFormats.hpp WatchLimits.hpp WatchSets.hpp
-    PlotFeed.hpp BatchList.hpp
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")
+install(FILES ${_headers} DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")

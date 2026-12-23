@@ -8,7 +8,7 @@
 #ifndef TELEMETRY_UX_WATCH_SETS_HPP
 #define TELEMETRY_UX_WATCH_SETS_HPP
 #pragma once
-#include "PanelFacet.hpp"
+#include <Telemetry/UX/PanelFacet.hpp>
 #include <QtCore/QStringList>
 #include <QtCore/QUrl>
 #include <QtCore/QVariantList>

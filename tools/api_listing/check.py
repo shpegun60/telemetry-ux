@@ -129,10 +129,13 @@ def qml_lines(module, folder, qmldir):
     for name in files:
         if name.endswith(".js"):
             continue
-        source = QML / folder / name
-        if not source.is_file():
+        # The file lies in the module's directory or in a topic directory under it.
+        found = sorted((QML / folder).rglob(name))
+        if len(found) != 1:
             # A public file that is not where this looks would drop out of the listing in silence.
-            raise SystemExit(module + ": the qmldir names the public file " + name + ", and there is no " + str(source))
+            raise SystemExit(module + ": the qmldir names the public file " + name + ", and there are "
+                             + str(len(found)) + " of that name under " + str(QML / folder))
+        source = found[0]
         for line in source.read_text(encoding="utf-8").splitlines():
             line = line.rstrip()
             member = re.fullmatch(r"    ((?:default |readonly |required )*property [\w<>.]+ \w+)(?:\s*:.*)?", line) \

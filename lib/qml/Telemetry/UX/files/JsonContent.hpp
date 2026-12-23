@@ -18,9 +18,9 @@
 #define TELEMETRY_UX_JSON_CONTENT_HPP
 #pragma once
 
-#include "LazyTreeModel.hpp"
-#include "TreeFilter.hpp"
-#include "TreeFind.hpp"
+#include <Telemetry/UX/LazyTreeModel.hpp>
+#include <Telemetry/UX/TreeFilter.hpp>
+#include <Telemetry/UX/TreeFind.hpp>
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QByteArray>
 #include <QtCore/QObject>

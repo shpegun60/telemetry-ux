@@ -9,8 +9,8 @@
 #ifndef TELEMETRY_UX_BATCH_LIST_HPP
 #define TELEMETRY_UX_BATCH_LIST_HPP
 #pragma once
-#include "EndpointDetails.hpp"
-#include "PanelFacet.hpp"
+#include <Telemetry/UX/EndpointDetails.hpp>
+#include <Telemetry/UX/PanelFacet.hpp>
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QString>
 #include <QtCore/QStringList>

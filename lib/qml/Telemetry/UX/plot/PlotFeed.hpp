@@ -7,8 +7,8 @@
 #ifndef TELEMETRY_UX_PLOT_FEED_HPP
 #define TELEMETRY_UX_PLOT_FEED_HPP
 #pragma once
-#include "PanelFacet.hpp"
-#include "WatchTraces.hpp"
+#include <Telemetry/UX/PanelFacet.hpp>
+#include <Telemetry/UX/WatchTraces.hpp>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 #include <QtCore/QVariantMap>

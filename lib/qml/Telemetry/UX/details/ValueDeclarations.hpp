@@ -5,7 +5,7 @@
 #ifndef TELEMETRY_UX_VALUE_DECLARATIONS_HPP
 #define TELEMETRY_UX_VALUE_DECLARATIONS_HPP
 #pragma once
-#include "PanelFacet.hpp"
+#include <Telemetry/UX/PanelFacet.hpp>
 #include <QtCore/QString>
 #include <QtCore/QVariantMap>
 

@@ -5,14 +5,14 @@
 #ifndef TELEMETRY_UX_PANEL_PROVIDER_HPP
 #define TELEMETRY_UX_PANEL_PROVIDER_HPP
 #pragma once
-#include "BatchList.hpp"
-#include "DeviceTree.hpp"
-#include "EndpointDetails.hpp"
-#include "ModbusMap.hpp"
-#include "PlotFeed.hpp"
-#include "TreeDrops.hpp"
-#include "ValueDeclarations.hpp"
-#include "WatchValues.hpp"
+#include <Telemetry/UX/BatchList.hpp>
+#include <Telemetry/UX/DeviceTree.hpp>
+#include <Telemetry/UX/EndpointDetails.hpp>
+#include <Telemetry/UX/ModbusMap.hpp>
+#include <Telemetry/UX/PlotFeed.hpp>
+#include <Telemetry/UX/TreeDrops.hpp>
+#include <Telemetry/UX/ValueDeclarations.hpp>
+#include <Telemetry/UX/WatchValues.hpp>
 #include <QtCore/QObject>
 #include <QtQml/qqmlregistration.h>
 

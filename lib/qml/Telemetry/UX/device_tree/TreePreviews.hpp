@@ -8,7 +8,7 @@
 #ifndef TELEMETRY_UX_TREE_PREVIEWS_HPP
 #define TELEMETRY_UX_TREE_PREVIEWS_HPP
 #pragma once
-#include "PanelFacet.hpp"
+#include <Telemetry/UX/PanelFacet.hpp>
 #include <QtCore/QVariantList>
 
 namespace telemetry::ux {

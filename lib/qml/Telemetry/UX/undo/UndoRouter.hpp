@@ -2,7 +2,7 @@
 #ifndef TELEMETRY_UX_UNDO_ROUTER_HPP
 #define TELEMETRY_UX_UNDO_ROUTER_HPP
 #pragma once
-#include "UndoHistory.hpp"
+#include <Telemetry/UX/UndoHistory.hpp>
 #include <QtCore/QMetaObject>
 #include <QtCore/QPointer>
 #include <QtCore/QString>

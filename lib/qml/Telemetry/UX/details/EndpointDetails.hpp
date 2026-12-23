@@ -87,9 +87,9 @@
 #ifndef TELEMETRY_UX_ENDPOINT_DETAILS_HPP
 #define TELEMETRY_UX_ENDPOINT_DETAILS_HPP
 #pragma once
-#include "CallActions.hpp"
-#include "FieldActions.hpp"
-#include "PanelFacet.hpp"
+#include <Telemetry/UX/CallActions.hpp>
+#include <Telemetry/UX/FieldActions.hpp>
+#include <Telemetry/UX/PanelFacet.hpp>
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QModelIndex>
 #include <QtCore/QString>

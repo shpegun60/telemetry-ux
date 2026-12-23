@@ -7,7 +7,7 @@
 #ifndef TELEMETRY_UX_TREE_DROPS_HPP
 #define TELEMETRY_UX_TREE_DROPS_HPP
 #pragma once
-#include "PanelFacet.hpp"
+#include <Telemetry/UX/PanelFacet.hpp>
 #include <QtCore/QString>
 #include <QtCore/QVariantList>
 #include <QtCore/QVariantMap>

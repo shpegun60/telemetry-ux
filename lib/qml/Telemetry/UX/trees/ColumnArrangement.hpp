@@ -23,8 +23,8 @@
 #define TELEMETRY_UX_COLUMN_ARRANGEMENT_HPP
 #pragma once
 
-#include "UndoHistory.hpp"
-#include "UndoStep.hpp"
+#include <Telemetry/UX/UndoHistory.hpp>
+#include <Telemetry/UX/UndoStep.hpp>
 #include <QtCore/QHash>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>

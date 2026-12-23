@@ -6,7 +6,7 @@
 #ifndef TELEMETRY_UX_CALL_ACTIONS_HPP
 #define TELEMETRY_UX_CALL_ACTIONS_HPP
 #pragma once
-#include "PanelFacet.hpp"
+#include <Telemetry/UX/PanelFacet.hpp>
 #include <QtCore/QString>
 
 namespace telemetry::ux {

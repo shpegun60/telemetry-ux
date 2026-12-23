@@ -12,7 +12,7 @@
 #include <QtGui/QFont>
 #include <QtQml/qqmlregistration.h>
 #include <QtQuick/QQuickPaintedItem>
-#include "TraceFrame.hpp"
+#include <Telemetry/UX/TraceFrame.hpp>
 #include <memory>
 #include <optional>
 #include <utility>

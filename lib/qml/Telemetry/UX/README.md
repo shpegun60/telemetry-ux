@@ -8,6 +8,17 @@ entire view lifetime. The existing InspectorController is one dynamic provider. 
 
 Internal types are not API: `DragImages` (the drag badge's private image folder) is a C++ one that is registered like the rest and may change without notice, and 28 of the module's QML files are marked internal (below).
 
+## Where the files are
+
+A directory per topic: `controls` (colours, type and the small shared pieces), `trees` (what every
+tree here shares), `device_tree`, `details`, `watchlist`, `plot`, `files` (Device files and the
+Viewer) and `undo`. The contracts and what every panel shares stay at the top.
+
+A directory is where a file lies, not part of its name. The module is flat for a program:
+`qrc:/qt/qml/Telemetry/UX/<name>.qml`, and `<Telemetry/UX/<name>.hpp>` from the installed package
+and from the source tree alike, where a header of one line in the build directory includes the
+real one. A header that is installed includes another by that public name, so that it can be moved.
+
 ## Public and internal QML types (frozen in 1.0.0)
 
 The 43 public types of `Telemetry.UX` are frozen with the rest of the API (see [MIGRATION.md](../../../../MIGRATION.md#100-the-api-frozen-december-2026)).
