@@ -38,41 +38,71 @@ QString batchSaid(const char* text)
 	return QCoreApplication::translate("DynamicBatch", text);
 }
 
-// The status line's words for a run that failed as a whole (BA-4c): what to
-// do for the statuses that need it, the one table's words for the rest
+// The status line's words for a run that never left this computer (BA-4c):
+// what to do for the statuses that need it, the one table's words for the rest
 // (S4-F), and the protocol's term in the developer view.
 QString statusText(client::Status status)
 {
 	const auto sentence = [status]() -> QString {
-		if (status == client::Status::OutcomeUnknown)
-			return batchSaid("The reply was lost: the items may have run. Check the device before executing again.");
 		if (status == client::Status::QueueFull)
 			return batchSaid("The device was busy and ran nothing. Execute the Batch again in a moment.");
 		if (status == client::Status::Timeout)
-			return batchSaid("No reply in time. The items may have run; nothing is sent again by itself.");
+			return batchSaid("Nothing was sent: it waited too long for the connection.");
 		if (status == client::Status::Cancelled)
-			return batchSaid("The Batch was cancelled before its reply came.");
+			return batchSaid("The Batch was cancelled before it was sent.");
 		if (status == client::Status::Unsupported)
 			return batchSaid("This connection has no Batch.");
-		return batchSaid("The Batch failed: %1.").arg(status_words::why(status));
+		return batchSaid("Nothing was sent: %1.").arg(status_words::why(status));
 	};
 	return Wording::withTerm(sentence(), status_words::term(status));
 }
 
-// An item's word when the run failed as a whole: no checked outcome.
-QString itemStatusText(client::Status status)
+// "item 1 has an unknown result", "items 5, 6 and 9 have an unknown result":
+// the items by their rows, in order.
+QString unknownWords(const std::vector<int>& rows)
 {
-	if (status == client::Status::OutcomeUnknown)
-		return batchSaid("Outcome unknown");
-	if (status == client::Status::QueueFull)
-		return batchSaid("Not sent");
-	if (status == client::Status::Timeout)
-		return batchSaid("No reply");
-	if (status == client::Status::Cancelled)
-		return batchSaid("Cancelled");
-	if (status == client::Status::Unsupported)
-		return batchSaid("Unavailable");
-	return batchSaid("Failed");
+	if (rows.size() == 1)
+		return batchSaid("item %L1 has an unknown result").arg(rows.front() + 1);
+	const auto number = [](int row) {
+		return QStringLiteral("%L1").arg(row + 1);
+	};
+	QString names;
+	if (rows.back() - rows.front() == int(rows.size()) - 1 && rows.size() > 2) {
+		names = number(rows.front()) + QLatin1Char('-') + number(rows.back());
+	} else {
+		const auto shown = rows.size() > 4 ? std::size_t(3) : rows.size() - 1;
+		for (std::size_t i = 0; i < shown; ++i)
+			names += (i ? QStringLiteral(", ") : QString{}) + number(rows[i]);
+		names = rows.size() > 4 ? batchSaid("%1 and %L2 more").arg(names).arg(int(rows.size() - shown))
+		                        : batchSaid("%1 and %2").arg(names, number(rows.back()));
+	}
+	return batchSaid("items %1 have an unknown result").arg(names);
+}
+
+QString capitalised(QString text)
+{
+	if (!text.isEmpty())
+		text[0] = text[0].toUpper();
+	return text;
+}
+
+// The words for a run that left and has no checked result: the reason, the
+// items, and for a run that changes the device that it may have run.
+QString unknownRunWords(client::Status status, bool mutating, const std::vector<int>& rows)
+{
+	const auto items = unknownWords(rows);
+	if (status == client::Status::OutcomeUnknown && mutating)
+		return Wording::withTerm(
+		    batchSaid("The reply was lost: %1 and may have run. Check the device before executing again.").arg(items),
+		    status_words::term(status));
+	const auto why = status == client::Status::OutcomeUnknown ? batchSaid("The reply was lost")
+	                 : status == client::Status::Ok ? batchSaid("The reply checked no item")
+	                 : status == client::Status::Timeout ? batchSaid("No reply in time")
+	                 : status == client::Status::Cancelled ? batchSaid("The Batch was cancelled")
+	                                                       : capitalised(status_words::why(status));
+	const auto sentence = status == client::Status::Ok && mutating ? batchSaid("%1: %2 and may have run.")
+	                                                               : batchSaid("%1: %2.");
+	return Wording::withTerm(sentence.arg(why, items), status_words::term(status));
 }
 
 // A checked item outcome counts as done.
@@ -107,15 +137,20 @@ QString itemText(client::Operation operation, const QVariantMap& result)
 	return QStringLiteral("Read refused");
 }
 
-// Whether a row's outcome is a failure (BA-4c): a refusal of the device, an
-// unreadable value, or a run with no checked outcome. A draft, an item being
-// sent and an item done are not.
+// Sent, and answered by nothing the device checked.
+bool unknown(const BatchRow& row)
+{
+	return !row.historical && row.status == QStringLiteral("Unknown");
+}
+
+// Whether a row's outcome is a failure (BA-4c): a refusal of the device, a
+// failure there, or an unreadable value. A draft, an item being sent, an item
+// done and one with an unknown result are not.
 bool failed(const BatchRow& row)
 {
 	const auto& result = row.result;
 	if (result.isEmpty())
-		return row.status != QStringLiteral("Draft") && row.status != QStringLiteral("Pending") &&
-		       row.status != QStringLiteral("Waiting") && row.status != QStringLiteral("NotSent") && !row.sent.isNull();
+		return false;
 	const auto valueStatus = result.value(QStringLiteral("valueStatus")).toString();
 	if (valueStatus == QStringLiteral("InvalidPayload"))
 		return true;
@@ -139,16 +174,18 @@ QString outcomeWords(const BatchRow& row)
 {
 	if (row.historical)
 		return batchSaid("earlier connection");
-	// A run stopped before its transfer (BA-5).
+	// A run stopped before its transfer (BA-5), or one that never left.
 	if (row.status == QStringLiteral("NotSent"))
-		return batchSaid("Not sent");
+		return row.lost == client::Status::Cancelled ? batchSaid("Cancelled") : batchSaid("Not sent");
 	if (row.status == QStringLiteral("Draft") || row.status == QStringLiteral("Waiting") || row.sent.isNull())
 		return QString(QChar(0x2013));
 	if (row.status == QStringLiteral("Pending"))
 		return batchSaid("Sending…");
 	QString word;
 	const auto& result = row.result;
-	if (failed(row)) {
+	if (result.isEmpty()) {
+		word = batchSaid("Unknown");
+	} else if (failed(row)) {
 		// Its values changed since: the failure is not theirs, and the tooltip
 		// says which it was.
 		if (row.sent != row.request)
@@ -181,15 +218,35 @@ bool DynamicBatch::itemFailed(const BatchRow& row)
 	return failed(row);
 }
 
+bool DynamicBatch::itemUnknown(const BatchRow& row)
+{
+	return row.status == QStringLiteral("Unknown");
+}
+
 DynamicBatch::Why DynamicBatch::why(const BatchRow& row)
 {
 	Why out;
 	const auto& result = row.result;
 	if (result.isEmpty()) {
-		// The run failed as a whole: the item's word says how ("No reply").
-		out.words = row.status.toLower();
-		out.sentence = batchSaid("has no checked outcome");
-		out.outcome = row.status == batchSaid("No checked outcome") ? batchSaid("No outcome") : row.status;
+		// The run failed as a whole. A read says only why; a write, a Command
+		// or a Service that left says it may have run.
+		const bool read = row.operation == client::Operation::FieldRead;
+		if (itemUnknown(row)) {
+			out.sentence = batchSaid("has an unknown result");
+			out.outcome = batchSaid("Unknown");
+			if (row.lost == client::Status::Ok)
+				out.words = read ? batchSaid("the reply checked no item")
+				                 : batchSaid("the reply checked no item, and it may have run");
+			else if (read && row.lost == client::Status::OutcomeUnknown)
+				out.words = Wording::withTerm(batchSaid("the reply was lost"), status_words::term(row.lost));
+			else
+				out.words = status_words::said(row.lost);
+		} else {
+			out.sentence = batchSaid("was not sent");
+			out.outcome = batchSaid("Not sent");
+			if (row.lost != client::Status::Ok)
+				out.words = Wording::withTerm(status_words::notSentWhy(row.lost), status_words::term(row.lost));
+		}
 		return out;
 	}
 	const auto valueStatus = result.value(QStringLiteral("valueStatus")).toString();
@@ -255,10 +312,22 @@ QVariant BatchListModel::data(const QModelIndex& index, int role) const
 		case FailedRole:
 			// Changed since it failed: the item no longer looks refused.
 			return failed(row) && (row.sent.isNull() || row.sent == row.request);
-		case OutcomeTipRole:
-			return !row.historical && failed(row) && !row.sent.isNull() && row.sent != row.request
-			           ? batchSaid("%1 at %2; its values changed since.").arg(DynamicBatch::why(row).outcome, row.at)
-			           : QString{};
+		case OutcomeTipRole: {
+			if (row.historical)
+				return QString{};
+			if (row.status == QStringLiteral("NotSent"))
+				return row.lost == client::Status::Ok
+				           ? QString{}
+				           : batchSaid("Not sent: %1.").arg(DynamicBatch::why(row).words);
+			if (!unknown(row) && !failed(row))
+				return QString{};
+			const auto why = DynamicBatch::why(row);
+			if (failed(row) && !row.sent.isNull() && row.sent != row.request)
+				return batchSaid("%1 at %2; its values changed since.").arg(why.outcome, row.at);
+			return batchSaid("%1 at %2: %3.").arg(why.outcome, row.at, why.words);
+		}
+		case UnknownRole:
+			return unknown(row);
 		case OutcomeRole:
 			return outcomeWords(row);
 		case TransferRole:
@@ -277,6 +346,7 @@ QHash<int, QByteArray> BatchListModel::roleNames() const
 	        {ResultRole, "result"},    {LineRole, "line"},           {ChangedRole, "changed"},
 	        {AtRole, "at"},            {UidRole, "uid"},             {FailedRole, "failed"},
 	        {OutcomeRole, "outcome"},  {TransferRole, "transfer"},   {NotSentRole, "notSent"},
+	        {UnknownRole, "unknown"},
 	        {OutcomeTipRole, "outcomeTip"}};
 }
 
@@ -652,6 +722,7 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			for (int row = transfer.first; row < transfer.first + transfer.count && row < int(rows.size()); ++row) {
 				auto& item = rows[std::size_t(row)];
 				item.status = QStringLiteral("NotSent");
+				item.lost = client::Status::Ok;
 				item.sent = QByteArray();
 				item.result.clear();
 				item.response.clear();
@@ -1750,6 +1821,13 @@ void DynamicBatch::poll()
 	for (std::size_t i = 0; checked && i < sent.size(); ++i)
 		checked = completion.rows[i].id == sent[i].id &&
 		          completion.rows[i].operation == sent[i].operation;
+	// A transfer with anything but reads changes the device. With no checked
+	// outcome, what certainly never left is Not sent; the rest is Unknown.
+	const bool mutating = std::any_of(sent.begin(), sent.end(), [](const BatchRow& row) {
+		return row.operation != client::Operation::FieldRead;
+	});
+	const bool neverLeft = status_words::neverSent(completion.status, mutating);
+	std::vector<int> lost;
 	// The transfer's items in the list, found by uid; the others stay.
 	auto rows = p->model.rows();
 	for (std::size_t i = 0; i < sent.size(); ++i) {
@@ -1774,11 +1852,20 @@ void DynamicBatch::poll()
 				row.response = result.payload;
 				row.hasValue = true;
 			}
-		} else
-			row.status = completion.status == client::Status::Ok ? batchSaid("No checked outcome")
-			                                                      : itemStatusText(completion.status);
+			row.lost = client::Status::Ok;
+		} else {
+			row.lost = completion.status;
+			if (neverLeft) {
+				row.status = QStringLiteral("NotSent");
+				row.sent = QByteArray();
+			} else {
+				row.status = QStringLiteral("Unknown");
+				lost.push_back(int(place));
+			}
+		}
 	}
-	transfer.at = completion.at > 0 ? completion.at : QDateTime::currentMSecsSinceEpoch();
+	const qint64 ended_ = completion.at > 0 ? completion.at : QDateTime::currentMSecsSinceEpoch();
+	transfer.at = neverLeft ? 0 : ended_;
 	p->model.replace(std::move(rows));
 	p->request.reset();
 	const bool whole = completion.status == client::Status::Ok && completion.succeeded && checked;
@@ -1792,10 +1879,19 @@ void DynamicBatch::poll()
 		}
 	const bool more = at + 1 < total;
 	const bool stopping = more && (!whole || failedAt >= 0 || !current);
-	transfer.state = !whole || stopping ? BatchTransfer::State::Stopped : BatchTransfer::State::Done;
-	const auto wholeWords = completion.status == client::Status::Ok
-	                            ? batchSaid("The reply checked no item; the items may have run.")
-	                            : statusText(completion.status);
+	transfer.state = neverLeft ? BatchTransfer::State::NotSent
+	                 : !whole || stopping ? BatchTransfer::State::Stopped
+	                                      : BatchTransfer::State::Done;
+	const auto wholeWords = neverLeft ? statusText(completion.status)
+	                        : whole   ? QString{}
+	                                  : unknownRunWords(completion.status, mutating, lost);
+	// Items with an unknown result, from this run or one before it, when the
+	// words above do not name them.
+	std::vector<int> unknownRows;
+	if (whole)
+		for (std::size_t i = 0; i < p->model.rows().size(); ++i)
+			if (unknown(p->model.rows()[i]))
+				unknownRows.push_back(int(i));
 	// Whether the run ended here, and whether its words are said already.
 	bool ended = true, said = stopping;
 	if (stopping) {
@@ -1852,7 +1948,7 @@ void DynamicBatch::poll()
 		for (std::size_t i = 0; i < held.size(); ++i)
 			if (itemDone(held[i].result))
 				++done;
-			else if (first < 0)
+			else if (first < 0 && !held[i].result.isEmpty())
 				first = int(i);
 		qint64 low = 0, high = 0;
 		for (const auto& each : run.transfers)
@@ -1861,8 +1957,8 @@ void DynamicBatch::poll()
 				high = std::max(high, each.at);
 			}
 		const int ran = total - run.first;
-		const auto end = QDateTime::fromMSecsSinceEpoch(transfer.at).toString(QStringLiteral("HH:mm:ss"));
-		const auto over = std::max<qint64>(0, transfer.at - run.started);
+		const auto end = QDateTime::fromMSecsSinceEpoch(ended_).toString(QStringLiteral("HH:mm:ss"));
+		const auto over = std::max<qint64>(0, ended_ - run.started);
 		QStringList parts{ran == 1 ? batchSaid("Executed %1 in 1 transfer over %L2 ms").arg(end).arg(over)
 		                           : batchSaid("Executed %1 in %L2 transfers over %L3 ms").arg(end).arg(ran).arg(over),
 		                  batchSaid("%L1 of %L2 done").arg(done).arg(int(held.size()))};
@@ -1872,15 +1968,17 @@ void DynamicBatch::poll()
 			parts << batchSaid("values from different transfers are up to %L1 ms apart").arg(high - low);
 		if (first >= 0)
 			parts << batchSaid("item %L1 %2").arg(first + 1).arg(why(held[std::size_t(first)]).sentence);
+		if (!unknownRows.empty())
+			parts << unknownWords(unknownRows);
 		p->status = parts.join(QStringLiteral(" · "));
-		p->attention = !whole || first >= 0;
+		p->attention = !whole || first >= 0 || !unknownRows.empty();
 	} else if (whole) {
 		const auto& held = p->model.rows();
 		int done = 0, first = -1;
 		for (std::size_t i = 0; i < held.size(); ++i)
 			if (itemDone(held[i].result))
 				++done;
-			else if (first < 0)
+			else if (first < 0 && !held[i].result.isEmpty())
 				first = int(i);
 		const auto time = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));
 		p->status = batchSaid("Executed %1 · %L2 of %L3 done").arg(time).arg(done).arg(int(held.size()));
@@ -1888,7 +1986,9 @@ void DynamicBatch::poll()
 			p->status += batchSaid(" · item %L1 %2").arg(first + 1).arg(why(held[std::size_t(first)]).sentence);
 		if (completion.valueStatus == QStringLiteral("InvalidPayload"))
 			p->status += batchSaid(" · some values in the reply could not be read");
-		p->attention = first >= 0;
+		if (!unknownRows.empty())
+			p->status += QStringLiteral(" \u00b7 ") + unknownWords(unknownRows);
+		p->attention = first >= 0 || !unknownRows.empty();
 	} else {
 		p->status = wholeWords;
 		p->attention = true;
@@ -1937,6 +2037,10 @@ QString DynamicBatch::status() const
 		acting << (services == 1 ? batchSaid("calls 1 Service") : batchSaid("calls %L1 Services").arg(services));
 	const auto sends = total == 1 ? batchSaid("Execute Batch sends it") : batchSaid("Execute Batch sends all %L1").arg(total);
 	QStringList parts;
+	std::vector<int> lost;
+	for (std::size_t i = 0; i < rows.size(); ++i)
+		if (unknown(rows[i]))
+			lost.push_back(int(i));
 	if (stopped > 0) {
 		parts << batchSaid("The list changed since the run stopped")
 		      << batchSaid("%L1 of %L2 items not sent").arg(unsent).arg(total);
@@ -1948,6 +2052,8 @@ QString DynamicBatch::status() const
 	} else {
 		parts << batchSaid("Not executed yet") << acting;
 	}
+	if (!lost.empty())
+		parts << capitalised(unknownWords(lost));
 	// Not one instant (BA-5): said before a run, and with items still to run.
 	if (d->shown().size() > 1 && stopped == 0 && (ran == 0 || unsent > 0))
 		parts << batchSaid("values from different transfers are read at different moments");

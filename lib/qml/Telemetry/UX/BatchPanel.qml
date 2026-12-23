@@ -710,6 +710,10 @@ ThemedPane {
                             readonly property string line: typeof model.line === "string" ? model.line : ""
                             readonly property bool changed: model.changed === true
                             readonly property bool failed: model.failed === true
+                            // Sent, and no checked result: a warning.
+                            readonly property bool unknown: model.unknown === true
+                            readonly property bool marked: (failed || unknown) && !historical
+                            readonly property string outcomeTip: typeof model.outcomeTip === "string" ? model.outcomeTip : ""
                             readonly property bool current: ListView.isCurrentItem
                             readonly property bool focused: current && items.activeFocus
                             // The values after the path: "value=2 factor=0.1", "= 3" for a write.
@@ -946,6 +950,12 @@ ThemedPane {
                                     x: panel.listColumnX.outcome
                                     width: panel.outcomeColumn
                                     height: parent.height
+                                    HoverHandler { id: outcomeHover }
+                                    PlainToolTip {
+                                        delay: 700
+                                        visible: outcomeHover.hovered && item.outcomeTip.length > 0
+                                        text: item.outcomeTip
+                                    }
                                     Row {
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
@@ -953,7 +963,8 @@ ThemedPane {
                                         ErrorGlyph {
                                             objectName: "batchRowFailed"
                                             anchors.verticalCenter: parent.verticalCenter
-                                            visible: item.failed && !item.historical
+                                            visible: item.marked
+                                            color: item.unknown ? Theme.warning : Theme.error
                                         }
                                         Label {
                                             id: outcomeText
@@ -963,18 +974,19 @@ ThemedPane {
                                             text: item.outcome
                                             font.pointSize: Type.caption
                                             font.italic: (item.changed && !item.notRun) || item.notSent
-                                            color: item.failed && !item.historical ? Theme.error
+                                            color: item.unknown && !item.historical ? Theme.warning
+                                                 : item.failed && !item.historical ? Theme.error
                                                  : item.current ? Theme.selectedForeground
                                                  : item.notRun || item.changed || item.historical || item.notSent ? Theme.textMuted
                                                  : Theme.textSecondary
                                             horizontalAlignment: Text.AlignRight
                                             elide: Text.ElideRight
                                             width: Math.min(implicitWidth, panel.outcomeColumn
-                                                            - (item.failed && !item.historical ? Math.round(Type.bodyPixels * 0.9) + Type.tight : 0))
+                                                            - (item.marked ? Math.round(Type.bodyPixels * 0.9) + Type.tight : 0))
                                             onImplicitWidthChanged: panel.noteOutcome(implicitWidth
-                                                + (item.failed && !item.historical ? Math.round(Type.bodyPixels * 0.9) + Type.tight : 0))
+                                                + (item.marked ? Math.round(Type.bodyPixels * 0.9) + Type.tight : 0))
                                             Component.onCompleted: panel.noteOutcome(implicitWidth
-                                                + (item.failed && !item.historical ? Math.round(Type.bodyPixels * 0.9) + Type.tight : 0))
+                                                + (item.marked ? Math.round(Type.bodyPixels * 0.9) + Type.tight : 0))
                                         }
                                     }
                                 }

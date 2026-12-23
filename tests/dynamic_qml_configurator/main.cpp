@@ -1478,7 +1478,7 @@ Window { width: 714; height: 900; visible: true
 	h.storage->owner.process(h.storage->now);
 	h.binding->poll();
 	settle();
-	CHECK(status().startsWith(QStringLiteral("Read failed ")));
+	CHECK(status().startsWith(QStringLiteral("Read unknown ")));
 	CHECK(tableShape(details) == unread && !p.values()->property("stale").toBool());
 	root.reset();
 	events();
@@ -1838,6 +1838,50 @@ static void refusedOrFailedInDetails()
 		CHECK(said(details(), QLatin1String(each.verb), QLatin1String(each.reason)));
 	}
 	device.accepts = R::Accepted;
+}
+
+// A write, a Command or a Service with no reply: Unknown, a warning and it may
+// have run. One that never left says so, and no failure of the device.
+static void unansweredInDetails()
+{
+	const auto time = QStringLiteral(" \\d\\d:\\d\\d:\\d\\d \u00b7 ");
+	for (const bool sent : {true, false})
+		for (const char* endpoint : {"Reset", "Inspect", "Config"}) {
+			Harness h;
+			Provider provider{h.binding.get()};
+			provider.setAllowMutations(true);
+			select(provider, endpoint);
+			const bool write = QLatin1String(endpoint) == QLatin1String("Config");
+			const bool command = QLatin1String(endpoint) == QLatin1String("Reset");
+			if (write) {
+				CHECK(provider.refresh());
+				h.pump();
+				CHECK(provider.beginEdit() && edit(provider, "limit", "55") && provider.apply());
+			} else {
+				CHECK(command ? provider.executeCommand() : provider.callService());
+			}
+			if (sent)
+				static_cast<void>(h.storage->execute(h.storage->offered(), false));
+			h.storage->now += 30001;
+			h.storage->owner.process(h.storage->now);
+			h.binding->poll();
+			// A write not done is followed by one read; the line keeps its words.
+			if (write && !sent)
+				h.pump();
+			const auto status = provider.detailsStatus();
+			const auto verb = write ? QStringLiteral("Write") : command ? QStringLiteral("Execute") : QStringLiteral("Call");
+			const QRegularExpression words(
+			    QStringLiteral("^") + verb + (sent ? QStringLiteral(" unknown") : QStringLiteral(" not sent")) + time +
+			    QRegularExpression::escape(sent ? QStringLiteral("the reply was lost, and it may have run")
+			                                    : QStringLiteral("it waited too long for the connection")) +
+			    QStringLiteral("$"));
+			if (!words.match(status.value(QStringLiteral("text")).toString()).hasMatch())
+				std::printf("unanswered %s %d: '%s'\n", endpoint, int(sent),
+				            qPrintable(status.value(QStringLiteral("text")).toString()));
+			CHECK(words.match(status.value(QStringLiteral("text")).toString()).hasMatch());
+			CHECK(status.value(QStringLiteral("warning")).toBool() == sent &&
+			      status.value(QStringLiteral("failed")).toBool() != sent);
+		}
 }
 
 // A value that can be changed has a frame at rest, and the frame stays while
@@ -2655,6 +2699,8 @@ int main(int argc, char** argv)
 		submittedOncePerAcceptedRequest();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("reasons"))
 		refusedOrFailedInDetails();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("reasons"))
+		unansweredInDetails();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("frames"))
 		framesOnWritableValues();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("outcomes"))

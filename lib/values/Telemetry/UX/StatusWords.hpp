@@ -49,6 +49,36 @@ QString said(client::Status status, client::Operation operation, std::uint8_t di
 	return dispatch == 0 && ((operation == client::Operation::Service && endpoint == 4) ||
 	                         (operation == client::Operation::Command && endpoint == 7));
 }
+// Whether a request that ended with this status certainly never left this
+// computer. A request that changes the device ends as OutcomeUnknown once it
+// was handed off, whatever the cause, so any other status of it was never
+// sent. A read keeps its cause: only the statuses that turn a request away
+// before its handoff say so.
+[[nodiscard]] inline bool neverSent(client::Status status, bool mutating)
+{
+	if (status == client::Status::Ok || status == client::Status::OutcomeUnknown)
+		return false;
+	if (mutating)
+		return true;
+	switch (status) {
+		case client::Status::QueueFull:
+		case client::Status::PayloadFull:
+		case client::Status::NotAdmitted:
+		case client::Status::ReadOnly:
+		case client::Status::Closed:
+		case client::Status::Busy:
+		case client::Status::IdsExhausted:
+		case client::Status::InvalidArgument:
+		case client::Status::RecoveryRequired:
+		case client::Status::Unsupported:
+			return true;
+		default:
+			return false;
+	}
+}
+// Why one that was never sent was not: a time out there is a wait for the
+// connection, not the device.
+[[nodiscard]] QString notSentWhy(client::Status status);
 } // namespace telemetry::ux::status_words
 
 #endif // TELEMETRY_UX_STATUSWORDS_HPP

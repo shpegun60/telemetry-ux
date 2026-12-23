@@ -106,6 +106,26 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   values. It stays while the owner is busy. Read-only values, responses, array grid cells, and everything
   with changes off or disconnected have none; no size changes with it.
 
+- **Four results, kept apart.** A run of the Batch, and Details, say one of these for what did not
+  succeed:
+
+  | Word | Means | Look |
+  | --- | --- | --- |
+  | `Refused` | the device turned it down | error |
+  | `Failed` | it ran on the device and failed there | error |
+  | `Unknown` | it was sent and no checked result came: no reply in time, the reply lost, a reply that checked no item | warning (`Theme.warning`) |
+  | `Not sent`, `Cancelled` | it certainly never left this computer | muted |
+
+  A write, a Command or a Service with an unknown result *may have run*. A request that changes the
+  device (a transfer holding any of the three) is `Unknown` only when its status is
+  `OutcomeUnknown`; with any other status it was never handed off. A transfer of reads alone keeps
+  its cause, so there `Timeout`, `Cancelled`, `SessionLost`, `MalformedReply`, `TransportError`,
+  `CodecError` and `BufferTooSmall` are `Unknown`. The Batch model has the roles `unknown` and
+  `outcomeTip`; Details' status map has `warning` beside `failed`. Texts that changed: the item
+  words `Outcome unknown`, `No reply`, `No outcome`, `Unavailable` and `Failed` for a whole run are
+  `Unknown`, `Not sent` or `Cancelled`; Details says `Write unknown …`, `Execute not sent …` and so
+  on where it said `… failed …`.
+
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 
 A correction release: an application changes nothing.

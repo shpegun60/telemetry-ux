@@ -25,6 +25,8 @@ struct Peer {
 	ux::BatchSource::Completion completion;
 	std::vector<ux::BatchRow> submitted;
 	unsigned calls = 0, notifications = 0, finishes = 0;
+	// Whether the next reply, though Ok, checks no item.
+	bool unchecked = false;
 	// The item of the next reply the device refuses, by its place in the transfer; -1 none.
 	int refuseAt = -1;
 	// With what: the endpoint's code, or the router's.
@@ -96,7 +98,7 @@ struct Peer {
 		result.status = status;
 		result.succeeded = status == cl::Status::Ok;
 		result.valueStatus = values ? QStringLiteral("Ok") : QStringLiteral("InvalidPayload");
-		result.count = result.succeeded ? int(submitted.size()) : 0;
+		result.count = result.succeeded && !unchecked ? int(submitted.size()) : 0;
 		for (int i = 0; i < result.count; ++i) {
 			auto& row = result.rows[std::size_t(i)];
 			const auto& input = submitted[std::size_t(i)];
@@ -253,9 +255,9 @@ void boundedAdmissionAndHistory()
 	peer.finish(cl::Status::OutcomeUnknown);
 	batch.poll();
 	CHECK(!batch.pending() &&
-	      batch.status() == QStringLiteral("The reply was lost: the items may have run. Check the device before executing again.") &&
+	      batch.status() == QStringLiteral("The reply was lost: items 1-32 have an unknown result.") &&
 	      batch.attention() && peer.calls == 1);
-	CHECK(role(batch, 0, ux::BatchListModel::StatusRole).toString() == QStringLiteral("Outcome unknown"));
+	CHECK(role(batch, 0, ux::BatchListModel::StatusRole).toString() == QStringLiteral("Unknown"));
 	for (int i = 0; i < batch.count(); ++i) {
 		CHECK(role(batch, i, ux::BatchListModel::ResultRole).toMap().isEmpty());
 		CHECK(role(batch, i, ux::BatchListModel::HistoricalRole).toBool());
@@ -1089,6 +1091,92 @@ void sameReasons()
 	      QStringLiteral("Refused at %1; its values changed since.").arg(at));
 }
 
+// The four results: what certainly never left this computer is Not sent (or
+// Cancelled), what left and has no checked result is Unknown, a warning and no
+// failure; only a write, a Command or a Service may have run.
+void fourResults()
+{
+	using M = ux::BatchListModel;
+	using S = cl::Status;
+	Peer peer;
+	ux::DynamicBatch batch;
+	peer.attach(batch);
+	const auto tip = [&](int row) {
+		return batch.model()->index(row, 0).data(batch.model()->roleNames().key("outcomeTip", -1)).toString();
+	};
+	const auto unknown = [&](int row) {
+		return batch.model()->index(row, 0).data(batch.model()->roleNames().key("unknown", -1)).toBool();
+	};
+	const auto run = [&](bool mutating, S status, bool unchecked = false) {
+		CHECK(batch.clear() || batch.count() == 0);
+		CHECK(batch.add(mutating ? serviceRow(peer) : readRow(peer)) && batch.execute());
+		peer.unchecked = unchecked;
+		peer.finish(status);
+		peer.unchecked = false;
+		batch.poll();
+		f::events();
+	};
+	// A request that changes the device ends OutcomeUnknown once handed off,
+	// so every other status of it was never sent; a read keeps its cause.
+	const std::vector<S> turnedAway{S::QueueFull,       S::PayloadFull,      S::NotAdmitted,  S::ReadOnly,
+	                                S::Closed,          S::Busy,             S::IdsExhausted, S::InvalidArgument,
+	                                S::RecoveryRequired, S::Unsupported};
+	const std::vector<S> lost{S::Cancelled, S::Timeout,        S::SessionLost,   S::MalformedReply,
+	                          S::CodecError, S::TransportError, S::BufferTooSmall};
+	std::vector<std::pair<bool, S>> neverSent, sent{{true, S::OutcomeUnknown}};
+	for (const auto status : turnedAway) {
+		neverSent.push_back({false, status});
+		neverSent.push_back({true, status});
+	}
+	for (const auto status : lost) {
+		neverSent.push_back({true, status});
+		sent.push_back({false, status});
+	}
+	for (const auto& [mutating, status] : neverSent) {
+		run(mutating, status);
+		CHECK(role(batch, 0, M::OutcomeRole).toString() ==
+		      (status == S::Cancelled ? QStringLiteral("Cancelled") : QStringLiteral("Not sent")));
+		CHECK(role(batch, 0, M::NotSentRole).toBool() && !role(batch, 0, M::FailedRole).toBool() && !unknown(0));
+		CHECK(tip(0) == QStringLiteral("Not sent: ") + ux::status_words::notSentWhy(status) + QLatin1Char('.'));
+		CHECK(!batch.status().contains(QStringLiteral("unknown result")) &&
+		      !batch.status().contains(QStringLiteral("may have")) && batch.attention());
+		CHECK(batch.transfers()[0].state == ux::BatchTransfer::State::NotSent);
+		CHECK(batch.repeatWords(0).isEmpty());
+	}
+	for (const auto& [mutating, status] : sent) {
+		run(mutating, status);
+		const auto why = !mutating && status == S::OutcomeUnknown ? QStringLiteral("the reply was lost")
+		                                                          : ux::status_words::why(status);
+		CHECK(role(batch, 0, M::OutcomeRole).toString() == QStringLiteral("Unknown"));
+		CHECK(unknown(0) && !role(batch, 0, M::FailedRole).toBool() && !role(batch, 0, M::NotSentRole).toBool());
+		CHECK(tip(0) == QStringLiteral("Unknown at %1: %2.").arg(role(batch, 0, M::AtRole).toString(), why));
+		CHECK(batch.status().contains(QStringLiteral("item 1 has an unknown result")) && batch.attention());
+		CHECK(batch.status().contains(QStringLiteral("may have run")) == mutating);
+		CHECK(!batch.repeatWords(0).isEmpty());
+	}
+	for (const bool mutating : {false, true}) {
+		run(mutating, S::Ok, true);
+		CHECK(role(batch, 0, M::OutcomeRole).toString() == QStringLiteral("Unknown") && unknown(0));
+		CHECK(tip(0).endsWith(mutating ? QStringLiteral("the reply checked no item, and it may have run.")
+		                               : QStringLiteral("the reply checked no item.")));
+		CHECK(batch.status().contains(QStringLiteral("item 1 has an unknown result")));
+	}
+	// The second transfer's reply lost: its items are Unknown and counted
+	// apart, the items after it not sent.
+	auto write = readRow(peer);
+	write.operation = cl::Operation::FieldWrite;
+	CHECK(batch.clear() && batch.add(std::vector<ux::BatchRow>(70, write)) && batch.execute());
+	peer.finish();
+	batch.poll();
+	f::events();
+	peer.finish(S::OutcomeUnknown);
+	batch.poll();
+	f::events();
+	CHECK(batch.status().startsWith(QStringLiteral("Stopped at transfer 2 of 3: The reply was lost: items 33-64 have an unknown result")));
+	CHECK(batch.status().endsWith(QStringLiteral(" \u00b7 items 65-70 not sent")));
+	CHECK(batch.remove(69) && batch.status().contains(QStringLiteral(" \u00b7 Items 33-64 have an unknown result")));
+}
+
 // The status line stays true when the list changes after a run.
 void statusAfterListChanges()
 {
@@ -1148,6 +1236,7 @@ int main(int argc, char** argv)
 	transfersInOrder();
 	sameReasons();
 	statusAfterListChanges();
+	fourResults();
 	batchUndoKinds();
 	std::printf("Dynamic Batch checks=%u no_native_callback_signals=1 bounded_items=1024 transfer_items=32\n",
 	            f::checks);

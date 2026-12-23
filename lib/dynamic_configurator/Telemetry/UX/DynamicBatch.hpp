@@ -24,6 +24,9 @@ struct BatchRow {
 	// The request as Execute last sent it (BA-4a): a value that differs is
 	// not yet sent, and a result from then is stale. Null before any run.
 	QByteArray sent;
+	// What the run ended with for an item it checked no result of: "Unknown"
+	// (it left, and may have run) or "NotSent" (it certainly never left).
+	client::Status lost = client::Status::Ok;
 	// The request's values in one line, "value=2 factor=0.1", and when the
 	// item last ran, "14:02:11".
 	QString line, at;
@@ -54,17 +57,20 @@ public:
 		// outcome after a run (BA-4c).
 		FailedRole,
 		// The Outcome column's words: "–" before a run, "Read", "Written",
-		// "Executed", "Done", "Accepted, not confirmed", "Refused", "No
-		// reply", "Not sent", with ", changed since" when the values changed
+		// "Executed", "Done", "Accepted, not confirmed", "Refused", "Failed",
+		// "Unknown", "Not sent", "Cancelled", with ", changed since" when the values changed
 		// after it. A failed item changed since says "Changed" alone.
 		OutcomeRole,
 		// BA-5: the transfer the item goes in, from 1 (the list's section),
 		// and whether a stop left it unsent.
 		TransferRole,
 		NotSentRole,
-		// What "Changed" was before: "Refused at 12:18:08; its values changed
-		// since."; else empty.
-		OutcomeTipRole
+		// Why, in one sentence: "Refused at 12:18:08: <why>.", "Unknown at
+		// 12:18:08: <why>.", "Not sent: <why>.", or what "Changed" was before,
+		// "Refused at 12:18:08; its values changed since."; else empty.
+		OutcomeTipRole,
+		// Sent, and no checked result: a warning, not a failure.
+		UnknownRole
 	};
 	Q_ENUM(Role)
 	int rowCount(const QModelIndex& parent = {}) const override;
@@ -286,6 +292,7 @@ public:
 	// Whether an item that ran was not done: a refusal, an unreadable value,
 	// no checked outcome (the Outcome column's failure).
 	[[nodiscard]] static bool itemFailed(const BatchRow& row);
+	[[nodiscard]] static bool itemUnknown(const BatchRow& row);
 	// The status line asks for attention: a run that failed as a whole, or an
 	// item that was not done.
 	bool attention() const;

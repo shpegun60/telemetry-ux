@@ -177,6 +177,13 @@ QString termOf(const char* scope, const Entry& entry, unsigned code)
 }
 } // namespace
 
+QString notSentWhy(client::Status status)
+{
+	if (status == client::Status::Timeout)
+		return QCoreApplication::translate("StatusWords", "it waited too long for the connection");
+	return why(status);
+}
+
 QString why(client::Status status)
 {
 	return translated(clientEntry(status).words);

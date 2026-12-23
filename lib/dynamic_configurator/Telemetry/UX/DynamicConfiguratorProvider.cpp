@@ -394,6 +394,18 @@ bool refusedByDevice(const ins::OperationResult& result)
 	       !status_words::ranAndFailed(result.operation, result.dispatch, result.endpointStatus);
 }
 
+// What became of an operation that did not succeed: turned down by the
+// device, failed there, never sent from here, or sent with no checked reply.
+enum class Lost { Refused, Failed, NotSent, Unknown };
+
+Lost lostAs(const ins::OperationResult& result)
+{
+	if (result.status == cl::Status::Ok)
+		return refusedByDevice(result) ? Lost::Refused : Lost::Failed;
+	return status_words::neverSent(result.status, result.operation != cl::Operation::FieldRead) ? Lost::NotSent
+	                                                                                          : Lost::Unknown;
+}
+
 using OperationOutcome = telemetry::ux::Outcome; // Impl has an Outcome of its own
 
 // The Log's Outcome for an operation that did not succeed (LG-1): the reply
@@ -760,16 +772,49 @@ struct DynamicConfiguratorProvider::Impl {
 	struct Outcome {
 		quint32 id = 0, session = 0;
 		QString text, tip;
-		bool failed = false;
+		bool failed = false, warning = false;
 		// When the Field's values it speaks of were read; "" for no read.
 		QString readAt;
 	};
 	std::array<Outcome, 3> outcomes;
-	void finished(QString text, bool failed, QString tip = {})
+	void finished(QString text, bool failed, QString tip = {}, bool warning = false)
 	{
 		if (category >= 1 && category <= 3)
 			outcomes[std::size_t(category - 1)] = {state ? state->endpointId : 0, state ? state->view.session() : 0,
-			                                       std::move(text), std::move(tip), failed};
+			                                       std::move(text), std::move(tip), failed, warning};
+	}
+	// An operation of this kind that did not succeed, in the status line's
+	// words; an unknown result is a warning, not a failure.
+	void unsuccessful(const ins::OperationResult& result, const QString& why = {})
+	{
+		const auto lost = lostAs(result);
+		const auto operation = result.operation;
+		const char* words = nullptr;
+		if (operation == cl::Operation::FieldRead)
+			words = lost == Lost::Refused ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Read refused %1 · %2")
+			        : lost == Lost::Failed ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Read failed %1 · %2")
+			        : lost == Lost::NotSent ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Read not sent %1 · %2")
+			                                : QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Read unknown %1 · %2");
+		else if (operation == cl::Operation::FieldWrite)
+			words = lost == Lost::Refused ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Write refused %1 · %2")
+			        : lost == Lost::Failed ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Write failed %1 · %2")
+			        : lost == Lost::NotSent ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Write not sent %1 · %2")
+			                                : QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Write unknown %1 · %2");
+		else if (operation == cl::Operation::Command)
+			words = lost == Lost::Refused ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Execute refused %1 · %2")
+			        : lost == Lost::Failed ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Execute failed %1 · %2")
+			        : lost == Lost::NotSent ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Execute not sent %1 · %2")
+			                                : QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Execute unknown %1 · %2");
+		else
+			words = lost == Lost::Refused ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Call refused %1 · %2")
+			        : lost == Lost::Failed ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Call failed %1 · %2")
+			        : lost == Lost::NotSent ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Call not sent %1 · %2")
+			                                : QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Call unknown %1 · %2");
+		const auto reason = !why.isEmpty() ? why
+		                    : lost == Lost::NotSent
+		                        ? Wording::withTerm(status_words::notSentWhy(result.status), status_words::term(result.status))
+		                        : whyText(result);
+		finished(said(words).arg(clockText(), reason), lost != Lost::Unknown, {}, lost == Lost::Unknown);
 	}
 	// The outcome just said read the Field's values, at valuesAt.
 	void readValuesSaid()
@@ -1817,9 +1862,7 @@ struct DynamicConfiguratorProvider::Impl {
 					readValuesSaid();
 				} else if (!result.operation.succeeded()) {
 					valuesFailed = true;
-					finished((refusedByDevice(result.operation) ? said("Read refused %1 · %2") : said("Read failed %1 · %2"))
-						         .arg(clockText(), whyText(result.operation)),
-					         true);
+					unsuccessful(result.operation);
 				}
 			}
 			if (state->applied) {
@@ -1850,7 +1893,8 @@ struct DynamicConfiguratorProvider::Impl {
 					finished(said("Apply refused %1 · %2").arg(clockText(), why), true);
 					rereadNow = !refusedDraft.isEmpty();
 				} else {
-					finished(said("Write failed %1 · %2").arg(clockText(), whyText(result.write)), true);
+					// With no result of the write, its status says what became of it.
+					unsuccessful(result.write);
 					rereadNow = !refusedDraft.isEmpty();
 				}
 				if (!rereadNow)
@@ -1894,9 +1938,7 @@ struct DynamicConfiguratorProvider::Impl {
 					finished(said("Executed %1 · accepted · took %L2 ms").arg(clockText()).arg(took()), false,
 					         said("Accepted means the device took the Command, not that it finished."));
 				else
-					finished((refusedByDevice(result) ? said("Execute refused %1 · %2") : said("Execute failed %1 · %2"))
-					         .arg(clockText(), whyText(result)),
-					         true);
+					unsuccessful(result);
 				if (action.active()) {
 					const auto operation = std::exchange(action, {});
 					// Accepted is not confirmed finished: a doubt.
@@ -1920,9 +1962,7 @@ struct DynamicConfiguratorProvider::Impl {
 					finished(said("Called %1 · took %L2 ms").arg(responseAt).arg(took()), false);
 				} else {
 					responseFailed = true;
-					finished((refusedByDevice(result.operation) ? said("Call refused %1 · %2") : said("Call failed %1 · %2"))
-					         .arg(clockText(), whyText(result.operation)),
-					         true);
+					unsuccessful(result.operation);
 				}
 				serviceAttention = !result.operation.succeeded() ||
 				                   (!result.published &&
@@ -6161,9 +6201,9 @@ QVariantMap DynamicConfiguratorProvider::detailsStatus() const
 	const auto& p = *d;
 	if (!p.current() || p.category == 0)
 		return {};
-	const auto line = [](const QString& text, bool failed = false, const QString& tip = {}) {
+	const auto line = [](const QString& text, bool failed = false, const QString& tip = {}, bool warning = false) {
 		return QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("failed"), failed},
-		                   {QStringLiteral("tip"), tip}};
+		                   {QStringLiteral("tip"), tip}, {QStringLiteral("warning"), warning}};
 	};
 	switch (p.state->action) {
 		case DynamicViewState::Action::Read:
@@ -6180,7 +6220,7 @@ QVariantMap DynamicConfiguratorProvider::detailsStatus() const
 	// A refused Apply's draft, kept as it was: the refusal, said once (WL-9 C4).
 	if (p.category == 1 && editing() && p.applyRefused) {
 		if (const auto& last = p.outcomes[0]; !last.text.isEmpty() && last.id == p.state->endpointId)
-			return line(last.text, last.failed, last.tip);
+			return line(last.text, last.failed, last.tip, last.warning);
 	}
 	if (p.category == 1 && editing()) {
 		const auto changes = p.values.unsentCount();
@@ -6196,7 +6236,7 @@ QVariantMap DynamicConfiguratorProvider::detailsStatus() const
 		if (!last.readAt.isEmpty() && p.changedSince)
 			return line(said("Read %1 · the device may have changed since").arg(last.readAt), false,
 			            said("A write, a Command or a Service was accepted after this read. Read shows the present values."));
-		return line(last.text, last.failed, last.tip);
+		return line(last.text, last.failed, last.tip, last.warning);
 	}
 	if (p.category == 2)
 		return line(said("Not executed yet"));
@@ -6854,14 +6894,17 @@ QVariantMap BatchItemDetails::status() const
 	const auto* row = p.batch.selectedRow();
 	if (!row)
 		return {};
-	const auto line = [](const QString& text, bool failed = false, const QString& tip = {}) {
+	const auto line = [](const QString& text, bool failed = false, const QString& tip = {}, bool warning = false) {
 		return QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("failed"), failed},
-		                   {QStringLiteral("tip"), tip}};
+		                   {QStringLiteral("tip"), tip}, {QStringLiteral("warning"), warning}};
 	};
 	if (row->historical)
 		return line(said("From an earlier connection; never sent again."));
 	if (p.batch.pending())
 		return line(said("Sending\u2026"));
+	// A run that never left this computer.
+	if (row->status == QStringLiteral("NotSent") && row->lost != cl::Status::Ok)
+		return line(said("Not sent \u00b7 %1").arg(DynamicBatch::why(*row).words));
 	// Before the first run: what Execute Batch will do with it.
 	if (row->sent.isNull()) {
 		switch (row->operation) {
@@ -6877,6 +6920,10 @@ QVariantMap BatchItemDetails::status() const
 	}
 	if (row->sent != row->request)
 		return line(said("Changed since the run %1").arg(row->at));
+	if (DynamicBatch::itemUnknown(*row)) {
+		const auto why = DynamicBatch::why(*row);
+		return line(said("Unknown %1 \u00b7 %2").arg(row->at, why.words), false, {}, true);
+	}
 	if (DynamicBatch::itemFailed(*row)) {
 		const auto why = DynamicBatch::why(*row);
 		QString words;

@@ -1792,7 +1792,9 @@ ThemedPane {
                     spacing: Type.spacing
                     ErrorGlyph {
                         objectName: "endpointStatusGlyph"
-                        visible: panel.retainedText.length === 0 && panel.statusInfo.failed === true
+                        visible: panel.retainedText.length === 0
+                                 && (panel.statusInfo.failed === true || panel.statusInfo.warning === true)
+                        color: panel.statusInfo.warning === true ? Theme.warning : Theme.error
                         Layout.alignment: Qt.AlignTop
                         Layout.topMargin: Math.max(0, (statusLine.lineHeightPixels - height) / 2)
                     }
@@ -1807,7 +1809,9 @@ ThemedPane {
                         elide: Text.ElideRight
                         font.pointSize: Type.caption
                         text: panel.retainedText.length > 0 ? panel.retainedText : panel.statusInfo.text
-                        color: panel.retainedText.length === 0 && panel.statusInfo.failed === true ? Theme.textPrimary : Theme.textSecondary
+                        color: panel.retainedText.length === 0
+                               && (panel.statusInfo.failed === true || panel.statusInfo.warning === true)
+                               ? Theme.textPrimary : Theme.textSecondary
                         Accessible.name: text
                         Accessible.description: typeof panel.statusInfo.tip === "string" ? panel.statusInfo.tip : ""
                         FontMetrics { id: statusMetrics; font: statusLine.font }
