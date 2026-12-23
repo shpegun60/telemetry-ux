@@ -753,6 +753,8 @@ struct DynamicConfiguratorProvider::Impl {
 		quint32 id = 0, session = 0;
 		QString text, tip;
 		bool failed = false;
+		// When the Field's values it speaks of were read; "" for no read.
+		QString readAt;
 	};
 	std::array<Outcome, 3> outcomes;
 	void finished(QString text, bool failed, QString tip = {})
@@ -760,6 +762,12 @@ struct DynamicConfiguratorProvider::Impl {
 		if (category >= 1 && category <= 3)
 			outcomes[std::size_t(category - 1)] = {state ? state->endpointId : 0, state ? state->view.session() : 0,
 			                                       std::move(text), std::move(tip), failed};
+	}
+	// The outcome just said read the Field's values, at valuesAt.
+	void readValuesSaid()
+	{
+		if (category == 1)
+			outcomes[0].readAt = valuesAt;
 	}
 	// How long the action under way has taken, for "Read 22:35:47 · took 9 ms".
 	QElapsedTimer actionTimer;
@@ -906,16 +914,43 @@ struct DynamicConfiguratorProvider::Impl {
 		else
 			responses.clear();
 	}
-	// A Field whose read failed: the values from before it, from its type.
-	// A Field never read keeps no rows: Details shows its definition.
-	void shapeValues(const QHash<QString, QString>& shown)
+	// A Field's table holding no values of the device now - not read yet, or
+	// read before something changed it: its structure from its type, with
+	// what was read last, muted, or "\u2013". One table before and after the
+	// first read. Without the schema there are no rows, and Details shows the
+	// Field's definition.
+	void shapeValues()
 	{
-		if (category != 1 || values.rowCount() > 0)
+		if (category != 1)
 			return;
 		const auto known = schema();
-		if (known.type(valueType))
-			values.resetShape(known, valueType, ValueModel::Section::Value, shown);
+		if (!known.type(valueType))
+			return;
+		values.resetShape(known, valueType, ValueModel::Section::Value, heldValues);
+		markHeld();
 	}
+	void markHeld()
+	{
+		if (category == 1 && !heldValues.isEmpty())
+			values.setStale(true, said("From the read at %1.").arg(valuesAt));
+	}
+	// The values as the view holds them now.
+	void showValues()
+	{
+		// A Field with no snapshot keeps the structure it shows.
+		if (category == 1 && !state->view.snapshotInfo().ready && values.shape()) {
+			markHeld();
+			return;
+		}
+		values.resetSnapshot(state->view);
+		if (values.rowCount() == 0)
+			shapeValues();
+	}
+	// Every value of the last read of the selected Field, kept while it stays
+	// selected and the connection lasts; and whether a write, a Command or a
+	// Service was accepted since.
+	QHash<QString, QString> heldValues;
+	bool changedSince = false;
 	// The values as they show now, kept while an action runs: nothing in
 	// them takes text, and they do not go away.
 	void freezeValues()
@@ -1771,6 +1806,7 @@ struct DynamicConfiguratorProvider::Impl {
 					valuesAt = clockText();
 					valuesFailed = false;
 					finished(said("Read %1 · took %L2 ms").arg(valuesAt).arg(took()), false);
+					readValuesSaid();
 				} else if (!result.operation.succeeded()) {
 					valuesFailed = true;
 					finished(said("Read failed %1 · %2").arg(clockText(), whyText(result.operation)), true);
@@ -1793,6 +1829,7 @@ struct DynamicConfiguratorProvider::Impl {
 					valuesAt = clockText();
 					valuesFailed = false;
 					finished(said("Applied %1 · read back").arg(valuesAt), false);
+					readValuesSaid();
 				} else if (result.writeCompleted && result.write.succeeded()) {
 					finished(said("Applied %1 · not read back").arg(clockText()), false);
 				} else if (result.writeCompleted && result.write.status == cl::Status::Ok) {
@@ -1918,6 +1955,8 @@ struct DynamicConfiguratorProvider::Impl {
 				responseEndpoint.clear();
 				invalid.clear();
 				values.clear();
+				heldValues.clear();
+				changedSince = false;
 				responses.clear();
 				endpoints.clear();
 			} else if (state->dirty) {
@@ -1945,13 +1984,18 @@ struct DynamicConfiguratorProvider::Impl {
 						state->staleData = false;
 						watchWroteLast = false;
 					} else {
-						// The structure stays: a Field's from its definition, a
-						// request's and a response's with "–".
-						values.clear();
-						if (category == 2 || category == 3) {
-							const auto known = schema();
-							if (known.type(valueType))
-								values.resetShape(known, valueType, ValueModel::Section::Request);
+						// The structure stays: a Field's with what was read,
+						// muted, a request's and a response's with "\u2013".
+						changedSince = !heldValues.isEmpty();
+						if (category == 1 && schema().type(valueType)) {
+							shapeValues();
+						} else {
+							values.clear();
+							if (category == 2 || category == 3) {
+								const auto known = schema();
+								if (known.type(valueType))
+									values.resetShape(known, valueType, ValueModel::Section::Request);
+							}
 						}
 						shapeResponse();
 						invalid.clear();
@@ -1964,7 +2008,6 @@ struct DynamicConfiguratorProvider::Impl {
 				} else {
 					// What showed before, for the cells that changed and for
 					// a failed action's table, which keeps it.
-					const auto valuesBefore = values.shownTexts();
 					const auto responseBefore = responses.shownTexts();
 					if ((readDone.value_or(false) && !restoreDraft) || applyDone.value_or(false))
 						values.noteUpdate();
@@ -1977,18 +2020,19 @@ struct DynamicConfiguratorProvider::Impl {
 					// between showed them beside the new root (DT-2).
 					if (!rereadNow && !(readDone.value_or(false) && !restoreDraft && !applyDone &&
 					                    values.refreshSnapshot(state->view)))
-						values.resetSnapshot(state->view);
+						showValues();
+					if (category == 1 && !rereadNow && (readDone.value_or(false) || applyDone.value_or(false))) {
+						heldValues = values.allTexts();
+						changedSince = false;
+					}
 					responses.resetServiceResponse(state->view);
 					values.dropUpdate();
 					responses.dropUpdate();
 					if (restoreDraft)
 						restoreRefusedDraft();
-					if (category == 1 && valuesFailed && !valuesAt.isEmpty() && !valuesBefore.isEmpty()) {
-						// A read that failed: the values from before, marked so.
-						shapeValues(valuesBefore);
-						if (values.rowCount() > 0)
-							values.setStale(true, said("From the read at %1.").arg(valuesAt));
-					}
+					// A read that failed: the values from before, marked so.
+					if (valuesFailed)
+						markHeld();
 					if (category == 3 && (responseId != state->endpointId || responses.rowCount() == 0))
 						shapeResponse(responseFailed && responseId == state->endpointId ? responseBefore
 						                                                                 : QHash<QString, QString>{});
@@ -6131,13 +6175,20 @@ QVariantMap DynamicConfiguratorProvider::detailsStatus() const
 		                           : said("Edited, not applied · %L1 changes").arg(changes));
 	}
 	if (const auto& last = p.outcomes[std::size_t(p.category - 1)];
-	    !last.text.isEmpty() && last.id == p.state->endpointId && last.session == p.state->view.session())
+	    !last.text.isEmpty() && last.id == p.state->endpointId && last.session == p.state->view.session()) {
+		// A read's line stands only over the values it speaks of.
+		if (!last.readAt.isEmpty() && p.heldValues.isEmpty())
+			return line(said("No values held · last read %1").arg(last.readAt));
+		if (!last.readAt.isEmpty() && p.changedSince)
+			return line(said("Read %1 · the device may have changed since").arg(last.readAt), false,
+			            said("A write, a Command or a Service was accepted after this read. Read shows the present values."));
 		return line(last.text, last.failed, last.tip);
+	}
 	if (p.category == 2)
 		return line(said("Not executed yet"));
 	if (p.category == 3)
 		return line(said("Not called yet"));
-	return line(p.values.rowCount() > 0 ? said("Read") : said("Not read yet"));
+	return line(p.heldValues.isEmpty() ? said("Not read yet") : said("Read"));
 }
 
 bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
@@ -6145,9 +6196,10 @@ bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
 	auto p = d;
 	if (!p->selectable())
 		return false;
-	// Keep a fresh Field or prepared request draft. An invalidated or
-	// cancelled request still needs explicit preparation on selection.
-	if (index.isValid() && index == p->selectedIndex && !p->state->staleData &&
+	// Keep a fresh Field, one that shows what was read, or a prepared request
+	// draft. An invalidated or cancelled request still needs explicit
+	// preparation on selection.
+	if (index.isValid() && index == p->selectedIndex && (!p->state->staleData || (p->category == 1 && !p->heldValues.isEmpty())) &&
 	    (p->category == 1 || p->state->view.editing()))
 		return true;
 	const auto endpoint = p->endpoints.endpoint(index);
@@ -6189,6 +6241,8 @@ bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
 	p->valuesAt.clear();
 	p->responseAt.clear();
 	p->valuesFailed = p->responseFailed = false;
+	p->heldValues.clear();
+	p->changedSince = false;
 	p->values.resetSnapshot(p->state->view);
 	// A Command's or Service's request starts at the device's defaults where
 	// it declares them, zero elsewhere (VL-1, the owner's answer of 12
@@ -6196,8 +6250,10 @@ bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
 	if (category != 1)
 		p->applyRequestDefaults();
 	p->requestStart = category != 1 ? p->requestBytes() : QByteArray{};
-	// A Service's response shows its structure before any call, "–" in
-	// every value; a Field not read yet shows its definition.
+	// A Field not read yet, and a Service's response before any call, show
+	// their structure, "–" in every value.
+	if (category == 1 && p->values.rowCount() == 0)
+		p->shapeValues();
 	p->responses.clear();
 	p->shapeResponse();
 	p->markSent();
@@ -6266,7 +6322,7 @@ void DynamicConfiguratorProvider::cancelEdit()
 	p->refusedDraft.clear();
 	p->applyRefused = false;
 	p->updating = true;
-	p->values.resetSnapshot(p->state->view);
+	p->showValues();
 	p->updating = false;
 	p->notify();
 }

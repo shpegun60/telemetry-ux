@@ -517,6 +517,18 @@ void itemValueBackToStart()
 	CHECK(history.undo() && history.count() == base + 2);
 }
 
+// DE-1: a read item's pane shows, before its run, the structure its value
+// will take.
+void unreadReadItem()
+{
+	Peer peer;
+	ux::DynamicBatch batch;
+	peer.attach(batch);
+	CHECK(batch.add(readRow(peer)) && batch.select(0));
+	const auto* values = qobject_cast<const ux::ValueModel*>(batch.values());
+	CHECK(values && values->shape() && values->rowCount() == 1);
+}
+
 // BA-4a: the selected item as Details shows it - its request's values,
 // edited live into the item as one step per value, the line from its bytes,
 // what Execute sent and what changed since, and Read | Write as one step.
@@ -1016,6 +1028,7 @@ int main(int argc, char** argv)
 {
 	QCoreApplication app(argc, argv);
 	requestArguments();
+	unreadReadItem();
 	itemValues();
 	itemDefaults();
 	itemValueBackToStart();

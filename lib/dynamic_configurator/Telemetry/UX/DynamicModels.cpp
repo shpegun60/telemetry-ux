@@ -1850,6 +1850,35 @@ struct ValueModel::Impl {
 		return true;
 	}
 
+	// The scalars under a node of the value shown, by path, without rows.
+	void collectTexts(const ins::NodeHandle& handle, const QVariantList& path, QHash<QString, QString>& out,
+	                  std::size_t& budget) const
+	{
+		const auto info = inspector.info(handle);
+		if (!info || budget == 0)
+			return;
+		if (info.value.kind != Kind::Struct && info.value.kind != Kind::Array) {
+			if (info.value.kind == Kind::Void)
+				return;
+			if (const auto scalar = inspector.scalar(handle)) {
+				--budget;
+				out.insert(pathKey(path), scalarText(scalar.value));
+			}
+			return;
+		}
+		for (std::uint32_t at = 0; at < info.value.children && budget > 0; ++at) {
+			const auto child = inspector.child(handle, at);
+			if (!child)
+				return;
+			const auto of = inspector.info(child.value);
+			if (!of)
+				return;
+			auto steps = path;
+			steps.append(of.value.arrayElement ? QVariant::fromValue(at) : QVariant(text(of.value.name)));
+			collectTexts(child.value, steps, out, budget);
+		}
+	}
+
 	// One row of a type and everything under it, from the schema alone,
 	// appended under parent; budget counts the rows still allowed.
 	void shapeRows(const telemetry::runtime::RuntimeSchema& schema, TypeId id, QString name, QVariantList path,
@@ -2539,6 +2568,16 @@ QHash<QString, QString> ValueModel::shownTexts()
 	for (const auto* row : std::as_const(impl_->tree.rows))
 		if (row->scalar && row->value != Impl::dash())
 			out.insert(Impl::pathKey(row->valuePath), row->value);
+	return out;
+}
+
+QHash<QString, QString> ValueModel::allTexts() const
+{
+	QHash<QString, QString> out;
+	if (impl_->shape || impl_->tree.roots.size() != 1 || !impl_->current())
+		return out;
+	std::size_t budget = shapeRowLimit;
+	impl_->collectTexts(impl_->tree.roots.front()->handle, {}, out, budget);
 	return out;
 }
 

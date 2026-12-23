@@ -95,11 +95,21 @@ struct Empty {};
 struct Device {
 	Config config{};
 	std::uint32_t reads = 0, writes = 0, commands = 0, services = 0;
+	std::array<float, 64> bins{};
 
 	Config read() noexcept
 	{
 		++reads;
 		return config;
+	}
+
+	// A Field that is itself an array, for the one table before and after a read.
+	std::array<float, 64> spectrum() noexcept
+	{
+		++reads;
+		for (std::size_t at = 0; at < bins.size(); ++at)
+			bins[at] = 0.5F + float(at);
+		return bins;
 	}
 
 	std::uint64_t serial() noexcept
@@ -168,7 +178,8 @@ inline constexpr telemetry::Model model{
         telemetry::service<&Device::inspect>("Inspect", device),
         telemetry::service<&Device::ping>("Ping", device),
         telemetry::service<&Device::empty>("Empty", device),
-        telemetry::service<&Device::scale>("Scale", device))};
+        telemetry::service<&Device::scale>("Scale", device),
+        telemetry::field<&Device::spectrum>("Spectrum", device))};
 inline constexpr telemetry::descriptor::Descriptor descriptor{model};
 inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<descriptor>();
 

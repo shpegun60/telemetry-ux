@@ -353,6 +353,25 @@ ThemedPane {
         return !shown ? [name, value] : typeFirst ? [name, type, value] : [name, value, type]
     }
 
+    // The room a value of a type may need, in characters: a value not read
+    // yet takes it, so the Value column and a grid's lines are the same
+    // before the read and after it.
+    QtObject {
+        id: typeRoom
+        readonly property var numbers: ({bool: 5, u8: 3, i8: 4, u16: 5, i16: 6, u32: 10, i32: 11,
+                                         u64: 20, i64: 20, f32: 14, f64: 20})
+        // A number's or a bool's longest; an enum's longest name of the
+        // choices given; 0 where the type does not say.
+        function chars(typeText, choices) {
+            const known = numbers[typeText]
+            if (known !== undefined)
+                return known
+            let most = 0
+            for (let i = 0; choices !== undefined && i < choices.length; ++i)
+                most = Math.max(most, String(choices[i].label).replace(/ \(-?\d+\)$/, "").length)
+            return most
+        }
+    }
     // The panel's one primary action: Apply, Execute or Call.
     component AccentButton: Button {
         font.weight: Type.headingWeight
@@ -1242,6 +1261,8 @@ ThemedPane {
         property var cellStepText: null
         property bool cellsLocked: false
         readonly property bool isGrid: gridCells.length > 0
+        // A grid row's values are from before the device changed.
+        property bool cellStale: false
         // An array whose rows are grid rows: open, it carries their offsets.
         property bool gridParent: false
         property int gridItems: 0
@@ -1315,7 +1336,14 @@ ThemedPane {
             depth >= 1 && parentEnd > 0 ? qsTr("in %1").arg(cellPath.substring(0, parentEnd)) : "",
             unsentWords, valueBeyond, cellHint, valueHint].filter(function(part) { return part.length > 0 }).join("\n")
         Accessible.description: accessibleText
-        readonly property real measuredValue: valueCell.item && typeof valueCell.item.textWidth === "number" ? valueCell.item.textWidth : 0
+        readonly property real measuredValue: {
+            const shown = valueCell.item && typeof valueCell.item.textWidth === "number" ? valueCell.item.textWidth : 0
+            // A Field not read yet keeps the column its values will need.
+            return panel.selectedCategory === 1 && cellValue === "\u2013" && shown > 0
+                ? Math.max(shown, Math.ceil(digitMetrics.advanceWidth("0".repeat(typeRoom.chars(cellType)))) + valueCell.item.unitSlot)
+                : shown
+        }
+        FontMetrics { id: digitMetrics; font.family: Type.fixedFamily; font.pixelSize: Type.bodyPixels }
         function noteMeasured() {
             if (valueCell.item)
                 panel.noteValue(measuredValue, valueCell.item.numeric === true)
@@ -1480,6 +1508,8 @@ ThemedPane {
                     active: cellRow.current && !!cellRow.treeView && cellRow.treeView.activeFocus
                     highlighted: cellRow.highlighted
                     locked: cellRow.cellsLocked
+                    stale: cellRow.cellStale
+                    roomChars: function(element) { return typeRoom.chars(element.typeText, element.editorChoices) }
                     unit: cellRow.gridCount > 0 && typeof cellRow.gridCells[0].unit === "string" ? cellRow.gridCells[0].unit : ""
                     unitWidth: panel.widestUnit
                     reducedMotion: panel.reducedMotion
@@ -2100,6 +2130,7 @@ ThemedPane {
                             gridCells: gridRow && model.gridCells !== undefined ? model.gridCells : []
                             gridParent: model.gridParent === true
                             gridItems: itemCount
+                            cellStale: stale
                             cellsLocked: panel.changesOff || panel.providerBusy
                             cellSetText: function(index, text) {
                                 const values = panel.valuesModel
@@ -2303,6 +2334,7 @@ ThemedPane {
                             gridCells: gridRow && model.gridCells !== undefined ? model.gridCells : []
                             gridParent: model.gridParent === true
                             gridItems: itemCount
+                            cellStale: stale
                             cellsLocked: true
                             cellName: gridRow && name.indexOf("\u2026") > 0 ? name.substring(0, name.indexOf("\u2026")) + "]" : name
                             cellType: gridRow ? "" : typeText; cellHint: stale && staleNote.length > 0 ? staleNote : detail

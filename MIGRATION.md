@@ -72,6 +72,16 @@ Compatible additions, for `1.1.0`. An application changes nothing.
   the rows. The menu's *Copy row* is now *Copy with titles*.
   `TablePane` adds `stay`, `stayShown` and its keys; a host that read its `view` sees only the columns that
   scroll (the ones that stay are a second view).
+- **Details draws one table before and after the first read.** A Field not read yet shows its value table
+  with a dash (`–`) where each value will stand (the definition table stays only while the schema is not
+  known), so the same rows, folds and cells per line are there when the values come. So does an unread read
+  item in the Batch's pane. An unread Field's `values` model now holds its structure: `shape` is true and
+  `rowCount()` is 1, where it was 0; ask `shape` before reading "has rows" as "has values".
+- **A value once read stays on show** until it is read again, another endpoint is picked or the connection
+  ends. After a write, a Command or a Service accepted elsewhere it is muted and italic, with *Read 12:44:44
+  · the device may have changed since* (tooltip *A write, a Command or a Service was accepted after this
+  read. Read shows the present values.*) and *From the read at 12:44:44.* under the table. Where nothing can
+  be kept the line says *No values held · last read 12:44:44*.
 
 ## 1.0.1, with SDK 1.0.1 (December 2026)
 

@@ -23,6 +23,10 @@ Item {
     property bool highlighted: false
     // Changes off or the owner busy: the values show, nothing opens.
     property bool locked: false
+    // The values are from before something changed the device: muted, italic.
+    property bool stale: false
+    // function(element): the characters a value of its type may take.
+    property var roomChars: function(element) { return 1 }
     // The elements' one unit, once after the last cell, in a slot as wide as
     // the table's widest unit so the cells line up with the values above.
     property string unit: ""
@@ -47,6 +51,9 @@ Item {
     property font font: Qt.application.font
     readonly property font numberFont: font.pixelSize > 0 ? Qt.font({ family: Type.fixedFamily, pixelSize: font.pixelSize })
                                                           : Qt.font({ family: Type.fixedFamily, pointSize: font.pointSize })
+    readonly property font staleFont: Qt.font(numberFont.pixelSize > 0
+        ? { family: Type.fixedFamily, pixelSize: numberFont.pixelSize, italic: true }
+        : { family: Type.fixedFamily, pointSize: numberFont.pointSize, italic: true })
     FontMetrics { id: numbers; font: grid.numberFont }
 
     readonly property int count: offsets ? offsetCount : (cells ? cells.length : 0)
@@ -54,14 +61,15 @@ Item {
     readonly property real gap: Type.columnGap
     // The widest number of this row, whole, with the editor's padding on
     // both sides; the table's widest when its owner shares it, so every grid
-    // row of a table lays out alike. Measured from the values, not from what
-    // the type could hold: a u16's 65535 would take four to a line from a
-    // table of small numbers. A wider value lays the table out again, once.
+    // row of a table lays out alike. A cell not read yet counts what its type
+    // may need, so a table keeps its lines and cells per line when its
+    // values come; a value wider still lays the table out again, once.
     readonly property real ownWidest: {
         let most = numbers.advanceWidth("+7")
         if (!offsets)
             for (let i = 0; i < count; ++i)
-                most = Math.max(most, numbers.advanceWidth(String(cells[i].value)))
+                most = Math.max(most, numbers.advanceWidth(cells[i].value === "–"
+                    ? "0".repeat(roomChars(cells[i])) : String(cells[i].value)))
         return Math.ceil(most) + 2 * Type.tight
     }
     property real sharedWidest: 0
@@ -152,6 +160,8 @@ Item {
             readonly property var element: grid.cells[index] !== undefined ? grid.cells[index] : ({})
             readonly property bool beyond: typeof element.beyond === "number" && element.beyond !== 0
             readonly property bool current: grid.active && grid.column === index
+            // No value yet: not read, not called.
+            readonly property bool noValue: element.value === "\u2013"
             objectName: "gridCell"
             x: grid.cellX(index)
             y: grid.cellY(index)
@@ -160,8 +170,8 @@ Item {
             visible: grid.editing !== index || !grid.editorOpen
             Accessible.role: Accessible.Cell
             Accessible.name: {
-                const shown = String(element.value || "")
-                const spoken = grid.unit.length > 0 && shown.length > 0 && shown !== "–"
+                const shown = noValue ? qsTr("not read") : String(element.value || "")
+                const spoken = grid.unit.length > 0 && shown.length > 0 && !noValue
                     ? qsTr("%1 %2").arg(shown).arg(grid.unit) : shown
                 return qsTr("%1, %2").arg(element.name || "").arg(spoken)
             }
@@ -183,12 +193,13 @@ Item {
                 horizontalAlignment: Text.AlignRight
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
-                font: grid.numberFont
+                font: grid.stale && !cell.noValue ? grid.staleFont : grid.numberFont
                 text: String(cell.element.value === undefined ? "" : cell.element.value)
                 // A reading past the device's range in the warning colour,
                 // with its corner mark and its words in the tooltip (VL-3).
                 color: cell.beyond ? Theme.warning
-                    : grid.highlighted ? Theme.selectedForeground : Theme.textPrimary
+                    : grid.highlighted ? Theme.selectedForeground
+                    : grid.stale || cell.noValue ? Theme.textMuted : Theme.textPrimary
             }
             // Past the device's range: a corner, never colour alone.
             Item {

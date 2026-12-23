@@ -458,6 +458,11 @@ public:
 	// takes to keep a table as it was. Scalars only; "–" is left out. The
 	// first level under the root is loaded first: a table shows it at once.
 	[[nodiscard]] QHash<QString, QString> shownTexts();
+	// Every scalar of the value the rows show, loaded or not, by path: what a
+	// later resetShape() needs to show all that was read, folded branches and
+	// their summaries too. At most shapeRowLimit of them; none for a
+	// structure-only state.
+	[[nodiscard]] QHash<QString, QString> allTexts() const;
 	// The next reset shows the same thing again, newer (a read, a call, a
 	// run that just finished): its rows say which values changed
 	// (UpdatedRole). Any other reset compares nothing.

@@ -287,17 +287,20 @@ void metadataBeforeRead(Window& ui, ux::DynamicConfiguratorProvider& provider,
 	provider.setAllowMutations(false);
 	click(*ui.window, control(ui.treePanel, "endpointRow", "name", QStringLiteral("Config")));
 	CHECK(provider.selection().endsWith(QStringLiteral("Config")));
-	CHECK(peer.fieldReads() == 0 && provider.values()->rowCount() == 0);
+	// The table it will have, with dashes: its structure, no values.
+	CHECK(peer.fieldReads() == 0 && provider.values()->rowCount() == 1);
+	CHECK(provider.values()->property("shape").toBool());
 	// The struct by its name (descriptor v3.1): inspector_qml::demo::Config.
 	CHECK(provider.selectionInfo().value(QStringLiteral("typeText")).toString() == QStringLiteral("demo::Config"));
 	CHECK(provider.selectionInfo().value(QStringLiteral("wireBytes")).toUInt() > 8);
 	CHECK(provider.selectionInfo().value(QStringLiteral("readable")).toBool());
 	ui.page("details", 320, 820);
-	auto* tree = control(ui.details, "metadataTree");
+	// One table before and after the read: the value table, its structure.
+	auto* tree = control(ui.details, "valueTree");
 	// The Field's own row is the table's root, open, with its members under it (spec A).
-	CHECK(await([&] { return visual(tree, QStringLiteral("endpointRow"), QStringLiteral("name"), QStringLiteral("Gain")); }));
-	CHECK(visual(tree, QStringLiteral("endpointRow"), QStringLiteral("name"), QStringLiteral("Config")));
-	CHECK(control(tree, "endpointRow", "name", QStringLiteral("Gain"))->property("typeText").toString() == "f32");
+	CHECK(await([&] { return visual(tree, QStringLiteral("valueRow"), QStringLiteral("cellName"), QStringLiteral("Gain")); }));
+	CHECK(visual(tree, QStringLiteral("valueRow"), QStringLiteral("cellName"), QStringLiteral("Config")));
+	CHECK(control(tree, "valueRow", "cellName", QStringLiteral("Gain"))->property("cellType").toString() == "f32");
 	const auto root = provider.definitions()->index(0, 0, provider.definitionRootIndex());
 	CHECK(root.isValid());
 	if (provider.definitions()->canFetchMore(root)) provider.definitions()->fetchMore(root);
@@ -315,11 +318,11 @@ void metadataBeforeRead(Window& ui, ux::DynamicConfiguratorProvider& provider,
 	geometry(*ui.window, control(ui.details, "endpointStatusLine"));
 	CHECK(control(ui.details, "endpointStatusLine")->property("text").toString() == QStringLiteral("Not read yet"));
 	for (const auto& name : {"Gain", "Counter"}) {
-		auto* row = control(tree, "endpointRow", "name", QString::fromLatin1(name));
+		auto* row = control(tree, "valueRow", "cellName", QString::fromLatin1(name));
 		std::printf("Metadata geometry %s width=%.1f height=%.1f implicit=%.1f\n", name,
 		    row->width(), row->height(), row->implicitHeight());
 	}
-	CHECK(peer.fieldReads() == 0 && provider.values()->rowCount() == 0);
+	CHECK(peer.fieldReads() == 0 && provider.values()->rowCount() == 1);
 	ui.capture("details-unread-320");
 	ui.page("details", 480, 820); geometry(*ui.window, tree, tree->property("rows").toInt() * 20); ui.capture("details-unread-480");
 	provider.setAllowMutations(true);
@@ -379,7 +382,7 @@ void previewVisibility(Window& ui, ux::DynamicConfiguratorProvider& provider,
         CHECK(std::abs(row->height() - row->implicitHeight()) < 0.5);
         CHECK(row->height() > 0 && row->width() >= tree->width());
 	}
-	CHECK(provider.values()->rowCount() == 0); // previews never publish a Details snapshot.
+	CHECK(provider.values()->property("shape").toBool()); // previews never publish a Details snapshot.
 	ui.capture("tree-preview-480");
 	ui.page("tree", 320, 820);
 	ui.capture("tree-preview-320");
@@ -441,7 +444,7 @@ void previewVisibility(Window& ui, ux::DynamicConfiguratorProvider& provider,
         const auto capture = QStringLiteral("tree-metadata-only-%1").arg(width).toLatin1();
         ui.capture(capture.constData());
     }
-    CHECK(peer.fieldReads() == beforeLayoutReads && provider.values()->rowCount() == 0);
+    CHECK(peer.fieldReads() == beforeLayoutReads && provider.values()->property("shape").toBool());
     CHECK(ui.treePanel->setProperty("previewValues", true));
 	ui.page("details", 480, 820);
 	CHECK(await([&] { return !session.busy(); }));

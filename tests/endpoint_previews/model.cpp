@@ -522,7 +522,7 @@ void watchLeavesAndPaths() {
 	CHECK(leaves.matches(schema));
 	const auto fields = schema.endpoints(telemetry::descriptor::Category::Field);
 	const auto services = schema.endpoints(telemetry::descriptor::Category::Service);
-	CHECK(fields.size() == 2 && !services.empty());
+	CHECK(fields.size() == 3 && !services.empty());
 	const auto config = fields[0].typeId, serial = fields[1].typeId;
 	const auto members = schema.members(config);
 	CHECK(members.size() == 7);

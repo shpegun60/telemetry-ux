@@ -1045,11 +1045,13 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		                   row.operation == client::Operation::FieldWrite;
 		values.setSection(field ? ValueModel::Section::Value : ValueModel::Section::Request);
 		if (row.operation == client::Operation::FieldRead) {
-			// The value read is the item's values; it has no response. Before
-			// its run the pane shows the Field's definition (the provider's).
+			// The value read is the item's values; it has no response. Without
+			// one, the structure it will have, "\u2013" in every value.
 			if (row.hasValue && snapshot.isCurrent()) {
 				responses.clear();
 				values.resetSnapshot(snapshot);
+			} else if (schema.type(row.responseType)) {
+				values.resetShape(schema, row.responseType, ValueModel::Section::Value);
 			}
 			return;
 		}

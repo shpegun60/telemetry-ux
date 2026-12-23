@@ -1085,28 +1085,33 @@ static void fieldReadJourney()
 		return out;
 	};
 	const auto status = [&] { return control(panel, "endpointStatusLine")->property("text").toString(); };
-	// Not read: the Field's definition - its root open and every member
-	// under it, "–" where each value will be - and the status line says it
-	// once. Its members come from the host's schema (no previews here).
+	// Not read: the table the values will take - the root open and every
+	// member under it, "–" where each value will be - and the status line
+	// says it once. Its members come from the host's schema (no previews here).
 	const QStringList once = QStringList{QStringLiteral("Config")} + members;
-	CHECK(until([&] { return names(settled(QStringLiteral("endpointRow"))) == once; }));
-	CHECK(settled(QStringLiteral("valueRow")).isEmpty());
+	CHECK(until([&] { return names(settled(QStringLiteral("valueRow"))) == once; }));
+	CHECK(settled(QStringLiteral("endpointRow")).isEmpty());
 	CHECK(status() == QStringLiteral("Not read yet"));
-	CHECK(config.values()->rowCount() == 0);
+	CHECK(config.values()->rowCount() == 1 && config.values()->property("shape").toBool());
 	{
-		QList<QQuickItem*> labels;
-		collectRows(details, QStringLiteral("metadataValueLabel"), labels);
-		int dashes = 0, blanks = 0;
-		for (auto* label : labels) {
-			dashes += label->property("text").toString() == QStringLiteral("\u2013") ? 1 : 0;
-			blanks += label->property("text").toString().isEmpty() ? 1 : 0;
-		}
-		// Every member "–"; the open root row nothing.
-		CHECK(dashes == int(members.size()) && blanks == 1);
+		const auto lines = settled(QStringLiteral("valueRow"));
+		int dashes = 0;
+		for (const auto& line : lines)
+			dashes += line.endsWith(QStringLiteral("|\u2013")) ? 1 : 0;
+		// Every scalar member "–".
+		CHECK(dashes == int(members.size()) - 1);
+	}
+	{
+		// The folded array says it where its summary will stand.
+		int folded = 0;
+		for (auto* summary : allItems(panel, QStringLiteral("foldedSummary")))
+			folded += summary->property("text").toString() == QStringLiteral("\u2013") ? 1 : 0;
+		CHECK(folded == 1);
 	}
 	auto* read = control(panel, "refreshButton");
 	CHECK(device.reads == 0);
-	FrameWatch firstPress{*window, details, once, once};
+	// Every frame drawn holds that one table.
+	FrameWatch firstPress{*window, details, once, {}};
 	click(*window, *read, panel);
 	// In flight: "Reading…", off, and the same message on the status line.
 	CHECK(read->property("text").toString() == QStringLiteral("Reading\u2026") && !read->isEnabled());
@@ -1148,10 +1153,12 @@ static void fieldReadJourney()
 	select(config, "Serial");
 	events();
 	select(config, "Config");
-	CHECK(until([&] { return names(settled(QStringLiteral("endpointRow"))) == once; }));
+	// Picking another lets the values go: the same table again, with dashes.
+	CHECK(until([&] { return names(settled(QStringLiteral("valueRow"))) == once; }));
+	CHECK(settled(QStringLiteral("endpointRow")).isEmpty());
 	{
 		QList<QQuickItem*> rows;
-		collectRows(details, QStringLiteral("endpointRow"), rows);
+		collectRows(details, QStringLiteral("valueRow"), rows);
 		for (auto* row : rows)
 			CHECK(!row->property("current").toBool());
 	}
@@ -1260,6 +1267,222 @@ static void fieldReadFromDefinition()
 	events();
 	CHECK(warnings == 0);
 	std::printf("Dynamic QML Field read from its definition rows=%d warnings=0\n", int(once.size()));
+}
+
+// One table before and after the first read (DE-1): an array Field and a
+// struct with arrays, at three widths - the same rows, folds, lines and cells
+// per line, what the user opened still open, and no frame with another table.
+// Then what was read stays on show, muted, after a change accepted elsewhere;
+// a Field picked again says that nothing is held; a first read that fails.
+static QStringList tableShape(QQuickItem* details)
+{
+	QList<QQuickItem*> rows;
+	collectRows(details, QStringLiteral("valueRow"), rows);
+	std::sort(rows.begin(), rows.end(), [&](QQuickItem* a, QQuickItem* b) {
+		return a->mapToItem(details, QPointF{}).y() < b->mapToItem(details, QPointF{}).y();
+	});
+	auto* table = details->findChild<QQuickItem*>(QStringLiteral("valueTree"));
+	QStringList out{QStringLiteral("rows %1").arg(table ? table->property("rows").toInt() : -1)};
+	for (auto* row : rows) {
+		// What the pane shows: the table keeps a row or two past its edge.
+		if (row->mapToItem(details, QPointF{}).y() >= details->height())
+			continue;
+		QString line = QStringLiteral("%1|%2|%3|%4")
+		                   .arg(row->property("cellName").toString(), row->property("cellType").toString())
+		                   .arg(int(row->property("expanded").toBool()))
+		                   .arg(row->height());
+		QList<QQuickItem*> grids;
+		collectRows(row, QStringLiteral("gridCells"), grids);
+		for (auto* grid : grids)
+			line += QStringLiteral("|%1 cells, %2 a line, %3 lines")
+			            .arg(grid->property("count").toInt())
+			            .arg(grid->property("perLine").toInt())
+			            .arg(grid->property("lines").toInt());
+		out << line;
+	}
+	return out;
+}
+
+static QStringList gridTexts(QQuickItem* details)
+{
+	QStringList out;
+	for (auto* label : allItems(details, QStringLiteral("gridCellValue")))
+		out << label->property("text").toString();
+	return out;
+}
+
+static void oneTableBeforeAndAfterTheRead()
+{
+	Harness h;
+	giveSchema(h);
+	Provider p{h.binding.get()}, other{h.binding.get()};
+	other.setAllowMutations(true);
+	QQmlEngine engine;
+	engine.rootContext()->setContextProperty(QStringLiteral("fieldProvider"), &p);
+	QQmlComponent component{&engine};
+	component.setData(R"qml(import QtQuick
+import QtQuick.Window
+import Telemetry.UX
+Window { width: 714; height: 900; visible: true
+    FieldEditor { objectName: "panel"; anchors.fill: parent; provider: fieldProvider }
+})qml", QUrl{QStringLiteral("qrc:/OneTable.qml")});
+	if (component.isError())
+		std::fprintf(stderr, "%s\n", qPrintable(component.errorString()));
+	std::unique_ptr<QObject> root{component.create()};
+	auto* window = qobject_cast<QQuickWindow*>(root.get());
+	CHECK(window);
+	auto* panel = control(window->contentItem(), "panel");
+	const QString shots = qEnvironmentVariable("TELEMETRY_GRID_SHOTS");
+	const auto settle = [] {
+		for (int i = 0; i < 4; ++i) {
+			events();
+			QTest::qWait(30);
+		}
+	};
+	select(p, "Config");
+	auto* details = detailsOf(panel);
+	const auto status = [&] { return control(panel, "endpointStatusLine")->property("text").toString(); };
+	const auto read = [&] {
+		click(*window, *control(panel, "refreshButton"), panel);
+		h.pump();
+		settle();
+	};
+	for (const int width : {420, 714, 1200}) {
+		window->setWidth(width);
+		for (const char* name : {"Spectrum", "Config"}) {
+			select(p, "Serial");
+			settle();
+			select(p, name);
+			settle();
+			auto* table = details->findChild<QQuickItem*>(QStringLiteral("valueTree"));
+			CHECK(table && until([&] { return table->isVisible() && table->property("rows").toInt() > 1; }));
+			// Nothing is read: no read was asked for, changes being off.
+			CHECK(!visibleItem(details, QStringLiteral("metadataTree")));
+			if (std::string_view(name) == "Config") {
+				QList<QQuickItem*> rows;
+				collectRows(details, QStringLiteral("valueRow"), rows);
+				bool opened = false;
+				for (auto* row : rows)
+					if (row->property("cellName").toString() == QStringLiteral("samples")) {
+						QMetaObject::invokeMethod(table, "expand", Q_ARG(int, row->property("row").toInt()));
+						opened = true;
+					}
+				CHECK(opened);
+				settle();
+			}
+			const auto before = tableShape(details);
+			const auto texts = gridTexts(details);
+			CHECK(!texts.isEmpty() && texts.count(QStringLiteral("\u2013")) == texts.size());
+			if (!shots.isEmpty())
+				window->grabWindow().save(QStringLiteral("%1/de1-%2-%3-before.png")
+				                              .arg(shots, QString::fromLatin1(name)).arg(width));
+			int frames = 0, wrong = 0;
+			const auto watched = QObject::connect(window, &QQuickWindow::afterAnimating, window, [&] {
+				const auto shown = tableShape(details);
+				++frames;
+				if (shown != before && ++wrong == 1)
+					std::fprintf(stderr, "another table in a frame: %s\n", qPrintable(shown.join(QStringLiteral("; "))));
+			});
+			read();
+			QObject::disconnect(watched);
+			CHECK(frames > 0 && wrong == 0);
+			const auto after = tableShape(details);
+			if (after != before)
+				std::fprintf(stderr, "%s at %d\n before: %s\n after: %s\n", name, width,
+				             qPrintable(before.join(QStringLiteral("; "))), qPrintable(after.join(QStringLiteral("; "))));
+			CHECK(after == before);
+			CHECK(!gridTexts(details).contains(QStringLiteral("\u2013")));
+			CHECK(status().startsWith(QStringLiteral("Read ")));
+			if (!shots.isEmpty())
+				window->grabWindow().save(QStringLiteral("%1/de1-%2-%3-after.png")
+				                              .arg(shots, QString::fromLatin1(name)).arg(width));
+		}
+	}
+	// A Command accepted elsewhere: what was read stays, muted and said so;
+	// a branch never opened keeps its summary.
+	window->setWidth(714);
+	select(p, "Serial");
+	settle();
+	select(p, "Config");
+	settle();
+	read();
+	const auto shown = tableShape(details);
+	// The members' values; a branch's own is its member count while its rows
+	// are the device's, and shows as its summary either way.
+	const auto values = [&] {
+		static const QRegularExpression count(QStringLiteral("\\|\\d+ child(ren)?$"));
+		return tableRows(details, QStringLiteral("valueRow")).replaceInStrings(count, QStringLiteral("|"));
+	};
+	const auto held = values();
+	const QString at = status().section(QLatin1Char(' '), 1, 1);
+	const auto summary = [&] {
+		for (auto* row : allItems(details, QStringLiteral("valueRow")))
+			if (row->property("cellName").toString() == QStringLiteral("samples")) {
+				QList<QQuickItem*> found;
+				collectRows(row, QStringLiteral("foldedSummary"), found);
+				return found.isEmpty() ? QString{} : found.first()->property("text").toString();
+			}
+		return QString{};
+	};
+	const auto summed = summary();
+	select(other, "Reset");
+	CHECK(other.executeCommand());
+	h.pump();
+	settle();
+	CHECK(values() == held && tableShape(details) == shown);
+	CHECK(summary() == summed && summed != QStringLiteral("\u2013"));
+	CHECK(p.values()->property("stale").toBool());
+	CHECK(p.values()->property("staleNote").toString() == QStringLiteral("From the read at %1.").arg(at));
+	CHECK(status() == QStringLiteral("Read %1 \u00b7 the device may have changed since").arg(at));
+	CHECK(control(panel, "endpointStatus") &&
+	      p.detailsStatus().value(QStringLiteral("tip")).toString() ==
+	          QStringLiteral("A write, a Command or a Service was accepted after this read. Read shows the present values."));
+	CHECK(control(panel, "valueSectionCaption")->property("text").toString() ==
+	      QStringLiteral("From the read at %1.").arg(at));
+	// Picked again as it is: still there.
+	select(p, "Config");
+	settle();
+	CHECK(values() == held);
+	if (!shots.isEmpty())
+		window->grabWindow().save(shots + QStringLiteral("/de1-stale.png"));
+	// The array's cells, muted with the rest.
+	select(p, "Spectrum");
+	settle();
+	read();
+	select(other, "Reset");
+	CHECK(other.executeCommand());
+	h.pump();
+	settle();
+	for (auto* label : allItems(details, QStringLiteral("gridCellValue")))
+		CHECK(label->property("font").value<QFont>().italic() &&
+		      label->property("text").toString() != QStringLiteral("\u2013"));
+	if (!shots.isEmpty())
+		window->grabWindow().save(shots + QStringLiteral("/de1-stale-array.png"));
+	// Read earlier, nothing held: another Field was picked in between.
+	const QString when = status().section(QLatin1Char(' '), 1, 1);
+	select(p, "Serial");
+	settle();
+	select(p, "Spectrum");
+	settle();
+	CHECK(status() == QStringLiteral("No values held \u00b7 last read %1").arg(when));
+	CHECK(gridTexts(details).count(QStringLiteral("\u2013")) == gridTexts(details).size());
+	// A first read that fails: the same table, "\u2013", nothing stale.
+	select(p, "Serial");
+	settle();
+	select(p, "Config");
+	settle();
+	const auto unread = tableShape(details);
+	CHECK(p.refresh());
+	static_cast<void>(h.storage->execute(h.storage->offered(), false));
+	h.storage->now += 30001;
+	h.storage->owner.process(h.storage->now);
+	h.binding->poll();
+	settle();
+	CHECK(status().startsWith(QStringLiteral("Read failed ")));
+	CHECK(tableShape(details) == unread && !p.values()->property("stale").toBool());
+	root.reset();
+	events();
+	std::printf("Dynamic QML one table before and after the read\n");
 }
 
 static void threePanelsRetirementAndReconnect()
@@ -2295,6 +2518,8 @@ int main(int argc, char** argv)
 		serviceResponseJourney();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("read"))
 		fieldReadJourney();
+	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("one-table"))
+		oneTableBeforeAndAfterTheRead();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("read-definition"))
 		fieldReadFromDefinition();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("unknown"))
