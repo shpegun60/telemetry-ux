@@ -111,7 +111,7 @@ void writePaced(const QString& folder, qint64 seconds)
     store.stop();
     const bool finished = waitFor([&] { return store.progress().state == RecordingStore::State::Finished; });
     const double lag = double(timer.elapsed()) / 1000.0 - submitted;
-    std::printf("BENCH paced-write %s: %lld samples (%lld frames) in %.1f s real time, peak queue %lld frames of 128, drained %.3f s after the last frame %s\n",
+    std::printf("BENCH paced-write %s: %lld samples (%lld frames) in %.1f s real time, peak queue %lld frames, drained %.3f s after the last frame %s\n",
                 finished && !refused ? "OK" : "FELL BEHIND", (long long)generator.samples(), (long long)frames, submitted,
                 (long long)peak, lag, qPrintable(store.progress().error));
 }

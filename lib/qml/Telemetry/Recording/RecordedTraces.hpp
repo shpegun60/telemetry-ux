@@ -77,7 +77,8 @@ class RecordedTraces : public QObject {
     // hasSamples}, in the catalogue's order. Whether one is plotted is the
     // traces' (plotted).
     Q_PROPERTY(QVariantList values READ values NOTIFY runsChanged)
-    // The catalogue stopped at 4,096 series: earlier ones are not offered.
+    // The catalogue stopped at recording::recordingValues series, one session of a full
+    // Watchlist, newest first: earlier ones are not offered.
     Q_PROPERTY(bool catalogLimited READ catalogLimited NOTIFY runsChanged)
     // Reads in flight; a plotted value not read yet; a state with more
     // changes than are kept (65,536).

@@ -19,6 +19,7 @@
 #include <QtSql/QSqlQuery>
 #include <algorithm>
 #include <deque>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -111,6 +112,14 @@ constexpr qsizetype maxPath = 2048;
 constexpr int busyMs = 1000;
 constexpr int maxLockedMs = 10 * 60 * 1000;
 constexpr qint64 maxQueuedBytes = 64 * 1024 * 1024;
+// A pause of the disk is over only when the queue is empty again, so the worker has to write
+// faster than a long list is read. Each value's readings lie together, so every request touches
+// up to 32 pages of the file: many requests in one transaction, the pages in use in memory and
+// a rare checkpoint write such a page once where it was written for each reading (README.md has
+// the measurements). A transaction ends sooner when nothing waits.
+constexpr int transactionRequests = 1024;
+constexpr int cacheKiB = 16 * 1024;
+constexpr int checkpointPages = 8000; // of 4 KiB: a -wal file of about 32 MB
 using Item = std::variant<RecordedSession, RecordedFrame>;
 // The longest description leaves room for reads in the queue it waits in.
 static_assert(recordingQueueBytes >= recordingDescriptionBytes + 1024 * qint64(sizeof(Item)) &&
@@ -333,6 +342,19 @@ public:
         if (!result.exec()) fail(result.lastError());
         return result;
     }
+    QSqlQuery prepared(const QString& text)
+    {
+        QSqlQuery result(db_);
+        if (!result.prepare(text)) fail(result.lastError());
+        return result;
+    }
+    // The same statement again, with other values.
+    static void run(QSqlQuery& prepared, std::initializer_list<QVariant> values)
+    {
+        int at = 0;
+        for (const auto& value : values) prepared.bindValue(at++, value);
+        if (!prepared.exec()) fail(prepared.lastError());
+    }
     QVariant scalar(const QString& text, const QVariantList& values = {})
     {
         auto result = query(text, values);
@@ -396,9 +418,16 @@ void insertSession(Sql& sql, qint64 run, const RecordedSession& session, FieldWi
     sql.query(QStringLiteral("INSERT INTO events(run,session,kind,reason) VALUES(?,?,'session',?)"),
         {run, session.key, session.reason});
 }
-void insertFrame(Sql& sql, qint64 run, const RecordedFrame& frame, const FieldWidths& widths)
+// The two statements every frame runs, one of them for each value of it: prepared once.
+struct FrameInserts {
+    explicit FrameInserts(Sql& sql)
+        : batch(sql.prepared(QStringLiteral("INSERT INTO batches VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"))),
+          sample(sql.prepared(QStringLiteral("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?)"))) {}
+    QSqlQuery batch, sample;
+};
+void insertFrame(Sql& sql, FrameInserts& inserts, qint64 run, const RecordedFrame& frame, const FieldWidths& widths)
 {
-    sql.query(QStringLiteral("INSERT INTO batches VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"),
+    Sql::run(inserts.batch,
         {run, frame.sequence, frame.session, frame.cycle, frame.portion, frame.startedNs,
             frame.completedNs, frame.utcMs, frame.status, frame.dispatch, frame.endpointStatus,
             frame.codec, frame.valueStatus, int(frame.operation), int(frame.disposition)});
@@ -414,7 +443,7 @@ void insertFrame(Sql& sql, qint64 run, const RecordedFrame& frame, const FieldWi
         const QVariant raw = row.width ? QVariant(QByteArray(reinterpret_cast<const char*>(row.raw.data()), row.width))
             : QVariant(QMetaType(QMetaType::QByteArray));
         // No time of its own: a sample's time is its batch's end (batches.end_ns).
-        sql.query(QStringLiteral("INSERT INTO samples VALUES(?,?,?,?,?,?,?,?)"),
+        Sql::run(inserts.sample,
             {run, frame.session, qint64(row.field), frame.sequence, i, row.status, row.valueStatus, raw});
     }
     if (frame.status != 0 || frame.dispatch != 0 || frame.endpointStatus != 0 || frame.codec != 0 ||
@@ -699,6 +728,8 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                 Sql::fail(QStringLiteral("SQLite did not enable WAL recording."));
             sql.query(QStringLiteral("PRAGMA synchronous=FULL"));
             sql.query(QStringLiteral("PRAGMA foreign_keys=ON"));
+            sql.query(QStringLiteral("PRAGMA cache_size=-%1").arg(cacheKiB));
+            sql.query(QStringLiteral("PRAGMA wal_autocheckpoint=%1").arg(checkpointPages));
             // Version 7, the compact layout. A run is named by an integer, its UUID
             // kept once in runs. A sample is a row of its own, keyed so that one
             // value's readings are a range of one B-tree (WITHOUT ROWID: the key
@@ -744,6 +775,7 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
             FieldWidths widths;
             insertSession(sql, runKey, context.initialSession, widths);
             sql.commit();
+            FrameInserts inserts(sql);
             {
                 QMutexLocker lock(&state->mutex);
                 state->progress.databasePath = path;
@@ -806,10 +838,10 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                     // transaction open while never adding a sample frame.
                     commit();
                 } else {
-                    insertFrame(sql, runKey, *frame, widths);
+                    insertFrame(sql, inserts, runKey, *frame, widths);
                     ++transactionFrames;
                 }
-                if (transactionFrames >= 64) commit();
+                if (transactionFrames >= transactionRequests) commit();
             }
             commit();
             QString reason;

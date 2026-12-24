@@ -490,6 +490,57 @@ void pauseOfTheDisk(const QString& root)
         CHECK(blocker.scalar(QStringLiteral("SELECT count(*) FROM events WHERE kind='gap'")).toInt() == 0);
     }
 }
+// What waited has to be written faster than the reads go on, or the queue fills after the pause.
+// That is told by the bytes written, not by a clock. Once the recording has some length each
+// value's readings lie on pages of their own, and written in short transactions such a page
+// goes to the disk for almost every reading. Another reader keeps the -wal file from starting
+// over, so that its size is all that was written.
+void backlogIsWrittenOnce(const QString& root)
+{
+    constexpr int values = 1024, earlier = 4096, requests = 2048;
+    auto wide = context(root, QStringLiteral("devices/local_1/recordings/backlog.sqlite"));
+    wide.initialSession.fields.clear();
+    for (int i = 0; i != values; ++i)
+        wide.initialSession.fields.push_back({quint64(i) + 1, QStringLiteral("load/V%1").arg(i), RecordedScalar::F32, false});
+    RecordingStore store;
+    CHECK(start(store, wide));
+    const auto path = store.progress().databasePath;
+    Database snapshot(path), blocker(path);
+    snapshot.query(QStringLiteral("BEGIN"));
+    CHECK(snapshot.scalar(QStringLiteral("SELECT count(*) FROM runs")).toInt() == 1);
+    const auto written = [&] { return QFileInfo(path + QStringLiteral("-wal")).size(); };
+    qint64 before = 0;
+    for (int n = 1; n <= earlier + requests; ++n) {
+        if (n == earlier + 1) {
+            CHECK(waitFor([&] { return store.progress().committed == earlier; }, 60000));
+            before = written();
+            blocker.query(QStringLiteral("BEGIN IMMEDIATE"));
+        }
+        RecordedFrame next;
+        next.sequence = n;
+        next.session = 1;
+        next.cycle = (n - 1) / (values / 32);
+        next.portion = (n - 1) % (values / 32);
+        next.startedNs = 200 + n * 10;
+        next.completedNs = next.startedNs + 5;
+        next.utcMs = 2000 + n;
+        next.count = 32;
+        for (int i = 0; i != next.count; ++i) {
+            next.rows[i].field = quint64(next.portion * 32 + i) + 1;
+            next.rows[i].width = 4;
+        }
+        CHECK(store.submit(next) == RecordingStore::Submission::Queued);
+    }
+    blocker.query(QStringLiteral("ROLLBACK"));
+    CHECK(waitFor([&] { return store.progress().committed == earlier + requests; }, 60000));
+    const auto bytes = written() - before;
+    QTextStream(stdout) << requests << " requests of 32 values that waited: " << bytes / 1024 << " KiB written, "
+                        << bytes / (requests * 32) << " bytes a value" << Qt::endl;
+    CHECK(bytes > 0 && bytes < 32 * 1024 * 1024);
+    snapshot.query(QStringLiteral("COMMIT"));
+    CHECK(store.stop() && terminal(store) && store.progress().state == RecordingStore::State::Finished);
+    CHECK(snapshot.scalar(QStringLiteral("SELECT count(*) FROM samples")).toInt() == (earlier + requests) * 32);
+}
 // A file locked for good ends the recording once its wait is over, with SQLite's own words.
 void blockedWriter(const QString& root)
 {
@@ -853,6 +904,7 @@ int main(int argc, char** argv)
     rawDataOwnership(project.path());
     writeFailureAndRestart(project.path());
     pauseOfTheDisk(project.path());
+    backlogIsWrittenOnce(project.path());
     blockedWriter(project.path());
     lifetime(project.path());
     refusals(project.path());
