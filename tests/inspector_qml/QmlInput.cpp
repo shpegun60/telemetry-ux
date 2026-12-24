@@ -357,10 +357,13 @@ int main(int argc, char** argv)
 	type(*window, QStringLiteral("Gain"), QByteArrayLiteral("4.25"));
 	CHECK(controller.editing());
 	type(*window, QStringLiteral("Counter"), QByteArrayLiteral("18446744073709551616"));
-	CHECK(!controller.canApply() && !control(*window, QStringLiteral("applyButton"))->isEnabled());
+	// The refused text is in the editor alone: the draft has the value from
+	// before and could be sent, and the panel's own Apply is shut.
+	CHECK(value(values, QStringLiteral("Counter")) == QStringLiteral("18446744073709551615"));
+	CHECK(controller.canApply() && !control(*window, QStringLiteral("applyButton"))->isEnabled());
 	CHECK(controller.demoWriteCount() == 1 && applied.count() == 1);
-	// Leaving text that is no value puts back the cell's last value (BA-4):
-	// the draft is whole again and nothing was written.
+	// Left, the cell shows the value from before the edit (BA-4), and nothing
+	// was written.
 	click(*window, *control(*window, QStringLiteral("valueText"), QStringLiteral("Gain")));
 	CHECK(await([&] {
 		return visual(window->contentItem(), QStringLiteral("valueText"), QStringLiteral("Counter")) != nullptr;
@@ -368,7 +371,8 @@ int main(int argc, char** argv)
 	CHECK(visual(window->contentItem(), QStringLiteral("valueText"), QStringLiteral("Counter"))
 	          ->property("text")
 	          .toString() != QStringLiteral("18446744073709551616"));
-	CHECK(controller.canApply() && controller.demoWriteCount() == 1 && applied.count() == 1);
+	CHECK(controller.canApply() && control(*window, QStringLiteral("applyButton"))->isEnabled());
+	CHECK(controller.demoWriteCount() == 1 && applied.count() == 1);
 	// Gain is already dirty. A final different leaf must also reach the Write
 	// when Apply is clicked while that editor still owns keyboard focus.
 	type(*window, QStringLiteral("Counter"), QByteArrayLiteral("18446744073709551614"));

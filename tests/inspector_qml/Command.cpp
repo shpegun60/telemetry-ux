@@ -210,10 +210,12 @@ int main(int argc, char** argv)
 	select(QStringLiteral("Execute"));
 	type(*window, QStringLiteral("Gain"), QByteArrayLiteral("4.25"));
 	type(*window, QStringLiteral("Counter"), QByteArrayLiteral("18446744073709551616"));
-	CHECK(!controller.canExecute());
-	// Leaving text that is no value puts back the cell's last value (BA-4).
+	// The refused text is in the editor alone: the request has the value from
+	// before and could be sent, and the panel's own Execute is shut.
+	CHECK(controller.canExecute() && !control(*window, QStringLiteral("executeButton"))->isEnabled());
+	// Left, the cell shows the value from before the edit (BA-4).
 	click(*window, *control(*window, QStringLiteral("valueText"), QStringLiteral("Gain")));
-	CHECK(await([&] { return controller.canExecute(); }));
+	CHECK(await([&] { return control(*window, QStringLiteral("executeButton"))->isEnabled(); }));
 	CHECK(control(*window, QStringLiteral("valueText"), QStringLiteral("Counter"))
 	          ->property("text")
 	          .toString() != QStringLiteral("18446744073709551616"));

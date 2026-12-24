@@ -40,6 +40,8 @@ begin with.
 - **Apply, Execute and Call are grey while an open editor holds a number that cannot be sent**, and nothing of it
   is in the draft. Each digit goes to the draft as it is typed, 6, 60, 600 and 6000 of a refused 60000, and only
   leaving the cell took them back, so a Batch started before that could send 6000; now the refusal itself does.
+  `canApply()`, `canExecute()` and `canCallService()` speak of the draft and stay true meanwhile, so a host's own
+  button sends the value from before the edit.
 - **A number refused in an array leaves nothing of itself.** With 300 typed into a u8 a click on another cell, or
   the array folded, kept 30, and Apply would have written it. Now the value from before the edit stands again,
   whichever way the cell is left, in a Batch item too when another item is picked.
