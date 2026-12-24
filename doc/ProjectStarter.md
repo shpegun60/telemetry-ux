@@ -96,7 +96,7 @@ comments explain the owner loop and retirement boundary.
 
 ```sh
 python -B tools/create_project.py --target web-device --name MyDevice --output /projects/MyWebDevice \
-  --sdk-prefix /installed/sdk --sdk-package /packages/telemetry-sdk-1.0.2.tgz \
+  --sdk-prefix /installed/sdk --sdk-package /packages/telemetry-sdk-1.1.0.tgz \
   --ux-package /packages/telemetry-ux-1.1.1.tgz
 cd /projects/MyWebDevice
 python -B prepare.py

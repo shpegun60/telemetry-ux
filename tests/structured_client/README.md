@@ -1,7 +1,7 @@
 # Installed structured payload-tool qualification
 
 This suite builds the UX-owned native application fixture against an installed
-SDK 1.0.2 prefix (`core`, `resource_adapter`), installs an explicit SDK npm tarball
+SDK 1.1.0 prefix (`core`, `resource_adapter`), installs an explicit SDK npm tarball
 outside the checkout, and drives the actual HTML/app.js in Chromium. It does not
 compile SDK source files or import SDK Python tests/private parsers.
 
@@ -9,7 +9,7 @@ compile SDK source files or import SDK Python tests/private parsers.
 python3 -B tests/structured_client/run.py \
   --build-dir /tmp/ux-payload-gcc \
   --sdk-prefix /path/to/installed-sdk-gcc \
-  --sdk-package /path/to/telemetry-sdk-1.0.2.tgz \
+  --sdk-package /path/to/telemetry-sdk-1.1.0.tgz \
   --browser-python /path/to/playwright-venv/bin/python \
   --node /path/to/node --cxx g++ --cmake cmake --ninja ninja
 ```

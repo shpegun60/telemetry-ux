@@ -27,7 +27,7 @@ endpoint tree and values. Watchlist status messages wrap below its actions.
 
 Use a matching Qt 6.12-or-newer C++20 kit with Core, Gui, Qml, Quick,
 Quick Controls 2 and Network, plus CMake and Ninja. The application requires an
-installed Telemetry SDK 1.0.2 prefix containing `inspector`, `workbench`,
+installed Telemetry SDK 1.1.0 prefix containing `inspector`, `workbench`,
 `read_many_workbench`, `encoded_backend`, `encoded_server`, `core`, `tcp_server`,
 `qt_transport` and `qt_connection`. Optional UART support also requires the installed
 `qt_serial_transport` component and matching Qt SerialPort.

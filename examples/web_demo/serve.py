@@ -194,7 +194,7 @@ def create_server(device, public_root, data_dir, port=0, *, leases=False):
 
         def do_POST(self):
             length = self.headers.get('Content-Length', '')
-            if not re.fullmatch(r'[0-9]{1,6}', length) or int(length) > 65536:
+            if not re.fullmatch(r'[0-9]{1,6}', length) or int(length) > 65567:
                 self.send_error(400, 'A bounded complete request body is required')
                 return
             self.connection.settimeout(20)

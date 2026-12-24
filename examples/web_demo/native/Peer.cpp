@@ -10,7 +10,8 @@
 #include <span>
 
 namespace {
-constexpr std::size_t frameLimit = 65536;
+// A frame header and the largest body.
+constexpr std::size_t frameLimit = telemetry::protocol::encoded::headerBytes + 65535;
 
 enum class LineStatus {
 	End,

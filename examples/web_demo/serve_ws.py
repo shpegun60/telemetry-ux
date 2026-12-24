@@ -21,7 +21,7 @@ from websockets.sync.server import serve
 import serve as http_demo
 
 PROTOCOL = 'telemetry.encoded.v1'
-FRAME_LIMIT = 65536
+FRAME_LIMIT = 65567  # a 32-byte frame header and the largest body, 65535
 
 
 class WebSocketDemo:
@@ -119,7 +119,7 @@ class WebSocketDemo:
                 # line() rechecks this exact owner token atomically before I/O.
                 # It returns only after actual native work and owns its reply.
                 answer = self.peer.line(packet.hex(), token)
-                if not re.fullmatch(r'(?:[0-9a-f]{2}){32,65536}', answer):
+                if not re.fullmatch(r'(?:[0-9a-f]{2}){32,65567}', answer):
                     raise RuntimeError('Invalid native reply')
                 response = bytes.fromhex(answer)
                 self.http.exchange_count += 1

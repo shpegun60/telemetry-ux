@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONDONTWRITEBYTECODE: "1"
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '976e6b0cba0438fe1d5cda4dcf0a7e59f1160f70' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '59bf473ba6ca21159c50643dbe186be1dc52d17f' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -156,7 +156,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '976e6b0cba0438fe1d5cda4dcf0a7e59f1160f70' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '59bf473ba6ca21159c50643dbe186be1dc52d17f' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -224,13 +224,13 @@ jobs:
           cd .ci/telemetry-sdk
           npm pack --json --ignore-scripts --pack-destination "$RUNNER_TEMP/web-dist" \
             --cache "$RUNNER_TEMP/web-npm-cache" | tee "$RUNNER_TEMP/web-sdk-npm-pack.json"
-          test -f "$RUNNER_TEMP/web-dist/telemetry-sdk-1.0.2.tgz"
+          test -f "$RUNNER_TEMP/web-dist/telemetry-sdk-1.1.0.tgz"
       - name: Installed GCC provider and generated-page browser journeys
         run: |
           set -euo pipefail
           python -B tests/web_configurator/run.py --build-dir "$RUNNER_TEMP/ux-web-gcc" \
             --sdk-prefix "$RUNNER_TEMP/web-sdk-prefix-gcc" \
-            --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.0.2.tgz" \
+            --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.1.0.tgz" \
             --browser-python "$RUNNER_TEMP/web-builder/bin/python" \
             --node "$(command -v node)" --tsc "$RUNNER_TEMP/web-tools/node_modules/typescript/bin/tsc" \
             --npm-js "$(npm root -g)/npm/bin/npm-cli.js" --cxx g++ --cmake cmake --ninja ninja
@@ -239,7 +239,7 @@ jobs:
           set -euo pipefail
           python -B tests/web_configurator/run.py --build-dir "$RUNNER_TEMP/ux-web-clang-asan" \
             --sdk-prefix "$RUNNER_TEMP/web-sdk-prefix-clang-asan" \
-            --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.0.2.tgz" \
+            --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.1.0.tgz" \
             --browser-python "$RUNNER_TEMP/web-builder/bin/python" \
             --node "$(command -v node)" --tsc "$RUNNER_TEMP/web-tools/node_modules/typescript/bin/tsc" \
             --npm-js "$(npm root -g)/npm/bin/npm-cli.js" --cxx clang++-18 --sanitize --cmake cmake --ninja ninja
@@ -255,14 +255,14 @@ jobs:
             fi
             python -B tests/session_provider/run.py --build-dir "$RUNNER_TEMP/ux-session-$profile" \
               --sdk-prefix "$RUNNER_TEMP/web-sdk-prefix-$profile" \
-              --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.0.2.tgz" \
+              --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.1.0.tgz" \
                 --browser-python "$RUNNER_TEMP/web-builder/bin/python" \
               --node "$(command -v node)" --tsc "$RUNNER_TEMP/web-tools/node_modules/typescript/bin/tsc" \
               --npm-js "$(npm root -g)/npm/bin/npm-cli.js" \
               --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
             python -B tests/watchlist_scaling/run.py --build-dir "$RUNNER_TEMP/ux-watch-scaling-$profile" \
               --sdk-prefix "$RUNNER_TEMP/web-sdk-prefix-$profile" \
-              --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.0.2.tgz" \
+              --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.1.0.tgz" \
                 --browser-python "$RUNNER_TEMP/web-builder/bin/python" \
               --node "$(command -v node)" --npm-js "$(npm root -g)/npm/bin/npm-cli.js" \
               --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
@@ -271,7 +271,7 @@ jobs:
         run: |
           set -euo pipefail
           python -B tests/web_element/run.py --build-dir "$RUNNER_TEMP/ux-web-element" \
-            --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.0.2.tgz" \
+            --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.1.0.tgz" \
             --browser-python "$RUNNER_TEMP/web-builder/bin/python" \
             --node "$(command -v node)" --tsc "$RUNNER_TEMP/web-tools/node_modules/typescript/bin/tsc" \
             --npm-js "$(npm root -g)/npm/bin/npm-cli.js"
@@ -293,7 +293,7 @@ jobs:
             fi
             python -B tests/websocket_transport/run.py --build-dir "$RUNNER_TEMP/ux-websocket-$profile" \
               --sdk-prefix "$RUNNER_TEMP/web-sdk-prefix-$profile" \
-              --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.0.2.tgz" \
+              --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.1.0.tgz" \
                 --browser-python "$RUNNER_TEMP/web-builder/bin/python" \
               --node "$(command -v node)" --tsc "$RUNNER_TEMP/web-tools/node_modules/typescript/bin/tsc" \
               --npm-js "$(npm root -g)/npm/bin/npm-cli.js" \
@@ -331,7 +331,7 @@ jobs:
             fi
             python -B tests/structured_client/run.py --build-dir "$RUNNER_TEMP/ux-structured-tools-$profile" \
               --sdk-prefix "$RUNNER_TEMP/web-sdk-prefix-$profile" \
-              --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.0.2.tgz" \
+              --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.1.0.tgz" \
               --browser-python "$RUNNER_TEMP/web-builder/bin/python" \
               --node "$(command -v node)" --npm-js "$(npm root -g)/npm/bin/npm-cli.js" \
               --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
@@ -353,7 +353,7 @@ jobs:
               python -B examples/web_device_starter/prepare.py \
                 --output "$prepared" --export-web "$export_mode" \
                 --sdk-prefix "$RUNNER_TEMP/web-sdk-prefix-$profile" \
-                --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.0.2.tgz" \
+                --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.1.0.tgz" \
                 --ux-package "$RUNNER_TEMP/web-dist/telemetry-ux-1.1.1.tgz" \
                 --node "$(command -v node)" --npm-cli "$(npm root -g)/npm/bin/npm-cli.js" \
                 --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
@@ -365,7 +365,7 @@ jobs:
             done
             python -B tests/project_starter/run.py --output "$RUNNER_TEMP/ux-created-web-$profile" \
               --sdk-prefix "$RUNNER_TEMP/web-sdk-prefix-$profile" \
-              --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.0.2.tgz" \
+              --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.1.0.tgz" \
               --ux-package "$RUNNER_TEMP/web-dist/telemetry-ux-1.1.1.tgz" \
               --browser-python "$RUNNER_TEMP/web-builder/bin/python" \
               --node "$(command -v node)" --npm-cli "$(npm root -g)/npm/bin/npm-cli.js" \
@@ -436,7 +436,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '976e6b0cba0438fe1d5cda4dcf0a7e59f1160f70' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '59bf473ba6ca21159c50643dbe186be1dc52d17f' }}
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - name: Checkout UX
@@ -484,7 +484,7 @@ jobs:
     # checks of AC-1; 50 cut a run off while every suite so far passed.
     timeout-minutes: 75
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '976e6b0cba0438fe1d5cda4dcf0a7e59f1160f70' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '59bf473ba6ca21159c50643dbe186be1dc52d17f' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"

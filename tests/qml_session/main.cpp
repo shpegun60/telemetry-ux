@@ -269,7 +269,7 @@ constexpr telemetry::Model model{
 template<std::size_t TxBytes = 32768>
 struct DeviceOf {
 	resource::telemetry::v3::IdentityFile identity;
-	tcp::DeviceServer<model, {.rxBytes = 4096, .txBytes = TxBytes, .files = 1, .pushFields = 32}> server{
+	tcp::DeviceServer<model, {.rxBytes = 4096, .txBytes = TxBytes, .files = 1, .pushFields = 32, .partOfModel = true}> server{
 	    resource::file(telemetry::protocol::identity::path, identity)};
 	qt::DeviceListener listener{server};
 
@@ -430,7 +430,7 @@ void window()
 	CHECK(closeQuietly());
 	{
 		// A port that was free a moment ago.
-		tcp::DeviceServer<model> unused;
+		tcp::DeviceServer<model, {.partOfModel = true}> unused;
 		qt::DeviceListener none{unused};
 		CHECK(none.listen());
 		session->setPort(int(none.port()));
