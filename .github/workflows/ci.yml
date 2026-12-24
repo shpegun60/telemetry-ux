@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONDONTWRITEBYTECODE: "1"
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '59bf473ba6ca21159c50643dbe186be1dc52d17f' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '9cfab445bd0c2ab5b3c01966dd6b0170ad0077a8' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -156,7 +156,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '59bf473ba6ca21159c50643dbe186be1dc52d17f' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '9cfab445bd0c2ab5b3c01966dd6b0170ad0077a8' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -436,7 +436,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '59bf473ba6ca21159c50643dbe186be1dc52d17f' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '9cfab445bd0c2ab5b3c01966dd6b0170ad0077a8' }}
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - name: Checkout UX
@@ -484,7 +484,7 @@ jobs:
     # checks of AC-1; 50 cut a run off while every suite so far passed.
     timeout-minutes: 75
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '59bf473ba6ca21159c50643dbe186be1dc52d17f' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '9cfab445bd0c2ab5b3c01966dd6b0170ad0077a8' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"

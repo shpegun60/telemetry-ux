@@ -658,7 +658,10 @@ void resourceTailAndQueuedReconnect()
 	CHECK(await([&] {
 		return !errors.isEmpty();
 	}));
-	CHECK(admitted.isEmpty() && !port.ready() && peer.listBarriers == 1 && peer.stats == 0);
+	// The torn start of a frame behind the reply may be a push for the host before,
+	// so it is refused with the reply it spoils, one request later.
+	CHECK(admitted.isEmpty() && !port.ready() && peer.listBarriers == 1 && peer.stats == 1 &&
+	      peer.descriptorReads == 0);
 	CHECK(port.locallyQuiescent());
 	Peer abandoned, current;
 	port.setTarget(abandoned.path());

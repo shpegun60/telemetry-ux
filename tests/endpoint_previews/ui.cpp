@@ -772,7 +772,11 @@ int main(int argc, char** argv) {
 	QQuickStyle::setStyle(QStringLiteral("Basic"));
 	qInstallMessageHandler(+[](QtMsgType type, const QMessageLogContext&, const QString& message) {
 		if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) {
-			++warnings; std::fprintf(stderr, "Endpoint preview QML warning: %s\n", qPrintable(message));
+			// Qt's own words about its animation timer off screen, on a busy
+			// machine (tests/device_files/panel.cpp has the same case).
+			if (message != QStringLiteral("QUnifiedTimer::stopAnimationDriver: driver is not running"))
+				++warnings;
+			std::fprintf(stderr, "Endpoint preview QML warning: %s\n", qPrintable(message));
 		}
 	});
 	inspector_qml::TcpDemoServer peer; peer.setWritableDemo(true); CHECK(peer.listen());
