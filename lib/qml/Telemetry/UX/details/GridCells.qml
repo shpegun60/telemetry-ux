@@ -4,7 +4,9 @@
 // editor where the value takes text. The cells are the model's GridCellsRole;
 // one editor at a time opens over the cell being edited. In offsets mode the
 // same layout shows "+0 … +7" over the cells instead: the header an open
-// array's own row carries, so a cell's index is read, never counted. MIT.
+// array's own row carries, so a cell's index is read, never counted. What
+// the open cell has to say, and why one was left as it was, is one line under
+// them all: a cell is too narrow for words. MIT.
 import QtQuick
 import QtQuick.Controls
 import Telemetry.UX
@@ -41,6 +43,12 @@ Item {
     property var limitsCheck: null
     property var stepText: null
     property bool reducedMotion: false
+    // "[3] not changed: ...", held by the owner, whose rows are reused: refused()
+    // gives it the words, and "" when a cell is opened anew.
+    property string refusal: ""
+    signal refused(string words)
+    // The line's room, from indexX.
+    property real captionWidth: Math.max(0, width - indexX)
     // A cell was tapped (made current); Tab left a cell's editor; an editor closed.
     signal picked(int index)
     signal tabbed(int index, bool forward)
@@ -97,6 +105,7 @@ Item {
     readonly property real cellWidth: Math.max(widest, (room - 7 * gap) / 8)
     readonly property real blockX: 0
     implicitHeight: lines * Type.rowHeight
+        + (caption.text.length > 0 ? Type.tight + Math.ceil(caption.contentHeight) + Type.spacing : 0)
     // The first element's index, from its name: "[16]" is 16.
     readonly property int firstIndex: count > 0 && !offsets ? parseInt(String(cells[0].name).replace(/[^0-9]/g, "")) : 0
 
@@ -106,13 +115,25 @@ Item {
         return !offsets && index >= 0 && index < count && cells[index].editable === true && !locked
             && typeof setText === "function"
     }
-    // Opens the cell's editor; false when it takes no text now.
+    // Opens the cell's editor; false when it takes no text now. The one editor
+    // is closed on its own cell first: moved open, it would leave there the last
+    // keystrokes that were a value.
     function begin(index) {
         if (!canOpen(index))
             return false
+        if (!passing)
+            refused("")
+        leave()
         editing = index
         return editor.item ? editor.item.begin() : false
     }
+    // Closes the open cell as leaving it does.
+    function leave() {
+        if (editorOpen)
+            editor.item.keep(false, true)
+    }
+    // Tab goes on from a cell just refused: its words stay.
+    property bool passing: false
     readonly property bool editorOpen: editing >= 0 && !!editor.item && editor.item.open === true
     // The cell being edited, for a panel that asks what it holds.
     readonly property Item openCell: editorOpen ? editor.item : null
@@ -307,6 +328,8 @@ Item {
             canonicalText: String(element.canonicalText === undefined ? "" : element.canonicalText)
             takes: element.takes || ""
             limitsHint: element.limitsHint || ""
+            // Its line is the grid's own.
+            captionRoom: -1
             beyond: typeof element.beyond === "number" ? element.beyond : 0
             beyondWords: element.beyondWords || ""
             // The cell's editor may grow over the cells before it in its line.
@@ -319,8 +342,46 @@ Item {
             stepText: function(text, direction) {
                 return typeof grid.stepText === "function" ? grid.stepText(grid.editing, text, direction) : ""
             }
-            onTabbed: function(forward) { grid.tabbed(grid.editing, forward) }
-            onFinished: function(byKey) { grid.finished(byKey) }
+            onTabbed: function(forward) {
+                grid.passing = refusal.length > 0
+                grid.tabbed(grid.editing, forward)
+                grid.passing = false
+            }
+            onFinished: function(byKey) {
+                if (refusal.length > 0)
+                    grid.refused(qsTr("%1 not changed: “%2” · %3").arg(name).arg(takenFrom).arg(whyInvalid()))
+                grid.finished(byKey)
+            }
+        }
+    }
+    // The line, in the words of a single value's line 2.
+    Label {
+        id: caption
+        objectName: "gridCaption"
+        readonly property Item cell: grid.openCell
+        readonly property bool wrong: cell !== null && cell.invalid
+        readonly property bool encoded: cell !== null && cell.floating && cell.canonicalText.length > 0
+            && cell.currentText().length > 0 && cell.currentText() !== cell.canonicalText
+        visible: text.length > 0
+        x: grid.indexX
+        y: grid.lines * Type.rowHeight + Type.tight
+        width: grid.captionWidth
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        maximumLineCount: 3
+        elide: Text.ElideRight
+        font.pointSize: Type.caption
+        text: wrong ? cell.whyInvalid()
+            : grid.refusal.length > 0 ? grid.refusal
+            : cell === null ? ""
+            : [cell.limitsHint, encoded ? qsTr("Encoded: %1 (%2)").arg(cell.canonicalText).arg(cell.typeText) : ""]
+                .filter(function(part) { return part.length > 0 }).join(" · ")
+        color: wrong || grid.refusal.length > 0 ? Theme.error : grid.highlighted ? Theme.selectedForeground : Theme.textSecondary
+        HoverHandler { id: captionHover }
+        PlainToolTip {
+            delay: 700
+            visible: captionHover.hovered && caption.truncated
+            text: caption.text
         }
     }
 }

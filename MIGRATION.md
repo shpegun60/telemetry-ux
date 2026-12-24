@@ -38,6 +38,12 @@ begin with.
 - **Cancel says what it does after a write that was sent**: *Clears the typed value. The write was already sent
   and cannot be undone*. Its tooltip promised that nothing is written, which is true of an edit never applied.
 - **Apply, Execute and Call are grey while an open editor holds a number that cannot be sent.**
+- **A number refused in an array leaves nothing of itself.** With 300 typed into a u8 a click on another cell, or
+  the array folded, kept 30, and Apply would have written it. Now the value from before the edit stands again,
+  whichever way the cell is left, in a Batch item too when another item is picked.
+- **Why it was refused can be read, and stays**: one line under the cells at the table's width, and after the cell
+  is left *[3] not changed: “300” · u8 takes 0 to 255.* until a cell there is opened again or another endpoint is
+  picked. It lay over the numbers beside it and went with the cell.
 - **A Batch write marks what the operator changed** from the value it started from before its first run too, as
   an edited Field's row is marked.
 - **What is said under a value follows an edit.** *Below the device's range* stayed under a value that had been
@@ -55,12 +61,14 @@ For a host with a backend of its own; each is optional and has a default:
   inside, nested structures and long enums too. A backend that gives no `widest*` text has the facts above the
   table at every width, and Read, Apply and the status in their new places.
 - `ModbusMap` has `facts(path)`, the line in parts (none: the panel shows `line(path)`); `ModbusMapFile` gives it.
-- `EndpointPanel` has `infoItem` and `retained`; `ValueCell` has `endAligned` and `typing`; `ValueModel` has
-  `setWaiting()`; `BatchRow` has `info`, `schema`, `answer` and `start`.
+- `EndpointPanel` has `infoItem` and `retained`; `ValueCell` has `endAligned` and `typing`, and with `captionRoom`
+  -1 leaves its second line to its owner; `ValueModel` has `setWaiting()`; `BatchRow` has `info`, `schema`,
+  `answer` and `start`.
 
 What a test may see: `refreshButton` stays visible and is disabled while `editing`;
 `endpointStatusLine` is under the title and never beside a button; `endpointFacts` is new and
-`endpointSelectionInfo` is there only while the facts are above. In the texts of `writeOutcome`,
+`endpointSelectionInfo` is there only while the facts are above; `gridCaption` is the line under an array's cells,
+and a cell there shows no `valueCaption` of its own. In the texts of `writeOutcome`,
 `commandOutcome` and `serviceOutcome` the protocol's *OutcomeUnknown* is *No answer: …*, and *previous session* is
 *before the connection dropped*.
 

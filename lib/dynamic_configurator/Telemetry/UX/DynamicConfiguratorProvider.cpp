@@ -4391,6 +4391,10 @@ bool DynamicConfiguratorProvider::clearBatch()
 bool DynamicConfiguratorProvider::selectBatch(int row)
 {
 	auto p = d;
+	// The item on show takes text until it is left: its panel closes the cell
+	// being typed into first, as with a link that ends.
+	if (row != p->batch.selection() && p->item)
+		Q_EMIT p->item->closing();
 	return p->batch.select(row);
 }
 

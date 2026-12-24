@@ -108,21 +108,32 @@ ThemedPane {
         // It holds what is no value or is past the device's range: nothing is
         // sent from under it.
         readonly property bool refuses: open && cell.invalid === true
+        // The endpoint, or the Batch's item, it was opened on: a list may be on
+        // the next one when it closes, and that one is told nothing.
+        property string scope: ""
+        readonly property bool here: scope === panel.memoryScope
         function note(which, rowPath) {
             cell = which
             path = rowPath
+            scope = panel.memoryScope
             if (unsaid.path === rowPath)
                 unsaid.words = ""
+        }
+        // A grid's row grows by a line under its cells: the pane brings that
+        // in, at once or as soon as it has grown for it.
+        function showLine(row) {
+            if (row.height <= bodyScroll.height)
+                panel.ensureVisible(row.treeView, row.row)
         }
         // The link ends under it: it closes as a click away closes it.
         function close() {
             if (!open)
                 return
             const held = cell.typing === true
-            unsaid.selection = panel.selection
+            unsaid.take()
             unsaid.path = path
             cell.keep(false, true)
-            unsaid.words = cell.refusal
+            unsaid.words = here ? cell.refusal : ""
             // Whoever was typing goes on from the same row.
             if (held)
                 titleRow.focusFreed(true)
@@ -132,10 +143,26 @@ ThemedPane {
     // that is opened again or another endpoint is picked.
     QtObject {
         id: unsaid
-        property string selection: ""
+        // The endpoint, or the Batch's item, that the words are about.
+        property string scope: ""
         property string path: ""
         property string words: ""
-        function wordsFor(rowPath) { return selection === panel.selection && path === rowPath ? words : "" }
+        // Under the grids of arrays, by the row's path.
+        property var ofGrids: ({})
+        function wordsFor(rowPath) { return scope === panel.memoryScope && path === rowPath ? words : "" }
+        function gridWords(rowPath) { return scope === panel.memoryScope && ofGrids[rowPath] ? ofGrids[rowPath] : "" }
+        function noteGrid(rowPath, said) {
+            take()
+            if (gridWords(rowPath) !== said && (said.length === 0 || editor.here))
+                ofGrids = Object.assign({}, ofGrids, { [rowPath]: said })
+        }
+        function take() {
+            if (scope === panel.memoryScope)
+                return
+            scope = panel.memoryScope
+            words = ""
+            ofGrids = ({})
+        }
     }
     readonly property var selectionInfo: details && details.selectionInfo ? details.selectionInfo : ({})
     property int valueModelRevision: 0
@@ -705,8 +732,6 @@ ThemedPane {
         readArmed = selectedPath.length > 0
         readTimer.restart()
         bodyScroll.contentY = 0
-        if (selectedPath.length > 0 && selectedPath !== unsaid.selection)
-            unsaid.words = ""
         if (!editor.open)
             editor.path = ""
     }
@@ -937,7 +962,12 @@ ThemedPane {
         }
     }
     onSelectionInfoChanged: form.decide()
-    onMemoryScopeChanged: form.decide()
+    onMemoryScopeChanged: {
+        form.decide()
+        // Nothing is selected for a moment while a link comes or goes.
+        if (selection.length > 0)
+            unsaid.take()
+    }
 
     // The tail of a path, after its last "/" or "." a backslash does not
     // escape: "device/Config" -> "Config", "device/Config.Gain" -> "Gain",
@@ -1737,7 +1767,13 @@ ThemedPane {
         readonly property int epoch: panel.columnEpoch
         onEpochChanged: noteMeasured()
         // The row may be gone by the next turn of the event loop.
-        onImplicitHeightChanged: Qt.callLater(function() { if (cellRow && cellRow.treeView) cellRow.treeView.forceLayout() })
+        onImplicitHeightChanged: Qt.callLater(function() {
+            if (!cellRow || !cellRow.treeView)
+                return
+            cellRow.treeView.forceLayout()
+            if (!cellRow.aside && cellRow.gridItem && cellRow.gridItem.editorOpen)
+                editor.showLine(cellRow)
+        })
         // A cell's editor opened below the fold: the pane brings it in.
         Connections {
             target: cellRow.valueItem
@@ -1885,6 +1921,10 @@ ThemedPane {
                     font: nameLabel.font
                     sharedWidest: panel.widestGridCell
                     indexX: cellRow.nameX - gridLoader.x
+                    captionWidth: Math.max(0, cellRow.width - Type.padding - cellRow.nameX)
+                    // A Service's response may hold an array of the same path.
+                    refusal: cellRow.cellSetText !== null ? unsaid.gridWords(cellRow.cellPath) : ""
+                    onRefused: function(words) { unsaid.noteGrid(cellRow.cellPath, words) }
                     onMeasured: function(width) { if (width > panel.widestGridCell) panel.widestGridCell = width }
                     column: cellRow.treeView ? Math.min(cellRow.treeView.gridColumn, cellRow.gridCount - 1) : -1
                     active: cellRow.current && !!cellRow.treeView && cellRow.treeView.activeFocus
@@ -1896,6 +1936,13 @@ ThemedPane {
                     unitWidth: panel.widestUnit
                     reducedMotion: panel.reducedMotion
                     onOpenCellChanged: if (openCell) editor.note(openCell, cellRow.cellPath)
+                    Connections {
+                        target: bodyScroll
+                        function onContentHeightChanged() {
+                            if (!cellRow.aside && cellRow.gridItem && cellRow.gridItem.editorOpen)
+                                editor.showLine(cellRow)
+                        }
+                    }
                     setText: cellRow.cellSetText
                     limitsCheck: cellRow.cellLimitsCheck
                     stepText: cellRow.cellStepText
@@ -2337,20 +2384,27 @@ ThemedPane {
                             gridItems: itemCount
                             cellStale: stale
                             cellsLocked: panel.changesOff || panel.providerBusy
-                            cellSetText: function(index, text) {
+                            // An element by its own path where there is one: a cell
+                            // left because its row goes is put back when another
+                            // row may already stand in its place.
+                            function elementIndex(index) {
                                 const values = panel.valuesModel
-                                return !!values && panel.details.setScalarText(
-                                    values.index(index, 0, valueTree.index(valueDelegate.row, 0)), text)
+                                const path = gridCells[index].path
+                                return typeof path === "string" && typeof values.indexOfPath === "function"
+                                    ? values.indexOfPath(path) : values.index(index, 0, valueTree.index(valueDelegate.row, 0))
+                            }
+                            cellSetText: function(index, text) {
+                                return !!panel.valuesModel && panel.details.setScalarText(elementIndex(index), text)
                             }
                             cellLimitsCheck: function(index, text) {
                                 const values = panel.valuesModel
                                 return values && typeof values.limitsRefusal === "function"
-                                    ? values.limitsRefusal(values.index(index, 0, valueTree.index(valueDelegate.row, 0)), text) : ""
+                                    ? values.limitsRefusal(elementIndex(index), text) : ""
                             }
                             cellStepText: function(index, text, direction) {
                                 const values = panel.valuesModel
                                 return values && typeof values.limitsStepped === "function"
-                                    ? values.limitsStepped(values.index(index, 0, valueTree.index(valueDelegate.row, 0)), text, direction) : ""
+                                    ? values.limitsStepped(elementIndex(index), text, direction) : ""
                             }
                             // "Not applied · device holds 3" under a value kept
                             // after a refused Apply (WL-9 C4).

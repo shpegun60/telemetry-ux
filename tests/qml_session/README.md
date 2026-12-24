@@ -99,7 +99,9 @@ the Batch's pane; the same three buttons there while the device has a write; not
 the table cut while the facts are beside it; the columns at the widths of the agreed
 layout; why a value is refused beside that value; the focus after each button that goes;
 the accent over a new time exactly on it; the marks of a Batch's write; and an array's
-table with its facts above.
+table with its facts above. An array's cell left with what is no value, every way there
+is, has the value from before the edit, and one line under the cells says why, over
+nothing else, at 300, 480 and 1,100 px, in the Batch's pane too.
 `TELEMETRY_SHOTS=<folder>` keeps a picture of each state.
 
 Last, the style's controls as one page: switches, radio buttons, sliders, a range,

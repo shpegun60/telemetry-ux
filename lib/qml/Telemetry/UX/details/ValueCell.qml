@@ -205,6 +205,7 @@ Item {
     // Room to the cell's left up to the name's x, to its right up to the
     // row's last column edge, and the room a folded summary may take to the
     // left (up to the name's text end + the column gap). All 0 by default.
+    // captionRoom -1: line 2 is its owner's to show, and is not shown here.
     property real captionRoom: 0
     property real captionRightRoom: 0
     property real restRoom: 0
@@ -1068,7 +1069,7 @@ Item {
                 }
                 return closedWords
             }
-            visible: words.length > 0
+            visible: words.length > 0 && cell.captionRoom >= 0
             Layout.fillWidth: true
             Layout.preferredHeight: visible ? Math.ceil(caption.contentHeight) : 0
             Layout.bottomMargin: visible ? Type.spacing : 0
