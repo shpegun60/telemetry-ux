@@ -82,6 +82,11 @@ struct Tuning {
 	std::array<std::uint16_t, 8> Levels{};
 	std::uint8_t Shift = 1;
 };
+// A value over more rows than a pane shows.
+struct Profile {
+	std::uint16_t Limit = 1000;
+	std::array<std::uint8_t, 200> Points{};
+};
 // The same array sent and answered.
 struct EchoRequest {
 	std::array<std::uint8_t, 8> Parts{};
@@ -93,6 +98,10 @@ struct EchoReply {
 template<>
 struct telemetry::reflection::TypeReflection<dac::Tuning> {
 	static constexpr auto limits = telemetry::memberLimits(telemetry::range("Levels", 1, 1000), telemetry::unit("Levels", "mV"));
+};
+template<>
+struct telemetry::reflection::TypeReflection<dac::Profile> {
+	static constexpr auto limits = telemetry::memberLimits(telemetry::range("Limit", 1, 50000));
 };
 template<>
 struct telemetry::reflection::TypeReflection<adc::Config> {
@@ -121,7 +130,10 @@ std::array<float, 32> wave{};
 std::array<std::uint8_t, 12> taps{};
 std::array<std::uint8_t, 200> table{};
 dac::Tuning tuning{};
+dac::Profile profile{};
 unsigned writes = 0, executed = 0;
+// The number under check in everything the device was sent, with its name.
+std::vector<std::pair<std::string_view, int>> sent;
 // Told in the middle of a write, before the device answers it.
 std::function<void()> onWrite;
 // ... and in the middle of a read, a Command and a Service.
@@ -137,6 +149,7 @@ telemetry::WriteResult setConfig(const adc::Config& value) noexcept
 	++writes;
 	if (const auto told = std::exchange(onWrite, {}))
 		told();
+	sent.emplace_back("RateHz", value.RateHz);
 	if (value.RateHz == 7777) // for a reason it does not declare
 		return telemetry::WriteResult::InvalidValue;
 	config = value;
@@ -166,6 +179,7 @@ std::array<std::uint8_t, 12> getTaps() noexcept { return taps; }
 telemetry::WriteResult setTaps(const std::array<std::uint8_t, 12>& value) noexcept
 {
 	++writes;
+	sent.emplace_back("[3]", value[3]);
 	taps = value;
 	return telemetry::WriteResult::Applied;
 }
@@ -176,7 +190,11 @@ telemetry::WriteResult setTable(const std::array<std::uint8_t, 200>& value) noex
 	table = value;
 	return telemetry::WriteResult::Applied;
 }
-dac::EchoReply echo(const dac::EchoRequest& request) noexcept { return {request.Parts}; }
+dac::EchoReply echo(const dac::EchoRequest& request) noexcept
+{
+	sent.emplace_back("Parts[3]", request.Parts[3]);
+	return {request.Parts};
+}
 dac::Tuning getTuning() noexcept { return tuning; }
 telemetry::WriteResult setTuning(const dac::Tuning& value) noexcept
 {
@@ -184,9 +202,19 @@ telemetry::WriteResult setTuning(const dac::Tuning& value) noexcept
 	tuning = value;
 	return telemetry::WriteResult::Applied;
 }
+dac::Profile getProfile() noexcept { return profile; }
+telemetry::WriteResult setProfile(const dac::Profile& value) noexcept
+{
+	++writes;
+	sent.emplace_back("Limit", value.Limit);
+	sent.emplace_back("Points[3]", value.Points[3]);
+	profile = value;
+	return telemetry::WriteResult::Applied;
+}
 telemetry::CommandResult measure(const adc::MeasureRequest& request) noexcept
 {
 	++executed;
+	sent.emplace_back("Channel", request.Channel);
 	work();
 	return request.Channel < 9 ? telemetry::CommandResult::Executed : telemetry::CommandResult::InvalidValue;
 }
@@ -197,6 +225,7 @@ telemetry::CommandResult stop() noexcept
 }
 adc::ScaleReply scale(const adc::ScaleRequest& request) noexcept
 {
+	sent.emplace_back("value", int(std::lround(request.value)));
 	work();
 	return {request.value * request.factor};
 }
@@ -208,7 +237,8 @@ constexpr telemetry::Model model{
                      telemetry::service<&scale>("Scale"), telemetry::command<&measure>("Measure"), telemetry::command<&stop>("Stop")),
     telemetry::group("drive", telemetry::field<&getSettings, &setSettings>("Settings")),
     telemetry::group("dac", telemetry::field<&getTaps, &setTaps>("Taps"), telemetry::field<&getTuning, &setTuning>("Tuning"),
-                     telemetry::field<&getTable, &setTable>("Table"), telemetry::service<&echo>("Echo"))};
+                     telemetry::field<&getTable, &setTable>("Table"), telemetry::field<&getProfile, &setProfile>("Profile"),
+                     telemetry::service<&echo>("Echo"))};
 constexpr auto map = telemetry::modbus::map<model>();
 
 struct Place {
@@ -264,6 +294,7 @@ struct Bench {
 		gain = 1;
 		settings = {};
 		writes = executed = 0;
+		sent.clear();
 		onWrite = onWork = {};
 		for (std::size_t at = 0; at < wave.size(); ++at)
 			wave[at] = float(at) * 0.25F;
@@ -271,6 +302,7 @@ struct Bench {
 			taps[at] = std::uint8_t(10 + at);
 		for (std::size_t at = 0; at < table.size(); ++at)
 			table[at] = std::uint8_t(at);
+		profile = {};
 		tuning = {};
 		for (std::size_t at = 0; at < tuning.Levels.size(); ++at)
 			tuning.Levels[at] = std::uint16_t(100 + at);
@@ -427,10 +459,13 @@ struct Bench {
 		QElapsedTimer still, whole;
 		still.start();
 		whole.start();
-		auto seen = place("batchReadButton", pane);
+		const char* const edge = provider->batchItem()->property("commandSelected").toBool() || provider->batchItem()->property("serviceSelected").toBool()
+		                             ? "endpointSelectionTitle"
+		                             : "batchReadButton";
+		auto seen = place(edge, pane);
 		while (still.elapsed() < 250 && whole.elapsed() < 10000) {
 			QTest::qWait(20);
-			if (const auto now = place("batchReadButton", pane); !(now == seen)) {
+			if (const auto now = place(edge, pane); !(now == seen)) {
 				seen = now;
 				still.restart();
 			}
@@ -1735,6 +1770,427 @@ void cellsLeftByBatch()
 	}
 }
 
+// A NUMBER REFUSED AFTER DIGITS THAT WERE ONE: 60000 of at most 50000 is 6, 60,
+// 600 and 6000 first, and 300 in a u8 is 3 and 30.
+struct Refused {
+	const char *path, *cell, *typed;
+	int before;
+	// The endpoint's own button; another value of it, edited before.
+	const char *button, *other, *otherText;
+	bool array() const { return std::string_view(cell).find('[') != std::string_view::npos; }
+	bool field() const { return std::string_view(button) == "applyButton"; }
+	// Its table is higher than its pane.
+	bool tall() const { return std::string_view(path) == "dac/Profile"; }
+};
+constexpr std::array refusals{Refused{"demo/adc/Config", "RateHz", "60000", 1000, "applyButton", "mode", "2"},
+                              Refused{"dac/Taps", "[3]", "300", 13, "applyButton", "[9]", "77"},
+                              Refused{"dac/Profile", "Limit", "60000", 1000, "applyButton", "Points[9]", "7"},
+                              Refused{"dac/Profile", "Points[3]", "300", 0, "applyButton", "Limit", "2000"},
+                              Refused{"demo/Measure", "Channel", "300", 0, "executeButton", "Samples", "20"},
+                              Refused{"demo/Scale", "value", "12x", 0, "callServiceButton", "factor", "3"},
+                              Refused{"dac/Echo", "Parts[3]", "300", 0, "callServiceButton", "Parts[6]", "7"}};
+struct Typing {
+	Bench& bench;
+	const Refused& one;
+	Cells cells;
+	explicit Typing(Bench& at, const Refused& what, QQuickItem* in = nullptr) : bench(at), one(what), cells(at, in)
+	{
+		if (one.array() || one.tall())
+			cells.unfold();
+	}
+	QQuickItem* cell() { return one.array() ? cells.editor(one.cell) : bench.shownRow(one.cell, cells.in)->property("valueItem").value<QQuickItem*>(); }
+	void open()
+	{
+		if (one.array()) {
+			cells.click(one.cell);
+		} else {
+			auto* text = bench.need("valueText", cell());
+			QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier, text->mapToScene(QPointF(text->width() - 6, text->height() / 2)).toPoint());
+		}
+		CHECK(await([&] { auto* now = cell(); return now && now->property("open").toBool(); }, 1000));
+	}
+	void type()
+	{
+		open();
+		bench.keys(one.typed);
+		CHECK(stands(one.typed));
+	}
+	// The refused text is in the open editor, and the keys are.
+	bool stands(const char* text)
+	{
+		auto* now = cell();
+		if (!now || !now->property("open").toBool() || !now->property("invalid").toBool())
+			return false;
+		auto* editor = bench.need("scalarEditor", now);
+		return editor->hasActiveFocus() && editor->property("text").toString() == QLatin1String(text);
+	}
+	int draft() { return int(std::lround(cells.draft(one.cell).toDouble())); }
+	QQuickItem* scroll() { return bench.need("endpointBodyScroll", cells.in); }
+	QRectF inScroll(QQuickItem* now) { return now->mapRectToItem(scroll(), QRectF(0, 0, now->width(), now->height())); }
+	// Under the edge of a pane made too low for it.
+	void under()
+	{
+		auto* now = cell();
+		CHECK(bench.window->setProperty("paneHeight", 70));
+		QTest::qWait(60);
+		CHECK(scroll()->setProperty("contentY", 0));
+		QTest::qWait(120);
+		CHECK(scroll()->height() > 0 && inScroll(now).top() >= scroll()->height());
+	}
+	// Scrolled past, to the table's end; a row far out of sight is taken away.
+	void past()
+	{
+		const QPointer<QQuickItem> now = cell();
+		CHECK(scroll()->setProperty("contentY", scroll()->property("contentHeight").toDouble() - scroll()->height()));
+		QTest::qWait(120);
+		if (now && now->isVisible() && inScroll(now).bottom() > 0)
+			std::printf("  %s is still in sight: at %g to %g, %g of %g scrolled by %g\n", one.cell, inScroll(now).top(), inScroll(now).bottom(), scroll()->height(),
+			            scroll()->property("contentHeight").toDouble(), scroll()->property("contentY").toDouble());
+		CHECK(!now || !now->isVisible() || inScroll(now).bottom() <= 0);
+	}
+	void press(QQuickItem* on)
+	{
+		QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
+		QTest::qWait(60);
+	}
+	// What the device had for it.
+	std::vector<int> had()
+	{
+		std::vector<int> out;
+		for (const auto& [name, number] : sent)
+			if (name == one.cell)
+				out.push_back(number);
+		return out;
+	}
+};
+QString told(const std::vector<int>& numbers)
+{
+	QStringList out;
+	for (const int number : numbers)
+		out << QString::number(number);
+	return out.isEmpty() ? QStringLiteral("nothing") : out.join(QStringLiteral(", "));
+}
+
+// NOTHING OF IT IS SENT, whichever way sending is started and wherever the cell
+// is by then: the device has the value from before the edit, or nothing.
+void refusedSent()
+{
+	QStringList wrong;
+	const auto judge = [&](Typing& typing, const char* where, const char* way, int draft) {
+		const auto& one = typing.one;
+		const auto had = typing.had();
+		std::printf("  %s, %s = %s, %s, %s: the device had %s, the draft has %d\n", one.path, one.cell, one.typed, where, way, qPrintable(told(had)), draft);
+		if (draft != one.before || std::any_of(had.begin(), had.end(), [&](int number) { return number != one.before; }))
+			wrong << QStringLiteral("%1, %2 = %3, %4, %5: sent %6, left %7").arg(QLatin1String(one.path), QLatin1String(one.cell), QLatin1String(one.typed), QLatin1String(where), QLatin1String(way), told(had)).arg(draft);
+	};
+	for (const auto& one : refusals)
+		for (const std::string_view where : {"in sight", "under the pane's edge", "scrolled past"})
+			for (const std::string_view way : {"its button", "Ctrl+Enter", "the program"}) {
+				if (where == "scrolled past" && (!one.tall() || way == "its button"))
+					continue;
+				Bench bench{700};
+				bench.pick(one.path);
+				bench.type(one.other, one.otherText);
+				Typing typing{bench, one};
+				typing.type();
+				if (where == "under the pane's edge")
+					typing.under();
+				else if (where == "scrolled past")
+					typing.past();
+				const int draft = typing.draft();
+				if (way == "its button")
+					typing.press(bench.need(one.button));
+				else if (way == "Ctrl+Enter")
+					bench.key(Qt::Key_Return, Qt::ControlModifier);
+				else if (one.field())
+					bench.provider->apply();
+				else if (std::string_view(one.button) == "executeButton")
+					bench.provider->executeCommand();
+				else
+					bench.provider->callService();
+				// The panel's own ways are shut, and the text stays to be put right.
+				if (way != "the program" && where != "scrolled past" && !(typing.had().empty() && typing.stands(one.typed)))
+					wrong << QStringLiteral("%1, %2: the text did not stay").arg(QLatin1String(one.path), QLatin1String(way.data()));
+				bench.settle();
+				judge(typing, where.data(), way.data(), draft);
+			}
+	for (const auto& one : refusals)
+		for (const bool past : {false, true})
+			for (const std::string_view way : {"Execute Batch", "the program", "the program, from this item"}) {
+				if (past && !one.tall())
+					continue;
+				ux::UndoHistory history;
+				Bench bench{px700()};
+				bench.provider->setHistory(&history);
+				bench.window->setWidth(1700);
+				auto* pane = bench.batchPane(one.path);
+				if (one.field()) {
+					// From the value read, as the operator has it.
+					CHECK(bench.provider->executeBatch());
+					bench.settle();
+					CHECK(qobject_cast<ux::BatchItemDetails*>(bench.provider->batchItem())->setOperation(QStringLiteral("write")));
+					QTest::qWait(60);
+				}
+				Typing typing{bench, one, pane};
+				CHECK(typing.had().empty());
+				const int steps = history.count();
+				typing.type();
+				if (history.count() != steps)
+					wrong << QStringLiteral("%1, %2: a step to undo").arg(QLatin1String(one.path), QLatin1String(one.cell));
+				if (past)
+					typing.past();
+				const int draft = typing.draft();
+				if (way == "Execute Batch")
+					typing.press(bench.need("executeBatchButton", bench.batch));
+				else if (way == "the program")
+					bench.provider->executeBatch();
+				else
+					bench.provider->executeBatchFrom(0);
+				bench.settle();
+				judge(typing, past ? "in the Batch, scrolled past" : "in the Batch", way.data(), draft);
+				CHECK(typing.had().size() == 1);
+			}
+	if (!wrong.isEmpty())
+		std::printf("  WRONG\n  %s\n", qPrintable(wrong.join(QStringLiteral("\n  "))));
+	CHECK(wrong.isEmpty());
+}
+
+// WHILE IT STANDS in the editor the draft has the value from before; Cancel, Apply
+// and Read neither move nor come and go under the typing, and Apply is grey.
+void refusedDraft()
+{
+	QStringList wrong;
+	for (const auto& one : {refusals[0], refusals[1], refusals[2]}) {
+		const auto expect = [&](bool good, const char* what) {
+			if (good)
+				return;
+			wrong << QStringLiteral("%1, %2").arg(QLatin1String(one.path), QLatin1String(what));
+			std::printf("  WRONG  %s, %s: %s\n", one.path, one.cell, what);
+		};
+		Bench bench{px700()};
+		bench.pick(one.path);
+		Typing typing{bench, one};
+		auto& values = typing.cells;
+		constexpr std::array names{"cancelEditButton", "applyButton", "refreshButton"};
+		const auto places = [&] {
+			std::array<Place, 3> out;
+			for (std::size_t at = 0; at < names.size(); ++at)
+				if (bench.item(names[at]))
+					out[at] = bench.place(names[at]);
+			return out;
+		};
+		const auto usable = [&](const char* name) {
+			auto* button = bench.item(name);
+			return button && button->isEnabled();
+		};
+		// Nothing is edited: Read alone, and no mark in the table.
+		const auto untouched = [&] {
+			return !bench.provider->editing() && !bench.item(names[0]) && !bench.item(names[1]) && usable(names[2]) && !bench.item("unsentMark");
+		};
+		// An edit is open: the three where they were; Apply when there is something to send.
+		std::array<Place, 3> stood{};
+		const auto offered = [&](bool apply) { return places() == stood && usable(names[0]) && usable(names[1]) == apply && !usable(names[2]); };
+
+		const std::string typed = one.typed;
+		const auto last = typed.substr(typed.size() - 1), rest = typed.substr(0, typed.size() - 1);
+		const auto readAlone = bench.place(names[2]);
+		typing.open();
+		expect(untouched(), "opened: something is edited");
+		bench.keys(rest.c_str());
+		stood = places();
+		CHECK(bench.item(names[0]) && bench.item(names[1]) && offered(true));
+		SAME("Read under an edit", stood[2], readAlone);
+		for (int again = 0; again < 2; ++again) {
+			bench.keys(last.c_str());
+			CHECK(typing.stands(one.typed));
+			expect(typing.draft() == one.before, "refused: the draft has part of it");
+			expect(!bench.provider->editing() && !bench.item("unsentMark"), "refused: it counts as an edit");
+			expect(offered(false), "refused: the buttons changed");
+			bench.key(Qt::Key_Backspace);
+			expect(QString::number(typing.draft()) == QLatin1String(rest.c_str()) && bench.provider->editing(), "put right: it is not in the draft");
+			expect(offered(true), "put right: the buttons changed");
+		}
+		// Esc: as it was, and nothing said.
+		bench.keys(last.c_str());
+		bench.key(Qt::Key_Escape);
+		expect(untouched() && typing.draft() == one.before, "Esc: something is edited");
+		// Left: as it was, and said.
+		typing.type();
+		bench.key(Qt::Key_Tab);
+		bench.key(Qt::Key_Escape);
+		expect(untouched() && typing.draft() == one.before, "Tab: something is edited");
+		const auto words = one.array() ? values.look(one.cell).grid->property("refusal").toString() : bench.caption(one.cell);
+		expect(words.contains(QLatin1String(one.typed)), "Tab: not said");
+
+		// No value from its first key on: the same buttons, and gone with it.
+		typing.open();
+		bench.keys("x");
+		CHECK(typing.stands("x"));
+		expect(offered(false) && !bench.item("unsentMark"), "x: the buttons are not there, or not grey");
+		bench.keys("y");
+		expect(offered(false), "xy: the buttons changed");
+		bench.key(Qt::Key_Escape);
+		expect(untouched(), "x, Esc: something is edited");
+		typing.open();
+		bench.keys("x");
+		bench.key(Qt::Key_Tab);
+		bench.key(Qt::Key_Escape);
+		expect(untouched(), "x, Tab: something is edited");
+
+		// Cancel by the pointer, with nothing else edited and with something.
+		for (const bool other : {false, true}) {
+			if (other)
+				bench.type(one.other, one.otherText);
+			typing.type();
+			typing.press(bench.need(names[0]));
+			expect(untouched() && typing.draft() == one.before, other ? "Cancel over an edit: something is edited" : "Cancel: something is edited");
+		}
+
+		// Another value edited before it is the one edit there is, and what is sent.
+		bench.type(one.other, one.otherText);
+		typing.type();
+		expect(bench.status() == QStringLiteral("Edited, not applied \u00b7 1 change"), "another edit: not the one change");
+		bench.key(Qt::Key_Tab);
+		bench.key(Qt::Key_Escape);
+		expect(bench.provider->canApply() && bench.provider->apply(), "another edit: it cannot be applied");
+		bench.settle();
+		expect(typing.had() == std::vector{one.before} && values.draft(one.other) == QLatin1String(one.otherText), "another edit: sent wrong");
+
+		// Opened on a value edited before: that edit is what stands again.
+		typing.open();
+		bench.keys("44");
+		bench.key(Qt::Key_Return);
+		CHECK(typing.draft() == 44);
+		for (const auto key : {Qt::Key_Escape, Qt::Key_Tab}) {
+			typing.type();
+			expect(typing.draft() == 44 && bench.provider->editing() && bench.item("unsentMark"), "over an edit: the edit is lost");
+			expect(offered(false), "over an edit: the buttons changed");
+			bench.key(key);
+			expect(typing.draft() == 44 && bench.provider->editing() && usable(names[1]), "over an edit, left: the edit is lost");
+			if (key == Qt::Key_Tab)
+				bench.key(Qt::Key_Escape);
+		}
+		bench.provider->cancelEdit();
+		QTest::qWait(60);
+
+		// The device has another value by now, and it is read with the editor open:
+		// that one stands, and is no edit.
+		typing.type();
+		config.RateHz = 1234;
+		taps[3] = 14;
+		profile.Limit = 1234;
+		const int now = one.array() ? 14 : 1234;
+		if (bench.provider->refresh()) {
+			bench.settle();
+			expect(typing.draft() == now && !bench.provider->editing(), "read meanwhile: not the device's value");
+			if (typing.cell() && typing.cell()->property("open").toBool()) {
+				bench.key(Qt::Key_Backspace);
+				bench.keys(last.c_str());
+				expect(typing.draft() == now && !bench.provider->editing(), "read meanwhile, typed on: an old value is edited in");
+				bench.key(Qt::Key_Escape);
+			}
+		} else {
+			wrong << QStringLiteral("%1, read meanwhile: refused").arg(QLatin1String(one.path));
+			bench.key(Qt::Key_Escape);
+		}
+		expect(untouched() && typing.draft() == (one.array() ? int(taps[3]) : typing.draft()), "read meanwhile, left: something is edited");
+
+		// Another endpoint picked, and the link lost: nothing of it is kept.
+		bench.provider->cancelEdit();
+		bench.pick("demo/Stop");
+		bench.pick(one.path);
+		if (one.array() || one.tall())
+			typing.cells.unfold();
+		typing.type();
+		expect(!bench.provider->selectionRequiresDiscard(), "another endpoint: asks to discard");
+		bench.pick("demo/Stop");
+		bench.pick(one.path);
+		if (one.array() || one.tall())
+			typing.cells.unfold();
+		expect(untouched() && typing.draft() == now, "another endpoint: something is edited");
+		typing.type();
+		bench.cut();
+		expect(!bench.provider->editing(), "the link lost: it waits to be applied");
+		bench.open();
+		bench.allow(true);
+		expect(!bench.provider->editing() && typing.draft() == now, "the link back: something is edited");
+	}
+
+	// The note of a refused Apply: a text that is no value leaves it.
+	Bench bench{px700()};
+	bench.pick("demo/adc/Config");
+	Typing typing{bench, refusals[0]};
+	typing.open();
+	bench.keys("7777");
+	bench.key(Qt::Key_Return);
+	CHECK(bench.provider->apply());
+	bench.settle();
+	const auto note = bench.caption("RateHz");
+	CHECK(note.startsWith(QStringLiteral("Not applied")) && typing.draft() == 7777);
+	const auto status = bench.status();
+	typing.open();
+	bench.keys("x");
+	bench.key(Qt::Key_Escape);
+	std::printf("  after a refused Apply: \"%s\", \"%s\"\n", qPrintable(bench.caption("RateHz")), qPrintable(bench.status()));
+	if (bench.caption("RateHz") != note || bench.status() != status || typing.draft() != 7777)
+		wrong << QStringLiteral("a refused Apply's note is gone");
+	typing.type();
+	bench.key(Qt::Key_Escape);
+	if (typing.draft() != 7777 || !bench.provider->canApply())
+		wrong << QStringLiteral("a refused Apply's draft is gone");
+	if (!wrong.isEmpty())
+		std::printf("  %s\n", qPrintable(wrong.last()));
+	CHECK(wrong.isEmpty());
+}
+
+// WHILE THE DEVICE IS AT WORK no value is taken, none back either: digits typed
+// on into a run are a number when it is over, or refused whole then.
+void refusedBusy()
+{
+	QStringList wrong;
+	for (const auto& one : {refusals[0], refusals[1]})
+		for (const bool refused : {true, false})
+			for (const std::string_view left : {"", "Tab", "Esc"}) {
+				Bench bench{px700()};
+				// A read: a write would take the draft with it.
+				CHECK(await([&] { return bench.provider->batchSupported(); }));
+				CHECK(bench.provider->addBatchPaths({QStringLiteral("demo/adc/channel1/Gain")}).value(QStringLiteral("refused")).toList().isEmpty());
+				bench.pick(one.path);
+				Typing typing{bench, one};
+				const auto line = [&] { return one.array() ? typing.cells.line(one.cell) : bench.caption(one.cell); };
+				typing.open();
+				const std::string typed = refused ? one.typed : "44";
+				bench.keys(typed.substr(0, 1).c_str());
+				QString said;
+				onWork = [&] {
+					try {
+						QTest::qWait(60);
+						CHECK(bench.provider->batchPending());
+						bench.keys(typed.substr(1).c_str());
+						if (!left.empty())
+							bench.key(left == "Tab" ? Qt::Key_Tab : Qt::Key_Escape);
+						said = line();
+					} catch (const Failed&) {
+					}
+				};
+				CHECK(bench.provider->executeBatch());
+				bench.settle();
+				const int draft = typing.draft(), right = refused || !left.empty() ? one.before : 44;
+				std::printf("  %s = %s%s%s: \"%s\", then the draft has %d, \"%s\"\n", one.cell, typed.c_str(), left.empty() ? "" : ", left by ", left.data(), qPrintable(said), draft,
+				            qPrintable(line()));
+				bool good = draft == right && bench.provider->editing() == (draft != one.before);
+				if (left.empty())
+					good = good && (refused ? typing.stands(typed.c_str()) : typing.cell()->property("open").toBool() && !typing.cell()->property("invalid").toBool());
+				else
+					good = good && line().contains(QStringLiteral("not changed"), Qt::CaseInsensitive) == (left == "Tab");
+				if (!good)
+					wrong << QStringLiteral("%1 = %2 %3").arg(QLatin1String(one.cell), QLatin1String(typed.c_str()), QLatin1String(left.data()));
+			}
+	if (!wrong.isEmpty())
+		std::printf("  WRONG\n  %s\n", qPrintable(wrong.join(QStringLiteral("\n  "))));
+	CHECK(wrong.isEmpty());
+}
+
 // THE LINE UNDER A GRID: what an open cell says, and why one was not changed, at
 // the table's width under all the grid's lines; the rows below make room for it,
 // nothing lies on anything, and without it nothing has moved.
@@ -2028,6 +2484,9 @@ int main(int argc, char** argv)
 	    {"batch-range", batchRange},
 	    {"cells-refused", cellsRefused},
 	    {"cells-left-by-batch", cellsLeftByBatch},
+	    {"refused-sent", refusedSent},
+	    {"refused-draft", refusedDraft},
+	    {"refused-busy", refusedBusy},
 	    {"cells-line", cellsLine},
 	    {"cells-line-batch", cellsLineBatch},
 	    {"tab-row", tabRow},

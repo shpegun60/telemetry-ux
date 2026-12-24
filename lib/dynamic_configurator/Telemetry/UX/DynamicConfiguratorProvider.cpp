@@ -4391,10 +4391,6 @@ bool DynamicConfiguratorProvider::clearBatch()
 bool DynamicConfiguratorProvider::selectBatch(int row)
 {
 	auto p = d;
-	// The item on show takes text until it is left: its panel closes the cell
-	// being typed into first, as with a link that ends.
-	if (row != p->batch.selection() && p->item)
-		Q_EMIT p->item->closing();
 	return p->batch.select(row);
 }
 
@@ -7307,8 +7303,14 @@ bool DynamicConfiguratorProvider::setScalarText(const QModelIndex& index, const 
 	const auto node = p->values.node(index);
 	if (!node)
 		return false;
+	const auto closeUnchanged = [&] {
+		if (!request && p->state->view.editing() && !p->state->view.dirty() && p->invalid.isEmpty())
+			p->state->view.cancelEdit();
+	};
 	if (value == p->values.data(index, ValueModel::EditorTextRole).toString()) {
+		// Put back after a text that was no value: that one opened a draft too.
 		p->invalid.remove(index.internalId());
+		closeUnchanged();
 		p->notify();
 		return true;
 	}
@@ -7332,8 +7334,7 @@ bool DynamicConfiguratorProvider::setScalarText(const QModelIndex& index, const 
 		p->updating = false;
 	} else
 		p->invalid.insert(index.internalId());
-	if (!request && p->state->view.editing() && !p->state->view.dirty() && p->invalid.isEmpty())
-		p->state->view.cancelEdit();
+	closeUnchanged();
 	if (request && valid)
 		p->staleResponse();
 	p->status = valid ? QStringLiteral("Local draft updated")

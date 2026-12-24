@@ -269,6 +269,7 @@ Item {
         takenText = ""
         invalid = false
         manualCode = false
+        given.start()
         open = true
         const fromHeld = draftMode && heldText.length > 0 && !choices
         openedHeld = fromHeld
@@ -303,6 +304,51 @@ Item {
     function takenOf(text) {
         return text === takenFrom ? takenText : text
     }
+    // What the open editor of a live cell gave its owner. "6", "60" and "6000"
+    // are values on the way to a refused "60000", and nobody's choice: the owner
+    // gets back the value from before them at once, not when the cell is left,
+    // since it may be scrolled away or deleted, or its owner sent, before that.
+    QtObject {
+        id: given
+        // One was taken, and the value from before is not back yet: whose it
+        // is and how it shows, should that come later.
+        property bool standing: false
+        property string whose: ""
+        property string last: ""
+        // One was refused: the owner may hold a mark of it, and a draft it opened.
+        property bool marked: false
+        function start() { standing = marked = false }
+        function give(text) {
+            // Until one is taken the value may change under the editor: by a Read.
+            if (!standing)
+                cell.startText = cell.editorText
+            const taken = cell.setText(text)
+            marked = !taken
+            if (taken) {
+                standing = text !== cell.startText
+                whose = cell.name
+                last = cell.editorText
+            }
+            return taken
+        }
+        function takeBack() {
+            if (standing || marked)
+                standing = !cell.setText(cell.startText) && standing
+            marked = false
+        }
+        // While its device is at work the owner takes nothing, no value back
+        // either: the text typed meanwhile is offered when that is over, and a
+        // cell left by then takes back what it still shows.
+        function again() {
+            if (cell.locked || cell.draftMode)
+                return
+            if (cell.open && cell.invalid)
+                cell.check(input.text)
+            else if (!cell.open && standing && cell.name === whose && cell.editorText === last)
+                takeBack()
+        }
+    }
+    onLockedChanged: if (!locked) Qt.callLater(given.again)
     // The text typed against the row: a draft asks its owner, a live cell
     // writes it (a text that is no value is not taken).
     function check(text) {
@@ -335,15 +381,17 @@ Item {
                 invalid = false
                 return
             }
-            let taken = rangeRefusal.length === 0 && setText(text)
+            let taken = rangeRefusal.length === 0 && given.give(text)
             const bare = !taken && rangeRefusal.length === 0 ? withoutUnit(text) : ""
             if (bare.length > 0) {
                 rangeRefusal = typeof limitsCheck === "function" ? limitsCheck(bare) : ""
-                taken = rangeRefusal.length === 0 && setText(bare)
+                taken = rangeRefusal.length === 0 && given.give(bare)
                 if (taken || rangeRefusal.length > 0)
                     takenText = bare
             }
             invalid = !taken
+            if (invalid)
+                given.takeBack()
         }
     }
     // One step up (1) or down (-1) in the open text editor; false when the
@@ -367,7 +415,8 @@ Item {
     }
     // Why the text is no value, in the words line 2 shows.
     function whyInvalid() {
-        return draftMode && checkError.length > 0 ? checkError : rangeRefusal.length > 0 ? rangeRefusal : takesText
+        return draftMode && checkError.length > 0 ? checkError : rangeRefusal.length > 0 ? rangeRefusal
+            : locked && !draftMode ? qsTr("The value takes no text now.") : takesText
     }
     // Draft mode: the text goes to the owner once, when it is a value that
     // differs from the value the cell was opened on, or any value when it
@@ -399,19 +448,19 @@ Item {
         closing = true
         if (invalid) {
             // Text that is no value is never dropped in silence: the
-            // Watchlist holds it in its row; Details puts back the value the
-            // cell opened with (typing is live, so the last keystroke that
-            // parsed is not it) and says so, echoing the text, which is nowhere else now.
-            if (draftMode) {
+            // Watchlist holds it in its row; Details, whose value is the one
+            // from before by now (check), says so, echoing the text, which is
+            // nowhere else.
+            if (draftMode)
                 holdText(input.text, qsTr("Not written: %1").arg(whyInvalid()))
-            } else {
+            else
                 refusal = qsTr("Not changed: “%1” · %2").arg(input.text).arg(whyInvalid())
-                if (typeof setText === "function")
-                    setText(startText)
-            }
-        } else if (draftMode && !(manualCode && input.text.length === 0)) {
+            given.takeBack()
+        } else {
+            given.start()
             // "Enter code..." left with nothing typed is no value to write.
-            commitDraft(currentText())
+            if (draftMode && !(manualCode && input.text.length === 0))
+                commitDraft(currentText())
         }
         input.deselect()
         invalid = false
@@ -434,8 +483,7 @@ Item {
             return
         closing = true
         refusal = ""
-        if (!draftMode && typeof setText === "function" && editorText !== startText)
-            setText(startText)
+        given.takeBack()
         input.deselect()
         invalid = false
         manualCode = false
@@ -445,6 +493,7 @@ Item {
         finished(true)
     }
     function reset() {
+        given.start()
         refusal = ""
         open = false
         invalid = false
@@ -1006,10 +1055,13 @@ Item {
                         input.forceActiveFocus()
                         return
                     }
-                    if (cell.draftMode)
+                    if (cell.draftMode) {
                         cell.commitDraft(item.text)
-                    else if (typeof cell.setText === "function")
-                        cell.invalid = !cell.setText(item.text)
+                    } else if (typeof cell.setText === "function") {
+                        cell.invalid = !given.give(item.text)
+                        if (cell.invalid)
+                            given.takeBack()
+                    }
                     currentIndex = Qt.binding(function() { return cell.optionIndex })
                     cell.keep(true, true)
                 }

@@ -116,8 +116,7 @@ Item {
             && typeof setText === "function"
     }
     // Opens the cell's editor; false when it takes no text now. The one editor
-    // is closed on its own cell first: moved open, it would leave there the last
-    // keystrokes that were a value.
+    // is closed on its own cell first, which then says why its text was refused.
     function begin(index) {
         if (!canOpen(index))
             return false
@@ -131,6 +130,11 @@ Item {
     function leave() {
         if (editorOpen)
             editor.item.keep(false, true)
+    }
+    // The row is another one's now.
+    function reset() {
+        if (editor.item)
+            editor.item.reset()
     }
     // Tab goes on from a cell just refused: its words stay.
     property bool passing: false

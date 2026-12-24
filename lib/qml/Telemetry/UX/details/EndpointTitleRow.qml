@@ -35,7 +35,8 @@ Item {
     property bool factsBeside: false
     // A draft over values the device gave.
     property bool draftOpen: false
-    // An open editor holds what is no value.
+    // An open editor holds what is no value: no draft has it, and Cancel, Apply
+    // and Read stand as over one until it is put right or left.
     property bool inputRefused: false
     signal allowed()
     // A button went, or turned grey, with the focus on it.
@@ -53,7 +54,7 @@ Item {
     // buttons stay meanwhile, and it is Apply that says what is going on.
     readonly property bool applying: panel.providerBusy && panel.selectedCategory === 1
         && draftOf.length > 0 && draftOf === panel.selection
-    readonly property bool drafting: ownActions && fieldShown && (panel.editing || applying)
+    readonly property bool drafting: ownActions && fieldShown && (panel.editing || applying || inputRefused)
     // The endpoint edited when the provider was last free.
     property string draftOf: ""
     function noteRest() {

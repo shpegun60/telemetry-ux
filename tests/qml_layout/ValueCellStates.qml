@@ -20,10 +20,12 @@ ApplicationWindow {
         property int tabbedForward: 0
         property int tabbedBack: 0
         property int finishedByKey: 0
+        // Its device is at work: nothing is taken.
+        property bool atWork: false
         property var accepts: function(text) { return /^-?\d+$/.test(text) && Number(text) >= 0 && Number(text) <= 255 }
         function set(value) {
             written = written.concat([value])
-            if (!accepts(value))
+            if (atWork || !accepts(value))
                 return false
             text = value
             return true
