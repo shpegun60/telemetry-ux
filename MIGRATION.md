@@ -10,7 +10,7 @@ as a test does, finds the changes under *What a test may see*.
 
 - **Details and the Batch's item pane use the room they have (DE-3).** The table of an endpoint without arrays
   runs over the whole pane instead of stopping at 34 em: Name ends at 14 em or at its longest name, Value and
-  Range keep their widths and the last column takes the rest. From 52 em (about 700 px) the endpoint's facts
+  Range are as wide as their types need, whatever is read, and the last column takes the rest. From 52 em (about 700 px) the endpoint's facts
   stand in a column at the right edge, one a line: *Kind*, *Size*, *ID*, *Modbus*, and a Command's or a
   Service's type names; where the longest name, value, range and type do not fit beside them they stay lines
   above the table. What the table shows itself, the type, the members and the range, is no longer said twice.

@@ -58,8 +58,9 @@ Item {
         return widest > 0 ? widest + Type.groupSpacing : 0
     }
     readonly property real unitWidth: Math.max(0, unitSlot - Type.groupSpacing)
-    // Any value the types can hold; and the widest one shown so far, which is
-    // what the column takes (a number not read yet counts as its type may need).
+    // Any value the types can hold, which is what the column takes: neither a
+    // read nor another name picked for an enum moves a column. And the widest
+    // one shown so far, all it keeps where the others have no room for more.
     readonly property real valueWhole: known ? Math.max(valueLeast, Math.ceil(wholeText.implicitWidth) + unitSlot) : 0
     readonly property real valueUsual: Math.max(valueLeast, valueSeen)
     readonly property real valueLeast: Math.ceil(Type.bodyPixels * 4.2)
@@ -96,8 +97,8 @@ Item {
         const px = Type.bodyPixels, gap = Type.columnGap, pad = Type.padding
         const user = function(id) { return stored[id] > 0 ? Math.min(stored[id] * px, table * 0.6) : 0 }
         // Above, a very long value gives way as it always did; a number never does.
-        const value = beside ? valueUsual : Math.min(valueUsual, Math.max(px * 16.5 < table * 0.4 ? px * 16.5 : table * 0.4,
-                                                                          valueLeast, numberSeen))
+        const valueMost = beside ? Infinity : Math.max(px * 16.5 < table * 0.4 ? px * 16.5 : table * 0.4, valueLeast, numberSeen)
+        const value = Math.min(valueUsual, valueMost)
         const typeCut = typeShortSeen > 0 ? Math.min(typeWhole, Math.max(px * 3, typeShortSeen)) : typeWhole
         const typeLeast = Math.min(typeCut, px * 9.6)
 
@@ -119,7 +120,7 @@ Item {
         const least = { value: beside ? value : Math.min(value, Math.max(valueLeast, numberSeen)), range: rangeNeed,
                         type: typeWhole }
         const width = {
-            value: user("value") > 0 ? Math.max(least.value, user("value")) : value,
+            value: user("value") > 0 ? Math.max(least.value, user("value")) : Math.max(value, Math.min(valueWhole, valueMost)),
             range: last === "range" ? rangeNeed : Math.max(rangeNeed, user("range")),
             type: last === "type" || user("type") <= 0 ? typeWhole : Math.max(beside ? typeWhole : px * 1.5, user("type"))
         }

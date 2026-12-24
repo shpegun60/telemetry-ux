@@ -161,7 +161,8 @@ Actions retain the existing provider signatures:
   `refusalText` and `contextHelp`.
 - **Details uses the room it has (DE-3).** In an endpoint without arrays
   (`selectionInfo.compactForm`) Name ends at 14 em or its longest name, Value and
-  Range keep their widths and the last column takes the rest of the pane. From
+  Range are as wide as their types need, so neither a read nor another name picked
+  for an enum moves a column, and the last one takes the rest of the pane. From
   52 em the facts (kind, size, ID, Modbus, one a line) are a column of 16.5 em at
   the right edge, if the longest name, value, range and type fit beside it;
   otherwise they are the lines above the table, as for every endpoint with an

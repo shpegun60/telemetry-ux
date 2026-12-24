@@ -155,6 +155,31 @@ struct Place {
 	}
 };
 
+// The design's widths are drawn in Segoe UI. DejaVu Sans, what a Linux build
+// has, writes the same words wider, and there the same places need more room:
+// a width is this much more of what the design says.
+double stretch()
+{
+	static const double value = [] {
+		auto font = QGuiApplication::font();
+		font.setPixelSize(100);
+		const double here = QFontMetricsF(font).horizontalAdvance(QStringLiteral("Changes are off. Allow changes to write this Field."));
+		constexpr double segoe = 2210;
+		std::printf("  the font writes %.2f times as wide as Segoe UI\n", here / segoe);
+		return std::max(1.0, here / segoe);
+	}();
+	return value;
+}
+double drawn(double width) { return std::ceil(width * stretch()); }
+const std::array<double, 2>& widths()
+{
+	static const std::array both{drawn(700), drawn(1100)};
+	return both;
+}
+// The design's two, 700 and 1,100 px, as this font needs them.
+double px700() { return widths()[0]; }
+double px1100() { return widths()[1]; }
+
 struct Bench {
 	resource::telemetry::v3::IdentityFile identity;
 	telemetry::modbus::Server<map> modbus;
@@ -168,7 +193,7 @@ struct Bench {
 	QQuickItem* details = nullptr;
 	QQuickItem* batch = nullptr;
 
-	explicit Bench(double width = 700)
+	explicit Bench(double width = px700())
 	{
 		config = {};
 		gain = 1;
@@ -357,27 +382,6 @@ struct Bench {
 QString at(const char* name, double width) { return QStringLiteral("%1-%2").arg(QLatin1String(name)).arg(width); }
 
 // ---- What the checks look at ----
-// The design's widths are drawn in Segoe UI. DejaVu Sans, what a Linux build
-// has, writes the same words wider, and there the same places need more room:
-// a width is this much more of what the design says.
-double stretch()
-{
-	static const double value = [] {
-		auto font = QGuiApplication::font();
-		font.setPixelSize(100);
-		const double here = QFontMetricsF(font).horizontalAdvance(QStringLiteral("Changes are off. Allow changes to write this Field."));
-		constexpr double segoe = 2210;
-		std::printf("  the font writes %.2f times as wide as Segoe UI\n", here / segoe);
-		return std::max(1.0, here / segoe);
-	}();
-	return value;
-}
-double drawn(double width) { return std::ceil(width * stretch()); }
-const std::array<double, 2>& widths()
-{
-	static const std::array both{drawn(700), drawn(1100)};
-	return both;
-}
 constexpr std::array plainEndpoints{"demo/adc/Config", "demo/adc/channel1/Gain", "demo/Scale", "demo/Measure", "demo/Stop", "drive/Settings"};
 
 void say(const char* what, const Place& place) { std::printf("  %s at %g, %g, %g x %g\n", what, place.x, place.y, place.width, place.height); }
@@ -629,7 +633,7 @@ void facts()
 			SAME("the facts' column", (Place{now.x, now.y, now.width, 0}), (Place{all.x, all.y, all.width, 0}));
 		}
 	}
-	Bench bench{700};
+	Bench bench{px700()};
 	const auto expect = [&](const char* path, const QStringList& wanted) {
 		bench.pick(path);
 		const auto now = factsOf(bench);
@@ -663,7 +667,7 @@ void facts()
 // value its types hold and at every width; where that takes more, they go above.
 void nothingCut()
 {
-	Bench bench{700};
+	Bench bench{px700()};
 	const auto look = [&](const char* path, double from) {
 		int beside = 0;
 		for (double width = 480; width <= 1160; width += 17) {
@@ -696,7 +700,7 @@ void nothingCut()
 	CHECK(bench.provider->callService());
 	bench.settle();
 	look("demo/Scale", least);
-	bench.wide(1100);
+	bench.wide(px1100());
 	bench.pick("drive/Settings");
 	take(bench, "valueTree");
 	bench.key(Qt::Key_Home);
@@ -751,21 +755,22 @@ void factsStay()
 		SAME("after a call", bench.place("endpointFacts"), service);
 	}
 	// A width drawn in a wide panel gives way in a narrower one, before the facts do.
-	Bench bench{1100};
+	Bench bench{px1100()};
 	bench.pick("demo/adc/Config");
 	CHECK(QMetaObject::invokeMethod(bench.details->findChild<QObject*>(QStringLiteral("detailColumnLayout")), "setWidthEms",
 	                                Q_ARG(QString, QStringLiteral("value")), Q_ARG(double, 30)));
 	QTest::qWait(60);
 	CHECK(bench.place("tableHeadingValue").width > bench.em() * 25);
-	bench.wide(700);
+	bench.wide(px700());
 	CHECK(bench.item("endpointFacts") && cutTexts(bench).isEmpty());
-	bench.wide(1100);
+	bench.wide(px1100());
 	CHECK(bench.place("tableHeadingValue").width > bench.em() * 25);
 }
 
-// THE COLUMNS: from the left, the same x at every width; the last text column
-// to the table's edge; a word ends where the digits end; none of it kept from
-// the endpoint before.
+// THE COLUMNS: from the left, Name to the same x at every width; the last text
+// column to the table's edge; a word ends where the digits end; a read, or a
+// longer name picked for an enum, moves none; nothing kept from the endpoint
+// before.
 void columns()
 {
 	struct Heads {
@@ -777,7 +782,31 @@ void columns()
 		             bench.place("tableHeadingType").x};
 	};
 	Heads first{};
-	for (const double width : {700.0, 1100.0, 1600.0}) {
+	for (const double width : {480.0, px700(), px1100()}) {
+		Bench bench{width};
+		// The table of the type, held from reading by itself.
+		bench.pick("demo/Stop");
+		CHECK(bench.provider->selectEndpoint(endpoint(bench.provider->endpoints(), QStringLiteral("demo/adc/Config"))));
+		CHECK(bench.details->property("readArmed").toBool() && bench.details->setProperty("readArmed", false));
+		QTest::qWait(100);
+		CHECK(bench.shownRow("mode")->property("cellValue").toString() == QStringLiteral("\u2013"));
+		const auto shape = heads(bench);
+		const auto stay = [&](const char* when) {
+			const auto now = heads(bench);
+			if (now.value != shape.value || now.range != shape.range || now.type != shape.type)
+				std::printf("  %g %s: Value to %g, Range from %g, Type from %g; before %g, %g, %g\n", width, when, now.value, now.range, now.type,
+				            shape.value, shape.range, shape.type);
+			CHECK(std::abs(now.value - shape.value) < 0.51 && std::abs(now.range - shape.range) < 0.51 && std::abs(now.type - shape.type) < 0.51);
+		};
+		CHECK(bench.provider->refresh());
+		bench.settle();
+		stay("read");
+		bench.type("mode", "1");
+		CHECK(bench.shownRow("mode")->property("cellValue").toString() == QStringLiteral("Sampling (1)"));
+		stay("the longest name picked");
+		CHECK(cutTexts(bench).isEmpty());
+	}
+	for (const double width : {px1100(), px700(), drawn(1600)}) {
 		Bench bench{width};
 		bench.pick("demo/adc/Config");
 		const auto now = heads(bench);
@@ -785,8 +814,12 @@ void columns()
 		CHECK(std::abs(now.name - std::round(bench.em() * 14)) < 1.01);
 		if (first.name <= 0)
 			first = now;
-		CHECK(std::abs(now.name - first.name) < 0.51 && std::abs(now.value - first.value) < 0.51 && std::abs(now.range - first.range) < 0.51
-		      && std::abs(now.type - first.type) < 0.51);
+		CHECK(std::abs(now.name - first.name) < 0.51);
+		// At 700 px the room Value keeps for a longer name gives way first.
+		if (width == px700())
+			CHECK(now.value <= first.value && now.range <= first.range && now.type <= first.type);
+		else
+			CHECK(std::abs(now.value - first.value) < 0.51 && std::abs(now.range - first.range) < 0.51 && std::abs(now.type - first.type) < 0.51);
 		// The type, the rule and the rows go on to the facts' line.
 		const double edge = bench.place("endpointFactsLine").x;
 		CHECK(std::abs(right(bench.place("tableHeadingType")) + 6 - edge) < 1.01);
@@ -796,17 +829,17 @@ void columns()
 		CHECK(std::abs(inkEnd(bench, "mode") - inkEnd(bench, "RateHz")) < 1.01);
 		CHECK(std::abs(inkEnd(bench, "Averaging") - inkEnd(bench, "RateHz")) < 1.01);
 	}
-	Bench fresh{700};
+	Bench fresh{px700()};
 	fresh.pick("demo/Measure");
 	const auto alone = heads(fresh);
-	Bench bench{700};
+	Bench bench{px700()};
 	bench.pick("demo/Scale");
 	bench.pick("demo/Measure");
 	const auto after = heads(bench);
 	std::printf("  Measure: Value to %g, Type from %g; after Scale %g, %g\n", alone.value, alone.type, after.value, after.type);
 	CHECK(std::abs(alone.value - after.value) < 0.51 && std::abs(alone.type - after.type) < 0.51);
 	// A name longer than 14 em has its room.
-	bench.wide(1100);
+	bench.wide(px1100());
 	bench.pick("drive/Settings");
 	take(bench, "valueTree");
 	bench.key(Qt::Key_Home);
@@ -818,7 +851,7 @@ void columns()
 // 240 px; Read gives way to Cancel and Apply only where the three do not fit.
 void narrow()
 {
-	Bench bench{700};
+	Bench bench{px700()};
 	double readGone = 0, noticeBelow = 0;
 	const auto disjoint = [&](double width, const char* state) {
 		std::vector<std::pair<std::string, QRectF>> parts;
@@ -850,7 +883,10 @@ void narrow()
 		for (double width = 1100; width >= 240; width -= width > 700 ? 80 : 14) {
 			bench.wide(width);
 			disjoint(width, state);
-			CHECK((width >= bench.em() * 52) == (bench.item("endpointFacts") != nullptr));
+			// Beside from 52 em, or a little later where the font writes wider.
+			const bool beside = bench.item("endpointFacts") != nullptr;
+			CHECK(width >= bench.em() * 52 || !beside);
+			CHECK(width < drawn(bench.em() * 52) || beside);
 			if (bench.item("cancelEditButton") && !bench.item("refreshButton"))
 				readGone = std::max(readGone, width);
 			if (bench.item("endpointRefusalText") && bench.place("endpointRefusalText").y > bench.place("endpointStatusLine").y)
@@ -870,7 +906,7 @@ void narrow()
 	for (const char* path : {"demo/Measure", "demo/Scale", "demo/adc/Wave"}) {
 		if (std::string_view(path) == "demo/adc/Wave")
 			break; // an array's facts are above at every width: scenario array
-		bench.wide(700);
+		bench.wide(px700());
 		bench.pick(path);
 		sweep(path);
 	}
@@ -888,7 +924,7 @@ void narrow()
 // gives it to the row, so pressing the same key again does nothing more.
 void focus()
 {
-	Bench bench{700};
+	Bench bench{px700()};
 	bench.window->requestActivate();
 	CHECK(QTest::qWaitForWindowActive(bench.window));
 	bench.pick("demo/adc/Config");
@@ -1000,7 +1036,7 @@ void focus()
 // THE FLASH: the time in the accent lies on the time under it, pixel on pixel.
 void flash()
 {
-	Bench bench{700};
+	Bench bench{px700()};
 	int most = 0, texts = 0;
 	const auto look = [&](const char* what) {
 		// Once on the screen at rest, for a program that reads its words.
@@ -1083,7 +1119,7 @@ void array()
 		SAME("the first row", bench.place("valueRow"), calm);
 		SAME("Read", bench.place("refreshButton"), read);
 	}
-	for (const double width : {480.0, widths()[0], widths()[1]}) {
+	for (const double width : {480.0, px700(), px1100()}) {
 		Bench bench{width};
 		bench.pick("demo/adc/Wave");
 		const auto info = bench.place("endpointSelectionInfo"), served = bench.place("endpointModbusLine");
@@ -1097,7 +1133,7 @@ void array()
 // and Write where Details has its own.
 void batchItem()
 {
-	Bench bench{700};
+	Bench bench{px700()};
 	bench.window->setWidth(1700);
 	auto* pane = bench.batchPane("demo/adc/Config");
 	auto* handle = bench.need("batchSplitHandle", bench.batch);
@@ -1127,7 +1163,7 @@ void batchItem()
 // A WRITE IN THE BATCH: a value the operator set has the mark an edited
 // Field's has, before the first run too; there is no Cancel and no Apply.
 struct BatchWrite {
-	Bench bench{700};
+	Bench bench{px700()};
 	QQuickItem* pane = nullptr;
 	ux::BatchItemDetails* item = nullptr;
 	BatchWrite()
@@ -1200,7 +1236,7 @@ void batchRange()
 // KEPT: the facts, the Modbus lines among them, outlive the link and its device's map.
 void keptFacts()
 {
-	Bench bench{700};
+	Bench bench{px700()};
 	bench.pick("demo/adc/Config");
 	const auto said = factsOf(bench);
 	bench.cut();
@@ -1251,7 +1287,7 @@ void look()
 		bench.cut();
 		bench.shot(at("config-cut", width));
 	}
-	Bench bench{700};
+	Bench bench{px700()};
 	bench.window->setWidth(1100);
 	auto* pane = bench.batchPane("demo/adc/Config");
 	bench.shotOf(bench.batch, QStringLiteral("batch"));
