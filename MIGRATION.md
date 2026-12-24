@@ -3,6 +3,27 @@
 What changes for a user of the library, from 1.0.0 on. The changes before it, and the
 provenance of the sources, are in [doc/History.md](doc/History.md).
 
+## After 1.2.0
+
+Compatible: an application changes nothing, and a recording made by 1.2.0 opens as it did. The file's
+format is the same version 7.
+
+- **A pause of the disk no longer ends a recording.** What waits for it is bounded by memory,
+  `RecordingLimits::queuedBytes`, 32 MiB instead of 4, and not by 128 requests any more: `queuedItems` is 0 by
+  default, which means the bytes alone. A host that sets it has the count beside the bytes, as before. How long a pause
+  that rides out is measured in
+  [the library's README](lib/recording/README.md#what-one-recording-takes-and-how-long-a-pause-of-the-disk-it-rides-out).
+- **The writer is faster than a long list is read**, so the queue empties again after the pause. Up to 1,024
+  requests that wait go into one transaction (it was 64), so that many may be named as not saved when one fails. The
+  `-wal` file beside a recording being written grows to some 32 MB (it was 4), and the writer keeps 16 MiB of the
+  file's pages in memory.
+- **A file another program holds locked is waited for 30 s**, not 1 s: `RecordingLimits::lockedMs`. So is it at the
+  end of a recording, whose `progress().state` stays `Draining` until then. Opening the file waits 1 s as before.
+- **One session takes 8,192 values**, a full Watchlist, with 2 KiB of description for each; it was 4,096 values and
+  1 MiB for all of them together. The catalogue of `HistoryReader` and the Trend take as many. `recordableValues(session)`
+  says how many of a list's values fit, so a host need not try them.
+- The reader of 1.2.0 lists 4,096 series of a recording whose session has more; the values are all in the file.
+
 ## 1.2.0, with SDK 1.1.0 (December 2026)
 
 Compatible additions: an application changes nothing. A program that reads the panels by their object names,

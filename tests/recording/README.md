@@ -12,13 +12,19 @@ came with the engine from the Telemetry Client (DQ-1e) and hold what they held t
 
 `StoreCheck.cpp`: exact samples and sessions; a queue that is full says so and stops
 rather than dropping; bytes a caller only lent are copied; a write that fails keeps
-what was committed; a writer that is blocked, stopped at its start, destroyed while
-it works; another writer on the same file, names that leave the folder, a folder
+what was committed; a pause of the disk ridden out - a second connection holds the file
+while requests come at 1,000 a second until 3,000 are taken, and at 32 a second for
+2.5 s, and every one is in the file afterwards; what waited written in few
+transactions, told by the bytes that reach the `-wal` file and not by a clock; the
+longest description of a list waiting beside 5,000 requests; a file held for longer than it is waited for, which ends the recording in SQLite's
+words; a writer that is blocked, stopped at its start, destroyed while
+it works or while it waits; another writer on the same file, names that leave the folder, a folder
 that is a link, a file that is no recording left as it was; values inside a struct.
 
 `HistoryCheck.cpp`: ranges as points and as columns, a number's envelope per
 bucket, states by their changes, gaps; a cursor; a file being written; enum names
-and units as they were recorded; one reader for many consumers with lanes and
+and units as they were recorded; a full Watchlist, 8,192 values under paths of 201
+characters, written as one session and read back by the catalogue, whole; one reader for many consumers with lanes and
 cancelling; a file removed under it; names past Windows' 260 characters.
 
 `SizeCheck.cpp`: what a recording costs on disk. It writes recordings shaped like the

@@ -14,12 +14,49 @@ SQL.
 
 | Header | |
 | --- | --- |
-| [`RecordingStore.hpp`](Telemetry/Recording/RecordingStore.hpp) | writes one run: the sessions with their values' paths, types, names, units and ranges, then frames of exact bytes. One worker thread, a bounded queue: a disk that does not keep up stops it with the reason, nothing is dropped |
+| [`RecordingStore.hpp`](Telemetry/Recording/RecordingStore.hpp) | writes one run: the sessions with their values' paths, types, names, units and ranges, then frames of exact bytes. One worker thread, a bounded queue: a pause of the disk is waited out, a disk that does not keep up stops it with the reason, nothing is dropped |
 | [`RecordingHistory.hpp`](Telemetry/Recording/RecordingHistory.hpp) | `HistoryReader` reads ranges, envelopes, changes of a state, a reading at a time and the catalogue of series, from a file that may still be written |
 | [`LocalPath.hpp`](Telemetry/Recording/LocalPath.hpp) | which names are taken: a name ending in `.sqlite` inside an existing folder, with no link on the way |
 
 `folder` and `file` say where: `{"C:/data", "2026/pump 3.sqlite"}`. Folders inside it
 are made. A host that keeps recordings in a layout of its own checks that before.
+
+## What one recording takes, and how long a pause of the disk it rides out
+
+The numbers are in `RecordingStore.hpp`, once; the reader's catalogue and the Trend follow them.
+
+| | |
+| --- | --- |
+| Values of one session | 8,192 (`recordingValues`), a full Watchlist |
+| Their description in memory: paths, units, ranges, names of enums | 16 MiB (`recordingDescriptionBytes`), 2 KiB a value. 8,192 values under paths of 200 characters take about 5 MiB. `recordableValues()` says how many of a list's values fit |
+| What waits for the disk | 32 MiB (`recordingQueueBytes`, `RecordingLimits::queuedBytes`), some 30,000 requests of up to 32 values, and no count of requests unless the host asks for one |
+| A file another program holds locked | asked for again for 30 s (`RecordingLimits::lockedMs`) at the start of each transaction, then the recording ends with SQLite's words |
+
+At the worst a recording holds these 32 MiB, one more description of a list while it is written, and the 16 MiB of
+the file's pages the writer keeps in memory. The full queue was measured as 36 MiB of the process.
+
+How long a pause that is follows from the rate of the requests. Measured on 24 December 2026 with the Telemetry Client
+and an emulated device on the same computer (Windows 11, an NVMe disk), the file held by a second connection and polling going on:
+
+| Read | Requests a second | The queue holds | Empty again after a pause of 10 s |
+| --- | --- | --- | --- |
+| 2,048 values, nothing between the reads | 1,240 | 24 s | 2.3 s |
+| 8,192 values, 100 ms between the reads | 610 | 49 s | 1.0 s |
+| 1,024 values, once a second | 33 | 15 min, by the rate | 0.2 s |
+
+A pause that is a locked file ends the recording after `lockedMs`, whatever the queue still holds. At a slow rate the
+queue alone would be a quarter of an hour in which nothing is saved and nobody is told.
+
+**The writer has to be faster than the reads**, or the queue fills after the pause. A value's readings lie together in
+the file, so each request touches up to 32 pages of it, and what a page costs is how often it is written. Up to 1,024
+requests that wait go into one transaction, which ends sooner when nothing waits; a checkpoint comes every 32 MB, which
+is what the `-wal` file grows to. The store alone, given requests of 32 values as fast as it takes them, up to
+1.9 million values in the file: 4,000 to 7,000 requests a second with 2,048 values, 2,000 to 7,000 with 8,192, the
+fewer the longer the file. With transactions of 64 requests and a checkpoint every 4 MB, as until 1.2.0, it fell to
+500 to 850 with 2,048 values, fewer than are read at full speed.
+
+A disk that is slower than the reads fills the queue in the end: the recording takes no more, writes what
+it holds and ends as `RetainedAtCapacity`. A store being destroyed waits for a locked file no longer than a second.
 
 From QML it is `TelemetryRecorder`, `TelemetryHistory` and `TelemetryHistoryPlot`
 (`TelemetryUX::qml_recording`): [A device's program in QML](../../doc/QmlElements.md#recording).
