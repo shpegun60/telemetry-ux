@@ -1315,9 +1315,6 @@ void uploads(const QString& folder)
 	session.disconnect();
 }
 
-// The device's layer: the bytes as read, kept in the device's folder and
-// found from the copy alone; a copy compared with them, edits not saved
-// included; Restore as one step; a record that does not check is not known.
 // SV-1: a file goes to the device in pieces its receive buffer takes - the
 // request it announces in batch.bin, less a file request's own 16 bytes - and
 // 1024 at most. The last of them is the buffer exactly: one byte more and the
@@ -1366,6 +1363,9 @@ void filePieces(const QString& folder, std::size_t largest)
 	      sameBytes(local, store.bytes));
 }
 
+// The device's layer: the bytes as read, kept in the device's folder and
+// found from the copy alone; a copy compared with them, edits not saved
+// included; Restore as one step; a record that does not check is not known.
 void deviceLayer(const QString& folder)
 {
 	using telemetry::ux::DeviceBytes;

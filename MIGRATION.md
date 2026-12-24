@@ -3,6 +3,62 @@
 What changes for a user of the library, from 1.0.0 on. The changes before it, and the
 provenance of the sources, are in [doc/History.md](doc/History.md).
 
+## 1.2.0, not released yet
+
+Compatible additions: an application changes nothing. A program that reads the panels by their object names,
+as a test does, finds the changes under *What a test may see*.
+
+- **Details and the Batch's item pane use the room they have (DE-3).** The table of an endpoint without arrays
+  runs over the whole pane instead of stopping at 34 em: Name ends at 14 em or at its longest name, Value and
+  Range are as wide as their types need, whatever is read, and the last column takes the rest. From 52 em (about 700 px) the endpoint's facts
+  stand in a column at the right edge, one a line: *Kind*, *Size*, *ID*, *Modbus*, and a Command's or a
+  Service's type names; where the longest name, value, range and type do not fit beside them they stay lines
+  above the table. What the table shows itself, the type, the members and the range, is no longer said twice.
+  An array's table is as it was.
+- **A button stays where it is.** Read, Execute and Call stand at the pane's right edge in every state. Cancel
+  and Apply, or the notice that changes are off with *Allow changes*, appear on their left, and Read turns grey
+  while an edit is open instead of giving its place to Apply. While a write is under way the three stay, grey, and
+  it is Apply that says *Applying…*. The status has a line of its own under the title,
+  a second line at most and the rest in its tooltip. A button that goes or turns grey while it has the focus
+  gives it to the table's current row, so a second Enter never presses its neighbour.
+- **The accent that marks a new time lies on that time.** It stood up to 19 pixels beside it in *Applied*,
+  *Executed* and *Called*.
+- **What was shown stays when the link ends (DE-5).** Details emptied itself and said *Select a Field…*, and a
+  Batch item lost its values and facts. Now the endpoint stays with its facts and its values as last read, muted
+  and with the time of that read, under *Connection dropped 21:07:12*. When the same device is back (the same
+  descriptor fingerprint) the endpoint is selected again and read once; another device starts empty. That read is
+  as any other: until it is answered the provider is `busy` and `selectEndpoint()` returns false.
+- **An edit not applied is not lost with the link.** It waits, and is applied or cancelled by the operator.
+  A write, a Command or a Service that was sent and not answered says so in words, *Unknown: sent 21:07:12, no
+  answer. Read to see what the device holds*, and is never sent again by itself. *Not applied · device holds N*
+  is said only after a read that followed; until then *last read N*.
+- **Apply, Execute and Call are grey while an open editor holds a number that cannot be sent.**
+- **A Batch write marks what the operator changed** from the value it started from before its first run too, as
+  an edited Field's row is marked.
+- **What is said under a value follows an edit.** *Below the device's range* stayed under a value that had been
+  brought into its range.
+- **A column's width no longer passes from one endpoint to the next** where the user has set none: a table
+  used to open as wide as the widest value of the endpoint before it.
+
+For a host with a backend of its own; each is optional and has a default:
+
+- `EndpointDetails` has `retained` (false) and the signal `closing()`; `BatchItemDetails` says it for an item of
+  an earlier connection. `DynamicConfiguratorProvider` has `detailsRetained()`, `modbusFacts(path)` and the
+  signal `detailsClosing()`.
+- `selectionInfo` may carry `kindText`, `detailBrief`, `widestNames`, `widestValue`, `widestUnit` and
+  `widestType`, and a Batch item's `switchable`. `compactForm` is now true for every endpoint with no array
+  inside, nested structures and long enums too. A backend that gives no `widest*` text has the facts above the
+  table at every width, and Read, Apply and the status in their new places.
+- `ModbusMap` has `facts(path)`, the line in parts (none: the panel shows `line(path)`); `ModbusMapFile` gives it.
+- `EndpointPanel` has `infoItem` and `retained`; `ValueCell` has `endAligned` and `typing`; `ValueModel` has
+  `setWaiting()`; `BatchRow` has `info`, `schema`, `answer` and `start`.
+
+What a test may see: `refreshButton` stays visible and is disabled while `editing`;
+`endpointStatusLine` is under the title and never beside a button; `endpointFacts` is new and
+`endpointSelectionInfo` is there only while the facts are above. In the texts of `writeOutcome`,
+`commandOutcome` and `serviceOutcome` the protocol's *OutcomeUnknown* is *No answer: …*, and *previous session* is
+*before the connection dropped*.
+
 ## 1.1.1, with SDK 1.0.2 (December 2026)
 
 Corrections: an application changes nothing.

@@ -213,9 +213,11 @@ public:
 	      calls_(new ProviderCallActions(provider))
 	{
 		connect(provider, &DynamicConfiguratorProvider::readFinished, this, &EndpointDetails::readFinished);
+		connect(provider, &DynamicConfiguratorProvider::detailsClosing, this, &EndpointDetails::closing);
 		prime();
 	}
 	QString selection() const override { return provider_->selection(); }
+	bool retained() const override { return provider_->detailsRetained(); }
 	QAbstractItemModel* values() const override { return provider_->values(); }
 	QAbstractItemModel* responses() const override { return provider_->responses(); }
 	bool commandSelected() const override { return provider_->commandSelected(); }

@@ -270,7 +270,9 @@ int main(int argc, char** argv)
 		CHECK(statusText(fieldPanel) == QStringLiteral("Edited, not applied"));
 		auto* apply = named(fieldPanel, "applyButton");
 		auto* cancel = named(fieldPanel, "cancelEditButton");
-		CHECK(apply && apply->isEnabled() && cancel && !named(fieldPanel, "refreshButton"));
+		CHECK(apply && apply->isEnabled() && cancel);
+		// Read is grey while a change waits, or away where the three do not fit.
+		CHECK(!named(fieldPanel, "refreshButton") || !named(fieldPanel, "refreshButton")->isEnabled());
 		press(window, cancel);
 		CHECK(fieldActions.cancels == 1 && !named(fieldPanel, "applyButton") && named(fieldPanel, "refreshButton"));
 		CHECK(QMetaObject::invokeMethod(window, "typeInto", Q_ARG(QVariant, QStringLiteral("ownField")), Q_ARG(QVariant, 0),

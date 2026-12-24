@@ -97,5 +97,10 @@ QString summary(const Map& map);
 // FC 03/16 · call number 0x000e; Input 0x0010-0x0013 · ... · FC 04 · status
 // 0x0012". Empty for no rows.
 QString line(const QVector<Row>& rows);
+// The same as the facts beside a table say it (DE-3), one a line: "Holding
+// 0x0005-0x0007", "40006-40008, 3 registers", "FC 03, 06, 16", then a call's
+// number, answer and status. A range and a type served as it is are left out:
+// the table's own columns say them.
+QStringList facts(const QVector<Row>& rows);
 } // namespace telemetry::ux::modbus_rows
 #endif

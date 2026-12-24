@@ -5,11 +5,13 @@
 #include <QtCore/QAbstractListModel>
 #include <array>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
 
 namespace telemetry::ux {
+struct OwnSchema;
 struct BatchRow {
 	client::Operation operation = client::Operation::FieldRead;
 	quint32 id = 0, session = 0, requestType = 0, responseType = 0;
@@ -39,6 +41,16 @@ struct BatchRow {
 	// What a write's request started from when it was made: "read" (the
 	// value last read), "zero" (the type's initial values) or "" (unknown).
 	QString startsFrom;
+	// That start itself (DE-3): until the first run a value that differs from
+	// it is one the operator set, and is marked. Null where nothing tells.
+	QByteArray start;
+	// What an item of an earlier connection is shown from (DE-5), the session
+	// having taken its own away: the endpoint's facts as Details says them,
+	// the device's schema in this program's memory (the Batch sets it when it
+	// takes the row), and the bytes its last run brought.
+	QVariantMap info;
+	std::shared_ptr<const OwnSchema> schema;
+	QByteArray answer;
 	bool operator==(const BatchRow&) const = default;
 };
 

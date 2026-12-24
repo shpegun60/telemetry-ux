@@ -116,6 +116,14 @@ class EndpointDetails : public PanelFacet {
 	// request", typeText, wireBytes (int), responseTypeText, responseWireBytes,
 	// readable, writable (bool), idText, fingerprint}. Every key is optional;
 	// the panel composes line 2 from the ones it finds. Default {}.
+	// For the layout (DE-3), all from the types, so that no read changes them:
+	// compactForm (bool): no array inside; the last column takes the free room.
+	// widestRange: the longest range text, which gives the table its column.
+	// widestNames: a list by depth, each the longest names there; widestValue,
+	// widestUnit, widestType: the longest text any value, unit and type can
+	// have. Without these four the facts stand above the table, never beside.
+	// kindText: the kind and the access ("Field, read and write") for the facts
+	// beside; detailBrief: `detail` less what the table's Type column says.
 	Q_PROPERTY(QVariantMap selectionInfo READ selectionInfo NOTIFY changed)
 	// A Field's structure before it has been read: the rows to show with "-"
 	// for the values, and the index of the Field's row (the tables' root).
@@ -129,6 +137,10 @@ class EndpointDetails : public PanelFacet {
 	Q_PROPERTY(bool editing READ editing NOTIFY changed)
 	// The values take text now; false shows them without a way to edit.
 	Q_PROPERTY(bool canEdit READ canEdit NOTIFY changed)
+	// The selection is what was kept when the connection dropped (DE-5): its
+	// tables, facts and status are shown with nothing to press that needs a
+	// device. Default false: with no connection a backend has nothing to show.
+	Q_PROPERTY(bool retained READ retained NOTIFY changed)
 	// The status line: {text, failed (bool), tip}. An empty map, or one with
 	// no text, has the panel compose it from the actions' outcome sentences
 	// ("Read", "Not called yet", "Executing...").
@@ -157,6 +169,7 @@ public:
 	virtual QString serviceResponseEndpoint() const { return {}; }
 	virtual bool editing() const { return false; }
 	virtual bool canEdit() const { return false; }
+	virtual bool retained() const { return false; }
 	virtual QVariantMap status() const { return {}; }
 	virtual QString valueNote() const { return {}; }
 	virtual bool switchable() const { return false; }
@@ -211,6 +224,9 @@ public:
 Q_SIGNALS:
 	// A Read ended; `published` when its values are in the tables.
 	void readFinished(bool published);
+	// The connection is about to go and the draft still takes text: the panel
+	// closes the cell being typed into, so what is kept is what stands there.
+	void closing();
 };
 
 } // namespace telemetry::ux

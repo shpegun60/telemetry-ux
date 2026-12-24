@@ -653,7 +653,7 @@ int main(int argc, char** argv)
 				CHECK(near(top(QStringLiteral("status")).top(), top(QStringLiteral("title")).bottom() + size("tight")));
 				CHECK(near(top(QStringLiteral("line2")).top(), top(QStringLiteral("status")).bottom() + size("tight")));
 				const auto above = top(QStringLiteral("strip")).isNull() ? top(QStringLiteral("line2")) : top(QStringLiteral("strip"));
-				CHECK(near(top(QStringLiteral("valueHeading")).top(), above.bottom() + size("sectionSpacing")));
+				CHECK(near(top(QStringLiteral("valueHeading")).top(), above.bottom() + size("groupSpacing")));
 				// No gap between two consecutive blocks exceeds sectionSpacing;
 				// blocks never overlap.
 				QList<QRectF> ordered;
@@ -682,19 +682,19 @@ int main(int argc, char** argv)
 					            top(QStringLiteral("responseTree")).top(), body->property("contentHeight").toReal(),
 					            top(QStringLiteral("line2")).height());
 					std::fflush(stdout);
-					// At 100 % with Segoe UI's 16 px caption line: 8, 35, 54, 86,
-					// 108, 168, 190, content 220; with another caption line c the
+					// At 100 % with Segoe UI's 16 px caption line: 8, 35, 54, 78,
+					// 100, 160, 182, content 212; with another caption line c the
 					// same sums.
 					const auto c = top(QStringLiteral("line2")).height();
 					CHECK(c >= 12 && c <= 18);
 					// What happened stands under the title, what it is under that.
 					CHECK(near(top(QStringLiteral("title")).top(), 8) && near(top(QStringLiteral("status")).top(), 35));
-					CHECK(near(top(QStringLiteral("line2")).top(), 38 + c) && near(top(QStringLiteral("valueHeading")).top(), 54 + 2 * c));
+					CHECK(near(top(QStringLiteral("line2")).top(), 38 + c) && near(top(QStringLiteral("valueHeading")).top(), 46 + 2 * c));
 					// No standing words under the request: the place is for news.
-					CHECK(near(top(QStringLiteral("valueTree")).top(), 76 + 2 * c) && top(QStringLiteral("valueNote")).isNull());
-					CHECK(near(top(QStringLiteral("responseHeading")).top(), 136 + 2 * c) &&
-					      near(top(QStringLiteral("responseTree")).top(), 158 + 2 * c));
-					CHECK(near(body->property("contentHeight").toReal(), 188 + 2 * c));
+					CHECK(near(top(QStringLiteral("valueTree")).top(), 68 + 2 * c) && top(QStringLiteral("valueNote")).isNull());
+					CHECK(near(top(QStringLiteral("responseHeading")).top(), 128 + 2 * c) &&
+					      near(top(QStringLiteral("responseTree")).top(), 150 + 2 * c));
+					CHECK(near(body->property("contentHeight").toReal(), 180 + 2 * c));
 				}
 			}
 			// 4. One arrangement: Request above Response at every width, the
@@ -753,6 +753,44 @@ int main(int argc, char** argv)
 				CHECK(near(in(quiet, column).left(), size("padding") + size("indent")));
 			}
 		};
+		// DE-3: the status has a line of its own, so its length moves no button,
+		// and a second line of it is all that ever moves the rows.
+		window->setHeight(700);
+		for (const int width : {700, 1100}) {
+			window->setWidth(width);
+			fixtures.field(details, true);
+			const QVariantMap widest{{QStringLiteral("compactForm"), true}, {QStringLiteral("widestValue"), QStringLiteral("-1.17549435e-38")},
+			                         {QStringLiteral("widestType"), QStringLiteral("struct (3)")}, {QStringLiteral("widestUnit"), QString{}},
+			                         {QStringLiteral("widestNames"), QVariantList{QStringList{QStringLiteral("Config")},
+			                                                                      QStringList{QStringLiteral("SamplePeriodMs")}}}};
+			details.selectionInfo_.insert(widest);
+			QRectF read, firstRow, facts;
+			for (const int length : {0, 60, 200, 600}) {
+				const auto words = QStringLiteral("The device says what it did and why, one word more. ").repeated(12).left(length);
+				details.detailsStatus = Fixtures::status(words, length > 60);
+				details.touch();
+				settle();
+				auto* column = need(panel, "endpointBodyColumn");
+				auto* line = need(panel, "endpointStatusLine");
+				const auto button = in(need(panel, "refreshButton"), column);
+				const auto row = in(all(panel, QStringLiteral("valueRow")).value(0), column);
+				const auto beside = find(panel, QStringLiteral("endpointFacts"));
+				const auto lines = length == 0 ? 1 : line->property("lineCount").toInt();
+				if (length == 0) {
+					read = button;
+					firstRow = row;
+					facts = beside ? in(beside, column) : QRectF{};
+				}
+				CHECK(near(button.left(), read.left()) && near(button.top(), read.top()) && near(button.width(), read.width()));
+				CHECK(in(line, column).top() >= button.bottom() - 0.75);
+				CHECK(lines <= 2 && near(row.top(), firstRow.top() + (lines - 1) * line->height() / lines));
+				CHECK(beside && near(in(beside, column).left(), facts.left()));
+				// Past two lines the tooltip has the whole, and a screen reader hears it.
+				CHECK(line->property("truncated").toBool() == (length == 600));
+				CHECK(line->property("text").toString() == words);
+			}
+		}
+
 		layoutChecks(true);
 
 		// 3. Tables at full height - each table's slot as tall as all its
@@ -795,7 +833,7 @@ int main(int argc, char** argv)
 			}
 			// An editor opened below the fold scrolls into view.
 			fixtures.service(details, QStringLiteral("after"));
-			window->setHeight(140);
+			window->setHeight(130);
 			settle();
 			body->setProperty("contentY", 0);
 			settle(2);
@@ -813,7 +851,9 @@ int main(int argc, char** argv)
 			settle(2);
 		}
 
-		// 5. Structure, never a placeholder.
+		// 5. Structure, never a placeholder. The keyboard leaves the table: one
+		// that has it shows a current row in every endpoint (DE-3).
+		need(panel, "valueTree")->setFocus(false);
 		window->setHeight(700);
 		window->setWidth(560);
 		for (const auto& kind : kinds) {
@@ -916,7 +956,8 @@ int main(int argc, char** argv)
 			fixtures.field(details, true);
 			settle();
 			CHECK(rowNamed(panel, "valueRow", QStringLiteral("Gain"))->property("current").toBool());
-			// Another Field and back: none current.
+			// Another Field and back, the keyboard elsewhere: none current.
+			read->setFocus(false);
 			fixtures.commandNone(details);
 			settle();
 			details.selection_ = QStringLiteral("device/Other");
@@ -939,14 +980,16 @@ int main(int argc, char** argv)
 			auto* layout = panel->findChild<QObject*>(QStringLiteral("detailColumnLayout"));
 			CHECK(layout && header->property("fromRight").toBool());
 			CHECK(column_sizing::passes(window, header, QStringLiteral("details")));
-			// And inside a simple form, which stops at 34 em in a wide pane.
+			// And in an endpoint without arrays, laid out from the left over the
+			// whole pane (DE-3).
 			{
 				const auto width = window->width();
 				window->setWidth(1000);
 				details.selectionInfo_.insert(QStringLiteral("compactForm"), true);
 				details.touch();
 				settle();
-				CHECK(header->width() < 500 && panel->width() > 600);
+				CHECK(near(header->width(), panel->width()) && !header->property("fromRight").toBool());
+				CHECK(!find(panel, QStringLiteral("endpointFacts"))); // it does not say how wide its texts get
 				CHECK(column_sizing::passes(window, header, QStringLiteral("details-compact")));
 				details.selectionInfo_.remove(QStringLiteral("compactForm"));
 				fixtures.field(details, true);

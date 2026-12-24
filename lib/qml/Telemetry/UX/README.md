@@ -31,7 +31,7 @@ and they may change without notice. Nothing was removed.
 - **Dialogs, toolbars and lines:** `ModbusExportDialog`, `UnsavedChangesDialog`, `FileEditTools`, `UndoButtons`, `UndoNotice`, `LogLine`, `IconToolButton`, `LinkButton`, `FoldTitle`, `ProgressLine`.
 - **Pieces any panel of a program can use:** `ThemedPane`, `PathLabel`, `TypeLabel`, `ErrorGlyph`, `Chevron`, `TreeChevron`, `ValueCell`, `ValuesRow`, `FoldMemory`, `DragBadge`, `DropGhost`.
 - **Styling:** the singletons `Theme` and `Type`.
-- **Internal:** `BatchAddRow`, `BranchGuide`, `ColumnHeader`, `DecodedTreeView`, `DescriptorRow`, `DescriptorStrip`, `DeviceFileAccessLetter`, `DeviceFileMenu`, `DeviceFileProperties`, `DeviceFileRow`, `EndpointTreeRow`, `FindBar`, `GridCells`, `HouseTree`, `InspectorTable`, `KindIcon`, `KindsMenuItem`, `PathAddRow`, `PathAddRowCandidate`, `PlainToolTip`, `PlotAddChip`, `RowCheckBox`, `RowMenu`, `RowMenuItem`, `RowMenuSeparator`, `TreeGuides`, `TreeRowFill`, `ValueProperties`, `WatchAddRow`.
+- **Internal:** `ActionButton`, `BatchAddRow`, `BranchGuide`, `ColumnHeader`, `DecodedTreeView`, `DescriptorRow`, `DescriptorStrip`, `DeviceFileAccessLetter`, `DeviceFileMenu`, `DeviceFileProperties`, `DeviceFileRow`, `EndpointFacts`, `EndpointInfoLines`, `EndpointNotice`, `EndpointStatus`, `EndpointTitleRow`, `EndpointTreeRow`, `FindBar`, `FormColumns`, `GridCells`, `HouseTree`, `InspectorTable`, `KindIcon`, `KindsMenuItem`, `PathAddRow`, `PathAddRowCandidate`, `PlainToolTip`, `PlotAddChip`, `RowCheckBox`, `RowMenu`, `RowMenuItem`, `RowMenuSeparator`, `TreeGuides`, `TreeRowFill`, `ValueProperties`, `WatchAddRow`.
 
 The rule the split follows: mark internal only the implementation details of the panels; a standalone universal component that a third-party application could use stays public; remove nothing; that no consumer uses a component today is no reason to make it internal.
 
@@ -137,8 +137,10 @@ Actions retain the existing provider signatures:
 - **No Edit button.** A Field's values are editable while it has been read,
   is writable and changes are allowed (`ValueModel::setEditOffer`, which the
   Dynamic provider and the Inspector example keep up to date). Cancel and the accent Apply show
-  only while a draft exists; Read hides meanwhile. Execute and Call are the
-  accent action of a Command and a Service.
+  only while a draft exists, left of Read, which stays where it is and is grey
+  meanwhile; while the write is under way all three stay, grey, and Apply says
+  so. Execute and Call are the accent action of a Command and a Service.
+  Apply, Execute and Call are grey while an open editor holds what cannot be sent.
 - **A picked Field is read once** by Details, with changes off too (a read
   changes nothing): one read per selection, none while another is pending, none
   for a Field already read, none over a draft. A pick made in the Device tree
@@ -146,16 +148,31 @@ Actions retain the existing provider signatures:
   when the read has ended; while a write, a Command or a Service is on the way
   a pick is refused.
 - **Details reads as the row family (BA-4·0b).** The header holds the path and
-  the actions, a `ProgressLine` runs while the provider is busy, line 2 says the
-  selection in words (`selectionInfo.detail`, composed when a provider has
-  none) and one status line says what happened last (`details.status`, or one
-  made from the outcomes). The tables have no root rows (`contentRoot()`),
+  the actions, a `ProgressLine` runs while the provider is busy, one status line
+  under them says what happened last (`details.status`, or one made from the
+  outcomes; two lines at most, the whole in its tooltip), and the selection's
+  facts stand beside the table or above it, as the next point says.
+  The tables have no root rows (`contentRoot()`),
   stripes, columns after family spec A3 (`Type.columnGap`, nothing sideways),
   and the headings Arguments, Request and Response once each. A value not yet
   sent has a 2 px accent line (`unsent`), and a response whose request changed
   since the call is italic and muted under a note (`stale`, `staleNote`). A host
-  may set `title`, `infoPrefix`, `actionsComponent`,
+  may set `title`, `infoPrefix`, `infoItem`, `actionsComponent`,
   `refusalText` and `contextHelp`.
+- **Details uses the room it has (DE-3).** In an endpoint without arrays
+  (`selectionInfo.compactForm`) Name ends at 14 em or its longest name, Value and
+  Range are as wide as their types need, so neither a read nor another name picked
+  for an enum moves a column, and the last one takes the rest of the pane. From
+  52 em the facts (kind, size, ID, Modbus, one a line) are a column of 16.5 em at
+  the right edge, if the longest name, value, range and type fit beside it;
+  otherwise they are the lines above the table, as for every endpoint with an
+  array. Both are counted from the types (the `widest*` texts), so a read, an edit,
+  a fold and a dragged line never move the facts. A button stands at the same place
+  in every state, and one that goes or turns grey while it has the focus gives it
+  to the table's current row, never to its neighbour.
+- **What was shown stays when the link ends (DE-5).** With `details.retained` the
+  panel shows the selection as it was last read, italic and muted, with nothing to
+  press that needs a device; a draft stays too, and can be cancelled.
   `groupRevealRequested(path)` is emitted when a breadcrumb's group is chosen, so a
   host whose provider has no `tree.revealGroup()` can show the group in its own tree.
 - `addWatch() -> bool`, `removeWatch(int)`, `clearWatch()`, `refreshWatch()`,
@@ -537,7 +554,7 @@ offered" until it overrides them. `PanelProvider` is the optional convenience a 
 a panel as `provider`: it only supplies each facet (`provider.modbusMap`, null when not
 offered). A host that has no provider, session or Telemetry protocol sets the facet itself.
 
-The first facet is `ModbusMap`: `state`, `problem`, `summary`, `line(path)`,
+The first facet is `ModbusMap`: `state`, `problem`, `summary`, `line(path)`, `facts(path)` (the same, one fact a line; optional),
 `values(scope)`, `exportName(format)`, `exportTo(scope, file, format)` and `changed()`.
 `ModbusExportDialog` takes it as `modbusMap`; `DynamicConfiguratorProvider` provides it
 (`provider.modbusMap`) and a project's `ModbusMapFile` is one; a backend of your own
@@ -670,7 +687,7 @@ nothing the contract does not say.
 
 | Panel property | Facet | What it carries |
 | --- | --- | --- |
-| `details` | `EndpointDetails` | `selection`, `values`, `responses`, `commandSelected`, `serviceSelected`, `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`, `canEdit`, `status` (the status line), `valueNote`, `switchable`; `setScalarText(index, text)`, `closeValue()`, `setOperation(op)`, `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `path(row)`, `replyProperties(row)`; the signal `readFinished(published)`; and the base `connected`, `busy`, `allowMutations` |
+| `details` | `EndpointDetails` | `selection`, `values`, `responses`, `commandSelected`, `serviceSelected`, `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`, `canEdit`, `retained` (kept from a connection that ended), `status` (the status line), `valueNote`, `switchable`; `setScalarText(index, text)`, `closeValue()`, `setOperation(op)`, `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `path(row)`, `replyProperties(row)`; the signals `readFinished(published)` and `closing()` (the selection is about to be kept: an open editor gives its text now); and the base `connected`, `busy`, `allowMutations` |
 | `details.fieldActions` (`fieldActions`) | `FieldActions` | `canRefresh`, `refresh()`, `canApply`, `apply()`, `reading` (the Field's own read is on its way), `beginEdit()`, `cancelEdit()`, `selectionRequiresDiscard`, `outcomeText`, `outcomeNeedsAttention`, the signal `applyFinished(confirmed)`; null: no Read, Cancel or Apply |
 | `details.calls` (`calls`) | `CallActions` | `canExecute`, `executeCommand()`, `canCallService`, `callService()`, `commandOutcomeText`, `serviceOutcomeText`, `...OutcomeNeedsAttention`, the signals `commandFinished`, `serviceFinished`; null: no Execute and no Call |
 
@@ -703,6 +720,11 @@ types) is a non-empty string, a column shows the role `rangeText`. It shows whil
 heights, and beside it Type only while Name keeps 9; it is never cut, and what gave way is in the row's
 tooltip. A panel's columns are `name`, `value`, `range`, `type`; the last two are optional in the header's
 menu.
+
+**The facts beside the table (DE-3).** They need to know how wide the table can get, whatever is read into it:
+`selectionInfo.compactForm` (true: no array inside) with `widestNames`, `widestValue`, `widestUnit` and
+`widestType`, and for the texts `kindText` and `detailBrief`. `EndpointDetails.hpp` says what each is. A backend
+that gives none of them has the facts above the table, at every width.
 
 `tests/support/PanelFakes.hpp` has `FakeEndpointDetails`, `FakeFieldActions` and `FakeCallActions`;
 `tests/qml_layout/IndependentDetails.cpp` drives `EndpointPanel` with plain `QStandardItemModel`s and

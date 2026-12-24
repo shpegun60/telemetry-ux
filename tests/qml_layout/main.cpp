@@ -179,11 +179,8 @@ int main(int argc, char** argv)
 			CHECK(provider->selection().isEmpty() && !valueTree->isVisible() && values->isVisible());
 			auto* selectionTitle = item(view, QStringLiteral("endpointSelectionTitle"));
 			auto* selectionActions = item(view, QStringLiteral("endpointSelectionActions"));
-			CHECK(selectionTitle && selectionActions && selectionTitle->parentItem());
-			if (selectionTitle->parentItem()->width() < 560) {
-				CHECK(rectangle(selectionTitle).bottom() <= rectangle(selectionActions).top());
-				CHECK(selectionTitle->property("paintedWidth").toReal() <= selectionTitle->width() + 1);
-			}
+			// With nothing selected there is no title and nothing to press.
+			CHECK(selectionTitle && selectionActions && !selectionTitle->isVisible() && !selectionActions->isVisible());
 			watchToggle->setProperty("checked", false);
 			batchToggle->setProperty("checked", false);
 			settle();

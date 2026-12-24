@@ -88,6 +88,20 @@ a reply's units and types the same before the call and after it; and the first r
 a Field named by its path's end, in Details and in the Batch's item pane, read or not.
 `TELEMETRY_UNITS_SHOTS=<folder>` keeps their pictures.
 
+When the link ends (`telemetry_qml_kept_details`, DE-5): a window with Details and a
+Batch over a device on TCP whose link is cut in the middle of an edit, of an open
+editor, of a write, a Command, a Service and a Batch. The endpoint and its values stay,
+an edit waits, nothing is sent again, and another device starts empty.
+
+Where Details' parts stand (`telemetry_qml_details_places`, DE-3): the buttons, the
+facts and the first row at the same place in every state, at 700 and 1,100 px and in
+the Batch's pane; the same three buttons there while the device has a write; nothing in
+the table cut while the facts are beside it; the columns at the widths of the agreed
+layout; why a value is refused beside that value; the focus after each button that goes;
+the accent over a new time exactly on it; the marks of a Batch's write; and an array's
+table with its facts above.
+`TELEMETRY_SHOTS=<folder>` keeps a picture of each state.
+
 Last, the style's controls as one page: switches, radio buttons, sliders, a range,
 a dial, a text over two lines worked by the keyboard, the same disabled beside them,
 and none lower than a control. `TELEMETRY_SHOTS=<folder>` keeps pictures of this and

@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(telemetry_qml_session_check LANGUAGES CXX)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Quick QuickControls2 Network Test)
-find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS qt_device_server)
+find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS qt_device_server modbus_server)
 find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS qml)
 qt_standard_project_setup(REQUIRES 6.12)
 set_source_files_properties(../../examples/qml_session/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
@@ -18,3 +18,30 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 endif()
 target_link_libraries(telemetry_qml_session_check PRIVATE TelemetryUX::qml Telemetry::qt_device_server
     Qt6::QuickControls2 Qt6::Network Qt6::Test)
+
+# What Details and the Batch keep when the link ends (DE-5): a program of its
+# own, for its devices cut the link in the middle of their work.
+qt_add_executable(telemetry_qml_kept_details KeptDetails.cpp)
+qt_add_qml_module(telemetry_qml_kept_details URI KeptDetails VERSION 1.0 NO_CACHEGEN
+    QML_FILES Kept.qml IMPORT_PATH "${TelemetryUX_QML_IMPORT_PATH}")
+target_compile_features(telemetry_qml_kept_details PRIVATE cxx_std_20)
+target_compile_definitions(telemetry_qml_kept_details PRIVATE QT_NO_KEYWORDS)
+target_compile_options(telemetry_qml_kept_details PRIVATE -Wall -Wextra -Werror)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(telemetry_qml_kept_details PRIVATE -Wno-maybe-uninitialized)
+endif()
+target_link_libraries(telemetry_qml_kept_details PRIVATE TelemetryUX::qml Telemetry::qt_device_server
+    Qt6::QuickControls2 Qt6::Network Qt6::Test)
+
+# Where everything stands in Details and in the Batch's item (DE-3).
+qt_add_executable(telemetry_qml_details_places DetailsPlaces.cpp)
+qt_add_qml_module(telemetry_qml_details_places URI DetailsPlaces VERSION 1.0 NO_CACHEGEN
+    QML_FILES Places.qml IMPORT_PATH "${TelemetryUX_QML_IMPORT_PATH}")
+target_compile_features(telemetry_qml_details_places PRIVATE cxx_std_20)
+target_compile_definitions(telemetry_qml_details_places PRIVATE QT_NO_KEYWORDS)
+target_compile_options(telemetry_qml_details_places PRIVATE -Wall -Wextra -Werror)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(telemetry_qml_details_places PRIVATE -Wno-maybe-uninitialized)
+endif()
+target_link_libraries(telemetry_qml_details_places PRIVATE TelemetryUX::qml Telemetry::qt_device_server
+    Telemetry::modbus_server Qt6::QuickControls2 Qt6::Network Qt6::Test)

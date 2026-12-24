@@ -205,7 +205,8 @@ using schema_text::idWire;
 // The row in words, for its tooltip and a screen reader - never internal ids:
 // "Field · f32 · 4 bytes · read only", "Command · (bool) · 1-byte argument",
 // "Service · (f32, f32) -> f32 · 8-byte request".
-QString endpointDetail(const Row& row)
+// brief: what the endpoint is, without the type its table shows (DE-3).
+QString endpointDetail(const Row& row, bool brief = false)
 {
 	const auto bytes = [](std::uint64_t count, const char* one, const char* many) {
 		return count == 1 ? QCoreApplication::translate("EndpointModel", one)
@@ -215,8 +216,11 @@ QString endpointDetail(const Row& row)
 	if (row.category == static_cast<int>(Category::Field)) {
 		parts << QCoreApplication::translate("EndpointModel", "Field");
 		// A named type with its kind and size: "struct adc::Config · 3 members".
-		if (!row.type.isEmpty())
-			parts << (row.typeWords.isEmpty() ? row.type : row.typeWords) << bytes(row.wireBytes, "1 byte", "%1 bytes");
+		if (!row.type.isEmpty()) {
+			if (!brief)
+				parts << (row.typeWords.isEmpty() ? row.type : row.typeWords);
+			parts << bytes(row.wireBytes, "1 byte", "%1 bytes");
+		}
 		parts << (row.readable && row.writable ? QCoreApplication::translate("EndpointModel", "read and write")
 		          : row.readable               ? QCoreApplication::translate("EndpointModel", "read only")
 		          : row.writable               ? QCoreApplication::translate("EndpointModel", "write only")
@@ -235,6 +239,20 @@ QString endpointDetail(const Row& row)
 		}
 	}
 	return parts.join(QStringLiteral(" \u00b7 "));
+}
+
+// "Field, read and write", "Command", "Service": the Kind among the facts
+// beside a table (DE-3).
+QString kindText(const Row& row)
+{
+	if (row.category == static_cast<int>(Category::Command))
+		return QCoreApplication::translate("EndpointModel", "Command");
+	if (row.category == static_cast<int>(Category::Service))
+		return QCoreApplication::translate("EndpointModel", "Service");
+	return row.readable && row.writable ? QCoreApplication::translate("EndpointModel", "Field, read and write")
+	       : row.readable               ? QCoreApplication::translate("EndpointModel", "Field, read only")
+	       : row.writable               ? QCoreApplication::translate("EndpointModel", "Field, write only")
+	                                    : QCoreApplication::translate("EndpointModel", "Field, no access");
 }
 
 // A group's count in words, Fields first because the box acts on them, the
@@ -1144,6 +1162,9 @@ QVariantMap EndpointModel::endpoint(const QModelIndex& index) const
 	    {QStringLiteral("wireBytes"), row->wireBytes},
 	    // Details' line 2: "Field · f32 · 4 bytes · read only".
 	    {QStringLiteral("detail"), endpointDetail(*row)},
+	    // The same where the table shows the type, and the Kind of the facts beside it.
+	    {QStringLiteral("detailBrief"), endpointDetail(*row, true)},
+	    {QStringLiteral("kindText"), kindText(*row)},
 	    {QStringLiteral("accessText"), row->accessText}, {QStringLiteral("unit"), unit},
 	    {QStringLiteral("responseTypeId"), row->responseTypeId},
 	    {QStringLiteral("responseTypeText"), row->responseTypeText},
@@ -1712,6 +1733,8 @@ struct ValueModel::Impl {
 	QHash<QString, QString> baseline;
 	// A quiet line under a closed cell, by path (NoteRole, WL-9 C4).
 	QHash<QString, QString> notes;
+	// Typed and not on the device, by path (setWaiting, DE-5).
+	QSet<QString> waiting;
 	// A structure-only state (resetShape): Qt-owned rows, always current,
 	// nothing to fetch; and which table it is shown in.
 	bool shape = false;
@@ -2051,8 +2074,10 @@ struct ValueModel::Impl {
 
 	bool unsentLeaf(const Row& row) const
 	{
-		if (!row.scalar || shape)
+		if (!row.scalar)
 			return false;
+		if (shape)
+			return !waiting.isEmpty() && waiting.contains(pathKey(row.valuePath));
 		if (!baseline.isEmpty()) {
 			const auto found = baseline.constFind(pathKey(row.valuePath));
 			return found != baseline.cend() && *found != row.editorText;
@@ -2061,6 +2086,11 @@ struct ValueModel::Impl {
 			return false;
 		const auto read = inspector.readScalar(row.handle);
 		return read && scalarNumberText(read.value) != row.editorText;
+	}
+
+	bool staleRow(const Row& row) const
+	{
+		return stale && !(row.scalar && !waiting.isEmpty() && waiting.contains(pathKey(row.valuePath)));
 	}
 
 	// A row takes text: in a draft or a request editor, or a Field's value
@@ -2245,6 +2275,7 @@ void ValueModel::clear()
 	impl_->inspector = {};
 	impl_->baseline.clear();
 	impl_->notes.clear();
+	impl_->waiting.clear();
 	impl_->stale = false;
 	impl_->staleNote.clear();
 	impl_->shape = false;
@@ -2411,6 +2442,7 @@ void ValueModel::resetSource(const Inspector* inspector, const Workbench* workbe
 	impl_->tree.clear();
 	impl_->baseline.clear();
 	impl_->notes.clear();
+	impl_->waiting.clear();
 	impl_->stale = false;
 	impl_->staleNote.clear();
 	impl_->shape = false;
@@ -2463,6 +2495,7 @@ void ValueModel::resetShape(const telemetry::runtime::RuntimeSchema& schema, Typ
 	impl_->tree.clear();
 	impl_->baseline.clear();
 	impl_->notes.clear();
+	impl_->waiting.clear();
 	impl_->stale = false;
 	impl_->staleNote.clear();
 	impl_->beginRows();
@@ -2690,9 +2723,9 @@ QVariant ValueModel::data(const QModelIndex& index, int role) const
 		case SummaryPartsRole:
 			return impl_->summaryParts(*row);
 		case StaleRole:
-			return impl_->stale;
+			return impl_->staleRow(*row);
 		case StaleNoteRole:
-			return impl_->staleNote;
+			return impl_->staleRow(*row) ? impl_->staleNote : QString{};
 		case GridRole:
 			return row->grid;
 		case GridParentRole:
@@ -2710,6 +2743,7 @@ QVariant ValueModel::data(const QModelIndex& index, int role) const
 				                         {QStringLiteral("canonicalText"), data(at, CanonicalTextRole)},
 				                         {QStringLiteral("editable"), data(at, EditableRole)},
 				                         {QStringLiteral("unsent"), data(at, UnsentRole)},
+				                         {QStringLiteral("stale"), data(at, StaleRole)},
 				                         {QStringLiteral("updated"), data(at, UpdatedRole)},
 				                         {QStringLiteral("beyond"), data(at, BeyondRole)},
 				                         {QStringLiteral("beyondWords"), data(at, BeyondWordsRole)},
@@ -2870,6 +2904,27 @@ void ValueModel::clearNote(const QModelIndex& index)
 bool ValueModel::hasNotes() const noexcept
 {
 	return !impl_->notes.isEmpty();
+}
+
+void ValueModel::setWaiting(const QSet<QString>& paths)
+{
+	if (impl_->waiting == paths)
+		return;
+	impl_->waiting = paths;
+	if (changing())
+		return;
+	QVector<QModelIndex> indices;
+	for (const auto* row : std::as_const(impl_->tree.rows))
+		indices.append(createIndex(row->row, 0, row->token));
+	const QPointer<ValueModel> alive(this);
+	for (const auto& index : indices) {
+		if (!alive)
+			return;
+		if (impl_->tree.at(this, index))
+			Q_EMIT dataChanged(index, index, {UnsentRole, UnsentCountRole, StaleRole, StaleNoteRole});
+	}
+	if (alive)
+		announceGrids();
 }
 
 QHash<QString, QString> ValueModel::texts() const
@@ -3166,7 +3221,9 @@ void ValueModel::updateScalar(const QModelIndex& index)
 	row->value = scalarText(scalar.value);
 	row->editorText = scalarNumberText(scalar.value);
 	row->canonicalText = row->editorText;
-	Q_EMIT dataChanged(index, index, {ValueRole, EditorTextRole, CanonicalTextRole, UnsentRole});
+	// The range is the new value's too: "Below the device's range" is not said
+	// under a value that no longer is.
+	Q_EMIT dataChanged(index, index, {ValueRole, EditorTextRole, CanonicalTextRole, UnsentRole, BeyondRole, BeyondWordsRole});
 	// A folded branch shows what is under it: its summary and its mark.
 	const QPointer<ValueModel> alive(this);
 	for (const auto* up = row->parent; up && alive; up = up->parent) {

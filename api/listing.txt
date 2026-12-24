@@ -727,6 +727,7 @@ member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property definitions: QAbst
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property editing: bool readonly
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property fieldActions: telemetry::ux::FieldActions readonly pointer
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property responses: QAbstractItemModel readonly pointer
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property retained: bool readonly
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property selection: QString readonly
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property selectionInfo: QVariantMap readonly
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property serviceResponseEndpoint: QString readonly
@@ -735,6 +736,7 @@ member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property status: QVariantMa
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property switchable: bool readonly
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property valueNote: QString readonly
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property values: QAbstractItemModel readonly pointer
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 signal closing()
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 signal readFinished(published: bool)
 member Telemetry.UX Telemetry.UX/FieldActions 1.0 method apply() -> bool
 member Telemetry.UX Telemetry.UX/FieldActions 1.0 method beginEdit() -> bool
@@ -817,6 +819,7 @@ member Telemetry.UX Telemetry.UX/HexView 1.0 signal regionsChanged()
 member Telemetry.UX Telemetry.UX/HexView 1.0 signal scrolled()
 member Telemetry.UX Telemetry.UX/ModbusMap 1.0 method exportName(format: QString) -> QString
 member Telemetry.UX Telemetry.UX/ModbusMap 1.0 method exportTo(scope: QString, file: QUrl, format: QString) -> QVariantMap
+member Telemetry.UX Telemetry.UX/ModbusMap 1.0 method facts(path: QString) -> QStringList
 member Telemetry.UX Telemetry.UX/ModbusMap 1.0 method line(path: QString) -> QString
 member Telemetry.UX Telemetry.UX/ModbusMap 1.0 method values(scope: QString) -> int
 member Telemetry.UX Telemetry.UX/ModbusMap 1.0 property problem: QString readonly
@@ -1537,6 +1540,7 @@ qml Telemetry.UX EndpointPanel.qml property string columnsKey
 qml Telemetry.UX EndpointPanel.qml property string contextHelp
 qml Telemetry.UX EndpointPanel.qml property string emptyText
 qml Telemetry.UX EndpointPanel.qml property string foldScope
+qml Telemetry.UX EndpointPanel.qml property string infoItem
 qml Telemetry.UX EndpointPanel.qml property string infoPrefix
 qml Telemetry.UX EndpointPanel.qml property string refusalText
 qml Telemetry.UX EndpointPanel.qml property string title
@@ -1554,6 +1558,7 @@ qml Telemetry.UX EndpointPanel.qml readonly property bool noArguments
 qml Telemetry.UX EndpointPanel.qml readonly property bool noResponseValues
 qml Telemetry.UX EndpointPanel.qml readonly property bool providerBusy
 qml Telemetry.UX EndpointPanel.qml readonly property bool responseMatches
+qml Telemetry.UX EndpointPanel.qml readonly property bool retained
 qml Telemetry.UX EndpointPanel.qml readonly property bool rootOpenByDefault
 qml Telemetry.UX EndpointPanel.qml readonly property bool selectionMatches
 qml Telemetry.UX EndpointPanel.qml readonly property bool serviceSelected
@@ -2276,6 +2281,7 @@ qml Telemetry.UX ValueCell.qml property bool changed
 qml Telemetry.UX ValueCell.qml property bool choicesTruncated
 qml Telemetry.UX ValueCell.qml property bool closing
 qml Telemetry.UX ValueCell.qml property bool editable
+qml Telemetry.UX ValueCell.qml property bool endAligned
 qml Telemetry.UX ValueCell.qml property bool expanded
 qml Telemetry.UX ValueCell.qml property bool hexCodes
 qml Telemetry.UX ValueCell.qml property bool highlighted
@@ -2354,6 +2360,7 @@ qml Telemetry.UX ValueCell.qml readonly property bool numeric
 qml Telemetry.UX ValueCell.qml readonly property bool outOfRange
 qml Telemetry.UX ValueCell.qml readonly property bool pending
 qml Telemetry.UX ValueCell.qml readonly property bool steps
+qml Telemetry.UX ValueCell.qml readonly property bool typing
 qml Telemetry.UX ValueCell.qml readonly property int optionIndex
 qml Telemetry.UX ValueCell.qml readonly property real editorWidth
 qml Telemetry.UX ValueCell.qml readonly property real ownUnitWidth
@@ -2747,6 +2754,7 @@ qmldir Telemetry.UX ValueCell 1.0 ValueCell.qml
 qmldir Telemetry.UX ValuesRow 1.0 ValuesRow.qml
 qmldir Telemetry.UX ValuesView 1.0 ValuesView.qml
 qmldir Telemetry.UX WatchlistPanel 1.0 WatchlistPanel.qml
+qmldir Telemetry.UX internal ActionButton ActionButton.qml
 qmldir Telemetry.UX internal BatchAddRow BatchAddRow.qml
 qmldir Telemetry.UX internal BranchGuide BranchGuide.qml
 qmldir Telemetry.UX internal ColumnHeader ColumnHeader.qml
@@ -2757,8 +2765,14 @@ qmldir Telemetry.UX internal DeviceFileAccessLetter DeviceFileAccessLetter.qml
 qmldir Telemetry.UX internal DeviceFileMenu DeviceFileMenu.qml
 qmldir Telemetry.UX internal DeviceFileProperties DeviceFileProperties.qml
 qmldir Telemetry.UX internal DeviceFileRow DeviceFileRow.qml
+qmldir Telemetry.UX internal EndpointFacts EndpointFacts.qml
+qmldir Telemetry.UX internal EndpointInfoLines EndpointInfoLines.qml
+qmldir Telemetry.UX internal EndpointNotice EndpointNotice.qml
+qmldir Telemetry.UX internal EndpointStatus EndpointStatus.qml
+qmldir Telemetry.UX internal EndpointTitleRow EndpointTitleRow.qml
 qmldir Telemetry.UX internal EndpointTreeRow EndpointTreeRow.qml
 qmldir Telemetry.UX internal FindBar FindBar.qml
+qmldir Telemetry.UX internal FormColumns FormColumns.qml
 qmldir Telemetry.UX internal GridCells GridCells.qml
 qmldir Telemetry.UX internal HouseTree HouseTree.qml
 qmldir Telemetry.UX internal InspectorTable InspectorTable.qml

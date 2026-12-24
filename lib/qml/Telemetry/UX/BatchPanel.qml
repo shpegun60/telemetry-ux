@@ -1427,6 +1427,10 @@ ThemedPane {
                     : transfer ? qsTr("Item %L1 · Transfer %L2 of %L3, %4 · ").arg(item.item).arg(transfer.index)
                                      .arg(panel.transferCount).arg(transfer.stateText)
                     : qsTr("Item %L1 · ").arg(item.item)
+                infoItem: !item || item.item <= 0 ? ""
+                    : transfer ? qsTr("%L1\nTransfer %L2 of %L3, %4").arg(item.item).arg(transfer.index)
+                                     .arg(panel.transferCount).arg(transfer.stateText)
+                    : qsTr("%L1").arg(item.item)
                 emptyText: qsTr("Choose an item to see its values here.")
                 contextHelp: item && item.serviceSelected
                     ? qsTr("Request values start at the device's defaults where it declares them, else at zero. Execute Batch calls it with the other items, in order.")
@@ -1437,11 +1441,14 @@ ThemedPane {
                 // Command and a Service say why their values stay values.
                 refusalText: !item || item.item === 0 || item.historical || item.allowMutations
                     || item.operation === "read" ? ""
-                    : item.operation === "write" ? qsTr("Changes are off. Allow changes to write %1.").arg(item.selection)
-                    : qsTr("Changes are off. Allow changes to execute the Batch with %1.").arg(item.selection)
+                    : item.operation === "write" ? qsTr("Changes are off. Allow changes to write this Field.")
+                    : item.serviceSelected ? qsTr("Changes are off. Allow changes to call this Service.")
+                    : qsTr("Changes are off. Allow changes to execute this Command.")
                 // Read | Write for a Field that can be both; no Read, Execute
-                // or Call of Details': Execute Batch runs the item.
-                actionsComponent: item && item.switchable ? readWrite : noActions
+                // or Call of Details': Execute Batch runs the item. An item of
+                // an earlier connection keeps the switch in its place, grey.
+                actionsComponent: item && (item.switchable || item.historical && item.selectionInfo.switchable === true)
+                    ? readWrite : noActions
                 Component {
                     id: noActions
                     Item {}
@@ -1456,7 +1463,7 @@ ThemedPane {
                             text: qsTr("Read")
                             checkable: true
                             checked: itemPane.item.operation === "read"
-                            enabled: !itemPane.item.busy
+                            enabled: itemPane.item.switchable && !itemPane.item.busy
                             Layout.preferredHeight: Type.controlHeight
                             onClicked: { itemPane.item.setOperation("read"); checked = Qt.binding(function() { return itemPane.item.operation === "read" }) }
                             ToolTip.visible: hovered; ToolTip.delay: 700
@@ -1468,7 +1475,7 @@ ThemedPane {
                             text: qsTr("Write")
                             checkable: true
                             checked: itemPane.item.operation === "write"
-                            enabled: !itemPane.item.busy && itemPane.item.allowMutations
+                            enabled: itemPane.item.switchable && !itemPane.item.busy && itemPane.item.allowMutations
                             Layout.preferredHeight: Type.controlHeight
                             onClicked: { itemPane.item.setOperation("write"); checked = Qt.binding(function() { return itemPane.item.operation === "write" }) }
                             ToolTip.visible: hovered; ToolTip.delay: 700

@@ -176,14 +176,14 @@ QtObject {
 		// (family spec C: the outcomes of a Command and a Service show on
 		// theirs).
 		QList<QQuickItem*> items;
-		// The Watchlist's name is a path: the label may drop a step of it for room,
-		// so the marker is found in the label's own path and every piece it draws
-		// from it - whichever steps are shown - is plain text.
-		const auto expectWatchName = [&](const QList<QQuickItem*>& shown) {
+		// The Watchlist's name and Details' title are paths: the label may drop a
+		// step of it for room, so the marker is found in the label's own path and
+		// every piece it draws from it - whichever steps are shown - is plain text.
+		const auto expectPath = [&](const QList<QQuickItem*>& shown, const char* name, const char* tag) {
 			bool found = false;
 			for (auto* item : shown) {
-				if (!item->isVisible() || item->objectName() != QStringLiteral("watchRowPath") ||
-				    !item->property("path").toString().contains(QStringLiteral("marker-watchName")))
+				if (!item->isVisible() || item->objectName() != QString::fromLatin1(name) ||
+				    !item->property("path").toString().contains(QStringLiteral("marker-") + QString::fromLatin1(tag)))
 					continue;
 				found = true;
 				QList<QQuickItem*> pieces;
@@ -193,7 +193,7 @@ QtObject {
 						check(piece->property("textFormat").toInt() == Qt::PlainText);
 			}
 			if (!found)
-				std::fprintf(stderr, "No watch row path with the watchName marker\n");
+				std::fprintf(stderr, "No %s with the %s marker\n", name, tag);
 			check(found);
 		};
 		// The rows as the facet's own WatchRows shows them (its default), then as a plain list.
@@ -203,7 +203,7 @@ QtObject {
 			check(ownerWatch->setProperty("plain", plain));
 			drain();
 			expectMarkers(shownMarkers(items), {"watchStatus", "watchValue", "watchSummary"});
-			expectWatchName(items);
+			expectPath(items, "watchRowPath", "watchName");
 		}
 		expectMarkers(shownMarkers(items),
 		              {"selection", "endpoint", "member", "enum", "watchStatus", "watchValue",
@@ -224,7 +224,9 @@ QtObject {
 			check(owner->setProperty("connected", true) && owner->setProperty("serviceSelected", true) &&
 			      owner->setProperty("selection", owner->property("serviceResponseEndpoint")));
 			drain();
-			expectMarkers(shownMarkers(items), {"responseHeader", "responseMember", "responseEnum"});
+			expectMarkers(shownMarkers(items), {"responseMember", "responseEnum"});
+			// Beside Call the title has less room than on a line of its own.
+			expectPath(items, "endpointSelectionTitle", "responseHeader");
 			expectToolTip(items, "responseToolTip");
 			check(owner->setProperty("serviceSelected", false) && owner->setProperty("connected", false) &&
 			      owner->setProperty("selection", selection));

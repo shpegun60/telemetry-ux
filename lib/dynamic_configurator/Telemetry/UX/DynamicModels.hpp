@@ -504,6 +504,10 @@ public:
 	void setNotes(const QHash<QString, QString>& notes);
 	void clearNote(const QModelIndex& index);
 	[[nodiscard]] bool hasNotes() const noexcept;
+	// Values typed and not on the device, by path, in a structure-only state
+	// (DE-5): each counts as not sent (UnsentRole) and is no value from an
+	// earlier read (StaleRole). A reset drops them.
+	void setWaiting(const QSet<QString>& paths);
 	// Every row is from an earlier run; note says which, for the tooltip.
 	void setStale(bool stale, const QString& note = {});
 	[[nodiscard]] bool stale() const noexcept;

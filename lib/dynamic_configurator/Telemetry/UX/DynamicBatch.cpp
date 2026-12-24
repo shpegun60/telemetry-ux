@@ -1,5 +1,6 @@
 // One explicit ordered request; Qt owns presentation, the Session owns execution. MIT.
 #include "DynamicBatch.hpp"
+#include "OwnSchema.hpp"
 #include <Telemetry/UX/ScalarEditor.hpp>
 #include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
@@ -246,8 +247,11 @@ bool failed(const BatchRow& row)
 // values changed after the run.
 QString outcomeWords(const BatchRow& row)
 {
-	if (row.historical)
-		return batchSaid("earlier connection");
+	// Left from before the link ended: whether it was sent (DE-5).
+	if (row.historical && row.status != QStringLiteral("NotSent") && row.sent.isNull())
+		return batchSaid("Not sent");
+	if (row.historical && row.status == QStringLiteral("Unknown"))
+		return batchSaid("No answer");
 	// A run stopped before its transfer (BA-5), or one that never left.
 	if (row.status == QStringLiteral("NotSent"))
 		return row.lost == client::Status::Cancelled ? batchSaid("Cancelled") : batchSaid("Not sent");
@@ -566,6 +570,9 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 	QPointer<UndoHistory> history;
 	std::unique_ptr<UndoFunctions> target;
 	quint64 nextUid = 1;
+	// The device's schema kept for its items, and the session it is of.
+	std::shared_ptr<const OwnSchema> own;
+	quint32 ownSession = 0;
 	int lastSerial = 0;
 	int selected = -1;
 	// A transfer that changes the device is being sent: the next "data
@@ -1082,10 +1089,8 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			} else {
 				const bool session = current() && source.session && row.session == source.session();
 				row.historical = row.historical || !session;
-				if (row.historical) {
-					row.hasValue = false;
-					row.response.clear();
-				}
+				if (row.historical)
+					setAside(row);
 			}
 			in.push_back({fragment.value(QStringLiteral("at")).toInt(), std::move(row)});
 		}
@@ -1178,6 +1183,62 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		                                                     : descriptor::Category::Field;
 	}
 
+	// The device's schema in this program's own memory, once a session: what
+	// its items are shown from after the session is gone.
+	std::shared_ptr<const OwnSchema> ownSchema()
+	{
+		if (!source.session || !source.schema)
+			return {};
+		if (!own || ownSession != source.session()) {
+			own = OwnSchema::of(source.schema());
+			ownSession = source.session();
+		}
+		return own;
+	}
+
+	// An item whose connection ended: no value of the device any more, but
+	// what its last run brought stays for its pane.
+	static void setAside(BatchRow& row)
+	{
+		if (row.hasValue)
+			row.answer = std::move(row.response);
+		row.response.clear();
+		row.hasValue = row.old = false;
+		row.historical = true;
+	}
+
+	// An item of an earlier connection, from its own schema: what was to be
+	// sent, and what came back, muted, with when that was. Nothing in it takes
+	// text.
+	void showEarlier(const BatchRow& row)
+	{
+		if (!row.schema)
+			return;
+		const auto& schema = row.schema->schema;
+		const auto kept = [own = row.schema] { return own->schema; };
+		const bool read = row.operation == client::Operation::FieldRead;
+		const bool field = read || row.operation == client::Operation::FieldWrite;
+		const auto from = row.answer.isEmpty() ? QString{} : batchSaid("From the run at %1.").arg(row.at);
+		const auto type = read ? row.responseType : row.requestType;
+		if (schema.type(type)) {
+			const auto section = field ? ValueModel::Section::Value : ValueModel::Section::Request;
+			values.setSchemaMetadata(schema);
+			values.setLimits(kept, row.name, false);
+			values.setSection(section);
+			values.resetShape(schema, type, section, texts(schema, row, type, read ? row.answer : row.request, true));
+			if (read && !from.isEmpty())
+				values.setStale(true, from);
+		}
+		if (row.operation == client::Operation::Service && schema.type(row.responseType)) {
+			responses.setSchemaMetadata(schema);
+			responses.setReplyLimits(kept, false);
+			responses.resetShape(schema, row.responseType, ValueModel::Section::Response,
+			                     texts(schema, row, row.responseType, row.answer, true));
+			if (!from.isEmpty())
+				responses.setStale(true, from);
+		}
+	}
+
 	// The selected item as Details shows it: a request's values (editable
 	// while the item may change), the value a read returned, and a Service's
 	// response.
@@ -1185,10 +1246,14 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 	{
 		clearItem();
 		showResponse();
-		if (invalidationPending || !current() || selected < 0 || selected >= int(model.rows().size()))
+		if (invalidationPending || selected < 0 || selected >= int(model.rows().size()))
 			return;
 		const auto& row = model.rows()[std::size_t(selected)];
-		if (row.historical || !source.session || row.session != source.session() || !source.schema)
+		if (row.historical) {
+			showEarlier(row);
+			return;
+		}
+		if (!current() || !source.session || row.session != source.session() || !source.schema)
 			return;
 		const auto schema = source.schema();
 		values.setSchemaMetadata(schema);
@@ -1228,26 +1293,33 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			values.resetDraft(editor);
 		else
 			values.resetSnapshot(requestStore);
-		// What was sent last, for the unsent marks.
-		if (!row.sent.isNull())
-			values.setBaseline(sentTexts(schema, row));
+		// What was sent last, for the unsent marks; before that, what a write
+		// started from.
+		if (const auto& from = row.sent.isNull() ? row.start : row.sent; !from.isNull())
+			values.setBaseline(texts(schema, row, row.requestType, from));
 	}
 
-	// The sent request's values by path, as the values model writes them.
-	QHash<QString, QString> sentTexts(const runtime::RuntimeSchema& schema, const BatchRow& row)
+	// The values in an item's bytes by path, as the values model writes them:
+	// the request it was sent with, or what its run brought. As an editor
+	// holds them, or as a table shows them ("Idle (0)").
+	static QHash<QString, QString> texts(const runtime::RuntimeSchema& schema, const BatchRow& row, quint32 type,
+	                                     const QByteArray& payload, bool shown = false)
 	{
-		QHash<QString, QString> texts;
-		std::array<std::byte, 4096> memory{};
+		if (payload.isEmpty())
+			return {};
+		std::vector<std::byte> memory(std::size_t(payload.size()));
 		integration::inspector::SnapshotStore store{memory};
-		if (std::size_t(row.sent.size()) > memory.size() || store.admit(schema, row.session) != integration::inspector::ModelStatus::Ok ||
-		    store.selectEndpoint(row.id, row.requestType, categoryOf(row)) != integration::inspector::ModelStatus::Ok)
-			return texts;
+		if (store.admit(schema, row.session) != integration::inspector::ModelStatus::Ok ||
+		    store.selectEndpoint(row.id, type, categoryOf(row)) != integration::inspector::ModelStatus::Ok)
+			return {};
 		const auto identity = store.snapshotInfo();
-		const client::Input bytes{reinterpret_cast<const std::byte*>(row.sent.constData()), std::size_t(row.sent.size())};
+		const client::Input bytes{reinterpret_cast<const std::byte*>(payload.constData()), std::size_t(payload.size())};
 		if (store.publish(bytes, identity.admission, identity.revision) != integration::inspector::ModelStatus::Ok)
-			return texts;
+			return {};
 		ValueModel sentValues;
 		sentValues.resetSnapshot(store);
+		if (shown)
+			return sentValues.allTexts();
 		// Every row a person may have opened: the first 128 of each level.
 		QVector<QModelIndex> stack{QModelIndex{}};
 		while (!stack.isEmpty()) {
@@ -1376,14 +1448,10 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		publishing = true;
 		auto rows = model.rows();
 		for (auto& row : rows) {
-			if (historical) {
-				row.hasValue = false;
-				row.response.clear();
-				row.historical = true;
-				row.old = false;
-			} else if (holds(row)) {
+			if (historical)
+				setAside(row);
+			else if (holds(row))
 				row.old = true;
-			}
 		}
 		if (historical) {
 			responses.clear();
@@ -1391,7 +1459,9 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			snapshot.invalidate();
 		}
 		model.replace(std::move(rows));
-		if (!historical) {
+		if (historical) {
+			showItem();
+		} else {
 			// A pane the change caught half made is made again.
 			if (values.rowCount() == 0)
 				showItem();
@@ -1400,7 +1470,7 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 		}
 		// Items of an earlier connection, said on the status line (BA-4c).
 		if (historical && !request && !attention) {
-			status = batchSaid("These items are from an earlier connection and are never sent again. Clear them to start a new Batch.");
+			status = batchSaid("These items were added before the connection dropped and are not sent on another one. Clear them to start a new Batch.");
 			attention = false;
 		}
 		finishPublication();
@@ -1455,6 +1525,7 @@ void DynamicBatch::setSource(BatchSource source)
 	auto p = d;
 	p->invalidate(true);
 	p->ownChange = false;
+	p->own.reset();
 	p->source = std::move(source);
 	p->retired = false;
 	p->signal();
@@ -1513,6 +1584,7 @@ bool DynamicBatch::add(BatchRow row)
 	if (row.line.isEmpty())
 		row.line = requestLine(schema(), row.requestType, row.request, false, row.name);
 	row.uid = p->nextUid++;
+	row.schema = p->ownSchema();
 	p->lastSerial = 0;
 	p->publishing = true;
 	auto rows = p->model.rows();
@@ -1643,6 +1715,7 @@ bool DynamicBatch::add(std::vector<BatchRow> rows)
 		if (row.line.isEmpty())
 			row.line = requestLine(schema(), row.requestType, row.request, false, row.name);
 		row.uid = p->nextUid++;
+		row.schema = p->ownSchema();
 		all.push_back(std::move(row));
 	}
 	p->selected = int(all.size()) - 1;
@@ -1775,6 +1848,7 @@ bool DynamicBatch::duplicate(int row)
 	copy.status = QStringLiteral("Draft");
 	copy.old = false;
 	copy.response.clear();
+	copy.answer.clear();
 	copy.result.clear();
 	copy.hasValue = false;
 	copy.sent = QByteArray{};
@@ -2021,6 +2095,8 @@ void DynamicBatch::poll()
 				row.hasValue = true;
 				if (row.operation == client::Operation::FieldRead)
 					describeValue(p->source.schema ? p->source.schema() : runtime::RuntimeSchema{}, row);
+			} else if (result.hasValue) {
+				row.answer = result.payload;
 			}
 			row.lost = client::Status::Ok;
 		} else {
@@ -2415,6 +2491,7 @@ bool DynamicBatch::replace(int row, BatchRow value, const QString& words)
 	value.uid = before.uid;
 	value.request = QByteArray(value.request.constData(), value.request.size());
 	value.line = requestLine(schema(), value.requestType, value.request, false, value.name);
+	value.schema = p->ownSchema();
 	p->publishing = true;
 	p->model.update(row, value);
 	p->selected = row;

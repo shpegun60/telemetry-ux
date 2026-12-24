@@ -1861,8 +1861,9 @@ static void refusedOrFailedInDetails()
 	device.accepts = R::Accepted;
 }
 
-// A write, a Command or a Service with no reply: Unknown, a warning and it may
-// have run. One that never left says so, and no failure of the device.
+// A write, a Command or a Service with no reply: Unknown, when it was sent and
+// what is known, a warning; why there was no answer is in the tooltip. One
+// that never left says so, and no failure of the device.
 static void unansweredInDetails()
 {
 	const auto time = QStringLiteral(" \\d\\d:\\d\\d:\\d\\d \u00b7 ");
@@ -1891,17 +1892,20 @@ static void unansweredInDetails()
 				h.pump();
 			const auto status = provider.detailsStatus();
 			const auto verb = write ? QStringLiteral("Write") : command ? QStringLiteral("Execute") : QStringLiteral("Call");
+			const auto known = write     ? QStringLiteral("Read to see what the device holds")
+			                   : command ? QStringLiteral("The device may have executed it")
+			                             : QStringLiteral("The device may have run it");
 			const QRegularExpression words(
-			    QStringLiteral("^") + verb + (sent ? QStringLiteral(" unknown") : QStringLiteral(" not sent")) + time +
-			    QRegularExpression::escape(sent ? QStringLiteral("the reply was lost, and it may have run")
-			                                    : QStringLiteral("it waited too long for the connection")) +
-			    QStringLiteral("$"));
+			    sent ? QStringLiteral("^Unknown: sent \\d\\d:\\d\\d:\\d\\d, no answer\\. ") + known + QStringLiteral("$")
+			         : QStringLiteral("^") + verb + QStringLiteral(" not sent") + time +
+			               QRegularExpression::escape(QStringLiteral("it waited too long for the connection")) + QStringLiteral("$"));
 			if (!words.match(status.value(QStringLiteral("text")).toString()).hasMatch())
 				std::printf("unanswered %s %d: '%s'\n", endpoint, int(sent),
 				            qPrintable(status.value(QStringLiteral("text")).toString()));
 			CHECK(words.match(status.value(QStringLiteral("text")).toString()).hasMatch());
 			CHECK(status.value(QStringLiteral("warning")).toBool() == sent &&
 			      status.value(QStringLiteral("failed")).toBool() != sent);
+			CHECK(!sent || status.value(QStringLiteral("tip")).toString().startsWith(QStringLiteral("No answer: ")));
 		}
 }
 
@@ -1952,9 +1956,10 @@ static void failedReadKeepsValues()
 		CHECK(shown() == good && provider.values()->property("stale").toBool());
 		CHECK(provider.values()->property("staleNote").toString() == QStringLiteral("From the read at %1.").arg(from));
 	}
-	// A write that was not done, or was, and the read after it that does not
-	// come: the device's values from before, not the draft's - sent again too,
-	// and whether the draft began with a button or a typed text.
+	// A write the device answered, and the read after it that does not come:
+	// the device's values from before, not the draft's. One that was never
+	// sent: what was typed stays, said not to be the device's (DE-5).
+	// Whether the draft began with a button or a typed text.
 	for (const bool written : {false, true})
 		for (const bool typed : {false, true}) {
 			Harness h;
@@ -1982,7 +1987,10 @@ static void failedReadKeepsValues()
 				h.binding->poll();
 			}
 			CHECK(!provider.busy());
-			CHECK(limit() == good && provider.values()->property("stale").toBool());
+			CHECK(provider.values()->property("stale").toBool() && provider.editing() == !written);
+			CHECK(limit() == (written ? good : QStringLiteral("55")));
+			const auto note = member(provider.values(), "limit").data(provider.values()->roleNames().key("note")).toString();
+			CHECK(written ? note.isEmpty() : note == QStringLiteral("Not applied \u00b7 last read ") + good);
 		}
 }
 
@@ -2071,10 +2079,10 @@ Window { width: 714; height: 900; visible: true
 	CHECK(warnings == 0);
 }
 
-// A simple form is no wider than it reads: a scalar, or a flat structure of
-// scalars, stops at 34 em; anything else takes the pane. The status and the
-// technical line keep the whole width.
-static void formWidthByType()
+// Where an endpoint's facts stand follows from its type (DE-3): beside the
+// table of one without arrays, all at one x and 16.5 em wide, the table up to
+// their line; above the table of one with an array, which takes the pane.
+static void factsByType()
 {
 	Harness h;
 	giveSchema(h);
@@ -2088,8 +2096,8 @@ import QtQuick.Window
 import Telemetry.UX
 Window { width: 1200; height: 900; visible: true
     EndpointPanel { objectName: "panel"; anchors.fill: parent; provider: fieldProvider }
-    function em() { return Math.round(Type.bodyPixels * 34) }
-})qml", QUrl{QStringLiteral("qrc:/FormWidth.qml")});
+    function em() { return Math.round(Type.bodyPixels * 16.5) }
+})qml", QUrl{QStringLiteral("qrc:/FactsByType.qml")});
 	std::unique_ptr<QObject> root{component.create()};
 	auto* window = qobject_cast<QQuickWindow*>(root.get());
 	CHECK(window);
@@ -2100,38 +2108,44 @@ Window { width: 1200; height: 900; visible: true
 			QTest::qWait(30);
 		}
 	};
-	QVariant cap;
-	CHECK(QMetaObject::invokeMethod(window, "em", Q_RETURN_ARG(QVariant, cap)));
+	QVariant factsWidth;
+	CHECK(QMetaObject::invokeMethod(window, "em", Q_RETURN_ARG(QVariant, factsWidth)));
 	const auto right = [&](const char* name) {
 		auto* item = panel->findChild<QQuickItem*>(QLatin1String(name));
 		return item ? item->mapToItem(panel, QPointF{item->width(), 0}).x() : -1.0;
 	};
-	// The table's right edge, the button's, and the status line's.
-	const auto widths = [&](const char* endpointName) {
+	const auto show = [&](const char* endpointName) {
 		select(p, endpointName);
 		settle();
 		h.pump();
 		settle();
-		return std::array{right("valueTableHeader"), right("endpointTitleRow"), right("endpointStatus")};
 	};
-	const auto padding = panel->width() - right("endpointStatus");
-	Q_UNUSED(padding)
+	double left = -1;
 	for (const char* simple : {"Serial", "Reset", "Scale", "Ping"}) {
-		const auto at = widths(simple);
-		std::fprintf(stderr, "form %s: table %.0f title %.0f status %.0f cap %d\n", simple, at[0], at[1], at[2],
-		             cap.toInt());
-		CHECK(std::abs(at[0] - cap.toDouble()) < 1.0 && at[1] < cap.toDouble() && at[2] > 1000);
+		show(simple);
+		auto* facts = control(panel, "endpointFacts");
+		CHECK(!visibleItem(panel, QStringLiteral("endpointIdentity"), {}));
+		const double at = facts->mapToItem(panel, QPointF{}).x();
+		std::fprintf(stderr, "facts of %s: from %.1f, %.1f wide; the table to %.1f, the title row to %.1f\n", simple, at, facts->width(),
+		             right("valueTableHeader"), right("endpointTitleRow"));
+		CHECK(std::abs(facts->width() - factsWidth.toDouble()) < 1.0 && (left < 0 || std::abs(at - left) < 0.5));
+		left = at;
+		const double line = control(panel, "endpointFactsLine")->mapToItem(panel, QPointF{}).x();
+		CHECK(std::abs(right("valueTableHeader") - line) < 1.0 && right("endpointTitleRow") > 1180 && right("endpointStatus") > 1180);
 		if (std::string_view(simple) == "Scale")
-			CHECK(std::abs(right("responseTableHeader") - cap.toDouble()) < 1.0);
+			CHECK(std::abs(right("responseTableHeader") - line) < 1.0);
 	}
+	const auto above = [&] {
+		return !visibleItem(panel, QStringLiteral("endpointFacts"), {}) && visibleItem(panel, QStringLiteral("endpointIdentity"), {}) && std::abs(right("valueTableHeader") - panel->width()) < 1.0;
+	};
 	for (const char* wide : {"Config", "Spectrum"}) {
-		const auto at = widths(wide);
-		CHECK(at[0] > 1000 && at[1] > 1000 && at[2] > 1000);
+		show(wide);
+		CHECK(above());
 	}
-	// Narrower than the cap, a simple form takes the pane.
+	// Too narrow for the two, a simple one has them above as well.
 	window->setWidth(420);
-	const auto narrow = widths("Serial");
-	CHECK(std::abs(narrow[0] - panel->width()) < 1.0 && narrow[1] > 390);
+	show("Serial");
+	CHECK(above() && right("endpointTitleRow") > 390);
 	CHECK(warnings == 0);
 }
 
@@ -3028,7 +3042,7 @@ int main(int argc, char** argv)
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("frames"))
 		framesOnWritableValues();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("form-width"))
-		formWidthByType();
+		factsByType();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("pick-read"))
 		readOnPickWithChangesOff();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("units"))

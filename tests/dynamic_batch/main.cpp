@@ -282,7 +282,8 @@ void boundedAdmissionAndHistory()
 	          .toMap()
 	          .value(QStringLiteral("succeeded"))
 	          .toBool());
-	CHECK(batch.values()->rowCount() == 0);
+	// What it read is on show as last read.
+	CHECK(batch.values()->rowCount() == 1 && batch.values()->property("stale").toBool());
 }
 
 void reentrantDetach()
@@ -332,12 +333,11 @@ void reentrantInvalidation()
 			                 }
 		                 });
 		CHECK(batch.select(0));
-		// The connection's end drops the value; a change of the data keeps it,
-		// old.
+		// The connection's end leaves the value on show as last read; a change
+		// of the data keeps it, old.
 		CHECK(invalidated && role(batch, 0, ux::BatchListModel::HasValueRole).toBool() == !retire);
 		CHECK(role(batch, 0, ux::BatchListModel::OldRole).toBool() == !retire);
-		CHECK((batch.values()->rowCount() == 0) == retire);
-		CHECK(retire || batch.values()->property("stale").toBool());
+		CHECK(batch.values()->rowCount() == 1 && batch.values()->property("stale").toBool());
 		CHECK(role(batch, 0, ux::BatchListModel::HistoricalRole).toBool() == retire);
 		CHECK(!role(batch, 0, ux::BatchListModel::ResultRole).toMap().isEmpty());
 	}
@@ -656,11 +656,15 @@ void itemValues()
 	CHECK(history.undo() && batch.model()->rows()[1].operation == cl::Operation::FieldRead &&
 	      batch.model()->rows()[1].uid == uid);
 	CHECK(history.redo() && batch.model()->rows()[1].operation == cl::Operation::FieldWrite);
-	// Items of an earlier connection keep their values: nothing to edit.
+	// Items of an earlier connection keep their values and show them, by
+	// their own schema: nothing to edit.
 	++peer.session;
 	batch.setSource(peer.source());
-	CHECK(batch.select(0) && !batch.canEdit() && batch.values()->rowCount() == 0 &&
-	      !batch.setRequest(0, QByteArray::fromHex("01000000")));
+	CHECK(batch.select(0) && !batch.canEdit() && !batch.setRequest(0, QByteArray::fromHex("01000000")));
+	multiplier = itemValue(batch, QStringLiteral("multiplier"));
+	CHECK(multiplier.isValid() && batch.values()->data(multiplier, ux::ValueModel::ValueRole).toString() == QStringLiteral("5") &&
+	      !batch.values()->data(multiplier, ux::ValueModel::EditableRole).toBool() &&
+	      !batch.setScalarText(multiplier, QStringLiteral("6")));
 }
 
 // VL-3 R2 in the Batch pane: a write item's values that declare a default
