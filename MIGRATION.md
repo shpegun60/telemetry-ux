@@ -45,6 +45,8 @@ begin with.
   is left *[3] not changed: “300” · u8 takes 0 to 255.* until a cell there is opened again or another endpoint is
   picked. It lay over the numbers beside it and went with the cell.
 - **F2 after Tab opens the value Tab went to**, not the one it came from.
+- **A button says only what its own endpoint does.** While a Batch ran they said *Reading…*, *Applying…*,
+  *Executing…* or *Calling…*; now they are grey and keep their words.
 - **A Batch write marks what the operator changed** from the value it started from before its first run too, as
   an edited Field's row is marked.
 - **What is said under a value follows an edit.** *Below the device's range* stayed under a value that had been
@@ -57,6 +59,8 @@ For a host with a backend of its own; each is optional and has a default:
 - `EndpointDetails` has `retained` (false) and the signal `closing()`; `BatchItemDetails` says it for an item of
   an earlier connection. `DynamicConfiguratorProvider` has `detailsRetained()`, `modbusFacts(path)` and the
   signal `detailsClosing()`.
+- `status` may carry `working`: false while `busy` is something else than the selection's own action. Without it
+  the buttons take every `busy` for their own.
 - `selectionInfo` may carry `kindText`, `detailBrief`, `widestNames`, `widestValue`, `widestUnit` and
   `widestType`, and a Batch item's `switchable`. `compactForm` is now true for every endpoint with no array
   inside, nested structures and long enums too. A backend that gives no `widest*` text has the facts above the

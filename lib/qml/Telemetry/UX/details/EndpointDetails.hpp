@@ -145,7 +145,10 @@ class EndpointDetails : public PanelFacet {
 	// no text, has the panel compose it from the actions' outcome sentences
 	// ("Read", "Not called yet", "Executing..."). Optional: warning (bool), an
 	// unknown result; unanswered (bool), what is typed was sent and no answer
-	// came, so Cancel says that it clears the value and undoes nothing.
+	// came, so Cancel says that it clears the value and undoes nothing; working
+	// (bool), `busy` is this endpoint's own Read, Apply, Execute or Call, which
+	// its button then says ("Reading..."): false while something else, a Batch,
+	// runs. Without it every `busy` is taken for its own.
 	Q_PROPERTY(QVariantMap status READ status NOTIFY changed)
 	// Words under a write's table ("Starts from the last value read."); empty
 	// on other kinds.

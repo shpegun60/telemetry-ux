@@ -45,6 +45,9 @@ Item {
     implicitHeight: wraps ? 2 * Type.controlHeight + Type.tight : Type.controlHeight
 
     readonly property bool ownActions: panel.actionsComponent === null
+    // Its own action runs. A Batch keeps the provider busy too: that greys the
+    // buttons and is not theirs to say.
+    readonly property bool working: panel.providerBusy && panel.statusInfo.working !== false
     readonly property bool fieldShown: !!panel.fieldActions && !panel.commandSelected && !panel.serviceSelected
     // The draft goes with its write, and comes back when that is refused: its
     // buttons stay meanwhile, and it is Apply that says what is going on.
@@ -170,9 +173,9 @@ Item {
             id: applyButton
             objectName: "applyButton"
             words: qsTr("Apply"); busyWords: qsTr("Applying…")
-            working: row.applying || row.panel.editing && row.panel.providerBusy && row.panel.selectedCategory === 1
+            working: row.working && (row.applying || row.panel.editing && row.panel.selectedCategory === 1)
             visible: row.drafting
-            enabled: !working && !!row.panel.fieldActions && row.panel.fieldActions.canApply && !row.inputRefused
+            enabled: !row.panel.providerBusy && !!row.panel.fieldActions && row.panel.fieldActions.canApply && !row.inputRefused
             tip: qsTr("Write once, then read the device again (Ctrl+Enter). Undo does not take a write back.")
             onClicked: row.panel.fieldActions.apply()
         }
@@ -181,9 +184,9 @@ Item {
             objectName: "refreshButton"
             words: qsTr("Read"); busyWords: qsTr("Reading…")
             // An Apply under way is Apply's to say.
-            working: row.panel.providerBusy && row.panel.selectedCategory === 1 && !row.draftOpen && !row.applying
+            working: row.working && row.panel.selectedCategory === 1 && !row.draftOpen && !row.applying
             visible: row.ownActions && row.fieldShown && row.readFits
-            enabled: !working && !!row.panel.fieldActions && row.panel.fieldActions.canRefresh && !row.draftOpen
+            enabled: !row.panel.providerBusy && !!row.panel.fieldActions && row.panel.fieldActions.canRefresh && !row.draftOpen
             tip: qsTr("Read this Field from the device")
             onClicked: row.panel.fieldActions.refresh()
             onFocusFreed: shown => row.focusFreed(shown)
@@ -192,9 +195,9 @@ Item {
             id: executeButton
             objectName: "executeButton"
             words: qsTr("Execute"); busyWords: qsTr("Executing…")
-            working: row.panel.providerBusy && row.panel.selectedCategory === 2
+            working: row.working && row.panel.selectedCategory === 2
             visible: row.ownActions && !!row.panel.calls && row.panel.commandSelected
-            enabled: !working && !!row.panel.calls && row.panel.calls.canExecute && !row.inputRefused
+            enabled: !row.panel.providerBusy && !!row.panel.calls && row.panel.calls.canExecute && !row.inputRefused
             tip: qsTr("Send the Command once (Ctrl+Enter). Undo does not take it back.")
             onClicked: row.panel.calls.executeCommand()
         }
@@ -202,9 +205,9 @@ Item {
             id: callButton
             objectName: "callServiceButton"
             words: qsTr("Call"); busyWords: qsTr("Calling…")
-            working: row.panel.providerBusy && row.panel.selectedCategory === 3
+            working: row.working && row.panel.selectedCategory === 3
             visible: row.ownActions && !!row.panel.calls && row.panel.serviceSelected
-            enabled: !working && !!row.panel.calls && row.panel.calls.canCallService && !row.inputRefused
+            enabled: !row.panel.providerBusy && !!row.panel.calls && row.panel.calls.canCallService && !row.inputRefused
             tip: qsTr("Send one request (Ctrl+Enter). Undo does not take it back.")
             onClicked: row.panel.calls.callService()
         }

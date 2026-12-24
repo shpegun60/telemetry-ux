@@ -124,6 +124,13 @@ dac::Tuning tuning{};
 unsigned writes = 0, executed = 0;
 // Told in the middle of a write, before the device answers it.
 std::function<void()> onWrite;
+// ... and in the middle of a read, a Command and a Service.
+std::function<void()> onWork;
+void work()
+{
+	if (const auto told = std::exchange(onWork, {}))
+		told();
+}
 adc::Config getConfig() noexcept { return config; }
 telemetry::WriteResult setConfig(const adc::Config& value) noexcept
 {
@@ -135,10 +142,16 @@ telemetry::WriteResult setConfig(const adc::Config& value) noexcept
 	config = value;
 	return telemetry::WriteResult::Applied;
 }
-float getGain() noexcept { return gain; }
+float getGain() noexcept
+{
+	work();
+	return gain;
+}
 telemetry::WriteResult setGain(const float& value) noexcept
 {
 	++writes;
+	if (const auto told = std::exchange(onWrite, {}))
+		told();
 	gain = value;
 	return telemetry::WriteResult::Applied;
 }
@@ -174,6 +187,7 @@ telemetry::WriteResult setTuning(const dac::Tuning& value) noexcept
 telemetry::CommandResult measure(const adc::MeasureRequest& request) noexcept
 {
 	++executed;
+	work();
 	return request.Channel < 9 ? telemetry::CommandResult::Executed : telemetry::CommandResult::InvalidValue;
 }
 telemetry::CommandResult stop() noexcept
@@ -181,7 +195,11 @@ telemetry::CommandResult stop() noexcept
 	++executed;
 	return telemetry::CommandResult::Executed;
 }
-adc::ScaleReply scale(const adc::ScaleRequest& request) noexcept { return {request.value * request.factor}; }
+adc::ScaleReply scale(const adc::ScaleRequest& request) noexcept
+{
+	work();
+	return {request.value * request.factor};
+}
 
 constexpr telemetry::Model model{
     telemetry::group("demo",
@@ -246,6 +264,7 @@ struct Bench {
 		gain = 1;
 		settings = {};
 		writes = executed = 0;
+		onWrite = onWork = {};
 		for (std::size_t at = 0; at < wave.size(); ++at)
 			wave[at] = float(at) * 0.25F;
 		for (std::size_t at = 0; at < taps.size(); ++at)
@@ -1848,6 +1867,77 @@ void tabRow()
 	CHECK(currentPath(bench) == QStringLiteral("factor"));
 }
 
+// THE BUTTONS' WORDS are of the endpoint on show: while only a Batch runs they
+// are grey and say what they always do; its own action says what is going on.
+void busyWords()
+{
+	Bench bench{px700()};
+	CHECK(await([&] { return bench.provider->batchSupported(); }));
+	CHECK(bench.provider->addBatchPaths({QStringLiteral("demo/adc/channel1/Gain = 2")}).value(QStringLiteral("refused")).toList().isEmpty());
+	const auto text = [&](const char* name) { return bench.need(name)->property("text").toString(); };
+	struct Case {
+		const char *path, *typed, *value;
+		std::vector<const char*> buttons;
+	};
+	const std::vector<Case> cases{{"demo/adc/Config", nullptr, nullptr, {"refreshButton"}},
+	                              {"demo/adc/Config", "RateHz", "2000", {"cancelEditButton", "applyButton", "refreshButton"}},
+	                              {"demo/Measure", nullptr, nullptr, {"executeButton"}},
+	                              {"demo/Scale", nullptr, nullptr, {"callServiceButton"}}};
+	QStringList untrue;
+	for (const auto& one : cases) {
+		bench.provider->cancelEdit();
+		bench.pick("demo/Stop"); // the Batch before changed the device: read again
+		bench.pick(one.path);
+		if (one.typed)
+			bench.type(one.typed, one.value);
+		std::vector<std::pair<Place, QString>> before;
+		for (const char* name : one.buttons)
+			before.emplace_back(bench.place(name), text(name));
+		bool looked = false;
+		onWrite = [&] {
+			try {
+				QTest::qWait(60);
+				CHECK(bench.provider->batchPending() && bench.provider->busy());
+				for (std::size_t at = 0; at < one.buttons.size(); ++at) {
+					SAME(one.buttons[at], bench.place(one.buttons[at]), before[at].first);
+					CHECK(!bench.need(one.buttons[at])->isEnabled());
+					if (text(one.buttons[at]) != before[at].second)
+						untrue << QStringLiteral("%1: %2").arg(QLatin1String(one.path), text(one.buttons[at]));
+				}
+				looked = true;
+			} catch (const Failed&) {
+			}
+		};
+		CHECK(bench.provider->executeBatch());
+		bench.settle();
+		CHECK(looked);
+	}
+	if (!untrue.isEmpty())
+		std::printf("  while a Batch runs, %s\n", qPrintable(untrue.join(QStringLiteral(", "))));
+	CHECK(untrue.isEmpty() && executed == 0);
+	bench.provider->cancelEdit();
+	const auto own = [&](const char* path, const char* button, const QString& words, const std::function<bool()>& act) {
+		bench.pick(path);
+		const auto place = bench.place(button);
+		bool looked = false;
+		onWork = [&] {
+			try {
+				QTest::qWait(60);
+				CHECK(text(button) == words && !bench.need(button)->isEnabled());
+				SAME(button, bench.place(button), place);
+				looked = true;
+			} catch (const Failed&) {
+			}
+		};
+		CHECK(act());
+		bench.settle();
+		CHECK(looked);
+	};
+	own("demo/adc/channel1/Gain", "refreshButton", QStringLiteral("Reading\u2026"), [&] { return bench.provider->refresh(); });
+	own("demo/Measure", "executeButton", QStringLiteral("Executing\u2026"), [&] { return bench.provider->executeCommand(); });
+	own("demo/Scale", "callServiceButton", QStringLiteral("Calling\u2026"), [&] { return bench.provider->callService(); });
+}
+
 // KEPT: the facts, the Modbus lines among them, outlive the link and its device's map.
 void keptFacts()
 {
@@ -1941,6 +2031,7 @@ int main(int argc, char** argv)
 	    {"cells-line", cellsLine},
 	    {"cells-line-batch", cellsLineBatch},
 	    {"tab-row", tabRow},
+	    {"busy-words", busyWords},
 	    {"kept-facts", keptFacts},
 	    {"look", look}});
 }

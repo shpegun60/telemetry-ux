@@ -6898,10 +6898,13 @@ QVariantMap DynamicConfiguratorProvider::detailsStatus() const
 	const auto& p = *d;
 	// What was typed was sent and not answered: Cancel clears it here only.
 	const bool unanswered = p.category == 1 && !p.waiting.sentAt.isEmpty();
-	const auto line = [unanswered](const QString& text, bool failed = false, const QString& tip = {}, bool warning = false) {
+	// busy() is true of a Batch too: the buttons' words are of this alone.
+	const bool working = p.busy();
+	const auto line = [unanswered, working](const QString& text, bool failed = false, const QString& tip = {}, bool warning = false) {
 		return QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("failed"), failed},
 		                   {QStringLiteral("tip"), tip}, {QStringLiteral("warning"), warning},
-		                   {QStringLiteral("unanswered"), unanswered}};
+		                   {QStringLiteral("unanswered"), unanswered},
+		                   {QStringLiteral("working"), working}};
 	};
 	if (detailsRetained()) {
 		const auto& said = p.kept->said;

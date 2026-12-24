@@ -102,7 +102,7 @@ the accent over a new time exactly on it; the marks of a Batch's write; and an a
 table with its facts above. An array's cell left with what is no value, every way there
 is, has the value from before the edit, and one line under the cells says why, over
 nothing else, at 300, 480 and 1,100 px, in the Batch's pane too. The current row goes on
-with Tab.
+with Tab, and while only a Batch runs the buttons keep their words.
 `TELEMETRY_SHOTS=<folder>` keeps a picture of each state.
 
 Last, the style's controls as one page: switches, radio buttons, sliders, a range,
