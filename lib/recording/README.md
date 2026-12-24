@@ -45,7 +45,8 @@ and an emulated device on the same computer (Windows 11, an NVMe disk), the file
 | 1,024 values, once a second | 33 | 15 min, by the rate | 0.2 s |
 
 A pause that is a locked file ends the recording after `lockedMs`, whatever the queue still holds. At a slow rate the
-queue alone would be a quarter of an hour in which nothing is saved and nobody is told.
+queue alone would be a quarter of an hour in which nothing is saved. `Progress::lockedMs` says that the file is waited
+for and how long already, so that a program can tell its user, about once a second.
 
 **The writer has to be faster than the reads**, or the queue fills after the pause. A value's readings lie together in
 the file, so each request touches up to 32 pages of it, and what a page costs is how often it is written. Up to 1,024

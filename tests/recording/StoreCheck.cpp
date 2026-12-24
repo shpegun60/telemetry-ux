@@ -471,16 +471,23 @@ void pauseOfTheDisk(const QString& root)
         CHECK(start(store, context(root, QStringLiteral("devices/local_1/recordings/pause-%1.sqlite").arg(perSecond))));
         Database blocker(store.progress().databasePath);
         blocker.query(QStringLiteral("BEGIN IMMEDIATE"));
+        // And the owner is told how long the file has been waited for.
+        qint64 waited = 0;
+        const auto told = QObject::connect(&store, &RecordingStore::changed, &store, [&] {
+            waited = std::max(waited, store.progress().lockedMs);
+        });
         const int taken = submitPaced(store, perSecond, 1, count);
         CHECK(taken == count);
         const auto held = store.progress();
+        CHECK(waited >= 1000 && held.lockedMs >= waited);
+        QObject::disconnect(told);
         CHECK(held.state == RecordingStore::State::Recording && held.committed == 0 && held.error.isEmpty());
         QTextStream(stdout) << "pause of the disk at " << perSecond << " frames/s: " << taken << " of " << count
                             << " frames taken, " << held.queuedBytes << " bytes waiting; " << held.error << Qt::endl;
         blocker.query(QStringLiteral("COMMIT"));
         CHECK(waitFor([&] {
             return store.progress().committed == count || store.progress().state != RecordingStore::State::Recording;
-        }, 60000) && store.progress().committed == count);
+        }, 60000) && store.progress().committed == count && store.progress().lockedMs == 0);
         // And it goes on, at the same rate.
         CHECK(submitPaced(store, perSecond, count + 1, 10) == 10);
         CHECK(store.stop() && terminal(store));
@@ -561,7 +568,7 @@ void blockedWriter(const QString& root)
     const auto failed = store.progress();
     CHECK(ticks > 0);
     CHECK(failed.state == RecordingStore::State::Failed && failed.error.contains(QStringLiteral("locked"), Qt::CaseInsensitive));
-    CHECK(failed.sqlErrorCode == QStringLiteral("5"));
+    CHECK(failed.sqlErrorCode == QStringLiteral("5") && failed.lockedMs == 0);
     CHECK(failed.accepted == 1 && failed.committed == 0 && failed.failedFrom == 1 && failed.failedThrough == 1);
     blocker.query(QStringLiteral("ROLLBACK"));
     CHECK(blocker.scalar(QStringLiteral("SELECT count(*) FROM batches")).toInt() == 0);

@@ -364,8 +364,8 @@ public:
     void begin() { if (!db_.transaction()) fail(db_.lastError()); }
     // Begins with the file's write lock in hand, so that nothing later in the transaction has
     // to wait for it. A file another program holds is asked for again until lockedMs have
-    // passed, or the owner is going.
-    void begin(int lockedMs, const std::function<bool()>& leaving)
+    // passed, or goOn, told how long that has been, says no.
+    void begin(int lockedMs, const std::function<bool(qint64)>& goOn)
     {
         QElapsedTimer waited;
         waited.start();
@@ -374,7 +374,7 @@ public:
             if (lock.exec(QStringLiteral("BEGIN IMMEDIATE"))) return;
             // SQLITE_BUSY, whatever its extended code says beside it.
             const bool held = (lock.lastError().nativeErrorCode().toInt() & 0xff) == 5;
-            if (!held || waited.elapsed() >= lockedMs || leaving()) fail(lock.lastError());
+            if (!held || waited.elapsed() >= lockedMs || !goOn(waited.elapsed())) fail(lock.lastError());
         }
     }
     void commit() { if (!db_.commit()) fail(db_.lastError()); }
@@ -786,10 +786,23 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
             const int lockedMs = state->limits.lockedMs;
             if (lockedMs < busyMs) sql.query(QStringLiteral("PRAGMA busy_timeout=%1").arg(lockedMs));
             const auto begin = [&] {
-                sql.begin(lockedMs, [&state] {
-                    QMutexLocker lock(&state->mutex);
-                    return state->destroying;
+                bool waited = false;
+                sql.begin(lockedMs, [&](qint64 ms) {
+                    {
+                        QMutexLocker lock(&state->mutex);
+                        if (state->destroying) return false;
+                        state->progress.lockedMs = ms;
+                    }
+                    waited = true;
+                    notify(state);
+                    return true;
                 });
+                if (!waited) return;
+                {
+                    QMutexLocker lock(&state->mutex);
+                    state->progress.lockedMs = 0;
+                }
+                notify(state);
             };
             bool transaction = false;
             auto commit = [&] {
@@ -877,6 +890,7 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
     {
         QMutexLocker lock(&state->mutex);
         auto& progress = state->progress;
+        progress.lockedMs = 0;
         if (!failure.isEmpty()) {
             progress.error = QStringLiteral("Recording %1 failed: %2").arg(path.isEmpty() ? context.file : path, failure);
             progress.sqlErrorCode = nativeErrorCode;

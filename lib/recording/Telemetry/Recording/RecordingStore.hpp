@@ -148,6 +148,9 @@ public:
         qint64 failedFrom = 0, failedThrough = 0;
         qsizetype queuedItems = 0;
         qint64 queuedBytes = 0;
+        // Another program holds the file locked, and it has been waited for this long, told
+        // about once a second; 0 when it is not. At RecordingLimits::lockedMs the recording ends.
+        qint64 lockedMs = 0;
         QString error, sqlErrorCode, databasePath;
     };
     explicit RecordingStore(QObject* parent = nullptr);

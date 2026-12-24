@@ -18,7 +18,9 @@ format is the same version 7.
   `-wal` file beside a recording being written grows to some 32 MB (it was 4), and the writer keeps 16 MiB of the
   file's pages in memory.
 - **A file another program holds locked is waited for 30 s**, not 1 s: `RecordingLimits::lockedMs`. So is it at the
-  end of a recording, whose `progress().state` stays `Draining` until then. Opening the file waits 1 s as before.
+  end of a recording, whose `progress().state` stays `Draining` until then: a program that waits for the end before it
+  closes should say so. `progress().lockedMs` is new: how long the file has been waited for, 0 when it is not. Opening
+  the file waits 1 s as before.
 - **One session takes 8,192 values**, a full Watchlist, with 2 KiB of description for each; it was 4,096 values and
   1 MiB for all of them together. The catalogue of `HistoryReader` and the Trend take as many. `recordableValues(session)`
   says how many of a list's values fit, so a host need not try them.

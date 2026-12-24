@@ -14,7 +14,7 @@ came with the engine from the Telemetry Client (DQ-1e) and hold what they held t
 rather than dropping; bytes a caller only lent are copied; a write that fails keeps
 what was committed; a pause of the disk ridden out - a second connection holds the file
 while requests come at 1,000 a second until 3,000 are taken, and at 32 a second for
-2.5 s, and every one is in the file afterwards; what waited written in few
+2.5 s, the owner is told how long the file is held, and every request is in the file afterwards; what waited written in few
 transactions, told by the bytes that reach the `-wal` file and not by a clock; the
 longest description of a list waiting beside 5,000 requests; a file held for longer than it is waited for, which ends the recording in SQLite's
 words; a writer that is blocked, stopped at its start, destroyed while
