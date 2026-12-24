@@ -436,8 +436,14 @@ void twoPanels()
 	CHECK(!first->connected() && !second->connected());
 	CHECK(!first->writeOutcome().isEmpty());
 	connect(connection, peer);
+	// The same device: the endpoint is picked again and read, and nothing is written.
 	CHECK(first->connected() && second->connected() && peer.nativeWrites() == 1);
-	CHECK(first->values()->rowCount() == 0 && first->selection().isEmpty());
+	CHECK(!first->selection().isEmpty() && first->selection() == second->selection() && first->busy() && !first->allowMutations());
+	CHECK(await([&] { return !first->busy() && !second->busy(); }));
+	// Read again, not kept: this device starts from its defaults on every link.
+	CHECK(first->values()->data(member(first->values(), QStringLiteral("Gain")), ux::ValueModel::ValueRole).toString() == "1" &&
+	      !first->values()->property("stale").toBool());
+	CHECK(!first->editing() && peer.nativeWrites() == 1);
 }
 
 
@@ -1684,6 +1690,14 @@ void detailsRefusedApply()
 	CHECK(value(ux::ValueModel::NoteRole).isEmpty());
 	provider->cancelEdit();
 	CHECK(!provider->editing() && value(ux::ValueModel::ValueRole) == held && value(ux::ValueModel::NoteRole).isEmpty());
+	// Refused, and the read after it did not come: "holds" is what a read
+	// says, so the note names the last one (DE-5).
+	CHECK(provider->setScalarText(values->index(0, 0), QStringLiteral("200000")));
+	peer.setNextFieldReadUnavailable();
+	CHECK(provider->apply());
+	CHECK(await([&] { return applied.count() == 2 && read.count() == 3 && !provider->busy(); }));
+	CHECK(!read.last().at(0).toBool() && value(ux::ValueModel::ValueRole) == QStringLiteral("200000") && provider->editing());
+	CHECK(value(ux::ValueModel::NoteRole) == QStringLiteral("Not applied · last read %1").arg(held));
 	connection.disconnect();
 }
 
@@ -1960,7 +1974,7 @@ void watchRowWriteUnknown()
 	connect(connection, peer);
 	CHECK(!connection.recoveryRequired() && peer.nativeWrites() == writes && finished.count() == 1);
 	CHECK(provider->watchWriteOutcome().contains(QStringLiteral("the reply was lost")) &&
-	      provider->watchWriteOutcome().contains(QStringLiteral("previous session")));
+	      provider->watchWriteOutcome().contains(QStringLiteral("before the connection dropped")));
 	connection.disconnect();
 }
 
@@ -3060,7 +3074,12 @@ void presentationPanels()
 	CHECK(peer.requests() == completedRequests && peer.fieldReads() == 3);
 	CHECK(connection.workbench()->pending() == 0);
 	connection.disconnect();
-	CHECK(!first->connected() && first->values()->rowCount() == 0);
+	// What Details showed stays, as last read; nothing can be sent (DE-5).
+	CHECK(!first->connected() && first->detailsRetained() && !first->canRefresh() && !first->canApply());
+	CHECK(first->values()->data(member(first->values(), QStringLiteral("Exact counter")), ux::ValueModel::ValueRole) ==
+	          QStringLiteral("18446744073709551615 ticks") &&
+	      first->values()->property("stale").toBool());
+	CHECK(second->values()->rowCount() == 0 && !second->detailsRetained());
 	// The replacement schema reuses Field ID 0 for Voltage. Retained hints for
 	// Config must stay inactive before and after that fresh admission.
 	peer.setWritableDemo(false);
@@ -3155,12 +3174,15 @@ ApplicationWindow {
 	connection.disconnect();
 	CHECK(!provider->writeOutcomeNeedsAttention() && !provider->commandOutcomeNeedsAttention() &&
 	      !provider->serviceOutcomeNeedsAttention());
-	// After the drop each panel keeps its kind's outcome, said as such.
+	// After the drop the Field stays in its panel, as last read, and the line
+	// says when the connection went; the other panels, with nothing picked,
+	// keep their kind's outcome, said as such.
 	const QString before = QStringLiteral("Before the connection dropped: ");
 	CHECK(await([&] {
-		return statusOf(fieldPanel).startsWith(before) && statusOf(commandPanel).startsWith(before) &&
-		       statusOf(servicePanel).startsWith(before);
+		return statusOf(fieldPanel).startsWith(QStringLiteral("Connection dropped ")) &&
+		       statusOf(commandPanel).startsWith(before) && statusOf(servicePanel).startsWith(before);
 	}));
+	CHECK(provider->detailsRetained() && provider->selection().contains(QStringLiteral("Config")));
 	CHECK(!visual(window->contentItem(), QStringLiteral("applyButton")) &&
 	      !visual(window->contentItem(), QStringLiteral("executeButton")) &&
 	      !visual(window->contentItem(), QStringLiteral("callServiceButton")));

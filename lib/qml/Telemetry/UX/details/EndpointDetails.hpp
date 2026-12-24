@@ -129,6 +129,10 @@ class EndpointDetails : public PanelFacet {
 	Q_PROPERTY(bool editing READ editing NOTIFY changed)
 	// The values take text now; false shows them without a way to edit.
 	Q_PROPERTY(bool canEdit READ canEdit NOTIFY changed)
+	// The selection is what was kept when the connection dropped (DE-5): its
+	// tables, facts and status are shown with nothing to press that needs a
+	// device. Default false: with no connection a backend has nothing to show.
+	Q_PROPERTY(bool retained READ retained NOTIFY changed)
 	// The status line: {text, failed (bool), tip}. An empty map, or one with
 	// no text, has the panel compose it from the actions' outcome sentences
 	// ("Read", "Not called yet", "Executing...").
@@ -157,6 +161,7 @@ public:
 	virtual QString serviceResponseEndpoint() const { return {}; }
 	virtual bool editing() const { return false; }
 	virtual bool canEdit() const { return false; }
+	virtual bool retained() const { return false; }
 	virtual QVariantMap status() const { return {}; }
 	virtual QString valueNote() const { return {}; }
 	virtual bool switchable() const { return false; }
@@ -211,6 +216,9 @@ public:
 Q_SIGNALS:
 	// A Read ended; `published` when its values are in the tables.
 	void readFinished(bool published);
+	// The connection is about to go and the draft still takes text: the panel
+	// closes the cell being typed into, so what is kept is what stands there.
+	void closing();
 };
 
 } // namespace telemetry::ux

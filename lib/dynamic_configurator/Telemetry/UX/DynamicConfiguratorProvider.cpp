@@ -11,6 +11,7 @@
 #include <Telemetry/UX/EventLog.hpp>
 #include "ModbusExport.hpp"
 #include "ModbusMapRows.hpp"
+#include "OwnSchema.hpp"
 #include "ProviderFacets.hpp"
 #include <Telemetry/UX/PathGrammar.hpp>
 #include <Telemetry/UX/ScalarEditor.hpp>
@@ -87,6 +88,9 @@ public:
 	// Told just before a mutation invalidates the view, while its values can
 	// still be read.
 	std::function<void()> losing;
+	// Told as the binding retires, while the view can still be read: what it
+	// showed is kept past the link's end (DE-5).
+	std::function<void()> closing;
 	std::uint32_t endpointId = 0, submittedSession = 0;
 	std::uint64_t sequence = 0;
 
@@ -208,6 +212,13 @@ std::shared_ptr<DynamicViewState> DynamicConfiguratorBinding::acquire()
 void DynamicConfiguratorBinding::retire()
 {
 	Q_ASSERT(thread() == QThread::currentThread());
+	if (d->retired)
+		return;
+	// A copy: whoever hears it may take or drop a view.
+	const auto views = d->views;
+	for (const auto& state : views)
+		if (state->closing && !state->retired)
+			state->closing();
 	if (d->retired)
 		return;
 	d->retired = true;
@@ -380,7 +391,7 @@ QString clockText()
 QString operationText(const ins::OperationResult& result)
 {
 	if (result.status == cl::Status::OutcomeUnknown)
-		return QStringLiteral("OutcomeUnknown - may have executed; no automatic retry");
+		return said("No answer: it may have been carried out, and it is not sent again");
 	if (result.accepted())
 		return QStringLiteral("Accepted - execution is not confirmed");
 	if (result.executed())
@@ -525,11 +536,23 @@ struct DynamicConfiguratorProvider::Impl {
 		const auto* model = watchModel();
 		return model && writeKey ? model->rowOf(writeKey) : -1;
 	}
-	// Details' Apply the device refused (WL-9 C4): the draft's edited values
-	// by path, put back over what the one read after it finds; whether that
-	// read runs; and whether the status line still says the refusal.
-	QHash<QString, QString> refusedDraft;
+	// What was typed into Details and is not on the device as far as this
+	// program knows: an Apply under way, refused (WL-9 C4) or not answered,
+	// and an edit the link's end cut off (DE-5). By the value's path, as typed
+	// and as the table shows it; the next read that comes puts it back over
+	// what the device holds. Nothing in it is ever sent by itself.
+	struct Waiting {
+		QHash<QString, QString> typed, shown;
+		// When it was sent and not answered; "" while it never was, or the
+		// device refused it.
+		QString sentAt;
+		bool isEmpty() const { return typed.isEmpty(); }
+	} waiting;
+	// The one read after a refused Apply runs, which the status line does not
+	// say; and the status line still says what became of that Apply.
 	bool rereadRefused = false, applyRefused = false;
+	// When the action under way was sent, "21:07:12".
+	QString sentAt;
 	EndpointModel endpoints;
 	EndpointDefinitionModel definitions;
 	// The selected Batch item's Field, for its structure before it is read.
@@ -782,6 +805,216 @@ struct DynamicConfiguratorProvider::Impl {
 		QString readAt;
 	};
 	std::array<Outcome, 3> outcomes;
+	// DE-5: what Details keeps of the picked endpoint when the link ends. The
+	// session takes its schema, its tree and its views with it, so all of this
+	// is this program's own.
+	struct Kept {
+		QString device, at; // the descriptor's fingerprint; when the link ended
+		QString path;
+		int category = 0;
+		quint32 id = 0, session = 0;
+		QVariantMap info;
+		QString modbus;
+		std::shared_ptr<const OwnSchema> schema;
+		TypeId valueType = 0, responseType = 0;
+		// A Field: what was read last, when, and what was typed over it.
+		bool read = false;
+		QString valuesAt;
+		QHash<QString, QString> values;
+		Waiting waiting;
+		// A Command or a Service: its arguments as typed and as shown, and the
+		// last response.
+		QHash<QString, QString> typed, shown, response;
+		QString responseAt;
+		// What was on its way as the link ended, and what became of it when it
+		// did not go well; else the status line says that the link dropped.
+		DynamicViewState::Action onItsWay = DynamicViewState::Action::None;
+		Outcome said;
+	};
+	std::optional<Kept> kept;
+	// The fingerprint of the device attached last, and its descriptor parsed
+	// into this program's own memory when the first of its endpoints is picked.
+	QString device;
+	std::shared_ptr<const OwnSchema> ownSchema;
+	// Details has something to show: a device's selection, or what was kept.
+	bool shows() const { return current() || kept.has_value(); }
+	// The schema the tables on show are made from.
+	runtime::RuntimeSchema shownSchema() const
+	{
+		if (const auto live = schema(); live.valid())
+			return live;
+		return kept && kept->schema ? kept->schema->schema : runtime::RuntimeSchema{};
+	}
+	// Every value a table shows, by path; those of its loaded rows once the
+	// view under it is no longer current.
+	static QHash<QString, QString> everyText(ValueModel& model)
+	{
+		const auto all = model.allTexts();
+		return all.isEmpty() ? model.shownTexts() : all;
+	}
+	static QHash<QString, QString> only(const QHash<QString, QString>& texts, const QHash<QString, QString>& of)
+	{
+		QHash<QString, QString> out;
+		for (auto at = of.cbegin(); at != of.cend(); ++at)
+			out.insert(at.key(), texts.value(at.key(), at.value()));
+		return out;
+	}
+	// The link is about to end and the view can still be read.
+	void keep()
+	{
+		kept.reset();
+		if (!state || state->retired || category == 0 || selection.isEmpty() || !ownSchema)
+			return;
+		Kept now;
+		now.device = device;
+		now.at = clockText();
+		now.path = selection;
+		now.category = category;
+		now.id = state->endpointId;
+		now.session = state->view.session();
+		now.info = info();
+		now.modbus = q ? q->modbusLine(selection) : QString{};
+		now.schema = ownSchema;
+		now.valueType = valueType;
+		now.responseType = responseType;
+		now.onItsWay = state->action;
+		if (category == 1) {
+			// A draft and a request took the values read as they began.
+			if (state->view.editing()) {
+				waiting.typed = values.unsentTexts();
+				waiting.shown = only(values.shownTexts(), waiting.typed);
+				waiting.sentAt.clear();
+			} else if (!busy()) {
+				holdTexts();
+			}
+		} else {
+			now.typed = busy() ? sent.texts : values.texts();
+			now.shown = everyText(values);
+			now.response = everyText(responses);
+			now.responseAt = responseAt;
+		}
+		kept = std::move(now);
+	}
+	// The last word on what was on its way; a Field's edit stays or is gone
+	// with it.
+	void settleKept()
+	{
+		if (!kept || kept->category != 1 || category != 1)
+			return;
+		kept->read = valuesKept;
+		kept->valuesAt = valuesAt;
+		kept->values = heldValues;
+		kept->waiting = waiting;
+	}
+	// What was on its way as the link ended came out: said in place of the
+	// dropped link when it did not go well.
+	void saidLate(bool well)
+	{
+		if (kept && !well && kept->onItsWay != DynamicViewState::Action::None && category >= 1 && category <= 3)
+			kept->said = outcomes[std::size_t(category - 1)];
+	}
+	// Nothing is picked: what a selection holds goes.
+	void forget()
+	{
+		category = 0;
+		selectedIndex = QModelIndex{};
+		selection.clear();
+		responseEndpoint.clear();
+		invalid.clear();
+		valuesKept = changedSince = draftFrozen = responseOld = false;
+		heldValues.clear();
+		waiting = {};
+		rereadRefused = applyRefused = false;
+	}
+	// The kept endpoint, with no device under it: as last read, muted, and
+	// nothing in it takes text.
+	void showKept()
+	{
+		if (!kept)
+			return;
+		category = kept->category;
+		selection = kept->path;
+		valueType = kept->valueType;
+		responseType = kept->responseType;
+		if (category == 1) {
+			valuesKept = kept->read;
+			valuesAt = kept->valuesAt;
+			heldValues = kept->values;
+			waiting = kept->waiting;
+			present(false);
+			shapeValues();
+			return;
+		}
+		responseId = category == 3 ? kept->id : responseId;
+		present(false);
+		const auto known = shownSchema();
+		if (known.type(valueType))
+			values.resetShape(known, valueType, ValueModel::Section::Request, kept->shown);
+		if (category == 3) {
+			responseEndpoint = kept->path;
+			showKeptResponse(*kept);
+		}
+	}
+	void showKeptResponse(const Kept& from)
+	{
+		shapeResponse(from.response);
+		responseAt = from.responseAt;
+		responseOld = !from.response.isEmpty();
+		staleResponse();
+	}
+	// The same device again, by its descriptor's fingerprint as the Watchlist
+	// tells it: the endpoint is picked again, what was typed is put back, and a
+	// Field is read once. Another device, or one that does not say, forgets it.
+	void resumeDetails(const Kept& from)
+	{
+		if (!q || !current() || from.device.isEmpty() || from.device != binding->fingerprint())
+			return;
+		const auto index = endpoints.endpointIndex(from.category, from.id);
+		if (!index.isValid() || endpoints.endpoint(index).value(QStringLiteral("path")).toString() != from.path ||
+		    !q->selectEndpoint(index) || !q || !current())
+			return;
+		// What the last action said still stands; it is of the same endpoint.
+		auto& last = outcomes[std::size_t(from.category - 1)];
+		if (last.id == from.id && last.session == from.session)
+			last.session = state->view.session();
+		updating = true;
+		if (from.category == 1) {
+			valuesKept = from.read;
+			valuesAt = from.valuesAt;
+			heldValues = from.values;
+			waiting = from.waiting;
+			shapeValues();
+		} else {
+			putTexts(from.typed);
+			if (sent.id == from.id && sent.category == from.category && sent.session == from.session)
+				sent.session = state->view.session();
+			if (from.category == 3 && !from.response.isEmpty()) {
+				responseEndpoint = from.path;
+				responseId = from.id;
+				present(false);
+				showKeptResponse(from);
+			}
+			markSent();
+		}
+		updating = false;
+		if (from.category != 1 || !info().value(QStringLiteral("readable"), true).toBool() || !q->refresh())
+			notify();
+	}
+	// Typed texts put back into a request, through the editor as typing does.
+	void putTexts(const QHash<QString, QString>& texts)
+	{
+		for (auto at = texts.cbegin(); at != texts.cend(); ++at) {
+			const auto index = values.indexOfPath(at.key());
+			const auto node = values.node(index);
+			if (!node || values.data(index, ValueModel::EditorTextRole).toString() == at.value())
+				continue;
+			const auto info = state->view.editorInfo(node.value);
+			bool parsed = false;
+			if (info && detail::setScalarText(state->view, node.value, info.value.code, at.value(), parsed) == rt::Status::Ok &&
+			    parsed)
+				values.updateScalar(index);
+		}
+	}
 	void finished(QString text, bool failed, QString tip = {}, bool warning = false)
 	{
 		if (category >= 1 && category <= 3)
@@ -794,6 +1027,18 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		const auto lost = lostAs(result);
 		const auto operation = result.operation;
+		// Sent and never answered (DE-5): when, and what is known, not a word
+		// of the protocol. A read that got no answer changed nothing.
+		if (lost == Lost::Unknown && operation != cl::Operation::FieldRead) {
+			finished((operation == cl::Operation::FieldWrite
+			              ? said("Unknown: sent %1, no answer. Read to see what the device holds")
+			          : operation == cl::Operation::Command
+			              ? said("Unknown: sent %1, no answer. The device may have executed it")
+			              : said("Unknown: sent %1, no answer. The device may have run it"))
+			             .arg(sentAt),
+			         false, said("No answer: %1.").arg(!why.isEmpty() ? why : whyText(result)), true);
+			return;
+		}
 		const char* words = nullptr;
 		if (operation == cl::Operation::FieldRead)
 			words = lost == Lost::Refused ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Read refused %1 · %2")
@@ -803,18 +1048,15 @@ struct DynamicConfiguratorProvider::Impl {
 		else if (operation == cl::Operation::FieldWrite)
 			words = lost == Lost::Refused ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Write refused %1 · %2")
 			        : lost == Lost::Failed ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Write failed %1 · %2")
-			        : lost == Lost::NotSent ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Write not sent %1 · %2")
-			                                : QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Write unknown %1 · %2");
+			                                : QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Write not sent %1 · %2");
 		else if (operation == cl::Operation::Command)
 			words = lost == Lost::Refused ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Execute refused %1 · %2")
 			        : lost == Lost::Failed ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Execute failed %1 · %2")
-			        : lost == Lost::NotSent ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Execute not sent %1 · %2")
-			                                : QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Execute unknown %1 · %2");
+			                                : QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Execute not sent %1 · %2");
 		else
 			words = lost == Lost::Refused ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Call refused %1 · %2")
 			        : lost == Lost::Failed ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Call failed %1 · %2")
-			        : lost == Lost::NotSent ? QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Call not sent %1 · %2")
-			                                : QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Call unknown %1 · %2");
+			                                : QT_TRANSLATE_NOOP("DynamicConfiguratorProvider", "Call not sent %1 · %2");
 		const auto reason = !why.isEmpty() ? why
 		                    : lost == Lost::NotSent
 		                        ? Wording::withTerm(status_words::notSentWhy(result.status), status_words::term(result.status))
@@ -903,6 +1145,8 @@ struct DynamicConfiguratorProvider::Impl {
 	// from before it.
 	QString valuesAt, responseAt;
 	bool valuesFailed = false, responseFailed = false;
+	// The response on show is from before the link ended.
+	bool responseOld = false;
 	// The selected request's bytes as it started: at the device's defaults
 	// where it declares them, zero elsewhere. A request that still holds
 	// them is no draft to lose; the editor's own dirty() compares with the
@@ -966,7 +1210,7 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		if (category != 3)
 			return;
-		const auto known = schema();
+		const auto known = shownSchema();
 		if (known.type(responseType))
 			responses.resetShape(known, responseType, ValueModel::Section::Response, shown);
 		else
@@ -981,16 +1225,40 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		if (category != 1)
 			return;
-		const auto known = schema();
+		const auto known = shownSchema();
 		if (!known.type(valueType))
 			return;
-		values.resetShape(known, valueType, ValueModel::Section::Value, heldValues);
+		auto texts = heldValues;
+		texts.insert(waiting.shown);
+		values.resetShape(known, valueType, ValueModel::Section::Value, texts);
 		markHeld();
+		markWaiting();
 	}
 	void markHeld()
 	{
 		if (category == 1 && !heldValues.isEmpty())
 			values.setStale(true, said("From the read at %1.").arg(valuesAt));
+	}
+	// The values typed and not on the device, over the ones read last: each
+	// says so under it, with what was read - "device holds" is said only after
+	// a read that followed (restoreWaiting).
+	void markWaiting()
+	{
+		if (category != 1 || waiting.isEmpty())
+			return;
+		QSet<QString> paths;
+		QHash<QString, QString> notes;
+		for (auto at = waiting.typed.cbegin(); at != waiting.typed.cend(); ++at) {
+			paths.insert(at.key());
+			const auto unit = values.data(values.indexOfPath(at.key()), ValueModel::UnitRole).toString();
+			const auto last = value_limits::spoken(heldValues.value(at.key()), unit);
+			notes.insert(at.key(), waiting.sentAt.isEmpty()
+			                           ? (last.isEmpty() ? said("Not applied") : said("Not applied · last read %1").arg(last))
+			                       : last.isEmpty() ? said("Sent %1, no answer").arg(waiting.sentAt)
+			                                        : said("Sent %1, no answer · last read %2").arg(waiting.sentAt, last));
+		}
+		values.setWaiting(paths);
+		values.setNotes(notes);
 	}
 	// The values as the view holds them now.
 	void showValues()
@@ -1018,7 +1286,7 @@ struct DynamicConfiguratorProvider::Impl {
 	void holdTexts()
 	{
 		if (category == 1 && valuesKept && !values.shape())
-			heldValues = values.allTexts();
+			heldValues = everyText(values);
 	}
 	// A draft begins; what was read is kept, should its write and the read
 	// after it both not come.
@@ -1078,8 +1346,9 @@ struct DynamicConfiguratorProvider::Impl {
 	}
 	void staleResponse()
 	{
-		// A response from a call before the one that failed.
-		if (category == 3 && responseFailed && responses.rowCount() > 0 && !responseAt.isEmpty()) {
+		// A response from a call before the one that failed, or from before
+		// the link ended.
+		if (category == 3 && (responseFailed || responseOld) && responses.rowCount() > 0 && !responseAt.isEmpty()) {
 			responses.setStale(true, said("From the call at %1.").arg(responseAt));
 			return;
 		}
@@ -1524,7 +1793,11 @@ struct DynamicConfiguratorProvider::Impl {
 	ProviderWatchValues* watchFacet = nullptr;
 	// widestRange() of the last endpoint asked about, walked once per endpoint.
 	mutable QString rangeFor, rangeWidest;
-	void declareRange(QVariantMap& info, const QString& endpoint) const;
+	void declareRange(QVariantMap& info, const QString& endpoint, const rt::RuntimeSchema& known) const;
+	// What the header says of the picked endpoint; and its last moment on this
+	// link (keep), told to the panels first.
+	QVariantMap info() const;
+	void close();
 	mutable modbus_rows::Map modbusMap;
 	mutable quint64 modbusBuiltFor = 0;
 	mutable bool modbusBuilt = false;
@@ -1570,13 +1843,16 @@ struct DynamicConfiguratorProvider::Impl {
 		endpoints.setPresentation(presentation, fingerprint, notify);
 		// The device's range, unit and default for the values and the
 		// request (VL-1); a response's unit and range, by its type (VL-3).
-		values.setLimits([this] { return schema(); }, current() ? selection : QString{}, notify);
+		values.setLimits([this] { return shownSchema(); }, shows() ? selection : QString{}, notify);
 		endpoints.setLimits([this] { return schema(); });
-		responses.setReplyLimits([this] { return schema(); }, notify);
-		values.setPresentation(presentation, fingerprint, category, state ? state->endpointId : 0,
+		responses.setReplyLimits([this] { return shownSchema(); }, notify);
+		// What was kept past the link's end keeps its names and units too.
+		const auto shownOf = current() || !kept ? fingerprint : kept->device;
+		values.setPresentation(presentation, shownOf, category,
+		                       current() && state ? state->endpointId : kept ? kept->id : 0,
 		                       category == 1 ? QStringLiteral("value") : QStringLiteral("request"),
 		                       notify);
-		responses.setPresentation(presentation, fingerprint, 3, responseId,
+		responses.setPresentation(presentation, shownOf, 3, responseId,
 		                          QStringLiteral("response"), notify);
 	}
 
@@ -1698,10 +1974,25 @@ struct DynamicConfiguratorProvider::Impl {
 		return row;
 	}
 
+	// The facts of a Batch item's endpoint, as its pane says them.
+	QVariantMap itemInfo(const BatchRow& row) const
+	{
+		const int of = row.operation == cl::Operation::Command ? 2 : row.operation == cl::Operation::Service ? 3 : 1;
+		return endpoints.endpoint(endpoints.endpointIndex(of, row.id));
+	}
+
 	QString history(const QString& value, std::uint32_t origin) const
 	{
 		return !value.isEmpty() && (!current() || origin != state->view.session())
-		           ? value + QStringLiteral(" - previous session")
+		           ? said("%1 · before the connection dropped").arg(value)
+		           : value;
+	}
+	// The same for Details' own outcomes, in plain words. With no connection
+	// the panel's line says that they are from before it dropped.
+	QString earlier(const QString& value, std::uint32_t origin) const
+	{
+		return !value.isEmpty() && current() && origin != state->view.session()
+		           ? said("%1 · from an earlier connection").arg(value)
 		           : value;
 	}
 
@@ -1767,7 +2058,7 @@ struct DynamicConfiguratorProvider::Impl {
 		bool continueWatchWrite = false;
 		// A refused Apply's one read (WL-9 C4): asked for after this turn, and
 		// its draft put back over the values it brings.
-		bool rereadNow = false, restoreDraft = false;
+		bool rereadNow = false, restoreDraft = false, restoreRefused = false;
 		// The Log's outcomes whose words wait for the values this turn shows.
 		std::vector<Deferred> deferred;
 		if (writer && writer->read) {
@@ -1875,33 +2166,33 @@ struct DynamicConfiguratorProvider::Impl {
 				           snapshot.revision == result.revision;
 				status =
 				    *readDone ? QStringLiteral("Read complete") : operationText(result.operation);
-				if (std::exchange(rereadRefused, false)) {
-					// The read after a refused Apply: the status line keeps the
-					// refusal, and the draft goes back over what it read.
-					restoreDraft = *readDone;
-					if (*readDone) {
-						valuesAt = clockText();
-						valuesFailed = false;
-					} else {
-						refusedDraft.clear();
-					}
-				} else if (*readDone) {
+				// The read after a refused Apply: the status line keeps the
+				// refusal. What was typed goes back over what any read brings;
+				// a read that does not come leaves it waiting for the next.
+				const bool quiet = std::exchange(rereadRefused, false);
+				restoreDraft = *readDone && !waiting.isEmpty();
+				restoreRefused = quiet && waiting.sentAt.isEmpty();
+				if (*readDone) {
 					valuesAt = clockText();
 					valuesFailed = false;
-					finished(said("Read %1 · took %L2 ms").arg(valuesAt).arg(took()), false);
-					readValuesSaid();
+					if (!quiet) {
+						finished(said("Read %1 · took %L2 ms").arg(valuesAt).arg(took()), false);
+						readValuesSaid();
+					}
 				} else if (!result.operation.succeeded()) {
 					valuesFailed = true;
-					unsuccessful(result.operation);
+					if (!quiet)
+						unsuccessful(result.operation);
 				}
 			}
 			if (state->applied) {
 				const auto result = *state->applied;
 				state->applied.reset();
 				state->action = DynamicViewState::Action::None;
+				// Read back into a view the link's end took: nothing shows it.
 				applyDone = result.writeCompleted && result.write.succeeded() &&
 				            result.refreshCompleted && result.refresh.operation.succeeded() &&
-				            result.refresh.published;
+				            result.refresh.published && current();
 				writeAttention = !*applyDone;
 				write = *applyDone ? QStringLiteral("Applied - confirmed by fresh Field read")
 				        : result.writeCompleted && result.write.succeeded()
@@ -1921,14 +2212,17 @@ struct DynamicConfiguratorProvider::Impl {
 					// no cell blamed; the draft stays and the Field is read once.
 					const auto why = valuesWhyText(result.write);
 					finished(said("Apply refused %1 · %2").arg(clockText(), why), true);
-					rereadNow = !refusedDraft.isEmpty();
+					rereadNow = !waiting.isEmpty();
 				} else {
 					// With no result of the write, its status says what became of it.
 					unsuccessful(result.write);
-					rereadNow = !refusedDraft.isEmpty();
+					rereadNow = !waiting.isEmpty();
+					if (lostAs(result.write) == Lost::Unknown)
+						waiting.sentAt = sentAt;
 				}
 				if (!rereadNow)
-					refusedDraft.clear();
+					waiting = {};
+				saidLate(*applyDone);
 				if (action.active()) {
 					auto operation = std::exchange(action, {});
 					const bool one = operation.count == 1;
@@ -1969,6 +2263,7 @@ struct DynamicConfiguratorProvider::Impl {
 					         said("Accepted means the device took the Command, not that it finished."));
 				else
 					unsuccessful(result);
+				saidLate(result.executed() || result.accepted());
 				if (action.active()) {
 					const auto operation = std::exchange(action, {});
 					// Accepted is not confirmed finished: a doubt.
@@ -1988,12 +2283,13 @@ struct DynamicConfiguratorProvider::Impl {
 				serviceDone = {result.operation.succeeded(), result.published};
 				if (result.operation.succeeded()) {
 					responseAt = clockText();
-					responseFailed = false;
+					responseFailed = responseOld = false;
 					finished(said("Called %1 · took %L2 ms").arg(responseAt).arg(took()), false);
 				} else {
 					responseFailed = true;
 					unsuccessful(result.operation);
 				}
+				saidLate(result.operation.succeeded());
 				serviceAttention = !result.operation.succeeded() ||
 				                   (!result.published &&
 				                    (result.valueStatus != integration::dynamic::ValueStatus::NoValue ||
@@ -2033,17 +2329,12 @@ struct DynamicConfiguratorProvider::Impl {
 				// A disconnect breaks every line on the Plot.
 				traces.breakAll(WatchTraces::PauseReason::Disconnected);
 				allowed = false;
-				category = 0;
-				selectedIndex = QModelIndex{};
-				selection.clear();
-				responseEndpoint.clear();
-				invalid.clear();
+				settleKept();
+				forget();
 				values.clear();
-				valuesKept = false;
-				heldValues.clear();
-				changedSince = false;
 				responses.clear();
 				endpoints.clear();
+				showKept();
 			} else if (state->dirty) {
 				if (state->staleData) {
 					// Polling goes on and reads again at once; a stopped list
@@ -2115,7 +2406,7 @@ struct DynamicConfiguratorProvider::Impl {
 					values.dropUpdate();
 					responses.dropUpdate();
 					if (restoreDraft)
-						restoreRefusedDraft();
+						restoreWaiting(restoreRefused);
 					// A read that failed: the values from before, marked so.
 					if (valuesFailed)
 						markHeld();
@@ -2234,22 +2525,21 @@ struct DynamicConfiguratorProvider::Impl {
 	}
 
 	// The one read after a refused Apply (WL-9 C4): its values are what the
-	// device holds; the draft goes back over them (restoreRefusedDraft).
+	// device holds; the draft goes back over them (restoreWaiting).
 	void readRefused()
 	{
-		if (!state || !current() || category != 1) {
-			refusedDraft.clear();
+		// The link ended with it: what was typed waits for the next read.
+		if (!state || !current() || category != 1)
 			return;
-		}
 		auto target = state;
 		const auto submitted = state->view.refresh([target](const ins::ReadResult& value) noexcept {
 			target->read = value;
 			target->dirty = true;
 		});
 		if (!submitted) {
-			refusedDraft.clear();
 			updating = true;
-			values.resetSnapshot(state->view);
+			draftFrozen = false;
+			shapeValues();
 			updating = false;
 			return;
 		}
@@ -2263,12 +2553,14 @@ struct DynamicConfiguratorProvider::Impl {
 			binding->requestSubmitted();
 	}
 
-	// The refused draft back over the values just read: each edited value
-	// keeps its text, live, with "Not applied · device holds 3" under it; the
-	// unedited ones show what the device holds.
-	void restoreRefusedDraft()
+	// What was typed back over the values just read: each edited value keeps
+	// its text, live, with "Not applied · device holds 3" under it; the
+	// unedited ones show what the device holds. The read answers what became
+	// of a write no answer came to, and the status line says it.
+	void restoreWaiting(bool turnedDown)
 	{
-		const auto draft = std::exchange(refusedDraft, {});
+		const auto from = std::exchange(waiting, {});
+		const auto& draft = from.typed;
 		const auto refused = std::exchange(refusedAction, {});
 		if (draft.isEmpty() || category != 1 || !state || beginDraft() != rt::Status::Ok)
 			return;
@@ -2298,13 +2590,19 @@ struct DynamicConfiguratorProvider::Impl {
 			notes.insert(it.key(), held.isEmpty() ? said("Not applied")
 			                                      : said("Not applied · device holds %1").arg(held));
 		}
+		const bool holds = !state->view.dirty();
+		if (!from.sentAt.isEmpty())
+			finished((holds ? said("No answer to the write sent %1. Read again %2: the device holds it")
+			                : said("No answer to the write sent %1. Read again %2: the device holds other values"))
+			             .arg(from.sentAt, valuesAt),
+			         false, {}, !holds);
 		// The device holds every value of the draft already: nothing to keep.
-		if (!state->view.dirty()) {
+		if (holds) {
 			state->view.cancelEdit();
 			return;
 		}
 		values.setNotes(notes);
-		applyRefused = true;
+		applyRefused = turnedDown || !from.sentAt.isEmpty();
 	}
 
 	// "Writing device.Config.Gain = 345…", the value in the row's format.
@@ -2615,6 +2913,13 @@ void DynamicConfiguratorProvider::setBinding(DynamicConfiguratorBinding* binding
 		return;
 	if (binding && binding->thread() != thread())
 		return;
+	// Taken from a device still there: what Details shows is kept as when the
+	// binding retires by itself.
+	if (p->current()) {
+		p->close();
+		if (!alive)
+			return;
+	}
 	if (!p->releasePreviewLeases())
 		return;
 	p->watch.retire();
@@ -2639,9 +2944,10 @@ void DynamicConfiguratorProvider::setBinding(DynamicConfiguratorBinding* binding
 	QObject::disconnect(p->changed);
 	QObject::disconnect(p->destroyed);
 	p->updating = true;
+	p->settleKept();
+	p->forget();
 	p->values.clear();
 	p->responses.clear();
-	p->selectedIndex = QModelIndex{};
 	p->endpoints.clear();
 	if (!alive)
 		return;
@@ -2650,16 +2956,23 @@ void DynamicConfiguratorProvider::setBinding(DynamicConfiguratorBinding* binding
 	p->binding = target;
 	p->desired = target;
 	p->allowed = false;
-	p->category = 0;
-	p->selection.clear();
-	p->responseEndpoint.clear();
-	p->invalid.clear();
+	// Kept until the same device is back; another one starts empty.
+	std::optional<Impl::Kept> before;
+	if (target && target->current())
+		before = std::exchange(p->kept, std::nullopt);
 	if (target) {
+		p->device = target->fingerprint();
 		p->state = target->acquire();
-		p->state->losing = [weak = std::weak_ptr(p)] {
-			if (const auto held = weak.lock())
-				held->holdTexts();
-		};
+		if (p->state) {
+			p->state->losing = [weak = std::weak_ptr(p)] {
+				if (const auto held = weak.lock())
+					held->holdTexts();
+			};
+			p->state->closing = [weak = std::weak_ptr(p)] {
+				if (const auto held = weak.lock())
+					held->close();
+			};
+		}
 		p->writer = target->acquire();
 		p->present(false);
 		std::weak_ptr<Impl> weak = p;
@@ -2693,8 +3006,12 @@ void DynamicConfiguratorProvider::setBinding(DynamicConfiguratorBinding* binding
 	// Connected and idle, the status says nothing: the panels say what to do.
 	p->status = p->current() ? QString() : QStringLiteral("Not connected");
 	p->present();
+	if (!p->current())
+		p->showKept();
 	p->updating = false;
 	p->resumeWatch();
+	if (alive && before)
+		p->resumeDetails(*before);
 	p->notify();
 }
 
@@ -2820,10 +3137,9 @@ static QString widestRange(const runtime::RuntimeSchema& schema, const QVariantM
 	return widest;
 }
 
-void DynamicConfiguratorProvider::Impl::declareRange(QVariantMap& info,
-                                                     const QString& endpoint) const
+void DynamicConfiguratorProvider::Impl::declareRange(QVariantMap& info, const QString& endpoint,
+                                                     const rt::RuntimeSchema& known) const
 {
-	const auto known = schema();
 	if (!known.valid() || endpoint.isEmpty() || !info.contains(QStringLiteral("typeId")))
 		return;
 	const auto key = QString::number(known.fingerprint()) + QLatin1Char('|') +
@@ -2839,23 +3155,35 @@ void DynamicConfiguratorProvider::Impl::declareRange(QVariantMap& info,
 
 QVariantMap DynamicConfiguratorProvider::selectionInfo() const
 {
-	if (!d->current())
-		return {};
-	auto info = d->endpoints.endpoint(d->selectedIndex);
-	declareForm(info, d->schema());
-	d->declareRange(info, d->selection);
+	return d->current() ? d->info() : d->kept ? d->kept->info : QVariantMap{};
+}
+
+QVariantMap DynamicConfiguratorProvider::Impl::info() const
+{
+	auto info = endpoints.endpoint(selectedIndex);
+	const auto schema = shownSchema();
+	declareForm(info, schema);
+	declareRange(info, selection, schema);
 	// A Field's range, unit and default as Details' header says them (VL-1).
-	if (d->category == 1 && !d->selection.isEmpty()) {
-		const auto schema = d->schema();
-		const auto path = d->selection.toUtf8();
-		if (schema.valid()) {
-			const auto segments = value_limits::headerSegments(
-			    value_limits::facts(schema, std::string_view(path.constData(), std::size_t(path.size()))));
-			if (!segments.isEmpty())
-				info.insert(QStringLiteral("limits"), segments);
-		}
+	if (category == 1 && !selection.isEmpty() && schema.valid()) {
+		const auto path = selection.toUtf8();
+		const auto segments = value_limits::headerSegments(
+		    value_limits::facts(schema, std::string_view(path.constData(), std::size_t(path.size()))));
+		if (!segments.isEmpty())
+			info.insert(QStringLiteral("limits"), segments);
 	}
 	return info;
+}
+
+void DynamicConfiguratorProvider::Impl::close()
+{
+	// A cell's open editor is closed by its panel first: what is no value of
+	// the type goes back to what stood there.
+	const auto guard = q;
+	if (guard && category != 0)
+		Q_EMIT guard->detailsClosing();
+	if (guard)
+		keep();
 }
 QAbstractItemModel* DynamicConfiguratorProvider::definitions() const { return &d->definitions; }
 QModelIndex DynamicConfiguratorProvider::definitionRootIndex() const { return d->definitions.rootIndex(); }
@@ -3163,7 +3491,7 @@ QString refusalText(DynamicBatch::Refusal refusal, int count, int limit)
 		case DynamicBatch::Refusal::Session:
 			return batchWords("The device is changing; try again in a moment.");
 		case DynamicBatch::Refusal::Previous:
-			return batchWords("The Batch holds items of an earlier connection, which are never sent again. Clear it first.");
+			return batchWords("The Batch holds items from before the connection dropped. Clear them to start a new one.");
 		case DynamicBatch::Refusal::Permission:
 			return batchWords("Changes are off. Allow changes to add a Command or a Service.");
 		// The Batch runs as transfers (BA-5): its one ceiling is its length.
@@ -3713,6 +4041,8 @@ QVariantMap DynamicConfiguratorProvider::addBatchPaths(const QStringList& lines)
 	const auto count = int(rows.size());
 	const auto single = count == 1 && total == 1 && groups == 0
 	                        ? items.first().toMap().value(QStringLiteral("what")).toString() : QString{};
+	for (auto& row : rows)
+		row.info = p->itemInfo(row);
 	if (!p->batch.add(std::move(rows)))
 		return result;
 	QVariantList calls;
@@ -5124,6 +5454,8 @@ QString DynamicConfiguratorProvider::modbusMapSummary() const
 
 QString DynamicConfiguratorProvider::modbusLine(const QString& path) const
 {
+	if (d->kept && !d->current())
+		return path == d->kept->path ? d->kept->modbus : QString{};
 	if (d->modbusState != QLatin1String("known") || path.isEmpty())
 		return {};
 	return modbus_rows::line(modbus_rows::under(d->modbusRows().rows, path));
@@ -6262,7 +6594,7 @@ QModelIndex DynamicConfiguratorProvider::selectedEndpointIndex() const
 
 QString DynamicConfiguratorProvider::serviceResponseEndpoint() const
 {
-	return d->current() && d->responses.rowCount() ? d->responseEndpoint : QString{};
+	return d->shows() && d->responses.rowCount() ? d->responseEndpoint : QString{};
 }
 
 bool DynamicConfiguratorProvider::connected() const
@@ -6284,7 +6616,15 @@ bool DynamicConfiguratorProvider::reading() const
 
 bool DynamicConfiguratorProvider::editing() const
 {
-	return d->current() && d->state->view.editing();
+	// A draft, or what was typed and still waits for a read to go back over:
+	// with no device under it, it can still be cancelled (DE-5).
+	return (d->current() && d->state->view.editing()) ||
+	       (d->shows() && !d->busy() && d->category == 1 && !d->waiting.isEmpty());
+}
+
+bool DynamicConfiguratorProvider::detailsRetained() const
+{
+	return !d->current() && d->kept.has_value() && d->category != 0;
 }
 
 bool DynamicConfiguratorProvider::selectionRequiresDiscard() const
@@ -6293,7 +6633,8 @@ bool DynamicConfiguratorProvider::selectionRequiresDiscard() const
 		return false;
 	if (!d->invalid.isEmpty())
 		return true;
-	return d->category == 2 || d->category == 3 ? d->requestChanged() : d->state->view.dirty();
+	return d->category == 2 || d->category == 3 ? d->requestChanged()
+	                                            : d->state->view.dirty() || (editing() && !d->state->view.editing());
 }
 
 bool DynamicConfiguratorProvider::allowMutations() const
@@ -6327,7 +6668,7 @@ bool DynamicConfiguratorProvider::canRefresh() const
 
 bool DynamicConfiguratorProvider::commandSelected() const
 {
-	return d->current() && d->category == 2;
+	return d->shows() && d->category == 2;
 }
 
 bool DynamicConfiguratorProvider::canExecute() const
@@ -6337,7 +6678,7 @@ bool DynamicConfiguratorProvider::canExecute() const
 
 bool DynamicConfiguratorProvider::serviceSelected() const
 {
-	return d->current() && d->category == 3;
+	return d->shows() && d->category == 3;
 }
 
 bool DynamicConfiguratorProvider::canCallService() const
@@ -6347,17 +6688,17 @@ bool DynamicConfiguratorProvider::canCallService() const
 
 QString DynamicConfiguratorProvider::writeOutcome() const
 {
-	return d->history(d->write, d->writeSession);
+	return d->earlier(d->write, d->writeSession);
 }
 
 QString DynamicConfiguratorProvider::commandOutcome() const
 {
-	return d->history(d->command, d->commandSession);
+	return d->earlier(d->command, d->commandSession);
 }
 
 QString DynamicConfiguratorProvider::serviceOutcome() const
 {
-	return d->history(d->service, d->serviceSession);
+	return d->earlier(d->service, d->serviceSession);
 }
 
 bool DynamicConfiguratorProvider::writeOutcomeNeedsAttention() const
@@ -6383,12 +6724,17 @@ QString DynamicConfiguratorProvider::statusText() const
 QVariantMap DynamicConfiguratorProvider::detailsStatus() const
 {
 	const auto& p = *d;
-	if (!p.current() || p.category == 0)
-		return {};
 	const auto line = [](const QString& text, bool failed = false, const QString& tip = {}, bool warning = false) {
 		return QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("failed"), failed},
 		                   {QStringLiteral("tip"), tip}, {QStringLiteral("warning"), warning}};
 	};
+	if (detailsRetained()) {
+		const auto& said = p.kept->said;
+		return said.text.isEmpty() ? line(telemetry::ux::said("Connection dropped %1").arg(p.kept->at), false, {}, true)
+		                           : line(said.text, said.failed, said.tip, said.warning);
+	}
+	if (!p.current() || p.category == 0)
+		return {};
 	switch (p.state->action) {
 		case DynamicViewState::Action::Read:
 			return line(said("Reading…"));
@@ -6401,13 +6747,18 @@ QVariantMap DynamicConfiguratorProvider::detailsStatus() const
 		default:
 			break;
 	}
-	// A refused Apply's draft, kept as it was: the refusal, said once (WL-9 C4).
-	if (p.category == 1 && editing() && p.applyRefused) {
+	// A refused Apply's draft, kept as it was: the refusal, said once (WL-9
+	// C4); and what was typed, until a read says what the device holds.
+	if (p.category == 1 && editing() && (p.applyRefused || !p.waiting.isEmpty())) {
 		if (const auto& last = p.outcomes[0]; !last.text.isEmpty() && last.id == p.state->endpointId)
 			return line(last.text, last.failed, last.tip, last.warning);
 	}
 	if (p.category == 1 && editing()) {
 		const auto changes = p.values.unsentCount();
+		if (!allowMutations())
+			return line(changes == 0   ? said("Edited, not applied · changes are off")
+			            : changes == 1 ? said("Edited, not applied · 1 change · changes are off")
+			                           : said("Edited, not applied · %L1 changes · changes are off").arg(changes));
 		return line(changes == 0   ? said("Edited, not applied")
 		            : changes == 1 ? said("Edited, not applied · 1 change")
 		                           : said("Edited, not applied · %L1 changes").arg(changes));
@@ -6465,8 +6816,12 @@ bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
 		return false;
 	}
 	p->updating = true;
-	p->refusedDraft.clear();
+	p->waiting = {};
 	p->rereadRefused = p->applyRefused = false;
+	// What outlives the link is read from this program's own descriptor.
+	if (const auto live = p->schema();
+	    live.valid() && (!p->ownSchema || p->ownSchema->schema.fingerprint() != live.fingerprint()))
+		p->ownSchema = OwnSchema::of(live);
 	p->selection = endpoint.value(QStringLiteral("path")).toString();
 	p->category = category;
 	p->state->endpointId = id;
@@ -6478,7 +6833,7 @@ bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
 	p->responseType = endpoint.value(QStringLiteral("responseTypeId")).toUInt();
 	p->valuesAt.clear();
 	p->responseAt.clear();
-	p->valuesFailed = p->responseFailed = false;
+	p->valuesFailed = p->responseFailed = p->responseOld = false;
 	p->valuesKept = false;
 	p->heldValues.clear();
 	p->changedSince = false;
@@ -6529,6 +6884,7 @@ bool DynamicConfiguratorProvider::refresh()
 	state->sequence = submitted.handle.sequence;
 	state->eventReported = false;
 	p->actionTimer.start();
+	p->sentAt = clockText();
 	if (p->binding)
 		p->binding->requestSubmitted();
 	// The rows hold their texts: the values read before stay in sight while
@@ -6556,15 +6912,28 @@ bool DynamicConfiguratorProvider::beginEdit()
 void DynamicConfiguratorProvider::cancelEdit()
 {
 	auto p = d;
+	// The link is gone and the edit waits: dropped from what is kept.
+	if (detailsRetained() && !p->busy() && !p->waiting.isEmpty() && !p->updating && !p->values.changing()) {
+		p->waiting = {};
+		p->kept->waiting = {};
+		p->updating = true;
+		p->shapeValues();
+		p->updating = false;
+		p->notify();
+		return;
+	}
 	if (!p->selectable())
 		return;
 	p->state->view.cancelEdit();
 	p->state->staleData = false;
 	p->invalid.clear();
-	p->refusedDraft.clear();
+	const bool waited = !std::exchange(p->waiting, {}).isEmpty();
 	p->applyRefused = false;
 	p->updating = true;
-	p->showValues();
+	if (waited && p->values.shape())
+		p->shapeValues();
+	else
+		p->showValues();
 	p->updating = false;
 	p->notify();
 }
@@ -6576,7 +6945,8 @@ bool DynamicConfiguratorProvider::apply()
 		return false;
 	auto state = p->state;
 	// What the draft changed, kept should the device refuse it (WL-9 C4).
-	auto draft = p->values.unsentTexts();
+	Impl::Waiting draft{p->values.unsentTexts(), {}, {}};
+	draft.shown = Impl::only(p->values.shownTexts(), draft.typed);
 	// One write of the draft's Field: only what shows that Field goes stale.
 	const DynamicConfiguratorBinding::WriteScope scope(p->binding, state->endpointId, state.get(), false);
 	const auto submitted = state->view.apply([state](const wb::ApplyResult& value) noexcept {
@@ -6590,7 +6960,8 @@ bool DynamicConfiguratorProvider::apply()
 		return false;
 	}
 	state->action = DynamicViewState::Action::Apply;
-	p->refusedDraft = std::move(draft);
+	p->waiting = std::move(draft);
+	p->sentAt = clockText();
 	p->applyRefused = false;
 	p->writeSession = state->view.session();
 	state->submittedSession = state->view.session();
@@ -6604,8 +6975,8 @@ bool DynamicConfiguratorProvider::apply()
 	// The Log's line (LG-1): the one value changed names its place in the
 	// Field ("device/Config.Gain = 2"); several are counted.
 	p->refusedAction = {};
-	if (p->refusedDraft.size() == 1) {
-		const auto only = p->refusedDraft.cbegin();
+	if (p->waiting.typed.size() == 1) {
+		const auto only = p->waiting.typed.cbegin();
 		p->action = p->startLogged(1, QStringLiteral("value"), p->selection + memberSuffix(only.key()),
 		                           QStringLiteral("= ") + only.value());
 		p->action.member = only.key();
@@ -6614,7 +6985,7 @@ bool DynamicConfiguratorProvider::apply()
 		const auto kind = root.isValid() ? p->values.data(root, ValueModel::KindRole).toString() : QString{};
 		p->action = p->startLogged(1, kind.isEmpty() ? QStringLiteral("struct") : kind, p->selection, {});
 	}
-	p->action.count = static_cast<int>(p->refusedDraft.size());
+	p->action.count = static_cast<int>(p->waiting.typed.size());
 	// Never a step: the first Ctrl+Z says so instead (UR-1).
 	if (p->undoHistory)
 		p->undoHistory->noteIrreversible(
@@ -6658,6 +7029,7 @@ bool DynamicConfiguratorProvider::executeCommand()
 	// The Log's line (LG-1): the Command and its arguments, "(true)".
 	p->action = p->startLogged(2, QStringLiteral("command"), p->selection, p->values.callLine(texts));
 	p->remember(std::move(texts));
+	p->sentAt = p->sent.at;
 	p->commandSession = state->view.session();
 	state->submittedSession = state->view.session();
 	state->sequence = submitted.handle.sequence;
@@ -6709,6 +7081,7 @@ bool DynamicConfiguratorProvider::callService()
 	// it when it comes.
 	p->action = p->startLogged(3, QStringLiteral("service"), p->selection, p->values.callLine(texts));
 	p->remember(std::move(texts));
+	p->sentAt = p->sent.at;
 	p->serviceSession = state->view.session();
 	p->responseEndpoint = p->selection;
 	p->responseId = state->endpointId;
@@ -6748,7 +7121,10 @@ bool DynamicConfiguratorProvider::setScalarText(const QModelIndex& index, const 
 	const bool request = commandSelected() || serviceSelected();
 	// A Field's draft is implicit: the first change opens it, and a draft that
 	// no longer differs from the value read closes itself.
-	if (!p->mutate() || (!request && !editing() && !(p->category == 1 && canEdit())))
+	if (!p->mutate())
+		return false;
+	const bool draft = p->state->view.editing();
+	if (!request && !draft && !(p->category == 1 && canEdit()))
 		return false;
 	const auto node = p->values.node(index);
 	if (!node)
@@ -6761,7 +7137,7 @@ bool DynamicConfiguratorProvider::setScalarText(const QModelIndex& index, const 
 	const auto info = request ? p->state->view.editorInfo(node.value) : p->state->view.info(node.value);
 	if (!info)
 		return false;
-	if (!request && !editing() && p->beginDraft() != rt::Status::Ok)
+	if (!request && !draft && p->beginDraft() != rt::Status::Ok)
 		return false;
 	bool parsed = false;
 	const auto status =
@@ -6996,8 +7372,10 @@ QString BatchItemDetails::line() const
 {
 	// Bare, as it is typed into the "+" row; the list's own line has units.
 	const auto* row = provider_->d->batch.selectedRow();
-	return row ? DynamicBatch::lineOf(provider_->d->batch.schema(), row->requestType, row->request)
-	           : QString{};
+	if (!row)
+		return {};
+	return DynamicBatch::lineOf(row->historical && row->schema ? row->schema->schema : provider_->d->batch.schema(),
+	                            row->requestType, row->request);
 }
 
 QVariantMap BatchItemDetails::selectionInfo() const
@@ -7006,11 +7384,14 @@ QVariantMap BatchItemDetails::selectionInfo() const
 	const auto* row = p.batch.selectedRow();
 	if (!row)
 		return {};
-	const int category = row->operation == cl::Operation::Command ? 2 : row->operation == cl::Operation::Service ? 3 : 1;
-	auto info = p.current() && !row->historical ? p.endpoints.endpoint(p.endpoints.endpointIndex(category, row->id))
-	                                            : QVariantMap{};
-	declareForm(info, p.schema());
-	p.declareRange(info, row->name);
+	const bool live = p.current() && !row->historical;
+	auto info = live ? p.itemInfo(*row) : row->info;
+	const auto schema = live ? p.schema() : row->schema ? row->schema->schema : rt::RuntimeSchema{};
+	declareForm(info, schema);
+	p.declareRange(info, row->name, schema);
+	info.insert(QStringLiteral("switchable"),
+	            row->operation != cl::Operation::Command && row->operation != cl::Operation::Service &&
+	                info.value(QStringLiteral("readable")).toBool() && info.value(QStringLiteral("writable")).toBool());
 	// A read is not a change: its pane offers no edit, and changes off do not refuse it.
 	info.insert(QStringLiteral("writable"), row->operation == cl::Operation::FieldWrite);
 	if (!info.contains(QStringLiteral("detail")))
@@ -7031,7 +7412,8 @@ QAbstractItemModel* BatchItemDetails::responses() const
 QString BatchItemDetails::serviceResponseEndpoint() const
 {
 	const auto* row = provider_->d->batch.selectedRow();
-	return row && row->operation == cl::Operation::Service && row->hasValue ? row->name : QString{};
+	return row && row->operation == cl::Operation::Service && (row->hasValue || !row->answer.isEmpty()) ? row->name
+	                                                                                                 : QString{};
 }
 
 bool BatchItemDetails::connected() const
@@ -7044,6 +7426,11 @@ bool BatchItemDetails::historical() const
 {
 	const auto* row = provider_->d->batch.selectedRow();
 	return row && row->historical;
+}
+
+bool BatchItemDetails::retained() const
+{
+	return historical();
 }
 
 bool BatchItemDetails::busy() const
@@ -7089,6 +7476,35 @@ bool BatchItemDetails::canEdit() const
 	return provider_->d->batch.canEdit() && provider_->allowMutations();
 }
 
+// An item of an earlier connection (DE-5): whether it was sent, not sent, or
+// sent and not answered, for it is never sent again.
+template <typename Line>
+static QVariantMap earlierStatus(const BatchRow& row, const Line& line)
+{
+	const auto why = DynamicBatch::why(row);
+	if (row.status == QStringLiteral("NotSent") || row.sent.isNull())
+		return line(said("Not sent before the connection dropped"), false,
+		            row.status == QStringLiteral("NotSent") && row.lost != cl::Status::Ok
+		                ? said("Not sent: %1.").arg(why.words)
+		                : QString{});
+	if (row.sent != row.request)
+		return line(said("Changed since the run %1, not sent since").arg(row.at));
+	const bool read = row.operation == cl::Operation::FieldRead;
+	if (DynamicBatch::itemUnknown(row))
+		return line((read ? said("Sent %1, no answer") : said("Unknown: sent %1, no answer. The device may have done it")).arg(row.at),
+		            false, said("No answer: %1.").arg(why.words), true);
+	if (DynamicBatch::itemFailed(row))
+		return line((why.refused ? said("Refused %1, before the connection dropped \u00b7 %2")
+		                         : said("Failed %1, before the connection dropped \u00b7 %2")).arg(row.at, why.words), true);
+	const bool accepted = row.result.value(QStringLiteral("accepted")).toBool();
+	return line((read                                           ? said("Read %1, before the connection dropped")
+	             : row.operation == cl::Operation::FieldWrite ? said("Written %1, before the connection dropped")
+	             : row.operation == cl::Operation::Service    ? said("Called %1, before the connection dropped")
+	             : accepted ? said("Accepted %1, before the connection dropped")
+	                        : said("Executed %1, before the connection dropped")).arg(row.at),
+	            false, accepted ? said("Accepted means the device took the Command, not that it finished.") : QString{});
+}
+
 QVariantMap BatchItemDetails::status() const
 {
 	const auto& p = *provider_->d;
@@ -7099,10 +7515,10 @@ QVariantMap BatchItemDetails::status() const
 		return QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("failed"), failed},
 		                   {QStringLiteral("tip"), tip}, {QStringLiteral("warning"), warning}};
 	};
-	if (row->historical)
-		return line(said("From an earlier connection; never sent again."));
 	if (p.batch.pending())
 		return line(said("Sending\u2026"));
+	if (row->historical)
+		return earlierStatus(*row, line);
 	// A run that never left this computer.
 	if (row->status == QStringLiteral("NotSent") && row->lost != cl::Status::Ok)
 		return line(said("Not sent \u00b7 %1").arg(DynamicBatch::why(*row).words));
@@ -7247,6 +7663,7 @@ bool BatchItemDetails::setOperation(const QString& operation)
 	next.id = row->id;
 	next.session = row->session;
 	next.name = row->name;
+	next.info = row->info;
 	const auto type = bound.endpoint.responseType();
 	const auto bytes = bound.endpoint.responseBytes();
 	if (write) {

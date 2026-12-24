@@ -1861,8 +1861,9 @@ static void refusedOrFailedInDetails()
 	device.accepts = R::Accepted;
 }
 
-// A write, a Command or a Service with no reply: Unknown, a warning and it may
-// have run. One that never left says so, and no failure of the device.
+// A write, a Command or a Service with no reply: Unknown, when it was sent and
+// what is known, a warning; why there was no answer is in the tooltip. One
+// that never left says so, and no failure of the device.
 static void unansweredInDetails()
 {
 	const auto time = QStringLiteral(" \\d\\d:\\d\\d:\\d\\d \u00b7 ");
@@ -1891,17 +1892,20 @@ static void unansweredInDetails()
 				h.pump();
 			const auto status = provider.detailsStatus();
 			const auto verb = write ? QStringLiteral("Write") : command ? QStringLiteral("Execute") : QStringLiteral("Call");
+			const auto known = write     ? QStringLiteral("Read to see what the device holds")
+			                   : command ? QStringLiteral("The device may have executed it")
+			                             : QStringLiteral("The device may have run it");
 			const QRegularExpression words(
-			    QStringLiteral("^") + verb + (sent ? QStringLiteral(" unknown") : QStringLiteral(" not sent")) + time +
-			    QRegularExpression::escape(sent ? QStringLiteral("the reply was lost, and it may have run")
-			                                    : QStringLiteral("it waited too long for the connection")) +
-			    QStringLiteral("$"));
+			    sent ? QStringLiteral("^Unknown: sent \\d\\d:\\d\\d:\\d\\d, no answer\\. ") + known + QStringLiteral("$")
+			         : QStringLiteral("^") + verb + QStringLiteral(" not sent") + time +
+			               QRegularExpression::escape(QStringLiteral("it waited too long for the connection")) + QStringLiteral("$"));
 			if (!words.match(status.value(QStringLiteral("text")).toString()).hasMatch())
 				std::printf("unanswered %s %d: '%s'\n", endpoint, int(sent),
 				            qPrintable(status.value(QStringLiteral("text")).toString()));
 			CHECK(words.match(status.value(QStringLiteral("text")).toString()).hasMatch());
 			CHECK(status.value(QStringLiteral("warning")).toBool() == sent &&
 			      status.value(QStringLiteral("failed")).toBool() != sent);
+			CHECK(!sent || status.value(QStringLiteral("tip")).toString().startsWith(QStringLiteral("No answer: ")));
 		}
 }
 
@@ -1952,9 +1956,10 @@ static void failedReadKeepsValues()
 		CHECK(shown() == good && provider.values()->property("stale").toBool());
 		CHECK(provider.values()->property("staleNote").toString() == QStringLiteral("From the read at %1.").arg(from));
 	}
-	// A write that was not done, or was, and the read after it that does not
-	// come: the device's values from before, not the draft's - sent again too,
-	// and whether the draft began with a button or a typed text.
+	// A write the device answered, and the read after it that does not come:
+	// the device's values from before, not the draft's. One that was never
+	// sent: what was typed stays, said not to be the device's (DE-5).
+	// Whether the draft began with a button or a typed text.
 	for (const bool written : {false, true})
 		for (const bool typed : {false, true}) {
 			Harness h;
@@ -1982,7 +1987,10 @@ static void failedReadKeepsValues()
 				h.binding->poll();
 			}
 			CHECK(!provider.busy());
-			CHECK(limit() == good && provider.values()->property("stale").toBool());
+			CHECK(provider.values()->property("stale").toBool() && provider.editing() == !written);
+			CHECK(limit() == (written ? good : QStringLiteral("55")));
+			const auto note = member(provider.values(), "limit").data(provider.values()->roleNames().key("note")).toString();
+			CHECK(written ? note.isEmpty() : note == QStringLiteral("Not applied \u00b7 last read ") + good);
 		}
 }
 

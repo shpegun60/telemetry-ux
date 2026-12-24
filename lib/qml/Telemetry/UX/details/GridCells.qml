@@ -114,6 +114,8 @@ Item {
         return editor.item ? editor.item.begin() : false
     }
     readonly property bool editorOpen: editing >= 0 && !!editor.item && editor.item.open === true
+    // The cell being edited, for a panel that asks what it holds.
+    readonly property Item openCell: editorOpen ? editor.item : null
     property int editing: -1
 
     // The header: the offsets of one line, muted, each over its cells' column.
@@ -162,6 +164,8 @@ Item {
             readonly property bool current: grid.active && grid.column === index
             // No value yet: not read, not called.
             readonly property bool noValue: element.value === "\u2013"
+            // An edit still waiting is what was typed, not an old value.
+            readonly property bool stale: element.stale !== undefined ? element.stale === true : grid.stale
             objectName: "gridCell"
             x: grid.cellX(index)
             y: grid.cellY(index)
@@ -194,13 +198,13 @@ Item {
                 horizontalAlignment: Text.AlignRight
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
-                font: grid.stale && !cell.noValue ? grid.staleFont : grid.numberFont
+                font: cell.stale && !cell.noValue ? grid.staleFont : grid.numberFont
                 text: String(cell.element.value === undefined ? "" : cell.element.value)
                 // A reading past the device's range in the warning colour,
                 // with its corner mark and its words in the tooltip (VL-3).
                 color: cell.beyond ? Theme.warning
                     : grid.highlighted ? Theme.selectedForeground
-                    : grid.stale || cell.noValue ? Theme.textMuted : Theme.textPrimary
+                    : cell.stale || cell.noValue ? Theme.textMuted : Theme.textPrimary
             }
             // Past the device's range: a corner, never colour alone.
             Item {

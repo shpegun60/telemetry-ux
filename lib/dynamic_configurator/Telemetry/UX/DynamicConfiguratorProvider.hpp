@@ -40,6 +40,8 @@ public:
 	QString operation() const;
 	QString line() const;
 	bool historical() const;
+	// The same, as every panel of Details asks: shown as it was, muted.
+	bool retained() const override;
 	// The Batch is running.
 	bool busy() const override;
 	bool connected() const override;
@@ -551,6 +553,12 @@ public:
 	bool serviceOutcomeNeedsAttention() const;
 	QString statusText() const;
 	QVariantMap detailsStatus() const;
+	// Details shows what was kept of the picked endpoint when the connection
+	// dropped (DE-5): its last values, what was typed and not applied, its
+	// facts. On the same device again - the descriptor's fingerprint tells it,
+	// as it does for the Watchlist - the endpoint is picked again and a Field
+	// read once; another device forgets it. Nothing kept is ever sent by itself.
+	bool detailsRetained() const;
 	Q_INVOKABLE bool setPresentation(const QByteArray& json);
 	QString presentationProblem() const;
 	bool selectEndpoint(const QModelIndex& index);
@@ -580,6 +588,9 @@ Q_SIGNALS:
 	// stays the Watchlist's (a recording records the Watchlist).
 	void plotReadCompleted(const telemetry::ux::WatchFrame& frame);
 	void readFinished(bool published);
+	// The binding is about to retire and the draft still takes text: a panel
+	// closes the cell being typed into (EndpointDetails::closing()).
+	void detailsClosing();
 	void applyFinished(bool confirmed);
 	void commandFinished(bool executed, bool accepted);
 	void serviceFinished(bool succeeded, bool published);

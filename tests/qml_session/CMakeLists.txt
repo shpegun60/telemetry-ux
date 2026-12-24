@@ -18,3 +18,17 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 endif()
 target_link_libraries(telemetry_qml_session_check PRIVATE TelemetryUX::qml Telemetry::qt_device_server
     Qt6::QuickControls2 Qt6::Network Qt6::Test)
+
+# What Details and the Batch keep when the link ends (DE-5): a program of its
+# own, for its devices cut the link in the middle of their work.
+qt_add_executable(telemetry_qml_kept_details KeptDetails.cpp)
+qt_add_qml_module(telemetry_qml_kept_details URI KeptDetails VERSION 1.0 NO_CACHEGEN
+    QML_FILES Kept.qml IMPORT_PATH "${TelemetryUX_QML_IMPORT_PATH}")
+target_compile_features(telemetry_qml_kept_details PRIVATE cxx_std_20)
+target_compile_definitions(telemetry_qml_kept_details PRIVATE QT_NO_KEYWORDS)
+target_compile_options(telemetry_qml_kept_details PRIVATE -Wall -Wextra -Werror)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(telemetry_qml_kept_details PRIVATE -Wno-maybe-uninitialized)
+endif()
+target_link_libraries(telemetry_qml_kept_details PRIVATE TelemetryUX::qml Telemetry::qt_device_server
+    Qt6::QuickControls2 Qt6::Network Qt6::Test)

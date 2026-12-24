@@ -1712,6 +1712,8 @@ struct ValueModel::Impl {
 	QHash<QString, QString> baseline;
 	// A quiet line under a closed cell, by path (NoteRole, WL-9 C4).
 	QHash<QString, QString> notes;
+	// Typed and not on the device, by path (setWaiting, DE-5).
+	QSet<QString> waiting;
 	// A structure-only state (resetShape): Qt-owned rows, always current,
 	// nothing to fetch; and which table it is shown in.
 	bool shape = false;
@@ -2051,8 +2053,10 @@ struct ValueModel::Impl {
 
 	bool unsentLeaf(const Row& row) const
 	{
-		if (!row.scalar || shape)
+		if (!row.scalar)
 			return false;
+		if (shape)
+			return !waiting.isEmpty() && waiting.contains(pathKey(row.valuePath));
 		if (!baseline.isEmpty()) {
 			const auto found = baseline.constFind(pathKey(row.valuePath));
 			return found != baseline.cend() && *found != row.editorText;
@@ -2061,6 +2065,11 @@ struct ValueModel::Impl {
 			return false;
 		const auto read = inspector.readScalar(row.handle);
 		return read && scalarNumberText(read.value) != row.editorText;
+	}
+
+	bool staleRow(const Row& row) const
+	{
+		return stale && !(row.scalar && !waiting.isEmpty() && waiting.contains(pathKey(row.valuePath)));
 	}
 
 	// A row takes text: in a draft or a request editor, or a Field's value
@@ -2245,6 +2254,7 @@ void ValueModel::clear()
 	impl_->inspector = {};
 	impl_->baseline.clear();
 	impl_->notes.clear();
+	impl_->waiting.clear();
 	impl_->stale = false;
 	impl_->staleNote.clear();
 	impl_->shape = false;
@@ -2411,6 +2421,7 @@ void ValueModel::resetSource(const Inspector* inspector, const Workbench* workbe
 	impl_->tree.clear();
 	impl_->baseline.clear();
 	impl_->notes.clear();
+	impl_->waiting.clear();
 	impl_->stale = false;
 	impl_->staleNote.clear();
 	impl_->shape = false;
@@ -2463,6 +2474,7 @@ void ValueModel::resetShape(const telemetry::runtime::RuntimeSchema& schema, Typ
 	impl_->tree.clear();
 	impl_->baseline.clear();
 	impl_->notes.clear();
+	impl_->waiting.clear();
 	impl_->stale = false;
 	impl_->staleNote.clear();
 	impl_->beginRows();
@@ -2690,9 +2702,9 @@ QVariant ValueModel::data(const QModelIndex& index, int role) const
 		case SummaryPartsRole:
 			return impl_->summaryParts(*row);
 		case StaleRole:
-			return impl_->stale;
+			return impl_->staleRow(*row);
 		case StaleNoteRole:
-			return impl_->staleNote;
+			return impl_->staleRow(*row) ? impl_->staleNote : QString{};
 		case GridRole:
 			return row->grid;
 		case GridParentRole:
@@ -2710,6 +2722,7 @@ QVariant ValueModel::data(const QModelIndex& index, int role) const
 				                         {QStringLiteral("canonicalText"), data(at, CanonicalTextRole)},
 				                         {QStringLiteral("editable"), data(at, EditableRole)},
 				                         {QStringLiteral("unsent"), data(at, UnsentRole)},
+				                         {QStringLiteral("stale"), data(at, StaleRole)},
 				                         {QStringLiteral("updated"), data(at, UpdatedRole)},
 				                         {QStringLiteral("beyond"), data(at, BeyondRole)},
 				                         {QStringLiteral("beyondWords"), data(at, BeyondWordsRole)},
@@ -2870,6 +2883,27 @@ void ValueModel::clearNote(const QModelIndex& index)
 bool ValueModel::hasNotes() const noexcept
 {
 	return !impl_->notes.isEmpty();
+}
+
+void ValueModel::setWaiting(const QSet<QString>& paths)
+{
+	if (impl_->waiting == paths)
+		return;
+	impl_->waiting = paths;
+	if (changing())
+		return;
+	QVector<QModelIndex> indices;
+	for (const auto* row : std::as_const(impl_->tree.rows))
+		indices.append(createIndex(row->row, 0, row->token));
+	const QPointer<ValueModel> alive(this);
+	for (const auto& index : indices) {
+		if (!alive)
+			return;
+		if (impl_->tree.at(this, index))
+			Q_EMIT dataChanged(index, index, {UnsentRole, UnsentCountRole, StaleRole, StaleNoteRole});
+	}
+	if (alive)
+		announceGrids();
 }
 
 QHash<QString, QString> ValueModel::texts() const

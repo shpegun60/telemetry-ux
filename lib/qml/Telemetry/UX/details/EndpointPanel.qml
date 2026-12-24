@@ -94,6 +94,45 @@ ThemedPane {
     readonly property int selectedCategory: commandSelected ? 2 : serviceSelected ? 3 : 1
     readonly property bool selectionMatches: categoryFilter === 0 || (selection.length > 0 && selectedCategory === categoryFilter)
     readonly property bool disconnected: !!details && !details.connected
+    // The selection is what was kept when the connection dropped (DE-5): shown
+    // as it was last read, with nothing to press that needs a device.
+    readonly property bool retained: !!details && details.retained === true
+    // A draft whose values the device gave: over anything else (a structure
+    // not read, values from before a change) a Read is what comes next.
+    readonly property bool draftOpen: {
+        void valueModelRevision
+        return editing && !(valuesModel && valuesModel.shape === true)
+    }
+    // The cell whose editor is open, and whether it holds what is no value or
+    // is past the device's range: nothing is sent from under it.
+    property Item openEditor: null
+    property string openPath: ""
+    readonly property bool badInput: openEditor !== null && openEditor.open === true && openEditor.invalid === true
+    function noteEditor(cell, path) {
+        openEditor = cell
+        openPath = path
+        if (unsaid.path === path)
+            unsaid.words = ""
+    }
+    // The link ends under an open editor: it closes as a click away closes it.
+    // Text that is no value was in no draft, so it is said under its cell until
+    // that is opened again or another endpoint is picked.
+    QtObject {
+        id: unsaid
+        property string selection: ""
+        property string path: ""
+        property string words: ""
+        function wordsFor(rowPath) { return selection === panel.selection && path === rowPath ? words : "" }
+    }
+    function closeEditor() {
+        const cell = openEditor
+        if (cell === null || cell.open !== true)
+            return
+        unsaid.selection = selection
+        unsaid.path = openPath
+        cell.keep(false, true)
+        unsaid.words = cell.refusal
+    }
     readonly property var selectionInfo: details && details.selectionInfo ? details.selectionInfo : ({})
     property int valueModelRevision: 0
     property int responseModelRevision: 0
@@ -148,7 +187,7 @@ ThemedPane {
     }
     // The complete Configurator keeps its empty workspace and host extension
     // slots while offline. Category-only panels show retained outcomes alone.
-    readonly property bool showSelection: selectionMatches && (categoryFilter === 0 || !disconnected)
+    readonly property bool showSelection: selectionMatches && (categoryFilter === 0 || !disconnected || retained)
     // A Service's response, below its request: offline too, its values
     // stale or "–" as the provider keeps them.
     readonly property bool showResponse: (categoryFilter === 0 || categoryFilter === 3) && serviceSelected
@@ -230,9 +269,10 @@ ThemedPane {
         return ({ text: selectedCategory === 2 ? qsTr("Not executed yet") : selectedCategory === 3 ? qsTr("Not called yet")
                         : read ? qsTr("Read") : qsTr("Not read yet"), failed: false, tip: "" })
     }
-    // What a category panel keeps from before the connection dropped.
+    // What a category panel keeps from before the connection dropped. A kept
+    // selection has its own status line.
     readonly property string retainedText: {
-        if (!disconnected)
+        if (!disconnected || (retained && showSelection && hasSelection))
             return ""
         const parts = []
         // A category panel keeps its kind's; the whole panel the selection's,
@@ -485,7 +525,7 @@ ThemedPane {
 
     // Ctrl+Enter: Apply a draft, Execute a Command, Call a Service.
     function primaryAction() {
-        if (!showSelection || !hasSelection || actionsComponent !== null)
+        if (!showSelection || !hasSelection || actionsComponent !== null || badInput)
             return false
         if (commandSelected)
             return calls && calls.canExecute ? (calls.executeCommand(), true) : false
@@ -574,6 +614,8 @@ ThemedPane {
         readArmed = selectedPath.length > 0
         readTimer.restart()
         bodyScroll.contentY = 0
+        if (selectedPath.length > 0 && selectedPath !== unsaid.selection)
+            unsaid.words = ""
     }
     readonly property bool providerBusy: !!details && details.busy
     // An action ran and ended: the status line's time flashes once, so a
@@ -1240,6 +1282,8 @@ ThemedPane {
             border.width: 1
             border.color: measuredValue.highlighted ? Theme.selectedForeground : Theme.outline
         }
+        property string path: ""
+        onOpenChanged: if (open) panel.noteEditor(measuredValue, path)
         unitWidth: Math.max(ownUnitWidth, panel.widestUnit)
         onOwnUnitWidthChanged: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
         Component.onCompleted: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
@@ -1731,6 +1775,7 @@ ThemedPane {
                     unit: cellRow.gridCount > 0 && typeof cellRow.gridCells[0].unit === "string" ? cellRow.gridCells[0].unit : ""
                     unitWidth: panel.widestUnit
                     reducedMotion: panel.reducedMotion
+                    onOpenCellChanged: if (openCell) panel.noteEditor(openCell, cellRow.cellPath)
                     setText: cellRow.cellSetText
                     limitsCheck: cellRow.cellLimitsCheck
                     stepText: cellRow.cellStepText
@@ -1952,7 +1997,7 @@ ThemedPane {
                                 objectName: "refreshButton"
                                 readonly property bool working: panel.providerBusy && panel.selectedCategory === 1
                                 text: working ? qsTr("Reading…") : qsTr("Read")
-                                visible: !!panel.fieldActions && !panel.commandSelected && !panel.serviceSelected && !panel.editing
+                                visible: !!panel.fieldActions && !panel.commandSelected && !panel.serviceSelected && !panel.draftOpen
                                 enabled: !working && !!panel.fieldActions && panel.fieldActions.canRefresh
                                 onClicked: panel.fieldActions.refresh()
                                 Layout.preferredHeight: Type.controlHeight
@@ -1975,7 +2020,7 @@ ThemedPane {
                                 readonly property bool working: panel.providerBusy && panel.selectedCategory === 1
                                 text: working ? qsTr("Applying…") : qsTr("Apply")
                                 visible: !!panel.fieldActions && panel.editing && !panel.commandSelected && !panel.serviceSelected
-                                enabled: !working && !!panel.fieldActions && panel.fieldActions.canApply
+                                enabled: !working && !!panel.fieldActions && panel.fieldActions.canApply && !panel.badInput
                                 onClicked: panel.fieldActions.apply()
                                 Layout.preferredHeight: Type.controlHeight
                                 Layout.minimumWidth: Math.ceil(applyWords.advanceWidth) + leftPadding + rightPadding
@@ -1990,7 +2035,7 @@ ThemedPane {
                                 readonly property bool working: panel.providerBusy && panel.selectedCategory === 2
                                 text: working ? qsTr("Executing…") : qsTr("Execute")
                                 visible: !!panel.calls && panel.commandSelected
-                                enabled: !working && !!panel.calls && panel.calls.canExecute
+                                enabled: !working && !!panel.calls && panel.calls.canExecute && !panel.badInput
                                 onClicked: panel.calls.executeCommand()
                                 Layout.preferredHeight: Type.controlHeight
                                 Layout.minimumWidth: Math.ceil(executeWords.advanceWidth) + leftPadding + rightPadding
@@ -2005,7 +2050,7 @@ ThemedPane {
                                 readonly property bool working: panel.providerBusy && panel.selectedCategory === 3
                                 text: working ? qsTr("Calling…") : qsTr("Call")
                                 visible: !!panel.calls && panel.serviceSelected
-                                enabled: !working && !!panel.calls && panel.calls.canCallService
+                                enabled: !working && !!panel.calls && panel.calls.canCallService && !panel.badInput
                                 onClicked: panel.calls.callService()
                                 Layout.preferredHeight: Type.controlHeight
                                 Layout.minimumWidth: Math.ceil(callWords.advanceWidth) + leftPadding + rightPadding
@@ -2444,6 +2489,7 @@ ThemedPane {
                             valueComponent: DetailValue {
                                 objectName: "valueCell"
                                 editorRoom: valueDelegate.valueRoom
+                                path: valueDelegate.rowPath
                                 name: valueDelegate.fieldRow ? valueDelegate.cellName : valueDelegate.name
                                 value: valueDelegate.value
                                 typeText: valueDelegate.typeText
@@ -2472,7 +2518,7 @@ ThemedPane {
                                 beyondWords: valueDelegate.beyondWords
                                 stale: valueDelegate.stale
                                 staleNote: valueDelegate.staleNote
-                                standingNote: valueDelegate.note
+                                standingNote: valueDelegate.note.length > 0 ? valueDelegate.note : unsaid.wordsFor(path)
                                 highlighted: valueDelegate.highlighted
                                 updated: valueDelegate.updated
                                 updatedAt: panel.valuesResetAt
@@ -2729,5 +2775,6 @@ ThemedPane {
                 Qt.callLater(function() { if (valueTree) valueTree.forceLayout() })
             }
         }
+        function onClosing() { panel.closeEditor() }
     }
 }
