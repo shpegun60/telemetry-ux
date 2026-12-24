@@ -137,8 +137,13 @@ arguments. The selection remains available after data invalidation. For direct
 headless owner mutations, call `views.invalidateData()` after accepted submission;
 the Inspector bridge coordinates its own foreground writes automatically.
 
-Historical outcomes stay visible after revocation/replacement and are marked
-`previous session`; stale values do not become current after reconnect. Service
+When the connection ends, the selected endpoint stays with its path, its facts and
+its values as last read, muted, under *Connection dropped 21:07:12*
+(`detailsRetained()`); stale values do not become current after reconnect. A write,
+a Command or a Service that was sent and not answered says so with its time, and is
+never sent again. An edit not applied waits, to be applied or cancelled by the
+operator. The same device back - the same descriptor fingerprint - the endpoint is
+selected again and read once; another device starts with nothing selected. Service
 response bytes are copied by the native store before the user callback returns.
 
 ## Current bounds
