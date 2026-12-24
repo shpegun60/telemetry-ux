@@ -126,7 +126,7 @@ one exclusive lease and no added execution queue or Telemetry wire format.
   the same Session. Each item keeps its own outcome and an uncertain mutation is
   never replayed automatically.
 - Every subsequent socket message is one complete bounded binary TEQ1 frame
-  (32..65567 bytes). The native installed dispatcher validates it before getters
+  (32..65536 bytes). The native installed dispatcher validates it before getters
   or mutations. TCP fragmentation is handled by the WS library, not Telemetry.
 - A new lease from the same still-running peer proves supersession only after
   previous native work has actually returned. Socket closure alone is not proof.

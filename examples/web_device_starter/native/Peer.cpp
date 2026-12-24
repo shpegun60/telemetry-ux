@@ -9,8 +9,7 @@
 #include <span>
 
 namespace {
-// A frame header and the largest body.
-constexpr std::size_t frameLimit = telemetry::protocol::encoded::headerBytes + 65535;
+constexpr std::size_t frameLimit = 65536;
 int hex(char c) noexcept
 {
 	return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;

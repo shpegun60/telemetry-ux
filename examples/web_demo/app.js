@@ -172,8 +172,8 @@ async function connect()
 					                         '). The previous operation outcome remains below.';
 				    controls();
 				},
-				maxFrameBytes : 65567,
-				maxBufferedBytes : 65567,
+				maxFrameBytes : 65536,
+				maxBufferedBytes : 65536,
 				encodedOptions : {readMany : true, batch : true}
 			});
 			backend = owner.port.backend;
