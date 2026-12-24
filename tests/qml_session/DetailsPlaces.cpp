@@ -16,6 +16,7 @@
 #include <telemetry/Telemetry.hpp>
 #include "PanelChecks.hpp"
 #include <QtCore/QDir>
+#include <QtCore/QElapsedTimer>
 #include <QtGui/QFontMetricsF>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
@@ -348,7 +349,22 @@ struct Bench {
 		CHECK(provider->addBatchPaths({QLatin1String(path)}).value(QStringLiteral("refused")).toList().isEmpty());
 		CHECK(provider->selectBatch(0));
 		settle();
-		return need("batchItemPane", batch);
+		auto* pane = need("batchItemPane", batch);
+		// The pane opens from no height, and has a scroll bar until it has its
+		// own: on a busy machine that takes longer than a turn or two.
+		QElapsedTimer still, whole;
+		still.start();
+		whole.start();
+		auto seen = place("batchReadButton", pane);
+		while (still.elapsed() < 250 && whole.elapsed() < 10000) {
+			QTest::qWait(20);
+			if (const auto now = place("batchReadButton", pane); !(now == seen)) {
+				seen = now;
+				still.restart();
+			}
+		}
+		CHECK(still.elapsed() >= 250);
+		return pane;
 	}
 
 	void shot(const QString& name)
