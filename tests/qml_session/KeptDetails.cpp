@@ -224,6 +224,12 @@ struct Bench {
 		auto* button = visual(details, name);
 		return button && button->isEnabled();
 	}
+	// What a button says under the pointer.
+	QString tip(const char* name)
+	{
+		auto* button = visual(details, name);
+		return button ? button->property("tip").toString() : QStringLiteral("(no such button)");
+	}
 	QStringList words(QQuickItem* panel)
 	{
 		QStringList out;
@@ -293,6 +299,8 @@ struct Bench {
 const auto Note = int(ux::ValueModel::NoteRole);
 const auto Unsent = int(ux::ValueModel::UnsentRole);
 const auto Stale = int(ux::ValueModel::StaleRole);
+const auto PutsBack = QStringLiteral("Put back the values read; nothing is written");
+const auto ClearsTyped = QStringLiteral("Clears the typed value. The write was already sent and cannot be undone");
 
 // Values, title and facts outlive the link, as last read; on the same device
 // again the Field is picked and read once.
@@ -332,7 +340,9 @@ void writeUnanswered()
 	bench.gone();
 	onWrite = {};
 	CHECK(writes == 1);
-	CHECK(says(bench.status(), "Unknown: sent #, no answer. Read to see what the device holds"));
+	// Read is grey, so nobody is sent to it; and Cancel promises no more than it does.
+	CHECK(says(bench.status(), "Unknown: sent #, no answer. Connection dropped") && !bench.pressable("refreshButton"));
+	CHECK(bench.pressable("cancelEditButton") && bench.tip("cancelEditButton") == ClearsTyped);
 	CHECK(provider.detailsStatus().value(QStringLiteral("warning")).toBool() && bench.plain());
 	// The number typed is in sight, marked, and is not said to be the device's.
 	CHECK(bench.text("") == QStringLiteral("2000") && bench.at("", Unsent).toBool());
@@ -344,6 +354,33 @@ void writeUnanswered()
 	CHECK(writes == 1 && reads == before + 1 && !provider.allowMutations());
 	CHECK(bench.text("") == QStringLiteral("2000") && !bench.at("", Unsent).toBool());
 	CHECK(says(bench.status(), "No answer to the write sent #. Read again #: the device holds it"));
+}
+
+// ... and Cancel while the link is gone: the typed value goes, what became of
+// the write is still not known and still said.
+void unansweredCleared()
+{
+	Bench bench;
+	auto& provider = *bench.provider;
+	bench.pick("control/Setpoint");
+	bench.type("", "2000");
+	CHECK(bench.tip("cancelEditButton") == PutsBack);
+	onWrite = bench.cutter();
+	CHECK(provider.apply());
+	bench.gone();
+	onWrite = {};
+	provider.cancelEdit();
+	QTest::qWait(30);
+	CHECK(bench.text("") == QStringLiteral("1000") && bench.at("", Stale).toBool() && !bench.at("", Unsent).toBool());
+	CHECK(says(bench.status(), "Unknown: sent #, no answer. Connection dropped") && !bench.pressable("cancelEditButton"));
+	// The device took it: the read after the link is back shows that.
+	bench.open(bench.device.listener.port());
+	CHECK(writes == 1 && bench.text("") == QStringLiteral("2000") && !provider.editing() && says(bench.status(), "Read #*"));
+	// The next edit is one never sent.
+	provider.setAllowMutations(true);
+	bench.type("", "3000");
+	QTest::qWait(30);
+	CHECK(bench.tip("cancelEditButton") == PutsBack);
 }
 
 // (b) An edit not applied waits: it is not lost, and is not sent by itself.
@@ -386,7 +423,7 @@ void editCancelled()
 		CHECK(provider.editing());
 		if (!away)
 			bench.open(bench.device.listener.port());
-		CHECK(bench.pressable("cancelEditButton"));
+		CHECK(bench.pressable("cancelEditButton") && bench.tip("cancelEditButton") == PutsBack);
 		provider.cancelEdit();
 		QTest::qWait(30);
 		CHECK(!provider.editing() && bench.text("gain") == QStringLiteral("1.5") && bench.text("gain", Note).isEmpty() &&
@@ -635,5 +672,5 @@ int main(int argc, char** argv)
 	    {"d-batch-unanswered", batchUnanswered}, {"e-apply-greys", applyGreys},
 	    {"editor-open", editorOpen},         {"calls-unanswered", callsUnanswered},
 	    {"answer-stays", answerStays},       {"another-device", anotherDevice},
-	    {"closed-by-hand", closedByHand}});
+	    {"closed-by-hand", closedByHand},    {"a-unanswered-cleared", unansweredCleared}});
 }

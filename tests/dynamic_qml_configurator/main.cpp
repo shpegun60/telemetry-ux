@@ -1906,6 +1906,8 @@ static void unansweredInDetails()
 			CHECK(status.value(QStringLiteral("warning")).toBool() == sent &&
 			      status.value(QStringLiteral("failed")).toBool() != sent);
 			CHECK(!sent || status.value(QStringLiteral("tip")).toString().startsWith(QStringLiteral("No answer: ")));
+			// What Cancel says of a write that was sent, and of nothing else.
+			CHECK(status.value(QStringLiteral("unanswered")).toBool() == (write && sent));
 		}
 }
 

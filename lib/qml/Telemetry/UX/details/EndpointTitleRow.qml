@@ -160,7 +160,9 @@ Item {
             words: qsTr("Cancel")
             visible: row.drafting
             enabled: !row.panel.providerBusy
-            tip: qsTr("Put back the values read; nothing is written")
+            tip: row.panel.statusInfo.unanswered === true
+                 ? qsTr("Clears the typed value. The write was already sent and cannot be undone")
+                 : qsTr("Put back the values read; nothing is written")
             onClicked: row.panel.fieldActions.cancelEdit()
             onFocusFreed: shown => row.focusFreed(shown)
         }

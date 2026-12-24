@@ -803,6 +803,9 @@ struct DynamicConfiguratorProvider::Impl {
 		bool failed = false, warning = false;
 		// When the Field's values it speaks of were read; "" for no read.
 		QString readAt;
+		// The same while there is no connection, where text sends to Read,
+		// which is grey then; "" where text holds either way.
+		QString away;
 	};
 	std::array<Outcome, 3> outcomes;
 	// DE-5: what Details keeps of the picked endpoint when the link ends. The
@@ -1028,7 +1031,7 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		if (category >= 1 && category <= 3)
 			outcomes[std::size_t(category - 1)] = {state ? state->endpointId : 0, state ? state->view.session() : 0,
-			                                       std::move(text), std::move(tip), failed, warning, {}};
+			                                       std::move(text), std::move(tip), failed, warning, {}, {}};
 	}
 	// An operation of this kind that did not succeed, in the status line's
 	// words; an unknown result is a warning, not a failure.
@@ -1046,6 +1049,8 @@ struct DynamicConfiguratorProvider::Impl {
 			              : said("Unknown: sent %1, no answer. The device may have run it"))
 			             .arg(sentAt),
 			         false, said("No answer: %1.").arg(!why.isEmpty() ? why : whyText(result)), true);
+			if (operation == cl::Operation::FieldWrite && category == 1)
+				outcomes[0].away = said("Unknown: sent %1, no answer. Connection dropped").arg(sentAt);
 			return;
 		}
 		const char* words = nullptr;
@@ -6887,14 +6892,17 @@ QString DynamicConfiguratorProvider::statusText() const
 QVariantMap DynamicConfiguratorProvider::detailsStatus() const
 {
 	const auto& p = *d;
-	const auto line = [](const QString& text, bool failed = false, const QString& tip = {}, bool warning = false) {
+	// What was typed was sent and not answered: Cancel clears it here only.
+	const bool unanswered = p.category == 1 && !p.waiting.sentAt.isEmpty();
+	const auto line = [unanswered](const QString& text, bool failed = false, const QString& tip = {}, bool warning = false) {
 		return QVariantMap{{QStringLiteral("text"), text}, {QStringLiteral("failed"), failed},
-		                   {QStringLiteral("tip"), tip}, {QStringLiteral("warning"), warning}};
+		                   {QStringLiteral("tip"), tip}, {QStringLiteral("warning"), warning},
+		                   {QStringLiteral("unanswered"), unanswered}};
 	};
 	if (detailsRetained()) {
 		const auto& said = p.kept->said;
 		return said.text.isEmpty() ? line(telemetry::ux::said("Connection dropped %1").arg(p.kept->at), false, {}, true)
-		                           : line(said.text, said.failed, said.tip, said.warning);
+		                           : line(said.away.isEmpty() ? said.text : said.away, said.failed, said.tip, said.warning);
 	}
 	if (!p.current() || p.category == 0)
 		return {};

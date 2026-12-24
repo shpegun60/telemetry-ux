@@ -32,8 +32,11 @@ begin with.
   as any other: until it is answered the provider is `busy` and `selectEndpoint()` returns false.
 - **An edit not applied is not lost with the link.** It waits, and is applied or cancelled by the operator.
   A write, a Command or a Service that was sent and not answered says so in words, *Unknown: sent 21:07:12, no
-  answer. Read to see what the device holds*, and is never sent again by itself. *Not applied · device holds N*
-  is said only after a read that followed; until then *last read N*.
+  answer. Read to see what the device holds*, and is never sent again by itself. While there is no connection
+  Read is grey, and the line ends with *Connection dropped* instead of sending the operator to it. *Not applied ·
+  device holds N* is said only after a read that followed; until then *last read N*.
+- **Cancel says what it does after a write that was sent**: *Clears the typed value. The write was already sent
+  and cannot be undone*. Its tooltip promised that nothing is written, which is true of an edit never applied.
 - **Apply, Execute and Call are grey while an open editor holds a number that cannot be sent.**
 - **A Batch write marks what the operator changed** from the value it started from before its first run too, as
   an edited Field's row is marked.

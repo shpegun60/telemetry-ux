@@ -143,7 +143,9 @@ class EndpointDetails : public PanelFacet {
 	Q_PROPERTY(bool retained READ retained NOTIFY changed)
 	// The status line: {text, failed (bool), tip}. An empty map, or one with
 	// no text, has the panel compose it from the actions' outcome sentences
-	// ("Read", "Not called yet", "Executing...").
+	// ("Read", "Not called yet", "Executing..."). Optional: warning (bool), an
+	// unknown result; unanswered (bool), what is typed was sent and no answer
+	// came, so Cancel says that it clears the value and undoes nothing.
 	Q_PROPERTY(QVariantMap status READ status NOTIFY changed)
 	// Words under a write's table ("Starts from the last value read."); empty
 	// on other kinds.

@@ -53,7 +53,8 @@ public:
 	// Opens a draft explicitly (the cells open one by themselves from the
 	// first change, so Details does not call this); true when one is open.
 	Q_INVOKABLE virtual bool beginEdit() { return false; }
-	// Puts back the values read; nothing is written.
+	// Puts back the values read; nothing is written, and a write already sent
+	// is not undone.
 	Q_INVOKABLE virtual void cancelEdit() {}
 
 Q_SIGNALS:
