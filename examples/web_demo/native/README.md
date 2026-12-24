@@ -56,7 +56,9 @@ this peer has no retry, duplicate suppression or exactly-once guarantee.
 The peer explicitly admits `TBM1` independently of `TRM1`. Its trusted stdin
 owner can request the current capability with `mixedbatch`; receiving opcode 6
 does not choose or replace the admitted session. The host exposes this record
-only after its connection/bootstrap policy accepts the peer.
+only after its connection/bootstrap policy accepts the peer. It announces 65,504
+bytes for a request and for a reply: a frame of 65,536, the most the browser's
+transport takes, less its 32-byte header.
 
 The Batch editor creates new canonical request DTOs. A FieldWrite item replaces
 the whole Field; it is not a preserving edit of a previous read. Initial zero

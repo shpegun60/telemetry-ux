@@ -610,6 +610,9 @@ function eq(a, b)
 		peer.stdin.write('mixedbatch\n');
 	}), 'hex'));
 	eq(batchCapability.length, 24);
+	// A frame of 65536, the most the browser's transport takes, less its header.
+	const announced = new DataView(batchCapability.buffer);
+	eq([announced.getUint16(8, true), announced.getUint16(10, true)], [65504, 65504]);
 	const originalBatchCapability = new Uint8Array(batchCapability);
 	eq(p.setBatchCapability(new Uint8Array(23)), false);
 	eq(p.setBatchCapability(new Uint8Array(24)), true);

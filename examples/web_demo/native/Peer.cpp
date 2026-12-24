@@ -11,6 +11,15 @@
 
 namespace {
 constexpr std::size_t frameLimit = 65536;
+// A Batch's body goes in one frame with the header, and the browser's transport
+// takes no larger frame: the device announces what fits.
+constexpr auto bodyLimit = static_cast<std::uint16_t>(frameLimit - telemetry::protocol::encoded::headerBytes);
+
+telemetry::protocol::encoded::batch::Capability batchCapability(std::uint32_t session) noexcept
+{
+	return {session, web_demo::descriptor.fingerprint(), telemetry::protocol::encoded::batch::maxItems,
+	        bodyLimit, bodyLimit};
+}
 
 enum class LineStatus {
 	End,
@@ -132,7 +141,7 @@ int main(int argc, char** argv)
 		} else if (std::strcmp(line.data(), "mixedbatch") == 0) {
 			std::array<std::byte, 24> capability{};
 			const auto built = telemetry::protocol::encoded::batch::writeCapability(
-			    capability, {session, web_demo::descriptor.fingerprint()});
+			    capability, batchCapability(session));
 			if (!built) return 4;
 			for (const auto byte : capability)
 				std::printf("%02x", std::to_integer<unsigned>(byte));
@@ -149,8 +158,7 @@ int main(int argc, char** argv)
 			const auto input = std::span<const std::byte>{request}.first(size / 2);
 			const auto result = size / 2 >= 7 && request[6] == std::byte{6}
 			    ? telemetry::integration::encoded::dispatchEncoded(
-			        web_demo::model.view(), workspace, session, input, response,
-			        telemetry::protocol::encoded::batch::Capability{session, web_demo::descriptor.fingerprint()})
+			        web_demo::model.view(), workspace, session, input, response, batchCapability(session))
 			    : telemetry::integration::encoded::dispatchEncoded(
 			    web_demo::model.view(), workspace, session,
 			    input, response,

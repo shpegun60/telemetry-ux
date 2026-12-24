@@ -10,6 +10,16 @@
 
 namespace {
 constexpr std::size_t frameLimit = 65536;
+// A Batch's body goes in one frame with the header, and the browser's transport
+// takes no larger frame: the device announces what fits.
+constexpr auto bodyLimit = static_cast<std::uint16_t>(frameLimit - telemetry::protocol::encoded::headerBytes);
+
+telemetry::protocol::encoded::batch::Capability batchCapability(std::uint32_t session) noexcept
+{
+	return {session, device_starter::descriptor.fingerprint(), telemetry::protocol::encoded::batch::maxItems,
+	        bodyLimit, bodyLimit};
+}
+
 int hex(char c) noexcept
 {
 	return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
@@ -71,8 +81,7 @@ int main(int argc, char** argv)
 			const auto built = std::strcmp(line.data(), "readmany") == 0
 			    ? telemetry::protocol::encoded::read_many::writeCapability(
 			          capability, {session, device_starter::descriptor.fingerprint()})
-			    : telemetry::protocol::encoded::batch::writeCapability(
-			          capability, {session, device_starter::descriptor.fingerprint()});
+			    : telemetry::protocol::encoded::batch::writeCapability(capability, batchCapability(session));
 			if (!built)
 				return 4;
 			for (const auto byte : capability)
@@ -90,9 +99,7 @@ int main(int argc, char** argv)
 			const auto input = std::span<const std::byte>{request}.first(size / 2);
 			const auto result = request[6] == std::byte{6}
 			    ? telemetry::integration::encoded::dispatchEncoded(
-			          device_starter::model.view(), workspace, session, input, response,
-			          telemetry::protocol::encoded::batch::Capability{
-			              session, device_starter::descriptor.fingerprint()})
+			          device_starter::model.view(), workspace, session, input, response, batchCapability(session))
 			    : telemetry::integration::encoded::dispatchEncoded(
 			          device_starter::model.view(), workspace, session, input, response,
 			          telemetry::protocol::encoded::read_many::Capability{
