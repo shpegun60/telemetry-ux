@@ -119,11 +119,21 @@ ThemedPane {
             if (unsaid.path === rowPath)
                 unsaid.words = ""
         }
-        // A grid's row grows by a line under its cells: the pane brings that
-        // in, at once or as soon as it has grown for it.
-        function showLine(row) {
-            if (row.height <= bodyScroll.height)
-                panel.ensureVisible(row.treeView, row.row)
+        // A grid's row grew by a line under its cells: the pane brings that in,
+        // at once or when it has grown for it, and lets the row be scrolled away
+        // after. Always a turn later and from no handler of a row: scrolling may
+        // delete rows, and one deleted while it is told of something ends the
+        // program.
+        property Item grown: null
+        function showLine() {
+            const row = grown
+            if (!row || row.aside || !row.gridItem || !row.gridItem.editorOpen || row.height > bodyScroll.height) {
+                grown = null
+                return
+            }
+            panel.ensureVisible(row.treeView, row.row)
+            if (row.treeView.windowTop + row.y + row.height <= bodyScroll.contentY + bodyScroll.height + 0.5)
+                grown = null
         }
         // The link ends under it: it closes as a click away closes it.
         function close() {
@@ -1769,13 +1779,16 @@ ThemedPane {
         }
         readonly property int epoch: panel.columnEpoch
         onEpochChanged: noteMeasured()
-        // The row may be gone by the next turn of the event loop.
+        // The row, or its whole panel and the names in it, may be gone by the
+        // next turn of the event loop.
         onImplicitHeightChanged: Qt.callLater(function() {
             if (!cellRow || !cellRow.treeView)
                 return
             cellRow.treeView.forceLayout()
-            if (!cellRow.aside && cellRow.gridItem && cellRow.gridItem.editorOpen)
-                editor.showLine(cellRow)
+            if (cellRow.gridItem && cellRow.gridItem.editorOpen && typeof editor !== "undefined" && editor) {
+                editor.grown = cellRow
+                editor.showLine()
+            }
         })
         // A cell's editor opened below the fold: the pane brings it in.
         Connections {
@@ -1939,13 +1952,6 @@ ThemedPane {
                     unitWidth: panel.widestUnit
                     reducedMotion: panel.reducedMotion
                     onOpenCellChanged: if (openCell) editor.note(openCell, cellRow.cellPath)
-                    Connections {
-                        target: bodyScroll
-                        function onContentHeightChanged() {
-                            if (!cellRow.aside && cellRow.gridItem && cellRow.gridItem.editorOpen)
-                                editor.showLine(cellRow)
-                        }
-                    }
                     setText: cellRow.cellSetText
                     limitsCheck: cellRow.cellLimitsCheck
                     stepText: cellRow.cellStepText
@@ -2054,6 +2060,7 @@ ThemedPane {
         boundsBehavior: Flickable.StopAtBounds
         contentWidth: width
         contentHeight: bodyColumn.height
+        onContentHeightChanged: if (editor.grown) Qt.callLater(editor.showLine)
         ScrollBar.vertical: ScrollBar {
             id: bodyBar
             objectName: "endpointBodyScrollBar"
