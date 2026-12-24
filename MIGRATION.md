@@ -44,6 +44,7 @@ begin with.
 - **Why it was refused can be read, and stays**: one line under the cells at the table's width, and after the cell
   is left *[3] not changed: “300” · u8 takes 0 to 255.* until a cell there is opened again or another endpoint is
   picked. It lay over the numbers beside it and went with the cell.
+- **F2 after Tab opens the value Tab went to**, not the one it came from.
 - **A Batch write marks what the operator changed** from the value it started from before its first run too, as
   an edited Field's row is marked.
 - **What is said under a value follows an edit.** *Below the device's range* stayed under a value that had been

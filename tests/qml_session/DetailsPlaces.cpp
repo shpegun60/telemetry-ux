@@ -1821,6 +1821,33 @@ void cellsLineBatch()
 		}
 }
 
+// THE CURRENT ROW goes on with Tab: F2, and the number after it, are for the
+// value edited last.
+void tabRow()
+{
+	Bench bench{px700()};
+	bench.pick("demo/Scale");
+	bench.openCell("value");
+	bench.keys("2");
+	bench.key(Qt::Key_Tab);
+	CHECK(focusOn(bench) == QStringLiteral("scalarEditor"));
+	std::printf("  after Tab the current row is '%s'\n", qPrintable(currentPath(bench)));
+	CHECK(currentPath(bench) == QStringLiteral("factor"));
+	bench.keys("3");
+	bench.key(Qt::Key_Return);
+	bench.key(Qt::Key_F2);
+	bench.keys("4");
+	bench.key(Qt::Key_Return);
+	const auto text = [&](const char* path) { return bench.row(path).data(ux::ValueModel::EditorTextRole).toString(); };
+	CHECK(text("value") == QStringLiteral("2") && text("factor") == QStringLiteral("4"));
+	bench.key(Qt::Key_F2);
+	bench.key(Qt::Key_Backtab);
+	CHECK(currentPath(bench) == QStringLiteral("value"));
+	bench.key(Qt::Key_Escape);
+	bench.key(Qt::Key_Down);
+	CHECK(currentPath(bench) == QStringLiteral("factor"));
+}
+
 // KEPT: the facts, the Modbus lines among them, outlive the link and its device's map.
 void keptFacts()
 {
@@ -1913,6 +1940,7 @@ int main(int argc, char** argv)
 	    {"cells-left-by-batch", cellsLeftByBatch},
 	    {"cells-line", cellsLine},
 	    {"cells-line-batch", cellsLineBatch},
+	    {"tab-row", tabRow},
 	    {"kept-facts", keptFacts},
 	    {"look", look}});
 }

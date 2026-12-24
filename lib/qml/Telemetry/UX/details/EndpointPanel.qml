@@ -688,8 +688,11 @@ ThemedPane {
                 }
                 continue
             }
-            if (item && item.valueItem && item.valueItem.canOpen)
+            if (item && item.valueItem && item.valueItem.canOpen) {
+                // F2 after this is for the value edited last.
+                setCurrentRow(view, r)
                 return item.valueItem.begin()
+            }
         }
         view.forceActiveFocus()
         return false
