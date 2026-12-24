@@ -707,7 +707,7 @@ bool admissible(const HistoryRequest& request)
     return !((!catalog && QUuid::fromString(request.runId).isNull()) || request.folder.size() > 32768 || request.file.size() > 512 ||
         (!catalog && request.session <= 0) || request.fromNs < 0 || request.throughNs < request.fromNs || request.cursorNs < 0 ||
         request.latestWindowNs <= 0 || request.maximumPoints < 4 || request.maximumPoints > 4096 ||
-        request.buckets < 1 || request.buckets > 1024 || request.maximumSeries < 1 || request.maximumSeries > 4096 || request.maximumScannedRows < 1 || request.maximumScannedRows > 1000000 ||
+        request.buckets < 1 || request.buckets > 1024 || request.maximumSeries < 1 || request.maximumSeries > recordingValues || request.maximumScannedRows < 1 || request.maximumScannedRows > 1000000 ||
         (request.after.valid && (request.after.monotonicNs < 0 || request.after.sequence <= 0 || request.after.ordinal < -1 || request.after.ordinal > 31)) ||
         (request.mode != HistoryRequest::Mode::RawRange && request.mode != HistoryRequest::Mode::Nearest && request.mode != HistoryRequest::Mode::AtOrBefore &&
             request.mode != HistoryRequest::Mode::PlotRange && request.mode != HistoryRequest::Mode::LatestPlot && request.mode != HistoryRequest::Mode::Catalog) ||

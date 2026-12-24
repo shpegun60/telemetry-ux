@@ -2,6 +2,7 @@
 #include "RecordingStore.hpp"
 
 #include <QtCore/QDir>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QLockFile>
@@ -102,11 +103,18 @@ FileVerdict recordingFileVerdict(const QString& path)
 } // namespace detail
 
 namespace {
-constexpr qint64 maxMetadata = 1024 * 1024;
 constexpr int applicationId = 0x544c5231; // TLR1
 // A series' path: every group, the endpoint and the member, escaped.
 constexpr qsizetype maxPath = 2048;
+// SQLite's own wait for a locked file. A running recording waits longer than that
+// (RecordingLimits::lockedMs), this much at a time.
+constexpr int busyMs = 1000;
+constexpr int maxLockedMs = 10 * 60 * 1000;
+constexpr qint64 maxQueuedBytes = 64 * 1024 * 1024;
 using Item = std::variant<RecordedSession, RecordedFrame>;
+// The longest description leaves room for reads in the queue it waits in.
+static_assert(recordingQueueBytes >= recordingDescriptionBytes + 1024 * qint64(sizeof(Item)) &&
+              recordingQueueBytes <= maxQueuedBytes);
 
 int width(RecordedScalar scalar)
 {
@@ -118,31 +126,47 @@ int width(RecordedScalar scalar)
     }
     return 0;
 }
+// What a session's description weighs, value after value, up to recordingDescriptionBytes.
+class Weight final {
+public:
+    explicit Weight(const RecordedSession& session)
+    {
+        full_ = !held(session.fingerprint, 1) || !held(session.nativeSession, 2) || !held(session.admission, 2) ||
+            !held(session.reason, 2);
+    }
+    // False, from then on, for the first value that finds no room.
+    bool add(const RecordedField& field)
+    {
+        full_ = full_ || !counted(1, sizeof(RecordedField)) || !held(field.path, 2) || !held(field.unit, 2) ||
+            !held(field.low, 1) || !held(field.high, 1) || !held(field.labels, sizeof(RecordedEnumLabel)) ||
+            !std::all_of(field.labels.begin(), field.labels.end(),
+                         [this](const RecordedEnumLabel& label) { return held(label.name, 2) && held(label.raw, 1); });
+        return !full_;
+    }
+    qint64 bytes() const { return bytes_; }
+private:
+    bool counted(qsizetype count, qint64 elementBytes)
+    {
+        if (count < 0 || count > (recordingDescriptionBytes - bytes_) / elementBytes) return false;
+        bytes_ += count * elementBytes;
+        return true;
+    }
+    // Retained capacities too: a tiny QString/QVector can still share a large backing
+    // allocation after the caller resized it.
+    template <typename Container>
+    bool held(const Container& values, qint64 elementBytes)
+    {
+        return counted(std::max(values.size(), values.capacity()), elementBytes);
+    }
+    qint64 bytes_ = sizeof(Item);
+    bool full_ = false;
+};
 qint64 cost(const RecordedSession& session)
 {
-    qint64 bytes = sizeof(Item);
-    // Count retained capacities too: a tiny QString/QVector can still share a
-    // large backing allocation after the caller resized it.
-    const auto add = [&](qsizetype count, qint64 elementBytes) {
-        if (count < 0 || count > (maxMetadata - bytes) / elementBytes) return false;
-        bytes += count * elementBytes;
-        return true;
-    };
-    if (!add(std::max(session.fingerprint.size(), session.fingerprint.capacity()), 1) ||
-        !add(std::max(session.nativeSession.size(), session.nativeSession.capacity()), 2) ||
-        !add(std::max(session.admission.size(), session.admission.capacity()), 2) ||
-        !add(std::max(session.reason.size(), session.reason.capacity()), 2) ||
-        !add(std::max(session.fields.size(), session.fields.capacity()), sizeof(RecordedField))) return maxMetadata + 1;
-    for (const auto& field : session.fields) {
-        if (!add(std::max(field.path.size(), field.path.capacity()), 2) ||
-            !add(std::max(field.unit.size(), field.unit.capacity()), 2) ||
-            !add(std::max(field.low.size(), field.low.capacity()), 1) || !add(std::max(field.high.size(), field.high.capacity()), 1) ||
-            !add(std::max(field.labels.size(), field.labels.capacity()), sizeof(RecordedEnumLabel))) return maxMetadata + 1;
-        for (const auto& label : field.labels)
-            if (!add(std::max(label.name.size(), label.name.capacity()), 2) ||
-                !add(std::max(label.raw.size(), label.raw.capacity()), 1)) return maxMetadata + 1;
-    }
-    return bytes;
+    Weight weight(session);
+    for (const auto& field : session.fields)
+        if (!weight.add(field)) break;
+    return weight.bytes();
 }
 qint64 cost(const Item& item)
 {
@@ -156,9 +180,10 @@ bool valid(const RecordedSession& session)
         session.admission.isEmpty() || session.admission.size() > 128 ||
         session.reason.isEmpty() || session.reason.size() > 64 ||
         session.fingerprint.isEmpty() || session.fingerprint.size() > 64 ||
-        session.fields.isEmpty() || session.fields.size() > 4096)
+        session.fields.isEmpty() || recordableValues(session) != session.fields.size())
         return false;
     QSet<quint64> ids;
+    ids.reserve(session.fields.size());
     for (const auto& field : session.fields) {
         // A whole Field is its endpoint; a value inside one is keyed above
         // 2^32, its low word the endpoint. Either is named by its path.
@@ -186,7 +211,7 @@ bool valid(const RecordedSession& session)
         }
         ids.insert(field.id);
     }
-    return cost(session) <= maxMetadata;
+    return true;
 }
 using SubmitWidths = QHash<QPair<qint64, qint64>, int>; // RecordingStore::Widths
 // The declared width of each frozen field by (session, field), as the worker
@@ -249,6 +274,7 @@ void freeze(RecordedSession& session)
         RecordedField copy{field.id, owned(field.path), field.scalar, field.enumeration};
         copy.labelsComplete = field.labelsComplete;
         copy.endpoint = field.id > 0xffffffffu ? field.endpoint : quint32(field.id);
+        copy.labels.reserve(field.labels.size());
         for (const auto& label : field.labels)
             copy.labels.push_back({QByteArray(label.raw.constData(), label.raw.size()), owned(label.name)});
         copy.unit = owned(field.unit);
@@ -314,6 +340,21 @@ public:
         return result.value(0);
     }
     void begin() { if (!db_.transaction()) fail(db_.lastError()); }
+    // Begins with the file's write lock in hand, so that nothing later in the transaction has
+    // to wait for it. A file another program holds is asked for again until lockedMs have
+    // passed, or the owner is going.
+    void begin(int lockedMs, const std::function<bool()>& leaving)
+    {
+        QElapsedTimer waited;
+        waited.start();
+        for (;;) {
+            QSqlQuery lock(db_);
+            if (lock.exec(QStringLiteral("BEGIN IMMEDIATE"))) return;
+            // SQLITE_BUSY, whatever its extended code says beside it.
+            const bool held = (lock.lastError().nativeErrorCode().toInt() & 0xff) == 5;
+            if (!held || waited.elapsed() >= lockedMs || leaving()) fail(lock.lastError());
+        }
+    }
     void commit() { if (!db_.commit()) fail(db_.lastError()); }
     [[noreturn]] static void fail(const QString& reason) { throw SqlFailure(reason); }
     [[noreturn]] static void fail(const QSqlError& error) { throw SqlFailure(error.text(), error.nativeErrorCode()); }
@@ -385,6 +426,15 @@ void insertFrame(Sql& sql, qint64 run, const RecordedFrame& frame, const FieldWi
 }
 } // namespace
 
+qsizetype recordableValues(const RecordedSession& session)
+{
+    Weight weight(session);
+    const auto counted = std::min(session.fields.size(), qsizetype(recordingValues));
+    for (qsizetype i = 0; i != counted; ++i)
+        if (!weight.add(session.fields[i])) return i;
+    return counted;
+}
+
 // SQLite's default Windows VFS takes names up to 1040 bytes (a 1133-character
 // path failed with the prefix); its win32-longpath VFS, otherwise the same,
 // takes up to 65534 bytes, where Windows itself stops at 32767 characters. A
@@ -427,6 +477,12 @@ struct RecordingStore::Shared {
     Progress progress;
     bool stop = false, destroying = false, notified = false, readyPending = false, finishedPending = false;
     QString stopReason;
+    // Under the mutex: another item finds a place in the queue, by count and by bytes.
+    bool room(qint64 bytes) const
+    {
+        return (!limits.queuedItems || queue.size() < size_t(limits.queuedItems)) &&
+            bytes <= limits.queuedBytes - progress.queuedBytes;
+    }
 };
 
 RecordingStore::RecordingStore(QObject* parent) : QObject(parent), state_(std::make_shared<Shared>()) {}
@@ -449,9 +505,7 @@ RecordingStore::Progress RecordingStore::progress() const
 bool RecordingStore::hasCapacity() const
 {
     QMutexLocker lock(&state_->mutex);
-    return state_->progress.state == State::Recording &&
-        state_->queue.size() < size_t(state_->limits.queuedItems) &&
-        state_->progress.queuedBytes <= state_->limits.queuedBytes - qint64(sizeof(Item));
+    return state_->progress.state == State::Recording && state_->room(qint64(sizeof(Item)));
 }
 bool RecordingStore::start(RecordingContext context, RecordingLimits limits)
 {
@@ -467,8 +521,8 @@ bool RecordingStore::start(RecordingContext context, RecordingLimits limits)
         context.folder.size() > 32768 || context.file.size() > 512 ||
         (confidence != u"device" && confidence != u"connection-local") ||
         context.startedUtcMs < 0 || context.monotonicOriginNs < 0 || !valid(context.initialSession) ||
-        limits.queuedItems < 1 || limits.queuedItems > 4096 ||
-        limits.queuedBytes < qint64(sizeof(Item)) || limits.queuedBytes > 64 * 1024 * 1024) {
+        limits.queuedItems < 0 || limits.queuedBytes < qint64(sizeof(Item)) || limits.queuedBytes > maxQueuedBytes ||
+        limits.lockedMs < 0 || limits.lockedMs > maxLockedMs) {
         next->progress.state = State::Failed;
         next->progress.error = QStringLiteral("Invalid or excessive recording context/limits.");
         state_ = next;
@@ -511,9 +565,7 @@ bool RecordingStore::beginSession(RecordedSession session)
     const qint64 bytes = cost(session);
     {
         QMutexLocker lock(&state_->mutex);
-        if (state_->progress.state != State::Recording ||
-            state_->queue.size() >= size_t(state_->limits.queuedItems) ||
-            bytes > state_->limits.queuedBytes - state_->progress.queuedBytes) return false;
+        if (state_->progress.state != State::Recording || !state_->room(bytes)) return false;
         remember(widths_, session);
         state_->queue.emplace_back(std::move(session));
         state_->progress.queuedBytes += bytes;
@@ -534,8 +586,7 @@ RecordingStore::Submission RecordingStore::submit(RecordedFrame frame)
             progress.accepted == std::numeric_limits<qint64>::max()) return Submission::Refused;
         ++progress.accepted;
         progress.lastAccepted = frame.sequence;
-        if (state_->queue.size() >= size_t(state_->limits.queuedItems) ||
-            qint64(sizeof(Item)) > state_->limits.queuedBytes - progress.queuedBytes) {
+        if (!state_->room(qint64(sizeof(Item)))) {
             state_->reserve = std::move(frame);
             progress.state = State::Draining;
             progress.error = QStringLiteral("Recording capacity reached; terminal frame %1 retained. Stop polling.")
@@ -622,7 +673,7 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
             case detail::FileVerdict::Fine: break;
             }
             db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
-            nameRecordingDatabase(db, path, QStringLiteral("QSQLITE_BUSY_TIMEOUT=1000"));
+            nameRecordingDatabase(db, path, QStringLiteral("QSQLITE_BUSY_TIMEOUT=%1").arg(busyMs));
             if (!db.open()) Sql::fail(db.lastError());
             Sql sql(db);
             const auto version = sql.scalar(QStringLiteral("PRAGMA user_version")).toInt();
@@ -699,6 +750,15 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                 if (!state->stop) { state->progress.state = State::Recording; state->readyPending = true; }
             }
             notify(state);
+            // From here on a locked file is a pause of the disk like any other.
+            const int lockedMs = state->limits.lockedMs;
+            if (lockedMs < busyMs) sql.query(QStringLiteral("PRAGMA busy_timeout=%1").arg(lockedMs));
+            const auto begin = [&] {
+                sql.begin(lockedMs, [&state] {
+                    QMutexLocker lock(&state->mutex);
+                    return state->destroying;
+                });
+            };
             bool transaction = false;
             auto commit = [&] {
                 if (!transaction) return;
@@ -733,17 +793,20 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                     }
                 }
                 if (!next) { commit(); continue; }
-                if (!transaction) { sql.begin(); transaction = true; }
-                if (const auto* session = std::get_if<RecordedSession>(&*next)) {
-                    insertSession(sql, runKey, *session, widths);
+                const auto* frame = std::get_if<RecordedFrame>(&*next);
+                // Named before the file is asked for: a frame that never gets it has failed.
+                if (frame) {
+                    if (!transactionFrames) transactionFirst = frame->sequence;
+                    transactionLast = frame->sequence;
+                }
+                if (!transaction) { begin(); transaction = true; }
+                if (!frame) {
+                    insertSession(sql, runKey, std::get<RecordedSession>(*next), widths);
                     // Metadata-only producers cannot keep an unbounded SQL
                     // transaction open while never adding a sample frame.
                     commit();
                 } else {
-                    const auto& frame = std::get<RecordedFrame>(*next);
-                    if (!transactionFrames) transactionFirst = frame.sequence;
-                    transactionLast = frame.sequence;
-                    insertFrame(sql, runKey, frame, widths);
+                    insertFrame(sql, runKey, *frame, widths);
                     ++transactionFrames;
                 }
                 if (transactionFrames >= 64) commit();
@@ -756,7 +819,7 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                 reason = state->stopReason;
                 capacityFailure = !state->progress.error.isEmpty();
             }
-            sql.begin();
+            begin();
             sql.query(QStringLiteral("INSERT INTO events(run,kind,reason) VALUES(?,'stop',?)"), {runKey, reason});
             sql.query(QStringLiteral("UPDATE runs SET state=?,reason=? WHERE id=?"),
                 {capacityFailure ? QStringLiteral("backpressure") : QStringLiteral("closed"), reason, runKey});

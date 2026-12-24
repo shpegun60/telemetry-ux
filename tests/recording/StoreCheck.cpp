@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <thread>
 #include <utility>
 
@@ -366,14 +367,47 @@ void rawDataOwnership(const QString& root)
     invalidLabels.initialSession.fields[4].labels = {
         {QByteArray::fromHex("ffff"), QStringLiteral("first")}, {QByteArray::fromHex("ffff"), QStringLiteral("duplicate")}};
     RecordingStore duplicateLabel; CHECK(!duplicateLabel.start(invalidLabels));
-    auto excessive = context(root);
-    QString rawPath(512, u'P');
-    excessive.initialSession.fields.clear();
-    for (quint32 id = 1; id <= 4096; ++id)
-        excessive.initialSession.fields.push_back({id, QString::fromRawData(rawPath.constData(), rawPath.size()),
-                                                   RecordedScalar::U64, false});
-    RecordingStore hugeRaw;
-    CHECK(!hugeRaw.start(excessive) && hugeRaw.progress().state == RecordingStore::State::Failed);
+    // The two bounds of one session, said by recordableValues() and kept by start(): the values
+    // of a full Watchlist, and 2 KiB of description for each of them (paths of 2,048 characters
+    // weigh twice that, borrowed characters like owned ones).
+    const auto list = [&](qsizetype count, qsizetype characters) {
+        auto wide = context(root, QStringLiteral("devices/local_1/recordings/list-%1-%2.sqlite").arg(count).arg(characters));
+        static const QString rawPath(2048, u'P');
+        wide.initialSession.fields.clear();
+        wide.initialSession.fields.reserve(count);
+        for (qsizetype id = 1; id <= count; ++id)
+            wide.initialSession.fields.push_back({quint64(id), QString::fromRawData(rawPath.constData(), characters),
+                                                  RecordedScalar::U64, false});
+        return wide;
+    };
+    CHECK(recordingValues == 8192 && recordableValues(list(recordingValues, 200).initialSession) == recordingValues);
+    CHECK(recordableValues(list(recordingValues + 1, 200).initialSession) == recordingValues);
+    RecordingStore tooMany;
+    CHECK(!tooMany.start(list(recordingValues + 1, 200)) && tooMany.progress().state == RecordingStore::State::Failed);
+    const auto taken = recordableValues(list(recordingValues, 2048).initialSession);
+    CHECK(taken > 3000 && taken < 4096);
+    RecordingStore tooLong;
+    CHECK(!tooLong.start(list(taken + 1, 2048)) && tooLong.progress().state == RecordingStore::State::Failed);
+    RecordingStore longest;
+    CHECK(start(longest, list(taken, 2048)));
+    // And such a list waits in the queue whole, with reads beside it, when it replaces one that
+    // is being recorded.
+    {
+        Database held(longest.progress().databasePath);
+        held.query(QStringLiteral("BEGIN IMMEDIATE"));
+        auto again = list(taken, 2048).initialSession;
+        again.key = 2;
+        CHECK(longest.beginSession(again));
+        for (int sequence = 1; sequence <= 5000; ++sequence) {
+            auto read = frame(sequence, 2);
+            read.count = 1;
+            read.utcMs = 2000 + sequence;
+            CHECK(longest.submit(read) == RecordingStore::Submission::Queued);
+        }
+        held.query(QStringLiteral("ROLLBACK"));
+    }
+    CHECK(longest.stop() && waitFor([&] { return longest.progress().state != RecordingStore::State::Draining; }, 60000));
+    CHECK(longest.progress().state == RecordingStore::State::Finished && longest.progress().committed == 5000);
 }
 void writeFailureAndRestart(const QString& root)
 {
@@ -407,10 +441,62 @@ void writeFailureAndRestart(const QString& root)
     CHECK(db.scalar(QStringLiteral("SELECT count(*) FROM batches")).toInt() == 1);
     CHECK(db.scalar(QStringLiteral("PRAGMA integrity_check")).toString() == QStringLiteral("ok"));
 }
+// A pause of the disk: another connection holds the file's write lock while frames go on coming
+// at a rate of a real device, paced by the clock. How many of `count` were taken.
+int submitPaced(RecordingStore& store, int perSecond, qint64 first, int count)
+{
+    QElapsedTimer elapsed;
+    elapsed.start();
+    int taken = 0;
+    while (taken < count) {
+        const auto due = std::min<qint64>(count, elapsed.elapsed() * perSecond / 1000);
+        while (taken < due) {
+            auto next = frame(first + taken);
+            next.utcMs = 2000 + first + taken; // frame()'s own falls below zero past 2,000
+            if (store.submit(next) != RecordingStore::Submission::Queued) return taken;
+            ++taken;
+        }
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 1);
+        QThread::msleep(1);
+    }
+    return taken;
+}
+// With the limits a program gets by asking for none: 3 s without the disk at 1,000 requests a
+// second (2,048 values with nothing between the reads), and 2.5 s at 32 (1,024 values once a
+// second), longer than SQLite's own wait of 1 s. Nothing is lost and the recording goes on.
+void pauseOfTheDisk(const QString& root)
+{
+    for (const auto& [perSecond, count] : {std::pair{1000, 3000}, std::pair{32, 80}}) {
+        RecordingStore store;
+        CHECK(start(store, context(root, QStringLiteral("devices/local_1/recordings/pause-%1.sqlite").arg(perSecond))));
+        Database blocker(store.progress().databasePath);
+        blocker.query(QStringLiteral("BEGIN IMMEDIATE"));
+        const int taken = submitPaced(store, perSecond, 1, count);
+        CHECK(taken == count);
+        const auto held = store.progress();
+        CHECK(held.state == RecordingStore::State::Recording && held.committed == 0 && held.error.isEmpty());
+        QTextStream(stdout) << "pause of the disk at " << perSecond << " frames/s: " << taken << " of " << count
+                            << " frames taken, " << held.queuedBytes << " bytes waiting; " << held.error << Qt::endl;
+        blocker.query(QStringLiteral("COMMIT"));
+        CHECK(waitFor([&] {
+            return store.progress().committed == count || store.progress().state != RecordingStore::State::Recording;
+        }, 60000) && store.progress().committed == count);
+        // And it goes on, at the same rate.
+        CHECK(submitPaced(store, perSecond, count + 1, 10) == 10);
+        CHECK(store.stop() && terminal(store));
+        const auto done = store.progress();
+        CHECK(done.state == RecordingStore::State::Finished && done.committed == count + 10 && !done.failedFrom);
+        CHECK(blocker.scalar(QStringLiteral("SELECT count(*) FROM batches")).toInt() == count + 10);
+        CHECK(blocker.scalar(QStringLiteral("SELECT count(*) FROM events WHERE kind='gap'")).toInt() == 0);
+    }
+}
+// A file locked for good ends the recording once its wait is over, with SQLite's own words.
 void blockedWriter(const QString& root)
 {
+    RecordingLimits brief;
+    brief.lockedMs = 300;
     RecordingStore store;
-    CHECK(start(store, context(root, QStringLiteral("devices/local_1/recordings/locked.sqlite"))));
+    CHECK(start(store, context(root, QStringLiteral("devices/local_1/recordings/locked.sqlite")), brief));
     Database blocker(store.progress().databasePath);
     blocker.query(QStringLiteral("BEGIN IMMEDIATE"));
     int ticks = 0;
@@ -419,7 +505,7 @@ void blockedWriter(const QString& root)
     QObject::connect(&responsive, &QTimer::timeout, &store, [&] { ++ticks; });
     responsive.start();
     CHECK(store.submit(frame(1)) == RecordingStore::Submission::Queued);
-    CHECK(terminal(store)); // native SQLite busy timeout; not a simulated disk-full claim
+    CHECK(terminal(store)); // a real lock; not a simulated disk-full claim
     responsive.stop();
     const auto failed = store.progress();
     CHECK(ticks > 0);
@@ -428,6 +514,27 @@ void blockedWriter(const QString& root)
     CHECK(failed.accepted == 1 && failed.committed == 0 && failed.failedFrom == 1 && failed.failedThrough == 1);
     blocker.query(QStringLiteral("ROLLBACK"));
     CHECK(blocker.scalar(QStringLiteral("SELECT count(*) FROM batches")).toInt() == 0);
+    // An owner that goes does not wait the whole of it: with the 30 s of the defaults the
+    // store is gone after SQLite's own wait of a second.
+    {
+        auto leaving = std::make_unique<RecordingStore>();
+        CHECK(start(*leaving, context(root, QStringLiteral("devices/local_1/recordings/leaving.sqlite"))));
+        Database held(leaving->progress().databasePath);
+        held.query(QStringLiteral("BEGIN IMMEDIATE"));
+        CHECK(leaving->submit(frame(1)) == RecordingStore::Submission::Queued);
+        CHECK(waitFor([&] { return leaving->progress().queuedItems == 0; }));
+        QElapsedTimer elapsed;
+        elapsed.start();
+        leaving.reset();
+        CHECK(elapsed.elapsed() < RecordingLimits{}.lockedMs / 2);
+        held.query(QStringLiteral("ROLLBACK"));
+    }
+    for (const int bad : {-1, 10 * 60 * 1000 + 1}) {
+        RecordingLimits wrong;
+        wrong.lockedMs = bad;
+        RecordingStore refused;
+        CHECK(!refused.start(context(root, QStringLiteral("devices/local_1/recordings/wrong.sqlite")), wrong));
+    }
 }
 void lifetime(const QString& root)
 {
@@ -528,7 +635,7 @@ void refusals(const QString& root)
     }
     // Declared names can be small while retaining an excessive backing buffer.
     auto excessive = context(root);
-    excessive.initialSession.fields[0].path.reserve(1024 * 1024);
+    excessive.initialSession.fields[0].path.reserve(recordingDescriptionBytes / 2);
     RecordingStore huge;
     CHECK(!huge.start(excessive) && huge.progress().state == RecordingStore::State::Failed);
 #ifndef Q_OS_WIN
@@ -745,6 +852,7 @@ int main(int argc, char** argv)
     itemValueStatus(project.path());
     rawDataOwnership(project.path());
     writeFailureAndRestart(project.path());
+    pauseOfTheDisk(project.path());
     blockedWriter(project.path());
     lifetime(project.path());
     refusals(project.path());

@@ -33,6 +33,16 @@ QString recordingNewerWords();
 // its extended-length name (LocalPath.hpp), through the long-path VFS.
 void nameRecordingDatabase(QSqlDatabase& db, const QString& path, const QString& options);
 
+// How much one recording takes, said here once: the writer, the reader's catalogue, the
+// Trend and a host that asks before it starts follow these numbers.
+// The values of one session: a full Watchlist (watchlistRowLimit, Telemetry/UX/WatchSample.hpp).
+inline constexpr int recordingValues = 8192;
+// What their description may weigh in memory (paths, units, ranges, names of enums): 2 KiB for
+// each of them, where a value under a path of 200 characters weighs about 600 bytes.
+inline constexpr qint64 recordingDescriptionBytes = qint64{2048} * recordingValues;
+// What may wait for the disk: the longest description and as much again beside it for reads.
+inline constexpr qint64 recordingQueueBytes = 2 * recordingDescriptionBytes;
+
 // These values are the recording format, NOT casts of SDK enum ordinals.
 enum class RecordedScalar : quint8 { Boolean = 1, U8, S8, U16, S16, U32, S32, U64, S64, F32, F64 };
 enum class FrameDisposition : quint8 { Applied = 1, Failed, Drained };
@@ -102,10 +112,24 @@ struct RecordingContext {
     qint64 startedUtcMs = 0, monotonicOriginNs = 0;
     RecordedSession initialSession;
 };
+// What waits for the disk is bounded by the memory it holds, not by a count of requests: the
+// 32 MiB asked for by default hold about 30,000 completed requests of up to 32 values each.
+// How long a pause of the disk that rides out follows from the rate of the requests alone;
+// README.md of this library has the times measured. A disk slower than the reads fills it in
+// the end, and the recording ends then (RetainedAtCapacity).
 struct RecordingLimits {
-    qsizetype queuedItems = 128;
-    qint64 queuedBytes = 4 * 1024 * 1024;
+    qsizetype queuedItems = 0; // at most this many requests as well; 0: the bytes alone
+    qint64 queuedBytes = recordingQueueBytes; // at most 64 MiB
+    // How long a file that another program holds locked is waited for, at the start of each
+    // transaction, before the recording ends with SQLite's own words; at most 10 minutes. The
+    // reads wait in the queue meanwhile and are bounded as above. Opening the file does not
+    // wait for it (1 s), nor does a store being destroyed.
+    int lockedMs = 30000;
 };
+// How many of a session's values, counted from its first, one recording takes: all of them,
+// or as many as recordingValues and recordingDescriptionBytes leave room for. What may be wrong
+// with a value itself is not asked here: a session with such a value is refused by start().
+qsizetype recordableValues(const RecordedSession& session);
 
 // Owner-thread API. The worker alone creates/uses/removes its SQL connection.
 // One bounded ordinary queue, one reserved terminal-frame slot and an independent

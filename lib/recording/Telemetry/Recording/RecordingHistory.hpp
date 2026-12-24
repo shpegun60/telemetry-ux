@@ -105,7 +105,7 @@ struct HistoryResult {
     HistorySeries series;
     QVector<HistoryPoint> points;
     HistoryColumns columns; // Shape::Columns ranges only; points is then empty
-    QVector<HistorySeries> seriesList; // Catalog only, bounded by maximumSeries (<=4096)
+    QVector<HistorySeries> seriesList; // Catalog only, bounded by maximumSeries (<=recordingValues)
     HistoryKey next;
     qint64 fromNs = 0, throughNs = 0, scannedRows = 0;
     // superseded: a newer request on the same consumer and lane replaced this

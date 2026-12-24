@@ -368,7 +368,7 @@ void RecordedTraces::readCatalog()
         return;
     auto request = base();
     request.mode = HistoryRequest::Mode::Catalog;
-    request.maximumSeries = 4096;
+    request.maximumSeries = recording::recordingValues;
     const auto ticket = ++catalogTicket_;
     const auto generation = generation_;
     ++inFlight_;

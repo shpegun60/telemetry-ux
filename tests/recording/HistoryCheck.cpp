@@ -223,7 +223,7 @@ void catalogue(const RecordingContext& parameters)
     CHECK(populated && empty && second);
     query.maximumSeries=3;const auto limited=read(reader,query);
     CHECK(limited.error.isEmpty() && limited.truncated && limited.seriesList.size()==3);
-    query.maximumSeries=4097;CHECK(reader.query(query)==0 && !reader.problem().isEmpty());
+    query.maximumSeries=8193;CHECK(reader.query(query)==0 && !reader.problem().isEmpty());
 }
 void cursor(const RecordingContext& parameters)
 {
@@ -598,6 +598,47 @@ void legacyFile(const QString& root)
 // sidecar SQLite derives from its name (-wal, -shm, -journal) lie past it on
 // Windows. One folder carries characters a URI reads as syntax, and letters
 // outside ASCII, so a name handed on as a URI must still be the same path.
+// Everything a Watchlist holds, 8,192 values, each under a path of 200 characters: one session
+// takes them, and the reader's catalogue names every one of them with its readings.
+void fullList(const QString& root)
+{
+    constexpr int values=8192;
+    auto c=context(root,QStringLiteral("devices/source_1/recordings/full-list.sqlite"));
+    auto& fields=c.initialSession.fields;fields.clear();
+    const auto path=[](int i) {
+        return QStringLiteral("station/%1/%2/Value%3").arg(QString(90,u'a'),QString(90,u'b')).arg(i,6,10,u'0');
+    };
+    CHECK(path(0).size()>=200);
+    for(int i=0;i<values;++i)fields.push_back({quint64(i)+1,path(i),RecordedScalar::F32,false});
+    RecordingStore store;const bool started=store.start(c);CHECK(started);
+    std::printf("full list: %d values, paths of %d characters: %s\n",values,int(path(0).size()),
+        started?"taken":qPrintable(store.progress().error));
+    if(!started)return;
+    CHECK(waitFor([&]{return store.progress().state==RecordingStore::State::Recording;},60000));
+    const auto width=int(std::tuple_size_v<decltype(RecordedFrame::rows)>);
+    for(int first=0;first<values;first+=width) {
+        RecordedFrame f;f.sequence=first/width+1;f.session=1;f.startedNs=f.sequence*10;f.completedNs=f.startedNs+5;
+        f.count=quint8(width);
+        for(int i=0;i<width;++i) {
+            auto& row=f.rows[size_t(i)];row.field=quint64(first+i)+1;row.width=4;
+            const float value=float(first+i);std::memcpy(row.raw.data(),&value,4);
+        }
+        CHECK(store.submit(f)==RecordingStore::Submission::Queued);
+    }
+    CHECK(store.stop()&&waitFor([&]{return store.progress().state==RecordingStore::State::Finished;},60000));
+    CHECK(store.progress().committed==values/width);
+    RecordingHistory reader;auto q=request(c);q.mode=HistoryRequest::Mode::Catalog;q.maximumSeries=values;
+    const auto catalog=read(reader,q);
+    CHECK(catalog.error.isEmpty()&&!catalog.truncated&&catalog.seriesList.size()==values);
+    std::set<qint64> named;
+    for(const auto& series:catalog.seriesList)
+        if(series.hasSamples&&series.path==path(int(series.field)-1))named.insert(series.field);
+    CHECK(int(named.size())==values);
+    q=request(c);q.mode=HistoryRequest::Mode::LatestPlot;q.field=values;q.latestWindowNs=1000000;
+    const auto last=read(reader,q);
+    CHECK(last.error.isEmpty()&&last.points.size()==1&&last.points[0].plot==values-1);
+    q.mode=HistoryRequest::Mode::Catalog;q.maximumSeries=values+1;CHECK(reader.query(q)==0&&!reader.problem().isEmpty());
+}
 void deepFolder(const QString& root)
 {
     auto deep = QFileInfo(root).canonicalFilePath() + QStringLiteral("/odd #1 50% & a=b; тека");
@@ -985,7 +1026,7 @@ int main(int argc,char** argv)
     const auto parameters=context(root.path());fixture(parameters);
     const auto databasePath=QDir(parameters.folder).filePath(parameters.file);const auto before=digest(databasePath);
     ranges(parameters);catalogue(parameters);cursor(parameters);refusals(parameters);CHECK(digest(databasePath)==before);live(root.path());declared(root.path());categorical(root.path());categoricalBoundaries(root.path());
-    memberCatalogue(root.path());legacyFile(root.path());deepFolder(root.path());
+    memberCatalogue(root.path());legacyFile(root.path());fullList(root.path());deepFolder(root.path());
     reuse(parameters);superseding(root.path());purgedAtDelivery(parameters);destroyedWithResultPosted(parameters);columns(parameters,root.path());releasing(parameters);CHECK(digest(databasePath)==before);
     QCoreApplication::processEvents();CHECK(warnings==0);
     std::printf("history-reader: %d checks, %d failures, %d Qt warnings\n",checks,failures,warnings);return failures?1:0;

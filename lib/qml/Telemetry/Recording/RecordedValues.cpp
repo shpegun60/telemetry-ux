@@ -1,5 +1,6 @@
 #include "RecordedValues.hpp"
 #include <Telemetry/UX/WatchKey.hpp>
+#include <Telemetry/UX/WatchSample.hpp>
 #include <client/ClientResult.hpp>
 #include <QtCore/QSet>
 #include <algorithm>
@@ -7,6 +8,8 @@
 
 namespace telemetry::ux {
 using recording::RecordedScalar;
+// A recording takes everything a Watchlist holds.
+static_assert(recording::recordingValues >= watchlistRowLimit);
 namespace {
 QString text(std::string_view value)
 {

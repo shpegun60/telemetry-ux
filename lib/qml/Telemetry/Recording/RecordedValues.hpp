@@ -29,7 +29,8 @@ public:
 private:
     const integration::qt::ConnectionStorage& device_;
     WatchLeaves leaves_;
-    qsizetype enumBudget_ = 512 * 1024;
+    // A quarter of what a session's description may weigh: the rest stays for the paths.
+    qsizetype enumBudget_ = qsizetype(recording::recordingDescriptionBytes / 4);
 };
 
 // A completed read, its rows in their order with their exact bytes; sequence
