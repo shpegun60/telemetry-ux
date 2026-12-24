@@ -205,7 +205,8 @@ using schema_text::idWire;
 // The row in words, for its tooltip and a screen reader - never internal ids:
 // "Field · f32 · 4 bytes · read only", "Command · (bool) · 1-byte argument",
 // "Service · (f32, f32) -> f32 · 8-byte request".
-QString endpointDetail(const Row& row)
+// brief: what the endpoint is, without the type its table shows (DE-3).
+QString endpointDetail(const Row& row, bool brief = false)
 {
 	const auto bytes = [](std::uint64_t count, const char* one, const char* many) {
 		return count == 1 ? QCoreApplication::translate("EndpointModel", one)
@@ -215,8 +216,11 @@ QString endpointDetail(const Row& row)
 	if (row.category == static_cast<int>(Category::Field)) {
 		parts << QCoreApplication::translate("EndpointModel", "Field");
 		// A named type with its kind and size: "struct adc::Config · 3 members".
-		if (!row.type.isEmpty())
-			parts << (row.typeWords.isEmpty() ? row.type : row.typeWords) << bytes(row.wireBytes, "1 byte", "%1 bytes");
+		if (!row.type.isEmpty()) {
+			if (!brief)
+				parts << (row.typeWords.isEmpty() ? row.type : row.typeWords);
+			parts << bytes(row.wireBytes, "1 byte", "%1 bytes");
+		}
 		parts << (row.readable && row.writable ? QCoreApplication::translate("EndpointModel", "read and write")
 		          : row.readable               ? QCoreApplication::translate("EndpointModel", "read only")
 		          : row.writable               ? QCoreApplication::translate("EndpointModel", "write only")
@@ -235,6 +239,20 @@ QString endpointDetail(const Row& row)
 		}
 	}
 	return parts.join(QStringLiteral(" \u00b7 "));
+}
+
+// "Field, read and write", "Command", "Service": the Kind among the facts
+// beside a table (DE-3).
+QString kindText(const Row& row)
+{
+	if (row.category == static_cast<int>(Category::Command))
+		return QCoreApplication::translate("EndpointModel", "Command");
+	if (row.category == static_cast<int>(Category::Service))
+		return QCoreApplication::translate("EndpointModel", "Service");
+	return row.readable && row.writable ? QCoreApplication::translate("EndpointModel", "Field, read and write")
+	       : row.readable               ? QCoreApplication::translate("EndpointModel", "Field, read only")
+	       : row.writable               ? QCoreApplication::translate("EndpointModel", "Field, write only")
+	                                    : QCoreApplication::translate("EndpointModel", "Field, no access");
 }
 
 // A group's count in words, Fields first because the box acts on them, the
@@ -1144,6 +1162,9 @@ QVariantMap EndpointModel::endpoint(const QModelIndex& index) const
 	    {QStringLiteral("wireBytes"), row->wireBytes},
 	    // Details' line 2: "Field · f32 · 4 bytes · read only".
 	    {QStringLiteral("detail"), endpointDetail(*row)},
+	    // The same where the table shows the type, and the Kind of the facts beside it.
+	    {QStringLiteral("detailBrief"), endpointDetail(*row, true)},
+	    {QStringLiteral("kindText"), kindText(*row)},
 	    {QStringLiteral("accessText"), row->accessText}, {QStringLiteral("unit"), unit},
 	    {QStringLiteral("responseTypeId"), row->responseTypeId},
 	    {QStringLiteral("responseTypeText"), row->responseTypeText},
@@ -3200,7 +3221,9 @@ void ValueModel::updateScalar(const QModelIndex& index)
 	row->value = scalarText(scalar.value);
 	row->editorText = scalarNumberText(scalar.value);
 	row->canonicalText = row->editorText;
-	Q_EMIT dataChanged(index, index, {ValueRole, EditorTextRole, CanonicalTextRole, UnsentRole});
+	// The range is the new value's too: "Below the device's range" is not said
+	// under a value that no longer is.
+	Q_EMIT dataChanged(index, index, {ValueRole, EditorTextRole, CanonicalTextRole, UnsentRole, BeyondRole, BeyondWordsRole});
 	// A folded branch shows what is under it: its summary and its mark.
 	const QPointer<ValueModel> alive(this);
 	for (const auto* up = row->parent; up && alive; up = up->parent) {

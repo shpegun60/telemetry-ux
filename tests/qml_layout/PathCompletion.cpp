@@ -910,16 +910,25 @@ ApplicationWindow {
 			SAME(line->property("text").toString(),
 			     QStringLiteral("Modbus Holding 0x0000–0x0006 · 40001–40007 · 7 registers · FC 03/06/16"));
 			CHECK(line->isVisible());
+			// The same as facts, one a line (DE-3), beside the table of Reset, which
+			// has no array; above Config's, which has one.
+			const auto facts = [&] {
+				const auto parts = provider->modbusFacts(provider->selection());
+				return parts.join(QStringLiteral(" | "));
+			};
+			SAME(facts(), QStringLiteral("Holding 0x0000–0x0006 | 40001–40007, 7 registers | FC 03, 06, 16"));
 			CHECK(provider->selectEndpoint(endpoints->indexOfPath(QStringLiteral("control/Reset"))));
 			settle();
-			CHECK(line->isVisible());
+			CHECK(need(root, QStringLiteral("endpointFacts"))->isVisible() && !line->isVisible());
+			SAME(facts(), QStringLiteral("Holding 0x0007 | 40008 | FC 03, 06, 16 | call number | "
+			                             "Input 0x0038–0x0039 | 30057–30058, 2 registers | FC 04 | status"));
 			SAME(line->property("text").toString(),
 			     QStringLiteral("Modbus Holding 0x0007 · 40008 · FC 03/06/16 · call number; "
 			                    "Input 0x0038–0x0039 · 30057–30058 · 2 registers · FC 04 · status"));
 			// The Service's line as Details draws it, for review.
 			CHECK(provider->selectEndpoint(endpoints->indexOfPath(QStringLiteral("control/Scale"))));
 			settle();
-			CHECK(line->isVisible() && line->property("text").toString().contains(QStringLiteral("call number 0x000e")));
+			CHECK(line->property("text").toString().contains(QStringLiteral("call number 0x000e")));
 			CHECK(window->grabWindow().save(QDir(output).filePath(QStringLiteral("modbus-details-scale.png"))));
 			show(1, 1200);
 			// The export: a node's values as CSV, the device's as a workbook of

@@ -48,6 +48,7 @@ public:
 	QString problem() const override;
 	QString summary() const override;
 	QString line(const QString& path) const override;
+	QStringList facts(const QString& path) const override;
 	int values(const QString& scope) const override;
 	QString exportName(const QString& format) const override;
 	QVariantMap exportTo(const QString& scope, const QUrl& file, const QString& format) const override;

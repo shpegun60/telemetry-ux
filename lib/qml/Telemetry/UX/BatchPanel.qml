@@ -1427,6 +1427,10 @@ ThemedPane {
                     : transfer ? qsTr("Item %L1 · Transfer %L2 of %L3, %4 · ").arg(item.item).arg(transfer.index)
                                      .arg(panel.transferCount).arg(transfer.stateText)
                     : qsTr("Item %L1 · ").arg(item.item)
+                infoItem: !item || item.item <= 0 ? ""
+                    : transfer ? qsTr("%L1\nTransfer %L2 of %L3, %4").arg(item.item).arg(transfer.index)
+                                     .arg(panel.transferCount).arg(transfer.stateText)
+                    : qsTr("%L1").arg(item.item)
                 emptyText: qsTr("Choose an item to see its values here.")
                 contextHelp: item && item.serviceSelected
                     ? qsTr("Request values start at the device's defaults where it declares them, else at zero. Execute Batch calls it with the other items, in order.")
@@ -1438,7 +1442,8 @@ ThemedPane {
                 refusalText: !item || item.item === 0 || item.historical || item.allowMutations
                     || item.operation === "read" ? ""
                     : item.operation === "write" ? qsTr("Changes are off. Allow changes to write this Field.")
-                    : qsTr("Changes are off. Allow changes to execute the Batch with %1.").arg(item.selection)
+                    : item.serviceSelected ? qsTr("Changes are off. Allow changes to call this Service.")
+                    : qsTr("Changes are off. Allow changes to execute this Command.")
                 // Read | Write for a Field that can be both; no Read, Execute
                 // or Call of Details': Execute Batch runs the item. An item of
                 // an earlier connection keeps the switch in its place, grey.

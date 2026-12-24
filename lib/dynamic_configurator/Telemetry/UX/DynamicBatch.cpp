@@ -1225,7 +1225,7 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			values.setSchemaMetadata(schema);
 			values.setLimits(kept, row.name, false);
 			values.setSection(section);
-			values.resetShape(schema, type, section, texts(schema, row, type, read ? row.answer : row.request));
+			values.resetShape(schema, type, section, texts(schema, row, type, read ? row.answer : row.request, true));
 			if (read && !from.isEmpty())
 				values.setStale(true, from);
 		}
@@ -1233,7 +1233,7 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			responses.setSchemaMetadata(schema);
 			responses.setReplyLimits(kept, false);
 			responses.resetShape(schema, row.responseType, ValueModel::Section::Response,
-			                     texts(schema, row, row.responseType, row.answer));
+			                     texts(schema, row, row.responseType, row.answer, true));
 			if (!from.isEmpty())
 				responses.setStale(true, from);
 		}
@@ -1293,15 +1293,17 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			values.resetDraft(editor);
 		else
 			values.resetSnapshot(requestStore);
-		// What was sent last, for the unsent marks.
-		if (!row.sent.isNull())
-			values.setBaseline(texts(schema, row, row.requestType, row.sent));
+		// What was sent last, for the unsent marks; before that, what a write
+		// started from.
+		if (const auto& from = row.sent.isNull() ? row.start : row.sent; !from.isNull())
+			values.setBaseline(texts(schema, row, row.requestType, from));
 	}
 
 	// The values in an item's bytes by path, as the values model writes them:
-	// the request it was sent with, or what its run brought.
+	// the request it was sent with, or what its run brought. As an editor
+	// holds them, or as a table shows them ("Idle (0)").
 	static QHash<QString, QString> texts(const runtime::RuntimeSchema& schema, const BatchRow& row, quint32 type,
-	                                     const QByteArray& payload)
+	                                     const QByteArray& payload, bool shown = false)
 	{
 		if (payload.isEmpty())
 			return {};
@@ -1316,6 +1318,8 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			return {};
 		ValueModel sentValues;
 		sentValues.resetSnapshot(store);
+		if (shown)
+			return sentValues.allTexts();
 		// Every row a person may have opened: the first 128 of each level.
 		QVector<QModelIndex> stack{QModelIndex{}};
 		while (!stack.isEmpty()) {

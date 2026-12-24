@@ -134,6 +134,8 @@ Item {
     // Measured from the text, never from the elided label, so a narrow column
     // never reports a narrow value.
     readonly property real textWidth: isAggregate ? 0 : Math.ceil(shownMetrics.advanceWidth) + unitSlot
+    // Its editor has the keyboard.
+    readonly property bool typing: input.activeFocus || choice.activeFocus || choice.popup.activeFocus
     // Nothing opens: changes are off, or the owner is busy. The value stays.
     property bool locked: false
     // Writes text into the row; returns whether the text is a value.
@@ -211,6 +213,10 @@ Item {
     // word with its code.
     readonly property bool numeric: valueWord.length > 0
         || /^(?:[usi](?:8|16|32|64)|f(?:32|64)|u?int(?:8|16|32|64)|float(?:32|64)|bool)$/.test(typeText)
+    // Every value ends there, an enum's name too: its owner's table keeps one
+    // edge for the column (DE-3).
+    property bool endAligned: false
+    QtObject { id: edge; readonly property bool right: cell.numeric || cell.endAligned }
     readonly property bool floating: /^(?:f(?:32|64)|float(?:32|64))$/.test(typeText)
     readonly property bool choices: editorKind === "bool" || editorKind === "enum"
     readonly property bool draftMode: typeof commitText === "function"
@@ -617,7 +623,7 @@ Item {
                     : cell.changed ? Theme.info : Theme.textPrimary
                 font.family: Type.fixedFamily
                 font.italic: cell.stale
-                horizontalAlignment: cell.numeric ? Text.AlignRight : Text.AlignLeft
+                horizontalAlignment: edge.right ? Text.AlignRight : Text.AlignLeft
                 // The dash is said in words, with the unit it will be read in.
                 Accessible.name: cell.noValue ? (cell.unit.length > 0 ? qsTr("not read, unit %1").arg(cell.unit) : qsTr("not read"))
                     : cell.unit.length > 0 ? qsTr("%1 %2").arg(text).arg(cell.unit) : text
@@ -725,7 +731,7 @@ Item {
                 text: cell.pendingText
                 font.family: Type.fixedFamily
                 color: cell.highlighted ? Theme.selectedForeground : Theme.textSecondary
-                horizontalAlignment: cell.numeric ? Text.AlignRight : Text.AlignLeft
+                horizontalAlignment: edge.right ? Text.AlignRight : Text.AlignLeft
             }
             // Past 400 ms a 2 px line along the bottom of the value's line;
             // with reduced motion a still one.
@@ -821,7 +827,7 @@ Item {
                 topPadding: 0
                 bottomPadding: 0
                 verticalAlignment: TextInput.AlignVCenter
-                horizontalAlignment: cell.numeric || cell.manualCode ? TextInput.AlignRight : TextInput.AlignLeft
+                horizontalAlignment: edge.right || cell.manualCode ? TextInput.AlignRight : TextInput.AlignLeft
                 font.family: Type.fixedFamily
                 color: Theme.textPrimary
                 selectByMouse: true
@@ -918,7 +924,7 @@ Item {
                     + (contentItem && typeof contentItem.leftPadding === "number"
                        ? contentItem.leftPadding + contentItem.rightPadding : 0))
                 width: Math.min(parent.width + Math.max(0, cell.editorRoom), needed)
-                x: cell.numeric || width > parent.width ? parent.width - width : 0
+                x: edge.right || width > parent.width ? parent.width - width : 0
                 implicitContentWidthPolicy: ComboBox.WidestText
                 // The list never cuts a choice either: as wide as the widest in
                 // the current one's weight, its right edge on the box's.
@@ -1024,9 +1030,10 @@ Item {
         // held text's reason, or a note under the closed cell. Its height is
         // its laid-out text, with `spacing` below, so the row's focus frame
         // never covers it. One line right-aligned on the value's edge when it
-        // fits left of it to the name; else on the column group's edge; else
-        // wrapped from the name's x, up to three lines, then cut, the whole
-        // in its tooltip and the editor's description.
+        // fits left of it to the name; else on the column group's edge, or
+        // from the name's x where the group runs far past the value (DE-3);
+        // else wrapped from the name's x, up to three lines, then cut, the
+        // whole in its tooltip and the editor's description.
         Item {
             id: captionBox
             objectName: "valueCaptionBox"
@@ -1074,7 +1081,7 @@ Item {
                 readonly property bool nearFits: natural <= nearRoom
                 readonly property bool wraps: natural > allRoom
                 x: -cell.captionRoom
-                width: nearFits ? nearRoom : allRoom
+                width: nearFits ? nearRoom : cell.endAligned ? Math.min(natural, allRoom) : allRoom
                 textFormat: Text.PlainText
                 wrapMode: wraps ? Text.Wrap : Text.NoWrap
                 maximumLineCount: 3

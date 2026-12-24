@@ -1,9 +1,9 @@
-// Field/Command/Service Details (family spec C, Details layout spec): one
-// stack from the top at natural height - the path with the panel's one
-// action, line 2 in words, one status line, then each section's table under
-// its own heading row - in one scroll. Every table shows its whole structure,
-// with "–" for values not read or called yet. The host owns the provider,
-// buffers and all I/O. MIT.
+// Field/Command/Service Details (family spec C, Details layout spec, DE-3):
+// one stack from the top at natural height - the path with the panel's own
+// action, one status line, then each section's table under its own heading row,
+// with the endpoint's facts beside it, or above it where they do not fit - in
+// one scroll. Every table shows its whole structure, with "–" for values not
+// read or called yet. The host owns the provider, buffers and all I/O. MIT.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -85,8 +85,10 @@ ThemedPane {
         if (tree)
             tree.revealGroup(path)
     }
-    // Words before line 2, as the Batch's pane says "Item 3 · ".
+    // Words before line 2, as the Batch's pane says "Item 3 · "; and the same
+    // as the first of the facts beside a table, "3", its lines parted by "\n".
     property string infoPrefix: ""
+    property string infoItem: ""
     // Replaces the header's own actions (Read, Cancel, Apply, Execute, Call).
     property Component actionsComponent: null
     // What the panel says with nothing selected, where the title would be.
@@ -97,24 +99,35 @@ ThemedPane {
     // The selection is what was kept when the connection dropped (DE-5): shown
     // as it was last read, with nothing to press that needs a device.
     readonly property bool retained: !!details && details.retained === true
-    // A draft whose values the device gave: over anything else (a structure
-    // not read, values from before a change) a Read is what comes next.
-    readonly property bool draftOpen: {
-        void valueModelRevision
-        return editing && !(valuesModel && valuesModel.shape === true)
+    // The value cell whose editor is open, or was last.
+    QtObject {
+        id: editor
+        property Item cell: null
+        property string path: ""
+        readonly property bool open: cell !== null && cell.open === true
+        // It holds what is no value or is past the device's range: nothing is
+        // sent from under it.
+        readonly property bool refuses: open && cell.invalid === true
+        function note(which, rowPath) {
+            cell = which
+            path = rowPath
+            if (unsaid.path === rowPath)
+                unsaid.words = ""
+        }
+        // The link ends under it: it closes as a click away closes it.
+        function close() {
+            if (!open)
+                return
+            const held = cell.typing === true
+            unsaid.selection = panel.selection
+            unsaid.path = path
+            cell.keep(false, true)
+            unsaid.words = cell.refusal
+            // Whoever was typing goes on from the same row.
+            if (held)
+                titleRow.focusFreed(true)
+        }
     }
-    // The cell whose editor is open, and whether it holds what is no value or
-    // is past the device's range: nothing is sent from under it.
-    property Item openEditor: null
-    property string openPath: ""
-    readonly property bool badInput: openEditor !== null && openEditor.open === true && openEditor.invalid === true
-    function noteEditor(cell, path) {
-        openEditor = cell
-        openPath = path
-        if (unsaid.path === path)
-            unsaid.words = ""
-    }
-    // The link ends under an open editor: it closes as a click away closes it.
     // Text that is no value was in no draft, so it is said under its cell until
     // that is opened again or another endpoint is picked.
     QtObject {
@@ -123,15 +136,6 @@ ThemedPane {
         property string path: ""
         property string words: ""
         function wordsFor(rowPath) { return selection === panel.selection && path === rowPath ? words : "" }
-    }
-    function closeEditor() {
-        const cell = openEditor
-        if (cell === null || cell.open !== true)
-            return
-        unsaid.selection = selection
-        unsaid.path = openPath
-        cell.keep(false, true)
-        unsaid.words = cell.refusal
     }
     readonly property var selectionInfo: details && details.selectionInfo ? details.selectionInfo : ({})
     property int valueModelRevision: 0
@@ -212,9 +216,13 @@ ThemedPane {
     readonly property string idNote: idWords.length > 0 && typeof selectionInfo.fingerprint === "string"
         && selectionInfo.fingerprint.length > 0
         ? qsTr("The ID is for descriptor %1; it changes when the device's model changes.").arg(selectionInfo.fingerprint) : ""
+    // The type and its members are left out while the table's Type column says
+    // them (DE-3).
     readonly property string selectionLine: {
-        if (typeof selectionInfo.detail === "string" && selectionInfo.detail.length > 0)
-            return infoPrefix + [selectionInfo.detail, idWords].filter(part => part.length > 0).join(" · ")
+        const brief = selectionInfo.detailBrief
+        const detail = typeof brief === "string" && brief.length > 0 && typeShown(columns.tableWidth) ? brief : selectionInfo.detail
+        if (typeof detail === "string" && detail.length > 0)
+            return infoPrefix + [detail, idWords].filter(part => part.length > 0).join(" · ")
         const parts = [selectedCategory === 2 ? qsTr("Command") : selectedCategory === 3 ? qsTr("Service") : qsTr("Field")]
         if (typeof selectionInfo.typeText === "string" && selectionInfo.typeText.length > 0)
             parts.push(selectionInfo.typeText)
@@ -241,6 +249,50 @@ ThemedPane {
         const map = modbusMap
         void (map ? map.state : "")
         return selectedCategory >= 1 && hasSelection && map ? map.line(selection) : ""
+    }
+    QtObject {
+        id: facts
+        readonly property string modbusHelp: panel.selectedCategory === 1
+            ? qsTr("Where a Modbus master reads this Field. Right-click to copy.")
+            : qsTr("Where a Modbus master calls it and reads its answer. Right-click to copy.")
+        // The same as facts beside the table (DE-3): what the table does not show.
+        // A Command's and a Service's type names have no row there, so they stay.
+        readonly property var list: {
+            if (!columns.beside)
+                return []
+            const info = panel.selectionInfo
+            const out = []
+            const add = function(label, text, tip, menu) {
+                if (typeof text === "string" && text.length > 0)
+                    out.push({ label: label, text: text, tip: tip || "", menu: menu === true })
+            }
+            const size = function(bytes) {
+                return typeof bytes !== "number" ? "" : bytes === 1 ? qsTr("1 byte") : qsTr("%L1 bytes").arg(bytes)
+            }
+            const typed = function(type, bytes) {
+                return [type, size(bytes)].filter(part => typeof part === "string" && part.length > 0).join("\n")
+            }
+            add(qsTr("Item"), panel.infoItem)
+            add(qsTr("Kind"), typeof info.kindText === "string" ? info.kindText
+                : panel.commandSelected ? qsTr("Command") : panel.serviceSelected ? qsTr("Service") : qsTr("Field"))
+            if (panel.selectedCategory === 1) {
+                if (!panel.typeShown(columns.tableWidth))
+                    add(qsTr("Type"), info.typeText)
+                add(qsTr("Size"), size(info.wireBytes))
+            } else {
+                // One that takes or gives nothing says so in its table.
+                if (info.wireBytes !== 0)
+                    add(qsTr("Request"), typed(info.typeText, info.wireBytes))
+                if (panel.serviceSelected && info.responseWireBytes !== 0)
+                    add(qsTr("Response"), typed(info.responseTypeText, info.responseWireBytes))
+            }
+            if (panel.idWords.length > 0)
+                add(qsTr("ID"), qsTr("%1 (%2)").arg(info.idText).arg(info.idWire), panel.idNote)
+            const map = panel.modbusMap
+            const parts = panel.modbusLine.length > 0 && map && typeof map.facts === "function" ? map.facts(panel.selection) : []
+            add(qsTr("Modbus"), parts.length > 0 ? parts.join("\n") : panel.modbusLine, modbusHelp, true)
+            return out
+        }
     }
     // The status line: {text, failed, tip}, the state said once. A provider
     // that says it (detailsStatus) is taken at its word; otherwise it is made
@@ -324,7 +376,7 @@ ThemedPane {
     }
     readonly property var userEms: {
         void columnLayout.revision
-        return {value: columnLayout.widthEms("value"), range: columnLayout.widthEms("range"),
+        return {name: columnLayout.widthEms("name"), value: columnLayout.widthEms("value"), range: columnLayout.widthEms("range"),
                 type: columnLayout.widthEms("type")}
     }
     // A width the user gave, in pixels at this zoom; never past 60 % of the table.
@@ -335,7 +387,35 @@ ThemedPane {
     readonly property string typeVisibility: { void columnLayout.revision; return columnLayout.visibility("type") }
     // Type before Value, as the user may put it.
     readonly property bool typeFirst: { void columnLayout.revision; return columnLayout.indexOf("type") < columnLayout.indexOf("value") }
+    // The tables of an endpoint without arrays are laid out from the left, with
+    // its facts beside them where they fit (DE-3); one with an array hangs its
+    // columns from the right edge, as the functions below say.
+    FormColumns {
+        id: columns
+        active: form.compact
+        texts: form.texts
+        nameFont: panel.font
+        order: { void columnLayout.revision; return ["value", "range", "type"].sort((a, b) => columnLayout.indexOf(a) - columnLayout.indexOf(b)) }
+        stored: panel.userEms
+        typeVisibility: panel.typeVisibility
+        rangeVisibility: ranges.visibility
+        typeHeld: dragged.typeHeld
+        rangeHeld: dragged.rangeHeld
+        rangeDeclared: ranges.declared
+        rangeNeed: ranges.natural
+        valueSeen: panel.valueSeen
+        numberSeen: panel.numberSeen
+        typeSeen: panel.typeSeen
+        typeShortSeen: panel.typeShortSeen
+        namesSeen: form.names
+        unitSeen: panel.widestUnit
+        paneWidth: panel.width
+        bodyWidth: bodyColumn.width
+        barWidth: bodyBar.implicitWidth
+    }
     function valueWidth(width) {
+        if (form.compact)
+            return columns.at(width).cells.value.width
         const user = userWidth("value", width)
         return user > 0 ? Math.max(Type.bodyPixels * 4.2, numberSeen, user) : form.valueWidth(width)
     }
@@ -353,17 +433,26 @@ ThemedPane {
     // whole column reads "…::Config" while the full names would leave Name
     // less than 7.2 body heights.
     function typeScopesCut(width) {
+        if (form.compact)
+            return columns.at(width).scopesCut
         return userWidth("type", width) <= 0 && typeNarrowWidth() < typeWideWidth()
             && ranges.roomBeside(width, typeWideWidth()) < 0
     }
     function typeWidth(width) {
+        if (form.compact) {
+            const type = columns.at(width).cells.type
+            return type ? type.width : 0
+        }
         const user = userWidth("type", width)
         return user > 0 ? Math.max(Type.bodyPixels * 1.5, user) : typeScopesCut(width) ? typeNarrowWidth() : typeWideWidth()
     }
     // Type shows while Name keeps 7.2 body heights, 7.5 beside a Range column,
     // and never where Range itself had to give way (DE-2) - or always, or
     // never, as the user chose in the header's menu.
-    function typeByRoom(width) { return ranges.typeFits(width) && ranges.roomBeside(width, typeWidth(width)) >= 0 }
+    function typeByRoom(width) {
+        return form.compact ? columns.at(width).typeByRoom
+                            : ranges.typeFits(width) && ranges.roomBeside(width, typeWidth(width)) >= 0
+    }
     // Held while a line is dragged: a column that came or went by room would
     // take the line from under the pointer.
     QtObject { id: dragged; property var typeHeld: null; property var rangeHeld: null }
@@ -381,9 +470,17 @@ ThemedPane {
         readonly property string visibility: { void columnLayout.revision; return columnLayout.visibility("range") }
         readonly property real natural: declared
             ? Math.ceil(Math.max(rangeWidestText.advanceWidth, rangeHeadingText.advanceWidth)) + 1 : 0
-        function width(table) { return Math.max(natural, panel.userWidth("range", table)) }
-        function byRoom(table) { return declared && panel.nameRoom(table, width(table)) >= Type.bodyPixels * 7.2 }
+        function width(table) {
+            const cell = form.compact ? columns.at(table).cells.range : undefined
+            return cell ? cell.width : Math.max(natural, panel.userWidth("range", table))
+        }
+        function byRoom(table) {
+            return form.compact ? columns.at(table).rangeByRoom
+                                : declared && panel.nameRoom(table, width(table)) >= Type.bodyPixels * 7.2
+        }
         function shown(table) {
+            if (form.compact)
+                return columns.at(table).cells.range !== undefined
             return !declared || visibility === "hidden" ? false : visibility === "shown" ? true
                  : dragged.rangeHeld !== null ? dragged.rangeHeld === true : byRoom(table)
         }
@@ -396,6 +493,8 @@ ThemedPane {
         }
         // The columns right of Name that show, in the user's order.
         function order(table) {
+            if (form.compact)
+                return columns.at(table).order
             void columnLayout.revision
             const list = ["value"]
             if (shown(table))
@@ -409,6 +508,10 @@ ThemedPane {
         }
         // They hang from the right edge.
         function x(id, table) {
+            if (form.compact) {
+                const cell = columns.at(table).cells[id]
+                return cell ? cell.x : table - Type.padding
+            }
             const list = order(table)
             let right = table - Type.padding
             for (let at = list.length - 1; at >= 0; --at) {
@@ -428,6 +531,8 @@ ThemedPane {
         }
     }
     function typeShown(width) {
+        if (form.compact)
+            return columns.at(width).cells.type !== undefined
         return typeVisibility === "shown" ? true : typeVisibility === "hidden" ? false
              : dragged.typeHeld !== null ? dragged.typeHeld === true : typeByRoom(width)
     }
@@ -439,6 +544,8 @@ ThemedPane {
     function nameEnd(width) { return firstX(width) - Type.columnGap }
     // The header's columns of a table this wide, left to right.
     function columnCells(width) {
+        if (form.compact)
+            return columns.headerCells(width, {name: qsTr("Name"), value: qsTr("Value"), range: qsTr("Range"), type: qsTr("Type")})
         const order = ranges.order(width)
         // Name keeps the room that lets the last automatic column show by itself.
         const room = typeShown(width) && typeVisibility === "auto" ? ranges.roomBeside(width, typeWidth(width))
@@ -477,22 +584,6 @@ ThemedPane {
             return most
         }
     }
-    // The panel's one primary action: Apply, Execute or Call.
-    component AccentButton: Button {
-        font.weight: Type.headingWeight
-        palette.button: Theme.accent
-        palette.buttonText: Theme.accentForeground
-        palette.brightText: Theme.accentForeground
-        palette.disabled.button: Theme.surfaceDisabled
-        palette.disabled.buttonText: Theme.textDisabled
-    }
-    // An action that says what it is doing while it runs: "Reading…" in
-    // place of "Read", as wide as the wider of its two words so nothing
-    // beside it moves.
-    component ActionMetrics: TextMetrics {
-        required property Button button
-        font: button.font
-    }
     // A footnote under its table: one caption line at the rows' names,
     // elided, the whole of it in the tooltip.
     component Footnote: Label {
@@ -525,7 +616,7 @@ ThemedPane {
 
     // Ctrl+Enter: Apply a draft, Execute a Command, Call a Service.
     function primaryAction() {
-        if (!showSelection || !hasSelection || actionsComponent !== null || badInput)
+        if (!showSelection || !hasSelection || actionsComponent !== null || editor.refuses)
             return false
         if (commandSelected)
             return calls && calls.canExecute ? (calls.executeCommand(), true) : false
@@ -616,6 +707,8 @@ ThemedPane {
         bodyScroll.contentY = 0
         if (selectedPath.length > 0 && selectedPath !== unsaid.selection)
             unsaid.words = ""
+        if (!editor.open)
+            editor.path = ""
     }
     readonly property bool providerBusy: !!details && details.busy
     // An action ran and ended: the status line's time flashes once, so a
@@ -623,12 +716,12 @@ ThemedPane {
     // glyph and words say it.
     property bool wasBusy: false
     property int statusFlashes: 0
-    readonly property bool statusFlashing: statusFlash.running
+    readonly property bool statusFlashing: statusRow.flashing
     function flashStatus() {
-        if (reducedMotion || statusInfo.failed === true || statusTime.text.length === 0 || !statusTime.fits)
+        if (reducedMotion || statusInfo.failed === true || !statusRow.canFlash)
             return
         ++statusFlashes
-        statusFlash.restart()
+        statusRow.flash()
     }
     onProviderBusyChanged: {
         if (providerBusy) {
@@ -791,7 +884,8 @@ ThemedPane {
             cells: panel.columnCells(heading.tableWidth)
             gap: Type.columnGap
             guideHeight: heading.view ? heading.view.height : 0
-            fromRight: true
+            fromRight: !form.compact
+            spare: form.compact ? columns.at(heading.tableWidth).spare : 0
             automatic: ({range: ranges.byRoom(heading.tableWidth), type: panel.typeByRoom(heading.tableWidth)})
             onResizingChanged: {
                 const range = resizing >= 0 ? ranges.shown(heading.tableWidth) : null
@@ -814,44 +908,32 @@ ThemedPane {
     // Bumped when the columns are measured again (zoom, another selection).
     property int columnEpoch: 0
 
-    // The form is no wider than it reads: the title row and the tables of a
-    // simple endpoint stop at 34 em; the status and technical lines do not.
-    // The provider says which from the type. An endpoint keeps its answer while
-    // the device is away and the provider has nothing to say.
+    // How the endpoint's tables are laid out. The provider says it from the
+    // type; an endpoint keeps its answer while the device is away and the
+    // provider has nothing to say.
     QtObject {
         id: form
         property string scope: ""
+        // No array in it: the columns stand from the left (FormColumns).
         property bool compact: false
+        // What the provider says of its widest texts.
+        property var texts: ({})
         // The right end of the longest name, by its row's place in the tree.
         property real names: 0
-        // Value's own width, before the user sizes it.
+        // Value's own width beside an array, before the user sizes it.
         function valueWidth(table) {
             const most = Math.max(Math.min(Type.bodyPixels * 16.5, table * 0.4), panel.numberSeen)
             return Math.min(Math.max(Type.bodyPixels * 4.2, panel.valueSeen), most)
         }
-        // A Range column takes what it needs past a short range's room.
-        readonly property real least: Math.round(Type.bodyPixels * 34
-            + (ranges.visibility === "hidden" ? 0 : Math.max(0, ranges.natural - Type.bodyPixels * 6)))
-        // Nor is a name cut beside free room: the form gives it 12 em more at
-        // most. By the columns' own widths, so a dragged line moves no edge.
-        readonly property real nameRoom: least - Type.padding - valueWidth(least) - Type.columnGap
-            - (ranges.declared && ranges.visibility !== "hidden" ? ranges.natural + Type.columnGap : 0)
-            - (panel.typeVisibility !== "hidden" ? panel.typeNarrowWidth() + Type.columnGap : 0)
-        readonly property real width: compact
-            ? least + Math.ceil(Math.max(0, Math.min(Type.bodyPixels * 12, names - nameRoom)))
-            : Number.POSITIVE_INFINITY
         function decide() {
-            const said = panel.selectionInfo.compactForm
+            const said = typeof panel.selectionInfo.compactForm === "boolean"
+            if (!said && scope === panel.memoryScope)
+                return
             const range = panel.selectionInfo.widestRange
-            if (typeof said === "boolean") {
-                scope = panel.memoryScope
-                compact = said
-                ranges.widest = typeof range === "string" ? range : ""
-            } else if (scope !== panel.memoryScope) {
-                scope = panel.memoryScope
-                compact = false
-                ranges.widest = typeof range === "string" ? range : ""
-            }
+            scope = panel.memoryScope
+            texts = said ? panel.selectionInfo : ({})
+            compact = said && panel.selectionInfo.compactForm
+            ranges.widest = typeof range === "string" ? range : ""
         }
     }
     onSelectionInfoChanged: form.decide()
@@ -977,7 +1059,8 @@ ThemedPane {
     // After a model reset: defaults, then what the user had opened, shallowest
     // first; a path that no longer exists is dropped; last the current row -
     // only one the user made current (a click, a key): a restore never makes
-    // one of its own, so a table shows no selection the user did not choose.
+    // one of its own, so a table shows no selection the user did not choose
+    // (but the focus always shows: showFocus() below).
     function restoreFolds(view) {
         const model = view.model
         if (!view || !model)
@@ -1018,11 +1101,16 @@ ThemedPane {
                 ? model.indexOfPath(memory.currentPath(memoryScope, view.section)) : undefined
             if (index && index.valid) {
                 const row = view.rowAtIndex(index)
+                // Rows opened just now are counted when the table is laid out:
+                // without it the row, and the focus on it, were lost now and then.
+                if (row >= view.rows)
+                    view.forceLayout()
                 if (row >= 0)
                     setCurrentRow(view, row)
             }
         }
         view.noteBusy = false
+        view.showFocus()
         view.scheduleActive()
     }
     // A response row has Properties only where the backend declares something
@@ -1078,6 +1166,8 @@ ThemedPane {
     }
     // Keys for a tree table (spec E); true when the key was taken.
     function treeKey(view, event) {
+        if (view.showByKey(event))
+            return true
         const row = view.currentIndexRow()
         // A grid row (DT-1): Left and Right move between its cells; Left
         // from the first goes to the array, as from any element.
@@ -1283,8 +1373,10 @@ ThemedPane {
             border.color: measuredValue.highlighted ? Theme.selectedForeground : Theme.outline
         }
         property string path: ""
-        onOpenChanged: if (open) panel.noteEditor(measuredValue, path)
-        unitWidth: Math.max(ownUnitWidth, panel.widestUnit)
+        onOpenChanged: if (open) editor.note(measuredValue, path)
+        // A word ends where the digits end, in a table of values (DE-3).
+        endAligned: form.compact
+        unitWidth: Math.max(ownUnitWidth, form.compact ? columns.unitWidth : panel.widestUnit)
         onOwnUnitWidthChanged: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
         Component.onCompleted: if (ownUnitWidth > panel.widestUnit) panel.widestUnit = ownUnitWidth
         Connections {
@@ -1362,6 +1454,11 @@ ThemedPane {
         property int activeFrom: 0
         property int activeTo: -1
         function updateStep() {
+            // Every name whole at whole indents: nothing to give way for.
+            if (form.compact && panel.nameEnd(width) >= columns.nameNeed) {
+                step = Type.indent
+                return
+            }
             // The deepest name's room less its glyph's slot (the kinds design, F).
             const room = panel.nameEnd(width) - (Type.padding + Type.indent) - 6 * Type.bodyPixels
                        - Type.iconSize - Type.spacing
@@ -1409,7 +1506,28 @@ ThemedPane {
                 panel.ensureVisible(tree, tree.currentIndexRow()) } }
         // Tab into a table with no current row makes its first row current,
         // so the focus shows at once (WCAG 2.4.7); a click makes its own row.
-        onActiveFocusChanged: if (activeFocus && rows > 0 && currentIndexRow() < 0) firstRow.restart()
+        onActiveFocusChanged: {
+            if (!activeFocus)
+                unshown = false
+            showFocus()
+        }
+        // Again once rows made anew stand under a focus that stayed (DE-3).
+        function showFocus() {
+            if (activeFocus && !unshown && rows > 0 && currentIndexRow() < 0)
+                firstRow.restart()
+        }
+        // The focus of a button that was clicked, not reached by the keys: no
+        // row is made current for it until a key is pressed. An arrow then
+        // stops at the first row; true when it did.
+        property bool unshown: false
+        function showByKey(event) {
+            if (!unshown || rows === 0 || currentIndexRow() >= 0 || (event.modifiers & ~(Qt.KeypadModifier | Qt.ShiftModifier))
+                || [Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_AltGr].indexOf(event.key) >= 0)
+                return false
+            unshown = false
+            panel.setCurrentRow(tree, 0)
+            return [Qt.Key_Up, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_PageDown].indexOf(event.key) >= 0
+        }
         Timer {
             id: firstRow
             interval: 0
@@ -1434,8 +1552,10 @@ ThemedPane {
                         tree.collapse(r)
                 tree.noteBusy = false
                 for (const child of tree.contentItem.children)
-                    if (child.visible && child.treeView === tree)
+                    if (child.visible && child.treeView === tree) {
                         child.visible = false
+                        child.aside = true
+                    }
             }
         }
 
@@ -1775,7 +1895,7 @@ ThemedPane {
                     unit: cellRow.gridCount > 0 && typeof cellRow.gridCells[0].unit === "string" ? cellRow.gridCells[0].unit : ""
                     unitWidth: panel.widestUnit
                     reducedMotion: panel.reducedMotion
-                    onOpenCellChanged: if (openCell) panel.noteEditor(openCell, cellRow.cellPath)
+                    onOpenCellChanged: if (openCell) editor.note(openCell, cellRow.cellPath)
                     setText: cellRow.cellSetText
                     limitsCheck: cellRow.cellLimitsCheck
                     stepText: cellRow.cellStepText
@@ -1931,328 +2051,97 @@ ThemedPane {
                         : panel.categoryFilter === 2 ? qsTr("Select a Command") : qsTr("Select a Service")
                     color: Theme.textMuted
                 }
-                ColumnLayout {
-                    objectName: "endpointHeader"
+                EndpointTitleRow {
+                    id: titleRow
+                    panel: panel
+                    available: bodyColumn.width - 2 * Type.padding
+                    strip: noticeStrip
+                    wide: columns.wide
+                    factsBeside: columns.beside
+                    inputRefused: editor.refuses
+                    // Over a structure not read, or values from before a change,
+                    // a Read is what comes next; over the device's own, Apply.
+                    draftOpen: {
+                        void panel.valueModelRevision
+                        return panel.editing && !(panel.valuesModel && panel.valuesModel.shape === true)
+                    }
+                    // A backend may refuse, or keep the switch to itself.
+                    onAllowed: {
+                        try {
+                            panel.details.allowMutations = true
+                        } catch (error) {
+                            console.warn("Changes could not be allowed: " + error)
+                        }
+                    }
+                    // The table's current row takes the focus, the value edited
+                    // after Cancel and Apply - never the next button, so a second
+                    // Enter writes and executes nothing (DE-3). With no table the
+                    // panel itself holds it.
+                    onFocusFreed: shown => {
+                        // Hidden or disabled whole, the panel has no place for it.
+                        if (!panel.visible || !panel.enabled)
+                            return
+                        const view = panel.showMetadata && metadataLoader.item ? metadataLoader.item.table
+                                   : valueSlot.visible && valueTree.rows > 0 ? valueTree
+                                   : responseSlot.visible && responseTree.rows > 0 ? responseTree : null
+                        if (view === null) {
+                            panel.forceActiveFocus()
+                            return
+                        }
+                        const values = panel.valuesModel
+                        if (view === valueTree && editor.path.length > 0 && (panel.editing || view.currentIndexRow() < 0)
+                            && typeof values.indexOfPath === "function") {
+                            const index = values.indexOfPath(editor.path)
+                            panel.setCurrentRow(view, index && index.valid ? view.rowAtIndex(index) : -1)
+                        }
+                        view.unshown = !shown
+                        view.forceActiveFocus()
+                    }
                     visible: panel.showSelection && panel.hasSelection
                     Layout.fillWidth: true
                     Layout.topMargin: hostHeader.visible ? Type.groupSpacing : 0
                     Layout.leftMargin: Type.padding
                     Layout.rightMargin: Type.padding
-                    // A path longer than a simple form widens this row alone,
-                    // with room kept for Cancel and Apply.
-                    Layout.maximumWidth: Math.max(form.width - 2 * Type.padding, selectionHeader.pathWidth)
-                    spacing: 0
-                    // The title row: the path on L, the actions ending on R. They
-                    // share the row down to a title of six characters; only below
-                    // that do the actions take their own row, at the right.
-                    GridLayout {
-                        id: selectionHeader
-                        objectName: "endpointTitleRow"
-                        Layout.fillWidth: true
-                        readonly property real actionsWidth: panel.actionsComponent !== null ? hostActions.implicitWidth
-                                                                                             : selectionActions.implicitWidth
-                        readonly property bool wraps: width - actionsWidth - Type.groupSpacing < Type.bodyPixels * 6
-                        columns: wraps ? 1 : 2
-                        readonly property real pathWidth: titleLabel.implicitWidth + Type.groupSpacing
-                            + (panel.actionsComponent !== null || panel.selectedCategory !== 1 ? actionsWidth
-                               : refreshButton.implicitWidth + cancelButton.implicitWidth + applyButton.implicitWidth
-                                 + 2 * Type.groupSpacing)
-                        columnSpacing: Type.groupSpacing; rowSpacing: Type.tight
-                        // The title is a breadcrumb (the review's 14.3): the
-                        // path label with its leaf DemiBold; each group before
-                        // it a link that shows the group in the Device tree.
-                        // One Tab stop: Left and Right move between the
-                        // groups, Enter shows one.
-                        PathLabel {
-                            id: titleLabel
-                            objectName: "endpointSelectionTitle"
-                            path: panel.title
-                            font: panel.font
-                            leafWeight: Type.headingWeight
-                            interactive: true
-                            Layout.fillWidth: true; Layout.minimumWidth: 0
-                            Layout.preferredHeight: Type.controlHeight
-                            Accessible.role: Accessible.Heading
-                            onSegmentActivated: function(groupPath) { panel.revealGroup(groupPath) }
-                        }
-                        Loader {
-                            id: hostActions
-                            objectName: "endpointHostActions"
-                            active: panel.actionsComponent !== null
-                            visible: active
-                            sourceComponent: panel.actionsComponent
-                            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                            Layout.preferredHeight: Type.controlHeight
-                        }
-                        RowLayout {
-                            id: selectionActions
-                            objectName: "endpointSelectionActions"
-                            visible: panel.actionsComponent === null
-                            spacing: Type.groupSpacing
-                            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                            // The cells are the editor: a draft exists from the first
-                            // change, and only then are there Cancel and Apply.
-                            Button {
-                                id: refreshButton
-                                objectName: "refreshButton"
-                                readonly property bool working: panel.providerBusy && panel.selectedCategory === 1
-                                text: working ? qsTr("Reading…") : qsTr("Read")
-                                visible: !!panel.fieldActions && !panel.commandSelected && !panel.serviceSelected && !panel.draftOpen
-                                enabled: !working && !!panel.fieldActions && panel.fieldActions.canRefresh
-                                onClicked: panel.fieldActions.refresh()
-                                Layout.preferredHeight: Type.controlHeight
-                                Layout.minimumWidth: Math.ceil(readWords.advanceWidth) + leftPadding + rightPadding
-                                ActionMetrics { id: readWords; button: refreshButton; text: qsTr("Reading…") }
-                                ToolTip.visible: hovered; ToolTip.delay: 700; ToolTip.text: qsTr("Read this Field from the device")
-                            }
-                            Button {
-                                id: cancelButton
-                                objectName: "cancelEditButton"; text: qsTr("Cancel")
-                                visible: !!panel.fieldActions && panel.editing && !panel.commandSelected && !panel.serviceSelected
-                                enabled: !panel.providerBusy; onClicked: panel.fieldActions.cancelEdit()
-                                Layout.preferredHeight: Type.controlHeight
-                                ToolTip.visible: hovered; ToolTip.delay: 700
-                                ToolTip.text: qsTr("Put back the values read; nothing is written")
-                            }
-                            AccentButton {
-                                id: applyButton
-                                objectName: "applyButton"
-                                readonly property bool working: panel.providerBusy && panel.selectedCategory === 1
-                                text: working ? qsTr("Applying…") : qsTr("Apply")
-                                visible: !!panel.fieldActions && panel.editing && !panel.commandSelected && !panel.serviceSelected
-                                enabled: !working && !!panel.fieldActions && panel.fieldActions.canApply && !panel.badInput
-                                onClicked: panel.fieldActions.apply()
-                                Layout.preferredHeight: Type.controlHeight
-                                Layout.minimumWidth: Math.ceil(applyWords.advanceWidth) + leftPadding + rightPadding
-                                ActionMetrics { id: applyWords; button: applyButton; text: qsTr("Applying…") }
-                                ToolTip.visible: hovered; ToolTip.delay: 700
-                                ToolTip.text: qsTr("Write once, then read the device again (Ctrl+Enter). Undo does not take a write back.")
-                                Accessible.description: ToolTip.text
-                            }
-                            AccentButton {
-                                id: executeButton
-                                objectName: "executeButton"
-                                readonly property bool working: panel.providerBusy && panel.selectedCategory === 2
-                                text: working ? qsTr("Executing…") : qsTr("Execute")
-                                visible: !!panel.calls && panel.commandSelected
-                                enabled: !working && !!panel.calls && panel.calls.canExecute && !panel.badInput
-                                onClicked: panel.calls.executeCommand()
-                                Layout.preferredHeight: Type.controlHeight
-                                Layout.minimumWidth: Math.ceil(executeWords.advanceWidth) + leftPadding + rightPadding
-                                ActionMetrics { id: executeWords; button: executeButton; text: qsTr("Executing…") }
-                                ToolTip.visible: hovered; ToolTip.delay: 700
-                                ToolTip.text: qsTr("Send the Command once (Ctrl+Enter). Undo does not take it back.")
-                                Accessible.description: ToolTip.text
-                            }
-                            AccentButton {
-                                id: callButton
-                                objectName: "callServiceButton"
-                                readonly property bool working: panel.providerBusy && panel.selectedCategory === 3
-                                text: working ? qsTr("Calling…") : qsTr("Call")
-                                visible: !!panel.calls && panel.serviceSelected
-                                enabled: !working && !!panel.calls && panel.calls.canCallService && !panel.badInput
-                                onClicked: panel.calls.callService()
-                                Layout.preferredHeight: Type.controlHeight
-                                Layout.minimumWidth: Math.ceil(callWords.advanceWidth) + leftPadding + rightPadding
-                                ActionMetrics { id: callWords; button: callButton; text: qsTr("Calling…") }
-                                ToolTip.visible: hovered; ToolTip.delay: 700
-                                ToolTip.text: qsTr("Send one request (Ctrl+Enter). Undo does not take it back.")
-                                Accessible.description: ToolTip.text
-                            }
-                        }
-                    }
                 }
-                // The status line, under the title: what happened last, or what is
-                // happening, once; a failure has its glyph and the reason in the primary text colour.
-                RowLayout {
-                    objectName: "endpointStatus"
-                    visible: (panel.showSelection && panel.hasSelection && panel.statusInfo.text.length > 0)
-                        || panel.retainedText.length > 0
+                // The status line, under the title at every width.
+                EndpointStatus {
+                    id: statusRow
+                    readonly property bool past: panel.retainedText.length > 0
+                    visible: (panel.showSelection && panel.hasSelection) || past
                     Layout.fillWidth: true
                     Layout.topMargin: Type.tight
                     Layout.leftMargin: Type.padding
                     Layout.rightMargin: Type.padding
-                    spacing: Type.spacing
-                    ErrorGlyph {
-                        objectName: "endpointStatusGlyph"
-                        visible: panel.retainedText.length === 0
-                                 && (panel.statusInfo.failed === true || panel.statusInfo.warning === true)
-                        color: panel.statusInfo.warning === true ? Theme.warning : Theme.error
-                        Layout.alignment: Qt.AlignTop
-                        Layout.topMargin: Math.max(0, (statusLine.lineHeightPixels - height) / 2)
-                    }
-                    Label {
-                        id: statusLine
-                        objectName: "endpointStatusLine"
-                        Layout.fillWidth: true
-                        readonly property real lineHeightPixels: statusMetrics.height
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 2
-                        elide: Text.ElideRight
-                        font.pointSize: Type.caption
-                        text: panel.retainedText.length > 0 ? panel.retainedText : panel.statusInfo.text
-                        color: panel.retainedText.length === 0
-                               && (panel.statusInfo.failed === true || panel.statusInfo.warning === true)
-                               ? Theme.textPrimary : Theme.textSecondary
-                        Accessible.name: text
-                        Accessible.description: typeof panel.statusInfo.tip === "string" ? panel.statusInfo.tip : ""
-                        FontMetrics { id: statusMetrics; font: statusLine.font }
-                        HoverHandler { id: statusHover }
-                        PlainToolTip {
-                            delay: 700
-                            readonly property string tip: typeof panel.statusInfo.tip === "string" ? panel.statusInfo.tip : ""
-                            visible: statusHover.hovered && (tip.length > 0 || statusLine.truncated)
-                            text: statusLine.truncated ? statusLine.text + (tip.length > 0 ? "\n" + tip : "") : tip
-                        }
-                        // The time, flashed once in the accent when an action ends:
-                        // the same glyphs over the line's own, fading out.
-                        Label {
-                            id: statusTime
-                            objectName: "endpointStatusTime"
-                            readonly property var found: /\b\d{1,2}:\d{2}:\d{2}\b/.exec(statusLine.text)
-                            readonly property bool fits: statusLine.lineCount === 1 && !statusLine.truncated
-                            text: found ? found[0] : ""
-                            x: found ? Math.round(statusPrefix.advanceWidth) : 0
-                            y: 0
-                            height: statusLine.lineHeightPixels
-                            textFormat: Text.PlainText
-                            font: statusLine.font
-                            color: Theme.accent
-                            opacity: 0
-                            visible: text.length > 0 && fits
-                            Accessible.ignored: true
-                            TextMetrics {
-                                id: statusPrefix
-                                font: statusLine.font
-                                text: statusTime.found ? statusLine.text.substring(0, statusTime.found.index) : ""
-                            }
-                        }
-                        OpacityAnimator {
-                            id: statusFlash
-                            target: statusTime
-                            from: 1
-                            to: 0
-                            duration: Motion.flash
-                            easing.type: Easing.InQuad
-                        }
-                    }
+                    words: past ? panel.retainedText : panel.statusInfo.text
+                    failed: !past && panel.statusInfo.failed === true
+                    warning: !past && panel.statusInfo.warning === true
+                    tip: typeof panel.statusInfo.tip === "string" ? panel.statusInfo.tip : ""
                 }
-                // What it is, under what happened (the news first).
-                ColumnLayout {
-                    objectName: "endpointIdentity"
-                    visible: panel.showSelection && panel.hasSelection
+                // What it is, under what happened (the news first), where the
+                // table leaves no room beside it.
+                EndpointInfoLines {
+                    visible: panel.showSelection && panel.hasSelection && !columns.beside
                     Layout.fillWidth: true
+                    Layout.topMargin: Type.tight
                     Layout.leftMargin: Type.padding
                     Layout.rightMargin: Type.padding
-                    spacing: 0
-                    // Line 2: what the endpoint is, one line, the whole of it in
-                    // the tooltip and the accessible name.
-                    Label {
-                        id: selectionInfoLabel
-                        objectName: "endpointSelectionInfo"
-                        Layout.fillWidth: true
-                        Layout.topMargin: Type.tight
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                        font.pointSize: Type.caption
-                        color: Theme.textMuted
-                        text: panel.selectionLine
-                        Accessible.name: panel.selectionLine
-                        Accessible.description: panel.contextHelp
-                        HoverHandler { id: infoHover }
-                        PlainToolTip {
-                            objectName: "endpointSelectionInfoToolTip"
-                            delay: 700
-                            visible: infoHover.hovered && (selectionInfoLabel.truncated || panel.idNote.length > 0)
-                            text: panel.idNote.length > 0 ? panel.selectionLine + "\n" + panel.idNote : panel.selectionLine
-                        }
-                    }
-                    // The Modbus line: one line like line 2, the whole of it in the
-                    // tooltip; right-click copies it for a SCADA's configuration.
-                    Label {
-                        id: modbusLineLabel
-                        objectName: "endpointModbusLine"
-                        visible: panel.modbusLine.length > 0
-                        Layout.fillWidth: true
-                        textFormat: Text.PlainText
-                        elide: Text.ElideRight
-                        maximumLineCount: 1
-                        font.pointSize: Type.caption
-                        color: Theme.textMuted
-                        text: qsTr("Modbus %1").arg(panel.modbusLine)
-                        Accessible.name: text
-                        Accessible.description: panel.selectedCategory === 1
-                                                ? qsTr("Where a Modbus master reads this Field. Right-click to copy.")
-                                                : qsTr("Where a Modbus master calls it and reads its answer. Right-click to copy.")
-                        HoverHandler { id: modbusHover }
-                        PlainToolTip {
-                            delay: 700
-                            visible: modbusHover.hovered
-                            text: modbusLineLabel.text + "\n" + qsTr("Right-click to copy.")
-                        }
-                        TapHandler {
-                            acceptedButtons: Qt.RightButton
-                            onTapped: modbusMenu.popup()
-                        }
-                        Menu {
-                            id: modbusMenu
-                            objectName: "endpointModbusMenu"
-                            MenuItem {
-                                objectName: "endpointModbusCopy"
-                                text: qsTr("Copy Modbus Line")
-                                onTriggered: Clipboard.setText(panel.modbusLine)
-                            }
-                        }
-                    }
+                    available: bodyColumn.width - 2 * Type.padding
+                    info: panel.selectionLine
+                    idNote: panel.idNote
+                    help: panel.contextHelp
+                    modbus: panel.modbusLine
+                    modbusHelp: facts.modbusHelp
+                    onModbusMenuRequested: modbusMenu.popup()
                 }
-                // Why an action is off, with the way to turn it on: a routine state,
-                // in the neutral container, read out as an alert.
-                Rectangle {
-                    id: refusalStrip
-                    objectName: "endpointRefusal"
-                    visible: panel.refusalText.length > 0
+                // Where the notice stands when the title row has no room for it.
+                Item {
+                    id: noticeStrip
+                    visible: panel.refusalText.length > 0 && !titleRow.noticeInRow
                     Layout.fillWidth: true
+                    Layout.preferredHeight: titleRow.noticeHeight
                     Layout.topMargin: Type.groupSpacing
                     Layout.leftMargin: Type.padding
                     Layout.rightMargin: Type.padding
-                    implicitHeight: Math.max(Type.controlHeight, refusalRow.implicitHeight + 2 * Type.tight)
-                    radius: Type.radius
-                    color: Theme.neutralContainer
-                    Accessible.role: Accessible.AlertMessage
-                    Accessible.name: panel.refusalText
-                    RowLayout {
-                        id: refusalRow
-                        anchors.fill: parent
-                        anchors.leftMargin: Type.groupSpacing
-                        anchors.rightMargin: Type.tight
-                        spacing: Type.padding
-                        // No pictogram: a host that embeds this panel need not
-                        // register the library's C++ types (ToolIcon) for it.
-                        Label {
-                            objectName: "endpointRefusalText"
-                            Layout.fillWidth: true
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            color: Theme.textPrimary
-                            text: panel.refusalText
-                        }
-                        Button {
-                            objectName: "endpointAllowChanges"
-                            text: qsTr("Allow changes")
-                            flat: true
-                            enabled: !panel.providerBusy
-                            // A backend may refuse, or keep the switch to itself.
-                            onClicked: {
-                                try {
-                                    panel.details.allowMutations = true
-                                } catch (error) {
-                                    console.warn("Changes could not be allowed: " + error)
-                                }
-                            }
-                        }
-                    }
                 }
                 // Section 1: a Field's value, a Command's arguments or a
                 // Service's request - its heading row, its rows (or the quiet
@@ -2262,8 +2151,8 @@ ThemedPane {
                     objectName: "valueSection"
                     visible: panel.showSelection && panel.hasSelection
                     Layout.fillWidth: true
-                    Layout.maximumWidth: form.width
-                    Layout.topMargin: Type.sectionSpacing
+                    Layout.rightMargin: columns.beside ? columns.factsRoom : 0
+                    Layout.topMargin: Type.groupSpacing
                     spacing: 0
                     readonly property string sectionName: panel.selectedCategory === 1 ? ""
                         : panel.selectedCategory === 3 ? qsTr("Request") : qsTr("Arguments")
@@ -2365,6 +2254,7 @@ ThemedPane {
                                         font.family: Type.fixedFamily
                                         color: metadataDelegate.highlighted ? Theme.selectedForeground : Theme.textMuted
                                         horizontalAlignment: metadataDelegate.hasChildren
+                                            || form.compact
                                             || /^(?:[usi](?:8|16|32|64)|f(?:32|64)|bool)$/.test(metadataDelegate.typeText)
                                             ? Text.AlignRight : Text.AlignLeft
                                         Accessible.description: qsTr("Not read")
@@ -2583,7 +2473,7 @@ ThemedPane {
                     objectName: "responseSection"
                     visible: panel.showResponse
                     Layout.fillWidth: true
-                    Layout.maximumWidth: form.width
+                    Layout.rightMargin: columns.beside ? columns.factsRoom : 0
                     Layout.topMargin: Type.sectionSpacing
                     spacing: 0
                     readonly property bool hasRows: {
@@ -2712,12 +2602,51 @@ ThemedPane {
                               ? panel.responsesModel.staleNote : ""
                     }
                 }
+                // The room the facts need past a short table.
+                Item {
+                    id: factsTail
+                    visible: factsColumn.visible
+                    Layout.preferredHeight: Math.max(0, factsColumn.height - factsColumn.tables)
+                }
                 Loader {
                     Layout.fillWidth: true
                     Layout.topMargin: active ? Type.sectionSpacing : 0
                     active: panel.selectionMatches && panel.footerComponent !== null
                     visible: active
                     sourceComponent: panel.footerComponent
+                }
+            }
+            // The facts beside the tables (DE-3), behind a line at the tables'
+            // right edge as long as the taller of the two.
+            Rectangle {
+                objectName: "endpointFactsLine"
+                visible: factsColumn.visible
+                x: columns.tableWidth
+                y: factsColumn.y
+                width: 1
+                height: Math.max(factsColumn.height, factsColumn.tables)
+                color: Theme.outlineVariant
+            }
+            EndpointFacts {
+                id: factsColumn
+                visible: columns.beside && panel.showSelection && panel.hasSelection
+                // How far down the tables reach from the first heading.
+                readonly property real tables: (responseSection.visible ? responseSection.y + responseSection.height
+                                                                        : valueSection.y + valueSection.height) - valueSection.y
+                x: columns.tableWidth + columns.factsGap
+                y: blocks.y + valueSection.y
+                width: columns.factsWidth
+                height: implicitHeight
+                list: facts.list
+                onMenuRequested: modbusMenu.popup()
+            }
+            Menu {
+                id: modbusMenu
+                objectName: "endpointModbusMenu"
+                MenuItem {
+                    objectName: "endpointModbusCopy"
+                    text: qsTr("Copy Modbus Line")
+                    onTriggered: Clipboard.setText(panel.modbusLine)
                 }
             }
         }
@@ -2775,6 +2704,6 @@ ThemedPane {
                 Qt.callLater(function() { if (valueTree) valueTree.forceLayout() })
             }
         }
-        function onClosing() { panel.closeEditor() }
+        function onClosing() { editor.close() }
     }
 }

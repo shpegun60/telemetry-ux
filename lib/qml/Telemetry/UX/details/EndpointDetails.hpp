@@ -116,6 +116,14 @@ class EndpointDetails : public PanelFacet {
 	// request", typeText, wireBytes (int), responseTypeText, responseWireBytes,
 	// readable, writable (bool), idText, fingerprint}. Every key is optional;
 	// the panel composes line 2 from the ones it finds. Default {}.
+	// For the layout (DE-3), all from the types, so that no read changes them:
+	// compactForm (bool): no array inside; the last column takes the free room.
+	// widestRange: the longest range text, which gives the table its column.
+	// widestNames: a list by depth, each the longest names there; widestValue,
+	// widestUnit, widestType: the longest text any value, unit and type can
+	// have. Without these four the facts stand above the table, never beside.
+	// kindText: the kind and the access ("Field, read and write") for the facts
+	// beside; detailBrief: `detail` less what the table's Type column says.
 	Q_PROPERTY(QVariantMap selectionInfo READ selectionInfo NOTIFY changed)
 	// A Field's structure before it has been read: the rows to show with "-"
 	// for the values, and the index of the Field's row (the tables' root).

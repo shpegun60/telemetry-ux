@@ -223,8 +223,12 @@ Item {
     function fitLine(k) {
         const owner = ownerOf(k)
         const other = owner === cells[k] ? k + 1 : k
-        if (!fit(indexOfId(owner.id)) && other < cells.length)
-            fit(other)
+        if (fit(indexOfId(owner.id)) || (other < cells.length && fit(other)) || scrolls)
+            return
+        // Beside a column at its least the line sized the one beyond it.
+        for (const cell of [giverOf(k, -1), giverOf(k + 1, 1)])
+            if (cell && fit(indexOfId(cell.id)))
+                return
     }
 
     // ---- moving ----

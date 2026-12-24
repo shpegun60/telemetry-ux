@@ -380,23 +380,25 @@ QString summary(const Map& map)
 	return parts.join(QStringLiteral(" · "));
 }
 
-QString line(const QVector<Row>& rows)
+namespace {
+// Where one table serves some rows: "Holding 0x0005-0x0007", "40006-40008",
+// "3 registers", its function codes, and what else is said of it.
+struct Place {
+	QString table, modicon, count;
+	QStringList codes, marks;
+	bool plain = false; // its one mark is the served type and nothing more
+};
+QVector<Place> places(const QVector<Row>& rows)
 {
 	if (rows.isEmpty())
 		return {};
 	if (rows.size() == 1) {
 		const auto& row = rows.front();
-		QStringList parts{tableShort(row.table) + QLatin1Char(' ') + hexAddress(row.address),
-		                  QString::number(row.modicon), QStringLiteral("FC ") + functionCodes(row)};
-		if (row.scaled && !row.unit.isEmpty())
-			parts << row.served + QLatin1Char(' ') + row.unit;
-		else
-			parts << row.served;
-		if (!row.range.isEmpty())
-			parts << tr("range %1").arg(row.range);
-		else if (!row.scaled && !row.unit.isEmpty())
-			parts << row.unit;
-		return parts.join(QStringLiteral(" · "));
+		Place place{tableShort(row.table) + QLatin1Char(' ') + hexAddress(row.address), QString::number(row.modicon), {},
+		            functionCodes(row).split(QLatin1Char('/')), {}};
+		place.marks << (row.scaled && !row.unit.isEmpty() ? row.served + QLatin1Char(' ') + row.unit : row.served);
+		place.plain = !row.scaled;
+		return {place};
 	}
 	// One summary per table, in the map's order; a call's holding registers
 	// first, where a master writes it, then the input registers it reads.
@@ -406,7 +408,7 @@ QString line(const QVector<Row>& rows)
 	                                     wire::Table::DiscreteInput}
 	                        : std::array{wire::Table::Coil, wire::Table::DiscreteInput, wire::Table::Input,
 	                                     wire::Table::Holding};
-	QStringList tables;
+	QVector<Place> tables;
 	for (const auto table : order) {
 		std::uint32_t first = 0x10000, last = 0, count = 0;
 		QStringList codes;
@@ -440,19 +442,58 @@ QString line(const QVector<Row>& rows)
 		                                  : table == wire::Table::DiscreteInput ? 10001u
 		                                  : table == wire::Table::Input         ? 30001u
 		                                                                        : 40001u;
-		QStringList parts;
+		Place place;
 		if (first == last) {
-			parts << tableShort(table) + QLatin1Char(' ') + hexAddress(std::uint16_t(first))
-			      << QString::number(modiconBase + first);
+			place.table = tableShort(table) + QLatin1Char(' ') + hexAddress(std::uint16_t(first));
+			place.modicon = QString::number(modiconBase + first);
 		} else {
-			parts << tableShort(table) + QLatin1Char(' ') + hexAddress(std::uint16_t(first)) + QStringLiteral("–") +
-			             hexAddress(std::uint16_t(last))
-			      << QStringLiteral("%1–%2").arg(modiconBase + first).arg(modiconBase + last)
-			      << (bitTable(table) ? tr("%n bits", int(count)) : tr("%n registers", int(count)));
+			place.table = tableShort(table) + QLatin1Char(' ') + hexAddress(std::uint16_t(first)) + QStringLiteral("–") +
+			              hexAddress(std::uint16_t(last));
+			place.modicon = QStringLiteral("%1–%2").arg(modiconBase + first).arg(modiconBase + last);
+			place.count = bitTable(table) ? tr("%n bits", int(count)) : tr("%n registers", int(count));
 		}
-		parts << QStringLiteral("FC ") + codes.join(QLatin1Char('/')) << marks;
+		place.codes = codes;
+		place.marks = marks;
+		tables << place;
+	}
+	return tables;
+}
+} // namespace
+
+QString line(const QVector<Row>& rows)
+{
+	QStringList tables;
+	for (const auto& place : places(rows)) {
+		QStringList parts{place.table, place.modicon};
+		if (!place.count.isEmpty())
+			parts << place.count;
+		parts << QStringLiteral("FC ") + place.codes.join(QLatin1Char('/')) << place.marks;
 		tables << parts.join(QStringLiteral(" · "));
 	}
+	// One value says the range it is served in, or its unit.
+	if (rows.size() == 1) {
+		const auto& row = rows.front();
+		if (!row.range.isEmpty())
+			tables.front() += QStringLiteral(" · ") + tr("range %1").arg(row.range);
+		else if (!row.scaled && !row.unit.isEmpty())
+			tables.front() += QStringLiteral(" · ") + row.unit;
+	}
 	return tables.join(QStringLiteral("; "));
+}
+
+QStringList facts(const QVector<Row>& rows)
+{
+	QStringList out;
+	for (const auto& place : places(rows)) {
+		const auto count = !place.count.isEmpty() ? place.count
+		                   : rows.size() == 1 && !bitTable(rows.front().table) && rows.front().registers > 1
+		                       ? tr("%n registers", int(rows.front().registers))
+		                       : QString{};
+		out << place.table << (count.isEmpty() ? place.modicon : place.modicon + QStringLiteral(", ") + count)
+		    << QStringLiteral("FC ") + place.codes.join(QStringLiteral(", "));
+		if (!place.plain)
+			out << place.marks;
+	}
+	return out;
 }
 } // namespace telemetry::ux::modbus_rows

@@ -9,6 +9,7 @@
 #pragma once
 #include <Telemetry/UX/PanelFacet.hpp>
 #include <QtCore/QString>
+#include <QtCore/QStringList>
 #include <QtCore/QUrl>
 #include <QtCore/QVariantMap>
 
@@ -36,6 +37,14 @@ public:
 	// ("Holding 0x0000 · 40001 · FC 03/06/16"); empty where the map serves
 	// nothing.
 	Q_INVOKABLE virtual QString line(const QString& path) const
+	{
+		Q_UNUSED(path)
+		return {};
+	}
+	// The same as the facts beside a table say it, one a line: {"Holding
+	// 0x0005-0x0007", "40006-40008, 3 registers", "FC 03, 06, 16"}. Empty,
+	// the default: the panel shows line() as it is.
+	Q_INVOKABLE virtual QStringList facts(const QString& path) const
 	{
 		Q_UNUSED(path)
 		return {};

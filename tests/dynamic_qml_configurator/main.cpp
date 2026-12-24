@@ -2079,10 +2079,10 @@ Window { width: 714; height: 900; visible: true
 	CHECK(warnings == 0);
 }
 
-// A simple form is no wider than it reads: a scalar, or a flat structure of
-// scalars, stops at 34 em; anything else takes the pane. The status and the
-// technical line keep the whole width.
-static void formWidthByType()
+// Where an endpoint's facts stand follows from its type (DE-3): beside the
+// table of one without arrays, all at one x and 16.5 em wide, the table up to
+// their line; above the table of one with an array, which takes the pane.
+static void factsByType()
 {
 	Harness h;
 	giveSchema(h);
@@ -2096,8 +2096,8 @@ import QtQuick.Window
 import Telemetry.UX
 Window { width: 1200; height: 900; visible: true
     EndpointPanel { objectName: "panel"; anchors.fill: parent; provider: fieldProvider }
-    function em() { return Math.round(Type.bodyPixels * 34) }
-})qml", QUrl{QStringLiteral("qrc:/FormWidth.qml")});
+    function em() { return Math.round(Type.bodyPixels * 16.5) }
+})qml", QUrl{QStringLiteral("qrc:/FactsByType.qml")});
 	std::unique_ptr<QObject> root{component.create()};
 	auto* window = qobject_cast<QQuickWindow*>(root.get());
 	CHECK(window);
@@ -2108,38 +2108,44 @@ Window { width: 1200; height: 900; visible: true
 			QTest::qWait(30);
 		}
 	};
-	QVariant cap;
-	CHECK(QMetaObject::invokeMethod(window, "em", Q_RETURN_ARG(QVariant, cap)));
+	QVariant factsWidth;
+	CHECK(QMetaObject::invokeMethod(window, "em", Q_RETURN_ARG(QVariant, factsWidth)));
 	const auto right = [&](const char* name) {
 		auto* item = panel->findChild<QQuickItem*>(QLatin1String(name));
 		return item ? item->mapToItem(panel, QPointF{item->width(), 0}).x() : -1.0;
 	};
-	// The table's right edge, the button's, and the status line's.
-	const auto widths = [&](const char* endpointName) {
+	const auto show = [&](const char* endpointName) {
 		select(p, endpointName);
 		settle();
 		h.pump();
 		settle();
-		return std::array{right("valueTableHeader"), right("endpointTitleRow"), right("endpointStatus")};
 	};
-	const auto padding = panel->width() - right("endpointStatus");
-	Q_UNUSED(padding)
+	double left = -1;
 	for (const char* simple : {"Serial", "Reset", "Scale", "Ping"}) {
-		const auto at = widths(simple);
-		std::fprintf(stderr, "form %s: table %.0f title %.0f status %.0f cap %d\n", simple, at[0], at[1], at[2],
-		             cap.toInt());
-		CHECK(std::abs(at[0] - cap.toDouble()) < 1.0 && at[1] < cap.toDouble() && at[2] > 1000);
+		show(simple);
+		auto* facts = control(panel, "endpointFacts");
+		CHECK(!visibleItem(panel, QStringLiteral("endpointIdentity"), {}));
+		const double at = facts->mapToItem(panel, QPointF{}).x();
+		std::fprintf(stderr, "facts of %s: from %.1f, %.1f wide; the table to %.1f, the title row to %.1f\n", simple, at, facts->width(),
+		             right("valueTableHeader"), right("endpointTitleRow"));
+		CHECK(std::abs(facts->width() - factsWidth.toDouble()) < 1.0 && (left < 0 || std::abs(at - left) < 0.5));
+		left = at;
+		const double line = control(panel, "endpointFactsLine")->mapToItem(panel, QPointF{}).x();
+		CHECK(std::abs(right("valueTableHeader") - line) < 1.0 && right("endpointTitleRow") > 1180 && right("endpointStatus") > 1180);
 		if (std::string_view(simple) == "Scale")
-			CHECK(std::abs(right("responseTableHeader") - cap.toDouble()) < 1.0);
+			CHECK(std::abs(right("responseTableHeader") - line) < 1.0);
 	}
+	const auto above = [&] {
+		return !visibleItem(panel, QStringLiteral("endpointFacts"), {}) && visibleItem(panel, QStringLiteral("endpointIdentity"), {}) && std::abs(right("valueTableHeader") - panel->width()) < 1.0;
+	};
 	for (const char* wide : {"Config", "Spectrum"}) {
-		const auto at = widths(wide);
-		CHECK(at[0] > 1000 && at[1] > 1000 && at[2] > 1000);
+		show(wide);
+		CHECK(above());
 	}
-	// Narrower than the cap, a simple form takes the pane.
+	// Too narrow for the two, a simple one has them above as well.
 	window->setWidth(420);
-	const auto narrow = widths("Serial");
-	CHECK(std::abs(narrow[0] - panel->width()) < 1.0 && narrow[1] > 390);
+	show("Serial");
+	CHECK(above() && right("endpointTitleRow") > 390);
 	CHECK(warnings == 0);
 }
 
@@ -3036,7 +3042,7 @@ int main(int argc, char** argv)
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("frames"))
 		framesOnWritableValues();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("form-width"))
-		formWidthByType();
+		factsByType();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("pick-read"))
 		readOnPickWithChangesOff();
 	if (selectedCase.isEmpty() || selectedCase == QStringLiteral("units"))

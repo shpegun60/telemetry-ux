@@ -815,6 +815,7 @@ struct DynamicConfiguratorProvider::Impl {
 		quint32 id = 0, session = 0;
 		QVariantMap info;
 		QString modbus;
+		QStringList modbusFacts;
 		std::shared_ptr<const OwnSchema> schema;
 		TypeId valueType = 0, responseType = 0;
 		// A Field: what was read last, when, and what was typed over it.
@@ -832,6 +833,7 @@ struct DynamicConfiguratorProvider::Impl {
 		Outcome said;
 	};
 	std::optional<Kept> kept;
+	bool mapKept = false; // what modbusMapChanged() last said of the kept lines
 	// The fingerprint of the device attached last, and its descriptor parsed
 	// into this program's own memory when the first of its endpoints is picked.
 	QString device;
@@ -872,8 +874,15 @@ struct DynamicConfiguratorProvider::Impl {
 		now.category = category;
 		now.id = state->endpointId;
 		now.session = state->view.session();
-		now.info = info();
-		now.modbus = q ? q->modbusLine(selection) : QString{};
+		// The session's schema is gone by now: this program's own copy says
+		// the same of the endpoint and of its place in the Modbus map.
+		now.info = info(ownSchema->schema);
+		if (modbusState == QLatin1String("known")) {
+			const auto map = readModbusMap(ownSchema->schema);
+			const auto rows = modbus_rows::under(map.rows, selection);
+			now.modbus = modbus_rows::line(rows);
+			now.modbusFacts = modbus_rows::facts(rows);
+		}
 		now.schema = ownSchema;
 		now.valueType = valueType;
 		now.responseType = responseType;
@@ -1791,25 +1800,31 @@ struct DynamicConfiguratorProvider::Impl {
 	ProviderValueDeclarations* declarationsFacet = nullptr;
 	ProviderEndpointDetails* detailsFacet = nullptr;
 	ProviderWatchValues* watchFacet = nullptr;
-	// widestRange() of the last endpoint asked about, walked once per endpoint.
-	mutable QString rangeFor, rangeWidest;
-	void declareRange(QVariantMap& info, const QString& endpoint, const rt::RuntimeSchema& known) const;
+	// What the tables of an endpoint are laid out by (tableForm), walked once
+	// per endpoint: Details' and the Batch's item have one each.
+	mutable QHash<QString, QVariantMap> forms;
+	void declareForm(QVariantMap& info, const QString& endpoint, const rt::RuntimeSchema& known) const;
 	// What the header says of the picked endpoint; and its last moment on this
 	// link (keep), told to the panels first.
-	QVariantMap info() const;
+	QVariantMap info() const { return info(shownSchema()); }
+	QVariantMap info(const runtime::RuntimeSchema& schema) const;
 	void close();
 	mutable modbus_rows::Map modbusMap;
 	mutable quint64 modbusBuiltFor = 0;
 	mutable bool modbusBuilt = false;
 
+	modbus_rows::Map readModbusMap(const runtime::RuntimeSchema& known) const
+	{
+		return modbus_rows::read(known, {reinterpret_cast<const std::byte*>(modbusBytes.constData()),
+		                                 std::size_t(modbusBytes.size())});
+	}
 	const modbus_rows::Map& modbusRows() const
 	{
 		const auto current = schema();
 		const quint64 fingerprint = current.valid() ? current.fingerprint() : 0;
 		if (!modbusBuilt || modbusBuiltFor != fingerprint) {
 			modbusMap = modbusState == QLatin1String("known") && current.valid()
-			                ? modbus_rows::read(current, {reinterpret_cast<const std::byte*>(modbusBytes.constData()),
-			                                              std::size_t(modbusBytes.size())})
+			                ? readModbusMap(current)
 			                : modbus_rows::Map{};
 			modbusBuiltFor = fingerprint;
 			modbusBuilt = true;
@@ -1943,6 +1958,7 @@ struct DynamicConfiguratorProvider::Impl {
 			row.requestType = bound.endpoint.responseType();
 			row.request = initialRequest(row.requestType, bound.endpoint.responseBytes());
 			row.startsFrom = QStringLiteral("zero");
+			row.start = row.request;
 			if (std::size_t(row.request.size()) != bound.endpoint.responseBytes())
 				return {};
 		} else if (entry.category == 2) {
@@ -2038,6 +2054,10 @@ struct DynamicConfiguratorProvider::Impl {
 		// Whether a step can be taken may have changed with the device.
 		if (undoHistory)
 			undoHistory->refresh();
+		if (const bool map = kept && !current() && !kept->modbus.isEmpty(); q && map != mapKept) {
+			mapKept = map;
+			Q_EMIT q->modbusMapChanged();
+		}
 		if (q)
 			Q_EMIT q->stateChanged();
 	}
@@ -3042,6 +3062,7 @@ void DynamicConfiguratorProvider::setPresentationOverlay(const PresentationOverl
 		return;
 	p->updating = true;
 	p->presentation = overlay;
+	p->forms.clear(); // a presentation renames rows
 	p->presentationProblem.clear();
 	p->present();
 	p->updating = false;
@@ -3058,28 +3079,21 @@ QAbstractItemModel* DynamicConfiguratorProvider::endpoints() const
 	return &d->endpoints;
 }
 
-// A type short enough to read at a glance: a scalar, or a structure of
-// scalars, with no enum name past 22 characters. Details caps such a form's
-// width; a void has nothing to widen it.
-static bool compactType(const runtime::RuntimeSchema& schema, TypeId id, bool member = false)
+// A type with no array anywhere in it: its table is laid out from the left and
+// may have the endpoint's facts beside it (DE-3). A void has no rows.
+static bool compactType(const runtime::RuntimeSchema& schema, TypeId id, int depth = 0)
 {
 	const auto* type = schema.type(id);
-	if (!type)
+	if (!type || depth > 32)
 		return false;
 	switch (type->kind) {
 		case TypeKind::Void:
 		case TypeKind::Scalar:
-			return true;
 		case TypeKind::Enum:
-			for (const auto& entry : schema.enumEntries(id))
-				if (QString::fromUtf8(entry.name.data(), qsizetype(entry.name.size())).size() > 22)
-					return false;
 			return true;
 		case TypeKind::Struct:
-			if (member)
-				return false;
 			for (const auto& part : schema.members(id))
-				if (!compactType(schema, part.typeId, true))
+				if (!compactType(schema, part.typeId, depth + 1))
 					return false;
 			return true;
 		default:
@@ -3087,16 +3101,132 @@ static bool compactType(const runtime::RuntimeSchema& schema, TypeId id, bool me
 	}
 }
 
-// Said from the endpoint's types alone, so no value that arrives moves it.
-static void declareForm(QVariantMap& info, const runtime::RuntimeSchema& schema)
-{
-	if (!schema.valid() || !info.contains(QStringLiteral("typeId")))
-		return;
-	const bool service = info.value(QStringLiteral("category")).toInt() == 3;
-	info.insert(QStringLiteral("compactForm"),
-	            compactType(schema, TypeId(info.value(QStringLiteral("typeId")).toUInt()))
-	                && (!service || compactType(schema, TypeId(info.value(QStringLiteral("responseTypeId")).toUInt()))));
-}
+// The widest a table of these types gets (DE-3): every row of it, folded or
+// not, and the longest text a value of its type has. Taken from the types, so
+// no read, edit, fold or drag moves what stands beside the table.
+class WidestTexts {
+public:
+	WidestTexts(const runtime::RuntimeSchema& schema, const PresentationOverlay& overlay, const QVariantMap& info)
+	    : schema_(schema), overlay_(overlay), fingerprint_(info.value(QStringLiteral("fingerprint")).toString()),
+	      category_(info.value(QStringLiteral("category")).toInt()), id_(info.value(QStringLiteral("id")).toUInt())
+	{
+	}
+
+	// A table whose first row is the type itself (a Field's, a value that is
+	// no structure), or, headed, whose rows are its members. path names a
+	// request's or a Field's values, reply a response's.
+	void table(TypeId type, const QString& name, bool headed, const std::string& path, bool reply)
+	{
+		reply_ = reply;
+		replyType_ = type;
+		role_ = reply ? QStringLiteral("response") : category_ == 1 ? QStringLiteral("value") : QStringLiteral("request");
+		const auto* shown = schema_.type(type);
+		if (!shown || shown->kind == TypeKind::Void)
+			return;
+		row(type, name, {}, path, headed && shown->kind == TypeKind::Struct ? -1 : 0);
+	}
+
+	// Nothing for a structure too large to walk: its facts stand above it.
+	void into(QVariantMap& out) const
+	{
+		if (budget_ == 0)
+			return;
+		QVariantList names;
+		for (auto level : names_) {
+			// A name far shorter than the longest cannot be the widest.
+			std::sort(level.begin(), level.end(), [](const QString& a, const QString& b) { return a.size() > b.size(); });
+			QStringList most;
+			for (const auto& name : std::as_const(level)) {
+				if (name.size() * 4 < level.front().size() || most.size() == 32)
+					break;
+				if (!most.contains(name))
+					most << name;
+			}
+			names << QVariant(most);
+		}
+		out.insert(QStringLiteral("widestNames"), names);
+		out.insert(QStringLiteral("widestValue"), value_);
+		out.insert(QStringLiteral("widestUnit"), unit_);
+		out.insert(QStringLiteral("widestType"), type_);
+	}
+
+private:
+	static void longer(QString& of, const QString& text)
+	{
+		if (text.size() > of.size())
+			of = text;
+	}
+
+	void row(TypeId id, const QString& name, const QVariantList& steps, const std::string& path, int depth)
+	{
+		const auto* type = schema_.type(id);
+		if (!type || budget_ == 0)
+			return;
+		--budget_;
+		const auto hints = overlay_.hints(fingerprint_, category_, id_, role_, steps);
+		if (depth >= 0) {
+			while (names_.size() <= depth)
+				names_.append(QStringList{});
+			names_[depth] << hints.displayName(name);
+			longer(type_, schema_text::typeText(schema_, id));
+		}
+		if (type->kind == TypeKind::Struct) {
+			for (const auto& member : schema_.members(id)) {
+				const auto text = schema_text::text(member.name);
+				auto under = steps;
+				under.append(text);
+				const auto bytes = text.toUtf8().toStdString();
+				row(member.typeId, text, under, path.empty() ? bytes : path + "." + bytes, depth + 1);
+			}
+			return;
+		}
+		const auto facts = reply_ ? value_limits::replyFacts(schema_, replyType_, path) : value_limits::facts(schema_, path);
+		longer(unit_, facts.unit);
+		const auto say = [&](const QString& text) { return facts.unit.isEmpty() ? hints.displayValue(text) : text; };
+		const auto* number = type->kind == TypeKind::Enum ? schema_.type(type->relatedTypeId) : type;
+		const QString digits(digitsOf(number ? number->scalarCode : ScalarCode::Bool), QLatin1Char('0'));
+		if (type->kind != TypeKind::Enum) {
+			longer(value_, say(digits));
+			return;
+		}
+		// "Idle (0)"; and a code the device has no name for, "255 (unknown)".
+		for (const auto& entry : schema_.enumEntries(id)) {
+			const auto code = number ? detail::scalarEditorBits(entry.codeBits, number->scalarCode) : QString{};
+			longer(value_, say(schema_text::text(entry.name) + QStringLiteral(" (") + code + QLatin1Char(')')));
+		}
+		longer(value_, say(digits + QStringLiteral(" (unknown)")));
+	}
+
+	// How many characters a number takes at most: "-1.17549435e-38" for f32.
+	static int digitsOf(ScalarCode code)
+	{
+		using Code = ScalarCode;
+		switch (code) {
+			case Code::Bool: return 5;
+			case Code::U8: return 3;
+			case Code::S8: return 4;
+			case Code::U16: return 5;
+			case Code::S16: return 6;
+			case Code::U32: return 10;
+			case Code::S32: return 11;
+			case Code::F32: return 15;
+			case Code::F64: return 24;
+			default: return 20;
+		}
+	}
+
+	static constexpr int rowsAtMost = 4096;
+	const runtime::RuntimeSchema& schema_;
+	const PresentationOverlay& overlay_;
+	QString fingerprint_, role_;
+	int category_;
+	quint32 id_;
+	bool reply_ = false;
+	TypeId replyType_{};
+	int budget_ = rowsAtMost;
+	QVector<QStringList> names_;
+	QString value_, unit_, type_;
+};
 
 // The longest text the Range column can hold for an endpoint, from its types
 // alone: the request's and the reply's values at any depth, an array by one
@@ -3137,20 +3267,45 @@ static QString widestRange(const runtime::RuntimeSchema& schema, const QVariantM
 	return widest;
 }
 
-void DynamicConfiguratorProvider::Impl::declareRange(QVariantMap& info, const QString& endpoint,
-                                                     const rt::RuntimeSchema& known) const
+// What the tables of an endpoint are laid out by, from its types alone, so no
+// value that arrives moves them.
+static QVariantMap tableForm(const runtime::RuntimeSchema& schema, const QVariantMap& info, const QString& endpoint,
+                             const PresentationOverlay& overlay)
+{
+	QVariantMap out;
+	const int category = info.value(QStringLiteral("category")).toInt();
+	const auto type = TypeId(info.value(QStringLiteral("typeId")).toUInt());
+	const auto response = TypeId(info.value(QStringLiteral("responseTypeId")).toUInt());
+	const bool compact = compactType(schema, type) && (category != 3 || compactType(schema, response));
+	out.insert(QStringLiteral("compactForm"), compact);
+	if (const auto range = widestRange(schema, info, endpoint); !range.isEmpty())
+		out.insert(QStringLiteral("widestRange"), range);
+	if (!compact)
+		return out;
+	WidestTexts widest{schema, overlay, info};
+	widest.table(type, category == 1 ? info.value(QStringLiteral("name")).toString() : QStringLiteral("Request"), category != 1,
+	             endpoint.toStdString(), false);
+	if (category == 3)
+		widest.table(response, QStringLiteral("Response"), true, {}, true);
+	widest.into(out);
+	return out;
+}
+
+void DynamicConfiguratorProvider::Impl::declareForm(QVariantMap& info, const QString& endpoint,
+                                                    const rt::RuntimeSchema& known) const
 {
 	if (!known.valid() || endpoint.isEmpty() || !info.contains(QStringLiteral("typeId")))
 		return;
 	const auto key = QString::number(known.fingerprint()) + QLatin1Char('|') +
 	                 info.value(QStringLiteral("category")).toString() + QLatin1Char('|') +
 	                 endpoint;
-	if (key != rangeFor) {
-		rangeFor = key;
-		rangeWidest = widestRange(known, info, endpoint);
+	auto found = forms.constFind(key);
+	if (found == forms.cend()) {
+		if (forms.size() >= 16)
+			forms.clear();
+		found = forms.insert(key, tableForm(known, info, endpoint, presentation));
 	}
-	if (!rangeWidest.isEmpty())
-		info.insert(QStringLiteral("widestRange"), rangeWidest);
+	info.insert(*found);
 }
 
 QVariantMap DynamicConfiguratorProvider::selectionInfo() const
@@ -3158,12 +3313,10 @@ QVariantMap DynamicConfiguratorProvider::selectionInfo() const
 	return d->current() ? d->info() : d->kept ? d->kept->info : QVariantMap{};
 }
 
-QVariantMap DynamicConfiguratorProvider::Impl::info() const
+QVariantMap DynamicConfiguratorProvider::Impl::info(const runtime::RuntimeSchema& schema) const
 {
 	auto info = endpoints.endpoint(selectedIndex);
-	const auto schema = shownSchema();
-	declareForm(info, schema);
-	declareRange(info, selection, schema);
+	declareForm(info, selection, schema);
 	// A Field's range, unit and default as Details' header says them (VL-1).
 	if (category == 1 && !selection.isEmpty() && schema.valid()) {
 		const auto path = selection.toUtf8();
@@ -5423,6 +5576,7 @@ QString ProviderModbusMap::state() const { return provider_->modbusMapState(); }
 QString ProviderModbusMap::problem() const { return provider_->modbusMapProblem(); }
 QString ProviderModbusMap::summary() const { return provider_->modbusMapSummary(); }
 QString ProviderModbusMap::line(const QString& path) const { return provider_->modbusLine(path); }
+QStringList ProviderModbusMap::facts(const QString& path) const { return provider_->modbusFacts(path); }
 int ProviderModbusMap::values(const QString& scope) const { return provider_->modbusValues(scope); }
 QString ProviderModbusMap::exportName(const QString& format) const { return provider_->modbusExportName(format); }
 QVariantMap ProviderModbusMap::exportTo(const QString& scope, const QUrl& file, const QString& format) const
@@ -5459,6 +5613,15 @@ QString DynamicConfiguratorProvider::modbusLine(const QString& path) const
 	if (d->modbusState != QLatin1String("known") || path.isEmpty())
 		return {};
 	return modbus_rows::line(modbus_rows::under(d->modbusRows().rows, path));
+}
+
+QStringList DynamicConfiguratorProvider::modbusFacts(const QString& path) const
+{
+	if (d->kept && !d->current())
+		return path == d->kept->path ? d->kept->modbusFacts : QStringList{};
+	if (d->modbusState != QLatin1String("known") || path.isEmpty())
+		return {};
+	return modbus_rows::facts(modbus_rows::under(d->modbusRows().rows, path));
 }
 
 int DynamicConfiguratorProvider::modbusValues(const QString& scope) const
@@ -7387,8 +7550,7 @@ QVariantMap BatchItemDetails::selectionInfo() const
 	const bool live = p.current() && !row->historical;
 	auto info = live ? p.itemInfo(*row) : row->info;
 	const auto schema = live ? p.schema() : row->schema ? row->schema->schema : rt::RuntimeSchema{};
-	declareForm(info, schema);
-	p.declareRange(info, row->name, schema);
+	p.declareForm(info, row->name, schema);
 	info.insert(QStringLiteral("switchable"),
 	            row->operation != cl::Operation::Command && row->operation != cl::Operation::Service &&
 	                info.value(QStringLiteral("readable")).toBool() && info.value(QStringLiteral("writable")).toBool());
@@ -7682,6 +7844,7 @@ bool BatchItemDetails::setOperation(const QString& operation)
 			                                            std::size_t(next.request.size())}) != rt::Status::Ok)
 				return false;
 		}
+		next.start = next.request;
 	} else {
 		next.operation = cl::Operation::FieldRead;
 		next.responseType = type;

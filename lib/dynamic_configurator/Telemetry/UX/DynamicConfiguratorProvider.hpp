@@ -103,6 +103,7 @@ public:
 	QString problem() const override;
 	QString summary() const override;
 	QString line(const QString& path) const override;
+	QStringList facts(const QString& path) const override;
 	int values(const QString& scope) const override;
 	QString exportName(const QString& format) const override;
 	QVariantMap exportTo(const QString& scope, const QUrl& file, const QString& format) const override;
@@ -432,6 +433,8 @@ public:
 	// V · range 0 to 500 V"; a struct by its first and last address. Empty
 	// when the map is not known or does not serve the path.
 	QString modbusLine(const QString& path) const;
+	// The same in parts, one fact a line (ModbusMap::facts()).
+	QStringList modbusFacts(const QString& path) const;
 	// How many values the map serves under a path in the one grammar - a
 	// Field, a member or a group; "" the whole device.
 	int modbusValues(const QString& scope) const;

@@ -1,0 +1,1290 @@
+// Where everything stands in Details and in the Batch's item (DE-3), over a
+// real session: every button, the first row and the endpoint's facts at one
+// place in every state; the facts beside the table, or above it where a value
+// its type can hold would be cut; the columns from the left; the focus never
+// on the button beside the one that went. An array's table stands as in 1.1.
+// Every scenario runs by itself (PanelChecks.hpp). TELEMETRY_SHOTS=<folder>
+// keeps a picture of every state. MIT.
+#include <Telemetry/TelemetrySession.hpp>
+#include <Telemetry/UX/ColumnArrangement.hpp>
+#include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
+#include <Telemetry/UX/DynamicModels.hpp>
+#include <integration/modbus/Server.hpp>
+#include <integration/qt/DeviceListener.hpp>
+#include <integration/tcp/DeviceServer.hpp>
+#include <integration/telemetry/v3/IdentityFile.hpp>
+#include <telemetry/Telemetry.hpp>
+#include "PanelChecks.hpp"
+#include <QtCore/QDir>
+#include <QtGui/QFontMetricsF>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QImage>
+#include <QtQml/QQmlApplicationEngine>
+#include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickWindow>
+#include <QtQuickControls2/QQuickStyle>
+#include <QtTest/QTest>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <limits>
+#include <map>
+#include <utility>
+
+namespace ux = telemetry::ux;
+namespace qt = telemetry::integration::qt;
+namespace tcp = telemetry::integration::tcp;
+using namespace checks;
+
+// ---- The device: a structure, one value, calls, long names, an array ----
+namespace adc {
+enum class Mode : std::uint8_t { Idle, Sampling, Hold };
+struct Config {
+	std::uint16_t RateHz = 1000;
+	Mode mode = Mode::Idle;
+	bool Averaging = false;
+};
+struct ScaleRequest {
+	float value = 0, factor = 1;
+};
+struct ScaleReply {
+	float result = 0;
+};
+struct MeasureRequest {
+	std::uint8_t Channel = 0;
+	std::uint16_t Samples = 16;
+};
+} // namespace adc
+namespace drive {
+enum class OverloadAction : std::uint8_t { Warn, RampDown, DecelerateThenStop };
+struct ThermalOverload {
+	float RatedMotorCurrent = 42.5F;
+	std::uint32_t ThermalTimeConstantHeating = 900;
+	OverloadAction ActionOnOverload = OverloadAction::DecelerateThenStop;
+};
+struct EarthFaultDetection {
+	float ResidualCurrentThreshold = 0.3F;
+	bool DetectionEnabled = true;
+};
+struct ProtectionSettings {
+	ThermalOverload MotorThermalOverload;
+	EarthFaultDetection EarthFault;
+};
+} // namespace drive
+template<>
+struct telemetry::reflection::TypeReflection<adc::Config> {
+	static constexpr auto limits = telemetry::memberLimits(telemetry::range("RateHz", 1, 50000), telemetry::unit("RateHz", "Hz"));
+};
+template<>
+struct telemetry::reflection::TypeReflection<adc::ScaleRequest> {
+	static constexpr auto limits = telemetry::memberLimits(telemetry::unit("value", "V"));
+};
+template<>
+struct telemetry::reflection::TypeReflection<adc::ScaleReply> {
+	static constexpr auto limits = telemetry::memberLimits(telemetry::unit("result", "V"), telemetry::range("result", 0, 300));
+};
+template<>
+struct telemetry::reflection::TypeReflection<drive::ThermalOverload> {
+	static constexpr auto limits =
+	    telemetry::memberLimits(telemetry::range("RatedMotorCurrent", 0.1, 1000), telemetry::unit("RatedMotorCurrent", "A"),
+	                            telemetry::range("ThermalTimeConstantHeating", 1, 10000), telemetry::unit("ThermalTimeConstantHeating", "s"));
+};
+
+namespace {
+adc::Config config{};
+float gain = 1;
+drive::ProtectionSettings settings{};
+std::array<float, 32> wave{};
+unsigned writes = 0, executed = 0;
+// Told in the middle of a write, before the device answers it.
+std::function<void()> onWrite;
+adc::Config getConfig() noexcept { return config; }
+telemetry::WriteResult setConfig(const adc::Config& value) noexcept
+{
+	++writes;
+	if (const auto told = std::exchange(onWrite, {}))
+		told();
+	if (value.RateHz == 7777) // for a reason it does not declare
+		return telemetry::WriteResult::InvalidValue;
+	config = value;
+	return telemetry::WriteResult::Applied;
+}
+float getGain() noexcept { return gain; }
+telemetry::WriteResult setGain(const float& value) noexcept
+{
+	++writes;
+	gain = value;
+	return telemetry::WriteResult::Applied;
+}
+drive::ProtectionSettings getSettings() noexcept { return settings; }
+telemetry::WriteResult setSettings(const drive::ProtectionSettings& value) noexcept
+{
+	settings = value;
+	return telemetry::WriteResult::Applied;
+}
+std::array<float, 32> getWave() noexcept { return wave; }
+telemetry::CommandResult measure(const adc::MeasureRequest& request) noexcept
+{
+	++executed;
+	return request.Channel < 9 ? telemetry::CommandResult::Executed : telemetry::CommandResult::InvalidValue;
+}
+telemetry::CommandResult stop() noexcept
+{
+	++executed;
+	return telemetry::CommandResult::Executed;
+}
+adc::ScaleReply scale(const adc::ScaleRequest& request) noexcept { return {request.value * request.factor}; }
+
+constexpr telemetry::Model model{
+    telemetry::group("demo",
+                     telemetry::group("adc", telemetry::group("channel1", telemetry::field<&getGain, &setGain>("Gain").range(0, 10)),
+                                      telemetry::field<&getConfig, &setConfig>("Config"), telemetry::field<&getWave>("Wave")),
+                     telemetry::service<&scale>("Scale"), telemetry::command<&measure>("Measure"), telemetry::command<&stop>("Stop")),
+    telemetry::group("drive", telemetry::field<&getSettings, &setSettings>("Settings"))};
+constexpr auto map = telemetry::modbus::map<model>();
+
+struct Place {
+	double x = 0, y = 0, width = 0, height = 0;
+	bool operator==(const Place& other) const
+	{
+		const auto near = [](double a, double b) { return std::abs(a - b) < 0.51; };
+		return near(x, other.x) && near(y, other.y) && near(width, other.width) && near(height, other.height);
+	}
+};
+
+struct Bench {
+	resource::telemetry::v3::IdentityFile identity;
+	telemetry::modbus::Server<map> modbus;
+	tcp::DeviceServer<model, {.rxBytes = 4096, .txBytes = 32768, .files = 1, .modbus = true}> server{
+	    modbus, resource::file(telemetry::protocol::identity::path, identity)};
+	qt::DeviceListener listener{server};
+	QQmlApplicationEngine engine;
+	QQuickWindow* window = nullptr;
+	ux::TelemetrySession* session = nullptr;
+	ux::DynamicConfiguratorProvider* provider = nullptr;
+	QQuickItem* details = nullptr;
+	QQuickItem* batch = nullptr;
+
+	explicit Bench(double width = 700)
+	{
+		config = {};
+		gain = 1;
+		settings = {};
+		writes = executed = 0;
+		for (std::size_t at = 0; at < wave.size(); ++at)
+			wave[at] = float(at) * 0.25F;
+		ux::ColumnStore::instance()->setLayouts({}); // the widths a scenario before gave
+		CHECK(identity.set("PLACE-0001", "Bench", "Test device", "1.0"));
+		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen());
+		engine.loadFromModule("DetailsPlaces", "Places");
+		CHECK(!engine.rootObjects().isEmpty());
+		window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+		session = window->property("session").value<ux::TelemetrySession*>();
+		CHECK(window && session && QTest::qWaitForWindowExposed(window));
+		session->setReconnectInterval(0);
+		provider = session->provider();
+		details = window->findChild<QQuickItem*>(QStringLiteral("details"));
+		batch = window->findChild<QQuickItem*>(QStringLiteral("batch"));
+		CHECK(details && batch);
+		wide(width);
+		open();
+		provider->setAllowMutations(true);
+	}
+	void open()
+	{
+		session->setPort(int(listener.port()));
+		CHECK(session->open() && await([&] { return session->connected(); }));
+		CHECK(await([&] { return provider->connected() && endpoint(provider->endpoints(), QStringLiteral("demo/adc/Config")).isValid(); }));
+		CHECK(await([&] { return provider->modbusMap()->state() == QStringLiteral("known"); }));
+		settle();
+	}
+	void settle()
+	{
+		CHECK(await([&] { return !provider->busy() && !provider->batchPending(); }));
+		QTest::qWait(60);
+		CHECK(await([&] { return !provider->busy() && !provider->batchPending(); }));
+	}
+	void wide(double width)
+	{
+		window->setProperty("paneWidth", width);
+		QTest::qWait(60);
+	}
+	void cut()
+	{
+		listener.disconnectClient();
+		CHECK(await([&] { return !session->connected() && !provider->connected() && !provider->busy(); }));
+		QTest::qWait(60);
+	}
+	void allow(bool on)
+	{
+		provider->setAllowMutations(on);
+		QTest::qWait(60);
+	}
+	void pick(const char* path)
+	{
+		CHECK(provider->selectEndpoint(endpoint(provider->endpoints(), QLatin1String(path))));
+		settle();
+	}
+	QModelIndex row(const char* path)
+	{
+		QModelIndex index;
+		QMetaObject::invokeMethod(provider->values(), "indexOfPath", Q_RETURN_ARG(QModelIndex, index), Q_ARG(QString, QLatin1String(path)));
+		return index;
+	}
+	void type(const char* path, const char* value)
+	{
+		CHECK(provider->setScalarText(row(path), QLatin1String(value)));
+		QTest::qWait(60);
+	}
+	QQuickItem* item(const char* name, QQuickItem* in = nullptr) { return visual(in ? in : details, name); }
+	QQuickItem* need(const char* name, QQuickItem* in = nullptr)
+	{
+		auto* found = item(name, in);
+		// A table made again draws its rows a turn or two later.
+		if (!found)
+			await([&] { return (found = item(name, in)) != nullptr; }, 2000);
+		if (!found)
+			std::printf("  not there: %s\n", name);
+		CHECK(found != nullptr);
+		return found;
+	}
+	// Where an item stands in the panel.
+	Place place(const char* name, QQuickItem* in = nullptr)
+	{
+		auto* scope = in ? in : details;
+		auto* found = need(name, scope);
+		const auto rect = found->mapRectToItem(scope, QRectF(0, 0, found->width(), found->height()));
+		return {rect.x(), rect.y(), rect.width(), rect.height()};
+	}
+	// The row of a value on show.
+	QQuickItem* shownRow(const char* path, QQuickItem* in = nullptr)
+	{
+		QQuickItem* found = nullptr;
+		const std::function<void(QQuickItem*)> look = [&](QQuickItem* one) {
+			if (!one->isVisible() || found)
+				return;
+			if (one->objectName() == QStringLiteral("valueRow") && one->property("rowPath").toString() == QLatin1String(path))
+				found = one;
+			for (auto* child : one->childItems())
+				look(child);
+		};
+		await([&] { return look(in ? in : details), found != nullptr; }, 2000);
+		CHECK(found != nullptr);
+		return found;
+	}
+	// A cell of a row, in the panel: its name, value, range or type.
+	Place cell(const char* path, const char* name)
+	{
+		auto* label = need(name, shownRow(path));
+		const auto rect = label->mapRectToItem(details, QRectF(0, 0, label->width(), label->height()));
+		return {rect.x(), rect.y(), rect.width(), rect.height()};
+	}
+	QQuickItem* openCell(const char* path)
+	{
+		auto* value = shownRow(path)->property("valueItem").value<QQuickItem*>();
+		CHECK(value);
+		const auto where = value->mapToScene(QPointF(value->width() / 2, 8)).toPoint();
+		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, where);
+		if (!await([&] { return value->property("open").toBool(); }, 1000))
+			std::printf("  %s does not open: canOpen %d locked %d editable %d stale %d; %s\n", path, value->property("canOpen").toBool(), value->property("locked").toBool(),
+			            value->property("editable").toBool(), value->property("stale").toBool(), qPrintable(status()));
+		CHECK(value->property("open").toBool());
+		return value;
+	}
+	void keys(const char* text)
+	{
+		for (const char* one = text; *one; ++one)
+			QTest::keyClick(window, *one);
+		QTest::qWait(60);
+	}
+	void key(Qt::Key code, Qt::KeyboardModifiers with = Qt::NoModifier)
+	{
+		QTest::keyClick(window, code, with);
+		QTest::qWait(60);
+	}
+	QString status(QQuickItem* in = nullptr) { return need("endpointStatusLine", in)->property("text").toString(); }
+	// The quiet line under a row's value; empty where there is none.
+	QString caption(const char* path, QQuickItem* in = nullptr)
+	{
+		auto* line = item("valueCaption", shownRow(path, in));
+		return line ? line->property("text").toString() : QString{};
+	}
+	double em() { return engine.singletonInstance<QObject*>("Telemetry", "Type")->property("bodyPixels").toDouble(); }
+
+	// The Batch, open beside its list, with one item picked.
+	QQuickItem* batchPane(const char* path)
+	{
+		auto* folded = visual(batch, "batchToggle");
+		CHECK(folded && folded->setProperty("checked", true));
+		CHECK(await([&] { return provider->batchSupported(); }));
+		CHECK(provider->addBatchPaths({QLatin1String(path)}).value(QStringLiteral("refused")).toList().isEmpty());
+		CHECK(provider->selectBatch(0));
+		settle();
+		return need("batchItemPane", batch);
+	}
+
+	void shot(const QString& name)
+	{
+		static const auto folder = qEnvironmentVariable("TELEMETRY_SHOTS");
+		if (folder.isEmpty())
+			return;
+		QTest::mouseMove(window, QPoint(window->width() - 2, window->height() - 2));
+		QTest::qWait(120);
+		const auto image = window->grabWindow();
+		const double ratio = image.devicePixelRatio();
+		const auto crop = [&](QQuickItem* of, const QString& as) {
+			const auto rect = of->mapRectToScene(of->boundingRect());
+			CHECK(image.copy(QRectF(rect.topLeft() * ratio, rect.size() * ratio).toAlignedRect()).save(folder + QLatin1Char('/') + as + QStringLiteral(".png")));
+		};
+		CHECK(QDir().mkpath(folder));
+		crop(details, name);
+	}
+	void shotOf(QQuickItem* pane, const QString& name)
+	{
+		static const auto folder = qEnvironmentVariable("TELEMETRY_SHOTS");
+		if (folder.isEmpty())
+			return;
+		QTest::qWait(60);
+		const auto image = window->grabWindow();
+		const auto rect = pane->mapRectToScene(pane->boundingRect());
+		CHECK(QDir().mkpath(folder) && image.copy(rect.toAlignedRect()).save(folder + QLatin1Char('/') + name + QStringLiteral(".png")));
+	}
+};
+
+QString at(const char* name, double width) { return QStringLiteral("%1-%2").arg(QLatin1String(name)).arg(width); }
+
+// ---- What the checks look at ----
+// The design's widths are drawn in Segoe UI. DejaVu Sans, what a Linux build
+// has, writes the same words wider, and there the same places need more room:
+// a width is this much more of what the design says.
+double stretch()
+{
+	static const double value = [] {
+		auto font = QGuiApplication::font();
+		font.setPixelSize(100);
+		const double here = QFontMetricsF(font).horizontalAdvance(QStringLiteral("Changes are off. Allow changes to write this Field."));
+		constexpr double segoe = 2210;
+		std::printf("  the font writes %.2f times as wide as Segoe UI\n", here / segoe);
+		return std::max(1.0, here / segoe);
+	}();
+	return value;
+}
+double drawn(double width) { return std::ceil(width * stretch()); }
+const std::array<double, 2>& widths()
+{
+	static const std::array both{drawn(700), drawn(1100)};
+	return both;
+}
+constexpr std::array plainEndpoints{"demo/adc/Config", "demo/adc/channel1/Gain", "demo/Scale", "demo/Measure", "demo/Stop", "drive/Settings"};
+
+void say(const char* what, const Place& place) { std::printf("  %s at %g, %g, %g x %g\n", what, place.x, place.y, place.width, place.height); }
+void same(const char* what, const Place& now, const Place& before, int line)
+{
+	if (!(now == before)) {
+		say(what, now);
+		say("  before", before);
+	}
+	checks::check(now == before, line, what);
+}
+#define SAME(what, now, before) same(what, now, before, __LINE__)
+
+// "Size: 4 bytes", "Modbus: Holding 0x0000 | 40001": the facts as they read.
+QStringList factsOf(Bench& bench, QQuickItem* in = nullptr)
+{
+	QStringList out, words;
+	collect(bench.need("endpointFacts", in), words);
+	static const QStringList labels{"Item", "Kind", "Type", "Size", "Request", "Response", "ID", "Modbus"};
+	for (const auto& word : words)
+		if (labels.contains(word))
+			out << word + QStringLiteral(": ");
+		else
+			out.last() += (out.last().endsWith(QStringLiteral(": ")) ? QString() : QStringLiteral(" | ")) + word;
+	return out;
+}
+// Every text of the tables that is cut with "…".
+QStringList cutTexts(Bench& bench, QQuickItem* in = nullptr)
+{
+	QStringList out;
+	const std::function<void(QQuickItem*)> look = [&](QQuickItem* one) {
+		if (!one->isVisible() || one->width() <= 0 || one->height() <= 0)
+			return;
+		if (one->property("truncated").toBool())
+			out << QStringLiteral("%1 (%2 wide, needs %3)").arg(one->property("text").toString()).arg(one->width()).arg(one->implicitWidth());
+		for (auto* child : one->childItems())
+			look(child);
+	};
+	for (const char* table : {"valueSection", "responseSection"})
+		if (auto* section = bench.item(table, in))
+			look(section);
+	return out;
+}
+double right(const Place& place) { return place.x + place.width; }
+// Where a table's words and digits really end: the painted text's right edge.
+double inkEnd(Bench& bench, const char* path)
+{
+	auto* text = bench.need("valueText", bench.shownRow(path));
+	const double painted = text->property("contentWidth").toDouble();
+	const auto rect = text->mapRectToItem(bench.details, QRectF(0, 0, text->width(), text->height()));
+	return text->property("effectiveHorizontalAlignment").toInt() == int(Qt::AlignRight) ? rect.right() : rect.left() + painted;
+}
+QString focusOn(Bench& bench)
+{
+	// The row a table's editor closed in holds the focus for its table.
+	auto* item = bench.window->activeFocusItem();
+	while (item && (item->objectName().isEmpty() || item->objectName() == QStringLiteral("valueRow")))
+		item = item->parentItem();
+	return item ? item->objectName() : QStringLiteral("nothing");
+}
+QString currentPath(Bench& bench)
+{
+	QString path = QStringLiteral("none");
+	const std::function<void(QQuickItem*)> look = [&](QQuickItem* one) {
+		if (!one->isVisible())
+			return;
+		if (one->objectName() == QStringLiteral("valueRow") && one->property("current").toBool())
+			path = one->property("rowPath").toString();
+		for (auto* child : one->childItems())
+			look(child);
+	};
+	look(bench.details);
+	return path;
+}
+void take(Bench& bench, const char* name)
+{
+	bench.need(name)->forceActiveFocus(Qt::TabFocusReason);
+	QTest::qWait(20);
+	if (focusOn(bench) != QLatin1String(name))
+		std::printf("  the focus is on '%s'\n", qPrintable(focusOn(bench)));
+	CHECK(focusOn(bench) == QLatin1String(name));
+}
+
+// THE STATES: the buttons, the first row and the facts stay where they are.
+void states()
+{
+	for (const double width : widths()) {
+		Bench bench{width};
+		int without = 0;
+		struct Seen {
+			std::map<std::string, Place> button;
+			Place row, facts;
+		} first;
+		const auto look = [&](const char* state, std::initializer_list<const char*> buttons, const char* row) {
+			std::printf("  %g %s\n", width, state);
+			for (const char* name : buttons) {
+				const auto now = bench.place(name);
+				if (const auto [known, fresh] = first.button.try_emplace(name, now); !fresh)
+					SAME(name, now, known->second);
+			}
+			const auto stands = [&](const char* what, Place now, Place& before) {
+				if (before.width <= 0)
+					before = now;
+				SAME(what, now, before);
+			};
+			if (row)
+				stands("the first row", bench.place("valueRow"), first.row);
+			if (bench.item("endpointFacts"))
+				stands("the facts", bench.place("endpointFacts"), first.facts);
+			else
+				++without;
+		};
+		bench.allow(false);
+		bench.pick("demo/adc/Config");
+		look("changes off", {"refreshButton"}, "Config");
+		bench.allow(true);
+		look("changes on", {"refreshButton"}, "Config");
+		bench.type("RateHz", "2000");
+		look("editing", {"cancelEditButton", "applyButton", "refreshButton"}, "Config");
+		CHECK(!bench.need("refreshButton")->isEnabled() && bench.need("applyButton")->isEnabled());
+		bench.allow(false);
+		look("a change waits", {"cancelEditButton", "applyButton", "refreshButton"}, "Config");
+		CHECK(!bench.need("applyButton")->isEnabled() && !bench.need("refreshButton")->isEnabled());
+		CHECK(bench.status().endsWith(QStringLiteral("changes are off")));
+		bench.allow(true);
+		bench.openCell("RateHz");
+		bench.keys("60000");
+		look("past the range", {"cancelEditButton", "applyButton", "refreshButton"}, "Config");
+		CHECK(!bench.need("applyButton")->isEnabled());
+		bench.key(Qt::Key_Escape);
+		bench.type("RateHz", "7777");
+		CHECK(bench.provider->apply());
+		bench.settle();
+		look("refused", {"cancelEditButton", "applyButton", "refreshButton"}, "Config");
+		bench.provider->cancelEdit();
+		QTest::qWait(60);
+		look("cancelled", {"refreshButton"}, "Config");
+		bench.cut();
+		look("the link broke", {"refreshButton"}, "Config");
+		CHECK(!bench.need("refreshButton")->isEnabled());
+
+		bench.open();
+		for (const auto& [path, button] : {std::pair{"demo/Measure", "executeButton"}, std::pair{"demo/Scale", "callServiceButton"}}) {
+			first = {};
+			bench.allow(false);
+			bench.pick(path);
+			look("changes off", {button}, path);
+			bench.allow(true);
+			look("changes on", {button}, path);
+			if (std::string_view(path) == "demo/Measure") {
+				bench.type("Channel", "9");
+				look("an argument", {button}, path);
+				CHECK(bench.provider->executeCommand());
+			} else {
+				bench.type("value", "12.5");
+				look("a request", {button}, path);
+				CHECK(bench.provider->callService());
+			}
+			bench.settle();
+			look("answered", {button}, path);
+		}
+		bench.cut();
+		look("the link broke", {"callServiceButton"}, "demo/Scale");
+		CHECK(without == 0);
+	}
+}
+
+// WRITING: while the device has the write nothing comes or goes, and it is
+// Apply that says so, not Read.
+void writing()
+{
+	for (const double width : widths()) {
+		Bench bench{width};
+		bench.pick("demo/adc/Config");
+		for (const char* value : {"7777", "2000"}) { // refused, then taken
+			bench.type("RateHz", value);
+			std::array<Place, 3> before;
+			const std::array names{"cancelEditButton", "applyButton", "refreshButton"};
+			std::transform(names.begin(), names.end(), before.begin(), [&](const char* name) { return bench.place(name); });
+			bool looked = false;
+			onWrite = [&] {
+				try {
+					QTest::qWait(60);
+					for (std::size_t at = 0; at < names.size(); ++at) {
+						SAME(names[at], bench.place(names[at]), before[at]);
+						CHECK(!bench.need(names[at])->isEnabled());
+					}
+					CHECK(bench.need("applyButton")->property("text").toString() == QStringLiteral("Applying\u2026"));
+					CHECK(bench.need("refreshButton")->property("text").toString() == QStringLiteral("Read"));
+					looked = true;
+				} catch (const Failed&) {
+				}
+			};
+			CHECK(bench.provider->apply());
+			bench.settle();
+			CHECK(looked);
+		}
+		CHECK(writes == 2 && !bench.item("applyButton") && !bench.item("cancelEditButton"));
+		// A draft left behind is not what another Field's Read is about.
+		bench.type("RateHz", "3000");
+		CHECK(bench.provider->selectEndpoint(endpoint(bench.provider->endpoints(), QStringLiteral("demo/adc/channel1/Gain"))));
+		bool strange = false;
+		CHECK(await([&] {
+			strange = strange || bench.item("applyButton") || bench.item("cancelEditButton");
+			return !bench.provider->busy();
+		}));
+		CHECK(!strange);
+	}
+}
+
+// UNDER A VALUE: why it is refused stands beside it, however wide the last
+// column is.
+void underValue()
+{
+	for (const double width : widths()) {
+		Bench bench{width};
+		bench.pick("demo/adc/Config");
+		bench.openCell("RateHz");
+		bench.keys("60000");
+		auto* line = bench.need("valueCaption", bench.shownRow("RateHz"));
+		const auto rect = line->mapRectToItem(bench.details, QRectF(0, 0, line->width(), line->height()));
+		std::printf("  %g \"%s\" from %g to %g\n", width, qPrintable(line->property("text").toString()), rect.left(), rect.right());
+		CHECK(line->property("text").toString().startsWith(QStringLiteral("Enter a whole number")) && !line->property("truncated").toBool());
+		CHECK(rect.left() >= bench.cell("RateHz", "detailCellName").x - 1.01);
+		CHECK(rect.right() <= right(bench.place("tableHeadingRange")) + 0.51);
+	}
+}
+
+// THE FACTS: one place and one width for every kind, each said once.
+void facts()
+{
+	for (const double width : widths()) {
+		Bench bench{width};
+		Place all{};
+		for (const char* path : plainEndpoints) {
+			bench.pick(path);
+			std::printf("  %g %s\n", width, path);
+			// Its names and types are longer than 700 px have room for.
+			if (width < 1000 && std::string_view(path) == "drive/Settings") {
+				CHECK(!bench.item("endpointFacts") && bench.item("endpointIdentity"));
+				continue;
+			}
+			CHECK(!bench.item("endpointIdentity"));
+			const auto now = bench.place("endpointFacts");
+			CHECK(std::abs(now.width - std::round(bench.em() * 16.5)) < 1.01);
+			CHECK(std::abs(now.y - bench.place("valueSection").y) < 0.51);
+			if (all.width <= 0)
+				all = now;
+			SAME("the facts' column", (Place{now.x, now.y, now.width, 0}), (Place{all.x, all.y, all.width, 0}));
+		}
+	}
+	Bench bench{700};
+	const auto expect = [&](const char* path, const QStringList& wanted) {
+		bench.pick(path);
+		const auto now = factsOf(bench);
+		if (now != wanted)
+			std::printf("  %s\n", qPrintable(now.join(QStringLiteral("\n  "))));
+		CHECK(now == wanted);
+	};
+	expect("demo/adc/Config", {"Kind: Field, read and write", "Size: 4 bytes", "ID: 1:0 (0x00010000)",
+	                           "Modbus: Holding 0x0000–0x0002 | 40001–40003, 3 registers | FC 03, 06, 16"});
+	expect("demo/adc/channel1/Gain", {"Kind: Field, read and write", "Size: 4 bytes", "ID: 2:0 (0x00020000)",
+	                                  "Modbus: Holding 0x0003 | 40004, 2 registers | FC 03, 16"});
+	// Where a Service is called, then where its answer is.
+	bench.pick("demo/Scale");
+	auto said = factsOf(bench);
+	std::printf("  %s\n", qPrintable(said.join(QStringLiteral("\n  "))));
+	CHECK(said.size() == 5 && said[0] == QStringLiteral("Kind: Service") && said[1] == QStringLiteral("Request: adc::ScaleRequest | 8 bytes")
+	      && said[2] == QStringLiteral("Response: adc::ScaleReply | 4 bytes") && said[3].startsWith(QStringLiteral("ID: ")));
+	CHECK(said[4].contains(QStringLiteral("call number")) && said[4].contains(QStringLiteral("status")));
+	bench.pick("demo/Stop");
+	said = factsOf(bench);
+	CHECK(said.size() == 3 && said[0] == QStringLiteral("Kind: Command") && said[1].startsWith(QStringLiteral("ID: ")));
+	// The type hidden by the user is a fact.
+	bench.pick("demo/adc/channel1/Gain");
+	CHECK(QMetaObject::invokeMethod(bench.details->findChild<QObject*>(QStringLiteral("detailColumnLayout")), "setShown",
+	                                Q_ARG(QString, QStringLiteral("type")), Q_ARG(bool, false)));
+	QTest::qWait(60);
+	CHECK(factsOf(bench).contains(QStringLiteral("Type: f32")));
+}
+
+// NOTHING CUT: beside its facts a table shows every text whole, at the widest
+// value its types hold and at every width; where that takes more, they go above.
+void nothingCut()
+{
+	Bench bench{700};
+	const auto look = [&](const char* path, double from) {
+		int beside = 0;
+		for (double width = 480; width <= 1160; width += 17) {
+			bench.wide(width);
+			if (!bench.item("endpointFacts"))
+				continue;
+			++beside;
+			const auto cut = cutTexts(bench);
+			if (!cut.isEmpty())
+				std::printf("  %s at %g: %s\n", path, width, qPrintable(cut.join(QStringLiteral(", "))));
+			CHECK(cut.isEmpty());
+			CHECK(width >= from);
+		}
+		std::printf("  %s: beside at %d widths\n", path, beside);
+		CHECK(beside > 0);
+	};
+	config = {65535, adc::Mode(255), true};
+	gain = -1.17549435e-38F;
+	settings.MotorThermalOverload.RatedMotorCurrent = -3.40282347e+38F;
+	settings.MotorThermalOverload.ThermalTimeConstantHeating = 4294967295U;
+	settings.EarthFault.ResidualCurrentThreshold = -1.17549435e-38F;
+	const double least = bench.em() * 52;
+	bench.pick("demo/adc/Config");
+	look("demo/adc/Config", least);
+	bench.pick("demo/adc/channel1/Gain");
+	look("demo/adc/channel1/Gain", least);
+	bench.pick("demo/Scale");
+	bench.type("value", "-1.17549435e-38");
+	bench.type("factor", "1");
+	CHECK(bench.provider->callService());
+	bench.settle();
+	look("demo/Scale", least);
+	bench.wide(1100);
+	bench.pick("drive/Settings");
+	take(bench, "valueTree");
+	bench.key(Qt::Key_Home);
+	bench.key(Qt::Key_Asterisk);
+	CHECK(bench.shownRow("MotorThermalOverload.ThermalTimeConstantHeating"));
+	look("drive/Settings", least);
+}
+
+// THE FACTS STAY: a read, a call, an edit, a branch opened and a dragged
+// column move them nowhere.
+void factsStay()
+{
+	for (const double width : widths()) {
+		Bench bench{width};
+		config = {60000, adc::Mode::Sampling, true};
+		bench.pick("demo/adc/Config");
+		const auto before = bench.place("endpointFacts");
+		CHECK(bench.provider->refresh());
+		bench.settle();
+		SAME("after a read", bench.place("endpointFacts"), before);
+		bench.type("RateHz", "2000");
+		SAME("after an edit", bench.place("endpointFacts"), before);
+		bench.provider->cancelEdit();
+		take(bench, "valueTree");
+		bench.key(Qt::Key_Home);
+		bench.key(Qt::Key_Left);
+		CHECK(!bench.shownRow("")->property("expanded").toBool());
+		SAME("folded", bench.place("endpointFacts"), before);
+		bench.key(Qt::Key_Right);
+		SAME("unfolded", bench.place("endpointFacts"), before);
+		// The line between Name and Value, drawn far to the right and back.
+		const auto header = bench.place("tableHeadingValue");
+		const auto line = bench.details->mapToScene(QPointF(header.x - bench.need("detailColumnHeader")->property("gap").toDouble() / 2, header.y + header.height / 2)).toPoint();
+		for (const int by : {200, -120}) {
+			const auto name = bench.place("tableHeadingValue").x;
+			const auto grip = bench.details->mapToScene(QPointF(name - bench.need("detailColumnHeader")->property("gap").toDouble() / 2, header.y + header.height / 2)).toPoint();
+			QTest::mousePress(bench.window, Qt::LeftButton, Qt::NoModifier, grip);
+			for (int step = 1; step <= 8; ++step)
+				QTest::mouseMove(bench.window, grip + QPoint(by * step / 8, 0), 5);
+			SAME("while a line is drawn", bench.place("endpointFacts"), before);
+			QTest::mouseRelease(bench.window, Qt::LeftButton, Qt::NoModifier, grip + QPoint(by, 0));
+			QTest::qWait(60);
+			SAME("after a line is drawn", bench.place("endpointFacts"), before);
+			CHECK(cutTexts(bench).isEmpty());
+		}
+		(void)line;
+		bench.pick("demo/Scale");
+		const auto service = bench.place("endpointFacts");
+		bench.type("value", "123456.789");
+		CHECK(bench.provider->callService());
+		bench.settle();
+		SAME("after a call", bench.place("endpointFacts"), service);
+	}
+	// A width drawn in a wide panel gives way in a narrower one, before the facts do.
+	Bench bench{1100};
+	bench.pick("demo/adc/Config");
+	CHECK(QMetaObject::invokeMethod(bench.details->findChild<QObject*>(QStringLiteral("detailColumnLayout")), "setWidthEms",
+	                                Q_ARG(QString, QStringLiteral("value")), Q_ARG(double, 30)));
+	QTest::qWait(60);
+	CHECK(bench.place("tableHeadingValue").width > bench.em() * 25);
+	bench.wide(700);
+	CHECK(bench.item("endpointFacts") && cutTexts(bench).isEmpty());
+	bench.wide(1100);
+	CHECK(bench.place("tableHeadingValue").width > bench.em() * 25);
+}
+
+// THE COLUMNS: from the left, the same x at every width; the last text column
+// to the table's edge; a word ends where the digits end; none of it kept from
+// the endpoint before.
+void columns()
+{
+	struct Heads {
+		double name, value, range, type;
+	};
+	const auto heads = [](Bench& bench) {
+		return Heads{right(bench.place("tableHeadingName")), right(bench.place("tableHeadingValue")),
+		             bench.item("tableHeadingRange") ? bench.place("tableHeadingRange").x : 0,
+		             bench.place("tableHeadingType").x};
+	};
+	Heads first{};
+	for (const double width : {700.0, 1100.0, 1600.0}) {
+		Bench bench{width};
+		bench.pick("demo/adc/Config");
+		const auto now = heads(bench);
+		std::printf("  %g: Name to %g, Value to %g, Range from %g, Type from %g\n", width, now.name, now.value, now.range, now.type);
+		CHECK(std::abs(now.name - std::round(bench.em() * 14)) < 1.01);
+		if (first.name <= 0)
+			first = now;
+		CHECK(std::abs(now.name - first.name) < 0.51 && std::abs(now.value - first.value) < 0.51 && std::abs(now.range - first.range) < 0.51
+		      && std::abs(now.type - first.type) < 0.51);
+		// The type, the rule and the rows go on to the facts' line.
+		const double edge = bench.place("endpointFactsLine").x;
+		CHECK(std::abs(right(bench.place("tableHeadingType")) + 6 - edge) < 1.01);
+		CHECK(std::abs(right(bench.place("tableHeadingRule")) - edge) < 0.51);
+		CHECK(std::abs(right(bench.place("valueRow")) - edge) < 0.51);
+		// "1000", "Idle (0)" and "false" end on one line.
+		CHECK(std::abs(inkEnd(bench, "mode") - inkEnd(bench, "RateHz")) < 1.01);
+		CHECK(std::abs(inkEnd(bench, "Averaging") - inkEnd(bench, "RateHz")) < 1.01);
+	}
+	Bench fresh{700};
+	fresh.pick("demo/Measure");
+	const auto alone = heads(fresh);
+	Bench bench{700};
+	bench.pick("demo/Scale");
+	bench.pick("demo/Measure");
+	const auto after = heads(bench);
+	std::printf("  Measure: Value to %g, Type from %g; after Scale %g, %g\n", alone.value, alone.type, after.value, after.type);
+	CHECK(std::abs(alone.value - after.value) < 0.51 && std::abs(alone.type - after.type) < 0.51);
+	// A name longer than 14 em has its room.
+	bench.wide(1100);
+	bench.pick("drive/Settings");
+	take(bench, "valueTree");
+	bench.key(Qt::Key_Home);
+	bench.key(Qt::Key_Asterisk);
+	CHECK(cutTexts(bench).isEmpty() && right(bench.place("tableHeadingName")) > bench.em() * 14 + 4);
+}
+
+// NARROW: the facts above the table and nothing on top of anything, down to
+// 240 px; Read gives way to Cancel and Apply only where the three do not fit.
+void narrow()
+{
+	Bench bench{700};
+	double readGone = 0, noticeBelow = 0;
+	const auto disjoint = [&](double width, const char* state) {
+		std::vector<std::pair<std::string, QRectF>> parts;
+		for (const char* name : {"endpointSelectionTitle", "endpointRefusal", "endpointAllowChanges", "cancelEditButton", "applyButton", "refreshButton",
+		                         "executeButton", "callServiceButton", "endpointStatusLine", "endpointIdentity", "valueTableHeader", "valueTableSlot"}) {
+			if (!bench.item(name))
+				continue;
+			const auto at = bench.place(name);
+			if (std::string_view(name) == "endpointAllowChanges" && bench.item("endpointRefusalText"))
+				continue; // inside its notice
+			if (std::string_view(name) == "endpointRefusal" && !bench.item("endpointRefusalText"))
+				continue; // the button alone
+			parts.emplace_back(name, QRectF(at.x, at.y, at.width, at.height));
+		}
+		for (std::size_t one = 0; one < parts.size(); ++one) {
+			const auto& [name, rect] = parts[one];
+			if (rect.left() < -0.51 || rect.right() > width + 0.51)
+				std::printf("  %g %s: %s runs from %g to %g\n", width, state, name.c_str(), rect.left(), rect.right());
+			CHECK(rect.left() >= -0.51 && rect.right() <= width + 0.51);
+			for (std::size_t two = one + 1; two < parts.size(); ++two) {
+				const auto shared = rect.intersected(parts[two].second);
+				if (shared.width() > 1 && shared.height() > 1)
+					std::printf("  %g %s: %s on %s\n", width, state, name.c_str(), parts[two].first.c_str());
+				CHECK(!(shared.width() > 1 && shared.height() > 1));
+			}
+		}
+	};
+	const auto sweep = [&](const char* state) {
+		for (double width = 1100; width >= 240; width -= width > 700 ? 80 : 14) {
+			bench.wide(width);
+			disjoint(width, state);
+			CHECK((width >= bench.em() * 52) == (bench.item("endpointFacts") != nullptr));
+			if (bench.item("cancelEditButton") && !bench.item("refreshButton"))
+				readGone = std::max(readGone, width);
+			if (bench.item("endpointRefusalText") && bench.place("endpointRefusalText").y > bench.place("endpointStatusLine").y)
+				noticeBelow = std::max(noticeBelow, width);
+		}
+	};
+	bench.allow(false);
+	bench.pick("demo/adc/Config");
+	sweep("changes off");
+	bench.allow(true);
+	sweep("changes on");
+	bench.type("RateHz", "2000");
+	sweep("editing");
+	bench.allow(false);
+	sweep("a change waits");
+	bench.provider->cancelEdit();
+	for (const char* path : {"demo/Measure", "demo/Scale", "demo/adc/Wave"}) {
+		if (std::string_view(path) == "demo/adc/Wave")
+			break; // an array's facts are above at every width: scenario array
+		bench.wide(700);
+		bench.pick(path);
+		sweep(path);
+	}
+	std::printf("  Read goes at %g px (%g em), the notice below at %g px (%g em)\n", readGone, readGone / bench.em(), noticeBelow, noticeBelow / bench.em());
+	CHECK(readGone > 0 && readGone < drawn(bench.em() * 27) && noticeBelow > 0 && noticeBelow < drawn(bench.em() * 52));
+	// The name keeps its room at 320, and the facts above say the type the table does not.
+	bench.wide(320);
+	bench.pick("demo/adc/Config");
+	CHECK(!bench.item("tableHeadingType") && bench.need("endpointSelectionInfo")->property("text").toString().contains(QStringLiteral("adc::Config")));
+	bench.wide(480);
+	CHECK(bench.item("tableHeadingType") && !bench.need("endpointSelectionInfo")->property("text").toString().contains(QStringLiteral("adc::Config")));
+}
+
+// THE FOCUS: a button that comes never takes it, one that goes or turns grey
+// gives it to the row, so pressing the same key again does nothing more.
+void focus()
+{
+	Bench bench{700};
+	bench.window->requestActivate();
+	CHECK(QTest::qWaitForWindowActive(bench.window));
+	bench.pick("demo/adc/Config");
+	const auto rests = [&](const char* where, const char* row, int line) {
+		await([&] { return focusOn(bench) == QLatin1String(where) && (!row || currentPath(bench) == QLatin1String(row)); }, 1000);
+		const auto item = focusOn(bench), path = currentPath(bench);
+		if (item != QLatin1String(where) || (row && path != QLatin1String(row)))
+			std::printf("  the focus is on '%s', the row is '%s'\n", qPrintable(item), qPrintable(path));
+		checks::check(item == QLatin1String(where) && (!row || path == QLatin1String(row)), line, where);
+	};
+#define RESTS(where, row) rests(where, row, __LINE__)
+	const auto edit = [&](const char* value) {
+		bench.openCell("RateHz");
+		bench.keys(value);
+		CHECK(bench.item("applyButton") && focusOn(bench) == QStringLiteral("scalarEditor")); // Cancel and Apply came
+		bench.key(Qt::Key_Return);
+		RESTS("valueTree", "RateHz");
+	};
+	// A click on Read shows no focus: the table has the keys, and no row the
+	// user did not choose is current; the first arrow makes one.
+	{
+		auto* read = bench.need("refreshButton");
+		QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier,
+		                  read->mapToScene(QPointF(read->width() / 2, read->height() / 2)).toPoint());
+		bench.settle();
+		RESTS("valueTree", "none");
+		bench.key(Qt::Key_Down);
+		RESTS("valueTree", "");
+	}
+	edit("2000");
+	take(bench, "applyButton");
+	bench.key(Qt::Key_Space);
+	bench.settle();
+	CHECK(writes == 1 && config.RateHz == 2000);
+	RESTS("valueTree", "RateHz");
+	bench.key(Qt::Key_Space);
+	bench.settle();
+	CHECK(writes == 1);
+	// Refused.
+	edit("7777");
+	take(bench, "applyButton");
+	bench.key(Qt::Key_Space);
+	bench.settle();
+	CHECK(writes == 2 && config.RateHz == 2000);
+	RESTS("valueTree", "RateHz");
+	// Cancelled.
+	take(bench, "cancelEditButton");
+	bench.key(Qt::Key_Space);
+	RESTS("valueTree", "RateHz");
+	CHECK(!bench.item("cancelEditButton") && writes == 2);
+	// Read turns grey for its own while and keeps the focus's place in the table.
+	take(bench, "refreshButton");
+	bench.key(Qt::Key_Space);
+	bench.settle();
+	RESTS("valueTree", "RateHz");
+	// Allowed.
+	bench.allow(false);
+	take(bench, "endpointAllowChanges");
+	bench.key(Qt::Key_Space);
+	CHECK(bench.provider->allowMutations());
+	RESTS("valueTree", "RateHz");
+	// The order of Tab, with every button there.
+	edit("3000");
+	bench.allow(false);
+	take(bench, "endpointSelectionTitle");
+	QStringList order;
+	for (int step = 0; step < 6; ++step) {
+		order << focusOn(bench);
+		bench.key(Qt::Key_Tab);
+	}
+	std::printf("  Tab: %s\n", qPrintable(order.join(QStringLiteral(", "))));
+	CHECK(order.mid(0, 3) == QStringList({"endpointSelectionTitle", "endpointAllowChanges", "cancelEditButton"}));
+	bench.allow(true);
+	take(bench, "endpointSelectionTitle");
+	order.clear();
+	for (int step = 0; step < 4; ++step) {
+		order << focusOn(bench);
+		bench.key(Qt::Key_Tab);
+	}
+	std::printf("  Tab: %s\n", qPrintable(order.join(QStringLiteral(", "))));
+	CHECK(order.mid(0, 3) == QStringList({"endpointSelectionTitle", "cancelEditButton", "applyButton"}));
+	// The link breaks with a button in hand, and under an open editor.
+	take(bench, "applyButton");
+	bench.cut();
+	RESTS("valueTree", "RateHz");
+	bench.open();
+	bench.provider->cancelEdit();
+	bench.allow(true); // a new connection starts with changes off
+	CHECK(bench.provider->refresh());
+	bench.settle();
+	bench.openCell("RateHz");
+	bench.keys("41");
+	bench.cut();
+	RESTS("valueTree", "RateHz");
+	bench.open();
+	bench.provider->cancelEdit();
+	// A Command without arguments has no table: the panel holds it.
+	bench.allow(false);
+	bench.pick("demo/Stop");
+	take(bench, "endpointAllowChanges");
+	bench.key(Qt::Key_Space);
+	RESTS("details", nullptr);
+	bench.key(Qt::Key_Space);
+	bench.key(Qt::Key_Return);
+	bench.settle();
+	CHECK(executed == 0);
+}
+
+// THE FLASH: the time in the accent lies on the time under it, pixel on pixel.
+void flash()
+{
+	Bench bench{700};
+	int most = 0, texts = 0;
+	const auto look = [&](const char* what) {
+		// Once on the screen at rest, for a program that reads its words.
+		int said = 0;
+		const std::function<void(QQuickItem*)> count = [&](QQuickItem* one) {
+			if (!one->isVisible())
+				return;
+			said += one->inherits("QQuickText") && !one->property("text").toString().isEmpty();
+			for (auto* child : one->childItems())
+				count(child);
+		};
+		count(bench.need("endpointStatus"));
+		QTest::mouseMove(bench.window, QPoint(bench.window->width() - 2, bench.window->height() - 2));
+		auto* time = bench.need("endpointStatusTime");
+		QTest::qWait(120);
+		const auto line = bench.place("endpointStatusLine");
+		const auto rest = bench.window->grabWindow().copy(QRectF(line.x, line.y, line.width, line.height).toAlignedRect());
+		time->setOpacity(1);
+		for (auto* child : time->childItems())
+			child->setProperty("visible", true);
+		QTest::qWait(60);
+		const auto lit = bench.window->grabWindow().copy(QRectF(line.x, line.y, line.width, line.height).toAlignedRect());
+		time->setOpacity(0);
+		for (auto* child : time->childItems())
+			child->setProperty("visible", false);
+		const auto ground = rest.pixelColor(rest.width() - 1, 0);
+		const auto ink = [&](const QImage& image, int x, int y) {
+			const auto one = image.pixelColor(x, y);
+			return std::max({std::abs(one.red() - ground.red()), std::abs(one.green() - ground.green()), std::abs(one.blue() - ground.blue())});
+		};
+		int changed = 0, beside = 0;
+		for (int y = 0; y < rest.height(); ++y)
+			for (int x = 0; x < rest.width(); ++x) {
+				changed += rest.pixelColor(x, y) != lit.pixelColor(x, y);
+				beside += ink(rest, x, y) == 0 && ink(lit, x, y) > 8;
+			}
+		std::printf("  %s: %d pixels in the accent, %d beside the line's own\n", what, changed, beside);
+		CHECK(changed > 60);
+		most = std::max(most, beside);
+		texts = std::max(texts, said);
+	};
+	bench.pick("demo/adc/Config");
+	look(qPrintable(bench.status()));
+	bench.type("RateHz", "2000");
+	CHECK(bench.provider->apply());
+	bench.settle();
+	look(qPrintable(bench.status()));
+	bench.pick("demo/Measure");
+	CHECK(bench.provider->executeCommand());
+	bench.settle();
+	look(qPrintable(bench.status()));
+	bench.pick("demo/Scale");
+	CHECK(bench.provider->callService());
+	bench.settle();
+	look(qPrintable(bench.status()));
+	CHECK(most == 0);
+	CHECK(texts == 1);
+}
+
+// AN ARRAY: its table as in 1.1, hung from the right edge; its facts above it
+// on one line where they fit.
+void array()
+{
+	for (const double width : {480.0, 700.0, 1100.0}) {
+		Bench bench{width};
+		bench.pick("demo/adc/Wave");
+		CHECK(!bench.item("endpointFacts") && bench.item("endpointIdentity"));
+		const auto header = bench.place("valueTableHeader");
+		const auto value = bench.place("tableHeadingValue");
+		std::printf("  %g: header %g, Name to %g, Value %g to %g, Type %g to %g\n", width, header.y, right(bench.place("tableHeadingName")), value.x, right(value),
+		            bench.item("tableHeadingType") ? bench.place("tableHeadingType").x : 0,
+		            bench.item("tableHeadingType") ? right(bench.place("tableHeadingType")) : 0);
+		CHECK(std::abs(right(bench.item("tableHeadingType") ? bench.place("tableHeadingType") : value) - (width - 6)) < 0.51);
+		CHECK(std::abs(right(bench.place("valueRow")) - width) < 0.51);
+		bench.shot(at("array", width));
+		const auto calm = bench.place("valueRow");
+		const auto read = bench.place("refreshButton");
+		CHECK(bench.provider->refresh());
+		bench.settle();
+		SAME("the first row", bench.place("valueRow"), calm);
+		SAME("Read", bench.place("refreshButton"), read);
+	}
+	for (const double width : {480.0, widths()[0], widths()[1]}) {
+		Bench bench{width};
+		bench.pick("demo/adc/Wave");
+		const auto info = bench.place("endpointSelectionInfo"), served = bench.place("endpointModbusLine");
+		CHECK((width > 480) == (std::abs(info.y - served.y) < 0.51));
+		// The type is said once: in its column, or above where that has no room.
+		CHECK(bench.need("endpointSelectionInfo")->property("text").toString().contains(QStringLiteral("f32")) == !bench.item("tableHeadingType"));
+	}
+}
+
+// THE BATCH'S ITEM: the same columns, facts and places in its pane, with Read
+// and Write where Details has its own.
+void batchItem()
+{
+	Bench bench{700};
+	bench.window->setWidth(1700);
+	auto* pane = bench.batchPane("demo/adc/Config");
+	auto* handle = bench.need("batchSplitHandle", bench.batch);
+	(void)handle;
+	const auto wideEnough = pane->width() >= bench.em() * 52;
+	std::printf("  the pane is %g wide\n", pane->width());
+	CHECK(wideEnough);
+	const auto facts = bench.place("endpointFacts", pane);
+	const auto row = bench.place("valueRow", pane);
+	const auto button = bench.place("batchReadButton", pane);
+	auto said = factsOf(bench, pane);
+	std::printf("  %s\n", qPrintable(said.join(QStringLiteral("\n  "))));
+	CHECK(said.value(0) == QStringLiteral("Item: 1") && said.value(1) == QStringLiteral("Kind: Field, read and write"));
+	CHECK(bench.provider->executeBatch());
+	bench.settle();
+	SAME("the facts after a run", bench.place("endpointFacts", pane), facts);
+	SAME("the first row", bench.place("valueRow", pane), row);
+	SAME("Read", bench.place("batchReadButton", pane), button);
+	bench.cut();
+	SAME("the facts after the link broke", bench.place("endpointFacts", pane), facts);
+	SAME("the first row", bench.place("valueRow", pane), row);
+	SAME("Read", bench.place("batchReadButton", pane), button);
+	CHECK(factsOf(bench, pane) == said);
+	CHECK(cutTexts(bench, pane).isEmpty());
+}
+
+// A WRITE IN THE BATCH: a value the operator set has the mark an edited
+// Field's has, before the first run too; there is no Cancel and no Apply.
+struct BatchWrite {
+	Bench bench{700};
+	QQuickItem* pane = nullptr;
+	ux::BatchItemDetails* item = nullptr;
+	BatchWrite()
+	{
+		bench.window->setWidth(1700);
+		pane = bench.batchPane("demo/adc/Config");
+		item = qobject_cast<ux::BatchItemDetails*>(bench.provider->batchItem());
+		CHECK(item);
+	}
+	void operation(const char* one)
+	{
+		CHECK(item->setOperation(QLatin1String(one)));
+		QTest::qWait(60);
+	}
+	void set(const char* path, const char* value)
+	{
+		QModelIndex index;
+		QMetaObject::invokeMethod(item->property("values").value<QAbstractItemModel*>(), "indexOfPath", Q_RETURN_ARG(QModelIndex, index),
+		                          Q_ARG(QString, QLatin1String(path)));
+		CHECK(item->setScalarText(index, QLatin1String(value)));
+		QTest::qWait(60);
+	}
+	void marked(bool rate, bool mode)
+	{
+		const auto mark = [&](const char* path) { return bench.item("unsentMark", bench.shownRow(path, pane)) != nullptr; };
+		CHECK(mark("RateHz") == rate && mark("mode") == mode && !mark("Averaging"));
+		CHECK(!bench.item("cancelEditButton", pane) && !bench.item("applyButton", pane));
+	}
+};
+void batchMarks()
+{
+	BatchWrite batch;
+	auto& bench = batch.bench;
+	CHECK(bench.provider->executeBatch());
+	bench.settle();
+	const auto facts = bench.place("endpointFacts", batch.pane), button = bench.place("batchReadButton", batch.pane);
+	batch.operation("write"); // from the value read
+	batch.marked(false, false);
+	batch.set("RateHz", "2000");
+	batch.set("mode", "1");
+	batch.marked(true, true);
+	SAME("the facts", bench.place("endpointFacts", batch.pane), facts);
+	SAME("Read", bench.place("batchReadButton", batch.pane), button);
+	// And when it is picked again.
+	CHECK(bench.provider->addBatchPaths({QStringLiteral("demo/adc/channel1/Gain")}).value(QStringLiteral("refused")).toList().isEmpty());
+	CHECK(bench.provider->selectBatch(1));
+	QTest::qWait(60);
+	CHECK(bench.provider->selectBatch(0));
+	QTest::qWait(60);
+	batch.marked(true, true);
+	batch.set("mode", "0");
+	batch.marked(true, false);
+	CHECK(bench.provider->executeBatch());
+	bench.settle();
+	batch.marked(false, false);
+	CHECK(writes == 1 && config.RateHz == 2000);
+}
+// What is said under a value is of the value on show.
+void batchRange()
+{
+	BatchWrite batch;
+	batch.operation("write"); // from zero, below its range
+	CHECK(batch.bench.caption("RateHz", batch.pane).startsWith(QStringLiteral("Below the device's range")));
+	batch.set("RateHz", "3000");
+	CHECK(batch.bench.caption("RateHz", batch.pane).isEmpty());
+	batch.set("RateHz", "0");
+	CHECK(batch.bench.caption("RateHz", batch.pane).startsWith(QStringLiteral("Below the device's range")));
+}
+
+// KEPT: the facts, the Modbus lines among them, outlive the link and its device's map.
+void keptFacts()
+{
+	Bench bench{700};
+	bench.pick("demo/adc/Config");
+	const auto said = factsOf(bench);
+	bench.cut();
+	CHECK(factsOf(bench) == said);
+	bench.open();
+	CHECK(factsOf(bench) == said);
+	bench.session->close();
+	QTest::qWait(120);
+	CHECK(factsOf(bench) == said);
+	bench.wide(480);
+	CHECK(bench.need("endpointModbusLine")->property("text").toString().contains(QStringLiteral("0x0000")));
+}
+
+// LOOK: every state once, for its picture.
+void look()
+{
+	for (const double width : {700.0, 1100.0, 480.0, 320.0}) {
+		Bench bench{width};
+		bench.allow(false);
+		bench.pick("demo/adc/Config");
+		bench.shot(at("config-calm", width));
+		bench.allow(true);
+		bench.shot(at("config-allowed", width));
+		bench.type("RateHz", "2000");
+		bench.shot(at("config-editing", width));
+		bench.allow(false);
+		bench.shot(at("config-locked", width));
+		bench.allow(true);
+		bench.openCell("RateHz");
+		bench.keys("60000");
+		bench.shot(at("config-past", width));
+		bench.key(Qt::Key_Escape);
+		bench.type("RateHz", "7777");
+		CHECK(bench.provider->apply());
+		bench.settle();
+		bench.shot(at("config-refused", width));
+		bench.provider->cancelEdit();
+		for (const char* path : {"demo/adc/channel1/Gain", "demo/Scale", "demo/Measure", "demo/Stop", "drive/Settings", "demo/adc/Wave"}) {
+			bench.pick(path);
+			bench.shot(at(QString::fromLatin1(path).section('/', -1).toLower().toLatin1().constData(), width));
+		}
+		bench.pick("demo/Measure");
+		bench.type("Channel", "9");
+		CHECK(bench.provider->executeCommand());
+		bench.settle();
+		bench.shot(at("measure-refused", width));
+		bench.pick("demo/adc/Config");
+		bench.cut();
+		bench.shot(at("config-cut", width));
+	}
+	Bench bench{700};
+	bench.window->setWidth(1100);
+	auto* pane = bench.batchPane("demo/adc/Config");
+	bench.shotOf(bench.batch, QStringLiteral("batch"));
+	std::printf("  the Batch's pane is %g wide\n", pane->width());
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+	qInstallMessageHandler(messages);
+	QGuiApplication application(argc, argv);
+	// The client's size, and widths that are no whole pixels, as on a real screen.
+	auto font = QGuiApplication::font();
+	font.setPointSizeF(10);
+	font.setHintingPreference(QFont::PreferNoHinting);
+	QGuiApplication::setFont(font);
+	QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
+	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
+	return run("Details places", application.arguments().value(1), {
+	    {"states", states},
+	    {"writing", writing},
+	    {"under-value", underValue},
+	    {"facts", facts},
+	    {"nothing-cut", nothingCut},
+	    {"facts-stay", factsStay},
+	    {"columns", columns},
+	    {"narrow", narrow},
+	    {"focus", focus},
+	    {"flash", flash},
+	    {"array", array},
+	    {"batch-item", batchItem},
+	    {"batch-marks", batchMarks},
+	    {"batch-range", batchRange},
+	    {"kept-facts", keptFacts},
+	    {"look", look}});
+}

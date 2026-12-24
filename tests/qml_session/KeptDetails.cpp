@@ -10,7 +10,7 @@
 #include <integration/tcp/DeviceServer.hpp>
 #include <integration/telemetry/v3/IdentityFile.hpp>
 #include <telemetry/Telemetry.hpp>
-#include <QtCore/QElapsedTimer>
+#include "PanelChecks.hpp"
 #include <QtCore/QRegularExpression>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
@@ -28,37 +28,9 @@ namespace ux = telemetry::ux;
 namespace qt = telemetry::integration::qt;
 namespace tcp = telemetry::integration::tcp;
 
+using namespace checks;
+
 namespace {
-unsigned checks = 0, warnings = 0;
-
-struct Failed {};
-
-void check(bool ok, int line, const char* what)
-{
-	++checks;
-	if (!ok) {
-		std::printf("  line %d: %s\n", line, what);
-		throw Failed{};
-	}
-}
-#define CHECK(...) check(bool(__VA_ARGS__), __LINE__, #__VA_ARGS__)
-
-void messages(QtMsgType type, const QMessageLogContext&, const QString& text)
-{
-	if (type != QtDebugMsg && type != QtInfoMsg)
-		++warnings;
-	std::fprintf(stderr, "Qt: %s\n", qPrintable(text));
-}
-
-bool await(const std::function<bool()>& done, int milliseconds = 10000)
-{
-	QElapsedTimer deadline;
-	deadline.start();
-	while (!done() && deadline.elapsed() < milliseconds)
-		QTest::qWait(5);
-	return done();
-}
-
 // ---- The device ----
 enum class Mode : std::uint8_t { Idle, Run };
 struct Config {
@@ -149,41 +121,6 @@ struct Device {
 		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen());
 	}
 };
-
-QModelIndex endpoint(const QAbstractItemModel* model, const QString& path, const QModelIndex& parent = {})
-{
-	for (int row = 0; row < model->rowCount(parent); ++row) {
-		const auto index = model->index(row, 0, parent);
-		if (index.data(ux::EndpointModel::IsEndpointRole).toBool() && index.data(ux::EndpointModel::PathRole).toString() == path)
-			return index;
-		if (const auto below = endpoint(model, path, index); below.isValid())
-			return below;
-	}
-	return {};
-}
-
-QQuickItem* visual(QQuickItem* parent, const char* name)
-{
-	if (!parent || !parent->isVisible())
-		return nullptr;
-	if (parent->objectName() == QLatin1String(name))
-		return parent;
-	for (auto* child : parent->childItems())
-		if (auto* item = visual(child, name))
-			return item;
-	return nullptr;
-}
-
-// Every text on show under an item, for the words that must not be there.
-void collect(QQuickItem* item, QStringList& out)
-{
-	if (!item || !item->isVisible())
-		return;
-	if (const auto text = item->property("text"); text.typeId() == QMetaType::QString && !text.toString().isEmpty())
-		out << text.toString();
-	for (auto* child : item->childItems())
-		collect(child, out);
-}
 
 // "Connection dropped 21:07:12" fits "Connection dropped #"; * is any words.
 bool says(const QString& text, const char* pattern)
@@ -495,10 +432,15 @@ void batchItems()
 	CHECK(await([&] { return provider.batchSupported(); }));
 	add("control/Setpoint");
 	add("control/Scale value=2 factor=3");
+	add("device/Config");
 	CHECK(provider.executeBatch());
 	bench.settle();
 	add("control/Setpoint = 2500");
+	const auto mode = bench.itemText(2, "mode");
+	CHECK(mode.endsWith(QStringLiteral(" (0)")));
 	bench.cut();
+	// As the table showed it: an enum by its name.
+	CHECK(bench.itemText(2, "mode") == mode && bench.itemText(2, "enabled") == QStringLiteral("true"));
 	CHECK(says(text(0), "Read #, before the connection dropped"));
 	CHECK(says(bench.status(bench.batch), "Read #, before the connection dropped"));
 	CHECK(bench.itemText(0, "") == QStringLiteral("1000") && bench.shows(QStringLiteral("4 bytes"), bench.batch));
@@ -507,14 +449,14 @@ void batchItems()
 	QModelIndex result;
 	QMetaObject::invokeMethod(responses, "indexOfPath", Q_RETURN_ARG(QModelIndex, result), Q_ARG(QString, QStringLiteral("result")));
 	CHECK(result.data(ux::ValueModel::ValueRole).toString().startsWith(QLatin1Char('6')));
-	CHECK(says(text(2), "Not sent before the connection dropped") && bench.itemText(2, "") == QStringLiteral("2500"));
+	CHECK(says(text(3), "Not sent before the connection dropped") && bench.itemText(3, "") == QStringLiteral("2500"));
 	// Read and Write stay in their place, with nothing to press.
 	auto* write = visual(bench.batch, "batchWriteButton");
 	CHECK(write && !write->isEnabled() && write->property("checked").toBool());
 	CHECK(bench.plain());
 	bench.open(bench.device.listener.port());
 	QTest::qWait(200);
-	CHECK(writes == 0 && !provider.canExecuteBatch() && says(text(2), "Not sent before the connection dropped"));
+	CHECK(writes == 0 && !provider.canExecuteBatch() && says(text(3), "Not sent before the connection dropped"));
 }
 
 // ... and a Batch cut in the middle: sent, and not answered.
@@ -686,30 +628,12 @@ int main(int argc, char** argv)
 	QGuiApplication application(argc, argv);
 	QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
-	const std::vector<std::pair<const char*, void (*)()>> scenarios{
+	return run("Kept details", application.arguments().value(1), {
 	    {"values-stay", valuesStay},         {"a-write-unanswered", writeUnanswered},
 	    {"b-edit-waits", editWaits},         {"b-edit-cancelled", editCancelled},
 	    {"c-last-read", lastReadNotHeld},    {"d-batch-items", batchItems},
 	    {"d-batch-unanswered", batchUnanswered}, {"e-apply-greys", applyGreys},
 	    {"editor-open", editorOpen},         {"calls-unanswered", callsUnanswered},
 	    {"answer-stays", answerStays},       {"another-device", anotherDevice},
-	    {"closed-by-hand", closedByHand}};
-	const auto only = application.arguments().value(1);
-	int ran = 0, failed = 0;
-	for (const auto& [name, scenario] : scenarios) {
-		if (!only.isEmpty() && only != QLatin1String(name))
-			continue;
-		++ran;
-		try {
-			scenario();
-			std::printf("ok      %s\n", name);
-		} catch (const Failed&) {
-			++failed;
-			std::printf("FAILED  %s\n", name);
-		}
-		std::fflush(stdout);
-	}
-	QTest::qWait(50);
-	std::printf("Kept details checks=%u warnings=%u scenarios=%d failed=%d\n", checks, warnings, ran, failed);
-	return ran > 0 && failed == 0 && warnings == 0 ? 0 : 1;
+	    {"closed-by-hand", closedByHand}});
 }

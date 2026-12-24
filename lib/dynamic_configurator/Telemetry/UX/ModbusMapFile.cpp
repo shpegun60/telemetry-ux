@@ -119,6 +119,13 @@ QString ModbusMapFile::line(const QString& path) const
 	return modbus_rows::line(modbus_rows::under(d->map.rows, path));
 }
 
+QStringList ModbusMapFile::facts(const QString& path) const
+{
+	if (d->state != QLatin1String("known") || path.isEmpty())
+		return {};
+	return modbus_rows::facts(modbus_rows::under(d->map.rows, path));
+}
+
 int ModbusMapFile::values(const QString& scope) const
 {
 	return d->state == QLatin1String("known") ? int(modbus_rows::under(d->map.rows, scope).size()) : 0;
