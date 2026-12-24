@@ -55,7 +55,7 @@ From the UX checkout, prepare the application in a fresh external directory:
 python -B examples/web_device_starter/prepare.py --output /external/my-device \
   --sdk-prefix /external/sdk-prefix \
   --sdk-package /packages/telemetry-sdk-1.1.0.tgz \
-  --ux-package /packages/telemetry-ux-1.1.1.tgz
+  --ux-package /packages/telemetry-ux-1.2.0.tgz
 python -m venv /external/host-env
 /external/host-env/bin/python -m pip install websockets==15.0.1
 /external/host-env/bin/python -B examples/web_device_starter/serve.py \

@@ -3,10 +3,12 @@
 What changes for a user of the library, from 1.0.0 on. The changes before it, and the
 provenance of the sources, are in [doc/History.md](doc/History.md).
 
-## 1.2.0, not released yet
+## 1.2.0, with SDK 1.1.0 (December 2026)
 
 Compatible additions: an application changes nothing. A program that reads the panels by their object names,
-as a test does, finds the changes under *What a test may see*.
+as a test does, finds the changes under *What a test may see*. Before you build a device with SDK 1.1.0, read
+the two notes its [release notes](https://github.com/shpegun60/telemetry-sdk/blob/v1.1.0/doc/ReleaseNotes.md)
+begin with.
 
 - **Details and the Batch's item pane use the room they have (DE-3).** The table of an endpoint without arrays
   runs over the whole pane instead of stopping at 34 em: Name ends at 14 em or at its longest name, Value and
