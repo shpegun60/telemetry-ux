@@ -301,6 +301,7 @@ void RecordedTraces::clear()
     preferredRun_.clear();
     preferredSession_ = 0;
     picked_ = false;
+    restored_.reset();
     catalogLimited_ = emptyView_ = false;
     pending_.reset();
     tailsOut_ = 0;
@@ -1377,6 +1378,7 @@ void RecordedTraces::applyPending()
                          {QStringLiteral("curves"), saved.curves},
                          {QStringLiteral("showPoints"), saved.showPoints}});
     }
+    restored_ = saved.fields.empty() ? saved.paths : traces_.plotted();
     switching_ = false;
     reconcile();
     notify();
@@ -1549,7 +1551,7 @@ void RecordedTraces::lookAgain(const QString& path, const HistorySeries& now)
 
 bool RecordedTraces::behind(const Curve& curve) const
 {
-    return curve.loaded && curve.listedNs > curve.lastNs && curve.series.runId != liveRun_;
+    return curve.loaded && curve.listedNs > curve.lastNs && (curve.series.runId != liveRun_ || !writing());
 }
 
 void RecordedTraces::lookAgain()

@@ -28,7 +28,8 @@ Corrections: an application changes nothing.
 - **The history follows the recording that runs, also when the file holds earlier ones.** From a program's second start on, a
   `TelemetryHistoryPlot` made before the recording began stayed on the run of the start before. A run chosen by hand
   (`selectRun`, `selectAllRuns`) stays chosen, as before. The values it names are drawn of each run that has them, also when
-  the run shown before had not all of them.
+  the run shown before had not all of them. On a plot of one's own over `TelemetryHistoryTraces`, one that was taken off
+  stays off, as before.
 - **A state keeps its name with every run shown.** The Trend called the states of an enum *Code 1* there, on the lane
   and on the chip, where one run by itself had *Run*. When two runs name a state differently, the newest run's name stands.
 - **Late first readings of several sessions come together.** With values of two or more other sessions laid over the one
