@@ -19,6 +19,15 @@ and does not is in [MIGRATION.md](MIGRATION.md#100-the-api-frozen-december-2026)
 nobody has worked with it says in its comment that it
 [may still change](MIGRATION.md#what-may-still-change).
 
+## Licences
+
+UX is under the MIT licence, and so is the SDK. The curves of the plots are drawn with Qt Canvas Painter, a module of Qt that is
+under the GPL, version 3, or comes with a bought Qt, and every program built on UX's panels carries it. Inside one's own
+firm such a program may be used as it is; given to others, its source is open under the GPL, or Qt is bought, or UX is
+built without the module: `-DTELEMETRY_UX_BUILD_CANVAS_PAINTER=OFF`, and the processor draws the curves.
+[More of it, and what it costs](doc/YourDeviceIn15Minutes.md#given-to-others). The other modules of Qt that UX uses are
+under the LGPL too: [Qt Licensing](https://doc.qt.io/qt-6/licensing.html).
+
 ## Universal Inspector
 
 The [Inspector](examples/inspector/README.md) discovers an unknown device, reads

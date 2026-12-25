@@ -7,7 +7,8 @@ You write the device's data once. The window does not know the device beforehand
 it learns the names, types, units and ranges when it connects.
 
 You need Git, Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (the
-Qt installer brings all three), on Windows or Linux. No board.
+Qt installer brings all three), on Windows or Linux. Of Qt's additional libraries take
+Qt Canvas Painter; [without it](#given-to-others) works too. No board.
 
 Every command below stands on one line and is the same in any terminal. In them
 `/path/to/Qt/6.12.0/kit` is your Qt kit: `C:/Qt/6.12.0/mingw_64` on Windows,
@@ -257,6 +258,29 @@ In the window, the address:
 ```
 
 The same window then shows the board.
+
+## Given to others
+
+The curves of a plot are drawn with Qt Canvas Painter, a part of Qt that is
+[under the GPL, version 3, or comes with a bought Qt](https://doc.qt.io/qt-6/qtcanvaspainter-index.html#licenses-and-attributions),
+and every window built on UX carries it, one without a plot too. Inside your own firm you may use such a program as it is.
+If you give it to others, a customer with the device for one, then either its source is open to them under the GPL, or you
+buy Qt, or you build UX without that part: `--without-canvas-painter` at the end of the `install_packages.py` line above,
+or `-DTELEMETRY_UX_BUILD_CANVAS_PAINTER=OFF` where you build UX yourself. Nothing else that UX uses has such terms: UX
+and the SDK are under the MIT licence, and the other parts of Qt also under the LGPL, whose terms are Qt's to explain
+([Qt Licensing](https://doc.qt.io/qt-6/licensing.html)); this page is no legal advice.
+
+Without it the processor draws the curves. They look the same, but the plot moves on in steps, twenty a second at most,
+where it otherwise glides (*Move smoothly* in its menu does nothing then), and the program stands still while they are
+drawn. On a laptop, with a minute in view and a plot of 1200 x 600, that is 2 to 6 ms a frame for one to sixteen curves with
+a reading every 10 ms. With a reading every 100 ms each curve is a real line, and it takes longer: 5 ms for two curves,
+10 for four, 24 for eight, 80 for sixteen, and about twice as much in a plot twice as wide and as high. Up to four
+curves (two in the large one) that fits between two pictures of a 60 Hz screen; from eight on the window begins to lag,
+and with sixteen lively ones it is slow to use ([what was measured](../tests/plot_speed/README.md#what-was-measured)).
+
+On Windows `windeployqt` puts beside your program what it needs of Qt:
+`windeployqt --skip-plugin-types qmltooling --qmldir <your sources> --qmlimport <the installed ux>/lib/qml <your program>.exe`.
+The first option leaves out the plugins for a debugger, which can bring a part of Qt Quick 3D, under the GPL as well.
 
 Further: [everything a program declares](QmlElements.md), recording included,
 [the panels](../lib/qml/Telemetry/UX/README.md),
