@@ -149,7 +149,9 @@ items that paste back, changes off with "Allow changes", the rows' glyph and
 verb, the status line and Execute's tooltip naming the Commands and Services,
 "Keep only the reads" and one Undo; DD-2's badge counts, menu words, a group
 dropped on the Batch with its words before the release; a refused drop said
-after the release in all three targets; the Plot's "+ Value" with Insert, the
+after the release in all three targets; a Watchlist row, and a selection of
+two by one of its rows, drawn away by the mouse in the List and in the Tree,
+and what it carries dropped on the Plot; the Plot's "+ Value" with Insert, the
 next curve's colour, "on Plot", past 8 curves and Ctrl+Enter off with its
 reason. Then MB-1c: the demo peer serves the fixture's own Modbus map
 (`modbus::Server` over the Model, `TcpDemoServer::setModbusMap`), and the
@@ -221,7 +223,8 @@ alone, handed as `watch:`, no provider, session or protocol: the three rows show
 facet's own `WatchRows`, Start and Stop, the interval chosen from the list, a reading and a
 failed read in their rows, and everything the facet does not offer absent (no write box, no
 format, limits or sets, no "+" row, no tree boxes, no Batch or Plot). A second facet that adds
-`WatchFormats` shows the format control and takes a choice and a reset. It relies only on what
+`WatchFormats` shows the format control and takes a choice and a reset. The units stay beside
+the values from the List to the Tree and back and at another text size. It relies only on what
 `WatchValues.hpp` writes down. The fixtures of `Narrow`, `Standalone`, `TypedWatch`, `WatchTree`,
 `WatchLook`, `Bulk`, `TreeActions`, `DeviceTreeKinds` and `DeviceTreeNamed` keep their flat watch
 members and hand the panel a `ScriptedWatch` (`tests/support/ScriptedWatch.hpp`), a `WatchValues`

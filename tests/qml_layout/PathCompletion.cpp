@@ -47,7 +47,9 @@
 #include <QtCore/QLocale>
 #include <QtCore/QJsonObject>
 #include <QtCore/QMimeData>
+#include <QtCore/QTimer>
 #include <QtGui/QClipboard>
+#include <QtGui/QDrag>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
@@ -272,6 +274,36 @@ bool drop(QQuickWindow* window, QPoint at, QMimeData* data)
 	QCoreApplication::sendEvent(window, &left);
 	QTest::qWait(30);
 	return dropped.isAccepted();
+}
+
+// What a row of the Watchlist carries, pressed on its name and drawn away in steps past the
+// threshold: nothing when its drag has not begun. The test's window alone gets the events; a
+// system drag that did begin would wait for the drop for ever, so it is given up.
+std::unique_ptr<QMimeData> drawnAway(QQuickWindow* window, QQuickItem* row)
+{
+	QObject* handler = nullptr;
+	for (auto* child : row->children())
+		if (child->inherits("QQuickDragHandler"))
+			handler = child;
+	CHECK(handler);
+	QTimer giveUp;
+	QObject::connect(&giveUp, &QTimer::timeout, window, [] { QDrag::cancel(); });
+	giveUp.start(300);
+	const auto at = centre(need(row, QStringLiteral("watchRowLeaf")));
+	QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at);
+	std::unique_ptr<QMimeData> carried;
+	for (int step = 1; step <= 6; ++step) {
+		QTest::mouseMove(window, at + QPoint(5 * step, 4 * step), 10);
+		if (!carried && handler->property("active").toBool()) {
+			carried = std::make_unique<QMimeData>();
+			const auto data = eval(row, QStringLiteral("Drag.mimeData")).toMap();
+			for (auto kind = data.cbegin(); kind != data.cend(); ++kind)
+				carried->setData(kind.key(), kind.value().toString().toUtf8());
+		}
+	}
+	QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, at + QPoint(30, 24), 10);
+	settle();
+	return carried;
 }
 
 // One "+" row in the window, by its prefix ("watchAdd", "batchAdd", "plotAdd").
@@ -2209,6 +2241,61 @@ ApplicationWindow {
 		enter(window, plotAt, command.get());
 		CHECK(!drop(window, plotAt, command.get()));
 		SAME(text(need(plotPanel, QStringLiteral("plotNoticeText"))), QStringLiteral("Commands and Services are not values; the Plot draws Fields."));
+		// ---- Values dragged from the Watchlist onto the Plot ----
+		// One row, and a selection of two by a row of it, in the List and in the Tree.
+		{
+			auto* traces = qobject_cast<ux::WatchTraces*>(provider->watchTraces());
+			CHECK(traces && traces->plotted().isEmpty());
+			const QStringList both{QStringLiteral("measure/Current"), QStringLiteral("measure/Voltage")};
+			const auto row = [&](const QString& path) {
+				QList<QQuickItem*> rows;
+				collect(watchPanel, QStringLiteral("watchlistRow"), rows);
+				for (auto* each : rows)
+					if (each->property("name").toString() == path)
+						return each;
+				throw std::runtime_error("no row " + path.toStdString());
+			};
+			const auto pick = [&](const QString& path, Qt::KeyboardModifiers with) {
+				QTest::mouseClick(window, Qt::LeftButton, with, centre(need(row(path), QStringLiteral("watchRowLeaf"))));
+				settle();
+			};
+			for (const char* view : {"watchViewList", "watchViewTree"})
+				for (const bool several : {false, true}) {
+					show(0, 1200);
+					eval(watchPanel, QStringLiteral("rows.tree = %1").arg(QLatin1String(view) == QLatin1String("watchViewTree") ? "true" : "false"));
+					settle();
+					pick(QStringLiteral("measure/Power"), Qt::NoModifier); // another row is the selection until then
+					if (several) {
+						pick(both[0], Qt::NoModifier);
+						pick(both[1], Qt::ControlModifier);
+					}
+					const auto carried = drawnAway(window, row(both[1]));
+					if (!carried)
+						std::fprintf(stderr, "%s, %s: the row was not drawn away\n", view, several ? "two values" : "one value");
+					CHECK(carried);
+					const auto said = QJsonDocument::fromJson(carried->data(QStringLiteral("application/x-telemetry-paths"))).object();
+					SAME(said.value(QStringLiteral("from")).toString(), QStringLiteral("watchlist"));
+					auto paths = said.value(QStringLiteral("paths")).toVariant().toStringList();
+					SAME(carried->text(), paths.join(QLatin1Char('\n')));
+					paths.sort();
+					const auto want = several ? both : QStringList{both[1]};
+					SAME(paths, want);
+					show(2, 1200);
+					enter(window, plotAt, carried.get());
+					CHECK(shown(plotPanel, QStringLiteral("plotDropFrame")));
+					CHECK(drop(window, plotAt, carried.get()));
+					auto drawn = traces->plotted();
+					drawn.sort();
+					SAME(drawn, want);
+					for (const auto& path : drawn)
+						traces->unplot(path);
+					settle();
+				}
+			show(0, 1200);
+			CHECK(provider->watchCount() == watchedBefore);
+			eval(watchPanel, QStringLiteral("rows.tree = false"));
+			show(2, 1200);
+		}
 		auto* chip = need(plotPanel, QStringLiteral("plotAddChip"));
 		CHECK(chip->isEnabled());
 		// Insert with the Plot focused opens it.

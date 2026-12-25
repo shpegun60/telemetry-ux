@@ -314,6 +314,38 @@ int main(int argc, char** argv)
 		settle(300);
 		CHECK(watch.polls() == stopped);
 
+		// 4b. The units stay beside the values when the panel measures its columns anew: in the
+		// Tree and back in the List, and at another text size.
+		{
+			const auto units = [&](const char* where) {
+				bool all = true;
+				for (const auto& [path, unit] : {std::pair{QStringLiteral("analyzer/U1"), QStringLiteral("V")}, {QStringLiteral("analyzer/I1"), QStringLiteral("A")}}) {
+					auto* row = rowNamed(panel, path);
+					auto* text = row ? named(row, "watchValueUnit") : nullptr;
+					const bool there = text && text->isVisible() && text->width() > 0 && text->property("text").toString() == unit;
+					if (!there)
+						std::fprintf(stderr, "%s: the unit of %s is %s\n", where, qPrintable(path), text ? "hidden" : "not there");
+					all = all && there;
+				}
+				return all;
+			};
+			CHECK(units("the List"));
+			click(window, named(panel, "watchViewTree"));
+			CHECK(evaluate(panel, QStringLiteral("treeView")).toBool());
+			CHECK(units("the Tree"));
+			click(window, named(panel, "watchViewList"));
+			CHECK(!evaluate(panel, QStringLiteral("treeView")).toBool() && units("the List again"));
+			const auto usual = app.font();
+			auto larger = usual;
+			larger.setPointSizeF(usual.pointSizeF() * 1.25);
+			app.setFont(larger);
+			settle(200);
+			CHECK(units("a larger text"));
+			app.setFont(usual);
+			settle(200);
+			CHECK(units("the usual text"));
+		}
+
 		// 5. What the facet does not offer is not there: no write box (canWrite is
 		// false, so no row takes text and no outcome line shows), no formats,
 		// limits or sets, no "+" row, no tree boxes, no Batch, no Plot.
@@ -385,6 +417,9 @@ int main(int argc, char** argv)
 		// row is carried off under it.
 		CHECK(press_under::clicked(later, rowNamed(lateWatch, QStringLiteral("analyzer/Late"))));
 		CHECK(press_under::clicked(later, named(lateWatch, "watchColumnHeader")));
+		click(window, named(panel, "watchViewTree"));
+		CHECK(press_under::clicked(window, rowNamed(panel, QStringLiteral("analyzer/U1"))));
+		click(window, named(panel, "watchViewList"));
 
 		// 6. The second window: a facet that also offers formats shows the
 		// format control, and a choice reaches the facet.

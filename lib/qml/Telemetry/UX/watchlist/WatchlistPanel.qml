@@ -2921,18 +2921,21 @@ ThemedPane {
                 Drag.active: rowDrag.active
                 Drag.mimeData: ({"application/x-telemetry-paths": JSON.stringify({from: "watchlist", paths: watchRow.dragged}),
                                 "text/plain": watchRow.dragged.join("\n")})
-                // The paths are taken at the press, before the drag starts.
-                PointHandler {
-                    acceptedButtons: Qt.LeftButton
-                    onActiveChanged: if (active) watchRow.dragged = panel.dragPaths(watchRow.index)
-                }
                 DragHandler {
                     id: rowDrag
                     target: null
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    enabled: !watchRow.editing
-                    // Never from an item: a window's button over this row keeps its press.
-                    grabPermissions: PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything
+                    // Only from a press on the row itself: a window's button over it keeps
+                    // its own. The panel is a Pane, which takes every press on it, so the
+                    // drag has to be able to take it over. Declared before pressPoint, so
+                    // asked after it at the press; as the Device tree's rows.
+                    enabled: pressPoint.active && !watchRow.editing
+                }
+                // The paths are taken at the press, before the drag starts.
+                PointHandler {
+                    id: pressPoint
+                    acceptedButtons: Qt.LeftButton
+                    onActiveChanged: if (active) watchRow.dragged = panel.dragPaths(watchRow.index)
                 }
                 // A writable Field is changed in its own row, as in Live
                 // Expressions: double-click the value (or F2), Enter writes,
@@ -3160,6 +3163,8 @@ ThemedPane {
                                        statusMetrics.text.length > 0 ? statusMetrics.advanceWidth + Type.tight : 0,
                                        accessText.length > 0)
                     panel.noteShortType(typeShortMetrics.text.length > 0 ? typeShortMetrics.advanceWidth + Type.tight : 0)
+                    // Of a value not read yet as well: the column does not move with its first reading.
+                    panel.noteUnit(Math.ceil(unitMetrics.advanceWidth))
                 }
                 readonly property bool ok: status === "Ok"
                 // Waiting is not a problem; Stale and failures are.
