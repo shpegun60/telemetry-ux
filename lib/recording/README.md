@@ -35,14 +35,15 @@ The numbers are in `RecordingStore.hpp`, once; the reader's catalogue and the Tr
 At the worst a recording holds these 32 MiB, one more description of a list while it is written, and the 16 MiB of
 the file's pages the writer keeps in memory. The full queue was measured as 36 MiB of the process.
 
-How long a pause that is follows from the rate of the requests. Measured on 24 December 2026 with the Telemetry Client
-and an emulated device on the same computer (Windows 11, an NVMe disk), the file held by a second connection and polling going on:
+How long a pause that is follows from the rate of the requests. Measured on 24 and 25 December 2026, two or
+three times each, with the Telemetry Client and an emulated device on the same computer (Windows 11, an NVMe disk), the
+file held by a second connection, polling going on, other checks running beside some of them:
 
 | Read | Requests a second | The queue holds | Empty again after a pause of 10 s |
 | --- | --- | --- | --- |
-| 2,048 values, nothing between the reads | 1,240 | 24 s | 2.3 s |
-| 8,192 values, 100 ms between the reads | 610 | 49 s | 1.0 s |
-| 1,024 values, once a second | 33 | 15 min, by the rate | 0.2 s |
+| 2,048 values, nothing between the reads | 1,230 to 1,245 | 24 s | 2.0 to 2.3 s |
+| 8,192 values, 100 ms between the reads | 530 to 620 | 49 to 57 s | 0.9 to 1.0 s |
+| 1,024 values, once a second | 33 | 15 min, by the rate | 0.1 s |
 
 A pause that is a locked file ends the recording after `lockedMs`, whatever the queue still holds. At a slow rate the
 queue alone would be a quarter of an hour in which nothing is saved. `Progress::lockedMs` says that the file is waited
