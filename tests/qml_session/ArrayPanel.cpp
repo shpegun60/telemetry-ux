@@ -239,10 +239,10 @@ struct Bench {
 void paths()
 {
 	Device device;
+	QStringList heard; // written to as long as the bench lives, which closes the session
 	Bench bench;
 	CHECK(bench.session->arrayPaths().isEmpty());
 	// With the device its arrays are there: whoever hears that it is connected finds them.
-	QStringList heard;
 	QObject::connect(bench.session, &ux::TelemetrySession::stateChanged, bench.window, [&] {
 		if (heard.isEmpty() && bench.session->connected())
 			heard = bench.session->arrayPaths();
