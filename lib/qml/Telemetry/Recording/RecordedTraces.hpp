@@ -84,7 +84,8 @@ class RecordedTraces : public QObject {
     Q_PROPERTY(QVariantList values READ values NOTIFY runsChanged)
     // Something recorded is not offered: with every run shown, values only older runs have,
     // past recording::recordingValues series; or the oldest of more than
-    // recording::recordingSessions runs and sessions.
+    // recording::recordingSessions runs and sessions, whose readings are not
+    // among those of every run either.
     Q_PROPERTY(bool catalogLimited READ catalogLimited NOTIFY runsChanged)
     // Reads in flight; a plotted value not read yet, or none of them with a
     // reading while more is read or the run is still written, until a read

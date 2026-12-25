@@ -36,5 +36,7 @@ are none: while runs are chosen, and when a run ends as its values are listed or
 whose last reading is on the curve after it. A file gone, damaged or held by another program
 ends the reading with the reason, whatever of it was being read, for one run and for every
 one; the plot of a page says it where the graph would be, and once the file can be read
-what failed comes. `QML_RECORDING_ONLY=back` (`one`, `all`, `added`, `named`, `replaced`,
-`words`, `fails`) runs one of these alone.
+what failed comes. Of a file with more than 4,096 sessions the older ones are not listed, and
+none of their readings is among those of every run, which stay shown when the oldest falls
+out. `QML_RECORDING_ONLY=back` (`one`, `all`, `added`, `named`, `replaced`, `older`, `words`,
+`fails`) runs one of these alone.

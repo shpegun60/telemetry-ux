@@ -34,7 +34,8 @@ format is the same version 7.
   finds these values in every run. `RecordedTraces`, and `TelemetryHistory` with it, took the runs out of the newest
   4,096 series before: a recording with more offered its newest runs only. The values of a run beyond the first 8,192
   series are read when it is chosen: `values` is empty and `loading` true until they are here, and `valuesOf()` is empty
-  until `runsChanged`. `catalogLimited` is true only when something is left out for good.
+  until `runsChanged`. `catalogLimited` is true only when something is left out for good: the oldest of more than 4,096 runs
+  and sessions are neither listed nor drawn with every run.
 - **The Trend says that there are no readings only when there are none.** It said so for up to a quarter of a second when
   a run was chosen, and for good when a run ended while its values were being listed; the last reading of a run that
   ended at the wrong moment was missing from its curve. `RecordedTraces::loading` is true as well while none of the

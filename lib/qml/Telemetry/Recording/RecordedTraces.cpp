@@ -454,7 +454,8 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         last = &series;
         if (known_.contains(key))
             continue;
-        if (kept.contains(key) || laid(series) || (allRuns_ && parts_.contains(pathOf(series))))
+        // A session listed no more has no place on the axis of every run.
+        if (kept.contains(key) || laid(series) || (allRuns_ && rowOf_.contains(key) && parts_.contains(pathOf(series))))
             catalog_.push_back(series);
     }
     known_ += kept;
@@ -481,6 +482,13 @@ void RecordedTraces::catalogArrived(HistoryResult result)
             setRunGaps();
             reconcile();
             refreshLists();
+            updateFollowTimers();
+            notify();
+            return;
+        }
+        // The run whose clock is the axis's is listed no more: the oldest that is takes its place.
+        if (!runs_.empty()) {
+            enterAllRuns(true);
             updateFollowTimers();
             notify();
             return;
@@ -685,8 +693,10 @@ void RecordedTraces::readParts(QStringList paths)
             }
             // Of a path asked for again, the parts it had give way.
             dropParts(paths);
+            // The file may have more sessions than are listed: a run's clock and its time of day are
+            // the list's, and without them its readings have no place on the axis (catalogLimited).
             for (const auto& series : std::as_const(result.seriesList))
-                if (!known_.contains(sessionKey(series.runId, series.session)))
+                if (const auto key = sessionKey(series.runId, series.session); rowOf_.contains(key) && !known_.contains(key))
                     catalog_.push_back(series);
             partsIn_ = parts_.isEmpty() ? in : partsIn_ & in;
             for (const auto& path : paths)
