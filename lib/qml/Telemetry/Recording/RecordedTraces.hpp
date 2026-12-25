@@ -48,6 +48,11 @@ using namespace telemetry::recording;
 // one run. From run start has no meaning there: the axis is the time of day.
 // "From another run..." does not apply (every run is there already).
 //
+// Every run and session of the file is listed, however many values each has. The first read
+// brings the values of the newest ones with them, up to recording::recordingValues; those of
+// an older one are read when it is chosen or asked for (valuesOf), and for every run on one
+// axis the plotted values alone are read, in all of them.
+//
 // What a host keeps of it (capture/restore):
 // the file, the run and session, the values plotted and their looks, and the
 // axis. The saved Trend of version 1 to 3 - a series by run, session and Field
@@ -74,11 +79,12 @@ class RecordedTraces : public QObject {
     // tooltip, runs}; runs counts the runs (a run's sessions are one run).
     Q_PROPERTY(QVariantMap allRunsEntry READ allRunsEntry NOTIFY runsChanged)
     // The chosen run and session's recorded values: {path, states,
-    // hasSamples}, in the catalogue's order. Whether one is plotted is the
-    // traces' (plotted).
+    // hasSamples}, in the catalogue's order; empty while they are read
+    // (loading). Whether one is plotted is the traces' (plotted).
     Q_PROPERTY(QVariantList values READ values NOTIFY runsChanged)
-    // The catalogue stopped at recording::recordingValues series, one session of a full
-    // Watchlist, newest first: earlier ones are not offered.
+    // Something recorded is not offered: with every run shown, values only older runs have,
+    // past recording::recordingValues series; or the oldest of more than
+    // recording::recordingSessions runs and sessions.
     Q_PROPERTY(bool catalogLimited READ catalogLimited NOTIFY runsChanged)
     // Reads in flight; a plotted value not read yet; a state with more
     // changes than are kept (65,536).
@@ -165,7 +171,8 @@ public:
     // curves: from its own run's start on "From run start", at its own time of
     // day on "Time of day" (the traces keep an anchor per curve). Empty, or
     // why not in words. A run's value overlaid stays when another run is
-    // chosen; capture() does not keep it.
+    // chosen; capture() does not keep it. The values of a run that is not
+    // read yet are read when valuesOf asks, which is empty until runsChanged.
     Q_INVOKABLE QVariantList valuesOf(int runIndex) const;
     Q_INVOKABLE QString addFromRun(int runIndex, const QString& path);
     Q_INVOKABLE bool isOverlay(const QString& key) const { return overlays_.count(key) > 0; }
@@ -207,7 +214,7 @@ private Q_SLOTS:
 
 private:
     struct RunRow {
-        QString runId, state;
+        QString key, runId, state; // key: sessionKey()
         qint64 session = 0, runUtcMs = 0, originNs = 0, sessionUtcMs = 0;
         qint64 firstNs = 0, lastNs = 0; // the whole run's readings
         bool any = false;
@@ -290,7 +297,22 @@ private:
     HistoryRequest base() const;
     void readCatalog();
     void catalogArrived(HistoryResult result);
-    void rebuildRuns();
+    void rebuildRuns(const QVector<HistoryRun>& runs);
+    // What a session's values are kept under.
+    static QString sessionKey(const QString& runId, qint64 session) { return runId + u'/' + QString::number(session); }
+    // Every value of the session is in catalog_.
+    bool known(const RunRow& row) const { return known_.contains(row.key); }
+    // The chosen session's values are being read: what is plotted waits for them.
+    bool waiting() const;
+    void readValues(const RunRow& row, bool toShow);
+    void valuesArrived(const QString& key, HistoryResult result);
+    // The second half of choose(), once the session's values are known.
+    void settle(bool keepPlotted);
+    // Every run shown: whether each run's part of the value is known; the read of those not.
+    bool partsKnown(const QString& path) const { return whole_ || parts_.contains(path); }
+    void readParts(QStringList paths);
+    // The words of the states of catalog_, every run shown.
+    void nameStates();
     // The runs' and values' lists afresh; runsChanged() when they differ.
     void refreshLists();
     QVariantList listRuns() const;
@@ -330,7 +352,17 @@ private:
     WatchTraces traces_;
     QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, preferredRun_;
     qint64 preferredSession_ = 0;
+    // The values known: the newest sessions' (the first read), those of the sessions read by
+    // themselves (recent_, the oldest first, a few), and single ones: a value laid over
+    // another run, and with every run shown the parts_ of what is plotted.
     QVector<HistorySeries> catalog_;
+    QSet<QString> known_, asked_, parts_;
+    QStringList recent_;
+    static constexpr int recentSessions = 3;
+    bool whole_ = true;       // the first read had every session's values
+    bool cut_ = false;        // a bound of the reader left something out for good
+    bool settleWanted_ = false, keepWanted_ = false;
+    quint64 partsTicket_ = 0;
     std::vector<RunRow> runs_;
     QVariantList runsCache_, valuesCache_;
     QVariantMap allRunsCache_;

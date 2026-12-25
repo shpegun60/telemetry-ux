@@ -14,13 +14,18 @@
 #include <optional>
 
 namespace telemetry::recording {
+// The runs and sessions one Catalog lists. Beside them it lists series, recordingValues at most.
+inline constexpr int recordingSessions = 4096;
 struct HistoryKey {
     qint64 monotonicNs = 0, sequence = 0;
     int ordinal = 0;
     bool valid = false;
 };
 struct HistoryRequest {
-    enum class Mode { RawRange, Nearest, PlotRange, LatestPlot, Catalog, AtOrBefore };
+    // Catalog: every run and session (runs), and the series of the newest of them, as many as
+    // maximumSeries allows, a session cut short at the end when it does not; or, with paths,
+    // the series of these paths alone, in every run. Values: the series of one run and session.
+    enum class Mode { RawRange, Nearest, PlotRange, LatestPlot, Catalog, AtOrBefore, Values };
     // How a range comes back: Points, every observation with its exact bytes
     // and statuses; or Columns, three flat arrays (HistoryColumns). Columns
     // apply to RawRange, PlotRange and LatestPlot; a cursor query (Nearest,
@@ -43,6 +48,8 @@ struct HistoryRequest {
     quint64 generation = 0; // the host's own, returned unchanged
     int maximumPoints = 4096, buckets = 512, maximumSeries = 1024;
     qint64 maximumScannedRows = 1000000;
+    QStringList paths{};                   // Catalog only; at most 64
+    int maximumSessions = recordingSessions; // Catalog only; at most this
 };
 struct HistorySeries {
     // path names the series as the Watchlist and the live Plot do:
@@ -68,6 +75,16 @@ struct HistorySeries {
     // recording from before it was kept, and where nothing was declared.
     QString unit{};
     QByteArray low{}, high{};
+};
+// A run and session of a recording, apart from its values: a file lists all of its runs, however
+// many values each has.
+struct HistoryRun {
+    QString runId, state; // state as HistorySeries::runState
+    qint64 session = 0, utcMs = 0, monotonicOriginNs = 0, sessionUtcMs = 0, sessionMonotonicNs = 0;
+    // The first and last time anything was read in the session.
+    bool hasSamples = false;
+    qint64 firstSampleNs = 0, lastSampleNs = 0;
+    bool operator==(const HistoryRun&) const = default;
 };
 struct HistoryPoint {
     enum class Gap { None, Status, Drained, NonPlottable, Event };
@@ -105,7 +122,7 @@ struct HistoryResult {
     HistorySeries series;
     QVector<HistoryPoint> points;
     HistoryColumns columns; // Shape::Columns ranges only; points is then empty
-    QVector<HistorySeries> seriesList; // Catalog only, bounded by maximumSeries (<=recordingValues)
+    QVector<HistorySeries> seriesList; // Catalog and Values, bounded by maximumSeries (<=recordingValues)
     HistoryKey next;
     qint64 fromNs = 0, throughNs = 0, scannedRows = 0;
     // superseded: a newer request on the same consumer and lane replaced this
@@ -116,6 +133,13 @@ struct HistoryResult {
     // (recordingOldPathsWords()), and nothing in it is read.
     bool oldPaths = false;
     QString error, sqlErrorCode;
+    // Catalog without paths: the runs and their sessions, newest first, bounded by
+    // maximumSessions. The series of the first sessionsListed of them are all in seriesList;
+    // those of another are read with Values. truncated speaks of seriesList,
+    // sessionsTruncated of runs.
+    QVector<HistoryRun> runs{};
+    int sessionsListed = 0;
+    bool sessionsTruncated = false;
 };
 
 // The one reader of a program's recordings: one worker thread, started at the

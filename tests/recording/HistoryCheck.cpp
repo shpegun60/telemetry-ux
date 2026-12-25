@@ -16,6 +16,7 @@
 #include <QtSql/QSqlQuery>
 #include <QtSql/QSqlError>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -593,11 +594,6 @@ void legacyFile(const QString& root)
     CHECK(result.error.isEmpty() && result.points.size() == 4 && result.series.endpoint == 1);
 }
 
-// A folder deep in the file system records and reads back like any other.
-// Its root alone passes MAX_PATH (260), so the database, its lock and every
-// sidecar SQLite derives from its name (-wal, -shm, -journal) lie past it on
-// Windows. One folder carries characters a URI reads as syntax, and letters
-// outside ASCII, so a name handed on as a URI must still be the same path.
 // Everything a Watchlist holds, 8,192 values, each under a path of 200 characters: one session
 // takes them, and the reader's catalogue names every one of them with its readings.
 void fullList(const QString& root)
@@ -639,6 +635,79 @@ void fullList(const QString& root)
     CHECK(last.error.isEmpty()&&last.points.size()==1&&last.points[0].plot==values-1);
     q.mode=HistoryRequest::Mode::Catalog;q.maximumSeries=values+1;CHECK(reader.query(q)==0&&!reader.problem().isEmpty());
 }
+// A file lists all of its runs, however many values each has. The catalogue brings the values of
+// the newest that fit, says which are whole, and another session's are read by themselves; a
+// path is found in every run.
+void runsApart(const QString& root)
+{
+    auto c=context(root,QStringLiteral("devices/source_1/recordings/runs-apart.sqlite"));
+    const auto list=[](int first,int values) {
+        QVector<RecordedField> fields;
+        for(int i=first;i<first+values;++i)fields.push_back({quint64(i)+1,QStringLiteral("load/V%1").arg(i,3,10,u'0'),RecordedScalar::F32,false});
+        return fields;
+    };
+    const auto one=[](qint64 sequence,qint64 session,quint64 field) {
+        RecordedFrame f;f.sequence=sequence;f.session=session;f.startedNs=1000*sequence;f.completedNs=f.startedNs+5;f.count=1;
+        f.rows[0].field=field;f.rows[0].width=4;return f;
+    };
+    // The oldest run has two sessions, 60 values and then 50 of them; the next 100 of its own; the
+    // newest 60, not read once.
+    const std::array<QString,3> ids{QUuid::createUuid().toString(QUuid::WithoutBraces),QUuid::createUuid().toString(QUuid::WithoutBraces),
+        QUuid::createUuid().toString(QUuid::WithoutBraces)};
+    for(int run=0;run<3;++run) {
+        c.runId=ids[size_t(run)];c.startedUtcMs=1000*(run+1);c.initialSession.fields=run==1?list(30,100):list(0,60);
+        RecordingStore store;CHECK(store.start(c)&&waitFor([&]{return store.progress().state==RecordingStore::State::Recording;}));
+        if(run<2)CHECK(store.submit(one(1,1,40))==RecordingStore::Submission::Queued);
+        if(run==0) {
+            auto next=c.initialSession;next.key=2;next.fields=list(0,50);
+            CHECK(store.beginSession(next)&&store.submit(one(2,2,40))==RecordingStore::Submission::Queued&&
+                store.submit(one(3,2,40))==RecordingStore::Submission::Queued);
+        }
+        CHECK(store.stop()&&waitFor([&]{return store.progress().state==RecordingStore::State::Finished;}));
+    }
+    RecordingHistory reader;
+    const auto ask=[&](HistoryRequest::Mode mode,int most) {
+        auto q=request(c);q.mode=mode;q.maximumSeries=most;return q;
+    };
+    auto all=read(reader,ask(HistoryRequest::Mode::Catalog,recordingValues));
+    CHECK(all.error.isEmpty()&&!all.truncated&&!all.sessionsTruncated&&all.seriesList.size()==60+100+50+60&&all.runs.size()==4&&all.sessionsListed==4);
+    const auto is=[&](int at,int run,qint64 session){return all.runs[at].runId==ids[size_t(run)]&&all.runs[at].session==session;};
+    CHECK(is(0,2,1)&&is(1,1,1)&&is(2,0,2)&&is(3,0,1));
+    CHECK(!all.runs[0].hasSamples&&all.runs[2].hasSamples&&all.runs[2].firstSampleNs==2005&&all.runs[2].lastSampleNs==3005&&
+        all.runs[1].utcMs==2000&&all.runs[1].state==u"closed");
+    // The runs are in the order of their values.
+    CHECK(all.seriesList.front().runId==ids[2]&&all.seriesList.back().runId==ids[0]&&all.seriesList.back().session==1);
+    // Fewer values than there are: every run all the same, and how many of them have all of theirs.
+    for(const auto& [most,listed]:{std::pair{170,2},std::pair{160,2},std::pair{159,1},std::pair{60,1},std::pair{10,0}}) {
+        const auto some=read(reader,ask(HistoryRequest::Mode::Catalog,most));
+        CHECK(some.error.isEmpty()&&some.truncated&&some.seriesList.size()==most&&some.runs==all.runs&&some.sessionsListed==listed);
+    }
+    // One session's, whichever it is.
+    auto values=ask(HistoryRequest::Mode::Values,recordingValues);values.runId=ids[0];values.session=2;
+    auto session=read(reader,values);
+    CHECK(session.error.isEmpty()&&!session.truncated&&session.runs.isEmpty()&&session.seriesList.size()==50&&
+        std::all_of(session.seriesList.begin(),session.seriesList.end(),[&](const auto& s){return s.runId==ids[0]&&s.session==2;}));
+    values.maximumSeries=49;session=read(reader,values);CHECK(session.truncated&&session.seriesList.size()==49);
+    values.session=3;CHECK(!read(reader,values).error.isEmpty());
+    // A path in every run that has it, the newest first.
+    auto paths=ask(HistoryRequest::Mode::Catalog,recordingValues);paths.paths={QStringLiteral("load/V039"),QStringLiteral("load/V055"),QStringLiteral("load/None")};
+    const auto parts=read(reader,paths);
+    CHECK(parts.error.isEmpty()&&!parts.truncated&&parts.runs.isEmpty()&&parts.seriesList.size()==4+3&&parts.seriesList.front().runId==ids[2]&&
+        std::count_if(parts.seriesList.begin(),parts.seriesList.end(),[](const auto& s){return s.path==u"load/V039"&&s.hasSamples;})==3);
+    // The bounds: of the sessions listed, and of what is asked.
+    auto few=ask(HistoryRequest::Mode::Catalog,recordingValues);few.maximumSessions=2;
+    const auto two=read(reader,few);
+    CHECK(two.sessionsTruncated&&two.truncated&&two.runs.size()==2&&two.sessionsListed==2&&two.seriesList.size()==160);
+    few.maximumSessions=recordingSessions+1;CHECK(reader.query(few)==0&&!reader.problem().isEmpty());
+    few.maximumSessions=0;CHECK(reader.query(few)==0);
+    paths.paths=QStringList(65,QStringLiteral("load/V039"));CHECK(reader.query(paths)==0);
+    paths.paths={QString()};CHECK(reader.query(paths)==0);
+}
+// A folder deep in the file system records and reads back like any other.
+// Its root alone passes MAX_PATH (260), so the database, its lock and every
+// sidecar SQLite derives from its name (-wal, -shm, -journal) lie past it on
+// Windows. One folder carries characters a URI reads as syntax, and letters
+// outside ASCII, so a name handed on as a URI must still be the same path.
 void deepFolder(const QString& root)
 {
     auto deep = QFileInfo(root).canonicalFilePath() + QStringLiteral("/odd #1 50% & a=b; тека");
@@ -1026,7 +1095,7 @@ int main(int argc,char** argv)
     const auto parameters=context(root.path());fixture(parameters);
     const auto databasePath=QDir(parameters.folder).filePath(parameters.file);const auto before=digest(databasePath);
     ranges(parameters);catalogue(parameters);cursor(parameters);refusals(parameters);CHECK(digest(databasePath)==before);live(root.path());declared(root.path());categorical(root.path());categoricalBoundaries(root.path());
-    memberCatalogue(root.path());legacyFile(root.path());fullList(root.path());deepFolder(root.path());
+    memberCatalogue(root.path());legacyFile(root.path());fullList(root.path());runsApart(root.path());deepFolder(root.path());
     reuse(parameters);superseding(root.path());purgedAtDelivery(parameters);destroyedWithResultPosted(parameters);columns(parameters,root.path());releasing(parameters);CHECK(digest(databasePath)==before);
     QCoreApplication::processEvents();CHECK(warnings==0);
     std::printf("history-reader: %d checks, %d failures, %d Qt warnings\n",checks,failures,warnings);return failures?1:0;

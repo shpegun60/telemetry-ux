@@ -216,6 +216,35 @@ HistorySeries series(QSqlQuery& query)
         fail(QStringLiteral("Invalid recording field metadata."));
     return result;
 }
+// Every run and session, newest first, as the Catalog's series are ordered. Their times come
+// from the ends of batch_end: every completed request left at least one sample. The runs'
+// integers come back beside them.
+QVector<qint64> runsOf(QSqlDatabase& db, const HistoryRequest& request, const std::atomic_bool& cancelled, HistoryResult& result)
+{
+    auto rows = sql(db, QStringLiteral(
+        "SELECT r.uuid,r.state,s.key,r.utc,r.origin_ns,s.utc,s.mono_ns,s.run,"
+        "(SELECT min(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key),"
+        "(SELECT max(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key) "
+        "FROM sessions s JOIN runs r ON r.id=s.run ORDER BY r.utc DESC,s.run,s.key DESC LIMIT ?"), {request.maximumSessions + 1});
+    QVector<qint64> keys;
+    while (rows.next() && !cancelled.load(std::memory_order_relaxed)) {
+        if (result.runs.size() == request.maximumSessions) { result.sessionsTruncated = true; break; }
+        HistoryRun run;
+        run.runId = rows.value(0).toString();
+        run.state = rows.value(1).toString().left(32);
+        run.session = rows.value(2).toLongLong();
+        run.utcMs = rows.value(3).toLongLong(); run.monotonicOriginNs = rows.value(4).toLongLong();
+        run.sessionUtcMs = rows.value(5).toLongLong(); run.sessionMonotonicNs = rows.value(6).toLongLong();
+        run.hasSamples = !rows.value(8).isNull();
+        run.firstSampleNs = rows.value(8).toLongLong(); run.lastSampleNs = rows.value(9).toLongLong();
+        if (QUuid::fromString(run.runId).isNull() || run.session <= 0 || run.state.isEmpty() || run.utcMs < 0 ||
+            run.monotonicOriginNs < 0 || run.sessionUtcMs < 0 || run.sessionMonotonicNs < 0 || run.firstSampleNs < 0)
+            fail(QStringLiteral("Invalid recording run or session."));
+        result.runs.push_back(std::move(run));
+        keys.push_back(rows.value(7).toLongLong());
+    }
+    return keys;
+}
 // The unit and the range of a Catalog row (seriesSql(true)).
 void limitsOf(const QSqlQuery& query, HistorySeries& result)
 {
@@ -227,6 +256,15 @@ void limitsOf(const QSqlQuery& query, HistorySeries& result)
     if (result.unit.size() > 32 || (bounded && (result.low.size() != result.width || result.high.size() != result.width)) ||
         result.enumeration || result.scalar == RecordedScalar::Boolean)
         fail(QStringLiteral("Invalid recorded unit or range."));
+}
+// The rows of a statement of seriesSql() into the list, up to maximumSeries of them.
+void seriesInto(QSqlQuery& rows, bool limits, const HistoryRequest& request, const std::atomic_bool& cancelled, HistoryResult& result)
+{
+    while (rows.next() && !cancelled.load(std::memory_order_relaxed)) {
+        if (result.seriesList.size() == request.maximumSeries) { result.truncated = true; break; }
+        result.seriesList.push_back(series(rows));
+        if (limits) limitsOf(rows, result.seriesList.back());
+    }
 }
 // Whether the file keeps units and ranges: one from before CL-3 does not.
 bool keepsLimits(QSqlDatabase& db)
@@ -516,14 +554,41 @@ FileIdentity identify(const QString& path)
 // a cursor's one point, or a range of points.
 void readHistory(QSqlDatabase& db, HistoryRequest request, const std::atomic_bool& cancelled, HistoryResult& result)
 {
-    if (request.mode == HistoryRequest::Mode::Catalog) {
+    if (request.mode == HistoryRequest::Mode::Catalog && !request.paths.isEmpty()) {
         const bool limits = keepsLimits(db);
-        auto rows = sql(db, seriesSql(limits) + QStringLiteral("ORDER BY r.utc DESC,f.run,f.session DESC,f.path,f.id LIMIT ?"), {request.maximumSeries + 1});
-        while (rows.next() && !cancelled.load(std::memory_order_relaxed)) {
-            if (result.seriesList.size() == request.maximumSeries) { result.truncated = true; break; }
-            result.seriesList.push_back(series(rows));
-            if (limits) limitsOf(rows, result.seriesList.back());
+        QVariantList values;
+        for (const auto& path : std::as_const(request.paths)) values.push_back(path);
+        values.push_back(request.maximumSeries + 1);
+        auto rows = sql(db, seriesSql(limits) + QStringLiteral("WHERE f.path IN(?%1) ORDER BY r.utc DESC,f.run,f.session DESC,f.path,f.id LIMIT ?")
+                                                    .arg(QStringLiteral(",?").repeated(request.paths.size() - 1)), values);
+        seriesInto(rows, limits, request, cancelled, result);
+    } else if (request.mode == HistoryRequest::Mode::Catalog || request.mode == HistoryRequest::Mode::Values) {
+        // A session at a time, the newest first: a file's other sessions cost nothing.
+        const bool limits = keepsLimits(db);
+        QVector<std::pair<qint64, qint64>> sessions;
+        if (request.mode == HistoryRequest::Mode::Values) {
+            auto run = sql(db, QStringLiteral("SELECT s.run FROM sessions s JOIN runs r ON r.id=s.run WHERE r.uuid=? AND s.key=?"),
+                           {request.runId, request.session});
+            if (!run.next()) fail(QStringLiteral("The requested run/session does not exist."));
+            sessions.push_back({run.value(0).toLongLong(), request.session});
+        } else {
+            const auto keys = runsOf(db, request, cancelled, result);
+            for (qsizetype i = 0; i != keys.size(); ++i) sessions.push_back({keys[i], result.runs[i].session});
         }
+        QSqlQuery rows(db);
+        rows.setForwardOnly(true);
+        if (!rows.prepare(seriesSql(limits) + QStringLiteral("WHERE f.run=? AND f.session=? ORDER BY f.path,f.id LIMIT ?"))) fail(rows.lastError());
+        for (const auto& [run, session] : std::as_const(sessions)) {
+            if (result.truncated || cancelled.load(std::memory_order_relaxed)) break;
+            rows.bindValue(0, run);
+            rows.bindValue(1, session);
+            rows.bindValue(2, request.maximumSeries - result.seriesList.size() + 1);
+            if (!rows.exec()) fail(rows.lastError());
+            seriesInto(rows, limits, request, cancelled, result);
+            rows.finish();
+            if (!result.truncated && !result.runs.isEmpty()) ++result.sessionsListed;
+        }
+        result.truncated = result.truncated || result.sessionsTruncated;
     } else {
     // The run's integer: every table below is keyed by it, the UUID is kept once.
     auto runRow = sql(db, QStringLiteral("SELECT id FROM runs WHERE uuid=?"), {request.runId});
@@ -704,13 +769,17 @@ void toColumns(HistoryResult& result)
 bool admissible(const HistoryRequest& request)
 {
     const bool catalog = request.mode == HistoryRequest::Mode::Catalog;
+    if (request.paths.size() > 64 || request.maximumSessions < 1 || request.maximumSessions > recordingSessions ||
+        std::any_of(request.paths.begin(), request.paths.end(), [](const QString& path) { return path.isEmpty() || path.size() > 2048; }))
+        return false;
     return !((!catalog && QUuid::fromString(request.runId).isNull()) || request.folder.size() > 32768 || request.file.size() > 512 ||
         (!catalog && request.session <= 0) || request.fromNs < 0 || request.throughNs < request.fromNs || request.cursorNs < 0 ||
         request.latestWindowNs <= 0 || request.maximumPoints < 4 || request.maximumPoints > 4096 ||
         request.buckets < 1 || request.buckets > 1024 || request.maximumSeries < 1 || request.maximumSeries > recordingValues || request.maximumScannedRows < 1 || request.maximumScannedRows > 1000000 ||
         (request.after.valid && (request.after.monotonicNs < 0 || request.after.sequence <= 0 || request.after.ordinal < -1 || request.after.ordinal > 31)) ||
         (request.mode != HistoryRequest::Mode::RawRange && request.mode != HistoryRequest::Mode::Nearest && request.mode != HistoryRequest::Mode::AtOrBefore &&
-            request.mode != HistoryRequest::Mode::PlotRange && request.mode != HistoryRequest::Mode::LatestPlot && request.mode != HistoryRequest::Mode::Catalog) ||
+            request.mode != HistoryRequest::Mode::PlotRange && request.mode != HistoryRequest::Mode::LatestPlot &&
+            request.mode != HistoryRequest::Mode::Catalog && request.mode != HistoryRequest::Mode::Values) ||
         (request.shape != HistoryRequest::Shape::Points && request.shape != HistoryRequest::Shape::Columns) ||
         (request.detail != HistoryRequest::Detail::Envelope && request.detail != HistoryRequest::Detail::Every &&
             request.detail != HistoryRequest::Detail::Changes));
@@ -1056,10 +1125,10 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
         } catch (const ReadFailure& error) {
             result.error = QString::fromUtf8(error.what()).left(8192); result.sqlErrorCode = error.code.left(128);
             result.oldPaths = error.code == oldPathsCode;
-            result.points.clear(); result.seriesList.clear();
+            result.points.clear(); result.seriesList.clear(); result.runs.clear();
         } catch (const std::exception& error) {
             result.error = QString::fromUtf8(error.what()).left(8192);
-            result.points.clear(); result.seriesList.clear();
+            result.points.clear(); result.seriesList.clear(); result.runs.clear();
         }
         // A failed query leaves nothing open behind it: the next opens afresh.
         if (!result.error.isEmpty() && connection != connections.end()) {
@@ -1067,10 +1136,10 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
             close(connection);
         }
         result.cancelled = job->cancelled.load(std::memory_order_relaxed);
-        if (result.cancelled) { result.points.clear(); result.seriesList.clear(); }
+        if (result.cancelled) { result.points.clear(); result.seriesList.clear(); result.runs.clear(); }
         else if (result.error.isEmpty() && job->request.shape == HistoryRequest::Shape::Columns &&
                  job->request.mode != HistoryRequest::Mode::Nearest && job->request.mode != HistoryRequest::Mode::AtOrBefore &&
-                 job->request.mode != HistoryRequest::Mode::Catalog)
+                 job->request.mode != HistoryRequest::Mode::Catalog && job->request.mode != HistoryRequest::Mode::Values)
             toColumns(result);
         {
             QMutexLocker lock(&shared->mutex);
