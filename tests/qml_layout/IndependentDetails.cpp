@@ -64,6 +64,17 @@ public:
 	}
 };
 
+// Declarations wider than a pane: a path of 49 characters and a Modbus line.
+class WideDeclarations final : public telemetry::ux::ValueDeclarations {
+public:
+	QVariantMap properties(const QString&) const override
+	{
+		return {{QStringLiteral("path"), QStringLiteral("power/metrology/harmonics/phaseA/voltage/Order12s")},
+		        {QStringLiteral("range"), QStringLiteral("0 to 400")},
+		        {QStringLiteral("modbus"), QStringLiteral("Input registers 40 122 to 40 123, 32-bit float, the high word first")}};
+	}
+};
+
 QQuickItem* named(QQuickItem* root, const char* name, bool visibleOnly = true)
 {
 	if (!root || (visibleOnly && !root->isVisible()))
@@ -259,6 +270,51 @@ int main(int argc, char** argv)
 			CHECK(QMetaObject::invokeMethod(popup, "close"));
 			window->resize(1700, 560);
 			settle(200);
+		}
+		// In a pane at the window's right edge that is narrower than the popup
+		// they stay whole inside the window, over the pane beside; and in a
+		// window narrower than the popup too, Copy at hand.
+		{
+			WideDeclarations wide;
+			context->setContextProperty(QStringLiteral("wideDeclarations"), &wide);
+			engine.loadData(R"(import QtQuick
+import Telemetry.UX
+Window {
+    width: 900; height: 500; visible: true; color: Theme.surfaceWindow
+    EndpointPanel { objectName: "distant"; details: ownReadOnlyDetails; declarations: wideDeclarations
+                    anchors { top: parent.top; bottom: parent.bottom; right: parent.right } width: 300 }
+})");
+			auto* edge = qobject_cast<QQuickWindow*>(engine.rootObjects().last());
+			CHECK(edge && edge != window);
+			settle(300);
+			auto* pane = named(edge->contentItem(), "distant");
+			auto* tree = named(pane, "valueTree");
+			CHECK(pane && tree && pane->mapToScene(QPointF(pane->width(), 0)).x() == edge->width());
+			for (const int width : {900, 340}) {
+				edge->resize(width, 500);
+				settle(200);
+				QVariant opened;
+				CHECK(QMetaObject::invokeMethod(pane, "showProperties", Q_RETURN_ARG(QVariant, opened),
+				                                Q_ARG(QVariant, QVariant::fromValue(tree)), Q_ARG(QVariant, 0)) && opened.toBool());
+				settle();
+				auto* popup = pane->findChild<QObject*>(QStringLiteral("valueProperties"));
+				auto* contents = popup ? popup->property("contentItem").value<QQuickItem*>() : nullptr;
+				auto* frame = contents ? contents->parentItem() : nullptr;
+				auto* copy = named(frame, "valuePropertiesCopy");
+				CHECK(popup && popup->property("visible").toBool() && frame && copy);
+				const auto box = frame->mapRectToScene(QRectF(0, 0, frame->width(), frame->height()));
+				const auto button = copy->mapRectToScene(QRectF(0, 0, copy->width(), copy->height()));
+				std::printf("properties in a window %d wide: %.0f to %.0f, Copy to %.0f\n", width, box.left(), box.right(), button.right());
+				CHECK(box.width() > 0 && box.left() >= 0 && box.right() <= edge->width() && box.top() >= 0 && box.bottom() <= edge->height());
+				CHECK(button.right() < box.right() && button.left() > box.left());
+				CHECK(width < 900 || box.width() > pane->width());
+				CHECK(QMetaObject::invokeMethod(popup, "close"));
+				settle();
+			}
+			edge->close();
+			delete edge;
+			context->setContextProperty(QStringLiteral("wideDeclarations"), nullptr);
+			settle();
 		}
 		// 2. Edit: the cell's text reaches the facet, which opens a draft and
 		// says so; Apply and Cancel appear, Apply runs the facet's apply and

@@ -271,6 +271,7 @@ void qmlPollingGap()
 			                 std::fprintf(stderr, "%s\n", qPrintable(error.toString()));
 	                 });
 	engine.rootContext()->setContextProperty("controller", &controller);
+	QSignalSpy read{&controller, &ui::InspectorController::readFinished};
 	engine.load(QUrl::fromLocalFile(QStringLiteral(INSPECTOR_QML_SOURCE_FILE)));
 	if (!CHECK(engine.rootObjects().size() == 1))
 		return;
@@ -282,6 +283,10 @@ void qmlPollingGap()
 	if (!expanded)
 		return;
 	CHECK(expanded->setProperty("checked", true));
+	// Details reads the selected Field by itself once the window is loaded, and no
+	// Watch starts under a read. Whether the window's first frame comes before the
+	// answer is the platform's order of events: on Windows it does.
+	CHECK(await([&] { return read.count() == 1 && !controller.busy(); }));
 	CHECK(controller.startWatch());
 	controller.pump();
 	CHECK(controller.watchRunning() && !controller.watchPending());
