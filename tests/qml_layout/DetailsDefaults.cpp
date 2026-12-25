@@ -673,7 +673,8 @@ void focusByKey()
 	Stage s;
 	s.pick("Regulator");
 	s.focus("detailsDefaultsButton");
-	s.key(Qt::Key_Space);
+	s.key(Qt::Key_Return);
+	SAME("Enter presses it as Space does", s.held("Kp"), "2.5");
 	SAME("the focus goes to the table's row", s.focused(), "valueTree");
 	s.key(Qt::Key_Return);
 	s.key(Qt::Key_Return);
@@ -682,6 +683,15 @@ void focusByKey()
 	const auto refusal = s.panel()->property("undoRefusal").toString();
 	SAME("Ctrl+Z over a draft says that nothing is written", refusal,
 	     "Nothing is written yet. Cancel puts back the values read.");
+	s.focus("defaultsUndo");
+	s.key(Qt::Key_Enter);
+	SAME("and Undo", s.held("Kp"), "4");
+	s.type("Setpoint", "60");
+	s.focus("detailsDefaultsButton");
+	s.key(Qt::Key_Return, Qt::ControlModifier);
+	s.pump();
+	EXPECT("Ctrl+Enter there applies the draft as it is", pump::device.writes == 1 && pump::device.regulator.Setpoint == 60 &&
+	       pump::device.regulator.Kp == 4);
 }
 
 // An open editor has a line of its own under it, which goes when it closes.

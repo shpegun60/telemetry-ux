@@ -104,6 +104,12 @@ Item {
             words.Accessible.announce(doneWords)
         return set
     }
+    // Enter presses as Space does; Ctrl+Enter stays Apply's, Execute's and Call's.
+    function pressedBy(event, which) {
+        event.accepted = (event.modifiers & ~Qt.KeypadModifier) === 0
+        if (event.accepted && !event.isAutoRepeat)
+            which.click()
+    }
     function takeBack(shown) {
         leaving()
         panel.details.takeBackDefaults()
@@ -116,19 +122,19 @@ Item {
     // A state's name without its code, which the table and the tooltip have: "Auto" for "Auto (2)".
     function plain(words) { return words.replace(/^([^\s\d+-].*) \(-?\d+\)$/, "$1") }
     function becomes(value) { return qsTr("%1 %2", "a value's name, its default").arg(named(value)).arg(plain(value.defaultWords)) }
-    // As many of the values as fit after lead, and how many more there are; "" when not one does.
+    // As many of the values as fit after lead, and how many more there are; no text when not one does.
     function listed(lead, room) {
         void noteMetrics.font
         const away = tally.away
         const fits = text => noteMetrics.advanceWidth(text) + 1 <= room
-        let kept = ""
+        let kept = { text: "", whole: false }
         let some = lead
         for (let i = 0; i < away.length; ++i) {
             some += (i > 0 ? ", " : "") + becomes(away[i])
             const left = tally.differing - i - 1
             const text = left > 0 ? qsTr("%1 and %L2 more").arg(some).arg(left) : some
             if (fits(text))
-                kept = text
+                kept = { text: text, whole: left === 0 }
             // The last one may fit where "and 1 more" did not.
             else if (left !== 1)
                 break
@@ -219,6 +225,8 @@ Item {
         tip: bar.able ? bar.changes + "\n" + bar.after
             : [bar.done ? bar.doneWords : bar.reason, bar.changes].filter(part => part.length > 0).join("\n")
         onClicked: bar.reset("")
+        Keys.onReturnPressed: event => bar.pressedBy(event, button)
+        Keys.onEnterPressed: event => bar.pressedBy(event, button)
         onFocusFreed: shown => bar.focusFreed(shown)
     }
     Row {
@@ -228,10 +236,10 @@ Item {
         height: Type.controlHeight
         spacing: Type.spacing
         readonly property real room: Math.max(0, bar.width - x - Type.padding)
-        readonly property string list: {
+        readonly property var list: {
             const lead = bar.reason.length > 0 ? bar.reason + " \u00b7 " : ""
             const wanted = bar.tally.differing > 1 || bar.tally.differing === 1 && !bar.single && !bar.wholeFits
-            return wanted && bar.listing ? bar.listed(lead, room) : ""
+            return wanted && bar.listing ? bar.listed(lead, room) : ({ text: "", whole: false })
         }
         visible: words.text.length > 0
         Label {
@@ -243,14 +251,14 @@ Item {
             textFormat: Text.PlainText
             font.pointSize: Type.caption
             color: Theme.textMuted
-            text: bar.done ? bar.doneWords : note.list.length > 0 ? note.list : bar.reason
+            text: bar.done ? bar.doneWords : note.list.text.length > 0 ? note.list.text : bar.reason
             Accessible.description: text === button.tip ? "" : button.tip
             HoverHandler { id: noteHover }
             // What is cut here, and what a grey button does not show itself.
             PlainToolTip {
                 objectName: "defaultsNoteToolTip"
                 delay: 700
-                visible: noteHover.hovered && text.length > 0 && text !== words.text
+                visible: noteHover.hovered && text.length > 0 && text !== words.text && !(bar.able && note.list.whole)
                 text: button.tip
             }
         }
@@ -273,6 +281,8 @@ Item {
             font.pointSize: Type.caption
             Accessible.name: bar.doneName
             onClicked: bar.takeBack(visualFocus)
+            Keys.onReturnPressed: event => bar.pressedBy(event, undoLink)
+            Keys.onEnterPressed: event => bar.pressedBy(event, undoLink)
         }
     }
 }
