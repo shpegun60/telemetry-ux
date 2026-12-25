@@ -14,6 +14,16 @@ ROOT = HERE.parents[1]
 LIB = ROOT / 'lib'
 SUFFIX = '.exe' if os.name == 'nt' else ''
 
+# What a script may not call a thing of its own. The first are words of ECMAScript 3 and of the strict mode
+# after it: the engine takes most of them, Qt Creator's editor does not and then understands nothing of the file.
+OLD = ('abstract boolean byte char double final float goto int long native short synchronized throws transient volatile '
+       'implements interface package private protected public static').split()
+TODAY = ('await break case catch class const continue debugger default delete do else enum export extends false finally for '
+         'function if import in instanceof let new null return super switch this throw true try typeof var void while with yield').split()
+# Comments, strings and expressions between slashes: no words of the script.
+QUIET = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`|'
+                   r'(?:(?<=[(=,:!&|?\[])|(?<=return))\s*/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/', re.S)
+
 # The modules of Qt a layer may include, and the layers under it.
 LAYERS = {
     'core': ({'QtCore'}, set()),
@@ -81,6 +91,26 @@ def quoted():
         raise RuntimeError('a source-tree consumer may not find these includes:\n' + '\n'.join(wrong))
 
 
+def words():
+    """No reserved word is a name in the QML and the scripts of the library and the examples: none is given to
+    a property, a signal, a function or an id, and of the old ones none is used but as a type, a member or a key."""
+    given = re.compile(r'\b(?:property\s+[\w.]+(?:<[\w.]+>)?|signal|function|component|id\s*:)\s+(\w+)')
+    used = re.compile(r'(\bproperty\s+|\bas\s+|[.:<]\s*)?\b(' + '|'.join(OLD) + r')\b(?!\s*:|\s+(?!(?:of|in|instanceof)\b)[A-Za-z_$])')
+    names, wrong = 0, []
+    for path in sorted(each for top in (LIB, ROOT / 'examples') for each in top.rglob('*') if each.suffix in ('.qml', '.js')):
+        text = QUIET.sub(lambda quiet: '0' + '\n' * quiet[0].count('\n'), path.read_text(encoding='utf8'))
+        found = [(each[1], each.start(1)) for each in given.finditer(text)]
+        names += len(found)
+        found = [each for each in found if each[0] in OLD + TODAY] + [(each[2], each.start(2)) for each in used.finditer(text) if not each[1]]
+        first = {}
+        for word, at in sorted(found, key=lambda each: each[1]):
+            first.setdefault(word, text.count('\n', 0, at) + 1)
+        wrong += [f'{path.relative_to(ROOT).as_posix()}:{line}: {word}' for word, line in first.items()]
+    if wrong or names < 2000:
+        raise RuntimeError(f'reserved words are names here, of {names} looked at:\n' + '\n'.join(wrong))
+    return names
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('--build-dir', '--sdk-prefix', '--qt-prefix'):
@@ -121,6 +151,7 @@ def main():
 
     try:
         quoted()
+        report['names'] = words()
         report['layers'] = layers()
         for name, (with_sdk, options, has, default) in CONFIGURATIONS.items():
             chosen = dict(each.split('=') for each in options.split())

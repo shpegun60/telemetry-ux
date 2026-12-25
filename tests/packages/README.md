@@ -14,6 +14,9 @@ compiled again.
 
 - No file of `core`, `values`, `reading` or `recording` includes a layer above its own or
   a module of Qt it is not given.
+- No property, signal, function, id or variable in the `.qml` and `.js` files of `lib` and `examples` is called by
+  a reserved word, the ones of ECMAScript 3 included (`short`, `int`, `final`, `native`...): the program takes many of
+  those, but Qt Creator's editor says "Expected token `identifier'" and understands nothing more of the file.
 - Five packages from the options alone - recordings, the view (these two with no SDK in
   reach), reading with recordings, the panels, everything - are configured,
   built and installed, each component asked for by its name: the ones it has are found,

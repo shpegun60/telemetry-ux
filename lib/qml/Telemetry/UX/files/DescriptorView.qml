@@ -120,15 +120,15 @@ FocusScope {
                 }
             }
             // Widths the user gave in a wider view leave Name its floor.
-            let short = Type.nameFloor - left(shown, widths)
-            if (short > 0) {
-                const back = Math.min(grown, short)
+            let lacking = Type.nameFloor - left(shown, widths)
+            if (lacking > 0) {
+                const back = Math.min(grown, lacking)
                 widths.range -= back
-                short -= back
+                lacking -= back
                 let room = 0
                 for (const id of sized)
                     room += widths[id] - least(id)
-                const part = room > 0 ? Math.min(1, short / room) : 0
+                const part = room > 0 ? Math.min(1, lacking / room) : 0
                 for (const id of sized)
                     widths[id] -= (widths[id] - least(id)) * part
             }
