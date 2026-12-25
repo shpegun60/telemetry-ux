@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import time
 
@@ -177,10 +178,13 @@ def main():
         if os.name == 'nt':
             for line in blocks(part('## Give the program to others'), 'bat')[0].splitlines():
                 run(line, project)
-            window(project / 'give/thermostat.exe', env=bare)
-            size = sum(path.stat().st_size for path in (project / 'give').rglob('*') if path.is_file())
+            give = project / 'build-release/give'
+            size = sum(path.stat().st_size for path in give.rglob('*') if path.is_file())
             report['give_mb'] = round(size / 1e6)
             print(f'The folder to give away: {size / 1e6:.0f} MB', flush=True)
+            # The check shows nothing on the desktop; the folder has the plugin for a desktop alone.
+            shutil.copy(args.qt.resolve() / 'plugins/platforms/qoffscreen.dll', give / 'platforms')
+            window(give / 'thermostat.exe', env=bare)
         report['passed'] = True
     except BaseException as error:
         report['error'] = str(error)

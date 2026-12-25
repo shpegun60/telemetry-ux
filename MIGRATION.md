@@ -16,6 +16,26 @@ Compatible: an application changes nothing.
 
 - **New things may still change for a while**, and say so: [What may still change](#what-may-still-change). `1.4.0` is the
   first version that has such.
+- **A program of your own for one device, from nothing.** `tools/create_project.py --target qt-device` makes it: nine short files, a
+  window that connects over the network or a serial port, shows a value, changes one, draws both, with a class in C++ and a script. It was
+  a pair of programs before, a device and a window; the device is now [an example of its own](examples/training_device/README.md), which
+  `tools/install_packages.py` builds as `installed/training-device`. A project made before works as it did.
+  [Your device in 15 minutes](doc/YourDeviceIn15Minutes.md) is written anew around it.
+- **`TelemetryConnectionBar`**, the top of such a window: the address or the serial port, the button, the state and why there is
+  no device. It fits from 280 pixels on, remembers the last choice, and its reason does not blink while the session tries again.
+  *May still change.*
+- **`TelemetrySession.missing`**: the paths that elements of the session name and the connected device does not have. **`trying`**:
+  there is no device, and the session is looking for it. *May still change.*
+- **`TelemetrySession.problem` stays said while `reconnectInterval` tries again**, until there is a device or another reason. It was
+  empty during each attempt. A program that called `open()` itself sees no difference. And a device that gives its files but no usable description says so
+  there; `problem` was empty.
+- **`<Telemetry/Program.hpp>`**: `useTelemetryStyle()` and `showWindow()`, which shows the window or, in a window and in the log, the
+  file and the line that are wrong. **`telemetry_program()`** in CMake tells Qt of the file that holds the connection, and says what is
+  forgotten. *May still change.*
+- **`SerialLink.portDescriptions`** says what each port is. *May still change.*
+- **A combo box of the style is as wide as its words.** One that says no width of its own cut them: "Netw", "1152".
+- **`FileViewer` no longer shows *Write to the device* on its own row**, where nobody could hear it. A `FileEditTools` of the host's has
+  it as before; `writeOffered: false` takes it away there. *May still change.*
 
 ## 1.3.1, with SDK 1.1.0 (December 2026)
 

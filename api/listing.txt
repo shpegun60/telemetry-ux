@@ -300,6 +300,7 @@ export . {"default": "./web/index.js", "types": "./web/index.d.ts"}
 export ./configurator.css "./web/Configurator.css"
 export ./transports/websocket {"default": "./web/WebSocketTransport.js", "types": "./web/WebSocketTransport.d.ts"}
 export ./web {"default": "./web/index.js", "types": "./web/index.d.ts"}
+header Telemetry/Program.hpp
 header Telemetry/Recording/LocalPath.hpp
 header Telemetry/Recording/RecordedTraces.hpp
 header Telemetry/Recording/RecordedValues.hpp
@@ -520,11 +521,13 @@ member Telemetry Telemetry/TelemetrySession 1.0 property deviceName: QString rea
 member Telemetry Telemetry/TelemetrySession 1.0 property fieldInterval: int
 member Telemetry Telemetry/TelemetrySession 1.0 property host: QString
 member Telemetry Telemetry/TelemetrySession 1.0 property link: telemetry::ux::TelemetryLink pointer
+member Telemetry Telemetry/TelemetrySession 1.0 property missing: QStringList readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property port: int
 member Telemetry Telemetry/TelemetrySession 1.0 property problem: QString readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property provider: telemetry::ux::DynamicConfiguratorProvider readonly pointer
 member Telemetry Telemetry/TelemetrySession 1.0 property reconnectInterval: int
 member Telemetry Telemetry/TelemetrySession 1.0 property status: telemetry::ux::states::Status readonly
+member Telemetry Telemetry/TelemetrySession 1.0 property trying: bool readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property watchPaths: QStringList
 member Telemetry Telemetry/TelemetrySession 1.0 signal addressChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal allowChangesChanged()
@@ -532,6 +535,7 @@ member Telemetry Telemetry/TelemetrySession 1.0 signal autoConnectChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal deviceChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal fieldIntervalChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal linkChanged()
+member Telemetry Telemetry/TelemetrySession 1.0 signal missingChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal reconnectIntervalChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal stateChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal watchPathsChanged()
@@ -1241,6 +1245,10 @@ qml Telemetry TelemetryArrayPlot.qml property int form
 qml Telemetry TelemetryArrayPlot.qml readonly property alias cursorText
 qml Telemetry TelemetryArrayPlot.qml readonly property int status
 qml Telemetry TelemetryArrayPlot.qml readonly property string problem
+qml Telemetry TelemetryConnectionBar.qml default property alias content
+qml Telemetry TelemetryConnectionBar.qml property TelemetrySession session
+qml Telemetry TelemetryConnectionBar.qml property list<TelemetryLink> links
+qml Telemetry TelemetryConnectionBar.qml property string category
 qml Telemetry TelemetryPlot.qml default property alias curves
 qml Telemetry TelemetryPlot.qml property alias following
 qml Telemetry TelemetryPlot.qml property alias interval
@@ -1805,6 +1813,7 @@ qml Telemetry.UX EndpointTreePanel.qml readonly property var userVisibility
 qml Telemetry.UX EndpointTreePanel.qml readonly property var userWidths
 qml Telemetry.UX ErrorGlyph.qml property color color
 qml Telemetry.UX ErrorGlyph.qml readonly property real s
+qml Telemetry.UX FileEditTools.qml property bool writeOffered
 qml Telemetry.UX FileEditTools.qml property bool writing
 qml Telemetry.UX FileEditTools.qml property string writeBlocked
 qml Telemetry.UX FileEditTools.qml property var viewer
@@ -2709,6 +2718,7 @@ qml TelemetryDark TabButton.qml readonly property color nameColor
 qml TelemetryDark TabButton.qml readonly property real gap
 qml TelemetryDark TabButton.qml readonly property var parts
 qmldir Telemetry TelemetryArrayPlot 1.0 TelemetryArrayPlot.qml
+qmldir Telemetry TelemetryConnectionBar 1.0 TelemetryConnectionBar.qml
 qmldir Telemetry TelemetryPlot 1.0 TelemetryPlot.qml
 qmldir Telemetry TelemetryWindow 1.0 TelemetryWindow.qml
 qmldir Telemetry.Recording TelemetryHistoryPlot 1.0 TelemetryHistoryPlot.qml
@@ -2819,6 +2829,7 @@ qmldir TelemetryDark ToolSeparator 2.0 ToolSeparator.qml
 qmldir TelemetryDark ToolTip 2.0 ToolTip.qml
 source Telemetry.Serial SerialLink Q_INVOKABLE void refreshPorts();
 source Telemetry.Serial SerialLink Q_PROPERTY(QString portName READ portName WRITE setPortName NOTIFY changed)
+source Telemetry.Serial SerialLink Q_PROPERTY(QStringList portDescriptions READ portDescriptions NOTIFY portsChanged)
 source Telemetry.Serial SerialLink Q_PROPERTY(QStringList ports READ ports NOTIFY portsChanged)
 source Telemetry.Serial SerialLink Q_PROPERTY(int baudRate READ baudRate WRITE setBaudRate NOTIFY changed)
 source Telemetry.Serial SerialLink void portsChanged();

@@ -1,6 +1,8 @@
 # A connection made in QML: "import Telemetry" gives TelemetrySession, a window
 # in the panels' colours and every panel of Telemetry.UX, and TelemetryUX::qml is
 # the one target a program links. MIT.
+# The bar's own helper, no type of the module's.
+set_source_files_properties(ConnectionMemory.js PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE)
 qt_add_qml_module(telemetry_ux_qml STATIC NO_PLUGIN NO_CACHEGEN
     URI Telemetry VERSION 1.0
     IMPORTS Telemetry.UX

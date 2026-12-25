@@ -76,4 +76,4 @@ def refusals(check):
 with Installed(__doc__) as check:
     refusals(check)
     check.build('check', HERE)
-    check.run_scenarios('check', 'telemetry_qml_program_check', 'Qml program', 400, timeout=180)
+    check.run_scenarios('check', 'telemetry_qml_program_check', 'Qml program', 365, timeout=180)

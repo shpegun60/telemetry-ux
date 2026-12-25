@@ -163,7 +163,7 @@ Build and start it again. To connect at the start, without the button, a line in
 
 It connects where it was connected last.
 
-**While it runs.** Qt Creator's *QML Preview* (Build > QML Preview, in the Debug build that the preset makes) shows a changed number,
+**While it runs.** Qt Creator's *QML Preview*, over the Debug build that the preset makes, shows a changed number,
 colour or text in the running window at once. A new element makes the window anew; the connection stays, for it is in
 `Device.qml` and not in the window. A changed `.js` or C++ file wants a start.
 
@@ -208,9 +208,11 @@ import Telemetry.Recording
 | another program has the device | "Another program is using this device" | the same: a device talks with one program at a time |
 | the port is gone | "The computer does not list this port now" | the same |
 | connected | "Connected to Thermostat" | as they are read |
-| connected, and a name is not there | under it, "This device has no room/Limit" | that one stays empty, the others go on |
+| connected, and a name is not there | under it, "This device has no room/Limit" | nothing new comes for that one, the others go on |
 
-Nothing is written while the device is away, and nothing is sent later: a control that cannot act is grey.
+Nothing is written while the device is away, and nothing is sent later: a control that cannot act is grey. There are no
+passwords: whoever sits at the window may do what the window offers. A program without `allowChanges: true` in `Device.qml` only
+shows.
 
 ## By names or with types
 
@@ -232,12 +234,12 @@ Build a Release beside the Debug one, and gather what it needs. On Windows:
 ```bat
 cmake --preset here -B build-release -DCMAKE_BUILD_TYPE=Release
 cmake --build build-release
-mkdir give
-copy build-release\thermostat.exe give
-windeployqt --qmldir . --qmlimport ../installed/ux/lib/qml give\thermostat.exe
+mkdir build-release\give
+copy build-release\thermostat.exe build-release\give
+windeployqt --qmldir . --qmlimport ../installed/ux/lib/qml build-release\give\thermostat.exe
 ```
 
-The folder `give` holds everything: about 140 MB, and a double click on `thermostat.exe` starts it on a computer with no Qt.
+The folder `build-release\give` holds everything: about 140 MB, and a double click on `thermostat.exe` starts it on a computer with no Qt.
 
 ## Git, and a colleague
 
