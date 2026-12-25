@@ -15,8 +15,6 @@ QML = ('CMakeLists.txt', 'Device.hpp', 'main.cpp', 'Main.qml')
 QT_CONNECTION = ('CMakeLists.txt', 'main.cpp', 'Main.qml')
 QT_DEVICE = ('.gitignore', 'CMakeLists.txt', 'CMakePresets.json', 'Device.qml', 'Heating.cpp', 'Heating.hpp',
              'Main.qml', 'Rules.js', 'main.cpp')
-# The version of UX the template in examples/qt_device asks for; a project asks for this checkout's.
-TEMPLATE_VERSION = '1.3'
 QT_TARGETS = ('qt-device', 'dynamic-qml', 'qt-connection')
 WEB = ('prepare.py', 'serve.py', 'DeviceApp.js', 'index.html', 'favicon.svg',
        'native/CMakeLists.txt', 'native/Device.hpp', 'native/Peer.cpp')
@@ -81,10 +79,6 @@ def uri(name):
     build is not the program's own file."""
     word = name.replace('-', '_')
     return word[0].upper() + word[1:]
-
-
-def version():
-    return '.'.join((ROOT / 'VERSION').read_text(encoding='ascii').strip().split('.')[:2])
 
 
 def overlaps(left, right):
@@ -210,7 +204,6 @@ def render(target, name, options):
                 ('CMakeLists.txt', 'project(Thermostat ', 'project(' + name + ' ', 1),
                 ('CMakeLists.txt', 'URI Thermostat\n', 'URI ' + module + '\n', 1),
                 ('CMakeLists.txt', '(thermostat', '(' + name.lower(), 4),
-                ('CMakeLists.txt', TEMPLATE_VERSION, version(), 2),
                 ('main.cpp', 'setApplicationName("Thermostat")', 'setApplicationName("' + name + '")', 1),
                 ('main.cpp', 'showWindow(engine, "Thermostat", ', 'showWindow(engine, "' + module + '", ', 1)):
             text = files[file].decode('utf8').replace('\r\n', '\n')

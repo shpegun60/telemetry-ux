@@ -118,7 +118,7 @@ def main():
         # The producer fixture contains precisely the public template allowlist.
         # It can be hidden without renaming any actual checkout source.
         producer = output / 'producer'
-        for relative in (*TEMPLATES, 'tools/create_project.py', 'VERSION'):
+        for relative in (*TEMPLATES, 'tools/create_project.py'):
             destination = producer / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, destination)

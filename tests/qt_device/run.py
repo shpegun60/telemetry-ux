@@ -29,6 +29,12 @@ def quoted():
     for name, target, text in blocks:
         if name != target or text.strip('\n') not in (EXAMPLE / name).read_text(encoding='utf8'):
             raise RuntimeError(f'The page says of {name} what is not in it:\n{text}')
+    # The version of UX a project asks for is this one's, in the template and on the page.
+    version = '.'.join((ROOT / 'VERSION').read_text(encoding='ascii').split('.')[:2])
+    for text in (page, (EXAMPLE / 'CMakeLists.txt').read_text(encoding='utf8')):
+        asked = set(re.findall(r'(?:TelemetryUX|Telemetry UX) (\d+\.\d+) (?:CONFIG|or newer)', text))
+        if asked != {version}:
+            raise RuntimeError(f'A project asks for Telemetry UX {asked}, VERSION is {version}')
     device = (DEVICE / 'Device.hpp').read_text(encoding='utf8')
     written = re.findall(r'^```cpp\n(.*?)^```$', (DEVICE / 'README.md').read_text(encoding='utf8'), re.M | re.S)
     for text in written:
