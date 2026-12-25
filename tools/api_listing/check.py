@@ -10,7 +10,9 @@ because the job that checks this has no Qt SerialPort to build it), the lines of
 web/*.d.ts with the npm package's exports, and the installed header paths.
 
 A pull request may add lines; a removed or changed line needs a higher major VERSION and a
-changed MIGRATION.md in the same pull request. It holds the signatures that are listed
+changed MIGRATION.md in the same pull request, unless a pattern of the base's
+api/unfrozen.txt covers it: that is what may still change. A line the base has frozen cannot
+be covered later; taking a pattern out freezes its lines. It holds the signatures that are listed
 and nothing else: a change inside a C++ signature the listing does not carry (a default
 argument, a narrowed template) and every change of behaviour stay with the suites.
 The same shape as the SDK's tools/api_listing/check.py.
@@ -18,6 +20,7 @@ Authors: Ruslan Kovtun (shpegun60), codexAi. SPDX-License-Identifier: MIT.
 """
 import argparse
 import difflib
+import fnmatch
 import json
 import os
 from pathlib import Path
@@ -27,6 +30,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 LISTING = ROOT / "api/listing.txt"
+NOTES = "MIGRATION.md"
 QML = ROOT / "lib/qml"
 # The module, where its files are installed (under lib/qml) and where its sources are.
 MODULES = (("Telemetry", "Telemetry"), ("Telemetry.Recording", "Telemetry/Recording"),
@@ -206,6 +210,65 @@ def git(*args):
     return subprocess.run(["git", *args], cwd=ROOT, text=True, capture_output=True)
 
 
+def unfrozen(text):
+    """The patterns of an api/unfrozen.txt: one a line; "#" begins a line of comment."""
+    lines = (line.strip() for line in text.splitlines())
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+def covered(lines, patterns):
+    """Those of the lines that may still change."""
+    return {line for line in lines if any(fnmatch.fnmatchcase(line, pattern) for pattern in patterns)}
+
+
+def judge(new, base):
+    """The listing with its api/unfrozen.txt, and against the base's when there is one: 0, or 1 with what is wrong."""
+    path = ROOT / "api/unfrozen.txt"
+    patterns = unfrozen(path.read_text(encoding="utf-8")) if path.is_file() else []
+    idle = [pattern for pattern in patterns if not covered(new, [pattern])]
+    if idle:
+        print("api/unfrozen.txt: these patterns cover no line of the listing, correct them or take them out:")
+        print("\n".join("  - " + pattern for pattern in idle))
+        return 1
+    loose = covered(new, patterns)
+    count = str(len(new)) + " lines, " + str(len(loose)) + " of them may still change"
+    if not base:
+        print("api listing current, " + count + "; no base to compare with")
+        return 0
+    before = git("show", base + ":api/listing.txt")
+    if before.returncode:
+        print("the base has no api/listing.txt: nothing to compare, " + count)
+        return 0
+    before = before.stdout.splitlines()
+    # The base's patterns say what may go, not this change's own: a change cannot loosen what it then takes.
+    could = covered(before, unfrozen(git("show", base + ":api/unfrozen.txt").stdout))
+    current = set(new)
+    gone = [line for line in before if line not in current]
+    allowed = [line for line in gone if line in could]
+    removed = [line for line in gone if line not in could]
+    thawed = [line for line in before if line in loose and line not in could]
+    if allowed:
+        print("allowed:", len(allowed), "line(s) that might still change, removed or changed against", base + ":")
+        print("\n".join("  - " + line for line in allowed[:60]))
+    if not removed and not thawed:
+        print("api listing current, " + count + "; nothing frozen removed or changed against", base)
+        return 0
+    for lines, what in ((removed, "frozen line(s) removed or changed against"),
+                        (thawed, "frozen line(s) that api/unfrozen.txt now covers, against")):
+        if lines:
+            print(len(lines), what, base + ":")
+            print("\n".join("  - " + line for line in lines[:60]))
+    major = lambda value: int(value.strip().split(".")[0])
+    raised = major((ROOT / "VERSION").read_text(encoding="utf-8")) > major(git("show", base + ":VERSION").stdout)
+    noted = NOTES in git("diff", "--name-only", base, "HEAD").stdout.splitlines()
+    if raised and noted:
+        print("allowed: the major version rose and " + NOTES + " changed")
+        return 0
+    print("not allowed: removing, changing or thawing a frozen line needs a higher major VERSION and a "
+          + NOTES + " change in the same pull request")
+    return 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ux-prefix", required=True, type=Path, help="the installed library (cmake --install)")
@@ -229,29 +292,7 @@ def main():
         base = "origin/" + os.environ["GITHUB_BASE_REF"]
         subprocess.run(["git", "fetch", "--no-tags", "--depth=1", "origin", os.environ["GITHUB_BASE_REF"]],
                        cwd=ROOT, check=True)
-    if not base:
-        print("api listing current,", len(new), "lines; no base to compare with")
-        return 0
-    before = git("show", base + ":api/listing.txt")
-    if before.returncode:
-        print("the base has no api/listing.txt: nothing to compare,", len(new), "lines")
-        return 0
-    current = set(new)
-    removed = [line for line in before.stdout.splitlines() if line not in current]
-    if not removed:
-        print("api listing current,", len(new), "lines; nothing removed or changed against", base)
-        return 0
-    major = lambda value: int(value.strip().split(".")[0])
-    raised = major((ROOT / "VERSION").read_text(encoding="utf-8")) > major(git("show", base + ":VERSION").stdout)
-    noted = "MIGRATION.md" in git("diff", "--name-only", base, "HEAD").stdout.splitlines()
-    print(len(removed), "listed line(s) removed or changed against", base + ":")
-    print("\n".join("  - " + line for line in removed[:60]))
-    if raised and noted:
-        print("allowed: the major version rose and MIGRATION.md changed")
-        return 0
-    print("not allowed: removing or changing a listed line needs a higher major VERSION and a"
-          " MIGRATION.md change in the same pull request")
-    return 1
+    return judge(new, base)
 
 
 if __name__ == "__main__":
