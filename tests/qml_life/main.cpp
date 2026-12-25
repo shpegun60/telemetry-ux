@@ -640,7 +640,8 @@ void sessionLife()
 				field.setPath(QStringLiteral("m/Level"));
 				array.setPath(QStringLiteral("m/Samples"));
 				command.setPath(QStringLiteral("m/Reset"));
-				traces.setPaths({QStringLiteral("m/Level")});
+				// One the device does not have, for the session to tell of (missing).
+				traces.setPaths({QStringLiteral("m/Level"), QStringLiteral("m/Nowhere")});
 				for (ux::SessionElement* element :
 				     std::initializer_list<ux::SessionElement*>{&field, &array, &command, &traces})
 					element->setSession(session.get());

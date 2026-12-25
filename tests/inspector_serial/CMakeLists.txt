@@ -13,7 +13,7 @@ endif()
 set(BUILD_TESTING OFF CACHE BOOL "Build only maintained serial checks" FORCE)
 set(INSPECTOR_ENABLE_SERIAL ON CACHE BOOL "Exercise the actual serial port" FORCE)
 # Resolve imported targets in this parent scope before Qt's deferred finalization.
-find_package(Telemetry 1.1.0 EXACT CONFIG REQUIRED COMPONENTS inspector workbench
+find_package(Telemetry 1.2.0 EXACT CONFIG REQUIRED COMPONENTS inspector workbench
     workbench encoded_backend encoded_server core tcp_server resource_adapter qt_serial_transport
     device_server)
 add_subdirectory(../../examples/inspector example)
