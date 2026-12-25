@@ -47,6 +47,15 @@ foreach(_telemetry_ux_option CONFIGURATOR DYNAMIC_CONFIGURATOR QT_CONNECTION REA
         set(TELEMETRY_UX_BUILD_${_telemetry_ux_option} OFF)
     endif()
 endforeach()
+# On unless it is turned off, also for a program that takes this directory alone. The
+# package asks for the module of Qt only when it was built with it.
+if(NOT DEFINED TELEMETRY_UX_BUILD_CANVAS_PAINTER)
+    set(TELEMETRY_UX_BUILD_CANVAS_PAINTER ON)
+endif()
+set(TELEMETRY_UX_CANVAS_PAINTER_MODULE)
+if(TELEMETRY_UX_BUILD_CANVAS_PAINTER)
+    set(TELEMETRY_UX_CANVAS_PAINTER_MODULE CanvasPainter)
+endif()
 # Nothing chosen builds nothing and asks for nothing: no Qt either.
 if(NOT (TELEMETRY_UX_BUILD_CONFIGURATOR OR TELEMETRY_UX_BUILD_VALUES OR TELEMETRY_UX_BUILD_RECORDING))
     return()

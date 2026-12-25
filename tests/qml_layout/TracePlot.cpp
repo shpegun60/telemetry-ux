@@ -8,6 +8,7 @@
 // completed reads deliver them. MIT.
 #include "../support/ColumnSizingChecks.hpp"
 #include "Telemetry/UX/QmlTypes.hpp"
+#include "Telemetry/UX/TraceFrame.hpp"
 #include "Telemetry/UX/WatchTraces.hpp"
 #include "Telemetry/UX/UndoHistory.hpp"
 // Not in the library's headers: the view's own.
@@ -212,6 +213,115 @@ void followEdge()
 	edge.arrived(start, start);
 	CHECK(edge.at(start, start) == start && !edge.moving());
 }
+
+// The curves where the processor draws them, paintCurves(). QPainter takes many
+// times longer for one line with soft edges than for its parts, so a line is
+// drawn in parts: the picture must be the whole line's all the same, and the
+// time must not be.
+void processorLines()
+{
+	constexpr int width = 600, height = 200, count = 290;
+	const auto line = [](auto value) {
+		QVector<QPointF> points;
+		for (int i = 0; i < count; ++i)
+			points << QPointF(10.3 + 2 * i, value(i));
+		return points;
+	};
+	const auto noise = [](int i) { return 100.0 + (i * 7919) % 53 - 26; };
+	const auto steep = line([](int i) { return i % 2 ? 190.4 : 9.7; });
+	const auto noisy = line(noise);
+	QVector<QPointF> stepped;
+	for (int i = 0; i < count; i += 9) {
+		if (!stepped.isEmpty())
+			stepped << QPointF(10.3 + 2 * i, stepped.last().y());
+		stepped << QPointF(10.3 + 2 * i, noise(i));
+	}
+	const QRectF all(0, 0, width, height), part(100.5, 80, 301.25, 40);
+	struct Case {
+		const char* name;
+		std::vector<QVector<QPointF>> lines;
+		QRectF clip;
+	};
+	const std::vector<Case> cases{
+	    // Forty swings, what a quick wave does in a minute.
+	    {"lively", {line([](int i) { return 100 + 80 * std::sin(i * 6.2832 * 40 / count); })}, all},
+	    {"flat", {line([](int) { return 100.25; })}, all},
+	    {"steep", {steep}, all},
+	    {"noisy", {noisy}, all},
+	    {"stepped", {stepped}, all},
+	    // Out of its area to every side, as under a zoom or in a lane.
+	    {"cut", {noisy}, part},
+	    // Two runs with a gap between them, and a lone reading in it.
+	    {"broken", {noisy.first(100), {QPointF(260, 100)}, noisy.sliced(150)}, all},
+	};
+	const auto draw = [&](qreal ratio, const auto& paint) {
+		QImage image(int(width * ratio), int(height * ratio), QImage::Format_ARGB32_Premultiplied);
+		image.setDevicePixelRatio(ratio);
+		image.fill(Qt::transparent);
+		QPainter painter(&image);
+		painter.setRenderHint(QPainter::Antialiasing);
+		paint(&painter);
+		return image;
+	};
+	const auto curveOf = [](const Case& shape, qreal pen) {
+		ux::TraceCurve curve;
+		curve.color = QColor(88, 166, 255);
+		curve.width = pen;
+		curve.clip = shape.clip;
+		curve.lines = shape.lines;
+		return curve;
+	};
+	const auto whole = [](QPainter* painter, const ux::TraceCurve& curve) {
+		painter->setClipRect(curve.clip);
+		painter->setPen(QPen(curve.color, curve.width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		for (const auto& points : curve.lines)
+			points.size() == 1 ? painter->drawPoint(points.first()) : painter->drawPolyline(points.constData(), int(points.size()));
+	};
+	int largest = 0;
+	for (const auto& shape : cases)
+		for (const qreal ratio : {1.0, 1.25, 1.5, 2.0})
+			// 1.8 and 2.6 are the Plot's, 2.6 a focused curve's.
+			for (const qreal pen : {1.0, 1.8, 2.0, 2.6}) {
+				const auto curve = curveOf(shape, pen);
+				const QImage expected = draw(ratio, [&](QPainter* painter) { whole(painter, curve); });
+				const QImage found = draw(ratio, [&](QPainter* painter) { ux::paintCurves(painter, {curve}); });
+				int differs = 0, drawn = 0, stray = 0;
+				for (int y = 0; y < found.height(); ++y)
+					for (int x = 0; x < found.width(); ++x) {
+						const QRgb a = found.pixel(x, y), b = expected.pixel(x, y);
+						drawn += qAlpha(b) > 0;
+						differs = std::max({differs, std::abs(qAlpha(a) - qAlpha(b)), std::abs(qRed(a) - qRed(b)),
+						                    std::abs(qGreen(a) - qGreen(b)), std::abs(qBlue(a) - qBlue(b))});
+						const double at = x / ratio;
+						stray += qAlpha(a) && at > 212 && at < 305 && std::abs(at - 260) > 4;
+					}
+				if (differs > 2)
+					throw std::runtime_error(std::string("the parts of a line show: ") + shape.name + " at " + std::to_string(ratio) +
+					                         ", pen " + std::to_string(pen) + ": " + std::to_string(differs) + " of 255");
+				CHECK(drawn > 50);
+				// A gap is a gap: nothing between two runs but the lone reading.
+				CHECK(stray == 0 || qstrcmp(shape.name, "broken") != 0);
+				largest = std::max(largest, differs);
+			}
+	// The time, held loosely: the best of a few turns, against the whole line's in the same minute.
+	const auto lively = curveOf(cases[0], 1.8);
+	qint64 mine = std::numeric_limits<qint64>::max(), its = mine;
+	for (int turn = 0; turn < 5; ++turn) {
+		QElapsedTimer clock;
+		draw(1.5, [&](QPainter* painter) {
+			clock.start();
+			ux::paintCurves(painter, {lively});
+			mine = std::min(mine, clock.nsecsElapsed());
+			painter->eraseRect(QRectF(0, 0, width, height));
+			clock.start();
+			whole(painter, lively);
+			its = std::min(its, clock.nsecsElapsed());
+		});
+	}
+	std::printf("Processor lines: at most %d of 255 from the whole line, %.2f ms where it takes %.2f\n", largest, double(mine) / 1e6,
+	            double(its) / 1e6);
+	CHECK(mine < its / 2);
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -228,6 +338,7 @@ int main(int argc, char** argv)
 	});
 	try {
 		followEdge();
+		processorLines();
 		using S = ux::WatchScalar;
 		// The decoder the recording shares: a number a double holds exactly,
 		// a finite float, a bool as 0 or 1, nothing else.
