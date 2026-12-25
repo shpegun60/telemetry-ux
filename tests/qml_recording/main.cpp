@@ -642,7 +642,10 @@ struct ManyTraces : ux::RecordedTraces {
 	}
 	bool settled()
 	{
-		return await([this] { return !busy() && !loading(); }) && problem().isEmpty();
+		const bool over = await([this] { return !busy() && !loading(); });
+		if (!over || !problem().isEmpty())
+			std::printf("not settled: busy %d, loading %d, \"%s\"\n", busy(), loading(), qPrintable(problem()));
+		return over && problem().isEmpty();
 	}
 	// The readings drawn of a value, the breaks between runs left out.
 	int drawn(const QString& path)
@@ -1115,38 +1118,37 @@ void readFails(const ManyValues& of)
 }
 // Only so many runs and sessions of a file are listed, and an older one has no place on the time
 // axis of every run: none of its readings may be drawn, over others that it has nothing to do with.
-// Two lists of a run being written push the oldest run and that run's own first list out.
+// A third run of two sessions pushes the first run and the second one's first session out.
 void olderThanListed(const ManyValues& of)
 {
 	rec::RecordedSession session;
 	session.nativeSession = session.admission = QStringLiteral("1");
 	session.fingerprint = QByteArray(8, 'o');
 	session.monotonicNs = 1000;
-	const auto list = [&](qint64 key, const QString& path) {
-		session.key = key;
-		session.fields = {{1, path, rec::RecordedScalar::F32, false}};
-		session.fields.back().endpoint = 1;
-	};
-	rec::RecordingContext context;
-	context.folder = of.folder;
-	context.file = QStringLiteral("sessions.sqlite");
-	context.sourceId = QStringLiteral("local_1");
-	context.sourceConfidence = QStringLiteral("connection-local");
-	context.monotonicOriginNs = 1000;
-	qint64 sequence = 0;
-	const auto begun = [&](rec::RecordingStore& store, qint64 utcMs) {
-		sequence = 0;
+	session.fields.push_back({1, of.one, rec::RecordedScalar::F32, false});
+	session.fields.back().endpoint = 1;
+	const auto file = QStringLiteral("sessions.sqlite");
+	// A run of so many sessions, ten readings of the value in each.
+	const auto recorded = [&](int hour, int sessions) {
+		rec::RecordingContext context;
+		context.folder = of.folder;
+		context.file = file;
 		context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-		context.startedUtcMs = session.utcMs = utcMs;
-		list(1, of.one);
+		context.sourceId = QStringLiteral("local_1");
+		context.sourceConfidence = QStringLiteral("connection-local");
+		context.monotonicOriginNs = 1000;
+		context.startedUtcMs = session.utcMs = 1'763'200'000'000 + hour * 3'600'000LL;
+		session.key = 1;
 		context.initialSession = session;
-		return store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; });
-	};
-	const auto read = [&](rec::RecordingStore& store) {
-		bool good = true;
-		for (int i = 0; i < 10; ++i) {
+		rec::RecordingStore store;
+		bool good = store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; });
+		for (qint64 sequence = 1; good && sequence <= sessions * 10; ++sequence) {
+			if (sequence % 10 == 1 && sequence > 1) {
+				++session.key;
+				good = store.beginSession(session);
+			}
 			rec::RecordedFrame frame;
-			frame.sequence = ++sequence;
+			frame.sequence = sequence;
 			frame.session = session.key;
 			frame.startedNs = frame.completedNs = 1000 + sequence * 100'000'000;
 			frame.utcMs = context.startedUtcMs + sequence * 100;
@@ -1155,31 +1157,32 @@ void olderThanListed(const ManyValues& of)
 			frame.rows[0].width = 4;
 			good = good && store.submit(frame) == rec::RecordingStore::Submission::Queued;
 		}
-		return good && await([&] { return store.progress().committed == store.progress().accepted; });
+		return good && store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; });
 	};
+	CHECK(recorded(0, 1) && recorded(1, 2));
+	// As many as are listed: sessions of another value fill the second run up, in one step.
 	{
-		rec::RecordingStore store;
-		CHECK(begun(store, 1'763'200'000'000) && read(store) && store.stop());
-		CHECK(await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
+		const auto name = QStringLiteral("filler");
+		auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
+		db.setDatabaseName(QDir(of.folder).filePath(file));
+		CHECK(db.open() && db.transaction());
+		const auto numbers = QStringLiteral("WITH RECURSIVE n(k) AS (SELECT 3 UNION ALL SELECT k+1 FROM n WHERE k<%1) ").arg(rec::recordingSessions - 1);
+		const auto as = QStringLiteral("FROM n JOIN %1 s ON s.run=(SELECT max(id) FROM runs) AND s.%2=2");
+		CHECK(QSqlQuery(db).exec(numbers + QStringLiteral("INSERT INTO sessions SELECT s.run,n.k,s.native,s.admission,s.fingerprint,s.utc,s.mono_ns ") +
+		                         as.arg(QStringLiteral("sessions"), QStringLiteral("key"))));
+		CHECK(QSqlQuery(db).exec(numbers + QStringLiteral("INSERT INTO fields SELECT s.run,n.k,s.id,'%1',s.enumeration,s.scalar,s.width,s.endpoint ").arg(of.two) +
+		                         as.arg(QStringLiteral("fields"), QStringLiteral("session"))));
+		CHECK(db.commit());
+		db.close();
+		db = {};
+		QSqlDatabase::removeDatabase(name);
 	}
-	rec::RecordingStore store;
-	CHECK(begun(store, 1'763'203'600'000) && read(store));
-	const auto next = [&](qint64 key, const QString& path) {
-		list(key, path);
-		return await([&] { return store.hasCapacity(); }) && store.beginSession(session);
-	};
-	// With the first run's one session as many as are listed; the value is in the first and the last.
-	constexpr qint64 last = rec::recordingSessions - 1;
-	bool taken = true;
-	for (qint64 key = 2; key < last; ++key)
-		taken = taken && next(key, of.two);
-	CHECK(taken && next(last, of.one) && read(store));
 	ManyTraces shown(of);
-	CHECK(shown.open(context.file) && shown.settled() && shown.selectAllRuns() && shown.settled());
-	CHECK(shown.add(of.one).isEmpty() && shown.settled() && shown.runs().size() == rec::recordingSessions);
+	CHECK(shown.open(file) && shown.settled() && shown.selectAllRuns() && shown.settled());
+	CHECK(shown.add(of.one).isEmpty() && shown.settled());
 	std::printf("%d runs and sessions listed: %d of 30 readings of every run\n", int(shown.runs().size()), shown.drawn(of.one));
-	CHECK(shown.drawn(of.one) == 30);
-	CHECK(next(last + 1, of.one) && read(store) && next(last + 2, of.one) && read(store));
+	CHECK(shown.runs().size() == rec::recordingSessions && !shown.catalogLimited() && shown.drawn(of.one) == 30);
+	CHECK(recorded(2, 2));
 	const auto right = [&](ManyTraces& traces, const char* what) {
 		const auto* readings = traces.watchTraces().readings(of.one);
 		const bool ordered = readings && std::is_sorted(readings->begin(), readings->end(), [](const auto& a, const auto& b) { return a.ns < b.ns; });
@@ -1190,10 +1193,8 @@ void olderThanListed(const ManyValues& of)
 	shown.refresh();
 	const bool kept = shown.settled() && right(shown, "read again");
 	ManyTraces anew(of);
-	CHECK(anew.open(context.file) && anew.settled() && anew.selectAllRuns() && anew.settled() && anew.add(of.one).isEmpty() && anew.settled());
-	const bool good = right(anew, "opened anew");
-	CHECK(store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
-	CHECK(kept && good);
+	CHECK(anew.open(file) && anew.settled() && anew.selectAllRuns() && anew.settled() && anew.add(of.one).isEmpty() && anew.settled());
+	CHECK(right(anew, "opened anew") && kept);
 }
 // The words of the plot of a page of QML: a file that is no recording, and readings that fail.
 void saysWhy(const ManyValues& of)
