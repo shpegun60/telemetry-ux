@@ -700,6 +700,25 @@ void runsApart(const QString& root)
     CHECK(two.sessionsTruncated&&two.truncated&&two.runs.size()==2&&two.sessionsListed==2&&two.seriesList.size()==160);
     few.maximumSessions=recordingSessions+1;CHECK(reader.query(few)==0&&!reader.problem().isEmpty());
     few.maximumSessions=0;CHECK(reader.query(few)==0);
+    // The caller's own text: what becomes of it after the query is asked does not matter. The first
+    // query keeps the reader busy meanwhile.
+    HistoryReader direct;
+    QObject consumer;
+    std::array<HistoryResult,2> got;
+    int done=0;
+    auto text=QString::fromLatin1("load/V039");
+    auto borrowed=paths;borrowed.paths={QString::fromRawData(text.constData(),text.size())};
+    CHECK(direct.submit(&consumer,ask(HistoryRequest::Mode::Catalog,recordingValues),[&](HistoryResult r){got[0]=std::move(r);++done;},0)!=0&&
+        direct.submit(&consumer,borrowed,[&](HistoryResult r){got[1]=std::move(r);++done;},1)!=0);
+    text.fill(QChar(u'x')); // in place: no other string owns it
+    CHECK(waitFor([&]{return done==2;})&&got[0].runs.size()==4&&got[1].error.isEmpty()&&got[1].seriesList.size()==4);
+    // Cancelled when the reader had already answered: nothing of the answer comes.
+    HistoryResult late;
+    const auto answered=direct.statistics().queries;
+    CHECK(direct.submit(&consumer,ask(HistoryRequest::Mode::Catalog,recordingValues),[&](HistoryResult r){late=std::move(r);++done;})!=0);
+    for(int i=0;i<5000&&direct.statistics().queries==answered;++i)QThread::msleep(1);
+    direct.cancel(&consumer);
+    CHECK(waitFor([&]{return done==3;})&&late.cancelled&&late.seriesList.isEmpty()&&late.runs.isEmpty()&&late.sessionsListed==0);
     paths.paths=QStringList(65,QStringLiteral("load/V039"));CHECK(reader.query(paths)==0);
     paths.paths={QString()};CHECK(reader.query(paths)==0);
 }

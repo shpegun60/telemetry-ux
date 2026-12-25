@@ -766,6 +766,12 @@ void toColumns(HistoryResult& result)
     }
     result.points = {};
 }
+// A query that failed or was cancelled brings nothing of its answer.
+void withhold(HistoryResult& result)
+{
+    result.points.clear(); result.columns.clear(); result.seriesList.clear(); result.runs.clear();
+    result.sessionsListed = 0;
+}
 bool admissible(const HistoryRequest& request)
 {
     const bool catalog = request.mode == HistoryRequest::Mode::Catalog;
@@ -886,6 +892,7 @@ quint64 HistoryReader::submit(QObject* consumer, HistoryRequest request, Deliver
     // A caller's fromRawData text must not cross the thread borrowed.
     request.folder = QString(request.folder.constData(), request.folder.size());
     request.file = QString(request.file.constData(), request.file.size());
+    for (auto& path : request.paths) path = QString(path.constData(), path.size());
     auto job = std::make_shared<Job>();
     job->token = ++nextToken_;
     job->consumer = consumer;
@@ -985,7 +992,7 @@ void HistoryReader::deliver(quint64 token, HistoryResult result)
         if (!pending.done) return;
         if (pending.job->cancelled.load(std::memory_order_relaxed)) {
             result.cancelled = true;
-            result.points.clear(); result.columns.clear(); result.seriesList.clear();
+            withhold(result);
         }
         pending.done(std::move(result));
     }, Qt::QueuedConnection);
@@ -1125,10 +1132,10 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
         } catch (const ReadFailure& error) {
             result.error = QString::fromUtf8(error.what()).left(8192); result.sqlErrorCode = error.code.left(128);
             result.oldPaths = error.code == oldPathsCode;
-            result.points.clear(); result.seriesList.clear(); result.runs.clear();
+            withhold(result);
         } catch (const std::exception& error) {
             result.error = QString::fromUtf8(error.what()).left(8192);
-            result.points.clear(); result.seriesList.clear(); result.runs.clear();
+            withhold(result);
         }
         // A failed query leaves nothing open behind it: the next opens afresh.
         if (!result.error.isEmpty() && connection != connections.end()) {
@@ -1136,7 +1143,7 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
             close(connection);
         }
         result.cancelled = job->cancelled.load(std::memory_order_relaxed);
-        if (result.cancelled) { result.points.clear(); result.seriesList.clear(); result.runs.clear(); }
+        if (result.cancelled) withhold(result);
         else if (result.error.isEmpty() && job->request.shape == HistoryRequest::Shape::Columns &&
                  job->request.mode != HistoryRequest::Mode::Nearest && job->request.mode != HistoryRequest::Mode::AtOrBefore &&
                  job->request.mode != HistoryRequest::Mode::Catalog && job->request.mode != HistoryRequest::Mode::Values)
