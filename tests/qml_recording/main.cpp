@@ -15,6 +15,7 @@
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFileInfo>
+#include <QtCore/QMetaEnum>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QUuid>
 #include <QtCore/QTemporaryDir>
@@ -36,6 +37,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <source_location>
 
 namespace ux = telemetry::ux;
 namespace qt = telemetry::integration::qt;
@@ -55,7 +57,10 @@ void check(bool ok, int line, const char* what)
 		if (state)
 			state();
 		std::fprintf(stderr, "Qml recording check %u failed at line %d: %s\n", checks, line, what);
-		std::exit(1);
+		// Not exit(): a recording's thread may be at work, and what it works with would be
+		// taken away under it. The program crashed there, and hung.
+		std::fflush(nullptr);
+		std::_Exit(1);
 	}
 }
 #define CHECK(...) check(bool(__VA_ARGS__), __LINE__, #__VA_ARGS__)
@@ -67,13 +72,55 @@ void messages(QtMsgType type, const QMessageLogContext&, const QString& text)
 	std::fprintf(stderr, "Qt: %s\n", qPrintable(text));
 }
 
-bool await(const std::function<bool()>& done, int milliseconds = 10000)
+// A wait longer than this one tells of itself: a log then says where the time of a slow machine went.
+constexpr qint64 longWait = 3000;
+
+bool await(const std::function<bool()>& done, int milliseconds = 10000, std::source_location at = std::source_location::current())
 {
-	QElapsedTimer deadline;
-	deadline.start();
-	while (!done() && deadline.elapsed() < milliseconds)
+	QElapsedTimer clock;
+	clock.start();
+	while (!done() && clock.elapsed() < milliseconds)
 		QTest::qWait(5);
-	return done();
+	const auto waited = clock.elapsed();
+	const bool good = done();
+	if (!good || waited > longWait)
+		std::printf("line %u: %s after %lld ms\n", unsigned(at.line()), good ? "there" : "given up", waited);
+	return good;
+}
+
+// A recording is waited for as long as it works, and says every ten seconds what it is at: how
+// long it takes is the machine's affair, and run.py ends a scenario that hangs. One that has
+// ended without getting there is waited for no longer, and says why.
+bool waits(const rec::RecordingStore& store, const std::function<bool(const rec::RecordingStore::Progress&)>& there,
+           const std::source_location& at)
+{
+	using State = rec::RecordingStore::State;
+	QElapsedTimer clock;
+	clock.start();
+	for (qint64 next = 10000;;) {
+		const auto now = store.progress();
+		const bool good = there(now), over = now.state == State::Idle || now.state == State::Finished || now.state == State::Failed;
+		const auto waited = clock.elapsed();
+		if ((good && waited > longWait) || (!good && (over || waited >= next))) {
+			std::printf("line %u: the recording is %s after %lld ms, accepted %lld, committed %lld, waiting %lld, locked for %lld ms, error '%s' %s\n",
+			            unsigned(at.line()), QMetaEnum::fromType<State>().valueToKey(int(now.state)), waited, now.accepted, now.committed,
+			            qint64(now.queuedItems), now.lockedMs, qPrintable(now.error), qPrintable(now.sqlErrorCode));
+			next = waited + 10000;
+		}
+		if (good || over)
+			return good;
+		QTest::qWait(5);
+	}
+}
+bool reaches(const rec::RecordingStore& store, rec::RecordingStore::State state,
+             std::source_location at = std::source_location::current())
+{
+	return waits(store, [state](const auto& now) { return now.state == state; }, at);
+}
+// All that was given to it is in the file.
+bool written(const rec::RecordingStore& store, std::source_location at = std::source_location::current())
+{
+	return waits(store, [](const auto& now) { return now.committed == now.accepted; }, at);
 }
 
 enum class Mode : std::uint8_t { Idle, Run };
@@ -448,7 +495,7 @@ void unreadableMember(const QString& folder)
 	context.initialSession = session;
 	rec::RecordingStore store;
 	CHECK(store.start(context));
-	CHECK(await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }));
+	CHECK(reaches(store, rec::RecordingStore::State::Recording));
 	const auto read = [&](qint64 sequence, bool value) {
 		ux::WatchFrame frame;
 		frame.sequence = sequence;
@@ -471,7 +518,7 @@ void unreadableMember(const QString& folder)
 	CHECK(store.submit(read(1, true)) == rec::RecordingStore::Submission::Queued);
 	CHECK(store.submit(read(2, false)) == rec::RecordingStore::Submission::Queued);
 	CHECK(store.submit(read(3, true)) == rec::RecordingStore::Submission::Queued);
-	CHECK(store.stop() && await([&] { return store.progress().state != rec::RecordingStore::State::Draining; }));
+	CHECK(store.stop() && reaches(store, rec::RecordingStore::State::Finished));
 	CHECK(store.progress().state == rec::RecordingStore::State::Finished && store.progress().error.isEmpty() &&
 	      store.progress().committed == 3);
 	rec::RecordingHistory history;
@@ -524,7 +571,7 @@ void slowReadLast(const QString& folder)
 	context.initialSession = session;
 	rec::RecordingStore store;
 	CHECK(store.start(context));
-	CHECK(await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }));
+	CHECK(reaches(store, rec::RecordingStore::State::Recording));
 	constexpr qint64 pushes = 25, readAt = 500'000'000;
 	for (qint64 sequence = 1; sequence <= 1 + pushes; ++sequence) {
 		rec::RecordedFrame frame;
@@ -542,7 +589,7 @@ void slowReadLast(const QString& folder)
 		frame.rows[1].raw = {quint8(sequence == 1)};
 		CHECK(store.submit(frame) == rec::RecordingStore::Submission::Queued);
 	}
-	CHECK(store.stop() && await([&] { return store.progress().state != rec::RecordingStore::State::Draining; }));
+	CHECK(store.stop() && reaches(store, rec::RecordingStore::State::Finished));
 	CHECK(store.progress().error.isEmpty() && store.progress().committed == 1 + pushes);
 	ux::RecordedTraces traces;
 	traces.setFolder(context.folder);
@@ -617,7 +664,7 @@ struct ManyValues {
 			context.monotonicOriginNs = 1000;
 			context.initialSession = session;
 			rec::RecordingStore store;
-			CHECK(store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }));
+			CHECK(store.start(context) && reaches(store, rec::RecordingStore::State::Recording));
 			bool queued = true;
 			for (qint64 sequence = 1; sequence <= readings; ++sequence) {
 				rec::RecordedFrame frame;
@@ -631,7 +678,7 @@ struct ManyValues {
 				frame.rows[0].width = frame.rows[1].width = 4;
 				queued = queued && store.submit(frame) == rec::RecordingStore::Submission::Queued;
 			}
-			CHECK(queued && store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
+			CHECK(queued && store.stop() && reaches(store, rec::RecordingStore::State::Finished));
 		}
 	}
 };
@@ -640,9 +687,9 @@ struct ManyTraces : ux::RecordedTraces {
 	{
 		setFolder(of.folder);
 	}
-	bool settled(int milliseconds = 10000)
+	bool settled(int milliseconds = 10000, std::source_location at = std::source_location::current())
 	{
-		const bool over = await([this] { return !busy() && !loading(); }, milliseconds);
+		const bool over = await([this] { return !busy() && !loading(); }, milliseconds, at);
 		if (!over || !problem().isEmpty())
 			std::printf("not settled: busy %d, loading %d, \"%s\"\n", busy(), loading(), qPrintable(problem()));
 		return over && problem().isEmpty();
@@ -697,8 +744,8 @@ void namedOnce(const ManyValues& of)
 		session.fields = run ? QVector<rec::RecordedField>{all.first()} : all;
 		context.initialSession = session;
 		rec::RecordingStore store;
-		written = store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }) &&
-		          store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; });
+		written = store.start(context) && reaches(store, rec::RecordingStore::State::Recording) &&
+		          store.stop() && reaches(store, rec::RecordingStore::State::Finished);
 	}
 	CHECK(written);
 	const auto quickest = [&](const QString& file, int last) {
@@ -752,22 +799,25 @@ void replacedBetween(const ManyValues& of)
 			frame.rows[0].width = 4;
 			good = good && store.submit(frame) == rec::RecordingStore::Submission::Queued;
 		}
-		return good && await([&] { return store.progress().committed == store.progress().accepted; });
+		return good && written(store);
 	};
 	const auto begun = [&](rec::RecordingStore& store, qint64 utcMs) {
 		sequence = 0;
 		context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
 		context.startedUtcMs = session.utcMs = utcMs;
 		context.initialSession = session;
-		return store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; });
+		return store.start(context) && reaches(store, rec::RecordingStore::State::Recording);
 	};
 	{
 		rec::RecordingStore store;
-		CHECK(begun(store, 1'763'200'000'000) && read(store, 1) && store.stop());
-		CHECK(await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
+		CHECK(begun(store, 1'763'200'000'000));
+		CHECK(read(store, 1));
+		CHECK(store.stop());
+		CHECK(reaches(store, rec::RecordingStore::State::Finished));
 	}
 	rec::RecordingStore store;
-	CHECK(begun(store, 1'763'203'600'000) && read(store, 1));
+	CHECK(begun(store, 1'763'203'600'000));
+	CHECK(read(store, 1));
 	ManyTraces traces(of);
 	CHECK(traces.open(context.file) && traces.settled() && traces.selectAllRuns() && traces.settled());
 	CHECK(traces.add(of.one).isEmpty() && traces.settled() && traces.drawn(of.one) == 20);
@@ -786,7 +836,7 @@ void replacedBetween(const ManyValues& of)
 	// And once more: nothing is counted twice.
 	traces.refresh();
 	CHECK(traces.settled() && traces.drawn(of.one) == 50);
-	CHECK(store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
+	CHECK(store.stop() && reaches(store, rec::RecordingStore::State::Finished));
 }
 // A saved Trend of a run whose values are still being read, and the user goes to another run, or
 // to every run, in that moment: it is plotted there, once, and nothing takes it or what the user
@@ -955,7 +1005,7 @@ void saysNothingUntrue(const ManyValues& of)
 			context.monotonicOriginNs = 1000;
 			context.initialSession = session;
 			rec::RecordingStore store;
-			CHECK(store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }));
+			CHECK(store.start(context) && reaches(store, rec::RecordingStore::State::Recording));
 			const auto reads = [&](qint64 sequence) {
 				rec::RecordedFrame frame;
 				frame.sequence = sequence;
@@ -967,7 +1017,7 @@ void saysNothingUntrue(const ManyValues& of)
 				frame.rows[0].width = 4;
 				return store.submit(frame) == rec::RecordingStore::Submission::Queued;
 			};
-			CHECK(!before || (reads(1) && await([&] { return store.progress().committed == 1; })));
+			CHECK(!before || (reads(1) && written(store)));
 			ManyTraces traces(of);
 			Words words(traces, of.one);
 			const auto ends = [&] {
@@ -1010,7 +1060,7 @@ void saysNothingUntrue(const ManyValues& of)
 				if (everyRun)
 					CHECK(await([&] { return !traces.runs().isEmpty(); }) && traces.selectAllRuns());
 			}
-			CHECK(await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
+			CHECK(reaches(store, rec::RecordingStore::State::Finished));
 			const auto what = QStringLiteral("%1, ended while %2").arg(everyRun ? QStringLiteral("every run") : QStringLiteral("a run"),
 			                                                          followed ? QStringLiteral("it was followed") : QStringLiteral("its values were listed"));
 			good = words.shows(qPrintable(what), before + 1) && good;
@@ -1040,7 +1090,7 @@ void fewReadings(const ManyValues& of)
 		context.monotonicOriginNs = 1000;
 		context.initialSession = session;
 		rec::RecordingStore store;
-		CHECK(store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }));
+		CHECK(store.start(context) && reaches(store, rec::RecordingStore::State::Recording));
 		bool queued = true;
 		for (qint64 sequence = 1; sequence <= 10; ++sequence) {
 			rec::RecordedFrame frame;
@@ -1053,7 +1103,7 @@ void fewReadings(const ManyValues& of)
 			frame.rows[0].width = 4;
 			queued = queued && store.submit(frame) == rec::RecordingStore::Submission::Queued;
 		}
-		CHECK(queued && store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
+		CHECK(queued && store.stop() && reaches(store, rec::RecordingStore::State::Finished));
 	}
 }
 // A read that fails, at each stage of a Trend: the reading is over then and says why, and once the
@@ -1158,7 +1208,7 @@ void olderThanListed(const ManyValues& of)
 		session.key = 1;
 		context.initialSession = session;
 		rec::RecordingStore store;
-		bool good = store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; });
+		bool good = store.start(context) && reaches(store, rec::RecordingStore::State::Recording);
 		for (qint64 sequence = 1; good && sequence <= sessions * 10; ++sequence) {
 			if (sequence % 10 == 1 && sequence > 1) {
 				++session.key;
@@ -1174,7 +1224,7 @@ void olderThanListed(const ManyValues& of)
 			frame.rows[0].width = 4;
 			good = good && store.submit(frame) == rec::RecordingStore::Submission::Queued;
 		}
-		return good && store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; });
+		return good && store.stop() && reaches(store, rec::RecordingStore::State::Finished);
 	};
 	CHECK(recorded(0, 1) && recorded(1, 2));
 	ManyTraces traces(of);
@@ -1234,7 +1284,7 @@ void keptFew(const ManyValues& of)
 	context.startedUtcMs = session.utcMs = 1'763'200'000'000;
 	context.initialSession = session;
 	rec::RecordingStore store;
-	CHECK(store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }));
+	CHECK(store.start(context) && reaches(store, rec::RecordingStore::State::Recording));
 	ManyTraces traces(of);
 	bool looked = traces.open(context.file) && traces.settled();
 	for (; looked && session.key <= sessions; ++session.key) {
@@ -1246,7 +1296,7 @@ void keptFew(const ManyValues& of)
 		frame.rows[0].field = 1;
 		frame.rows[0].width = 4;
 		looked = (session.key == 1 || store.beginSession(session)) && store.submit(frame) == rec::RecordingStore::Submission::Queued &&
-		         await([&] { return store.progress().committed == session.key; });
+		         written(store);
 		traces.refresh();
 		looked = looked && traces.settled() && traces.runs().size() == session.key && traces.selectRun(0) && traces.settled() &&
 		         traces.values().size() == values;
@@ -1259,7 +1309,7 @@ void keptFew(const ManyValues& of)
 	std::printf("%d sessions looked at as they came: the values of %d are kept\n", sessions, here);
 	CHECK(here == 4); // the newest, listed whole, and three
 	CHECK(traces.settled() && traces.selectRun(sessions - 1) && traces.settled() && traces.values().size() == values);
-	CHECK(store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
+	CHECK(store.stop() && reaches(store, rec::RecordingStore::State::Finished));
 }
 // The words of the plot of a page of QML: a file that is no recording, and readings that fail.
 void saysWhy(const ManyValues& of)
