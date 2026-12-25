@@ -1327,6 +1327,8 @@ TelemetryWindow {
 
 int main(int argc, char** argv)
 {
+	// A run that is ended from outside has told how far it came.
+	std::setvbuf(stdout, nullptr, _IONBF, 0);
 	qInstallMessageHandler(messages);
 	QStandardPaths::setTestModeEnabled(true);
 	QCoreApplication::setOrganizationName(QStringLiteral("Telemetry checks"));
@@ -1335,52 +1337,56 @@ int main(int argc, char** argv)
 	QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
 	const auto own = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-	{
-		QTemporaryDir folder;
-		CHECK(folder.isValid());
-		recording(folder.path());
-	}
-	alone();
-	{
-		QTemporaryDir folder;
-		CHECK(folder.isValid());
-		unreadableMember(folder.path());
-	}
-	{
-		QTemporaryDir folder;
-		CHECK(folder.isValid());
-		slowReadLast(folder.path());
-	}
-	{
-		QTemporaryDir folder;
-		CHECK(folder.isValid());
-		const ManyValues many(folder.path());
-		// One case alone, named: for a run of it on another library.
-		const auto only = qEnvironmentVariable("QML_RECORDING_ONLY");
-		if (only.isEmpty() || only == QStringLiteral("back"))
-			backAndForth(many);
-		if (only.isEmpty() || only == QStringLiteral("one"))
-			goneWhileRead(many, false);
-		if (only.isEmpty() || only == QStringLiteral("all"))
-			goneWhileRead(many, true);
-		if (only.isEmpty() || only == QStringLiteral("added"))
-			addedWhileRead(many);
-		if (only.isEmpty() || only == QStringLiteral("named"))
-			namedOnce(many);
-		if (only.isEmpty() || only == QStringLiteral("replaced"))
-			replacedBetween(many);
-		if (only.isEmpty() || only == QStringLiteral("older"))
-			olderThanListed(many);
-		if (only.isEmpty() || only == QStringLiteral("kept"))
-			keptFew(many);
-		if (only.isEmpty() || only == QStringLiteral("words"))
-			saysNothingUntrue(many);
-		if (only.isEmpty() || only == QStringLiteral("fails") || only == QStringLiteral("why")) {
-			fewReadings(many);
-			if (only != QStringLiteral("why"))
-				readFails(many);
-			saysWhy(many);
+	// Each has a folder of its own, and a process too where run.py runs them.
+	const auto inFolder = [](void (*scenario)(const QString&)) {
+		return [scenario] {
+			const QTemporaryDir folder;
+			CHECK(folder.isValid());
+			scenario(folder.path());
+		};
+	};
+	const auto ofMany = [](void (*scenario)(const ManyValues&)) {
+		return [scenario] {
+			const QTemporaryDir folder;
+			CHECK(folder.isValid());
+			scenario(ManyValues(folder.path()));
+		};
+	};
+	const std::pair<const char*, std::function<void()>> scenarios[] = {
+	    {"recorder", inFolder(recording)},
+	    {"alone", alone},
+	    {"unreadable", inFolder(unreadableMember)},
+	    {"slow", inFolder(slowReadLast)},
+	    {"back", ofMany(backAndForth)},
+	    {"one", ofMany([](const ManyValues& of) { goneWhileRead(of, false); })},
+	    {"all", ofMany([](const ManyValues& of) { goneWhileRead(of, true); })},
+	    {"added", ofMany(addedWhileRead)},
+	    {"named", ofMany(namedOnce)},
+	    {"replaced", ofMany(replacedBetween)},
+	    {"older", ofMany(olderThanListed)},
+	    {"kept", ofMany(keptFew)},
+	    {"words", ofMany(saysNothingUntrue)},
+	    {"fails", ofMany([](const ManyValues& of) { fewReadings(of); readFails(of); })},
+	    {"why", ofMany([](const ManyValues& of) { fewReadings(of); saysWhy(of); })},
+	};
+	// One by its name; all of them, one after the other, without one; --list says the names.
+	const auto only = application.arguments().value(1);
+	int ran = 0;
+	for (const auto& [name, scenario] : scenarios) {
+		if (only == QStringLiteral("--list")) {
+			std::printf("%s\n", name);
+			continue;
 		}
+		if (!only.isEmpty() && only != QLatin1String(name))
+			continue;
+		++ran;
+		scenario();
+	}
+	if (only == QStringLiteral("--list"))
+		return 0;
+	if (!ran) {
+		std::printf("no scenario is called %s\n", qPrintable(only));
+		return 2;
 	}
 	QDir(own).removeRecursively();
 	std::printf("Qml recording checks=%u warnings=%u\n", checks, warnings);

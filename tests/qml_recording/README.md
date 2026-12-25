@@ -39,5 +39,8 @@ one; the plot of a page says it where the graph would be, and once the file can 
 what failed comes. Of a file with more than 4,096 sessions the older ones are not listed, and
 none of their readings is among those of every run, which stay shown when the oldest falls
 out. Of the sessions looked at one after the other as a recording gains them, the values of a
-few are kept. `QML_RECORDING_ONLY=back` (`one`, `all`, `added`, `named`, `replaced`, `older`,
-`kept`, `words`, `fails`) runs one of these alone.
+few are kept.
+
+`run.py` runs each scenario in a process of its own. The program runs one by its name
+(`telemetry_qml_recording_check back`), says the names with `--list`, and without either runs
+all of them, one after the other.
