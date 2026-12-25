@@ -378,9 +378,11 @@ FocusScope {
         running: plot.visible && plot.plotted.length > 0
         onTriggered: plot.shownTick++
     }
-    // Plotted, but nothing read yet for any of them.
+    // Plotted, but nothing read yet for any of them. Looked at again when the words for it change,
+    // or a host that has read all would say for a tick that there was nothing.
     readonly property bool waiting: {
         plot.shownTick
+        plot.waitingText
         if (!traces || plotted.length === 0)
             return false
         for (const path of plotted)
@@ -388,6 +390,9 @@ FocusScope {
                 return false
         return true
     }
+    // It is said a moment later: a host's words are true a turn after the values are plotted, and
+    // what is read at once needs none.
+    Timer { id: waitingWords; interval: 50; running: plot.waiting }
     // "UTC+01:00": this PC's offset, for the time axis' tooltip.
     function utcOffset() {
         const minutes = -new Date().getTimezoneOffset()
@@ -2233,7 +2238,7 @@ FocusScope {
                 // Plotted, nothing read yet.
                 Label {
                     objectName: "plotWaiting"
-                    visible: plot.waiting
+                    visible: plot.waiting && !waitingWords.running
                     anchors.centerIn: parent
                     width: Math.min(parent.width - 2 * Type.padding, 360)
                     horizontalAlignment: Text.AlignHCenter

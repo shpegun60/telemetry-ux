@@ -31,5 +31,7 @@ in that moment, so it is plotted there and neither it nor what is added later is
 away; what is added while it waits is refused in words. The 4,000 values of another run
 take as long among 240 runs as among four; and with every run shown, a run whose list
 changed three times between two readings of the file has all of its sessions on the
-curve. `QML_RECORDING_ONLY=back` (`one`, `all`, `added`, `named`, `replaced`) runs one of
-these alone.
+curve. In every drawn frame of a Trend, that there are no readings is said only where there
+are none: while runs are chosen, and when a run ends as its values are listed or looked at,
+whose last reading is on the curve after it. `QML_RECORDING_ONLY=back` (`one`, `all`,
+`added`, `named`, `replaced`, `words`) runs one of these alone.

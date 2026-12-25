@@ -35,6 +35,11 @@ format is the same version 7.
   4,096 series before: a recording with more offered its newest runs only. The values of a run beyond the first 8,192
   series are read when it is chosen: `values` is empty and `loading` true until they are here, and `valuesOf()` is empty
   until `runsChanged`. `catalogLimited` is true only when something is left out for good.
+- **The Trend says that there are no readings only when there are none.** It said so for up to a quarter of a second when
+  a run was chosen, and for good when a run ended while its values were being listed; the last reading of a run that
+  ended at the wrong moment was missing from its curve. `RecordedTraces::loading` is true as well while none of the
+  plotted values has a reading and something is still read, or the run still written. `TracePlot` shows its
+  `waitingText` 50 ms after the values are plotted, and not at all when they are read by then.
 - `DynamicConfiguratorProvider` has `watchlistActive()` and `watchlistPending()`: the Watchlist's own rows alone.
   `watchActive()` and `watchPending()` are true for the values the Plot reads itself as well, so who keeps the
   Watchlist's readings could not see them end.

@@ -86,8 +86,9 @@ class RecordedTraces : public QObject {
     // past recording::recordingValues series; or the oldest of more than
     // recording::recordingSessions runs and sessions.
     Q_PROPERTY(bool catalogLimited READ catalogLimited NOTIFY runsChanged)
-    // Reads in flight; a plotted value not read yet; a state with more
-    // changes than are kept (65,536).
+    // Reads in flight; a plotted value not read yet, or none of them with a
+    // reading while more is read or the run is still written; a state with
+    // more changes than are kept (65,536).
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool loading READ loading NOTIFY changed)
     Q_PROPERTY(bool partial READ partial NOTIFY changed)
@@ -338,6 +339,9 @@ private:
     // Reads what was recorded after each value's newest reading; force: also
     // when the run is no longer written (its last readings).
     void follow(bool force = false);
+    // The file's runs read again: a value listed before its first reading is read when it has one,
+    // for a run no longer written is not followed.
+    void growCurve(const QString& path, const HistorySeries& now);
     void updateFollowTimers();
     void planRanges();
     void requestRanges();
@@ -387,6 +391,7 @@ private:
     quint64 generation_ = 0, curveGeneration_ = 0, catalogTicket_ = 0;
     int inFlight_ = 0, tailsOut_ = 0;
     quint64 followEpoch_ = 0; // moved with every reset of tailsOut_
+    bool followAgain_ = false; // the run ended while a follow was out: once more, for its last readings
     std::map<QString, Curve> curves_;
     std::map<QString, Overlay> overlays_;
     QTimer followTimer_, rangeTimer_, catalogTimer_;

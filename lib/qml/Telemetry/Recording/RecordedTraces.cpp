@@ -299,6 +299,7 @@ void RecordedTraces::clear()
     catalogLimited_ = emptyView_ = false;
     pending_.reset();
     tailsOut_ = 0;
+    followAgain_ = false;
     ++followEpoch_;
     refreshLists();
     tell(Run);
@@ -465,9 +466,9 @@ void RecordedTraces::catalogArrived(HistoryResult result)
             QHash<QString, const HistorySeries*> byKey;
             for (const auto& series : std::as_const(catalog_))
                 byKey.insert(partKey(pathOf(series), series), &series);
-            for (auto& [key, curve] : curves_)
+            for (const auto& [key, curve] : curves_)
                 if (const auto* series = byKey.value(key))
-                    curve.series.hasSamples = series->hasSamples || curve.series.hasSamples;
+                    growCurve(key, *series);
             setRunGaps();
             reconcile();
             refreshLists();
@@ -508,9 +509,9 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         else if (settleWanted_)
             settle(keepWanted_);
         // The same run read again: its values' extents may have grown.
-        for (auto& [path, curve] : curves_)
+        for (const auto& [path, curve] : curves_)
             if (const auto* series = seriesOf(path))
-                curve.series.hasSamples = series->hasSamples || curve.series.hasSamples;
+                growCurve(path, *series);
     } else {
         runIndex_ = -1;
         if (index >= 0)
@@ -921,7 +922,14 @@ bool RecordedTraces::loading() const
     for (const auto& [path, curve] : curves_)
         if (!curve.loaded)
             return true;
-    return false;
+    // Read, and joined in the next turn.
+    if (!joins_.isEmpty())
+        return true;
+    // None has a reading, but one may be in the file by now: the run is still written and follow()
+    // looks for it, or something is being read this moment.
+    const auto plotted = traces_.plotted();
+    return (writing() || busy()) && !plotted.isEmpty() &&
+           std::none_of(plotted.begin(), plotted.end(), [this](const QString& path) { return traces_.count(path) > 0; });
 }
 
 bool RecordedTraces::partial() const
@@ -955,7 +963,8 @@ void RecordedTraces::setLiveRunId(const QString& runId)
         // The run has ended: its last readings and its end are read once more.
         follow(true);
         readCatalog();
-    } else if (!runId.isEmpty() && hasDatabase()) {
+    } else if (hasDatabase()) {
+        // Begun; or ended before its runs were listed, perhaps from before its last readings.
         readCatalog();
     }
     refreshLists();
@@ -1051,6 +1060,7 @@ bool RecordedTraces::choose(int index, bool keepPlotted)
     allRuns_ = false;
     traces_.clear();
     tailsOut_ = 0;
+    followAgain_ = false;
     ++followEpoch_;
     runIndex_ = index;
     // Every time of day of the run: its UTC at its steady-clock origin.
@@ -1140,6 +1150,7 @@ void RecordedTraces::enterAllRuns(bool keepPlotted)
     joins_.clear();
     traces_.clear();
     tailsOut_ = 0;
+    followAgain_ = false;
     ++followEpoch_;
     allRuns_ = true;
     settleWanted_ = partsCut_ = false;
@@ -1410,6 +1421,20 @@ void RecordedTraces::startPart(const QString& path, const HistorySeries& series,
     loadWhole(key);
 }
 
+void RecordedTraces::growCurve(const QString& path, const HistorySeries& now)
+{
+    auto& curve = curves_.at(path);
+    if (curve.series.hasSamples || !now.hasSamples)
+        return;
+    curve.series.hasSamples = true;
+    curve.series.firstSampleNs = now.firstSampleNs;
+    curve.series.lastSampleNs = now.lastSampleNs;
+    if (curve.loaded) {
+        curve.loaded = curve.exact = false;
+        loadWhole(path);
+    }
+}
+
 void RecordedTraces::loadWhole(const QString& path)
 {
     auto& curve = curves_.at(path);
@@ -1662,6 +1687,7 @@ void RecordedTraces::queueJoin(const QString& path)
             const auto paths = std::exchange(joins_, {});
             for (const auto& path : paths)
                 publishJoined(path);
+            notify(); // loading() is over with the last of them
         },
         Qt::QueuedConnection);
 }
@@ -1723,7 +1749,11 @@ std::vector<TraceReading> RecordedTraces::mergedOf(const Curve& curve) const
 
 void RecordedTraces::follow(bool force)
 {
-    if ((!force && !writing()) || tailsOut_ > 0)
+    if (tailsOut_ > 0) {
+        followAgain_ = followAgain_ || force;
+        return;
+    }
+    if (!force && !writing())
         return;
     std::vector<QString> paths;
     for (const auto& [path, curve] : curves_) {
@@ -1798,6 +1828,8 @@ void RecordedTraces::follow(bool force)
             if (epoch == followEpoch_ && tailsOut_ > 0 && --tailsOut_ == 0) {
                 updateEmptyView();
                 tell(Refreshed);
+                if (std::exchange(followAgain_, false))
+                    follow(true);
             }
         });
     }

@@ -51,4 +51,4 @@ with Installed(__doc__) as check:
                 gone.append(name)
     if gone:
         raise RuntimeError(f'doc/QmlElements.md documents what no installed type has any more: {sorted(set(gone))}')
-    check.run_check('check', 'telemetry_qml_recording_check', 'Qml recording', 164)
+    check.run_check('check', 'telemetry_qml_recording_check', 'Qml recording', 250)

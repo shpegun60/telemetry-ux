@@ -836,6 +836,167 @@ void addedWhileRead(const ManyValues& of)
 		CHECK(!why[0].isEmpty() && !why[1].isEmpty() && traces.watchTraces().plotted() == QStringList{of.two});
 	}
 }
+// What the Trend says over an empty graph, looked at in every frame that is drawn: that there are
+// no readings only when the recording was read and brought none.
+struct Words {
+	QQmlApplicationEngine engine;
+	QQuickWindow* window = nullptr;
+	int untrue = 0;
+	QStringList said;
+	ManyTraces& traces;
+	QString path;
+
+	Words(ManyTraces& of, const QString& value) : traces(of), path(value)
+	{
+		engine.setInitialProperties({{QStringLiteral("look"), QVariant::fromValue<QObject*>(&traces)}});
+		engine.loadData(R"(
+import QtQuick
+import Telemetry
+import Telemetry.UX
+TelemetryWindow {
+    id: window
+    width: 900; height: 420; visible: true
+    property var look
+    TracePlot {
+        anchors.fill: parent
+        traces: window.look.traces
+        recording: true
+        writing: window.look.writing
+        waitingText: window.look.loading ? "Reading" : "No readings"
+    }
+}
+)", QUrl(QStringLiteral("qrc:/words.qml")));
+		CHECK(engine.rootObjects().size() == 1);
+		window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+		CHECK(window);
+		QObject::connect(window, &QQuickWindow::afterAnimating, window, [this] {
+			const auto now = text();
+			if (said.isEmpty() || said.last() != now)
+				said << now;
+			untrue += now == QStringLiteral("No readings");
+		});
+	}
+	QString text() const
+	{
+		auto* label = window->findChild<QQuickItem*>(QStringLiteral("plotWaiting"));
+		return label && label->isVisible() ? label->property("text").toString() : QStringLiteral("(none)");
+	}
+	// Frames for longer than two looks of the graph, at the end of which the curve is drawn with all
+	// its readings.
+	bool shows(const char* what, int readings)
+	{
+		QElapsedTimer clock;
+		clock.start();
+		while (clock.elapsed() < 700) {
+			window->requestUpdate();
+			QTest::qWait(5);
+		}
+		std::printf("%s: %d of %d readings, %d frames said there are none (%s)\n", what, traces.drawn(path), readings, untrue,
+		            qPrintable(said.join(QStringLiteral(" > "))));
+		const bool good = text() == QStringLiteral("(none)") && traces.drawn(path) == readings && untrue == 0;
+		untrue = 0;
+		said.clear();
+		return good;
+	}
+};
+void saysNothingUntrue(const ManyValues& of)
+{
+	bool good = true;
+	{
+		ManyTraces traces(of);
+		CHECK(traces.open(of.file) && traces.settled() && traces.add(of.one).isEmpty() && traces.settled());
+		Words words(traces, of.one);
+		good = words.shows("a run, read before the window", of.readings) && good;
+		for (int time = 0; time < 3; ++time) {
+			CHECK(traces.selectRun(of.runs - 1 - time));
+			good = words.shows("another run chosen", of.readings) && good;
+			CHECK(traces.selectAllRuns());
+			good = words.shows("every run chosen", of.runs * of.readings) && good;
+		}
+		traces.refresh();
+		good = words.shows("every run, the file's runs read again", of.runs * of.readings) && good;
+		// Where there are none it is said, in one run and in every one.
+		const auto never = QStringLiteral("load/V0003");
+		CHECK(traces.selectRun(0) && traces.settled());
+		traces.remove(of.one);
+		CHECK(traces.settled() && traces.add(of.two).isEmpty());
+		words.path = of.two;
+		good = words.shows("a value put on an empty Trend", of.readings) && good;
+		CHECK(traces.add(never).isEmpty());
+		traces.remove(of.two);
+		CHECK(await([&] { return words.text() == QStringLiteral("No readings"); }));
+		CHECK(traces.selectAllRuns() && traces.settled() && await([&] { return words.text() == QStringLiteral("No readings"); }));
+	}
+	// A run whose last reading, or its only one, comes as it ends, when what was asked of the file
+	// before is answered and the answer still waits: the list of its values, or a look for new ones.
+	rec::RecordedSession session;
+	session.key = 1;
+	session.nativeSession = session.admission = QStringLiteral("1");
+	session.fingerprint = QByteArray(8, 'w');
+	session.monotonicNs = 1000;
+	session.fields.push_back({1, of.one, rec::RecordedScalar::F32, false});
+	session.fields.back().endpoint = 1;
+	for (const int before : {0, 1})
+		for (const bool followed : {false, true})
+			for (const bool everyRun : {false, true}) {
+			rec::RecordingContext context;
+			context.folder = of.folder;
+			context.file = QStringLiteral("short-%1%2%3.sqlite").arg(before).arg(followed).arg(everyRun);
+			context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+			context.sourceId = QStringLiteral("local_1");
+			context.sourceConfidence = QStringLiteral("connection-local");
+			context.startedUtcMs = session.utcMs = 1'763'200'000'000;
+			context.monotonicOriginNs = 1000;
+			context.initialSession = session;
+			rec::RecordingStore store;
+			CHECK(store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }));
+			const auto reads = [&](qint64 sequence) {
+				rec::RecordedFrame frame;
+				frame.sequence = sequence;
+				frame.session = 1;
+				frame.startedNs = frame.completedNs = 1000 + sequence * 100'000'000;
+				frame.utcMs = context.startedUtcMs + sequence * 100;
+				frame.count = 1;
+				frame.rows[0].field = 1;
+				frame.rows[0].width = 4;
+				return store.submit(frame) == rec::RecordingStore::Submission::Queued;
+			};
+			CHECK(!before || (reads(1) && await([&] { return store.progress().committed == 1; })));
+			ManyTraces traces(of);
+			Words words(traces, of.one);
+			const auto ends = [&] {
+				QThread::msleep(200);
+				const bool queued = reads(before + 1) && store.stop();
+				QThread::msleep(300);
+				traces.setLiveRunId({});
+				return queued;
+			};
+			bool ended = false;
+			traces.setPreferredPaths({of.one});
+			traces.setLiveRunId(context.runId);
+			CHECK(traces.open(context.file, context.runId));
+			if (followed) {
+				CHECK(await([&] { return !traces.runs().isEmpty() && traces.watchTraces().plotted().size() == 1; }));
+				if (everyRun)
+					CHECK(traces.selectAllRuns());
+				QObject::connect(&traces, &ux::RecordedTraces::refreshing, &traces, [&] {
+					if (!ended)
+						ended = ends();
+				});
+				CHECK(await([&] { return ended; }));
+			} else {
+				CHECK(ends());
+				if (everyRun)
+					CHECK(await([&] { return !traces.runs().isEmpty(); }) && traces.selectAllRuns());
+			}
+			CHECK(await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
+			const auto what = QStringLiteral("%1, ended while %2").arg(everyRun ? QStringLiteral("every run") : QStringLiteral("a run"),
+			                                                          followed ? QStringLiteral("it was followed") : QStringLiteral("its values were listed"));
+			good = words.shows(qPrintable(what), before + 1) && good;
+			CHECK(await([&] { return !traces.busy(); }));
+		}
+	CHECK(good);
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -882,6 +1043,8 @@ int main(int argc, char** argv)
 			namedOnce(many);
 		if (only.isEmpty() || only == QStringLiteral("replaced"))
 			replacedBetween(many);
+		if (only.isEmpty() || only == QStringLiteral("words"))
+			saysNothingUntrue(many);
 	}
 	QDir(own).removeRecursively();
 	std::printf("Qml recording checks=%u warnings=%u\n", checks, warnings);
