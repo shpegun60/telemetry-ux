@@ -13,7 +13,8 @@ Corrections: an application changes nothing.
   back, though the device declares them.
 - **The history follows the recording that runs, also when the file holds earlier ones.** From a program's second start on, a
   `TelemetryHistoryPlot` made before the recording began stayed on the run of the start before. A run chosen by hand
-  (`selectRun`, `selectAllRuns`) stays chosen, as before.
+  (`selectRun`, `selectAllRuns`) stays chosen, as before. The values it names are drawn of each run that has them, also when
+  the run shown before had not all of them.
 - **A state keeps its name with every run shown.** The Trend called the states of an enum *Code 1* there, on the lane
   and on the chip, where one run by itself had *Run*. When two runs name a state differently, the newest run's name stands.
 - **Late first readings of several sessions come together.** With values of two or more other sessions laid over the one
@@ -22,8 +23,8 @@ Corrections: an application changes nothing.
 - **A file another program writes grows on the Trend when it is asked for.** `RecordedTraces::refresh()`, and `open()` of the
   same file, listed the new runs and times, but added nothing to a value that had readings: only the run named by
   `liveRunId` did. Now they add what the plotted values gained since the last look. Nothing is looked for by itself: a
-  host that shows such a file calls `refresh()` as often as it wants to see it grow, and gets `refreshing()` and
-  `refreshed()` when there was something new. A run this program writes is followed twice a second as before.
+  host that shows such a file calls `refresh()` when it wants to see it grow, and again once `busy` is over, and gets
+  `refreshing()` and `refreshed()` when there was something new. A run this program writes is followed twice a second as before.
 - **`DescriptorView.qml` can be read by Qt Creator.** Its editor said "Expected token `identifier'" at a variable called
   `short` and understood nothing after it. The program was never affected.
 

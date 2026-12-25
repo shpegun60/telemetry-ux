@@ -370,8 +370,10 @@ bool RecordedTraces::open(const QString& database, const QString& preferredRun)
     const auto path = QDir(folder_).filePath(name);
     // Another file: everything of the old one goes, the looks too. The same
     // file again: its runs are read again and the preferred one chosen.
-    if (path != database_)
+    const bool another = path != database_;
+    if (another)
         clear();
+    picked_ = picked_ || another || !preferredRun.isEmpty();
     relative_ = name;
     database_ = path;
     preferredRun_ = preferredRun.isEmpty() ? QString() : uuid.toString(QUuid::WithoutBraces);

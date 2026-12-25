@@ -162,7 +162,8 @@ public:
     Q_INVOKABLE void closeDatabase();
     // Reads the file's runs again, and what the plotted values gained since they were read: in a
     // file another program writes nothing is looked for by itself. A host that shows such a file
-    // calls it as often as it wants to see it grow; the readings come in the turns after.
+    // calls it when it wants to see it grow, and again once busy is over: a call takes the place of
+    // the one before whose answer has not come.
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool selectRun(int index);
     // Every run of the file on one time axis; selectRun goes back to one.
@@ -394,8 +395,8 @@ private:
     WatchTraces traces_;
     QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, preferredRun_;
     qint64 preferredSession_ = 0;
-    // The run shown, or every run, was chosen (selectRun, selectAllRuns, a saved choice), and not
-    // opened as the newest or the one written.
+    // The run shown, or every run, was chosen (selectRun, selectAllRuns, open, a saved choice), and
+    // not come to by following the recorder.
     bool picked_ = false;
     // The values known: the newest sessions' (the first read), those of the sessions read by
     // themselves (recent_, the oldest first, a few), and single ones: a value laid over

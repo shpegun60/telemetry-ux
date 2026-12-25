@@ -77,6 +77,21 @@ TelemetryHistoryTraces::TelemetryHistoryTraces(QObject* parent) : RecordedTraces
 	again_.setSingleShot(true);
 	again_.setInterval(500);
 	connect(&again_, &QTimer::timeout, this, &TelemetryHistoryTraces::later);
+	connect(this, &RecordedTraces::runsChanged, this, &TelemetryHistoryTraces::declare);
+}
+
+// Another run is shown and what it has is known: those of the declared that the run before had
+// not are drawn too. Once a run: one that was taken off stays off.
+void TelemetryHistoryTraces::declare()
+{
+	const auto key = run().value(QStringLiteral("key")).toString();
+	if (key == declared_ || values().isEmpty())
+		return;
+	declared_ = key;
+	auto& traces = watchTraces();
+	for (const auto& path : std::as_const(paths_))
+		if (!traces.isPlotted(path))
+			(void)add(path);
 }
 
 bool TelemetryHistoryTraces::has(const QString& run) const
@@ -215,8 +230,8 @@ void TelemetryHistoryTraces::look()
 	if (opened_.isEmpty() || (writing && follows && (!waits || (!has(run) && !busy())))) {
 		opened_ = path;
 		awaited_ = run;
-		picked_ = false;
 		(void)open(name, run);
+		picked_ = false; // followed, not chosen
 	}
 	if (awaited_ != run || has(run) || !follows)
 		awaited_.clear();

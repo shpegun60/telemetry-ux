@@ -53,4 +53,4 @@ with Installed(__doc__) as check:
         raise RuntimeError(f'doc/QmlElements.md documents what no installed type has any more: {sorted(set(gone))}')
     # Each scenario by itself: with the sanitizers all of them take minutes, which a quick machine
     # just had time for.
-    check.run_scenarios('check', 'telemetry_qml_recording_check', 'Qml recording', 673, timeout=400)
+    check.run_scenarios('check', 'telemetry_qml_recording_check', 'Qml recording', 685, timeout=400)

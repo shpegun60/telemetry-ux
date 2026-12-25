@@ -1600,16 +1600,20 @@ void gainedBetween(const QString& root)
 }
 // A program started again and again over one file: a plot of its page shows the run of the start
 // before until the device is there, and from then on the one being written. A run chosen by hand
-// stays, whether it was chosen before the recording began or after, until the one written is chosen.
+// stays, whether it was chosen before the recording began or after, or opened by its name, until
+// the one written is chosen. The page names two values, and the first start recorded one of them:
+// the other is drawn of every run that has it, whatever was shown before.
 void startedAgain(const QString& folder)
 {
 	Device device;
 	bool good = true;
-	enum class Chosen { None, Before, After };
+	enum class Chosen { None, Before, After, Opened };
 	int start = 0, before = 0; // the runs and sessions of the starts before
-	for (const auto chosen : {Chosen::None, Chosen::None, Chosen::Before, Chosen::After}) {
+	for (const auto chosen : {Chosen::None, Chosen::None, Chosen::Before, Chosen::After, Chosen::Opened}) {
 		QQmlApplicationEngine engine;
-		engine.setInitialProperties({{QStringLiteral("port"), int(device.listener.port())}, {QStringLiteral("folder"), folder}});
+		const QStringList one{QLatin1String(voltagePath)}, both{QLatin1String(voltagePath), QLatin1String(counterPath)};
+		engine.setInitialProperties({{QStringLiteral("port"), int(device.listener.port())}, {QStringLiteral("folder"), folder},
+		                             {QStringLiteral("kept"), start ? both : one}});
 		engine.loadData(R"(
 import QtQuick
 import Telemetry
@@ -1619,17 +1623,18 @@ TelemetryWindow {
     width: 900; height: 420; visible: true
     property alias port: dev.port
     property string folder
+    property list<string> kept
     property TelemetrySession dev: TelemetrySession { id: dev }
     property TelemetryRecorder recorder: TelemetryRecorder {
         id: recorder
         session: dev
         file: window.folder + "/started.sqlite"
-        paths: ["measure/Voltage"]
+        paths: window.kept
         interval: 50
         active: true
     }
     property TelemetryHistory past: TelemetryHistory { id: past; recorder: recorder }
-    TelemetryHistoryPlot { objectName: "plot"; anchors.fill: parent; history: past; paths: ["measure/Voltage"] }
+    TelemetryHistoryPlot { objectName: "plot"; anchors.fill: parent; history: past; paths: ["measure/Voltage", "measure/Counter"] }
 }
 )", QUrl(QStringLiteral("qrc:/started.qml")));
 		CHECK(engine.rootObjects().size() == 1);
@@ -1637,7 +1642,21 @@ TelemetryWindow {
 		auto& session = *window->property("dev").value<ux::TelemetrySession*>();
 		auto& recorder = *window->property("recorder").value<ux::TelemetryRecorder*>();
 		auto* plot = window->findChild<QObject*>(QStringLiteral("plot"));
-		CHECK(plot);
+		CHECK(plot && plot->findChild<ux::TelemetryHistoryTraces*>());
+		auto& look = *plot->findChild<ux::TelemetryHistoryTraces*>();
+		// Of the first start's run the one value it has, of any other both.
+		const auto draws = [&](bool first) {
+			QStringList drawn;
+			const bool all = await([&] {
+				drawn = look.watchTraces().plotted();
+				std::sort(drawn.begin(), drawn.end(), std::greater<>());
+				return drawn == (first ? one : both) &&
+				       std::all_of(drawn.begin(), drawn.end(), [&](const auto& path) { return look.watchTraces().count(path) > 0; });
+			}, 2000);
+			if (!all)
+				std::printf("%s: drawn is %s\n", first ? "the first start's run" : "a later run", qPrintable(drawn.join(QStringLiteral(", "))));
+			return all;
+		};
 		const auto runs = [&] { return int(plot->property("runs").toList().size()); };
 		const auto shown = [&] { return plot->property("run").toMap().value(QStringLiteral("runId")).toString(); };
 		const auto select = [&](int index) {
@@ -1648,6 +1667,10 @@ TelemetryWindow {
 		CHECK(await([&] { return runs() == before; }) && (!before || plot->property("runIndex").toInt() == 0));
 		if (chosen == Chosen::Before)
 			CHECK(select(runs() - 1)); // the first start's
+		if (chosen == Chosen::Opened) {
+			const auto first = plot->property("runs").toList().last().toMap().value(QStringLiteral("runId")).toString();
+			CHECK(look.open(QStringLiteral("started.sqlite"), first) && await([&] { return shown() == first; }));
+		}
 		auto stays = shown();
 		CHECK(session.open() && await([&] { return recorder.recording(); }));
 		const auto written = recorder.runId();
@@ -1662,7 +1685,10 @@ TelemetryWindow {
 		const auto want = chosen == Chosen::None ? written : stays;
 		const bool right = await([&] { return shown() == want; }, 2000);
 		std::printf("start %d, %s: %s\n", ++start,
-		            chosen == Chosen::None ? "no run chosen" : chosen == Chosen::Before ? "a run chosen before the recording" : "a run chosen during it",
+		            chosen == Chosen::None      ? "no run chosen"
+		            : chosen == Chosen::Before ? "a run chosen before the recording"
+		            : chosen == Chosen::After  ? "a run chosen during it"
+		                                       : "a run opened by its name",
 		            right ? "the run shown is the right one" : "ANOTHER RUN IS SHOWN");
 		good = good && right;
 		// The device gone and back, the same run going on as another session.
@@ -1672,8 +1698,10 @@ TelemetryWindow {
 		const auto again = recorder.saved();
 		CHECK(await([&] { return recorder.saved() > again + 20 && (chosen != Chosen::None || runs() == before + 2); }));
 		good = good && await([&] { return shown() == want; }, 2000);
+		good = draws(start == 1 || chosen != Chosen::None) && good;
 		// The one written, by hand: it is followed.
 		CHECK(select(0) && await([&] { return shown() == written && plot->property("runIndex").toInt() == 0; }));
+		good = draws(start == 1) && good;
 		before += 2;
 		session.close();
 		CHECK(await([&] { return !session.connected() && !device.listener.connected(); }));

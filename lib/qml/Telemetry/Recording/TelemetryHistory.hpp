@@ -82,6 +82,7 @@ Q_SIGNALS:
 private:
 	void later();
 	void look();
+	void declare();
 	[[nodiscard]] bool has(const QString& run) const;
 
 	QPointer<TelemetryHistory> history_;
@@ -89,6 +90,7 @@ private:
 	// The run the recorder has begun and the file has not shown yet: a read that
 	// met the writer at its start is made again.
 	QString opened_, awaited_;
+	QString declared_; // the run whose values were looked through for paths_
 	QTimer again_;
 	bool complete_ = true, queued_ = false;
 };

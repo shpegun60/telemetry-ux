@@ -24,8 +24,9 @@ and a folder that is not there; a second writer is told so and the first goes on
 recorder destroyed while it writes leaves a whole run. A name alone is in the
 program's own data folder; its runs are chosen one by one and shown all on one axis. A program
 started again over the same file shows the run it writes once it has begun, not the one of the
-start before, also after the device was gone and back; a run chosen by hand before that or after
-stays.
+start before, also after the device was gone and back; a run chosen by hand before that or after, or
+opened by its name, stays. A value that only later runs have is drawn of each of them, whatever run
+was shown before.
 
 A recording of 16,000 values, more than the first read brings: from one run to every run
 and back four times, and a curve keeps every one of its 12,000 readings; a saved Trend of
