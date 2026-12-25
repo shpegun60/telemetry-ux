@@ -11,6 +11,7 @@
 #include <Telemetry/UX/EventLog.hpp>
 #include "ModbusExport.hpp"
 #include "ModbusMapRows.hpp"
+#include "NumberArrays.hpp"
 #include "OwnSchema.hpp"
 #include "ProviderFacets.hpp"
 #include <Telemetry/UX/PathGrammar.hpp>
@@ -5490,6 +5491,9 @@ QVariantMap DynamicConfiguratorProvider::valueProperties(const QString& path) co
 	// Where a Modbus master reads it, when the device publishes a map (MB-1c).
 	if (const auto modbus = modbusLine(path); !modbus.isEmpty())
 		out[QStringLiteral("modbus")] = modbus;
+	// The array of numbers it is, or is a number of.
+	if (const auto array = number_arrays::arrayAt(schema, path); !array.isEmpty())
+		out[QStringLiteral("array")] = array;
 	const auto utf8 = path.toUtf8();
 	declareFacts(out, value_limits::facts(schema, std::string_view(utf8.constData(), std::size_t(utf8.size()))));
 	return out;

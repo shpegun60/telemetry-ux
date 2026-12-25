@@ -208,8 +208,11 @@ std::vector<Kind> kindsIn(const QString& folder)
 	     "m/Samples",
 	     "m/Level",
 	     {[](ux::SessionElement& each, int round) {
-		     static_cast<ux::TelemetryArray&>(each).setInterval(20 + round % 2);
-	     }}},
+		      static_cast<ux::TelemetryArray&>(each).setInterval(20 + round % 2);
+	      },
+	      [](ux::SessionElement& each, int round) {
+		      static_cast<ux::TelemetryArray&>(each).setActive(round % 4 != 3);
+	      }}},
 	    {"TelemetryCommand",
 	     [] {
 		     return std::make_unique<ux::TelemetryCommand>();

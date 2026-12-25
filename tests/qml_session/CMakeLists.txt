@@ -33,6 +33,19 @@ endif()
 target_link_libraries(telemetry_qml_kept_details PRIVATE TelemetryUX::qml Telemetry::qt_device_server
     Qt6::QuickControls2 Qt6::Network Qt6::Test)
 
+# The arrays' pictures: TelemetryArrayPanel, and what sends an array to it.
+qt_add_executable(telemetry_qml_array_panel ArrayPanel.cpp)
+qt_add_qml_module(telemetry_qml_array_panel URI ArrayPanel VERSION 1.0 NO_CACHEGEN
+    QML_FILES Arrays.qml IMPORT_PATH "${TelemetryUX_QML_IMPORT_PATH}")
+target_compile_features(telemetry_qml_array_panel PRIVATE cxx_std_20)
+target_compile_definitions(telemetry_qml_array_panel PRIVATE QT_NO_KEYWORDS)
+target_compile_options(telemetry_qml_array_panel PRIVATE -Wall -Wextra -Werror)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(telemetry_qml_array_panel PRIVATE -Wno-maybe-uninitialized)
+endif()
+target_link_libraries(telemetry_qml_array_panel PRIVATE TelemetryUX::qml Telemetry::qt_device_server
+    Qt6::QuickControls2 Qt6::Network Qt6::Test)
+
 # Where everything stands in Details and in the Batch's item (DE-3).
 qt_add_executable(telemetry_qml_details_places DetailsPlaces.cpp)
 qt_add_qml_module(telemetry_qml_details_places URI DetailsPlaces VERSION 1.0 NO_CACHEGEN

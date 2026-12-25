@@ -5,11 +5,11 @@
  * SPDX-License-Identifier: MIT
  */
 #include "TelemetryArrayView.hpp"
+#include "StepUnits.hpp"
 #include <QtCore/QLocale>
 #include <QtGui/QFontMetricsF>
 #include <QtGui/QPainter>
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <limits>
 
@@ -155,19 +155,8 @@ void TelemetryArrayView::fit()
 TelemetryArrayView::Scale TelemetryArrayView::scale() const
 {
 	const int count = array_ ? array_->count() : 0;
-	const double most = std::max(std::abs(first_), std::abs(first_ + step_ * std::max(0, count - 1)));
-	if (stepUnit_.isEmpty() || !(most > 0))
-		return {1, stepUnit_};
-	struct Prefix {
-		double of;
-		char16_t name;
-	};
-	static constexpr std::array<Prefix, 7> prefixes{
-	    {{1e9, u'G'}, {1e6, u'M'}, {1e3, u'k'}, {1, 0}, {1e-3, u'm'}, {1e-6, 0x00b5}, {1e-9, u'n'}}};
-	for (const auto& prefix : prefixes)
-		if (most >= prefix.of)
-			return {1 / prefix.of, prefix.name ? QChar(prefix.name) + stepUnit_ : stepUnit_};
-	return {1e9, u'n' + stepUnit_};
+	const auto shown = step_units::shown(std::max(std::abs(first_), std::abs(first_ + step_ * std::max(0, count - 1))), stepUnit_);
+	return {shown.times, shown.name};
 }
 
 QRectF TelemetryArrayView::area() const
@@ -321,8 +310,15 @@ void TelemetryArrayView::sayCursor()
 {
 	QString text;
 	if (array_ && cursor_ >= 0 && cursor_ < array_->count()) {
-		const auto scale = this->scale();
-		text = numberText((first_ + step_ * cursor_) * scale.unit);
+		// As the axis has it; a place too small for the axis' unit in its own,
+		// so that a line of a spectrum in kHz stands at 50 Hz, not at 0.05 kHz.
+		auto scale = this->scale();
+		const double place = first_ + step_ * cursor_;
+		if (place != 0 && std::abs(place * scale.unit) < 1) {
+			const auto own = step_units::shown(std::abs(place), stepUnit_);
+			scale = {own.times, own.name};
+		}
+		text = numberText(place * scale.unit);
 		if (!scale.name.isEmpty())
 			text += u' ' + scale.name;
 		text += u' ' + QString(QChar(0x00b7)) + u' ' + numberText(array_->values()[cursor_]);

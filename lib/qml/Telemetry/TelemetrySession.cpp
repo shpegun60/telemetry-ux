@@ -8,6 +8,7 @@
 #include "ArrayReader.hpp"
 #include "TelemetryLink.hpp"
 #include "Telling.hpp"
+#include <Telemetry/UX/NumberArrays.hpp>
 #include <Telemetry/UX/ValueReader.hpp>
 #include <Telemetry/UX/WatchSource.hpp>
 #include <QtCore/QTimer>
@@ -17,18 +18,37 @@
 namespace telemetry::ux {
 using integration::qt::ConnectionSession;
 
-TelemetrySession::TelemetrySession(QObject* parent)
-    : QObject(parent), provider_(binding_.createProvider())
+TelemetrySession::TelemetrySession(QObject* parent) : TelemetrySession(std::make_unique<Own>(), parent)
+{}
+
+TelemetrySession::TelemetrySession(std::unique_ptr<Own> own, QObject* parent)
+    : QObject(parent), own_(std::move(own)), session_(own_->session), binding_(own_->binding), provider_(binding_.createProvider())
 {
-	again_.setSingleShot(true);
+	begin();
 	connect(&again_, &QTimer::timeout, this, &TelemetrySession::open);
-	connect(&quiet_, &QuietClose::closingChanged, this, [this] { refuse({}); });
-	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::keep);
-	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::stateChanged);
-	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::deviceChanged);
-	connect(provider_, &DynamicConfiguratorProvider::stateChanged, this, &TelemetrySession::putWatchPaths);
+	connect(&own_->quiet, &QuietClose::closingChanged, this, [this] { refuse({}); });
 	// The panels' words name the device once it has said its name.
 	connect(this, &TelemetrySession::deviceChanged, this, [this] { provider_->setDeviceName(deviceName()); });
+}
+
+TelemetrySession::TelemetrySession(ConnectionSession& connection, QtConnectionBinding& binding, DynamicConfiguratorProvider& provider,
+                                   QObject* parent)
+    : QObject(parent), session_(connection), binding_(binding), provider_(&provider)
+{
+	begin();
+	findArrays();
+}
+
+void TelemetrySession::begin()
+{
+	again_.setSingleShot(true);
+	// Before whoever hears of the state: with a device its arrays are there.
+	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::findArrays);
+	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::keep);
+	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::stateChanged);
+	connect(&session_, &ConnectionSession::admissionChanged, this, &TelemetrySession::findArrays);
+	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::deviceChanged);
+	connect(provider_, &DynamicConfiguratorProvider::stateChanged, this, &TelemetrySession::putWatchPaths);
 }
 
 TelemetrySession::~TelemetrySession()
@@ -159,6 +179,24 @@ ValueReader* TelemetrySession::reader()
 	return reader_;
 }
 
+QStringList TelemetrySession::arrayPaths() const
+{
+	return arrayPaths_;
+}
+
+void TelemetrySession::findArrays()
+{
+	const auto storage = session_.ready() ? session_.storage() : nullptr;
+	if (storage && storage == arraysOf_.lock())
+		return;
+	arraysOf_ = storage;
+	auto found = storage ? number_arrays::paths(storage->schema, 1024) : QStringList{};
+	if (arrayPaths_ == found)
+		return;
+	arrayPaths_ = std::move(found);
+	Q_EMIT arrayPathsChanged();
+}
+
 ArrayReader* TelemetrySession::arrays()
 {
 	if (!arrays_)
@@ -224,7 +262,11 @@ void TelemetrySession::setLink(TelemetryLink* link)
 
 bool TelemetrySession::open()
 {
-	if (quiet_.closing()) {
+	if (!own_) {
+		refuse(tr("The program opens this connection itself."));
+		return false;
+	}
+	if (own_->quiet.closing()) {
 		refuse(tr("The connection is closing: the requests on the wire are being answered first."));
 		return false;
 	}
@@ -295,15 +337,17 @@ void TelemetrySession::setReconnectInterval(int milliseconds)
 
 void TelemetrySession::close()
 {
+	if (!own_)
+		return;
 	wanted_ = false;
 	again_.stop();
 	const QPointer<TelemetrySession> alive(this);
 	refuse({});
-	if (!alive || quiet_.closing())
+	if (!alive || own_->quiet.closing())
 		return;
 	// A request on the wire cut off by the disconnect leaves the session to be recovered
 	// from the same peer: the shared quiet close answers what is out first.
-	quiet_.close();
+	own_->quiet.close();
 }
 
 DynamicConfiguratorProvider* TelemetrySession::newProvider()

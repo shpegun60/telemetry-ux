@@ -7,6 +7,7 @@
 #include "TelemetryArray.hpp"
 #include "ArrayReader.hpp"
 #include "Telling.hpp"
+#include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <algorithm>
 #include <utility>
 
@@ -70,6 +71,29 @@ void TelemetryArray::setInterval(int milliseconds)
 	Q_EMIT intervalChanged();
 }
 
+bool TelemetryArray::active() const
+{
+	return active_;
+}
+
+void TelemetryArray::setActive(bool active)
+{
+	if (active_ == active)
+		return;
+	active_ = active;
+	const Telling tell(*this);
+	const QPointer<ArrayReader> reader = reader_;
+	if (reader) {
+		// What others have had read meanwhile; or nothing is waited for any more.
+		auto state = active ? reader->state(path_) : state_;
+		if (!active && state.status == Status::Waiting)
+			state.status = Status::Idle;
+		reader->later();
+		take(state);
+	}
+	tell(&TelemetryArray::activeChanged);
+}
+
 // What another has had read of that path already, or nothing: the reading of the
 // path before is not this one's.
 void TelemetryArray::join()
@@ -100,6 +124,38 @@ void TelemetryArray::take(const State& state, bool moved)
 	tell(&TelemetryArray::availableChanged, was.available != now.available);
 	tell(&TelemetryArray::problemChanged, was.problem != now.problem);
 	tell(&TelemetryArray::statusChanged, was.status != now.status);
+}
+
+void TelemetryArray::rest(const State& state)
+{
+	auto mine = state_;
+	if (state.status == Status::NoDevice) {
+		mine.available = false;
+		mine.status = state.status;
+		mine.problem = state.problem;
+	} else if (mine.status == Status::NoDevice) {
+		mine.status = Status::Idle;
+		mine.problem.clear();
+	} else {
+		return;
+	}
+	take(mine);
+}
+
+QDateTime TelemetryArray::readAt() const
+{
+	return state_.readAt;
+}
+
+QString TelemetryArray::textAt(int index) const
+{
+	const auto width = qsizetype(state_.width);
+	if (index < 0 || index >= count() || width <= 0 || (index + 1) * width > state_.bytes.size())
+		return {};
+	std::uint64_t bits = 0;
+	for (qsizetype byte = 0; byte < width; ++byte)
+		bits |= std::uint64_t(static_cast<unsigned char>(state_.bytes[index * width + byte])) << (8 * byte);
+	return value_limits::numberText(bits, state_.code);
 }
 
 bool TelemetryArray::available() const

@@ -1143,6 +1143,10 @@ ThemedPane {
                 endpointTree.expand(row)
         endpointTree.forceLayout()
     }
+    // "Show as a picture" was chosen on an array of numbers, or on a number of
+    // one: the host shows the array at path, in a TelemetryArrayPanel. The menu
+    // has the item only while somebody listens. May still change.
+    signal arrayPictureRequested(string path)
     // Opens the actions of one row next to the item it was opened from.
     function openEndpointMenu(index, isEndpoint, anchor, x, y) {
         if (!index || !index.valid || !anchor)
@@ -1152,6 +1156,7 @@ ThemedPane {
         endpointMenu.targetIsGroup = isGroup(index)
         endpointMenu.plans = dropActions ? { watchlist: dropPlanFor(index, "watchlist"), plot: dropPlanFor(index, "plot"),
                                              batch: dropPlanFor(index, "batch") } : ({})
+        endpointMenu.arrayPath = endpointMenu.targetIsGroup ? "" : endpointMenu.pictureOf(panel, rowPath(index))
         endpointMenu.returnFocus = panel.Window.activeFocusItem
         const row = endpointMenu.targetRow()
         const kind = row >= 0 ? kindAt(row) : "group"
@@ -1771,6 +1776,8 @@ ThemedPane {
         property bool targetIsGroup: false
         // What each drop would do with the picked rows, made at the popup.
         property var plans: ({})
+        // The array of numbers the row is, or is in; "" with none.
+        property string arrayPath: ""
         // Qt 6.4 does not hand focus back when a Menu closes; the keyboard
         // returns to whatever had it when the menu opened.
         property Item returnFocus: null
@@ -1848,6 +1855,12 @@ ThemedPane {
             text: qsTr("Watch all Fields")
             able: panel.bulkWatchAvailable && !panel.watchLocked
             onTriggered: panel.watchAll()
+        }
+        RowMenuItem {
+            objectName: "endpointMenuPicture"
+            offered: endpointMenu.arrayPath.length > 0
+            text: qsTr("Show as a picture")
+            onTriggered: panel.arrayPictureRequested(endpointMenu.arrayPath)
         }
         RowMenuItem {
             objectName: "endpointMenuDetails"

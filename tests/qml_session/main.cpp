@@ -1733,7 +1733,16 @@ TelemetryWindow {
 	auto& bars = *qobject_cast<ux::TelemetryArrayView*>(named(spectrum, QStringLiteral("arrayView")));
 	CHECK(bars.axisLow() == 0 && bars.axisHigh() == 1000 && bars.indexAt(0) == 0 && bars.indexAt(1e6) == 63);
 	spectrum->setProperty("cursor", 10);
-	CHECK(bars.cursorText() == QStringLiteral("500 Hz \u00b7 800 mV") || bars.cursorText() == QStringLiteral("0.5 kHz \u00b7 800 mV"));
+	// On an axis in kHz a line under one kHz is said in Hz, and one over it as the axis has it.
+	CHECK(bars.cursorText() == QStringLiteral("500 Hz \u00b7 800 mV"));
+	spectrum->setProperty("cursor", 63);
+	CHECK(bars.cursorText().startsWith(QStringLiteral("3.15 kHz")));
+	// A unit that takes no prefix, or has one, gets none.
+	for (const char* unit : {"rpm", "ms", "%", "min"}) {
+		spectrum->setProperty("stepUnit", QString::fromLatin1(unit));
+		CHECK(bars.cursorText().startsWith(QStringLiteral("3150 ") + QLatin1String(unit) + u' '));
+	}
+	spectrum->setProperty("stepUnit", QStringLiteral("Hz"));
 	CHECK(await([&] { return wave.values()[1234] == 9; }));
 	scope->setProperty("cursor", 1234);
 	QTest::qWait(100);

@@ -23,6 +23,8 @@ with Installed(__doc__) as check:
     check.run_check('check', 'telemetry_qml_session_check', 'Qml session', 590)
     # What Details and the Batch keep and say when the link ends (DE-5).
     check.run_check('check', 'telemetry_qml_kept_details', 'Kept details', 490)
+    # The arrays' pictures, and what sends an array to them.
+    check.run_scenarios('check', 'telemetry_qml_array_panel', 'Array panel', 900)
     # Where Details' buttons, facts and columns stand, in every state (DE-3), and
     # what a refused number leaves.
     check.run_scenarios('check', 'telemetry_qml_details_places', 'Details places', 13000)

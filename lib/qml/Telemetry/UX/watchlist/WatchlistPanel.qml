@@ -588,6 +588,10 @@ ThemedPane {
         selectionGesture()
         watchList.positionViewAtIndex(row, ListView.Contain)
     }
+    // "Show as a picture" was chosen on an array of numbers, or on a number of
+    // one: the host shows the array at path, in a TelemetryArrayPanel. The menu
+    // has the item only while somebody listens. May still change.
+    signal arrayPictureRequested(string path)
     // The row a menu was opened for.
     property int menuRow: -1
     // Everything the menu says of the row is made here, each time: a binding on
@@ -602,6 +606,7 @@ ThemedPane {
         const values = plotTraces && rows ? rows.plotValues(row) : []
         rowMenu.plotCount = values.filter(value => value.number).length
         rowMenu.hasProperties = many === 0 && !!item && item.isGroup !== true && !!declarations
+        rowMenu.arrayPath = many === 0 && !!item && item.isGroup !== true ? rowMenu.pictureOf(panel, item.name) : ""
         rowMenu.openAt(item, x, y, treeView ? treeAdapter() : null, row)
     }
     // The Tree view as TreeKeys.js and the row's menu take it.
@@ -4257,6 +4262,8 @@ ThemedPane {
         property int many: 0
         // The values the Plot item would take.
         property int plotCount: 0
+        // The array of numbers the row is, or is in; "" with none.
+        property string arrayPath: ""
         // A selection's values not as the set has them.
         property int setDiffering: 0
         // A selection's values with a default, as lines for the Batch.
@@ -4331,6 +4338,12 @@ ThemedPane {
                 panel.togglePlot(panel.menuRow)
                 checked = Qt.binding(() => plotItem.shown)
             }
+        }
+        RowMenuItem {
+            objectName: "watchRowPicture"
+            offered: rowMenu.arrayPath.length > 0
+            text: qsTr("Show as a picture")
+            onTriggered: panel.arrayPictureRequested(rowMenu.arrayPath)
         }
         RowMenuItem {
             objectName: "watchRowBatch"

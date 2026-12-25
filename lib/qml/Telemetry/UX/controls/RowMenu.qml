@@ -34,6 +34,12 @@ Menu {
         tidy()
         popup(item, x === undefined ? Type.padding : x, y === undefined ? item.height : y)
     }
+    // The array of numbers that a row's path names or is in, where the panel's
+    // host listens to arrayPictureRequested; else "", and no item for it.
+    function pictureOf(panel, path) {
+        return panel.declarations && path.length > 0 && Listeners.any(panel, "arrayPictureRequested")
+            ? panel.declarations.properties(path).array || "" : ""
+    }
     function lettered(text) { return letters ? text : text.replace("&", "") }
 
     // A separator stands between two sections on show; a submenu says by its

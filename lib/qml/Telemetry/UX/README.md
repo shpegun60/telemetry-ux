@@ -6,7 +6,7 @@ It has no Telemetry SDK, transport, client, FIFO, Descriptor parser or snapshot
 ownership. The host owns a non-null QObject provider and its models for the
 entire view lifetime. The existing InspectorController is one dynamic provider. The optional
 
-Internal types are not API: `DragImages` (the drag badge's private image folder) is a C++ one that is registered like the rest and may change without notice, and 28 of the module's QML files are marked internal (below).
+Internal types are not API: `DragImages` (the drag badge's private image folder) and `Listeners` (whether a host hears a panel's signal) are C++ ones that are registered like the rest and may change without notice, and 28 of the module's QML files are marked internal (below).
 
 ## Where the files are
 
@@ -178,6 +178,11 @@ Actions retain the existing provider signatures:
   press that needs a device; a draft stays too, and can be cancelled.
   `groupRevealRequested(path)` is emitted when a breadcrumb's group is chosen, so a
   host whose provider has no `tree.revealGroup()` can show the group in its own tree.
+- **Show as a picture.** `EndpointTreePanel`, `EndpointPanel` and `WatchlistPanel` emit
+  `arrayPictureRequested(path)` from the menu of a row that is an array of numbers, or a number of one; the
+  host shows that array, in a `TelemetryArrayPanel` for one. The menu has the item only while somebody
+  listens (looked at each time the menu opens) and where `declarations.properties(path)` has `array`,
+  the array's path. Both may still change.
 - `addWatch() -> bool`, `removeWatch(int)`, `clearWatch()`, `refreshWatch()`,
   `startWatch()` and `stopWatch()`.
 - **The Watchlist's two views (WL-2).** `watchRows` (a `WatchRows`, both
@@ -647,7 +652,7 @@ per-path cap and the global cap. `IndependentBatch.cpp` drives `BatchPanel` with
 | `tree` | `DeviceTree` | `endpoints` (the model), `selectedEndpointIndex`, `selectEndpoint(index)`, `revealGroup(path)` and the signal `revealGroupRequested(path)`, the model's descriptions (below), `previews` |
 | `tree.previews` (`previews` on the panel) | `TreePreviews` | `supported`, `interval` (ms), `readNow()`, `setDemand(view, indexes)`, `clearDemand(view)`; null: no Values menu or column |
 | `drops` | `TreeDrops` | `plan(items, target)` and `drop(items, target)` for a drag, the row menu and the keys; target `"watchlist"`, `"plot"` or `"batch"`; null: no drops |
-| `declarations` | `ValueDeclarations` | `properties(path)` for the row menu's Properties; null: no Properties |
+| `declarations` | `ValueDeclarations` | `properties(path)` for the row menu's Properties, and its `array` for *Show as a picture*; null: neither |
 
 `modbusMap` is a fifth property of the panel (the 4a facet). A host with a provider writes
 nothing new: `EndpointTreePanel { provider: device }` takes all five from `device`. A host

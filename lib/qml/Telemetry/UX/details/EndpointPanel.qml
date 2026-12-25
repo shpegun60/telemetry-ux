@@ -1354,11 +1354,16 @@ ThemedPane {
         const path = cell && typeof cell.pathText === "string" ? cell.pathText : ""
         return path.indexOf(": ") >= 0 ? "" : path
     }
+    // "Show as a picture" was chosen on an array of numbers, or on a number of
+    // one: the host shows the array at path, in a TelemetryArrayPanel. The menu
+    // has the item only while somebody listens. May still change.
+    signal arrayPictureRequested(string path)
     // Opens the row's menu in it: at x and y, else under its start.
     function openMenu(view, row, x, y) {
         rowMenu.view = view
         rowMenu.row = row
         rowMenu.path = copyablePath(view, row)
+        rowMenu.arrayPath = rowMenu.pictureOf(panel, rowMenu.path)
         rowMenu.bare = bareValue.of(view, row)
         // The device's default for the value (VL-1): offered where it is
         // declared, enabled where the value may change and differs from it.
@@ -1393,6 +1398,8 @@ ThemedPane {
         property var view: null
         property int row: -1
         property string path: ""
+        // The array of numbers the row is, or is in; "" with none.
+        property string arrayPath: ""
         // The row's value as its editor takes it; "" where it has none.
         property string bare: ""
         property string defaultText: ""
@@ -1406,6 +1413,12 @@ ThemedPane {
         property bool branchRow: false
         propertiesName: "detailsProperties"
         onPropertiesRequested: panel.showProperties(rowMenu.view, rowMenu.row)
+        RowMenuItem {
+            objectName: "detailsPicture"
+            offered: rowMenu.arrayPath.length > 0
+            text: qsTr("Show as a picture")
+            onTriggered: panel.arrayPictureRequested(rowMenu.arrayPath)
+        }
         RowMenuItem {
             objectName: "detailsResetDefault"
             offered: rowMenu.defaultText.length > 0

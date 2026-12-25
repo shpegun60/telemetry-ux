@@ -16,6 +16,21 @@ Compatible: an application changes nothing.
 
 - **New things may still change for a while**, and say so: [What may still change](#what-may-still-change). `1.4.0` is the
   first version that has such.
+- **An array of the device can be looked at as a picture.** `TelemetryArrayPanel { session: dev }` shows one at a time: samples as
+  a line, a spectrum as bars, live or held still. The person chooses the array and types what one step of it is, `0.1 ms`
+  or `50 Hz`; the axis, the cursor and what is copied then speak in it.
+  [What it is and what it gives a program to keep](doc/QmlElements.md#telemetryarraypanel).
+- **Show as a picture** in the row menu of the Device tree, Details and the Watchlist, for a program that listens to their
+  `arrayPictureRequested(path)`. In a program that does not, the menus are as they were.
+- New beside them: `TelemetrySession.arrayPaths`, `TelemetryArray.active`, `readAt` and `textAt()`, `TelemetryArrayStep`.
+- **Arrays leave the line to the rest.** One array of a session is on its way at a time, whichever of them a program reads, and
+  after it none is asked for until as long as it took has passed. On TCP nobody notices; over a serial line a `TelemetryArray`
+  asked for faster than the line carries it comes at half the line's rate, and the Watchlist and the Fields have the other half.
+  An array that was shown and is no longer wanted is not waited for with others behind it.
+- **`TelemetryArrayPlot` writes a unit that takes no prefix as it is**: `rpm` was `krpm` from 1,000 on, and `ms` as a step's unit
+  became `kms`. Its cursor says a place too small for the axis' unit in its own: `50 Hz` on an axis in kHz, where it said `0.05 kHz`.
+- `TelemetryArray` says of a matrix which of its rows can be read, and of a request the connection had no room for nothing: it
+  asks again. It said "the connection was busy" and its picture turned grey for a moment.
 
 ## 1.3.1, with SDK 1.1.0 (December 2026)
 

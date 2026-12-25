@@ -112,6 +112,16 @@ keep their words. `TELEMETRY_SHOTS=<folder>` keeps a picture of each state. `run
 each scenario a process, a time limit and a log of its own, three at once; `--list` says
 their names, and a name runs that one alone.
 
+The arrays' pictures (`telemetry_qml_array_panel`): which arrays a device has, in the tree's order,
+inside structs too and each row of a matrix; what may be typed for a step and what is refused, each with
+its words; the peak of a known sine's spectrum at its frequency once the step is typed, and the step of
+each array apart, kept by a program's `Settings` or given back by a host in C++. The device counts what it is
+asked: nothing while the panel is in a tab behind, in a minimised or a hidden window, and it goes on by
+itself; a held snapshot asks for nothing; five arrays chosen while an answer is waited for are one request
+more, not five. Over a relay with the pace of 115,200 baud a Watchlist beside it keeps its half. Whatever
+cannot be shown says why. The list worked by the keyboard, *Show as a picture* from the three menus and its
+absence where nobody listens, and the panel from 360 to 1600 px, nothing over anything.
+
 Last, the style's controls as one page: switches, radio buttons, sliders, a range,
 a dial, a text over two lines worked by the keyboard, the same disabled beside them,
 and none lower than a control. `TELEMETRY_SHOTS=<folder>` keeps pictures of this and
