@@ -270,7 +270,8 @@ private:
     // "18:02", with the second when another run starts in the same minute and
     // " · session N" for a run of several.
     QString suffixOf(const RunRow& row) const;
-    QString overlayKey(const RunRow& row, const QString& path) const;
+    // "device/Config.Gain · 18:02": suffix is suffixOf() of its run, worked out once a list.
+    static QString overlayKey(const QString& path, const QString& suffix) { return path + QStringLiteral(" \u00b7 ") + suffix; }
     // A curve's shift from the time its own run recorded to the shared time
     // of the traces (the view's).
     qint64 shiftOf(const QString& path) const { return traces_.shiftNs(path); }
@@ -312,6 +313,8 @@ private:
     void settle(bool keepPlotted);
     // Every run shown: whether each run's part of the value is known; the read of those not.
     bool partsKnown(const QString& path) const { return whole_ || parts_.contains(path); }
+    // The single series of sessions whose values are not known: parts, of these paths or (none) of any.
+    void dropParts(const QStringList& paths = {});
     void readParts(QStringList paths);
     // The words of the states of catalog_, every run shown.
     void nameStates();
@@ -363,6 +366,7 @@ private:
     // another run, and with every run shown the parts_ of what is plotted.
     QVector<HistorySeries> catalog_;
     QSet<QString> known_, asked_, parts_;
+    QSet<QString> partsIn_; // the sessions there were when the parts_ were looked up
     QStringList recent_;
     static constexpr int recentSessions = 3;
     bool whole_ = true;       // the first read had every session's values

@@ -28,5 +28,8 @@ A recording of 16,000 values, more than the first read brings: from one run to e
 and back four times, and a curve keeps every one of its 12,000 readings; a saved Trend of
 a run whose values are still being read, and the user goes to another run or to every run
 in that moment, so it is plotted there and neither it nor what is added later is taken
-away; what is added while it waits is refused in words. `QML_RECORDING_ONLY=back` (`one`,
-`all`, `added`) runs one of these alone.
+away; what is added while it waits is refused in words. The 4,000 values of another run
+take as long among 240 runs as among four; and with every run shown, a run whose list
+changed three times between two readings of the file has all of its sessions on the
+curve. `QML_RECORDING_ONLY=back` (`one`, `all`, `added`, `named`, `replaced`) runs one of
+these alone.

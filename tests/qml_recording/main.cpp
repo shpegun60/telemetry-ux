@@ -31,6 +31,7 @@
 #include <cstdlib>
 #include <array>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 
@@ -662,6 +663,126 @@ void backAndForth(const ManyValues& of)
 		CHECK(traces.selectRun(0) && traces.settled() && traces.drawn(of.one) == of.readings);
 	}
 }
+// A list of values is called by its run's start once, however many runs the file has. Held by the
+// time it takes beside the same list in a file of four runs, on the same machine: 60 times as many
+// runs, none in the minute of another, may not cost ten times as much.
+void namedOnce(const ManyValues& of)
+{
+	constexpr int runs = 240;
+	rec::RecordedSession session;
+	session.key = 1;
+	session.nativeSession = session.admission = QStringLiteral("1");
+	session.fingerprint = QByteArray(8, 'n');
+	session.monotonicNs = 1000;
+	QVector<rec::RecordedField> all;
+	for (int i = 0; i < of.values; ++i) {
+		all.push_back({quint64(i), QStringLiteral("load/V%1").arg(i, 4, 10, QChar(u'0')), rec::RecordedScalar::F32, false});
+		all.back().endpoint = quint32(i);
+	}
+	bool written = true;
+	for (int run = 0; run < runs && written; ++run) {
+		rec::RecordingContext context;
+		context.folder = of.folder;
+		context.file = QStringLiteral("runs.sqlite");
+		context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+		context.sourceId = QStringLiteral("local_1");
+		context.sourceConfidence = QStringLiteral("connection-local");
+		context.startedUtcMs = session.utcMs = 1'763'200'000'000 + run * 3'660'000LL;
+		context.monotonicOriginNs = 1000;
+		session.fields = run ? QVector<rec::RecordedField>{all.first()} : all;
+		context.initialSession = session;
+		rec::RecordingStore store;
+		written = store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }) &&
+		          store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; });
+	}
+	CHECK(written);
+	const auto quickest = [&](const QString& file, int last) {
+		ManyTraces traces(of);
+		CHECK(traces.open(file) && traces.settled() && int(traces.runs().size()) == last + 1);
+		CHECK(await([&] { return !traces.valuesOf(last).isEmpty(); }));
+		qint64 best = std::numeric_limits<qint64>::max();
+		for (int i = 0; i < 3; ++i) {
+			QElapsedTimer clock;
+			clock.start();
+			CHECK(traces.valuesOf(last).size() == of.values);
+			best = std::min(best, clock.nsecsElapsed());
+		}
+		return best;
+	};
+	const auto few = quickest(of.file, of.runs - 1), many = quickest(QStringLiteral("runs.sqlite"), runs - 1);
+	std::printf("%d values of another run: %.1f ms among %d runs, %.1f ms among %d\n", of.values, double(few) / 1e6, of.runs,
+	            double(many) / 1e6, runs);
+	CHECK(many < few * 10);
+}
+// Every run is shown while one is written, and its list changes three times before the file's runs
+// are read again: each session has its part of the curve.
+void replacedBetween(const ManyValues& of)
+{
+	rec::RecordedSession session;
+	session.key = 1;
+	session.nativeSession = session.admission = QStringLiteral("1");
+	session.fingerprint = QByteArray(8, 'r');
+	session.monotonicNs = 1000;
+	for (int i = 0; i < rec::recordingValues; ++i) {
+		session.fields.push_back({quint64(i), QStringLiteral("load/V%1").arg(i, 4, 10, QChar(u'0')), rec::RecordedScalar::F32, false});
+		session.fields.back().endpoint = quint32(i);
+	}
+	rec::RecordingContext context;
+	context.folder = of.folder;
+	context.file = QStringLiteral("replaced.sqlite");
+	context.sourceId = QStringLiteral("local_1");
+	context.sourceConfidence = QStringLiteral("connection-local");
+	context.monotonicOriginNs = 1000;
+	qint64 sequence = 0;
+	const auto read = [&](rec::RecordingStore& store, qint64 key) {
+		bool good = true;
+		for (int i = 0; i < 10; ++i) {
+			rec::RecordedFrame frame;
+			frame.sequence = ++sequence;
+			frame.session = key;
+			frame.startedNs = frame.completedNs = 1000 + sequence * 100'000'000;
+			frame.utcMs = context.startedUtcMs + sequence * 100;
+			frame.count = 1;
+			frame.rows[0].field = 1;
+			frame.rows[0].width = 4;
+			good = good && store.submit(frame) == rec::RecordingStore::Submission::Queued;
+		}
+		return good && await([&] { return store.progress().committed == store.progress().accepted; });
+	};
+	const auto begun = [&](rec::RecordingStore& store, qint64 utcMs) {
+		sequence = 0;
+		context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+		context.startedUtcMs = session.utcMs = utcMs;
+		context.initialSession = session;
+		return store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; });
+	};
+	{
+		rec::RecordingStore store;
+		CHECK(begun(store, 1'763'200'000'000) && read(store, 1) && store.stop());
+		CHECK(await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
+	}
+	rec::RecordingStore store;
+	CHECK(begun(store, 1'763'203'600'000) && read(store, 1));
+	ManyTraces traces(of);
+	CHECK(traces.open(context.file) && traces.settled() && traces.selectAllRuns() && traces.settled());
+	CHECK(traces.add(of.one).isEmpty() && traces.settled() && traces.drawn(of.one) == 20);
+	for (qint64 key = 2; key <= 4; ++key) {
+		auto next = session;
+		next.key = key;
+		next.fields.removeLast();
+		next.reason = QStringLiteral("watchlist");
+		CHECK(store.beginSession(next) && read(store, key));
+	}
+	traces.refresh();
+	CHECK(traces.settled());
+	std::printf("three lists between two readings of the runs: %d of 50 readings drawn, %d runs and sessions\n", traces.drawn(of.one),
+	            int(traces.runs().size()));
+	CHECK(traces.drawn(of.one) == 50 && traces.runs().size() == 5);
+	// And once more: nothing is counted twice.
+	traces.refresh();
+	CHECK(traces.settled() && traces.drawn(of.one) == 50);
+	CHECK(store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
+}
 // A saved Trend of a run whose values are still being read, and the user goes to another run, or
 // to every run, in that moment: it is plotted there, once, and nothing takes it or what the user
 // adds away later.
@@ -757,6 +878,10 @@ int main(int argc, char** argv)
 			goneWhileRead(many, true);
 		if (only.isEmpty() || only == QStringLiteral("added"))
 			addedWhileRead(many);
+		if (only.isEmpty() || only == QStringLiteral("named"))
+			namedOnce(many);
+		if (only.isEmpty() || only == QStringLiteral("replaced"))
+			replacedBetween(many);
 	}
 	QDir(own).removeRecursively();
 	std::printf("Qml recording checks=%u warnings=%u\n", checks, warnings);
