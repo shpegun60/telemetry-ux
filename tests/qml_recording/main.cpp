@@ -1526,15 +1526,16 @@ void laidLate(const QString& root)
 }
 // A run another program writes: nobody says here that it is written (liveRunId), and it gains
 // readings between two looks at the file. Each look, refresh() or open() of the same file, brings
-// them, of a number and of a state: of the run shown, of one laid over another, of every run.
+// them, of a number and of a state: of the run shown, of one laid over another, of every run. So
+// does a look at an older run with the one written here laid over it, for nobody follows that one.
 void gainedBetween(const QString& root)
 {
 	const auto folder = QFileInfo(root).canonicalFilePath(), file = QStringLiteral("gained.sqlite");
 	Writer older(folder, file, 0, 2, QStringLiteral("Run")), run(folder, file, 1, 2, QStringLiteral("Run"));
 	CHECK(older.starts() && older.reads(10) && older.ends() && run.starts() && run.reads(10));
-	enum class Shown { Itself, Over, Every };
+	enum class Shown { Itself, Over, OverWritten, Every };
 	bool good = true;
-	for (const auto shown : {Shown::Itself, Shown::Over, Shown::Every}) {
+	for (const auto shown : {Shown::Itself, Shown::Over, Shown::OverWritten, Shown::Every}) {
 		ManyTraces traces(folder);
 		CHECK(traces.open(file) && traces.settled() && traces.runs().size() == 2);
 		if (shown == Shown::Itself)
@@ -1544,7 +1545,9 @@ void gainedBetween(const QString& root)
 		else
 			CHECK(traces.selectRun(1) && traces.settled() && traces.addFromRun(0, Writer::number).isEmpty() &&
 			      traces.addFromRun(0, Writer::state).isEmpty());
-		CHECK(traces.settled());
+		if (shown == Shown::OverWritten)
+			traces.setLiveRunId(run.context.runId);
+		CHECK(traces.settled() && !traces.writing());
 		const auto plotted = traces.watchTraces().plotted();
 		CHECK(plotted.size() == 2);
 		const int others = shown == Shown::Every ? 10 : 0;
@@ -1560,7 +1563,8 @@ void gainedBetween(const QString& root)
 			const auto number = last(plotted[0]), state = last(plotted[1]);
 			const bool right = settled && drawn == want && state.ns == number.ns && state.value == run.lastState();
 			std::printf("%s, %s: %d of %d readings, the state %s\n",
-			            shown == Shown::Itself ? "the run shown" : shown == Shown::Over ? "laid over another run" : "every run", what, drawn, want,
+			            shown == Shown::Itself ? "the run shown" : shown == Shown::Over ? "laid over another run"
+			            : shown == Shown::OverWritten ? "written here, laid over another run" : "every run", what, drawn, want,
 			            right ? "as it is" : "OR ALL OF IT NOT RIGHT");
 			good = good && right;
 		};
@@ -1708,6 +1712,86 @@ TelemetryWindow {
 	}
 	CHECK(good);
 }
+// What a plot of one's own (TelemetryHistoryTraces) declares is drawn of every run that has it, a run
+// that comes while every run is shown included. What a person takes off stays off, in whatever run is
+// shown then, until it is put on again or other values are declared; and a saved choice brings what
+// was saved, not the rest of the declared.
+void declaredAndTaken(const QString& root)
+{
+	const auto folder = QFileInfo(root).canonicalFilePath(), file = QStringLiteral("declared.sqlite");
+	const auto third = QStringLiteral("load/V0003"); // the later runs have it
+	const auto written = [&](int hour, int numbers) {
+		Writer run(folder, file, hour, numbers, QStringLiteral("Run"));
+		return run.starts() && run.reads(10) && run.ends();
+	};
+	CHECK(written(0, 2) && written(1, 4));
+	ux::TelemetryHistory history;
+	history.setFile(folder + u'/' + file);
+	ux::TelemetryHistoryTraces look;
+	look.setHistory(&history);
+	look.setPaths({Writer::number, Writer::state, third});
+	bool good = true;
+	const auto draws = [&](const char* what, QStringList want) {
+		const auto drawn = [&] {
+			auto now = look.watchTraces().plotted();
+			now.sort();
+			return now;
+		};
+		want.sort();
+		// Everything asked for has come, and what is told of it was heard.
+		bool right = await([&] { return !look.runs().isEmpty() && !look.busy() && !look.loading(); });
+		QCoreApplication::processEvents();
+		right = right && drawn() == want;
+		std::printf("%s: %s, %s\n", what, qPrintable(drawn().join(QStringLiteral(", "))), right ? "as it should be" : "NOT RIGHT");
+		good = good && right;
+	};
+	const QStringList all{Writer::number, Writer::state, third}, two{Writer::number, Writer::state}, one{Writer::number};
+	draws("the later run", all);
+	CHECK(look.selectRun(1));
+	draws("the first run, without the third", two);
+	CHECK(look.selectRun(0));
+	draws("the later run again", all);
+	// Taken off, here and in every run shown after.
+	look.remove(third);
+	draws("the third taken off", two);
+	look.refresh();
+	draws("the runs read again", two);
+	CHECK(look.selectRun(1));
+	look.remove(Writer::state);
+	draws("the state taken off the first run", one);
+	const auto saved = look.capture();
+	CHECK(look.selectRun(0));
+	draws("the later run, two taken off", one);
+	CHECK(look.add(Writer::state).isEmpty() && look.selectRun(1));
+	draws("the state put on again", two);
+	CHECK(look.selectRun(0));
+	draws("and still on", two);
+	// A saved choice of one value.
+	look.setPaths({});
+	look.setPaths(all);
+	draws("declared anew", all);
+	CHECK(look.restore(saved));
+	draws("a saved choice of one value", one);
+	CHECK(look.selectRun(0));
+	draws("another run after it", one);
+	// Every run, and a value that comes with a new one.
+	const auto later = QStringLiteral("later.sqlite");
+	Writer before(folder, later, 0, 2, QStringLiteral("Run")), after(folder, later, 1, 4, QStringLiteral("Run")), last(folder, later, 2, 4, QStringLiteral("Run"));
+	CHECK(before.starts() && before.reads(10) && before.ends());
+	history.setFile(folder + u'/' + later);
+	CHECK(await([&] { return look.databasePath().endsWith(later) && look.runs().size() == 1; }));
+	draws("another file", two);
+	CHECK(look.selectAllRuns());
+	draws("every run", two);
+	CHECK(after.starts() && after.reads(10) && after.ends());
+	look.refresh();
+	draws("every run, the third in a new one", all);
+	look.remove(third);
+	CHECK(last.starts() && last.reads(10) && last.ends());
+	look.refresh();
+	draws("every run, the third taken off", two);
+	CHECK(good);
+}
 // The words of the plot of a page of QML: a file that is no recording, and readings that fail.
 void saysWhy(const ManyValues& of)
 {
@@ -1817,6 +1901,7 @@ int main(int argc, char** argv)
 	    {"names", inFolder(namesOfEvery)},
 	    {"laid", inFolder(laidLate)},
 	    {"gained", inFolder(gainedBetween)},
+	    {"declared", inFolder(declaredAndTaken)},
 	    {"words", ofMany(saysNothingUntrue)},
 	    {"fails", ofMany([](const ManyValues& of) { fewReadings(of); readFails(of); })},
 	    {"why", ofMany([](const ManyValues& of) { fewReadings(of); saysWhy(of); })},

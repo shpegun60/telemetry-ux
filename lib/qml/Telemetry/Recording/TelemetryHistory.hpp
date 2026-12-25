@@ -60,7 +60,7 @@ class TelemetryHistoryTraces : public RecordedTraces, public QQmlParserStatus {
 	Q_INTERFACES(QQmlParserStatus)
 	QML_ELEMENT
 	Q_PROPERTY(telemetry::ux::TelemetryHistory* history READ history WRITE setHistory NOTIFY historyChanged)
-	// What is drawn of every run that has it.
+	// What is drawn of every run that has it, until it is taken off.
 	Q_PROPERTY(QStringList paths READ paths WRITE setPaths NOTIFY pathsChanged)
 	// Telemetry.Idle while there is no file yet, Waiting while its runs are read, Ok,
 	// or Failed, with problem saying why.
@@ -82,7 +82,8 @@ Q_SIGNALS:
 private:
 	void later();
 	void look();
-	void declare();
+	void drawDeclared();
+	void noteTaken();
 	[[nodiscard]] bool has(const QString& run) const;
 
 	QPointer<TelemetryHistory> history_;
@@ -90,7 +91,9 @@ private:
 	// The run the recorder has begun and the file has not shown yet: a read that
 	// met the writer at its start is made again.
 	QString opened_, awaited_;
-	QString declared_; // the run whose values were looked through for paths_
+	// What is drawn, and what of paths_ was taken off and is not drawn again by itself.
+	QStringList drawn_;
+	QSet<QString> taken_;
 	QTimer again_;
 	bool complete_ = true, queued_ = false;
 };

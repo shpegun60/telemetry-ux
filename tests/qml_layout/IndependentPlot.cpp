@@ -303,6 +303,15 @@ int main(int argc, char** argv)
 			fake.setCanAdd(true);
 			settle(100);
 			auto* chip = shown(other->contentItem(), "plotAddChip");
+			// Without a device its words are dimmed because they are off, and say so:
+			// dimmed alone, they are a text too faint to read.
+			auto* words = named(chip, "plotAddChipText");
+			CHECK(words && words->isEnabled());
+			fake.setConnected(false);
+			settle();
+			CHECK(!words->isEnabled());
+			fake.setConnected(true);
+			settle();
 			CHECK(QMetaObject::invokeMethod(chip, "begin"));
 			settle();
 			auto* field = shown(other->contentItem(), "plotAddField");
