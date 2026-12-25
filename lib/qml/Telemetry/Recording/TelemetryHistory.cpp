@@ -188,9 +188,10 @@ void TelemetryHistoryTraces::look()
 		return;
 	const auto run = history_ ? history_->writing() : QString{};
 	const bool writing = !run.isEmpty();
-	// The run shown is the one written before, or nothing was chosen yet: the
-	// new one is shown. A person who chose another stays there.
-	const bool follows = !hasDatabase() || showsLiveRun();
+	// Nobody chose the run shown - it was the newest of the file, from an earlier
+	// start of the program too - or it is the one written before: the new one is
+	// shown. A person who chose another stays there.
+	const bool follows = !picked_ || showsLiveRun();
 	setLiveRunId(run);
 	QString folder, name, problem;
 	const auto file = history_ ? history_->file() : QString{};
@@ -211,12 +212,13 @@ void TelemetryHistoryTraces::look()
 	if (!QFileInfo(path).isFile())
 		return;
 	const bool waits = writing && awaited_ == run;
-	if (opened_.isEmpty() || (writing && follows && !waits) || (waits && !has(run) && !busy())) {
+	if (opened_.isEmpty() || (writing && follows && (!waits || (!has(run) && !busy())))) {
 		opened_ = path;
 		awaited_ = run;
+		picked_ = false;
 		(void)open(name, run);
 	}
-	if (awaited_ != run || has(run))
+	if (awaited_ != run || has(run) || !follows)
 		awaited_.clear();
 	if (!awaited_.isEmpty())
 		again_.start();

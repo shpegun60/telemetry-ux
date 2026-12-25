@@ -7,6 +7,13 @@ provenance of the sources, are in [doc/History.md](doc/History.md).
 
 Corrections: an application changes nothing.
 
+- **A value can be dragged from the Watchlist onto the Plot again**, one row or the selection, from the List and from the
+  Tree. The panel took every press on it for itself, and a row's drag could not begin.
+- **Units stay in the Watchlist's tree.** They were gone from beside the values after a change from List to Tree or
+  back, though the device declares them.
+- **The history follows the recording that runs, also when the file holds earlier ones.** From a program's second start on, a
+  `TelemetryHistoryPlot` made before the recording began stayed on the run of the start before. A run chosen by hand
+  (`selectRun`, `selectAllRuns`) stays chosen, as before.
 - **A state keeps its name with every run shown.** The Trend called the states of an enum *Code 1* there, on the lane
   and on the chip, where one run by itself had *Run*. When two runs name a state differently, the newest run's name stands.
 - **Late first readings of several sessions come together.** With values of two or more other sessions laid over the one

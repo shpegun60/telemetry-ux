@@ -22,7 +22,10 @@ engine alone: who it came from, exact types, units. Stopped, the file is closed.
 file that is no recording is left byte for byte and said, so are a name that is none
 and a folder that is not there; a second writer is told so and the first goes on. A
 recorder destroyed while it writes leaves a whole run. A name alone is in the
-program's own data folder; its runs are chosen one by one and shown all on one axis.
+program's own data folder; its runs are chosen one by one and shown all on one axis. A program
+started again over the same file shows the run it writes once it has begun, not the one of the
+start before, also after the device was gone and back; a run chosen by hand before that or after
+stays.
 
 A recording of 16,000 values, more than the first read brings: from one run to every run
 and back four times, and a curve keeps every one of its 12,000 readings; a saved Trend of

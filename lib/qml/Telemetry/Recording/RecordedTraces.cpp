@@ -300,6 +300,7 @@ void RecordedTraces::clear()
     problem_.clear();
     preferredRun_.clear();
     preferredSession_ = 0;
+    picked_ = false;
     catalogLimited_ = emptyView_ = false;
     pending_.reset();
     tailsOut_ = 0;
@@ -1114,6 +1115,7 @@ bool RecordedTraces::selectRun(int index)
 {
     if (index < 0 || index >= int(runs_.size()))
         return false;
+    picked_ = true;
     if (index == runIndex_ && !allRuns_) {
         if (!problem_.isEmpty())
             refresh();
@@ -1188,6 +1190,7 @@ bool RecordedTraces::selectAllRuns()
 {
     if (runs_.empty())
         return false;
+    picked_ = true;
     if (allRuns_) {
         if (!problem_.isEmpty())
             refresh();
@@ -2346,6 +2349,7 @@ bool RecordedTraces::restore(const QVariantMap& value)
     if (name.isEmpty())
         return refuse(words().missing.arg(relative));
     clear();
+    picked_ = true;
     pending_ = std::move(pending);
     fromStart_ = fromStart;
     relative_ = name;

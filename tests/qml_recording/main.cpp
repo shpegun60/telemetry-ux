@@ -1598,6 +1598,88 @@ void gainedBetween(const QString& root)
 	CHECK(came == 5);
 	CHECK(run.ends());
 }
+// A program started again and again over one file: a plot of its page shows the run of the start
+// before until the device is there, and from then on the one being written. A run chosen by hand
+// stays, whether it was chosen before the recording began or after, until the one written is chosen.
+void startedAgain(const QString& folder)
+{
+	Device device;
+	bool good = true;
+	enum class Chosen { None, Before, After };
+	int start = 0, before = 0; // the runs and sessions of the starts before
+	for (const auto chosen : {Chosen::None, Chosen::None, Chosen::Before, Chosen::After}) {
+		QQmlApplicationEngine engine;
+		engine.setInitialProperties({{QStringLiteral("port"), int(device.listener.port())}, {QStringLiteral("folder"), folder}});
+		engine.loadData(R"(
+import QtQuick
+import Telemetry
+import Telemetry.Recording
+TelemetryWindow {
+    id: window
+    width: 900; height: 420; visible: true
+    property alias port: dev.port
+    property string folder
+    property TelemetrySession dev: TelemetrySession { id: dev }
+    property TelemetryRecorder recorder: TelemetryRecorder {
+        id: recorder
+        session: dev
+        file: window.folder + "/started.sqlite"
+        paths: ["measure/Voltage"]
+        interval: 50
+        active: true
+    }
+    property TelemetryHistory past: TelemetryHistory { id: past; recorder: recorder }
+    TelemetryHistoryPlot { objectName: "plot"; anchors.fill: parent; history: past; paths: ["measure/Voltage"] }
+}
+)", QUrl(QStringLiteral("qrc:/started.qml")));
+		CHECK(engine.rootObjects().size() == 1);
+		auto* window = engine.rootObjects().first();
+		auto& session = *window->property("dev").value<ux::TelemetrySession*>();
+		auto& recorder = *window->property("recorder").value<ux::TelemetryRecorder*>();
+		auto* plot = window->findChild<QObject*>(QStringLiteral("plot"));
+		CHECK(plot);
+		const auto runs = [&] { return int(plot->property("runs").toList().size()); };
+		const auto shown = [&] { return plot->property("run").toMap().value(QStringLiteral("runId")).toString(); };
+		const auto select = [&](int index) {
+			bool done = false;
+			return QMetaObject::invokeMethod(plot, "selectRun", Q_RETURN_ARG(bool, done), Q_ARG(int, index)) && done;
+		};
+		// The run of the start before, until there is a device.
+		CHECK(await([&] { return runs() == before; }) && (!before || plot->property("runIndex").toInt() == 0));
+		if (chosen == Chosen::Before)
+			CHECK(select(runs() - 1)); // the first start's
+		auto stays = shown();
+		CHECK(session.open() && await([&] { return recorder.recording(); }));
+		const auto written = recorder.runId();
+		CHECK(await([&] { return runs() == before + 1; }));
+		if (chosen == Chosen::After) {
+			CHECK(await([&] { return shown() == written; }) && select(runs() - 1));
+			stays = shown();
+		}
+		// Enough for the plot to look at the recorder and the file again.
+		const auto saved = recorder.saved();
+		CHECK(await([&] { return recorder.saved() > saved + 20; }));
+		const auto want = chosen == Chosen::None ? written : stays;
+		const bool right = await([&] { return shown() == want; }, 2000);
+		std::printf("start %d, %s: %s\n", ++start,
+		            chosen == Chosen::None ? "no run chosen" : chosen == Chosen::Before ? "a run chosen before the recording" : "a run chosen during it",
+		            right ? "the run shown is the right one" : "ANOTHER RUN IS SHOWN");
+		good = good && right;
+		// The device gone and back, the same run going on as another session.
+		device.listener.disconnectClient();
+		CHECK(await([&] { return !recorder.recording() && !session.connected() && !session.connecting(); }) && session.open());
+		CHECK(await([&] { return recorder.recording() && recorder.runId() == written; }));
+		const auto again = recorder.saved();
+		CHECK(await([&] { return recorder.saved() > again + 20 && (chosen != Chosen::None || runs() == before + 2); }));
+		good = good && await([&] { return shown() == want; }, 2000);
+		// The one written, by hand: it is followed.
+		CHECK(select(0) && await([&] { return shown() == written && plot->property("runIndex").toInt() == 0; }));
+		before += 2;
+		session.close();
+		CHECK(await([&] { return !session.connected() && !device.listener.connected(); }));
+	}
+	CHECK(good);
+}
 // The words of the plot of a page of QML: a file that is no recording, and readings that fail.
 void saysWhy(const ManyValues& of)
 {
@@ -1694,6 +1776,7 @@ int main(int argc, char** argv)
 	    {"alone", alone},
 	    {"unreadable", inFolder(unreadableMember)},
 	    {"slow", inFolder(slowReadLast)},
+	    {"again", inFolder(startedAgain)},
 	    {"back", ofMany(backAndForth)},
 	    {"one", ofMany([](const ManyValues& of) { goneWhileRead(of, false); })},
 	    {"all", ofMany([](const ManyValues& of) { goneWhileRead(of, true); })},

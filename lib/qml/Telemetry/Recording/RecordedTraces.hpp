@@ -221,6 +221,7 @@ private Q_SLOTS:
     void viewMoved();
 
 private:
+    friend class TelemetryHistoryTraces; // picked_
     struct RunRow {
         QString key, runId, state; // key: sessionKey()
         qint64 session = 0, runUtcMs = 0, originNs = 0, sessionUtcMs = 0;
@@ -393,6 +394,9 @@ private:
     WatchTraces traces_;
     QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, preferredRun_;
     qint64 preferredSession_ = 0;
+    // The run shown, or every run, was chosen (selectRun, selectAllRuns, a saved choice), and not
+    // opened as the newest or the one written.
+    bool picked_ = false;
     // The values known: the newest sessions' (the first read), those of the sessions read by
     // themselves (recent_, the oldest first, a few), and single ones: a value laid over
     // another run, and with every run shown the parts_ of what is plotted.
