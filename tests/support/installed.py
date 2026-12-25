@@ -7,6 +7,7 @@ tools, its programs built against the prefixes alone, and a report. MIT.
         check.run_check('check', 'telemetry_qml_life_check', 'Qml life', 4000)
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -65,8 +66,15 @@ class Installed:
 
     def run(self, name, command, timeout=900, cwd=None):
         """Its output, kept in name.log too; an error when it ended with one."""
-        result = subprocess.run([str(part) for part in command], cwd=cwd or self.out, env=self.environment, encoding='utf8',
-                                errors='replace', stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+        try:
+            result = subprocess.run([str(part) for part in command], cwd=cwd or self.out, env=self.environment, encoding='utf8',
+                                    errors='replace', stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+        except subprocess.TimeoutExpired as late:
+            # How far it came is all there is to go by.
+            text = late.stdout or ''
+            text = text if isinstance(text, str) else text.decode('utf8', 'replace')
+            (self.out / (name + '.log')).write_text(text, encoding='utf8')
+            raise RuntimeError(f'{name} did not end within {timeout} s:\n{text[-4000:]}') from None
         (self.out / (name + '.log')).write_text(result.stdout, encoding='utf8')
         self.report['commands'].append({'name': name, 'returncode': result.returncode})
         print(f'{name}: {result.returncode}', flush=True)
@@ -93,9 +101,28 @@ class Installed:
     def run_check(self, name, program, words, least, *arguments, timeout=180):
         """A check that says "<words> checks=<n> ... warnings=<n>" at its end."""
         text = self.run(name + '-run', [self.out / name / (program + SUFFIX), *arguments], timeout)
-        found = re.search(re.escape(words) + r' checks=(\d+)(?: \w+=\d+)* warnings=(\d+)', text)
-        if not found or int(found[1]) < least or int(found[2]):
-            raise RuntimeError(f'{words} did not reach its checks without a warning:\n{text[-4000:]}')
-        self.report['checks'] = int(found[1])
-        print(f'{words}: {found[1]} checks passed', flush=True)
+        self.passed(words, self.checks(words, text), least)
         return text
+
+    def run_scenarios(self, name, program, words, least, *, at_once=3, timeout=120):
+        """The same for a program that runs one scenario by its name and says the
+        names with --list (tests/qml_session/PanelChecks.hpp): each in a process
+        with a time limit and a log of its own, a few at once; least is their sum."""
+        path = self.out / name / (program + SUFFIX)
+        names = self.run(program + '-list', [path, '--list'], 60).split()
+        with ThreadPoolExecutor(at_once) as pool:
+            texts = list(pool.map(lambda one: self.run(f'{program}-{one}', [path, one], timeout), names))
+        self.passed(words, sum(self.checks(words, text) for text in texts), least)
+
+    @staticmethod
+    def checks(words, text):
+        found = re.search(re.escape(words) + r' checks=(\d+)(?: \w+=\d+)* warnings=(\d+)', text)
+        if not found or not int(found[1]) or int(found[2]):
+            raise RuntimeError(f'{words} did not reach its checks without a warning:\n{text[-4000:]}')
+        return int(found[1])
+
+    def passed(self, words, checks, least):
+        if checks < least:
+            raise RuntimeError(f'{words}: {checks} checks, fewer than {least}')
+        self.report['checks'] = checks
+        print(f'{words}: {checks} checks passed', flush=True)

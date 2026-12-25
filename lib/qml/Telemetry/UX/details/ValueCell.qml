@@ -379,6 +379,9 @@ Item {
         } else if (typeof setText === "function") {
             if (text === editorText) {
                 invalid = false
+                // Its owner, at work, may be about to take this very text back.
+                if (locked && given.standing)
+                    setText(text)
                 return
             }
             let taken = rangeRefusal.length === 0 && given.give(text)

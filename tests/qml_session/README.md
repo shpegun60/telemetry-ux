@@ -104,10 +104,13 @@ is, has the value from before the edit, and one line under the cells says why, o
 nothing else, at 300, 480 and 1,100 px, in the Batch's pane too. A number refused after
 digits that were one (60000 of at most 50000, 300 in a u8) is never sent in part, by
 Apply, Execute, Call, Ctrl+Enter, a Batch or a program, in sight or scrolled away; while
-it stands in the editor the buttons keep their places and the draft its value, and what
-is typed on while the device is at work is taken when that is over. The current row goes on
-with Tab, and while only a Batch runs the buttons keep their words.
-`TELEMETRY_SHOTS=<folder>` keeps a picture of each state.
+it stands in the editor the buttons keep their places and the draft its value. What
+is typed on while the device is at work is taken when that is over, and a refused text's
+row has its value again then, whether the cell was left, scrolled away, folded or went
+with the link. The current row goes on with Tab, and while only a Batch runs the buttons
+keep their words. `TELEMETRY_SHOTS=<folder>` keeps a picture of each state. `run.py` gives
+each scenario a process, a time limit and a log of its own, three at once; `--list` says
+their names, and a name runs that one alone.
 
 Last, the style's controls as one page: switches, radio buttons, sliders, a range,
 a dial, a text over two lines worked by the keyboard, the same disabled beside them,

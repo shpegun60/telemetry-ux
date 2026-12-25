@@ -149,6 +149,56 @@ ThemedPane {
                 titleRow.focusFreed(true)
         }
     }
+    // While its device is at work the provider takes no value back either. What a
+    // cell with a refused text still has to give back is kept here, by the
+    // value's path, and given when the work is over: the cell may be scrolled
+    // away, folded or deleted by then.
+    QtObject {
+        id: owed
+        property bool standing: false
+        property string scope: ""
+        property string path: ""
+        // The value from before the edit, and the part of the text that the row
+        // has until then: one with another value has got that from elsewhere.
+        property string before: ""
+        property string part: ""
+        readonly property bool shut: panel.changesOff || panel.providerBusy || panel.disconnected
+        onShutChanged: if (!shut) Qt.callLater(owed.settle)
+        // A cell's text to its row. Of those not taken now the last one counts,
+        // and that is the value from before (ValueCell.check).
+        function give(index, rowPath, shown, text) {
+            const taken = panel.details.setScalarText(index, text)
+            if (!taken && shut && text !== shown) {
+                standing = true
+                scope = panel.memoryScope
+                path = rowPath
+                before = text
+                part = shown
+            } else if (path === rowPath) {
+                standing = false
+            }
+            return taken
+        }
+        function settle() {
+            if (!standing || shut)
+                return
+            standing = false
+            const values = panel.valuesModel
+            if (scope !== panel.memoryScope || !values || typeof values.indexOfPath !== "function")
+                return
+            const index = values.indexOfPath(path)
+            if (index.valid && shownAt(values, index) === part)
+                standing = !panel.details.setScalarText(index, before)
+        }
+        // A row's text, by its role's name, with no delegate made for it.
+        function shownAt(values, index) {
+            const rows = rowsUnder.createObject(panel, { model: values, rootIndex: values.parent(index) })
+            const text = index.row < rows.count ? rows.items.get(index.row).model.editorText : undefined
+            rows.destroy()
+            return text
+        }
+        readonly property Component rowsUnder: DelegateModel { delegate: Item {} }
+    }
     // Text that is no value was in no draft, so it is said under its cell until
     // that is opened again or another endpoint is picked.
     QtObject {
@@ -683,9 +733,12 @@ ThemedPane {
                                            bottom - bodyScroll.height)
         view.forceLayout()
     }
-    // The cell after or before row that takes text, opened; false at the end.
+    // The cell after or before row that takes text, opened; false at the end, and
+    // while none does: looking for one would scroll the whole table past, from a
+    // handler of a row that is deleted on the way, and that ends the program.
     function openNext(view, row, forward) {
-        for (let r = row + (forward ? 1 : -1); r >= 0 && r < view.rows; r += forward ? 1 : -1) {
+        const none = changesOff || providerBusy
+        for (let r = row + (forward ? 1 : -1); !none && r >= 0 && r < view.rows; r += forward ? 1 : -1) {
             ensureVisible(view, r)
             const item = view.itemAtCell(Qt.point(0, r))
             // A grid row opens at its first cell going on, its last going back.
@@ -2396,8 +2449,8 @@ ThemedPane {
                             cellsLocked: panel.changesOff || panel.providerBusy || aside
                             cellSetText: function(index, text) {
                                 const values = panel.valuesModel
-                                return !!values && panel.details.setScalarText(
-                                    values.index(index, 0, valueTree.index(valueDelegate.row, 0)), text)
+                                return !!values && owed.give(values.index(index, 0, valueTree.index(valueDelegate.row, 0)),
+                                                             gridCells[index].path, gridCells[index].editorText, text)
                             }
                             cellLimitsCheck: function(index, text) {
                                 const values = panel.valuesModel
@@ -2485,7 +2538,7 @@ ThemedPane {
                                         && (editable || (panel.providerBusy && (valueTree.headed
                                             || (panel.selectionInfo.writable === true && !noValue && !stale))))
                                 setText: function(text) {
-                                    return panel.details.setScalarText(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), text)
+                                    return owed.give(valueTree.modelIndex(Qt.point(0, valueDelegate.row)), path, editorText, text)
                                 }
                                 limitsCheck: function(text) {
                                     const values = panel.valuesModel

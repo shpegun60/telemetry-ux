@@ -66,11 +66,15 @@ begin with.
 - **Apply, Execute and Call are grey while an open editor holds a number that cannot be sent**, and nothing of it
   is in the draft. Each digit goes to the draft as it is typed, 6, 60, 600 and 6000 of a refused 60000, and only
   leaving the cell took them back, so a Batch started before that could send 6000; now the refusal itself does.
+  While a Batch runs a row takes no text and no value back: what is typed on into the run is judged when it is over,
+  and until then the row shows the digits from before the run. That holds for a cell scrolled away, folded or left too.
   `canApply()`, `canExecute()` and `canCallService()` speak of the draft and stay true meanwhile, so a host's own
   button sends the value from before the edit.
 - **A number refused in an array leaves nothing of itself.** With 300 typed into a u8 a click on another cell, or
   the array folded, kept 30, and Apply would have written it. Now the value from before the edit stands again,
-  whichever way the cell is left, in a Batch item too when another item is picked.
+  whichever way the cell is left, in a Batch item too when another item is picked; while a Batch runs, when it is over.
+- **Tab in an open cell while a Batch runs no longer ends the program.** No cell takes text then, and the search for
+  the next one scrolled a long table past, deleting the row the key was pressed in.
 - **Why it was refused can be read, and stays**: one line under the cells at the table's width, and after the cell
   is left *[3] not changed: “300” · u8 takes 0 to 255.* until a cell there is opened again or another endpoint is
   picked. It lay over the numbers beside it and went with the cell.
@@ -101,7 +105,8 @@ For a host with a backend of its own; each is optional and has a default:
   `answer` and `start`.
 
 What a test may see: `setScalarText()` is called with the value from before the edit as soon as it has refused a
-text, no longer when the cell is left; `refreshButton` stays visible and is disabled while `editing`;
+text, no longer when the cell is left, and again when `busy` ends if it took none before; `refreshButton` stays
+visible and is disabled while `editing`;
 `endpointStatusLine` is under the title and never beside a button; `endpointFacts` is new and
 `endpointSelectionInfo` is there only while the facts are above; `gridCaption` is the line under an array's cells,
 and a cell there shows no `valueCaption` of its own. In the texts of `writeOutcome`,
