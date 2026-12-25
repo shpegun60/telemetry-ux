@@ -306,7 +306,7 @@ If paths were supplied when creating the project, run `python -B prepare.py`.
 Otherwise run:
 
 ```
-python -B prepare.py --sdk-prefix /installed/sdk --sdk-package /packages/telemetry-sdk-1.1.0.tgz --ux-package /packages/telemetry-ux-1.3.0.tgz
+python -B prepare.py --sdk-prefix /installed/sdk --sdk-package /packages/telemetry-sdk-1.1.0.tgz --ux-package /packages/telemetry-ux-1.3.1.tgz
 ```
 
 Pass --cmake, --ninja, --cxx, --node or --npm-cli to prepare.py if tools are not

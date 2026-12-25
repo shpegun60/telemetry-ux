@@ -3,6 +3,23 @@
 What changes for a user of the library, from 1.0.0 on. The changes before it, and the
 provenance of the sources, are in [doc/History.md](doc/History.md).
 
+## 1.3.1, with SDK 1.1.0 (December 2026)
+
+Corrections: an application changes nothing.
+
+- **A state keeps its name with every run shown.** The Trend called the states of an enum *Code 1* there, on the lane
+  and on the chip, where one run by itself had *Run*. When two runs name a state differently, the newest run's name stands.
+- **Late first readings of several sessions come together.** With values of two or more other sessions laid over the one
+  shown (`addFromRun`), and the first reading of each recorded after it was laid there, one `refresh()` brought one of
+  them. It brings them all; they are read one after the other, and a session whose list the user asks for goes first.
+- **A file another program writes grows on the Trend when it is asked for.** `RecordedTraces::refresh()`, and `open()` of the
+  same file, listed the new runs and times, but added nothing to a value that had readings: only the run named by
+  `liveRunId` did. Now they add what the plotted values gained since the last look. Nothing is looked for by itself: a
+  host that shows such a file calls `refresh()` as often as it wants to see it grow, and gets `refreshing()` and
+  `refreshed()` when there was something new. A run this program writes is followed twice a second as before.
+- **`DescriptorView.qml` can be read by Qt Creator.** Its editor said "Expected token `identifier'" at a variable called
+  `short` and understood nothing after it. The program was never affected.
+
 ## 1.3.0, with SDK 1.1.0 (December 2026)
 
 Compatible: an application changes nothing, and a recording made by 1.2.0 opens as it did. The file's
