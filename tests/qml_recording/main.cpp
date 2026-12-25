@@ -24,6 +24,8 @@
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
 #include <QtTest/QTest>
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -582,6 +584,137 @@ void slowReadLast(const QString& folder)
 	traces.refresh();
 	CHECK(settled() && band());
 }
+// More values than the first read brings: four runs of 4,000, two of them read when they are
+// chosen, and the two values read 3,000 times found in every run by their paths.
+struct ManyValues {
+	static constexpr int runs = 4, values = 4000, readings = 3000;
+	QString folder, file = QStringLiteral("many.sqlite");
+	const QString one = QStringLiteral("load/V0001"), two = QStringLiteral("load/V0002");
+
+	explicit ManyValues(const QString& root) : folder(QFileInfo(root).canonicalFilePath())
+	{
+		for (int run = 0; run < runs; ++run) {
+			rec::RecordedSession session;
+			session.key = 1;
+			session.nativeSession = session.admission = QStringLiteral("1");
+			session.fingerprint = QByteArray(8, 'm');
+			session.monotonicNs = 1000;
+			for (int i = 0; i < values; ++i) {
+				rec::RecordedField field{quint64(i), QStringLiteral("load/V%1").arg(i, 4, 10, QChar(u'0')), rec::RecordedScalar::F32, false};
+				field.endpoint = quint32(i);
+				session.fields.push_back(field);
+			}
+			rec::RecordingContext context;
+			context.folder = folder;
+			context.file = file;
+			context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+			context.sourceId = QStringLiteral("local_1");
+			context.sourceConfidence = QStringLiteral("connection-local");
+			context.startedUtcMs = session.utcMs = 1'763'200'000'000 + run * 3'600'000LL;
+			context.monotonicOriginNs = 1000;
+			context.initialSession = session;
+			rec::RecordingStore store;
+			CHECK(store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }));
+			bool queued = true;
+			for (qint64 sequence = 1; sequence <= readings; ++sequence) {
+				rec::RecordedFrame frame;
+				frame.sequence = sequence;
+				frame.session = 1;
+				frame.startedNs = frame.completedNs = 1000 + sequence * 100'000'000;
+				frame.utcMs = context.startedUtcMs + sequence * 100;
+				frame.count = 2;
+				frame.rows[0].field = 1;
+				frame.rows[1].field = 2;
+				frame.rows[0].width = frame.rows[1].width = 4;
+				queued = queued && store.submit(frame) == rec::RecordingStore::Submission::Queued;
+			}
+			CHECK(queued && store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
+		}
+	}
+};
+struct ManyTraces : ux::RecordedTraces {
+	explicit ManyTraces(const ManyValues& of)
+	{
+		setFolder(of.folder);
+	}
+	bool settled()
+	{
+		return await([this] { return !busy() && !loading(); }) && problem().isEmpty();
+	}
+	// The readings drawn of a value, the breaks between runs left out.
+	int drawn(const QString& path)
+	{
+		const auto* kept = watchTraces().readings(path);
+		return kept ? int(std::count_if(kept->begin(), kept->end(), [](const auto& reading) { return !std::isnan(reading.value); })) : 0;
+	}
+};
+// From one run to every run and back, again and again: a curve keeps every reading it had.
+void backAndForth(const ManyValues& of)
+{
+	ManyTraces traces(of);
+	CHECK(traces.open(of.file) && traces.settled() && traces.runs().size() == of.runs && traces.values().size() == of.values);
+	CHECK(traces.add(of.one).isEmpty() && traces.settled() && traces.drawn(of.one) == of.readings);
+	for (int time = 1; time <= 4; ++time) {
+		CHECK(traces.selectAllRuns() && traces.settled());
+		const int all = traces.drawn(of.one);
+		std::printf("every run shown for the %d. time: %d of %d readings drawn\n", time, all, of.runs * of.readings);
+		CHECK(all == of.runs * of.readings);
+		CHECK(traces.selectRun(0) && traces.settled() && traces.drawn(of.one) == of.readings);
+	}
+}
+// A saved Trend of a run whose values are still being read, and the user goes to another run, or
+// to every run, in that moment: it is plotted there, once, and nothing takes it or what the user
+// adds away later.
+void goneWhileRead(const ManyValues& of, bool everyRun)
+{
+	QVariantMap saved;
+	{
+		ManyTraces traces(of);
+		CHECK(traces.open(of.file) && traces.settled() && traces.selectRun(of.runs - 1) && traces.settled());
+		CHECK(traces.add(of.two).isEmpty() && traces.settled());
+		saved = traces.capture();
+	}
+	ManyTraces traces(of);
+	bool gone = false;
+	QObject::connect(&traces, &ux::RecordedTraces::runChanged, &traces, [&] {
+		if (!gone && traces.runIndex() == of.runs - 1 && traces.values().isEmpty())
+			gone = everyRun ? traces.selectAllRuns() : traces.selectRun(0);
+	});
+	CHECK(traces.restore(saved) && await([&] { return gone; }) && traces.settled());
+	const auto plotted = [&] { return traces.watchTraces().plotted(); };
+	std::printf("gone to %s while the saved run was read: %d plotted\n", everyRun ? "every run" : "another run", int(plotted().size()));
+	CHECK(traces.allRuns() == everyRun && plotted() == QStringList{of.two});
+	CHECK(traces.drawn(of.two) == (everyRun ? of.runs : 1) * of.readings);
+	CHECK(traces.add(of.one).isEmpty() && traces.settled());
+	const auto now = traces.capture();
+	CHECK(now.value(QStringLiteral("plotted")).toStringList() == (QStringList{of.two, of.one}) &&
+	      now.value(QStringLiteral("allRuns")).toBool() == everyRun);
+	traces.refresh();
+	CHECK(traces.settled() && plotted() == (QStringList{of.two, of.one}) && traces.allRuns() == everyRun);
+}
+// What is added while a saved Trend still waits is refused in words, not taken and then lost when
+// the saved one comes: of one run, whose values are read, and of every run, whose parts are.
+void addedWhileRead(const ManyValues& of)
+{
+	ManyTraces first(of);
+	CHECK(first.open(of.file) && first.settled() && first.selectRun(of.runs - 1) && first.settled());
+	CHECK(first.add(of.two).isEmpty() && first.settled());
+	const auto one = first.capture();
+	CHECK(first.selectAllRuns() && first.settled());
+	for (const auto& saved : {one, first.capture()}) {
+		ManyTraces traces(of);
+		const bool everyRun = saved.value(QStringLiteral("allRuns")).toBool();
+		QStringList why;
+		QObject::connect(&traces, &ux::RecordedTraces::runChanged, &traces, [&] {
+			if (why.isEmpty() && traces.allRuns() == everyRun && !traces.runs().isEmpty() && traces.watchTraces().plotted().isEmpty())
+				why = {traces.add(of.one), everyRun ? QStringLiteral("not offered") : traces.addFromRun(0, of.one)};
+		});
+		CHECK(traces.restore(saved) && await([&] { return !why.isEmpty(); }) && traces.settled());
+		std::printf("added while %s: \"%s\", from another run: \"%s\"; %d plotted\n", everyRun ? "the parts are read" : "the run is read",
+		            qPrintable(why[0]), qPrintable(why[1]), int(traces.watchTraces().plotted().size()));
+		CHECK(!why[0].isEmpty() && !why[1].isEmpty() && traces.watchTraces().plotted() == QStringList{of.two});
+	}
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -609,6 +742,21 @@ int main(int argc, char** argv)
 		QTemporaryDir folder;
 		CHECK(folder.isValid());
 		slowReadLast(folder.path());
+	}
+	{
+		QTemporaryDir folder;
+		CHECK(folder.isValid());
+		const ManyValues many(folder.path());
+		// One case alone, named: for a run of it on another library.
+		const auto only = qEnvironmentVariable("QML_RECORDING_ONLY");
+		if (only.isEmpty() || only == QStringLiteral("back"))
+			backAndForth(many);
+		if (only.isEmpty() || only == QStringLiteral("one"))
+			goneWhileRead(many, false);
+		if (only.isEmpty() || only == QStringLiteral("all"))
+			goneWhileRead(many, true);
+		if (only.isEmpty() || only == QStringLiteral("added"))
+			addedWhileRead(many);
 	}
 	QDir(own).removeRecursively();
 	std::printf("Qml recording checks=%u warnings=%u\n", checks, warnings);

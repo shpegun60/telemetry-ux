@@ -23,3 +23,10 @@ file that is no recording is left byte for byte and said, so are a name that is 
 and a folder that is not there; a second writer is told so and the first goes on. A
 recorder destroyed while it writes leaves a whole run. A name alone is in the
 program's own data folder; its runs are chosen one by one and shown all on one axis.
+
+A recording of 16,000 values, more than the first read brings: from one run to every run
+and back four times, and a curve keeps every one of its 12,000 readings; a saved Trend of
+a run whose values are still being read, and the user goes to another run or to every run
+in that moment, so it is plotted there and neither it nor what is added later is taken
+away; what is added while it waits is refused in words. `QML_RECORDING_ONLY=back` (`one`,
+`all`, `added`) runs one of these alone.

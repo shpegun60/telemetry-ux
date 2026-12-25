@@ -622,7 +622,8 @@ void RecordedTraces::valuesArrived(const QString& key, HistoryResult result)
             const auto gone = recent_.takeAt(i);
             known_.remove(gone);
             catalog_.removeIf([&](const HistorySeries& series) {
-                return sessionKey(series.runId, series.session) == gone && !laid(series);
+                return sessionKey(series.runId, series.session) == gone && !laid(series) &&
+                       !(allRuns_ && parts_.contains(pathOf(series)));
             });
         }
     }
@@ -872,7 +873,7 @@ QVariantList RecordedTraces::listValues() const
 
 bool RecordedTraces::loading() const
 {
-    if (waiting())
+    if (waiting() || restoring())
         return true;
     if (allRuns_ && !whole_)
         for (const auto paths = traces_.plotted(); const auto& path : paths)
@@ -990,13 +991,9 @@ bool RecordedTraces::selectRun(int index)
         return false;
     if (index == runIndex_ && !allRuns_)
         return true;
-    // What a saved Trend still waits to plot, it plots in this one.
-    if (pending_) {
-        pending_->runId = runs_[std::size_t(index)].runId;
-        pending_->session = runs_[std::size_t(index)].session;
-        pending_->allRuns = false;
-    }
+    redirectPending(&runs_[std::size_t(index)]);
     choose(index, true);
+    applyPending();
     updateFollowTimers();
     notify();
     return true;
@@ -1063,10 +1060,28 @@ bool RecordedTraces::selectAllRuns()
         return false;
     if (allRuns_)
         return true;
+    redirectPending(nullptr);
     enterAllRuns(true);
+    applyPending();
     updateFollowTimers();
     notify();
     return true;
+}
+
+void RecordedTraces::redirectPending(const RunRow* row)
+{
+    if (!pending_)
+        return;
+    // The old Trend names its values by their Fields' ids in the run it was made in.
+    if (!pending_->fields.empty()) {
+        pending_.reset();
+        return;
+    }
+    pending_->allRuns = !row;
+    if (row) {
+        pending_->runId = row->runId;
+        pending_->session = row->session;
+    }
 }
 
 void RecordedTraces::enterAllRuns(bool keepPlotted)
@@ -1089,7 +1104,16 @@ void RecordedTraces::enterAllRuns(bool keepPlotted)
     ++followEpoch_;
     allRuns_ = true;
     settleWanted_ = partsCut_ = false;
+    // The parts are read anew, and those an earlier time left behind are not counted beside them.
     parts_.clear();
+    catalog_.removeIf([&, key = QString(), run = QString(), session = qint64{0}](const HistorySeries& series) mutable {
+        if (key.isEmpty() || series.session != session || series.runId != run) {
+            run = series.runId;
+            session = series.session;
+            key = sessionKey(run, session);
+        }
+        return !known_.contains(key);
+    });
     // The oldest run's clock is the axis's: every other run is moved onto it
     // by its time of day, so no reading lands before the clock's origin.
     std::size_t oldest = 0;
@@ -1879,6 +1903,8 @@ void RecordedTraces::updateEmptyView()
 
 QString RecordedTraces::add(const QString& path)
 {
+    if (restoring())
+        return tr("The saved Trend is being read. Try again in a moment.");
     if (waiting())
         return tr("The values of this run are being read. Try again in a moment.");
     if (!seriesOf(path))
@@ -1952,7 +1978,7 @@ QString RecordedTraces::addFromRun(int runIndex, const QString& path)
         return tr("That run is not in this recording.");
     if (allRuns_)
         return tr("Every run is shown already: + Value plots %1 across them.").arg(path);
-    if (runIndex == runIndex_)
+    if (runIndex == runIndex_ || restoring()) // add() says what is waited for
         return add(path);
     const auto& row = runs_[std::size_t(runIndex)];
     if (!known(row)) {

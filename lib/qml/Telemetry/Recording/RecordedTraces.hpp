@@ -341,6 +341,10 @@ private:
     std::pair<qint64, qint64> viewNs() const;
     void updateEmptyView();
     void applyPending();
+    // A saved Trend still waits for its values, and what is plotted now would go with it.
+    bool restoring() const { return pending_ && chosen(); }
+    // The user went to a run, or to every run (null), before it came: it is plotted there.
+    void redirectPending(const RunRow* row);
     // What to tell in the next turn.
     enum Told : unsigned { Runs = 1, Run = 2, View = 4, Refreshing = 8, Refreshed = 16, Changed = 32 };
     void tell(unsigned what);
