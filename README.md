@@ -15,7 +15,9 @@ This is version `1.3.1`, paired with Telemetry SDK `1.1.0` (the revision in
 `.github/release-pair.json`). The API is frozen: `1.0.x` fixes without breaking it, `1.1.0`
 adds compatible features, `2.0.0` is for an incompatible change. The frozen surface is listed in
 [`api/listing.txt`](api/listing.txt) and held by `tools/api_listing/check.py` in CI; what it covers
-and does not is in [MIGRATION.md](MIGRATION.md#100-the-api-frozen-december-2026).
+and does not is in [MIGRATION.md](MIGRATION.md#100-the-api-frozen-december-2026). What is so new that
+nobody has worked with it says in its comment that it
+[may still change](MIGRATION.md#what-may-still-change).
 
 ## Universal Inspector
 

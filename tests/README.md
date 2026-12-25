@@ -55,6 +55,7 @@ QML Configurator (Linux)", **15 minutes** = "Your device in 15 minutes, as the p
 | Suite | What it covers | CI |
 |---|---|---|
 | [packages](packages/README.md) | the layers and every configuration of the package | QML |
+| [api_listing](api_listing/run.py) | what `tools/api_listing/check.py` allows and refuses against a base | QML |
 | [qml_package](qml_package/README.md) | the installed pure Qt view | Qt |
 | [project_starter](project_starter/README.md) | the project creator | Web and QML |
 | [install_packages](install_packages/run.py) | the options of `tools/install_packages.py` | Web |

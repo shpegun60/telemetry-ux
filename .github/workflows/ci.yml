@@ -618,9 +618,12 @@ jobs:
           done
       # The frozen surface (api/listing.txt): regenerated from the installed gcc prefix
       # above; stale fails; on a pull request a removed or changed line needs a higher
-      # major VERSION and a MIGRATION.md change in the same pull request.
+      # major VERSION and a MIGRATION.md change in the same pull request, unless the
+      # base's api/unfrozen.txt says it may still change.
       - name: Frozen API listing
-        run: python3 -B tools/api_listing/check.py --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-gcc"
+        run: |
+          python3 -B tests/api_listing/run.py
+          python3 -B tools/api_listing/check.py --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-gcc"
       - name: Retain QML and installed package evidence
         if: always()
         uses: actions/upload-artifact@v4
