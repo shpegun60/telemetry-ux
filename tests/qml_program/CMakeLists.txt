@@ -1,0 +1,23 @@
+# Installed TelemetryUX::qml: what a program of one's own has for its connection and its first window. MIT.
+cmake_minimum_required(VERSION 3.25)
+project(telemetry_qml_program_check LANGUAGES CXX)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Quick QuickControls2 Network Test)
+find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS qt_device_server)
+find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS qml)
+qt_standard_project_setup(REQUIRES 6.12)
+file(GLOB _windows CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" windows/*.qml)
+foreach(_window IN LISTS _windows)
+    cmake_path(GET _window FILENAME _name)
+    set_source_files_properties(${_window} PROPERTIES QT_RESOURCE_ALIAS ${_name})
+endforeach()
+qt_add_executable(telemetry_qml_program_check main.cpp)
+qt_add_qml_module(telemetry_qml_program_check URI ProgramCheck VERSION 1.0 NO_CACHEGEN
+    QML_FILES ${_windows} SOURCES Uart.hpp IMPORT_PATH "${TelemetryUX_QML_IMPORT_PATH}")
+target_compile_features(telemetry_qml_program_check PRIVATE cxx_std_20)
+target_compile_definitions(telemetry_qml_program_check PRIVATE QT_NO_KEYWORDS)
+target_compile_options(telemetry_qml_program_check PRIVATE -Wall -Wextra -Werror)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(telemetry_qml_program_check PRIVATE -Wno-maybe-uninitialized)
+endif()
+target_link_libraries(telemetry_qml_program_check PRIVATE TelemetryUX::qml Telemetry::qt_device_server
+    Qt6::QuickControls2 Qt6::Network Qt6::Test)

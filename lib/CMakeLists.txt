@@ -96,6 +96,11 @@ if(TELEMETRY_UX_BUILD_QT_CONNECTION)
     add_subdirectory(qt_connection)
 endif()
 
+# telemetry_program(), for a program that has the sources beside it as for one that finds the package.
+if(TELEMETRY_UX_BUILD_QT_CONNECTION)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/TelemetryProgram.cmake")
+    install(FILES TelemetryProgram.cmake DESTINATION "${_telemetry_ux_package_dir}")
+endif()
 configure_package_config_file("${CMAKE_CURRENT_SOURCE_DIR}/TelemetryUXConfig.cmake.in"
     "${CMAKE_CURRENT_BINARY_DIR}/TelemetryUXConfig.cmake"
     INSTALL_DESTINATION "${_telemetry_ux_package_dir}"

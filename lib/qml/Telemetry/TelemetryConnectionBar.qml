@@ -1,0 +1,446 @@
+// Where the device is, the button that connects, how the connection stands and why
+// there is none: ready for the top of a window, whatever its width. MIT.
+//
+//   TelemetryConnectionBar { session: dev; Layout.fillWidth: true; links: [SerialLink {}] }
+//
+// - The network alone, or the links beside it: a SerialLink of Telemetry.Serial gives
+//   the computer's ports by what they are, and one typed.
+// - The reason stays said while reconnectInterval tries again, and what the program
+//   names and this device does not have (TelemetrySession.missing) stands under
+//   "Connected".
+// - What a person chose last is there at the next start, from the program's own
+//   settings (QCoreApplication::setOrganizationName and setApplicationName give them
+//   their place), and wins over the address the program begins with; with autoConnect
+//   it is where the session connects. Nothing is kept where `category` is "".
+// - What the program puts inside it stands after the state, at the right:
+//
+//   TelemetryConnectionBar { session: dev; Button { text: "Settings"; onClicked: ... } }
+//
+// May still change.
+import QtCore
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Telemetry.UX
+import "ConnectionMemory.js" as Memory
+
+ThemedPane {
+    id: bar
+    property TelemetrySession session: null
+    // The ways beside the network, in the order they are offered. None: the network, or
+    // the link the session has by itself, which is then only named.
+    property list<TelemetryLink> links
+    // The name of its place in the program's settings: a bar for a second device gives
+    // one of its own. "": the choice is not kept.
+    property string category: "Connection"
+    default property alias content: extras.data
+
+    padding: 0
+    background: null
+    font.pointSize: Type.body
+    implicitWidth: own.needed
+
+    Component.onCompleted: own.begin(true)
+    Component.onDestruction: own.end()
+    onSessionChanged: own.again()
+    onCategoryChanged: own.again()
+    onLinksChanged: own.again()
+
+    QtObject {
+        id: own
+        property bool begun: false
+        // A link's field is being typed in: it is not written over.
+        property bool typing: false
+        // 0 is the network, then the links in their order.
+        property int way: 0
+        readonly property TelemetryLink link: way > 0 && way <= bar.links.length ? bar.links[way - 1] : null
+        // The session's own, where the program offers none: named here, not chosen.
+        readonly property TelemetryLink given: bar.links.length === 0 && bar.session ? bar.session.link : null
+        // A link with a port and a baud rate, as SerialLink has; another is only named.
+        readonly property bool serial: !!link && link.portName !== undefined && link.baudRate !== undefined
+        readonly property var ports: serial ? link.ports ?? [] : []
+        readonly property bool connected: !!bar.session && bar.session.connected
+        // Files and no values: a connection too, and it is ended the same way.
+        readonly property bool held: connected || (!!bar.session && (bar.session.trying || bar.session.connection.filesOnly))
+        readonly property string problem: bar.session ? bar.session.problem : ""
+        readonly property var missing: connected ? bar.session.missing : []
+        property var settings: null
+        property string name: ""
+        property TelemetrySession keeper: null
+
+        // Widths, so that every word fits: all on one line, or the way to the device over
+        // the button and the state, or the fields under the way too, or the program's own
+        // controls on a line of theirs.
+        readonly property real gap: Type.groupSpacing
+        readonly property real room: Math.floor(bar.availableWidth)
+        readonly property real least: Math.round(Type.bodyPixels * 8.5)
+        readonly property real stateLeast: Math.round(Type.bodyPixels * 12)
+        readonly property real extra: extras.implicitWidth > 0 ? Math.ceil(extras.implicitWidth) + gap : 0
+        readonly property real beside: serial ? Math.ceil(baud.implicitWidth) + gap : link || given ? 0 : port.width + gap
+        readonly property real wayWidth: wayBox.visible ? Math.ceil(wayBox.implicitWidth) + gap : 0
+        readonly property real fields: wayWidth + least + beside
+        readonly property real tail: button.width + gap + stateLeast + extra
+        readonly property real needed: fields + gap + tail
+        readonly property bool oneLine: needed <= room
+        readonly property bool wayAlone: wayBox.visible && fields > room
+        readonly property bool extrasAlone: extra > 0 && tail > room
+        readonly property real where: Math.max(0, oneLine ? Math.min(Math.round(Type.bodyPixels * 16), least + room - needed)
+            : room - beside - (wayAlone ? 0 : wayWidth))
+        readonly property real said: Math.max(0, oneLine ? room - wayWidth - where - beside - gap - button.width - gap - extra
+            : room - button.width - gap - (extrasAlone ? 0 : extra))
+
+        function begin(first) {
+            begun = true
+            claim(first)
+        }
+        function end() {
+            begun = false
+            if (keeper && name.length > 0)
+                Memory.leave(name, keeper)
+        }
+        // Another session, another name, other links: as if made anew.
+        function again() {
+            if (!begun)
+                return
+            end()
+            begin(false)
+        }
+        function claim(first) {
+            if (settings)
+                settings.destroy()
+            settings = null
+            name = bar.category
+            keeper = bar.session
+            if (!keeper)
+                return
+            way = Math.max(0, Array.from(bar.links).indexOf(keeper.link) + 1)
+            if (name.length > 0) {
+                if (Memory.take(name, keeper))
+                    console.warn("Two TelemetryConnectionBars of two sessions keep their way to the device under one name, \""
+                                 + name + "\": each will open the other's. Give one of them a category of its own.")
+                if (Application.organization.length === 0 && Application.domain.length === 0)
+                    console.warn("TelemetryConnectionBar keeps no address: the program has no name for its settings. "
+                                 + "Call QGuiApplication::setOrganizationName() before the window is made, or say category: \"\".")
+                else
+                    settings = kept.createObject(bar, { category: name })
+            }
+            const before = target()
+            recall()
+            show()
+            // The session began before there was a bar to say where, or could not: no port was named.
+            if (first && keeper.autoConnect && !keeper.connected && target() !== before) {
+                keeper.close()
+                Qt.callLater(connect)
+            }
+        }
+        function target() {
+            const link = keeper.link
+            return link ? link.label : keeper.host + ":" + keeper.port
+        }
+        function recall() {
+            const stored = (key, otherwise) => settings ? settings.value(key, otherwise) : otherwise
+            const last = Number(stored("way", way))
+            way = last >= 0 && last <= bar.links.length ? last : way
+            keeper.host = String(stored("host", keeper.host))
+            keeper.port = Number(stored("port", keeper.port))
+            for (let at = 0; at < bar.links.length; ++at) {
+                const link = bar.links[at]
+                if (link.portName === undefined || link.baudRate === undefined)
+                    continue
+                link.portName = String(stored("serialPort" + (at + 1), link.portName))
+                link.baudRate = Number(stored("baudRate" + (at + 1), link.baudRate))
+            }
+            choose()
+        }
+        // The way is the session's next open().
+        function choose() {
+            if (bar.links.length > 0 && keeper)
+                keeper.link = link
+        }
+        // What the session and the link have, in the fields; not over what is being typed.
+        function show() {
+            if (!keeper)
+                return
+            if (address.text !== keeper.host)
+                address.text = keeper.host
+            if (Number(port.text) !== keeper.port)
+                port.text = keeper.port
+            if (!serial)
+                return
+            list()
+            if (Number(baud.editText) !== link.baudRate)
+                baud.editText = link.baudRate
+        }
+        // The computer's ports as they are now, and the one chosen, be it there or not.
+        // A new list would put its first port into the field.
+        function list() {
+            const rows = Array.from(link.ports ?? [], (name, at) => ({ name: name, words: (link.portDescriptions ?? [])[at] ?? "" }))
+            serialPort.listing = true
+            if (JSON.stringify(rows) !== JSON.stringify(serialPort.model))
+                serialPort.model = rows
+            serialPort.currentIndex = rows.findIndex(row => row.name === link.portName)
+            serialPort.editText = link.portName
+            serialPort.listing = false
+        }
+        function type(property, value) {
+            typing = true
+            link[property] = value
+            typing = false
+        }
+        function keep() {
+            if (!settings || !keeper)
+                return
+            settings.setValue("way", way)
+            settings.setValue("host", keeper.host)
+            settings.setValue("port", keeper.port)
+            if (!serial)
+                return
+            settings.setValue("serialPort" + way, link.portName)
+            settings.setValue("baudRate" + way, link.baudRate)
+        }
+        function connect() {
+            if (!keeper || held)
+                return
+            choose()
+            keep()
+            // The fields are shut while there is a connection: the keys go on from the button.
+            if (bar.activeFocus)
+                button.forceActiveFocus(Qt.OtherFocusReason)
+            keeper.open()
+        }
+        // "a", "a and b", "a, b, c and 4 more".
+        function names(all) {
+            const shown = all.length > 4 ? all.slice(0, 3) : all.slice()
+            const last = all.length > 4 ? qsTr("%L1 more").arg(all.length - 3) : shown.length > 1 ? shown.pop() : ""
+            return last.length > 0 ? qsTr("%1 and %2").arg(shown.join(", ")).arg(last) : shown[0]
+        }
+    }
+    Component { id: kept; Settings {} }
+    Connections {
+        target: bar.session
+        function onAddressChanged() { own.show() }
+        function onLinkChanged() {
+            // The program chose one of them itself.
+            const at = Array.from(bar.links).indexOf(bar.session.link)
+            if (own.begun && bar.links.length > 0 && (at >= 0 || !bar.session.link))
+                own.way = at + 1
+        }
+    }
+    Connections {
+        target: own.serial ? own.link : null
+        function onChanged() { if (!own.typing) own.show() }
+        function onPortsChanged() { own.list() }
+    }
+    // A device plugged in, or out, while its port is being chosen.
+    Timer {
+        interval: 2000
+        repeat: true
+        triggeredOnStart: true
+        running: own.serial && !own.held && bar.visible
+        onTriggered: own.link.refreshPorts()
+    }
+    FontMetrics { id: metrics; font: bar.font }
+
+    contentItem: Flow {
+        spacing: own.gap
+
+        ComboBox {
+            id: wayBox
+            objectName: "connectionWay"
+            visible: bar.links.length > 0
+            enabled: !own.held
+            implicitContentWidthPolicy: ComboBox.WidestText
+            width: own.wayAlone ? own.room : implicitWidth
+            model: [qsTr("Network")].concat(Array.from(bar.links, link => link.portName !== undefined ? qsTr("Serial port") : link.label))
+            currentIndex: own.way
+            onActivated: index => {
+                own.way = index
+                own.choose()
+                own.show()
+                own.keep()
+            }
+            Accessible.name: qsTr("Way to the device")
+        }
+        TextField {
+            id: address
+            objectName: "connectionAddress"
+            visible: !own.link && !own.given
+            enabled: !own.held
+            width: own.where
+            placeholderText: qsTr("Address")
+            inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+            onTextEdited: if (bar.session) bar.session.host = text
+            onEditingFinished: own.keep()
+            onAccepted: own.connect()
+            Accessible.name: qsTr("Address of the device")
+        }
+        TextField {
+            id: port
+            objectName: "connectionPort"
+            visible: address.visible
+            enabled: !own.held
+            width: Math.ceil(Math.max(metrics.advanceWidth("00000"), metrics.advanceWidth(placeholderText))) + leftPadding + rightPadding + 4
+            placeholderText: qsTr("Port")
+            validator: IntValidator { bottom: 1; top: 65535 }
+            inputMethodHints: Qt.ImhDigitsOnly
+            onTextEdited: if (bar.session) bar.session.port = Number(text)
+            onEditingFinished: own.keep()
+            onAccepted: own.connect()
+            Accessible.name: qsTr("Port of the device")
+        }
+        ComboBox {
+            id: serialPort
+            objectName: "connectionSerialPort"
+            // While the list changes under it its text is not a person's.
+            property bool listing: false
+            readonly property string words: currentIndex >= 0 && currentIndex < count && editText === currentText
+                                            ? model[currentIndex].words : ""
+            visible: own.serial
+            enabled: !own.held
+            width: own.where
+            editable: true
+            textRole: "name"
+            model: []
+            // Room for what each port is, whatever the field's own width.
+            popup.width: Math.max(width, Math.min(bar.width, Math.round(Type.bodyPixels * 28)))
+            onEditTextChanged: if (!listing && own.serial) own.type("portName", editText)
+            onActivated: own.keep()
+            onAccepted: own.connect()
+            onActiveFocusChanged: if (!activeFocus && own.serial) own.keep()
+            Accessible.name: qsTr("Serial port")
+            Accessible.description: words
+            ToolTip.visible: hovered && words.length > 0 && !popup.visible
+            ToolTip.text: words
+            delegate: ItemDelegate {
+                id: row
+                required property var modelData
+                required property int index
+                width: ListView.view.width
+                implicitHeight: Type.rowHeight
+                verticalPadding: Type.tight
+                horizontalPadding: Type.padding
+                highlighted: serialPort.highlightedIndex === index
+                text: modelData.name
+                Accessible.name: modelData.words.length > 0 ? modelData.name + ", " + modelData.words : modelData.name
+                contentItem: RowLayout {
+                    spacing: Type.groupSpacing
+                    Label { text: row.modelData.name; font.weight: serialPort.currentIndex === row.index ? Font.DemiBold : Font.Normal }
+                    Label {
+                        text: row.modelData.words
+                        textFormat: Text.PlainText
+                        color: Theme.textSecondary
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+            Label {
+                anchors { fill: parent; leftMargin: serialPort.leftPadding; rightMargin: serialPort.rightPadding }
+                visible: serialPort.editText.length === 0
+                text: qsTr("Choose a port")
+                color: Theme.textMuted
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                Accessible.ignored: true
+            }
+        }
+        ComboBox {
+            id: baud
+            objectName: "connectionBaudRate"
+            visible: own.serial
+            enabled: !own.held
+            editable: true
+            implicitContentWidthPolicy: ComboBox.WidestText
+            width: Math.ceil(implicitWidth)
+            model: ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600", "1000000", "2000000"]
+            validator: IntValidator { bottom: 1; top: 99999999 }
+            inputMethodHints: Qt.ImhDigitsOnly
+            onEditTextChanged: if (own.serial && own.begun && editText.length > 0) own.type("baudRate", Number(editText))
+            onActivated: own.keep()
+            onAccepted: own.connect()
+            onActiveFocusChanged: if (!activeFocus && own.serial) own.keep()
+            Accessible.name: qsTr("Baud rate")
+        }
+        Label {
+            objectName: "connectionLink"
+            visible: !!(own.given || (own.link && !own.serial))
+            width: own.where
+            height: Type.controlHeight
+            text: own.given ? own.given.label : own.link ? own.link.label : ""
+            textFormat: Text.PlainText
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        Button {
+            id: button
+            objectName: "connectionButton"
+            readonly property var words: [qsTr("Connect"), qsTr("Cancel"), qsTr("Disconnect")]
+            // One width for all three, so that nothing beside it moves.
+            width: Math.ceil(Math.max(...words.map(each => metrics.advanceWidth(each)))) + leftPadding + rightPadding + 2
+            enabled: !!bar.session
+            highlighted: !own.held
+            text: words[!own.held ? 0 : bar.session.trying ? 1 : 2]
+            onClicked: own.held ? bar.session.close() : own.connect()
+        }
+        Label {
+            id: standing
+            objectName: "connectionState"
+            width: own.said
+            height: Type.controlHeight
+            text: !bar.session ? ""
+                : own.connected ? (bar.session.deviceName.length > 0 ? qsTr("Connected to %1").arg(bar.session.deviceName)
+                                                                      : qsTr("Connected to a device without a name"))
+                : bar.session.trying ? (own.problem.length > 0 ? qsTr("Trying again…") : qsTr("Connecting…"))
+                : own.held ? qsTr("Connected, without values") : qsTr("Not connected")
+            textFormat: Text.PlainText
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            color: !own.connected ? Theme.textSecondary : own.missing.length > 0 ? Theme.textPrimary : Theme.success
+            onTextChanged: if (own.begun) Accessible.announce(standing.text)
+            HoverHandler { id: over }
+            ToolTip.visible: over.hovered && truncated
+            ToolTip.text: text
+        }
+        RowLayout {
+            id: extras
+            objectName: "connectionExtras"
+            width: Math.min(implicitWidth, own.room)
+            height: Math.max(implicitHeight, implicitWidth > 0 ? Type.controlHeight : 0)
+            spacing: own.gap
+        }
+        Label {
+            objectName: "connectionMissing"
+            visible: own.missing.length > 0
+            width: own.room
+            text: own.missing.length > 0 ? qsTr("This device has no %1").arg(own.names(own.missing)) : ""
+            textFormat: Text.PlainText
+            color: Theme.warning
+            wrapMode: Text.Wrap
+            Accessible.description: own.missing.join(", ")
+            HoverHandler { id: overMissing }
+            ToolTip.visible: overMissing.hovered && own.missing.length > 4
+            ToolTip.text: own.missing.join("\n")
+        }
+        Label {
+            objectName: "connectionProblem"
+            visible: text.length > 0
+            width: own.room
+            text: own.problem
+            textFormat: Text.PlainText
+            color: Theme.warning
+            wrapMode: Text.Wrap
+        }
+        Label {
+            objectName: "connectionHint"
+            visible: text.length > 0
+            width: own.room
+            text: !own.serial || own.held || own.problem.length > 0 ? ""
+                : own.link.portName.length === 0
+                  ? (own.ports.length === 0 ? qsTr("No serial port on this computer. Plug the device in, or type the port's name.") : "")
+                : own.ports.indexOf(own.link.portName.replace(/^\/dev\//, "")) >= 0 ? ""
+                : qsTr("The computer does not list this port now. Plug the device in, or choose another.")
+            color: Theme.textSecondary
+            wrapMode: Text.Wrap
+        }
+    }
+}

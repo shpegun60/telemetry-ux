@@ -20,11 +20,12 @@ QML Configurator (Linux)", **15 minutes** = "Your device in 15 minutes, as the p
 | [device_files](device_files/README.md) | the Device files models and panel | QML |
 | [presentation_metadata](presentation_metadata/README.md) | the labels, units and hints document | QML |
 | [qml_session](qml_session/README.md) | the connection made in QML | QML |
+| [qml_program](qml_program/README.md) | the connection bar, what a device lacks, the first window, `telemetry_program()` | QML |
 | [qml_life](qml_life/README.md) | every element through a connection's whole life | QML |
 | [qml_recording](qml_recording/README.md) | recording and history plots from QML | QML |
 | [qml_serial](qml_serial/README.md) | a session over a serial port | Inspector |
 | [recording](recording/README.md) | the recording store and reader | QML |
-| [qt_device](qt_device/README.md) | the starter device and window | QML; `page.py` in 15 minutes |
+| [qt_device](qt_device/README.md) | the template of a program of one's own, over the training device | QML; `page.py` in 15 minutes |
 | [theme_contrast](theme_contrast/README.md) | WCAG 2.2 contrast of the colour roles | Inspector |
 
 ## Inspector example

@@ -33,6 +33,7 @@ TelemetryWindow {
 | --- | --- |
 | [`TelemetrySession`](#telemetrysession) | the connection |
 | [`SerialLink`](#over-a-serial-port) | a device behind a serial port (`import Telemetry.Serial`) |
+| [`TelemetryConnectionBar`](#telemetryconnectionbar) | the address or the serial port, the button, the state and why there is no device |
 | [`TelemetryWindow`](#telemetrywindow) | a window in the panels' colours |
 | [`TelemetryField`](#telemetryfield) | one value: read, shown, written |
 | [`TelemetryCommand`, `TelemetryService`](#telemetrycommand-and-telemetryservice) | one call |
@@ -41,7 +42,10 @@ TelemetryWindow {
 | [`TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPlot`](#recording) | values over weeks, in a file (`import Telemetry.Recording`) |
 
 Every panel of [`Telemetry.UX`](../lib/qml/Telemetry/UX/README.md) comes with the same
-import and takes `provider: dev.provider`. The Watchlist comes folded, showing only
+import. Those that show the device's values and calls take `provider: dev.provider`: `EndpointTreePanel`,
+`EndpointPanel`, `WatchlistPanel`, `BatchPanel` and `TracePlot`. The three for the device's files -
+`DeviceFilesPanel`, `DeviceTransfersPanel`, `FileViewer` - take models that a program makes in C++, and no
+session ([Device files](../lib/qml/Telemetry/UX/README.md#device-files)). The Watchlist comes folded, showing only
 its title; one that has the room to itself says so, so that its rows are shown:
 
 ```qml
@@ -99,7 +103,9 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 | `open()`, `close()` | connect and disconnect |
 | `autoConnect` | `open()` once at start |
 | `reconnectInterval` | how long after a connection ended, or could not be made, it is made again; 0, the default: never. From `open()` until `close()`. A program nobody watches wants it |
-| `connected`, `connecting`, `problem` | the state, and why there is no device |
+| `connected`, `connecting`, `problem` | the state, and why there is no device. While `reconnectInterval` tries again the last reason stays, until there is a device or another reason |
+| `trying` | there is no device and it is being looked for: an attempt runs, or `reconnectInterval` will make the next. It does not come and go with each attempt, as `connecting` does. May still change |
+| `missing` | the paths that elements of this session name and this device does not have, or has as something else: a value, an array, a Command, a Service, a plot's curve, a recorded value. Empty while no device is connected. May still change |
 | `deviceName` | the name the device says it has |
 | `allowChanges` | whether this program may change a device at all; off by default |
 | `fieldInterval` | how often the fields are read that say no interval of their own: 500 |
@@ -125,6 +131,7 @@ ComboBox { model: uart.ports; onActivated: uart.portName = currentText }
 | `portName` | `COM6`, `/dev/ttyACM0`; a change is for the next `open()` |
 | `baudRate` | 115200 by default; 8 data bits, no parity, one stop bit, no flow control |
 | `ports`, `refreshPorts()` | this computer's serial ports, as `refreshPorts()` last found them |
+| `portDescriptions` | what each of `ports` is, in the same order: "STMicroelectronics STLink Virtual COM Port"; "" where the system says nothing. May still change |
 | `label`, `problem` | "COM6 at 115,200 baud"; why it cannot be opened, "" when it can |
 
 The device speaks the SDK's serial profile: COBS frames with a CRC, as the NUCLEO
@@ -135,7 +142,7 @@ in `problem` ("Cannot open serial port: ..."); `reconnectInterval` tries it agai
 `Telemetry.Serial` is a module of its own, in the package's `qml_serial` component
 (`TELEMETRY_UX_BUILD_SERIAL`): a program without it links no Qt Serial Port.
 
-The packages the 15-minute page installs do not hold it. Install them with
+The packages the [15-minute page](YourDeviceIn15Minutes.md) installs hold it. It needs
 `--recording-and-serial` and a checkout of [COBS](https://github.com/shpegun60/cobs),
 which the SDK's serial transport is built from (it also builds `qml_recording`, below):
 
@@ -149,18 +156,64 @@ find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS qml_serial)
 target_link_libraries(app PRIVATE TelemetryUX::qml_serial)
 ```
 
+## TelemetryConnectionBar
+
+```qml
+TelemetryConnectionBar {
+    session: dev
+    links: [SerialLink {}]
+    Layout.fillWidth: true
+    Button { text: "Settings"; onClicked: settings.open() }
+}
+```
+
+Where the device is, the button, how the connection stands and why there is no device: ready for the top of a window, from
+280 pixels wide. Enter in a field connects. New in 1.4.0, and it may still change.
+
+| | |
+| --- | --- |
+| `session` | the connection it shows and works |
+| `links` | the ways beside the network, usually one [`SerialLink`](#over-a-serial-port): then a person chooses between the network and a serial port, by what the ports are, or types one. Without them there is the network alone; a session with a `link` of its own has that one named |
+| `category` | where its memory is among the program's settings: `"Connection"`. `""`: it remembers nothing |
+| `content` | what is written inside it, after the state |
+
+- **It remembers what a person chose**, and that wins over the address the program begins with. With `autoConnect` the session
+  connects there at the next start. The settings are the program's own: `QCoreApplication::setOrganizationName()` and
+  `setApplicationName()` in `main()` say whose.
+- **A second device has a bar of its own, with a `category` of its own.** Two bars of two sessions under one name are a
+  warning in the log, for each would open the other's device next time.
+- **The reason stands still** while `reconnectInterval` tries again, and the button is *Cancel* all that time.
+- **What the program names and this device does not have** stands under the word that it is connected: "This device has no
+  room/Limit" ([`missing`](#telemetrysession)).
+
 ## TelemetryWindow
 
 An `ApplicationWindow` whose palette is the panels': the controls beside them take it. The panels
 take the Theme's colours in any window, this one or a plain `ApplicationWindow` (they derive from
 `ThemedPane`; `TracePlot` paints the same ground itself, its first child, `plotGround`); the
 window's palette is for what stands beside them.
-Select the style before the first window loads:
+Select the style before the engine is made, and load the window; both are in `<Telemetry/Program.hpp>`, new in 1.4.0, and may
+still change:
 
 ```cpp
-QQuickStyle::setStyle("TelemetryDark");
-QQuickStyle::setFallbackStyle("Basic");
+telemetry::ux::useTelemetryStyle();
+QQmlApplicationEngine engine;
+return telemetry::ux::showWindow(engine, "Thermostat", "Main") ? application.exec() : 1;
 ```
+
+`showWindow()` loads `Main.qml` of the program's module and shows it. When it cannot be made, a window says in which file and
+line and why, as the log does, and the program ends with 1 once that window is closed. Without this header:
+`QQuickStyle::setStyle("TelemetryDark")`, `QQuickStyle::setFallbackStyle("Basic")` and the engine's own `loadFromModule()`.
+
+In `CMakeLists.txt` one line does the rest, after `qt_add_qml_module()`:
+
+```cmake
+telemetry_program(thermostat CONNECTION Device.qml)
+```
+
+`CONNECTION` names the files with `pragma Singleton` that hold a `TelemetrySession`, one for each device; Qt has to be told that
+they are singletons, and this does it. In a Debug build QML can be debugged and previewed; in any other a program on Windows has
+no console window beside its own. New in 1.4.0, and it may still change.
 
 ## TelemetryField
 
@@ -264,9 +317,8 @@ the device gave.
 
 ## Recording
 
-The packages the 15-minute page installs do not hold it. Install them with
-`--recording-and-serial`, as under [Over a serial port](#over-a-serial-port); that
-builds `qml_serial` too and needs the COBS checkout shown there.
+The packages the [15-minute page](YourDeviceIn15Minutes.md) installs hold it: it is built with
+`--recording-and-serial`, as [the serial port](#over-a-serial-port) is.
 
 ```cmake
 find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS qml_recording)

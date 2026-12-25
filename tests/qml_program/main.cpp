@@ -1,0 +1,695 @@
+// What a program of one's own has for the connection and its first window
+// (doc/YourDeviceIn15Minutes.md): the ready bar, its words at every width, its
+// memory, a serial port in it; the reason that stays said while the session tries
+// again; what the program names and the device does not have; and the window that
+// cannot be made. Each scenario by its name in a process of its own. MIT.
+#include "../qml_session/PanelChecks.hpp"
+#include "Uart.hpp"
+#include <Telemetry/Program.hpp>
+#include <Telemetry/TelemetryArray.hpp>
+#include <Telemetry/TelemetryCall.hpp>
+#include <Telemetry/TelemetryField.hpp>
+#include <Telemetry/TelemetryTraces.hpp>
+#include <integration/qt/DeviceListener.hpp>
+#include <integration/tcp/DeviceServer.hpp>
+#include <integration/telemetry/v3/IdentityFile.hpp>
+#include <telemetry/Telemetry.hpp>
+#include <QtCore/QSettings>
+#include <QtCore/QTemporaryDir>
+#include <QtGui/QGuiApplication>
+#include <QtNetwork/QTcpServer>
+#include <QtNetwork/QTcpSocket>
+#include <QtQml/QQmlApplicationEngine>
+#include <QtQml/QQmlComponent>
+#include <QtQml/QQmlContext>
+#include <QtQml/QQmlExpression>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+
+namespace ux = telemetry::ux;
+namespace qt = telemetry::integration::qt;
+namespace tcp = telemetry::integration::tcp;
+using checks::await;
+using checks::visual;
+
+namespace {
+float temperature = 21.4F;
+std::array<float, 16> samples{};
+float limit = 21.5F;
+
+telemetry::CommandResult restart() noexcept
+{
+	return telemetry::CommandResult::Executed;
+}
+
+struct Asked {
+	float value = 0;
+};
+Asked twice(const Asked& asked) noexcept
+{
+	return {asked.value * 2};
+}
+
+constexpr telemetry::Model model{telemetry::group("room", telemetry::field("Temperature", std::cref(temperature)).unit("C"),
+                                                  telemetry::field("Limit", limit).unit("C").range(5, 30),
+                                                  telemetry::field("Samples", std::cref(samples))),
+                                 telemetry::group("system", telemetry::command<&restart>("Restart"), telemetry::service<&twice>("Twice"))};
+
+struct Device {
+	resource::telemetry::v3::IdentityFile identity;
+	tcp::DeviceServer<model, {.rxBytes = 4096, .txBytes = 8192, .files = 1, .pushFields = 8, .partOfModel = true}> server{
+	    resource::file(telemetry::protocol::identity::path, identity)};
+	qt::DeviceListener listener{server};
+
+	explicit Device(const char* name = "Bench", quint16 port = 0)
+	{
+		CHECK(identity.set("P-0001", name, "Test device", "1.0"));
+		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen(port));
+	}
+};
+
+// A port nobody listens on; Windows takes two seconds to say so.
+quint16 nobody()
+{
+	QTcpServer server;
+	CHECK(server.listen(QHostAddress::LocalHost));
+	return server.serverPort();
+}
+
+// A window with a bar over a session of its own.
+struct Shown {
+	QQmlApplicationEngine engine;
+	std::unique_ptr<QObject> root;
+	QQuickWindow* window = nullptr;
+	ux::TelemetrySession* session = nullptr;
+
+	explicit Shown(const QString& inside, const QString& ofSession = {}, int width = 900)
+	{
+		QQmlComponent component(&engine);
+		component.setData(QStringLiteral(R"(
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Telemetry
+import ProgramCheck
+TelemetryWindow {
+    width: %1; height: 300; visible: true
+    TelemetrySession { id: dev; objectName: "session"; %2 }
+    ColumnLayout {
+        anchors { left: parent.left; right: parent.right; margins: 0 }
+        %3
+        Label { objectName: "below"; text: "below" }
+    }
+}
+)").arg(width).arg(ofSession, inside).toUtf8(), QUrl(QStringLiteral("qrc:/ProgramCheckWindow.qml")));
+		root.reset(component.create());
+		if (!root)
+			std::printf("%s\n", qPrintable(component.errorString()));
+		CHECK(root);
+		window = qobject_cast<QQuickWindow*>(root.get());
+		session = root->findChild<ux::TelemetrySession*>(QStringLiteral("session"));
+		CHECK(window && session && QTest::qWaitForWindowExposed(window));
+		checks::calm(window);
+	}
+	QQuickItem* item(const char* name) const { return visual(window->contentItem(), name); }
+	QString text(const char* name) const
+	{
+		auto* found = item(name);
+		return found ? found->property("text").toString() : QString{};
+	}
+	void click(const char* name) const
+	{
+		auto* found = item(name);
+		CHECK(found);
+		QTest::mouseClick(window, Qt::LeftButton, {}, found->mapToScene(QPointF(found->width() / 2, found->height() / 2)).toPoint());
+	}
+	void type(const char* name, const QString& text) const
+	{
+		click(name);
+		QTest::keySequence(window, QKeySequence::SelectAll);
+		for (const auto letter : text)
+			QTest::keyClick(window, letter.toLatin1());
+	}
+	void close()
+	{
+		if (session->connected()) {
+			session->close();
+			CHECK(await([&] { return !session->connected(); }));
+		}
+	}
+};
+
+const QString plain = QStringLiteral("TelemetryConnectionBar { objectName: \"bar\"; session: dev; category: \"\"; Layout.fillWidth: true }");
+const QString both = QStringLiteral(
+    "TelemetryConnectionBar { objectName: \"bar\"; session: dev; category: \"\"; Layout.fillWidth: true; links: [Uart { objectName: \"uart\" }] }");
+
+// Everything an element of the session names and this device does not have.
+void missing()
+{
+	Device device;
+	ux::TelemetrySession session;
+	session.setPort(int(device.listener.port()));
+	unsigned told = 0;
+	QObject::connect(&session, &ux::TelemetrySession::missingChanged, &session, [&told] { ++told; });
+	ux::TelemetryField there, gone;
+	ux::TelemetryArray wave;
+	ux::TelemetryCommand command;
+	ux::TelemetryService service;
+	ux::TelemetryTraces curves;
+	there.setPath(QStringLiteral("room/Temperature"));
+	gone.setPath(QStringLiteral("room/Humidity"));
+	wave.setPath(QStringLiteral("room/Wave"));
+	command.setPath(QStringLiteral("system/Reset"));
+	service.setPath(QStringLiteral("system/Restart")); // there, and no Service
+	curves.setPaths({QStringLiteral("room/Limit"), QStringLiteral("room/Humidity"), QStringLiteral("room/Pressure")});
+	for (ux::SessionElement* each : std::initializer_list<ux::SessionElement*>{&there, &gone, &wave, &command, &service, &curves})
+		each->setSession(&session);
+	QTest::qWait(50);
+	// Nothing is missing on a device that is not there.
+	CHECK(session.missing().isEmpty() && told == 0);
+	CHECK(session.open() && await([&] { return session.connected() && there.available(); }));
+	const QStringList all{QStringLiteral("room/Humidity"), QStringLiteral("room/Pressure"), QStringLiteral("room/Wave"),
+	                      QStringLiteral("system/Reset"), QStringLiteral("system/Restart")};
+	CHECK(await([&] { return session.missing() == all; }) && session.problem().isEmpty());
+	// One that finds its path, one that goes to another session, one that is no more.
+	command.setPath(QStringLiteral("system/Restart"));
+	service.setPath(QStringLiteral("system/Twice"));
+	wave.setSession(nullptr);
+	CHECK(await([&] { return session.missing() == QStringList({QStringLiteral("room/Humidity"), QStringLiteral("room/Pressure")}); }));
+	curves.setPaths({QStringLiteral("room/Limit")});
+	{
+		ux::TelemetryField another;
+		another.setSession(&session);
+		another.setPath(QStringLiteral("room/Dew"));
+		CHECK(await([&] { return session.missing() == QStringList({QStringLiteral("room/Dew"), QStringLiteral("room/Humidity")}); }));
+	}
+	CHECK(await([&] { return session.missing() == QStringList(QStringLiteral("room/Humidity")); }));
+	// The device gone: nothing is known to be missing.
+	session.close();
+	CHECK(await([&] { return !session.connected() && session.missing().isEmpty(); }));
+	// Told once for all that a device brings.
+	const auto before = told;
+	CHECK(session.open() && await([&] { return session.missing().size() == 1; }));
+	QTest::qWait(50);
+	CHECK(told == before + 1);
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+}
+
+// Tried again and again, the reason stays, and so does the way to stop trying.
+void reason()
+{
+	ux::TelemetrySession session;
+	session.setPort(nobody());
+	session.setReconnectInterval(50);
+	unsigned tries = 0, silent = 0, idle = 0;
+	bool known = false;
+	QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, [&] {
+		tries += session.connecting();
+		known |= !session.problem().isEmpty();
+		silent += known && session.problem().isEmpty();
+		idle += !session.trying();
+	});
+	CHECK(!session.trying() && session.open() && session.trying());
+	CHECK(await([&] { return known && tries >= 4; }, 30000));
+	std::printf("  tried %u times, %u of its changes without the reason, %u as if it had given up\n", tries, silent, idle);
+	CHECK(silent == 0 && idle == 0 && session.status() != ux::Status::Ok);
+	const auto port = quint16(session.port());
+	const auto said = session.problem();
+	// Closed, it is not looked for, and why there was none is still there to read.
+	session.close();
+	CHECK(await([&] { return !session.connecting(); }) && !session.trying() && session.problem() == said);
+	QTest::qWait(200);
+	CHECK(!session.trying() && !session.connecting());
+	// The device comes: nothing is wrong any more.
+	Device device("Bench", port);
+	CHECK(session.open() && session.problem().isEmpty());
+	CHECK(await([&] { return session.connected(); }) && !session.trying() && session.problem().isEmpty());
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+	// Without reconnectInterval one attempt is all.
+	session.setReconnectInterval(0);
+	session.setPort(nobody());
+	CHECK(session.open() && await([&] { return !session.connecting(); }, 30000) && !session.trying() && !session.problem().isEmpty());
+	// Asked anew by a person, the old reason is not said of the new address.
+	CHECK(session.open() && session.problem().isEmpty());
+	session.close();
+}
+
+// The network: an address and a port typed, Enter, the state, what is missing, the end.
+void network()
+{
+	Device device;
+	Shown shown(plain + QStringLiteral("\nTelemetryField { session: dev; path: \"room/Temperature\" }"));
+	CHECK(!shown.item("connectionWay") && shown.text("connectionAddress") == QStringLiteral("127.0.0.1"));
+	CHECK(shown.text("connectionPort") == QStringLiteral("5577") && shown.text("connectionButton") == QStringLiteral("Connect"));
+	CHECK(shown.text("connectionState") == QStringLiteral("Not connected") && !shown.item("connectionProblem"));
+	shown.type("connectionAddress", QStringLiteral("localhost"));
+	CHECK(shown.session->host() == QStringLiteral("localhost"));
+	shown.type("connectionAddress", QStringLiteral("127.0.0.1"));
+	shown.type("connectionPort", QString::number(device.listener.port()));
+	CHECK(shown.session->port() == int(device.listener.port()) && !shown.session->connecting());
+	QTest::keyClick(shown.window, Qt::Key_Return);
+	CHECK(shown.text("connectionButton") == QStringLiteral("Cancel"));
+	CHECK(await([&] { return shown.session->connected(); }));
+	CHECK(await([&] { return shown.text("connectionState") == QStringLiteral("Connected to Bench"); }));
+	CHECK(shown.text("connectionButton") == QStringLiteral("Disconnect") && !shown.item("connectionMissing"));
+	// The keyboard is on the button now, for the fields are shut.
+	CHECK(!shown.item("connectionAddress")->isEnabled() && shown.item("connectionButton")->hasActiveFocus());
+	QTest::keyClick(shown.window, Qt::Key_Space);
+	CHECK(await([&] { return !shown.session->connected(); }));
+	CHECK(await([&] { return shown.text("connectionButton") == QStringLiteral("Connect"); }) &&
+	      shown.item("connectionAddress")->isEnabled() && !shown.item("connectionProblem"));
+	// Another way than the program's: its own address, set by the program, is in the field.
+	shown.session->setHost(QStringLiteral("192.168.1.50"));
+	shown.session->setPort(1234);
+	CHECK(shown.text("connectionAddress") == QStringLiteral("192.168.1.50") && shown.text("connectionPort") == QStringLiteral("1234"));
+	// From the keyboard alone: address, port, button.
+	shown.item("connectionAddress")->forceActiveFocus(Qt::TabFocusReason);
+	QTest::keyClick(shown.window, Qt::Key_Tab);
+	CHECK(shown.item("connectionPort")->hasActiveFocus());
+	QTest::keyClick(shown.window, Qt::Key_Tab);
+	CHECK(shown.item("connectionButton")->hasActiveFocus());
+}
+
+// Nobody answers and it is tried again: the bar's words stand still.
+void steady()
+{
+	Shown shown(plain, QStringLiteral("reconnectInterval: 50; port: %1").arg(nobody()));
+	shown.click("connectionButton");
+	CHECK(shown.text("connectionState") == QStringLiteral("Connecting…"));
+	CHECK(await([&] { return shown.item("connectionProblem") != nullptr; }, 30000));
+	checks::calm(shown.window);
+	const auto problem = shown.text("connectionProblem");
+	const auto below = shown.item("below")->mapToScene(QPointF{}).y();
+	QElapsedTimer taken;
+	unsigned tries = 0;
+	QObject::connect(shown.session, &ux::TelemetrySession::stateChanged, &shown.engine, [&] {
+		tries += shown.session->connecting();
+		CHECK(shown.text("connectionProblem") == problem && shown.text("connectionState") == QStringLiteral("Trying again…"));
+		CHECK(shown.text("connectionButton") == QStringLiteral("Cancel"));
+		CHECK(!shown.item("connectionAddress")->isEnabled());
+	});
+	taken.start();
+	CHECK(await([&] { return tries >= 3; }, 30000));
+	CHECK(!problem.isEmpty() && shown.item("below")->mapToScene(QPointF{}).y() == below);
+	QObject::disconnect(shown.session, nullptr, &shown.engine, nullptr);
+	shown.click("connectionButton");
+	CHECK(await([&] { return shown.text("connectionButton") == QStringLiteral("Connect"); }));
+	CHECK(shown.text("connectionState") == QStringLiteral("Not connected") && shown.text("connectionProblem") == problem);
+}
+
+// What this device does not have, beside the word that it is connected.
+void named()
+{
+	Device device;
+	const auto fields = [](std::initializer_list<const char*> paths) {
+		QString out;
+		for (const auto* path : paths)
+			out += QStringLiteral("TelemetryField { session: dev; path: \"%1\" }\n").arg(QLatin1String(path));
+		return out;
+	};
+	const auto words = [&](std::initializer_list<const char*> paths) {
+		Shown shown(plain + QStringLiteral("\nItem { ") + fields(paths) + QStringLiteral(" }"),
+		            QStringLiteral("port: %1; autoConnect: true").arg(device.listener.port()));
+		CHECK(await([&] { return shown.session->connected() && shown.item("connectionMissing"); }));
+		CHECK(shown.text("connectionState").startsWith(QStringLiteral("Connected to ")));
+		const auto said = shown.text("connectionMissing");
+		shown.close();
+		CHECK(await([&] { return !shown.item("connectionMissing"); }));
+		return said;
+	};
+	CHECK(words({"room/Temperature", "room/Dew"}) == QStringLiteral("This device has no room/Dew"));
+	CHECK(words({"room/Dew", "room/Air"}) == QStringLiteral("This device has no room/Air and room/Dew"));
+	CHECK(words({"a/A", "a/B", "a/C", "a/D"}) == QStringLiteral("This device has no a/A, a/B, a/C and a/D"));
+	CHECK(words({"a/A", "a/B", "a/C", "a/D", "a/E", "a/F"}) == QStringLiteral("This device has no a/A, a/B, a/C and 3 more"));
+}
+
+// A serial port beside the network: the ports by what they are, one typed, none there.
+void serial()
+{
+	Device device;
+	Uart::there = {QStringLiteral("COM3"), QStringLiteral("COM6")};
+	Uart::said = {QString{}, QStringLiteral("STMicroelectronics STLink Virtual COM Port")};
+	Uart::behind = device.listener.port();
+	Shown shown(both);
+	auto* uart = shown.root->findChild<Uart*>(QStringLiteral("uart"));
+	auto* way = shown.item("connectionWay");
+	CHECK(uart && way && way->property("displayText") == QStringLiteral("Network") && !shown.session->link());
+	way->forceActiveFocus(Qt::TabFocusReason);
+	QTest::keyClick(shown.window, Qt::Key_Down);
+	CHECK(way->property("displayText") == QStringLiteral("Serial port") && shown.session->link() == uart);
+	auto* port = shown.item("connectionSerialPort");
+	auto* baud = shown.item("connectionBaudRate");
+	CHECK(port && baud && !shown.item("connectionAddress") && !shown.item("connectionPort"));
+	CHECK(await([&] { return port->property("count") == 2; }));
+	// Nothing is chosen for the person, and pressing Connect says what is wanted.
+	CHECK(port->property("editText").toString().isEmpty() && uart->portName().isEmpty() && baud->property("editText") == QStringLiteral("115200"));
+	shown.click("connectionButton");
+	CHECK(shown.text("connectionProblem") == QStringLiteral("No serial port is named.") && !shown.session->trying());
+	// Chosen from the list, by the keyboard.
+	port->forceActiveFocus(Qt::TabFocusReason);
+	QTest::keyClick(shown.window, Qt::Key_Down);
+	QTest::keyClick(shown.window, Qt::Key_Down);
+	CHECK(uart->portName() == QStringLiteral("COM6") && port->property("editText") == QStringLiteral("COM6"));
+	// What was wanted is there now.
+	CHECK(!shown.item("connectionProblem"));
+	CHECK(port->property("words") == QStringLiteral("STMicroelectronics STLink Virtual COM Port"));
+	// Its list says what each one is, whole.
+	QQmlExpression(qmlContext(port), port, QStringLiteral("popup.open()")).evaluate();
+	auto* popup = port->property("popup").value<QObject*>();
+	CHECK(popup && await([&] { return popup->property("opened").toBool(); }));
+	auto* list = popup->property("contentItem").value<QQuickItem*>();
+	checks::calm(shown.window);
+	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+		CHECK(shown.window->grabWindow().save(shots + QStringLiteral("/bar-ports.png")));
+	QStringList rows;
+	checks::collect(list, rows);
+	std::printf("  the list: %s\n", qPrintable(rows.join(QStringLiteral(" | "))));
+	CHECK(rows.contains(QStringLiteral("COM3")) && rows.contains(QStringLiteral("STMicroelectronics STLink Virtual COM Port")));
+	const std::function<void(QQuickItem*)> whole = [&](QQuickItem* item) {
+		if (item->property("truncated").toBool())
+			std::printf("  cut: %s\n", qPrintable(item->property("text").toString()));
+		CHECK(!item->property("truncated").toBool());
+		for (auto* child : item->childItems())
+			whole(child);
+	};
+	whole(list);
+	QQmlExpression(qmlContext(port), port, QStringLiteral("popup.close()")).evaluate();
+	CHECK(await([&] { return !popup->property("visible").toBool(); }));
+	// Another baud rate, typed.
+	shown.type("connectionBaudRate", QStringLiteral("57600"));
+	CHECK(uart->baudRate() == 57600 && uart->portName() == QStringLiteral("COM6"));
+	QTest::keyClick(shown.window, Qt::Key_Return);
+	CHECK(await([&] { return shown.session->connected(); }) && !port->isEnabled() && !baud->isEnabled());
+	shown.close();
+	// The device unplugged: said, and the choice stays for when it is back.
+	Uart::there = {QStringLiteral("COM3")};
+	Uart::said = {QString{}};
+	CHECK(await([&] { return shown.text("connectionHint").contains(QStringLiteral("does not list this port")); }));
+	CHECK(uart->portName() == QStringLiteral("COM6") && port->property("editText") == QStringLiteral("COM6"));
+	// One typed that no list has.
+	shown.type("connectionSerialPort", QStringLiteral("/dev/ttyACM0"));
+	CHECK(uart->portName() == QStringLiteral("/dev/ttyACM0"));
+	Uart::there = {QStringLiteral("COM3"), QStringLiteral("ttyACM0")};
+	Uart::said = {QString{}, QStringLiteral("STM32 STLink")};
+	CHECK(await([&] { return !shown.item("connectionHint"); }) && uart->portName() == QStringLiteral("/dev/ttyACM0") &&
+	      port->property("editText") == QStringLiteral("/dev/ttyACM0"));
+	// None there at all.
+	Uart::there = Uart::said = {};
+	uart->setPortName({});
+	CHECK(await([&] { return shown.text("connectionHint").startsWith(QStringLiteral("No serial port on this computer.")); }));
+	CHECK(port->property("editText").toString().isEmpty());
+}
+
+// The last choice is there at the next start, for each device by itself.
+void memory()
+{
+	QSettings().clear();
+	Device device("Kitchen"), hall("Hall");
+	Uart::there = {QStringLiteral("COM6")};
+	Uart::said = {QString{}};
+	Uart::behind = hall.listener.port();
+	const auto bar = [](const char* category) -> QString {
+		return QStringLiteral("TelemetryConnectionBar { objectName: \"bar\"; session: dev; %1 Layout.fillWidth: true; links: [Uart { objectName: \"uart\" }] }")
+		    .arg(QLatin1String(category));
+	};
+	const auto kitchen = bar("category: \"Kitchen\";"), byItself = bar("");
+	{
+		Shown shown(kitchen);
+		shown.type("connectionPort", QString::number(device.listener.port()));
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.session->connected(); }));
+		shown.close();
+	}
+	{
+		// Another name of the settings: nothing of the first one's.
+		Shown shown(byItself);
+		CHECK(shown.session->port() == 5577);
+		auto* way = shown.item("connectionWay");
+		way->forceActiveFocus(Qt::TabFocusReason);
+		QTest::keyClick(shown.window, Qt::Key_Down);
+		shown.type("connectionSerialPort", QStringLiteral("COM6"));
+		shown.type("connectionBaudRate", QStringLiteral("230400"));
+		QTest::keyClick(shown.window, Qt::Key_Return);
+		CHECK(await([&] { return shown.session->connected(); }));
+		shown.close();
+	}
+	{
+		Shown shown(kitchen);
+		CHECK(shown.session->port() == int(device.listener.port()) && !shown.session->link() && !shown.session->trying());
+		CHECK(shown.text("connectionPort") == QString::number(device.listener.port()));
+	}
+	{
+		// The way of the last time is where autoConnect goes, not the address the program begins with.
+		Shown shown(byItself, QStringLiteral("autoConnect: true; port: %1").arg(device.listener.port()));
+		CHECK(await([&] { return shown.session->connected() && !shown.session->deviceName().isEmpty(); }));
+		CHECK(shown.session->deviceName() == QStringLiteral("Hall"));
+		auto* uart = shown.root->findChild<Uart*>(QStringLiteral("uart"));
+		CHECK(shown.session->link() == uart && uart->baudRate() == 230400);
+		CHECK(shown.item("connectionSerialPort")->property("editText") == QStringLiteral("COM6"));
+		CHECK(shown.item("connectionBaudRate")->property("editText") == QStringLiteral("230400"));
+		CHECK(shown.item("connectionWay")->property("displayText") == QStringLiteral("Serial port"));
+		shown.close();
+	}
+	{
+		// A session that could not even begin, for its link named no port, begins now.
+		Shown shown(bar("").replace(QStringLiteral("links: [Uart { objectName: \"uart\" }]"), QStringLiteral("links: [dev.link]")),
+		            QStringLiteral("autoConnect: true; link: Uart { objectName: \"uart\" }"));
+		CHECK(await([&] { return shown.session->connected() && shown.session->deviceName() == QStringLiteral("Hall"); }));
+		shown.close();
+	}
+	{
+		// "" keeps nothing and takes nothing.
+		Shown shown(bar("category: \"\";"));
+		CHECK(shown.session->port() == 5577 && !shown.session->link());
+	}
+}
+
+// Two devices under one name of the settings: the log says it, and why.
+void shared()
+{
+	QStringList said;
+	static QStringList* heard;
+	heard = &said;
+	const auto before = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext&, const QString& text) {
+		if (type == QtWarningMsg)
+			*heard << text;
+	});
+	const auto two = [](const char* first, const char* second) {
+		return QStringLiteral("TelemetrySession { id: hall }\nTelemetryConnectionBar { session: dev; %1 }\nTelemetryConnectionBar { session: hall; %2 }\n")
+		    .arg(QLatin1String(first), QLatin1String(second));
+	};
+	{
+		Shown shown(two("", ""));
+	}
+	const auto together = said;
+	said.clear();
+	{
+		Shown shown(two("category: \"Kitchen\"", "category: \"Hall\""));
+	}
+	const auto apart = said;
+	said.clear();
+	{
+		// Two bars of one session, as on two pages, are one choice.
+		Shown shown(QStringLiteral("TelemetryConnectionBar { session: dev }\nTelemetryConnectionBar { session: dev }"));
+	}
+	const auto one = said;
+	said.clear();
+	// A program that never said its name has no settings to keep it in.
+	const auto name = QCoreApplication::organizationName();
+	QCoreApplication::setOrganizationName({});
+	{
+		Shown shown(QStringLiteral("TelemetryConnectionBar { session: dev }"));
+	}
+	QCoreApplication::setOrganizationName(name);
+	const auto nameless = said;
+	qInstallMessageHandler(before);
+	for (const auto& line : together + apart + one + nameless)
+		std::printf("  %s\n", qPrintable(line));
+	CHECK(together.size() == 1 && together[0].contains(QStringLiteral("\"Connection\"")) && together[0].contains(QStringLiteral("category")));
+	CHECK(apart.isEmpty() && one.isEmpty());
+	CHECK(nameless.size() == 1 && nameless[0].contains(QStringLiteral("setOrganizationName")));
+}
+
+// Every word whole and nothing over anything else, from a phone's width to a wall's.
+void widths()
+{
+	Device device("Thermostat");
+	Uart::there = {QStringLiteral("COM16")};
+	Uart::said = {QStringLiteral("STMicroelectronics STLink Virtual COM Port")};
+	const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS");
+	const auto extras = QStringLiteral(
+	    "TelemetryConnectionBar { objectName: \"bar\"; session: dev; category: \"\"; Layout.fillWidth: true; links: [Uart { portName: \"COM16\"; baudRate: 2000000 }]\n"
+	    "  Button { objectName: \"own\"; text: \"Settings\" }\n  Button { text: \"About\" } }\n"
+	    "TelemetryField { session: dev; path: \"room/Humidity\" }\n");
+	static constexpr std::array<const char*, 11> parts{"connectionWay", "connectionAddress", "connectionPort", "connectionSerialPort",
+	                                                   "connectionBaudRate", "connectionLink", "connectionButton", "connectionState",
+	                                                   "connectionExtras", "connectionMissing", "connectionProblem"};
+	unsigned looked = 0;
+	const auto look = [&](Shown& shown, const char* state) {
+		for (const int width : {280, 300, 340, 400, 460, 520, 580, 640, 720, 800, 960, 1200, 1600}) {
+			shown.window->resize(width, 300);
+			CHECK(await([&] { return shown.window->width() == width; }));
+			checks::calm(shown.window);
+			const auto fail = [&](const char* what, const char* part) {
+				std::printf("  %s, %d px: %s: %s\n", state, width, part, what);
+				if (!shots.isEmpty())
+					(void)shown.window->grabWindow().save(shots + QStringLiteral("/bar-failed.png"));
+				CHECK(!"the bar fits");
+			};
+			std::vector<std::pair<const char*, QRectF>> places;
+			for (const auto* part : parts) {
+				auto* item = shown.item(part);
+				if (!item || item->width() <= 0)
+					continue;
+				const QRectF place(item->mapToScene(QPointF{}), QSizeF(item->width(), item->height()));
+				if (place.left() < 0 || place.right() > width + 0.5)
+					fail("past the window", part);
+				for (const auto& [other, taken] : places)
+					if (taken.adjusted(0.5, 0.5, -0.5, -0.5).intersects(place))
+						fail("over another part", part);
+				places.emplace_back(part, place);
+				if (item->property("truncated").toBool())
+					fail("cut", part);
+				// A combo's or a field's text: as wide as what holds it.
+				auto* field = item->property("contentItem").value<QQuickItem*>();
+				auto* text = field && field->property("contentWidth").isValid() ? field : item;
+				if (const auto wide = text->property("contentWidth"); wide.isValid() && item->property("wrapMode").toInt() == 0 &&
+				    wide.toDouble() > text->width() - text->property("leftPadding").toDouble() - text->property("rightPadding").toDouble() + 0.5)
+					fail(qPrintable(QStringLiteral("cut: %1 of %2 px").arg(text->width()).arg(wide.toDouble())), part);
+			}
+			// The rest of the window stands under the bar, whatever it became.
+			if (shown.item("below")->mapToScene(QPointF{}).y() < shown.item("bar")->mapToScene(QPointF(0, shown.item("bar")->height())).y())
+				fail("the bar is higher than it says", "below");
+			++looked;
+			if (!shots.isEmpty())
+				CHECK(shown.window->grabWindow().save(shots + QStringLiteral("/bar-%1-%2.png").arg(QLatin1String(state)).arg(width, 4, 10, QLatin1Char('0'))));
+		}
+	};
+	{
+		Shown shown(plain);
+		look(shown, "network");
+	}
+	{
+		Shown shown(extras);
+		look(shown, "ways");
+		auto* way = shown.item("connectionWay");
+		way->forceActiveFocus(Qt::TabFocusReason);
+		QTest::keyClick(shown.window, Qt::Key_Down);
+		CHECK(shown.item("connectionSerialPort"));
+		look(shown, "serial");
+		QTest::keyClick(shown.window, Qt::Key_Up);
+		shown.session->setPort(int(device.listener.port()));
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.session->connected() && shown.item("connectionMissing"); }));
+		look(shown, "connected");
+		shown.close();
+		shown.session->setPort(nobody());
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.item("connectionProblem") != nullptr; }, 30000));
+		look(shown, "problem");
+	}
+	std::printf("  %u pictures of the bar\n", looked);
+	CHECK(looked == 65);
+}
+
+// The colours of a window that is not TelemetryWindow, and a link the program has by itself.
+void elsewhere()
+{
+	Device device;
+	Uart::behind = device.listener.port();
+	Shown shown(plain, QStringLiteral("link: Uart { portName: \"COM6\" }"));
+	CHECK(shown.text("connectionLink") == QStringLiteral("COM6 at 115200 baud") && !shown.item("connectionAddress") && !shown.item("connectionWay"));
+	shown.click("connectionButton");
+	CHECK(await([&] { return shown.session->connected(); }) && shown.session->link());
+	shown.close();
+}
+
+// The first window: made, made although it forgot to be visible, and one that says why not.
+void first()
+{
+	const auto show = [](QQmlApplicationEngine& engine, const char* type) {
+		return ux::showWindow(engine, QStringLiteral("ProgramCheck"), QString::fromLatin1(type));
+	};
+	{
+		QQmlApplicationEngine engine;
+		CHECK(show(engine, "Good") && engine.rootObjects().size() == 1);
+		CHECK(qobject_cast<QQuickWindow*>(engine.rootObjects()[0])->isVisible());
+	}
+	{
+		QQmlApplicationEngine engine;
+		CHECK(show(engine, "Unseen") && qobject_cast<QQuickWindow*>(engine.rootObjects()[0])->isVisible());
+	}
+	// What the log says of each is wanted here, and no warning of the check's.
+	QStringList said;
+	static QStringList* heard;
+	heard = &said;
+	const auto before = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) { *heard << text; });
+	struct Case {
+		const char *type, *words;
+	};
+	std::vector<std::pair<QString, bool>> results;
+	for (const auto& [type, words] : std::array<Case, 6>{{{"Wrong", "Wrong.qml, line 6: "},
+	                                                      {"Deeper", "Part.qml, line 4: "},
+	                                                      {"NoWindow", "Put it into a TelemetryWindow { }"},
+	                                                      {"NoModule", "NoModule.qml, line 2: "},
+	                                                      {"Later", "Later.qml, line 5: "},
+	                                                      {"Nowhere", "Nowhere"}}}) {
+		said.clear();
+		QQmlApplicationEngine engine;
+		const bool there = show(engine, type);
+		QQuickWindow* window = nullptr;
+		for (auto* each : QGuiApplication::topLevelWindows())
+			if (each->isVisible() && each->property("reason").isValid())
+				window = qobject_cast<QQuickWindow*>(each);
+		const auto reason = window ? window->property("reason").toString() : QString{};
+		const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS");
+		if (window && !shots.isEmpty())
+			checks::calm(window), (void)window->grabWindow().save(shots + QStringLiteral("/window-%1.png").arg(QLatin1String(type)));
+		const auto log = said.join(QLatin1Char('\n'));
+		const auto file = QString::fromLatin1(type) + QStringLiteral(".qml");
+		auto* shownReason = window ? visual(window->contentItem(), "reason") : nullptr;
+		const bool seen = shownReason && shownReason->width() > 600 && shownReason->property("contentWidth").toDouble() > 100;
+		const bool good = there && seen && window->property("heading").toString().contains(file) &&
+		                  reason.contains(QLatin1String(words)) && log.contains(QLatin1String(type));
+		results.emplace_back(QStringLiteral("%1: %2\n    log: %3").arg(QLatin1String(type), reason, log), good);
+	}
+	qInstallMessageHandler(before);
+	for (const auto& [text, good] : results)
+		std::printf("  %s%s\n", good ? "" : "NOT AS WANTED: ", qPrintable(text));
+	for (const auto& [text, good] : results)
+		CHECK(good);
+	// Closed, the program ends as one that failed.
+	QTimer::singleShot(0, qApp, [] {
+		for (auto* each : QGuiApplication::topLevelWindows())
+			each->close();
+	});
+	QQmlApplicationEngine engine;
+	const auto quiet = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString&) {});
+	CHECK(show(engine, "Wrong"));
+	const auto code = QCoreApplication::exec();
+	qInstallMessageHandler(quiet);
+	CHECK(code == 1);
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+	qInstallMessageHandler(checks::messages);
+	QGuiApplication application(argc, argv);
+	// Its settings are a file of its own, never this computer's.
+	QTemporaryDir folder;
+	QSettings::setDefaultFormat(QSettings::IniFormat);
+	QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, folder.path());
+	QCoreApplication::setOrganizationName(QStringLiteral("Own"));
+	QCoreApplication::setApplicationName(QStringLiteral("ProgramCheck"));
+	ux::useTelemetryStyle();
+	return checks::run("Qml program", application.arguments().value(1),
+	                   {{"missing", missing}, {"reason", reason}, {"network", network}, {"steady", steady}, {"named", named},
+	                    {"serial", serial}, {"memory", memory}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere},
+	                    {"first", first}});
+}

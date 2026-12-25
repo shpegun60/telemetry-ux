@@ -1,0 +1,31 @@
+# A program's connection and its first window
+
+What [your device in 15 minutes](../../doc/YourDeviceIn15Minutes.md) gives a program of one's own beside the elements:
+`TelemetryConnectionBar`, `TelemetrySession.missing` and `trying`, `<Telemetry/Program.hpp>` and `telemetry_program()`.
+
+```sh
+python3 -B tests/qml_program/run.py --build-dir /tmp/qml-program \
+  --sdk-prefix /path/to/sdk --ux-prefix /path/to/ux --qt-prefix /path/to/qt
+```
+
+The SDK prefix needs `qt_connection` and `qt_device_server`, the UX prefix `TELEMETRY_UX_BUILD_QT_CONNECTION`. No board, no
+serial port, no window on the desktop, and nothing of this computer's settings.
+
+[`run.py`](run.py) first configures ten small projects: two that are right, and eight with a slip in the line
+`telemetry_program()`, each of which has to stop with words that say what to write. Then the scenarios, each in a process of its own:
+
+| Scenario | It holds |
+| --- | --- |
+| `missing` | what every kind of element names and the device does not have, told once for all that a device brings; an element that goes, moves or finds its path; nothing while there is no device |
+| `reason` | tried again every 50 ms, the reason never goes away and `trying` never says no; closed, opened anew, without `reconnectInterval` |
+| `network` | an address and a port typed, Enter, the state, the end; all of it by the keyboard |
+| `steady` | the bar while nobody answers: the same words, the same button, the same height at every attempt |
+| `named` | what is missing, in words: one, two, four, six names |
+| `serial` | the ports by what they are, one chosen by the keyboard, one typed, one unplugged, none there; another baud rate |
+| `memory` | the last choice at the next start, for each device by itself; where `autoConnect` goes |
+| `shared` | two devices under one name of the settings, and a program without a name: a warning each |
+| `widths` | from 280 to 1,600 px, in five states: no word cut, nothing over anything else, nothing past the edge |
+| `elsewhere` | a link the program has by itself |
+| `first` | the window made, one that forgot `visible: true`, and six that cannot be made: which file, which line, why; the program ends with 1 |
+
+`TELEMETRY_SHOTS=<folder>` keeps the pictures of `widths` and `first`.
