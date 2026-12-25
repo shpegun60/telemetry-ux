@@ -2836,16 +2836,26 @@ void plotOwnCurves()
 	provider->refreshWatch();
 	CHECK(await([&] { return traces->count(voltage) >= 1 && !provider->watchActive() && !provider->watchPending(); }));
 	CHECK(plotFrames >= 1 && watchFrames == 0);
-	// Start: read again and again, with no Watchlist row; Stop ends it.
+	// Start: read again and again, with no Watchlist row; Stop ends it. The
+	// Watchlist itself reads nothing, and says so.
 	provider->startWatch();
-	CHECK(provider->watchActive());
+	CHECK(provider->watchActive() && !provider->watchlistActive() && !provider->watchlistPending());
 	const auto had = traces->count(voltage);
-	CHECK(await([&] { return traces->count(voltage) >= had + 2; }));
+	bool plotAlone = true;
+	CHECK(await([&] {
+		plotAlone = plotAlone && !provider->watchlistActive() && !provider->watchlistPending();
+		return traces->count(voltage) >= had + 2;
+	}));
+	CHECK(plotAlone);
 	provider->stopWatch();
 	CHECK(await([&] { return !provider->watchActive() && !provider->watchPending(); }));
 	// Into the Watchlist: the Watchlist reads it, the Plot no longer does.
 	CHECK(provider->addWatchPaths({voltage}).value("added").toInt() == 1);
 	CHECK(provider->watchCount() == 1 && provider->plotReadCount() == 0);
+	provider->startWatch();
+	CHECK(provider->watchlistActive() && provider->watchlistPending());
+	provider->stopWatch();
+	CHECK(await([&] { return !provider->watchlistActive() && !provider->watchPending(); }));
 	// Out of it while plotted: the Plot reads it again.
 	provider->removeWatch(0);
 	CHECK(provider->watchCount() == 0 && provider->plotReadCount() == 1);

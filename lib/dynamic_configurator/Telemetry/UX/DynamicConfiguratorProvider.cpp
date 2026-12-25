@@ -4522,6 +4522,16 @@ bool DynamicConfiguratorProvider::watchPending() const
 	return d->watch.pending() || d->plotWatch.pending();
 }
 
+bool DynamicConfiguratorProvider::watchlistActive() const
+{
+	return d->watch.active();
+}
+
+bool DynamicConfiguratorProvider::watchlistPending() const
+{
+	return d->watch.pending();
+}
+
 bool DynamicConfiguratorProvider::canAddWatch() const
 {
 	return d->current() && !d->busy() && !d->updating && d->category == 1 &&

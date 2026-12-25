@@ -280,6 +280,10 @@ public:
 
 	bool watchActive() const;
 	bool watchPending() const;
+	// The Watchlist's own rows alone, without those the Plot reads itself (RD-1a): for who
+	// keeps the Watchlist's readings, as a recording does, and has to know when they end.
+	bool watchlistActive() const;
+	bool watchlistPending() const;
 	bool canAddWatch() const;
 	int watchCount() const;
 	// RD-1a: how many plotted values the Plot reads itself - those the

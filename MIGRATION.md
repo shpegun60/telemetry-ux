@@ -24,6 +24,9 @@ format is the same version 7.
 - **One session takes 8,192 values**, a full Watchlist, with 2 KiB of description for each; it was 4,096 values and
   1 MiB for all of them together. The catalogue of `HistoryReader` and the Trend take as many. `recordableValues(session)`
   says how many of a list's values fit, so a host need not try them.
+- `DynamicConfiguratorProvider` has `watchlistActive()` and `watchlistPending()`: the Watchlist's own rows alone.
+  `watchActive()` and `watchPending()` are true for the values the Plot reads itself as well, so who keeps the
+  Watchlist's readings could not see them end.
 - The reader of 1.2.0 lists 4,096 series of a recording whose session has more; the values are all in the file.
 
 ## 1.2.0, with SDK 1.1.0 (December 2026)
