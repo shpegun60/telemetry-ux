@@ -1311,6 +1311,76 @@ void keptFew(const ManyValues& of)
 	CHECK(traces.settled() && traces.selectRun(sessions - 1) && traces.settled() && traces.values().size() == values);
 	CHECK(store.stop() && reaches(store, rec::RecordingStore::State::Finished));
 }
+// A session's only reading comes after the session was looked at, and after a newer one took its
+// place in the first read of the file: it is there, and on the curve, when the file is read again.
+// The session is shown all the while, or the newer one is, or every run.
+void readLate(const ManyValues& of)
+{
+	constexpr int values = rec::recordingValues / 2 + 1; // the first read brings one session whole
+	enum class Shown { Older, Newer, Every };
+	bool good = true;
+	for (const auto shown : {Shown::Older, Shown::Newer, Shown::Every}) {
+		rec::RecordedSession session;
+		session.nativeSession = session.admission = QStringLiteral("1");
+		session.fingerprint = QByteArray(8, 'l');
+		session.monotonicNs = 1000;
+		session.key = 1;
+		for (int i = 0; i < values; ++i) {
+			session.fields.push_back({quint64(i), QStringLiteral("load/V%1").arg(i, 4, 10, QChar(u'0')), rec::RecordedScalar::F32, false});
+			session.fields.back().endpoint = quint32(i);
+		}
+		rec::RecordingContext context;
+		context.folder = of.folder;
+		context.file = QStringLiteral("late-%1.sqlite").arg(int(shown));
+		context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+		context.sourceId = QStringLiteral("local_1");
+		context.sourceConfidence = QStringLiteral("connection-local");
+		context.monotonicOriginNs = 1000;
+		context.startedUtcMs = session.utcMs = 1'763'200'000'000;
+		context.initialSession = session;
+		rec::RecordingStore store;
+		CHECK(store.start(context) && reaches(store, rec::RecordingStore::State::Recording));
+		const auto read = [&](qint64 sequence, qint64 key) {
+			rec::RecordedFrame frame;
+			frame.sequence = sequence;
+			frame.session = key;
+			frame.startedNs = frame.completedNs = 1000 + sequence * 100'000'000;
+			frame.utcMs = context.startedUtcMs + sequence * 100;
+			frame.count = 1;
+			frame.rows[0].field = 1;
+			frame.rows[0].width = 4;
+			return store.submit(frame) == rec::RecordingStore::Submission::Queued && written(store);
+		};
+		ManyTraces traces(of);
+		CHECK(traces.open(context.file) && traces.settled() && traces.runs().size() == 1);
+		CHECK(traces.add(of.one).isEmpty() && traces.settled() && traces.drawn(of.one) == 0);
+		CHECK(shown != Shown::Every || (traces.selectAllRuns() && traces.settled()));
+		session.key = 2;
+		CHECK(store.beginSession(session) && read(1, 2));
+		traces.refresh();
+		CHECK(traces.settled() && traces.runs().size() == 2);
+		CHECK(shown != Shown::Newer || (traces.selectRun(0) && traces.settled() && traces.drawn(of.one) == 1));
+		CHECK(read(2, 1) && store.stop() && reaches(store, rec::RecordingStore::State::Finished));
+		traces.refresh();
+		CHECK(traces.settled());
+		if (shown == Shown::Newer)
+			CHECK(traces.selectRun(1) && traces.settled());
+		const int want = shown == Shown::Every ? 2 : 1;
+		await([&] { return traces.drawn(of.one) == want; }, 2000);
+		const auto list = traces.valuesOf(1);
+		const bool says = shown == Shown::Every || std::any_of(list.begin(), list.end(), [&](const auto& value) {
+			return value.toMap().value(QStringLiteral("path")) == of.one && value.toMap().value(QStringLiteral("hasSamples")).toBool();
+		});
+		std::printf("a late reading, %s shown: %d of %d drawn, %s\n",
+		            shown == Shown::Older ? "its session" : shown == Shown::Newer ? "a newer session" : "every run", traces.drawn(of.one), want,
+		            says ? "the list has it" : "THE LIST SAYS THERE IS NONE");
+		good = good && says && traces.drawn(of.one) == want;
+		// Read again, and nothing is counted twice.
+		traces.refresh();
+		good = traces.settled() && traces.drawn(of.one) == want && good;
+	}
+	CHECK(good);
+}
 // The words of the plot of a page of QML: a file that is no recording, and readings that fail.
 void saysWhy(const ManyValues& of)
 {
@@ -1415,6 +1485,7 @@ int main(int argc, char** argv)
 	    {"replaced", ofMany(replacedBetween)},
 	    {"older", ofMany(olderThanListed)},
 	    {"kept", ofMany(keptFew)},
+	    {"late", ofMany(readLate)},
 	    {"words", ofMany(saysNothingUntrue)},
 	    {"fails", ofMany([](const ManyValues& of) { fewReadings(of); readFails(of); })},
 	    {"why", ofMany([](const ManyValues& of) { fewReadings(of); saysWhy(of); })},

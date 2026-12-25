@@ -39,7 +39,14 @@ one; the plot of a page says it where the graph would be, and once the file can 
 what failed comes. Of a file with more than 4,096 sessions the older ones are not listed, and
 none of their readings is among those of every run, which stay shown when the oldest falls
 out. Of the sessions looked at one after the other as a recording gains them, the values of a
-few are kept.
+few are kept; the first reading of a session that came after it was looked at is in its list and
+on the curve, whether that session is shown, a newer one or every run.
+
+A recording is waited for as long as it works, not for a time: with the sanitizers one of 8,192
+values begins in 3 s on a quick machine by itself, and in 9 s when three share a core. A wait of
+more than 3 s is in the log with its line, and one of more than 10 s says every ten seconds what
+the recording is at. One that failed is said at once, with its error. What hangs is ended by the
+time limit of `run.py`.
 
 `run.py` runs each scenario in a process of its own. The program runs one by its name
 (`telemetry_qml_recording_check back`), says the names with `--list`, and without either runs

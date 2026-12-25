@@ -221,6 +221,7 @@ private:
         QString key, runId, state; // key: sessionKey()
         qint64 session = 0, runUtcMs = 0, originNs = 0, sessionUtcMs = 0;
         qint64 firstNs = 0, lastNs = 0; // the whole run's readings
+        qint64 sessionLastNs = 0;       // the newest of the session's own, 0 without one
         bool any = false;
         int sessions = 1;
     };
@@ -314,7 +315,10 @@ private:
     // The chosen session's values are being read: what is plotted waits for them.
     bool waiting() const;
     void readValues(const RunRow& row, bool toShow);
-    void valuesArrived(const QString& key, HistoryResult result);
+    void valuesArrived(const QString& key, qint64 through, HistoryResult result);
+    // The session has a newer reading than when its values were read: which of them have
+    // readings may have changed since.
+    bool gained(const QString& key) const;
     // Out of recent_, what is more than a few: the oldest, the one shown never.
     QStringList takeOldest(const QString& shown);
     // The second half of choose(), once the session's values are known.
@@ -349,6 +353,7 @@ private:
     // The file's runs read again: a value whose read failed is read again, and one listed before
     // its first reading when it has one, for a run no longer written is not followed.
     void lookAgain(const QString& path, const HistorySeries& now);
+    void lookAgain(); // every curve
     void updateFollowTimers();
     void planRanges();
     void requestRanges();
@@ -381,6 +386,8 @@ private:
     QSet<QString> known_, asked_, parts_;
     QString failed_; // the session whose values problem_ speaks of
     QSet<QString> partsIn_; // the sessions there were when the parts_ were looked up
+    // The newest reading each of those sessions, and of the known_ ones, had at that time.
+    QHash<QString, qint64> through_;
     QStringList recent_;
     static constexpr int recentSessions = 3;
     bool whole_ = true;       // the first read had every session's values

@@ -46,6 +46,9 @@ format is the same version 7.
   recorded yet*. Now `loading` ends with a `problem`, which stands where the graph would be. `refresh()`, `open()` of the same
   file and `selectRun()` of the run shown read again what failed; the readings of a value were not, however often the
   runs were. A host with words of its own (`waitingText`, `emptyText`) puts `problem` before them.
+- **A reading that comes late is on the Trend.** In a recording with more than 8,192 values in its sessions, a value whose
+  first reading came after its session had been looked at, and after newer sessions had taken its place in the first
+  read of the file, was called without readings until the file was opened again. Its session is read again now.
 - `DynamicConfiguratorProvider` has `watchlistActive()` and `watchlistPending()`: the Watchlist's own rows alone.
   `watchActive()` and `watchPending()` are true for the values the Plot reads itself as well, so who keeps the
   Watchlist's readings could not see them end.

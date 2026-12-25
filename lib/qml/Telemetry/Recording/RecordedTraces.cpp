@@ -285,6 +285,7 @@ void RecordedTraces::clear()
     asked_.clear();
     parts_.clear();
     partsIn_.clear();
+    through_.clear();
     recent_.clear();
     whole_ = true;
     cut_ = partsCut_ = settleWanted_ = keepWanted_ = false;
@@ -429,21 +430,29 @@ void RecordedTraces::catalogArrived(HistoryResult result)
     const auto old = std::exchange(catalog_, std::move(result.seriesList));
     const auto knownBefore = std::exchange(known_, {});
     rebuildRuns(result.runs);
+    through_.removeIf([&](const auto& session) { return !rowOf_.contains(session.key()); });
+    const auto listed = [&](const RunRow& row) {
+        known_.insert(row.key);
+        through_.insert(row.key, row.sessionLastNs);
+    };
     for (int i = 0; i < result.sessionsListed; ++i)
-        known_.insert(runs_[std::size_t(i)].key);
+        listed(runs_[std::size_t(i)]);
     whole_ = result.sessionsListed == result.runs.size() && !result.sessionsTruncated;
     cut_ = result.sessionsTruncated || (result.sessionsListed == 0 && !catalog_.isEmpty());
     if (result.sessionsListed == 0 && !catalog_.isEmpty())
-        known_.insert(runs_.front().key);
+        listed(runs_.front());
     while (!catalog_.isEmpty() && !known_.contains(sessionKey(catalog_.back().runId, catalog_.back().session)))
         catalog_.removeLast();
-    // What was read by itself, or was listed until now and is shown, stays: a few sessions.
+    // What was read by itself, or was listed until now and is shown, stays: a few sessions. One
+    // that gained readings since is read again: the one shown at once, another when it is wanted.
     const auto shown = before && !allRuns_ ? sessionKey(previousRun, previousSession) : QString();
     if (!shown.isEmpty()) {
         recent_.removeAll(shown);
         recent_ << shown;
     }
-    recent_.removeIf([&](const QString& key) { return !knownBefore.contains(key) || known_.contains(key) || !rowOf_.contains(key); });
+    recent_.removeIf([&](const QString& key) {
+        return !knownBefore.contains(key) || known_.contains(key) || !rowOf_.contains(key) || (key != shown && gained(key));
+    });
     takeOldest(shown);
     const QSet<QString> kept(recent_.cbegin(), recent_.cend());
     QString key;
@@ -459,8 +468,9 @@ void RecordedTraces::catalogArrived(HistoryResult result)
             catalog_.push_back(series);
     }
     known_ += kept;
-    // A session that began since the parts were looked up, and whose values the file's newest no
-    // longer brought: they are looked up again.
+    // A session that began since the parts were looked up, or gained readings, and whose values the
+    // file's newest no longer brought: they are looked up again.
+    partsIn_.removeIf([&](const QString& key) { return gained(key); });
     if (allRuns_ && std::any_of(runs_.begin(), runs_.end(), [&](const RunRow& row) { return !known(row) && !partsIn_.contains(row.key); }))
         parts_.clear();
     const auto find = [&](const QString& run, qint64 session) {
@@ -473,12 +483,7 @@ void RecordedTraces::catalogArrived(HistoryResult result)
     if (allRuns_ && !pending_) {
         if (const auto* anchor = runOf(previousRun, previousSession)) {
             runIndex_ = int(anchor - runs_.data());
-            QHash<QString, const HistorySeries*> byKey;
-            for (const auto& series : std::as_const(catalog_))
-                byKey.insert(partKey(pathOf(series), series), &series);
-            for (const auto& [key, curve] : curves_)
-                if (const auto* series = byKey.value(key))
-                    lookAgain(key, *series);
+            lookAgain();
             setRunGaps();
             reconcile();
             refreshLists();
@@ -525,10 +530,10 @@ void RecordedTraces::catalogArrived(HistoryResult result)
             readValues(row, true);
         else if (settleWanted_)
             settle(keepWanted_);
+        if (known(row) && gained(row.key))
+            readValues(row, true);
         // The same run read again: its values' extents may have grown.
-        for (const auto& [path, curve] : curves_)
-            if (const auto* series = seriesOf(path))
-                lookAgain(path, *series);
+        lookAgain();
     } else {
         runIndex_ = -1;
         if (index >= 0)
@@ -536,6 +541,9 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         else
             reconcile();
     }
+    for (const auto& [key, overlay] : overlays_)
+        if (const auto* row = runOf(overlay.runId, overlay.session); row && gained(row->key))
+            readValues(*row, false);
     applyPending();
     refreshLists();
     updateFollowTimers();
@@ -564,6 +572,7 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
         row.runUtcMs = run.utcMs;
         row.originNs = run.monotonicOriginNs;
         row.sessionUtcMs = run.sessionUtcMs;
+        row.sessionLastNs = run.hasSamples ? run.lastSampleNs : 0;
         rowOf_.insert(row.key, int(runs_.size()));
         runs_.push_back(std::move(row));
     }
@@ -581,6 +590,12 @@ bool RecordedTraces::laid(const HistorySeries& series) const
     return std::any_of(overlays_.begin(), overlays_.end(), [&](const auto& overlay) {
         return overlay.second.session == series.session && overlay.second.path == pathOf(series) && overlay.second.runId == series.runId;
     });
+}
+
+bool RecordedTraces::gained(const QString& key) const
+{
+    const auto at = rowOf_.constFind(key);
+    return at != rowOf_.cend() && runs_[std::size_t(*at)].sessionLastNs > through_.value(key);
 }
 
 bool RecordedTraces::waiting() const
@@ -601,7 +616,7 @@ void RecordedTraces::readValues(const RunRow& row, bool toShow)
     asked_.insert(row.key);
     ++inFlight_;
     // The run chosen last is the one waited for: a newer one takes its place.
-    const auto token = reader_->submit(this, request, [this, key = row.key, generation = generation_](HistoryResult result) {
+    const auto token = reader_->submit(this, request, [this, key = row.key, through = row.sessionLastNs, generation = generation_](HistoryResult result) {
         --inFlight_;
         if (generation != generation_) {
             notify();
@@ -609,7 +624,7 @@ void RecordedTraces::readValues(const RunRow& row, bool toShow)
         }
         asked_.remove(key);
         if (!result.cancelled)
-            valuesArrived(key, std::move(result));
+            valuesArrived(key, through, std::move(result));
         // Superseded by a choice since taken back: asked for again.
         else if (const auto* row = chosen(); row && row->key == key && waiting())
             readValues(*row, true);
@@ -635,7 +650,7 @@ QStringList RecordedTraces::takeOldest(const QString& shown)
     return gone;
 }
 
-void RecordedTraces::valuesArrived(const QString& key, HistoryResult result)
+void RecordedTraces::valuesArrived(const QString& key, qint64 through, HistoryResult result)
 {
     if (!result.error.isEmpty()) {
         setProblem(result.oldPaths ? result.error : unreadable(result.error));
@@ -645,14 +660,18 @@ void RecordedTraces::valuesArrived(const QString& key, HistoryResult result)
     // Read after all: what was said of them holds no more.
     if (failed_ == key)
         setProblem({});
-    if (!known_.contains(key)) {
+    if (!known_.contains(key) || gained(key)) {
         // Single values of it may be here: one laid over another run, a part of every run's.
+        // Or all of them, as they were before its newest readings.
         const auto at = rowOf_.constFind(key);
         if (at == rowOf_.cend())
             return; // gone from the file meanwhile
         const auto& arrived = runs_[std::size_t(*at)];
         catalog_.removeIf([&](const HistorySeries& series) { return series.session == arrived.session && series.runId == arrived.runId; });
         catalog_ += result.seriesList;
+        through_.insert(key, through);
+    }
+    if (!known_.contains(key)) {
         known_.insert(key);
         recent_ << key;
         // A few sessions are kept, the chosen one always.
@@ -674,9 +693,14 @@ void RecordedTraces::valuesArrived(const QString& key, HistoryResult result)
         settle(keepWanted_);
         applyPending();
         updateFollowTimers();
+    } else {
+        lookAgain();
     }
     refreshLists();
     tell(Runs); // valuesOf() has them now
+    // The list was read again meanwhile, and told of newer readings yet.
+    if (gained(key))
+        readValues(runs_[std::size_t(rowOf_.value(key))], !allRuns_ && chosen() && chosen()->key == key);
 }
 
 void RecordedTraces::readParts(QStringList paths)
@@ -688,9 +712,9 @@ void RecordedTraces::readParts(QStringList paths)
     request.paths = paths;
     const auto ticket = ++partsTicket_;
     // What the answer covers for sure: later sessions may be in it, and are looked up again.
-    QSet<QString> in;
+    QHash<QString, qint64> in;
     for (const auto& row : runs_)
-        in.insert(row.key);
+        in.insert(row.key, row.sessionLastNs);
     ++inFlight_;
     const auto token = reader_->submit(this, request, [this, ticket, paths, in, generation = generation_](HistoryResult result) {
         --inFlight_;
@@ -706,12 +730,17 @@ void RecordedTraces::readParts(QStringList paths)
             for (const auto& series : std::as_const(result.seriesList))
                 if (const auto key = sessionKey(series.runId, series.session); rowOf_.contains(key) && !known_.contains(key))
                     catalog_.push_back(series);
-            partsIn_ = parts_.isEmpty() ? in : partsIn_ & in;
+            for (const auto& [key, last] : in.asKeyValueRange())
+                if (!known_.contains(key))
+                    through_.insert(key, parts_.isEmpty() ? last : std::min(through_.value(key, last), last));
+            const QSet<QString> sessions(in.keyBegin(), in.keyEnd());
+            partsIn_ = parts_.isEmpty() ? sessions : partsIn_ & sessions;
             for (const auto& path : paths)
                 parts_.insert(path);
             partsCut_ = partsCut_ || result.truncated;
             nameStates();
             applyPending();
+            lookAgain();
             reconcile();
             refreshLists();
         }
@@ -1478,6 +1507,22 @@ void RecordedTraces::lookAgain(const QString& path, const HistorySeries& now)
         curve.wholePending = false;
         loadWhole(path);
     }
+}
+
+void RecordedTraces::lookAgain()
+{
+    if (allRuns_) {
+        QHash<QString, const HistorySeries*> byKey;
+        for (const auto& series : std::as_const(catalog_))
+            byKey.insert(partKey(pathOf(series), series), &series);
+        for (const auto& [key, curve] : curves_)
+            if (const auto* series = byKey.value(key))
+                lookAgain(key, *series);
+        return;
+    }
+    for (const auto& [path, curve] : curves_)
+        if (const auto* series = seriesOf(path))
+            lookAgain(path, *series);
 }
 
 void RecordedTraces::loadWhole(const QString& path)
