@@ -13,6 +13,11 @@ Popup {
     id: properties
     objectName: "valueProperties"
     padding: Type.groupSpacing
+    // Whole inside the window: it may be wider than the pane it belongs to,
+    // and then goes over the pane beside it; a window narrower still cuts the
+    // path and the facts, never Copy.
+    margins: Type.padding
+    width: Math.min(implicitWidth, (Overlay.overlay ? Overlay.overlay.width : implicitWidth) - 2 * margins)
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
@@ -49,6 +54,7 @@ Popup {
         font.pointSize: Type.caption
     }
     component Fact: Label {
+        Layout.fillWidth: true
         Layout.maximumWidth: 360
         elide: Text.ElideRight
         textFormat: Text.PlainText
@@ -69,6 +75,7 @@ Popup {
             spacing: Type.padding
             Label {
                 objectName: "valuePropertiesPath"
+                Layout.fillWidth: true
                 Layout.maximumWidth: 420
                 elide: Text.ElideMiddle
                 textFormat: Text.PlainText
@@ -116,6 +123,7 @@ Popup {
             ErrorGlyph { color: Theme.warning }
             Label {
                 objectName: "valuePropertiesBeyond"
+                Layout.fillWidth: true
                 Layout.maximumWidth: 400
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
