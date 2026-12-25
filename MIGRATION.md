@@ -3,7 +3,7 @@
 What changes for a user of the library, from 1.0.0 on. The changes before it, and the
 provenance of the sources, are in [doc/History.md](doc/History.md).
 
-## After 1.2.0
+## 1.3.0, with SDK 1.1.0 (December 2026)
 
 Compatible: an application changes nothing, and a recording made by 1.2.0 opens as it did. The file's
 format is the same version 7.
