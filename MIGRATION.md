@@ -3,6 +3,20 @@
 What changes for a user of the library, from 1.0.0 on. The changes before it, and the
 provenance of the sources, are in [doc/History.md](doc/History.md).
 
+## What may still change
+
+The API is frozen, but for what is so new that nobody has worked with it. Its comment says "May still change.", and
+[`api/unfrozen.txt`](api/unfrozen.txt) names it. You may use it like the rest. A later version of the same major number, `1.5.0`
+for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
+its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
+
+## 1.4.0 (not released yet)
+
+Compatible: an application changes nothing.
+
+- **New things may still change for a while**, and say so: [What may still change](#what-may-still-change). `1.4.0` is the
+  first version that has such.
+
 ## 1.3.1, with SDK 1.1.0 (December 2026)
 
 Corrections: an application changes nothing.
@@ -468,7 +482,7 @@ public QML files, `Telemetry.Serial` (from its header), `web/*.d.ts` and the ins
 `tools/api_listing/check.py` regenerates it in the job "Installed Dynamic QML Configurator (Linux)". It fails when the
 committed listing is stale, and on a pull request when a line was removed or changed, unless `VERSION`'s major rose and
 `MIGRATION.md` changed in the same pull request. Additions pass. Removing or changing a listed line needs a major
-version and an entry here.
+version and an entry here; the lines [that may still change](#what-may-still-change) do not.
 
 **What the listing does not guard.** It catches only part of the incompatible interface changes: a change inside a C++
 signature that it does not carry (a default argument, a narrowed template, a changed return value of the same type)

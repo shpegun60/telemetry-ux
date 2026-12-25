@@ -31,6 +31,11 @@ header paths). Rules:
   and an entry in `MIGRATION.md`, in the same pull request. Additions are
   compatible features (a minor version). Fixes (a patch version) do not touch
   the listing except to repair it.
+- Something new that nobody has worked with yet may stay unfrozen: its comment
+  says "May still change.", and a pattern in `api/unfrozen.txt` covers its
+  lines. Such a line may be changed or removed; an entry in `MIGRATION.md`
+  says what to write instead. What is frozen cannot be put there later. The
+  rules: `tools/api_listing/README.md`.
 - After touching a public type, regenerate with
   `python3 tools/api_listing/check.py --ux-prefix <installed prefix> --write`
   and commit the result. CI (the job "Installed Dynamic QML Configurator
