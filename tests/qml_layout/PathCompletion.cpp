@@ -1354,10 +1354,9 @@ ApplicationWindow {
 				// The facet is a facet of the provider, never QML-creatable.
 				CHECK(!facet->property("exportModbusMap").isValid() && !provider->property("modbusMapState").isValid() &&
 				      !provider->property("modbusMapSummary").isValid());
-				int facetChanges = 0;
-				QObject::connect(facet, &ux::PanelFacet::changed, [&] { ++facetChanges; });
+				QSignalSpy facetChanges(facet, &ux::PanelFacet::changed);
 				Q_EMIT provider->modbusMapChanged();
-				CHECK(facetChanges == 1);
+				CHECK(facetChanges.count() == 1);
 			}
 			engine.rootContext()->setContextProperty(QStringLiteral("modbusContent"), &joined);
 			QQmlComponent mapView(&engine);

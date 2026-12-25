@@ -344,6 +344,9 @@ int main(int argc, char** argv)
 			app.setFont(usual);
 			settle(200);
 			CHECK(units("the usual text"));
+			// The rows were made anew with each change of the view: the ones held before are gone.
+			first = rowNamed(panel, QStringLiteral("analyzer/U1"));
+			CHECK(first);
 		}
 
 		// 5. What the facet does not offer is not there: no write box (canWrite is
