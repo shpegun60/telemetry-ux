@@ -29,10 +29,13 @@ actual loopback TCP, two-panel QML and lifecycle are qualified separately by
 the [owned Qt connection suite](../qt_connection/README.md). It does not claim
 that copying a project establishes a connection to a physical device.
 
-`--qt-connection` builds the `qt-device` target too and starts its device, which
-must say the port it answers on; its window is worked by the
-[starter's own suite](../qt_device/README.md). The SDK prefix then needs `device`
-and `qt_device_server` as well.
+`--qt-connection` builds the `qt-device` target too, by its two presets and in a
+folder with a space, and starts it: it must stay, without a word in the log. Its
+window is worked by the [starter's own suite](../qt_device/README.md). The UX prefix
+then needs the serial port as well. The controls without a package hold the rest of that target:
+exactly the files of the template and no creator metadata, the name asked for in every place, the paths of
+this computer in `CMakeUserPresets.json` alone, and what is refused in words: a name that CMake or Qt has, a
+folder with letters other than plain Latin (Windows), a UX without the serial port or without `telemetry_program()`.
 
 For the complete Web consumer also add `--sdk-package`, `--ux-package`, `--node`,
 optional `--npm-cli`, and `--browser-python` with the existing pinned Playwright,

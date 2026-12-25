@@ -1,24 +1,18 @@
-# Your device and its window
+# A program of one's own for one device
 
-A thermostat and a window for it: the smallest pair of programs worth starting
-from. [Your device in 15 minutes](../../doc/YourDeviceIn15Minutes.md) goes through
-them step by step; `tools/create_project.py --target qt-device` makes a project of
-your own out of them.
+The project that `tools/create_project.py --target qt-device` makes, with the name you give it. A person copies these files, so there
+is nothing in them for this repository's sake.
+[Your device in 15 minutes](../../doc/YourDeviceIn15Minutes.md) goes through them.
 
 | File | |
 | --- | --- |
-| [`Device.hpp`](Device.hpp) | the device: its data, its rules, what is served under which names. Nothing in it knows of a computer; a firmware takes it as it is |
-| [`device.cpp`](device.cpp) | the device run on this computer, answering on TCP port 5577 |
-| [`Main.qml`](Main.qml) | the window: widgets of its own and a plot beside two ready panels |
-| [`window.cpp`](window.cpp) | starts it |
-| [`CMakeLists.txt`](CMakeLists.txt) | two programs; the window does not include the device, it learns it when it connects |
+| [`Device.qml`](Device.qml) | the connection, one for the whole program |
+| [`Main.qml`](Main.qml) | the window: a value, a write, a Command, a plot |
+| [`Heating.hpp`](Heating.hpp), [`Heating.cpp`](Heating.cpp) | a class of one's own in C++, asking the device by names |
+| [`Rules.js`](Rules.js) | logic in JavaScript |
+| [`main.cpp`](main.cpp) | shows the window, or what is wrong with it |
+| [`CMakeLists.txt`](CMakeLists.txt) | a usual Qt project with one line about the device |
+| [`CMakePresets.json`](CMakePresets.json), [`.gitignore`](.gitignore) | the Debug build; what git leaves out |
 
-```sh
-cmake -S examples/qt_device -B build -G Ninja -DCMAKE_PREFIX_PATH="/path/to/sdk;/path/to/ux;/path/to/qt"
-cmake --build build
-build/thermostat-device    # and in another terminal
-build/thermostat-window
-```
-
-Both take another port as their argument. [`tests/qt_device`](../../tests/qt_device/README.md)
-runs the pair and works the window.
+`CMakeUserPresets.json`, with the folders of the libraries on this computer, is written by the creator. The device to try it with is
+[training_device](../training_device/README.md). [`tests/qt_device`](../../tests/qt_device/README.md) works the window against it.

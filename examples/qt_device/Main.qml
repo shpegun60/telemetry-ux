@@ -1,112 +1,36 @@
-// Your window: widgets of your own beside ready panels and a plot. MIT.
+// Your window. Nothing is written to the device until a control is used.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Telemetry
+import Telemetry.Serial
+import "Rules.js" as Rules
 
 TelemetryWindow {
-    id: window
-    width: 1000
-    height: 620
-    visible: true
-    title: qsTr("Thermostat")
-    property alias port: dev.port
+    width: 900; height: 600; visible: true
+    title: Device.deviceName || Qt.application.name
 
-    TelemetrySession {
-        id: dev
-        objectName: "session"
-        autoConnect: true
-        allowChanges: true
-        watchPaths: ["room"]
-    }
-    TelemetryField { id: temperature; objectName: "temperature"; session: dev; path: "room/Temperature" }
-    TelemetryField { id: target; objectName: "target"; session: dev; path: "room/Settings.target" }
-    TelemetryField { id: uptime; objectName: "uptime"; session: dev; path: "system/Uptime" }
-    TelemetryCommand { id: restart; objectName: "restart"; session: dev; path: "system/Restart" }
+    TelemetryField { id: temperature; session: Device; path: "room/Temperature" }
+    TelemetryField { id: limit; session: Device; path: "room/Limit" }
+    TelemetryCommand { id: restart; session: Device; path: "system/Restart" }
+    Heating { id: heating; session: Device }
 
-    RowLayout {
-        anchors.fill: parent
-        anchors.margins: Type.padding
-        spacing: Type.groupSpacing
-
-        ColumnLayout {
-            Layout.preferredWidth: 280
-            Layout.minimumWidth: 130
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.margins: Type.groupSpacing
-            spacing: Type.groupSpacing
-
-            Label {
-                objectName: "reading"
-                text: temperature.available ? Number(temperature.value).toFixed(1) + " " + temperature.unit : "–"
-                font.pointSize: Type.heading * 2
-            }
-            Label { text: target.available ? qsTr("Keep %1 %2").arg(target.text).arg(target.unit) : temperature.problem }
+    ColumnLayout {
+        anchors { fill: parent; margins: Type.padding }
+        TelemetryConnectionBar { session: Device; Layout.fillWidth: true; links: [SerialLink {}] }
+        Label { text: temperature.text + " " + temperature.unit; font.pointSize: Type.heading * 2 }
+        Label { text: Rules.mood(temperature.value, limit.value) }
+        RowLayout {
             Slider {
-                objectName: "slider"
-                Layout.fillWidth: true
-                from: target.low ?? 0
-                to: target.high ?? 1
-                stepSize: 0.5
-                value: target.wanted ?? 0
-                enabled: target.writable
-                onMoved: target.write(value)
+                from: limit.low ?? 0; to: limit.high ?? 1; value: limit.wanted ?? 0
+                enabled: limit.writable
+                onMoved: limit.write(value)
             }
-            RowLayout {
-                visible: dev.connected
-                Button {
-                    objectName: "restartButton"
-                    text: qsTr("Restart")
-                    enabled: restart.available && !restart.busy
-                    onClicked: restart.execute()
-                }
-                Label { text: uptime.available ? qsTr("up %1 s").arg(Math.floor(uptime.value)) : "" }
-            }
-            Button {
-                visible: !dev.connected
-                text: dev.connecting ? qsTr("Connecting…") : qsTr("Connect")
-                enabled: !dev.connecting
-                onClicked: dev.open()
-            }
-            Label {
-                visible: text.length > 0
-                text: dev.problem || target.writeOutcomeText || restart.outcomeText
-                color: Theme.warning
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-            }
-            Item { Layout.fillHeight: true }
+            Label { text: limit.text + " " + limit.unit }
+            Button { text: "Warmer"; enabled: Device.connected; onClicked: heating.warmer() }
+            Button { text: "Restart"; enabled: restart.available; onClicked: restart.execute() }
         }
-        EndpointTreePanel {
-            objectName: "tree"
-            provider: dev.provider
-            Layout.preferredWidth: 300
-            Layout.minimumWidth: 270
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-        }
-        ColumnLayout {
-            spacing: Type.groupSpacing
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.preferredWidth: 400
-            Layout.minimumWidth: 270
-            TelemetryPlot {
-                objectName: "plot"
-                session: dev
-                paths: ["room/Temperature", "room/Settings.target"]
-                interval: 200
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-            }
-            WatchlistPanel {
-                objectName: "watchlist"
-                provider: dev.provider
-                collapsible: false
-                Layout.fillWidth: true
-                Layout.preferredHeight: 250
-            }
-        }
+        Label { text: heating.said || limit.writeOutcomeText || restart.outcomeText; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        TelemetryPlot { session: Device; paths: ["room/Temperature", "room/Limit"]; Layout.fillWidth: true; Layout.fillHeight: true }
     }
 }

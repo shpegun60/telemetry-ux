@@ -6,24 +6,29 @@ templates; it does not generate DTOs or introduce another code generator.
 The Qt targets require CMake 3.25+, Ninja and a matching C++20 Qt 6.12+ kit with the
 Qt Canvas Painter add-on.
 
-## Qt Creator: your device and its window
+## A program of your own for your device
 
-The one to start from: a device that runs on this computer until there is a board,
-and a window with widgets of its own beside the ready panels. [Your device in 15
+The one to start from: a window that connects to the device over the network or a serial port, shows
+its values, changes them and draws them, with a class of your own in C++ and a script in it. [Your device in 15
 minutes](YourDeviceIn15Minutes.md) goes through it, from installing the packages on.
 
 ```sh
 python -B tools/create_project.py --target qt-device --name MyDevice --output /projects/MyDevice \
   --sdk-prefix /installed/sdk --ux-prefix /installed/ux --qt-prefix /installed/qt
 cd /projects/MyDevice
-cmake --preset local
-cmake --build --preset local
+cmake --preset here
+cmake --build --preset here
 ```
 
-Run `thermostat-device` and, beside it, `thermostat-window` (`.exe` on Windows). The SDK
-needs `device`, `qt_device_server` and `qt_connection`, UX
-`TELEMETRY_UX_BUILD_QT_CONNECTION=ON`. The window makes its connection in QML and
-includes nothing of the device's.
+Then run `build/mydevice` (`.exe` on Windows). The project holds the files of
+[the template](../examples/qt_device/README.md) and no other; the folders of this computer stand in
+`CMakeUserPresets.json`, which its `.gitignore` leaves out of git. The SDK needs `qt_connection` and
+`qt_serial_transport`, UX `TELEMETRY_UX_BUILD_SERIAL=ON`: what `tools/install_packages.py` installs with
+`--recording-and-serial`. Until there is a board, connect to
+[the training device](../examples/training_device/README.md).
+
+Refused in words, before anything is written: a name that CMake or Qt has already, a UX without the serial port, and
+on Windows a folder with letters other than plain Latin, which Qt's own tool does not find.
 
 ## Qt Creator: connect to a device
 

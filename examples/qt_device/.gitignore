@@ -1,0 +1,5 @@
+# The build, and the paths of this computer.
+/build*/
+/CMakeUserPresets.json
+CMakeLists.txt.user*
+.qmlls.ini

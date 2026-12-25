@@ -46,8 +46,8 @@ The [typed-value and tree-table guide](doc/TypedValues.md) describes the
 shared Device-tree/Details columns, bool/enum editors, exact float input and
 categorical (boolean and enum) curves on the live Plot.
 
-New here? [Your device in 15 minutes](doc/YourDeviceIn15Minutes.md): a device on your
-computer and a window for it, the smallest pair of programs worth starting from.
+New here? [Your device in 15 minutes](doc/YourDeviceIn15Minutes.md): a program of your own for
+your device, from nothing to a window that connects, shows, changes and draws its values.
 [A device's program in QML](doc/QmlElements.md) has every element it can declare:
 values, Commands, plots, arrays, recording.
 

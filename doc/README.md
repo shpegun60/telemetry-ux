@@ -2,7 +2,7 @@
 
 ## Start here
 
-- [Your device in 15 minutes](YourDeviceIn15Minutes.md): a device on your computer and a window for it.
+- [Your device in 15 minutes](YourDeviceIn15Minutes.md): a program of your own for your device, from nothing.
 - [Create your own application](ProjectStarter.md): a complete project from the maintained examples.
 - [Export your own device's browser application](OwnDeviceDeploy.md): the page as files or a C++17 Flash table.
 

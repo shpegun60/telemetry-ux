@@ -1,0 +1,53 @@
+# A device to connect to
+
+A thermostat that runs on your computer until there is a board: what the window of
+[your device in 15 minutes](../../doc/YourDeviceIn15Minutes.md) connects to.
+`tools/install_packages.py` builds it as `installed/training-device`. It answers on port 5577 of this computer, or
+on the port given as its argument; with 0 it takes a free one and says which.
+
+| File | |
+| --- | --- |
+| [`Device.hpp`](Device.hpp) | the device: its data, its rules, what is served under which names. Nothing in it knows of a computer; a firmware takes it as it is |
+| [`device.cpp`](device.cpp) | the device run on this computer |
+
+## How it is written
+
+The data are plain structs:
+
+```cpp
+struct Thermostat {
+	float temperature = 18;
+	float limit = 21.5F;
+```
+
+What is served, and under which names, is one table: groups, and in them values, Commands and Services. That gives the paths
+`room/Temperature`, `room/Limit`, `system/Uptime` and `system/Restart`.
+
+```cpp
+inline constexpr telemetry::Model model{
+    telemetry::group("room",
+                     telemetry::field("Temperature", std::cref(thermostat.temperature)).unit("\u00b0C"),
+                     telemetry::field("Limit", thermostat.limit, &Thermostat::accept).unit("\u00b0C").range(5, 30)),
+    telemetry::group("system",
+                     telemetry::field("Uptime", std::cref(thermostat.uptime)).unit("s"),
+                     telemetry::command<&Thermostat::restart>("Restart", thermostat))};
+```
+
+`std::cref` makes a value read-only. The unit and the range are what the device *says*, for every window that shows it. What it
+*takes* is its own decision, whoever writes:
+
+```cpp
+	static telemetry::WriteResult accept(const float& asked) noexcept
+	{
+		return asked >= 5 && asked <= 30 ? telemetry::WriteResult::Applied : telemetry::WriteResult::InvalidValue;
+	}
+```
+
+A new value is a member and a line in the table. A window finds it when it connects again; nothing is written twice.
+
+## Then the board
+
+`Device.hpp` goes into the firmware: it includes the SDK's `<telemetry/Device.hpp>` and nothing of a computer's. In the place of
+`device.cpp` the firmware's TCP task hands what it receives to the same `tcp::DeviceServer` and sends what it answers
+([the SDK's TCP server](https://github.com/shpegun60/telemetry-sdk/blob/main/lib/integration/tcp/README.md)); for a serial port,
+the SDK's NUCLEO example shows it whole.

@@ -1,18 +1,21 @@
-# Your device and its window. MIT.
 cmake_minimum_required(VERSION 3.25)
 project(Thermostat LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Quick QuickControls2)
-find_package(Telemetry 1.0.0 CONFIG REQUIRED COMPONENTS device qt_device_server)
-find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS qml)
+find_package(TelemetryUX 1.3 CONFIG COMPONENTS qml qml_serial)
+if(NOT TelemetryUX_FOUND)
+    message(FATAL_ERROR "Telemetry UX 1.3 or newer was not found.${TelemetryUX_NOT_FOUND_MESSAGE}\n"
+        "CMakeUserPresets.json names its folder on this computer: cmake --preset here")
+endif()
 qt_standard_project_setup(REQUIRES 6.12)
 
-# The device, as your firmware will be.
-qt_add_executable(thermostat-device device.cpp Device.hpp)
-target_link_libraries(thermostat-device PRIVATE Telemetry::device Telemetry::qt_device_server)
-
-# Its window.
-qt_add_executable(thermostat-window window.cpp)
-qt_add_qml_module(thermostat-window URI Thermostat VERSION 1.0 QML_FILES Main.qml
+qt_add_executable(thermostat main.cpp)
+qt_add_qml_module(thermostat
+    URI Thermostat
+    QML_FILES Main.qml
+    RESOURCES Rules.js
+    SOURCES Heating.cpp Heating.hpp
     IMPORT_PATH "${TelemetryUX_QML_IMPORT_PATH}")
-target_link_libraries(thermostat-window PRIVATE TelemetryUX::qml)
+target_link_libraries(thermostat PRIVATE TelemetryUX::qml TelemetryUX::qml_serial)
+telemetry_program(thermostat CONNECTION Device.qml)

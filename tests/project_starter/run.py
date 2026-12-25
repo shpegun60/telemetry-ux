@@ -26,9 +26,9 @@ TEMPLATES = ('examples/dynamic_qml/CMakeLists.txt', 'examples/dynamic_qml/Device
              'examples/web_demo/serve.py', 'examples/web_demo/serve_ws.py',
              'examples/qt_connection/CMakeLists.txt', 'examples/qt_connection/main.cpp',
              'examples/qt_connection/Main.qml',
-             'examples/qt_device/CMakeLists.txt', 'examples/qt_device/Device.hpp',
-             'examples/qt_device/device.cpp', 'examples/qt_device/Main.qml',
-             'examples/qt_device/window.cpp')
+             *('examples/qt_device/' + file for file in (
+                 '.gitignore', 'CMakeLists.txt', 'CMakePresets.json', 'Device.qml', 'Heating.cpp', 'Heating.hpp',
+                 'Main.qml', 'Rules.js', 'main.cpp')))
 
 
 def digest(path):
@@ -118,7 +118,7 @@ def main():
         # The producer fixture contains precisely the public template allowlist.
         # It can be hidden without renaming any actual checkout source.
         producer = output / 'producer'
-        for relative in (*TEMPLATES, 'tools/create_project.py'):
+        for relative in (*TEMPLATES, 'tools/create_project.py', 'VERSION'):
             destination = producer / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, destination)
@@ -140,13 +140,24 @@ def main():
         creator('create-device-a', device, target='qt-device')
         creator('create-device-b', device_again, target='qt-device')
         check(hashes(device) == hashes(device_again), 'Device project creation is deterministic')
-        check(set(hashes(device)) == {'CMakeLists.txt', 'Device.hpp', 'device.cpp', 'Main.qml', 'window.cpp',
-                                    'project-options.json', 'README.md', 'project-manifest.json'},
-              'Device project contains only its five public source templates and creator metadata')
-        check('project(MyDevice LANGUAGES CXX)' in (device / 'CMakeLists.txt').read_text(encoding='utf8') and
-              'title: qsTr("MyDevice")' in (device / 'Main.qml').read_text(encoding='utf8'),
-              'Device project and its window carry the name asked for')
-        for project in (first, web, connection, device):
+        starter = {Path(relative).name for relative in TEMPLATES if relative.startswith('examples/qt_device/')}
+        check(set(hashes(device)) == starter, 'A program for a device is the files of its template and no other')
+        cmake, begin = ((device / file).read_text(encoding='utf8') for file in ('CMakeLists.txt', 'main.cpp'))
+        version = '.'.join((ROOT / 'VERSION').read_text(encoding='ascii').split('.')[:2])
+        for line in ('project(MyDevice LANGUAGES CXX)', 'qt_add_executable(mydevice main.cpp)', '    URI MyDevice\n',
+                     'telemetry_program(mydevice CONNECTION Device.qml)', 'find_package(TelemetryUX ' + version + ' CONFIG'):
+            check(line in cmake, 'The project carries the name asked for and the version it needs: ' + line)
+        check('setApplicationName("MyDevice")' in begin and 'showWindow(engine, "MyDevice", "Main")' in begin and
+              'hermostat' not in cmake + begin, 'The program carries the name asked for')
+        ignored = (device / '.gitignore').read_text(encoding='utf8').split()
+        check('/build*/' in ignored and '/CMakeUserPresets.json' in ignored, 'git leaves the build and this computer\'s paths out')
+        check(not any(str(producer).encode() in path.read_bytes() for path in device.rglob('*') if path.is_file()),
+              'A program for a device contains no absolute producer paths')
+        dashed = output / 'device-dashed'
+        creator('create-device-dashed', dashed, target='qt-device', name='my-pump')
+        cmake = (dashed / 'CMakeLists.txt').read_text(encoding='utf8')
+        check('URI My_pump\n' in cmake and 'qt_add_executable(my-pump ' in cmake, 'Any name accepted is a QML module\'s too')
+        for project in (first, web, connection):
             manifest = json.loads((project / 'project-manifest.json').read_text(encoding='utf8'))
             for relative, expected in manifest['files'].items():
                 check(digest(project / relative) == expected, 'Published file hash: ' + relative)
@@ -172,6 +183,25 @@ def main():
         check(not (output / 'bad-name').exists(), 'Invalid name fails before destination creation')
         creator('refuse-reserved-name', output / 'reserved', name='CON', refused=True)
         check(not (output / 'reserved').exists(), 'Reserved name fails before destination creation')
+        for taken in ('test', 'Telemetry', 'QtQuick'):
+            answer = creator('refuse-taken-' + taken, output / 'taken', name=taken, refused=True, target='qt-device')
+            check('is taken' in answer and not (output / 'taken').exists(), 'A name CMake or Qt has is refused in words: ' + taken)
+        # Qt's own tool does not find such a folder on Windows; elsewhere it does.
+        sys.path.insert(0, str(producer / 'tools'))
+        sys.dont_write_bytecode = True
+        from create_project import plain_letters
+        plain_letters(Path('/projects/K\u00fcche'), windows=False)
+        plain_letters(Path('/projects/my pump'), windows=True)
+        for name in ('K\u00fcche', '\u041f\u0440\u0438\u043b\u0430\u0434'):
+            try:
+                plain_letters(Path('/projects') / name / 'Pump', windows=True)
+            except ValueError as error:
+                check(name in str(error) and 'C:/Projects' in str(error), 'The folder refused is named, and another offered')
+            else:
+                check(False, 'A folder with letters other than plain Latin is refused')
+        if os.name == 'nt':
+            answer = creator('refuse-letters', output / 'K\u00fcche' / 'Pump', refused=True, target='qt-device')
+            check('plain Latin' in answer and not (output / 'K\u00fcche').exists(), 'It is refused before anything is written')
         creator('refuse-traversal', str(output / 'unused') + '/../traversal', refused=True)
         check(not (output / 'unused').exists() and not (output / 'traversal').exists(), 'Traversal creates no parents')
         creator('refuse-producer-output', producer / 'generated', refused=True)
@@ -236,6 +266,26 @@ def main():
                   ';'.join(str(path.absolute()) for path in (*prefixes, fake_qt)),
                   'Supported ' + label + ' layout retains the public installed prefixes')
             check_cmake_minimum(destination)
+        # A program for a device needs telemetry_program() and the serial port of the package.
+        prefixes = layout_prefixes['lib']
+        package_files = prefixes[1] / 'lib/cmake/TelemetryUX'
+        for lacking, words in (('TelemetryProgram.cmake', 'is older than this one'),
+                               ('TelemetryUXQmlSerialTargets.cmake', 'was installed without the serial port')):
+            answer = creator('refuse-without-' + lacking, output / 'device-lacking', '--sdk-prefix', prefixes[0],
+                             '--ux-prefix', prefixes[1], '--qt-prefix', fake_qt, refused=True, target='qt-device')
+            check(words in answer and '--recording-and-serial' in answer and not (output / 'device-lacking').exists(),
+                  'What the installed library lacks is said, and how to get it: ' + lacking)
+            (package_files / lacking).write_text('# Package discovery fixture only\n', encoding='utf8')
+        placed = output / 'device-placed'
+        answer = creator('create-device-placed', placed, '--sdk-prefix', prefixes[0], '--ux-prefix', prefixes[1],
+                         '--qt-prefix', fake_qt, target='qt-device')
+        check('cmake --preset here' in answer, 'The next commands are said')
+        check(set(hashes(placed)) == starter | {'CMakeUserPresets.json'}, 'This computer\'s paths stand in a file of their own')
+        own, common = (json.loads((placed / file).read_text(encoding='utf8')) for file in ('CMakeUserPresets.json', 'CMakePresets.json'))
+        check(own['configurePresets'][0]['cacheVariables']['CMAKE_PREFIX_PATH'] ==
+              ';'.join(path.absolute().as_posix() for path in (*prefixes, fake_qt)), 'The paths are the ones given')
+        check(own['configurePresets'][0]['inherits'] == common['configurePresets'][0]['name'] and
+              common['configurePresets'][0]['cacheVariables'] == {'CMAKE_BUILD_TYPE': 'Debug'}, 'What git keeps is a Debug build and no path')
         configured_local = output / 'layout-local-model'
         creator('create-layout-local-model', configured_local,
                 '--sdk-prefix', layout_prefixes['lib'][0], '--ux-prefix', layout_prefixes['lib'][1],
@@ -320,7 +370,7 @@ def main():
         if args.qt_connection:
             creator('create-configured-connection', configured_connection, '--sdk-prefix', args.sdk_prefix,
                     '--ux-prefix', args.ux_prefix, '--qt-prefix', args.qt_prefix, target='qt-connection')
-        configured_device = output / 'device-installed'
+        configured_device = output / 'device installed'
         if args.qt_connection:
             creator('create-configured-device', configured_device, '--sdk-prefix', args.sdk_prefix,
                     '--ux-prefix', args.ux_prefix, '--qt-prefix', args.qt_prefix, target='qt-device')
@@ -414,20 +464,23 @@ def main():
                                        'producer_templates_hidden': True, 'sanitize': args.sanitize,
                                        'executable_sha256': digest(executable)}
 
-            # A device and its window: both link, and the device's program answers.
-            run('device-configure', [args.cmake, '--preset', 'local',
+            # A program for a device, by its two presets, in a folder with a space: it starts and stays.
+            run('device-configure', [args.cmake, '--preset', 'here',
                 '-DCMAKE_CXX_COMPILER=' + str(args.cxx), '-DCMAKE_MAKE_PROGRAM=' + str(args.ninja),
                 '-DCMAKE_CXX_FLAGS=' + flags], cwd=configured_device)
-            run('device-build', [args.cmake, '--build', '--preset', 'local'], cwd=configured_device)
-            suffix = '.exe' if os.name == 'nt' else ''
-            check((configured_device / 'build' / ('thermostat-window' + suffix)).is_file(), 'Generated window linked')
-            executable = configured_device / 'build' / ('thermostat-device' + suffix)
-            with subprocess.Popen([str(executable), '0'], env=qml_env, text=True, stdout=subprocess.PIPE) as started:
+            run('device-build', [args.cmake, '--build', '--preset', 'here'], cwd=configured_device)
+            executable = configured_device / 'build' / ('mydevice.exe' if os.name == 'nt' else 'mydevice')
+            with subprocess.Popen([str(executable)], env=dict(qml_env, QT_FORCE_STDERR_LOGGING='1'), text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as started:
                 try:
-                    answer = started.stdout.readline()
-                finally:
+                    started.wait(5)
+                except subprocess.TimeoutExpired:
                     started.kill()
-            check(re.search(r'answers on 127\.0\.0\.1:\d+', answer) is not None, 'Generated device answers on a port of its own')
+                    answer = started.stdout.read()
+                else:
+                    raise AssertionError('The program for a device ended by itself: ' + started.stdout.read())
+            answer = '\n'.join(line for line in answer.splitlines() if 'QML debugging is enabled' not in line)
+            check(not answer.strip(), 'The window of the program for a device is made without a word: ' + answer)
             report['qt_device'] = {'passed': True, 'sanitize': args.sanitize, 'executable_sha256': digest(executable)}
 
         if args.sdk_package:

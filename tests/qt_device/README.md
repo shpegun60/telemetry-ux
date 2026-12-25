@@ -1,35 +1,30 @@
 # The starter, as a newcomer meets it
 
-[`run.py`](run.py) builds [the example](../../examples/qt_device/README.md) against the
-installed packages, starts its device as the program it is, and works its window,
-unchanged, over TCP. No board.
+[`run.py`](run.py) builds [the template](../../examples/qt_device/README.md) of `tools/create_project.py` and
+[the training device](../../examples/training_device/README.md) against the installed packages, starts the device as the program it
+is, and works the window, its files unchanged, over TCP. No board.
 
 ```sh
 python3 -B tests/qt_device/run.py --build-dir /tmp/qt-device \
   --sdk-prefix /path/to/sdk --ux-prefix /path/to/ux --qt-prefix /path/to/qt
 ```
 
-The SDK prefix needs `device`, `qt_device_server` and `qt_connection`, the UX prefix
-`TELEMETRY_UX_BUILD_QT_CONNECTION`.
+The SDK prefix needs `device`, `qt_device_server` and `qt_connection`, the UX prefix `TELEMETRY_UX_BUILD_SERIAL`.
 
-What it holds: the device alone takes what it should and refuses what it should
-not, a value that is no number and a mode it does not have too; the window
-connects at start and shows the reading with its unit; the room warms up; the
-slider has the device's range, and two quick presses of it end at the second
-place; the button restarts the device, whose uptime begins again; the tree, the plot and the Watchlist stand beside it, the Watchlist filled, the
-plot drawing by itself; the
-device stopped is said, and started again it is found by the window's button. A
-QML warning fails it.
+What it holds: the device alone takes what it should and refuses what it should not, a value that is no number too; the window connects
+from its bar, by the keyboard; the reading, the script, the slider with the device's range; the class in C++ reads, changes and
+writes, and says what the device refused; the Command; the plot draws both values; a window of 480 px has everything inside; the device
+stopped is said and found again without a hand; a second program is told that the device is taken; and with another firmware the
+window says which names it does not have. A QML warning fails it.
 
-It also holds [the page](../../doc/YourDeviceIn15Minutes.md) to the example: every block
-of code under a file's name must stand in that file word for word.
+It also holds [the page](../../doc/YourDeviceIn15Minutes.md) to the template: every block of code under a file's name must stand in
+that file word for word, and so must the ones in the training device's README.
 
-[`page.py`](page.py) follows the page itself, from an empty directory: it reads the
-commands out of it and runs them in their order - the clones from local checkouts,
-the packages built and installed, the project made and built - starts both
-programs, makes the change the page proposes with the page's own lines, and the
-window must show the new value. CI runs it as a job of its own.
+[`page.py`](page.py) follows the page itself, from an empty directory: it reads the commands out of it and runs them in their
+order - the clones from local checkouts, the packages built and installed, the project made and built - starts the program, then adds
+what the page tells to add, with the page's own lines: a panel, a value, `autoConnect`, a recording, a second device. On Windows it
+makes the folder to give to others too, and starts the program there without Qt on `PATH`. CI runs it as a job of its own, on Linux.
 
 ```sh
-python3 -B tests/qt_device/page.py --work /tmp/page --sdk /path/to/telemetry-sdk --qt /path/to/qt
+python3 -B tests/qt_device/page.py --work /tmp/page --sdk /path/to/telemetry-sdk --cobs /path/to/cobs --qt /path/to/qt
 ```

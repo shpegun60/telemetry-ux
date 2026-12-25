@@ -13,12 +13,18 @@ import tarfile
 ROOT = Path(__file__).absolute().parents[1]
 QML = ('CMakeLists.txt', 'Device.hpp', 'main.cpp', 'Main.qml')
 QT_CONNECTION = ('CMakeLists.txt', 'main.cpp', 'Main.qml')
-QT_DEVICE = ('CMakeLists.txt', 'Device.hpp', 'device.cpp', 'Main.qml', 'window.cpp')
+QT_DEVICE = ('.gitignore', 'CMakeLists.txt', 'CMakePresets.json', 'Device.qml', 'Heating.cpp', 'Heating.hpp',
+             'Main.qml', 'Rules.js', 'main.cpp')
+# The version of UX the template in examples/qt_device asks for; a project asks for this checkout's.
+TEMPLATE_VERSION = '1.3'
 QT_TARGETS = ('qt-device', 'dynamic-qml', 'qt-connection')
 WEB = ('prepare.py', 'serve.py', 'DeviceApp.js', 'index.html', 'favicon.svg',
        'native/CMakeLists.txt', 'native/Device.hpp', 'native/Peer.cpp')
 RESERVED = {'con', 'prn', 'aux', 'nul', 'clock$'} | {
     prefix + str(index) for prefix in ('com', 'lpt') for index in range(1, 10)}
+# What CMake, Qt and the library call something of their own: a program of that name does not build.
+TAKEN = {'all', 'clean', 'depend', 'help', 'install', 'package', 'package_source', 'preinstall', 'test',
+         'edit_cache', 'rebuild_cache', 'qt', 'qtcore', 'qtqml', 'qtquick', 'telemetry', 'telemetrydark'}
 
 
 def sha(data):
@@ -62,6 +68,25 @@ def checked_path(value, *, exists=False):
     return path
 
 
+def plain_letters(path, windows=os.name == 'nt'):
+    """Qt's qmlimportscanner does not find a folder of such a name on Windows, and says something else."""
+    strange = next((part for part in path.parts if not part.isascii()), None)
+    if windows and strange:
+        raise ValueError('"' + strange + '" has letters other than plain Latin, and Qt\'s own tool does not find such a '
+                         'folder on Windows. Choose another place, C:/Projects for one; a space in the name is fine')
+
+
+def uri(name):
+    """The program's QML module: a word that begins with a capital, so that on Linux its folder in the
+    build is not the program's own file."""
+    word = name.replace('-', '_')
+    return word[0].upper() + word[1:]
+
+
+def version():
+    return '.'.join((ROOT / 'VERSION').read_text(encoding='ascii').strip().split('.')[:2])
+
+
 def overlaps(left, right):
     left_parts = tuple(part.casefold() for part in left.parts)
     right_parts = tuple(part.casefold() for part in right.parts)
@@ -97,7 +122,16 @@ def installed(path, package):
     if len(candidates) != 1:
         raise ValueError('Installed prefix must contain exactly one supported ' + package +
                          'Config.cmake: ' + str(path))
-    checked_path(candidates[0], exists=True)
+    return checked_path(candidates[0], exists=True).parent
+
+
+def with_serial(path):
+    """The template offers a serial port beside the network, and needs telemetry_program()."""
+    for file, what in (('TelemetryProgram.cmake', 'is older than this one'),
+                       ('TelemetryUXQmlSerialTargets.cmake', 'was installed without the serial port')):
+        if not (path / file).is_file():
+            raise ValueError('The Telemetry UX in ' + str(path) + ' ' + what + '. Install it from this checkout: '
+                             'tools/install_packages.py ... --recording-and-serial --cobs-root cobs')
 
 
 def installed_qt(path):
@@ -139,6 +173,24 @@ def cmake_presets(options):
         'buildPresets': [{'name': 'local', 'configurePreset': 'local', 'jobs': 2}]})
 
 
+def user_presets(name, options):
+    """The paths of this computer, in a file that git does not take: .gitignore names it."""
+    return encoded({
+        'version': 6,
+        'configurePresets': [{'name': 'here', 'displayName': name + ' on this computer', 'inherits': 'debug',
+            'cacheVariables': {'CMAKE_PREFIX_PATH': ';'.join(
+                Path(options[key]).as_posix() for key in ('sdk_prefix', 'ux_prefix', 'qt_prefix'))}}],
+        'buildPresets': [{'name': 'here', 'configurePreset': 'here'}]})
+
+
+def next_steps(output, name, options):
+    if not options:
+        return ('Next, with the folders of the installed SDK, UX and Qt: cmake -S ' + str(output) + ' -B '
+                + str(output / 'build') + ' -G Ninja "-DCMAKE_PREFIX_PATH=<sdk>;<ux>;<qt>"')
+    return '\n'.join(('Next:', '  cd ' + str(output), '  cmake --preset here', '  cmake --build --preset here',
+                      '  ' + str(Path('build') / name.lower()), 'Or open its CMakeLists.txt in Qt Creator.'))
+
+
 def render(target, name, options):
     files, templates = {}, {}
 
@@ -153,44 +205,23 @@ def render(target, name, options):
     if target == 'qt-device':
         for file in QT_DEVICE:
             files[file] = copy('examples/qt_device/' + file)
-        old = b'project(Thermostat LANGUAGES CXX)'
-        if files['CMakeLists.txt'].count(old) != 1:
-            raise ValueError('Qt device template project declaration changed; update the creator')
-        files['CMakeLists.txt'] = files['CMakeLists.txt'].replace(
-            old, ('project(' + name + ' LANGUAGES CXX)').encode('ascii'))
-        title = b'qsTr("Thermostat")'
-        if files['Main.qml'].count(title) != 1:
-            raise ValueError('Qt device template window title changed; update the creator')
-        files['Main.qml'] = files['Main.qml'].replace(title, b'qsTr("' + name.encode('ascii') + b'")')
+        module = uri(name)
+        for file, old, new, times in (
+                ('CMakeLists.txt', 'project(Thermostat ', 'project(' + name + ' ', 1),
+                ('CMakeLists.txt', 'URI Thermostat\n', 'URI ' + module + '\n', 1),
+                ('CMakeLists.txt', '(thermostat', '(' + name.lower(), 4),
+                ('CMakeLists.txt', TEMPLATE_VERSION, version(), 2),
+                ('main.cpp', 'setApplicationName("Thermostat")', 'setApplicationName("' + name + '")', 1),
+                ('main.cpp', 'showWindow(engine, "Thermostat", ', 'showWindow(engine, "' + module + '", ', 1)):
+            text = files[file].decode('utf8').replace('\r\n', '\n')
+            if text.count(old) != times:
+                raise ValueError('Qt device template changed at ' + repr(old) + ' in ' + file + '; update the creator')
+            files[file] = text.replace(old, new).encode('utf8')
         if options:
-            files['CMakePresets.json'] = cmake_presets(options)
-        instructions = '''Two programs: a device, run on this computer until there is a board, and a window
-for it. Use CMake 3.25+, Ninja and a matching C++20 Qt 6.12+ kit.
-
-With supplied prefixes: `cmake --preset local` then `cmake --build --preset local`.
-Otherwise set CMAKE_PREFIX_PATH to the installed SDK, UX and Qt first. Qt Creator
-opens CMakeLists.txt with the kit the packages were built with.
-
-Run `build/thermostat-device` in one terminal and `build/thermostat-window` in
-another (add `.exe` on Windows; the Qt kit's bin must be on PATH). Both take another
-TCP port than 5577 as their argument.
-
-| File | |
-| --- | --- |
-| Device.hpp | the device: its data, its rules, what is served under which names. A firmware takes it as it is |
-| device.cpp | the device run on this computer |
-| Main.qml | the window: widgets of its own and a plot beside two ready panels |
-| window.cpp | starts it |
-
-Add a member to a struct or a line to the Model in Device.hpp and build: the window
-shows it when it connects again, unchanged. Add a TelemetryField in Main.qml for a
-widget of your own.
-
-Installed SDK components: device, qt_device_server, qt_connection. Install UX with
-TELEMETRY_UX_BUILD_QT_CONNECTION=ON. No DTO is generated and no Python is needed to
-build or run. The page doc/YourDeviceIn15Minutes.md of telemetry-ux explains every file.
-'''
-    elif target == 'dynamic-qml':
+            files['CMakeUserPresets.json'] = user_presets(name, options)
+        # The files a person reads, and no other: git keeps their history.
+        return files
+    if target == 'dynamic-qml':
         for file in QML:
             files[file] = copy('examples/dynamic_qml/' + file)
         old = b'project(TelemetryOwnDynamicQml LANGUAGES CXX)'
@@ -370,6 +401,10 @@ def main(argv=None):
         output = checked_path(args.output)
         if output.exists():
             raise ValueError('--output must not exist; no existing file or directory is overwritten')
+        if args.target in QT_TARGETS:
+            plain_letters(output)
+        if args.target == 'qt-device' and args.name.casefold() in TAKEN:
+            raise ValueError('--name ' + args.name + ' is taken: CMake, Qt or Telemetry calls something of its own so')
         if overlaps(output, checked_path(ROOT, exists=True)):
             raise ValueError('--output must be outside the creator checkout')
         allowed = ('sdk_prefix', 'ux_prefix', 'qt_prefix') if args.target in QT_TARGETS else (
@@ -390,7 +425,9 @@ def main(argv=None):
         if 'sdk_prefix' in options:
             installed(Path(options['sdk_prefix']), 'Telemetry')
         if 'ux_prefix' in options:
-            installed(Path(options['ux_prefix']), 'TelemetryUX')
+            package_files = installed(Path(options['ux_prefix']), 'TelemetryUX')
+            if args.target == 'qt-device':
+                with_serial(package_files)
             installed_qt(Path(options['qt_prefix']))
         if 'sdk_package' in options:
             package(Path(options['sdk_package']), 'telemetry-sdk')
@@ -406,7 +443,7 @@ def main(argv=None):
     except (ValueError, OSError, tarfile.TarError, json.JSONDecodeError) as error:
         parser.error(str(error))
     print('Created ' + args.target + ' project: ' + str(output))
-    print('Start with ' + str(output / 'README.md'))
+    print(next_steps(output, args.name, options) if args.target == 'qt-device' else 'Start with ' + str(output / 'README.md'))
     return 0
 
 

@@ -1,7 +1,7 @@
-// The device on this computer: what your firmware will be, before there is a
-// board. MIT.
+// The device on this computer: what a firmware will be, before there is a board. MIT.
 #include "Device.hpp"
 #include <integration/qt/DeviceListener.hpp>
+#include <integration/telemetry/v3/IdentityFile.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QTimer>
 #include <cstdio>
@@ -13,7 +13,11 @@ namespace qt = telemetry::integration::qt;
 int main(int argc, char** argv)
 {
 	QCoreApplication application(argc, argv);
-	static tcp::DeviceServer<model, {.pushFields = 8}> server;
+	// What it says of itself: a window shows the name when it connects.
+	static resource::telemetry::v3::IdentityFile identity;
+	(void)identity.set("T-0001", "Thermostat", "Training device", "1.0");
+	static tcp::DeviceServer<model, {.files = 1, .pushFields = 8}> server{
+	    resource::file(telemetry::protocol::identity::path, identity)};
 	qt::DeviceListener listener{server};
 	const int port = argc > 1 ? std::atoi(argv[1]) : 5577;
 	if (!listener.listen(static_cast<quint16>(port))) {

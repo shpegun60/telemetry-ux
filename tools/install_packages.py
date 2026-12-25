@@ -5,11 +5,12 @@ SDK and Telemetry UX, from their checkouts, into one directory. MIT.
     python telemetry-ux/tools/install_packages.py --qt C:/Qt/6.12.0/mingw_64 --output installed
 
 gives installed/sdk and installed/ux, what tools/create_project.py and
-CMAKE_PREFIX_PATH take. cmake, ninja and the compiler of the Qt kit are found on
+CMAKE_PREFIX_PATH take, and installed/training-device, a thermostat to connect to
+until there is a board (examples/training_device). cmake, ninja and the compiler of the Qt kit are found on
 PATH. The builds are removed once they are installed.
 
-The default is what the 15-minute page needs. For a program that also records
-(Telemetry.Recording) or talks over a serial port (Telemetry.Serial), add
+For a program that also records (Telemetry.Recording) or talks over a serial port
+(Telemetry.Serial), as the one of the 15-minute page may, add
 --recording-and-serial and a COBS checkout (git clone https://github.com/shpegun60/cobs),
 which the serial transport is built from:
 
@@ -27,7 +28,7 @@ import time
 
 
 UX = Path(__file__).absolute().parents[1]
-# What examples/qt_device, examples/qml_session and examples/qt_connection link.
+# What the examples of a Qt window, and the training device, link.
 SDK_COMPONENTS = ('device', 'qt_device_server', 'qt_connection')
 # What Telemetry.Serial needs of the SDK, beside those.
 SERIAL_SDK_COMPONENTS = ('qt_serial_transport',)
@@ -94,15 +95,16 @@ def main(argv=None):
             parser.error(tool + ' is not on PATH; with the Qt installer it is in <Qt>/Tools')
     environment = dict(os.environ)
     environment['PATH'] = str(qt / 'bin') + os.pathsep + environment.get('PATH', '')
-    for name, source, options, prefixes in (
-            ('sdk', sdk, sdk_options, [qt]),
-            ('ux', UX, ux_options, [output / 'sdk', qt])):
+    for name, source, options, prefixes, place in (
+            ('sdk', sdk, sdk_options, [qt], output / 'sdk'),
+            ('ux', UX, ux_options, [output / 'sdk', qt], output / 'ux'),
+            ('training-device', UX / 'examples/training_device', [], [output / 'sdk', qt], output)):
         began = time.monotonic()
         build = output / ('build-' + name)
         for command in (
                 ['cmake', '-S', source, '-B', build, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
                  '-DCMAKE_PREFIX_PATH=' + ';'.join(path.as_posix() for path in prefixes),
-                 '-DCMAKE_INSTALL_PREFIX=' + (output / name).as_posix(), *options],
+                 '-DCMAKE_INSTALL_PREFIX=' + place.as_posix(), *options],
                 ['cmake', '--build', build, '--target', 'install']):
             result = subprocess.run([str(part) for part in command], env=environment)
             if result.returncode:

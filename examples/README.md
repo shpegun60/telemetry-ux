@@ -2,7 +2,8 @@
 
 ## Qt
 
-- [qt_device](qt_device/README.md): a thermostat device and its window, the smallest pair to start from.
+- [qt_device](qt_device/README.md): a program of one's own for one device, what `tools/create_project.py` makes. Start here.
+- [training_device](training_device/README.md): a thermostat on this computer to connect to, until there is a board.
 - [qml_session](qml_session/README.md): the connection and the panels declared in QML.
 - [qt_connection](qt_connection/README.md): an owned Qt TCP connection with two independent providers.
 - [dynamic_qml](dynamic_qml/README.md): two Dynamic QML panels over your own Workbench.

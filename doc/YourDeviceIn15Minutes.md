@@ -1,263 +1,289 @@
 # Your device in 15 minutes
 
-Two small programs: a device, and a window for it. The device is a thermostat
-that runs on your computer until you have a board; the window shows its
-temperature, sets its target with a slider, draws both, and has two ready panels beside them.
-You write the device's data once. The window does not know the device beforehand:
-it learns the names, types, units and ranges when it connects.
+A program of your own for your device: a window that connects to it, shows its values, changes them and draws them. You get a
+usual Qt project of nine short files, and every line in it is yours to change. The device answers on the network or on a
+serial port. There is no board yet? The installer below builds a thermostat for your computer, and the window works with that.
 
-You need Git, Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (the
-Qt installer brings all three), on Windows or Linux. No board.
+You need Git, Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (the Qt installer brings all three; choose
+**Qt Serial Port** and **Qt Canvas Painter** there too), on Windows or Linux.
 
-Every command below stands on one line and is the same in any terminal. In them
-`/path/to/Qt/6.12.0/kit` is your Qt kit: `C:/Qt/6.12.0/mingw_64` on Windows,
-`/home/me/Qt/6.12.0/gcc_64` on Linux. `cmake`, `ninja` and the compiler must be on `PATH`;
-on Windows, in a Command Prompt:
+## 1. Install the libraries, once
+
+It takes some minutes: they are built from their sources. Every command on this page stands on one line and is the same in any
+terminal. `/path/to/Qt/6.12.0/kit` is your Qt kit: `C:/Qt/6.12.0/mingw_64` on Windows, `/home/me/Qt/6.12.0/gcc_64` on Linux.
+
+```sh
+git clone https://github.com/shpegun60/telemetry-sdk
+git -C telemetry-sdk checkout b76d036dacca2dc402ad0e8ec8c0c317008439b5
+git clone https://github.com/shpegun60/telemetry-ux
+git clone https://github.com/shpegun60/cobs
+python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output installed --recording-and-serial --cobs-root cobs
+```
+
+`cmake`, `ninja` and the compiler must be on `PATH`, and so must the kit's `bin` when a program runs. On Windows, in a Command
+Prompt, for this page to its end:
 
 ```bat
 set PATH=C:\Qt\6.12.0\mingw_64\bin;C:\Qt\Tools\mingw1510_64\bin;C:\Qt\Tools\CMake_64\bin;C:\Qt\Tools\Ninja;%PATH%
 ```
 
-## 1. Install the two packages, once
+The `checkout` line puts the SDK at the revision this UX is released with
+([`release-pair.json`](../.github/release-pair.json)).
 
-The quarter of an hour starts after this step: the packages are built from their
-sources, the first time only. The `checkout` line puts the SDK at the revision this
-UX is released with (the one in [`release-pair.json`](../.github/release-pair.json));
-the installer says so when the SDK beside it is at another one, and builds it anyway.
-For recording and a serial port too, the installer takes one more option, named in
-[Recording](QmlElements.md#recording) and [over a serial port](QmlElements.md#over-a-serial-port).
-
-```sh
-git clone https://github.com/shpegun60/telemetry-sdk
-git -C telemetry-sdk checkout 9cfab445bd0c2ab5b3c01966dd6b0170ad0077a8
-git clone https://github.com/shpegun60/telemetry-ux
-python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output installed
-```
-
-## 2. Create the project and build it
+## 2. Your window, in five minutes
 
 ```sh
 python telemetry-ux/tools/create_project.py --target qt-device --name Thermostat --output Thermostat --sdk-prefix installed/sdk --ux-prefix installed/ux --qt-prefix /path/to/Qt/6.12.0/kit
 cd Thermostat
-cmake --preset local
-cmake --build --preset local
+cmake --preset here
+cmake --build --preset here
 ```
 
-The project is yours: five short files and a `README.md`. Qt Creator opens it by its
-`CMakeLists.txt` too.
-
-## 3. Run both
-
-In the project's `build` directory, the device in one terminal and the window in
-another. On Windows a new Command Prompt does not have the `PATH` line above: set it
-again in the second one, or open that one from the first by typing `start cmd`, which
-passes it on.
+Now two programs, each in a terminal of its own: the thermostat, in the folder `installed`, and your window, in
+`Thermostat/build`. (On Windows without the `./`. Typing `start cmd` opens a second Command Prompt that knows the `PATH` above.)
 
 ```sh
-./thermostat-device
-./thermostat-window
+./training-device
+./thermostat
 ```
 
-(On Windows without the `./`.) Move the slider: the room warms up. Stop the device: the
-window says so; start it and press Connect (the window does not look for the device
-again by itself: its `reconnectInterval` is 0). In the tree, tick what else you want
-in the Watchlist, then press Start in the Watchlist: its rows show "–" and "not started"
-until you do.
+Press **Connect**. Move the slider and look at the temperature follow; press *Warmer*. Stop the thermostat and start it again: the window says
+why there is no device, and goes on by itself when it is back.
 
-## What you have written
+With a device of your own, type its address and port, or choose *Serial port* and its port there. The names in `Main.qml`
+are the thermostat's: the window says which of them your device does not have. To see all that it has, put this panel into the
+window for a while:
 
-### The device's data
-
-[`Device.hpp`](../examples/qt_device/Device.hpp):
-
-```cpp
-struct Settings {
-	float target = 21.5F;
-	Mode mode = Mode::Heating;
-};
+```qml
+        EndpointTreePanel { provider: Device.provider; Layout.fillWidth: true; Layout.fillHeight: true }
 ```
 
-Plain structs. The names of the members are the names you see in the window; no
-list of them is written anywhere.
+**In Qt Creator** open `CMakeLists.txt` and choose the preset *Thermostat on this computer*.
 
-[`Device.hpp`](../examples/qt_device/Device.hpp):
+## 3. What is in the project
 
-```cpp
-template<>
-struct telemetry::reflection::TypeReflection<Settings> {
-	static constexpr auto limits = telemetry::memberLimits(
-	    telemetry::unit("target", "\u00b0C"), telemetry::range("target", 5, 30));
-};
-```
+| File | |
+| --- | --- |
+| `Device.qml` | the connection, one for the whole program: `Device` in every QML file |
+| `Main.qml` | your window |
+| `Heating.hpp`, `Heating.cpp` | an example of a class of your own in C++ |
+| `Rules.js` | an example of logic in JavaScript |
+| `main.cpp` | shows the window; one with a mistake in it shows the mistake, with its file and line |
+| `CMakeLists.txt` | a usual Qt project with one line about the device |
+| `CMakePresets.json` | the Debug build |
+| `CMakeUserPresets.json` | where the libraries are on this computer |
+| `.gitignore` | leaves the build and that last file out of git |
 
-What the device says of a number: its unit and its range. The slider takes its ends
-from here. Leave it out and everything still works, without units.
+### A value, a write, a command
 
-### What is served
-
-[`Device.hpp`](../examples/qt_device/Device.hpp):
-
-```cpp
-inline constexpr telemetry::Model model{
-    telemetry::group("room",
-                     telemetry::field("Temperature", std::cref(thermostat.temperature)).unit("\u00b0C"),
-                     telemetry::field("Settings", thermostat.settings, &Thermostat::accept)),
-    telemetry::group("system",
-                     telemetry::field("Uptime", std::cref(thermostat.uptime)).unit("s"),
-                     telemetry::command<&Thermostat::restart>("Restart", thermostat))};
-```
-
-Groups, and in them values and commands under the names you choose: that gives the
-paths `room/Temperature`, `room/Settings.target`, `system/Restart`. `std::cref`
-makes a value read-only.
-
-The range is what the device *says*; what it *takes* is its own decision, for every
-program that writes to it:
-
-[`Device.hpp`](../examples/qt_device/Device.hpp):
-
-```cpp
-	static telemetry::WriteResult accept(const Settings& asked) noexcept
-	{
-		const bool sensible = asked.target >= 5 && asked.target <= 30 && asked.mode <= Mode::Cooling;
-		return sensible ? telemetry::WriteResult::Applied : telemetry::WriteResult::InvalidValue;
-	}
-```
-
-### The device on this computer
-
-[`device.cpp`](../examples/qt_device/device.cpp):
-
-```cpp
-	static tcp::DeviceServer<model, {.pushFields = 8}> server;
-	qt::DeviceListener listener{server};
-```
-
-The server answers for the model; the listener gives it a TCP port of this
-computer's. One program is served at a time.
-
-### The window
+An element names what it is about, a widget uses the element:
 
 [`Main.qml`](../examples/qt_device/Main.qml):
 
 ```qml
-    TelemetrySession {
-        id: dev
-        objectName: "session"
-        autoConnect: true
-        allowChanges: true
-        watchPaths: ["room"]
-    }
-    TelemetryField { id: temperature; objectName: "temperature"; session: dev; path: "room/Temperature" }
-    TelemetryField { id: target; objectName: "target"; session: dev; path: "room/Settings.target" }
-    TelemetryField { id: uptime; objectName: "uptime"; session: dev; path: "system/Uptime" }
-    TelemetryCommand { id: restart; objectName: "restart"; session: dev; path: "system/Restart" }
+    TelemetryField { id: limit; session: Device; path: "room/Limit" }
+    TelemetryCommand { id: restart; session: Device; path: "system/Restart" }
 ```
-
-One connection, and a value or a command by its path for each widget of yours. (`objectName` is
-for this repository's check; drop it.) A label shows `text`, a control takes
-`wanted`:
 
 [`Main.qml`](../examples/qt_device/Main.qml):
 
 ```qml
             Slider {
-                objectName: "slider"
-                Layout.fillWidth: true
-                from: target.low ?? 0
-                to: target.high ?? 1
-                stepSize: 0.5
-                value: target.wanted ?? 0
-                enabled: target.writable
-                onMoved: target.write(value)
+                from: limit.low ?? 0; to: limit.high ?? 1; value: limit.wanted ?? 0
+                enabled: limit.writable
+                onMoved: limit.write(value)
             }
+            Label { text: limit.text + " " + limit.unit }
 ```
 
-A button calls the command:
+The device says the range and the unit; the values are read by themselves, twice a second. Show the unit beside the number: see
+[by names or with types](#by-names-or-with-types). Everything an element has is in
+[A device's program in QML](QmlElements.md).
 
-[`Main.qml`](../examples/qt_device/Main.qml):
+### A calculation in C++
 
-```qml
-                Button {
-                    objectName: "restartButton"
-                    text: qsTr("Restart")
-                    enabled: restart.available && !restart.busy
-                    onClicked: restart.execute()
-                }
-```
+`Heating` reads the limit, adds half a degree and writes it. It asks by the same names:
 
-Nothing is polled by hand: all the fields of a session are read together. The
-ready panels take the connection's provider:
-
-[`Main.qml`](../examples/qt_device/Main.qml):
-
-```qml
-        EndpointTreePanel {
-            objectName: "tree"
-            provider: dev.provider
-            Layout.preferredWidth: 300
-            Layout.minimumWidth: 270
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-        }
-```
-
-And a plot names what it draws:
-
-[`Main.qml`](../examples/qt_device/Main.qml):
-
-```qml
-            TelemetryPlot {
-                objectName: "plot"
-                session: dev
-                paths: ["room/Temperature", "room/Settings.target"]
-                interval: 200
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-            }
-```
-
-It needs no Watchlist. The temperature is asked for once, at the plot's 200 ms, and
-the label shows those readings too.
-
-## Make it yours
-
-Give the thermostat a humidity. In `Device.hpp`, a member and a line in the model:
+[`Heating.cpp`](../examples/qt_device/Heating.cpp):
 
 ```cpp
-	float humidity = 45;
+	const auto limit = session->connection()->endpoint("room/Limit");
+	limit.read<float>(this, [this, limit](const auto& now) {
+		if (!now) return say(now.problem());
+		limit.write(this, now.value() + 0.5F, [this](const auto& answer) {
+			say(answer ? "done" : answer.problem());
+		});
+	});
 ```
 
-```cpp
-                     telemetry::field("Humidity", std::cref(thermostat.humidity)).unit("%"),
-```
+`problem()` says in words why something was not done: "the device does not take this value". A write that was cut off *may* have been
+done, and is never repeated by itself. A name with a mistake is in the log, also when nobody looks at the answer. In QML:
 
-Build, start the device again, press Connect: `room/Humidity` is in the tree and can
-be watched. The window was not touched. For a widget of its own:
+[`Main.qml`](../examples/qt_device/Main.qml):
 
 ```qml
-    TelemetryField { id: humidity; session: dev; path: "room/Humidity" }
+    Heating { id: heating; session: Device }
+```
+
+### A script
+
+[`Rules.js`](../examples/qt_device/Rules.js):
+
+```js
+function mood(temperature, limit) {
+    return temperature === undefined || limit === undefined ? "" : temperature < limit ? "below the limit" : "above the limit"
+}
+```
+
+[`Main.qml`](../examples/qt_device/Main.qml):
+
+```qml
+        Label { text: Rules.mood(temperature.value, limit.value) }
+```
+
+### Make it yours
+
+How long the thermostat has been on is `system/Uptime`. An element for it, beside the others in `Main.qml`:
+
+```qml
+    TelemetryField { id: uptime; session: Device; path: "system/Uptime" }
+```
+
+and a line in the window, under the temperature:
+
+```qml
+        Label { text: "on for " + uptime.text + " " + uptime.unit }
+```
+
+Build and start it again. To connect at the start, without the button, a line in `Device.qml`:
+
+```qml
+    autoConnect: true
+```
+
+It connects where it was connected last.
+
+**While it runs.** Qt Creator's *QML Preview* (Build > QML Preview, in the Debug build that the preset makes) shows a changed number,
+colour or text in the running window at once. A new element makes the window anew; the connection stays, for it is in
+`Device.qml` and not in the window. A changed `.js` or C++ file wants a start.
+
+## 4. What is ready
+
+Each goes into `Main.qml` with a line; the ones for files are made in C++ today.
+
+| I want | A line |
+| --- | --- |
+| where the device is, and a button | `TelemetryConnectionBar { session: Device }` |
+| a value, a slider | `TelemetryField { session: Device; path: "room/Limit" }` |
+| a button that calls the device | `TelemetryCommand`, `TelemetryService { session: Device; path: "system/Restart" }` |
+| a plot of the last ten minutes | `TelemetryPlot { session: Device; paths: ["room/Temperature"] }` |
+| values for hours and weeks, in a file | [`TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPlot`](QmlElements.md#recording) |
+| samples of a signal, lines of a spectrum | [`TelemetryArray`, `TelemetryArrayPlot`](QmlElements.md#telemetryarray-and-telemetryarrayplot) |
+| everything the device has, as a tree | `EndpointTreePanel { provider: Device.provider }` |
+| all about the one chosen there, and its editor | `EndpointPanel { provider: Device.provider }` |
+| a table of values, read by themselves | `WatchlistPanel { provider: Device.provider; collapsible: false }` |
+| several changes, sent together | `BatchPanel { provider: Device.provider }` |
+
+**A plot remembers ten minutes, a recording weeks.** `TelemetryPlot` keeps the last ten minutes in memory, however long
+its `timeSpan`: an hour's axis shows ten minutes of it. For more, record: the file is there after a restart too.
+
+```cmake
+find_package(TelemetryUX 1.3 CONFIG COMPONENTS qml qml_serial qml_recording)
+target_link_libraries(thermostat PRIVATE TelemetryUX::qml TelemetryUX::qml_serial TelemetryUX::qml_recording)
 ```
 
 ```qml
-            Label { text: humidity.text + " " + humidity.unit }
+import Telemetry.Recording
+
+    TelemetryRecorder { id: recorder; session: Device; file: "room.sqlite"; paths: ["room/Temperature"]; active: true }
+    TelemetryHistory { id: past; recorder: recorder }
+    TelemetryHistoryPlot { history: past; paths: ["room/Temperature"] }
 ```
 
-## Then the board
+## 5. What a person at the window sees
 
-`Device.hpp` goes into the firmware as it is: it includes the SDK's
-`<telemetry/Device.hpp>` and nothing of a computer's. `device.cpp` stays here; in its
-place the firmware's TCP task hands what it receives to the same
-`tcp::DeviceServer` and sends what it answers
-([the SDK's TCP server](https://github.com/shpegun60/telemetry-sdk/blob/v1.0.0/lib/integration/tcp/README.md)).
-In the window, the address:
+| | The bar says | The values |
+| --- | --- | --- |
+| nobody answers | why, "Connection refused" for one, and "Trying again…" until it does | the last ones stay, and nothing can be changed |
+| another program has the device | "Another program is using this device" | the same: a device talks with one program at a time |
+| the port is gone | "The computer does not list this port now" | the same |
+| connected | "Connected to Thermostat" | as they are read |
+| connected, and a name is not there | under it, "This device has no room/Limit" | that one stays empty, the others go on |
+
+Nothing is written while the device is away, and nothing is sent later: a control that cannot act is grey.
+
+## By names or with types
+
+This project asks the device **by names**. It connects to every device and every firmware, and says which names one does not have. So
+it suits a program for other people, or for devices with different firmware.
+
+One thing it cannot tell: that a value means something else now. When a new firmware gives `room/Limit` in K where it was in °C, the 25 in
+your code becomes 25 K. So show the unit beside the number, as `Main.qml` does.
+
+**With types**, made from the device's own description, the compiler finds a wrong name, and the program refuses another firmware
+altogether: right for your own bench, wrong for a program you hand out. They are coming to this project; until then the SDK makes
+typed clients for C++ ([its generator](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/codegen/CodeGenerator.md)). Begin by names: nothing you write
+now is lost.
+
+## Give the program to others
+
+Build a Release beside the Debug one, and gather what it needs. On Windows:
+
+```bat
+cmake --preset here -B build-release -DCMAKE_BUILD_TYPE=Release
+cmake --build build-release
+mkdir give
+copy build-release\thermostat.exe give
+windeployqt --qmldir . --qmlimport ../installed/ux/lib/qml give\thermostat.exe
+```
+
+The folder `give` holds everything: about 140 MB, and a double click on `thermostat.exe` starts it on a computer with no Qt.
+
+## Git, and a colleague
+
+Everything goes into git but the build and `CMakeUserPresets.json`, which `.gitignore` leaves out. `CMakeLists.txt` says which version of UX
+the project needs. A colleague installs the libraries as in step 1 and makes that one file, with the folders of their computer:
+
+```json
+{
+  "version": 6,
+  "configurePresets": [
+    { "name": "here", "inherits": "debug",
+      "cacheVariables": { "CMAKE_PREFIX_PATH": "C:/libraries/sdk;C:/libraries/ux;C:/Qt/6.12.0/mingw_64" } }
+  ],
+  "buildPresets": [ { "name": "here", "configurePreset": "here" } ]
+}
+```
+
+## A second device
+
+A second file like `Device.qml`, `Hall.qml`, named in the same line of `CMakeLists.txt`, and a bar of its own that remembers under a
+name of its own:
+
+```cmake
+telemetry_program(thermostat CONNECTION Device.qml Hall.qml)
+```
 
 ```qml
-        host: "192.168.1.50"
+        TelemetryConnectionBar { session: Hall; category: "Hall" }
 ```
 
-The same window then shows the board.
+## The device's side
 
-Further: [everything a program declares](QmlElements.md), recording included,
-[the panels](../lib/qml/Telemetry/UX/README.md),
+The thermostat is two files, [`Device.hpp`](../examples/training_device/Device.hpp) and [`device.cpp`](../examples/training_device/device.cpp): its
+data, its rules, and the names it serves them under. `Device.hpp` goes into a firmware as it is.
+[How it is written](../examples/training_device/README.md).
+
+## When something does not work
+
+| You see | Do |
+| --- | --- |
+| "Telemetry UX 1.3 or newer was not found" | `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
+| "`Device.qml` says `pragma Singleton`, and Qt has to be told so too" | name the file in the line `telemetry_program(... CONNECTION ...)` and not in `QML_FILES` |
+| a window with a file and a line | that is the mistake; the same is in the log |
+| "cannot open output file thermostat.exe: Permission denied" | close the program, then build |
+| on Windows, a message that `Qt6Core.dll` was not found | the kit's `bin` is not on `PATH` in this terminal |
+| "the folder has letters other than plain Latin" | Qt's own tool does not find such a folder on Windows: choose another, a space is fine |
+
+Further: [everything a program declares](QmlElements.md), [the panels](../lib/qml/Telemetry/UX/README.md),
 [other starting points](ProjectStarter.md).
