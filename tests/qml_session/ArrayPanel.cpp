@@ -797,8 +797,16 @@ void menus()
 	const auto item = [&](const char* name) { return bench.window->findChild<QQuickItem*>(QString::fromLatin1(name)); };
 	auto *tree = item("tree"), *details = item("details"), *watchlist = item("watchlist");
 	CHECK(tree && details && watchlist);
-	// Opens a row's menu by its right button and says whether the item is offered.
+	// Whether the menu that was just opened has the item. A menu may have a
+	// window of its own, which comes when it comes.
 	const auto offered = [&](const char* name) {
+		const auto up = [&] {
+			for (const char* menu : {"endpointContextMenu", "detailsRowMenu", "watchRowMenu"})
+				if (bench.window->findChild<QObject*>(QString::fromLatin1(menu))->property("opened").toBool())
+					return true;
+			return false;
+		};
+		CHECK(await(up));
 		auto* entry = item(name);
 		CHECK(entry);
 		return entry->property("offered").toBool() && entry->property("enabled").toBool();
@@ -806,12 +814,14 @@ void menus()
 	const auto closed = [&] {
 		for (const char* name : {"endpointContextMenu", "detailsRowMenu", "watchRowMenu"})
 			QMetaObject::invokeMethod(bench.window->findChild<QObject*>(QString::fromLatin1(name)), "close");
+		for (const char* name : {"endpointContextMenu", "detailsRowMenu", "watchRowMenu"})
+			CHECK(await([&] { return !bench.window->findChild<QObject*>(QString::fromLatin1(name))->property("visible").toBool(); }));
 		calm(bench.window);
 	};
 	const auto chosen = [&](const char* name, const QString& path) {
 		CHECK(offered(name));
 		auto* entry = item(name);
-		CHECK(entry->window()); // a menu may have a window of its own
+		CHECK(await([&] { return entry->window() && entry->isVisible(); }));
 		QTest::mouseClick(entry->window(), Qt::LeftButton, {}, entry->mapToScene({8, entry->height() / 2}).toPoint());
 		CHECK(await([&] { return bench.array().path() == path && bench.array().available(); }));
 		CHECK(bench.window->property("tab").toInt() == 0 && bench.js("asked[asked.length - 1]").toString() == path);
@@ -838,6 +848,9 @@ void menus()
 	// Details of a Field that is one, and of a struct with arrays inside.
 	const auto details_of = [&](const char* path) {
 		CHECK(provider.tree()->selectEndpoint(provider.tree()->indexOfPath(QString::fromLatin1(path))));
+		// It is read once by itself, and the answer makes the rows anew: a menu
+		// opened before goes with its row.
+		CHECK(await([&] { return !provider.busy(); }));
 		calm(bench.window);
 		calm(bench.window);
 		auto* rows = named(details, QStringLiteral("valueTree"));
