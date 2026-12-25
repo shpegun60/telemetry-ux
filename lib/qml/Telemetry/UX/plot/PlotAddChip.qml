@@ -72,12 +72,14 @@ FocusScope {
         border.color: chip.activeFocus || chip.landing ? Theme.focusRing : Theme.outlineVariant
         Label {
             id: restText
+            objectName: "plotAddChipText"
             visible: !chip.landing
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: chip.full ? qsTr("+ Value · %L1 of %L2").arg(chip.plotted).arg(chip.limit) : qsTr("+ Value")
             font.pointSize: Type.caption
-            color: chip.usable ? Theme.textSecondary : Theme.textDisabled
+            enabled: chip.usable
+            color: enabled ? Theme.textSecondary : Theme.textDisabled
         }
         Row {
             id: landingRow
