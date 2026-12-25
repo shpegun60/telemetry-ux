@@ -8,7 +8,7 @@ set(_qml
     details/CommandPanel.qml details/ServicePanel.qml details/EndpointPanel.qml
     details/EndpointTitleRow.qml details/EndpointStatus.qml details/EndpointNotice.qml
     details/EndpointInfoLines.qml details/EndpointFacts.qml details/FormColumns.qml
-    details/ActionButton.qml
+    details/ActionButton.qml details/DefaultsBar.qml
     device_tree/EndpointTreePanel.qml device_tree/EndpointTreeRow.qml watchlist/WatchlistPanel.qml
     controls/PathAddRow.qml controls/PathAddRowCandidate.qml plot/PlotAddChip.qml
     watchlist/WatchAddRow.qml BatchAddRow.qml BatchPanel.qml plot/TracePlot.qml
@@ -78,7 +78,7 @@ set_source_files_properties(
 # module's own files may name them. What a program could use on its own, and every type a host
 # or a test names, stays public (README.md in this directory lists both).
 set_source_files_properties(
-    details/ActionButton.qml BatchAddRow.qml trees/BranchGuide.qml trees/ColumnHeader.qml
+    details/ActionButton.qml details/DefaultsBar.qml BatchAddRow.qml trees/BranchGuide.qml trees/ColumnHeader.qml
     files/DecodedTreeView.qml details/EndpointFacts.qml details/EndpointInfoLines.qml
     details/EndpointNotice.qml details/EndpointStatus.qml details/EndpointTitleRow.qml
     details/FormColumns.qml

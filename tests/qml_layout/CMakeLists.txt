@@ -130,6 +130,14 @@ qt_add_resources(telemetry_qml_details_layout "details-layout-entry" PREFIX "/" 
 target_compile_features(telemetry_qml_details_layout PRIVATE cxx_std_20)
 target_compile_definitions(telemetry_qml_details_layout PRIVATE QT_NO_KEYWORDS)
 target_link_libraries(telemetry_qml_details_layout PRIVATE TelemetryUX::qt_connection Telemetry::core Telemetry::workbench Qt6::Test)
+# DF-1: the device's defaults under Details' table - the button, what stands
+# beside it, Undo, the states - over the real provider of an in-process device.
+qt_add_executable(telemetry_qml_details_defaults DetailsDefaults.cpp ../support/DynamicFixture.hpp)
+qt_add_resources(telemetry_qml_details_defaults "details-defaults-entry" PREFIX "/" BASE "${CMAKE_CURRENT_SOURCE_DIR}" FILES DetailsDefaults.qml)
+target_compile_features(telemetry_qml_details_defaults PRIVATE cxx_std_20)
+target_compile_definitions(telemetry_qml_details_defaults PRIVATE QT_NO_KEYWORDS)
+target_link_libraries(telemetry_qml_details_defaults PRIVATE TelemetryUX::dynamic_configurator Telemetry::core
+    Telemetry::encoded_server Telemetry::encoded_backend Qt6::Test)
 # The Device tree design's checks (kinds, types, keys, find, memory) over a
 # real EndpointModel made from a real descriptor.
 qt_add_executable(telemetry_qml_device_tree_kinds DeviceTreeKinds.cpp ../support/EndpointModelTree.hpp ../support/PanelFakes.hpp ../support/ScriptedWatch.hpp)

@@ -77,10 +77,12 @@ public:
 	// starts from the value last read, else from the type's initial value.
 	bool setOperation(const QString& operation) override;
 	// VL-3 R2, as Details' provider has them: the item's values under row
-	// that declare a default, {declared, differing}, and all that differ
-	// put back as one step; the count put back.
+	// that declare a default, and all that differ put back as one step of the
+	// Batch's history; the count put back. Taking them back takes that step.
 	QVariantMap defaultsUnder(const QString& row) const override;
 	int resetDefaultsUnder(const QString& row) override;
+	int takeBackDefaults() override;
+	UndoHistory* history() const override;
 
 private:
 	DynamicConfiguratorProvider* provider_;
@@ -417,11 +419,16 @@ public:
 	// 100 to 10000 Hz."), or empty when the device takes it or declares none.
 	QString watchRangeRefusal(int row, const QString& text) const;
 	// The values under a row of Details (its path as PathRole holds it, "" the
-	// root) whose device declares a default: {declared, differing} (VL-3e R2).
+	// root) whose device declares a default, as EndpointDetails::defaultsUnder()
+	// answers (VL-3e R2).
 	QVariantMap defaultsUnder(const QString& row) const;
 	// Each of them that differs set to its default, as a typed value is set:
-	// into the draft or the request, nothing sent. Returns how many were set.
+	// into the draft or the request, nothing sent, told once. Returns how many
+	// were set.
 	int resetDefaultsUnder(const QString& row);
+	// What that replaced, put back until the next change; how many values. May
+	// still change.
+	int takeBackDefaults();
 	// What the device declares for a value by its path ("device/Config.Gain"):
 	// {path, unit, range, step, defaultWords, declared} for its properties
 	// (VL-3g); a value that declares nothing gives declared false. With a
@@ -467,6 +474,9 @@ public:
 	// "path = default" for each of the rows whose value has a default the
 	// device declares (VL-1), in their order: a Batch step that writes them.
 	QStringList watchDefaultLines(const QVariantList& rows) const;
+	// Why those lines cannot be Batch steps, in words, or empty: a value inside
+	// a struct is written with the whole Field. May still change.
+	QString watchDefaultsRefusal(const QVariantList& rows) const;
 	// Every row out, as one step ("Clear the Watchlist") that puts them back
 	// in their order with their formats.
 	void clearWatch();

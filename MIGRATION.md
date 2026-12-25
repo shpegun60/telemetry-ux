@@ -16,6 +16,23 @@ Compatible: an application changes nothing.
 
 - **New things may still change for a while**, and say so: [What may still change](#what-may-still-change). `1.4.0` is the
   first version that has such.
+- **The device's defaults are on the screen, and one press puts them back.** Under a table whose values declare
+  defaults, in Details and in the Batch's pane, there is a line: a button, "Reset 3 values to their defaults" or "Reset to
+  default (500 ms)", and beside it what they become: "Kp 2.5, Ki 0.4, mode Auto". It fills the draft; nothing is
+  written before Apply. Undo stands beside it until the next change, for a Command and a Service too, which have no
+  Cancel. A grey button says why: "All 4 defaults are in place", "Changes are off". Until now only a right click led there.
+- **A backend of your own** that answers `EndpointDetails::defaultsUnder()` has the line by itself, with its count. For
+  the names, the reasons and Undo it adds three keys to that answer, `known`, `away` and `replaced`, and overrides
+  `takeBackDefaults()`. These may still change.
+- **Corrected with it:**
+  - Before the first read `defaultsUnder()` said that every value differs, and the row's menu offered a reset that did
+    nothing. It says 0 now, and `known: false`.
+  - "Not changed: “999”" stayed under a value that had got its default since.
+  - One reset of many values told its panels once for each; now once.
+  - The Watchlist's "Add 3 defaults to the Batch" ended in a refusal for values inside a struct, which is
+    written whole. The item is grey there and says so. `WatchLimits::defaultsRefusal()` gives the sentence; it may still change.
+  - Ctrl+Z over a draft said "Undo does not take back a write", though nothing was written: "Nothing is written yet.
+    Cancel puts back the values read."
 
 ## 1.3.1, with SDK 1.1.0 (December 2026)
 

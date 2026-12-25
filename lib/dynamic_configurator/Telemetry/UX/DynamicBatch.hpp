@@ -263,12 +263,15 @@ public:
 	bool setScalarText(const QModelIndex& index, const QString& text);
 	void closeValue();
 	// VL-3 R2: the selected item's values at or under row (a value path, ""
-	// for all) that declare a default - {declared, differing}, differing 0
-	// while the item takes no text - and every one that differs put back to
-	// its default as one step, "Reset 2 values of item 3 to their defaults";
-	// the count put back.
+	// for all) that declare a default, as EndpointDetails::defaultsUnder()
+	// answers - known false and differing 0 while the item takes no text - and
+	// every one that differs put back to its default as one step, "Reset 2
+	// values of item 3 to their defaults"; the count put back.
 	[[nodiscard]] QVariantMap defaultsUnder(const QString& row) const;
 	int resetDefaultsUnder(const QString& row);
+	// That step taken back, as undo() does, while it is the last one; how many
+	// values. May still change.
+	int takeBackDefaults();
 	// A row's request bytes, checked against its type; the line follows and
 	// the result and what was sent stay. Refused while the Batch runs, for an
 	// item of an earlier connection and for bytes of another shape.

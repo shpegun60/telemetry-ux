@@ -27,6 +27,7 @@ ThemedPane {
     // field takes back nothing and says why; the Edit menu still names its step.
     readonly property string undoRefusal: commandSelected || serviceSelected
                                           ? qsTr("Undo does not take back what is sent to the device.")
+                                          : editing ? qsTr("Nothing is written yet. Cancel puts back the values read.")
                                           : qsTr("Undo does not take back a write. To go back, apply the old value.")
     readonly property bool hasSelection: selection.length > 0
     // Optional: a host hands the facets below one by one, or hands the
@@ -187,15 +188,15 @@ ThemedPane {
             if (scope !== panel.memoryScope || !values || typeof values.indexOfPath !== "function")
                 return
             const index = values.indexOfPath(path)
-            if (index.valid && shownAt(values, index) === part)
+            if (index.valid && roleAt(values, index, "editorText") === part)
                 standing = !panel.details.setScalarText(index, before)
         }
-        // A row's text, by its role's name, with no delegate made for it.
-        function shownAt(values, index) {
+        // What a row holds, by its role's name, with no delegate made for it.
+        function roleAt(values, index, role) {
             const rows = rowsUnder.createObject(panel, { model: values, rootIndex: values.parent(index) })
-            const text = index.row < rows.count ? rows.items.get(index.row).model.editorText : undefined
+            const held = index.row < rows.count ? rows.items.get(index.row).model[role] : undefined
             rows.destroy()
-            return text
+            return held
         }
         readonly property Component rowsUnder: DelegateModel { delegate: Item {} }
     }
@@ -222,6 +223,32 @@ ThemedPane {
             scope = panel.memoryScope
             words = ""
             ofGrids = ({})
+        }
+        // The values at these paths (null: some) were given another value than
+        // the one the words were about: they go.
+        function drop(paths) {
+            take()
+            const taken = rowPath => {
+                if (!paths || paths.indexOf(rowPath) >= 0)
+                    return true
+                // A grid's row, "samples[16…23]", and the elements in it.
+                const row = /^(.*)\[(\d+)…(\d+)\]$/.exec(rowPath)
+                return !!row && paths.some(path => {
+                    const at = /^(.*)\[(\d+)\]$/.exec(path)
+                    return !!at && at[1] === row[1] && Number(at[2]) >= Number(row[2]) && Number(at[2]) <= Number(row[3])
+                })
+            }
+            if (words.length > 0 && taken(path))
+                words = ""
+            const left = {}
+            for (const rowPath of Object.keys(ofGrids).filter(rowPath => !taken(rowPath)))
+                left[rowPath] = ofGrids[rowPath]
+            ofGrids = left
+            for (let row = Math.max(0, valueTree.topRow); row <= valueTree.bottomRow; ++row) {
+                const item = valueTree.itemAtCell(Qt.point(0, row))
+                if (item && item.valueItem && taken(item.rowPath))
+                    item.valueItem.refusal = ""
+            }
         }
     }
     readonly property var selectionInfo: details && details.selectionInfo ? details.selectionInfo : ({})
@@ -725,7 +752,9 @@ ThemedPane {
         const item = view.itemAtCell(Qt.point(0, row))
         const rowY = item ? item.y : row * (view.rows > 0 ? view.contentHeight / view.rows : Type.rowHeight)
         const top = view.windowTop + rowY
+        // A row made current stands above the line that waits at the lower edge.
         const bottom = top + (item ? item.height : Type.rowHeight)
+                     + (view === valueTree && defaultsBar.offered && defaultsBar.mayWait ? defaultsBar.height : 0)
         if (top < bodyScroll.contentY)
             bodyScroll.contentY = Math.max(0, top)
         else if (bottom > bodyScroll.contentY + bodyScroll.height)
@@ -1383,9 +1412,14 @@ ThemedPane {
     // Puts the device's default into the value: Details' draft ("Edited, not
     // applied", nothing sent until Apply) or the Batch item's value.
     function resetToDefault(view, row, text) {
-        if (!view || text.length === 0)
+        if (!view || text.length === 0 || !panel.details)
             return false
-        return !!panel.details && panel.details.setScalarText(view.modelIndex(Qt.point(0, row)), text)
+        const index = view.modelIndex(Qt.point(0, row))
+        const values = panel.valuesModel
+        // As the line under the table does it, so that its Undo takes it back;
+        // a backend may take single texts only.
+        return typeof values.pathOf === "function" && defaultsBar.reset(values.pathOf(index)) > 0
+            || panel.details.setScalarText(index, text)
     }
     RowMenu {
         id: rowMenu
@@ -1423,7 +1457,7 @@ ThemedPane {
                                                   : qsTr("Reset values to their defaults")
             onTriggered: {
                 if (panel.details)
-                    panel.details.resetDefaultsUnder(rowMenu.valuePath)
+                    defaultsBar.reset(rowMenu.valuePath)
             }
         }
         RowMenuSeparator {}
@@ -2579,6 +2613,48 @@ ThemedPane {
                         text: stale ? panel.valuesModel.staleNote
                             : panel.selectedCategory !== 1 ? ""
                             : panel.details ? panel.details.valueNote : ""
+                    }
+                    // The device's defaults (DF-1): under the table, and in its
+                    // order of Tab. Where the table's end is out of sight the line
+                    // waits at the pane's lower edge, over the rows, unless the pane
+                    // is too low for both.
+                    Item {
+                        id: defaultsSlot
+                        visible: defaultsBar.offered
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: defaultsBar.roomNeeded
+                        DefaultsBar {
+                            id: defaultsBar
+                            panel: panel
+                            roleAt: (values, index, role) => owed.roleAt(values, index, role)
+                            readonly property real restY: blocks.y + valueSection.y + defaultsSlot.y
+                            readonly property real edgeY: bodyScroll.contentY + bodyScroll.height - height
+                            readonly property bool mayWait: panel.height >= Type.bodyPixels * 16
+                            waiting: mayWait && restY > edgeY + 0.5
+                                     && edgeY >= blocks.y + valueSection.y + valueSlot.y + 2 * Type.rowHeight
+                            y: waiting ? edgeY - restY : 0
+                            width: parent.width
+                            height: implicitHeight
+                            onFocusFreed: shown => titleRow.focusFreed(shown)
+                            onLeaving: {
+                                if (!editor.open)
+                                    return
+                                const held = editor.cell.typing === true
+                                editor.cell.keep(false, true)
+                                if (held)
+                                    titleRow.focusFreed(false)
+                            }
+                            onGiven: paths => unsaid.drop(paths)
+                            // Reached by the keys, it is brought into sight.
+                            onHoldsFocusChanged: {
+                                if (!holdsFocus || waiting)
+                                    return
+                                if (restY > edgeY)
+                                    bodyScroll.contentY = Math.max(0, Math.min(restY + height, bodyScroll.contentHeight) - bodyScroll.height)
+                                else if (restY < bodyScroll.contentY)
+                                    bodyScroll.contentY = restY
+                            }
+                        }
                     }
                 }
                 // Section 2: a Service's response, under its request at every

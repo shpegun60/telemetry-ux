@@ -1309,6 +1309,76 @@ struct DynamicConfiguratorProvider::Impl {
 		holdTexts();
 		return state->view.beginEdit();
 	}
+	// A text into a value of the draft or the request. Nothing is told and an
+	// unchanged draft is not closed yet: settleEdit(), once for all that were put.
+	// Refused: this value takes none now. Invalid: the text is no value of it.
+	enum class Put { Refused, Same, Set, Invalid };
+	Put putText(const QModelIndex& index, const QString& text)
+	{
+		const bool request = category == 2 || category == 3;
+		// A Field's draft is implicit: the first change opens it.
+		const bool draft = state->view.editing();
+		if (!request && !draft && !(category == 1 && state->view.canEdit()))
+			return Put::Refused;
+		const auto node = values.node(index);
+		if (!node)
+			return Put::Refused;
+		if (text == values.data(index, ValueModel::EditorTextRole).toString()) {
+			// Put back after a text that was no value: that one opened a draft too.
+			invalid.remove(index.internalId());
+			return Put::Same;
+		}
+		const auto info = request ? state->view.editorInfo(node.value) : state->view.info(node.value);
+		if (!info)
+			return Put::Refused;
+		if (!request && !draft && beginDraft() != rt::Status::Ok)
+			return Put::Refused;
+		bool parsed = false;
+		const auto put = detail::setScalarText(state->view, node.value, info.value.code, text, parsed);
+		if (!parsed || put != rt::Status::Ok) {
+			invalid.insert(index.internalId());
+			return Put::Invalid;
+		}
+		invalid.remove(index.internalId());
+		updating = true;
+		values.updateScalar(index);
+		// An edit clears its cell's "Not applied" line, and the draft is the
+		// user's again rather than the refused one (WL-9 C4).
+		values.clearNote(index);
+		applyRefused = false;
+		updating = false;
+		return Put::Set;
+	}
+	// A draft that no longer differs from the value read closes itself, and the
+	// response of a request that changed is an earlier one's.
+	void settleEdit(bool changed)
+	{
+		const bool request = category == 2 || category == 3;
+		if (!request && state->view.editing() && !state->view.dirty() && invalid.isEmpty())
+			state->view.cancelEdit();
+		if (!changed)
+			return;
+		if (request)
+			staleResponse();
+		status = QStringLiteral("Local draft updated");
+	}
+	// Several values as one edit, by path; what they were before it.
+	QVector<QPair<QString, QString>> putTogether(const QVector<QPair<QString, QString>>& texts)
+	{
+		QVector<QPair<QString, QString>> before;
+		for (const auto& [path, text] : texts) {
+			const auto index = values.indexOfPath(path);
+			const auto held = values.data(index, ValueModel::EditorTextRole).toString();
+			if (index.isValid() && putText(index, text) == Put::Set)
+				before.append({path, held});
+		}
+		settleEdit(!before.isEmpty());
+		return before;
+	}
+	// What the last reset to the defaults replaced, by path; gone with the next
+	// change, and with every reset of the rows: an Apply, a Cancel, an Execute,
+	// another endpoint.
+	QVector<QPair<QString, QString>> replaced;
 	bool changedSince = false;
 	// Whether the Field's table shows a draft on its way to the device.
 	bool draftFrozen = false;
@@ -1781,7 +1851,11 @@ struct DynamicConfiguratorProvider::Impl {
 	}
 
 	explicit Impl(DynamicConfiguratorProvider* owner) : q(owner), watch(owner), plotWatch(owner)
-	{}
+	{
+		const auto gone = [this] { replaced.clear(); };
+		QObject::connect(&values, &ValueModel::modelReset, &values, gone);
+		QObject::connect(&values, &ValueModel::refreshing, &values, gone);
+	}
 
 	bool current() const
 	{
@@ -5455,15 +5529,6 @@ QVariantMap DynamicConfiguratorProvider::putWatchBindings(const QVariantList& bi
 	return result;
 }
 
-namespace {
-// A row of Details at or under row ("" is the root): "Config", "Config.Gain".
-bool under(const QString& path, const QString& row)
-{
-	return row.isEmpty() || path == row || path.startsWith(row + QLatin1Char('.')) ||
-	       path.startsWith(row + QLatin1Char('['));
-}
-} // namespace
-
 // What a device declares of a value, as its properties list it.
 static void declareFacts(QVariantMap& out, const value_limits::Facts& facts)
 {
@@ -5670,44 +5735,34 @@ QString DynamicConfiguratorProvider::detailsPath(const QString& row) const
 
 QVariantMap DynamicConfiguratorProvider::defaultsUnder(const QString& row) const
 {
-	auto p = d;
-	int declared = 0, differing = 0;
-	const auto schema = p->schema();
-	if (p->current() && schema.valid() && !p->selection.isEmpty())
-		value_limits::forEachDefault(schema, p->selection, p->valueType,
-		                             [&](const QString& path, const value_limits::Facts& found, std::uint32_t, TypeId) {
-			                             if (!under(path, row))
-				                             return;
-			                             ++declared;
-			                             const auto index = p->values.indexOfPath(path);
-			                             if (index.isValid() &&
-			                                 p->values.data(index, ValueModel::EditorTextRole).toString() != found.defaultText)
-				                             ++differing;
-		                             });
-	return {{QStringLiteral("declared"), declared}, {QStringLiteral("differing"), differing}};
+	return d->values.defaultsUnder(row).map(int(d->replaced.size()));
 }
 
 int DynamicConfiguratorProvider::resetDefaultsUnder(const QString& row)
 {
 	auto p = d;
-	const auto schema = p->schema();
-	if (!p->current() || !schema.valid() || p->selection.isEmpty())
+	const auto found = p->values.defaultsUnder(row);
+	if (!found.known || !p->mutate())
 		return 0;
 	QVector<QPair<QString, QString>> wanted;
-	value_limits::forEachDefault(schema, p->selection, p->valueType,
-	                             [&](const QString& path, const value_limits::Facts& found, std::uint32_t, TypeId) {
-		                             if (under(path, row))
-			                             wanted.append({path, found.defaultText});
-	                             });
-	int set = 0;
-	for (const auto& [path, text] : wanted) {
-		const auto index = p->values.indexOfPath(path);
-		if (!index.isValid() || p->values.data(index, ValueModel::EditorTextRole).toString() == text)
-			continue;
-		if (setScalarText(index, text))
-			++set;
-	}
-	return set;
+	for (const auto& value : found.away)
+		wanted.append({value.path, value.defaultText});
+	const auto before = p->putTogether(wanted);
+	if (before.isEmpty())
+		return 0;
+	p->replaced = before;
+	p->notify();
+	return int(before.size());
+}
+
+int DynamicConfiguratorProvider::takeBackDefaults()
+{
+	auto p = d;
+	if (p->replaced.isEmpty() || !p->mutate())
+		return 0;
+	const auto put = p->putTogether(std::exchange(p->replaced, {}));
+	p->notify();
+	return int(put.size());
 }
 
 QString DynamicConfiguratorProvider::watchRangeRefusal(int row, const QString& text) const
@@ -5805,6 +5860,34 @@ QStringList DynamicConfiguratorProvider::watchDefaultLines(const QVariantList& r
 			lines << model->data(model->index(row, 0), WatchlistModel::NameRole).toString() + QStringLiteral(" = ") + value;
 	}
 	return lines;
+}
+
+QString DynamicConfiguratorProvider::watchDefaultsRefusal(const QVariantList& rows) const
+{
+	const auto* model = qobject_cast<const WatchlistModel*>(d->watch.model());
+	if (!model)
+		return {};
+	QVector<EndpointEntry> list;
+	QSet<QString> alone; // Fields whose one member is all of them
+	for (const auto& source : rows) {
+		const int row = source.toInt();
+		if (row < 0 || row >= model->count() || model->defaultText(row).isEmpty())
+			continue;
+		if (list.isEmpty())
+			list = d->endpoints.endpointList();
+		const auto pick = endpoint_paths::resolve(model->data(model->index(row, 0), WatchlistModel::NameRole).toString(), list);
+		if (pick.status != QStringLiteral("adds") || !pick.member || alone.contains(pick.matches.first().path))
+			continue;
+		const auto& field = pick.matches.first();
+		const auto schema = d->schema();
+		const auto* endpoint = schema.endpoint(telemetry::descriptor::Category::Field, field.id);
+		const auto members = request_arguments::arguments(schema, endpoint ? endpoint->typeId : TypeId{});
+		if (members.size() != 1 || !members.front().scalar)
+			return batchWords("%1 is written whole: the Batch would write zero over its other values. Reset it in Details.")
+			    .arg(field.path);
+		alone.insert(field.path);
+	}
+	return {};
 }
 
 QString DynamicConfiguratorProvider::watchFormat() const
@@ -7302,55 +7385,18 @@ bool DynamicConfiguratorProvider::callService()
 bool DynamicConfiguratorProvider::setScalarText(const QModelIndex& index, const QString& value)
 {
 	auto p = d;
-	const bool request = commandSelected() || serviceSelected();
-	// A Field's draft is implicit: the first change opens it, and a draft that
-	// no longer differs from the value read closes itself.
 	if (!p->mutate())
 		return false;
-	const bool draft = p->state->view.editing();
-	if (!request && !draft && !(p->category == 1 && canEdit()))
+	const auto put = p->putText(index, value);
+	if (put == Impl::Put::Refused)
 		return false;
-	const auto node = p->values.node(index);
-	if (!node)
-		return false;
-	const auto closeUnchanged = [&] {
-		if (!request && p->state->view.editing() && !p->state->view.dirty() && p->invalid.isEmpty())
-			p->state->view.cancelEdit();
-	};
-	if (value == p->values.data(index, ValueModel::EditorTextRole).toString()) {
-		// Put back after a text that was no value: that one opened a draft too.
-		p->invalid.remove(index.internalId());
-		closeUnchanged();
-		p->notify();
-		return true;
-	}
-	const auto info = request ? p->state->view.editorInfo(node.value) : p->state->view.info(node.value);
-	if (!info)
-		return false;
-	if (!request && !draft && p->beginDraft() != rt::Status::Ok)
-		return false;
-	bool parsed = false;
-	const auto status =
-	    detail::setScalarText(p->state->view, node.value, info.value.code, value, parsed);
-	const bool valid = parsed && status == rt::Status::Ok;
-	if (valid) {
-		p->invalid.remove(index.internalId());
-		p->updating = true;
-		p->values.updateScalar(index);
-		// An edit clears its cell's "Not applied" line, and the draft is the
-		// user's again rather than the refused one (WL-9 C4).
-		p->values.clearNote(index);
-		p->applyRefused = false;
-		p->updating = false;
-	} else
-		p->invalid.insert(index.internalId());
-	closeUnchanged();
-	if (request && valid)
-		p->staleResponse();
-	p->status = valid ? QStringLiteral("Local draft updated")
-	                  : QStringLiteral("Invalid exact scalar value - draft unchanged");
+	if (put == Impl::Put::Set)
+		p->replaced.clear();
+	p->settleEdit(put == Impl::Put::Set);
+	if (put == Impl::Put::Invalid)
+		p->status = QStringLiteral("Invalid exact scalar value - draft unchanged");
 	p->notify();
-	return valid;
+	return put != Impl::Put::Invalid;
 }
 
 // The Plot's "+ Value" (WL-10b): a typed path as the rows a drop of it
@@ -7828,6 +7874,21 @@ int BatchItemDetails::resetDefaultsUnder(const QString& row)
 	const int set = p->batch.resetDefaultsUnder(row);
 	p->notify();
 	return set;
+}
+
+int BatchItemDetails::takeBackDefaults()
+{
+	auto p = provider_->d;
+	if (!canEdit())
+		return 0;
+	const int put = p->batch.takeBackDefaults();
+	p->notify();
+	return put;
+}
+
+UndoHistory* BatchItemDetails::history() const
+{
+	return provider_->history();
 }
 
 bool BatchItemDetails::setOperation(const QString& operation)

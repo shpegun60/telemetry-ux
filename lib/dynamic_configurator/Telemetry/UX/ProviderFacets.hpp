@@ -237,6 +237,7 @@ public:
 	}
 	QVariantMap defaultsUnder(const QString& row) const override { return provider_->defaultsUnder(row); }
 	int resetDefaultsUnder(const QString& row) override { return provider_->resetDefaultsUnder(row); }
+	int takeBackDefaults() override { return provider_->takeBackDefaults(); }
 	QString path(const QString& row) const override { return provider_->detailsPath(row); }
 	QVariantMap replyProperties(const QString& row) const override { return provider_->replyProperties(row); }
 
@@ -278,6 +279,7 @@ public:
 		return provider_->setWatchLimits(rows, low, high);
 	}
 	QStringList defaultLines(const QVariantList& rows) const override { return provider_->watchDefaultLines(rows); }
+	QString defaultsRefusal(const QVariantList& rows) const override { return provider_->watchDefaultsRefusal(rows); }
 
 protected:
 	QVariantList stateKey() const override

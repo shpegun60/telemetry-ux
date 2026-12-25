@@ -599,6 +599,7 @@ ThemedPane {
         rowMenu.many = many
         rowMenu.setDiffering = many > 0 ? setDifferences(sourcesAt(row)).length : 0
         rowMenu.defaultLines = many > 0 && watchLimits ? watchLimits.defaultLines(sourcesAt(row)) : []
+        rowMenu.defaultsRefusal = rowMenu.defaultLines.length > 0 ? watchLimits.defaultsRefusal(sourcesAt(row)) : ""
         const values = plotTraces && rows ? rows.plotValues(row) : []
         rowMenu.plotCount = values.filter(value => value.number).length
         rowMenu.hasProperties = many === 0 && !!item && item.isGroup !== true && !!declarations
@@ -4261,6 +4262,8 @@ ThemedPane {
         property int setDiffering: 0
         // A selection's values with a default, as lines for the Batch.
         property var defaultLines: []
+        // Why the Batch cannot take them, in words.
+        property string defaultsRefusal: ""
         propertiesName: "watchRowProperties"
         onPropertiesRequested: panel.showProperties(rowMenu.item)
         Menu {
@@ -4365,9 +4368,11 @@ ThemedPane {
             readonly property var lines: rowMenu.defaultLines
             offered: one || lines.length > 0
             able: one ? rowMenu.item.writable === true && !panel.changeLocked && rowMenu.item.editorNow !== rowMenu.item.defaultText
-                         : panel.setBatch
+                         : panel.setBatch && rowMenu.defaultsRefusal.length === 0
             text: one ? qsTr("Write the default (%1)").arg(rowMenu.item.defaultWords.length > 0 ? rowMenu.item.defaultWords : rowMenu.item.defaultText)
                       : qsTr("Add %Ln defaults to the Batch", "", lines.length)
+                        + (rowMenu.defaultsRefusal.length > 0 ? "\t" + qsTr("a struct is written whole") : "")
+            Accessible.description: one ? "" : rowMenu.defaultsRefusal
             onTriggered: {
                 if (one) {
                     panel.writeRow(rowMenu.item, rowMenu.item.defaultText)
