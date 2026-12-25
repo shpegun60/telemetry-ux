@@ -222,7 +222,7 @@ private Q_SLOTS:
     void viewMoved();
 
 private:
-    friend class TelemetryHistoryTraces; // picked_
+    friend class TelemetryHistoryTraces; // picked_, restored_, restoring() and switching_
     struct RunRow {
         QString key, runId, state; // key: sessionKey()
         qint64 session = 0, runUtcMs = 0, originNs = 0, sessionUtcMs = 0;
@@ -364,7 +364,8 @@ private:
     // when the run is not written by this program (its last readings, or what
     // another program added).
     void follow(bool force = false);
-    // The file has readings after the newest one read, and nobody follows the run.
+    // The file has readings after the newest one read, and nobody follows the run: another program
+    // writes it, or this one while an older run is shown with the value laid over it.
     bool behind(const Curve& curve) const;
     // The file's runs read again: a value whose read failed is read again, and one listed before
     // its first reading when it has one, for a run no longer written is not followed.
@@ -398,6 +399,8 @@ private:
     // The run shown, or every run, was chosen (selectRun, selectAllRuns, open, a saved choice), and
     // not come to by following the recorder.
     bool picked_ = false;
+    // The values of a saved choice just taken up, until TelemetryHistoryTraces has seen them.
+    std::optional<QStringList> restored_;
     // The values known: the newest sessions' (the first read), those of the sessions read by
     // themselves (recent_, the oldest first, a few), and single ones: a value laid over
     // another run, and with every run shown the parts_ of what is plotted.

@@ -77,21 +77,41 @@ TelemetryHistoryTraces::TelemetryHistoryTraces(QObject* parent) : RecordedTraces
 	again_.setSingleShot(true);
 	again_.setInterval(500);
 	connect(&again_, &QTimer::timeout, this, &TelemetryHistoryTraces::later);
-	connect(this, &RecordedTraces::runsChanged, this, &TelemetryHistoryTraces::declare);
+	connect(this, &RecordedTraces::runsChanged, this, &TelemetryHistoryTraces::drawDeclared);
+	connect(&watchTraces(), &WatchTraces::plottedChanged, this, &TelemetryHistoryTraces::noteTaken);
 }
 
-// Another run is shown and what it has is known: those of the declared that the run before had
-// not are drawn too. Once a run: one that was taken off stays off.
-void TelemetryHistoryTraces::declare()
+// What the shown run has is known, or another run is among every one: the declared that were not
+// there before are drawn too. One that was taken off stays off, and so is one that a saved choice
+// left out.
+void TelemetryHistoryTraces::drawDeclared()
 {
-	const auto key = run().value(QStringLiteral("key")).toString();
-	if (key == declared_ || values().isEmpty())
+	if (restoring() || values().isEmpty())
 		return;
-	declared_ = key;
+	if (const auto saved = std::exchange(restored_, {})) {
+		taken_.clear();
+		for (const auto& path : std::as_const(paths_))
+			if (!saved->contains(path))
+				taken_.insert(path);
+	}
 	auto& traces = watchTraces();
 	for (const auto& path : std::as_const(paths_))
-		if (!traces.isPlotted(path))
+		if (!traces.isPlotted(path) && !taken_.contains(path))
 			(void)add(path);
+}
+
+// A declared value that goes while no run is being changed was taken off by somebody; one that
+// the run shown has not went by itself, and comes back with a run that has it.
+void TelemetryHistoryTraces::noteTaken()
+{
+	const auto now = watchTraces().plotted();
+	if (!switching_)
+		for (const auto& path : std::as_const(drawn_))
+			if (!now.contains(path) && paths_.contains(path))
+				taken_.insert(path);
+	for (const auto& path : now)
+		taken_.remove(path);
+	drawn_ = now;
 }
 
 bool TelemetryHistoryTraces::has(const QString& run) const
@@ -152,6 +172,8 @@ void TelemetryHistoryTraces::setPaths(const QStringList& paths)
 	if (paths_ == paths)
 		return;
 	paths_ = paths;
+	taken_.clear();
+	restored_.reset();
 	setPreferredPaths(paths);
 	auto& traces = watchTraces();
 	const auto plotted = traces.plotted();
@@ -222,6 +244,7 @@ void TelemetryHistoryTraces::look()
 		setFolder({});
 		setFolder(folder);
 		opened_.clear();
+		taken_.clear();
 	}
 	// Nothing is recorded yet: the recorder says when there is.
 	if (!QFileInfo(path).isFile())
