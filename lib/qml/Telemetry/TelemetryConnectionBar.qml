@@ -74,7 +74,9 @@ ThemedPane {
         readonly property real gap: Type.groupSpacing
         readonly property real room: Math.floor(bar.availableWidth)
         readonly property real least: Math.round(Type.bodyPixels * 8.5)
-        readonly property real stateLeast: Math.round(Type.bodyPixels * 12)
+        // The state's own words, a long name of a device only so far; then it is cut and hovered.
+        readonly property real stateLeast: Math.round(Math.max(Type.bodyPixels * 12,
+            Math.min(Type.bodyPixels * 24, metrics.advanceWidth(standing.text) + 2)))
         readonly property real extra: extras.implicitWidth > 0 ? Math.ceil(extras.implicitWidth) + gap : 0
         readonly property real beside: serial ? Math.ceil(baud.implicitWidth) + gap : link || given ? 0 : port.width + gap
         readonly property real wayWidth: wayBox.visible ? Math.ceil(wayBox.implicitWidth) + gap : 0

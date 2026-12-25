@@ -236,7 +236,7 @@ void window(const QString& path)
 		CHECK(await([&] { return second.item("connectionProblem") != nullptr; }, 30000));
 		const auto why = second.item("connectionProblem")->property("text").toString();
 		std::fprintf(stderr, "taken: %s\n", qPrintable(why));
-		CHECK(!why.isEmpty());
+		CHECK(why.startsWith(QStringLiteral("Another program is using this device")));
 		if (!shots.isEmpty())
 			CHECK(second.shown->grabWindow().save(shots + QStringLiteral("/starter-taken.png")));
 		second.session->close();

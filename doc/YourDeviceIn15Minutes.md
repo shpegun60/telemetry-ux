@@ -9,25 +9,26 @@ You need Git, Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compile
 
 ## 1. Install the libraries, once
 
-It takes some minutes: they are built from their sources. Every command on this page stands on one line and is the same in any
-terminal. `/path/to/Qt/6.12.0/kit` is your Qt kit: `C:/Qt/6.12.0/mingw_64` on Windows, `/home/me/Qt/6.12.0/gcc_64` on Linux.
-
-```sh
-git clone https://github.com/shpegun60/telemetry-sdk
-git -C telemetry-sdk checkout b76d036dacca2dc402ad0e8ec8c0c317008439b5
-git clone https://github.com/shpegun60/telemetry-ux
-git clone https://github.com/shpegun60/cobs
-python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output installed --recording-and-serial --cobs-root cobs
-```
-
-`cmake`, `ninja` and the compiler must be on `PATH`, and so must the kit's `bin` when a program runs. On Windows, in a Command
-Prompt, for this page to its end:
+On Windows first this, in a Command Prompt, for the whole page: the compiler, `cmake`, `ninja` and Qt have to be on `PATH`. (On Linux
+they are.)
 
 ```bat
 set PATH=C:\Qt\6.12.0\mingw_64\bin;C:\Qt\Tools\mingw1510_64\bin;C:\Qt\Tools\CMake_64\bin;C:\Qt\Tools\Ninja;%PATH%
 ```
 
-On a Linux without a `python`, write `python3`. The `checkout` line puts the SDK at the revision this UX is released with
+Then these. The last takes some minutes, for the libraries are built from their sources.
+
+```sh
+git clone https://github.com/shpegun60/telemetry-sdk
+git -C telemetry-sdk checkout ebbf8a0c29703e42ec8d0b8ec9e473153b908c34
+git clone https://github.com/shpegun60/telemetry-ux
+git clone https://github.com/shpegun60/cobs
+python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output installed --recording-and-serial --cobs-root cobs
+```
+
+Every command on this page stands on one line and is the same in any terminal. `/path/to/Qt/6.12.0/kit` is your Qt kit:
+`C:/Qt/6.12.0/mingw_64` on Windows, `/home/me/Qt/6.12.0/gcc_64` on Linux; where there is no `python` there, write `python3`. The
+`checkout` line puts the SDK at the revision this UX is released with
 ([`release-pair.json`](../.github/release-pair.json)).
 
 ## 2. Your window, in five minutes
@@ -205,7 +206,7 @@ import Telemetry.Recording
 | | The bar says | The values |
 | --- | --- | --- |
 | nobody answers | why, "Connection refused" for one, and "Trying again…" until it does | the last ones stay, and nothing can be changed |
-| another program has the device | "Another program is using this device" | the same: a device talks with one program at a time |
+| another program has the device | "Another program is using this device, it seems", and what to do | the same: a device talks with one program at a time |
 | the port is gone | "The computer does not list this port now" | the same |
 | connected | "Connected to Thermostat" | as they are read |
 | connected, and a name is not there | under it, "This device has no room/Limit" | nothing new comes for that one, the others go on |
@@ -240,6 +241,12 @@ windeployqt --qmldir . --qmlimport ../installed/ux/lib/qml build-release\give\th
 ```
 
 The folder `build-release\give` holds everything: about 140 MB, and a double click on `thermostat.exe` starts it on a computer with no Qt.
+
+**The licence.** Qt Canvas Painter, which draws the plot's curves, is under the GPL, version 3, or a licence bought from Qt
+([its page](https://doc.qt.io/qt-6/qtcanvaspainter-index.html)), and every program over these libraries carries it. Inside your own firm
+you may use such a program as it is. Given to others it is open under the GPL, or Qt is bought, or the libraries are built without that
+module (`install_packages.py ... --without-canvas-painter`), and the processor draws the curves. The other parts of Qt used here
+are under the LGPL or a bought licence; what that asks of you is [Qt's to explain](https://doc.qt.io/qt-6/licensing.html).
 
 ## Git, and a colleague
 

@@ -41,6 +41,17 @@ with Installed(__doc__) as check:
     check.report['quoted'] = quoted()
     for name, source in (('device', DEVICE), ('example', EXAMPLE), ('check', HERE)):
         check.build(name, source)
+    # Configured without its preset, it says what is missing and what to write.
+    flags = [flag for flag in check.flags if not flag.startswith('-DCMAKE_PREFIX_PATH=')]
+    try:
+        check.run('no-preset-configure', [check.cmake, '-S', EXAMPLE, '-B', check.out / 'no-preset', *flags,
+                                          '-DCMAKE_PREFIX_PATH=' + str(check.prefix['qt'])])
+    except RuntimeError as error:
+        said = ' '.join(str(error).split())
+        if not re.search(r'Telemetry UX [0-9.]+ or newer was not found', said) or 'cmake --preset here' not in said:
+            raise
+    else:
+        raise RuntimeError('The template configures without Telemetry UX')
     # The device's file is a firmware's too.
     if re.search(r'#include\s*<(?:Qt|integration/)', (DEVICE / 'Device.hpp').read_text(encoding='utf8')):
         raise RuntimeError('Device.hpp knows of Qt or of a transport')

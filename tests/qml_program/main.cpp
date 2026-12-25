@@ -122,6 +122,8 @@ TelemetryWindow {
 	}
 	void click(const char* name) const
 	{
+		// Where it stands once what was done before is laid out: a slow machine shows it later.
+		checks::calm(window);
 		auto* found = item(name);
 		CHECK(found);
 		QTest::mouseClick(window, Qt::LeftButton, {}, found->mapToScene(QPointF(found->width() / 2, found->height() / 2)).toPoint());
@@ -648,8 +650,10 @@ void first()
 				window = qobject_cast<QQuickWindow*>(each);
 		const auto reason = window ? window->property("reason").toString() : QString{};
 		const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS");
+		if (window)
+			checks::calm(window);
 		if (window && !shots.isEmpty())
-			checks::calm(window), (void)window->grabWindow().save(shots + QStringLiteral("/window-%1.png").arg(QLatin1String(type)));
+			(void)window->grabWindow().save(shots + QStringLiteral("/window-%1.png").arg(QLatin1String(type)));
 		const auto log = said.join(QLatin1Char('\n'));
 		const auto file = QString::fromLatin1(type) + QStringLiteral(".qml");
 		auto* shownReason = window ? visual(window->contentItem(), "reason") : nullptr;
@@ -681,6 +685,8 @@ int main(int argc, char** argv)
 {
 	qInstallMessageHandler(checks::messages);
 	QGuiApplication application(argc, argv);
+	// Many windows come and go here; the last one closed would end every event loop after it.
+	QGuiApplication::setQuitOnLastWindowClosed(false);
 	// Its settings are a file of its own, never this computer's.
 	QTemporaryDir folder;
 	QSettings::setDefaultFormat(QSettings::IniFormat);
