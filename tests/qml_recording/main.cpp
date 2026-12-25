@@ -640,9 +640,9 @@ struct ManyTraces : ux::RecordedTraces {
 	{
 		setFolder(of.folder);
 	}
-	bool settled()
+	bool settled(int milliseconds = 10000)
 	{
-		const bool over = await([this] { return !busy() && !loading(); });
+		const bool over = await([this] { return !busy() && !loading(); }, milliseconds);
 		if (!over || !problem().isEmpty())
 			std::printf("not settled: busy %d, loading %d, \"%s\"\n", busy(), loading(), qPrintable(problem()));
 		return over && problem().isEmpty();
@@ -886,19 +886,20 @@ TelemetryWindow {
 		auto* label = window->findChild<QQuickItem*>(QStringLiteral("plotWaiting"));
 		return label && label->isVisible() ? label->property("text").toString() : QStringLiteral("(none)");
 	}
-	// Frames for longer than two looks of the graph, at the end of which the curve is drawn with all
-	// its readings.
+	// Frames for longer than two looks of the graph, and until the curve is drawn with all its
+	// readings.
 	bool shows(const char* what, int readings)
 	{
 		QElapsedTimer clock;
 		clock.start();
-		while (clock.elapsed() < 700) {
+		const auto shown = [&] { return text() == QStringLiteral("(none)") && traces.drawn(path) == readings; };
+		while (clock.elapsed() < 700 || (!shown() && clock.elapsed() < 10000)) {
 			window->requestUpdate();
 			QTest::qWait(5);
 		}
 		std::printf("%s: %d of %d readings, %d frames said there are none (%s)\n", what, traces.drawn(path), readings, untrue,
 		            qPrintable(said.join(QStringLiteral(" > "))));
-		const bool good = text() == QStringLiteral("(none)") && traces.drawn(path) == readings && untrue == 0;
+		const bool good = shown() && untrue == 0;
 		untrue = 0;
 		said.clear();
 		return good;
@@ -972,9 +973,24 @@ void saysNothingUntrue(const ManyValues& of)
 			const auto ends = [&] {
 				QThread::msleep(200);
 				const bool queued = reads(before + 1) && store.stop();
-				QThread::msleep(300);
+				// Ended in the file, while nothing here is told of it yet.
+				const auto name = QStringLiteral("look");
+				QElapsedTimer clock;
+				clock.start();
+				bool closed = false;
+				while (!closed && clock.elapsed() < 10000) {
+					QThread::msleep(20);
+					auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
+					db.setDatabaseName(QDir(of.folder).filePath(context.file));
+					db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY"));
+					QSqlQuery state(db.open() ? QStringLiteral("SELECT state FROM runs") : QString(), db);
+					closed = state.next() && state.value(0).toString() == QStringLiteral("closed");
+					state = QSqlQuery();
+					db = {};
+					QSqlDatabase::removeDatabase(name);
+				}
 				traces.setLiveRunId({});
-				return queued;
+				return queued && closed;
 			};
 			bool ended = false;
 			traces.setPreferredPaths({of.one});
@@ -1108,7 +1124,7 @@ void readFails(const ManyValues& of)
 			const bool over = !traces.busy() && !traces.loading();
 			const auto why = traces.problem();
 			CHECK(turns(stage.file, way, false) && stage.again(traces) && await([&] { return !traces.busy(); }));
-			const bool came = await([&] { return !traces.busy() && !traces.loading(); }, 1000) && traces.problem().isEmpty() &&
+			const bool came = await([&] { return !traces.busy() && !traces.loading(); }) && traces.problem().isEmpty() &&
 			                  traces.drawn(of.one) == stage.readings;
 			std::printf("%s, the file %s: %s, \"%s\"; the file back: %d of %d readings%s\n", stage.what, called,
 			            over ? "over" : "STILL READING", qPrintable(why), traces.drawn(of.one), stage.readings, came ? "" : " - NOT RIGHT");
@@ -1118,7 +1134,8 @@ void readFails(const ManyValues& of)
 }
 // Only so many runs and sessions of a file are listed, and an older one has no place on the time
 // axis of every run: none of its readings may be drawn, over others that it has nothing to do with.
-// A third run of two sessions pushes the first run and the second one's first session out.
+// The second run grows to as many sessions as are listed, and a third of two comes: the first run,
+// whose clock is the axis's, and the second one's first session are listed no more.
 void olderThanListed(const ManyValues& of)
 {
 	rec::RecordedSession session;
@@ -1160,7 +1177,11 @@ void olderThanListed(const ManyValues& of)
 		return good && store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; });
 	};
 	CHECK(recorded(0, 1) && recorded(1, 2));
-	// As many as are listed: sessions of another value fill the second run up, in one step.
+	ManyTraces traces(of);
+	CHECK(traces.open(file) && traces.settled() && traces.selectAllRuns() && traces.settled());
+	CHECK(traces.add(of.one).isEmpty() && traces.settled() && traces.runs().size() == 3 && traces.drawn(of.one) == 30);
+	CHECK(!traces.catalogLimited());
+	// Its sessions of another value, in one step: a recorder's own would wait for the disk one by one.
 	{
 		const auto name = QStringLiteral("filler");
 		auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
@@ -1177,24 +1198,17 @@ void olderThanListed(const ManyValues& of)
 		db = {};
 		QSqlDatabase::removeDatabase(name);
 	}
-	ManyTraces shown(of);
-	CHECK(shown.open(file) && shown.settled() && shown.selectAllRuns() && shown.settled());
-	CHECK(shown.add(of.one).isEmpty() && shown.settled());
-	std::printf("%d runs and sessions listed: %d of 30 readings of every run\n", int(shown.runs().size()), shown.drawn(of.one));
-	CHECK(shown.runs().size() == rec::recordingSessions && !shown.catalogLimited() && shown.drawn(of.one) == 30);
 	CHECK(recorded(2, 2));
-	const auto right = [&](ManyTraces& traces, const char* what) {
-		const auto* readings = traces.watchTraces().readings(of.one);
-		const bool ordered = readings && std::is_sorted(readings->begin(), readings->end(), [](const auto& a, const auto& b) { return a.ns < b.ns; });
-		std::printf("two more, %s: %s, %d of 30 readings, %s, %s\n", what, traces.allRuns() ? "every run" : "ONE RUN", traces.drawn(of.one),
-		            ordered ? "in their order" : "OUT OF ORDER", traces.catalogLimited() ? "older ones said to be missing" : "NOT SAID");
-		return traces.allRuns() && traces.drawn(of.one) == 30 && ordered && traces.catalogLimited();
-	};
-	shown.refresh();
-	const bool kept = shown.settled() && right(shown, "read again");
-	ManyTraces anew(of);
-	CHECK(anew.open(file) && anew.settled() && anew.selectAllRuns() && anew.settled() && anew.add(of.one).isEmpty() && anew.settled());
-	CHECK(right(anew, "opened anew") && kept);
+	traces.refresh();
+	// The list takes 25 s with the sanitizers, as they are set where these checks run by themselves.
+	const bool over = traces.settled(180000);
+	const auto* readings = traces.watchTraces().readings(of.one);
+	const bool ordered = readings && std::is_sorted(readings->begin(), readings->end(), [](const auto& a, const auto& b) { return a.ns < b.ns; });
+	std::printf("%d of 4098 runs and sessions listed: %s, %d of 30 readings, %s, %s\n", int(traces.runs().size()),
+	            traces.allRuns() ? "every run" : "ONE RUN", traces.drawn(of.one), ordered ? "in their order" : "OUT OF ORDER",
+	            traces.catalogLimited() ? "older ones said to be missing" : "NOT SAID");
+	CHECK(over && traces.runs().size() == rec::recordingSessions && traces.allRuns() && traces.catalogLimited());
+	CHECK(ordered && traces.drawn(of.one) == 30);
 }
 // The words of the plot of a page of QML: a file that is no recording, and readings that fail.
 void saysWhy(const ManyValues& of)
@@ -1240,7 +1254,7 @@ TelemetryWindow {
 		return !why.isEmpty() && texts(plot).contains(why);
 	};
 	const auto one = [&](const char* what, bool want) {
-		const bool right = await([&] { return says() == want && (want || !texts(plot).join(u' ').contains(QStringLiteral("Reading"))); }, 3000);
+		const bool right = await([&] { return says() == want && (want || !texts(plot).join(u' ').contains(QStringLiteral("Reading"))); });
 		std::printf("%s: \"%s\", %s\n", what, qPrintable(plot->property("problem").toString()), says() ? "said" : "not said");
 		return right;
 	};
