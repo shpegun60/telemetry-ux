@@ -23,6 +23,8 @@
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
+#include <QtSql/QSqlDatabase>
+#include <QtSql/QSqlQuery>
 #include <QtTest/QTest>
 #include <algorithm>
 #include <cmath>
@@ -634,7 +636,7 @@ struct ManyValues {
 	}
 };
 struct ManyTraces : ux::RecordedTraces {
-	explicit ManyTraces(const ManyValues& of)
+	explicit ManyTraces(const ManyValues& of, rec::HistoryReader* reader = nullptr) : RecordedTraces(reader)
 	{
 		setFolder(of.folder);
 	}
@@ -997,6 +999,182 @@ void saysNothingUntrue(const ManyValues& of)
 		}
 	CHECK(good);
 }
+// Two runs of one value, ten readings each: every run's values are in the first read.
+const auto few = QStringLiteral("few.sqlite");
+void fewReadings(const ManyValues& of)
+{
+	for (int run = 0; run < 2; ++run) {
+		rec::RecordedSession session;
+		session.key = 1;
+		session.nativeSession = session.admission = QStringLiteral("1");
+		session.fingerprint = QByteArray(8, 'f');
+		session.monotonicNs = 1000;
+		session.fields.push_back({1, of.one, rec::RecordedScalar::F32, false});
+		session.fields.back().endpoint = 1;
+		rec::RecordingContext context;
+		context.folder = of.folder;
+		context.file = few;
+		context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+		context.sourceId = QStringLiteral("local_1");
+		context.sourceConfidence = QStringLiteral("connection-local");
+		context.startedUtcMs = session.utcMs = 1'763'200'000'000 + run * 3'600'000LL;
+		context.monotonicOriginNs = 1000;
+		context.initialSession = session;
+		rec::RecordingStore store;
+		CHECK(store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }));
+		bool queued = true;
+		for (qint64 sequence = 1; sequence <= 10; ++sequence) {
+			rec::RecordedFrame frame;
+			frame.sequence = sequence;
+			frame.session = 1;
+			frame.startedNs = frame.completedNs = 1000 + sequence * 100'000'000;
+			frame.utcMs = context.startedUtcMs + sequence * 100;
+			frame.count = 1;
+			frame.rows[0].field = 1;
+			frame.rows[0].width = 4;
+			queued = queued && store.submit(frame) == rec::RecordingStore::Submission::Queued;
+		}
+		CHECK(queued && store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
+	}
+}
+// A read that fails, at each stage of a Trend: the reading is over then and says why, and once the
+// file can be read again, reading its runs again brings what was missing.
+void readFails(const ManyValues& of)
+{
+	rec::HistoryReader reader;
+	enum class Way { Gone, Damaged, Held };
+	QByteArray whole;
+	const auto holder = QStringLiteral("holder");
+	// Every page after the first written over; or a program that keeps the file for itself.
+	const auto broken = [&](const QString& path, Way way, bool now) {
+		if (way == Way::Gone)
+			return now ? QFile::rename(path, path + QStringLiteral(".away")) : QFile::rename(path + QStringLiteral(".away"), path);
+		if (way == Way::Damaged) {
+			constexpr qint64 page = 4096;
+			QFile file(path);
+			if (!file.open(QIODevice::ReadWrite))
+				return false;
+			if (now)
+				whole = file.readAll();
+			const auto rest = now ? QByteArray(whole.size() - page, char(0xff)) : whole.mid(page);
+			return file.seek(page) && file.write(rest) == rest.size();
+		}
+		if (now) {
+			auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), holder);
+			db.setDatabaseName(path);
+			return db.open() && QSqlQuery(db).exec(QStringLiteral("PRAGMA locking_mode=EXCLUSIVE")) &&
+			       QSqlQuery(db).exec(QStringLiteral("BEGIN EXCLUSIVE"));
+		}
+		QSqlDatabase::database(holder, false).close();
+		QSqlDatabase::removeDatabase(holder);
+		return true;
+	};
+	// While the reader has no connection to it.
+	const auto turns = [&](const QString& file, Way way, bool now) {
+		std::optional<bool> done;
+		reader.release(of.folder, [&] { done = broken(QDir(of.folder).filePath(file), way, now); });
+		const bool good = await([&] { return done.has_value(); }) && *done;
+		QTest::qWait(20); // and read again from now on
+		return good;
+	};
+	struct Stage {
+		const char* what;
+		QString file;
+		std::function<bool(ManyTraces&)> go, again;
+		int readings;
+	};
+	const auto refresh = [](ManyTraces& traces) { traces.refresh(); return true; };
+	const Stage stages[]{
+	    {"the readings of a run", of.file, [](ManyTraces& traces) { return traces.selectRun(1); }, refresh, of.readings},
+	    {"the readings of a run, chosen again", of.file, [](ManyTraces& traces) { return traces.selectRun(1); },
+	     [](ManyTraces& traces) { return traces.selectRun(1); }, of.readings},
+	    {"the values of a run", of.file, [](ManyTraces& traces) { return traces.selectRun(3); }, refresh, of.readings},
+	    {"the parts of every run", of.file, [](ManyTraces& traces) { return traces.selectAllRuns(); }, refresh, of.runs * of.readings},
+	    {"the readings of every run", few, [](ManyTraces& traces) { return traces.selectAllRuns(); }, refresh, 20},
+	    {"the values of another run, for + Value", of.file, [](ManyTraces& traces) { return traces.valuesOf(3).isEmpty(); },
+	     [](ManyTraces& traces) { return traces.valuesOf(3).isEmpty(); }, of.readings},
+	    {"the runs of the file", few, [](ManyTraces& traces) { traces.refresh(); return true; }, refresh, 10},
+	};
+	bool good = true;
+	for (const auto [way, called] : {std::pair{Way::Gone, "gone"}, {Way::Damaged, "damaged"}, {Way::Held, "held"}})
+		for (const auto& stage : stages) {
+			ManyTraces traces(of, &reader);
+			CHECK(traces.open(stage.file) && traces.settled() && traces.add(of.one).isEmpty() && traces.settled());
+			CHECK(turns(stage.file, way, true) && stage.go(traces) && await([&] { return !traces.busy(); }));
+			QTest::qWait(50);
+			const bool over = !traces.busy() && !traces.loading();
+			const auto why = traces.problem();
+			CHECK(turns(stage.file, way, false) && stage.again(traces) && await([&] { return !traces.busy(); }));
+			const bool came = await([&] { return !traces.busy() && !traces.loading(); }, 1000) && traces.problem().isEmpty() &&
+			                  traces.drawn(of.one) == stage.readings;
+			std::printf("%s, the file %s: %s, \"%s\"; the file back: %d of %d readings%s\n", stage.what, called,
+			            over ? "over" : "STILL READING", qPrintable(why), traces.drawn(of.one), stage.readings, came ? "" : " - NOT RIGHT");
+			good = good && over && !why.isEmpty() && came;
+		}
+	CHECK(good);
+}
+// The words of the plot of a page of QML: a file that is no recording, and readings that fail.
+void saysWhy(const ManyValues& of)
+{
+	const auto path = QDir(of.folder).filePath(few), away = path + QStringLiteral(".away");
+	const auto damaged = QDir(of.folder).filePath(QStringLiteral("damaged.sqlite"));
+	{
+		QFile file(damaged);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(QByteArray(8192, 'x')) == 8192);
+	}
+	QQmlApplicationEngine engine;
+	engine.setInitialProperties({{QStringLiteral("path"), damaged}});
+	engine.loadData(R"(
+import QtQuick
+import Telemetry
+import Telemetry.Recording
+TelemetryWindow {
+    id: window
+    width: 900; height: 420; visible: true
+    property string path
+    property list<string> shown
+    property TelemetryHistory past: TelemetryHistory { id: past; file: window.path }
+    TelemetryHistoryPlot { objectName: "plot"; anchors.fill: parent; history: past; paths: window.shown }
+}
+)", QUrl(QStringLiteral("qrc:/why.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = engine.rootObjects().first();
+	auto* plot = window->findChild<QQuickItem*>(QStringLiteral("plot"));
+	CHECK(plot);
+	// Every text in sight over the graph.
+	const std::function<QStringList(QQuickItem*)> texts = [&](QQuickItem* item) {
+		QStringList all;
+		if (!item->isVisible())
+			return all;
+		if (const auto text = item->property("text").toString(); !text.isEmpty())
+			all << text;
+		for (auto* child : item->childItems())
+			all += texts(child);
+		return all;
+	};
+	const auto says = [&] {
+		const auto why = plot->property("problem").toString();
+		return !why.isEmpty() && texts(plot).contains(why);
+	};
+	const auto one = [&](const char* what, bool want) {
+		const bool right = await([&] { return says() == want && (want || !texts(plot).join(u' ').contains(QStringLiteral("Reading"))); }, 3000);
+		std::printf("%s: \"%s\", %s\n", what, qPrintable(plot->property("problem").toString()), says() ? "said" : "not said");
+		return right;
+	};
+	bool good = one("a file that is no recording", true);
+	window->setProperty("path", path);
+	CHECK(await([&] { return plot->property("problem").toString().isEmpty() && plot->property("values").toList().size() == 1; }));
+	// The reader closes a file it has not read for five seconds; until then nobody can move it.
+	bool isAway = false;
+	CHECK(await([&] { return isAway = isAway || QFile::rename(path, away); }, 15000));
+	window->setProperty("shown", QStringList{of.one});
+	good = one("readings that fail", true) && good;
+	CHECK(QFile::rename(away, path));
+	bool chosen = false;
+	CHECK(QMetaObject::invokeMethod(plot, "selectRun", Q_RETURN_ARG(bool, chosen), Q_ARG(int, 0)) && chosen);
+	good = one("the run chosen again", false) && good;
+	CHECK(good);
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -1045,6 +1223,12 @@ int main(int argc, char** argv)
 			replacedBetween(many);
 		if (only.isEmpty() || only == QStringLiteral("words"))
 			saysNothingUntrue(many);
+		if (only.isEmpty() || only == QStringLiteral("fails") || only == QStringLiteral("why")) {
+			fewReadings(many);
+			if (only != QStringLiteral("why"))
+				readFails(many);
+			saysWhy(many);
+		}
 	}
 	QDir(own).removeRecursively();
 	std::printf("Qml recording checks=%u warnings=%u\n", checks, warnings);

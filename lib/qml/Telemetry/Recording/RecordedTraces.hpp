@@ -87,8 +87,8 @@ class RecordedTraces : public QObject {
     // recording::recordingSessions runs and sessions.
     Q_PROPERTY(bool catalogLimited READ catalogLimited NOTIFY runsChanged)
     // Reads in flight; a plotted value not read yet, or none of them with a
-    // reading while more is read or the run is still written; a state with
-    // more changes than are kept (65,536).
+    // reading while more is read or the run is still written, until a read
+    // fails (problem); a state with more changes than are kept (65,536).
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool loading READ loading NOTIFY changed)
     Q_PROPERTY(bool partial READ partial NOTIFY changed)
@@ -96,7 +96,9 @@ class RecordedTraces : public QObject {
     Q_PROPERTY(bool writing READ writing NOTIFY changed)
     // Every plotted value is read and none has a reading in the view.
     Q_PROPERTY(bool emptyView READ emptyView NOTIFY changed)
-    // Why it cannot be read; empty while there is nothing to say.
+    // Why it cannot be read; empty while there is nothing to say. What failed
+    // is read again with the file's runs: refresh(), open(), or the run shown
+    // chosen again.
     Q_PROPERTY(QString problem READ problem NOTIFY changed)
     // The run WatchRecording writes now, or empty.
     Q_PROPERTY(QString liveRunId READ liveRunId WRITE setLiveRunId NOTIFY changed)
@@ -243,6 +245,8 @@ private:
         bool detailWanted = false, following = false;
         // Every reading of the whole value is being read: no view of it is.
         bool wholePending = false;
+        // A read of the whole ended without it: made again when the file's runs are read again.
+        bool unread = false;
         // A run's part of a value shown across every run: the value's path,
         // the shift from its run's clock to the newest run's, its run's
         // start (the parts' order), and how many parts share the budget.
@@ -339,9 +343,9 @@ private:
     // Reads what was recorded after each value's newest reading; force: also
     // when the run is no longer written (its last readings).
     void follow(bool force = false);
-    // The file's runs read again: a value listed before its first reading is read when it has one,
-    // for a run no longer written is not followed.
-    void growCurve(const QString& path, const HistorySeries& now);
+    // The file's runs read again: a value whose read failed is read again, and one listed before
+    // its first reading when it has one, for a run no longer written is not followed.
+    void lookAgain(const QString& path, const HistorySeries& now);
     void updateFollowTimers();
     void planRanges();
     void requestRanges();
@@ -357,6 +361,8 @@ private:
     void tell(unsigned what);
     void notify() { tell(Changed); }
 
+    // The sentence of a read that failed.
+    QString unreadable(QString why) const;
     // The name inside the folder of an existing recording; empty: none of it.
     QString nameOf(const QString& database) const;
 
@@ -370,6 +376,7 @@ private:
     // another run, and with every run shown the parts_ of what is plotted.
     QVector<HistorySeries> catalog_;
     QSet<QString> known_, asked_, parts_;
+    QString failed_; // the session whose values problem_ speaks of
     QSet<QString> partsIn_; // the sessions there were when the parts_ were looked up
     QStringList recent_;
     static constexpr int recentSessions = 3;

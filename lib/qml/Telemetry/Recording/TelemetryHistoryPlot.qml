@@ -70,9 +70,12 @@ FocusScope {
         curvesFixed: true
         writing: look.writing
         runName: opened && look.run.name !== undefined ? look.run.name : ""
-        emptyText: opened ? qsTr("This plot names no values of this run.") : qsTr("Nothing is recorded yet.")
+        // Why it cannot be read stands over the graph (message), or here where there is none.
+        emptyText: look.problem.length > 0 ? look.problem
+                 : opened ? qsTr("This plot names no values of this run.") : qsTr("Nothing is recorded yet.")
         emptyHint: ""
-        waitingText: look.loading ? qsTr("Reading the recording…") : qsTr("No readings of these values in this run.")
+        waitingText: look.problem.length > 0 ? look.problem
+                   : look.loading ? qsTr("Reading the recording…") : qsTr("No readings of these values in this run.")
         message: look.problem.length > 0 ? look.problem : look.emptyView ? qsTr("No readings here. Press All to see the whole run.") : ""
     }
 }

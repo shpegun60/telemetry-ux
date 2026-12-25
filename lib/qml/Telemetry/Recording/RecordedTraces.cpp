@@ -248,6 +248,7 @@ void RecordedTraces::tell(unsigned what)
 void RecordedTraces::setProblem(const QString& text)
 {
     problem_ = text;
+    failed_.clear();
     notify();
 }
 
@@ -332,6 +333,14 @@ RecordedTraces::Words RecordedTraces::words() const
             tr("The recording could not be read: %1.")};
 }
 
+QString RecordedTraces::unreadable(QString why) const
+{
+    // Its own full stop is the sentence's.
+    while (why.endsWith(u'.') || why.endsWith(u' '))
+        why.chop(1);
+    return words().unreadable.arg(why);
+}
+
 QString RecordedTraces::nameOf(const QString& database) const
 {
     if (database.isEmpty() || folder_.isEmpty())
@@ -395,7 +404,7 @@ void RecordedTraces::readCatalog()
     }, catalogLane);
     if (!token) {
         --inFlight_;
-        setProblem(words().unreadable.arg(reader_->problem()));
+        setProblem(unreadable(reader_->problem()));
     }
     notify();
 }
@@ -408,7 +417,7 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         return;
     }
     if (!result.error.isEmpty()) {
-        setProblem(words().unreadable.arg(result.error));
+        setProblem(unreadable(result.error));
         return;
     }
     problem_.clear();
@@ -468,7 +477,7 @@ void RecordedTraces::catalogArrived(HistoryResult result)
                 byKey.insert(partKey(pathOf(series), series), &series);
             for (const auto& [key, curve] : curves_)
                 if (const auto* series = byKey.value(key))
-                    growCurve(key, *series);
+                    lookAgain(key, *series);
             setRunGaps();
             reconcile();
             refreshLists();
@@ -511,7 +520,7 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         // The same run read again: its values' extents may have grown.
         for (const auto& [path, curve] : curves_)
             if (const auto* series = seriesOf(path))
-                growCurve(path, *series);
+                lookAgain(path, *series);
     } else {
         runIndex_ = -1;
         if (index >= 0)
@@ -601,7 +610,7 @@ void RecordedTraces::readValues(const RunRow& row, bool toShow)
     if (!token) {
         --inFlight_;
         asked_.remove(row.key);
-        setProblem(words().unreadable.arg(reader_->problem()));
+        setProblem(unreadable(reader_->problem()));
     }
     notify();
 }
@@ -609,9 +618,13 @@ void RecordedTraces::readValues(const RunRow& row, bool toShow)
 void RecordedTraces::valuesArrived(const QString& key, HistoryResult result)
 {
     if (!result.error.isEmpty()) {
-        setProblem(result.oldPaths ? result.error : words().unreadable.arg(result.error));
+        setProblem(result.oldPaths ? result.error : unreadable(result.error));
+        failed_ = key;
         return;
     }
+    // Read after all: what was said of them holds no more.
+    if (failed_ == key)
+        setProblem({});
     if (!known_.contains(key)) {
         // Single values of it may be here: one laid over another run, a part of every run's.
         const auto at = rowOf_.constFind(key);
@@ -667,7 +680,7 @@ void RecordedTraces::readParts(QStringList paths)
         --inFlight_;
         if (generation == generation_ && ticket == partsTicket_ && !result.cancelled && allRuns_) {
             if (!result.error.isEmpty()) {
-                setProblem(words().unreadable.arg(result.error));
+                setProblem(unreadable(result.error));
                 return;
             }
             // Of a path asked for again, the parts it had give way.
@@ -688,7 +701,7 @@ void RecordedTraces::readParts(QStringList paths)
     }, partsLane);
     if (!token) {
         --inFlight_;
-        setProblem(words().unreadable.arg(reader_->problem()));
+        setProblem(unreadable(reader_->problem()));
     }
     notify();
 }
@@ -913,6 +926,9 @@ QVariantList RecordedTraces::listValues() const
 
 bool RecordedTraces::loading() const
 {
+    // A read failed and nothing goes on: what is missing comes when it is asked for again.
+    if (!problem_.isEmpty() && !busy())
+        return false;
     if (waiting() || restoring())
         return true;
     if (allRuns_ && !whole_)
@@ -1037,8 +1053,11 @@ bool RecordedTraces::selectRun(int index)
 {
     if (index < 0 || index >= int(runs_.size()))
         return false;
-    if (index == runIndex_ && !allRuns_)
+    if (index == runIndex_ && !allRuns_) {
+        if (!problem_.isEmpty())
+            refresh();
         return true;
+    }
     redirectPending(&runs_[std::size_t(index)]);
     choose(index, true);
     applyPending();
@@ -1056,8 +1075,9 @@ bool RecordedTraces::choose(int index, bool keepPlotted)
     switching_ = true;
     curves_.clear();
     joins_.clear();
-    // One run again: its own clock, no gaps between runs.
+    // One run again: its own clock, no gaps between runs, and no fault of what was shown before.
     allRuns_ = false;
+    problem_.clear();
     traces_.clear();
     tailsOut_ = 0;
     followAgain_ = false;
@@ -1107,8 +1127,11 @@ bool RecordedTraces::selectAllRuns()
 {
     if (runs_.empty())
         return false;
-    if (allRuns_)
+    if (allRuns_) {
+        if (!problem_.isEmpty())
+            refresh();
         return true;
+    }
     redirectPending(nullptr);
     enterAllRuns(true);
     applyPending();
@@ -1153,6 +1176,7 @@ void RecordedTraces::enterAllRuns(bool keepPlotted)
     followAgain_ = false;
     ++followEpoch_;
     allRuns_ = true;
+    problem_.clear();
     settleWanted_ = partsCut_ = false;
     // The parts are read anew, and those an earlier time left behind are not counted beside them.
     parts_.clear();
@@ -1421,16 +1445,19 @@ void RecordedTraces::startPart(const QString& path, const HistorySeries& series,
     loadWhole(key);
 }
 
-void RecordedTraces::growCurve(const QString& path, const HistorySeries& now)
+void RecordedTraces::lookAgain(const QString& path, const HistorySeries& now)
 {
     auto& curve = curves_.at(path);
-    if (curve.series.hasSamples || !now.hasSamples)
-        return;
-    curve.series.hasSamples = true;
-    curve.series.firstSampleNs = now.firstSampleNs;
-    curve.series.lastSampleNs = now.lastSampleNs;
-    if (curve.loaded) {
-        curve.loaded = curve.exact = false;
+    const bool begun = !curve.series.hasSamples && now.hasSamples;
+    if (begun) {
+        curve.series.hasSamples = true;
+        curve.series.firstSampleNs = now.firstSampleNs;
+        curve.series.lastSampleNs = now.lastSampleNs;
+    }
+    if (curve.unread || (begun && curve.loaded)) {
+        if (begun)
+            curve.loaded = curve.exact = false;
+        curve.wholePending = false;
         loadWhole(path);
     }
 }
@@ -1597,6 +1624,8 @@ void RecordedTraces::read(const QString& path, Kind kind, HistoryRequest request
     state->request = std::move(request);
     state->generation = curve.generation;
     state->ticket = ++curve.tickets[kind];
+    if (kind == Overview)
+        curve.unread = false;
     state->maximumPages = std::max(1, maximumPages);
     // The lane's older read, queued or running, gives way.
     reader_->cancel(this, laneOf(curve.slot, kind));
@@ -1618,13 +1647,15 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
                                    found->second.tickets[kind] == state->ticket
                                ? &found->second
                                : nullptr;
+            if (curve && kind == Overview && (result.cancelled || !result.error.isEmpty()))
+                curve->unread = true;
             if (!curve || result.cancelled) {
                 finish(nullptr, *state);
                 notify();
                 return;
             }
             if (!result.error.isEmpty()) {
-                setProblem(words().unreadable.arg(result.error));
+                setProblem(unreadable(result.error));
                 finish(nullptr, *state);
                 return;
             }
@@ -1655,7 +1686,8 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
         laneOf(it->second.slot, kind));
     if (!token) {
         --inFlight_;
-        setProblem(words().unreadable.arg(reader_->problem()));
+        setProblem(unreadable(reader_->problem()));
+        it->second.unread = it->second.unread || kind == Overview;
         finish(nullptr, *state);
     }
 }

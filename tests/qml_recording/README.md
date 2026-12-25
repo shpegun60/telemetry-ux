@@ -33,5 +33,8 @@ take as long among 240 runs as among four; and with every run shown, a run whose
 changed three times between two readings of the file has all of its sessions on the
 curve. In every drawn frame of a Trend, that there are no readings is said only where there
 are none: while runs are chosen, and when a run ends as its values are listed or looked at,
-whose last reading is on the curve after it. `QML_RECORDING_ONLY=back` (`one`, `all`,
-`added`, `named`, `replaced`, `words`) runs one of these alone.
+whose last reading is on the curve after it. A file gone, damaged or held by another program
+ends the reading with the reason, whatever of it was being read, for one run and for every
+one; the plot of a page says it where the graph would be, and once the file can be read
+what failed comes. `QML_RECORDING_ONLY=back` (`one`, `all`, `added`, `named`, `replaced`,
+`words`, `fails`) runs one of these alone.

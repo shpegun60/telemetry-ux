@@ -40,6 +40,11 @@ format is the same version 7.
   ended at the wrong moment was missing from its curve. `RecordedTraces::loading` is true as well while none of the
   plotted values has a reading and something is still read, or the run still written. `TracePlot` shows its
   `waitingText` a frame or two after the values are plotted, and not at all when they are read by then.
+- **The Trend says why a recording can't be read, and reads again what failed.** With its file gone, damaged or held by
+  another program `loading` stayed true for good, and `TelemetryHistoryPlot` said *Reading the recording…* or *Nothing is
+  recorded yet*. Now `loading` ends with a `problem`, which stands where the graph would be. `refresh()`, `open()` of the same
+  file and `selectRun()` of the run shown read again what failed; the readings of a value were not, however often the
+  runs were. A host with words of its own (`waitingText`, `emptyText`) puts `problem` before them.
 - `DynamicConfiguratorProvider` has `watchlistActive()` and `watchlistPending()`: the Watchlist's own rows alone.
   `watchActive()` and `watchPending()` are true for the values the Plot reads itself as well, so who keeps the
   Watchlist's readings could not see them end.
