@@ -40,6 +40,8 @@ Corrections: an application changes nothing.
   `liveRunId` did. Now they add what the plotted values gained since the last look. Nothing is looked for by itself: a
   host that shows such a file calls `refresh()` when it wants to see it grow, and again once `busy` is over, and gets
   `refreshing()` and `refreshed()` when there was something new. A run this program writes is followed twice a second as before.
+- **"+ Value" on a Plot without a device is off**, and not only pale: a program that measures the contrast of its texts
+  passes over it as over any control that is off.
 - **`DescriptorView.qml` can be read by Qt Creator.** Its editor said "Expected token `identifier'" at a variable called
   `short` and understood nothing after it. The program was never affected.
 
