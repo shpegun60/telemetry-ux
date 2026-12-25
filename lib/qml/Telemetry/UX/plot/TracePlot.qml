@@ -390,9 +390,9 @@ FocusScope {
                 return false
         return true
     }
-    // It is said a moment later: a host's words are true a turn after the values are plotted, and
+    // It is said a frame later: a host's words are true a turn after the values are plotted, and
     // what is read at once needs none.
-    Timer { id: waitingWords; interval: 50; running: plot.waiting }
+    Timer { id: waitingWords; interval: 20; running: plot.waiting }
     // "UTC+01:00": this PC's offset, for the time axis' tooltip.
     function utcOffset() {
         const minutes = -new Date().getTimezoneOffset()

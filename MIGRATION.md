@@ -39,7 +39,7 @@ format is the same version 7.
   a run was chosen, and for good when a run ended while its values were being listed; the last reading of a run that
   ended at the wrong moment was missing from its curve. `RecordedTraces::loading` is true as well while none of the
   plotted values has a reading and something is still read, or the run still written. `TracePlot` shows its
-  `waitingText` 50 ms after the values are plotted, and not at all when they are read by then.
+  `waitingText` a frame or two after the values are plotted, and not at all when they are read by then.
 - `DynamicConfiguratorProvider` has `watchlistActive()` and `watchlistPending()`: the Watchlist's own rows alone.
   `watchActive()` and `watchPending()` are true for the values the Plot reads itself as well, so who keeps the
   Watchlist's readings could not see them end.
