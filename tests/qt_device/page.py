@@ -48,6 +48,8 @@ def main():
         raise RuntimeError(f'The page checks out {named}, .github/release-pair.json pins {pinned}')
     environment = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', QT_FORCE_STDERR_LOGGING='1',
                        XDG_CONFIG_HOME=str(work / 'settings'), XDG_DATA_HOME=str(work / 'data'))
+    # A reader has set none: what is built has to find Qt by itself.
+    environment.pop('LD_LIBRARY_PATH', None)
     bare = dict(environment)
     environment['PATH'] = str(args.qt.resolve() / 'bin') + os.pathsep + environment.get('PATH', '')
     if os.name == 'nt':

@@ -27,7 +27,7 @@ Prompt, for this page to its end:
 set PATH=C:\Qt\6.12.0\mingw_64\bin;C:\Qt\Tools\mingw1510_64\bin;C:\Qt\Tools\CMake_64\bin;C:\Qt\Tools\Ninja;%PATH%
 ```
 
-The `checkout` line puts the SDK at the revision this UX is released with
+On a Linux without a `python`, write `python3`. The `checkout` line puts the SDK at the revision this UX is released with
 ([`release-pair.json`](../.github/release-pair.json)).
 
 ## 2. Your window, in five minutes
