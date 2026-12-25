@@ -119,11 +119,21 @@ ThemedPane {
             if (unsaid.path === rowPath)
                 unsaid.words = ""
         }
-        // A grid's row grows by a line under its cells: the pane brings that
-        // in, at once or as soon as it has grown for it.
-        function showLine(row) {
-            if (row.height <= bodyScroll.height)
-                panel.ensureVisible(row.treeView, row.row)
+        // A grid's row grew by a line under its cells: the pane brings that in,
+        // at once or when it has grown for it, and lets the row be scrolled away
+        // after. Always a turn later and from no handler of a row: scrolling may
+        // delete rows, and one deleted while it is told of something ends the
+        // program.
+        property Item grown: null
+        function showLine() {
+            const row = grown
+            if (!row || row.aside || !row.gridItem || !row.gridItem.editorOpen || row.height > bodyScroll.height) {
+                grown = null
+                return
+            }
+            panel.ensureVisible(row.treeView, row.row)
+            if (row.treeView.windowTop + row.y + row.height <= bodyScroll.contentY + bodyScroll.height + 0.5)
+                grown = null
         }
         // The link ends under it: it closes as a click away closes it.
         function close() {
@@ -1769,13 +1779,16 @@ ThemedPane {
         }
         readonly property int epoch: panel.columnEpoch
         onEpochChanged: noteMeasured()
-        // The row may be gone by the next turn of the event loop.
+        // The row, or its whole panel and the names in it, may be gone by the
+        // next turn of the event loop.
         onImplicitHeightChanged: Qt.callLater(function() {
             if (!cellRow || !cellRow.treeView)
                 return
             cellRow.treeView.forceLayout()
-            if (!cellRow.aside && cellRow.gridItem && cellRow.gridItem.editorOpen)
-                editor.showLine(cellRow)
+            if (cellRow.gridItem && cellRow.gridItem.editorOpen && typeof editor !== "undefined" && editor) {
+                editor.grown = cellRow
+                editor.showLine()
+            }
         })
         // A cell's editor opened below the fold: the pane brings it in.
         Connections {
@@ -1939,13 +1952,6 @@ ThemedPane {
                     unitWidth: panel.widestUnit
                     reducedMotion: panel.reducedMotion
                     onOpenCellChanged: if (openCell) editor.note(openCell, cellRow.cellPath)
-                    Connections {
-                        target: bodyScroll
-                        function onContentHeightChanged() {
-                            if (!cellRow.aside && cellRow.gridItem && cellRow.gridItem.editorOpen)
-                                editor.showLine(cellRow)
-                        }
-                    }
                     setText: cellRow.cellSetText
                     limitsCheck: cellRow.cellLimitsCheck
                     stepText: cellRow.cellStepText
@@ -2054,6 +2060,7 @@ ThemedPane {
         boundsBehavior: Flickable.StopAtBounds
         contentWidth: width
         contentHeight: bodyColumn.height
+        onContentHeightChanged: if (editor.grown) Qt.callLater(editor.showLine)
         ScrollBar.vertical: ScrollBar {
             id: bodyBar
             objectName: "endpointBodyScrollBar"
@@ -2113,7 +2120,7 @@ ThemedPane {
                     // a Read is what comes next; over the device's own, Apply.
                     draftOpen: {
                         void panel.valueModelRevision
-                        return panel.editing && !(panel.valuesModel && panel.valuesModel.shape === true)
+                        return (panel.editing || editor.refuses) && !(panel.valuesModel && panel.valuesModel.shape === true)
                     }
                     // A backend may refuse, or keep the switch to itself.
                     onAllowed: {
@@ -2386,28 +2393,21 @@ ThemedPane {
                             gridParent: model.gridParent === true
                             gridItems: itemCount
                             cellStale: stale
-                            cellsLocked: panel.changesOff || panel.providerBusy
-                            // An element by its own path where there is one: a cell
-                            // left because its row goes is put back when another
-                            // row may already stand in its place.
-                            function elementIndex(index) {
-                                const values = panel.valuesModel
-                                const path = gridCells[index].path
-                                return typeof path === "string" && typeof values.indexOfPath === "function"
-                                    ? values.indexOfPath(path) : values.index(index, 0, valueTree.index(valueDelegate.row, 0))
-                            }
+                            cellsLocked: panel.changesOff || panel.providerBusy || aside
                             cellSetText: function(index, text) {
-                                return !!panel.valuesModel && panel.details.setScalarText(elementIndex(index), text)
+                                const values = panel.valuesModel
+                                return !!values && panel.details.setScalarText(
+                                    values.index(index, 0, valueTree.index(valueDelegate.row, 0)), text)
                             }
                             cellLimitsCheck: function(index, text) {
                                 const values = panel.valuesModel
                                 return values && typeof values.limitsRefusal === "function"
-                                    ? values.limitsRefusal(elementIndex(index), text) : ""
+                                    ? values.limitsRefusal(values.index(index, 0, valueTree.index(valueDelegate.row, 0)), text) : ""
                             }
                             cellStepText: function(index, text, direction) {
                                 const values = panel.valuesModel
                                 return values && typeof values.limitsStepped === "function"
-                                    ? values.limitsStepped(elementIndex(index), text, direction) : ""
+                                    ? values.limitsStepped(values.index(index, 0, valueTree.index(valueDelegate.row, 0)), text, direction) : ""
                             }
                             // "Not applied · device holds 3" under a value kept
                             // after a refused Apply (WL-9 C4).
@@ -2429,9 +2429,13 @@ ThemedPane {
                             unsentWords: unsentRows <= 0 ? ""
                                 : panel.headed ? (unsentRows === 1 ? qsTr("1 value not yet sent") : qsTr("%L1 values not yet sent").arg(unsentRows))
                                 : (unsentRows === 1 ? qsTr("1 value edited, not applied") : qsTr("%L1 values edited, not applied").arg(unsentRows))
-                            TableView.onReused: if (valueItem && typeof valueItem.reset === "function") {
-                                valueItem.reset()
-                                valueItem.maybeFlash()
+                            TableView.onReused: {
+                                if (gridItem)
+                                    gridItem.reset()
+                                if (valueItem && typeof valueItem.reset === "function") {
+                                    valueItem.reset()
+                                    valueItem.maybeFlash()
+                                }
                             }
                             valueComponent: DetailValue {
                                 objectName: "valueCell"
@@ -2471,8 +2475,9 @@ ThemedPane {
                                 updatedAt: panel.valuesResetAt
                                 reducedMotion: panel.reducedMotion
                                 // Changes off: the value shows, nothing takes input,
-                                // and the strip above says why.
-                                locked: panel.changesOff || panel.providerBusy
+                                // and the strip above says why. A row put aside is
+                                // nobody's until it is used again.
+                                locked: panel.changesOff || panel.providerBusy || valueDelegate.aside
                                 // While the owner is busy the frames stay, though
                                 // no cell takes text then: a request's, and a
                                 // writable Field's values as they stand.

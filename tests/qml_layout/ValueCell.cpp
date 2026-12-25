@@ -154,18 +154,19 @@ int main(int argc, char** argv)
 		typeText(window, QStringLiteral("12"));
 		settle();
 		CHECK(text(gainRow) == QStringLiteral("12") && !gainCaption->isVisible());
-		// Text that is no value: the row keeps its last value; the caption says
-		// what the cell takes, in the error colour, and the row grows for it.
+		// Text that is no value: the row has the value from before the edit, not
+		// the 12 of 12x; the caption says what the cell takes, in the error
+		// colour, and the row grows for it.
 		typeText(window, QStringLiteral("x"));
 		settle();
-		CHECK(text(gainRow) == QStringLiteral("12"));
+		CHECK(text(gainRow) == QStringLiteral("3"));
 		CHECK(gain->property("invalid").toBool() && gainCaption->isVisible());
 		CHECK(text(gainCaption) == QStringLiteral("Enter a number from 0 to 255."));
 		CHECK(gain->height() > rowHeight + 4);
 		CHECK(window->grabWindow().save(QDir(QString::fromLocal8Bit(argv[1])).filePath(QStringLiteral("value-cell-invalid.png"))));
 		// Enter on text that is no value is refused (WL-9 C2): the cell stays
-		// open with its words, its border in the error colour, the row keeps its
-		// last value, and the refusal is said once; Ctrl+Enter too, never
+		// open with its words, its border in the error colour, the row keeps the
+		// value from before, and the refusal is said once; Ctrl+Enter too, never
 		// going on to the owner.
 		QTest::keyClick(window, Qt::Key_Return);
 		settle();
@@ -175,7 +176,7 @@ int main(int argc, char** argv)
 		QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
 		settle();
 		CHECK(gain->property("open").toBool() && gain->property("announced").toInt() == 2);
-		CHECK(text(gainRow) == QStringLiteral("12") && gainRow->property("finishedByKey").toInt() == 0);
+		CHECK(text(gainRow) == QStringLiteral("3") && gainRow->property("finishedByKey").toInt() == 0);
 		// The text made a value again, Enter keeps it and closes.
 		QTest::keyClick(window, Qt::Key_Backspace);
 		settle();
@@ -258,6 +259,107 @@ int main(int argc, char** argv)
 		settle();
 		CHECK(!gain->property("open").toBool() && text(gainRow) == QStringLiteral("33"));
 		CHECK(gainRow->property("written").toList().size() == gainWrites && !gainCaption->isVisible());
+		// 300 of a u8 is 30 on the way: refused, the row has its 3 again at
+		// once, whatever becomes of the cell, and the text stays to be put right.
+		{
+			const auto last = [&] { return gainRow->property("written").toList().last().toString(); };
+			CHECK(gainRow->setProperty("text", QStringLiteral("3")) && QMetaObject::invokeMethod(gain, "begin"));
+			settle();
+			typeText(window, QStringLiteral("30"));
+			CHECK(text(gainRow) == QStringLiteral("30") && !gain->property("invalid").toBool());
+			typeText(window, QStringLiteral("0"));
+			settle();
+			CHECK(gain->property("open").toBool() && gain->property("invalid").toBool() && text(gainEditor) == QStringLiteral("300"));
+			CHECK(text(gainRow) == QStringLiteral("3") && last() == QStringLiteral("3"));
+			// A key more is one text more to refuse, and nothing to put back.
+			const auto writes = gainRow->property("written").toList().size();
+			typeText(window, QStringLiteral("0"));
+			CHECK(text(gainRow) == QStringLiteral("3") && gainRow->property("written").toList().size() <= writes + 2);
+			QTest::keyClick(window, Qt::Key_Backspace);
+			QTest::keyClick(window, Qt::Key_Backspace);
+			settle();
+			CHECK(text(gainRow) == QStringLiteral("30") && !gain->property("invalid").toBool());
+			typeText(window, QStringLiteral("0"));
+			// The value changes under the open editor: that one stands, and Esc
+			// writes no old one over it.
+			CHECK(gainRow->setProperty("text", QStringLiteral("5")));
+			typeText(window, QStringLiteral("0"));
+			CHECK(text(gainRow) == QStringLiteral("5"));
+			QTest::keyClick(window, Qt::Key_Escape);
+			settle();
+			CHECK(!gain->property("open").toBool() && text(gainRow) == QStringLiteral("5"));
+			// Taken, and left with Esc: the value the editor opened on.
+			CHECK(QMetaObject::invokeMethod(gain, "begin"));
+			settle();
+			typeText(window, QStringLiteral("44"));
+			CHECK(text(gainRow) == QStringLiteral("44"));
+			QTest::keyClick(window, Qt::Key_Escape);
+			settle();
+			CHECK(text(gainRow) == QStringLiteral("5"));
+			// While its owner's device is at work it takes no text and no value
+			// back. When that is over the text typed meanwhile is judged, in an
+			// editor still open, and a cell left by then has its value again.
+			const auto atWork = [&](bool now) {
+				CHECK(gainRow->setProperty("atWork", now) && gain->setProperty("locked", now));
+				settle();
+			};
+			CHECK(QMetaObject::invokeMethod(gain, "begin"));
+			settle();
+			typeText(window, QStringLiteral("30"));
+			atWork(true);
+			typeText(window, QStringLiteral("0"));
+			CHECK(text(gainRow) == QStringLiteral("30") && gain->property("invalid").toBool());
+			atWork(false);
+			CHECK(text(gainRow) == QStringLiteral("5") && gain->property("open").toBool() && text(gainEditor) == QStringLiteral("300"));
+			atWork(true);
+			QTest::keyClick(window, Qt::Key_Backspace);
+			settle();
+			CHECK(gain->property("invalid").toBool() && text(gainRow) == QStringLiteral("5") &&
+			      text(gainCaption) == QStringLiteral("The value takes no text now."));
+			// ... the value has changed meanwhile: that one is what Esc leaves.
+			CHECK(gainRow->setProperty("text", QStringLiteral("6")));
+			atWork(false);
+			CHECK(text(gainRow) == QStringLiteral("30") && !gain->property("invalid").toBool());
+			QTest::keyClick(window, Qt::Key_Escape);
+			settle();
+			CHECK(text(gainRow) == QStringLiteral("6"));
+			// ... and a refused text puts no older value over it.
+			CHECK(QMetaObject::invokeMethod(gain, "begin"));
+			settle();
+			atWork(true);
+			typeText(window, QStringLiteral("300"));
+			CHECK(gainRow->setProperty("text", QStringLiteral("7")));
+			atWork(false);
+			CHECK(text(gainRow) == QStringLiteral("7") && gain->property("invalid").toBool());
+			QTest::keyClick(window, Qt::Key_Escape);
+			settle();
+			CHECK(text(gainRow) == QStringLiteral("7"));
+			for (const bool byKey : {true, false}) {
+				CHECK(QMetaObject::invokeMethod(gain, "begin"));
+				settle();
+				typeText(window, QStringLiteral("30"));
+				atWork(true);
+				typeText(window, QStringLiteral("0"));
+				if (byKey)
+					QTest::keyClick(window, Qt::Key_Escape);
+				else
+					QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(named(content, QStringLiteral("elsewhere"))));
+				settle();
+				CHECK(!gain->property("open").toBool() && text(gainRow) == QStringLiteral("30"));
+				atWork(false);
+				CHECK(text(gainRow) == QStringLiteral("7"));
+			}
+			// A value kept is not taken back by the end of any work.
+			CHECK(QMetaObject::invokeMethod(gain, "begin"));
+			settle();
+			typeText(window, QStringLiteral("8"));
+			QTest::keyClick(window, Qt::Key_Return);
+			atWork(true);
+			atWork(false);
+			CHECK(text(gainRow) == QStringLiteral("8"));
+			CHECK(gainRow->setProperty("text", QStringLiteral("33")));
+			settle();
+		}
 		// A long value shows whole while edited: the editor grows leftwards
 		// over the owner's room, its right edge on the cell's, its start in sight.
 		auto* pi = named(content, QStringLiteral("piCell"));
@@ -408,6 +510,11 @@ int main(int argc, char** argv)
 		auto* modeEditor = named(mode, QStringLiteral("scalarEditor"));
 		CHECK(mode->property("manualCode").toBool() && modeEditor->isVisible() && modeEditor->hasActiveFocus());
 		typeText(window, QStringLiteral("7"));
+		// The same for a code: refused, the choice from before stands again.
+		typeText(window, QStringLiteral("x"));
+		settle();
+		CHECK(mode->property("invalid").toBool() && text(modeRow) == QStringLiteral("1"));
+		QTest::keyClick(window, Qt::Key_Backspace);
 		QTest::keyClick(window, Qt::Key_Return);
 		settle();
 		CHECK(text(modeRow) == QStringLiteral("7") && !mode->property("open").toBool());

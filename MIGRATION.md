@@ -63,7 +63,11 @@ begin with.
   device holds N* is said only after a read that followed; until then *last read N*.
 - **Cancel says what it does after a write that was sent**: *Clears the typed value. The write was already sent
   and cannot be undone*. Its tooltip promised that nothing is written, which is true of an edit never applied.
-- **Apply, Execute and Call are grey while an open editor holds a number that cannot be sent.**
+- **Apply, Execute and Call are grey while an open editor holds a number that cannot be sent**, and nothing of it
+  is in the draft. Each digit goes to the draft as it is typed, 6, 60, 600 and 6000 of a refused 60000, and only
+  leaving the cell took them back, so a Batch started before that could send 6000; now the refusal itself does.
+  `canApply()`, `canExecute()` and `canCallService()` speak of the draft and stay true meanwhile, so a host's own
+  button sends the value from before the edit.
 - **A number refused in an array leaves nothing of itself.** With 300 typed into a u8 a click on another cell, or
   the array folded, kept 30, and Apply would have written it. Now the value from before the edit stands again,
   whichever way the cell is left, in a Batch item too when another item is picked.
@@ -96,7 +100,8 @@ For a host with a backend of its own; each is optional and has a default:
   -1 leaves its second line to its owner; `ValueModel` has `setWaiting()`; `BatchRow` has `info`, `schema`,
   `answer` and `start`.
 
-What a test may see: `refreshButton` stays visible and is disabled while `editing`;
+What a test may see: `setScalarText()` is called with the value from before the edit as soon as it has refused a
+text, no longer when the cell is left; `refreshButton` stays visible and is disabled while `editing`;
 `endpointStatusLine` is under the title and never beside a button; `endpointFacts` is new and
 `endpointSelectionInfo` is there only while the facts are above; `gridCaption` is the line under an array's cells,
 and a cell there shows no `valueCaption` of its own. In the texts of `writeOutcome`,

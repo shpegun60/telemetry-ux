@@ -121,9 +121,11 @@ Actions retain the existing provider signatures:
   value, Tab and Shift+Tab keep it and open the next or previous cell, Escape
   puts back the value the cell had when it was opened. On text that is no
   value Enter and Ctrl+Enter are refused (WL-9 C2): the editor stays open, its
-  border and line 2 in the error colour, the refusal announced; Escape, Tab,
-  Shift+Tab and a click always leave, and leaving puts back the value the
-  cell opened with, with "Not changed: “300” · u8 takes 0 to 255." under the cell. Ctrl+Enter
+  border and line 2 in the error colour, the refusal announced, and the row has
+  the value the cell opened with again at once: the digits taken on the way are
+  no value of anybody's, wherever the cell goes next. Escape, Tab,
+  Shift+Tab and a click always leave, the last three
+  with "Not changed: “300” · u8 takes 0 to 255." under the cell. Ctrl+Enter
   applies the draft, or executes or calls, never from text that is no value.
   A cell opens only on a row whose `editable` role is true and never while
   changes are off or the provider is busy. While its text is no value the
