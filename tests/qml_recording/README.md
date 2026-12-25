@@ -40,7 +40,16 @@ what failed comes. Of a file with more than 4,096 sessions the older ones are no
 none of their readings is among those of every run, which stay shown when the oldest falls
 out. Of the sessions looked at one after the other as a recording gains them, the values of a
 few are kept; the first reading of a session that came after it was looked at is in its list and
-on the curve, whether that session is shown, a newer one or every run.
+on the curve, whether that session is shown, a newer one or every run. With the values of three
+other sessions laid over the one shown, and a late first reading in each, one look at the file's runs
+brings all three, and the list of one more session that is asked for in that moment as well.
+
+With every run shown a state is called by its name, the newest run's when two runs name it
+differently, also once a newer run has come and once the runs were read again. Of a run another
+program writes, which nobody says is written, `refresh()` and `open()` of the same file bring what was
+gained since the last look, each reading once: of a number and of a state, of the run shown, of one
+laid over another and of every run; 40,000 readings at once too, and what came while the value was
+still being read.
 
 A recording is waited for as long as it works, not for a time: with the sanitizers one of 8,192
 values begins in 3 s on a quick machine by itself, and in 9 s when three share a core. A wait of

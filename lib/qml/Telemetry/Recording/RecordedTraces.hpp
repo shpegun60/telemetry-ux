@@ -36,7 +36,8 @@ using namespace telemetry::recording;
 // bound keeps a read of 16 values to a few pages each: the reader's pages of a
 // long range cost more the more of it is left. A run
 // this program is writing (liveRunId) is followed: twice a second the readings
-// after the last one read are added.
+// after the last one read are added. One another program writes gains them when
+// the host asks: refresh(), or open() of the same file.
 //
 // All runs (TR-4, selectAllRuns): every run of the file one after another on
 // the time of day, each plotted value one curve across them. Each run's part
@@ -159,7 +160,9 @@ public:
     Q_INVOKABLE bool open(const QString& database, const QString& preferredRun = {});
     // Lets the file go (before it is removed); the saved choice is untouched.
     Q_INVOKABLE void closeDatabase();
-    // Reads the file's runs again.
+    // Reads the file's runs again, and what the plotted values gained since they were read: in a
+    // file another program writes nothing is looked for by itself. A host that shows such a file
+    // calls it as often as it wants to see it grow; the readings come in the turns after.
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool selectRun(int index);
     // Every run of the file on one time axis; selectRun goes back to one.
@@ -208,8 +211,9 @@ Q_SIGNALS:
     void viewChanged();
     // Another run is shown: pins and the cursor on the old one mean nothing.
     void runChanged();
-    // A Follow tick asks for what was recorded since the last (refreshing),
-    // and has it all (refreshed): the measurement's ends of a refresh.
+    // A Follow tick, or a look at a file another program writes that found it
+    // grown, asks for what was recorded since the last (refreshing), and has
+    // it all (refreshed): the measurement's ends of a refresh.
     void refreshing();
     void refreshed();
 
@@ -243,6 +247,7 @@ private:
         // Every reading since overviewThroughNs, as Follow adds them.
         std::vector<TraceReading> tail;
         qint64 lastNs = 0;        // the newest reading read
+        qint64 listedNs = 0;      // the newest there is, by the file's runs as they were read last
         std::optional<Detail> detail;
         bool detailWanted = false, following = false;
         // Every reading of the whole value is being read: no view of it is.
@@ -315,6 +320,10 @@ private:
     // The chosen session's values are being read: what is plotted waits for them.
     bool waiting() const;
     void readValues(const RunRow& row, bool toShow);
+    // The sessions of the values laid over the one shown, those that gained readings: read again
+    // one at a time, for a newer request takes the place of one on its lane that has not begun.
+    // Whoever chose a session in between is served first: this goes on when nothing is asked for.
+    void readLaid();
     void valuesArrived(const QString& key, qint64 through, HistoryResult result);
     // The session has a newer reading than when its values were read: which of them have
     // readings may have changed since.
@@ -328,8 +337,10 @@ private:
     // The single series of sessions whose values are not known: parts, of these paths or (none) of any.
     void dropParts(const QStringList& paths = {});
     void readParts(QStringList paths);
-    // The words of the states of catalog_, every run shown.
+    // The words of the states of catalog_, every run shown; and of one value, as its parts read
+    // them: the newest run's that has any.
     void nameStates();
+    void nameState(const QString& path);
     // The runs' and values' lists afresh; runsChanged() when they differ.
     void refreshLists();
     QVariantList listRuns() const;
@@ -348,8 +359,11 @@ private:
     void submitPage(const QString& path, Kind kind, std::shared_ptr<Read> state, Finish finish);
     void publish(const QString& path);
     // Reads what was recorded after each value's newest reading; force: also
-    // when the run is no longer written (its last readings).
+    // when the run is not written by this program (its last readings, or what
+    // another program added).
     void follow(bool force = false);
+    // The file has readings after the newest one read, and nobody follows the run.
+    bool behind(const Curve& curve) const;
     // The file's runs read again: a value whose read failed is read again, and one listed before
     // its first reading when it has one, for a run no longer written is not followed.
     void lookAgain(const QString& path, const HistorySeries& now);

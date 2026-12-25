@@ -24,6 +24,8 @@ constexpr quint32 catalogLane = 0;
 // what is plotted across every run.
 constexpr quint32 chosenLane = 0xfffffff0, otherLane = 0xfffffff1, partsLane = 0xfffffff2;
 constexpr int pagePoints = 4096;
+// Between a value's path and the run in a part's key: a unit separator never appears in a path.
+constexpr QChar partMark{0x1f};
 constexpr qint64 farFuture = std::numeric_limits<qint64>::max();
 // The live Plot's palette (TracePlot.curveColors), so a saved colour of the
 // old Trend that is its palette place's stays "the palette's".
@@ -541,9 +543,7 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         else
             reconcile();
     }
-    for (const auto& [key, overlay] : overlays_)
-        if (const auto* row = runOf(overlay.runId, overlay.session); row && gained(row->key))
-            readValues(*row, false);
+    readLaid();
     applyPending();
     refreshLists();
     updateFollowTimers();
@@ -623,11 +623,15 @@ void RecordedTraces::readValues(const RunRow& row, bool toShow)
             return;
         }
         asked_.remove(key);
+        const bool good = !result.cancelled && result.error.isEmpty();
         if (!result.cancelled)
             valuesArrived(key, through, std::move(result));
         // Superseded by a choice since taken back: asked for again.
         else if (const auto* row = chosen(); row && row->key == key && waiting())
             readValues(*row, true);
+        // Not after one that failed: that would be asked for again and again.
+        if (good)
+            readLaid();
         notify();
     }, toShow ? chosenLane : otherLane);
     if (!token) {
@@ -636,6 +640,17 @@ void RecordedTraces::readValues(const RunRow& row, bool toShow)
         setProblem(unreadable(reader_->problem()));
     }
     notify();
+}
+
+void RecordedTraces::readLaid()
+{
+    if (!asked_.isEmpty())
+        return;
+    for (const auto& [key, overlay] : overlays_)
+        if (const auto* row = runOf(overlay.runId, overlay.session); row && gained(row->key)) {
+            readValues(*row, false);
+            return;
+        }
 }
 
 QStringList RecordedTraces::takeOldest(const QString& shown)
@@ -815,8 +830,7 @@ std::vector<const HistorySeries*> RecordedTraces::partsOf(const QString& path) c
 
 QString RecordedTraces::partKey(const QString& path, const HistorySeries& series)
 {
-    // Not a path: a unit separator never appears in one.
-    return path + QChar(0x1f) + series.runId + u'/' + QString::number(series.session);
+    return path + partMark + series.runId + u'/' + QString::number(series.session);
 }
 
 bool RecordedTraces::hasRun(const QString& runId) const
@@ -1265,6 +1279,24 @@ void RecordedTraces::nameStates()
     }
     for (auto it = newest.cbegin(); it != newest.cend(); ++it)
         traces_.setStates(it.key(), namesOf(*it.value()));
+    // The catalogue does not carry an enum's names: those the parts have read stay.
+    for (const auto paths = traces_.plotted(); const auto& path : paths)
+        nameState(path);
+}
+
+void RecordedTraces::nameState(const QString& path)
+{
+    const HistorySeries* newest = nullptr;
+    // The parts of a value stand together, by their keys.
+    for (auto at = curves_.lower_bound(path + partMark); at != curves_.end() && at->second.owner == path; ++at) {
+        const auto& series = at->second.series;
+        if (!at->second.states || (series.enumeration && series.labels.isEmpty()))
+            continue;
+        if (!newest || series.runUtcMs > newest->runUtcMs || (series.runUtcMs == newest->runUtcMs && series.session > newest->session))
+            newest = &series;
+    }
+    if (newest)
+        traces_.setStates(path, namesOf(*newest));
 }
 
 void RecordedTraces::setRunGaps()
@@ -1507,6 +1539,12 @@ void RecordedTraces::lookAgain(const QString& path, const HistorySeries& now)
         curve.wholePending = false;
         loadWhole(path);
     }
+    curve.listedNs = std::max(curve.listedNs, now.lastSampleNs);
+}
+
+bool RecordedTraces::behind(const Curve& curve) const
+{
+    return curve.loaded && curve.listedNs > curve.lastNs && curve.series.runId != liveRun_;
 }
 
 void RecordedTraces::lookAgain()
@@ -1518,11 +1556,13 @@ void RecordedTraces::lookAgain()
         for (const auto& [key, curve] : curves_)
             if (const auto* series = byKey.value(key))
                 lookAgain(key, *series);
-        return;
+    } else {
+        for (const auto& [path, curve] : curves_)
+            if (const auto* series = seriesOf(path))
+                lookAgain(path, *series);
     }
-    for (const auto& [path, curve] : curves_)
-        if (const auto* series = seriesOf(path))
-            lookAgain(path, *series);
+    if (std::any_of(curves_.begin(), curves_.end(), [this](const auto& curve) { return behind(curve.second); }))
+        follow(true);
 }
 
 void RecordedTraces::loadWhole(const QString& path)
@@ -1726,7 +1766,10 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
             if (curve->states && curve->series.labels.isEmpty() && !result.series.labels.isEmpty()) {
                 curve->series.labels = result.series.labels;
                 curve->series.labelsComplete = result.series.labelsComplete;
-                traces_.setStates(path, namesOf(curve->series));
+                if (curve->owner.isEmpty())
+                    traces_.setStates(path, namesOf(curve->series));
+                else
+                    nameState(curve->owner);
             }
             if (result.series.hasSamples) {
                 state->firstNs = result.series.firstSampleNs;
@@ -1760,6 +1803,9 @@ void RecordedTraces::publish(const QString& path)
     const auto found = curves_.find(path);
     if (found == curves_.end())
         return;
+    // The file's runs were read again while the whole was on its way.
+    if (behind(found->second))
+        follow(true);
     if (!found->second.owner.isEmpty()) {
         queueJoin(found->second.owner);
         return;
@@ -1858,7 +1904,7 @@ void RecordedTraces::follow(bool force)
         const bool own = curve.owner.isEmpty() && !overlays_.count(path);
         const bool live = curve.series.runId == liveRun_ ||
                           (force && !curve.owner.isEmpty() && curve.series.runId == lastLiveRun_);
-        if (curve.loaded && (own || live))
+        if (curve.loaded && (own || live || behind(curve)))
             paths.push_back(path);
     }
     if (paths.empty()) {
