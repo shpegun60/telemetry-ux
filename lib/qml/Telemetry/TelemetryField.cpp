@@ -115,6 +115,7 @@ void TelemetryField::take(const ValueState& state)
 	// Both kept: what hears one of these may write, move this to another path
 	// or destroy it.
 	const ValueState now = state, was = std::exchange(state_, state);
+	lacks(now.status == Status::NoSuchPath ? QStringList{path_} : QStringList{});
 	const Telling tell(*this);
 	tell(&TelemetryField::availableChanged, was.available != now.available);
 	tell(&TelemetryField::textChanged, was.text != now.text);

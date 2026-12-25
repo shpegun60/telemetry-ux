@@ -29,6 +29,9 @@ Basic.ComboBox {
     leftPadding: Type.padding
     rightPadding: Type.padding + (indicator ? indicator.width + Type.spacing : 0)
     contentItem: T.TextField {
+        // A bare text field has no width of its own: without this the combo box had
+        // its least one and cut every longer word. One pixel for the cursor.
+        implicitWidth: Math.ceil(contentWidth) + 1
         padding: 0
         text: control.editable ? control.editText : control.displayText
         enabled: control.editable

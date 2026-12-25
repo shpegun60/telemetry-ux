@@ -296,17 +296,22 @@ void TelemetryRecorder::look()
 	if (progress.state == Is::Recording && client_->begun())
 		said_.clear();
 	deviceProblem_ = problem;
+	QStringList refused;
 	deviceStatus_ = !wished ? Status::Idle : placed ? Status::Waiting : Status::Failed;
 	if (problem.isEmpty() && wished && !session()->connected()) {
 		deviceProblem_ = tr("No device is connected.");
 		deviceStatus_ = Status::NoDevice;
 	} else if (problem.isEmpty() && wished) {
 		for (const auto& path : std::as_const(paths_))
-			if (reader_ && deviceProblem_.isEmpty())
-				deviceProblem_ = reader_->refusal(path);
+			if (const auto why = reader_ ? reader_->refusal(path) : QString{}; !why.isEmpty()) {
+				if (deviceProblem_.isEmpty())
+					deviceProblem_ = why;
+				refused.append(path);
+			}
 		if (!deviceProblem_.isEmpty())
 			deviceStatus_ = Status::NoSuchPath;
 	}
+	lacks(refused);
 	tell();
 }
 

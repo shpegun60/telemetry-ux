@@ -24,6 +24,7 @@
 #pragma once
 #include "TelemetrySession.hpp"
 #include <QtCore/QPointer>
+#include <QtCore/QStringList>
 
 namespace telemetry::ux {
 
@@ -33,6 +34,7 @@ class SessionElement : public QObject {
 	Q_PROPERTY(telemetry::ux::TelemetrySession* session READ session WRITE setSession NOTIFY
 	               sessionChanged)
 public:
+	~SessionElement() override;
 	TelemetrySession* session() const;
 	void setSession(TelemetrySession* session);
 
@@ -46,9 +48,13 @@ protected:
 	virtual void moved() = 0;
 	// The session was destroyed under it, a turn ago, and its readers with it.
 	virtual void lost() = 0;
+	// Of the paths it names, those the device connected now has nothing for:
+	// the session's missing. None when all are there, or no device is.
+	void lacks(const QStringList& paths);
 
 private:
 	QPointer<TelemetrySession> session_;
+	bool lacking_ = false;
 };
 
 } // namespace telemetry::ux

@@ -78,7 +78,7 @@ wide and not shaken by its going; the cursor by the keyboard with its place in `
 `kHz`; paths that name no array, each with its reason; one destroyed by the handler of
 its own reading; the device gone and back.
 
-A connection the program keeps: tried until a device comes, made again each time it
+A connection the program keeps: tried until a device comes, with the reason said all the while, made again each time it
 ends and when the device itself was started again, not once it is closed, and not where
 the program did not ask for it.
 
@@ -111,6 +111,8 @@ with the link. The current row goes on with Tab, and while only a Batch runs the
 keep their words. `TELEMETRY_SHOTS=<folder>` keeps a picture of each state. `run.py` gives
 each scenario a process, a time limit and a log of its own, three at once; `--list` says
 their names, and a name runs that one alone.
+
+A combo box that says no width of its own is as wide as its words, chosen, shown or typed.
 
 Last, the style's controls as one page: switches, radio buttons, sliders, a range,
 a dial, a text over two lines worked by the keyboard, the same disabled beside them,

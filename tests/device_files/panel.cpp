@@ -1984,6 +1984,21 @@ int main(int argc, char** argv)
 	CHECK(engine.rootObjects().size() == 1);
 	auto* root = engine.rootObjects().first();
 
+	// The viewer's own row edits and saves. It offers no write to the device, for
+	// nobody could hear it there; a host's toolbar, which hears it, has the button.
+	{
+		auto* own = qobject_cast<QQuickItem*>(child(root, "viewer"));
+		QQmlComponent host(&engine);
+		host.setData("import Telemetry.UX\nFileEditTools { onWriteRequested: {} }", QUrl());
+		std::unique_ptr<QQuickItem> toolbar(qobject_cast<QQuickItem*>(host.create()));
+		CHECK(own && toolbar);
+		const auto offers = [](QQuickItem* tools, const char* button) {
+			auto* found = visualChild(tools, QLatin1String(button));
+			return found && found->property("visible").toBool();
+		};
+		CHECK(visualChild(own, QStringLiteral("hexEdit")) && !offers(own, "writeToDevice") && offers(toolbar.get(), "writeToDevice"));
+	}
+
 	// Not connected: the words, no tree, no actions.
 	CHECK(child(root, "deviceFilesNotConnected")->property("visible").toBool());
 	CHECK(!child(root, "deviceFilesTree")->property("visible").toBool());

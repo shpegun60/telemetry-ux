@@ -15,7 +15,8 @@
 // it stops - edits not saved stay. Save writes the copy in the project; a
 // device's file is changed only by Write to the device, which the host asks
 // about and runs (writeRequested): it says why not in writeBlocked, and while
-// the file is written (writing) nothing here edits it.
+// the file is written (writing) nothing here edits it. Where nobody runs it
+// writeOffered is false, and there is no such button.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -26,6 +27,9 @@ RowLayout {
     // it can.
     property string writeBlocked: ""
     property bool writing: false
+    // The host hears writeRequested. False: the button is not shown, for it
+    // would do nothing. May still change.
+    property bool writeOffered: true
     signal writeRequested()
     readonly property var content: viewer ? viewer.content : null
     readonly property string fileName: viewer ? viewer.fileName : ""
@@ -61,6 +65,7 @@ RowLayout {
     }
     IconToolButton {
         objectName: "writeToDevice"
+        visible: tools.writeOffered
         iconName: "upload"
         enabled: tools.onDevice && !tools.writing && tools.writeBlocked.length === 0
         text: !tools.content ? qsTr("Write the file in the Viewer to the device")

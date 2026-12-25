@@ -20,7 +20,7 @@ with Installed(__doc__) as check:
     program = (EXAMPLE / 'main.cpp').read_text(encoding='utf8')
     if re.search(r'#include\s*<(?:Telemetry|integration)/', program):
         raise RuntimeError("The example's main.cpp includes the library: the connection is QML's")
-    check.run_check('check', 'telemetry_qml_session_check', 'Qml session', 590)
+    check.run_check('check', 'telemetry_qml_session_check', 'Qml session', 600)
     # What Details and the Batch keep and say when the link ends (DE-5).
     check.run_check('check', 'telemetry_qml_kept_details', 'Kept details', 490)
     # Where Details' buttons, facts and columns stand, in every state (DE-3), and

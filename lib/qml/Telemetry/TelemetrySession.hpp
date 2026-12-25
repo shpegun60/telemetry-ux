@@ -23,7 +23,9 @@
 #include <Telemetry/UX/QuietClose.hpp>
 #include <Telemetry/UX/Status.hpp>
 #include <integration/qt/ConnectionSession.hpp>
+#include <QtCore/QHash>
 #include <QtCore/QPointer>
+#include <QtCore/QStringList>
 #include <QtCore/QTimer>
 #include <QtQml/qqmlparserstatus.h>
 #include <QtQml/qqmlregistration.h>
@@ -58,14 +60,26 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// On, a person still allows changes in a panel, for each connection.
 	Q_PROPERTY(bool allowChanges READ allowChanges WRITE setAllowChanges NOTIFY allowChangesChanged)
 	// connected: the device is known and answers. problem: why it is not, in
-	// words; empty while there is nothing to say.
+	// words; empty while there is nothing to say. While reconnectInterval tries
+	// again the last reason stays, until there is a device or another reason.
 	Q_PROPERTY(bool connected READ connected NOTIFY stateChanged)
 	Q_PROPERTY(bool connecting READ connecting NOTIFY stateChanged)
 	Q_PROPERTY(QString problem READ problem NOTIFY stateChanged)
+	// No device, and it is being looked for: an attempt runs, or reconnectInterval
+	// will make the next. Unlike connecting it does not come and go with each
+	// attempt: what a Cancel button is there for. May still change.
+	Q_PROPERTY(bool trying READ trying NOTIFY stateChanged)
 	// The same for a program: Telemetry.Idle, Waiting, Ok, Failed.
 	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY stateChanged)
 	// The name the device says it has; empty when it says none.
 	Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceChanged)
+	// The paths that elements of this session name - fields, arrays, Commands,
+	// Services, a plot's curves, a recorder's values - and the device connected
+	// now does not have, or has as something else (the element's own problem
+	// says which). Sorted, each once; empty while no device is connected. A
+	// program that says it is connected says this beside it: with another
+	// firmware a renamed value is no error of the connection. May still change.
+	Q_PROPERTY(QStringList missing READ missing NOTIFY missingChanged)
 	// What the panels take. The panels of one provider share its selection,
 	// Watchlist, Plot and Batch; newProvider() gives one with its own.
 	Q_PROPERTY(telemetry::ux::DynamicConfiguratorProvider* provider READ provider CONSTANT)
@@ -103,8 +117,10 @@ public:
 	bool connected() const;
 	bool connecting() const;
 	QString problem() const;
+	bool trying() const;
 	Status status() const;
 	QString deviceName() const;
+	QStringList missing() const;
 	DynamicConfiguratorProvider* provider() const;
 	integration::qt::ConnectionSession* connection();
 
@@ -129,19 +145,31 @@ Q_SIGNALS:
 	void fieldIntervalChanged();
 	void stateChanged();
 	void deviceChanged();
+	void missingChanged();
 
 private:
+	friend class SessionElement;
 	friend class TelemetryField;
 	friend class TelemetryArray;
 	friend class TelemetryTraces;
 	friend class TelemetryRecorder;
 	void refuse(const QString& why);
+	// What open() refused was the address, or the link, of then.
+	void readdressed();
+	bool begin();
+	void remember();
 	void keep();
+	// What one element names and this device does not have; none once it goes.
+	void lacks(const QObject* element, const QStringList& paths);
 	void putWatchPaths();
 	// The reader behind this session's elements, made with the first.
 	ValueReader* reader();
 	ArrayReader* arrays();
 
+	// Before the rest, so it goes last: an element may end with any of them.
+	QHash<const QObject*, QStringList> lacking_;
+	QStringList missing_;
+	bool missingQueued_ = false;
 	// In the order they are made: each is over the one before, and goes first.
 	integration::qt::ConnectionSession session_;
 	QtConnectionBinding binding_{&session_};
@@ -152,6 +180,9 @@ private:
 	ArrayReader* arrays_ = nullptr;
 	QString host_ = QStringLiteral("127.0.0.1");
 	QString refusal_;
+	// Why the last attempt ended, while it is made again (problem).
+	QString lastProblem_;
+	bool openedAnew_ = false;
 	QStringList watchPaths_;
 	QPointer<TelemetryLink> link_;
 	int port_ = 5577, fieldInterval_ = 500;

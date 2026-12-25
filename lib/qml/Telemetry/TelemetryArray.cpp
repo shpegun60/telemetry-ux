@@ -92,6 +92,7 @@ void TelemetryArray::take(const State& state, bool moved)
 	// Both kept: what hears one of these may move this to another path or
 	// destroy it.
 	const State now = state, was = std::exchange(state_, state);
+	lacks(now.status == Status::NoSuchPath ? QStringList{path_} : QStringList{});
 	const Telling tell(*this);
 	tell(&TelemetryArray::unitChanged, was.unit != now.unit);
 	tell(&TelemetryArray::rangeChanged, was.low != now.low || was.high != now.high);

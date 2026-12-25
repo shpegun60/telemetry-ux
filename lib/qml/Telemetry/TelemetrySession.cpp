@@ -21,8 +21,9 @@ TelemetrySession::TelemetrySession(QObject* parent)
     : QObject(parent), provider_(binding_.createProvider())
 {
 	again_.setSingleShot(true);
-	connect(&again_, &QTimer::timeout, this, &TelemetrySession::open);
+	connect(&again_, &QTimer::timeout, this, &TelemetrySession::begin);
 	connect(&quiet_, &QuietClose::closingChanged, this, [this] { refuse({}); });
+	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::remember);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::keep);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::stateChanged);
 	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::deviceChanged);
@@ -50,7 +51,7 @@ void TelemetrySession::setHost(const QString& host)
 	if (host_ == host)
 		return;
 	host_ = host;
-	Q_EMIT addressChanged();
+	readdressed();
 }
 
 int TelemetrySession::port() const
@@ -63,7 +64,7 @@ void TelemetrySession::setPort(int port)
 	if (port_ == port)
 		return;
 	port_ = port;
-	Q_EMIT addressChanged();
+	readdressed();
 }
 
 bool TelemetrySession::autoConnect() const
@@ -178,7 +179,59 @@ bool TelemetrySession::connecting() const
 
 QString TelemetrySession::problem() const
 {
-	return refusal_.isEmpty() ? session_.lastError() : refusal_;
+	if (!refusal_.isEmpty())
+		return refusal_;
+	if (const auto now = session_.lastError(); !now.isEmpty() || session_.ready())
+		return now;
+	// A device that gives its files and no values is no error of the session's.
+	return session_.filesOnly() ? session_.limitationText() : lastProblem_;
+}
+
+// The session clears its error at each attempt: tried again every few seconds,
+// the reason would come and go.
+void TelemetrySession::remember()
+{
+	// In open() the session still tells the reason of before, for the last time.
+	if (openedAnew_)
+		return;
+	if (session_.ready() || session_.filesOnly())
+		lastProblem_.clear();
+	else if (const auto now = session_.lastError(); !now.isEmpty())
+		lastProblem_ = now;
+}
+
+QStringList TelemetrySession::missing() const
+{
+	return missing_;
+}
+
+void TelemetrySession::lacks(const QObject* element, const QStringList& paths)
+{
+	if (paths.isEmpty())
+		lacking_.remove(element);
+	else
+		lacking_.insert(element, paths);
+	if (std::exchange(missingQueued_, true))
+		return;
+	// From a turn of its own and once for all: a device that comes or goes is
+	// told by every element.
+	QTimer::singleShot(0, this, [this] {
+		missingQueued_ = false;
+		QStringList all;
+		for (const auto& each : std::as_const(lacking_))
+			all += each;
+		all.sort();
+		all.removeDuplicates();
+		if (missing_ == all)
+			return;
+		missing_ = all;
+		Q_EMIT missingChanged();
+	});
+}
+
+bool TelemetrySession::trying() const
+{
+	return session_.connecting() || (!session_.ready() && again_.isActive());
 }
 
 Status TelemetrySession::status() const
@@ -209,6 +262,14 @@ void TelemetrySession::refuse(const QString& why)
 	Q_EMIT stateChanged();
 }
 
+void TelemetrySession::readdressed()
+{
+	const Telling tell(*this);
+	tell(&TelemetrySession::addressChanged);
+	if (tell)
+		refuse({});
+}
+
 TelemetryLink* TelemetrySession::link() const
 {
 	return link_;
@@ -218,11 +279,32 @@ void TelemetrySession::setLink(TelemetryLink* link)
 {
 	if (link_ == link)
 		return;
+	if (link_)
+		disconnect(link_, nullptr, this, nullptr);
 	link_ = link;
-	Q_EMIT linkChanged();
+	if (link_)
+		connect(link_, &TelemetryLink::changed, this, [this] { refuse({}); });
+	const Telling tell(*this);
+	tell(&TelemetrySession::linkChanged);
+	if (tell)
+		refuse({});
 }
 
 bool TelemetrySession::open()
+{
+	if (quiet_.closing() || session_.ready() || session_.connecting())
+		return begin();
+	// Asked for anew, for another device perhaps: the reason of before is past.
+	const QPointer<TelemetrySession> alive(this);
+	lastProblem_.clear();
+	openedAnew_ = true;
+	const bool begun = begin();
+	if (alive)
+		openedAnew_ = false;
+	return begun;
+}
+
+bool TelemetrySession::begin()
 {
 	if (quiet_.closing()) {
 		refuse(tr("The connection is closing: the requests on the wire are being answered first."));
@@ -288,9 +370,12 @@ void TelemetrySession::setReconnectInterval(int milliseconds)
 	if (reconnectInterval_ == milliseconds)
 		return;
 	reconnectInterval_ = milliseconds;
+	const bool was = trying();
 	again_.stop();
 	keep();
-	Q_EMIT reconnectIntervalChanged();
+	const Telling tell(*this);
+	tell(&TelemetrySession::stateChanged, was != trying());
+	tell(&TelemetrySession::reconnectIntervalChanged);
 }
 
 void TelemetrySession::close()

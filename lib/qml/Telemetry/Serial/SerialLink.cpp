@@ -7,6 +7,8 @@
 #include "SerialLink.hpp"
 #include <integration/qt/SerialTransport.hpp>
 #include <QtSerialPort/QSerialPortInfo>
+#include <algorithm>
+#include <utility>
 
 namespace telemetry::ux {
 using integration::qt::SerialTransport;
@@ -47,16 +49,24 @@ QStringList SerialLink::ports() const
 	return ports_;
 }
 
+QStringList SerialLink::portDescriptions() const
+{
+	return descriptions_;
+}
+
 void SerialLink::refreshPorts()
 {
-	QStringList found;
-	const auto all = QSerialPortInfo::availablePorts();
-	for (const auto& port : all)
+	auto all = QSerialPortInfo::availablePorts();
+	std::ranges::sort(all, {}, &QSerialPortInfo::portName);
+	QStringList found, described;
+	for (const auto& port : std::as_const(all)) {
 		found.append(port.portName());
-	found.sort();
-	if (found == ports_)
+		described.append(port.description());
+	}
+	if (found == ports_ && described == descriptions_)
 		return;
 	ports_ = found;
+	descriptions_ = described;
 	Q_EMIT portsChanged();
 }
 

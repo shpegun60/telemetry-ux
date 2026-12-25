@@ -153,6 +153,7 @@ void TelemetryCall::look()
 void TelemetryCall::take(const State& state)
 {
 	const State now = state, was = std::exchange(state_, state);
+	lacks(now.status == Status::NoSuchPath ? QStringList{path_} : QStringList{});
 	const Telling tell(*this);
 	tell(&TelemetryCall::problemChanged, was.problem != now.problem);
 	tell(&TelemetryCall::statusChanged, was.status != now.status);

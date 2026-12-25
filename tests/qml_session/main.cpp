@@ -1559,6 +1559,57 @@ TelemetryWindow {
 
 // The controls a widget of one's own is made of, in the panels' style: worked by
 // the keyboard, no target lower than a control, and a picture of them all.
+// A combo box that says no width is as wide as its words: in a row as programs write
+// one, whatever is chosen or typed. ("Netw" and "1152" stood where Network and 115200 were.)
+void combosFit()
+{
+	QQmlApplicationEngine engine;
+	engine.loadData(R"(
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Telemetry
+TelemetryWindow {
+    width: 1200; height: 120; visible: true
+    RowLayout {
+        ComboBox { objectName: "words"; model: ["Network", "Serial port"] }
+        TextField { text: "127.0.0.1" }
+        ComboBox { objectName: "shown"; model: []; displayText: currentIndex < 0 ? "Choose a port" : currentText }
+        ComboBox { objectName: "typed"; editable: true; model: [9600, 115200, 921600]; editText: "115200" }
+        ComboBox { objectName: "chosen"; editable: true; model: ["9600", "115200", "1000000"]; currentIndex: 1 }
+        ComboBox { objectName: "short"; model: ["1", "16"] }
+    }
+}
+)", QUrl(QStringLiteral("qrc:/combos.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	CHECK(window);
+	QTest::qWait(150);
+	bool whole = true;
+	const auto look = [&](const char* name) -> QQuickItem& {
+		auto* box = named(window->contentItem(), QLatin1String(name));
+		CHECK(box);
+		auto* text = box->property("contentItem").value<QQuickItem*>();
+		CHECK(text);
+		const auto words = text->property("text").toString();
+		const auto wide = text->property("contentWidth").toDouble();
+		std::fprintf(stderr, "combo %s: '%s' takes %.1f of %.1f px\n", name, qPrintable(words), wide, text->width());
+		whole = whole && !words.isEmpty() && wide > 0 && wide <= text->width();
+		return *box;
+	};
+	const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS");
+	if (!shots.isEmpty())
+		CHECK(window->grabWindow().save(shots + QStringLiteral("/combos.png")));
+	for (const auto* name : {"words", "shown", "typed", "chosen", "short"})
+		(void)look(name);
+	look("words").setProperty("currentIndex", 1);
+	look("chosen").setProperty("currentIndex", 2);
+	QTest::qWait(100);
+	(void)look("words");
+	(void)look("chosen");
+	CHECK(whole);
+}
+
 void controlsOfTheStyle()
 {
 	QQmlApplicationEngine engine;
@@ -1821,11 +1872,20 @@ void kept()
 	session.setPort(port);
 	session.setReconnectInterval(60);
 	unsigned tries = 0;
-	QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, [&tries, &session] { tries += session.connecting(); });
+	// Once there is a reason it stays said, also while the next attempt runs.
+	unsigned silent = 0;
+	bool known = false;
+	const auto counting = QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, [&] {
+		tries += session.connecting();
+		known |= !session.problem().isEmpty();
+		silent += known && session.problem().isEmpty();
+	});
 	// Nobody answers yet: tried again and again, and why is said.
 	// (Windows takes two seconds to refuse a port nobody listens on.)
 	CHECK(session.open() && await([&] { return tries >= 3; }, 30000) && !session.connected());
 	CHECK(await([&] { return !session.problem().isEmpty(); }));
+	std::fprintf(stderr, "tried %u times: %u changes without the reason\n", tries, silent);
+	CHECK(silent == 0 && QObject::disconnect(counting));
 	auto device = std::make_unique<Device>(port);
 	CHECK(await([&] { return session.connected() && volts.available(); }) && session.problem().isEmpty());
 	for (int time = 0; time < 3; ++time) {
@@ -2442,6 +2502,7 @@ int main(int argc, char** argv)
 	statuses();
 	sessionGone();
 	plots();
+	combosFit();
 	controlsOfTheStyle();
 	arrays();
 	kept();

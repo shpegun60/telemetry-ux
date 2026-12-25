@@ -3,10 +3,11 @@
 // ones it has. Hex edits the bytes once Edit is on; Read again from the
 // device asks first when edits are not saved. MIT.
 //
-// Editing's actions - Edit, Save, Write to the device, as pictograms
-// (FileEditTools) - are on the viewer's top row; a host with a toolbar of its own sets
-// editToolsShown to false and puts a FileEditTools there for the viewer in
-// front, as an editor's toolbar acts on the editor in front. Either calls
+// Editing's actions - Edit and Save, as pictograms (FileEditTools) - are on the
+// viewer's top row; a host with a toolbar of its own sets editToolsShown to false
+// and puts a FileEditTools there for the viewer in front, as an editor's toolbar
+// acts on the editor in front. That one has Write to the device too, for the host
+// hears it; on the viewer's own row nobody would. Either calls
 // startEditing(), stopEditing(), save(); askDiscard() and saveCopy() are
 // also in the `⋯` menu. A host that offers the file's actions elsewhere -
 // a tab's right-click menu - sets menuButtonShown to false; the top row then
@@ -399,6 +400,7 @@ Pane {
                 objectName: "fileViewerEditTools"
                 visible: viewer.editToolsShown
                 viewer: viewer
+                writeOffered: false
             }
             // The file's actions, as the tab's menu has them.
             ToolButton {

@@ -12,6 +12,19 @@ namespace telemetry::ux {
 SessionElement::SessionElement(QObject* parent) : QObject(parent)
 {}
 
+SessionElement::~SessionElement()
+{
+	lacks({});
+}
+
+void SessionElement::lacks(const QStringList& paths)
+{
+	if (!session_ || (paths.isEmpty() && !lacking_))
+		return;
+	lacking_ = !paths.isEmpty();
+	session_->lacks(this, paths);
+}
+
 TelemetrySession* SessionElement::session() const
 {
 	return session_;
@@ -21,9 +34,11 @@ void SessionElement::setSession(TelemetrySession* session)
 {
 	if (session_ == session)
 		return;
+	lacks({});
 	if (session_)
 		disconnect(session_, nullptr, this, nullptr);
 	session_ = session;
+	lacking_ = false;
 	// Told after it is gone, not from inside its destructor, where whoever
 	// destroys it is in the middle of that. By then there may be another one.
 	if (session)

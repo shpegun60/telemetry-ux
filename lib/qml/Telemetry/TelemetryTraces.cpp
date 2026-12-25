@@ -234,13 +234,18 @@ void TelemetryTraces::say()
 {
 	const auto all = wanted();
 	QString problem;
+	QStringList refused;
 	if (all.size() > WatchTraces::limit) {
 		problem = tr("%L1 curves are declared; a plot draws %L2.").arg(all.size()).arg(int(WatchTraces::limit));
 	} else if (reader_) {
 		for (const auto& path : all)
-			if (problem.isEmpty())
-				problem = reader_->refusal(path);
+			if (const auto why = reader_->refusal(path); !why.isEmpty()) {
+				if (problem.isEmpty())
+					problem = why;
+				refused.append(path);
+			}
 	}
+	lacks(refused);
 	const auto status = !session() || all.isEmpty()      ? Status::Idle
 	                    : all.size() > WatchTraces::limit ? Status::Failed
 	                    : !session()->connected()         ? Status::NoDevice

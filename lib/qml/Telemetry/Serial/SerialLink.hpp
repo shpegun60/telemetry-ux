@@ -27,6 +27,9 @@ class SerialLink : public TelemetryLink {
 	Q_PROPERTY(int baudRate READ baudRate WRITE setBaudRate NOTIFY changed)
 	// This computer's serial ports, as refreshPorts() last found them.
 	Q_PROPERTY(QStringList ports READ ports NOTIFY portsChanged)
+	// What each of them is, in the same order: "STMicroelectronics STLink Virtual
+	// COM Port"; "" where the system says nothing. May still change.
+	Q_PROPERTY(QStringList portDescriptions READ portDescriptions NOTIFY portsChanged)
 public:
 	explicit SerialLink(QObject* parent = nullptr);
 	QString portName() const;
@@ -34,6 +37,7 @@ public:
 	int baudRate() const;
 	void setBaudRate(int rate);
 	QStringList ports() const;
+	QStringList portDescriptions() const;
 	Q_INVOKABLE void refreshPorts();
 
 	QString label() const override;
@@ -45,7 +49,7 @@ Q_SIGNALS:
 
 private:
 	QString portName_;
-	QStringList ports_;
+	QStringList ports_, descriptions_;
 	int baudRate_ = 115200;
 };
 
