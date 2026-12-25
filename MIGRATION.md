@@ -15,9 +15,13 @@ format is the same version 7.
   [the library's README](lib/recording/README.md#what-one-recording-takes-and-how-long-a-pause-of-the-disk-it-rides-out).
 - **The writer is faster than a long list is read**, so the queue empties again after the pause. Up to 1,024
   requests that wait go into one transaction (it was 64), so that many may be named as not saved when one fails. The
-  `-wal` file beside a recording being written grows to some 32 MB (it was 4), and the writer keeps 16 MiB of the
-  file's pages in memory.
-- **A file another program holds locked is waited for 30 s**, not 1 s: `RecordingLimits::lockedMs`. So is it at the
+  `-wal` file beside a recording being written grew to 46 to 55 MB at full speed (a checkpoint comes every 32 MB, it was
+  4), and the writer keeps 16 MiB of the file's pages in memory.
+- **A run keeps what its last 4 sessions declared**, not every one: with 8,192 values each took some 2 MB of the
+  process for as long as the run went on. `submit()` refuses a frame of an older session; a program that begins a
+  session when its list changes never has one.
+- **A file another program holds locked is waited for 30 s**, not 1 s: `RecordingLimits::lockedMs`. That is SQLite's
+  own lock; a program that locks bytes of the files for itself still ends the recording at once. So is it at the
   end of a recording, whose `progress().state` stays `Draining` until then: a program that waits for the end before it
   closes should say so. `progress().lockedMs` is new: how long the file has been waited for, 0 when it is not. Opening
   the file waits 1 s as before.

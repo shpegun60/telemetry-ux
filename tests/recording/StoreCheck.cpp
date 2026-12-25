@@ -548,6 +548,46 @@ void backlogIsWrittenOnce(const QString& root)
     CHECK(store.stop() && terminal(store) && store.progress().state == RecordingStore::State::Finished);
     CHECK(snapshot.scalar(QStringLiteral("SELECT count(*) FROM samples")).toInt() == (earlier + requests) * 32);
 }
+// A run whose list changes again and again does not keep every list it had: a frame belongs to one
+// of the last recordingOpenSessions of them, a late one too, and is refused for an older one. What
+// a list with names of enums weighs has their allocations in it.
+void manySessions(const QString& root)
+{
+    RecordingStore store;
+    CHECK(start(store, context(root, QStringLiteral("devices/local_1/recordings/sessions.sqlite"))));
+    CHECK(store.submit(frame(1)) == RecordingStore::Submission::Queued);
+    for (qint64 key = 2; key <= 9; ++key) CHECK(store.beginSession(session(key)));
+    qint64 sequence = 1;
+    int taken = 0;
+    for (qint64 key = 1; key <= 9; ++key) taken += store.submit(frame(++sequence, key)) == RecordingStore::Submission::Queued;
+    QTextStream(stdout) << "nine sessions of one run: frames of " << taken << " of them are taken" << Qt::endl;
+    CHECK(taken == 4 && store.submit(frame(20, 5)) == RecordingStore::Submission::Refused &&
+          store.submit(frame(20, 6)) == RecordingStore::Submission::Queued);
+    CHECK(store.stop() && terminal(store) && store.progress().state == RecordingStore::State::Finished && store.progress().error.isEmpty());
+
+    auto named = session(1);
+    named.fields.clear();
+    constexpr int values = 100, names = 24;
+    for (int i = 0; i < values; ++i) {
+        RecordedField field{quint64(i) + 1, QStringLiteral("load/%1").arg(i), RecordedScalar::U8, true};
+        for (int code = 0; code < names; ++code) field.labels.push_back({QByteArray(1, char(code)), QStringLiteral("on%1").arg(code)});
+        field.labelsComplete = true;
+        named.fields.push_back(field);
+    }
+    RecordingStore waiting;
+    CHECK(start(waiting, context(root, QStringLiteral("devices/local_1/recordings/names.sqlite"))));
+    Database blocker(waiting.progress().databasePath);
+    blocker.query(QStringLiteral("BEGIN IMMEDIATE"));
+    CHECK(waiting.submit(frame(1)) == RecordingStore::Submission::Queued && waitFor([&] { return waiting.progress().queuedItems == 0; }));
+    named.key = 2;
+    CHECK(waiting.beginSession(named));
+    // Two allocations a name, each with Qt's header of 16 bytes and the heap's own.
+    const auto weighed = waiting.progress().queuedBytes, least = qint64(values) * names * qint64(sizeof(RecordedEnumLabel) + 2 * 24);
+    QTextStream(stdout) << values * names << " names of enums weigh " << weighed << " bytes, at least " << least << " in memory" << Qt::endl;
+    CHECK(weighed >= least);
+    blocker.query(QStringLiteral("ROLLBACK"));
+    CHECK(waiting.stop() && terminal(waiting) && waiting.progress().error.isEmpty());
+}
 // A file locked for good ends the recording once its wait is over, with SQLite's own words.
 void blockedWriter(const QString& root)
 {
@@ -912,6 +952,7 @@ int main(int argc, char** argv)
     writeFailureAndRestart(project.path());
     pauseOfTheDisk(project.path());
     backlogIsWrittenOnce(project.path());
+    manySessions(project.path());
     blockedWriter(project.path());
     lifetime(project.path());
     refusals(project.path());

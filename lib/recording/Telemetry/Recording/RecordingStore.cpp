@@ -119,7 +119,7 @@ constexpr qint64 maxQueuedBytes = 64 * 1024 * 1024;
 // the measurements). A transaction ends sooner when nothing waits.
 constexpr int transactionRequests = 1024;
 constexpr int cacheKiB = 16 * 1024;
-constexpr int checkpointPages = 8000; // of 4 KiB: a -wal file of about 32 MB
+constexpr int checkpointPages = 8000; // of 4 KiB: every 32 MB; the -wal goes on to the transaction's end
 using Item = std::variant<RecordedSession, RecordedFrame>;
 // The longest description leaves room for reads in the queue it waits in.
 static_assert(recordingQueueBytes >= recordingDescriptionBytes + 1024 * qint64(sizeof(Item)) &&
@@ -161,12 +161,15 @@ private:
         return true;
     }
     // Retained capacities too: a tiny QString/QVector can still share a large backing
-    // allocation after the caller resized it.
+    // allocation after the caller resized it. And the allocation itself, which weighs more than
+    // the few letters of an enum's name.
     template <typename Container>
     bool held(const Container& values, qint64 elementBytes)
     {
-        return counted(std::max(values.size(), values.capacity()), elementBytes);
+        const auto count = std::max(values.size(), values.capacity());
+        return (!count || counted(1, allocationBytes)) && counted(count, elementBytes);
     }
+    static constexpr qint64 allocationBytes = 32; // Qt's header and the heap's
     qint64 bytes_ = sizeof(Item);
     bool full_ = false;
 };
@@ -222,16 +225,29 @@ bool valid(const RecordedSession& session)
     }
     return true;
 }
-using SubmitWidths = QHash<QPair<qint64, qint64>, int>; // RecordingStore::Widths
-// The declared width of each frozen field by (session, field), as the worker
-// keeps it: what a frame is checked against before it is queued.
-void remember(SubmitWidths& widths, const RecordedSession& session)
+// The declared width of each frozen field, for the sessions a frame may belong to: kept by the
+// owner, to check a frame before it is queued, and by the worker, which comes to a session and to
+// the frames before it in the same order. RecordingStore::Widths.
+using FieldWidths = std::deque<std::pair<qint64, QHash<quint64, int>>>;
+void remember(FieldWidths& widths, const RecordedSession& session)
 {
-    for (const auto& field : session.fields)
-        widths.insert({qint64(session.key), qint64(field.id)}, width(field.scalar));
+    QHash<quint64, int> declared;
+    declared.reserve(session.fields.size());
+    for (const auto& field : session.fields) declared.insert(field.id, width(field.scalar));
+    widths.emplace_back(session.key, std::move(declared));
+    while (widths.size() > std::size_t(recordingOpenSessions)) widths.pop_front();
 }
-bool valid(const RecordedFrame& frame, const SubmitWidths& widths)
+// A session's widths; null for one that is not open.
+const QHash<quint64, int>* widthsOf(const FieldWidths& widths, qint64 session)
 {
+    for (auto at = widths.rbegin(); at != widths.rend(); ++at)
+        if (at->first == session) return &at->second;
+    return nullptr;
+}
+bool valid(const RecordedFrame& frame, const FieldWidths& widths)
+{
+    const auto* declared = widthsOf(widths, frame.session);
+    if (!declared) return false;
     if (frame.sequence <= 0 || frame.session <= 0 || frame.cycle < 0 || frame.portion < 0 ||
         frame.startedNs < 0 || frame.completedNs < frame.startedNs || frame.utcMs < 0 ||
         !frame.count || frame.count > frame.rows.size() ||
@@ -259,8 +275,8 @@ bool valid(const RecordedFrame& frame, const SubmitWidths& widths)
         // frame the store accepted must never end the run. A sample names a
         // field its session declared, at the width it declared; a row with no
         // value says why (some status), or it is not a row.
-        const auto known = widths.constFind({qint64(frame.session), qint64(row.field)});
-        if (known == widths.constEnd() || (row.width && row.width != *known) || (!row.width && !failed))
+        const auto known = declared->constFind(row.field);
+        if (known == declared->constEnd() || (row.width && row.width != *known) || (!row.width && !failed))
             return false;
     }
     return true;
@@ -384,10 +400,6 @@ private:
     QSqlDatabase& db_;
 };
 
-// A frozen field's declared width by (session, field), filled as each
-// session is inserted: a sample row is checked against it without a query.
-using FieldWidths = QHash<QPair<qint64, qint64>, int>;
-
 void insertSession(Sql& sql, qint64 run, const RecordedSession& session, FieldWidths& widths)
 {
     sql.query(QStringLiteral("INSERT INTO sessions VALUES(?,?,?,?,?,?,?)"),
@@ -399,7 +411,6 @@ void insertSession(Sql& sql, qint64 run, const RecordedSession& session, FieldWi
                                  "VALUES(?,?,?,?,?,?,?,?)"),
             {run, session.key, id, field.path, int(field.enumeration), int(field.scalar), width(field.scalar),
                 qint64(field.endpoint)});
-        widths.insert({qint64(session.key), id}, width(field.scalar));
         if (!field.unit.isEmpty() || !field.low.isEmpty())
             sql.query(QStringLiteral("INSERT INTO field_limits VALUES(?,?,?,?,?,?)"),
                 {run, session.key, id, field.unit.isNull() ? QString(QLatin1StringView("")) : field.unit,
@@ -417,6 +428,7 @@ void insertSession(Sql& sql, qint64 run, const RecordedSession& session, FieldWi
     }
     sql.query(QStringLiteral("INSERT INTO events(run,session,kind,reason) VALUES(?,?,'session',?)"),
         {run, session.key, session.reason});
+    remember(widths, session); // a sample is checked against it without a query
 }
 // The two statements every frame runs, one of them for each value of it: prepared once.
 struct FrameInserts {
@@ -431,10 +443,12 @@ void insertFrame(Sql& sql, FrameInserts& inserts, qint64 run, const RecordedFram
         {run, frame.sequence, frame.session, frame.cycle, frame.portion, frame.startedNs,
             frame.completedNs, frame.utcMs, frame.status, frame.dispatch, frame.endpointStatus,
             frame.codec, frame.valueStatus, int(frame.operation), int(frame.disposition)});
+    const auto* fields = widthsOf(widths, frame.session);
+    if (!fields) Sql::fail(QStringLiteral("A frame names a session that is not open."));
     for (int i = 0; i != frame.count; ++i) {
         const auto& row = frame.rows[i];
-        const auto known = widths.constFind({qint64(frame.session), qint64(row.field)});
-        if (known == widths.constEnd())
+        const auto known = fields->constFind(row.field);
+        if (known == fields->constEnd())
             Sql::fail(QStringLiteral("A sample names a field its session did not declare."));
         const auto declared = *known;
         if ((row.width && row.width != declared) || (!row.width && row.status == 0 && row.valueStatus == 0 && frame.status == 0 &&

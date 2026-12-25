@@ -30,6 +30,7 @@ The numbers are in `RecordingStore.hpp`, once; the reader's catalogue and the Tr
 | Values of one session | 8,192 (`recordingValues`), a full Watchlist |
 | Their description in memory: paths, units, ranges, names of enums | 16 MiB (`recordingDescriptionBytes`), 2 KiB a value. 8,192 values under paths of 200 characters take about 5 MiB. `recordableValues()` says how many of a list's values fit |
 | Runs and sessions one `Catalog` lists, however many values each has | 4,096 (`recordingSessions`). Of their values it brings the newest 8,192 and says which sessions are whole; `Values` reads another session's, `paths` finds up to 64 values in every run |
+| Sessions a frame may belong to | the last 4 (`recordingOpenSessions`): a frame of an older one is refused, and what that one declared is no longer kept |
 | What waits for the disk | 32 MiB (`recordingQueueBytes`, `RecordingLimits::queuedBytes`), some 30,000 requests of up to 32 values, and no count of requests unless the host asks for one |
 | A file another program holds locked | asked for again for 30 s (`RecordingLimits::lockedMs`) at the start of each transaction, then the recording ends with SQLite's words |
 
@@ -52,14 +53,19 @@ for and how long already, so that a program can tell its user, about once a seco
 
 **The writer has to be faster than the reads**, or the queue fills after the pause. A value's readings lie together in
 the file, so each request touches up to 32 pages of it, and what a page costs is how often it is written. Up to 1,024
-requests that wait go into one transaction, which ends sooner when nothing waits; a checkpoint comes every 32 MB, which
-is what the `-wal` file grows to. The store alone, given requests of 32 values as fast as it takes them, up to
+requests that wait go into one transaction, which ends sooner when nothing waits; a checkpoint comes every 32 MB, and
+the `-wal` file, which goes on to the end of the transaction, grew to 46 to 55 MB at full speed. The store alone, given requests of 32 values as fast as it takes them, up to
 1.9 million values in the file: 4,000 to 7,000 requests a second with 2,048 values, 2,000 to 7,000 with 8,192, the
 fewer the longer the file. With transactions of 64 requests and a checkpoint every 4 MB, as until 1.2.0, it fell to
 500 to 850 with 2,048 values, fewer than are read at full speed.
 
 A disk that is slower than the reads fills the queue in the end: the recording takes no more, writes what
 it holds and ends as `RetainedAtCapacity`. A store being destroyed waits for a locked file no longer than a second.
+
+**What is waited out** is a disk that is slow or pauses, and SQLite's own lock, as another program holds it that
+writes the database or copies it with SQLite. A program that locks bytes of the file or of its `-wal` for itself, which
+Windows lets it, is neither: the write fails, and the recording ends at once with SQLite's *disk I/O error*, everything
+written before it kept.
 
 From QML it is `TelemetryRecorder`, `TelemetryHistory` and `TelemetryHistoryPlot`
 (`TelemetryUX::qml_recording`): [A device's program in QML](../../doc/QmlElements.md#recording).

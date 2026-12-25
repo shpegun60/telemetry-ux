@@ -12,7 +12,9 @@
 #include <QtCore/QVector>
 #include <array>
 #include <functional>
+#include <deque>
 #include <memory>
+#include <utility>
 
 class QSqlDatabase;
 class QThread;
@@ -40,6 +42,10 @@ inline constexpr int recordingValues = 8192;
 // What their description may weigh in memory (paths, units, ranges, names of enums): 2 KiB for
 // each of them, where a value under a path of 200 characters weighs about 600 bytes.
 inline constexpr qint64 recordingDescriptionBytes = qint64{2048} * recordingValues;
+// The sessions a frame may belong to: the newest, and those before it that a read sent for an
+// earlier list can still come back to. What an older one declared is not kept, however often a
+// run's list changes.
+inline constexpr int recordingOpenSessions = 4;
 // What may wait for the disk: the longest description and as much again beside it for reads.
 inline constexpr qint64 recordingQueueBytes = 2 * recordingDescriptionBytes;
 
@@ -156,7 +162,8 @@ public:
     explicit RecordingStore(QObject* parent = nullptr);
     ~RecordingStore() override;
     bool start(RecordingContext context, RecordingLimits limits = {});
-    // Call before starting work in the new admission. False means it was NOT queued.
+    // Call before starting work in the new admission. False means it was NOT queued. Frames of
+    // the last recordingOpenSessions sessions are taken from then on, of an older one refused.
     bool beginSession(RecordedSession session);
     // Every well-formed frame submitted while Recording is retained, including ONE
     // frame at capacity. RetainedAtCapacity stops further admission and drains with
@@ -179,8 +186,8 @@ Q_SIGNALS:
     void finished(); // all accepted frames committed or explicitly reported failed
 private:
     struct Shared;
-    // A frozen field's declared width by (session, field).
-    using Widths = QHash<QPair<qint64, qint64>, int>;
+    // Each open session's declared widths by field, the newest session last.
+    using Widths = std::deque<std::pair<qint64, QHash<quint64, int>>>;
     void worker(const std::shared_ptr<Shared>& state, RecordingContext context);
     void notify(const std::shared_ptr<Shared>& state);
     void deliver(const std::shared_ptr<Shared>& state);

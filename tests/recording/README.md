@@ -16,7 +16,8 @@ what was committed; a pause of the disk ridden out - a second connection holds t
 while requests come at 1,000 a second until 3,000 are taken, and at 32 a second for
 2.5 s, the owner is told how long the file is held, and every request is in the file afterwards; what waited written in few
 transactions, told by the bytes that reach the `-wal` file and not by a clock; the
-longest description of a list waiting beside 5,000 requests; a file held for longer than it is waited for, which ends the recording in SQLite's
+longest description of a list waiting beside 5,000 requests; nine sessions of one run,
+of which the last four take frames; the names of enums weighed with their allocations; a file held for longer than it is waited for, which ends the recording in SQLite's
 words; a writer that is blocked, stopped at its start, destroyed while
 it works or while it waits; another writer on the same file, names that leave the folder, a folder
 that is a link, a file that is no recording left as it was; values inside a struct.
