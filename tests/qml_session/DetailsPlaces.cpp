@@ -34,6 +34,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <optional>
 #include <utility>
 
 namespace ux = telemetry::ux;
@@ -165,6 +166,7 @@ telemetry::WriteResult setGain(const float& value) noexcept
 	++writes;
 	if (const auto told = std::exchange(onWrite, {}))
 		told();
+	sent.emplace_back("", int(std::lround(value))); // a Field that is one value: no name
 	gain = value;
 	return telemetry::WriteResult::Applied;
 }
@@ -1460,21 +1462,24 @@ struct Cells {
 	// The array of a cell folded, by its chevron.
 	void fold(const char* path)
 	{
-		const auto cell = find(path);
-		auto* view = bench.need("valueTree", in);
-		const auto depth = cell.row->property("depth").toInt();
-		QQuickItem* array = nullptr;
-		for (auto* one : cell.row->parentItem()->childItems())
+		foldOver(find(path).row);
+		CHECK(!look(path).grid);
+	}
+	// What holds a row folded, an array or a structure.
+	void foldOver(QQuickItem* row)
+	{
+		const auto depth = row->property("depth").toInt();
+		QQuickItem* holder = nullptr;
+		for (auto* one : row->parentItem()->childItems())
 			if (one->objectName() == QStringLiteral("valueRow") && one->isVisible() && !one->property("aside").toBool() &&
-			    one->property("depth").toInt() < depth && one->y() < cell.row->y() && (!array || one->y() > array->y()))
-				array = one;
-		CHECK(view && array);
-		auto* chevron = array->property("indicator").value<QQuickItem*>();
+			    one->property("depth").toInt() < depth && one->y() < row->y() && (!holder || one->y() > holder->y()))
+				holder = one;
+		CHECK(holder);
+		auto* chevron = holder->property("indicator").value<QQuickItem*>();
 		CHECK(chevron);
 		QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier,
 		                  chevron->mapToScene(QPointF(chevron->width() / 2, chevron->height() / 2)).toPoint());
 		calm(bench.window);
-		CHECK(!look(path).grid);
 	}
 	QQuickItem* lineItem(const char* path) { return visual(find(path).grid, "gridCaption"); }
 	QString line(const char* path)
@@ -1803,6 +1808,7 @@ constexpr std::array refusals{Refused{"demo/adc/Config", "RateHz", "60000", 1000
                               Refused{"demo/Measure", "Channel", "300", 0, "executeButton", "Samples", "20"},
                               Refused{"demo/Scale", "value", "12x", 0, "callServiceButton", "factor", "3"},
                               Refused{"dac/Echo", "Parts[3]", "300", 0, "callServiceButton", "Parts[6]", "7"}};
+constexpr Refused oneValue{"demo/adc/channel1/Gain", "", "25", 1, "applyButton", "", ""};
 struct Typing {
 	Bench& bench;
 	const Refused& one;
@@ -2181,48 +2187,112 @@ void refusedDraft()
 }
 
 // WHILE THE DEVICE IS AT WORK no value is taken, none back either: digits typed
-// on into a run are a number when it is over, or refused whole then.
+// on into a run are a number when it is over, or refused whole then, wherever
+// the cell is by that time: left, scrolled away, folded, or gone with the link.
 void refusedBusy()
 {
 	QStringList wrong;
-	for (const auto& one : {refusals[0], refusals[1]})
-		for (const bool refused : {true, false})
-			for (const std::string_view left : {"", "Tab", "Esc"}) {
-				Bench bench{px700()};
-				// A read: a write would take the draft with it.
-				CHECK(await([&] { return bench.provider->batchSupported(); }));
-				CHECK(bench.provider->addBatchPaths({QStringLiteral("demo/adc/channel1/Gain")}).value(QStringLiteral("refused")).toList().isEmpty());
-				bench.pick(one.path);
+	for (const auto* each : {&refusals[0], &refusals[1], &refusals[2], &refusals[3], &refusals[6], &oneValue}) {
+		const auto& one = *each;
+		std::optional<Bench> window;
+		const std::string typed = one.typed;
+		struct Text {
+			const char* what;
+			// Typed before the run and into it; what is a value of it, if any.
+			std::string before, into;
+			int value;
+		};
+		const std::string part = typed.substr(0, typed.size() - 1);
+		for (const Text& text : {Text{"refused", typed.substr(0, 1), typed.substr(1), one.before}, Text{"a value", "4", "4", 44},
+		                         Text{"refused, then put right", part, typed.substr(typed.size() - 1) + "\b", std::stoi(part)}})
+			for (const std::string_view left : {"", "Tab", "Esc", "scrolled away", "scrolled away and back", "folded", "the link"}) {
+				if ((left.starts_with("scrolled") && !one.tall()) || (left == "the link" && !one.field()))
+					continue;
+				// Every text for one value and for one of an array; and one that is
+				// alone in its table is folded by nothing.
+				const bool plain = std::string_view(text.what) == "refused";
+				if ((!plain && &one != &refusals[0] && &one != &refusals[1]) || (left == "folded" && &one == &oneValue))
+					continue;
+				if (!window) {
+					window.emplace(px700());
+					// A read: a write would take the draft with it.
+					CHECK(await([&] { return window->provider->batchSupported(); }));
+					CHECK(window->provider->addBatchPaths({QStringLiteral("demo/adc/channel1/Gain"), QStringLiteral("dac/Taps")}).value(QStringLiteral("refused")).toList().isEmpty());
+				}
+				auto& bench = *window;
+				bench.again(one.path);
 				Typing typing{bench, one};
 				const auto line = [&] { return one.array() ? typing.cells.line(one.cell) : bench.caption(one.cell); };
 				typing.open();
-				const std::string typed = refused ? one.typed : "44";
-				bench.keys(typed.substr(0, 1).c_str());
-				QString said;
+				bench.keys(text.before.c_str());
+				bool worked = false;
 				onWork = [&] {
 					try {
 						calm(bench.window);
 						CHECK(bench.provider->batchPending());
-						bench.keys(typed.substr(1).c_str());
-						if (!left.empty())
+						for (const char key : text.into)
+							key == '\b' ? bench.key(Qt::Key_Backspace) : bench.keys(std::string(1, key).c_str());
+						// Nothing else can be picked under it.
+						CHECK(!bench.provider->selectEndpoint(endpoint(bench.provider->endpoints(), QStringLiteral("demo/Scale"))) && !bench.provider->selectBatch(1));
+						if (left == "Tab" || left == "Esc")
 							bench.key(left == "Tab" ? Qt::Key_Tab : Qt::Key_Escape);
-						said = line();
+						else if (left.starts_with("scrolled"))
+							typing.past();
+						else if (left == "folded")
+							typing.cells.foldOver(one.array() ? typing.cells.find(one.cell).row : bench.shownRow(one.cell));
+						else if (left == "the link")
+							bench.listener.disconnectClient();
+						if (left == "scrolled away and back")
+							typing.back();
+						worked = true;
 					} catch (const Failed&) {
 					}
 				};
 				CHECK(bench.provider->executeBatch());
 				bench.settle();
-				const int draft = typing.draft(), right = refused || !left.empty() ? one.before : 44;
-				std::printf("  %s = %s%s%s: \"%s\", then the draft has %d, \"%s\"\n", one.cell, typed.c_str(), left.empty() ? "" : ", left by ", left.data(), qPrintable(said), draft,
-				            qPrintable(line()));
-				bool good = draft == right && bench.provider->editing() == (draft != one.before);
-				if (left.empty())
-					good = good && (refused ? typing.stands(typed.c_str()) : typing.cell()->property("open").toBool() && !typing.cell()->property("invalid").toBool());
-				else
-					good = good && line().contains(QStringLiteral("not changed"), Qt::CaseInsensitive) == (left == "Tab");
+				CHECK(worked);
+				if (left == "the link") {
+					CHECK(await([&] { return !bench.session->connected() && !bench.provider->connected(); }));
+					bench.open();
+					bench.allow(true);
+				}
+				// What was a value when the cell went is kept, as with no run; one
+				// typed into the run is taken only by an editor still open.
+				const bool put = std::string_view(text.what) == "refused, then put right";
+				const int right = left == "Esc" || !(put || left.empty()) ? one.before : text.value;
+				const int draft = typing.draft();
+				const bool edited = one.field() && draft != one.before;
+				bool good = draft == right && (!one.field() || bench.provider->editing() == edited);
+				if (left == "scrolled away")
+					typing.back();
+				else if (left == "folded" || left == "the link")
+					typing.cells.unfold();
+				const auto said = line();
+				std::printf("  %s, %s = %s, %s%s%s: the draft has %d, \"%s\"\n", one.path, one.cell, typed.c_str(), text.what, left.empty() ? "" : ", ", left.data(), draft, qPrintable(said));
+				if (left.empty()) {
+					auto* now = typing.cell();
+					good = good && now->property("open").toBool() && now->property("invalid").toBool() == (std::string_view(text.what) == "refused");
+				} else {
+					// What it says of the value is so.
+					const bool denies = said.contains(QStringLiteral("not changed"), Qt::CaseInsensitive);
+					good = good && !(denies && draft != one.before) && (left != "Tab" || denies == !put) && (left != "Esc" || !denies);
+				}
+				// And that is what goes to the device.
+				sent.clear();
+				if (one.field() ? bench.provider->apply() : bench.provider->callService())
+					bench.settle();
+				const auto had = typing.had();
+				good = good && (had.empty() ? !edited : had == std::vector{right});
 				if (!good)
-					wrong << QStringLiteral("%1 = %2 %3").arg(QLatin1String(one.cell), QLatin1String(typed.c_str()), QLatin1String(left.data()));
+					wrong << QStringLiteral("%1, %2 = %3, %4, %5: left %6, sent %7")
+					             .arg(QLatin1String(one.path), QLatin1String(one.cell), QLatin1String(one.typed), QLatin1String(text.what), QLatin1String(left.data()))
+					             .arg(draft)
+					             .arg(told(had));
+				// The Batch's items are of the session before.
+				if (left == "the link")
+					window.reset();
 			}
+	}
 	if (!wrong.isEmpty())
 		std::printf("  WRONG\n  %s\n", qPrintable(wrong.join(QStringLiteral("\n  "))));
 	CHECK(wrong.isEmpty());
