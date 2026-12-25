@@ -34,6 +34,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <optional>
 #include <utility>
 
 namespace ux = telemetry::ux;
@@ -165,6 +166,7 @@ telemetry::WriteResult setGain(const float& value) noexcept
 	++writes;
 	if (const auto told = std::exchange(onWrite, {}))
 		told();
+	sent.emplace_back("", int(std::lround(value))); // a Field that is one value: no name
 	gain = value;
 	return telemetry::WriteResult::Applied;
 }
@@ -288,7 +290,8 @@ struct Bench {
 	QQuickItem* details = nullptr;
 	QQuickItem* batch = nullptr;
 
-	explicit Bench(double width = px700())
+	// The device as it leaves the works.
+	static void anew()
 	{
 		config = {};
 		gain = 1;
@@ -306,6 +309,10 @@ struct Bench {
 		tuning = {};
 		for (std::size_t at = 0; at < tuning.Levels.size(); ++at)
 			tuning.Levels[at] = std::uint16_t(100 + at);
+	}
+	explicit Bench(double width = px700())
+	{
+		anew();
 		ux::ColumnStore::instance()->setLayouts({}); // the widths a scenario before gave
 		CHECK(identity.set("PLACE-0001", "Bench", "Test device", "1.0"));
 		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen());
@@ -334,24 +341,24 @@ struct Bench {
 	void settle()
 	{
 		CHECK(await([&] { return !provider->busy() && !provider->batchPending(); }));
-		QTest::qWait(60);
+		calm(window);
 		CHECK(await([&] { return !provider->busy() && !provider->batchPending(); }));
 	}
 	void wide(double width)
 	{
 		window->setProperty("paneWidth", width);
-		QTest::qWait(60);
+		calm(window);
 	}
 	void cut()
 	{
 		listener.disconnectClient();
 		CHECK(await([&] { return !session->connected() && !provider->connected() && !provider->busy(); }));
-		QTest::qWait(60);
+		calm(window);
 	}
 	void allow(bool on)
 	{
 		provider->setAllowMutations(on);
-		QTest::qWait(60);
+		calm(window);
 	}
 	void pick(const char* path)
 	{
@@ -364,10 +371,19 @@ struct Bench {
 		QMetaObject::invokeMethod(provider->values(), "indexOfPath", Q_RETURN_ARG(QModelIndex, index), Q_ARG(QString, QLatin1String(path)));
 		return index;
 	}
+	// Picked again, with nothing edited, from the device as it left the works.
+	void again(const char* path)
+	{
+		anew();
+		provider->cancelEdit();
+		window->setProperty("paneHeight", 500);
+		pick("demo/Stop");
+		pick(path);
+	}
 	void type(const char* path, const char* value)
 	{
 		CHECK(provider->setScalarText(row(path), QLatin1String(value)));
-		QTest::qWait(60);
+		calm(window);
 	}
 	QQuickItem* item(const char* name, QQuickItem* in = nullptr) { return visual(in ? in : details, name); }
 	QQuickItem* need(const char* name, QQuickItem* in = nullptr)
@@ -428,12 +444,12 @@ struct Bench {
 	{
 		for (const char* one = text; *one; ++one)
 			QTest::keyClick(window, *one);
-		QTest::qWait(60);
+		calm(window);
 	}
 	void key(Qt::Key code, Qt::KeyboardModifiers with = Qt::NoModifier)
 	{
 		QTest::keyClick(window, code, with);
-		QTest::qWait(60);
+		calm(window);
 	}
 	QString status(QQuickItem* in = nullptr) { return need("endpointStatusLine", in)->property("text").toString(); }
 	// The quiet line under a row's value; empty where there is none.
@@ -495,7 +511,7 @@ struct Bench {
 		static const auto folder = qEnvironmentVariable("TELEMETRY_SHOTS");
 		if (folder.isEmpty())
 			return;
-		QTest::qWait(60);
+		calm(window);
 		const auto image = window->grabWindow();
 		const auto rect = pane->mapRectToScene(pane->boundingRect());
 		CHECK(QDir().mkpath(folder) && image.copy(rect.toAlignedRect()).save(folder + QLatin1Char('/') + name + QStringLiteral(".png")));
@@ -640,7 +656,7 @@ void states()
 		bench.settle();
 		look("refused", {"cancelEditButton", "applyButton", "refreshButton"}, "Config");
 		bench.provider->cancelEdit();
-		QTest::qWait(60);
+		calm(bench.window);
 		look("cancelled", {"refreshButton"}, "Config");
 		bench.cut();
 		look("the link broke", {"refreshButton"}, "Config");
@@ -687,7 +703,7 @@ void writing()
 			bool looked = false;
 			onWrite = [&] {
 				try {
-					QTest::qWait(60);
+					calm(bench.window);
 					for (std::size_t at = 0; at < names.size(); ++at) {
 						SAME(names[at], bench.place(names[at]), before[at]);
 						CHECK(!bench.need(names[at])->isEnabled());
@@ -782,7 +798,7 @@ void facts()
 	bench.pick("demo/adc/channel1/Gain");
 	CHECK(QMetaObject::invokeMethod(bench.details->findChild<QObject*>(QStringLiteral("detailColumnLayout")), "setShown",
 	                                Q_ARG(QString, QStringLiteral("type")), Q_ARG(bool, false)));
-	QTest::qWait(60);
+	calm(bench.window);
 	CHECK(factsOf(bench).contains(QStringLiteral("Type: f32")));
 }
 
@@ -865,7 +881,7 @@ void factsStay()
 				QTest::mouseMove(bench.window, grip + QPoint(by * step / 8, 0), 5);
 			SAME("while a line is drawn", bench.place("endpointFacts"), before);
 			QTest::mouseRelease(bench.window, Qt::LeftButton, Qt::NoModifier, grip + QPoint(by, 0));
-			QTest::qWait(60);
+			calm(bench.window);
 			SAME("after a line is drawn", bench.place("endpointFacts"), before);
 			CHECK(cutTexts(bench).isEmpty());
 		}
@@ -882,7 +898,7 @@ void factsStay()
 	bench.pick("demo/adc/Config");
 	CHECK(QMetaObject::invokeMethod(bench.details->findChild<QObject*>(QStringLiteral("detailColumnLayout")), "setWidthEms",
 	                                Q_ARG(QString, QStringLiteral("value")), Q_ARG(double, 30)));
-	QTest::qWait(60);
+	calm(bench.window);
 	CHECK(bench.place("tableHeadingValue").width > bench.em() * 25);
 	bench.wide(px700());
 	CHECK(bench.item("endpointFacts") && cutTexts(bench).isEmpty());
@@ -1180,7 +1196,7 @@ void flash()
 		time->setOpacity(1);
 		for (auto* child : time->childItems())
 			child->setProperty("visible", true);
-		QTest::qWait(60);
+		calm(bench.window);
 		const auto lit = bench.window->grabWindow().copy(QRectF(line.x, line.y, line.width, line.height).toAlignedRect());
 		time->setOpacity(0);
 		for (auto* child : time->childItems())
@@ -1299,7 +1315,7 @@ struct BatchWrite {
 	void operation(const char* one)
 	{
 		CHECK(item->setOperation(QLatin1String(one)));
-		QTest::qWait(60);
+		calm(bench.window);
 	}
 	void set(const char* path, const char* value)
 	{
@@ -1307,7 +1323,7 @@ struct BatchWrite {
 		QMetaObject::invokeMethod(item->property("values").value<QAbstractItemModel*>(), "indexOfPath", Q_RETURN_ARG(QModelIndex, index),
 		                          Q_ARG(QString, QLatin1String(path)));
 		CHECK(item->setScalarText(index, QLatin1String(value)));
-		QTest::qWait(60);
+		calm(bench.window);
 	}
 	void marked(bool rate, bool mode)
 	{
@@ -1333,9 +1349,9 @@ void batchMarks()
 	// And when it is picked again.
 	CHECK(bench.provider->addBatchPaths({QStringLiteral("demo/adc/channel1/Gain")}).value(QStringLiteral("refused")).toList().isEmpty());
 	CHECK(bench.provider->selectBatch(1));
-	QTest::qWait(60);
+	calm(bench.window);
 	CHECK(bench.provider->selectBatch(0));
-	QTest::qWait(60);
+	calm(bench.window);
 	batch.marked(true, true);
 	batch.set("mode", "0");
 	batch.marked(true, false);
@@ -1407,7 +1423,7 @@ struct Cells {
 			if (child->objectName() == QStringLiteral("gridCell") && child->property("index").toInt() == one.index) {
 				QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier,
 				                  child->mapToScene(QPointF(child->width() / 2, child->height() / 2)).toPoint());
-				QTest::qWait(60);
+				calm(bench.window);
 				return;
 			}
 		CHECK(!"the cell is there");
@@ -1446,21 +1462,24 @@ struct Cells {
 	// The array of a cell folded, by its chevron.
 	void fold(const char* path)
 	{
-		const auto cell = find(path);
-		auto* view = bench.need("valueTree", in);
-		const auto depth = cell.row->property("depth").toInt();
-		QQuickItem* array = nullptr;
-		for (auto* one : cell.row->parentItem()->childItems())
+		foldOver(find(path).row);
+		CHECK(!look(path).grid);
+	}
+	// What holds a row folded, an array or a structure.
+	void foldOver(QQuickItem* row)
+	{
+		const auto depth = row->property("depth").toInt();
+		QQuickItem* holder = nullptr;
+		for (auto* one : row->parentItem()->childItems())
 			if (one->objectName() == QStringLiteral("valueRow") && one->isVisible() && !one->property("aside").toBool() &&
-			    one->property("depth").toInt() < depth && one->y() < cell.row->y() && (!array || one->y() > array->y()))
-				array = one;
-		CHECK(view && array);
-		auto* chevron = array->property("indicator").value<QQuickItem*>();
+			    one->property("depth").toInt() < depth && one->y() < row->y() && (!holder || one->y() > holder->y()))
+				holder = one;
+		CHECK(holder);
+		auto* chevron = holder->property("indicator").value<QQuickItem*>();
 		CHECK(chevron);
 		QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier,
 		                  chevron->mapToScene(QPointF(chevron->width() / 2, chevron->height() / 2)).toPoint());
-		QTest::qWait(60);
-		CHECK(!look(path).grid);
+		calm(bench.window);
 	}
 	QQuickItem* lineItem(const char* path) { return visual(find(path).grid, "gridCaption"); }
 	QString line(const char* path)
@@ -1611,7 +1630,7 @@ void cellsRefused()
 			CHECK(cells.refused(one.cell) && cells.typed(one.cell) == QLatin1String(one.typed));
 			const auto why = cells.line(one.cell);
 			leave();
-			QTest::qWait(60);
+			calm(bench.window);
 			// Without a device a value is only shown.
 			const auto draft = cells.draft(one.cell, bench.provider->connected() ? int(ux::ValueModel::EditorTextRole) : int(ux::ValueModel::ValueRole));
 			if (!cells.look(one.cell).grid)
@@ -1699,14 +1718,14 @@ void cellsRefused()
 	const auto why = cells.line("[3]");
 	auto* scroll = bench.need("endpointBodyScroll");
 	CHECK(scroll->setProperty("contentY", 300));
-	QTest::qWait(120);
+	calm(bench.window);
 	CHECK(!cells.look("[3]").grid);
 	std::printf("  scrolled away: the draft has %s\n", qPrintable(cells.draft("[3]")));
 	CHECK(cells.draft("[3]") == QStringLiteral("3"));
 	bench.keys("7"); // no key goes to a row out of sight
 	CHECK(!bench.provider->editing());
 	CHECK(scroll->setProperty("contentY", 0));
-	QTest::qWait(120);
+	calm(bench.window);
 	CHECK(cells.draft("[3]") == QStringLiteral("3") && cells.line("[3]") == notChanged("[3]", "300", why));
 }
 
@@ -1721,7 +1740,7 @@ void cellsLeftByBatch()
 		} else {
 			CHECK(bench.provider->selectBatch(1));
 		}
-		QTest::qWait(120);
+		calm(bench.window);
 	};
 	for (const bool byPointer : {true, false}) {
 		Bench bench{px700()};
@@ -1733,7 +1752,7 @@ void cellsLeftByBatch()
 		CHECK(item && item->setOperation(QStringLiteral("write")));
 		CHECK(bench.provider->addBatchPaths({QStringLiteral("dac/Taps")}).value(QStringLiteral("refused")).toList().isEmpty());
 		CHECK(bench.provider->selectBatch(0));
-		QTest::qWait(60);
+		calm(bench.window);
 		Cells cells{bench, pane};
 		CHECK(cells.draft("[3]") == QStringLiteral("13"));
 		cells.type("[3]", "300");
@@ -1741,7 +1760,7 @@ void cellsLeftByBatch()
 		second(bench, byPointer);
 		CHECK(item->property("item").toInt() == 2 && !bench.item("gridCaption", pane));
 		CHECK(bench.provider->selectBatch(0));
-		QTest::qWait(120);
+		calm(bench.window);
 		std::printf("  another item picked %s: the item has %s\n", byPointer ? "by the pointer" : "by the program", qPrintable(cells.draft("[3]")));
 		CHECK(cells.draft("[3]") == QStringLiteral("13") && !bench.item("gridCaption", pane));
 	}
@@ -1754,17 +1773,17 @@ void cellsLeftByBatch()
 		batch.operation("write");
 		CHECK(bench.provider->addBatchPaths({QStringLiteral("demo/adc/channel1/Gain")}).value(QStringLiteral("refused")).toList().isEmpty());
 		CHECK(bench.provider->selectBatch(0));
-		QTest::qWait(60);
+		calm(bench.window);
 		const auto shown = [&] { return bench.shownRow("RateHz", batch.pane)->property("cellValue").toString(); };
 		const auto before = shown();
 		auto* value = bench.shownRow("RateHz", batch.pane)->property("valueItem").value<QQuickItem*>();
 		QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier, value->mapToScene(QPointF(value->width() / 2, 8)).toPoint());
-		QTest::qWait(30);
+		calm(bench.window);
 		bench.keys("60000");
 		CHECK(value->property("invalid").toBool());
 		second(bench, byPointer);
 		CHECK(bench.provider->selectBatch(0));
-		QTest::qWait(120);
+		calm(bench.window);
 		std::printf("  a single value, %s: \"%s\"\n", byPointer ? "by the pointer" : "by the program", qPrintable(shown()));
 		CHECK(shown() == before);
 	}
@@ -1789,6 +1808,7 @@ constexpr std::array refusals{Refused{"demo/adc/Config", "RateHz", "60000", 1000
                               Refused{"demo/Measure", "Channel", "300", 0, "executeButton", "Samples", "20"},
                               Refused{"demo/Scale", "value", "12x", 0, "callServiceButton", "factor", "3"},
                               Refused{"dac/Echo", "Parts[3]", "300", 0, "callServiceButton", "Parts[6]", "7"}};
+constexpr Refused oneValue{"demo/adc/channel1/Gain", "", "25", 1, "applyButton", "", ""};
 struct Typing {
 	Bench& bench;
 	const Refused& one;
@@ -1832,17 +1852,23 @@ struct Typing {
 	{
 		auto* now = cell();
 		CHECK(bench.window->setProperty("paneHeight", 70));
-		QTest::qWait(60);
+		calm(bench.window);
 		CHECK(scroll()->setProperty("contentY", 0));
-		QTest::qWait(120);
+		calm(bench.window);
 		CHECK(scroll()->height() > 0 && inScroll(now).top() >= scroll()->height());
+	}
+	// Back at the table's top.
+	void back()
+	{
+		CHECK(scroll()->setProperty("contentY", 0));
+		calm(bench.window);
 	}
 	// Scrolled past, to the table's end; a row far out of sight is taken away.
 	void past()
 	{
 		const QPointer<QQuickItem> now = cell();
 		CHECK(scroll()->setProperty("contentY", scroll()->property("contentHeight").toDouble() - scroll()->height()));
-		QTest::qWait(120);
+		calm(bench.window);
 		if (now && now->isVisible() && inScroll(now).bottom() > 0)
 			std::printf("  %s is still in sight: at %g to %g, %g of %g scrolled by %g\n", one.cell, inScroll(now).top(), inScroll(now).bottom(), scroll()->height(),
 			            scroll()->property("contentHeight").toDouble(), scroll()->property("contentY").toDouble());
@@ -1851,7 +1877,7 @@ struct Typing {
 	void press(QQuickItem* on)
 	{
 		QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
-		QTest::qWait(60);
+		calm(bench.window);
 	}
 	// What the device had for it.
 	std::vector<int> had()
@@ -1873,23 +1899,33 @@ QString told(const std::vector<int>& numbers)
 
 // NOTHING OF IT IS SENT, whichever way sending is started and wherever the cell
 // is by then: the device has the value from before the edit, or nothing.
-void refusedSent()
-{
+struct Sent {
 	QStringList wrong;
-	const auto judge = [&](Typing& typing, const char* where, const char* way, int draft) {
+	void judge(Typing& typing, const char* where, const char* way, int draft)
+	{
 		const auto& one = typing.one;
 		const auto had = typing.had();
 		std::printf("  %s, %s = %s, %s, %s: the device had %s, the draft has %d\n", one.path, one.cell, one.typed, where, way, qPrintable(told(had)), draft);
 		if (draft != one.before || std::any_of(had.begin(), had.end(), [&](int number) { return number != one.before; }))
 			wrong << QStringLiteral("%1, %2 = %3, %4, %5: sent %6, left %7").arg(QLatin1String(one.path), QLatin1String(one.cell), QLatin1String(one.typed), QLatin1String(where), QLatin1String(way), told(had)).arg(draft);
-	};
-	for (const auto& one : refusals)
+	}
+	void none()
+	{
+		if (!wrong.isEmpty())
+			std::printf("  WRONG\n  %s\n", qPrintable(wrong.join(QStringLiteral("\n  "))));
+		CHECK(wrong.isEmpty());
+	}
+};
+void refusedSent()
+{
+	Sent all;
+	for (const auto& one : refusals) {
+		Bench bench{700};
 		for (const std::string_view where : {"in sight", "under the pane's edge", "scrolled past"})
 			for (const std::string_view way : {"its button", "Ctrl+Enter", "the program"}) {
 				if (where == "scrolled past" && (!one.tall() || way == "its button"))
 					continue;
-				Bench bench{700};
-				bench.pick(one.path);
+				bench.again(one.path);
 				bench.type(one.other, one.otherText);
 				Typing typing{bench, one};
 				typing.type();
@@ -1910,33 +1946,41 @@ void refusedSent()
 					bench.provider->callService();
 				// The panel's own ways are shut, and the text stays to be put right.
 				if (way != "the program" && where != "scrolled past" && !(typing.had().empty() && typing.stands(one.typed)))
-					wrong << QStringLiteral("%1, %2: the text did not stay").arg(QLatin1String(one.path), QLatin1String(way.data()));
+					all.wrong << QStringLiteral("%1, %2: the text did not stay").arg(QLatin1String(one.path), QLatin1String(way.data()));
 				bench.settle();
-				judge(typing, where.data(), way.data(), draft);
+				all.judge(typing, where.data(), way.data(), draft);
 			}
-	for (const auto& one : refusals)
+	}
+	all.none();
+}
+void refusedSentBatch()
+{
+	Sent all;
+	for (const auto& one : refusals) {
+		ux::UndoHistory history;
+		Bench bench{px700()};
+		bench.provider->setHistory(&history);
+		bench.window->setWidth(1700);
+		auto* pane = bench.batchPane(one.path);
+		if (one.field()) {
+			// From the value read, as the operator has it.
+			CHECK(bench.provider->executeBatch());
+			bench.settle();
+			CHECK(qobject_cast<ux::BatchItemDetails*>(bench.provider->batchItem())->setOperation(QStringLiteral("write")));
+			calm(bench.window);
+		}
+		Typing typing{bench, one, pane};
 		for (const bool past : {false, true})
 			for (const std::string_view way : {"Execute Batch", "the program", "the program, from this item"}) {
 				if (past && !one.tall())
 					continue;
-				ux::UndoHistory history;
-				Bench bench{px700()};
-				bench.provider->setHistory(&history);
-				bench.window->setWidth(1700);
-				auto* pane = bench.batchPane(one.path);
-				if (one.field()) {
-					// From the value read, as the operator has it.
-					CHECK(bench.provider->executeBatch());
-					bench.settle();
-					CHECK(qobject_cast<ux::BatchItemDetails*>(bench.provider->batchItem())->setOperation(QStringLiteral("write")));
-					QTest::qWait(60);
-				}
-				Typing typing{bench, one, pane};
-				CHECK(typing.had().empty());
+				typing.back();
+				sent.clear();
+				CHECK(typing.draft() == one.before);
 				const int steps = history.count();
 				typing.type();
 				if (history.count() != steps)
-					wrong << QStringLiteral("%1, %2: a step to undo").arg(QLatin1String(one.path), QLatin1String(one.cell));
+					all.wrong << QStringLiteral("%1, %2: a step to undo").arg(QLatin1String(one.path), QLatin1String(one.cell));
 				if (past)
 					typing.past();
 				const int draft = typing.draft();
@@ -1947,12 +1991,11 @@ void refusedSent()
 				else
 					bench.provider->executeBatchFrom(0);
 				bench.settle();
-				judge(typing, past ? "in the Batch, scrolled past" : "in the Batch", way.data(), draft);
+				all.judge(typing, past ? "in the Batch, scrolled past" : "in the Batch", way.data(), draft);
 				CHECK(typing.had().size() == 1);
 			}
-	if (!wrong.isEmpty())
-		std::printf("  WRONG\n  %s\n", qPrintable(wrong.join(QStringLiteral("\n  "))));
-	CHECK(wrong.isEmpty());
+	}
+	all.none();
 }
 
 // WHILE IT STANDS in the editor the draft has the value from before; Cancel, Apply
@@ -2071,7 +2114,7 @@ void refusedDraft()
 				bench.key(Qt::Key_Escape);
 		}
 		bench.provider->cancelEdit();
-		QTest::qWait(60);
+		calm(bench.window);
 
 		// The device has another value by now, and it is read with the editor open:
 		// that one stands, and is no edit.
@@ -2144,48 +2187,112 @@ void refusedDraft()
 }
 
 // WHILE THE DEVICE IS AT WORK no value is taken, none back either: digits typed
-// on into a run are a number when it is over, or refused whole then.
+// on into a run are a number when it is over, or refused whole then, wherever
+// the cell is by that time: left, scrolled away, folded, or gone with the link.
 void refusedBusy()
 {
 	QStringList wrong;
-	for (const auto& one : {refusals[0], refusals[1]})
-		for (const bool refused : {true, false})
-			for (const std::string_view left : {"", "Tab", "Esc"}) {
-				Bench bench{px700()};
-				// A read: a write would take the draft with it.
-				CHECK(await([&] { return bench.provider->batchSupported(); }));
-				CHECK(bench.provider->addBatchPaths({QStringLiteral("demo/adc/channel1/Gain")}).value(QStringLiteral("refused")).toList().isEmpty());
-				bench.pick(one.path);
+	for (const auto* each : {&refusals[0], &refusals[1], &refusals[2], &refusals[3], &refusals[6], &oneValue}) {
+		const auto& one = *each;
+		std::optional<Bench> window;
+		const std::string typed = one.typed;
+		struct Text {
+			const char* what;
+			// Typed before the run and into it; what is a value of it, if any.
+			std::string before, into;
+			int value;
+		};
+		const std::string part = typed.substr(0, typed.size() - 1);
+		for (const Text& text : {Text{"refused", typed.substr(0, 1), typed.substr(1), one.before}, Text{"a value", "4", "4", 44},
+		                         Text{"refused, then put right", part, typed.substr(typed.size() - 1) + "\b", std::stoi(part)}})
+			for (const std::string_view left : {"", "Tab", "Esc", "scrolled away", "scrolled away and back", "folded", "the link"}) {
+				if ((left.starts_with("scrolled") && !one.tall()) || (left == "the link" && !one.field()))
+					continue;
+				// Every text for one value and for one of an array; and one that is
+				// alone in its table is folded by nothing.
+				const bool plain = std::string_view(text.what) == "refused";
+				if ((!plain && &one != &refusals[0] && &one != &refusals[1]) || (left == "folded" && &one == &oneValue))
+					continue;
+				if (!window) {
+					window.emplace(px700());
+					// A read: a write would take the draft with it.
+					CHECK(await([&] { return window->provider->batchSupported(); }));
+					CHECK(window->provider->addBatchPaths({QStringLiteral("demo/adc/channel1/Gain"), QStringLiteral("dac/Taps")}).value(QStringLiteral("refused")).toList().isEmpty());
+				}
+				auto& bench = *window;
+				bench.again(one.path);
 				Typing typing{bench, one};
 				const auto line = [&] { return one.array() ? typing.cells.line(one.cell) : bench.caption(one.cell); };
 				typing.open();
-				const std::string typed = refused ? one.typed : "44";
-				bench.keys(typed.substr(0, 1).c_str());
-				QString said;
+				bench.keys(text.before.c_str());
+				bool worked = false;
 				onWork = [&] {
 					try {
-						QTest::qWait(60);
+						calm(bench.window);
 						CHECK(bench.provider->batchPending());
-						bench.keys(typed.substr(1).c_str());
-						if (!left.empty())
+						for (const char key : text.into)
+							key == '\b' ? bench.key(Qt::Key_Backspace) : bench.keys(std::string(1, key).c_str());
+						// Nothing else can be picked under it.
+						CHECK(!bench.provider->selectEndpoint(endpoint(bench.provider->endpoints(), QStringLiteral("demo/Scale"))) && !bench.provider->selectBatch(1));
+						if (left == "Tab" || left == "Esc")
 							bench.key(left == "Tab" ? Qt::Key_Tab : Qt::Key_Escape);
-						said = line();
+						else if (left.starts_with("scrolled"))
+							typing.past();
+						else if (left == "folded")
+							typing.cells.foldOver(one.array() ? typing.cells.find(one.cell).row : bench.shownRow(one.cell));
+						else if (left == "the link")
+							bench.listener.disconnectClient();
+						if (left == "scrolled away and back")
+							typing.back();
+						worked = true;
 					} catch (const Failed&) {
 					}
 				};
 				CHECK(bench.provider->executeBatch());
 				bench.settle();
-				const int draft = typing.draft(), right = refused || !left.empty() ? one.before : 44;
-				std::printf("  %s = %s%s%s: \"%s\", then the draft has %d, \"%s\"\n", one.cell, typed.c_str(), left.empty() ? "" : ", left by ", left.data(), qPrintable(said), draft,
-				            qPrintable(line()));
-				bool good = draft == right && bench.provider->editing() == (draft != one.before);
-				if (left.empty())
-					good = good && (refused ? typing.stands(typed.c_str()) : typing.cell()->property("open").toBool() && !typing.cell()->property("invalid").toBool());
-				else
-					good = good && line().contains(QStringLiteral("not changed"), Qt::CaseInsensitive) == (left == "Tab");
+				CHECK(worked);
+				if (left == "the link") {
+					CHECK(await([&] { return !bench.session->connected() && !bench.provider->connected(); }));
+					bench.open();
+					bench.allow(true);
+				}
+				// What was a value when the cell went is kept, as with no run; one
+				// typed into the run is taken only by an editor still open.
+				const bool put = std::string_view(text.what) == "refused, then put right";
+				const int right = left == "Esc" || !(put || left.empty()) ? one.before : text.value;
+				const int draft = typing.draft();
+				const bool edited = one.field() && draft != one.before;
+				bool good = draft == right && (!one.field() || bench.provider->editing() == edited);
+				if (left == "scrolled away")
+					typing.back();
+				else if (left == "folded" || left == "the link")
+					typing.cells.unfold();
+				const auto said = line();
+				std::printf("  %s, %s = %s, %s%s%s: the draft has %d, \"%s\"\n", one.path, one.cell, typed.c_str(), text.what, left.empty() ? "" : ", ", left.data(), draft, qPrintable(said));
+				if (left.empty()) {
+					auto* now = typing.cell();
+					good = good && now->property("open").toBool() && now->property("invalid").toBool() == (std::string_view(text.what) == "refused");
+				} else {
+					// What it says of the value is so.
+					const bool denies = said.contains(QStringLiteral("not changed"), Qt::CaseInsensitive);
+					good = good && !(denies && draft != one.before) && (left != "Tab" || denies == !put) && (left != "Esc" || !denies);
+				}
+				// And that is what goes to the device.
+				sent.clear();
+				if (one.field() ? bench.provider->apply() : bench.provider->callService())
+					bench.settle();
+				const auto had = typing.had();
+				good = good && (had.empty() ? !edited : had == std::vector{right});
 				if (!good)
-					wrong << QStringLiteral("%1 = %2 %3").arg(QLatin1String(one.cell), QLatin1String(typed.c_str()), QLatin1String(left.data()));
+					wrong << QStringLiteral("%1, %2 = %3, %4, %5: left %6, sent %7")
+					             .arg(QLatin1String(one.path), QLatin1String(one.cell), QLatin1String(one.typed), QLatin1String(text.what), QLatin1String(left.data()))
+					             .arg(draft)
+					             .arg(told(had));
+				// The Batch's items are of the session before.
+				if (left == "the link")
+					window.reset();
 			}
+	}
 	if (!wrong.isEmpty())
 		std::printf("  WRONG\n  %s\n", qPrintable(wrong.join(QStringLiteral("\n  "))));
 	CHECK(wrong.isEmpty());
@@ -2204,12 +2311,12 @@ void cellsLine()
 			bench.pick(one.path);
 			cells.unfold();
 			const bool ranged = std::string_view(one.path) == "dac/Tuning";
-			const auto calm = cells.rows();
+			const auto stood = cells.rows();
 			const auto still = [&](const char* when) {
 				const auto now = cells.rows();
-				if (now != calm)
+				if (now != stood)
 					std::printf("  %g %s: the rows have moved\n", width, when);
-				CHECK(now == calm && cells.line(one.cell).isEmpty());
+				CHECK(now == stood && cells.line(one.cell).isEmpty());
 			};
 			CHECK(cells.overlaps().isEmpty());
 			cells.type(one.cell, "44");
@@ -2249,9 +2356,9 @@ void cellsLine()
 	bench.pick("dac/Taps");
 	const auto last = cells.place(cells.find("[9]").row);
 	CHECK(bench.window->setProperty("paneHeight", last.y + last.height + 1));
-	QTest::qWait(120);
+	calm(bench.window);
 	cells.type("[9]", "300");
-	QTest::qWait(120);
+	calm(bench.window);
 	const auto line = cells.place(cells.lineItem("[9]"));
 	std::printf("  the line ends at %g of %g\n", line.y + line.height, bench.details->height());
 	CHECK(line.y + line.height <= bench.details->height() + 0.51 && cells.open("[9]"));
@@ -2267,17 +2374,17 @@ void cellsLineBatch()
 			// The list beside it takes its part of the window.
 			for (int step = 0; step < 12 && std::abs(pane->width() - width) > 1; ++step) {
 				bench.window->setWidth(bench.window->width() + int(std::lround((width - pane->width()) * 1.2)));
-				QTest::qWait(30);
+				calm(bench.window);
 			}
 			CHECK(std::abs(pane->width() - width) <= 1);
 			CHECK(bench.provider->executeBatch());
 			bench.settle();
 			auto* item = qobject_cast<ux::BatchItemDetails*>(bench.provider->batchItem());
 			CHECK(item && item->setOperation(QStringLiteral("write")));
-			QTest::qWait(60);
+			calm(bench.window);
 			Cells cells{bench, pane};
 			cells.unfold();
-			const auto calm = cells.rows();
+			const auto stood = cells.rows();
 			cells.type(one.cell, one.typed);
 			const auto why = cells.line(one.cell);
 			LINE_STANDS(cells, one.cell);
@@ -2292,7 +2399,7 @@ void cellsLineBatch()
 			bench.shotOf(pane, at(name, width) + QStringLiteral("-left"));
 			cells.click(one.cell);
 			bench.key(Qt::Key_Escape);
-			CHECK(cells.rows() == calm && cells.line(one.cell).isEmpty());
+			CHECK(cells.rows() == stood && cells.line(one.cell).isEmpty());
 		}
 }
 
@@ -2352,7 +2459,7 @@ void busyWords()
 		bool looked = false;
 		onWrite = [&] {
 			try {
-				QTest::qWait(60);
+				calm(bench.window);
 				CHECK(bench.provider->batchPending() && bench.provider->busy());
 				for (std::size_t at = 0; at < one.buttons.size(); ++at) {
 					SAME(one.buttons[at], bench.place(one.buttons[at]), before[at].first);
@@ -2378,7 +2485,7 @@ void busyWords()
 		bool looked = false;
 		onWork = [&] {
 			try {
-				QTest::qWait(60);
+				calm(bench.window);
 				CHECK(text(button) == words && !bench.need(button)->isEnabled());
 				SAME(button, bench.place(button), place);
 				looked = true;
@@ -2405,7 +2512,7 @@ void keptFacts()
 	bench.open();
 	CHECK(factsOf(bench) == said);
 	bench.session->close();
-	QTest::qWait(120);
+	calm(bench.window);
 	CHECK(factsOf(bench) == said);
 	bench.wide(480);
 	CHECK(bench.need("endpointModbusLine")->property("text").toString().contains(QStringLiteral("0x0000")));
@@ -2459,6 +2566,8 @@ void look()
 int main(int argc, char** argv)
 {
 	qInstallMessageHandler(messages);
+	// Nobody looks: a frame follows the one before at once, for calm().
+	qputenv("QT_QPA_UPDATE_IDLE_TIME", "0");
 	QGuiApplication application(argc, argv);
 	// The client's size, and widths that are no whole pixels, as on a real screen.
 	auto font = QGuiApplication::font();
@@ -2485,6 +2594,7 @@ int main(int argc, char** argv)
 	    {"cells-refused", cellsRefused},
 	    {"cells-left-by-batch", cellsLeftByBatch},
 	    {"refused-sent", refusedSent},
+	    {"refused-sent-batch", refusedSentBatch},
 	    {"refused-draft", refusedDraft},
 	    {"refused-busy", refusedBusy},
 	    {"cells-line", cellsLine},

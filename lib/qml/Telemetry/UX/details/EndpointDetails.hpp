@@ -74,7 +74,9 @@
 //   deepest (property int) how deep the deepest row lies, the top level 1;
 //                         default: the panel measures what it has seen.
 //   pathOf(index) -> QString, indexOfPath(path) -> QModelIndex   the folds the
-//                         user left open are remembered by path across a read.
+//                         user left open are remembered by path across a read,
+//                         and a value a refused cell could not give back while
+//                         the provider was busy finds its row, on show or not.
 //   isGrid(index) -> bool a row that never opens, its elements being cells.
 //   limitsRefusal(index, text) -> QString, limitsStepped(index, text,
 //                         direction) -> QString   the device's range for the
