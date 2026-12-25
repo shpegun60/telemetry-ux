@@ -24,7 +24,9 @@ that is a link, a file that is no recording left as it was; values inside a stru
 `HistoryCheck.cpp`: ranges as points and as columns, a number's envelope per
 bucket, states by their changes, gaps; a cursor; a file being written; enum names
 and units as they were recorded; a full Watchlist, 8,192 values under paths of 201
-characters, written as one session and read back by the catalogue, whole; one reader for many consumers with lanes and
+characters, written as one session and read back by the catalogue, whole; every run and
+session listed however few values the catalogue may bring, one session's values by
+themselves, a path in every run, and the bounds of each; one reader for many consumers with lanes and
 cancelling; a file removed under it; names past Windows' 260 characters.
 
 `SizeCheck.cpp`: what a recording costs on disk. It writes recordings shaped like the

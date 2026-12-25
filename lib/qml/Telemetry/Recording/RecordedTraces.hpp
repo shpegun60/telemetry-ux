@@ -227,7 +227,7 @@ private:
     struct Curve {
         HistorySeries series;
         bool states = false;
-        int slot = 0;
+        int slot = 0; // its three lanes; no two curves have ever had the same
         quint64 generation = 0;
         quint64 tickets[3] = {0, 0, 0};
         // Read whole: every reading (exact) or the buckets, through this time.
@@ -280,7 +280,9 @@ private:
     std::vector<const HistorySeries*> partsOf(const QString& path) const;
     static QString partKey(const QString& path, const HistorySeries& series);
     void enterAllRuns(bool keepPlotted);
-    void startPart(const QString& path, const HistorySeries& series, int share);
+    void startPart(const QString& path, const HistorySeries& series, int share, bool first);
+    // A value of another run laid over the one shown.
+    bool laid(const HistorySeries& series) const;
     // The parts of a value joined into its one curve, at most once an
     // event-loop turn however many reads come in.
     void queueJoin(const QString& path);
@@ -360,10 +362,13 @@ private:
     QStringList recent_;
     static constexpr int recentSessions = 3;
     bool whole_ = true;       // the first read had every session's values
-    bool cut_ = false;        // a bound of the reader left something out for good
+    // A bound of the reader left something out for good: of the runs, of a value's parts.
+    bool cut_ = false, partsCut_ = false;
     bool settleWanted_ = false, keepWanted_ = false;
     quint64 partsTicket_ = 0;
     std::vector<RunRow> runs_;
+    QHash<QString, int> rowOf_; // by key
+    int slots_ = 0;
     QVariantList runsCache_, valuesCache_;
     QVariantMap allRunsCache_;
     int runIndex_ = -1;

@@ -285,9 +285,10 @@ void RecordedTraces::clear()
     parts_.clear();
     recent_.clear();
     whole_ = true;
-    cut_ = settleWanted_ = keepWanted_ = false;
+    cut_ = partsCut_ = settleWanted_ = keepWanted_ = false;
     ++partsTicket_;
     runs_.clear();
+    rowOf_.clear();
     runIndex_ = -1;
     relative_.clear();
     database_.clear();
@@ -430,8 +431,7 @@ void RecordedTraces::catalogArrived(HistoryResult result)
     if (before && !allRuns_)
         recent_ << sessionKey(previousRun, previousSession);
     for (const auto& key : std::as_const(recent_))
-        if (knownBefore.contains(key) && !known_.contains(key) &&
-            std::any_of(runs_.begin(), runs_.end(), [&](const RunRow& row) { return row.key == key; }))
+        if (knownBefore.contains(key) && !known_.contains(key) && rowOf_.contains(key))
             kept.insert(key);
     recent_.removeIf([&](const QString& key) { return !kept.contains(key); });
     recent_.removeDuplicates();
@@ -443,10 +443,7 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         last = &series;
         if (known_.contains(key))
             continue;
-        const bool laid = std::any_of(overlays_.begin(), overlays_.end(), [&](const auto& overlay) {
-            return overlay.second.session == series.session && overlay.second.path == pathOf(series) && overlay.second.runId == series.runId;
-        });
-        if (kept.contains(key) || laid || (allRuns_ && parts_.contains(pathOf(series))))
+        if (kept.contains(key) || laid(series) || (allRuns_ && parts_.contains(pathOf(series))))
             catalog_.push_back(series);
     }
     known_ += kept;
@@ -526,6 +523,7 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
 {
     runs_.clear();
     runs_.reserve(std::size_t(runs.size()));
+    rowOf_.clear();
     QHash<QString, int> sessions;
     QHash<QString, std::pair<qint64, qint64>> extents;
     for (const auto& run : runs) {
@@ -543,6 +541,7 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
         row.runUtcMs = run.utcMs;
         row.originNs = run.monotonicOriginNs;
         row.sessionUtcMs = run.sessionUtcMs;
+        rowOf_.insert(row.key, int(runs_.size()));
         runs_.push_back(std::move(row));
     }
     for (auto& row : runs_) {
@@ -552,6 +551,13 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
         row.firstNs = extent.first;
         row.lastNs = extent.second;
     }
+}
+
+bool RecordedTraces::laid(const HistorySeries& series) const
+{
+    return std::any_of(overlays_.begin(), overlays_.end(), [&](const auto& overlay) {
+        return overlay.second.session == series.session && overlay.second.path == pathOf(series) && overlay.second.runId == series.runId;
+    });
 }
 
 bool RecordedTraces::waiting() const
@@ -601,12 +607,9 @@ void RecordedTraces::valuesArrived(const QString& key, HistoryResult result)
         return;
     }
     if (!known_.contains(key)) {
-        const auto of = [](const QString& key) {
-            return [&key](const HistorySeries& series) { return sessionKey(series.runId, series.session) == key; };
-        };
-        catalog_.removeIf(of(key)); // a single value of it, laid over another run
+        // Single values of it may be here: one laid over another run, a part of every run's.
+        catalog_.removeIf([&](const HistorySeries& series) { return sessionKey(series.runId, series.session) == key; });
         catalog_ += result.seriesList;
-        cut_ = cut_ || result.truncated;
         known_.insert(key);
         recent_ << key;
         // A few sessions are kept, the chosen one always.
@@ -619,11 +622,7 @@ void RecordedTraces::valuesArrived(const QString& key, HistoryResult result)
             const auto gone = recent_.takeAt(i);
             known_.remove(gone);
             catalog_.removeIf([&](const HistorySeries& series) {
-                return sessionKey(series.runId, series.session) == gone &&
-                       std::none_of(overlays_.begin(), overlays_.end(), [&](const auto& overlay) {
-                           return overlay.second.session == series.session && overlay.second.path == pathOf(series) &&
-                                  overlay.second.runId == series.runId;
-                       });
+                return sessionKey(series.runId, series.session) == gone && !laid(series);
             });
         }
     }
@@ -657,7 +656,7 @@ void RecordedTraces::readParts(QStringList paths)
                     catalog_.push_back(series);
             for (const auto& path : paths)
                 parts_.insert(path);
-            cut_ = cut_ || result.truncated;
+            partsCut_ = partsCut_ || result.truncated;
             nameStates();
             applyPending();
             reconcile();
@@ -821,7 +820,7 @@ void RecordedTraces::refreshLists()
     auto runs = listRuns();
     auto values = listValues();
     auto all = listAllRuns();
-    const bool limited = cut_ || (allRuns_ && !whole_);
+    const bool limited = cut_ || (allRuns_ && (!whole_ || partsCut_));
     // run and runIndex hang on runsChanged too: the chosen index is part of what it says.
     if (runs == runsCache_ && values == valuesCache_ && all == allRunsCache_ && runIndex_ == shownRunIndex_ &&
         allRuns_ == shownAllRuns_ && limited == catalogLimited_)
@@ -1089,7 +1088,7 @@ void RecordedTraces::enterAllRuns(bool keepPlotted)
     tailsOut_ = 0;
     ++followEpoch_;
     allRuns_ = true;
-    settleWanted_ = false;
+    settleWanted_ = partsCut_ = false;
     parts_.clear();
     // The oldest run's clock is the axis's: every other run is moved onto it
     // by its time of day, so no reading lands before the clock's origin.
@@ -1248,9 +1247,10 @@ void RecordedTraces::reconcile()
             const auto parts = partsOf(path);
             if (parts.empty())
                 missing << path;
+            bool first = std::none_of(curves_.begin(), curves_.end(), [&](const auto& curve) { return curve.second.owner == path; });
             for (const auto* series : parts)
                 if (!curves_.count(partKey(path, *series)))
-                    startPart(path, *series, int(parts.size()));
+                    startPart(path, *series, int(parts.size()), std::exchange(first, false));
             continue;
         }
         if (!curves_.count(path) && !seriesOf(path))
@@ -1320,11 +1320,7 @@ void RecordedTraces::startCurve(const QString& path)
     curve.series = *series;
     curve.states = states(*series);
     curve.generation = ++curveGeneration_;
-    QSet<int> used;
-    for (const auto& [other, kept] : curves_)
-        used.insert(kept.slot);
-    while (used.contains(curve.slot))
-        ++curve.slot;
+    curve.slot = slots_++;
     curves_[path] = std::move(curve);
     // Another run's value: its own run's anchor, and its states' words.
     if (const auto found = overlays_.find(path); found != overlays_.end()) {
@@ -1338,22 +1334,15 @@ void RecordedTraces::startCurve(const QString& path)
     loadWhole(path);
 }
 
-void RecordedTraces::startPart(const QString& path, const HistorySeries& series, int share)
+void RecordedTraces::startPart(const QString& path, const HistorySeries& series, int share, bool first)
 {
-    bool first = true;
-    QSet<int> used;
-    for (const auto& [other, kept] : curves_) {
-        used.insert(kept.slot);
-        first = first && kept.owner != path;
-    }
     Curve curve;
     curve.series = series;
     curve.states = states(series);
     curve.generation = ++curveGeneration_;
     curve.owner = path;
     curve.share = std::max(1, share);
-    while (used.contains(curve.slot))
-        ++curve.slot;
+    curve.slot = slots_++;
     const auto* row = runOf(series.runId, series.session);
     curve.shift = row ? runShift(*row) : 0;
     curve.startUtcMs = row ? row->runUtcMs : series.runUtcMs;
@@ -1908,10 +1897,8 @@ void RecordedTraces::remove(const QString& path)
 
 const RecordedTraces::RunRow* RecordedTraces::runOf(const QString& runId, qint64 session) const
 {
-    for (const auto& row : runs_)
-        if (row.runId == runId && row.session == session)
-            return &row;
-    return nullptr;
+    const auto at = rowOf_.constFind(sessionKey(runId, session));
+    return at != rowOf_.cend() ? &runs_[std::size_t(*at)] : nullptr;
 }
 
 QString RecordedTraces::suffixOf(const RunRow& row) const

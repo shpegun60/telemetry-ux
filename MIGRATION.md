@@ -24,6 +24,13 @@ format is the same version 7.
 - **One session takes 8,192 values**, a full Watchlist, with 2 KiB of description for each; it was 4,096 values and
   1 MiB for all of them together. The catalogue of `HistoryReader` and the Trend take as many. `recordableValues(session)`
   says how many of a list's values fit, so a host need not try them.
+- **Every run of a recording is offered, whatever its size.** `HistoryResult::runs` of a `Catalog` lists the runs and
+  sessions, 4,096 at most, apart from their values; `sessionsListed` says how many of them, from the first, have all of
+  theirs in `seriesList`. `HistoryRequest::Mode::Values` reads the values of one session, and a `Catalog` with `paths`
+  finds these values in every run. `RecordedTraces`, and `TelemetryHistory` with it, took the runs out of the newest
+  4,096 series before: a recording with more offered its newest runs only. The values of a run beyond the first 8,192
+  series are read when it is chosen: `values` is empty and `loading` true until they are here, and `valuesOf()` is empty
+  until `runsChanged`. `catalogLimited` is true only when something is left out for good.
 - `DynamicConfiguratorProvider` has `watchlistActive()` and `watchlistPending()`: the Watchlist's own rows alone.
   `watchActive()` and `watchPending()` are true for the values the Plot reads itself as well, so who keeps the
   Watchlist's readings could not see them end.

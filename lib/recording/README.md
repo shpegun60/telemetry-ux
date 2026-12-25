@@ -29,6 +29,7 @@ The numbers are in `RecordingStore.hpp`, once; the reader's catalogue and the Tr
 | --- | --- |
 | Values of one session | 8,192 (`recordingValues`), a full Watchlist |
 | Their description in memory: paths, units, ranges, names of enums | 16 MiB (`recordingDescriptionBytes`), 2 KiB a value. 8,192 values under paths of 200 characters take about 5 MiB. `recordableValues()` says how many of a list's values fit |
+| Runs and sessions one `Catalog` lists, however many values each has | 4,096 (`recordingSessions`). Of their values it brings the newest 8,192 and says which sessions are whole; `Values` reads another session's, `paths` finds up to 64 values in every run |
 | What waits for the disk | 32 MiB (`recordingQueueBytes`, `RecordingLimits::queuedBytes`), some 30,000 requests of up to 32 values, and no count of requests unless the host asks for one |
 | A file another program holds locked | asked for again for 30 s (`RecordingLimits::lockedMs`) at the start of each transaction, then the recording ends with SQLite's words |
 
