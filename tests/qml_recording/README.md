@@ -26,7 +26,9 @@ program's own data folder; its runs are chosen one by one and shown all on one a
 started again over the same file shows the run it writes once it has begun, not the one of the
 start before, also after the device was gone and back; a run chosen by hand before that or after, or
 opened by its name, stays. A value that only later runs have is drawn of each of them, whatever run
-was shown before.
+was shown before, and of a new one that comes while every run is shown. Taken off a plot of one's
+own it stays off, whatever run is shown then, until it is put on again or other values are declared;
+a saved choice brings what was saved and not the rest of the declared.
 
 A recording of 16,000 values, more than the first read brings: from one run to every run
 and back four times, and a curve keeps every one of its 12,000 readings; a saved Trend of
@@ -52,7 +54,7 @@ With every run shown a state is called by its name, the newest run's when two ru
 differently, also once a newer run has come and once the runs were read again. Of a run another
 program writes, which nobody says is written, `refresh()` and `open()` of the same file bring what was
 gained since the last look, each reading once: of a number and of a state, of the run shown, of one
-laid over another and of every run; 40,000 readings at once too, and what came while the value was
+laid over another and of every run, and of the run written here laid over an older one; 40,000 readings at once too, and what came while the value was
 still being read.
 
 A recording is waited for as long as it works, not for a time: with the sanitizers one of 8,192
