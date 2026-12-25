@@ -719,6 +719,7 @@ member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method replyProperties(row:
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method resetDefaultsUnder(row: QString) -> int
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method setOperation(operation: QString) -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method setScalarText(index: QModelIndex, text: QString) -> bool
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method takeBackDefaults() -> int
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property calls: telemetry::ux::CallActions readonly pointer
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property canEdit: bool readonly
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property commandSelected: bool readonly
@@ -1079,6 +1080,7 @@ member Telemetry.UX Telemetry.UX/WatchFormats 1.0 method setRowFormat(rows: QVar
 member Telemetry.UX Telemetry.UX/WatchFormats 1.0 property format: QString readonly
 member Telemetry.UX Telemetry.UX/WatchFormats 1.0 property ownCount: int readonly
 member Telemetry.UX Telemetry.UX/WatchLimits 1.0 method defaultLines(rows: QVariantList) -> QStringList
+member Telemetry.UX Telemetry.UX/WatchLimits 1.0 method defaultsRefusal(rows: QVariantList) -> QString
 member Telemetry.UX Telemetry.UX/WatchLimits 1.0 method setLimits(rows: QVariantList, low: QVariant, high: QVariant) -> QVariantMap
 member Telemetry.UX Telemetry.UX/WatchLimits 1.0 property limits: QVariantMap readonly
 member Telemetry.UX Telemetry.UX/WatchLimits 1.0 property rangeBeyond: QStringList readonly
@@ -2759,6 +2761,7 @@ qmldir Telemetry.UX internal BatchAddRow BatchAddRow.qml
 qmldir Telemetry.UX internal BranchGuide BranchGuide.qml
 qmldir Telemetry.UX internal ColumnHeader ColumnHeader.qml
 qmldir Telemetry.UX internal DecodedTreeView DecodedTreeView.qml
+qmldir Telemetry.UX internal DefaultsBar DefaultsBar.qml
 qmldir Telemetry.UX internal DescriptorRow DescriptorRow.qml
 qmldir Telemetry.UX internal DescriptorStrip DescriptorStrip.qml
 qmldir Telemetry.UX internal DeviceFileAccessLetter DeviceFileAccessLetter.qml

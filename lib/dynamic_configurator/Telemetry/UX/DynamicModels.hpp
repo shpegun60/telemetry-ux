@@ -471,7 +471,8 @@ public:
 	// for them: how many there are, and which hold another number. A number is
 	// compared as the shortest text that reads back to it, so 0.1 of an f32 is
 	// the 0.1 it declares, -0 is not 0 and NaN is NaN. known is false while the
-	// rows hold no value of the device (shape()): then nothing is compared.
+	// rows hold no value of the device (shape()): then nothing is compared. May
+	// still change.
 	struct Defaults {
 		// A value away from its default: its path, both as an editor takes them
 		// ("4", "2.5") and as a table shows them ("4" and its unit "V", "2.5 V").

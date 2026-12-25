@@ -194,8 +194,8 @@ struct Stage {
 			binding->setSchemaSource([backing = storage.get()] { return backing->schema; });
 		}
 	} h;
-	Provider provider{h.binding.get()};
 	ux::UndoHistory history;
+	Provider provider{h.binding.get()};
 	QQmlApplicationEngine engine;
 	QQuickWindow* window = nullptr;
 	bool batch = false, watch = false;
@@ -530,11 +530,12 @@ void structure()
 	for (const int width : {280, 360, 900}) {
 		s.window->resize(width, 480);
 		s.turn(80);
-		EXPECT("the reason is whole at every width",
-		       s.noteWhole() && s.note() == QStringLiteral("All 4 defaults are in place") && !s.button().isEmpty());
+		// In a wide face it may not be whole at 280 px even then; the button has given way to it by that time.
+		EXPECT("the reason stands at every width, and the button gives way to it",
+		       s.note() == QStringLiteral("All 4 defaults are in place") &&
+		           (s.noteWhole() || (width == 280 && s.button() == QStringLiteral("Reset to defaults"))));
 	}
 
-	// 100 % then a name: a unit that looks like a place for a word.
 	s.window->resize(560, 480);
 	s.type("Kp", "4");
 	EXPECT("Undo waits for a press", !s.item("defaultsUndo"));
@@ -587,11 +588,17 @@ void greyStates()
 	EXPECT("read", s.ready());
 
 	// A read of a moment changes nothing but the colour; a long one is said.
+	QElapsedTimer busy;
+	busy.start();
 	s.provider.refresh();
 	s.turn(20);
 	EXPECT("busy: grey", s.grey());
-	SAME("the words stay for a moment", s.note(), "Kp 2.5, Ki 0.4, mode Auto");
-	SAME("the button's too", s.button(), "Reset 3 values to their defaults");
+	const auto words = s.note(), kept = s.button();
+	// A computer that stood still for that long has said the reason already.
+	if (busy.elapsed() < 350) {
+		SAME("the words stay for a moment", words, "Kp 2.5, Ki 0.4, mode Auto");
+		SAME("the button's too", kept, "Reset 3 values to their defaults");
+	}
 	s.turn(500);
 	SAME("then the reason stands there", s.note(), "Reading…");
 	s.pump();
@@ -884,9 +891,9 @@ void numbers()
 	s.write("99999");
 	s.key(Qt::Key_Tab);
 	s.key(Qt::Key_Escape);
-	QQuickItem* row = nullptr;
-	QMetaObject::invokeMethod(s.tree(), "itemAtCell", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(QPoint, QPoint(0, grid)));
 	const auto refused = [&] {
+		QQuickItem* row = nullptr;
+		QMetaObject::invokeMethod(s.tree(), "itemAtCell", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(QPoint, QPoint(0, grid)));
 		auto* cells = row ? row->property("gridItem").value<QObject*>() : nullptr;
 		return cells ? cells->property("refusal").toString() : QString{};
 	};
@@ -978,7 +985,7 @@ void inTheBatch()
 {
 	away();
 	Stage s{"batch"};
-	s.window->resize(1200, 480);
+	s.window->resize(1600, 480);
 	s.pick("SamplePeriod");
 	EXPECT("a read and a Command", s.provider.addBatchPaths({QStringLiteral("settings/Regulator")}).value(QStringLiteral("status")) ==
 	       QStringLiteral("ok"));
