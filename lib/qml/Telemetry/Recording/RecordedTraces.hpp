@@ -315,6 +315,8 @@ private:
     bool waiting() const;
     void readValues(const RunRow& row, bool toShow);
     void valuesArrived(const QString& key, HistoryResult result);
+    // Out of recent_, what is more than a few: the oldest, the one shown never.
+    QStringList takeOldest(const QString& shown);
     // The second half of choose(), once the session's values are known.
     void settle(bool keepPlotted);
     // Every run shown: whether each run's part of the value is known; the read of those not.

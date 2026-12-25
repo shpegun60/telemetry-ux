@@ -1210,6 +1210,57 @@ void olderThanListed(const ManyValues& of)
 	CHECK(over && traces.runs().size() == rec::recordingSessions && traces.allRuns() && traces.catalogLimited());
 	CHECK(ordered && traces.drawn(of.one) == 30);
 }
+// A recording gains one session after another, and each is looked at while it is the newest: the
+// values of a few are kept, not of every one, and those of an older one come when it is chosen.
+void keptFew(const ManyValues& of)
+{
+	constexpr int values = rec::recordingValues / 2 + 1, sessions = 8; // the first read brings one session whole
+	rec::RecordedSession session;
+	session.nativeSession = session.admission = QStringLiteral("1");
+	session.fingerprint = QByteArray(8, 'k');
+	session.monotonicNs = 1000;
+	session.key = 1;
+	for (int i = 0; i < values; ++i) {
+		session.fields.push_back({quint64(i), QStringLiteral("load/V%1").arg(i, 4, 10, QChar(u'0')), rec::RecordedScalar::F32, false});
+		session.fields.back().endpoint = quint32(i);
+	}
+	rec::RecordingContext context;
+	context.folder = of.folder;
+	context.file = QStringLiteral("gains.sqlite");
+	context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	context.sourceId = QStringLiteral("local_1");
+	context.sourceConfidence = QStringLiteral("connection-local");
+	context.monotonicOriginNs = 1000;
+	context.startedUtcMs = session.utcMs = 1'763'200'000'000;
+	context.initialSession = session;
+	rec::RecordingStore store;
+	CHECK(store.start(context) && await([&] { return store.progress().state == rec::RecordingStore::State::Recording; }));
+	ManyTraces traces(of);
+	bool looked = traces.open(context.file) && traces.settled();
+	for (; looked && session.key <= sessions; ++session.key) {
+		rec::RecordedFrame frame;
+		frame.sequence = frame.session = session.key;
+		frame.startedNs = frame.completedNs = 1000 + session.key * 100'000'000;
+		frame.utcMs = context.startedUtcMs + session.key * 100;
+		frame.count = 1;
+		frame.rows[0].field = 1;
+		frame.rows[0].width = 4;
+		looked = (session.key == 1 || store.beginSession(session)) && store.submit(frame) == rec::RecordingStore::Submission::Queued &&
+		         await([&] { return store.progress().committed == session.key; });
+		traces.refresh();
+		looked = looked && traces.settled() && traces.runs().size() == session.key && traces.selectRun(0) && traces.settled() &&
+		         traces.values().size() == values;
+	}
+	CHECK(looked);
+	// Asked in one go: what is not here is read, and has not come yet.
+	int here = 0;
+	for (int i = 0; i < sessions; ++i)
+		here += traces.valuesOf(i).isEmpty() ? 0 : 1;
+	std::printf("%d sessions looked at as they came: the values of %d are kept\n", sessions, here);
+	CHECK(here == 4); // the newest, listed whole, and three
+	CHECK(traces.settled() && traces.selectRun(sessions - 1) && traces.settled() && traces.values().size() == values);
+	CHECK(store.stop() && await([&] { return store.progress().state == rec::RecordingStore::State::Finished; }));
+}
 // The words of the plot of a page of QML: a file that is no recording, and readings that fail.
 void saysWhy(const ManyValues& of)
 {
@@ -1320,6 +1371,8 @@ int main(int argc, char** argv)
 			replacedBetween(many);
 		if (only.isEmpty() || only == QStringLiteral("older"))
 			olderThanListed(many);
+		if (only.isEmpty() || only == QStringLiteral("kept"))
+			keptFew(many);
 		if (only.isEmpty() || only == QStringLiteral("words"))
 			saysNothingUntrue(many);
 		if (only.isEmpty() || only == QStringLiteral("fails") || only == QStringLiteral("why")) {

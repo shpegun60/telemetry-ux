@@ -437,15 +437,15 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         known_.insert(runs_.front().key);
     while (!catalog_.isEmpty() && !known_.contains(sessionKey(catalog_.back().runId, catalog_.back().session)))
         catalog_.removeLast();
-    // What was read by itself, or was listed until now and is shown, stays.
-    QSet<QString> kept;
-    if (before && !allRuns_)
-        recent_ << sessionKey(previousRun, previousSession);
-    for (const auto& key : std::as_const(recent_))
-        if (knownBefore.contains(key) && !known_.contains(key) && rowOf_.contains(key))
-            kept.insert(key);
-    recent_.removeIf([&](const QString& key) { return !kept.contains(key); });
-    recent_.removeDuplicates();
+    // What was read by itself, or was listed until now and is shown, stays: a few sessions.
+    const auto shown = before && !allRuns_ ? sessionKey(previousRun, previousSession) : QString();
+    if (!shown.isEmpty()) {
+        recent_.removeAll(shown);
+        recent_ << shown;
+    }
+    recent_.removeIf([&](const QString& key) { return !knownBefore.contains(key) || known_.contains(key) || !rowOf_.contains(key); });
+    takeOldest(shown);
+    const QSet<QString> kept(recent_.cbegin(), recent_.cend());
     QString key;
     const HistorySeries* last = nullptr;
     for (const auto& series : old) {
@@ -623,6 +623,18 @@ void RecordedTraces::readValues(const RunRow& row, bool toShow)
     notify();
 }
 
+QStringList RecordedTraces::takeOldest(const QString& shown)
+{
+    QStringList gone;
+    for (qsizetype i = 0; recent_.size() > recentSessions && i < recent_.size();) {
+        if (recent_[i] == shown)
+            ++i;
+        else
+            gone << recent_.takeAt(i);
+    }
+    return gone;
+}
+
 void RecordedTraces::valuesArrived(const QString& key, HistoryResult result)
 {
     if (!result.error.isEmpty()) {
@@ -645,12 +657,8 @@ void RecordedTraces::valuesArrived(const QString& key, HistoryResult result)
         recent_ << key;
         // A few sessions are kept, the chosen one always.
         const auto* row = allRuns_ ? nullptr : chosen();
-        for (qsizetype i = 0; recent_.size() > recentSessions && i < recent_.size();) {
-            if (row && recent_[i] == row->key) {
-                ++i;
-                continue;
-            }
-            const auto gone = recent_.takeAt(i);
+        const auto oldest = takeOldest(row ? row->key : QString());
+        for (const auto& gone : oldest) {
             known_.remove(gone);
             const auto of = rowOf_.constFind(gone);
             if (of == rowOf_.cend())
