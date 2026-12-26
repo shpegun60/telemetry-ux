@@ -578,6 +578,12 @@ void keys()
 	shown.item("logView")->forceActiveFocus();
 	calm(shown.window);
 	const auto lines = [](const QString& text) { return text.count(QLatin1Char('\n')); };
+	// By Tab: the name, the filter, how bad, the tools, the list.
+	shown.item("panelFold")->forceActiveFocus(Qt::TabFocusReason);
+	for (const auto* next : {"logFilter", "logSeverity", "logCopy", "logSave", "logClear", "logView"}) {
+		shown.key(Qt::Key_Tab);
+		CHECK(shown.holds(next));
+	}
 	// Nothing open: all that is shown is copied, and the picture says so.
 	CHECK(shown.text("logCopy") == QStringLiteral("Copy all events"));
 	shown.key(Qt::Key_C, Qt::ControlModifier);
@@ -935,9 +941,11 @@ void widths()
 				}
 				if (!shown.item("logSave"))
 					fail(QStringLiteral("not there"), "logSave");
-				// Behind the dots only where they do not fit: a name of its own takes some of the room.
-				if ((width >= (state.title.isEmpty() ? 260 : state.title.size() > 3 ? 340 : 320)) != (shown.item("logCopy") && shown.item("logClear") && !shown.item("logMore")))
-					fail(QStringLiteral("not as the width says"), "logMore");
+				// Behind the dots only where they do not fit, in letters as wide as DejaVu's: a name takes some of the room.
+				if (width >= (state.title.isEmpty() ? 300 : state.title.size() > 3 ? 420 : 380) && !(shown.item("logCopy") && shown.item("logClear") && !shown.item("logMore")))
+					fail(QStringLiteral("behind the dots, and there is room"), "logMore");
+				if ((shown.item("logCopy") != nullptr) == (shown.item("logMore") != nullptr))
+					fail(QStringLiteral("twice, or nowhere"), "logMore");
 				if (shown.item("logFilter")->width() < 40)
 					fail(QStringLiteral("too small"), "logFilter");
 				auto* level = shown.item("logSeverity")->property("contentItem").value<QQuickItem*>();

@@ -31,7 +31,7 @@ The SDK prefix needs `qt_connection` and `qt_device_server`, the UX prefix `TELE
 | `missing`, `providers` | what the device lacks; two providers of one session |
 | `own`, `problem`, `goodbye` | what a program says itself; a problem of its own, its link and its end; the log written as the program ends |
 | `slips` | what is written wrongly is said with its file and line, and does nothing by itself |
-| `worst` | handlers of the log that end the session, at every moment |
+| `worst`, `ended` | handlers of the log that end the session, and of a problem that end it or its log, at every moment |
 
 [`panels.cpp`](panels.cpp) has the panels in windows: what two people tried who had never seen them (`filter`, `find`, `folded`,
 `clearing`, `follow`), the keys, the file, *Go to*, the problems and their button, `widths` from 240 to 1,600 px and down to

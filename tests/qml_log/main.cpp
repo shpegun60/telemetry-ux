@@ -12,13 +12,16 @@
 #include <integration/telemetry/v3/IdentityFile.hpp>
 #include <telemetry/Telemetry.hpp>
 #include <QtCore/QFile>
+#include <QtCore/QMetaMethod>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QThread>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
 #include <atomic>
+#include <functional>
 #include <thread>
+#include <utility>
 
 namespace ux = telemetry::ux;
 namespace qt = telemetry::integration::qt;
@@ -581,6 +584,60 @@ void goodbye()
 	CHECK(text.count(QLatin1Char('\n')) == 3 && text.contains(QStringLiteral("  Info  Program  Started\n")) && text.endsWith(QStringLiteral("  Info  Program  Ended\n")));
 }
 
+// Hears one signal of a problem, and acts.
+class Hearer : public QObject {
+	Q_OBJECT
+public:
+	std::function<void()> act;
+	Q_SLOT void hear()
+	{
+		if (act)
+			std::exchange(act, nullptr)();
+	}
+};
+
+// Whoever hears a problem of the program may destroy it, its log, or take the log away, at each of its signals.
+void ended()
+{
+	int acted = 0, signals_ = 0;
+	const auto& type = ux::TelemetryProblem::staticMetaObject;
+	for (int each = QObject::staticMetaObject.methodCount(); each < type.methodCount(); ++each) {
+		if (type.method(each).methodType() != QMetaMethod::Signal)
+			continue;
+		++signals_;
+		for (int act = 0; act < 3; ++act) {
+			auto log = std::make_unique<ux::TelemetryLog>();
+			auto problem = std::make_unique<ux::TelemetryProblem>();
+			const QPointer<ux::TelemetryProblem> alive(problem.get());
+			Hearer hearer;
+			hearer.act = [&] {
+				++acted;
+				if (act == 0)
+					problem.reset();
+				else if (act == 1)
+					log.reset();
+				else
+					problem->setLog(nullptr);
+			};
+			CHECK(QObject::connect(problem.get(), type.method(each), &hearer, hearer.metaObject()->method(hearer.metaObject()->indexOfSlot("hear()"))));
+			QObject::connect(problem.get(), &ux::TelemetryProblem::fix, &hearer, [] {});
+			const std::vector<std::function<void()>> steps{
+			    [&] { problem->setLog(log.get()); }, [&] { problem->setText(QStringLiteral("Hot")); }, [&] { problem->setSource(QStringLiteral("Room")); },
+			    [&] { problem->setSeverity(ux::Level::Error); }, [&] { problem->setFixText(QStringLiteral("Mend")); }, [&] { problem->setHold(0); },
+			    [&] { problem->setWhen(true); }, [&] { QTest::qWait(1); }, [&] { if (log) log->problems()->fix(problem->key()); },
+			    [&] { if (log) log->problems()->goTo(problem->key()); }, [&] { problem->setKey(QStringLiteral("own")); }, [&] { QTest::qWait(1); },
+			    [&] { problem->setWhen(false); }, [&] { QTest::qWait(5); }};
+			for (const auto& step : steps)
+				if (alive)
+					step();
+			// Gone with whatever it was.
+			CHECK(!log || (log->problems()->count() == 0 && log->lines()->count() <= 6));
+		}
+	}
+	std::printf("  %d signals, %d handlers acted\n", signals_, acted);
+	CHECK(signals_ == 10 && acted == 30);
+}
+
 // What is written wrongly is said, with the file and the line, and does nothing by itself.
 void slips()
 {
@@ -617,8 +674,10 @@ int main(int argc, char** argv)
 	QCoreApplication::setApplicationName(QStringLiteral("LogCheck"));
 	ux::useTelemetryStyle();
 	std::vector<std::pair<const char*, void (*)()>> all{{"life", life},   {"lost", lost},       {"writes", writes},       {"calls", calls},  {"missing", missing},
-	                                                    {"own", own},     {"providers", providers}, {"worst", worst}, {"problem", problem}, {"goodbye", goodbye}, {"slips", slips}};
+	                                                    {"own", own},     {"providers", providers}, {"worst", worst}, {"problem", problem}, {"ended", ended}, {"goodbye", goodbye}, {"slips", slips}};
 	for (const auto& each : logs::panelScenarios())
 		all.push_back(each);
 	return checks::run("Qml log", application.arguments().value(1), all);
 }
+
+#include "main.moc"
