@@ -758,6 +758,65 @@ void elsewhere()
 	shown.close();
 }
 
+// A device that has only a serial port: the network is not offered, whatever was chosen before or the program does.
+void serialOnly()
+{
+	QSettings().clear();
+	Device device;
+	Uart::there = {QStringLiteral("COM6"), QStringLiteral("COM7")};
+	Uart::said = {QString{}, QString{}};
+	Uart::behind = device.listener.port();
+	const auto bar = [](const char* more, const char* links = "[dev.uart]") {
+		return QStringLiteral("TelemetryConnectionBar { objectName: \"bar\"; session: dev; %1 Layout.fillWidth: true; links: %2 }").arg(QLatin1String(more), QLatin1String(links));
+	};
+	const auto uart = QStringLiteral("readonly property Uart uart: Uart { portName: \"COM7\"; baudRate: 57600 }");
+	{
+		// The network was chosen once, while it was offered.
+		Shown shown(bar(""), uart);
+		auto* way = shown.item("connectionWay");
+		CHECK(way && way->property("displayText") == QStringLiteral("Network"));
+		shown.type("connectionPort", QString::number(device.listener.port()));
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.session->connected(); }) && !shown.session->link());
+		shown.close();
+	}
+	for (const auto& session : {uart, uart + QStringLiteral("\nlink: uart")}) {
+		Shown shown(bar("network: false;"), session);
+		CHECK(!shown.item("connectionWay") && !shown.item("connectionAddress") && !shown.item("connectionPort"));
+		CHECK(shown.item("connectionSerialPort")->property("editText") == QStringLiteral("COM7") &&
+		      shown.item("connectionBaudRate")->property("editText") == QStringLiteral("57600"));
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.session->connected(); }) && shown.session->link());
+		shown.close();
+		// The program takes the link away: the bar still has no network, and Connect goes to the port again.
+		shown.session->setLink(nullptr);
+		checks::calm(shown.window);
+		CHECK(!shown.item("connectionAddress") && shown.item("connectionSerialPort"));
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.session->connected(); }) && shown.session->link());
+		shown.close();
+	}
+	{
+		// Two ports are two ways; and the network offered again while the window stands.
+		Shown shown(bar("network: false; category: \"\";", "[dev.uart, dev.other]"), uart + QStringLiteral("\nreadonly property Uart other: Uart { portName: \"COM6\" }"));
+		auto* way = shown.item("connectionWay");
+		CHECK(way && way->property("count") == 2 && way->property("currentIndex") == 0);
+		way->forceActiveFocus(Qt::TabFocusReason);
+		QTest::keyClick(shown.window, Qt::Key_Down);
+		checks::calm(shown.window);
+		CHECK(shown.item("connectionSerialPort")->property("editText") == QStringLiteral("COM6") && way->property("currentIndex") == 1);
+		shown.item("bar")->setProperty("network", true);
+		checks::calm(shown.window);
+		CHECK(way->property("count") == 3 && way->property("currentIndex") == 2 && way->property("displayText") == QStringLiteral("Serial port"));
+	}
+	{
+		// Without a link there is the network, whatever it says.
+		Shown shown(bar("network: false; category: \"\";", "[]"));
+		CHECK(shown.item("connectionAddress") && !shown.item("connectionWay"));
+	}
+	QSettings().clear();
+}
+
 // The window Qt Creator's wizard makes is a plain one, in the desktop's colours: every
 // panel is as readable there as in TelemetryWindow.
 void plainWindow()
@@ -902,6 +961,6 @@ int main(int argc, char** argv)
 	ux::useTelemetryStyle();
 	return checks::run("Qml program", application.arguments().value(1),
 	                   {{"missing", missing}, {"reason", reason}, {"program", program}, {"network", network}, {"steady", steady}, {"named", named},
-	                    {"serial", serial}, {"back", back}, {"memory", memory}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere},
+	                    {"serial", serial}, {"back", back}, {"memory", memory}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
 	                    {"plain", plainWindow}, {"first", first}});
 }

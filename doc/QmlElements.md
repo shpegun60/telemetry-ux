@@ -207,6 +207,7 @@ Where the device is, the button, how the connection stands and why there is no d
 | `session` | the connection it shows and works |
 | `links` | the ways beside the network, usually one [`SerialLink`](#over-a-serial-port): then a person chooses between the network and a serial port, by what the ports are, or types one. Without them there is the network alone; a session with a `link` of its own has that one named |
 | | A session that begins on a serial port has the same link: `readonly property SerialLink serial: SerialLink { portName: "COM6" }` and `link: serial` in the session, `links: [dev.serial]` in the bar |
+| `network` | whether the network is one of the ways where there are `links`: on. Off for a device that has only a serial port: one link alone is then shown without a choice |
 | `category` | where its memory is among the program's settings: `"Connection"`. `""`: it remembers nothing |
 | `content` | what is written inside it, after the state |
 
