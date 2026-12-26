@@ -684,6 +684,14 @@ void widths()
 	shown.refusedBy(many.port());
 	auto* list = shown.item("changesList");
 	CHECK(list && list->property("contentHeight").toDouble() > list->height() + 1 && shown.item("refusalSave")->mapToScene(QPointF(0, 30)).y() < 600);
+	// By the keyboard too: one stop between Connect and Save.
+	shown.item("connectionButton")->forceActiveFocus(Qt::TabFocusReason);
+	QTest::keyClick(shown.window, Qt::Key_Tab);
+	CHECK(list->hasActiveFocus() && list->property("contentY").toDouble() == 0);
+	QTest::keyClick(shown.window, Qt::Key_Down);
+	CHECK(list->property("contentY").toDouble() > 0);
+	QTest::keyClick(shown.window, Qt::Key_Tab);
+	CHECK(shown.item("refusalSave")->hasActiveFocus());
 }
 
 // In the window Qt Creator's wizard makes, on a light desktop.
