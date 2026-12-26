@@ -67,6 +67,8 @@ def main():
     # A reader has set none: what is built has to find Qt by itself, and the page's own lines the libraries.
     environment.pop('LD_LIBRARY_PATH', None)
     environment.pop('CMAKE_PREFIX_PATH', None)
+    # And Python writes beside its scripts what it likes.
+    environment.pop('PYTHONDONTWRITEBYTECODE', None)
     bare = dict(environment)
     environment['PATH'] = str(args.qt.resolve() / 'bin') + os.pathsep + environment.get('PATH', '')
     if os.name == 'nt':
@@ -423,7 +425,8 @@ def main():
             packed.extractall(work / 'my downloads')
         unpacked, = (work / 'my downloads').iterdir()
         # Said with its folder: a terminal may be told not to look in the one it is in.
-        run(('.\\' if os.name == 'nt' else '') + f'{start} --to "{libraries}" --qt "{args.qt.resolve().as_posix()}"', unpacked)
+        started_by = ('.\\' if os.name == 'nt' else '') + f'{start} --to "{libraries}" --qt "{args.qt.resolve().as_posix()}"'
+        run(started_by, unpacked)
         # The client of the same person finds them by this.
         noted = json.loads((work / 'settings/Telemetry/libraries.json').read_text(encoding='utf8'))
         if noted != {'format': 1, 'libraries': libraries.as_posix()}:
@@ -505,6 +508,9 @@ def main():
                 said = run(line.replace('--port 5577', '--port ' + port), cwd)
                 if ' inspect ' in line and 'room/Limit' not in said:
                     raise RuntimeError('The names of the device are not shown:\n' + said)
+                if ' inspect ' in line:
+                    # As by somebody who leaves -B out: Python keeps something between the libraries then.
+                    run(line.replace('python -B ', 'python '), cwd)
             of_device = (cwd / 'Main.qml').read_text(encoding='utf8')
             if 'of Thermostat;' not in of_device or 'id: limitSlider' not in of_device or 'port: ' + port not in (cwd / 'Device.qml').read_text(encoding='utf8'):
                 raise RuntimeError('The program is not made for the device that was asked:\n' + of_device)
@@ -545,6 +551,13 @@ def main():
         finally:
             started.kill()
             started.wait()
+
+        # Started once more, after all that was done with the libraries: they are whole, and nothing is built.
+        if not list(libraries.rglob('*.pyc')):
+            raise RuntimeError('Python has kept nothing in the libraries, so nothing is tried here')
+        said = run(started_by, unpacked)
+        if 'Nothing is built again.' not in ' '.join(said.split()):
+            raise RuntimeError('Started again, the installer does not find its libraries whole:\n' + said)
 
         # The folder to give away, on a computer without Qt.
         if os.name == 'nt':
