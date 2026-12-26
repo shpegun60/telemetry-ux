@@ -657,6 +657,47 @@ void keys()
 	CHECK(shown.quiet());
 }
 
+// A menu whose row goes while it is open: closed, it leaves the window its shortcuts.
+void menus()
+{
+	Shown shown(QStringLiteral(R"(    ColumnLayout {
+        anchors.fill: parent
+        TelemetryLogPanel { id: panel; objectName: "logPanel"; log: root.log; Layout.fillWidth: true; Layout.fillHeight: true }
+        TelemetryProblemsPanel { objectName: "problemsPanel"; log: root.log; Layout.fillWidth: true; Layout.fillHeight: true }
+    })"));
+	const auto finds = [&](const char* list) {
+		shown.window->requestActivate(); // the desktop does it when the menu's window goes
+		shown.item(list)->forceActiveFocus();
+		calm(shown.window);
+		shown.key(Qt::Key_F, Qt::ControlModifier);
+		return await([&] { return shown.holds("logFilter"); }, 1000);
+	};
+	const auto over = [&](const char* list, const char* name, const std::function<void()>& goes) {
+		shown.item(list)->forceActiveFocus();
+		shown.key(Qt::Key_Home);
+		shown.key(Qt::Key_Menu);
+		auto* menu = shown.root->findChild<QObject*>(QString::fromLatin1(name));
+		CHECK(await([&] { return menu->property("opened").toBool(); }));
+		goes();
+		calm(shown.window);
+		CHECK(menu->property("visible").toBool());
+		auto* own = QGuiApplication::focusWindow();
+		QTest::keyClick(own ? own : shown.window, Qt::Key_Escape);
+		if (menu->property("visible").toBool()) // offscreen no window of a menu's own gets the keys
+			QMetaObject::invokeMethod(menu, "close");
+		CHECK(await([&] { return !menu->property("visible").toBool(); }));
+	};
+	shown.log->lines()->post(event("Reading taken"));
+	calm(shown.window);
+	CHECK(finds("logView"));
+	over("logView", "logMenu", [&] { shown.log->lines()->clear(); });
+	CHECK(finds("logView"));
+	shown.log->problems()->raise(QStringLiteral("hot"), ux::Severity::Error, QStringLiteral("Room"), QStringLiteral("Too hot"));
+	calm(shown.window);
+	over("problemsList", "problemsMenu", [&] { shown.log->problems()->resolve(QStringLiteral("hot")); });
+	CHECK(finds("problemsList") && shown.quiet());
+}
+
 struct Folder : QObject {
 	Q_OBJECT
 public:
@@ -1300,7 +1341,7 @@ const std::vector<std::pair<const char*, void (*)()>>& logs::panelScenarios()
 	    {"look", look},   {"filter", filter},     {"find", find}, {"folded", folded}, {"clearing", clearing}, {"follow", follow},
 	    {"keys", keys},   {"saving", saving},     {"revealing", revealing}, {"problems", problems}, {"words", words}, {"heights", heights}, {"button", button},
 	    {"forgotten", forgotten}, {"widths", widths}, {"plain", plain}, {"foreign", foreign}, {"spoken", spoken}, {"another", another}, {"full", full}, {"program", program},
-	    {"load", load}};
+	    {"load", load}, {"menus", menus}};
 	return all;
 }
 

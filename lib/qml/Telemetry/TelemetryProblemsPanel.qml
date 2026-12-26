@@ -223,7 +223,9 @@ ThemedPane {
             place = row.place
             ownPlace = row.model.place
             openText = own.problems.text([row.index])
-            popup(row, x, y)
+            // Of the list, not of the row, which goes when the problem does (TelemetryLogPanel).
+            const at = row.mapToItem(list, x, y)
+            popup(list, at.x, at.y)
         }
         MenuItem {
             objectName: "problemMenuGoTo"
