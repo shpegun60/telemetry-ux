@@ -90,7 +90,7 @@ import Telemetry
 		                  QUrl(QStringLiteral("qrc:/TypesCheckWindow.qml")));
 		root.reset(component.create());
 		if (!root)
-			std::printf("%s\n", qPrintable(component.errorString()));
+			std::printf("%s\n", qUtf8Printable(component.errorString()));
 		window = qobject_cast<QQuickWindow*>(root.get());
 		session = root ? root->findChild<ux::TelemetrySession*>(QStringLiteral("session")) : nullptr;
 		CHECK(window && session && QTest::qWaitForWindowExposed(window));
@@ -150,7 +150,7 @@ bool aligned(const Shown& shown)
 		int column = 0;
 		for (const auto* part : {"refusalPath", "refusalWhat", "refusalWas", "refusalIs"}) {
 			auto* cell = visual(row, part);
-			auto* head = shown.item(qPrintable(QStringLiteral("refusalHead%1").arg(column++)));
+			auto* head = shown.item(qUtf8Printable(QStringLiteral("refusalHead%1").arg(column++)));
 			good = good && cell && head && std::abs(cell->mapToScene(QPointF{}).x() - head->mapToScene(QPointF{}).x()) < 1.5;
 		}
 	}
@@ -165,7 +165,7 @@ bool all(const QStringList& texts, const std::function<bool(const QString&)>& ho
 void print(const QStringList& texts)
 {
 	for (const auto& text : texts)
-		std::printf("  | %s\n", qPrintable(text));
+		std::printf("  | %s\n", qUtf8Printable(text));
 }
 
 // Without types: any firmware, and nothing of a refusal.
@@ -188,7 +188,7 @@ void none()
 	session.setReconnectInterval(20);
 	session.setTypes(QStringLiteral("thermostat"));
 	CHECK(!session.open() && !session.trying() && session.types() == QStringLiteral("thermostat"));
-	std::printf("  %s\n", qPrintable(session.problem()));
+	std::printf("  %s\n", qUtf8Printable(session.problem()));
 	CHECK(session.problem().contains(QStringLiteral("no types called \"thermostat\"")) && !session.refused());
 	QTest::qWait(150);
 	CHECK(!session.trying() && !session.connecting() && kelvin.connections == 1);
@@ -264,7 +264,7 @@ void refused()
 	CHECK(kelvin.connections == 1 && kelvin.values == 0 && house::reads == 0 && house::writes == 0 && house::calls == 0 && pushes == pushed && told == 1);
 	// Whoever waits for a value is told what is the matter, not that no device is there.
 	for (const auto& words : {temperature.problem(), limit.problem(), limit.writeOutcomeText(), wave.problem(), restart.problem(), restart.outcomeText(), curves.problem(), recorder.problem()})
-		std::printf("  | %s\n", qPrintable(words));
+		std::printf("  | %s\n", qUtf8Printable(words));
 	CHECK(temperature.problem() == refuses && limit.writeOutcomeText() == refuses && wave.problem() == refuses && restart.problem() == refuses && recorder.problem() == refuses);
 	CHECK(temperature.status() == ux::Status::NoDevice && !temperature.available() && !limit.writable() && !restart.available() && session.missing().isEmpty());
 	const auto device = session.device();
@@ -298,8 +298,8 @@ void rows()
 		const auto map = row.toMap();
 		whats << map.value(QStringLiteral("what")).toString();
 		lines << map.value(QStringLiteral("text")).toString();
-		std::printf("  %-8s %-22s %-20s %-20s %s\n", qPrintable(whats.last()), qPrintable(map.value(QStringLiteral("path")).toString()), qPrintable(map.value(QStringLiteral("was")).toString()),
-		            qPrintable(map.value(QStringLiteral("is")).toString()), qPrintable(lines.last()));
+		std::printf("  %-8s %-22s %-20s %-20s %s\n", qUtf8Printable(whats.last()), qUtf8Printable(map.value(QStringLiteral("path")).toString()), qUtf8Printable(map.value(QStringLiteral("was")).toString()),
+		            qUtf8Printable(map.value(QStringLiteral("is")).toString()), qUtf8Printable(lines.last()));
 	}
 	CHECK(lines == qt::descriptionChanges(describe<house::right>(), describe<house::mixed>()).lines());
 	for (const auto* what : {"added", "gone", "type", "access", "unit", "range", "step", "default", "order"})
@@ -378,7 +378,7 @@ void undescribed()
 	Shown shown(bar, QStringLiteral("reconnectInterval: 20"));
 	shown.refusedBy(int(listener.port()));
 	auto& session = *shown.session;
-	std::printf("  %s\n", qPrintable(session.problem()));
+	std::printf("  %s\n", qUtf8Printable(session.problem()));
 	CHECK(shown.text("refusalProblem").contains(QStringLiteral("this one has no description to compare them with")));
 	CHECK(session.changes().isEmpty() && !session.otherDevice() && !session.savable() && !session.saved() && session.device().value(QStringLiteral("fingerprint")).toString().isEmpty());
 	CHECK(session.saveDescription() == QStringLiteral("This device has no description to save."));
@@ -580,7 +580,7 @@ void widths()
 			CHECK(await([&] { return shown.window->width() == width; }));
 			checks::calm(shown.window);
 			const auto fail = [&](const QString& what) {
-				std::printf("  %s, %d px: %s\n", state, width, qPrintable(what));
+				std::printf("  %s, %d px: %s\n", state, width, qUtf8Printable(what));
 				shown.picture(QStringLiteral("refusal-failed"));
 				CHECK(!"the refusal fits");
 			};
@@ -661,14 +661,14 @@ void saveFails()
 	shown.picture(QStringLiteral("refusal-read-only"));
 	const bool kept = read(file) == before && !shown.session->saved() && shown.text("refusalSave") == QStringLiteral("Try again");
 	CHECK(QFile::setPermissions(file, QFile::ReadOwner | QFile::ReadUser | QFile::WriteOwner | QFile::WriteUser));
-	std::printf("  %s\n", qPrintable(readOnly));
+	std::printf("  %s\n", qUtf8Printable(readOnly));
 	CHECK(kept && readOnly == QStringLiteral("%1 could not be replaced. It is read-only. Clear that in its Properties, then try again. Nothing was changed.").arg(QDir::toNativeSeparators(file)));
 	// The project was moved away and not built where it is now.
 	CHECK(QDir().rename(folder, folder + QStringLiteral("-moved")));
 	const auto why = shown.session->saveDescription();
 	const bool made = QFileInfo::exists(folder);
 	CHECK(QDir().rename(folder + QStringLiteral("-moved"), folder));
-	std::printf("  %s\n", qPrintable(why));
+	std::printf("  %s\n", qUtf8Printable(why));
 	CHECK(!made && why.contains(QStringLiteral("Its folder is not there: it was moved or renamed")) && read(file) == before);
 	// Tried again, it is done.
 	shown.press("refusalSave");
@@ -715,7 +715,7 @@ void save()
 	for (const auto& each : rows) {
 		const auto row = each.toMap();
 		std::printf("ROW\t%s\t%s\n", row.value(QStringLiteral("after")).toMap().value(QStringLiteral("told")).toBool() ? "told" : "silent",
-		            qPrintable(row.value(QStringLiteral("change")).toMap().value(QStringLiteral("text")).toString()));
+		            qUtf8Printable(row.value(QStringLiteral("change")).toMap().value(QStringLiteral("text")).toString()));
 	}
 }
 
@@ -797,13 +797,13 @@ void unsaid()
 	CHECK(session.types().isEmpty());
 	shown.press("connectionButton");
 	CHECK(!session.trying() && !session.refused() && shown.text("connectionButton") == QStringLiteral("Connect"));
-	std::printf("  %s\n", qPrintable(session.problem()));
+	std::printf("  %s\n", qUtf8Printable(session.problem()));
 	CHECK(session.problem().contains(QStringLiteral("hall, kitchen")) && shown.text("connectionProblem") == session.problem());
 	QTest::qWait(150);
 	CHECK(!session.trying() && kitchen.connections == 0);
 	session.setTypes(QStringLiteral("garden"));
 	CHECK(!session.open() && session.problem().contains(QStringLiteral("no types called \"garden\"")));
-	std::printf("  %s\n", qPrintable(session.problem()));
+	std::printf("  %s\n", qUtf8Printable(session.problem()));
 	QTest::qWait(150);
 	CHECK(!session.trying() && kitchen.connections == 0);
 	session.setTypes(QStringLiteral("kitchen"));

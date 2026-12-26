@@ -525,23 +525,32 @@ member Telemetry Telemetry/TelemetryService 1.0 signal responseChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 method close()
 member Telemetry Telemetry/TelemetrySession 1.0 method newProvider() -> telemetry::ux::DynamicConfiguratorProvider
 member Telemetry Telemetry/TelemetrySession 1.0 method open() -> bool
+member Telemetry Telemetry/TelemetrySession 1.0 method saveDescription() -> QString
 member Telemetry Telemetry/TelemetrySession 1.0 property allowChanges: bool
 member Telemetry Telemetry/TelemetrySession 1.0 property arrayPaths: QStringList readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property autoConnect: bool
+member Telemetry Telemetry/TelemetrySession 1.0 property changes: QVariantList readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property connected: bool readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property connecting: bool readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property connection: telemetry::integration::qt::ConnectionSession readonly pointer
+member Telemetry Telemetry/TelemetrySession 1.0 property descriptionFile: QString readonly
+member Telemetry Telemetry/TelemetrySession 1.0 property device: QVariantMap readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property deviceName: QString readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property fieldInterval: int
 member Telemetry Telemetry/TelemetrySession 1.0 property host: QString
 member Telemetry Telemetry/TelemetrySession 1.0 property link: telemetry::ux::TelemetryLink pointer
 member Telemetry Telemetry/TelemetrySession 1.0 property missing: QStringList readonly
+member Telemetry Telemetry/TelemetrySession 1.0 property otherDevice: bool readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property port: int
 member Telemetry Telemetry/TelemetrySession 1.0 property problem: QString readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property provider: telemetry::ux::DynamicConfiguratorProvider readonly pointer
 member Telemetry Telemetry/TelemetrySession 1.0 property reconnectInterval: int
+member Telemetry Telemetry/TelemetrySession 1.0 property refused: bool readonly
+member Telemetry Telemetry/TelemetrySession 1.0 property savable: bool readonly
+member Telemetry Telemetry/TelemetrySession 1.0 property saved: bool readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property status: telemetry::ux::states::Status readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property trying: bool readonly
+member Telemetry Telemetry/TelemetrySession 1.0 property types: QString
 member Telemetry Telemetry/TelemetrySession 1.0 property watchPaths: QStringList
 member Telemetry Telemetry/TelemetrySession 1.0 signal addressChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal allowChangesChanged()
@@ -553,6 +562,7 @@ member Telemetry Telemetry/TelemetrySession 1.0 signal linkChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal missingChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal reconnectIntervalChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal stateChanged()
+member Telemetry Telemetry/TelemetrySession 1.0 signal typesChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal watchPathsChanged()
 member Telemetry Telemetry/TelemetryTraces 1.0 property curves: telemetry::ux::TelemetryCurve readonly list
 member Telemetry Telemetry/TelemetryTraces 1.0 property interval: int
@@ -1287,6 +1297,7 @@ qml Telemetry TelemetryPlot.qml property int timeSpan
 qml Telemetry TelemetryPlot.qml readonly property alias problem
 qml Telemetry TelemetryPlot.qml readonly property alias status
 qml Telemetry TelemetryPlot.qml readonly property alias traces
+qml Telemetry TelemetryRefusal.qml property TelemetrySession session
 qml Telemetry.Recording TelemetryHistoryPlot.qml function selectAllRuns(): bool
 qml Telemetry.Recording TelemetryHistoryPlot.qml function selectRun(index: int): bool
 qml Telemetry.Recording TelemetryHistoryPlot.qml function showWhole()
@@ -2755,6 +2766,7 @@ qmldir Telemetry TelemetryArrayPanel 1.0 TelemetryArrayPanel.qml
 qmldir Telemetry TelemetryArrayPlot 1.0 TelemetryArrayPlot.qml
 qmldir Telemetry TelemetryConnectionBar 1.0 TelemetryConnectionBar.qml
 qmldir Telemetry TelemetryPlot 1.0 TelemetryPlot.qml
+qmldir Telemetry TelemetryRefusal 1.0 TelemetryRefusal.qml
 qmldir Telemetry TelemetryWindow 1.0 TelemetryWindow.qml
 qmldir Telemetry internal ArrayChooser ArrayChooser.qml
 qmldir Telemetry.Recording TelemetryHistoryPlot 1.0 TelemetryHistoryPlot.qml
