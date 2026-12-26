@@ -133,8 +133,9 @@ void TelemetryLog::follow(DynamicConfiguratorProvider* provider)
 {
 	if (!provider)
 		return;
-	connect(provider, &DynamicConfiguratorProvider::operationOutcome, &lines_,
-	        [this](const QVariantMap& outcome) { lines_.post(LogModel::eventOf(outcome)); });
+	const auto put = [this](const QVariantMap& outcome) { lines_.post(LogModel::eventOf(outcome)); };
+	connect(provider, &DynamicConfiguratorProvider::operationOutcome, &lines_, put);
+	connect(provider, &DynamicConfiguratorProvider::batchOutcome, &lines_, put);
 	if (!ranges_)
 		ranges_ = new RangeProblems(problems_, this);
 	ranges_->add(provider);

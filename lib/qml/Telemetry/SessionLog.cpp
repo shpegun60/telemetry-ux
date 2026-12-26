@@ -28,8 +28,11 @@ QString timed(const QString& words, qint64 ms)
 }
 } // namespace
 
-SessionLog::SessionLog(TelemetrySession& session, bool again) : session_(session)
+SessionLog::SessionLog(TelemetrySession& session, bool again, TelemetryLog* programs)
+    : session_(session), own_(programs ? nullptr : std::make_unique<TelemetryLog>()), log_(programs ? *programs : *own_)
 {
+	if (programs)
+		return;
 	auto* connection = session.connection();
 	there_ = connection->ready() || connection->filesOnly();
 	named_ = there_;
@@ -149,7 +152,7 @@ void SessionLog::wrote(const WriteNews& news)
 	event.path = news.path;
 	event.values = QStringLiteral("= ") + news.value;
 	event.text = news.outcome == Outcome::None ? news.words : timed(news.words, news.tookMs);
-	event.key = QStringLiteral("write:%1").arg(news.number);
+	event.key = QStringLiteral("write:%1.%2").arg(serial_).arg(news.number);
 	event.join = true;
 	log_.lines()->post(std::move(event));
 }
@@ -188,7 +191,7 @@ void SessionLog::post(const LoggedCall& call, Outcome outcome, const QString& wo
 	                                        : call.request + QStringLiteral(" → ") + answer;
 	event.text = words;
 	if (call.number)
-		event.key = QStringLiteral("call:%1").arg(call.number);
+		event.key = QStringLiteral("call:%1.%2").arg(serial_).arg(call.number);
 	log_.lines()->post(std::move(event));
 }
 

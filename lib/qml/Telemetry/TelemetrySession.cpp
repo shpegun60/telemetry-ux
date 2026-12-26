@@ -25,7 +25,7 @@ TelemetrySession::TelemetrySession(QObject* parent) : TelemetrySession(std::make
 TelemetrySession::TelemetrySession(std::unique_ptr<Own> own, QObject* parent)
     : QObject(parent), own_(std::move(own)), session_(own_->session), binding_(own_->binding), provider_(binding_.createProvider())
 {
-	prepare();
+	prepare(nullptr);
 	connect(&again_, &QTimer::timeout, this, &TelemetrySession::begin);
 	connect(&own_->quiet, &QuietClose::closingChanged, this, [this] { refuse({}); });
 	// The panels' words name the device once it has said its name.
@@ -36,14 +36,26 @@ TelemetrySession::TelemetrySession(ConnectionSession& connection, QtConnectionBi
                                    QObject* parent)
     : QObject(parent), session_(connection), binding_(binding), provider_(&provider), allowChanges_(binding.programAllows())
 {
+	prepareOver(nullptr);
+}
+
+TelemetrySession::TelemetrySession(ConnectionSession& connection, QtConnectionBinding& binding, DynamicConfiguratorProvider& provider,
+                                   TelemetryLog& log, QObject* parent)
+    : QObject(parent), session_(connection), binding_(binding), provider_(&provider), allowChanges_(binding.programAllows())
+{
+	prepareOver(&log);
+}
+
+void TelemetrySession::prepareOver(TelemetryLog* log)
+{
 	// An open() that was refused here says nothing of a connection the program has made since.
 	connect(&session_, &ConnectionSession::stateChanged, this, [this] { refusal_.clear(); });
 	connect(&binding_, &QtConnectionBinding::stateChanged, this, &TelemetrySession::followChanges);
-	prepare();
+	prepare(log);
 	findArrays();
 }
 
-void TelemetrySession::prepare()
+void TelemetrySession::prepare(TelemetryLog* log)
 {
 	again_.setSingleShot(true);
 	// Before whoever hears of the state: with a device its arrays are there.
@@ -55,7 +67,7 @@ void TelemetrySession::prepare()
 	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::deviceChanged);
 	connect(provider_, &DynamicConfiguratorProvider::stateChanged, this, &TelemetrySession::putWatchPaths);
 	// Last: it writes down what all of the above has made of a change.
-	sessionLog_ = std::make_unique<SessionLog>(*this, bool(own_));
+	sessionLog_ = std::make_unique<SessionLog>(*this, bool(own_), log);
 }
 
 TelemetrySession::~TelemetrySession()

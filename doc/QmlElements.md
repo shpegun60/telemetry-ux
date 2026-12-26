@@ -123,7 +123,9 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 
 A program in C++ that has its connection already makes one over it, for the elements and panels that ask for a
 session: `TelemetrySession session{connection, binding, *provider};`. It opens and closes nothing then; the program does,
-its `allowChanges` is the binding's `setMutationsAllowed()`, and what it was given has to outlive it. **This way may still change.**
+its `allowChanges` is the binding's `setMutationsAllowed()`, and what it was given has to outlive it. Where the program keeps a
+`TelemetryLog` of its own, `TelemetrySession session{connection, binding, *provider, log};` writes the elements' writes and calls into
+that one; `log.follow(&connection)` and `log.follow(provider)` bring the rest. **This way may still change.**
 
 ### Over a serial port
 
@@ -289,6 +291,7 @@ goes there from the whole window while there is one log in it. The panel fits fr
 | `title`, `folded` | its name, "Log", which is also the name of the file that *Save* offers; and whether it is one line |
 | `filterText`, `minimumSeverity` | what is looked for, and how bad an event is at least: `Telemetry.Warning`. The person may change both |
 | `reveal(number)` | shows an event, open and in the middle; a filter in the way is put aside and offered back. `false` when it has left |
+| `takesUndoKey` | Ctrl+Z in the list brings back what *Clear* took away. `false` in a window whose own Undo has that key: the menu does not promise it then |
 | `focusList()`, `focusFilter()`, `save()` | what the keys and the pictures do |
 
 **Lines of your own**, in QML, in a script beside it, and in C++ from any thread:
@@ -311,6 +314,7 @@ first is the event and the others are its list.
 | a connection | "Connecting to 192.168.1.50:5577…", "Connected to Thermostat", "Disconnected". One that is lost is an error with its reason; while `reconnectInterval` tries again that is one line, not one for each attempt |
 | a write | "room/Limit = 22  written"; several of one value, less than ten seconds apart, are one line: "written 37 times, last at 14:18:58" |
 | a call | "system/Restart  executed", "system/Average (2, 3) → 6  called · 19 ms" |
+| a run of the Batch | one line for all of it: "Batch  5 of 6 done · 1 refused"; opened, it lists each item with what became of it: "room/Limit = 24  written". A run that only reads writes none |
 | what takes longer than a second | "executing…"; its end takes the place of that line: "executed · 2.6 s" |
 | a refusal | an error with a line of its own: "refused · the device does not take this value · it holds 22", or "not sent · room/Fan is read-only" |
 | a lost reply | a warning: "not confirmed · the reply was lost; it may have been written" |

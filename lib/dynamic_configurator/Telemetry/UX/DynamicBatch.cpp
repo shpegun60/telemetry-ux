@@ -2343,6 +2343,79 @@ bool DynamicBatch::attention() const
 	return d->attention;
 }
 
+DynamicBatch::Told DynamicBatch::told() const
+{
+	Told out;
+	if (!d->run || d->run->first >= int(d->run->transfers.size()))
+		return out;
+	const auto& rows = d->model.rows();
+	const auto from = std::size_t(d->run->transfers[std::size_t(d->run->first)].first);
+	const auto current = schema();
+	// Without units, as the Log has every value: what was sent, as the "+" row takes it.
+	const auto plain = [&current](const BatchRow& row, quint32 type, const QByteArray& bytes) {
+		return requestLine(current.valid() || !row.schema ? current : row.schema->schema, type, bytes, false, {});
+	};
+	int done = 0, accepted = 0, refused = 0, failedThere = 0, lost = 0, unsent = 0;
+	for (auto at = from; at < rows.size(); ++at) {
+		const auto& row = rows[at];
+		out.changes = out.changes || row.operation != client::Operation::FieldRead;
+		if (pending())
+			continue;
+		auto line = row.name;
+		if (const auto sent = plain(row, row.requestType, row.request); !sent.isEmpty())
+			line += (row.operation == client::Operation::FieldWrite && !sent.contains(QLatin1Char('=')) ? QStringLiteral(" = ") : QStringLiteral(" ")) + sent;
+		QString words;
+		if (failed(row)) {
+			const auto reason = why(row);
+			++(reason.refused ? refused : failedThere);
+			words = (reason.refused ? batchSaid("refused · %1") : batchSaid("failed · %1")).arg(reason.words);
+		} else if (row.status == QStringLiteral("Unknown")) {
+			++lost;
+			words = batchSaid("not confirmed · %1").arg(why(row).words);
+		} else if (!itemDone(row.result)) {
+			++unsent;
+			const auto reason = row.lost == client::Status::Ok ? QString{} : why(row).words;
+			words = reason.isEmpty() ? batchSaid("not sent") : batchSaid("not sent · %1").arg(reason);
+		} else {
+			++done;
+			if (row.result.value(QStringLiteral("accepted")).toBool()) {
+				++accepted;
+				words = batchSaid("accepted · not confirmed finished");
+			} else if (row.operation == client::Operation::FieldRead) {
+				words = row.shown.isEmpty() ? batchSaid("read") : batchSaid("read %1").arg(row.shown);
+			} else if (row.operation == client::Operation::Service) {
+				if (const auto answer = plain(row, row.responseType, row.response); !answer.isEmpty())
+					line += QStringLiteral(" → ") + answer;
+				words = batchSaid("called");
+			} else {
+				words = row.operation == client::Operation::Command ? batchSaid("executed") : batchSaid("written");
+			}
+		}
+		out.items << line + QStringLiteral("  ") + words;
+	}
+	const auto count = int(rows.size() - from);
+	if (pending()) {
+		out.text = count == 1 ? batchSaid("sending 1 item…") : batchSaid("sending %L1 items…").arg(count);
+		return out;
+	}
+	QStringList parts{batchSaid("%L1 of %L2 done").arg(done).arg(count)};
+	const auto say = [&parts](int number, const QString& words) {
+		if (number > 0)
+			parts << words.arg(number);
+	};
+	say(accepted, batchSaid("%L1 accepted, not confirmed finished"));
+	say(refused, batchSaid("%L1 refused"));
+	say(failedThere, batchSaid("%L1 failed"));
+	say(lost, batchSaid("%L1 not confirmed"));
+	say(unsent, batchSaid("%L1 not sent"));
+	out.text = parts.join(QStringLiteral(" · "));
+	out.outcome = refused + failedThere + unsent > 0 ? Outcome::Refused
+	              : lost > 0                         ? Outcome::Unknown
+	              : accepted > 0                     ? Outcome::Accepted
+	                                                 : Outcome::Done;
+	return out;
+}
+
 QString DynamicBatch::responseEndpoint() const
 {
 	return d->selected >= 0 && d->selected < count()

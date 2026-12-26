@@ -1280,6 +1280,12 @@ passes the map on as it is (`eventLog.record(outcome)`) and decides nothing
 from its words; `writeOutcome`, `commandOutcome` and `serviceOutcome` stay
 for status lines.
 
+`batchOutcome(QVariantMap)` is the same for a run of the Batch: one event for
+all of it, "sending 6 items…" at its start and `Batch · 5 of 6 done ·
+1 refused` when it has ended, an error, a warning or neither by its worst
+item, with every item and what became of it as its list. A run that only
+reads is not told. A `TelemetryLog` hears both with `follow(provider)`.
+
 `SessionProblems` in the optional `reading` component adapts a session's
 connection failures, files-only limitation and identity problem. Applications
 should not log the same session failure independently. Transfer and application

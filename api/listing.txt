@@ -1390,6 +1390,7 @@ qml Telemetry TelemetryLogPanel.qml property TelemetryLog log
 qml Telemetry TelemetryLogPanel.qml property alias filterText
 qml Telemetry TelemetryLogPanel.qml property alias minimumSeverity
 qml Telemetry TelemetryLogPanel.qml property bool folded
+qml Telemetry TelemetryLogPanel.qml property bool takesUndoKey
 qml Telemetry TelemetryLogPanel.qml property string title
 qml Telemetry TelemetryPlot.qml default property alias curves
 qml Telemetry TelemetryPlot.qml property alias following

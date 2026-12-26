@@ -17,6 +17,7 @@
 #include <Telemetry/UX/Status.hpp>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QObject>
+#include <memory>
 
 namespace telemetry::ux {
 class TelemetrySession;
@@ -32,8 +33,10 @@ struct LoggedCall {
 
 class SessionLog final : public QObject {
 public:
-	// again: open() of this session makes the connection anew, so its problem has the link.
-	SessionLog(TelemetrySession& session, bool again);
+	// again: open() of this session makes the connection anew, so its problem has the link. programs: the log of a
+	// program that has a connection of its own and says itself what becomes of it; only the elements' writes and
+	// calls go in then.
+	SessionLog(TelemetrySession& session, bool again, TelemetryLog* programs);
 
 	TelemetryLog& log() { return log_; }
 	// open() begins: where the device is. And has begun: how it ends is said, whatever stood there before.
@@ -54,8 +57,12 @@ private:
 	void say(int severity, const QString& text, const QString& key = {});
 	void post(const LoggedCall& call, Outcome outcome, const QString& words, const QString& answer);
 
+	// Of all sessions: two of them may write into one log.
+	static inline quint64 sessions = 0;
+	const quint64 serial_ = ++sessions;
 	TelemetrySession& session_;
-	TelemetryLog log_;
+	const std::unique_ptr<TelemetryLog> own_;
+	TelemetryLog& log_;
 	SessionProblems* connection_ = nullptr;
 	// asked_: open() was called, and nothing has come of it yet.
 	bool there_ = false, named_ = false, asked_ = false;

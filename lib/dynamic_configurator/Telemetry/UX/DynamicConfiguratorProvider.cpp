@@ -1127,7 +1127,7 @@ struct DynamicConfiguratorProvider::Impl {
 		QString text;
 		enum class Fill { None, ReadBack, Response } fill = Fill::None;
 	};
-	Logged action, watchAction, refusedAction;
+	Logged action, watchAction, refusedAction, batchAction;
 	// One count for every provider there is: two of them may write to one Log.
 	static inline quint64 loggedSerial = 0;
 	// Outcomes taken off the queue in this turn, published once the state is.
@@ -1156,6 +1156,27 @@ struct DynamicConfiguratorProvider::Impl {
 	{
 		const auto ms = operation.started.isValid() ? operation.started.elapsed() : 0;
 		return ms < LogModel::progressThresholdMs ? text : text + QStringLiteral(" · ") + tookText(ms);
+	}
+	// The Batch's run: that it goes, or how it went. False when the provider went.
+	bool tellBatch()
+	{
+		const auto told = batch.told();
+		const bool begins = told.outcome == OperationOutcome::None;
+		if (begins && told.changes) {
+			batchAction = {};
+			batchAction.key = QStringLiteral("operation:%1").arg(++loggedSerial);
+			batchAction.source = said("Batch");
+			batchAction.started.start();
+		}
+		if (!batchAction.active())
+			return true;
+		auto outcome = outcomeOf(batchAction, told.outcome, begins ? told.text : timed(batchAction, told.text));
+		outcome.insert(QStringLiteral("items"), told.items);
+		if (!begins)
+			batchAction = {};
+		const QPointer<DynamicConfiguratorProvider> alive = q;
+		Q_EMIT q->batchOutcome(outcome);
+		return bool(alive);
 	}
 	// The outcomes of this turn, in order; false when the provider went.
 	bool publishLogged()
@@ -2981,7 +3002,8 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
 		    {
 			    p->watch.wake();
 			    p->plotWatch.wake();
-			    Q_EMIT p->q->batchFinished();
+			    if (p->tellBatch())
+				    Q_EMIT p->q->batchFinished();
 		    }
 	    });
 	// Any change of the tree's shape makes the watch boxes' coverage stale.
@@ -4502,6 +4524,7 @@ bool DynamicConfiguratorProvider::executeBatchFrom(int row)
 	// Never a step: the first Ctrl+Z says so instead (UR-1).
 	if (p->undoHistory)
 		p->undoHistory->noteIrreversible(tr("The Batch was run on the device; Undo does not take back what it sent."));
+	(void)p->tellBatch();
 	return true;
 }
 

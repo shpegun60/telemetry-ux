@@ -18,6 +18,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   reason where one was not done, and what is wrong now. Lines of your own go into it with `add()`, `warning()` and `error()`, and
   `TelemetryProblem` says what is wrong as long as a condition holds.
   [The log, and what is wrong now](doc/QmlElements.md#the-log-and-what-is-wrong-now).
+- **A run of the Batch is in it too**, as one line: "5 of 6 done · 1 refused", with each item under it. It left no trace before. A program
+  with a log of another kind hears it from `DynamicConfiguratorProvider::batchOutcome()`, in the form of `operationOutcome()`.
 - **`TelemetryLogPanel`, `TelemetryProblemsPanel` and `TelemetryProblemsButton`** show it. They came from the Telemetry client.
 - **For a program that uses the models by itself**, `LogModel`, `LogFilterModel` and `ProblemsModel`:
   - `text()` and `saveTo()` write the day before the time, `2026-12-26 14:02:07`: a line in a file has to say it.

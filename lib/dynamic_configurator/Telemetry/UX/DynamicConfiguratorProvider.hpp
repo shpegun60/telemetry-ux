@@ -641,6 +641,11 @@ Q_SIGNALS:
 	// keeps one line. A host passes it on as it is and decides nothing from
 	// the words.
 	void operationOutcome(const QVariantMap& outcome);
+	// A run of the Batch for the Log, in the same form and one line for all of it: None and "sending 6
+	// items…" at its start, then source "Batch", text "5 of 6 done · 1 refused" and items, each with what
+	// became of it ("room/Limit = 24  written"). result is no better than its worst item. A run that
+	// only reads tells nothing, as a read does not. May still change.
+	void batchOutcome(const QVariantMap& outcome);
 
 private:
 	friend class QtConnectionBinding;

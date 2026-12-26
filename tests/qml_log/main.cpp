@@ -7,6 +7,7 @@
 #include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/TelemetryProblem.hpp>
 #include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
+#include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <integration/tcp/DeviceServer.hpp>
 #include <integration/telemetry/v3/IdentityFile.hpp>
@@ -22,6 +23,7 @@
 #include <atomic>
 #include <functional>
 #include <thread>
+#include <type_traits>
 #include <utility>
 
 namespace ux = telemetry::ux;
@@ -419,6 +421,134 @@ void providers()
 	CHECK(await([&] { return !session.connected(); }));
 }
 
+// A run of the Batch is one line, as bad as its worst item, with every item in its list (F1); one that only reads is
+// none. Under way it stands there from the first second on, and a connection that ends under it ends the line.
+void batch()
+{
+	logs::Device device;
+	ux::TelemetrySession session;
+	session.setPort(device.port());
+	session.setAllowChanges(true);
+	auto* log = session.log();
+	auto* provider = session.provider();
+	CHECK(session.open() && await([&] { return has(log, QStringLiteral("Connected to")); }));
+	provider->setAllowMutations(true);
+	const int before = log->lines()->count();
+	QList<QVariantMap> told;
+	QObject::connect(provider, &ux::DynamicConfiguratorProvider::batchOutcome, provider, [&told](const QVariantMap& each) { told << each; });
+	int single = 0;
+	QObject::connect(provider, &ux::DynamicConfiguratorProvider::operationOutcome, provider, [&single] { ++single; });
+	const auto run = [&](const QStringList& items, int from = 0) {
+		if (!items.isEmpty()) {
+			(void)provider->clearBatch();
+			CHECK(provider->addBatchPaths(items).value(QStringLiteral("status")) == QStringLiteral("ok"));
+		}
+		CHECK(await([&] { return provider->canExecuteBatchFrom(from); }) && provider->executeBatchFrom(from));
+	};
+	const auto newest = [&] { return log->lines()->index(0); };
+	const auto ended = [&](int more) {
+		const bool good = await([&] { return !provider->batchPending() && log->lines()->count() == before + more; });
+		std::printf("  %s\n%s\n", qPrintable(lines(log).front()), qPrintable(newest().data(ux::LogModel::DetailRole).toString()));
+		return good;
+	};
+	run({QStringLiteral("room/Temperature"), QStringLiteral("room/Fan")});
+	CHECK(await([&] { return !provider->batchPending(); }));
+	QTest::qWait(50);
+	CHECK(told.isEmpty() && log->lines()->count() == before);
+
+	run({QStringLiteral("room/Limit = 24"), QStringLiteral("system/Restart"), QStringLiteral("system/Average a=2 b=3.5"), QStringLiteral("room/Temperature")});
+	CHECK(ended(1) && lines(log).front() == QStringLiteral("Batch  4 of 4 done") && newest().data(ux::LogModel::SeverityRole) == int(ux::Severity::Info));
+	CHECK(newest().data(ux::LogModel::DetailRole).toString() ==
+	      QStringLiteral("room/Limit = 24  written\nsystem/Restart  executed\nsystem/Average a=2 b=3.5 → mean=2.75  called\nroom/Temperature  read 21.4"));
+	CHECK(told.size() == 2 && told.front().value(QStringLiteral("result")) == int(ux::Outcome::None) && told.front().value(QStringLiteral("text")) == QStringLiteral("sending 4 items…") &&
+	      told.back().value(QStringLiteral("key")) == told.front().value(QStringLiteral("key")));
+
+	// The device's own answer: within the range, and at night it takes no more than 24.
+	logs::Device::night(true);
+	run({QStringLiteral("room/Limit = 28"), QStringLiteral("system/Restart"), QStringLiteral("system/Beep")});
+	CHECK(ended(2) && lines(log).front() == QStringLiteral("Batch  2 of 3 done · 1 accepted, not confirmed finished · 1 refused") &&
+	      newest().data(ux::LogModel::SeverityRole) == int(ux::Severity::Error));
+	CHECK(newest().data(ux::LogModel::DetailRole).toString().startsWith(QStringLiteral("room/Limit = 28  refused · the device does not take this value")));
+	// From an item further down: only what that run sent. A doubt is a warning.
+	run({}, 1);
+	CHECK(ended(3) && lines(log).front() == QStringLiteral("Batch  2 of 2 done · 1 accepted, not confirmed finished") &&
+	      newest().data(ux::LogModel::SeverityRole) == int(ux::Severity::Warning));
+
+	// One that takes its time.
+	logs::Device::takes(1500);
+	run({QStringLiteral("system/Restart"), QStringLiteral("room/Limit = 20")});
+	CHECK(await([&] { return log->lines()->count() == before + 4; }) && lines(log).front() == QStringLiteral("Batch  sending 2 items…"));
+	CHECK(await([&] { return !lines(log).front().endsWith(QStringLiteral("…")); }));
+	CHECK(ended(4) && lines(log).front().startsWith(QStringLiteral("Batch  2 of 2 done · 1.")) && lines(log).front().endsWith(QStringLiteral(" s")));
+
+	// The connection ends under it.
+	run({});
+	QTest::qWait(50);
+	session.connection()->disconnect();
+	CHECK(await([&] { return has(log, QStringLiteral("Batch  0 of 2 done · 2 not confirmed")); }));
+	for (int row = 0; row < log->lines()->count(); ++row)
+		if (log->lines()->index(row).data(ux::LogModel::LineRole).toString().startsWith(QStringLiteral("0 of 2")))
+			CHECK(log->lines()->index(row).data(ux::LogModel::DetailRole).toString().contains(QStringLiteral("room/Limit = 20  not confirmed · ")));
+	tell(log);
+	CHECK(single == 0 && !provider->batchPending());
+}
+
+// A program with its connection, its provider and its log: a session over them writes what its elements do into that log,
+// and neither the connection a second time nor what they lack.
+void shared()
+{
+	static_assert(!std::is_constructible_v<ux::TelemetrySession, qt::ConnectionSession&, ux::QtConnectionBinding&, ux::DynamicConfiguratorProvider&, ux::TelemetryLog*>);
+	static_assert(std::is_constructible_v<ux::TelemetrySession, qt::ConnectionSession&, ux::QtConnectionBinding&, ux::DynamicConfiguratorProvider&, std::nullptr_t>);
+	logs::Device device;
+	qt::ConnectionSession connection;
+	ux::QtConnectionBinding binding{&connection};
+	auto* provider = binding.createProvider();
+	binding.setMutationsAllowed(true);
+	ux::TelemetryLog log;
+	log.follow(&connection);
+	log.follow(provider);
+	auto session = std::make_unique<ux::TelemetrySession>(connection, binding, *provider, log);
+	auto second = std::make_unique<ux::TelemetrySession>(connection, binding, *provider, log);
+	CHECK(session->log() == &log && second->log() == &log);
+	ux::TelemetryField limits[2];
+	ux::TelemetryCommand restarts[2];
+	ux::TelemetryField absent;
+	for (int each : {0, 1}) {
+		limits[each].setSession(each ? second.get() : session.get());
+		limits[each].setPath(QStringLiteral("room/Limit"));
+		restarts[each].setSession(each ? second.get() : session.get());
+		restarts[each].setPath(QStringLiteral("system/Restart"));
+	}
+	absent.setSession(session.get());
+	absent.setPath(QStringLiteral("room/Gone"));
+	CHECK(connection.connectTcpReference(QStringLiteral("127.0.0.1"), device.port()));
+	CHECK(await([&] { return limits[0].available() && limits[1].available() && restarts[1].available(); }) &&
+	      await([&] { return session->missing() == QStringList{QStringLiteral("room/Gone")}; }));
+	QTest::qWait(50);
+	// "Connected to" is the program's word here, and so is what is missing.
+	CHECK(log.lines()->count() == 0 && log.problems()->count() == 0);
+	// The first of each has the same number in both sessions.
+	CHECK(limits[0].write(23) && await([&] { return log.lines()->count() == 1; }));
+	CHECK(restarts[0].execute() && await([&] { return log.lines()->count() == 2; }));
+	CHECK(restarts[1].execute() && await([&] { return log.lines()->count() == 3; }));
+	CHECK(limits[1].write(24) && await([&] { return log.lines()->count() == 4; }));
+	tell(&log);
+	CHECK(lines(&log) == QStringList({QStringLiteral("Field  room/Limit = 24  written"), QStringLiteral("Command  system/Restart  executed"),
+	                                  QStringLiteral("Command  system/Restart  executed"), QStringLiteral("Field  room/Limit = 23  written")}));
+	device.gone();
+	CHECK(await([&] { return log.problems()->count() == 1; }));
+	QTest::qWait(50);
+	tell(&log);
+	CHECK(log.lines()->count() == 5 && lines(&log).front().startsWith(QStringLiteral("Connection  ")));
+	// The log is the program's, and stays.
+	for (auto* each : std::initializer_list<ux::SessionElement*>{&limits[0], &limits[1], &restarts[0], &restarts[1], &absent})
+		each->setSession(nullptr);
+	session.reset();
+	second.reset();
+	log.add(QStringLiteral("Still here"));
+	CHECK(await([&] { return log.lines()->count() == 6; }));
+}
+
 // Whoever hears the log or the problems may end the session there, at whatever moment of its life.
 void worst()
 {
@@ -678,7 +808,7 @@ int main(int argc, char** argv)
 	else
 		ux::useTelemetryStyle();
 	std::vector<std::pair<const char*, void (*)()>> all{{"life", life},   {"lost", lost},       {"writes", writes},       {"calls", calls},  {"missing", missing},
-	                                                    {"own", own},     {"providers", providers}, {"worst", worst}, {"problem", problem}, {"ended", ended}, {"goodbye", goodbye}, {"slips", slips}};
+	                                                    {"own", own},     {"providers", providers}, {"batch", batch}, {"shared", shared}, {"worst", worst}, {"problem", problem}, {"ended", ended}, {"goodbye", goodbye}, {"slips", slips}};
 	for (const auto& each : logs::panelScenarios())
 		all.push_back(each);
 	return checks::run("Qml log", application.arguments().value(1), all);

@@ -30,6 +30,7 @@
 #include <QtCore/QTimer>
 #include <QtQml/qqmlparserstatus.h>
 #include <QtQml/qqmlregistration.h>
+#include <concepts>
 #include <memory>
 
 namespace telemetry::ux {
@@ -117,6 +118,16 @@ public:
 	// May still change.
 	TelemetrySession(integration::qt::ConnectionSession& connection, QtConnectionBinding& binding,
 	                 DynamicConfiguratorProvider& provider, QObject* parent = nullptr);
+	// The same where the program has its log too: the writes and the calls of this session's elements go into
+	// it, and nothing else, for the program follows its connection and its provider there itself
+	// (TelemetryLog::follow). It outlives this object as the others do. May still change.
+	TelemetrySession(integration::qt::ConnectionSession& connection, QtConnectionBinding& binding,
+	                 DynamicConfiguratorProvider& provider, TelemetryLog& log, QObject* parent = nullptr);
+	// The log by its address would be the parent of the one above.
+	template<class Log>
+	    requires std::same_as<Log, TelemetryLog>
+	TelemetrySession(integration::qt::ConnectionSession& connection, QtConnectionBinding& binding,
+	                 DynamicConfiguratorProvider& provider, Log* log, QObject* parent = nullptr) = delete;
 	~TelemetrySession() override;
 
 	QString host() const;
@@ -206,7 +217,8 @@ private:
 		QuietClose quiet{&session};
 	};
 	TelemetrySession(std::unique_ptr<Own> own, QObject* parent);
-	void prepare();
+	void prepareOver(TelemetryLog* log);
+	void prepare(TelemetryLog* log);
 
 	// Null when the connection is the program's.
 	const std::unique_ptr<Own> own_;

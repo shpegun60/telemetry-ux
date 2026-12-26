@@ -13,6 +13,7 @@ ListView {
     id: list
     property LogFilterModel shown: null
     property bool narrow: false
+    property bool takesUndoKey: true
     property real timeWidth: 0
     property real sourceWidth: 0
     // It is before somebody's eyes, open and on show.
@@ -214,7 +215,7 @@ ListView {
             copyPathAsked()
         else if (control && event.key === Qt.Key_C)
             copyAsked()
-        else if (control && event.key === Qt.Key_Z && shown.log && shown.log.clearedCount > 0)
+        else if (takesUndoKey && control && event.key === Qt.Key_Z && shown.log && shown.log.clearedCount > 0)
             undoAsked()
         else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)))
             currentItem ? menuAsked(currentItem, 16, currentItem.height) : menuAsked(list, 16, 16)

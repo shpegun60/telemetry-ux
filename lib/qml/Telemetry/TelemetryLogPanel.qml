@@ -31,6 +31,9 @@ ThemedPane {
     // may change both.
     property alias filterText: found.text
     property alias minimumSeverity: found.minimumSeverity
+    // Ctrl+Z in the list brings back what Clear took away. False where the window has an Undo of its own (an
+    // UndoRouter): the key is that one's then, and the menu does not promise it.
+    property bool takesUndoKey: true
 
     // Shows an event by its number (Device.log.problems.lineOf(key), or what added() told): opened, in the
     // middle, with the keys. A filter in the way is put aside, and the panel offers it back. False when it is
@@ -338,6 +341,7 @@ ThemedPane {
             Layout.fillHeight: true
             shown: found
             narrow: own.narrow
+            takesUndoKey: panel.takesUndoKey
             watched: panel.visible && !own.shut
             timeWidth: Math.ceil(timeMetrics.advanceWidth) + 2
             sourceWidth: Math.ceil(sourceMetrics.advanceWidth) + 4
@@ -427,7 +431,7 @@ ThemedPane {
             visible: !!own.lines && own.lines.clearedCount > 0
             enabled: visible
             height: visible ? implicitHeight : 0
-            text: qsTr("&Undo clear\tCtrl+Z")
+            text: panel.takesUndoKey ? qsTr("&Undo clear\tCtrl+Z") : qsTr("&Undo clear")
             onTriggered: own.undoClear()
         }
         onClosed: list.forceActiveFocus()

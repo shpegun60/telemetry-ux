@@ -494,6 +494,16 @@ void clearing()
 	CHECK(await([&] { return shown.holds("logView"); }));
 	shown.key(Qt::Key_Z, Qt::ControlModifier);
 	CHECK(shown.log->lines()->count() == 45 && shown.log->lines()->clearedCount() == 0);
+	// Where the window's own Undo has the key, the list leaves it alone and the menu does not promise it.
+	CHECK(undo->property("text").toString().contains(QStringLiteral("Ctrl+Z")));
+	shown.run(QStringLiteral("panel.takesUndoKey = false"));
+	CHECK(undo->property("text").toString() == QStringLiteral("&Undo clear"));
+	shown.click("logClear");
+	shown.item("logView")->forceActiveFocus();
+	shown.key(Qt::Key_Z, Qt::ControlModifier);
+	CHECK(shown.log->lines()->count() == 0 && shown.log->lines()->clearedCount() == 45);
+	shown.click("noticeLink");
+	CHECK(shown.log->lines()->count() == 45);
 	// Problems stay: they are not events.
 	shown.log->problems()->raise(QStringLiteral("a"), ux::Severity::Error, QStringLiteral("Room"), QStringLiteral("Too hot"));
 	shown.click("logClear");

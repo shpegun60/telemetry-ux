@@ -1,6 +1,7 @@
 // Ordered, bounded presentation over one borrowed Session execution source. MIT.
 #pragma once
 #include "DynamicModels.hpp"
+#include <Telemetry/UX/Status.hpp>
 #include <Telemetry/UX/UndoHistory.hpp>
 #include <QtCore/QAbstractListModel>
 #include <array>
@@ -322,6 +323,16 @@ public:
 	// The status line asks for attention: a run that failed as a whole, or an
 	// item that was not done.
 	bool attention() const;
+	// The run for the Log. While it goes: None and "sending 6 items…". Then how it went as a whole, no better
+	// than its worst item, "5 of 6 done · 1 refused", and each of its items with what became of it. changes:
+	// it holds something besides reads, which write no line.
+	struct Told {
+		Outcome outcome = Outcome::None;
+		QString text;
+		QStringList items;
+		bool changes = false;
+	};
+	[[nodiscard]] Told told() const;
 	QString responseEndpoint() const;
 	BatchListModel* model() const;
 	ValueModel* responses() const;
