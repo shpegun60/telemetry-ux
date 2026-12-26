@@ -106,6 +106,9 @@ class TraceView : public QQuickPaintedItem {
 	// readings, at up to 60 frames a second. Off, it moves with the readings,
 	// some twenty times a second, for about half the processor's work.
 	Q_PROPERTY(bool glide READ glide WRITE setGlide NOTIFY viewChanged)
+	// Whether glide does anything here: the graphics card draws the curves. Drawn
+	// by the processor they move on with the readings. May still change.
+	Q_PROPERTY(bool canGlide READ canGlide NOTIFY viewChanged)
 	// The chosen span: 10, 60 or 600 seconds, 0 for All, -1 after a zoom.
 	Q_PROPERTY(int preset READ preset NOTIFY viewChanged)
 	// Held, how far the right edge is behind the newest reading.
@@ -239,6 +242,7 @@ public:
 	bool showAll() const { return showAll_; }
 	void setShowAll(bool all);
 	bool glide() const { return glide_; }
+	bool canGlide() const { return layered(); }
 	void setGlide(bool glide);
 	int preset() const;
 	qreal behindSeconds() const { return behindSeconds_; }

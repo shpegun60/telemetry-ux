@@ -29,6 +29,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <utility>
 
 namespace telemetry::ux {
 namespace {
@@ -2322,11 +2323,13 @@ void TraceView::chooseLayers()
 		curvesLayer_->setSize(size());
 		overLayer_->setSize(size());
 	}
-	gpuLayers_ = gpu;
+	const bool other = gpu != std::exchange(gpuLayers_, gpu);
 	if (curvesLayer_) {
 		curvesLayer_->setVisible(gpu);
 		overLayer_->setVisible(gpu);
 	}
+	if (other)
+		Q_EMIT viewChanged();
 #endif
 }
 

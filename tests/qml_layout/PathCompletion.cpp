@@ -538,6 +538,11 @@ int main(int argc, char** argv)
 		CHECK(said.value(QStringLiteral("quiet")).toBool() && said.value(QStringLiteral("enter")) == QStringLiteral("add"));
 		SAME(model.check(QStringLiteral("control")).value(QStringLiteral("words")).toString(),
 		     QStringLiteral("Enter adds 3 values from control · 1 Command and 1 Service are not values"));
+		// A path that cannot be, in the writing of today.
+		SAME(model.check(QStringLiteral("signals/Samples[")).value(QStringLiteral("words")).toString(),
+		     QStringLiteral("Write a path such as device/Config.Gain or data/Samples[3]."));
+		SAME(model.check(QStringLiteral("signals/Samples[0 … 7]")).value(QStringLiteral("words")).toString(),
+		     QStringLiteral("Write a path such as device/Config.Gain or data/Samples[3]."));
 		model.setTarget(P);
 		said = model.check(QStringLiteral("measure"));
 		SAME(said.value(QStringLiteral("words")).toString(), QStringLiteral("Enter plots 3 values from measure · 16 free curves of 16"));
@@ -2297,6 +2302,8 @@ ApplicationWindow {
 		}
 		auto* chip = need(plotPanel, QStringLiteral("plotAddChip"));
 		CHECK(chip->isEnabled());
+		// Empty, it says where its values come from: it takes them from both (MS-1).
+		SAME(plotPanel->property("emptyText").toString(), QStringLiteral("Add a value from the Device tree or the Watchlist to plot it."));
 		// Insert with the Plot focused opens it.
 		plotPanel->forceActiveFocus();
 		QTest::keyClick(window, Qt::Key_Insert);
@@ -2352,7 +2359,51 @@ ApplicationWindow {
 		settle();
 		CHECK(wanted.size() == 2 && traces->plotted() == eight);
 		SAME(wanted.last().first().toStringList(), QStringList{QStringLiteral("device/Setpoint")});
-		CHECK(plotPanel->setProperty("newPlotAvailable", false));
+		// MS-1. An element is drawn already: said so, as of any value. The list has the array's elements as one row,
+		// which is no path, and that row was asked about in its place.
+		CHECK(provider->plotPaths({QStringLiteral("signals/Samples[3]")}).value(QStringLiteral("added")).toInt() == 1);
+		settle();
+		plot.begin();
+		plot.type(QStringLiteral("signals/Samples[3]"));
+		SAME(plot.line(), QStringLiteral("signals/Samples[3] is on the Plot already."));
+		CHECK(plot.refusedLine() && !shown(plotPanel, QStringLiteral("plotAddNewPlot")));
+		// More values than this Plot has free curves, and another one holds them: offered, as past 8. Enter alone adds nothing.
+		const auto offered = [&](const char* typed, const char* words) {
+			const auto before = wanted.size();
+			const auto drawn = traces->plotted();
+			plot.type(QString::fromLatin1(typed));
+			SAME(plot.line(), QString::fromUtf8(words));
+			CHECK(plot.refusedLine());
+			CHECK(shown(plotPanel, QStringLiteral("plotAddNewPlot")));
+			plot.key(Qt::Key_Return);
+			CHECK(wanted.size() == before && traces->plotted() == drawn);
+			plot.key(Qt::Key_Return, Qt::ControlModifier);
+			CHECK(wanted.size() == before + 1 && traces->plotted() == drawn);
+			SAME(wanted.last().first().toStringList(), QStringList{QString::fromLatin1(typed)});
+			SAME(text(plot.field()), QString{});
+		};
+		offered("signals", "Can't plot 13 values: this Plot has 7 free curves of its 16.");
+		// No free curve at all.
+		CHECK(provider->plotPaths({QStringLiteral("signals/Samples")}).value(QStringLiteral("added")).toInt() == 7);
+		settle();
+		CHECK(traces->plotted().size() == 16);
+		plot.begin();
+		offered("device/Setpoint", "This Plot is full: take a curve off with ×.");
+		offered("signals/Points[1].x", "This Plot is full: take a curve off with ×.");
+		shot(plotPanel, QStringLiteral("add-row-plot-full"));
+		// Nothing another Plot could draw: a path that names nothing, a Command, a value that is here.
+		for (const auto* none : {"nope/Thing", "control/Reset", "measure/Voltage"}) {
+			plot.type(QString::fromLatin1(none));
+			CHECK(plot.refusedLine() && !shown(plotPanel, QStringLiteral("plotAddNewPlot")));
+			plot.key(Qt::Key_Return, Qt::ControlModifier);
+			CHECK(wanted.size() == 5);
+		}
+		plot.type(QString{});
+		for (const auto& path : traces->plotted())
+			if (path.startsWith(QStringLiteral("signals/")))
+				traces->unplot(path);
+		settle();
+		CHECK(traces->plotted() == eight && plotPanel->setProperty("newPlotAvailable", false));
 		plot.begin();
 		plot.key(Qt::Key_Escape);
 		plot.key(Qt::Key_Escape);

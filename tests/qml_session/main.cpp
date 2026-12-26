@@ -1184,6 +1184,9 @@ void sharing()
 	// Nobody left to show it: nobody asks.
 	slow.reset();
 	CHECK(rate() == 0);
+	// Sixty-four values are more than any Plot draws: another one is not offered for them (MS-1).
+	const auto many = panels.checkPlotPath(QStringLiteral("scope/Spectrum"));
+	CHECK(many.value(QStringLiteral("status")) == QStringLiteral("refused") && !many.value(QStringLiteral("newPlot")).toBool());
 }
 
 // A program that writes one value and reads another, each again from the answer of the one before, so that the

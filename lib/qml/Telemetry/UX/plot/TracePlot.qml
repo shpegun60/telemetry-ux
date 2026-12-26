@@ -183,8 +183,9 @@ FocusScope {
     // What the graph says with nothing plotted, while the plotted values have
     // no readings yet, and over the graph when the host has something to say
     // ("No readings here").
-    property string emptyText: traces ? qsTr("Add a value from the Watchlist to plot it.")
-                                      : qsTr("Connect to a device to plot its values.")
+    property string emptyText: !traces ? qsTr("Connect to a device to plot its values.")
+                             : adds || here.drops ? qsTr("Add a value from the Device tree or the Watchlist to plot it.")
+                                                  : qsTr("Add a value from the Watchlist to plot it.")
     property string emptyHint: qsTr("Right-click a row and choose Plot, press Ctrl+P, or drag rows here.")
     property string waitingText: plotted.length === 1 ? qsTr("Waiting for the first reading of %1…").arg(plotted[0])
                                                       : qsTr("Waiting for the first readings…")
@@ -2410,10 +2411,10 @@ FocusScope {
             }
         }
         // Smooth while it follows, or a step with the readings for about half
-        // the processor's work (PL-3).
+        // the processor's work (PL-3). Where the processor draws it is steps always.
         RowMenuItem {
             objectName: "plotMenuGlide"
-            offered: plot.followable
+            offered: plot.followable && view.canGlide
             able: plot.traces !== null && !plot.reducedMotion
             text: plot.reducedMotion ? qsTr("Move smoothly (animations are off)") : qsTr("Move smoothly")
             checkable: true
