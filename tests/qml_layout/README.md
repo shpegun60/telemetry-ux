@@ -234,5 +234,5 @@ over any object that has them.
 device: the button's words and what stands beside it from 280 to 900 px, a press that writes nothing, Apply after it, Undo
 with typed text, every grey state with its reason, a Command, a Service and a Batch's item, the order of Tab, a click
 with an editor open above the button, a refusal that goes with its value, the line at the lower edge of a pane too low for
-its table, numbers that are easily taken for others, 200 values told once, and the Watchlist's item for members of a struct.
+its table, numbers that are easily taken for others, 200 values told once, and the Watchlist's items for members of a struct: the defaults' and a parameter set's.
 It goes on after a failure and names each. A part runs alone: `telemetry_qml_details_defaults <output> "waiting"`.
