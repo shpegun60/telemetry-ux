@@ -44,18 +44,25 @@ ThemedPane {
     Component.onDestruction: own.end()
     onSessionChanged: own.again()
     onCategoryChanged: own.again()
-    onLinksChanged: own.again()
+    onLinksChanged: own.offer()
 
     QtObject {
         id: own
         property bool begun: false
         // A link's field is being typed in: it is not written over.
         property bool typing: false
+        // The links there are to choose from. One that is null now keeps its place: the program
+        // may name the session's own, `links: [dev.link]`, and that is null while the network
+        // is chosen.
+        property var places: []
+        property var ways: []
         // 0 is the network, then the links in their order.
         property int way: 0
-        readonly property TelemetryLink link: way > 0 && way <= bar.links.length ? bar.links[way - 1] : null
+        readonly property TelemetryLink link: way > 0 && way <= ways.length ? ways[way - 1] : null
+        // Destroyed under the bar: it is offered no more.
+        onLinkChanged: if (begun && way > 0 && !link) offer()
         // The session's own, where the program offers none: named here, not chosen.
-        readonly property TelemetryLink given: bar.links.length === 0 && bar.session ? bar.session.link : null
+        readonly property TelemetryLink given: ways.length === 0 && bar.session ? bar.session.link : null
         // A link with a port and a baud rate, as SerialLink has; another is only named.
         readonly property bool serial: !!link && link.portName !== undefined && link.baudRate !== undefined
         readonly property var ports: serial ? link.ports ?? [] : []
@@ -91,6 +98,20 @@ ThemedPane {
         readonly property real said: Math.max(0, oneLine ? room - wayWidth - where - beside - gap - button.width - gap - extra
             : room - button.width - gap - (extrasAlone ? 0 : extra))
 
+        function offer() {
+            // A link always has a label; one that is destroyed has nothing.
+            const alive = link => !!link && link.label !== undefined
+            places = Array.from(bar.links, (link, at) => alive(link) ? link : alive(places[at]) ? places[at] : null)
+            const now = places.filter(alive)
+            if (now.length === ways.length && now.every((link, at) => link === ways[at]))
+                return
+            // The one that was chosen is taken from the list: the session has it from here.
+            const gone = !!keeper && !!keeper.link && ways.indexOf(keeper.link) >= 0 && now.indexOf(keeper.link) < 0
+            ways = now
+            if (gone)
+                keeper.link = null
+            again()
+        }
         function begin(first) {
             begun = true
             claim(first)
@@ -115,7 +136,7 @@ ThemedPane {
             keeper = bar.session
             if (!keeper)
                 return
-            way = Math.max(0, Array.from(bar.links).indexOf(keeper.link) + 1)
+            way = keeper.link ? ways.indexOf(keeper.link) + 1 : 0
             if (name.length > 0) {
                 if (Memory.take(name, keeper))
                     console.warn("Two TelemetryConnectionBars of two sessions keep their way to the device under one name, \""
@@ -142,11 +163,11 @@ ThemedPane {
         function recall() {
             const stored = (key, otherwise) => settings ? settings.value(key, otherwise) : otherwise
             const last = Number(stored("way", way))
-            way = last >= 0 && last <= bar.links.length ? last : way
+            way = last >= 0 && last <= ways.length ? last : way
             keeper.host = String(stored("host", keeper.host))
             keeper.port = Number(stored("port", keeper.port))
-            for (let at = 0; at < bar.links.length; ++at) {
-                const link = bar.links[at]
+            for (let at = 0; at < ways.length; ++at) {
+                const link = ways[at]
                 if (link.portName === undefined || link.baudRate === undefined)
                     continue
                 link.portName = String(stored("serialPort" + (at + 1), link.portName))
@@ -156,7 +177,7 @@ ThemedPane {
         }
         // The way is the session's next open().
         function choose() {
-            if (bar.links.length > 0 && keeper)
+            if (ways.length > 0 && keeper)
                 keeper.link = link
         }
         // What the session and the link have, in the fields; not over what is being typed.
@@ -167,7 +188,7 @@ ThemedPane {
                 address.text = keeper.host
             if (Number(port.text) !== keeper.port)
                 port.text = keeper.port
-            if (!serial)
+            if (!serial || !link)
                 return
             list()
             if (Number(baud.editText) !== link.baudRate)
@@ -176,6 +197,9 @@ ThemedPane {
         // The computer's ports as they are now, and the one chosen, be it there or not.
         // A new list would put its first port into the field.
         function list() {
+            // Another way was chosen, or the link has just gone: the rest hears of it later.
+            if (!link)
+                return
             const rows = Array.from(link.ports ?? [], (name, at) => ({ name: name, words: (link.portDescriptions ?? [])[at] ?? "" }))
             serialPort.listing = true
             if (JSON.stringify(rows) !== JSON.stringify(serialPort.model))
@@ -223,8 +247,8 @@ ThemedPane {
         function onAddressChanged() { own.show() }
         function onLinkChanged() {
             // The program chose one of them itself.
-            const at = Array.from(bar.links).indexOf(bar.session.link)
-            if (own.begun && bar.links.length > 0 && (at >= 0 || !bar.session.link))
+            const at = bar.session.link ? own.ways.indexOf(bar.session.link) : -1
+            if (own.begun && own.ways.length > 0 && (at >= 0 || !bar.session.link))
                 own.way = at + 1
         }
     }
@@ -249,11 +273,11 @@ ThemedPane {
         ComboBox {
             id: wayBox
             objectName: "connectionWay"
-            visible: bar.links.length > 0
+            visible: own.ways.length > 0
             enabled: !own.held
             implicitContentWidthPolicy: ComboBox.WidestText
             width: own.wayAlone ? own.room : implicitWidth
-            model: [qsTr("Network")].concat(Array.from(bar.links, link => link.portName !== undefined ? qsTr("Serial port") : link.label))
+            model: [qsTr("Network")].concat(own.ways.map(link => link.portName !== undefined ? qsTr("Serial port") : link.label))
             currentIndex: own.way
             onActivated: index => {
                 own.way = index

@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <tuple>
 
 namespace ux = telemetry::ux;
 namespace qt = telemetry::integration::qt;
@@ -408,6 +409,72 @@ void serial()
 	CHECK(port->property("editText").toString().isEmpty());
 }
 
+// To the network and back, both ways round, whichever way the program names the link: in the
+// session, whose link is null while the network is chosen, or beside it. And a list that changes.
+void back()
+{
+	Device device;
+	Uart::there = {QStringLiteral("COM6")};
+	Uart::said = {QString{}};
+	Uart::behind = device.listener.port();
+	const auto bar = [](const char* links) {
+		return QStringLiteral("TelemetryConnectionBar { objectName: \"bar\"; session: dev; category: \"\"; Layout.fillWidth: true; links: %1 }").arg(QLatin1String(links));
+	};
+	const auto turn = [&](Shown& shown, bool toSerial) {
+		auto* way = shown.item("connectionWay");
+		CHECK(way);
+		way->forceActiveFocus(Qt::TabFocusReason);
+		QTest::keyClick(shown.window, toSerial ? Qt::Key_Down : Qt::Key_Up);
+		checks::calm(shown.window);
+		CHECK(way->property("count") == 2 && way->property("displayText") == (toSerial ? QStringLiteral("Serial port") : QStringLiteral("Network")));
+		CHECK(bool(shown.item("connectionSerialPort")) == toSerial && bool(shown.item("connectionAddress")) != toSerial);
+		CHECK(bool(shown.session->link()) == toSerial);
+		if (toSerial)
+			CHECK(shown.item("connectionSerialPort")->property("editText") == QStringLiteral("COM6") &&
+			      shown.item("connectionBaudRate")->property("editText") == QStringLiteral("57600"));
+	};
+	for (const auto& [links, session, serialFirst] : std::initializer_list<std::tuple<const char*, const char*, bool>>{
+	         {"[dev.link]", "link: Uart { portName: \"COM6\"; baudRate: 57600 }", true},
+	         {"[dev.uart]", "readonly property Uart uart: Uart { portName: \"COM6\"; baudRate: 57600 }", false},
+	         {"[dev.uart]", "readonly property Uart uart: Uart { portName: \"COM6\"; baudRate: 57600 }\nlink: uart", true}}) {
+		Shown shown(bar(links), QString::fromLatin1(session));
+		std::printf("  links: %s, %s first\n", links, serialFirst ? "the port" : "the network");
+		CHECK(bool(shown.item("connectionSerialPort")) == serialFirst);
+		for (const bool toSerial : {!serialFirst, serialFirst, !serialFirst, serialFirst, true})
+			if (bool(shown.session->link()) != toSerial)
+				turn(shown, toSerial);
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.session->connected(); }));
+		shown.close();
+		turn(shown, false);
+		turn(shown, true);
+	}
+	// The list goes and comes, and the link in it is destroyed: the network is there all the while.
+	Shown shown(bar("many.ways") + QStringLiteral("\nItem { id: many; objectName: \"many\"; property list<TelemetryLink> ways }"));
+	auto* many = shown.root->findChild<QQuickItem*>(QStringLiteral("many"));
+	CHECK(many && !shown.item("connectionWay") && shown.item("connectionAddress"));
+	const auto put = [&](const char* ways) {
+		QQmlExpression set(qmlContext(many), many, QStringLiteral("ways = ") + QLatin1String(ways));
+		(void)set.evaluate();
+		CHECK(!set.hasError());
+		checks::calm(shown.window);
+	};
+	QQmlComponent maker(&shown.engine);
+	maker.setData("import ProgramCheck\nUart { portName: \"COM6\"; baudRate: 57600 }", QUrl());
+	std::unique_ptr<QObject> link(maker.create());
+	CHECK(link);
+	shown.engine.rootContext()->setContextProperty(QStringLiteral("later"), link.get());
+	put("[later]");
+	turn(shown, true);
+	put("[]");
+	CHECK(!shown.item("connectionWay") && shown.item("connectionAddress") && !shown.session->link());
+	put("[later]");
+	turn(shown, true);
+	link.reset();
+	checks::calm(shown.window);
+	CHECK(shown.item("connectionAddress") && !shown.session->link() && !shown.item("connectionSerialPort"));
+}
+
 // The last choice is there at the next start, for each device by itself.
 void memory()
 {
@@ -756,6 +823,6 @@ int main(int argc, char** argv)
 	ux::useTelemetryStyle();
 	return checks::run("Qml program", application.arguments().value(1),
 	                   {{"missing", missing}, {"reason", reason}, {"network", network}, {"steady", steady}, {"named", named},
-	                    {"serial", serial}, {"memory", memory}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere},
+	                    {"serial", serial}, {"back", back}, {"memory", memory}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere},
 	                    {"plain", plainWindow}, {"first", first}});
 }

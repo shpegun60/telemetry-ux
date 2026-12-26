@@ -22,6 +22,7 @@ serial port, no window on the desktop, and nothing of this computer's settings.
 | `steady` | the bar while nobody answers: the same words, the same button, the same height at every attempt |
 | `named` | what is missing, in words: one, two, four, six names |
 | `serial` | the ports by what they are, one chosen by the keyboard, one typed, one unplugged, none there; another baud rate |
+| `back` | from the port to the network and back, both ways round, whichever way the program names the link; a list of links that goes, comes and loses one |
 | `memory` | the last choice at the next start, for each device by itself; where `autoConnect` goes |
 | `shared` | two devices under one name of the settings, and a program without a name: a warning each |
 | `widths` | from 280 to 1,600 px, in five states: no word cut, nothing over anything else, nothing past the edge |
