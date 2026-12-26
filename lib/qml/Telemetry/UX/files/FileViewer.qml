@@ -38,7 +38,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQml.Models
 
-Pane {
+ThemedPane {
     id: viewer
     objectName: "fileViewer"
     padding: 0

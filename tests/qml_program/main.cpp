@@ -4,6 +4,7 @@
 // again; what the program names and the device does not have; and the window that
 // cannot be made. Each scenario by its name in a process of its own. MIT.
 #include "../qml_session/PanelChecks.hpp"
+#include "../support/PlainContrast.hpp"
 #include "Uart.hpp"
 #include <Telemetry/Program.hpp>
 #include <Telemetry/TelemetryArray.hpp>
@@ -611,6 +612,65 @@ void elsewhere()
 	shown.close();
 }
 
+// The window Qt Creator's wizard makes is a plain one, in the desktop's colours: every
+// panel is as readable there as in TelemetryWindow.
+void plainWindow()
+{
+	Device device;
+	int unread = 0;
+	const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS");
+	for (const auto& [name, panel] : std::initializer_list<std::pair<const char*, const char*>>{
+	         {"plot", "TelemetryPlot { session: dev; paths: [\"room/Temperature\", \"room/Limit\"] }"},
+	         {"empty-plot", "TelemetryPlot { session: dev }"},
+	         {"array", "TelemetryArrayPlot { array: TelemetryArray { session: dev; path: \"room/Samples\" } }"},
+	         {"tree", "EndpointTreePanel { provider: dev.provider }"},
+	         {"details", "EndpointPanel { provider: dev.provider }"},
+	         {"watchlist", "WatchlistPanel { provider: dev.provider; collapsible: false }"},
+	         {"batch", "BatchPanel { provider: dev.provider }"},
+	         {"bar", "TelemetryConnectionBar { session: dev; category: \"\" }"}}) {
+		QQmlApplicationEngine engine;
+		QQmlComponent component(&engine);
+		component.setData(QStringLiteral(R"(
+import QtQuick
+import QtQuick.Controls
+import Telemetry
+ApplicationWindow {
+    width: 760; height: 420; visible: true
+    // A light desktop's.
+    palette { window: "#f0f0f0"; windowText: "#000000"; base: "#ffffff"; text: "#000000"; button: "#f0f0f0"; buttonText: "#000000"
+              highlight: "#0078d7"; highlightedText: "#ffffff"; mid: "#a0a0a0"; dark: "#a0a0a0"; light: "#ffffff"; midlight: "#e3e3e3" }
+    TelemetrySession { id: dev; objectName: "session"; port: %1; autoConnect: true; allowChanges: true; watchPaths: ["room"] }
+    Rectangle { anchors.fill: parent; color: Theme.surfaceWindow }
+    Item { objectName: "place"; anchors.fill: parent; Component.onCompleted: children[0].anchors.fill = this; %2 }
+}
+)").arg(device.listener.port()).arg(QLatin1String(panel)).toUtf8(), QUrl(QStringLiteral("qrc:/PlainWindow.qml")));
+		std::unique_ptr<QObject> root(component.create());
+		if (!root)
+			std::printf("%s\n", qPrintable(component.errorString()));
+		auto* window = qobject_cast<QQuickWindow*>(root.get());
+		auto* session = root->findChild<ux::TelemetrySession*>(QStringLiteral("session"));
+		CHECK(window && session && await([&] { return session->connected(); }));
+		// Something to show in each: a value in Details, a line in the Batch.
+		auto& provider = *session->provider();
+		CHECK(await([&] { return checks::endpoint(provider.endpoints(), QStringLiteral("room/Limit")).isValid(); }));
+		CHECK(provider.selectEndpoint(checks::endpoint(provider.endpoints(), QStringLiteral("room/Limit"))));
+		CHECK(await([&] { return provider.addBatchPaths({QStringLiteral("room/Limit")}).value(QStringLiteral("added")).toInt() == 1; }));
+		QTest::qWait(500);
+		checks::calm(window);
+		const auto found = plain_contrast::look(window, visual(window->contentItem(), "place"));
+		if (!shots.isEmpty())
+			(void)window->grabWindow().save(shots + QStringLiteral("/plain-%1.png").arg(QLatin1String(name)));
+		std::printf("  %s: %d texts\n", name, found.looked);
+		for (const auto& each : found.unreadable)
+			std::printf("    %s\n", qPrintable(each));
+		CHECK(found.looked > 0);
+		unread += int(found.unreadable.size());
+		session->close();
+		CHECK(await([&] { return !session->connected(); }));
+	}
+	CHECK(unread == 0);
+}
+
 // The first window: made, made although it forgot to be visible, and one that says why not.
 void first()
 {
@@ -697,5 +757,5 @@ int main(int argc, char** argv)
 	return checks::run("Qml program", application.arguments().value(1),
 	                   {{"missing", missing}, {"reason", reason}, {"network", network}, {"steady", steady}, {"named", named},
 	                    {"serial", serial}, {"memory", memory}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere},
-	                    {"first", first}});
+	                    {"plain", plainWindow}, {"first", first}});
 }

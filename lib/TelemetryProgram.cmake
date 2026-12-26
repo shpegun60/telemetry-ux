@@ -54,8 +54,8 @@ function(telemetry_program target)
 
     target_compile_definitions(${target} PRIVATE "$<$<CONFIG:Debug>:QT_QML_DEBUG>")
     set_target_properties(${target} PROPERTIES WIN32_EXECUTABLE "$<NOT:$<CONFIG:Debug>>")
-    # A description of the device in the project, device/descriptor.bin, will be read here: the
-    # names in the QML files held against it, and the types of the C++ made of it.
+    # The device's description in the project, device/descriptor.bin, will be used here, by the
+    # SDK's telemetry_device_types(${target}): it holds the names in QML and C++ against it.
 endfunction()
 
 # Whether a QML file says `pragma Singleton`.

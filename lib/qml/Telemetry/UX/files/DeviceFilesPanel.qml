@@ -24,7 +24,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQml.Models
 
-Pane {
+ThemedPane {
     id: panel
     objectName: "deviceFilesPane"
     padding: 0

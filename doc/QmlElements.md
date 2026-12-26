@@ -190,7 +190,7 @@ Where the device is, the button, how the connection stands and why there is no d
 
 An `ApplicationWindow` whose palette is the panels': the controls beside them take it. The panels
 take the Theme's colours in any window, this one or a plain `ApplicationWindow` (they derive from
-`ThemedPane`; `TracePlot` paints the same ground itself, its first child, `plotGround`); the
+`ThemedPane`; `TracePlot` writes the same roles and paints the same ground itself, its first child, `plotGround`); the
 window's palette is for what stands beside them.
 Select the style before the engine is made, and load the window; both are in `<Telemetry/Program.hpp>`, new in 1.5.0, and may
 still change:

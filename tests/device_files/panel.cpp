@@ -2,6 +2,7 @@
 // states, the tree, the download button following the marks, a transfer row
 // with its progress and its result, and not one QML warning. MIT.
 #include "../support/ColumnSizingChecks.hpp"
+#include "../support/PlainContrast.hpp"
 #include "../support/PressUnderChecks.hpp"
 #include <Telemetry/UX/ColumnArrangement.hpp>
 #include <Telemetry/UX/DeviceBytes.hpp>
@@ -382,6 +383,13 @@ void descriptorColumns(QObject* root, const QString& folder)
 	};
 	CHECK(await([&] { return stripText("Facts") == QStringLiteral("Choose a row to see all that is declared for it."); }) &&
 	      stripText("Path").isEmpty() && stripText("Kind").isEmpty());
+	// In a plain window, on the ground it paints itself.
+	{
+		const auto found = plain_contrast::look(window, qobject_cast<QQuickItem*>(viewer));
+		for (const auto& each : found.unreadable)
+			std::fprintf(stderr, "the viewer, in a plain window: %s\n", qPrintable(each));
+		CHECK(found.looked > 5 && found.unreadable.isEmpty());
+	}
 	tree->forceActiveFocus();
 	QTest::keyClick(window, Qt::Key_Home);
 	QTest::keyClick(window, Qt::Key_Asterisk);
@@ -1999,6 +2007,15 @@ int main(int argc, char** argv)
 		CHECK(visualChild(own, QStringLiteral("hexEdit")) && !offers(own, "writeToDevice") && offers(toolbar.get(), "writeToDevice"));
 	}
 
+	// Its window is a plain one: in the desktop's colours every text is readable all the same.
+	const auto readable = [root](const char* panel) {
+		auto* window = qobject_cast<QQuickWindow*>(root);
+		const auto found = plain_contrast::look(window, qobject_cast<QQuickItem*>(child(root, panel)));
+		for (const auto& each : found.unreadable)
+			std::fprintf(stderr, "%s, in a plain window: %s\n", panel, qPrintable(each));
+		return found.looked > 0 && found.unreadable.isEmpty();
+	};
+
 	// Not connected: the words, no tree, no actions.
 	CHECK(child(root, "deviceFilesNotConnected")->property("visible").toBool());
 	CHECK(!child(root, "deviceFilesTree")->property("visible").toBool());
@@ -2017,6 +2034,7 @@ int main(int argc, char** argv)
 
 	// The selection drives the button and the summary line.
 	const auto logs = files.index(1, 0);
+	CHECK(await([&] { return readable("panel"); }));
 	files.select(logs, true);
 	CHECK(await([&] {
 		return download->property("text").toString() == QStringLiteral("Download 2 files…");

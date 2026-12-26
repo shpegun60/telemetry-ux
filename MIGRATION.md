@@ -35,6 +35,9 @@ Compatible: an application changes nothing. It is released with SDK 1.3.0, whose
 - **A combo box of the style is as wide as its words.** One that says no width of its own cut them: "Netw", "1152".
 - **`FileViewer` no longer shows *Write to the device* on its own row**, where nobody could hear it. A `FileEditTools` of the host's has
   it as before; `writeOffered: false` takes it away there. *May still change.*
+- **Every panel is readable in a plain window**, as Qt Creator's wizard makes one. In an `ApplicationWindow` or a `Window` on a light
+  desktop the Plot had black letters on its dark ground (*Follow*, *10 s*, *Measure*), and the panels for the device's files were light
+  with light letters: they took the window's colours, not the Theme's.
 - **`add_subdirectory()` of this repository needs nothing more of Qt named in your project.** CMake warned that `QuickControls2` "is
   mentioned as a dependency, but not declared" where the project had asked for `Quick` alone.
 
