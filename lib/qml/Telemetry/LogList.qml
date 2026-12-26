@@ -7,7 +7,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic as Basic
-import QtQuick.Layouts
 import Telemetry.UX
 
 ListView {
@@ -38,9 +37,36 @@ ListView {
     signal copyPathAsked()
     signal undoAsked()
 
-    function sawError(number) {
-        looked = Math.max(looked, number)
+    // An error that has been in view is not kept on the folded line. Looked for once all is in its place: a row
+    // that is just made stands at the top for a moment.
+    function lookLater() { Qt.callLater(look) }
+    function look() {
+        if (!watched || count === 0)
+            return
+        const last = indexAt(0, contentY + height - 1)
+        for (let row = Math.max(0, indexAt(0, contentY)); row < count && (last < 0 || row <= last); ++row) {
+            const item = itemAtIndex(row)
+            if (!item)
+                break
+            // The first of them is the newest.
+            if (item.severity >= 2) {
+                looked = Math.max(looked, item.model.number)
+                break
+            }
+        }
     }
+    onWatchedChanged: lookLater()
+    onHeightChanged: lookLater()
+    onContentHeightChanged: lookLater()
+    onTurnChanged: lookLater()
+    // With the log it has now: nothing of it is news, and nothing is open.
+    function begin() {
+        looked = 0
+        counted = newestNumber()
+        openRow(-1)
+        toTop()
+    }
+    function newestNumber() { return shown && shown.log ? shown.log.last.number || 0 : 0 }
     function atTop() { return contentY <= originY + 1 }
     function toTop() {
         positionViewAtBeginning()
@@ -116,6 +142,7 @@ ListView {
     Accessible.role: Accessible.List
 
     onContentYChanged: {
+        lookLater()
         if (atTop())
             unseen = 0
         if (moving || bar.pressed)
@@ -154,6 +181,7 @@ ListView {
         }
         function onLayoutChanged() { ++list.turn }
         function onFilterChanged() { list.refilter() }
+        function onLogChanged() { list.begin() }
         function onModelReset() {
             ++list.turn
             list.unseen = 0
@@ -173,9 +201,7 @@ ListView {
                 list.unseenSeverity = list.unseen > 0 ? Math.max(list.unseenSeverity, news.worst) : news.worst
                 list.unseen += news.count
             }
-            const log = list.shown.log
-            if (log && log.last.number !== undefined)
-                list.counted = Math.max(list.counted, log.last.number)
+            list.counted = Math.max(list.counted, list.newestNumber())
             holding = false
             asked = false
         }

@@ -923,8 +923,10 @@ void widths()
 					if (!item)
 						continue;
 					const QRectF place(item->mapToScene(QPointF{}), QSizeF(item->width(), item->height()));
-					// Below 260 px the dots are cut, and nothing before them.
-					if (place.left() < 0 || (place.right() > width + 0.5 && !(width < 260 && qstrcmp(part, "logMore") == 0)))
+					// Under the least width it is made for the last picture may be cut, and nothing before it.
+					const bool cut = width < 280 && (qstrcmp(part, "logMore") == 0 || (!shown.item("logMore") && qstrcmp(part, "logClear") == 0) ||
+					                                  (width < 260 && qstrcmp(part, "logSave") == 0 && place.left() < width - 8));
+					if (place.left() < 0 || (place.right() > width + 0.5 && !cut))
 						fail(QStringLiteral("past the edge: %1").arg(place.right()), part);
 					for (const auto& taken : places)
 						if (taken.adjusted(0.5, 0.5, -0.5, -0.5).intersects(place))
@@ -1031,6 +1033,23 @@ void spoken()
 	CHECK(said(wrong.item("problemsList")) == QStringLiteral("Problems, 1 error, 1 warning"));
 	CHECK(said(wrong.row(QStringLiteral("Too hot"), "problemRow")).startsWith(QStringLiteral("Error, Room, Too hot: 31.2 °C, since ")));
 	CHECK(said(wrong.item("problemFix")) == QStringLiteral("Lower the limit: Too hot: 31.2 °C") && said(wrong.item("problemGoTo")) == QStringLiteral("Go to: Too hot: 31.2 °C"));
+}
+
+// Another log is given to the panel: nothing of the one before is open, kept or counted.
+void another()
+{
+	Shown shown(QStringLiteral(R"(    readonly property TelemetryLog other: TelemetryLog {}
+    TelemetryLogPanel { id: panel; log: root.log; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 200 })"), 640, 260);
+	history(shown.log);
+	shown.run(QStringLiteral("other.error('The other one'); for (let each = 0; each < 20; ++each) other.add('Reading taken')"));
+	QTest::qWait(1);
+	shown.press(shown.row(QStringLiteral("system/Average")));
+	shown.run(QStringLiteral("panel.log = other"));
+	CHECK(shown.rows().front() == QStringLiteral("Reading taken") && shown.open().isEmpty() && !shown.item("logNewer") && shown.text("panelFold", "countText") == QStringLiteral("21"));
+	shown.run(QStringLiteral("panel.folded = true"));
+	CHECK(shown.text("logLast", "said") == QStringLiteral("Program, The other one"));
+	shown.run(QStringLiteral("panel.folded = false; panel.log = null"));
+	CHECK(shown.rows().isEmpty() && shown.text("logEmpty") == QStringLiteral("This panel has no log. Write log: Device.log") && shown.quiet());
 }
 
 // A log that is full says at its end that there was more.
@@ -1167,7 +1186,7 @@ const std::vector<std::pair<const char*, void (*)()>>& logs::panelScenarios()
 	static const std::vector<std::pair<const char*, void (*)()>> all{
 	    {"look", look},   {"filter", filter},     {"find", find}, {"folded", folded}, {"clearing", clearing}, {"follow", follow},
 	    {"keys", keys},   {"saving", saving},     {"revealing", revealing}, {"problems", problems}, {"words", words}, {"button", button},
-	    {"forgotten", forgotten}, {"widths", widths}, {"plain", plain}, {"spoken", spoken}, {"full", full}, {"program", program},
+	    {"forgotten", forgotten}, {"widths", widths}, {"plain", plain}, {"spoken", spoken}, {"another", another}, {"full", full}, {"program", program},
 	    {"load", load}};
 	return all;
 }

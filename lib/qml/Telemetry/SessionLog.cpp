@@ -63,8 +63,14 @@ void SessionLog::say(int severity, const QString& text, const QString& key)
 
 void SessionLog::opening(const QString& where)
 {
-	asked_ = true;
 	say(Severity::Info, TelemetryLog::tr("Connecting to %1…").arg(where));
+}
+
+// Not before: as it begins, the session tells the state and the reason of the attempt before.
+void SessionLog::opened()
+{
+	asked_ = !there_;
+	look();
 }
 
 void SessionLog::refused(const QString& why)

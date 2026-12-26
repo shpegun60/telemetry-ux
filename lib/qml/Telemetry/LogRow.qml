@@ -3,7 +3,6 @@
 // it never lies over another. MIT.
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 import Telemetry.UX
 
 FocusScope {
@@ -28,12 +27,9 @@ FocusScope {
     width: ListView.view ? ListView.view.width : 0
     height: heading.height + entry.height
 
-    // An error that has been before somebody's eyes is not kept on the folded line. By its number, for the
-    // same row shows one event after another.
-    readonly property real seen: !kept && model.severity >= 2 && list.watched && y + height > list.contentY && y < list.contentY + list.height
-                                 ? model.number : 0
-    onSeenChanged: list.sawError(seen)
-    Component.onCompleted: list.sawError(seen)
+    // An operation that ends in view.
+    readonly property int severity: model.severity ?? 0
+    onSeverityChanged: list.lookLater()
 
     Item {
         id: heading

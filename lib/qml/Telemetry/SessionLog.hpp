@@ -36,8 +36,9 @@ public:
 	SessionLog(TelemetrySession& session, bool again);
 
 	TelemetryLog& log() { return log_; }
-	// open() was asked for: where the device is.
+	// open() begins: where the device is. And has begun: how it ends is said, whatever stood there before.
 	void opening(const QString& where);
+	void opened();
 	// It could not even begin; or close() was called while it was being tried.
 	void refused(const QString& why);
 	void cancelled();

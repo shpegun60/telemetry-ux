@@ -370,6 +370,8 @@ bool TelemetrySession::open()
 	const bool begun = begin();
 	if (alive)
 		openedAnew_ = false;
+	if (alive && refusal_.isEmpty())
+		sessionLog_->opened();
 	return begun;
 }
 

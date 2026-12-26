@@ -29,7 +29,7 @@ The SDK prefix needs `qt_connection` and `qt_device_server`, the UX prefix `TELE
 | `life`, `lost` | one line for a connection and one for its end; a loss that is tried again keeps its reason, whatever the number of attempts |
 | `writes`, `calls` | every end of a write and of a call in words, and what the device holds after a refusal |
 | `missing`, `providers` | what the device lacks; two providers of one session |
-| `own`, `problem` | what a program says itself; a problem of its own, its link and its end |
+| `own`, `problem`, `goodbye` | what a program says itself; a problem of its own, its link and its end; the log written as the program ends |
 | `slips` | what is written wrongly is said with its file and line, and does nothing by itself |
 | `worst` | handlers of the log that end the session, at every moment |
 

@@ -10,7 +10,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic as Basic
-import QtQuick.Layouts
 import Telemetry.UX
 
 Basic.AbstractButton {

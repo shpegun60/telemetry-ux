@@ -11,6 +11,8 @@
 #include <integration/tcp/DeviceServer.hpp>
 #include <integration/telemetry/v3/IdentityFile.hpp>
 #include <telemetry/Telemetry.hpp>
+#include <QtCore/QFile>
+#include <QtCore/QTemporaryDir>
 #include <QtCore/QThread>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlComponent>
@@ -225,7 +227,7 @@ void lost()
 	const int errors = log->lines()->errorCount();
 	problems->fix(key);
 	CHECK(session.connecting() && problems->has(key));
-	CHECK(await([&] { return log->lines()->errorCount() == errors + 1; }, 30000) && problems->count() == 1);
+	CHECK(await([&] { return log->lines()->errorCount() == errors + 1; }, 30000) && problems->count() == 1 && !session.connecting());
 	device = std::make_unique<logs::Device>("Thermostat", port);
 	problems->fix(key);
 	CHECK(await([&] { return session.connected() && !session.deviceName().isEmpty(); }));
@@ -549,6 +551,36 @@ void problem()
 	CHECK(own.warned.isEmpty());
 }
 
+// The examples of doc/QmlElements.md that no window of the panels has: every event heard, and the whole log written
+// as the program ends, what was said in its last moment too.
+void goodbye()
+{
+	QTemporaryDir folder;
+	const auto file = folder.filePath(QStringLiteral("today.txt"));
+	{
+		Script own(QStringLiteral(R"(
+    TelemetrySession { id: dev }
+    property string heard: "none"
+    Connections { target: dev.log; function onAdded(line) { if (line.severity === Telemetry.Error) root.heard = line.timeText + "  " + line.line } }
+    ListView { model: dev.log.lines; height: 100; delegate: Text { required property string timeText; required property string line; text: timeText + line } }
+    ListView { model: LogFilterModel { log: dev.log.lines; text: "dry pump"; minimumSeverity: Telemetry.Warning } height: 100; delegate: Text { objectName: "found"; required property string line; text: line } }
+    Component.onCompleted: { dev.log.add("Started"); dev.log.error("The pump runs dry", "Pump") }
+    Component.onDestruction: { dev.log.add("Ended"); if (dev.log.lines.saveTo("%1") !== "") console.warn("not saved") })")
+		               .arg(file));
+		CHECK(await([&] { return own.root->property("heard").toString().endsWith(QStringLiteral("  The pump runs dry")); }));
+		CHECK(own.warned.isEmpty());
+	}
+	// A program from before 1.7.0 whose own connection has a `log` already keeps that.
+	{
+		Script own(QStringLiteral("    property alias name: dev.log\n    TelemetrySession { id: dev; property string log: \"its own\" }"));
+		CHECK(own.root && own.warned.isEmpty() && own.root->property("name") == QStringLiteral("its own"));
+	}
+	QFile saved(file);
+	CHECK(saved.open(QIODevice::ReadOnly | QIODevice::Text));
+	const auto text = QString::fromUtf8(saved.readAll());
+	CHECK(text.count(QLatin1Char('\n')) == 3 && text.contains(QStringLiteral("  Info  Program  Started\n")) && text.endsWith(QStringLiteral("  Info  Program  Ended\n")));
+}
+
 // What is written wrongly is said, with the file and the line, and does nothing by itself.
 void slips()
 {
@@ -579,11 +611,13 @@ int main(int argc, char** argv)
 	qInstallMessageHandler(checks::messages);
 	QGuiApplication application(argc, argv);
 	QGuiApplication::setQuitOnLastWindowClosed(false);
+	// "1,195" and "Friday, December 25, 2026", whatever this computer speaks.
+	QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
 	QCoreApplication::setOrganizationName(QStringLiteral("Own"));
 	QCoreApplication::setApplicationName(QStringLiteral("LogCheck"));
 	ux::useTelemetryStyle();
 	std::vector<std::pair<const char*, void (*)()>> all{{"life", life},   {"lost", lost},       {"writes", writes},       {"calls", calls},  {"missing", missing},
-	                                                    {"own", own},     {"providers", providers}, {"worst", worst}, {"problem", problem}, {"slips", slips}};
+	                                                    {"own", own},     {"providers", providers}, {"worst", worst}, {"problem", problem}, {"goodbye", goodbye}, {"slips", slips}};
 	for (const auto& each : logs::panelScenarios())
 		all.push_back(each);
 	return checks::run("Qml log", application.arguments().value(1), all);

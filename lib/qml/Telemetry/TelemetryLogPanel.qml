@@ -14,7 +14,6 @@
 // May still change. MIT.
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Basic as Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import Telemetry.UX
@@ -83,8 +82,7 @@ ThemedPane {
 
     Component.onCompleted: {
         Panels.enter(own)
-        const last = own.lines ? own.lines.last.number : undefined
-        list.counted = last === undefined ? 0 : last
+        list.begin()
         if (!log)
             Listeners.warn(panel, "this panel has no log. Write log: Device.log")
     }
