@@ -1,10 +1,11 @@
-# Installed library and application consumers, with immutable SDK inputs. MIT.
+# Installed library and application consumers of the exact SDK and UX pair, each job once per commit. MIT.
 name: Installed consumers
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
   workflow_call:
     inputs:
       sdk_revision:
@@ -16,6 +17,11 @@ on:
         type: string
         default: ''
 
+concurrency:
+  # A newer push to a pull request ends the run of the older one; main keeps every run.
+  group: installed-consumers-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -23,6 +29,53 @@ env:
   UX_EXPECTED_REVISION: ${{ inputs.ux_revision || github.event.pull_request.head.sha || github.sha }}
 
 jobs:
+  # No other job waits for this one: a job whose need failed is skipped, and a skipped check counts as passed.
+  identity:
+    name: Select immutable release pair
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sdk_revision: ${{ steps.pair.outputs.sdk_revision }}
+      ux_revision: ${{ steps.pair.outputs.ux_revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.UX_EXPECTED_REVISION }}
+          persist-credentials: false
+      - id: pair
+        name: Record the exact pair and validate development versions
+        env:
+          SDK_ASKED: ${{ inputs.sdk_revision }}
+        run: |
+          python3 -B - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+          pair = json.loads(Path('.github/release-pair.json').read_text())
+          sdk = os.environ['SDK_ASKED'] or pair['sdkRevision']
+          ux = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          if pair['schemaVersion'] != 1 or not all(re.fullmatch('[0-9a-f]{40}', s) for s in (sdk, pair['sdkRevision'], ux)):
+              raise SystemExit('Require immutable full SDK and UX commits')
+          workflow = Path('.github/workflows/ci.yml').read_text()
+          defaults = re.findall(r"SDK_EXPECTED_REVISION:\s*\$\{\{\s*inputs\.sdk_revision\s*\|\|\s*'([0-9a-f]{40})'\s*\}\}", workflow)
+          if len(defaults) != 4 or set(defaults) != {pair['sdkRevision']}:
+              raise SystemExit('ci.yml SDK defaults must match .github/release-pair.json; explicit workflow_call overrides remain allowed')
+          if pair['uxVersion'] != Path('VERSION').read_text().strip() or not re.fullmatch(r'1\.\d+\.\d+', pair['sdkVersion']):
+              raise SystemExit('The release pair versions do not match this consumer contract')
+          # The last job speaks for every other one: a job it does not wait for could fail unseen.
+          jobs = re.findall(r'^  ([\w-]+):$', workflow.split('\njobs:\n')[1], re.M)
+          needs = re.search(r'^    needs: \[(.+)\]$', workflow.split('\n  qualified:\n')[1], re.M)[1].split(', ')
+          if sorted(needs) != sorted(set(jobs) - {'qualified'}):
+              raise SystemExit(f'"Exact SDK + UX integration" waits for {needs}, the jobs are {jobs}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+              stream.write(f'sdk_revision={sdk}\nux_revision={ux}\n')
+          Path('release-pair-inputs.json').write_text(json.dumps(dict(pair, sdkRevision=sdk, uxRevision=ux), indent=2)+'\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-release-pair
+          path: release-pair-inputs.json
+          if-no-files-found: error
+
   configurator:
     name: Installed pure Qt Configurator (Linux)
     runs-on: ubuntu-24.04
@@ -477,17 +530,29 @@ jobs:
             ${{ runner.temp }}/page/*.json
             ${{ runner.temp }}/page/*.log
 
-  qml-configurator:
-    name: Installed Dynamic QML Configurator (Linux)
+  # Two halves side by side, g++ and Clang with the address and undefined-behaviour sanitizers, each with an SDK and
+  # a UX of its own. One after the other they took 65-75 minutes on 25 December 2026, some 25 and 42 of them each, and
+  # a run with every suite passed was cut off at 75. A half that nears two thirds of its limit is to be split again.
+  qml-configurator-half:
+    name: Installed Dynamic QML Configurator, ${{ matrix.half }} (Linux)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - half: g++
+            profile: gcc
+            minutes: 45
+          - half: sanitizers
+            profile: clang-asan
+            minutes: 75
     runs-on: ubuntu-24.04
-    # 28-31 minutes on main in December 2026, 35-50 with the package and life
-    # checks of AC-1; 50 cut a run off while every suite so far passed.
-    timeout-minutes: 75
+    timeout-minutes: ${{ matrix.minutes }}
     env:
       SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '9cfab445bd0c2ab5b3c01966dd6b0170ad0077a8' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PROFILE: ${{ matrix.profile }}
     steps:
       - name: Checkout UX
         uses: actions/checkout@v4
@@ -518,7 +583,7 @@ jobs:
       - name: Install relocated SDKs and execute QML qualification
         run: |
           set -euo pipefail
-          for profile in gcc clang-asan; do
+          for profile in "$PROFILE"; do
             compiler=g++
             flags=()
             checks=()
@@ -596,6 +661,7 @@ jobs:
       # major VERSION and a MIGRATION.md change in the same pull request, unless the
       # base's api/unfrozen.txt says it may still change.
       - name: Frozen API listing
+        if: matrix.profile == 'gcc'
         run: |
           python3 -B tests/api_listing/run.py
           python3 -B tools/api_listing/check.py --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-gcc"
@@ -603,7 +669,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: installed-dynamic-qml-configurator
+          name: installed-dynamic-qml-configurator-${{ matrix.profile }}
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/qml-*.log
@@ -628,3 +694,51 @@ jobs:
             ${{ runner.temp }}/ux-dynamic-qml-clang-asan/*.json
             ${{ runner.temp }}/ux-dynamic-qml-clang-asan/*.log
             ${{ runner.temp }}/ux-dynamic-qml-clang-asan/*.png
+
+  # The check the branch protection asks for by this name: both halves, finished and passed. It always runs, since a
+  # skipped check would count as passed.
+  qml-configurator:
+    name: Installed Dynamic QML Configurator (Linux)
+    if: always()
+    needs: [qml-configurator-half]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require both halves
+        env:
+          HALVES: ${{ needs.qml-configurator-half.result }}
+        run: |
+          echo "g++ and sanitizers: $HALVES"
+          test "$HALVES" = success
+
+  # Off while the libraries require Qt 6.12 and aqtinstall cannot install it
+  # on Windows yet (packaging/windows/README.md); the owner chose to skip it
+  # for now. Turn it back on with the job's move to 6.12.
+  windows-portable:
+    if: false
+    needs: identity
+    uses: ./.github/workflows/windows-portable.yml
+    with:
+      sdk_revision: ${{ needs.identity.outputs.sdk_revision }}
+      ux_revision: ${{ needs.identity.outputs.ux_revision }}
+
+  qualified:
+    name: Exact SDK + UX integration
+    if: always()
+    needs: [identity, configurator, inspector, web-configurator, fifteen-minutes, qml-configurator-half, qml-configurator, windows-portable]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every actual consumer job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 -B - <<'PY'
+          import json, os
+          results = {name: job['result'] for name, job in json.loads(os.environ['NEEDS']).items()}
+          for name, result in results.items():
+              print(f'{name}: {result}')
+          # Skipped only while the Windows job is off (see the job above).
+          passed = {'windows-portable': ('success', 'skipped')}
+          raise SystemExit(any(result not in passed.get(name, ('success',)) for name, result in results.items()))
+          PY
