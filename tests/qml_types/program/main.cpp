@@ -791,7 +791,9 @@ void two()
 	shown.session->close();
 	other->close();
 	CHECK(await([&] { return !shown.session->connected() && !other->connected(); }));
-	// Taken for each other, and a newer firmware of one.
+	// Taken for each other, and a newer firmware of one: nothing more is asked of either.
+	QTest::qWait(50); // what was still on its way to it
+	const auto asked = kitchen.values;
 	House<house::kelvin> newer({.firmware = "1.5.0"});
 	open(newer.port(), kitchen.port());
 	CHECK(await([&] { return shown.session->refused() && other->refused(); }));
@@ -800,7 +802,7 @@ void two()
 	auto *first = shown.item("first"), *second = shown.item("second");
 	CHECK(visual(first, "refusalProblem")->property("text").toString().startsWith(QStringLiteral("This program was built for another firmware.")) && visual(first, "refusalSave"));
 	CHECK(visual(second, "refusalProblem")->property("text").toString().startsWith(QStringLiteral("This is another device: Thermostat, kitchen")) && !visual(second, "refusalSave"));
-	CHECK(newer.values == 0 && kitchen.values == 0);
+	CHECK(newer.values == 0 && kitchen.values == asked);
 	CHECK(visual(first, "refusalReplaces")->property("text").toString().contains(QStringLiteral("kitchen")));
 }
 
