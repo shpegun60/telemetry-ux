@@ -9,7 +9,6 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 [`api/unfrozen.txt`](api/unfrozen.txt) names it. You may use it like the rest. A later version of the same major number, `1.5.0`
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
-
 ## 1.4.0 (not released yet)
 
 Compatible: an application changes nothing.
@@ -35,7 +34,6 @@ Compatible: an application changes nothing.
     menu, and has the same cure: grey, with the reason. `WatchSets::savedRefusal()` gives the sentence; it may still change.
   - Ctrl+Z over a draft said "Undo does not take back a write", though nothing was written: "Nothing is written yet.
     Cancel puts back the values read."
-
 - **Each of several Plots draws what is dropped on it.** A program with more Plots than one, `plot.traces.newPlot()`, writes
   `TracePlot { provider: device; traces: itsCurves }`. A value from the Device tree is then drawn on the Plot it falls on, and
   that Plot has its own "+ Value": all or nothing against its own free curves, one step of Undo, the Watchlist left
@@ -54,6 +52,19 @@ Compatible: an application changes nothing.
 - **A Plot that has the Watchlist and no provider** (`TracePlot { traces: …; watch: … }`) looks before it takes a drop: what
   does not fit is refused on the frame, before the release, and the Watchlist stays as it was. It used to promise the drop,
   add everything to the Watchlist and then draw nothing.
+- **A recording goes on in the same run when the device comes back**, as it always said it does. Now and then a cable pulled
+  for a second split it in two: a `TelemetryRecorder` that had something else to do in the moment the connection ended, as it
+  has each time the file has taken a reading, took the device that was going for another one without a name. The run
+  ended there with the reason *another device*, and the rest was in a second one. The runs a file was split into
+  are both whole; they stay two, and every run on one axis shows them one after the other. Two rarer ways to the same are
+  gone too: a connection that ended before the device had said who it is, and a new name of the device that could not be read
+  back. A run ends for another device, another description, another file, and when it is stopped.
+- **No run is begun of a device that has gone already.** A connection that ended before the device had said who it is could
+  leave a run without readings, of an unknown device.
+- **The first reading is in the file.** What was read while the file was being opened was lost: with a value a minute
+  (`interval: 60000`) a new run was empty for its first minute. It is kept until the file is open, 1,024 reads at most, and a run
+  begins when its values were asked for, not when the file was. Only a connection that ends, or `paths` that change, in
+  that same moment still take it along.
 
 ## 1.3.1, with SDK 1.1.0 (December 2026)
 
