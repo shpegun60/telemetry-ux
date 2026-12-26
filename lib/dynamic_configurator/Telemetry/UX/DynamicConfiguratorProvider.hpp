@@ -77,10 +77,12 @@ public:
 	// starts from the value last read, else from the type's initial value.
 	bool setOperation(const QString& operation) override;
 	// VL-3 R2, as Details' provider has them: the item's values under row
-	// that declare a default, {declared, differing}, and all that differ
-	// put back as one step; the count put back.
+	// that declare a default, and all that differ put back as one step of the
+	// Batch's history; the count put back. Taking them back takes that step.
 	QVariantMap defaultsUnder(const QString& row) const override;
 	int resetDefaultsUnder(const QString& row) override;
+	int takeBackDefaults() override;
+	UndoHistory* history() const override;
 
 private:
 	DynamicConfiguratorProvider* provider_;
@@ -258,16 +260,21 @@ public:
 	// and plotting it, as a drop does - read by the Plot's own reader where
 	// the Watchlist does not hold it (RD-1a): {status: adds or refused, words, count, values,
 	// colorIndex (the next curve's colour place)}; plotPaths answers as
-	// dropOn does.
-	QVariantMap checkPlotPath(const QString& text) const;
-	QVariantMap plotPaths(const QStringList& lines);
+	// dropOn does. on: another Plot on these readings (WatchTraces::newPlot),
+	// null for the provider's own.
+	QVariantMap checkPlotPath(const QString& text, const WatchTraces* on = nullptr) const;
+	QVariantMap plotPaths(const QStringList& lines, WatchTraces* on = nullptr);
 	// PathCompletionSource: what the "+" rows list and say.
 	QVector<Endpoint> completionEndpoints() const override;
 	QVector<Member> completionMembers(const QString& typed, int limit) const override;
 	Note completionNote(int target, const QString& path, int category) const override;
 	QVariantMap completionCheck(int target, const QString& text) const override;
+	// The same for another Plot's "+ Value": what is on that Plot, and its room.
+	Note completionNote(int target, const QString& path, int category, const WatchTraces* on) const;
+	QVariantMap completionCheck(int target, const QString& text, const WatchTraces* on) const;
 	QAbstractItemModel* watchlist() const;
-	// RD-1a: the values the Plot reads itself, as rows (WatchlistModel).
+	// RD-1a: the values the Plots read themselves, as rows (WatchlistModel): the
+	// provider's own Plot, and each that has a feed of its own (PlotFeed::forPlot).
 	QAbstractItemModel* plotReads() const;
 	QObject* watchRows() const;
 	QObject* watchTraces() const;
@@ -353,6 +360,9 @@ public:
 	QVariantMap watchSetEntry(int row) const;
 	// The set's paths the Watchlist does not watch, in the file's order.
 	QStringList watchSetMissing() const;
+	// Why the saved values of those rows that differ cannot be Batch steps, in
+	// words, or empty, as watchDefaultsRefusal. May still change.
+	QString watchSetRefusal(const QVariantList& rows) const;
 	// Whether any watched value is shown other than as Original: the
 	// Watchlist's format, or a row's own that is not Original.
 	bool watchFormatsDiffer() const;
@@ -390,13 +400,14 @@ public:
 	// to the Watchlist, for the Plot); words ("Drop to add 312 values from
 	// power · 6 already watched"); refusal (why not, in words); leftOut
 	// ("3 Commands and 1 Service"); from; lines; values (the Plot's)}.
-	// The `drops` facet's plan() and drop() are the QML names.
-	QVariantMap dropPlan(const QVariantList& items, const QString& target) const;
-	// Does it as one step - a drop on the Plot adds its values to the
-	// Watchlist and plots them in one Undo: the plan with {added, serial,
+	// The `drops` facet's plan() and drop() are the QML names. on: the Plot
+	// that "plot" is, another on these readings; null for the provider's own.
+	QVariantMap dropPlan(const QVariantList& items, const QString& target, const WatchTraces* on = nullptr) const;
+	// Does it as one step - a drop on the Plot plots its values, and the Plot
+	// reads those the Watchlist does not: the plan with {added, serial,
 	// message ("Added 312 values from power · 3 Commands and 1 Service are
 	// not values"), rows (held: the Watchlist rows already holding it)}.
-	QVariantMap dropOn(const QVariantList& items, const QString& target);
+	QVariantMap dropOn(const QVariantList& items, const QString& target, WatchTraces* on = nullptr);
 	// A saved Watchlist back in its order (WL-4c): every row this device has,
 	// and the rest as rows that say they are not on it, found again on a
 	// device that has them. A restore, never a step. {status, added, missing:
@@ -417,11 +428,16 @@ public:
 	// 100 to 10000 Hz."), or empty when the device takes it or declares none.
 	QString watchRangeRefusal(int row, const QString& text) const;
 	// The values under a row of Details (its path as PathRole holds it, "" the
-	// root) whose device declares a default: {declared, differing} (VL-3e R2).
+	// root) whose device declares a default, as EndpointDetails::defaultsUnder()
+	// answers (VL-3e R2).
 	QVariantMap defaultsUnder(const QString& row) const;
 	// Each of them that differs set to its default, as a typed value is set:
-	// into the draft or the request, nothing sent. Returns how many were set.
+	// into the draft or the request, nothing sent, told once. Returns how many
+	// were set.
 	int resetDefaultsUnder(const QString& row);
+	// What that replaced, put back until the next change; how many values. May
+	// still change.
+	int takeBackDefaults();
 	// What the device declares for a value by its path ("device/Config.Gain"):
 	// {path, unit, range, step, defaultWords, declared} for its properties
 	// (VL-3g); a value that declares nothing gives declared false. With a
@@ -467,6 +483,9 @@ public:
 	// "path = default" for each of the rows whose value has a default the
 	// device declares (VL-1), in their order: a Batch step that writes them.
 	QStringList watchDefaultLines(const QVariantList& rows) const;
+	// Why those lines cannot be Batch steps, in words, or empty: a value inside
+	// a struct is written with the whole Field. May still change.
+	QString watchDefaultsRefusal(const QVariantList& rows) const;
 	// Every row out, as one step ("Clear the Watchlist") that puts them back
 	// in their order with their formats.
 	void clearWatch();
@@ -627,6 +646,12 @@ private:
 	friend class QtConnectionBinding;
 	friend class BatchItemDetails;
 	friend class ConnectionViews;
+	friend class ProviderPlotFeed;
+	friend class ProviderTreeDrops;
+	// The feed and the drops of one of the Plots on these readings, made when
+	// first asked for; null for traces with readings of their own.
+	PlotFeed* feedOf(WatchTraces* traces);
+	TreeDrops* dropsOf(WatchTraces* traces);
 	void setEndpointPreviews(EndpointPreviews* previews);
 	// The connection's Modbus map, as its session holds it: state is
 	// "absent", "reading", "known" or "unreadable"; bytes are modbus.bin's

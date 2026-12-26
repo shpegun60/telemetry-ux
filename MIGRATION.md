@@ -9,13 +9,73 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 [`api/unfrozen.txt`](api/unfrozen.txt) names it. You may use it like the rest. A later version of the same major number, `1.5.0`
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
-
 ## 1.4.0 (not released yet)
 
 Compatible: an application changes nothing.
 
 - **New things may still change for a while**, and say so: [What may still change](#what-may-still-change). `1.4.0` is the
   first version that has such.
+- **The device's defaults are on the screen, and one press puts them back.** Under a table whose values declare
+  defaults, in Details and in the Batch's pane, there is a line: a button, "Reset 3 values to their defaults" or "Reset to
+  default (500 ms)", and beside it what they become: "Kp 2.5, Ki 0.4, mode Auto". It fills the draft; nothing is
+  written before Apply. Undo stands beside it until the next change, for a Command and a Service too, which have no
+  Cancel. A grey button says why: "All 4 defaults are in place", "Changes are off". Until now only a right click led there.
+- **A backend of your own** that answers `EndpointDetails::defaultsUnder()` has the line by itself, with its count. For
+  the names, the reasons and Undo it adds three keys to that answer, `known`, `away` and `replaced`, and overrides
+  `takeBackDefaults()`. These may still change.
+- **Corrected with it:**
+  - Before the first read `defaultsUnder()` said that every value differs, and the row's menu offered a reset that did
+    nothing. It says 0 now, and `known: false`.
+  - "Not changed: “999”" stayed under a value that had got its default since.
+  - One reset of many values told its panels once for each; now once.
+  - The Watchlist's "Add 3 defaults to the Batch" ended in a refusal for values inside a struct, which is
+    written whole. The item is grey there and says so. `WatchLimits::defaultsRefusal()` gives the sentence; it may still change.
+  - The Watchlist's "Add 2 saved values to the Batch" of a parameter set had the same fault, for a selection and in the `⋯`
+    menu, and has the same cure: grey, with the reason. `WatchSets::savedRefusal()` gives the sentence; it may still change.
+  - Ctrl+Z over a draft said "Undo does not take back a write", though nothing was written: "Nothing is written yet.
+    Cancel puts back the values read."
+- **Each of several Plots draws what is dropped on it.** A program with more Plots than one, `plot.traces.newPlot()`, writes
+  `TracePlot { provider: device; traces: itsCurves }`. A value from the Device tree is then drawn on the Plot it falls on, and
+  that Plot has its own "+ Value": all or nothing against its own free curves, one step of Undo, the Watchlist left
+  alone, and what the Watchlist does not read is read for it. Until now both drew on the first Plot, whatever `traces` said, so a
+  host had to leave `provider` out. `PlotFeed::forPlot(traces)` and `TreeDrops::forPlot(traces)` are the same for a program;
+  they may still change. A backend of your own overrides them if it has several Plots; without that nothing is offered
+  on another Plot than its first, where the first took it before.
+- **A second Plot keeps its curves.** A host that made them in a binding, `readonly property var curves:
+  device.plot.traces.newPlot(dock)`, got new ones, empty, when the device connected, when it went and with every read in
+  Details, for `PlotFeed.traces` announced each of them as a change of its own. It is one object for its life, as its
+  comment always said, and announces nothing now.
+- **"+ Value" speaks of new Plots only where there are any.** Past 8 curves it said that several Plots "come later" and that "this
+  window has one", also in a window of five. A host that can open one more says so, `TracePlot.newPlotAvailable`, and
+  opens it on `newPlot(lines)`: the link is there, and Ctrl+Enter does the same. Without that nothing is said, and
+  Ctrl+Enter is Enter. Both may still change.
+- **A Plot that has the Watchlist and no provider** (`TracePlot { traces: …; watch: … }`) looks before it takes a drop: what
+  does not fit is refused on the frame, before the release, and the Watchlist stays as it was. It used to promise the drop,
+  add everything to the Watchlist and then draw nothing.
+- **A recording goes on in the same run when the device comes back**, as it always said it does. Now and then a cable pulled
+  for a second split it in two: a `TelemetryRecorder` that had something else to do in the moment the connection ended, as it
+  has each time the file has taken a reading, took the device that was going for another one without a name. The run
+  ended there with the reason *another device*, and the rest was in a second one. The runs a file was split into
+  are both whole; they stay two, and every run on one axis shows them one after the other. Two rarer ways to the same are
+  gone too: a connection that ended before the device had said who it is, and a new name of the device that could not be read
+  back. A run ends for another device, another description, another file, and when it is stopped.
+- **No run is begun of a device that has gone already.** A connection that ended before the device had said who it is could
+  leave a run without readings, of an unknown device.
+- **The first reading is in the file.** What was read while the file was being opened was lost: with a value a minute
+  (`interval: 60000`) a new run was empty for its first minute. It is kept until the file is open, 1,024 reads at most, and a run
+  begins when its values were asked for, not when the file was. Only a connection that ends, or `paths` that change, in
+  that same moment still take it along.
+- **UX can be built without Qt Canvas Painter**, a module of Qt under the GPL, version 3, or a bought licence, which every program
+  over the panels carries: `-DTELEMETRY_UX_BUILD_CANVAS_PAINTER=OFF`, or `--without-canvas-painter` of
+  `tools/install_packages.py`. On by default, as it was. Without it nothing of the module (nor Qt Widgets, which came with
+  it) is in the package, in a program or in the folder it is given away in, and the processor draws the curves of the
+  plots. What that means for a program given to others, and for the plot:
+  [Your device in 15 minutes](doc/YourDeviceIn15Minutes.md#given-to-others).
+- **Where the processor draws the plots, it draws lines several times quicker**: in a UX built so, and everywhere without a
+  graphics card (Qt's software scene graph, on some remote desktops and virtual machines). With a reading every 100 ms,
+  eight lively curves took 83 ms a frame and take 24; the picture is the same to the bit.
+- **Corrected:** on a plot of one's own over `TelemetryHistoryTraces`, a declared value that was taken off came back by itself
+  when a change of the run left the plot empty: all of them taken off, or the one that was left not in that run. It stays off.
 - **An array of the device can be looked at as a picture.** `TelemetryArrayPanel { session: dev }` shows one at a time: samples as
   a line, a spectrum as bars, live or held still. The person chooses the array and types what one step of it is, `0.1 ms`
   or `50 Hz`; the axis, the cursor and what is copied then speak in it.
@@ -26,7 +86,6 @@ Compatible: an application changes nothing.
 - **Arrays leave the line to the rest.** One array of a session is on its way at a time, whichever of them a program reads, and
   after it none is asked for until as long as it took has passed. On TCP nobody notices; over a serial line a `TelemetryArray`
   asked for faster than the line carries it comes at half the line's rate, and the Watchlist and the Fields have the other half.
-  An array that was shown and is no longer wanted is not waited for with others behind it.
 - **`TelemetryArrayPlot` writes a unit that takes no prefix as it is**: `rpm` was `krpm` from 1,000 on, and `ms` as a step's unit
   became `kms`. Its cursor says a place too small for the axis' unit in its own: `50 Hz` on an axis in kHz, where it said `0.05 kHz`.
 - `TelemetryArray` says of a matrix which of its rows can be read, and of a request the connection had no room for nothing: it

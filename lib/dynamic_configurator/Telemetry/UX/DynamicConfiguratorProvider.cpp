@@ -567,7 +567,7 @@ struct DynamicConfiguratorProvider::Impl {
 	// Before watch: a read completing while the Watchlist goes still finds it.
 	WatchTraces traces;
 	DynamicWatchlist watch;
-	// RD-1a (the client's doc/SHARED_READING.md): the Plot's own curves - the
+	// RD-1a (the client's doc/SHARED_READING.md): the Plots' own curves - the
 	// plotted values the Watchlist does not hold - read by a second reader
 	// over the same source, its push off (the device's one push subscription
 	// stays the Watchlist's), started and stopped with the Watchlist.
@@ -592,8 +592,8 @@ struct DynamicConfiguratorProvider::Impl {
 		}
 		return traceMembership;
 	}
-	// The live Plot's readings (LP-1): the paths of the Watchlist's rows and of
-	// the Plot's own (RD-1a), taken again whenever either membership changed,
+	// The live Plots' readings (LP-1): the paths of the Watchlist's rows and of
+	// the Plots' own (RD-1a), taken again whenever either membership changed,
 	// then the frame's values.
 	void feedTraces(const WatchFrame& frame)
 	{
@@ -620,11 +620,22 @@ struct DynamicConfiguratorProvider::Impl {
 		}
 		traces.append(frame);
 	}
-	// The Plot's own rows made the plotted values the Watchlist does not hold
-	// on the device attached, in the Plot's order: a value taken into the
+	// Another Plot on these readings (WatchTraces::newPlot) that a panel asked
+	// the feed or the drops of; it leaves with its traces, which are the host's.
+	struct OtherPlot {
+		QPointer<WatchTraces> traces;
+		ProviderPlotFeed* feed = nullptr;
+		ProviderTreeDrops* drops = nullptr;
+	};
+	std::vector<OtherPlot> otherPlots;
+	const OtherPlot* otherPlot(WatchTraces* other);
+
+	// The Plots' own rows made the plotted values the Watchlist does not hold
+	// on the device attached, in the Plots' order: a value taken into the
 	// Watchlist leaves them, one taken out of it while still plotted joins
-	// them, so no value is read by both. A plotted value this device lacks
-	// draws nothing until a device has it.
+	// them, so no value is read by both, and one on several Plots is read
+	// once. A plotted value this device lacks draws nothing until a device
+	// has it.
 	bool syncingPlot = false;
 	int plotRetries = 0;
 	void syncPlotRows()
@@ -637,10 +648,16 @@ struct DynamicConfiguratorProvider::Impl {
 			for (int row = 0; row < model->count(); ++row)
 				held.insert(model->index(row, 0).data(WatchlistModel::NameRole).toString());
 		QStringList wanted;
-		const auto plotted = traces.plotted();
-		for (const auto& path : plotted)
-			if (!held.contains(path))
-				wanted << path;
+		const auto want = [&](const WatchTraces& plot) {
+			const auto plotted = plot.plotted();
+			for (const auto& path : plotted)
+				if (!held.contains(path) && !wanted.contains(path))
+					wanted << path;
+		};
+		want(traces);
+		for (const auto& other : otherPlots)
+			if (other.traces)
+				want(*other.traces);
 		QSet<WatchKey> drop;
 		QSet<QString> have;
 		if (const auto* own = qobject_cast<const WatchlistModel*>(plotWatch.model()))
@@ -1310,6 +1327,76 @@ struct DynamicConfiguratorProvider::Impl {
 		holdTexts();
 		return state->view.beginEdit();
 	}
+	// A text into a value of the draft or the request. Nothing is told and an
+	// unchanged draft is not closed yet: settleEdit(), once for all that were put.
+	// Refused: this value takes none now. Invalid: the text is no value of it.
+	enum class Put { Refused, Same, Set, Invalid };
+	Put putText(const QModelIndex& index, const QString& text)
+	{
+		const bool request = category == 2 || category == 3;
+		// A Field's draft is implicit: the first change opens it.
+		const bool draft = state->view.editing();
+		if (!request && !draft && !(category == 1 && state->view.canEdit()))
+			return Put::Refused;
+		const auto node = values.node(index);
+		if (!node)
+			return Put::Refused;
+		if (text == values.data(index, ValueModel::EditorTextRole).toString()) {
+			// Put back after a text that was no value: that one opened a draft too.
+			invalid.remove(index.internalId());
+			return Put::Same;
+		}
+		const auto info = request ? state->view.editorInfo(node.value) : state->view.info(node.value);
+		if (!info)
+			return Put::Refused;
+		if (!request && !draft && beginDraft() != rt::Status::Ok)
+			return Put::Refused;
+		bool parsed = false;
+		const auto put = detail::setScalarText(state->view, node.value, info.value.code, text, parsed);
+		if (!parsed || put != rt::Status::Ok) {
+			invalid.insert(index.internalId());
+			return Put::Invalid;
+		}
+		invalid.remove(index.internalId());
+		updating = true;
+		values.updateScalar(index);
+		// An edit clears its cell's "Not applied" line, and the draft is the
+		// user's again rather than the refused one (WL-9 C4).
+		values.clearNote(index);
+		applyRefused = false;
+		updating = false;
+		return Put::Set;
+	}
+	// A draft that no longer differs from the value read closes itself, and the
+	// response of a request that changed is an earlier one's.
+	void settleEdit(bool changed)
+	{
+		const bool request = category == 2 || category == 3;
+		if (!request && state->view.editing() && !state->view.dirty() && invalid.isEmpty())
+			state->view.cancelEdit();
+		if (!changed)
+			return;
+		if (request)
+			staleResponse();
+		status = QStringLiteral("Local draft updated");
+	}
+	// Several values as one edit, by path; what they were before it.
+	QVector<QPair<QString, QString>> putTogether(const QVector<QPair<QString, QString>>& texts)
+	{
+		QVector<QPair<QString, QString>> before;
+		for (const auto& [path, text] : texts) {
+			const auto index = values.indexOfPath(path);
+			const auto held = values.data(index, ValueModel::EditorTextRole).toString();
+			if (index.isValid() && putText(index, text) == Put::Set)
+				before.append({path, held});
+		}
+		settleEdit(!before.isEmpty());
+		return before;
+	}
+	// What the last reset to the defaults replaced, by path; gone with the next
+	// change, and with every reset of the rows: an Apply, a Cancel, an Execute,
+	// another endpoint.
+	QVector<QPair<QString, QString>> replaced;
 	bool changedSince = false;
 	// Whether the Field's table shows a draft on its way to the device.
 	bool draftFrozen = false;
@@ -1441,6 +1528,8 @@ struct DynamicConfiguratorProvider::Impl {
 			fragment.insert(QStringLiteral("missing"), true);
 		return fragment;
 	}
+
+	QString writtenWhole(const QStringList& paths) const;
 
 	// A drop's key (section 16): set while a drop on the Plot adds its values
 	// to the Watchlist, so that step and the Plot's merge into one Undo.
@@ -1782,7 +1871,11 @@ struct DynamicConfiguratorProvider::Impl {
 	}
 
 	explicit Impl(DynamicConfiguratorProvider* owner) : q(owner), watch(owner), plotWatch(owner)
-	{}
+	{
+		const auto gone = [this] { replaced.clear(); };
+		QObject::connect(&values, &ValueModel::modelReset, &values, gone);
+		QObject::connect(&values, &ValueModel::refreshing, &values, gone);
+	}
 
 	bool current() const
 	{
@@ -2783,10 +2876,10 @@ DynamicConfiguratorProvider::DynamicConfiguratorProvider(DynamicConfiguratorBind
 {
 	d->item = new BatchItemDetails(this);
 	d->modbusFacet = new ProviderModbusMap(this);
-	d->plotFacet = new ProviderPlotFeed(this);
+	d->plotFacet = new ProviderPlotFeed(this, &d->traces);
 	d->batchFacet = new ProviderBatchList(this);
 	d->treeFacet = new ProviderDeviceTree(this);
-	d->dropsFacet = new ProviderTreeDrops(this);
+	d->dropsFacet = new ProviderTreeDrops(this, &d->traces);
 	d->declarationsFacet = new ProviderValueDeclarations(this);
 	d->detailsFacet = new ProviderEndpointDetails(this);
 	d->watchFacet = new ProviderWatchValues(this);
@@ -5019,9 +5112,11 @@ DropSet expandDrop(const QVariantList& items, const QVector<EndpointEntry>& list
 
 } // namespace
 
-QVariantMap DynamicConfiguratorProvider::dropPlan(const QVariantList& items, const QString& target) const
+QVariantMap DynamicConfiguratorProvider::dropPlan(const QVariantList& items, const QString& target,
+                                                  const WatchTraces* on) const
 {
 	auto p = d;
+	const auto& traces = on ? *on : p->traces;
 	QVariantMap out{{QStringLiteral("status"), QStringLiteral("empty")}, {QStringLiteral("count"), 0},
 	                {QStringLiteral("already"), 0}, {QStringLiteral("words"), QString{}},
 	                {QStringLiteral("refusal"), QString{}}, {QStringLiteral("lines"), QStringList{}},
@@ -5119,11 +5214,11 @@ QVariantMap DynamicConfiguratorProvider::dropPlan(const QVariantList& items, con
 	if (plot) {
 		QStringList fresh;
 		for (const auto& value : std::as_const(values))
-			if (!p->traces.isPlotted(value))
+			if (!traces.isPlotted(value))
 				fresh << value;
 		out[QStringLiteral("values")] = fresh;
 		out[QStringLiteral("count")] = int(fresh.size());
-		const int room = WatchTraces::limit - int(p->traces.plotted().size());
+		const int room = WatchTraces::limit - int(traces.plotted().size());
 		if (values.isEmpty())
 			return refuse(words("Nothing here can be plotted on this device."));
 		if (fresh.isEmpty())
@@ -5175,10 +5270,11 @@ QVariantMap DynamicConfiguratorProvider::dropPlan(const QVariantList& items, con
 	return out;
 }
 
-QVariantMap DynamicConfiguratorProvider::dropOn(const QVariantList& items, const QString& target)
+QVariantMap DynamicConfiguratorProvider::dropOn(const QVariantList& items, const QString& target, WatchTraces* on)
 {
 	auto p = d;
-	auto plan = dropPlan(items, target);
+	auto& traces = on ? *on : p->traces;
+	auto plan = dropPlan(items, target, &traces);
 	const auto status = plan.value(QStringLiteral("status")).toString();
 	plan[QStringLiteral("added")] = 0;
 	plan[QStringLiteral("serial")] = 0;
@@ -5246,7 +5342,7 @@ QVariantMap DynamicConfiguratorProvider::dropOn(const QVariantList& items, const
 	if (plot) {
 		const auto values = plan.value(QStringLiteral("values")).toStringList();
 		const QScopedValueRollback<QString> key(p->dropKey, QStringLiteral("drop.%1").arg(++p->drops));
-		const auto plotted = p->traces.plotMany(values, p->dropKey);
+		const auto plotted = traces.plotMany(values, p->dropKey);
 		const int curves = plotted.value(QStringLiteral("added")).toInt();
 		plan[QStringLiteral("added")] = curves;
 		if (curves == 0) {
@@ -5254,7 +5350,7 @@ QVariantMap DynamicConfiguratorProvider::dropOn(const QVariantList& items, const
 			plan[QStringLiteral("message")] = plotted.value(QStringLiteral("refusal")).toString();
 			return plan;
 		}
-		if (const auto serial = p->undoHistory ? p->undoHistory->undoSerial() : 0)
+		if (const auto serial = traces.history() ? traces.history()->undoSerial() : 0)
 			plan[QStringLiteral("serial")] = serial;
 		plan[QStringLiteral("message")] = tail(curves == 1 ? words("Plotted %1").arg(plotted.value(QStringLiteral("last")).toString())
 		                                                   : words("Plotted %L1 values").arg(curves),
@@ -5456,15 +5552,6 @@ QVariantMap DynamicConfiguratorProvider::putWatchBindings(const QVariantList& bi
 	return result;
 }
 
-namespace {
-// A row of Details at or under row ("" is the root): "Config", "Config.Gain".
-bool under(const QString& path, const QString& row)
-{
-	return row.isEmpty() || path == row || path.startsWith(row + QLatin1Char('.')) ||
-	       path.startsWith(row + QLatin1Char('['));
-}
-} // namespace
-
 // What a device declares of a value, as its properties list it.
 static void declareFacts(QVariantMap& out, const value_limits::Facts& facts)
 {
@@ -5538,6 +5625,63 @@ PlotFeed* DynamicConfiguratorProvider::plot() const
 	return d->plotFacet;
 }
 
+// A Plot newPlot() made from the provider's traces: known from the first time a
+// panel asks for its feed or its drops on, and from then what it plots is read
+// for it. Its steps go where the provider's do, unless its host gave it a
+// history of its own.
+const DynamicConfiguratorProvider::Impl::OtherPlot*
+DynamicConfiguratorProvider::Impl::otherPlot(WatchTraces* other)
+{
+	if (!other || !q || other == &traces || !traces.sharesReadings(*other))
+		return nullptr;
+	for (const auto& known : otherPlots)
+		if (known.traces == other)
+			return &known;
+	otherPlots.push_back({other, new ProviderPlotFeed(q, other), new ProviderTreeDrops(q, other)});
+	if (!other->history())
+		other->setHistory(undoHistory);
+	std::weak_ptr<Impl> weak = q->d;
+	QObject::connect(other, &WatchTraces::plottedChanged, q, [weak] {
+		if (const auto p = weak.lock())
+			p->syncPlotRows();
+	});
+	QObject::connect(other, &QObject::destroyed, q, [weak] {
+		const auto p = weak.lock();
+		if (!p)
+			return;
+		std::erase_if(p->otherPlots, [](const OtherPlot& known) {
+			if (known.traces)
+				return false;
+			known.feed->deleteLater();
+			known.drops->deleteLater();
+			return true;
+		});
+		p->syncPlotRows();
+	});
+	// What a project put on it before; on the next turn, for a binding asks here.
+	if (!other->plotted().isEmpty())
+		QMetaObject::invokeMethod(q, [weak] {
+			if (const auto p = weak.lock())
+				p->syncPlotRows();
+		}, Qt::QueuedConnection);
+	return &otherPlots.back();
+}
+
+PlotFeed* DynamicConfiguratorProvider::feedOf(WatchTraces* traces)
+{
+	if (traces == &d->traces)
+		return d->plotFacet;
+	const auto* other = d->otherPlot(traces);
+	return other ? other->feed : nullptr;
+}
+
+TreeDrops* DynamicConfiguratorProvider::dropsOf(WatchTraces* traces)
+{
+	if (traces == &d->traces)
+		return d->dropsFacet;
+	const auto* other = d->otherPlot(traces);
+	return other ? other->drops : nullptr;
+}
 BatchList* DynamicConfiguratorProvider::batch() const
 {
 	return d->batchFacet;
@@ -5674,44 +5818,34 @@ QString DynamicConfiguratorProvider::detailsPath(const QString& row) const
 
 QVariantMap DynamicConfiguratorProvider::defaultsUnder(const QString& row) const
 {
-	auto p = d;
-	int declared = 0, differing = 0;
-	const auto schema = p->schema();
-	if (p->current() && schema.valid() && !p->selection.isEmpty())
-		value_limits::forEachDefault(schema, p->selection, p->valueType,
-		                             [&](const QString& path, const value_limits::Facts& found, std::uint32_t, TypeId) {
-			                             if (!under(path, row))
-				                             return;
-			                             ++declared;
-			                             const auto index = p->values.indexOfPath(path);
-			                             if (index.isValid() &&
-			                                 p->values.data(index, ValueModel::EditorTextRole).toString() != found.defaultText)
-				                             ++differing;
-		                             });
-	return {{QStringLiteral("declared"), declared}, {QStringLiteral("differing"), differing}};
+	return d->values.defaultsUnder(row).map(int(d->replaced.size()));
 }
 
 int DynamicConfiguratorProvider::resetDefaultsUnder(const QString& row)
 {
 	auto p = d;
-	const auto schema = p->schema();
-	if (!p->current() || !schema.valid() || p->selection.isEmpty())
+	const auto found = p->values.defaultsUnder(row);
+	if (!found.known || !p->mutate())
 		return 0;
 	QVector<QPair<QString, QString>> wanted;
-	value_limits::forEachDefault(schema, p->selection, p->valueType,
-	                             [&](const QString& path, const value_limits::Facts& found, std::uint32_t, TypeId) {
-		                             if (under(path, row))
-			                             wanted.append({path, found.defaultText});
-	                             });
-	int set = 0;
-	for (const auto& [path, text] : wanted) {
-		const auto index = p->values.indexOfPath(path);
-		if (!index.isValid() || p->values.data(index, ValueModel::EditorTextRole).toString() == text)
-			continue;
-		if (setScalarText(index, text))
-			++set;
-	}
-	return set;
+	for (const auto& value : found.away)
+		wanted.append({value.path, value.defaultText});
+	const auto before = p->putTogether(wanted);
+	if (before.isEmpty())
+		return 0;
+	p->replaced = before;
+	p->notify();
+	return int(before.size());
+}
+
+int DynamicConfiguratorProvider::takeBackDefaults()
+{
+	auto p = d;
+	if (p->replaced.isEmpty() || !p->mutate())
+		return 0;
+	const auto put = p->putTogether(std::exchange(p->replaced, {}));
+	p->notify();
+	return int(put.size());
 }
 
 QString DynamicConfiguratorProvider::watchRangeRefusal(int row, const QString& text) const
@@ -5809,6 +5943,57 @@ QStringList DynamicConfiguratorProvider::watchDefaultLines(const QVariantList& r
 			lines << model->data(model->index(row, 0), WatchlistModel::NameRole).toString() + QStringLiteral(" = ") + value;
 	}
 	return lines;
+}
+
+// The first Field of those values that a Batch line would write only a part
+// of, or empty: a value inside a struct is written with the whole Field, unless
+// it is all of it. A path no longer on the device is the Batch's to refuse.
+QString DynamicConfiguratorProvider::Impl::writtenWhole(const QStringList& paths) const
+{
+	if (paths.isEmpty())
+		return {};
+	const auto list = endpoints.endpointList();
+	const auto known = schema();
+	QSet<QString> alone; // Fields whose one member is all of them
+	for (const auto& path : paths) {
+		const auto pick = endpoint_paths::resolve(path, list);
+		if (pick.status != QStringLiteral("adds") || !pick.member || alone.contains(pick.matches.first().path))
+			continue;
+		const auto& field = pick.matches.first();
+		const auto* endpoint = known.endpoint(telemetry::descriptor::Category::Field, field.id);
+		const auto members = request_arguments::arguments(known, endpoint ? endpoint->typeId : TypeId{});
+		if (members.size() != 1 || !members.front().scalar)
+			return field.path;
+		alone.insert(field.path);
+	}
+	return {};
+}
+
+QString DynamicConfiguratorProvider::watchDefaultsRefusal(const QVariantList& rows) const
+{
+	const auto* model = qobject_cast<const WatchlistModel*>(d->watch.model());
+	QStringList paths;
+	for (const auto& source : rows)
+		if (const int row = source.toInt(); model && row >= 0 && row < model->count() && !model->defaultText(row).isEmpty())
+			paths << model->data(model->index(row, 0), WatchlistModel::NameRole).toString();
+	const auto field = d->writtenWhole(paths);
+	return field.isEmpty() ? QString{}
+	                       : batchWords("%1 is written whole: the Batch would write zero over its other values. Reset it in Details.")
+	                             .arg(field);
+}
+
+QString DynamicConfiguratorProvider::watchSetRefusal(const QVariantList& rows) const
+{
+	const auto* model = qobject_cast<const WatchlistModel*>(d->watch.model());
+	QStringList paths;
+	for (const auto& source : rows)
+		if (const int row = source.toInt(); watchSetEntry(row).value(QStringLiteral("differs")).toBool())
+			paths << model->data(model->index(row, 0), WatchlistModel::NameRole).toString();
+	const auto field = d->writtenWhole(paths);
+	return field.isEmpty() ? QString{}
+	                       : batchWords("%1 is written whole: the Batch would write zero over its other values. Write each saved "
+	                                    "value from its row's menu.")
+	                             .arg(field);
 }
 
 QString DynamicConfiguratorProvider::watchFormat() const
@@ -6253,9 +6438,14 @@ void DynamicConfiguratorProvider::setHistory(UndoHistory* history)
 {
 	if (d->undoHistory == history)
 		return;
+	UndoHistory* before = d->undoHistory;
 	d->undoHistory = history;
-	// The live Plot's changes and the Batch's go to the same history.
+	// The live Plots' changes and the Batch's go to the same history; a Plot
+	// with one of its own keeps it.
 	d->traces.setHistory(history);
+	for (const auto& other : d->otherPlots)
+		if (other.traces && (!other.traces->history() || other.traces->history() == before))
+			other.traces->setHistory(history);
 	d->batch.setHistory(history);
 	Q_EMIT historyChanged();
 }
@@ -7306,55 +7496,18 @@ bool DynamicConfiguratorProvider::callService()
 bool DynamicConfiguratorProvider::setScalarText(const QModelIndex& index, const QString& value)
 {
 	auto p = d;
-	const bool request = commandSelected() || serviceSelected();
-	// A Field's draft is implicit: the first change opens it, and a draft that
-	// no longer differs from the value read closes itself.
 	if (!p->mutate())
 		return false;
-	const bool draft = p->state->view.editing();
-	if (!request && !draft && !(p->category == 1 && canEdit()))
+	const auto put = p->putText(index, value);
+	if (put == Impl::Put::Refused)
 		return false;
-	const auto node = p->values.node(index);
-	if (!node)
-		return false;
-	const auto closeUnchanged = [&] {
-		if (!request && p->state->view.editing() && !p->state->view.dirty() && p->invalid.isEmpty())
-			p->state->view.cancelEdit();
-	};
-	if (value == p->values.data(index, ValueModel::EditorTextRole).toString()) {
-		// Put back after a text that was no value: that one opened a draft too.
-		p->invalid.remove(index.internalId());
-		closeUnchanged();
-		p->notify();
-		return true;
-	}
-	const auto info = request ? p->state->view.editorInfo(node.value) : p->state->view.info(node.value);
-	if (!info)
-		return false;
-	if (!request && !draft && p->beginDraft() != rt::Status::Ok)
-		return false;
-	bool parsed = false;
-	const auto status =
-	    detail::setScalarText(p->state->view, node.value, info.value.code, value, parsed);
-	const bool valid = parsed && status == rt::Status::Ok;
-	if (valid) {
-		p->invalid.remove(index.internalId());
-		p->updating = true;
-		p->values.updateScalar(index);
-		// An edit clears its cell's "Not applied" line, and the draft is the
-		// user's again rather than the refused one (WL-9 C4).
-		p->values.clearNote(index);
-		p->applyRefused = false;
-		p->updating = false;
-	} else
-		p->invalid.insert(index.internalId());
-	closeUnchanged();
-	if (request && valid)
-		p->staleResponse();
-	p->status = valid ? QStringLiteral("Local draft updated")
-	                  : QStringLiteral("Invalid exact scalar value - draft unchanged");
+	if (put == Impl::Put::Set)
+		p->replaced.clear();
+	p->settleEdit(put == Impl::Put::Set);
+	if (put == Impl::Put::Invalid)
+		p->status = QStringLiteral("Invalid exact scalar value - draft unchanged");
 	p->notify();
-	return valid;
+	return put != Impl::Put::Invalid;
 }
 
 // The Plot's "+ Value" (WL-10b): a typed path as the rows a drop of it
@@ -7396,9 +7549,10 @@ QVariantList plotItems(const P& p, const QString& typed, QString& refusal)
 }
 } // namespace
 
-QVariantMap DynamicConfiguratorProvider::checkPlotPath(const QString& text) const
+QVariantMap DynamicConfiguratorProvider::checkPlotPath(const QString& text, const WatchTraces* on) const
 {
 	auto p = d;
+	const auto& traces = on ? *on : p->traces;
 	QVariantMap out{{QStringLiteral("status"), QStringLiteral("empty")}, {QStringLiteral("message"), QString{}},
 	                {QStringLiteral("words"), QString{}}, {QStringLiteral("count"), 0}, {QStringLiteral("colorIndex"), -1}};
 	const auto typed = path_grammar::pathOfLine(text);
@@ -7412,7 +7566,7 @@ QVariantMap DynamicConfiguratorProvider::checkPlotPath(const QString& text) cons
 	};
 	if (!p->current() || p->updating || p->endpoints.changing())
 		return say(QStringLiteral("refused"), words("Connect to a device to plot its values."));
-	const int plotted = int(p->traces.plotted().size());
+	const int plotted = int(traces.plotted().size());
 	const int free = WatchTraces::limit - plotted;
 	if (free <= 0)
 		return say(QStringLiteral("refused"), words("This Plot is full: take a curve off with ×."));
@@ -7420,7 +7574,7 @@ QVariantMap DynamicConfiguratorProvider::checkPlotPath(const QString& text) cons
 	const auto items = plotItems(*p, typed, refusal);
 	if (items.isEmpty())
 		return say(QStringLiteral("refused"), refusal);
-	const auto plan = dropPlan(items, QStringLiteral("plot"));
+	const auto plan = dropPlan(items, QStringLiteral("plot"), &traces);
 	if (plan.value(QStringLiteral("status")).toString() != QLatin1String("ok"))
 		return say(QStringLiteral("refused"), plan.value(QStringLiteral("refusal")).toString());
 	const auto values = plan.value(QStringLiteral("values")).toStringList();
@@ -7429,7 +7583,7 @@ QVariantMap DynamicConfiguratorProvider::checkPlotPath(const QString& text) cons
 	const bool group = items.first().toMap().value(QStringLiteral("kind")).toString() == QLatin1String("group");
 	out[QStringLiteral("count")] = count;
 	out[QStringLiteral("values")] = values;
-	out[QStringLiteral("colorIndex")] = p->traces.nextColorIndex();
+	out[QStringLiteral("colorIndex")] = traces.nextColorIndex();
 	// Past 8 curves a ninth hue is no longer told apart (dataviz): a new
 	// Plot takes them (Ctrl+Enter, with several Plots).
 	out[QStringLiteral("newPlot")] = plotted + count > 8;
@@ -7442,7 +7596,7 @@ QVariantMap DynamicConfiguratorProvider::checkPlotPath(const QString& text) cons
 	return say(QStringLiteral("adds"), message);
 }
 
-QVariantMap DynamicConfiguratorProvider::plotPaths(const QStringList& lines)
+QVariantMap DynamicConfiguratorProvider::plotPaths(const QStringList& lines, WatchTraces* on)
 {
 	auto p = d;
 	QVariantList items;
@@ -7459,7 +7613,7 @@ QVariantMap DynamicConfiguratorProvider::plotPaths(const QStringList& lines)
 			                                                      : words("Not plotted: %1 - %2").arg(typed, refusal)}};
 		items << found;
 	}
-	return dropOn(items, QStringLiteral("plot"));
+	return dropOn(items, QStringLiteral("plot"), on);
 }
 
 QVector<PathCompletionSource::Endpoint> DynamicConfiguratorProvider::completionEndpoints() const
@@ -7484,7 +7638,14 @@ QVector<PathCompletionSource::Member> DynamicConfiguratorProvider::completionMem
 
 PathCompletionSource::Note DynamicConfiguratorProvider::completionNote(int target, const QString& path, int category) const
 {
+	return completionNote(target, path, category, nullptr);
+}
+
+PathCompletionSource::Note DynamicConfiguratorProvider::completionNote(int target, const QString& path, int category,
+                                                                      const WatchTraces* on) const
+{
 	auto p = d;
+	const auto& traces = on ? *on : p->traces;
 	Note note;
 	if (target == Watchlist) {
 		if (category != 1)
@@ -7500,16 +7661,23 @@ PathCompletionSource::Note DynamicConfiguratorProvider::completionNote(int targe
 			for (const auto& row : model->rows())
 				held += row.name == path && !row.historical;
 		note.words = held == 1 ? words("in Batch") : held > 1 ? words("%L1 in Batch").arg(held) : QString{};
-	} else if (p->traces.isPlotted(path)) {
+	} else if (traces.isPlotted(path)) {
 		note.words = words("on Plot");
-		note.colorIndex = p->traces.colorIndex(path);
+		note.colorIndex = traces.colorIndex(path);
 	}
 	return note;
 }
 
 QVariantMap DynamicConfiguratorProvider::completionCheck(int target, const QString& text) const
 {
-	auto out = target == Watchlist ? checkWatchPath(text) : target == Batch ? checkBatchPath(text) : checkPlotPath(text);
+	return completionCheck(target, text, nullptr);
+}
+
+QVariantMap DynamicConfiguratorProvider::completionCheck(int target, const QString& text, const WatchTraces* on) const
+{
+	auto out = target == Watchlist ? checkWatchPath(text)
+	           : target == Batch   ? checkBatchPath(text)
+	                               : checkPlotPath(text, on);
 	const auto status = out.value(QStringLiteral("status")).toString();
 	// How the row says it, and what Enter does: adds, keeps a row for a path
 	// this device lacks (the Watchlist), shows the row already watched, or
@@ -7832,6 +8000,21 @@ int BatchItemDetails::resetDefaultsUnder(const QString& row)
 	const int set = p->batch.resetDefaultsUnder(row);
 	p->notify();
 	return set;
+}
+
+int BatchItemDetails::takeBackDefaults()
+{
+	auto p = provider_->d;
+	if (!canEdit())
+		return 0;
+	const int put = p->batch.takeBackDefaults();
+	p->notify();
+	return put;
+}
+
+UndoHistory* BatchItemDetails::history() const
+{
+	return provider_->history();
 }
 
 bool BatchItemDetails::setOperation(const QString& operation)

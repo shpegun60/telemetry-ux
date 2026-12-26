@@ -35,7 +35,9 @@ the handler destroys, closes or opens again.
 `TelemetryHistory` and `TelemetryHistoryTraces` have a file in the place of a session:
 over a recording while it is written, their signals are heard by handlers that destroy
 the one that told, the history or the recorder, take the history away, or turn it to
-another file.
+another file. That goes on for as long as handlers act, however long the disk takes to open
+each recording: 24 rounds in which nobody did end it, and what the session and the recorder
+were at then is in the log.
 
 Run with `--sanitize` over sanitized packages it is what finds a use after free; CI
 does both.

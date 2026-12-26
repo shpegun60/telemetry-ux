@@ -323,6 +323,23 @@ int main(int argc, char** argv)
 			settle(100);
 			CHECK(fake.added().size() == 1 && fake.added().first() == QStringList{QStringLiteral("analyzer/Wave")});
 			CHECK(fake.traces()->plotted() == QStringList{QStringLiteral("analyzer/Wave")});
+			// A backend with one Plot: another on its readings is offered nothing, and
+			// nothing is drawn on the first in its place.
+			auto* plot = other->findChild<QQuickItem*>(QStringLiteral("ownPlot"));
+			auto* another = fake.traces()->newPlot(&fake);
+			CHECK(plot && plot->setProperty("traces", QVariant::fromValue(another)));
+			settle();
+			CHECK(!plot->property("adds").toBool() && !named(other->contentItem(), "plotAddChip"));
+			const QVariantMap wave{{QStringLiteral("kind"), QStringLiteral("field")}, {QStringLiteral("path"), QStringLiteral("analyzer/Wave")}};
+			const QVariantMap carried{{QStringLiteral("from"), QStringLiteral("device")}, {QStringLiteral("items"), QVariantList{wave}},
+			                          {QStringLiteral("paths"), QStringList{QStringLiteral("analyzer/Wave")}}};
+			QVariant plan, taken;
+			CHECK(QMetaObject::invokeMethod(plot, "dropPlan", Q_RETURN_ARG(QVariant, plan), Q_ARG(QVariant, QVariant(carried))));
+			CHECK(plan.toMap().value(QStringLiteral("refused")).toBool() &&
+			      plan.toMap().value(QStringLiteral("words")).toString() ==
+			          QStringLiteral("Add these to the Watchlist first; the Plot draws what the Watchlist reads."));
+			CHECK(QMetaObject::invokeMethod(plot, "dropPaths", Q_RETURN_ARG(QVariant, taken), Q_ARG(QVariant, QVariant(carried))));
+			CHECK(!taken.toBool() && fake.added().size() == 1 && another->plotted().isEmpty());
 		}
 
 		// A burst after a pause (Q12): the pause closes at the earliest sample

@@ -112,8 +112,8 @@ struct TraceCurve {
 };
 using TraceCurveList = std::vector<TraceCurve>;
 
-// The curves with QPainter, as TraceView drew them before PL-2: the software
-// scene graph has no GPU, and the checks run on it.
+// The curves with QPainter, where no GPU strokes them: on the software scene graph, which the checks
+// run on, and in a UX built without Qt Canvas Painter (TELEMETRY_UX_BUILD_CANVAS_PAINTER).
 void paintCurves(QPainter* painter, const TraceCurveList& curves);
 } // namespace telemetry::ux
 

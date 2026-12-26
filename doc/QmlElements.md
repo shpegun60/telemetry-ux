@@ -382,7 +382,7 @@ does not import this links no SQL.
 | --- | --- |
 | `file`, `filePath` | a name ending in `.sqlite` in the program's own data folder, or a whole path; and where that is. A recording that is there goes on as another run |
 | `paths`, `interval` | what is kept, and how often each is: 1000. However often others have it read |
-| `active` | a wish: it records while there is a device, and goes on when it is back, the time between a gap. Another device at that address is another run |
+| `active` | a wish: it records while there is a device, and goes on in the same run when it is back, the time between a gap. Another device at that address, or another description of it, is another run |
 | `recording`, `saved`, `runId` | whether it writes now, how many reads of this run are in the file, the run's name there |
 | `problem` | why it does not record though it is active. It is tried again by itself |
 

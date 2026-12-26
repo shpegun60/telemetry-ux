@@ -8,7 +8,7 @@ set(_qml
     details/CommandPanel.qml details/ServicePanel.qml details/EndpointPanel.qml
     details/EndpointTitleRow.qml details/EndpointStatus.qml details/EndpointNotice.qml
     details/EndpointInfoLines.qml details/EndpointFacts.qml details/FormColumns.qml
-    details/ActionButton.qml
+    details/ActionButton.qml details/DefaultsBar.qml
     device_tree/EndpointTreePanel.qml device_tree/EndpointTreeRow.qml watchlist/WatchlistPanel.qml
     controls/PathAddRow.qml controls/PathAddRowCandidate.qml plot/PlotAddChip.qml
     watchlist/WatchAddRow.qml BatchAddRow.qml BatchPanel.qml plot/TracePlot.qml
@@ -51,11 +51,13 @@ set(_sources
     trees/TreeFilter.cpp trees/ColumnArrangement.cpp
     device_tree/DragImages.cpp device_tree/DragImages.hpp device_tree/DeviceTree.cpp
     watchlist/WatchCoverage.cpp watchlist/WatchRows.cpp watchlist/WatchValues.cpp
-    plot/WatchTraces.cpp plot/TraceView.cpp plot/TraceCurves.cpp plot/TraceCurves.hpp
-    plot/FollowEdge.hpp
+    plot/WatchTraces.cpp plot/TraceView.cpp plot/TraceFrame.cpp plot/FollowEdge.hpp
     files/FileContent.cpp files/FileTextModels.cpp files/HexView.cpp files/JsonContent.cpp
     files/DeviceBytes.cpp
     undo/UndoStep.cpp undo/UndoHistory.cpp undo/UndoScope.cpp undo/UndoRouter.cpp)
+if(TELEMETRY_UX_BUILD_CANVAS_PAINTER)
+    list(APPEND _sources plot/TraceCurves.cpp plot/TraceCurves.hpp)
+endif()
 
 # A directory is where a file lies, not part of its name. A QML file keeps its resource name at
 # the module's root, and in the build tree Telemetry/UX/X.hpp is a header of one line that
@@ -78,7 +80,7 @@ set_source_files_properties(
 # module's own files may name them. What a program could use on its own, and every type a host
 # or a test names, stays public (README.md in this directory lists both).
 set_source_files_properties(
-    details/ActionButton.qml BatchAddRow.qml trees/BranchGuide.qml trees/ColumnHeader.qml
+    details/ActionButton.qml details/DefaultsBar.qml BatchAddRow.qml trees/BranchGuide.qml trees/ColumnHeader.qml
     files/DecodedTreeView.qml details/EndpointFacts.qml details/EndpointInfoLines.qml
     details/EndpointNotice.qml details/EndpointStatus.qml details/EndpointTitleRow.qml
     details/FormColumns.qml
@@ -111,8 +113,12 @@ target_include_directories(telemetry_ux_configurator PUBLIC
 target_include_directories(telemetry_ux_configurator PRIVATE . ${_topics})
 target_link_libraries(telemetry_ux_configurator PUBLIC TelemetryUX::core Qt6::Quick Qt6::QuickControls2)
 # Private: Qt Canvas Painter links Qt6::Widgets publicly, and QT_WIDGETS_LIB in a
-# consumer makes QtTest take its QGuiApplication for a QApplication.
-target_link_libraries(telemetry_ux_configurator PRIVATE Qt6::CanvasPainter)
+# consumer makes QtTest take its QGuiApplication for a QApplication. A static library still
+# hands it to every program that links it, one without a plot too.
+if(TELEMETRY_UX_BUILD_CANVAS_PAINTER)
+    target_link_libraries(telemetry_ux_configurator PRIVATE Qt6::CanvasPainter)
+    target_compile_definitions(telemetry_ux_configurator PRIVATE TELEMETRY_UX_CANVAS_PAINTER)
+endif()
 # Motion reads Windows' "Animation effects" (SystemParametersInfo).
 if(WIN32)
     target_link_libraries(telemetry_ux_configurator PRIVATE user32)

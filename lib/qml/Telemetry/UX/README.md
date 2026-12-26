@@ -6,7 +6,7 @@ It has no Telemetry SDK, transport, client, FIFO, Descriptor parser or snapshot
 ownership. The host owns a non-null QObject provider and its models for the
 entire view lifetime. The existing InspectorController is one dynamic provider. The optional
 
-Internal types are not API: `DragImages` (the drag badge's private image folder) and `Listeners` (whether a host hears a panel's signal) are C++ ones that are registered like the rest and may change without notice, and 28 of the module's QML files are marked internal (below).
+Internal types are not API: `DragImages` (the drag badge's private image folder) and `Listeners` (whether a host hears a panel's signal) are C++ ones that are registered like the rest and may change without notice, and so are the QML files marked internal (below).
 
 ## Where the files are
 
@@ -23,7 +23,7 @@ real one. A header that is installed includes another by that public name, so th
 ## Public and internal QML types (frozen in 1.0.0)
 
 The 43 public types of `Telemetry.UX` are frozen with the rest of the API (see [MIGRATION.md](../../../../MIGRATION.md#100-the-api-frozen-december-2026)).
-The 29 internal ones are the implementation details of the panels: the installed `qmldir` says `internal`, so only this module's own files may name them,
+The internal ones are the implementation details of the panels: the installed `qmldir` says `internal`, so only this module's own files may name them,
 and they may change without notice. Nothing was removed.
 
 - **Panels:** `Configurator`, `FieldEditor`, `CommandPanel`, `ServicePanel`, `EndpointPanel`, `EndpointTreePanel`, `WatchlistPanel`, `BatchPanel`, `TracePlot`, `DeviceFilesPanel`, `DeviceTransfersPanel`, `FileViewer`.
@@ -31,7 +31,7 @@ and they may change without notice. Nothing was removed.
 - **Dialogs, toolbars and lines:** `ModbusExportDialog`, `UnsavedChangesDialog`, `FileEditTools`, `UndoButtons`, `UndoNotice`, `LogLine`, `IconToolButton`, `LinkButton`, `FoldTitle`, `ProgressLine`.
 - **Pieces any panel of a program can use:** `ThemedPane`, `PathLabel`, `TypeLabel`, `ErrorGlyph`, `Chevron`, `TreeChevron`, `ValueCell`, `ValuesRow`, `FoldMemory`, `DragBadge`, `DropGhost`.
 - **Styling:** the singletons `Theme` and `Type`.
-- **Internal:** `ActionButton`, `BatchAddRow`, `BranchGuide`, `ColumnHeader`, `DecodedTreeView`, `DescriptorRow`, `DescriptorStrip`, `DeviceFileAccessLetter`, `DeviceFileMenu`, `DeviceFileProperties`, `DeviceFileRow`, `EndpointFacts`, `EndpointInfoLines`, `EndpointNotice`, `EndpointStatus`, `EndpointTitleRow`, `EndpointTreeRow`, `FindBar`, `FormColumns`, `GridCells`, `HouseTree`, `InspectorTable`, `KindIcon`, `KindsMenuItem`, `PathAddRow`, `PathAddRowCandidate`, `PlainToolTip`, `PlotAddChip`, `RowCheckBox`, `RowMenu`, `RowMenuItem`, `RowMenuSeparator`, `TreeGuides`, `TreeRowFill`, `ValueProperties`, `WatchAddRow`.
+- **Internal:** `ActionButton`, `BatchAddRow`, `BranchGuide`, `ColumnHeader`, `DecodedTreeView`, `DefaultsBar`, `DescriptorRow`, `DescriptorStrip`, `DeviceFileAccessLetter`, `DeviceFileMenu`, `DeviceFileProperties`, `DeviceFileRow`, `EndpointFacts`, `EndpointInfoLines`, `EndpointNotice`, `EndpointStatus`, `EndpointTitleRow`, `EndpointTreeRow`, `FindBar`, `FormColumns`, `GridCells`, `HouseTree`, `InspectorTable`, `KindIcon`, `KindsMenuItem`, `PathAddRow`, `PathAddRowCandidate`, `PlainToolTip`, `PlotAddChip`, `RowCheckBox`, `RowMenu`, `RowMenuItem`, `RowMenuSeparator`, `TreeGuides`, `TreeRowFill`, `ValueProperties`, `WatchAddRow`.
 
 The rule the split follows: mark internal only the implementation details of the panels; a standalone universal component that a third-party application could use stays public; remove nothing; that no consumer uses a component today is no reason to make it internal.
 
@@ -600,6 +600,32 @@ either. A `BatchPanel` or `TracePlot` with no facet shows its empty self. A drag
 Device tree is planned and taken by the `drops` facet (`TracePlot.drops`, `BatchPanel.drops`,
 defaulting from `provider.drops`); "Add to the Watchlist" is `TracePlot.watch` (UX-4f).
 
+**Several Plots over one provider** (1.4.0; may still change). `provider.plot.traces.newPlot(parent)` gives another Plot's curves
+on the same readings. Its panel takes the provider as the first one's does, and these curves beside it:
+
+```qml
+Item {
+    id: dock
+    readonly property WatchTraces curves: device.plot.traces.newPlot(dock)
+    TracePlot {
+        anchors.fill: parent
+        provider: device
+        traces: dock.curves
+        newPlotAvailable: host.hasFreePlot
+        onNewPlot: lines => host.openPlot(lines)    // there: device.plot.forPlot(itsCurves).addPaths(lines)
+    }
+}
+```
+
+What is dropped on it or typed in its "+ Value" is drawn on it: all or nothing against its own free curves, one step of Undo in
+the provider's history (unless its traces were given another), nothing added to the Watchlist, and a value that the Watchlist
+does not read is read for it, once for all Plots that show it. `TracePlot` asks the backend for that Plot by its
+`traces`: `PlotFeed.forPlot(traces)` and `TreeDrops.forPlot(traces)` give its feed and its drops, so
+`TracePlot { plot: device.plot.forPlot(curves); drops: device.drops }` does the same. Both are null by default: a backend that does
+not override them has one Plot, and on another the panel offers no "+ Value" and takes a drop through the Watchlist
+(`watch`), or says that the values belong there first. `newPlotAvailable` says that the host can open one more: past 8
+curves "+ Value" then offers a new Plot for what is typed (Ctrl+Enter), and `newPlot(lines)` asks for it.
+
 **A Plot of a program's own samples (Q12).** A program that has numbers and no device makes a
 `PlotFeed` over a `WatchTraces` it owns and appends to it. It needs the package alone, no SDK:
 `find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS configurator style)`, link
@@ -651,7 +677,7 @@ per-path cap and the global cap. `IndependentBatch.cpp` drives `BatchPanel` with
 | --- | --- | --- |
 | `tree` | `DeviceTree` | `endpoints` (the model), `selectedEndpointIndex`, `selectEndpoint(index)`, `revealGroup(path)` and the signal `revealGroupRequested(path)`, the model's descriptions (below), `previews` |
 | `tree.previews` (`previews` on the panel) | `TreePreviews` | `supported`, `interval` (ms), `readNow()`, `setDemand(view, indexes)`, `clearDemand(view)`; null: no Values menu or column |
-| `drops` | `TreeDrops` | `plan(items, target)` and `drop(items, target)` for a drag, the row menu and the keys; target `"watchlist"`, `"plot"` or `"batch"`; null: no drops |
+| `drops` | `TreeDrops` | `plan(items, target)` and `drop(items, target)` for a drag, the row menu and the keys; target `"watchlist"`, `"plot"` or `"batch"`; `forPlot(traces)`: the same with another Plot as `"plot"`; null: no drops |
 | `declarations` | `ValueDeclarations` | `properties(path)` for the row menu's Properties, and its `array` for *Show as a picture*; null: neither |
 
 `modbusMap` is a fifth property of the panel (the 4a facet). A host with a provider writes
@@ -695,7 +721,7 @@ nothing the contract does not say.
 
 | Panel property | Facet | What it carries |
 | --- | --- | --- |
-| `details` | `EndpointDetails` | `selection`, `values`, `responses`, `commandSelected`, `serviceSelected`, `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`, `canEdit`, `retained` (kept from a connection that ended), `status` (the status line), `valueNote`, `switchable`; `setScalarText(index, text)`, `closeValue()`, `setOperation(op)`, `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `path(row)`, `replyProperties(row)`; the signals `readFinished(published)` and `closing()` (the selection is about to be kept: an open editor gives its text now); and the base `connected`, `busy`, `allowMutations` |
+| `details` | `EndpointDetails` | `selection`, `values`, `responses`, `commandSelected`, `serviceSelected`, `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`, `canEdit`, `retained` (kept from a connection that ended), `status` (the status line), `valueNote`, `switchable`; `setScalarText(index, text)`, `closeValue()`, `setOperation(op)`, `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `takeBackDefaults()`, `path(row)`, `replyProperties(row)`; the signals `readFinished(published)` and `closing()` (the selection is about to be kept: an open editor gives its text now); and the base `connected`, `busy`, `allowMutations` |
 | `details.fieldActions` (`fieldActions`) | `FieldActions` | `canRefresh`, `refresh()`, `canApply`, `apply()`, `reading` (the Field's own read is on its way), `beginEdit()`, `cancelEdit()`, `selectionRequiresDiscard`, `outcomeText`, `outcomeNeedsAttention`, the signal `applyFinished(confirmed)`; null: no Read, Cancel or Apply |
 | `details.calls` (`calls`) | `CallActions` | `canExecute`, `executeCommand()`, `canCallService`, `callService()`, `commandOutcomeText`, `serviceOutcomeText`, `...OutcomeNeedsAttention`, the signals `commandFinished`, `serviceFinished`; null: no Execute and no Call |
 
@@ -734,6 +760,14 @@ menu.
 `widestType`, and for the texts `kindText` and `detailBrief`. `EndpointDetails.hpp` says what each is. A backend
 that gives none of them has the facts above the table, at every width.
 
+**The device's defaults.** Where values that take text declare a default, one line stands under their table: a button
+that puts the defaults into the draft or the request, and beside it what the values become ("Kp 2.5, Ki 0.4 and 5 more"),
+or, while the button is grey, why. It sends nothing; Apply, Execute, Call or Execute Batch does. After a press the line
+offers Undo until the next change. A backend has the line as soon as `defaultsUnder("")` answers `declared` above 0; with
+`declared` and `differing` alone it is the button and its count. `known`, `away` and `replaced` in that answer, and
+`takeBackDefaults()`, give it the names, the reasons and Undo; `EndpointDetails.hpp` says what each is. These may still
+change. Nobody turns the line off: with nothing declared it is not there.
+
 `tests/support/PanelFakes.hpp` has `FakeEndpointDetails`, `FakeFieldActions` and `FakeCallActions`;
 `tests/qml_layout/IndependentDetails.cpp` drives `EndpointPanel` with plain `QStandardItemModel`s and
 these - a Field read, edited and applied, a Command executed, a Service called, a panel with no
@@ -751,8 +785,8 @@ Watchlist):
 | --- | --- | --- |
 | `watch` | `WatchValues` | `rows` (the model), `shown` (what the list or tree draws), `active`, `interval` (ms), `intervalMinimum`, `start()`, `stop()`, `refresh()`, `count`, `limit`, `readable`, `pending`, `status`, `pace`, `individual`, `readManySupported`, `requiresExplicitIndividual`, `pushAllowed`, `pushOffered`, `changesWhilePolling`, `revision`; `canAdd` / `addSelection()`, `canAddPaths`, `checkPath(text)`, `addPaths(lines)`, `removeRows(rows)`, `clear()`, `paths()`, `rowOf(path)`; writing a row: `canWrite`, `writing`, `writeOutcome` (an `Outcome`), `writeOutcomeText`, `writeOutcomeAt`, `write(row, text)`, `hold(row, text, reason)`, `dropHeld(row)`, `editPreview`, `editStep`, `rangeRefusal`, the signal `writeFinished(confirmed)`; the Device tree's boxes: `treeBoxes`, `treeState(index)`, `treeRefusal(index)`, `treeTally(index)`, `treeCandidate(index)`, `setTreeWatched(indexes, watched)`, `addTreeRows(indexes)` |
 | `watch.formats` | `WatchFormats` | `format`, `ownCount`, `choose(format)`, `setRowFormat(rows, format)`, `reset()`, `differ()`; null: no format control |
-| `watch.limits` | `WatchLimits` | `limits`, `rangeBeyond`, `setLimits(rows, low, high)`, `defaultLines(rows)`; null: no Limits, no range marks |
-| `watch.sets` | `WatchSets` | `set`, `name`, `save(file, rows)`, `load(file)`, `clear()`, `entry(row)`, `missing()`; null: no parameter sets |
+| `watch.limits` | `WatchLimits` | `limits`, `rangeBeyond`, `setLimits(rows, low, high)`, `defaultLines(rows)`, `defaultsRefusal(rows)`; null: no Limits, no range marks |
+| `watch.sets` | `WatchSets` | `set`, `name`, `save(file, rows)`, `load(file)`, `clear()`, `entry(row)`, `missing()`, `savedRefusal(rows)`; null: no parameter sets |
 | `drops` | `TreeDrops` | the drop's plan and effect (UX-4b) |
 | `declarations` | `ValueDeclarations` | a value's properties (UX-4b) |
 
@@ -987,7 +1021,8 @@ UndoButtons { router: router }
 - **`UndoScope`** (attached): `history` (Ctrl+Z in the area takes that history's
   step - `FileViewer` sets it to its file's), `refusal` (words said instead of
   undoing - `EndpointPanel.undoRefusal` holds Details' own: "Undo does not take
-  back a write. To go back, apply the old value." or, for a Command or Service,
+  back a write. To go back, apply the old value."; over a draft "Nothing is
+  written yet. Cancel puts back the values read."; for a Command or Service
   "Undo does not take back what is sent to the device.") and `inert` (nothing
   at all). The nearest area up from the keys that sets any of them decides,
   but an inert one anywhere up wins. A scope's history that records a step

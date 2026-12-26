@@ -15,11 +15,8 @@
 #include <integration/qt/ConnectionSession.hpp>
 #include <telemetry/Telemetry.hpp>
 #include <telemetry/descriptor/Descriptor.hpp>
+#include "Drags.hpp"
 #include "TcpDemoServer.hpp"
-#include <QtCore/QElapsedTimer>
-#include <QtCore/QJsonArray>
-#include <QtCore/QJsonDocument>
-#include <QtCore/QJsonObject>
 #include <QtCore/QMimeData>
 #include <QtGui/QDrag>
 #include <QtGui/QImage>
@@ -35,7 +32,6 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
-#include <functional>
 #include <memory>
 
 namespace drops_fixture {
@@ -104,6 +100,7 @@ inline constexpr auto descriptorBytes = telemetry::descriptor::packDescriptor<de
 namespace {
 namespace ux = telemetry::ux;
 namespace host = telemetry::integration::qt;
+using namespace drags;
 unsigned checked = 0;
 #define DCHECK(value)                                                                              \
 	do {                                                                                           \
@@ -114,80 +111,12 @@ unsigned checked = 0;
 		}                                                                                          \
 	} while (false)
 
-bool waitFor(const std::function<bool()>& ready)
-{
-	QElapsedTimer clock;
-	clock.start();
-	while (!ready() && clock.elapsed() < 5000)
-		QTest::qWait(5);
-	return ready();
-}
-QQuickItem* find(QQuickItem* root, const QString& name)
-{
-	if (!root)
-		return nullptr;
-	if (root->objectName() == name)
-		return root;
-	for (auto* child : root->childItems())
-		if (auto* found = find(child, name))
-			return found;
-	return nullptr;
-}
-QVariantMap item(const char* kind, const char* path)
-{
-	return {{QStringLiteral("kind"), QString::fromLatin1(kind)}, {QStringLiteral("path"), QString::fromLatin1(path)}};
-}
 QStringList names(QAbstractItemModel* list)
 {
 	QStringList out;
 	for (int row = 0; row < list->rowCount(); ++row)
 		out << list->index(row, 0).data(ux::WatchlistModel::NameRole).toString();
 	return out;
-}
-// A drag from the Device tree as a platform delivers it to a window.
-QMimeData* payload(const QVariantList& items)
-{
-	auto* data = new QMimeData;
-	QJsonArray list;
-	QStringList written;
-	for (const auto& entry : items) {
-		list.append(QJsonObject::fromVariantMap(entry.toMap()));
-		written << entry.toMap().value(QStringLiteral("path")).toString();
-	}
-	const QJsonObject object{{QStringLiteral("from"), QStringLiteral("device")}, {QStringLiteral("items"), list},
-	                         {QStringLiteral("paths"), QJsonArray::fromStringList(written)}};
-	data->setData(QStringLiteral("application/x-telemetry-paths"), QJsonDocument(object).toJson(QJsonDocument::Compact));
-	data->setText(written.join(QLatin1Char('\n')));
-	return data;
-}
-QPoint centre(QQuickItem* item)
-{
-	return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
-}
-void enter(QQuickWindow* window, QPoint at, QMimeData* data)
-{
-	QDragEnterEvent entered(QPointF(at), Qt::CopyAction, data, Qt::LeftButton, Qt::NoModifier);
-	QCoreApplication::sendEvent(window, &entered);
-	QDragMoveEvent moved(QPointF(at), Qt::CopyAction, data, Qt::LeftButton, Qt::NoModifier);
-	QCoreApplication::sendEvent(window, &moved);
-	QTest::qWait(60);
-}
-bool drop(QQuickWindow* window, QPoint at, QMimeData* data)
-{
-	QDropEvent dropped(QPointF(at), Qt::CopyAction, data, Qt::LeftButton, Qt::NoModifier);
-	QCoreApplication::sendEvent(window, &dropped);
-	QTest::qWait(60);
-	// The window forgets this drag; the next one enters afresh.
-	QDragLeaveEvent left;
-	QCoreApplication::sendEvent(window, &left);
-	QTest::qWait(30);
-	return dropped.isAccepted();
-}
-void leave(QQuickWindow* window)
-{
-	QDragLeaveEvent left;
-	QCoreApplication::sendEvent(window, &left);
-	QTest::qWait(30);
 }
 } // namespace
 

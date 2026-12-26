@@ -41,14 +41,15 @@ FocusScope {
     property var completionSource: provider
     property var facet: provider
 
-    // Where the typed text is checked when there is no provider to list and check
-    // it (a host with a facet of its own): an object with checkPath(text), the
-    // answer {status ("adds" to be added), words or message}. Null: the provider's
-    // completion alone.
+    // Where the typed text is checked when nothing lists and checks it (no
+    // provider, or one that is no PathCompletionSource): an object with
+    // checkPath(text), the answer {status ("adds" to be added), words or
+    // message}. Null: the provider's completion alone.
     property var checker: null
     function checked(text) {
-        if (provider || !checker)
-            return completion.check(text)
+        const listed = completion.check(text)
+        if (!checker || listed.status !== "empty" || text.trim().length === 0)
+            return listed
         const said = checker.checkPath(text) || ({})
         return Object.assign({}, said, {
             enter: said.enter !== undefined ? said.enter : said.status === "adds" ? "add" : "",
@@ -75,6 +76,10 @@ FocusScope {
     property real plusWidth: Type.indent
     property int plusAlignment: Text.AlignHCenter
     property real textX: plusX + plusWidth + Type.tight
+    // What the host keeps right under the row (the Plot's "Plot in a new Plot"):
+    // the list opens below it, or it would cover it.
+    property real heldBelow: 0
+    onHeldBelowChanged: if (popup.visible) popup.place()
     // Words the adapter adds at the end of the check line.
     property string checkTail: ""
     // A refusal said while the field is still empty ("This Plot is full").
@@ -613,7 +618,7 @@ FocusScope {
                 // Under the field and its line, or above when the window has no room.
                 function place() {
                     const below = addRow.Window.height - field.mapToItem(null, 0, field.height).y
-                    const under = field.height + (checkRow.visible ? checkRow.height : 0)
+                    const under = field.height + (checkRow.visible ? checkRow.height : 0) + addRow.heldBelow
                     y = below >= under + height + Type.tight ? under : -height
                 }
                 onAboutToShow: place()

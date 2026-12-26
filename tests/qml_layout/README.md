@@ -43,6 +43,11 @@ the Menu key and Shift+F10, the actions refused while polling, and `find()` with
 Enter (a Field is watched, a Command opens its details) and the arrow keys
 between the search field and its results.
 
+`TracePlot.cpp` also holds the curves as the processor draws them (`paintCurves()`, for the software scene graph and
+a UX built without Qt Canvas Painter), a line in strips: flat, lively, steep, noisy, stepped, cut by its area and
+broken by gaps, at four scales and four widths, each against the line drawn whole; not one pixel may differ by more
+than 2 of 255 (none differs at all), and a lively line may take at most half of the whole line's time (it takes a quarter).
+
 `ValueCell.cpp` drives the value cell Details and the Batch share (BA-4) alone,
 over fake rows: a value until clicked, hovered with its pencil in the gap after
 it, one row tall open or not, live text, the type's words only for text that is
@@ -229,3 +234,10 @@ the values from the List to the Tree and back and at another text size. It relie
 `WatchLook`, `Bulk`, `TreeActions`, `DeviceTreeKinds` and `DeviceTreeNamed` keep their flat watch
 members and hand the panel a `ScriptedWatch` (`tests/support/ScriptedWatch.hpp`), a `WatchValues`
 over any object that has them.
+
+`DetailsDefaults.cpp` holds the device's defaults under Details' table (DF-1) over the real provider of an in-process
+device: the button's words and what stands beside it from 280 to 900 px, a press that writes nothing, Apply after it, Undo
+with typed text, every grey state with its reason, a Command, a Service and a Batch's item, the order of Tab, a click
+with an editor open above the button, a refusal that goes with its value, the line at the lower edge of a pane too low for
+its table, numbers that are easily taken for others, 200 values told once, and the Watchlist's items for members of a struct: the defaults' and a parameter set's.
+It goes on after a failure and names each. A part runs alone: `telemetry_qml_details_defaults <output> "waiting"`.
