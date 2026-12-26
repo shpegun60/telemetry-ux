@@ -439,8 +439,9 @@ def first_there(path):
     return path
 
 
-def may_write(folder):
-    """Whether this person may make files in a folder that is there, without making one; True when it cannot be told."""
+def may_write(folder, folders_only=False):
+    """Whether this person may make files and folders in a folder that is there, without making one; True when it cannot be told.
+    folders_only: folders are enough, as for a new one with everything in it. Windows gives everybody that much on C:\\."""
     if os.name != 'nt':
         return os.access(folder, os.W_OK | os.X_OK)
     try:
@@ -454,7 +455,7 @@ def may_write(folder):
                                    wintypes.DWORD, wintypes.HANDLE)
     add_file, add_folder, share_all, open_existing, a_folder, denied = 0x2, 0x4, 0x7, 3, 0x02000000, 5
     # Opened with the right to add to it: Windows says yes or no, and nothing is added.
-    handle = kernel.CreateFileW(str(folder), add_file | add_folder, share_all, None, open_existing, a_folder, None)
+    handle = kernel.CreateFileW(str(folder), add_folder if folders_only else add_file | add_folder, share_all, None, open_existing, a_folder, None)
     if handle == wintypes.HANDLE(-1).value:
         return ctypes.get_last_error() != denied
     kernel.CloseHandle(wintypes.HANDLE(handle))
@@ -507,7 +508,7 @@ def folder_problems(given, name_is_good):
     there = first_there(output)
     if not there.exists():
         problems.append(Refused('refused', 'There is no drive ' + str(there)))
-    elif there.is_dir() and not may_write(there):
+    elif there.is_dir() and not may_write(there, folders_only=not output.exists()):
         problems.append(Refused('not-permitted', 'You may not create files in ' + str(there), folder=str(there)))
     return output, problems
 

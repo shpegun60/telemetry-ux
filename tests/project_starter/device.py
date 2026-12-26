@@ -220,14 +220,14 @@ def controls(check, producer, output, codegen):
     else:
         shut.chmod(0o555)
     try:
-        with instead(**({} if really else {'may_write': lambda folder: False})):
+        with instead(**({} if really else {'may_write': lambda folder, **only: False})):
             before = tree(shut)
             state, facts = ask(*own, '--name', 'Pump', '--output', shut / 'Pump', '--plan')
             check(problems(facts) == ['not-permitted'] and facts['problems'][0]['folder'] == str(shut), 'Not permitted, said beforehand')
             check(ask(*own, '--name', 'Pump', '--output', shut / 'Pump')[0] == 'not-permitted' and tree(shut) == before, 'Not permitted, and nothing made')
         if really:
             # It comes to that only while the files are written.
-            with instead(may_write=lambda folder: True):
+            with instead(may_write=lambda folder, **only: True):
                 state, facts = ask(*own, '--name', 'Pump', '--output', shut / 'Pump')
             check(state == 'not-permitted' and facts['left'] == [] and tree(shut) == before, 'Not permitted after all')
     finally:
@@ -245,6 +245,32 @@ def controls(check, producer, output, codegen):
             check(state == 'created' and len(list(own_folder.iterdir())) == 7 and [each.name for each in shut.iterdir()] == ['Own'], 'Made as planned: ' + state)
         finally:
             rights('/remove:d', '*S-1-1-0') if WINDOWS else shut.chmod(0o755)
+
+    # Where folders may be made and no files, as Windows has it for everybody on C:\, a new program is a new folder.
+    if WINDOWS:
+        rights('/deny', '*S-1-1-0:(WD)')
+        try:
+            _, facts = ask(*own, '--name', 'Beside', '--output', shut / 'Beside', '--plan')
+            check(facts['problems'] == [], 'Nothing is in the way of a new folder where files may not be made: ' + str(facts['problems']))
+            state, _ = ask(*own, '--name', 'Beside', '--output', shut / 'Beside')
+            check(state == 'created' and sorted(each.name for each in shut.iterdir()) == ['Beside', 'Own'], 'It is made: ' + state)
+        finally:
+            rights('/remove:d', '*S-1-1-0')
+        rights('/deny', '*S-1-1-0:(AD)')
+        try:
+            _, facts = ask(*own, '--name', 'Pump', '--output', shut / 'Pump', '--plan')
+            check(problems(facts) == ['not-permitted'], 'And where files may be made and no folders, it is not permitted')
+        finally:
+            rights('/remove:d', '*S-1-1-0')
+        # The folder that it proposes itself, on this computer's own drive: a plan writes nothing.
+        import ctypes
+        if ctypes.windll.shell32.IsUserAnAdmin():
+            print('Skipped: a plan for C:\\Projects as an ordinary user, for this runs with the rights of an administrator')
+        else:
+            drive = os.environ.get('SystemDrive', 'C:') + '\\Projects\\'
+            name = next(name for name in ('Pump', 'Pump9871', 'Pump9872') if not os.path.exists(drive + name))
+            _, facts = ask(*own, '--name', name, '--output', drive + name, '--plan')
+            check(facts['problems'] == [] and not os.path.exists(drive + name), f'An ordinary user may make {drive}{name}: ' + str(facts['problems']))
 
     # Somebody else's file comes to be there just before ours: theirs stays, and ours are taken away.
     really_moved = module.move

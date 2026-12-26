@@ -16,6 +16,9 @@ rem By its variable the path reaches Python whole, whatever letters are in it.
 set "TELEMETRY_INSTALL=%~dp0telemetry-ux\packaging\archive\install.py"
 set "SETUP=%~dp0telemetry-sdk\CreateClientCode.bat"
 set "ENDED=1"
+rem A line with `call` is read twice, which would change a %% or a ^ in it: what comes from outside stands in variables, and
+rem their names are written so that the second reading puts them in.
+set GIVEN=%*
 echo.
 if not exist "%TELEMETRY_INSTALL%" goto not_unpacked
 
@@ -30,14 +33,14 @@ if not "%~1"=="" goto over
 echo   You are asked before anything is installed. Press a key for the question.
 pause >nul
 rem The SDK's own window for it, which downloads nothing before Y.
-call "%SETUP%" --python-only
+call "%%SETUP%%" --python-only
 call :look
 if not defined FOUND goto over
 cls
 echo.
 
 :start
-call %FOUND% -I -B -c "import os, runpy; runpy.run_path(os.environ['TELEMETRY_INSTALL'], run_name='__main__')" %*
+call %%FOUND%% -I -B -c "import os, runpy; runpy.run_path(os.environ['TELEMETRY_INSTALL'], run_name='__main__')" %%GIVEN%%
 set "ENDED=%errorlevel%"
 
 :over
@@ -57,17 +60,20 @@ goto over
 rem Each Python is run and asked: Windows has a python.exe that only opens the Store.
 set "FOUND="
 set "TOO_OLD="
-call :try py -3
-call :try python
-call :try python3
-for /d %%P in ("%LocalAppData%\Programs\Python\Python3*" "%ProgramFiles%\Python3*") do call :try "%%~P\python.exe"
+set TRY=py -3
+call :try
+set TRY=python
+call :try
+set TRY=python3
+call :try
+for /d %%P in ("%LocalAppData%\Programs\Python\Python3*" "%ProgramFiles%\Python3*") do set TRY="%%~P\python.exe"& call :try
 exit /b
 
 :try
 rem 0: good. 31xx: Python 3.xx is too old. Anything else: there is none.
 if defined FOUND exit /b
-call %* -I -c "import sys; m = sys.version_info[1]; sys.exit(3100 + m if m < 10 else 0)" >nul 2>&1 <nul
+call %%TRY%% -I -c "import sys; m = sys.version_info[1]; sys.exit(3100 + m if m < 10 else 0)" >nul 2>&1 <nul
 set "SAID=%errorlevel%"
-if "%SAID%"=="0" set FOUND=%*
+if "%SAID%"=="0" set FOUND=%TRY%
 if %SAID% geq 3100 if %SAID% leq 3109 if not defined TOO_OLD set "TOO_OLD=3.%SAID:~-1%"
 exit /b
