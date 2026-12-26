@@ -9,6 +9,7 @@
 #include <Telemetry/TelemetrySession.hpp>
 #include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
 #include <Telemetry/UX/DynamicModels.hpp>
+#include <Telemetry/UX/EndpointDetails.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <integration/tcp/DeviceServer.hpp>
 #include <telemetry/Telemetry.hpp>
@@ -846,11 +847,14 @@ void menus()
 	closed();
 
 	// Details of a Field that is one, and of a struct with arrays inside.
+	unsigned read = 0;
+	QObject::connect(provider.details(), &ux::EndpointDetails::readFinished, details, [&read] { ++read; });
 	const auto details_of = [&](const char* path) {
+		const auto before = read;
 		CHECK(provider.tree()->selectEndpoint(provider.tree()->indexOfPath(QString::fromLatin1(path))));
-		// It is read once by itself, and the answer makes the rows anew: a menu
-		// opened before goes with its row.
-		CHECK(await([&] { return !provider.busy(); }));
+		// It is read once by itself, begun a moment later, and the answer makes
+		// the rows anew: a menu opened before goes with its row.
+		CHECK(await([&] { return read > before && !provider.busy(); }));
 		calm(bench.window);
 		calm(bench.window);
 		auto* rows = named(details, QStringLiteral("valueTree"));
