@@ -1,6 +1,9 @@
 // A device's value read, watched and written by a program of the console: the typed
-// reader with no QML and no window, over a device served here. MIT.
+// reader with no QML and no window, over a device served here; and a log of what became of the
+// connection and of the write. MIT.
 #include <Telemetry/UX/ConnectionReading.hpp>
+#include <Telemetry/UX/EventLog.hpp>
+#include <Telemetry/UX/SessionProblems.hpp>
 #include <Telemetry/UX/ValueReader.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <integration/tcp/DeviceServer.hpp>
@@ -57,6 +60,18 @@ int main(int argc, char** argv)
 	ux::ConnectionReading reading(session);
 	ux::ValueReader reader(reading);
 	reader.allow(true);
+	ux::LogModel log;
+	ux::ProblemsModel problems(&log);
+	ux::SessionProblems adapter(&session, &problems);
+	reader.tellWrites([&log](const ux::WriteNews& news) {
+		ux::LogEvent event;
+		event.result = news.outcome;
+		event.path = news.path;
+		event.values = QStringLiteral("= ") + news.value;
+		event.text = news.words;
+		event.key = QString::number(news.number);
+		log.post(event);
+	});
 	Shown volts, gain, nothing;
 	const auto voltagePath = QStringLiteral("m/Voltage"), gainPath = QStringLiteral("m/Config.gain"), nothingPath = QStringLiteral("m/Nothing");
 	volts.state = reader.add(voltagePath, volts);
@@ -79,6 +94,9 @@ int main(int argc, char** argv)
 	good = good && say("the device gone", await([&] { return !volts.state.available; }) && volts.state.text == QStringLiteral("231"));
 	good = good && session.connectTcpReference(QStringLiteral("127.0.0.1"), listener.port());
 	good = good && say("and back", await([&] { return volts.state.available && gain.state.available; }));
+	good = good && say("in the log", await([&] { return log.count() == 1; }) && log.newest() == QStringLiteral("m/Config.gain = 2.5  written"));
+	listener.close();
+	good = good && say("its loss too", await([&] { return problems.errorCount() == 1; }) && log.count() == 2 && log.errorCount() == 1);
 	reader.remove(voltagePath, volts);
 	reader.remove(gainPath, gain);
 	reader.remove(nothingPath, nothing);

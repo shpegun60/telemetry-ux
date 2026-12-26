@@ -10,6 +10,31 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## 1.7.0
+
+Compatible: an application changes nothing. All that is new *may still change*.
+
+- **A session keeps a log**, `TelemetrySession.log`: the connection, every write and every call of its elements and panels, with the
+  reason where one was not done, and what is wrong now. Lines of your own go into it with `add()`, `warning()` and `error()`, and
+  `TelemetryProblem` says what is wrong as long as a condition holds.
+  [The log, and what is wrong now](doc/QmlElements.md#the-log-and-what-is-wrong-now).
+- **`TelemetryLogPanel`, `TelemetryProblemsPanel` and `TelemetryProblemsButton`** show it. They came from the Telemetry client.
+- **For a program that uses the models by itself**, `LogModel`, `LogFilterModel` and `ProblemsModel`:
+  - `text()` and `saveTo()` write the day before the time, `2026-12-26 14:02:07`: a line in a file has to say it.
+  - `text([])` and `saveTo(file, [])` are nothing. They were the whole log, so a filter that found nothing saved everything.
+    `text()` without an argument is the whole log. `ProblemsModel.text([])` is all problems, as it was.
+  - The filter takes what is typed as words, each looked for by itself: `refused 28` finds "= 28 refused". It was one phrase.
+    It looks through the whole list of an event, not the first 20 lines of it, and for `13:12` in the time.
+  - `added(line)` tells every event once, an operation when it has ended. `appended()` never told how one ended that took longer than
+    a second.
+  - `clear()` can be undone, `post()` takes events from any thread, `record()` gives the line's number.
+  - The connection's problem keeps its reason while the connection is made again; "Connection dropped." stood there meanwhile.
+  - Two providers of one session wrote over each other's lines in one log: the keys of `operationOutcome()` are of the whole program now.
+- **The headers `Telemetry/UX/EventLog.hpp` and `SessionProblems.hpp` are where they were**, and come with `TelemetryUX::core` and
+  `TelemetryUX::reading` now, so a program without a window has them.
+- The window of [your device in 15 minutes](doc/YourDeviceIn15Minutes.md) has the log at its bottom. A project made before gets it with one line:
+  `TelemetryLogPanel { log: Device.log; Layout.fillWidth: true; Layout.preferredHeight: 185 }`.
+
 ## 1.5.0, with SDK 1.3.0 (December 2026)
 
 Compatible: an application changes nothing. It is released with SDK 1.3.0, whose calls by name the new project uses.

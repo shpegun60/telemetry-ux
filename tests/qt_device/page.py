@@ -281,6 +281,10 @@ def main():
         after('Main.qml', command, field + '    Timer { interval: 200; running: true; repeat: true; onTriggered: if (uptime.available)'
               ' console.log("uptime", uptime.text, uptime.unit, "missing", Device.missing.length) }\n')
         after('Main.qml', 'Theme.textMuted // quiet: it is not read now\n        }\n', label)
+        # The alarm, and the button that counts it, in the place of the bar's line.
+        shown, alarm, bar = blocks(part('### What happened'), 'qml')
+        after('Main.qml', command, alarm)
+        change('Main.qml', '        TelemetryConnectionBar { session: Device; Layout.fillWidth: true; links: [SerialLink {}] }\n', bar)
         after('Device.qml', '    reconnectInterval: 2000\n', automatic)
         run('cmake --build --preset here', project)
         started, port = device()
