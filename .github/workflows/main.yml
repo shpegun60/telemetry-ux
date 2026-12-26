@@ -1,0 +1,34 @@
+# What comes into main has been through everything on its pull request: a merge here moves main to that very commit.
+# So it is not run a second time. A commit that has not, as the button on a pull request's page makes one, is. MIT.
+name: Main holds a checked commit
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  checked:
+    name: This commit has been checked whole
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Ask for the check that waits for all the others, and begin it where there is none
+        run: |
+          set -euo pipefail
+          passed=$(gh api --method GET "repos/$GH_REPO/commits/$GITHUB_SHA/check-runs" \
+            -f check_name='Exact SDK + UX integration' -f filter=all \
+            --jq '[.check_runs[] | select(.conclusion == "success" and .app.slug == "github-actions")] | length')
+          if [ "$passed" -gt 0 ]; then
+            echo "Checked whole on its pull request: $GITHUB_SHA"
+          else
+            echo "::warning::Nobody has checked $GITHUB_SHA whole. The run begins now: wait for it before a tag."
+            gh workflow run ci.yml --ref main
+          fi

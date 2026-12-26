@@ -2,8 +2,7 @@
 name: Installed consumers
 
 on:
-  push:
-    branches: [main]
+  # A push to main: main.yml, which begins this one only for a commit that has not been through it.
   pull_request:
   workflow_dispatch:
   workflow_call:
@@ -18,7 +17,7 @@ on:
         default: ''
 
 concurrency:
-  # A newer push to a pull request ends the run of the older one; main keeps every run.
+  # A newer push to a pull request ends the run of the older one; a run asked for by hand or by main.yml is kept.
   group: installed-consumers-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 

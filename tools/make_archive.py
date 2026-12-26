@@ -97,8 +97,9 @@ def main(argv=None):
     if len(long) > LONGEST:
         raise SystemExit(f'Too long for Windows, {len(long)} letters: {long}')
 
-    # Everything has the day of the commit: a zip has no time zone, so it is said in UTC.
-    when = time.gmtime(int(git(UX, 'show', '-s', '--format=%ct', 'HEAD')))[:6]
+    # Everything has one day, two before the commit's. A zip has no time zone: with the commit's own time the files would be
+    # hours ahead where it is unpacked west of here on the day of the release.
+    when = (*time.gmtime(int(git(UX, 'show', '-s', '--format=%ct', 'HEAD')) - 2 * 24 * 3600)[:3], 0, 0, 0)
     folder = f'telemetry-ux-{version}/'
     args.output.mkdir(parents=True, exist_ok=True)
     target = args.output / f'telemetry-ux-{version}.zip'
