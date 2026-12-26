@@ -211,6 +211,13 @@ ThemedPane {
             serialPort.editText = link.portName
             serialPort.listing = false
         }
+        // Whether the computer has that port, as far as its list can say: a path like
+        // /dev/serial/by-id/... is another name of one, and Windows takes com6 for COM6.
+        function listed(name) {
+            const plain = name.replace(/^\/dev\//, "")
+            const same = Qt.platform.os === "windows" ? port => port.toUpperCase() === plain.toUpperCase() : port => port === plain
+            return plain.indexOf("/") >= 0 || ports.some(same)
+        }
         function type(property, value) {
             typing = true
             link[property] = value
@@ -251,8 +258,10 @@ ThemedPane {
         function onLinkChanged() {
             // The program chose one of them itself.
             const at = bar.session.link ? own.ways.indexOf(bar.session.link) : -1
-            if (own.begun && own.ways.length > 0 && (at >= 0 || !bar.session.link))
+            if (own.begun && own.ways.length > 0 && (at >= 0 || !bar.session.link)) {
                 own.way = at + 1
+                own.show()
+            }
         }
     }
     Connections {
@@ -475,7 +484,7 @@ ThemedPane {
             text: !own.serial || own.held || own.problem.length > 0 ? ""
                 : own.link.portName.length === 0
                   ? (own.ports.length === 0 ? qsTr("No serial port on this computer. Plug the device in, or type the port's name.") : "")
-                : own.ports.indexOf(own.link.portName.replace(/^\/dev\//, "")) >= 0 ? ""
+                : own.listed(own.link.portName) ? ""
                 : qsTr("The computer does not list this port now. Plug the device in, or choose another.")
             color: Theme.textSecondary
             wrapMode: Text.Wrap

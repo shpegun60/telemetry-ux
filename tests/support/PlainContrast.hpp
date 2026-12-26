@@ -12,6 +12,7 @@
 #include <QtGui/QImage>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
+#include <QtTest/QTest>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -44,6 +45,9 @@ inline Found look(QQuickWindow* window, QQuickItem* root)
 		if (!item->isVisible() || !item->isEnabled())
 			return;
 		opacity *= item->opacity();
+		// Faded away: nobody is meant to read it.
+		if (opacity < 0.05)
+			return;
 		const QRectF place = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
 		if (item->clip())
 			seen &= place;
@@ -77,6 +81,17 @@ inline Found look(QQuickWindow* window, QQuickItem* root)
 			walk(child, seen, opacity);
 	};
 	walk(root, QRectF(0, 0, window->width(), window->height()), 1);
+	return found;
+}
+
+// The same once nothing fades in or out any more: an accent over a new time does, for a moment.
+inline Found settled(QQuickWindow* window, QQuickItem* root)
+{
+	auto found = look(window, root);
+	for (int again = 0; again < 10 && !found.unreadable.isEmpty(); ++again) {
+		QTest::qWait(300);
+		found = look(window, root);
+	}
 	return found;
 }
 } // namespace plain_contrast

@@ -284,6 +284,13 @@ def main():
         check(facts == {'library': 'Telemetry', 'folder': str(upper)}, 'Which library, and where it was looked for')
         asked('older', output / 'json-none', '--sdk-prefix', layout_prefixes['lib'][0], '--ux-prefix', layout_prefixes['lib'][1],
               '--qt-prefix', fake_qt, state='library-older')
+        # An option that is missing or unknown is an answer too, and nothing but the object is said.
+        for label, options, words in (('no-name', ('--target', 'qt-device', '--output', output / 'json-none'), '--name'),
+                                      ('no-such-target', ('--target', 'qt', '--name', 'A', '--output', output / 'json-none'), 'qt-device'),
+                                      ('no-such-option', ('--target', 'qt-device', '--name', 'A', '--output', output / 'json-none', '--colour'),
+                                       '--colour')):
+            answer = json.loads(run('json-' + label, [sys.executable, '-B', producer / 'tools/create_project.py', '--json', *options], expected=1))
+            check(answer['state'] == 'refused' and answer['facts'] == {} and words in answer['detail'], 'Said as data: ' + label)
         check(not (output / 'json-none').exists(), 'A refusal to a program writes nothing either')
         # A program for a device needs telemetry_program() and the serial port of the package.
         prefixes = layout_prefixes['lib']

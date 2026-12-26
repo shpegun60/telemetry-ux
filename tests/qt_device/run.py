@@ -65,4 +65,6 @@ with Installed(__doc__) as check:
     # The device's file is a firmware's too.
     if re.search(r'#include\s*<(?:Qt|integration/)', (DEVICE / 'Device.hpp').read_text(encoding='utf8')):
         raise RuntimeError('Device.hpp knows of Qt or of a transport')
-    check.run_check('check', 'telemetry_qt_device_check', 'Qt device', 40, check.out / 'device' / ('training-device' + SUFFIX))
+    check.run_check('check', 'telemetry_qt_device_check', 'Qt device', 70, check.out / 'device' / ('training-device' + SUFFIX))
+    # The same window without `allowChanges: true`: whatever is pressed, the device is not changed.
+    check.run_check('check', 'telemetry_qt_device_shows', 'Qt device', 10)

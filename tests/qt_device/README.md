@@ -15,7 +15,11 @@ What it holds: the device alone takes what it should and refuses what it should 
 from its bar, by the keyboard; the reading, the script, the slider with the device's range; the class in C++ reads, changes and
 writes, and says what the device refused; the Command; the plot draws both values; a window of 480 px has everything inside; the device
 stopped is said and found again without a hand; a second program is told that the device is taken; and with another firmware the
-window says which names it does not have. A QML warning fails it.
+window says which names it does not have. Then a device that counts what it is asked to change, and may say no: every control is
+pressed, and the line under the buttons says what became of the thing done last, whoever did it. A QML warning fails it.
+
+The same window is built once more without the line `allowChanges: true`, which the page calls a program that only shows. Every control is
+pressed by the mouse and the keyboard, off or not, and the C++ class is called by itself: the device must count no write and no call.
 
 It also holds [the page](../../doc/YourDeviceIn15Minutes.md) to the template: every block of code under a file's name must stand in
 that file word for word, and so must the ones in the training device's README.

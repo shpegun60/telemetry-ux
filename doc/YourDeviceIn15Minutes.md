@@ -98,12 +98,13 @@ An element names what it is about, a widget uses the element:
             Slider {
                 from: limit.low ?? 0; to: limit.high ?? 1; value: limit.wanted ?? 0
                 enabled: limit.writable && limit.value !== undefined
-                onMoved: limit.write(value)
+                onMoved: { last = limit; limit.write(value) }
             }
             Label { text: limit.text + " " + limit.unit }
 ```
 
-The device says the range and the unit; the values are read by themselves, twice a second. Show the unit beside the number: see
+The device says the range and the unit; the values are read by themselves, twice a second. `last` is a property of the window: the
+line under the buttons says what became of the thing used last. Show the unit beside the number: see
 [any firmware, or only one](#any-firmware-or-only-one). Everything an element has is in
 [A device's program in QML](QmlElements.md).
 
@@ -114,6 +115,9 @@ The device says the range and the unit; the values are read by themselves, twice
 [`Heating.cpp`](../examples/qt_device/Heating.cpp):
 
 ```cpp
+	// connection() goes past allowChanges, which the elements in QML ask by themselves: ask it here.
+	if (!session->allowChanges()) return say("This program does not change the device.");
+	say({}); // what was said of the time before
 	const auto limit = session->connection()->endpoint("room/Limit");
 	limit.read<float>(this, [this, limit](const auto& now) {
 		if (!now) return say(now.problem());
@@ -122,6 +126,9 @@ The device says the range and the unit; the values are read by themselves, twice
 		});
 	});
 ```
+
+**The first line belongs into every function that writes or calls.** `allowChanges` in `Device.qml` is the program's word whether it may
+change the device. The elements and the panels ask it by themselves; `connection()` is the bare connection and does not.
 
 `problem()` says in words why something was not done: "the device does not take this value". A write that was cut off *may* have been
 done, and is never repeated by itself. A name with a mistake is in the log, also when nobody looks at the answer. In QML:
@@ -221,7 +228,7 @@ import Telemetry.Recording
 
 Nothing is written while the device is away, and nothing is sent later: a control that cannot act is grey. There are no
 passwords: whoever sits at the window may do what the window offers. A program without `allowChanges: true` in `Device.qml` only
-shows.
+shows: its controls are grey, and its C++ asks before it writes, as [`Heating`](#a-calculation-in-c) does.
 
 ## Join it to a project of your own
 
@@ -427,6 +434,8 @@ the new one, and git takes it. (It needs Python 3.10 to build now. In a project 
 
 void Heating::warmer()
 {
+	if (!session->allowChanges()) return say("This program does not change the device.");
+	say({});
 	const thermostat::Device device(*session->connection());
 	device.room.Limit.read(this, [this, device](const auto& now) {
 		if (!now) return say(now.problem());

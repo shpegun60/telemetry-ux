@@ -41,6 +41,10 @@ CASES = {
     'Qt not told': (MODULE.format(files='Main.qml Device.qml') + 'telemetry_program(slip)',
                     'Device.qml says `pragma Singleton`, and Qt has to be told so too'),
     'one not told': (MODULE.format(files='Main.qml Hall.qml') + LINE.format(files='Device.qml'), 'telemetry_program(slip CONNECTION Hall.qml)'),
+    'made by the build': ('add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Colours.qml"\n'
+                          '    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/Main.qml" "${CMAKE_CURRENT_BINARY_DIR}/Colours.qml")\n'
+                          'set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/Colours.qml" PROPERTIES QT_RESOURCE_ALIAS Colours.qml)\n'
+                          + MODULE.format(files='Main.qml "${CMAKE_CURRENT_BINARY_DIR}/Colours.qml"') + LINE.format(files='Device.qml'), None),
     'a slip': (MODULE.format(files='Main.qml') + 'telemetry_program(slip Device.qml)', 'not understood: Device.qml'),
 }
 

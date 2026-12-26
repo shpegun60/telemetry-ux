@@ -41,7 +41,7 @@ and with 0 when the project was made, else 1. `detail` is the words above; the n
 | `folder-letters` | `part`: the one that Qt's tool does not find |
 | `no-library` | `library` (`Telemetry`, `TelemetryUX`, `Qt6`), `folder` |
 | `library-older`, `library-without-serial` | `folder` |
-| `refused`, `failed` | none: the options contradict each other or a path is not taken; the disk |
+| `refused`, `failed` | none: an option is missing, unknown or contradicts another, or a path is not taken; the disk |
 
 ## Qt Creator: connect to a device
 

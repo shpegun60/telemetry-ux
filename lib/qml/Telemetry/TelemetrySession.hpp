@@ -131,7 +131,8 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// the first 1,024 of a device that has more. May still change.
 	Q_PROPERTY(QStringList arrayPaths READ arrayPaths NOTIFY arrayPathsChanged)
 	// The SDK's session, for everything this does not repeat: files, the
-	// device's identity, what it supports.
+	// device's identity, what it supports. It knows nothing of allowChanges: C++
+	// that writes or calls through it asks that first.
 	Q_PROPERTY(telemetry::integration::qt::ConnectionSession* connection READ connection CONSTANT)
 public:
 	explicit TelemetrySession(QObject* parent = nullptr);
