@@ -44,7 +44,9 @@
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
+#include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace telemetry::ux {
@@ -128,7 +130,11 @@ public:
 		UploadRole,   // a copy written to the device
 		OutcomeRole,  // Outcome
 		StepRole,     // Step, while an upload runs
-		IdRole        // stable decimal string, never reused (safe in QML)
+		IdRole,       // stable decimal string, never reused (safe in QML)
+		// How often the row was begun: 1, and one more for each retry(). While it waits, the file
+		// that runs and how far that is, "capture.bin, 30 %"; "" otherwise. Both may still change.
+		TriesRole,
+		WaitingForRole
 	};
 	Q_ENUM(Role)
 
@@ -170,6 +176,9 @@ public:
 	// Whether an upload of localFile is running or waiting; summaryChanged
 	// says when it may have changed.
 	Q_INVOKABLE bool uploading(const QString& localFile) const;
+	// What the read or the write of localFile waits for, as WaitingForRole says it; "" when it
+	// waits for nothing. summaryChanged says when it may have changed. May still change.
+	Q_INVOKABLE QString waitingFor(const QString& localFile) const;
 	// Cancels the read that writes localFile, if one is running or waiting;
 	// never an upload of it, which a closed tab must not cut part way.
 	Q_INVOKABLE void cancelFor(const QString& localFile);
@@ -267,6 +276,13 @@ public:
 	// it: it would no longer be true.
 	void setKeepDeviceBytes(bool keep) noexcept { keepDeviceBytes_ = keep; }
 
+	// Asked in the moment a file that was read to be shown (openIn) takes the place of localFile, by
+	// the row's id: a reason in words keeps what is there, and the row ends Failed with it. The host may move what
+	// is there out of the way. Not for a download, whose place somebody chose. It destroys nothing of this
+	// model. May still change.
+	using ReplaceGuard = std::function<QString(const QString& id, const QString& localFile)>;
+	void setReplaceGuard(ReplaceGuard guard) { replaceGuard_ = std::move(guard); }
+
 	int rowCount(const QModelIndex& parent = {}) const override;
 	QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
 	QHash<int, QByteArray> roleNames() const override;
@@ -287,7 +303,9 @@ Q_SIGNALS:
 
 private:
 	bool keepDeviceBytes_ = false, allowChanges_ = true;
-	quint64 lastJobId_ = 0;
+	ReplaceGuard replaceGuard_;
+	// Of every model of the program: two sessions may say of their files in one log.
+	static inline quint64 lastJobId_ = 0;
 	struct Job;
 	class Notification;
 	bool inUse(const QString& folder, QObject* viewer) const;
@@ -298,6 +316,10 @@ private:
 	// Starts live_ for the transfer that has just begun.
 	void keepLive();
 	void startNext();
+	// The row to begin next, -1 for none: the first that waits, but a file to be shown goes before
+	// the downloads that wait. Never before a write: that may be of the same copy.
+	int nextWaiting() const;
+	QString runningText() const;
 	// Ends every upload that has not begun to write.
 	void stopUploads();
 	bool beginUpload(Job& job);

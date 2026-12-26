@@ -371,6 +371,8 @@ public:
 	// fixAsked() or placeAsked() says so to him. Both stay when it is raised again.
 	// May still change.
 	Q_INVOKABLE void offer(const QString& key, const QString& fixText, bool place = false);
+	// The words of that link, "" for none. May still change.
+	Q_INVOKABLE QString fixOf(const QString& key) const;
 	Q_INVOKABLE void fix(const QString& key);
 	Q_INVOKABLE void goTo(const QString& key);
 	// Its cause ended: it leaves, and the Log says so once - "Resolved: "

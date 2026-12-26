@@ -86,6 +86,7 @@ struct DeviceFileTransfers::Job {
 	qint64 startedMs = 0, sampleMs = 0, publishedMs = -1000, dataMs = 0;
 	double rate = 0, shownLeft = -1;
 	unsigned pieces = 0;
+	int tries = 1;
 
 	bool active() const noexcept
 	{
@@ -721,6 +722,27 @@ bool DeviceFileTransfers::uploading(const QString& localFile) const
 	});
 }
 
+QString DeviceFileTransfers::runningText() const
+{
+	const auto running = std::find_if(jobs_.begin(), jobs_.end(), [](const auto& job) {
+		return job->state == State::Reading || job->state == State::Writing;
+	});
+	if (running == jobs_.end())
+		return {};
+	const auto progress = summaryProgress();
+	return progress < 0 ? (*running)->name
+	                    : tr("%1, %2 %", "a file and how far it is")
+	                          .arg((*running)->name, QString::number(static_cast<int>(std::floor(progress * 100))));
+}
+
+QString DeviceFileTransfers::waitingFor(const QString& localFile) const
+{
+	const bool waits = std::any_of(jobs_.begin(), jobs_.end(), [&](const auto& job) {
+		return job->state == State::Waiting && job->localFile == localFile;
+	});
+	return waits ? runningText() : QString{};
+}
+
 void DeviceFileTransfers::cancelFor(const QString& localFile)
 {
 	const QPointer<DeviceFileTransfers> alive(this);
@@ -772,20 +794,34 @@ int DeviceFileTransfers::queue(const QString& path, int fileIndex, qulonglong si
 	return row;
 }
 
-void DeviceFileTransfers::startNext()
+int DeviceFileTransfers::nextWaiting() const
 {
-	if (std::any_of(jobs_.begin(), jobs_.end(), [](const auto& job) {
-		    return job->state == State::Reading || job->state == State::Writing;
-	    }))
-		return;
+	int first = -1;
 	for (std::size_t row = 0; row < jobs_.size(); ++row) {
-		if (std::any_of(jobs_.begin(), jobs_.end(), [](const auto& current) {
-			    return current->state == State::Reading || current->state == State::Writing;
-		    }))
-			return;
-		auto& job = *jobs_[row];
+		const auto& job = *jobs_[row];
 		if (job.state != State::Waiting)
 			continue;
+		if (job.opening)
+			return static_cast<int>(row);
+		if (first < 0)
+			first = static_cast<int>(row);
+		if (job.upload)
+			break;
+	}
+	return first;
+}
+
+void DeviceFileTransfers::startNext()
+{
+	// One that cannot begin ends, and the next has its turn. Whoever is told of its end may have
+	// cleared rows or begun another, so everything is looked at again.
+	while (std::none_of(jobs_.begin(), jobs_.end(), [](const auto& job) {
+		return job->state == State::Reading || job->state == State::Writing;
+	})) {
+		const int row = nextWaiting();
+		if (row < 0)
+			return;
+		auto& job = *jobs_[static_cast<std::size_t>(row)];
 		if (job.upload) {
 			const bool started = session_ && beginUpload(job);
 			if (!started && !session_) {
@@ -793,18 +829,18 @@ void DeviceFileTransfers::startNext()
 				end(job, State::Failed, tr("Not written: not connected"));
 			}
 			if (!started) {
-				if (!complete(static_cast<int>(row)))
+				if (!complete(row))
 					return;
 				continue;
 			}
-			if (!publish(static_cast<int>(row)))
+			if (!publish(row))
 				return;
 			poll();
 			return;
 		}
 		if (const auto why = readProblem(job); !why.isEmpty()) {
 			end(job, State::Failed, why);
-			if (!complete(static_cast<int>(row)))
+			if (!complete(row))
 				return;
 			continue;
 		}
@@ -814,14 +850,14 @@ void DeviceFileTransfers::startNext()
 			end(job, State::Failed,
 			    tr("Could not write %1: %2").arg(QDir::toNativeSeparators(job.localFile),
 			                                     job.file.errorString()));
-			if (!complete(static_cast<int>(row)))
+			if (!complete(row))
 				return;
 			continue;
 		}
 		if (!session_) {
 			discard(job.file);
 			end(job, State::Failed, tr("Stopped: not connected"));
-			if (!complete(static_cast<int>(row)))
+			if (!complete(row))
 				return;
 			continue;
 		}
@@ -830,7 +866,7 @@ void DeviceFileTransfers::startNext()
 		job.startedMs = job.sampleMs = job.dataMs = clock_.elapsed();
 		(void)job.reader->start(static_cast<resource::FileIndex>(job.fileIndex));
 		keepLive();
-		if (!publish(static_cast<int>(row)))
+		if (!publish(row))
 			return;
 		poll();
 		return;
@@ -1205,6 +1241,9 @@ void DeviceFileTransfers::poll()
 			return;
 		}
 		(void)job.reader->poll();
+		// Asked for by its path alone, its size is known once the reader has it.
+		if (job.size == 0)
+			job.size = static_cast<quint64>(job.reader->size());
 		const auto now = clock_.elapsed();
 		const auto received = job.reader->received();
 		if (received != job.lastReceived) {
@@ -1219,7 +1258,14 @@ void DeviceFileTransfers::poll()
 		}
 		if (job.reader->finished()) {
 			const auto state = job.reader->state();
-			if (state == files::ReadState::Complete) {
+			// What is there may be another copy by now than the one that was agreed to go.
+			const auto kept = state == files::ReadState::Complete && job.opening && replaceGuard_
+			                      ? replaceGuard_(QString::number(job.id), job.localFile)
+			                      : QString{};
+			if (!kept.isEmpty()) {
+				discard(job.file);
+				end(job, State::Failed, kept);
+			} else if (state == files::ReadState::Complete) {
 				const bool written = job.file.commit();
 				DeviceBytes::changed();
 				// A file read for the viewer: the device's bytes as read, kept in
@@ -1338,6 +1384,14 @@ bool DeviceFileTransfers::publish(int row)
 	Q_EMIT dataChanged(changed, changed);
 	if (!alive)
 		return false;
+	// Those behind it say what they wait for.
+	for (int waiting = 0; waiting < rowCount(); ++waiting) {
+		if (jobs_[static_cast<std::size_t>(waiting)]->state != State::Waiting)
+			continue;
+		Q_EMIT dataChanged(index(waiting), index(waiting), {WaitingForRole});
+		if (!alive)
+			return false;
+	}
 	Q_EMIT summaryChanged();
 	if (!alive)
 		return false;
@@ -1450,6 +1504,7 @@ bool DeviceFileTransfers::retry(int row, bool overwrite)
 		return false;
 	// The same row starts again from the first byte, under the same name.
 	job.state = State::Waiting;
+	++job.tries;
 	job.result.clear();
 	job.lastReceived = 0;
 	job.pieces = 0;
@@ -1616,6 +1671,10 @@ QVariant DeviceFileTransfers::data(const QModelIndex& index, int role) const
 			return static_cast<int>(job.outcome);
 		case StepRole:
 			return static_cast<int>(job.step);
+		case TriesRole:
+			return job.tries;
+		case WaitingForRole:
+			return job.state == State::Waiting ? runningText() : QString{};
 		default:
 			return {};
 	}
@@ -1627,6 +1686,7 @@ QHash<int, QByteArray> DeviceFileTransfers::roleNames() const
 	        {StateRole, "state"},       {ReceivedRole, "received"}, {SizeRole, "size"},
 	        {ProgressRole, "progress"}, {FiguresRole, "figures"},   {ResultRole, "result"},
 	        {ActiveRole, "active"},     {OpeningRole, "opening"},   {UploadRole, "upload"},
-	        {OutcomeRole, "outcome"},   {StepRole, "step"}, {IdRole, "id"}};
+	        {OutcomeRole, "outcome"},   {StepRole, "step"},       {IdRole, "id"},
+	        {TriesRole, "tries"},       {WaitingForRole, "waitingFor"}};
 }
 } // namespace telemetry::ux
