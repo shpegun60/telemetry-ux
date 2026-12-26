@@ -30,6 +30,19 @@ Then run `build/mydevice` (`.exe` on Windows). The project holds the files of
 Refused in words, before anything is written: a name that CMake or Qt has already, a UX without the serial port, and
 on Windows a folder with letters other than plain Latin, which Qt's own tool does not find.
 
+**For a program that calls it**, `--json` answers with one object on the standard output, `{"state": ..., "facts": {...}, "detail": ...}`,
+and with 0 when the project was made, else 1. `detail` is the words above; the names stay, more may come:
+
+| `state` | `facts` |
+| --- | --- |
+| `created` | `target`, `name`, `folder`, `files` |
+| `bad-name`, `name-taken` | `name` |
+| `folder-there` | `folder` |
+| `folder-letters` | `part`: the one that Qt's tool does not find |
+| `no-library` | `library` (`Telemetry`, `TelemetryUX`, `Qt6`), `folder` |
+| `library-older`, `library-without-serial` | `folder` |
+| `refused`, `failed` | none: the options contradict each other or a path is not taken; the disk |
+
 ## Qt Creator: connect to a device
 
 ```sh

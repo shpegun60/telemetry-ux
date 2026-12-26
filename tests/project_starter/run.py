@@ -266,6 +266,25 @@ def main():
                   ';'.join(str(path.absolute()) for path in (*prefixes, fake_qt)),
                   'Supported ' + label + ' layout retains the public installed prefixes')
             check_cmake_minimum(destination)
+        # To a program it answers by a state with its facts, and the same words beside them.
+        def asked(label, destination, *options, state, name='MyDevice'):
+            answer = json.loads(creator('json-' + label, destination, '--json', *options, refused=state != 'created',
+                                        target='qt-device', name=name))
+            check(answer['state'] == state and set(answer) == {'state', 'facts', 'detail'} and answer['detail'],
+                  'The state a program hears: ' + label + ': ' + json.dumps(answer))
+            return answer['facts']
+        facts = asked('created', output / 'json-app', state='created')
+        check(facts['folder'] == str(output / 'json-app') and facts['files'] == sorted(starter), 'What was made, as facts')
+        check(asked('there', output / 'json-app', state='folder-there') == {'folder': str(output / 'json-app')}, 'Which folder')
+        check(asked('bad-name', output / 'json-none', state='bad-name', name='1st') == {'name': '1st'}, 'Which name')
+        asked('taken', output / 'json-none', state='name-taken', name='Test')
+        asked('partial', output / 'json-none', '--sdk-prefix', upper, state='refused')
+        facts = asked('no-library', output / 'json-none', '--sdk-prefix', upper, '--ux-prefix', upper, '--qt-prefix', fake_qt,
+                      state='no-library')
+        check(facts == {'library': 'Telemetry', 'folder': str(upper)}, 'Which library, and where it was looked for')
+        asked('older', output / 'json-none', '--sdk-prefix', layout_prefixes['lib'][0], '--ux-prefix', layout_prefixes['lib'][1],
+              '--qt-prefix', fake_qt, state='library-older')
+        check(not (output / 'json-none').exists(), 'A refusal to a program writes nothing either')
         # A program for a device needs telemetry_program() and the serial port of the package.
         prefixes = layout_prefixes['lib']
         package_files = prefixes[1] / 'lib/cmake/TelemetryUX'

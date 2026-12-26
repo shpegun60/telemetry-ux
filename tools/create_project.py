@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Create a complete installed-package QML or Web application. MIT."""
+"""Create a complete installed-package QML or Web application. MIT.
+
+With --json it answers to a program: one object on stdout with the state by a fixed
+name (STATES), its facts and the words for a person, as the SDK's telemetry_codegen does."""
 import argparse
 import hashlib
 import json
@@ -23,6 +26,20 @@ RESERVED = {'con', 'prn', 'aux', 'nul', 'clock$'} | {
 # What CMake, Qt and the library call something of their own: a program of that name does not build.
 TAKEN = {'all', 'clean', 'depend', 'help', 'install', 'package', 'package_source', 'preinstall', 'test',
          'edit_cache', 'rebuild_cache', 'qt', 'qtcore', 'qtqml', 'qtquick', 'telemetry', 'telemetrydark'}
+
+
+# What becomes of it, by names that stay; a window has its own words for each.
+STATES = ('created', 'bad-name', 'name-taken', 'folder-there', 'folder-letters', 'no-library', 'library-older',
+          'library-without-serial', 'refused', 'failed')
+
+
+class Refused(ValueError):
+    """A refusal that a program may want to tell apart from the others ('refused')."""
+
+    def __init__(self, state, words, **facts):
+        assert state in STATES
+        super().__init__(words)
+        self.state, self.facts = state, facts
 
 
 def sha(data):
@@ -70,8 +87,9 @@ def plain_letters(path, windows=os.name == 'nt'):
     """Qt's qmlimportscanner does not find a folder of such a name on Windows, and says something else."""
     strange = next((part for part in path.parts if not part.isascii()), None)
     if windows and strange:
-        raise ValueError('"' + strange + '" has letters other than plain Latin, and Qt\'s own tool does not find such a '
-                         'folder on Windows. Choose another place, C:/Projects for one; a space in the name is fine')
+        raise Refused('folder-letters', '"' + strange + '" has letters other than plain Latin, and Qt\'s own tool does not '
+                      'find such a folder on Windows. Choose another place, C:/Projects for one; a space in the name is fine',
+                      part=strange)
 
 
 def uri(name):
@@ -114,18 +132,19 @@ def installed(path, package):
     candidates += sorted(path.glob('lib/*/' + suffix))
     candidates = [candidate for candidate in candidates if candidate.is_file()]
     if len(candidates) != 1:
-        raise ValueError('Installed prefix must contain exactly one supported ' + package +
-                         'Config.cmake: ' + str(path))
+        raise Refused('no-library', 'Installed prefix must contain exactly one supported ' + package +
+                      'Config.cmake: ' + str(path), library=package, folder=str(path))
     return checked_path(candidates[0], exists=True).parent
 
 
 def with_serial(path):
     """The template offers a serial port beside the network, and needs telemetry_program()."""
-    for file, what in (('TelemetryProgram.cmake', 'is older than this one'),
-                       ('TelemetryUXQmlSerialTargets.cmake', 'was installed without the serial port')):
+    for file, state, what in (('TelemetryProgram.cmake', 'library-older', 'is older than this one'),
+                              ('TelemetryUXQmlSerialTargets.cmake', 'library-without-serial',
+                               'was installed without the serial port')):
         if not (path / file).is_file():
-            raise ValueError('The Telemetry UX in ' + str(path) + ' ' + what + '. Install it from this checkout: '
-                             'tools/install_packages.py ... --recording-and-serial --cobs-root cobs')
+            raise Refused(state, 'The Telemetry UX in ' + str(path) + ' ' + what + '. Install it from this checkout: '
+                          'tools/install_packages.py ... --recording-and-serial --cobs-root cobs', folder=str(path))
 
 
 def installed_qt(path):
@@ -134,7 +153,8 @@ def installed_qt(path):
     candidates += sorted(path.glob('lib/*/cmake/Qt6/Qt6Config.cmake'))
     candidates = [candidate for candidate in candidates if candidate.is_file()]
     if len(candidates) != 1:
-        raise ValueError('--qt-prefix must contain exactly one supported installed Qt6Config.cmake')
+        raise Refused('no-library', '--qt-prefix must contain exactly one supported installed Qt6Config.cmake',
+                      library='Qt6', folder=str(path))
     checked_path(candidates[0], exists=True)
 
 
@@ -381,23 +401,32 @@ Do not place user code inside a code-generator-owned output directory.
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--target', required=True, choices=(*QT_TARGETS, 'web-device'))
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--name', required=True)
     for option in ('sdk-prefix', 'ux-prefix', 'qt-prefix', 'sdk-package', 'ux-package'):
         parser.add_argument('--' + option, type=Path)
+    parser.add_argument('--json', action='store_true', help='answer to a program: a state by name, its facts and the words')
     args = parser.parse_args(argv)
+
+    def answer(state, words, **facts):
+        # ASCII only, so no code page of a pipe can change it.
+        print(json.dumps({'state': state, 'facts': facts, 'detail': words}, indent=2))
+        return 0 if state == 'created' else 1
+
     try:
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,63}', args.name) or args.name.casefold() in RESERVED:
-            raise ValueError('--name must be a non-reserved ASCII identifier of 1..64 characters')
+            raise Refused('bad-name', '--name must be a non-reserved ASCII identifier of 1..64 characters', name=args.name)
         output = checked_path(args.output)
         if output.exists():
-            raise ValueError('--output must not exist; no existing file or directory is overwritten')
+            raise Refused('folder-there', '--output must not exist; no existing file or directory is overwritten',
+                          folder=str(output))
         if args.target in QT_TARGETS:
             plain_letters(output)
         if args.target == 'qt-device' and args.name.casefold() in TAKEN:
-            raise ValueError('--name ' + args.name + ' is taken: CMake, Qt or Telemetry calls something of its own so')
+            raise Refused('name-taken', '--name ' + args.name + ' is taken: CMake, Qt or Telemetry calls something of its own so',
+                          name=args.name)
         if overlaps(output, checked_path(ROOT, exists=True)):
             raise ValueError('--output must be outside the creator checkout')
         allowed = ('sdk_prefix', 'ux_prefix', 'qt_prefix') if args.target in QT_TARGETS else (
@@ -434,9 +463,15 @@ def main(argv=None):
             with destination.open('xb') as stream:
                 stream.write(data)
     except (ValueError, OSError, tarfile.TarError, json.JSONDecodeError) as error:
+        if args.json:
+            state = getattr(error, 'state', 'failed' if isinstance(error, OSError) else 'refused')
+            return answer(state, str(error), **getattr(error, 'facts', {}))
         parser.error(str(error))
-    print('Created ' + args.target + ' project: ' + str(output))
-    print(next_steps(output, args.name, options) if args.target == 'qt-device' else 'Start with ' + str(output / 'README.md'))
+    words = 'Created ' + args.target + ' project: ' + str(output) + '\n' + (
+        next_steps(output, args.name, options) if args.target == 'qt-device' else 'Start with ' + str(output / 'README.md'))
+    if args.json:
+        return answer('created', words, target=args.target, name=args.name, folder=str(output), files=sorted(files))
+    print(words)
     return 0
 
 

@@ -3,6 +3,7 @@
 A program of your own for your device: a window that connects to it, shows its values, changes them and draws them. You get a
 usual Qt project of nine short files, and every line in it is yours to change. The device answers on the network or on a
 serial port. There is no board yet? The installer below builds a thermostat for your computer, and the window works with that.
+Or [join the libraries to a project of your own](#join-it-to-a-project-of-your-own): a few lines.
 
 You need Git, Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (the Qt installer brings all three; choose
 **Qt Serial Port** and **Qt Canvas Painter** there too), on Windows or Linux.
@@ -30,6 +31,10 @@ Every command on this page stands on one line and is the same in any terminal. `
 `C:/Qt/6.12.0/mingw_64` on Windows, `/home/me/Qt/6.12.0/gcc_64` on Linux; where there is no `python` there, write `python3`. The
 `checkout` line puts the SDK at the revision this UX is released with
 ([`release-pair.json`](../.github/release-pair.json)).
+
+**Where things live.** The libraries are once on the computer, in the folder `installed`; put it where it can stay. A project is a
+handful of small files that point to them. It lives in a folder or a repository of your own, never inside `telemetry-ux`: that
+one and `telemetry-sdk` are there to install from.
 
 ## 2. Your window, in five minutes
 
@@ -215,6 +220,168 @@ Nothing is written while the device is away, and nothing is sent later: a contro
 passwords: whoever sits at the window may do what the window offers. A program without `allowChanges: true` in `Device.qml` only
 shows.
 
+## Join it to a project of your own
+
+Nothing of the project above is a requirement. `telemetry_program()`, `Device.qml` and `showWindow()` are there to save lines; a program
+without them works the same. First say, once for this computer, where the libraries are, and no project has to:
+
+```bat
+setx CMAKE_PREFIX_PATH "C:\libraries\sdk;C:\libraries\ux"
+```
+
+(On Linux, in `~/.profile`: `export CMAKE_PREFIX_PATH=/home/me/libraries/sdk:/home/me/libraries/ux`.) Qt Creator knows it when it is
+started again.
+
+### A new project from Qt Creator
+
+*File > New Project > Qt Quick Application*, called `MyWindow` here. In `CMakeLists.txt`, after the line `find_package(Qt6 ...)`:
+
+```cmake
+find_package(TelemetryUX 1.3 CONFIG REQUIRED COMPONENTS qml_serial)
+```
+
+and at its end:
+
+```cmake
+target_link_libraries(appMyWindow PRIVATE TelemetryUX::qml_serial)
+```
+
+(`qml_serial` is the network and the serial port. `qml` in both places is the network alone.) In `main.cpp` the style, before the line
+`QQmlApplicationEngine engine;`:
+
+```cpp
+    QQuickStyle::setStyle("TelemetryDark");
+```
+
+with `#include <QQuickStyle>` on top. In `Main.qml` one more import, and inside the window the connection, a value and a line that shows it:
+
+```qml
+import Telemetry
+```
+
+```qml
+    TelemetrySession {
+        id: device
+        host: "127.0.0.1"; port: 5577
+        autoConnect: true
+        reconnectInterval: 2000
+    }
+    TelemetryField { id: temperature; session: device; path: "room/Temperature" }
+    footer: Label { padding: 8; text: device.connected ? temperature.text + " " + temperature.unit : device.problem }
+```
+
+Over a serial port this stands in the place of the line with `host`, and `import Telemetry.Serial` beside the other import:
+
+```qml
+        link: SerialLink { portName: "COM6"; baudRate: 115200 }
+```
+
+That is all: no path to QML files, no plugin to copy, nothing to register. (So that Qt Creator's editor knows the types too, add
+`IMPORT_PATH "${TelemetryUX_QML_IMPORT_PATH}"` to `qt_add_qml_module()`.) To give it to others,
+[as above](#give-the-program-to-others).
+
+### A project that is there already
+
+The same lines. It needs Qt 6.12. C++20 comes with the library, also when the project says `CMAKE_CXX_STANDARD 17`. A program with a
+style of its own leaves the line with `setStyle` out: the elements work in every style, the panels were only designed in this one.
+
+### The libraries inside your repository
+
+As submodules they are built with your program, at the revision your repository names, and nothing is installed:
+
+```sh
+git submodule add https://github.com/shpegun60/telemetry-sdk third-party/telemetry-sdk
+git submodule add https://github.com/shpegun60/telemetry-ux third-party/telemetry-ux
+git submodule add https://github.com/shpegun60/cobs third-party/cobs
+```
+
+Put `telemetry-sdk` at the revision of step 1. In `CMakeLists.txt` this stands in the place of the line `find_package(TelemetryUX ...)`; the rest is
+as before:
+
+```cmake
+set(TELEMETRY_COMPONENTS qt_connection qt_serial_transport)
+set(TELEMETRY_UX_BUILD_SERIAL ON)
+set(COBS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third-party/cobs")
+add_subdirectory(third-party/telemetry-sdk)
+add_subdirectory(third-party/telemetry-ux)
+```
+
+Without a serial port: `set(TELEMETRY_COMPONENTS qt_connection)`, `set(TELEMETRY_UX_BUILD_QT_CONNECTION ON)`, no `cobs`, and `qml` for
+`qml_serial`.
+
+### A program without QML
+
+A window of Qt Widgets, or none at all, needs the SDK alone. *Qt Widgets Application* of Qt Creator, called `MyWidgets`; in
+`CMakeLists.txt` after `find_package(Qt6 ...)`, and at its end:
+
+```cmake
+find_package(Telemetry 1.2 CONFIG REQUIRED COMPONENTS qt_connection)
+```
+
+```cmake
+target_link_libraries(MyWidgets PRIVATE Telemetry::qt_connection)
+```
+
+In `mainwindow.h`, after `#include <QMainWindow>`, and after `Ui::MainWindow *ui;`:
+
+```cpp
+#include <integration/qt/ConnectionSession.hpp>
+```
+
+```cpp
+    telemetry::integration::qt::ConnectionSession device;
+```
+
+In `mainwindow.cpp`, at the end of the constructor, with `#include <QLabel>` and `#include <QTimer>` on top:
+
+```cpp
+    auto *temperature = new QLabel(this);
+    setCentralWidget(temperature);
+    auto *timer = new QTimer(this);
+    connect(timer, &QTimer::timeout, this, [this, temperature] {
+        if (!device.ready() && !device.connecting())
+            device.connectTcpReference("127.0.0.1", 5577);
+        device.endpoint("room/Temperature").read<double>(this, [temperature](const auto &now) {
+            temperature->setText(now ? QString::number(now.value(), 'f', 1) : now.problem());
+        });
+    });
+    timer->start(500);
+```
+
+Over a serial port, with the component and the target `qt_serial_transport` beside `qt_connection` and
+`#include <integration/qt/SerialTransport.hpp>`, this stands in the place of the line with `connectTcpReference`:
+
+```cpp
+        {
+            auto serial = std::make_unique<telemetry::integration::qt::SerialTransport>();
+            serial->setTarget("COM6", 115200);
+            device.connectTransport(std::move(serial));
+        }
+```
+
+Reading, writing and calling by names in C++ is told whole in the SDK's
+[Values by name in a Qt program](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/QtByName.md).
+
+## By hand, always
+
+No window is the only way to any of this.
+
+| What | By hand |
+| --- | --- |
+| a project | `tools/create_project.py`, or [a new one of Qt Creator's](#a-new-project-from-qt-creator) and a few lines |
+| the device's description, a small file `descriptor.bin` | one of the two commands below, or copy the file you have into the folder `device` of the project |
+| the code of a client for a program without Qt, or for a microcontroller | `CreateClientCode.bat` in `telemetry-sdk`, a window for Windows ([about it](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/codegen/CreateClientCode.md)), or the third command |
+
+```sh
+python ../telemetry-sdk/tools/telemetry_codegen fetch --link tcp --host 127.0.0.1 --port 5577 --output device/descriptor.bin
+python ../telemetry-sdk/tools/telemetry_codegen fetch --link serial --device COM6 --baud 115200 --output device/descriptor.bin
+python ../telemetry-sdk/tools/telemetry_codegen generate device/descriptor.bin --targets cpp --namespace thermostat --output thermostat-client
+```
+
+They stand here as they are typed in the project's folder, with `telemetry-sdk` beside it. The first two only read; no other program may
+be connected then. A project by names does not need the description: the code of such a client is made from it, and after a new firmware
+it is fetched again the same way.
+
 ## By names or with types
 
 This project asks the device **by names**. It connects to every device and every firmware, and says which names one does not have. So
@@ -287,7 +454,7 @@ data, its rules, and the names it serves them under. `Device.hpp` goes into a fi
 
 | You see | Do |
 | --- | --- |
-| "Telemetry UX 1.3 or newer was not found" | `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
+| "Telemetry UX 1.3 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
 | "`Device.qml` says `pragma Singleton`, and Qt has to be told so too" | name the file in the line `telemetry_program(... CONNECTION ...)` and not in `QML_FILES` |
 | a window with a file and a line | that is the mistake; the same is in the log |
 | "cannot open output file thermostat.exe: Permission denied" | close the program, then build |

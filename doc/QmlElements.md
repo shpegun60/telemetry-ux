@@ -168,7 +168,7 @@ TelemetryConnectionBar {
 ```
 
 Where the device is, the button, how the connection stands and why there is no device: ready for the top of a window, from
-280 pixels wide. Enter in a field connects. New in 1.4.0, and it may still change.
+280 pixels wide. Enter in a field connects. New in 1.5.0, and it may still change.
 
 | | |
 | --- | --- |
@@ -192,7 +192,7 @@ An `ApplicationWindow` whose palette is the panels': the controls beside them ta
 take the Theme's colours in any window, this one or a plain `ApplicationWindow` (they derive from
 `ThemedPane`; `TracePlot` paints the same ground itself, its first child, `plotGround`); the
 window's palette is for what stands beside them.
-Select the style before the engine is made, and load the window; both are in `<Telemetry/Program.hpp>`, new in 1.4.0, and may
+Select the style before the engine is made, and load the window; both are in `<Telemetry/Program.hpp>`, new in 1.5.0, and may
 still change:
 
 ```cpp
@@ -213,7 +213,7 @@ telemetry_program(thermostat CONNECTION Device.qml)
 
 `CONNECTION` names the files with `pragma Singleton` that hold a `TelemetrySession`, one for each device; Qt has to be told that
 they are singletons, and this does it. In a Debug build QML can be debugged and previewed; in any other a program on Windows has
-no console window beside its own. New in 1.4.0, and it may still change.
+no console window beside its own. New in 1.5.0, and it may still change.
 
 ## TelemetryField
 

@@ -20,6 +20,11 @@ cmake_minimum_required(VERSION 3.21)
 if(TARGET TelemetryUX::core)
     return()
 endif()
+# In a program that has these sources inside, the parts of Qt it did not ask for itself are
+# found here, and have to be known where that program is linked too.
+if(NOT PROJECT_IS_TOP_LEVEL)
+    set(CMAKE_FIND_PACKAGE_TARGETS_GLOBAL ON)
+endif()
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" TELEMETRY_UX_VERSION LIMIT_COUNT 1)

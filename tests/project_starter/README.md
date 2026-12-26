@@ -35,7 +35,8 @@ window is worked by the [starter's own suite](../qt_device/README.md). The UX pr
 then needs the serial port as well. The controls without a package hold the rest of that target:
 exactly the files of the template and no creator metadata, the name asked for in every place, the paths of
 this computer in `CMakeUserPresets.json` alone, and what is refused in words: a name that CMake or Qt has, a
-folder with letters other than plain Latin (Windows), a UX without the serial port or without `telemetry_program()`.
+folder with letters other than plain Latin (Windows), a UX without the serial port or without `telemetry_program()`. With `--json`
+the same refusals are states by name with their facts.
 
 For the complete Web consumer also add `--sdk-package`, `--ux-package`, `--node`,
 optional `--npm-cli`, and `--browser-python` with the existing pinned Playwright,

@@ -10,17 +10,16 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
-## 1.4.0 (not released yet)
+## 1.5.0 (not released yet)
 
-Compatible: an application changes nothing.
+Compatible: an application changes nothing. It is released with SDK 1.3.0, whose calls by name the new project uses.
 
-- **New things may still change for a while**, and say so: [What may still change](#what-may-still-change). `1.4.0` is the
-  first version that has such.
 - **A program of your own for one device, from nothing.** `tools/create_project.py --target qt-device` makes it: nine short files, a
   window that connects over the network or a serial port, shows a value, changes one, draws both, with a class in C++ and a script. It was
   a pair of programs before, a device and a window; the device is now [an example of its own](examples/training_device/README.md), which
   `tools/install_packages.py` builds as `installed/training-device`. A project made before works as it did.
-  [Your device in 15 minutes](doc/YourDeviceIn15Minutes.md) is written anew around it.
+  [Your device in 15 minutes](doc/YourDeviceIn15Minutes.md) is written anew around it, and shows how to join the libraries to a project
+  you have. With `--json` the creator [answers to a program](doc/ProjectStarter.md#a-program-of-your-own-for-your-device).
 - **`TelemetryConnectionBar`**, the top of such a window: the address or the serial port, the button, the state and why there is
   no device. It fits from 280 pixels on, remembers the last choice, and its reason does not blink while the session tries again.
   *May still change.*
@@ -36,6 +35,15 @@ Compatible: an application changes nothing.
 - **A combo box of the style is as wide as its words.** One that says no width of its own cut them: "Netw", "1152".
 - **`FileViewer` no longer shows *Write to the device* on its own row**, where nobody could hear it. A `FileEditTools` of the host's has
   it as before; `writeOffered: false` takes it away there. *May still change.*
+- **`add_subdirectory()` of this repository needs nothing more of Qt named in your project.** CMake warned that `QuickControls2` "is
+  mentioned as a dependency, but not declared" where the project had asked for `Quick` alone.
+
+## 1.4.0 (not released yet)
+
+Compatible: an application changes nothing.
+
+- **New things may still change for a while**, and say so: [What may still change](#what-may-still-change). `1.4.0` is the
+  first version that has such.
 
 ## 1.3.1, with SDK 1.1.0 (December 2026)
 
