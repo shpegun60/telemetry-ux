@@ -59,6 +59,10 @@ jobs:
           defaults = re.findall(r"SDK_EXPECTED_REVISION:\s*\$\{\{\s*inputs\.sdk_revision\s*\|\|\s*'([0-9a-f]{40})'\s*\}\}", workflow)
           if len(defaults) != 4 or set(defaults) != {pair['sdkRevision']}:
               raise SystemExit('ci.yml SDK defaults must match .github/release-pair.json; explicit workflow_call overrides remain allowed')
+          both = workflow + Path('.github/workflows/windows-portable.yml').read_text()
+          cobs = re.findall(r'repository: shpegun60/cobs\n +ref: (\S+)', both)
+          if both.count('repository: shpegun60/cobs') != len(cobs) or set(cobs) != {pair['cobsRevision']}:
+              raise SystemExit('Every checkout of COBS must be cobsRevision of .github/release-pair.json, which the archive of a release takes')
           if pair['uxVersion'] != Path('VERSION').read_text().strip() or not re.fullmatch(r'1\.\d+\.\d+', pair['sdkVersion']):
               raise SystemExit('The release pair versions do not match this consumer contract')
           # The last job speaks for every other one: a job it does not wait for could fail unseen.
@@ -526,6 +530,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build g++
+      - name: The archive of a release, with a stand-in for its build
+        run: python -B tests/archive/run.py --sdk .ci/telemetry-sdk --cobs .ci/cobs ${{ inputs.sdk_revision && '--sdk-revision HEAD' || '' }}
       - name: Follow the page from an empty directory
         run: |
           test "$(git -C .ci/telemetry-sdk rev-parse HEAD)" = "$SDK_EXPECTED_REVISION"

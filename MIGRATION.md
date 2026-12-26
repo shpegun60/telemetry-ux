@@ -23,6 +23,10 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **For a program that reads the answers of `--json`:** `folder-there`, `bad-name`, `name-taken`, `library-older` and `folder-letters` have more facts, and a
   refusal has all of what is in the way in `problems`. There are [eight new states](doc/ProjectStarter.md#for-a-program-that-calls-it).
 - **`TelemetryConnectionBar.network`**: `false` for a device that has only a serial port.
+- **One archive has all the sources**, `telemetry-ux-1.8.0.zip` on the page of the releases: UX, the SDK and what the serial port is built from.
+  `Install.bat` or `install.sh` in it says what is missing, asks where to and builds the libraries once; an older installation stays whole until
+  the new one is. [Install the libraries, once](doc/YourDeviceIn15Minutes.md#the-archive). The page has them in `C:/Telemetry`, where it said
+  `installed` and `C:/libraries`. The way with git is there as before.
 
 ## 1.7.0, with SDK 1.4.0 (December 2026)
 

@@ -21,13 +21,16 @@ which the serial transport is built from:
 bought: what that means for a program given to others is in doc/YourDeviceIn15Minutes.md.
 
 The SDK checkout should be the revision this UX pins in .github/release-pair.json;
-another one is said, not refused."""
+another one is said, not refused. The archive of a release has the revisions of its sources in
+revisions.json beside them; its Install.bat asks where to and calls this (packaging/archive)."""
 import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 import time
 
 
@@ -37,6 +40,8 @@ SDK_COMPONENTS = ('device', 'qt_device_server', 'qt_connection')
 # What Telemetry.Serial needs of the SDK, beside those.
 SERIAL_SDK_COMPONENTS = ('qt_serial_transport',)
 PIN = UX / '.github/release-pair.json'
+# Beside the sources in the archive of a release, which are no git checkouts (tools/make_archive.py).
+REVISIONS = UX.parent / 'revisions.json'
 
 
 def pin_warning(sdk):
@@ -46,7 +51,12 @@ def pin_warning(sdk):
     except (OSError, ValueError, KeyError):
         return None
     try:
-        found = subprocess.run(['git', '-C', str(sdk), 'rev-parse', 'HEAD'], stdout=subprocess.PIPE,
+        # Never git there: unpacked inside somebody's repository it would name that one's revision.
+        written = json.loads(REVISIONS.read_text(encoding='utf8'))['telemetry-sdk'] if sdk == UX.parent / 'telemetry-sdk' else None
+    except (OSError, ValueError, KeyError):
+        written = None
+    try:
+        found = written or subprocess.run(['git', '-C', str(sdk), 'rev-parse', 'HEAD'], stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, encoding='utf8').stdout.strip()
     except OSError:
         found = ''
@@ -82,6 +92,29 @@ def installed(sdk, qt, recording_and_serial, canvas_painter):
             'canvasPainter': canvas_painter}
 
 
+def say(line, end='\n'):
+    print(line, end=end, flush=True)
+
+
+def run(command, environment, log, title):
+    """A step of a build; its exit code. log: a file for all that it says, while the console has only how far it is."""
+    if log is None:
+        return subprocess.run(command, env=environment).returncode
+    log.write('\n> ' + subprocess.list2cmdline(command) + '\n')
+    moves, said = sys.stdout.isatty(), -1
+    with subprocess.Popen(command, env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          encoding='utf8', errors='replace') as running:
+        for line in running.stdout:
+            log.write(line)
+            step = re.match(r'\[(\d+)/(\d+)\]', line)
+            percent = 100 * int(step[1]) // max(1, int(step[2])) if step else said
+            if moves and percent > said:
+                said = percent
+                say(f'\r{title}: {percent} %', end='')
+    log.flush()
+    return running.returncode
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--qt', required=True, type=Path, help='the Qt 6.12 kit: the directory with its bin and lib')
@@ -94,6 +127,7 @@ def main(argv=None):
     parser.add_argument('--cobs-root', type=Path, help='a checkout of https://github.com/shpegun60/cobs, for --recording-and-serial')
     parser.add_argument('--without-canvas-painter', action='store_true',
                         help='build UX without Qt Canvas Painter (GPLv3 or bought): the processor draws the plots')
+    parser.add_argument('--log', type=Path, help='a file for all that cmake and the compiler say; the console then has only how far it is')
     args = parser.parse_args(argv)
     output, qt, sdk = plain(args.output), plain(args.qt), plain(args.sdk_source)
     if output.exists():
@@ -115,6 +149,8 @@ def main(argv=None):
             parser.error(tool + ' is not on PATH; with the Qt installer it is in <Qt>/Tools')
     environment = dict(os.environ)
     environment['PATH'] = str(qt / 'bin') + os.pathsep + environment.get('PATH', '')
+    log = args.log.open('w', encoding='utf8') if args.log else None
+    names = {'sdk': 'Telemetry SDK', 'ux': 'Telemetry UX', 'training-device': 'The training device'}
     for name, source, options, prefixes, place in (
             ('sdk', sdk, sdk_options, [qt], output / 'sdk'),
             ('ux', UX, ux_options, [output / 'sdk', qt], output / 'ux'),
@@ -126,11 +162,14 @@ def main(argv=None):
                  '-DCMAKE_PREFIX_PATH=' + ';'.join(path.as_posix() for path in prefixes),
                  '-DCMAKE_INSTALL_PREFIX=' + place.as_posix(), *options],
                 ['cmake', '--build', build, '--target', 'install']):
-            result = subprocess.run([str(part) for part in command], env=environment)
-            if result.returncode:
+            if run([str(part) for part in command], environment, log, names[name]):
+                if log:
+                    say('')
                 raise SystemExit('Not installed: ' + name + '; its build is left in ' + str(build))
         shutil.rmtree(build)
-        print(f'Installed {output / name} in {time.monotonic() - began:.0f} s', flush=True)
+        seconds = time.monotonic() - began
+        say(('\r' if sys.stdout.isatty() else '') + f'{names[name]}: done in {seconds:.0f} s' if log
+            else f'Installed {output / name} in {seconds:.0f} s')
     # Last: it is there only when all the rest is.
     noted = installed(sdk, qt, args.recording_and_serial, not args.without_canvas_painter)
     (output / 'installed.json').write_text(json.dumps(noted, indent=2) + '\n', encoding='utf8')

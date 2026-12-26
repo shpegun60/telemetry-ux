@@ -179,13 +179,13 @@ in `problem` ("Cannot open serial port: ..."); `reconnectInterval` tries it agai
 `Telemetry.Serial` is a module of its own, in the package's `qml_serial` component
 (`TELEMETRY_UX_BUILD_SERIAL`): a program without it links no Qt Serial Port.
 
-The packages the [15-minute page](YourDeviceIn15Minutes.md) installs hold it. It needs
+The packages the [15-minute page](YourDeviceIn15Minutes.md) installs hold it. Built with git, by hand, it needs
 `--recording-and-serial` and a checkout of [COBS](https://github.com/shpegun60/cobs),
 which the SDK's serial transport is built from (it also builds `qml_recording`, below):
 
 ```sh
 git clone https://github.com/shpegun60/cobs
-python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output installed --recording-and-serial --cobs-root cobs
+python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output C:/Telemetry --recording-and-serial --cobs-root cobs
 ```
 
 ```cmake
