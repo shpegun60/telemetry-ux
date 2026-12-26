@@ -299,7 +299,7 @@ void refused()
 	busy.stop();
 	recorder.setActive(false);
 	session.close();
-	CHECK(await([&] { return !session.connected(); }) && temperature.problem() == noDevice);
+	CHECK(await([&] { return !session.connected() && temperature.problem() == noDevice; }));
 }
 
 // What is told of a refusal: every kind of change by its name, and the SDK's own line for it.
