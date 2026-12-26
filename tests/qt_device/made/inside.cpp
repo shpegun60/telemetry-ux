@@ -514,10 +514,23 @@ private:
 			    has(each, "handle") || has(each, "indicator"))
 				return;
 			const auto children = each->childItems();
-			for (auto* child : children)
+			const bool lays = has(each, "spacing") || has(each, "columnSpacing");
+			QList<QRectF> taken;
+			for (auto* child : children) {
+				if (lays && child->isVisible() && child->width() > 0 && child->height() > 0) {
+					const auto own = child->mapRectToScene(QRectF(0, 0, child->width(), child->height())).adjusted(0.5, 0.5, -0.5, -0.5);
+					for (const auto& other : taken)
+						CHECK_OF(about + QStringLiteral(": ") + QString::fromLatin1(child->metaObject()->className()) + QStringLiteral(" at %1,%2 is over the one at %3,%4").arg(own.x()).arg(own.y()).arg(other.x()).arg(other.y()),
+						         !own.intersects(other));
+					taken << own;
+				}
 				walk(child);
+			}
 		};
 		walk(window_->contentItem());
+		// A plot with less room than its own buttons need lies over what is beside it.
+		if (auto* plot = item("telemetryPlot"))
+			CHECK_OF(about + QStringLiteral(": a plot of %1 x %2").arg(plot->width()).arg(plot->height()), plot->width() >= 300 && plot->height() >= 120);
 		shot(qPrintable(QStringLiteral("%1").arg(size.width())));
 	}
 

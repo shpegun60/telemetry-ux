@@ -472,7 +472,7 @@ def window(look, template, *, name, serial, network, examples=None):
     # Room for the plot under many controls too.
     height = 600 + 20 * min(6, max(0, len(controls) - 4))
     put(f'\nTelemetryWindow {{\n    id: window\n    width: 900; height: {height}; visible: true')
-    put('    minimumWidth: 480; minimumHeight: content.implicitHeight + 2 * Type.sectionSpacing')
+    put(f'    minimumWidth: {480 if count or look.curves else 640}; minimumHeight: content.implicitHeight + 2 * Type.sectionSpacing')
     put('    title: Device.deviceName || Qt.application.name')
     declared = list(dict.fromkeys([*look.placed, *([examples.row, *examples.compared] if examples else [])]))
     if declared:
@@ -483,8 +483,8 @@ def window(look, template, *, name, serial, network, examples=None):
         put('    Calculation { id: calculation; session: Device }')
     if controls_used:
         put('    property var last: null // what was used last: the line under the controls says what became of it')
-    if readings and controls:
-        put('    readonly property bool wide: width > Type.bodyPixels * 50 // room for the numbers and the controls side by side')
+    if readings and controls or look.listed and look.curves:
+        put('    readonly property bool wide: width > Type.bodyPixels * 50 // room for two things side by side')
     if shows:
         put(SHOWN.rstrip('\n'))
     if readings:
@@ -644,8 +644,10 @@ def below(look):
     for row in look.listed:
         digits = '' if not row.real else f', digits: {row.digits if row.digits is not None else -1}'
         rows.append(f'            {{ path: {quoted(row.path)}{digits} }}')
-    width = 'Layout.preferredWidth: Type.bodyPixels * 19; Layout.fillHeight: true' if look.curves else fill + high
-    return ('RowLayout {\n    spacing: Type.sectionSpacing\n' + (f'    {plot}\n' if look.curves else '') +
+    width = ('Layout.preferredWidth: Type.bodyPixels * 19; Layout.fillWidth: !window.wide; Layout.fillHeight: true; '
+             'Layout.preferredHeight: Type.bodyPixels * 9' if look.curves else fill + high)
+    return (('GridLayout {\n    columns: window.wide ? 2 : 1\n    columnSpacing: Type.sectionSpacing; rowSpacing: Type.sectionSpacing\n'
+             f'    {plot}\n' if look.curves else 'RowLayout {\n') +
             '    // The other Fields, to read.\n    ListView {\n        clip: true\n        model: [\n' + ',\n'.join(rows) +
             f'\n        ]\n        ScrollBar.vertical: ScrollBar {{}}\n        {width}\n' + LINE + '    }\n}')
 

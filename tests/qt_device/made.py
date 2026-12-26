@@ -43,6 +43,10 @@ CASES = {
     'Many': ('kinds', ['--fields', *MOTOR, '--list', *STATE, *BANKS, '--allow-writing', '--connection', 'network'],
              {**dict(zip(MOTOR, 'number slider slider entry slider entry list check number list number slider'.split())),
               **dict.fromkeys((*STATE, *BANKS), 'line')}, {}),
+    'Works': ('kinds', ['--allow-writing', '--fields', *(each for each in MOTOR if each.split('/')[1] not in ('Speed', 'Temperature', 'Position')),
+                        '--plot', '--connection', 'network'],
+              dict(zip([each for each in MOTOR if each.split('/')[1] not in ('Speed', 'Temperature', 'Position')],
+                       'slider slider entry slider entry list check list slider'.split())), {}),
     'Tree': ('kinds', ['--allow-writing', '--fields', '--connection', 'network'], {}, {}),
 }
 

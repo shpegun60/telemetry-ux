@@ -25,7 +25,7 @@ The slider, pulled over its whole range and back, is one write at the device, an
 It also holds [the page](../../doc/YourDeviceIn15Minutes.md) to the template: every block of code under a file's name must stand in
 that file word for word, and so must the ones in the training device's README.
 
-[`made.py`](made.py) takes what the creator makes [from a device's own values](../../doc/ProjectStarter.md#made-for-your-own-device): six
+[`made.py`](made.py) takes what the creator makes [from a device's own values](../../doc/ProjectStarter.md#made-for-your-own-device): seven
 programs, from the training device's description and from one with a value of every kind ([`Kinds.hpp`](made/Kinds.hpp)), for the network, a
 serial port and both, with and without writing, for any firmware and only one, with 65 values, with none, in a folder with a space in its
 name. Each is said beforehand with `--plan`, which must write nothing and be true; made; built by its own preset without a warning, qmllint's among them; started by itself, when
