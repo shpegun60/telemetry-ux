@@ -113,6 +113,8 @@ ThemedPane {
     QtObject {
         id: heard
         property bool program: false
+        // Somebody makes programs, and this is what one is made from.
+        readonly property bool here: program && viewer.ready && !!viewer.content.decoded && viewer.content.codecName === "Descriptor"
         Component.onCompleted: program = Listeners.any(viewer, "programRequested")
     }
 
@@ -378,6 +380,15 @@ ThemedPane {
             Layout.fillWidth: true
             Layout.margins: Type.padding
             spacing: Type.tight
+            id: topRow
+            // What the rest of it needs: the button below stands there only where it takes nobody's place.
+            readonly property real taken: {
+                let sum = 0
+                for (const each of children)
+                    if (each !== programButton && each !== spare && each.visible)
+                        sum += each.implicitWidth + spacing
+                return sum
+            }
 
             // The ways this file can be shown; hidden when there is only one.
             ButtonGroup { id: modes }
@@ -401,12 +412,12 @@ ThemedPane {
                     onClicked: viewer.mode = modelData.name
                 }
             }
-            Item { Layout.fillWidth: true }
-            // Where the row is too short for it, the host's own menu has it.
+            Item { id: spare; Layout.fillWidth: true }
+            // Where the row is too short for it, the menu has it.
             Button {
+                id: programButton
                 objectName: "fileViewerProgram"
-                visible: heard.program && viewer.ready && !!viewer.content.decoded && viewer.content.codecName === "Descriptor"
-                         && viewer.width >= Type.bodyPixels * 24
+                visible: heard.here && viewer.width - 2 * Type.padding >= topRow.taken + implicitWidth
                 text: qsTr("Your own Qt program…")
                 onClicked: viewer.programRequested(viewer.content.localFile)
             }
@@ -460,6 +471,13 @@ ThemedPane {
                 height: visible ? implicitHeight : 0
                 text: qsTr("&Discard the changes…")
                 onTriggered: viewer.askDiscard()
+            }
+            MenuItem {
+                objectName: "fileViewerProgramItem"
+                visible: heard.here
+                height: visible ? implicitHeight : 0
+                text: qsTr("Your own &Qt program…")
+                onTriggered: viewer.programRequested(viewer.content.localFile)
             }
             MenuItem {
                 objectName: "fileViewerSaveAs"

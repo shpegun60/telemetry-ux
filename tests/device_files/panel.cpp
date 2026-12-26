@@ -3006,18 +3006,34 @@ int main(int argc, char** argv)
 			CHECK(button);
 			return button->property("visible").toBool();
 		};
+		auto* window = qobject_cast<QQuickWindow*>(root);
+		const auto wide = window->width();
+		window->setWidth(640);
+		CHECK(await([&] { return offered("viewer"); }));
 		auto* plain = child(root, "plainViewer");
 		plain->setProperty("content", viewer->property("content"));
 		CHECK(offered("viewer") && plain->property("ready").toBool() && !offered("plainViewer"));
 		plain->setProperty("content", QVariant::fromValue<QObject*>(nullptr));
 		CHECK(QMetaObject::invokeMethod(child(child(root, "viewer"), "fileViewerProgram"), "clicked"));
 		CHECK(root->property("lastProgram").toString() == descriptorCopy);
-		auto* window = qobject_cast<QQuickWindow*>(root);
-		const auto wide = window->width();
+		// Never in the place of the others: wherever it stands, the last of the row ends inside the viewer.
+		int shownAt = 0;
+		for (int width = 280; width <= 640; width += 20) {
+			window->setWidth(width);
+			QTest::qWait(20);
+			auto* view = qobject_cast<QQuickItem*>(child(root, "viewer"));
+			auto* last = qobject_cast<QQuickItem*>(child(view, "fileViewerMore"));
+			if (!offered("viewer") || !last->isVisible())
+				continue;
+			shownAt = shownAt ? shownAt : width;
+			CHECK(last->mapToItem(view, QPointF(last->width(), 0)).x() <= view->width() + 0.5);
+		}
+		std::printf("  Your own Qt program stands from %d px\n", shownAt);
+		CHECK(shownAt > 280);
 		window->setWidth(280);
 		CHECK(await([&] { return !offered("viewer"); }));
+		CHECK(child(child(root, "viewer"), "fileViewerProgramItem")->property("text").toString() == QStringLiteral("Your own &Qt program\u2026"));
 		window->setWidth(wide);
-		CHECK(await([&] { return offered("viewer"); }));
 	}
 	// Its device not the one connected: the banner stays, the line does not
 	// call it a change of this device's file.

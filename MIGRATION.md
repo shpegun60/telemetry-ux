@@ -29,6 +29,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   and `FileViewer`. In a program that does not listen, menu and view are as they were.
 - **Three states of the style that could not be seen:** the frame of an accented button that has the keys, which had the colour of the button, a check
   box that cannot be ticked, and the last letters of a tab's name before its count.
+- **`TelemetryConnectionBar` begins where the program says, once that has changed.** What a person chose last won over it for good: a port
+  changed in the code changed nothing, and a new program with the name of an old one looked for the old one's device.
 
 ## 1.7.0, with SDK 1.4.0 (December 2026)
 

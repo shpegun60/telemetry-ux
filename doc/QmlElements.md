@@ -217,7 +217,8 @@ Where the device is, the button, how the connection stands and why there is no d
 | `category` | where its memory is among the program's settings: `"Connection"`. `""`: it remembers nothing |
 | `content` | what is written inside it, after the state |
 
-- **It remembers what a person chose**, and that wins over the address the program begins with. With `autoConnect` the session
+- **It remembers what a person chose**, and that wins over the address the program begins with, until the program itself names
+  another one: change the `port` in the code, and the next start begins there. With `autoConnect` the session
   connects there at the next start. The settings are the program's own: `QCoreApplication::setOrganizationName()` and
   `setApplicationName()` in `main()` say whose.
 - **A second device has a bar of its own, with a `category` of its own.** Two bars of two sessions under one name are a

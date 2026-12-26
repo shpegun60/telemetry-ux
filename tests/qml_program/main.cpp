@@ -552,7 +552,7 @@ void memory()
 		return QStringLiteral("TelemetryConnectionBar { objectName: \"bar\"; session: dev; %1 Layout.fillWidth: true; links: [Uart { objectName: \"uart\" }] }")
 		    .arg(QLatin1String(category));
 	};
-	const auto kitchen = bar("category: \"Kitchen\";"), byItself = bar("");
+	const auto kitchen = bar("category: \"Kitchen\";"), byItself = bar(""), atKitchen = QStringLiteral("port: %1").arg(device.listener.port());
 	{
 		Shown shown(kitchen);
 		shown.type("connectionPort", QString::number(device.listener.port()));
@@ -562,8 +562,8 @@ void memory()
 	}
 	{
 		// Another name of the settings: nothing of the first one's.
-		Shown shown(byItself);
-		CHECK(shown.session->port() == 5577);
+		Shown shown(byItself, atKitchen);
+		CHECK(shown.session->port() == int(device.listener.port()));
 		auto* way = shown.item("connectionWay");
 		way->forceActiveFocus(Qt::TabFocusReason);
 		QTest::keyClick(shown.window, Qt::Key_Down);
@@ -580,7 +580,7 @@ void memory()
 	}
 	{
 		// The way of the last time is where autoConnect goes, not the address the program begins with.
-		Shown shown(byItself, QStringLiteral("autoConnect: true; port: %1").arg(device.listener.port()));
+		Shown shown(byItself, QStringLiteral("autoConnect: true; ") + atKitchen);
 		CHECK(await([&] { return shown.session->connected() && !shown.session->deviceName().isEmpty(); }));
 		CHECK(shown.session->deviceName() == QStringLiteral("Hall"));
 		auto* uart = shown.root->findChild<Uart*>(QStringLiteral("uart"));
@@ -591,9 +591,32 @@ void memory()
 		shown.close();
 	}
 	{
+		// A program that names another address than it did, or a new one of an old name, begins there: what was
+		// chosen in the one before is not for it. And a choice made in it is kept again.
+		const auto moved = QStringLiteral("port: %1").arg(hall.listener.port());
+		{
+			Shown shown(byItself, moved);
+			CHECK(shown.session->port() == int(hall.listener.port()) && !shown.session->link());
+			CHECK(shown.text("connectionPort") == QString::number(hall.listener.port()));
+			shown.type("connectionPort", QString::number(device.listener.port()));
+			shown.click("connectionButton");
+			CHECK(await([&] { return shown.session->connected(); }));
+			shown.close();
+		}
+		Shown again(byItself, moved);
+		CHECK(again.session->port() == int(device.listener.port()) && !again.session->link());
+	}
+	const auto linked = bar("").replace(QStringLiteral("links: [Uart { objectName: \"uart\" }]"), QStringLiteral("links: [dev.link]"));
+	{
+		Shown shown(linked, QStringLiteral("link: Uart { objectName: \"uart\" }"));
+		shown.type("connectionSerialPort", QStringLiteral("COM6"));
+		QTest::keyClick(shown.window, Qt::Key_Return);
+		CHECK(await([&] { return shown.session->connected(); }));
+		shown.close();
+	}
+	{
 		// A session that could not even begin, for its link named no port, begins now.
-		Shown shown(bar("").replace(QStringLiteral("links: [Uart { objectName: \"uart\" }]"), QStringLiteral("links: [dev.link]")),
-		            QStringLiteral("autoConnect: true; link: Uart { objectName: \"uart\" }"));
+		Shown shown(linked, QStringLiteral("autoConnect: true; link: Uart { objectName: \"uart\" }"));
 		CHECK(await([&] { return shown.session->connected() && shown.session->deviceName() == QStringLiteral("Hall"); }));
 		shown.close();
 	}

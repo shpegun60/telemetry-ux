@@ -81,6 +81,11 @@ ThemedPane {
         property var settings: null
         property string name: ""
         property TelemetrySession keeper: null
+        // The way to the device as the program itself says it. What a person chose is kept together with it, and
+        // is for a program that still says the same: one that names another address now, or a new program of an
+        // old name, begins at its own.
+        property string written: ""
+        property TelemetrySession writer: null
 
         // Widths, so that every word fits: all on one line, or the way to the device over
         // the button and the state, or the fields under the way too, or the program's own
@@ -144,6 +149,10 @@ ThemedPane {
             if (!keeper)
                 return
             way = Math.max(nearest, keeper.link ? ways.indexOf(keeper.link) + 1 : 0)
+            if (first || writer !== keeper) {
+                writer = keeper
+                written = JSON.stringify([way, keeper.host, keeper.port].concat(ways.map(link => [link.portName ?? "", link.baudRate ?? 0])))
+            }
             if (name.length > 0) {
                 if (Memory.take(name, keeper))
                     console.warn("Two TelemetryConnectionBars of two sessions keep their way to the device under one name, \""
@@ -171,6 +180,9 @@ ThemedPane {
         }
         function recall() {
             const stored = (key, otherwise) => settings ? settings.value(key, otherwise) : otherwise
+            // Kept by a library before 1.8.0, it does not say for which program.
+            if (String(stored("program", written)) !== written)
+                return choose()
             const last = Number(stored("way", way))
             way = last >= nearest && last <= ways.length ? last : way
             keeper.host = String(stored("host", keeper.host))
@@ -232,6 +244,7 @@ ThemedPane {
         function keep() {
             if (!settings || !keeper)
                 return
+            settings.setValue("program", written)
             settings.setValue("way", way)
             settings.setValue("host", keeper.host)
             settings.setValue("port", keeper.port)

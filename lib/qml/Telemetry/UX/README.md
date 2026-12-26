@@ -1351,7 +1351,7 @@ every write to disk:
   `localFileOf` and `urlOfLocalFile` turn a QML dialog's URL into the local path
   `download()` takes and back.
 - **A program of one's own from the device's description.** `DeviceFilesPanel` emits `programRequested(file)` from the
-  menu of `/telemetry/descriptor.bin`, and `FileViewer` `programRequested(localFile)` from a button over a descriptor.
+  menu of `/telemetry/descriptor.bin`, and `FileViewer` `programRequested(localFile)` from its menu and, in a wide enough one, a button over a descriptor.
   Both are there only while a host listens; the Telemetry client opens its window *Your own Qt program*. The panel
   looks each time its menu opens, the viewer when it is made. Both may still change.
 - Both C++ models need a build with the `qt_connection` component
