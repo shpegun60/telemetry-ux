@@ -6,6 +6,8 @@ names the job of [ci.yml](../.github/workflows/ci.yml) that runs a suite.
 Job names: **Qt** = "Installed pure Qt Configurator (Linux)", **Inspector** = "Installed SDK
 Inspector (Linux)", **Web** = "Installed web Configurator (Linux)", **QML** = "Installed Dynamic
 QML Configurator (Linux)", **15 minutes** = "Your device in 15 minutes, as the page says (Linux)".
+A suite marked QML runs twice, in the halves "…, g++ (Linux)" and "…, sanitizers (Linux)" of that job; `packages`
+and the API listing in the first only.
 
 ## Qt panels, models and QML elements
 
