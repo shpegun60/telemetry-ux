@@ -2237,9 +2237,10 @@ int main(int argc, char** argv)
 			return again && again->isVisible();
 		}));
 		CHECK(again->isEnabled());
-		auto* filesPane = child(root, "panel");
-		CHECK(filesPane->setProperty("allowChanges", false) && !again->isEnabled());
-		CHECK(filesPane->setProperty("allowChanges", true) && again->isEnabled());
+		transfers.setAllowChanges(false);
+		CHECK(!again->isEnabled());
+		transfers.setAllowChanges(true);
+		CHECK(again->isEnabled());
 	}
 
 	// Clear finished removes both ended rows.

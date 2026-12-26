@@ -56,6 +56,12 @@ class DeviceFileTransfers final : public QAbstractListModel {
 	Q_PROPERTY(QString summary READ summary NOTIFY summaryChanged)
 	// Of the task the summary names: 0..1, or -1 while it is indeterminate.
 	Q_PROPERTY(qreal summaryProgress READ summaryProgress NOTIFY summaryChanged)
+	// Whether the program may write to the device now, as its own lock says it; on by default. Off,
+	// no upload begins: one that waits, or still compares, ends Cancelled and says why, one asked for
+	// ends so at once, and retry() of one is refused. One whose bytes are on their way goes on to its
+	// end, for a file part old, part new helps nobody. Downloads change nothing there and go on.
+	// May still change.
+	Q_PROPERTY(bool allowChanges READ allowChanges WRITE setAllowChanges NOTIFY allowChangesChanged)
 public:
 	enum class State {
 		Waiting,
@@ -133,6 +139,8 @@ public:
 	int activeCount() const noexcept;
 	QString summary() const;
 	qreal summaryProgress() const;
+	bool allowChanges() const noexcept { return allowChanges_; }
+	void setAllowChanges(bool allowed);
 
 	// Queues one file: the device's path and index, its size from Stat, and
 	// the file to write. Returns the row, or -1 when it cannot be queued.
@@ -246,7 +254,7 @@ public:
 	// from the first byte; an upload with overwrite as given ("Write anyway") -
 	// kept when it was already - also one written but not read back, whose
 	// record is gone (pass overwrite then). The copy is read again. False when the row is still
-	// running, has ended well, or not connected.
+	// running, has ended well, or not connected, and for an upload without allowChanges.
 	Q_INVOKABLE bool retry(int row, bool overwrite = false);
 	Q_INVOKABLE void cancelAll();
 	// Forgets the rows that have ended. Inside a publication callback, the
@@ -273,11 +281,12 @@ public:
 
 Q_SIGNALS:
 	void summaryChanged();
+	void allowChangesChanged();
 	// One row ended; state is Saved, Written, Cancelled or Failed.
 	void finished(int row, telemetry::ux::DeviceFileTransfers::State state, const QString& result);
 
 private:
-	bool keepDeviceBytes_ = false;
+	bool keepDeviceBytes_ = false, allowChanges_ = true;
 	quint64 lastJobId_ = 0;
 	struct Job;
 	class Notification;
@@ -289,6 +298,8 @@ private:
 	// Starts live_ for the transfer that has just begun.
 	void keepLive();
 	void startNext();
+	// Ends every upload that has not begun to write.
+	void stopUploads();
 	bool beginUpload(Job& job);
 	// An upload's next step after its reader or writer ended; true once it
 	// has ended.

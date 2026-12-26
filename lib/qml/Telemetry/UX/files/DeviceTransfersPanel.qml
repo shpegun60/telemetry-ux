@@ -15,9 +15,6 @@ ThemedPane {
     property bool reducedMotion: Motion.reduced
     // In a dock of its own: the whole height, and a line when there is nothing.
     property bool fill: false
-    // Whether the program may write to the device now, as its own lock says it: while it may not, no write is
-    // begun again from here. Reading goes on. May still change.
-    property bool allowChanges: true
     readonly property int count: transferList.count
 
     signal showInFolderRequested(string localPath)
@@ -135,8 +132,8 @@ ThemedPane {
                 readonly property bool writeAnyway: upload && !active
                     && (outcome === transfersPane.outcomeChanged || outcome === transfersPane.outcomeNotKnown
                         || outcome === transfersPane.outcomePartial)
-                // A write from here goes to the device at one press.
-                readonly property bool permitted: !upload || transfersPane.allowChanges
+                // A write from here goes to the device at one press, unless the program is locked.
+                readonly property bool permitted: !upload || transfersPane.transfers.allowChanges
                 readonly property bool tryAgain: upload ? !active && (outcome === transfersPane.outcomeFailed
                                                                       || outcome === transfersPane.outcomeNotChecked)
                                                         : failed

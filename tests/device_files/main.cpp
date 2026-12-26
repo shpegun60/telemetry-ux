@@ -1312,7 +1312,56 @@ void uploads(const QString& folder)
 	// This device announces nothing: pieces of 1024 bytes.
 	CHECK(!session.batchCapability() && bigStore.largest == 1024 && bigStore.pieces == 64);
 	CHECK(transfers.activeCount() == 0);
+
+	// The program's lock (allowChanges): what is being written goes on to its end, and nothing else begins.
+	const auto locked = QStringLiteral("Not written: changes to the device were locked");
+	const auto stepOf = [&](int at) {
+		return static_cast<DeviceFileTransfers::Step>(transfers.data(transfers.index(at), DeviceFileTransfers::StepRole).toInt());
+	};
+	const auto held9 = [&](int at) {
+		return ended(transfers, at) == State::Cancelled && outcome(at) == Outcome::Failed && result(at) == locked;
+	};
+	keptStore.bytes.fill(std::byte{'n'});
+	const auto small = readAndEdit("/cfg/kept.bin", QByteArray(16, 'n'), QByteArray(16, 'o'));
+	CHECK(put(local, QByteArray(65536, 'p')));
+	CHECK(transfers.allowChanges());
+	// One that still compares.
+	const auto big = upload("/cfg/big.bin", local);
+	CHECK(await([&] { return transfers.data(transfers.index(big), DeviceFileTransfers::ReceivedRole).toULongLong() > 0; }) &&
+	      stepOf(big) == DeviceFileTransfers::Step::Check);
+	transfers.setAllowChanges(false);
+	CHECK(held9(big) && bigStore.bytes[0] == std::byte{'j'} && DeviceBytes::matches(local, QStringLiteral("/cfg/big.bin"), QByteArray(65536, 'j')));
+	// Asked for while it is locked, and tried again: what the row says stays.
+	const auto applied9 = keptStore.applied;
+	const auto asked = upload("/cfg/kept.bin", small);
+	CHECK(held9(asked) && !transfers.retry(big, true) && result(big) == locked);
+	// Reading changes nothing on the device.
+	const auto readRow = transfers.download(QStringLiteral("/cfg/kept.bin"), indexOf("/cfg/kept.bin"), 16, folder + QStringLiteral("/locked.bin"));
+	CHECK(ended(transfers, readRow) == State::Saved);
+	// One that is being written, and one that waits behind it.
+	transfers.setAllowChanges(true);
+	CHECK(transfers.retry(big));
+	const auto behind = upload("/cfg/kept.bin", small);
+	CHECK(await([&] {
+		return stepOf(big) == DeviceFileTransfers::Step::Write && transfers.data(transfers.index(big), DeviceFileTransfers::ReceivedRole).toULongLong() > 4096;
+	}));
+	CHECK(transfers.stateAt(behind) == static_cast<int>(State::Waiting));
+	transfers.setAllowChanges(false);
+	CHECK(transfers.stateAt(behind) == static_cast<int>(State::Cancelled) && held9(behind) && transfers.stateAt(big) == static_cast<int>(State::Writing));
+	CHECK(ended(transfers, big) == State::Written && outcome(big) == Outcome::Checked && result(big) == QStringLiteral("Written · checked") &&
+	      bigStore.bytes[65535] == std::byte{'p'});
+	CHECK(keptStore.applied == applied9 && keptStore.bytes[0] == std::byte{'n'});
+	// Allowed again, the same row writes it.
+	transfers.setAllowChanges(true);
+	CHECK(retried(behind, false) == State::Written && outcome(behind) == Outcome::Checked && keptStore.bytes[0] == std::byte{'o'});
+	// A connection that ends says what it said: the lock that comes with it is not why.
+	CHECK(put(local, QByteArray(65536, 'q')) && put(small, QByteArray(16, 'r')));
+	const auto cut = upload("/cfg/big.bin", local), after = upload("/cfg/kept.bin", small);
 	session.disconnect();
+	transfers.setAllowChanges(false);
+	CHECK(ended(transfers, cut) == State::Cancelled && result(cut) == QStringLiteral("Cancelled · nothing written") &&
+	      ended(transfers, after) == State::Failed && result(after).contains(QStringLiteral("the connection changed")));
+	CHECK(transfers.activeCount() == 0 && keptStore.bytes[0] == std::byte{'o'} && bigStore.bytes[0] == std::byte{'p'});
 }
 
 // SV-1: a file goes to the device in pieces its receive buffer takes - the

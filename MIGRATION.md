@@ -31,8 +31,10 @@ Compatible: an application changes nothing. All that is new *may still change*.
   box that cannot be ticked, and the last letters of a tab's name before its count.
 - **`TelemetryConnectionBar` begins where the program says, once that has changed.** What a person chose last won over it for good: a port
   changed in the code changed nothing, and a new program with the name of an old one looked for the old one's device.
-- **`DeviceTransfersPanel` and `DeviceFilesPanel` have `allowChanges`.** *Write anyway*, *Write again* and *Try again* of a write went to the device at one press also after
-  the program was turned back to read-only. A program with a lock says it here: `allowChanges: provider.details.allowMutations`.
+- **`DeviceFileTransfers.allowChanges`, on by default, is a program's lock for the files.** A copy that waited its turn was written also after the
+  program was turned back to read-only, and *Write anyway*, *Write again* and *Try again* began one at one press. Off, no write begins: one that waits, that
+  still compares or is asked for ends as "Not written: changes to the device were locked", and the panels' buttons are grey. One whose bytes are on their
+  way goes on to its end. A program with a lock sets it wherever the lock changes: `transfers.setAllowChanges(provider.allowMutations())`.
 - **One archive has all the sources**, `telemetry-ux-1.8.0.zip` on the page of the releases: UX, the SDK and what the serial port is built from.
   `Install.bat` or `install.sh` in it says what is missing, asks where to and builds the libraries once; an older installation stays whole until
   the new one is. Libraries that an earlier `tools/install_packages.py` made it does not replace, for they have no list of their files: rename their

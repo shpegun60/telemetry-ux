@@ -74,6 +74,8 @@ struct DeviceFileTransfers::Job {
 	// cancel is kept until the step that is running ends, so the next one
 	// never starts after it.
 	bool upload = false, overwrite = false, kept = false, untilRestart = false, cancelRequested = false;
+	// Cancelled by the program's lock, not by a person at its row.
+	bool locked = false;
 	Step step = Step::Check;
 	Outcome outcome = Outcome::None;
 	QByteArray local, device;
@@ -660,10 +662,56 @@ int DeviceFileTransfers::upload(const QString& path, int fileIndex, const QStrin
 	endInsertRows();
 	if (!alive)
 		return -1;
+	if (!allowChanges_)
+		stopUploads();
+	if (!alive)
+		return -1;
 	startNext();
 	if (alive)
 		Q_EMIT summaryChanged();
 	return row;
+}
+
+void DeviceFileTransfers::setAllowChanges(bool allowed)
+{
+	if (allowed == allowChanges_)
+		return;
+	allowChanges_ = allowed;
+	const QPointer<DeviceFileTransfers> alive(this);
+	if (!allowed)
+		stopUploads();
+	if (alive)
+		Q_EMIT allowChangesChanged();
+}
+
+namespace {
+QString lockedText()
+{
+	return DeviceFileTransfers::tr("Not written: changes to the device were locked");
+}
+} // namespace
+
+void DeviceFileTransfers::stopUploads()
+{
+	// A connection that has ended says so itself, and nothing is written over the next one.
+	if (!session_ || !session_->filesSupported())
+		return;
+	const QPointer<DeviceFileTransfers> alive(this);
+	for (int row = static_cast<int>(jobs_.size()) - 1; row >= 0; --row) {
+		auto& job = *jobs_[static_cast<std::size_t>(row)];
+		if (!job.upload)
+			continue;
+		if (job.state == State::Waiting) {
+			job.outcome = Outcome::Failed;
+			end(job, State::Cancelled, lockedText());
+			if (!complete(row) || !alive)
+				return;
+		} else if (job.state == State::Writing && job.step == Step::Check) {
+			// It ends before its first WRITE; the READ on its way comes back first.
+			job.cancelRequested = job.locked = true;
+			schedulePoll();
+		}
+	}
 }
 
 bool DeviceFileTransfers::uploading(const QString& localFile) const
@@ -794,7 +842,7 @@ void DeviceFileTransfers::startNext()
 bool DeviceFileTransfers::beginUpload(Job& job)
 {
 	job.outcome = Outcome::Failed;
-	job.cancelRequested = false;
+	job.cancelRequested = job.locked = false;
 	if (job.generation != sessionGeneration_) {
 		end(job, State::Failed, tr("Not written: the connection changed; start a new upload from the current device"));
 		return false;
@@ -964,7 +1012,7 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 			if (state == files::ReadState::SinkStopped)
 				return otherSize(listed);
 			if (state == files::ReadState::Cancelled || (state == files::ReadState::Complete && job.cancelRequested))
-				return ending(State::Cancelled, Outcome::Failed, tr("Cancelled · nothing written"));
+				return ending(State::Cancelled, Outcome::Failed, job.locked ? lockedText() : tr("Cancelled · nothing written"));
 			if (state != files::ReadState::Complete)
 				return ending(State::Failed, Outcome::Failed,
 				              tr("Not written: the device's file could not be read first: %1")
@@ -1398,7 +1446,7 @@ bool DeviceFileTransfers::retry(int row, bool overwrite)
 	}
 	if (job.active() || job.state == State::Saved ||
 	    (job.state == State::Written && job.outcome != Outcome::NotChecked) || !session_ ||
-	    !session_->filesSupported())
+	    !session_->filesSupported() || (job.upload && !allowChanges_))
 		return false;
 	// The same row starts again from the first byte, under the same name.
 	job.state = State::Waiting;

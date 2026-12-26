@@ -1340,7 +1340,10 @@ every write to disk:
   before writing). `retry(row, true)` writes it anyway after `Changed`,
   `NotKnown` or `Partial`; plain `retry(row)` tries again after `Failed` or
   `NotChecked`. A cancel waits for the request in flight and never starts the
-  next step. The check and the write are not one step on the device: the
+  next step. `allowChanges`, on by default, is the program's own lock: off, an
+  upload that waits, still compares or is asked for ends `Cancelled` with
+  `Failed` and says so, `retry()` of one is refused, and one that writes already
+  goes on to its end. The check and the write are not one step on the device: the
   protocol has no lock. Live is not paused here; a host pauses the file's
   `DeviceFileLive` while its row is active, and saves edits first - the job
   writes the copy on disk.

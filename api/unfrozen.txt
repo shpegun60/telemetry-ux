@@ -93,6 +93,3 @@ qmldir Telemetry internal MoreButton *
 qmldir Telemetry internal PanelHeader *
 qmldir Telemetry internal PanelNotice *
 qmldir Telemetry internal ProblemRow *
-# The lock of a program over the writes in Transfers (1.8.0).
-qml Telemetry.UX DeviceTransfersPanel.qml property bool allowChanges
-qml Telemetry.UX DeviceFilesPanel.qml property bool allowChanges

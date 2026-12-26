@@ -40,6 +40,11 @@ over localhost TCP to the SDK's native server. No board.
     while checking writes nothing; a 64 KiB write - its check and progress
     seen - cancelled part way (`Partial`, the record forgotten), then written
     whole by `retry(row, true)`.
+  - The program's lock (`allowChanges`): at that moment an upload that waits, one
+    that still compares and one asked for later write nothing and say why, one
+    that is being written goes on to its end, a download goes on, and allowed
+    again the same row writes. A connection that ended with the lock says that
+    it ended.
   - A 3000-byte file written to a `DeviceServer` with a receive buffer of 512,
     128 and 2048 bytes: pieces of 496, 112 and 1024, as the device announces,
     the file whole and the connection still open; pieces of 1024 for a device
