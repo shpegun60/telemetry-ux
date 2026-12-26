@@ -22,6 +22,9 @@ import tempfile
 import zipfile
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import theirs
+
 ROOT = Path(__file__).resolve().parents[2]
 WINDOWS = os.name == 'nt'
 EXE = '.exe' if WINDOWS else ''
@@ -206,14 +209,19 @@ class Desk:
         self.home = work / 'home'
         self.tool.qt_roots = lambda: [self.root / 'Qt']
         self.tool.path_folders = lambda: [self.root / 'Qt/Tools' / each for each in ('CMake_64/bin', 'Ninja', 'mingw1510_64/bin')]
-        self.tool.proposed = lambda: self.root / 'Telemetry'
+        self.offer(self.root / 'Telemetry')
+        self.tool.SLACK = 0.2
         self.tool.settings = lambda: self.home / 'Telemetry'
         self.target = self.root / 'Telemetry'
         self.builds, self.during, self.stamp = [], None, 'first'
 
+    def offer(self, folder):
+        """The folder that is offered to somebody who has none yet."""
+        self.tool.usual = lambda: folder
+
     def build(self, options):
         """What install_packages.py leaves, and a look at the world in the middle of it."""
-        given = dict(zip(options, options[1:]))
+        given, self.last = dict(zip(options, options[1:])), options
         output = Path(given['--output'])
         assert not output.exists(), 'it refuses a folder that is there'
         self.builds.append({**given, 'PATH': os.environ['PATH'], 'TMP': os.environ.get('TMP'), 'CXX': os.environ.get('CXX')})
@@ -223,7 +231,8 @@ class Desk:
         put(output / 'ux/lib/cmake/TelemetryUX/TelemetryUXConfig.cmake', self.stamp)
         put(output / self.tool.ITEMS[2], self.stamp)
         version = (self.tool.UX / 'VERSION').read_text(encoding='ascii').strip()
-        put(output / 'installed.json', json.dumps({'format': 1, 'sdk': '1.4.0', 'ux': version, 'qt': given['--qt'], 'serial': True}))
+        self.tool.install_packages.seal(output, {'format': 1, 'sdk': '1.4.0', 'ux': version, 'qt': given['--qt'], 'serial': True},
+                                        ['sdk/lib/cmake/Telemetry/TelemetryConfig.cmake', 'ux/lib/cmake/TelemetryUX/TelemetryUXConfig.cmake', self.tool.ITEMS[2]])
         return 0
 
     def run(self, *arguments, answers=None):
@@ -246,8 +255,8 @@ class Desk:
     def whole(self, stamp):
         """All of one build is in its place, and nothing else."""
         found = tree(self.target)
-        return set(found) == {'sdk/lib/cmake/Telemetry/TelemetryConfig.cmake', 'ux/lib/cmake/TelemetryUX/TelemetryUXConfig.cmake', self.tool.ITEMS[2], 'installed.json'} \
-            and all(text == stamp.encode() for name, text in found.items() if name != 'installed.json')
+        return set(found) == {'sdk/lib/cmake/Telemetry/TelemetryConfig.cmake', 'ux/lib/cmake/TelemetryUX/TelemetryUXConfig.cmake', *self.tool.ITEMS[2:]} \
+            and all(text == stamp.encode() for name, text in found.items() if not name.endswith('.json'))
 
 
 def folder_checks(archive, work):
@@ -261,7 +270,7 @@ def folder_checks(archive, work):
     lock = lambda on: subprocess.run(['icacls', str(closed), *(['/deny', '*S-1-1-0:(AD,WD)'] if on else ['/remove:d', '*S-1-1-0'])], stdout=subprocess.DEVNULL,
                                      check=True) if WINDOWS else closed.chmod(0o555 if on else 0o755)
     lock(True)
-    refused = [('Telemetry', 'Its path begins with'), (str(desk.root / 'Projects'), 'has other files in it. They stay as they are.'),
+    refused = [('Telemetry', 'Its path begins with'), (str(desk.root / 'Projects'), 'has other files in it, mine.txt for one. They stay as they are.'),
                (str(desk.root / 'a file'), 'is a file'), (str(closed / 'x'), 'You may not create files in')]
     if WINDOWS:
         refused += [('C:\\Бібліотеки', 'Qt does not find a folder called Бібліотеки. Its own tool takes only plain Latin letters. A space is fine.'),
@@ -292,14 +301,15 @@ def folder_checks(archive, work):
     expect(code == 0 and len(desk.builds) == 2 and desk.whole('first'), 'but when it is asked for')
 
     # --- An older one stays whole while the new one is built, and other files of the folder for good.
-    put(desk.target / 'installed.json', json.dumps({'format': 1, 'sdk': '1.3.0', 'ux': '1.4.0', 'qt': desk.qt.as_posix()}))
+    packed = [name for name in tree(desk.target) if name not in desk.tool.ITEMS[3:]]
+    desk.tool.install_packages.seal(desk.target, {'format': 1, 'sdk': '1.4.0', 'ux': '1.8.0', 'qt': desk.qt.as_posix()}, packed)
     old = tree(desk.target)
     seen = []
     desk.during = lambda output: seen.append({name: data for name, data in tree(desk.target).items() if not name.startswith('.new/')})
     desk.stamp = 'second'
     put(desk.target / 'my notes.txt', 'mine')
     code, said = desk.run()
-    expect(code == 0 and 'Telemetry UX 1.4.0 is in' in said and 'It stays until the new one is built.' in said, 'an older one is said', said)
+    expect(code == 0 and 'Telemetry UX 1.8.0 is in' in said and 'It stays until the new one is built.' in said, 'an older one is said', said)
     expect(seen == [{**old, 'my notes.txt': b'mine'}], 'and is whole while the new one is built')
     expect((desk.target / 'my notes.txt').read_text() == 'mine', 'what somebody put beside it stays')
     (desk.target / 'my notes.txt').unlink()
@@ -307,16 +317,16 @@ def folder_checks(archive, work):
 
     # --- The build fails, and is stopped: the one before is as it was.
     def fails(output):
-        raise SystemExit('Not installed: ux; its build is left in ' + str(output))
+        raise desk.tool.install_packages.NotBuilt('ux', 'Telemetry UX', output / 'build-ux')
 
     def stopped(output):
         raise KeyboardInterrupt
-    for why, words, left in ((fails, 'It could not be built. Not installed: ux', False), (stopped, 'Stopped. What was there before is as it was.', True)):
+    for why, words, left in ((fails, 'Telemetry UX could not be built. What was there before is as it was. All that the compiler said is in', False), (stopped, 'Stopped. What was there before is as it was.', True)):
         desk.during, desk.stamp = why, 'third'
         code, said = desk.run('--again')
         expect(code == 1 and words in said, words, said)
         expect((desk.target / '.new').exists() == left, 'what is left of a build that ' + ('was stopped' if left else 'failed'))
-        shutil.rmtree(desk.target / '.new', ignore_errors=True) if not left else None
+        expect('its build is left' not in said and '.new' not in said, 'and it names no folder that is not there', said)
         expect({name: data for name, data in tree(desk.target).items() if not name.startswith('.new/')}['sdk/lib/cmake/Telemetry/TelemetryConfig.cmake'] == b'second',
                'and what was there before is there')
     desk.during = None
@@ -372,7 +382,7 @@ def folder_checks(archive, work):
     desk.tool.wanted, desk.during = (lambda *of: {**wanted(*of), 'uxRevision': 'another'}), fails
     code, said = desk.run()
     desk.tool.wanted, desk.during = wanted, None
-    expect(code == 1 and 'It could not be built' in said and desk.whole('half'), 'another version begins with a whole one', said)
+    expect(code == 1 and 'Telemetry UX could not be built' in said and desk.whole('half'), 'another version begins with a whole one', said)
 
     # --- No room for the build: said before anything is made.
     before, desk.tool.NEEDS_BYTES = tree(desk.target), 1 << 60
@@ -409,6 +419,66 @@ def folder_checks(archive, work):
     code, said = desk.run()
     expect(code == 1 and 'Qt 6.12: not found. In the Qt installer choose Qt 6.12' in said and 'https://www.qt.io' in said and 'needs 1 more thing' in said, 'no Qt', said)
 
+    # --- Named from where one stands, a Qt is noted as it is: the note is read from another folder.
+    desk, back = Desk(archive, work / 'g'), os.getcwd()
+    os.chdir(desk.root)
+    try:
+        code, said = desk.run('--qt', os.path.join('Qt', '6.12.0', KIT))
+    finally:
+        os.chdir(back)
+    noted = json.loads((desk.target / 'installed.json').read_text(encoding='utf8'))['qt']
+    expect(code == 0 and noted == desk.qt.as_posix() and desk.builds[0]['--qt'] == str(desk.qt), 'a Qt named from where one stands: ' + noted, said)
+
+    # --- What was chosen before is kept when it is started again as by a double click: the folder, the Qt, without Qt Canvas Painter.
+    desk = Desk(archive, work / 'h')
+    desk.target = desk.root / 'Mine/Libraries'
+    code, said = desk.run('--without-canvas-painter')
+    expect(code == 0 and len(desk.builds) == 1, 'into a folder of one\'s own, without Qt Canvas Painter', said)
+    make_qt(desk.root / 'Qt', '6.12.5')
+    before = tree(desk.root), (desk.home / 'Telemetry/libraries.json').read_bytes()
+    for answer, how in (('', 'Enter'), (str(desk.target), 'the folder typed')):
+        code, said = desk.run(answers=[answer])
+        expect(code == 0 and f'Press Enter for {desk.target},' in said and 'already, whole. Nothing is built again.' in said and len(desk.builds) == 1
+               and (tree(desk.root), (desk.home / 'Telemetry/libraries.json').read_bytes()) == before, f'started again, {how}: the same folder, Qt and choice', said)
+    code, said = desk.run()
+    expect(code == 0 and len(desk.builds) == 1, 'and with --to as well', said)
+
+    def older():
+        """The same, of an earlier commit."""
+        files, noted = desk.tool.list_of(desk.target), json.loads((desk.target / 'installed.json').read_text(encoding='utf8'))
+        desk.tool.install_packages.seal(desk.target, {**noted, 'uxRevision': 'older'}, [name for name in files if name != 'installed.json'])
+
+    def before_the_build(words, said):
+        return words in said and said.index(words) < said.index('are built from their sources now')
+    older()
+    code, said = desk.run(answers=[''])
+    expect(code == 0 and '--without-canvas-painter' in desk.last and desk.builds[-1]['--qt'] == str(desk.qt)
+           and before_the_build('They stay without Qt Canvas Painter, as they were. --with-canvas-painter changes that.', said), 'a new version stays without it, and says so', said)
+    code, said = desk.run('--with-canvas-painter')
+    expect(code == 0 and '--without-canvas-painter' not in desk.last and before_the_build('They are built with Qt Canvas Painter now, as you said; they were without it.', said),
+           'with it when it is asked for, said before the build', said)
+    code, said = desk.run('--without-canvas-painter')
+    expect(code == 0 and '--without-canvas-painter' in desk.last and before_the_build('They are built without Qt Canvas Painter now, as you said', said), 'and without it again', said)
+    # A Qt without that part is good for these libraries, and for no others.
+    shutil.rmtree(desk.qt)
+    shutil.rmtree(desk.root / 'Qt/6.12.5/' / KIT / 'lib/cmake/Qt6CanvasPainter')
+    code, said = desk.run(answers=[''])
+    expect(code == 0 and desk.builds[-1]['--qt'] == str(desk.root / 'Qt/6.12.5' / KIT) and before_the_build('which is not there any more. Now it is the one in', said),
+           'the Qt is gone: another one, said before the build', said)
+    shutil.rmtree(desk.target)
+    code, said = desk.run(answers=[''])
+    expect(code == 1 and 'without Qt Canvas Painter' in said and 'Where shall the libraries be?' not in said, 'the libraries are gone: nothing of them is kept', said)
+    make_qt(desk.root / 'Qt', '6.12.6')
+    code, said = desk.run(answers=[''])
+    expect(code == 0 and f'Press Enter for {desk.root / "Telemetry"},' in said and (desk.root / 'Telemetry/installed.json').is_file(), 'and the usual folder is offered again', said)
+    # Typed, a folder whose libraries stand on a Qt that is not among the others.
+    far = make_qt(desk.root / 'Far')
+    desk.target = desk.root / 'Third'
+    desk.run('--qt', str(far))
+    (desk.home / 'Telemetry/libraries.json').unlink()
+    builds, (code, said) = len(desk.builds), desk.run(answers=[str(desk.target)])
+    expect(code == 0 and len(desk.builds) == builds and f'Qt 6.12.0, in {desk.root / "Far"}' in said, 'the Qt is chosen when the folder is known', said)
+
     # --- The archive in a folder that Qt's tools do not find: its sources are read from beside the build.
     if WINDOWS:
         strange = work / 'Завантаження' / archive.name
@@ -426,7 +496,7 @@ def folder_checks(archive, work):
     before = set(tree(own))
     desk.target = own
     code, said = desk.run()
-    expect(code == 0 and set(tree(own)) - before == {'sdk/lib/cmake/Telemetry/TelemetryConfig.cmake', 'ux/lib/cmake/TelemetryUX/TelemetryUXConfig.cmake', desk.tool.ITEMS[2], 'installed.json'}
+    expect(code == 0 and set(tree(own)) - before == {'sdk/lib/cmake/Telemetry/TelemetryConfig.cmake', 'ux/lib/cmake/TelemetryUX/TelemetryUXConfig.cmake', *desk.tool.ITEMS[2:]}
            and before <= set(tree(own)), 'into the folder of the archive', said)
 
 
@@ -446,6 +516,7 @@ def main():
         archive = archive_checks(args, work)
         started_checks(archive, work / 's')
         folder_checks(archive, work / 'f')
+        theirs.checks(Desk, archive, work / 't', expect)
     print(f'The archive: {done} checks passed')
 
 

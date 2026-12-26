@@ -18,7 +18,10 @@ You need Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (th
 It says what is missing on this computer and what to do about it, sets up Python on Windows if you say yes, and asks one thing: where the
 libraries shall be, `C:\Telemetry` for one. Then it builds them from their sources, which takes some minutes. `PATH` and the
 registry stay as they are, and libraries of an earlier version stay whole until the new ones are built. Started once more, it finds them
-there and builds nothing.
+there, keeps what you chose and builds nothing.
+
+**It never deletes or moves what it did not put there.** It lists every file of its own in `installed-files.json`. A folder with something else in the
+place of the libraries, or with a file of yours between them, is refused by name, and stays as it is.
 
 **On this page the libraries are in `C:/Telemetry`.** If you chose another folder, write that one. On Linux it is `~/Telemetry` at first,
 and `/home/me/Telemetry` where it stands in a file.

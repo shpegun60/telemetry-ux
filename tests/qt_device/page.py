@@ -429,6 +429,12 @@ def main():
         if noted != {'format': 1, 'libraries': libraries.as_posix()}:
             raise RuntimeError('Where the libraries are is noted as ' + str(noted))
 
+        # Its list has every file that was put there: what is not in it, it would take for somebody else's and never replace.
+        listed = set(json.loads((libraries / 'installed-files.json').read_text(encoding='utf8'))['files']) | {'installed-files.json'}
+        there = {path.relative_to(libraries).as_posix() for path in libraries.rglob('*') if not path.is_dir()}
+        if listed != there:
+            raise RuntimeError('installed-files.json and the folder differ: ' + ', '.join(sorted(listed ^ there)[:20]))
+
         # With git, by hand: each line, the last up to the build, which is the same one. It looks for cmake after
         # everything else that it is told, so without one it has taken all of that.
         by_hand = work / 'by hand'

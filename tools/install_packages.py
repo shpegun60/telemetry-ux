@@ -7,7 +7,9 @@ SDK and Telemetry UX, from their checkouts, into one directory. MIT.
 gives installed/sdk and installed/ux, what tools/create_project.py and
 CMAKE_PREFIX_PATH take, installed/training-device, a thermostat to connect to
 until there is a board (examples/training_device), and installed/installed.json, which says
-what is in there and with which Qt it was built: create_project.py --libraries installed. cmake, ninja and the compiler of the Qt kit are found on
+what is in there and with which Qt it was built: create_project.py --libraries installed.
+Beside it installed-files.json lists every file that was put there with its SHA-256, so that who replaces them later
+takes no file away that somebody else put between them. cmake, ninja and the compiler of the Qt kit are found on
 PATH. The builds are removed once they are installed.
 
 For a program that also records (Telemetry.Recording) or talks over a serial port
@@ -24,6 +26,7 @@ The SDK checkout should be the revision this UX pins in .github/release-pair.jso
 another one is said, not refused. The archive of a release has the revisions of its sources in
 revisions.json beside them; its Install.bat asks where to and calls this (packaging/archive)."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -42,6 +45,8 @@ SERIAL_SDK_COMPONENTS = ('qt_serial_transport',)
 PIN = UX / '.github/release-pair.json'
 # Beside the sources in the archive of a release, which are no git checkouts (tools/make_archive.py).
 REVISIONS = UX.parent / 'revisions.json'
+# Every file of an installation but itself: {"format": 1, "files": {"sdk/VERSION": "<SHA-256>"}}.
+FILES = 'installed-files.json'
 
 
 def pin_warning(sdk):
@@ -90,6 +95,24 @@ def installed(sdk, qt, recording_and_serial, canvas_painter):
     versions = {name: (source / 'VERSION').read_text(encoding='ascii').strip() for name, source in (('sdk', sdk), ('ux', UX))}
     return {'format': 1, **versions, 'qt': plain(qt).as_posix(), 'serial': recording_and_serial, 'recording': recording_and_serial,
             'canvasPainter': canvas_painter}
+
+
+class NotBuilt(SystemExit):
+    """title: which of the three."""
+
+    def __init__(self, name, title, build):
+        super().__init__('Not installed: ' + name + '; its build is left in ' + str(build))
+        self.title = title
+
+
+def seal(output, noted, files):
+    """The last two files of an installation: the list of all that was put there, and installed.json, whose being there says
+    that the rest is. files: their paths in output, without these two."""
+    said = (json.dumps(noted, indent=2) + '\n').encode('utf8')
+    sums = {path: hashlib.sha256((output / path).read_bytes()).hexdigest() for path in sorted(files)}
+    sums['installed.json'] = hashlib.sha256(said).hexdigest()
+    (output / FILES).write_text(json.dumps({'format': 1, 'files': sums}, indent=1) + '\n', encoding='utf8')
+    (output / 'installed.json').write_bytes(said)
 
 
 def say(line, end='\n'):
@@ -151,6 +174,7 @@ def main(argv=None):
     environment['PATH'] = str(qt / 'bin') + os.pathsep + environment.get('PATH', '')
     log = args.log.open('w', encoding='utf8') if args.log else None
     names = {'sdk': 'Telemetry SDK', 'ux': 'Telemetry UX', 'training-device': 'The training device'}
+    files = set()
     for name, source, options, prefixes, place in (
             ('sdk', sdk, sdk_options, [qt], output / 'sdk'),
             ('ux', UX, ux_options, [output / 'sdk', qt], output / 'ux'),
@@ -165,14 +189,15 @@ def main(argv=None):
             if run([str(part) for part in command], environment, log, names[name]):
                 if log:
                     say('')
-                raise SystemExit('Not installed: ' + name + '; its build is left in ' + str(build))
+                raise NotBuilt(name, names[name], build)
+        # CMake says itself what it has put there.
+        files |= {Path(os.path.relpath(line, output)).as_posix() for line in (build / 'install_manifest.txt').read_text(encoding='utf8').splitlines() if line}
         shutil.rmtree(build)
         seconds = time.monotonic() - began
         say(('\r' if sys.stdout.isatty() else '') + f'{names[name]}: done in {seconds:.0f} s' if log
             else f'Installed {output / name} in {seconds:.0f} s')
     # Last: it is there only when all the rest is.
-    noted = installed(sdk, qt, args.recording_and_serial, not args.without_canvas_painter)
-    (output / 'installed.json').write_text(json.dumps(noted, indent=2) + '\n', encoding='utf8')
+    seal(output, installed(sdk, qt, args.recording_and_serial, not args.without_canvas_painter), files)
     return 0
 
 
