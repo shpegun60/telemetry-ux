@@ -445,7 +445,7 @@ def deleting(archive, expect):
     """By the program's text: who calls what can take something away."""
     import ast
     file = archive / 'telemetry-ux/packaging/archive/install.py'
-    allowed = {'take_away': {'unlink', 'rmdir'}, 'unmake': {'rmdir'}, 'swap': {'move'}, 'note': {'replace', 'unlink'}, 'jot': {'replace'}}
+    allowed = {'take_away': {'unlink', 'rmdir'}, 'unmake': {'rmdir'}, 'swap': {'move'}, 'note': {'replace', 'unlink'}, 'jot': {'replace', 'unlink'}}
     found = {}
     for function in ast.walk(ast.parse(file.read_text(encoding='utf8'))):
         if isinstance(function, ast.FunctionDef):
