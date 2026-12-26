@@ -39,7 +39,7 @@ one and `telemetry-sdk` are there to install from.
 ## 2. Your window, in five minutes
 
 ```sh
-python telemetry-ux/tools/create_project.py --target qt-device --name Thermostat --output Thermostat --sdk-prefix installed/sdk --ux-prefix installed/ux --qt-prefix /path/to/Qt/6.12.0/kit
+python telemetry-ux/tools/create_project.py --target qt-device --name Thermostat --output Thermostat --libraries installed
 cd Thermostat
 cmake --preset here
 cmake --build --preset here
@@ -65,6 +65,31 @@ window for a while:
 ```
 
 **In Qt Creator** open `CMakeLists.txt` and choose the preset *Thermostat on this computer*.
+
+### From your own device, at once
+
+A device says by itself what it has. With that, the new project has *its* values from the start, each with what fits it: a number to read, a
+slider over the device's own range, a list, a check box, a plot. In the folder of `telemetry-ux` and `installed` again, while the device runs
+and no other program is connected to it:
+
+```sh
+python installed/sdk/share/telemetry/tools/telemetry_codegen fetch --link tcp --host 127.0.0.1 --port 5577 --identity --output descriptor.bin
+python installed/sdk/share/telemetry/tools/telemetry_codegen inspect descriptor.bin --table
+python telemetry-ux/tools/create_project.py --target qt-device --name Room --output Room --libraries installed --description descriptor.bin --address 127.0.0.1 --port 5577 --allow-writing --fields room/Temperature room/Limit system/Uptime --plot room/Temperature room/Limit
+cd Room
+cmake --preset here
+cmake --build --preset here
+```
+
+The first line asks the device and keeps the answer in the file `descriptor.bin`; it changes nothing. The second shows the names. The third makes the
+program: write your device's names after `--fields`, and in the place of `--address 127.0.0.1 --port 5577` where it is. The lines here
+name the thermostat of this page.
+
+- **Over a serial port** the first has `--link serial --device COM6 --baud 115200` in the place of `--link tcp ...`, the third
+  `--serial-port COM6` in the place of `--address ...`.
+- **`--plan` at the end of the third** says what every value becomes, and all that is missing on this computer, and makes nothing.
+- Without `--fields` the window shows all that the device has, as a tree. Without `--allow-writing` it only shows. With `--examples` it has a class
+  in C++ and a script as well, about your device's values. [All that can be chosen](ProjectStarter.md#made-for-your-own-device).
 
 ## 3. What is in the project
 
@@ -132,6 +157,9 @@ line under the buttons says what became of the thing used last. Show the unit be
 		if (!now) return say(now.problem());
 		limit.write(this, now.value() + 0.5F, [this](const auto& answer) {
 			say(answer ? "done" : answer.problem());
+			// The log hears of the elements by itself, and of this from here.
+			if (answer) session->log()->add("Half a degree more", "Heating");
+			else session->log()->error(answer.problem(), "Heating");
 		});
 	});
 ```
@@ -140,7 +168,8 @@ line under the buttons says what became of the thing used last. Show the unit be
 change the device. The elements and the panels ask it by themselves; `connection()` is the bare connection and does not.
 
 `problem()` says in words why something was not done: "the device does not take this value". A write that was cut off *may* have been
-done, and is never repeated by itself. A name with a mistake is in the log, also when nobody looks at the answer. In QML:
+done, and is never repeated by itself. A name with a mistake is in the program's output (*Application Output* of Qt Creator), also when nobody looks
+at the answer. In QML:
 
 [`Main.qml`](../examples/qt_device/Main.qml):
 
@@ -163,6 +192,42 @@ function mood(temperature, limit) {
 ```qml
         Label { text: Rules.mood(temperature.value, limit.value) }
 ```
+
+### What happened
+
+`Device` keeps a log by itself: the connection, every write and every call, and why one was refused. The panel at the bottom of the window
+shows it. Type into its filter what you look for, `refused` or `13:12`; `folded: true` makes it one line.
+
+[`Main.qml`](../examples/qt_device/Main.qml):
+
+```qml
+        TelemetryLogPanel { log: Device.log; Layout.fillWidth: true; Layout.preferredHeight: 185 }
+```
+
+Your own lines go there too: `Device.log.add("Started by hand")` in QML and in `Rules.js`, and in C++ as in
+[`Heating`](#a-calculation-in-c). `add`, `warning` and `error` say how bad it is.
+
+**An alarm** says what is wrong as long as it is, and since when. In `Main.qml`, beside the elements:
+
+```qml
+    TelemetryProblem {
+        log: Device.log; severity: Telemetry.Error; source: "Room"
+        when: temperature.value > 28
+        text: "Too hot: " + temperature.text + " " + temperature.unit
+        fixText: "Lower the limit"; onFix: limit.write(20) // runs when it is pressed, not before
+    }
+```
+
+and a button that counts what is wrong, in the bar on top, in the place of its line:
+
+```qml
+        TelemetryConnectionBar {
+            session: Device; Layout.fillWidth: true; links: [SerialLink {}]
+            TelemetryProblemsButton { log: Device.log }
+        }
+```
+
+A press on it shows the list, with *Lower the limit* on the line. More: [the log, and what is wrong now](QmlElements.md#the-log-and-what-is-wrong-now).
 
 ### Make it yours
 
@@ -200,6 +265,8 @@ Each goes into `Main.qml` with a line; the ones for files are made in C++ today.
 | what changed in a firmware the program refuses; the bar has it inside | `TelemetryRefusal { session: Device }` |
 | a value, a slider | `TelemetryField { session: Device; path: "room/Limit" }` |
 | a button that calls the device | `TelemetryCommand`, `TelemetryService { session: Device; path: "system/Restart" }` |
+| what happened, with the reasons | `TelemetryLogPanel { log: Device.log }` |
+| what is wrong now, with a count | `TelemetryProblemsButton { log: Device.log }`, or the list: `TelemetryProblemsPanel { log: Device.log }` |
 | a plot of the last ten minutes | `TelemetryPlot { session: Device; paths: ["room/Temperature"] }` |
 | values for hours and weeks, in a file | [`TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPlot`](QmlElements.md#recording) |
 | samples of a signal, lines of a spectrum | [`TelemetryArray`, `TelemetryArrayPlot`](QmlElements.md#telemetryarray-and-telemetryarrayplot) |
@@ -212,7 +279,7 @@ Each goes into `Main.qml` with a line; the ones for files are made in C++ today.
 its `timeSpan`: an hour's axis shows ten minutes of it. For more, record: the file is there after a restart too.
 
 ```cmake
-find_package(TelemetryUX 1.6 CONFIG COMPONENTS qml qml_serial qml_recording)
+find_package(TelemetryUX 1.8 CONFIG COMPONENTS qml qml_serial qml_recording)
 target_link_libraries(thermostat PRIVATE TelemetryUX::qml TelemetryUX::qml_serial TelemetryUX::qml_recording)
 ```
 
@@ -250,7 +317,7 @@ without them works the same. The lines below stand in [`examples/into_your_progr
 
 ```cmake
 list(APPEND CMAKE_PREFIX_PATH "C:/libraries/sdk" "C:/libraries/ux")
-find_package(TelemetryUX 1.6 CONFIG REQUIRED COMPONENTS qml_serial)
+find_package(TelemetryUX 1.8 CONFIG REQUIRED COMPONENTS qml_serial)
 ```
 
 and at its end:
@@ -414,7 +481,7 @@ No window is the only way to any of this.
 
 | What | By hand |
 | --- | --- |
-| a project | `tools/create_project.py`, or [a new one of Qt Creator's](#a-new-project-from-qt-creator) and a few lines |
+| a project | `tools/create_project.py`, [from your device's own values](#from-your-own-device-at-once) or as it stands, or [a new one of Qt Creator's](#a-new-project-from-qt-creator) and a few lines |
 | the device's description, a small file `descriptor.bin` | one of the two commands below, or copy the file you have. In the folder `device` of a project it makes the program one for [only this firmware](#any-firmware-or-only-one) |
 | the code of a client for a program without Qt, or for a microcontroller | `CreateClientCode.bat` in `telemetry-sdk`, a window for Windows ([about it](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/codegen/CreateClientCode.md)), or the third command |
 
@@ -427,6 +494,13 @@ python ../telemetry-sdk/tools/telemetry_codegen generate device/descriptor.bin -
 They stand here as they are typed in the project's folder, with `telemetry-sdk` beside it. The first two only read; no other program may
 be connected then. A program for any firmware does not need the description. One for only this firmware has it in the project, and the code
 of such a client is made from it; after a new firmware it is fetched again the same way.
+
+**A program that came from git** has no `CMakeUserPresets.json`: git leaves it out, for it says where the libraries are on one computer. This
+writes the one of yours, and no other file:
+
+```sh
+python ../telemetry-ux/tools/create_project.py --here . --libraries ../installed
+```
 
 ## Any firmware, or only one
 
@@ -476,6 +550,8 @@ void Heating::warmer()
 		if (!now) return say(now.problem());
 		device.room.Limit.write(this, now.value() + 0.5F, [this](const auto& answer) {
 			say(answer ? "done" : answer.problem());
+			if (answer) session->log()->add("Half a degree more", "Heating");
+			else session->log()->error(answer.problem(), "Heating");
 		});
 	});
 }
@@ -610,9 +686,10 @@ data, its rules, and the names it serves them under. `Device.hpp` goes into a fi
 
 | You see | Do |
 | --- | --- |
-| "Telemetry UX 1.6 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
+| "Telemetry UX 1.8 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
 | "`Device.qml` says `pragma Singleton`, and Qt has to be told so too" | name the file in the line `telemetry_program(... CONNECTION ...)` and not in `QML_FILES` |
-| a window with a file and a line | that is the mistake; the same is in the log |
+| a window with a file and a line | that is the mistake; the same is in the program's output |
+| a panel that says "This panel has no log" | write `log: Device.log` into it; the program's output has its file and line |
 | "cannot open output file thermostat.exe: Permission denied" | close the program, then build |
 | on Windows, a message that `Qt6Core.dll` was not found | the kit's `bin` is not on `PATH` in this terminal |
 | "The types of the device are made from ... with Python 3.10 or newer" | install Python, or take the folder `device` out of the project: the program then works with any firmware |

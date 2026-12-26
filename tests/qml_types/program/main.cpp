@@ -251,12 +251,18 @@ void refused()
 	// It also writes, calls, polls and asks for pushes at every turn, whatever it was told.
 	unsigned pushes = 0;
 	bool asked = false;
+	unsigned turn = 0;
 	const auto want = [&] {
-		(void)limit.write(25.0);
-		(void)restart.execute();
+		// At every turn while there is no device for it. With one, now this and now that, and a pause: a program that
+		// writes without any leaves the Watchlist no turn, on a slow computer for more than ten seconds.
+		if (++turn; !session.connected() || turn % 8 == 0)
+			(void)limit.write(25.0);
+		if (!session.connected() || turn % 8 == 4)
+			(void)restart.execute();
 		panels.setWatchIntervalMs(20);
 		panels.startWatch();
-		if (session.connection()->watchState() == qt::ConnectionSession::WatchState::Off)
+		// Refused: it could not be sent just then, and may be asked for again.
+		if (const auto state = session.connection()->watchState(); state == qt::ConnectionSession::WatchState::Off || state == qt::ConnectionSession::WatchState::Refused)
 			(void)session.connection()->watch({QStringLiteral("room/Temperature")}, qt::ConnectionSession::WatchOptions::every(20), [&pushes](const auto&, qint64) { ++pushes; });
 		if (!std::exchange(asked, true))
 			session.connection()->endpoint(QStringLiteral("room/Limit")).read<float>(&session, [&asked](const auto&) { asked = false; });
@@ -266,7 +272,12 @@ void refused()
 	QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, want);
 	busy.start(10);
 	CHECK(session.open());
-	CHECK(await([&] { return temperature.available() && wave.available() && pushes > 3 && panels.watchActive() && recorder.recording() && house::writes > 1 && house::calls > 1 && right->values > 50; }));
+	QElapsedTimer busyFor;
+	busyFor.start();
+	const bool all = await([&] { return temperature.available() && wave.available() && pushes > 3 && panels.watchActive() && recorder.recording() && house::writes > 1 && house::calls > 1 && right->values > 50; });
+	std::printf("  after %lld ms: temperature %d, wave %d, %u pushes, watch %d, recording %d, %u writes, %u calls, %u values\n", static_cast<long long>(busyFor.elapsed()), temperature.available(), wave.available(),
+	            pushes, panels.watchActive(), recorder.recording(), unsigned(house::writes), unsigned(house::calls), unsigned(right->values));
+	CHECK(all);
 	CHECK(!session.refused() && session.types() == QStringLiteral("typescheck") && session.device().value(QStringLiteral("firmware")) == QStringLiteral("1.4.0"));
 
 	// Another firmware at the same address. It is found by the program itself, once.
@@ -293,13 +304,19 @@ void refused()
 	      device.value(QStringLiteral("firmware")) == QStringLiteral("1.5.0") && device.value(QStringLiteral("fingerprint")) != device.value(QStringLiteral("builtFor")) &&
 	      device.value(QStringLiteral("builtFor")).toString().size() == 19 && session.deviceName().isEmpty());
 
+	// What is wrong now is the refusal, with its reason, and no "Connect again" on it: that would be refused again.
+	auto* problems = session.log()->problems();
+	std::printf("%s\n%s\n", qUtf8Printable(problems->text({})), qUtf8Printable(session.log()->lines()->text()));
+	CHECK(problems->errorCount() == 1 && problems->first().value(QStringLiteral("text")).toString().startsWith(session.problem()) && !problems->first().value(QStringLiteral("fix")).toBool());
+
 	// The right firmware is back: Connect, and everything goes on.
 	QObject::disconnect(&session, &ux::TelemetrySession::stateChanged, &session, nullptr);
 	kelvin.listener.close();
 	House<house::right> again({.firmware = "1.4.0"}, quint16(port));
 	CHECK(again.connections == 0 && session.open() && !session.refused() && session.problem().isEmpty() && session.changes().isEmpty());
 	CHECK(await([&] { return temperature.available() && limit.writable() && restart.available() && house::writes > 0; }) && session.problem().isEmpty());
-	CHECK(session.device().value(QStringLiteral("firmware")) == QStringLiteral("1.4.0") && !session.device().contains(QStringLiteral("builtFor")));
+	// It says who it is a moment after its values are there.
+	CHECK(await([&] { return session.device().value(QStringLiteral("firmware")) == QStringLiteral("1.4.0") && problems->errorCount() == 0; }) && !session.device().contains(QStringLiteral("builtFor")));
 	busy.stop();
 	recorder.setActive(false);
 	session.close();

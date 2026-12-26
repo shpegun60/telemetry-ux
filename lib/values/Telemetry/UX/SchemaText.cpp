@@ -428,6 +428,31 @@ QString summaryText(const runtime::RuntimeSchema& schema, const runtime::Dynamic
 	return {};
 }
 
+QString callText(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view, bool bare)
+{
+	const auto* type = view.valid() ? schema.type(view.typeId()) : nullptr;
+	if (!type || type->kind == TypeKind::Void)
+		return {};
+	const auto one = [&schema](const runtime::DynamicValueView& value) {
+		const auto* its = schema.type(value.typeId());
+		return leafType(schema, value.typeId())            ? valueText(schema, value).text
+		       : its && its->kind == TypeKind::Array ? QStringLiteral("[…]")
+		                                             : QStringLiteral("{…}");
+	};
+	QStringList parts;
+	if (type->kind == TypeKind::Struct) {
+		for (std::uint32_t at = 0; at < type->memberCount; ++at) {
+			const auto member = view.member(at);
+			parts << (member ? one(member.value) : QStringLiteral("?"));
+		}
+	} else {
+		parts << one(view);
+	}
+	if (parts.isEmpty() || (bare && parts.size() == 1))
+		return parts.value(0);
+	return QLatin1Char('(') + parts.join(QStringLiteral(", ")) + QLatin1Char(')');
+}
+
 QString pathBelow(const runtime::RuntimeSchema& schema, TypeId fieldType, std::uint32_t offset, TypeId target)
 {
 	QString suffix;

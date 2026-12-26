@@ -5,9 +5,15 @@
  * SPDX-License-Identifier: MIT
  */
 #include "SessionProblems.hpp"
+#include <QtCore/QLocale>
+#include <utility>
 
 namespace telemetry::ux {
 namespace qt = integration::qt;
+
+namespace {
+const QString connectionKey = QStringLiteral("session.connection");
+}
 
 SessionProblems::SessionProblems(qt::ConnectionSession* session, ProblemsModel* problems, QObject* parent)
     : QObject(parent), session_(session), problems_(problems)
@@ -28,6 +34,37 @@ SessionProblems::SessionProblems(qt::ConnectionSession* session, ProblemsModel* 
 	update();
 }
 
+void SessionProblems::setTryingEvery(int milliseconds)
+{
+	if (std::exchange(tryingEvery_, milliseconds) != milliseconds && !why_.isEmpty() && problems_)
+		raiseConnection();
+}
+
+void SessionProblems::setAgainText(const QString& words)
+{
+	if (std::exchange(againText_, words) != words && !why_.isEmpty() && problems_)
+		problems_->offer(connectionKey, tryingEvery_ > 0 ? QString{} : againText_);
+}
+
+void SessionProblems::setEndSaid(bool said)
+{
+	endSaid_ = said;
+}
+
+void SessionProblems::raiseConnection()
+{
+	auto words = why_;
+	if (tryingEvery_ > 0) {
+		if (!words.endsWith(QLatin1Char('.')))
+			words += QLatin1Char('.');
+		words = tr("%1 Trying again every %2 s.").arg(words, QLocale().toString(tryingEvery_ / 1000.0));
+	}
+	const QPointer<SessionProblems> alive(this);
+	problems_->raise(connectionKey, Severity::Error, tr("Connection"), words, QString::fromLatin1(scope));
+	if (alive && problems_ && !againText_.isEmpty())
+		problems_->offer(connectionKey, tryingEvery_ > 0 ? QString{} : againText_);
+}
+
 void SessionProblems::update()
 {
 	const QPointer<SessionProblems> alive(this);
@@ -44,15 +81,27 @@ void SessionProblems::update()
 	// closing a working connection deliberately.
 	const bool failed = !ready && !session->connecting() && !why.isEmpty();
 	if (!ready && !session->connecting() && !recovery && !failed) {
-		problems->resolveScope(device);
+		why_.clear();
+		// Where the end is said by another, what was wrong with the device goes with it: nothing was put right.
+		if (endSaid_)
+			for (const auto& key : {connectionKey, QStringLiteral("session.limitation"), QStringLiteral("session.identity"), QStringLiteral("session.unsolicited")})
+				if (alive && problems)
+					problems->withdraw(key);
+		if (alive && problems)
+			problems->resolveScope(device);
 		return;
 	}
-	const auto connectionKey = QStringLiteral("session.connection");
-	if (recovery || failed) {
-		problems->raise(connectionKey, Severity::Error, tr("Connection"),
-		                 why.isEmpty() ? tr("Connection dropped.") : why, device);
+	if (failed || (recovery && !session->connecting())) {
+		// The session forgets its reason with each new attempt, and has none for one that
+		// was stopped: what is known goes on being said until there is another.
+		if (!why.isEmpty())
+			why_ = why;
+		else if (why_.isEmpty())
+			why_ = tr("Connection dropped.");
+		raiseConnection();
 	} else if (ready) {
-		problems->resolve(connectionKey);
+		why_.clear();
+		endSaid_ ? problems->withdraw(connectionKey) : problems->resolve(connectionKey);
 	}
 	// Model publication calls the host synchronously. It can close this
 	// adapter, the connection or Problems; later stages need live objects and

@@ -248,8 +248,9 @@ def main():
     def joined(port):
         """Each way of "Join it to a project of your own", by the page's lines alone."""
         # The kit is Qt Creator's to give; the libraries are the project's own lines, with this computer's folders in them.
-        if 'setx' in page or '.profile' in page:
-            raise RuntimeError('The page sets a variable for the whole computer, over what other libraries have there')
+        for each in (PAGE, *sorted((ROOT / 'doc').glob('*.md')), ROOT / 'README.md'):
+            if re.search(r'\bsetx\b|\.profile\b', each.read_text(encoding='utf8')):
+                raise RuntimeError(f'{each.name} sets a variable for the whole computer, over what other libraries have there')
         kit = f'-DCMAKE_PREFIX_PATH="{args.qt.resolve().as_posix()}"'
 
         def here(text):
@@ -429,16 +430,44 @@ def main():
         field, label, automatic = blocks(part('### Make it yours'), 'qml')
         command = '    TelemetryCommand { id: restart; session: Device; path: "system/Restart" }\n'
         after('Main.qml', command, field + '    Timer { interval: 200; running: true; repeat: true; onTriggered: if (uptime.available)'
-              ' console.log("uptime", uptime.text, uptime.unit, "missing", Device.missing.length) }\n')
+              ' console.log("uptime", uptime.text, uptime.unit, "missing", Device.missing.length, Rules.started()) }\n')
+        # A line of one's own from the script, which knows the connection as the window does.
+        own, = re.findall(r'`(Device\.log\.add\("[^"]+"\))`', part('### What happened'))
+        (project / 'Rules.js').write_text((project / 'Rules.js').read_text(encoding='utf8') + 'function started() { ' + own
+                                          + '; return Device.log.lines.text().length > 0 ? "said" : "not said" }\n', encoding='utf8')
         after('Main.qml', 'Theme.textMuted // quiet: it is not read now\n        }\n', label)
+        # The alarm, and the button that counts it, in the place of the bar's line.
+        shown, alarm, bar = blocks(part('### What happened'), 'qml')
+        after('Main.qml', command, alarm)
+        change('Main.qml', '        TelemetryConnectionBar { session: Device; Layout.fillWidth: true; links: [SerialLink {}] }\n', bar)
         after('Device.qml', '    reconnectInterval: 2000\n', automatic)
         run('cmake --build --preset here', project)
         started, port = device()
         try:
+            # A program from the device's own values, by the page's lines, each as it stands.
+            cwd = work
+            for line in blocks(part('### From your own device, at once'), 'sh')[0].splitlines():
+                if line.startswith('cd '):
+                    cwd = cwd / line[3:]
+                    continue
+                said = run(line.replace('--port 5577', '--port ' + port), cwd)
+                if ' inspect ' in line and 'room/Limit' not in said:
+                    raise RuntimeError('The names of the device are not shown:\n' + said)
+            of_device = (cwd / 'Main.qml').read_text(encoding='utf8')
+            if 'of Thermostat;' not in of_device or 'id: limitSlider' not in of_device or 'port: ' + port not in (cwd / 'Device.qml').read_text(encoding='utf8'):
+                raise RuntimeError('The program is not made for the device that was asked:\n' + of_device)
+            window(cwd / 'build' / ('room' + SUFFIX))
+            # From git it comes without this computer's folders; the page's line writes them, and it builds.
+            presets = cwd / 'CMakeUserPresets.json'
+            whole = presets.read_bytes()
+            presets.unlink()
+            run(blocks(part('## By hand, always'), 'sh')[1], cwd)
+            if presets.read_bytes() != whole:
+                raise RuntimeError('--here writes another CMakeUserPresets.json than the new project has')
             # The port a person types into the bar.
             after('Device.qml', automatic, f'    port: {port}\n')
             run('cmake --build --preset here', project)
-            window(program, r'qml: uptime \d+(\.\d+)? s missing 0')
+            window(program, r'qml: uptime \d+(\.\d+)? s missing 0 said')
             started = one_firmware(project, program, started, port)
 
             # 4: a recording, and a second device, by the page's lines.

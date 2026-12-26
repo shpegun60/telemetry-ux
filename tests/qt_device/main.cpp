@@ -153,10 +153,15 @@ struct Window {
 	{
 		return seen(shown->contentItem(), [name](QQuickItem* each) { return each->objectName() == QLatin1String(name); });
 	}
-	// A Button's or a Label's, by what stands on it.
+	// A Button's or a Label's of the window itself, by what stands on it; the log says the same elsewhere.
 	QQuickItem* saying(const QString& text) const
 	{
-		return seen(shown->contentItem(), [&text](QQuickItem* each) { return each->property("text").toString() == text; });
+		return seen(shown->contentItem(), [&text](QQuickItem* each) {
+			for (auto* at = each; at; at = at->parentItem())
+				if (at->objectName() == QStringLiteral("logPanel"))
+					return false;
+			return each->property("text").toString() == text;
+		});
 	}
 	template<class Element>
 	Element& at(const char* path) const
@@ -193,8 +198,9 @@ int pressEverything(const Window& open)
 {
 	int pressed = 0;
 	const std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
-		// The bar and the plot are the library's, and held elsewhere.
-		if (!item->isVisible() || item->objectName().startsWith(QStringLiteral("connection")) || item->objectName() == QStringLiteral("telemetryPlot"))
+		// The bar, the plot and the log are the library's, and held elsewhere.
+		if (!item->isVisible() || item->objectName().startsWith(QStringLiteral("connection")) || item->objectName() == QStringLiteral("telemetryPlot") ||
+		    item->objectName() == QStringLiteral("logPanel"))
 			return;
 		const bool slides = item->property("stepSize").isValid() && item->property("from").isValid();
 		if (slides || item->metaObject()->indexOfSignal("clicked()") >= 0) {
@@ -249,7 +255,7 @@ void everything()
 		const auto at = [&](double part) { return knob->mapToScene(QPointF(4 + (knob->width() - 8) * part, knob->height() / 2)).toPoint(); };
 		CHECK(limit.write(6) && await([&] { return !limit.writing() && counted::limit == 6; }));
 		QTest::qWait(100);
-		const int before = counted::writes;
+		int before = counted::writes;
 		QTest::mousePress(open.shown, Qt::LeftButton, {}, at(0.04));
 		for (int step = 1; step <= 20; ++step) {
 			QTest::mouseMove(open.shown, at(0.05 * step));
@@ -280,6 +286,24 @@ void everything()
 			knob->forceActiveFocus(Qt::TabFocusReason);
 			QTest::keyClick(open.shown, Qt::Key_Right);
 			CHECK(await([&] { return !limit.writing() && counted::writes == before + 1 + key; }) && counted::limit == stopped + 0.5F * key);
+		}
+		// The wheel does nothing at first; where a program lets the slider take it, a notch is a write, and the number goes along.
+		{
+			const auto centre = at(0.5);
+			const auto notch = [&] {
+				QWheelEvent turned(centre, open.shown->mapToGlobal(centre), {}, QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+				QCoreApplication::sendEvent(open.shown, &turned);
+			};
+			notch();
+			QTest::qWait(200);
+			CHECK(counted::writes == before + 4);
+			knob->setProperty("wheelEnabled", true);
+			notch();
+			CHECK(await([&] { return !limit.writing() && counted::writes == before + 5; }) && counted::limit == stopped + 1);
+			QTest::qWait(100);
+			CHECK(open.saying(limit.text() + QLatin1Char(' ')) && knob->property("value").toFloat() == counted::limit);
+			knob->setProperty("wheelEnabled", false);
+			++before;
 		}
 		// Clicked on the way: there at once, and once.
 		QTest::mouseClick(open.shown, Qt::LeftButton, {}, at(0.2));
@@ -323,6 +347,10 @@ void everything()
 	CHECK(!limit.writeOutcomeText().isEmpty() && open.saying(limit.writeOutcomeText()) && !shown("done"));
 	warmer();
 	CHECK(await([&] { return shown("the device does not take this value"); }));
+	// The log has what the class did, and what the elements did without being asked.
+	const auto logged = [&](const char* words) { return await([&] { return open.session->log()->lines()->text().contains(QString::fromUtf8(words)); }); };
+	CHECK(logged("  Info  Heating  Half a degree more\n") && logged("  Error  Heating  the device does not take this value\n") &&
+	      logged("  Error  Field  room/Limit = "));
 	restart();
 	CHECK(await([&] { return !command.outcomeText().isEmpty() && open.saying(command.outcomeText()); }) && !shown("the device does not take this value"));
 	counted::refuses = false;
@@ -395,10 +423,16 @@ void window(const QString& path)
 		CHECK(open->shown->grabWindow().save(shots + QStringLiteral("/starter-1.png")));
 
 	// A small window: nothing goes past its edge.
-	open->shown->resize(480, 420);
+	open->shown->resize(480, 560);
 	QTest::qWait(300);
-	const auto corner = plot->mapToItem(open->shown->contentItem(), QPointF(plot->width(), plot->height()));
-	CHECK(corner.x() <= 480.5 && corner.y() <= 420.5 && plot->height() > 100);
+	auto* log = open->item("logPanel");
+	CHECK(log && log->height() > 150);
+	for (auto* each : {plot, log}) {
+		const auto corner = each->mapToItem(open->shown->contentItem(), QPointF(each->width(), each->height()));
+		CHECK(corner.x() <= 480.5 && corner.y() <= 560.5 && each->height() > 100);
+	}
+	if (!shots.isEmpty())
+		CHECK(open->shown->grabWindow().save(shots + QStringLiteral("/starter-small.png")));
 	open->shown->resize(900, 600);
 
 	// The device stopped and started again: said meanwhile, then everything goes on by itself.

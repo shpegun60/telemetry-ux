@@ -30,7 +30,7 @@ set(_qml
     trees/BranchGuide.qml trees/TreeRowFill.qml)
 # The installed headers, flat: Telemetry/UX/<name>.
 set(_headers
-    PresentationOverlay.hpp QmlTypes.hpp EventLog.hpp PanelFacet.hpp PanelProvider.hpp ModbusMap.hpp
+    PresentationOverlay.hpp QmlTypes.hpp PanelFacet.hpp PanelProvider.hpp ModbusMap.hpp
     BatchList.hpp
     controls/Clipboard.hpp controls/ToolIcon.hpp controls/PathCompletion.hpp controls/Motion.hpp
     controls/Wording.hpp
@@ -45,7 +45,7 @@ set(_headers
     files/DeviceBytes.hpp
     undo/UndoStep.hpp undo/UndoHistory.hpp undo/UndoScope.hpp undo/UndoRouter.hpp)
 set(_sources
-    PresentationOverlay.cpp QmlTypes.cpp EventLog.cpp
+    PresentationOverlay.cpp QmlTypes.cpp
     controls/Clipboard.cpp controls/ToolIcon.cpp controls/PathCompletion.cpp controls/Motion.cpp
     controls/Wording.cpp controls/Listeners.cpp controls/Listeners.hpp
     trees/TreeFilter.cpp trees/ColumnArrangement.cpp
@@ -71,6 +71,14 @@ foreach(file IN LISTS _headers)
     get_filename_component(name "${file}" NAME)
     file(CONFIGURE OUTPUT "${_forward}/Telemetry/UX/${name}" @ONLY
         CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/${file}\"\n")
+endforeach()
+# One that this directory wrote for a header which has moved since names a file that is no more, and
+# would be found before the one that is.
+file(GLOB _written RELATIVE "${_forward}/Telemetry/UX" "${_forward}/Telemetry/UX/*")
+foreach(name IN LISTS _written)
+    if(NOT "${_headers}" MATCHES "(^|[/;])${name}(;|$)")
+        file(REMOVE "${_forward}/Telemetry/UX/${name}")
+    endif()
 endforeach()
 # Theme (colour roles) and Type (the type scale) are singletons a host may set.
 set_source_files_properties(

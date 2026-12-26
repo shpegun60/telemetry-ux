@@ -1,0 +1,17 @@
+# The names kept out of a public repository, looked for in its files and in every new commit. MIT.
+# What is done is telemetry-sdk's; the names are this repository's own secret, never in a file.
+name: Neutral names
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  names:
+    uses: shpegun60/telemetry-sdk/.github/workflows/names.yml@main
+    secrets:
+      NEUTRAL_NAMES: ${{ secrets.NEUTRAL_NAMES }}

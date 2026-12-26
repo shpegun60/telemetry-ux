@@ -32,6 +32,8 @@ ThemedPane {
     // The ways beside the network, in the order they are offered. None: the network, or
     // the link the session has by itself, which is then only named.
     property list<TelemetryLink> links
+    // Whether the network is one of the ways where there are links. Off: a device that has only a serial port.
+    property bool network: true
     // The name of its place in the program's settings: a bar for a second device gives
     // one of its own. "": the choice is not kept.
     property string category: "Connection"
@@ -47,6 +49,7 @@ ThemedPane {
     onSessionChanged: own.again()
     onCategoryChanged: own.again()
     onLinksChanged: own.offer()
+    onNetworkChanged: own.again()
 
     QtObject {
         id: own
@@ -58,8 +61,9 @@ ThemedPane {
         // is chosen.
         property var places: []
         property var ways: []
-        // 0 is the network, then the links in their order.
+        // 0 is the network, then the links in their order. nearest: the first of them that is offered.
         property int way: 0
+        readonly property int nearest: bar.network || ways.length === 0 ? 0 : 1
         readonly property TelemetryLink link: way > 0 && way <= ways.length ? ways[way - 1] : null
         // Destroyed under the bar: it is offered no more.
         onLinkChanged: if (begun && way > 0 && !link) offer()
@@ -139,7 +143,7 @@ ThemedPane {
             keeper = bar.session
             if (!keeper)
                 return
-            way = keeper.link ? ways.indexOf(keeper.link) + 1 : 0
+            way = Math.max(nearest, keeper.link ? ways.indexOf(keeper.link) + 1 : 0)
             if (name.length > 0) {
                 if (Memory.take(name, keeper))
                     console.warn("Two TelemetryConnectionBars of two sessions keep their way to the device under one name, \""
@@ -168,7 +172,7 @@ ThemedPane {
         function recall() {
             const stored = (key, otherwise) => settings ? settings.value(key, otherwise) : otherwise
             const last = Number(stored("way", way))
-            way = last >= 0 && last <= ways.length ? last : way
+            way = last >= nearest && last <= ways.length ? last : way
             keeper.host = String(stored("host", keeper.host))
             keeper.port = Number(stored("port", keeper.port))
             for (let at = 0; at < ways.length; ++at) {
@@ -261,7 +265,7 @@ ThemedPane {
             // The program chose one of them itself.
             const at = bar.session.link ? own.ways.indexOf(bar.session.link) : -1
             if (own.begun && own.ways.length > 0 && (at >= 0 || !bar.session.link)) {
-                own.way = at + 1
+                own.way = Math.max(own.nearest, at + 1)
                 own.show()
             }
         }
@@ -287,16 +291,16 @@ ThemedPane {
         ComboBox {
             id: wayBox
             objectName: "connectionWay"
-            visible: own.ways.length > 0
+            visible: own.ways.length > own.nearest
             enabled: !own.held
             implicitContentWidthPolicy: ComboBox.WidestText
             width: own.wayAlone ? own.room : implicitWidth
-            model: [qsTr("Network")].concat(own.ways.map(link => link.portName !== undefined ? qsTr("Serial port") : link.label))
-            currentIndex: own.way
+            model: (own.nearest === 0 ? [qsTr("Network")] : []).concat(own.ways.map(link => link.portName !== undefined ? qsTr("Serial port") : link.label))
+            currentIndex: own.way - own.nearest
             // With another list the box goes to its first row by itself.
-            onModelChanged: currentIndex = Qt.binding(() => own.way)
+            onModelChanged: currentIndex = Qt.binding(() => own.way - own.nearest)
             onActivated: index => {
-                own.way = index
+                own.way = index + own.nearest
                 own.choose()
                 own.show()
                 own.keep()

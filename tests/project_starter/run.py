@@ -29,6 +29,8 @@ TEMPLATES = ('examples/dynamic_qml/CMakeLists.txt', 'examples/dynamic_qml/Device
              *('examples/qt_device/' + file for file in (
                  '.gitignore', 'CMakeLists.txt', 'CMakePresets.json', 'Device.qml', 'Heating.cpp', 'Heating.hpp',
                  'Main.qml', 'Rules.js', 'main.cpp')))
+# The creator itself, all that somebody who carries it along takes beside the templates and telemetry_codegen.
+CREATOR = ('tools/create_project.py', 'tools/device_program.py', 'examples/training_device/descriptor.bin')
 
 
 def digest(path):
@@ -75,7 +77,7 @@ def main():
     report = {'passed': False, 'hardware': False, 'checks': 0, 'commands': [],
               'qt_connection_requested': args.qt_connection,
               'started_utc': datetime.now(timezone.utc).isoformat()}
-    before = {relative: digest(ROOT / relative) for relative in (*TEMPLATES, 'tools/create_project.py')}
+    before = {relative: digest(ROOT / relative) for relative in (*TEMPLATES, *CREATOR)}
     report['source_sha256_before'] = before
     environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
     if args.cxx != 'g++':
@@ -118,7 +120,7 @@ def main():
         # The producer fixture contains precisely the public template allowlist.
         # It can be hidden without renaming any actual checkout source.
         producer = output / 'producer'
-        for relative in (*TEMPLATES, 'tools/create_project.py'):
+        for relative in (*TEMPLATES, *CREATOR):
             destination = producer / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / relative, destination)
@@ -275,13 +277,17 @@ def main():
             return answer['facts']
         facts = asked('created', output / 'json-app', state='created')
         check(facts['folder'] == str(output / 'json-app') and facts['files'] == sorted(starter), 'What was made, as facts')
-        check(asked('there', output / 'json-app', state='folder-there') == {'folder': str(output / 'json-app')}, 'Which folder')
-        check(asked('bad-name', output / 'json-none', state='bad-name', name='1st') == {'name': '1st'}, 'Which name')
+        facts = asked('there', output / 'json-app', state='folder-there')
+        check(facts['folder'] == str(output / 'json-app') and facts['count'] == len(starter) and facts['program'] and
+              facts['propose'] == 'json-app2', 'Which folder, what is in it, and a name that is free')
+        facts = asked('bad-name', output / 'json-none', state='bad-name', name='1st')
+        check((facts['name'], facts['why'], facts['propose']) == ('1st', 'digit', 'St1'), 'Which name, and another')
         asked('taken', output / 'json-none', state='name-taken', name='Test')
         asked('partial', output / 'json-none', '--sdk-prefix', upper, state='refused')
         facts = asked('no-library', output / 'json-none', '--sdk-prefix', upper, '--ux-prefix', upper, '--qt-prefix', fake_qt,
                       state='no-library')
-        check(facts == {'library': 'Telemetry', 'folder': str(upper)}, 'Which library, and where it was looked for')
+        check(facts['library'] == 'Telemetry' and facts['folder'] == str(upper), 'Which library, and where it was looked for')
+        check([each.get('library') for each in facts['problems']] == ['Telemetry', 'TelemetryUX', 'Qt6SerialPort'], 'All that is missing, at once')
         asked('older', output / 'json-none', '--sdk-prefix', layout_prefixes['lib'][0], '--ux-prefix', layout_prefixes['lib'][1],
               '--qt-prefix', fake_qt, state='library-older')
         # An option that is missing or unknown is an answer too, and nothing but the object is said.
@@ -302,6 +308,9 @@ def main():
             check(words in answer and '--recording-and-serial' in answer and not (output / 'device-lacking').exists(),
                   'What the installed library lacks is said, and how to get it: ' + lacking)
             (package_files / lacking).write_text('# Package discovery fixture only\n', encoding='utf8')
+        serial_port = fake_qt / 'lib/cmake/Qt6SerialPort/Qt6SerialPortConfig.cmake'
+        serial_port.parent.mkdir()
+        serial_port.write_text('# Qt discovery fixture only\n', encoding='utf8')
         placed = output / 'device-placed'
         answer = creator('create-device-placed', placed, '--sdk-prefix', prefixes[0], '--ux-prefix', prefixes[1],
                          '--qt-prefix', fake_qt, target='qt-device')
@@ -386,6 +395,16 @@ def main():
             check('Package metadata must be a JSON object' in answer and 'Traceback' not in answer,
                   'Invalid package metadata gets an actionable diagnostic')
             check(not destination.exists(), 'Invalid package metadata creates no output')
+
+        # A program for a device of one's own: every state, every failure of the disk, the names and the rules.
+        codegen = next((place for place in (*([args.sdk_prefix / 'share/telemetry/tools/telemetry_codegen'] if args.sdk_prefix else []),
+                                            ROOT.parent / 'telemetry-sdk/tools/telemetry_codegen') if (place / 'schema.py').is_file()), None)
+        check(codegen is not None or not args.qt_connection, 'The SDK installed for a Qt program has telemetry_codegen')
+        if codegen:
+            from device import controls
+            report['device_states'] = controls(check, producer, output / 'own', codegen)
+        else:
+            print('The answers about a device are not checked: no telemetry_codegen (an SDK with qt_connection has it)')
 
         # Generate configured projects before hiding their only producer templates.
         configured_qml = output / 'qml-installed'

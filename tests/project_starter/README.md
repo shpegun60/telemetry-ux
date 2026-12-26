@@ -17,6 +17,14 @@ Use `--sanitize` with ASan/UBSan-instrumented installed archives. The copied
 QML example uses offscreen Qt and disables leak checking for its global platform
 caches; the maintained provider suite owns the separate lifetime/leak controls.
 
+[`device.py`](device.py) holds what the creator says of a program for a device of one's own, without building one: every state of `STATES` is
+brought about at least once and held to the table in [doc/ProjectStarter.md](../../doc/ProjectStarter.md#for-a-program-that-calls-it), facts and
+example; a plan writes nothing and is what is made then; the disk fails at each file and each move in turn, and nothing is left, or the
+answer names it; folders that are empty, full, typed in capitals, with other letters, without permission; `--here`; how a Field is called
+and what it becomes. It reads [`device.bin`](device.bin), the description of the device in
+[`tests/qt_device/made`](../qt_device/made/Kinds.hpp), with the `telemetry_codegen` that an SDK with `qt_connection` in `--sdk-prefix` has, or a checkout of the SDK beside this one; without
+either it is left out, which `--qt-connection` does not allow.
+
 The controls also create the `qt-connection` target twice, verify its manifests
 and exact three-source-file allowlist, and refuse an existing destination,
 invalid name, partial prefixes and npm-only options. Add `--qt-connection` with

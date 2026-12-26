@@ -26,8 +26,10 @@
 #define TELEMETRY_UX_VALUE_READER_HPP
 #pragma once
 #include <Telemetry/UX/PathValue.hpp>
+#include <Telemetry/UX/StatusWords.hpp>
 #include "ValueState.hpp"
 #include "WatchSource.hpp"
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QList>
 #include <QtCore/QMultiHash>
 #include <QtCore/QPointer>
@@ -60,6 +62,20 @@ public:
 	virtual void arrived(const WatchFrame& frame) = 0;
 };
 
+// What became of a write, for whoever keeps a log of them. May still change.
+struct WriteNews {
+	// The write's own, the same in everything that is said of it.
+	quint64 number = 0;
+	QString path;
+	// What was asked, as a reading of it is written.
+	QString value;
+	// None: it is on its way.
+	Outcome outcome = Outcome::None;
+	// "written", "refused · the device does not take this value", "not sent · m/Rate is read-only".
+	QString words;
+	qint64 tookMs = 0;
+};
+
 class ValueReader final : public QObject {
 public:
 	explicit ValueReader(ReadingHost& host);
@@ -89,6 +105,11 @@ public:
 	[[nodiscard]] QString refusal(const QString& path);
 	// "" when it will be sent.
 	QString write(const QString& path, const QVariant& value);
+	// Told of each write: that it is on its way, how it ended, and after a refusal once more, with what the
+	// device holds instead. Of several to one path only the one that is sent. One asked while no device
+	// is connected is told of to nobody but the caller. From inside this reader's work: it is written
+	// down there, and nothing else done. May still change.
+	void tellWrites(std::function<void(const WriteNews& news)> hear);
 
 private:
 	class Lane;
@@ -111,6 +132,10 @@ private:
 		QString path;
 		WatchValueBits bits;
 		QVariant value;
+		QString text;
+		quint64 number = 0;
+		// Runs from its turn to be sent.
+		QElapsedTimer begun;
 	};
 	struct Client {
 		ReadingClient* client = nullptr;
@@ -135,7 +160,8 @@ private:
 	void take(WatchKey key, const WatchValueBits& value, const QString& failure, qint64 begunNs);
 	void sendNext();
 	void send(const Write& write, const QByteArray& field);
-	void written(const Write& write, Outcome outcome, const QString& problem);
+	void written(const Write& write, const status_words::NotDone& end);
+	void tell(const Write& write, Outcome outcome, const QString& words) const;
 	// The whole Field once, for every value of it that is watched, or for done.
 	bool readField(quint32 field, std::function<void(const QByteArray& bytes, const QString& failure, qint64 begunNs)> done);
 
@@ -155,6 +181,9 @@ private:
 	QList<Write> writes_;
 	QString writing_;
 	QVariant writingValue_;
+	std::optional<Write> onWay_;
+	quint64 written_ = 0;
+	std::function<void(const WriteNews&)> hear_;
 	QString absence_;
 	// It is with the device: without an answer nobody knows.
 	bool sent_ = false;

@@ -21,6 +21,7 @@
 #define TELEMETRY_UX_STATUSWORDS_HPP
 #pragma once
 
+#include <Telemetry/UX/Status.hpp>
 #include <client/ClientResult.hpp>
 #include <QtCore/QString>
 #include <cstdint>
@@ -48,6 +49,13 @@ QString said(client::Status status, client::Operation operation, std::uint8_t di
 {
 	return dispatch == 0 && ((operation == client::Operation::Service && endpoint == 4) ||
 	                         (operation == client::Operation::Command && endpoint == 7));
+}
+// Whether a write or a call the router answered so may have been done all the same: it says that it had too
+// little room, or an internal error, also when the setter, the Command or the Service has run and its answer
+// could not be made. May still change.
+[[nodiscard]] inline bool mayHaveRun(client::Operation operation, std::uint8_t dispatch)
+{
+	return !client::isReadOnly(operation) && dispatch >= 6 && dispatch <= 8;
 }
 // Whether a request that ended with this status certainly never left this
 // computer. A request that changes the device ends as OutcomeUnknown once it
@@ -79,6 +87,23 @@ QString said(client::Status status, client::Operation operation, std::uint8_t di
 // Why one that was never sent was not: a time out there is a wait for the
 // connection, not the device.
 [[nodiscard]] QString notSentWhy(client::Status status);
+// A line of the Log for what was not done, "not sent · m/Rate is read-only": a reason that may be a sentence
+// elsewhere, about the thing at that path, after the verb. May still change.
+[[nodiscard]] QString because(const QString& verb, QString why, const QString& path);
+// A write or a call that did not succeed, for the Log and for the words beside its control. Who reads "refused"
+// asks again, so that is said only of what the device did not do. May still change.
+struct NotDone {
+	// Refused: known not done as it was asked. Unknown: it may have been done.
+	Outcome outcome = Outcome::Refused;
+	// "the device does not take this value"; "the device reported an internal error; it may have been written".
+	QString why;
+	// "refused · the device does not take this value", "failed on the device", "not sent · it waited too long
+	// for the connection", "not confirmed · the reply was lost, and it may have run"; with the protocol's term
+	// while those are shown.
+	QString words;
+};
+[[nodiscard]] NotDone notDone(client::Status status, client::Operation operation, std::uint8_t dispatch, std::uint8_t endpoint,
+                              const QString& path = {});
 } // namespace telemetry::ux::status_words
 
 #endif // TELEMETRY_UX_STATUSWORDS_HPP
