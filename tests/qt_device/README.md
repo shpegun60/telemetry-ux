@@ -20,6 +20,7 @@ pressed, and the line under the buttons says what became of the thing done last,
 
 The same window is built once more without the line `allowChanges: true`, which the page calls a program that only shows. Every control is
 pressed by the mouse and the keyboard, off or not, and the C++ class is called by itself: the device must count no write and no call.
+The slider, pulled over its whole range and back, is one write at the device, and each step of a key is one.
 
 It also holds [the page](../../doc/YourDeviceIn15Minutes.md) to the template: every block of code under a file's name must stand in
 that file word for word, and so must the ones in the training device's README.
@@ -31,7 +32,8 @@ makes the folder to give to others too, and starts the program there without Qt 
 libraries to a project of one's own that stands on the page: the page's lines are put into the files in [`wizard`](wizard), which are
 what *Qt Quick Application* and *Qt Widgets Application* of Qt Creator 20.0.2 write, and each program is built and shows the device's
 value; the libraries as submodules without a warning of CMake's; each way over a serial port that is not there, too, which it has to
-say. And what the page does by hand: a description fetched, a client's code made. CI runs it as a job of its own, on Linux.
+say. Where the libraries are stands in the project, or beside it in `CMakeUserPresets.json`, and in no variable of the computer. Each program has its
+device taken away and brought back, and finds it by itself. And what the page does by hand: a description fetched, a client's code made. CI runs it as a job of its own, on Linux.
 
 ```sh
 python3 -B tests/qt_device/page.py --work /tmp/page --sdk /path/to/telemetry-sdk --cobs /path/to/cobs --qt /path/to/qt

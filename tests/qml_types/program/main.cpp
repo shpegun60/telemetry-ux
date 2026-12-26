@@ -4,6 +4,7 @@
 #include "Devices.hpp"
 #include "qml_session/PanelChecks.hpp"
 #include "support/PlainContrast.hpp"
+#include <Telemetry/DescriptionRows.hpp>
 #include <Telemetry/Program.hpp>
 #include <resource/BytesFile.hpp>
 #include <Telemetry/Recording/TelemetryRecorder.hpp>
@@ -22,9 +23,12 @@
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQml/QQmlComponent>
+#include <QtQml/QQmlContext>
+#include <QtQml/QQmlExpression>
 #include <cmath>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace ux = telemetry::ux;
 namespace qt = telemetry::integration::qt;
@@ -140,17 +144,17 @@ const QString bar = QStringLiteral("TelemetryConnectionBar { objectName: \"bar\"
 // Every cell of the rows on show begins where the heading of its column does.
 bool aligned(const Shown& shown)
 {
-	auto* list = shown.item("refusalList");
-	bool good = list && shown.item("refusalHead0");
+	auto* list = shown.item("changesList");
+	bool good = list && shown.item("changesHead0");
 	for (int at = 0; good && at < 4; ++at) {
 		QQuickItem* row = nullptr;
 		QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, at));
 		if (!row)
 			break;
 		int column = 0;
-		for (const auto* part : {"refusalPath", "refusalWhat", "refusalWas", "refusalIs"}) {
+		for (const auto* part : {"changesPath", "changesWhat", "changesWas", "changesIs"}) {
 			auto* cell = visual(row, part);
-			auto* head = shown.item(qUtf8Printable(QStringLiteral("refusalHead%1").arg(column++)));
+			auto* head = shown.item(qUtf8Printable(QStringLiteral("changesHead%1").arg(column++)));
 			good = good && cell && head && std::abs(cell->mapToScene(QPointF{}).x() - head->mapToScene(QPointF{}).x()) < 1.5;
 		}
 	}
@@ -310,15 +314,30 @@ void rows()
 	session.setPort(mixed.port());
 	CHECK(session.changes().isEmpty() && session.open() && await([&] { return session.refused(); }));
 	const auto rows = session.changes();
-	QStringList whats, lines;
+	QStringList whats, lines, order;
 	for (const auto& row : rows) {
 		const auto map = row.toMap();
 		whats << map.value(QStringLiteral("what")).toString();
+		order << map.value(QStringLiteral("weight")).toString() + QLatin1Char(' ') + whats.last() + QLatin1Char(' ') + map.value(QStringLiteral("path")).toString();
 		lines << map.value(QStringLiteral("text")).toString();
 		std::printf("  %-8s %-22s %-20s %-20s %s\n", qUtf8Printable(whats.last()), qUtf8Printable(map.value(QStringLiteral("path")).toString()), qUtf8Printable(map.value(QStringLiteral("was")).toString()),
 		            qUtf8Printable(map.value(QStringLiteral("is")).toString()), qUtf8Printable(lines.last()));
 	}
-	CHECK(lines == qt::descriptionChanges(describe<house::right>(), describe<house::mixed>()).lines());
+	auto told = lines, all = qt::descriptionChanges(describe<house::right>(), describe<house::mixed>()).lines();
+	told.sort();
+	all.sort();
+	CHECK(told == all);
+	// First what breaks the code, then what quietly means something else, then the rest; by path in each.
+	const QStringList wanted{QStringLiteral("breaks type room/Level"),       QStringLiteral("breaks access room/Settings"), QStringLiteral("breaks gone room/Temperature"),
+	                         QStringLiteral("misleads unit room/Limit"),     QStringLiteral("misleads range room/Limit"),   QStringLiteral("minor added room/AirTemperature"),
+	                         QStringLiteral("minor default room/Humidity"),  QStringLiteral("minor step room/Humidity"),    QStringLiteral("minor order room/Settings")};
+	for (const auto& each : order)
+		std::printf("  %s\n", qUtf8Printable(each));
+	CHECK(order == wanted);
+	// The two orders of a struct's members, by their names.
+	const auto turned = rows.last().toMap();
+	CHECK(turned.value(QStringLiteral("was")) == QStringLiteral("target, mode") && turned.value(QStringLiteral("is")) == QStringLiteral("mode, target") &&
+	      turned.value(QStringLiteral("advice")) == QStringLiteral("Check your numbers; the build shows where"));
 	for (const auto* what : {"added", "gone", "type", "access", "unit", "range", "step", "default", "order"})
 		CHECK(whats.contains(QLatin1String(what)));
 	const auto unit = rows[whats.indexOf(QStringLiteral("unit"))].toMap();
@@ -329,16 +348,19 @@ void rows()
 	CHECK(file.endsWith(QStringLiteral("/device/descriptor.bin")) && QFileInfo(file).isAbsolute() && read(file) == describe<house::right>());
 
 	// Asked for by a way that names no port, the refusal is past: what is said is of the new one.
-	unsigned told = 0;
-	QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, [&told] { ++told; });
+	unsigned heard = 0;
+	QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, [&heard] { ++heard; });
 	session.setHost(QString{});
 	CHECK(session.refused());
-	CHECK(!session.open() && !session.refused() && session.changes().isEmpty() && told > 0 && session.problem() == QStringLiteral("No device address is given."));
+	CHECK(!session.open() && !session.refused() && session.changes().isEmpty() && heard > 0 && session.problem() == QStringLiteral("No device address is given."));
+	// The address is given: nothing is wrong any more, and the words of the refusal do not come back.
+	session.setHost(QStringLiteral("127.0.0.1"));
+	std::printf("  after it: \"%s\"\n", qUtf8Printable(session.problem()));
+	CHECK(session.problem().isEmpty() && session.status() == ux::Status::Idle && !session.refused());
 	session.close();
-	CHECK(!session.refused());
+	CHECK(!session.refused() && session.problem().isEmpty());
 
 	// By its names on purpose, beside the types: connected.
-	session.setHost(QStringLiteral("127.0.0.1"));
 	session.setTypes(QStringLiteral(""));
 	CHECK(session.types().isEmpty() && session.open() && await([&] { return session.connected(); }) && !session.refused());
 	session.close();
@@ -478,20 +500,35 @@ void inBar()
 	const auto texts = shown.texts();
 	CHECK(texts.count(shown.session->problem()) == 1 && all(texts, [](const QString& text) { return !text.contains(noDevice); }) && texts.contains(refuses));
 	CHECK(shown.text("refusalSummary") == QStringLiteral("%1 changes in firmware 2.0. None of its values was read or changed.").arg(shown.session->changes().size()));
-	auto* list = shown.item("refusalList");
+	auto* list = shown.item("changesList");
 	CHECK(list && list->property("count").toInt() == shown.session->changes().size());
-	// What builds and may be wrong stands first; each says what kind of thing it is.
+	// What breaks the program stands first; each says what kind of thing it is and what it asks. The warning
+	// colour is for what breaks and what misleads alone, and a line parts the three.
 	const auto rowAt = [&](int index) {
 		QQuickItem* row = nullptr;
 		QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, index));
 		QStringList said;
 		if (row)
-			for (const auto* part : {"refusalWhat", "refusalWas", "refusalIs", "refusalAfter"})
+			for (const auto* part : {"changesWhat", "changesWas", "changesIs", "changesAdvice"})
 				said << (visual(row, part) ? visual(row, part)->property("text").toString() : QString{});
 		return said;
 	};
-	CHECK(rowAt(0) == QStringList({QStringLiteral("Unit"), QStringLiteral("\u00b0C"), QStringLiteral("K"), QStringLiteral("Check your numbers; the build shows where")}));
-	CHECK(rowAt(1) == QStringList({QStringLiteral("Range"), QStringLiteral("5 to 30"), QStringLiteral("278 to 303"), QStringLiteral("Check your numbers; the build shows where")}));
+	const auto colourAt = [&](int index) {
+		QQuickItem* row = nullptr;
+		QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, index));
+		auto* advice = row ? visual(row, "changesAdvice") : nullptr;
+		return advice ? advice->property("color").value<QColor>().name() + (visual(row, "changesParted") ? QStringLiteral(" parted") : QString{}) : QString{};
+	};
+	const auto warning = shown.item("refusalProblem")->property("color").value<QColor>().name(), ordinary = shown.item("refusalSummary")->property("color").value<QColor>().name();
+	QStringList colours;
+	for (int at = 0; at < 8; ++at)
+		colours << colourAt(at);
+	std::printf("  %s\n", qUtf8Printable(colours.join(QStringLiteral(", "))));
+	CHECK(warning != ordinary && colours == QStringList({warning, warning, warning, warning + QStringLiteral(" parted"), warning, ordinary + QStringLiteral(" parted"), ordinary, ordinary}));
+	CHECK(rowAt(0) == QStringList({QStringLiteral("Type"), QStringLiteral("u8"), QStringLiteral("i32"), QStringLiteral("Change your code; the build shows where")}));
+	CHECK(rowAt(2)[0] == QStringLiteral("Gone") && rowAt(2)[3] == QStringLiteral("Remove or replace it; the build shows where"));
+	CHECK(rowAt(3) == QStringList({QStringLiteral("Unit"), QStringLiteral("\u00b0C"), QStringLiteral("K"), QStringLiteral("Check your numbers; the build shows where")}));
+	CHECK(rowAt(4) == QStringList({QStringLiteral("Range"), QStringLiteral("5 to 30"), QStringLiteral("278 to 303"), QStringLiteral("Check your numbers; the build shows where")}));
 	auto* save = shown.item("refusalSave");
 	CHECK(save && save->isEnabled() && save->property("highlighted").toBool() && save->property("text") == QStringLiteral("Save the new description"));
 	CHECK(save->mapToScene(QPointF{}).y() >= shown.item("refusalChanges")->mapToScene(QPointF(0, shown.item("refusalChanges")->height())).y());
@@ -603,11 +640,11 @@ void widths()
 			};
 			// Each text whole, inside the window, and over no other one.
 			std::vector<std::pair<QString, QRectF>> places;
-			const auto clip = shown.item("refusalList") ? shown.item("refusalList")->mapRectToScene(QRectF(QPointF{}, shown.item("refusalList")->size())) : QRectF{};
+			const auto clip = shown.item("changesList") ? shown.item("changesList")->mapRectToScene(QRectF(QPointF{}, shown.item("changesList")->size())) : QRectF{};
 			const std::function<void(QQuickItem*, bool)> walk = [&](QQuickItem* item, bool inList) {
 				if (!item->isVisible())
 					return;
-				inList |= item->objectName() == QStringLiteral("refusalList");
+				inList |= item->objectName() == QStringLiteral("changesList");
 				const auto text = item->property("text").toString();
 				if (!text.isEmpty() && item->property("contentWidth").isValid()) {
 					auto place = item->mapRectToScene(QRectF(0, 0, item->property("contentWidth").toDouble(), item->property("contentHeight").toDouble()));
@@ -619,7 +656,7 @@ void widths()
 					if (inList)
 						place &= clip;
 					// The two parts of a path, which looks after its own cutting.
-					const bool path = item->parentItem()->objectName() == QStringLiteral("refusalPath");
+					const bool path = item->parentItem()->objectName() == QStringLiteral("changesPath");
 					for (const auto& [other, taken] : places)
 						if (!path && place.height() > 1 && taken.adjusted(1, 1, -1, -1).intersects(place))
 							fail(QStringLiteral("'%1' over '%2'").arg(text, other));
@@ -631,7 +668,7 @@ void widths()
 			walk(shown.item("bar"), false);
 			if (shown.item("below")->mapToScene(QPointF{}).y() < shown.item("bar")->mapToScene(QPointF(0, shown.item("bar")->height())).y())
 				fail(QStringLiteral("the bar is higher than it says"));
-			if (shown.item("refusalHead0") && !aligned(shown))
+			if (shown.item("changesHead0") && !aligned(shown))
 				fail(QStringLiteral("a column is not under its heading"));
 			++looked;
 			shown.picture(QStringLiteral("refusal-%1-%2").arg(QLatin1String(state)).arg(width, 4, 10, QLatin1Char('0')));
@@ -645,7 +682,7 @@ void widths()
 	// Many scroll inside the table, and Save is in sight.
 	shown.window->resize(900, 600);
 	shown.refusedBy(many.port());
-	auto* list = shown.item("refusalList");
+	auto* list = shown.item("changesList");
 	CHECK(list && list->property("contentHeight").toDouble() > list->height() + 1 && shown.item("refusalSave")->mapToScene(QPointF(0, 30)).y() < 600);
 }
 
@@ -725,14 +762,11 @@ void save()
 	CHECK(await([&] { return mixed.connections == 2 && shown.session->refused(); }) && shown.session->saved() && !shown.session->savable());
 	checks::calm(shown.window);
 	CHECK(shown.item("refusalSaved") && !shown.item("refusalSave"));
-	auto* list = shown.item("refusalList");
-	auto model = list->property("model");
-	const auto rows = (model.canConvert<QJSValue>() ? model.value<QJSValue>().toVariant() : model).toList();
-	CHECK(rows.size() == shown.session->changes().size());
+	const auto rows = shown.session->changes();
 	for (const auto& each : rows) {
 		const auto row = each.toMap();
-		std::printf("ROW\t%s\t%s\n", row.value(QStringLiteral("after")).toMap().value(QStringLiteral("told")).toBool() ? "told" : "silent",
-		            qUtf8Printable(row.value(QStringLiteral("change")).toMap().value(QStringLiteral("text")).toString()));
+		std::printf("ROW\t%s\t%s\n", row.value(QStringLiteral("advice")).toString().endsWith(QStringLiteral("the build shows where")) ? "told" : "silent",
+		            qUtf8Printable(row.value(QStringLiteral("text")).toString()));
 	}
 }
 
@@ -759,7 +793,7 @@ void release()
 	shown.refusedBy(mixed.port());
 	print(shown.texts());
 	CHECK(!shown.session->savable() && !shown.session->saved() && shown.session->saveDescription() == QStringLiteral("Only a Debug build of this program knows where its project is."));
-	CHECK(!shown.item("refusalSave") && !shown.item("refusalReplaces") && !shown.item("refusalAfter") && shown.item("refusalChanges") && aligned(shown));
+	CHECK(!shown.item("refusalSave") && !shown.item("refusalReplaces") && !shown.item("changesAdvice") && shown.item("refusalChanges") && aligned(shown));
 	CHECK(shown.text("refusalAdvice").startsWith(QStringLiteral("This program works with only the firmware it was built for. Take a newer version of the program, or put that firmware back")));
 	CHECK(all(shown.texts(), [](const QString& text) { return !text.contains(QStringLiteral("uild it")) && !text.contains(QStringLiteral("the build")); }));
 	shown.picture(QStringLiteral("refusal-release"));
@@ -804,6 +838,138 @@ void two()
 	CHECK(visual(second, "refusalProblem")->property("text").toString().startsWith(QStringLiteral("This is another device: Thermostat, kitchen")) && !visual(second, "refusalSave"));
 	CHECK(newer.values == 0 && kitchen.values == asked);
 	CHECK(visual(first, "refusalReplaces")->property("text").toString().contains(QStringLiteral("kitchen")));
+}
+
+// `types` said anew at any time from open() to Save: what is compared, shown and saved is of the
+// description the connection began with, and the other device's file is never touched.
+void another()
+{
+	House<house::kelvin> newer({.firmware = "1.5.0"});
+	const auto folder = QFileInfo(QDir::fromNativeSeparators([] {
+		                    ux::TelemetrySession session;
+		                    session.setTypes(QStringLiteral("kitchen"));
+		                    return session.descriptionFile();
+	                    }())).dir().absolutePath() + QStringLiteral("/..");
+	const auto kitchen = QDir::cleanPath(folder + QStringLiteral("/kitchen/descriptor.bin")), hall = QDir::cleanPath(folder + QStringLiteral("/hall/descriptor.bin"));
+	const auto before = read(kitchen), beside = read(hall);
+	const auto restore = [&] {
+		const bool saved = read(kitchen) == describe<house::kelvin>() && read(hall) == beside;
+		for (const auto& [path, bytes] : {std::pair{kitchen, before}, std::pair{hall, beside}}) {
+			QFile back(path);
+			CHECK(back.open(QIODevice::WriteOnly) && back.write(bytes) == bytes.size());
+		}
+		return saved;
+	};
+	const auto ofKitchen = [&](const ux::TelemetrySession& session) {
+		return QDir::fromNativeSeparators(session.descriptionFile()) == kitchen && session.changes().size() == 2 && !session.otherDevice();
+	};
+	for (const auto* then : {"hall", ""}) {
+		// Said between open() and the refusal.
+		Shown shown(bar, QStringLiteral("types: \"kitchen\""));
+		auto& session = *shown.session;
+		session.setPort(newer.port());
+		CHECK(session.open() && session.connecting());
+		session.setTypes(QString::fromLatin1(then));
+		CHECK(await([&] { return session.refused(); }) && session.types() == QLatin1String(then));
+		checks::calm(shown.window);
+		std::printf("  open(), then types \"%s\": %s\n", then, qUtf8Printable(session.descriptionFile()));
+		CHECK(ofKitchen(session) && session.savable() && shown.text("refusalReplaces").contains(session.descriptionFile()));
+		shown.press("refusalSave");
+		checks::calm(shown.window);
+		CHECK(session.saved() && shown.text("refusalSaved").endsWith(session.descriptionFile()) && restore());
+		// Said between the refusal and Save.
+		session.setTypes(QStringLiteral("kitchen"));
+		CHECK(session.open() && await([&] { return session.refused(); }) && session.savable());
+		session.setTypes(QString::fromLatin1(then));
+		checks::calm(shown.window);
+		CHECK(ofKitchen(session) && shown.text("refusalReplaces").contains(session.descriptionFile()));
+		CHECK(session.saveDescription().isEmpty() && restore());
+	}
+	// The program's own connection: the same, for a session that saw it begin.
+	qt::ConnectionSession connection;
+	ux::QtConnectionBinding binding(&connection);
+	auto* provider = binding.createProvider();
+	ux::TelemetrySession over(connection, binding, *provider);
+	connection.setTypes(QStringLiteral("kitchen"));
+	CHECK(connection.connectTcpReference(QStringLiteral("127.0.0.1"), quint16(newer.port())));
+	connection.setTypes(QStringLiteral("hall"));
+	CHECK(await([&] { return over.refused(); }) && ofKitchen(over) && over.savable());
+	// One made after it does not know which it was, so it writes nothing.
+	ux::TelemetrySession late(connection, binding, *provider);
+	std::printf("  made later: %s\n", qUtf8Printable(late.saveDescription()));
+	CHECK(late.refused() && !late.savable() && !late.saveDescription().isEmpty() && read(kitchen) == before && read(hall) == beside);
+	CHECK(over.saveDescription().isEmpty() && restore());
+	connection.setTypes(QStringLiteral("kitchen"));
+	CHECK(connection.connectTcpReference(QStringLiteral("127.0.0.1"), quint16(newer.port())) && await([&] { return late.refused() && late.savable(); }) && ofKitchen(late));
+	connection.close();
+}
+
+// The table by itself: a long list of names is cut after two lines and whole where it is pointed at, and the
+// two orders of a struct's members are read at every width.
+void table()
+{
+	QQmlApplicationEngine engine;
+	QQmlComponent component(&engine);
+	component.setData(R"(
+import QtQuick
+import Telemetry
+TelemetryWindow {
+    width: 1000; height: 500; visible: true
+    property var changes: []
+    Loader { objectName: "place"; anchors { left: parent.left; right: parent.right; top: parent.top; margins: 6 }
+             source: "qrc:/qt/qml/Telemetry/ChangesTable.qml"
+             onLoaded: { item.font.pointSize = Type.body; item.changes = Qt.binding(() => changes) } }
+}
+)", QUrl(QStringLiteral("qrc:/TypesCheckTable.qml")));
+	std::unique_ptr<QObject> root(component.create());
+	if (!root)
+		std::printf("%s\n", qUtf8Printable(component.errorString()));
+	auto* window = qobject_cast<QQuickWindow*>(root.get());
+	CHECK(window && QTest::qWaitForWindowExposed(window));
+	QStringList names;
+	for (int at = 0; at < 60; ++at)
+		names << QStringLiteral("member%1").arg(at);
+	const auto was = names.join(QStringLiteral(", "));
+	names.swapItemsAt(3, 40);
+	const auto is = names.join(QStringLiteral(", "));
+	qt::DescriptionChanges found;
+	using What = qt::DescriptionChange::What;
+	found.rows = {{What::Order, QStringLiteral("room/Settings"), QStringLiteral("target, mode"), QStringLiteral("mode, target")},
+	              {What::Order, QStringLiteral("room/Zones"), was, is},
+	              {What::Added, QStringLiteral("room/Zones.member60"), {}, QStringLiteral("f32")},
+	              {What::Unit, QStringLiteral("room/Limit"), QStringLiteral("\u00b0C"), QStringLiteral("K")}};
+	root->setProperty("changes", ux::descriptionRows(found));
+	for (const int width : {1000, 520, 300}) {
+		window->resize(width, 500);
+		CHECK(await([&] { return window->width() == width; }));
+		checks::calm(window);
+		QStringList texts;
+		checks::collect(window->contentItem(), texts);
+		const bool columns = visual(window->contentItem(), "changesHead0");
+		CHECK(columns == (width > 300));
+		CHECK(texts.contains(columns ? QStringLiteral("target, mode") : QStringLiteral("was: target, mode")) && texts.contains(columns ? QStringLiteral("mode, target") : QStringLiteral("is now: mode, target")));
+		// The long ones: two lines, cut; pointed at, the whole.
+		std::vector<QQuickItem*> cut;
+		const std::function<void(QQuickItem*)> look = [&](QQuickItem* item) {
+			if (item->isVisible() && item->property("truncated").toBool() && item->property("maximumLineCount").toInt() == 2)
+				cut.push_back(item);
+			for (auto* child : item->childItems())
+				look(child);
+		};
+		look(window->contentItem());
+		CHECK(cut.size() == 2 && cut[0]->property("text").toString().endsWith(was) && cut[1]->property("text").toString().endsWith(is));
+		QTest::mouseMove(window, cut[0]->mapToScene(QPointF(20, 8)).toPoint());
+		const auto tip = [&] {
+			QQmlExpression shown(qmlContext(cut[0]), cut[0], QStringLiteral("ToolTip.toolTip.visible ? ToolTip.toolTip.text : ''"));
+			return shown.evaluate().toString();
+		};
+		CHECK(await([&] { return tip().endsWith(was); }));
+		checks::calm(window);
+		if (const auto path = shots(QStringLiteral("changes-long-%1").arg(width)); !path.isEmpty())
+			CHECK(window->grabWindow().save(path));
+		QTest::mouseMove(window, QPoint(width - 2, 490));
+		CHECK(await([&] { return tip().isEmpty(); }));
+	}
 }
 
 // Several sets and none said, or one that is not there: said once, and not tried again and again.
@@ -867,5 +1033,5 @@ int main(int argc, char** argv)
 	return checks::run("Qml types", application.arguments().value(1),
 	                   {{"none", none}, {"lost", lost}, {"refused", refused}, {"rows", rows}, {"others", others}, {"undescribed", undescribed}, {"life", life}, {"in-bar", inBar}, {"alone", alone}, {"over", over},
 	                    {"widths", widths}, {"plain", plainWindow}, {"save-fails", saveFails}, {"save", save}, {"updated", updated},
-	                    {"release", release}, {"two", two}, {"unsaid", unsaid}});
+	                    {"release", release}, {"two", two}, {"unsaid", unsaid}, {"another", another}, {"table", table}});
 }

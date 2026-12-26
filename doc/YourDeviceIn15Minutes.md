@@ -96,12 +96,21 @@ An element names what it is about, a widget uses the element:
 
 ```qml
             Slider {
-                from: limit.low ?? 0; to: limit.high ?? 1; value: limit.wanted ?? 0
+                id: slider
+                property var held // while it is pulled: the device gets the place where it is let go, not those on the way
+                from: limit.low ?? 0; to: limit.high ?? 1; stepSize: 0.5; value: limit.wanted ?? 0
                 enabled: limit.writable && limit.value !== undefined
-                onMoved: { last = limit; limit.write(value) }
+                onMoved: { if (pressed) held = value; else limit.write(value) }
+                onPressedChanged: {
+                    if (!pressed && held !== undefined && held !== limit.wanted) { last = limit; limit.write(held) }
+                    held = undefined
+                }
             }
-            Label { text: limit.text + " " + limit.unit }
+            Label { text: (slider.held ?? limit.text) + " " + limit.unit }
 ```
+
+**The slider writes when you let it go, not on the way there:** pull it too far by mistake and back, and the device hears only of the place
+where you stopped. A key writes each step. The number beside it goes along meanwhile.
 
 The device says the range and the unit; the values are read by themselves, twice a second. `last` is a property of the window: the
 line under the buttons says what became of the thing used last. Show the unit beside the number: see
@@ -233,20 +242,14 @@ shows: its controls are grey, and its C++ asks before it writes, as [`Heating`](
 ## Join it to a project of your own
 
 Nothing of the project above is a requirement. `telemetry_program()`, `Device.qml` and `showWindow()` are there to save lines; a program
-without them works the same. First say, once for this computer, where the libraries are, and no project has to:
-
-```bat
-setx CMAKE_PREFIX_PATH "C:\libraries\sdk;C:\libraries\ux"
-```
-
-(On Linux, in `~/.profile`: `export CMAKE_PREFIX_PATH=/home/me/libraries/sdk:/home/me/libraries/ux`.) Qt Creator knows it when it is
-started again.
+without them works the same. The lines below stand in [`examples/into_your_program`](../examples/into_your_program/README.md) too, a file for each.
 
 ### A new project from Qt Creator
 
 *File > New Project > Qt Quick Application*, called `MyWindow` here. In `CMakeLists.txt`, after the line `find_package(Qt6 ...)`:
 
 ```cmake
+list(APPEND CMAKE_PREFIX_PATH "C:/libraries/sdk" "C:/libraries/ux")
 find_package(TelemetryUX 1.5 CONFIG REQUIRED COMPONENTS qml_serial)
 ```
 
@@ -256,14 +259,15 @@ and at its end:
 target_link_libraries(appMyWindow PRIVATE TelemetryUX::qml_serial)
 ```
 
-(`qml_serial` is the network and the serial port. `qml` in both places is the network alone.) In `main.cpp` the style, before the line
-`QQmlApplicationEngine engine;`:
+The first line says where the libraries are on your computer, and is right while you alone build the project;
+[for one that others build too](#a-project-that-others-build-too) the folders stand in a file of each computer. (`qml_serial` is the network and
+the serial port. `qml` in both places is the network alone.) In `main.cpp` the style, before the line `QQmlApplicationEngine engine;`:
 
 ```cpp
     QQuickStyle::setStyle("TelemetryDark");
 ```
 
-with `#include <QQuickStyle>` on top. In `Main.qml` one more import, and inside the window the connection, a value and a line that shows it:
+with `#include <QQuickStyle>` on top. In `Main.qml` one more import, and inside the window the connection and a value:
 
 ```qml
 import Telemetry
@@ -274,10 +278,15 @@ import Telemetry
         id: device
         host: "127.0.0.1"; port: 5577
         autoConnect: true
-        reconnectInterval: 2000
+        reconnectInterval: 2000 // gone, it is looked for again
     }
     TelemetryField { id: temperature; session: device; path: "room/Temperature" }
-    footer: Label { padding: 8; text: device.connected ? temperature.text + " " + temperature.unit : device.problem }
+```
+
+And a line that shows it, where you want it to stand. The wizard's window is full but for its foot: there write `footer: ` before it.
+
+```qml
+    Label { text: device.connected ? temperature.text + " " + temperature.unit : device.problem }
 ```
 
 Over a serial port this stands in the place of the line with `host`, and `import Telemetry.Serial` beside the other import:
@@ -295,6 +304,25 @@ That is all: no path to QML files, no plugin to copy, nothing to register. (So t
 The same lines. It needs Qt 6.12. C++20 comes with the library, also when the project says `CMAKE_CXX_STANDARD 17`. A program with a
 style of its own leaves the line with `setStyle` out: the elements work in every style, the panels were only designed in this one.
 
+### A project that others build too
+
+Leave the line with the folders out of `CMakeLists.txt`: they are other ones on every computer. Each of you has them in a file
+`CMakeUserPresets.json` beside it instead, and `.gitignore` names that file:
+
+```json
+{
+  "version": 6,
+  "configurePresets": [
+    { "name": "here", "generator": "Ninja", "binaryDir": "${sourceDir}/build",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug",
+                          "CMAKE_PREFIX_PATH": "C:/libraries/sdk;C:/libraries/ux;C:/Qt/6.12.0/mingw_64" } }
+  ],
+  "buildPresets": [ { "name": "here", "configurePreset": "here" } ]
+}
+```
+
+Then `cmake --preset here` and `cmake --build --preset here`, or choose the preset in Qt Creator.
+
 ### The libraries inside your repository
 
 As submodules they are built with your program, at the revision your repository names, and nothing is installed:
@@ -305,8 +333,8 @@ git submodule add https://github.com/shpegun60/telemetry-ux third-party/telemetr
 git submodule add https://github.com/shpegun60/cobs third-party/cobs
 ```
 
-Put `telemetry-sdk` at the revision of step 1. In `CMakeLists.txt` this stands in the place of the line `find_package(TelemetryUX ...)`; the rest is
-as before:
+Put `telemetry-sdk` at the revision of step 1. In `CMakeLists.txt` this stands in the place of the first two lines, the one with the folders and
+`find_package(TelemetryUX ...)`; the rest is as before:
 
 ```cmake
 set(TELEMETRY_COMPONENTS qt_connection qt_serial_transport)
@@ -325,6 +353,7 @@ A window of Qt Widgets, or none at all, needs the SDK alone. *Qt Widgets Applica
 `CMakeLists.txt` after `find_package(Qt6 ...)`, and at its end:
 
 ```cmake
+list(APPEND CMAKE_PREFIX_PATH "C:/libraries/sdk")
 find_package(Telemetry 1.3 CONFIG REQUIRED COMPONENTS qt_connection)
 ```
 
@@ -342,14 +371,15 @@ In `mainwindow.h`, after `#include <QMainWindow>`, and after `Ui::MainWindow *ui
     telemetry::integration::qt::ConnectionSession device;
 ```
 
-In `mainwindow.cpp`, at the end of the constructor, with `#include <QLabel>` and `#include <QTimer>` on top:
+In `mainwindow.cpp`, at the end of the constructor, with `#include <QLabel>`, `#include <QStatusBar>` and `#include <QTimer>` on top. The value stands
+in the status bar, which a new window has room in as well as one that is full already:
 
 ```cpp
     auto *temperature = new QLabel(this);
-    setCentralWidget(temperature);
+    statusBar()->addPermanentWidget(temperature);
     auto *timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, [this, temperature] {
-        if (!device.ready() && !device.connecting())
+        if (!device.ready() && !device.connecting()) // not there yet, or gone: it is looked for again
             device.connectTcpReference("127.0.0.1", 5577);
         device.endpoint("room/Temperature").read<double>(this, [temperature](const auto &now) {
             temperature->setText(now ? QString::number(now.value(), 'f', 1) : now.problem());
@@ -369,6 +399,10 @@ Over a serial port, with the component and the target `qt_serial_transport` besi
         }
 ```
 
+Pull the cable and put it in again: twice a second the program looks whether the device is there, and the number is back by itself.
+(A program for [only one firmware](#any-firmware-or-only-one) says `&& !device.refusedDevice()` in that line too: a device it refuses is refused
+again.)
+
 Reading, writing and calling by names in C++ is told whole in the SDK's
 [Values by name in a Qt program](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/QtByName.md), and how such a program is made for
 [only one firmware](#any-firmware-or-only-one) in its
@@ -381,7 +415,7 @@ No window is the only way to any of this.
 | What | By hand |
 | --- | --- |
 | a project | `tools/create_project.py`, or [a new one of Qt Creator's](#a-new-project-from-qt-creator) and a few lines |
-| the device's description, a small file `descriptor.bin` | one of the two commands below, or copy the file you have into the folder `device` of the project |
+| the device's description, a small file `descriptor.bin` | one of the two commands below, or copy the file you have. In the folder `device` of a project it makes the program one for [only this firmware](#any-firmware-or-only-one) |
 | the code of a client for a program without Qt, or for a microcontroller | `CreateClientCode.bat` in `telemetry-sdk`, a window for Windows ([about it](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/codegen/CreateClientCode.md)), or the third command |
 
 ```sh
@@ -420,7 +454,8 @@ cmake --build --preset here
 ```
 
 Over a serial port it is the second command under [by hand](#by-hand-always). That is all: no file of yours changes, `telemetry_program()` finds
-the new one, and git takes it. (It needs Python 3.10 to build now. In a project without that line write `telemetry_device_types(<your target>)`.)
+the new one, and git takes it. (It needs Python 3.10 to build now. In a project that has no `telemetry_program()` write
+`telemetry_device_types(<your target>)`; with it that line is not needed, for the one calls the other.)
 
 - The program compares the description at every connection, before it reads anything. It is the description that counts, not the number: a firmware 1.1
   that describes the same values is taken too.
@@ -463,6 +498,9 @@ is otherwise, before anything can be pressed:
 | --- | --- | --- | --- | --- |
 | room/Limit | Unit | °C | K | Check your numbers; the build shows where |
 | room/Limit | Range | 5 to 30 | 279 to 303 | Check your numbers; the build shows where |
+
+In a longer table what breaks your code stands first: values that are gone, or have another type or access. Then comes what builds as before and means
+something else, a unit or a range, as here. Both are in the warning colour. The rest asks little: another default, step or order, a new value.
 
 Then one of the three; each replaces `device/descriptor.bin` and no other file:
 

@@ -5,9 +5,13 @@
 #include <Telemetry/Serial/SerialLink.hpp>
 #include <Telemetry/TelemetryField.hpp>
 #include <QtCore/QCoreApplication>
+#include <QtCore/QFile>
+#include <QtCore/QTemporaryDir>
+#include <QtCore/QTimer>
 #include <QtCore/QElapsedTimer>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
+#include <QtQml/QQmlListReference>
 #include <QtTest/QTest>
 #include <algorithm>
 #include <array>
@@ -17,6 +21,7 @@
 #include <memory>
 #ifdef TELEMETRY_SERIAL_PEER
 #include <examples/nucleo_h7s3l8/Protocol.hpp>
+#include <integration/qt/SerialTransport.hpp>
 #include <integration/serial/Profile.hpp>
 #include <cobs/Cobs.h>
 #include <fcntl.h>
@@ -54,7 +59,8 @@ using Link = cobs::Endpoint<wire::Pool<4, 1>, telemetry::integration::serial::Fr
 // The board's protocol on the far end of a PTY, fed byte by byte as a UART would.
 class Peer {
 public:
-	Peer()
+	// Reached by another name too, that stays the same when the cable is pulled and put in again.
+	explicit Peer(const QString& port = {}) : port_(port)
 	{
 		int slave = -1;
 		std::array<char, 128> name{};
@@ -65,6 +71,7 @@ public:
 		CHECK(tcsetattr(slave, TCSANOW, &options) == 0);
 		CHECK(fcntl(master_, F_SETFL, O_NONBLOCK) == 0);
 		name_ = QString::fromLocal8Bit(name.data());
+		CHECK(port_.isEmpty() || QFile::link(name_, port_));
 		::close(slave);
 		CHECK(link_.bind(
 		    [this](std::span<const std::uint8_t> bytes) noexcept {
@@ -81,6 +88,8 @@ public:
 	~Peer()
 	{
 		timer_.stop();
+		if (!port_.isEmpty())
+			QFile::remove(port_);
 		::close(master_);
 	}
 	QString name() const
@@ -119,6 +128,7 @@ private:
 	}
 
 	int master_ = -1;
+	const QString port_;
 	QString name_;
 	Link link_;
 	nucleo_demo::Protocol protocol_;
@@ -182,6 +192,90 @@ QtObject {
 	session.close();
 	CHECK(await([&] { return !session.connected() && !session.connecting(); }));
 }
+
+#ifdef TELEMETRY_SERIAL_PEER
+// The lines that bring a device into a program somebody has (examples/into_your_program), over a cable that is
+// pulled and put in again: nobody touches the program, it says that the device is gone, and the number is back.
+void pulled(const char* what, const QString& port, const std::function<bool()>& reads, const std::function<QString()>& says)
+{
+	auto cable = std::make_unique<Peer>(port);
+	if (!await(reads))
+		std::fprintf(stderr, "Qml serial: %s does not read over %s: \"%s\"\n", what, qPrintable(port), qPrintable(says()));
+	CHECK(reads());
+	const auto before = says();
+	cable.reset();
+	CHECK(await([&] { return !reads(); }));
+	QTest::qWait(2500); // long enough for more than one try in vain
+	CHECK(!reads() && !says().isEmpty());
+	std::printf("Qml serial: %s: \"%s\", pulled: \"%s\"\n", what, qPrintable(before), qPrintable(says()));
+	cable = std::make_unique<Peer>(port);
+	CHECK(await(reads));
+}
+
+void quickProgram(const QString& port)
+{
+	const auto lines = [](const char* name) {
+		QFile file(QStringLiteral(JOINED "/quick/") + QLatin1String(name));
+		CHECK(file.open(QIODevice::ReadOnly | QIODevice::Text));
+		return QString::fromUtf8(file.readAll());
+	};
+	// As a reader puts them together for a serial port.
+	QString inside;
+	unsigned replaced = 0;
+	const auto given = lines("device.qml").split(QLatin1Char('\n'));
+	for (const auto& line : given) {
+		const bool host = line.contains(QStringLiteral(" host: "));
+		replaced += host;
+		inside += (host ? lines("serial.qml") : line) + QLatin1Char('\n');
+	}
+	CHECK(replaced == 1);
+	inside.replace(QStringLiteral("COM6"), port).replace(QStringLiteral("room/Temperature"), QStringLiteral("batch32/U32_0"));
+	QQmlEngine engine;
+	QQmlComponent component(&engine);
+	component.setData((QStringLiteral("import QtQml\nimport Telemetry.Serial\n") + lines("import.qml") + QStringLiteral("QtObject {\n    component Window: QtObject { default property list<QtObject> all }\n    property Window window: Window {\n") + inside + QStringLiteral("    }\n}\n")).toUtf8(),
+	                  QUrl(QStringLiteral("qrc:/quick.qml")));
+	std::unique_ptr<QObject> window(component.create());
+	if (!window)
+		std::fprintf(stderr, "%s\n", qPrintable(component.errorString()));
+	CHECK(window);
+	const QQmlListReference all(window->property("window").value<QObject*>(), "all");
+	CHECK(all.count() == 2);
+	auto* session = qobject_cast<ux::TelemetrySession*>(all.at(0));
+	auto* value = qobject_cast<ux::TelemetryField*>(all.at(1));
+	CHECK(session && value);
+	pulled("Qt Quick", port, [&] { return session->connected() && value->available(); }, [&] { return session->connected() ? value->text() : session->problem(); });
+}
+
+// What Qt Widgets is in those lines: a label, and a window whose status bar takes it.
+class QLabel : public QObject {
+public:
+	explicit QLabel(QObject* parent) : QObject(parent) {}
+	void setText(const QString& said) { text = said; }
+	QString text;
+};
+
+class WidgetsWindow : public QObject {
+public:
+	explicit WidgetsWindow(const QString& port) : port_(port)
+	{
+#include <widgets_serial.inc>
+		label = temperature;
+	}
+	WidgetsWindow* statusBar() { return this; }
+	void addPermanentWidget(QLabel*) {}
+	QLabel* label = nullptr;
+
+private:
+	const QString port_;
+#include <member.hpp>
+};
+
+void widgetsProgram(const QString& port)
+{
+	WidgetsWindow window(port);
+	pulled("Qt Widgets", port, [&] { bool number = false; (void)window.label->text.toDouble(&number); return number; }, [&] { return window.label->text; });
+}
+#endif
 } // namespace
 
 int main(int argc, char** argv)
@@ -228,6 +322,12 @@ int main(int argc, char** argv)
 		Peer peer;
 		overPort(peer.name());
 		++ports;
+	}
+	{
+		QTemporaryDir folder;
+		CHECK(folder.isValid());
+		quickProgram(folder.filePath(QStringLiteral("cable")));
+		widgetsProgram(folder.filePath(QStringLiteral("cable")));
 	}
 #endif
 	if (const auto board = qEnvironmentVariable("TELEMETRY_SERIAL_PORT"); !board.isEmpty()) {

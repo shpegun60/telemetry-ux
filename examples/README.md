@@ -3,6 +3,7 @@
 ## Qt
 
 - [qt_device](qt_device/README.md): a program of one's own for one device, what `tools/create_project.py` makes. Start here.
+- [into_your_program](into_your_program/README.md): the lines that bring a device into a Qt program you have, Qt Quick or Qt Widgets.
 - [training_device](training_device/README.md): a thermostat on this computer to connect to, until there is a board.
 - [qml_session](qml_session/README.md): the connection and the panels declared in QML.
 - [qt_connection](qt_connection/README.md): an owned Qt TCP connection with two independent providers.

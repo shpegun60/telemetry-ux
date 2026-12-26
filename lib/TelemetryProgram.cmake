@@ -16,7 +16,8 @@
 # on Windows has no console window beside its own.
 #
 # The device's description in the project, device/descriptor.bin, is optional: with it the program
-# has the types of that device and works with only its firmware (the SDK's telemetry_device_types()).
+# has the types of that device and works with only its firmware. It is this line that calls the SDK's
+# telemetry_device_types(): a project that has this one need not write that one too.
 include_guard(GLOBAL)
 
 function(telemetry_program target)

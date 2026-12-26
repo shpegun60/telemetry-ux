@@ -11,5 +11,6 @@ Item {
     TelemetryField { session: values.session; path: "room/Humidity" }
     TelemetryField { session: values.session; path: "room/Level" }
     TelemetryField { session: values.session; path: "room/Settings.target" }
+    property string whole: "room/Settings"
     TelemetryField { session: values.session; path: "system/Uptime" }
 }

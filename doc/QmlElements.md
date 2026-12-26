@@ -24,7 +24,8 @@ TelemetryWindow {
     ColumnLayout {
         anchors.fill: parent
         Label { text: voltage.available ? voltage.text + " " + voltage.unit : voltage.problem }
-        Slider { from: gain.low ?? 0; to: gain.high ?? 1; value: gain.wanted ?? 0; enabled: gain.writable; onMoved: gain.write(value) }
+        Slider { from: gain.low ?? 0; to: gain.high ?? 1; value: gain.wanted ?? 0; enabled: gain.writable
+                 live: false; onPressedChanged: if (!pressed && value !== gain.wanted) gain.write(value) }
         Button { text: "Reset"; enabled: reset.available && !reset.busy; onClicked: reset.execute() }
         TelemetryPlot { session: dev; paths: ["measure/Voltage"]; Layout.fillWidth: true; Layout.fillHeight: true }
     }
@@ -136,9 +137,9 @@ refuses any other ([how, and who wants it](YourDeviceIn15Minutes.md#any-firmware
 | `types` | which description this session is held to, by its name. The program's only one need not be said. With several each session says its own, or it does not connect; `""` is none: any firmware. For the next `open()` |
 | `refused` | the last connection was to a device with another description. No value of it was read, nothing in it changed; `connected` stays false, `problem` says it in words. `reconnectInterval` does not try again. Until the next `open()` |
 | `otherDevice` | it is another product, not another firmware |
-| `changes` | what is otherwise in it, one of these for each: `what` (`"added"`, `"gone"`, `"type"`, `"access"`, `"unit"`, `"range"`, `"step"`, `"default"`, `"order"`, `"other"`), `path`, `was` and `is` in words, `answer` (a part of what a Service answers), and `text`, all of it as a line: "room/Limit is in K now, was in °C" |
+| `changes` | what is otherwise in it, one of these for each, first what weighs most: `what` (`"added"`, `"gone"`, `"type"`, `"access"`, `"unit"`, `"range"`, `"step"`, `"default"`, `"order"`, `"other"`), `path`, `was` and `is` in words, `answer` (a part of what a Service answers), `text`, all of it as a line, "room/Limit is in K now, was in °C", and [`weight`, `advice`](#telemetryrefusal) |
 | `device` | who is connected, or was refused: `name`, `model`, `firmware`, `fingerprint`; of a refused one `builtFor` too, the fingerprint of the description in this program |
-| `descriptionFile` | the project's file, its whole path, in a Debug build; `""` in any other |
+| `descriptionFile` | the project's file, its whole path, in a Debug build; `""` in any other. While a device is refused, of the description it was refused for, whatever `types` says by then |
 | `savable`, `saved` | whether `saveDescription()` can put the refused device's description there; whether it is there already, and the program has to be closed and built again |
 | `saveDescription()` | replaces that file and no other. `""` once it is done, else why not, and then nothing was changed |
 
@@ -235,6 +236,11 @@ and *Save* stays in sight. New in 1.6.0, and it may still change.
 | --- | --- |
 | `session` | the connection it tells of |
 
+- **The weight of a change** is in its colour and its place. First stands what breaks the code (`weight` is `"breaks"`: gone, another type, another
+  access), then what builds as before and means something else (`"misleads"`: a unit, a range); both in the warning colour. The rest
+  (`"minor"`: a default, a step, an order, something new) has the ordinary one. `advice` is what to do, in words that are true of the next build. The order, the
+  weight and the words are decided in one place, `descriptionRows()` of `<Telemetry/DescriptionRows.hpp>`, which a window of your own over two
+  descriptions calls too.
 - **Save is there in a Debug build**, which knows its project. A program that was given away shows what changed and says that it takes a newer version of
   the program or the firmware it was built for.
 - **Another product is called so.** Nothing of it is shown or saved.
@@ -286,13 +292,17 @@ TelemetryField { id: gain; session: dev; path: "device/Config.gain"; interval: 2
 | `text` | the value in words: every digit of a number, `true`, an enum's name |
 | `value` | as a number, a bool or an enum's code; undefined before the first reading, and for an integer past what a number holds exactly |
 | `unit`, `low`, `high`, `outOfRange` | what the device declares, and whether the reading is past it |
-| `write(value)` | a number, a bool, an enum's name or a text, then read back; `true` when it was sent (or is waiting its turn), `false` when it was refused, with the words in `writeOutcomeText`. Of several to one path only the newest waits, so a slider may call it as it moves |
+| `write(value)` | a number, a bool, an enum's name or a text, then read back; `true` when it was sent (or is waiting its turn), `false` when it was refused, with the words in `writeOutcomeText`. Of several to one path only the newest waits |
 | `wanted` | what a control shows: what was last asked until the device has it, the device's value otherwise |
 | `writable`, `writing`, `writeOutcomeText` | whether it can be written, whether a write is on its way or not read back yet, and the words for why the last was not made or not known (beside `writeOutcome`) |
 
 **Bind a label to `text` and a control to `wanted`.** The label says what the device
 holds. The slider stays where it was put until the device has it, and goes back when
 the device does not take it; bound to `value`, every reading would pull it back.
+
+**A slider writes when it is let go:** `live: false` and `onPressedChanged: if (!pressed && value !== gain.wanted) gain.write(value)`, as above. With
+`onMoved` alone the device gets every place on the way, and a motor goes there. A key writes each step either way. A number beside it that goes along
+while it is pulled: [`Main.qml`](../examples/qt_device/Main.qml) of the new project.
 
 ## TelemetryCommand and TelemetryService
 

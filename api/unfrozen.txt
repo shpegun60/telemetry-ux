@@ -45,6 +45,8 @@ type Telemetry.UX Telemetry.UX/Listeners *
 header Telemetry/Program.hpp
 qml* Telemetry TelemetryConnectionBar*
 qml* Telemetry TelemetryRefusal*
+qmldir Telemetry internal ChangesTable *
+header Telemetry/DescriptionRows.hpp
 member Telemetry Telemetry/TelemetrySession 1.0 property missing: *
 member Telemetry Telemetry/TelemetrySession 1.0 signal missingChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 property trying: *

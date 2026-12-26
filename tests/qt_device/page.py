@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import subprocess
 import time
 
@@ -53,8 +54,9 @@ def main():
         raise RuntimeError(f'The page checks out {named}, .github/release-pair.json pins {pinned}')
     environment = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', QT_FORCE_STDERR_LOGGING='1',
                        XDG_CONFIG_HOME=str(work / 'settings'), XDG_DATA_HOME=str(work / 'data'))
-    # A reader has set none: what is built has to find Qt by itself.
+    # A reader has set none: what is built has to find Qt by itself, and the page's own lines the libraries.
     environment.pop('LD_LIBRARY_PATH', None)
+    environment.pop('CMAKE_PREFIX_PATH', None)
     bare = dict(environment)
     environment['PATH'] = str(args.qt.resolve() / 'bin') + os.pathsep + environment.get('PATH', '')
     if os.name == 'nt':
@@ -96,6 +98,37 @@ def main():
                  and 'QML debugging is enabled' not in line and 'propagateSizeHints' not in line]
         if ended is not None or lines or (shown and not re.search(shown, said)):
             raise RuntimeError(f'{program.name} (ended: {ended}) did not say {shown} alone:\n{said}')
+
+    def comes_back(program, shown, gone):
+        """The program with a device that goes, and comes back after a while: nobody touches the program."""
+        started, port = device(at[0])
+        with (work / 'window.log').open('w', encoding='utf8') as log:
+            running = subprocess.Popen([str(program)], env=environment, cwd=program.parent, stdout=log, stderr=subprocess.STDOUT)
+            heard = 0
+            try:
+                for what, act in ((shown, 'stop'), (gone, 'start'), (shown, None)):
+                    deadline, found = time.monotonic() + 40, None
+                    while not found and time.monotonic() < deadline and running.poll() is None:
+                        time.sleep(0.2)
+                        said = (work / 'window.log').read_text(encoding='utf8', errors='replace')
+                        found = re.search(what, said[heard:], re.M)
+                    if not found:
+                        raise RuntimeError(f'{program.name} did not say {what} when the device had to {act or "be back"}:\n{said[-1500:]}')
+                    heard = len(said)
+                    if act == 'stop':
+                        started.kill()
+                        started.wait()
+                        # What was said while it went is of neither.
+                        time.sleep(0.5)
+                        heard = len((work / 'window.log').read_text(encoding='utf8', errors='replace'))
+                    elif act == 'start':
+                        started = device(port)[0]
+            finally:
+                running.kill()
+                running.wait()
+                started.kill()
+                started.wait()
+        print(f'{program.name}: the device went and came back', flush=True)
 
     def part(title):
         """What stands under a heading, to the next one."""
@@ -207,17 +240,30 @@ def main():
         for file, text in before.items():
             (project / file).write_text(text, encoding='utf8')
 
+    # A port of its own for the device that goes and comes: chosen by the system once, and free since.
+    with socket.socket() as free:
+        free.bind(('127.0.0.1', 0))
+        at = [str(free.getsockname()[1])]
+
     def joined(port):
         """Each way of "Join it to a project of your own", by the page's lines alone."""
-        # As the page has it said once for the computer; Qt Creator gives the kit.
-        libraries = dict(environment, CMAKE_PREFIX_PATH=os.pathsep.join(str(work / 'installed' / each) for each in ('sdk', 'ux')))
-        if not re.search(r'^setx CMAKE_PREFIX_PATH ', page, re.M) or 'export CMAKE_PREFIX_PATH=' not in page:
-            raise RuntimeError('The page no longer says how a computer is told where the libraries are')
+        # The kit is Qt Creator's to give; the libraries are the project's own lines, with this computer's folders in them.
+        if 'setx' in page or '.profile' in page:
+            raise RuntimeError('The page sets a variable for the whole computer, over what other libraries have there')
         kit = f'-DCMAKE_PREFIX_PATH="{args.qt.resolve().as_posix()}"'
 
-        def build(folder, env=libraries):
-            run(f'cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug {kit}', folder, env)
-            run('cmake --build build', folder, env)
+        def here(text):
+            """The page's folders are these ones."""
+            put = text
+            for name in ('sdk', 'ux'):
+                put = put.replace('C:/libraries/' + name, (work / 'installed' / name).as_posix())
+            if put == text:
+                raise RuntimeError('The page no longer says where the libraries are:\n' + text)
+            return put.replace('C:/Qt/6.12.0/mingw_64', args.qt.resolve().as_posix())
+
+        def build(folder):
+            run(f'cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug {kit}', folder)
+            run('cmake --build build', folder)
 
         def fresh(name, wizard):
             folder = work / name
@@ -227,7 +273,10 @@ def main():
         text = part('### A new project from Qt Creator')
         find, link = blocks(text, 'cmake')
         style, = blocks(text, 'cpp')
-        imported, elements, serial = blocks(text, 'qml')
+        imported, elements, label, serial = blocks(text, 'qml')
+        if 'there write `footer: ` before it' not in text:
+            raise RuntimeError('The page no longer says where the value stands in the window of the wizard')
+        elements += label.replace('Label {', 'footer: Label {', 1)
         address = next(line for line in elements.splitlines(True) if ' host: ' in line)
         speak = ('    Timer {\n        interval: 200; running: true; repeat: true\n        onTriggered: if (temperature.available || device.problem)'
                  '\n            console.log("shown", temperature.text, temperature.unit, device.problem)\n    }\n')
@@ -248,21 +297,34 @@ def main():
 
         shown = r'qml: shown \d\d(\.\d+)? \S{1,2}C'
         program = Path('build') / ('appMyWindow' + SUFFIX)
-        folder = quick('MyWindow', find)
+        folder = quick('MyWindow', here(find))
         build(folder)
         window(folder / program, shown)
-        # The same over a serial port.
+        # The device goes, and is back after a while.
         change, after = editor(folder)
+        change('Main.qml', 'port: ' + port, 'port: ' + at[0])
+        run('cmake --build build', folder)
+        comes_back(folder / program, shown + ' ?$', r'qml: shown .*(refused|closed)')
+        change('Main.qml', 'port: ' + at[0], 'port: ' + port)
+        # The same over a serial port.
         change('Main.qml', address.replace('port: 5577', 'port: ' + port), serial.replace('COM6', NO_PORT))
         after('Main.qml', imported, 'import Telemetry.Serial\n')
         build(folder)
         window(folder / program, r'qml: shown .*serial port')
 
-        # A project that is there already: C++17 said, a style of its own.
-        folder = quick('Already', find, styled=False)
+        # A project that is there already: C++17 said, a style of its own. Others build it too, so the folders
+        # stand beside it and not in it.
+        where, wanted = find.splitlines(True)
+        folder = quick('Already', wanted, styled=False)
         change, after = editor(folder)
         after('CMakeLists.txt', 'set(CMAKE_CXX_STANDARD_REQUIRED ON)\n', 'set(CMAKE_CXX_STANDARD 17)\n')
-        build(folder)
+        others = part('### A project that others build too')
+        preset, = blocks(others, 'json')
+        (folder / 'CMakeUserPresets.json').write_text(here(preset), encoding='utf8')
+        for command in ('cmake --preset here', 'cmake --build --preset here'):
+            if f'`{command}`' not in others:
+                raise RuntimeError('The page no longer says how such a project is built: ' + command)
+            run(command, folder)
         window(folder / program, shown)
 
         # The libraries inside the repository; nothing installed is in reach.
@@ -278,7 +340,7 @@ def main():
         revision = subprocess.run(['git', '-C', str(work / 'telemetry-sdk'), 'rev-parse', 'HEAD'], stdout=subprocess.PIPE,
                                   encoding='utf8', check=True).stdout.strip()
         run(f'git -C third-party/telemetry-sdk checkout --quiet {revision}', folder)
-        build(folder, environment)
+        build(folder)
         said = (work / f"{len(report['commands']) - 2}.log").read_text(encoding='utf8')
         # Of ours alone: Qt has warnings of its own when an add-on of its is not installed.
         warned = [each for each in re.split(r'(?=^CMake Warning)', said, flags=re.M)[1:]
@@ -293,18 +355,22 @@ def main():
         header, member, constructor, serial = blocks(text, 'cpp')
         folder = fresh('MyWidgets', 'widgets')
         change, after = editor(folder)
-        after('CMakeLists.txt', 'find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets)\n', find)
+        after('CMakeLists.txt', 'find_package(Qt6 6.5 REQUIRED COMPONENTS Core Widgets)\n', here(find))
         with (folder / 'CMakeLists.txt').open('a', encoding='utf8') as file:
             file.write(link)
         after('mainwindow.h', '#include <QMainWindow>\n', header)
         after('mainwindow.h', '    Ui::MainWindow *ui;\n', member)
-        after('mainwindow.cpp', '#include "ui_mainwindow.h"\n', '#include <QLabel>\n#include <QTimer>\n#include <cstdio>\n')
+        after('mainwindow.cpp', '#include "ui_mainwindow.h"\n', '#include <QLabel>\n#include <QStatusBar>\n#include <QTimer>\n#include <cstdio>\n')
         after('mainwindow.cpp', '    ui->setupUi(this);\n', constructor.replace('5577', port))
         after('mainwindow.cpp', next(line for line in constructor.splitlines(True) if 'setText(' in line),
               '            std::fprintf(stderr, "said: %s\\n", qPrintable(temperature->text()));\n')
         build(folder)
         program = Path('build') / ('MyWidgets' + SUFFIX)
         window(folder / program, r'said: \d\d\.\d\s')
+        change('mainwindow.cpp', f'127.0.0.1", {port}', f'127.0.0.1", {at[0]}')
+        run('cmake --build build', folder)
+        comes_back(folder / program, r'^said: \d\d\.\d$', r'^said: not connected')
+        change('mainwindow.cpp', f'127.0.0.1", {at[0]}', f'127.0.0.1", {port}')
         change('mainwindow.cpp', next(line for line in constructor.splitlines(True) if 'connectTcpReference' in line).replace('5577', port),
                serial.replace('COM6', NO_PORT))
         after('mainwindow.cpp', '#include <QLabel>\n', '#include <integration/qt/SerialTransport.hpp>\n')

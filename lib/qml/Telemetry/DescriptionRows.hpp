@@ -1,0 +1,34 @@
+/*
+ * @file DescriptionRows.hpp
+ * @brief What changed in a device's description, as rows for a person: their order, their weight, their advice.
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ *
+ * May still change.
+ *
+ * The one place that decides in which order changes stand, how much each of them
+ * weighs and what it asks of whoever builds the program. TelemetrySession.changes,
+ * and with it TelemetryRefusal, takes them from here, and so does a host's own window
+ * over two descriptions: everybody shows the same order, and colours by `weight`
+ * alone - the warning colour for "breaks" and "misleads", the ordinary one for "minor".
+ */
+#ifndef TELEMETRY_UX_DESCRIPTION_ROWS_HPP
+#define TELEMETRY_UX_DESCRIPTION_ROWS_HPP
+#pragma once
+#include <integration/qt/DescriptionChanges.hpp>
+#include <QtCore/QVariantList>
+
+namespace telemetry::ux {
+
+// The changes that integration::qt::descriptionChanges() found, each as
+// { what, path, was, is, answer, text, weight, advice }:
+//   what     added, gone, type, access, unit, range, step, default, order or other
+//   weight   breaks (gone, type, access): code that uses the value has to change;
+//            misleads (unit, range): it builds as before, and its numbers mean something else;
+//            minor: the rest
+//   advice   what to do about it, in words, true of what the next build prints
+// First what breaks, then what misleads, then the rest; by path in each. May still change.
+[[nodiscard]] QVariantList descriptionRows(const integration::qt::DescriptionChanges& changes);
+
+} // namespace telemetry::ux
+#endif

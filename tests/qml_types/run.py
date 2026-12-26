@@ -54,7 +54,7 @@ with Installed(__doc__) as check:
     if 'no device/descriptor.bin, so values are used by name' not in said:
         raise RuntimeError('telemetry_program() does not say that the values are used by name:\n' + said[-3000:])
     build(project, 'names')
-    scenarios(project, 'none', 'lost')
+    scenarios(project, 'none', 'lost', 'table')
     descriptions = check.out / 'descriptions'
     descriptions.mkdir()
     check.run('descriptions', [project / 'build' / (PROGRAM + SUFFIX), '--descriptions', descriptions])
@@ -114,4 +114,8 @@ with Installed(__doc__) as check:
     configure(project, 'two', 'build', 'Debug', '-DTWO=ON')
     build(project, 'two')
     scenarios(project, 'two', 'unsaid')
+    now = files(project)
+    scenarios(project, 'another', at_once=1)
+    if files(project) != now:
+        raise RuntimeError('Something else than the one description was written, or was not put back')
     check.passed(WORDS, total, 470)

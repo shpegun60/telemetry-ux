@@ -300,6 +300,7 @@ export . {"default": "./web/index.js", "types": "./web/index.d.ts"}
 export ./configurator.css "./web/Configurator.css"
 export ./transports/websocket {"default": "./web/WebSocketTransport.js", "types": "./web/WebSocketTransport.d.ts"}
 export ./web {"default": "./web/index.js", "types": "./web/index.d.ts"}
+header Telemetry/DescriptionRows.hpp
 header Telemetry/Program.hpp
 header Telemetry/Recording/LocalPath.hpp
 header Telemetry/Recording/RecordedTraces.hpp
@@ -2769,6 +2770,7 @@ qmldir Telemetry TelemetryPlot 1.0 TelemetryPlot.qml
 qmldir Telemetry TelemetryRefusal 1.0 TelemetryRefusal.qml
 qmldir Telemetry TelemetryWindow 1.0 TelemetryWindow.qml
 qmldir Telemetry internal ArrayChooser ArrayChooser.qml
+qmldir Telemetry internal ChangesTable ChangesTable.qml
 qmldir Telemetry.Recording TelemetryHistoryPlot 1.0 TelemetryHistoryPlot.qml
 qmldir Telemetry.UX BatchPanel 1.0 BatchPanel.qml
 qmldir Telemetry.UX CapabilityView 1.0 CapabilityView.qml

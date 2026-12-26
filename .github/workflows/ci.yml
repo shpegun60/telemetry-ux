@@ -131,7 +131,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: shpegun60/cobs
-          ref: 2e0abf260848fcb74e4a57b37532188047759643
+          ref: da93b2fc21c9bf098e3784c15c39df84f882ee67
           path: .ci/cobs
           persist-credentials: false
       - name: Bound Ubuntu package downloads
@@ -509,7 +509,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: shpegun60/cobs
-          ref: 2e0abf260848fcb74e4a57b37532188047759643
+          ref: da93b2fc21c9bf098e3784c15c39df84f882ee67
           path: .ci/cobs
           persist-credentials: false
       - name: Select Python 3.12
@@ -581,7 +581,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: shpegun60/cobs
-          ref: 2e0abf260848fcb74e4a57b37532188047759643
+          ref: da93b2fc21c9bf098e3784c15c39df84f882ee67
           path: .ci/cobs
           persist-credentials: false
       - name: Select Python 3.12

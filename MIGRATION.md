@@ -12,7 +12,9 @@ its promise. Once the comment no longer says so, the thing is frozen like the re
 
 ## 1.6.0 (not released yet)
 
-Compatible: an application changes nothing. It needs SDK 1.4.0, which makes the types.
+Compatible: an application changes nothing, but for a project that has a file `device/descriptor.bin` already, as the page of 1.5.0 let you
+fetch one: it becomes a program for only that firmware at the next build, and needs Python 3.10 to configure. Move the file to another
+place, and the program works with any firmware as before. 1.6.0 needs SDK 1.4.0, which makes the types.
 
 - **A program for only one firmware of its device.** Put the device's description into the project as `device/descriptor.bin` and build:
   no other file changes, and `telemetry_program()` does the rest. The program then refuses a device that describes itself otherwise, before a value is
@@ -24,6 +26,15 @@ Compatible: an application changes nothing. It needs SDK 1.4.0, which makes the 
 - **`TelemetrySession`** has `types`, `refused`, `otherDevice`, `changes`, `device`, `descriptionFile`, `savable`, `saved` and `saveDescription()`.
   `reconnectInterval` does not try a refused device again, nor a program's own mistake in `types`. *May still change.*
 - **The training device has a next firmware** to try it with: `training-device 5577 next`.
+- **A slider writes when it is let go**, in the new project and on the pages, not on the way: a motor that is pulled from 500 to 1000 does not jump to
+  3000 in between. In a project made before, take the slider and the number beside it from
+  [the new `Main.qml`](examples/qt_device/Main.qml).
+- **[Your device in 15 minutes](doc/YourDeviceIn15Minutes.md#join-it-to-a-project-of-your-own) no longer sets `CMAKE_PREFIX_PATH` for the whole computer**
+  (`setx`, `~/.profile`): that took the place of whatever stood there for other libraries. The folders stand in the project's `CMakeLists.txt`,
+  or in `CMakeUserPresets.json`. If you ran `setx CMAKE_PREFIX_PATH`, look at that variable in Windows' *Edit environment variables for your
+  account*: take it away, or put back what was there.
+- **The lines that join the libraries to a program you have** are files now, [`examples/into_your_program`](examples/into_your_program/README.md), and each of the
+  programs finds its device again when it was gone.
 
 ## 1.5.0, with SDK 1.3.0 (December 2026)
 

@@ -32,6 +32,7 @@
 #include <QtQml/qqmlparserstatus.h>
 #include <QtQml/qqmlregistration.h>
 #include <memory>
+#include <optional>
 
 namespace telemetry::ux {
 class ArrayReader;
@@ -95,17 +96,19 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	Q_PROPERTY(bool refused READ refused NOTIFY stateChanged)
 	// The refused device is another product, not another firmware of the same one. May still change.
 	Q_PROPERTY(bool otherDevice READ otherDevice NOTIFY stateChanged)
-	// What is otherwise in the refused device than in the types, in the order of its description:
-	// { what, path, was, is, answer, text } each. what is one of added, gone, type, access, unit, range,
-	// step, default, order, other; was and is are words, "°C" and "K"; answer: a part of what a Service
-	// answers; text is all of it as a line of English. Empty when the device has no description, as
-	// problem then says. May still change.
+	// What is otherwise in the refused device than in the types, as descriptionRows() has it
+	// (DescriptionRows.hpp), first what weighs most: { what, path, was, is, answer, text, weight, advice }
+	// each. what is one of added, gone, type, access, unit, range, step, default, order, other; was and is
+	// are words, "°C" and "K"; answer: a part of what a Service answers; text is all of it as a line of
+	// English; weight is breaks, misleads or minor. Empty when the device has no description, as problem
+	// then says. May still change.
 	Q_PROPERTY(QVariantList changes READ changes NOTIFY stateChanged)
 	// The project's file the types were made from, its whole path, where saveDescription() writes. Known in
-	// a Debug build alone, "" in any other: a program that was given away has no project. May still change.
-	Q_PROPERTY(QString descriptionFile READ descriptionFile NOTIFY typesChanged)
+	// a Debug build alone, "" in any other: a program that was given away has no project. While a device is
+	// refused, of the types it was refused for, whatever `types` says by then. May still change.
+	Q_PROPERTY(QString descriptionFile READ descriptionFile NOTIFY stateChanged)
 	// Whether saveDescription() can put the refused device's description there; not of another
-	// product, and not when it is there already: then it is saved, and the program that runs
+	// product, not while it is not known which of several it was refused for, and not when it is there already: then it is saved, and the program that runs
 	// wants to be closed and built again. May still change.
 	Q_PROPERTY(bool savable READ savable NOTIFY stateChanged)
 	Q_PROPERTY(bool saved READ saved NOTIFY stateChanged)
@@ -230,6 +233,7 @@ private:
 	bool begin();
 	void remember();
 	void keep();
+	void ask();
 	void asked(bool begun);
 	void tellDevice();
 	// What one element names and this device does not have; none once it goes.
@@ -252,6 +256,11 @@ private:
 	bool deviceRefused_ = false, deviceReady_ = false;
 	// The session told of a change since this was set to false.
 	bool heard_ = false;
+	// The types that the connection asked for last is held to: said before it began, for `types` may be
+	// another by the time the device is refused. Not known of one that this session did not see begin.
+	std::optional<QString> heldTo_;
+	// In the call that asks for a connection; and whether one was being made when the session told last.
+	bool asking_ = false, connecting_ = false;
 	// In the order they are made: each is over the one before, and goes first.
 	struct Own {
 		integration::qt::ConnectionSession session;
