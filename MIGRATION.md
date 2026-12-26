@@ -28,6 +28,8 @@ Compatible: an application changes nothing.
 - ***Move smoothly*** is in the Plot's menu only where the graphics card draws. Where the processor does it changed nothing.
   `TraceView.canGlide` says which it is. *May still change.*
 - **A cancelled download has *Retry*** in its row, as one that failed.
+- **The runs of a recording that is being written** go on in the list (`RecordedTraces`, `TelemetryHistory`) also where the file takes more than three
+  seconds to read, on a slow disk or over a network. The list was asked for again every three seconds, and each answer thrown away for the next.
 
 ## 1.8.0, with SDK 1.4.0 (December 2026)
 

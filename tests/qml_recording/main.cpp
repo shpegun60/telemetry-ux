@@ -16,11 +16,14 @@
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFileInfo>
+#include <QtCore/QLibraryInfo>
 #include <QtCore/QMap>
 #include <QtCore/QMetaEnum>
+#include <QtCore/QPluginLoader>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QUuid>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QThread>
 #include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
@@ -28,9 +31,13 @@
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
 #include <QtSql/QSqlDatabase>
+#include <QtSql/QSqlDriver>
+#include <QtSql/QSqlDriverPlugin>
+#include <QtSql/QSqlError>
 #include <QtSql/QSqlQuery>
 #include <QtTest/QTest>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1091,6 +1098,99 @@ void replacedBetween(const ManyValues& of)
 	            qPrintable(traces.watchTraces().stateText(of.two, 1.0)));
 	CHECK(traces.drawn(of.one) == 60 && named());
 	CHECK(store.stop() && reaches(store, rec::RecordingStore::State::Finished));
+}
+// SQLite for every connection of this program, slow for the reader of the history alone: each of its reads
+// waits before it begins, as from a slow disk or over a network.
+class SlowDriver final : public QSqlDriver {
+public:
+	static inline std::atomic<unsigned> waitMs = 0;
+	SlowDriver() : real_(plugin()->create(QStringLiteral("QSQLITE"))) {}
+	static QSqlDriverPlugin* plugin()
+	{
+		static QPluginLoader file(QLibraryInfo::path(QLibraryInfo::PluginsPath) + QStringLiteral("/sqldrivers/qsqlite"));
+		return qobject_cast<QSqlDriverPlugin*>(file.instance());
+	}
+	bool hasFeature(DriverFeature feature) const override { return real_->hasFeature(feature); }
+	bool open(const QString& database, const QString& user, const QString& password, const QString& host, int port, const QString& options) override
+	{
+		const bool good = real_->open(database, user, password, host, port, options);
+		setOpen(good);
+		setOpenError(!good);
+		setLastError(real_->lastError());
+		return good;
+	}
+	void close() override
+	{
+		real_->close();
+		setOpen(false);
+	}
+	QSqlResult* createResult() const override { return real_->createResult(); }
+	bool beginTransaction() override
+	{
+		if (QThread::currentThread()->objectName() == QStringLiteral("history-reader"))
+			QThread::msleep(waitMs);
+		return real_->beginTransaction();
+	}
+	bool commitTransaction() override { return real_->commitTransaction(); }
+	bool rollbackTransaction() override { return real_->rollbackTransaction(); }
+	QVariant handle() const override { return real_->handle(); }
+
+private:
+	std::unique_ptr<QSqlDriver> real_;
+};
+// The list of runs of a recording that is being written, in a file whose reading takes longer than the three
+// seconds after which it is read again (MS-1): a session begun meanwhile is in it. Each answer was thrown away
+// for the next question's. This scenario alone: the driver it puts in stays.
+void slowFile(const QString& folder)
+{
+	CHECK(SlowDriver::plugin() != nullptr);
+	QSqlDatabase::registerSqlDriver(QStringLiteral("QSQLITE"), new QSqlDriverCreator<SlowDriver>);
+	for (const unsigned wait : {0U, 3500U}) {
+		rec::RecordedSession session;
+		session.key = 1;
+		session.nativeSession = session.admission = QStringLiteral("1");
+		session.fingerprint = QByteArray(8, 's');
+		session.utcMs = 1'763'200'000'000;
+		session.monotonicNs = 1000;
+		session.fields.push_back({1, QStringLiteral("room/Temperature"), rec::RecordedScalar::F32, false});
+		rec::RecordingContext context;
+		context.folder = folder;
+		context.file = QStringLiteral("slow%1.sqlite").arg(wait);
+		context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+		context.sourceId = QStringLiteral("local_1");
+		context.sourceConfidence = QStringLiteral("connection-local");
+		context.startedUtcMs = session.utcMs;
+		context.monotonicOriginNs = 1000;
+		context.initialSession = session;
+		rec::RecordingStore store;
+		CHECK(store.start(context) && reaches(store, rec::RecordingStore::State::Recording));
+		rec::RecordedFrame frame;
+		frame.sequence = 1;
+		frame.session = 1;
+		frame.startedNs = frame.completedNs = 100'001'000;
+		frame.utcMs = context.startedUtcMs + 100;
+		frame.count = 1;
+		frame.rows[0].field = 1;
+		frame.rows[0].width = 4;
+		CHECK(store.submit(frame) == rec::RecordingStore::Submission::Queued && written(store));
+
+		ManyTraces traces(folder);
+		CHECK(traces.open(context.file) && traces.settled() && traces.runs().size() == 1);
+		traces.setLiveRunId(context.runId);
+		CHECK(traces.settled() && traces.writing());
+		SlowDriver::waitMs = wait;
+		auto next = session;
+		next.key = 2;
+		next.reason = QStringLiteral("watchlist");
+		CHECK(store.beginSession(next));
+		QElapsedTimer clock;
+		clock.start();
+		const bool listed = await([&] { return traces.runs().size() == 2; }, 20000);
+		std::printf("a reading of the file takes %u ms: the session begun is %s after %lld ms\n", wait, listed ? "listed" : "NOT listed", clock.elapsed());
+		SlowDriver::waitMs = 0;
+		CHECK(listed);
+		CHECK(store.stop() && reaches(store, rec::RecordingStore::State::Finished));
+	}
 }
 // A saved Trend of a run whose values are still being read, and the user goes to another run, or
 // to every run, in that moment: it is plotted there, once, and nothing takes it or what the user
@@ -2163,6 +2263,7 @@ int main(int argc, char** argv)
 	    {"words", ofMany(saysNothingUntrue)},
 	    {"fails", ofMany([](const ManyValues& of) { fewReadings(of); readFails(of); })},
 	    {"why", ofMany([](const ManyValues& of) { fewReadings(of); saysWhy(of); })},
+	    {"slowfile", inFolder(slowFile)},
 	};
 	// One by its name; all of them, one after the other, without one; --list says the names.
 	const auto only = application.arguments().value(1);

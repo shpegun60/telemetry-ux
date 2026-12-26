@@ -191,10 +191,11 @@ RecordedTraces::RecordedTraces(HistoryReader* reader, QObject* parent)
     rangeTimer_.setInterval(150);
     rangeTimer_.setSingleShot(true);
     QObject::connect(&rangeTimer_, &QTimer::timeout, this, &RecordedTraces::requestRanges);
-    // A run being written gains sessions and values: its catalogue is read again.
+    // A run being written gains sessions and values: its catalogue is read again. Not while one is on its
+    // way: only the newest asked for counts, and where each takes longer than this none would ever be taken.
     catalogTimer_.setInterval(3000);
     QObject::connect(&catalogTimer_, &QTimer::timeout, this, [this] {
-        if (writing() || (allRuns_ && !liveRun_.isEmpty()))
+        if (!catalogOut_ && (writing() || (allRuns_ && !liveRun_.isEmpty())))
             readCatalog();
     });
     QObject::connect(&traces_, &WatchTraces::plottedChanged, this, [this] {
@@ -271,6 +272,7 @@ void RecordedTraces::clear()
     if (reader_)
         reader_->cancel(this);
     ++generation_;
+    catalogOut_ = 0;
     switching_ = true;
     for (const auto paths = traces_.plotted(); const auto& path : paths)
         traces_.unplot(path);
@@ -399,10 +401,13 @@ void RecordedTraces::readCatalog()
     request.mode = HistoryRequest::Mode::Catalog;
     request.maximumSeries = recording::recordingValues;
     const auto ticket = ++catalogTicket_;
+    catalogOut_ = ticket;
     const auto generation = generation_;
     ++inFlight_;
     const auto token = reader_->submit(this, request, [this, ticket, generation](HistoryResult result) {
         --inFlight_;
+        if (ticket == catalogOut_)
+            catalogOut_ = 0;
         if (generation != generation_ || ticket != catalogTicket_ || result.cancelled) {
             notify();
             return;
@@ -411,6 +416,7 @@ void RecordedTraces::readCatalog()
     }, catalogLane);
     if (!token) {
         --inFlight_;
+        catalogOut_ = 0;
         setProblem(unreadable(reader_->problem()));
     }
     notify();

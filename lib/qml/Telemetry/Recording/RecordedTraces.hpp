@@ -428,6 +428,7 @@ private:
     bool allRuns_ = false, shownAllRuns_ = false, joinQueued_ = false;
     QSet<QString> joins_;
     quint64 generation_ = 0, curveGeneration_ = 0, catalogTicket_ = 0;
+    quint64 catalogOut_ = 0; // the catalogue on its way, 0 when none is
     int inFlight_ = 0, tailsOut_ = 0;
     quint64 followEpoch_ = 0; // moved with every reset of tailsOut_
     bool followAgain_ = false; // the run ended while a follow was out: once more, for its last readings
