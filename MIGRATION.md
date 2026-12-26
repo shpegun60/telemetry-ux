@@ -65,6 +65,17 @@ Compatible: an application changes nothing.
   (`interval: 60000`) a new run was empty for its first minute. It is kept until the file is open, 1,024 reads at most, and a run
   begins when its values were asked for, not when the file was. Only a connection that ends, or `paths` that change, in
   that same moment still take it along.
+- **UX can be built without Qt Canvas Painter**, a module of Qt under the GPL, version 3, or a bought licence, which every program
+  over the panels carries: `-DTELEMETRY_UX_BUILD_CANVAS_PAINTER=OFF`, or `--without-canvas-painter` of
+  `tools/install_packages.py`. On by default, as it was. Without it nothing of the module (nor Qt Widgets, which came with
+  it) is in the package, in a program or in the folder it is given away in, and the processor draws the curves of the
+  plots. What that means for a program given to others, and for the plot:
+  [Your device in 15 minutes](doc/YourDeviceIn15Minutes.md#given-to-others).
+- **Where the processor draws the plots, it draws lines several times quicker**: in a UX built so, and everywhere without a
+  graphics card (Qt's software scene graph, on some remote desktops and virtual machines). With a reading every 100 ms,
+  eight lively curves took 83 ms a frame and take 24; the picture is the same to the bit.
+- **Corrected:** on a plot of one's own over `TelemetryHistoryTraces`, a declared value that was taken off came back by itself
+  when a change of the run left the plot empty: all of them taken off, or the one that was left not in that run. It stays off.
 
 ## 1.3.1, with SDK 1.1.0 (December 2026)
 

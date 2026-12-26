@@ -1,7 +1,9 @@
 // The live Plot's drawing: plotted values over time of day (LP-1). MIT.
 #include "TraceView.hpp"
 #include "FollowEdge.hpp"
+#ifdef TELEMETRY_UX_CANVAS_PAINTER
 #include "TraceCurves.hpp"
+#endif
 #include <Telemetry/UX/PathGrammar.hpp>
 #include "WatchTraces.hpp"
 #include <QtCore/QDateTime>
@@ -2281,7 +2283,8 @@ void TraceView::paint(QPainter* painter)
 	if (composeWanted_ || under_.empty() || composedSize_ != size() || !qFuzzyCompare(composedRatio_, ratio))
 		compose();
 	under_.replay(painter);
-	// Without the GPU layers - the software scene graph - all three here.
+	// Without the GPU layers - the software scene graph, or a build without
+	// Qt Canvas Painter - all three here.
 	if (!layered()) {
 		if (curveList_)
 			paintCurves(painter, *curveList_);
@@ -2305,6 +2308,7 @@ void TraceView::chooseLayers()
 	// on the software scene graph, paint() draws all three layers itself.
 	// QT_QUICK_BACKEND=software shows in the backend's name, not always in
 	// graphicsApi().
+#ifdef TELEMETRY_UX_CANVAS_PAINTER
 	const bool gpu = window() && QQuickWindow::graphicsApi() != QSGRendererInterface::Software &&
 	                 QQuickWindow::sceneGraphBackend() != QLatin1String("software");
 	if (gpu && !curvesLayer_) {
@@ -2323,13 +2327,16 @@ void TraceView::chooseLayers()
 		curvesLayer_->setVisible(gpu);
 		overLayer_->setVisible(gpu);
 	}
+#endif
 }
 
 void TraceView::handLayers()
 {
 	if (!layered())
 		return;
-	curvesLayer_->setCurves(curveList_);
+#ifdef TELEMETRY_UX_CANVAS_PAINTER
+	static_cast<TraceCurves*>(curvesLayer_)->setCurves(curveList_);
+#endif
 	// Nothing over the curves, now or in the frame before: as large as the
 	// Plot, the layer costs as much empty as full.
 	if (!over_.blank() || !overBlank_)

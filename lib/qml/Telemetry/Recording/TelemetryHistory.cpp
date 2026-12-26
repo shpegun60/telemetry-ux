@@ -93,6 +93,7 @@ void TelemetryHistoryTraces::drawDeclared()
 		for (const auto& path : std::as_const(paths_))
 			if (!saved->contains(path))
 				taken_.insert(path);
+		preferRest();
 	}
 	auto& traces = watchTraces();
 	for (const auto& path : std::as_const(paths_))
@@ -112,6 +113,18 @@ void TelemetryHistoryTraces::noteTaken()
 	for (const auto& path : now)
 		taken_.remove(path);
 	drawn_ = now;
+	preferRest();
+}
+
+// What an empty plot is filled with when the run changes: the declared, without what was taken off.
+// With nothing declared preferredPaths is the host's own.
+void TelemetryHistoryTraces::preferRest()
+{
+	if (paths_.isEmpty())
+		return;
+	auto rest = paths_;
+	rest.removeIf([this](const QString& path) { return taken_.contains(path); });
+	setPreferredPaths(rest);
 }
 
 bool TelemetryHistoryTraces::has(const QString& run) const
@@ -245,6 +258,7 @@ void TelemetryHistoryTraces::look()
 		setFolder(folder);
 		opened_.clear();
 		taken_.clear();
+		preferRest();
 	}
 	// Nothing is recorded yet: the recorder says when there is.
 	if (!QFileInfo(path).isFile())

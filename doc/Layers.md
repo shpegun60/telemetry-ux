@@ -31,6 +31,11 @@ what it links; `lib/qml` holds the panels (`configurator`, `style`) and what a p
 | `qml_recording` | both `QT_CONNECTION` and `RECORDING` | `TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPlot` |
 | `qml_serial` | `TELEMETRY_UX_BUILD_SERIAL` | [`SerialLink`](QmlElements.md#over-a-serial-port); Qt Serial Port and the SDK's `qt_serial_transport` |
 
+The graphics card draws the curves of the plots with Qt Canvas Painter, a module of Qt under the GPL or a bought licence,
+and `configurator` hands it to every program over it. `-DTELEMETRY_UX_BUILD_CANVAS_PAINTER=OFF` builds the panels without
+it: the processor draws the curves then. What that means for a program given to others, and for the plot:
+[Your device in 15 minutes](YourDeviceIn15Minutes.md#given-to-others).
+
 `style` is a component name of its own for `find_package`, and the same package as `configurator`
 (`COMPONENTS configurator style` works); a program links `TelemetryUX::style` itself to select
 it. A static module has no plugin, so a program that loads `Telemetry.UX` types (the Plot, the

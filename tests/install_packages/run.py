@@ -31,6 +31,8 @@ def main():
     expect('qt_serial_transport' in sdk_all[0] and '-DCOBS_ROOT=/x/cobs' in sdk_all, 'serial needs qt_serial_transport and COBS_ROOT')
     expect('-DTELEMETRY_UX_BUILD_RECORDING=ON' in ux_all and '-DTELEMETRY_UX_BUILD_SERIAL=ON' in ux_all,
            'option turns recording and serial on')
+    _, without = tool.plan(Path('sdk'), False, None, canvas_painter=False)
+    expect(without == [*ux_default, '-DTELEMETRY_UX_BUILD_CANVAS_PAINTER=OFF'], 'UX without Qt Canvas Painter when asked for')
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         refused = subprocess.run([sys.executable, '-I', str(ROOT / 'tools/install_packages.py'), '--qt', str(folder),
