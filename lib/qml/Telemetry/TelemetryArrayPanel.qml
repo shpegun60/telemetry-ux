@@ -39,7 +39,8 @@ ThemedPane {
     readonly property alias array: numbers
     // Why there is nothing to see, in words; "" when there is.
     readonly property string problem: !session || !session.connected && numbers.count === 0
-            ? (session && session.connecting ? qsTr("Connecting…") : qsTr("No device is connected."))
+            ? (session && session.connecting ? qsTr("Connecting…")
+               : session && session.refused ? qsTr("This program refuses the device.") : qsTr("No device is connected."))
         : path.length === 0 ? (session.connected && session.arrayPaths.length === 0
                                ? qsTr("This device has no arrays of numbers.")
                                : qsTr("Choose an array above to see it as a picture."))

@@ -13,6 +13,7 @@ is nothing in them for this repository's sake.
 | [`main.cpp`](main.cpp) | shows the window, or what is wrong with it |
 | [`CMakeLists.txt`](CMakeLists.txt) | a usual Qt project with one line about the device |
 | [`CMakePresets.json`](CMakePresets.json), [`.gitignore`](.gitignore) | the Debug build; what git leaves out |
+| `device/descriptor.bin` | not here: the device's description, with which the program works with [only its firmware](../../doc/YourDeviceIn15Minutes.md#any-firmware-or-only-one). None of the files above changes for it |
 
 `CMakeUserPresets.json`, with the folders of the libraries on this computer, is written by the creator. The device to try it with is
 [training_device](../training_device/README.md). [`tests/qt_device`](../../tests/qt_device/README.md) works the window against it.

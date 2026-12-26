@@ -156,7 +156,7 @@ void TelemetryCall::look()
 		if (!session() || path_.isEmpty())
 			return as(Status::Idle), QString{};
 		if (!session()->connected())
-			return as(Status::NoDevice), said("No device is connected.");
+			return as(Status::NoDevice), absence();
 		const auto endpoint = session()->connection()->endpoint(path_);
 		if (endpoint.status() == PathStatus::MemberOfCall)
 			return said("%1 names a part of a call: name the call itself.").arg(path_);

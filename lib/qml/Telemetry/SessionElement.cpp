@@ -25,6 +25,11 @@ void SessionElement::lacks(const QStringList& paths)
 	session_->lacks(this, paths);
 }
 
+QString SessionElement::absence() const
+{
+	return session_ ? session_->absence() : QString{};
+}
+
 TelemetrySession* SessionElement::session() const
 {
 	return session_;

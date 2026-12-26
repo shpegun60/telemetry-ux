@@ -61,6 +61,7 @@ private:
 	static inline quint64 sessions = 0;
 	const quint64 serial_ = ++sessions;
 	TelemetrySession& session_;
+	const bool again_;
 	const std::unique_ptr<TelemetryLog> own_;
 	TelemetryLog& log_;
 	SessionProblems* connection_ = nullptr;

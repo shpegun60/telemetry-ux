@@ -3,7 +3,9 @@
 A thermostat that runs on your computer until there is a board: what the window of
 [your device in 15 minutes](../../doc/YourDeviceIn15Minutes.md) connects to.
 `tools/install_packages.py` builds it as `installed/training-device`. It answers on port 5577 of this computer, or
-on the port given as its argument; with 0 it takes a free one and says which.
+on the port given as its argument; with 0 it takes a free one and says which. `training-device 5577 next` is the same
+thermostat with its next firmware, where the limit is in kelvin: for trying
+[a program that works with only one firmware](../../doc/YourDeviceIn15Minutes.md#any-firmware-or-only-one).
 
 | File | |
 | --- | --- |

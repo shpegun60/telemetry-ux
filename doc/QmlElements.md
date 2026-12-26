@@ -24,7 +24,8 @@ TelemetryWindow {
     ColumnLayout {
         anchors.fill: parent
         Label { text: voltage.available ? voltage.text + " " + voltage.unit : voltage.problem }
-        Slider { from: gain.low ?? 0; to: gain.high ?? 1; value: gain.wanted ?? 0; enabled: gain.writable; onMoved: gain.write(value) }
+        Slider { from: gain.low ?? 0; to: gain.high ?? 1; value: gain.wanted ?? 0; enabled: gain.writable
+                 live: false; onPressedChanged: if (!pressed && value !== gain.wanted) gain.write(value) }
         Button { text: "Reset"; enabled: reset.available && !reset.busy; onClicked: reset.execute() }
         TelemetryPlot { session: dev; paths: ["measure/Voltage"]; Layout.fillWidth: true; Layout.fillHeight: true }
     }
@@ -36,6 +37,7 @@ TelemetryWindow {
 | [`TelemetrySession`](#telemetrysession) | the connection |
 | [`SerialLink`](#over-a-serial-port) | a device behind a serial port (`import Telemetry.Serial`) |
 | [`TelemetryConnectionBar`](#telemetryconnectionbar) | the address or the serial port, the button, the state and why there is no device |
+| [`TelemetryRefusal`](#telemetryrefusal) | what changed in a firmware that the program refuses, and Save |
 | [`TelemetryWindow`](#telemetrywindow) | a window in the panels' colours |
 | [`TelemetryField`](#telemetryfield) | one value: read, shown, written |
 | [`TelemetryCommand`, `TelemetryService`](#telemetrycommand-and-telemetryservice) | one call |
@@ -118,14 +120,35 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 | `log` | what happened and what is wrong, from the session's first moment: [the log](#the-log-and-what-is-wrong-now). **May still change** |
 | `watchPaths` | what the Watchlist holds once the first device is there; a group's path gives all its values |
 | `arrayPaths` | the paths of the device's arrays of numbers, those inside a struct and the rows of a matrix too, in the Device tree's order; the first 1,024 of more. **May still change** |
+| `types`, `refused`, `otherDevice`, `changes`, `device`, `descriptionFile`, `savable`, `saved`, `saveDescription()` | for a program that works with [only one firmware](#only-one-firmware) |
 | `provider`, `newProvider()` | what the panels take; those of one provider share its selection, Watchlist, Plot and Batch |
 | `connection` | the SDK's `ConnectionSession`, for everything else: files, the device's identity |
 
 A program in C++ that has its connection already makes one over it, for the elements and panels that ask for a
 session: `TelemetrySession session{connection, binding, *provider};`. It opens and closes nothing then; the program does,
-its `allowChanges` is the binding's `setMutationsAllowed()`, and what it was given has to outlive it. Where the program keeps a
-`TelemetryLog` of its own, `TelemetrySession session{connection, binding, *provider, log};` writes the elements' writes and calls into
-that one; `log.follow(&connection)` and `log.follow(provider)` bring the rest. **This way may still change.**
+its `allowChanges` is the binding's `setMutationsAllowed()`, and what it was given has to outlive it. A device that the program's
+connection refuses is `refused` here too; a program that connects again by itself does not while that is so. Where the program
+keeps a `TelemetryLog` of its own, `TelemetrySession session{connection, binding, *provider, log};` writes the elements' writes and
+calls into that one; `log.follow(&connection)` and `log.follow(provider)` bring the rest. **This way may still change.**
+
+### Only one firmware
+
+A project that has the device's description, `device/descriptor.bin`, makes a program that works with only the firmware it describes and
+refuses any other ([how, and who wants it](YourDeviceIn15Minutes.md#any-firmware-or-only-one)). The session does it; the
+[bar](#telemetryconnectionbar) or a [`TelemetryRefusal`](#telemetryrefusal) shows it. New in 1.6.0, and **all of it may still change.**
+
+| | |
+| --- | --- |
+| `types` | which description this session is held to, by its name. The program's only one need not be said. With several each session says its own, or it does not connect; `""` is none: any firmware. For the next `open()` |
+| `refused` | the last connection was to a device with another description. No value of it was read, nothing in it changed; `connected` stays false, `problem` says it in words. `reconnectInterval` does not try again. Until the next `open()` |
+| `otherDevice` | it is another product, not another firmware |
+| `changes` | what is otherwise in it, one of these for each, first what weighs most: `what` (`"added"`, `"gone"`, `"type"`, `"access"`, `"unit"`, `"range"`, `"step"`, `"default"`, `"order"`, `"other"`), `path`, `was` and `is` in words, `answer` (a part of what a Service answers), `text`, all of it as a line, "room/Limit is in K now, was in °C", and [`weight`, `advice`](#telemetryrefusal) |
+| `device` | who is connected, or was refused: `name`, `model`, `firmware`, `fingerprint`; of a refused one `builtFor` too, the fingerprint of the description in this program |
+| `descriptionFile` | the project's file, its whole path, in a Debug build; `""` in any other. While a device is refused, of the description it was refused for, whatever `types` says by then |
+| `savable`, `saved` | whether `saveDescription()` can put the refused device's description there; whether it is there already, and the program has to be closed and built again |
+| `saveDescription()` | replaces that file and no other. `""` once it is done, else why not, and then nothing was changed |
+
+While a device is refused every element says "This program refuses the device." in its `problem`, with the `status` `Telemetry.NoDevice`.
 
 ### Over a serial port
 
@@ -201,6 +224,37 @@ Where the device is, the button, how the connection stands and why there is no d
 - **What the program names and this device does not have** stands under the word that it is connected: "This device has no
   room/Limit" ([`missing`](#telemetrysession)).
 
+- **A firmware the program does not work with** is refused: "Refused by this program", and a [`TelemetryRefusal`](#telemetryrefusal) under it.
+
+## TelemetryRefusal
+
+```qml
+TelemetryRefusal { session: dev; Layout.fillWidth: true }
+```
+
+What stands in the window when the session [refuses a firmware](#only-one-firmware): the reason, a table of what changed with what each change asks
+of you, *Save the new description* with the file it replaces, and after it what to do next. There while something is refused, and
+otherwise not at all. A `TelemetryConnectionBar` has one inside, so this is for a program without the bar. From 280 pixels wide; many changes scroll,
+and *Save* stays in sight. New in 1.6.0, and it may still change.
+
+| | |
+| --- | --- |
+| `session` | the connection it tells of |
+
+- **The weight of a change** is in its colour and its place. First stands what breaks the code (`weight` is `"breaks"`: gone, another type, another
+  access), then what builds as before and means something else (`"misleads"`: a unit, a range); both in the warning colour. The rest
+  (`"minor"`: a default, a step, an order, something new) has the ordinary one. `advice` is what to do, in words that are true of the next build. The order, the
+  weight and the words are decided in one place, `descriptionRows()` of `<Telemetry/DescriptionRows.hpp>`, which a window of your own over two
+  descriptions calls too.
+- **Save is there in a Debug build**, which knows its project. A program that was given away shows what changed and says that it takes a newer version of
+  the program or the firmware it was built for.
+- **Another product is called so.** Nothing of it is shown or saved.
+- **A window of your own instead** takes `refused`, `changes` and the others of the session:
+
+  ```qml
+  Label { visible: dev.refused; text: [dev.problem, ...dev.changes.map(change => change.text)].join("\n") }
+  ```
+
 ## TelemetryWindow
 
 An `ApplicationWindow` whose palette is the panels': the controls beside them take it. The panels
@@ -227,7 +281,8 @@ telemetry_program(thermostat CONNECTION Device.qml)
 ```
 
 `CONNECTION` names the files with `pragma Singleton` that hold a `TelemetrySession`, one for each device; Qt has to be told that
-they are singletons, and this does it. In a Debug build QML can be debugged and previewed; in any other a program on Windows has
+they are singletons, and this does it. The device's description in the project, `device/descriptor.bin`, is optional: with it the program works with
+[only that firmware](#only-one-firmware). In a Debug build QML can be debugged and previewed; in any other a program on Windows has
 no console window beside its own. New in 1.5.0, and it may still change.
 
 ## TelemetryField
@@ -242,13 +297,17 @@ TelemetryField { id: gain; session: dev; path: "device/Config.gain"; interval: 2
 | `text` | the value in words: every digit of a number, `true`, an enum's name |
 | `value` | as a number, a bool or an enum's code; undefined before the first reading, and for an integer past what a number holds exactly |
 | `unit`, `low`, `high`, `outOfRange` | what the device declares, and whether the reading is past it |
-| `write(value)` | a number, a bool, an enum's name or a text, then read back; `true` when it was sent (or is waiting its turn), `false` when it was refused, with the words in `writeOutcomeText`. Of several to one path only the newest waits, so a slider may call it as it moves |
+| `write(value)` | a number, a bool, an enum's name or a text, then read back; `true` when it was sent (or is waiting its turn), `false` when it was refused, with the words in `writeOutcomeText`. Of several to one path only the newest waits |
 | `wanted` | what a control shows: what was last asked until the device has it, the device's value otherwise |
 | `writable`, `writing`, `writeOutcomeText` | whether it can be written, whether a write is on its way or not read back yet, and the words for why the last was not made or not known (beside `writeOutcome`) |
 
 **Bind a label to `text` and a control to `wanted`.** The label says what the device
 holds. The slider stays where it was put until the device has it, and goes back when
 the device does not take it; bound to `value`, every reading would pull it back.
+
+**A slider writes when it is let go:** `live: false` and `onPressedChanged: if (!pressed && value !== gain.wanted) gain.write(value)`, as above. With
+`onMoved` alone the device gets every place on the way, and a motor goes there. A key writes each step either way. A number beside it that goes along
+while it is pulled: [`Main.qml`](../examples/qt_device/Main.qml) of the new project.
 
 ## TelemetryCommand and TelemetryService
 

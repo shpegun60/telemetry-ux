@@ -43,7 +43,7 @@ void SessionProblems::setTryingEvery(int milliseconds)
 void SessionProblems::setAgainText(const QString& words)
 {
 	if (std::exchange(againText_, words) != words && !why_.isEmpty() && problems_)
-		raiseConnection();
+		problems_->offer(connectionKey, tryingEvery_ > 0 ? QString{} : againText_);
 }
 
 void SessionProblems::setEndSaid(bool said)

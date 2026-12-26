@@ -28,10 +28,13 @@
 #include <QtCore/QPointer>
 #include <QtCore/QStringList>
 #include <QtCore/QTimer>
+#include <QtCore/QVariantList>
+#include <QtCore/QVariantMap>
 #include <QtQml/qqmlparserstatus.h>
 #include <QtQml/qqmlregistration.h>
 #include <concepts>
 #include <memory>
+#include <optional>
 
 namespace telemetry::ux {
 class ArrayReader;
@@ -84,6 +87,39 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// program that says it is connected says this beside it: with another
 	// firmware a renamed value is no error of the connection. May still change.
 	Q_PROPERTY(QStringList missing READ missing NOTIFY missingChanged)
+	// For a program that has types of its device (telemetry_program(), from the project's
+	// device/descriptor.bin): which of its sets this connection is for, by name. The only set need
+	// not be said. Of several each session says its own, or it does not connect; "" is none, for a
+	// device used by its names. A change is for the next open(). May still change.
+	Q_PROPERTY(QString types READ types WRITE setTypes NOTIFY typesChanged)
+	// The device of the last connection describes itself otherwise than those types, and this
+	// program refuses it: no value of it was read, nothing in it changed, and problem says so. Until
+	// the next open(), which reconnectInterval does not make: it would be refused again. May still
+	// change.
+	Q_PROPERTY(bool refused READ refused NOTIFY stateChanged)
+	// The refused device is another product, not another firmware of the same one. May still change.
+	Q_PROPERTY(bool otherDevice READ otherDevice NOTIFY stateChanged)
+	// What is otherwise in the refused device than in the types, as descriptionRows() has it
+	// (DescriptionRows.hpp), first what weighs most: { what, path, was, is, answer, text, weight, advice }
+	// each. what is one of added, gone, type, access, unit, range, step, default, order, other; was and is
+	// are words, "°C" and "K"; answer: a part of what a Service answers; text is all of it as a line of
+	// English; weight is breaks, misleads or minor. Empty when the device has no description, as problem
+	// then says. May still change.
+	Q_PROPERTY(QVariantList changes READ changes NOTIFY stateChanged)
+	// The project's file the types were made from, its whole path, where saveDescription() writes. Known in
+	// a Debug build alone, "" in any other: a program that was given away has no project. While a device is
+	// refused, of the types it was refused for, whatever `types` says by then. May still change.
+	Q_PROPERTY(QString descriptionFile READ descriptionFile NOTIFY stateChanged)
+	// Whether saveDescription() can put the refused device's description there; not of another
+	// product, not while it is not known which of several it was refused for, and not when it is there already: then it is saved, and the program that runs
+	// wants to be closed and built again. May still change.
+	Q_PROPERTY(bool savable READ savable NOTIFY stateChanged)
+	Q_PROPERTY(bool saved READ saved NOTIFY stateChanged)
+	// Who the device is that is connected or was refused: { name, model, firmware, fingerprint },
+	// each "" where it is not known, and of a refused one builtFor too, the fingerprint of the
+	// description the types were made from. A fingerprint is short for a whole description. May
+	// still change.
+	Q_PROPERTY(QVariantMap device READ device NOTIFY deviceChanged)
 	// What the panels take. The panels of one provider share its selection,
 	// Watchlist, Plot and Batch; newProvider() gives one with its own.
 	Q_PROPERTY(telemetry::ux::DynamicConfiguratorProvider* provider READ provider CONSTANT)
@@ -154,6 +190,15 @@ public:
 	Status status() const;
 	QString deviceName() const;
 	QStringList missing() const;
+	QString types() const;
+	void setTypes(const QString& name);
+	bool refused() const;
+	bool otherDevice() const;
+	QVariantList changes() const;
+	QString descriptionFile() const;
+	bool savable() const;
+	bool saved() const;
+	QVariantMap device() const;
 	DynamicConfiguratorProvider* provider() const;
 	TelemetryLog* log() const;
 	integration::qt::ConnectionSession* connection();
@@ -162,6 +207,10 @@ public:
 	// no device or a connection is open or being made.
 	Q_INVOKABLE bool open();
 	Q_INVOKABLE void close();
+	// Puts the refused device's description into the project, in the place of descriptionFile and of
+	// nothing else: the next build of the program makes its types for that device. "" once the project
+	// has it; otherwise why not, in words, and the file is as it was. May still change.
+	Q_INVOKABLE QString saveDescription();
 	// Another set of panels over the same connection: a selection, Watchlist
 	// and Plot of its own. It lives as long as this session.
 	Q_INVOKABLE telemetry::ux::DynamicConfiguratorProvider* newProvider();
@@ -182,20 +231,30 @@ Q_SIGNALS:
 	void stateChanged();
 	void deviceChanged();
 	void missingChanged();
+	void typesChanged();
 
 private:
+	friend class ArrayReader;
 	friend class SessionElement;
 	friend class TelemetryField;
 	friend class TelemetryArray;
 	friend class TelemetryCall;
 	friend class TelemetryTraces;
 	friend class TelemetryRecorder;
+	// The device refused last, and what this program has for it.
+	struct Refusal;
+	void lookAtRefusal();
+	// Why no value of a device can be had while none is connected.
+	QString absence() const;
 	void refuse(const QString& why);
 	// What open() refused was the address, or the link, of then.
 	void readdressed();
 	bool begin();
 	void remember();
 	void keep();
+	void ask();
+	void asked(bool begun);
+	void tellDevice();
 	// What one element names and this device does not have; none once it goes.
 	void lacks(const QObject* element, const QStringList& paths);
 	void putWatchPaths();
@@ -209,6 +268,18 @@ private:
 	QHash<const QObject*, QStringList> lacking_;
 	QStringList missing_;
 	bool missingQueued_ = false;
+	std::unique_ptr<Refusal> refused_;
+	// Of the device refused before, the next connection is asked for already.
+	bool refusalPast_ = false;
+	// What deviceChanged() was told for last.
+	bool deviceRefused_ = false, deviceReady_ = false;
+	// The session told of a change since this was set to false.
+	bool heard_ = false;
+	// The types that the connection asked for last is held to: said before it began, for `types` may be
+	// another by the time the device is refused. Not known of one that this session did not see begin.
+	std::optional<QString> heldTo_;
+	// In the call that asks for a connection; and whether one was being made when the session told last.
+	bool asking_ = false, connecting_ = false;
 	// In the order they are made: each is over the one before, and goes first.
 	struct Own {
 		integration::qt::ConnectionSession session;

@@ -361,7 +361,7 @@ void TelemetryRecorder::look()
 	QStringList refused;
 	deviceStatus_ = !wished ? Status::Idle : placed ? Status::Waiting : Status::Failed;
 	if (problem.isEmpty() && wished && !session()->connected()) {
-		deviceProblem_ = tr("No device is connected.");
+		deviceProblem_ = absence();
 		deviceStatus_ = Status::NoDevice;
 	} else if (problem.isEmpty() && wished) {
 		for (const auto& path : std::as_const(paths_))

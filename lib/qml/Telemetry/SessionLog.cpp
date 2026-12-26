@@ -29,7 +29,7 @@ QString timed(const QString& words, qint64 ms)
 } // namespace
 
 SessionLog::SessionLog(TelemetrySession& session, bool again, TelemetryLog* programs)
-    : session_(session), own_(programs ? nullptr : std::make_unique<TelemetryLog>()), log_(programs ? *programs : *own_)
+    : session_(session), again_(again && !programs), own_(programs ? nullptr : std::make_unique<TelemetryLog>()), log_(programs ? *programs : *own_)
 {
 	if (programs)
 		return;
@@ -46,7 +46,7 @@ SessionLog::SessionLog(TelemetrySession& session, bool again, TelemetryLog* prog
 	connect(&session, &TelemetrySession::missingChanged, this, &SessionLog::missing);
 	log_.follow(session.provider());
 	if (again) {
-		connection_->setAgainText(TelemetryLog::tr("Connect again"));
+		look();
 		connect(log_.problems(), &ProblemsModel::fixAsked, this, [this](const QString& key) {
 			if (key == connectionKey)
 				(void)session_.open();
@@ -111,6 +111,9 @@ void SessionLog::look()
 			say(Severity::Error, session_.problem());
 	}
 	connection_->setTryingEvery(session_.trying() ? session_.reconnectInterval() : 0);
+	// A device with another description would only be refused again.
+	if (alive && again_)
+		connection_->setAgainText(session_.refused() ? QString() : TelemetryLog::tr("Connect again"));
 	if (!alive || !std::exchange(there_, false))
 		return;
 	if (connection->lastError().isEmpty() && !connection->recoveryRequired())

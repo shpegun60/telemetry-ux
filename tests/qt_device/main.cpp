@@ -248,6 +248,64 @@ void everything()
 	// The same presses do reach a device where the program may change it.
 	CHECK(open.session->allowChanges() && counted::writes >= 3 && counted::calls >= 1 && heating->property("said") == QStringLiteral("done"));
 
+	// Pulled to the end of its range and back, the slider writes once: where it is let go. On the way the number
+	// beside it goes along, and the device hears nothing.
+	{
+		auto* knob = seen(open.shown->contentItem(), [](QQuickItem* each) { return each->property("from").isValid() && each->property("stepSize").isValid(); });
+		const auto at = [&](double part) { return knob->mapToScene(QPointF(4 + (knob->width() - 8) * part, knob->height() / 2)).toPoint(); };
+		CHECK(limit.write(6) && await([&] { return !limit.writing() && counted::limit == 6; }));
+		QTest::qWait(100);
+		const int before = counted::writes;
+		QTest::mousePress(open.shown, Qt::LeftButton, {}, at(0.04));
+		for (int step = 1; step <= 20; ++step) {
+			QTest::mouseMove(open.shown, at(0.05 * step));
+			QTest::qWait(15);
+		}
+		std::fprintf(stderr, "at the end of the range: %d writes, the number says %s\n", counted::writes - before, open.saying(QStringLiteral("30 ")) ? "30" : "something else");
+		CHECK(counted::writes == before && counted::limit == 6 && open.saying(QStringLiteral("30 ")));
+		for (int step = 19; step >= 12; --step) {
+			QTest::mouseMove(open.shown, at(0.05 * step));
+			QTest::qWait(15);
+		}
+		CHECK(counted::writes == before);
+		QTest::mouseRelease(open.shown, Qt::LeftButton, {}, at(0.6));
+		CHECK(await([&] { return !limit.writing() && counted::writes > before; }));
+		QTest::qWait(300);
+		const float stopped = counted::limit;
+		CHECK(counted::writes == before + 1 && qAbs(stopped - 20) <= 1 && knob->property("value").toFloat() == stopped && limit.value().toFloat() == stopped);
+		CHECK(open.saying(limit.text() + QLatin1Char(' ')) && !knob->property("held").isValid());
+		// Clicked where it stands, and pulled away and back to where it was: nothing is asked of the device.
+		QTest::mouseClick(open.shown, Qt::LeftButton, {}, at(0.6));
+		QTest::mousePress(open.shown, Qt::LeftButton, {}, at(0.6));
+		for (const double part : {0.7, 0.9, 0.7, 0.6})
+			QTest::mouseMove(open.shown, at(part));
+		QTest::mouseRelease(open.shown, Qt::LeftButton, {}, at(0.6));
+		QTest::qWait(300);
+		CHECK(counted::writes == before + 1 && counted::limit == stopped && knob->property("value").toFloat() == stopped);
+		for (int key = 1; key <= 3; ++key) {
+			knob->forceActiveFocus(Qt::TabFocusReason);
+			QTest::keyClick(open.shown, Qt::Key_Right);
+			CHECK(await([&] { return !limit.writing() && counted::writes == before + 1 + key; }) && counted::limit == stopped + 0.5F * key);
+		}
+		// Clicked on the way: there at once, and once.
+		QTest::mouseClick(open.shown, Qt::LeftButton, {}, at(0.2));
+		(void)await([&] { return !limit.writing() && counted::writes == before + 5; });
+		std::fprintf(stderr, "clicked on the way: %d writes more, the limit is %.2f\n", counted::writes - before - 4, double(counted::limit));
+		const float clicked = counted::limit;
+		CHECK(!limit.writing() && counted::writes == before + 5 && qAbs(clicked - 10) <= 1);
+		// The device gone while it is held: nothing is written, not when it is back either, and it stands where the device is.
+		QTest::mousePress(open.shown, Qt::LeftButton, {}, at(0.2));
+		QTest::mouseMove(open.shown, at(0.5));
+		QTest::mouseMove(open.shown, at(0.9));
+		listener.disconnectClient();
+		CHECK(await([&] { return !knob->isEnabled(); }));
+		QTest::mouseRelease(open.shown, Qt::LeftButton, {}, at(0.9));
+		CHECK(await([&] { return limit.writable() && limit.available(); }, 30000));
+		QTest::qWait(300);
+		std::fprintf(stderr, "gone while it was held: %d writes more, the slider stands at %.1f of %.1f\n", counted::writes - before - 5, knob->property("value").toDouble(), double(counted::limit));
+		CHECK(counted::writes == before + 5 && counted::limit == clicked && knob->property("value").toFloat() == clicked);
+	}
+
 	// What was done last is what the window says of, whoever did it.
 	const auto shown = [&](const char* words) { return open.saying(QString::fromUtf8(words)) != nullptr; };
 	auto* slider = seen(open.shown->contentItem(), [](QQuickItem* each) { return each->property("from").isValid() && each->property("stepSize").isValid(); });

@@ -26,11 +26,17 @@ TelemetryWindow {
         Label { text: Rules.mood(temperature.value, limit.value) }
         RowLayout {
             Slider {
-                from: limit.low ?? 0; to: limit.high ?? 1; value: limit.wanted ?? 0
+                id: slider
+                property var held // while it is pulled: the device gets the place where it is let go, not those on the way
+                from: limit.low ?? 0; to: limit.high ?? 1; stepSize: 0.5; value: limit.wanted ?? 0
                 enabled: limit.writable && limit.value !== undefined
-                onMoved: { last = limit; limit.write(value) }
+                onMoved: { if (pressed) held = value; else limit.write(value) }
+                onPressedChanged: {
+                    if (!pressed && held !== undefined && held !== limit.wanted) { last = limit; limit.write(held) }
+                    held = undefined
+                }
             }
-            Label { text: limit.text + " " + limit.unit }
+            Label { text: (slider.held ?? limit.text) + " " + limit.unit }
             Button { text: "Warmer"; enabled: limit.writable; onClicked: { last = heating; heating.warmer() } }
             Button { text: "Restart"; enabled: restart.available; onClicked: { last = restart; restart.execute() } }
         }

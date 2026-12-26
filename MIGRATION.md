@@ -6,11 +6,11 @@ provenance of the sources, are in [doc/History.md](doc/History.md).
 ## What may still change
 
 The API is frozen, but for what is so new that nobody has worked with it. Its comment says "May still change.", and
-[`api/unfrozen.txt`](api/unfrozen.txt) names it. You may use it like the rest. A later version of the same major number, `1.6.0`
+[`api/unfrozen.txt`](api/unfrozen.txt) names it. You may use it like the rest. A later version of the same major number, `1.7.0`
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
-## 1.7.0
+## 1.7.0, with SDK 1.4.0 (December 2026)
 
 Compatible: an application changes nothing. All that is new *may still change*.
 
@@ -41,6 +41,32 @@ Compatible: an application changes nothing. All that is new *may still change*.
   `TelemetryUX::reading` now, so a program without a window has them.
 - The window of [your device in 15 minutes](doc/YourDeviceIn15Minutes.md) has the log at its bottom. A project made before gets it with one line:
   `TelemetryLogPanel { log: Device.log; Layout.fillWidth: true; Layout.preferredHeight: 185 }`.
+
+## 1.6.0, with SDK 1.4.0 (December 2026)
+
+Compatible: an application changes nothing, but for a project that has a file `device/descriptor.bin` already, as the page of 1.5.0 let you
+fetch one: it becomes a program for only that firmware at the next build, and needs Python 3.10 to configure. Move the file to another
+place, and the program works with any firmware as before. 1.6.0 needs SDK 1.4.0, which makes the types.
+
+- **A program for only one firmware of its device.** Put the device's description into the project as `device/descriptor.bin` and build:
+  no other file changes, and `telemetry_program()` does the rest. The program then refuses a device that describes itself otherwise, before a value is
+  read or written, where one for any firmware would take 25 K for 25 °C. In C++ the device is a class of its own, and the build warns of a name
+  in QML that the device does not have. [Who wants it, and how](doc/YourDeviceIn15Minutes.md#any-firmware-or-only-one). *May still change.*
+- **The refusal stands in the window**: what changed, what each change asks of you, and *Save the new description*, which replaces that one file
+  of the project; build again, and the program works with the new firmware. `TelemetryConnectionBar` shows it, and **`TelemetryRefusal`**
+  in a program without the bar. *May still change.*
+- **`TelemetrySession`** has `types`, `refused`, `otherDevice`, `changes`, `device`, `descriptionFile`, `savable`, `saved` and `saveDescription()`.
+  `reconnectInterval` does not try a refused device again, nor a program's own mistake in `types`. *May still change.*
+- **The training device has a next firmware** to try it with: `training-device 5577 next`.
+- **A slider writes when it is let go**, in the new project and on the pages, not on the way: a motor that is pulled from 500 to 1000 does not jump to
+  3000 in between. In a project made before, take the slider and the number beside it from
+  [the new `Main.qml`](examples/qt_device/Main.qml).
+- **[Your device in 15 minutes](doc/YourDeviceIn15Minutes.md#join-it-to-a-project-of-your-own) no longer sets `CMAKE_PREFIX_PATH` for the whole computer**
+  (`setx`, `~/.profile`): that took the place of whatever stood there for other libraries. The folders stand in the project's `CMakeLists.txt`,
+  or in `CMakeUserPresets.json`. If you ran `setx CMAKE_PREFIX_PATH`, look at that variable in Windows' *Edit environment variables for your
+  account*: take it away, or put back what was there.
+- **The lines that join the libraries to a program you have** are files now, [`examples/into_your_program`](examples/into_your_program/README.md), and each of the
+  programs finds its device again when it was gone.
 
 ## 1.5.0, with SDK 1.3.0 (December 2026)
 

@@ -8,6 +8,8 @@
 // - The reason stays said while reconnectInterval tries again, and what the program
 //   names and this device does not have (TelemetrySession.missing) stands under
 //   "Connected".
+// - A device with another firmware than a program with types was built for is refused: what
+//   changed in it stands under the bar, and Save (TelemetryRefusal).
 // - What a person chose last is there at the next start, from the program's own
 //   settings (QCoreApplication::setOrganizationName and setApplicationName give them
 //   their place), and wins over the address the program begins with; with autoConnect
@@ -69,6 +71,7 @@ ThemedPane {
         readonly property bool connected: !!bar.session && bar.session.connected
         // Files and no values: a connection too, and it is ended the same way.
         readonly property bool held: connected || (!!bar.session && (bar.session.trying || bar.session.connection.filesOnly))
+        readonly property bool refused: !!bar.session && bar.session.refused
         readonly property string problem: bar.session ? bar.session.problem : ""
         readonly property var missing: connected ? bar.session.missing : []
         property var settings: null
@@ -417,7 +420,8 @@ ThemedPane {
             // One width for all three, so that nothing beside it moves.
             width: Math.ceil(Math.max(...words.map(each => metrics.advanceWidth(each)))) + leftPadding + rightPadding + 2
             enabled: !!bar.session
-            highlighted: !own.held
+            // Connected again a refused device is refused again: the one thing to press is Save.
+            highlighted: !own.held && !own.refused
             text: words[!own.held ? 0 : bar.session.trying ? 1 : 2]
             onClicked: own.held ? bar.session.close() : own.connect()
         }
@@ -430,7 +434,8 @@ ThemedPane {
                 : own.connected ? (bar.session.deviceName.length > 0 ? qsTr("Connected to %1").arg(bar.session.deviceName)
                                                                       : qsTr("Connected to a device without a name"))
                 : bar.session.trying ? (own.problem.length > 0 ? qsTr("Trying again…") : qsTr("Connecting…"))
-                : own.held ? qsTr("Connected, without values") : qsTr("Not connected")
+                : own.held ? qsTr("Connected, without values")
+                : own.refused ? qsTr("Refused by this program") : qsTr("Not connected")
             textFormat: Text.PlainText
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
@@ -464,10 +469,17 @@ ThemedPane {
             objectName: "connectionProblem"
             visible: text.length > 0
             width: own.room
-            text: own.problem
+            text: own.refused ? "" : own.problem
             textFormat: Text.PlainText
             color: Theme.warning
             wrapMode: Text.Wrap
+        }
+        Loader {
+            // A program that uses its device by names never has one.
+            active: own.refused
+            visible: active
+            width: own.room
+            sourceComponent: TelemetryRefusal { session: bar.session }
         }
         Label {
             objectName: "connectionHint"

@@ -88,8 +88,8 @@ python -B tools/create_project.py --target dynamic-qml --name MyDevice --output 
 ```
 
 Open the new `CMakeLists.txt` in Qt Creator and select your matching C++20 Qt 6.12+
-kit. Set `CMAKE_PREFIX_PATH` to installed matching Telemetry SDK, UX and Qt
-prefixes. The SDK needs `core`, `workbench`, `encoded_backend`, `encoded_server`;
+kit. Set this project's `CMAKE_PREFIX_PATH`, in its CMake settings and not in the
+computer's environment, to installed matching Telemetry SDK, UX and Qt prefixes. The SDK needs `core`, `workbench`, `encoded_backend`, `encoded_server`;
 install UX with `TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR=ON`.
 
 To record those local paths in a ready CMake preset, supply them at creation:
@@ -114,8 +114,8 @@ comments explain the owner loop and retirement boundary.
 
 ```sh
 python -B tools/create_project.py --target web-device --name MyDevice --output /projects/MyWebDevice \
-  --sdk-prefix /installed/sdk --sdk-package /packages/telemetry-sdk-1.3.0.tgz \
-  --ux-package /packages/telemetry-ux-1.5.0.tgz
+  --sdk-prefix /installed/sdk --sdk-package /packages/telemetry-sdk-1.4.0.tgz \
+  --ux-package /packages/telemetry-ux-1.7.0.tgz
 cd /projects/MyWebDevice
 python -B prepare.py
 python -B serve.py

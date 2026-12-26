@@ -44,9 +44,23 @@ type Telemetry.UX Telemetry.UX/Listeners *
 # Program.hpp and telemetry_program() of CMake have no line of their own here.
 header Telemetry/Program.hpp
 qml* Telemetry TelemetryConnectionBar*
+qml* Telemetry TelemetryRefusal*
+qmldir Telemetry internal ChangesTable *
+header Telemetry/DescriptionRows.hpp
 member Telemetry Telemetry/TelemetrySession 1.0 property missing: *
 member Telemetry Telemetry/TelemetrySession 1.0 signal missingChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 property trying: *
+# Its program for only one firmware (1.6.0).
+member Telemetry Telemetry/TelemetrySession 1.0 property types: *
+member Telemetry Telemetry/TelemetrySession 1.0 signal typesChanged()
+member Telemetry Telemetry/TelemetrySession 1.0 property refused: *
+member Telemetry Telemetry/TelemetrySession 1.0 property otherDevice: *
+member Telemetry Telemetry/TelemetrySession 1.0 property changes: *
+member Telemetry Telemetry/TelemetrySession 1.0 property device: *
+member Telemetry Telemetry/TelemetrySession 1.0 property descriptionFile: *
+member Telemetry Telemetry/TelemetrySession 1.0 property savable: *
+member Telemetry Telemetry/TelemetrySession 1.0 property saved: *
+member Telemetry Telemetry/TelemetrySession 1.0 method saveDescription(*
 source Telemetry.Serial SerialLink Q_PROPERTY(QStringList portDescriptions *
 # The host's word that it hears a write; the step that brings the device's files may do it otherwise.
 qml Telemetry.UX FileEditTools.qml property bool writeOffered

@@ -13,6 +13,7 @@ from installed import ROOT, SUFFIX, Installed
 
 EXAMPLE = ROOT / 'examples/qt_device'
 DEVICE = ROOT / 'examples/training_device'
+JOINED = ROOT / 'examples/into_your_program'
 PAGE = ROOT / 'doc/YourDeviceIn15Minutes.md'
 
 
@@ -35,6 +36,22 @@ def quoted():
         asked = set(re.findall(r'(?:TelemetryUX|Telemetry UX) (\d+\.\d+) (?:CONFIG|or newer)', text))
         if asked != {version}:
             raise RuntimeError(f'A project asks for Telemetry UX {asked}, VERSION is {version}')
+    # What the build says of a value that is in another unit now names the line it stands in.
+    line = int(re.search(r'^Main\.qml:(\d+): warning: room/Limit ', page, re.M)[1])
+    if 'path: "room/Limit"' not in (EXAMPLE / 'Main.qml').read_text(encoding='utf8').splitlines()[line - 1]:
+        raise RuntimeError(f'The page has a warning of Main.qml:{line}, and room/Limit stands elsewhere')
+    # The lines that join the libraries to a program are the files', all of them, and stand on the page in their order.
+    begun = page.index('### A new project from Qt Creator\n')
+    for kind, names in (('quick', 'libraries.cmake link.cmake style.cpp import.qml device.qml label.qml serial.qml'),
+                        ('widgets', 'libraries.cmake link.cmake include.hpp member.hpp device.cpp serial.cpp')):
+        if {path.name for path in (JOINED / kind).iterdir()} != set(names.split()):
+            raise RuntimeError(f'{JOINED / kind} has other files than the page shows')
+        for name in names.split():
+            language = {'.hpp': 'cpp'}.get(Path(name).suffix, Path(name).suffix[1:])
+            text = '```' + language + '\n' + (JOINED / kind / name).read_text(encoding='utf8') + '```\n'
+            if text not in page[begun:]:
+                raise RuntimeError(f'The page does not show {kind}/{name} word for word, after the one before it')
+            begun = page.index(text, begun) + len(text)
     device = (DEVICE / 'Device.hpp').read_text(encoding='utf8')
     written = re.findall(r'^```cpp\n(.*?)^```$', (DEVICE / 'README.md').read_text(encoding='utf8'), re.M | re.S)
     for text in written:

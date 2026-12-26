@@ -9,6 +9,8 @@ Then, on Linux with `TELEMETRY_SDK_SOURCE` and `COBS_ROOT` set, a device on the 
 of a PTY: the SDK's board protocol over its COBS profile, fed byte by byte. A
 `TelemetrySession` with a `SerialLink` connects to it. A `TelemetryField` reads the
 first one-number Field by its path, then the session is closed and opened again.
+Then the lines of [`examples/into_your_program`](../../examples/into_your_program/README.md), for Qt Quick and for Qt Widgets, over a cable
+that is pulled and put in again: the program says that the device is gone, and the number is back with nobody touching it.
 
 ```sh
 TELEMETRY_SDK_SOURCE=/path/to/telemetry-sdk COBS_ROOT=/path/to/cobs \

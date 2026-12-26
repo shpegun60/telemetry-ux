@@ -6,7 +6,7 @@
  *
  *   TelemetryField { id: voltage; session: dev; path: "measure/Voltage" }
  *   Label { text: voltage.available ? voltage.text + " " + voltage.unit : "–" }
- *   Slider { value: gain.wanted ?? 0; onMoved: gain.write(value) }
+ *   Slider { value: gain.wanted ?? 0; live: false; onPressedChanged: if (!pressed) gain.write(value) }
  *
  * Every TelemetryField of a session is read by one reader, in the device's
  * grouped reads: a hundred widgets are a few requests, a path two of them show

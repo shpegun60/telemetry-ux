@@ -1,0 +1,1 @@
+    QQuickStyle::setStyle("TelemetryDark");
