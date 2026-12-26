@@ -27,6 +27,7 @@ Compatible: an application changes nothing.
 - **The empty Plot** says that its values come from the Device tree or the Watchlist; it named the Watchlist alone.
 - ***Move smoothly*** is in the Plot's menu only where the graphics card draws. Where the processor does it changed nothing.
   `TraceView.canGlide` says which it is. *May still change.*
+- **A cancelled download has *Retry*** in its row, as one that failed.
 
 ## 1.8.0, with SDK 1.4.0 (December 2026)
 

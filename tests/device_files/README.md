@@ -232,7 +232,7 @@ over localhost TCP to the SDK's native server. No board.
   - `downloadRequested` carrying the selection;
   - a transfer row ending with `Saved`, and its Show in folder giving the host
     the local file;
-  - a download that cannot be written: `! Could not write …` with Retry, which
+  - a download that was cancelled has Retry, and one that cannot be written: `! Could not write …` with Retry, which
     saves it in the same row once the obstacle is gone; Clear finished;
   - the current row highlighted, and Enter folding and unfolding a folder;
   - the viewer's editing pictograms, named with the file: Edit shows the bytes
