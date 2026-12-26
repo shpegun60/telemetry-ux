@@ -5,8 +5,9 @@ SDK and Telemetry UX, from their checkouts, into one directory. MIT.
     python telemetry-ux/tools/install_packages.py --qt C:/Qt/6.12.0/mingw_64 --output installed
 
 gives installed/sdk and installed/ux, what tools/create_project.py and
-CMAKE_PREFIX_PATH take, and installed/training-device, a thermostat to connect to
-until there is a board (examples/training_device). cmake, ninja and the compiler of the Qt kit are found on
+CMAKE_PREFIX_PATH take, installed/training-device, a thermostat to connect to
+until there is a board (examples/training_device), and installed/installed.json, which says
+what is in there and with which Qt it was built: create_project.py --libraries installed. cmake, ninja and the compiler of the Qt kit are found on
 PATH. The builds are removed once they are installed.
 
 For a program that also records (Telemetry.Recording) or talks over a serial port
@@ -69,6 +70,13 @@ def plan(sdk, recording_and_serial, cobs_root, canvas_painter=True):
     return sdk_options, ux_options
 
 
+def installed(sdk, qt, recording_and_serial, canvas_painter):
+    """What installed.json says, beside the versions: the Qt kit, and which add-ons of it the packages need."""
+    versions = {name: (source / 'VERSION').read_text(encoding='ascii').strip() for name, source in (('sdk', sdk), ('ux', UX))}
+    return {'format': 1, **versions, 'qt': qt.as_posix(), 'serial': recording_and_serial, 'recording': recording_and_serial,
+            'canvasPainter': canvas_painter}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--qt', required=True, type=Path, help='the Qt 6.12 kit: the directory with its bin and lib')
@@ -118,6 +126,9 @@ def main(argv=None):
                 raise SystemExit('Not installed: ' + name + '; its build is left in ' + str(build))
         shutil.rmtree(build)
         print(f'Installed {output / name} in {time.monotonic() - began:.0f} s', flush=True)
+    # Last: it is there only when all the rest is.
+    noted = installed(sdk, qt, args.recording_and_serial, not args.without_canvas_painter)
+    (output / 'installed.json').write_text(json.dumps(noted, indent=2) + '\n', encoding='utf8')
     return 0
 
 
