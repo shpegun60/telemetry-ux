@@ -6,6 +6,7 @@ checkout, and the sentence it prints when the SDK checkout is not the pinned rev
     python3 -B tests/install_packages/run.py"""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -34,8 +35,10 @@ def main():
     _, without = tool.plan(Path('sdk'), False, None, canvas_painter=False)
     noted = tool.installed(ROOT, Path('/qt/6.12.0/kit'), True, False)
     version = (ROOT / 'VERSION').read_text(encoding='ascii').strip()
-    expect(noted == {'format': 1, 'sdk': version, 'ux': version, 'qt': '/qt/6.12.0/kit', 'serial': True, 'recording': True, 'canvasPainter': False},
+    expect(noted == {'format': 1, 'sdk': version, 'ux': version, 'qt': Path(os.path.abspath('/qt/6.12.0/kit')).as_posix(), 'serial': True, 'recording': True, 'canvasPainter': False},
            'installed.json says the versions, the Qt kit and what is in it')
+    typed = tool.installed(ROOT, Path('../Qt/6.12.0/kit').absolute(), True, True)['qt']
+    expect(typed == Path(os.path.abspath('../Qt/6.12.0/kit')).as_posix(), 'the Qt kit as it is, whichever way it was typed: ' + typed)
     expect(without == [*ux_default, '-DTELEMETRY_UX_BUILD_CANVAS_PAINTER=OFF'], 'UX without Qt Canvas Painter when asked for')
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)

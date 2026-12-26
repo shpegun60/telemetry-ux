@@ -549,7 +549,7 @@ def libraries(args, needed, serial, output=None):
         except (OSError, ValueError):
             pass
         given = {'sdk_prefix': args.libraries / 'sdk', 'ux_prefix': args.libraries / 'ux',
-                 'qt_prefix': args.qt_prefix or (Path(noted['qt']) if isinstance(noted, dict) and noted.get('qt') else None)}
+                 'qt_prefix': args.qt_prefix or (Path(os.path.abspath(noted['qt'])) if isinstance(noted, dict) and noted.get('qt') else None)}
     elif given and len(given) != 3:
         return {}, {}, [Refused('refused', 'Supply all matching target paths together, or omit them all')]
     if not given:
@@ -816,12 +816,13 @@ def move(source, target):
 
 def place(output, files):
     """The whole folder or none of it: written beside, moved at the end. An empty folder that is there is taken, and
-    stays when that fails. What could not be taken away again stands in the error's `left`."""
+    stays when that fails; it may be all that this person may write, so the files are written inside it first. What
+    could not be taken away again stands in the error's `left`."""
     parents, parent = [], output.parent
     while not parent.exists():
         parents.append(parent)
         parent = parent.parent
-    beside, moved = output.parent / ('.' + output.name + '-' + secrets.token_hex(4)), []
+    beside, moved = (output if output.is_dir() else output.parent) / ('.' + output.name + '-' + secrets.token_hex(4)), []
     try:
         output.parent.mkdir(parents=True, exist_ok=True)
         beside.mkdir()
@@ -830,8 +831,8 @@ def place(output, files):
             write(beside / relative, data)
         if output.exists():
             for entry in sorted(beside.iterdir()):
-                moved.append(output / entry.name)
-                move(entry, moved[-1])
+                move(entry, output / entry.name)
+                moved.append(output / entry.name)  # ours from here on: what somebody else put there is not taken away
             beside.rmdir()
         else:
             move(beside, output)

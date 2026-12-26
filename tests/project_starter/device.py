@@ -18,6 +18,7 @@ import sys
 ROOT = Path(__file__).absolute().parents[2]
 DEVICE = Path(__file__).absolute().parent / 'device.bin'
 MOTOR = ('motor/Speed', 'motor/Target', 'motor/Mode', 'motor/Enabled', 'motor/Temperature')
+WHOLE = tuple('motor/' + name for name in ('Speed', 'Target', 'Gain', 'Offset', 'Poles', 'Total', 'Mode', 'Enabled', 'Temperature', 'Ramp', 'Position', 'Trim'))
 WINDOWS = os.name == 'nt'
 
 
@@ -164,6 +165,12 @@ def controls(check, producer, output, codegen):
     (saved / 'identity.bin').write_bytes(struct.pack('<4s4H', b'TID1', 1, 0, 12 + len(texts), 4) + texts)
     check(ask('--description', saved / 'descriptor.bin', '--plan')[1]['name'] == 'PumpStand', 'The name comes from identity.bin beside the file')
 
+    # As the template itself is called, in small letters and with more behind it.
+    for name in ('thermostat', 'thermostat2', 'Thermostat'):
+        for chosen in ((), own[2:]):
+            _, facts = ask(*chosen, '--name', name, '--output', projects / name, '--plan')
+            check(facts.get('name') == name and not facts.get('problems'), name + ' is a name like another')
+
     # --- Folders.
     empty = projects / 'Empty'
     empty.mkdir()
@@ -225,6 +232,32 @@ def controls(check, producer, output, codegen):
             check(state == 'not-permitted' and facts['left'] == [] and tree(shut) == before, 'Not permitted after all')
     finally:
         rights('/remove:d', '*S-1-1-0') if WINDOWS else shut.chmod(0o755)
+
+    # An empty folder that this person may write, in one that they may not: it is taken, as the plan says.
+    if really:
+        own_folder = shut / 'Own'
+        own_folder.mkdir()
+        rights('/deny', '*S-1-1-0:(WD,AD)') if WINDOWS else shut.chmod(0o555)
+        try:
+            _, facts = ask(*own, '--name', 'Own', '--output', own_folder, '--plan')
+            check(facts['problems'] == [], 'Nothing is in the way of an empty folder of their own')
+            state, facts = ask(*own, '--name', 'Own', '--output', own_folder)
+            check(state == 'created' and len(list(own_folder.iterdir())) == 7 and [each.name for each in shut.iterdir()] == ['Own'], 'Made as planned: ' + state)
+        finally:
+            rights('/remove:d', '*S-1-1-0') if WINDOWS else shut.chmod(0o755)
+
+    # Somebody else's file comes to be there just before ours: theirs stays, and ours are taken away.
+    really_moved = module.move
+    theirs = projects / 'Shared'
+    theirs.mkdir()
+
+    def overtaken(source, target):
+        if target.name == 'Main.qml':
+            target.write_bytes(b'theirs')
+        return really_moved(source, target)
+    with instead(move=overtaken):
+        state, facts = ask(*own, '--name', 'Shared', '--output', theirs)
+    check(state == 'failed' and facts['left'] == [] and tree(theirs) == {'Main.qml': b'theirs'}, 'A file that is not ours stays: ' + str(sorted(tree(theirs))))
 
     # --- The disk fails at each file in turn, and at each move: nothing is left, and what was there stays.
     really_written, really_moved = module.write, module.move
@@ -300,6 +333,12 @@ def controls(check, producer, output, codegen):
     _, facts = ask(*own, '--qt-prefix', qt, '--plan')
     check(facts['problems'] == [], 'Said beside --libraries')
     (output / 'installed.json').rename(noted)
+    # Written by the installer of before, which kept the way as it was typed.
+    whole = noted.read_bytes()
+    noted.write_text(json.dumps({'format': 1, 'qt': (libraries / '..' / 'qt').as_posix()}), encoding='utf8')
+    _, facts = ask(*own, '--plan')
+    check(facts['problems'] == [] and facts['libraries']['qtFolder'] == str(qt), 'A Qt folder with .. in it')
+    noted.write_bytes(whole)
     poor = package(output / 'poor-qt', 'Qt6', '6.12.0')
     _, facts = ask(*own, '--qt-prefix', poor, '--plan')
     check([problem['library'] for problem in facts['problems']] == ['Qt6CanvasPainter', 'Qt6SerialPort'], 'Both add-ons that are missing')
@@ -370,6 +409,20 @@ def controls(check, producer, output, codegen):
         row.choose(False)
         some.name([row])
         check(row.id == expected, f'{word} is {row.id}')
+    # The class of the examples is made of the template's Heating, which has a Field limit: neither word is changed in a path or a name.
+    heating = (producer / 'examples/qt_device/Heating.cpp').read_text(encoding='utf8').replace('\r\n', '\n')
+    for paths, words in ((('Heating/Setpoint',), '"Setpoint: 0.5 more"'), (('Heating/limit', 'pump/limit'), '"Heating/limit: 0.5 more"'),
+                         (('pump/limit', 'Heating/limit'), '"pump/limit: 0.5 more"')):
+        text = program.Examples(look(*paths)).cpp(heating)
+        check(f'->endpoint("{paths[0]}");' in text and f'add({words}, "Calculation")' in text and 'void Calculation::more()' in text and
+              not re.search(r'warmer|room/|Half a degree|Heating\b(?!/)', text), f'The example about {paths[0]}:\n{text}')
+    # A window that would not fit a screen with the log open has it folded, and says so at the line.
+    template = (producer / 'examples/qt_device/Main.qml').read_text(encoding='utf8').replace('\r\n', '\n')
+    for fields, writing, folded in ((MOTOR, True, False), (WHOLE, True, True), (WHOLE, False, False)):
+        text = program.window(look(*fields, writing=writing), template, name='', serial=False, network=True)
+        line = next(line for line in text.splitlines() if 'TelemetryLogPanel {' in line)
+        before = text.splitlines()[text.splitlines().index(line) - 1]
+        check(('folded: true' in line) == folded and before.strip().startswith('//') == folded, f'{len(fields)} Fields: {before}\n{line}')
     check([row.plot for row in look('motor/Speed', 'motor/Target', 'motor/Temperature', 'motor/Mode').rows] == [True, True, False, False], 'One unit goes together')
     check([row.path for row in look('motor/Total', 'motor/Poles').curves] == ['motor/Total'] and not look('motor/Mode').curves, 'Without a unit the first alone; no number, no plot')
     check(not look('motor/Speed', curves=()).curves, 'None, where none is asked for')

@@ -19,6 +19,7 @@ import device_program
 CREATOR = ROOT / 'tools/create_project.py'
 MOTOR = ['motor/' + name for name in ('Speed', 'Target', 'Gain', 'Offset', 'Poles', 'Total', 'Mode', 'Enabled', 'Temperature', 'Ramp',
                                       'Position', 'Trim')]
+WORKS = ['Heating/limit', 'pump/limit', 'Heating/Setpoint', *(each for each in MOTOR if each.split('/')[1] not in ('Speed', 'Temperature', 'Position'))]
 STATE = ['state/' + name for name in ('Ready', 'Mode', 'Phase', 'Total', 'Voltage')]
 BANKS = [f'bank/{bank}/{name}' for bank in ('first', 'second', 'third', 'fourth', 'fifth', 'sixth')
          for name in ('CurrentA', 'CurrentB', 'CurrentC', 'CurrentN', 'Turns', 'Mode', 'Voltage', 'Ready')]
@@ -43,10 +44,10 @@ CASES = {
     'Many': ('kinds', ['--fields', *MOTOR, '--list', *STATE, *BANKS, '--allow-writing', '--connection', 'network'],
              {**dict(zip(MOTOR, 'number slider slider entry slider entry list check number list number slider'.split())),
               **dict.fromkeys((*STATE, *BANKS), 'line')}, {}),
-    'Works': ('kinds', ['--allow-writing', '--fields', *(each for each in MOTOR if each.split('/')[1] not in ('Speed', 'Temperature', 'Position')),
-                        '--plot', '--connection', 'network'],
-              dict(zip([each for each in MOTOR if each.split('/')[1] not in ('Speed', 'Temperature', 'Position')],
-                       'slider slider entry slider entry list check list slider'.split())), {}),
+    # The first is called as the class and the Field of the template are: Heating, and limit.
+    'Works': ('kinds', ['--allow-writing', '--examples', '--fields', *WORKS, '--plot', '--connection', 'network'],
+              dict(zip(WORKS, 'slider slider slider slider slider entry slider entry list check list slider'.split())),
+              {'Heating/limit': 'Heating/limit', 'pump/limit': 'pump/limit'}),
     'Tree': ('kinds', ['--allow-writing', '--fields', '--connection', 'network'], {}, {}),
 }
 

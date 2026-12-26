@@ -70,10 +70,15 @@ def plan(sdk, recording_and_serial, cobs_root, canvas_painter=True):
     return sdk_options, ux_options
 
 
+def plain(path):
+    """The whole path, without the .. it may have been typed with."""
+    return Path(os.path.abspath(path))
+
+
 def installed(sdk, qt, recording_and_serial, canvas_painter):
     """What installed.json says, beside the versions: the Qt kit, and which add-ons of it the packages need."""
     versions = {name: (source / 'VERSION').read_text(encoding='ascii').strip() for name, source in (('sdk', sdk), ('ux', UX))}
-    return {'format': 1, **versions, 'qt': qt.as_posix(), 'serial': recording_and_serial, 'recording': recording_and_serial,
+    return {'format': 1, **versions, 'qt': plain(qt).as_posix(), 'serial': recording_and_serial, 'recording': recording_and_serial,
             'canvasPainter': canvas_painter}
 
 
@@ -90,14 +95,14 @@ def main(argv=None):
     parser.add_argument('--without-canvas-painter', action='store_true',
                         help='build UX without Qt Canvas Painter (GPLv3 or bought): the processor draws the plots')
     args = parser.parse_args(argv)
-    output, qt, sdk = args.output.absolute(), args.qt.absolute(), args.sdk_source.absolute()
+    output, qt, sdk = plain(args.output), plain(args.qt), plain(args.sdk_source)
     if output.exists():
         parser.error('--output must not exist: nothing is overwritten')
     if not any((qt / lib / 'cmake/Qt6/Qt6Config.cmake').is_file() for lib in ('lib', 'lib64')):
         parser.error('--qt holds no lib/cmake/Qt6: it is a kit, as C:/Qt/6.12.0/mingw_64')
     if not (sdk / 'cmake/Modules.cmake').is_file():
         parser.error('No telemetry-sdk checkout at ' + str(sdk) + ': clone it there or give --sdk-source')
-    cobs = args.cobs_root.absolute() if args.cobs_root else None
+    cobs = plain(args.cobs_root) if args.cobs_root else None
     if args.recording_and_serial and not (cobs and (cobs / 'src/cobs/Cobs.h').is_file()):
         parser.error('--recording-and-serial needs --cobs-root: a checkout of https://github.com/shpegun60/cobs '
                      '(it holds src/cobs/Cobs.h)')
