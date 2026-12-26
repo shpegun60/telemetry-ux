@@ -548,11 +548,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.minutes }}
     env:
-      PROFILE: ${{ matrix.profile }}
       SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '9cfab445bd0c2ab5b3c01966dd6b0170ad0077a8' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PROFILE: ${{ matrix.profile }}
     steps:
       - name: Checkout UX
         uses: actions/checkout@v4
