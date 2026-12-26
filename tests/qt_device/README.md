@@ -23,7 +23,11 @@ that file word for word, and so must the ones in the training device's README.
 [`page.py`](page.py) follows the page itself, from an empty directory: it reads the commands out of it and runs them in their
 order - the clones from local checkouts, the packages built and installed, the project made and built - starts the program, then adds
 what the page tells to add, with the page's own lines: a panel, a value, `autoConnect`, a recording, a second device. On Windows it
-makes the folder to give to others too, and starts the program there without Qt on `PATH`. CI runs it as a job of its own, on Linux.
+makes the folder to give to others too, and starts the program there without Qt on `PATH`. Then it takes every way to join the
+libraries to a project of one's own that stands on the page: the page's lines are put into the files in [`wizard`](wizard), which are
+what *Qt Quick Application* and *Qt Widgets Application* of Qt Creator 20.0.2 write, and each program is built and shows the device's
+value; the libraries as submodules without a warning of CMake's; each way over a serial port that is not there, too, which it has to
+say. And what the page does by hand: a description fetched, a client's code made. CI runs it as a job of its own, on Linux.
 
 ```sh
 python3 -B tests/qt_device/page.py --work /tmp/page --sdk /path/to/telemetry-sdk --cobs /path/to/cobs --qt /path/to/qt

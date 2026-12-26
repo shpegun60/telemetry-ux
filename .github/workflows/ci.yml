@@ -434,7 +434,8 @@ jobs:
   fifteen-minutes:
     name: Your device in 15 minutes, as the page says (Linux)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The libraries are built twice: installed, and as submodules of a program.
+    timeout-minutes: 45
     env:
       SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || 'ebbf8a0c29703e42ec8d0b8ec9e473153b908c34' }}
       PYTHONDONTWRITEBYTECODE: "1"
