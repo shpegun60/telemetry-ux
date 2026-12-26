@@ -135,6 +135,8 @@ def made(check, name, description, libraries):
     said = check.run(name + '-configure', [check.cmake, '--preset', 'here', '-DCMAKE_PROJECT_INCLUDE=' + (HERE / 'made/inside.cmake').as_posix(),
                                            '-DCMAKE_CXX_COMPILER=' + Path(check.cxx).as_posix(), *check.program_flags], cwd=folder)
     said += check.run(name + '-build', [check.cmake, '--build', '--preset', 'here', '--parallel', '2'], cwd=folder)
+    # Nor has the editor of Qt Creator anything to underline.
+    said += check.run(name + '-lint', [check.cmake, '--build', '--preset', 'here', '--target', 'all_qmllint'], cwd=folder)
     if re.search('warning', said, re.I):
         raise RuntimeError(name + ' does not build without a warning:\n' + said[-4000:])
     given = dict(zip(options, options[1:]))

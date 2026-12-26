@@ -399,12 +399,12 @@ def main():
         # A program for a device of one's own: every state, every failure of the disk, the names and the rules.
         codegen = next((place for place in (*([args.sdk_prefix / 'share/telemetry/tools/telemetry_codegen'] if args.sdk_prefix else []),
                                             ROOT.parent / 'telemetry-sdk/tools/telemetry_codegen') if (place / 'schema.py').is_file()), None)
-        check(codegen is not None or not args.sdk_prefix, 'The installed SDK has telemetry_codegen')
+        check(codegen is not None or not args.qt_connection, 'The SDK installed for a Qt program has telemetry_codegen')
         if codegen:
             from device import controls
             report['device_states'] = controls(check, producer, output / 'own', codegen)
         else:
-            print('The answers about a device are not checked: no telemetry_codegen (--sdk-prefix has it)')
+            print('The answers about a device are not checked: no telemetry_codegen (an SDK with qt_connection has it)')
 
         # Generate configured projects before hiding their only producer templates.
         configured_qml = output / 'qml-installed'

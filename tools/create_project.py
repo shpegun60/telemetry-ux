@@ -505,7 +505,9 @@ def folder_problems(given, name_is_good):
     if overlaps(output, checked_path(ROOT, exists=True)):
         problems.append(Refused('refused', '--output must be outside the creator checkout'))
     there = first_there(output)
-    if there.is_dir() and not may_write(there):
+    if not there.exists():
+        problems.append(Refused('refused', 'There is no drive ' + str(there)))
+    elif there.is_dir() and not may_write(there):
         problems.append(Refused('not-permitted', 'You may not create files in ' + str(there), folder=str(there)))
     return output, problems
 
@@ -665,7 +667,7 @@ class DeviceProject:
         self.examples = device_program.Examples(self.look) if self.look and args.examples else None
         self.files = self._files(templates, name if problem is None else proposed)
         self.problems = without_twins(self.problems)
-        if output is not None and not missing:
+        if output is not None and not missing and first_there(output).exists():
             there = first_there(output)
             free, need = shutil.disk_usage(there).free, sum(map(len, self.files.values()))
             if free < need:

@@ -134,7 +134,8 @@ device does not have is a problem and a row of `fields` too, so whoever asks can
 `folder` is there once `--output` was given, `libraries` once a folder of them was. `name` is the one given, or what the device's name gives: a caller
 that has none yet asks without `--name` and `--output`. `commands` and `services` are how many the window has no button for. `inCpp`: the names that [C++
 with types](YourDeviceIn15Minutes.md#any-firmware-or-only-one) writes otherwise. `examples`: whether there are any; a device without a number has none.
-`command` is the same by hand, one word after another. The template alone, without any of the options above, has no `fields` and what belongs to them.
+`command` is the same by hand, one word after another. The curves have the plot's colours in the order of `--plot`, or of `fields` where that was left
+out. The template alone, without any of the options above, has no `fields` and what belongs to them.
 
 **What was made** has the same facts without `problems`:
 

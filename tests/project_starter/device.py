@@ -192,6 +192,10 @@ def controls(check, producer, output, codegen):
         # As a person types it: the system does not tell them apart, and the program gets the names that are there.
         state, facts = ask(*own, '--name', 'Pump', '--output', str(projects / 'my pumps').upper() + '\\Pump', '--plan')
         check(not facts['problems'] and facts['folder'] == str(projects / 'my pumps' / 'Pump'), 'A folder typed in capitals')
+        away = next((letter + ':' for letter in 'ZYXWVUTSRQPONM' if not Path(letter + ':\\').exists()), None)
+        if away:
+            _, facts = ask(*own, '--name', 'Pump', '--output', away + '\\Projects\\Pump', '--plan')
+            check(problems(facts) == ['refused'] and away in facts['problems'][0]['detail'], 'A drive that is not connected')
     check(module.leads_elsewhere(os.stat_result((0o120777,) + (0,) * 9)), 'A link leads elsewhere')
 
     class Kept:

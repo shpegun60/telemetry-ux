@@ -45,7 +45,7 @@ minimumWidth objectName outOfRange outcomeText readOnly selectedText snapMode st
 writeOutcome writeOutcomeText
 index modelData alias component double id import int list on pragma property real required signal string url var
 arguments console eval globalThis undefined
-last shown held digits codes typed content window reading one calculation rules main name field device
+last shown held digits codes typed content window reading one line calculation rules main name field device
 now answer say said more connection signals slots emit foreach forever
 '''.split())
 
@@ -334,7 +334,7 @@ class Look:
             while used & {name, name + 'Slider', name + 'Entry'}:
                 name, number = f'{base}{number}', number + 1
             used |= {name} | ({name + 'Slider'} if row.becomes == 'slider' else {name + 'Entry'} if row.becomes == 'entry' else set())
-            row.id, row.name = name, ''.join(own)[own[0][0] in '/.':]
+            row.id, row.name = name, ''.join(own).lstrip('/.')
 
 
 def quoted(text):
@@ -464,6 +464,8 @@ def window(look, template, *, name, serial, network, examples=None):
     put(f'// Your window. It {began}; every line is yours to change.')
     if look.writing:
         put('// Nothing is written to the device until a control is used.')
+    if look.listed:
+        put('pragma ComponentBehavior: Bound // the lines of the list know the window')
     put('import QtQuick\nimport QtQuick.Controls\nimport QtQuick.Layouts\nimport Telemetry')
     if examples:
         put('import "Rules.js" as Rules')
@@ -510,10 +512,10 @@ def window(look, template, *, name, serial, network, examples=None):
         put('        RowLayout {\n            spacing: Type.sectionSpacing\n            Button {\n'
             f'                text: {quoted(examples.button)}\n'
             f'                enabled: {row.id}.{"writable" if examples.changes else "available"}\n'
-            f'                onClicked: {{ last = calculation; calculation.{"more" if examples.changes else "read"}() }}\n            }}\n'
+            f'                onClicked: {{ window.last = calculation; calculation.{"more" if examples.changes else "read"}() }}\n            }}\n'
             f'            Label {{ text: Rules.compared({", ".join(each.id + ".value" for each in examples.compared)}) }}\n        }}')
     if controls_used:
-        said = ('last === calculation ? calculation.said : ' if examples else '') + 'last ? last.writeOutcomeText : ""'
+        said = ('window.last === calculation ? calculation.said : ' if examples else '') + 'window.last ? window.last.writeOutcomeText : ""'
         put(f'        Label {{\n            text: {said}\n            wrapMode: Text.Wrap; Layout.fillWidth: true\n        }}')
     put(indented(below(look), 2).rstrip('\n'))
     under = re.search(r'^        TelemetryPlot \{[^\n]*\}\n(.*?)^    \}\n', template, re.M | re.S)
@@ -553,7 +555,7 @@ READING = '''
 
 def shown(row, *held):
     digits = [] if not row.real and not held else [str(row.digits if row.digits is not None else -1)]
-    return f'shown({", ".join([row.id, *digits, *held])})'
+    return f'window.shown({", ".join([row.id, *digits, *held])})'
 
 
 def grid(controls, template, beside):
@@ -577,7 +579,7 @@ def slider(row, template):
     if not exact:
         little = format((Decimal(row.step) / 100).normalize(), 'f')
         text = replaced(text, ('held !== limit.wanted)', f'Math.abs(held - limit.wanted) > {little})', 1), where='Main.qml')
-    text = re.sub(r'\blimit\b', row.id, text)
+    text = re.sub(r'\blimit\b', row.id, re.sub(r'\blast = ', 'window.last = ', text))
     beside = f'Label {{\n    text: {shown(row, row.id + "Slider.held")}\n    horizontalAlignment: Text.AlignRight\n' \
              '    Layout.preferredWidth: Type.bodyPixels * 7\n}'
     return text[:-1] + f'    Layout.fillWidth: true\n    Accessible.name: {quoted(row.name)}\n}}\n' + beside
@@ -594,7 +596,7 @@ def entry(row, _):
         inputMethodHints: Qt.ImhFormattedNumbersOnly
         Binding on text {{ when: !{own}.typed && !{name}.writing; value: {name}.text; restoreMode: Binding.RestoreNone }}
         onTextEdited: typed = true
-        onAccepted: {{ last = {name}; {name}.write(text); typed = false }}
+        onAccepted: {{ window.last = {name}; {name}.write(text); typed = false }}
         onActiveFocusChanged: if (!activeFocus) typed = false
         Layout.preferredWidth: Type.bodyPixels * 11
         Accessible.name: {quoted(row.name)}
@@ -607,7 +609,7 @@ def check(row, _):
     return f'''CheckBox {{
     checked: {row.id}.wanted ?? false
     enabled: {row.id}.writable && {row.id}.value !== undefined
-    onToggled: {{ last = {row.id}; {row.id}.write(checked) }}
+    onToggled: {{ window.last = {row.id}; {row.id}.write(checked) }}
     Layout.columnSpan: 2
     Accessible.name: {quoted(row.name)}
 }}'''
@@ -621,7 +623,7 @@ def names(row, _):
                       *([] if straight else [f'    readonly property var codes: {codes} // what the device calls each of them']),
                       f'    currentIndex: {row.id + ".wanted ?? -1" if straight else f"codes.indexOf({row.id}.wanted)"}',
                       f'    enabled: {row.id}.writable && {row.id}.value !== undefined',
-                      f'    onActivated: {{ last = {row.id}; {row.id}.write(currentText) }}',
+                      f'    onActivated: {{ window.last = {row.id}; {row.id}.write(currentText) }}',
                       '    Layout.preferredWidth: Type.bodyPixels * 11', '    Layout.columnSpan: 2',
                       f'    Accessible.name: {quoted(row.name)}', '}'))
 
@@ -649,12 +651,13 @@ def below(look):
 
 
 LINE = '''        delegate: RowLayout {
+            id: line
             required property var modelData
             width: ListView.view.width - Type.sectionSpacing
             height: Type.rowHeight
-            TelemetryField { id: one; session: Device; path: modelData.path }
-            Label { text: modelData.path; color: Theme.textSecondary; elide: Text.ElideLeft; Layout.fillWidth: true }
-            Label { text: shown(one, modelData.digits); color: one.status === Telemetry.Ok ? Theme.textPrimary : Theme.textMuted }
+            TelemetryField { id: one; session: Device; path: line.modelData.path }
+            Label { text: line.modelData.path; color: Theme.textSecondary; elide: Text.ElideLeft; Layout.fillWidth: true }
+            Label { text: window.shown(one, line.modelData.digits); color: one.status === Telemetry.Ok ? Theme.textPrimary : Theme.textMuted }
         }
 '''
 
