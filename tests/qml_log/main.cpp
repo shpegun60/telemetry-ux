@@ -18,6 +18,7 @@
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
+#include <QtQuickControls2/QQuickStyle>
 #include <atomic>
 #include <functional>
 #include <thread>
@@ -672,7 +673,10 @@ int main(int argc, char** argv)
 	QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
 	QCoreApplication::setOrganizationName(QStringLiteral("Own"));
 	QCoreApplication::setApplicationName(QStringLiteral("LogCheck"));
-	ux::useTelemetryStyle();
+	if (application.arguments().value(1) == QStringLiteral("foreign"))
+		QQuickStyle::setStyle(QStringLiteral("Fusion"));
+	else
+		ux::useTelemetryStyle();
 	std::vector<std::pair<const char*, void (*)()>> all{{"life", life},   {"lost", lost},       {"writes", writes},       {"calls", calls},  {"missing", missing},
 	                                                    {"own", own},     {"providers", providers}, {"worst", worst}, {"problem", problem}, {"ended", ended}, {"goodbye", goodbye}, {"slips", slips}};
 	for (const auto& each : logs::panelScenarios())

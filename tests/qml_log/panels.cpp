@@ -882,6 +882,8 @@ void forgotten()
         TelemetryLogPanel { Layout.fillWidth: true; Layout.fillHeight: true }
         TelemetryProblemsPanel { fixFor: "Reconnect"; Layout.fillWidth: true; Layout.fillHeight: true }
         TelemetryProblemsButton {}
+        TelemetryProblemsPanel { log: root.log; fixFor: key => "Mend"; Layout.fillWidth: true }
+        TelemetryProblemsButton { log: root.log; fixFor: key => "Mend" }
     })"));
 	shown.expected = true;
 	std::printf("  %s\n", qPrintable(shown.warned.join(QStringLiteral("\n  "))));
@@ -891,7 +893,8 @@ void forgotten()
 		});
 	};
 	CHECK(said(11, "this panel has no log. Write log: Device.log") && said(12, "this panel has no log. Write log: Device.log") && said(12, "fixFor is a function") &&
-	      said(13, "this button has no log. Write log: Device.log") && shown.warned.size() == 4);
+	      said(13, "this button has no log. Write log: Device.log") && said(14, "fixFor has no onFix") &&
+	      said(15, "fixFor has no onFix") && shown.warned.size() == 6);
 	CHECK(shown.text("logEmpty") == QStringLiteral("This panel has no log. Write log: Device.log") && shown.text("problemsEmpty") == QStringLiteral("This panel has no log. Write log: Device.log"));
 	shown.picture(QStringLiteral("forgotten"));
 }
@@ -1003,6 +1006,36 @@ void plain()
 	look("cleared");
 	std::printf("  %u texts\n", looked);
 	CHECK(looked > 150 && shown.quiet());
+}
+
+// In a program of another style (main() leaves the library's out for this one): its fields are taller, and nothing is
+// cut or lies over anything else.
+void foreign()
+{
+	Shown shown(QStringLiteral(R"(    TelemetryProblem { id: hot; log: root.log; severity: Telemetry.Error; source: "Room"; text: "Too hot"; fixText: "Lower the limit"; onFix: {} }
+    ColumnLayout {
+        anchors.fill: parent
+        TelemetryProblemsButton { log: root.log }
+        TelemetryProblemsPanel { log: root.log; Layout.fillWidth: true }
+        TelemetryLogPanel { id: panel; log: root.log; Layout.fillWidth: true; Layout.fillHeight: true }
+    })"), 640, 420, "ApplicationWindow");
+	history(shown.log);
+	raise(shown);
+	for (const int width : {320, 420, 640, 900}) {
+		shown.size(width, 420);
+		std::vector<QRectF> places;
+		for (const auto* part : {"logFilter", "logSeverity", "logCopy", "logSave", "logClear", "logMore", "logView"})
+			if (auto* item = shown.item(part)) {
+				const QRectF place(item->mapToScene(QPointF{}), QSizeF(item->width(), item->height()));
+				CHECK(place.left() >= 0 && place.right() <= width + 0.5);
+				for (const auto& taken : places)
+					CHECK(!taken.adjusted(0.5, 0.5, -0.5, -0.5).intersects(place));
+				places.push_back(place);
+			}
+		CHECK(places.size() >= 5 && shown.item("logFilter")->height() >= shown.item("logFilter")->implicitHeight() - 0.5);
+		shown.picture(QStringLiteral("foreign-%1").arg(width));
+	}
+	CHECK(shown.quiet());
 }
 
 // What a screen reader is told.
@@ -1194,7 +1227,7 @@ const std::vector<std::pair<const char*, void (*)()>>& logs::panelScenarios()
 	static const std::vector<std::pair<const char*, void (*)()>> all{
 	    {"look", look},   {"filter", filter},     {"find", find}, {"folded", folded}, {"clearing", clearing}, {"follow", follow},
 	    {"keys", keys},   {"saving", saving},     {"revealing", revealing}, {"problems", problems}, {"words", words}, {"button", button},
-	    {"forgotten", forgotten}, {"widths", widths}, {"plain", plain}, {"spoken", spoken}, {"another", another}, {"full", full}, {"program", program},
+	    {"forgotten", forgotten}, {"widths", widths}, {"plain", plain}, {"foreign", foreign}, {"spoken", spoken}, {"another", another}, {"full", full}, {"program", program},
 	    {"load", load}};
 	return all;
 }

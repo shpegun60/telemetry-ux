@@ -43,6 +43,8 @@ Basic.AbstractButton {
         own.leads = Listeners.any(button, "goTo")
         if (!log)
             Listeners.warn(button, "this button has no log. Write log: Device.log")
+        if (fixFor !== null && !Listeners.any(button, "fix"))
+            Listeners.warn(button, "fixFor has no onFix, so its link does nothing. Write onFix: key => ...")
     }
 
     focusPolicy: Qt.StrongFocus

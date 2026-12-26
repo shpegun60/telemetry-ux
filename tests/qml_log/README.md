@@ -35,5 +35,5 @@ The SDK prefix needs `qt_connection` and `qt_device_server`, the UX prefix `TELE
 
 [`panels.cpp`](panels.cpp) has the panels in windows: what two people tried who had never seen them (`filter`, `find`, `folded`,
 `clearing`, `follow`), the keys, the file, *Go to*, the problems and their button, `widths` from 240 to 1,600 px and down to
-160 px high, `plain` in a light window of Qt's wizard, `spoken` for a screen reader, `program` with a device
+160 px high, `plain` in a light window of Qt's wizard, `foreign` in another style than the library's, `spoken` for a screen reader, `program` with a device
 behind it, and `load`: what a thousand lines a second cost with the panel open. `TELEMETRY_SHOTS=<folder>` keeps their pictures.

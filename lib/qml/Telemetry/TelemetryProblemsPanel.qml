@@ -60,6 +60,8 @@ ThemedPane {
             Listeners.warn(panel, "this panel has no log. Write log: Device.log")
         if (fixFor !== null && typeof fixFor !== "function")
             Listeners.warn(panel, "fixFor is a function that gives the words of a link: fixFor: key => key === \"session.connection\" ? \"Reconnect\" : \"\"")
+        else if (fixFor !== null && !Listeners.any(panel, "fix"))
+            Listeners.warn(panel, "fixFor has no onFix, so its link does nothing. Write onFix: key => ...")
     }
 
     QtObject {
