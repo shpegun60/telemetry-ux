@@ -551,10 +551,22 @@ def at_work(beside):
 
 
 def jot(file, value):
-    """One of the notes in .new, written beside and renamed: there is the whole of it or none."""
+    """One of the notes in .new, written beside and renamed: there is the whole of it or none, and nothing that was cut short."""
     beside = file.with_name(file.name + PART)
-    beside.write_text(json.dumps(value) + '\n', encoding='utf8')
-    os.replace(beside, file)
+    try:
+        beside.write_text(json.dumps(value) + '\n', encoding='utf8')
+        # A scanner may hold a new file for a moment: Windows refuses until it lets go.
+        for wait in (0.05, 0.1, 0.2, 0.4, 0.8, None):
+            try:
+                return os.replace(beside, file)
+            except PermissionError:
+                if not WINDOWS or wait is None:
+                    raise
+                time.sleep(wait)
+    except OSError:
+        with contextlib.suppress(OSError):
+            beside.unlink()
+        raise
 
 
 def unmake(folders):
@@ -611,7 +623,12 @@ def clear(target):
     with at_work(beside):
         for part in ([beside / 'ready.json'], inside, [beside / name for name in NOTES], [beside / MARK]):
             stays = stays or [each for place in part for each in take_away(place, is_ours, place.name)]
-        stays = stays or take_away(beside, lambda path, *of: not path)  # itself, and nothing in it
+        if not stays:
+            stays = take_away(beside, lambda path, *of: not path)  # itself, and nothing in it
+            if stays and not any(beside.iterdir()):
+                # Another program stands in it: empty, and marked again, it is known by the next start.
+                with contextlib.suppress(OSError):
+                    jot(beside / MARK, {'format': 1, 'program': PROGRAM})
     theirs, held = ([place for place, ours in stays if ours == which] for which in (False, True))
     if theirs:
         say(f'{shown(theirs[0])}{f", and {len(theirs) - 1} more," if len(theirs) > 1 else ""} was not put there by this installer, and stays there.')
@@ -630,8 +647,13 @@ def build(target, kit, want, canvas):
         raise Stop(f'{target.anchor} has {free / 1e6:.0f} MB free. The build needs {NEEDS_BYTES / 1e6:.0f} MB for a while.')
     made = [folder for folder in (target, *target.parents) if not folder.exists()]
     sources, log, environment = HERE, settings() / 'install.log', dict(os.environ)
+    # Before all that is cleared away when it fails: a .new that somebody else has made meanwhile is not ours.
     try:
         beside.mkdir(parents=True)
+    except OSError as error:
+        unmake(made)
+        raise Stop(f'{shown(beside)} could not be made: {error.strerror}. Nothing was changed.') from None
+    try:
         jot(beside / MARK, {'format': 1, 'program': PROGRAM})
         with at_work(beside):
             # The compiler and Qt's tools read the sources where they lie, and Downloads may be in a folder called Користувач.
@@ -662,7 +684,8 @@ def build(target, kit, want, canvas):
         clear(target)
         unmake(made)
         if isinstance(error, OSError):
-            raise Stop(f'It could not be built: {error.strerror or error}.\nWhat was there before is as it was. When that is mended, {once_more(target)}.') from None
+            held = f': {shown(error.filename)}' if error.filename else ''
+            raise Stop(f'It could not be built: {error.strerror or error}{held}.\nWhat was there before is as it was. When that is mended, {once_more(target)}.') from None
         # Where the file really is: the Store's Python may have been given a place of its own for it.
         raise Stop(f'{getattr(error, "title", None) or "It"} could not be built.\nWhat was there before is as it was. All that the compiler said is in\n'
                    f'{os.path.realpath(log)}\nIf you ask about it, send that file.') from None

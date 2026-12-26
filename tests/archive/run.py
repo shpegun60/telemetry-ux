@@ -757,6 +757,63 @@ def folder_checks(archive, work):
     builds, (code, said) = len(desk.builds), desk.run()
     expect(code == 0 and desk.whole('newer') and len(desk.builds) == builds, 'and the next start has nothing to build', said)
 
+    # --- Something stands in .new itself when all of it is gone: it is marked again, so that the next start knows it.
+    desk = Desk(archive, work / 'stands')
+    theirs.ours(desk, None)
+    desk.stamp = 'newer'
+    with once('rmdir', PermissionError(13, 'It is in use'), lambda path: path.name == '.new') as done:
+        code, said = desk.run()
+    expect(code == 0 and done and 'could not be deleted' in said, 'installed, and .new is held', said)
+    desk.stamp = 'third'
+    code, said = desk.run('--again')
+    expect(code == 0 and desk.whole('third'), 'the next start clears it away and goes on', said)
+
+    # --- A .new that somebody else makes in the last moment is not ours, whatever its folders are called.
+    desk = Desk(archive, work / 'moment')
+    theirs.ours(desk, None)
+    desk.stamp, usage = 'newer', shutil.disk_usage
+
+    def meanwhile(path):
+        put(desk.target / '.new/built/mine.txt', 'mine')
+        return usage(path)
+    shutil.disk_usage = meanwhile
+    try:
+        code, said = desk.run()
+    finally:
+        shutil.disk_usage = usage
+    expect(code == 1 and not desk.builds and (desk.target / '.new/built/mine.txt').read_text() == 'mine' and 'Nothing was changed' in said, 'it stays as it is', said)
+
+    # --- A scanner that looks at a new note does not cost the finished build.
+    if WINDOWS:
+        desk = Desk(archive, work / 'scanner')
+        with once('replace', PermissionError(13, 'It is in use'), lambda path: path.name == 'ready.json.part') as done:
+            code, said = desk.run()
+        expect(code == 0 and done and len(desk.builds) == 1 and desk.whole('first'), 'it is waited for', said)
+
+    # --- A note that was cut short long after the build is not in the way of the next start.
+    desk = Desk(archive, work / 'short')
+    theirs.ours(desk, None)
+    desk.stamp, desk.during = 'newer', lambda output: put(desk.target / 'sdk/late.txt')
+    code, said = desk.run()
+    (desk.target / 'sdk/late.txt').unlink()
+    desk.during = None
+    time.sleep(3 * desk.tool.SLACK)
+    with once('write_text', OSError(28, 'No space left on device'), in_new('old-files.json')) as done:
+        code, said = desk.run()
+    expect(code == 1 and done and 'No space left on device' in said, 'no room for it', said)
+    time.sleep(3 * desk.tool.SLACK)
+    code, said = desk.run()
+    expect(code == 0 and desk.whole('newer') and len(desk.builds) == 1, 'with room again it is put there, and nothing is built again', said)
+
+    # --- What was in the way is named.
+    desk = Desk(archive, work / 'named')
+
+    def held_up(output):
+        raise PermissionError(13, 'It is in use', str(output / 'held.obj'))
+    desk.during = held_up
+    code, said = desk.run()
+    expect(code == 1 and 'It is in use' in said and 'held.obj' in said, 'the file that was held is named', said)
+
     # --- The archive in a folder that Qt's tools do not find: its sources are read from beside the build.
     if WINDOWS:
         strange = work / 'Завантаження' / archive.name
