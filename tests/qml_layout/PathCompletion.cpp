@@ -2368,6 +2368,13 @@ ApplicationWindow {
 		SAME(plot.line(), QStringLiteral("signals/Samples[3] is on the Plot already."));
 		CHECK(plot.refusedLine() && !shown(plotPanel, QStringLiteral("plotAddNewPlot")));
 		// More values than this Plot has free curves, and another one holds them: offered, as past 8. Enter alone adds nothing.
+		// Where a person sees it, too: the legend scrolls past three rows of chips, and more of them came while the
+		// row was open.
+		const auto inView = [&](QQuickItem* item) {
+			auto* scroll = need(plotPanel, QStringLiteral("plotLegendScroll"));
+			const auto at = item->mapRectToItem(scroll, QRectF(0, 0, item->width(), item->height()));
+			return at.top() >= -1 && at.bottom() <= scroll->height() + 1;
+		};
 		const auto offered = [&](const char* typed, const char* words) {
 			const auto before = wanted.size();
 			const auto drawn = traces->plotted();
@@ -2375,6 +2382,9 @@ ApplicationWindow {
 			SAME(plot.line(), QString::fromUtf8(words));
 			CHECK(plot.refusedLine());
 			CHECK(shown(plotPanel, QStringLiteral("plotAddNewPlot")));
+			CHECK(inView(plot.field()) && inView(need(plotPanel, QStringLiteral("plotAddNewPlot"))));
+			if (traces->plotted().size() == 16)
+				shot(plotPanel, QStringLiteral("add-row-plot-full"));
 			plot.key(Qt::Key_Return);
 			CHECK(wanted.size() == before && traces->plotted() == drawn);
 			plot.key(Qt::Key_Return, Qt::ControlModifier);
@@ -2390,7 +2400,6 @@ ApplicationWindow {
 		plot.begin();
 		offered("device/Setpoint", "This Plot is full: take a curve off with ×.");
 		offered("signals/Points[1].x", "This Plot is full: take a curve off with ×.");
-		shot(plotPanel, QStringLiteral("add-row-plot-full"));
 		// Nothing another Plot could draw: a path that names nothing, a Command, a value that is here.
 		for (const auto* none : {"nope/Thing", "control/Reset", "measure/Voltage"}) {
 			plot.type(QString::fromLatin1(none));

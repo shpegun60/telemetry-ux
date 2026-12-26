@@ -1848,10 +1848,15 @@ FocusScope {
                         landingCount: plotDrop.containsDrag ? plotDrop.count : 0
                         landingColors: plotDrop.containsDrag && plotDrop.count > 0 ? plot.nextColors(Math.min(3, plotDrop.count)) : []
                         available: legend.width
-                        // Opened below rows the legend scrolls past: brought into view.
-                        onOpenChanged: if (open) Qt.callLater(() => {
-                            legendScroll.contentY = Math.max(0, Math.min(addChip.y, legend.implicitHeight - legendScroll.height))
-                        })
+                        // Opened below rows the legend scrolls past: brought into view, and again when chips
+                        // came before it or lines under it while it was open.
+                        function bringIntoView() {
+                            if (open)
+                                legendScroll.contentY = Math.max(0, Math.min(y, legend.implicitHeight - legendScroll.height))
+                        }
+                        onOpenChanged: Qt.callLater(bringIntoView)
+                        onYChanged: Qt.callLater(bringIntoView)
+                        onHeightChanged: Qt.callLater(bringIntoView)
                     }
                 }
             }

@@ -23,7 +23,8 @@ Compatible: an application changes nothing.
   at most, it takes its place behind what is on its way: one reading an interval, and no more. In a gap it goes at once, as before.
 - **The Plot's *+ Value*** offers another Plot also for what this one has no free curve for, where the program has several
   (`TracePlot.newPlotAvailable`) and another one holds it all. It did so past 8 curves only, and a full Plot just refused. An element of an
-  array that is on the Plot already is said to be so; the answer was how to write a path, and with the dots of old.
+  array that is on the Plot already is said to be so; the answer was how to write a path, and with the dots of old. The open row stays in
+  view when what it plots makes the chips more than their three rows.
 - **The empty Plot** says that its values come from the Device tree or the Watchlist; it named the Watchlist alone.
 - ***Move smoothly*** is in the Plot's menu only where the graphics card draws. Where the processor does it changed nothing.
   `TraceView.canGlide` says which it is. *May still change.*
