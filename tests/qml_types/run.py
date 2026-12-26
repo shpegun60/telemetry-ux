@@ -85,9 +85,9 @@ with Installed(__doc__) as check:
 
     # What the window said of each change is what the build says of it.
     said = build(project, 'updated')
-    told = {line for line in re.findall(r'Values\.qml:\d+: warning: (.+?)\r?$', said, re.M)}
+    told = {line for line in re.findall(r'(?:Values\.qml|Typed\.cpp):\d+: warning: (.+?)\r?$', said, re.M)}
     rows = dict((text, kind) for kind, text in re.findall(r'^ROW\t(\w+)\t(.+?)\r?$', saved, re.M))
-    if len(rows) < 9:
+    if len(rows) < 11 or not {'room/Tuning.f is new', 'room/Tuning.d is gone'} <= set(rows):
         raise RuntimeError(f'The window told of {len(rows)} changes')
     for text, kind in rows.items():
         # What is gone is told as a name the device lacks.

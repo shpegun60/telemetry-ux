@@ -14,7 +14,7 @@ The SDK prefix needs `qt_connection` and `qt_device_server`, the UX prefix `TELE
 [`program`](program/main.cpp) is a project as a person has it, with the check inside. [`run.py`](run.py) copies it and takes it through its
 life: built for any firmware; the description put in and nothing else, and no other file is another afterwards; refused; the new
 description saved by the program itself, which changes that one file; built again. Then a Release, and a program for two devices.
-[`Devices.hpp`](program/Devices.hpp) is a thermostat in four firmwares and a pump, behind a port that counts what a program asks for.
+[`Devices.hpp`](program/Devices.hpp) is a thermostat in five firmwares and a pump, behind a port that counts what a program asks for.
 
 | Scenario | It holds |
 | --- | --- |
@@ -36,6 +36,7 @@ description saved by the program itself, which changes that one file; built agai
 | `table` | long orders of a struct's members: two lines, and the whole where one points |
 
 After `save` the build has to do what the window said of each change: name the places, with file and line, for those of which "the build shows
-where", and print nothing for the others.
+where", and print nothing for the others. [`Values.qml`](program/Values.qml) uses every value that changes, [`Typed.cpp`](program/Typed.cpp) writes a struct
+whole that has one member for another.
 
 `TELEMETRY_SHOTS=<folder>` keeps the pictures.

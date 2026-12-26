@@ -363,7 +363,7 @@ def main():
         after('mainwindow.cpp', '#include "ui_mainwindow.h"\n', '#include <QLabel>\n#include <QStatusBar>\n#include <QTimer>\n#include <cstdio>\n')
         after('mainwindow.cpp', '    ui->setupUi(this);\n', constructor.replace('5577', port))
         after('mainwindow.cpp', next(line for line in constructor.splitlines(True) if 'setText(' in line),
-              '            std::fprintf(stderr, "said: %s\\n", qPrintable(temperature->text()));\n')
+              '            std::fprintf(stderr, "said: %s\\n", qPrintable(temperature->text()));\n            std::fflush(stderr);\n')
         build(folder)
         program = Path('build') / ('MyWidgets' + SUFFIX)
         window(folder / program, r'said: \d\d\.\d\s')

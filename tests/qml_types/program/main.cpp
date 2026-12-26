@@ -744,7 +744,7 @@ void saveFails()
 // the build would print, for run.py to hold against what it prints.
 void save()
 {
-	House<house::mixed> mixed({.firmware = "2.0"});
+	House<house::members> mixed({.firmware = "2.0"});
 	Shown shown(bar, {}, 1000, 700);
 	shown.refusedBy(mixed.port());
 	const auto file = shown.session->descriptionFile();
@@ -754,7 +754,7 @@ void save()
 	shown.item("refusalSave")->forceActiveFocus(Qt::TabFocusReason);
 	QTest::keyClick(shown.window, Qt::Key_Return);
 	checks::calm(shown.window);
-	CHECK(read(file) == describe<house::mixed>() && QFileInfo(file).dir().entryList(QDir::AllEntries | QDir::NoDotAndDotDot) == beside && told == 1);
+	CHECK(read(file) == describe<house::members>() && QFileInfo(file).dir().entryList(QDir::AllEntries | QDir::NoDotAndDotDot) == beside && told == 1);
 	CHECK(shown.session->saved() && !shown.session->savable() && shown.session->refused() && shown.session->saveDescription().isEmpty());
 	print(shown.texts());
 	CHECK(shown.text("refusalSaved") == QStringLiteral("Saved to ") + file);
@@ -781,7 +781,7 @@ void save()
 // Built again after Save: the device it refused is taken, and the one before refused.
 void updated()
 {
-	House<house::mixed> mixed({.firmware = "2.0"});
+	House<house::members> mixed({.firmware = "2.0"});
 	House<house::right> right;
 	Shown shown(bar);
 	shown.connect(mixed.port());

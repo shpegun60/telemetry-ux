@@ -65,7 +65,8 @@ QString nameOf(Weight weight)
 
 // The build names each place that uses a value of the first two weights, with file and line: as a
 // warning, or in C++ with types as an error where it is gone. Of the rest it names those that use a
-// struct whole whose members stand in another order: written in braces it still compiles.
+// struct whole whose members stand in another order, or that has a new one: written in braces it
+// still compiles.
 QString adviceOf(const DescriptionChange& change)
 {
 	switch (change.what) {
@@ -74,7 +75,9 @@ QString adviceOf(const DescriptionChange& change)
 		case What::Access: return said("Change your code; the build shows where");
 		case What::Unit:
 		case What::Range: return said("Check your numbers; the build shows where");
-		case What::Added: return said("Nothing to do");
+		// A member of a struct moves those after it: {1, 2, 3} in C++ still compiles.
+		case What::Added:
+			return change.path.contains(QLatin1Char('.')) ? said("Nothing to do; if C++ writes it whole, the build shows where") : said("Nothing to do");
 		// Of the device's own values it is nothing.
 		case What::Order: return change.path.isEmpty() ? said("Nothing to do") : said("Check your numbers; the build shows where");
 		default: break;
