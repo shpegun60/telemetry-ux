@@ -852,6 +852,42 @@ void words()
 	CHECK(!shown.item("problemFix") && shown.quiet());
 }
 
+// An open problem at every width and height, and in a dock that goes to another window or behind another tab in the turn in which
+// the problem goes: nothing waits for itself.
+void heights()
+{
+	Shown shown(QStringLiteral("    TelemetryProblemsPanel { id: panel; title: \"\"; log: root.log; width: 320; height: 200; onGoTo: key => root.told.push(key) }"), 700, 300);
+	auto* panel = shown.item("problemsPanel");
+	auto* problems = shown.log->problems();
+	const auto raise = [&] {
+		problems->raise(QStringLiteral("a"), ux::Severity::Error, QStringLiteral("Transfers"), QStringLiteral("capture.bin could not be saved. Check the destination folder, then retry."));
+		problems->raise(QStringLiteral("b"), ux::Severity::Warning, QStringLiteral("Device"), QStringLiteral("No values"));
+		calm(shown.window);
+		shown.run(QStringLiteral("panel.focusList()"));
+	};
+	raise();
+	for (int width = 280; width <= 340; width += 10)
+		for (int height = 60; height <= 170; height += 10) {
+			panel->setSize(QSizeF(width, height));
+			calm(shown.window);
+		}
+	CHECK(shown.quiet());
+	auto* window = panel->parentItem();
+	for (const auto& size : {QSizeF(320, 240), QSizeF(0, 0), QSizeF(1600, 200), QSizeF(300, 60), QSizeF(700, 200)}) {
+		raise();
+		problems->withdraw(QStringLiteral("a"));
+		problems->withdraw(QStringLiteral("b"));
+		panel->setVisible(false);
+		panel->setParentItem(nullptr);
+		panel->setSize(size);
+		panel->setParentItem(window);
+		calm(shown.window);
+		panel->setVisible(true);
+		calm(shown.window);
+	}
+	CHECK(shown.quiet());
+}
+
 void button()
 {
 	Shown shown(QStringLiteral(R"(    TelemetryProblem {
@@ -1262,7 +1298,7 @@ const std::vector<std::pair<const char*, void (*)()>>& logs::panelScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
 	    {"look", look},   {"filter", filter},     {"find", find}, {"folded", folded}, {"clearing", clearing}, {"follow", follow},
-	    {"keys", keys},   {"saving", saving},     {"revealing", revealing}, {"problems", problems}, {"words", words}, {"button", button},
+	    {"keys", keys},   {"saving", saving},     {"revealing", revealing}, {"problems", problems}, {"words", words}, {"heights", heights}, {"button", button},
 	    {"forgotten", forgotten}, {"widths", widths}, {"plain", plain}, {"foreign", foreign}, {"spoken", spoken}, {"another", another}, {"full", full}, {"program", program},
 	    {"load", load}};
 	return all;

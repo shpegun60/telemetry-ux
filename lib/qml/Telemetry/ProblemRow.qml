@@ -36,7 +36,11 @@ ItemDelegate {
     readonly property string from: qsTr("%1, since %2").arg(model.source).arg(model.sinceText)
 
     width: ListView.view.width
-    implicitHeight: isCurrent ? Math.max(Type.rowHeight, content.implicitHeight) : Type.rowHeight
+    // Measured after the layout has answered, not in the middle of it: a panel that comes into another window, or
+    // from behind another tab, gives its rows a width and a height at once, and the one changes the other.
+    property real wordsHeight: 0
+    function measure() { wordsHeight = content.implicitHeight }
+    implicitHeight: isCurrent ? Math.max(Type.rowHeight, wordsHeight) : Type.rowHeight
     highlighted: isCurrent
     leftPadding: Type.padding
     rightPadding: Type.padding + edge
@@ -59,6 +63,7 @@ ItemDelegate {
     contentItem: RowLayout {
         id: content
         spacing: Type.padding
+        onImplicitHeightChanged: Qt.callLater(row.measure)
         ToolIcon {
             Layout.preferredWidth: Type.iconSize
             Layout.preferredHeight: Type.rowHeight
