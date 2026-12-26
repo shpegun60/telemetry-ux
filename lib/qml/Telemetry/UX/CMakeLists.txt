@@ -72,6 +72,14 @@ foreach(file IN LISTS _headers)
     file(CONFIGURE OUTPUT "${_forward}/Telemetry/UX/${name}" @ONLY
         CONTENT "#include \"${CMAKE_CURRENT_SOURCE_DIR}/${file}\"\n")
 endforeach()
+# One that this directory wrote for a header which has moved since names a file that is no more, and
+# would be found before the one that is.
+file(GLOB _written RELATIVE "${_forward}/Telemetry/UX" "${_forward}/Telemetry/UX/*")
+foreach(name IN LISTS _written)
+    if(NOT "${_headers}" MATCHES "(^|[/;])${name}(;|$)")
+        file(REMOVE "${_forward}/Telemetry/UX/${name}")
+    endif()
+endforeach()
 # Theme (colour roles) and Type (the type scale) are singletons a host may set.
 set_source_files_properties(
     controls/Theme.qml controls/Type.qml device_tree/DropGhost.qml
