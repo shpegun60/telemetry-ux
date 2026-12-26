@@ -3,6 +3,23 @@
 What changes for a user of the library, from 1.0.0 on. The changes before it, and the
 provenance of the sources, are in [doc/History.md](doc/History.md).
 
+## 1.4.0 (not released yet)
+
+Compatible: an application changes nothing.
+
+- **A recording goes on in the same run when the device comes back**, as it always said it does. Now and then a cable pulled
+  for a second split it in two: a `TelemetryRecorder` that had something else to do in the moment the connection ended, as it
+  has each time the file has taken a reading, took the device that was going for another one without a name. The run
+  ended there with the reason *another device*, and the rest was in a second one. The runs a file was split into
+  are both whole; they stay two, and every run on one axis shows them one after the other. Two rarer ways to the same are
+  gone too: a connection that ended before the device had said who it is, and a new name of the device that could not be read
+  back. A run ends for another device, another description, another file, and when it is stopped.
+- **No run is begun of a device that has gone already.** A connection that ended before the device had said who it is could
+  leave a run without readings, of an unknown device.
+- **The first reading is in the file.** What was read while the file was being opened was lost: with a value a minute
+  (`interval: 60000`) a new run was empty for its first minute. It is kept until the file is open, 1,024 reads at most, and a run
+  begins when its values were asked for, not when the file was.
+
 ## 1.3.1, with SDK 1.1.0 (December 2026)
 
 Corrections: an application changes nothing.

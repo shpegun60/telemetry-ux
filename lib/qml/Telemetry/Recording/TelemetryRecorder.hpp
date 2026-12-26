@@ -17,7 +17,9 @@
  * The exact values, with their units, ranges and enum names, in the Telemetry
  * Client's file format. No plot has to be open and no Watchlist is started: the
  * session's one reader reads for it. active is a wish: it records while there is
- * a device, and goes on when the device is back, the time between a gap.
+ * a device, and goes on when the device is back, the time between a gap: in the
+ * same run while it is the same device with the same description. What is read
+ * while the file is being opened is kept for it.
  */
 #ifndef TELEMETRY_UX_TELEMETRY_RECORDER_HPP
 #define TELEMETRY_UX_TELEMETRY_RECORDER_HPP

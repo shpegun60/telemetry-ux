@@ -21,7 +21,13 @@ another device at the same address, a run of its own. The file read back by the
 engine alone: who it came from, exact types, units. Stopped, the file is closed. A
 file that is no recording is left byte for byte and said, so are a name that is none
 and a folder that is not there; a second writer is told so and the first goes on. A
-recorder destroyed while it writes leaves a whole run. A name alone is in the
+recorder destroyed while it writes leaves a whole run. The orders of events that chance makes of a
+device gone and back are each made to happen every time: the connection ends as the recorder has
+something else to look at, ends again before the device has said who it is, is opened again at once;
+the device says nothing of who it is, or has a new name that cannot be read back. The run is the
+same in all of them, no run is begun of a device that has gone, and another device or another
+description of it is a run of its own. With one reading a minute the first is in each run's
+file, though it came while that was being opened, and none is of a time before its run. A name alone is in the
 program's own data folder; its runs are chosen one by one and shown all on one axis. A program
 started again over the same file shows the run it writes once it has begun, not the one of the
 start before, also after the device was gone and back; a run chosen by hand before that or after, or
