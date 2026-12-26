@@ -6,11 +6,11 @@ provenance of the sources, are in [doc/History.md](doc/History.md).
 ## What may still change
 
 The API is frozen, but for what is so new that nobody has worked with it. Its comment says "May still change.", and
-[`api/unfrozen.txt`](api/unfrozen.txt) names it. You may use it like the rest. A later version of the same major number, `1.5.0`
+[`api/unfrozen.txt`](api/unfrozen.txt) names it. You may use it like the rest. A later version of the same major number, `1.6.0`
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
-## 1.5.0 (not released yet)
+## 1.5.0, with SDK 1.3.0 (December 2026)
 
 Compatible: an application changes nothing. It is released with SDK 1.3.0, whose calls by name the new project uses.
 
