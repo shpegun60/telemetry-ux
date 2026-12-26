@@ -27,6 +27,7 @@ and the API listing in the first only.
 | [qml_serial](qml_serial/README.md) | a session over a serial port | Inspector |
 | [recording](recording/README.md) | the recording store and reader | QML |
 | [qt_device](qt_device/README.md) | the starter device and window | QML; `page.py` in 15 minutes |
+| [plot_speed](plot_speed/README.md) | what the Plot costs, drawn by the graphics card and by the processor | by hand |
 | [theme_contrast](theme_contrast/README.md) | WCAG 2.2 contrast of the colour roles | Inspector |
 
 ## Inspector example

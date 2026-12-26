@@ -45,12 +45,21 @@ CONFIGURATIONS = {
                 ['core', 'values', 'reading', 'recording']),
     'panels': (True, 'QT_CONNECTION=ON', PANELS, ['core', 'configurator']),
     'all': (True, 'QT_CONNECTION=ON RECORDING=ON', ALL, ['core', 'configurator']),
+    # The view on a Qt that has no Qt Canvas Painter. Last: the tree compiles the panels anew for it.
+    'processor': (False, 'CONFIGURATOR=ON CANVAS_PAINTER=OFF', ['core', 'configurator'], ['core', 'configurator']),
 }
+# The parts of Qt under the GPL or a bought licence alone (https://doc.qt.io/qt-6/licensing.html), by how their libraries begin.
+GPL = ('CanvasPainter', 'Coap', 'Graphs', 'Grpc', 'HttpServer', 'Lottie', 'Bodymovin', 'Mqtt', 'NetworkAuth', 'Quick3D', 'QuickTimeline',
+       'VirtualKeyboard', 'WaylandCompositor')
+VIEW = {'Core', 'Gui', 'Network', 'OpenGL', 'Qml', 'Quick', 'QuickControls2'}
 # The programs, the configuration each is built over, and all of Qt it may link.
 PROGRAMS = {
     'core': ('recording', {'Core'}),
     'recording': ('recording', {'Core', 'Sql'}),
     'reading': ('reading', {'Core', 'Network'}),
+    # A plot. Qt Canvas Painter (GPLv3 or commercial) comes with it, and brings Qt Widgets, unless the package is without.
+    'plot': ('view', VIEW | {'CanvasPainter', 'Widgets'}),
+    'plot-processor': ('processor', VIEW),
 }
 
 
@@ -130,12 +139,14 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     tree = args.ux_build.resolve() if args.ux_build else out / 'ux-build'
     cxx, cmake, ninja = (str(Path(shutil.which(tool) or tool).absolute()) for tool in (args.cxx, args.cmake, args.ninja))
-    environment = dict(os.environ, QT_FORCE_STDERR_LOGGING='1')
+    environment = dict(os.environ, QT_FORCE_STDERR_LOGGING='1', QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software')
+    if os.name == 'nt':
+        environment['QT_QPA_FONTDIR'] = str(Path(os.environ.get('WINDIR', r'C:\Windows')) / 'Fonts')
     environment['PATH'] = os.pathsep.join((str(Path(cxx).parent), str(qt / 'bin'), environment.get('PATH', '')))
     report = {'passed': False, 'layers': 0, 'packages': {}, 'programs': {}}
 
-    def run(name, command):
-        result = subprocess.run([str(part) for part in command], cwd=out, env=environment, encoding='utf8', errors='replace',
+    def run(name, command, env=environment):
+        result = subprocess.run([str(part) for part in command], cwd=out, env=env, encoding='utf8', errors='replace',
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=3600)
         (out / (name + '.log')).write_text(result.stdout, encoding='utf8')
         print(f'{name}: {result.returncode}', flush=True)
@@ -143,26 +154,46 @@ def main():
             raise RuntimeError(f'{name} failed:\n{result.stdout[-8000:]}')
         return result.stdout
 
-    def flags(*prefixes):
+    def flags(name, *prefixes):
         # Nothing remembered of the configuration before.
-        return ['-U', 'Telemetry*_DIR', '-U', 'COMPONENTS', '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_CXX_COMPILER=' + cxx,
+        return ['-U', 'Telemetry*_DIR', '-U', 'COMPONENTS', '-U', 'TELEMETRY_UX_BUILD_CANVAS_PAINTER',
+                '-DCMAKE_DISABLE_FIND_PACKAGE_Qt6CanvasPainter=' + ('ON' if name == 'processor' else 'OFF'),
+                '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_CXX_COMPILER=' + cxx,
                 '-DCMAKE_MAKE_PROGRAM=' + ninja, '-DCMAKE_PREFIX_PATH=' + ';'.join(map(str, prefixes)),
                 '-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF', '-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF']
+
+    def given(name, program, package):
+        """The modules of Qt a program takes along when it is given to others, and what it says when it runs so: on
+        Windows from the folder windeployqt makes, with nothing else in reach; elsewhere what it loads."""
+        plot = HERE.parent / 'qml_package/OwnPlot.qml'
+        if os.name != 'nt':
+            return set(re.findall(r'libQt6(\w+)\.so', run(name + '-loads', ['ldd', program]))), run(name + '-run', [program, plot])
+        folder = out / 'given' / name
+        folder.mkdir(parents=True)
+        shutil.copyfile(program, folder / program.name)
+        # Without the plugins for a debugger: one of them brings a part of Qt Quick 3D, which is under the GPL too.
+        run(name + '-deploy', [qt / 'bin/windeployqt.exe', '--release', '--no-translations', '--compiler-runtime', '--skip-plugin-types', 'qmltooling',
+                               '--qmldir', plot.parent, '--qmlimport', package / 'lib/qml', folder / program.name])
+        # Only a check needs this one.
+        shutil.copyfile(qt / 'plugins/platforms/qoffscreen.dll', folder / 'platforms/qoffscreen.dll')
+        alone = dict(environment, PATH=str(Path(os.environ.get('SYSTEMROOT', r'C:\Windows')) / 'System32'))
+        text = run(name + '-run', [folder / program.name, plot], alone)
+        return {each.stem[3:] for each in folder.rglob('Qt6*.dll')}, text
 
     try:
         quoted()
         report['names'] = words()
         report['layers'] = layers()
         for name, (with_sdk, options, has, default) in CONFIGURATIONS.items():
-            chosen = dict(each.split('=') for each in options.split())
+            chosen = {**dict.fromkeys(('INSPECTOR', 'CONFIGURATOR', 'DYNAMIC_CONFIGURATOR', 'QT_CONNECTION', 'READING', 'RECORDING', 'SERIAL'), 'OFF'),
+                      **dict(each.split('=') for each in options.split())}
             prefix = out / 'packages' / name
             under = (sdk, qt) if with_sdk else (qt,)
-            run(name + '-configure', [cmake, '-S', ROOT, '-B', tree, *flags(*under), '-DCMAKE_INSTALL_PREFIX=' + str(prefix),
-                                      *(f'-DTELEMETRY_UX_BUILD_{each}={chosen.get(each, "OFF")}' for each in
-                                        ('INSPECTOR', 'CONFIGURATOR', 'DYNAMIC_CONFIGURATOR', 'QT_CONNECTION', 'READING', 'RECORDING', 'SERIAL'))])
+            run(name + '-configure', [cmake, '-S', ROOT, '-B', tree, *flags(name, *under), '-DCMAKE_INSTALL_PREFIX=' + str(prefix),
+                                      *(f'-DTELEMETRY_UX_BUILD_{each}={value}' for each, value in chosen.items())])
             run(name + '-install', [cmake, '--build', tree, '--target', 'install', '--parallel', '2'])
             # Every component by its name: there, or why not.
-            text = run(name + '-found', [cmake, '-S', HERE / 'found', '-B', out / 'found' / name, *flags(prefix, *under),
+            text = run(name + '-found', [cmake, '-S', HERE / 'found', '-B', out / 'found' / name, *flags(name, prefix, *under),
                                          '-DCOMPONENTS=' + ';'.join([*ASKED, 'nonsense'])])
             answers = {each: (found == 'TRUE', why) for each, found, why in re.findall(r'answer\|(\w+)\|(\w+)\|(.*)', text)}
             found = [each for each in ASKED if answers[each][0]]
@@ -183,34 +214,47 @@ def main():
                       if not (qmldir.parent / file).is_file()]
             if absent:
                 raise RuntimeError(f'{name}: its qmldir names files the package does not have: {absent}')
+            # Qt Canvas Painter: not a word of it, in no file and in no library, when the package is built without it.
+            named = [each.relative_to(prefix).as_posix() for each in sorted(prefix.rglob('*'))
+                     if each.is_file() and b'CanvasPainter' in each.read_bytes()]
+            if 'configurator' in has and bool(named) != (name != 'processor'):
+                raise RuntimeError(f'{name}: Qt Canvas Painter is named in {named}')
             # Every header it installs, compiled from it alone.
             headers = sorted(each.relative_to(prefix / 'include').as_posix()
                              for each in (prefix / 'include').rglob('*.h*') if each.suffix in ('.h', '.hpp'))
             if headers:
                 build = out / 'headers' / name
-                run(name + '-headers-configure', [cmake, '-S', HERE / 'headers', '-B', build, *flags(prefix, *under),
+                run(name + '-headers-configure', [cmake, '-S', HERE / 'headers', '-B', build, *flags(name, prefix, *under),
                                                   '-DCOMPONENTS=' + ';'.join(found), '-DHEADERS=' + ';'.join(headers)])
                 run(name + '-headers-build', [cmake, '--build', build])
             report['packages'][name] = {'has': found, 'headers': len(headers),
                                         'says': {each: why.strip() for each, (good, why) in answers.items() if not good}}
         # There, but not what it stands on: which part of what is missing is said.
-        text = run('alone-found', [cmake, '-S', HERE / 'found', '-B', out / 'found/alone', *flags(out / 'packages/reading', qt),
+        text = run('alone-found', [cmake, '-S', HERE / 'found', '-B', out / 'found/alone', *flags('reading', out / 'packages/reading', qt),
                                    '-DCOMPONENTS=reading;core', '-DNAMED_ONLY=ON'])
         if 'answer|reading|FALSE|   reading: it needs values, and it needs the Telemetry SDK\'s workbench' not in text or 'answer|core|TRUE|' not in text:
             raise RuntimeError('Without the SDK it does not say so:\n' + text)
         for name, (configuration, modules) in PROGRAMS.items():
             under = (sdk, qt) if CONFIGURATIONS[configuration][0] else (qt,)
             build = out / 'programs' / name
-            run(f'program-{name}-configure', [cmake, '-S', HERE, '-B', build, *flags(out / 'packages' / configuration, *under), '-DPROGRAM=' + name])
+            run(f'program-{name}-configure', [cmake, '-S', HERE, '-B', build, *flags(configuration, out / 'packages' / configuration, *under),
+                                              '-DPROGRAM=' + name.split('-')[0]])
             run(f'program-{name}-build', [cmake, '--build', build])
             linked = set(re.findall(r'[/\\](?:lib)?Qt6(\w+?)(?:\.dll|\.so|\.a|\.lib|\.framework)', (build / 'build.ninja').read_text(encoding='utf8')))
             linked.discard('EntryPoint')
             if linked != modules:
                 raise RuntimeError(f'{name} links Qt\'s {sorted(linked)}, not {sorted(modules)}')
-            text = run(f'program-{name}-run', [build / ('program' + SUFFIX)])
-            if f'{name} works' not in text:
+            report['programs'][name] = {'links': sorted(linked)}
+            program = build / ('program' + SUFFIX)
+            if name.startswith('plot'):
+                carried, text = given(f'program-{name}', program, out / 'packages' / configuration)
+                if {each for each in carried if each.startswith(GPL)} != modules & {'CanvasPainter'} or 'Quick' not in carried:
+                    raise RuntimeError(f'{name}: given to others it carries Qt\'s {sorted(carried)}')
+                report['programs'][name]['carries'] = sorted(carried)
+            else:
+                text = run(f'program-{name}-run', [program])
+            if ('Own plot package checks=6 passed=1 warnings=0' if name.startswith('plot') else f'{name} works') not in text:
                 raise RuntimeError(f'{name} said:\n{text[-4000:]}')
-            report['programs'][name] = sorted(linked)
         report['passed'] = True
     except BaseException as error:
         report['error'] = str(error)

@@ -20,7 +20,6 @@
 
 namespace telemetry::ux {
 class FollowEdge;
-class TraceCurves;
 class WatchTraces;
 
 // Draws the plotted values of a WatchTraces: the grid, the time of day under
@@ -505,11 +504,12 @@ private:
 	// gaps), the curves as data, and over them (the lanes, the cursor, the box).
 	TraceFrame under_, over_;
 	std::shared_ptr<const TraceCurveList> curveList_;
-	TraceCurves* curvesLayer_ = nullptr;
+	QQuickItem* curvesLayer_ = nullptr;
 	QQuickPaintedItem* overLayer_ = nullptr;
 	// Whether the layer over the curves was given a frame with nothing in it.
 	bool overBlank_ = false;
-	// Whether the window's scene graph has a GPU to stroke the curves.
+	// Whether the window's scene graph has a GPU to stroke the curves, and this build Qt Canvas Painter
+	// to do it with.
 	bool gpuLayers_ = false;
 	// A frame is wanted: set by update(), cleared once composed; and the size
 	// and pixel ratio the frame was composed for.

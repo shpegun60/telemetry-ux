@@ -23,7 +23,7 @@ _telemetry_ux_component(values "@TELEMETRY_UX_BUILD_VALUES@" READING Values NEED
 _telemetry_ux_component(reading "@TELEMETRY_UX_BUILD_READING@" READING Reading NEEDS values QT Core SDK qt_connection)
 _telemetry_ux_component(recording "@TELEMETRY_UX_BUILD_RECORDING@" RECORDING Recording QT Core Sql)
 _telemetry_ux_component(configurator "@TELEMETRY_UX_BUILD_CONFIGURATOR@" CONFIGURATOR ""
-    NEEDS core QT Core Qml Quick QuickControls2 CanvasPainter)
+    NEEDS core QT Core Qml Quick QuickControls2 @TELEMETRY_UX_CANVAS_PAINTER_MODULE@)
 # The style is installed and exported with the panels: the name makes `COMPONENTS configurator style` work.
 _telemetry_ux_component(style "@TELEMETRY_UX_BUILD_CONFIGURATOR@" CONFIGURATOR "" NEEDS configurator)
 _telemetry_ux_component(dynamic_configurator "@TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR@" DYNAMIC_CONFIGURATOR Dynamic
