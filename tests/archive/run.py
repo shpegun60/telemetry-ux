@@ -357,6 +357,23 @@ def folder_checks(archive, work):
     code, said = desk.run()
     expect(code == 0 and desk.whole('between') and len(desk.builds) == builds, 'the next start only puts it in its place', said)
 
+    # Cut off half way, and then started from the archive of another version, whose build fails: what is there is whole.
+    desk.stamp, calls = 'half', []
+
+    def third(source, target):
+        calls.append(source)
+        if len(calls) == 3:
+            raise KeyboardInterrupt
+        move(source, target)
+    desk.tool.create_project.move = third
+    code, said = desk.run('--again')
+    desk.tool.create_project.move, wanted = move, desk.tool.wanted
+    expect(code == 1 and 'Start this file again: it ends that.' in said, 'stopped half way into its place', said)
+    desk.tool.wanted, desk.during = (lambda *of: {**wanted(*of), 'uxRevision': 'another'}), fails
+    code, said = desk.run()
+    desk.tool.wanted, desk.during = wanted, None
+    expect(code == 1 and 'It could not be built' in said and desk.whole('half'), 'another version begins with a whole one', said)
+
     # --- No room for the build: said before anything is made.
     before, desk.tool.NEEDS_BYTES = tree(desk.target), 1 << 60
     code, said = desk.run('--again')
