@@ -385,7 +385,7 @@ void descriptorColumns(QObject* root, const QString& folder)
 	      stripText("Path").isEmpty() && stripText("Kind").isEmpty());
 	// In a plain window, on the ground it paints itself.
 	{
-		const auto found = plain_contrast::look(window, qobject_cast<QQuickItem*>(viewer));
+		const auto found = plain_contrast::settled(window, qobject_cast<QQuickItem*>(viewer));
 		for (const auto& each : found.unreadable)
 			std::fprintf(stderr, "the viewer, in a plain window: %s\n", qPrintable(each));
 		CHECK(found.looked > 5 && found.unreadable.isEmpty());
@@ -2010,7 +2010,7 @@ int main(int argc, char** argv)
 	// Its window is a plain one: in the desktop's colours every text is readable all the same.
 	const auto readable = [root](const char* panel) {
 		auto* window = qobject_cast<QQuickWindow*>(root);
-		const auto found = plain_contrast::look(window, qobject_cast<QQuickItem*>(child(root, panel)));
+		const auto found = plain_contrast::settled(window, qobject_cast<QQuickItem*>(child(root, panel)));
 		for (const auto& each : found.unreadable)
 			std::fprintf(stderr, "%s, in a plain window: %s\n", panel, qPrintable(each));
 		return found.looked > 0 && found.unreadable.isEmpty();

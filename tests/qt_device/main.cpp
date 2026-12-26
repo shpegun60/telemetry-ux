@@ -2,8 +2,11 @@
 // device runs as the program it is, and the window, its files unchanged, is worked
 // by hand - connected in its bar, a value, a write, the C++ class, a device that has
 // not all the names, one that is taken by another program, one stopped and started
-// again. And the device alone: what it takes and refuses, whoever asks. MIT.
+// again; everything pressed on a device that counts what it is asked to change. And the
+// device alone: what it takes and refuses, whoever asks. Built with STARTER_ONLY_SHOWS
+// the window has no `allowChanges: true`, and nothing pressed may reach the device. MIT.
 #include "Device.hpp"
+#include "Heating.hpp"
 #include <Telemetry/Program.hpp>
 #include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
@@ -68,6 +71,31 @@ bool await(const std::function<bool()>& done, int milliseconds = 10000)
 	return done();
 }
 
+// A device that counts what it is asked to change, and may say no.
+namespace counted {
+float reading = 19, limit = 21.5F;
+int writes = 0, calls = 0;
+bool refuses = false;
+float get() noexcept { return limit; }
+telemetry::WriteResult set(float value) noexcept
+{
+	++writes;
+	if (refuses)
+		return telemetry::WriteResult::InvalidValue;
+	limit = value;
+	return telemetry::WriteResult::Applied;
+}
+telemetry::CommandResult restart() noexcept
+{
+	++calls;
+	return refuses ? telemetry::CommandResult::Unavailable : telemetry::CommandResult::Executed;
+}
+constexpr telemetry::Model model{telemetry::group("room", telemetry::field("Temperature", std::cref(reading)),
+                                                  telemetry::field<&get, &set>("Limit").range(5, 30)),
+                                 telemetry::group("system", telemetry::command<&restart>("Restart"))};
+} // namespace counted
+
+#ifndef STARTER_ONLY_SHOWS
 // The device's own rules hold for every program that writes to it.
 void device()
 {
@@ -83,8 +111,10 @@ void device()
 	CHECK(own.restart() == telemetry::CommandResult::Executed && own.uptime == 0);
 }
 
+#endif
+
 // The device's program; the port it says it answers on.
-int start(QProcess& program, const QString& path, int port)
+[[maybe_unused]] int start(QProcess& program, const QString& path, int port)
 {
 	program.start(path, {QString::number(port)});
 	CHECK(program.waitForStarted(10000) && program.waitForReadyRead(10000));
@@ -157,6 +187,101 @@ struct Window {
 	}
 };
 
+// Every control of the window's own, by the mouse and by the keyboard, whether it is off
+// or not, and the C++ class by itself, as a script of the program would call it.
+int pressEverything(const Window& open)
+{
+	int pressed = 0;
+	const std::function<void(QQuickItem*)> walk = [&](QQuickItem* item) {
+		// The bar and the plot are the library's, and held elsewhere.
+		if (!item->isVisible() || item->objectName().startsWith(QStringLiteral("connection")) || item->objectName() == QStringLiteral("telemetryPlot"))
+			return;
+		const bool slides = item->property("stepSize").isValid() && item->property("from").isValid();
+		if (slides || item->metaObject()->indexOfSignal("clicked()") >= 0) {
+			++pressed;
+			const auto at = item->mapToScene(QPointF(item->width() * (slides ? 0.8 : 0.5), item->height() / 2)).toPoint();
+			QTest::mouseClick(open.shown, Qt::LeftButton, {}, at);
+			QTest::qWait(150);
+			if (item->isEnabled())
+				item->forceActiveFocus(Qt::TabFocusReason);
+			QTest::keyClick(open.shown, slides ? Qt::Key_Left : Qt::Key_Space);
+			QTest::qWait(150);
+			return;
+		}
+		const auto children = item->childItems();
+		for (auto* child : children)
+			walk(child);
+	};
+	walk(open.shown->contentItem());
+	auto* heating = open.shown->findChild<Heating*>();
+	CHECK(heating);
+	heating->warmer();
+	QTest::qWait(300);
+	return pressed;
+}
+
+void everything()
+{
+	static tcp::DeviceServer<counted::model, {.pushFields = 4}> server;
+	qt::DeviceListener listener{server};
+	CHECK(listener.listen(0));
+	Window open;
+	open.connect(listener.port());
+	auto& limit = open.at<ux::TelemetryField>("room/Limit");
+	CHECK(await([&] { return open.session->connected() && limit.available(); }));
+	QTest::qWait(200);
+	const int pressed = pressEverything(open);
+	std::fprintf(stderr, "%d controls pressed: %d writes, %d calls\n", pressed, counted::writes, counted::calls);
+	CHECK(pressed == 3);
+	auto* heating = open.shown->findChild<Heating*>();
+#ifdef STARTER_ONLY_SHOWS
+	CHECK(!open.session->allowChanges() && counted::writes == 0 && counted::calls == 0 && counted::limit == 21.5F);
+	CHECK(!open.saying(QStringLiteral("Warmer"))->isEnabled() && !open.saying(QStringLiteral("Restart"))->isEnabled());
+	CHECK(heating->property("said") == QStringLiteral("This program does not change the device."));
+#else
+	// The same presses do reach a device where the program may change it.
+	CHECK(open.session->allowChanges() && counted::writes >= 3 && counted::calls >= 1 && heating->property("said") == QStringLiteral("done"));
+
+	// What was done last is what the window says of, whoever did it.
+	const auto shown = [&](const char* words) { return open.saying(QString::fromUtf8(words)) != nullptr; };
+	auto* slider = seen(open.shown->contentItem(), [](QQuickItem* each) { return each->property("from").isValid() && each->property("stepSize").isValid(); });
+	const auto slide = [&] {
+		slider->forceActiveFocus(Qt::TabFocusReason);
+		QTest::keyClick(open.shown, Qt::Key_Left);
+		CHECK(await([&] { return !limit.writing(); }));
+		QTest::qWait(100);
+	};
+	const auto warmer = [&] { open.press(open.saying(QStringLiteral("Warmer"))); };
+	const auto restart = [&] { open.press(open.saying(QStringLiteral("Restart"))); };
+	auto& command = open.at<ux::TelemetryCommand>("system/Restart");
+	warmer();
+	CHECK(await([&] { return shown("done"); }));
+	slide();
+	CHECK(limit.writeOutcome() == ux::Outcome::Done && !shown("done"));
+	warmer();
+	CHECK(await([&] { return shown("done"); }));
+	counted::refuses = true;
+	slide();
+	CHECK(!limit.writeOutcomeText().isEmpty() && open.saying(limit.writeOutcomeText()) && !shown("done"));
+	warmer();
+	CHECK(await([&] { return shown("the device does not take this value"); }));
+	restart();
+	CHECK(await([&] { return !command.outcomeText().isEmpty() && open.saying(command.outcomeText()); }) && !shown("the device does not take this value"));
+	counted::refuses = false;
+	const auto refused = command.outcomeText();
+	slide();
+	CHECK(limit.writeOutcome() == ux::Outcome::Done && !open.saying(refused));
+	// A class whose answer is not there yet does not say the one of before.
+	warmer();
+	CHECK(!shown("done") && await([&] { return shown("done"); }));
+	restart();
+	CHECK(await([&] { return command.outcome() == ux::Outcome::Done && !shown("done"); }));
+#endif
+	open.session->close();
+	CHECK(await([&] { return !open.session->connected(); }));
+}
+
+#ifndef STARTER_ONLY_SHOWS
 void window(const QString& path)
 {
 	const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS");
@@ -197,10 +322,8 @@ void window(const QString& path)
 	// Up to the end of the range: the device says no, and so does the window.
 	CHECK(limit.write(30) && await([&] { return !limit.writing() && limit.value().toDouble() == 30; }));
 	open->press(open->saying(QStringLiteral("Warmer")));
-	CHECK(await([&] { return open->saying(QStringLiteral("done")) == nullptr; }) && limit.value().toDouble() == 30);
-	auto* said = seen(open->shown->contentItem(), [](QQuickItem* each) { return each->property("text").toString().contains(QStringLiteral("device")) && each->objectName().isEmpty(); });
-	CHECK(said);
-	std::fprintf(stderr, "past the range: %s\n", qPrintable(said->property("text").toString()));
+	CHECK(await([&] { return open->saying(QStringLiteral("the device does not take this value")) != nullptr; }));
+	CHECK(!open->saying(QStringLiteral("done")) && limit.value().toDouble() == 30);
 
 	// The Command, and the plot with both values.
 	open->press(open->saying(QStringLiteral("Restart")));
@@ -259,9 +382,12 @@ void window(const QString& path)
 	CHECK(await([&] { return session.connected() && open->item("connectionMissing"); }));
 	CHECK(open->item("connectionMissing")->property("text") == QStringLiteral("This device has no room/Limit and system/Restart"));
 	CHECK(!slider->isEnabled() && !open->saying(QStringLiteral("Restart"))->isEnabled());
-	open->press(open->saying(QStringLiteral("Warmer")));
-	CHECK(await([&] { return open->saying(QStringLiteral("No endpoint at path \"room/Limit\"")) != nullptr; }));
-	// The C++ class's mistake is in the log too, once.
+	// A name in C++ that the device does not have is said, and in the log too, once.
+	CHECK(!open->saying(QStringLiteral("Warmer"))->isEnabled());
+	auto* heating = open->shown->findChild<Heating*>();
+	CHECK(heating);
+	heating->warmer();
+	CHECK(await([&] { return heating->property("said") == QStringLiteral("No endpoint at path \"room/Limit\""); }));
 	CHECK(unnamed == QStringList(QStringLiteral("Telemetry: No endpoint at path \"room/Limit\"")));
 	if (!shots.isEmpty()) {
 		QTest::qWait(300);
@@ -270,6 +396,7 @@ void window(const QString& path)
 	session.close();
 	CHECK(await([&] { return !session.connected(); }));
 }
+#endif
 } // namespace
 
 int main(int argc, char** argv)
@@ -283,9 +410,12 @@ int main(int argc, char** argv)
 	QGuiApplication::setOrganizationName(QStringLiteral("Own"));
 	QGuiApplication::setApplicationName(QStringLiteral("Thermostat"));
 	ux::useTelemetryStyle();
+#ifndef STARTER_ONLY_SHOWS
 	CHECK(application.arguments().size() == 2);
 	device();
 	window(application.arguments().at(1));
+#endif
+	everything();
 	std::printf("Qt device checks=%u warnings=%u\n", checks, warnings);
 	return warnings == 0 ? 0 : 1;
 }

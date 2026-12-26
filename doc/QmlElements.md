@@ -85,7 +85,8 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
   never sent), `Unknown` (the reply was lost: **it may have been done**), `None` meanwhile.
 - **`allowChanges` of the session is the program's one gate** for writes, Commands and
   Services. Off, as it is by default, nothing here changes a device. A panel still
-  asks the person for each connection.
+  asks the person for each connection. C++ of the program's own that writes or calls through
+  `connection` goes past it, and asks `allowChanges()` first.
 - **Nothing is refused silently and nothing is repeated by itself.** A write or a call
   that was not made says why (`writeOutcomeText`, `outcomeText`; a call made while another is
   still on its way says so, and `finished()` is not told for it), and returns `false`; a lost
@@ -110,7 +111,7 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 | `trying` | there is no device and it is being looked for: an attempt runs, or `reconnectInterval` will make the next. It does not come and go with each attempt, as `connecting` does. May still change |
 | `missing` | the paths that elements of this session name and this device does not have, or has as something else: a value, an array, a Command, a Service, a plot's curve, a recorded value. Empty while no device is connected. May still change |
 | `deviceName` | the name the device says it has |
-| `allowChanges` | whether this program may change a device at all; off by default |
+| `allowChanges` | whether this program may change a device at all; off by default. The elements and the panels ask it; C++ through `connection` has to ask it itself |
 | `fieldInterval` | how often the fields are read that say no interval of their own: 500 |
 | `watchPaths` | what the Watchlist holds once the first device is there; a group's path gives all its values |
 | `arrayPaths` | the paths of the device's arrays of numbers, those inside a struct and the rows of a matrix too, in the Device tree's order; the first 1,024 of more. **May still change** |

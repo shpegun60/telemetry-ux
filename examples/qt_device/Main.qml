@@ -14,6 +14,7 @@ TelemetryWindow {
     TelemetryField { id: limit; session: Device; path: "room/Limit" }
     TelemetryCommand { id: restart; session: Device; path: "system/Restart" }
     Heating { id: heating; session: Device }
+    property var last: null // what was used last: the line under the buttons says what became of it
 
     ColumnLayout {
         anchors { fill: parent; margins: Type.padding }
@@ -27,13 +28,16 @@ TelemetryWindow {
             Slider {
                 from: limit.low ?? 0; to: limit.high ?? 1; value: limit.wanted ?? 0
                 enabled: limit.writable && limit.value !== undefined
-                onMoved: limit.write(value)
+                onMoved: { last = limit; limit.write(value) }
             }
             Label { text: limit.text + " " + limit.unit }
-            Button { text: "Warmer"; enabled: Device.connected; onClicked: heating.warmer() }
-            Button { text: "Restart"; enabled: restart.available; onClicked: restart.execute() }
+            Button { text: "Warmer"; enabled: limit.writable; onClicked: { last = heating; heating.warmer() } }
+            Button { text: "Restart"; enabled: restart.available; onClicked: { last = restart; restart.execute() } }
         }
-        Label { text: heating.said || limit.writeOutcomeText || restart.outcomeText; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        Label {
+            text: last === limit ? limit.writeOutcomeText : last === restart ? restart.outcomeText : last === heating ? heating.said : ""
+            wrapMode: Text.Wrap; Layout.fillWidth: true
+        }
         TelemetryPlot { session: Device; paths: ["room/Temperature", "room/Limit"]; Layout.fillWidth: true; Layout.fillHeight: true }
     }
 }

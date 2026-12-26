@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 import tarfile
 
 
@@ -400,21 +401,34 @@ Do not place user code inside a code-generator-owned output directory.
     return files
 
 
+class Options(argparse.ArgumentParser):
+    """Its refusals are answers too where a program asked for data (--json)."""
+
+    def error(self, message):
+        if self.as_data:
+            raise Refused('refused', message)
+        super().error(message)
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = Options(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--target', required=True, choices=(*QT_TARGETS, 'web-device'))
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--name', required=True)
     for option in ('sdk-prefix', 'ux-prefix', 'qt-prefix', 'sdk-package', 'ux-package'):
         parser.add_argument('--' + option, type=Path)
     parser.add_argument('--json', action='store_true', help='answer to a program: a state by name, its facts and the words')
-    args = parser.parse_args(argv)
+    parser.as_data = '--json' in (sys.argv[1:] if argv is None else argv)
 
     def answer(state, words, **facts):
         # ASCII only, so no code page of a pipe can change it.
         print(json.dumps({'state': state, 'facts': facts, 'detail': words}, indent=2))
         return 0 if state == 'created' else 1
 
+    try:
+        args = parser.parse_args(argv)
+    except Refused as error:
+        return answer(error.state, str(error))
     try:
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,63}', args.name) or args.name.casefold() in RESERVED:
             raise Refused('bad-name', '--name must be a non-reserved ASCII identifier of 1..64 characters', name=args.name)

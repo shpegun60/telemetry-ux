@@ -244,8 +244,9 @@ QString TelemetrySession::problem() const
 // the reason would come and go.
 void TelemetrySession::remember()
 {
-	// In open() the session still tells the reason of before, for the last time.
-	if (openedAnew_)
+	// In open() the session still tells the reason of before, for the last time. And a
+	// connection the program opens is not tried again from here: each attempt is a new one.
+	if (openedAnew_ || !own_)
 		return;
 	if (session_.ready() || session_.filesOnly())
 		lastProblem_.clear();

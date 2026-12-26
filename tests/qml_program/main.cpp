@@ -243,6 +243,25 @@ void reason()
 	session.close();
 }
 
+// Over a connection of the program's own nobody here tries again: every attempt is the
+// program's, perhaps at another address, and has no reason but its own.
+void program()
+{
+	qt::ConnectionSession connection;
+	ux::QtConnectionBinding binding(&connection);
+	auto* provider = binding.createProvider();
+	ux::TelemetrySession session(connection, binding, *provider);
+	CHECK(session.problem().isEmpty() && session.status() == ux::Status::Idle);
+	CHECK(connection.connectTcpReference(QStringLiteral("127.0.0.1"), nobody()));
+	CHECK(await([&] { return !session.connecting(); }, 30000) && !session.problem().isEmpty() && session.status() == ux::Status::Failed);
+	CHECK(connection.connectTcpReference(QStringLiteral("127.0.0.1"), nobody()) && session.connecting());
+	std::printf("  while the next attempt runs: '%s'\n", qPrintable(session.problem()));
+	CHECK(session.problem().isEmpty());
+	// Ended by the program: nothing failed.
+	connection.disconnect();
+	CHECK(await([&] { return !session.connecting(); }) && session.problem().isEmpty() && session.status() == ux::Status::Idle);
+}
+
 // The network: an address and a port typed, Enter, the state, what is missing, the end.
 void network()
 {
@@ -402,6 +421,17 @@ void serial()
 	Uart::said = {QString{}, QStringLiteral("STM32 STLink")};
 	CHECK(await([&] { return !shown.item("connectionHint"); }) && uart->portName() == QStringLiteral("/dev/ttyACM0") &&
 	      port->property("editText") == QStringLiteral("/dev/ttyACM0"));
+	// Another name of a port that is there: nothing is known against it, so nothing is said.
+	uart->setPortName(QStringLiteral("/dev/serial/by-id/usb-STMicroelectronics_STLINK-V3-if02"));
+	checks::calm(shown.window);
+	CHECK(!shown.item("connectionHint"));
+#ifdef Q_OS_WIN
+	uart->setPortName(QStringLiteral("com3"));
+	checks::calm(shown.window);
+	CHECK(!shown.item("connectionHint"));
+#endif
+	uart->setPortName(QStringLiteral("COM4"));
+	CHECK(await([&] { return shown.text("connectionHint").contains(QStringLiteral("does not list this port")); }));
 	// None there at all.
 	Uart::there = Uart::said = {};
 	uart->setPortName({});
@@ -448,6 +478,33 @@ void back()
 		shown.close();
 		turn(shown, false);
 		turn(shown, true);
+	}
+	// The program chooses, for one bar and another over the same session: the fields say what is opened.
+	{
+		Shown shown(bar("[dev.uart]") + QStringLiteral("\nTelemetryConnectionBar { session: dev; category: \"\"; Layout.fillWidth: true; links: [dev.uart] }"),
+		            QStringLiteral("readonly property Uart uart: Uart { objectName: \"uart\"; portName: \"COM6\"; baudRate: 57600 }"));
+		auto* uart = shown.root->findChild<Uart*>(QStringLiteral("uart"));
+		CHECK(uart && !shown.item("connectionSerialPort"));
+		shown.session->setLink(uart);
+		checks::calm(shown.window);
+		int bars = 0;
+		const std::function<void(QQuickItem*)> look = [&](QQuickItem* item) {
+			if (!item->isVisible())
+				return;
+			const auto name = item->objectName();
+			if (name == QStringLiteral("connectionSerialPort") || name == QStringLiteral("connectionBaudRate")) {
+				++bars;
+				std::printf("  %s: '%s'\n", qPrintable(name), qPrintable(item->property("editText").toString()));
+				CHECK(item->property("editText") == (name == QStringLiteral("connectionBaudRate") ? QStringLiteral("57600") : QStringLiteral("COM6")));
+			}
+			for (auto* child : item->childItems())
+				look(child);
+		};
+		look(shown.window->contentItem());
+		CHECK(bars == 4);
+		shown.session->setLink(nullptr);
+		checks::calm(shown.window);
+		CHECK(shown.item("connectionAddress") && !shown.item("connectionSerialPort"));
 	}
 	// The list goes and comes, and the link in it is destroyed: the network is there all the while.
 	Shown shown(bar("many.ways") + QStringLiteral("\nItem { id: many; objectName: \"many\"; property list<TelemetryLink> ways }"));
@@ -724,7 +781,7 @@ ApplicationWindow {
 		CHECK(await([&] { return provider.addBatchPaths({QStringLiteral("room/Limit")}).value(QStringLiteral("added")).toInt() == 1; }));
 		QTest::qWait(500);
 		checks::calm(window);
-		const auto found = plain_contrast::look(window, visual(window->contentItem(), "place"));
+		const auto found = plain_contrast::settled(window, visual(window->contentItem(), "place"));
 		if (!shots.isEmpty())
 			(void)window->grabWindow().save(shots + QStringLiteral("/plain-%1.png").arg(QLatin1String(name)));
 		std::printf("  %s: %d texts\n", name, found.looked);
@@ -822,7 +879,7 @@ int main(int argc, char** argv)
 	QCoreApplication::setApplicationName(QStringLiteral("ProgramCheck"));
 	ux::useTelemetryStyle();
 	return checks::run("Qml program", application.arguments().value(1),
-	                   {{"missing", missing}, {"reason", reason}, {"network", network}, {"steady", steady}, {"named", named},
+	                   {{"missing", missing}, {"reason", reason}, {"program", program}, {"network", network}, {"steady", steady}, {"named", named},
 	                    {"serial", serial}, {"back", back}, {"memory", memory}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere},
 	                    {"plain", plainWindow}, {"first", first}});
 }
