@@ -214,6 +214,7 @@ Q_SIGNALS:
 	// Once for every event, an operation when its outcome is known: {number, time, timeText,
 	// severity, source, kind, path, values, text, detail, line}, as the roles. May still change.
 	void added(const QVariantMap& line);
+	// These three may still change.
 	void clearedChanged();
 	void lastChanged();
 	void deviceChanged();
@@ -306,6 +307,7 @@ public:
 
 Q_SIGNALS:
 	void filterChanged();
+	// May still change.
 	void logChanged();
 
 protected:
@@ -400,7 +402,7 @@ public:
 
 Q_SIGNALS:
 	void countsChanged();
-	// Anything of any of them. May still change.
+	// Anything of any of them; and what a view was pressed for (offer). These three may still change.
 	void changed();
 	void fixAsked(const QString& key);
 	void placeAsked(const QString& key);

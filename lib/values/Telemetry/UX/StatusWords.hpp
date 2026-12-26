@@ -80,7 +80,7 @@ QString said(client::Status status, client::Operation operation, std::uint8_t di
 // connection, not the device.
 [[nodiscard]] QString notSentWhy(client::Status status);
 // A line of the Log for what was not done, "not sent · m/Rate is read-only": a reason that may be a sentence
-// elsewhere, about the thing at that path, after the verb.
+// elsewhere, about the thing at that path, after the verb. May still change.
 [[nodiscard]] QString because(const QString& verb, QString why, const QString& path);
 } // namespace telemetry::ux::status_words
 

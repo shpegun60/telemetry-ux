@@ -61,7 +61,7 @@ public:
 	virtual void arrived(const WatchFrame& frame) = 0;
 };
 
-// What became of a write, for whoever keeps a log of them.
+// What became of a write, for whoever keeps a log of them. May still change.
 struct WriteNews {
 	// The write's own, the same in everything that is said of it.
 	quint64 number = 0;
@@ -104,7 +104,7 @@ public:
 	// Told of each write: that it is on its way, how it ended, and after a refusal once more, with what the
 	// device holds instead. Of several to one path only the one that is sent. One asked while no device
 	// is connected is told of to nobody but the caller. From inside this reader's work: it is written
-	// down there, and nothing else done.
+	// down there, and nothing else done. May still change.
 	void tellWrites(std::function<void(const WriteNews& news)> hear);
 
 private:

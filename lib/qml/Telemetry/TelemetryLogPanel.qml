@@ -12,6 +12,7 @@
 // - Copy and Save as… take the open event or what is shown, with their day. Clear can be undone.
 //
 // May still change. MIT.
+import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -437,6 +438,8 @@ ThemedPane {
         objectName: "logSaveDialog"
         property string captured: ""
         property int events: 0
+        // Where a person looks for it, not where the program was started; then where the last one went.
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
         fileMode: FileDialog.SaveFile
         nameFilters: [qsTr("Text (*.txt)")]
         defaultSuffix: "txt"
