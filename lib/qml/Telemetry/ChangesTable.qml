@@ -134,7 +134,9 @@ Rectangle {
         y: 1 + heads.height
         width: parent.width - 2
         // Many scroll, and what stands under the table stays in sight; the half row at the edge says that there are more.
-        height: Math.min(contentHeight, Math.round(Type.rowHeight * (own.wide || !table.advising && own.inColumns ? 8.5 : 12.5)))
+        // One more than fits is shown too: it takes hardly more than the half of it.
+        readonly property int most: Math.round(Type.rowHeight * (own.wide || !table.advising && own.inColumns ? 8.5 : 12.5))
+        height: contentHeight <= most + 1.5 * Type.rowHeight ? contentHeight : most
         clip: contentHeight > height
         model: own.rows
         boundsBehavior: Flickable.StopAtBounds
