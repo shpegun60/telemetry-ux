@@ -325,9 +325,17 @@ FocusScope {
             rows.pickRange(anchorRow, row, true)
             setCurrent(row, columnAt(x))
         }
-        // A column's cells as laid out so far, in whichever part has it.
+        // The widest cell of each column, by its id, since these rows are shown.
+        property var widest: ({})
+        function forget() { widest = ({}) }
+        // A column's cells as laid out so far, in whichever part has it. Never
+        // narrower again: a bar that hides the widest row would make the
+        // column fit, go, and bring the row back, without an end.
         function measured(column) {
-            return Math.max(table.implicitColumnWidth(column), fixed.implicitColumnWidth(column), 0)
+            const id = idAt(column)
+            const cells = Math.max(table.implicitColumnWidth(column), fixed.implicitColumnWidth(column), widest[id] || 0)
+            widest[id] = cells
+            return cells
         }
         function widthOf(column) {
             const cells = measured(column)
@@ -341,6 +349,15 @@ FocusScope {
             if (characters > 0)
                 return Math.ceil(Math.max(characters * fixedMetrics.averageCharacterWidth + Type.groupSpacing, heading))
             return Math.min(420, Math.max(cells, heading, 72))
+        }
+        // Whether the columns that scroll need more than this width.
+        function wider(room) {
+            void widthTick
+            void columnLayout.revision
+            let left = room + table.columnSpacing
+            for (let column = stayShown; column < table.columns && left >= 0; ++column)
+                left -= widthOf(column) + table.columnSpacing
+            return left < 0
         }
         function relayout() {
             if (table && fixed) {
@@ -456,6 +473,14 @@ FocusScope {
     Connections {
         target: columnLayout
         function onChanged() { arrangeLater.restart() }
+    }
+    onRowsChanged: own.forget()
+    Connections {
+        target: pane.rows
+        ignoreUnknownSignals: true
+        function onModelReset() { own.forget() }
+        // Another filter: other rows.
+        function onShownChanged() { own.forget() }
     }
     onColumnIdsChanged: arrangeLater.restart()
     function applyArranged() {
@@ -884,10 +909,11 @@ FocusScope {
             readonly property real scrollingX: own.stayShown > 0 ? fixedWidth + 1 : 0
             readonly property real rowsHeight: table.rows * (Type.rowHeight + table.rowSpacing)
             // A bar takes room, which may call for the other one.
+            // From the columns' own widths: the view's contentWidth follows what
+            // it has laid out, which follows the bars, and that has no end.
             readonly property bool needVertical: rowsHeight - table.rowSpacing
-                > height - (table.contentWidth > width - scrollingX ? across.implicitHeight : 0)
-            readonly property bool needHorizontal:
-                table.contentWidth > width - scrollingX - (needVertical ? down.implicitWidth : 0)
+                > height - (own.wider(width - scrollingX) ? across.implicitHeight : 0)
+            readonly property bool needHorizontal: own.wider(width - scrollingX - (needVertical ? down.implicitWidth : 0))
 
             Item {
                 id: rowsArea
@@ -929,7 +955,10 @@ FocusScope {
                     // A zoom changes the row height: the rows already laid out follow it.
                     Connections {
                         target: Type
-                        function onRowHeightChanged() { Qt.callLater(own.relayout) }
+                        function onRowHeightChanged() {
+                            own.forget()
+                            Qt.callLater(own.relayout)
+                        }
                     }
                     objectName: own.viewName
                     Accessible.role: Accessible.Table

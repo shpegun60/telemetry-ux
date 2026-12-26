@@ -46,6 +46,8 @@
 #include <QThread>
 
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -53,6 +55,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <thread>
 namespace qt = telemetry::integration::qt;
 namespace tcp = telemetry::integration::tcp;
 using telemetry::ux::DeviceFilesModel;
@@ -61,6 +64,8 @@ using telemetry::ux::DeviceFileTransfers;
 namespace {
 unsigned checks = 0;
 QStringList warnings;
+// Called when Qt says that a layout goes round without an end.
+std::function<void()> endless;
 
 void check(bool ok, int line)
 {
@@ -1952,6 +1957,110 @@ void tableSelection(const QString& folder)
 		CHECK(find < 100 && filter < 100 && sort < 100 && all < 100 && sortAll < 100);
 	}
 }
+
+// A table at every width: its bars take room, and a bar that comes or goes may
+// change what is laid out. That has to end: once it did not, and the window
+// stood still for good. Qt tells of some such rounds ("polish() loop") and not
+// of others, so a frame that takes ten seconds counts as one too.
+void tableWidths(const QString& folder)
+{
+	struct Shape {
+		int columns, rows, widest;
+		bool first = false;
+	};
+	// The widest value in a row which the bar below may hide, of the column
+	// that stays as well; and in none.
+	const Shape shapes[] = {{3, 9, 8}, {4, 7, 6}, {4, 9, 5}, {3, 8, 7, true}, {3, 12, -1}};
+	std::vector<std::unique_ptr<telemetry::ux::FileContent>> contents;
+	QVariantList shown;
+	for (const auto& shape : shapes) {
+		const auto path = folder + QStringLiteral("/widths-%1.csv").arg(contents.size());
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly));
+		QByteArray text = "time";
+		for (int c = 1; c < shape.columns; ++c)
+			text += ",v" + QByteArray::number(c);
+		text += '\n';
+		for (int r = 0; r < shape.rows; ++r) {
+			text += shape.first && r == shape.widest ? "a time wider than its heading" : "t" + QByteArray::number(r);
+			for (int c = 1; c < shape.columns; ++c)
+				text += r == shape.widest ? ",a value wider than its heading" : ",word";
+			text += '\n';
+		}
+		file.write(text);
+		file.close();
+		contents.push_back(std::make_unique<telemetry::ux::FileContent>());
+		contents.back()->setDevicePath(QStringLiteral("/logs/widths.csv"));
+		contents.back()->setLocalFile(path);
+		shown << QVariant::fromValue<QObject*>(contents.back().get());
+	}
+	QQmlEngine engine;
+	QQmlComponent component(&engine);
+	// Every table at five heights in one window, so that one frame tries all.
+	component.setData("import QtQuick\nimport QtQuick.Controls\nimport Telemetry.UX\n"
+	                  "ApplicationWindow { id: w; width: 720; height: 400; visible: true\n"
+	                  "  required property var shown; property int wide: 700; property int more: 0\n"
+	                  "  Repeater { model: w.shown.length * 5\n"
+	                  "    TablePane { required property int index; objectName: \"pane\" + index\n"
+	                  "      width: w.wide; height: 170 + (index % 5) * 30 + w.more\n"
+	                  "      content: w.shown[Math.floor(index / 5)] } } }",
+	                  QUrl());
+	std::unique_ptr<QObject> made(component.createWithInitialProperties({{QStringLiteral("shown"), shown}}));
+	if (!made)
+		std::fprintf(stderr, "%s\n", qPrintable(component.errorString()));
+	auto* window = qobject_cast<QQuickWindow*>(made.get());
+	CHECK(window);
+	struct Bars {
+		QQuickItem *down, *across;
+	};
+	std::vector<Bars> bars;
+	for (int i = 0; i < int(shown.size()) * 5; ++i) {
+		auto* pane = visualChild(window->contentItem(), QStringLiteral("pane%1").arg(i));
+		CHECK(pane);
+		CHECK(await([&] {
+			auto* table = visualChild(pane, QStringLiteral("fileViewerTable"));
+			return table && table->property("rows").toInt() == shapes[i / 5].rows;
+		}));
+		bars.push_back({visualChild(pane, QStringLiteral("fileViewerTableVerticalBar")),
+		                visualChild(pane, QStringLiteral("fileViewerTableHorizontalBar"))});
+		CHECK(bars.back().down && bars.back().across);
+	}
+	int frames = 0;
+	QObject::connect(window, &QQuickWindow::afterAnimating, window, [&] { ++frames; });
+	std::atomic<int> width = 700;
+	std::atomic<bool> finished = false;
+	endless = [&] {
+		std::fprintf(stderr, "a table goes round for good at a width of %d\n", width.load());
+		std::fflush(stderr);
+		std::_Exit(1);
+	};
+	std::jthread guard([&, was = 0, since = 0]() mutable {
+		for (; !finished; std::this_thread::sleep_for(std::chrono::milliseconds(100))) {
+			since = was == width ? since + 1 : 0;
+			was = width;
+			if (since > 100)
+				endless();
+		}
+	});
+	unsigned both = 0, onlyDown = 0, onlyAcross = 0, none = 0;
+	for (width = 700; width >= 200; width -= 4) {
+		window->setProperty("more", width % 8 ? 14 : 0);
+		window->setProperty("wide", width.load());
+		frames = 0;
+		window->update();
+		CHECK(await([&] { return frames >= 2; }));
+		for (const auto& bar : bars) {
+			const bool down = bar.down->isVisible(), across = bar.across->isVisible();
+			++(down ? across ? both : onlyDown : across ? onlyAcross : none);
+		}
+	}
+	finished = true;
+	guard.join();
+	endless = nullptr;
+	std::printf("tables at every width: both bars %u, down %u, across %u, none %u\n", both, onlyDown, onlyAcross, none);
+	// The sizes had something to say.
+	CHECK(both && onlyDown && onlyAcross && none);
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -1963,6 +2072,8 @@ int main(int argc, char** argv)
 		// The offscreen platform has no fonts of its own; that is the machine, not the panel.
 		if (type != QtDebugMsg && type != QtInfoMsg && !message.startsWith(QStringLiteral("QFontDatabase:")))
 			warnings << message;
+		if (endless && message.contains(QStringLiteral("polish() loop")))
+			endless();
 	});
 	for (std::size_t i = 0; i < largeBytes.size(); ++i)
 		largeBytes[i] = std::byte(i * 3);
@@ -1978,6 +2089,7 @@ int main(int argc, char** argv)
 	toolReasons();
 	textSelection(folder.path());
 	tableSelection(folder.path());
+	tableWidths(folder.path());
 
 	Peer peer;
 	qt::ConnectionSession session;
