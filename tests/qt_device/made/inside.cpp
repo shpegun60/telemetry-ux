@@ -142,6 +142,7 @@ private:
 		tree();
 		for (const QSize size : {QSize(480, 420), QSize(700, 500), QSize(900, 600), QSize(1300, 800)})
 			fits(size);
+		opens();
 		if (facts_["only"].toBool() && facts_["device"].toString() != QStringLiteral("training")) {
 			session_->close();
 			CHECK(await([&] { return !session_->connected(); }));
@@ -514,6 +515,15 @@ private:
 		}
 		size = window_->size();
 		CHECK(size.width() < 1400 && size.height() < 1100);
+		// As wide as it opens it fits a screen of 768 pixels; the log is folded where it would not, and only there.
+		if (size.width() == 900) {
+			auto* log = item("logPanel");
+			CHECK(log);
+			const bool folded = log->property("folded").toBool();
+			std::fprintf(stderr, "at 900 it is at least %d high, the log %s\n", window_->minimumHeight(), folded ? "folded" : "open");
+			CHECK(window_->minimumHeight() <= 700);
+			CHECK(!folded || window_->minimumHeight() + 185 - log->height() > 690);
+		}
 		const auto about = QStringLiteral("%1 x %2").arg(size.width()).arg(size.height());
 		const QRectF inside(-0.5, -0.5, size.width() + 1, size.height() + 1);
 		const std::function<void(QQuickItem*)> walk = [&](QQuickItem* each) {
@@ -547,6 +557,23 @@ private:
 		if (auto* plot = item("telemetryPlot"))
 			CHECK_OF(about + QStringLiteral(": a plot of %1 x %2").arg(plot->width()).arg(plot->height()), plot->width() >= 300 && plot->height() >= 120);
 		shot(qPrintable(QStringLiteral("%1").arg(size.width())));
+	}
+
+	// A folded log opens where one clicks on its line, and the window makes the room for it.
+	void opens()
+	{
+		auto* log = item("logPanel");
+		if (!log->property("folded").toBool())
+			return;
+		window_->resize(QSize(900, window_->minimumHeight()));
+		QTest::qWait(300);
+		auto* line = item("logLast");
+		CHECK(line);
+		QTest::mouseClick(window_, Qt::LeftButton, {}, line->mapToScene(QPointF(line->width() / 2, line->height() / 2)).toPoint());
+		CHECK(await([&] { return !log->property("folded").toBool() && log->height() > 100 && window_->height() >= window_->minimumHeight(); }));
+		const auto corner = log->mapToScene(QPointF(log->width(), log->height()));
+		CHECK(corner.y() <= window_->height());
+		shot("opened");
 	}
 
 	void shot(const char* name)

@@ -83,6 +83,10 @@ A value of a struct goes by its path, `pid/Config.kp`; the struct's own path sta
 controls, the plot. The name of a Field in it is the last part of its path; `enabled`, `text` and other words of QML get `Field` after
 them, and two that end alike the group in front.
 
+**The window is never smaller than what is in it,** and as wide as it opens, 900 pixels, it fits a screen of 768. Where many Fields would make it
+higher than 700 with the log open, the log at its bottom is folded, `folded: true`: one line stays, with the last event or an error nobody has looked at, and a click opens it. In a
+narrower window everything stands under each other, and that takes more height: at 480 pixels up to some 900 for twelve Fields.
+
 ### For a program that calls it
 
 `--json` answers with one object on the standard output, `{"state": ..., "facts": {...}, "detail": ...}`, and with 0 when the project

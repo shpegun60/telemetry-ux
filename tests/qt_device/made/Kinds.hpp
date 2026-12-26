@@ -70,6 +70,9 @@ using Pid = Value<Tuning, 11>;
 using Voltage = Value<double, 12>;
 using Turns = Value<std::int32_t, 13>;
 using Trim = Value<float, 14>;
+using Setpoint = Value<float, 15>;
+using HeatingLimit = Value<float, 16>;
+using PumpLimit = Value<float, 17>;
 
 // What the device is before a program comes.
 inline void begin() noexcept
@@ -90,6 +93,9 @@ inline void begin() noexcept
 	Voltage::now = 0.012345678;
 	Turns::now = -7;
 	Trim::now = 1;
+	Setpoint::now = 20;
+	HeatingLimit::now = 25;
+	PumpLimit::now = 3;
 	writes = 0;
 	refuses = false;
 }
@@ -120,6 +126,9 @@ namespace kinds {
 	    telemetry::group("pid", telemetry::field<&Pid::get, &Pid::set>("Config"), telemetry::field<&Pid::get>("Shown")), \
 	    telemetry::group("signals", telemetry::field("Samples", std::cref(samples)).unit("V"), telemetry::field("Table", std::cref(table)), telemetry::field<&Voltage::get>("Level").unit("V")), \
 	    telemetry::group("\u043c\u0435\u0440\u0435\u0436\u0430", telemetry::field<&Voltage::get>("\u041d\u0430\u043f\u0440\u0443\u0433\u0430").unit("\u0412")), \
+	    telemetry::group("Heating", telemetry::field<&Setpoint::get, &Setpoint::set>("Setpoint").unit("\u00b0C").range(5, 30).step(0.5F), \
+	                     telemetry::field<&HeatingLimit::get, &HeatingLimit::set>("limit").unit("\u00b0C").range(5, 30).step(0.5F)), \
+	    telemetry::group("pump", telemetry::field<&PumpLimit::get, &PumpLimit::set>("limit").unit("bar").range(0, 10).step(0.5F)), \
 	    telemetry::group("bank", KINDS_BANK("first"), KINDS_BANK("second"), KINDS_BANK("third"), KINDS_BANK("fourth"), KINDS_BANK("fifth"), KINDS_BANK("sixth")), \
 	    telemetry::group("system", telemetry::command<&restart>("Restart"), telemetry::command<&restart>("ResetFaults"), telemetry::service<&twice>("Twice"))
 inline constexpr telemetry::Model device{KINDS_MOTOR("\u00b0C"), KINDS_REST};

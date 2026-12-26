@@ -343,12 +343,13 @@ def quoted(text):
 
 
 def replaced(text, *changes, where):
-    """The template with something else in it; each is (what, by what, how often it stands there)."""
-    for old, new, times in changes:
+    """The template with something else in it; each is (what, by what, how often it stands there). All in one go: what is
+    put in, a path or a name of the device's, is not looked through again."""
+    for old, _, times in changes:
         if text.count(old) != times:
             raise ValueError(f'The template changed at {old!r} in {where}; update the creator')
-        text = text.replace(old, new)
-    return text
+    new = {old: by for old, by, _ in changes}
+    return re.sub('|'.join(map(re.escape, new)), lambda found: new[found[0]], text) if new else text
 
 
 def block(text, begins):
@@ -408,10 +409,10 @@ class Examples:
         path = c_string(row.path)
         if self.changes:
             step = self.step + 'F' if row.code == F32 and not float(self.step).is_integer() else self.step
-            text = replaced(template, ('"room/Limit"', path, 1), ('<float>', '<' + kind + '>', 1), ('0.5F', step, 1), where='Heating.cpp')
-            text = re.sub(r'\blimit\b', row.id, text)
-            text = text.replace('"Half a degree more"', c_string(f'{row.name}: {self.step} more'))
-            return self._called(text).replace('warmer', 'more')
+            # The template's own names first: the device may have the same ones in its paths.
+            text = re.sub(r'\blimit\b', row.id, self._called(template).replace('warmer', 'more'))
+            return replaced(text, ('"room/Limit"', path, 1), ('<float>', '<' + kind + '>', 1), ('0.5F', step, 1),
+                            ('"Half a degree more"', c_string(f'{row.name}: {self.step} more'), 1), where='Heating.cpp')
         written = 'now.value()' if kind == 'QString' else 'QString::number(now.value())'
         return ('#include "Calculation.hpp"\n\nvoid Calculation::read()\n{\n\tsay({}); // what was said of the time before\n'
                 f'\tsession->connection()->endpoint({path}).read<{kind}>(this, [this](const auto& now) {{\n'
@@ -423,10 +424,9 @@ class Examples:
 
     def hpp(self, template):
         said, called = 'Half a degree more: read, change, write.', 'void warmer();'
-        text = replaced(template, (said, (f'{self.step}{" " + self.row.unit if self.row.unit else ""} more: read, change, write.'
+        return replaced(self._called(template), (said, (f'{self.step}{" " + self.row.unit if self.row.unit else ""} more: read, change, write.'
                                           if self.changes else 'Asks the device once, and says what it answered.'), 1),
                         (called, 'void more();' if self.changes else 'void read();', 1), where='Heating.hpp')
-        return self._called(text)
 
     def script(self):
         rows = self.compared
@@ -522,9 +522,29 @@ def window(look, template, *, name, serial, network, examples=None):
     if not under:
         raise ValueError('The template changed at its plot in Main.qml; update the creator')
     if under[1]:
-        put(under[1].rstrip('\n'))
+        log = 'TelemetryLogPanel { log: Device.log;'
+        lines_under = under[1].rstrip('\n')
+        if log in lines_under and least_height(readings, controls, look, examples) > SCREEN:
+            lines_under = lines_under.replace('        ' + log, '        // Folded, for the window is full: its one line says the last event, and a click opens it.\n        '
+                                              + log + ' folded: true;', 1)
+        put(lines_under)
     put('    }\n}')
     return '\n'.join(lines) + '\n'
+
+
+# What a window may need at least, as wide as it opens: a screen of 768 pixels has a bar and a title too.
+SCREEN = 700
+
+
+def least_height(readings, controls, look, examples):
+    """How high a window of 900 pixels is at least with the log open, in the pixels of a usual font: 16 between its parts."""
+    if readings and controls:
+        top = max(68 * math.ceil(len(readings) / 2) - 16, 29 * len(controls) - 5)
+    else:
+        top = 68 * math.ceil(len(readings) / 5) - 16 if readings else 29 * (math.ceil(len(controls) / 2) if len(controls) > 4 else len(controls)) - 5
+    parts = [24, *([top] if readings or controls else []), *([24] if examples else []), *([17] if controls or examples else []),
+             *([186] if look.curves or not look.placed or look.listed else [0]), 185]
+    return sum(parts) + 16 * (len(parts) + 1)
 
 
 SHOWN = '''

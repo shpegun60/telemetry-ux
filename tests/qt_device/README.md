@@ -31,7 +31,8 @@ serial port and both, with and without writing, for any firmware and only one, w
 name. Each is said beforehand with `--plan`, which must write nothing and be true; made; built by its own preset without a warning, qmllint's among them; started by itself, when
 it must say nothing; and started with [a check inside](made/inside.cpp), its files unchanged. Every value in the window is the device's, with
 not more digits than it has. A slider is one write when it is let go, none where it began or when the device went away meanwhile; a list, a check box and a
-typed number go back when the device says no, and the window says why; what is being typed stays. At four sizes nothing goes past an edge.
+typed number go back when the device says no, and the window says why; what is being typed stays. At four sizes nothing goes past an edge;
+as wide as it opens the window fits a screen of 768 pixels, and where the log is folded for that, a click on its line opens it.
 A program for only one firmware refuses the next. One is built with the file that `--here` writes. It also holds the words that no Field may
 have for a name to the installed Qt, and the two files with descriptions to the devices they are of.
 
