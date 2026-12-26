@@ -97,8 +97,8 @@ slider over the device's own range, a list, a check box, a plot. In the folder o
 and no other program is connected to it:
 
 ```sh
-python C:/Telemetry/sdk/share/telemetry/tools/telemetry_codegen fetch --link tcp --host 127.0.0.1 --port 5577 --identity --output descriptor.bin
-python C:/Telemetry/sdk/share/telemetry/tools/telemetry_codegen inspect descriptor.bin --table
+python -B C:/Telemetry/sdk/share/telemetry/tools/telemetry_codegen fetch --link tcp --host 127.0.0.1 --port 5577 --identity --output descriptor.bin
+python -B C:/Telemetry/sdk/share/telemetry/tools/telemetry_codegen inspect descriptor.bin --table
 python telemetry-ux/tools/create_project.py --target qt-device --name Room --output Room --libraries C:/Telemetry --description descriptor.bin --address 127.0.0.1 --port 5577 --allow-writing --fields room/Temperature room/Limit system/Uptime --plot room/Temperature room/Limit
 cd Room
 cmake --preset here

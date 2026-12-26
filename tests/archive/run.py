@@ -9,6 +9,7 @@ with no Python, an old one, no Qt, a Qt that lacks something, from another folde
 space and other letters; and where the libraries go: refused folders, an installation of before that stays
 whole, a build that fails, one that is stopped, a move that is stopped or refused at each file, two at once."""
 import argparse
+import calendar
 import contextlib
 import importlib.util
 import io
@@ -19,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 sys.dont_write_bytecode = True
@@ -95,6 +97,9 @@ def archive_checks(args, work):
         names = packed.namelist()
         packed.extractall(work / 'unpacked')
         runs = packed.getinfo(file.stem + '/install.sh').external_attr >> 16
+        days = {entry.date_time for entry in packed.infolist()}
+    committed = int(subprocess.run(['git', '-C', str(ROOT), 'show', '-s', '--format=%ct', 'HEAD'], stdout=subprocess.PIPE, check=True).stdout)
+    expect(len(days) == 1 and calendar.timegm((*days.pop(), 0, 0, 0)) < committed - 24 * 3600, 'its files have one day, and it is past wherever they are unpacked')
     folder = work / 'unpacked' / file.stem
     expect({path.name for path in folder.iterdir()} == {'Install.bat', 'install.sh', 'README.txt', 'revisions.json', 'telemetry-sdk', 'telemetry-ux', 'cobs'},
            'on top: what is started, what is read, and the three sources')
@@ -214,6 +219,7 @@ class Desk:
         self.tool.settings = lambda: self.home / 'Telemetry'
         self.target = self.root / 'Telemetry'
         self.builds, self.during, self.stamp = [], None, 'first'
+        self.more = lambda output: []  # puts more files there, and says which
 
     def offer(self, folder):
         """The folder that is offered to somebody who has none yet."""
@@ -232,7 +238,8 @@ class Desk:
         put(output / self.tool.ITEMS[2], self.stamp)
         version = (self.tool.UX / 'VERSION').read_text(encoding='ascii').strip()
         self.tool.install_packages.seal(output, {'format': 1, 'sdk': '1.4.0', 'ux': version, 'qt': given['--qt'], 'serial': True},
-                                        ['sdk/lib/cmake/Telemetry/TelemetryConfig.cmake', 'ux/lib/cmake/TelemetryUX/TelemetryUXConfig.cmake', self.tool.ITEMS[2]])
+                                        ['sdk/lib/cmake/Telemetry/TelemetryConfig.cmake', 'ux/lib/cmake/TelemetryUX/TelemetryUXConfig.cmake', self.tool.ITEMS[2],
+                                         *self.more(output)])
         return 0
 
     def run(self, *arguments, answers=None):
@@ -479,10 +486,101 @@ def folder_checks(archive, work):
     builds, (code, said) = len(desk.builds), desk.run(answers=[str(desk.target)])
     expect(code == 0 and len(desk.builds) == builds and f'Qt 6.12.0, in {desk.root / "Far"}' in said, 'the Qt is chosen when the folder is known', said)
 
+    # --- Ordinary use leaves files between ours. The page's own commands run the SDK's Python from where it is installed.
+    desk = Desk(archive, work / 'use')
+    tools = 'sdk/share/telemetry/tools/telemetry_codegen'
+
+    def with_tools(output):
+        shutil.copytree(archive / 'telemetry-sdk/tools/telemetry_codegen', output / tools)
+        return [path.relative_to(output).as_posix() for path in (output / tools).rglob('*') if path.is_file()]
+    desk.more = with_tools
+    desk.run()
+
+    def used():
+        environment = {name: value for name, value in os.environ.items() if name != 'PYTHONDONTWRITEBYTECODE'}
+        for level in ((), ('-O',)):
+            subprocess.run([sys.executable, *level, str(desk.target / tools), 'inspect', str(archive / 'telemetry-ux/examples/training_device/descriptor.bin'), '--table'],
+                           env=environment, stdout=subprocess.DEVNULL, check=True)
+        if WINDOWS:
+            for name in ('desktop.ini', 'Thumbs.db'):
+                for folder in (desk.target, desk.target / 'sdk'):
+                    if not (folder / name).exists():
+                        subprocess.run(['attrib', '+h', '+s', str(put(folder / name, '[.ShellClassInfo]'))], check=True)
+        (desk.target / 'sdk/share/telemetry/tools/__pycache__').mkdir(exist_ok=True)
+        return list(desk.target.rglob('*.pyc'))
+    left = used()
+    expect(len(left) > 10 and any('.opt-1.' in path.name for path in left), f'the SDK\'s tool leaves {len(left)} files of Python\'s where it is installed')
+    code, said = desk.run()
+    expect(code == 0 and 'already, whole. Nothing is built again.' in said and len(desk.builds) == 1, 'started again after that, it builds nothing', said)
+    older()
+    code, said = desk.run()
+    expect(code == 0 and len(desk.builds) == 2 and not list(desk.target.rglob('*.pyc')) and not (desk.target / '.new').exists(), 'a new version replaces it', said)
+    used()
+    code, said = desk.run('--again')
+    expect(code == 0 and len(desk.builds) == 3 and not list(desk.target.rglob('*.pyc')), 'and so does --again', said)
+
+    # --- An old file is held when it has to go: the next start ends that, as it is said.
+    held, unlink = [], os.unlink
+
+    def refuses(path, *more, **named):
+        if not held and '.new' in str(path) and Path(path).name == 'TelemetryUXConfig.cmake':
+            held.append(path)
+            raise PermissionError(13, 'It is in use', str(path))
+        return unlink(path, *more, **named)
+    os.unlink, desk.stamp = refuses, 'held'
+    try:
+        code, said = desk.run('--again')
+    finally:
+        os.unlink = unlink
+    expect(code == 0 and held and 'is in use and could not be deleted. The next start does it' in said, 'an old file that is held is said', said)
+    builds, (code, said) = len(desk.builds), desk.run()
+    expect(code == 0 and not (desk.target / '.new').exists() and len(desk.builds) == builds, 'and the next start does it', said)
+
+    # --- A zip knows no time zone: unpacked in America on the day of the release, its files are hours ahead.
+    desk = Desk(archive, work / 'time')
+
+    def ahead(output, end=None):
+        for path in output.rglob('*'):
+            os.utime(path, (time.time() + 6 * 3600,) * 2)
+        if end:
+            raise end
+    for end, words in ((KeyboardInterrupt(), 'Stopped.'), (desk.tool.install_packages.NotBuilt('ux', 'Telemetry UX', 'x'), 'Telemetry UX could not be built.'), (None, 'What is next')):
+        desk.during = lambda output: ahead(output, end)
+        code, said = desk.run()
+        expect(words in said, 'files with a time to come: ' + words, said)
+    expect(code == 0 and desk.whole('first'), 'and it ends well', said)
+
+    # --- A first installation in a folder of one's own, cut off or refused while it is put there, is ended by Enter.
+    for at, (cut, words) in enumerate(((KeyboardInterrupt(), 'Start this file again: it ends that.'), (PermissionError(13, 'It is in use', 'x'), 'start this file again: the new'))):
+        desk = Desk(archive, work / f'enter{at}')
+        desk.target, calls, move = desk.root / 'Mine', [], desk.tool.create_project.move
+
+        def fourth(source, target):
+            calls.append(source)
+            if len(calls) == 3:
+                raise cut
+            move(source, target)
+        desk.tool.create_project.move = fourth
+        code, said = desk.run(answers=[str(desk.target)])
+        desk.tool.create_project.move = move
+        expect(code == 1 and words in said, 'a first one, not put in its place: ' + words, said)
+        code, said = desk.run(answers=[''])
+        expect(code == 0 and f'Press Enter for {desk.target},' in said and desk.whole('first') and len(desk.builds) == 1 and not (desk.root / 'Telemetry').exists(),
+               'by Enter alone it is ended', said)
+    # Stopped before that, in the build: nothing of it is offered, so its folder is named.
+    desk = Desk(archive, work / 'enter2')
+    desk.target, desk.during = desk.root / 'Mine', stopped
+    code, said = desk.run(answers=[str(desk.target)])
+    expect(code == 1 and f'Start this file again and type {desk.target} to begin anew.' in said, 'a first one, stopped in the build: its folder is named', said)
+    desk.target, desk.during = desk.root / 'Telemetry', stopped
+    code, said = desk.run(answers=[''])
+    expect(code == 1 and 'Start this file again to begin anew.' in said, 'and not where Enter is enough', said)
+
     # --- The archive in a folder that Qt's tools do not find: its sources are read from beside the build.
     if WINDOWS:
         strange = work / 'Завантаження' / archive.name
         shutil.copytree(archive, strange)
+        os.utime(strange / 'telemetry-sdk/VERSION', (time.time() + 6 * 3600,) * 2)
         desk = Desk(strange, work / 'd')
         seen = []
         desk.during = lambda output: seen.append((Path(desk.builds[-1]['--sdk-source']) / 'VERSION').is_file())

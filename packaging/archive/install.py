@@ -9,8 +9,9 @@ environment, no PATH and no registry.
 **Nothing is ever deleted or moved away that it did not put there.** What it has put there stands in
 installed-files.json, each file with its SHA-256, and what it is making in a folder .new that it has marked. A
 name says nothing: an sdk without that list, a file more in ours, one that was changed, a link, is somebody
-else's, and then nothing is touched and it is said by name. take_away() alone deletes, file by file, and
-asks for each again.
+else's, and then nothing is touched and it is said by name. Only what ordinary use leaves between ours is no
+person's: what Python keeps of a script of ours, and what Windows hides in a folder (by_use). take_away() alone
+deletes, file by file, and asks for each again.
 
 One small file of this person's says where the libraries are; the Telemetry client looks there:
 
@@ -213,11 +214,11 @@ def usual():
 
 
 def proposed():
-    """The folder of this person's libraries, while they are there; else the usual one."""
+    """The folder of this person's libraries, while they are there, or built and not yet all in their place; else the usual one."""
     noted = read(settings() / 'libraries.json').get('libraries')
     # Nothing is asked of another computer, which may not answer.
     here = isinstance(noted, str) and os.path.isabs(noted) and not noted.startswith(('//', '\\\\'))
-    return Path(noted) if here and list_of(Path(noted)) is not None else usual()
+    return Path(noted) if here and (list_of(Path(noted)) is not None or read(Path(noted) / BESIDE / 'ready.json')) else usual()
 
 
 def read(file):
@@ -285,19 +286,39 @@ def list_of(folder):
     return sums(read(folder / FILES))
 
 
+def of_windows(name, info):
+    """What Windows itself puts into a folder that somebody looks at, and hides; one that is not hidden is somebody's."""
+    return WINDOWS and name in ('desktop.ini', 'Thumbs.db') and stat.S_ISREG(info.st_mode) and bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_HIDDEN)
+
+
+def by_use(path, place, info, files):
+    """Whether it is one of the few files that ordinary use leaves between ours: tools/x/__pycache__/a.cpython-313.pyc beside our
+    tools/x/a.py, which Python writes when the SDK's tool is run, and those of Windows."""
+    kept = re.fullmatch(r'(.+/)__pycache__/([^/.]+)\.[\w-]+(\.opt-\w+)?\.pyc', path)
+    if kept:
+        with place.open('rb') as file:
+            # Every version's mark ends so.
+            return kept[1] + kept[2] + '.py' in files and file.read(4)[2:] == b'\r\n'
+    return of_windows(path.rpartition('/')[2], info)
+
+
 def listed(*lists):
-    """Whether something is one of the files of these lists, byte for byte, or a folder of theirs."""
-    folders = {str(parent) for files in lists for path in files for parent in Path(path).parents}
+    """Whether something is one of the files of these lists, byte for byte, or a folder of theirs, or left between them by use."""
+    folders = {parent.as_posix() for files in lists for path in files for parent in Path(path).parents}
+    files_of_all = {path for files in lists for path in files}
 
     def is_ours(path, place, info):
         if stat.S_ISDIR(info.st_mode):
-            return str(Path(path)) in folders
+            folder, _, name = path.rpartition('/')
+            return path in folders or name == '__pycache__' and folder in folders
         if not stat.S_ISREG(info.st_mode):
             return False
         if path == FILES:
             return read(place).get('files') in lists
         known = {files[path] for files in lists if path in files}
-        return bool(known) and hashlib.sha256(place.read_bytes()).hexdigest() in known
+        if not known:
+            return by_use(path, place, info, files_of_all)
+        return hashlib.sha256(place.read_bytes()).hexdigest() in known
     return is_ours
 
 
@@ -315,7 +336,8 @@ def made_here(beside, until):
             return in_old(rest, place, info)
         if top == 'built' and built:
             return in_built(rest, place, info)
-        return top in FOLDERS and max(info.st_mtime, info.st_ctime) <= until
+        # Changed later than that, but for a time that is still to come: a file has it from an archive or a clock elsewhere.
+        return top in FOLDERS and info.st_ctime <= until and not until < info.st_mtime <= time.time()
     return is_ours
 
 
@@ -380,7 +402,7 @@ def only_ours(folder, then='Move it out, or choose another folder.'):
         more = f', and {len(strange) - 1} more' if len(strange) > 1 else ''
         raise Stop(f'{shown(strange[0])}{more}: not put there by this installer, so nothing is changed or deleted in {shown(folder)}. {then}')
     # Into a folder of something else nothing is put; the archive itself may lie in it, or a build of ours that was stopped.
-    others = [each for each in folder.iterdir() if each != HERE and each.name not in (BESIDE, *ITEMS)]
+    others = [each for each in folder.iterdir() if each != HERE and each.name not in (BESIDE, *ITEMS) and not of_windows(each.name, each.lstat())]
     if others and folder != HERE and not lists and not (folder / BESIDE).is_dir():
         raise Stop(f'{shown(folder)} has other files in it, {others[0].name} for one. They stay as they are. Choose a folder of its own, '
                    f'{shown(folder / "Telemetry")} for one.')
@@ -429,6 +451,16 @@ def note(libraries):
         raise
 
 
+def put_down(libraries):
+    """The note, as far as it can be written; whether it was."""
+    try:
+        note(libraries)
+        return True
+    except OSError as error:
+        say(f'Where they are could not be noted: {error.strerror}.')
+        return False
+
+
 # --- The build, and into its place ----------------------------------------------------------------------
 
 def wanted(kit, canvas):
@@ -474,11 +506,16 @@ def unmake(folders):
             return
 
 
+def once_more(target):
+    """How to go on: 'start this file again', and what to type then, where Enter offers another folder."""
+    return 'start this file again' + ('' if target is None or proposed() == target else f' and type {shown(target)}')
+
+
 def swap(target):
     """The new ones into their place, the old ones out of it. All or none; and where that was cut off, the rest of it."""
     beside = target / BESIDE
     built, old = beside / 'built', beside / 'old'
-    only_ours(target, 'Move it out and start this file again: the new libraries are built and only have to be put there.')
+    only_ours(target, f'Move it out and {once_more(target)}: the new libraries are built and only have to be put there.')
     if not old.is_dir():
         # What is old, and stays known as such when its own list has been moved.
         (beside / 'old-files.json').write_text(json.dumps({'format': 1, 'files': list_of(target) or {}}), encoding='utf8')
@@ -497,18 +534,18 @@ def swap(target):
             create_project.move(source, place)
         held = getattr(error, 'filename', None) or str(target)
         raise Stop(f'{shown(held)} is in use, so nothing was changed. Close the training device, Qt Creator and the programs that you '
-                   'build with it, and start this file again: the new libraries are built and only have to be put there.') from None
+                   f'build with it, and {once_more(target)}: the new libraries are built and only have to be put there.') from None
 
 
 def clear(target):
     """.new goes, as far as it is ours; and what stays is said."""
     beside = target / BESIDE
     is_ours = made_here(beside, time.time() + SLACK)
-    stays = [each for name in sorted(beside.iterdir(), key=lambda name: (name.name in NOTES, name.name)) if name.name != MARK
-             for each in take_away(name, is_ours, name.name)] if beside.is_dir() else []
-    if not stays:
-        # The mark goes last: cut off before that, what is left is still known as ours.
-        stays = take_away(beside / MARK, is_ours, MARK) or take_away(beside, lambda path, *of: not path)  # itself, and nothing in it
+    # What says whose the rest is goes last, and the mark after that, each only when nothing else has stayed: then the next start knows it.
+    inside, stays = [each for each in beside.iterdir() if each.name not in (MARK, *NOTES)] if beside.is_dir() else [], []
+    for part in (inside, [beside / name for name in NOTES], [beside / MARK]):
+        stays = stays or [each for place in part for each in take_away(place, is_ours, place.name)]
+    stays = stays or take_away(beside, lambda path, *of: not path)  # itself, and nothing in it
     theirs, held = ([place for place, ours in stays if ours == which] for which in (False, True))
     if theirs:
         say(f'{shown(theirs[0])}{f", and {len(theirs) - 1} more," if len(theirs) > 1 else ""} was not put there by this installer, and stays there.')
@@ -598,6 +635,7 @@ def install(target, kit, canvas, said, again):
     if the_same(target, want) and not again:
         say(f'Telemetry UX {version} is in {shown(target)} already, whole. Nothing is built again.')
         clear(target)
+        is_noted = put_down(target)
     else:
         if noted:
             say(f'Telemetry UX {noted["ux"]} is in {shown(target)}. It stays until the new one is built.')
@@ -606,12 +644,12 @@ def install(target, kit, canvas, said, again):
         say('The libraries are built from their sources now. This takes about 3 minutes on a fast computer, once.')
         print(flush=True)
         build(target, kit, want, canvas)
+        # Before they are put there: when that is cut off, this folder is the one that is offered.
+        is_noted = put_down(target)
         swap(target)
         clear(target)
-    try:
-        note(target)
-    except OSError as error:
-        say(f'Where they are could not be noted: {error.strerror}. In the client\'s window press Its folder... and choose {shown(target)}.')
+    if not is_noted:
+        say(f'In the client\'s window press Its folder... and choose {shown(target)}.')
     print(flush=True)
     say(f'Telemetry UX {version} is in {shown(target)}, for the Qt in {shown(kit.folder)}.')
     print(flush=True)
@@ -699,8 +737,9 @@ def main(argv=None):
     except KeyboardInterrupt:
         print(flush=True)
         moving = target and (target / BESIDE / 'old').is_dir()
-        say('Stopped while the new libraries were put in their place. Start this file again: it ends that.' if moving else
-            'Stopped. What was there before is as it was. Start this file again to begin anew.')
+        words = once_more(target).replace('start', 'Start', 1)
+        say(f'Stopped while the new libraries were put in their place. {words}: it ends that.' if moving else
+            f'Stopped. What was there before is as it was. {words} to begin anew.')
         return 1
 
 

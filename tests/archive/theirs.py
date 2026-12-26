@@ -38,7 +38,7 @@ class Theirs:
 
     def put(self, path, text='mine'):
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding='utf8')
+        path.write_bytes(text.encode('utf8'))
         self.files[path] = path.read_bytes()
 
     def folder(self, path):
@@ -123,6 +123,19 @@ def ours_and(add, goes_on=False, word=''):
         ours(desk, theirs)
         add(desk.target, theirs, desk)
         return goes_on, word
+    return state
+
+
+def with_script(name, text='mine'):
+    """A script of ours, sdk/tool.py, and a person's file near it."""
+    def state(desk, theirs):
+        def script(output):
+            (output / 'sdk/tool.py').write_bytes(b'ours')
+            return ['sdk/tool.py']
+        desk.more = script
+        ours(desk, theirs)
+        theirs.put(desk.target / 'sdk' / name, text)
+        return False, name.rpartition('/')[2]
     return state
 
 
@@ -244,12 +257,18 @@ STATES = {
     'ours, with a folder of theirs in ux': ours_and(lambda target, theirs, desk: theirs.folder(target / 'ux/my things'), word='my things'),
     'ours, with a file they changed': ours_and(changed, word='TelemetryUXConfig.cmake'),
     'ours, with a link in it': ours_and(linked, word='mine'),
+    'ours, with theirs among what Python keeps': with_script('__pycache__/notes.txt'),
+    'ours, with what Python keeps of a script of theirs': with_script('__pycache__/mine.cpython-313.pyc', 'ab\r\n'),
+    'ours, with a file of theirs that is called as Python calls its own': with_script('__pycache__/tool.cpython-313.pyc'),
+    'ours, with a desktop.ini that they wrote': ours_and(lambda target, theirs, desk: theirs.put(target / 'sdk/desktop.ini'), word='desktop.ini'),
     'ours, and a .new of theirs': ours_and(lambda target, theirs, desk: theirs.put(target / '.new/my work.txt'), word='.new'),
     'ours, with a list that lies': list_that_lies,
     'a build that was stopped': stopped_and(lambda new, theirs, desk: None),
     'a build that was stopped, and a file of theirs beside it': stopped_and(lambda new, theirs, desk: theirs.put(desk.target / 'my notes.txt')),
     'a build that was stopped, and a file of theirs in it': stopped_and(lambda new, theirs, desk: later(new / 'my work.txt', theirs), False, 'my work.txt'),
     'a build that was stopped, and theirs deep in it': stopped_and(lambda new, theirs, desk: later(new / 'built/sdk/my work.txt', theirs), False, 'my work.txt'),
+    'a build that was stopped, and a file of it that they changed': stopped_and(
+        lambda new, theirs, desk: later(new / 'built/sdk/lib/cmake/Telemetry/TelemetryConfig.cmake', theirs), False, 'TelemetryConfig.cmake'),
     'a build that was stopped, and a link in it': stopped_and(lambda new, theirs, desk: (theirs.put(desk.root / 'elsewhere/my work.txt'),
                                                                                        theirs.link(new / 'built/sdk/mine', desk.root / 'elsewhere')), False, 'mine'),
     'cut off half way, and a file of theirs in the new sdk': cut_half_way_and(4, 'sdk', 'late.txt'),
