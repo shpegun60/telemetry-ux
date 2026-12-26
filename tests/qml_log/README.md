@@ -17,7 +17,7 @@ The SDK prefix needs `qt_connection` and `qt_device_server`, the UX prefix `TELE
 | --- | --- |
 | `once`, `cost` | ten thousand events in one turn are one change of the list, and what a thousand cost |
 | `joined` | quick writes of one value are one line, two sliders are two, a refusal has its own, and what happened in between keeps its place |
-| `outcome` | an operation is told once, when it has ended, also when its line stood there under way or was cleared |
+| `outcome`, `between` | an operation is told once, when it has ended, also when its line stood there under way or was cleared; and stands once in a text made before its end is in |
 | `cleared` | Clear and its undo, and how long it is there |
 | `filtered`, `days`, `file` | words in any order, the time, a whole list; the day over a row; the text, the first line and the name of a file |
 | `problems`, `threads`, `handlers` | what a problem offers and its line; lines from other threads; handlers that end the log |
@@ -32,6 +32,7 @@ The SDK prefix needs `qt_connection` and `qt_device_server`, the UX prefix `TELE
 | `ranges` | watched values past their range go with the device, and nobody says they were put right |
 | `missing`, `providers` | what the device lacks; two providers of one session |
 | `batch` | a run of the Batch: one line as bad as its worst item, every item in its list, the time it took, and its end when the connection ends under it |
+| `batch-gone` | the provider deleted by who hears that its Batch begins |
 | `shared` | a session over a program's own connection writes into the program's log what its elements do, and nothing twice |
 | `own`, `problem`, `goodbye` | what a program says itself; a problem of its own, its link and its end; the log written as the program ends |
 | `slips` | what is written wrongly is said with its file and line, and does nothing by itself |

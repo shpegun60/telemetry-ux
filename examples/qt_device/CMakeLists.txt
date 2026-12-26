@@ -9,7 +9,7 @@ if(NOT TelemetryUX_FOUND)
         "CMakeUserPresets.json names its folder on this computer: cmake --preset here")
 endif()
 if(Telemetry_VERSION VERSION_LESS 1.4)
-    message(FATAL_ERROR "Telemetry UX 1.6 needs Telemetry SDK 1.4 or newer; ${Telemetry_DIR} has ${Telemetry_VERSION}.")
+    message(FATAL_ERROR "Telemetry UX 1.7 needs Telemetry SDK 1.4 or newer; ${Telemetry_DIR} has ${Telemetry_VERSION}.")
 endif()
 qt_standard_project_setup(REQUIRES 6.12)
 

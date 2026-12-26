@@ -233,6 +233,7 @@ private:
 	};
 	// Of the newest lines, those looked through for one to join.
 	static constexpr int joinedAcross = 40;
+	static Entry entryOf(LogEvent event);
 	quint64 take(std::vector<LogEvent> events);
 	void takePosted();
 	std::vector<LogEvent> posted() const;

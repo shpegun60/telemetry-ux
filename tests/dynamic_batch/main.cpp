@@ -1162,7 +1162,9 @@ void sameReasons()
 			const auto clause = ran    ? QStringLiteral("failed on the device")
 			                    : open ? QStringLiteral("may have run: ") + why
 			                           : QStringLiteral("was refused: ") + why;
-			CHECK(batch.repeatWords(0).contains(QStringLiteral("may already have run")) == open);
+			// From here, and with Execute Batch.
+			for (const int from : {0, -1})
+				CHECK(batch.repeatWords(from).contains(QStringLiteral("may already have run")) == open);
 			const auto told = batch.told();
 			CHECK(told.outcome == (open ? ux::Outcome::Unknown : ux::Outcome::Refused) &&
 			      told.text == (ran ? QStringLiteral("0 of 1 done · 1 failed") : open ? QStringLiteral("0 of 1 done · 1 not confirmed") : QStringLiteral("0 of 1 done · 1 refused")));
@@ -1173,6 +1175,15 @@ void sameReasons()
 			      ux::status_words::said(operation, std::uint8_t(dispatch), std::uint8_t(code)));
 		}
 	}
+	// Done, with a reply that could not be read: the Log counts it as the status line does, and doubts it.
+	CHECK(batch.clear() && batch.add(serviceRow(peer)) && batch.execute());
+	peer.finish(cl::Status::Ok, false);
+	batch.poll();
+	f::events();
+	CHECK(batch.status().contains(QStringLiteral(" · 1 of 1 done")));
+	const auto unread = batch.told();
+	CHECK(unread.outcome == ux::Outcome::Unknown && unread.text == QStringLiteral("1 of 1 done · 1 with a reply that could not be read"));
+	CHECK(unread.items.size() == 1 && unread.items.front().endsWith(QStringLiteral("  called · the reply could not be read")));
 	peer.refuseCode = 1;
 	peer.refuseDispatch = 0;
 	CHECK(batch.clear() && batch.add(serviceRow(peer)) && batch.execute());

@@ -1154,6 +1154,9 @@ struct DynamicConfiguratorProvider::Impl {
 	// The Batch's run: that it goes, or how it went. False when the provider went.
 	bool tellBatch()
 	{
+		// A handler of the state that execute() told may have deleted it.
+		if (!q)
+			return false;
 		const auto told = batch.told();
 		const bool begins = told.outcome == OperationOutcome::None;
 		if (begins && told.changes) {

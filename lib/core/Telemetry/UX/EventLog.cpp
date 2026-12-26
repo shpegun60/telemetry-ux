@@ -221,6 +221,23 @@ void LogModel::takePosted()
 		take(std::move(events));
 }
 
+LogModel::Entry LogModel::entryOf(LogEvent event)
+{
+	Entry entry;
+	entry.severity = event.result ? severityOf(int(*event.result)) : clampedSeverity(event.severity);
+	entry.pending = event.result == Outcome::None && !event.key.isEmpty();
+	entry.source = std::move(event.source);
+	entry.text = std::move(event.text);
+	entry.kind = std::move(event.kind);
+	entry.path = std::move(event.path);
+	entry.values = std::move(event.values);
+	entry.items = std::move(event.items);
+	entry.key = std::move(event.key);
+	entry.time = event.time.isValid() ? event.time : QDateTime::currentDateTime();
+	entry.last = entry.time;
+	return entry;
+}
+
 // Oldest first. What changes a line that is there is told first, then all that is new comes in at once: a
 // view lays itself out once, however many there are. The number of the last one's line.
 quint64 LogModel::take(std::vector<LogEvent> events)
@@ -258,18 +275,8 @@ quint64 LogModel::take(std::vector<LogEvent> events)
 	};
 
 	for (auto& event : events) {
-		Entry entry;
-		entry.severity = event.result ? severityOf(int(*event.result)) : clampedSeverity(event.severity);
-		entry.source = std::move(event.source);
-		entry.text = std::move(event.text);
-		entry.kind = std::move(event.kind);
-		entry.path = std::move(event.path);
-		entry.values = std::move(event.values);
-		entry.items = std::move(event.items);
-		entry.key = std::move(event.key);
-		entry.time = event.time.isValid() ? event.time : QDateTime::currentDateTime();
-		entry.last = entry.time;
-		entry.pending = event.result == Outcome::None && !entry.key.isEmpty();
+		const bool joins = event.join;
+		auto entry = entryOf(std::move(event));
 
 		std::ptrdiff_t place = -1;
 		if (!entry.key.isEmpty()) {
@@ -309,7 +316,7 @@ quint64 LogModel::take(std::vector<LogEvent> events)
 				continue;
 			}
 		}
-		if (event.join && entry.severity < Severity::Error) {
+		if (joins && entry.severity < Severity::Error) {
 			for (std::ptrdiff_t at = 0; at < std::min<std::ptrdiff_t>(std::ssize(fresh) + lines, joinedAcross); ++at) {
 				const auto& there = entryAt(at);
 				// What happened in between keeps its place: only other lines of the
@@ -577,23 +584,39 @@ QString LogModel::textOf(const Entry& entry)
 
 QString LogModel::text() const
 {
-	QString out;
-	for (auto entry = entries_.crbegin(); entry != entries_.crend(); ++entry)
-		out += textOf(*entry);
-	// Said a moment ago and in at the next turn: the whole log has it already.
-	for (const auto& event : posted()) {
-		if (event.result == Outcome::None)
-			continue;
-		Entry entry;
-		entry.severity = event.result ? severityOf(int(*event.result)) : clampedSeverity(event.severity);
-		entry.source = event.source;
-		entry.text = event.text;
-		entry.path = event.path;
-		entry.values = event.values;
-		entry.items = event.items;
-		entry.time = event.time;
-		out += textOf(entry);
+	// Said a moment ago and in at the next turn: the whole log has it already, and an operation's later word in
+	// the place of its line and at its time, as take() puts it there.
+	std::vector<Entry> fresh;
+	QHash<QString, std::size_t> freshKeys;
+	QHash<quint64, Entry> changed;
+	for (auto& event : posted()) {
+		auto entry = entryOf(std::move(event));
+		if (!entry.key.isEmpty()) {
+			if (const auto now = freshKeys.constFind(entry.key); now != freshKeys.cend()) {
+				entry.time = entry.last = fresh[*now].time;
+				fresh[*now] = std::move(entry);
+				continue;
+			}
+			if (const auto there = keyed_.constFind(entry.key); there != keyed_.cend() && !held_.contains(entry.key)) {
+				changed.insert(*there, std::move(entry));
+				continue;
+			}
+			// Under way, and not for long yet.
+			if (entry.pending)
+				continue;
+			freshKeys.insert(entry.key, fresh.size());
+		}
+		fresh.push_back(std::move(entry));
 	}
+	QString out;
+	for (auto entry = entries_.crbegin(); entry != entries_.crend(); ++entry) {
+		auto now = changed.find(entry->number);
+		if (now != changed.end())
+			now->time = now->last = entry->time;
+		out += textOf(now != changed.end() ? *now : *entry);
+	}
+	for (const auto& entry : fresh)
+		out += textOf(entry);
 	return out;
 }
 

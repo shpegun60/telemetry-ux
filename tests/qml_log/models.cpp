@@ -246,6 +246,45 @@ void outcome()
 	CHECK(log.count() == before + 4);
 }
 
+// The end of an operation is said, and in at the next turn: a text of the whole log made in between has it once, as it ended,
+// in the place and at the time its line has. The same for one that has no line yet.
+void between()
+{
+	LogModel log;
+	const auto now = QDateTime::currentDateTime();
+	const auto say = [&](const char* key, Outcome result, const char* words, int second) {
+		LogEvent out;
+		out.result = result;
+		out.key = out.path = QString::fromLatin1(key);
+		out.text = QString::fromUtf8(words);
+		out.time = now.addSecs(second);
+		log.post(out);
+	};
+	const auto lines = [&log] { return log.text().split(QLatin1Char('\n'), Qt::SkipEmptyParts); };
+	say("slow", Outcome::None, "executing…", 0);
+	turn();
+	CHECK(await([&] { return log.count() == 1; }));
+	log.post(event(QStringLiteral("meanwhile")));
+	turn();
+	const auto was = lines();
+	CHECK(was.size() == 2 && was[0].endsWith(QStringLiteral("  slow  executing…")));
+	say("slow", Outcome::Refused, "refused · no", 60);
+	say("new", Outcome::None, "executing…", 61);
+	auto text = lines();
+	CHECK(text.size() == 2 && text[1] == was[1] && text[0].endsWith(QStringLiteral("  slow  refused · no")) &&
+	      text[0].contains(QStringLiteral("  Error  ")) && text[0].first(19) == was[0].first(19));
+	say("new", Outcome::Done, "executed", 62);
+	say("new", Outcome::Done, "executed · it holds 3", 63);
+	text = lines();
+	CHECK(text.size() == 3 && text[2].endsWith(QStringLiteral("  new  executed · it holds 3")));
+	QTemporaryDir folder;
+	QFile saved(folder.filePath(QStringLiteral("log.txt")));
+	CHECK(log.saveTo(saved.fileName()).isEmpty() && saved.open(QIODevice::ReadOnly | QIODevice::Text) && QString::fromUtf8(saved.readAll()) == log.text());
+	// And at the next turn it is the same.
+	turn();
+	CHECK(log.count() == 3 && lines() == text);
+}
+
 void cleared()
 {
 	LogModel log;
@@ -486,7 +525,7 @@ int main(int argc, char** argv)
 {
 	QCoreApplication application(argc, argv);
 	const std::vector<std::pair<const char*, void (*)()>> scenarios{
-	    {"once", once}, {"cost", cost},         {"joined", joined},   {"outcome", outcome}, {"cleared", cleared}, {"filtered", filtered},
+	    {"once", once}, {"cost", cost},         {"joined", joined},   {"outcome", outcome}, {"between", between}, {"cleared", cleared}, {"filtered", filtered},
 	    {"days", days}, {"file", file}, {"problems", problems}, {"threads", threads}, {"handlers", handlers}};
 	std::setvbuf(stdout, nullptr, _IONBF, 0);
 	int failed = 0;

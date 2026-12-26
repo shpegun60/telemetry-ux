@@ -638,6 +638,29 @@ void batch()
 	CHECK(single == 0 && !provider->batchPending());
 }
 
+// Who hears that a Batch begins may delete the provider it is of: nothing is told of it then.
+void batchGone()
+{
+	logs::Device device;
+	ux::TelemetrySession session;
+	session.setPort(device.port());
+	session.setAllowChanges(true);
+	CHECK(session.open() && await([&] { return session.connected(); }));
+	QPointer<ux::DynamicConfiguratorProvider> provider = session.newProvider();
+	provider->setAllowMutations(true);
+	CHECK(await([&] { return provider->connected(); }));
+	CHECK(provider->addBatchPaths({QStringLiteral("system/Restart")}).value(QStringLiteral("status")) == QStringLiteral("ok") && await([&] { return provider->canExecuteBatch(); }));
+	QObject::connect(provider, &ux::DynamicConfiguratorProvider::stateChanged, &session, [&provider] {
+		if (provider && provider->batchPending())
+			delete provider.data();
+	});
+	CHECK(provider->executeBatch() && !provider);
+	QTest::qWait(100);
+	CHECK(!has(session.log(), QStringLiteral("Batch")) && session.connected());
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+}
+
 // A program with its connection, its provider and its log: a session over them writes what its elements do into that log,
 // and neither the connection a second time nor what they lack.
 void shared()
@@ -955,7 +978,7 @@ int main(int argc, char** argv)
 	else
 		ux::useTelemetryStyle();
 	std::vector<std::pair<const char*, void (*)()>> all{{"life", life},   {"lost", lost},       {"writes", writes},       {"calls", calls}, {"ran-there", ranThere}, {"not-done", notDone}, {"ranges", ranges},  {"missing", missing},
-	                                                    {"own", own},     {"providers", providers}, {"batch", batch}, {"shared", shared}, {"worst", worst}, {"problem", problem}, {"ended", ended}, {"goodbye", goodbye}, {"slips", slips}};
+	                                                    {"own", own},     {"providers", providers}, {"batch", batch}, {"batch-gone", batchGone}, {"shared", shared}, {"worst", worst}, {"problem", problem}, {"ended", ended}, {"goodbye", goodbye}, {"slips", slips}};
 	for (const auto& each : logs::panelScenarios())
 		all.push_back(each);
 	return checks::run("Qml log", application.arguments().value(1), all);
