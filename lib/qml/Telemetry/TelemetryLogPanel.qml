@@ -346,7 +346,7 @@ ThemedPane {
             timeWidth: Math.ceil(timeMetrics.advanceWidth) + 2
             sourceWidth: Math.ceil(sourceMetrics.advanceWidth) + 4
             Accessible.name: own.filtered ? qsTr("Log events, %L1 of %L2").arg(count).arg(own.total) : qsTr("Log events, %L1").arg(count)
-            onMenuAsked: (over, x, y) => menu.popup(over, x, y)
+            onMenuAsked: (over, x, y) => menu.popupOver(over, x, y)
             onCopyAsked: own.copy()
             onCopyPathAsked: own.copyPath()
             onUndoAsked: own.undoClear()
@@ -391,6 +391,12 @@ ThemedPane {
         // The event it was opened on, also when that has left meanwhile.
         property string openText: ""
         property string openPath: ""
+        // Of the list, not of the row: a row can go while its menu is open, and a menu whose item is no more
+        // is out of sight and yet not closed, which takes every shortcut from the window.
+        function popupOver(row, x, y) {
+            const at = row.mapToItem(list, x, y)
+            popup(list, at.x, at.y)
+        }
         onAboutToShow: {
             openText = own.openText()
             openPath = own.openPath()
