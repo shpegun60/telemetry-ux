@@ -15,6 +15,9 @@ ThemedPane {
     property bool reducedMotion: Motion.reduced
     // In a dock of its own: the whole height, and a line when there is nothing.
     property bool fill: false
+    // Whether the program may write to the device now, as its own lock says it: while it may not, no write is
+    // begun again from here. Reading goes on. May still change.
+    property bool allowChanges: true
     readonly property int count: transferList.count
 
     signal showInFolderRequested(string localPath)
@@ -132,6 +135,8 @@ ThemedPane {
                 readonly property bool writeAnyway: upload && !active
                     && (outcome === transfersPane.outcomeChanged || outcome === transfersPane.outcomeNotKnown
                         || outcome === transfersPane.outcomePartial)
+                // A write from here goes to the device at one press.
+                readonly property bool permitted: !upload || transfersPane.allowChanges
                 readonly property bool tryAgain: upload ? !active && (outcome === transfersPane.outcomeFailed
                                                                       || outcome === transfersPane.outcomeNotChecked)
                                                         : failed
@@ -214,6 +219,8 @@ ThemedPane {
                         visible: transferRow.tryAgain
                         text: transferRow.upload ? qsTr("Try again") : qsTr("Retry")
                         Accessible.name: qsTr("Retry %1").arg(transferRow.name)
+                        enabled: transferRow.permitted
+                        Accessible.description: enabled ? "" : qsTr("Changes to the device are locked.")
                         // Written but not read back: its record is gone, so again anyway.
                         onClicked: transfersPane.transfers.retry(transferRow.index,
                                                          transferRow.upload && transferRow.outcome === transfersPane.outcomeNotChecked)
@@ -225,6 +232,8 @@ ThemedPane {
                         Accessible.name: transferRow.outcome === transfersPane.outcomePartial
                                          ? qsTr("Write %1 to the device again").arg(transferRow.name)
                                          : qsTr("Write %1 to the device anyway").arg(transferRow.name)
+                        enabled: transferRow.permitted
+                        Accessible.description: enabled ? "" : qsTr("Changes to the device are locked.")
                         onClicked: transfersPane.transfers.retry(transferRow.index, true)
                     }
                     // A pictogram on the row under the pointer, its place kept

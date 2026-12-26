@@ -1560,6 +1560,7 @@ qml Telemetry.UX DeviceFilesPanel.qml function selectRows(from, to, add)
 qml Telemetry.UX DeviceFilesPanel.qml function setAnchor(index)
 qml Telemetry.UX DeviceFilesPanel.qml function showProperties(index)
 qml Telemetry.UX DeviceFilesPanel.qml function toggleFolder(index)
+qml Telemetry.UX DeviceFilesPanel.qml property bool allowChanges
 qml Telemetry.UX DeviceFilesPanel.qml property bool headerShown
 qml Telemetry.UX DeviceFilesPanel.qml property bool modelResetting
 qml Telemetry.UX DeviceFilesPanel.qml property bool reducedMotion
@@ -1603,6 +1604,7 @@ qml Telemetry.UX DeviceFilesPanel.qml signal openRequested(var file)
 qml Telemetry.UX DeviceFilesPanel.qml signal openWithRequested(var file, string view)
 qml Telemetry.UX DeviceFilesPanel.qml signal programRequested(var file)
 qml Telemetry.UX DeviceFilesPanel.qml signal showInFolderRequested(string localPath)
+qml Telemetry.UX DeviceTransfersPanel.qml property bool allowChanges
 qml Telemetry.UX DeviceTransfersPanel.qml property bool fill
 qml Telemetry.UX DeviceTransfersPanel.qml property bool reducedMotion
 qml Telemetry.UX DeviceTransfersPanel.qml readonly property bool actionsShown

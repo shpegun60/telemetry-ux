@@ -31,6 +31,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   box that cannot be ticked, and the last letters of a tab's name before its count.
 - **`TelemetryConnectionBar` begins where the program says, once that has changed.** What a person chose last won over it for good: a port
   changed in the code changed nothing, and a new program with the name of an old one looked for the old one's device.
+- **`DeviceTransfersPanel` and `DeviceFilesPanel` have `allowChanges`.** *Write anyway*, *Write again* and *Try again* of a write went to the device at one press also after
+  the program was turned back to read-only. A program with a lock says it here: `allowChanges: provider.details.allowMutations`.
 
 ## 1.7.0, with SDK 1.4.0 (December 2026)
 

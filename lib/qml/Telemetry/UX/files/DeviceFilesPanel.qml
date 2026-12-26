@@ -37,6 +37,8 @@ ThemedPane {
     // Transfers under the list; a host that gives them a dock of their own
     // (DeviceTransfersPanel) sets this false.
     property bool transfersShown: true
+    // DeviceTransfersPanel's: no write is begun again from there while it is false. May still change.
+    property bool allowChanges: true
 
     signal downloadRequested(var selection)
     signal openRequested(var file)
@@ -779,6 +781,7 @@ ThemedPane {
             Layout.preferredHeight: item ? item.implicitHeight : 0
             sourceComponent: DeviceTransfersPanel {
                 transfers: panel.transfers
+                allowChanges: panel.allowChanges
                 reducedMotion: panel.reducedMotion
                 onShowInFolderRequested: function(localPath) { panel.showInFolderRequested(localPath) }
             }

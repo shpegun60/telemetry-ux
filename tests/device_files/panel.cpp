@@ -2222,6 +2222,25 @@ int main(int argc, char** argv)
 		       static_cast<int>(DeviceFileTransfers::State::Saved);
 	}));
 	CHECK(QFile(blocker + QStringLiteral("/events.csv")).size() == static_cast<qint64>(eventsBytes.size()));
+	// A write that was refused can be made anyway, from its row, at one press; not while the program's changes are locked.
+	{
+		QTemporaryDir copies;
+		const auto copy = copies.filePath(QStringLiteral("events.csv"));
+		QFile file(copy);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(QByteArray(qsizetype(eventsBytes.size()), 'x')) > 0);
+		file.close();
+		const auto refused = transfers.upload(QStringLiteral("/logs/events.csv"), files.data(events, DeviceFilesModel::FileIndexRole).toInt(), copy, copies.path());
+		QQuickItem* again = nullptr;
+		CHECK(refused >= 0 && await([&] {
+			auto* row = delegateWhere(root, "deviceFileTransfer", "index", refused);
+			again = row ? visualChild(row, QStringLiteral("deviceFileTransferWriteAnyway")) : nullptr;
+			return again && again->isVisible();
+		}));
+		CHECK(again->isEnabled());
+		auto* filesPane = child(root, "panel");
+		CHECK(filesPane->setProperty("allowChanges", false) && !again->isEnabled());
+		CHECK(filesPane->setProperty("allowChanges", true) && again->isEnabled());
+	}
 
 	// Clear finished removes both ended rows.
 	auto* clear = delegate(root, "deviceFilesClearFinished");
