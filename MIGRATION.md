@@ -57,6 +57,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   program was turned back to read-only, and *Write anyway*, *Write again* and *Try again* began one at one press. Off, no write begins: one that waits, that
   still compares or is asked for ends as "Not written: changes to the device were locked", and the panels' buttons are grey. One whose bytes are on their
   way goes on to its end. A program with a lock sets it wherever the lock changes: `transfers.setAllowChanges(provider.allowMutations())`.
+- **A CSV table could stop the whole window for good.** At certain sizes a scroll bar hid the widest row, the column became narrower without it, the bar
+  went, and so on without an end. A column now stays as wide as its widest cell seen so far.
 - **One archive has all the sources**, `telemetry-ux-1.8.0.zip` on the page of the releases: UX, the SDK and what the serial port is built from.
   `Install.bat` or `install.sh` in it says what is missing, asks where to and builds the libraries once; an older installation stays whole until
   the new one is. Libraries that an earlier `tools/install_packages.py` made it does not replace, for they have no list of their files: rename their

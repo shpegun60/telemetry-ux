@@ -16,6 +16,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -141,7 +142,8 @@ def started_checks(folder, work):
         environment.update(LOCALAPPDATA=str(home), ProgramFiles=str(home), HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / 'settings'),
                            PATH=os.pathsep.join([*map(str, path), *([system] if system else [])]), PYTHONIOENCODING='utf8', **more)
         if WINDOWS:
-            command = subprocess.list2cmdline([str(folder / 'Install.bat'), *arguments])
+            # As a person writes them: in quotes, but for a plain word.
+            command = ' '.join(each if re.fullmatch(r'[\w-]+', each) else f'"{each}"' for each in (str(folder / 'Install.bat'), *arguments))
             command = f'"{Path(system) / "cmd.exe"}" /d /c "{command}"'
         else:
             command = ['/bin/sh', str(folder / 'install.sh'), *arguments]
@@ -187,6 +189,40 @@ def started_checks(folder, work):
     expect(code == 1 and 'Qt 6.12.0, in ' + str(home / 'Qt') in said and 'Where shall the libraries be?' in said and 'Press Enter for ' + str(home / 'Telemetry') in said
            and said.index('Its path begins with') < said.index('Nothing was installed.') and ('Press a key to close this window.' in said) == WINDOWS, 'a double click asks one thing', said)
     expect(not any(elsewhere.iterdir()) and not list(nothing.rglob('libraries.json')) and not (home / 'Telemetry').exists(), 'nothing was made for all that')
+
+    # The folder that is offered, on this computer's own drive: there an ordinary user may make folders and no files. --look writes nothing.
+    if WINDOWS:
+        import ctypes
+        if ctypes.windll.shell32.IsUserAnAdmin():
+            print('skipped: C:\\Telemetry as an ordinary user, for this runs with the rights of an administrator', flush=True)
+        else:
+            drive = os.environ['SystemDrive'] + '\\'
+            for name in ('Telemetry', 'Telemetry of a check'):
+                if not os.path.exists(drive + name):
+                    code, said = start('--look', '--to', drive + name, '--qt', str(qt), path=[real])
+                    expect(code == 0 and 'all that is needed' in said and not os.path.exists(drive + name), f'an ordinary user may have the libraries in {drive}{name}', said)
+
+        # What cmd.exe reads twice arrives whole: the folder of the archive, and what is said after the name.
+        strange = work / '100% a^b & 50%done% (x86)!'
+        put(strange / 'telemetry-ux/packaging/archive/install.py', 'import json, sys\nprint("GOT", json.dumps(sys.argv[1:]))\n')
+        put(strange / 'telemetry-sdk/CreateClientCode.bat', '@echo SETUP %1\n')
+        shutil.copy(folder / 'Install.bat', strange)
+        kept, folder = folder, strange
+        code, said = start(answer='\n\n')
+        expect('SETUP --python-only' in said and 'cannot find' not in said, 'the setup of Python is started out of any folder', said)
+        for named in ('C:\\a^b', 'C:\\a^b c', 'C:\\100%x', 'C:\\50%done%', 'C:\\R&D (x) y!', 'C:\\Telemetry'):
+            code, said = start('--to', named, '--look', path=[real])
+            expect('GOT ' + json.dumps(['--to', named, '--look']) in said, f'said and arrived: {named}', said)
+        code, said = start(path=[real], answer='\n')
+        expect('GOT []' in said, 'and nothing where nothing is said', said)
+        # A Python that is found in the folder of a person called so.
+        home = work / 'a^b 100% (x)'
+        python = home / 'Programs/Python/Python313'
+        subprocess.run([sys.executable, '-m', 'venv', '--without-pip', str(python)], check=True)
+        shutil.copy(python / 'Scripts/python.exe', python)
+        code, said = start('--look', home=home)
+        expect('GOT ["--look"]' in said, 'a Python in a folder with such a name', said)
+        folder = kept
 
     # The first file alone, as from inside the zip.
     alone = work / 'alone'
@@ -575,6 +611,208 @@ def folder_checks(archive, work):
     desk.target, desk.during = desk.root / 'Telemetry', stopped
     code, said = desk.run(answers=[''])
     expect(code == 1 and 'Start this file again to begin anew.' in said, 'and not where Enter is enough', said)
+
+    # --- Where folders may be made and no files, as on C:\: the new folder is one.
+    if WINDOWS:
+        desk = Desk(archive, work / 'rights')
+        shut = desk.root / 'shut'
+        shut.mkdir()
+        rights = lambda *what: subprocess.run(['icacls', str(shut), *what], stdout=subprocess.DEVNULL, check=True)
+        desk.target = shut / 'Telemetry'
+        desk.offer(desk.target)
+        for right, may in (('WD', True), ('AD', False)):
+            rights('/deny', f'*S-1-1-0:({right})')
+            try:
+                code, said = desk.run(answers=[''])
+            finally:
+                rights('/remove:d', '*S-1-1-0')
+            expect(code == (0 if may else 1) and desk.target.exists() == may and ('You may not create files in' in said) != may,
+                   'a new folder where ' + ('files may not be made, but folders' if may else 'folders may not be made'), said)
+            shutil.rmtree(desk.target, ignore_errors=True)
+        # One that is there gets files.
+        desk.target.mkdir()
+        subprocess.run(['icacls', str(desk.target), '/deny', '*S-1-1-0:(WD)'], stdout=subprocess.DEVNULL, check=True)
+        code, said = desk.run()
+        subprocess.run(['icacls', str(desk.target), '/remove:d', '*S-1-1-0'], stdout=subprocess.DEVNULL, check=True)
+        expect(code == 1 and 'You may not create files in' in said, 'but one that is there, where files may not be made, is refused', said)
+
+    @contextlib.contextmanager
+    def once(name, wrong, when):
+        """os.<name> or Path.<name> goes wrong the first time that when(path) is so."""
+        owner = Path if name == 'write_text' else os
+        real, done = getattr(owner, name), []
+
+        def call(path, *more, **named):
+            if not done and when(Path(path)):
+                done.append(path)
+                if name == 'write_text':
+                    real(path, more[0][:len(more[0]) // 2], **named)
+                raise wrong
+            return real(path, *more, **named)
+        setattr(owner, name, call)
+        try:
+            yield done
+        finally:
+            setattr(owner, name, real)
+    in_new = lambda *names: lambda path: '.new' in path.parts and path.name.startswith(names)
+
+    # --- A finished build that was half cleared away is none: the older one stays until a new one is built.
+    for at, (how, wrong) in enumerate((('is stopped', KeyboardInterrupt()), ('is held up', PermissionError(13, 'It is in use')))):
+        desk = Desk(archive, work / f'half{at}')
+        theirs.ours(desk, None)
+        desk.stamp, desk.during = 'newer', lambda output: put(desk.target / 'sdk/late.txt')
+        code, said = desk.run()
+        expect(code == 1 and 'late.txt' in said, 'built, and not put there', said)
+        (desk.target / 'sdk/late.txt').unlink()
+        desk.during = None
+        with once('unlink', wrong, lambda path: in_new('TelemetryUXConfig.cmake')(path)) as done:
+            code, said = desk.run('--without-canvas-painter')
+        expect(code == 1 and done, f'the clearing away of it {how}', said)
+        desk.during, desk.stamp = fails, 'third'
+        code, said = desk.run()
+        now = {name: data for name, data in tree(desk.target).items() if not name.startswith('.new/') and not name.endswith('.json')}
+        expect(code == 1 and 'What was there before is as it was' in said and set(now.values()) == {b'older'} and len(now) == 3, 'the next build fails: the older one is whole', said + str(now))
+        desk.during = None
+        for _ in range(2):
+            code, said = desk.run()
+            expect(code == 0 and desk.whole('third'), 'and every start after that ends well', said)
+
+    # --- What a stopped build has left, and is held while it is cleared away, is still ours by the next start.
+    for at, what in enumerate(('a folder', 'a file that may only be read')):
+        desk = Desk(archive, work / f'clear{at}')
+
+        def stopped_with(output):
+            if at:
+                os.chmod(output / 'sdk/lib/cmake/Telemetry/TelemetryConfig.cmake', 0o400)
+            raise KeyboardInterrupt
+        desk.during = stopped_with
+        desk.run()
+        desk.during = None
+        time.sleep(3 * desk.tool.SLACK)
+        with once('unlink' if at else 'rmdir', PermissionError(13, 'It is in use'), in_new('TelemetryConfig.cmake', 'Telemetry')) as done:
+            code, said = desk.run()
+        expect(code == 1 and done and 'could not be deleted' in said, f'{what} of a stopped build is held', said)
+        time.sleep(3 * desk.tool.SLACK)
+        code, said = desk.run()
+        expect(code == 0 and desk.whole('first'), 'the next start does it', said)
+
+    # --- Windows may keep what the Store's Python writes in a place of its own: then the client does not see the note, and it is said.
+    if WINDOWS:
+        private = work / 'Packages/PythonSoftwareFoundation.Python/LocalCache/Local'
+        for at, (offered, outcome) in enumerate(((False, None), (True, None), (False, fails))):
+            desk = Desk(archive, work / f'store{at}')
+            desk.target = desk.root / ('Telemetry' if offered else 'Mine')
+            desk.during, real = outcome, os.path.realpath
+            os.path.realpath = lambda path, *more, **named: str(private / Path(path).relative_to(desk.home)) \
+                if desk.home in Path(path).parents else real(path, *more, **named)
+            try:
+                code, said = desk.run()
+            finally:
+                os.path.realpath = real
+            if outcome:
+                expect(code == 1 and str(private / 'Telemetry/install.log') in said, 'the log is where it is said to be', said)
+            elif offered:
+                expect(code == 0 and 'It finds the libraries by itself.' in said, 'in the usual folder the client finds them all the same', said)
+            else:
+                expect(code == 0 and 'Microsoft Store' in said and f'press Its folder... and choose {desk.target}.' in said and 'by itself' not in said,
+                       'elsewhere the client has to be shown them', said)
+        desk = Desk(archive, work / 'store9')
+        code, said = desk.run()
+        expect('Microsoft Store' not in said and 'It finds the libraries by itself.' in said, 'and nothing of that is said where it is not so', said)
+
+    # --- A second installation that is refused does not take the place of a whole one in the note.
+    desk = Desk(archive, work / 'second')
+    desk.target = desk.root / 'First'
+    desk.run()
+    noted, move, desk.target = (desk.home / 'Telemetry/libraries.json').read_bytes(), desk.tool.create_project.move, desk.root / 'Second'
+
+    def refused_move(source, target):
+        raise PermissionError(13, 'It is in use', str(source))
+    desk.tool.create_project.move = refused_move
+    code, said = desk.run()
+    desk.tool.create_project.move = move
+    expect(code == 1 and (desk.home / 'Telemetry/libraries.json').read_bytes() == noted and f'start this file again and type {desk.target}:' in said, 'nothing was changed, nor the note', said)
+    code, said = desk.run(answers=[str(desk.target)])
+    expect(code == 0 and f'Press Enter for {desk.root / "First"},' in said and 'Second' in (desk.home / 'Telemetry/libraries.json').read_text(encoding='utf8'), 'it is noted when it is whole', said)
+
+    # --- No room for one of its own notes: said, and the next start is not in its own way.
+    for at, name in enumerate(('made-by-install.json', 'built-files.json', 'ready.json', 'old-files.json')):
+        desk = Desk(archive, work / f'room{at}')
+        theirs.ours(desk, None)
+        before, desk.stamp = tree(desk.target), 'newer'
+        with once('write_text', OSError(28, 'No space left on device'), in_new(name)) as done:
+            code, said = desk.run()
+        now = {path: data for path, data in tree(desk.target).items() if not path.startswith('.new/')}
+        expect(done and code == 1 and 'No space left on device' in said and now == before, f'no room for {name}: it is said, and nothing is changed', said)
+        code, said = desk.run()
+        expect(code == 0 and desk.whole('newer'), 'with room again it ends well', said)
+
+    # --- Stopped at the very end, when the new ones are in their place.
+    desk = Desk(archive, work / 'end')
+    theirs.ours(desk, None)
+    desk.stamp = 'newer'
+    with once('unlink', KeyboardInterrupt(), in_new('built-files.json')) as done:
+        code, said = desk.run()
+    expect(code == 1 and done and 'The new libraries are in their place.' in said and 'as it was' not in said, 'stopped at the very end, it says what is so', said)
+    builds, (code, said) = len(desk.builds), desk.run()
+    expect(code == 0 and desk.whole('newer') and len(desk.builds) == builds, 'and the next start has nothing to build', said)
+
+    # --- Something stands in .new itself when all of it is gone: it is marked again, so that the next start knows it.
+    desk = Desk(archive, work / 'stands')
+    theirs.ours(desk, None)
+    desk.stamp = 'newer'
+    with once('rmdir', PermissionError(13, 'It is in use'), lambda path: path.name == '.new') as done:
+        code, said = desk.run()
+    expect(code == 0 and done and 'could not be deleted' in said, 'installed, and .new is held', said)
+    desk.stamp = 'third'
+    code, said = desk.run('--again')
+    expect(code == 0 and desk.whole('third'), 'the next start clears it away and goes on', said)
+
+    # --- A .new that somebody else makes in the last moment is not ours, whatever its folders are called.
+    desk = Desk(archive, work / 'moment')
+    theirs.ours(desk, None)
+    desk.stamp, usage, builds = 'newer', shutil.disk_usage, len(desk.builds)
+
+    def meanwhile(path):
+        put(desk.target / '.new/built/mine.txt', 'mine')
+        return usage(path)
+    shutil.disk_usage = meanwhile
+    try:
+        code, said = desk.run()
+    finally:
+        shutil.disk_usage = usage
+    expect(code == 1 and len(desk.builds) == builds and (desk.target / '.new/built/mine.txt').is_file() and 'Nothing was changed' in said, 'it stays as it is', said)
+
+    # --- A scanner that looks at a new note does not cost the finished build.
+    if WINDOWS:
+        desk = Desk(archive, work / 'scanner')
+        with once('replace', PermissionError(13, 'It is in use'), lambda path: path.name == 'ready.json.part') as done:
+            code, said = desk.run()
+        expect(code == 0 and done and len(desk.builds) == 1 and desk.whole('first'), 'it is waited for', said)
+
+    # --- A note that was cut short long after the build is not in the way of the next start.
+    desk = Desk(archive, work / 'short')
+    theirs.ours(desk, None)
+    desk.stamp, desk.during = 'newer', lambda output: put(desk.target / 'sdk/late.txt')
+    code, said = desk.run()
+    (desk.target / 'sdk/late.txt').unlink()
+    desk.during = None
+    time.sleep(3 * desk.tool.SLACK)
+    with once('write_text', OSError(28, 'No space left on device'), in_new('old-files.json')) as done:
+        code, said = desk.run()
+    expect(code == 1 and done and 'No space left on device' in said, 'no room for it', said)
+    time.sleep(3 * desk.tool.SLACK)
+    code, said = desk.run()
+    expect(code == 0 and desk.whole('newer') and len(desk.builds) == 2, 'with room again it is put there, and nothing is built again', said)
+
+    # --- What was in the way is named.
+    desk = Desk(archive, work / 'named')
+
+    def held_up(output):
+        raise PermissionError(13, 'It is in use', str(output / 'held.obj'))
+    desk.during = held_up
+    code, said = desk.run()
+    expect(code == 1 and 'It is in use' in said and 'held.obj' in said, 'the file that was held is named', said)
 
     # --- The archive in a folder that Qt's tools do not find: its sources are read from beside the build.
     if WINDOWS:
