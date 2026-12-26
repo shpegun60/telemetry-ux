@@ -11,7 +11,7 @@ nothing else linked with it.
  reading                                               who wants which value how often    Qt Core, SDK session
  values                                                what a device's values are         Qt Core, SDK workbench
  recording                                             files                              Qt Core, Qt SQL
- core                                                  paths, what a reading is           Qt Core
+ core                                                  paths, what a reading is, the log  Qt Core
 ```
 
 Each target has a directory: `lib/core`, `lib/values`, `lib/reading`, `lib/recording`, `lib/dynamic_configurator`
@@ -20,9 +20,9 @@ what it links; `lib/qml` holds the panels (`configurator`, `style`) and what a p
 
 | Component | Built with | What is in it |
 | --- | --- | --- |
-| `core` | any of the others | `PathGrammar`, `WatchKey`, `WatchFrame` |
+| `core` | any of the others | `PathGrammar`, `WatchKey`, `WatchFrame`; `LogModel`, `ProblemsModel`: what happened and what is wrong now |
 | `values` | `READING`, or what needs it | `PathValue` (a path on one device: its type, place, range, names), `DynamicWatchlist` (polls many values in grouped reads), `WatchFormat`, `StatusWords` |
-| `reading` | `TELEMETRY_UX_BUILD_READING` | `ValueReader`: one typed cache of the newest readings, an interval for each that asks, writes with their read-back. `ConnectionReading`: the session as its readers share it, without panels |
+| `reading` | `TELEMETRY_UX_BUILD_READING` | `ValueReader`: one typed cache of the newest readings, an interval for each that asks, writes with their read-back. `ConnectionReading`: the session as its readers share it, without panels. `SessionProblems`: a connection's problems |
 | `recording` | `TELEMETRY_UX_BUILD_RECORDING` | `RecordingStore`, `RecordingHistory` ([lib/recording](../lib/recording/README.md)) |
 | `configurator`, `style` | `TELEMETRY_UX_BUILD_CONFIGURATOR`, on by default | the panels of `Telemetry.UX` and the style `TelemetryDark`, over any provider; no SDK |
 | `dynamic_configurator` | `TELEMETRY_UX_BUILD_DYNAMIC_CONFIGURATOR` | the panels' models over an admitted Workbench |
@@ -65,6 +65,15 @@ ConnectionReading connection(session);
 ValueReader reader(connection);
 reader.add("measure/Voltage", client);     // client.take(state) at every change
 reader.write("device/Config.gain", 2.5);
+```
+
+One that keeps a log links `TelemetryUX::reading` too:
+
+```cpp
+LogModel log;
+ProblemsModel problems(&log);
+SessionProblems adapter(&session, &problems);
+QObject::connect(&log, &LogModel::added, [](const QVariantMap& line) { qInfo().noquote() << line["timeText"].toString() << line["line"].toString(); });
 ```
 
 The names of `core`, `values` and `reading` are not promised yet: they are settled with

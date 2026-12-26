@@ -317,6 +317,8 @@ header Telemetry/TelemetryArrayView.hpp
 header Telemetry/TelemetryCall.hpp
 header Telemetry/TelemetryField.hpp
 header Telemetry/TelemetryLink.hpp
+header Telemetry/TelemetryLog.hpp
+header Telemetry/TelemetryProblem.hpp
 header Telemetry/TelemetrySession.hpp
 header Telemetry/TelemetryTraces.hpp
 header Telemetry/UX/BatchList.hpp
@@ -403,6 +405,78 @@ header Telemetry/UX/WatchValues.hpp
 header Telemetry/UX/WatchlistModel.hpp
 header Telemetry/UX/Wording.hpp
 header Telemetry/UX/WorkbenchTypes.hpp
+member Telemetry Telemetry/LogFilterModel 1.0 method after(number: qulonglong) -> QVariantMap
+member Telemetry Telemetry/LogFilterModel 1.0 method dayOver(row: int) -> QString
+member Telemetry Telemetry/LogFilterModel 1.0 method numberAt(row: int) -> qulonglong
+member Telemetry Telemetry/LogFilterModel 1.0 method rowOf(number: qulonglong) -> int
+member Telemetry Telemetry/LogFilterModel 1.0 method sourceRows() -> QVariantList
+member Telemetry Telemetry/LogFilterModel 1.0 property log: telemetry::ux::LogModel pointer
+member Telemetry Telemetry/LogFilterModel 1.0 property minimumSeverity: int
+member Telemetry Telemetry/LogFilterModel 1.0 property text: QString
+member Telemetry Telemetry/LogFilterModel 1.0 signal filterChanged()
+member Telemetry Telemetry/LogFilterModel 1.0 signal logChanged()
+member Telemetry Telemetry/LogModel 1.0 enum Role: SeverityRole, SourceRole, TimeRole, TimeTextRole, TextRole, ProblemRole, KindRole, PathRole, ValuesRole, DetailRole, LineRole, NumberRole
+member Telemetry Telemetry/LogModel 1.0 method append(severity: int, source: QString, text: QString)
+member Telemetry Telemetry/LogModel 1.0 method clear()
+member Telemetry Telemetry/LogModel 1.0 method errorAfter(number: qulonglong) -> QVariantMap
+member Telemetry Telemetry/LogModel 1.0 method fileName() -> QString
+member Telemetry Telemetry/LogModel 1.0 method fileName(title: QString) -> QString
+member Telemetry Telemetry/LogModel 1.0 method fileText() -> QString
+member Telemetry Telemetry/LogModel 1.0 method fileText(rows: QVariantList, chosenBy: QString) -> QString
+member Telemetry Telemetry/LogModel 1.0 method newest() -> QString
+member Telemetry Telemetry/LogModel 1.0 method record(event: QVariantMap) -> qulonglong
+member Telemetry Telemetry/LogModel 1.0 method rowOf(number: qulonglong) -> int
+member Telemetry Telemetry/LogModel 1.0 method saveText(localFile: QString, capturedText: QString) -> QString
+member Telemetry Telemetry/LogModel 1.0 method saveTo(localFile: QString) -> QString
+member Telemetry Telemetry/LogModel 1.0 method saveTo(localFile: QString, rows: QVariantList) -> QString
+member Telemetry Telemetry/LogModel 1.0 method text() -> QString
+member Telemetry Telemetry/LogModel 1.0 method text(rows: QVariantList) -> QString
+member Telemetry Telemetry/LogModel 1.0 method undoClear()
+member Telemetry Telemetry/LogModel 1.0 property capacity: int readonly
+member Telemetry Telemetry/LogModel 1.0 property clearedCount: int readonly
+member Telemetry Telemetry/LogModel 1.0 property clearedText: QString readonly
+member Telemetry Telemetry/LogModel 1.0 property count: int readonly
+member Telemetry Telemetry/LogModel 1.0 property device: QString
+member Telemetry Telemetry/LogModel 1.0 property dropped: bool readonly
+member Telemetry Telemetry/LogModel 1.0 property errorCount: int readonly
+member Telemetry Telemetry/LogModel 1.0 property last: QVariantMap readonly
+member Telemetry Telemetry/LogModel 1.0 signal added(line: QVariantMap)
+member Telemetry Telemetry/LogModel 1.0 signal appended(severity: int, source: QString, text: QString)
+member Telemetry Telemetry/LogModel 1.0 signal clearedChanged()
+member Telemetry Telemetry/LogModel 1.0 signal countChanged()
+member Telemetry Telemetry/LogModel 1.0 signal deviceChanged()
+member Telemetry Telemetry/LogModel 1.0 signal lastChanged()
+member Telemetry Telemetry/ProblemsModel 1.0 enum Role: KeyRole, SeverityRole, SourceRole, ScopeRole, TextRole, SinceRole, SinceTextRole, DetailRole, FixRole, PlaceRole
+member Telemetry Telemetry/ProblemsModel 1.0 method fix(key: QString)
+member Telemetry Telemetry/ProblemsModel 1.0 method goTo(key: QString)
+member Telemetry Telemetry/ProblemsModel 1.0 method has(key: QString) -> bool
+member Telemetry Telemetry/ProblemsModel 1.0 method keys() -> QStringList
+member Telemetry Telemetry/ProblemsModel 1.0 method keys(prefix: QString) -> QStringList
+member Telemetry Telemetry/ProblemsModel 1.0 method lineOf(key: QString) -> qulonglong
+member Telemetry Telemetry/ProblemsModel 1.0 method offer(key: QString, fixText: QString)
+member Telemetry Telemetry/ProblemsModel 1.0 method offer(key: QString, fixText: QString, place: bool)
+member Telemetry Telemetry/ProblemsModel 1.0 method raise(key: QString, severity: int, source: QString, text: QString)
+member Telemetry Telemetry/ProblemsModel 1.0 method raise(key: QString, severity: int, source: QString, text: QString, scope: QString)
+member Telemetry Telemetry/ProblemsModel 1.0 method raise(key: QString, severity: int, source: QString, text: QString, scope: QString, items: QStringList)
+member Telemetry Telemetry/ProblemsModel 1.0 method resolve(key: QString)
+member Telemetry Telemetry/ProblemsModel 1.0 method resolveScope(scope: QString)
+member Telemetry Telemetry/ProblemsModel 1.0 method resolveWith(key: QString, words: QString)
+member Telemetry Telemetry/ProblemsModel 1.0 method resolveWith(key: QString, words: QString, severity: int)
+member Telemetry Telemetry/ProblemsModel 1.0 method resolveWith(key: QString, words: QString, severity: int, items: QStringList)
+member Telemetry Telemetry/ProblemsModel 1.0 method text() -> QString
+member Telemetry Telemetry/ProblemsModel 1.0 method text(rows: QVariantList) -> QString
+member Telemetry Telemetry/ProblemsModel 1.0 method withdraw(key: QString)
+member Telemetry Telemetry/ProblemsModel 1.0 property count: int readonly
+member Telemetry Telemetry/ProblemsModel 1.0 property errorCount: int readonly
+member Telemetry Telemetry/ProblemsModel 1.0 property first: QVariantMap readonly
+member Telemetry Telemetry/ProblemsModel 1.0 property lists: bool readonly
+member Telemetry Telemetry/ProblemsModel 1.0 property offers: bool readonly
+member Telemetry Telemetry/ProblemsModel 1.0 property warningCount: int readonly
+member Telemetry Telemetry/ProblemsModel 1.0 signal changed()
+member Telemetry Telemetry/ProblemsModel 1.0 signal countsChanged()
+member Telemetry Telemetry/ProblemsModel 1.0 signal fixAsked(key: QString)
+member Telemetry Telemetry/ProblemsModel 1.0 signal placeAsked(key: QString)
+member Telemetry Telemetry/Telemetry 1.0 enum Level scoped: Info, Warning, Error
 member Telemetry Telemetry/Telemetry 1.0 enum Outcome scoped: None, Done, Accepted, Refused, Unknown, Differs
 member Telemetry Telemetry/Telemetry 1.0 enum Status scoped: Idle, Waiting, Ok, NoDevice, NoSuchPath, NotAllowed, Failed
 member Telemetry Telemetry/TelemetryArray 1.0 method textAt(index: int) -> QString
@@ -519,6 +593,33 @@ member Telemetry Telemetry/TelemetryField 1.0 signal writingChanged()
 member Telemetry Telemetry/TelemetryLink 1.0 property label: QString readonly
 member Telemetry Telemetry/TelemetryLink 1.0 property problem: QString readonly
 member Telemetry Telemetry/TelemetryLink 1.0 signal changed()
+member Telemetry Telemetry/TelemetryLog 1.0 method add(text: QString)
+member Telemetry Telemetry/TelemetryLog 1.0 method add(text: QString, source: QString)
+member Telemetry Telemetry/TelemetryLog 1.0 method error(text: QString)
+member Telemetry Telemetry/TelemetryLog 1.0 method error(text: QString, source: QString)
+member Telemetry Telemetry/TelemetryLog 1.0 method warning(text: QString)
+member Telemetry Telemetry/TelemetryLog 1.0 method warning(text: QString, source: QString)
+member Telemetry Telemetry/TelemetryLog 1.0 property lines: telemetry::ux::LogModel readonly pointer
+member Telemetry Telemetry/TelemetryLog 1.0 property problems: telemetry::ux::ProblemsModel readonly pointer
+member Telemetry Telemetry/TelemetryLog 1.0 signal added(line: QVariantMap)
+member Telemetry Telemetry/TelemetryProblem 1.0 property fixText: QString
+member Telemetry Telemetry/TelemetryProblem 1.0 property hold: int
+member Telemetry Telemetry/TelemetryProblem 1.0 property key: QString
+member Telemetry Telemetry/TelemetryProblem 1.0 property log: telemetry::ux::TelemetryLog pointer
+member Telemetry Telemetry/TelemetryProblem 1.0 property severity: telemetry::ux::states::Level
+member Telemetry Telemetry/TelemetryProblem 1.0 property source: QString
+member Telemetry Telemetry/TelemetryProblem 1.0 property text: QString
+member Telemetry Telemetry/TelemetryProblem 1.0 property when: bool
+member Telemetry Telemetry/TelemetryProblem 1.0 signal fix()
+member Telemetry Telemetry/TelemetryProblem 1.0 signal fixTextChanged()
+member Telemetry Telemetry/TelemetryProblem 1.0 signal goTo()
+member Telemetry Telemetry/TelemetryProblem 1.0 signal holdChanged()
+member Telemetry Telemetry/TelemetryProblem 1.0 signal keyChanged()
+member Telemetry Telemetry/TelemetryProblem 1.0 signal logChanged()
+member Telemetry Telemetry/TelemetryProblem 1.0 signal severityChanged()
+member Telemetry Telemetry/TelemetryProblem 1.0 signal sourceChanged()
+member Telemetry Telemetry/TelemetryProblem 1.0 signal textChanged()
+member Telemetry Telemetry/TelemetryProblem 1.0 signal whenChanged()
 member Telemetry Telemetry/TelemetryService 1.0 method call() -> bool
 member Telemetry Telemetry/TelemetryService 1.0 method call(request: QVariant) -> bool
 member Telemetry Telemetry/TelemetryService 1.0 property response: QVariant readonly
@@ -540,6 +641,7 @@ member Telemetry Telemetry/TelemetrySession 1.0 property deviceName: QString rea
 member Telemetry Telemetry/TelemetrySession 1.0 property fieldInterval: int
 member Telemetry Telemetry/TelemetrySession 1.0 property host: QString
 member Telemetry Telemetry/TelemetrySession 1.0 property link: telemetry::ux::TelemetryLink pointer
+member Telemetry Telemetry/TelemetrySession 1.0 property log: telemetry::ux::TelemetryLog readonly pointer
 member Telemetry Telemetry/TelemetrySession 1.0 property missing: QStringList readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property otherDevice: bool readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property port: int
@@ -849,6 +951,7 @@ member Telemetry.UX Telemetry.UX/HexView 1.0 signal noticeChanged()
 member Telemetry.UX Telemetry.UX/HexView 1.0 signal regionsChanged()
 member Telemetry.UX Telemetry.UX/HexView 1.0 signal scrolled()
 member Telemetry.UX Telemetry.UX/Listeners 1.0 method any(object: QObject, signal: QString) -> bool
+member Telemetry.UX Telemetry.UX/Listeners 1.0 method warn(object: QObject, words: QString)
 member Telemetry.UX Telemetry.UX/ModbusMap 1.0 method exportName(format: QString) -> QString
 member Telemetry.UX Telemetry.UX/ModbusMap 1.0 method exportTo(scope: QString, file: QUrl, format: QString) -> QVariantMap
 member Telemetry.UX Telemetry.UX/ModbusMap 1.0 method facts(path: QString) -> QStringList
@@ -1263,6 +1366,7 @@ member Telemetry.UX Telemetry.UX/WatchValues 1.0 property writing: bool readonly
 member Telemetry.UX Telemetry.UX/WatchValues 1.0 signal writeFinished(confirmed: bool)
 member Telemetry.UX Telemetry.UX/Wording 1.0 property protocolTerms: bool
 member Telemetry.UX Telemetry.UX/Wording 1.0 signal protocolTermsChanged()
+member Telemetry.UX telemetry::ux::states enum Level scoped: Info, Warning, Error
 member Telemetry.UX telemetry::ux::states enum Outcome scoped: None, Done, Accepted, Refused, Unknown, Differs
 member Telemetry.UX telemetry::ux::states enum Status scoped: Idle, Waiting, Ok, NoDevice, NoSuchPath, NotAllowed, Failed
 qml Telemetry TelemetryArrayPanel.qml property TelemetrySession session
@@ -1289,6 +1393,16 @@ qml Telemetry TelemetryConnectionBar.qml default property alias content
 qml Telemetry TelemetryConnectionBar.qml property TelemetrySession session
 qml Telemetry TelemetryConnectionBar.qml property list<TelemetryLink> links
 qml Telemetry TelemetryConnectionBar.qml property string category
+qml Telemetry TelemetryLogPanel.qml function focusFilter()
+qml Telemetry TelemetryLogPanel.qml function focusList()
+qml Telemetry TelemetryLogPanel.qml function reveal(number)
+qml Telemetry TelemetryLogPanel.qml function save()
+qml Telemetry TelemetryLogPanel.qml property TelemetryLog log
+qml Telemetry TelemetryLogPanel.qml property alias filterText
+qml Telemetry TelemetryLogPanel.qml property alias minimumSeverity
+qml Telemetry TelemetryLogPanel.qml property bool folded
+qml Telemetry TelemetryLogPanel.qml property bool takesUndoKey
+qml Telemetry TelemetryLogPanel.qml property string title
 qml Telemetry TelemetryPlot.qml default property alias curves
 qml Telemetry TelemetryPlot.qml property alias following
 qml Telemetry TelemetryPlot.qml property alias interval
@@ -1298,6 +1412,19 @@ qml Telemetry TelemetryPlot.qml property int timeSpan
 qml Telemetry TelemetryPlot.qml readonly property alias problem
 qml Telemetry TelemetryPlot.qml readonly property alias status
 qml Telemetry TelemetryPlot.qml readonly property alias traces
+qml Telemetry TelemetryProblemsButton.qml property TelemetryLog log
+qml Telemetry TelemetryProblemsButton.qml property bool opensList
+qml Telemetry TelemetryProblemsButton.qml property bool quiet
+qml Telemetry TelemetryProblemsButton.qml property var fixFor
+qml Telemetry TelemetryProblemsButton.qml signal fix(string key)
+qml Telemetry TelemetryProblemsButton.qml signal goTo(string key)
+qml Telemetry TelemetryProblemsPanel.qml function focusList()
+qml Telemetry TelemetryProblemsPanel.qml property TelemetryLog log
+qml Telemetry TelemetryProblemsPanel.qml property bool folded
+qml Telemetry TelemetryProblemsPanel.qml property string title
+qml Telemetry TelemetryProblemsPanel.qml property var fixFor
+qml Telemetry TelemetryProblemsPanel.qml signal fix(string key)
+qml Telemetry TelemetryProblemsPanel.qml signal goTo(string key)
 qml Telemetry TelemetryRefusal.qml property TelemetrySession session
 qml Telemetry.Recording TelemetryHistoryPlot.qml function selectAllRuns(): bool
 qml Telemetry.Recording TelemetryHistoryPlot.qml function selectRun(index: int): bool
@@ -2766,11 +2893,21 @@ qml TelemetryDark TabButton.qml readonly property var parts
 qmldir Telemetry TelemetryArrayPanel 1.0 TelemetryArrayPanel.qml
 qmldir Telemetry TelemetryArrayPlot 1.0 TelemetryArrayPlot.qml
 qmldir Telemetry TelemetryConnectionBar 1.0 TelemetryConnectionBar.qml
+qmldir Telemetry TelemetryLogPanel 1.0 TelemetryLogPanel.qml
 qmldir Telemetry TelemetryPlot 1.0 TelemetryPlot.qml
+qmldir Telemetry TelemetryProblemsButton 1.0 TelemetryProblemsButton.qml
+qmldir Telemetry TelemetryProblemsPanel 1.0 TelemetryProblemsPanel.qml
 qmldir Telemetry TelemetryRefusal 1.0 TelemetryRefusal.qml
 qmldir Telemetry TelemetryWindow 1.0 TelemetryWindow.qml
 qmldir Telemetry internal ArrayChooser ArrayChooser.qml
 qmldir Telemetry internal ChangesTable ChangesTable.qml
+qmldir Telemetry internal LogLastLine LogLastLine.qml
+qmldir Telemetry internal LogList LogList.qml
+qmldir Telemetry internal LogRow LogRow.qml
+qmldir Telemetry internal MoreButton MoreButton.qml
+qmldir Telemetry internal PanelHeader PanelHeader.qml
+qmldir Telemetry internal PanelNotice PanelNotice.qml
+qmldir Telemetry internal ProblemRow ProblemRow.qml
 qmldir Telemetry.Recording TelemetryHistoryPlot 1.0 TelemetryHistoryPlot.qml
 qmldir Telemetry.UX BatchPanel 1.0 BatchPanel.qml
 qmldir Telemetry.UX CapabilityView 1.0 CapabilityView.qml
@@ -2884,6 +3021,9 @@ source Telemetry.Serial SerialLink Q_PROPERTY(QStringList portDescriptions READ 
 source Telemetry.Serial SerialLink Q_PROPERTY(QStringList ports READ ports NOTIFY portsChanged)
 source Telemetry.Serial SerialLink Q_PROPERTY(int baudRate READ baudRate WRITE setBaudRate NOTIFY changed)
 source Telemetry.Serial SerialLink void portsChanged();
+type Telemetry Telemetry/LogFilterModel 1.0 reference prototype=QSortFilterProxyModel
+type Telemetry Telemetry/LogModel 1.0 reference prototype=QAbstractListModel uncreatable
+type Telemetry Telemetry/ProblemsModel 1.0 reference prototype=QAbstractListModel uncreatable
 type Telemetry Telemetry/Telemetry 1.0 none prototype= uncreatable
 type Telemetry Telemetry/TelemetryArray 1.0 reference prototype=telemetry::ux::SessionElement
 type Telemetry Telemetry/TelemetryArrayStep 1.0 reference prototype=QObject
@@ -2893,6 +3033,8 @@ type Telemetry Telemetry/TelemetryCommand 1.0 reference prototype=telemetry::ux:
 type Telemetry Telemetry/TelemetryCurve 1.0 reference prototype=QObject
 type Telemetry Telemetry/TelemetryField 1.0 reference prototype=telemetry::ux::SessionElement
 type Telemetry Telemetry/TelemetryLink 1.0 reference prototype=QObject uncreatable
+type Telemetry Telemetry/TelemetryLog 1.0 reference prototype=QObject
+type Telemetry Telemetry/TelemetryProblem 1.0 reference prototype=QObject
 type Telemetry Telemetry/TelemetryService 1.0 reference prototype=telemetry::ux::TelemetryCall
 type Telemetry Telemetry/TelemetrySession 1.0 reference prototype=QObject
 type Telemetry Telemetry/TelemetryTraces 1.0 reference prototype=telemetry::ux::SessionElement defaultProperty=curves

@@ -7,6 +7,7 @@
 #include "TelemetrySession.hpp"
 #include "ArrayReader.hpp"
 #include "DescriptionRows.hpp"
+#include "SessionLog.hpp"
 #include "TelemetryLink.hpp"
 #include "Telling.hpp"
 #include <Telemetry/UX/NumberArrays.hpp>
@@ -75,7 +76,7 @@ TelemetrySession::TelemetrySession(QObject* parent) : TelemetrySession(std::make
 TelemetrySession::TelemetrySession(std::unique_ptr<Own> own, QObject* parent)
     : QObject(parent), own_(std::move(own)), session_(own_->session), binding_(own_->binding), provider_(binding_.createProvider())
 {
-	prepare();
+	prepare(nullptr);
 	connect(&again_, &QTimer::timeout, this, &TelemetrySession::begin);
 	connect(&own_->quiet, &QuietClose::closingChanged, this, [this] { refuse({}); });
 	// The panels' words name the device once it has said its name.
@@ -86,10 +87,22 @@ TelemetrySession::TelemetrySession(ConnectionSession& connection, QtConnectionBi
                                    QObject* parent)
     : QObject(parent), session_(connection), binding_(binding), provider_(&provider), allowChanges_(binding.programAllows())
 {
+	prepareOver(nullptr);
+}
+
+TelemetrySession::TelemetrySession(ConnectionSession& connection, QtConnectionBinding& binding, DynamicConfiguratorProvider& provider,
+                                   TelemetryLog& log, QObject* parent)
+    : QObject(parent), session_(connection), binding_(binding), provider_(&provider), allowChanges_(binding.programAllows())
+{
+	prepareOver(&log);
+}
+
+void TelemetrySession::prepareOver(TelemetryLog* log)
+{
 	// An open() that was refused here says nothing of a connection the program has made since.
 	connect(&session_, &ConnectionSession::stateChanged, this, [this] { refusal_.clear(); });
 	connect(&binding_, &QtConnectionBinding::stateChanged, this, &TelemetrySession::followChanges);
-	prepare();
+	prepare(log);
 	findArrays();
 	// The program's connection may be further than its beginning: a device in use, or one refused.
 	connecting_ = session_.connecting();
@@ -98,7 +111,7 @@ TelemetrySession::TelemetrySession(ConnectionSession& connection, QtConnectionBi
 	deviceReady_ = session_.ready();
 }
 
-void TelemetrySession::prepare()
+void TelemetrySession::prepare(TelemetryLog* log)
 {
 	again_.setSingleShot(true);
 	// Before whoever hears of the state: with a device its arrays are there.
@@ -110,6 +123,8 @@ void TelemetrySession::prepare()
 	connect(&session_, &ConnectionSession::admissionChanged, this, &TelemetrySession::findArrays);
 	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::deviceChanged);
 	connect(provider_, &DynamicConfiguratorProvider::stateChanged, this, &TelemetrySession::putWatchPaths);
+	// Last: it writes down what all of the above has made of a change.
+	sessionLog_ = std::make_unique<SessionLog>(*this, bool(own_), log);
 }
 
 // The device of `device` is known by its description before it says who it is, and one that
@@ -257,6 +272,7 @@ ValueReader* TelemetrySession::reader()
 	reader_->setAbsence(absence());
 	// What the panels' Watchlist reads often enough is not asked for again.
 	reader_->share([panels = provider_](WatchKey key) { return panels->polls(key) ? panels->watchIntervalMs() : -1; });
+	reader_->tellWrites([this](const WriteNews& news) { sessionLog_->wrote(news); });
 	connect(provider_, &DynamicConfiguratorProvider::watchCompleted, reader_, &ValueReader::arrived);
 	connect(provider_, &DynamicConfiguratorProvider::stateChanged, reader_, &ValueReader::later);
 	return reader_;
@@ -514,6 +530,11 @@ DynamicConfiguratorProvider* TelemetrySession::provider() const
 	return provider_;
 }
 
+TelemetryLog* TelemetrySession::log() const
+{
+	return &sessionLog_->log();
+}
+
 ConnectionSession* TelemetrySession::connection()
 {
 	return &session_;
@@ -524,6 +545,8 @@ void TelemetrySession::refuse(const QString& why)
 	if (refusal_ == why)
 		return;
 	refusal_ = why;
+	if (!why.isEmpty())
+		sessionLog_->refused(why);
 	Q_EMIT stateChanged();
 }
 
@@ -581,6 +604,8 @@ bool TelemetrySession::open()
 	tell(&TelemetrySession::stateChanged, deviceRefused_ != refused());
 	if (tell)
 		tellDevice();
+	if (alive && refusal_.isEmpty())
+		sessionLog_->opened();
 	return begun;
 }
 
@@ -604,6 +629,8 @@ bool TelemetrySession::begin()
 			return false;
 		wanted_ = true;
 		ask();
+		if (openedAnew_)
+			sessionLog_->opening(link_->label());
 		const bool begun = session_.connectTransport(std::move(transport));
 		if (alive)
 			asked(begun);
@@ -624,6 +651,8 @@ bool TelemetrySession::begin()
 		return false;
 	wanted_ = true;
 	ask();
+	if (openedAnew_)
+		sessionLog_->opening(QStringLiteral("%1:%2").arg(host).arg(port_));
 	const bool begun = session_.connectTcpReference(host, static_cast<quint16>(port_));
 	if (alive)
 		asked(begun);
@@ -686,6 +715,7 @@ void TelemetrySession::close()
 {
 	if (!own_)
 		return;
+	sessionLog_->cancelled();
 	wanted_ = false;
 	again_.stop();
 	const QPointer<TelemetrySession> alive(this);
@@ -701,6 +731,7 @@ DynamicConfiguratorProvider* TelemetrySession::newProvider()
 {
 	auto* provider = binding_.createProvider();
 	provider->setDeviceName(deviceName());
+	log()->follow(provider);
 	connect(this, &TelemetrySession::deviceChanged, provider,
 	        [this, provider] { provider->setDeviceName(deviceName()); });
 	return provider;

@@ -94,6 +94,7 @@ private:
 	void moved() override;
 	void lost() override;
 	void drop();
+	void giveUp();
 	void look();
 	void lookLater();
 	void take(const State& state);

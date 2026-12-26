@@ -24,6 +24,9 @@ public:
 	using QObject::QObject;
 	// A handler in QML (onArrayPictureRequested), Connections, or a connect() in C++.
 	Q_INVOKABLE bool any(const QObject* object, const QString& signal) const;
+	// What a program wrote wrongly of a panel, in the program's output with the file and the line where the
+	// panel stands; console.warn() there would name the panel's own file.
+	Q_INVOKABLE void warn(const QObject* object, const QString& words) const;
 };
 } // namespace telemetry::ux
 #endif

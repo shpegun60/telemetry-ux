@@ -41,6 +41,8 @@ TelemetryWindow {
 | [`TelemetryWindow`](#telemetrywindow) | a window in the panels' colours |
 | [`TelemetryField`](#telemetryfield) | one value: read, shown, written |
 | [`TelemetryCommand`, `TelemetryService`](#telemetrycommand-and-telemetryservice) | one call |
+| [`TelemetryLogPanel`](#the-log-and-what-is-wrong-now) | what happened: the connection, every write and call, lines of the program's own |
+| [`TelemetryProblem`, `TelemetryProblemsPanel`, `TelemetryProblemsButton`](#what-is-wrong-now) | what is wrong now, since when, and what mends it |
 | [`TelemetryPlot`](#telemetryplot) | values over time, from memory |
 | [`TelemetryArray`, `TelemetryArrayPlot`](#telemetryarray-and-telemetryarrayplot) | samples of a signal, lines of a spectrum |
 | [`TelemetryArrayPanel`](#telemetryarraypanel) | any array of the device as a picture, chosen by the person |
@@ -84,7 +86,7 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 
   How a write or a call ended is `writeOutcome` and `outcome`: `Telemetry.Done`, `Accepted`
   (a Command taken and not finished), `Refused` (not done: refused here, by the device, or
-  never sent), `Unknown` (the reply was lost: **it may have been done**), `None` meanwhile.
+  never sent), `Unknown` (the reply was lost, or the device answered with an internal error: **it may have been done**), `None` meanwhile.
 - **`allowChanges` of the session is the program's one gate** for writes, Commands and
   Services. Off, as it is by default, nothing here changes a device. A panel still
   asks the person for each connection. C++ of the program's own that writes or calls through
@@ -92,7 +94,7 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 - **Nothing is refused silently and nothing is repeated by itself.** A write or a call
   that was not made says why (`writeOutcomeText`, `outcomeText`; a call made while another is
   still on its way says so, and `finished()` is not told for it), and returns `false`; a lost
-  reply is said as that.
+  reply is said as that. Each is in [the session's log](#the-log-and-what-is-wrong-now) too, made or not.
 - **A handler may do anything**: write, call, destroy the element or another one, move
   it to another path, end or destroy the session. All of a change is there before the
   first of its signals.
@@ -115,6 +117,7 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 | `deviceName` | the name the device says it has |
 | `allowChanges` | whether this program may change a device at all; off by default. The elements and the panels ask it; C++ through `connection` has to ask it itself |
 | `fieldInterval` | how often the fields are read that say no interval of their own: 500 |
+| `log` | what happened and what is wrong, from the session's first moment: [the log](#the-log-and-what-is-wrong-now). **May still change** |
 | `watchPaths` | what the Watchlist holds once the first device is there; a group's path gives all its values |
 | `arrayPaths` | the paths of the device's arrays of numbers, those inside a struct and the rows of a matrix too, in the Device tree's order; the first 1,024 of more. **May still change** |
 | `types`, `refused`, `otherDevice`, `changes`, `device`, `descriptionFile`, `savable`, `saved`, `saveDescription()` | for a program that works with [only one firmware](#only-one-firmware) |
@@ -124,7 +127,9 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 A program in C++ that has its connection already makes one over it, for the elements and panels that ask for a
 session: `TelemetrySession session{connection, binding, *provider};`. It opens and closes nothing then; the program does,
 its `allowChanges` is the binding's `setMutationsAllowed()`, and what it was given has to outlive it. A device that the program's
-connection refuses is `refused` here too; a program that connects again by itself does not while that is so. **This way may still change.**
+connection refuses is `refused` here too; a program that connects again by itself does not while that is so. Where the program
+keeps a `TelemetryLog` of its own, `TelemetrySession session{connection, binding, *provider, log};` writes the elements' writes and
+calls into that one; `log.follow(&connection)` and `log.follow(provider)` bring the rest. **This way may still change.**
 
 ### Only one firmware
 
@@ -214,7 +219,7 @@ Where the device is, the button, how the connection stands and why there is no d
   connects there at the next start. The settings are the program's own: `QCoreApplication::setOrganizationName()` and
   `setApplicationName()` in `main()` say whose.
 - **A second device has a bar of its own, with a `category` of its own.** Two bars of two sessions under one name are a
-  warning in the log, for each would open the other's device next time.
+  warning in the program's output, for each would open the other's device next time.
 - **The reason stands still** while `reconnectInterval` tries again, and the button is *Cancel* all that time.
 - **What the program names and this device does not have** stands under the word that it is connected: "This device has no
   room/Limit" ([`missing`](#telemetrysession)).
@@ -266,7 +271,7 @@ return telemetry::ux::showWindow(engine, "Thermostat", "Main") ? application.exe
 ```
 
 `showWindow()` loads `Main.qml` of the program's module and shows it. When it cannot be made, a window says in which file and
-line and why, as the log does, and the program ends with 1 once that window is closed. Without this header:
+line and why, as the program's output does, and the program ends with 1 once that window is closed. Without this header:
 `QQuickStyle::setStyle("TelemetryDark")`, `QQuickStyle::setFallbackStyle("Basic")` and the engine's own `loadFromModule()`.
 
 In `CMakeLists.txt` one line does the rest, after `qt_add_qml_module()`:
@@ -323,6 +328,124 @@ Label { text: scale.response?.result ?? "–" }
 | `outcomeText` | why it was refused or is not known; empty when it was done |
 | `finished()` | once for every call, when it has ended. Another path or session drops a call on its way: the device may still run it, and its end is not told |
 | `response` (a Service's) | the last answer by its members' names; an enum is its name, an integer past what a number holds exactly its text |
+
+## The log, and what is wrong now
+
+```qml
+TelemetryLogPanel { log: dev.log; Layout.fillWidth: true; Layout.preferredHeight: 185 }
+```
+
+**All of it may still change**, new in 1.7.0.
+
+A session keeps a log by itself: the connection, every write and every call of its elements and of its panels, and what is
+wrong now. The panel shows it. It says its name and folds to one line, the newest event, or an error that nobody has looked at
+yet; `folded: true` begins so. On a page or a tab that says "Log" already write `title: ""`.
+
+The filter wants every word you type, in any order: `refused 28`. A time as it stands on the screen works too: `13:12`. Ctrl+F
+goes there from the whole window while there is one log in it. The panel fits from 280 pixels wide.
+
+| Of `TelemetryLogPanel` | |
+| --- | --- |
+| `log` | the session's, or a `TelemetryLog` of the program's own. A panel without one says so in its place, and in the program's output with file and line |
+| `title`, `folded` | its name, "Log", which is also the name of the file that *Save* offers; and whether it is one line |
+| `filterText`, `minimumSeverity` | what is looked for, and how bad an event is at least: `Telemetry.Warning`. The person may change both |
+| `reveal(number)` | shows an event, open and in the middle; a filter in the way is put aside and offered back. `false` when it has left |
+| `takesUndoKey` | Ctrl+Z in the list brings back what *Clear* took away. `false` in a window whose own Undo has that key: the menu does not promise it then |
+| `focusList()`, `focusFilter()`, `save()` | what the keys and the pictures do |
+
+**Lines of your own**, in QML, in a script beside it, and in C++ from any thread:
+
+```qml
+Button { text: "Start"; onClicked: { pump.execute(); dev.log.add("Started by hand") } }
+```
+
+```cpp
+session->log()->error("The pump runs dry", "Pump");
+```
+
+`add`, `warning` and `error` say how bad it is. The second text says where from; without it, "Program". Of a text of several lines the
+first is the event and the others are its list.
+
+**What is in it by itself**, and how it is said:
+
+| Event | Line |
+| --- | --- |
+| a connection | "Connecting to 192.168.1.50:5577…", "Connected to Thermostat", "Disconnected". One that is lost is an error with its reason; while `reconnectInterval` tries again that is one line, not one for each attempt |
+| a write | "room/Limit = 22  written"; several of one value, less than ten seconds apart, are one line: "written 37 times, last at 14:18:58" |
+| a call | "system/Restart  executed", "system/Average (2, 3) → 6  called · 19 ms" |
+| a run of the Batch | one line for all of it: "Batch  5 of 6 done · 1 refused"; opened, it lists each item with what became of it: "room/Limit = 24  written". A run that only reads writes none |
+| what takes longer than a second | "executing…"; its end takes the place of that line: "executed · 2.6 s" |
+| a refusal | an error with a line of its own: "refused · the device does not take this value · it holds 22", or "not sent · room/Fan is read-only" |
+| what ran and failed there | an error: "system/Restart  failed on the device" |
+| what may have been done | a warning: "not confirmed · the reply was lost; it may have been written", and the same where the device answers with an internal error: it says so also when the Command has run |
+
+Reading writes nothing, and neither does a write asked while no device is connected: the log says that already. What C++ asks through
+`connection` is its own to say.
+
+It is in memory, the last 2,000 events, and ends with the program. **A program that wants a file** writes one from `added`, or saves the whole:
+
+```qml
+Connections { target: dev.log; function onAdded(line) { if (line.severity === Telemetry.Error) alarm.play() } }
+Component.onDestruction: dev.log.lines.saveTo("C:/logs/today.txt")   // "" when it is written, else why not
+```
+
+| Of `TelemetryLog` | |
+| --- | --- |
+| `add(text, source)`, `warning(text, source)`, `error(text, source)` | a line of the program's own |
+| `added(line)` | once for every event, an operation when it has ended. `line.line` is all of it; `text`, `path`, `values`, `source`, `severity`, `time`, `timeText`, `detail` (its list, one a line) and `number` are its parts |
+| `lines` | the events as a model, the newest first, with those names as roles: for a `ListView` of one's own, `count`, `errorCount`, `clear()`, `undoClear()`, `text()`, `saveTo(file)`. `LogFilterModel { log: dev.log.lines; text: "room" }` is what the panel filters with |
+| `problems` | what is wrong now, as a model: `count`, `errorCount`, `warningCount` |
+
+A program without a device declares one of its own, `TelemetryLog { id: log }`. Two devices have two logs, each with its session's; a `title`
+tells them apart.
+
+### What is wrong now
+
+A button with the count, beside the state of the connection. A press shows the list, and what can be done about each stands on its line:
+
+```qml
+TelemetryConnectionBar { session: dev; Layout.fillWidth: true; TelemetryProblemsButton { log: dev.log } }
+```
+
+The connection that is lost, paths that the device does not have and watched values out of their range are there by themselves. One of your own is
+there while `when` is true, says since when, and leaves two seconds after:
+
+```qml
+TelemetryProblem {
+    log: dev.log
+    severity: Telemetry.Error; source: "Room"
+    when: room.value > 28
+    text: "Too hot: " + room.text + " " + room.unit
+    fixText: "Lower the limit"          // a link on its line; leave these two out if nothing can be done
+    onFix: limit.write(20)              // runs when it is pressed, not before
+}
+```
+
+| Of `TelemetryProblem` | |
+| --- | --- |
+| `log`, `when`, `text` | whose it is, whether it is wrong now, and the words, which may change while it lasts |
+| `severity`, `source` | `Telemetry.Warning` or `Telemetry.Error`; where from |
+| `fixText`, `fix()` | the words of the link that mends it, and its press: `onFix`. One without the other is said in the program's output |
+| `goTo()` | *Go to* was pressed: `onGoTo: pages.currentIndex = 0`. Without a handler there is no such link |
+| `hold` | how long `when` has to be false before it leaves, 2000 ms: a value at its limit would begin and end many times a second |
+| `key` | its name, for a window that asks which one it is |
+
+With room for the list itself: `TelemetryProblemsPanel { log: dev.log; Layout.fillWidth: true }`. It is as high as what is in it.
+
+| Of `TelemetryProblemsPanel` and `TelemetryProblemsButton` | |
+| --- | --- |
+| `log` | as the log's panel |
+| `title`, `folded` | of the panel: "Problems", and whether it is one line, the first of them |
+| `goTo(key)` | where a problem leads that has no place of its own: `onGoTo: key => history.reveal(dev.log.problems.lineOf(key))` opens its line in a log panel `history` |
+| `fixFor`, `fix(key)` | the window's words for a link over the library's, `fixFor: key => key === "session.connection" ? "Reconnect" : ""`, and its press |
+| `focusList()` | of the panel: the keys go into it |
+| `opensList` | of the button: `false` where the program has a panel for it, with `onClicked: pages.currentIndex = 1` |
+| `quiet` | of the button: both counts always and no fill, for a status bar |
+
+In C++ the same is `session->log()->problems()->raise("pump.dry", telemetry::ux::Severity::Error, "Pump", "The pump runs dry")`, and
+`resolve("pump.dry")` when it is over. A program that has its connection and provider in C++ makes a `TelemetryLog` and gives them to `follow()`.
+One without a window at all has `LogModel` and `ProblemsModel` with `TelemetryUX::core`, and `SessionProblems` with `TelemetryUX::reading`
+([the layers](Layers.md)).
 
 ## TelemetryPlot
 

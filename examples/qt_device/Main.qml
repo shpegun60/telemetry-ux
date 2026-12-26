@@ -45,5 +45,6 @@ TelemetryWindow {
             wrapMode: Text.Wrap; Layout.fillWidth: true
         }
         TelemetryPlot { session: Device; paths: ["room/Temperature", "room/Limit"]; Layout.fillWidth: true; Layout.fillHeight: true }
+        TelemetryLogPanel { log: Device.log; Layout.fillWidth: true; Layout.preferredHeight: 185 }
     }
 }

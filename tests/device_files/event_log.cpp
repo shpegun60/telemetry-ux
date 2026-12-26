@@ -217,8 +217,18 @@ void filesOnlyLoss()
 	CHECK(session.connectTcpReference(QStringLiteral("127.0.0.1"), peer.listener.serverPort()));
 	CHECK(await([&] { return session.filesOnly(); }));
 	CHECK(!problems.has(QStringLiteral("session.connection")) && problems.errorCount() == 0);
+	const auto resolved = [&log] { return log.text().count(QStringLiteral("Resolved: ")); };
+	const auto before = resolved();
 	session.disconnect();
-	CHECK(problems.count() == 0 && session.lastError().isEmpty());
+	CHECK(problems.count() == 0 && session.lastError().isEmpty() && resolved() == before + 1);
+	// Where another says that the connection ended, what was wrong with the device goes with it, and nobody
+	// says that it was put right.
+	adapter.setEndSaid(true);
+	CHECK(session.connectTcpReference(QStringLiteral("127.0.0.1"), peer.listener.serverPort()));
+	CHECK(await([&] { return session.filesOnly() && problems.has(QStringLiteral("session.limitation")); }));
+	session.disconnect();
+	CHECK(problems.count() == 0 && resolved() == before + 1);
+	adapter.setEndSaid(false);
 	// A refused initial connection is an error too, although no request was
 	// handed off and there is no recovery obligation.
 	const auto port = peer.listener.serverPort();

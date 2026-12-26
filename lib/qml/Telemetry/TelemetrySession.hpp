@@ -19,6 +19,7 @@
 #ifndef TELEMETRY_UX_TELEMETRY_SESSION_HPP
 #define TELEMETRY_UX_TELEMETRY_SESSION_HPP
 #pragma once
+#include <Telemetry/TelemetryLog.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <Telemetry/UX/QuietClose.hpp>
 #include <Telemetry/UX/Status.hpp>
@@ -31,11 +32,13 @@
 #include <QtCore/QVariantMap>
 #include <QtQml/qqmlparserstatus.h>
 #include <QtQml/qqmlregistration.h>
+#include <concepts>
 #include <memory>
 #include <optional>
 
 namespace telemetry::ux {
 class ArrayReader;
+class SessionLog;
 class TelemetryArray;
 class TelemetryField;
 class TelemetryLink;
@@ -120,6 +123,10 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// What the panels take. The panels of one provider share its selection,
 	// Watchlist, Plot and Batch; newProvider() gives one with its own.
 	Q_PROPERTY(telemetry::ux::DynamicConfiguratorProvider* provider READ provider CONSTANT)
+	// What happened and what is wrong now, from the session's first moment: the connection, every write and
+	// call of the elements and of the panels, and what the program adds itself. Shown by a
+	// TelemetryLogPanel { log: dev.log }. May still change.
+	Q_PROPERTY(telemetry::ux::TelemetryLog* log READ log CONSTANT)
 	// Put into the Watchlist as typed in its "+" row, once the first device is
 	// there: a struct's or a group's path gives all its values, one this device
 	// has not a row that says so. What the person does with the list after
@@ -147,6 +154,16 @@ public:
 	// May still change.
 	TelemetrySession(integration::qt::ConnectionSession& connection, QtConnectionBinding& binding,
 	                 DynamicConfiguratorProvider& provider, QObject* parent = nullptr);
+	// The same where the program has its log too: the writes and the calls of this session's elements go into
+	// it, and nothing else, for the program follows its connection and its provider there itself
+	// (TelemetryLog::follow). It outlives this object as the others do. May still change.
+	TelemetrySession(integration::qt::ConnectionSession& connection, QtConnectionBinding& binding,
+	                 DynamicConfiguratorProvider& provider, TelemetryLog& log, QObject* parent = nullptr);
+	// The log by its address would be the parent of the one above.
+	template<class Log>
+	    requires std::same_as<Log, TelemetryLog>
+	TelemetrySession(integration::qt::ConnectionSession& connection, QtConnectionBinding& binding,
+	                 DynamicConfiguratorProvider& provider, Log* log, QObject* parent = nullptr) = delete;
 	~TelemetrySession() override;
 
 	QString host() const;
@@ -183,6 +200,7 @@ public:
 	bool saved() const;
 	QVariantMap device() const;
 	DynamicConfiguratorProvider* provider() const;
+	TelemetryLog* log() const;
 	integration::qt::ConnectionSession* connection();
 
 	// Connects to host and port; false, with problem saying why, when they name
@@ -220,6 +238,7 @@ private:
 	friend class SessionElement;
 	friend class TelemetryField;
 	friend class TelemetryArray;
+	friend class TelemetryCall;
 	friend class TelemetryTraces;
 	friend class TelemetryRecorder;
 	// The device refused last, and what this program has for it.
@@ -269,7 +288,8 @@ private:
 		QuietClose quiet{&session};
 	};
 	TelemetrySession(std::unique_ptr<Own> own, QObject* parent);
-	void prepare();
+	void prepareOver(TelemetryLog* log);
+	void prepare(TelemetryLog* log);
 
 	// Null when the connection is the program's.
 	const std::unique_ptr<Own> own_;
@@ -278,6 +298,7 @@ private:
 	DynamicConfiguratorProvider* provider_ = nullptr;
 	ValueReader* reader_ = nullptr;
 	ArrayReader* arrays_ = nullptr;
+	std::unique_ptr<SessionLog> sessionLog_;
 	QString host_ = QStringLiteral("127.0.0.1");
 	QString refusal_;
 	// Why the last attempt ended, while it is made again (problem).
