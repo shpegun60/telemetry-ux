@@ -25,7 +25,7 @@ connect; mutations require explicit opt-in. Initial request DTOs contain canonic
 zeros, not device defaults, and FieldWrite replaces the entire value. There is no
 rollback, automatic replay or exactly-once guarantee.
 
-Prepare an installed SDK 1.3.0 prefix containing `core`, `encoded_server` and
+Prepare an installed SDK 1.4.0 prefix containing `core`, `encoded_server` and
 `batch_server` and matching SDK/UX npm tarballs. No generator is needed. From
 this repo:
 
@@ -35,7 +35,7 @@ cmake -S examples/web_demo/native -B /external/native-demo -G Ninja \
 cmake --build /external/native-demo --parallel 2
 mkdir -p /external/browser-demo
 npm install --prefix /external/browser-demo --ignore-scripts --no-audit --no-fund \
-  /path/to/telemetry-sdk-1.3.0.tgz /path/to/telemetry-ux-1.5.0.tgz
+  /path/to/telemetry-sdk-1.4.0.tgz /path/to/telemetry-ux-1.6.0.tgz
 /external/native-demo/telemetry_web_demo_peer --descriptor /external/descriptor.bin
 cp examples/web_demo/app.js examples/web_demo/index.html /external/browser-demo/
 python3 examples/web_demo/serve.py --device /external/native-demo/telemetry_web_demo_peer \

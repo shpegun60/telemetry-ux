@@ -6,11 +6,11 @@ provenance of the sources, are in [doc/History.md](doc/History.md).
 ## What may still change
 
 The API is frozen, but for what is so new that nobody has worked with it. Its comment says "May still change.", and
-[`api/unfrozen.txt`](api/unfrozen.txt) names it. You may use it like the rest. A later version of the same major number, `1.6.0`
+[`api/unfrozen.txt`](api/unfrozen.txt) names it. You may use it like the rest. A later version of the same major number, `1.7.0`
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
-## 1.6.0 (not released yet)
+## 1.6.0, with SDK 1.4.0 (December 2026)
 
 Compatible: an application changes nothing, but for a project that has a file `device/descriptor.bin` already, as the page of 1.5.0 let you
 fetch one: it becomes a program for only that firmware at the next build, and needs Python 3.10 to configure. Move the file to another
