@@ -828,7 +828,8 @@ void words()
 {
 	Shown shown(QStringLiteral(R"(    TelemetryProblemsPanel {
         id: panel; title: ""; log: root.log; anchors.fill: parent
-        fixFor: key => key === "session.connection" ? "Reconnect" : ""
+        property int turn: 0
+        fixFor: key => key.startsWith("session.") && turn >= 0 ? "Reconnect" : ""
         onFix: key => root.told.push("fix " + key)
         onGoTo: key => root.told.push("go " + key)
     })"), 700, 200);
@@ -844,6 +845,11 @@ void words()
 	QTest::mouseDClick(shown.window, Qt::LeftButton, {}, shown.row(QStringLiteral("No values"), "problemRow")->mapToScene(QPointF(60, 10)).toPoint());
 	calm(shown.window);
 	CHECK(shown.told() == QStringList({QStringLiteral("fix session.connection"), QStringLiteral("go a")}) && shown.quiet());
+	// Its words are asked for by keys there are, also in the turn in which a problem goes and they change.
+	problems->resolve(QStringLiteral("session.connection"));
+	shown.item("problemsPanel")->setProperty("turn", 1);
+	calm(shown.window);
+	CHECK(!shown.item("problemFix") && shown.quiet());
 }
 
 void button()

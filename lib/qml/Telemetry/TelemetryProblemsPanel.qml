@@ -83,8 +83,9 @@ ThemedPane {
             return words.filter(part => part.length > 0).join(", ") || qsTr("none")
         }
 
-        function windowsWord(key) { return typeof panel.fixFor === "function" ? panel.fixFor(key) || "" : "" }
-        function wordsOf(problem) { return windowsWord(problem.key) || problem.fix }
+        // The row of a problem that has just gone has no key.
+        function windowsWord(key) { return key && typeof panel.fixFor === "function" ? panel.fixFor(key) || "" : "" }
+        function wordsOf(problem) { return windowsWord(problem.key) || problem.fix || "" }
         function mend(key) { windowsWord(key).length > 0 ? panel.fix(key) : problems.fix(key) }
         function go(problem) { problem.place ? problems.goTo(problem.key) : panel.goTo(problem.key) }
         function copy(rows) { Clipboard.setText(problems.text(rows)) }
