@@ -64,3 +64,29 @@ member Telemetry Telemetry/TelemetrySession 1.0 method saveDescription(*
 source Telemetry.Serial SerialLink Q_PROPERTY(QStringList portDescriptions *
 # The host's word that it hears a write; the step that brings the device's files may do it otherwise.
 qml Telemetry.UX FileEditTools.qml property bool writeOffered
+
+# The log and the problems of a program of one's own, and their panels: until its first owner has worked with
+# them, and the client stands on them. The internal files are the panels' own.
+header Telemetry/TelemetryLog.hpp
+header Telemetry/TelemetryProblem.hpp
+member Telemetry Telemetry/TelemetryLog *
+type Telemetry Telemetry/TelemetryLog *
+member Telemetry Telemetry/TelemetryProblem *
+type Telemetry Telemetry/TelemetryProblem *
+member Telemetry Telemetry/LogModel *
+type Telemetry Telemetry/LogModel *
+member Telemetry Telemetry/LogFilterModel *
+type Telemetry Telemetry/LogFilterModel *
+member Telemetry Telemetry/ProblemsModel *
+type Telemetry Telemetry/ProblemsModel *
+member Telemetry Telemetry/TelemetrySession 1.0 property log: *
+member Telemetry Telemetry/Telemetry 1.0 enum Level *
+member Telemetry.UX telemetry::ux::states enum Level *
+qml* Telemetry TelemetryLogPanel*
+qml* Telemetry TelemetryProblemsPanel*
+qml* Telemetry TelemetryProblemsButton*
+qmldir Telemetry internal Log*
+qmldir Telemetry internal MoreButton *
+qmldir Telemetry internal PanelHeader *
+qmldir Telemetry internal PanelNotice *
+qmldir Telemetry internal ProblemRow *

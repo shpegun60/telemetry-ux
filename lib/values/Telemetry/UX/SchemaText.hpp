@@ -96,6 +96,10 @@ Value valueText(const runtime::RuntimeSchema& schema, const runtime::DynamicValu
 // array of numbers says its unit once after "]": "[1, 1.5] V/V".
 QString summaryText(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view,
                     const QString& path = {});
+// What a Command or a Service was asked, or answered, as the Log writes it: a struct's members by their
+// values alone, "(2, 3)", what is folded in them as "{…}" and "[…]"; bare, a single one without the
+// brackets. "" for nothing.
+QString callText(const runtime::RuntimeSchema& schema, const runtime::DynamicValueView& view, bool bare = false);
 // The path below a Field of type fieldType to the value at offset whose type
 // is target: ".inner", "[2]", "" for the Field itself; "?" when there is none.
 QString pathBelow(const runtime::RuntimeSchema& schema, TypeId fieldType, std::uint32_t offset, TypeId target);

@@ -7,7 +7,7 @@ is nothing in them for this repository's sake.
 | File | |
 | --- | --- |
 | [`Device.qml`](Device.qml) | the connection, one for the whole program |
-| [`Main.qml`](Main.qml) | the window: a value, a write, a Command, a plot |
+| [`Main.qml`](Main.qml) | the window: a value, a write, a Command, a plot, the log |
 | [`Heating.hpp`](Heating.hpp), [`Heating.cpp`](Heating.cpp) | a class of one's own in C++, asking the device by names |
 | [`Rules.js`](Rules.js) | logic in JavaScript |
 | [`main.cpp`](main.cpp) | shows the window, or what is wrong with it |

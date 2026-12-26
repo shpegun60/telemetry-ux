@@ -157,6 +157,9 @@ line under the buttons says what became of the thing used last. Show the unit be
 		if (!now) return say(now.problem());
 		limit.write(this, now.value() + 0.5F, [this](const auto& answer) {
 			say(answer ? "done" : answer.problem());
+			// The log hears of the elements by itself, and of this from here.
+			if (answer) session->log()->add("Half a degree more", "Heating");
+			else session->log()->error(answer.problem(), "Heating");
 		});
 	});
 ```
@@ -165,7 +168,8 @@ line under the buttons says what became of the thing used last. Show the unit be
 change the device. The elements and the panels ask it by themselves; `connection()` is the bare connection and does not.
 
 `problem()` says in words why something was not done: "the device does not take this value". A write that was cut off *may* have been
-done, and is never repeated by itself. A name with a mistake is in the log, also when nobody looks at the answer. In QML:
+done, and is never repeated by itself. A name with a mistake is in the program's output (*Application Output* of Qt Creator), also when nobody looks
+at the answer. In QML:
 
 [`Main.qml`](../examples/qt_device/Main.qml):
 
@@ -188,6 +192,42 @@ function mood(temperature, limit) {
 ```qml
         Label { text: Rules.mood(temperature.value, limit.value) }
 ```
+
+### What happened
+
+`Device` keeps a log by itself: the connection, every write and every call, and why one was refused. The panel at the bottom of the window
+shows it. Type into its filter what you look for, `refused` or `13:12`; `folded: true` makes it one line.
+
+[`Main.qml`](../examples/qt_device/Main.qml):
+
+```qml
+        TelemetryLogPanel { log: Device.log; Layout.fillWidth: true; Layout.preferredHeight: 185 }
+```
+
+Your own lines go there too: `Device.log.add("Started by hand")` in QML and in `Rules.js`, and in C++ as in
+[`Heating`](#a-calculation-in-c). `add`, `warning` and `error` say how bad it is.
+
+**An alarm** says what is wrong as long as it is, and since when. In `Main.qml`, beside the elements:
+
+```qml
+    TelemetryProblem {
+        log: Device.log; severity: Telemetry.Error; source: "Room"
+        when: temperature.value > 28
+        text: "Too hot: " + temperature.text + " " + temperature.unit
+        fixText: "Lower the limit"; onFix: limit.write(20) // runs when it is pressed, not before
+    }
+```
+
+and a button that counts what is wrong, in the bar on top, in the place of its line:
+
+```qml
+        TelemetryConnectionBar {
+            session: Device; Layout.fillWidth: true; links: [SerialLink {}]
+            TelemetryProblemsButton { log: Device.log }
+        }
+```
+
+A press on it shows the list, with *Lower the limit* on the line. More: [the log, and what is wrong now](QmlElements.md#the-log-and-what-is-wrong-now).
 
 ### Make it yours
 
@@ -225,6 +265,8 @@ Each goes into `Main.qml` with a line; the ones for files are made in C++ today.
 | what changed in a firmware the program refuses; the bar has it inside | `TelemetryRefusal { session: Device }` |
 | a value, a slider | `TelemetryField { session: Device; path: "room/Limit" }` |
 | a button that calls the device | `TelemetryCommand`, `TelemetryService { session: Device; path: "system/Restart" }` |
+| what happened, with the reasons | `TelemetryLogPanel { log: Device.log }` |
+| what is wrong now, with a count | `TelemetryProblemsButton { log: Device.log }`, or the list: `TelemetryProblemsPanel { log: Device.log }` |
 | a plot of the last ten minutes | `TelemetryPlot { session: Device; paths: ["room/Temperature"] }` |
 | values for hours and weeks, in a file | [`TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPlot`](QmlElements.md#recording) |
 | samples of a signal, lines of a spectrum | [`TelemetryArray`, `TelemetryArrayPlot`](QmlElements.md#telemetryarray-and-telemetryarrayplot) |
@@ -237,7 +279,7 @@ Each goes into `Main.qml` with a line; the ones for files are made in C++ today.
 its `timeSpan`: an hour's axis shows ten minutes of it. For more, record: the file is there after a restart too.
 
 ```cmake
-find_package(TelemetryUX 1.6 CONFIG COMPONENTS qml qml_serial qml_recording)
+find_package(TelemetryUX 1.8 CONFIG COMPONENTS qml qml_serial qml_recording)
 target_link_libraries(thermostat PRIVATE TelemetryUX::qml TelemetryUX::qml_serial TelemetryUX::qml_recording)
 ```
 
@@ -275,7 +317,7 @@ without them works the same. The lines below stand in [`examples/into_your_progr
 
 ```cmake
 list(APPEND CMAKE_PREFIX_PATH "C:/libraries/sdk" "C:/libraries/ux")
-find_package(TelemetryUX 1.6 CONFIG REQUIRED COMPONENTS qml_serial)
+find_package(TelemetryUX 1.8 CONFIG REQUIRED COMPONENTS qml_serial)
 ```
 
 and at its end:
@@ -508,6 +550,8 @@ void Heating::warmer()
 		if (!now) return say(now.problem());
 		device.room.Limit.write(this, now.value() + 0.5F, [this](const auto& answer) {
 			say(answer ? "done" : answer.problem());
+			if (answer) session->log()->add("Half a degree more", "Heating");
+			else session->log()->error(answer.problem(), "Heating");
 		});
 	});
 }
@@ -642,9 +686,10 @@ data, its rules, and the names it serves them under. `Device.hpp` goes into a fi
 
 | You see | Do |
 | --- | --- |
-| "Telemetry UX 1.6 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
+| "Telemetry UX 1.8 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
 | "`Device.qml` says `pragma Singleton`, and Qt has to be told so too" | name the file in the line `telemetry_program(... CONNECTION ...)` and not in `QML_FILES` |
-| a window with a file and a line | that is the mistake; the same is in the log |
+| a window with a file and a line | that is the mistake; the same is in the program's output |
+| a panel that says "This panel has no log" | write `log: Device.log` into it; the program's output has its file and line |
 | "cannot open output file thermostat.exe: Permission denied" | close the program, then build |
 | on Windows, a message that `Qt6Core.dll` was not found | the kit's `bin` is not on `PATH` in this terminal |
 | "The types of the device are made from ... with Python 3.10 or newer" | install Python, or take the folder `device` out of the project: the program then works with any firmware |

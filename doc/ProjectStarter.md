@@ -102,7 +102,7 @@ may still change**; more may come.
 | `no-such-field` | `paths`: all that the device does not have or that is called and not read | `{"paths": ["motor/Sped"]}` |
 | `too-many-fields` | `option`: `--fields` or `--plot`; `count`; `most` | `{"option": "--fields", "count": 13, "most": 12}` |
 | `no-library` | `library`: `Telemetry`, `TelemetryUX`, `Qt6`, `Qt6SerialPort`, `Qt6CanvasPainter`, `telemetry_codegen`; `folder`: where it is not, empty when nobody said where | `{"library": "Qt6SerialPort", "folder": "C:/Qt/6.12.0/mingw_64"}` |
-| `library-older` | `library`, `folder`; `found`, empty when it does not say; `needed` | `{"library": "TelemetryUX", "folder": "C:/libraries/ux", "found": "1.4.0", "needed": "1.6"}` |
+| `library-older` | `library`, `folder`; `found`, empty when it does not say; `needed` | `{"library": "TelemetryUX", "folder": "C:/libraries/ux", "found": "1.4.0", "needed": "1.8"}` |
 | `library-without-serial` | `folder` | `{"folder": "C:/libraries/ux/lib/cmake/TelemetryUX"}` |
 | `not-a-program` | `folder`: it has no CMakeLists.txt (`--here`) | `{"folder": "C:/Projects/Notes"}` |
 | `failed` | `folder`; `reason`: the system's words; `left` | `{"folder": "C:/Projects/Pump", "reason": "Input/output error", "left": []}` |
@@ -124,7 +124,7 @@ device does not have is a problem and a row of `fields` too, so whoever asks can
       { "path": "motor/Mode", "becomes": "list", "names": ["Off", "Speed", "Torque"], "plot": false },
       { "path": "signals/Samples", "becomes": "nothing", "why": "array", "count": 128 } ],
     "commands": 2, "services": 0, "inCpp": { "signals": "signals_" }, "examples": false,
-    "libraries": { "folder": "C:/libraries", "sdk": "1.4.0", "ux": "1.6.0", "qt": "6.12.0", "qtFolder": "C:/Qt/6.12.0/mingw_64",
+    "libraries": { "folder": "C:/libraries", "sdk": "1.4.0", "ux": "1.8.0", "qt": "6.12.0", "qtFolder": "C:/Qt/6.12.0/mingw_64",
                    "serial": true, "canvasPainter": true },
     "command": ["create_project.py", "--target", "qt-device", "..."],
     "problems": [ { "state": "folder-letters", "part": "\u041f\u0440\u043e\u0454\u043a\u0442\u0438", "propose": "C:/Projects", "detail": "..." } ] },
@@ -230,7 +230,7 @@ comments explain the owner loop and retirement boundary.
 ```sh
 python -B tools/create_project.py --target web-device --name MyDevice --output /projects/MyWebDevice \
   --sdk-prefix /installed/sdk --sdk-package /packages/telemetry-sdk-1.4.0.tgz \
-  --ux-package /packages/telemetry-ux-1.6.0.tgz
+  --ux-package /packages/telemetry-ux-1.8.0.tgz
 cd /projects/MyWebDevice
 python -B prepare.py
 python -B serve.py

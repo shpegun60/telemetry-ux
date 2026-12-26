@@ -1214,9 +1214,13 @@ The panels in this module already use these colour roles and size tokens.
 
 ## Event history and current problems
 
+A program of one's own has all of this ready, with its panels: a session's `log`, `TelemetryLogPanel` and
+`TelemetryProblemsPanel` ([The log, and what is wrong now](../../../../doc/QmlElements.md#the-log-and-what-is-wrong-now)). This is what they
+stand on, for a host that shows the models itself.
+
 Hosts can own a `LogModel`, a `LogFilterModel` over it, and a `ProblemsModel`
-that writes new problems and their resolution to that log. These Qt models run
-on the GUI thread and own no transport. `LogModel` retains at most 2000 events;
+that writes new problems and their resolution to that log. These models are Qt Core alone
+(`TelemetryUX::core`), run on the window's thread and own no transport. `LogModel` retains at most 2000 events;
 `ProblemsModel` holds current problems by stable key, with errors before warnings.
 Repeated `raise()` updates a problem without adding a duplicate log entry.
 Clearing the log does not resolve problems.
@@ -1226,9 +1230,9 @@ takes an event with its target - `kind` (the `KindIcon` glyph: `value`,
 `struct`, `array`, `command`, `service`), `path` in the one path grammar,
 `values` (what follows the path: `= 2`, `(true)`, `(2, 3) → 6`) - its `text`
 (the outcome's words, `written · read back 2`), and either a `severity` or a
-`result`: the outcome's kind, which alone decides the severity (`ok` and
-`pending` Info, `doubt` a Warning, `refused` and `failed` an Error). Words
-never decide it. A `key` names one operation: a `pending` event under a key
+`result`: the outcome's kind, a `Telemetry.Outcome`, which alone decides the severity (`Done` and
+`None`, on its way, are Info; `Accepted`, `Unknown` and `Differs` a Warning; `Refused` an Error). Words
+never decide it. A `key` names one operation: a pending event under a key
 shows only once the operation has run `LogModel::progressThresholdMs`
 (1 s, one constant), and its outcome then takes that line's place, its time
 kept; an outcome before then is the only line. A later word on the same
@@ -1236,8 +1240,13 @@ operation (what a refused Field holds) also replaces its line. `items` is a
 grouped event's list: the row's `detail` role shows its first 20 lines and
 "and 12 more", and Copy and Save as write every item under the line. The
 roles `kind`, `path`, `values`, `detail` and `line` (path, values and words
-as one line) join the old ones; `text` stays the words, and the filter also
-finds a path inside a list.
+as one line) join the old ones; `text` stays the words. The filter finds every word typed, in
+any order, in the line, the source and the whole list, and one with a colon in the time.
+
+`post()` takes an event from any thread and puts all that came in one turn of the window's thread in at once; use it
+where many may come. With `join: true` quick writes of one path are one line, "written 37 times, last at 14:18:58".
+`added(line)` tells every event once, an operation when it has ended; `appended()` only that a line was added.
+`clear()` keeps what it takes away, and `undoClear()` puts it back.
 
 `ProblemsModel::raise()` takes the same `items` for a grouped problem: one
 summary line ("8 watched values wait for a device") in Problems and in the
@@ -1259,8 +1268,8 @@ word stays in `spoken`, which the host gives as the row's accessible name.
 
 `DynamicConfiguratorProvider::operationOutcome(QVariantMap)` is that event
 for Details' Apply, Execute and Call and a Watchlist row's write, ready for
-`LogModel::record()`: `pending` with "writing…", "executing…" or "calling…"
-at the start, then the outcome under the same key - `device/Config.Gain = 2
+`LogModel::record()`: "writing…", "executing…" or "calling…"
+at the start (`None`), then the outcome under the same key - `device/Config.Gain = 2
 · written · read back 2`, `control/Reset · executed`, `control/Scale (2, 3) →
 6 · called · 19 ms`, `device/Config.Gain = 345 · refused · the device does
 not take this value`, and after the read that follows a refusal of one value
@@ -1271,15 +1280,21 @@ passes the map on as it is (`eventLog.record(outcome)`) and decides nothing
 from its words; `writeOutcome`, `commandOutcome` and `serviceOutcome` stay
 for status lines.
 
-`SessionProblems` in the optional `qt_connection` component adapts a session's
+`batchOutcome(QVariantMap)` is the same for a run of the Batch: one event for
+all of it, "sending 6 items…" at its start and `Batch · 5 of 6 done ·
+1 refused` when it has ended, an error, a warning or neither by its worst
+item, with every item and what became of it as its list. A run that only
+reads is not told. A `TelemetryLog` hears both with `follow(provider)`.
+
+`SessionProblems` in the optional `reading` component adapts a session's
 connection failures, files-only limitation and identity problem. Applications
 should not log the same session failure independently. Transfer and application
 problems are separate adapters owned by the host.
 
-For a Save dialog, capture `log.text(filter.sourceRows())` before opening the
+For a Save dialog, capture `log.text(filter.sourceRows())`, or `fileText()` with its first line, before opening the
 dialog, then pass that string to `saveText(path, capturedText)` after acceptance.
 Keeping numeric row indices while the dialog is open is unsafe because new
-events enter at row zero. `saveTo()` is for an immediate export of the current
+events enter at row zero. No rows are no text; without an argument `text()` is the whole log. `saveTo()` is for an immediate export of the current
 rows. The host owns the file dialog and decides which models its panels show.
 
 ## Device files

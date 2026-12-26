@@ -152,6 +152,10 @@ private:
 			session_->open();
 			CHECK(await([&] { return session_->refused(); }));
 			CHECK(!session_->connected() && item("connectionState")->property("text") == QStringLiteral("Refused by this program"));
+			QTest::qWait(300);
+			shot("refused");
+			// It would be refused again: nothing in the window offers to try.
+			CHECK(!saying(QStringLiteral("Connect again")) && !saying(QStringLiteral("Trying again\u2026")));
 		}
 		session_->close();
 		CHECK(await([&] { return !session_->connected() && !session_->trying(); }));
@@ -160,6 +164,17 @@ private:
 	QQuickItem* item(const char* name) const
 	{
 		return seen(window_->contentItem(), [name](QQuickItem* each) { return each->objectName() == QLatin1String(name); });
+	}
+
+	// What the window itself says; the log says the same elsewhere.
+	QQuickItem* saying(const QString& text) const
+	{
+		return seen(window_->contentItem(), [&text](QQuickItem* each) {
+			for (auto* at = each; at; at = at->parentItem())
+				if (at->objectName() == QStringLiteral("logPanel"))
+					return false;
+			return each->property("text").toString() == text;
+		});
 	}
 
 	ux::TelemetryField* field(const QString& path) const
@@ -286,7 +301,7 @@ private:
 				std::fprintf(stderr, "%s: %d writes for %d, %s\n", qPrintable(path), kinds::writes, count, qPrintable(of.writeOutcomeText()));
 			return came && kinds::writes == count;
 		};
-		const auto said = [&] { return seen(window_->contentItem(), [&](QQuickItem* each) { return each->property("text").toString() == of.writeOutcomeText(); }) != nullptr; };
+		const auto said = [&] { return saying(of.writeOutcomeText()) != nullptr; };
 		// A no of the device: the control goes back, and the window says why.
 		const auto refused = [&](const char* property, const std::function<void()>& doIt) {
 			const auto before = control->property(property);
@@ -459,7 +474,7 @@ private:
 		CHECK(await([&] { return writing_ ? own->property("said") == expected : own->property("said").toString().contains(QStringLiteral(" was ")); }));
 		if (facts_["device"].toString() != QStringLiteral("training"))
 			CHECK(kinds::writes == count + (writing_ ? 1 : 0));
-		CHECK(seen(window_->contentItem(), [&](QQuickItem* each) { return each->property("text") == own->property("said"); }));
+		CHECK(saying(own->property("said").toString()));
 		CHECK(seen(window_->contentItem(), [](QQuickItem* each) { return each->property("text").toString().contains(QRegularExpression(QStringLiteral(" is (not )?(below|above) "))); }));
 	}
 

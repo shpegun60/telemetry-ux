@@ -10,6 +10,9 @@ void Heating::warmer()
 		if (!now) return say(now.problem());
 		limit.write(this, now.value() + 0.5F, [this](const auto& answer) {
 			say(answer ? "done" : answer.problem());
+			// The log hears of the elements by itself, and of this from here.
+			if (answer) session->log()->add("Half a degree more", "Heating");
+			else session->log()->error(answer.problem(), "Heating");
 		});
 	});
 }

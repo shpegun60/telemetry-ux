@@ -407,7 +407,7 @@ jobs:
                 --output "$prepared" --export-web "$export_mode" \
                 --sdk-prefix "$RUNNER_TEMP/web-sdk-prefix-$profile" \
                 --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.4.0.tgz" \
-                --ux-package "$RUNNER_TEMP/web-dist/telemetry-ux-1.6.0.tgz" \
+                --ux-package "$RUNNER_TEMP/web-dist/telemetry-ux-1.8.0.tgz" \
                 --node "$(command -v node)" --npm-cli "$(npm root -g)/npm/bin/npm-cli.js" \
                 --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
               "$RUNNER_TEMP/web-builder/bin/python" -B tests/web_device_starter/run.py \
@@ -419,7 +419,7 @@ jobs:
             python -B tests/project_starter/run.py --output "$RUNNER_TEMP/ux-created-web-$profile" \
               --sdk-prefix "$RUNNER_TEMP/web-sdk-prefix-$profile" \
               --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.4.0.tgz" \
-              --ux-package "$RUNNER_TEMP/web-dist/telemetry-ux-1.6.0.tgz" \
+              --ux-package "$RUNNER_TEMP/web-dist/telemetry-ux-1.8.0.tgz" \
               --browser-python "$RUNNER_TEMP/web-builder/bin/python" \
               --node "$(command -v node)" --npm-cli "$(npm root -g)/npm/bin/npm-cli.js" \
               --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
@@ -634,6 +634,12 @@ jobs:
             cmake --build "$RUNNER_TEMP/qml-ux-build-$profile" --target install --parallel 2 \
               2>&1 | tee "$RUNNER_TEMP/qml-ux-build-$profile.log"
             mv "$RUNNER_TEMP/qml-ux-stage-$profile" "$RUNNER_TEMP/qml-ux-prefix-$profile"
+            # The line a build directory keeps for a header that has moved since would be found before the header.
+            lines="$RUNNER_TEMP/qml-ux-build-$profile/lib/qml/Telemetry/UX/include/Telemetry/UX"
+            echo '#include "/moved/away.hpp"' > "$lines/MovedAway.hpp"
+            cmake "$RUNNER_TEMP/qml-ux-build-$profile" > "$RUNNER_TEMP/qml-ux-again-$profile.log"
+            test ! -e "$lines/MovedAway.hpp"
+            test -s "$lines/UndoHistory.hpp"
             python -B tests/dynamic_qml_configurator/run.py --build-dir "$RUNNER_TEMP/ux-dynamic-qml-$profile" \
               --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
@@ -647,6 +653,10 @@ jobs:
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
               --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
             python -B tests/qml_program/run.py --build-dir "$RUNNER_TEMP/ux-qml-program-$profile" \
+              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+            python -B tests/qml_log/run.py --build-dir "$RUNNER_TEMP/ux-qml-log-$profile" \
               --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
               --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
