@@ -68,6 +68,17 @@ FocusScope {
             const own = plot.drops && plot.traces ? plot.drops.forPlot(plot.traces) : null
             return own ? own : first ? plot.drops : null
         }
+        // Who lists what is typed in "+ Value" and says what Enter does: the provider,
+        // for its first Plot; for another of its Plots that Plot's feed, however the
+        // host gave it. A feed of the program's own leaves it to the provider.
+        readonly property var source: {
+            const theirs = plot.provider ? plot.provider.plot : null
+            if (!plot.provider)
+                return feed
+            if (!theirs || !plot.traces || theirs.traces === plot.traces)
+                return plot.provider
+            return theirs.forPlot(plot.traces) || plot.provider
+        }
         function roomRefusal(count) {
             return qsTr("Can't plot %L1 values: this Plot has %L2 free curves of its %L3.")
                        .arg(count).arg(plot.traceLimit - plot.plotted.length).arg(plot.traceLimit)
@@ -94,7 +105,13 @@ FocusScope {
             }
             if (taken === 0)
                 return why
-            joins += valuesUnder(paths).filter(path => !plot.traces.isPlotted(path)).length
+            const watched = valuesUnder(paths)
+            joins += watched.filter(path => !plot.traces.isPlotted(path)).length
+            // A curve that is here already, though the Watchlist does not read it, is
+            // new to the Watchlist and takes no place here.
+            for (const path of plot.plotted)
+                if (watched.indexOf(path) < 0 && paths.some(at => path === at || isUnder(path, at)))
+                    joins -= plot.watch.checkPath(path).adds || 0
             return joins > plot.traceLimit - plot.plotted.length ? roomRefusal(joins) : ""
         }
         // The Watchlist's values under what was dropped, as it names them and the
@@ -1805,9 +1822,7 @@ FocusScope {
                         visible: plot.adds
                         tracePlot: plot
                         plot: here.feed
-                        // Another Plot's feed lists and checks what is typed by itself:
-                        // the provider's words are of its first Plot.
-                        provider: here.first && plot.provider ? plot.provider : here.feed
+                        provider: here.source
                         newPlotAvailable: plot.newPlotAvailable
                         onNewPlot: lines => plot.newPlot(lines)
                         reducedMotion: plot.reducedMotion

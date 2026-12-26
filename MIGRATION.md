@@ -40,7 +40,9 @@ Compatible: an application changes nothing.
   alone, and what the Watchlist does not read is read for it. Until now both drew on the first Plot, whatever `traces` said, so a
   host had to leave `provider` out. `PlotFeed::forPlot(traces)` and `TreeDrops::forPlot(traces)` are the same for a program;
   they may still change. A backend of your own overrides them if it has several Plots; without that nothing is offered
-  on another Plot than its first, where the first took it before.
+  on another Plot than its first, where the first took it before. For that the panel has to know the first one's traces: over
+  such a backend a host gives `plot` or `provider` too, and not `traces` and `drops` alone. With those two alone a drop goes to
+  the backend's one Plot, as it always did.
 - **A second Plot keeps its curves.** A host that made them in a binding, `readonly property var curves:
   device.plot.traces.newPlot(dock)`, got new ones, empty, when the device connected, when it went and with every read in
   Details, for `PlotFeed.traces` announced each of them as a change of its own. It is one object for its life, as its

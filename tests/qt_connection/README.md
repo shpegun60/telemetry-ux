@@ -74,5 +74,5 @@ builds the standalone example against installed packages, guards source and
 installed-input hashes, and writes a receipt. No physical device is touched.
 
 `Drops.cpp` drags from the Device tree onto the panels at any depth of a group tree, and `SeveralPlots.cpp` onto each of
-five Plots over one provider, joined to it in every way the panel takes: each draws what falls on it, never the first in
+several Plots over one provider, joined to it in every way the panel takes: each draws what falls on it, never the first in
 its place. Both send a drag's own events to their window (`Drags.hpp`); nothing reaches the desktop.

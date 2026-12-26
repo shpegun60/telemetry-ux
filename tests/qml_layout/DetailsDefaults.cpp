@@ -750,6 +750,24 @@ void overAnEditor()
 	s.click("defaultsUndo");
 	EXPECT("nor on Undo", s.held("Kp") == QStringLiteral("4") && s.held("Ki") == QStringLiteral("0.1"));
 
+	// A text past the range is refused before the draft has it, so Undo stays; and
+	// what was refused is about a value that Undo then changes. The draft holds more
+	// than the defaults here, or it would end with Undo and its rows be made anew.
+	EXPECT("Ki takes text", s.begin("Ki"));
+	s.write("0.3");
+	s.key(Qt::Key_Tab);
+	s.key(Qt::Key_Escape);
+	s.click("detailsDefaultsButton");
+	EXPECT("Kp after the press", s.begin("Kp"));
+	s.write("-5");
+	s.key(Qt::Key_Tab);
+	s.key(Qt::Key_Escape);
+	EXPECT("refused, with Undo still there", s.caption("Kp").startsWith(QStringLiteral("Not changed: “-5”")) && s.item("defaultsUndo"));
+	s.click("defaultsUndo");
+	EXPECT("Undo has given the values from before", s.held("Kp") == QStringLiteral("4") && s.held("Ki") == QStringLiteral("0.3"));
+	SAME("and the words about the other are gone", s.caption("Kp"), "");
+	s.click("cancelEditButton");
+
 	// What was refused is about a value that is gone once it has its default.
 	EXPECT("Kp again", s.begin("Kp"));
 	s.write("999");
