@@ -540,6 +540,8 @@ QString text(ux::DynamicWatchlist& watch, int row)
 
 struct Peer {
 	bool current = true, busy = false, supported = true, inCallback = false;
+	// Others keep the session busy without a pause; and whether the source tells when reads are held (FQ-1).
+	bool others = false, tellsHeld = false, held = false;
 	ux::WatchlistSource::Limits limits{32, 130, 514};
 	std::vector<std::vector<std::uint32_t>> calls;
 	ux::WatchlistSource::Completion completion;
@@ -567,8 +569,10 @@ struct Peer {
 			return current;
 		};
 		source.busy = [this] {
-			return busy;
+			return busy || others;
 		};
+		if (tellsHeld)
+			source.held = [this] { return held; };
 		source.capability = [this]() -> std::optional<ux::WatchlistSource::Limits> {
 			return supported ? std::optional{limits} : std::nullopt;
 		};
@@ -1009,6 +1013,88 @@ void busySessionTicks()
 	settle();
 	CHECK(!peer.busy && peer.calls.size() == 4); // no leftover rerun after the restart
 	watch.stop();
+}
+
+// Others who leave the session no gap (FQ-1): half an interval after it was due a read takes its place behind
+// theirs, and the rest of its cycle with it; a cycle that a write woke is due when the timer would have begun it,
+// however many writes there are. A gap is taken at once, as ever. While reads are held none is begun, and a source
+// that does not tell when they are is waited for as long as it is busy.
+void turnBesideOthers()
+{
+	QObject owner;
+	Peer peer;
+	peer.tellsHeld = peer.others = true;
+	qint64 now = 1;
+	ux::DynamicWatchlist watch(&owner);
+	watch.setClock([&now] { return now; });
+	watch.setSource(peer.source());
+	fill(watch, 65);
+	const auto asked = [&] {
+		watch.poll();
+		for (int i = 0; i < 4; ++i)
+			events();
+		return peer.calls.size();
+	};
+	const auto at = [&](qint64 milliseconds) {
+		now = 1 + milliseconds * 1000000;
+		return asked();
+	};
+	const auto cycle = [&] {
+		for (int portion = 0; portion < 3; ++portion) {
+			CHECK(peer.busy);
+			peer.finish();
+			(void)asked();
+		}
+		CHECK(!peer.busy);
+	};
+	watch.setInterval(1000);
+	CHECK(watch.begin(true) && at(0) == 0 && at(499) == 0 && at(500) == 1);
+	cycle();
+	CHECK(peer.calls.size() == 3);
+	for (int write = 0; write < 50; ++write)
+		watch.dataChanged();
+	CHECK(at(501) == 3 && at(1499) == 3 && at(1500) == 4);
+	cycle();
+	CHECK(peer.calls.size() == 6);
+	// Reads held: not begun, however long. Let go, it has waited already.
+	peer.held = true;
+	watch.tick();
+	CHECK(at(9000) == 6);
+	peer.held = false;
+	CHECK(at(9001) == 7);
+	cycle();
+	// Woken again and again in the gaps, it is due an interval later at the most.
+	peer.others = false;
+	for (int write = 0; write < 50; ++write) {
+		watch.dataChanged();
+		(void)asked();
+		cycle();
+	}
+	const auto before = peer.calls.size();
+	peer.others = true;
+	watch.dataChanged();
+	CHECK(at(10500) == before && at(10501) == before + 1);
+	cycle();
+	watch.stop();
+
+	Peer silent;
+	silent.others = true;
+	ux::DynamicWatchlist waits(&owner);
+	waits.setClock([&now] { return now; });
+	waits.setSource(silent.source());
+	fill(waits, 3);
+	CHECK(waits.begin(true));
+	now += qint64(3600) * 1000000000;
+	waits.poll();
+	events();
+	CHECK(silent.calls.empty());
+	silent.others = false;
+	waits.poll();
+	events();
+	CHECK(silent.calls.size() == 1);
+	waits.stop();
+	silent.finish();
+	waits.poll();
 }
 
 // Start while a Read once runs turns that cycle into the first one of polling
@@ -2906,6 +2992,7 @@ int main(int argc, char** argv)
 	wakeAfterWrites();
 	continuousLowPriority();
 	busySessionTicks();
+	turnBesideOthers();
 	startDuringReadOnce();
 	valueCompletions();
 	chunks();

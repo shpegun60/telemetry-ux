@@ -52,7 +52,16 @@ struct WatchlistSource {
 
 	using Completion = std::shared_ptr<std::optional<WatchlistCompletion>>;
 	std::shared_ptr<void> storage;
+	// busy: somebody's request is on its way. The Watchlist waits for a gap, so
+	// that it does not stand before what a person does.
 	std::function<bool()> current, busy;
+	// Optional: true while nobody may begin to read, or another list's read
+	// waits its turn already. Where the source tells it, the wait for a gap ends:
+	// a program that asks again from every answer never leaves one, so half an
+	// interval after a read was due, and half a second at most, it takes its
+	// place behind what is on its way (FQ-1). Without it the wait lasts as long
+	// as busy does.
+	std::function<bool()> held;
 	std::function<std::optional<Limits>()> capability;
 	std::function<std::optional<unsigned>(quint32)> fieldBytes;
 	// Optional: every Field of the current device fieldBytes accepts, found in

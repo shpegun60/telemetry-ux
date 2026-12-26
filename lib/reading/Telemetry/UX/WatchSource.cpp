@@ -8,13 +8,43 @@
 #include <Telemetry/UX/PathValue.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
 #include <integration/workbench/Operations.hpp>
+#include <QtCore/QVariant>
 #include <algorithm>
 #include <memory>
+#include <tuple>
 #include <vector>
 
 namespace telemetry::ux {
 namespace {
 constexpr const char* readsHeldProperty = "telemetryUxReadsHeld";
+constexpr const char* readPlaceProperty = "telemetryUxReadPlace";
+
+// The one read of all the lists on a session that may be on its way: its answer's slot, empty until it comes and
+// gone when nobody waits for it. One at a time, so that lists which take their place in the queue do not fill it.
+using ReadPlace = std::shared_ptr<std::weak_ptr<std::optional<WatchlistCompletion>>>;
+
+ReadPlace readPlace(integration::qt::ConnectionSession* session)
+{
+	auto place = session->property(readPlaceProperty).value<ReadPlace>();
+	if (!place) {
+		place = std::make_shared<ReadPlace::element_type>();
+		session->setProperty(readPlaceProperty, QVariant::fromValue(place));
+	}
+	return place;
+}
+
+// A read that keeps the place once it is accepted; its slot is its last argument.
+template<class... Args>
+std::function<client::Submission(Args...)> placed(std::function<client::Submission(Args...)> read, const ReadPlace& place)
+{
+	return [read = std::move(read), place](Args... args) {
+		const WatchlistSource::Completion slot = std::get<sizeof...(Args) - 1>(std::tie(args...));
+		const auto submitted = read(std::move(args)...);
+		if (submitted)
+			*place = slot;
+		return submitted;
+	};
+}
 
 // A whole Field's value type: the type its read answers with.
 WatchValueType fieldType(const integration::qt::ConnectionStorage& storage, quint32 id)
@@ -191,6 +221,11 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 	};
 	source.busy = [session] {
 		return !session || session->busy() || readsHeld(session);
+	};
+	const auto place = value ? readPlace(value) : std::make_shared<ReadPlace::element_type>();
+	source.held = [session, place] {
+		const auto waiting = place->lock();
+		return !session || readsHeld(session) || (waiting && !*waiting);
 	};
 	source.capability = [session, current]() -> std::optional<WatchlistSource::Limits> {
 		const auto capability = current() ? session->readManyCapability() : std::nullopt;
@@ -560,6 +595,10 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 			    *done = std::move(out);
 		    });
 	};
+	source.readMany = placed(std::move(source.readMany), place);
+	source.readField = placed(std::move(source.readField), place);
+	source.readMembers = placed(std::move(source.readMembers), place);
+	source.readBatch = placed(std::move(source.readBatch), place);
 	return source;
 }
 

@@ -18,6 +18,9 @@ Compatible: an application changes nothing.
   away while the menu stood there: after that no shortcut of the window worked, until a menu was opened on the same list again. It was so in the
   Watchlist, Details, the Batch, the Plot's chips and measurements and a table, with the style `TelemetryDark`. And in the Plot no right click opened a chip's menu
   any more, once the chip on which it was last opened from the keyboard had gone.
+- **The Watchlist has its turn beside a program that never pauses.** One that writes or reads again from every answer left no gap, and the Watchlist
+  waited for one for as long as that went on; a `TelemetryField` that it reads for waited with it. Half an interval after a reading was due, and half a second
+  at most, it takes its place behind what is on its way: one reading an interval, and no more. In a gap it goes at once, as before.
 
 ## 1.8.0, with SDK 1.4.0 (December 2026)
 

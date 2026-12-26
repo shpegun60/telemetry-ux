@@ -1186,6 +1186,87 @@ void sharing()
 	CHECK(rate() == 0);
 }
 
+// A program that writes one value and reads another, each again from the answer of the one before, so that the
+// line is never idle (FQ-1). The panels' Watchlist has its turn beside it, and what shows a value the Watchlist
+// reads has it too: at least once in three of its intervals. The program goes on at the pace it had.
+void turns()
+{
+	config = {};
+	voltage = 10;
+	Device device;
+	ux::TelemetrySession session;
+	session.setPort(int(device.listener.port()));
+	session.setAllowChanges(true);
+	auto& panels = *session.provider();
+	CHECK(session.open() && await([&] { return session.connected() && panels.connected(); }));
+	QObject program;
+	unsigned wrote = 0, read = 0;
+	const std::function<void()> writeOn = [&] {
+		session.connection()->endpoint(QStringLiteral("measure/Choice")).write(&program, QStringLiteral("Odd"), [&](const auto& answer) {
+			wrote += bool(answer);
+			writeOn();
+		});
+	};
+	const std::function<void()> readOn = [&] {
+		session.connection()->endpoint(QStringLiteral("measure/Serial")).template read<std::uint64_t>(&program, [&](const auto& answer) {
+			read += bool(answer);
+			readOn();
+		});
+	};
+	writeOn();
+	readOn();
+	// As a program runs: qWait() looks at the line every ten milliseconds only.
+	const auto run = [](int milliseconds) {
+		QEventLoop loop;
+		QTimer::singleShot(milliseconds, Qt::PreciseTimer, &loop, &QEventLoop::quit);
+		loop.exec();
+	};
+	run(200);
+	const auto pace = [&](int milliseconds) {
+		const auto before = wrote + read;
+		run(milliseconds);
+		return (wrote + read - before) * 1000 / unsigned(milliseconds);
+	};
+	const auto alone = pace(1000);
+	CHECK(alone > 20 && wrote > 5 && read > 5);
+
+	// The longest time between two of its readings and until the first, and how many there were.
+	constexpr int interval = 100;
+	unsigned readings = 0;
+	const auto longest = [&](int milliseconds) {
+		QElapsedTimer all, since;
+		all.start();
+		since.start();
+		qint64 most = 0;
+		auto reads = voltageReads;
+		while (all.elapsed() < milliseconds) {
+			run(1);
+			if (reads != voltageReads) {
+				reads = voltageReads;
+				++readings;
+				most = std::max(most, since.restart());
+			}
+		}
+		return std::max(most, since.elapsed());
+	};
+	ux::TelemetryField shared;
+	shared.setInterval(interval);
+	shared.setSession(&session);
+	shared.setPath(QStringLiteral("measure/Voltage"));
+	CHECK(panels.addWatchPaths({QStringLiteral("measure/Voltage")}).value(QStringLiteral("status")) == QStringLiteral("ok"));
+	panels.setWatchPushAllowed(false);
+	panels.setWatchIntervalMs(interval);
+	panels.startWatch();
+	const auto gap = longest(3000);
+	const auto beside = pace(1000);
+	std::printf("  turns: the longest wait %lld ms at an interval of %d ms, %u readings in 3 s; the program %u a second alone, %u beside the Watchlist\n",
+	            static_cast<long long>(gap), interval, readings, alone, beside);
+	// A turn, not more of them than it asks for: every write would have it read again at once.
+	CHECK(readings <= 3000 / interval + 3);
+	CHECK(gap <= 3 * interval && shared.available() && shared.value() == QVariant(10.0));
+	CHECK(beside * 10 >= alone * 7);
+}
+
 // A value never goes back to a reading older than the one it was shown with,
 // whoever made it: the panels' Watchlist reads it slowly, the write's own reading
 // comes before the Watchlist's next, and a slow one may be on its way meanwhile.
@@ -2616,6 +2697,11 @@ int main(int argc, char** argv)
 		std::printf("Qml session units checks=%u warnings=%u\n", checks, warnings);
 		return warnings == 0 ? 0 : 1;
 	}
+	if (application.arguments().contains(QStringLiteral("--turns"))) {
+		turns();
+		std::printf("Qml session turns checks=%u warnings=%u\n", checks, warnings);
+		return warnings == 0 ? 0 : 1;
+	}
 	if (application.arguments().contains(QStringLiteral("--style"))) {
 		controlsOfTheStyle();
 		statesOfTheStyle();
@@ -2629,6 +2715,7 @@ int main(int argc, char** argv)
 	controls();
 	calls();
 	sharing();
+	turns();
 	neverBack();
 	givenReadings();
 	statuses();
