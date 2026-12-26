@@ -23,5 +23,5 @@ does the last over a serial port.
 | [`widgets/device.cpp`](widgets/device.cpp) | the window's constructor, at its end; with `#include <QLabel>`, `#include <QStatusBar>` and `#include <QTimer>` |
 | [`widgets/serial.cpp`](widgets/serial.cpp) | in the place of the line with `connectTcpReference`; with `#include <integration/qt/SerialTransport.hpp>`, and the component `qt_serial_transport` beside `qt_connection` |
 
-What stands for something of yours: `C:/libraries/sdk` and `C:/libraries/ux`, the folders of the installed libraries; `appMyWindow` and
+What stands for something of yours: `C:/Telemetry/sdk` and `C:/Telemetry/ux`, the folders of the installed libraries; `appMyWindow` and
 `MyWidgets`, the program; `127.0.0.1` and `5577`, or `COM6`, where the device is; `room/Temperature`, a value it has.

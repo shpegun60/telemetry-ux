@@ -58,7 +58,9 @@ shared Device-tree/Details columns, bool/enum editors, exact float input and
 categorical (boolean and enum) curves on the live Plot.
 
 New here? [Your device in 15 minutes](doc/YourDeviceIn15Minutes.md): a program of your own for
-your device, from nothing to a window that connects, shows, changes and draws its values.
+your device, from nothing to a window that connects, shows, changes and draws its values. It begins with one archive from the
+[page of the releases](https://github.com/shpegun60/telemetry-ux/releases): a double click on `Install.bat` in it, or `sh install.sh`, builds the
+libraries and puts them where they stay.
 [A device's program in QML](doc/QmlElements.md) has every element it can declare:
 values, Commands, plots, arrays, recording.
 

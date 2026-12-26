@@ -23,7 +23,7 @@ cmake --build --preset here
 Then run `build/mydevice` (`.exe` on Windows). The project holds the files of
 [the template](../examples/qt_device/README.md) and no other; the folders of this computer stand in
 `CMakeUserPresets.json`, which its `.gitignore` leaves out of git. The SDK needs `qt_connection` and
-`qt_serial_transport`, UX `TELEMETRY_UX_BUILD_SERIAL=ON`: what `tools/install_packages.py` installs with
+`qt_serial_transport`, UX `TELEMETRY_UX_BUILD_SERIAL=ON`: what the [archive of a release](YourDeviceIn15Minutes.md#the-archive) installs, and `tools/install_packages.py` with
 `--recording-and-serial`. Until there is a board, connect to
 [the training device](../examples/training_device/README.md).
 
@@ -48,7 +48,7 @@ The same line with `--plan` says what would be made and everything that stands i
 
 | Option | |
 | --- | --- |
-| `--libraries FOLDER` | what `tools/install_packages.py --output FOLDER` made, in the place of the three prefixes. Its `installed.json` says with which Qt; `--qt-prefix` beside it names another |
+| `--libraries FOLDER` | what [`Install.bat` or `install.sh` of the archive](YourDeviceIn15Minutes.md#the-archive) made, `C:/Telemetry` for one, or `tools/install_packages.py --output FOLDER`; in the place of the three prefixes. Its `installed.json` says with which Qt; `--qt-prefix` beside it names another |
 | `--description FILE` | the device's `descriptor.bin`. Without it, and with any other of these options, the program is for [the training thermostat](../examples/training_device/README.md) |
 | `--device-name NAME` | what the device calls itself. The file does not say it; an `identity.bin` beside it does |
 | `--fields PATH...` | these get a place of their own, in this order, 12 at most. None: the window shows all the device has, as a tree |

@@ -59,6 +59,10 @@ jobs:
           defaults = re.findall(r"SDK_EXPECTED_REVISION:\s*\$\{\{\s*inputs\.sdk_revision\s*\|\|\s*'([0-9a-f]{40})'\s*\}\}", workflow)
           if len(defaults) != 4 or set(defaults) != {pair['sdkRevision']}:
               raise SystemExit('ci.yml SDK defaults must match .github/release-pair.json; explicit workflow_call overrides remain allowed')
+          both = workflow + Path('.github/workflows/windows-portable.yml').read_text()
+          cobs = re.findall(r'^ +repository: shpegun60/cobs\n +ref: (.+)$', both, re.M)
+          if len(cobs) != len(re.findall(r'^ +repository: shpegun60/cobs$', both, re.M)) or set(cobs) != {pair['cobsRevision']}:
+              raise SystemExit('Every checkout of COBS must be cobsRevision of .github/release-pair.json, which the archive of a release takes')
           if pair['uxVersion'] != Path('VERSION').read_text().strip() or not re.fullmatch(r'1\.\d+\.\d+', pair['sdkVersion']):
               raise SystemExit('The release pair versions do not match this consumer contract')
           # The last job speaks for every other one: a job it does not wait for could fail unseen.
@@ -526,6 +530,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build g++
+      - name: The archive of a release, with a stand-in for its build
+        run: python -B tests/archive/run.py --sdk .ci/telemetry-sdk --cobs .ci/cobs ${{ inputs.sdk_revision && '--sdk-revision HEAD' || '' }}
       - name: Follow the page from an empty directory
         run: |
           test "$(git -C .ci/telemetry-sdk rev-parse HEAD)" = "$SDK_EXPECTED_REVISION"
@@ -540,6 +546,45 @@ jobs:
           path: |
             ${{ runner.temp }}/page/*.json
             ${{ runner.temp }}/page/*.log
+
+  # Install.bat is Windows' own, and what holds a file or a folder there is another system than Linux'. The build is a
+  # stand-in: the job above builds the libraries from the same archive.
+  archive-windows:
+    name: The archive and its Install.bat, without the build (Windows)
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout UX
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.UX_EXPECTED_REVISION }}
+          persist-credentials: false
+      - name: The SDK that goes with it
+        id: pair
+        shell: bash
+        run: python -c "import json; print('sdk=' + json.load(open('.github/release-pair.json'))['sdkRevision'])" >> "$GITHUB_OUTPUT"
+      - name: Checkout exact SDK producer
+        uses: actions/checkout@v4
+        with:
+          repository: shpegun60/telemetry-sdk
+          ref: ${{ inputs.sdk_revision || steps.pair.outputs.sdk }}
+          path: .ci/telemetry-sdk
+          persist-credentials: false
+      - name: Checkout COBS, a part of which is in the archive
+        uses: actions/checkout@v4
+        with:
+          repository: shpegun60/cobs
+          ref: da93b2fc21c9bf098e3784c15c39df84f882ee67
+          path: .ci/cobs
+          persist-credentials: false
+      - name: Select Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install.bat as a person starts it
+        run: python -B tests/archive/run.py --sdk .ci/telemetry-sdk --cobs .ci/cobs --sdk-revision HEAD
 
   # Two halves side by side, g++ and Clang with the address and undefined-behaviour sanitizers, each with an SDK and
   # a UX of its own. One after the other they took 65-75 minutes on 25 December 2026, some 25 and 42 of them each, and
@@ -775,7 +820,7 @@ jobs:
   qualified:
     name: Exact SDK + UX integration
     if: always()
-    needs: [identity, configurator, inspector, web-configurator, fifteen-minutes, qml-configurator-half, qml-configurator, windows-portable]
+    needs: [identity, configurator, inspector, web-configurator, fifteen-minutes, archive-windows, qml-configurator-half, qml-configurator, windows-portable]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

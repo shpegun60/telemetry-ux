@@ -12,7 +12,7 @@ normal SDK default for that run. The separately pinned `setup-apt` action is a
 CI helper, not the SDK library installed by the consumers.
 
 The jobs cover the Inspector, the Dynamic QML Configurator, browser providers/WebSocket, the
-independently installed pure Qt view and the 15-minute page. The Dynamic QML Configurator runs in two halves side by
+independently installed pure Qt view, the 15-minute page and, on Windows, the archive of a release. The Dynamic QML Configurator runs in two halves side by
 side, g++ and the sanitizers, each with an SDK and a UX of its own; **Installed Dynamic QML Configurator (Linux)** needs
 both. The aggregate
 **Exact SDK + UX integration** fails if any job fails, is cancelled or is skipped, and the identity check refuses a job

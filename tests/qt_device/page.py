@@ -7,7 +7,9 @@ taken on; on Windows the folder to give to others too. Then every way to
 join the libraries to a project of one's own, over the files that Qt Creator's
 wizards write (wizard/), and what the page tells to do by hand. MIT.
 
-Only the clones come from --sdk, --ux and --cobs instead of GitHub, and the kit's
+The libraries come from the archive of a release, which is made here of the commits (tools/make_archive.py),
+unpacked and started as the page says, in folders with a space. The way with git is walked up to its build,
+which is the same one. Only the clones come from --sdk, --ux and --cobs instead of GitHub, and the kit's
 path from --qt."""
 import argparse
 import json
@@ -17,11 +19,18 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import time
+import zipfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+import make_archive
+
 PAGE = ROOT / 'doc/YourDeviceIn15Minutes.md'
+# Where the libraries are on the page.
+LIBRARIES = 'C:/Telemetry'
 KIT = '/path/to/Qt/6.12.0/kit'
 REPOSITORY = 'https://github.com/shpegun60/'
 PIN = ROOT / '.github/release-pair.json'
@@ -52,8 +61,9 @@ def main():
     named = re.findall(r'^git -C telemetry-sdk checkout (\w+)$', page, re.M)
     if named != [pinned]:
         raise RuntimeError(f'The page checks out {named}, .github/release-pair.json pins {pinned}')
+    libraries = work / 'my libraries'
     environment = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software', QT_FORCE_STDERR_LOGGING='1',
-                       XDG_CONFIG_HOME=str(work / 'settings'), XDG_DATA_HOME=str(work / 'data'))
+                       XDG_CONFIG_HOME=str(work / 'settings'), XDG_DATA_HOME=str(work / 'data'), LOCALAPPDATA=str(work / 'settings'))
     # A reader has set none: what is built has to find Qt by itself, and the page's own lines the libraries.
     environment.pop('LD_LIBRARY_PATH', None)
     environment.pop('CMAKE_PREFIX_PATH', None)
@@ -67,6 +77,8 @@ def main():
 
     def run(line, cwd, env=environment):
         began = time.monotonic()
+        # The page's folder is this one, with a space in it.
+        line = re.sub(re.escape(LIBRARIES) + r'(\S*)', lambda found: f'"{libraries.as_posix()}{found[1]}"', line)
         result = subprocess.run(line, shell=True, cwd=cwd, env=env, encoding='utf8', errors='replace',
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=2400)
         seconds = round(time.monotonic() - began)
@@ -149,7 +161,7 @@ def main():
 
     def device(port='0', *firmware):
         """The training device on a port of its own, and that port."""
-        started = subprocess.Popen([str(work / 'installed' / ('training-device' + SUFFIX)), port, *firmware], env=environment, text=True,
+        started = subprocess.Popen([str(libraries / ('training-device' + SUFFIX)), port, *firmware], env=environment, text=True,
                                    stdout=subprocess.PIPE)
         port = re.search(r'answers on 127\.0\.0\.1:(\d+)', started.stdout.readline())
         if not port:
@@ -255,9 +267,7 @@ def main():
 
         def here(text):
             """The page's folders are these ones."""
-            put = text
-            for name in ('sdk', 'ux'):
-                put = put.replace('C:/libraries/' + name, (work / 'installed' / name).as_posix())
+            put = text.replace(LIBRARIES + '/', libraries.as_posix() + '/')
             if put == text:
                 raise RuntimeError('The page no longer says where the libraries are:\n' + text)
             return put.replace('C:/Qt/6.12.0/mingw_64', args.qt.resolve().as_posix())
@@ -338,7 +348,7 @@ def main():
                 line = line.replace('git submodule add ' + REPOSITORY + name + ' ',
                                     f'git -c protocol.file.allow=always submodule --quiet add "{source.resolve().as_posix()}" ')
             run(line, folder)
-        revision = subprocess.run(['git', '-C', str(work / 'telemetry-sdk'), 'rev-parse', 'HEAD'], stdout=subprocess.PIPE,
+        revision = subprocess.run(['git', '-C', str(work / 'by hand/telemetry-sdk'), 'rev-parse', 'HEAD'], stdout=subprocess.PIPE,
                                   encoding='utf8', check=True).stdout.strip()
         run(f'git -C third-party/telemetry-sdk checkout --quiet {revision}', folder)
         build(folder)
@@ -382,7 +392,7 @@ def main():
 
         # By hand: the description over the network, and from a port that is not there; the client's code.
         tcp, serial, generate = blocks(part('## By hand, always'), 'sh')[0].splitlines()
-        project = work / 'Thermostat'
+        project = unpacked / 'Thermostat'
         run(tcp.replace('--port 5577', '--port ' + port), project)
         try:
             run(serial.replace('COM6', NO_PORT), project)
@@ -395,25 +405,61 @@ def main():
         if not (project / 'device/descriptor.bin').is_file() or not list((project / 'thermostat-client').rglob('*.hpp')):
             raise RuntimeError('The description or the code of the client is not where the page says')
 
+    unpacked = work
     try:
-        # 1 and 2: every command of the page but the programs, as it stands.
-        cwd, programs = work, []
-        for line in ''.join(blocks(part('## 1. Install the libraries, once') + part('## 2. Your window, in five minutes'), 'sh')).splitlines():
-            if line.startswith('git -C telemetry-sdk checkout ') and subprocess.run(
-                    ['git', '-C', str(args.sdk.resolve()), 'cat-file', '-e', line.split()[-1] + '^{commit}']).returncode:
-                # A shallow or override checkout of the SDK does not hold the pin: the page's clone does.
-                print('SDK checkout lacks the pinned revision; the checkout line is skipped', flush=True)
+        # 1: the archive, unpacked and started as the page says; it asks nothing where it is told.
+        first = part('## 1. Install the libraries, once') + part('### The archive')
+        own_sdk = subprocess.run(['git', '-C', str(args.sdk.resolve()), 'cat-file', '-e', pinned + '^{commit}']).returncode != 0
+        if own_sdk:
+            # A shallow or override checkout of the SDK does not hold the pin: the page's clone does.
+            print('SDK checkout lacks the pinned revision; the one it has is taken', flush=True)
+        archive = make_archive.main(['--sdk', str(args.sdk), '--cobs', str(args.cobs), '--output', str(work)] + ['--sdk-revision', 'HEAD'] * own_sdk)
+        if f'`{archive.name}`' not in first:
+            raise RuntimeError('The page names another archive than ' + archive.name)
+        start = 'Install.bat' if os.name == 'nt' else 'sh install.sh'
+        if f'`{start}`' not in first:
+            raise RuntimeError('The page starts something else than ' + start)
+        with zipfile.ZipFile(archive) as packed:
+            packed.extractall(work / 'my downloads')
+        unpacked, = (work / 'my downloads').iterdir()
+        # Said with its folder: a terminal may be told not to look in the one it is in.
+        run(('.\\' if os.name == 'nt' else '') + f'{start} --to "{libraries}" --qt "{args.qt.resolve().as_posix()}"', unpacked)
+        # The client of the same person finds them by this.
+        noted = json.loads((work / 'settings/Telemetry/libraries.json').read_text(encoding='utf8'))
+        if noted != {'format': 1, 'libraries': libraries.as_posix()}:
+            raise RuntimeError('Where the libraries are is noted as ' + str(noted))
+
+        # With git, by hand: each line, the last up to the build, which is the same one. It looks for cmake after
+        # everything else that it is told, so without one it has taken all of that.
+        by_hand = work / 'by hand'
+        by_hand.mkdir()
+        lines = blocks(part('### With git, by hand'), 'sh')[0].splitlines()
+        for line in lines[:-1]:
+            if own_sdk and line.startswith('git -C telemetry-sdk checkout '):
                 continue
+            for name, source in (('telemetry-sdk', args.sdk), ('telemetry-ux', args.ux), ('cobs', args.cobs)):
+                line = re.sub('^git clone ' + re.escape(REPOSITORY + name) + '$',
+                              lambda _: f'git clone --quiet "{source.resolve().as_posix()}" {name}', line)
+            run(line, by_hand)
+        last = lines[-1].replace('python ', f'"{sys.executable}" ', 1).replace(KIT, args.qt.resolve().as_posix()).replace(LIBRARIES, 'libraries')
+        try:
+            run(last, by_hand, dict(environment, PATH=''))
+        except RuntimeError as refused:
+            if 'cmake is not on PATH' not in str(refused):
+                raise
+        else:
+            raise RuntimeError('The libraries were built without cmake')
+
+        # 2: every command of the page but the programs, as it stands.
+        cwd, programs = unpacked, []
+        for line in ''.join(blocks(part('## 2. Your window, in five minutes'), 'sh')).splitlines():
             if line.startswith('./'):
                 programs.append(line[2:])
             elif line.startswith('cd '):
                 cwd = cwd / line[3:]
             else:
-                for name, source in (('telemetry-sdk', args.sdk), ('telemetry-ux', args.ux), ('cobs', args.cobs)):
-                    line = re.sub('^git clone ' + re.escape(REPOSITORY + name) + '$',
-                                  lambda _: f'git clone --quiet "{source.resolve().as_posix()}" {name}', line)
-                run(line.replace(KIT, args.qt.resolve().as_posix()), cwd)
-        if cwd == work or programs != ['training-device', 'thermostat']:
+                run(line, cwd)
+        if cwd == unpacked or programs != ['training-device', 'thermostat']:
             raise RuntimeError('The page no longer makes a project and runs its two programs: ' + str(programs))
         project = cwd
         program = project / 'build' / ('thermostat' + SUFFIX)
@@ -445,7 +491,7 @@ def main():
         started, port = device()
         try:
             # A program from the device's own values, by the page's lines, each as it stands.
-            cwd = work
+            cwd = unpacked
             for line in blocks(part('### From your own device, at once'), 'sh')[0].splitlines():
                 if line.startswith('cd '):
                     cwd = cwd / line[3:]
@@ -512,7 +558,7 @@ def main():
     finally:
         (work / 'summary.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf8')
     print('The page works as written: installed in '
-          + str(next(each['seconds'] for each in report['commands'] if 'install_packages' in each['line'])) + ' s')
+          + str(next(each['seconds'] for each in report['commands'] if ' --to ' in each['line'])) + ' s')
 
 
 if __name__ == '__main__':

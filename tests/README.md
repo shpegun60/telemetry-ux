@@ -64,3 +64,4 @@ and the API listing in the first only.
 | [qml_package](qml_package/README.md) | the installed pure Qt view | Qt |
 | [project_starter](project_starter/README.md) | the project creator | Web and QML |
 | [install_packages](install_packages/run.py) | the options of `tools/install_packages.py` | Web |
+| [archive](archive/run.py) | the archive of a release and its `Install.bat` or `install.sh`, with a stand-in for the build: what is missing, refused folders, an installation of before that stays whole, everything that may break it off | in 15 minutes (Linux), and a job of its own on Windows |

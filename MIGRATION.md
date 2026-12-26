@@ -33,6 +33,10 @@ Compatible: an application changes nothing. All that is new *may still change*.
   changed in the code changed nothing, and a new program with the name of an old one looked for the old one's device.
 - **`DeviceTransfersPanel` and `DeviceFilesPanel` have `allowChanges`.** *Write anyway*, *Write again* and *Try again* of a write went to the device at one press also after
   the program was turned back to read-only. A program with a lock says it here: `allowChanges: provider.details.allowMutations`.
+- **One archive has all the sources**, `telemetry-ux-1.8.0.zip` on the page of the releases: UX, the SDK and what the serial port is built from.
+  `Install.bat` or `install.sh` in it says what is missing, asks where to and builds the libraries once; an older installation stays whole until
+  the new one is. [Install the libraries, once](doc/YourDeviceIn15Minutes.md#the-archive). The page has them in `C:/Telemetry`, where it said
+  `installed` and `C:/libraries`. The way with git is there as before.
 
 ## 1.7.0, with SDK 1.4.0 (December 2026)
 

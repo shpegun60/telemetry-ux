@@ -9,6 +9,15 @@ panels over the SDK-owned TCP reference session, `dynamic-qml` for a local nativ
 Model, or `web-device` for the HTTP/WebSocket application. The exporter below packages an application
 that has already been prepared; it does not create a project or connection.
 
+[`make_archive.py`](make_archive.py) makes the one archive of a release, `telemetry-ux-<version>.zip`: the sources of UX, of the SDK at the pinned
+commit and of what is built of COBS, with [`Install.bat`, `install.sh`](../packaging/archive) and a `README.txt` on top. The same commits give the same bytes.
+Those two find a Python and start [`install.py`](../packaging/archive/install.py), which looks for Qt, asks where to and has
+[`install_packages.py`](install_packages.py) build it. [`tests/archive`](../tests/archive/run.py) holds them.
+
+```sh
+python tools/make_archive.py --sdk ../telemetry-sdk --cobs ../cobs --output .
+```
+
 The [own-device deploy workflow](../doc/OwnDeviceDeploy.md) combines preparation
 with that same exporter: pass `--export-web files` or `--export-web cpp` to the
 own-device `prepare.py`. A created `web-device` project includes the exporter,

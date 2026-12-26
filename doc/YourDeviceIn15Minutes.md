@@ -5,47 +5,68 @@ usual Qt project of nine short files, and every line in it is yours to change. T
 serial port. There is no board yet? The installer below builds a thermostat for your computer, and the window works with that.
 Or [join the libraries to a project of your own](#join-it-to-a-project-of-your-own): a few lines.
 
-You need Git, Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (the Qt installer brings all three; choose
+You need Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (the Qt installer brings all three; choose
 **Qt Serial Port** and **Qt Canvas Painter** there too; [without the second](#given-to-others) works as well), on Windows or Linux.
 
 ## 1. Install the libraries, once
 
-On Windows first this, in a Command Prompt, for the whole page: the compiler, `cmake`, `ninja` and Qt have to be on `PATH`. (On Linux
-they are.)
+### The archive
 
-```bat
-set PATH=C:\Qt\6.12.0\mingw_64\bin;C:\Qt\Tools\mingw1510_64\bin;C:\Qt\Tools\CMake_64\bin;C:\Qt\Tools\Ninja;%PATH%
-```
+1. Take `telemetry-ux-1.8.0.zip` from the [page of the releases](https://github.com/shpegun60/telemetry-ux/releases) and unpack all of it.
+2. On Windows double-click `Install.bat` in it. On Linux type `sh install.sh` there.
 
-Then these. The last takes some minutes, for the libraries are built from their sources.
+It says what is missing on this computer and what to do about it, sets up Python on Windows if you say yes, and asks one thing: where the
+libraries shall be, `C:\Telemetry` for one. Then it builds them from their sources, which takes some minutes. `PATH` and the
+registry stay as they are, and libraries of an earlier version stay whole until the new ones are built. Started once more, it finds them
+there and builds nothing.
+
+**On this page the libraries are in `C:/Telemetry`.** If you chose another folder, write that one. On Linux it is `~/Telemetry` at first,
+and `/home/me/Telemetry` where it stands in a file.
+**The commands are typed in the folder of the archive**, the one with `Install.bat`: `telemetry-ux` in it has the program that makes projects.
+
+### With git, by hand
+
+This makes the same, from the repositories, and needs Git. [The next lines](#a-command-prompt-that-knows-qt) come first on Windows. The last command
+takes the minutes.
 
 ```sh
 git clone https://github.com/shpegun60/telemetry-sdk
 git -C telemetry-sdk checkout 2854d010b5ad2627af6e21a7ab34efa39311d0a9
 git clone https://github.com/shpegun60/telemetry-ux
 git clone https://github.com/shpegun60/cobs
-python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output installed --recording-and-serial --cobs-root cobs
+python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output C:/Telemetry --recording-and-serial --cobs-root cobs
 ```
 
-Every command on this page stands on one line and is the same in any terminal. `/path/to/Qt/6.12.0/kit` is your Qt kit:
-`C:/Qt/6.12.0/mingw_64` on Windows, `/home/me/Qt/6.12.0/gcc_64` on Linux; where there is no `python` there, write `python3`. The
-`checkout` line puts the SDK at the revision this UX is released with
-([`release-pair.json`](../.github/release-pair.json)).
+`/path/to/Qt/6.12.0/kit` is your Qt kit: `C:/Qt/6.12.0/mingw_64` on Windows, `/home/me/Qt/6.12.0/gcc_64` on Linux. `C:/Telemetry` must not be there yet. The
+`checkout` line puts the SDK at the revision this UX is released with ([`release-pair.json`](../.github/release-pair.json)). The Telemetry client
+finds them by itself in `C:/Telemetry` or `~/Telemetry`; for another folder press *Its folder…* in its window once.
 
-**Where things live.** The libraries are once on the computer, in the folder `installed`; put it where it can stay. A project is a
+### A Command Prompt that knows Qt
+
+On Windows this comes first in every Command Prompt for this page: the compiler, `cmake`, `ninja` and Qt have to be on its `PATH`. It is
+forgotten with the window. (On Linux they are there.)
+
+```bat
+set PATH=C:\Qt\6.12.0\mingw_64\bin;C:\Qt\Tools\mingw1510_64\bin;C:\Qt\Tools\CMake_64\bin;C:\Qt\Tools\Ninja;%PATH%
+```
+
+Every other command on this page stands on one line and is the same in any terminal. Where there is no `python`, write `py` on Windows and
+`python3` on Linux.
+
+**Where things live.** The libraries are once on the computer, in a folder where they can stay. A project is a
 handful of small files that point to them. It lives in a folder or a repository of your own, never inside `telemetry-ux`: that
 one and `telemetry-sdk` are there to install from.
 
 ## 2. Your window, in five minutes
 
 ```sh
-python telemetry-ux/tools/create_project.py --target qt-device --name Thermostat --output Thermostat --libraries installed
+python telemetry-ux/tools/create_project.py --target qt-device --name Thermostat --output Thermostat --libraries C:/Telemetry
 cd Thermostat
 cmake --preset here
 cmake --build --preset here
 ```
 
-Now two programs, each in a terminal of its own: the thermostat, in the folder `installed`, and your window, in
+Now two programs, each in a terminal of its own: the thermostat, in `C:/Telemetry`, and your window, in
 `Thermostat/build`. (On Windows without the `./`. Typing `start cmd` opens a second Command Prompt that knows the `PATH` above.)
 
 ```sh
@@ -69,13 +90,13 @@ window for a while:
 ### From your own device, at once
 
 A device says by itself what it has. With that, the new project has *its* values from the start, each with what fits it: a number to read, a
-slider over the device's own range, a list, a check box, a plot. In the folder of `telemetry-ux` and `installed` again, while the device runs
+slider over the device's own range, a list, a check box, a plot. In the folder of `telemetry-ux` again, while the device runs
 and no other program is connected to it:
 
 ```sh
-python installed/sdk/share/telemetry/tools/telemetry_codegen fetch --link tcp --host 127.0.0.1 --port 5577 --identity --output descriptor.bin
-python installed/sdk/share/telemetry/tools/telemetry_codegen inspect descriptor.bin --table
-python telemetry-ux/tools/create_project.py --target qt-device --name Room --output Room --libraries installed --description descriptor.bin --address 127.0.0.1 --port 5577 --allow-writing --fields room/Temperature room/Limit system/Uptime --plot room/Temperature room/Limit
+python C:/Telemetry/sdk/share/telemetry/tools/telemetry_codegen fetch --link tcp --host 127.0.0.1 --port 5577 --identity --output descriptor.bin
+python C:/Telemetry/sdk/share/telemetry/tools/telemetry_codegen inspect descriptor.bin --table
+python telemetry-ux/tools/create_project.py --target qt-device --name Room --output Room --libraries C:/Telemetry --description descriptor.bin --address 127.0.0.1 --port 5577 --allow-writing --fields room/Temperature room/Limit system/Uptime --plot room/Temperature room/Limit
 cd Room
 cmake --preset here
 cmake --build --preset here
@@ -316,7 +337,7 @@ without them works the same. The lines below stand in [`examples/into_your_progr
 *File > New Project > Qt Quick Application*, called `MyWindow` here. In `CMakeLists.txt`, after the line `find_package(Qt6 ...)`:
 
 ```cmake
-list(APPEND CMAKE_PREFIX_PATH "C:/libraries/sdk" "C:/libraries/ux")
+list(APPEND CMAKE_PREFIX_PATH "C:/Telemetry/sdk" "C:/Telemetry/ux")
 find_package(TelemetryUX 1.8 CONFIG REQUIRED COMPONENTS qml_serial)
 ```
 
@@ -382,7 +403,7 @@ Leave the line with the folders out of `CMakeLists.txt`: they are other ones on 
   "configurePresets": [
     { "name": "here", "generator": "Ninja", "binaryDir": "${sourceDir}/build",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug",
-                          "CMAKE_PREFIX_PATH": "C:/libraries/sdk;C:/libraries/ux;C:/Qt/6.12.0/mingw_64" } }
+                          "CMAKE_PREFIX_PATH": "C:/Telemetry/sdk;C:/Telemetry/ux;C:/Qt/6.12.0/mingw_64" } }
   ],
   "buildPresets": [ { "name": "here", "configurePreset": "here" } ]
 }
@@ -420,7 +441,7 @@ A window of Qt Widgets, or none at all, needs the SDK alone. *Qt Widgets Applica
 `CMakeLists.txt` after `find_package(Qt6 ...)`, and at its end:
 
 ```cmake
-list(APPEND CMAKE_PREFIX_PATH "C:/libraries/sdk")
+list(APPEND CMAKE_PREFIX_PATH "C:/Telemetry/sdk")
 find_package(Telemetry 1.4 CONFIG REQUIRED COMPONENTS qt_connection)
 ```
 
@@ -499,7 +520,7 @@ of such a client is made from it; after a new firmware it is fetched again the s
 writes the one of yours, and no other file:
 
 ```sh
-python ../telemetry-ux/tools/create_project.py --here . --libraries ../installed
+python ../telemetry-ux/tools/create_project.py --here . --libraries C:/Telemetry
 ```
 
 ## Any firmware, or only one
@@ -610,7 +631,7 @@ cmake --preset here -B build-release -DCMAKE_BUILD_TYPE=Release
 cmake --build build-release
 mkdir build-release\give
 copy build-release\thermostat.exe build-release\give
-windeployqt --skip-plugin-types qmltooling --qmldir . --qmlimport ../installed/ux/lib/qml build-release\give\thermostat.exe
+windeployqt --skip-plugin-types qmltooling --qmldir . --qmlimport C:/Telemetry/ux/lib/qml build-release\give\thermostat.exe
 ```
 
 The folder `build-release\give` holds everything: about 140 MB, and a double click on `thermostat.exe` starts it on a computer with no Qt.
@@ -621,7 +642,7 @@ The curves of a plot are drawn with Qt Canvas Painter, a part of Qt that is
 [under the GPL, version 3, or comes with a bought Qt](https://doc.qt.io/qt-6/qtcanvaspainter-index.html#licenses-and-attributions),
 and every window built on UX carries it, one without a plot too. Inside your own firm you may use such a program as it is.
 If you give it to others, a customer with the device for one, then either its source is open to them under the GPL, or you
-buy Qt, or you build UX without that part: `--without-canvas-painter` at the end of the `install_packages.py` line above,
+buy Qt, or you build UX without that part: `--without-canvas-painter` after `Install.bat --to C:\Telemetry`, or at the end of the `install_packages.py` line above,
 or `-DTELEMETRY_UX_BUILD_CANVAS_PAINTER=OFF` where you build UX yourself. Nothing else that UX uses has such terms: UX
 and the SDK are under the MIT licence, and the other parts of Qt also under the LGPL, whose terms are Qt's to explain
 ([Qt Licensing](https://doc.qt.io/qt-6/licensing.html)); this page is no legal advice.
@@ -644,7 +665,7 @@ the project needs. A colleague installs the libraries as in step 1 and makes tha
   "version": 6,
   "configurePresets": [
     { "name": "here", "inherits": "debug",
-      "cacheVariables": { "CMAKE_PREFIX_PATH": "C:/libraries/sdk;C:/libraries/ux;C:/Qt/6.12.0/mingw_64" } }
+      "cacheVariables": { "CMAKE_PREFIX_PATH": "C:/Telemetry/sdk;C:/Telemetry/ux;C:/Qt/6.12.0/mingw_64" } }
   ],
   "buildPresets": [ { "name": "here", "configurePreset": "here" } ]
 }
