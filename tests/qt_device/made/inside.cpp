@@ -510,11 +510,11 @@ private:
 			         inside.contains(box));
 			// What the library makes of its own room is held elsewhere; what a list scrolls is past its edge.
 			const auto name = each->objectName();
-			if (name.startsWith(QStringLiteral("connection")) || name == QStringLiteral("telemetryPlot") || name == QStringLiteral("logPanel") || name.startsWith(QStringLiteral("endpoint")) || has(each, "cacheBuffer") ||
+			if (name.startsWith(QStringLiteral("connection")) || name == QStringLiteral("telemetryPlot") || name == QStringLiteral("logPanel") || has(each, "provider") || has(each, "cacheBuffer") ||
 			    has(each, "handle") || has(each, "indicator"))
 				return;
 			const auto children = each->childItems();
-			const bool lays = has(each, "spacing") || has(each, "columnSpacing");
+			const bool lays = has(each, "layoutDirection");
 			QList<QRectF> taken;
 			for (auto* child : children) {
 				if (lays && child->isVisible() && child->width() > 0 && child->height() > 0) {
