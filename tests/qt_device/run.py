@@ -35,6 +35,10 @@ def quoted():
         asked = set(re.findall(r'(?:TelemetryUX|Telemetry UX) (\d+\.\d+) (?:CONFIG|or newer)', text))
         if asked != {version}:
             raise RuntimeError(f'A project asks for Telemetry UX {asked}, VERSION is {version}')
+    # What the build says of a value that is in another unit now names the line it stands in.
+    line = int(re.search(r'^Main\.qml:(\d+): warning: room/Limit ', page, re.M)[1])
+    if 'path: "room/Limit"' not in (EXAMPLE / 'Main.qml').read_text(encoding='utf8').splitlines()[line - 1]:
+        raise RuntimeError(f'The page has a warning of Main.qml:{line}, and room/Limit stands elsewhere')
     device = (DEVICE / 'Device.hpp').read_text(encoding='utf8')
     written = re.findall(r'^```cpp\n(.*?)^```$', (DEVICE / 'README.md').read_text(encoding='utf8'), re.M | re.S)
     for text in written:

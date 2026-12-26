@@ -11,6 +11,7 @@
 #include <Telemetry/TelemetryCall.hpp>
 #include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/TelemetryTraces.hpp>
+#include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <integration/qt/DescriptionChanges.hpp>
 #include <integration/qt/DeviceTypes.hpp>
 #include <QtCore/QDir>
@@ -472,8 +473,8 @@ void inBar()
 				said << (visual(row, part) ? visual(row, part)->property("text").toString() : QString{});
 		return said;
 	};
-	CHECK(rowAt(0) == QStringList({QStringLiteral("Unit"), QStringLiteral("\u00b0C"), QStringLiteral("K"), QStringLiteral("Builds, but may be wrong now: a warning")}));
-	CHECK(rowAt(1) == QStringList({QStringLiteral("Range"), QStringLiteral("5 to 30"), QStringLiteral("278 to 303"), QStringLiteral("Builds, but may be wrong now: a warning")}));
+	CHECK(rowAt(0) == QStringList({QStringLiteral("Unit"), QStringLiteral("\u00b0C"), QStringLiteral("K"), QStringLiteral("Check your numbers; the build shows where")}));
+	CHECK(rowAt(1) == QStringList({QStringLiteral("Range"), QStringLiteral("5 to 30"), QStringLiteral("278 to 303"), QStringLiteral("Check your numbers; the build shows where")}));
 	auto* save = shown.item("refusalSave");
 	CHECK(save && save->isEnabled() && save->property("highlighted").toBool() && save->property("text") == QStringLiteral("Save the new description"));
 	CHECK(save->mapToScene(QPointF{}).y() >= shown.item("refusalChanges")->mapToScene(QPointF(0, shown.item("refusalChanges")->height())).y());
@@ -510,16 +511,57 @@ void inBar()
 void alone()
 {
 	House<house::kelvin> kelvin({.firmware = "1.5.0"});
-	Shown shown(QStringLiteral("TelemetryRefusal { objectName: \"alone\"; session: dev; Layout.fillWidth: true }"));
-	CHECK(!shown.item("alone"));
+	Shown shown(QStringLiteral("TelemetryRefusal { objectName: \"alone\"; session: dev; Layout.fillWidth: true }\n"
+	                           "Label { objectName: \"own\"; visible: dev.refused; text: [dev.problem, ...dev.changes.map(change => change.text)].join(\"\\n\") }\n"
+	                           "TelemetryArrayPanel { session: dev; Layout.fillWidth: true; Layout.preferredHeight: 160 }"));
+	CHECK(!shown.item("alone") && shown.texts().contains(noDevice));
 	shown.refusedBy(kelvin.port());
+	CHECK(!shown.texts().contains(noDevice) && shown.texts().count(refuses) >= 2);
 	CHECK(shown.item("alone") && shown.text("refusalProblem") == shown.session->problem() && shown.item("refusalSave") && shown.item("refusalChanges"));
+	// What a window of one's own says of it (doc/QmlElements.md).
+	CHECK(shown.text("own") == shown.session->problem() + QStringLiteral("\nroom/Limit is in K now, was in \u00b0C\nroom/Limit has the range 278 to 303 now, was 5 to 30"));
 	shown.picture(QStringLiteral("refusal-alone"));
 	House<house::right> right;
 	shown.connect(right.port());
 	CHECK(await([&] { return shown.session->connected(); }) && !shown.item("alone"));
 	shown.session->close();
 	CHECK(await([&] { return !shown.session->connected(); }));
+}
+
+// A program in C++ with a connection of its own, and a session over it: what the program's connection
+// refuses is said there too, also to a session made afterwards. The program connects, and nobody else.
+void over()
+{
+	House<house::right> right;
+	House<house::mixed> mixed({.firmware = "2.0"});
+	qt::ConnectionSession connection;
+	ux::QtConnectionBinding binding(&connection);
+	auto* provider = binding.createProvider();
+	ux::TelemetrySession before(connection, binding, *provider);
+	before.setReconnectInterval(10);
+	ux::TelemetryField limit;
+	limit.setPath(QStringLiteral("room/Limit"));
+	limit.setSession(&before);
+	unsigned told = 0;
+	QObject::connect(&before, &ux::TelemetrySession::deviceChanged, &before, [&told] { ++told; });
+	CHECK(before.types() == QStringLiteral("typescheck") && !before.refused());
+	CHECK(connection.connectTcpReference(QStringLiteral("127.0.0.1"), quint16(mixed.port())) && await([&] { return before.refused(); }));
+	ux::TelemetrySession after(connection, binding, *provider);
+	for (auto* each : {&before, &after})
+		CHECK(each->refused() && each->savable() && !each->trying() && !each->open() && each->refused() && each->changes().size() == 9 &&
+		      each->device().value(QStringLiteral("firmware")) == QStringLiteral("2.0"));
+	CHECK(await([&] { return limit.problem() == refuses; }) && told >= 1);
+	QTest::qWait(150);
+	CHECK(mixed.connections == 1 && mixed.values == 0);
+	// The program connects to the right one: past for both.
+	CHECK(connection.connectTcpReference(QStringLiteral("127.0.0.1"), quint16(right.port())) && !before.refused() && !after.refused());
+	CHECK(await([&] { return before.connected() && limit.available(); }) && before.problem().isEmpty() && after.changes().isEmpty());
+	connection.disconnect();
+	// Which types is the connection's to know, whoever says it.
+	after.setTypes(QString(QStringLiteral("")));
+	CHECK(connection.types().isEmpty() && before.types().isEmpty());
+	CHECK(connection.connectTcpReference(QStringLiteral("127.0.0.1"), quint16(mixed.port())) && await([&] { return before.connected() && after.connected(); }));
+	connection.close();
 }
 
 // Every word whole and nothing over anything else, from a phone's width to a wall's.
@@ -620,14 +662,14 @@ void saveFails()
 	const bool kept = read(file) == before && !shown.session->saved() && shown.text("refusalSave") == QStringLiteral("Try again");
 	CHECK(QFile::setPermissions(file, QFile::ReadOwner | QFile::ReadUser | QFile::WriteOwner | QFile::WriteUser));
 	std::printf("  %s\n", qPrintable(readOnly));
-	CHECK(kept && readOnly == QStringLiteral("The description could not be replaced. %1 is read-only. Clear that in its Properties, then try again. Nothing was changed.").arg(QDir::toNativeSeparators(file)));
+	CHECK(kept && readOnly == QStringLiteral("%1 could not be replaced. It is read-only. Clear that in its Properties, then try again. Nothing was changed.").arg(QDir::toNativeSeparators(file)));
 	// The project was moved away and not built where it is now.
 	CHECK(QDir().rename(folder, folder + QStringLiteral("-moved")));
 	const auto why = shown.session->saveDescription();
 	const bool made = QFileInfo::exists(folder);
 	CHECK(QDir().rename(folder + QStringLiteral("-moved"), folder));
 	std::printf("  %s\n", qPrintable(why));
-	CHECK(!made && why.contains(QStringLiteral("is not there: the project was moved or renamed")) && read(file) == before);
+	CHECK(!made && why.contains(QStringLiteral("Its folder is not there: it was moved or renamed")) && read(file) == before);
 	// Tried again, it is done.
 	shown.press("refusalSave");
 	checks::calm(shown.window);
@@ -654,7 +696,7 @@ void save()
 	CHECK(shown.session->saved() && !shown.session->savable() && shown.session->refused() && shown.session->saveDescription().isEmpty());
 	print(shown.texts());
 	CHECK(shown.text("refusalSaved") == QStringLiteral("Saved to ") + file);
-	CHECK(shown.text("refusalNext").startsWith(QStringLiteral("Close this program and build it again")));
+	CHECK(shown.text("refusalNext").startsWith(QStringLiteral("Close this program and build it again, in the same folder as before")));
 	CHECK(!shown.item("refusalSave") && shown.item("refusalChanges"));
 	shown.picture(QStringLiteral("refusal-saved"));
 	for (const int width : {280, 520}) {
@@ -702,7 +744,7 @@ void release()
 	CHECK(!shown.session->savable() && !shown.session->saved() && shown.session->saveDescription() == QStringLiteral("Only a Debug build of this program knows where its project is."));
 	CHECK(!shown.item("refusalSave") && !shown.item("refusalReplaces") && !shown.item("refusalAfter") && shown.item("refusalChanges") && aligned(shown));
 	CHECK(shown.text("refusalAdvice").startsWith(QStringLiteral("This program works with only the firmware it was built for. Take a newer version of the program, or put that firmware back")));
-	CHECK(all(shown.texts(), [](const QString& text) { return !text.contains(QStringLiteral("uild it")) && !text.contains(QStringLiteral("When you build")); }));
+	CHECK(all(shown.texts(), [](const QString& text) { return !text.contains(QStringLiteral("uild it")) && !text.contains(QStringLiteral("the build")); }));
 	shown.picture(QStringLiteral("refusal-release"));
 	for (const int width : {280, 520}) {
 		shown.window->resize(width, 760);
@@ -804,7 +846,7 @@ int main(int argc, char** argv)
 	QCoreApplication::setApplicationName(QStringLiteral("TypesCheck"));
 	ux::useTelemetryStyle();
 	return checks::run("Qml types", application.arguments().value(1),
-	                   {{"none", none}, {"refused", refused}, {"rows", rows}, {"others", others}, {"undescribed", undescribed}, {"life", life}, {"in-bar", inBar}, {"alone", alone},
+	                   {{"none", none}, {"refused", refused}, {"rows", rows}, {"others", others}, {"undescribed", undescribed}, {"life", life}, {"in-bar", inBar}, {"alone", alone}, {"over", over},
 	                    {"widths", widths}, {"plain", plainWindow}, {"save-fails", saveFails}, {"save", save}, {"updated", updated},
 	                    {"release", release}, {"two", two}, {"unsaid", unsaid}});
 }

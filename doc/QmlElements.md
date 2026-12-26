@@ -36,6 +36,7 @@ TelemetryWindow {
 | [`TelemetrySession`](#telemetrysession) | the connection |
 | [`SerialLink`](#over-a-serial-port) | a device behind a serial port (`import Telemetry.Serial`) |
 | [`TelemetryConnectionBar`](#telemetryconnectionbar) | the address or the serial port, the button, the state and why there is no device |
+| [`TelemetryRefusal`](#telemetryrefusal) | what changed in a firmware that the program refuses, and Save |
 | [`TelemetryWindow`](#telemetrywindow) | a window in the panels' colours |
 | [`TelemetryField`](#telemetryfield) | one value: read, shown, written |
 | [`TelemetryCommand`, `TelemetryService`](#telemetrycommand-and-telemetryservice) | one call |
@@ -114,12 +115,33 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 | `fieldInterval` | how often the fields are read that say no interval of their own: 500 |
 | `watchPaths` | what the Watchlist holds once the first device is there; a group's path gives all its values |
 | `arrayPaths` | the paths of the device's arrays of numbers, those inside a struct and the rows of a matrix too, in the Device tree's order; the first 1,024 of more. **May still change** |
+| `types`, `refused`, `otherDevice`, `changes`, `device`, `descriptionFile`, `savable`, `saved`, `saveDescription()` | for a program that works with [only one firmware](#only-one-firmware) |
 | `provider`, `newProvider()` | what the panels take; those of one provider share its selection, Watchlist, Plot and Batch |
 | `connection` | the SDK's `ConnectionSession`, for everything else: files, the device's identity |
 
 A program in C++ that has its connection already makes one over it, for the elements and panels that ask for a
 session: `TelemetrySession session{connection, binding, *provider};`. It opens and closes nothing then; the program does,
-its `allowChanges` is the binding's `setMutationsAllowed()`, and what it was given has to outlive it. **This way may still change.**
+its `allowChanges` is the binding's `setMutationsAllowed()`, and what it was given has to outlive it. A device that the program's
+connection refuses is `refused` here too; a program that connects again by itself does not while that is so. **This way may still change.**
+
+### Only one firmware
+
+A project that has the device's description, `device/descriptor.bin`, makes a program that works with only the firmware it describes and
+refuses any other ([how, and who wants it](YourDeviceIn15Minutes.md#any-firmware-or-only-one)). The session does it; the
+[bar](#telemetryconnectionbar) or a [`TelemetryRefusal`](#telemetryrefusal) shows it. New in 1.6.0, and **all of it may still change.**
+
+| | |
+| --- | --- |
+| `types` | which description this session is held to, by its name. The program's only one need not be said. With several each session says its own, or it does not connect; `""` is none: any firmware. For the next `open()` |
+| `refused` | the last connection was to a device with another description. No value of it was read, nothing in it changed; `connected` stays false, `problem` says it in words. `reconnectInterval` does not try again. Until the next `open()` |
+| `otherDevice` | it is another product, not another firmware |
+| `changes` | what is otherwise in it, one of these for each: `what` (`"added"`, `"gone"`, `"type"`, `"access"`, `"unit"`, `"range"`, `"step"`, `"default"`, `"order"`, `"other"`), `path`, `was` and `is` in words, `answer` (a part of what a Service answers), and `text`, all of it as a line: "room/Limit is in K now, was in °C" |
+| `device` | who is connected, or was refused: `name`, `model`, `firmware`, `fingerprint`; of a refused one `builtFor` too, the fingerprint of the description in this program |
+| `descriptionFile` | the project's file, its whole path, in a Debug build; `""` in any other |
+| `savable`, `saved` | whether `saveDescription()` can put the refused device's description there; whether it is there already, and the program has to be closed and built again |
+| `saveDescription()` | replaces that file and no other. `""` once it is done, else why not, and then nothing was changed |
+
+While a device is refused every element says "This program refuses the device." in its `problem`, with the `status` `Telemetry.NoDevice`.
 
 ### Over a serial port
 
@@ -195,6 +217,32 @@ Where the device is, the button, how the connection stands and why there is no d
 - **What the program names and this device does not have** stands under the word that it is connected: "This device has no
   room/Limit" ([`missing`](#telemetrysession)).
 
+- **A firmware the program does not work with** is refused: "Refused by this program", and a [`TelemetryRefusal`](#telemetryrefusal) under it.
+
+## TelemetryRefusal
+
+```qml
+TelemetryRefusal { session: dev; Layout.fillWidth: true }
+```
+
+What stands in the window when the session [refuses a firmware](#only-one-firmware): the reason, a table of what changed with what each change asks
+of you, *Save the new description* with the file it replaces, and after it what to do next. There while something is refused, and
+otherwise not at all. A `TelemetryConnectionBar` has one inside, so this is for a program without the bar. From 280 pixels wide; many changes scroll,
+and *Save* stays in sight. New in 1.6.0, and it may still change.
+
+| | |
+| --- | --- |
+| `session` | the connection it tells of |
+
+- **Save is there in a Debug build**, which knows its project. A program that was given away shows what changed and says that it takes a newer version of
+  the program or the firmware it was built for.
+- **Another product is called so.** Nothing of it is shown or saved.
+- **A window of your own instead** takes `refused`, `changes` and the others of the session:
+
+  ```qml
+  Label { visible: dev.refused; text: [dev.problem, ...dev.changes.map(change => change.text)].join("\n") }
+  ```
+
 ## TelemetryWindow
 
 An `ApplicationWindow` whose palette is the panels': the controls beside them take it. The panels
@@ -221,7 +269,8 @@ telemetry_program(thermostat CONNECTION Device.qml)
 ```
 
 `CONNECTION` names the files with `pragma Singleton` that hold a `TelemetrySession`, one for each device; Qt has to be told that
-they are singletons, and this does it. In a Debug build QML can be debugged and previewed; in any other a program on Windows has
+they are singletons, and this does it. The device's description in the project, `device/descriptor.bin`, is optional: with it the program works with
+[only that firmware](#only-one-firmware). In a Debug build QML can be debugged and previewed; in any other a program on Windows has
 no console window beside its own. New in 1.5.0, and it may still change.
 
 ## TelemetryField

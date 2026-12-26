@@ -114,7 +114,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONDONTWRITEBYTECODE: "1"
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '5aa850afaecab71b81a14c6720b8522b60d6c031' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || 'e8d523456fe3f7c1905ae90951462e181ceb1201' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -209,7 +209,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '5aa850afaecab71b81a14c6720b8522b60d6c031' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || 'e8d523456fe3f7c1905ae90951462e181ceb1201' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -490,7 +490,7 @@ jobs:
     # The libraries are built twice: installed, and as submodules of a program.
     timeout-minutes: 45
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '5aa850afaecab71b81a14c6720b8522b60d6c031' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || 'e8d523456fe3f7c1905ae90951462e181ceb1201' }}
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - name: Checkout UX
@@ -559,7 +559,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.minutes }}
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '5aa850afaecab71b81a14c6720b8522b60d6c031' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || 'e8d523456fe3f7c1905ae90951462e181ceb1201' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -647,6 +647,10 @@ jobs:
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
               --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
             python -B tests/qml_program/run.py --build-dir "$RUNNER_TEMP/ux-qml-program-$profile" \
+              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+            python -B tests/qml_types/run.py --build-dir "$RUNNER_TEMP/ux-qml-types-$profile" \
               --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
               --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"

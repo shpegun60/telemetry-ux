@@ -22,6 +22,7 @@ and the API listing in the first only.
 | [device_files](device_files/README.md) | the Device files models and panel | QML |
 | [presentation_metadata](presentation_metadata/README.md) | the labels, units and hints document | QML |
 | [qml_session](qml_session/README.md) | the connection made in QML | QML |
+| [qml_types](qml_types/README.md) | a program for only one firmware: the refusal, what its window says, Save, the build after it, two devices | QML |
 | [qml_program](qml_program/README.md) | the connection bar, what a device lacks, the first window, `telemetry_program()` | QML |
 | [qml_life](qml_life/README.md) | every element through a connection's whole life | QML |
 | [qml_recording](qml_recording/README.md) | recording and history plots from QML | QML |

@@ -10,6 +10,21 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## 1.6.0 (not released yet)
+
+Compatible: an application changes nothing. It needs SDK 1.4.0, which makes the types.
+
+- **A program for only one firmware of its device.** Put the device's description into the project as `device/descriptor.bin` and build:
+  no other file changes, and `telemetry_program()` does the rest. The program then refuses a device that describes itself otherwise, before a value is
+  read or written, where one for any firmware would take 25 K for 25 °C. In C++ the device is a class of its own, and the build warns of a name
+  in QML that the device does not have. [Who wants it, and how](doc/YourDeviceIn15Minutes.md#any-firmware-or-only-one). *May still change.*
+- **The refusal stands in the window**: what changed, what each change asks of you, and *Save the new description*, which replaces that one file
+  of the project; build again, and the program works with the new firmware. `TelemetryConnectionBar` shows it, and **`TelemetryRefusal`**
+  in a program without the bar. *May still change.*
+- **`TelemetrySession`** has `types`, `refused`, `otherDevice`, `changes`, `device`, `descriptionFile`, `savable`, `saved` and `saveDescription()`.
+  `reconnectInterval` does not try a refused device again, nor a program's own mistake in `types`. *May still change.*
+- **The training device has a next firmware** to try it with: `training-device 5577 next`.
+
 ## 1.5.0 (not released yet)
 
 Compatible: an application changes nothing. It is released with SDK 1.3.0, whose calls by name the new project uses.

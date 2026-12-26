@@ -21,7 +21,7 @@ Then these. The last takes some minutes, for the libraries are built from their 
 
 ```sh
 git clone https://github.com/shpegun60/telemetry-sdk
-git -C telemetry-sdk checkout 5aa850afaecab71b81a14c6720b8522b60d6c031
+git -C telemetry-sdk checkout e8d523456fe3f7c1905ae90951462e181ceb1201
 git clone https://github.com/shpegun60/telemetry-ux
 git clone https://github.com/shpegun60/cobs
 python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output installed --recording-and-serial --cobs-root cobs
@@ -79,6 +79,7 @@ window for a while:
 | `CMakePresets.json` | the Debug build |
 | `CMakeUserPresets.json` | where the libraries are on this computer |
 | `.gitignore` | leaves the build and that last file out of git |
+| `device/descriptor.bin` | not there at first. Put in, it makes the program one for [only this firmware](#any-firmware-or-only-one) |
 
 ### A value, a write, a command
 
@@ -103,7 +104,7 @@ An element names what it is about, a widget uses the element:
 ```
 
 The device says the range and the unit; the values are read by themselves, twice a second. Show the unit beside the number: see
-[by names or with types](#by-names-or-with-types). Everything an element has is in
+[any firmware, or only one](#any-firmware-or-only-one). Everything an element has is in
 [A device's program in QML](QmlElements.md).
 
 ### A calculation in C++
@@ -180,6 +181,7 @@ Each goes into `Main.qml` with a line; the ones for files are made in C++ today.
 | I want | A line |
 | --- | --- |
 | where the device is, and a button | `TelemetryConnectionBar { session: Device }` |
+| what changed in a firmware the program refuses; the bar has it inside | `TelemetryRefusal { session: Device }` |
 | a value, a slider | `TelemetryField { session: Device; path: "room/Limit" }` |
 | a button that calls the device | `TelemetryCommand`, `TelemetryService { session: Device; path: "system/Restart" }` |
 | a plot of the last ten minutes | `TelemetryPlot { session: Device; paths: ["room/Temperature"] }` |
@@ -215,6 +217,7 @@ import Telemetry.Recording
 | the port is gone | "The computer does not list this port now" | the same |
 | connected | "Connected to Thermostat" | as they are read |
 | connected, and a name is not there | under it, "This device has no room/Limit" | nothing new comes for that one, the others go on |
+| a firmware the program does not work with | "Refused by this program", and under it [what changed](#another-firmware-comes) | none was read, and nothing can be changed |
 
 Nothing is written while the device is away, and nothing is sent later: a control that cannot act is grey. There are no
 passwords: whoever sits at the window may do what the window offers. A program without `allowChanges: true` in `Device.qml` only
@@ -360,7 +363,9 @@ Over a serial port, with the component and the target `qt_serial_transport` besi
 ```
 
 Reading, writing and calling by names in C++ is told whole in the SDK's
-[Values by name in a Qt program](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/QtByName.md).
+[Values by name in a Qt program](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/QtByName.md), and how such a program is made for
+[only one firmware](#any-firmware-or-only-one) in its
+[Types of its device](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/DeviceTypes.md).
 
 ## By hand, always
 
@@ -379,20 +384,99 @@ python ../telemetry-sdk/tools/telemetry_codegen generate device/descriptor.bin -
 ```
 
 They stand here as they are typed in the project's folder, with `telemetry-sdk` beside it. The first two only read; no other program may
-be connected then. A project by names does not need the description: the code of such a client is made from it, and after a new firmware
-it is fetched again the same way.
+be connected then. A program for any firmware does not need the description. One for only this firmware has it in the project, and the code
+of such a client is made from it; after a new firmware it is fetched again the same way.
 
-## By names or with types
+## Any firmware, or only one
 
-This project asks the device **by names**. It connects to every device and every firmware, and says which names one does not have. So
-it suits a program for other people, or for devices with different firmware.
+A program works with any firmware of its device, or with only one. This project begins with any.
 
-One thing it cannot tell: that a value means something else now. When a new firmware gives `room/Limit` in K where it was in °C, the 25 in
-your code becomes 25 K. So show the unit beside the number, as `Main.qml` does.
+| Works with | |
+| --- | --- |
+| **any firmware** | Still runs after a firmware change; shows what is missing. Cannot see that a unit changed |
+| **only firmware 1.0** | Refuses any other firmware: update the program after each new one. Finds wrong names in C++ |
 
-**With types**, made from the device's own description, the compiler finds a wrong name, and the program refuses another firmware
-altogether: right for your own bench, wrong for a program you hand out. Today that is a client in C++ which the SDK's generator makes
-([by hand](#by-hand-always)), a program of another kind than this one. Begin by names.
+**Any firmware** is right for a program that other people get, and for devices that do not all have the same firmware. When in
+doubt, stay with it: you can change over later, and back. When a new firmware gives `room/Limit` in K where it was in °C, the 25 in
+your code becomes 25 K, and nobody says so. So show the unit beside each number, as `Main.qml` does.
+
+**Only one** is right for your own bench, for a program that goes out together with its device, and where a number taken in another unit
+would do harm. It costs a new build after every firmware that describes itself otherwise: one more value is enough.
+
+### For only this firmware
+
+Put the device's description into the project and build. The program has to be closed: the device talks with one at a time.
+
+```sh
+python ../telemetry-sdk/tools/telemetry_codegen fetch --link tcp --host 127.0.0.1 --port 5577 --output device/descriptor.bin
+cmake --build --preset here
+```
+
+Over a serial port it is the second command under [by hand](#by-hand-always). That is all: no file of yours changes, `telemetry_program()` finds
+the new one, and git takes it. (It needs Python 3.10 to build now. In a project without that line write `telemetry_device_types(<your target>)`.)
+
+- The program compares the description at every connection, before it reads anything. It is the description that counts, not the number: a firmware 1.1
+  that describes the same values is taken too.
+- The build looks at the names in your QML, C++ and JavaScript, and warns of one that the device does not have, with file and line.
+- In C++ the device is a class, `thermostat::Device`, called after the program. A wrong name does not compile, nor does a write to a value
+  that can only be read. The whole of `Heating.cpp`, if you like it better so:
+
+```cpp
+#include "Heating.hpp"
+#include <thermostat/Device.hpp>
+
+void Heating::warmer()
+{
+	const thermostat::Device device(*session->connection());
+	device.room.Limit.read(this, [this, device](const auto& now) {
+		if (!now) return say(now.problem());
+		device.room.Limit.write(this, now.value() + 0.5F, [this](const auto& answer) {
+			say(answer ? "done" : answer.problem());
+		});
+	});
+}
+```
+
+**Back to any firmware:** take the folder `device` away and build. Only C++ written with `thermostat::Device` has to be changed back.
+
+### Another firmware comes
+
+Try it: stop the thermostat, and start it with its next firmware, where the limit is in kelvin.
+
+```sh
+./training-device 5577 next
+```
+
+The window refuses it. No value was read and nothing was changed, and it does not try again by itself. Under the bar stands what
+is otherwise, before anything can be pressed:
+
+| Field | Changed | Was | Is now | What to do |
+| --- | --- | --- | --- | --- |
+| room/Limit | Unit | °C | K | Check your numbers; the build shows where |
+| room/Limit | Range | 5 to 30 | 279 to 303 | Check your numbers; the build shows where |
+
+Then one of the three; each replaces `device/descriptor.bin` and no other file:
+
+1. **The button there, *Save the new description*.** Close the program and build it again.
+2. **The two commands above**, once more, with the program closed.
+3. **By hand:** copy a `descriptor.bin` you have over the one in the project, and build. The Telemetry client saves it from the device's files.
+
+The build then names each place that uses what changed:
+
+```
+Main.qml:14: warning: room/Limit is in K now, was in °C
+```
+
+It says so until a build succeeds, and only in the folder where the program was built before: in a new one, after `git clone` or for a
+Release, only what is gone is told. So build there first, look at the places, and then commit. What is gone or has another type does not compile
+in C++ that uses `thermostat::Device`. The build does not see a name that is put together while the program runs, nor what your code does with a
+number it has read.
+
+The program that is built then refuses the firmware before it. Is the old firmware back in the device? Press *Connect*: the program as it was works.
+
+*Save* is there in the Debug build, which knows where its project is; the full path stands beside it. If the project was copied, build the copy first:
+the old program saves to the old place. **A program you gave away has no *Save***. It shows what changed, and says that it takes a newer version of the program
+or the firmware it was built for.
 
 ## Given to others
 
@@ -456,6 +540,16 @@ telemetry_program(thermostat CONNECTION Device.qml Hall.qml)
         TelemetryConnectionBar { session: Hall; category: "Hall" }
 ```
 
+For [only one firmware](#any-firmware-or-only-one) each has its description, and now each session says which is its own. The first is called after
+the program, any other after its folder; the line of CMake stays as it is.
+
+| Description | In the file of the connection |
+| --- | --- |
+| `device/descriptor.bin` | `Device.qml`: `types: "thermostat"` |
+| `device/hall/descriptor.bin` | `Hall.qml`: `types: "hall"` |
+
+With `types: ""` one of the two works with any firmware. Say nothing, and the program does not connect and tells you why.
+
 ## The device's side
 
 The thermostat is two files, [`Device.hpp`](../examples/training_device/Device.hpp) and [`device.cpp`](../examples/training_device/device.cpp): its
@@ -471,6 +565,8 @@ data, its rules, and the names it serves them under. `Device.hpp` goes into a fi
 | a window with a file and a line | that is the mistake; the same is in the log |
 | "cannot open output file thermostat.exe: Permission denied" | close the program, then build |
 | on Windows, a message that `Qt6Core.dll` was not found | the kit's `bin` is not on `PATH` in this terminal |
+| "The types of the device are made from ... with Python 3.10 or newer" | install Python, or take the folder `device` out of the project: the program then works with any firmware |
+| "Refused by this program" | [another firmware](#another-firmware-comes): the window says what changed |
 | "the folder has letters other than plain Latin" | Qt's own tool does not find such a folder on Windows: choose another, a space is fine |
 
 Further: [everything a program declares](QmlElements.md), [the panels](../lib/qml/Telemetry/UX/README.md),

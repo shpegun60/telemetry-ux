@@ -1,5 +1,5 @@
-// Another firmware than the one this program has types for: what changed in it, what the next
-// build says of each change, and Save, which puts the new description into the project. MIT.
+// Another firmware than the one this program has types for: what changed in it, what each change
+// asks of whoever builds the program, and Save, which puts the new description into the project. MIT.
 //
 //   TelemetryRefusal { session: dev; Layout.fillWidth: true }
 //
@@ -43,9 +43,6 @@ ThemedPane {
         property string taken: ""
         property var device: ({})
         property var rows: []
-        // Those that build and may be wrong afterwards: told by the build, and not told.
-        property int warned: 0
-        property int silent: 0
         property string failed: ""
 
         readonly property string firmware: device.firmware ? qsTr("firmware %1").arg(device.firmware) : ""
@@ -62,30 +59,28 @@ ThemedPane {
             failed = ""
             const all = !session || !session.refused || session.otherDevice ? []
                 : session.changes.map(change => ({ change: change, after: after(change) }))
-            warned = all.filter(row => row.after.told && row.after.wrong).length
-            silent = all.filter(row => !row.after.told && row.after.wrong).length
-            // What has to be looked at first, then what the build finds, then what asks for nothing.
+            // What nobody would find by himself first, then what the build stops at, then what asks for nothing.
             rows = [].concat(...[0, 1, 2].map(place => all.filter(row => row.after.place === place)))
         }
-        // What the next build does about a change. told: it warns, with the file and the line, where
-        // the program uses the value; wrong: the program is made all the same, and may be wrong.
-        // The heading of the column says what a warning is; on a line of its own (whole) the words do.
+        // What a change asks of a person, true of what the next build prints. told: it names each place that uses
+        // the value, with file and line - a warning, or in C++ with types an error where it is gone.
         function after(change) {
+            const nothing = { place: 2, told: false, words: qsTr("Nothing to do") }
             switch (change.what) {
             case "unit": case "range":
-                return { place: 0, told: true, wrong: true, words: qsTr("Builds, but may be wrong now: a warning"),
-                         whole: qsTr("Builds, but may be wrong now: a warning with file and line") }
-            case "gone": case "type": case "access":
-                return { place: 1, told: true, wrong: false, words: qsTr("A warning, or in C++ an error"),
-                         whole: qsTr("A warning with file and line, or in C++ an error") }
+                return { place: 0, told: true, words: qsTr("Check your numbers; the build shows where") }
+            case "gone":
+                return { place: 1, told: true, words: qsTr("Remove or replace it; the build shows where") }
+            case "type": case "access":
+                return { place: 1, told: true, words: qsTr("Change your code; the build shows where") }
             case "added":
-                return { place: 2, told: false, wrong: false, words: qsTr("Nothing to do") }
+                return nothing
             case "order":
                 // Of the whole device it is nothing; a struct may be written in C++ by its order.
                 if (change.path.length === 0)
-                    return { place: 2, told: false, wrong: false, words: qsTr("Nothing to do") }
+                    return nothing
             }
-            return { place: 0, told: false, wrong: true, words: qsTr("Builds, and nothing is printed: look yourself") }
+            return { place: 0, told: false, words: qsTr("Check your numbers; the build does not show where") }
         }
         function called(what) {
             switch (what) {
@@ -125,11 +120,11 @@ ThemedPane {
                 what: widest(qsTr("Changed"), seen.map(row => called(row.change.what))),
                 was: widest(qsTr("Was"), seen.map(row => row.change.was)),
                 is: widest(qsTr("Is now"), seen.map(row => row.change.is)),
-                after: building ? widest(qsTr("When you build (a warning names file and line)"), seen.map(row => row.after.words)) : 0
+                after: building ? widest(qsTr("What to do"), seen.map(row => row.after.words)) : 0
             }
         }
         readonly property real inner: room - 2 * Type.padding - 2
-        // In columns where they have room; what the build does then stands in the last, or on a line under them.
+        // In columns where they have room; what to do then stands in the last, or on a line under them.
         // The two values may be long, and then share what is left.
         readonly property real least: Math.round(Type.bodyPixels * 7)
         readonly property real narrowest: widths.path + widths.what + Math.min(widths.was, least) + Math.min(widths.is, least) + 3 * gap
@@ -195,7 +190,7 @@ ThemedPane {
                 spacing: own.gap
                 Repeater {
                     model: [[qsTr("Field"), own.columns.path], [qsTr("Changed"), own.columns.what], [qsTr("Was"), own.columns.was],
-                            [qsTr("Is now"), own.columns.is], [own.building && own.wide ? qsTr("When you build (a warning names file and line)") : "", own.widths.after]]
+                            [qsTr("Is now"), own.columns.is], [own.building && own.wide ? qsTr("What to do") : "", own.widths.after]]
                     Label {
                         required property var modelData
                         required property int index
@@ -245,7 +240,7 @@ ThemedPane {
                     implicitHeight: Math.max(Type.rowHeight, cells.implicitHeight + 2 * Type.tight)
                     color: index % 2 ? Theme.surfaceAlternate : "transparent"
                     Accessible.role: Accessible.ListItem
-                    Accessible.name: own.building ? qsTr("%1. %2.").arg(change.text).arg(after.whole ?? after.words) : change.text
+                    Accessible.name: own.building ? qsTr("%1. %2.").arg(change.text).arg(after.words) : change.text
 
                     GridLayout {
                         id: cells
@@ -298,8 +293,8 @@ ThemedPane {
                         Words {
                             objectName: "refusalAfter"
                             visible: own.building
-                            text: own.wide ? row.after.words : row.after.whole ?? row.after.words
-                            color: row.after.wrong ? Theme.warning : Theme.textSecondary
+                            text: row.after.words
+                            color: row.after.place < 2 ? Theme.warning : Theme.textSecondary
                             Layout.columnSpan: own.wide ? 1 : own.inColumns ? 4 : 2
                             Layout.alignment: Qt.AlignTop
                         }
@@ -365,10 +360,7 @@ ThemedPane {
                 Words {
                     id: next
                     objectName: "refusalNext"
-                    text: [qsTr("Close this program and build it again, where you built it before."),
-                           own.warned === 0 ? "" : own.warned === 1 ? qsTr("1 of the changes builds but may be wrong: the build prints a warning for each place.")
-                                                 : qsTr("%L1 of the %L2 changes build but may be wrong: the build prints a warning for each place.").arg(own.warned).arg(own.rows.length),
-                           own.silent === 0 ? "" : qsTr("It prints nothing for %L1 more: look yourself.").arg(own.silent)].filter(text => text.length > 0).join(" ")
+                    text: qsTr("Close this program and build it again, in the same folder as before: only there the build shows each place to look at, with file and line.")
                 }
             }
         }

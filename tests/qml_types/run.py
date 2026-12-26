@@ -72,7 +72,7 @@ with Installed(__doc__) as check:
     now = files(project)
     if {name: value for name, value in now.items() if name != 'device/descriptor.bin'} != before:
         raise RuntimeError(f'The types changed a file of the project: {sorted(set(now.items()) ^ set(before.items()))}')
-    scenarios(project, 'refused', 'rows', 'others', 'undescribed', 'in-bar', 'alone', 'widths', 'plain')
+    scenarios(project, 'refused', 'rows', 'others', 'undescribed', 'in-bar', 'alone', 'over', 'widths', 'plain')
     # One after another: these write into the project.
     for each in ('life', 'save-fails'):
         scenarios(project, each, at_once=1)

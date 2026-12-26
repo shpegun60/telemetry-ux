@@ -455,13 +455,18 @@ QString TelemetrySession::saveDescription()
 	// Written beside it and then put in its place: whatever stops it, the old one is whole.
 	QSaveFile file(refused_->types.source);
 	if (!place.dir().exists())
-		return tr("The description could not be saved. The folder %1 is not there: the project was moved or renamed. Build the "
-		          "program where it is now, and save it from there.").arg(QDir::toNativeSeparators(place.path()));
+		return tr("%1 could not be replaced. Its folder is not there: it was moved or renamed, or it is on a drive that is not "
+		          "connected. Build the program where its project is now, then save.").arg(path);
 	if (place.exists() && !place.isWritable())
-		return tr("The description could not be replaced. %1 is read-only. Clear that in its Properties, then try again. "
-		          "Nothing was changed.").arg(path);
-	if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
-		return tr("%1 could not be replaced: %2. Nothing was changed.").arg(path, file.errorString());
+		return tr("%1 could not be replaced. It is read-only. Clear that in its Properties, then try again. Nothing was "
+		          "changed.").arg(path);
+	if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+		// The system's words, which end with a full stop or do not.
+		auto why = file.errorString();
+		while (why.endsWith(QLatin1Char('.')))
+			why.chop(1);
+		return tr("%1 could not be replaced. %2. Nothing was changed.").arg(path, why);
+	}
 	refused_->saved = true;
 	Q_EMIT stateChanged();
 	return {};

@@ -2,7 +2,8 @@
 """doc/YourDeviceIn15Minutes.md as a newcomer follows it: its commands, read from
 the page and run in their order in an empty directory; then the two programs; then
 what the page tells to add - a value, a recording, a second device - each with the
-page's own lines; on Windows the folder to give to others too. Then every way to
+page's own lines; the program made for only one firmware, refused by the next one and
+taken on; on Windows the folder to give to others too. Then every way to
 join the libraries to a project of one's own, over the files that Qt Creator's
 wizards write (wizard/), and what the page tells to do by hand. MIT.
 
@@ -113,15 +114,98 @@ def main():
 
         return change, lambda name, line, text: change(name, line, line + text)
 
-    def device():
+    def device(port='0', *firmware):
         """The training device on a port of its own, and that port."""
-        started = subprocess.Popen([str(work / 'installed' / ('training-device' + SUFFIX)), '0'], env=environment, text=True,
+        started = subprocess.Popen([str(work / 'installed' / ('training-device' + SUFFIX)), port, *firmware], env=environment, text=True,
                                    stdout=subprocess.PIPE)
         port = re.search(r'answers on 127\.0\.0\.1:(\d+)', started.stdout.readline())
         if not port:
             started.kill()
             raise RuntimeError('The device does not say where it answers')
         return started, port[1]
+
+    def one_firmware(project, program, started, port):
+        """"Any firmware, or only one", with the project made so far; the device that runs at its end."""
+        def files():
+            return {path.relative_to(project).as_posix(): path.read_bytes() for path in project.rglob('*')
+                    if path.is_file() and not path.relative_to(project).parts[0].startswith('build') and path.name != 'room.sqlite'}
+
+        def other(*firmware):
+            started.kill()
+            started.wait()
+            return device(port, *firmware)[0]
+
+        def built():
+            """Both commands of the page, the second alone when the program saved the description itself."""
+            return run(build, project)
+
+        fetch, build = blocks(part('### For only this firmware'), 'sh')[0].splitlines()
+        fetch = fetch.replace('--port 5577', '--port ' + port)
+        change, after = editor(project)
+        # The line that says what became of it; the button in the window calls the same.
+        after('Main.qml', '    Heating { id: heating; session: Device }\n',
+              '    Timer { interval: 200; running: true; repeat: true; onTriggered: if (Device.refused) console.log("refused", Device.problem, '
+              'JSON.stringify(Device.changes.map(change => change.text)), "saved", JSON.stringify(Device.saveDescription()));'
+              ' else if (limit.available) console.log("limit", limit.text, limit.unit) }\n')
+        before = files()
+        run(fetch, project)
+        said = built()
+        now = files()
+        if 'Types of the device: thermostat' not in said or {name for name in now if now[name] != before.get(name)} != {'device/descriptor.bin'}:
+            raise RuntimeError('The description alone does not make it a program for only one firmware')
+        window(program, r'qml: limit [\d.]+ .C')
+        # The class with the device as a class, as the page has it.
+        names = (project / 'Heating.cpp').read_text(encoding='utf8')
+        (project / 'Heating.cpp').write_text(blocks(part('### For only this firmware'), 'cpp')[0], encoding='utf8')
+        built()
+        window(program, r'qml: limit [\d.]+ .C')
+
+        # The next firmware, by the page's line, refused with what the page's table says; then the button.
+        text = part('### Another firmware comes')
+        line, = blocks(text, 'sh')[0].splitlines()
+        if line != './training-device 5577 next':
+            raise RuntimeError('The page starts another next firmware: ' + line)
+        started = other('next')
+        rows = [[cell.strip() for cell in row.strip('|').split('|')] for row in re.findall(r'^\| room/.*\|$', text, re.M)]
+        lines = [f'{path} ' + (f'is in {now} now, was in {was}' if what == 'Unit' else f'has the range {now} now, was {was}')
+                 for path, what, was, now, _ in rows]
+        window(program, r'qml: refused This program was built for another firmware\. Connected: Thermostat, firmware 2\.0 '
+               + re.escape(json.dumps(lines, ensure_ascii=False, separators=(',', ':'))).replace('\u00b0', '.') + ' saved ""')
+        said = built()
+        warning = re.search(r'^Main\.qml:\d+: (warning: .+)$', text, re.M)[1]
+        for name in ('Main.qml', 'Heating.cpp'):
+            if not re.search(re.escape(name) + r':\d+: ' + re.escape(warning), said):
+                raise RuntimeError(f'The build does not name the place in {name}: {warning}\n{said[-3000:]}')
+        window(program, r'qml: limit 29\d(\.\d+)? K')
+        # The old firmware is back, and the program is made for it again with the two commands.
+        started = other()
+        window(program, r'qml: refused .*firmware 1\.0 ')
+        run(fetch, project)
+        built()
+        window(program, r'qml: limit [\d.]+ .C')
+        # Back to any firmware: the folder away, the class by names.
+        shutil.rmtree(project / 'device')
+        (project / 'Heating.cpp').write_text(names, encoding='utf8')
+        built()
+        started = other('next')
+        window(program, r'qml: limit 29\d(\.\d+)? K')
+        return other()
+
+    def two_firmwares(project, program, port):
+        """The second device with a description of its own, by the page's table."""
+        rows = re.findall(r'^\| `(device/[\w/]*descriptor\.bin)` \| `(\w+\.qml)`: `(types: "\w+")` \|$', part('## A second device'), re.M)
+        if [row[1] for row in rows] != ['Device.qml', 'Hall.qml']:
+            raise RuntimeError('The page no longer says which description is whose: ' + str(rows))
+        tcp = blocks(part('## By hand, always'), 'sh')[0].splitlines()[0].replace('--port 5577', '--port ' + port)
+        before = {file: (project / file).read_text(encoding='utf8') for _, file, _ in rows}
+        for description, file, types in rows:
+            run(tcp.replace('device/descriptor.bin', description), project)
+            (project / file).write_text(before[file].replace('TelemetrySession {', 'TelemetrySession {\n    ' + types + '\n'), encoding='utf8')
+        run('cmake --build --preset here', project)
+        window(program, r'qml: limit [\d.]+ .C')
+        shutil.rmtree(project / 'device')
+        for file, text in before.items():
+            (project / file).write_text(text, encoding='utf8')
 
     def joined(port):
         """Each way of "Join it to a project of your own", by the page's lines alone."""
@@ -289,6 +373,7 @@ def main():
             after('Device.qml', automatic, f'    port: {port}\n')
             run('cmake --build --preset here', project)
             window(program, r'qml: uptime \d+(\.\d+)? s missing 0')
+            started = one_firmware(project, program, started, port)
 
             # 4: a recording, and a second device, by the page's lines.
             ready = part('## 4. What is ready')
@@ -308,6 +393,7 @@ def main():
             after('Main.qml', plot + '\n', blocks(second, 'qml')[0])
             run('cmake --build --preset here', project)
             window(program, r'qml: recorded .*room\.sqlite')
+            two_firmwares(project, program, port)
             joined(port)
         finally:
             started.kill()
