@@ -17,8 +17,8 @@ compiled again.
 - No property, signal, function, id or variable in the `.qml` and `.js` files of `lib` and `examples` is called by
   a reserved word, the ones of ECMAScript 3 included (`short`, `int`, `final`, `native`...): the program takes many of
   those, but Qt Creator's editor says "Expected token `identifier'" and understands nothing more of the file.
-- Five packages from the options alone - recordings, the view (these two with no SDK in
-  reach), reading with recordings, the panels, everything - are configured,
+- Six packages from the options alone - recordings, the view (these two with no SDK in
+  reach), reading with recordings, the panels, everything, and the view without Qt Canvas Painter - are configured,
   built and installed, each component asked for by its name: the ones it has are found,
   the others say one reason, for what was asked. Asked for none, the view is there, or all
   there is. A package whose SDK is missing says that.
@@ -26,6 +26,12 @@ compiled again.
   installed QML, and every header it installs compiles from it alone
   ([headers](headers/CMakeLists.txt)): a header that includes one the package does not
   have fails here.
+- The view without Qt Canvas Painter (`TELEMETRY_UX_BUILD_CANVAS_PAINTER=OFF`) is built, found and used by a program on
+  a Qt that has not that module, and no file and no library of the package names it. The program draws a plot
+  (`tests/qml_package/OwnPlot.cpp`) and passes the same checks over both views. What it takes along when it is given to
+  others - on Windows the folder `windeployqt` makes, from which the program is run with nothing of Qt in reach;
+  elsewhere the libraries it loads - has this one part of Qt that is under the GPL or a bought licence alone with the
+  one view, and none with the other.
 - A program over one component links that and nothing else of Qt: paths with Qt Core; a
   recording with Qt Core and SQL; a device read, watched, written and read again after a
   disconnect, with Qt Core and Network.

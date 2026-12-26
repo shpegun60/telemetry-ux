@@ -42,6 +42,15 @@ Compatible: an application changes nothing. It is released with SDK 1.3.0, whose
 
 Compatible: an application changes nothing.
 
+- **UX can be built without Qt Canvas Painter**, a module of Qt under the GPL, version 3, or a bought licence, which every program
+  over the panels carries: `-DTELEMETRY_UX_BUILD_CANVAS_PAINTER=OFF`, or `--without-canvas-painter` of
+  `tools/install_packages.py`. On by default, as it was. Without it nothing of the module (nor Qt Widgets, which came with
+  it) is in the package, in a program or in the folder it is given away in, and the processor draws the curves of the
+  plots. What that means for a program given to others, and for the plot:
+  [Your device in 15 minutes](doc/YourDeviceIn15Minutes.md#given-to-others).
+- **Where the processor draws the plots, it draws lines several times quicker**: in a UX built so, and everywhere without a
+  graphics card (Qt's software scene graph, on some remote desktops and virtual machines). With a reading every 100 ms,
+  eight lively curves took 83 ms a frame and take 24; the picture is the same to the bit.
 - **New things may still change for a while**, and say so: [What may still change](#what-may-still-change). `1.4.0` is the
   first version that has such.
 

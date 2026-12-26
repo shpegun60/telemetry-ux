@@ -16,6 +16,9 @@ which the serial transport is built from:
 
     python telemetry-ux/tools/install_packages.py --qt C:/Qt/6.12.0/mingw_64 --output installed --recording-and-serial --cobs-root cobs
 
+--without-canvas-painter builds UX without Qt Canvas Painter, a module of Qt that is GPLv3 or
+bought: what that means for a program given to others is in doc/YourDeviceIn15Minutes.md.
+
 The SDK checkout should be the revision this UX pins in .github/release-pair.json;
 another one is said, not refused."""
 import argparse
@@ -53,7 +56,7 @@ def pin_warning(sdk):
             + '. It is built as it is; if it fails to compile, run: git -C ' + str(sdk) + ' checkout ' + pinned[:7])
 
 
-def plan(sdk, recording_and_serial, cobs_root):
+def plan(sdk, recording_and_serial, cobs_root, canvas_painter=True):
     """The CMake options of the SDK build and of the UX build."""
     components = SDK_COMPONENTS + (SERIAL_SDK_COMPONENTS if recording_and_serial else ())
     sdk_options = ['-DTELEMETRY_COMPONENTS=' + ';'.join(components)]
@@ -61,6 +64,8 @@ def plan(sdk, recording_and_serial, cobs_root):
     if recording_and_serial:
         sdk_options.append('-DCOBS_ROOT=' + cobs_root.as_posix())
         ux_options += ['-DTELEMETRY_UX_BUILD_RECORDING=ON', '-DTELEMETRY_UX_BUILD_SERIAL=ON']
+    if not canvas_painter:
+        ux_options.append('-DTELEMETRY_UX_BUILD_CANVAS_PAINTER=OFF')
     return sdk_options, ux_options
 
 
@@ -74,6 +79,8 @@ def main(argv=None):
                         help='also build Telemetry.Recording and Telemetry.Serial (qml_recording, qml_serial); '
                              'needs --cobs-root. Takes longer')
     parser.add_argument('--cobs-root', type=Path, help='a checkout of https://github.com/shpegun60/cobs, for --recording-and-serial')
+    parser.add_argument('--without-canvas-painter', action='store_true',
+                        help='build UX without Qt Canvas Painter (GPLv3 or bought): the processor draws the plots')
     args = parser.parse_args(argv)
     output, qt, sdk = args.output.absolute(), args.qt.absolute(), args.sdk_source.absolute()
     if output.exists():
@@ -89,7 +96,7 @@ def main(argv=None):
     warning = pin_warning(sdk)
     if warning:
         print(warning, flush=True)
-    sdk_options, ux_options = plan(sdk, args.recording_and_serial, cobs)
+    sdk_options, ux_options = plan(sdk, args.recording_and_serial, cobs, not args.without_canvas_painter)
     for tool in ('cmake', 'ninja'):
         if not shutil.which(tool):
             parser.error(tool + ' is not on PATH; with the Qt installer it is in <Qt>/Tools')

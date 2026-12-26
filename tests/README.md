@@ -6,6 +6,8 @@ names the job of [ci.yml](../.github/workflows/ci.yml) that runs a suite.
 Job names: **Qt** = "Installed pure Qt Configurator (Linux)", **Inspector** = "Installed SDK
 Inspector (Linux)", **Web** = "Installed web Configurator (Linux)", **QML** = "Installed Dynamic
 QML Configurator (Linux)", **15 minutes** = "Your device in 15 minutes, as the page says (Linux)".
+A suite marked QML runs twice, in the halves "…, g++ (Linux)" and "…, sanitizers (Linux)" of that job; `packages`
+and the API listing in the first only.
 
 ## Qt panels, models and QML elements
 
@@ -26,6 +28,7 @@ QML Configurator (Linux)", **15 minutes** = "Your device in 15 minutes, as the p
 | [qml_serial](qml_serial/README.md) | a session over a serial port | Inspector |
 | [recording](recording/README.md) | the recording store and reader | QML |
 | [qt_device](qt_device/README.md) | the template of a program of one's own, over the training device | QML; `page.py` in 15 minutes |
+| [plot_speed](plot_speed/README.md) | what the Plot costs, drawn by the graphics card and by the processor | by hand |
 | [theme_contrast](theme_contrast/README.md) | WCAG 2.2 contrast of the colour roles | Inspector |
 
 ## Inspector example

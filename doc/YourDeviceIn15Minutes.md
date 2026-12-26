@@ -6,7 +6,7 @@ serial port. There is no board yet? The installer below builds a thermostat for 
 Or [join the libraries to a project of your own](#join-it-to-a-project-of-your-own): a few lines.
 
 You need Git, Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (the Qt installer brings all three; choose
-**Qt Serial Port** and **Qt Canvas Painter** there too), on Windows or Linux.
+**Qt Serial Port** and **Qt Canvas Painter** there too; [without the second](#given-to-others) works as well), on Windows or Linux.
 
 ## 1. Install the libraries, once
 
@@ -278,7 +278,7 @@ Over a serial port this stands in the place of the line with `host`, and `import
 
 That is all: no path to QML files, no plugin to copy, nothing to register. (So that Qt Creator's editor knows the types too, add
 `IMPORT_PATH "${TelemetryUX_QML_IMPORT_PATH}"` to `qt_add_qml_module()`.) To give it to others,
-[as above](#give-the-program-to-others).
+[as above](#given-to-others).
 
 ### A project that is there already
 
@@ -395,7 +395,7 @@ altogether: right for your own bench, wrong for a program you hand out. They are
 typed clients for C++ ([its generator](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/codegen/CodeGenerator.md)). Begin by names: nothing you write
 now is lost.
 
-## Give the program to others
+## Given to others
 
 Build a Release beside the Debug one, and gather what it needs. On Windows:
 
@@ -404,16 +404,29 @@ cmake --preset here -B build-release -DCMAKE_BUILD_TYPE=Release
 cmake --build build-release
 mkdir build-release\give
 copy build-release\thermostat.exe build-release\give
-windeployqt --qmldir . --qmlimport ../installed/ux/lib/qml build-release\give\thermostat.exe
+windeployqt --skip-plugin-types qmltooling --qmldir . --qmlimport ../installed/ux/lib/qml build-release\give\thermostat.exe
 ```
 
 The folder `build-release\give` holds everything: about 140 MB, and a double click on `thermostat.exe` starts it on a computer with no Qt.
+`--skip-plugin-types qmltooling` leaves out the plugins for a debugger, which can bring a part of Qt Quick 3D, under the GPL as
+the next one is.
 
-**The licence.** Qt Canvas Painter, which draws the plot's curves, is under the GPL, version 3, or a licence bought from Qt
-([its page](https://doc.qt.io/qt-6/qtcanvaspainter-index.html)), and every program over these libraries carries it. Inside your own firm
-you may use such a program as it is. Given to others it is open under the GPL, or Qt is bought, or the libraries are built without that
-module (`install_packages.py ... --without-canvas-painter`), and the processor draws the curves. The other parts of Qt used here
-are under the LGPL or a bought licence; what that asks of you is [Qt's to explain](https://doc.qt.io/qt-6/licensing.html).
+The curves of a plot are drawn with Qt Canvas Painter, a part of Qt that is
+[under the GPL, version 3, or comes with a bought Qt](https://doc.qt.io/qt-6/qtcanvaspainter-index.html#licenses-and-attributions),
+and every window built on UX carries it, one without a plot too. Inside your own firm you may use such a program as it is.
+If you give it to others, a customer with the device for one, then either its source is open to them under the GPL, or you
+buy Qt, or you build UX without that part: `--without-canvas-painter` at the end of the `install_packages.py` line above,
+or `-DTELEMETRY_UX_BUILD_CANVAS_PAINTER=OFF` where you build UX yourself. Nothing else that UX uses has such terms: UX
+and the SDK are under the MIT licence, and the other parts of Qt also under the LGPL, whose terms are Qt's to explain
+([Qt Licensing](https://doc.qt.io/qt-6/licensing.html)); this page is no legal advice.
+
+Without it the processor draws the curves. They look the same, but the plot moves on in steps, twenty a second at most,
+where it otherwise glides (*Move smoothly* in its menu does nothing then), and the program stands still while they are
+drawn. On a laptop, with a minute in view and a plot of 1200 x 600, that is 2 to 6 ms a frame for one to sixteen curves with
+a reading every 10 ms. With a reading every 100 ms each curve is a real line, and it takes longer: 5 ms for two curves,
+10 for four, 24 for eight, 80 for sixteen, and about twice as much in a plot twice as wide and as high. Up to four
+curves (two in the large one) that fits between two pictures of a 60 Hz screen; from eight on the window begins to lag,
+and with sixteen lively ones it is slow to use ([what was measured](../tests/plot_speed/README.md#what-was-measured)).
 
 ## Git, and a colleague
 

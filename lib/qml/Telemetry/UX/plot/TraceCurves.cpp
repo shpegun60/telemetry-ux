@@ -3,52 +3,8 @@
 
 #include <QtCanvasPainter/QCanvasPainter>
 #include <QtCanvasPainter/QCanvasPainterItemRenderer>
-#include <QtGui/QPainter>
-#include <QtGui/QPen>
 
 namespace telemetry::ux {
-void paintCurves(QPainter* painter, const TraceCurveList& curves)
-{
-	for (const auto& curve : curves) {
-		painter->save();
-		painter->setClipRect(curve.clip);
-		QPen pen(curve.color, curve.width);
-		pen.setCapStyle(Qt::RoundCap);
-		pen.setJoinStyle(Qt::RoundJoin);
-		painter->setPen(pen);
-		for (const auto& line : curve.lines) {
-			if (line.size() == 1)
-				painter->drawPoint(line.front());
-			else if (line.size() > 1)
-				painter->drawPolyline(line.constData(), int(line.size()));
-		}
-		if (!curve.bars.isEmpty()) {
-			painter->save();
-			painter->setRenderHint(QPainter::Antialiasing, false);
-			painter->setPen(Qt::NoPen);
-			painter->setBrush(curve.color);
-			painter->drawRects(curve.bars.constData(), int(curve.bars.size()));
-			painter->restore();
-		}
-		if (!curve.dots.isEmpty()) {
-			painter->save();
-			painter->setPen(QPen(curve.dotRing, 1));
-			painter->setBrush(curve.color);
-			for (const auto& dot : curve.dots)
-				painter->drawEllipse(dot, 2.5, 2.5);
-			painter->restore();
-		}
-		if (curve.end) {
-			painter->save();
-			painter->setPen(QPen(curve.color, 1.5));
-			painter->setBrush(Qt::NoBrush);
-			painter->drawEllipse(*curve.end, 2.5, 2.5);
-			painter->restore();
-		}
-		painter->restore();
-	}
-}
-
 namespace {
 class Renderer final : public QCanvasPainterItemRenderer {
 protected:

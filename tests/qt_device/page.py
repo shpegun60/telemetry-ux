@@ -312,7 +312,7 @@ def main():
 
         # The folder to give away, on a computer without Qt.
         if os.name == 'nt':
-            for line in blocks(part('## Give the program to others'), 'bat')[0].splitlines():
+            for line in blocks(part('## Given to others'), 'bat')[0].splitlines():
                 run(line, project)
             give = project / 'build-release/give'
             size = sum(path.stat().st_size for path in give.rglob('*') if path.is_file())
