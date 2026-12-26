@@ -282,22 +282,13 @@ void TelemetryCall::answered(const std::shared_ptr<Answer>& answer)
 {
 	if (asked_ != answer)
 		return;
-	const auto outcome = answer->status == client::Status::OutcomeUnknown ? Outcome::Unknown
-	                     : !answer->succeeded                              ? Outcome::Refused
-	                     : answer->accepted                                ? Outcome::Accepted
-	                                                                       : Outcome::Done;
+	auto ended = answer->succeeded ? status_words::NotDone{answer->accepted ? Outcome::Accepted : Outcome::Done, {}, {}}
+	                               : status_words::notDone(answer->status, answer->operation, answer->dispatch, answer->endpoint, path_);
+	if (ended.outcome == Outcome::Accepted)
+		ended.why = said("the device took it, and has not said it is finished");
 	if (answer->log)
-		answer->log->ended(answer->logged, outcome,
-		                   outcome == Outcome::Unknown
-		                       ? said("not confirmed · the reply was lost, and it may have run")
-		                       : status_words::because(answer->status == client::Status::Ok ? said("refused") : said("not sent"),
-		                                               status_words::why(answer->status, answer->operation, answer->dispatch, answer->endpoint),
-		                                               path_),
-		                   answer->said);
-	end(outcome,
-	    outcome == Outcome::Accepted ? said("the device took it, and has not said it is finished")
-	                        : status_words::why(answer->status, answer->operation, answer->dispatch, answer->endpoint),
-	    answer->response);
+		answer->log->ended(answer->logged, ended.outcome, ended.words, answer->said);
+	end(ended.outcome, ended.why, answer->response);
 }
 
 void TelemetryCall::end(Outcome outcome, const QString& text, const QVariant& response)

@@ -35,8 +35,8 @@ enum class Outcome {
 	None,     // nothing was asked yet, or it is on its way
 	Done,     // the device has it, or ran it
 	Accepted, // a Command the device took, and has not said is finished
-	Refused,  // not done, and known not done: refused here, by the device, or never sent
-	Unknown,  // it was sent or ran and what it did is not known: never a refusal
+	Refused,  // known not done as asked: refused here or by the device, never sent, or it ran and failed there
+	Unknown,  // it was sent, and may have been done: never a refusal
 	Differs   // written, and the device read back another value
 };
 Q_ENUM_NS(Outcome)

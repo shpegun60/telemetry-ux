@@ -225,8 +225,11 @@ void outcome()
 	call("3", Outcome::None, "executing…");
 	CHECK(await([&] { return log.count() == 4; }));
 	log.clear();
+	int offered = log.clearedCount();
+	QObject::connect(&log, &LogModel::clearedChanged, &log, [&] { offered = log.clearedCount(); });
+	CHECK(offered == 4);
 	call("3", Outcome::Done, "executed");
-	CHECK(log.count() == 1 && told.size() == 4);
+	CHECK(log.count() == 1 && told.size() == 4 && log.clearedCount() == 3 && offered == 3);
 	log.undoClear();
 	CHECK(log.count() == 4 && !log.text().contains(QStringLiteral("executing")) && line(log, 0) == QStringLiteral("system/Restart  executed"));
 	// Many under way at once, most of which end in time.
@@ -450,7 +453,18 @@ void handlers()
 		return alive.isNull();
 	};
 	CHECK(end(&LogModel::countChanged) && end(&LogModel::added) && end(&LogModel::appended) && end(&LogModel::lastChanged) &&
-	      end(&LogModel::clearedChanged));
+	      end(&LogModel::clearedChanged) && end(&LogModel::deviceChanged) == false);
+	// What was cleared has to make room for what comes, and who hears of that ends the log.
+	{
+		auto full = std::make_unique<LogModel>();
+		const QPointer<LogModel> alive(full.get());
+		for (int each = 0; each < LogModel::maxEntries; ++each)
+			full->append(Severity::Info, QStringLiteral("Test"), QStringLiteral("old"));
+		full->clear();
+		QObject::connect(full.get(), &LogModel::clearedChanged, full.get(), [&full] { full.reset(); });
+		full->append(Severity::Info, QStringLiteral("Test"), QStringLiteral("new"));
+		CHECK(!alive);
+	}
 	LogModel log;
 	QAbstractItemModelTester tester(&log, QAbstractItemModelTester::FailureReportingMode::Fatal);
 	int again = 0;

@@ -13,12 +13,13 @@
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
 #include <QtQml/QJSEngine>
+#include <algorithm>
 
 namespace telemetry::ux {
 
 // Watched values past the range the device declares for them, as one problem with their paths in its list.
 // There as soon as one is past it, and gone once none has been for holdMs: a value at its bound neither
-// blinks nor begins anew.
+// blinks nor begins anew. With the device it goes without a word: nothing was put right.
 class RangeProblems final : public QObject {
 public:
 	static constexpr int holdMs = 2000;
@@ -56,9 +57,20 @@ private:
 		return all;
 	}
 
+	bool connected() const
+	{
+		return std::any_of(providers_.cbegin(), providers_.cend(), [](const auto& each) { return each && each->connected(); });
+	}
+
 	void look()
 	{
 		const auto beyond = paths();
+		if (beyond.isEmpty() && !connected()) {
+			hold_.stop();
+			raised_.clear();
+			problems_.withdraw(key());
+			return;
+		}
 		if (beyond.isEmpty()) {
 			if (problems_.has(key()) && !hold_.isActive())
 				hold_.start();
@@ -72,7 +84,7 @@ private:
 		problems_.raise(key(), Severity::Warning, TelemetryLog::tr("Watch"),
 		                beyond.size() == 1 ? TelemetryLog::tr("1 watched value is outside its device's range")
 		                                   : TelemetryLog::tr("%L1 watched values are outside their device's range").arg(beyond.size()),
-		                QString::fromLatin1(SessionProblems::scope), beyond);
+		                {}, beyond);
 	}
 
 	ProblemsModel& problems_;

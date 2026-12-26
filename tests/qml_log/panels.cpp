@@ -449,6 +449,26 @@ void folded()
 	shown.key(Qt::Key_Home);
 	shown.click("panelFold");
 	CHECK(line() == QStringLiteral("Program, Reading taken"));
+	// An operation that has been under way for a while fails after others have come: the line says it at once, and what
+	// is said of it later too.
+	auto slow = operation("command", "system/Restart", "", "executing…", ux::Outcome::None, {});
+	slow.key = QStringLiteral("slow");
+	shown.log->lines()->post(slow);
+	CHECK(await([&] { return line().endsWith(QStringLiteral("system/Restart  executing…")); }));
+	shown.log->add(QStringLiteral("Reading taken"));
+	CHECK(await([&] { return line() == QStringLiteral("Program, Reading taken"); }));
+	slow.result = ux::Outcome::Refused;
+	slow.text = QStringLiteral("failed on the device");
+	shown.log->lines()->post(slow);
+	CHECK(await([&] { return line() == QStringLiteral("Command, system/Restart  failed on the device"); }) && shown.text("logLastNewer") == QStringLiteral("+1"));
+	slow.text += QStringLiteral(" · its fuse is gone");
+	shown.log->lines()->post(slow);
+	CHECK(await([&] { return line().endsWith(QStringLiteral("its fuse is gone")); }));
+	shown.click("panelFold");
+	shown.item("logView")->forceActiveFocus();
+	shown.key(Qt::Key_Home);
+	shown.click("panelFold");
+	CHECK(line() == QStringLiteral("Program, Reading taken"));
 	// By the keyboard: Space on the name, Enter on the event.
 	shown.item("panelFold")->forceActiveFocus(Qt::TabFocusReason);
 	shown.key(Qt::Key_Tab);

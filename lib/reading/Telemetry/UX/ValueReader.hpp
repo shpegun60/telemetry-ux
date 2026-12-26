@@ -26,6 +26,7 @@
 #define TELEMETRY_UX_VALUE_READER_HPP
 #pragma once
 #include <Telemetry/UX/PathValue.hpp>
+#include <Telemetry/UX/StatusWords.hpp>
 #include "ValueState.hpp"
 #include "WatchSource.hpp"
 #include <QtCore/QElapsedTimer>
@@ -156,7 +157,7 @@ private:
 	void take(WatchKey key, const WatchValueBits& value, const QString& failure, qint64 begunNs);
 	void sendNext();
 	void send(const Write& write, const QByteArray& field);
-	void written(const Write& write, Outcome outcome, const QString& problem, const char* verb = nullptr);
+	void written(const Write& write, const status_words::NotDone& end);
 	void tell(const Write& write, Outcome outcome, const QString& words) const;
 	// The whole Field once, for every value of it that is watched, or for done.
 	bool readField(quint32 field, std::function<void(const QByteArray& bytes, const QString& failure, qint64 begunNs)> done);

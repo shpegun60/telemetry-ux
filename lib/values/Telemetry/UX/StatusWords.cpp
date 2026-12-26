@@ -241,4 +241,23 @@ QString because(const QString& verb, QString why, const QString& path)
 		why[0] = why[0].toLower();
 	return verb + QStringLiteral(" · ") + why;
 }
+
+NotDone notDone(client::Status status, client::Operation operation, std::uint8_t dispatchCode, std::uint8_t endpointCode, const QString& path)
+{
+	const auto tr = [](const char* words) { return QCoreApplication::translate("StatusWords", words); };
+	const auto name = term(status, operation, dispatchCode, endpointCode);
+	const bool answered = status == client::Status::Ok;
+	if (status == client::Status::OutcomeUnknown || (answered && mayHaveRun(operation, dispatchCode))) {
+		// 7 means "to run it" only when it has not run.
+		const auto what = !answered           ? tr("the reply was lost")
+		                  : dispatchCode == 7 ? tr("the device had too little memory for it")
+		                                      : why(operation, dispatchCode, endpointCode);
+		const auto reason = (operation == client::Operation::FieldWrite ? tr("%1; it may have been written") : tr("%1, and it may have run")).arg(what);
+		return {Outcome::Unknown, reason, because(tr("not confirmed"), protocol_terms::with(reason, name), path)};
+	}
+	const auto reason = answered ? why(operation, dispatchCode, endpointCode) : notSentWhy(status);
+	if (answered && ranAndFailed(operation, dispatchCode, endpointCode))
+		return {Outcome::Refused, reason, protocol_terms::with(tr("failed on the device"), name)};
+	return {Outcome::Refused, reason, because(answered ? tr("refused") : tr("not sent"), protocol_terms::with(reason, name), path)};
+}
 } // namespace telemetry::ux::status_words

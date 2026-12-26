@@ -239,6 +239,7 @@ quint64 LogModel::take(std::vector<LogEvent> events)
 	quint64 number = 0;
 	std::ptrdiff_t lastFresh = -1;
 	const int errorsBefore = errors_;
+	bool clearedLess = false;
 
 	// From the newest on: those of now, then those there were.
 	const auto lines = std::ptrdiff_t(entries_.size());
@@ -279,8 +280,8 @@ quint64 LogModel::take(std::vector<LogEvent> events)
 					place = std::ssize(fresh) + rowOf(*there);
 				// One that is under way and was cleared: its end is an event of its own,
 				// and the line that waits for it does not come back.
-				if (place < 0)
-					std::erase_if(cleared_, [&entry](const Entry& each) { return each.pending && each.key == entry.key; });
+				if (place < 0 && std::erase_if(cleared_, [&entry](const Entry& each) { return each.pending && each.key == entry.key; }) > 0)
+					clearedLess = true;
 			}
 			if (place >= 0) {
 				// Already a line: this event takes its place, at its time.
@@ -346,6 +347,10 @@ quint64 LogModel::take(std::vector<LogEvent> events)
 	}
 	waitForHeld();
 
+	if (clearedLess)
+		Q_EMIT clearedChanged();
+	if (!alive)
+		return 0;
 	for (const auto each : touched) {
 		const auto at = index(rowOf(each));
 		if (at.isValid())
@@ -395,6 +400,8 @@ quint64 LogModel::insert(std::vector<Entry> fresh)
 		dropped_ = true;
 	}
 	trimCleared(fresh.size());
+	if (!alive)
+		return 0;
 	// The oldest leave first, before the newest come in as row 0.
 	if (const auto over = std::ssize(entries_) + std::ssize(fresh) - maxEntries; over > 0) {
 		beginRemoveRows({}, count() - int(over), count() - 1);

@@ -20,6 +20,11 @@ Compatible: an application changes nothing. All that is new *may still change*.
   [The log, and what is wrong now](doc/QmlElements.md#the-log-and-what-is-wrong-now).
 - **A run of the Batch is in it too**, as one line: "5 of 6 done · 1 refused", with each item under it. It left no trace before. A program
   with a log of another kind hears it from `DynamicConfiguratorProvider::batchOutcome()`, in the form of `operationOutcome()`.
+- **"Refused" is what the device did not do.** A Command or a Service that ran and answered `Failed` is "failed on the device" in every
+  line of a log. Where the device answers that it had too little room, or an internal error, it may have run all the same: a line then says "not
+  confirmed · …, and it may have run", as a warning, and the `outcome` of a `TelemetryCommand` and a `TelemetryService`, the
+  `writeOutcome` of a `TelemetryField` and the panels say `Unknown`, where they said `Refused`. What waited its whole
+  time for the connection says that, and not that the device did not answer.
 - **`TelemetryLogPanel`, `TelemetryProblemsPanel` and `TelemetryProblemsButton`** show it. They came from the Telemetry client.
 - **For a program that uses the models by itself**, `LogModel`, `LogFilterModel` and `ProblemsModel`:
   - `text()` and `saveTo()` write the day before the time, `2026-12-26 14:02:07`: a line in a file has to say it.

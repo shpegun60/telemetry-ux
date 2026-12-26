@@ -8,6 +8,7 @@
 #include <Telemetry/TelemetryProblem.hpp>
 #include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
+#include <Telemetry/UX/StatusWords.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <integration/tcp/DeviceServer.hpp>
 #include <integration/telemetry/v3/IdentityFile.hpp>
@@ -54,6 +55,26 @@ telemetry::CommandResult beep() noexcept
 	return telemetry::CommandResult::Accepted;
 }
 
+// These have run: how often, whatever they answer.
+std::atomic<int> ran = 0;
+telemetry::CommandResult breaks() noexcept
+{
+	++ran;
+	return telemetry::CommandResult::Failed;
+}
+// An answer that is none: the router says "internal error" of what has run.
+telemetry::CommandResult stray() noexcept
+{
+	++ran;
+	return static_cast<telemetry::CommandResult>(99);
+}
+telemetry::WriteResult strayWrite(const float&) noexcept
+{
+	++ran;
+	return static_cast<telemetry::WriteResult>(99);
+}
+float odd = 1;
+
 struct Two {
 	float a = 0, b = 0;
 };
@@ -67,8 +88,10 @@ One average(const Two& of) noexcept
 
 constexpr telemetry::Model model{
     telemetry::group("room", telemetry::field("Temperature", std::cref(temperature)).unit("\u00b0C"),
-                     telemetry::field("Limit", limit, &accept).unit("\u00b0C").range(5, 30), telemetry::field("Fan", std::cref(fan))),
-    telemetry::group("system", telemetry::command<&restart>("Restart"), telemetry::service<&average>("Average"), telemetry::command<&beep>("Beep"))};
+                     telemetry::field("Limit", limit, &accept).unit("\u00b0C").range(5, 30), telemetry::field("Fan", std::cref(fan)),
+                     telemetry::field("Odd", odd, &strayWrite)),
+    telemetry::group("system", telemetry::command<&restart>("Restart"), telemetry::service<&average>("Average"), telemetry::command<&beep>("Beep"),
+                     telemetry::command<&breaks>("Breaks"), telemetry::command<&stray>("Stray"))};
 
 struct Served {
 	resource::telemetry::v3::IdentityFile identity;
@@ -344,6 +367,128 @@ void calls()
 	tell(log);
 }
 
+// "refused" is what a person asks again: it is said only of what the device did not do. What ran and failed is said so, and
+// what may have run is a doubt, in the elements' lines, in those of the panels and in a Batch's.
+void ranThere()
+{
+	logs::Device device;
+	ux::TelemetrySession session;
+	session.setPort(device.port());
+	session.setAllowChanges(true);
+	auto* log = session.log();
+	auto* provider = session.provider();
+	ux::TelemetryCommand breaks, stray;
+	ux::TelemetryField odd;
+	breaks.setPath(QStringLiteral("system/Breaks"));
+	stray.setPath(QStringLiteral("system/Stray"));
+	odd.setPath(QStringLiteral("room/Odd"));
+	for (ux::SessionElement* each : std::initializer_list<ux::SessionElement*>{&breaks, &stray, &odd})
+		each->setSession(&session);
+	CHECK(session.open() && await([&] { return breaks.available() && odd.available() && has(log, QStringLiteral("Connected to")); }));
+	const auto severity = [&] { return log->lines()->index(0).data(ux::LogModel::SeverityRole).toInt(); };
+	const auto newest = [&](const char* words) {
+		const bool good = await([&] { return lines(log).front().startsWith(QString::fromUtf8(words)); }, 3000);
+		if (!good)
+			std::printf("  %s\n", qPrintable(lines(log).front()));
+		return good;
+	};
+	ran = 0;
+	CHECK(breaks.execute() && newest("Command  system/Breaks  failed on the device") && ran == 1 && severity() == int(ux::Severity::Error));
+	CHECK(breaks.outcome() == ux::Outcome::Refused && breaks.outcomeText() == QStringLiteral("it failed on the device"));
+	CHECK(stray.execute() && newest("Command  system/Stray  not confirmed · the device reported an internal error, and it may have run") && ran == 2 &&
+	      severity() == int(ux::Severity::Warning));
+	CHECK(stray.outcome() == ux::Outcome::Unknown && stray.outcomeText() == QStringLiteral("the device reported an internal error, and it may have run"));
+	CHECK(odd.write(5) && newest("Field  room/Odd = 5  not confirmed · the device reported an internal error; it may have been written") && ran == 3 && severity() == int(ux::Severity::Warning));
+	CHECK(await([&] { return odd.writeOutcome() == ux::Outcome::Unknown; }) && odd.writeOutcomeText().endsWith(QStringLiteral("; it may have been written")));
+	// The panels: Details and a Watchlist row.
+	provider->setAllowMutations(true);
+	const auto execute = [&](const char* path) {
+		return provider->selectEndpoint(checks::endpoint(provider->endpoints(), QString::fromLatin1(path))) && await([&] { return provider->canExecute(); }) && provider->executeCommand();
+	};
+	int count = log->lines()->count();
+	CHECK(execute("system/Breaks") && await([&] { return log->lines()->count() == count + 1; }) && newest("Command  system/Breaks  failed on the device"));
+	CHECK(execute("system/Stray") && await([&] { return log->lines()->count() == count + 2; }) && newest("Command  system/Stray  not confirmed · the device reported an internal error, and it may have run"));
+	CHECK(provider->detailsStatus().value(QStringLiteral("text")).toString().startsWith(QStringLiteral("Execute not confirmed ")) && provider->detailsStatus().value(QStringLiteral("warning")).toBool());
+	CHECK(provider->addWatchPaths({QStringLiteral("room/Odd")}).value(QStringLiteral("status")) == QStringLiteral("ok"));
+	CHECK(await([&] { return provider->canWriteWatch(); }) && provider->writeWatch(0, QStringLiteral("7")) && newest("Field  room/Odd = 7  not confirmed · the device reported an internal error; it may have been written"));
+	CHECK(provider->watchWriteOutcome().startsWith(QStringLiteral("Write not confirmed ")));
+	// A Batch.
+	CHECK(provider->addBatchPaths({QStringLiteral("system/Breaks"), QStringLiteral("system/Stray"), QStringLiteral("room/Fan")}).value(QStringLiteral("status")) == QStringLiteral("ok"));
+	CHECK(await([&] { return provider->canExecuteBatch(); }) && provider->executeBatch() && newest("Batch  1 of 3 done · 1 failed · 1 not confirmed"));
+	const auto each = log->lines()->index(0).data(ux::LogModel::DetailRole).toString().split(QLatin1Char('\n'));
+	CHECK(each.value(0) == QStringLiteral("system/Breaks  failed on the device") && each.value(1).startsWith(QStringLiteral("system/Stray  not confirmed · ")));
+	tell(log);
+	CHECK(!has(log, QStringLiteral("refused")) && ran == 8);
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+}
+
+// How each way of not being done is said, one table for the elements and the panels.
+void notDone()
+{
+	namespace words = ux::status_words;
+	using Op = telemetry::client::Operation;
+	using S = telemetry::client::Status;
+	const auto said = [](S status, Op operation, int dispatch = 0, int endpoint = 0) {
+		return words::notDone(status, operation, std::uint8_t(dispatch), std::uint8_t(endpoint)).words;
+	};
+	// Waited its whole time in the queue: it never left, and the device was not asked.
+	CHECK(said(S::Timeout, Op::Command) == QStringLiteral("not sent · it waited too long for the connection"));
+	CHECK(said(S::Timeout, Op::FieldWrite) == QStringLiteral("not sent · it waited too long for the connection"));
+	CHECK(said(S::Closed, Op::Service) == QStringLiteral("not sent · the connection was closed"));
+	CHECK(said(S::OutcomeUnknown, Op::FieldWrite) == QStringLiteral("not confirmed · the reply was lost; it may have been written"));
+	CHECK(said(S::Ok, Op::FieldWrite, 0, 3) == QStringLiteral("refused · the device does not take this value"));
+	CHECK(said(S::Ok, Op::Service, 0, 4) == QStringLiteral("failed on the device"));
+	CHECK(said(S::Ok, Op::Command, 7) == QStringLiteral("not confirmed · the device had too little memory for it, and it may have run"));
+	CHECK(said(S::Ok, Op::Command, 5) == QStringLiteral("refused · the device could not read the request"));
+	for (const auto operation : {Op::FieldWrite, Op::Command, Op::Service})
+		for (int dispatch = 1; dispatch < 13; ++dispatch)
+			CHECK((words::notDone(S::Ok, operation, std::uint8_t(dispatch), 0).outcome == ux::Outcome::Unknown) == (dispatch >= 6 && dispatch <= 8));
+}
+
+// Watched values past the device's range go with the device, and nobody says that they were put right; back in their
+// range they are, two seconds later.
+void ranges()
+{
+	logs::Device device;
+	ux::TelemetrySession session;
+	session.setPort(device.port());
+	session.setReconnectInterval(300);
+	auto* log = session.log();
+	auto* provider = session.provider();
+	const auto outside = [&] { return log->problems()->has(QStringLiteral("watch.range")); };
+	const auto resolved = [&] { return lines(log).filter(QStringLiteral("Resolved: ")).size(); };
+	limit = 35;
+	session.setWatchPaths({QStringLiteral("room/Limit")});
+	CHECK(session.open() && await([&] { return provider->connected() && provider->watchlist()->rowCount() == 1; }));
+	provider->setWatchIntervalMs(50);
+	provider->startWatch();
+	CHECK(await(outside) && has(log, QStringLiteral("Watch  1 watched value is outside its device's range")));
+	session.close();
+	CHECK(await([&] { return !session.connected(); }) && await([&] { return !outside(); }, 500));
+	QTest::qWait(2200);
+	CHECK(resolved() == 0);
+	// Lost, and tried again: the same.
+	CHECK(session.open() && await([&] { return provider->connected(); }));
+	provider->startWatch();
+	CHECK(await(outside));
+	session.connection()->disconnect();
+	CHECK(await([&] { return !provider->connected(); }));
+	QTest::qWait(1);
+	CHECK(await([&] { return !outside() || provider->connected(); }, 500));
+	CHECK(await([&] { return provider->connected(); }));
+	provider->startWatch();
+	CHECK(await(outside));
+	QTest::qWait(2200);
+	tell(log);
+	CHECK(resolved() == 0 && outside());
+	// Put right.
+	limit = 25;
+	CHECK(await([&] { return !outside(); }) && resolved() == 1);
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+}
+
 void missing()
 {
 	logs::Device device;
@@ -553,7 +698,7 @@ void shared()
 void worst()
 {
 	int acted = 0;
-	for (int kind = 0; kind < 3; ++kind)
+	for (int kind = 0; kind < 4; ++kind)
 		for (int coming = 1; coming <= 9; ++coming) {
 			logs::Device device;
 			auto session = std::make_unique<ux::TelemetrySession>();
@@ -577,8 +722,10 @@ void worst()
 				QObject::connect(session->log(), &ux::TelemetryLog::added, session->log(), hear);
 			else if (kind == 1)
 				QObject::connect(session->log()->problems(), &ux::ProblemsModel::changed, session->log(), hear);
-			else
+			else if (kind == 2)
 				QObject::connect(session->log()->lines(), &ux::LogModel::lastChanged, session->log(), hear);
+			else
+				QObject::connect(session->log()->lines(), &ux::LogModel::deviceChanged, session->log(), hear);
 			(void)session->open();
 			(void)await([&] { return !alive || field.available(); });
 			for (int round = 0; alive && round < 3; ++round) {
@@ -595,8 +742,8 @@ void worst()
 			(void)await([&] { return !alive; }, 60);
 			acted += !alive;
 		}
-	std::printf("  the session was ended from %d of 27 handlers\n", acted);
-	CHECK(acted >= 14);
+	std::printf("  the session was ended from %d of 36 handlers\n", acted);
+	CHECK(acted >= 15);
 }
 
 struct Script {
@@ -807,7 +954,7 @@ int main(int argc, char** argv)
 		QQuickStyle::setStyle(QStringLiteral("Fusion"));
 	else
 		ux::useTelemetryStyle();
-	std::vector<std::pair<const char*, void (*)()>> all{{"life", life},   {"lost", lost},       {"writes", writes},       {"calls", calls},  {"missing", missing},
+	std::vector<std::pair<const char*, void (*)()>> all{{"life", life},   {"lost", lost},       {"writes", writes},       {"calls", calls}, {"ran-there", ranThere}, {"not-done", notDone}, {"ranges", ranges},  {"missing", missing},
 	                                                    {"own", own},     {"providers", providers}, {"batch", batch}, {"shared", shared}, {"worst", worst}, {"problem", problem}, {"ended", ended}, {"goodbye", goodbye}, {"slips", slips}};
 	for (const auto& each : logs::panelScenarios())
 		all.push_back(each);

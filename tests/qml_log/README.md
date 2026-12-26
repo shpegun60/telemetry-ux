@@ -28,6 +28,8 @@ The SDK prefix needs `qt_connection` and `qt_device_server`, the UX prefix `TELE
 | --- | --- |
 | `life`, `lost` | one line for a connection and one for its end; a loss that is tried again keeps its reason, whatever the number of attempts |
 | `writes`, `calls` | every end of a write and of a call in words, and what the device holds after a refusal |
+| `ran-there`, `not-done` | "refused" is said only of what the device did not do: what ran and failed, and what may have run, are said so, by the elements, Details, a Watchlist row and a Batch |
+| `ranges` | watched values past their range go with the device, and nobody says they were put right |
 | `missing`, `providers` | what the device lacks; two providers of one session |
 | `batch` | a run of the Batch: one line as bad as its worst item, every item in its list, the time it took, and its end when the connection ends under it |
 | `shared` | a session over a program's own connection writes into the program's log what its elements do, and nothing twice |

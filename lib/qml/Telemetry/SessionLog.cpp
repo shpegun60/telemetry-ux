@@ -125,8 +125,9 @@ void SessionLog::name()
 	const auto device = session_.deviceName();
 	if (device.isEmpty())
 		return;
+	const QPointer<SessionLog> alive(this);
 	log_.lines()->setDevice(device);
-	if (there_ && !std::exchange(named_, true))
+	if (alive && there_ && !std::exchange(named_, true))
 		say(Severity::Info, TelemetryLog::tr("Connected to %1").arg(device), QStringLiteral("connection:%1").arg(connections_));
 }
 

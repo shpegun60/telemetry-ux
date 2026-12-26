@@ -22,8 +22,15 @@ Item {
         id: event
         objectName: "logLast"
         readonly property var last: line.visible && line.lines ? line.lines.last : ({})
+        // An older line that changes: an operation that fails after others have come.
+        property int turn: 0
+        Connections {
+            target: line.visible ? line.lines : null
+            function onDataChanged() { ++event.turn }
+        }
         readonly property var error: {
             void last
+            void turn
             return line.visible && line.lines ? line.lines.errorAfter(line.looked) : ({})
         }
         readonly property bool kept: error.number !== undefined

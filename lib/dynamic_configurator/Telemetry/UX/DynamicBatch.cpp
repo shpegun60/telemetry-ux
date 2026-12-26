@@ -339,10 +339,14 @@ DynamicBatch::Why DynamicBatch::why(const BatchRow& row)
 	const auto dispatch = std::uint8_t(result.value(QStringLiteral("dispatch")).toUInt());
 	const auto code = std::uint8_t(result.value(QStringLiteral("endpointStatus")).toUInt());
 	const bool ran = status == client::Status::Ok && status_words::ranAndFailed(row.operation, dispatch, code);
+	const bool open = status == client::Status::Ok && status_words::mayHaveRun(row.operation, dispatch);
 	const auto reason = status_words::why(status, row.operation, dispatch, code);
 	out.words = status_words::said(status, row.operation, dispatch, code);
-	out.refused = status == client::Status::Ok && !ran;
-	if (!out.refused) {
+	out.refused = status == client::Status::Ok && !ran && !open;
+	if (open) {
+		out.sentence = batchSaid("may have run: %1").arg(reason);
+		out.outcome = batchSaid("Unknown");
+	} else if (!out.refused) {
 		out.sentence = ran ? batchSaid("failed on the device") : batchSaid("failed: %1").arg(reason);
 		out.outcome = batchSaid("Failed");
 	} else {
@@ -1690,7 +1694,7 @@ QString DynamicBatch::repeatWords(int from) const
 		const auto& row = rows[std::size_t(at)];
 		if (!changes(row))
 			continue;
-		if (unknown(row))
+		if (unknown(row) || status_words::mayHaveRun(row.operation, std::uint8_t(row.result.value(QStringLiteral("dispatch")).toUInt())))
 			may.push_back(at);
 		else if (!row.result.isEmpty() &&
 		         (itemDone(row.result) ||
@@ -2365,10 +2369,16 @@ DynamicBatch::Told DynamicBatch::told() const
 		if (const auto sent = plain(row, row.requestType, row.request); !sent.isEmpty())
 			line += (row.operation == client::Operation::FieldWrite && !sent.contains(QLatin1Char('=')) ? QStringLiteral(" = ") : QStringLiteral(" ")) + sent;
 		QString words;
-		if (failed(row)) {
-			const auto reason = why(row);
-			++(reason.refused ? refused : failedThere);
-			words = (reason.refused ? batchSaid("refused · %1") : batchSaid("failed · %1")).arg(reason.words);
+		const auto code = [&row](const char* of) { return std::uint8_t(row.result.value(QLatin1StringView(of)).toUInt()); };
+		if (failed(row) && row.result.value(QStringLiteral("valueStatus")) == QStringLiteral("InvalidPayload")) {
+			++failedThere;
+			words = batchSaid("done · the reply could not be read");
+		} else if (failed(row)) {
+			const auto end = status_words::notDone(static_cast<client::Status>(code("status")), row.operation, code("dispatch"), code("endpointStatus"), row.name);
+			++(end.outcome == Outcome::Unknown                                                         ? lost
+			   : status_words::ranAndFailed(row.operation, code("dispatch"), code("endpointStatus")) ? failedThere
+			                                                                                          : refused);
+			words = end.words;
 		} else if (row.status == QStringLiteral("Unknown")) {
 			++lost;
 			words = batchSaid("not confirmed · %1").arg(why(row).words);

@@ -84,7 +84,7 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 
   How a write or a call ended is `writeOutcome` and `outcome`: `Telemetry.Done`, `Accepted`
   (a Command taken and not finished), `Refused` (not done: refused here, by the device, or
-  never sent), `Unknown` (the reply was lost: **it may have been done**), `None` meanwhile.
+  never sent), `Unknown` (the reply was lost, or the device answered with an internal error: **it may have been done**), `None` meanwhile.
 - **`allowChanges` of the session is the program's one gate** for writes, Commands and
   Services. Off, as it is by default, nothing here changes a device. A panel still
   asks the person for each connection. C++ of the program's own that writes or calls through
@@ -317,7 +317,8 @@ first is the event and the others are its list.
 | a run of the Batch | one line for all of it: "Batch  5 of 6 done · 1 refused"; opened, it lists each item with what became of it: "room/Limit = 24  written". A run that only reads writes none |
 | what takes longer than a second | "executing…"; its end takes the place of that line: "executed · 2.6 s" |
 | a refusal | an error with a line of its own: "refused · the device does not take this value · it holds 22", or "not sent · room/Fan is read-only" |
-| a lost reply | a warning: "not confirmed · the reply was lost; it may have been written" |
+| what ran and failed there | an error: "system/Restart  failed on the device" |
+| what may have been done | a warning: "not confirmed · the reply was lost; it may have been written", and the same where the device answers with an internal error: it says so also when the Command has run |
 
 Reading writes nothing, and neither does a write asked while no device is connected: the log says that already. What C++ asks through
 `connection` is its own to say.

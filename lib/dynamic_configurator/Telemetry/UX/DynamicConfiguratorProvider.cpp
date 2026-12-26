@@ -403,49 +403,35 @@ QString operationText(const ins::OperationResult& result)
 	    .arg(result.endpointStatus);
 }
 
-// The device answered and did not take it (values, busy, unavailable, not
-// there). A request never answered, and one that ran and failed there, failed.
-bool refusedByDevice(const ins::OperationResult& result)
+// Answered, and still nobody knows whether it was done (the router's 6 to 8).
+bool answeredInDoubt(const ins::OperationResult& result)
 {
-	return result.status == cl::Status::Ok &&
-	       !status_words::ranAndFailed(result.operation, result.dispatch, result.endpointStatus);
+	return result.status == cl::Status::Ok && status_words::mayHaveRun(result.operation, result.dispatch);
 }
 
 // What became of an operation that did not succeed: turned down by the
-// device, failed there, never sent from here, or sent with no checked reply.
+// device (values, busy, unavailable, not there), failed there, never sent from
+// here, or sent and not known: no checked reply, or one that leaves it open.
 enum class Lost { Refused, Failed, NotSent, Unknown };
 
 Lost lostAs(const ins::OperationResult& result)
 {
+	if (answeredInDoubt(result))
+		return Lost::Unknown;
 	if (result.status == cl::Status::Ok)
-		return refusedByDevice(result) ? Lost::Refused : Lost::Failed;
+		return status_words::ranAndFailed(result.operation, result.dispatch, result.endpointStatus) ? Lost::Failed : Lost::Refused;
 	return status_words::neverSent(result.status, result.operation != cl::Operation::FieldRead) ? Lost::NotSent
 	                                                                                          : Lost::Unknown;
 }
 
 using OperationOutcome = telemetry::ux::Outcome; // Impl has an Outcome of its own
 
-// The Log's Outcome for an operation that did not succeed (LG-1): the reply
-// was lost after it was sent, so what it did is not known (Unknown, never a
-// refusal); every other case is known not done - the device answered no, or
-// the request never went out (a full queue, a closed connection, a timeout
-// while queued) - and is Refused. The backends complete a request lost after
-// its handoff as OutcomeUnknown whatever the cause, so no other status means
-// "sent".
-OperationOutcome unsuccessfulOutcome(const ins::OperationResult& result)
+// The same for the Log (LG-1), its Outcome and its words, as the library's elements
+// have them. The backends complete a request lost after its handoff as
+// OutcomeUnknown whatever the cause, so no other status means "sent".
+status_words::NotDone unsuccessfulEnd(const ins::OperationResult& result)
 {
-	return result.status == cl::Status::OutcomeUnknown ? OperationOutcome::Unknown : OperationOutcome::Refused;
-}
-
-// Its words: "refused · <why>" (the device said no), "not confirmed · <why>"
-// (the reply was lost), "failed · <why>" (never answered); the Outcome of the
-// last two differs, the words stay.
-QString unsuccessfulText(const ins::OperationResult& result)
-{
-	const auto verb = result.status == cl::Status::Ok                   ? said("refused")
-	                  : result.status == cl::Status::OutcomeUnknown ? said("not confirmed")
-	                                                                : said("failed");
-	return verb + QStringLiteral(" · ") + whyText(result);
+	return status_words::notDone(result.status, result.operation, result.dispatch, result.endpointStatus);
 }
 
 // How long an operation took, in the Log's words: "19 ms" under the
@@ -1059,6 +1045,14 @@ struct DynamicConfiguratorProvider::Impl {
 		const auto operation = result.operation;
 		// Sent and never answered (DE-5): when, and what is known, not a word
 		// of the protocol. A read that got no answer changed nothing.
+		if (answeredInDoubt(result)) {
+			finished((operation == cl::Operation::FieldWrite ? said("Write not confirmed %1 · %2")
+			          : operation == cl::Operation::Command  ? said("Execute not confirmed %1 · %2")
+			                                                 : said("Call not confirmed %1 · %2"))
+			             .arg(clockText(), Wording::withTerm(unsuccessfulEnd(result).why, status_words::term(result.operation, result.dispatch, result.endpointStatus))),
+			         false, {}, true);
+			return;
+		}
 		if (lost == Lost::Unknown && operation != cl::Operation::FieldRead) {
 			finished((operation == cl::Operation::FieldWrite
 			              ? said("Unknown: sent %1, no answer. Read to see what the device holds")
@@ -2259,14 +2253,13 @@ struct DynamicConfiguratorProvider::Impl {
 				watchWriteKind = QStringLiteral("refused");
 				logResult = OperationOutcome::Refused;
 				logText = said("not written · %1 is larger than one write").arg(endpoints.fieldPath(writeId));
-			} else if (result.write.status == cl::Status::OutcomeUnknown) {
-				watchWrite = said("Write not confirmed %1 · %2 = %3 · the reply was lost; it may have been written")
-				                 .arg(at, writeName, intended);
+			} else if (const auto end = unsuccessfulEnd(result.write); end.outcome == OperationOutcome::Unknown) {
+				watchWrite = said("Write not confirmed %1 · %2 = %3 · %4").arg(at, writeName, intended, end.why);
 				watchWriteKind = QStringLiteral("unconfirmed");
 				rowOutcome = OperationOutcome::Unknown;
 				watchWriteHolds = true;
 				logResult = OperationOutcome::Unknown;
-				logText = said("not confirmed · the reply was lost; it may have been written");
+				logText = end.words;
 			} else {
 				const auto why = whyText(result.write);
 				watchWrite = said("Write refused %1 · %2 = %3 · %4").arg(at, writeName, intended, why);
@@ -2275,8 +2268,8 @@ struct DynamicConfiguratorProvider::Impl {
 				held = model && row >= 0 &&
 				       model->setHeld(row, writeTyped, said("Refused: %1").arg(why), QStringLiteral("refused"),
 				                      binding ? binding->fingerprint() : QString{});
-				logResult = unsuccessfulOutcome(result.write);
-				logText = unsuccessfulText(result.write);
+				logResult = end.outcome;
+				logText = end.words;
 			}
 			if (model && row >= 0) {
 				model->setWriteOutcome(row, rowOutcome);
@@ -2347,7 +2340,7 @@ struct DynamicConfiguratorProvider::Impl {
 					readValuesSaid();
 				} else if (result.writeCompleted && result.write.succeeded()) {
 					finished(said("Applied %1 · not read back").arg(clockText()), false);
-				} else if (result.writeCompleted && result.write.status == cl::Status::Ok) {
+				} else if (result.writeCompleted && result.write.status == cl::Status::Ok && !answeredInDoubt(result.write)) {
 					// The device refused the Field's write as a whole and does
 					// not say which value it disliked (WL-9 C4): said once here,
 					// no cell blamed; the draft stays and the Field is read once.
@@ -2377,7 +2370,7 @@ struct DynamicConfiguratorProvider::Impl {
 					} else if (result.writeCompleted && result.write.succeeded()) {
 						logged.push_back(outcomeOf(operation, OperationOutcome::Unknown,
 						                           timed(operation, said("written%1 · not read back").arg(counted))));
-					} else if (result.writeCompleted && result.write.status == cl::Status::Ok) {
+					} else if (result.writeCompleted && result.write.status == cl::Status::Ok && !answeredInDoubt(result.write)) {
 						const auto why = one ? whyText(result.write) : valuesWhyText(result.write);
 						operation.text = timed(operation, said("refused · %1").arg(why));
 						logged.push_back(outcomeOf(operation, OperationOutcome::Refused, operation.text));
@@ -2385,8 +2378,8 @@ struct DynamicConfiguratorProvider::Impl {
 						if (one && rereadNow)
 							refusedAction = operation;
 					} else {
-						logged.push_back(outcomeOf(operation, unsuccessfulOutcome(result.write),
-						                           timed(operation, unsuccessfulText(result.write))));
+						const auto end = unsuccessfulEnd(result.write);
+						logged.push_back(outcomeOf(operation, end.outcome, timed(operation, end.words)));
 					}
 				}
 			}
@@ -2407,14 +2400,14 @@ struct DynamicConfiguratorProvider::Impl {
 				saidLate(result.executed() || result.accepted());
 				if (action.active()) {
 					const auto operation = std::exchange(action, {});
+					const auto end = unsuccessfulEnd(result);
 					// Accepted is not confirmed finished: a doubt.
 					logged.push_back(result.executed() ? outcomeOf(operation, OperationOutcome::Done,
 					                                               timed(operation, said("executed")))
 					                 : result.accepted()
 					                     ? outcomeOf(operation, OperationOutcome::Accepted,
 					                                 timed(operation, said("accepted · not confirmed finished")))
-					                     : outcomeOf(operation, unsuccessfulOutcome(result),
-					                                 timed(operation, unsuccessfulText(result))));
+					                     : outcomeOf(operation, end.outcome, timed(operation, end.words)));
 				}
 			}
 			if (state->serviced) {
@@ -2451,9 +2444,10 @@ struct DynamicConfiguratorProvider::Impl {
 					else if (result.operation.succeeded())
 						logged.push_back(outcomeOf(operation, OperationOutcome::Unknown,
 						                           said("called · %1 · the response could not be read").arg(tookText(ms))));
-					else
-						logged.push_back(outcomeOf(operation, unsuccessfulOutcome(result.operation),
-						                           timed(operation, unsuccessfulText(result.operation))));
+					else {
+						const auto end = unsuccessfulEnd(result.operation);
+						logged.push_back(outcomeOf(operation, end.outcome, timed(operation, end.words)));
+					}
 				}
 			}
 			if (!current()) {

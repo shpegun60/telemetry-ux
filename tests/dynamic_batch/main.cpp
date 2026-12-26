@@ -1155,10 +1155,17 @@ void sameReasons()
 			                                   (operation == Op::Command && code == 7));
 			const auto why = ux::status_words::why(operation, std::uint8_t(dispatch), std::uint8_t(code));
 			CHECK(!why.isEmpty());
+			// The router says so also when it has run and its answer could not be made.
+			const bool open = operation != Op::FieldRead && dispatch >= 6 && dispatch <= 8;
 			CHECK(role(batch, 0, M::OutcomeRole).toString() ==
-			      (ran ? QStringLiteral("Failed") : QStringLiteral("Refused")));
-			const auto clause = ran ? QStringLiteral("failed on the device")
-			                    : QStringLiteral("was refused: ") + why;
+			      (ran ? QStringLiteral("Failed") : open ? QStringLiteral("Unknown") : QStringLiteral("Refused")));
+			const auto clause = ran    ? QStringLiteral("failed on the device")
+			                    : open ? QStringLiteral("may have run: ") + why
+			                           : QStringLiteral("was refused: ") + why;
+			CHECK(batch.repeatWords(0).contains(QStringLiteral("may already have run")) == open);
+			const auto told = batch.told();
+			CHECK(told.outcome == (open ? ux::Outcome::Unknown : ux::Outcome::Refused) &&
+			      told.text == (ran ? QStringLiteral("0 of 1 done · 1 failed") : open ? QStringLiteral("0 of 1 done · 1 not confirmed") : QStringLiteral("0 of 1 done · 1 refused")));
 			CHECK(batch.status().endsWith(QStringLiteral(" \u00b7 item 1 ") + clause));
 			CHECK(role(batch, 0, M::FailedRole).toBool() && batch.attention());
 			// The pane says the words Details says for the same answer.
