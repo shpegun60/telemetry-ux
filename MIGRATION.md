@@ -42,6 +42,8 @@ Compatible: an application changes nothing.
 - **Where the processor draws the plots, it draws lines several times quicker**: in a UX built so, and everywhere without a
   graphics card (Qt's software scene graph, on some remote desktops and virtual machines). With a reading every 100 ms,
   eight lively curves took 83 ms a frame and take 24; the picture is the same to the bit.
+- **Corrected:** on a plot of one's own over `TelemetryHistoryTraces`, a declared value that was taken off came back by itself
+  when a change of the run left the plot empty: all of them taken off, or the one that was left not in that run. It stays off.
 
 ## 1.3.1, with SDK 1.1.0 (December 2026)
 

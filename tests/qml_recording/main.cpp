@@ -1774,6 +1774,26 @@ void declaredAndTaken(const QString& root)
 	draws("a saved choice of one value", one);
 	CHECK(look.selectRun(0));
 	draws("another run after it", one);
+	// The one that is left is not in every run: the plot is empty there, and stays so.
+	look.setPaths({});
+	look.setPaths(all);
+	draws("declared once more", all);
+	look.remove(Writer::state);
+	look.remove(Writer::number);
+	draws("the third alone", {third});
+	CHECK(look.selectRun(1));
+	draws("the first run, which has only what was taken off", {});
+	CHECK(look.selectRun(0));
+	draws("the third alone again", {third});
+	// Nothing is left: no run brings any of it back, nor does every run.
+	look.remove(third);
+	draws("all taken off", {});
+	CHECK(look.selectRun(1));
+	draws("all taken off, the first run", {});
+	CHECK(look.selectAllRuns());
+	draws("all taken off, every run", {});
+	CHECK(look.selectRun(0) && look.add(Writer::number).isEmpty() && look.selectRun(1));
+	draws("one put on again", one);
 	// Every run, and a value that comes with a new one.
 	const auto later = QStringLiteral("later.sqlite");
 	Writer before(folder, later, 0, 2, QStringLiteral("Run")), after(folder, later, 1, 4, QStringLiteral("Run")), last(folder, later, 2, 4, QStringLiteral("Run"));
