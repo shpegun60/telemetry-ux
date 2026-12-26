@@ -391,9 +391,8 @@ One thing it cannot tell: that a value means something else now. When a new firm
 your code becomes 25 K. So show the unit beside the number, as `Main.qml` does.
 
 **With types**, made from the device's own description, the compiler finds a wrong name, and the program refuses another firmware
-altogether: right for your own bench, wrong for a program you hand out. They are coming to this project; until then the SDK makes
-typed clients for C++ ([its generator](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/codegen/CodeGenerator.md)). Begin by names: nothing you write
-now is lost.
+altogether: right for your own bench, wrong for a program you hand out. Today that is a client in C++ which the SDK's generator makes
+([by hand](#by-hand-always)), a program of another kind than this one. Begin by names.
 
 ## Given to others
 
