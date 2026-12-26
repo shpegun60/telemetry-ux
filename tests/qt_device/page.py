@@ -196,8 +196,10 @@ def main():
         run(f'git -C third-party/telemetry-sdk checkout --quiet {revision}', folder)
         build(folder, environment)
         said = (work / f"{len(report['commands']) - 2}.log").read_text(encoding='utf8')
-        if 'CMake Warning' in said:
-            raise RuntimeError('CMake warns of the libraries inside a program:\n' + said[said.index('CMake Warning'):][:3000])
+        # Of ours alone: Qt has warnings of its own when an add-on of its is not installed.
+        warned = [each for each in re.split(r'(?=^CMake Warning)', said, flags=re.M)[1:] if 'elemetry' in each.split('\n--', 1)[0]]
+        if warned:
+            raise RuntimeError('CMake warns of the libraries inside a program:\n' + warned[0][:3000])
         window(folder / program, shown)
 
         # C++ alone, in a window of Qt Widgets.
