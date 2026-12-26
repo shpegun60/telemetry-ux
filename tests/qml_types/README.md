@@ -19,6 +19,7 @@ description saved by the program itself, which changes that one file; built agai
 | Scenario | It holds |
 | --- | --- |
 | `none` | for any firmware nothing is refused; types the program has not are a mistake of its own, said once and not tried again |
+| `lost` | a program that was built with types and has none, since its linker left them out: it connects to nothing and says why |
 | `refused` | fields, a plot, an array, a recording, a polling Watchlist, pushes, writes, calls and `reconnectInterval` all at work, and the firmware changed under them: one connection, no request of a value at the device; what every element says; the right firmware back |
 | `rows` | each kind of change with its name and the SDK's own line; a refusal is past once the next connection is asked for; `types: ""` |
 | `others`, `undescribed` | another product, a device without a name, one without a description |

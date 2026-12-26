@@ -21,7 +21,7 @@ Then these. The last takes some minutes, for the libraries are built from their 
 
 ```sh
 git clone https://github.com/shpegun60/telemetry-sdk
-git -C telemetry-sdk checkout e8d523456fe3f7c1905ae90951462e181ceb1201
+git -C telemetry-sdk checkout b179c4b17840f73cfcc2d8d7f8f3bf41ce31abce
 git clone https://github.com/shpegun60/telemetry-ux
 git clone https://github.com/shpegun60/cobs
 python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output installed --recording-and-serial --cobs-root cobs

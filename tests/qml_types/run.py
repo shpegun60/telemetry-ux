@@ -54,7 +54,7 @@ with Installed(__doc__) as check:
     if 'no device/descriptor.bin, so values are used by name' not in said:
         raise RuntimeError('telemetry_program() does not say that the values are used by name:\n' + said[-3000:])
     build(project, 'names')
-    scenarios(project, 'none')
+    scenarios(project, 'none', 'lost')
     descriptions = check.out / 'descriptions'
     descriptions.mkdir()
     check.run('descriptions', [project / 'build' / (PROGRAM + SUFFIX), '--descriptions', descriptions])

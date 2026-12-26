@@ -325,6 +325,7 @@ QString TelemetrySession::problem() const
 // the reason would come and go.
 void TelemetrySession::remember()
 {
+	heard_ = true;
 	lookAtRefusal();
 	// In open() the session still tells the reason of before, for the last time.
 	if (openedAnew_)
@@ -609,7 +610,7 @@ bool TelemetrySession::begin()
 		if (!alive)
 			return false;
 		wanted_ = true;
-		asking_ = true;
+		heard_ = false;
 		const bool begun = session_.connectTransport(std::move(transport));
 		if (alive)
 			asked(begun);
@@ -629,30 +630,30 @@ bool TelemetrySession::begin()
 	if (!alive)
 		return false;
 	wanted_ = true;
-	asking_ = true;
+	heard_ = false;
 	const bool begun = session_.connectTcpReference(host, static_cast<quint16>(port_));
 	if (alive)
 		asked(begun);
 	return begun;
 }
 
+// The session says why it does not even begin: types this program has not, or several of which none was
+// said. That is the program's to mend, and no later attempt can. One that has to recover a lost
+// request first is another matter: the same device may be back.
 void TelemetrySession::asked(bool begun)
 {
-	asking_ = false;
-	// What was open before was ended first, and that was no refusal.
-	wanted_ |= begun;
+	if (!begun && heard_ && !session_.recoveryRequired())
+		wanted_ = false;
+	const bool was = trying();
 	keep();
+	if (was != trying())
+		Q_EMIT stateChanged();
 }
 
 // Wanted and not there: made again after a while, where the program asked for it.
 // A device that serves its files only is there, and one that was refused would be again.
 void TelemetrySession::keep()
 {
-	// The session says why it does not even begin: types this program has not, or several of which
-	// none was said. That is the program's to mend, and no later attempt can. One that has to
-	// recover a lost request first is another matter: the same device may be back.
-	if (asking_ && !session_.ready() && !session_.connecting() && !session_.recoveryRequired())
-		wanted_ = false;
 	const bool missing = wanted_ && !session_.ready() && !session_.connecting() && !session_.filesOnly() && !refused_;
 	if (!missing || reconnectInterval_ <= 0)
 		again_.stop();

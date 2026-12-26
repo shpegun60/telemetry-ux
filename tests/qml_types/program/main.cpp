@@ -198,6 +198,23 @@ void none()
 	CHECK(await([&] { return !session.connected(); }));
 }
 
+// Built with types, and its linker left them out: it connects to nothing, says why, and has nothing to save.
+void lost()
+{
+	CHECK(qt::deviceTypes().isEmpty() && qt::detail::expectDeviceTypes());
+	House<house::right> right;
+	Shown shown(bar, QStringLiteral("reconnectInterval: 20"));
+	auto& session = *shown.session;
+	session.setPort(right.port());
+	shown.press("connectionButton");
+	std::printf("  %s\n", qUtf8Printable(session.problem()));
+	CHECK(session.problem().startsWith(QStringLiteral("This program was built with the types of its device, and they did not come into it")));
+	CHECK(shown.text("connectionProblem") == session.problem() && shown.text("connectionState") == QStringLiteral("Not connected") && shown.text("connectionButton") == QStringLiteral("Connect"));
+	CHECK(!session.refused() && !session.savable() && !shown.item("refusalSave") && !shown.item("refusalProblem"));
+	QTest::qWait(150);
+	CHECK(!session.trying() && right.connections == 0);
+}
+
 // Everything a program can want of a device at once, and the firmware changed under it: nothing of
 // a value reaches the new one, counted there. Then the right one is back.
 void refused()
@@ -846,7 +863,7 @@ int main(int argc, char** argv)
 	QCoreApplication::setApplicationName(QStringLiteral("TypesCheck"));
 	ux::useTelemetryStyle();
 	return checks::run("Qml types", application.arguments().value(1),
-	                   {{"none", none}, {"refused", refused}, {"rows", rows}, {"others", others}, {"undescribed", undescribed}, {"life", life}, {"in-bar", inBar}, {"alone", alone}, {"over", over},
+	                   {{"none", none}, {"lost", lost}, {"refused", refused}, {"rows", rows}, {"others", others}, {"undescribed", undescribed}, {"life", life}, {"in-bar", inBar}, {"alone", alone}, {"over", over},
 	                    {"widths", widths}, {"plain", plainWindow}, {"save-fails", saveFails}, {"save", save}, {"updated", updated},
 	                    {"release", release}, {"two", two}, {"unsaid", unsaid}});
 }

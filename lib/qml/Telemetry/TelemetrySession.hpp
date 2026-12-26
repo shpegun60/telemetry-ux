@@ -249,8 +249,8 @@ private:
 	bool refusalPast_ = false;
 	// What deviceChanged() was told for last.
 	bool deviceRefused_ = false, deviceReady_ = false;
-	// The session is being asked for a connection, in this very call.
-	bool asking_ = false;
+	// The session told of a change since this was set to false.
+	bool heard_ = false;
 	// In the order they are made: each is over the one before, and goes first.
 	struct Own {
 		integration::qt::ConnectionSession session;
