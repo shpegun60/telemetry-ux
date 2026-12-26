@@ -4,8 +4,15 @@
 Install.bat and install.sh find a Python and start this. It looks for Qt, says all that is missing at once,
 asks where to and has tools/install_packages.py build it beside: what was there before stays whole until
 the new one is, and one that was stopped begins anew the next time. It changes no variable of the
-environment, no PATH and no registry. One small file of this person's says where the libraries are; the
-Telemetry client looks there:
+environment, no PATH and no registry.
+
+**Nothing is ever deleted or moved away that it did not put there.** What it has put there stands in
+installed-files.json, each file with its SHA-256, and what it is making in a folder .new that it has marked. A
+name says nothing: an sdk without that list, a file more in ours, one that was changed, a link, is somebody
+else's, and then nothing is touched and it is said by name. take_away() alone deletes, file by file, and
+asks for each again.
+
+One small file of this person's says where the libraries are; the Telemetry client looks there:
 
     %LOCALAPPDATA%\\Telemetry\\libraries.json on Windows, ~/.config/Telemetry/libraries.json on Linux
     { "format": 1, "libraries": "C:/Telemetry" }
@@ -13,13 +20,18 @@ Telemetry client looks there:
 With any argument it asks nothing: --to and --qt say what it would ask or look for."""
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import sys
+import tempfile
 import textwrap
+import threading
+import time
 
 UX = Path(__file__).absolute().parents[2]
 HERE = UX.parent
@@ -31,10 +43,16 @@ import install_packages
 WINDOWS = os.name == 'nt'
 EXE = '.exe' if WINDOWS else ''
 LEAST_QT = (6, 12)
-# What is this program's in the folder of the libraries; the note goes last, for it says that the rest is there.
-ITEMS = ('sdk', 'ux', 'training-device' + EXE, 'installed.json')
-# Where the new ones are built, in the folder itself: on the same disk, and allowed where it is.
-BESIDE = '.new'
+# The names it uses in the folder of the libraries; installed.json goes last, for it says that the rest is there.
+FILES = install_packages.FILES
+ITEMS = ('sdk', 'ux', 'training-device' + EXE, FILES, 'installed.json')
+# Where the new ones are built, in the folder itself: on the same disk, and allowed where it is. MARK says that
+# this program made it, and by its time until when it was at work there: it is touched every BEAT seconds.
+BESIDE, MARK = '.new', 'made-by-install.json'
+PROGRAM = 'telemetry-ux/packaging/archive/install.py'
+BEAT, SLACK = 1, 5
+# What it makes in there: the packages, the old ones on their way out, and what only a build needs; and what it notes.
+FOLDERS, NOTES = ('built', 'old', 'sources', 'temporary'), ('ready.json', 'built-files.json', 'old-files.json')
 # The build puts names of up to 160 letters behind it, and Windows takes 259 in all.
 LONGEST = 90
 # A build took 60 MB for a while and 28 stay; with room for another compiler and an older installation beside it.
@@ -97,6 +115,8 @@ class Kit:
     """A Qt, with the tools to build for it, and what it lacks."""
 
     def __init__(self, folder, path, canvas=True):
+        # As it is, whichever way it was typed: it is noted, and read from another folder.
+        folder = install_packages.plain(folder)
         self.folder, self.version, self.lacks = folder, version_of(folder), []
         self.old = numbers(self.version)[:2] < LEAST_QT
         installer = folder.parents[1] if re.fullmatch(r'6(\.\d+)+', folder.parent.name) else None
@@ -131,7 +151,8 @@ class Kit:
 
 
 def path_folders():
-    return [Path(each.strip('"')) for each in os.environ.get('PATH', '').split(os.pathsep) if each.strip('" ')]
+    folders = [Path(each.strip('"')) for each in os.environ.get('PATH', '').split(os.pathsep) if each.strip('" ')]
+    return [each for each in folders if each.is_absolute()]
 
 
 def qt_roots():
@@ -187,27 +208,32 @@ def qt_words(kit):
 
 # --- Where to -------------------------------------------------------------------------------------------
 
-def proposed():
+def usual():
     return Path(os.environ.get('SystemDrive', 'C:') + '\\Telemetry') if WINDOWS else Path.home() / 'Telemetry'
 
 
+def proposed():
+    """The folder of this person's libraries, while they are there; else the usual one."""
+    noted = read(settings() / 'libraries.json').get('libraries')
+    # Nothing is asked of another computer, which may not answer.
+    here = isinstance(noted, str) and os.path.isabs(noted) and not noted.startswith(('//', '\\\\'))
+    return Path(noted) if here and list_of(Path(noted)) is not None else usual()
+
+
 def read(file):
+    """The object in a file of ours; {} for anything else, a link too."""
     try:
+        if not stat.S_ISREG(file.lstat().st_mode):
+            return {}
         found = json.loads(file.read_text(encoding='utf8'))
         return found if isinstance(found, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
-def is_installation(folder):
-    return (folder / 'installed.json').is_file() or (folder / 'ux/lib/cmake/TelemetryUX').is_dir()
-
-
 def folder_of(typed):
-    """The folder that was typed, as a path; Stop with what is wrong with it."""
-    typed = typed.strip().strip('"').strip()
-    if not typed:
-        return proposed()
+    """The folder that was typed, or the one offered, as a path; Stop with what is wrong with it."""
+    typed = typed.strip().strip('"').strip() or str(proposed())
     typed = os.path.expanduser(typed) if typed.startswith('~') else typed
     if WINDOWS and typed.startswith(('\\\\', '//')):
         raise Stop('Qt\'s tools do not build on a network path. Choose a folder on a drive of this computer.')
@@ -232,11 +258,132 @@ def folder_of(typed):
         raise Stop(f'{shown(path)} is a file.')
     if not create_project.may_write(there):
         raise Stop(f'You may not create files in {shown(there)}. Choose another folder.')
-    # Into a folder of something else nothing is put; the archive itself may lie in it.
-    others = [each.name for each in path.iterdir() if each != HERE and each.name not in (BESIDE, *ITEMS)] if path.is_dir() else []
-    if others and path != HERE and not is_installation(path):
-        raise Stop(f'{shown(path)} has other files in it. They stay as they are. Choose a folder of its own, {shown(path / "Telemetry")} for one.')
+    only_ours(path)
     return path
+
+
+# --- What is ours ---------------------------------------------------------------------------------------
+
+def sums(listed):
+    """{path: SHA-256} of a list of files, or None for one that this program cannot have written: it names nothing outside."""
+    files = listed.get('files')
+    if listed.get('format') != 1 or not isinstance(files, dict):
+        return None
+    for path, value in files.items():
+        parts = path.split('/')
+        if parts[0] not in ITEMS or any(part in ('', '.', '..') for part in parts) or re.search(r'[\\:]', path) \
+                or not isinstance(value, str) or not re.fullmatch('[0-9a-f]{64}', value):
+            return None
+    return files
+
+
+def list_of(folder):
+    """The list of what was put into this folder, where it is an installation; None where it is not."""
+    noted = read(folder / 'installed.json')
+    if noted.get('format') != 1 or not all(isinstance(noted.get(name), str) for name in ('sdk', 'ux', 'qt')):
+        return None
+    return sums(read(folder / FILES))
+
+
+def listed(*lists):
+    """Whether something is one of the files of these lists, byte for byte, or a folder of theirs."""
+    folders = {str(parent) for files in lists for path in files for parent in Path(path).parents}
+
+    def is_ours(path, place, info):
+        if stat.S_ISDIR(info.st_mode):
+            return str(Path(path)) in folders
+        if not stat.S_ISREG(info.st_mode):
+            return False
+        if path == FILES:
+            return read(place).get('files') in lists
+        known = {files[path] for files in lists if path in files}
+        return bool(known) and hashlib.sha256(place.read_bytes()).hexdigest() in known
+    return is_ours
+
+
+def made_here(beside, until):
+    """Whether something in .new, which is marked, is of this program: of what is finished, by its list; of what is half made,
+    whether it was made while this program was at work."""
+    old, built = (sums(read(beside / name)) or {} for name in ('old-files.json', 'built-files.json'))
+    in_old, in_built = listed(old), listed(built)
+
+    def is_ours(path, place, info):
+        top, _, rest = path.partition('/')
+        if not rest:
+            return top in FOLDERS if stat.S_ISDIR(info.st_mode) else top in (MARK, *NOTES) and bool(read(place))
+        if top == 'old':
+            return in_old(rest, place, info)
+        if top == 'built' and built:
+            return in_built(rest, place, info)
+        return top in FOLDERS and max(info.st_mtime, info.st_ctime) <= until
+    return is_ours
+
+
+def take_away(place, is_ours, path='', look=False):
+    """Deletes what is_ours says is, and nothing else; look: nothing at all. What stays: [(place, whether it is ours)]. The one
+    function here that deletes: each file is asked for in the moment it goes, and no link is followed."""
+    try:
+        info = place.lstat()
+    except FileNotFoundError:
+        return []
+    if create_project.leads_elsewhere(info):
+        return [(place, False)]
+    try:
+        if stat.S_ISDIR(info.st_mode):
+            inside = sorted(place.iterdir())
+            if not inside and not is_ours(path, place, info):
+                return [(place, False)]
+            stays = [each for name in inside for each in take_away(name, is_ours, f'{path}/{name.name}'.lstrip('/'), look)]
+            if not stays and not look:
+                place.rmdir()
+            return stays
+        if not is_ours(path, place, info):
+            return [(place, False)]
+        if not look:
+            if not os.access(place, os.W_OK):
+                os.chmod(place, 0o600)
+            place.unlink()
+        return []
+    except OSError:
+        # Held by a program, or not to be read: it is not known to be ours, and stays either way.
+        return [(place, not look)]
+
+
+def not_ours(folder):
+    """What stands in the way in this folder and is not known as ours, and what is ours in it: (places, lists)."""
+    beside, lists = folder / BESIDE, []
+    if os.path.lexists(beside):
+        marked = read(beside / MARK) if not create_project.leads_elsewhere(beside.lstat()) else {}
+        if marked.get('program') != PROGRAM:
+            return [beside], []
+        until = (beside / MARK).stat().st_mtime + SLACK
+        strange = [place for place, _ in take_away(beside, made_here(beside, until), look=True)]
+        if strange:
+            return strange, []
+        lists += [files for files in (sums(read(beside / name)) for name in ('old-files.json', 'built-files.json')) if files]
+    own = list_of(folder)
+    lists += [own] if own else []
+    is_ours = listed(*lists)
+    return [place for item in ITEMS for place, _ in take_away(folder / item, is_ours, item, look=True)], lists
+
+
+def only_ours(folder, then='Move it out, or choose another folder.'):
+    """Stop, by name, when anything that would be replaced is not of this program."""
+    if not folder.is_dir():
+        return
+    strange, lists = not_ours(folder)
+    if strange:
+        noted = read(folder / 'installed.json')
+        if folder / 'installed.json' in strange and noted.get('format') == 1 and noted.get('ux'):
+            raise Stop(f'The libraries in {shown(folder)} were put there by hand, by a version before 1.8.0, or their list was changed. Which files are '
+                       'theirs is not known, so all of them stay as they are. Rename that folder, or choose another.')
+        more = f', and {len(strange) - 1} more' if len(strange) > 1 else ''
+        raise Stop(f'{shown(strange[0])}{more}: not put there by this installer, so nothing is changed or deleted in {shown(folder)}. {then}')
+    # Into a folder of something else nothing is put; the archive itself may lie in it, or a build of ours that was stopped.
+    others = [each for each in folder.iterdir() if each != HERE and each.name not in (BESIDE, *ITEMS)]
+    if others and folder != HERE and not lists and not (folder / BESIDE).is_dir():
+        raise Stop(f'{shown(folder)} has other files in it, {others[0].name} for one. They stay as they are. Choose a folder of its own, '
+                   f'{shown(folder / "Telemetry")} for one.')
 
 
 # --- One at a time, and the note ------------------------------------------------------------------------
@@ -268,11 +415,18 @@ def alone():
 
 
 def note(libraries):
-    """Written beside and renamed: whoever reads it finds the old one or the new one."""
+    """Written beside and renamed: whoever reads it finds the old one or the new one. A file of that name that is not this note stays."""
     file = settings() / 'libraries.json'
-    beside = file.with_name(file.name + '.new')
-    beside.write_text(json.dumps({'format': 1, 'libraries': libraries.as_posix()}, indent=2) + '\n', encoding='utf8')
-    os.replace(beside, file)
+    if os.path.lexists(file) and set(read(file)) != {'format', 'libraries'}:
+        raise OSError(0, f'{shown(file)} is something else, and stays')
+    number, beside = tempfile.mkstemp(prefix='libraries-', suffix='.json', dir=file.parent)
+    try:
+        with os.fdopen(number, 'w', encoding='utf8') as new:
+            new.write(json.dumps({'format': 1, 'libraries': libraries.as_posix()}, indent=2) + '\n')
+        os.replace(beside, file)
+    except OSError:
+        os.unlink(beside)
+        raise
 
 
 # --- The build, and into its place ----------------------------------------------------------------------
@@ -285,25 +439,50 @@ def wanted(kit, canvas):
 
 
 def the_same(folder, want):
-    noted = read(folder / 'installed.json')
-    return bool(want['uxRevision']) and all(noted.get(key) == value for key, value in want.items()) and all((folder / item).exists() for item in ITEMS)
+    """Whether all of it is there, of the same commits and choices."""
+    noted, files = read(folder / 'installed.json'), list_of(folder)
+    return bool(want['uxRevision'] and files) and all(noted.get(key) == value for key, value in want.items()) \
+        and all((folder / file).is_file() for file in files)
 
 
-def remove(folder):
-    """A folder with all in it; a file of it that is held or read-only does not stop the rest."""
-    def once_more(act, path, _):
+@contextlib.contextmanager
+def at_work(beside):
+    """While this lasts, the mark in .new is touched: what is made there later than that is somebody else's."""
+    ended = threading.Event()
+
+    def touch():
+        while not ended.wait(BEAT):
+            with contextlib.suppress(OSError):
+                os.utime(beside / MARK)
+    thread = threading.Thread(target=touch, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        ended.set()
+        thread.join()
         with contextlib.suppress(OSError):
-            os.chmod(path, 0o700)
-            act(path)
-    if folder.exists():
-        shutil.rmtree(folder, onerror=once_more)
-    return not folder.exists()
+            os.utime(beside / MARK)
+
+
+def unmake(folders):
+    """The folders that this start has made, the innermost first, as far as nothing is in them."""
+    for folder in folders:
+        try:
+            folder.rmdir()
+        except OSError:
+            return
 
 
 def swap(target):
     """The new ones into their place, the old ones out of it. All or none; and where that was cut off, the rest of it."""
-    built, old = target / BESIDE / 'built', target / BESIDE / 'old'
-    old.mkdir(exist_ok=True)
+    beside = target / BESIDE
+    built, old = beside / 'built', beside / 'old'
+    only_ours(target, 'Move it out and start this file again: the new libraries are built and only have to be put there.')
+    if not old.is_dir():
+        # What is old, and stays known as such when its own list has been moved.
+        (beside / 'old-files.json').write_text(json.dumps({'format': 1, 'files': list_of(target) or {}}), encoding='utf8')
+        old.mkdir()
     moved = []
     try:
         for item in ITEMS:
@@ -321,76 +500,118 @@ def swap(target):
                    'build with it, and start this file again: the new libraries are built and only have to be put there.') from None
 
 
+def clear(target):
+    """.new goes, as far as it is ours; and what stays is said."""
+    beside = target / BESIDE
+    is_ours = made_here(beside, time.time() + SLACK)
+    stays = [each for name in sorted(beside.iterdir(), key=lambda name: (name.name in NOTES, name.name)) if name.name != MARK
+             for each in take_away(name, is_ours, name.name)] if beside.is_dir() else []
+    if not stays:
+        # The mark goes last: cut off before that, what is left is still known as ours.
+        stays = take_away(beside / MARK, is_ours, MARK) or take_away(beside, lambda path, *of: not path)  # itself, and nothing in it
+    theirs, held = ([place for place, ours in stays if ours == which] for which in (False, True))
+    if theirs:
+        say(f'{shown(theirs[0])}{f", and {len(theirs) - 1} more," if len(theirs) > 1 else ""} was not put there by this installer, and stays there.')
+    elif held:
+        say(f'{shown(held[0])} is in use and could not be deleted. The next start does it, or you do.')
+    return not stays
+
+
 def build(target, kit, want, canvas):
     """The packages, whole, in target/.new/built. What an earlier start left there half made goes first."""
     beside = target / BESIDE
-    if not remove(beside):
-        raise Stop(f'{shown(beside)}, left by an earlier start, cannot be removed: a program holds a file in it. Close it and start this file again.')
+    if beside.is_dir() and not clear(target):
+        raise Stop(f'{shown(beside)} is of an earlier start and has to go before a new one. Then start this file again.')
     free = shutil.disk_usage(create_project.first_there(target)).free
     if free < NEEDS_BYTES:
         raise Stop(f'{target.anchor} has {free / 1e6:.0f} MB free. The build needs {NEEDS_BYTES / 1e6:.0f} MB for a while.')
+    made = [folder for folder in (target, *target.parents) if not folder.exists()]
     beside.mkdir(parents=True)
+    (beside / MARK).write_text(json.dumps({'format': 1, 'program': PROGRAM}), encoding='utf8')
     sources = HERE
-    # The compiler and Qt's tools read the sources where they lie, and Downloads may be in a folder called Користувач.
-    if WINDOWS and (not str(HERE).isascii() or len(str(HERE)) > LONGEST):
-        sources = beside / 'sources'
-        for name in ('telemetry-sdk', 'telemetry-ux', 'cobs', 'revisions.json'):
-            copy = shutil.copytree if (HERE / name).is_dir() else shutil.copy2
-            sources.mkdir(exist_ok=True)
-            copy(HERE / name, sources / name)
     environment = dict(os.environ)
-    try:
-        # For this program and what it starts, and for nobody else.
-        os.environ['PATH'] = os.pathsep.join([str(kit.folder / 'bin'), *map(str, kit.tools), environment.get('PATH', '')])
-        for name in ('CC', 'CXX', 'CFLAGS', 'CXXFLAGS', 'LDFLAGS', 'CMAKE_PREFIX_PATH', 'CMAKE_GENERATOR', 'CMAKE_TOOLCHAIN_FILE'):
-            os.environ.pop(name, None)
-        if WINDOWS:
-            (beside / 'temporary').mkdir()
-            os.environ['TMP'] = os.environ['TEMP'] = str(beside / 'temporary')
-        log = settings() / 'install.log'
-        install_packages.UX = sources / 'telemetry-ux'
-        install_packages.PIN = install_packages.UX / '.github/release-pair.json'
-        install_packages.REVISIONS = sources / 'revisions.json'
-        options = ['--qt', str(kit.folder), '--output', str(beside / 'built'), '--sdk-source', str(sources / 'telemetry-sdk'),
-                   '--recording-and-serial', '--cobs-root', str(sources / 'cobs'), '--log', str(log)]
+    with at_work(beside):
         try:
-            install_packages.main(options + ['--without-canvas-painter'] * (not canvas))
-        except SystemExit as error:
-            remove(beside)
-            raise Stop(f'It could not be built. {error}.\nWhat was there before is as it was. All that the compiler said is in\n{shown(log)}\n'
+            # The compiler and Qt's tools read the sources where they lie, and Downloads may be in a folder called Користувач.
+            if WINDOWS and (not str(HERE).isascii() or len(str(HERE)) > LONGEST):
+                sources = beside / 'sources'
+                sources.mkdir()
+                for name in ('telemetry-sdk', 'telemetry-ux', 'cobs', 'revisions.json'):
+                    copy = shutil.copytree if (HERE / name).is_dir() else shutil.copy2
+                    copy(HERE / name, sources / name)
+            # For this program and what it starts, and for nobody else.
+            os.environ['PATH'] = os.pathsep.join([str(kit.folder / 'bin'), *map(str, kit.tools), environment.get('PATH', '')])
+            for name in ('CC', 'CXX', 'CFLAGS', 'CXXFLAGS', 'LDFLAGS', 'CMAKE_PREFIX_PATH', 'CMAKE_GENERATOR', 'CMAKE_TOOLCHAIN_FILE'):
+                os.environ.pop(name, None)
+            if WINDOWS:
+                (beside / 'temporary').mkdir()
+                os.environ['TMP'] = os.environ['TEMP'] = str(beside / 'temporary')
+            log = settings() / 'install.log'
+            install_packages.UX = sources / 'telemetry-ux'
+            install_packages.PIN = install_packages.UX / '.github/release-pair.json'
+            install_packages.REVISIONS = sources / 'revisions.json'
+            install_packages.main(['--qt', str(kit.folder), '--output', str(beside / 'built'), '--sdk-source', str(sources / 'telemetry-sdk'),
+                                   '--recording-and-serial', '--cobs-root', str(sources / 'cobs'), '--log', str(log),
+                                   *['--without-canvas-painter'] * (not canvas)])
+        except (SystemExit, OSError) as error:
+            clear(target)
+            unmake(made)
+            what = getattr(error, 'title', None) or 'It'
+            why = f' {error}.' if isinstance(error, OSError) else ''
+            raise Stop(f'{what} could not be built.{why}\nWhat was there before is as it was. All that the compiler said is in\n{shown(log)}\n'
                        'If you ask about it, send that file.') from None
-    finally:
-        os.environ.clear()
-        os.environ.update(environment)
-    noted = beside / 'built/installed.json'
-    noted.write_text(json.dumps({**read(noted), **want}, indent=2) + '\n', encoding='utf8')
+        finally:
+            os.environ.clear()
+            os.environ.update(environment)
+    built = beside / 'built'
+    install_packages.seal(built, {**read(built / 'installed.json'), **want}, [file for file in list_of(built) if file != 'installed.json'])
+    (beside / 'built-files.json').write_text((built / FILES).read_text(encoding='utf8'), encoding='utf8')
     (beside / 'ready.json').write_text(json.dumps(want), encoding='utf8')
 
 
-def install(target, kit, canvas, again):
+def changes(noted, want, said):
+    """What will be otherwise than it was, in words, before anything is built. said: whether Qt Canvas Painter was asked for or against."""
+    lines = []
+    had, has = noted.get('canvasPainter', True), want['canvasPainter']
+    if had != has:
+        lines.append('They are built with Qt Canvas Painter now, as you said; they were without it. It is under the GPL or comes with a bought Qt.' if has else
+                     'They are built without Qt Canvas Painter now, as you said; they were with it.')
+    elif not has and said is None:
+        lines.append('They stay without Qt Canvas Painter, as they were. --with-canvas-painter changes that.')
+    if noted.get('qt') and noted['qt'] != want['qt']:
+        gone = '' if is_kit(Path(noted['qt'])) else ', which is not there any more'
+        lines.append(f'They were built for the Qt in {shown(noted["qt"])}{gone}. Now it is the one in {shown(want["qt"])}: build your programs anew with it.')
+    return lines
+
+
+def install(target, kit, canvas, said, again):
     want = wanted(kit, canvas)
     version = (UX / 'VERSION').read_text(encoding='ascii').strip()
-    before = read(target / 'installed.json').get('ux', '')
+    # Once more, now that nobody else is at it.
+    only_ours(target)
     # Built by an earlier start, and not put in their place, or not all of it: that is ended first.
     ready = read(target / BESIDE / 'ready.json')
     if ready and (ready == want or (target / BESIDE / 'old').is_dir()):
         swap(target)
-        remove(target / BESIDE)
+        clear(target)
+    noted = read(target / 'installed.json')
     if the_same(target, want) and not again:
         say(f'Telemetry UX {version} is in {shown(target)} already, whole. Nothing is built again.')
+        clear(target)
     else:
-        if before:
-            say(f'Telemetry UX {before} is in {shown(target)}. It stays until the new one is built.')
+        if noted:
+            say(f'Telemetry UX {noted["ux"]} is in {shown(target)}. It stays until the new one is built.')
+            for line in changes(noted, want, said):
+                say(line)
         say('The libraries are built from their sources now. This takes about 3 minutes on a fast computer, once.')
         print(flush=True)
         build(target, kit, want, canvas)
         swap(target)
-    if not remove(target / BESIDE):
-        say(f'{shown(target / BESIDE)} could not be removed. You may delete it.')
+        clear(target)
     try:
         note(target)
     except OSError as error:
-        say(f'Where they are could not be noted ({error.strerror}). In the client\'s window press Its folder... and choose {shown(target)}.')
+        say(f'Where they are could not be noted: {error.strerror}. In the client\'s window press Its folder... and choose {shown(target)}.')
     print(flush=True)
     say(f'Telemetry UX {version} is in {shown(target)}, for the Qt in {shown(kit.folder)}.')
     print(flush=True)
@@ -403,10 +624,13 @@ def install(target, kit, canvas, again):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Builds Telemetry UX and SDK of this archive and puts them where they can stay.')
-    parser.add_argument('--to', metavar='FOLDER', help=f'the folder for the libraries ({proposed()})')
+    parser.add_argument('--to', metavar='FOLDER', help='the folder for the libraries; without it the one they are in, else ' + str(usual()))
     parser.add_argument('--qt', type=Path, metavar='FOLDER', help='the Qt 6.12 kit; without it, it is looked for')
-    parser.add_argument('--without-canvas-painter', action='store_true',
-                        help='without Qt Canvas Painter, which is GPLv3 or bought: the processor draws the plots')
+    painter = parser.add_mutually_exclusive_group()
+    painter.add_argument('--without-canvas-painter', dest='canvas', action='store_false', default=None,
+                         help='without Qt Canvas Painter, which is GPLv3 or bought: the processor draws the plots')
+    painter.add_argument('--with-canvas-painter', dest='canvas', action='store_true',
+                         help='with it, as at first; without a word it stays as it is in the libraries that are there')
     parser.add_argument('--again', action='store_true', help='build it, although the same is there already')
     parser.add_argument('--look', action='store_true', help='only say what is here and what is missing')
     arguments = sys.argv[1:] if argv is None else argv
@@ -415,11 +639,15 @@ def main(argv=None):
         # A folder may have a letter that the console does not.
         if hasattr(stream, 'reconfigure'):
             stream.reconfigure(errors='replace')
-    canvas, target = not args.without_canvas_painter, None
-    try:
-        target = folder_of(args.to) if args.to else None
-        noted = read((target or proposed()) / 'installed.json').get('qt')
-        kit = find_qt(args.qt, Path(noted) if noted else None, canvas)
+    target = None
+
+    def chosen(folder):
+        """(the Qt, whether with Qt Canvas Painter) for this folder: what the libraries in it stand on, unless it is said otherwise."""
+        noted = read(folder / 'installed.json') if list_of(folder) is not None else {}
+        canvas = noted.get('canvasPainter') is not False if args.canvas is None else args.canvas
+        return find_qt(args.qt, Path(noted['qt']) if noted else None, canvas), canvas
+
+    def missing(kit):
         words, good = qt_words(kit)
         if not good or args.look:
             say('This computer has all that is needed.' if good else 'This computer needs 1 more thing.')
@@ -429,10 +657,18 @@ def main(argv=None):
             if not good:
                 print(flush=True)
                 say('Nothing is installed yet. Start this file again when it is there.')
-            return 0 if good else 1
-        say(words)
-        while target is None and arguments:
-            target = folder_of('')
+        else:
+            say(words)
+        return not good
+    try:
+        if arguments and not args.look or args.to:
+            target = folder_of(args.to or '')
+        # Without a Qt it is of no use to ask where to.
+        kit, canvas = chosen(target or proposed())
+        if missing(kit):
+            return 1
+        if args.look:
+            return 0
         while target is None:
             print(flush=True)
             say('Where shall the libraries be? They stay there; your programs point to them.')
@@ -444,9 +680,17 @@ def main(argv=None):
                 target = folder_of(typed)
             except Stop as stop:
                 say(str(stop))
+                continue
+            # The libraries there may stand on another Qt than those of the folder that was offered.
+            other, canvas = chosen(target)
+            if not other or not other.whole() or other.folder != kit.folder:
+                print(flush=True)
+                if missing(other):
+                    return 1
+            kit = other
         print(flush=True)
         with alone():
-            install(target, kit, canvas, args.again)
+            install(target, kit, canvas, args.canvas, args.again)
         return 0
     except Stop as stop:
         print(flush=True)

@@ -4,6 +4,7 @@ with and without --recording-and-serial, the refusal of that option without a CO
 checkout, and the sentence it prints when the SDK checkout is not the pinned revision. MIT.
 
     python3 -B tests/install_packages/run.py"""
+import hashlib
 import importlib.util
 import json
 import os
@@ -46,6 +47,15 @@ def main():
                                   '--output', str(folder / 'out'), '--recording-and-serial'],
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf8')
         expect(refused.returncode == 2 and '--cobs-root' in refused.stderr, 'serial without a COBS checkout is refused in words')
+        made = folder / 'made'
+        (made / 'sdk').mkdir(parents=True)
+        (made / 'sdk/VERSION').write_bytes(b'1')
+        (made / 'sdk/somebody else.txt').write_bytes(b'2')
+        tool.seal(made, {'format': 1}, ['sdk/VERSION'])
+        said = (made / 'installed.json').read_bytes()
+        expect(json.loads(said) == {'format': 1} and json.loads((made / tool.FILES).read_text(encoding='utf8')) == {'format': 1, 'files': {
+            'sdk/VERSION': hashlib.sha256(b'1').hexdigest(), 'installed.json': hashlib.sha256(said).hexdigest()}},
+               'the list has what was put there with its SHA-256, and nothing that stands beside it')
         repo = folder / 'sdk'
         repo.mkdir()
         git = ['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t']
