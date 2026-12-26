@@ -280,7 +280,7 @@ def main():
         command = '    TelemetryCommand { id: restart; session: Device; path: "system/Restart" }\n'
         after('Main.qml', command, field + '    Timer { interval: 200; running: true; repeat: true; onTriggered: if (uptime.available)'
               ' console.log("uptime", uptime.text, uptime.unit, "missing", Device.missing.length) }\n')
-        after('Main.qml', '        Label { text: temperature.text + " " + temperature.unit; font.pointSize: Type.heading * 2 }\n', label)
+        after('Main.qml', 'Theme.textMuted // quiet: it is not read now\n        }\n', label)
         after('Device.qml', '    reconnectInterval: 2000\n', automatic)
         run('cmake --build --preset here', project)
         started, port = device()

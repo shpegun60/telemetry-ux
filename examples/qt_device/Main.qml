@@ -18,12 +18,15 @@ TelemetryWindow {
     ColumnLayout {
         anchors { fill: parent; margins: Type.padding }
         TelemetryConnectionBar { session: Device; Layout.fillWidth: true; links: [SerialLink {}] }
-        Label { text: temperature.text + " " + temperature.unit; font.pointSize: Type.heading * 2 }
+        Label {
+            text: temperature.text + " " + temperature.unit; font.pointSize: Type.heading * 2
+            color: temperature.status === Telemetry.Ok ? Theme.textPrimary : Theme.textMuted // quiet: it is not read now
+        }
         Label { text: Rules.mood(temperature.value, limit.value) }
         RowLayout {
             Slider {
                 from: limit.low ?? 0; to: limit.high ?? 1; value: limit.wanted ?? 0
-                enabled: limit.writable
+                enabled: limit.writable && limit.value !== undefined
                 onMoved: limit.write(value)
             }
             Label { text: limit.text + " " + limit.unit }
