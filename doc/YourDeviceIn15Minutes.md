@@ -527,6 +527,9 @@ the project needs. A colleague installs the libraries as in step 1 and makes tha
 }
 ```
 
+`device/descriptor.bin`, where the project has one, goes into git too: a colleague builds with it and needs no device. Nothing in it is of your
+unit alone, neither its number nor its name. When two people changed it, git cannot merge the two: take the one that the device has now, and build.
+
 ## A second device
 
 A second file like `Device.qml`, `Hall.qml`, named in the same line of `CMakeLists.txt`, and a bar of its own that remembers under a
