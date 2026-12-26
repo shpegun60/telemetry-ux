@@ -60,7 +60,15 @@ function(telemetry_program target)
     set_target_properties(${target} PROPERTIES WIN32_EXECUTABLE "$<NOT:$<CONFIG:Debug>>")
     # Without a description it makes nothing, asks for nothing and says so. With one it also holds
     # the names in the program's QML, C++ and JavaScript against it.
-    telemetry_device_types(${target})
+    # They are made where the program is.
+    get_target_property(_folder ${target} SOURCE_DIR)
+    if(_folder STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+        telemetry_device_types(${target})
+    elseif(EXISTS "${_folder}/device/descriptor.bin")
+        message(FATAL_ERROR "telemetry_program(${target}): the types of its device, "
+            "${_folder}/device/descriptor.bin, are made where the program is. Put this line into "
+            "${_folder}/CMakeLists.txt")
+    endif()
 endfunction()
 
 # Whether a QML file says `pragma Singleton`.
