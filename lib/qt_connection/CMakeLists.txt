@@ -14,8 +14,7 @@ add_library(telemetry_ux_qt_connection STATIC
     Telemetry/UX/TreeCopy.hpp Telemetry/UX/DeviceFileLive.cpp
     Telemetry/UX/DeviceFileLive.hpp Telemetry/UX/CapabilityContent.cpp
     Telemetry/UX/CapabilityContent.hpp Telemetry/UX/ModbusMapContent.cpp
-    Telemetry/UX/ModbusMapContent.hpp Telemetry/UX/SessionProblems.cpp
-    Telemetry/UX/SessionProblems.hpp Telemetry/UX/FileStatusWords.cpp
+    Telemetry/UX/ModbusMapContent.hpp Telemetry/UX/FileStatusWords.cpp
     Telemetry/UX/FileStatusWords.hpp)
 add_library(TelemetryUX::qt_connection ALIAS telemetry_ux_qt_connection)
 set_target_properties(telemetry_ux_qt_connection PROPERTIES EXPORT_NAME qt_connection AUTOMOC ON)
@@ -40,5 +39,5 @@ install(FILES
     Telemetry/UX/QtConnectionBinding.hpp Telemetry/UX/DeviceFilesModel.hpp Telemetry/UX/DeviceFileTransfers.hpp
     Telemetry/UX/DescriptorContent.hpp Telemetry/UX/TelemetryCodecs.hpp Telemetry/UX/ValuesContent.hpp
     Telemetry/UX/DeviceFileLive.hpp Telemetry/UX/CapabilityContent.hpp Telemetry/UX/ModbusMapContent.hpp
-    Telemetry/UX/SessionProblems.hpp Telemetry/UX/FileStatusWords.hpp
+    Telemetry/UX/FileStatusWords.hpp
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/UX")

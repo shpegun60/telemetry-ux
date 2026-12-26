@@ -1,0 +1,65 @@
+/*
+ * @file SessionLog.hpp
+ * @brief What a TelemetrySession writes into its log by itself; not installed.
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ *
+ * - One line for each connection that is made, with the device's name in it once it has said it, and one for
+ *   each that ends. One that is lost is a problem; while the session tries again it is one line, not one for
+ *   each attempt.
+ * - What the elements name and the device does not have, as a problem.
+ * - Each write and each call of the elements: quick writes of one value join, a refusal never does.
+ */
+#ifndef TELEMETRY_UX_SESSION_LOG_HPP
+#define TELEMETRY_UX_SESSION_LOG_HPP
+#pragma once
+#include "TelemetryLog.hpp"
+#include <Telemetry/UX/Status.hpp>
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QObject>
+
+namespace telemetry::ux {
+class TelemetrySession;
+struct WriteNews;
+
+// A call from its being made to its end.
+struct LoggedCall {
+	bool command = true;
+	QString path, request;
+	quint64 number = 0;
+	QElapsedTimer begun;
+};
+
+class SessionLog final : public QObject {
+public:
+	// again: open() of this session makes the connection anew, so its problem has the link.
+	SessionLog(TelemetrySession& session, bool again);
+
+	TelemetryLog& log() { return log_; }
+	// open() was asked for: where the device is.
+	void opening(const QString& where);
+	// It could not even begin; or close() was called while it was being tried.
+	void refused(const QString& why);
+	void cancelled();
+	void wrote(const WriteNews& news);
+	void began(LoggedCall& call);
+	// words: "refused · ...", or how else it was not done or is not known; not looked at when it was.
+	void ended(const LoggedCall& call, Outcome outcome, const QString& words, const QString& answer = {});
+
+private:
+	void look();
+	void name();
+	void missing();
+	void say(int severity, const QString& text, const QString& key = {});
+	void post(const LoggedCall& call, Outcome outcome, const QString& words, const QString& answer);
+
+	TelemetrySession& session_;
+	TelemetryLog log_;
+	SessionProblems* connection_ = nullptr;
+	// asked_: open() was called, and nothing has come of it yet.
+	bool there_ = false, named_ = false, asked_ = false;
+	quint64 connections_ = 0, calls_ = 0;
+};
+
+} // namespace telemetry::ux
+#endif

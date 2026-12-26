@@ -6,6 +6,7 @@
  */
 #include "TelemetrySession.hpp"
 #include "ArrayReader.hpp"
+#include "SessionLog.hpp"
 #include "TelemetryLink.hpp"
 #include "Telling.hpp"
 #include <Telemetry/UX/NumberArrays.hpp>
@@ -53,6 +54,8 @@ void TelemetrySession::prepare()
 	connect(&session_, &ConnectionSession::admissionChanged, this, &TelemetrySession::findArrays);
 	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::deviceChanged);
 	connect(provider_, &DynamicConfiguratorProvider::stateChanged, this, &TelemetrySession::putWatchPaths);
+	// Last: it writes down what all of the above has made of a change.
+	sessionLog_ = std::make_unique<SessionLog>(*this, bool(own_));
 }
 
 TelemetrySession::~TelemetrySession()
@@ -190,6 +193,7 @@ ValueReader* TelemetrySession::reader()
 	reader_->setInterval(fieldInterval_);
 	// What the panels' Watchlist reads often enough is not asked for again.
 	reader_->share([panels = provider_](WatchKey key) { return panels->polls(key) ? panels->watchIntervalMs() : -1; });
+	reader_->tellWrites([this](const WriteNews& news) { sessionLog_->wrote(news); });
 	connect(provider_, &DynamicConfiguratorProvider::watchCompleted, reader_, &ValueReader::arrived);
 	connect(provider_, &DynamicConfiguratorProvider::stateChanged, reader_, &ValueReader::later);
 	return reader_;
@@ -303,6 +307,11 @@ DynamicConfiguratorProvider* TelemetrySession::provider() const
 	return provider_;
 }
 
+TelemetryLog* TelemetrySession::log() const
+{
+	return &sessionLog_->log();
+}
+
 ConnectionSession* TelemetrySession::connection()
 {
 	return &session_;
@@ -313,6 +322,8 @@ void TelemetrySession::refuse(const QString& why)
 	if (refusal_ == why)
 		return;
 	refusal_ = why;
+	if (!why.isEmpty())
+		sessionLog_->refused(why);
 	Q_EMIT stateChanged();
 }
 
@@ -381,6 +392,8 @@ bool TelemetrySession::begin()
 		if (!alive)
 			return false;
 		wanted_ = true;
+		if (openedAnew_)
+			sessionLog_->opening(link_->label());
 		const bool begun = session_.connectTransport(std::move(transport));
 		if (alive)
 			keep();
@@ -400,6 +413,8 @@ bool TelemetrySession::begin()
 	if (!alive)
 		return false;
 	wanted_ = true;
+	if (openedAnew_)
+		sessionLog_->opening(QStringLiteral("%1:%2").arg(host).arg(port_));
 	const bool begun = session_.connectTcpReference(host, static_cast<quint16>(port_));
 	if (alive)
 		keep();
@@ -440,6 +455,7 @@ void TelemetrySession::close()
 {
 	if (!own_)
 		return;
+	sessionLog_->cancelled();
 	wanted_ = false;
 	again_.stop();
 	const QPointer<TelemetrySession> alive(this);
@@ -455,6 +471,7 @@ DynamicConfiguratorProvider* TelemetrySession::newProvider()
 {
 	auto* provider = binding_.createProvider();
 	provider->setDeviceName(deviceName());
+	log()->follow(provider);
 	connect(this, &TelemetrySession::deviceChanged, provider,
 	        [this, provider] { provider->setDeviceName(deviceName()); });
 	return provider;

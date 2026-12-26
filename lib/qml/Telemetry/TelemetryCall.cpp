@@ -5,7 +5,9 @@
  * SPDX-License-Identifier: MIT
  */
 #include "TelemetryCall.hpp"
+#include "SessionLog.hpp"
 #include "Telling.hpp"
+#include <Telemetry/UX/SchemaText.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
 #include <integration/qt/Values.hpp>
 #include <QtCore/QCoreApplication>
@@ -50,6 +52,18 @@ QVariant exact(const QVariant& value)
 		default: return value;
 	}
 }
+
+// "(2, 3)": the request as the log writes it, in the order the device declares.
+QString requested(const integration::qt::ConnectionStorage& device, const QString& path, const QVariant& request)
+{
+	const auto name = path.toUtf8();
+	const auto* endpoint = device.schema.findEndpoint(std::string_view(name.constData(), std::size_t(name.size())));
+	QByteArray bytes;
+	if (!endpoint || !integration::qt::encodeValue(device.schema, endpoint->typeId, request, bytes) || bytes.isEmpty())
+		return {};
+	const auto view = device.schema.view(endpoint->typeId, {reinterpret_cast<const std::byte*>(bytes.constData()), std::size_t(bytes.size())});
+	return view ? schema_text::callText(device.schema, view.value) : QString{};
+}
 } // namespace
 
 // What the device answered, owned: the session's own views end with its callback.
@@ -60,12 +74,27 @@ struct TelemetryCall::Answer {
 	std::uint8_t dispatch = 0, endpoint = 0;
 	bool accepted = false, succeeded = false;
 	QVariant response;
+	// Its line in the log of the session it was made over, which may be another by then.
+	QPointer<SessionLog> log;
+	LoggedCall logged;
+	std::weak_ptr<integration::qt::ConnectionStorage> device;
+	QString said;
 };
 
 TelemetryCall::TelemetryCall(Kind kind, QObject* parent) : SessionElement(parent), kind_(kind)
 {}
 
-TelemetryCall::~TelemetryCall() = default;
+TelemetryCall::~TelemetryCall()
+{
+	giveUp();
+}
+
+// The device may still run it, and nobody here will hear how it ended.
+void TelemetryCall::giveUp()
+{
+	if (asked_ && asked_->log && asked_->logged.number)
+		asked_->log->ended(asked_->logged, Outcome::Unknown, said("not known · nobody waited for the answer"));
+}
 
 void TelemetryCall::moved()
 {
@@ -85,6 +114,7 @@ void TelemetryCall::lost()
 // What was asked of another path or session: its answer is not this one's.
 void TelemetryCall::drop()
 {
+	giveUp();
 	asked_.reset();
 	telling_ = false;
 	lookLater();
@@ -173,6 +203,9 @@ bool TelemetryCall::ask(const QVariant& request)
 		auto state = state_;
 		state.outcome = Outcome::Refused;
 		state.outcomeText = said("The previous call is still on its way.");
+		if (asked_->log)
+			asked_->log->ended({kind_ == Kind::Command, path_, {}, 0, {}}, Outcome::Refused,
+			                   status_words::because(said("not sent"), state.outcomeText, path_));
 		take(state);
 		return false;
 	}
@@ -188,11 +221,19 @@ bool TelemetryCall::ask(const QVariant& request)
 		return false;
 	const auto answer = std::make_shared<Answer>();
 	answer->to = this;
+	answer->logged.command = kind_ == Kind::Command;
+	answer->logged.path = path_;
+	if (session() && session()->connected()) {
+		answer->log = session()->sessionLog_.get();
+		answer->device = session()->connection()->storage();
+	}
 	QString why = state_.available && session() ? QString{}
 	              : !state_.problem.isEmpty() ? state_.problem
 	                                          : said("It names no call: session and path say which.");
 	if (why.isEmpty()) {
 		const auto value = request.userType() == qMetaTypeId<QJSValue>() ? request.value<QJSValue>().toVariant() : request;
+		if (const auto device = answer->device.lock())
+			answer->logged.request = requested(*device, path_, value);
 		QString problem;
 		const auto submitted = session()->connection()->endpoint(path_).call(
 		    value,
@@ -204,8 +245,11 @@ bool TelemetryCall::ask(const QVariant& request)
 			    answer->endpoint = operation.endpointStatus;
 			    answer->accepted = operation.accepted();
 			    answer->succeeded = operation.succeeded();
-			    if (result.hasValue())
+			    if (result.hasValue()) {
 				    answer->response = exact(integration::qt::toVariant(result.value));
+				    if (const auto device = answer->device.lock())
+					    answer->said = schema_text::callText(device->schema, result.value, true);
+			    }
 			    // The session is in the middle of its work: told after it.
 			    if (answer->to)
 				    QTimer::singleShot(0, answer->to.data(), [answer] { answer->to->answered(answer); });
@@ -216,12 +260,16 @@ bool TelemetryCall::ask(const QVariant& request)
 	}
 	asked_ = answer;
 	if (!why.isEmpty()) {
+		if (answer->log)
+			answer->log->ended(answer->logged, Outcome::Refused, status_words::because(said("not sent"), why, path_));
 		QTimer::singleShot(0, this, [this, answer, why] {
 			if (asked_ == answer)
 				end(Outcome::Refused, why);
 		});
 		return false;
 	}
+	if (answer->log)
+		answer->log->began(answer->logged);
 	auto state = state_;
 	state.busy = true;
 	state.outcome = Outcome::None;
@@ -238,6 +286,14 @@ void TelemetryCall::answered(const std::shared_ptr<Answer>& answer)
 	                     : !answer->succeeded                              ? Outcome::Refused
 	                     : answer->accepted                                ? Outcome::Accepted
 	                                                                       : Outcome::Done;
+	if (answer->log)
+		answer->log->ended(answer->logged, outcome,
+		                   outcome == Outcome::Unknown
+		                       ? said("not confirmed · the reply was lost, and it may have run")
+		                       : status_words::because(answer->status == client::Status::Ok ? said("refused") : said("not sent"),
+		                                               status_words::why(answer->status, answer->operation, answer->dispatch, answer->endpoint),
+		                                               path_),
+		                   answer->said);
 	end(outcome,
 	    outcome == Outcome::Accepted ? said("the device took it, and has not said it is finished")
 	                        : status_words::why(answer->status, answer->operation, answer->dispatch, answer->endpoint),

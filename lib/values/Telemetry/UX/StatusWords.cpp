@@ -232,4 +232,13 @@ QString said(client::Status status, client::Operation operation, std::uint8_t di
 	return protocol_terms::with(why(status, operation, dispatchCode, endpointCode),
 	                         term(status, operation, dispatchCode, endpointCode));
 }
+
+QString because(const QString& verb, QString why, const QString& path)
+{
+	if (why.endsWith(QLatin1Char('.')))
+		why.chop(1);
+	if (!why.startsWith(path) && why.size() > 1 && why[1].isLower())
+		why[0] = why[0].toLower();
+	return verb + QStringLiteral(" · ") + why;
+}
 } // namespace telemetry::ux::status_words

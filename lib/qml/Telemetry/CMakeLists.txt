@@ -14,6 +14,8 @@ qt_add_qml_module(telemetry_ux_qml STATIC NO_PLUGIN NO_CACHEGEN
     SOURCES TelemetrySession.cpp TelemetrySession.hpp SessionElement.cpp SessionElement.hpp Telling.hpp TelemetryStates.hpp TelemetryLink.hpp
             TelemetryField.cpp TelemetryField.hpp
             TelemetryCall.cpp TelemetryCall.hpp TelemetryTraces.cpp TelemetryTraces.hpp
+            TelemetryLog.cpp TelemetryLog.hpp SessionLog.cpp SessionLog.hpp TelemetryProblem.cpp TelemetryProblem.hpp
+            LogTypes.hpp
             Program.cpp Program.hpp
             TelemetryArray.cpp TelemetryArray.hpp ArrayReader.cpp ArrayReader.hpp TelemetryArrayView.cpp TelemetryArrayView.hpp
             TelemetryArrayStep.cpp TelemetryArrayStep.hpp StepUnits.cpp StepUnits.hpp
@@ -45,6 +47,8 @@ install(TARGETS telemetry_ux_qml telemetry_ux_qml_registration ${_telemetry_ux_s
     OBJECTS DESTINATION "${CMAKE_INSTALL_LIBDIR}/telemetry-ux/objects")
 install(EXPORT TelemetryUXSessionTargets NAMESPACE TelemetryUX::
     DESTINATION "${_telemetry_ux_package_dir}")
+install(FILES TelemetryLog.hpp TelemetryProblem.hpp
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry")
 install(FILES Program.hpp TelemetrySession.hpp SessionElement.hpp TelemetryLink.hpp TelemetryField.hpp TelemetryCall.hpp TelemetryTraces.hpp TelemetryArray.hpp TelemetryArrayView.hpp TelemetryArrayStep.hpp
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry")
 install(FILES TelemetryWindow.qml TelemetryPlot.qml TelemetryArrayPlot.qml TelemetryArrayPanel.qml ArrayChooser.qml TelemetryConnectionBar.qml ConnectionMemory.js

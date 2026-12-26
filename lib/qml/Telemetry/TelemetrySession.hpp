@@ -19,6 +19,7 @@
 #ifndef TELEMETRY_UX_TELEMETRY_SESSION_HPP
 #define TELEMETRY_UX_TELEMETRY_SESSION_HPP
 #pragma once
+#include <Telemetry/TelemetryLog.hpp>
 #include <Telemetry/UX/QtConnectionBinding.hpp>
 #include <Telemetry/UX/QuietClose.hpp>
 #include <Telemetry/UX/Status.hpp>
@@ -33,6 +34,7 @@
 
 namespace telemetry::ux {
 class ArrayReader;
+class SessionLog;
 class TelemetryArray;
 class TelemetryField;
 class TelemetryLink;
@@ -84,6 +86,10 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// What the panels take. The panels of one provider share its selection,
 	// Watchlist, Plot and Batch; newProvider() gives one with its own.
 	Q_PROPERTY(telemetry::ux::DynamicConfiguratorProvider* provider READ provider CONSTANT)
+	// What happened and what is wrong now, from the session's first moment: the connection, every write and
+	// call of the elements and of the panels, and what the program adds itself. Shown by a
+	// TelemetryLogPanel { log: dev.log }. May still change.
+	Q_PROPERTY(telemetry::ux::TelemetryLog* log READ log CONSTANT)
 	// Put into the Watchlist as typed in its "+" row, once the first device is
 	// there: a struct's or a group's path gives all its values, one this device
 	// has not a row that says so. What the person does with the list after
@@ -138,6 +144,7 @@ public:
 	QString deviceName() const;
 	QStringList missing() const;
 	DynamicConfiguratorProvider* provider() const;
+	TelemetryLog* log() const;
 	integration::qt::ConnectionSession* connection();
 
 	// Connects to host and port; false, with problem saying why, when they name
@@ -169,6 +176,7 @@ private:
 	friend class SessionElement;
 	friend class TelemetryField;
 	friend class TelemetryArray;
+	friend class TelemetryCall;
 	friend class TelemetryTraces;
 	friend class TelemetryRecorder;
 	void refuse(const QString& why);
@@ -207,6 +215,7 @@ private:
 	DynamicConfiguratorProvider* provider_ = nullptr;
 	ValueReader* reader_ = nullptr;
 	ArrayReader* arrays_ = nullptr;
+	std::unique_ptr<SessionLog> sessionLog_;
 	QString host_ = QStringLiteral("127.0.0.1");
 	QString refusal_;
 	// Why the last attempt ended, while it is made again (problem).

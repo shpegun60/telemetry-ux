@@ -274,9 +274,15 @@ void ValueReader::follow(std::shared_ptr<integration::qt::ConnectionStorage> dev
 		it->taken.reset();
 		it->changed = true;
 	}
-	writes_.clear();
+	const auto unsent = std::exchange(writes_, {});
+	const auto onWay = std::exchange(onWay_, std::nullopt);
+	const bool sent = std::exchange(sent_, false);
 	writing_.clear();
-	sent_ = false;
+	if (onWay)
+		tell(*onWay, sent ? Outcome::Unknown : Outcome::Refused,
+		     sent ? said("not confirmed · the connection ended; it may have been written") : said("not sent · the connection ended"));
+	for (const auto& write : unsent)
+		tell(write, Outcome::Refused, said("not sent · the connection ended"));
 }
 
 // Each value at the shortest interval anyone asks for.
@@ -506,9 +512,11 @@ QString ValueReader::write(const QString& path, const QVariant& value)
 	if (at == watched_.end())
 		return said("No device is connected.");
 	// Kept with the path: the next reading leaves it said.
-	const auto refused = [&at](const QString& why) {
+	const auto refused = [&](const QString& why) {
 		at->state.writeOutcome = Outcome::Refused;
 		at->state.writeOutcomeText = why;
+		if (device_)
+			tell({path, {}, {}, value.toString(), ++written_, {}}, Outcome::Refused, status_words::because(said("not sent"), why, path));
 		return why;
 	};
 	if (!device_)
@@ -524,12 +532,16 @@ QString ValueReader::write(const QString& path, const QVariant& value)
 	if (!bits.refusal.isEmpty())
 		return refused(bits.refusal);
 	// The newest of several to one path is the one that matters.
-	const Write write{path, bits.bits, shown(target, bits.bits).value};
+	const auto wanted = shown(target, bits.bits);
+	Write write{path, bits.bits, wanted.value, wanted.text, 0, {}};
 	const auto waiting = std::find_if(writes_.begin(), writes_.end(), [&path](const Write& each) { return each.path == path; });
-	if (waiting != writes_.end())
+	if (waiting != writes_.end()) {
+		write.number = waiting->number;
 		*waiting = write;
-	else
+	} else {
+		write.number = ++written_;
 		writes_.append(write);
+	}
 	at->state.writeOutcome = Outcome::None;
 	at->state.writeOutcomeText.clear();
 	// Sent from a turn of its own: this may be one of the session's.
@@ -544,9 +556,14 @@ void ValueReader::sendNext()
 {
 	if (!device_ || !writing_.isEmpty() || writes_.isEmpty())
 		return;
-	const auto write = writes_.takeFirst();
+	auto write = writes_.takeFirst();
+	if (!write.begun.isValid()) {
+		write.begun.start();
+		tell(write, Outcome::None, said("writing…"));
+	}
 	writing_ = write.path;
 	writingValue_ = write.value;
+	onWay_ = write;
 	const auto& value = on(write.path);
 	if (watch_key::isWhole(value.key())) {
 		send(write, {});
@@ -558,10 +575,11 @@ void ValueReader::sendNext()
 		if (failure.isEmpty())
 			send(write, bytes);
 		else
-			written(write, Outcome::Refused, said("%1 could not be read first: %2").arg(write.path, failure));
+			written(write, Outcome::Refused, said("%1 could not be read first: %2").arg(write.path, failure), "not sent");
 	});
 	if (!asked) {
 		writing_.clear();
+		onWay_.reset();
 		writes_.prepend(write);
 		QTimer::singleShot(soonMs, this, &ValueReader::later);
 	}
@@ -593,7 +611,7 @@ void ValueReader::send(const Write& write, const QByteArray& field)
 	else {
 		// An answer shorter than the value's place in it: nothing of it was set, and
 		// nothing is sent or said to be done.
-		written(write, Outcome::Refused, said("The device's answer could not be read."));
+		written(write, Outcome::Refused, said("The device's answer could not be read."), "not sent");
 		return;
 	}
 	// The device has it already: there is nothing to send.
@@ -619,7 +637,7 @@ void ValueReader::send(const Write& write, const QByteArray& field)
 				                       why.isEmpty()                                       ? Outcome::Done
 				                       : reply->status == client::Status::OutcomeUnknown ? Outcome::Unknown
 				                                                                           : Outcome::Refused,
-				                       why);
+				                       why, reply->status == client::Status::Ok ? "refused" : "not sent");
 			    });
 	    });
 	if (submitted) {
@@ -630,21 +648,43 @@ void ValueReader::send(const Write& write, const QByteArray& field)
 	}
 	if (passes(submitted.status)) {
 		writing_.clear();
-		// Unless a newer one of that path waits already.
-		if (std::none_of(writes_.cbegin(), writes_.cend(), [&write](const Write& each) { return each.path == write.path; }))
+		onWay_.reset();
+		// Unless a newer one of that path waits already: that goes in its place.
+		const auto newer = std::find_if(writes_.begin(), writes_.end(), [&write](const Write& each) { return each.path == write.path; });
+		if (newer == writes_.end()) {
 			writes_.prepend(write);
+		} else {
+			newer->number = write.number;
+			newer->begun = write.begun;
+		}
 		QTimer::singleShot(soonMs, this, &ValueReader::later);
 		return;
 	}
-	written(write, Outcome::Refused, status_words::why(submitted.status));
+	written(write, Outcome::Refused, status_words::why(submitted.status), "not sent");
+}
+
+void ValueReader::tellWrites(std::function<void(const WriteNews& news)> hear)
+{
+	hear_ = std::move(hear);
+}
+
+void ValueReader::tell(const Write& write, Outcome outcome, const QString& words) const
+{
+	if (hear_)
+		hear_({write.number, write.path, write.text, outcome, words, write.begun.isValid() ? write.begun.elapsed() : 0});
 }
 
 // Made or refused, what the device has now is read: until then the value goes on
 // being the one before, and the control stands where it was put.
-void ValueReader::written(const Write& write, Outcome outcome, const QString& problem)
+void ValueReader::written(const Write& write, Outcome outcome, const QString& problem, const char* verb)
 {
 	writing_.clear();
+	onWay_.reset();
 	sent_ = false;
+	const auto words = outcome == Outcome::Done      ? said("written")
+	                   : outcome == Outcome::Unknown ? said("not confirmed · the reply was lost; it may have been written")
+	                                                 : status_words::because(said(verb), problem, write.path);
+	tell(write, outcome, words);
 	if (const auto at = watched_.find(write.path); at != watched_.end()) {
 		at->state.writeOutcome = outcome;
 		at->state.writeOutcomeText = problem;
@@ -655,7 +695,8 @@ void ValueReader::written(const Write& write, Outcome outcome, const QString& pr
 	}
 	const auto field = watch_key::field(on(write.path).key());
 	// Not asked or not answered, the next reading of its lane tells.
-	(void)readField(field, [this, field](const QByteArray& bytes, const QString& failure, qint64 begunNs) {
+	const bool turnedDown = outcome == Outcome::Refused;
+	(void)readField(field, [this, field, write, words, turnedDown](const QByteArray& bytes, const QString& failure, qint64 begunNs) {
 		if (!failure.isEmpty())
 			return;
 		const auto keys = byKey_.uniqueKeys();
@@ -667,6 +708,8 @@ void ValueReader::written(const Write& write, Outcome outcome, const QString& pr
 			if (qsizetype(value.offset) + value.type.width <= bytes.size() &&
 			    bits.assign(reinterpret_cast<const std::byte*>(bytes.constData()) + value.offset, value.type.width))
 				take(key, bits, {}, begunNs);
+			if (turnedDown && value.path == write.path)
+				tell(write, Outcome::Refused, words + QStringLiteral(" · ") + said("it holds %1").arg(shown(value, bits).text));
 		}
 	});
 	lookLater();

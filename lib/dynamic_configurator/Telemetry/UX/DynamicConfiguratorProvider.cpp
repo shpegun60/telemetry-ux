@@ -1128,7 +1128,8 @@ struct DynamicConfiguratorProvider::Impl {
 		enum class Fill { None, ReadBack, Response } fill = Fill::None;
 	};
 	Logged action, watchAction, refusedAction;
-	quint64 loggedSerial = 0;
+	// One count for every provider there is: two of them may write to one Log.
+	static inline quint64 loggedSerial = 0;
 	// Outcomes taken off the queue in this turn, published once the state is.
 	QList<QVariantMap> logged;
 	Logged startLogged(int category, const QString& kind, const QString& path, const QString& values)

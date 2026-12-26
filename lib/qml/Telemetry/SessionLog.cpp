@@ -1,0 +1,189 @@
+/*
+ * @file SessionLog.cpp
+ * @brief What a TelemetrySession writes into its log by itself.
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ */
+#include "SessionLog.hpp"
+#include "TelemetrySession.hpp"
+#include <Telemetry/UX/SessionProblems.hpp>
+#include <Telemetry/UX/ValueReader.hpp>
+#include <QtCore/QLocale>
+#include <QtCore/QPointer>
+#include <utility>
+
+namespace telemetry::ux {
+using integration::qt::ConnectionSession;
+
+namespace {
+const QString connectionKey = QStringLiteral("session.connection");
+const QString missingKey = QStringLiteral("session.missing");
+
+// "written · 2.6 s": how long, of what was seen under way.
+QString timed(const QString& words, qint64 ms)
+{
+	return ms < LogModel::progressThresholdMs
+	           ? words
+	           : TelemetryLog::tr("%1 · %2 s").arg(words, QLocale().toString(double(ms) / 1000.0, 'f', 1));
+}
+} // namespace
+
+SessionLog::SessionLog(TelemetrySession& session, bool again) : session_(session)
+{
+	auto* connection = session.connection();
+	there_ = connection->ready() || connection->filesOnly();
+	named_ = there_;
+	log_.lines()->setDevice(session.deviceName());
+	// Before the problems hear of it: a connection that is back is said as that, not as the end of a problem.
+	connect(connection, &ConnectionSession::stateChanged, this, &SessionLog::look);
+	connection_ = log_.follow(connection);
+	connection_->setEndSaid(true);
+	connect(&session, &TelemetrySession::stateChanged, this, &SessionLog::look);
+	connect(&session, &TelemetrySession::deviceChanged, this, &SessionLog::name);
+	connect(&session, &TelemetrySession::missingChanged, this, &SessionLog::missing);
+	log_.follow(session.provider());
+	if (again) {
+		connection_->setAgainText(TelemetryLog::tr("Connect again"));
+		connect(log_.problems(), &ProblemsModel::fixAsked, this, [this](const QString& key) {
+			if (key == connectionKey)
+				(void)session_.open();
+		});
+	}
+}
+
+void SessionLog::say(int severity, const QString& text, const QString& key)
+{
+	LogEvent event;
+	event.severity = severity;
+	event.source = TelemetryLog::tr("Connection");
+	event.text = text;
+	event.key = key;
+	log_.lines()->post(std::move(event));
+}
+
+void SessionLog::opening(const QString& where)
+{
+	asked_ = true;
+	say(Severity::Info, TelemetryLog::tr("Connecting to %1…").arg(where));
+}
+
+void SessionLog::refused(const QString& why)
+{
+	asked_ = false;
+	say(Severity::Error, why);
+}
+
+void SessionLog::cancelled()
+{
+	asked_ = false;
+	if (session_.trying())
+		say(Severity::Info, TelemetryLog::tr("Connecting was cancelled"));
+}
+
+void SessionLog::look()
+{
+	const auto* connection = session_.connection();
+	const bool there = connection->ready() || connection->filesOnly();
+	auto* problems = log_.problems();
+	const QPointer<SessionLog> alive(this);
+	if (there) {
+		asked_ = false;
+		if (std::exchange(there_, true))
+			return;
+		named_ = false;
+		say(Severity::Info, TelemetryLog::tr("Connected"), QStringLiteral("connection:%1").arg(++connections_));
+		name();
+		return;
+	}
+	// Asked for by hand, and there is still no device: the problem that stands says it, but writes no line.
+	if (asked_ && !connection->connecting()) {
+		asked_ = false;
+		if (problems->has(connectionKey))
+			say(Severity::Error, session_.problem());
+	}
+	connection_->setTryingEvery(session_.trying() ? session_.reconnectInterval() : 0);
+	if (!alive || !std::exchange(there_, false))
+		return;
+	if (connection->lastError().isEmpty() && !connection->recoveryRequired())
+		say(Severity::Info, TelemetryLog::tr("Disconnected"));
+	// What it lacked goes with it: nothing was put right.
+	problems->withdraw(missingKey);
+}
+
+// It says its name a moment after it is connected: the same line has it then.
+void SessionLog::name()
+{
+	const auto device = session_.deviceName();
+	if (device.isEmpty())
+		return;
+	log_.lines()->setDevice(device);
+	if (there_ && !std::exchange(named_, true))
+		say(Severity::Info, TelemetryLog::tr("Connected to %1").arg(device), QStringLiteral("connection:%1").arg(connections_));
+}
+
+void SessionLog::missing()
+{
+	const auto paths = session_.missing();
+	auto* problems = log_.problems();
+	if (paths.isEmpty())
+		problems->resolve(missingKey);
+	else
+		problems->raise(missingKey, Severity::Warning, TelemetryLog::tr("Device"),
+		                paths.size() == 1 ? TelemetryLog::tr("This device has no %1").arg(paths.front())
+		                                  : TelemetryLog::tr("%L1 values of this window are not on this device").arg(paths.size()),
+		                QString::fromLatin1(SessionProblems::scope), paths.size() == 1 ? QStringList{} : paths);
+}
+
+void SessionLog::wrote(const WriteNews& news)
+{
+	LogEvent event;
+	event.result = news.outcome;
+	event.source = TelemetryLog::tr("Field");
+	event.kind = QStringLiteral("value");
+	event.path = news.path;
+	event.values = QStringLiteral("= ") + news.value;
+	event.text = news.outcome == Outcome::None ? news.words : timed(news.words, news.tookMs);
+	event.key = QStringLiteral("write:%1").arg(news.number);
+	event.join = true;
+	log_.lines()->post(std::move(event));
+}
+
+void SessionLog::began(LoggedCall& call)
+{
+	call.number = ++calls_;
+	call.begun.start();
+	post(call, Outcome::None, call.command ? TelemetryLog::tr("executing…") : TelemetryLog::tr("calling…"), {});
+}
+
+void SessionLog::ended(const LoggedCall& call, Outcome outcome, const QString& words, const QString& answer)
+{
+	const auto ms = call.begun.isValid() ? call.begun.elapsed() : 0;
+	if (outcome == Outcome::Done && !call.command)
+		post(call, outcome,
+		     ms < LogModel::progressThresholdMs ? TelemetryLog::tr("called · %L1 ms").arg(ms) : timed(TelemetryLog::tr("called"), ms), answer);
+	else
+		post(call, outcome,
+		     timed(outcome == Outcome::Done       ? TelemetryLog::tr("executed")
+		           : outcome == Outcome::Accepted ? TelemetryLog::tr("accepted · not confirmed finished")
+		                                          : words,
+		           ms),
+		     answer);
+}
+
+void SessionLog::post(const LoggedCall& call, Outcome outcome, const QString& words, const QString& answer)
+{
+	LogEvent event;
+	event.result = outcome;
+	event.source = call.command ? TelemetryLog::tr("Command") : TelemetryLog::tr("Service");
+	event.kind = call.command ? QStringLiteral("command") : QStringLiteral("service");
+	event.path = call.path;
+	event.values = answer.isEmpty()         ? call.request
+	               : call.request.isEmpty() ? QStringLiteral("→ ") + answer
+	                                        : call.request + QStringLiteral(" → ") + answer;
+	event.text = words;
+	if (call.number)
+		event.key = QStringLiteral("call:%1").arg(call.number);
+	log_.lines()->post(std::move(event));
+}
+
+} // namespace telemetry::ux

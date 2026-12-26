@@ -1,0 +1,540 @@
+// The log of a TelemetrySession over a device: what is in it by itself, how writes and calls end in it, what is said of a
+// connection that is lost and made again, what a program adds, its own problems, and what it is told
+// when it writes one wrongly. Each scenario by its name in a process of its own. MIT.
+#include "Checks.hpp"
+#include <Telemetry/Program.hpp>
+#include <Telemetry/TelemetryCall.hpp>
+#include <Telemetry/TelemetryField.hpp>
+#include <Telemetry/TelemetryProblem.hpp>
+#include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
+#include <integration/qt/DeviceListener.hpp>
+#include <integration/tcp/DeviceServer.hpp>
+#include <integration/telemetry/v3/IdentityFile.hpp>
+#include <telemetry/Telemetry.hpp>
+#include <QtCore/QThread>
+#include <QtGui/QGuiApplication>
+#include <QtQml/QQmlComponent>
+#include <QtQml/QQmlEngine>
+#include <atomic>
+#include <thread>
+
+namespace ux = telemetry::ux;
+namespace qt = telemetry::integration::qt;
+namespace tcp = telemetry::integration::tcp;
+using checks::await;
+using logs::has;
+using logs::lines;
+
+namespace {
+std::atomic<bool> atNight = false;
+std::atomic<int> restartTakes = 0;
+float temperature = 21.4F, limit = 22, fan = 1;
+
+telemetry::WriteResult accept(const float& asked) noexcept
+{
+	return asked >= 5 && asked <= (atNight ? 24 : 30) ? telemetry::WriteResult::Applied : telemetry::WriteResult::InvalidValue;
+}
+
+telemetry::CommandResult restart() noexcept
+{
+	std::this_thread::sleep_for(std::chrono::milliseconds(restartTakes.load()));
+	return telemetry::CommandResult::Executed;
+}
+
+telemetry::CommandResult beep() noexcept
+{
+	return telemetry::CommandResult::Accepted;
+}
+
+struct Two {
+	float a = 0, b = 0;
+};
+struct One {
+	float mean = 0;
+};
+One average(const Two& of) noexcept
+{
+	return {(of.a + of.b) / 2};
+}
+
+constexpr telemetry::Model model{
+    telemetry::group("room", telemetry::field("Temperature", std::cref(temperature)).unit("\u00b0C"),
+                     telemetry::field("Limit", limit, &accept).unit("\u00b0C").range(5, 30), telemetry::field("Fan", std::cref(fan))),
+    telemetry::group("system", telemetry::command<&restart>("Restart"), telemetry::service<&average>("Average"), telemetry::command<&beep>("Beep"))};
+
+struct Served {
+	resource::telemetry::v3::IdentityFile identity;
+	tcp::DeviceServer<model, {.rxBytes = 4096, .txBytes = 8192, .files = 1, .pushFields = 8, .partOfModel = true}> server{
+	    resource::file(telemetry::protocol::identity::path, identity)};
+	qt::DeviceListener listener{server};
+};
+} // namespace
+
+struct logs::Device::Impl {
+	QThread thread;
+	QObject there;
+	std::unique_ptr<Served> served;
+	quint16 port = 0;
+};
+
+logs::Device::Device(const char* name, quint16 port) : impl_(std::make_unique<Impl>())
+{
+	atNight = false;
+	restartTakes = 0;
+	limit = 22;
+	temperature = 21.4F;
+	impl_->there.moveToThread(&impl_->thread);
+	impl_->thread.start();
+	bool good = false;
+	QMetaObject::invokeMethod(&impl_->there, [&] {
+		impl_->served = std::make_unique<Served>();
+		good = (!*name || impl_->served->identity.set("L-0001", name, "Test device", "1.0")) && impl_->served->listener.listen(port);
+		impl_->port = quint16(impl_->served->listener.port());
+	}, Qt::BlockingQueuedConnection);
+	CHECK(good);
+}
+
+void logs::Device::gone()
+{
+	if (impl_->served)
+		QMetaObject::invokeMethod(&impl_->there, [this] { impl_->served.reset(); }, Qt::BlockingQueuedConnection);
+}
+
+logs::Device::~Device()
+{
+	gone();
+	impl_->thread.quit();
+	impl_->thread.wait();
+}
+
+quint16 logs::Device::port() const
+{
+	return impl_->port;
+}
+
+void logs::Device::night(bool on)
+{
+	atNight = on;
+}
+
+void logs::Device::heat(float degrees)
+{
+	temperature = degrees;
+}
+
+void logs::Device::takes(int milliseconds)
+{
+	restartTakes = milliseconds;
+}
+
+QStringList logs::lines(ux::TelemetryLog* log)
+{
+	QStringList out;
+	for (int row = 0; row < log->lines()->count(); ++row) {
+		const auto at = log->lines()->index(row);
+		out << at.data(ux::LogModel::SourceRole).toString() + QStringLiteral("  ") + at.data(ux::LogModel::LineRole).toString();
+	}
+	return out;
+}
+
+bool logs::has(ux::TelemetryLog* log, const QString& part)
+{
+	const auto all = lines(log);
+	return std::any_of(all.cbegin(), all.cend(), [&part](const QString& each) { return each.contains(part); });
+}
+
+namespace {
+void tell(ux::TelemetryLog* log)
+{
+	const auto all = lines(log);
+	for (auto each = all.crbegin(); each != all.crend(); ++each)
+		std::printf("    %s\n", qPrintable(*each));
+}
+
+const QString key = QStringLiteral("session.connection");
+
+// One line for a connection, with the name once it is known, and one for its end.
+void life()
+{
+	logs::Device device;
+	ux::TelemetrySession session;
+	session.setPort(device.port());
+	auto* log = session.log();
+	CHECK(log && log->lines()->count() == 0 && log->problems()->count() == 0);
+	CHECK(session.open() && await([&] { return !session.deviceName().isEmpty(); }));
+	CHECK(await([&] { return has(log, QStringLiteral("Connected to Thermostat")); }));
+	const auto where = QStringLiteral("Connection  Connecting to 127.0.0.1:%1…").arg(device.port());
+	CHECK(lines(log) == QStringList({QStringLiteral("Connection  Connected to Thermostat"), where}) && log->lines()->device() == QStringLiteral("Thermostat"));
+	session.close();
+	CHECK(await([&] { return !session.connected() && log->lines()->count() == 3; }));
+	CHECK(lines(log).front() == QStringLiteral("Connection  Disconnected") && log->problems()->count() == 0);
+	// An address that names nothing is said as well as shown.
+	session.setHost(QStringLiteral(" "));
+	CHECK(!session.open() && await([&] { return log->lines()->count() == 4; }));
+	CHECK(lines(log).front() == QStringLiteral("Connection  No device address is given.") && log->lines()->errorCount() == 1);
+	// One that has no name is connected all the same.
+	logs::Device silent("");
+	ux::TelemetrySession other;
+	other.setPort(silent.port());
+	CHECK(other.open() && await([&] { return other.connected(); }));
+	CHECK(await([&] { return has(other.log(), QStringLiteral("Connection  Connected")); }) && !has(other.log(), QStringLiteral("Connected to")));
+	other.close();
+	CHECK(await([&] { return !other.connected(); }));
+}
+
+// Lost and looked for: a problem with its reason and how often it is tried, one line for the loss and one for the
+// return, whatever the number of attempts. The reason stays while an attempt runs (F11).
+void lost()
+{
+	auto device = std::make_unique<logs::Device>();
+	const auto port = device->port();
+	ux::TelemetrySession session;
+	session.setPort(port);
+	session.setReconnectInterval(100);
+	auto* log = session.log();
+	auto* problems = log->problems();
+	CHECK(session.open() && await([&] { return has(log, QStringLiteral("Connected to Thermostat")); }));
+	const int before = log->lines()->count();
+	unsigned attempts = 0;
+	QStringList said;
+	QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, [&] { attempts += session.connecting(); });
+	QObject::connect(problems, &ux::ProblemsModel::changed, &session, [&] {
+		const auto text = problems->first().value(QStringLiteral("text")).toString();
+		if (said.isEmpty() || said.back() != text)
+			said << text;
+	});
+	device->gone();
+	CHECK(await([&] { return attempts >= 3; }, 30000));
+	std::printf("  %u attempts, said: %s\n", attempts, qPrintable(said.join(QStringLiteral(" | "))));
+	CHECK(problems->has(key) && problems->errorCount() == 1);
+	for (const auto& each : std::as_const(said))
+		CHECK(each.endsWith(QStringLiteral("Trying again every 0.1 s.")) && !each.contains(QStringLiteral("Connection dropped")));
+	CHECK(said.size() <= 2 && log->lines()->count() == before + 1 && !problems->first().value(QStringLiteral("fix")).toBool());
+	// Nobody tries any more: it says so, and the problem goes with it.
+	session.close();
+	CHECK(await([&] { return problems->count() == 0; }) && await([&] { return has(log, QStringLiteral("Connection  Connecting was cancelled")); }));
+	tell(log);
+	CHECK(!has(log, QStringLiteral("Resolved")));
+	// Not by itself: the problem has the link, and that connects.
+	session.setReconnectInterval(0);
+	CHECK(session.open() && await([&] { return problems->has(key); }, 30000));
+	CHECK(problems->first().value(QStringLiteral("fix")) == QStringLiteral("Connect again") && !problems->first().value(QStringLiteral("text")).toString().contains(QStringLiteral("Trying")));
+	const auto first = problems->lineOf(key);
+	CHECK(first && log->lines()->rowOf(first) >= 0);
+	// Pressed in vain: the log says that too.
+	const int errors = log->lines()->errorCount();
+	problems->fix(key);
+	CHECK(session.connecting() && problems->has(key));
+	CHECK(await([&] { return log->lines()->errorCount() == errors + 1; }, 30000) && problems->count() == 1);
+	device = std::make_unique<logs::Device>("Thermostat", port);
+	problems->fix(key);
+	CHECK(await([&] { return session.connected() && !session.deviceName().isEmpty(); }));
+	CHECK(await([&] { return lines(log).front() == QStringLiteral("Connection  Connected to Thermostat"); }) && problems->count() == 0);
+	tell(log);
+	CHECK(!has(log, QStringLiteral("Resolved")));
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+}
+
+void writes()
+{
+	logs::Device device;
+	ux::TelemetrySession session;
+	session.setPort(device.port());
+	session.setAllowChanges(true);
+	auto* log = session.log();
+	ux::TelemetryField field, fan;
+	field.setPath(QStringLiteral("room/Limit"));
+	fan.setPath(QStringLiteral("room/Fan"));
+	field.setSession(&session);
+	fan.setSession(&session);
+	QTest::qWait(20);
+	// No device: the caller is told, and the log knows of the connection already.
+	CHECK(!field.write(20));
+	CHECK(session.open() && await([&] { return field.available() && has(log, QStringLiteral("Connected to")); }));
+	const int before = log->lines()->count();
+	std::vector<QVariantMap> told;
+	QObject::connect(log, &ux::TelemetryLog::added, log, [&](const QVariantMap& each) { told.push_back(each); });
+	const auto line = [&] { return lines(log).front(); };
+	const auto written = [&](double value) {
+		CHECK(field.write(value) && await([&] { return !field.writing(); }));
+		QTest::qWait(1);
+	};
+	written(23.5);
+	CHECK(line() == QStringLiteral("Field  room/Limit = 23.5  written") && log->lines()->count() == before + 1);
+	// A slider that moves: one line, the last value.
+	for (int each = 0; each < 8; ++each)
+		written(20 + each);
+	CHECK(log->lines()->count() == before + 1 && line().startsWith(QStringLiteral("Field  room/Limit = 27  written 9 times, last at ")));
+	// The device refuses: a line each, with what it holds.
+	logs::Device::night(true);
+	written(28);
+	CHECK(await([&] { return line().endsWith(QStringLiteral("it holds 27")); }));
+	CHECK(line() == QStringLiteral("Field  room/Limit = 28  refused · the device does not take this value · it holds 27"));
+	written(28);
+	CHECK(await([&] { return line().endsWith(QStringLiteral("it holds 27")); }) && log->lines()->count() == before + 3 && log->lines()->errorCount() == 2);
+	// Refused here, before anything is sent: it is the program's own slip, and said.
+	CHECK(!field.write(QStringLiteral("warm")) && await([&] { return log->lines()->count() == before + 4; }));
+	CHECK(line().startsWith(QStringLiteral("Field  room/Limit = warm  not sent · ")));
+	CHECK(!fan.write(2) && await([&] { return log->lines()->count() == before + 5; }));
+	CHECK(line() == QStringLiteral("Field  room/Fan = 2  not sent · room/Fan is read-only"));
+	session.setAllowChanges(false);
+	CHECK(!field.write(20) && await([&] { return log->lines()->count() == before + 6; }));
+	CHECK(line() == QStringLiteral("Field  room/Limit = 20  not sent · this program does not change the device"));
+	tell(log);
+	// Each event once, a later word on it not again.
+	CHECK(told.size() == 9 + 2 + 3 && told.front().value(QStringLiteral("path")) == QStringLiteral("room/Limit") &&
+	      told.front().value(QStringLiteral("values")) == QStringLiteral("= 23.5") && told.front().value(QStringLiteral("kind")) == QStringLiteral("value"));
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+}
+
+void calls()
+{
+	logs::Device device;
+	ux::TelemetrySession session;
+	session.setPort(device.port());
+	session.setAllowChanges(true);
+	auto* log = session.log();
+	ux::TelemetryCommand restart, beep;
+	ux::TelemetryService average;
+	restart.setPath(QStringLiteral("system/Restart"));
+	beep.setPath(QStringLiteral("system/Beep"));
+	average.setPath(QStringLiteral("system/Average"));
+	for (ux::SessionElement* each : std::initializer_list<ux::SessionElement*>{&restart, &beep, &average})
+		each->setSession(&session);
+	CHECK(session.open() && await([&] { return restart.available() && has(log, QStringLiteral("Connected to")); }));
+	const int before = log->lines()->count();
+	const auto line = [&] { return lines(log).front(); };
+	const auto lineOf = [&](int more) { return await([&] { return log->lines()->count() == before + more; }); };
+	CHECK(restart.execute() && lineOf(1) && line() == QStringLiteral("Command  system/Restart  executed"));
+	CHECK(average.call(QVariantMap{{QStringLiteral("a"), 2}, {QStringLiteral("b"), 3.5}}) && lineOf(2));
+	std::printf("  %s\n", qPrintable(line()));
+	CHECK(line().startsWith(QStringLiteral("Service  system/Average (2, 3.5) → 2.75  called · ")) && line().endsWith(QStringLiteral(" ms")));
+	CHECK(beep.execute() && lineOf(3) && line() == QStringLiteral("Command  system/Beep  accepted · not confirmed finished"));
+	CHECK(!average.call(QVariantMap{{QStringLiteral("a"), 2}}) && lineOf(4) && line().startsWith(QStringLiteral("Service  system/Average  not sent · ")));
+	// One that takes its time: there from the first second on, its end in the same line.
+	logs::Device::takes(1600);
+	CHECK(await([&] { return !average.busy(); }) && restart.execute());
+	CHECK(!restart.execute() && lineOf(5) && line() == QStringLiteral("Command  system/Restart  not sent · the previous call is still on its way"));
+	CHECK(lineOf(6) && line() == QStringLiteral("Command  system/Restart  executing…"));
+	CHECK(await([&] { return !restart.busy(); }) && await([&] { return !line().endsWith(QStringLiteral("…")); }));
+	std::printf("  %s\n", qPrintable(line()));
+	CHECK(line().startsWith(QStringLiteral("Command  system/Restart  executed · 1.")) && line().endsWith(QStringLiteral(" s")) && log->lines()->count() == before + 6);
+	// Given another path while it is on its way: nobody will hear its end, and no line waits for it.
+	CHECK(restart.execute() && lineOf(7) && line().endsWith(QStringLiteral("executing…")));
+	restart.setPath(QStringLiteral("system/Beep"));
+	CHECK(await([&] { return line() == QStringLiteral("Command  system/Restart  not known · nobody waited for the answer · 1.0 s") ||
+	                         line().startsWith(QStringLiteral("Command  system/Restart  not known · nobody waited for the answer · 1.")); }));
+	// The connection ends under one: it may have run.
+	restart.setPath(QStringLiteral("system/Restart"));
+	QTest::qWait(1800); // the device is still at the one before, and does one at a time
+	CHECK(restart.available() && restart.execute());
+	QTest::qWait(50);
+	session.connection()->disconnect();
+	CHECK(await([&] { return has(log, QStringLiteral("system/Restart  not confirmed · the reply was lost, and it may have run")); }));
+	tell(log);
+}
+
+void missing()
+{
+	logs::Device device;
+	ux::TelemetrySession session;
+	session.setPort(device.port());
+	auto* log = session.log();
+	auto* problems = log->problems();
+	const auto key = QStringLiteral("session.missing");
+	std::vector<std::unique_ptr<ux::TelemetryField>> fields;
+	for (const auto* path : {"room/Humidity", "room/Dew", "zone/Pressure"}) {
+		fields.push_back(std::make_unique<ux::TelemetryField>());
+		fields.back()->setSession(&session);
+		fields.back()->setPath(QString::fromLatin1(path));
+	}
+	CHECK(session.open() && await([&] { return problems->has(key); }));
+	const auto first = problems->first();
+	CHECK(first.value(QStringLiteral("text")) == QStringLiteral("3 values of this window are not on this device") &&
+	      first.value(QStringLiteral("detail")) == QStringLiteral("room/Dew\nroom/Humidity\nzone/Pressure") &&
+	      first.value(QStringLiteral("severity")).toInt() == ux::Severity::Warning);
+	fields.resize(1);
+	CHECK(await([&] { return problems->first().value(QStringLiteral("text")) == QStringLiteral("This device has no room/Humidity"); }) &&
+	      problems->first().value(QStringLiteral("detail")).toString().isEmpty());
+	fields.front()->setPath(QStringLiteral("room/Fan"));
+	CHECK(await([&] { return problems->count() == 0; }) && has(log, QStringLiteral("Device  Resolved: This device has no room/Humidity")));
+	// The device goes: nothing was put right, so nothing is said of it.
+	fields.front()->setPath(QStringLiteral("room/Humidity"));
+	CHECK(await([&] { return problems->has(key); }));
+	const int resolved = int(lines(log).filter(QStringLiteral("Resolved")).size());
+	session.close();
+	CHECK(await([&] { return problems->count() == 0; }) && await([&] { return has(log, QStringLiteral("Disconnected")); }));
+	QTest::qWait(50);
+	CHECK(lines(log).filter(QStringLiteral("Resolved")).size() == resolved);
+}
+
+// What a program says itself, from C++ and from another thread.
+void own()
+{
+	ux::TelemetryLog log;
+	std::vector<QVariantMap> told;
+	QObject::connect(&log, &ux::TelemetryLog::added, &log, [&](const QVariantMap& each) { told.push_back(each); });
+	log.add(QStringLiteral("Pump started"));
+	std::thread([&log] { log.warning(QStringLiteral("Slow answer"), QStringLiteral("Worker")); }).join();
+	log.error(QStringLiteral("It failed:\nno power\n\nno fuse"));
+	log.add(QString(10000, QLatin1Char('x')));
+	CHECK(await([&] { return log.lines()->count() == 4; }) && told.size() == 4);
+	CHECK(lines(&log).mid(1) == QStringList({QStringLiteral("Program  It failed:"), QStringLiteral("Worker  Slow answer"), QStringLiteral("Program  Pump started")}));
+	CHECK(log.lines()->index(1).data(ux::LogModel::DetailRole) == QStringLiteral("no power\nno fuse") && log.lines()->errorCount() == 1);
+	CHECK(log.lines()->index(0).data(ux::LogModel::TextRole).toString().size() == 4097);
+	CHECK(told[1].value(QStringLiteral("severity")).toInt() == int(ux::Level::Warning) && told[1].value(QStringLiteral("source")) == QStringLiteral("Worker") &&
+	      told[1].value(QStringLiteral("timeText")).toString().size() == 8);
+}
+
+// Two providers of one session, whose operations have the same numbers of their own (F8).
+void providers()
+{
+	logs::Device device;
+	ux::TelemetrySession session;
+	session.setPort(device.port());
+	session.setAllowChanges(true);
+	auto* log = session.log();
+	std::vector<ux::DynamicConfiguratorProvider*> both{session.provider(), session.newProvider()};
+	CHECK(session.open() && await([&] { return has(log, QStringLiteral("Connected to")); }));
+	const int before = log->lines()->count();
+	for (auto* provider : both) {
+		provider->setAllowMutations(true);
+		CHECK(provider->selectEndpoint(checks::endpoint(provider->endpoints(), QStringLiteral("system/Restart"))));
+		CHECK(await([&] { return provider->canExecute(); }));
+		CHECK(provider->executeCommand());
+		CHECK(await([&] { return provider->canExecute(); }));
+	}
+	CHECK(await([&] { return log->lines()->count() == before + 2; }));
+	tell(log);
+	CHECK(lines(log).filter(QStringLiteral("Command  system/Restart  executed")).size() == 2);
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+}
+
+struct Script {
+	QQmlEngine engine;
+	QStringList warned;
+	std::unique_ptr<QObject> root;
+
+	explicit Script(const QString& body)
+	{
+		QObject::connect(&engine, &QQmlEngine::warnings, &engine, [this](const QList<QQmlError>& all) {
+			for (const auto& each : all)
+				warned << each.toString();
+		});
+		engine.setOutputWarningsToStandardError(false);
+		QQmlComponent component(&engine);
+		component.setData((QStringLiteral("import QtQuick\nimport Telemetry\nItem {\n    id: root\n    property TelemetryLog log: TelemetryLog {}\n") + body +
+		                   QStringLiteral("\n}\n"))
+		                      .toUtf8(),
+		                  QUrl(QStringLiteral("file:///Own.qml")));
+		if (component.isReady())
+			root.reset(component.create());
+		if (!root)
+			warned << component.errorString();
+		QTest::qWait(1);
+	}
+	ux::TelemetryLog* log() const { return root ? root->property("log").value<ux::TelemetryLog*>() : nullptr; }
+	void set(const char* name, const QVariant& value) const { root->setProperty(name, value); }
+};
+
+// A problem of the program's own: there while its condition holds, with words that follow, its link, and its end
+// after a while.
+void problem()
+{
+	Script own(QStringLiteral(R"(
+    property real heat: 20
+    property int pressed: 0
+    property int went: 0
+    TelemetryProblem {
+        log: root.log; key: "hot"; severity: Telemetry.Error; source: "Room"; hold: 150
+        when: root.heat > 28
+        text: "Too hot: " + root.heat
+        fixText: "Lower the limit"
+        onFix: ++root.pressed
+        onGoTo: ++root.went
+    }
+    TelemetryProblem { log: root.log; when: root.heat > 100; text: "Fire"; fixText: "" })"));
+	CHECK(own.root && own.warned.isEmpty());
+	auto* log = own.log();
+	auto* problems = log->problems();
+	CHECK(problems->count() == 0 && own.root->property("pressed").toInt() == 0);
+	own.set("heat", 31.5);
+	CHECK(await([&] { return problems->count() == 1; }));
+	// `when` and `text` follow one value: the first words are those of now.
+	CHECK(lines(log) == QStringList{QStringLiteral("Room  Too hot: 31.5")});
+	auto first = problems->first();
+	CHECK(first.value(QStringLiteral("fix")) == QStringLiteral("Lower the limit") && first.value(QStringLiteral("place")).toBool() &&
+	      first.value(QStringLiteral("severity")).toInt() == ux::Severity::Error && first.value(QStringLiteral("key")) == QStringLiteral("hot"));
+	CHECK(own.root->property("pressed").toInt() == 0);
+	problems->fix(QStringLiteral("hot"));
+	problems->goTo(QStringLiteral("hot"));
+	CHECK(own.root->property("pressed").toInt() == 1 && own.root->property("went").toInt() == 1);
+	const auto since = first.value(QStringLiteral("since"));
+	own.set("heat", 32);
+	CHECK(await([&] { return problems->first().value(QStringLiteral("text")) == QStringLiteral("Too hot: 32"); }));
+	// A value at its limit: one problem, one beginning.
+	for (int each = 0; each < 6; ++each) {
+		own.set("heat", each % 2 ? 29 : 27);
+		QTest::qWait(20);
+	}
+	CHECK(problems->count() == 1 && log->lines()->count() == 1 && problems->first().value(QStringLiteral("since")) == since);
+	own.set("heat", 20);
+	QTest::qWait(60);
+	CHECK(problems->count() == 1);
+	CHECK(await([&] { return problems->count() == 0; }) && lines(log).front() == QStringLiteral("Room  Resolved: Too hot: 29"));
+	// The page it is on goes, and it with it.
+	own.set("heat", 40);
+	CHECK(await([&] { return problems->count() == 1; }));
+	ux::TelemetryProblem gone;
+	gone.setLog(log);
+	gone.setText(QStringLiteral("In C++"));
+	gone.setWhen(true);
+	CHECK(await([&] { return problems->count() == 2; }) && problems->index(1).data(ux::ProblemsModel::SourceRole) == QStringLiteral("Program") &&
+	      problems->index(1).data(ux::ProblemsModel::FixRole).toString().isEmpty() && !problems->index(1).data(ux::ProblemsModel::PlaceRole).toBool());
+	gone.setLog(nullptr);
+	CHECK(problems->count() == 1);
+	CHECK(own.warned.isEmpty());
+}
+
+// What is written wrongly is said, with the file and the line, and does nothing by itself.
+void slips()
+{
+	const auto said = [](const char* body, const char* words, int line, int millisecondsOf = 0) {
+		Script own(QString::fromUtf8(body));
+		QTest::qWait(millisecondsOf);
+		const auto all = own.warned.join(QLatin1Char('\n'));
+		const bool good = all.contains(QString::fromUtf8(words)) && all.contains(QStringLiteral("Own.qml:%1").arg(line));
+		std::printf("  %s%s\n", good ? "" : "NOT AS WANTED: ", qPrintable(all));
+		return good;
+	};
+	CHECK(said("    TelemetryProblem { when: true; text: \"Hot\" }", "this problem has no log, so nobody sees it. Write log: Device.log", 6));
+	CHECK(said("    TelemetryProblem { log: root.log; onFix: root.x = 1 }", "onFix has no fixText", 6));
+	CHECK(said("    TelemetryProblem { log: root.log; fixText: \"Mend\" }", "fixText has no onFix", 6));
+	CHECK(said("    TelemetryProblem { log: root.log; severity: Telemetry.Info }", "a problem is Telemetry.Warning or Telemetry.Error", 6));
+	CHECK(said("    TelemetryProblem { log: root.log; severity: Telemetry.Bad }", "Unable to assign [undefined]", 6));
+	CHECK(said("    TelemetryProblem { log: root.log; key: \"a\"; when: true; text: \"1\" }\n    TelemetryProblem { log: root.log; key: \"a\"; when: true; text: \"2\" }",
+	           "another problem is there under the key", 6, 20));
+	// What user A wrote does not load, and wrote nothing.
+	CHECK(said("    TelemetryProblem { log: root.log; fix: root.x = 1 }", "Cannot assign to non-existent property \"fix\"", 6));
+	CHECK(said("    Component.onCompleted: log.bad(\"Hot\")", "Property 'bad' of object", 6));
+	CHECK(said("    Component.onCompleted: log.add(\"Hot\", Telemetry.Error)", "How bad it is, is the name of the call", 6));
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+	qInstallMessageHandler(checks::messages);
+	QGuiApplication application(argc, argv);
+	QGuiApplication::setQuitOnLastWindowClosed(false);
+	QCoreApplication::setOrganizationName(QStringLiteral("Own"));
+	QCoreApplication::setApplicationName(QStringLiteral("LogCheck"));
+	ux::useTelemetryStyle();
+	std::vector<std::pair<const char*, void (*)()>> all{{"life", life},   {"lost", lost},       {"writes", writes},       {"calls", calls},  {"missing", missing},
+	                                                    {"own", own},     {"providers", providers}, {"problem", problem}, {"slips", slips}};
+	for (const auto& each : logs::panelScenarios())
+		all.push_back(each);
+	return checks::run("Qml log", application.arguments().value(1), all);
+}
