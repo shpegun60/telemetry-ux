@@ -10,6 +10,15 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## 1.9.0 (not released yet)
+
+Compatible: an application changes nothing.
+
+- **A menu whose row goes while it is open leaves the window its shortcuts.** The Watchlist cleared, the device gone, a curve or a file taken
+  away while the menu stood there: after that no shortcut of the window worked, until a menu was opened on the same list again. It was so in the
+  Watchlist, Details, the Batch, the Plot's chips and measurements and a table, with the style `TelemetryDark`. And in the Plot no right click opened a chip's menu
+  any more, once the chip on which it was last opened from the keyboard had gone.
+
 ## 1.8.0, with SDK 1.4.0 (December 2026)
 
 Compatible: an application changes nothing. All that is new *may still change*.

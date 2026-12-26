@@ -169,6 +169,8 @@ def main():
                 # brings everything to the Batch, through a real provider and
                 # connection with a Batch.
                 ('path-completion', 'telemetry_qml_path_completion', r'Path completion checks=(\d+) warnings=0', 190),
+                # SC-1: a menu whose row goes while it is open leaves the window its shortcuts.
+                ('row-menus', 'telemetry_qml_row_menus', r'Row menus checks=(\d+) warnings=0', 230),
                 # LG-1: a line names its target and its outcome - a Command
                 # run, a refused write, a Service, a grouped warning and its
                 # resolution - severity by glyph, the source column at 360 px.

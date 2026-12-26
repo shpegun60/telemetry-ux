@@ -63,6 +63,16 @@ Value and Type at one x on every row, nothing scrolls sideways, Type hides
 before Name is narrower than 96 px, and line 2 and the status line say "Field"
 and "Read", then "Edited, not applied" with a draft (`details-family-*.png`).
 
+`RowMenus.cpp` opens every menu that stands on a row, a chip or a line - the
+Watchlist's list and tree, Details, the Batch, the Device tree, the Plot's chips
+and measurements, the device's files, JSON, the descriptor, a table, a text, the
+bytes - from the keyboard and with the right button, over the demo device and in
+the style TelemetryDark, whose menus are windows of their own. What the menu
+stands on is taken away while it is open - the list cleared, the device gone, the
+tab closed - and the menu closed: the window's shortcut works after every one, a
+line of the output each. Where the menu opened is held too, but for one that opens
+at the mouse (SC-1).
+
 `UndoKeys.cpp` holds the central Undo's keys to one press, one step (UR-1): a
 window with the real Configurator over a disconnected Session, Details as a host
 holds them (`UndoScope.refusal`), a file in a `FileViewer`, a plain button and

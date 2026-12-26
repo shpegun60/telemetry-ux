@@ -1279,8 +1279,7 @@ FocusScope {
                         // The chip menu from the keyboard: Go to minimum / maximum.
                         Keys.onPressed: (event) => {
                             if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
-                                chipMenu.path = measureRow.path
-                                chipMenu.popup(measureRow, Type.chipHeight, measureRow.height)
+                                chipMenu.openAt(measureRow.path, measureRow, Type.chipHeight, measureRow.height)
                                 event.accepted = true
                             }
                         }
@@ -1681,8 +1680,7 @@ FocusScope {
                                             Clipboard.setText(chip.path)
                                             event.accepted = true
                                         } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
-                                            chipMenu.path = chip.path
-                                            chipMenu.popup(curveMark, 0, curveMark.height)
+                                            chipMenu.openAt(chip.path, curveMark, 0, curveMark.height)
                                             event.accepted = true
                                         }
                                     }
@@ -2726,6 +2724,13 @@ FocusScope {
         function openFor(target) {
             path = target
             popup()
+        }
+        // From the keyboard, at x and y in the chip or the row. The menu stays the Plot's, as a row's
+        // menu stays its panel's (RowMenu.openAt()): the chip can go.
+        function openAt(target, on, x, y) {
+            path = target
+            const at = on.mapToItem(plot, x, y)
+            popup(plot, at.x, at.y)
         }
         MenuItem {
             objectName: "plotChipFocus"
