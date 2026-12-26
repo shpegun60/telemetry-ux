@@ -9,6 +9,7 @@
 #include "../support/PlotBatchFakes.hpp"
 #include "Telemetry/UX/PlotFeed.hpp"
 #include "Telemetry/UX/QmlTypes.hpp"
+#include "Telemetry/UX/TreeDrops.hpp"
 #include "Telemetry/UX/WatchTraces.hpp"
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
@@ -17,6 +18,7 @@
 #include <QtGui/QImage>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQml/QQmlContext>
+#include <QtQml/QQmlExpression>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
@@ -64,6 +66,23 @@ public:
 
 private:
 	ux::WatchTraces* traces_;
+};
+
+// A device's drops as a backend with one Plot has them: it is not asked which.
+class OnePlotDrops final : public ux::TreeDrops {
+public:
+	int times = 0;
+	QVariantMap plan(const QVariantList& items, const QString&) const override
+	{
+		return {{QStringLiteral("status"), QStringLiteral("ok")}, {QStringLiteral("count"), int(items.size())}};
+	}
+	QVariantMap drop(const QVariantList& items, const QString& target) override
+	{
+		++times;
+		auto done = plan(items, target);
+		done.insert(QStringLiteral("added"), int(items.size()));
+		return done;
+	}
 };
 
 QQuickItem* named(QQuickItem* root, const char* name)
@@ -330,16 +349,30 @@ int main(int argc, char** argv)
 			CHECK(plot && plot->setProperty("traces", QVariant::fromValue(another)));
 			settle();
 			CHECK(!plot->property("adds").toBool() && !named(other->contentItem(), "plotAddChip"));
-			const QVariantMap wave{{QStringLiteral("kind"), QStringLiteral("field")}, {QStringLiteral("path"), QStringLiteral("analyzer/Wave")}};
-			const QVariantMap carried{{QStringLiteral("from"), QStringLiteral("device")}, {QStringLiteral("items"), QVariantList{wave}},
-			                          {QStringLiteral("paths"), QStringList{QStringLiteral("analyzer/Wave")}}};
-			QVariant plan, taken;
-			CHECK(QMetaObject::invokeMethod(plot, "dropPlan", Q_RETURN_ARG(QVariant, plan), Q_ARG(QVariant, QVariant(carried))));
-			CHECK(plan.toMap().value(QStringLiteral("refused")).toBool() &&
-			      plan.toMap().value(QStringLiteral("words")).toString() ==
+			// What a drag from the Device tree carries, as the panel reads it: JSON.
+			const auto carried = [&](const char* function) {
+				QQmlExpression asked(qmlContext(plot), plot,
+				                     QLatin1String(function) + QStringLiteral("({ from: 'device', paths: ['analyzer/Wave'],"
+				                                                              " items: [{ kind: 'field', path: 'analyzer/Wave' }] })"));
+				const auto said = asked.evaluate();
+				CHECK(!asked.hasError());
+				return said;
+			};
+			const auto plan = carried("dropPlan").value<QJSValue>().toVariant().toMap();
+			CHECK(plan.value(QStringLiteral("refused")).toBool() &&
+			      plan.value(QStringLiteral("words")).toString() ==
 			          QStringLiteral("Add these to the Watchlist first; the Plot draws what the Watchlist reads."));
-			CHECK(QMetaObject::invokeMethod(plot, "dropPaths", Q_RETURN_ARG(QVariant, taken), Q_ARG(QVariant, QVariant(carried))));
-			CHECK(!taken.toBool() && fake.added().size() == 1 && another->plotted().isEmpty());
+			CHECK(!carried("dropPaths").toBool() && fake.added().size() == 1 && another->plotted().isEmpty());
+			// The same with its drops, which know one Plot: given the feed too, the panel can
+			// tell that these are another Plot's traces. Without it there is nothing to tell by, and
+			// a host of one Plot that gives its traces and its drops has them, as always.
+			OnePlotDrops drops;
+			CHECK(plot->setProperty("drops", QVariant::fromValue<ux::TreeDrops*>(&drops)));
+			settle();
+			CHECK(!carried("dropPaths").toBool() && drops.times == 0);
+			CHECK(plot->setProperty("plot", QVariant::fromValue<ux::PlotFeed*>(nullptr)));
+			settle();
+			CHECK(carried("dropPaths").toBool() && drops.times == 1);
 		}
 
 		// A burst after a pause (Q12): the pause closes at the earliest sample

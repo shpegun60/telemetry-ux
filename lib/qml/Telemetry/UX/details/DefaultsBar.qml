@@ -21,7 +21,8 @@ Item {
     signal focusFreed(bool shown)
     // The values are about to change: an editor open over one is left first.
     signal leaving()
-    // The values at these paths have their defaults now; null: some have.
+    // The values at these paths have their defaults now, or have them no more;
+    // null: some have.
     signal given(var paths)
 
     // What the backend says (EndpointDetails.defaultsUnder), and for which rows.
@@ -29,8 +30,9 @@ Item {
     property string counted: ""
     // The one value of an endpoint that is no struct and no array: its default in words.
     property string rootWords: ""
-    // What the last press here replaced, by name.
+    // What the last press here replaced, by name and by path (null: some values).
     property var names: []
+    property var paths: null
 
     readonly property bool batch: panel.actionsComponent !== null
     // A Field that cannot be read cannot be edited in Details either; in a Batch it can be written.
@@ -97,7 +99,8 @@ Item {
         const set = panel.details.resetDefaultsUnder(row)
         if (set > 0) {
             names = away ? away.map(named) : []
-            given(away ? away.map(value => value.path) : null)
+            paths = away ? away.map(value => value.path) : null
+            given(paths)
         }
         count()
         if (set > 0)
@@ -112,7 +115,8 @@ Item {
     }
     function takeBack(shown) {
         leaving()
-        panel.details.takeBackDefaults()
+        if (panel.details.takeBackDefaults() > 0)
+            given(paths)
         count()
         focusFreed(shown)
     }

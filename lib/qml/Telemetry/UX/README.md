@@ -623,7 +623,8 @@ does not read is read for it, once for all Plots that show it. `TracePlot` asks 
 `traces`: `PlotFeed.forPlot(traces)` and `TreeDrops.forPlot(traces)` give its feed and its drops, so
 `TracePlot { plot: device.plot.forPlot(curves); drops: device.drops }` does the same. Both are null by default: a backend that does
 not override them has one Plot, and on another the panel offers no "+ Value" and takes a drop through the Watchlist
-(`watch`), or says that the values belong there first. `newPlotAvailable` says that the host can open one more: past 8
+(`watch`), or says that the values belong there first; it knows another one by the feed, so such a host gives `plot` or
+`provider` beside `traces` and `drops`. `newPlotAvailable` says that the host can open one more: past 8
 curves "+ Value" then offers a new Plot for what is typed (Ctrl+Enter), and `newPlot(lines)` asks for it.
 
 **A Plot of a program's own samples (Q12).** A program that has numbers and no device makes a
