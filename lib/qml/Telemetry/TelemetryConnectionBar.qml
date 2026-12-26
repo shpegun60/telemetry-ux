@@ -151,7 +151,9 @@ ThemedPane {
                     settings = kept.createObject(bar, { category: name })
             }
             const before = target()
-            recall()
+            // It has its device, or looks for the one the program named: what was kept is for another time.
+            if (!held || first && keeper.autoConnect && !keeper.connected)
+                recall()
             show()
             // The session began before there was a bar to say where, or could not: no port was named.
             if (first && keeper.autoConnect && !keeper.connected && target() !== before) {
@@ -291,6 +293,8 @@ ThemedPane {
             width: own.wayAlone ? own.room : implicitWidth
             model: [qsTr("Network")].concat(own.ways.map(link => link.portName !== undefined ? qsTr("Serial port") : link.label))
             currentIndex: own.way
+            // With another list the box goes to its first row by itself.
+            onModelChanged: currentIndex = Qt.binding(() => own.way)
             onActivated: index => {
                 own.way = index
                 own.choose()

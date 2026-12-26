@@ -21,7 +21,7 @@ Then these. The last takes some minutes, for the libraries are built from their 
 
 ```sh
 git clone https://github.com/shpegun60/telemetry-sdk
-git -C telemetry-sdk checkout b179c4b17840f73cfcc2d8d7f8f3bf41ce31abce
+git -C telemetry-sdk checkout 0467eeb66a0d1016ee1d05666c3f0107ddfd0eae
 git clone https://github.com/shpegun60/telemetry-ux
 git clone https://github.com/shpegun60/cobs
 python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output installed --recording-and-serial --cobs-root cobs
@@ -203,7 +203,7 @@ Each goes into `Main.qml` with a line; the ones for files are made in C++ today.
 its `timeSpan`: an hour's axis shows ten minutes of it. For more, record: the file is there after a restart too.
 
 ```cmake
-find_package(TelemetryUX 1.4 CONFIG COMPONENTS qml qml_serial qml_recording)
+find_package(TelemetryUX 1.5 CONFIG COMPONENTS qml qml_serial qml_recording)
 target_link_libraries(thermostat PRIVATE TelemetryUX::qml TelemetryUX::qml_serial TelemetryUX::qml_recording)
 ```
 
@@ -247,7 +247,7 @@ started again.
 *File > New Project > Qt Quick Application*, called `MyWindow` here. In `CMakeLists.txt`, after the line `find_package(Qt6 ...)`:
 
 ```cmake
-find_package(TelemetryUX 1.4 CONFIG REQUIRED COMPONENTS qml_serial)
+find_package(TelemetryUX 1.5 CONFIG REQUIRED COMPONENTS qml_serial)
 ```
 
 and at its end:
@@ -325,7 +325,7 @@ A window of Qt Widgets, or none at all, needs the SDK alone. *Qt Widgets Applica
 `CMakeLists.txt` after `find_package(Qt6 ...)`, and at its end:
 
 ```cmake
-find_package(Telemetry 1.2 CONFIG REQUIRED COMPONENTS qt_connection)
+find_package(Telemetry 1.3 CONFIG REQUIRED COMPONENTS qt_connection)
 ```
 
 ```cmake
@@ -572,7 +572,7 @@ data, its rules, and the names it serves them under. `Device.hpp` goes into a fi
 
 | You see | Do |
 | --- | --- |
-| "Telemetry UX 1.4 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
+| "Telemetry UX 1.5 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
 | "`Device.qml` says `pragma Singleton`, and Qt has to be told so too" | name the file in the line `telemetry_program(... CONNECTION ...)` and not in `QML_FILES` |
 | a window with a file and a line | that is the mistake; the same is in the log |
 | "cannot open output file thermostat.exe: Permission denied" | close the program, then build |

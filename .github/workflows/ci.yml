@@ -114,7 +114,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONDONTWRITEBYTECODE: "1"
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || 'b179c4b17840f73cfcc2d8d7f8f3bf41ce31abce' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '0467eeb66a0d1016ee1d05666c3f0107ddfd0eae' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -209,7 +209,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || 'b179c4b17840f73cfcc2d8d7f8f3bf41ce31abce' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '0467eeb66a0d1016ee1d05666c3f0107ddfd0eae' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -407,7 +407,7 @@ jobs:
                 --output "$prepared" --export-web "$export_mode" \
                 --sdk-prefix "$RUNNER_TEMP/web-sdk-prefix-$profile" \
                 --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.3.0.tgz" \
-                --ux-package "$RUNNER_TEMP/web-dist/telemetry-ux-1.4.0.tgz" \
+                --ux-package "$RUNNER_TEMP/web-dist/telemetry-ux-1.5.0.tgz" \
                 --node "$(command -v node)" --npm-cli "$(npm root -g)/npm/bin/npm-cli.js" \
                 --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
               "$RUNNER_TEMP/web-builder/bin/python" -B tests/web_device_starter/run.py \
@@ -419,7 +419,7 @@ jobs:
             python -B tests/project_starter/run.py --output "$RUNNER_TEMP/ux-created-web-$profile" \
               --sdk-prefix "$RUNNER_TEMP/web-sdk-prefix-$profile" \
               --sdk-package "$RUNNER_TEMP/web-dist/telemetry-sdk-1.3.0.tgz" \
-              --ux-package "$RUNNER_TEMP/web-dist/telemetry-ux-1.4.0.tgz" \
+              --ux-package "$RUNNER_TEMP/web-dist/telemetry-ux-1.5.0.tgz" \
               --browser-python "$RUNNER_TEMP/web-builder/bin/python" \
               --node "$(command -v node)" --npm-cli "$(npm root -g)/npm/bin/npm-cli.js" \
               --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
@@ -490,7 +490,7 @@ jobs:
     # The libraries are built twice: installed, and as submodules of a program.
     timeout-minutes: 45
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || 'b179c4b17840f73cfcc2d8d7f8f3bf41ce31abce' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '0467eeb66a0d1016ee1d05666c3f0107ddfd0eae' }}
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - name: Checkout UX
@@ -559,7 +559,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.minutes }}
     env:
-      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || 'b179c4b17840f73cfcc2d8d7f8f3bf41ce31abce' }}
+      SDK_EXPECTED_REVISION: ${{ inputs.sdk_revision || '0467eeb66a0d1016ee1d05666c3f0107ddfd0eae' }}
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"

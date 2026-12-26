@@ -64,5 +64,26 @@ with Qt Canvas Painter / without it.
   grid and the labels take, whatever the curves are; the card's own time is in the frame here, and in a window holds up nobody.
 - A line is drawn in strips of 32 pixels (`paintLine()` in `TraceFrame.cpp`). Whole, eight curves took 83 ms and sixteen
   203 in the smaller plot, 179 and 641 in the larger.
-- Not measured yet: in a window (`--window`), with the frames missed on a screen and the processor's share of the whole
-  program.
+
+### In a window
+
+The same laptop, the same day, real windows on its screen of 240 Hz, 10 s each; with Qt Canvas Painter / without it.
+
+| Plot | A reading every | Curves | The program stands still, ms a frame | Frames a second | Frames missed | Processor, % of a core |
+|---|---|---|---|---|---|---|
+| 1200 x 600 | 10 ms | 1 | 2.1 / 2.7 | 16 / 16 | 0 / 0 | 10 / 12 |
+| 1200 x 600 | 10 ms | 4 | 2.3 / 3.3 | 16 / 16 | 0 / 0 | 17 / 11 |
+| 1200 x 600 | 10 ms | 16 | 1.6 / 4.9 | 16 / 16 | 0 / 0 | 33 / 23 |
+| 1200 x 600 | 100 ms | 1 | 2.6 / 4.5 | 16 / 7 | 0 / 29 | 14 / 8 |
+| 1200 x 600 | 100 ms | 4 | 2.7 / 11 | 16 / 6 | 0 / 0 | 14 / 14 |
+| 1200 x 600 | 100 ms | 16 | 1.9 / 56 | 16 / 9 | 0 / 0 | 17 / 98 |
+| 2400 x 1200 | 10 ms | 1 | 4.3 / 5.6 | 32 / 16 | 0 / 0 | 55 / 21 |
+| 2400 x 1200 | 10 ms | 4 | 4.4 / 7.1 | 32 / 16 | 0 / 0 | 57 / 23 |
+| 2400 x 1200 | 10 ms | 16 | 4.5 / 14 | 32 / 16 | 6 / 0 | 118 / 37 |
+| 2400 x 1200 | 100 ms | 1 | 4.8 / 8.1 | 32 / 9 | 0 / 14 | 40 / 14 |
+| 2400 x 1200 | 100 ms | 4 | 4.8 / 23 | 32 / 6 | 0 / 0 | 26 / 25 |
+| 2400 x 1200 | 100 ms | 16 | 4.4 / 141 | 32 / 6 | 0 / 1 | 49 / 179 |
+
+As without a window. With the card the program stands still for 2 to 5 ms a frame, however many curves there are; the processor alone
+keeps up with four lively curves, and sixteen take 56 ms a frame, 141 in the large plot, where a button pressed meanwhile waits.
+With bars, more readings than pixels, the processor needs less of a core than the card's driver does.

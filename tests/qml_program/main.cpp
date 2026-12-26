@@ -527,6 +527,14 @@ void back()
 	CHECK(!shown.item("connectionWay") && shown.item("connectionAddress") && !shown.session->link());
 	put("[later]");
 	turn(shown, true);
+	// Another way comes to the list: the one in use is still the one the box says.
+	std::unique_ptr<QObject> other(maker.create());
+	shown.engine.rootContext()->setContextProperty(QStringLiteral("another"), other.get());
+	put("[later, another]");
+	CHECK(shown.session->link() == link.get() && shown.item("connectionWay")->property("count") == 3);
+	CHECK(shown.item("connectionWay")->property("displayText") == QStringLiteral("Serial port") && shown.item("connectionWay")->property("currentIndex") == 1);
+	put("[later]");
+	CHECK(shown.session->link() == link.get() && shown.item("connectionWay")->property("displayText") == QStringLiteral("Serial port"));
 	link.reset();
 	checks::calm(shown.window);
 	CHECK(shown.item("connectionAddress") && !shown.session->link() && !shown.item("connectionSerialPort"));
@@ -587,6 +595,20 @@ void memory()
 		Shown shown(bar("").replace(QStringLiteral("links: [Uart { objectName: \"uart\" }]"), QStringLiteral("links: [dev.link]")),
 		            QStringLiteral("autoConnect: true; link: Uart { objectName: \"uart\" }"));
 		CHECK(await([&] { return shown.session->connected() && shown.session->deviceName() == QStringLiteral("Hall"); }));
+		shown.close();
+	}
+	// A bar made while the session has its device already, as a page that is loaded later is: it says where
+	// that is, and takes nothing from the settings, or the session would look for another device next time.
+	for (const auto& late : {kitchen, byItself}) {
+		Shown shown(QStringLiteral("Loader { objectName: \"page\"; active: false; Layout.fillWidth: true; sourceComponent: Component { %1 } }").arg(late),
+		            QStringLiteral("port: %1; reconnectInterval: 200").arg(hall.listener.port()));
+		CHECK(shown.session->open() && await([&] { return shown.session->connected(); }));
+		shown.root->findChild<QObject*>(QStringLiteral("page"))->setProperty("active", true);
+		checks::calm(shown.window);
+		std::printf("  made later: port %d, %s\n", shown.session->port(), qPrintable(shown.text("connectionPort")));
+		CHECK(shown.session->port() == int(hall.listener.port()) && !shown.session->link() && shown.session->connected());
+		CHECK(shown.text("connectionPort") == QString::number(hall.listener.port()) &&
+		      shown.item("connectionWay")->property("displayText") == QStringLiteral("Network"));
 		shown.close();
 	}
 	{
