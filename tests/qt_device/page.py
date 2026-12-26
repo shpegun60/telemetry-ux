@@ -422,7 +422,8 @@ def main():
         with zipfile.ZipFile(archive) as packed:
             packed.extractall(work / 'my downloads')
         unpacked, = (work / 'my downloads').iterdir()
-        run(f'{start} --to "{libraries}" --qt "{args.qt.resolve().as_posix()}"', unpacked)
+        # Said with its folder: a terminal may be told not to look in the one it is in.
+        run(('.\\' if os.name == 'nt' else '') + f'{start} --to "{libraries}" --qt "{args.qt.resolve().as_posix()}"', unpacked)
         # The client of the same person finds them by this.
         noted = json.loads((work / 'settings/Telemetry/libraries.json').read_text(encoding='utf8'))
         if noted != {'format': 1, 'libraries': libraries.as_posix()}:
