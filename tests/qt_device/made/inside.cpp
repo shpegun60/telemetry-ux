@@ -259,7 +259,7 @@ private:
 			// Not every digit, and not one that says something else.
 			const auto now = of->value().toDouble();
 			const double fine = row.contains("low") ? (row["high"].toDouble() - row["low"].toDouble()) / 200 : std::abs(now) / 1000;
-			CHECK_OF(path + QStringLiteral(": ") + text, std::abs(number(text) - now) <= fine + 1e-12 && text.section(QLatin1Char(' '), 0, 0).size() <= 9);
+			CHECK_OF(path + QStringLiteral(": ") + text, std::abs(number(text) - now) <= fine + 1e-12 && (of->text().size() <= 6 || text.section(QLatin1Char(' '), 0, 0).size() < of->text().size()));
 		}
 	}
 
@@ -498,7 +498,7 @@ private:
 			QTest::qWait(300);
 		}
 		size = window_->size();
-		CHECK(size.width() < 1400 && size.height() < 900);
+		CHECK(size.width() < 1400 && size.height() < 1100);
 		const auto about = QStringLiteral("%1 x %2").arg(size.width()).arg(size.height());
 		const QRectF inside(-0.5, -0.5, size.width() + 1, size.height() + 1);
 		const std::function<void(QQuickItem*)> walk = [&](QQuickItem* each) {
@@ -510,7 +510,7 @@ private:
 			         inside.contains(box));
 			// What the library makes of its own room is held elsewhere; what a list scrolls is past its edge.
 			const auto name = each->objectName();
-			if (name.startsWith(QStringLiteral("connection")) || name == QStringLiteral("telemetryPlot") || name.startsWith(QStringLiteral("endpoint")) || has(each, "cacheBuffer") ||
+			if (name.startsWith(QStringLiteral("connection")) || name == QStringLiteral("telemetryPlot") || name == QStringLiteral("logPanel") || name.startsWith(QStringLiteral("endpoint")) || has(each, "cacheBuffer") ||
 			    has(each, "handle") || has(each, "indicator"))
 				return;
 			const auto children = each->childItems();

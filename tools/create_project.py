@@ -554,7 +554,7 @@ def libraries(args, needed, serial, output=None):
         return {}, {}, []
     paths, known, problems = {}, {}, []
     if args.libraries is not None:
-        known['folder'] = str(args.libraries.absolute())
+        known['folder'] = str(args.libraries)
 
     def look(key, library, find):
         if given[key] is None:
@@ -664,6 +664,7 @@ class DeviceProject:
         self.problems += missing
         self.examples = device_program.Examples(self.look) if self.look and args.examples else None
         self.files = self._files(templates, name if problem is None else proposed)
+        self.problems = without_twins(self.problems)
         if output is not None and not missing:
             there = first_there(output)
             free, need = shutil.disk_usage(there).free, sum(map(len, self.files.values()))
@@ -772,7 +773,7 @@ class DeviceProject:
             lines.append('  ' + row.path + ': ' + what + limits + (', in ' + row.unit if row.unit else '')
                          + (', on the plot' if facts.get('plot') and row.becomes != 'curve' else ''))
         if self.look:
-            lines += [f'  {count} {word}: not taken' for word, count in self.device.counted.items() if count]
+            lines += [f'  {count} {word[:-1].capitalize()}{"s" * (count > 1)}: not taken' for word, count in self.device.counted.items() if count]
         return lines
 
 
@@ -845,6 +846,11 @@ def place(output, files):
         raise
 
 
+def without_twins(problems):
+    """The same said of two folders is said once."""
+    return list({(problem.state, str(problem)): problem for problem in problems}.values())
+
+
 def in_the_way(problems):
     return [{'state': problem.state, **problem.facts, 'detail': str(problem)} for problem in problems]
 
@@ -887,7 +893,7 @@ def paths_into(args, answer):
         options, known, missing = libraries(args, needed_versions(cmake), 'qml_serial' in cmake)
         if not options and not missing:
             missing = [Refused('refused', '--here needs --libraries, or the three folders')]
-        problems += missing
+        problems = without_twins([*problems, *missing])
         try:
             presets = json.loads((folder / 'CMakePresets.json').read_text(encoding='utf8'))
         except FileNotFoundError:
@@ -961,9 +967,10 @@ def main(argv=None):
     own.add_argument('--here', type=Path, metavar='FOLDER',
                      help='no new program: CMakeUserPresets.json, the folders of this computer, for one that is there without it')
     parser.as_data = '--json' in (sys.argv[1:] if argv is None else argv)
-    if hasattr(sys.stdout, 'reconfigure'):
+    for stream in (sys.stdout, sys.stderr):
         # A unit may have a letter that the console does not.
-        sys.stdout.reconfigure(errors='replace')
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(errors='replace')
 
     def answer(state, words, **facts):
         # ASCII only, so no code page of a pipe can change it.
@@ -973,7 +980,8 @@ def main(argv=None):
     def said(state, words, **facts):
         """The same for a person."""
         if state not in ('created', 'ready'):
-            parser.error(words)
+            print('Not made. ' + words, file=sys.stderr)
+            return 2
         print(words)
         return 1 if facts.get('problems') else 0
 
@@ -985,6 +993,10 @@ def main(argv=None):
         args = parser.parse_args(argv)
         needs(args.target or args.here, 'the following arguments are required: --target')
         if args.target == 'qt-device' or args.here:
+            # Where something is, a person says as it is seen from here: ../installed.
+            for name in ('libraries', 'sdk_prefix', 'ux_prefix', 'qt_prefix', 'description', 'here'):
+                if getattr(args, name) is not None:
+                    setattr(args, name, Path(os.path.abspath(getattr(args, name))))
             needs(not (args.sdk_package or args.ux_package), '--sdk-package and --ux-package do not apply to this target')
             ways = args.connection or ('network', 'serial')
             needs('network' in ways or not (args.address or args.port), '--address and --port are of --connection network')

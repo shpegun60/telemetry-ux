@@ -309,6 +309,14 @@ def controls(check, producer, output, codegen):
         else:
             check(False, 'telemetry_codegen was found where it is not')
 
+    # As a person says it from where they stand; and one reason for two folders is said once.
+    result = subprocess.run([sys.executable, '-I', str(creator), '--target', 'qt-device', '--libraries', '../libraries', '--description', '../saved/descriptor.bin',
+                             '--name', 'Pump', '--output', 'Pump', '--plan', '--json'], stdout=subprocess.PIPE, encoding='utf8', cwd=projects)
+    state, facts = answered(result.returncode, result.stdout)
+    check(not facts['problems'] and facts['libraries']['folder'] == str(libraries) and str(libraries) in facts['command'], 'Folders as they are seen from here')
+    state, facts = ask('--name', 'Pump', '--output', projects / 'Pump', '--sdk-prefix', output / 'a;b', '--ux-prefix', output / 'a;b', '--qt-prefix', qt, '--plan')
+    check(len(facts['problems']) == len({problem['detail'] for problem in facts['problems']}), 'Nothing is said twice')
+
     # --- --here: a program from git, without this computer's folders.
     taken = projects / 'FromGit'
     shutil.copytree(folder, taken)

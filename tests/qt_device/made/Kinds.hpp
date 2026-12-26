@@ -74,7 +74,7 @@ using Trim = Value<float, 14>;
 // What the device is before a program comes.
 inline void begin() noexcept
 {
-	Speed::now = 899.6F;
+	Speed::now = 899.5987F;
 	Target::now = 900;
 	Gain::now = 0.9F;
 	Offset::now = 0.1F;
@@ -82,7 +82,7 @@ inline void begin() noexcept
 	Total::now = 12345678901234567890ULL;
 	Chosen::now = Mode::Speed;
 	Enabled::now = true;
-	Temperature::now = 38.24F;
+	Temperature::now = 38.24371F;
 	Ramp::now = Phase::Ramp;
 	Ready::now = true;
 	Pid::now = {};
