@@ -152,6 +152,8 @@ def main():
                 # The Details layout spec's checks 1-16 and the action feedback's
                 # (Details and the Batch at the default body and at 125 %).
                 ('details-layout', 'telemetry_qml_details_layout', r'Details layout checks=(\d+) warnings=0', 1300),
+                # DF-1: the defaults under the table, over the real provider.
+                ('details-defaults', 'telemetry_qml_details_defaults', r'Details defaults checks=(\d+) failures=0 warnings=0', 150),
                 # The Device tree design's checks 1-14: kinds, types, guides,
                 # keys, find in place and what survives a reconnect.
                 ('device-tree-kinds', 'telemetry_qml_device_tree_kinds', r'Device tree kinds checks=(\d+) warnings=0', 900),

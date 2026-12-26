@@ -1704,11 +1704,18 @@ static void resetDefaultsInDetails()
 	Provider provider{h.binding.get()};
 	provider.setAllowMutations(true);
 	select(provider, "Config");
-	CHECK(provider.refresh());
-	h.pump();
 	const auto counts = [&](const char* row, const char* key) {
 		return provider.defaultsUnder(QString::fromLatin1(row)).value(QString::fromLatin1(key)).toInt();
 	};
+	// Before the first read there is no value to differ (DF-1).
+	CHECK(counts("", "declared") == 2 && counts("", "differing") == 0 && counts("", "known") == 0 &&
+	      provider.resetDefaultsUnder(QString()) == 0);
+	CHECK(provider.refresh());
+	h.pump();
+	CHECK(counts("", "known") == 1);
+	// Counting makes no row: a branch nobody opened stays as it is.
+	const auto samples = member(provider.values(), "samples");
+	CHECK(provider.values()->rowCount(samples) == 0);
 	const auto editorText = [&](const char* name) {
 		return provider.values()->data(member(provider.values(), name), ValueModel::EditorTextRole).toString();
 	};
@@ -1716,10 +1723,17 @@ static void resetDefaultsInDetails()
 	CHECK(provider.beginEdit() && edit(provider, "limit", "7") && edit(provider, "gain", "3"));
 	CHECK(counts("", "differing") == 2 && counts("limit", "declared") == 1 && counts("serial", "declared") == 0);
 	const auto writes = device.writes;
-	CHECK(provider.resetDefaultsUnder(QString()) == 2);
+	QSignalSpy told(&provider, &Provider::stateChanged);
+	CHECK(provider.resetDefaultsUnder(QString()) == 2 && told.size() == 1);
 	CHECK(editorText("limit") == QStringLiteral("1") && editorText("gain") == QStringLiteral("1.25"));
 	CHECK(counts("", "differing") == 0 && provider.resetDefaultsUnder(QString()) == 0);
 	CHECK(device.writes == writes && h.storage->owner.pending() == 0);
+	// What it replaced comes back, typed text too, until the next change.
+	CHECK(counts("", "replaced") == 2 && provider.takeBackDefaults() == 2 && told.size() == 2);
+	CHECK(editorText("limit") == QStringLiteral("7") && editorText("gain") == QStringLiteral("3"));
+	CHECK(counts("", "replaced") == 0 && provider.takeBackDefaults() == 0 && counts("", "differing") == 2);
+	CHECK(provider.resetDefaultsUnder(QStringLiteral("gain")) == 1 && counts("", "replaced") == 1);
+	CHECK(edit(provider, "offset", "5") && counts("", "replaced") == 0 && provider.takeBackDefaults() == 0);
 	provider.cancelEdit();
 }
 

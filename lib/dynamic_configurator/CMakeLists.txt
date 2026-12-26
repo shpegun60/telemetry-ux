@@ -11,7 +11,7 @@ add_library(telemetry_ux_dynamic_configurator STATIC
     Telemetry/UX/DynamicConfiguratorProvider.cpp Telemetry/UX/DynamicConfiguratorProvider.hpp
     Telemetry/UX/DynamicConfiguratorBinding.hpp Telemetry/UX/DynamicBatch.cpp
     Telemetry/UX/DynamicBatch.hpp Telemetry/UX/OwnSchema.hpp Telemetry/UX/EndpointPaths.cpp
-    Telemetry/UX/EndpointPaths.hpp Telemetry/UX/EndpointPreviews.cpp
+    Telemetry/UX/EndpointPaths.hpp Telemetry/UX/NumberArrays.cpp Telemetry/UX/NumberArrays.hpp Telemetry/UX/EndpointPreviews.cpp
     Telemetry/UX/EndpointPreviews.hpp Telemetry/UX/RequestArguments.cpp
     Telemetry/UX/RequestArguments.hpp Telemetry/UX/ModbusMapRows.cpp
     Telemetry/UX/ModbusMapRows.hpp Telemetry/UX/ModbusExport.cpp

@@ -466,6 +466,26 @@ public:
 	// their summaries too. At most shapeRowLimit of them; none for a
 	// structure-only state.
 	[[nodiscard]] QHash<QString, QString> allTexts() const;
+	// The values at or under a row (PathRole, "" for all of them) whose device
+	// declares a default, whether they are loaded or not, and no row is loaded
+	// for them: how many there are, and which hold another number. A number is
+	// compared as the shortest text that reads back to it, so 0.1 of an f32 is
+	// the 0.1 it declares, -0 is not 0 and NaN is NaN. known is false while the
+	// rows hold no value of the device (shape()): then nothing is compared. May
+	// still change.
+	struct Defaults {
+		// A value away from its default: its path, both as an editor takes them
+		// ("4", "2.5") and as a table shows them ("4" and its unit "V", "2.5 V").
+		struct Away {
+			QString path, text, defaultText, value, unit, defaultWords;
+		};
+		int declared = 0;
+		bool known = false;
+		QVector<Away> away;
+		// As EndpointDetails::defaultsUnder() answers; replaced is the owner's to say.
+		[[nodiscard]] QVariantMap map(int replaced) const;
+	};
+	[[nodiscard]] Defaults defaultsUnder(const QString& row) const;
 	// The next reset shows the same thing again, newer (a read, a call, a
 	// run that just finished): its rows say which values changed
 	// (UpdatedRole). Any other reset compares nothing.

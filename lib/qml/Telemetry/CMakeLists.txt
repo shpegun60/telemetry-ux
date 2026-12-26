@@ -3,16 +3,20 @@
 # the one target a program links. MIT.
 # The bar's own helper, no type of the module's.
 set_source_files_properties(ConnectionMemory.js PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE)
+# The panel's own part: only this module's files name it.
+set_source_files_properties(ArrayChooser.qml PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
 qt_add_qml_module(telemetry_ux_qml STATIC NO_PLUGIN NO_CACHEGEN
     URI Telemetry VERSION 1.0
     IMPORTS Telemetry.UX
     DEPENDENCIES QtQuick
-    QML_FILES TelemetryWindow.qml TelemetryPlot.qml TelemetryArrayPlot.qml TelemetryConnectionBar.qml TelemetryRefusal.qml ConnectionMemory.js
+    QML_FILES TelemetryWindow.qml TelemetryPlot.qml TelemetryArrayPlot.qml TelemetryArrayPanel.qml ArrayChooser.qml TelemetryConnectionBar.qml TelemetryRefusal.qml ConnectionMemory.js
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     SOURCES TelemetrySession.cpp TelemetrySession.hpp SessionElement.cpp SessionElement.hpp Telling.hpp TelemetryStates.hpp TelemetryLink.hpp
             TelemetryField.cpp TelemetryField.hpp
             TelemetryCall.cpp TelemetryCall.hpp TelemetryTraces.cpp TelemetryTraces.hpp
-            Program.cpp Program.hpp TelemetryArray.cpp TelemetryArray.hpp ArrayReader.cpp ArrayReader.hpp TelemetryArrayView.cpp TelemetryArrayView.hpp
+            Program.cpp Program.hpp
+            TelemetryArray.cpp TelemetryArray.hpp ArrayReader.cpp ArrayReader.hpp TelemetryArrayView.cpp TelemetryArrayView.hpp
+            TelemetryArrayStep.cpp TelemetryArrayStep.hpp StepUnits.cpp StepUnits.hpp
     OUTPUT_TARGETS _telemetry_ux_session_objects)
 add_library(TelemetryUX::qml ALIAS telemetry_ux_qml)
 set_target_properties(telemetry_ux_qml PROPERTIES EXPORT_NAME qml)
@@ -41,8 +45,8 @@ install(TARGETS telemetry_ux_qml telemetry_ux_qml_registration ${_telemetry_ux_s
     OBJECTS DESTINATION "${CMAKE_INSTALL_LIBDIR}/telemetry-ux/objects")
 install(EXPORT TelemetryUXSessionTargets NAMESPACE TelemetryUX::
     DESTINATION "${_telemetry_ux_package_dir}")
-install(FILES Program.hpp TelemetrySession.hpp SessionElement.hpp TelemetryLink.hpp TelemetryField.hpp TelemetryCall.hpp TelemetryTraces.hpp TelemetryArray.hpp TelemetryArrayView.hpp
+install(FILES Program.hpp TelemetrySession.hpp SessionElement.hpp TelemetryLink.hpp TelemetryField.hpp TelemetryCall.hpp TelemetryTraces.hpp TelemetryArray.hpp TelemetryArrayView.hpp TelemetryArrayStep.hpp
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry")
-install(FILES TelemetryWindow.qml TelemetryPlot.qml TelemetryArrayPlot.qml TelemetryConnectionBar.qml TelemetryRefusal.qml ConnectionMemory.js
+install(FILES TelemetryWindow.qml TelemetryPlot.qml TelemetryArrayPlot.qml TelemetryArrayPanel.qml ArrayChooser.qml TelemetryConnectionBar.qml TelemetryRefusal.qml ConnectionMemory.js
     "${CMAKE_CURRENT_BINARY_DIR}/qmldir" "${CMAKE_CURRENT_BINARY_DIR}/telemetry_ux_qml.qmltypes"
     DESTINATION "${TELEMETRY_UX_QML_INSTALL_DIR}/Telemetry")

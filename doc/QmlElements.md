@@ -5,6 +5,8 @@ is API; a member removed or changed needs a major version and a [MIGRATION](../M
 entry, and `tests/qml_recording` fails on a documented member that is gone, as it does on an undocumented one. To start from nothing, go
 through [Your device in 15 minutes](YourDeviceIn15Minutes.md) first.
 
+What says here that it **may still change** is not frozen yet: [what that means](../MIGRATION.md#what-may-still-change).
+
 ```qml
 import QtQuick
 import QtQuick.Controls
@@ -39,6 +41,7 @@ TelemetryWindow {
 | [`TelemetryCommand`, `TelemetryService`](#telemetrycommand-and-telemetryservice) | one call |
 | [`TelemetryPlot`](#telemetryplot) | values over time, from memory |
 | [`TelemetryArray`, `TelemetryArrayPlot`](#telemetryarray-and-telemetryarrayplot) | samples of a signal, lines of a spectrum |
+| [`TelemetryArrayPanel`](#telemetryarraypanel) | any array of the device as a picture, chosen by the person |
 | [`TelemetryRecorder`, `TelemetryHistory`, `TelemetryHistoryPlot`](#recording) | values over weeks, in a file (`import Telemetry.Recording`) |
 
 Every panel of [`Telemetry.UX`](../lib/qml/Telemetry/UX/README.md) comes with the same
@@ -110,8 +113,13 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 | `allowChanges` | whether this program may change a device at all; off by default |
 | `fieldInterval` | how often the fields are read that say no interval of their own: 500 |
 | `watchPaths` | what the Watchlist holds once the first device is there; a group's path gives all its values |
+| `arrayPaths` | the paths of the device's arrays of numbers, those inside a struct and the rows of a matrix too, in the Device tree's order; the first 1,024 of more. **May still change** |
 | `provider`, `newProvider()` | what the panels take; those of one provider share its selection, Watchlist, Plot and Batch |
 | `connection` | the SDK's `ConnectionSession`, for everything else: files, the device's identity |
+
+A program in C++ that has its connection already makes one over it, for the elements and panels that ask for a
+session: `TelemetrySession session{connection, binding, *provider};`. It opens and closes nothing then; the program does,
+its `allowChanges` is the binding's `setMutationsAllowed()`, and what it was given has to outlive it. **This way may still change.**
 
 ### Over a serial port
 
@@ -296,13 +304,16 @@ frame, not the buffer a conversion is filling.**
 
 | Of `TelemetryArray` | |
 | --- | --- |
-| `interval` | 500; never faster than the device answers |
+| `interval` | 500; never faster than the device answers. One array of a session is on its way at a time, and after it the connection is left to everything else for as long as it took |
+| `active` | whether it is asked for: on. Off, what was read last stays as it was. **May still change** |
 | `values`, `count`, `unit`, `low`, `high` | the last reading as numbers, and what the device declares for them |
+| `readAt` | when its answer came, by this computer's clock. **May still change** |
+| `textAt(index)` | a number as text, with every digit. **May still change** |
 
 | Of `TelemetryArrayPlot` | |
 | --- | --- |
 | `array`, `curveColor` | what is drawn, and in which colour |
-| `first`, `step`, `stepUnit` | where each number stands, `first + index * step`; shown in the prefix that reads best, `ms`, `kHz` |
+| `first`, `step`, `stepUnit` | where each number stands, `first + index * step`; shown in the prefix that reads best, `ms`, `kHz`. A unit that takes no prefix, `%` or `min`, or that has one is shown as it is |
 | `form` | `TelemetryArrayPlot.Line` or `TelemetryArrayPlot.Bars` |
 | `from`, `to` | the value axis, where it is not fitted to the numbers |
 | `cursor`, `cursorText` | the number under the pointer, or reached by the arrows, Home and End |
@@ -312,9 +323,83 @@ frame, not the buffer a conversion is filling.**
 `gridColor`, `labelColor`, `cursorColor` and `font`, and `cursorText` for what is under the
 cursor.
 
+`TelemetryArrayStep` reads a step as a person types it, for a field of one's own. **It may still change.**
+
+```qml
+TextField { id: field; placeholderText: "0.1 ms" }
+TelemetryArrayStep { id: typed; text: field.text }
+TelemetryArrayPlot { array: wave; step: typed.step; stepUnit: typed.unit }
+Label { text: typed.problem }
+```
+
+| Of `TelemetryArrayStep` | |
+| --- | --- |
+| `text` | a number or a fraction and its unit: `0.1 ms`, `1/6400 s`, `50 Hz`, `2` |
+| `known`, `problem` | whether it says a step, and in words why not; `problem` is empty for an empty text |
+| `step`, `unit` | for the plot, the unit without its prefix: 0.0001 and `s`. 1 and "" while no step is known |
+| `placeText(index)`, `table(array)` | where a number stands, in the unit as it was typed; and the whole array for a spreadsheet, a title line, then place and value with a tab between |
+
 Every peak is drawn, however many samples share a pixel. An array past one transfer
 (64 KB) cannot be read yet, and no spectrum is computed here: what is drawn is what
 the device gave.
+
+## TelemetryArrayPanel
+
+```qml
+import QtCore
+
+TelemetryArrayPanel { id: arrays; session: dev; Layout.fillWidth: true; Layout.fillHeight: true }
+Settings { property alias path: arrays.path; property alias looks: arrays.looks }
+```
+
+A person chooses one of the device's arrays and sees it as a line or as bars, live or held still, and copies it for a
+spreadsheet. **The panel may still change**, all of it.
+
+**What one step is, the person types.** The device does not say how far apart its samples are, nor how wide a line of its
+spectrum is. `0.1 ms`, `1/6400 s` or `50 Hz` in the field under the graph, and the axis, the cursor and what is copied speak in
+it: the line at 781.25 Hz stands at `781.25 Hz`. Not typed, a number stands at its place in the array: 0, 1, 2.
+A text that is no step stays in the field with the reason beside it, and the axis keeps the step before.
+
+| Of `TelemetryArrayPanel` | |
+| --- | --- |
+| `path` | the array shown; "" until one is chosen |
+| `interval`, `paused` | how often it is read, 500 ms; and whether the snapshot is held |
+| `looks` | what a person said of each array, by its path: `{"scope/Samples": {step: "0.1 ms"}, "scope/Lines": {step: "50 Hz", bars: true}}`. The panel keeps it only while it lives, and stores nothing by itself: keep it in `Settings`, in a file or in a project, and give it back here |
+| `looksEdited()` | a person changed `looks`: the time to keep it |
+| `array` | the `TelemetryArray` it reads: `values`, `unit`, `readAt` |
+| `problem` | why nothing is shown: no device, no array on it, none chosen, or what its `array` says |
+
+**It reads only while it can be seen.** In a tab behind another, or in a minimised window, nothing is asked of the device; in
+front again it goes on by itself. A single `TelemetryArray` does not look at that: it is read as long as it lives and is
+`active`.
+
+**On a slow line the array waits, not the Watchlist.** A snapshot of 256 floats is about 0.09 s of a line at 115,200 baud.
+An array takes no more than half of the line: after one has come none is asked for until as long has passed, and the panel says
+how often they come. What that leaves a Watchlist, in cycles a second, measured over an emulated line of that speed with the Plot
+drawing two of its values:
+
+| Snapshots a second: asked for, and coming | 4 values every 100 ms | 40 values every 100 ms | 4 values, as fast as they come | 40 values, as fast as they come |
+| --- | --- | --- | --- | --- |
+| the panel out of sight | 9.8 | 7.2 | 38.5 | 11.7 |
+| 1, coming 1.0 | 9.1 | 6.2 | 34.2 | 10.2 |
+| **2, the default**, coming 2.0 | 8.3 | 4.5 | 28.0 | 8.8 |
+| 5, coming 3.5 to 4.5 | 5.8 | 3.8 | 18.8 | 6.8 |
+| 10, coming 3.7 to 4.3 | 5.5 | 3.7 | 18.3 | 6.8 |
+
+A Watchlist read every 200 ms keeps its pace with 4 values at any of these, and has 3.8 to 4.0 cycles of 4.8 with 40. Over TCP none of
+this is felt.
+
+### Show as a picture
+
+`EndpointTreePanel`, `EndpointPanel` and `WatchlistPanel` have *Show as a picture* in the menu of a row that is an array of
+numbers, or a number of one. They ask the program, which shows it where it wants to:
+
+```qml
+EndpointTreePanel { provider: dev.provider; onArrayPictureRequested: path => { arrays.path = path; tabs.currentIndex = 2 } }
+```
+
+The item is there only while somebody listens to `arrayPictureRequested(path)`, so a program without such a place has no
+item that does nothing. It may still change.
 
 ## Recording
 
@@ -350,7 +435,7 @@ does not import this links no SQL.
 | --- | --- |
 | `file`, `filePath` | a name ending in `.sqlite` in the program's own data folder, or a whole path; and where that is. A recording that is there goes on as another run |
 | `paths`, `interval` | what is kept, and how often each is: 1000. However often others have it read |
-| `active` | a wish: it records while there is a device, and goes on when it is back, the time between a gap. Another device at that address is another run |
+| `active` | a wish: it records while there is a device, and goes on in the same run when it is back, the time between a gap. Another device at that address, or another description of it, is another run |
 | `recording`, `saved`, `runId` | whether it writes now, how many reads of this run are in the file, the run's name there |
 | `problem` | why it does not record though it is active. It is tried again by itself |
 

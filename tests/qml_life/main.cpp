@@ -20,6 +20,7 @@
 #include <telemetry/Telemetry.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QFileInfo>
 #include <QtCore/QMetaMethod>
 #include <QtCore/QTemporaryDir>
 #include <QtGui/QGuiApplication>
@@ -208,8 +209,11 @@ std::vector<Kind> kindsIn(const QString& folder)
 	     "m/Samples",
 	     "m/Level",
 	     {[](ux::SessionElement& each, int round) {
-		     static_cast<ux::TelemetryArray&>(each).setInterval(20 + round % 2);
-	     }}},
+		      static_cast<ux::TelemetryArray&>(each).setInterval(20 + round % 2);
+	      },
+	      [](ux::SessionElement& each, int round) {
+		      static_cast<ux::TelemetryArray&>(each).setActive(round % 4 != 3);
+	      }}},
 	    {"TelemetryCommand",
 	     [] {
 		     return std::make_unique<ux::TelemetryCommand>();
@@ -545,8 +549,11 @@ void historyLife(End end, const char* what, const QString& folder)
 			    look.traces->setHistory(nullptr);
 	    },
 	};
-	int round = 0;
-	for (; left() > 0 && taken.elapsed() < 120000; ++round) {
+	// For as long as it gets on, not for a time: a handler that destroys the recorder leaves the next
+	// one a new recording to wait for, and how long a file takes to be opened is the disk's affair.
+	// Four rounds bring all there is; when nobody acted in 24, nobody will.
+	int round = 0, idle = 0;
+	for (auto before = left(); before > 0 && idle < 24; ++round) {
 		if (!recorder) {
 			recorder = std::make_unique<ux::TelemetryRecorder>();
 			recorder->setFile(file);
@@ -563,7 +570,15 @@ void historyLife(End end, const char* what, const QString& folder)
 			QTest::qWait(step == 2 && round % 2 ? 700 : 40);
 			Q_EMIT view.viewChanged();
 		}
+		const auto now = left();
+		idle = now < before ? 0 : idle + 1;
+		before = now;
 	}
+	if (left())
+		std::fprintf(stderr, "a recording, %s: %d handlers left after %d rounds, %lld ms; connected %d '%s'; recorder %d, recording %d, saved %.0f, '%s'; the file is %lld bytes\n",
+		             what, int(left()), round, taken.elapsed(), session.connected(), qPrintable(session.problem()), bool(recorder),
+		             recorder && recorder->recording(), recorder ? recorder->saved() : 0., recorder ? qPrintable(recorder->problem()) : "",
+		             QFileInfo(file).size());
 	for (const auto& look : all)
 		check(look->actor->acted(), __LINE__, look->name + QStringLiteral(" never acted"));
 	recorder.reset();

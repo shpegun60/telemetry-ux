@@ -200,20 +200,35 @@ public:
 		Q_UNUSED(operation)
 		return false;
 	}
-	// The values under the `values` row at path that declare a default:
-	// {declared, differing} (counts); default {declared: 0, differing: 0}.
+	// The values at or under the `values` row at path ("" for all of them) that
+	// declare a default: {declared, differing} (counts); default {declared: 0,
+	// differing: 0}. With `declared` above 0 and values that take text the panel
+	// has a line under its table: a button that puts them back. Three more keys,
+	// each optional, make that line say more. May still change.
+	//   known     bool  false while there is no value to compare (not read yet, or
+	//                   none takes text now); `differing` is 0 then. Default true.
+	//   away      list  the values that differ, each {path, value, unit,
+	//                   defaultWords}: ("Kp", "4", "V", "2.5 V"). Without it the
+	//                   button has its count and no names beside it.
+	//   replaced  int   how many values the last resetDefaultsUnder() replaced
+	//                   and takeBackDefaults() can still put back: 0 after the
+	//                   next change. Above 0 the line offers Undo.
 	Q_INVOKABLE virtual QVariantMap defaultsUnder(const QString& row) const
 	{
 		Q_UNUSED(row)
 		return {{QStringLiteral("declared"), 0}, {QStringLiteral("differing"), 0}};
 	}
 	// Puts every value under the row that differs back to its default as one
-	// step; the count put back. Default 0.
+	// step, in the draft or the request, nothing sent; the count put back.
+	// Default 0.
 	Q_INVOKABLE virtual int resetDefaultsUnder(const QString& row)
 	{
 		Q_UNUSED(row)
 		return 0;
 	}
+	// Puts back what the last resetDefaultsUnder() replaced, typed text too, and
+	// leaves every other edit; how many values. Default 0. May still change.
+	Q_INVOKABLE virtual int takeBackDefaults() { return 0; }
 	// The path of a `values` row in the one grammar, from the model's own
 	// pathOf(): the key ValueDeclarations::properties() takes. Default: the
 	// row's, unchanged.

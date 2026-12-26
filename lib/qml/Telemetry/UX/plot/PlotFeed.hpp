@@ -20,8 +20,9 @@ class PlotFeed : public PanelFacet {
 	QML_ELEMENT
 	QML_UNCREATABLE("A backend provides it.")
 	// The data the Plot draws. Owned by the backend; the same object for its
-	// life.
-	Q_PROPERTY(telemetry::ux::WatchTraces* traces READ traces NOTIFY changed)
+	// life, and so it says no change: a host's binding on traces.newPlot() is
+	// made once, not again at every changed(), each time with no curves.
+	Q_PROPERTY(telemetry::ux::WatchTraces* traces READ traces CONSTANT)
 	// "+ Value" and a drop of paths are offered: addPaths() plots a value by
 	// its path. The default is off.
 	Q_PROPERTY(bool canAdd READ canAdd NOTIFY changed)
@@ -45,6 +46,17 @@ public:
 	{
 		Q_UNUSED(lines)
 		return refused();
+	}
+	// The feed of another Plot on the same readings (WatchTraces::newPlot): its
+	// traces are these, and addPaths() plots there, against that Plot's free
+	// curves. TracePlot asks for it when its `traces` are not this feed's, so a
+	// host with several Plots writes `provider` and each Plot's own `traces`. The
+	// same feed for the same traces, the backend's own. Default: null, the
+	// backend has one Plot. May still change.
+	Q_INVOKABLE virtual telemetry::ux::PlotFeed* forPlot(telemetry::ux::WatchTraces* traces)
+	{
+		Q_UNUSED(traces)
+		return nullptr;
 	}
 
 protected:

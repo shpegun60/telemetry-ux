@@ -43,6 +43,10 @@ Q_SIGNALS:
 	void operationFinished(QVariantMap facts);
 
 private:
+	friend class TelemetrySession;
+	// The program's word on changes, with a device there or without.
+	[[nodiscard]] bool programAllows() const;
+
 	QPointer<integration::qt::ConnectionSession> session_;
 	QPointer<QObject> views_;
 	PresentationOverlay presentation_;

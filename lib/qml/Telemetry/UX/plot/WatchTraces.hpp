@@ -81,10 +81,15 @@ public:
 	~WatchTraces() override;
 	// Another Plot on the same readings (LP-2): its own curves, colours,
 	// looks, points, stacking and steps, every ring shared - a value drawn in
-	// two Plots costs its readings once. Owned by parent (C++ ownership).
+	// two Plots costs its readings once. Owned by parent (C++ ownership). A
+	// TracePlot takes it as `traces`, beside the `provider` whose readings
+	// they are (PlotFeed::forPlot).
 	// Frames, paths, recordings and clear() given to any of them reach all,
 	// and every one hears appended().
 	Q_INVOKABLE telemetry::ux::WatchTraces* newPlot(QObject* parent);
+	// Whether other is a Plot on these readings: this one, or one newPlot() made
+	// from any of them.
+	[[nodiscard]] bool sharesReadings(const WatchTraces& other) const noexcept { return store_ == other.store_; }
 	// Whether path is on this Plot or on another on the same readings: the
 	// cap keeps a value plotted anywhere to the last.
 	[[nodiscard]] bool plottedAnywhere(const QString& path) const;

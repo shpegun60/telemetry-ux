@@ -3,9 +3,9 @@ project(Thermostat LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Quick QuickControls2)
-find_package(TelemetryUX 1.3 CONFIG COMPONENTS qml qml_serial)
+find_package(TelemetryUX 1.4 CONFIG COMPONENTS qml qml_serial)
 if(NOT TelemetryUX_FOUND)
-    message(FATAL_ERROR "Telemetry UX 1.3 or newer was not found.${TelemetryUX_NOT_FOUND_MESSAGE}\n"
+    message(FATAL_ERROR "Telemetry UX 1.4 or newer was not found.${TelemetryUX_NOT_FOUND_MESSAGE}\n"
         "CMakeUserPresets.json names its folder on this computer: cmake --preset here")
 endif()
 qt_standard_project_setup(REQUIRES 6.12)
