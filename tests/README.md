@@ -23,6 +23,7 @@ and the API listing in the first only.
 | [presentation_metadata](presentation_metadata/README.md) | the labels, units and hints document | QML |
 | [qml_session](qml_session/README.md) | the connection made in QML | QML |
 | [qml_program](qml_program/README.md) | the connection bar, what a device lacks, the first window, `telemetry_program()` | QML |
+| [qml_log](qml_log/README.md) | the log and the problems of a program: the models, a session with a device, the panels | QML |
 | [qml_life](qml_life/README.md) | every element through a connection's whole life | QML |
 | [qml_recording](qml_recording/README.md) | recording and history plots from QML | QML |
 | [qml_serial](qml_serial/README.md) | a session over a serial port | Inspector |

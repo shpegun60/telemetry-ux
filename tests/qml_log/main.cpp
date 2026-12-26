@@ -413,6 +413,56 @@ void providers()
 	CHECK(await([&] { return !session.connected(); }));
 }
 
+// Whoever hears the log or the problems may end the session there, at whatever moment of its life.
+void worst()
+{
+	int acted = 0;
+	for (int kind = 0; kind < 3; ++kind)
+		for (int coming = 1; coming <= 9; ++coming) {
+			logs::Device device;
+			auto session = std::make_unique<ux::TelemetrySession>();
+			const QPointer<ux::TelemetrySession> alive(session.get());
+			session->setPort(device.port());
+			session->setAllowChanges(true);
+			session->setReconnectInterval(20);
+			ux::TelemetryField field, lacking;
+			ux::TelemetryCommand restart;
+			field.setPath(QStringLiteral("room/Limit"));
+			lacking.setPath(QStringLiteral("room/Humidity"));
+			restart.setPath(QStringLiteral("system/Restart"));
+			for (ux::SessionElement* each : std::initializer_list<ux::SessionElement*>{&field, &lacking, &restart})
+				each->setSession(session.get());
+			int left = coming;
+			const auto hear = [&] {
+				if (left > 0 && --left == 0)
+					session.reset();
+			};
+			if (kind == 0)
+				QObject::connect(session->log(), &ux::TelemetryLog::added, session->log(), hear);
+			else if (kind == 1)
+				QObject::connect(session->log()->problems(), &ux::ProblemsModel::changed, session->log(), hear);
+			else
+				QObject::connect(session->log()->lines(), &ux::LogModel::lastChanged, session->log(), hear);
+			(void)session->open();
+			(void)await([&] { return !alive || field.available(); });
+			for (int round = 0; alive && round < 3; ++round) {
+				logs::Device::night(round == 1);
+				(void)field.write(round == 1 ? 29 : 20 + round);
+				if (alive)
+					(void)restart.execute();
+				(void)await([&] { return !alive || (!field.writing() && !restart.busy()); });
+			}
+			device.gone();
+			(void)await([&] { return !alive || session->log()->problems()->has(key); });
+			if (alive)
+				session->close();
+			(void)await([&] { return !alive; }, 60);
+			acted += !alive;
+		}
+	std::printf("  the session was ended from %d of 27 handlers\n", acted);
+	CHECK(acted >= 14);
+}
+
 struct Script {
 	QQmlEngine engine;
 	QStringList warned;
@@ -533,7 +583,7 @@ int main(int argc, char** argv)
 	QCoreApplication::setApplicationName(QStringLiteral("LogCheck"));
 	ux::useTelemetryStyle();
 	std::vector<std::pair<const char*, void (*)()>> all{{"life", life},   {"lost", lost},       {"writes", writes},       {"calls", calls},  {"missing", missing},
-	                                                    {"own", own},     {"providers", providers}, {"problem", problem}, {"slips", slips}};
+	                                                    {"own", own},     {"providers", providers}, {"worst", worst}, {"problem", problem}, {"slips", slips}};
 	for (const auto& each : logs::panelScenarios())
 		all.push_back(each);
 	return checks::run("Qml log", application.arguments().value(1), all);

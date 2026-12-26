@@ -9,6 +9,7 @@
 #include <QtCore/QDir>
 #include <QtCore/QMetaMethod>
 #include <QtCore/QSaveFile>
+#include <QtCore/QUrl>
 #include <algorithm>
 #include <iterator>
 #include <utility>
@@ -646,16 +647,17 @@ QString LogModel::saveTo(const QString& localFile, const QVariantList& rows) con
 
 QString LogModel::saveText(const QString& localFile, const QString& capturedText) const
 {
-	QSaveFile file(localFile);
+	const auto path = localFile.startsWith(QStringLiteral("file:")) ? QUrl(localFile).toLocalFile() : localFile;
+	QSaveFile file(path);
 	if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
-		return tr("Could not write %1: %2").arg(QDir::toNativeSeparators(localFile), file.errorString());
+		return tr("Could not write %1: %2").arg(QDir::toNativeSeparators(path), file.errorString());
 	const auto bytes = capturedText.toUtf8();
 	if (file.write(bytes) != bytes.size()) {
 		file.cancelWriting();
-		return tr("Could not write %1: %2").arg(QDir::toNativeSeparators(localFile), file.errorString());
+		return tr("Could not write %1: %2").arg(QDir::toNativeSeparators(path), file.errorString());
 	}
 	if (!file.commit())
-		return tr("Could not write %1: %2").arg(QDir::toNativeSeparators(localFile), file.errorString());
+		return tr("Could not write %1: %2").arg(QDir::toNativeSeparators(path), file.errorString());
 	return {};
 }
 
@@ -737,6 +739,12 @@ int LogFilterModel::rowOf(quint64 number) const
 {
 	const int at = log() ? log()->rowOf(number) : -1;
 	return at < 0 ? -1 : mapFromSource(log()->index(at)).row();
+}
+
+quint64 LogFilterModel::numberAt(int row) const
+{
+	const auto* shown = entry(row);
+	return shown ? shown->number : 0;
 }
 
 QString LogFilterModel::dayOver(int row) const

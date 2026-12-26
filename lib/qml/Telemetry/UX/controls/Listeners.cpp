@@ -6,6 +6,7 @@
  */
 #include "Listeners.hpp"
 #include <QtCore/QMetaMethod>
+#include <QtQml/qqmlinfo.h>
 
 namespace telemetry::ux {
 namespace {
@@ -30,5 +31,10 @@ bool Listeners::any(const QObject* object, const QString& signal) const
 		if (const auto method = type->method(at); method.methodType() == QMetaMethod::Signal && method.name() == name)
 			return Ask::count(*object, method) > 0;
 	return false;
+}
+
+void Listeners::warn(const QObject* object, const QString& words) const
+{
+	qmlWarning(object).noquote() << words;
 }
 } // namespace telemetry::ux

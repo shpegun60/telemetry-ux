@@ -179,7 +179,7 @@ public:
 	// the first two words. May still change.
 	Q_INVOKABLE QString fileName(const QString& title = {}) const;
 	// Writes text() to a local file, whole or not at all; empty when written,
-	// else why not, in words.
+	// else why not, in words. A file dialog's "file:" URL names one too.
 	Q_INVOKABLE QString saveTo(const QString& localFile) const;
 	Q_INVOKABLE QString saveTo(const QString& localFile, const QVariantList& rows) const;
 	// Saves an already captured export. Capture text() before opening a save
@@ -294,9 +294,10 @@ public:
 	void setMinimumSeverity(int severity);
 	// The rows shown, as rows of the Log: what Copy and Save as take.
 	Q_INVOKABLE QVariantList sourceRows() const;
-	// The row of an event by its number; -1 where the filter hides it or it has left.
+	// The row of an event by its number, -1 where the filter hides it or it has left; and the number of a row's.
 	// May still change.
 	Q_INVOKABLE int rowOf(quint64 number) const;
+	Q_INVOKABLE quint64 numberAt(int row) const;
 	// The day to stand over a row, "2026-12-25": where the row above is of another one, and over
 	// the top row where that is not today's. "" for none. May still change.
 	Q_INVOKABLE QString dayOver(int row) const;

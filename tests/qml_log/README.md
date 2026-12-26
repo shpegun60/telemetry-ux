@@ -1,0 +1,39 @@
+# The log and the problems of a program
+
+What `TelemetrySession.log`, `TelemetryProblem`, `TelemetryLogPanel`, `TelemetryProblemsPanel` and
+`TelemetryProblemsButton` give a program of one's own ([QmlElements](../../doc/QmlElements.md#the-log-and-what-is-wrong-now)), over
+the installed packages. No board, no window on the desktop.
+
+```sh
+python3 -B tests/qml_log/run.py --build-dir /tmp/qml-log \
+  --sdk-prefix /path/to/sdk --ux-prefix /path/to/ux --qt-prefix /path/to/qt
+```
+
+The SDK prefix needs `qt_connection` and `qt_device_server`, the UX prefix `TELEMETRY_UX_BUILD_QT_CONNECTION`.
+
+[`models.cpp`](models.cpp) links `TelemetryUX::core` alone, as a program without a window does:
+
+| Scenario | It holds |
+| --- | --- |
+| `once`, `cost` | ten thousand events in one turn are one change of the list, and what a thousand cost |
+| `joined` | quick writes of one value are one line, two sliders are two, a refusal has its own, and what happened in between keeps its place |
+| `outcome` | an operation is told once, when it has ended, also when its line stood there under way or was cleared |
+| `cleared` | Clear and its undo, and how long it is there |
+| `filtered`, `days`, `file` | words in any order, the time, a whole list; the day over a row; the text, the first line and the name of a file |
+| `problems`, `threads`, `handlers` | what a problem offers and its line; lines from other threads; handlers that end the log |
+
+[`main.cpp`](main.cpp) has a session and a device in a thread of its own:
+
+| Scenario | It holds |
+| --- | --- |
+| `life`, `lost` | one line for a connection and one for its end; a loss that is tried again keeps its reason, whatever the number of attempts |
+| `writes`, `calls` | every end of a write and of a call in words, and what the device holds after a refusal |
+| `missing`, `providers` | what the device lacks; two providers of one session |
+| `own`, `problem` | what a program says itself; a problem of its own, its link and its end |
+| `slips` | what is written wrongly is said with its file and line, and does nothing by itself |
+| `worst` | handlers of the log that end the session, at every moment |
+
+[`panels.cpp`](panels.cpp) has the panels in windows: what two people tried who had never seen them (`filter`, `find`, `folded`,
+`clearing`, `follow`), the keys, the file, *Go to*, the problems and their button, `widths` from 240 to 1,600 px and down to
+160 px high, `plain` in a light window of Qt's wizard, `spoken` for a screen reader, `program` with a device
+behind it, and `load`: what a thousand lines a second cost with the panel open. `TELEMETRY_SHOTS=<folder>` keeps their pictures.

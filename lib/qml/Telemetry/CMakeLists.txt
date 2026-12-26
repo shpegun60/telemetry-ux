@@ -2,14 +2,20 @@
 # in the panels' colours and every panel of Telemetry.UX, and TelemetryUX::qml is
 # the one target a program links. MIT.
 # The bar's own helper, no type of the module's.
-set_source_files_properties(ConnectionMemory.js PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE)
-# The panel's own part: only this module's files name it.
-set_source_files_properties(ArrayChooser.qml PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
+set_source_files_properties(ConnectionMemory.js LogPanels.js PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE)
+# The panels' own parts: only this module's files name them.
+set(_own_parts ArrayChooser.qml LogLastLine.qml LogList.qml LogRow.qml MoreButton.qml PanelHeader.qml PanelNotice.qml
+    ProblemRow.qml)
+set_source_files_properties(${_own_parts} PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
+# What this module has of its own beside the types above: the log and the problems in a window.
+set(_log_panels TelemetryLogPanel.qml TelemetryProblemsPanel.qml TelemetryProblemsButton.qml LogLastLine.qml LogList.qml LogRow.qml
+    MoreButton.qml PanelHeader.qml PanelNotice.qml ProblemRow.qml LogPanels.js)
 qt_add_qml_module(telemetry_ux_qml STATIC NO_PLUGIN NO_CACHEGEN
     URI Telemetry VERSION 1.0
     IMPORTS Telemetry.UX
     DEPENDENCIES QtQuick
     QML_FILES TelemetryWindow.qml TelemetryPlot.qml TelemetryArrayPlot.qml TelemetryArrayPanel.qml ArrayChooser.qml TelemetryConnectionBar.qml ConnectionMemory.js
+              ${_log_panels}
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     SOURCES TelemetrySession.cpp TelemetrySession.hpp SessionElement.cpp SessionElement.hpp Telling.hpp TelemetryStates.hpp TelemetryLink.hpp
             TelemetryField.cpp TelemetryField.hpp
@@ -52,5 +58,6 @@ install(FILES TelemetryLog.hpp TelemetryProblem.hpp
 install(FILES Program.hpp TelemetrySession.hpp SessionElement.hpp TelemetryLink.hpp TelemetryField.hpp TelemetryCall.hpp TelemetryTraces.hpp TelemetryArray.hpp TelemetryArrayView.hpp TelemetryArrayStep.hpp
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry")
 install(FILES TelemetryWindow.qml TelemetryPlot.qml TelemetryArrayPlot.qml TelemetryArrayPanel.qml ArrayChooser.qml TelemetryConnectionBar.qml ConnectionMemory.js
+    ${_log_panels}
     "${CMAKE_CURRENT_BINARY_DIR}/qmldir" "${CMAKE_CURRENT_BINARY_DIR}/telemetry_ux_qml.qmltypes"
     DESTINATION "${TELEMETRY_UX_QML_INSTALL_DIR}/Telemetry")
