@@ -4,14 +4,14 @@ This optional distribution workflow is separate from the normal
 [Qt Creator source project](../../examples/inspector/README.md). Building from source
 does not require a ZIP or deployment step.
 
-The release-pair workflow builds the recorded SDK commit and exact UX candidate
+The workflow builds the recorded SDK commit and exact UX candidate
 with Qt 6.10.1 / MinGW 13.1, including Qt SerialPort. `build.py` requires clean
 tracked inputs and a fresh external output directory. It builds and installs the
 selected SDK components, compiles the actual Inspector, runs `windeployqt`,
 retains notices, and creates a ZIP, source identity and SHA-256 file manifest.
 It never flashes a device or opens a serial port.
 
-The job is off for now (`if: false` in `release-pair.yml`). The libraries require
+The job is off for now (`if: false` in `ci.yml`). The libraries require
 Qt 6.12 LTS, and on 12 November 2026 aqtinstall 3.3.0, which the job uses, could
 not read Qt 6.12's Windows repository: it is split into one directory per
 toolchain (`qt6_6120/qt6_6120_mingw`). The owner chose to skip the job's move
