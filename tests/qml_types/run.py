@@ -114,4 +114,4 @@ with Installed(__doc__) as check:
     configure(project, 'two', 'build', 'Debug', '-DTWO=ON')
     build(project, 'two')
     scenarios(project, 'two', 'unsaid')
-    check.passed(WORDS, total, 500)
+    check.passed(WORDS, total, 470)

@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(telemetry_device_files_checks LANGUAGES CXX)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 Test)
-find_package(Telemetry 1.2.0 EXACT CONFIG REQUIRED COMPONENTS qt_connection qt_device_server tcp_server resource_adapter)
+find_package(Telemetry 1.3.0 EXACT CONFIG REQUIRED COMPONENTS qt_connection qt_device_server tcp_server resource_adapter)
 find_package(TelemetryUX 1.4.0 EXACT CONFIG REQUIRED COMPONENTS qt_connection)
 qt_standard_project_setup(REQUIRES 6.12)
 
