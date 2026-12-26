@@ -46,6 +46,7 @@ FocusScope {
         message: readings.problem
         emptyText: qsTr("This plot names no values.")
         emptyHint: ""
-        waitingText: !root.session || !root.session.connected ? qsTr("No device is connected.") : qsTr("Waiting for the first readings…")
+        waitingText: root.session && root.session.connected ? qsTr("Waiting for the first readings…")
+                   : root.session && root.session.refused ? qsTr("This program refuses the device.") : qsTr("No device is connected.")
     }
 }

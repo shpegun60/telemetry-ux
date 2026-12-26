@@ -51,6 +51,8 @@ protected:
 	// Of the paths it names, those the device connected now has nothing for:
 	// the session's missing. None when all are there, or no device is.
 	void lacks(const QStringList& paths);
+	// Why nothing can be had of a device while none is connected, in words.
+	QString absence() const;
 
 private:
 	QPointer<TelemetrySession> session_;

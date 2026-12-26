@@ -10,12 +10,78 @@
 #include "Telling.hpp"
 #include <Telemetry/UX/ValueReader.hpp>
 #include <Telemetry/UX/WatchSource.hpp>
+#include <integration/qt/DescriptionChanges.hpp>
+#include <integration/qt/DeviceTypes.hpp>
+#include <telemetry/runtime/OwnedSchema.hpp>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QSaveFile>
 #include <QtCore/QTimer>
 #include <algorithm>
 #include <utility>
 
 namespace telemetry::ux {
 using integration::qt::ConnectionSession;
+
+namespace {
+// This program's set of that name; nothing when it has none.
+integration::qt::DeviceTypes typesCalled(const QString& name)
+{
+	const auto sets = integration::qt::deviceTypes();
+	const auto at = std::find_if(sets.cbegin(), sets.cend(), [&name](const auto& each) { return each.name == name; });
+	return at == sets.cend() ? integration::qt::DeviceTypes{} : *at;
+}
+
+// In groups of four, as the views of a descriptor write it: "3F2A 91C0 7BE4 0D11".
+QString groupsOf(quint64 fingerprint)
+{
+	const auto digits = QStringLiteral("%1").arg(fingerprint, 16, 16, QLatin1Char('0')).toUpper();
+	return QStringList{digits.mid(0, 4), digits.mid(4, 4), digits.mid(8, 4), digits.mid(12, 4)}.join(QLatin1Char(' '));
+}
+
+QString fingerprintOf(const QByteArray& descriptor)
+{
+	if (descriptor.isEmpty())
+		return {};
+	const runtime::OwnedSchema read({reinterpret_cast<const std::byte*>(descriptor.constData()), std::size_t(descriptor.size())});
+	return read ? groupsOf(read.schema().fingerprint()) : QString{};
+}
+
+QString nameOf(integration::qt::DescriptionChange::What what)
+{
+	using What = integration::qt::DescriptionChange::What;
+	switch (what) {
+		case What::Added: return QStringLiteral("added");
+		case What::Gone: return QStringLiteral("gone");
+		case What::Type: return QStringLiteral("type");
+		case What::Access: return QStringLiteral("access");
+		case What::Unit: return QStringLiteral("unit");
+		case What::Range: return QStringLiteral("range");
+		case What::Step: return QStringLiteral("step");
+		case What::Default: return QStringLiteral("default");
+		case What::Order: return QStringLiteral("order");
+		case What::Other: break;
+	}
+	return QStringLiteral("other");
+}
+
+bool holds(const QString& path, const QByteArray& bytes)
+{
+	QFile file(path);
+	return !path.isEmpty() && file.size() == bytes.size() && file.open(QIODevice::ReadOnly) && file.readAll() == bytes;
+}
+} // namespace
+
+struct TelemetrySession::Refusal {
+	ConnectionSession::RefusedDevice device;
+	// As they were when it was refused; types may be said anew since.
+	integration::qt::DeviceTypes types;
+	// The project has its description.
+	bool saved = false;
+	// Asked for the first time, they are made: a program may show none.
+	std::optional<QVariantList> changes;
+};
 
 TelemetrySession::TelemetrySession(QObject* parent)
     : QObject(parent), provider_(binding_.createProvider())
@@ -26,10 +92,20 @@ TelemetrySession::TelemetrySession(QObject* parent)
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::remember);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::keep);
 	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::stateChanged);
+	connect(&session_, &ConnectionSession::stateChanged, this, &TelemetrySession::tellDevice);
 	connect(&session_, &ConnectionSession::identityChanged, this, &TelemetrySession::deviceChanged);
 	connect(provider_, &DynamicConfiguratorProvider::stateChanged, this, &TelemetrySession::putWatchPaths);
 	// The panels' words name the device once it has said its name.
 	connect(this, &TelemetrySession::deviceChanged, this, [this] { provider_->setDeviceName(deviceName()); });
+}
+
+// The device of `device` is known by its description before it says who it is, and one that
+// was refused is not the session's to tell of.
+void TelemetrySession::tellDevice()
+{
+	const bool was = std::exchange(deviceRefused_, refused()), wasReady = std::exchange(deviceReady_, session_.ready());
+	if (was != deviceRefused_ || wasReady != deviceReady_)
+		Q_EMIT deviceChanged();
 }
 
 TelemetrySession::~TelemetrySession()
@@ -153,6 +229,7 @@ ValueReader* TelemetrySession::reader()
 	reader_ = new ValueReader(binding_);
 	reader_->allow(allowChanges_);
 	reader_->setInterval(fieldInterval_);
+	reader_->setAbsence(absence());
 	// What the panels' Watchlist reads often enough is not asked for again.
 	reader_->share([panels = provider_](WatchKey key) { return panels->polls(key) ? panels->watchIntervalMs() : -1; });
 	connect(provider_, &DynamicConfiguratorProvider::watchCompleted, reader_, &ValueReader::arrived);
@@ -191,6 +268,7 @@ QString TelemetrySession::problem() const
 // the reason would come and go.
 void TelemetrySession::remember()
 {
+	lookAtRefusal();
 	// In open() the session still tells the reason of before, for the last time.
 	if (openedAnew_)
 		return;
@@ -198,6 +276,138 @@ void TelemetrySession::remember()
 		lastProblem_.clear();
 	else if (const auto now = session_.lastError(); !now.isEmpty())
 		lastProblem_ = now;
+}
+
+// Kept here from the turn the session tells of it: the types it was held to may be said
+// anew, and the program may ask for the next connection in a way that never reaches the session.
+void TelemetrySession::lookAtRefusal()
+{
+	auto device = session_.refusedDevice();
+	if (!device) {
+		refusalPast_ = false;
+		refused_.reset();
+	} else if (!refused_ && !refusalPast_) {
+		refused_ = std::make_unique<Refusal>();
+		refused_->device = std::move(*device);
+		refused_->types = typesCalled(session_.types());
+		refused_->saved = !refused_->device.descriptor.isEmpty() && holds(refused_->types.source, refused_->device.descriptor);
+	}
+	if (reader_)
+		reader_->setAbsence(absence());
+}
+
+QString TelemetrySession::absence() const
+{
+	return refused_ ? tr("This program refuses the device.") : tr("No device is connected.");
+}
+
+QString TelemetrySession::types() const
+{
+	return session_.types();
+}
+
+void TelemetrySession::setTypes(const QString& name)
+{
+	const auto was = session_.types();
+	// The same again too: "" said is not the same as nothing said.
+	session_.setTypes(name);
+	if (was != name)
+		Q_EMIT typesChanged();
+}
+
+bool TelemetrySession::refused() const
+{
+	return bool(refused_);
+}
+
+bool TelemetrySession::otherDevice() const
+{
+	return refused_ && refused_->device.otherDevice;
+}
+
+QVariantList TelemetrySession::changes() const
+{
+	if (!refused_ || refused_->device.descriptor.isEmpty())
+		return {};
+	if (!refused_->changes) {
+		QVariantList rows;
+		const auto found = integration::qt::descriptionChanges(refused_->types.descriptor, refused_->device.descriptor);
+		rows.reserve(found.rows.size());
+		for (const auto& each : found.rows)
+			rows.append(QVariantMap{{QStringLiteral("what"), nameOf(each.what)},
+			                        {QStringLiteral("path"), each.path},
+			                        {QStringLiteral("was"), each.was},
+			                        {QStringLiteral("is"), each.is},
+			                        {QStringLiteral("answer"), each.answer},
+			                        {QStringLiteral("text"), each.text()}});
+		refused_->changes = std::move(rows);
+	}
+	return *refused_->changes;
+}
+
+QString TelemetrySession::descriptionFile() const
+{
+	return QDir::toNativeSeparators(typesCalled(types()).source);
+}
+
+bool TelemetrySession::savable() const
+{
+	return refused_ && !refused_->saved && !refused_->device.otherDevice && !refused_->device.descriptor.isEmpty() &&
+	       !refused_->types.source.isEmpty();
+}
+
+bool TelemetrySession::saved() const
+{
+	return refused_ && refused_->saved;
+}
+
+QVariantMap TelemetrySession::device() const
+{
+	const auto described = [](const QString& name, const QString& model, const QString& firmware, const QString& fingerprint) {
+		return QVariantMap{{QStringLiteral("name"), name},
+		                   {QStringLiteral("model"), model},
+		                   {QStringLiteral("firmware"), firmware},
+		                   {QStringLiteral("fingerprint"), fingerprint}};
+	};
+	if (!refused_) {
+		const auto storage = session_.ready() ? session_.storage() : nullptr;
+		return described(session_.deviceName(), session_.deviceModel(), session_.deviceFirmware(),
+		                 storage ? groupsOf(storage->schema.fingerprint()) : QString{});
+	}
+	const auto& device = refused_->device;
+	auto known = described(device.name, device.model, device.firmware, fingerprintOf(device.descriptor));
+	known.insert(QStringLiteral("builtFor"), fingerprintOf(refused_->types.descriptor));
+	return known;
+}
+
+QString TelemetrySession::saveDescription()
+{
+	if (saved())
+		return {};
+	if (!refused_)
+		return tr("There is nothing to save: this program refused no device.");
+	const auto& bytes = refused_->device.descriptor;
+	if (refused_->device.otherDevice)
+		return tr("This is another device: its description is not for this program.");
+	if (bytes.isEmpty())
+		return tr("This device has no description to save.");
+	if (refused_->types.source.isEmpty())
+		return tr("Only a Debug build of this program knows where its project is.");
+	const auto path = QDir::toNativeSeparators(refused_->types.source);
+	const QFileInfo place(refused_->types.source);
+	// Written beside it and then put in its place: whatever stops it, the old one is whole.
+	QSaveFile file(refused_->types.source);
+	if (!place.dir().exists())
+		return tr("The description could not be saved. The folder %1 is not there: the project was moved or renamed. Build the "
+		          "program where it is now, and save it from there.").arg(QDir::toNativeSeparators(place.path()));
+	if (place.exists() && !place.isWritable())
+		return tr("The description could not be replaced. %1 is read-only. Clear that in its Properties, then try again. "
+		          "Nothing was changed.").arg(path);
+	if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+		return tr("%1 could not be replaced: %2. Nothing was changed.").arg(path, file.errorString());
+	refused_->saved = true;
+	Q_EMIT stateChanged();
+	return {};
 }
 
 QStringList TelemetrySession::missing() const
@@ -297,10 +507,20 @@ bool TelemetrySession::open()
 	// Asked for anew, for another device perhaps: the reason of before is past.
 	const QPointer<TelemetrySession> alive(this);
 	lastProblem_.clear();
+	refusalPast_ = bool(refused_);
+	refused_.reset();
+	if (reader_)
+		reader_->setAbsence(absence());
 	openedAnew_ = true;
 	const bool begun = begin();
-	if (alive)
-		openedAnew_ = false;
+	if (!alive)
+		return begun;
+	openedAnew_ = false;
+	// Not even asked for, it is past all the same.
+	const Telling tell(*this);
+	tell(&TelemetrySession::stateChanged, deviceRefused_ != refused());
+	if (tell)
+		tellDevice();
 	return begun;
 }
 
@@ -323,9 +543,10 @@ bool TelemetrySession::begin()
 		if (!alive)
 			return false;
 		wanted_ = true;
+		asking_ = true;
 		const bool begun = session_.connectTransport(std::move(transport));
 		if (alive)
-			keep();
+			asked(begun);
 		return begun;
 	}
 	const auto host = host_.trimmed();
@@ -342,17 +563,31 @@ bool TelemetrySession::begin()
 	if (!alive)
 		return false;
 	wanted_ = true;
+	asking_ = true;
 	const bool begun = session_.connectTcpReference(host, static_cast<quint16>(port_));
 	if (alive)
-		keep();
+		asked(begun);
 	return begun;
 }
 
+void TelemetrySession::asked(bool begun)
+{
+	asking_ = false;
+	// What was open before was ended first, and that was no refusal.
+	wanted_ |= begun;
+	keep();
+}
+
 // Wanted and not there: made again after a while, where the program asked for it.
-// A device that serves its files only is there.
+// A device that serves its files only is there, and one that was refused would be again.
 void TelemetrySession::keep()
 {
-	const bool missing = wanted_ && !session_.ready() && !session_.connecting() && !session_.filesOnly();
+	// The session says why it does not even begin: types this program has not, or several of which
+	// none was said. That is the program's to mend, and no later attempt can. One that has to
+	// recover a lost request first is another matter: the same device may be back.
+	if (asking_ && !session_.ready() && !session_.connecting() && !session_.recoveryRequired())
+		wanted_ = false;
+	const bool missing = wanted_ && !session_.ready() && !session_.connecting() && !session_.filesOnly() && !refused_;
 	if (!missing || reconnectInterval_ <= 0)
 		again_.stop();
 	else if (!again_.isActive())

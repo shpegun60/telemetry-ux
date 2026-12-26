@@ -148,6 +148,7 @@ ValueReader::ValueReader(ReadingHost& host) : host_(host)
 	using Session = integration::qt::ConnectionSession;
 	connect(host_.session(), &Session::stateChanged, this, &ValueReader::later);
 	connect(host_.session(), &Session::admissionChanged, this, &ValueReader::later);
+	absence_ = said("No device is connected.");
 	later();
 }
 
@@ -194,6 +195,18 @@ void ValueReader::setInterval(int milliseconds)
 void ValueReader::allow(bool changes)
 {
 	allowed_ = changes;
+	for (auto& watched : watched_)
+		watched.changed = true;
+	later();
+}
+
+void ValueReader::setAbsence(const QString& words)
+{
+	if (absence_ == words)
+		return;
+	absence_ = words;
+	if (device_)
+		return;
 	for (auto& watched : watched_)
 		watched.changed = true;
 	later();
@@ -407,7 +420,7 @@ void ValueReader::publish(const QString& path)
 	const bool named = device_ && value;
 	state.available = named && at->good;
 	state.status = !device_ ? Status::NoDevice : !value ? Status::NoSuchPath : at->good ? Status::Ok : at->begunNs ? Status::Failed : Status::Waiting;
-	state.problem = !device_ ? said("No device is connected.") : !value ? value.refusal : at->good ? QString{} : at->failure;
+	state.problem = !device_ ? absence_ : !value ? value.refusal : at->good ? QString{} : at->failure;
 	state.writable = named && allowed_ && value.writable;
 	if (device_) {
 		const auto& facts = value.facts;
@@ -504,7 +517,7 @@ QString ValueReader::write(const QString& path, const QVariant& value)
 		return {};
 	const auto at = watched_.find(path);
 	if (at == watched_.end())
-		return said("No device is connected.");
+		return absence_;
 	// Kept with the path: the next reading leaves it said.
 	const auto refused = [&at](const QString& why) {
 		at->state.writeOutcome = Outcome::Refused;
@@ -512,7 +525,7 @@ QString ValueReader::write(const QString& path, const QVariant& value)
 		return why;
 	};
 	if (!device_)
-		return refused(said("No device is connected."));
+		return refused(absence_);
 	const auto& target = on(path);
 	if (!target)
 		return refused(target.refusal);

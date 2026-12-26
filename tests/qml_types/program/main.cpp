@@ -1,0 +1,810 @@
+// A program that has types of its device, or has none (doc/YourDeviceIn15Minutes.md): what its session does
+// with another firmware, what stands in its window, and what Save does to its project. Which
+// scenarios it has follows from the types it was built with, for it is one program. MIT.
+#include "Devices.hpp"
+#include "qml_session/PanelChecks.hpp"
+#include "support/PlainContrast.hpp"
+#include <Telemetry/Program.hpp>
+#include <resource/BytesFile.hpp>
+#include <Telemetry/Recording/TelemetryRecorder.hpp>
+#include <Telemetry/TelemetryArray.hpp>
+#include <Telemetry/TelemetryCall.hpp>
+#include <Telemetry/TelemetryField.hpp>
+#include <Telemetry/TelemetryTraces.hpp>
+#include <integration/qt/DescriptionChanges.hpp>
+#include <integration/qt/DeviceTypes.hpp>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QSettings>
+#include <QtCore/QTemporaryDir>
+#include <QtGui/QGuiApplication>
+#include <QtQml/QQmlApplicationEngine>
+#include <QtQml/QQmlComponent>
+#include <cmath>
+#include <memory>
+#include <utility>
+
+namespace ux = telemetry::ux;
+namespace qt = telemetry::integration::qt;
+using checks::await;
+using checks::visual;
+
+namespace {
+const QString noDevice = QStringLiteral("No device is connected."), refuses = QStringLiteral("This program refuses the device.");
+
+QString shots(const QString& name)
+{
+	const auto folder = qEnvironmentVariable("TELEMETRY_SHOTS");
+	return folder.isEmpty() ? QString{} : folder + QLatin1Char('/') + name + QStringLiteral(".png");
+}
+
+QByteArray read(const QString& path)
+{
+	QFile file(path);
+	CHECK(file.open(QIODevice::ReadOnly));
+	return file.readAll();
+}
+
+// A window with a session, what it shows inside a column, and the plot under it.
+struct Shown {
+	QQmlApplicationEngine engine;
+	std::unique_ptr<QObject> root;
+	QQuickWindow* window = nullptr;
+	ux::TelemetrySession* session = nullptr;
+
+	explicit Shown(const QString& inside, const QString& ofSession = {}, int width = 900, int height = 600, bool plain = false)
+	{
+		QQmlComponent component(&engine);
+		component.setData(QStringLiteral(R"(
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Telemetry
+%5 {
+    width: %1; height: %2; visible: true
+    %6
+    TelemetrySession { id: dev; objectName: "session"; %3 }
+    TelemetryField { id: temperature; session: dev; path: "room/Temperature" }
+    TelemetryField { id: limit; session: dev; path: "room/Limit" }
+    ColumnLayout {
+        objectName: "all"
+        anchors { fill: parent; margins: Type.padding }
+        %4
+        Label { objectName: "below"; text: temperature.text + " " + temperature.unit; font.pointSize: Type.heading * 2 }
+        TelemetryPlot { session: dev; paths: ["room/Temperature", "room/Limit"]; Layout.fillWidth: true; Layout.fillHeight: true }
+    }
+}
+)")
+		                      .arg(width)
+		                      .arg(height)
+		                      .arg(ofSession, inside,
+		                           plain ? QStringLiteral("ApplicationWindow") : QStringLiteral("TelemetryWindow"),
+		                           plain ? QStringLiteral(R"(
+    palette { window: "#f0f0f0"; windowText: "#000000"; base: "#ffffff"; text: "#000000"; button: "#f0f0f0"; buttonText: "#000000"
+              highlight: "#0078d7"; highlightedText: "#ffffff"; mid: "#a0a0a0"; dark: "#a0a0a0"; light: "#ffffff"; midlight: "#e3e3e3" }
+    Rectangle { anchors.fill: parent; color: Theme.surfaceWindow })")
+		                                 : QString{})
+		                      .toUtf8(),
+		                  QUrl(QStringLiteral("qrc:/TypesCheckWindow.qml")));
+		root.reset(component.create());
+		if (!root)
+			std::printf("%s\n", qPrintable(component.errorString()));
+		window = qobject_cast<QQuickWindow*>(root.get());
+		session = root ? root->findChild<ux::TelemetrySession*>(QStringLiteral("session")) : nullptr;
+		CHECK(window && session && QTest::qWaitForWindowExposed(window));
+		checks::calm(window);
+	}
+	QQuickItem* item(const char* name) const { return visual(window->contentItem(), name); }
+	QString text(const char* name) const
+	{
+		auto* found = item(name);
+		return found ? found->property("text").toString() : QString{};
+	}
+	QStringList texts() const
+	{
+		QStringList all;
+		checks::collect(window->contentItem(), all);
+		return all;
+	}
+	void press(const char* name) const
+	{
+		checks::calm(window);
+		auto* found = item(name);
+		CHECK(found && found->isEnabled());
+		found->forceActiveFocus(Qt::TabFocusReason);
+		QTest::keyClick(window, Qt::Key_Space);
+	}
+	void picture(const QString& name) const
+	{
+		checks::calm(window);
+		if (const auto path = shots(name); !path.isEmpty())
+			CHECK(window->grabWindow().save(path));
+	}
+	void connect(int port) const
+	{
+		session->setPort(port);
+		CHECK(session->open());
+	}
+	void refusedBy(int port) const
+	{
+		connect(port);
+		CHECK(await([&] { return session->refused(); }));
+		checks::calm(window);
+	}
+};
+
+const QString bar = QStringLiteral("TelemetryConnectionBar { objectName: \"bar\"; session: dev; category: \"\"; Layout.fillWidth: true }");
+
+// Every cell of the rows on show begins where the heading of its column does.
+bool aligned(const Shown& shown)
+{
+	auto* list = shown.item("refusalList");
+	bool good = list && shown.item("refusalHead0");
+	for (int at = 0; good && at < 4; ++at) {
+		QQuickItem* row = nullptr;
+		QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, at));
+		if (!row)
+			break;
+		int column = 0;
+		for (const auto* part : {"refusalPath", "refusalWhat", "refusalWas", "refusalIs"}) {
+			auto* cell = visual(row, part);
+			auto* head = shown.item(qPrintable(QStringLiteral("refusalHead%1").arg(column++)));
+			good = good && cell && head && std::abs(cell->mapToScene(QPointF{}).x() - head->mapToScene(QPointF{}).x()) < 1.5;
+		}
+	}
+	return good;
+}
+
+bool all(const QStringList& texts, const std::function<bool(const QString&)>& holds)
+{
+	return std::all_of(texts.cbegin(), texts.cend(), holds);
+}
+
+void print(const QStringList& texts)
+{
+	for (const auto& text : texts)
+		std::printf("  | %s\n", qPrintable(text));
+}
+
+// Without types: any firmware, and nothing of a refusal.
+void none()
+{
+	CHECK(qt::deviceTypes().isEmpty());
+	House<house::kelvin> kelvin;
+	Shown shown(bar + QStringLiteral("\nTelemetryRefusal { objectName: \"alone\"; session: dev; Layout.fillWidth: true }"));
+	auto& session = *shown.session;
+	CHECK(session.types().isEmpty() && !session.refused() && session.descriptionFile().isEmpty() && !session.savable() && !session.saved());
+	CHECK(session.saveDescription() == QStringLiteral("There is nothing to save: this program refused no device."));
+	shown.connect(kelvin.port());
+	CHECK(await([&] { return session.connected() && !session.deviceName().isEmpty(); }) && !session.refused() && !shown.item("alone"));
+	const auto device = session.device();
+	CHECK(device.value(QStringLiteral("firmware")) == QStringLiteral("1.4.0") && device.value(QStringLiteral("name")) == QStringLiteral("Thermostat, kitchen"));
+	CHECK(device.value(QStringLiteral("fingerprint")).toString().size() == 19 && !device.contains(QStringLiteral("builtFor")));
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+	// Types it does not have: said, and not tried again every time.
+	session.setReconnectInterval(20);
+	session.setTypes(QStringLiteral("thermostat"));
+	CHECK(!session.open() && !session.trying() && session.types() == QStringLiteral("thermostat"));
+	std::printf("  %s\n", qPrintable(session.problem()));
+	CHECK(session.problem().contains(QStringLiteral("no types called \"thermostat\"")) && !session.refused());
+	QTest::qWait(150);
+	CHECK(!session.trying() && !session.connecting() && kelvin.connections == 1);
+	session.setTypes({});
+	CHECK(session.open() && await([&] { return session.connected(); }));
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+}
+
+// Everything a program can want of a device at once, and the firmware changed under it: nothing of
+// a value reaches the new one, counted there. Then the right one is back.
+void refused()
+{
+	QTemporaryDir folder;
+	auto right = std::make_unique<House<house::right>>();
+	const auto port = right->port();
+	ux::TelemetrySession session;
+	session.setPort(port);
+	session.setAllowChanges(true);
+	session.setReconnectInterval(30);
+	session.setFieldInterval(5);
+	session.setWatchPaths({QStringLiteral("room"), QStringLiteral("zones")});
+	auto& panels = *session.provider();
+	ux::TelemetryField temperature, limit;
+	ux::TelemetryArray wave;
+	ux::TelemetryCommand restart;
+	ux::TelemetryTraces curves;
+	ux::TelemetryRecorder recorder;
+	temperature.setPath(QStringLiteral("room/Temperature"));
+	limit.setPath(QStringLiteral("room/Limit"));
+	wave.setPath(QStringLiteral("room/Wave"));
+	restart.setPath(QStringLiteral("system/Restart"));
+	curves.setPaths({QStringLiteral("room/Temperature"), QStringLiteral("room/Limit")});
+	recorder.setFile(folder.filePath(QStringLiteral("house.sqlite")));
+	recorder.setPaths({QStringLiteral("room/Temperature")});
+	recorder.setActive(true);
+	for (ux::SessionElement* each : std::initializer_list<ux::SessionElement*>{&temperature, &limit, &wave, &restart, &curves, &recorder})
+		each->setSession(&session);
+	// It also writes, calls, polls and asks for pushes at every turn, whatever it was told.
+	unsigned pushes = 0;
+	bool asked = false;
+	const auto want = [&] {
+		(void)limit.write(25.0);
+		(void)restart.execute();
+		panels.setWatchIntervalMs(20);
+		panels.startWatch();
+		if (session.connection()->watchState() == qt::ConnectionSession::WatchState::Off)
+			(void)session.connection()->watch({QStringLiteral("room/Temperature")}, qt::ConnectionSession::WatchOptions::every(20), [&pushes](const auto&, qint64) { ++pushes; });
+		if (!std::exchange(asked, true))
+			session.connection()->endpoint(QStringLiteral("room/Limit")).read<float>(&session, [&asked](const auto&) { asked = false; });
+	};
+	QTimer busy;
+	QObject::connect(&busy, &QTimer::timeout, &session, want);
+	QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, want);
+	busy.start(10);
+	CHECK(session.open());
+	CHECK(await([&] { return temperature.available() && wave.available() && pushes > 3 && panels.watchActive() && recorder.recording() && house::writes > 1 && house::calls > 1 && right->values > 50; }));
+	CHECK(!session.refused() && session.types() == QStringLiteral("typescheck") && session.device().value(QStringLiteral("firmware")) == QStringLiteral("1.4.0"));
+
+	// Another firmware at the same address. It is found by the program itself, once.
+	right.reset();
+	CHECK(await([&] { return !session.connected(); }));
+	house::reads = house::writes = house::calls = 0;
+	unsigned told = 0;
+	const auto pushed = pushes;
+	House<house::kelvin> kelvin({.firmware = "1.5.0"}, quint16(port));
+	QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, [&] { told += session.refused(); });
+	CHECK(await([&] { return session.refused(); }, 30000));
+	CHECK(!session.connected() && !session.connecting() && !session.trying() && session.status() == ux::Status::Failed && kelvin.connections == 1);
+	CHECK(session.problem() == QStringLiteral("This program was built for another firmware. Connected: Thermostat, kitchen, firmware 1.5.0"));
+	QTest::qWait(500);
+	std::printf("  %u connections, %u requests of values, %u reads, %u writes, %u calls, told %u times\n", kelvin.connections, kelvin.values, house::reads, house::writes, house::calls, told);
+	CHECK(kelvin.connections == 1 && kelvin.values == 0 && house::reads == 0 && house::writes == 0 && house::calls == 0 && pushes == pushed && told == 1);
+	// Whoever waits for a value is told what is the matter, not that no device is there.
+	for (const auto& words : {temperature.problem(), limit.problem(), limit.writeOutcomeText(), wave.problem(), restart.problem(), restart.outcomeText(), curves.problem(), recorder.problem()})
+		std::printf("  | %s\n", qPrintable(words));
+	CHECK(temperature.problem() == refuses && limit.writeOutcomeText() == refuses && wave.problem() == refuses && restart.problem() == refuses && recorder.problem() == refuses);
+	CHECK(temperature.status() == ux::Status::NoDevice && !temperature.available() && !limit.writable() && !restart.available() && session.missing().isEmpty());
+	const auto device = session.device();
+	CHECK(device.value(QStringLiteral("name")) == QStringLiteral("Thermostat, kitchen") && device.value(QStringLiteral("model")) == QStringLiteral("TH1") &&
+	      device.value(QStringLiteral("firmware")) == QStringLiteral("1.5.0") && device.value(QStringLiteral("fingerprint")) != device.value(QStringLiteral("builtFor")) &&
+	      device.value(QStringLiteral("builtFor")).toString().size() == 19 && session.deviceName().isEmpty());
+
+	// The right firmware is back: Connect, and everything goes on.
+	QObject::disconnect(&session, &ux::TelemetrySession::stateChanged, &session, nullptr);
+	kelvin.listener.close();
+	House<house::right> again({.firmware = "1.4.0"}, quint16(port));
+	CHECK(again.connections == 0 && session.open() && !session.refused() && session.problem().isEmpty() && session.changes().isEmpty());
+	CHECK(await([&] { return temperature.available() && limit.writable() && restart.available() && house::writes > 0; }) && session.problem().isEmpty());
+	CHECK(session.device().value(QStringLiteral("firmware")) == QStringLiteral("1.4.0") && !session.device().contains(QStringLiteral("builtFor")));
+	busy.stop();
+	recorder.setActive(false);
+	session.close();
+	CHECK(await([&] { return !session.connected(); }) && temperature.problem() == noDevice);
+}
+
+// What is told of a refusal: every kind of change by its name, and the SDK's own line for it.
+void rows()
+{
+	House<house::mixed> mixed({.firmware = "2.0"});
+	ux::TelemetrySession session;
+	session.setPort(mixed.port());
+	CHECK(session.changes().isEmpty() && session.open() && await([&] { return session.refused(); }));
+	const auto rows = session.changes();
+	QStringList whats, lines;
+	for (const auto& row : rows) {
+		const auto map = row.toMap();
+		whats << map.value(QStringLiteral("what")).toString();
+		lines << map.value(QStringLiteral("text")).toString();
+		std::printf("  %-8s %-22s %-20s %-20s %s\n", qPrintable(whats.last()), qPrintable(map.value(QStringLiteral("path")).toString()), qPrintable(map.value(QStringLiteral("was")).toString()),
+		            qPrintable(map.value(QStringLiteral("is")).toString()), qPrintable(lines.last()));
+	}
+	CHECK(lines == qt::descriptionChanges(describe<house::right>(), describe<house::mixed>()).lines());
+	for (const auto* what : {"added", "gone", "type", "access", "unit", "range", "step", "default", "order"})
+		CHECK(whats.contains(QLatin1String(what)));
+	const auto unit = rows[whats.indexOf(QStringLiteral("unit"))].toMap();
+	CHECK(unit.value(QStringLiteral("path")) == QStringLiteral("room/Limit") && unit.value(QStringLiteral("was")) == QStringLiteral("\u00b0C") && unit.value(QStringLiteral("is")) == QStringLiteral("K") &&
+	      unit.value(QStringLiteral("answer")) == false);
+	CHECK(!session.otherDevice() && session.savable() && !session.saved());
+	const auto file = QDir::fromNativeSeparators(session.descriptionFile());
+	CHECK(file.endsWith(QStringLiteral("/device/descriptor.bin")) && QFileInfo(file).isAbsolute() && read(file) == describe<house::right>());
+
+	// Asked for by a way that names no port, the refusal is past: what is said is of the new one.
+	unsigned told = 0;
+	QObject::connect(&session, &ux::TelemetrySession::stateChanged, &session, [&told] { ++told; });
+	session.setHost(QString{});
+	CHECK(session.refused());
+	CHECK(!session.open() && !session.refused() && session.changes().isEmpty() && told > 0 && session.problem() == QStringLiteral("No device address is given."));
+	session.close();
+	CHECK(!session.refused());
+
+	// By its names on purpose, beside the types: connected.
+	session.setHost(QStringLiteral("127.0.0.1"));
+	session.setTypes(QStringLiteral(""));
+	CHECK(session.types().isEmpty() && session.open() && await([&] { return session.connected(); }) && !session.refused());
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+}
+
+// A device that gives no name; one that is another product; both with the bar.
+void others()
+{
+	House<house::pump> pump({.name = "Pump 3", .model = "P3", .firmware = "1.5"});
+	House<house::kelvin> nameless({.name = "", .model = "", .firmware = ""});
+	Shown shown(bar);
+	shown.refusedBy(nameless.port());
+	CHECK(shown.text("refusalProblem") == QStringLiteral("This program was built for another firmware. Connected: a device without a name"));
+	CHECK(shown.text("refusalSummary").startsWith(QStringLiteral("2 changes in this device.")) && shown.item("refusalSave"));
+	CHECK(shown.text("refusalReplaces").contains(QStringLiteral("The program refuses this device now;")));
+	shown.picture(QStringLiteral("refusal-nameless"));
+	shown.refusedBy(pump.port());
+	auto& session = *shown.session;
+	CHECK(session.otherDevice() && !session.savable() && session.saveDescription() == QStringLiteral("This is another device: its description is not for this program."));
+	CHECK(shown.text("refusalProblem") == QStringLiteral("This is another device: Pump 3, firmware 1.5"));
+	print(shown.texts());
+	CHECK(!shown.item("refusalSave") && !shown.item("refusalChanges") && !shown.item("refusalSummary") && !shown.item("refusalFingerprints"));
+	CHECK(shown.text("refusalAdvice").startsWith(QStringLiteral("This program works with only the device it was built for.")));
+	shown.picture(QStringLiteral("refusal-other"));
+}
+
+// A device that serves a file and no description: there is nothing to compare or to save.
+void undescribed()
+{
+	static constexpr std::array<std::byte, 3> note{std::byte{1}, std::byte{2}, std::byte{3}};
+	struct Bare {
+		resource::BytesFile bytes{note};
+		resource::FileSystem<1> table{std::array{resource::file("/note.bin", bytes)}};
+		std::array<std::byte, 1024> rx{}, tx{};
+		alignas(32) std::array<std::byte, house::right.maxScratch()> scratch{};
+		telemetry::Workspace workspace{scratch};
+		std::unique_ptr<telemetry::integration::tcp::Server> server;
+		unsigned connections = 0;
+
+		void accept()
+		{
+			++connections;
+			server = std::make_unique<telemetry::integration::tcp::Server>(house::right.view(), workspace, table.view(), rx, tx);
+		}
+		auto receive(std::span<const std::byte> chunk) { return server->receive(chunk); }
+		std::span<const std::byte> outgoing(std::uint32_t, bool writable) { return writable ? server->reply() : std::span<const std::byte>{}; }
+		void sent() { server->releaseReply(); }
+		void close() { server->close(); }
+		bool closed() const { return server->closed(); }
+	} bare;
+	qt::DeviceListener listener{bare};
+	CHECK(listener.listen());
+	Shown shown(bar, QStringLiteral("reconnectInterval: 20"));
+	shown.refusedBy(int(listener.port()));
+	auto& session = *shown.session;
+	std::printf("  %s\n", qPrintable(session.problem()));
+	CHECK(shown.text("refusalProblem").contains(QStringLiteral("this one has no description to compare them with")));
+	CHECK(session.changes().isEmpty() && !session.otherDevice() && !session.savable() && !session.saved() && session.device().value(QStringLiteral("fingerprint")).toString().isEmpty());
+	CHECK(session.saveDescription() == QStringLiteral("This device has no description to save."));
+	CHECK(!shown.item("refusalSave") && !shown.item("refusalChanges") && !shown.item("refusalSummary") && !shown.item("refusalFingerprints") && !shown.item("refusalSaved"));
+	QTest::qWait(150);
+	CHECK(bare.connections == 1);
+	shown.picture(QStringLiteral("refusal-undescribed"));
+}
+
+// Whoever hears of a refusal may end the session, close it or connect again, at any of its signals.
+void life()
+{
+	House<house::kelvin> kelvin({.firmware = "1.5.0"});
+	const auto file = [] {
+		ux::TelemetrySession session;
+		return QDir::fromNativeSeparators(session.descriptionFile());
+	}();
+	const auto before = read(file);
+	unsigned acted = 0;
+	for (const int signal : {0, 1, 2})
+		for (const int what : {0, 1, 2})
+			for (int coming = 1; coming <= 6; ++coming) {
+				auto session = std::make_unique<ux::TelemetrySession>();
+				session->setPort(kelvin.port());
+				session->setReconnectInterval(5);
+				ux::TelemetryField field;
+				field.setPath(QStringLiteral("room/Limit"));
+				field.setSession(session.get());
+				// Two views of it, as two bars have.
+				QObject context;
+				int left = coming;
+				const auto act = [&] {
+					if (!session || !session->refused() || --left)
+						return;
+					++acted;
+					if (what == 0)
+						session.reset();
+					else if (what == 1)
+						session->close();
+					else
+						(void)session->open();
+				};
+				if (signal == 0)
+					QObject::connect(session.get(), &ux::TelemetrySession::stateChanged, &context, act);
+				else if (signal == 1)
+					QObject::connect(session.get(), &ux::TelemetrySession::deviceChanged, &context, act);
+				else
+					QObject::connect(&field, &ux::TelemetryField::problemChanged, &context, act);
+				(void)session->open();
+				CHECK(await([&] { return !session || session->refused(); }));
+				QTest::qWait(10);
+				if (session && session->savable())
+					(void)session->saveDescription();
+				if (session)
+					(void)session->open();
+				CHECK(await([&] { return !session || !session->connecting(); }));
+				QTest::qWait(5);
+				if (session)
+					session->close();
+				session.reset();
+				CHECK(!field.available() && !field.session());
+				QFile back(file);
+				CHECK(back.open(QIODevice::WriteOnly) && back.write(before) == before.size());
+			}
+	std::printf("  acted %u times\n", acted);
+	CHECK(acted > 20 && kelvin.values == 0);
+}
+
+// The whole of it in the bar: what changed stands there before Save can be pressed.
+void inBar()
+{
+	House<house::mixed> mixed({.firmware = "2.0"});
+	Shown shown(bar, QStringLiteral("reconnectInterval: 30"), 1000, 700);
+	CHECK(!shown.item("refusalProblem"));
+	shown.refusedBy(mixed.port());
+	print(shown.texts());
+	CHECK(shown.text("connectionState") == QStringLiteral("Refused by this program") && shown.text("connectionButton") == QStringLiteral("Connect"));
+	CHECK(shown.item("connectionButton")->isEnabled() && !shown.item("connectionButton")->property("highlighted").toBool() && shown.item("connectionAddress")->isEnabled());
+	// The reason once, and nowhere that there is no device.
+	const auto texts = shown.texts();
+	CHECK(texts.count(shown.session->problem()) == 1 && all(texts, [](const QString& text) { return !text.contains(noDevice); }) && texts.contains(refuses));
+	CHECK(shown.text("refusalSummary") == QStringLiteral("%1 changes in firmware 2.0. None of its values was read or changed.").arg(shown.session->changes().size()));
+	auto* list = shown.item("refusalList");
+	CHECK(list && list->property("count").toInt() == shown.session->changes().size());
+	// What builds and may be wrong stands first; each says what kind of thing it is.
+	const auto rowAt = [&](int index) {
+		QQuickItem* row = nullptr;
+		QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, index));
+		QStringList said;
+		if (row)
+			for (const auto* part : {"refusalWhat", "refusalWas", "refusalIs", "refusalAfter"})
+				said << (visual(row, part) ? visual(row, part)->property("text").toString() : QString{});
+		return said;
+	};
+	CHECK(rowAt(0) == QStringList({QStringLiteral("Unit"), QStringLiteral("\u00b0C"), QStringLiteral("K"), QStringLiteral("Builds, but may be wrong now: a warning")}));
+	CHECK(rowAt(1) == QStringList({QStringLiteral("Range"), QStringLiteral("5 to 30"), QStringLiteral("278 to 303"), QStringLiteral("Builds, but may be wrong now: a warning")}));
+	auto* save = shown.item("refusalSave");
+	CHECK(save && save->isEnabled() && save->property("highlighted").toBool() && save->property("text") == QStringLiteral("Save the new description"));
+	CHECK(save->mapToScene(QPointF{}).y() >= shown.item("refusalChanges")->mapToScene(QPointF(0, shown.item("refusalChanges")->height())).y());
+	CHECK(shown.text("refusalReplaces") == QStringLiteral("Replaces %1 and no other file. The program refuses firmware 2.0 now; saved and built again, it refuses the one it was made for.").arg(shown.session->descriptionFile()));
+	CHECK(shown.text("refusalFingerprints").contains(shown.session->device().value(QStringLiteral("fingerprint")).toString()));
+	CHECK(!shown.item("refusalSaved") && !shown.item("refusalFailed") && !shown.item("refusalAdvice"));
+	shown.picture(QStringLiteral("refusal-bar"));
+	// From the button by the keyboard: the table where it scrolls, then Save.
+	shown.item("connectionButton")->forceActiveFocus(Qt::TabFocusReason);
+	QTest::keyClick(shown.window, Qt::Key_Tab);
+	if (list->property("contentHeight").toDouble() > list->height()) {
+		CHECK(list->hasActiveFocus());
+		QTest::keyClick(shown.window, Qt::Key_Down);
+		CHECK(list->property("contentY").toDouble() > 0);
+		QTest::keyClick(shown.window, Qt::Key_Tab);
+	}
+	CHECK(save->hasActiveFocus());
+	shown.picture(QStringLiteral("refusal-bar-keys"));
+	// Connected again it is refused again, and all of it stands there again.
+	shown.press("connectionButton");
+	CHECK(await([&] { return mixed.connections == 2 && shown.session->refused(); }) && mixed.values == 0);
+	checks::calm(shown.window);
+	CHECK(shown.item("refusalSave"));
+	// Firmware 1.4.0 is back.
+	mixed.listener.close();
+	House<house::right> right({}, quint16(shown.session->port()));
+	shown.press("connectionButton");
+	CHECK(await([&] { return shown.session->connected() && shown.text("connectionState") == QStringLiteral("Connected to Thermostat, kitchen"); }) && !shown.item("refusalProblem"));
+	shown.session->close();
+	CHECK(await([&] { return !shown.session->connected(); }));
+}
+
+// A program with a bar of its own, or none: one line where its problem stands.
+void alone()
+{
+	House<house::kelvin> kelvin({.firmware = "1.5.0"});
+	Shown shown(QStringLiteral("TelemetryRefusal { objectName: \"alone\"; session: dev; Layout.fillWidth: true }"));
+	CHECK(!shown.item("alone"));
+	shown.refusedBy(kelvin.port());
+	CHECK(shown.item("alone") && shown.text("refusalProblem") == shown.session->problem() && shown.item("refusalSave") && shown.item("refusalChanges"));
+	shown.picture(QStringLiteral("refusal-alone"));
+	House<house::right> right;
+	shown.connect(right.port());
+	CHECK(await([&] { return shown.session->connected(); }) && !shown.item("alone"));
+	shown.session->close();
+	CHECK(await([&] { return !shown.session->connected(); }));
+}
+
+// Every word whole and nothing over anything else, from a phone's width to a wall's.
+void widths()
+{
+	House<house::mixed> mixed({.firmware = "2.0"});
+	House<house::many> many({.firmware = "2.1"});
+	House<house::kelvin> kelvin({.firmware = "1.5.0"});
+	House<house::pump> pump({.name = "Pump 3", .model = "P3", .firmware = "1.5"});
+	Shown shown(bar, {}, 900, 760);
+	unsigned looked = 0;
+	const auto look = [&](const char* state, int port) {
+		shown.refusedBy(port);
+		for (const int width : {280, 340, 400, 460, 520, 600, 680, 760, 840, 920, 1000, 1200, 1600}) {
+			shown.window->resize(width, 760);
+			CHECK(await([&] { return shown.window->width() == width; }));
+			checks::calm(shown.window);
+			const auto fail = [&](const QString& what) {
+				std::printf("  %s, %d px: %s\n", state, width, qPrintable(what));
+				shown.picture(QStringLiteral("refusal-failed"));
+				CHECK(!"the refusal fits");
+			};
+			// Each text whole, inside the window, and over no other one.
+			std::vector<std::pair<QString, QRectF>> places;
+			const auto clip = shown.item("refusalList") ? shown.item("refusalList")->mapRectToScene(QRectF(QPointF{}, shown.item("refusalList")->size())) : QRectF{};
+			const std::function<void(QQuickItem*, bool)> walk = [&](QQuickItem* item, bool inList) {
+				if (!item->isVisible())
+					return;
+				inList |= item->objectName() == QStringLiteral("refusalList");
+				const auto text = item->property("text").toString();
+				if (!text.isEmpty() && item->property("contentWidth").isValid()) {
+					auto place = item->mapRectToScene(QRectF(0, 0, item->property("contentWidth").toDouble(), item->property("contentHeight").toDouble()));
+					if (item->parentItem()->property("elided").toBool() || item->property("truncated").toBool() ||
+					    (!item->parentItem()->property("elided").isValid() && item->property("contentWidth").toDouble() > item->width() + 1))
+						fail(QStringLiteral("cut: ") + text);
+					if (place.right() > width + 0.5 || place.left() < 0)
+						fail(QStringLiteral("past the window: ") + text);
+					if (inList)
+						place &= clip;
+					// The two parts of a path, which looks after its own cutting.
+					const bool path = item->parentItem()->objectName() == QStringLiteral("refusalPath");
+					for (const auto& [other, taken] : places)
+						if (!path && place.height() > 1 && taken.adjusted(1, 1, -1, -1).intersects(place))
+							fail(QStringLiteral("'%1' over '%2'").arg(text, other));
+					places.emplace_back(text, place);
+				}
+				for (auto* child : item->childItems())
+					walk(child, inList);
+			};
+			walk(shown.item("bar"), false);
+			if (shown.item("below")->mapToScene(QPointF{}).y() < shown.item("bar")->mapToScene(QPointF(0, shown.item("bar")->height())).y())
+				fail(QStringLiteral("the bar is higher than it says"));
+			if (shown.item("refusalHead0") && !aligned(shown))
+				fail(QStringLiteral("a column is not under its heading"));
+			++looked;
+			shown.picture(QStringLiteral("refusal-%1-%2").arg(QLatin1String(state)).arg(width, 4, 10, QLatin1Char('0')));
+		}
+	};
+	look("limit", kelvin.port());
+	look("mixed", mixed.port());
+	look("many", many.port());
+	look("other", pump.port());
+	CHECK(looked == 52);
+	// Many scroll inside the table, and Save is in sight.
+	shown.window->resize(900, 600);
+	shown.refusedBy(many.port());
+	auto* list = shown.item("refusalList");
+	CHECK(list && list->property("contentHeight").toDouble() > list->height() + 1 && shown.item("refusalSave")->mapToScene(QPointF(0, 30)).y() < 600);
+}
+
+// In the window Qt Creator's wizard makes, on a light desktop.
+void plainWindow()
+{
+	House<house::mixed> mixed({.firmware = "2.0"});
+	Shown shown(bar, {}, 900, 640, true);
+	shown.refusedBy(mixed.port());
+	shown.picture(QStringLiteral("refusal-plain"));
+	const auto found = plain_contrast::look(shown.window, shown.item("bar"));
+	std::printf("  %d texts\n", found.looked);
+	print(found.unreadable);
+	CHECK(found.looked > 20 && found.unreadable.isEmpty());
+}
+
+// What Save says when it cannot, with the old file as it was; then it can.
+void saveFails()
+{
+	House<house::kelvin> kelvin({.firmware = "1.5.0"});
+	Shown shown(bar);
+	shown.refusedBy(kelvin.port());
+	const auto file = QDir::fromNativeSeparators(shown.session->descriptionFile());
+	const auto folder = QFileInfo(file).absolutePath();
+	const auto before = read(file);
+	CHECK(QFile::setPermissions(file, QFile::ReadOwner | QFile::ReadUser));
+	shown.press("refusalSave");
+	checks::calm(shown.window);
+	const auto readOnly = shown.text("refusalFailed");
+	shown.picture(QStringLiteral("refusal-read-only"));
+	const bool kept = read(file) == before && !shown.session->saved() && shown.text("refusalSave") == QStringLiteral("Try again");
+	CHECK(QFile::setPermissions(file, QFile::ReadOwner | QFile::ReadUser | QFile::WriteOwner | QFile::WriteUser));
+	std::printf("  %s\n", qPrintable(readOnly));
+	CHECK(kept && readOnly == QStringLiteral("The description could not be replaced. %1 is read-only. Clear that in its Properties, then try again. Nothing was changed.").arg(QDir::toNativeSeparators(file)));
+	// The project was moved away and not built where it is now.
+	CHECK(QDir().rename(folder, folder + QStringLiteral("-moved")));
+	const auto why = shown.session->saveDescription();
+	const bool made = QFileInfo::exists(folder);
+	CHECK(QDir().rename(folder + QStringLiteral("-moved"), folder));
+	std::printf("  %s\n", qPrintable(why));
+	CHECK(!made && why.contains(QStringLiteral("is not there: the project was moved or renamed")) && read(file) == before);
+	// Tried again, it is done.
+	shown.press("refusalSave");
+	checks::calm(shown.window);
+	CHECK(shown.session->saved() && read(file) == describe<house::kelvin>() && shown.text("refusalFailed").isEmpty());
+	QFile back(file);
+	CHECK(back.open(QIODevice::WriteOnly) && back.write(before) == before.size());
+}
+
+// Save: the one file of the project, and what stands in the window then; and what every row said that
+// the build would print, for run.py to hold against what it prints.
+void save()
+{
+	House<house::mixed> mixed({.firmware = "2.0"});
+	Shown shown(bar, {}, 1000, 700);
+	shown.refusedBy(mixed.port());
+	const auto file = shown.session->descriptionFile();
+	const auto beside = QFileInfo(file).dir().entryList(QDir::AllEntries | QDir::NoDotAndDotDot);
+	unsigned told = 0;
+	QObject::connect(shown.session, &ux::TelemetrySession::stateChanged, &shown.engine, [&told] { ++told; });
+	shown.item("refusalSave")->forceActiveFocus(Qt::TabFocusReason);
+	QTest::keyClick(shown.window, Qt::Key_Return);
+	checks::calm(shown.window);
+	CHECK(read(file) == describe<house::mixed>() && QFileInfo(file).dir().entryList(QDir::AllEntries | QDir::NoDotAndDotDot) == beside && told == 1);
+	CHECK(shown.session->saved() && !shown.session->savable() && shown.session->refused() && shown.session->saveDescription().isEmpty());
+	print(shown.texts());
+	CHECK(shown.text("refusalSaved") == QStringLiteral("Saved to ") + file);
+	CHECK(shown.text("refusalNext").startsWith(QStringLiteral("Close this program and build it again")));
+	CHECK(!shown.item("refusalSave") && shown.item("refusalChanges"));
+	shown.picture(QStringLiteral("refusal-saved"));
+	for (const int width : {280, 520}) {
+		shown.window->resize(width, 760);
+		shown.picture(QStringLiteral("refusal-saved-%1").arg(width));
+	}
+	// Not built again, it refuses the device as before, and says that the description is there.
+	shown.press("connectionButton");
+	CHECK(await([&] { return mixed.connections == 2 && shown.session->refused(); }) && shown.session->saved() && !shown.session->savable());
+	checks::calm(shown.window);
+	CHECK(shown.item("refusalSaved") && !shown.item("refusalSave"));
+	auto* list = shown.item("refusalList");
+	auto model = list->property("model");
+	const auto rows = (model.canConvert<QJSValue>() ? model.value<QJSValue>().toVariant() : model).toList();
+	CHECK(rows.size() == shown.session->changes().size());
+	for (const auto& each : rows) {
+		const auto row = each.toMap();
+		std::printf("ROW\t%s\t%s\n", row.value(QStringLiteral("after")).toMap().value(QStringLiteral("told")).toBool() ? "told" : "silent",
+		            qPrintable(row.value(QStringLiteral("change")).toMap().value(QStringLiteral("text")).toString()));
+	}
+}
+
+// Built again after Save: the device it refused is taken, and the one before refused.
+void updated()
+{
+	House<house::mixed> mixed({.firmware = "2.0"});
+	House<house::right> right;
+	Shown shown(bar);
+	shown.connect(mixed.port());
+	CHECK(await([&] { return shown.session->connected(); }));
+	shown.session->close();
+	CHECK(await([&] { return !shown.session->connected(); }));
+	shown.refusedBy(right.port());
+	CHECK(shown.session->problem().endsWith(QStringLiteral("firmware 1.4.0")) && shown.session->savable());
+}
+
+// A program somebody was given: no project, no Save, and what they can do.
+void release()
+{
+	House<house::mixed> mixed({.firmware = "2.0"});
+	Shown shown(bar, {}, 900, 640);
+	CHECK(shown.session->descriptionFile().isEmpty());
+	shown.refusedBy(mixed.port());
+	print(shown.texts());
+	CHECK(!shown.session->savable() && !shown.session->saved() && shown.session->saveDescription() == QStringLiteral("Only a Debug build of this program knows where its project is."));
+	CHECK(!shown.item("refusalSave") && !shown.item("refusalReplaces") && !shown.item("refusalAfter") && shown.item("refusalChanges") && aligned(shown));
+	CHECK(shown.text("refusalAdvice").startsWith(QStringLiteral("This program works with only the firmware it was built for. Take a newer version of the program, or put that firmware back")));
+	CHECK(all(shown.texts(), [](const QString& text) { return !text.contains(QStringLiteral("uild it")) && !text.contains(QStringLiteral("When you build")); }));
+	shown.picture(QStringLiteral("refusal-release"));
+	for (const int width : {280, 520}) {
+		shown.window->resize(width, 760);
+		shown.picture(QStringLiteral("refusal-release-%1").arg(width));
+	}
+}
+
+// Two devices, two sets: each session is held to its own, and each bar shows its own.
+void two()
+{
+	House<house::right> kitchen;
+	House<house::pump> hall({.name = "Pump 3", .model = "P3", .firmware = "1.5"});
+	Shown shown(QStringLiteral("TelemetrySession { id: other; objectName: \"other\"; types: \"hall\" }\n"
+	                           "TelemetryConnectionBar { objectName: \"first\"; session: dev; category: \"Kitchen\"; Layout.fillWidth: true }\n"
+	                           "TelemetryConnectionBar { objectName: \"second\"; session: other; category: \"Hall\"; Layout.fillWidth: true }"),
+	            QStringLiteral("types: \"kitchen\""));
+	auto* other = shown.root->findChild<ux::TelemetrySession*>(QStringLiteral("other"));
+	CHECK(other && other->types() == QStringLiteral("hall") && shown.session->types() == QStringLiteral("kitchen"));
+	CHECK(QDir::fromNativeSeparators(other->descriptionFile()).endsWith(QStringLiteral("device/hall/descriptor.bin")));
+	const auto open = [&](int first, int second) {
+		shown.session->setPort(first);
+		other->setPort(second);
+		CHECK(shown.session->open() && other->open());
+	};
+	open(kitchen.port(), hall.port());
+	CHECK(await([&] { return shown.session->connected() && other->connected(); }));
+	shown.session->close();
+	other->close();
+	CHECK(await([&] { return !shown.session->connected() && !other->connected(); }));
+	// Taken for each other, and a newer firmware of one.
+	House<house::kelvin> newer({.firmware = "1.5.0"});
+	open(newer.port(), kitchen.port());
+	CHECK(await([&] { return shown.session->refused() && other->refused(); }));
+	checks::calm(shown.window);
+	shown.picture(QStringLiteral("refusal-two"));
+	auto *first = shown.item("first"), *second = shown.item("second");
+	CHECK(visual(first, "refusalProblem")->property("text").toString().startsWith(QStringLiteral("This program was built for another firmware.")) && visual(first, "refusalSave"));
+	CHECK(visual(second, "refusalProblem")->property("text").toString().startsWith(QStringLiteral("This is another device: Thermostat, kitchen")) && !visual(second, "refusalSave"));
+	CHECK(newer.values == 0 && kitchen.values == 0);
+	CHECK(visual(first, "refusalReplaces")->property("text").toString().contains(QStringLiteral("kitchen")));
+}
+
+// Several sets and none said, or one that is not there: said once, and not tried again and again.
+void unsaid()
+{
+	House<house::right> kitchen;
+	Shown shown(bar, QStringLiteral("reconnectInterval: 20"));
+	auto& session = *shown.session;
+	session.setPort(kitchen.port());
+	CHECK(session.types().isEmpty());
+	shown.press("connectionButton");
+	CHECK(!session.trying() && !session.refused() && shown.text("connectionButton") == QStringLiteral("Connect"));
+	std::printf("  %s\n", qPrintable(session.problem()));
+	CHECK(session.problem().contains(QStringLiteral("hall, kitchen")) && shown.text("connectionProblem") == session.problem());
+	QTest::qWait(150);
+	CHECK(!session.trying() && kitchen.connections == 0);
+	session.setTypes(QStringLiteral("garden"));
+	CHECK(!session.open() && session.problem().contains(QStringLiteral("no types called \"garden\"")));
+	std::printf("  %s\n", qPrintable(session.problem()));
+	QTest::qWait(150);
+	CHECK(!session.trying() && kitchen.connections == 0);
+	session.setTypes(QStringLiteral("kitchen"));
+	CHECK(session.open() && session.trying() && await([&] { return session.connected(); }));
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+	// Used by its names, beside the two that are not.
+	session.setTypes(QStringLiteral(""));
+	House<house::many> many;
+	session.setPort(many.port());
+	CHECK(session.open() && await([&] { return session.connected(); }));
+	session.close();
+	CHECK(await([&] { return !session.connected(); }));
+}
+
+template<const auto& model>
+void write(const QString& folder, const char* name)
+{
+	QFile file(QDir(folder).filePath(QLatin1String(name)));
+	CHECK(file.open(QIODevice::WriteOnly) && file.write(describe<model>()) > 0);
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+	qInstallMessageHandler(checks::messages);
+	QGuiApplication application(argc, argv);
+	QGuiApplication::setQuitOnLastWindowClosed(false);
+	if (application.arguments().value(1) == QStringLiteral("--descriptions")) {
+		const auto folder = application.arguments().value(2);
+		write<house::right>(folder, "right.bin");
+		write<house::pump>(folder, "pump.bin");
+		return 0;
+	}
+	// Its settings are a file of its own, never this computer's.
+	QTemporaryDir folder;
+	QSettings::setDefaultFormat(QSettings::IniFormat);
+	QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, folder.path());
+	QCoreApplication::setOrganizationName(QStringLiteral("Own"));
+	QCoreApplication::setApplicationName(QStringLiteral("TypesCheck"));
+	ux::useTelemetryStyle();
+	return checks::run("Qml types", application.arguments().value(1),
+	                   {{"none", none}, {"refused", refused}, {"rows", rows}, {"others", others}, {"undescribed", undescribed}, {"life", life}, {"in-bar", inBar}, {"alone", alone},
+	                    {"widths", widths}, {"plain", plainWindow}, {"save-fails", saveFails}, {"save", save}, {"updated", updated},
+	                    {"release", release}, {"two", two}, {"unsaid", unsaid}});
+}

@@ -14,6 +14,9 @@
 #
 # In a Debug build QML can be debugged and previewed (QT_QML_DEBUG). In any other a program
 # on Windows has no console window beside its own.
+#
+# The device's description in the project, device/descriptor.bin, is optional: with it the program
+# has the types of that device and works with only its firmware (the SDK's telemetry_device_types()).
 include_guard(GLOBAL)
 
 function(telemetry_program target)
@@ -54,8 +57,9 @@ function(telemetry_program target)
 
     target_compile_definitions(${target} PRIVATE "$<$<CONFIG:Debug>:QT_QML_DEBUG>")
     set_target_properties(${target} PROPERTIES WIN32_EXECUTABLE "$<NOT:$<CONFIG:Debug>>")
-    # The device's description in the project, device/descriptor.bin, will be used here, by the
-    # SDK's telemetry_device_types(${target}): it holds the names in QML and C++ against it.
+    # Without a description it makes nothing, asks for nothing and says so. With one it also holds
+    # the names in the program's QML, C++ and JavaScript against it.
+    telemetry_device_types(${target})
 endfunction()
 
 # Whether a QML file says `pragma Singleton`.

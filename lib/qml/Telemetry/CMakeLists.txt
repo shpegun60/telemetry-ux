@@ -7,7 +7,7 @@ qt_add_qml_module(telemetry_ux_qml STATIC NO_PLUGIN NO_CACHEGEN
     URI Telemetry VERSION 1.0
     IMPORTS Telemetry.UX
     DEPENDENCIES QtQuick
-    QML_FILES TelemetryWindow.qml TelemetryPlot.qml TelemetryArrayPlot.qml TelemetryConnectionBar.qml ConnectionMemory.js
+    QML_FILES TelemetryWindow.qml TelemetryPlot.qml TelemetryArrayPlot.qml TelemetryConnectionBar.qml TelemetryRefusal.qml ConnectionMemory.js
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     SOURCES TelemetrySession.cpp TelemetrySession.hpp SessionElement.cpp SessionElement.hpp Telling.hpp TelemetryStates.hpp TelemetryLink.hpp
             TelemetryField.cpp TelemetryField.hpp
@@ -43,6 +43,6 @@ install(EXPORT TelemetryUXSessionTargets NAMESPACE TelemetryUX::
     DESTINATION "${_telemetry_ux_package_dir}")
 install(FILES Program.hpp TelemetrySession.hpp SessionElement.hpp TelemetryLink.hpp TelemetryField.hpp TelemetryCall.hpp TelemetryTraces.hpp TelemetryArray.hpp TelemetryArrayView.hpp
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry")
-install(FILES TelemetryWindow.qml TelemetryPlot.qml TelemetryArrayPlot.qml TelemetryConnectionBar.qml ConnectionMemory.js
+install(FILES TelemetryWindow.qml TelemetryPlot.qml TelemetryArrayPlot.qml TelemetryConnectionBar.qml TelemetryRefusal.qml ConnectionMemory.js
     "${CMAKE_CURRENT_BINARY_DIR}/qmldir" "${CMAKE_CURRENT_BINARY_DIR}/telemetry_ux_qml.qmltypes"
     DESTINATION "${TELEMETRY_UX_QML_INSTALL_DIR}/Telemetry")

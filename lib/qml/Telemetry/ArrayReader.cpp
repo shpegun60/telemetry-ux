@@ -101,7 +101,7 @@ void ArrayReader::look()
 			at->begunMs = 0;
 			at->state.available = false;
 			at->state.status = Status::NoDevice;
-			at->state.problem = said("No device is connected.");
+			at->state.problem = session_.absence();
 			tell(path);
 			if (!alive)
 				return;

@@ -76,6 +76,9 @@ public:
 	void setInterval(int milliseconds);
 	// Whether this program may write at all.
 	void allow(bool changes);
+	// What everyone is told while no device is connected: "No device is connected.", until
+	// the host knows better.
+	void setAbsence(const QString& words);
 	// Another reader of this connection: how often it polls a value now, in
 	// milliseconds, or less than 0. Its readings come by arrived(); when what it
 	// polls changes it says so with later().
@@ -152,6 +155,7 @@ private:
 	QList<Write> writes_;
 	QString writing_;
 	QVariant writingValue_;
+	QString absence_;
 	// It is with the device: without an answer nobody knows.
 	bool sent_ = false;
 	int interval_ = 500;
