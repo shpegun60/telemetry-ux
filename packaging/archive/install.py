@@ -23,6 +23,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -322,9 +323,34 @@ def listed(*lists):
     return is_ours
 
 
+def changed(place, info):
+    """When the system itself last saw this file change: made, written, replaced or renamed. The time that a file shows is no
+    answer, for a copy and an archive bring theirs along, older or still to come."""
+    if not WINDOWS:
+        return info.st_ctime
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    kernel.GetFileInformationByHandleEx.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD)
+    read_attributes, share_all, open_existing, a_folder_too_and_no_link, basic_info = 0x80, 0x7, 3, 0x02200000, 0
+    handle = kernel.CreateFileW(str(place), read_attributes, share_all, None, open_existing, a_folder_too_and_no_link, None)
+    if handle == wintypes.HANDLE(-1).value:
+        return math.inf
+    # Made, read, written, changed, in 100 ns since 1601; and the attributes.
+    times = (ctypes.c_longlong * 5)()
+    told = kernel.GetFileInformationByHandleEx(handle, basic_info, times, ctypes.sizeof(times))
+    kernel.CloseHandle(wintypes.HANDLE(handle))
+    if not told:
+        return math.inf
+    # A disk that does not keep it, FAT, says 0: then the later of the two that it has.
+    return times[3] / 10_000_000 - 11_644_473_600 if times[3] else max(info.st_mtime, info.st_ctime)
+
+
 def made_here(beside, until):
     """Whether something in .new, which is marked, is of this program: of what is finished, by its list; of what is half made,
-    whether it was made while this program was at work."""
+    whether it was last changed while this program was at work."""
     old, built = (sums(read(beside / name)) or {} for name in ('old-files.json', 'built-files.json'))
     in_old, in_built = listed(old), listed(built)
 
@@ -336,8 +362,7 @@ def made_here(beside, until):
             return in_old(rest, place, info)
         if top == 'built' and built:
             return in_built(rest, place, info)
-        # Changed later than that, but for a time that is still to come: a file has it from an archive or a clock elsewhere.
-        return top in FOLDERS and info.st_ctime <= until and not until < info.st_mtime <= time.time()
+        return top in FOLDERS and changed(place, info) <= until
     return is_ours
 
 

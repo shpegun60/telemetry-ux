@@ -201,10 +201,13 @@ def stopped_and(add, goes_on=True, word=''):
     return state
 
 
-def later(path, theirs):
-    """A person's file that came after that build had ended."""
+def later(path, theirs, hours=0):
+    """A person's file that came after that build had ended. hours: the time that it brings along, as from an archive or
+    another computer, is so many hours from now."""
     time.sleep(0.5)
     theirs.put(path)
+    if hours:
+        os.utime(path, (time.time() + hours * 3600,) * 2)
 
 
 def cut_half_way_and(at, place, name):
@@ -267,8 +270,10 @@ STATES = {
     'a build that was stopped, and a file of theirs beside it': stopped_and(lambda new, theirs, desk: theirs.put(desk.target / 'my notes.txt')),
     'a build that was stopped, and a file of theirs in it': stopped_and(lambda new, theirs, desk: later(new / 'my work.txt', theirs), False, 'my work.txt'),
     'a build that was stopped, and theirs deep in it': stopped_and(lambda new, theirs, desk: later(new / 'built/sdk/my work.txt', theirs), False, 'my work.txt'),
-    'a build that was stopped, and a file of it that they changed': stopped_and(
-        lambda new, theirs, desk: later(new / 'built/sdk/lib/cmake/Telemetry/TelemetryConfig.cmake', theirs), False, 'TelemetryConfig.cmake'),
+    **{'a build that was stopped, and a file of it that they ' + how: stopped_and(
+        lambda new, theirs, desk, hours=hours: later(new / 'built/sdk/lib/cmake/Telemetry/TelemetryConfig.cmake', theirs, hours), False, 'TelemetryConfig.cmake')
+       for how, hours in (('changed', 0), ('replaced by an older one', -9000), ('replaced by one with a time to come', 6))},
+    'a build that was stopped, and an older file of theirs in it': stopped_and(lambda new, theirs, desk: later(new / 'built/sdk/my work.txt', theirs, -9000), False, 'my work.txt'),
     'a build that was stopped, and a link in it': stopped_and(lambda new, theirs, desk: (theirs.put(desk.root / 'elsewhere/my work.txt'),
                                                                                        theirs.link(new / 'built/sdk/mine', desk.root / 'elsewhere')), False, 'mine'),
     'cut off half way, and a file of theirs in the new sdk': cut_half_way_and(4, 'sdk', 'late.txt'),
