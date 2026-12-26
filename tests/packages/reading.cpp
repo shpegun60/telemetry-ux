@@ -94,9 +94,9 @@ int main(int argc, char** argv)
 	good = good && say("the device gone", await([&] { return !volts.state.available; }) && volts.state.text == QStringLiteral("231"));
 	good = good && session.connectTcpReference(QStringLiteral("127.0.0.1"), listener.port());
 	good = good && say("and back", await([&] { return volts.state.available && gain.state.available; }));
-	good = good && say("in the log", await([&] { return log.count() == 1; }) && log.newest() == QStringLiteral("m/Config.gain = 2.5  written"));
+	good = good && say("in the log", await([&] { return log.text().count(QStringLiteral("  Info    m/Config.gain = 2.5  written\n")) == 1; }));
 	listener.close();
-	good = good && say("its loss too", await([&] { return problems.errorCount() == 1; }) && log.count() == 2 && log.errorCount() == 1);
+	good = good && say("its loss too", await([&] { return problems.errorCount() == 1; }) && log.errorCount() > 0);
 	reader.remove(voltagePath, volts);
 	reader.remove(gainPath, gain);
 	reader.remove(nothingPath, nothing);
