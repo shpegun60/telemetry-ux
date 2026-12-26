@@ -322,7 +322,7 @@ A window of Qt Widgets, or none at all, needs the SDK alone. *Qt Widgets Applica
 `CMakeLists.txt` after `find_package(Qt6 ...)`, and at its end:
 
 ```cmake
-find_package(Telemetry 1.2 CONFIG REQUIRED COMPONENTS qt_connection)
+find_package(Telemetry 1.3 CONFIG REQUIRED COMPONENTS qt_connection)
 ```
 
 ```cmake

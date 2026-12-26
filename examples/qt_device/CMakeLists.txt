@@ -8,6 +8,9 @@ if(NOT TelemetryUX_FOUND)
     message(FATAL_ERROR "Telemetry UX 1.5 or newer was not found.${TelemetryUX_NOT_FOUND_MESSAGE}\n"
         "CMakeUserPresets.json names its folder on this computer: cmake --preset here")
 endif()
+if(Telemetry_VERSION VERSION_LESS 1.3)
+    message(FATAL_ERROR "Heating.cpp needs Telemetry SDK 1.3 or newer; ${Telemetry_DIR} has ${Telemetry_VERSION}.")
+endif()
 qt_standard_project_setup(REQUIRES 6.12)
 
 qt_add_executable(thermostat main.cpp)
