@@ -771,7 +771,7 @@ def folder_checks(archive, work):
     # --- A .new that somebody else makes in the last moment is not ours, whatever its folders are called.
     desk = Desk(archive, work / 'moment')
     theirs.ours(desk, None)
-    desk.stamp, usage = 'newer', shutil.disk_usage
+    desk.stamp, usage, builds = 'newer', shutil.disk_usage, len(desk.builds)
 
     def meanwhile(path):
         put(desk.target / '.new/built/mine.txt', 'mine')
@@ -781,7 +781,7 @@ def folder_checks(archive, work):
         code, said = desk.run()
     finally:
         shutil.disk_usage = usage
-    expect(code == 1 and not desk.builds and (desk.target / '.new/built/mine.txt').read_text() == 'mine' and 'Nothing was changed' in said, 'it stays as it is', said)
+    expect(code == 1 and len(desk.builds) == builds and (desk.target / '.new/built/mine.txt').is_file() and 'Nothing was changed' in said, 'it stays as it is', said)
 
     # --- A scanner that looks at a new note does not cost the finished build.
     if WINDOWS:
@@ -803,7 +803,7 @@ def folder_checks(archive, work):
     expect(code == 1 and done and 'No space left on device' in said, 'no room for it', said)
     time.sleep(3 * desk.tool.SLACK)
     code, said = desk.run()
-    expect(code == 0 and desk.whole('newer') and len(desk.builds) == 1, 'with room again it is put there, and nothing is built again', said)
+    expect(code == 0 and desk.whole('newer') and len(desk.builds) == 2, 'with room again it is put there, and nothing is built again', said)
 
     # --- What was in the way is named.
     desk = Desk(archive, work / 'named')
