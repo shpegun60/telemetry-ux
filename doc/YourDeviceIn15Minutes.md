@@ -186,7 +186,10 @@ Your own lines go there too: `Device.log.add("Started by hand")` in QML and in `
 and a button that counts what is wrong, in the bar on top, in the place of its line:
 
 ```qml
-        TelemetryConnectionBar { session: Device; Layout.fillWidth: true; links: [SerialLink {}]; TelemetryProblemsButton { log: Device.log } }
+        TelemetryConnectionBar {
+            session: Device; Layout.fillWidth: true; links: [SerialLink {}]
+            TelemetryProblemsButton { log: Device.log }
+        }
 ```
 
 A press on it shows the list, with *Lower the limit* on the line. More: [the log, and what is wrong now](QmlElements.md#the-log-and-what-is-wrong-now).
