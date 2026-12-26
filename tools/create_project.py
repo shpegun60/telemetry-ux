@@ -77,8 +77,9 @@ def leads_elsewhere(info):
                                               and getattr(info, 'st_reparse_tag', names_another) & names_another)
 
 
-def checked_path(value, *, exists=False):
-    """Keep lexical paths; do not silently accept links or differently-cased aliases."""
+def checked_path(value, *, exists=False, as_there=False):
+    """Keep lexical paths; do not silently accept links or differently-cased aliases. as_there: where the system does not
+    tell c:\\projects from C:\\Projects, a folder is taken by the name it has."""
     raw = os.fspath(value)
     if not raw or any(ord(char) < 32 for char in raw) or any(char in raw for char in ';$'):
         raise ValueError('Paths must not contain control characters, semicolons or dollar signs')
@@ -96,7 +97,9 @@ def checked_path(value, *, exists=False):
                 raise ValueError('Path parent is not a directory: ' + str(parent))
             matches = [entry.name for entry in parent.iterdir()
                        if entry.name.casefold() == part.casefold()]
-            if matches and matches != [part]:
+            if as_there and len(matches) == 1 and matches != [part] and (parent / part).exists():
+                part = matches[0]
+            elif matches and matches != [part]:
                 raise ValueError('Case alias is not accepted: ' + str(parent / part))
         parent /= part
         try:
@@ -105,6 +108,7 @@ def checked_path(value, *, exists=False):
             continue
         if leads_elsewhere(info):
             raise ValueError('Symlink or reparse path is not accepted: ' + str(parent))
+    path = parent if as_there else path
     if exists and not path.exists():
         raise ValueError('Input does not exist: ' + str(path))
     return path
@@ -485,7 +489,7 @@ def free_name(folder):
 def folder_problems(given, name_is_good):
     """(the folder as a path or None, what stands in its way)."""
     try:
-        output = checked_path(given)
+        output = checked_path(given, as_there=True)
     except (ValueError, OSError) as error:
         return None, [Refused('refused', str(error))]
     problems = []
@@ -561,7 +565,7 @@ def libraries(args, needed, serial, output=None):
             problems.append(Refused('no-library', 'There is no folder ' + str(given[key]), library=library, folder=str(given[key])))
             return None
         try:
-            path = checked_path(given[key], exists=True)
+            path = checked_path(given[key], exists=True, as_there=True)
             if output is not None and overlaps(output, path):
                 raise ValueError('--output must not overlap an installed prefix or package input')
             place = find(path)
@@ -695,6 +699,8 @@ class DeviceProject:
                                              count=count, most=most))
 
     def _files(self, templates, name):
+        if self.chosen and not self.look:
+            return {}  # not known without the description
         files, module, args = dict(templates), uri(name), self.args
         texts = {file: templates[file].decode('utf8').replace('\r\n', '\n') for file in QT_DEVICE}
         texts['CMakeLists.txt'] = device_program.replaced(
@@ -865,7 +871,7 @@ def paths_into(args, answer):
     """--here: this computer's folders for a program that came without them, from git, say. No other file is touched."""
     problems, presets, facts, files = [], {}, {}, {}
     try:
-        folder = checked_path(args.here)
+        folder = checked_path(args.here, as_there=True)
     except (ValueError, OSError) as error:
         folder, problems = None, [Refused('refused', str(error))]
     if folder:

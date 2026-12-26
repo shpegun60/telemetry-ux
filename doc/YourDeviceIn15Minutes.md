@@ -39,7 +39,7 @@ one and `telemetry-sdk` are there to install from.
 ## 2. Your window, in five minutes
 
 ```sh
-python telemetry-ux/tools/create_project.py --target qt-device --name Thermostat --output Thermostat --sdk-prefix installed/sdk --ux-prefix installed/ux --qt-prefix /path/to/Qt/6.12.0/kit
+python telemetry-ux/tools/create_project.py --target qt-device --name Thermostat --output Thermostat --libraries installed
 cd Thermostat
 cmake --preset here
 cmake --build --preset here
@@ -65,6 +65,31 @@ window for a while:
 ```
 
 **In Qt Creator** open `CMakeLists.txt` and choose the preset *Thermostat on this computer*.
+
+### From your own device, at once
+
+A device says by itself what it has. With that, the new project has *its* values from the start, each with what fits it: a number to read, a
+slider over the device's own range, a list, a check box, a plot. In the folder of `telemetry-ux` and `installed` again, while the device runs
+and no other program is connected to it:
+
+```sh
+python installed/sdk/share/telemetry/tools/telemetry_codegen fetch --link tcp --host 127.0.0.1 --port 5577 --identity --output descriptor.bin
+python installed/sdk/share/telemetry/tools/telemetry_codegen inspect descriptor.bin --table
+python telemetry-ux/tools/create_project.py --target qt-device --name Room --output Room --libraries installed --description descriptor.bin --address 127.0.0.1 --port 5577 --allow-writing --fields room/Temperature room/Limit system/Uptime --plot room/Temperature room/Limit
+cd Room
+cmake --preset here
+cmake --build --preset here
+```
+
+The first line asks the device and keeps the answer in the file `descriptor.bin`; it changes nothing. The second shows the names. The third makes the
+program: write your device's names after `--fields`, and in the place of `--address 127.0.0.1 --port 5577` where it is. The lines here
+name the thermostat of this page.
+
+- **Over a serial port** the first has `--link serial --device COM6 --baud 115200` in the place of `--link tcp ...`, the third
+  `--serial-port COM6` in the place of `--address ...`.
+- **`--plan` at the end of the third** says what every value becomes, and all that is missing on this computer, and makes nothing.
+- Without `--fields` the window shows all that the device has, as a tree. Without `--allow-writing` it only shows. With `--examples` it has a class
+  in C++ and a script as well, about your device's values. [All that can be chosen](ProjectStarter.md#made-for-your-own-device).
 
 ## 3. What is in the project
 
@@ -414,7 +439,7 @@ No window is the only way to any of this.
 
 | What | By hand |
 | --- | --- |
-| a project | `tools/create_project.py`, or [a new one of Qt Creator's](#a-new-project-from-qt-creator) and a few lines |
+| a project | `tools/create_project.py`, [from your device's own values](#from-your-own-device-at-once) or as it stands, or [a new one of Qt Creator's](#a-new-project-from-qt-creator) and a few lines |
 | the device's description, a small file `descriptor.bin` | one of the two commands below, or copy the file you have. In the folder `device` of a project it makes the program one for [only this firmware](#any-firmware-or-only-one) |
 | the code of a client for a program without Qt, or for a microcontroller | `CreateClientCode.bat` in `telemetry-sdk`, a window for Windows ([about it](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/codegen/CreateClientCode.md)), or the third command |
 
@@ -427,6 +452,13 @@ python ../telemetry-sdk/tools/telemetry_codegen generate device/descriptor.bin -
 They stand here as they are typed in the project's folder, with `telemetry-sdk` beside it. The first two only read; no other program may
 be connected then. A program for any firmware does not need the description. One for only this firmware has it in the project, and the code
 of such a client is made from it; after a new firmware it is fetched again the same way.
+
+**A program that came from git** has no `CMakeUserPresets.json`: git leaves it out, for it says where the libraries are on one computer. This
+writes the one of yours, and no other file:
+
+```sh
+python ../telemetry-ux/tools/create_project.py --here . --libraries ../installed
+```
 
 ## Any firmware, or only one
 

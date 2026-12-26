@@ -123,6 +123,15 @@ def made(check, name, description, libraries):
         raise RuntimeError(name + ': the files are ' + ', '.join(sorted(files)))
     if [each.name for each in work.iterdir() if each.name.startswith('.')]:
         raise RuntimeError(name + ': something was left beside the folder')
+    if name == 'Tree':
+        # As it comes from git, and with no presets of ours: --here writes the one file, and the program builds with it.
+        for file in ('CMakePresets.json', 'CMakeUserPresets.json'):
+            (folder / file).unlink()
+        kept = tree(folder)
+        written = subprocess.run([sys.executable, '-I', str(CREATOR), '--here', str(folder), *map(str, libraries)], stdout=subprocess.PIPE, encoding='utf8')
+        now = tree(folder)
+        if written.returncode or now.pop('CMakeUserPresets.json', None) is None or now != kept:
+            raise RuntimeError('--here: ' + written.stdout + ', '.join(sorted(now)))
     said = check.run(name + '-configure', [check.cmake, '--preset', 'here', '-DCMAKE_PROJECT_INCLUDE=' + (HERE / 'made/inside.cmake').as_posix(),
                                            '-DCMAKE_CXX_COMPILER=' + Path(check.cxx).as_posix(), *check.program_flags], cwd=folder)
     said += check.run(name + '-build', [check.cmake, '--build', '--preset', 'here', '--parallel', '2'], cwd=folder)

@@ -32,6 +32,10 @@ def main():
     expect('-DTELEMETRY_UX_BUILD_RECORDING=ON' in ux_all and '-DTELEMETRY_UX_BUILD_SERIAL=ON' in ux_all,
            'option turns recording and serial on')
     _, without = tool.plan(Path('sdk'), False, None, canvas_painter=False)
+    noted = tool.installed(ROOT, Path('/qt/6.12.0/kit'), True, False)
+    version = (ROOT / 'VERSION').read_text(encoding='ascii').strip()
+    expect(noted == {'format': 1, 'sdk': version, 'ux': version, 'qt': '/qt/6.12.0/kit', 'serial': True, 'recording': True, 'canvasPainter': False},
+           'installed.json says the versions, the Qt kit and what is in it')
     expect(without == [*ux_default, '-DTELEMETRY_UX_BUILD_CANVAS_PAINTER=OFF'], 'UX without Qt Canvas Painter when asked for')
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)

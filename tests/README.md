@@ -28,7 +28,7 @@ and the API listing in the first only.
 | [qml_recording](qml_recording/README.md) | recording and history plots from QML | QML |
 | [qml_serial](qml_serial/README.md) | a session over a serial port | Inspector |
 | [recording](recording/README.md) | the recording store and reader | QML |
-| [qt_device](qt_device/README.md) | the template of a program of one's own, over the training device | QML; `page.py` in 15 minutes |
+| [qt_device](qt_device/README.md) | the template of a program of one's own, over the training device; `made.py`: what the creator makes from a device's values | QML; `page.py` in 15 minutes |
 | [plot_speed](plot_speed/README.md) | what the Plot costs, drawn by the graphics card and by the processor | by hand |
 | [theme_contrast](theme_contrast/README.md) | WCAG 2.2 contrast of the colour roles | Inspector |
 

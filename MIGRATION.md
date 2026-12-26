@@ -10,6 +10,20 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## After 1.6.0
+
+Compatible: an application changes nothing. All that is new *may still change*.
+
+- **A new project has your device's own values in its window**, each with what fits it. `tools/create_project.py --target qt-device` takes the device's
+  description and the names of the values: [from your own device, at once](doc/YourDeviceIn15Minutes.md#from-your-own-device-at-once),
+  [all options](doc/ProjectStarter.md#made-for-your-own-device).
+- **`--plan` says beforehand** what would be made and everything that is missing, and writes nothing. A `qt-device` project is whole or not
+  there: when the disk fails, nothing of it is left. An empty folder is taken. `--libraries` stands for the three prefixes.
+- **`--here`** writes `CMakeUserPresets.json` for a program that came from git.
+- **For a program that reads the answers of `--json`:** `folder-there`, `bad-name`, `name-taken`, `library-older` and `folder-letters` have more facts, and a
+  refusal has all of what is in the way in `problems`. There are [eight new states](doc/ProjectStarter.md#for-a-program-that-calls-it).
+- **`TelemetryConnectionBar.network`**: `false` for a device that has only a serial port.
+
 ## 1.6.0, with SDK 1.4.0 (December 2026)
 
 Compatible: an application changes nothing, but for a project that has a file `device/descriptor.bin` already, as the page of 1.5.0 let you

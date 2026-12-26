@@ -248,8 +248,9 @@ def main():
     def joined(port):
         """Each way of "Join it to a project of your own", by the page's lines alone."""
         # The kit is Qt Creator's to give; the libraries are the project's own lines, with this computer's folders in them.
-        if 'setx' in page or '.profile' in page:
-            raise RuntimeError('The page sets a variable for the whole computer, over what other libraries have there')
+        for each in (PAGE, *sorted((ROOT / 'doc').glob('*.md')), ROOT / 'README.md'):
+            if re.search(r'\bsetx\b|\.profile\b', each.read_text(encoding='utf8')):
+                raise RuntimeError(f'{each.name} sets a variable for the whole computer, over what other libraries have there')
         kit = f'-DCMAKE_PREFIX_PATH="{args.qt.resolve().as_posix()}"'
 
         def here(text):
@@ -435,6 +436,26 @@ def main():
         run('cmake --build --preset here', project)
         started, port = device()
         try:
+            # A program from the device's own values, by the page's lines, each as it stands.
+            cwd = work
+            for line in blocks(part('### From your own device, at once'), 'sh')[0].splitlines():
+                if line.startswith('cd '):
+                    cwd = cwd / line[3:]
+                    continue
+                said = run(line.replace('--port 5577', '--port ' + port), cwd)
+                if ' inspect ' in line and 'room/Limit' not in said:
+                    raise RuntimeError('The names of the device are not shown:\n' + said)
+            of_device = (cwd / 'Main.qml').read_text(encoding='utf8')
+            if 'of Thermostat;' not in of_device or 'id: limitSlider' not in of_device or 'port: ' + port not in (cwd / 'Device.qml').read_text(encoding='utf8'):
+                raise RuntimeError('The program is not made for the device that was asked:\n' + of_device)
+            window(cwd / 'build' / ('room' + SUFFIX))
+            # From git it comes without this computer's folders; the page's line writes them, and it builds.
+            presets = cwd / 'CMakeUserPresets.json'
+            whole = presets.read_bytes()
+            presets.unlink()
+            run(blocks(part('## By hand, always'), 'sh')[1], cwd)
+            if presets.read_bytes() != whole:
+                raise RuntimeError('--here writes another CMakeUserPresets.json than the new project has')
             # The port a person types into the bar.
             after('Device.qml', automatic, f'    port: {port}\n')
             run('cmake --build --preset here', project)

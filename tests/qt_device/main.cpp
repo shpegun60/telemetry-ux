@@ -249,7 +249,7 @@ void everything()
 		const auto at = [&](double part) { return knob->mapToScene(QPointF(4 + (knob->width() - 8) * part, knob->height() / 2)).toPoint(); };
 		CHECK(limit.write(6) && await([&] { return !limit.writing() && counted::limit == 6; }));
 		QTest::qWait(100);
-		const int before = counted::writes;
+		int before = counted::writes;
 		QTest::mousePress(open.shown, Qt::LeftButton, {}, at(0.04));
 		for (int step = 1; step <= 20; ++step) {
 			QTest::mouseMove(open.shown, at(0.05 * step));
@@ -280,6 +280,24 @@ void everything()
 			knob->forceActiveFocus(Qt::TabFocusReason);
 			QTest::keyClick(open.shown, Qt::Key_Right);
 			CHECK(await([&] { return !limit.writing() && counted::writes == before + 1 + key; }) && counted::limit == stopped + 0.5F * key);
+		}
+		// The wheel does nothing at first; where a program lets the slider take it, a notch is a write, and the number goes along.
+		{
+			const auto centre = at(0.5);
+			const auto notch = [&] {
+				QWheelEvent turned(centre, open.shown->mapToGlobal(centre), {}, QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+				QCoreApplication::sendEvent(open.shown, &turned);
+			};
+			notch();
+			QTest::qWait(200);
+			CHECK(counted::writes == before + 4);
+			knob->setProperty("wheelEnabled", true);
+			notch();
+			CHECK(await([&] { return !limit.writing() && counted::writes == before + 5; }) && counted::limit == stopped + 1);
+			QTest::qWait(100);
+			CHECK(open.saying(limit.text() + QLatin1Char(' ')) && knob->property("value").toFloat() == counted::limit);
+			knob->setProperty("wheelEnabled", false);
+			++before;
 		}
 		// Clicked on the way: there at once, and once.
 		QTest::mouseClick(open.shown, Qt::LeftButton, {}, at(0.2));

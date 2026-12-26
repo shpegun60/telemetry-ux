@@ -47,6 +47,10 @@ inline constexpr telemetry::Model model{
 
 A new value is a member and a line in the table. A window finds it when it connects again; nothing is written twice.
 
+[`descriptor.bin`](descriptor.bin) is what this device says of itself. The creator makes [a program from a device's own
+values](../../doc/ProjectStarter.md#made-for-your-own-device) with it when no other device is named;
+[`tests/qt_device/made.py`](../../tests/qt_device/made.py) holds it to `Device.hpp`.
+
 ## Then the board
 
 `Device.hpp` goes into the firmware: it includes the SDK's `<telemetry/Device.hpp>` and nothing of a computer's. In the place of

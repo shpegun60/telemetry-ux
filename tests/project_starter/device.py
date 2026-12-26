@@ -188,6 +188,10 @@ def controls(check, producer, output, codegen):
         state, facts = ask(*own, '--name', 'Pump', '--output', letters / 'Pump')
     check(state == 'folder-letters' and facts['part'] == letters.name and facts['propose'].endswith(':\\Projects') and not letters.exists(), 'Other letters')
     check(ask(*own, '--name', 'Pump', '--output', projects / '..' / 'Pump')[0] == 'refused', 'A way out of the folder')
+    if WINDOWS:
+        # As a person types it: the system does not tell them apart, and the program gets the names that are there.
+        state, facts = ask(*own, '--name', 'Pump', '--output', str(projects / 'my pumps').upper() + '\\Pump', '--plan')
+        check(not facts['problems'] and facts['folder'] == str(projects / 'my pumps' / 'Pump'), 'A folder typed in capitals')
     check(module.leads_elsewhere(os.stat_result((0o120777,) + (0,) * 9)), 'A link leads elsewhere')
 
     class Kept:
@@ -276,6 +280,7 @@ def controls(check, producer, output, codegen):
         if bytes_:
             file.write_bytes(bytes_)
         _, facts = ask('--description', file, '--fields', 'motor/Speed', '--name', 'Pump', '--output', projects / 'Pump', '--plan')
+        check(facts['files'] == [] and 'fields' not in facts, 'What it would be made of is not known')
         check(problems(facts) == ['not-a-description'] and facts['problems'][0]['why'] == why and facts['problems'][0]['file'] == str(file), 'No description: ' + name)
     _, facts = ask(*own, '--fields', 'motor/Speed', 'motor/Sped', 'motor', 'pid/Config.kd', 'signals/Samples[128]', 'system/Restart', 'system/Twice', '--plan')
     check(facts['problems'][0]['paths'] == ['motor/Sped', 'motor', 'pid/Config.kd', 'signals/Samples[128]', 'system/Restart', 'system/Twice'] and

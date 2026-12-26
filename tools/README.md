@@ -2,7 +2,9 @@
 
 For a new QML or browser application, start with
 [`create_project.py`](../doc/ProjectStarter.md). It creates a complete editable
-project from the maintained examples. Choose `qt-connection` for two ready QML
+project from the maintained examples. `qt-device` is the one to begin with: a program for a
+[device of your own](../doc/ProjectStarter.md#made-for-your-own-device), whose window
+[`device_program.py`](device_program.py) makes from what the device says of itself. Choose `qt-connection` for two ready QML
 panels over the SDK-owned TCP reference session, `dynamic-qml` for a local native
 Model, or `web-device` for the HTTP/WebSocket application. The exporter below packages an application
 that has already been prepared; it does not create a project or connection.

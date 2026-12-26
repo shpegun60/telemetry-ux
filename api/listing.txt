@@ -1287,6 +1287,7 @@ qml Telemetry TelemetryArrayPlot.qml readonly property int status
 qml Telemetry TelemetryArrayPlot.qml readonly property string problem
 qml Telemetry TelemetryConnectionBar.qml default property alias content
 qml Telemetry TelemetryConnectionBar.qml property TelemetrySession session
+qml Telemetry TelemetryConnectionBar.qml property bool network
 qml Telemetry TelemetryConnectionBar.qml property list<TelemetryLink> links
 qml Telemetry TelemetryConnectionBar.qml property string category
 qml Telemetry TelemetryPlot.qml default property alias curves
