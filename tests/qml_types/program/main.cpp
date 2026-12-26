@@ -353,6 +353,8 @@ void rows()
 	session.setHost(QString{});
 	CHECK(session.refused());
 	CHECK(!session.open() && !session.refused() && session.changes().isEmpty() && heard > 0 && session.problem() == QStringLiteral("No device address is given."));
+	// Pressed once more, it is past still, though nothing has been asked for since.
+	CHECK(!session.open() && !session.refused());
 	// The address is given: nothing is wrong any more, and the words of the refusal do not come back.
 	session.setHost(QStringLiteral("127.0.0.1"));
 	std::printf("  after it: \"%s\"\n", qUtf8Printable(session.problem()));

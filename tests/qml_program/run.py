@@ -20,6 +20,8 @@ target_link_libraries(slip PRIVATE TelemetryUX::qml)
 '''
 MODULE = 'qt_add_qml_module(slip URI Slip QML_FILES {files})\n'
 LINE = 'telemetry_program(slip CONNECTION {files})'
+ELSEWHERE = ('file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/other/CMakeLists.txt" "telemetry_program(slip)\\n")\n'
+             'add_subdirectory("${CMAKE_CURRENT_BINARY_DIR}/other" other-build)')
 FILES = {
     'main.cpp': 'int main() {}\n',
     'Main.qml': 'import QtQuick\nItem {}\n',
@@ -45,6 +47,11 @@ CASES = {
                           '    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/Main.qml" "${CMAKE_CURRENT_BINARY_DIR}/Colours.qml")\n'
                           'set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/Colours.qml" PROPERTIES QT_RESOURCE_ALIAS Colours.qml)\n'
                           + MODULE.format(files='Main.qml "${CMAKE_CURRENT_BINARY_DIR}/Colours.qml"') + LINE.format(files='Device.qml'), None),
+    # As a project that lists its programs above their folders may write it.
+    'from another folder': (MODULE.format(files='Main.qml') + ELSEWHERE, None),
+    'from another, with types': (MODULE.format(files='Main.qml')
+                                 + 'file(WRITE "${CMAKE_CURRENT_SOURCE_DIR}/device/descriptor.bin" "TDS3")\n' + ELSEWHERE,
+                                 'telemetry_program(slip): the types of its device'),
     'a slip': (MODULE.format(files='Main.qml') + 'telemetry_program(slip Device.qml)', 'not understood: Device.qml'),
 }
 

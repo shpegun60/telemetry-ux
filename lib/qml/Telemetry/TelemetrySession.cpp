@@ -566,7 +566,8 @@ bool TelemetrySession::open()
 	// Asked for anew, for another device perhaps: the reason of before is past.
 	const QPointer<TelemetrySession> alive(this);
 	lastProblem_.clear();
-	refusalPast_ = bool(refused_);
+	// And stays so while the SDK's session, not asked again yet, still has it.
+	refusalPast_ = refusalPast_ || refused_;
 	refused_.reset();
 	if (reader_)
 		reader_->setAbsence(absence());
