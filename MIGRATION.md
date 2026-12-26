@@ -10,6 +10,24 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## 1.9.0 (not released yet)
+
+Compatible: an application changes nothing. All that is new *may still change*.
+
+- **A session has its device's files**, `TelemetrySession.files`, in QML and in C++. No panel shows them yet: `DeviceFilesPanel`,
+  `DeviceTransfersPanel` and `FileViewer` take its models, `list`, `transfers` and `opened`, which a program had to make in C++ before.
+  Until something of it is used, nothing is asked of the device and no folder is made.
+  - `Device.files.download("/logs/events.csv", "D:/bench/today.csv")` saves a file, `downloadInto(paths, folder)` several. How it ended is in the
+    session's log; a failure is a problem with *Try again*.
+  - `Device.files.open("/cfg/settings.csv")` reads it into a copy on this computer, in the folder of its device inside `folder`: the program's own data
+    folder until another is said. `files.folder: ""` keeps nothing.
+  - **A copy that was changed is never read over by itself.** The device's file opens beside it, and an earlier version of that which
+    was another one is kept under the time it was read. `replaceCopy()`, and a download into a folder that has some of the files, wait for an
+    answer (`question`, `asked()`, `answer()`); where nothing in the program asks, they are not done, and `problem` says why.
+- **In Transfers a file that is opened goes before the downloads that wait**, never before the one that runs. `DeviceFileTransfers`
+  says what a row waits for (`waitingFor`) and how often it was begun (`tries`), and asks its host before a file that was read to be
+  shown takes the place of what is there (`setReplaceGuard`). The ids of its rows are of the whole program now.
+
 ## 1.8.0, with SDK 1.4.0 (December 2026)
 
 Compatible: an application changes nothing. All that is new *may still change*.

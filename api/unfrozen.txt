@@ -93,3 +93,14 @@ qmldir Telemetry internal MoreButton *
 qmldir Telemetry internal PanelHeader *
 qmldir Telemetry internal PanelNotice *
 qmldir Telemetry internal ProblemRow *
+
+# The device's files of a session (1.9.0): until the client stands on them, and somebody has them in a program of their own.
+# The panels over them come next, and may want something of this otherwise.
+header Telemetry/TelemetryFiles.hpp
+member Telemetry Telemetry/TelemetryFiles *
+type Telemetry Telemetry/TelemetryFiles *
+member Telemetry Telemetry/TelemetrySession 1.0 property files: *
+# Its three models as QML sees them through it; their C++ is as frozen as it was.
+member Telemetry telemetry::ux::OpenFiles *
+type Telemetry telemetry::ux::OpenFiles *
+type Telemetry telemetry::ux::DeviceFile*

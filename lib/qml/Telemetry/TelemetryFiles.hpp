@@ -1,0 +1,284 @@
+/*
+ * @file TelemetryFiles.hpp
+ * @brief The files of a session's device: seen, opened on this computer and saved where a program says.
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ *
+ *   TelemetrySession { files.folder: "D:/bench/devices" }     // not said: the program's own data folder
+ *   Button { text: "Save the events"; onClicked: Device.files.download("/logs/events.csv", "D:/bench/today.csv") }
+ *   DeviceTransfersPanel { transfers: Device.files.transfers }
+ *
+ *   session->files()->download("/logs/events.csv", file);     // C++
+ *
+ * Every TelemetrySession has it, asleep: nothing is asked of the device and no folder is made until a panel is
+ * given one of its models, or something here is called.
+ *
+ * A file that is opened is read into a copy on this computer, in a folder of its device's own inside `folder`, and shown
+ * from there (`opened`). A copy that was changed here is never read over by itself: the device's file opens beside it, as
+ * "device versions/latest", and an earlier version that was another one is kept under the time it was read.
+ *
+ * What would be lost is asked about first: replaceCopy(), files that are there already where downloadInto() is to put
+ * them, and where a program wants it (`askFirst`) open() too. One question at a time is the `question`, what is asked for
+ * after it waits behind it, and whoever handles asked() shows it and answers. Where nobody does, the call is false and
+ * `problem` says why. An answer holds for what it was asked about, as it was then.
+ *
+ * May still change.
+ */
+#ifndef TELEMETRY_UX_TELEMETRY_FILES_HPP
+#define TELEMETRY_UX_TELEMETRY_FILES_HPP
+#pragma once
+#include <Telemetry/UX/DeviceFileTransfers.hpp>
+#include <Telemetry/UX/DeviceFilesModel.hpp>
+#include <Telemetry/UX/FileContent.hpp>
+#include <QtCore/QByteArray>
+#include <QtCore/QDateTime>
+#include <QtCore/QHash>
+#include <QtCore/QList>
+#include <QtCore/QObject>
+#include <QtCore/QSet>
+#include <QtCore/QString>
+#include <QtCore/QStringList>
+#include <QtCore/QVariantList>
+#include <QtCore/QVariantMap>
+#include <QtQml/qqmlregistration.h>
+#include <memory>
+#include <optional>
+
+namespace telemetry::ux {
+class TelemetryLog;
+class TelemetrySession;
+
+class TelemetryFiles final : public QObject {
+	Q_OBJECT
+	QML_ELEMENT
+	QML_UNCREATABLE("A TelemetrySession has its device's files: Device.files")
+	// Where the copies of opened files are kept, each device's in a folder of its own, "Pump 2 [L-0001]":
+	// "devices" in the program's own data folder until it is said. A path that is not whole is inside that data folder.
+	// "" keeps nothing: no file is opened and nothing is written, but for a download, where it is told to.
+	Q_PROPERTY(QString folder READ folder WRITE setFolder NOTIFY folderChanged)
+	// There are files to be had now. problem: why not, in words, or why the last file that was asked for was not
+	// begun; "" while there is nothing to say. How one that was begun ended is in the session's log.
+	Q_PROPERTY(bool available READ available NOTIFY stateChanged)
+	Q_PROPERTY(QString problem READ problem NOTIFY stateChanged)
+	// For DeviceFilesPanel, DeviceTransfersPanel and a row of FileViewers. The first use of `list` or
+	// `opened` has the device's list read, now and at every connection.
+	Q_PROPERTY(telemetry::ux::DeviceFilesModel* list READ list CONSTANT)
+	Q_PROPERTY(telemetry::ux::DeviceFileTransfers* transfers READ transfers CONSTANT)
+	Q_PROPERTY(telemetry::ux::OpenFiles* opened READ opened CONSTANT)
+	// What waits for an answer, { number, what, ... }; empty while nothing does. `what` is
+	// - "copy": the device's file `path`, called `name`, would take the place of its copy `file`, { exists, known, differs, savedAt,
+	//   readAt, written } as DeviceFileTransfers::copyState() has them; `edited`, it is open with edits not saved; `changed`, the bytes that
+	//   were changed, those counted in; `beside`, that Beside is an answer to it;
+	// - "files": some of the `total` files asked for are in `folder` already, `files`, a list of { path, file, size, savedAt }.
+	Q_PROPERTY(QVariantMap question READ question NOTIFY questionChanged)
+	// open() asks before the device's file opens beside a copy that was changed. Off by default: nothing is lost by it.
+	Q_PROPERTY(bool askFirst READ askFirst WRITE setAskFirst NOTIFY askFirstChanged)
+	// What the folder of a device is called that does not say who it is: where it is connected, until it is said.
+	Q_PROPERTY(QString deviceLabel READ deviceLabel WRITE setDeviceLabel NOTIFY deviceLabelChanged)
+public:
+	enum Answer {
+		// What is there stays, and nothing is read.
+		Cancel,
+		// The copy stays, and the device's file opens beside it.
+		Beside,
+		// The device's file takes its place, edits not saved go with it; the device's files take theirs.
+		Replace,
+		// Of files: those that are there stay, the others are saved.
+		Skip
+	};
+	Q_ENUM(Answer)
+
+	~TelemetryFiles() override;
+
+	QString folder() const;
+	void setFolder(const QString& folder);
+	bool available() const;
+	QString problem() const;
+	DeviceFilesModel* list();
+	DeviceFileTransfers* transfers();
+	OpenFiles* opened();
+	QVariantMap question() const { return question_; }
+	QString deviceLabel() const;
+	void setDeviceLabel(const QString& label);
+	bool askFirst() const { return askFirst_; }
+	void setAskFirst(bool ask);
+
+	// Reads the device's file `path` into its copy and shows it in `opened`; where that copy was changed, beside it. True when
+	// it has begun or waits its turn: for the device to say who it is, or behind a question. `view` is the caller's own word for how
+	// it is to be shown; opening() gives it back.
+	Q_INVOKABLE bool open(const QString& path, const QString& view = {});
+	// Beside the copy, however that stands.
+	Q_INVOKABLE bool openBeside(const QString& path);
+	// The device's file in the place of its copy; a changed one is asked about.
+	Q_INVOKABLE bool replaceCopy(const QString& path);
+	// Saves the device's file `path` as `file`, a whole path on this computer or a file dialog's URL; what is there
+	// is replaced. Not among the copies of opened files, where it would take the place of a changed one.
+	Q_INVOKABLE bool download(const QString& path, const QString& file);
+	// Several into a folder, a whole path or a folder dialog's URL, with the device's own folders in it. Those that are
+	// there already are asked about, all in one question.
+	Q_INVOKABLE bool downloadInto(const QStringList& paths, const QString& folder);
+	// The answer to the question of that number; false when it is no longer the one that waits. Where what it was asked about is
+	// another by now, Replace replaces nothing and the question is asked anew. One that is none of its answers is Cancel.
+	Q_INVOKABLE bool answer(int number, telemetry::ux::TelemetryFiles::Answer how);
+	// The connected device's folder in `folder`, made when it is missing; "" without a device that has said who it is, and
+	// where nothing is kept.
+	Q_INVOKABLE QString deviceFolder();
+	// Whether a file of this computer is one of those copies, of this device or any other.
+	Q_INVOKABLE bool amongCopies(const QString& file) const;
+
+Q_SIGNALS:
+	void folderChanged();
+	void stateChanged();
+	void questionChanged();
+	void deviceLabelChanged();
+	void askFirstChanged();
+	// The question is to be shown. Whoever handles this is the one who asks: without a handler there is nobody.
+	void asked(const QVariantMap& question);
+	// A file that was asked for is in `opened` now, as `file`, and is being read: bring it to the front. beside: it is the
+	// device's, next to a copy that stays.
+	void opening(const QString& path, const QString& file, const QString& view, bool beside);
+	// A file that a call here took has come to its end; problem is "" when it went well.
+	void finished(const QString& path, const QString& problem);
+	// The device has another firmware than the one its copied descriptor is from. That copy is kept as a device version:
+	// DeviceFileTransfers::keepOtherDescriptor() has the facts, { copy, connected, version, kept, problem }.
+	void otherFirmware(const QVariantMap& facts);
+
+private:
+	friend class TelemetrySession;
+	// says: the log is the session's own, and what becomes of every file is said in it. Of a program's log only the
+	// problems are ours.
+	TelemetryFiles(TelemetrySession& session, TelemetryLog& log, bool says);
+
+	enum class How { Open, Beside, Replace, Into };
+	// How a copy stands, or files in a folder: what a question is about, and what its answer holds for.
+	struct Stand {
+		QString file;
+		QVariantMap state;
+		qint64 size = -1;
+		// Of its tab, with edits not saved.
+		bool edited = false;
+		QByteArray bytes;
+		QVariantList files;
+
+		bool asks() const;
+		bool operator==(const Stand& other) const = default;
+	};
+	struct Wanted {
+		int number = 0;
+		How how = How::Open;
+		QStringList paths;
+		// Into which; or how it is to be shown.
+		QString folder, view;
+		// Told to replace it as it stood then.
+		std::optional<Stand> answered;
+
+		QString path() const { return paths.value(0); }
+		// "events.csv", "7 device files": of whom something is said.
+		QString words() const;
+	};
+	// One that is being read to be shown, by its row in Transfers.
+	struct Reading {
+		// How the copy stood that it may replace; of one that is read beside it nothing.
+		std::optional<Stand> over;
+		QString path, folder;
+		// Where the version went that had its place.
+		QString older;
+	};
+	// Files that were asked for together, said in one line when the last has ended.
+	struct Together {
+		int left = 0, saved = 0;
+		QString folder;
+		// The last that was saved.
+		QString path, file;
+	};
+	class Deciding;
+
+	bool there() const;
+	// It has said who it is, or that it says nothing.
+	bool known() const;
+	bool want(Wanted wanted);
+	// Those that wait, in their order, up to one that needs an answer.
+	void next();
+	void decide(Wanted wanted);
+	void decideInto(Wanted wanted);
+	// Over the copy that stands so, or beside it.
+	void read(const Wanted& wanted, const QString& folder, const QString& file, const std::optional<Stand>& over);
+	void save(const Wanted& wanted);
+	void ask(Wanted wanted, const Stand& stand, QVariantMap facts);
+	// On the disk; and with the edits of its tab.
+	static Stand diskStand(const QString& file, const QString& path);
+	Stand standOf(const QString& file, const QString& path);
+	// It is not to be: said, and finished, but for the one its caller is told of by false.
+	void giveUp(const Wanted& wanted, const QString& why);
+	static QString notBegun(const Wanted& wanted, const QString& why);
+	QString absence() const;
+	// All that waits.
+	void drop(const QString& why);
+	bool refuse(const QString& why);
+	void tell();
+	Wanted takeQuestion();
+	void connectionChanged();
+	// The folder, or the name of the device, is another: what waits is looked at again.
+	void moved();
+	void look();
+	void checkDescriptor(const QString& folder);
+	// Its place in the device's list, and its size where that is known.
+	struct Listed {
+		int index = -1;
+		qulonglong size = 0;
+	};
+	Listed find(const QString& path) const;
+	// The device's file beside its copy: the latest, and an earlier one by the time it was read.
+	QString latestFile(const QString& folder, const QString& path);
+	static QString versionFile(const QString& folder, const QString& path, const QDateTime& readAt);
+	// Asked as a file that was read takes its place: why it may not, or "" with what was there out of the way.
+	QString mayReplace(const QString& id, const QString& file);
+	// It has its place, or has it not: one version of the two is enough where they are the same.
+	void settle(const QString& id, const QString& file, bool saved);
+	bool asksHere() const;
+
+	void ended(int row, DeviceFileTransfers::State state, const QString& result);
+	void saySaved(const QString& id, const QString& path, const QString& file, bool saved);
+	void raise(const QString& key, const QString& words);
+	void offer(const QString& key);
+	void offerAll();
+	void cleared();
+	void tryAgain(const QString& key);
+
+	TelemetrySession& session_;
+	integration::qt::ConnectionSession& connection_;
+	TelemetryLog& log_;
+	const bool says_;
+	std::unique_ptr<DeviceFilesModel> list_;
+	std::unique_ptr<DeviceFileTransfers> transfers_;
+	std::unique_ptr<OpenFiles> opened_;
+
+	std::optional<QString> folder_;
+	QString label_, refusal_;
+	bool askFirst_ = false;
+	// By the ids of their rows.
+	QHash<QString, Reading> reading_;
+	QHash<QString, std::shared_ptr<Together>> together_;
+	QList<Wanted> waiting_;
+	// The one the question is about, and how its copy stood when it was asked.
+	Wanted asked_;
+	Stand standing_;
+	QVariantMap question_;
+	int numbers_ = 0;
+	// The request whose caller still waits for true or false, and whether it was given up meanwhile.
+	int calling_ = 0;
+	bool refused_ = false, deciding_ = false;
+	// ended_: there was a connection before.
+	bool there_ = false, ended_ = false;
+	// What stateChanged() was told for last.
+	bool saidAvailable_ = false;
+	QString said_;
+	// The copies' folder whose descriptor was looked at on this connection.
+	QString checkedIn_;
+	// The problems that are ours, by their keys; those of a write that stopped part way, which stay whoever gives up; and
+	// those tried again in vain.
+	QSet<QString> raised_, mixed_, left_;
+};
+
+} // namespace telemetry::ux
+#endif
