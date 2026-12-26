@@ -83,6 +83,13 @@ def ask(name, *options):
     return result.returncode, json.loads(result.stdout)
 
 
+def ours(said):
+    """What CMake said, without its warnings about an add-on that this Qt was installed without: those are Qt's own."""
+    blocks = re.split(r'(?=^CMake Warning)', said, flags=re.M)
+    return blocks[0] + ''.join(block if not re.search(r'but it set Qt6\w+_FOUND to FALSE', block) else ''.join(block.partition('\n--')[1:])
+                               for block in blocks[1:])
+
+
 def tree(folder):
     return {path.relative_to(folder).as_posix(): path.read_bytes() if path.is_file() else None for path in folder.rglob('*')}
 
@@ -136,8 +143,8 @@ def made(check, name, description, libraries):
         now = tree(folder)
         if written.returncode or now.pop('CMakeUserPresets.json', None) is None or now != kept:
             raise RuntimeError('--here: ' + written.stdout + ', '.join(sorted(now)))
-    said = check.run(name + '-configure', [check.cmake, '--preset', 'here', '-DCMAKE_PROJECT_INCLUDE=' + (HERE / 'made/inside.cmake').as_posix(),
-                                           '-DCMAKE_CXX_COMPILER=' + Path(check.cxx).as_posix(), *check.program_flags], cwd=folder)
+    said = ours(check.run(name + '-configure', [check.cmake, '--preset', 'here', '-DCMAKE_PROJECT_INCLUDE=' + (HERE / 'made/inside.cmake').as_posix(),
+                                           '-DCMAKE_CXX_COMPILER=' + Path(check.cxx).as_posix(), *check.program_flags], cwd=folder))
     said += check.run(name + '-build', [check.cmake, '--build', '--preset', 'here', '--parallel', '2'], cwd=folder)
     # Nor has the editor of Qt Creator anything to underline.
     said += check.run(name + '-lint', [check.cmake, '--build', '--preset', 'here', '--target', 'all_qmllint'], cwd=folder)
