@@ -634,6 +634,12 @@ jobs:
             cmake --build "$RUNNER_TEMP/qml-ux-build-$profile" --target install --parallel 2 \
               2>&1 | tee "$RUNNER_TEMP/qml-ux-build-$profile.log"
             mv "$RUNNER_TEMP/qml-ux-stage-$profile" "$RUNNER_TEMP/qml-ux-prefix-$profile"
+            # The line a build directory keeps for a header that has moved since would be found before the header.
+            lines="$RUNNER_TEMP/qml-ux-build-$profile/lib/qml/Telemetry/UX/include/Telemetry/UX"
+            echo '#include "/moved/away.hpp"' > "$lines/MovedAway.hpp"
+            cmake "$RUNNER_TEMP/qml-ux-build-$profile" > "$RUNNER_TEMP/qml-ux-again-$profile.log"
+            test ! -e "$lines/MovedAway.hpp"
+            test -s "$lines/UndoHistory.hpp"
             python -B tests/dynamic_qml_configurator/run.py --build-dir "$RUNNER_TEMP/ux-dynamic-qml-$profile" \
               --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
               --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
