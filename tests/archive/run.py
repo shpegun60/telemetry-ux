@@ -128,10 +128,10 @@ def started_checks(folder, work):
     qt = make_qt(work / 'Qt here')
     system = str(Path(os.environ['SystemRoot']) / 'System32') if WINDOWS else ''
 
-    def start(*arguments, path=(), cwd=elsewhere, home=nothing, answer=''):
+    def start(*arguments, path=(), cwd=elsewhere, home=nothing, answer='', **more):
         environment = {name: value for name, value in os.environ.items() if name.upper() not in ('CMAKE_PREFIX_PATH', 'PATH')}
         environment.update(LOCALAPPDATA=str(home), ProgramFiles=str(home), HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / 'settings'),
-                           PATH=os.pathsep.join([*map(str, path), *([system] if system else [])]), PYTHONIOENCODING='utf8')
+                           PATH=os.pathsep.join([*map(str, path), *([system] if system else [])]), PYTHONIOENCODING='utf8', **more)
         if WINDOWS:
             command = subprocess.list2cmdline([str(folder / 'Install.bat'), *arguments])
             command = f'"{Path(system) / "cmd.exe"}" /d /c "{command}"'
@@ -170,7 +170,15 @@ def started_checks(folder, work):
                and 'Nothing is installed yet' in said, 'a Qt that is not whole', said)
     code, said = start('--to', 'Telemetry', '--qt', str(qt), path=[real, *tools])
     expect(code == 1 and 'Its path begins with' in said, 'a folder that is none, by an argument', said)
-    expect(not any(elsewhere.iterdir()) and not list(nothing.rglob('libraries.json')), 'nothing was made for all that')
+    # As after a double click: it finds the Qt by itself, asks, and the window stays until a key.
+    home = work / 'home with Qt'
+    make_qt(home / 'Qt')
+    if not WINDOWS:
+        put(tools[0] / 'g++')
+    code, said = start(path=[real, *tools], home=home, answer='Telemetry\n', SystemDrive=str(home))
+    expect(code == 1 and 'Qt 6.12.0, in ' + str(home / 'Qt') in said and 'Where shall the libraries be?' in said and 'Press Enter for ' + str(home / 'Telemetry') in said
+           and said.index('Its path begins with') < said.index('Nothing was installed.') and ('Press a key to close this window.' in said) == WINDOWS, 'a double click asks one thing', said)
+    expect(not any(elsewhere.iterdir()) and not list(nothing.rglob('libraries.json')) and not (home / 'Telemetry').exists(), 'nothing was made for all that')
 
     # The first file alone, as from inside the zip.
     alone = work / 'alone'
@@ -338,6 +346,16 @@ def folder_checks(archive, work):
             code, said = desk.run()
             assert code == 0 and desk.whole(desk.stamp) and len(desk.builds) == builds, f'{at} {cut}: {said}'
     expect(True, f'a move that is refused or cut off at each of its {count} steps: all or none, and the next start ends it without a new build')
+
+    # Cut off between the two, the build is not lost either.
+    def cut(target):
+        raise KeyboardInterrupt
+    swap, desk.tool.swap, desk.stamp = desk.tool.swap, cut, 'between'
+    code, said = desk.run('--again')
+    desk.tool.swap, builds = swap, len(desk.builds)
+    expect(code == 1 and 'Stopped. What was there before is as it was.' in said, 'stopped when all is built', said)
+    code, said = desk.run()
+    expect(code == 0 and desk.whole('between') and len(desk.builds) == builds, 'the next start only puts it in its place', said)
 
     # --- No room for the build: said before anything is made.
     before, desk.tool.NEEDS_BYTES = tree(desk.target), 1 << 60

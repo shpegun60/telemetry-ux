@@ -322,11 +322,8 @@ def swap(target):
 
 
 def build(target, kit, want, canvas):
-    """The packages, whole, in target/.new/built; what an earlier start left of them is taken when it is the same."""
+    """The packages, whole, in target/.new/built. What an earlier start left there half made goes first."""
     beside = target / BESIDE
-    ready = beside / 'ready.json'
-    if read(ready) == want:
-        return
     if not remove(beside):
         raise Stop(f'{shown(beside)}, left by an earlier start, cannot be removed: a program holds a file in it. Close it and start this file again.')
     free = shutil.disk_usage(create_project.first_there(target)).free
@@ -367,15 +364,16 @@ def build(target, kit, want, canvas):
         os.environ.update(environment)
     noted = beside / 'built/installed.json'
     noted.write_text(json.dumps({**read(noted), **want}, indent=2) + '\n', encoding='utf8')
-    ready.write_text(json.dumps(want), encoding='utf8')
+    (beside / 'ready.json').write_text(json.dumps(want), encoding='utf8')
 
 
 def install(target, kit, canvas, again):
     want = wanted(kit, canvas)
     version = (UX / 'VERSION').read_text(encoding='ascii').strip()
     before = read(target / 'installed.json').get('ux', '')
-    # Cut off while the new ones were put in their place: that is ended first, whatever is asked.
-    if (target / BESIDE / 'old').is_dir() and (target / BESIDE / 'ready.json').is_file():
+    # Built by an earlier start, and not put in their place, or not all of it: that is ended first.
+    ready = read(target / BESIDE / 'ready.json')
+    if ready and (ready == want or (target / BESIDE / 'old').is_dir()):
         swap(target)
         remove(target / BESIDE)
     if the_same(target, want) and not again:
