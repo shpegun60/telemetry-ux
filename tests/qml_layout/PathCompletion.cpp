@@ -2319,18 +2319,41 @@ ApplicationWindow {
 		plot.type(QStringLiteral("control/Reset"));
 		SAME(plot.line(), QStringLiteral("control/Reset is a Command: the Plot draws values."));
 		CHECK(plot.refusedLine());
-		// Past 8 curves: the warning, and a new Plot offered, off with its reason.
+		// Past 8 curves: the warning; and a new Plot, where the host has several.
 		plot.type(QStringLiteral("power"));
 		plot.key(Qt::Key_Return);
 		CHECK(traces->plotted().size() == 8);
 		plot.begin();
 		plot.type(QStringLiteral("device/Config"));
 		CHECK(plot.line().contains(QStringLiteral("past 8 curves colours are hard to tell apart")));
-		auto* newPlot = need(plotPanel, QStringLiteral("plotAddNewPlot"));
-		CHECK(!newPlot->isEnabled() && shown(plotPanel, QStringLiteral("plotAddNewPlotWhy")));
+		CHECK(!shown(plotPanel, QStringLiteral("plotAddNewPlot")) && !shown(plotPanel, QStringLiteral("plotAddNewPlotWhy")));
+		// The one Plot of its window says nothing of others, and Ctrl+Enter is Enter.
+		const auto eight = traces->plotted();
+		plot.type(QStringLiteral("device/Setpoint"));
 		plot.key(Qt::Key_Return, Qt::ControlModifier);
-		CHECK(traces->plotted().size() == 8);
-		CHECK(text(need(plotPanel, QStringLiteral("plotNoticeText"))).startsWith(QStringLiteral("A new Plot needs several Plots")));
+		CHECK(traces->plotted().size() == 9);
+		SAME(text(need(plotPanel, QStringLiteral("plotNoticeText"))), QStringLiteral("Plotted device/Setpoint"));
+		traces->unplot(QStringLiteral("device/Setpoint"));
+		// Several: the panel asks its host for one, with what the row names.
+		CHECK(plotPanel->setProperty("newPlotAvailable", true));
+		QSignalSpy wanted(plotPanel, SIGNAL(newPlot(QVariant)));
+		plot.begin();
+		plot.type(QStringLiteral("device/Config"));
+		CHECK(need(plotPanel, QStringLiteral("plotAddNewPlot"))->isEnabled());
+		plot.key(Qt::Key_Return, Qt::ControlModifier);
+		CHECK(wanted.size() == 1 && traces->plotted() == eight);
+		SAME(wanted.last().first().toStringList(), QStringList{QStringLiteral("device/Config")});
+		SAME(text(plot.field()), QString{});
+		// The list of what a part of a name fits stays clear of the link.
+		plot.type(QStringLiteral("setpo"));
+		CHECK(plot.popupOpen() && plot.highlighted() == 0);
+		shot(plotPanel, QStringLiteral("add-row-new-plot"));
+		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(need(plotPanel, QStringLiteral("plotAddNewPlot"))));
+		settle();
+		CHECK(wanted.size() == 2 && traces->plotted() == eight);
+		SAME(wanted.last().first().toStringList(), QStringList{QStringLiteral("device/Setpoint")});
+		CHECK(plotPanel->setProperty("newPlotAvailable", false));
+		plot.begin();
 		plot.key(Qt::Key_Escape);
 		plot.key(Qt::Key_Escape);
 		CHECK(!chip->property("open").toBool());

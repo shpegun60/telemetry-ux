@@ -31,8 +31,29 @@ Compatible: an application changes nothing.
   - One reset of many values told its panels once for each; now once.
   - The Watchlist's "Add 3 defaults to the Batch" ended in a refusal for values inside a struct, which is
     written whole. The item is grey there and says so. `WatchLimits::defaultsRefusal()` gives the sentence; it may still change.
+  - The Watchlist's "Add 2 saved values to the Batch" of a parameter set had the same fault, for a selection and in the `⋯`
+    menu, and has the same cure: grey, with the reason. `WatchSets::savedRefusal()` gives the sentence; it may still change.
   - Ctrl+Z over a draft said "Undo does not take back a write", though nothing was written: "Nothing is written yet.
     Cancel puts back the values read."
+
+- **Each of several Plots draws what is dropped on it.** A program with more Plots than one, `plot.traces.newPlot()`, writes
+  `TracePlot { provider: device; traces: itsCurves }`. A value from the Device tree is then drawn on the Plot it falls on, and
+  that Plot has its own "+ Value": all or nothing against its own free curves, one step of Undo, the Watchlist left
+  alone, and what the Watchlist does not read is read for it. Until now both drew on the first Plot, whatever `traces` said, so a
+  host had to leave `provider` out. `PlotFeed::forPlot(traces)` and `TreeDrops::forPlot(traces)` are the same for a program;
+  they may still change. A backend of your own overrides them if it has several Plots; without that nothing is offered
+  on another Plot than its first, where the first took it before.
+- **A second Plot keeps its curves.** A host that made them in a binding, `readonly property var curves:
+  device.plot.traces.newPlot(dock)`, got new ones, empty, at every change of the connection, of "Allow changes" and with every read or
+  write in Details, for `PlotFeed.traces` announced each of them as a change of its own. It is one object for its life,
+  as its comment always said, and announces nothing now.
+- **"+ Value" speaks of new Plots only where there are any.** Past 8 curves it said that several Plots "come later" and that "this
+  window has one", also in a window of five. A host that can open one more says so, `TracePlot.newPlotAvailable`, and
+  opens it on `newPlot(lines)`: the link is there, and Ctrl+Enter does the same. Without that nothing is said, and
+  Ctrl+Enter is Enter. Both may still change.
+- **A Plot that has the Watchlist and no provider** (`TracePlot { traces: …; watch: … }`) looks before it takes a drop: what
+  does not fit is refused on the frame, before the release, and the Watchlist stays as it was. It used to promise the drop,
+  add everything to the Watchlist and then draw nothing.
 
 ## 1.3.1, with SDK 1.1.0 (December 2026)
 

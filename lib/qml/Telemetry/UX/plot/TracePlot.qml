@@ -41,7 +41,9 @@ FocusScope {
     property PlotFeed plot: provider && provider.plot ? provider.plot : null
     // The readings drawn: a WatchTraces. They default to the feed's; a host
     // with a WatchTraces and no feed (the history Plot, a recording) sets
-    // this alone. Null shows nothing.
+    // this alone. Null shows nothing. One of several Plots on the same
+    // readings (WatchTraces.newPlot) sets its own beside `provider`:
+    // everything it adds is then drawn here and not on the provider's first.
     property WatchTraces traces: plot.plot ? plot.plot.traces : null
     // The provider, optional: it supplies `plot`, `drops` and `watch`.
     property var provider: null
@@ -49,8 +51,65 @@ FocusScope {
     property WatchValues watch: provider && provider.watch ? provider.watch : null
     // A drag from the Device tree: its plan and its effect (a TreeDrops). Null offers none.
     property TreeDrops drops: provider && provider.drops ? provider.drops : null
+    // The host has several Plots: past 8 curves "+ Value" offers a new one for
+    // what is typed (Ctrl+Enter), and newPlot(lines) asks the host for it, the
+    // paths typed to be plotted there. False: nothing of it is shown. Both may
+    // still change.
+    property bool newPlotAvailable: false
+    signal newPlot(var lines)
+    // The feed and the drops of the Plot drawn here: `plot` and `drops`, or, where
+    // `traces` are another Plot's than the feed's, that Plot's own; null where the
+    // backend has none for it.
+    QtObject {
+        id: here
+        readonly property bool first: !plot.plot || !plot.traces || plot.plot.traces === plot.traces
+        readonly property PlotFeed feed: first ? plot.plot : plot.plot.forPlot(plot.traces)
+        readonly property TreeDrops drops: {
+            const own = plot.drops && plot.traces ? plot.drops.forPlot(plot.traces) : null
+            return own ? own : first ? plot.drops : null
+        }
+        function roomRefusal(count) {
+            return qsTr("Can't plot %L1 values: this Plot has %L2 free curves of its %L3.")
+                       .arg(count).arg(plot.traceLimit - plot.plotted.length).arg(plot.traceLimit)
+        }
+        // Why Device tree paths cannot join the Watchlist and be drawn from there,
+        // with no feed that plots them; empty when they can. Asked before the first
+        // of them is added: all or nothing, the Watchlist too.
+        function watchRefusal(paths) {
+            if (!plot.watch)
+                return qsTr("Add these to the Watchlist first; the Plot draws what the Watchlist reads.")
+            let joins = 0, taken = 0, why = ""
+            // A path under another picked one counts once.
+            for (const path of paths.filter(path => !paths.some(at => at !== path && isUnder(path, at)))) {
+                const said = plot.watch.checkPath(path)
+                if (said.status === "error") {
+                    why = why || said.message || ""
+                    // A list with no room for them all; a Command alone is left out.
+                    if (said.adds > 0)
+                        return why
+                    continue
+                }
+                ++taken
+                joins += said.adds || 0
+            }
+            if (taken === 0)
+                return why
+            joins += valuesUnder(paths).filter(path => !plot.traces.isPlotted(path)).length
+            return joins > plot.traceLimit - plot.plotted.length ? roomRefusal(joins) : ""
+        }
+        // The Watchlist's values under what was dropped, as it names them and the
+        // Plot keys them: every group, the endpoint, the member
+        // (group/…/endpoint.member[i]). Made again from a row's group and name, a
+        // nested group's own "/" came out escaped as a name's.
+        function valuesUnder(paths) {
+            return plot.watch.paths().filter(path => paths.some(at => path === at || isUnder(path, at)))
+        }
+        function isUnder(path, at) {
+            return path.startsWith(at + "/") || path.startsWith(at + ".") || path.startsWith(at + "[")
+        }
+    }
     // "+ Value" is offered: a live Plot over a feed that plots paths.
-    readonly property bool adds: !recording && !!plot.plot && plot.plot.canAdd
+    readonly property bool adds: !recording && !!here.feed && here.feed.canAdd
     // Insert with the Plot focused, or a host's command: "+ Value" opens.
     function addValue() {
         if (adds)
@@ -222,9 +281,6 @@ FocusScope {
         defaultSuffix: "csv"
         onAccepted: plot.saveValuesTo(selectedFile)
     }
-    // Puts dropped values on the Plot: a Watchlist drag's paths are its
-    // values; a Device tree drag's are Fields, Commands, Services or values
-    // inside a Field, added to the Watchlist and plotted value by value.
     // What a drop would do (section 16), for the frame before the release:
     // {refused, words}. From the Device tree the provider expands what was
     // picked at any depth; from the Watchlist the values are its rows. All
@@ -232,24 +288,25 @@ FocusScope {
     // the Watchlist untouched.
     // count: the new curves a drop it takes would draw (DD-1's landing chips).
     function dropPlan(payload) {
-        if (payload && payload.from === "device" && Array.isArray(payload.items) && drops) {
-            const plan = drops.plan(payload.items, "plot")
+        if (payload && payload.from === "device" && Array.isArray(payload.items) && here.drops) {
+            const plan = here.drops.plan(payload.items, "plot")
             const refused = plan.status !== "ok"
             return { refused: refused, words: refused ? plan.refusal : plan.words, count: refused ? 0 : plan.count || 0 }
         }
         const paths = payload && payload.paths ? Array.from(payload.paths) : []
         if (!traces || paths.length === 0)
             return { refused: true, words: "", count: 0 }
-        if (payload.from === "device")
-            return { refused: false, words: dropWords(payload), count: paths.length }
+        if (payload.from === "device") {
+            const why = adds ? "" : here.watchRefusal(paths)
+            return { refused: why.length > 0, words: why.length > 0 ? why : dropWords(payload), count: why.length > 0 ? 0 : paths.length }
+        }
         const fresh = paths.filter(path => !traces.isPlotted(path))
         const room = traceLimit - plotted.length
         if (fresh.length === 0)
             return { refused: true, count: 0, words: paths.length === 1 ? qsTr("%1 is on the Plot already.").arg(paths[0])
                                                                         : qsTr("These %L1 values are on the Plot already.").arg(paths.length) }
         if (fresh.length > room)
-            return { refused: true, count: 0, words: qsTr("Can't plot %L1 values: this Plot has %L2 free curves of its %L3.")
-                                                         .arg(fresh.length).arg(room).arg(traceLimit) }
+            return { refused: true, count: 0, words: here.roomRefusal(fresh.length) }
         return { refused: false, words: dropWords(payload), count: fresh.length }
     }
     // The colours the next count curves take: the free palette places, in order.
@@ -273,8 +330,8 @@ FocusScope {
         settleUntil = Date.now() + 600
         // Rows picked in the Device tree: the provider plots them, as one
         // step; its own reader reads what the Watchlist does not.
-        if (payload && payload.from === "device" && Array.isArray(payload.items) && drops) {
-            const result = drops.drop(payload.items, "plot")
+        if (payload && payload.from === "device" && Array.isArray(payload.items) && here.drops) {
+            const result = here.drops.drop(payload.items, "plot")
             const words = result.message || result.refusal || ""
             if (result.status !== "ok" || !(result.added > 0)) {
                 tell(words, "refusal")
@@ -294,7 +351,7 @@ FocusScope {
         // Watchlist does not (RD-1a); without a feed that adds, they join the
         // Watchlist first, as before.
         if (payload.from === "device" && adds) {
-            const result = plot.plot.addPaths(dropped)
+            const result = here.feed.addPaths(dropped)
             const words = result.message || result.refusal || ""
             if (result.status !== "ok" || !(result.added > 0)) {
                 tell(words, "refusal")
@@ -306,26 +363,23 @@ FocusScope {
             return true
         }
         if (payload.from === "device") {
-            if (!watch) {
-                tell(qsTr("Add these to the Watchlist first; the Plot draws what the Watchlist reads."), "refusal")
+            const why = here.watchRefusal(dropped)
+            if (why.length > 0) {
+                tell(why, "refusal")
                 return false
             }
-            watch.addPaths(dropped)
-            // The Watchlist's values under what was dropped, as it names them
-            // and the Plot keys them: every group, the endpoint, the member
-            // (group/…/endpoint.member[i]). Made again from a row's group and
-            // name, a nested group's own "/" came out escaped as a name's.
-            values = watch.paths().filter(path => dropped.some(at => path === at
-                                                                       || path.startsWith(at + "/")
-                                                                       || path.startsWith(at + ".")
-                                                                       || path.startsWith(at + "[")))
+            const joined = watch.addPaths(dropped)
+            if (joined.status !== "ok" && joined.message) {
+                tell(joined.message, "refusal")
+                return false
+            }
+            values = here.valuesUnder(dropped)
         }
         // Text is passed over and counted; the rest go on as one step of the
         // history - all of them or none, never cut at the sixteenth curve.
         const fresh = values.filter(path => !traces.isPlotted(path))
         if (fresh.length > traceLimit - plotted.length) {
-            tell(qsTr("Can't plot %L1 values: this Plot has %L2 free curves of its %L3.")
-                     .arg(fresh.length).arg(traceLimit - plotted.length).arg(traceLimit), "refusal")
+            tell(here.roomRefusal(fresh.length), "refusal")
             return false
         }
         const texts = fresh.filter(path => traces.refusal(path).length > 0).length
@@ -1750,8 +1804,12 @@ FocusScope {
                         id: addChip
                         visible: plot.adds
                         tracePlot: plot
-                        plot: plot.plot
-                        provider: plot.provider
+                        plot: here.feed
+                        // Another Plot's feed lists and checks what is typed by itself:
+                        // the provider's words are of its first Plot.
+                        provider: here.first && plot.provider ? plot.provider : here.feed
+                        newPlotAvailable: plot.newPlotAvailable
+                        onNewPlot: lines => plot.newPlot(lines)
                         reducedMotion: plot.reducedMotion
                         // Where a drop's curves land (DD-1): their colours, then "+9".
                         landingCount: plotDrop.containsDrag ? plotDrop.count : 0

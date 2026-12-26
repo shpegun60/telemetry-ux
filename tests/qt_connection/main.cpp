@@ -47,6 +47,7 @@ namespace cl = telemetry::client;
 // Drops.cpp: drag and drop with nested groups and the Watchlist on a group
 // tree, through this real provider (the designer's sections 14 and 16).
 unsigned dropsAtAnyDepth();
+unsigned dropsOnSeveralPlots();
 
 namespace {
 unsigned checks = 0, warnings = 0;
@@ -3671,6 +3672,7 @@ int main(int argc, char** argv)
 	plotOwnCurves();
 	unsolicitedPushes();
 	checks += dropsAtAnyDepth();
+	checks += dropsOnSeveralPlots();
 	presentationPanels();
 	disconnectedPanels();
 	outcomeAttention();

@@ -14,6 +14,7 @@
 #include <Telemetry/UX/TreePreviews.hpp>
 #include <Telemetry/UX/ValueDeclarations.hpp>
 #include <Telemetry/UX/WatchValues.hpp>
+#include <QtCore/QPointer>
 
 namespace telemetry::ux {
 
@@ -132,17 +133,32 @@ private:
 	EndpointModel* model_;
 };
 
+// "plot" is the Plot its traces are of: the provider's own, or another of those
+// on its readings (forPlot). Those traces are their host's; once gone, nothing
+// is taken for them, and never by the provider's own Plot in their place.
 class ProviderTreeDrops final : public ProviderFacet<TreeDrops> {
 public:
-	explicit ProviderTreeDrops(DynamicConfiguratorProvider* provider) : ProviderFacet(provider) { prime(); }
+	ProviderTreeDrops(DynamicConfiguratorProvider* provider, WatchTraces* plot) : ProviderFacet(provider), plot_(plot)
+	{
+		prime();
+	}
 	QVariantMap plan(const QVariantList& items, const QString& target) const override
 	{
-		return provider_->dropPlan(items, target);
+		return plot_ ? provider_->dropPlan(items, target, plot_) : gone();
 	}
 	QVariantMap drop(const QVariantList& items, const QString& target) override
 	{
-		return provider_->dropOn(items, target);
+		return plot_ ? provider_->dropOn(items, target, plot_) : gone();
 	}
+	TreeDrops* forPlot(WatchTraces* traces) override { return provider_->dropsOf(traces); }
+
+private:
+	static QVariantMap gone()
+	{
+		return {{QStringLiteral("status"), QStringLiteral("empty")}, {QStringLiteral("count"), 0},
+		        {QStringLiteral("refusal"), QString{}}, {QStringLiteral("message"), QString{}}};
+	}
+	QPointer<WatchTraces> plot_;
 };
 
 class ProviderValueDeclarations final : public ProviderFacet<ValueDeclarations> {
@@ -298,6 +314,7 @@ public:
 	void clear() override { provider_->clearWatchSet(); }
 	QVariantMap entry(int row) const override { return provider_->watchSetEntry(row); }
 	QStringList missing() const override { return provider_->watchSetMissing(); }
+	QString savedRefusal(const QVariantList& rows) const override { return provider_->watchSetRefusal(rows); }
 
 protected:
 	QVariantList stateKey() const override
@@ -422,13 +439,59 @@ private:
 
 // ---- UX-4e: the Plot and the Batch ----
 
-class ProviderPlotFeed final : public ProviderFacet<PlotFeed> {
+// The feed of one Plot: the provider's own, or another of those on its readings
+// (forPlot), whose traces are its host's. It also lists the paths typed in that
+// Plot's "+ Value", with what is on that Plot.
+class ProviderPlotFeed final : public ProviderFacet<PlotFeed>, public PathCompletionSource {
+	Q_OBJECT
+	Q_INTERFACES(telemetry::ux::PathCompletionSource)
 public:
-	explicit ProviderPlotFeed(DynamicConfiguratorProvider* provider) : ProviderFacet(provider) { prime(); }
-	WatchTraces* traces() const override { return qobject_cast<WatchTraces*>(provider_->watchTraces()); }
-	bool canAdd() const override { return true; }
-	QVariantMap checkPath(const QString& text) const override { return provider_->checkPlotPath(text); }
-	QVariantMap addPaths(const QStringList& lines) override { return provider_->plotPaths(lines); }
+	ProviderPlotFeed(DynamicConfiguratorProvider* provider, WatchTraces* plot)
+	    : ProviderFacet(provider), plot_(plot), own_(plot == provider->watchTraces())
+	{
+		if (!own_)
+			connect(plot, &WatchTraces::historyChanged, this, &PlotFeed::changed);
+		prime();
+	}
+	WatchTraces* traces() const override { return plot_; }
+	bool canAdd() const override { return !plot_.isNull(); }
+	QVariantMap checkPath(const QString& text) const override
+	{
+		return plot_ ? provider_->checkPlotPath(text, plot_) : refused();
+	}
+	QVariantMap addPaths(const QStringList& lines) override
+	{
+		return plot_ ? provider_->plotPaths(lines, plot_) : refused();
+	}
+	PlotFeed* forPlot(WatchTraces* traces) override { return provider_->feedOf(traces); }
+	UndoHistory* history() const override { return own_ || !plot_ ? provider_->history() : plot_->history(); }
+
+	[[nodiscard]] QVector<Endpoint> completionEndpoints() const override { return provider_->completionEndpoints(); }
+	[[nodiscard]] QVector<Member> completionMembers(const QString& typed, int limit) const override
+	{
+		return provider_->completionMembers(typed, limit);
+	}
+	[[nodiscard]] Note completionNote(int target, const QString& path, int category) const override
+	{
+		return plot_ ? provider_->completionNote(target, path, category, plot_) : Note{};
+	}
+	[[nodiscard]] QVariantMap completionCheck(int target, const QString& text) const override
+	{
+		return plot_ ? provider_->completionCheck(target, text, plot_) : refused();
+	}
+
+protected:
+	// Another Plot's "+ Value" hears of the device through this feed alone, as the
+	// first one's does through the provider: each change is passed on.
+	QVariantList stateKey() const override
+	{
+		return own_ ? ProviderFacet::stateKey() : QVariantList{++serial_};
+	}
+
+private:
+	QPointer<WatchTraces> plot_;
+	bool own_;
+	mutable quint64 serial_ = 0;
 };
 
 // The Batch: the provider's stateChanged() is every change of the list, the

@@ -9,6 +9,8 @@
 #include <Telemetry/UX/UndoHistory.hpp>
 #include <QtCore/QDebug>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QFile>
+#include <QtCore/QTemporaryDir>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQuick/QQuickItem>
@@ -149,6 +151,7 @@ class ConnectionViews {
 public:
 	static void give(DynamicConfiguratorProvider& provider, BatchSource source) { provider.setBatchSource(std::move(source)); }
 	static void give(DynamicConfiguratorProvider& provider, WatchlistSource source) { provider.setWatchSource(std::move(source)); }
+	static void poll(DynamicConfiguratorProvider& provider) { provider.pollWatch(); }
 };
 } // namespace telemetry::ux
 
@@ -219,7 +222,7 @@ struct Stage {
 			return cl::Submission{cl::Status::Ok, {}};
 		};
 		ux::ConnectionViews::give(provider, std::move(source));
-		// The Watchlist holds values and reads none.
+		// The Watchlist holds values and reads none, but where a check lets it.
 		ux::WatchlistSource watched;
 		watched.storage = h.storage;
 		watched.current = [] { return true; };
@@ -234,9 +237,9 @@ struct Stage {
 		watched.readMany = [](std::span<const std::uint32_t>, ux::WatchlistSource::Completion) {
 			return cl::Submission{cl::Status::Busy, {}};
 		};
-		watched.readField = [](quint32, ux::WatchlistSource::Completion) { return cl::Submission{cl::Status::Busy, {}}; };
-		watched.readMembers = [](quint32, std::span<const std::uint32_t>, ux::WatchlistSource::Completion) {
-			return cl::Submission{cl::Status::Busy, {}};
+		watched.readField = [this](quint32 field, ux::WatchlistSource::Completion done) { return answer(field, {}, done); };
+		watched.readMembers = [this](quint32 field, std::span<const std::uint32_t> leaves, ux::WatchlistSource::Completion done) {
+			return answer(field, leaves, done);
 		};
 		ux::ConnectionViews::give(provider, std::move(watched));
 		engine.setInitialProperties({{QStringLiteral("device"), QVariant::fromValue<QObject*>(&provider)},
@@ -247,6 +250,35 @@ struct Stage {
 		CHECK(window && QTest::qWaitForWindowExposed(window));
 		if (auto* open = find(window->contentItem(), QStringLiteral("batchToggle")))
 			open->setProperty("checked", true);
+	}
+	// Every value read is 1.5; the leaves of a struct, else the whole Field.
+	bool answers = false;
+	cl::Submission answer(quint32 field, std::span<const std::uint32_t> leaves, const ux::WatchlistSource::Completion& done)
+	{
+		if (!answers)
+			return {cl::Status::Busy, {}};
+		ux::WatchlistCompletion result;
+		result.native.value = 0;
+		result.completed = ux::WatchTimestamp::now();
+		const auto row = [&](quint32 leaf) {
+			ux::WatchlistCompletion::Row out;
+			const float number = 1.5f;
+			out.id = field;
+			out.leaf = leaf;
+			out.itemStatus = out.valueStatus = 0;
+			out.value.type = {7, ux::WatchScalar::F32, 4, false};
+			CHECK(out.value.assign(reinterpret_cast<const std::byte*>(&number), 4));
+			out.status = QStringLiteral("Ok");
+			out.text = QStringLiteral("1.5");
+			return out;
+		};
+		for (const auto leaf : leaves)
+			result.members.push_back(row(leaf + 1));
+		if (leaves.empty())
+			result.rows[0] = row(0);
+		result.count = leaves.empty() ? 1 : int(leaves.size());
+		*done = std::move(result);
+		return {cl::Status::Ok, {}};
 	}
 	void turn(int ms = 60)
 	{
@@ -981,6 +1013,99 @@ void inTheWatchlist()
 	       s.provider.addBatchPaths(lines).value(QStringLiteral("status")) == QStringLiteral("ok") && s.provider.batchCount() == 1);
 }
 
+// A parameter set's "Add N saved values to the Batch", of a selection and of
+// all that differ: the same, for the same reason.
+void savedInTheWatchlist()
+{
+	away();
+	Stage s{"watch"};
+	s.window->resize(700, 480);
+	s.pick("SamplePeriod");
+	s.provider.addWatchPaths({QStringLiteral("settings/Offset"), QStringLiteral("settings/Regulator.Kp"),
+	                          QStringLiteral("settings/Regulator.Ki"), QStringLiteral("settings/Regulator.Kd")});
+	EXPECT("four values watched", s.provider.watchCount() == 4);
+	s.answers = true;
+	s.provider.setWatchIndividual(true);
+	s.provider.refreshWatch();
+	for (int i = 0; i < 40 && s.provider.watchSetEntry(0).isEmpty() &&
+	                s.provider.watchlist()->index(3, 0).data(ux::WatchlistModel::StatusRole).toString() != QStringLiteral("Ok"); ++i) {
+		ux::ConnectionViews::poll(s.provider);
+		s.turn(20);
+	}
+	QTemporaryDir folder;
+	const auto file = folder.filePath(QStringLiteral("saved.params"));
+	{
+		QFile out(file);
+		CHECK(out.open(QIODevice::WriteOnly));
+		out.write("settings/Offset = 7\nsettings/Regulator.Kp = 2.5\nsettings/Regulator.Ki = 0.4\nsettings/Regulator.Kd = 1.5\n");
+	}
+	CHECK(s.provider.loadWatchSet(QUrl::fromLocalFile(file)).value(QStringLiteral("status")) == QStringLiteral("ok"));
+	s.turn(120);
+	const auto differs = [&](int row) { return s.provider.watchSetEntry(row).value(QStringLiteral("differs")).toBool(); };
+	EXPECT("three of them are not as saved", differs(0) && differs(1) && differs(2) && !differs(3));
+	const auto open = [&](int first, int count) {
+		QVariant done;
+		QMetaObject::invokeMethod(s.window, "openWatchMenu", Q_RETURN_ARG(QVariant, done),
+		                          Q_ARG(QVariant, QVariant::fromValue(s.panel())),
+		                          Q_ARG(QVariant, QVariant::fromValue(s.item("watchlistView"))), Q_ARG(QVariant, first),
+		                          Q_ARG(QVariant, count));
+		s.turn(40);
+		return menuItem(s.panel(), "watchRowMenu", "watchRowWriteSaved");
+	};
+	const auto close = [&](const char* name) {
+		QMetaObject::invokeMethod(s.panel()->findChild<QObject*>(QString::fromLatin1(name)), "close");
+		s.turn(120);
+	};
+	auto* item = open(1, 3);
+	EXPECT("members of a struct: the item is there, grey", item && !item->isEnabled());
+	SAME("and says why", item ? item->property("text").toString() : QString{},
+	     "Add 2 saved values to the Batch\ta struct is written whole");
+	QString why;
+	QMetaObject::invokeMethod(s.provider.watch()->sets(), "savedRefusal", Q_RETURN_ARG(QString, why),
+	                          Q_ARG(QVariantList, QVariantList({0, 1, 2, 3})));
+	SAME("in a sentence", why,
+	     "settings/Regulator is written whole: the Batch would write zero over its other values. Write each saved value from its "
+	     "row's menu.");
+	why = QStringLiteral("not asked");
+	QMetaObject::invokeMethod(s.provider.watch()->sets(), "savedRefusal", Q_RETURN_ARG(QString, why),
+	                          Q_ARG(QVariantList, QVariantList({0, 3})));
+	SAME("nothing against a whole Field, nor one that is as saved", why, "");
+	close("watchRowMenu");
+	// "Add the 3 saved values that differ", of the whole list.
+	const auto all = [&] {
+		auto* menu = s.panel()->findChild<QObject*>(QStringLiteral("watchMoreMenu"));
+		QMetaObject::invokeMethod(menu, "open");
+		s.turn(60);
+		QQuickItem* found = nullptr;
+		for (int i = 0; menu && !found && i < menu->property("count").toInt(); ++i) {
+			QQuickItem* at = nullptr;
+			QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem*, at), Q_ARG(int, i));
+			if (at && at->objectName() == QLatin1String("watchSetBatch"))
+				found = at;
+		}
+		return found;
+	};
+	item = all();
+	EXPECT("the whole list's item is grey", item && !item->isEnabled());
+	SAME("and says why too", item ? item->property("text").toString() : QString{},
+	     "Add the 3 saved values that differ to the Batch\ta struct is written whole");
+	close("watchMoreMenu");
+	const auto add = [&](const QVariantList& rows) {
+		QMetaObject::invokeMethod(s.panel(), "batchDifferences", Q_ARG(QVariant, QVariant(rows)));
+		s.turn(40);
+		return s.provider.batchLines();
+	};
+	EXPECT("nothing is added", add({0, 1, 2, 3}).isEmpty());
+	EXPECT("a whole Field is", add({0, 3}) == QStringList{QStringLiteral("settings/Offset = 7")});
+	s.provider.removeWatch(1);
+	s.provider.removeWatch(1);
+	s.turn(60);
+	item = all();
+	EXPECT("without the struct the item can be taken", item && item->isEnabled());
+	SAME("and says no more", item ? item->property("text").toString() : QString{}, "Add the 1 saved values that differ to the Batch");
+	close("watchMoreMenu");
+}
+
 void inTheBatch()
 {
 	away();
@@ -1043,7 +1168,7 @@ int main(int argc, char** argv)
 	    {"one value", oneValue}, {"structure", structure}, {"absent", absent}, {"grey", greyStates},
 	    {"command and service", commandAndService}, {"focus", focusByKey}, {"over an editor", overAnEditor}, {"menu", menu},
 	    {"waiting", waiting}, {"numbers", numbers}, {"two hundred", twoHundred}, {"watchlist", inTheWatchlist},
-	    {"batch", inTheBatch}};
+	    {"saved values", savedInTheWatchlist}, {"batch", inTheBatch}};
 	const auto only = argc > 2 ? QString::fromLocal8Bit(argv[2]) : QString{};
 	for (const auto& [name, part] : parts) {
 		if (!only.isEmpty() && only != QLatin1String(name))

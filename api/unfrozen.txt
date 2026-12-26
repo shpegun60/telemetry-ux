@@ -10,3 +10,11 @@
 # The defaults under a table (1.4.0): no backend but the library's own answers them yet.
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method takeBackDefaults() -> int
 member Telemetry.UX Telemetry.UX/WatchLimits 1.0 method defaultsRefusal(rows: QVariantList) -> QString
+
+# Several Plots over one provider (1.4.0): the first program with several of them has yet to be joined to it.
+member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method forPlot(traces: telemetry::ux::WatchTraces) -> telemetry::ux::PlotFeed
+member Telemetry.UX Telemetry.UX/TreeDrops 1.0 method forPlot(traces: telemetry::ux::WatchTraces) -> telemetry::ux::TreeDrops
+qml Telemetry.UX TracePlot.qml property bool newPlotAvailable
+qml Telemetry.UX TracePlot.qml signal newPlot*
+# Why a parameter set's values cannot go to the Batch (1.4.0), as the defaults' above.
+member Telemetry.UX Telemetry.UX/WatchSets 1.0 method savedRefusal(rows: QVariantList) -> QString

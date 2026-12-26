@@ -884,6 +884,7 @@ member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal targetChanged()
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal textChanged()
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method addPaths(lines: QStringList) -> QVariantMap
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method checkPath(text: QString) -> QVariantMap
+member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method forPlot(traces: telemetry::ux::WatchTraces) -> telemetry::ux::PlotFeed
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 property canAdd: bool readonly
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 property traces: telemetry::ux::WatchTraces readonly pointer
 member Telemetry.UX Telemetry.UX/ToolIcon 1.0 property color: QColor
@@ -1005,6 +1006,7 @@ member Telemetry.UX Telemetry.UX/TraceView 1.0 signal styleChanged()
 member Telemetry.UX Telemetry.UX/TraceView 1.0 signal tracesChanged()
 member Telemetry.UX Telemetry.UX/TraceView 1.0 signal viewChanged()
 member Telemetry.UX Telemetry.UX/TreeDrops 1.0 method drop(items: QVariantList, target: QString) -> QVariantMap
+member Telemetry.UX Telemetry.UX/TreeDrops 1.0 method forPlot(traces: telemetry::ux::WatchTraces) -> telemetry::ux::TreeDrops
 member Telemetry.UX Telemetry.UX/TreeDrops 1.0 method plan(items: QVariantList, target: QString) -> QVariantMap
 member Telemetry.UX Telemetry.UX/TreeFilter 1.0 enum KindBits: Fields, Commands, Services, AllKinds
 member Telemetry.UX Telemetry.UX/TreeFilter 1.0 method found() -> QModelIndexList
@@ -1129,6 +1131,7 @@ member Telemetry.UX Telemetry.UX/WatchSets 1.0 method load(file: QUrl) -> QVaria
 member Telemetry.UX Telemetry.UX/WatchSets 1.0 method missing() -> QStringList
 member Telemetry.UX Telemetry.UX/WatchSets 1.0 method save(file: QUrl) -> QVariantMap
 member Telemetry.UX Telemetry.UX/WatchSets 1.0 method save(file: QUrl, rows: QVariantList) -> QVariantMap
+member Telemetry.UX Telemetry.UX/WatchSets 1.0 method savedRefusal(rows: QVariantList) -> QString
 member Telemetry.UX Telemetry.UX/WatchSets 1.0 property name: QString readonly
 member Telemetry.UX Telemetry.UX/WatchSets 1.0 property set: QVariantMap readonly
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method beyondWords(path: QString, value: QVariant) -> QString
@@ -2154,6 +2157,7 @@ qml Telemetry.UX TracePlot.qml property alias spanSeconds
 qml Telemetry.UX TracePlot.qml property alias trailing
 qml Telemetry.UX TracePlot.qml property bool curvesFixed
 qml Telemetry.UX TracePlot.qml property bool measuring
+qml Telemetry.UX TracePlot.qml property bool newPlotAvailable
 qml Telemetry.UX TracePlot.qml property bool recording
 qml Telemetry.UX TracePlot.qml property bool reducedMotion
 qml Telemetry.UX TracePlot.qml property bool trailingGivesWay
@@ -2191,6 +2195,7 @@ qml Telemetry.UX TracePlot.qml readonly property real trailingNeeds
 qml Telemetry.UX TracePlot.qml readonly property string stackRefusal
 qml Telemetry.UX TracePlot.qml readonly property var plotted
 qml Telemetry.UX TracePlot.qml readonly property var spans
+qml Telemetry.UX TracePlot.qml signal newPlot(var lines)
 qml Telemetry.UX TreeChevron.qml readonly property real indent
 qml Telemetry.UX TreeChevron.qml required property var row
 qml Telemetry.UX Type.qml property int checkSize

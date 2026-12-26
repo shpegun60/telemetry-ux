@@ -45,6 +45,16 @@ public:
 	Q_INVOKABLE virtual QVariantMap entry(int row) const = 0;
 	// The set's paths the Watchlist does not watch, in the file's order.
 	Q_INVOKABLE virtual QStringList missing() const = 0;
+	// Why a Batch cannot take the saved values of those rows that differ, in
+	// words; empty when it can. A value inside a struct is written with the whole
+	// Field, and a line that gives one member would write zero over the others: the
+	// menu item is grey then and says it, as WatchLimits::defaultsRefusal() does
+	// for the defaults. Default: empty. May still change.
+	Q_INVOKABLE virtual QString savedRefusal(const QVariantList& rows) const
+	{
+		Q_UNUSED(rows)
+		return {};
+	}
 };
 
 } // namespace telemetry::ux

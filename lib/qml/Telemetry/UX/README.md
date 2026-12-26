@@ -595,6 +595,32 @@ either. A `BatchPanel` or `TracePlot` with no facet shows its empty self. A drag
 Device tree is planned and taken by the `drops` facet (`TracePlot.drops`, `BatchPanel.drops`,
 defaulting from `provider.drops`); "Add to the Watchlist" is `TracePlot.watch` (UX-4f).
 
+**Several Plots over one provider** (1.4.0; may still change). `provider.plot.traces.newPlot(parent)` gives another Plot's curves
+on the same readings. Its panel takes the provider as the first one's does, and these curves beside it:
+
+```qml
+Item {
+    id: dock
+    readonly property WatchTraces curves: device.plot.traces.newPlot(dock)
+    TracePlot {
+        anchors.fill: parent
+        provider: device
+        traces: dock.curves
+        newPlotAvailable: host.hasFreePlot
+        onNewPlot: lines => host.openPlot(lines)    // there: device.plot.forPlot(itsCurves).addPaths(lines)
+    }
+}
+```
+
+What is dropped on it or typed in its "+ Value" is drawn on it: all or nothing against its own free curves, one step of Undo in
+the provider's history (unless its traces were given another), nothing added to the Watchlist, and a value that the Watchlist
+does not read is read for it, once for all Plots that show it. `TracePlot` asks the backend for that Plot by its
+`traces`: `PlotFeed.forPlot(traces)` and `TreeDrops.forPlot(traces)` give its feed and its drops, so
+`TracePlot { plot: device.plot.forPlot(curves); drops: device.drops }` does the same. Both are null by default: a backend that does
+not override them has one Plot, and on another the panel offers no "+ Value" and takes a drop through the Watchlist
+(`watch`), or says that the values belong there first. `newPlotAvailable` says that the host can open one more: past 8
+curves "+ Value" then offers a new Plot for what is typed (Ctrl+Enter), and `newPlot(lines)` asks for it.
+
 **A Plot of a program's own samples (Q12).** A program that has numbers and no device makes a
 `PlotFeed` over a `WatchTraces` it owns and appends to it. It needs the package alone, no SDK:
 `find_package(TelemetryUX 1.0.0 CONFIG REQUIRED COMPONENTS configurator style)`, link
@@ -646,7 +672,7 @@ per-path cap and the global cap. `IndependentBatch.cpp` drives `BatchPanel` with
 | --- | --- | --- |
 | `tree` | `DeviceTree` | `endpoints` (the model), `selectedEndpointIndex`, `selectEndpoint(index)`, `revealGroup(path)` and the signal `revealGroupRequested(path)`, the model's descriptions (below), `previews` |
 | `tree.previews` (`previews` on the panel) | `TreePreviews` | `supported`, `interval` (ms), `readNow()`, `setDemand(view, indexes)`, `clearDemand(view)`; null: no Values menu or column |
-| `drops` | `TreeDrops` | `plan(items, target)` and `drop(items, target)` for a drag, the row menu and the keys; target `"watchlist"`, `"plot"` or `"batch"`; null: no drops |
+| `drops` | `TreeDrops` | `plan(items, target)` and `drop(items, target)` for a drag, the row menu and the keys; target `"watchlist"`, `"plot"` or `"batch"`; `forPlot(traces)`: the same with another Plot as `"plot"`; null: no drops |
 | `declarations` | `ValueDeclarations` | `properties(path)` for the row menu's Properties; null: no Properties |
 
 `modbusMap` is a fifth property of the panel (the 4a facet). A host with a provider writes
@@ -755,7 +781,7 @@ Watchlist):
 | `watch` | `WatchValues` | `rows` (the model), `shown` (what the list or tree draws), `active`, `interval` (ms), `intervalMinimum`, `start()`, `stop()`, `refresh()`, `count`, `limit`, `readable`, `pending`, `status`, `pace`, `individual`, `readManySupported`, `requiresExplicitIndividual`, `pushAllowed`, `pushOffered`, `changesWhilePolling`, `revision`; `canAdd` / `addSelection()`, `canAddPaths`, `checkPath(text)`, `addPaths(lines)`, `removeRows(rows)`, `clear()`, `paths()`, `rowOf(path)`; writing a row: `canWrite`, `writing`, `writeOutcome` (an `Outcome`), `writeOutcomeText`, `writeOutcomeAt`, `write(row, text)`, `hold(row, text, reason)`, `dropHeld(row)`, `editPreview`, `editStep`, `rangeRefusal`, the signal `writeFinished(confirmed)`; the Device tree's boxes: `treeBoxes`, `treeState(index)`, `treeRefusal(index)`, `treeTally(index)`, `treeCandidate(index)`, `setTreeWatched(indexes, watched)`, `addTreeRows(indexes)` |
 | `watch.formats` | `WatchFormats` | `format`, `ownCount`, `choose(format)`, `setRowFormat(rows, format)`, `reset()`, `differ()`; null: no format control |
 | `watch.limits` | `WatchLimits` | `limits`, `rangeBeyond`, `setLimits(rows, low, high)`, `defaultLines(rows)`, `defaultsRefusal(rows)`; null: no Limits, no range marks |
-| `watch.sets` | `WatchSets` | `set`, `name`, `save(file, rows)`, `load(file)`, `clear()`, `entry(row)`, `missing()`; null: no parameter sets |
+| `watch.sets` | `WatchSets` | `set`, `name`, `save(file, rows)`, `load(file)`, `clear()`, `entry(row)`, `missing()`, `savedRefusal(rows)`; null: no parameter sets |
 | `drops` | `TreeDrops` | the drop's plan and effect (UX-4b) |
 | `declarations` | `ValueDeclarations` | a value's properties (UX-4b) |
 

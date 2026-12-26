@@ -598,6 +598,7 @@ ThemedPane {
         const many = onSelection(row) ? rows.selectedSourceRows().length : 0
         rowMenu.many = many
         rowMenu.setDiffering = many > 0 ? setDifferences(sourcesAt(row)).length : 0
+        rowMenu.setRefusal = rowMenu.setDiffering > 0 ? watchSets.savedRefusal(sourcesAt(row)) : ""
         rowMenu.defaultLines = many > 0 && watchLimits ? watchLimits.defaultLines(sourcesAt(row)) : []
         rowMenu.defaultsRefusal = rowMenu.defaultLines.length > 0 ? watchLimits.defaultsRefusal(sourcesAt(row)) : ""
         const values = plotTraces && rows ? rows.plotValues(row) : []
@@ -1299,6 +1300,11 @@ ThemedPane {
         const lines = setBatch ? setDifferences(sources) : []
         if (lines.length === 0)
             return
+        const whole = watchSets.savedRefusal(sources)
+        if (whole.length > 0) {
+            say(whole, 0)
+            return
+        }
         const outside = []
         if (watch && rows) {
             const cells = rows.cells(sources)
@@ -2124,10 +2130,13 @@ ThemedPane {
             // A set compared with: its values not watched, and those that differ.
             property int setMissing: 0
             property int setDiffering: 0
+            // Why the Batch cannot take those, in words.
+            property string setRefusal: ""
             onAboutToShow: {
                 formatsDiffer = panel.formatsDiffer()
                 setMissing = panel.setName.length > 0 ? panel.watchSets.missing().length : 0
                 setDiffering = panel.setName.length > 0 && panel.rows ? panel.setDifferences(panel.rows.allSourceRows()).length : 0
+                setRefusal = setDiffering > 0 && panel.setBatch ? panel.watchSets.savedRefusal(panel.rows.allSourceRows()) : ""
             }
             // As wide as its widest item, whatever the style's own width; the
             // plain items keep the check column, so every label lines up.
@@ -2292,8 +2301,10 @@ ThemedPane {
                 visible: panel.setName.length > 0 && panel.setBatch
                 height: visible ? implicitHeight : 0
                 leftPadding: moreMenu.checkColumn
-                enabled: visible && moreMenu.setDiffering > 0
+                enabled: visible && moreMenu.setDiffering > 0 && moreMenu.setRefusal.length === 0
                 text: qsTr("Add the %Ln saved values that differ to the Batch", "", moreMenu.setDiffering)
+                      + (moreMenu.setRefusal.length > 0 ? "\t" + qsTr("a struct is written whole") : "")
+                Accessible.description: moreMenu.setRefusal
                 onTriggered: panel.batchDifferences(panel.rows.allSourceRows())
             }
             MenuItem {
@@ -4260,6 +4271,8 @@ ThemedPane {
         property int plotCount: 0
         // A selection's values not as the set has them.
         property int setDiffering: 0
+        // Why the Batch cannot take those, in words.
+        property string setRefusal: ""
         // A selection's values with a default, as lines for the Batch.
         property var defaultLines: []
         // Why the Batch cannot take them, in words.
@@ -4348,9 +4361,12 @@ ThemedPane {
             objectName: "watchRowWriteSaved"
             readonly property bool one: rowMenu.many === 0 && rowMenu.item !== null && rowMenu.item.setDiffers
             offered: panel.setName.length > 0 && (one || rowMenu.many > 0)
-            able: one ? rowMenu.item.writable === true && !panel.changeLocked : rowMenu.setDiffering > 0 && panel.setBatch
+            able: one ? rowMenu.item.writable === true && !panel.changeLocked
+                      : rowMenu.setDiffering > 0 && panel.setBatch && rowMenu.setRefusal.length === 0
             text: one ? qsTr("Write the saved value (%1)").arg(rowMenu.item.setEntry.saved)
                       : qsTr("Add %Ln saved values to the Batch", "", rowMenu.setDiffering)
+                        + (rowMenu.setRefusal.length > 0 ? "\t" + qsTr("a struct is written whole") : "")
+            Accessible.description: one ? "" : rowMenu.setRefusal
             onTriggered: {
                 if (one)
                     panel.writeRow(rowMenu.item, rowMenu.item.setEntry.saved)
