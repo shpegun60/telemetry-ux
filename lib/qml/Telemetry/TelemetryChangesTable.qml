@@ -1,7 +1,17 @@
 // What changed in a device's description, as a table: the rows of descriptionRows()
 // (DescriptionRows.hpp), which has their order, their weight and their advice. What breaks the
 // program and what misleads it stands in the warning colour, the rest in the ordinary one, and a
-// thin line parts the three. TelemetryRefusal's own part, no type of the module's. MIT.
+// thin line parts the three. MIT.
+//
+//   TelemetryChangesTable { changes: dev.changes; Layout.fillWidth: true }
+//
+// TelemetryRefusal has it inside. A window of your own takes it for the changes of a session, or
+// for those between any two descriptions, which its C++ gives it from descriptionRows().
+//
+// - Its height is its rows', up to about eight of them; more scroll, by the keys as well.
+// - Where it is narrow, what to do goes under each change, and then both values too.
+//
+// May still change.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -9,11 +19,12 @@ import Telemetry.UX
 
 Rectangle {
     id: table
-    // The rows as session.changes gives them.
+    // The rows as session.changes or descriptionRows() gives them.
     property var changes: []
     // Whether whoever sees this builds the program: then what to do stands with each.
     property bool advising: true
     property font font
+    font.pointSize: Type.body
 
     implicitHeight: list.y + list.height + 1
     color: Theme.surfaceWindow

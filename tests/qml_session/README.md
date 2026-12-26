@@ -127,4 +127,5 @@ A combo box that says no width of its own is as wide as its words, chosen, shown
 Last, the style's controls as one page: switches, radio buttons, sliders, a range,
 a dial, a text over two lines worked by the keyboard, the same disabled beside them,
 and none lower than a control. `TELEMETRY_SHOTS=<folder>` keeps pictures of this and
-of the plots.
+of the plots. Then three states a person has to see, in the pixels: which button has the keys, an accented one
+too; a check box that cannot be ticked; a tab's whole name before its count. `--style` runs these two alone.

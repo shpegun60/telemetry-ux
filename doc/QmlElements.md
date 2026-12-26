@@ -38,6 +38,7 @@ TelemetryWindow {
 | [`SerialLink`](#over-a-serial-port) | a device behind a serial port (`import Telemetry.Serial`) |
 | [`TelemetryConnectionBar`](#telemetryconnectionbar) | the address or the serial port, the button, the state and why there is no device |
 | [`TelemetryRefusal`](#telemetryrefusal) | what changed in a firmware that the program refuses, and Save |
+| [`TelemetryChangesTable`](#telemetrychangestable) | that table by itself, for any two descriptions |
 | [`TelemetryWindow`](#telemetrywindow) | a window in the panels' colours |
 | [`TelemetryField`](#telemetryfield) | one value: read, shown, written |
 | [`TelemetryCommand`, `TelemetryService`](#telemetrycommand-and-telemetryservice) | one call |
@@ -246,7 +247,7 @@ and *Save* stays in sight. New in 1.6.0, and it may still change.
   access), then what builds as before and means something else (`"misleads"`: a unit, a range); both in the warning colour. The rest
   (`"minor"`: a default, a step, an order, something new) has the ordinary one. `advice` is what to do, in words that are true of the next build. The order, the
   weight and the words are decided in one place, `descriptionRows()` of `<Telemetry/DescriptionRows.hpp>`, which a window of your own over two
-  descriptions calls too.
+  descriptions calls too. The table is [`TelemetryChangesTable`](#telemetrychangestable).
 - **Save is there in a Debug build**, which knows its project. A program that was given away shows what changed and says that it takes a newer version of
   the program or the firmware it was built for.
 - **Another product is called so.** Nothing of it is shown or saved.
@@ -255,6 +256,25 @@ and *Save* stays in sight. New in 1.6.0, and it may still change.
   ```qml
   Label { visible: dev.refused; text: [dev.problem, ...dev.changes.map(change => change.text)].join("\n") }
   ```
+
+## TelemetryChangesTable
+
+```qml
+TelemetryChangesTable { changes: dev.changes; Layout.fillWidth: true }
+```
+
+What changed between two descriptions of a device: the value, what is otherwise, what it was, what it is now, and what to do. The refusal above
+has it inside; a window of your own shows with it what a new firmware changed for a program that was built for the old one. New in 1.8.0, and it
+may still change.
+
+| | |
+| --- | --- |
+| `changes` | the rows: `changes` of a session, or in C++ `descriptionRows(integration::qt::descriptionChanges(old, now))` |
+| `advising` | whether what to do stands with each: `false` where nobody builds the program |
+| `font` | of its words |
+
+- It is as high as its rows, up to about eight; more scroll, with the wheel, or with Up and Down once the table has the keys.
+- Where it is narrow, what to do stands under each change, and then the two values as well.
 
 ## TelemetryWindow
 

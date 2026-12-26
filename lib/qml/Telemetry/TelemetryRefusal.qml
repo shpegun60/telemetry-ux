@@ -101,7 +101,7 @@ ThemedPane {
             text: (own.rows.length === 1 ? qsTr("1 change in %1.") : qsTr("%L1 changes in %2.").arg(own.rows.length)).arg(own.firmware || qsTr("this device"))
                   + " " + qsTr("None of its values was read or changed.")
         }
-        ChangesTable {
+        TelemetryChangesTable {
             objectName: "refusalChanges"
             visible: own.rows.length > 0
             changes: own.rows

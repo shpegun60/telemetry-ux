@@ -1702,6 +1702,123 @@ TelemetryWindow {
 	}
 }
 
+// What a state of a control is told by: the focus of a button in the accent's colour, a check box that cannot be
+// ticked, and the whole name of a tab that has a count.
+void statesOfTheStyle()
+{
+	// Letters of a fraction of a pixel, as a screen of 150 % has them.
+	const auto font = QGuiApplication::font();
+	auto fine = font;
+	fine.setHintingPreference(QFont::PreferNoHinting);
+	QGuiApplication::setFont(fine);
+	QQmlApplicationEngine engine;
+	engine.loadData(R"(
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Telemetry
+TelemetryWindow {
+    id: window
+    width: 640; height: 400; visible: true
+    ColumnLayout {
+        x: 12; y: 12
+        RowLayout {
+            Button { objectName: "plain"; text: "Browse" }
+            Button { objectName: "accented"; text: "Create"; highlighted: true }
+            Button { objectName: "checked"; text: "Quick"; checkable: true; checked: true }
+        }
+        RowLayout {
+            CheckBox { objectName: "box"; text: "Take the Fields"; checked: true }
+            CheckBox { objectName: "off-box"; text: "Take the Fields"; checked: true; enabled: false }
+            CheckBox { objectName: "off-part"; text: "Take the Fields"; tristate: true; checkState: Qt.PartiallyChecked; enabled: false }
+        }
+        Repeater {
+            model: ["Your programs", "Problems", "Log", "Watchlist", "Device files", "Transfers", "Your own Qt programs"]
+            Row {
+                id: row
+                required property string modelData
+                spacing: 6
+                Repeater {
+                    model: [1, 4, 12, 27, 118]
+                    TabButton { required property int modelData; objectName: "tab"; text: row.modelData + " " + modelData; checked: modelData === 4; autoExclusive: false; width: implicitWidth }
+                }
+            }
+        }
+    }
+}
+)", QUrl(QStringLiteral("qrc:/states.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	CHECK(window && QTest::qWaitForWindowExposed(window));
+	const auto item = [&](const char* name) -> QQuickItem& {
+		auto* found = named(window->contentItem(), QLatin1String(name));
+		CHECK(found);
+		return *found;
+	};
+	const auto pictured = [&](const char* name) {
+		QTest::qWait(120);
+		const auto whole = window->grabWindow();
+		const auto place = item(name).mapRectToScene(item(name).boundingRect());
+		const auto scale = double(whole.width()) / window->width();
+		return whole.copy(QRectF(place.topLeft() * scale, place.size() * scale).toAlignedRect());
+	};
+	const auto light = [](QRgb colour) {
+		const auto part = [](int value) {
+			const double c = value / 255.0;
+			return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+		};
+		return 0.2126 * part(qRed(colour)) + 0.7152 * part(qGreen(colour)) + 0.0722 * part(qBlue(colour));
+	};
+	const auto contrast = [&](QRgb a, QRgb b) {
+		const auto x = light(a), y = light(b);
+		return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+	};
+	// Focus is a frame that is told from what was there: at least two lines round the button, 3:1.
+	for (const auto* name : {"plain", "accented", "checked"}) {
+		item("box").forceActiveFocus(Qt::MouseFocusReason);
+		const auto rest = pictured(name);
+		item(name).forceActiveFocus(Qt::TabFocusReason);
+		const auto focused = pictured(name);
+		CHECK(rest.size() == focused.size());
+		int seen = 0;
+		for (int y = 0; y < rest.height(); ++y)
+			for (int x = 0; x < rest.width(); ++x)
+				seen += contrast(rest.pixel(x, y), focused.pixel(x, y)) >= 3;
+		std::printf("  focus of \"%s\": %d of %d pixels\n", name, seen, rest.width() * rest.height());
+		CHECK(seen >= 2 * (rest.width() + rest.height()));
+	}
+	// The words, the frame and the mark: all quieter, as a radio button's.
+	const auto brightest = [&](const char* name) {
+		const auto image = pictured(name);
+		double most = 0;
+		for (int y = 0; y < image.height(); ++y)
+			for (int x = 0; x < image.width(); ++x)
+				most = std::max(most, light(image.pixel(x, y)));
+		return most;
+	};
+	const double on = brightest("box"), off = brightest("off-box"), part = brightest("off-part");
+	std::printf("  a check box: %.2f, one that cannot be ticked: %.2f, partly: %.2f\n", on, off, part);
+	CHECK(off < on / 2 && part < on / 2);
+	unsigned tabs = 0;
+	const std::function<void(QQuickItem*)> look = [&](QQuickItem* parent) {
+		for (auto* child : parent->childItems()) {
+			if (child->property("truncated").toBool())
+				std::printf("  cut: %s\n", qUtf8Printable(child->property("text").toString()));
+			CHECK(!child->property("truncated").toBool());
+			tabs += child->objectName() == QLatin1String("tab");
+			look(child);
+		}
+	};
+	look(window->contentItem());
+	CHECK(tabs == 35);
+	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty()) {
+		item("accented").forceActiveFocus(Qt::TabFocusReason);
+		QTest::qWait(100);
+		window->grabWindow().save(shots + QStringLiteral("/style-states.png"));
+	}
+	QGuiApplication::setFont(font);
+}
+
 // A whole array, read at once for everyone, and its pictures.
 void arrays()
 {
@@ -2499,6 +2616,12 @@ int main(int argc, char** argv)
 		std::printf("Qml session units checks=%u warnings=%u\n", checks, warnings);
 		return warnings == 0 ? 0 : 1;
 	}
+	if (application.arguments().contains(QStringLiteral("--style"))) {
+		controlsOfTheStyle();
+		statesOfTheStyle();
+		std::printf("Qml session style checks=%u warnings=%u\n", checks, warnings);
+		return warnings == 0 ? 0 : 1;
+	}
 	window();
 	asked();
 	fields();
@@ -2513,6 +2636,7 @@ int main(int argc, char** argv)
 	plots();
 	combosFit();
 	controlsOfTheStyle();
+	statesOfTheStyle();
 	arrays();
 	kept();
 	runs();

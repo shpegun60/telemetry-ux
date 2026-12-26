@@ -29,9 +29,10 @@ T.TabButton {
     }
     // As wide as the text and the paddings (a close button's room included),
     // from 3 to 10 control heights: a name is cut only when there is no room.
+    // The name and the count each take whole pixels, so each is rounded up by itself.
     implicitWidth: Math.min(Type.controlHeight * 10,
                             Math.max(Type.controlHeight * 3,
-                                     Math.ceil(widest.advanceWidth + (parts[1].length > 0 ? gap + countWidth.advanceWidth : 0))
+                                     Math.ceil(widest.implicitWidth) + (parts[1].length > 0 ? gap + Math.ceil(count.implicitWidth) : 0)
                                      + leftPadding + rightPadding))
     implicitHeight: Type.controlHeight
     leftPadding: Type.groupSpacing
@@ -41,8 +42,8 @@ T.TabButton {
     font.pointSize: Type.caption
     font.weight: checked ? Font.DemiBold : Font.Normal
     readonly property real gap: Math.round(Type.bodyPixels * 0.35)
-    TextMetrics { id: widest; font.pointSize: Type.caption; font.weight: Font.DemiBold; text: tab.parts[0] }
-    TextMetrics { id: countWidth; font.pointSize: Type.caption; text: tab.parts[1] }
+    // The name as it is drawn when the tab is the current one: measured by the element that draws it.
+    Text { id: widest; visible: false; font.pointSize: Type.caption; font.weight: Font.DemiBold; text: tab.parts[0] }
     readonly property color nameColor: !tab.enabled ? Theme.textDisabled : tab.checked ? Theme.textPrimary : Theme.textSecondary
     contentItem: Item {
         implicitWidth: row.implicitWidth

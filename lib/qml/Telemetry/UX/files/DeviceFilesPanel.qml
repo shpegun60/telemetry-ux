@@ -42,6 +42,9 @@ ThemedPane {
     signal openRequested(var file)
     signal openWithRequested(var file, string view)
     signal showInFolderRequested(string localPath)
+    // A program of one's own for this device, asked from the menu of its descriptor.bin: the
+    // item is there only while a host listens. May still change.
+    signal programRequested(var file)
 
     // DeviceFileTransfers.State, in its order.
     readonly property int stateWaiting: 0

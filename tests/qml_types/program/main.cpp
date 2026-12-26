@@ -931,7 +931,7 @@ void another()
 	connection.close();
 }
 
-// The table by itself: a long list of names is cut after two lines and whole where it is pointed at, and the
+// The table by itself, as a window of one's own takes it: a long list of names is cut after two lines and whole where it is pointed at, and the
 // two orders of a struct's members are read at every width.
 void table()
 {
@@ -942,10 +942,10 @@ import QtQuick
 import Telemetry
 TelemetryWindow {
     width: 1000; height: 500; visible: true
+    id: window
     property var changes: []
-    Loader { objectName: "place"; anchors { left: parent.left; right: parent.right; top: parent.top; margins: 6 }
-             source: "qrc:/qt/qml/Telemetry/ChangesTable.qml"
-             onLoaded: { item.font.pointSize = Type.body; item.changes = Qt.binding(() => changes) } }
+    TelemetryChangesTable { anchors { left: parent.left; right: parent.right; top: parent.top; margins: 6 }
+                            changes: window.changes }
 }
 )", QUrl(QStringLiteral("qrc:/TypesCheckTable.qml")));
 	std::unique_ptr<QObject> root(component.create());

@@ -107,6 +107,14 @@ ThemedPane {
     signal openExternallyRequested(string localFile)
     signal showInFolderRequested(string localFile)
     signal closeRequested()
+    // A program of one's own for the device that this descriptor describes, asked from the row
+    // over it. The button is there only where a host listened when the viewer was made. May still change.
+    signal programRequested(string localFile)
+    QtObject {
+        id: heard
+        property bool program: false
+        Component.onCompleted: program = Listeners.any(viewer, "programRequested")
+    }
 
     // The device's path, or the local file's for one from disk.
     readonly property string shownPath: !content ? ""
@@ -394,6 +402,14 @@ ThemedPane {
                 }
             }
             Item { Layout.fillWidth: true }
+            // Where the row is too short for it, the host's own menu has it.
+            Button {
+                objectName: "fileViewerProgram"
+                visible: heard.program && viewer.ready && !!viewer.content.decoded && viewer.content.codecName === "Descriptor"
+                         && viewer.width >= Type.bodyPixels * 24
+                text: qsTr("Your own Qt program…")
+                onClicked: viewer.programRequested(viewer.content.localFile)
+            }
             // Editing the bytes, as pictograms, unless the host has them on
             // its own toolbar.
             FileEditTools {

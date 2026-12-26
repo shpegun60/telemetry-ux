@@ -75,6 +75,14 @@ RowMenu {
         able: menu.kind === "file" && menu.connected && menu.readable
         onTriggered: menu.panel.downloadRequested([menu.file])
     }
+    // What the device says of itself: a program of one's own is made from it, by a host that can.
+    RowMenuItem {
+        objectName: "deviceFileMenuProgram"
+        offered: menu.kind === "file" && menu.file.path === "/telemetry/descriptor.bin" && Listeners.any(menu.panel, "programRequested")
+        text: qsTr("Your own &Qt program…%1").arg(menu.why)
+        able: offered && menu.connected && menu.readable
+        onTriggered: menu.panel.programRequested(menu.file)
+    }
 
     // On a folder.
     RowMenuItem {

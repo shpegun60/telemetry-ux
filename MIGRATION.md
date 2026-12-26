@@ -23,6 +23,12 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **For a program that reads the answers of `--json`:** `folder-there`, `bad-name`, `name-taken`, `library-older` and `folder-letters` have more facts, and a
   refusal has all of what is in the way in `problems`. There are [eight new states](doc/ProjectStarter.md#for-a-program-that-calls-it).
 - **`TelemetryConnectionBar.network`**: `false` for a device that has only a serial port.
+- **[`TelemetryChangesTable`](doc/QmlElements.md#telemetrychangestable)**: the refusal's table of what changed, for a window of your own over any
+  two descriptions.
+- **The device's `descriptor.bin` leads to a program of one's own** in a host that makes them: `programRequested` of `DeviceFilesPanel`
+  and `FileViewer`. In a program that does not listen, menu and view are as they were.
+- **Three states of the style that could not be seen:** the frame of an accented button that has the keys, which had the colour of the button, a check
+  box that cannot be ticked, and the last letters of a tab's name before its count.
 
 ## 1.7.0, with SDK 1.4.0 (December 2026)
 

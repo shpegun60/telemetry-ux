@@ -2288,6 +2288,24 @@ int main(int argc, char** argv)
 	CHECK(child(root, "deviceFilePropertiesAccessMark")->property("text").toString() == QStringLiteral("r--") &&
 	      child(root, "deviceFilePropertiesAccess")->property("text").toString() == QStringLiteral("read only"));
 	child(root, "deviceFileProperties")->setProperty("visible", false);
+	// A program of one's own from the device's descriptor.bin, and from no other file, where a host makes programs.
+	if (const auto descriptor = files.indexOfPath(QStringLiteral("/telemetry/descriptor.bin")); descriptor.isValid()) {
+		const auto openAt = [&](const QModelIndex& index) {
+			fileMenu->setProperty("visible", false);
+			CHECK(QMetaObject::invokeMethod(pane, "openMenu", Q_ARG(QVariant, QVariant::fromValue(index)), Q_ARG(QVariant, QVariant::fromValue<QObject*>(treeItem)),
+			                                Q_ARG(QVariant, 10), Q_ARG(QVariant, 10)));
+			CHECK(await([&] { return fileMenu->property("visible").toBool(); }));
+			return child(root, "deviceFileMenuProgram")->property("enabled").toBool();
+		};
+		CHECK(!openAt(descriptor));
+		QSignalSpy asked(pane, SIGNAL(programRequested(QVariant)));
+		CHECK(asked.isValid() && !openAt(eventsIndex) && openAt(descriptor));
+		CHECK(child(root, "deviceFileMenuProgram")->property("text").toString() == QStringLiteral("Your own &Qt program\u2026"));
+		CHECK(QMetaObject::invokeMethod(child(root, "deviceFileMenuProgram"), "triggered") && asked.size() == 1);
+		fileMenu->setProperty("visible", false);
+	} else {
+		CHECK(!"the device of this check has a descriptor.bin");
+	}
 	// A folder's menu, and the menu for empty space.
 	const auto logsFolder = files.index(1, 0);
 	CHECK(QMetaObject::invokeMethod(pane, "openMenu", Q_ARG(QVariant, QVariant::fromValue(logsFolder)),
@@ -2981,6 +2999,26 @@ int main(int argc, char** argv)
 		QQmlExpression role(qmlContext(otherText), otherText, QStringLiteral("Accessible.role"));
 		CHECK(role.evaluate().toInt() == QAccessible::AlertMessage);
 	}
+	// A program of one's own from it: over the view while the host makes programs and the row has room.
+	{
+		const auto offered = [&](const char* name) {
+			auto* button = qobject_cast<QQuickItem*>(child(child(root, name), "fileViewerProgram"));
+			CHECK(button);
+			return button->property("visible").toBool();
+		};
+		auto* plain = child(root, "plainViewer");
+		plain->setProperty("content", viewer->property("content"));
+		CHECK(offered("viewer") && plain->property("ready").toBool() && !offered("plainViewer"));
+		plain->setProperty("content", QVariant::fromValue<QObject*>(nullptr));
+		CHECK(QMetaObject::invokeMethod(child(child(root, "viewer"), "fileViewerProgram"), "clicked"));
+		CHECK(root->property("lastProgram").toString() == descriptorCopy);
+		auto* window = qobject_cast<QQuickWindow*>(root);
+		const auto wide = window->width();
+		window->setWidth(280);
+		CHECK(await([&] { return !offered("viewer"); }));
+		window->setWidth(wide);
+		CHECK(await([&] { return offered("viewer"); }));
+	}
 	// Its device not the one connected: the banner stays, the line does not
 	// call it a change of this device's file.
 	viewer->setProperty("deviceConnected", false);
@@ -2995,6 +3033,7 @@ int main(int argc, char** argv)
 	viewer->setProperty("reloadable", false);
 	viewerContent.setDevicePath(QStringLiteral("/config/viewer.csv"));
 	viewerContent.setLocalFile(csvPath);
+	CHECK(await([&] { return viewerContent.loaded() && !child(viewer, "fileViewerProgram")->property("visible").toBool(); }));
 
 	// FL-1e: the Device tree marks a file whose copy in the project is saved
 	// differently from the device's bytes as read: a ≠ after its name in the

@@ -1389,6 +1389,9 @@ qml Telemetry TelemetryArrayPlot.qml property int form
 qml Telemetry TelemetryArrayPlot.qml readonly property alias cursorText
 qml Telemetry TelemetryArrayPlot.qml readonly property int status
 qml Telemetry TelemetryArrayPlot.qml readonly property string problem
+qml Telemetry TelemetryChangesTable.qml property bool advising
+qml Telemetry TelemetryChangesTable.qml property font font
+qml Telemetry TelemetryChangesTable.qml property var changes
 qml Telemetry TelemetryConnectionBar.qml default property alias content
 qml Telemetry TelemetryConnectionBar.qml property TelemetrySession session
 qml Telemetry TelemetryConnectionBar.qml property bool network
@@ -1598,6 +1601,7 @@ qml Telemetry.UX DeviceFilesPanel.qml required property var transfers
 qml Telemetry.UX DeviceFilesPanel.qml signal downloadRequested(var selection)
 qml Telemetry.UX DeviceFilesPanel.qml signal openRequested(var file)
 qml Telemetry.UX DeviceFilesPanel.qml signal openWithRequested(var file, string view)
+qml Telemetry.UX DeviceFilesPanel.qml signal programRequested(var file)
 qml Telemetry.UX DeviceFilesPanel.qml signal showInFolderRequested(string localPath)
 qml Telemetry.UX DeviceTransfersPanel.qml property bool fill
 qml Telemetry.UX DeviceTransfersPanel.qml property bool reducedMotion
@@ -2043,6 +2047,7 @@ qml Telemetry.UX FileViewer.qml signal cancelRequested()
 qml Telemetry.UX FileViewer.qml signal closeRequested()
 qml Telemetry.UX FileViewer.qml signal endpointRequested(string path, string place)
 qml Telemetry.UX FileViewer.qml signal openExternallyRequested(string localFile)
+qml Telemetry.UX FileViewer.qml signal programRequested(string localFile)
 qml Telemetry.UX FileViewer.qml signal reloadRequested()
 qml Telemetry.UX FileViewer.qml signal showInFolderRequested(string localFile)
 qml Telemetry.UX FoldMemory.qml function clear()
@@ -2893,6 +2898,7 @@ qml TelemetryDark TabButton.qml readonly property real gap
 qml TelemetryDark TabButton.qml readonly property var parts
 qmldir Telemetry TelemetryArrayPanel 1.0 TelemetryArrayPanel.qml
 qmldir Telemetry TelemetryArrayPlot 1.0 TelemetryArrayPlot.qml
+qmldir Telemetry TelemetryChangesTable 1.0 TelemetryChangesTable.qml
 qmldir Telemetry TelemetryConnectionBar 1.0 TelemetryConnectionBar.qml
 qmldir Telemetry TelemetryLogPanel 1.0 TelemetryLogPanel.qml
 qmldir Telemetry TelemetryPlot 1.0 TelemetryPlot.qml
@@ -2901,7 +2907,6 @@ qmldir Telemetry TelemetryProblemsPanel 1.0 TelemetryProblemsPanel.qml
 qmldir Telemetry TelemetryRefusal 1.0 TelemetryRefusal.qml
 qmldir Telemetry TelemetryWindow 1.0 TelemetryWindow.qml
 qmldir Telemetry internal ArrayChooser ArrayChooser.qml
-qmldir Telemetry internal ChangesTable ChangesTable.qml
 qmldir Telemetry internal LogLastLine LogLastLine.qml
 qmldir Telemetry internal LogList LogList.qml
 qmldir Telemetry internal LogRow LogRow.qml

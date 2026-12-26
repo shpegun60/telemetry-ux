@@ -10,7 +10,9 @@
 // making them, which would undo a binding there (Qt 6.12).
 // Focus from the keyboard is the focus ring's 2 px frame on every button, a
 // flat one included, and never a change of the label's colour: the palette's
-// highlight is the selection's quiet fill, 2.4:1 on the window.
+// highlight is the selection's quiet fill, 2.4:1 on the window. An accented
+// button has the ring's colour itself: its frame is the label's, just inside
+// the edge, so the button keeps its shape and nothing is cut beside it.
 import QtQuick
 import QtQuick.Controls.impl
 import QtQuick.Templates as T
@@ -68,5 +70,15 @@ T.Button {
                            control.palette.mid, control.down ? 0.5 : 0.0)
         border.color: control.visualFocus ? Theme.focusRing : control.palette.windowText
         border.width: control.visualFocus ? 2 : 0
+
+        Rectangle {
+            visible: control.visualFocus && control.accented && control.enabled
+            anchors.fill: parent
+            anchors.margins: 2
+            radius: Math.max(0, parent.radius - 1)
+            color: "transparent"
+            border.color: Theme.accentForeground
+            border.width: 2
+        }
     }
 }
