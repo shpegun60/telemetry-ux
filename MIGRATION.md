@@ -44,9 +44,9 @@ Compatible: an application changes nothing.
   they may still change. A backend of your own overrides them if it has several Plots; without that nothing is offered
   on another Plot than its first, where the first took it before.
 - **A second Plot keeps its curves.** A host that made them in a binding, `readonly property var curves:
-  device.plot.traces.newPlot(dock)`, got new ones, empty, at every change of the connection, of "Allow changes" and with every read or
-  write in Details, for `PlotFeed.traces` announced each of them as a change of its own. It is one object for its life,
-  as its comment always said, and announces nothing now.
+  device.plot.traces.newPlot(dock)`, got new ones, empty, when the device connected, when it went and with every read in
+  Details, for `PlotFeed.traces` announced each of them as a change of its own. It is one object for its life, as its
+  comment always said, and announces nothing now.
 - **"+ Value" speaks of new Plots only where there are any.** Past 8 curves it said that several Plots "come later" and that "this
   window has one", also in a window of five. A host that can open one more says so, `TracePlot.newPlotAvailable`, and
   opens it on `newPlot(lines)`: the link is there, and Ctrl+Enter does the same. Without that nothing is said, and
