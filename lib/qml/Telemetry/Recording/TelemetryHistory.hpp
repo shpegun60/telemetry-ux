@@ -84,6 +84,7 @@ private:
 	void look();
 	void drawDeclared();
 	void noteTaken();
+	void preferRest();
 	[[nodiscard]] bool has(const QString& run) const;
 
 	QPointer<TelemetryHistory> history_;

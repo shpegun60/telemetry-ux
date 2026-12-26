@@ -1754,6 +1754,68 @@ struct ValueModel::Impl {
 	// so they read by the type of the value shown.
 	bool limitsOfReply = false;
 	mutable QHash<QString, value_limits::Facts> limitsCache;
+	// The values that declare a default, by path in UTF-8, and it: kept as
+	// limitsCache is, for a value is typed far more often than another shows.
+	struct Declared {
+		QString path;
+		QByteArray key;
+		QString text, words, unit;
+	};
+	mutable std::optional<std::vector<Declared>> declaredDefaults;
+	const std::vector<Declared>& defaultsDeclared() const
+	{
+		static const std::vector<Declared> none;
+		if (declaredDefaults)
+			return *declaredDefaults;
+		if (!limitsSchema || limitsOfReply || limitsEndpoint.isEmpty() || tree.roots.size() != 1)
+			return none;
+		const auto schema = limitsSchema();
+		if (!schema.valid())
+			return none;
+		auto& all = declaredDefaults.emplace();
+		value_limits::forEachDefault(schema, limitsEndpoint, tree.roots.front()->typeId,
+		                             [&all](const QString& path, const value_limits::Facts& found, std::uint32_t, TypeId) {
+			                             all.push_back({path, path.toUtf8(), found.defaultText, found.defaultWords, found.unit});
+		                             });
+		return all;
+	}
+
+	// The value at a path of the value shown, with no row made for it.
+	std::optional<ins::ScalarValue> scalarAt(std::string_view path) const
+	{
+		if (tree.roots.size() != 1)
+			return std::nullopt;
+		auto handle = tree.roots.front()->handle;
+		while (!path.empty()) {
+			const bool element = path.front() == '[';
+			const auto end = element ? path.find(']') : path.find_first_of(".[");
+			const auto step = path.substr(element ? 1 : 0, element ? end - 1 : end);
+			path.remove_prefix(end == std::string_view::npos ? path.size() : element ? end + 1 : end);
+			if (!path.empty() && path.front() == '.')
+				path.remove_prefix(1);
+			std::optional<ins::NodeHandle> next;
+			if (element) {
+				std::uint32_t at = 0;
+				if (std::from_chars(step.data(), step.data() + step.size(), at).ec == std::errc{})
+					if (const auto child = inspector.child(handle, at))
+						next = child.value;
+			} else {
+				const auto info = inspector.info(handle);
+				for (std::uint32_t at = 0; info && at < info.value.children && !next; ++at) {
+					const auto child = inspector.child(handle, at);
+					if (!child)
+						break;
+					if (const auto of = inspector.info(child.value); of && of.value.name == step)
+						next = child.value;
+				}
+			}
+			if (!next)
+				return std::nullopt;
+			handle = *next;
+		}
+		const auto scalar = inspector.scalar(handle);
+		return scalar ? std::optional(scalar.value) : std::nullopt;
+	}
 
 	// Takes the values noted by noteUpdate() for the rows about to be made;
 	// any other reset compares nothing.
@@ -1762,6 +1824,7 @@ struct ValueModel::Impl {
 		if (!std::exchange(updatePending, false))
 			previous.clear();
 		limitsCache.clear();
+		declaredDefaults.reset();
 	}
 
 	// What the device declares for a row's value; empty facts for a range
@@ -2340,6 +2403,7 @@ void ValueModel::takeLimits(std::function<telemetry::runtime::RuntimeSchema()> s
 	impl_->limitsEndpoint = endpoint;
 	impl_->limitsOfReply = reply;
 	impl_->limitsCache.clear();
+	impl_->declaredDefaults.reset();
 	if (!notify || changing())
 		return;
 	QVector<QModelIndex> indices;
@@ -2613,6 +2677,34 @@ QHash<QString, QString> ValueModel::allTexts() const
 		return out;
 	std::size_t budget = shapeRowLimit;
 	impl_->collectTexts(impl_->tree.roots.front()->handle, {}, out, budget);
+	return out;
+}
+
+QVariantMap ValueModel::Defaults::map(int replaced) const
+{
+	QVariantList list;
+	for (const auto& value : away)
+		list.append(QVariantMap{{QStringLiteral("path"), value.path}, {QStringLiteral("value"), value.value},
+		                        {QStringLiteral("unit"), value.unit}, {QStringLiteral("defaultWords"), value.defaultWords}});
+	return {{QStringLiteral("declared"), declared}, {QStringLiteral("differing"), int(away.size())},
+	        {QStringLiteral("known"), known}, {QStringLiteral("away"), list}, {QStringLiteral("replaced"), replaced}};
+}
+
+ValueModel::Defaults ValueModel::defaultsUnder(const QString& row) const
+{
+	Defaults out;
+	out.known = !impl_->shape && impl_->tree.roots.size() == 1 && impl_->current();
+	for (const auto& value : impl_->defaultsDeclared()) {
+		if (!row.isEmpty() && value.path != row && !value.path.startsWith(row + QLatin1Char('.')) &&
+		    !value.path.startsWith(row + QLatin1Char('[')))
+			continue;
+		++out.declared;
+		if (!out.known)
+			continue;
+		const auto held = impl_->scalarAt(std::string_view(value.key.constData(), std::size_t(value.key.size())));
+		if (held && scalarNumberText(*held) != value.text)
+			out.away.append({value.path, scalarNumberText(*held), value.text, scalarText(*held), value.unit, value.words});
+	}
 	return out;
 }
 

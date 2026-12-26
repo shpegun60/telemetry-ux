@@ -45,6 +45,15 @@ public:
 		Q_UNUSED(rows)
 		return {};
 	}
+	// Why a Batch cannot take those lines, in words; empty when it can. A value
+	// inside a struct is written with the whole Field, and a line that gives one
+	// member would write zero over the others: the menu item is grey then and says
+	// it. Default: empty. May still change.
+	Q_INVOKABLE virtual QString defaultsRefusal(const QVariantList& rows) const
+	{
+		Q_UNUSED(rows)
+		return {};
+	}
 };
 
 } // namespace telemetry::ux

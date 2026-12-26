@@ -708,9 +708,34 @@ void itemDefaults()
 	CHECK(history.undo() && editorText("limit") == QStringLiteral("0") && counts("", "differing") == 2);
 	CHECK(history.redo() && editorText("gain") == QStringLiteral("1.25"));
 	CHECK(history.undo());
-	// While it runs: declared, nothing to put back.
+	// Which they are, and what they become (DF-1).
+	const auto away = batch.defaultsUnder(QString()).value(QStringLiteral("away")).toList();
+	CHECK(away.size() == 2);
+	QHash<QString, QVariantMap> byPath;
+	for (const auto& value : away)
+		byPath.insert(value.toMap().value(QStringLiteral("path")).toString(), value.toMap());
+	CHECK(byPath.value(QStringLiteral("gain")).value(QStringLiteral("value")) == QStringLiteral("0") &&
+	      byPath.value(QStringLiteral("gain")).value(QStringLiteral("defaultWords")) == QStringLiteral("1.25"));
+	// Taken back it is that step, while it is the last one.
+	CHECK(counts("", "replaced") == 0 && batch.takeBackDefaults() == 0);
+	CHECK(batch.resetDefaultsUnder(QStringLiteral("gain")) == 1 && counts("", "replaced") == 1);
+	CHECK(history.undoText() == QStringLiteral("Reset gain of item 1 to its default"));
+	CHECK(batch.takeBackDefaults() == 1 && editorText("gain") == QStringLiteral("0") && history.canRedo());
+	CHECK(counts("", "replaced") == 0 && batch.takeBackDefaults() == 0);
+	CHECK(batch.resetDefaultsUnder(QString()) == 2 && counts("", "replaced") == 2);
+	CHECK(batch.setScalarText(itemValue(batch, QStringLiteral("serial")), QStringLiteral("5")) && counts("", "replaced") == 0 &&
+	      batch.takeBackDefaults() == 0);
+	CHECK(history.undo() && history.undo());
+	// With no history it puts the bytes back itself.
+	batch.setHistory(nullptr);
+	CHECK(batch.resetDefaultsUnder(QString()) == 2 && counts("", "replaced") == 2 && batch.takeBackDefaults() == 2 &&
+	      editorText("limit") == QStringLiteral("0") && counts("", "differing") == 2);
+	batch.setHistory(&history);
+	// While it runs: declared, nothing to put back, and never "all in place".
+	CHECK(batch.defaultsUnder(QString()).value(QStringLiteral("known")).toBool());
 	CHECK(batch.execute() && counts("", "declared") == 2 && counts("", "differing") == 0 &&
 	      batch.resetDefaultsUnder(QString()) == 0);
+	CHECK(!batch.defaultsUnder(QString()).value(QStringLiteral("known")).toBool());
 	peer.finish();
 	batch.poll();
 	f::events();

@@ -311,6 +311,7 @@ header Telemetry/Recording/TelemetryRecorder.hpp
 header Telemetry/Serial/SerialLink.hpp
 header Telemetry/SessionElement.hpp
 header Telemetry/TelemetryArray.hpp
+header Telemetry/TelemetryArrayStep.hpp
 header Telemetry/TelemetryArrayView.hpp
 header Telemetry/TelemetryCall.hpp
 header Telemetry/TelemetryField.hpp
@@ -403,6 +404,8 @@ header Telemetry/UX/Wording.hpp
 header Telemetry/UX/WorkbenchTypes.hpp
 member Telemetry Telemetry/Telemetry 1.0 enum Outcome scoped: None, Done, Accepted, Refused, Unknown, Differs
 member Telemetry Telemetry/Telemetry 1.0 enum Status scoped: Idle, Waiting, Ok, NoDevice, NoSuchPath, NotAllowed, Failed
+member Telemetry Telemetry/TelemetryArray 1.0 method textAt(index: int) -> QString
+member Telemetry Telemetry/TelemetryArray 1.0 property active: bool
 member Telemetry Telemetry/TelemetryArray 1.0 property available: bool readonly
 member Telemetry Telemetry/TelemetryArray 1.0 property count: int readonly
 member Telemetry Telemetry/TelemetryArray 1.0 property high: QVariant readonly
@@ -410,9 +413,11 @@ member Telemetry Telemetry/TelemetryArray 1.0 property interval: int
 member Telemetry Telemetry/TelemetryArray 1.0 property low: QVariant readonly
 member Telemetry Telemetry/TelemetryArray 1.0 property path: QString
 member Telemetry Telemetry/TelemetryArray 1.0 property problem: QString readonly
+member Telemetry Telemetry/TelemetryArray 1.0 property readAt: QDateTime readonly
 member Telemetry Telemetry/TelemetryArray 1.0 property status: telemetry::ux::states::Status readonly
 member Telemetry Telemetry/TelemetryArray 1.0 property unit: QString readonly
 member Telemetry Telemetry/TelemetryArray 1.0 property values: double readonly list
+member Telemetry Telemetry/TelemetryArray 1.0 signal activeChanged()
 member Telemetry Telemetry/TelemetryArray 1.0 signal availableChanged()
 member Telemetry Telemetry/TelemetryArray 1.0 signal countChanged()
 member Telemetry Telemetry/TelemetryArray 1.0 signal intervalChanged()
@@ -422,6 +427,14 @@ member Telemetry Telemetry/TelemetryArray 1.0 signal rangeChanged()
 member Telemetry Telemetry/TelemetryArray 1.0 signal statusChanged()
 member Telemetry Telemetry/TelemetryArray 1.0 signal unitChanged()
 member Telemetry Telemetry/TelemetryArray 1.0 signal valuesChanged()
+member Telemetry Telemetry/TelemetryArrayStep 1.0 method placeText(index: int) -> QString
+member Telemetry Telemetry/TelemetryArrayStep 1.0 method table(array: telemetry::ux::TelemetryArray) -> QString
+member Telemetry Telemetry/TelemetryArrayStep 1.0 property known: bool readonly
+member Telemetry Telemetry/TelemetryArrayStep 1.0 property problem: QString readonly
+member Telemetry Telemetry/TelemetryArrayStep 1.0 property step: double readonly
+member Telemetry Telemetry/TelemetryArrayStep 1.0 property text: QString
+member Telemetry Telemetry/TelemetryArrayStep 1.0 property unit: QString readonly
+member Telemetry Telemetry/TelemetryArrayStep 1.0 signal changed()
 member Telemetry Telemetry/TelemetryArrayView 1.0 enum Form: Line, Bars
 member Telemetry Telemetry/TelemetryArrayView 1.0 method axisHigh() -> double
 member Telemetry Telemetry/TelemetryArrayView 1.0 method axisLow() -> double
@@ -513,6 +526,7 @@ member Telemetry Telemetry/TelemetrySession 1.0 method close()
 member Telemetry Telemetry/TelemetrySession 1.0 method newProvider() -> telemetry::ux::DynamicConfiguratorProvider
 member Telemetry Telemetry/TelemetrySession 1.0 method open() -> bool
 member Telemetry Telemetry/TelemetrySession 1.0 property allowChanges: bool
+member Telemetry Telemetry/TelemetrySession 1.0 property arrayPaths: QStringList readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property autoConnect: bool
 member Telemetry Telemetry/TelemetrySession 1.0 property connected: bool readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property connecting: bool readonly
@@ -531,6 +545,7 @@ member Telemetry Telemetry/TelemetrySession 1.0 property trying: bool readonly
 member Telemetry Telemetry/TelemetrySession 1.0 property watchPaths: QStringList
 member Telemetry Telemetry/TelemetrySession 1.0 signal addressChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal allowChangesChanged()
+member Telemetry Telemetry/TelemetrySession 1.0 signal arrayPathsChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal autoConnectChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal deviceChanged()
 member Telemetry Telemetry/TelemetrySession 1.0 signal fieldIntervalChanged()
@@ -723,6 +738,7 @@ member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method replyProperties(row:
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method resetDefaultsUnder(row: QString) -> int
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method setOperation(operation: QString) -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method setScalarText(index: QModelIndex, text: QString) -> bool
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method takeBackDefaults() -> int
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property calls: telemetry::ux::CallActions readonly pointer
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property canEdit: bool readonly
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property commandSelected: bool readonly
@@ -821,6 +837,7 @@ member Telemetry.UX Telemetry.UX/HexView 1.0 signal matchesChanged()
 member Telemetry.UX Telemetry.UX/HexView 1.0 signal noticeChanged()
 member Telemetry.UX Telemetry.UX/HexView 1.0 signal regionsChanged()
 member Telemetry.UX Telemetry.UX/HexView 1.0 signal scrolled()
+member Telemetry.UX Telemetry.UX/Listeners 1.0 method any(object: QObject, signal: QString) -> bool
 member Telemetry.UX Telemetry.UX/ModbusMap 1.0 method exportName(format: QString) -> QString
 member Telemetry.UX Telemetry.UX/ModbusMap 1.0 method exportTo(scope: QString, file: QUrl, format: QString) -> QVariantMap
 member Telemetry.UX Telemetry.UX/ModbusMap 1.0 method facts(path: QString) -> QStringList
@@ -887,6 +904,7 @@ member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal targetChanged()
 member Telemetry.UX Telemetry.UX/PathCompletion 1.0 signal textChanged()
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method addPaths(lines: QStringList) -> QVariantMap
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method checkPath(text: QString) -> QVariantMap
+member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method forPlot(traces: telemetry::ux::WatchTraces) -> telemetry::ux::PlotFeed
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 property canAdd: bool readonly
 member Telemetry.UX Telemetry.UX/PlotFeed 1.0 property traces: telemetry::ux::WatchTraces readonly pointer
 member Telemetry.UX Telemetry.UX/ToolIcon 1.0 property color: QColor
@@ -1008,6 +1026,7 @@ member Telemetry.UX Telemetry.UX/TraceView 1.0 signal styleChanged()
 member Telemetry.UX Telemetry.UX/TraceView 1.0 signal tracesChanged()
 member Telemetry.UX Telemetry.UX/TraceView 1.0 signal viewChanged()
 member Telemetry.UX Telemetry.UX/TreeDrops 1.0 method drop(items: QVariantList, target: QString) -> QVariantMap
+member Telemetry.UX Telemetry.UX/TreeDrops 1.0 method forPlot(traces: telemetry::ux::WatchTraces) -> telemetry::ux::TreeDrops
 member Telemetry.UX Telemetry.UX/TreeDrops 1.0 method plan(items: QVariantList, target: QString) -> QVariantMap
 member Telemetry.UX Telemetry.UX/TreeFilter 1.0 enum KindBits: Fields, Commands, Services, AllKinds
 member Telemetry.UX Telemetry.UX/TreeFilter 1.0 method found() -> QModelIndexList
@@ -1083,6 +1102,7 @@ member Telemetry.UX Telemetry.UX/WatchFormats 1.0 method setRowFormat(rows: QVar
 member Telemetry.UX Telemetry.UX/WatchFormats 1.0 property format: QString readonly
 member Telemetry.UX Telemetry.UX/WatchFormats 1.0 property ownCount: int readonly
 member Telemetry.UX Telemetry.UX/WatchLimits 1.0 method defaultLines(rows: QVariantList) -> QStringList
+member Telemetry.UX Telemetry.UX/WatchLimits 1.0 method defaultsRefusal(rows: QVariantList) -> QString
 member Telemetry.UX Telemetry.UX/WatchLimits 1.0 method setLimits(rows: QVariantList, low: QVariant, high: QVariant) -> QVariantMap
 member Telemetry.UX Telemetry.UX/WatchLimits 1.0 property limits: QVariantMap readonly
 member Telemetry.UX Telemetry.UX/WatchLimits 1.0 property rangeBeyond: QStringList readonly
@@ -1131,6 +1151,7 @@ member Telemetry.UX Telemetry.UX/WatchSets 1.0 method load(file: QUrl) -> QVaria
 member Telemetry.UX Telemetry.UX/WatchSets 1.0 method missing() -> QStringList
 member Telemetry.UX Telemetry.UX/WatchSets 1.0 method save(file: QUrl) -> QVariantMap
 member Telemetry.UX Telemetry.UX/WatchSets 1.0 method save(file: QUrl, rows: QVariantList) -> QVariantMap
+member Telemetry.UX Telemetry.UX/WatchSets 1.0 method savedRefusal(rows: QVariantList) -> QString
 member Telemetry.UX Telemetry.UX/WatchSets 1.0 property name: QString readonly
 member Telemetry.UX Telemetry.UX/WatchSets 1.0 property set: QVariantMap readonly
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 method beyondWords(path: QString, value: QVariant) -> QString
@@ -1233,6 +1254,14 @@ member Telemetry.UX Telemetry.UX/Wording 1.0 property protocolTerms: bool
 member Telemetry.UX Telemetry.UX/Wording 1.0 signal protocolTermsChanged()
 member Telemetry.UX telemetry::ux::states enum Outcome scoped: None, Done, Accepted, Refused, Unknown, Differs
 member Telemetry.UX telemetry::ux::states enum Status scoped: Idle, Waiting, Ok, NoDevice, NoSuchPath, NotAllowed, Failed
+qml Telemetry TelemetryArrayPanel.qml property TelemetrySession session
+qml Telemetry TelemetryArrayPanel.qml property alias interval
+qml Telemetry TelemetryArrayPanel.qml property alias path
+qml Telemetry TelemetryArrayPanel.qml property bool paused
+qml Telemetry TelemetryArrayPanel.qml property var looks
+qml Telemetry TelemetryArrayPanel.qml readonly property alias array
+qml Telemetry TelemetryArrayPanel.qml readonly property string problem
+qml Telemetry TelemetryArrayPanel.qml signal looksEdited()
 qml Telemetry TelemetryArrayPlot.qml property alias array
 qml Telemetry TelemetryArrayPlot.qml property alias cursor
 qml Telemetry TelemetryArrayPlot.qml property alias first
@@ -1596,6 +1625,7 @@ qml Telemetry.UX EndpointPanel.qml readonly property var selectionInfo
 qml Telemetry.UX EndpointPanel.qml readonly property var statusInfo
 qml Telemetry.UX EndpointPanel.qml readonly property var userEms
 qml Telemetry.UX EndpointPanel.qml readonly property var valuesModel
+qml Telemetry.UX EndpointPanel.qml signal arrayPictureRequested(string path)
 qml Telemetry.UX EndpointPanel.qml signal groupRevealRequested(string path)
 qml Telemetry.UX EndpointTreePanel.qml function actionText(plan, target)
 qml Telemetry.UX EndpointTreePanel.qml function addMarkedWatches()
@@ -1811,6 +1841,7 @@ qml Telemetry.UX EndpointTreePanel.qml readonly property var searchSource
 qml Telemetry.UX EndpointTreePanel.qml readonly property var selectedEndpointIndex
 qml Telemetry.UX EndpointTreePanel.qml readonly property var userVisibility
 qml Telemetry.UX EndpointTreePanel.qml readonly property var userWidths
+qml Telemetry.UX EndpointTreePanel.qml signal arrayPictureRequested(string path)
 qml Telemetry.UX ErrorGlyph.qml property color color
 qml Telemetry.UX ErrorGlyph.qml readonly property real s
 qml Telemetry.UX FileEditTools.qml property bool writeOffered
@@ -2161,6 +2192,7 @@ qml Telemetry.UX TracePlot.qml property alias spanSeconds
 qml Telemetry.UX TracePlot.qml property alias trailing
 qml Telemetry.UX TracePlot.qml property bool curvesFixed
 qml Telemetry.UX TracePlot.qml property bool measuring
+qml Telemetry.UX TracePlot.qml property bool newPlotAvailable
 qml Telemetry.UX TracePlot.qml property bool recording
 qml Telemetry.UX TracePlot.qml property bool reducedMotion
 qml Telemetry.UX TracePlot.qml property bool trailingGivesWay
@@ -2198,6 +2230,7 @@ qml Telemetry.UX TracePlot.qml readonly property real trailingNeeds
 qml Telemetry.UX TracePlot.qml readonly property string stackRefusal
 qml Telemetry.UX TracePlot.qml readonly property var plotted
 qml Telemetry.UX TracePlot.qml readonly property var spans
+qml Telemetry.UX TracePlot.qml signal newPlot(var lines)
 qml Telemetry.UX TreeChevron.qml readonly property real indent
 qml Telemetry.UX TreeChevron.qml required property var row
 qml Telemetry.UX Type.qml property int checkSize
@@ -2702,6 +2735,7 @@ qml Telemetry.UX WatchlistPanel.qml readonly property var rows
 qml Telemetry.UX WatchlistPanel.qml readonly property var setValues
 qml Telemetry.UX WatchlistPanel.qml readonly property var userVisibility
 qml Telemetry.UX WatchlistPanel.qml readonly property var userWidths
+qml Telemetry.UX WatchlistPanel.qml signal arrayPictureRequested(string path)
 qml TelemetryDark Button.qml property bool primary
 qml TelemetryDark Button.qml readonly property bool accented
 qml TelemetryDark Button.qml readonly property color labelColor
@@ -2717,10 +2751,12 @@ qml TelemetryDark TabButton.qml property string suffix
 qml TelemetryDark TabButton.qml readonly property color nameColor
 qml TelemetryDark TabButton.qml readonly property real gap
 qml TelemetryDark TabButton.qml readonly property var parts
+qmldir Telemetry TelemetryArrayPanel 1.0 TelemetryArrayPanel.qml
 qmldir Telemetry TelemetryArrayPlot 1.0 TelemetryArrayPlot.qml
 qmldir Telemetry TelemetryConnectionBar 1.0 TelemetryConnectionBar.qml
 qmldir Telemetry TelemetryPlot 1.0 TelemetryPlot.qml
 qmldir Telemetry TelemetryWindow 1.0 TelemetryWindow.qml
+qmldir Telemetry internal ArrayChooser ArrayChooser.qml
 qmldir Telemetry.Recording TelemetryHistoryPlot 1.0 TelemetryHistoryPlot.qml
 qmldir Telemetry.UX BatchPanel 1.0 BatchPanel.qml
 qmldir Telemetry.UX CapabilityView 1.0 CapabilityView.qml
@@ -2769,6 +2805,7 @@ qmldir Telemetry.UX internal BatchAddRow BatchAddRow.qml
 qmldir Telemetry.UX internal BranchGuide BranchGuide.qml
 qmldir Telemetry.UX internal ColumnHeader ColumnHeader.qml
 qmldir Telemetry.UX internal DecodedTreeView DecodedTreeView.qml
+qmldir Telemetry.UX internal DefaultsBar DefaultsBar.qml
 qmldir Telemetry.UX internal DescriptorRow DescriptorRow.qml
 qmldir Telemetry.UX internal DescriptorStrip DescriptorStrip.qml
 qmldir Telemetry.UX internal DeviceFileAccessLetter DeviceFileAccessLetter.qml
@@ -2835,6 +2872,7 @@ source Telemetry.Serial SerialLink Q_PROPERTY(int baudRate READ baudRate WRITE s
 source Telemetry.Serial SerialLink void portsChanged();
 type Telemetry Telemetry/Telemetry 1.0 none prototype= uncreatable
 type Telemetry Telemetry/TelemetryArray 1.0 reference prototype=telemetry::ux::SessionElement
+type Telemetry Telemetry/TelemetryArrayStep 1.0 reference prototype=QObject
 type Telemetry Telemetry/TelemetryArrayView 1.0 reference prototype=QQuickPaintedItem
 type Telemetry Telemetry/TelemetryCall 1.0 reference prototype=telemetry::ux::SessionElement uncreatable
 type Telemetry Telemetry/TelemetryCommand 1.0 reference prototype=telemetry::ux::TelemetryCall
@@ -2861,6 +2899,7 @@ type Telemetry.UX Telemetry.UX/DragImages 1.0 reference prototype=QObject isSing
 type Telemetry.UX Telemetry.UX/EndpointDetails 1.0 reference prototype=telemetry::ux::PanelFacet uncreatable
 type Telemetry.UX Telemetry.UX/FieldActions 1.0 reference prototype=telemetry::ux::PanelFacet uncreatable
 type Telemetry.UX Telemetry.UX/HexView 1.0 reference prototype=QQuickPaintedItem
+type Telemetry.UX Telemetry.UX/Listeners 1.0 reference prototype=QObject isSingleton uncreatable
 type Telemetry.UX Telemetry.UX/ModbusMap 1.0 reference prototype=telemetry::ux::PanelFacet uncreatable
 type Telemetry.UX Telemetry.UX/Motion 1.0 reference prototype=QObject isSingleton uncreatable
 type Telemetry.UX Telemetry.UX/PanelFacet 1.0 reference prototype=QObject uncreatable

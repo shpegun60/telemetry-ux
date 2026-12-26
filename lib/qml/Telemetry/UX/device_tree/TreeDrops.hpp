@@ -8,6 +8,7 @@
 #define TELEMETRY_UX_TREE_DROPS_HPP
 #pragma once
 #include <Telemetry/UX/PanelFacet.hpp>
+#include <Telemetry/UX/WatchTraces.hpp>
 #include <QtCore/QString>
 #include <QtCore/QVariantList>
 #include <QtCore/QVariantMap>
@@ -32,6 +33,20 @@ public:
 	// calls (the Batch's Commands and Services, by uid), kinds}; a refusal is
 	// {status: "refused", message}.
 	Q_INVOKABLE virtual QVariantMap drop(const QVariantList& items, const QString& target) = 0;
+	// The same drops, with "plot" the Plot these traces are of: one of several on
+	// the same readings (WatchTraces::newPlot), where "plot" is else the backend's
+	// first. TracePlot asks for it by itself, as for PlotFeed::forPlot(); a tree or a
+	// Watchlist whose menu plots on the Plot last used is given it. Default: null,
+	// the backend has one Plot. Null alone does not say that the traces are another
+	// Plot's, so over such a backend a TracePlot with `traces` and `drops` also needs
+	// `plot` or `provider`: by the feed's traces it knows another Plot's, and then takes
+	// no drop for it. Without a feed the drops are used as they are, on the backend's
+	// Plot. May still change.
+	Q_INVOKABLE virtual telemetry::ux::TreeDrops* forPlot(telemetry::ux::WatchTraces* traces)
+	{
+		Q_UNUSED(traces)
+		return nullptr;
+	}
 };
 
 } // namespace telemetry::ux

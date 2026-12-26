@@ -588,6 +588,10 @@ ThemedPane {
         selectionGesture()
         watchList.positionViewAtIndex(row, ListView.Contain)
     }
+    // "Show as a picture" was chosen on an array of numbers, or on a number of
+    // one: the host shows the array at path, in a TelemetryArrayPanel. The menu
+    // has the item only while somebody listens. May still change.
+    signal arrayPictureRequested(string path)
     // The row a menu was opened for.
     property int menuRow: -1
     // Everything the menu says of the row is made here, each time: a binding on
@@ -598,10 +602,13 @@ ThemedPane {
         const many = onSelection(row) ? rows.selectedSourceRows().length : 0
         rowMenu.many = many
         rowMenu.setDiffering = many > 0 ? setDifferences(sourcesAt(row)).length : 0
+        rowMenu.setRefusal = rowMenu.setDiffering > 0 ? watchSets.savedRefusal(sourcesAt(row)) : ""
         rowMenu.defaultLines = many > 0 && watchLimits ? watchLimits.defaultLines(sourcesAt(row)) : []
+        rowMenu.defaultsRefusal = rowMenu.defaultLines.length > 0 ? watchLimits.defaultsRefusal(sourcesAt(row)) : ""
         const values = plotTraces && rows ? rows.plotValues(row) : []
         rowMenu.plotCount = values.filter(value => value.number).length
         rowMenu.hasProperties = many === 0 && !!item && item.isGroup !== true && !!declarations
+        rowMenu.arrayPath = many === 0 && !!item && item.isGroup !== true ? rowMenu.pictureOf(panel, item.name) : ""
         rowMenu.openAt(item, x, y, treeView ? treeAdapter() : null, row)
     }
     // The Tree view as TreeKeys.js and the row's menu take it.
@@ -1298,6 +1305,11 @@ ThemedPane {
         const lines = setBatch ? setDifferences(sources) : []
         if (lines.length === 0)
             return
+        const whole = watchSets.savedRefusal(sources)
+        if (whole.length > 0) {
+            say(whole, 0)
+            return
+        }
         const outside = []
         if (watch && rows) {
             const cells = rows.cells(sources)
@@ -2123,10 +2135,13 @@ ThemedPane {
             // A set compared with: its values not watched, and those that differ.
             property int setMissing: 0
             property int setDiffering: 0
+            // Why the Batch cannot take those, in words.
+            property string setRefusal: ""
             onAboutToShow: {
                 formatsDiffer = panel.formatsDiffer()
                 setMissing = panel.setName.length > 0 ? panel.watchSets.missing().length : 0
                 setDiffering = panel.setName.length > 0 && panel.rows ? panel.setDifferences(panel.rows.allSourceRows()).length : 0
+                setRefusal = setDiffering > 0 && panel.setBatch ? panel.watchSets.savedRefusal(panel.rows.allSourceRows()) : ""
             }
             // As wide as its widest item, whatever the style's own width; the
             // plain items keep the check column, so every label lines up.
@@ -2291,8 +2306,10 @@ ThemedPane {
                 visible: panel.setName.length > 0 && panel.setBatch
                 height: visible ? implicitHeight : 0
                 leftPadding: moreMenu.checkColumn
-                enabled: visible && moreMenu.setDiffering > 0
+                enabled: visible && moreMenu.setDiffering > 0 && moreMenu.setRefusal.length === 0
                 text: qsTr("Add the %Ln saved values that differ to the Batch", "", moreMenu.setDiffering)
+                      + (moreMenu.setRefusal.length > 0 ? "\t" + qsTr("a struct is written whole") : "")
+                Accessible.description: moreMenu.setRefusal
                 onTriggered: panel.batchDifferences(panel.rows.allSourceRows())
             }
             MenuItem {
@@ -4257,10 +4274,16 @@ ThemedPane {
         property int many: 0
         // The values the Plot item would take.
         property int plotCount: 0
+        // The array of numbers the row is, or is in; "" with none.
+        property string arrayPath: ""
         // A selection's values not as the set has them.
         property int setDiffering: 0
+        // Why the Batch cannot take those, in words.
+        property string setRefusal: ""
         // A selection's values with a default, as lines for the Batch.
         property var defaultLines: []
+        // Why the Batch cannot take them, in words.
+        property string defaultsRefusal: ""
         propertiesName: "watchRowProperties"
         onPropertiesRequested: panel.showProperties(rowMenu.item)
         Menu {
@@ -4333,6 +4356,12 @@ ThemedPane {
             }
         }
         RowMenuItem {
+            objectName: "watchRowPicture"
+            offered: rowMenu.arrayPath.length > 0
+            text: qsTr("Show as a picture")
+            onTriggered: panel.arrayPictureRequested(rowMenu.arrayPath)
+        }
+        RowMenuItem {
             objectName: "watchRowBatch"
             offered: panel.batchAvailable
             text: qsTr("Add to Batch") + "\t" + qsTr("Ctrl+B")
@@ -4345,9 +4374,12 @@ ThemedPane {
             objectName: "watchRowWriteSaved"
             readonly property bool one: rowMenu.many === 0 && rowMenu.item !== null && rowMenu.item.setDiffers
             offered: panel.setName.length > 0 && (one || rowMenu.many > 0)
-            able: one ? rowMenu.item.writable === true && !panel.changeLocked : rowMenu.setDiffering > 0 && panel.setBatch
+            able: one ? rowMenu.item.writable === true && !panel.changeLocked
+                      : rowMenu.setDiffering > 0 && panel.setBatch && rowMenu.setRefusal.length === 0
             text: one ? qsTr("Write the saved value (%1)").arg(rowMenu.item.setEntry.saved)
                       : qsTr("Add %Ln saved values to the Batch", "", rowMenu.setDiffering)
+                        + (rowMenu.setRefusal.length > 0 ? "\t" + qsTr("a struct is written whole") : "")
+            Accessible.description: one ? "" : rowMenu.setRefusal
             onTriggered: {
                 if (one)
                     panel.writeRow(rowMenu.item, rowMenu.item.setEntry.saved)
@@ -4365,9 +4397,11 @@ ThemedPane {
             readonly property var lines: rowMenu.defaultLines
             offered: one || lines.length > 0
             able: one ? rowMenu.item.writable === true && !panel.changeLocked && rowMenu.item.editorNow !== rowMenu.item.defaultText
-                         : panel.setBatch
+                         : panel.setBatch && rowMenu.defaultsRefusal.length === 0
             text: one ? qsTr("Write the default (%1)").arg(rowMenu.item.defaultWords.length > 0 ? rowMenu.item.defaultWords : rowMenu.item.defaultText)
                       : qsTr("Add %Ln defaults to the Batch", "", lines.length)
+                        + (rowMenu.defaultsRefusal.length > 0 ? "\t" + qsTr("a struct is written whole") : "")
+            Accessible.description: one ? "" : rowMenu.defaultsRefusal
             onTriggered: {
                 if (one) {
                     panel.writeRow(rowMenu.item, rowMenu.item.defaultText)

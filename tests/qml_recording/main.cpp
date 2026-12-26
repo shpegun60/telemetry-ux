@@ -12,13 +12,16 @@
 #include <integration/tcp/DeviceServer.hpp>
 #include <integration/telemetry/v3/IdentityFile.hpp>
 #include <telemetry/Telemetry.hpp>
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFileInfo>
+#include <QtCore/QMap>
 #include <QtCore/QMetaEnum>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QUuid>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQuick/QQuickItem>
@@ -466,6 +469,240 @@ TelemetryWindow {
 	// A name that is none is said where it would be shown.
 	file.setFile(QStringLiteral("none.txt"));
 	CHECK(await([&] { return history.problem().contains(QStringLiteral("ends in .sqlite")); }) && file.filePath().isEmpty());
+}
+// A device that says who it is four bytes at a time, as over a slow line: a while its values are
+// known and its name is not. piece is told where each four begin; mute, it does not let it be read.
+struct SlowIdentity : resource::telemetry::v3::IdentityFile {
+	std::function<void(resource::Cursor)> piece;
+	bool mute = false;
+
+	resource::ReadResult read(resource::Cursor cursor, resource::Output output) const noexcept
+	{
+		if (piece)
+			piece(cursor);
+		if (mute)
+			return {resource::Status::InternalError, cursor};
+		return IdentityFile::read(cursor, output.first(std::min<std::size_t>(output.size(), 4)));
+	}
+	// Its user may give it another name.
+	resource::WriteResult write(resource::Cursor cursor, resource::Input bytes, bool final) noexcept
+	{
+		std::string_view name;
+		if (cursor || !final || check(bytes, name) != resource::Status::Ok || !rename(name))
+			return {resource::Status::InvalidData, cursor};
+		return {resource::Status::Ok, bytes.size(), std::uint32_t(bytes.size()), true};
+	}
+};
+
+// The same device after an update of its firmware: what it describes is another thing.
+constexpr telemetry::Model updated{
+    telemetry::group("measure", telemetry::field("Voltage", voltage).unit("V").range(0, 400), telemetry::field("Counter", counter))};
+
+template<const auto& of = model>
+struct SlowDevice {
+	SlowIdentity identity;
+	tcp::DeviceServer<of, {.rxBytes = 4096, .txBytes = 8192, .files = 1, .pushFields = 8}> server{
+	    resource::file(telemetry::protocol::identity::path, identity)};
+	qt::DeviceListener listener{server};
+
+	// Without a serial it is a device that says nothing of who it is.
+	explicit SlowDevice(const char* serial = "SLOW-1", int port = 0)
+	{
+		CHECK(!serial || identity.set(serial, "Bench", "Test device", "1.0"));
+		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen(quint16(port)));
+	}
+};
+
+// The device gone and back, in the orders of events that chance makes of it, each made to happen
+// every time: a run ends for another device or another description and for nothing else, and
+// what was read before its file was open is in it.
+void returns(const QString& folder)
+{
+	bool good = true;
+	const auto told = [&good](const char* what, bool right) {
+		std::printf("%s: %s\n", what, right ? "right" : "WRONG");
+		good = good && right;
+	};
+	// One recorder of one session, with a file of its own.
+	struct Recording {
+		const QString file;
+		ux::TelemetrySession session;
+		ux::TelemetryRecorder recorder;
+
+		Recording(const QString& path, int port, int interval) : file(path)
+		{
+			session.setPort(port);
+			recorder.setSession(&session);
+			recorder.setFile(file);
+			recorder.setPaths({QLatin1String(voltagePath)});
+			recorder.setInterval(interval);
+			recorder.setActive(true);
+		}
+		// It records, and has saved something of this connection.
+		bool begins()
+		{
+			if (!session.open() || !await([&] { return !recorder.recording(); }) || !await([&] { return recorder.recording(); }))
+				return false;
+			const auto had = recorder.saved();
+			return await([&] { return recorder.saved() > had + 3; });
+		}
+		// The connection ends as the recorder has something to look at, which it has each time the
+		// file has taken a reading: it looks before the session's reader has told it that the
+		// values are gone.
+		void cut()
+		{
+			Q_EMIT session.stateChanged();
+			session.connection()->disconnect();
+		}
+		bool gone()
+		{
+			// And a while, for what may come of it.
+			const bool closed = await([&] { return !session.connected() && !session.connecting() && !recorder.recording(); });
+			QTest::qWait(100);
+			return closed;
+		}
+		// The same while the device is saying who it is.
+		bool cutShort(SlowDevice<>& device)
+		{
+			bool reading = false;
+			device.identity.piece = [&](resource::Cursor at) {
+				if (at != 20)
+					return;
+				reading = session.connection()->identityState() == qt::ConnectionSession::IdentityState::Reading;
+				QTimer::singleShot(0, &session, [this] { cut(); });
+			};
+			const bool ended = session.open() && await([&] { return reading; }) && gone();
+			device.identity.piece = {};
+			return ended;
+		}
+		// The runs of the file, each value of each session once: what they are of and what they have.
+		QVector<rec::HistorySeries> written()
+		{
+			recorder.setActive(false);
+			CHECK(await([&] { return !recorder.recording() && !QFileInfo::exists(file + QStringLiteral(".lock")); }));
+			return seriesOf(file);
+		}
+	};
+	// Each session has readings, and none of a time before it or its run began.
+	const auto whole = [](const rec::HistorySeries& each) {
+		return each.hasSamples && each.firstSampleNs >= each.runMonotonicOriginNs && each.firstSampleNs >= each.sessionMonotonicNs &&
+		       qAbs(each.runUtcMs - QDateTime::currentMSecsSinceEpoch()) < 600'000;
+	};
+	const auto oneRun = [&whole](const QVector<rec::HistorySeries>& all, qsizetype sessions, const char* source) {
+		return all.size() == sessions && std::all_of(all.cbegin(), all.cend(), [&](const auto& each) {
+			return each.runId == all.first().runId && whole(each) &&
+			       (source ? each.sourceId == QLatin1String(source) && each.sourceConfidence == QStringLiteral("device")
+			               : each.sourceConfidence == QStringLiteral("connection-local"));
+		});
+	};
+	const auto path = [&](const char* name) { return QDir(folder).filePath(QLatin1String(name)); };
+
+	// A device with a name, and one that has none.
+	for (const char* serial : {"SLOW-1", static_cast<const char*>(nullptr)}) {
+		SlowDevice<> device(serial);
+		Recording of(path(serial ? "gone.sqlite" : "unnamed.sqlite"), device.listener.port(), 20);
+		CHECK(of.begins());
+		const auto run = of.recorder.runId();
+		for (int time = 0; time < 3; ++time) {
+			of.cut();
+			// Once it is opened again at once.
+			CHECK((time == 1 || of.gone()) && of.begins());
+		}
+		told(serial ? "gone and back three times, the same run goes on" : "the same of a device that does not say who it is",
+		     of.recorder.runId() == run && oneRun(of.written(), 4, serial));
+	}
+	// Gone once more while it is saying who it is.
+	{
+		SlowDevice<> device;
+		Recording of(path("again.sqlite"), device.listener.port(), 20);
+		CHECK(of.begins());
+		const auto run = of.recorder.runId();
+		of.cut();
+		CHECK(of.gone() && of.cutShort(device) && of.begins());
+		told("gone again before it has said who it is, the same run goes on", of.recorder.runId() == run && oneRun(of.written(), 2, "SLOW-1"));
+	}
+	// The same with nothing recorded yet: no run is begun of a device that is not there.
+	{
+		SlowDevice<> device;
+		Recording of(path("first.sqlite"), device.listener.port(), 20);
+		CHECK(of.cutShort(device));
+		const bool none = !QFileInfo::exists(of.file) && of.recorder.runId().isEmpty();
+		CHECK(of.begins());
+		told("gone before it ever said who it is, no run is begun of it", none && oneRun(of.written(), 1, "SLOW-1"));
+	}
+	// Given another name, which cannot be read back: it is still the device it was.
+	{
+		SlowDevice<> device;
+		Recording of(path("renamed.sqlite"), device.listener.port(), 20);
+		CHECK(of.begins());
+		const auto run = of.recorder.runId();
+		auto& connection = *of.session.connection();
+		bool ended = false;
+		QObject::connect(&connection, &qt::ConnectionSession::renameFinished, &connection, [&] { ended = true; });
+		CHECK(await([&] { return connection.renamable(); }) && connection.rename(QStringLiteral("Other")));
+		device.identity.mute = true;
+		CHECK(await([&] { return ended; }) && connection.identityState() == qt::ConnectionSession::IdentityState::Unreadable);
+		const auto saved = of.recorder.saved();
+		CHECK(await([&] { return of.recorder.saved() > saved + 5; }));
+		told("its new name cannot be read back, the same run goes on", of.recorder.runId() == run && oneRun(of.written(), 1, "SLOW-1"));
+	}
+	// One reading of each connection, for the next is due in a minute: it comes while the file is
+	// being opened. Then another device at that address, and that one with another description: a
+	// run of its own each time, with its one reading.
+	{
+		auto device = std::make_unique<SlowDevice<>>();
+		const int port = device->listener.port();
+		Recording of(path("reading.sqlite"), port, 60000);
+		// A field shows that reading: how often it was there before the file was open.
+		ux::TelemetryField shown;
+		int early = 0;
+		QObject::connect(&shown, &ux::TelemetryField::availableChanged, &shown, [&] {
+			early += shown.available() && !of.recorder.recording();
+		});
+		shown.setInterval(60000);
+		shown.setPath(QLatin1String(voltagePath));
+		shown.setSession(&of.session);
+		const auto one = [&](double saved) { return of.session.open() && await([&] { return of.recorder.recording() && of.recorder.saved() == saved; }, 5000); };
+		const bool first = one(1);
+		const auto run = of.recorder.runId();
+		of.cut();
+		CHECK(of.gone());
+		told("the first reading of a connection is in the file, also when the device comes back", one(2) && first && of.recorder.runId() == run);
+		device.reset();
+		CHECK(of.gone());
+		device = std::make_unique<SlowDevice<>>("SLOW-2", port);
+		const bool other = one(1);
+		const auto second = of.recorder.runId();
+		device.reset();
+		CHECK(of.gone());
+		SlowDevice<updated> same("SLOW-2", port);
+		const bool another = one(1);
+		const auto all = of.written();
+		QMap<QString, QString> sourceOf;
+		for (const auto& each : all)
+			sourceOf.insert(each.runId, each.sourceId);
+		told("another device, or another description, has a run of its own with its first reading",
+		     other && another && all.size() == 4 && std::all_of(all.cbegin(), all.cend(), whole) && sourceOf.size() == 3 &&
+		         sourceOf.value(run) == QStringLiteral("SLOW-1") && sourceOf.value(second) == QStringLiteral("SLOW-2") &&
+		         sourceOf.value(of.recorder.runId()) == QStringLiteral("SLOW-2"));
+		std::printf("%d of the 4 readings were there before the file was open\n", early);
+	}
+	// Another file while it records: a run of its own there, begun then.
+	{
+		SlowDevice<> device;
+		Recording of(path("one.sqlite"), device.listener.port(), 20);
+		CHECK(of.begins());
+		QTest::qWait(500);
+		const auto run = of.recorder.runId();
+		const auto two = path("two.sqlite");
+		of.recorder.setFile(two);
+		CHECK(await([&] { return of.recorder.recording() && of.recorder.runId() != run && of.recorder.saved() > 5; }));
+		const auto first = of.written(), second = seriesOf(two);
+		told("another file has a run of its own, begun as the first one ended",
+		     oneRun(first, 1, "SLOW-1") && oneRun(second, 1, "SLOW-1") && second[0].runMonotonicOriginNs > first[0].firstSampleNs + 400'000'000 &&
+		         second[0].firstSampleNs > first[0].lastSampleNs);
+	}
+	CHECK(good);
 }
 // A reply that came and could not be read as the value it is of (a member the
 // reply lacks, bytes that do not fit): the Watchlist's frame has no value and
@@ -1774,6 +2011,26 @@ void declaredAndTaken(const QString& root)
 	draws("a saved choice of one value", one);
 	CHECK(look.selectRun(0));
 	draws("another run after it", one);
+	// The one that is left is not in every run: the plot is empty there, and stays so.
+	look.setPaths({});
+	look.setPaths(all);
+	draws("declared once more", all);
+	look.remove(Writer::state);
+	look.remove(Writer::number);
+	draws("the third alone", {third});
+	CHECK(look.selectRun(1));
+	draws("the first run, which has only what was taken off", {});
+	CHECK(look.selectRun(0));
+	draws("the third alone again", {third});
+	// Nothing is left: no run brings any of it back, nor does every run.
+	look.remove(third);
+	draws("all taken off", {});
+	CHECK(look.selectRun(1));
+	draws("all taken off, the first run", {});
+	CHECK(look.selectAllRuns());
+	draws("all taken off, every run", {});
+	CHECK(look.selectRun(0) && look.add(Writer::number).isEmpty() && look.selectRun(1));
+	draws("one put on again", one);
 	// Every run, and a value that comes with a new one.
 	const auto later = QStringLiteral("later.sqlite");
 	Writer before(folder, later, 0, 2, QStringLiteral("Run")), after(folder, later, 1, 4, QStringLiteral("Run")), last(folder, later, 2, 4, QStringLiteral("Run"));
@@ -1886,6 +2143,7 @@ int main(int argc, char** argv)
 	const std::pair<const char*, std::function<void()>> scenarios[] = {
 	    {"recorder", inFolder(recording)},
 	    {"alone", alone},
+	    {"returns", inFolder(returns)},
 	    {"unreadable", inFolder(unreadableMember)},
 	    {"slow", inFolder(slowReadLast)},
 	    {"again", inFolder(startedAgain)},

@@ -29,6 +29,7 @@
 #include <QtCore/QTimer>
 #include <QtQml/qqmlparserstatus.h>
 #include <QtQml/qqmlregistration.h>
+#include <memory>
 
 namespace telemetry::ux {
 class ArrayReader;
@@ -91,11 +92,24 @@ class TelemetrySession : public QObject, public QQmlParserStatus {
 	// How often the TelemetryFields of this session are read, in milliseconds,
 	// unless one says its own interval.
 	Q_PROPERTY(int fieldInterval READ fieldInterval WRITE setFieldInterval NOTIFY fieldIntervalChanged)
+	// The device's arrays of numbers that a TelemetryArray can read and a
+	// picture can show, by their paths, as they stand in the Device tree; an
+	// array inside a struct too, and each row of a matrix. Empty with no device,
+	// the first 1,024 of a device that has more. May still change.
+	Q_PROPERTY(QStringList arrayPaths READ arrayPaths NOTIFY arrayPathsChanged)
 	// The SDK's session, for everything this does not repeat: files, the
 	// device's identity, what it supports.
 	Q_PROPERTY(telemetry::integration::qt::ConnectionSession* connection READ connection CONSTANT)
 public:
 	explicit TelemetrySession(QObject* parent = nullptr);
+	// For a program in C++ that has its connection, its binding and a provider
+	// already: the same elements and panels over them (a TelemetryArrayPanel, a
+	// TelemetryField). The program opens and closes that connection, so open()
+	// here is refused and close() does nothing; allowChanges and the binding's
+	// mutationsAllowed are one; all three outlive this object.
+	// May still change.
+	TelemetrySession(integration::qt::ConnectionSession& connection, QtConnectionBinding& binding,
+	                 DynamicConfiguratorProvider& provider, QObject* parent = nullptr);
 	~TelemetrySession() override;
 
 	QString host() const;
@@ -114,6 +128,7 @@ public:
 	void setWatchPaths(const QStringList& paths);
 	int fieldInterval() const;
 	void setFieldInterval(int milliseconds);
+	QStringList arrayPaths() const;
 	bool connected() const;
 	bool connecting() const;
 	QString problem() const;
@@ -143,6 +158,8 @@ Q_SIGNALS:
 	void allowChangesChanged();
 	void watchPathsChanged();
 	void fieldIntervalChanged();
+	// May still change.
+	void arrayPathsChanged();
 	void stateChanged();
 	void deviceChanged();
 	void missingChanged();
@@ -162,6 +179,8 @@ private:
 	// What one element names and this device does not have; none once it goes.
 	void lacks(const QObject* element, const QStringList& paths);
 	void putWatchPaths();
+	void findArrays();
+	void followChanges();
 	// The reader behind this session's elements, made with the first.
 	ValueReader* reader();
 	ArrayReader* arrays();
@@ -171,10 +190,19 @@ private:
 	QStringList missing_;
 	bool missingQueued_ = false;
 	// In the order they are made: each is over the one before, and goes first.
-	integration::qt::ConnectionSession session_;
-	QtConnectionBinding binding_{&session_};
-	// A close waits for the line to go quiet (the shared piece the client uses too).
-	QuietClose quiet_{&session_};
+	struct Own {
+		integration::qt::ConnectionSession session;
+		QtConnectionBinding binding{&session};
+		// A close waits for the line to go quiet (the shared piece the client uses too).
+		QuietClose quiet{&session};
+	};
+	TelemetrySession(std::unique_ptr<Own> own, QObject* parent);
+	void prepare();
+
+	// Null when the connection is the program's.
+	const std::unique_ptr<Own> own_;
+	integration::qt::ConnectionSession& session_;
+	QtConnectionBinding& binding_;
 	DynamicConfiguratorProvider* provider_ = nullptr;
 	ValueReader* reader_ = nullptr;
 	ArrayReader* arrays_ = nullptr;
@@ -183,7 +211,9 @@ private:
 	// Why the last attempt ended, while it is made again (problem).
 	QString lastProblem_;
 	bool openedAnew_ = false;
-	QStringList watchPaths_;
+	QStringList watchPaths_, arrayPaths_;
+	// The device they were found on.
+	std::weak_ptr<integration::qt::ConnectionStorage> arraysOf_;
 	QPointer<TelemetryLink> link_;
 	int port_ = 5577, fieldInterval_ = 500;
 	QTimer again_;

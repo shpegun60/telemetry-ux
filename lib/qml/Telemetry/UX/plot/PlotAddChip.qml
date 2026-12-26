@@ -3,10 +3,10 @@
 // turns it into the one "+" row (PathAddRow) with the Plot's mask - groups,
 // Fields and values a curve can draw - at least 18 × the body size, on a line
 // of its own when the row has no room. What it plots is read for the Plot
-// where the Watchlist does not read it (RD-1a), as a drop is. The line under it shows the colour the next
-// curve takes, the Plot's next free palette place; past 8 curves it warns,
-// and plotting them in a new Plot (Ctrl+Enter) is offered, off with its
-// reason while the window has one Plot. Full, the chip says "16 of 16" and
+// where the Watchlist does not read it (RD-1a), as a drop is. The line under
+// it shows the colour the next curve takes, the Plot's next free palette
+// place; past 8 curves it warns, and where the host has several Plots a new
+// one is offered for them (Ctrl+Enter). Full, the chip says "16 of 16" and
 // opens to why. With no device it is off and says so. MIT.
 import QtQuick
 import QtQuick.Controls
@@ -16,14 +16,21 @@ FocusScope {
     id: chip
     objectName: "plotAddChip"
     // The TracePlot it is in, the PlotFeed it adds to, and the provider, which
-    // lists the paths typed (a PathCompletionSource) and may be left out: the
-    // feed defaults from it.
+    // lists the paths typed (a PathCompletionSource; it may be the feed itself)
+    // and may be left out: the feed defaults from it.
     required property var tracePlot
     property var provider: null
     property PlotFeed plot: provider && provider.plot ? provider.plot : null
-    // The host has several Plots (LP-2): Ctrl+Enter plots in a new one.
+    // The host has several Plots (LP-2): Ctrl+Enter plots in a new one. Where it
+    // has not, Ctrl+Enter is Enter and nothing speaks of new Plots.
     property bool newPlotAvailable: false
     signal newPlot(var lines)
+    // The picked row's path, or what is typed, as Enter takes it.
+    function inNewPlot() {
+        const row = addRow.rowAt(addRow.highlighted)
+        chip.newPlot([row ? row.path : addRow.text])
+        addRow.clear()
+    }
     readonly property bool usable: !!plot && plot.canAdd && plot.connected
     readonly property int plotted: tracePlot && tracePlot.plotted ? tracePlot.plotted.length : 0
     readonly property int limit: tracePlot ? tracePlot.traceLimit : 16
@@ -149,7 +156,8 @@ FocusScope {
             restText: qsTr("Value")
             placeholderText: qsTr("power/phaseA/Voltage, or a group")
             accessibleName: qsTr("Plot a value")
-            accessibleDescription: qsTr("Type a path. Tab completes a segment; Enter plots it, or every value of a group, and adds it to the Watchlist.")
+            accessibleDescription: qsTr("Type a path. Tab completes a segment; Enter plots it, or every value of a group.")
+            heldBelow: newPlotLink.visible ? newPlotLink.height : 0
             idleWords: chip.full ? qsTr("This Plot is full: take a curve off with ×.") : ""
             onLeaveUp: chip.tracePlot.forceActiveFocus()
             adapter: QtObject {
@@ -165,45 +173,22 @@ FocusScope {
                 }
                 // Ctrl+Enter: in a new Plot, where the host has several.
                 function ctrlEnter(check) {
-                    if (check.status !== "adds")
+                    if (check.status !== "adds" || !chip.newPlotAvailable)
                         return false
-                    if (!chip.newPlotAvailable) {
-                        chip.tracePlot.tell(qsTr("A new Plot needs several Plots in the window; this window has one. Enter plots here."), "refusal")
-                        return true
-                    }
-                    chip.newPlot([addRow.text])
-                    addRow.clear()
+                    chip.inNewPlot()
                     return true
                 }
             }
         }
-        // Past 8 curves: a new Plot for them, off with its reason while the
-        // window has one Plot.
-        RowLayout {
-            objectName: "plotAddNewPlotRow"
-            visible: addRow.check.newPlot === true
+        // Past 8 curves: a new Plot for them.
+        LinkButton {
+            id: newPlotLink
+            objectName: "plotAddNewPlot"
+            visible: chip.newPlotAvailable && addRow.check.newPlot === true
             Layout.leftMargin: addRow.textX
-            spacing: Type.tight
-            LinkButton {
-                objectName: "plotAddNewPlot"
-                text: qsTr("Plot in a new Plot (Ctrl+Enter)")
-                enabled: chip.newPlotAvailable
-                font.pointSize: Type.caption
-                onClicked: {
-                    chip.newPlot([addRow.text])
-                    addRow.clear()
-                }
-            }
-            Label {
-                objectName: "plotAddNewPlotWhy"
-                visible: !chip.newPlotAvailable
-                Layout.fillWidth: true
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                text: qsTr("needs several Plots in the window, which come later")
-                font.pointSize: Type.caption
-                color: Theme.textMuted
-            }
+            text: qsTr("Plot in a new Plot (Ctrl+Enter)")
+            font.pointSize: Type.caption
+            onClicked: chip.inNewPlot()
         }
     }
 }

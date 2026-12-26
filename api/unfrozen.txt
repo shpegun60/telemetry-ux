@@ -7,6 +7,39 @@
 #
 # Taking a pattern out freezes its lines, for good: what is frozen cannot be put here.
 
+# The defaults under a table (1.4.0): no backend but the library's own answers them yet.
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method takeBackDefaults() -> int
+member Telemetry.UX Telemetry.UX/WatchLimits 1.0 method defaultsRefusal(rows: QVariantList) -> QString
+
+# Several Plots over one provider (1.4.0): the first program with several of them has yet to be joined to it.
+member Telemetry.UX Telemetry.UX/PlotFeed 1.0 method forPlot(traces: telemetry::ux::WatchTraces) -> telemetry::ux::PlotFeed
+member Telemetry.UX Telemetry.UX/TreeDrops 1.0 method forPlot(traces: telemetry::ux::WatchTraces) -> telemetry::ux::TreeDrops
+qml Telemetry.UX TracePlot.qml property bool newPlotAvailable
+qml Telemetry.UX TracePlot.qml signal newPlot*
+# Why a parameter set's values cannot go to the Batch (1.4.0), as the defaults' above.
+member Telemetry.UX Telemetry.UX/WatchSets 1.0 method savedRefusal(rows: QVariantList) -> QString
+
+# The arrays as pictures (1.4.0): until somebody has looked at a wave and a spectrum of a device of their own with them.
+header Telemetry/TelemetryArrayStep.hpp
+member Telemetry Telemetry/TelemetryArray 1.0 property active: bool
+member Telemetry Telemetry/TelemetryArray 1.0 property readAt: QDateTime readonly
+member Telemetry Telemetry/TelemetryArray 1.0 signal activeChanged()
+member Telemetry Telemetry/TelemetryArray 1.0 method textAt(*
+member Telemetry Telemetry/TelemetryArrayStep *
+member Telemetry Telemetry/TelemetrySession 1.0 property arrayPaths: *
+member Telemetry Telemetry/TelemetrySession 1.0 signal arrayPathsChanged()
+type Telemetry Telemetry/TelemetryArrayStep *
+qml Telemetry TelemetryArrayPanel.qml *
+qmldir Telemetry TelemetryArrayPanel *
+qmldir Telemetry internal ArrayChooser *
+
+# "Show as a picture" in the panels' menus asks the program (1.4.0): until a program has listened.
+qml Telemetry.UX EndpointTreePanel.qml signal arrayPictureRequested(*
+qml Telemetry.UX EndpointPanel.qml signal arrayPictureRequested(*
+qml Telemetry.UX WatchlistPanel.qml signal arrayPictureRequested(*
+member Telemetry.UX Telemetry.UX/Listeners *
+type Telemetry.UX Telemetry.UX/Listeners *
+
 # A program of one's own for one device: until its first owner has worked with one. What is in
 # Program.hpp and telemetry_program() of CMake have no line of their own here.
 header Telemetry/Program.hpp

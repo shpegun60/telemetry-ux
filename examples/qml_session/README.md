@@ -13,6 +13,12 @@ TelemetryWindow {
 }
 ```
 
+One line more, and the device's arrays are pictures in it, a wave as a line and a spectrum as bars:
+
+```qml
+TelemetryArrayPanel { session: dev; path: "scope/Samples" }
+```
+
 `import Telemetry` brings the connection, a window in the panels' colours, every
 panel, and the elements a widget of your own binds to: values, Commands and Services,
 plots, arrays. [A device's program in QML](../../doc/QmlElements.md) has them all.

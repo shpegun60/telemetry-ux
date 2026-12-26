@@ -21,6 +21,12 @@
 namespace telemetry::ux {
 using namespace telemetry::recording;
 
+namespace {
+// The reads kept until the file takes them, up to 32 values and about 1 KiB each: the longest
+// list of values four times over.
+constexpr qsizetype mostHeld = 1024;
+} // namespace
+
 // What the device now connected gives, and the file it goes to. A run is one
 // device's: the connection back, or other paths, is another session of it.
 class TelemetryRecorder::Client final : public ReadingClient {
@@ -41,6 +47,7 @@ public:
 	void placed(const QList<PathValue>& placed) override
 	{
 		forget();
+		since_ = WatchTimestamp::now();
 		const auto storage = owner_.session() ? owner_.session()->connection()->storage() : nullptr;
 		if (storage && storage->schema.valid()) {
 			RecordedValues values(*storage);
@@ -59,9 +66,11 @@ public:
 
 	void arrived(const WatchFrame& frame) override
 	{
-		if (!begun_ || owner_.store_.progress().state != RecordingStore::State::Recording)
+		// A reading may be answered in one turn and arrive in the next: none of a
+		// time before its run began is in it.
+		if ((!holds_ && !writes()) || (begun_ && frame.completed.monotonicNs < origin_))
 			return;
-		auto out = recordedFrame(frame, session_);
+		auto out = recordedFrame(frame, 0);
 		// Others on this session may have it read more often: each value is kept
 		// at this one's pace, a little early rather than skipped.
 		const qint64 pace = qint64(owner_.interval_) * 900'000;
@@ -83,27 +92,56 @@ public:
 			return;
 		std::fill(out.rows.begin() + count, out.rows.end(), RecordedRow{});
 		out.count = count;
-		out.sequence = ++sequence_;
 		if (out.startedNs > out.completedNs)
 			out.startedNs = out.completedNs;
-		const auto taken = owner_.store_.submit(out);
-		if (taken == RecordingStore::Submission::Refused)
-			owner_.end(tr("A read could not be recorded."));
-		else if (taken == RecordingStore::Submission::RetainedAtCapacity || !owner_.store_.hasCapacity())
-			owner_.end(tr("The disk does not keep up with the recording."));
+		if (!begun_ && frame.completed.monotonicNs < since_.monotonicNs)
+			since_ = frame.completed;
+		// The oldest goes first: the gap before this session is longer by it.
+		if (held_.size() == mostHeld)
+			held_.removeFirst();
+		held_.append(out);
+		write();
 	}
 
-	// Into the file: a new run, or a session more of the one being written.
+	// Whether what is read and has no place in the file yet is kept for it: while it is not
+	// known yet whose it is, and while the file is being opened or the run before is ending.
+	void hold(bool holds)
+	{
+		if (holds && !holds_)
+			since_ = WatchTimestamp::now();
+		holds_ = holds;
+		if (!holds)
+			held_.clear();
+	}
+
+	// What was read goes into the file, in the order it came.
+	void write()
+	{
+		if (!writes())
+			return;
+		auto held = std::exchange(held_, {});
+		for (auto& out : held) {
+			out.session = session_;
+			out.sequence = ++sequence_;
+			const auto taken = owner_.store_.submit(out);
+			if (taken == RecordingStore::Submission::Refused)
+				return owner_.end(tr("A read could not be recorded."));
+			if (taken == RecordingStore::Submission::RetainedAtCapacity || !owner_.store_.hasCapacity())
+				return owner_.end(tr("The disk does not keep up with the recording."));
+		}
+	}
+
+	// Into the file: a new run, or a session more of the one being written. It
+	// began when its values were asked for, not now: some may be read already.
 	bool begin(const QString& folder, const QString& name)
 	{
-		const auto now = WatchTimestamp::now();
 		RecordedSession session;
 		session.nativeSession = QString::number(native_);
 		session.admission = QString::number(admission_);
 		session.fingerprint.resize(8);
 		qToLittleEndian<quint64>(fingerprint_, session.fingerprint.data());
-		session.utcMs = now.utcMs;
-		session.monotonicNs = now.monotonicNs;
+		session.utcMs = since_.utcMs;
+		session.monotonicNs = since_.monotonicNs;
 		session.fields = fields_;
 		if (owner_.store_.progress().state == RecordingStore::State::Recording) {
 			session.key = session_ + 1;
@@ -121,21 +159,26 @@ public:
 		context.runId = owner_.runId_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
 		context.sourceId = device_.isEmpty() ? QStringLiteral("connection-%1").arg(context.runId) : device_;
 		context.sourceConfidence = device_.isEmpty() ? QStringLiteral("connection-local") : QStringLiteral("device");
-		context.startedUtcMs = now.utcMs;
-		context.monotonicOriginNs = now.monotonicNs;
+		context.startedUtcMs = since_.utcMs;
+		context.monotonicOriginNs = origin_ = since_.monotonicNs;
 		context.initialSession = std::move(session);
 		recorded_ = {device_, fingerprint_, folder, name};
 		return begun_ = owner_.store_.start(std::move(context));
 	}
 
 	// Its values are known, and so is who it is: the device says its name a
-	// moment after it connects, and a run is one device's.
+	// moment after it connects, and a run is one device's. A connection that
+	// has ended has no name any more, while its values are here until the
+	// session's reader has looked: it is not a device without a name.
 	[[nodiscard]] bool ready()
 	{
 		using Identity = integration::qt::ConnectionSession::IdentityState;
 		if (fields_.isEmpty() || !owner_.session())
 			return false;
 		const auto& connection = *owner_.session()->connection();
+		const auto storage = connection.storage();
+		if (!storage || storage->inspector.session() != native_)
+			return false;
 		const auto state = connection.identityState();
 		if (state == Identity::Reading)
 			return false;
@@ -152,12 +195,14 @@ public:
 		types_.clear();
 		kept_.clear();
 		fields_.clear();
+		held_.clear();
 		begun_ = false;
 	}
 	// The run has ended, or is ending: what comes next is another.
 	void over()
 	{
-		begun_ = false;
+		if (std::exchange(begun_, false) && held_.isEmpty())
+			since_ = WatchTimestamp::now();
 	}
 	// What is being written is of this device and to this file.
 	[[nodiscard]] bool same(const QString& folder, const QString& name) const
@@ -170,6 +215,10 @@ public:
 	}
 
 private:
+	[[nodiscard]] bool writes() const
+	{
+		return begun_ && owner_.store_.progress().state == RecordingStore::State::Recording;
+	}
 	struct Run {
 		QString device;
 		quint64 fingerprint = 0;
@@ -180,12 +229,18 @@ private:
 	QVector<RecordedField> fields_;
 	QHash<quint64, WatchValueType> types_;
 	QHash<quint64, qint64> kept_;
+	// Read and not in the file yet, without their session and number.
+	QList<RecordedFrame> held_;
+	// Since when what is read is of the session being written, or of the next.
+	WatchTimestamp since_;
+	// When the run began.
+	qint64 origin_ = 0;
 	QString device_;
 	quint64 fingerprint_ = 0, admission_ = 0;
 	quint32 native_ = 0;
 	Run recorded_;
 	qint64 session_ = 0, sequence_ = 0;
-	bool begun_ = false;
+	bool begun_ = false, holds_ = false;
 };
 
 TelemetryRecorder::TelemetryRecorder(QObject* parent) : SessionElement(parent), client_(std::make_unique<Client>(*this))
@@ -278,6 +333,7 @@ void TelemetryRecorder::look()
 		client_->over();
 		(void)store_.stop(reason);
 	};
+	client_->hold(wished && placed && !retry_.isActive());
 	if (!wished) {
 		said_.clear();
 		retry_.stop();
@@ -286,13 +342,19 @@ void TelemetryRecorder::look()
 		stop(QStringLiteral("another file"));
 	} else if (writes && !client_->sameFile(folder, name)) {
 		stop(QStringLiteral("another file"));
-	} else if (writes && client_->ready() && !client_->same(folder, name)) {
-		stop(QStringLiteral("another device"));
-	} else if (client_->ready() && !client_->begun() && progress.state != Is::Starting && progress.state != Is::Draining &&
-	           !retry_.isActive() && !client_->begin(folder, name)) {
-		said_ = tr("The recording could not be begun.");
-		retry_.start();
+	} else if (!client_->begun() && client_->ready()) {
+		// Asked once of each connection and each list of values: what is
+		// being recorded is of the device it was begun with.
+		if (writes && !client_->same(folder, name)) {
+			stop(QStringLiteral("another device"));
+		} else if (progress.state != Is::Starting && progress.state != Is::Draining && !retry_.isActive() &&
+		           !client_->begin(folder, name)) {
+			said_ = tr("The recording could not be begun.");
+			retry_.start();
+			client_->hold(false);
+		}
 	}
+	client_->write();
 	if (progress.state == Is::Recording && client_->begun())
 		said_.clear();
 	deviceProblem_ = problem;
