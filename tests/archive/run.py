@@ -736,8 +736,8 @@ def folder_checks(archive, work):
     expect(code == 0 and f'Press Enter for {desk.root / "First"},' in said and 'Second' in (desk.home / 'Telemetry/libraries.json').read_text(encoding='utf8'), 'it is noted when it is whole', said)
 
     # --- No room for one of its own notes: said, and the next start is not in its own way.
-    for name in ('made-by-install.json', 'built-files.json', 'ready.json', 'old-files.json'):
-        desk = Desk(archive, work / ('room ' + name))
+    for at, name in enumerate(('made-by-install.json', 'built-files.json', 'ready.json', 'old-files.json')):
+        desk = Desk(archive, work / f'room{at}')
         theirs.ours(desk, None)
         before, desk.stamp = tree(desk.target), 'newer'
         with once('write_text', OSError(28, 'No space left on device'), in_new(name)) as done:
