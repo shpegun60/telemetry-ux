@@ -630,6 +630,9 @@ void oneAtATime()
 	CHECK(waves == wavesBefore && spectra == spectraBefore && frames == framesBefore);
 	bench.panel->setProperty("paused", true); // one reading of the last, and no more
 	relay.hold(false);
+	// That answer took most of a second: as long the line is the others', for one never asked for too.
+	QTest::qWait(250);
+	CHECK(spectra == spectraBefore);
 	CHECK(await([&] { return bench.array().available(); }) && bench.array().count() == int(length / 2));
 	QTest::qWait(300);
 	CHECK(waves == wavesBefore && spectra == spectraBefore + 1 && frames == framesBefore);
@@ -783,6 +786,16 @@ void chooser()
 	CHECK(opened());
 	QTest::keyClick(bench.window, Qt::Key_Escape);
 	CHECK(await([&] { return !opened(); }) && bench.panel->property("path").toString() == QStringLiteral("bank/Channels[14].wave") && button->hasActiveFocus());
+	// A whole path is that array, also where others before it have it in theirs.
+	button->setProperty("paths", QStringList{QStringLiteral("scope/Samples10"), QStringLiteral("scope/Samples1"), QStringLiteral("scope/Samples")});
+	QTest::keyClick(bench.window, Qt::Key_Space);
+	CHECK(await(opened));
+	bench.type(QStringLiteral("scope/samples1"));
+	CHECK(child("arrayList")->property("count").toInt() == 2 && child("arrayList")->property("currentIndex").toInt() == 1);
+	QTest::keyClick(bench.window, Qt::Key_Backspace);
+	CHECK(child("arrayList")->property("count").toInt() == 3 && child("arrayList")->property("currentIndex").toInt() == 2);
+	QTest::keyClick(bench.window, Qt::Key_Return);
+	CHECK(await([&] { return !opened(); }) && bench.panel->property("path").toString() == QStringLiteral("scope/Samples"));
 }
 
 // "Show as a picture" on an array's row, or on a number of one, in the three
@@ -920,7 +933,12 @@ void programsOwn()
 	qt::ConnectionSession connection;
 	ux::QtConnectionBinding binding{&connection};
 	auto* provider = binding.createProvider();
+	binding.setMutationsAllowed(true);
 	auto session = std::make_unique<ux::TelemetrySession>(connection, binding, *provider);
+	// Whether the device may be changed is one answer, whoever gives it.
+	unsigned told = 0;
+	QObject::connect(session.get(), &ux::TelemetrySession::allowChangesChanged, [&told] { ++told; });
+	CHECK(session->allowChanges() && told == 0);
 	QQmlApplicationEngine engine;
 	engine.setInitialProperties({{QStringLiteral("dev"), QVariant::fromValue(session.get())}});
 	engine.loadData(R"(
@@ -940,6 +958,12 @@ TelemetryWindow {
 	CHECK(!session->open() && session->problem() == QStringLiteral("The program opens this connection itself.") && !connection.connecting());
 	CHECK(connection.connectTcpReference(QStringLiteral("127.0.0.1"), device.listener.port()));
 	CHECK(await([&] { return array.available(); }) && session->connected() && session->arrayPaths().size() == 12);
+	// What was refused before is no word on the connection there is now.
+	CHECK(session->problem().isEmpty() && session->status() == ux::Status::Ok);
+	session->setAllowChanges(false);
+	CHECK(!binding.mutationsAllowed() && !session->allowChanges() && told == 1);
+	binding.setMutationsAllowed(true);
+	CHECK(session->allowChanges() && told == 2);
 	session->close();
 	QTest::qWait(100);
 	CHECK(connection.ready() && array.available());

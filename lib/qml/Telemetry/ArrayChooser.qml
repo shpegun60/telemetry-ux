@@ -120,7 +120,6 @@ Basic.AbstractButton {
                 placeholderText: qsTr("Part of its path")
                 Accessible.name: qsTr("Find an array by a part of its path")
                 Accessible.description: popup.words
-                onTextEdited: list.currentIndex = 0
                 onAccepted: popup.takeCurrent()
                 Keys.onUpPressed: list.decrementCurrentIndex()
                 Keys.onDownPressed: list.incrementCurrentIndex()
@@ -145,6 +144,12 @@ Basic.AbstractButton {
                 boundsBehavior: Flickable.StopAtBounds
                 model: popup.matches
                 currentIndex: 0
+                // The array whose whole path is typed, or else the first.
+                onModelChanged: {
+                    const typed = find.text.trim(), low = typed.toLowerCase()
+                    const whole = popup.matches.indexOf(typed)
+                    currentIndex = Math.max(0, whole >= 0 ? whole : popup.matches.findIndex(path => path.toLowerCase() === low))
+                }
                 highlightMoveDuration: 0
                 keyNavigationEnabled: false
                 ScrollBar.vertical: ScrollBar {}

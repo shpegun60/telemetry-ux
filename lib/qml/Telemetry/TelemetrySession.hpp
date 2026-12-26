@@ -91,7 +91,8 @@ public:
 	// For a program in C++ that has its connection, its binding and a provider
 	// already: the same elements and panels over them (a TelemetryArrayPanel, a
 	// TelemetryField). The program opens and closes that connection, so open()
-	// here is refused and close() does nothing; all three outlive this object.
+	// here is refused and close() does nothing; allowChanges and the binding's
+	// mutationsAllowed are one; all three outlive this object.
 	// May still change.
 	TelemetrySession(integration::qt::ConnectionSession& connection, QtConnectionBinding& binding,
 	                 DynamicConfiguratorProvider& provider, QObject* parent = nullptr);
@@ -155,6 +156,7 @@ private:
 	void keep();
 	void putWatchPaths();
 	void findArrays();
+	void followChanges();
 	// The reader behind this session's elements, made with the first.
 	ValueReader* reader();
 	ArrayReader* arrays();

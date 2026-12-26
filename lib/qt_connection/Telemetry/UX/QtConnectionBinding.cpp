@@ -561,8 +561,13 @@ QString QtConnectionBinding::problem() const
 
 bool QtConnectionBinding::mutationsAllowed() const
 {
+	return connected() && programAllows();
+}
+
+bool QtConnectionBinding::programAllows() const
+{
 	const auto* registry = dynamic_cast<const ConnectionViews*>(views_.data());
-	return connected() && registry && registry->allowed;
+	return registry && registry->allowed;
 }
 
 void QtConnectionBinding::setMutationsAllowed(bool allowed)

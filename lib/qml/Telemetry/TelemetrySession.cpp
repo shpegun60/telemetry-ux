@@ -33,8 +33,11 @@ TelemetrySession::TelemetrySession(std::unique_ptr<Own> own, QObject* parent)
 
 TelemetrySession::TelemetrySession(ConnectionSession& connection, QtConnectionBinding& binding, DynamicConfiguratorProvider& provider,
                                    QObject* parent)
-    : QObject(parent), session_(connection), binding_(binding), provider_(&provider)
+    : QObject(parent), session_(connection), binding_(binding), provider_(&provider), allowChanges_(binding.programAllows())
 {
+	// An open() that was refused here says nothing of a connection the program has made since.
+	connect(&session_, &ConnectionSession::stateChanged, this, [this] { refusal_.clear(); });
+	connect(&binding_, &QtConnectionBinding::stateChanged, this, &TelemetrySession::followChanges);
 	begin();
 	findArrays();
 }
@@ -114,6 +117,18 @@ void TelemetrySession::setAllowChanges(bool allowed)
 	const Telling tell(*this);
 	binding_.setMutationsAllowed(allowed);
 	tell(&TelemetrySession::allowChangesChanged);
+}
+
+// The program gave its word to the binding: it is this session's too.
+void TelemetrySession::followChanges()
+{
+	const bool allowed = binding_.programAllows();
+	if (allowChanges_ == allowed)
+		return;
+	allowChanges_ = allowed;
+	if (reader_)
+		reader_->allow(allowed);
+	Q_EMIT allowChangesChanged();
 }
 
 QStringList TelemetrySession::watchPaths() const

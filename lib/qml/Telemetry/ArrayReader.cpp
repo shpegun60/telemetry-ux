@@ -152,7 +152,7 @@ void ArrayReader::look()
 				at->state.problem.clear();
 				tell(path);
 			}
-		} else if (const auto due = at->begunMs ? std::max(at->begunMs + interval, freeMs_) : now; due > now) {
+		} else if (const auto due = std::max(at->begunMs ? at->begunMs + interval : now, freeMs_); due > now) {
 			wake(due - now);
 		} else if (!known(path, *at, storage)) {
 			// It names no array. Said again at its pace: another device may have one there.
@@ -252,14 +252,15 @@ void ArrayReader::answered(const std::shared_ptr<Reply>& reply)
 	if (out_ != reply)
 		return;
 	out_.reset();
+	const auto storage = session_.connected() ? session_.connection()->storage() : nullptr;
+	// It had the line this long, whatever came of it.
 	const auto now = nowMs();
-	freeMs_ = reply->held ? now + (now - reply->begunMs) : 0;
+	freeMs_ = reply->storage == storage ? now + (now - reply->begunMs) : 0;
 	later();
 	const auto at = entries_.find(reply->path);
 	if (at == entries_.end() || at->asked != reply)
 		return;
 	at->asked.reset();
-	const auto storage = session_.connected() ? session_.connection()->storage() : nullptr;
 	// Another admission's answer is no number of this device's.
 	if (reply->storage != storage)
 		return;

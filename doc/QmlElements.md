@@ -113,7 +113,7 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 
 A program in C++ that has its connection already makes one over it, for the elements and panels that ask for a
 session: `TelemetrySession session{connection, binding, *provider};`. It opens and closes nothing then; the program does,
-and what it was given has to outlive it. **This way may still change.**
+its `allowChanges` is the binding's `setMutationsAllowed()`, and what it was given has to outlive it. **This way may still change.**
 
 ### Over a serial port
 
