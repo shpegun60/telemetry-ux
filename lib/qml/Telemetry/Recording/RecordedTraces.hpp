@@ -255,7 +255,7 @@ private:
         std::vector<TraceReading> overview;
         qint64 overviewThroughNs = 0;
         qint64 pieceNs = 0; // the time of one bucket of the overview; 0 for a state's changes
-        qint64 rows = 0;          // readings known of the value
+        qint64 rows = 0;          // readings through overviewThroughNs
         // Every reading since overviewThroughNs, as Follow adds them.
         std::vector<TraceReading> tail;
         qint64 lastNs = 0;        // the newest reading read

@@ -34,7 +34,7 @@ Compatible: an application changes nothing.
 - **The Watchlist has its turn beside a program that never pauses.** One that writes or reads again from every answer left no gap, and the Watchlist
   waited for one for as long as that went on; a `TelemetryField` that it reads for waited with it. Half an interval after a reading was due, and half a second
   at most, it takes its place behind what is on its way: one reading an interval, and no more. In a gap it goes at once, as before.
-  The last free of the queue's eight places it leaves alone: beside a program that keeps all eight it waits for a gap still. In C++, a host that adds a
+  The last free of the queue's eight places it leaves alone: beside a program that keeps seven or all eight it waits for a gap still. In C++, a host that adds a
   condition of its own to the `busy` of a `WatchlistSource` from `watchSource()` adds it to `held` too, or takes `held` away.
 - **A Batch of several transfers waits for room.** One that found the connection's room for requests taken by a large write stopped there; it goes on now.
 - **The Plot's *+ Value*** offers another Plot also for what this one has no free curve for, where the program has several
@@ -46,7 +46,7 @@ Compatible: an application changes nothing.
   `TraceView.canGlide` says which it is. *May still change.*
 - **What a long recording gives is said.** Past 16,384 readings of a value in view the curve has the first, lowest, highest and last of each piece of
   time, and just that was saved and copied: "Saved 5,888 readings" of 20,000. Now it says "Saved the lowest and highest of 20,000 readings to …. Zoom in for
-  every one.", and so do the end of the copied text and the name offered for the file; the file itself is a table as before. Measure took mean
+  every reading.", and so do the end of the copied text and the name offered for the file; the file itself is a table as before. Measure took mean
   and deviation from the same few, 3.4 where the mean was 1: they are marked `≈`, with the reason over the table. Zoomed in they are exact.
   `TraceView.measureRange()` has `held`, `heldNumbers` and `recorded` for it, `statistics()` has `thinned`, and a program that gives its own
   long runs says so in `WatchTraces::setRecorded()`. *These may still change.*

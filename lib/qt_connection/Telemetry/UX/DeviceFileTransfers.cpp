@@ -1240,20 +1240,26 @@ void DeviceFileTransfers::poll()
 				// Somebody wrote there while it waited or was read.
 				discard(job.file);
 				job.foundOther = true;
-				// A tab has no Retry: its button is Read again.
+				// Its tab has Read again and its row Retry: the words fit both.
 				end(job, State::Failed,
-				    job.opening ? job.place.there ? tr("The copy here was changed meanwhile and was kept. Read again replaces it.")
-				                                  : tr("A file came to its place meanwhile and was kept. Read again replaces it.")
+				    job.opening ? job.place.there ? tr("The copy here was changed meanwhile and was kept. Reading it again replaces it.")
+				                                  : tr("A file came to its place meanwhile and was kept. Reading it again replaces it.")
 				    : job.place.there ? tr("Not saved: the file there was changed meanwhile and was kept. Retry replaces it.")
 				                      : tr("Not saved: a file came there meanwhile and was kept. Retry replaces it."));
 			} else if (state == files::ReadState::Complete) {
 				const bool written = job.file.commit();
 				DeviceBytes::changed();
 				// Another download to the same place was asked for with this one.
-				if (written)
+				if (written) {
+					// By the names first: for two paths Qt asks the disk or the network, and hundreds may wait.
+					const QFileInfo placed(job.localFile);
 					for (const auto& other : jobs_)
-						if (!other->upload && other->active() && QFileInfo(other->localFile) == QFileInfo(job.localFile))
-							other->place = Job::Place::of(job.localFile);
+						if (!other->upload && other->active()) {
+							const QFileInfo place(other->localFile);
+							if (place.fileName().compare(placed.fileName(), Qt::CaseInsensitive) == 0 && place == placed)
+								other->place = Job::Place::of(job.localFile);
+						}
+				}
 				// A file read for the viewer: the device's bytes as read, kept in
 				// the device's folder the host named. Any other write of a copy
 				// with a record removes it, since it would no longer be true.

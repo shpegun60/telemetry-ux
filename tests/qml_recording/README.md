@@ -74,9 +74,11 @@ Of a view of more readings than are drawn one by one, 20,000 of a number, what i
 and measured are the lowest and highest of each piece of time: the message, the end of the copied
 text, the name offered for the file, the count over the measurements and the mean and deviation say
 so with the number of readings, the file is a table alone, and ten minutes of it are every reading
-with the true mean and not a word more. A part of the view says about how many; a state, two values
-of which one is there whole, and every run on one axis have their own words. Five hours out of forty,
-a reading a second, are a line in every column of pixels, but for twenty minutes in which nothing was read.
+with the true mean and not a word more. A part of the view says no number, for it would be a guess; a
+state, two values of which one is there whole, and every run on one axis have their own words. In a
+recording that grows what came since is counted once, and is there reading by reading, of a state too.
+Five hours out of forty, a reading a second, are a line in every column of pixels, but for twenty
+minutes in which nothing was read.
 
 The list of runs of a recording that is being written is read again every three seconds; in a
 file whose reading takes longer than that (a driver that waits, put in for this) it is brought up

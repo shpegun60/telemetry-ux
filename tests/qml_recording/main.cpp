@@ -8,6 +8,7 @@
 #include <Telemetry/Recording/RecordingStore.hpp>
 #include <Telemetry/Recording/TelemetryHistory.hpp>
 #include <Telemetry/TelemetryField.hpp>
+#include <Telemetry/UX/TraceView.hpp>
 #include <integration/qt/DeviceListener.hpp>
 #include <integration/tcp/DeviceServer.hpp>
 #include <integration/telemetry/v3/IdentityFile.hpp>
@@ -1348,16 +1349,16 @@ TelemetryWindow {
 	const auto of = QStringLiteral("the lowest and highest of 20,000 readings");
 	takes();
 	CHECK(rows > 4000 && rows < 10000);
-	CHECK(saved == QStringLiteral("Saved ") + of + QStringLiteral(" to out.csv. Zoom in for every one."));
-	CHECK(copied == QStringLiteral("Copied ") + of + QStringLiteral(". Zoom in for every one."));
-	CHECK(note == QStringLiteral("These are ") + of + QStringLiteral(". Zoom in for every one."));
+	CHECK(saved == QStringLiteral("Saved ") + of + QStringLiteral(" to out.csv. Zoom in for every reading."));
+	CHECK(copied == QStringLiteral("Copied ") + of + QStringLiteral(". Zoom in for every reading."));
+	CHECK(note == QStringLiteral("These are ") + of + QStringLiteral(". Zoom in for every reading."));
 	CHECK(csvName().endsWith(QStringLiteral(" (not every reading).csv")));
 	plot->setProperty("measuring", true);
 	QTest::qWait(200);
 	std::printf("  %s\n  %s\n  mean %s, deviation %s\n", qPrintable(words("plotMeasureRange")), qPrintable(words("plotMeasureHeld")),
 	            qPrintable(words("plotMeasure_mean")), qPrintable(words("plotMeasure_std")));
-	CHECK(words("plotMeasureRange").endsWith(QStringLiteral("%1 of 20,000 readings").arg(QLocale().toString(rows))));
-	CHECK(words("plotMeasureHeld") == QStringLiteral("Mean and Std dev marked \u2248 come from ") + of + QStringLiteral(", not from every one. Zoom in for the exact ones."));
+	CHECK(words("plotMeasureRange").endsWith(QStringLiteral("%1 rows of 20,000 readings").arg(QLocale().toString(rows))));
+	CHECK(words("plotMeasureHeld") == QStringLiteral("Mean and Std dev marked \u2248 come from ") + of + QStringLiteral(", not from every reading. Zoom in for the exact ones."));
 	CHECK(words("plotMeasure_mean").startsWith(QChar(0x2248)) && words("plotMeasure_std").startsWith(QChar(0x2248)));
 	CHECK(!words("plotMeasure_min").contains(QChar(0x2248)) && words("plotMeasure_max") == QStringLiteral("10"));
 	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
@@ -1378,23 +1379,23 @@ TelemetryWindow {
 	CHECK(copied == QStringLiteral("Copied %1 readings of 1 values.").arg(QLocale().toString(rows)) && !csvName().contains(QLatin1Char('(')));
 	CHECK(note.contains(QLatin1Char('\t')));
 
-	// Half an hour of its thirty-three minutes: about so many.
+	// Half an hour of its thirty-three minutes: how many of them is not known, and not guessed.
 	span(1800);
 	takes();
-	CHECK(saved == QStringLiteral("Saved the lowest and highest of about 18,000 readings to out.csv. Zoom in for every one."));
+	CHECK(saved == QStringLiteral("Saved the lowest and highest to out.csv. Zoom in for every reading."));
 
 	// A state is there with its changes, and its times are right; beside a number, and beside a value that is all there.
 	span(0);
 	CHECK(shows({mode}));
 	takes();
-	CHECK(rows < 100 && saved == QStringLiteral("Saved the changes among 20,000 readings to out.csv. Zoom in for every one."));
+	CHECK(rows < 100 && saved == QStringLiteral("Saved the changes among 20,000 readings to out.csv. Zoom in for every reading."));
 	CHECK(words("plotMeasureHeld").isEmpty());
 	CHECK(shows({level, mode}));
 	takes();
-	CHECK(saved == QStringLiteral("Saved the lowest and highest of a number and the changes of a state, out of 40,000 readings to out.csv. Zoom in for every one."));
+	CHECK(saved == QStringLiteral("Saved the lowest and highest of a number and the changes of a state, out of 40,000 readings to out.csv. Zoom in for every reading."));
 	CHECK(shows({level, slow}));
 	takes();
-	CHECK(saved == QStringLiteral("Saved the lowest and highest of 20,000 readings, and every reading of the rest to out.csv. Zoom in for every one."));
+	CHECK(saved == QStringLiteral("Saved the lowest and highest of 20,000 readings, and every reading of the rest to out.csv. Zoom in for every reading."));
 	CHECK(shows({slow}));
 	takes();
 	CHECK(rows == 200 && saved.startsWith(QStringLiteral("Saved 200 readings of 1 values")));
@@ -1406,7 +1407,112 @@ TelemetryWindow {
 	CHECK(await([&] { return !look.busy() && !look.loading() && look.watchTraces().count(level) > 0; }));
 	span(0);
 	takes();
-	CHECK(saved == QStringLiteral("Saved the lowest and highest of 40,000 readings to out.csv. Zoom in for every one."));
+	CHECK(saved == QStringLiteral("Saved the lowest and highest of 40,000 readings to out.csv. Zoom in for every reading."));
+}
+// The same of a run that is still being written: what came after it was read is there reading by reading, a state's too,
+// and is counted once. And no number is said where it would be a guess: the last hours of this run have few readings.
+void grownView(const QString& folder)
+{
+	const auto level = QStringLiteral("load/Level"), mode = QStringLiteral("load/Mode");
+	rec::RecordedSession session;
+	session.key = 1;
+	session.nativeSession = session.admission = QStringLiteral("1");
+	session.fingerprint = QByteArray(8, 'g');
+	session.monotonicNs = 1000;
+	session.fields.push_back({1, level, rec::RecordedScalar::F32, false});
+	session.fields.push_back({2, mode, rec::RecordedScalar::U8, true});
+	session.fields.back().labels = {{QByteArray(1, 0), QStringLiteral("Idle")}, {QByteArray(1, 1), QStringLiteral("Run")}};
+	session.fields[0].endpoint = 1;
+	session.fields[1].endpoint = 2;
+	rec::RecordingContext context;
+	context.folder = folder;
+	context.file = QStringLiteral("grown.sqlite");
+	context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+	context.sourceId = QStringLiteral("local_1");
+	context.sourceConfidence = QStringLiteral("connection-local");
+	context.startedUtcMs = session.utcMs = 1'763'200'000'000;
+	context.monotonicOriginNs = 1000;
+	context.initialSession = session;
+	rec::RecordingStore store;
+	CHECK(store.start(context) && reaches(store, rec::RecordingStore::State::Recording));
+	qint64 sequence = 0, atMs = 0;
+	const auto writes = [&](int count, qint64 stepMs) {
+		for (int i = 0; i < count; ++i) {
+			atMs += stepMs;
+			rec::RecordedFrame frame;
+			frame.sequence = ++sequence;
+			frame.session = 1;
+			frame.startedNs = frame.completedNs = 1000 + atMs * 1'000'000;
+			frame.utcMs = context.startedUtcMs + atMs;
+			frame.count = 2;
+			const float value = sequence % 10 ? 0.0F : 10.0F;
+			frame.rows[0].field = 1;
+			frame.rows[0].width = 4;
+			std::memcpy(frame.rows[0].raw.data(), &value, 4);
+			frame.rows[1].field = 2;
+			frame.rows[1].width = 1;
+			frame.rows[1].raw = {quint8(sequence / 1000 % 2)};
+			const auto queued = [&] { return store.submit(frame) == rec::RecordingStore::Submission::Queued; };
+			CHECK(queued() || (written(store) && queued()));
+		}
+		CHECK(written(store));
+	};
+	writes(20000, 100);
+	ManyTraces traces(folder);
+	CHECK(traces.open(context.file) && traces.settled());
+	traces.setLiveRunId(context.runId);
+	QQuickWindow window;
+	window.resize(800, 400);
+	ux::TraceView view;
+	view.setParentItem(window.contentItem());
+	view.setSize({800, 400});
+	window.show();
+	CHECK(QTest::qWaitForWindowExposed(&window));
+	view.setTraces(&traces.watchTraces());
+	traces.setView(&view);
+	const auto held = [&](const char* key = "held") { return view.measureRange().value(QLatin1String(key)).toString(); };
+	const auto span = [&](int seconds) {
+		view.choosePreset(seconds);
+		QTest::qWait(400);
+		return traces.settled();
+	};
+	const auto has = [&](const QString& path) { return traces.watchTraces().readings(path)->back().ns; };
+	CHECK(traces.add(level).isEmpty() && traces.settled() && span(0));
+	CHECK(held() == QStringLiteral("the lowest and highest of 20,000 readings"));
+	const auto before = has(level);
+	writes(3000, 100);
+	CHECK(await([&] { return has(level) >= before + 299'000'000'000; }) && traces.settled());
+	// Zoomed in and out again what is drawn is put together anew.
+	CHECK(span(600) && held().isEmpty() && span(0));
+	std::printf("  3,000 readings more: %s\n", qPrintable(held()));
+	CHECK(held() == QStringLiteral("the lowest and highest of 23,000 readings"));
+
+	// A state: those of its readings that came since are all there, and not only its changes.
+	traces.remove(level);
+	CHECK(traces.add(mode).isEmpty() && traces.settled() && span(0) && held() == QStringLiteral("the changes among 23,000 readings"));
+	const auto last = has(mode);
+	writes(2000, 100);
+	CHECK(await([&] { return has(mode) >= last + 199'000'000'000; }) && traces.settled() && span(60));
+	std::printf("  a state, its last minute: %d readings, \"%s\"\n", view.readingsInRange(), qPrintable(held()));
+	CHECK(view.readingsInRange() >= 600 && view.readingsInRange() <= 601 && held().isEmpty());
+	CHECK(span(0) && held() == QStringLiteral("the changes among 25,000 readings"));
+	traces.remove(mode);
+
+	// Hours with a reading now and then: those in view were as good as all there, and "about 17,000" was said of them.
+	writes(100, 200'000);
+	traces.refresh();
+	CHECK(traces.settled() && store.stop() && reaches(store, rec::RecordingStore::State::Finished));
+	ManyTraces after(folder);
+	CHECK(after.open(context.file) && after.settled() && after.add(level).isEmpty() && after.settled());
+	view.setTraces(&after.watchTraces());
+	after.setView(&view);
+	CHECK(span(0) && held() == QStringLiteral("the lowest and highest of 25,100 readings") && held("recorded") == QStringLiteral("25,100"));
+	view.choosePreset(600);
+	view.setProperty("spanSeconds", 19'000.0);
+	QTest::qWait(400);
+	CHECK(after.settled());
+	std::printf("  the last hours: %d rows, %s\n", view.readingsInRange(), qPrintable(held()));
+	CHECK(view.readingsInRange() < 100 && held() == QStringLiteral("the lowest and highest") && held("recorded").isEmpty());
 }
 // A saved Trend of a run whose values are still being read, and the user goes to another run, or
 // to every run, in that moment: it is plotted there, once, and nothing takes it or what the user
@@ -2765,6 +2871,7 @@ int main(int argc, char** argv)
 	    {"fails", ofMany([](const ManyValues& of) { fewReadings(of); readFails(of); })},
 	    {"why", ofMany([](const ManyValues& of) { fewReadings(of); saysWhy(of); })},
 	    {"long", inFolder(longView)},
+	    {"grown", inFolder(grownView)},
 	    {"slowfile", inFolder(slowFile)},
 	    {"days", inFolder(days)},
 	    {"uneven", wholly(inFolder(uneven))},

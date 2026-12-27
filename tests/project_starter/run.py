@@ -145,7 +145,8 @@ def main():
         starter = {Path(relative).name for relative in TEMPLATES if relative.startswith('examples/qt_device/')}
         check(set(hashes(device)) == starter, 'A program for a device is the files of its template and no other')
         cmake, begin = ((device / file).read_text(encoding='utf8') for file in ('CMakeLists.txt', 'main.cpp'))
-        version = '.'.join((ROOT / 'VERSION').read_text(encoding='ascii').split('.')[:2])
+        # The oldest that has what it uses: tests/qt_device holds it to the page and to VERSION.
+        version = re.search(r'find_package\(TelemetryUX (\S+)', (ROOT / 'examples/qt_device/CMakeLists.txt').read_text(encoding='utf8'))[1]
         for line in ('project(MyDevice LANGUAGES CXX)', 'qt_add_executable(mydevice main.cpp)', '    URI MyDevice\n',
                      'telemetry_program(mydevice CONNECTION Device.qml)', 'find_package(TelemetryUX ' + version + ' CONFIG'):
             check(line in cmake, 'The project carries the name asked for and the version it needs: ' + line)
