@@ -342,7 +342,8 @@ void panelNarrow(const QString& root)
 	for (const int width : widths) {
 		shown.size(width, 420);
 		good = await([&] { return stands("recording", width); }, 1000) && good;
-		kept += shown.window->activeFocusItem() == shown.seen("trendRunPicker");
+		// A turn after the control has its new place.
+		kept += await([&] { return shown.window->activeFocusItem() && shown.window->activeFocusItem() == shown.seen("trendRunPicker"); }, 1000);
 		words << QStringLiteral("%1 %2").arg(width).arg(shown.seen("historyStateWord") ? QStringLiteral("word") : QStringLiteral("sign"));
 	}
 	std::printf("the keys stayed on the run at %d of %d widths; the state: %s\n", kept, int(widths.size()), qPrintable(words.join(QStringLiteral(", "))));
