@@ -40,8 +40,8 @@ enum class Event {
 constexpr const char* eventNames[] = {"read again", "replace your copy", "change it again", "reconnect", "read at once", "cut", "another device", "another folder", "close the tab", "restart"};
 constexpr int eventCount = 10;
 
-enum class How { Nobody, Cancel, Beside, Replace, LateCancel, LateReplace };
-constexpr const char* howNames[] = {"nobody asks", "Cancel", "Beside", "Replace", "Cancel, late", "Replace, late"};
+enum class How { Nobody, Cancel, Replace, LateCancel, LateReplace };
+constexpr const char* howNames[] = {"nobody asks", "Cancel", "Replace", "Cancel, late", "Replace, late"};
 
 enum class When { AtRest, SameTurn, Halfway };
 constexpr const char* whenNames[] = {"", " in the same turn", " in the middle of it"};
@@ -59,8 +59,8 @@ QByteArray changedFrom(QByteArray bytes, char to)
 
 class Bench {
 public:
-	Bench(Change change, bool named, bool askFirst, How how)
-	    : change_(change), named_(named), askFirst_(askFirst), given_(how), address_(named ? Who::Pump : Who::Nameless)
+	Bench(Change change, bool named, How how)
+	    : change_(change), named_(named), given_(how), address_(named ? Who::Pump : Who::Nameless)
 	{
 		CHECK(dir_.isValid());
 	}
@@ -170,7 +170,6 @@ private:
 		session_ = std::make_unique<ux::TelemetrySession>();
 		session_->setPort(address_.port());
 		files().setFolder(folder(at_));
-		files().setAskFirst(askFirst_);
 		QObject::connect(session_.get(), &ux::TelemetrySession::stateChanged, &files(), [this] { ended_ = ended_ || !session_->connected(); });
 		QObject::connect(&files(), &Files::opening, &files(), [this](const QString&, const QString&, const QString&, bool apart) { beside += apart; });
 		if (how_ == How::Nobody)
@@ -182,8 +181,8 @@ private:
 		});
 		QObject::connect(&files(), &Files::asked, &files(), [this](const QVariantMap& question) {
 			++questions;
-			if (how_ == How::Cancel || how_ == How::Beside || how_ == How::Replace)
-				reply(question, how_ == How::Cancel ? Files::Cancel : how_ == How::Beside ? Files::Beside : Files::Replace);
+			if (how_ == How::Cancel || how_ == How::Replace)
+				reply(question, how_ == How::Cancel ? Files::Cancel : Files::Replace);
 		});
 	}
 
@@ -321,7 +320,7 @@ private:
 		QByteArray bytes;
 	};
 	const Change change_;
-	const bool named_, askFirst_;
+	const bool named_;
 	const How given_;
 	How how_ = How::Nobody;
 	Address address_;
@@ -342,10 +341,10 @@ private:
 	int changes_ = 0;
 };
 
-void every(Change change, bool named, bool askFirst, const std::vector<How>& hows)
+void every(Change change, bool named, const std::vector<How>& hows)
 {
 	for (const auto how : hows) {
-		Bench bench(change, named, askFirst, how);
+		Bench bench(change, named, how);
 		QElapsedTimer time;
 		time.start();
 		for (int first = 0; first < eventCount; ++first)
@@ -358,11 +357,11 @@ void every(Change change, bool named, bool askFirst, const std::vector<How>& how
 		            bench.beside, double(time.elapsed()) / 1000);
 		CHECK((bench.questions > 0) == (how != How::Nobody));
 		CHECK((bench.replaced > 0) == (how == How::Replace || how == How::LateReplace));
-		CHECK((bench.beside > 0) == (!askFirst || how == How::Beside));
+		CHECK(bench.beside > 0);
 	}
 }
 
-const std::vector<How> all{How::Nobody, How::Cancel, How::Beside, How::Replace, How::LateCancel, How::LateReplace};
+const std::vector<How> all{How::Nobody, How::Cancel, How::Replace, How::LateCancel, How::LateReplace};
 // Those that differ in what they risk.
 const std::vector<How> some{How::Nobody, How::Replace, How::LateReplace};
 } // namespace
@@ -370,12 +369,10 @@ const std::vector<How> some{How::Nobody, How::Replace, How::LateReplace};
 const std::vector<std::pair<const char*, void (*)()>>& files::copyScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> scenarios{
-	    {"copies", [] { every(Change::Disk, true, false, some); }},
-	    {"copies-ask-first", [] { every(Change::Disk, true, true, all); }},
-	    {"copies-tab", [] { every(Change::Tab, true, false, some); }},
-	    {"copies-edits", [] { every(Change::Edits, true, false, some); }},
-	    {"copies-edits-ask-first", [] { every(Change::Edits, true, true, some); }},
-	    {"copies-unknown", [] { every(Change::Unknown, true, false, some); }},
-	    {"copies-nameless", [] { every(Change::Disk, false, false, some); }}};
+	    {"copies", [] { every(Change::Disk, true, all); }},
+	    {"copies-tab", [] { every(Change::Tab, true, some); }},
+	    {"copies-edits", [] { every(Change::Edits, true, some); }},
+	    {"copies-unknown", [] { every(Change::Unknown, true, some); }},
+	    {"copies-nameless", [] { every(Change::Disk, false, some); }}};
 	return scenarios;
 }

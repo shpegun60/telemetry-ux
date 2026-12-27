@@ -19,9 +19,8 @@
  * "device versions/latest", and an earlier version that was another one is kept under the time it was read. So is a copy that
  * was changed and written to the device, once the device has another one: it may have forgotten that at its restart.
  *
- * What would be lost is asked about first: replaceCopy(), files that are there already where downloadInto() is to put
- * them, and where a program wants it (`askFirst`) open() too. One question at a time is the `question`, what is asked for
- * after it waits behind it, and whoever handles asked() shows it and answers. Where nobody does, the call is false and
+ * What would be lost is asked about first: replaceCopy(), and files that are there already where downloadInto() is to put
+ * them. One question at a time is the `question`, what is asked for after it and needs an answer waits behind it, and whoever handles asked() shows it and answers. Where nobody does, the call is false and
  * `problem` says why. An answer holds for what it was asked about, as it was then: what is another file by the time its
  * bytes are there stays, minutes later and when it is tried again too. A copy is known again by its bytes, a file in a
  * folder that downloadInto() was given by its size and its time.
@@ -77,12 +76,10 @@ class TelemetryFiles final : public QObject {
 	// What waits for an answer, { number, what, ... }; empty while nothing does. `what` is
 	// - "copy": the device's file `path`, called `name`, would take the place of its copy `file`, { exists, known, differs, savedAt,
 	//   readAt, written } as DeviceFileTransfers::copyState() has them; `edited`, it is open with edits not saved; `changed`, the bytes that
-	//   were changed, those counted in; `beside`, that Beside is an answer to it;
+	//   were changed, those counted in;
 	// - "files": some of the `total` files asked for are in `folder` already, `files`, a list of { path, file, size, savedAt }.
 	//   `since`, that an answer was given before: these came there, or were changed, after it, and only they are asked about.
 	Q_PROPERTY(QVariantMap question READ question NOTIFY questionChanged)
-	// open() asks before the device's file opens beside a copy that was changed. Off by default: nothing is lost by it.
-	Q_PROPERTY(bool askFirst READ askFirst WRITE setAskFirst NOTIFY askFirstChanged)
 	// The device's files that are to be opened once it has said who it is, by their paths; empty as soon as it has.
 	Q_PROPERTY(QStringList awaiting READ awaiting NOTIFY awaitingChanged)
 	// Which connection this is, 1 and up; 0 while there are no files to be had. What was chosen from the list of one is not for
@@ -97,8 +94,6 @@ public:
 	enum Answer {
 		// What is there stays, and nothing is read.
 		Cancel,
-		// The copy stays, and the device's file opens beside it.
-		Beside,
 		// The device's file takes its place, edits not saved go with it; the device's files take theirs.
 		Replace,
 		// Of files: those that are there stay, the others are saved.
@@ -119,8 +114,6 @@ public:
 	QVariantMap question() const { return question_; }
 	QString deviceLabel() const;
 	void setDeviceLabel(const QString& label);
-	bool askFirst() const { return askFirst_; }
-	void setAskFirst(bool ask);
 	QStringList awaiting() const;
 	int connectionNumber() const { return there_ ? number_ : 0; }
 	QUrl saveFolder() const;
@@ -154,6 +147,10 @@ public:
 	// now, and what is shown is from before, for it has edits not saved, or some that were taken back and can be done again; `downloaded`, that
 	// this is the device's, saved over it, and not another program's. copiesChanged() says when to ask again.
 	Q_INVOKABLE QVariantMap factsOf(const QString& file);
+	// What is another in the copy than in the device's own file `file` beside it, by its values where it is JSON or a table:
+	// { what, device, yours, more }, "limit", "21.5", "23", and how many others; without `device` or `yours` where only the other
+	// has it. { same } where they are the same by now. Empty where that cannot be said at once.
+	Q_INVOKABLE QVariantMap difference(const QString& file);
 	// Whether a file of this computer is one of those copies, of this device or any other.
 	Q_INVOKABLE bool amongCopies(const QString& file) const;
 
@@ -163,7 +160,6 @@ Q_SIGNALS:
 	void stateChanged();
 	void questionChanged();
 	void deviceLabelChanged();
-	void askFirstChanged();
 	void awaitingChanged();
 	void saveFolderChanged();
 	void copiesChanged();
@@ -321,7 +317,6 @@ private:
 	std::optional<QUrl> saveFolder_;
 	QString label_, refusal_;
 	QStringList saidAwaiting_;
-	bool askFirst_ = false;
 	// By the ids of their rows.
 	QHash<QString, Reading> reading_;
 	QHash<QString, std::shared_ptr<Together>> together_;

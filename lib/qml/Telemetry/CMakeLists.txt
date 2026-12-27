@@ -27,7 +27,7 @@ qt_add_qml_module(telemetry_ux_qml STATIC NO_PLUGIN NO_CACHEGEN
             TelemetryField.cpp TelemetryField.hpp
             TelemetryCall.cpp TelemetryCall.hpp TelemetryTraces.cpp TelemetryTraces.hpp
             TelemetryLog.cpp TelemetryLog.hpp SessionLog.cpp SessionLog.hpp TelemetryProblem.cpp TelemetryProblem.hpp
-            TelemetryFiles.cpp TelemetryFiles.hpp
+            TelemetryFiles.cpp TelemetryFiles.hpp FileDifference.cpp FileDifference.hpp
             LogTypes.hpp
             Program.cpp Program.hpp DescriptionRows.cpp DescriptionRows.hpp
             TelemetryArray.cpp TelemetryArray.hpp ArrayReader.cpp ArrayReader.hpp TelemetryArrayView.cpp TelemetryArrayView.hpp
@@ -38,7 +38,7 @@ set_target_properties(telemetry_ux_qml PROPERTIES EXPORT_NAME qml)
 target_compile_features(telemetry_ux_qml PUBLIC cxx_std_20)
 target_compile_definitions(telemetry_ux_qml PRIVATE QT_NO_KEYWORDS)
 # In every program, used or not: made small, as the files of telemetry_ux_qt_connection.
-set_source_files_properties(TelemetryFiles.cpp PROPERTIES
+set_source_files_properties(TelemetryFiles.cpp FileDifference.cpp PROPERTIES
     COMPILE_OPTIONS "$<$<AND:$<CXX_COMPILER_ID:GNU,Clang,AppleClang>,$<CONFIG:Release,RelWithDebInfo>>:-Os>")
 # GCC 15 takes the SDK's inlined completion for an uninitialised shared_ptr, as
 # in telemetry_ux_qt_connection.

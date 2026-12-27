@@ -361,6 +361,9 @@ UndoOutcome FileContent::applyBytes(const QVariantMap& state, const QStringList&
 
 QString FileContent::readOnlyReason() const
 {
+	if (shownOnlyLookup_ && *shownOnlyLookup_ && !localFile_.isEmpty())
+		if (const auto why = (*shownOnlyLookup_)(localFile_); !why.isEmpty())
+			return why;
 	if (devicePath_.isEmpty() || !readOnlyLookup_ || !*readOnlyLookup_)
 		return {};
 	return (*readOnlyLookup_)(devicePath_);
@@ -1012,6 +1015,7 @@ int OpenFiles::append()
 	file->setLiveFactory(&liveFactory_);
 	file->setReferenceLookup(&referenceLookup_);
 	file->setReadOnlyLookup(&readOnlyLookup_);
+	file->setShownOnlyLookup(&shownOnlyLookup_);
 	connect(file.get(), &FileContent::saved, this,
 	        [this, content = file.get()] { Q_EMIT fileSaved(content->localFile()); });
 	const auto row = static_cast<int>(files_.size());

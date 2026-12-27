@@ -324,6 +324,9 @@ public:
 	// Says, for a device's path, why its copy is not edited here; empty when it may be.
 	using ReadOnlyLookup = std::function<QString(const QString& devicePath)>;
 	void setReadOnlyLookup(const ReadOnlyLookup* lookup) noexcept { readOnlyLookup_ = lookup; }
+	// The same by the file on this computer: one that is only looked at, whatever the device allows. May still change.
+	using ShownOnlyLookup = std::function<QString(const QString& localFile)>;
+	void setShownOnlyLookup(const ShownOnlyLookup* lookup) noexcept { shownOnlyLookup_ = lookup; }
 	QString readOnlyReason() const;
 	// The device file's live reader, made on first use and kept with this
 	// content: null for a file from disk, or when the host reads no device.
@@ -479,6 +482,7 @@ private:
 	const LiveFactory* liveFactory_ = nullptr;
 	const ReferenceLookup* referenceLookup_ = nullptr;
 	const ReadOnlyLookup* readOnlyLookup_ = nullptr;
+	const ShownOnlyLookup* shownOnlyLookup_ = nullptr;
 	QByteArray reference_;
 	QString referenceLabel_;
 	bool hasReference_ = false, referenceWritten_ = false, deviceChanged_ = false;
@@ -542,6 +546,8 @@ public:
 	void setReferenceLookup(FileContent::ReferenceLookup lookup) { referenceLookup_ = std::move(lookup); }
 	// Which device files are not edited here, and why (FileContent::readOnlyReason).
 	void setReadOnlyLookup(FileContent::ReadOnlyLookup lookup) { readOnlyLookup_ = std::move(lookup); }
+	// Which files of this computer are only looked at, and why. May still change.
+	void setShownOnlyLookup(FileContent::ShownOnlyLookup lookup) { shownOnlyLookup_ = std::move(lookup); }
 	// Opens a local copy of devicePath (empty for a file from disk), or reads
 	// it again when that copy is already open - not one with edits not saved;
 	// returns its row.
@@ -587,6 +593,7 @@ private:
 	FileContent::LiveFactory liveFactory_;
 	FileContent::ReferenceLookup referenceLookup_;
 	FileContent::ReadOnlyLookup readOnlyLookup_;
+	FileContent::ShownOnlyLookup shownOnlyLookup_;
 	std::vector<std::unique_ptr<FileContent>> files_;
 };
 } // namespace telemetry::ux

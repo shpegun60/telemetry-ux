@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "TelemetryFiles.hpp"
+#include "FileDifference.hpp"
 #include "TelemetryLog.hpp"
 #include "TelemetrySession.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
@@ -144,6 +145,13 @@ bool sameBytes(const QString& one, const QString& other)
 }
 
 const QString versions = QStringLiteral("/device versions/");
+
+// The device's own file, read last beside a copy: "<device>/device versions/latest/cfg/settings.csv".
+bool isLatest(const QString& root, const QString& file)
+{
+	const auto parts = root.isEmpty() ? QStringList{} : QDir(root).relativeFilePath(file).split(QLatin1Char('/'));
+	return parts.size() > 3 && QLatin1Char('/') + parts[1] + QLatin1Char('/') == versions && parts[2] == QStringLiteral("latest");
+}
 } // namespace
 
 QString TelemetryFiles::Wanted::words() const
@@ -246,14 +254,6 @@ void TelemetryFiles::setDeviceLabel(const QString& label)
 		moved();
 }
 
-void TelemetryFiles::setAskFirst(bool ask)
-{
-	if (askFirst_ == ask)
-		return;
-	askFirst_ = ask;
-	Q_EMIT askFirstChanged();
-}
-
 bool TelemetryFiles::there() const
 {
 	return connection_.filesSupported();
@@ -339,6 +339,9 @@ OpenFiles* TelemetryFiles::opened()
 			return path == QStringLiteral("/telemetry/descriptor.bin") ? tr("Read-only: the device's firmware makes %1.").arg(nameOf(path))
 			       : path == QStringLiteral("/telemetry/identity.bin") ? tr("Read-only: %1 holds the device's name.").arg(nameOf(path))
 			                                                           : tr("Read-only: %1 is one of the connection's own files.").arg(nameOf(path));
+		});
+		opened_->setShownOnlyLookup([this](const QString& file) {
+			return isLatest(folder(), file) ? tr("Read-only: this is the device's file, as it was read beside your copy.") : QString{};
 		});
 		connectTelemetryDevice(*opened_, &connection_, list(), [this] {
 			const auto kept = folder();
@@ -478,7 +481,7 @@ bool TelemetryFiles::want(Wanted wanted)
 	const int outer = std::exchange(calling_, wanted.number);
 	const bool outerRefused = std::exchange(refused_, false);
 	if ((wanted.how == How::Beside || wanted.how == How::Open) && due(wanted)) {
-		// As long as it needs no answer it waits behind none: it may be asked for in another window than the question is in.
+		// It needs no answer, so it waits behind none.
 		const Deciding hold(*this);
 		decide(std::move(wanted));
 	} else {
@@ -591,6 +594,7 @@ QVariantMap TelemetryFiles::factsOf(const QString& file)
 	const auto* mine = stand.edited ? opened()->contentFor(copy) : nullptr;
 	const bool exists = stand.state.value(QStringLiteral("exists")).toBool(), known = stand.state.value(QStringLiteral("known")).toBool();
 	facts.insert(QVariantMap{{QStringLiteral("beside"), true},
+	                         {QStringLiteral("latest"), parts[2] == QStringLiteral("latest")},
 	                         {QStringLiteral("path"), path},
 	                         {QStringLiteral("name"), nameOf(path)},
 	                         {QStringLiteral("copy"), copy},
@@ -599,6 +603,18 @@ QVariantMap TelemetryFiles::factsOf(const QString& file)
 	                                                     : !known                           ? -1
 	                                                                                        : stand.state.value(QStringLiteral("differs")).toLongLong()}});
 	return facts;
+}
+
+QVariantMap TelemetryFiles::difference(const QString& file)
+{
+	const auto copy = factsOf(file).value(QStringLiteral("copy")).toString();
+	const auto bytesOf = [this](const QString& of) {
+		if (const auto* content = opened()->contentFor(of); content && content->modified())
+			return content->bytes();
+		QFile read(of);
+		return read.open(QIODevice::ReadOnly) ? read.readAll() : QByteArray{};
+	};
+	return copy.isEmpty() || !QFileInfo::exists(copy) ? QVariantMap{} : fileDifference(nameOf(copy), bytesOf(file), bytesOf(copy));
 }
 
 void TelemetryFiles::follow()
@@ -665,14 +681,10 @@ void TelemetryFiles::decide(Wanted wanted)
 	const auto stand = standOf(file, path);
 	if (!stand.asks() || wanted.answered == stand)
 		return read(wanted, folder, stand, false);
-	if (wanted.how == How::Open && !askFirst_)
+	if (wanted.how == How::Open)
 		return beside();
 	if (!asksHere())
 		return giveUp(wanted, tr("its copy on this computer was changed, and nothing in this program asks what becomes of it"));
-	if (!question_.isEmpty()) {
-		waiting_.append(std::move(wanted));
-		return;
-	}
 	auto facts = stand.state;
 	const auto* content = stand.edited ? opened()->contentFor(file) : nullptr;
 	facts.insert(QVariantMap{{QStringLiteral("what"), QStringLiteral("copy")},
@@ -681,8 +693,7 @@ void TelemetryFiles::decide(Wanted wanted)
 	                         {QStringLiteral("file"), file},
 	                         {QStringLiteral("edited"), stand.edited},
 	                         {QStringLiteral("changed"), content && content->hasReference() ? QVariant(content->referenceDiffers())
-	                                                                                      : stand.state.value(QStringLiteral("differs"))},
-	                         {QStringLiteral("beside"), wanted.how == How::Open}});
+	                                                                                      : stand.state.value(QStringLiteral("differs"))}});
 	ask(std::move(wanted), stand, std::move(facts));
 }
 
@@ -802,7 +813,6 @@ bool TelemetryFiles::answer(int number, Answer how)
 	{
 		const Deciding hold(*this);
 		const auto stood = standing_;
-		const bool besideOffered = question_.value(QStringLiteral("beside")).toBool();
 		auto wanted = takeQuestion();
 		const auto paths = wanted.paths;
 		bool goesOn = true;
@@ -810,8 +820,6 @@ bool TelemetryFiles::answer(int number, Answer how)
 		if (how == Replace) {
 			wanted.answered = stood;
 			wanted.agreed.insert(stood.places);
-		} else if (how == Beside && besideOffered) {
-			wanted.how = How::Beside;
 		} else if (how == Skip && wanted.how == How::Into) {
 			for (const auto& each : stood.files)
 				wanted.paths.removeAll(each.toMap().value(QStringLiteral("path")).toString());
@@ -886,10 +894,7 @@ void TelemetryFiles::save(const Wanted& wanted)
 
 QString TelemetryFiles::latestFile(const QString& folder, const QString& path)
 {
-	const auto file = DeviceFileTransfers::localPathFor(folder + versions + QStringLiteral("latest"), path);
-	// Edited in its tab and not saved: that is of the version that is there, and this one is another.
-	const auto* content = opened()->contentFor(file);
-	return content && content->modified() ? versionFile(folder, path, QDateTime::currentDateTime()) : file;
+	return DeviceFileTransfers::localPathFor(folder + versions + QStringLiteral("latest"), path);
 }
 
 QString TelemetryFiles::versionFile(const QString& folder, const QString& path, const QDateTime& readAt)

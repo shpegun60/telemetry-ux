@@ -208,7 +208,7 @@ ThemedPane {
             const facts = own.facts[page.content.localFile]
             if (facts && facts.beside && facts.changed !== 0 && !page.told) {
                 page.told = true
-                panel.Accessible.announce(noteOf(facts))
+                panel.Accessible.announce(noteOf(facts, page.content.localFile))
             }
         }
         function look() {
@@ -220,7 +220,17 @@ ThemedPane {
             }
             facts = all
         }
-        function noteOf(facts) {
+        // Of the device's file beside a copy: what is another in the copy, by its values where that can be seen at once.
+        function noteOf(facts, place) {
+            const it = files.difference(place)
+            if (it.same)
+                return qsTr("This is the device's file, and your copy on this computer is the same.")
+            if (it.what !== undefined) {
+                const first = it.device === undefined ? qsTr("%1: only in your copy").arg(it.what) : it.yours === undefined ? qsTr("%1: only on the device").arg(it.what)
+                                                      : qsTr("%1: %2 on the device, %3 in your copy").arg(it.what).arg(it.device).arg(it.yours)
+                return qsTr("This is the device's file.") + " " + (it.more === 0 ? first : it.more === 1 ? qsTr("%1, and 1 more is different").arg(first) : qsTr("%1, and %L2 more are different").arg(first).arg(it.more))
+                       + ". " + qsTr("Your copy on this computer stays as it is.")
+            }
             return facts.changed < 0 ? qsTr("This is the device's file. A copy that was here before stays as it is.")
                  : facts.changed === 1 ? qsTr("This is the device's file. Your copy on this computer has 1 changed byte and stays as it is.")
                  : qsTr("This is the device's file. Your copy on this computer has %L1 changed bytes and stays as it is.").arg(facts.changed)
@@ -400,6 +410,8 @@ ThemedPane {
                  : content.devicePath === "/telemetry/identity.bin" ? qsTr("holds the device's name") // untranslated: the connection's
                                                                     : qsTr("one of the connection's own files")
         }
+        // The copy, where the device's own file is open beside it.
+        function paired(place) { return Object.values(facts).some(each => each.copy === place) }
         function uploads(content) { void tick; return !!content && panel.files.transfers.uploading(content.localFile) }
         // What is shown is from before what is on the disk, and has no edits any more.
         function showAsItIs(content) {
@@ -446,6 +458,12 @@ ThemedPane {
             if (row < 0)
                 return
             look()
+            // To another program goes what a person has changed; the device's file came beside it.
+            if (view === "external" && beside && facts[file]?.copy) {
+                openCopy(facts[file])
+                openOutside(facts[file].copy)
+                return
+            }
             if (!beside && replaced.length > 0 && facts[replaced]?.copy === file)
                 opened.close(opened.rowOf(replaced))
             replaced = ""
@@ -574,7 +592,7 @@ ThemedPane {
                             // Of the device, or of this computer alone.
                             readonly property string whole: devicePath.length > 0 ? devicePath : place.replace(/\\/g, "/")
                             // The device's version of this file is open too: said at once, on both.
-                            readonly property bool paired: Object.values(own.facts).some(each => each.copy === place)
+                            readonly property bool paired: own.paired(place)
                             // Another file of this name: the nearest folder that is not the other's too; of a device's file and one of this
                             // computer alone, whose it is.
                             readonly property string where: {
@@ -756,7 +774,7 @@ ThemedPane {
                         objectName: "fileNote"
                         visible: !!page.facts.beside && page.facts.changed !== 0
                         Layout.fillWidth: true
-                        words: visible ? own.noteOf(page.facts) : ""
+                        words: visible ? own.noteOf(page.facts, page.content.localFile) : ""
                         links: visible ? [{ text: qsTr("Open your copy"), name: "fileNoteOpenCopy", run: () => own.openCopy(page.facts) },
                                           { text: qsTr("Replace your copy…"), name: "fileNoteReplace", run: () => {
                                               own.replaced = page.content.localFile
@@ -887,10 +905,11 @@ ThemedPane {
         }
         MenuItem {
             objectName: "fileTabMenuWrite"
-            visible: own.writes && menu.ofDevice
+            // Not from the device's own file; and of two the copy says that it is the one.
+            visible: own.writes && menu.ofDevice && !own.facts[menu.content.localFile]?.latest
             height: visible ? implicitHeight : 0
             enabled: !menu.busy && panel.writeBlocked.length === 0
-            text: qsTr("&Write to the device…")
+            text: !!menu.content && own.paired(menu.content.localFile) ? qsTr("&Write your copy to the device…") : qsTr("&Write to the device…")
             onTriggered: panel.writeRequested()
         }
         MenuItem {

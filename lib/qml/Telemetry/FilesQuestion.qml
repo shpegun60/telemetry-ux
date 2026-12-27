@@ -49,8 +49,6 @@ Dialog {
             const out = []
             if (several && others > 0)
                 out.push({ text: one ? qsTr("Skip it") : qsTr("Skip them"), safe: true, how: TelemetryFiles.Skip })
-            if (!several && it.beside)
-                out.push({ text: qsTr("Open it beside your copy"), safe: true, how: TelemetryFiles.Beside })
             out.push({ text: !several ? qsTr("Replace") : one ? qsTr("Replace it") : qsTr("Replace them"), safe: false, how: TelemetryFiles.Replace })
             return out
         }

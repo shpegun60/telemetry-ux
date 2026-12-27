@@ -86,7 +86,6 @@ private:
 		window.session = std::make_unique<ux::TelemetrySession>();
 		window.session->setPort(address_[at].port());
 		window.files().setFolder(root(0));
-		window.files().setAskFirst(roll(2) == 0);
 		// As it was when it was asked, which is told a turn later.
 		QObject::connect(&window.files(), &Files::questionChanged, &window.files(), [this, at] {
 			if (const auto question = windows_[at].files().question(); !question.isEmpty())
@@ -95,8 +94,8 @@ private:
 		QObject::connect(&window.files(), &Files::asked, &window.files(), [this, at](const QVariantMap& question) {
 			auto& mine = windows_[at];
 			// Replace more often than the others: it is the answer that may lose something.
-			const int how = std::array{0, 1, 2, 2, 2, 3, 4, 4}.at(std::size_t(roll(8)));
-			if (how < 4) {
+			const int how = std::array{0, 1, 1, 1, 1, 2, 3, 3}.at(std::size_t(roll(8)));
+			if (how < 3) {
 				note(QStringLiteral("  [%1] at once %2").arg(at).arg(how));
 				reply(mine, question, Files::Answer(how));
 			}

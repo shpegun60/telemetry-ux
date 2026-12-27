@@ -12,6 +12,7 @@
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTranslator>
 #include <QtGui/QClipboard>
+#include <QtCore/QScopeGuard>
 #include <QtGui/QDesktopServices>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
@@ -1301,6 +1302,70 @@ void few()
 	}
 }
 
+// ---- a changed copy: what is a person's, and what is the device's ----
+void whose()
+{
+	Desktop desktop;
+	QDesktopServices::setUrlHandler(QStringLiteral("file"), &desktop, "open");
+	const auto opened = QScopeGuard([] { QDesktopServices::unsetUrlHandler(QStringLiteral("file")); });
+	Shown shown(QStringLiteral("    TelemetryFilesTabs { files: dev.files; listShown: false; toolsShown: false; anchors.fill: parent; onWriteRequested: root.told = root.told.concat(['write']) }"));
+	const auto reads = [&](const QString& path) { return shown.files->open(path) && shown.idle() && await([&] { return shown.fileShown() && shown.fileShown()->devicePath() == path; }); };
+	const auto menuOn = [&](int tab) {
+		shown.press(shown.tabs()[tab], Qt::RightButton);
+		const auto items = shown.menuItems("fileTabMenu");
+		shown.key(Qt::Key_Escape);
+		return items;
+	};
+	const auto note = [&] { return shown.item("fileNote") ? shown.text("fileNote", "words") : QString{}; };
+	// To another program goes what a person has changed, not what the device sent beside it; and that is what is in front.
+	CHECK(reads(files::notes));
+	shown.change(files::notes);
+	CHECK(shown.files->open(files::notes, QStringLiteral("external")) && shown.idle() && await([&] { return !desktop.opened.isEmpty(); }, 2000));
+	std::printf("  handed over: %s\n", qPrintable(desktop.opened.value(0).toLocalFile().mid(shown.dir.path().size())));
+	CHECK(desktop.opened == QList<QUrl>{QUrl::fromLocalFile(shown.copyOf(files::notes))});
+	CHECK(await([&] { return shown.fileShown()->localFile() == shown.copyOf(files::notes); }) && shown.tabs().size() == 2);
+	shown.files->opened()->close(1);
+	shown.files->opened()->close(0);
+	// The device's own file is looked at and not changed, and not written from; the copy says whose it is.
+	CHECK(reads(files::json));
+	CHECK(menuOn(0).contains(QStringLiteral("Write to the device…")));
+	auto mine = files::read(shown.copyOf(files::json));
+	CHECK(files::write(shown.copyOf(files::json), QByteArray(mine).replace("21.5", "23.0").replace("\"every\": 60", "\"every\": 30").replace("\"unit\": \"C\", ", "")));
+	CHECK(reads(files::json) && shown.tabs().size() == 2 && shown.fileShown()->localFile() == shown.latestOf(files::json));
+	shown.fileShown()->setEditing(true);
+	std::printf("  %s\n  %s\n", qPrintable(shown.fileShown()->readOnlyReason()), qPrintable(note()));
+	CHECK(!shown.fileShown()->editing() && shown.fileShown()->readOnlyReason() == QStringLiteral("Read-only: this is the device's file, as it was read beside your copy."));
+	CHECK(menuOn(1).filter(QStringLiteral("rite")).isEmpty() && menuOn(0).contains(QStringLiteral("Write your copy to the device…")));
+	shown.run(QStringLiteral("undefined"));
+	CHECK(shown.files->openBeside(files::json) && shown.idle());
+	// What is another, by its names: of these three, the first and how many more.
+	CHECK(note() == QStringLiteral("This is the device's file. display.unit: only on the device, and 2 more are different. Your copy on this computer stays as it is."));
+	shown.picture(QStringLiteral("whose"));
+	const auto differs = [&](const QString& path, const QByteArray& now) {
+		CHECK(files::write(shown.copyOf(path), now) && shown.files->openBeside(path) && shown.idle());
+		calm(shown.window);
+		return note();
+	};
+	CHECK(differs(files::json, QByteArray(mine).replace("21.5", "23.0")) == QStringLiteral("This is the device's file. limit: 21.5 on the device, 23 in your copy. Your copy on this computer stays as it is."));
+	CHECK(differs(files::json, QByteArray(mine).replace("\"unit\"", "\"scale\": 2, \"unit\"")) == QStringLiteral("This is the device's file. display.scale: only in your copy. Your copy on this computer stays as it is."));
+	// Written in another way, and the same values; and no JSON any more: by its bytes.
+	CHECK(differs(files::json, QByteArray(mine).replace("\n", " ")).startsWith(QStringLiteral("This is the device's file. Your copy on this computer has ")));
+	CHECK(differs(files::json, QByteArray(mine).replace("{\n", "(\n")) == QStringLiteral("This is the device's file. Your copy on this computer has 1 changed byte and stays as it is."));
+	// A table: the row by its first column.
+	CHECK(reads(files::week));
+	const auto week = files::read(shown.copyOf(files::week));
+	CHECK(differs(files::week, QByteArray(week).replace("window open,19.4", "window open,18.4").replace("limit,23.5", "limit,24"))
+	      == QStringLiteral("This is the device's file. 2026-12-26 11:20:18, value: 19.4 on the device, 18.4 in your copy, and 1 more is different. Your copy on this computer stays as it is."));
+	CHECK(differs(files::week, week + "2026-12-26 15:00:00,limit,21\n") == QStringLiteral("This is the device's file. rows: 9 on the device, 10 in your copy. Your copy on this computer stays as it is."));
+	// The device has by now what the copy has.
+	CHECK(differs(files::week, QByteArray(week).replace("19.4", "18.4")).contains(QStringLiteral("19.4 on the device")));
+	shown.address.change(Who::Kitchen, files::week, files::read(shown.copyOf(files::week))[week.size() / 2]);
+	CHECK(files::write(shown.copyOf(files::week), files::read(shown.latestOf(files::week))) && shown.files->openBeside(files::week) && shown.idle());
+	calm(shown.window);
+	CHECK(note().isEmpty() || note() == QStringLiteral("This is the device's file, and your copy on this computer is the same."));
+	CHECK(shown.quiet());
+}
+
 // ---- two windows over the files of one session ----
 // Each leads to itself. What is asked is asked where it was pressed; that window gone, in another; and with none it is said.
 void windows()
@@ -1858,7 +1923,7 @@ void inQtsStyle()
 const std::vector<std::pair<const char*, void (*)()>>& files::panelScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
-	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-own-window", ownWindow}, {"panel-windows", windows}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
+	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-whose", whose}, {"panel-own-window", ownWindow}, {"panel-windows", windows}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
 	    {"panel-awaited", awaited}, {"panel-downloads", downloaded}, {"panel-failed", failed}, {"panel-menus", menus}, {"panel-keys", keys}, {"panel-folded", folded},
 	    {"panel-unset", unset}, {"panel-few", few}, {"panel-narrow", narrow}, {"panel-large", large}, {"panel-longer", longer}, {"panel-wide", wide},
 	    {"panel-in-basic", inQtsStyle}, {"panel-in-fusion", inQtsStyle}};

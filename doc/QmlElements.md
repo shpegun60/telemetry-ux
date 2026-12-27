@@ -489,7 +489,8 @@ needs a width or a height. **All of it may still change**, new in 1.10.0.
   `TelemetryFilesTabs { files: dev.files }` alone has everything, and `TelemetryFilesPanel` alone only saves files.
 - **Nothing here changes the device**, and nothing is asked of it before one of the panels is to be seen.
 - **The device's file never takes the place of a copy that was changed.** It opens beside it: `settings.json` *your copy*, `settings.json` *device, 14:20*. A line over
-  the device's file has the ways on, *Open your copy* and *Replace your copy…*.
+  the device's file says what is another, by its values in JSON and in a table, and has the ways on, *Open your copy* and *Replace your copy…*. That file is looked at and not
+  changed: it is the copy that is edited, written to the device and given to another program.
 - **What would be lost is asked first**, by one of the panels: replacing that copy, and files that are there already where several are saved. *Cancel* has the keys.
   Of two windows with these panels the one asks in which it was pressed.
 - **The tabs on another page, or in another window:** a double click opens the file there, and nobody sees it. Bring them to the front yourself:
@@ -508,7 +509,7 @@ needs a width or a height. **All of it may still change**, new in 1.10.0.
 | `files` | a session's `files` |
 | `current` | the [`FileViewer`](../lib/qml/Telemetry/UX/README.md#device-files) in front; `null` while there is none |
 | `endpointRequested(path, place)` | a row of the descriptor, of the values or of a map leads to its endpoint. The rows offer it only where it is heard |
-| `writeRequested()` | *Write to the device…* in the menu of a tab, only where it is heard. The program does it |
+| `writeRequested()` | *Write to the device…* in the menu of a tab, only where it is heard, and not on the device's own file beside a copy. The program does it |
 | `programRequested(file)` | *Your own Qt program…* over a descriptor and in the menu of its tab, only where it is heard |
 | `listShown`, `toolsShown`, `takesTabKeys`, `questionsShown` | `false` in a window that has the list, a toolbar for a file, Ctrl+Tab, or the questions (`asked`) of its own. By themselves they are right |
 | `writeBlocked` | why the file in front is not to be written now: *Write to the device…* is grey while it says something |
@@ -547,9 +548,9 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `list`, `transfers`, `opened` | the models, for `DeviceFilesPanel`, `DeviceTransfersPanel` and a `FileViewer` for each open file |
 | `opening(path, file, view, beside)` | a file is in `opened` and is being read: bring it to the front |
 | `question`, `asked(question)`, `answer(number, how)` | what has to be answered first, below |
-| `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, and `changed`, how many bytes of that were changed), or shown from before what is on the disk now (`outside`), for it has edits, or some that were taken back; `downloaded`, where the device's file was saved over it |
+| `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, `latest` where it is no earlier version, and `changed`, how many bytes of that were changed), or shown from before what is on the disk now (`outside`), for it has edits, or some that were taken back; `downloaded`, where the device's file was saved over it |
 | `used` | the list, or a file, was asked for already, so the device is asked at every connection |
-| `askFirst` | `true`: `open()` asks as well before the device's file opens beside a changed copy |
+| `difference(file)` | what is another in the copy than in the device's file beside it, by its values: `what`, `device`, `yours`, and how many `more`. Of JSON and tables up to 1 MiB |
 | `deviceFolder()`, `amongCopies(file)`, `deviceLabel` | the connected device's folder; whether a file is one of the copies; the folder's name for a device that does not say who it is |
 | `versionKept(path, file)` | what was read of the device before was another one, or somebody changed it since, or a copy had been written to the device, which has another one now: it is kept as `file` |
 | `otherFirmware(facts)` | the copied descriptor is of another firmware; it was kept |
