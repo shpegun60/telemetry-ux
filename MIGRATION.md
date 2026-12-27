@@ -16,7 +16,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
 
 - **A recording's table has every reading.** *Save values as CSV…* of a long recording wrote what the plot draws, the lowest and highest of each piece of
   time, and said so since 1.9.0. It now writes what the file has, however long it is: in the background, with how far it is and *Cancel*. The
-  table is there whole or not at all. Ten million rows took 25 s here, and 5 MiB of memory. Copied values are what is drawn, as before.
+  table is there whole or not at all. It never takes the place of a recording, the one it is made of or another, nor of another SQLite database: such a
+  name is refused with the reason, for the live Plot's table too, which took it. Ten million rows took 25 s here, and 5 MiB of memory. Copied values are what is drawn, as before.
   What a table has of a recording is exact now: a 32-bit number is "20.22394" and no longer "20.2239398956299", an integer of 64 bits is whole
   where it was an empty cell, and what is not a number is "nan" or "inf". A break leaves no row.
 - **A program writes one too:** `past.saveValues("D:/bench/room.csv")` of a [`TelemetryHistory`](doc/QmlElements.md#recording), whole, of some values or between

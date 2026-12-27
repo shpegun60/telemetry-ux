@@ -2311,7 +2311,18 @@ TelemetryWindow {
 	CHECK(between == 101 && since == 201 + 30000); // a reading at each of the times, and both are in it
 	// What cannot be is refused in words, and there is an end to hear all the same.
 	CHECK(!save(QStringLiteral("\"part.csv\"")).first && !save(named("x.csv") + QStringLiteral(", [], %1, %2").arg(to).arg(from)).first);
-	CHECK(save(named("nothing.csv") + QStringLiteral(", [\"load/None\"]")).second == QStringLiteral("nothing.csv: there are no readings in it"));
+	CHECK(save(named("nothing.csv") + QStringLiteral(", [\"load/None\"]")).second == QStringLiteral("nothing.csv: load/None is not in this run"));
+	CHECK(save(named("nothing.csv") + QStringLiteral(", [\"load/V0001\", \"load/V001\"]")).second == QStringLiteral("nothing.csv: load/V001 is not in this run"));
+	CHECK(save(named("nothing.csv") + QStringLiteral(", [], 1000, 2000")).second == QStringLiteral("nothing.csv: there are no readings in it"));
+	// The recording is no place for its own table, by a program or by the plot's menu.
+	{
+		const auto refused = QStringLiteral(": it is a recording or another database, and a table does not take its place; give the table another name");
+		CHECK(save(named("saved.sqlite")).second == file + refused);
+		plot->setProperty("notice", QString());
+		CHECK(plotSaves("saved.sqlite") && await([&] { return notice() == file + QStringLiteral(" was not saved") + refused + QLatin1Char('.'); }));
+		std::printf("  the plot says: \"%s\"\n", qPrintable(notice()));
+	}
+	CHECK(save(named("whole.csv")) == std::pair(true, QStringLiteral("whole.csv: ")) && rowsOf("whole.csv") == 30000);
 	CHECK(files().size() == 3);
 	// Two at a time: the first one goes on, and gives way when told to.
 	SlowDriver::waitMs = 400;

@@ -125,6 +125,9 @@ Item {
                 saving.said(qsTr("Cancelled, nothing saved."), "", "", false)
             } else if (/no readings/.test(problem)) {
                 saving.said(qsTr("There are no readings in it. Nothing was saved."), "", "", false)
+            } else if (/recording or another database/.test(problem)) {
+                // What is there stays as it was, so nothing is said of a rest, and the same place again is of no use.
+                saving.said(qsTr("%1 was not saved: %2.").arg(name).arg(problem), qsTr("Give it another name"), "elsewhere", true)
             } else {
                 const why = problem.charAt(0).toLowerCase() + problem.substring(1)
                 saving.said(qsTr("%1 was not saved: %2. Nothing of it is left.").arg(name).arg(why), qsTr("Try again"), "again", true)

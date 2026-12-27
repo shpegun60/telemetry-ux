@@ -510,9 +510,19 @@ TelemetryWindow {
 	CHECK(shown.text("historyLineLink", "historyNote") == QStringLiteral("Try again") && QDir(folder).mkdir(QStringLiteral("not there")));
 	shown.press(shown.seen("historyLineLink", shown.seen("historyNote")));
 	CHECK(await([&] { return note().startsWith(QStringLiteral("Every reading saved in x.csv: 39,401 rows")); }) && rowsOf(target("not there/x.csv")) == 39401);
+	// Over the recording itself: never. It is as it was, and another name is asked for.
+	lists();
+	shown.key(Qt::Key_Return);
+	(void)answer("room.sqlite");
+	CHECK(await([&] { return note() == QStringLiteral("room.sqlite was not saved: it is a recording or another database, and a table does not take its place; give the table another name."); }));
+	CHECK(shown.text("historyLineLink", "historyNote") == QStringLiteral("Give it another name"));
+	shown.picture("refused");
+	shown.press(shown.seen("historyLineLink", shown.seen("historyNote")));
+	(void)answer("better.csv");
+	CHECK(await([&] { return note().startsWith(QStringLiteral("Every reading saved in better.csv: 39,401 rows")); }) && rowsOf(target("better.csv")) == 39401);
 	QStringList left = QDir(folder).entryList({QStringLiteral("*.csv*")}, QDir::Files);
 	std::printf("the files: %s\n", qPrintable(left.join(QStringLiteral(", "))));
-	CHECK(left == QStringList({QStringLiteral("hour.csv"), QStringLiteral("whole.csv")}));
+	CHECK(left == QStringList({QStringLiteral("better.csv"), QStringLiteral("hour.csv"), QStringLiteral("whole.csv")}));
 }
 
 // The disk full: since when, why, what is safe, what is lost and what to do, whole at every width; the folded line says it
