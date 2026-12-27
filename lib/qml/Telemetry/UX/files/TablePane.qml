@@ -366,7 +366,7 @@ FocusScope {
             }
         }
         function titleOf(id) { return shortTitles[id] || id }
-        onStayShownChanged: Qt.callLater(relayout)
+        onStayShownChanged: relayoutLater.restart()
         // A selection is news for a screen reader.
         onStatusWordsChanged: if (visible && rows && rows.pickedCount > 0) pane.Accessible.announce(statusWords)
     }
@@ -469,6 +469,14 @@ FocusScope {
         id: arrangeLater
         interval: 0
         onTriggered: pane.applyArranged()
+    }
+    // The columns' widths once more. Not Qt.callLater either: a tab of a Repeater that
+    // is closed is without its context for a moment before it goes, and the call came
+    // in that moment.
+    Timer {
+        id: relayoutLater
+        interval: 0
+        onTriggered: own.relayout()
     }
     Connections {
         target: columnLayout
@@ -958,7 +966,7 @@ FocusScope {
                         target: Type
                         function onRowHeightChanged() {
                             own.forget()
-                            Qt.callLater(own.relayout)
+                            relayoutLater.restart()
                         }
                     }
                     objectName: own.viewName
