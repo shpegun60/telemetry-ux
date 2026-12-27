@@ -12,7 +12,7 @@ You need Python 3.10 and Qt 6.12 with CMake 3.25, Ninja and a C++20 compiler (th
 
 ### The archive
 
-1. Take `telemetry-ux-1.9.0.zip` from the [page of the releases](https://github.com/shpegun60/telemetry-ux/releases) and unpack all of it.
+1. Take `telemetry-ux-1.10.0.zip` from the [page of the releases](https://github.com/shpegun60/telemetry-ux/releases) and unpack all of it.
 2. On Windows double-click `Install.bat` in it. On Linux type `sh install.sh` there.
 
 It says what is missing on this computer and what to do about it, sets up Python on Windows if you say yes, and asks one thing: where the
@@ -352,7 +352,7 @@ Each goes into `Main.qml` with a line.
 its `timeSpan`: an hour's axis shows ten minutes of it. For more, record: the file is there after a restart too.
 
 ```cmake
-find_package(TelemetryUX 1.8 CONFIG COMPONENTS qml qml_serial qml_recording)
+find_package(TelemetryUX 1.10 CONFIG COMPONENTS qml qml_serial qml_recording)
 target_link_libraries(thermostat PRIVATE TelemetryUX::qml TelemetryUX::qml_serial TelemetryUX::qml_recording)
 ```
 
@@ -390,7 +390,7 @@ without them works the same. The lines below stand in [`examples/into_your_progr
 
 ```cmake
 list(APPEND CMAKE_PREFIX_PATH "C:/Telemetry/sdk" "C:/Telemetry/ux")
-find_package(TelemetryUX 1.8 CONFIG REQUIRED COMPONENTS qml_serial)
+find_package(TelemetryUX 1.10 CONFIG REQUIRED COMPONENTS qml_serial)
 ```
 
 and at its end:
@@ -759,7 +759,7 @@ data, its rules, and the names it serves them under. `Device.hpp` goes into a fi
 
 | You see | Do |
 | --- | --- |
-| "Telemetry UX 1.8 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
+| "Telemetry UX 1.10 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
 | "`Device.qml` says `pragma Singleton`, and Qt has to be told so too" | name the file in the line `telemetry_program(... CONNECTION ...)` and not in `QML_FILES` |
 | a window with a file and a line | that is the mistake; the same is in the program's output |
 | a panel that says "This panel was not told whose files to show" | write `files: Device.files` into it; the program's output has its file and line |

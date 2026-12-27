@@ -17,7 +17,7 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **The device's files in a program of your own, with two lines:** `TelemetryFilesPanel { files: Device.files }` is the list, with *Download…*, and
   `TelemetryFileTabs { files: Device.files }` beside it has a tab for each file that is opened: [the device's files](doc/QmlElements.md#the-devices-files). They need no width
   and no height, and in a narrow window the list becomes the first of the tabs by itself. Nothing there changes the device. A new project has them on its page
-  *Files*.
+  *Files*, and asks for 1.10 or newer therefore; a project that is there already goes on asking for what it asked for.
 - **A session has them**, `TelemetrySession.files`, in QML and in C++, with the models `list`, `transfers` and `opened` for `DeviceFilesPanel`,
   `DeviceTransfersPanel` and `FileViewer`, which a program had to make in C++ before. Until something of it is used, nothing is asked of the device and no folder is made.
   - `Device.files.download("/logs/events.csv", "D:/bench/today.csv")` saves a file, `downloadInto(paths, folder)` several. How it ended is in the
