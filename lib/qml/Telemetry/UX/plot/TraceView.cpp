@@ -616,20 +616,18 @@ std::pair<qint64, qint64> TraceView::measuredNs() const
 
 QString TraceView::Held::count() const
 {
-	if (!about)
-		return QStringLiteral("%L1").arg(readings);
-	// An estimate, to two figures.
-	qint64 step = 1;
-	while (readings / step >= 100)
-		step *= 10;
-	return tr("about %L1").arg((readings + step / 2) / step * step);
+	// An estimate can be far off, where the readings are not evenly spread: then no number is said.
+	return about ? QString() : QStringLiteral("%L1").arg(readings);
 }
 
 QString TraceView::Held::words() const
 {
 	if (!any())
 		return {};
-	const auto thinned = states == 0   ? tr("the lowest and highest of %1 readings").arg(count())
+	const auto thinned = about ? (states == 0   ? tr("the lowest and highest")
+	                              : numbers == 0 ? tr("the changes")
+	                                             : tr("the lowest and highest of a number and the changes of a state"))
+	                     : states == 0  ? tr("the lowest and highest of %1 readings").arg(count())
 	                     : numbers == 0 ? tr("the changes among %1 readings").arg(count())
 	                                    : tr("the lowest and highest of a number and the changes of a state, out of %1 readings").arg(count());
 	return whole == 0 ? thinned : tr("%1, and every reading of the rest").arg(thinned);
@@ -1171,7 +1169,7 @@ QString TraceView::valuesText(bool csv) const
 		             .arg(rows.times.size())
 		             .arg(rows.total);
 	if (const auto held = heldBetween(left, right); !csv && held.any())
-		lines << tr("These are %1. Zoom in for every one.").arg(held.words());
+		lines << tr("These are %1. Zoom in for every reading.").arg(held.words());
 	return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
 

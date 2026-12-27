@@ -1962,7 +1962,8 @@ void RecordedTraces::follow(bool force)
         request.field = curve.series.field;
         request.mode = HistoryRequest::Mode::PlotRange;
         request.shape = HistoryRequest::Shape::Columns;
-        request.detail = curve.states ? HistoryRequest::Detail::Changes : HistoryRequest::Detail::Every;
+        // A state's too, and not its changes alone: what is after the overview is taken for every reading.
+        request.detail = HistoryRequest::Detail::Every;
         request.fromNs = curve.lastNs;
         request.throughNs = farFuture;
         request.maximumPoints = pagePoints;
@@ -1979,7 +1980,6 @@ void RecordedTraces::follow(bool force)
                         rows.push_back(reading);
                 if (!rows.empty()) {
                     curve->lastNs = rows.back().ns;
-                    curve->rows += qint64(rows.size());
                     curve->series.hasSamples = true;
                     if (!curve->series.firstSampleNs)
                         curve->series.firstSampleNs = rows.front().ns;

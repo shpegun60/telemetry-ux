@@ -245,7 +245,7 @@ private:
         bool loaded = false, exact = false, capped = false;
         std::vector<TraceReading> overview;
         qint64 overviewThroughNs = 0;
-        qint64 rows = 0;          // readings known of the value
+        qint64 rows = 0;          // readings through overviewThroughNs
         // Every reading since overviewThroughNs, as Follow adds them.
         std::vector<TraceReading> tail;
         qint64 lastNs = 0;        // the newest reading read
