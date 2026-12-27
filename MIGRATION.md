@@ -10,7 +10,7 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
-## 1.9.0 (not released yet)
+## 1.9.0, with SDK 1.4.0 (December 2026)
 
 Compatible: an application changes nothing.
 
@@ -37,6 +37,9 @@ Compatible: an application changes nothing.
   and deviation from the same few, 3.4 where the mean was 1: they are marked `≈`, with the reason over the table. Zoomed in they are exact.
   `TraceView.measureRange()` has `held`, `heldNumbers` and `recorded` for it, `statistics()` has `thinned`, and a program that gives its own
   long runs says so in `WatchTraces::setRecorded()`. *These may still change.*
+- **A download keeps a file that came to its place, or was changed there, meanwhile.** It replaces what stood there when it was asked for, and no longer
+  whatever is there when its last byte has been read, which may be minutes later behind others or on a slow line. The row then ends as failed and says
+  so; its *Retry* replaces what is there by then. The same for a file read to be shown (`openIn`): a copy saved meanwhile stays.
 - **A cancelled download has *Retry*** in its row, as one that failed.
 - **The runs of a recording that is being written** go on in the list (`RecordedTraces`, `TelemetryHistory`) also where the file takes more than three
   seconds to read, on a slow disk or over a network. The list was asked for again every three seconds, and each answer thrown away for the next.
