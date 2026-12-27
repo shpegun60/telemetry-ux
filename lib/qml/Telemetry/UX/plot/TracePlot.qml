@@ -284,26 +284,35 @@ FocusScope {
                 plot.tell(qsTr("The picture could not be copied."), "refusal")
         })
     }
-    // The readings in view, for a spreadsheet: tabs, this PC's decimal sign.
+    // The readings in view, for a spreadsheet: tabs, this PC's decimal sign. Of a
+    // long recorded view they are not every one (TraceView.measureRange), and what
+    // is said here says so.
     function copyValues() {
-        const readings = view.readingsInRange()
+        const readings = view.readingsInRange(), held = view.measureRange().held || ""
         Clipboard.setText(view.valuesText(false))
-        if (readings > view.copyRowLimit)
+        if (held.length > 0)
+            tell((readings > view.copyRowLimit ? qsTr("Copied the first %L1 of %L2 rows: %3.").arg(view.copyRowLimit).arg(readings).arg(held)
+                                               : qsTr("Copied %1.").arg(held)) + " " + qsTr("Zoom in for every one."), "done")
+        else if (readings > view.copyRowLimit)
             tell(qsTr("Copied only the first %L1 of %L2 readings of %L3 values; Save values writes them all.")
                      .arg(view.copyRowLimit).arg(readings).arg(plotted.length), "done")
         else
             tell(qsTr("Copied %L1 readings of %L2 values.").arg(readings).arg(plotted.length), "done")
     }
-    // "plot 2026-11-15 12-04-31.csv"
+    // "plot 2026-11-15 12-04-31.csv"; what is not every reading says it in its name,
+    // for the file is a table alone.
     function csvName() {
-        return "plot " + Qt.formatDateTime(new Date(), "yyyy-MM-dd HH-mm-ss") + ".csv"
+        return "plot " + Qt.formatDateTime(new Date(), "yyyy-MM-dd HH-mm-ss")
+               + (view.measureRange().held ? " " + qsTr("(not every reading)") : "") + ".csv"
     }
     function saveValuesTo(url) {
-        const readings = view.readingsInRange()
+        const readings = view.readingsInRange(), held = view.measureRange().held || ""
         const why = view.saveValues(url)
         const name = String(url).replace(/^.*[\\/]/, "")
         if (why.length > 0)
             tell(why, "refusal")
+        else if (held.length > 0)
+            tell(qsTr("Saved %1 to %2. Zoom in for every one.").arg(held).arg(name), "done")
         else
             tell(qsTr("Saved %L1 readings of %L2 values to %3.").arg(readings).arg(plotted.length).arg(name), "done")
         return why.length === 0
@@ -1156,9 +1165,23 @@ FocusScope {
                         : (measureTable.range.pinned ? qsTr("Reference to end") : qsTr("In view")) + " · "
                           + plot.clockText(measureTable.range.fromUtcMs) + " – " + plot.clockText(measureTable.range.toUtcMs) + " · "
                           + plot.spanText(measureTable.range.seconds * 1000) + " · "
-                          + qsTr("%L1 readings").arg(measureTable.range.readings)
+                          + (measureTable.range.held ? qsTr("%L1 of %2 readings").arg(measureTable.range.readings).arg(measureTable.range.recorded)
+                                                     : qsTr("%L1 readings").arg(measureTable.range.readings))
                           + (measureTable.range.failed > 0 ? " · " + (measureTable.range.failed === 1 ? qsTr("1 failed read")
                                                                                          : qsTr("%L1 failed reads").arg(measureTable.range.failed)) : "")
+                }
+                // A long recorded view: which figures are not of every reading. The lowest
+                // and the highest are.
+                Label {
+                    objectName: "plotMeasureHeld"
+                    Layout.fillWidth: true
+                    visible: !!measureTable.range.heldNumbers && (measureTable.keys.indexOf("mean") >= 0 || measureTable.keys.indexOf("std") >= 0)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    color: Theme.warning
+                    font.pointSize: Type.caption
+                    text: visible ? qsTr("Mean and Std dev marked ≈ come from %1, not from every one. Zoom in for the exact ones.")
+                                      .arg(measureTable.range.heldNumbers) : ""
                 }
                 // The reference is older than the readings kept.
                 Label {
@@ -1212,7 +1235,8 @@ FocusScope {
                             readonly property string tip: {
                                 switch (modelData) {
                                 case "mean":
-                                    return qsTr("Mean of the %L1 readings").arg(measureTable.range.readings)
+                                    return measureTable.range.heldNumbers ? qsTr("Mean of %1").arg(measureTable.range.heldNumbers)
+                                                                          : qsTr("Mean of the %L1 readings").arg(measureTable.range.readings)
                                 case "pkpk":
                                     return qsTr("Peak to peak: Max − Min")
                                 case "std":
@@ -1364,7 +1388,10 @@ FocusScope {
                         function spoken(value) {
                             return number(value)
                         }
-                        function spread(value) { return decimals < 0 ? number(value) : plot.fixedText(value, decimals) }
+                        function spread(value) {
+                            const text = decimals < 0 ? number(value) : plot.fixedText(value, decimals)
+                            return stats.thinned ? "≈" + text : text
+                        }
                         width: measureRows.width - measureTable.barRoom
                         height: Type.rowHeight
                         color: index % 2 ? Theme.surfaceAlternate : "transparent"
@@ -1520,8 +1547,11 @@ FocusScope {
                             objectName: "plotMeasureRowTip"
                             visible: rowHover.hovered && text.length > 0 && measureRow.extremeHovers === 0
                             delay: 700
-                            // What a narrow table leaves out, then what bounds the value.
-                            text: [measureRow.hidden, measureRow.bounds].filter(part => part.length > 0).join("\n")
+                            // What a narrow table leaves out, and where that comes from when not
+                            // from every reading, then what bounds the value.
+                            text: [measureRow.hidden,
+                                   measureRow.hidden.indexOf("≈") >= 0 ? qsTr("≈ comes from %1").arg(measureTable.range.heldNumbers) : "",
+                                   measureRow.bounds].filter(part => part.length > 0).join("\n")
                         }
                         TapHandler {
                             acceptedButtons: Qt.RightButton
@@ -1532,8 +1562,9 @@ FocusScope {
                             : qsTr("%1: minimum %2, maximum %3, mean %4, peak to peak %5, standard deviation %6")
                                 .arg(measureRow.unit.length > 0 ? qsTr("%1, in %2").arg(measureRow.path).arg(measureRow.unit) : measureRow.path)
                                 .arg(measureRow.spoken(measureRow.stats.min)).arg(measureRow.spoken(measureRow.stats.max))
-                                .arg(measureRow.spoken(measureRow.stats.mean)).arg(measureRow.spoken(measureRow.stats.peakToPeak))
-                                .arg(measureRow.spoken(measureRow.stats.deviation))
+                                .arg((measureRow.stats.thinned ? qsTr("about") + " " : "") + measureRow.spoken(measureRow.stats.mean))
+                                .arg(measureRow.spoken(measureRow.stats.peakToPeak))
+                                .arg((measureRow.stats.thinned ? qsTr("about") + " " : "") + measureRow.spoken(measureRow.stats.deviation))
                     }
                 }
             }

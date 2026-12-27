@@ -864,7 +864,7 @@ bool WatchTraces::restore(const QVariantMap& state)
 	return whole;
 }
 
-void WatchTraces::setRecorded(const QString& path, std::vector<TraceReading> readings, bool states)
+void WatchTraces::setRecorded(const QString& path, std::vector<TraceReading> readings, bool states, std::vector<Thinned> thinned)
 {
 	if (path.isEmpty())
 		return;
@@ -874,6 +874,11 @@ void WatchTraces::setRecorded(const QString& path, std::vector<TraceReading> rea
 	if (trace.shift)
 		for (auto& reading : readings)
 			reading.ns += trace.shift;
+	for (auto& time : thinned) {
+		time.fromNs += trace.shift;
+		time.throughNs += trace.shift;
+	}
+	trace.thinned = std::move(thinned);
 	trace.readings.assign(readings.begin(), readings.end());
 	store_->total += trace.readings.size();
 	// A type the decoder already turned into these numbers: one that plots.
@@ -885,6 +890,37 @@ void WatchTraces::setRecorded(const QString& path, std::vector<TraceReading> rea
 		store_->newestNs = std::max(store_->newestNs, trace.readings.back().ns);
 	++store_->revision;
 	announce();
+}
+
+std::optional<WatchTraces::Recorded> WatchTraces::recordedBetween(const QString& path, qint64 fromNs, qint64 throughNs) const
+{
+	const auto it = store_->traces.constFind(path);
+	if (it == store_->traces.cend() || it->thinned.empty() || throughNs < fromNs)
+		return std::nullopt;
+	// The numbers that are here, from one time to another: a gap and the end of a run's line are none.
+	const auto here = [&](qint64 from, qint64 through) {
+		auto at = std::lower_bound(it->readings.begin(), it->readings.end(), from, [](const TraceReading& r, qint64 ns) { return r.ns < ns; });
+		qint64 count = 0;
+		for (; at != it->readings.end() && at->ns <= through; ++at)
+			count += !std::isnan(at->value);
+		return count;
+	};
+	Recorded out{here(fromNs, throughNs), false};
+	bool any = false;
+	for (const auto& time : it->thinned) {
+		const auto from = std::max(fromNs, time.fromNs), through = std::min(throughNs, time.throughNs);
+		if (through < from)
+			continue;
+		any = true;
+		const auto kept = here(from, through);
+		const double length = double(std::max<qint64>(1, time.throughNs - time.fromNs));
+		// Less than one reading's time cut off at the ends: the whole of it.
+		const double left = length - double(through - from);
+		const bool whole = left <= length / double(std::max<qint64>(1, time.readings));
+		out.readings += (whole ? time.readings : std::max(kept, qint64(std::llround(double(time.readings) * double(through - from) / length)))) - kept;
+		out.about = out.about || time.about || !whole;
+	}
+	return any ? std::optional(out) : std::nullopt;
 }
 
 void WatchTraces::appendRecorded(const QString& path, const std::vector<TraceReading>& readings)
@@ -938,6 +974,10 @@ void WatchTraces::rebase()
 		const auto delta = want - it->shift;
 		for (auto& reading : it->readings)
 			reading.ns += delta;
+		for (auto& time : it->thinned) {
+			time.fromNs += delta;
+			time.throughNs += delta;
+		}
 		it->shift = want;
 	}
 	store_->newestNs = 0;
@@ -993,6 +1033,7 @@ void WatchTraces::clearReadings(const QStringList& paths)
 			continue;
 		store_->total -= it->readings.size();
 		it->readings.clear();
+		it->thinned.clear();
 		changed = true;
 	}
 	if (!changed)

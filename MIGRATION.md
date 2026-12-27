@@ -28,6 +28,12 @@ Compatible: an application changes nothing.
 - **The empty Plot** says that its values come from the Device tree or the Watchlist; it named the Watchlist alone.
 - ***Move smoothly*** is in the Plot's menu only where the graphics card draws. Where the processor does it changed nothing.
   `TraceView.canGlide` says which it is. *May still change.*
+- **What a long recording gives is said.** Past 16,384 readings of a value in view the curve has the first, lowest, highest and last of each piece of
+  time, and just that was saved and copied: "Saved 5,888 readings" of 20,000. Now it says "Saved the lowest and highest of 20,000 readings to …. Zoom in for
+  every one.", and so do the end of the copied text and the name offered for the file; the file itself is a table as before. Measure took mean
+  and deviation from the same few, 3.4 where the mean was 1: they are marked `≈`, with the reason over the table. Zoomed in they are exact.
+  `TraceView.measureRange()` has `held`, `heldNumbers` and `recorded` for it, `statistics()` has `thinned`, and a program that gives its own
+  long runs says so in `WatchTraces::setRecorded()`. *These may still change.*
 - **A cancelled download has *Retry*** in its row, as one that failed.
 - **The runs of a recording that is being written** go on in the list (`RecordedTraces`, `TelemetryHistory`) also where the file takes more than three
   seconds to read, on a slow disk or over a network. The list was asked for again every three seconds, and each answer thrown away for the next.

@@ -1823,7 +1823,7 @@ void RecordedTraces::publish(const QString& path)
         queueJoin(found->second.owner);
         return;
     }
-    traces_.setRecorded(path, mergedOf(found->second), found->second.states);
+    traces_.setRecorded(path, mergedOf(found->second), found->second.states, thinnedOf(found->second));
     updateEmptyView();
     notify();
 }
@@ -1860,6 +1860,7 @@ void RecordedTraces::publishJoined(const QString& path)
         return a->startUtcMs != b->startUtcMs ? a->startUtcMs < b->startUtcMs : a->series.session < b->series.session;
     });
     std::vector<TraceReading> joined;
+    std::vector<WatchTraces::Thinned> thinned;
     bool ordered = true;
     for (const auto* part : parts) {
         auto rows = mergedOf(*part);
@@ -1867,6 +1868,8 @@ void RecordedTraces::publishJoined(const QString& path)
             continue;
         for (auto& reading : rows)
             reading.ns += part->shift;
+        for (const auto& time : thinnedOf(*part))
+            thinned.push_back({time.fromNs + part->shift, time.throughNs + part->shift, time.readings, time.about});
         ordered = ordered && (joined.empty() || rows.front().ns > joined.back().ns);
         joined.insert(joined.end(), rows.begin(), rows.end());
         // The line ends with its run; the run still written goes on.
@@ -1875,7 +1878,7 @@ void RecordedTraces::publishJoined(const QString& path)
     }
     if (!ordered)
         std::stable_sort(joined.begin(), joined.end(), [](const TraceReading& a, const TraceReading& b) { return a.ns < b.ns; });
-    traces_.setRecorded(path, std::move(joined), parts.back()->states);
+    traces_.setRecorded(path, std::move(joined), parts.back()->states, std::move(thinned));
     updateEmptyView();
     notify();
 }
@@ -1899,6 +1902,29 @@ std::vector<TraceReading> RecordedTraces::mergedOf(const Curve& curve) const
     }
     merged.insert(merged.end(), curve.tail.begin(), curve.tail.end());
     return merged;
+}
+
+std::vector<WatchTraces::Thinned> RecordedTraces::thinnedOf(const Curve& curve)
+{
+    // The readings after overviewThroughNs are Follow's, every one of them.
+    const qint64 first = curve.series.firstSampleNs, last = curve.overviewThroughNs;
+    if (!curve.loaded || curve.exact || last <= first || curve.rows <= qint64(curve.overview.size()))
+        return {};
+    if (!curve.detail)
+        return {{first, last, curve.rows, false}};
+    // Before and after the part read whole the rest of them, by the time each has.
+    const auto& detail = *curve.detail;
+    const qint64 before = std::max<qint64>(0, detail.fromNs - first), after = std::max<qint64>(0, last - detail.throughNs);
+    const qint64 rest = curve.rows - qint64(detail.rows.size());
+    if (rest <= 0 || before + after <= 0)
+        return {};
+    const auto share = [&](qint64 time) { return qint64(double(rest) * double(time) / double(before + after)); };
+    std::vector<WatchTraces::Thinned> out;
+    if (before > 0)
+        out.push_back({first, detail.fromNs - 1, share(before), true});
+    if (after > 0)
+        out.push_back({detail.throughNs + 1, last, share(after), true});
+    return out;
 }
 
 void RecordedTraces::follow(bool force)

@@ -305,6 +305,8 @@ private:
     // The pauses between two runs, on the newest run's clock.
     void setRunGaps();
     std::vector<TraceReading> mergedOf(const Curve& curve) const;
+    // Where mergedOf() has buckets or changes and not every reading.
+    static std::vector<WatchTraces::Thinned> thinnedOf(const Curve& curve);
     QVariantMap listAllRuns() const;
     bool hasRun(const QString& runId) const;
     // A run's readings moved onto the axis's clock (the oldest run's) by its time of day.
