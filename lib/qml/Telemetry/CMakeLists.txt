@@ -37,6 +37,9 @@ add_library(TelemetryUX::qml ALIAS telemetry_ux_qml)
 set_target_properties(telemetry_ux_qml PROPERTIES EXPORT_NAME qml)
 target_compile_features(telemetry_ux_qml PUBLIC cxx_std_20)
 target_compile_definitions(telemetry_ux_qml PRIVATE QT_NO_KEYWORDS)
+# In every program, used or not: made small, as the files of telemetry_ux_qt_connection.
+set_source_files_properties(TelemetryFiles.cpp PROPERTIES
+    COMPILE_OPTIONS "$<$<AND:$<CXX_COMPILER_ID:GNU,Clang,AppleClang>,$<CONFIG:Release,RelWithDebInfo>>:-Os>")
 # GCC 15 takes the SDK's inlined completion for an uninitialised shared_ptr, as
 # in telemetry_ux_qt_connection.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")

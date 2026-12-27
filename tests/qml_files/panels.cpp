@@ -1200,7 +1200,7 @@ void unset()
 	for (auto* each : shown.items("codeLineText"))
 		code << each->property("text").toString();
 	code.sort();
-	CHECK(code == QStringList({QStringLiteral("TelemetryFilesTabs { files: Device.files }"), QStringLiteral("TelemetryFilesPanel { files: Device.files }")}));
+	CHECK(code == QStringList({QStringLiteral("TelemetryFilesPanel { files: Device.files }"), QStringLiteral("TelemetryFilesTabs { files: Device.files }")}));
 	std::printf("  %s\n", qPrintable(shown.warned.join(QStringLiteral("\n  "))));
 	CHECK(shown.warned.size() == 2 && shown.warned[0].contains(QStringLiteral("Own.qml:")) && shown.warned[0].contains(QStringLiteral("this panel was not told whose files to show. Write files: Device.files")));
 	shown.picture(QStringLiteral("unset"));
