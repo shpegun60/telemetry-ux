@@ -14,9 +14,12 @@ its promise. Once the comment no longer says so, the thing is frozen like the re
 
 Compatible: an application changes nothing. All that is new *may still change*.
 
-- **A session has its device's files**, `TelemetrySession.files`, in QML and in C++: [the device's files](doc/QmlElements.md#the-devices-files). No panel shows them yet: `DeviceFilesPanel`,
-  `DeviceTransfersPanel` and `FileViewer` take its models, `list`, `transfers` and `opened`, which a program had to make in C++ before.
-  Until something of it is used, nothing is asked of the device and no folder is made.
+- **The device's files in a program of your own, with two lines:** `TelemetryFilesPanel { files: Device.files }` is the list, with *Download…*, and
+  `TelemetryFileTabs { files: Device.files }` beside it has a tab for each file that is opened: [the device's files](doc/QmlElements.md#the-devices-files). They need no width
+  and no height, and in a narrow window the list becomes the first of the tabs by itself. Nothing there changes the device. A new project has them on its page
+  *Files*.
+- **A session has them**, `TelemetrySession.files`, in QML and in C++, with the models `list`, `transfers` and `opened` for `DeviceFilesPanel`,
+  `DeviceTransfersPanel` and `FileViewer`, which a program had to make in C++ before. Until something of it is used, nothing is asked of the device and no folder is made.
   - `Device.files.download("/logs/events.csv", "D:/bench/today.csv")` saves a file, `downloadInto(paths, folder)` several. How it ended is in the
     session's log; a failure is a problem with *Try again*.
   - `Device.files.open("/cfg/settings.csv")` reads it into a copy on this computer, in the folder of its device inside `folder`: the program's own data
@@ -26,7 +29,21 @@ Compatible: an application changes nothing. All that is new *may still change*.
     answer (`question`, `asked()`, `answer()`); where nothing in the program asks, they are not done, and `problem` says why.
 - **In Transfers a file that is opened goes before the downloads that wait**, never before the one that runs. `DeviceFileTransfers`
   says what a row waits for (`waitingFor`) and how often it was begun (`tries`), and gives its host the chance to keep what a file that
-  was read to be shown is about to replace (`setBeforeReplace`). The ids of its rows are of the whole program now.
+  was read to be shown is about to replace (`setBeforeReplace`). The ids of its rows are of the whole program now. What stands in `figures` is there
+  in parts, for a row without room for all of it: `amount` and `timeLeft`.
+- **The words of the files' panels, in every program that has them.** They say "on this computer" where they said "in the project", which only the client has. *Retry*
+  is *Try again*. A download that fails says why without "Stopped:" ("the device could not read it"), one that is cancelled "Cancelled, nothing saved", a file that is opened
+  "Opened". A program or a check that compares these words has to follow; words on the screen are not part of what is frozen.
+- **In Transfers no reason is cut.** One without room beside the name has a line of its own. While a file is read the rate gives way first, then the amount, and the
+  time left stays. The folder's picture is always there and not only under the pointer, and the row that runs is brought into sight. A row tried again says how often.
+  - `openingsShown: false` leaves out what is read to be shown, which its tab says. `writeAgainRequested(id, overwrite)`: with a handler, *Write anyway*, *Write
+    again* and *Try again* of a write are its to do; without one a press writes, as before.
+- **The device's list:** a file that cannot be read, or whose copy was changed, says so over its whole row, and in *Properties*. The keys show on its first row the moment
+  they come. A folder's menu names Ctrl+S only while no file is chosen, for with files chosen the key takes those. `quiet` and `openable` are for a program of one's own.
+- **A file that was read has the keys**, where they stayed on a *Cancel* that nobody saw any more.
+- **Ctrl+Tab in a tree, a table or the bytes** goes on to the window or the tabs around; it walked out of them as Tab does.
+- `FileViewer` can have *Download* and the words for a file that waits, and is told where *Save a copy as…* begins: `downloadOffered`, `waitingFor`, `ofDevice`, `changesOffered`,
+  `saveFolder`, `low`.
 
 ## 1.9.0, with SDK 1.4.0 (December 2026)
 

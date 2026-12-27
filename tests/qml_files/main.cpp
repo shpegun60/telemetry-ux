@@ -16,6 +16,7 @@
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
+#include <QtQuickControls2/QQuickStyle>
 
 namespace ux = telemetry::ux;
 using files::Address;
@@ -697,7 +698,8 @@ void goodbye()
 	using Heard = std::function<void(Files*, const std::function<void()>&)>;
 	const auto of = [](auto signal) -> Heard { return [signal](Files* files, const std::function<void()>& go) { QObject::connect(files, signal, files, [go] { go(); }); }; };
 	const std::vector<Heard> heard{of(&Files::folderChanged), of(&Files::stateChanged), of(&Files::questionChanged), of(&Files::deviceLabelChanged), of(&Files::askFirstChanged),
-	                               of(&Files::asked), of(&Files::opening), of(&Files::finished), of(&Files::otherFirmware)};
+	                               of(&Files::asked), of(&Files::opening), of(&Files::finished), of(&Files::otherFirmware),
+	                               of(&Files::awaitingChanged), of(&Files::saveFolderChanged), of(&Files::copiesChanged), of(&Files::folderWanted)};
 	int signals_ = 0, acted = 0;
 	for (int at = Files::staticMetaObject.methodOffset(); at < Files::staticMetaObject.methodCount(); ++at)
 		signals_ += Files::staticMetaObject.method(at).methodType() == QMetaMethod::Signal;
@@ -717,6 +719,8 @@ void goodbye()
 				session.reset();
 			});
 			QObject::connect(files, &Files::asked, files, [] {});
+			QObject::connect(files, &Files::folderWanted, files, [] {});
+			int places = 0;
 			const auto copy = dir.filePath(QStringLiteral("devices/")) + files::folderOf(Who::Pump);
 			const auto answer = [&](Files::Answer how) { (void)files->answer(files->question().value(QStringLiteral("number")).toInt(), how); };
 			const auto leaves = [&] {
@@ -725,6 +729,26 @@ void goodbye()
 			};
 			const auto comes = [&] { return await([&] { return !session || session->connected() || session->connecting() || (session->open(), false); }) && await([&] { return !session || files::connected(*session); }); };
 			const auto rests = [&] { (void)await([&] { return !session || files->transfers()->activeCount() == 0; }); };
+			// Asked for before the device has said who it is.
+			const auto early = [&] {
+				leaves();
+				(void)await([&] { return !session || session->connected() || session->connecting() || (session->open(), false); });
+				(void)await([&] { return !session || session->connected(); });
+				if (session)
+					(void)files->open(files::settings);
+				(void)await([&] { return !session || files::connected(*session); });
+			};
+			const auto nowhere = [&] {
+				files->setFolder({});
+				if (session)
+					(void)files->open(files::settings);
+				if (session)
+					files->cancelAwaiting();
+				if (session)
+					files->setSaveFolder(QUrl::fromLocalFile(dir.filePath(QString::number(++places))));
+				if (session)
+					files->setFolder(dir.filePath(QStringLiteral("devices")));
+			};
 			const std::vector<std::function<void()>> steps{
 			    [&] { files->setFolder(dir.filePath(QStringLiteral("devices"))); }, [&] { files->setAskFirst(true); }, [&] { files->setDeviceLabel(QStringLiteral("Bench")); },
 			    comes, [&] { (void)files->open(descriptor); }, [&] { (void)files->open(files::settings); }, rests,
@@ -735,7 +759,8 @@ void goodbye()
 			    [&] { files->setDeviceLabel({}); }, [&] { files->setDeviceLabel(QStringLiteral("Bench 2")); }, [&] { files->setDeviceLabel(QStringLiteral("Bench 3")); },
 			    [&] { (void)files->downloadInto({files::settings, files::events}, dir.filePath(QStringLiteral("into"))); }, rests,
 			    [&] { (void)files->downloadInto({files::settings, files::events}, dir.filePath(QStringLiteral("into"))); }, [&] { answer(Files::Replace); }, rests,
-			    [&] { address.turn(Who::Newer); }, [&] { (void)files->open(files::settings); }, leaves, comes, rests, [&] { QTest::qWait(30); }, leaves, comes, [&] { QTest::qWait(30); }};
+			    [&] { address.turn(Who::Newer); }, [&] { (void)files->open(files::settings); }, leaves, comes, rests, [&] { QTest::qWait(30); }, leaves, comes, [&] { QTest::qWait(30); },
+			    early, rests, early, rests, nowhere, nowhere, nowhere, nowhere};
 			for (const auto& step : steps)
 				if (session)
 					step();
@@ -753,11 +778,17 @@ int main(int argc, char** argv)
 	QCoreApplication::setOrganizationName(QStringLiteral("Own"));
 	QCoreApplication::setApplicationName(QStringLiteral("FilesCheck%1").arg(QCoreApplication::applicationPid()));
 	QStandardPaths::setTestModeEnabled(true);
-	ux::useTelemetryStyle();
+	// Two of the scenarios are a program in a style of Qt's.
+	if (const auto only = application.arguments().value(1); only.startsWith(QStringLiteral("panel-in-")))
+		QQuickStyle::setStyle(only.mid(9, 1).toUpper() + only.mid(10));
+	else
+		ux::useTelemetryStyle();
 	std::vector<std::pair<const char*, void (*)()>> all{{"asleep", asleep}, {"nothing-kept", nothingKept}, {"place", place}, {"versions", versions}, {"questions", questions},
 	                                                    {"ask-first", askFirst}, {"downloads", downloads}, {"failures", failures}, {"lock", lock}, {"turns", turns},
 	                                                    {"firmware", firmware}, {"programs", programs}, {"written", written}, {"page", page}, {"goodbye", goodbye}};
 	for (const auto& each : files::copyScenarios())
+		all.push_back(each);
+	for (const auto& each : files::panelScenarios())
 		all.push_back(each);
 	const int result = checks::run("Qml files", application.arguments().value(1), all);
 	QDir(ownFolder()).removeRecursively();

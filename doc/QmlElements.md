@@ -44,7 +44,7 @@ TelemetryWindow {
 | [`TelemetryCommand`, `TelemetryService`](#telemetrycommand-and-telemetryservice) | one call |
 | [`TelemetryLogPanel`](#the-log-and-what-is-wrong-now) | what happened: the connection, every write and call, lines of the program's own |
 | [`TelemetryProblem`, `TelemetryProblemsPanel`, `TelemetryProblemsButton`](#what-is-wrong-now) | what is wrong now, since when, and what mends it |
-| [`TelemetrySession.files`](#the-devices-files) | the device's files: seen, opened, saved |
+| [`TelemetryFilesPanel`, `TelemetryFileTabs`](#the-devices-files) | the device's files: seen, opened, saved |
 | [`TelemetryPlot`](#telemetryplot) | values over time, from memory |
 | [`TelemetryArray`, `TelemetryArrayPlot`](#telemetryarray-and-telemetryarrayplot) | samples of a signal, lines of a spectrum |
 | [`TelemetryArrayPanel`](#telemetryarraypanel) | any array of the device as a picture, chosen by the person |
@@ -52,7 +52,7 @@ TelemetryWindow {
 
 Every panel of [`Telemetry.UX`](../lib/qml/Telemetry/UX/README.md) comes with the same
 import. Those that show the device's values and calls take `provider: dev.provider`: `EndpointTreePanel`,
-`EndpointPanel`, `WatchlistPanel`, `BatchPanel` and `TracePlot`. The three for the device's files -
+`EndpointPanel`, `WatchlistPanel`, `BatchPanel` and `TracePlot`. The three under the panels of the device's files -
 `DeviceFilesPanel`, `DeviceTransfersPanel`, `FileViewer` - take the models of [`dev.files`](#the-devices-files), or such as a program makes in
 C++ ([Device files](../lib/qml/Telemetry/UX/README.md#device-files)). The Watchlist comes folded, showing only
 its title; one that has the room to itself says so, so that its rows are shown:
@@ -474,14 +474,53 @@ One without a window at all has `LogModel` and `ProblemsModel` with `TelemetryUX
 ## The device's files
 
 ```qml
-Button { text: "Save the events"; onClicked: dev.files.download("/logs/events.csv", "D:/bench/today.csv") }
-Label { text: dev.files.problem }        // "No device is connected."
+RowLayout {
+    spacing: 0
+    TelemetryFilesPanel { files: dev.files }
+    TelemetryFileTabs { files: dev.files }
+}
 ```
 
-**All of it may still change**, new in 1.9.0. There is no panel of a program's own for it yet; those there are take its models:
+The first is the list, with *Download…* and what is downloaded under it. The second has a tab for each file that is opened by a double click. Neither
+needs a width or a height. **All of it may still change**, new in 1.10.0.
+
+- **In a row too narrow for both** the list is the first of the tabs, with all that was chosen and folded in it, and comes back by itself when there is
+  room: from the list's width and 24 times the height of the letters on, 654 px as a rule. `Layout.preferredWidth` of the list is its share. So in a small window
+  `TelemetryFileTabs { files: dev.files }` alone has everything, and `TelemetryFilesPanel` alone only saves files.
+- **Nothing here changes the device**, and nothing is asked of it before one of the panels is to be seen.
+- **The device's file never takes the place of a copy that was changed.** It opens beside it: `settings.json` *your copy*, `settings.json` *device, 14:20*. A line over
+  the device's file has the ways on, *Open your copy* and *Replace your copy…*.
+- **What would be lost is asked first**, by one of the panels: replacing that copy, and files that are there already where several are saved. *Cancel* has the keys.
+- A copy that another program changes while its tab is open is read again when the window has the keys. With edits not saved it is left, and a line says so.
+- What was saved, and what could not be read, is in the [log](#the-log-and-what-is-wrong-now), and a failure is a problem with *Try again*.
+
+| Of `TelemetryFilesPanel` | |
+| --- | --- |
+| `files` | a session's `files` |
+| `title` | "Files". One above the other with something else, the name folds the list to one line: what is downloaded, or went wrong last |
+| `folded` | begins as that line |
+
+| Of `TelemetryFileTabs` | |
+| --- | --- |
+| `files` | a session's `files` |
+| `current` | the [`FileViewer`](../lib/qml/Telemetry/UX/README.md#device-files) in front; `null` while there is none |
+| `endpointRequested(path, place)` | a row of the descriptor, of the values or of a map leads to its endpoint. The rows offer it only where it is heard |
+| `writeRequested()` | *Write to the device…* in the menu of a tab, only where it is heard. The program does it |
+| `listShown`, `toolsShown`, `takesTabKeys` | `false` in a window that has the list, a toolbar for a file, or Ctrl+Tab of its own. By themselves they are right |
+
+| Keys | |
+| --- | --- |
+| Enter, Ctrl+S | open, or download, what is chosen in the list; Shift and the arrows choose several |
+| F6 | from the list to the open file, and back |
+| Ctrl+Tab, Ctrl+W, Ctrl+Shift+W | the next file; close this one; close all |
+| Ctrl+R, Ctrl+S | read the open file again, download it |
+| Ctrl+Shift+S | save what is shown, where that is another thing: the copy was changed, or the device is away |
+
+### The files without a panel
 
 ```qml
-DeviceFilesPanel { files: dev.files.list; transfers: dev.files.transfers }
+Button { text: "Save the events"; onClicked: dev.files.download("/logs/events.csv", "D:/bench/today.csv") }
+Label { text: dev.files.problem }        // "No device is connected."
 ```
 
 As long as nothing of it is used, nothing is asked of the device and no folder is made.
@@ -491,19 +530,23 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `download(path, file)` | saves a file of the device as `file`, a whole path or a file dialog's URL. What is there is replaced |
 | `downloadInto(paths, folder)` | several, with the device's own folders in it. Those that are there already are asked about |
 | `open(path)`, `openBeside(path)`, `replaceCopy(path)` | reads a file into its copy on this computer, and shows it from there in `opened`; beside the copy; in its place |
-| `available`, `problem` | there are files to be had; why not, or why the last call did nothing |
+| `available`, `problem` | there are files to be had; why not, why their list could not be read, or why the last call did nothing |
 | `finished(path, problem)` | how one ended that was begun; `problem` is empty when it went well. The [log](#the-log-and-what-is-wrong-now) says it too, and a failure is a problem with *Try again* |
 | `folder` | where the copies are kept, each device's in a folder with its name and its id: `devices` in the program's own data folder until another is said. `""` keeps none, and then no file is opened |
+| `folderWanted()` | a file is to be opened while `folder` is `""`: name one, and it is opened then, or call `cancelAwaiting()`. Heard by nobody, `open()` is `false` |
+| `awaiting`, `cancelAwaiting()` | the files that are opened once the device has said who it is; not after all |
+| `saveFolder` | where the panels' windows for a place to save begin: the documents, then where the last file went |
 | `list`, `transfers`, `opened` | the models, for `DeviceFilesPanel`, `DeviceTransfersPanel` and a `FileViewer` for each open file |
 | `opening(path, file, view, beside)` | a file is in `opened` and is being read: bring it to the front |
 | `question`, `asked(question)`, `answer(number, how)` | what has to be answered first, below |
+| `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, and `changed`, how many bytes of that were changed), or changed by another program under edits not saved (`outside`) |
 | `askFirst` | `true`: `open()` asks as well before the device's file opens beside a changed copy |
 | `deviceFolder()`, `amongCopies(file)`, `deviceLabel` | the connected device's folder; whether a file is one of the copies; the folder's name for a device that does not say who it is |
 | `otherFirmware(facts)` | the copied descriptor is of another firmware; it was kept |
 
 **A copy that somebody changed is never read over by itself.** `open()` shows the device's file beside it, from `device versions/latest` in the device's folder,
 and an earlier version that was another one is kept there under the time it was read. `replaceCopy()`, and a `downloadInto()` over files that are there, wait for
-an answer. Without a handler of `asked` there is nobody to give it: the call is `false`, and `problem` says so.
+an answer. The two panels ask for it. In a program without them nobody does until it handles `asked`: the call is `false`, and `problem` says so.
 
 ```qml
 Connections {

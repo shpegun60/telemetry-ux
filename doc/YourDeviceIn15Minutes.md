@@ -253,6 +253,54 @@ and a button that counts what is wrong, in the bar on top, in the place of its l
 
 A press on it shows the list, with *Lower the limit* on the line. More: [the log, and what is wrong now](QmlElements.md#the-log-and-what-is-wrong-now).
 
+### The device's files
+
+A device that offers its logs or settings as files has them in `Device.files`. They are the page *Files* of the window, beside the plot. In
+`Main.qml`, which imports `Telemetry` already:
+
+```qml
+            RowLayout {
+                spacing: 0
+                TelemetryFilesPanel { files: Device.files }
+                TelemetryFileTabs { files: Device.files }
+            }
+```
+
+The first is the list. The second is what is opened from it: double-click a file, and it is there, as a table, as text or as bytes. Both fill what
+room there is; no size has to be written. In a narrow window the list becomes the first of the tabs by itself, and the two lines stay as they are.
+
+*Download…* saves a file where you say: in the list those you chose, on an open file that one. **Nothing here changes the device.** A copy of each
+file you open stays on this computer, in the program's own folder; *Show in folder* in the `⋯` menu leads there. Change it with another program if
+you like: the device's file then opens beside your copy, never over it.
+
+| Key | |
+| --- | --- |
+| Enter, Ctrl+S | open, or download, what is chosen in the list; Shift and the arrows choose several |
+| F6 | from the list to the open file, and back |
+| Ctrl+Tab, Ctrl+W | the next file, close this one |
+| Ctrl+R, Ctrl+S | read the open file again, download it |
+
+**Your board's file is not in the list?** Having it is not enough: the firmware has to offer it, under the name that people see.
+
+```cpp
+resource::BytesFile events{eventBytes};                  // bytes in memory; for a flash or a card a class of yours with size() and read()
+static tcp::DeviceServer<model, {.files = 2}> server{    // how many files the firmware offers
+    resource::file(telemetry::protocol::identity::path, identity),
+    resource::file("/logs/events.csv", events)};
+```
+
+More of that is in one place: [how a firmware offers a file](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Resources.md).
+
+| I want | Write |
+| --- | --- |
+| the copies somewhere else | in `Device.qml`: `files.folder: "D:/bench/devices"` |
+| no copies: files are only downloaded, not opened | in `Device.qml`: `files.folder: ""` |
+| a button that fetches one file | `Button { text: "Save the events"; onClicked: Device.files.download("/logs/events.csv", "D:/bench/today.csv") }` |
+| to say why there is no list | `Label { text: Device.files.problem }` |
+
+What was saved, and where, is a line of the panel *Log* at the bottom of the window. A download that failed is there too, and among the problems,
+with *Try again*.
+
 ### Make it yours
 
 How long the thermostat has been on is `system/Uptime`. An element for it, beside the others in `Main.qml`:
@@ -281,7 +329,7 @@ colour or text in the running window at once. A new element makes the window ane
 
 ## 4. What is ready
 
-Each goes into `Main.qml` with a line; the ones for files are made in C++ today.
+Each goes into `Main.qml` with a line.
 
 | I want | A line |
 | --- | --- |
@@ -298,6 +346,7 @@ Each goes into `Main.qml` with a line; the ones for files are made in C++ today.
 | all about the one chosen there, and its editor | `EndpointPanel { provider: Device.provider }` |
 | a table of values, read by themselves | `WatchlistPanel { provider: Device.provider; collapsible: false }` |
 | several changes, sent together | `BatchPanel { provider: Device.provider }` |
+| the device's files, each opened in a tab | `TelemetryFilesPanel { files: Device.files }`, and beside it `TelemetryFileTabs { files: Device.files }` |
 
 **A plot remembers ten minutes, a recording weeks.** `TelemetryPlot` keeps the last ten minutes in memory, however long
 its `timeSpan`: an hour's axis shows ten minutes of it. For more, record: the file is there after a restart too.
@@ -713,6 +762,7 @@ data, its rules, and the names it serves them under. `Device.hpp` goes into a fi
 | "Telemetry UX 1.8 or newer was not found" | in the project of step 2 `cmake --preset here`: the preset names the folders. After moving them, write the new ones into `CMakeUserPresets.json` |
 | "`Device.qml` says `pragma Singleton`, and Qt has to be told so too" | name the file in the line `telemetry_program(... CONNECTION ...)` and not in `QML_FILES` |
 | a window with a file and a line | that is the mistake; the same is in the program's output |
+| a panel that says "This panel was not told whose files to show" | write `files: Device.files` into it; the program's output has its file and line |
 | a panel that says "This panel has no log" | write `log: Device.log` into it; the program's output has its file and line |
 | "cannot open output file thermostat.exe: Permission denied" | close the program, then build |
 | on Windows, a message that `Qt6Core.dll` was not found | the kit's `bin` is not on `PATH` in this terminal |

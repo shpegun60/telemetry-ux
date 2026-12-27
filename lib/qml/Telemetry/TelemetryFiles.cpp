@@ -18,6 +18,8 @@
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTimer>
 #include <QtCore/QUrl>
+#include <QtGui/QGuiApplication>
+#include <algorithm>
 #include <utility>
 
 namespace telemetry::ux {
@@ -216,8 +218,10 @@ bool TelemetryFiles::available() const
 
 QString TelemetryFiles::problem() const
 {
-	if (!refusal_.isEmpty() || available())
+	if (!refusal_.isEmpty())
 		return refusal_;
+	if (available())
+		return list_ && !list_->problem().isEmpty() ? tr("Could not read the list of files: %1.").arg(list_->problem()) : QString{};
 	return there() || connection_.ready() ? tr("This device has no files.") : tr("No device is connected.");
 }
 
@@ -235,7 +239,12 @@ DeviceFilesModel* TelemetryFiles::list()
 {
 	if (!list_) {
 		list_ = std::make_unique<DeviceFilesModel>(&connection_);
-		connect(list_.get(), &DeviceFilesModel::stateChanged, this, &TelemetryFiles::look);
+		connect(list_.get(), &DeviceFilesModel::stateChanged, this, [this] {
+			const QPointer<TelemetryFiles> alive(this);
+			tell();
+			if (alive)
+				look();
+		});
 		// In a turn of its own: a panel that asks for the list is in the middle of being made.
 		QTimer::singleShot(0, this, &TelemetryFiles::look);
 	}
@@ -276,7 +285,25 @@ OpenFiles* TelemetryFiles::opened()
 			const auto kept = folder();
 			return kept.isEmpty() ? QStringList{} : QStringList{kept};
 		});
-		connect(opened_.get(), &OpenFiles::fileSaved, this, [this] { list_->refreshCopies(); });
+		connect(opened_.get(), &OpenFiles::fileSaved, this, [this] {
+			const QPointer<TelemetryFiles> alive(this);
+			list_->refreshCopies();
+			if (alive)
+				Q_EMIT copiesChanged();
+		});
+		connect(opened_.get(), &OpenFiles::rowsInserted, this, [this](const QModelIndex&, int first, int last) {
+			for (int row = first; row <= last; ++row)
+				if (auto* content = qobject_cast<FileContent*>(opened_->data(opened_->index(row), OpenFiles::ContentRole).value<QObject*>()))
+					// Its edits are gone: what another program wrote meanwhile can be seen.
+					connect(content, &FileContent::editChanged, this, [this, content] {
+						if (!content->modified())
+							QMetaObject::invokeMethod(this, [this, it = QPointer<FileContent>(content)] { follow(it); }, Qt::QueuedConnection);
+					});
+		});
+		connect(qGuiApp, &QGuiApplication::focusWindowChanged, this, [this](const QWindow* window) {
+			if (window)
+				follow();
+		});
 	}
 	return opened_.get();
 }
@@ -370,7 +397,8 @@ bool TelemetryFiles::want(Wanted wanted)
 {
 	if (const auto why = absence(); !why.isEmpty())
 		return refuse(notBegun(wanted, why));
-	if (wanted.how != How::Into && folder().isEmpty())
+	const bool nowhere = wanted.how != How::Into && folder().isEmpty();
+	if (nowhere && !hears(SIGNAL(folderWanted())))
 		return refuse(notBegun(wanted, tr("this program keeps no files on this computer")));
 	if (wanted.paths.size() == 1 && find(wanted.path()).index < 0)
 		return refuse(notBegun(wanted, tr("the device does not list it now")));
@@ -387,13 +415,16 @@ bool TelemetryFiles::want(Wanted wanted)
 	wanted.number = ++numbers_;
 	const int outer = std::exchange(calling_, wanted.number);
 	const bool outerRefused = std::exchange(refused_, false);
-	if (wanted.how == How::Beside && known()) {
+	if (wanted.how == How::Beside && due(wanted)) {
 		// It needs no answer, so it waits behind none.
 		const Deciding hold(*this);
 		decide(std::move(wanted));
 	} else {
 		waiting_.append(std::move(wanted));
 	}
+	// Once for all that are asked for before it is named.
+	if (alive && nowhere && std::count_if(waiting_.cbegin(), waiting_.cend(), [](const Wanted& each) { return each.how != How::Into; }) == 1)
+		Q_EMIT folderWanted();
 	if (alive)
 		next();
 	if (!alive)
@@ -408,8 +439,132 @@ void TelemetryFiles::next()
 		return;
 	const QPointer<TelemetryFiles> alive(this);
 	const Deciding hold(*this);
-	while (alive && known() && question_.isEmpty() && !waiting_.isEmpty())
-		decide(waiting_.takeFirst());
+	while (alive && question_.isEmpty()) {
+		const auto at = std::find_if(waiting_.cbegin(), waiting_.cend(), [this](const Wanted& each) { return due(each); });
+		if (at == waiting_.cend())
+			break;
+		decide(waiting_.takeAt(at - waiting_.cbegin()));
+	}
+	if (alive)
+		sayAwaiting();
+}
+
+bool TelemetryFiles::due(const Wanted& wanted) const
+{
+	return known() && (wanted.how == How::Into || !folder().isEmpty() || !hears(SIGNAL(folderWanted())));
+}
+
+QStringList TelemetryFiles::awaiting() const
+{
+	QStringList out;
+	if (there() && !known() && !folder().isEmpty())
+		for (const auto& each : waiting_)
+			if (each.how != How::Into)
+				out << each.path();
+	return out;
+}
+
+void TelemetryFiles::sayAwaiting()
+{
+	auto now = awaiting();
+	if (now == saidAwaiting_)
+		return;
+	saidAwaiting_ = std::move(now);
+	Q_EMIT awaitingChanged();
+}
+
+void TelemetryFiles::cancelAwaiting()
+{
+	QStringList gone;
+	for (qsizetype at = 0; at < waiting_.size();)
+		if (waiting_[at].how != How::Into && !due(waiting_[at])) {
+			refused_ = refused_ || (calling_ != 0 && waiting_[at].number == calling_);
+			gone << waiting_.takeAt(at).path();
+		} else {
+			++at;
+		}
+	const QPointer<TelemetryFiles> alive(this);
+	sayAwaiting();
+	for (const auto& path : std::as_const(gone))
+		if (alive)
+			Q_EMIT finished(path, tr("Cancelled"));
+}
+
+QUrl TelemetryFiles::saveFolder() const
+{
+	return saveFolder_ ? *saveFolder_ : QUrl::fromLocalFile(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+}
+
+void TelemetryFiles::setSaveFolder(const QUrl& folder)
+{
+	if (saveFolder() == folder)
+		return;
+	saveFolder_ = folder;
+	Q_EMIT saveFolderChanged();
+}
+
+QVariantMap TelemetryFiles::factsOf(const QString& file)
+{
+	QVariantMap facts;
+	const auto root = folder();
+	const auto* content = opened()->contentFor(file);
+	if (content && content->modified() && content->savedAt().isValid() && QFileInfo(file).exists() && QFileInfo(file).lastModified() != content->savedAt())
+		facts.insert(QStringLiteral("outside"), true);
+	if (known() && !list()->copyFolder().isEmpty() && isInside(list()->copyFolder(), file))
+		facts.insert(QStringLiteral("here"), true);
+	if (root.isEmpty())
+		return facts;
+	// "<device>/device versions/<which>/cfg/settings.csv"
+	const auto parts = QDir(root).relativeFilePath(file).split(QLatin1Char('/'));
+	if (parts.size() < 4 || QLatin1Char('/') + parts[1] + QLatin1Char('/') != versions)
+		return facts;
+	const auto below = parts.mid(3).join(QLatin1Char('/'));
+	const auto path = content && !content->devicePath().isEmpty() ? content->devicePath() : QLatin1Char('/') + below;
+	const auto copy = root + QLatin1Char('/') + parts[0] + QLatin1Char('/') + below;
+	const auto stand = standOf(copy, path);
+	const auto* mine = stand.edited ? opened()->contentFor(copy) : nullptr;
+	const bool exists = stand.state.value(QStringLiteral("exists")).toBool(), known = stand.state.value(QStringLiteral("known")).toBool();
+	facts.insert(QVariantMap{{QStringLiteral("beside"), true},
+	                         {QStringLiteral("path"), path},
+	                         {QStringLiteral("name"), nameOf(path)},
+	                         {QStringLiteral("copy"), copy},
+	                         {QStringLiteral("changed"), !exists                            ? 0
+	                                                     : mine && mine->hasReference() ? mine->referenceDiffers()
+	                                                     : !known                           ? -1
+	                                                                                        : stand.state.value(QStringLiteral("differs")).toLongLong()}});
+	return facts;
+}
+
+void TelemetryFiles::follow()
+{
+	if (!opened_)
+		return;
+	const QPointer<TelemetryFiles> alive(this);
+	QList<QPointer<FileContent>> all;
+	for (int row = 0; row < opened_->rowCount(); ++row)
+		all.append(qobject_cast<FileContent*>(opened_->data(opened_->index(row), OpenFiles::ContentRole).value<QObject*>()));
+	for (const auto& each : std::as_const(all))
+		if (alive)
+			follow(each);
+	if (alive)
+		list_->refreshCopies();
+	if (alive)
+		Q_EMIT copiesChanged();
+}
+
+void TelemetryFiles::follow(FileContent* content)
+{
+	if (!content || content->retiring() || !content->loaded() || content->loading() || content->modified() || content->writing())
+		return;
+	const QFileInfo now(content->localFile());
+	if (!now.exists() || (now.lastModified() == content->savedAt() && now.size() == qint64(content->size())))
+		return;
+	const QPointer<TelemetryFiles> alive(this);
+	content->reload();
+	if (alive)
+		list_->refreshCopies();
+	if (alive)
+		Q_EMIT copiesChanged();
 }
 
 void TelemetryFiles::decide(Wanted wanted)
@@ -665,8 +820,13 @@ QString TelemetryFiles::deviceFolder()
 		return {};
 	auto made = transfers()->deviceFolder(root, QLatin1Char('/') + deviceLabel(), opened_.get());
 	// Made or renamed just now: the list compares its copies there.
-	if (list_)
-		list_->setCopyFolder(made);
+	if (!list_)
+		return made;
+	const QPointer<TelemetryFiles> alive(this);
+	const bool other = std::exchange(looked_, made) != made;
+	list_->setCopyFolder(made);
+	if (alive && other)
+		Q_EMIT copiesChanged();
 	return made;
 }
 
@@ -720,6 +880,8 @@ void TelemetryFiles::drop(const QString& why)
 	for (const auto& each : std::as_const(all))
 		if (alive)
 			giveUp(each, why);
+	if (alive)
+		sayAwaiting();
 }
 
 void TelemetryFiles::connectionChanged()
@@ -767,9 +929,12 @@ void TelemetryFiles::look()
 	const auto root = folder();
 	const auto found = root.isEmpty() || !known() ? QString{} : transfers()->deviceFolderFound(root, QLatin1Char('/') + deviceLabel());
 	const QPointer<TelemetryFiles> alive(this);
+	const bool other = std::exchange(looked_, found) != found;
 	list_->setCopyFolder(found);
 	if (alive)
 		checkDescriptor(found);
+	if (alive && other)
+		Q_EMIT copiesChanged();
 }
 
 // Once a connection. The copy itself stays until the device's file is read again.
@@ -814,6 +979,10 @@ void TelemetryFiles::ended(int row, State state, const QString& result)
 	settle(id, file, state == State::Saved);
 	if (list_)
 		list_->refreshCopies();
+	if (alive)
+		Q_EMIT copiesChanged();
+	if (!alive)
+		return;
 	// Saved over a file that is open: its tab shows what is there now.
 	if (alive && state == State::Saved && !opening && opened_ && !amongCopies(file)) {
 		QList<QPointer<FileContent>> same;

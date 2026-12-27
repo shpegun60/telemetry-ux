@@ -491,6 +491,9 @@ def main():
         (project / 'Rules.js').write_text((project / 'Rules.js').read_text(encoding='utf8') + 'function started() { ' + own
                                           + '; return Device.log.lines.text().length > 0 ? "said" : "not said" }\n', encoding='utf8')
         after('Main.qml', 'Theme.textMuted // quiet: it is not read now\n        }\n', label)
+        # The device's files, as the page has them and the program is made with.
+        if blocks(part("### The device's files"), 'qml')[0] not in (project / 'Main.qml').read_text(encoding='utf8'):
+            raise RuntimeError("The page and Main.qml have other lines for the device's files")
         # The alarm, and the button that counts it, in the place of the bar's line.
         shown, alarm, bar = blocks(part('### What happened'), 'qml')
         after('Main.qml', command, alarm)
@@ -538,12 +541,12 @@ def main():
             after('Main.qml', command, ''.join(line + '\n' for line in elements.splitlines() if 'Plot' not in line)
                   + '    Timer { interval: 200; running: true; repeat: true; onTriggered: if (recorder.recording && recorder.saved > 1)'
                     ' console.log("recorded", recorder.filePath) }\n')
-            plot = next(line for line in (project / 'Main.qml').read_text(encoding='utf8').splitlines() if 'TelemetryPlot {' in line)
-            after('Main.qml', plot + '\n', '    ' + next(line for line in elements.splitlines() if 'Plot' in line) + '\n')
+            pages = '        TabBar {\n            id: pages\n'
+            change('Main.qml', pages, '    ' + next(line for line in elements.splitlines() if 'Plot' in line) + '\n' + pages)
             second = part('## A second device')
             change('CMakeLists.txt', 'telemetry_program(thermostat CONNECTION Device.qml)\n', blocks(second, 'cmake')[0])
             (project / 'Hall.qml').write_text('pragma Singleton\nimport Telemetry\nTelemetrySession {}\n', encoding='utf8')
-            after('Main.qml', plot + '\n', blocks(second, 'qml')[0])
+            change('Main.qml', pages, blocks(second, 'qml')[0] + pages)
             run('cmake --build --preset here', project)
             window(program, r'qml: recorded .*room\.sqlite')
             two_firmwares(project, program, port)

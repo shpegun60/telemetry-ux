@@ -1,0 +1,173 @@
+// The one question of the files, asked by one of their panels: what is to be done with what would be lost. Cancel has the
+// keys, Esc is Cancel. MIT.
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Telemetry
+import Telemetry.UX
+import "FilesPanels.js" as Panels
+
+Dialog {
+    id: dialog
+    objectName: "filesQuestion"
+    property TelemetryFiles files: null
+    // This panel is the one that asks.
+    property bool asks: false
+
+    QtObject {
+        id: own
+        // What is asked, kept while the window goes.
+        property var it: ({})
+        readonly property bool several: it.what === "files"
+        readonly property var rows: several ? it.files : []
+        readonly property int others: several ? it.total - rows.length : 0
+        readonly property bool one: rows.length === 1
+        readonly property string at: it.savedAt ? Panels.timeText(it.savedAt) : ""
+        readonly property string title: several ? (one ? qsTr("Replace 1 file?") : qsTr("Replace %L1 files?").arg(rows.length))
+                                                : qsTr("Replace your copy of %1?").arg(it.name || "")
+        readonly property string words: {
+            if (several)
+                return (others === 0 ? (one ? qsTr("It is in this folder already.") : qsTr("They are in this folder already."))
+                        : one ? qsTr("1 of the %L1 is in this folder already.").arg(it.total)
+                              : qsTr("%L1 of the %L2 are in this folder already.").arg(rows.length).arg(it.total))
+                       + " " + qsTr("What is there would be lost.")
+            if (!it.known && !it.edited)
+                return qsTr("What the device had when it was read is not known, so your copy may hold changes. They would be lost.")
+            const when = it.edited ? "" : at
+            return it.changed === 1 ? (when.length > 0 ? qsTr("1 byte of it was changed, last at %1.").arg(when) : qsTr("1 byte of it was changed."))
+                                      + " " + qsTr("The change will be lost.")
+                                    : (when.length > 0 ? qsTr("%L1 bytes of it were changed, last at %2.").arg(it.changed).arg(when)
+                                                       : qsTr("%L1 bytes of it were changed.").arg(it.changed))
+                                      + " " + qsTr("The changes will be lost.")
+        }
+        // The way on that loses nothing comes first and carries the accent.
+        readonly property var answers: {
+            const out = []
+            if (several && others > 0)
+                out.push({ text: one ? qsTr("Skip it") : qsTr("Skip them"), safe: true, how: TelemetryFiles.Skip })
+            if (!several && it.beside)
+                out.push({ text: qsTr("Open it beside your copy"), safe: true, how: TelemetryFiles.Beside })
+            out.push({ text: !several ? qsTr("Replace") : one ? qsTr("Replace it") : qsTr("Replace them"), safe: false, how: TelemetryFiles.Replace })
+            return out
+        }
+        readonly property bool narrow: dialog.width < 26 * Type.bodyPixels
+        function look() {
+            const question = dialog.asks && dialog.files ? dialog.files.question : ({})
+            if (question.number === undefined) {
+                dialog.close()
+            } else if (question.number !== it.number || !dialog.opened) {
+                it = question
+                dialog.open()
+            }
+        }
+        function answer(how) {
+            const number = it.number
+            dialog.close()
+            dialog.files.answer(number, how)
+        }
+    }
+    onAsksChanged: Qt.callLater(own.look)
+    Connections {
+        target: dialog.files
+        function onQuestionChanged() { if (!dialog.files.question.number) own.look() }
+        function onAsked() { own.look() }
+    }
+
+    parent: Overlay.overlay
+    anchors.centerIn: parent
+    width: Math.max(264, Math.min(33 * Type.bodyPixels, (parent ? parent.width : 440) - 2 * Type.groupSpacing))
+    modal: true
+    title: own.title
+    onOpened: {
+        cancel.forceActiveFocus(Qt.TabFocusReason)
+        // The second time it has them already, as far as it knows: its ring is to be seen all the same.
+        cancel.focusReason = Qt.TabFocusReason
+    }
+    onRejected: own.answer(TelemetryFiles.Cancel)
+
+    contentItem: ColumnLayout {
+        spacing: Type.padding
+        // The whole place: "bench" alone may be another one.
+        Label {
+            id: place
+            objectName: "filesQuestionPlace"
+            visible: text.length > 0
+            Layout.fillWidth: true
+            elide: Text.ElideMiddle
+            textFormat: Text.PlainText
+            font.family: Type.fixedFamily
+            font.pointSize: Type.caption
+            color: Theme.textSecondary
+            text: own.several ? (Qt.platform.os === "windows" ? own.it.folder.replace(/\//g, "\\") : own.it.folder) : ""
+            HoverHandler { id: placeHover }
+            ToolTip.visible: placeHover.hovered && place.truncated
+            ToolTip.text: text
+        }
+        Label {
+            objectName: "filesQuestionWords"
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: own.words
+        }
+        // Six at most, the rest is counted: a list to look over, not to work through.
+        Repeater {
+            model: own.rows.slice(0, 6)
+            RowLayout {
+                id: row
+                required property var modelData
+                objectName: "filesQuestionRow"
+                Layout.fillWidth: true
+                Layout.leftMargin: Type.groupSpacing
+                spacing: Type.columnGap
+                Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideMiddle
+                    textFormat: Text.PlainText
+                    text: row.modelData.path.substring(1)
+                }
+                // Where it is narrow the size goes, never the name and the time.
+                Label {
+                    font.pointSize: Type.caption
+                    color: Theme.textSecondary
+                    readonly property string when: Panels.timeText(row.modelData.savedAt)
+                    text: own.narrow ? when : qsTr("%1, saved %2").arg(dialog.files.list.formatSize(row.modelData.size)).arg(when)
+                }
+            }
+        }
+        Label {
+            visible: own.rows.length > 6
+            Layout.leftMargin: Type.groupSpacing
+            color: Theme.textSecondary
+            text: qsTr("and %L1 more").arg(own.rows.length - 6)
+        }
+    }
+    // Buttons of its own and no DialogButtonBox: that one clears `highlighted`, and takes the keys from a button made late.
+    footer: Item {
+        implicitHeight: buttons.implicitHeight + 2 * Type.groupSpacing
+        Flow {
+            id: buttons
+            // All in one line, at the right, where that fits.
+            readonly property real wanted: { let sum = -spacing; for (const each of children) sum += each.implicitWidth ? each.implicitWidth + spacing : 0; return sum }
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: Type.groupSpacing }
+            width: Math.min(Math.ceil(wanted), parent.width - 2 * Type.groupSpacing)
+            spacing: Type.spacing
+            Repeater {
+                model: own.answers
+                Button {
+                    required property var modelData
+                    objectName: modelData.how === TelemetryFiles.Replace ? "filesQuestionReplace" : "filesQuestionSafe"
+                    text: modelData.text
+                    highlighted: modelData.safe
+                    onClicked: own.answer(modelData.how)
+                }
+            }
+            Button {
+                id: cancel
+                objectName: "filesQuestionCancel"
+                text: qsTr("Cancel")
+                onClicked: dialog.reject()
+            }
+        }
+    }
+}

@@ -518,9 +518,11 @@ def window(look, template, *, name, serial, network, examples=None):
         said = ('window.last === calculation ? calculation.said : ' if examples else '') + 'window.last ? window.last.writeOutcomeText : ""'
         put(f'        Label {{\n            text: {said}\n            wrapMode: Text.Wrap; Layout.fillWidth: true\n        }}')
     put(indented(below(look), 2).rstrip('\n'))
-    under = re.search(r'^        TelemetryPlot \{[^\n]*\}\n(.*?)^    \}\n', template, re.M | re.S)
+    # What the template has under its pages. The page of the files is left to the person: a description does not say whether
+    # the device has any.
+    under = re.search(r'^        StackLayout \{\n.*?^        \}\n(.*?)^    \}\n', template, re.M | re.S)
     if not under:
-        raise ValueError('The template changed at its plot in Main.qml; update the creator')
+        raise ValueError('The template changed at its pages in Main.qml; update the creator')
     if under[1]:
         log = 'TelemetryLogPanel { log: Device.log;'
         lines_under = under[1].rstrip('\n')

@@ -6,7 +6,8 @@
  *
  *   TelemetrySession { files.folder: "D:/bench/devices" }     // not said: the program's own data folder
  *   Button { text: "Save the events"; onClicked: Device.files.download("/logs/events.csv", "D:/bench/today.csv") }
- *   DeviceTransfersPanel { transfers: Device.files.transfers }
+ *   TelemetryFilesPanel { files: Device.files }               // the list, and what is downloaded
+ *   TelemetryFileTabs { files: Device.files }                 // what is opened from it
  *
  *   session->files()->download("/logs/events.csv", file);     // C++
  *
@@ -38,6 +39,7 @@
 #include <QtCore/QSet>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
+#include <QtCore/QUrl>
 #include <QtCore/QVariantList>
 #include <QtCore/QVariantMap>
 #include <QtQml/qqmlregistration.h>
@@ -56,8 +58,9 @@ class TelemetryFiles final : public QObject {
 	// "devices" in the program's own data folder until it is said. A path that is not whole is inside that data folder.
 	// "" keeps nothing: no file is opened and nothing is written, but for a download, where it is told to.
 	Q_PROPERTY(QString folder READ folder WRITE setFolder NOTIFY folderChanged)
-	// There are files to be had now. problem: why not, in words, or why the last file that was asked for was not
-	// begun; "" while there is nothing to say. How one that was begun ended is in the session's log.
+	// There are files to be had now. problem: why not, in words, why their list could not be read, or why the last file
+	// that was asked for was not begun; "" while there is nothing to say. How one that was begun ended is in the
+	// session's log.
 	Q_PROPERTY(bool available READ available NOTIFY stateChanged)
 	Q_PROPERTY(QString problem READ problem NOTIFY stateChanged)
 	// For DeviceFilesPanel, DeviceTransfersPanel and a row of FileViewers. The first use of `list` or
@@ -73,6 +76,11 @@ class TelemetryFiles final : public QObject {
 	Q_PROPERTY(QVariantMap question READ question NOTIFY questionChanged)
 	// open() asks before the device's file opens beside a copy that was changed. Off by default: nothing is lost by it.
 	Q_PROPERTY(bool askFirst READ askFirst WRITE setAskFirst NOTIFY askFirstChanged)
+	// The device's files that are to be opened once it has said who it is, by their paths; empty as soon as it has.
+	Q_PROPERTY(QStringList awaiting READ awaiting NOTIFY awaitingChanged)
+	// Where the window that asks for a place to save begins: the documents, then where the last file went, until the
+	// program ends. The panels keep it.
+	Q_PROPERTY(QUrl saveFolder READ saveFolder WRITE setSaveFolder NOTIFY saveFolderChanged)
 	// What the folder of a device is called that does not say who it is: where it is connected, until it is said.
 	Q_PROPERTY(QString deviceLabel READ deviceLabel WRITE setDeviceLabel NOTIFY deviceLabelChanged)
 public:
@@ -102,6 +110,9 @@ public:
 	void setDeviceLabel(const QString& label);
 	bool askFirst() const { return askFirst_; }
 	void setAskFirst(bool ask);
+	QStringList awaiting() const;
+	QUrl saveFolder() const;
+	void setSaveFolder(const QUrl& folder);
 
 	// Reads the device's file `path` into its copy and shows it in `opened`; where that copy was changed, beside it. True when
 	// it has begun or waits its turn: for the device to say who it is, or behind a question. `view` is the caller's own word for how
@@ -123,6 +134,13 @@ public:
 	// The connected device's folder in `folder`, made when it is missing; "" without a device that has said who it is, and
 	// where nothing is kept.
 	Q_INVOKABLE QString deviceFolder();
+	// Files that wait for the device to say who it is, or for a folder to be named, are not to be opened after all.
+	Q_INVOKABLE void cancelAwaiting();
+	// What a file in `opened` is beside the others: `here`, that it is of the device that is connected; `beside`, that it is the device's own next to a copy that stays, with
+	// that copy's place `copy` and `changed`, how many bytes of it were changed here, edits not saved counted in, -1 where
+	// what the device had is not known, 0 where it is as it was read or is no more; `outside`, that another
+	// program changed the file while it has edits not saved. copiesChanged() says when to ask again.
+	Q_INVOKABLE QVariantMap factsOf(const QString& file);
 	// Whether a file of this computer is one of those copies, of this device or any other.
 	Q_INVOKABLE bool amongCopies(const QString& file) const;
 
@@ -132,6 +150,12 @@ Q_SIGNALS:
 	void questionChanged();
 	void deviceLabelChanged();
 	void askFirstChanged();
+	void awaitingChanged();
+	void saveFolderChanged();
+	void copiesChanged();
+	// A file is to be opened and `folder` is "": whoever handles this names one, and the file is opened then, or says
+	// cancelAwaiting(). Without a handler open() is false.
+	void folderWanted();
 	// The question is to be shown. Whoever handles this is the one who asks: without a handler there is nobody.
 	void asked(const QVariantMap& question);
 	// A file that was asked for is in `opened` now, as `file`, and is being read: bring it to the front. beside: it is the
@@ -194,6 +218,13 @@ private:
 	class Deciding;
 
 	bool there() const;
+	bool hears(const char* signal) const { return receivers(signal) > 0; }
+	// It can be decided now: the device has said who it is, and there is a folder where one is needed.
+	bool due(const Wanted& wanted) const;
+	void sayAwaiting();
+	// Copies that another program changed while the window did not have the keys: their tabs show what is there now.
+	void follow();
+	void follow(FileContent* content);
 	// It has said who it is, or that it says nothing.
 	bool known() const;
 	bool want(Wanted wanted);
@@ -253,7 +284,9 @@ private:
 	std::unique_ptr<OpenFiles> opened_;
 
 	std::optional<QString> folder_;
+	std::optional<QUrl> saveFolder_;
 	QString label_, refusal_;
+	QStringList saidAwaiting_;
 	bool askFirst_ = false;
 	// By the ids of their rows.
 	QHash<QString, Reading> reading_;
@@ -272,6 +305,8 @@ private:
 	// What stateChanged() was told for last.
 	bool saidAvailable_ = false;
 	QString said_;
+	// Where the copies of the connected device were found last.
+	QString looked_;
 	// The copies' folder whose descriptor was looked at on this connection.
 	QString checkedIn_;
 	// The problems that are ours, by their keys; those of a write that stopped part way, which stay whoever gives up; and

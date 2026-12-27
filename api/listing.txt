@@ -595,30 +595,38 @@ member Telemetry Telemetry/TelemetryField 1.0 signal writingChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 enum Answer: Cancel, Beside, Replace, Skip
 member Telemetry Telemetry/TelemetryFiles 1.0 method amongCopies(file: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method answer(number: int, how: telemetry::ux::TelemetryFiles::Answer) -> bool
+member Telemetry Telemetry/TelemetryFiles 1.0 method cancelAwaiting()
 member Telemetry Telemetry/TelemetryFiles 1.0 method deviceFolder() -> QString
 member Telemetry Telemetry/TelemetryFiles 1.0 method download(path: QString, file: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method downloadInto(paths: QStringList, folder: QString) -> bool
+member Telemetry Telemetry/TelemetryFiles 1.0 method factsOf(file: QString) -> QVariantMap
 member Telemetry Telemetry/TelemetryFiles 1.0 method open(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method open(path: QString, view: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method openBeside(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 method replaceCopy(path: QString) -> bool
 member Telemetry Telemetry/TelemetryFiles 1.0 property askFirst: bool
 member Telemetry Telemetry/TelemetryFiles 1.0 property available: bool readonly
+member Telemetry Telemetry/TelemetryFiles 1.0 property awaiting: QStringList readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 property deviceLabel: QString
 member Telemetry Telemetry/TelemetryFiles 1.0 property folder: QString
 member Telemetry Telemetry/TelemetryFiles 1.0 property list: telemetry::ux::DeviceFilesModel readonly pointer
 member Telemetry Telemetry/TelemetryFiles 1.0 property opened: telemetry::ux::OpenFiles readonly pointer
 member Telemetry Telemetry/TelemetryFiles 1.0 property problem: QString readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 property question: QVariantMap readonly
+member Telemetry Telemetry/TelemetryFiles 1.0 property saveFolder: QUrl
 member Telemetry Telemetry/TelemetryFiles 1.0 property transfers: telemetry::ux::DeviceFileTransfers readonly pointer
 member Telemetry Telemetry/TelemetryFiles 1.0 signal askFirstChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal asked(question: QVariantMap)
+member Telemetry Telemetry/TelemetryFiles 1.0 signal awaitingChanged()
+member Telemetry Telemetry/TelemetryFiles 1.0 signal copiesChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal deviceLabelChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal finished(path: QString, problem: QString)
 member Telemetry Telemetry/TelemetryFiles 1.0 signal folderChanged()
+member Telemetry Telemetry/TelemetryFiles 1.0 signal folderWanted()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal opening(path: QString, file: QString, view: QString, beside: bool)
 member Telemetry Telemetry/TelemetryFiles 1.0 signal otherFirmware(facts: QVariantMap)
 member Telemetry Telemetry/TelemetryFiles 1.0 signal questionChanged()
+member Telemetry Telemetry/TelemetryFiles 1.0 signal saveFolderChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal stateChanged()
 member Telemetry Telemetry/TelemetryLink 1.0 property label: QString readonly
 member Telemetry Telemetry/TelemetryLink 1.0 property problem: QString readonly
@@ -1442,6 +1450,16 @@ qml Telemetry TelemetryConnectionBar.qml property TelemetrySession session
 qml Telemetry TelemetryConnectionBar.qml property bool network
 qml Telemetry TelemetryConnectionBar.qml property list<TelemetryLink> links
 qml Telemetry TelemetryConnectionBar.qml property string category
+qml Telemetry TelemetryFileTabs.qml property TelemetryFiles files
+qml Telemetry TelemetryFileTabs.qml property bool listShown
+qml Telemetry TelemetryFileTabs.qml property bool takesTabKeys
+qml Telemetry TelemetryFileTabs.qml property bool toolsShown
+qml Telemetry TelemetryFileTabs.qml readonly property FileViewer current
+qml Telemetry TelemetryFileTabs.qml signal endpointRequested(string path, string place)
+qml Telemetry TelemetryFileTabs.qml signal writeRequested()
+qml Telemetry TelemetryFilesPanel.qml property TelemetryFiles files
+qml Telemetry TelemetryFilesPanel.qml property bool folded
+qml Telemetry TelemetryFilesPanel.qml property string title
 qml Telemetry TelemetryLogPanel.qml function focusFilter()
 qml Telemetry TelemetryLogPanel.qml function focusList()
 qml Telemetry TelemetryLogPanel.qml function reveal(number)
@@ -1562,6 +1580,7 @@ qml Telemetry.UX CapabilityView.qml required property var decoded
 qml Telemetry.UX Chevron.qml property bool mirrored
 qml Telemetry.UX Chevron.qml property bool open
 qml Telemetry.UX Chevron.qml property color color
+qml Telemetry.UX CodeLine.qml property string code
 qml Telemetry.UX Configurator.qml property Component footerComponent
 qml Telemetry.UX Configurator.qml property Component headerComponent
 qml Telemetry.UX Configurator.qml property DeviceTree tree
@@ -1586,6 +1605,7 @@ qml Telemetry.UX DescriptorView.qml signal endpointRequested(string path, string
 qml Telemetry.UX DeviceFilesPanel.qml function activateCurrent()
 qml Telemetry.UX DeviceFilesPanel.qml function allReadable()
 qml Telemetry.UX DeviceFilesPanel.qml function anchorRow(fallback)
+qml Telemetry.UX DeviceFilesPanel.qml function choose(path)
 qml Telemetry.UX DeviceFilesPanel.qml function chosen()
 qml Telemetry.UX DeviceFilesPanel.qml function clearModelTargets()
 qml Telemetry.UX DeviceFilesPanel.qml function columnWidth(id)
@@ -1601,12 +1621,16 @@ qml Telemetry.UX DeviceFilesPanel.qml function openMenuForCurrent()
 qml Telemetry.UX DeviceFilesPanel.qml function returnFocus()
 qml Telemetry.UX DeviceFilesPanel.qml function rowClicked(index, row, modifiers)
 qml Telemetry.UX DeviceFilesPanel.qml function rowOf(index)
+qml Telemetry.UX DeviceFilesPanel.qml function selectEverything()
 qml Telemetry.UX DeviceFilesPanel.qml function selectRows(from, to, add)
 qml Telemetry.UX DeviceFilesPanel.qml function setAnchor(index)
 qml Telemetry.UX DeviceFilesPanel.qml function showProperties(index)
 qml Telemetry.UX DeviceFilesPanel.qml function toggleFolder(index)
+qml Telemetry.UX DeviceFilesPanel.qml function unfold()
 qml Telemetry.UX DeviceFilesPanel.qml property bool headerShown
 qml Telemetry.UX DeviceFilesPanel.qml property bool modelResetting
+qml Telemetry.UX DeviceFilesPanel.qml property bool openable
+qml Telemetry.UX DeviceFilesPanel.qml property bool quiet
 qml Telemetry.UX DeviceFilesPanel.qml property bool reducedMotion
 qml Telemetry.UX DeviceFilesPanel.qml property bool transfersShown
 qml Telemetry.UX DeviceFilesPanel.qml property string anchorPath
@@ -1614,6 +1638,7 @@ qml Telemetry.UX DeviceFilesPanel.qml readonly property bool accessShown
 qml Telemetry.UX DeviceFilesPanel.qml readonly property bool currentIsFile
 qml Telemetry.UX DeviceFilesPanel.qml readonly property bool kindByRoom
 qml Telemetry.UX DeviceFilesPanel.qml readonly property bool kindShown
+qml Telemetry.UX DeviceFilesPanel.qml readonly property bool ownApart
 qml Telemetry.UX DeviceFilesPanel.qml readonly property int finishedTransfers
 qml Telemetry.UX DeviceFilesPanel.qml readonly property int openAtOnce
 qml Telemetry.UX DeviceFilesPanel.qml readonly property int outcomeChanged
@@ -1649,6 +1674,7 @@ qml Telemetry.UX DeviceFilesPanel.qml signal openWithRequested(var file, string 
 qml Telemetry.UX DeviceFilesPanel.qml signal programRequested(var file)
 qml Telemetry.UX DeviceFilesPanel.qml signal showInFolderRequested(string localPath)
 qml Telemetry.UX DeviceTransfersPanel.qml property bool fill
+qml Telemetry.UX DeviceTransfersPanel.qml property bool openingsShown
 qml Telemetry.UX DeviceTransfersPanel.qml property bool reducedMotion
 qml Telemetry.UX DeviceTransfersPanel.qml readonly property bool actionsShown
 qml Telemetry.UX DeviceTransfersPanel.qml readonly property int count
@@ -1658,6 +1684,7 @@ qml Telemetry.UX DeviceTransfersPanel.qml readonly property int outcomeFailed
 qml Telemetry.UX DeviceTransfersPanel.qml readonly property int outcomeNotChecked
 qml Telemetry.UX DeviceTransfersPanel.qml readonly property int outcomeNotKnown
 qml Telemetry.UX DeviceTransfersPanel.qml readonly property int outcomePartial
+qml Telemetry.UX DeviceTransfersPanel.qml readonly property int shown
 qml Telemetry.UX DeviceTransfersPanel.qml readonly property int stateCancelled
 qml Telemetry.UX DeviceTransfersPanel.qml readonly property int stateFailed
 qml Telemetry.UX DeviceTransfersPanel.qml readonly property int stateReading
@@ -1667,6 +1694,7 @@ qml Telemetry.UX DeviceTransfersPanel.qml readonly property int stateWriting
 qml Telemetry.UX DeviceTransfersPanel.qml readonly property int stateWritten
 qml Telemetry.UX DeviceTransfersPanel.qml required property var transfers
 qml Telemetry.UX DeviceTransfersPanel.qml signal showInFolderRequested(string localPath)
+qml Telemetry.UX DeviceTransfersPanel.qml signal writeAgainRequested(string id, bool overwrite)
 qml Telemetry.UX DragBadge.qml function make(kind, path, detail)
 qml Telemetry.UX DragBadge.qml function makeCounted(kind, path, detail, counts)
 qml Telemetry.UX DragBadge.qml function saved(result)
@@ -2061,22 +2089,32 @@ qml Telemetry.UX FileViewer.qml function saveCopy()
 qml Telemetry.UX FileViewer.qml function startEditing()
 qml Telemetry.UX FileViewer.qml function stopEditing()
 qml Telemetry.UX FileViewer.qml function timeText(when)
+qml Telemetry.UX FileViewer.qml property alias saveFolder
+qml Telemetry.UX FileViewer.qml property bool changesOffered
 qml Telemetry.UX FileViewer.qml property bool deviceConnected
+qml Telemetry.UX FileViewer.qml property bool downloadOffered
 qml Telemetry.UX FileViewer.qml property bool editToolsShown
 qml Telemetry.UX FileViewer.qml property bool endpointsShown
+qml Telemetry.UX FileViewer.qml property bool low
 qml Telemetry.UX FileViewer.qml property bool menuButtonShown
+qml Telemetry.UX FileViewer.qml property bool ofDevice
+qml Telemetry.UX FileViewer.qml property bool reloadAsks
 qml Telemetry.UX FileViewer.qml property bool reloadable
 qml Telemetry.UX FileViewer.qml property bool retiring
 qml Telemetry.UX FileViewer.qml property string announcedState
 qml Telemetry.UX FileViewer.qml property string mode
 qml Telemetry.UX FileViewer.qml property string readOnlyNote
+qml Telemetry.UX FileViewer.qml property string waitingFor
+qml Telemetry.UX FileViewer.qml property string waitingWords
 qml Telemetry.UX FileViewer.qml property var announcedContent
+qml Telemetry.UX FileViewer.qml readonly property alias footerText
 qml Telemetry.UX FileViewer.qml readonly property bool codecFailed
 qml Telemetry.UX FileViewer.qml readonly property bool deviceFileChanged
 qml Telemetry.UX FileViewer.qml readonly property bool differences
 qml Telemetry.UX FileViewer.qml readonly property bool findable
 qml Telemetry.UX FileViewer.qml readonly property bool goable
 qml Telemetry.UX FileViewer.qml readonly property bool otherDescriptor
+qml Telemetry.UX FileViewer.qml readonly property bool ownBytes
 qml Telemetry.UX FileViewer.qml readonly property bool reading
 qml Telemetry.UX FileViewer.qml readonly property bool ready
 qml Telemetry.UX FileViewer.qml readonly property bool restorable
@@ -2090,6 +2128,8 @@ qml Telemetry.UX FileViewer.qml readonly property string stateText
 qml Telemetry.UX FileViewer.qml required property var content
 qml Telemetry.UX FileViewer.qml signal cancelRequested()
 qml Telemetry.UX FileViewer.qml signal closeRequested()
+qml Telemetry.UX FileViewer.qml signal copySaved(string localFile)
+qml Telemetry.UX FileViewer.qml signal downloadRequested()
 qml Telemetry.UX FileViewer.qml signal endpointRequested(string path, string place)
 qml Telemetry.UX FileViewer.qml signal openExternallyRequested(string localFile)
 qml Telemetry.UX FileViewer.qml signal programRequested(string localFile)
@@ -2128,8 +2168,10 @@ qml Telemetry.UX HexPane.qml function stopEditing()
 qml Telemetry.UX HexPane.qml property bool inspectorActive
 qml Telemetry.UX HexPane.qml property bool inspectorOpen
 qml Telemetry.UX HexPane.qml property bool replacing
+qml Telemetry.UX HexPane.qml property bool restoreOffered
 qml Telemetry.UX HexPane.qml property string bar
 qml Telemetry.UX HexPane.qml property string saveProblem
+qml Telemetry.UX HexPane.qml property url saveFolder
 qml Telemetry.UX HexPane.qml property var regions
 qml Telemetry.UX HexPane.qml readonly property alias view
 qml Telemetry.UX HexPane.qml readonly property bool inspectorBeside
@@ -2141,6 +2183,7 @@ qml Telemetry.UX HexPane.qml readonly property var findKinds
 qml Telemetry.UX HexPane.qml readonly property var findWidths
 qml Telemetry.UX HexPane.qml required property var content
 qml Telemetry.UX HexPane.qml signal copyProblem(string problem)
+qml Telemetry.UX HexPane.qml signal copySaved(string localFile)
 qml Telemetry.UX IconToolButton.qml property bool switchedOn
 qml Telemetry.UX IconToolButton.qml property bool toggles
 qml Telemetry.UX IconToolButton.qml property string disabledReason
@@ -2945,6 +2988,8 @@ qmldir Telemetry TelemetryArrayPanel 1.0 TelemetryArrayPanel.qml
 qmldir Telemetry TelemetryArrayPlot 1.0 TelemetryArrayPlot.qml
 qmldir Telemetry TelemetryChangesTable 1.0 TelemetryChangesTable.qml
 qmldir Telemetry TelemetryConnectionBar 1.0 TelemetryConnectionBar.qml
+qmldir Telemetry TelemetryFileTabs 1.0 TelemetryFileTabs.qml
+qmldir Telemetry TelemetryFilesPanel 1.0 TelemetryFilesPanel.qml
 qmldir Telemetry TelemetryLogPanel 1.0 TelemetryLogPanel.qml
 qmldir Telemetry TelemetryPlot 1.0 TelemetryPlot.qml
 qmldir Telemetry TelemetryProblemsButton 1.0 TelemetryProblemsButton.qml
@@ -2952,6 +2997,15 @@ qmldir Telemetry TelemetryProblemsPanel 1.0 TelemetryProblemsPanel.qml
 qmldir Telemetry TelemetryRefusal 1.0 TelemetryRefusal.qml
 qmldir Telemetry TelemetryWindow 1.0 TelemetryWindow.qml
 qmldir Telemetry internal ArrayChooser ArrayChooser.qml
+qmldir Telemetry internal FileNote FileNote.qml
+qmldir Telemetry internal FileTab FileTab.qml
+qmldir Telemetry internal FilesArea FilesArea.qml
+qmldir Telemetry internal FilesDownload FilesDownload.qml
+qmldir Telemetry internal FilesLastLine FilesLastLine.qml
+qmldir Telemetry internal FilesNow FilesNow.qml
+qmldir Telemetry internal FilesQuestion FilesQuestion.qml
+qmldir Telemetry internal FilesTools FilesTools.qml
+qmldir Telemetry internal FilesUnset FilesUnset.qml
 qmldir Telemetry internal LogLastLine LogLastLine.qml
 qmldir Telemetry internal LogList LogList.qml
 qmldir Telemetry internal LogRow LogRow.qml
@@ -2963,6 +3017,7 @@ qmldir Telemetry.Recording TelemetryHistoryPlot 1.0 TelemetryHistoryPlot.qml
 qmldir Telemetry.UX BatchPanel 1.0 BatchPanel.qml
 qmldir Telemetry.UX CapabilityView 1.0 CapabilityView.qml
 qmldir Telemetry.UX Chevron 1.0 Chevron.qml
+qmldir Telemetry.UX CodeLine 1.0 CodeLine.qml
 qmldir Telemetry.UX CommandPanel 1.0 CommandPanel.qml
 qmldir Telemetry.UX Configurator 1.0 Configurator.qml
 qmldir Telemetry.UX DescriptorView 1.0 DescriptorView.qml

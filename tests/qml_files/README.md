@@ -1,8 +1,8 @@
 # The device's files of a session
 
-What `TelemetrySession.files` gives a program ([TelemetryFiles.hpp](../../lib/qml/Telemetry/TelemetryFiles.hpp)), over the installed
-packages: two pumps, one of them with another firmware too, and two that do not say who they are, at one address on localhost.
-No board, no window, no panel.
+What `TelemetrySession.files` gives a program ([TelemetryFiles.hpp](../../lib/qml/Telemetry/TelemetryFiles.hpp)), and the two panels over it, over the
+installed packages: two pumps, one of them with another firmware too, two that do not say who they are, and a thermostat with a day's work of
+files, at one address on localhost. No board, and no window on the desktop.
 
 ```sh
 python3 -B tests/qml_files/run.py --build-dir /tmp/qml-files \
@@ -43,3 +43,17 @@ environment tries every pair with all of them.
 | `firmware` | the old firmware's descriptor is kept, once |
 | `programs` | over a program's own connection and log, of its log only the problems are ours |
 | `written`, `page`, `goodbye` | as a program in QML writes it; the question as [the page](../../doc/QmlElements.md#the-devices-files) has it; and a program that ends in any of its handlers |
+
+[`panels.cpp`](panels.cpp) has `TelemetryFilesPanel` and `TelemetryFileTabs` in windows. `TELEMETRY_SHOTS=<folder>` keeps their pictures.
+
+| Scenario | It holds |
+| --- | --- |
+| `panel-one-file` | the tab with the mark, the file that is shown, the one with the keys and the one chosen in the list are one, after every way to change the tab, from each of the eight kinds of file |
+| `panel-lines` | the two bare lines in a row, a grid, a split view, a column and an `Item`, from 1,200 to 300 px and back: the list is there once and only once, with what was chosen and folded in it |
+| `panel-copies`, `panel-days`, `panel-followed` | the device's file beside a changed copy, *Replace your copy…* and *Cancel*, five files at once, the bytes on the disk after each; a copy of yesterday; one that another program changes |
+| `panel-queue`, `panel-awaited` | a file that waits, for others, for the device to say who it is, for a folder; *Cancel* and *Cancel all* |
+| `panel-downloads`, `panel-failed` | one file and several, what is asked first, never among the copies; a reason and how often it was tried |
+| `panel-menus`, `panel-keys`, `panel-folded` | a menu whose row or tab goes; the keys, also beside a window's own; the list on one line |
+| `panel-unset`, `panel-few` | a line without `files`; no files of the firmware's own, no connection, one panel alone, a low window, a window with tools of its own |
+| `panel-narrow`, `panel-large`, `panel-longer`, `panel-wide` | every state at 320, 520 and 1,200 px, in letters of 13 pt and in words 40 % longer: nothing that says why or can be pressed is cut, and no word lies over another |
+| `panel-in-basic`, `panel-in-fusion` | a program in a style of Qt's, on a light desktop |

@@ -44,7 +44,20 @@ TelemetryWindow {
             text: last === limit ? limit.writeOutcomeText : last === restart ? restart.outcomeText : last === heating ? heating.said : ""
             wrapMode: Text.Wrap; Layout.fillWidth: true
         }
-        TelemetryPlot { session: Device; paths: ["room/Temperature", "room/Limit"]; Layout.fillWidth: true; Layout.fillHeight: true }
+        TabBar {
+            id: pages
+            TabButton { text: "Plot" }
+            TabButton { text: "Files" }
+        }
+        StackLayout {
+            currentIndex: pages.currentIndex
+            TelemetryPlot { session: Device; paths: ["room/Temperature", "room/Limit"] }
+            RowLayout {
+                spacing: 0
+                TelemetryFilesPanel { files: Device.files }
+                TelemetryFileTabs { files: Device.files }
+            }
+        }
         TelemetryLogPanel { log: Device.log; Layout.fillWidth: true; Layout.preferredHeight: 185 }
     }
 }

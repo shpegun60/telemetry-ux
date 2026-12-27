@@ -13,12 +13,21 @@
 
 namespace files {
 // Who answers at the address: a pump; another pump of the same make, with the same files; the first with another
-// firmware; and two that do not say who they are.
-enum class Who { Pump, Other, Newer, Nameless, OtherNameless };
+// firmware; two that do not say who they are; a thermostat with a day's work of files, and it as it leaves the works, with
+// the connection's own files alone.
+enum class Who { Pump, Other, Newer, Nameless, OtherNameless, Kitchen, Bare };
 
 inline const QString settings = QStringLiteral("/cfg/settings.csv"); // 40 bytes
 inline const QString events = QStringLiteral("/logs/events.csv");    // 300 bytes
 inline const QString capture = QStringLiteral("/data/capture.bin");  // 60,000 bytes, long enough to be interrupted
+
+// What the thermostat has: "/logs/2026-12-25.csv", "/logs/2026-12-26.csv", "/logs/events.csv", "/logs/capture.bin" (200 KiB),
+// "/config/settings.json", "/config/events.csv", "/config/service.key" (not to be read), "/notes.txt".
+inline const QString day = QStringLiteral("/logs/2026-12-25.csv");
+inline const QString week = QStringLiteral("/logs/events.csv");
+inline const QString big = QStringLiteral("/logs/capture.bin");
+inline const QString json = QStringLiteral("/config/settings.json");
+inline const QString notes = QStringLiteral("/notes.txt");
 
 // What that device has under the path.
 QByteArray bytesOf(Who who, const QString& path);
@@ -35,6 +44,8 @@ public:
 	// The next connection reaches this one. And the present one is cut without a word.
 	void turn(Who who);
 	void cut();
+	// Half of that file of the thermostat is all that can be read; "" mends all.
+	void breaks(const QString& path);
 	// How long every answer of the devices is on its way, in milliseconds.
 	void slow(int milliseconds);
 	// Bytes that have come from the host.
@@ -61,5 +72,7 @@ QStringList listed(const QString& folder);
 
 // A changed copy through every order of two events (copies.cpp).
 const std::vector<std::pair<const char*, void (*)()>>& copyScenarios();
+// The two panels in windows (panels.cpp).
+const std::vector<std::pair<const char*, void (*)()>>& panelScenarios();
 } // namespace files
 #endif
