@@ -256,6 +256,12 @@ public:
 	QStringList batchLines() const;
 	QString deviceName() const;
 	void setDeviceName(const QString& name);
+	// Which device this is, by its identity file: what was typed for one of two of a kind
+	// comes back to that one alone. reading: it has not said yet; "" for one that does not
+	// say: what was typed before a break stands beside what it holds then, and polling
+	// begins by hand. QtConnectionBinding tells it, before the binding; a host that never
+	// does has a device that does not say. May still change.
+	void setDeviceIdentity(const QString& id, const QString& name, bool reading);
 	// The Plot's "+ Value" (WL-10b): what a typed path would plot, in words,
 	// and plotting it, as a drop does - read by the Plot's own reader where
 	// the Watchlist does not hold it (RD-1a): {status: adds or refused, words, count, values,
@@ -438,6 +444,9 @@ public:
 	// What that replaced, put back until the next change; how many values. May
 	// still change.
 	int takeBackDefaults();
+	// What was typed before the break (detailsStatus().typedBefore) put in as if typed now;
+	// nothing is sent. May still change.
+	bool useTyped();
 	// What the device declares for a value by its path ("device/Config.Gain"):
 	// {path, unit, range, step, defaultWords, declared} for its properties
 	// (VL-3g); a value that declares nothing gives declared false. With a
@@ -581,9 +590,10 @@ public:
 	QVariantMap detailsStatus() const;
 	// Details shows what was kept of the picked endpoint when the connection
 	// dropped (DE-5): its last values, what was typed and not applied, its
-	// facts. On the same device again - the descriptor's fingerprint tells it,
-	// as it does for the Watchlist - the endpoint is picked again and a Field
-	// read once; another device forgets it. Nothing kept is ever sent by itself.
+	// facts. On the same device again (SameDevice.hpp) the endpoint is picked
+	// again and a Field read once; for another device the Log says what was
+	// typed, and one that does not say which it is shows it beside its own
+	// values. Nothing kept is ever sent by itself.
 	bool detailsRetained() const;
 	Q_INVOKABLE bool setPresentation(const QByteArray& json);
 	QString presentationProblem() const;
