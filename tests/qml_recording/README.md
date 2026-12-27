@@ -77,7 +77,7 @@ so with the number of readings, the file is a table alone, and ten minutes of it
 with the true mean and not a word more. A part of the view says no number, for it would be a guess; a
 state, two values of which one is there whole, and every run on one axis have their own words. In a
 recording that grows what came since is counted once, and is there reading by reading, of a state too.
-Five hours out of forty, a reading a second, are a line in every column of pixels, but for twenty
+Five hours out of twelve, a reading a second, are a line in every column of pixels, but for twenty
 minutes in which nothing was read, whether the connection was steady or went every hour; four and a
 half of them are every reading either way. A run of a week, of weeks and of a year says its days and its
 length, no label of its axis stands on another at 1,000 and at 340 pixels, and the cursor and Measure say

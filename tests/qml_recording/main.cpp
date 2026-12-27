@@ -2192,7 +2192,8 @@ void namesOfEvery(const QString& root)
 void days(const QString& root)
 {
 	const auto folder = QFileInfo(root).canonicalFilePath(), file = QStringLiteral("days.sqlite");
-	constexpr qint64 second = 1'000'000'000, readings = 144000, holeFrom = 134000, holeThrough = holeFrom + 1200;
+	// Twelve hours, and no more: under the sanitizers a slow computer writes some 900 readings a second.
+	constexpr qint64 second = 1'000'000'000, readings = 43200, holeFrom = readings - 10000, holeThrough = holeFrom + 1200;
 	// Two such runs: the connection stayed in the first, and went every hour of those five in the second.
 	Writer steady(folder, file, 0, 1, QStringLiteral("Run")), loose(folder, file, 100, 1, QStringLiteral("Run"));
 	for (auto* run : {&steady, &loose}) {
@@ -2201,7 +2202,7 @@ void days(const QString& root)
 		for (qint64 at = 1; queued && at <= readings; ++at) {
 			if (at > holeFrom && at < holeThrough)
 				continue;
-			if (run == &loose && at > 126000 && at % 3600 == 0)
+			if (run == &loose && at > readings - 18000 && at % 3600 == 0)
 				queued = run->begins();
 			rec::RecordedFrame frame;
 			frame.sequence = ++run->sequence;
@@ -2226,7 +2227,7 @@ import Telemetry
 import Telemetry.Recording
 TelemetryWindow {
     id: window
-    width: 1000; height: 480; visible: true
+    width: 2000; height: 480; visible: true
     property string path
     property TelemetryHistory past: TelemetryHistory { id: past; file: window.path }
     TelemetryHistoryPlot { objectName: "history"; anchors.fill: parent; history: past; paths: ["load/V0000"] }
@@ -2270,7 +2271,7 @@ TelemetryWindow {
 			++columns;
 			drawn += here;
 		}
-		std::printf("five hours of forty, a reading a second, %s: the line is in %d of %d columns, %d in the time nothing was read; %d points, %s\n", what,
+		std::printf("five hours of twelve, a reading a second, %s: the line is in %d of %d columns, %d in the time nothing was read; %d points, %s\n", what,
 		            drawn, columns, inHole, view->property("drawnPoints").toInt(), view->property("rawCurves").toInt() ? "drawn one by one" : "a column at a time");
 		return drawn >= columns - 2 && inHole == 0;
 	};
