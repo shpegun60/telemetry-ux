@@ -1270,13 +1270,15 @@ void uploads(const QString& folder)
 	      content->hasReference() && content->referenceDiffers() == 0 &&
 	      content->referenceLabel().contains(QStringLiteral("as written")));
 
-	// The device changed since it was read: nothing written; written anyway
-	// when the row is tried again with overwrite.
+	// The device changed since it was read, or is another one, for this one does
+	// not say which it is: nothing written; written anyway when the row is tried
+	// again with overwrite.
 	keptStore.bytes.fill(std::byte{'c'});
 	CHECK(put(local, QByteArray(16, 'd')));
 	row = upload("/cfg/kept.bin", local);
 	CHECK(ended(transfers, row) == State::Failed && outcome(row) == Outcome::Changed &&
-	      result(row).contains(QStringLiteral("changed after it was read at")) &&
+	      result(row).startsWith(QStringLiteral("Not written: the device's file is not the one that was read at ")) &&
+	      result(row).endsWith(QStringLiteral(": changed there, or another device")) &&
 	      keptStore.bytes[0] == std::byte{'c'} && keptStore.applied == 1);
 	CHECK(retried(row, true) == State::Written && outcome(row) == Outcome::Checked &&
 	      keptStore.bytes[0] == std::byte{'d'} && keptStore.saves == 2);
