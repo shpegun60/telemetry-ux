@@ -3498,8 +3498,11 @@ int main(int argc, char** argv)
 	QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
 	// Two scenarios are of a window in another style, each in a process of its own.
 	const auto asked = application.arguments().value(1);
-	QQuickStyle::setStyle(asked == QStringLiteral("panel-basic") ? QStringLiteral("Basic") : asked == QStringLiteral("panel-fusion") ? QStringLiteral("Fusion") : QStringLiteral("TelemetryDark"));
-	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
+	const auto other = asked == QStringLiteral("panel-basic") ? QStringLiteral("Basic") : asked == QStringLiteral("panel-fusion") ? QStringLiteral("Fusion") : QString();
+	QQuickStyle::setStyle(other.isEmpty() ? QStringLiteral("TelemetryDark") : other);
+	// Not for Qt's own: a fallback that is named here is taken before Fusion.
+	if (other.isEmpty())
+		QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
 	const auto own = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 	// Each has a folder of its own, and a process too where run.py runs them.
 	const auto inFolder = [](void (*scenario)(const QString&)) {
