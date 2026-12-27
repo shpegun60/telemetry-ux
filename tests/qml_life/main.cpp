@@ -573,6 +573,10 @@ void historyLife(End end, const char* what, const QString& folder)
 		}
 		(void)await([&] { return !recorder || recorder->recording(); }, 5000);
 		for (std::size_t step = 0; step < steps.size(); ++step) {
+			// What was asked of the file has come before it is taken away: thirty readers at once under the
+			// sanitizers take longer for it than the steps, and nothing was ever listed.
+			if (step + 3 == steps.size())
+				(void)await([&] { return std::none_of(all.cbegin(), all.cend(), [](const auto& look) { return look->traces && look->traces->busy(); }); }, 10000);
 			for (auto& look : all)
 				steps[step](*look, round);
 			// What follows a run looks at it twice a second.
