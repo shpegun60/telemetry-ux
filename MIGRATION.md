@@ -10,7 +10,7 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
-## Since 1.10.0, not released yet
+## 1.12.0 (not released yet)
 
 Compatible: an application changes nothing, but one that takes the first of `SerialLink.ports` as the device's looks at their new order.
 
@@ -64,8 +64,8 @@ The library knew a device by its description, which two of one kind have in comm
   2000 · this device does not say which one it is", with *Put it in*. Nothing is written before that and *Apply*. Polling waits for *Start*.
   Give each of your devices an ID of its own, the microcontroller's own number, and all of it goes on by itself. **One ID in every board is worse than none:** they
   are one device to the program then, and it is as it was in 1.9.0.
-- Whatever you do then, what was typed is not lost: it is offered again after another break, with the newer text of a value you typed anew. Send something else from there
-  or press *Cancel*, and it is in the Log. *Execute* and *Call* wait until you have put it in or typed a value: a Command does not go with its start values in place
+- Whatever you do then, what was typed is not lost: it is offered again after another break, with the newer text of a value you typed anew. Send something else from there,
+  cancel an edit or go to another endpoint, and it is in the Log. *Execute* and *Call* wait until you have put it in or typed a value: a Command does not go with its start values in place
   of yours.
 
 And polling comes back at last when a Field stood in *Details* as the connection was lost: it said that it would and did not.

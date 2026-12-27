@@ -710,6 +710,102 @@ void breaksAgain()
 	CHECK(wrong == 0);
 }
 
+// What has no place any more is in the Log with its value, whichever way it went.
+void leftInTheLog()
+{
+	const auto said = [](Bench& bench, const char* path, const char* text) {
+		const auto lines = logged(bench).filter(QLatin1String(path)).filter(QLatin1String(text));
+		std::printf("%s\n", qPrintable(lines.join(QStringLiteral(" | "))));
+		return lines.size() == 1;
+	};
+	const auto editor = [](Bench& bench, const char* path) { return bench.text(path, ux::ValueModel::EditorTextRole); };
+	// Another endpoint is picked while it is offered.
+	{
+		Bench bench(nullptr);
+		bench.pick("control/Setpoint");
+		bench.type("", "2000");
+		bench.cut();
+		bench.open(bench.address);
+		CHECK(bench.status().contains(QStringLiteral("2000")) && bench.provider->selectionRequiresDiscard());
+		bench.pick("device/Config");
+		CHECK(!bench.status().contains(QStringLiteral("before the break")) && said(bench, "control/Setpoint", "= 2000"));
+	}
+	// A Batch outdates the request it stands beside: nothing to put it into until the Command
+	// is picked again, and it is there then.
+	{
+		Bench bench(nullptr);
+		auto& provider = *bench.provider;
+		bench.pick("control/Start");
+		bench.type("rate", "2000");
+		bench.cut();
+		bench.open(bench.address);
+		CHECK(await([&] { return provider.batchSupported(); }));
+		provider.setAllowMutations(true);
+		CHECK(provider.addBatchPaths({QStringLiteral("control/Setpoint = 2500")}).value(QStringLiteral("refused")).toList().isEmpty());
+		CHECK(provider.executeBatch());
+		bench.settle();
+		CHECK(await([&] { return !provider.batchPending(); }) && writes == 1);
+		calm(bench.window);
+		if (!provider.useTyped()) {
+			CHECK(bench.status().contains(QStringLiteral("2000")));
+			bench.pick("control/Start");
+			CHECK(!provider.canExecute() && provider.useTyped());
+		}
+		CHECK(editor(bench, "rate") == QStringLiteral("2000") && provider.canExecute() && logged(bench).filter(QStringLiteral("not sent")).isEmpty());
+	}
+	// Arguments in a struct and in an array, for another device and for one that does not say.
+	for (const char* id : {"KEPT-0001", static_cast<const char*>(nullptr)}) {
+		Bench bench(id);
+		bench.pick("device/Load");
+		bench.type("inner.gain", "4.25");
+		bench.type("samples[15]", "77");
+		bench.cut();
+		if (id) {
+			Device<model> second("KEPT-0002", "Second");
+			bench.open(second.listener.port());
+			CHECK(said(bench, "device/Load.inner.gain", "= 4.25") && said(bench, "device/Load.samples[15]", "= 77"));
+			continue;
+		}
+		bench.open(bench.address);
+		CHECK(bench.status().contains(QStringLiteral("2 values")) && bench.provider->useTyped());
+		CHECK(editor(bench, "inner.gain") == QStringLiteral("4.25") && editor(bench, "samples[15]") == QStringLiteral("77"));
+	}
+	// One that was executed is not told as not sent, though more of its rows are on show by now.
+	{
+		Bench bench;
+		bench.provider->setAllowMutations(true);
+		bench.pick("device/Load");
+		bench.type("inner.gain", "4.25");
+		CHECK(bench.provider->executeCommand());
+		bench.settle();
+		CHECK(!editor(bench, "samples[15]").isEmpty());
+		bench.cut();
+		Device<model> second("KEPT-0002", "Second");
+		bench.open(second.listener.port());
+		CHECK(logged(bench).filter(QStringLiteral("not sent")).isEmpty());
+	}
+	// Two sent without an answer, one of them typed anew: the other is not lost at the next break.
+	{
+		Bench bench(nullptr);
+		bench.pick("device/Config");
+		bench.type("gain", "4.25");
+		bench.type("enabled", "false");
+		onWrite = bench.cutter();
+		CHECK(bench.provider->apply());
+		bench.gone();
+		onWrite = {};
+		config = {};
+		bench.open(bench.address);
+		bench.provider->setAllowMutations(true);
+		CHECK(says(bench.status(), "Sent # before the break, no answer: 2 values*"));
+		bench.type("gain", "8.5");
+		bench.cut();
+		CHECK(said(bench, "device/Config.enabled", "no answer"));
+		bench.open(bench.address);
+		CHECK(bench.status().contains(QStringLiteral("8.5")));
+	}
+}
+
 // The same one, in a program that picks its Field as soon as it is connected.
 void pickedOnConnect()
 {
@@ -846,6 +942,7 @@ int main(int argc, char** argv)
 	    {"the-curve", theCurve},
 	    {"breaks-again", breaksAgain},       {"picked-on-connect", pickedOnConnect},
 	    {"same-name", sameName},             {"host-swaps", hostSwaps},
+	    {"left-in-the-log", leftInTheLog},
 	    {"old-calls", oldCalls},
 	    {"closed-by-hand", closedByHand},    {"a-unanswered-cleared", unansweredCleared}});
 }

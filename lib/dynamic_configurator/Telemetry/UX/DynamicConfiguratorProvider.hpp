@@ -269,7 +269,8 @@ public:
 	// begins by hand. QtConnectionBinding tells it. An identity is of one binding: tell it
 	// before setBinding(), each time, or as soon as the device has said it. One told once more
 	// with another ID is of the binding to come. A binding nothing was told for has a device
-	// that does not say. May still change.
+	// that does not say: to go on with the same device over another binding, leave the old one
+	// first (setBinding(nullptr)), then tell, then bind. May still change.
 	void setDeviceIdentity(const QString& id, const QString& name, bool reading);
 	// The Plot's "+ Value" (WL-10b): what a typed path would plot, in words,
 	// and plotting it, as a drop does - read by the Plot's own reader where

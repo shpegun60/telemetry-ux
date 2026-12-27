@@ -18,6 +18,7 @@
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
 #include <QtTest/QTest>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
@@ -44,6 +45,14 @@ struct Start {
 };
 struct Sum {
 	float value = 0, factor = 0;
+};
+struct Inner {
+	float gain = 0;
+};
+struct Load {
+	Inner inner;
+	std::array<float, 20> samples{};
+	std::uint32_t last = 0;
 };
 struct Answer {
 	float result = 0;
@@ -96,6 +105,7 @@ telemetry::CommandResult start(const Start& how) noexcept
 	told(onCall);
 	return telemetry::CommandResult::Executed;
 }
+telemetry::CommandResult load(const Load&) noexcept { return telemetry::CommandResult::Executed; }
 Answer scale(const Sum& request) noexcept
 {
 	++calls;
@@ -106,7 +116,7 @@ Answer scale(const Sum& request) noexcept
 constexpr telemetry::Model model{
     telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 50000),
                      telemetry::command<&start>("Start"), telemetry::service<&scale>("Scale")),
-    telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"))};
+    telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"), telemetry::command<&load>("Load"))};
 // Another device with a Field of the same path and place.
 constexpr telemetry::Model strange{
     telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 60000))};
