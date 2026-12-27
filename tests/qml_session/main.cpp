@@ -453,6 +453,8 @@ struct Relay {
 	QTcpSocket* toClient = nullptr;
 	QTcpSocket toDevice;
 	bool mute = false;
+	// Bytes of answers that were not passed back.
+	qsizetype swallowed = 0;
 
 	explicit Relay(quint16 device)
 	{
@@ -463,7 +465,9 @@ struct Relay {
 			QObject::connect(toClient, &QTcpSocket::readyRead, toClient, [this] { toDevice.write(toClient->readAll()); });
 			QObject::connect(&toDevice, &QTcpSocket::readyRead, toClient, [this] {
 				const auto bytes = toDevice.readAll();
-				if (!mute)
+				if (mute)
+					swallowed += bytes.size();
+				else
 					toClient->write(bytes);
 			});
 		});
@@ -526,7 +530,8 @@ void closeOnSilence()
 	provider.startWatch();
 	CHECK(await([&] { return watched(provider, QStringLiteral("measure/Voltage")) == QStringLiteral("230.5"); }));
 	relay.mute = true;
-	CHECK(await([&] { return session.connection()->busy(); }));
+	// Busy alone may be a request whose answer had passed before: it comes home, and the close has nothing to wait for.
+	CHECK(await([&] { return relay.swallowed > 0; }) && session.connection()->busy());
 	QElapsedTimer waited;
 	waited.start();
 	session.close();
