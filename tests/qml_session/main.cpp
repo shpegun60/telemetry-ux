@@ -1327,6 +1327,13 @@ void crowded()
 		QTimer::singleShot(milliseconds, Qt::PreciseTimer, &loop, &QEventLoop::quit);
 		loop.exec();
 	};
+	const auto until = [&run](const std::function<bool()>& there) {
+		QElapsedTimer clock;
+		clock.start();
+		while (!there() && clock.elapsed() < 30000)
+			run(20);
+		return there();
+	};
 	const auto endpoint = [&](const char* path) { return session.connection()->endpoint(QLatin1String(path)); };
 	const auto reads = [&](int more) {
 		const auto before = levelReads;
@@ -1348,11 +1355,12 @@ void crowded()
 	panels.startWatch();
 	CHECK(reads(2));
 	writeOn();
-	run(1500);
+	run(1000);
+	CHECK(until([&] { return wrote >= 100; }));
 	const bool on = panels.watchActive();
 	going = false;
 	std::printf("  crowded: %u large writes, the Watchlist is %s: %s\n", wrote, on ? "on" : "OFF", qPrintable(panels.watchStatus()));
-	CHECK(wrote > 20 && on && reads(3));
+	CHECK(on && reads(3));
 
 	// All eight places of the queue, each asked for again from its answer.
 	unsigned answered = 0, refused = 0;
@@ -1365,22 +1373,25 @@ void crowded()
 				QTimer::singleShot(0, &program, readOn);
 		});
 	};
-	const auto places = [&](int count) {
+	// Until so many answers have come and the Watchlist has had so many readings: how long that is, is the computer's affair.
+	const auto places = [&](int count, unsigned answers, unsigned readings) {
 		going = true;
 		answered = refused = 0;
+		// From an empty queue: a read that the Watchlist began in a gap has its place until its answer is home, and
+		// the device has counted it before that.
+		CHECK(await([&] { return !session.connection()->busy(); }));
 		for (int i = 0; i < count; ++i)
 			readOn();
 		const auto before = levelReads;
-		run(3000);
+		run(500);
+		const bool had = until([&] { return answered >= answers && levelReads - before >= readings; });
 		going = false;
 		std::printf("  crowded: %d places: %u answers, %u refused, %u readings of the Watchlist\n", count, answered, refused, levelReads - before);
-		CHECK(answered > 100 && refused == 0 && panels.watchActive());
-		const auto had = levelReads - before;
+		CHECK(had && refused == 0 && panels.watchActive());
 		CHECK(reads(3));
-		return had;
 	};
-	(void)places(8);
-	CHECK(places(4) >= 10);
+	places(8, 1000, 0);
+	places(4, 100, 10);
 
 	// Two calls of 16.5 s each before it: longer than the half minute a request may take by default.
 	panels.stopWatch();
