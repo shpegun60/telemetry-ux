@@ -25,6 +25,7 @@ constexpr quint32 catalogLane = 0;
 // what is plotted across every run.
 constexpr quint32 chosenLane = 0xfffffff0, otherLane = 0xfffffff1, partsLane = 0xfffffff2;
 constexpr quint32 countLane = 0xfffffff4; // three of them: what can be saved
+constexpr quint32 everLane = 0xfffffff7; // two of them: the run shown, and another one asked for
 constexpr int pagePoints = 4096;
 // Between a value's path and the run in a part's key: a unit separator never appears in a path.
 constexpr QChar partMark{0x1f};
@@ -315,6 +316,7 @@ void RecordedTraces::clear()
     joins_.clear();
     byParts_ = false;
     catalog_.clear();
+    ever_.clear();
     known_.clear();
     asked_.clear();
     parts_.clear();
@@ -482,6 +484,7 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         return;
     }
     problem_.clear();
+    std::erase_if(ever_, [](const Ever& ever) { return ever.failed; });
     // Of the newest run that is open: an older one was left so.
     const auto newestOpen = std::find_if(result.runs.cbegin(), result.runs.cend(), [](const HistoryRun& run) { return run.state == QStringLiteral("open"); });
     elsewhere_ = result.writer == HistoryWriter::Another && newestOpen != result.runs.cend() && newestOpen->runId != openRun_ ? newestOpen->runId : QString();
@@ -652,6 +655,7 @@ void RecordedTraces::showWholeRun(const QString& previousRun)
         lookAgain();
         setRunGaps();
         reconcile();
+        readEver(meant);
     }
     readLaid();
     applyPending();
@@ -833,6 +837,58 @@ void RecordedTraces::readValues(const RunRow& row, bool toShow)
     notify();
 }
 
+const QVector<HistorySeries>* RecordedTraces::everOf(const QString& run) const
+{
+    for (const auto& ever : ever_)
+        if (!run.isEmpty() && ever.run == run && !ever.values.isEmpty())
+            return &ever.values;
+    return nullptr;
+}
+
+void RecordedTraces::readEver(const QString& run)
+{
+    const auto* newest = newestOf(run);
+    if (!wholeRuns_ || !newest || covered(run))
+        return;
+    const auto at = std::find_if(ever_.begin(), ever_.end(), [&](const Ever& ever) { return ever.run == run; });
+    // Read before, and of the sessions since every value is known: they are among the newest.
+    if (at != ever_.end() && (at->out || at->failed || std::all_of(runs_.begin(), runs_.end(), [&](const RunRow& row) {
+            return row.runId != run || row.session <= at->session || known(row);
+        })))
+        return;
+    if (at == ever_.end())
+        std::erase_if(ever_, [&](const Ever& ever) { return ever.run != only_; });
+    auto& ever = at != ever_.end() ? *at : ever_.emplace_back(Ever{run, 0, false, false, {}});
+    ever.out = true;
+    ever.session = newest->session;
+    auto request = base();
+    request.mode = HistoryRequest::Mode::Values;
+    request.runId = run;
+    request.maximumSeries = recording::recordingValues;
+    ++inFlight_;
+    const auto token = reader_->submit(this, request, [this, run, generation = generation_](HistoryResult result) {
+        --inFlight_;
+        const auto at = std::find_if(ever_.begin(), ever_.end(), [&](const Ever& ever) { return ever.run == run; });
+        if (generation == generation_ && at != ever_.end()) {
+            at->out = false;
+            // That it failed is not said: the sessions' own reads say it.
+            at->failed = !result.error.isEmpty();
+            if (result.cancelled) {
+                ever_.erase(at); // another run is asked for now
+            } else if (!at->failed) {
+                at->values = std::move(result.seriesList);
+                refreshLists();
+                tell(Runs); // valuesOf() has them now
+            }
+        }
+        notify();
+    }, everLane + (run == only_ ? 0U : 1U));
+    if (!token) {
+        --inFlight_;
+        std::erase_if(ever_, [&](const Ever& each) { return each.run == run; });
+    }
+}
+
 void RecordedTraces::readLaid()
 {
     if (!asked_.isEmpty())
@@ -1007,6 +1063,10 @@ const HistorySeries* RecordedTraces::seriesOf(const QString& path) const
             if (among(series.runId) && pathOf(series) == path &&
                 (!newest || series.runUtcMs > newest->runUtcMs || (series.runUtcMs == newest->runUtcMs && series.session > newest->session)))
                 newest = &series;
+        if (const auto* ever = newest ? nullptr : everOf(only_))
+            for (const auto& series : *ever)
+                if (pathOf(series) == path)
+                    return &series;
         return newest;
     }
     const auto* row = chosen();
@@ -1300,6 +1360,9 @@ QVariantList RecordedTraces::listValues() const
             for (const auto& series : catalog_)
                 if (among(series.runId) && of(series) == first && (!waits || known_.contains(sessionKey(series.runId, series.session))))
                     put(series);
+        if (const auto* ever = newest && !waits ? everOf(only_) : nullptr)
+            for (const auto& series : *ever)
+                put(series);
         return out;
     }
     const auto* row = chosen();
@@ -1631,6 +1694,7 @@ void RecordedTraces::enterParts(const QString& only, bool keepPlotted)
     }
     setRunGaps();
     reconcile();
+    readEver(only_);
     refreshLists();
     tell(Run);
 }
@@ -2684,24 +2748,30 @@ QVariantList RecordedTraces::valuesOf(int runIndex) const
     const auto suffix = shown ? QString() : suffixOf(row);
     // A whole run's in all of its sessions, each once.
     QHash<QString, qsizetype> at;
-    for (const auto& series : catalog_)
-        if (series.runId == row.runId && (wholeRuns_ || series.session == row.session)) {
-            const auto path = pathOf(series);
-            if (const auto found = at.constFind(path); found != at.cend()) {
-                if (auto entry = out[*found].toMap(); series.hasSamples && !entry.value(QStringLiteral("hasSamples")).toBool()) {
-                    entry.insert(QStringLiteral("hasSamples"), true);
-                    out[*found] = entry;
-                }
-                continue;
+    const_cast<RecordedTraces*>(this)->readEver(row.runId);
+    const auto put = [&](const HistorySeries& series) {
+        const auto path = pathOf(series);
+        if (const auto found = at.constFind(path); found != at.cend()) {
+            if (auto entry = out[*found].toMap(); series.hasSamples && !entry.value(QStringLiteral("hasSamples")).toBool()) {
+                entry.insert(QStringLiteral("hasSamples"), true);
+                out[*found] = entry;
             }
-            at.insert(path, out.size());
-            const auto key = shown ? path : overlayKey(path, suffix);
-            out.push_back(QVariantMap{{QStringLiteral("path"), path},
-                                      {QStringLiteral("states"), states(series)},
-                                      {QStringLiteral("hasSamples"), series.hasSamples},
-                                      {QStringLiteral("key"), key},
-                                      {QStringLiteral("plotted"), traces_.isPlotted(key)}});
+            return;
         }
+        at.insert(path, out.size());
+        const auto key = shown ? path : overlayKey(path, suffix);
+        out.push_back(QVariantMap{{QStringLiteral("path"), path},
+                                  {QStringLiteral("states"), states(series)},
+                                  {QStringLiteral("hasSamples"), series.hasSamples},
+                                  {QStringLiteral("key"), key},
+                                  {QStringLiteral("plotted"), traces_.isPlotted(key)}});
+    };
+    for (const auto& series : catalog_)
+        if (series.runId == row.runId && (wholeRuns_ || series.session == row.session))
+            put(series);
+    if (const auto* ever = everOf(row.runId))
+        for (const auto& series : *ever)
+            put(series);
     return out;
 }
 
@@ -2722,6 +2792,8 @@ QString RecordedTraces::addFromRun(int runIndex, const QString& path)
     bool recorded = false;
     for (const auto& series : std::as_const(catalog_))
         recorded = recorded || (series.runId == row.runId && (wholeRuns_ || series.session == row.session) && pathOf(series) == path);
+    if (const auto* ever = everOf(row.runId))
+        recorded = recorded || std::any_of(ever->begin(), ever->end(), [&](const HistorySeries& series) { return pathOf(series) == path; });
     if (!recorded)
         return tr("%1 was not recorded in that run.").arg(path);
     const auto key = overlayKey(path, suffixOf(row));

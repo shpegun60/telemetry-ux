@@ -24,7 +24,9 @@ struct HistoryKey {
 struct HistoryRequest {
     // Catalog: every run and session (runs), and the series of the newest of them, as many as
     // maximumSeries allows, a session cut short at the end when it does not; or, with paths,
-    // the series of these paths alone, in every run. Values: the series of one run and session.
+    // the series of these paths alone, in every run. Values: the series of one run and session;
+    // of session 0 every path the run ever recorded, once, as its newest session with it has it (may
+    // still change).
     enum class Mode { RawRange, Nearest, PlotRange, LatestPlot, Catalog, AtOrBefore, Values };
     // How a range comes back: Points, every observation with its exact bytes
     // and statuses; or Columns, three flat arrays (HistoryColumns). Columns

@@ -659,7 +659,16 @@ void readHistory(QSqlDatabase& db, HistoryRequest request, const std::atomic_boo
         // A session at a time, the newest first: a file's other sessions cost nothing.
         const bool limits = keepsLimits(db);
         QVector<std::pair<qint64, qint64>> sessions;
-        if (request.mode == HistoryRequest::Mode::Values) {
+        if (request.mode == HistoryRequest::Mode::Values && !request.session) {
+            auto run = sql(db, QStringLiteral("SELECT id FROM runs WHERE uuid=?"), {request.runId});
+            if (!run.next()) fail(QStringLiteral("The requested run/session does not exist."));
+            const auto key = run.value(0);
+            // SQLite gives the id of the row that has the greatest session.
+            auto rows = sql(db, seriesSql(limits) + QStringLiteral("WHERE f.run=? AND (f.session,f.id) IN "
+                "(SELECT max(o.session),o.id FROM fields o WHERE o.run=? GROUP BY o.path) ORDER BY f.path,f.id LIMIT ?"),
+                {key, key, request.maximumSeries + 1});
+            seriesInto(rows, limits, request, cancelled, result);
+        } else if (request.mode == HistoryRequest::Mode::Values) {
             auto run = sql(db, QStringLiteral("SELECT s.run FROM sessions s JOIN runs r ON r.id=s.run WHERE r.uuid=? AND s.key=?"),
                            {request.runId, request.session});
             if (!run.next()) fail(QStringLiteral("The requested run/session does not exist."));
@@ -873,7 +882,7 @@ bool admissible(const HistoryRequest& request)
         std::any_of(request.paths.begin(), request.paths.end(), [](const QString& path) { return path.isEmpty() || path.size() > 2048; }))
         return false;
     return !((!catalog && QUuid::fromString(request.runId).isNull()) || request.folder.size() > 32768 || request.file.size() > 512 ||
-        (!catalog && request.session <= 0) || request.fromNs < 0 || request.throughNs < request.fromNs || request.cursorNs < 0 ||
+        (!catalog && request.session < (request.mode == HistoryRequest::Mode::Values ? 0 : 1)) || request.fromNs < 0 || request.throughNs < request.fromNs || request.cursorNs < 0 ||
         request.latestWindowNs <= 0 || request.maximumPoints < 4 || request.maximumPoints > 4096 ||
         request.buckets < 1 || request.buckets > 1024 || request.maximumSeries < 1 || request.maximumSeries > recordingValues || request.maximumScannedRows < 1 || request.maximumScannedRows > 1000000 ||
         (request.after.valid && (request.after.monotonicNs < 0 || request.after.sequence <= 0 || request.after.ordinal < -1 || request.after.ordinal > 31)) ||

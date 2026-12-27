@@ -396,6 +396,10 @@ private:
     // The chosen session's values are being read: what is plotted waits for them.
     bool waiting() const;
     void readValues(const RunRow& row, bool toShow);
+    // Every path a whole run ever recorded, where the sessions that are known are not all of it: a
+    // value that was taken off the list long ago is one of its values too.
+    void readEver(const QString& run);
+    const QVector<HistorySeries>* everOf(const QString& run) const;
     // The sessions of the values laid over the one shown, those that gained readings: read again
     // one at a time, for a newer request takes the place of one on its lane that has not begun.
     // Whoever chose a session in between is served first: this goes on when nothing is asked for.
@@ -495,6 +499,14 @@ private:
     // another run, and with every run shown the parts_ of what is plotted.
     QVector<HistorySeries> catalog_;
     QSet<QString> known_, asked_, parts_;
+    // Of the run shown, and of the one asked for last: the paths, and the newest session there was then.
+    struct Ever {
+        QString run;
+        qint64 session = 0;
+        bool out = false, failed = false; // still being read; not to be had until the file's runs are read again
+        QVector<HistorySeries> values;
+    };
+    std::vector<Ever> ever_;
     QString failed_; // the session whose values problem_ speaks of
     QSet<QString> partsIn_; // the sessions there were when the parts_ were looked up
     // The newest reading each of those sessions, and of the known_ ones, had at that time.
