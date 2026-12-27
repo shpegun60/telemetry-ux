@@ -12,10 +12,10 @@ python3 -B tests/qml_files/run.py --build-dir /tmp/qml-files \
 The SDK prefix needs `qt_connection` and `qt_device_server`, the UX prefix `TELEMETRY_UX_BUILD_QT_CONNECTION`.
 
 **The first promise: a copy that was changed is never lost without an answer.** [`copies.cpp`](copies.cpp) changes every copy
-on the disk, of two devices in two folders, and the device's version beside each. Then it takes every two of nine events, in both
-orders: read again, replace your copy, reconnect, read in the very turn the connection is there, the cable pulled, another device at the same
+on the disk, of two devices in two folders, and the device's version beside each. Then it takes every two of ten events, in both
+orders: read again, replace your copy, change it once more, reconnect, read in the very turn the connection is there, the cable pulled, another device at the same
 address, another folder, the tab closed, the program ended and started again. The second comes when the first is over, in the same
-turn, or while a file is half read. After each the bytes are the changed ones, or a question about that very file was answered with *Replace*,
+turn, or while a file is half read. After each the bytes are the changed ones, or a question about those very bytes was answered with *Replace*,
 and no device's bytes lie in the folder of another. Each pair has one of the three moments, another for each answer; `TELEMETRY_ALL=1` in the
 environment tries every pair with all of them.
 

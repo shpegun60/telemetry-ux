@@ -1,15 +1,15 @@
 // A copy that was changed here, and everything that could cost it. Every copy on the disk is changed - of two devices, in
 // two folders, and the device's version beside each - and every pair of events is tried in both orders: one after the other
-// had come to rest, both in one turn, and one in the middle of the other. After each the bytes on the disk are the
-// changed ones, or a question about that very file was answered with Replace; and no device's bytes lie in
-// another's folder. In a program, where the device's file opens beside a changed copy, and in one that asks first. MIT.
+// had come to rest, both in one turn, and one in the middle of the other. After each the bytes on the disk are the changed
+// ones, or a question about those very bytes was answered with Replace; no device's bytes lie in another's folder, and
+// there is none that is named by an address. In a program, where the device's file opens beside a changed copy, and in one that
+// asks first. MIT.
 #include "Checks.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QDirIterator>
 #include <QtCore/QMap>
-#include <QtCore/QSet>
 #include <QtCore/QTemporaryDir>
 
 namespace ux = telemetry::ux;
@@ -23,6 +23,8 @@ namespace {
 enum class Event {
 	ReadAgain,
 	ReplaceCopy,
+	// Every copy once more, by another program: what was asked before is about other bytes.
+	ChangeAgain,
 	Reconnect,
 	// Reconnected, and the files asked for in the very turn the connection is there: the device has not said who it is.
 	AtOnce,
@@ -34,8 +36,8 @@ enum class Event {
 	// The program ends in the middle of whatever it does, and is started again.
 	Restart
 };
-constexpr const char* eventNames[] = {"read again", "replace your copy", "reconnect", "read at once", "cut", "another device", "another folder", "close the tab", "restart"};
-constexpr int eventCount = 9;
+constexpr const char* eventNames[] = {"read again", "replace your copy", "change it again", "reconnect", "read at once", "cut", "another device", "another folder", "close the tab", "restart"};
+constexpr int eventCount = 10;
 
 enum class How { Nobody, Cancel, Beside, Replace, LateCancel, LateReplace };
 constexpr const char* howNames[] = {"nobody asks", "Cancel", "Beside", "Replace", "Cancel, late", "Replace, late"};
@@ -132,7 +134,7 @@ private:
 		mine_.clear();
 		versions_.clear();
 		allowed_.clear();
-		at_ = 0;
+		at_ = changes_ = 0;
 		turned_ = ended_ = false;
 		how_ = given_;
 		for (int number = 0; number < 2; ++number)
@@ -173,6 +175,7 @@ private:
 		if (how_ != How::Nobody)
 			QObject::connect(&files(), &Files::asked, &files(), [this](const QVariantMap& question) {
 				++questions;
+				askedAbout_ = files::read(question.value(QStringLiteral("file")).toString());
 				if (how_ == How::Cancel || how_ == How::Beside || how_ == How::Replace)
 					reply(question, how_ == How::Cancel ? Files::Cancel : how_ == How::Beside ? Files::Beside : Files::Replace);
 			});
@@ -181,7 +184,7 @@ private:
 	void reply(const QVariantMap& question, Files::Answer answer)
 	{
 		if (answer == Files::Replace)
-			allowed_.insert(question.value(QStringLiteral("file")).toString());
+			allowed_.insert(question.value(QStringLiteral("file")).toString(), askedAbout_);
 		(void)files().answer(question.value(QStringLiteral("number")).toInt(), answer);
 	}
 
@@ -207,6 +210,13 @@ private:
 			case Event::ReplaceCopy:
 				(void)files().replaceCopy(files::settings);
 				(void)files().replaceCopy(files::capture);
+				break;
+			case Event::ChangeAgain:
+				for (auto each = mine_.begin(); each != mine_.end(); ++each) {
+					(*each)[7] = char('A' + changes_);
+					CHECK(files::write(each.key(), *each));
+				}
+				++changes_;
 				break;
 			case Event::AtOnce:
 				QObject::connect(session_.get(), &ux::TelemetrySession::stateChanged, &files(), [this] {
@@ -268,7 +278,8 @@ private:
 			const auto now = files::read(each.key());
 			if (now == each.value())
 				continue;
-			if (!allowed_.contains(each.key()))
+			// What had been replaced is not there to be changed again, and what was changed since nobody answered for.
+			if (!allowed_.contains(each.key()) || allowed_.value(each.key()) != each.value())
 				lost(each.key(), at, "gone without an answer");
 			// Replaced, it is the bytes of the device whose folder it is in.
 			const auto& version = versions_[each.key()];
@@ -276,6 +287,10 @@ private:
 			if (named_ && now != files::bytesOf(owner, version.path))
 				lost(each.key(), at, "another device's bytes, or half of them");
 		}
+		for (int number = 0; named_ && number < 2; ++number)
+			for (const auto& made : QDir(folder(number)).entryList(QDir::AllEntries | QDir::NoDotAndDotDot))
+				if (made != files::folderOf(here()) && made != files::folderOf(other()))
+					lost(folder(number) + QLatin1Char('/') + made, at, "made before the device had said who it is");
 		for (auto each = versions_.cbegin(); each != versions_.cend(); ++each) {
 			const auto& [in, path, bytes] = *each;
 			const auto owner = each.key().contains(files::folderOf(Who::Other)) ? other() : here();
@@ -315,7 +330,10 @@ private:
 	std::unique_ptr<ux::TelemetrySession> session_;
 	QMap<QString, QByteArray> mine_;
 	QMap<QString, Version> versions_;
-	QSet<QString> allowed_;
+	// With the bytes that the question was about.
+	QMap<QString, QByteArray> allowed_;
+	QByteArray askedAbout_;
+	int changes_ = 0;
 };
 
 void every(Change change, bool named, bool askFirst, const std::vector<How>& hows)
