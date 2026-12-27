@@ -299,7 +299,12 @@ DeviceFilesModel* TelemetryFiles::list()
 				look();
 		});
 		// In a turn of its own: a panel that asks for the list is in the middle of being made.
-		QTimer::singleShot(0, this, &TelemetryFiles::look);
+		QTimer::singleShot(0, this, [this] {
+			const QPointer<TelemetryFiles> alive(this);
+			Q_EMIT usedChanged();
+			if (alive)
+				look();
+		});
 	}
 	return list_.get();
 }
@@ -564,9 +569,13 @@ QVariantMap TelemetryFiles::factsOf(const QString& file)
 {
 	QVariantMap facts;
 	const auto root = folder();
-	const auto* content = opened()->contentFor(file);
-	if (content && content->modified() && content->savedAt().isValid() && QFileInfo(file).exists() && QFileInfo(file).lastModified() != content->savedAt())
-		facts.insert(QStringLiteral("outside"), true);
+	auto* content = opened()->contentFor(file);
+	if (content && content->loaded() && (content->modified() || content->history()->canRedo()) && content->savedAt().isValid())
+		if (const QFileInfo now(file); now.exists() && now.lastModified() != content->savedAt()) {
+			facts.insert(QStringLiteral("outside"), true);
+			if (over_.value(content->localFile()) == now.lastModified())
+				facts.insert(QStringLiteral("downloaded"), true);
+		}
 	if (known() && !list()->copyFolder().isEmpty() && isInside(list()->copyFolder(), file))
 		facts.insert(QStringLiteral("here"), true);
 	if (root.isEmpty())
@@ -1114,7 +1123,11 @@ void TelemetryFiles::ended(int row, State state, const QString& result)
 		QList<QPointer<FileContent>> same;
 		for (int tab = 0; tab < opened_->rowCount(); ++tab) {
 			auto* content = qobject_cast<FileContent*>(opened_->data(opened_->index(tab), OpenFiles::ContentRole).value<QObject*>());
-			if (content && !content->modified() && QFileInfo(content->localFile()) == QFileInfo(file))
+			if (!content || QFileInfo(content->localFile()) != QFileInfo(file))
+				continue;
+			if (content->modified())
+				over_.insert(content->localFile(), QFileInfo(file).lastModified());
+			else
 				same.append(content);
 		}
 		for (const auto& content : std::as_const(same))

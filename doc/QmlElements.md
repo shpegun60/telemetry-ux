@@ -509,7 +509,11 @@ needs a width or a height. **All of it may still change**, new in 1.10.0.
 | `current` | the [`FileViewer`](../lib/qml/Telemetry/UX/README.md#device-files) in front; `null` while there is none |
 | `endpointRequested(path, place)` | a row of the descriptor, of the values or of a map leads to its endpoint. The rows offer it only where it is heard |
 | `writeRequested()` | *Write to the device…* in the menu of a tab, only where it is heard. The program does it |
-| `listShown`, `toolsShown`, `takesTabKeys` | `false` in a window that has the list, a toolbar for a file, or Ctrl+Tab of its own. By themselves they are right |
+| `programRequested(file)` | *Your own Qt program…* over a descriptor and in the menu of its tab, only where it is heard |
+| `listShown`, `toolsShown`, `takesTabKeys`, `questionsShown` | `false` in a window that has the list, a toolbar for a file, Ctrl+Tab, or the questions (`asked`) of its own. By themselves they are right |
+| `writeBlocked` | why the file in front is not to be written now: *Write to the device…* is grey while it says something |
+| `show(file)`, `close(files)`, `step(by)` | for keys and menus of your own: a file of this computer to the front, and the keys into it; the tabs of these files closed, what is not saved in them asked about first; the next tab, or by `-1` the one before |
+| `viewers()`, `viewerOf(file)` | the `FileViewer`s in the order of their tabs, and the one of a file; `null` where it is not open |
 
 | Keys | |
 | --- | --- |
@@ -543,7 +547,8 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `list`, `transfers`, `opened` | the models, for `DeviceFilesPanel`, `DeviceTransfersPanel` and a `FileViewer` for each open file |
 | `opening(path, file, view, beside)` | a file is in `opened` and is being read: bring it to the front |
 | `question`, `asked(question)`, `answer(number, how)` | what has to be answered first, below |
-| `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, and `changed`, how many bytes of that were changed), or changed by another program under edits not saved (`outside`) |
+| `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, and `changed`, how many bytes of that were changed), or shown from before what is on the disk now (`outside`), for it has edits, or some that were taken back; `downloaded`, where the device's file was saved over it |
+| `used` | the list, or a file, was asked for already, so the device is asked at every connection |
 | `askFirst` | `true`: `open()` asks as well before the device's file opens beside a changed copy |
 | `deviceFolder()`, `amongCopies(file)`, `deviceLabel` | the connected device's folder; whether a file is one of the copies; the folder's name for a device that does not say who it is |
 | `versionKept(path, file)` | what was read of the device before was another one, or somebody changed it since: it is kept as `file` |

@@ -67,6 +67,7 @@ source Telemetry.Serial SerialLink Q_PROPERTY(QStringList portDescriptions *
 # A program of one's own from the device's descriptor.bin asks the host (1.8.0): until the client's window has been used.
 qml Telemetry.UX DeviceFilesPanel.qml signal programRequested(*
 qml Telemetry.UX FileViewer.qml signal programRequested(*
+qml Telemetry.UX FileViewer.qml property bool programShown*
 # The host's word that it hears a write; the step that brings the device's files may do it otherwise.
 qml Telemetry.UX FileEditTools.qml property bool writeOffered
 

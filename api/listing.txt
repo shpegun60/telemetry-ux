@@ -616,6 +616,7 @@ member Telemetry Telemetry/TelemetryFiles 1.0 property problem: QString readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 property question: QVariantMap readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 property saveFolder: QUrl
 member Telemetry Telemetry/TelemetryFiles 1.0 property transfers: telemetry::ux::DeviceFileTransfers readonly pointer
+member Telemetry Telemetry/TelemetryFiles 1.0 property used: bool readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 signal askFirstChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal asked(question: QVariantMap)
 member Telemetry Telemetry/TelemetryFiles 1.0 signal awaitingChanged()
@@ -629,6 +630,7 @@ member Telemetry Telemetry/TelemetryFiles 1.0 signal otherFirmware(facts: QVaria
 member Telemetry Telemetry/TelemetryFiles 1.0 signal questionChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal saveFolderChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal stateChanged()
+member Telemetry Telemetry/TelemetryFiles 1.0 signal usedChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal versionKept(path: QString, file: QString)
 member Telemetry Telemetry/TelemetryLink 1.0 property label: QString readonly
 member Telemetry Telemetry/TelemetryLink 1.0 property problem: QString readonly
@@ -1455,12 +1457,20 @@ qml Telemetry TelemetryConnectionBar.qml property string category
 qml Telemetry TelemetryFilesPanel.qml property TelemetryFiles files
 qml Telemetry TelemetryFilesPanel.qml property bool folded
 qml Telemetry TelemetryFilesPanel.qml property string title
+qml Telemetry TelemetryFilesTabs.qml function close(files)
+qml Telemetry TelemetryFilesTabs.qml function show(file)
+qml Telemetry TelemetryFilesTabs.qml function step(by)
+qml Telemetry TelemetryFilesTabs.qml function viewerOf(file)
+qml Telemetry TelemetryFilesTabs.qml function viewers()
 qml Telemetry TelemetryFilesTabs.qml property TelemetryFiles files
 qml Telemetry TelemetryFilesTabs.qml property bool listShown
+qml Telemetry TelemetryFilesTabs.qml property bool questionsShown
 qml Telemetry TelemetryFilesTabs.qml property bool takesTabKeys
 qml Telemetry TelemetryFilesTabs.qml property bool toolsShown
+qml Telemetry TelemetryFilesTabs.qml property string writeBlocked
 qml Telemetry TelemetryFilesTabs.qml readonly property FileViewer current
 qml Telemetry TelemetryFilesTabs.qml signal endpointRequested(string path, string place)
+qml Telemetry TelemetryFilesTabs.qml signal programRequested(string localFile)
 qml Telemetry TelemetryFilesTabs.qml signal writeRequested()
 qml Telemetry TelemetryLogPanel.qml function focusFilter()
 qml Telemetry TelemetryLogPanel.qml function focusList()
@@ -2100,6 +2110,7 @@ qml Telemetry.UX FileViewer.qml property bool endpointsShown
 qml Telemetry.UX FileViewer.qml property bool low
 qml Telemetry.UX FileViewer.qml property bool menuButtonShown
 qml Telemetry.UX FileViewer.qml property bool ofDevice
+qml Telemetry.UX FileViewer.qml property bool programShown
 qml Telemetry.UX FileViewer.qml property bool reloadAsks
 qml Telemetry.UX FileViewer.qml property bool reloadable
 qml Telemetry.UX FileViewer.qml property bool retiring

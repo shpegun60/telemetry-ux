@@ -735,10 +735,7 @@ void followed()
 	CHECK(content->overwrite(1, "y"));
 	shown.press(shown.viewer());
 	shown.key(Qt::Key_W, Qt::ControlModifier);
-	auto* unsaved = shown.root->findChild<QObject*>(QStringLiteral("unsavedChangesDialog"));
-	for (auto* each : shown.root->findChildren<QObject*>(QStringLiteral("unsavedChangesDialog")))
-		if (each->property("opened").toBool())
-			unsaved = each;
+	auto* unsaved = shown.root->findChild<QObject*>(QStringLiteral("fileTabsUnsaved"));
 	CHECK(unsaved && unsaved->property("opened").toBool() && shown.tabs().size() == 2);
 	QMetaObject::invokeMethod(unsaved, "reject");
 	calm(shown.window);
@@ -1283,7 +1280,7 @@ void few()
 		shown.key(Qt::Key_Tab, Qt::ControlModifier);
 		CHECK(shown.fileShown()->devicePath() == files::notes);
 		shown.press(shown.tabs()[1], Qt::RightButton);
-		CHECK(shown.menuItems("fileTabMenu") == QStringList({QStringLiteral("Close"), QStringLiteral("Close others"), QStringLiteral("Close tabs to the right"), QStringLiteral("Close all"),
+		CHECK(shown.menuItems("fileTabMenu") == QStringList({QStringLiteral("Close"), QStringLiteral("Close others"), QStringLiteral("Close tabs to the right (none to the right)"), QStringLiteral("Close all"),
 		                                                     QStringLiteral("Read again from the device"), QStringLiteral("Write to the device…"), QStringLiteral("Save a copy as…"), QStringLiteral("Copy path"),
 		                                                     QStringLiteral("Copy local path"), QStringLiteral("Show in folder"), QStringLiteral("Open in another program")}));
 		shown.picks("fileTabMenu", "fileTabMenuWrite");
@@ -1487,6 +1484,114 @@ void goesAway()
 			CHECK(shown.quiet());
 			(void)shown.files->answer(shown.files->question().value(QStringLiteral("number")).toInt(), ux::TelemetryFiles::Cancel);
 		}
+}
+
+// ---- a window with keys, menus, questions and a project of its own, as the client's ----
+void ownWindow()
+{
+	Shown shown(QStringLiteral("    property bool on: false\n    property string why\n    Shortcut { sequence: 'F6'; onActivated: root.told = root.told.concat(['F6']) }\n"
+	                           "    Connections { target: dev.files; function onAsked(question) { root.told = root.told.concat([question.what]) } }\n"
+	                           "    TelemetryFilesTabs { id: tabs; files: dev.files; listShown: false; toolsShown: false; takesTabKeys: false; questionsShown: false; writeBlocked: root.why; visible: root.on; anchors.fill: parent\n"
+	                           "        onWriteRequested: root.told = root.told.concat(['write']); onProgramRequested: file => root.told = root.told.concat(['program']) }"));
+	const auto told = [&] {
+		const auto all = shown.root->property("told").toStringList();
+		shown.root->setProperty("told", QVariantList{});
+		return all;
+	};
+	const auto quoted = [](const QString& file) { return QStringLiteral("'%1'").arg(file); };
+	const auto front = [&] { return shown.fileShown() ? shown.fileShown()->localFile() : QString{}; };
+	const auto week = shown.copyOf(files::week), notes = shown.copyOf(files::notes);
+	// Out of sight nothing is asked of the device; once the program itself opens a file its tab is there, and how it is looked at can be said.
+	CHECK(!shown.files->used());
+	CHECK(shown.files->open(files::week) && shown.files->open(files::notes) && shown.idle() && shown.files->used());
+	CHECK(shown.run(QStringLiteral("tabs.viewers().length")).toInt() == 2 && shown.run(QStringLiteral("tabs.viewerOf(%1).mode = 'hex'").arg(quoted(week))).toString() == QStringLiteral("hex"));
+	shown.root->setProperty("on", true);
+	calm(shown.window);
+	CHECK(front() == notes && !shown.item("tabFiles"));
+	// To the front, round, and closed by their places.
+	CHECK(shown.run(QStringLiteral("tabs.show(%1)").arg(quoted(week))).toBool() && shown.one(files::week) && shown.viewer()->property("shownMode") == QStringLiteral("hex"));
+	CHECK(!shown.run(QStringLiteral("tabs.show('elsewhere')")).toBool() && shown.one(files::week) && shown.run(QStringLiteral("tabs.viewerOf('elsewhere') === null")).toBool());
+	shown.run(QStringLiteral("tabs.step(1)"));
+	CHECK(shown.one(files::notes));
+	shown.run(QStringLiteral("tabs.step(1)"));
+	CHECK(shown.one(files::week));
+	shown.run(QStringLiteral("tabs.step(-1)"));
+	CHECK(shown.one(files::notes));
+	// No list to go to: the key is the window's.
+	shown.key(Qt::Key_F6);
+	CHECK(told() == QStringList{QStringLiteral("F6")});
+	// Three of one name, two of them of this computer alone.
+	const auto here = shown.dir.filePath(QStringLiteral("project/a/notes.txt")), there = shown.dir.filePath(QStringLiteral("project/b/notes.txt"));
+	CHECK(files::write(here, "one\n") && files::write(there, "two\n") && shown.files->opened()->open(here) == 2 && shown.files->opened()->open(there) == 3);
+	const auto suffixes = [&] {
+		QStringList out;
+		for (auto* each : shown.tabs())
+			out << each->property("suffix").toString();
+		return out;
+	};
+	CHECK(await([&] { return suffixes() == QStringList({QString{}, QStringLiteral("device"), QStringLiteral("a"), QStringLiteral("b")}); }));
+	// Of a file of this computer alone nothing is read again and nothing written.
+	shown.run(QStringLiteral("tabs.show(%1)").arg(quoted(here)));
+	const auto menuOfFront = [&] {
+		shown.press(shown.tabs()[shown.files->opened()->rowOf(front())], Qt::RightButton);
+		return shown.menuItems("fileTabMenu");
+	};
+	auto items = menuOfFront();
+	CHECK(front() == here && items.contains(QStringLiteral("Close tabs to the right")) && items.filter(QStringLiteral("device")).isEmpty());
+	shown.key(Qt::Key_Escape);
+	// Written by the program, where it can be.
+	shown.run(QStringLiteral("tabs.show(%1)").arg(quoted(notes)));
+	auto* write = shown.root->findChild<QObject*>(QStringLiteral("fileTabMenuWrite"));
+	shown.root->setProperty("why", QStringLiteral("not now"));
+	CHECK(menuOfFront().contains(QStringLiteral("Write to the device…")) && !write->property("enabled").toBool());
+	shown.root->setProperty("why", QString{});
+	CHECK(write->property("enabled").toBool());
+	shown.picks("fileTabMenu", "fileTabMenuWrite");
+	CHECK(told() == QStringList{QStringLiteral("write")});
+	// A program of one's own from the descriptor, and why that is not to be edited.
+	CHECK(shown.files->open(descriptor) && shown.idle() && shown.run(QStringLiteral("tabs.show(%1)").arg(quoted(shown.copyOf(descriptor)))).toBool());
+	CHECK(shown.item("fileViewerProgram") && shown.viewer()->property("stateText") == QStringLiteral("Read-only · made by the device's firmware"));
+	CHECK(menuOfFront().contains(QStringLiteral("Your own Qt program…")));
+	shown.picks("fileTabMenu", "fileTabMenuProgram");
+	CHECK(told() == QStringList{QStringLiteral("program")});
+	// Saved over a file that is open with edits: they stay, and it is said; taken back, they can be done again, and what was saved can be had.
+	auto* mine = shown.files->opened()->contentFor(here);
+	mine->setEditing(true);
+	CHECK(shown.run(QStringLiteral("tabs.show(%1)").arg(quoted(here))).toBool() && mine->overwrite(0, "O") && shown.files->download(files::notes, here) && shown.idle());
+	CHECK(await([&] { return shown.item("fileChangedOutside"); }) && shown.text("fileChangedOutside", "words") == QStringLiteral("The device's file was saved over this one. Your edits are not saved.") && !shown.item("fileChangedOutsideShow"));
+	CHECK(mine->history()->undo() && !mine->modified());
+	CHECK(await([&] { return shown.text("fileChangedOutside", "words") == QStringLiteral("The device's file was saved over this one. What is shown is from before."); }) && shown.item("fileChangedOutsideShow")
+	      && shown.tabNames().contains(QStringLiteral("notes.txt ● a")));
+	shown.picture(QStringLiteral("from-before"));
+	CHECK(mine->history()->redo() && await([&] { return !shown.item("fileChangedOutsideShow"); }) && mine->history()->undo());
+	CHECK(await([&] { return shown.item("fileChangedOutsideShow"); }) && menuOfFront().contains(QStringLiteral("Show the downloaded file")));
+	shown.picks("fileTabMenu", "fileTabMenuAsItIs");
+	CHECK(await([&] { return !shown.item("fileChangedOutside") && mine->bytes() == files::read(here); }) && mine->bytes() == files::read(notes));
+	// Another program over edits that were taken back: the same, in its words.
+	mine->setEditing(true);
+	CHECK(mine->overwrite(0, "O") && mine->history()->undo() && files::write(here, "from another program\n"));
+	shown.files->opened()->fileSaved(here); // what tells the panel to look again; a program that comes back to the front does
+	CHECK(await([&] { return shown.text("fileChangedOutside", "words") == QStringLiteral("Another program changed this copy. What is shown is from before."); }));
+	shown.click("fileChangedOutsideShow");
+	CHECK(await([&] { return !shown.item("fileChangedOutside") && mine->bytes() == "from another program\n"; }));
+	// What is asked, the program asks, alone.
+	shown.change(files::notes);
+	CHECK(shown.files->replaceCopy(files::notes) && await([&] { return !shown.root->property("told").toList().isEmpty(); }));
+	calm(shown.window);
+	auto* question = shown.root->findChild<QObject*>(QStringLiteral("filesQuestion"));
+	CHECK(told() == QStringList{QStringLiteral("copy")} && question && !question->property("visible").toBool());
+	CHECK(shown.files->answer(shown.files->question().value(QStringLiteral("number")).toInt(), ux::TelemetryFiles::Cancel));
+	// Several closed at once, those with edits asked about first.
+	mine->setEditing(true);
+	CHECK(mine->overwrite(0, "F") && mine->modified());
+	shown.run(QStringLiteral("tabs.close([%1, %2, 'elsewhere'])").arg(quoted(here), quoted(there)));
+	auto* unsaved = shown.root->findChild<QObject*>(QStringLiteral("fileTabsUnsaved"));
+	CHECK(unsaved && await([&] { return unsaved->property("opened").toBool(); }) && shown.tabs().size() == 5);
+	QMetaObject::invokeMethod(unsaved, "discarded");
+	CHECK(await([&] { return shown.tabs().size() == 3; }) && files::read(here) == "from another program\n" && shown.quiet());
+	// Where nobody makes a program of one's own the descriptor offers none.
+	Shown plain(row);
+	CHECK(plain.files->open(descriptor) && plain.idle() && await([&] { return plain.viewer() && plain.viewer()->property("ready").toBool(); }) && !plain.item("fileViewerProgram") && plain.quiet());
 }
 
 // ---- 4. every state, narrow, in large letters, in longer words ----
@@ -1721,7 +1826,7 @@ void inQtsStyle()
 const std::vector<std::pair<const char*, void (*)()>>& files::panelScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
-	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-windows", windows}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
+	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-own-window", ownWindow}, {"panel-windows", windows}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
 	    {"panel-awaited", awaited}, {"panel-downloads", downloaded}, {"panel-failed", failed}, {"panel-menus", menus}, {"panel-keys", keys}, {"panel-folded", folded},
 	    {"panel-unset", unset}, {"panel-few", few}, {"panel-narrow", narrow}, {"panel-large", large}, {"panel-longer", longer}, {"panel-wide", wide},
 	    {"panel-in-basic", inQtsStyle}, {"panel-in-fusion", inQtsStyle}};

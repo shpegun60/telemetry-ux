@@ -656,7 +656,7 @@ void goodbye()
 	const auto of = [](auto signal) -> Heard { return [signal](Files* files, const std::function<void()>& go) { QObject::connect(files, signal, files, [go] { go(); }); }; };
 	const std::vector<Heard> heard{of(&Files::folderChanged), of(&Files::stateChanged), of(&Files::questionChanged), of(&Files::deviceLabelChanged), of(&Files::askFirstChanged),
 	                               of(&Files::asked), of(&Files::opening), of(&Files::finished), of(&Files::otherFirmware),
-	                               of(&Files::awaitingChanged), of(&Files::saveFolderChanged), of(&Files::copiesChanged), of(&Files::folderWanted), of(&Files::versionKept)};
+	                               of(&Files::awaitingChanged), of(&Files::saveFolderChanged), of(&Files::copiesChanged), of(&Files::folderWanted), of(&Files::versionKept), of(&Files::usedChanged)};
 	int signals_ = 0, acted = 0;
 	for (int at = Files::staticMetaObject.methodOffset(); at < Files::staticMetaObject.methodCount(); ++at)
 		signals_ += Files::staticMetaObject.method(at).methodType() == QMetaMethod::Signal;

@@ -27,13 +27,43 @@ ThemedPane {
     // Download and the three dots on the file's own line. False where the window has a toolbar for a file: the menu of a tab
     // has Discard and Restore then, and no Download, which is the list's there.
     property bool toolsShown: true
-    // Ctrl+Tab while the keys are in here. False where the window has it from everywhere.
+    // Ctrl+Tab while the keys are in here. False where the window has it from everywhere, with step().
     property bool takesTabKeys: true
+    // The window for what is asked first. False where the program answers `asked()` with one of its own.
+    property bool questionsShown: true
     readonly property FileViewer current: { void own.turn; return own.pageAt(own.at)?.viewer ?? null }
-    // A row of a file leads to its endpoint, as FileViewer says it; and Write to the device… in the menu of a tab. Each is
-    // offered only where it is heard.
+    // A row of a file leads to its endpoint, as FileViewer says it; Write to the device… in the menu of a tab; and a program of
+    // one's own from a descriptor. Each is offered only where it is heard.
     signal endpointRequested(string path, string place)
     signal writeRequested()
+    signal programRequested(string localFile)
+    // Why the file in front is not to be written now, for a program that writes: the item of the menu is grey then.
+    property string writeBlocked: ""
+
+    // For a window with keys, menus and a project of its own. The files are said by their places on this computer.
+    // The FileViewers, in the order of the tabs; and the one of a file, null where it is not open.
+    function viewers() {
+        void own.turn
+        const all = []
+        for (let row = 0; row < pages.count; ++row)
+            all.push(pages.itemAt(row).viewer)
+        return all
+    }
+    function viewerOf(file) { return viewers()[own.opened ? own.opened.rowOf(file) : -1] ?? null }
+    // The tab of a file comes to the front, and the keys go into it; false where it is not open.
+    function show(file) {
+        const row = own.opened ? own.opened.rowOf(file) : -1
+        if (row < 0)
+            return false
+        own.at = row
+        own.pageAt(row).viewer.focusContent()
+        going.restart()
+        return true
+    }
+    // The tab after the one in front, or before it by -1, and round.
+    function step(by) { own.step(by) }
+    // Closes the tabs of these files, once all that is not saved in them was asked about in one question.
+    function close(files) { own.close(files) }
 
     padding: 0
     background: Rectangle { color: Theme.surfaceWindow }
@@ -94,6 +124,8 @@ ThemedPane {
         // This very window has the keys. Not `active`: that is true as well for the window it belongs to.
         readonly property bool active: !!panel.Window.activeFocusItem
         property int touched: 0
+        readonly property bool mayAsk: panel.questionsShown
+        onMayAskChanged: Panels.look()
         onActiveChanged: if (active) Panels.touch(window)
         onThereChanged: Panels.look()
         readonly property Item slot: listSlot
@@ -109,23 +141,29 @@ ThemedPane {
         readonly property int count: { void turn; return opened ? opened.count : 0 }
         readonly property int least: panel.listShown ? -1 : 0
         readonly property bool wide: panel.width >= 36 * Type.bodyPixels
-        readonly property bool low: panel.height < 12 * Type.rowHeight
+        // Not where a window has room of its own for the words at the foot.
+        readonly property bool low: panel.toolsShown && panel.height < 12 * Type.rowHeight
         property bool keeps: false
         property bool points: false
         property bool writes: false
+        property bool programs: false
         // What each file is beside the others, by its place on this computer; and what runs has moved on.
         property var facts: ({})
         property int tick: 0
 
         property bool whole: false
 
-        // Nothing is read from the device before the panel is to be seen.
+        // Nothing is read from the device before the panel is to be seen. Where the files are in use already the tabs are there
+        // out of sight too: a file is opened in front, and a window can keep how each was looked at.
         function wake() {
+            if (files && files.used)
+                opened = files.opened
             if (!whole)
                 return
             keeps = !!files && (files.folder.length > 0 || Listeners.any(files, "folderWanted"))
             points = Listeners.any(panel, "endpointRequested")
             writes = Listeners.any(panel, "writeRequested")
+            programs = Listeners.any(panel, "programRequested")
             if (panel.visible && files) {
                 opened = files.opened
                 ownList.used = ownList.used || listSlot.visible
@@ -162,8 +200,8 @@ ThemedPane {
                 other.choose(page.content.devicePath)
             if (ownList.item)
                 ownList.item.view.choose(page.content.devicePath)
-            // In a window with a list of its own over the same files.
-            else if (Panels.listsOf(files).length === 0 && files.list.selectedCount <= 1)
+            // In a window with a list of its own over the same files, of a file that is in it.
+            else if (Panels.listsOf(files).length === 0 && page.reloadable && files.list.selectedCount <= 1)
                 files.list.selectOnly(files.list.indexOfPath(page.content.devicePath))
             const facts = own.facts[page.content.localFile]
             if (facts && facts.beside && facts.changed !== 0 && !page.told) {
@@ -296,7 +334,7 @@ ThemedPane {
             if (panel.takesTabKeys && control && !alt && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab))
                 return () => step(shift || event.key === Qt.Key_Backtab ? -1 : 1)
             if (control && !alt && event.key === Qt.Key_W)
-                return () => shift ? close(rows(() => true)) : file ? close([at]) : undefined
+                return () => close(rows(row => shift || row === at))
             if (!file)
                 return null
             if (control && !alt && !shift && event.key === Qt.Key_R)
@@ -321,16 +359,16 @@ ThemedPane {
             const place = fileAt(at)
             return Qt.platform.os === "windows" ? place.replace(/\//g, "\\") : place
         }
+        // By their places on this computer: rows move as tabs close, and a tab may go while the question is open.
         function rows(which) {
             const all = []
             for (let row = 0; row < count; ++row)
                 if (which(row))
-                    all.push(row)
+                    all.push(fileAt(row))
             return all
         }
-        // By their places on this computer: rows move as tabs close, and a tab may go while the question is open.
-        function close(which) {
-            const places = which.map(fileAt).filter(place => place.length > 0)
+        function close(files) {
+            const places = files.filter(place => opened && opened.rowOf(place) >= 0)
             const contentOf = place => pageAt(opened.rowOf(place))?.content ?? null
             const edited = places.filter(place => contentOf(place)?.modified)
             unsaved.ask(edited.map(place => Panels.nameOf(contentOf(place).devicePath || place)), () => {
@@ -345,13 +383,26 @@ ThemedPane {
                     const row = opened.rowOf(place)
                     if (row < 0)
                         continue
-                    files.transfers.cancelFor(place)
+                    panel.files.transfers.cancelFor(place)
                     opened.close(row)
                 }
                 toFront()
             })
         }
         function closeAll() { close(rows(() => true)) }
+        // In a few words, after "Read-only · ".
+        function readOnlyNote(content) {
+            return content.readOnlyReason.length === 0 ? ""
+                 : content.devicePath === "/telemetry/descriptor.bin" ? qsTr("made by the device's firmware") // untranslated: the connection's
+                 : content.devicePath === "/telemetry/identity.bin" ? qsTr("holds the device's name") // untranslated: the connection's
+                                                                    : qsTr("one of the connection's own files")
+        }
+        function uploads(content) { void tick; return !!content && panel.files.transfers.uploading(content.localFile) }
+        // What is shown is from before what is on the disk, and has no edits any more.
+        function showAsItIs(content) {
+            content.reload()
+            looking.start()
+        }
         function say(done) {
             if (!done)
                 notice.say(files.problem, "", null, { failed: true })
@@ -369,7 +420,7 @@ ThemedPane {
         }
         function saveShown() {
             const viewer = panel.current
-            if (viewer && (viewer.changesOffered || viewer.ownBytes))
+            if (viewer && viewer.ready && (viewer.changesOffered || viewer.ownBytes))
                 viewer.saveCopy()
         }
         function openOutside(place) { Qt.openUrlExternally(files.transfers.urlOfLocalFile(place)) }
@@ -387,6 +438,7 @@ ThemedPane {
             toFront()
         }
         function shown(file, view, beside) {
+            wake()
             const row = opened ? opened.rowOf(file) : -1
             if (row < 0)
                 return
@@ -419,6 +471,7 @@ ThemedPane {
         function onOpening(path, file, view, beside) { own.shown(file, view, beside) }
         function onCopiesChanged() { looking.start() }
         function onFolderChanged() { own.wake() }
+        function onUsedChanged() { own.wake() }
         // Not replaced after all.
         function onFinished(path, problem) { if (problem.length > 0) own.replaced = "" }
     }
@@ -448,7 +501,7 @@ ThemedPane {
             visible: !!panel.files && (panel.listShown || own.count > 0)
             Layout.fillWidth: true
             // As high as the list's first line beside it.
-            Layout.topMargin: 2 * Type.tight
+            Layout.topMargin: panel.toolsShown ? 2 * Type.tight : 0
             spacing: 0
             FileTab {
                 id: listTab
@@ -513,18 +566,25 @@ ThemedPane {
                             readonly property string place: content ? content.localFile : ""
                             readonly property var facts: own.facts[place] || ({})
                             readonly property string plain: facts.beside ? facts.name : name
-                            readonly property bool uploads: { void own.tick; return !!content && panel.files.transfers.uploading(place) }
+                            readonly property bool uploads: own.uploads(content)
+                            readonly property bool edited: !!content && content.modified
+                            // Of the device, or of this computer alone.
+                            readonly property string whole: devicePath.length > 0 ? devicePath : place.replace(/\\/g, "/")
                             // The device's version of this file is open too: said at once, on both.
                             readonly property bool paired: Object.values(own.facts).some(each => each.copy === place)
-                            // Another file of this name: the nearest folder that is not the other's too.
+                            // Another file of this name: the nearest folder that is not the other's too; of a device's file and one of this
+                            // computer alone, whose it is.
                             readonly property string where: {
                                 void own.turn
-                                const mine = devicePath.split("/").reverse()
                                 for (let row = 0; row < tabs.count; ++row) {
                                     const other = tabs.itemAt(row)
-                                    if (!other || other === tab || other.devicePath === devicePath || Panels.nameOf(other.devicePath) !== mine[0])
+                                    if (!other || other === tab || other.plain !== plain || other.whole === whole && (facts.beside || other.facts.beside))
                                         continue
-                                    const theirs = other.devicePath.split("/").reverse()
+                                    if (devicePath.length > 0 && other.devicePath.length === 0)
+                                        return qsTr("device")
+                                    // One path, of two devices.
+                                    const same = other.whole === whole
+                                    const mine = (same ? place : whole).split("/").reverse(), theirs = (same ? other.place : other.whole).split("/").reverse()
                                     return mine.find((part, at) => at > 0 && part !== theirs[at]) || "/"
                                 }
                                 return ""
@@ -535,10 +595,10 @@ ThemedPane {
                             readonly property string far: loading && !front && content && content.progress > 0 ? qsTr("%L1 %").arg(Math.round(content.progress * 100)) : ""
                             front: index === own.at
                             reading: loading
-                            text: uploads ? qsTr("%1 ↑").arg(plain) : content && content.modified ? qsTr("%1 ●").arg(plain) : plain
+                            text: uploads ? qsTr("%1 ↑").arg(plain) : edited || facts.outside ? qsTr("%1 ●").arg(plain) : plain
                             suffix: far.length > 0 ? far : [where, whose].filter(part => part.length > 0).join(", ")
                             Accessible.name: uploads ? qsTr("%1, being written to the device").arg(plain)
-                                           : content && content.modified ? qsTr("%1, not saved").arg(plain)
+                                           : edited ? qsTr("%1, not saved").arg(plain) : facts.outside ? qsTr("%1, not the file on the disk").arg(plain)
                                            : facts.beside ? qsTr("%1, the device's file").arg(plain) : paired ? qsTr("%1, your copy, changed").arg(plain)
                                            : where.length > 0 ? qsTr("%1, in %2").arg(plain).arg(where) : plain
                             // In a low window the words of the line at the file's foot are here.
@@ -548,7 +608,7 @@ ThemedPane {
                                 own.agree()
                                 own.toFront()
                             }
-                            onCloseAsked: own.close([index])
+                            onCloseAsked: own.close([place])
                             onMenuAsked: (x, y) => {
                                 own.at = index
                                 own.menuOver(index, x, y)
@@ -702,10 +762,15 @@ ThemedPane {
                     }
                     FileNote {
                         objectName: "fileChangedOutside"
+                        readonly property bool edited: !!page.content && page.content.modified
                         visible: !!page.facts.outside
                         Layout.fillWidth: true
-                        words: qsTr("Another program changed this copy. Your edits are not saved.")
+                        words: (page.facts.downloaded ? qsTr("The device's file was saved over this one.") : qsTr("Another program changed this copy.")) + " "
+                               + (edited ? qsTr("Your edits are not saved.") : qsTr("What is shown is from before."))
+                        links: edited ? [] : [{ text: qsTr("Show it as it is now"), name: "fileChangedOutsideShow", run: () => own.showAsItIs(page.content) }]
                     }
+                    // While it is written to the device its steps wait.
+                    Binding { target: page.content; property: "writing"; value: own.uploads(page.content) }
                     FileViewer {
                         id: viewer
                         objectName: "fileTabsViewer"
@@ -725,9 +790,11 @@ ThemedPane {
                         low: own.low
                         deviceConnected: !!page.facts.here
                         reloadable: page.reloadable
-                        readOnlyNote: qsTr("one of the connection's own files")
+                        readOnlyNote: own.readOnlyNote(page.content)
                         endpointsShown: own.points
                         onEndpointRequested: (path, place) => panel.endpointRequested(path, place)
+                        programShown: own.programs
+                        onProgramRequested: place => panel.programRequested(place)
                         onDownloadRequested: own.download()
                         onReloadRequested: own.readAgain(page.index)
                         onCopySaved: file => panel.files.saveFolder = String(panel.files.transfers.urlOfLocalFile(file)).replace(/\/[^\/]*$/, "")
@@ -745,7 +812,7 @@ ThemedPane {
                         onCancelRequested: {
                             const place = page.content.localFile, path = page.content.devicePath
                             if (!page.before) {
-                                own.close([page.index])
+                                own.close([place])
                                 return
                             }
                             panel.files.transfers.cancelFor(place)
@@ -753,7 +820,7 @@ ThemedPane {
                             reopening.path = path
                             reopening.start()
                         }
-                        onCloseRequested: own.close([page.index])
+                        onCloseRequested: own.close([page.content.localFile])
                     }
                 }
             }
@@ -767,18 +834,25 @@ ThemedPane {
         readonly property FileViewer viewer: panel.current
         readonly property bool away: !viewer || !viewer.reloadable
         readonly property string why: away ? qsTr(" (not connected)") : ""
+        readonly property var content: viewer ? viewer.content : null
+        // A file of this computer alone has nothing to do with the device.
+        readonly property bool ofDevice: !!content && content.devicePath.length > 0
+        // On its way to the device.
+        readonly property bool busy: own.uploads(content)
+        // What is shown is from before, and is no one's edit any more.
+        readonly property bool older: !!content && !content.modified && !!own.facts[content.localFile]?.outside
         onClosed: own.toFront()
         onAboutToShow: own.wake()
-        MenuItem { objectName: "fileTabMenuClose"; text: qsTr("&Close\tCtrl+W"); onTriggered: own.close([own.at]) }
+        MenuItem { objectName: "fileTabMenuClose"; text: qsTr("&Close\tCtrl+W"); onTriggered: own.close(own.rows(row => row === own.at)) }
         MenuItem {
             objectName: "fileTabMenuCloseOthers"
-            text: qsTr("Close &others")
+            text: qsTr("Close &others") + (own.count > 1 ? "" : qsTr(" (only one tab)"))
             enabled: own.count > 1
             onTriggered: own.close(own.rows(row => row !== own.at))
         }
         MenuItem {
             objectName: "fileTabMenuCloseRight"
-            text: qsTr("Close tabs to the righ&t")
+            text: qsTr("Close tabs to the righ&t") + (own.at < own.count - 1 ? "" : qsTr(" (none to the right)"))
             enabled: own.at < own.count - 1
             onTriggered: own.close(own.rows(row => row > own.at))
         }
@@ -786,9 +860,19 @@ ThemedPane {
         MenuSeparator {}
         MenuItem {
             objectName: "fileTabMenuReadAgain"
+            visible: menu.ofDevice
+            height: visible ? implicitHeight : 0
             text: qsTr("&Read again from the device%1\tCtrl+R").arg(menu.why)
-            enabled: !menu.away && !menu.viewer.reading
+            enabled: !menu.away && !menu.viewer.reading && !menu.busy
             onTriggered: own.readAgain(own.at)
+        }
+        MenuItem {
+            objectName: "fileTabMenuProgram"
+            // The button over the file is there only where it has room.
+            visible: own.programs && !!menu.viewer && menu.viewer.ready && !!menu.content.decoded && menu.content.codecName === "Descriptor" // untranslated: a codec's name
+            height: visible ? implicitHeight : 0
+            text: qsTr("Your own &Qt program…")
+            onTriggered: panel.programRequested(menu.content.localFile)
         }
         MenuItem {
             objectName: "fileTabMenuDownload"
@@ -800,8 +884,9 @@ ThemedPane {
         }
         MenuItem {
             objectName: "fileTabMenuWrite"
-            visible: own.writes
+            visible: own.writes && menu.ofDevice
             height: visible ? implicitHeight : 0
+            enabled: !menu.busy && panel.writeBlocked.length === 0
             text: qsTr("&Write to the device…")
             onTriggered: panel.writeRequested()
         }
@@ -809,15 +894,25 @@ ThemedPane {
             objectName: "fileTabMenuRestore"
             visible: !!menu.viewer && menu.viewer.restorable
             height: visible ? implicitHeight : 0
+            enabled: !menu.busy
             text: qsTr("R&estore the device's version…")
             onTriggered: menu.viewer.askRestore()
         }
         MenuItem {
             objectName: "fileTabMenuDiscard"
-            visible: !panel.toolsShown && !!menu.viewer && !!menu.viewer.content && menu.viewer.content.modified
+            visible: !panel.toolsShown && !!menu.content && menu.content.modified
             height: visible ? implicitHeight : 0
+            enabled: !menu.busy
             text: qsTr("D&iscard the changes…")
             onTriggered: menu.viewer.askDiscard()
+        }
+        MenuItem {
+            objectName: "fileTabMenuAsItIs"
+            visible: menu.older
+            height: visible ? implicitHeight : 0
+            enabled: !menu.busy
+            text: menu.content && own.facts[menu.content.localFile]?.downloaded ? qsTr("Show the do&wnloaded file") : qsTr("Show it as it is no&w")
+            onTriggered: own.showAsItIs(menu.content)
         }
         MenuItem {
             objectName: "fileTabMenuSave"
@@ -838,7 +933,7 @@ ThemedPane {
             onTriggered: own.openOutside(menu.viewer.content.localFile)
         }
     }
-    UnsavedChangesDialog { id: unsaved }
+    UnsavedChangesDialog { id: unsaved; objectName: "fileTabsUnsaved" }
     FilesDownload {
         id: ask
         files: panel.files

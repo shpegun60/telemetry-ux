@@ -133,13 +133,15 @@ ThemedPane {
     // A program of one's own for the device that this descriptor describes, asked from the row
     // over it. The button is there only where a host listened when the viewer was made. May still change.
     signal programRequested(string localFile)
+    // False where the host has nobody to make one after all. May still change.
+    property bool programShown: true
     QtObject {
         id: heard
         property bool program: false
         // The keys are on Cancel, while the file is read.
         property bool keysOnCancel: false
         // Somebody makes programs, and this is what one is made from.
-        readonly property bool here: program && viewer.ready && !!viewer.content.decoded && viewer.content.codecName === "Descriptor"
+        readonly property bool here: program && viewer.programShown && viewer.ready && !!viewer.content.decoded && viewer.content.codecName === "Descriptor"
         Component.onCompleted: program = Listeners.any(viewer, "programRequested")
     }
 

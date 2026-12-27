@@ -70,6 +70,9 @@ class TelemetryFiles final : public QObject {
 	Q_PROPERTY(telemetry::ux::DeviceFilesModel* list READ list CONSTANT)
 	Q_PROPERTY(telemetry::ux::DeviceFileTransfers* transfers READ transfers CONSTANT)
 	Q_PROPERTY(telemetry::ux::OpenFiles* opened READ opened CONSTANT)
+	// `list` or `opened` was asked for already, so the device is asked at every connection. A panel out of sight has
+	// nothing to wait for then.
+	Q_PROPERTY(bool used READ used NOTIFY usedChanged)
 	// What waits for an answer, { number, what, ... }; empty while nothing does. `what` is
 	// - "copy": the device's file `path`, called `name`, would take the place of its copy `file`, { exists, known, differs, savedAt,
 	//   readAt, written } as DeviceFileTransfers::copyState() has them; `edited`, it is open with edits not saved; `changed`, the bytes that
@@ -111,6 +114,7 @@ public:
 	DeviceFilesModel* list();
 	DeviceFileTransfers* transfers();
 	OpenFiles* opened();
+	bool used() const { return !!list_; }
 	QVariantMap question() const { return question_; }
 	QString deviceLabel() const;
 	void setDeviceLabel(const QString& label);
@@ -145,13 +149,15 @@ public:
 	Q_INVOKABLE void cancelAwaiting();
 	// What a file in `opened` is beside the others: `here`, that it is of the device that is connected; `beside`, that it is the device's own next to a copy that stays, with
 	// that copy's place `copy` and `changed`, how many bytes of it were changed here, edits not saved counted in, -1 where
-	// what the device had is not known, 0 where it is as it was read or is no more; `outside`, that another
-	// program changed the file while it has edits not saved. copiesChanged() says when to ask again.
+	// what the device had is not known, 0 where it is as it was read or is no more; `outside`, that the file on the disk is another by
+	// now, and what is shown is from before, for it has edits not saved, or some that were taken back and can be done again; `downloaded`, that
+	// this is the device's, saved over it, and not another program's. copiesChanged() says when to ask again.
 	Q_INVOKABLE QVariantMap factsOf(const QString& file);
 	// Whether a file of this computer is one of those copies, of this device or any other.
 	Q_INVOKABLE bool amongCopies(const QString& file) const;
 
 Q_SIGNALS:
+	void usedChanged();
 	void folderChanged();
 	void stateChanged();
 	void questionChanged();
@@ -317,6 +323,8 @@ private:
 	// By the ids of their rows.
 	QHash<QString, Reading> reading_;
 	QHash<QString, std::shared_ptr<Together>> together_;
+	// Files that were saved over one that is open with edits, by the time they have on the disk.
+	QHash<QString, QDateTime> over_;
 	QList<Wanted> waiting_;
 	// The one the question is about, and how its copy stood when it was asked.
 	Wanted asked_;

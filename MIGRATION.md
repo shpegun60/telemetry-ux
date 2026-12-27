@@ -18,6 +18,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   `TelemetryFilesTabs { files: Device.files }` beside it has a tab for each file that is opened: [the device's files](doc/QmlElements.md#the-devices-files). They need no width
   and no height, and in a narrow window the list becomes the first of the tabs by itself. Nothing there changes the device. A new project has them on its page
   *Files*, and asks for 1.10 or newer therefore; a project that is there already goes on asking for what it asked for.
+  - **In a window with a toolbar, menus, keys and questions of its own** the tabs leave them to it and are led from there: `toolsShown`, `takesTabKeys` and `questionsShown`, `show(file)`,
+    `close(files)`, `step(by)`, `viewers()`. The Telemetry client's Viewer is one. `FileViewer.programShown: false` takes *Your own Qt program…* away.
 - **A session has them**, `TelemetrySession.files`, in QML and in C++, with the models `list`, `transfers` and `opened` for `DeviceFilesPanel`,
   `DeviceTransfersPanel` and `FileViewer`, which a program had to make in C++ before. Until something of it is used, nothing is asked of the device and no folder is made.
   - `Device.files.download("/logs/events.csv", "D:/bench/today.csv")` saves a file, `downloadInto(paths, folder)` several. How it ended is in the
@@ -43,6 +45,7 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **The device's list:** a file that cannot be read, or whose copy was changed, says so over its whole row, and in *Properties*. The keys show on its first row the moment
   they come. A folder's menu names Ctrl+S only while no file is chosen, for with files chosen the key takes those. `quiet` and `openable` are for a program of one's own.
 - **A file that was read has the keys**, where they stayed on a *Cancel* that nobody saw any more.
+- **A file that is shown from before what is on the disk says so**, on its tab and in a line over it, for as long as edits, or some that were taken back, keep it: *Show it as it is now*.
 - **Ctrl+Tab in a tree, a table or the bytes** goes on to the window or the tabs around; it walked out of them as Tab does.
 - `FileViewer` can have *Download* and the words for a file that waits, and is told where *Save a copy as…* begins: `downloadOffered`, `waitingFor`, `ofDevice`, `changesOffered`,
   `saveFolder`, `low`.

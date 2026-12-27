@@ -100,6 +100,7 @@ ThemedPane {
         // This very window has the keys. Not `active`: that is true as well for the window it belongs to.
         readonly property bool active: !!panel.Window.activeFocusItem
         property int touched: 0
+        readonly property bool mayAsk: true
         onActiveChanged: if (active) Panels.touch(window)
         onThereChanged: Panels.look()
         readonly property Item pane: panel
