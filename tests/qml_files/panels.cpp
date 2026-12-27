@@ -539,6 +539,15 @@ void bareLines()
 		CHECK(shown.quiet());
 	}
 	std::printf("  %d sizes\n", looked);
+	// On a page that is not to be seen they hold no window open, and the list has its width where there is room.
+	Shown paged(QStringLiteral("    StackLayout { id: pages; anchors.fill: parent; Label { text: 'first' } RowLayout { id: page; spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFileTabs { files: dev.files } } }"));
+	paged.run(QStringLiteral("pages.currentIndex = 1"));
+	CHECK(await([&] { return paged.item("filesList"); }) && std::abs(paged.item("filesPanel")->width() - 25 * paged.run(QStringLiteral("Type.bodyPixels")).toReal()) < 1);
+	paged.run(QStringLiteral("pages.currentIndex = 0"));
+	paged.size(400, 480);
+	CHECK(paged.run(QStringLiteral("page.width")).toReal() <= 1200);
+	paged.run(QStringLiteral("pages.currentIndex = 1"));
+	CHECK(await([&] { return paged.item("tabFiles") && paged.items("filesList").size() == 1; }) && paged.run(QStringLiteral("page.width")).toReal() <= 400.5 && paged.quiet());
 	// In a row of the program's own that holds no tabs the list stays; made and taken away while the window is there.
 	Shown shown(QStringLiteral("    RowLayout { anchors.fill: parent; Label { text: 'own' } TelemetryFilesPanel { files: dev.files } Loader { id: later; active: false; sourceComponent: TelemetryFileTabs { files: dev.files } } }"), {.width = 320});
 	CHECK(shown.items("filesList").size() == 1 && !shown.item("tabFiles") && shown.item("filesList")->width() > 200);

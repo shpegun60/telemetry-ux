@@ -326,6 +326,8 @@ ThemedPane {
         else
             files.selectAll()
     }
+    // In a turn of its own, once the rows are there. It goes with the panel, which may be gone by then.
+    Timer { id: unfolding; interval: 0; onTriggered: panel.unfold() }
     // All folders open, but for that one.
     function unfold() {
         if (!fileTree || !files)
@@ -452,7 +454,7 @@ ThemedPane {
         function onModelReset() {
             panel.clearModelTargets()
             panel.modelResetting = false
-            Qt.callLater(panel.unfold)
+            unfolding.restart()
         }
         function onStateChanged() {
             if (!panel.files.available) {
@@ -818,7 +820,7 @@ ThemedPane {
                         panel.openMenu(null, fileTree, point.position.x, point.position.y)
                 }
             }
-            Component.onCompleted: Qt.callLater(panel.unfold)
+            Component.onCompleted: unfolding.restart()
         }
 
         Label {

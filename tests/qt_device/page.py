@@ -541,7 +541,7 @@ def main():
             after('Main.qml', command, ''.join(line + '\n' for line in elements.splitlines() if 'Plot' not in line)
                   + '    Timer { interval: 200; running: true; repeat: true; onTriggered: if (recorder.recording && recorder.saved > 1)'
                     ' console.log("recorded", recorder.filePath) }\n')
-            pages = '        TabBar {\n            id: pages\n'
+            pages = '        StackLayout {\n            currentIndex: pages.currentIndex\n'
             change('Main.qml', pages, '    ' + next(line for line in elements.splitlines() if 'Plot' in line) + '\n' + pages)
             second = part('## A second device')
             change('CMakeLists.txt', 'telemetry_program(thermostat CONNECTION Device.qml)\n', blocks(second, 'cmake')[0])

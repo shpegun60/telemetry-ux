@@ -40,8 +40,10 @@ ThemedPane {
     }
     implicitWidth: 25 * Type.bodyPixels
     implicitHeight: own.shut ? header.implicitHeight : header.implicitHeight + 8 * Type.rowHeight
-    // Said here, so that the line in a program is one: beside its tabs it has its width, else all there is.
-    Layout.fillWidth: !own.beside
+    // Said here, so that the line in a program is one: beside its tabs it has its width and no more, else all there is. It may be
+    // less: a page that is not to be seen is not laid out, and would hold its window open at the width of both.
+    Layout.fillWidth: true
+    Layout.maximumWidth: own.beside ? own.wanted : Number.POSITIVE_INFINITY
     Layout.fillHeight: !own.shut
     Layout.minimumWidth: 14 * Type.bodyPixels
     Layout.minimumHeight: own.shut ? header.implicitHeight : header.implicitHeight + 3 * Type.rowHeight

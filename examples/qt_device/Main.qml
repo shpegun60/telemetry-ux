@@ -40,14 +40,16 @@ TelemetryWindow {
             Button { text: "Warmer"; enabled: limit.writable; onClicked: { last = heating; heating.warmer() } }
             Button { text: "Restart"; enabled: restart.available; onClicked: { last = restart; restart.execute() } }
         }
-        Label {
-            text: last === limit ? limit.writeOutcomeText : last === restart ? restart.outcomeText : last === heating ? heating.said : ""
-            wrapMode: Text.Wrap; Layout.fillWidth: true
-        }
-        TabBar {
-            id: pages
-            TabButton { text: "Plot" }
-            TabButton { text: "Files" }
+        RowLayout {
+            Label {
+                text: last === limit ? limit.writeOutcomeText : last === restart ? restart.outcomeText : last === heating ? heating.said : ""
+                wrapMode: Text.Wrap; Layout.fillWidth: true
+            }
+            TabBar {
+                id: pages
+                TabButton { text: "Plot" }
+                TabButton { text: "Files" }
+            }
         }
         StackLayout {
             currentIndex: pages.currentIndex

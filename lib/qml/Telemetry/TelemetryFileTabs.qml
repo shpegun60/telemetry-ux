@@ -41,6 +41,8 @@ ThemedPane {
     implicitHeight: 20 * Type.rowHeight
     Layout.fillWidth: true
     Layout.fillHeight: true
+    // What it needs beside the list; the rest of a row is its own.
+    Layout.preferredWidth: 24 * Type.bodyPixels
     Layout.minimumWidth: 14 * Type.bodyPixels
     Layout.minimumHeight: 6 * Type.rowHeight
     SplitView.fillWidth: true
