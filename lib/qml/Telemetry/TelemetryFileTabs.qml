@@ -562,7 +562,11 @@ ThemedPane {
                     objectName: "fileTabsList"
                     anchors.fill: parent
                     visible: panel.listShown
-                    onVisibleChanged: own.wake()
+                    // The list beside may have been made while another tab was in front: it is read now.
+                    onVisibleChanged: {
+                        own.wake()
+                        own.lender?.wake()
+                    }
                     Loader {
                         id: ownList
                         property bool used: false

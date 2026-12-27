@@ -546,6 +546,17 @@ void bareLines()
 	CHECK(shown.items("filesList").size() == 1);
 	shown.run(QStringLiteral("later.active = false"));
 	CHECK(shown.items("filesList").size() == 1 && shown.quiet());
+	// The list's panel goes while the tabs have its list: they have one of their own then, with what was chosen; and it comes back.
+	Shown other(QStringLiteral("    RowLayout { anchors.fill: parent; Repeater { id: later; model: 1; TelemetryFilesPanel { files: dev.files } } TelemetryFileTabs { files: dev.files } }"), {.width = 420});
+	CHECK(await([&] { return other.items("filesList").size() == 1; }));
+	other.press(other.listed(files::notes));
+	other.run(QStringLiteral("later.model = 0"));
+	CHECK(await([&] { return other.items("filesList").size() == 1 && other.item("tabFiles"); }) && other.files->list()->selectedPaths() == QStringList{files::notes});
+	other.open(files::notes);
+	other.run(QStringLiteral("later.model = 1"));
+	CHECK(other.fileShown() && other.items("filesList").isEmpty());
+	other.click("tabFiles");
+	CHECK(await([&] { return other.items("filesList").size() == 1; }) && other.one({}) && other.quiet());
 }
 
 // ---- 3. copies ----

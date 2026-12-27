@@ -13,6 +13,7 @@
 #include <QtCore/QRandomGenerator>
 #include <QtCore/QSet>
 #include <QtCore/QTemporaryDir>
+#include <array>
 
 namespace ux = telemetry::ux;
 using files::Address;
@@ -93,7 +94,8 @@ private:
 		});
 		QObject::connect(&window.files(), &Files::asked, &window.files(), [this, at](const QVariantMap& question) {
 			auto& mine = windows_[at];
-			const int how = roll(6);
+			// Replace more often than the others: it is the answer that may lose something.
+			const int how = std::array{0, 1, 2, 2, 2, 3, 4, 4}.at(std::size_t(roll(8)));
 			if (how < 4) {
 				note(QStringLiteral("  [%1] at once %2").arg(at).arg(how));
 				reply(mine, question, Files::Answer(how));
@@ -156,7 +158,7 @@ private:
 		auto& f = window.files();
 		auto* transfers = f.transfers();
 		const auto who = QStringLiteral("[%1] ").arg(at);
-		switch (roll(24)) {
+		switch (roll(27)) {
 			case 0: case 1: {
 				const auto path = anyPath();
 				note(who + QStringLiteral("open ") + path);
@@ -169,7 +171,7 @@ private:
 				(void)f.openBeside(path);
 				break;
 			}
-			case 3: {
+			case 3: case 24: case 25: case 26: {
 				const auto path = anyPath();
 				note(who + QStringLiteral("replace ") + path);
 				(void)f.replaceCopy(path);

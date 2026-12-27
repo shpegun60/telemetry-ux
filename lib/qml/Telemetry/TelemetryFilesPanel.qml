@@ -63,7 +63,10 @@ ThemedPane {
         if (!files)
             Listeners.warn(panel, "this panel was not told whose files to show. Write files: Device.files")
     }
-    Component.onDestruction: Panels.leave(own)
+    Component.onDestruction: {
+        own.whole = false
+        Panels.leave(own)
+    }
     Keys.onPressed: event => {
         const tabs = Panels.tabsOf(panel.files)
         event.accepted = event.key === Qt.Key_F6 && tabs.length > 0
@@ -130,7 +133,7 @@ ThemedPane {
             if (before)
                 before.listWent(keys)
             wake()
-            if (keys)
+            if (keys && whole)
                 Qt.callLater(own.enter)
         }
         function enter() {

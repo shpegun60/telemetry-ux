@@ -1299,6 +1299,13 @@ rows. The host owns the file dialog and decides which models its panels show.
 
 ## Device files
 
+A program with a `TelemetrySession` has them with two lines, `TelemetryFilesPanel` and `TelemetryFileTabs` ([the device's
+files](../../../../doc/QmlElements.md#the-devices-files)). They stand on the three panels here, which take models of the host's own. What those two ask of
+them is there for every host, and *may still change*: a list with less in it (`quiet`), one that only saves (`openable: false`), the file in front
+chosen in it (`choose(path)`); Transfers without what its tab says (`openingsShown: false`) and a write that the host asks about first
+(`writeAgainRequested`); a file with *Download* on its own line (`downloadOffered`), one that waits (`waitingFor`), and the device's file beside a
+changed copy (`ofDevice`).
+
 `DeviceFilesPanel` shows the device's files as a tree of their own paths - the
 device's names, never renamed - with path-based selection, Open, Download and the running
 transfers, each with a `ProgressLine`. The host owns the models, the dialogs and
