@@ -41,6 +41,8 @@ Button {
     ToolTip.delay: 700
     ToolTip.text: tip
     onClicked: values.opened ? values.close() : values.open()
+    Keys.onReturnPressed: click()
+    Keys.onEnterPressed: click()
     // The keyboard goes with the stage: to the filter over its values, or to the runs.
     function show(next) {
         refusal = ""
@@ -60,20 +62,11 @@ Button {
         show(2)
     }
 
-    Popup {
+    HistoryPopup {
         id: values
         objectName: "trendValuePopup"
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         y: add.height
-        width: Math.min(420, (Overlay.overlay ? Overlay.overlay.width : 420) - 2 * Type.padding)
-        margins: Type.padding
-        padding: Type.tight
-        focus: true
-        background: Rectangle {
-            color: Theme.surface
-            radius: Type.radius
-            border.color: Theme.outline
-        }
+        width: Math.min(29 * Type.bodyPixels, (Overlay.overlay ? Overlay.overlay.width : 420) - 2 * Type.padding)
         onOpened: {
             filter.text = ""
             add.show(0)
@@ -174,6 +167,17 @@ Button {
                 Accessible.name: qsTr("Filter the recorded values")
                 Keys.onDownPressed: list.forceActiveFocus(Qt.TabFocusReason)
             }
+            // Before a grey box is pressed in vain.
+            Label {
+                objectName: "historyValuesFull"
+                visible: add.stage !== 1 && add.plotted.length >= add.limit
+                Layout.fillWidth: true
+                leftPadding: Type.tight
+                text: qsTr("%1 values are drawn, the most there can be. Take one off to draw another.").arg(add.limit)
+                color: Theme.textPrimary
+                font.pointSize: Type.caption
+                wrapMode: Text.Wrap
+            }
             ListView {
                 id: list
                 objectName: "trendValues"
@@ -249,7 +253,7 @@ Button {
                             // contentItem that reads another deferred part while it
                             // is being made leaves Qt counting a creation that never
                             // ends, warned about when the engine goes.
-                            x: Type.checkSize + value.spacing
+                            x: Math.max(Type.checkSize, value.implicitIndicatorWidth) + value.spacing
                             width: Math.max(0, parent.width - x)
                             anchors.verticalCenter: parent.verticalCenter
                             font: value.font

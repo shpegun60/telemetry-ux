@@ -528,18 +528,18 @@ def main():
             window(program, r'qml: uptime \d+(\.\d+)? s missing 0 said')
             started = one_firmware(project, program, started, port)
 
-            # 4: a recording, and a second device, by the page's lines.
-            ready = part('## 4. What is ready')
-            find, link = blocks(ready, 'cmake')[0].splitlines()
+            # 4: a recording with its panel, and a second device, by the page's lines.
+            recording = part('### What was recorded')
+            find, link = blocks(recording, 'cmake')[0].splitlines()
             change('CMakeLists.txt', re.search(r'^find_package\(TelemetryUX .*$', (project / 'CMakeLists.txt').read_text(encoding='utf8'), re.M)[0], find)
             change('CMakeLists.txt', 'target_link_libraries(thermostat PRIVATE TelemetryUX::qml TelemetryUX::qml_serial)', link)
-            imported, elements = blocks(ready, 'qml')[0].split('\n\n')
+            imported, elements = blocks(recording, 'qml')[0].split('\n\n')
             after('Main.qml', 'import Telemetry.Serial\n', imported + '\n')
-            after('Main.qml', command, ''.join(line + '\n' for line in elements.splitlines() if 'Plot' not in line)
+            after('Main.qml', command, elements.rstrip('\n') + '\n'
                   + '    Timer { interval: 200; running: true; repeat: true; onTriggered: if (recorder.recording && recorder.saved > 1)'
                     ' console.log("recorded", recorder.filePath) }\n')
             plot = next(line for line in (project / 'Main.qml').read_text(encoding='utf8').splitlines() if 'TelemetryPlot {' in line)
-            after('Main.qml', plot + '\n', '    ' + next(line for line in elements.splitlines() if 'Plot' in line) + '\n')
+            after('Main.qml', plot + '\n', blocks(recording, 'qml')[1])
             second = part('## A second device')
             change('CMakeLists.txt', 'telemetry_program(thermostat CONNECTION Device.qml)\n', blocks(second, 'cmake')[0])
             (project / 'Hall.qml').write_text('pragma Singleton\nimport Telemetry\nTelemetrySession {}\n', encoding='utf8')

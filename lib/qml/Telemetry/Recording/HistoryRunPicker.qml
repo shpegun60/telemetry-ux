@@ -8,6 +8,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Telemetry.UX
+import "HistoryWords.js" as Words
 
 Button {
     id: picker
@@ -15,17 +16,26 @@ Button {
     required property var history
     // The recording's counts while it is written, from the host.
     property string recordingDetail: ""
+    // The rows are the sessions of the runs, as the client has them: the title says how one ended.
+    property bool sessions: true
+    // "at 19 Dec": the day in view, where it is another than the run began; and in a narrow place
+    // the run by its day alone beside it.
+    property string dayInView: ""
+    property bool brief: false
+    // How large the file is and what a day adds, asked when the list opens.
+    property string sizeWords: ""
     signal showInFolderRequested(string localPath)
     readonly property var current: history.run
     readonly property string tooltip: current && current.tooltip
                                       ? current.tooltip + (history.writing && recordingDetail.length > 0 ? "\n" + recordingDetail : "")
                                       : ""
     Layout.fillWidth: true
-    Layout.minimumWidth: Math.min(120, implicitWidth)
-    Layout.maximumWidth: 260
+    Layout.minimumWidth: Math.min(6 * Type.bodyPixels, implicitWidth)
+    Layout.maximumWidth: Math.min(implicitWidth, 20 * Type.bodyPixels)
     flat: true
     focusPolicy: Qt.TabFocus
-    text: current && current.label ? current.label : qsTr("No run")
+    text: !current || !current.label ? qsTr("No run") : dayInView.length === 0 ? current.label
+          : qsTr("%1, %2").arg(brief && current.startUtcMs ? Words.dayName(current.startUtcMs) : current.label).arg(dayInView)
     contentItem: RowLayout {
         spacing: Type.tight
         Text {
@@ -44,7 +54,7 @@ Button {
             Accessible.ignored: true
         }
     }
-    Accessible.name: qsTr("Run")
+    Accessible.name: sessions ? qsTr("Run") : qsTr("Run, %1").arg(text)
     Accessible.description: tooltip
     ToolTip.visible: hovered && !runs.visible && tooltip.length > 0
     ToolTip.delay: 700
@@ -55,33 +65,29 @@ Button {
             return
         }
         picker.history.refresh()
+        sizeWords = Words.pace(picker.history.fileBytes(), picker.history.runs)
         runs.open()
     }
+    Keys.onReturnPressed: click()
+    Keys.onEnterPressed: click()
 
     HistoryRows {
         id: runRows
-        entries: picker.history.runs
-        words: ["title", "detail", "tooltip", "unclean"]
+        // amber: it was cut short, or something went wrong within it.
+        entries: picker.history.runs.map(run => ({ key: run.key, title: run.title, detail: run.detail, tooltip: run.tooltip,
+                                                   amber: run.unclean === true || run.wrongs > 0 }))
+        words: ["title", "detail", "tooltip", "amber"]
         view: list
         active: runs.visible
     }
     // The run's index in history.runs now; -1 when it is there no more.
     function indexOf(key) { return history.runs.findIndex(function(run) { return run.key === key }) }
 
-    Popup {
+    HistoryPopup {
         id: runs
         objectName: "trendRunPopup"
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         y: picker.height
-        width: Math.max(picker.width, Math.min(380, (Overlay.overlay ? Overlay.overlay.width : 380) - 2 * Type.padding))
-        margins: Type.padding
-        padding: Type.tight
-        focus: true
-        background: Rectangle {
-            color: Theme.surface
-            radius: Type.radius
-            border.color: Theme.outline
-        }
+        width: Math.max(picker.width, Math.min(29 * Type.bodyPixels, (Overlay.overlay ? Overlay.overlay.width : 380) - 2 * Type.padding))
         onOpened: {
             if (picker.history.allRuns && allRuns.visible) {
                 list.currentIndex = -1
@@ -94,6 +100,16 @@ Button {
         }
         contentItem: ColumnLayout {
             spacing: Type.tight
+            Label {
+                objectName: "historyRunsTitle"
+                Layout.fillWidth: true
+                leftPadding: Type.padding
+                topPadding: Type.tight
+                text: qsTr("Runs, each from a start of recording to its end")
+                wrapMode: Text.Wrap
+                font.pointSize: Type.caption
+                color: Theme.textMuted
+            }
             // Every run on one axis: offered once the recording has two.
             ItemDelegate {
                 id: allRuns
@@ -102,6 +118,12 @@ Button {
                 visible: entry.runs !== undefined && entry.runs > 1
                 Layout.fillWidth: true
                 highlighted: activeFocus
+                // The Theme's own look: a popup takes the window's palette, whatever style that is of.
+                background: Rectangle {
+                    implicitHeight: 40
+                    radius: Type.radius
+                    color: allRuns.down ? Theme.statePressed : allRuns.highlighted ? Theme.stateSelected : allRuns.hovered ? Theme.stateHover : "transparent"
+                }
                 padding: Type.tight
                 leftPadding: Type.padding
                 contentItem: ColumnLayout {
@@ -119,7 +141,7 @@ Button {
                         text: allRuns.entry.detail !== undefined ? allRuns.entry.detail : ""
                         elide: Text.ElideRight
                         font.pointSize: Type.caption
-                        color: Theme.textMuted
+                        color: allRuns.highlighted ? Theme.textPrimary : Theme.textMuted
                         Accessible.ignored: true
                     }
                 }
@@ -142,12 +164,15 @@ Button {
                 id: list
                 objectName: "trendRuns"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(contentHeight, Type.rowHeight * 2 * 8)
+                readonly property real most: Type.rowHeight * 2 * 8
+                Layout.preferredHeight: Math.ceil(Math.min(contentHeight, most))
                 clip: true
                 model: runRows.model
                 keyNavigationEnabled: true
+                // Every row is there, or their height would be a guess and the bar one too.
+                cacheBuffer: 4000
                 boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar { policy: list.contentHeight > list.height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded }
+                ScrollBar.vertical: ScrollBar { policy: list.contentHeight > list.most ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded }
                 Accessible.role: Accessible.List
                 Accessible.name: qsTr("Runs of this recording")
                 Keys.onReturnPressed: list.choose(list.currentIndex)
@@ -172,13 +197,19 @@ Button {
                     required property string title
                     required property string detail
                     required property string tooltip
-                    required property bool unclean
+                    required property bool amber
                     required property int index
                     objectName: "trendRun_" + index
                     width: ListView.view.width
                     highlighted: ListView.isCurrentItem
+                    background: Rectangle {
+                        implicitHeight: 40
+                        radius: Type.radius
+                        color: row.down ? Theme.statePressed : row.highlighted ? Theme.stateSelected : row.hovered ? Theme.stateHover : "transparent"
+                    }
                     padding: Type.tight
                     leftPadding: Type.padding
+                    rightPadding: Type.groupSpacing + Type.tight // the bar's
                     contentItem: ColumnLayout {
                         spacing: 0
                         Text {
@@ -186,19 +217,22 @@ Button {
                             text: row.title
                             elide: Text.ElideRight
                             font.bold: row.key === picker.current.key && !picker.history.allRuns
-                            color: row.unclean ? Theme.warning : Theme.textPrimary
+                            color: row.amber && picker.sessions ? Theme.warning : Theme.textPrimary
                             Accessible.ignored: true
                         }
                         Text {
                             Layout.fillWidth: true
                             text: row.detail
+                            visible: text.length > 0
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
                             elide: Text.ElideRight
                             font.pointSize: Type.caption
-                            color: Theme.textMuted
+                            color: row.highlighted ? Theme.textPrimary : row.amber && !picker.sessions ? Theme.warning : Theme.textMuted
                             Accessible.ignored: true
                         }
                     }
-                    Accessible.name: row.title + ", " + row.detail
+                    Accessible.name: row.detail.length > 0 ? row.title + ", " + row.detail : row.title
                     Accessible.description: row.tooltip
                     ToolTip.visible: hovered
                     ToolTip.delay: 700
@@ -211,27 +245,41 @@ Button {
                 objectName: "trendRunPath"
                 Layout.fillWidth: true
                 leftPadding: Type.tight
-                text: picker.history.databasePath
+                text: picker.sessions ? picker.history.databasePath : Words.native(picker.history.databasePath)
                 textFormat: Text.PlainText
                 elide: Text.ElideMiddle
                 font.pointSize: Type.caption
                 color: Theme.textSecondary
                 Accessible.name: qsTr("Recording file %1").arg(picker.history.databasePath)
+                HoverHandler { id: overPath }
+                ToolTip.visible: overPath.hovered && truncated
+                ToolTip.delay: 500
+                ToolTip.text: text
+            }
+            Label {
+                objectName: "historyFileSize"
+                Layout.fillWidth: true
+                leftPadding: Type.tight
+                text: picker.sizeWords
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                font.pointSize: Type.caption
+                color: Theme.textSecondary
             }
             RowLayout {
                 spacing: Type.spacing
-                Button {
+                LinkButton {
                     objectName: "trendCopyPath"
-                    flat: true
+                    font.pointSize: Type.caption
                     text: qsTr("Copy path")
                     onClicked: {
                         Clipboard.setText(picker.history.databasePath)
                         runs.close()
                     }
                 }
-                Button {
+                LinkButton {
                     objectName: "trendShowInFolder"
-                    flat: true
+                    font.pointSize: Type.caption
                     text: qsTr("Show in folder")
                     onClicked: {
                         picker.showInFolderRequested(picker.history.databasePath)

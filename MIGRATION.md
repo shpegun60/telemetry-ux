@@ -28,14 +28,18 @@ Compatible: an application changes nothing. All that is new *may still change*.
   to do (`stopAdvice`); `problem` is that sentence, "The disk is full.", where it had SQLite's own words and the path. The session's log has it as a
   problem for as long as it lasts, with no plot on show too. `saved` goes on counting.
 - In C++: `RecordingStore::start()` with the `runId` of a run that is in the file adds a session to it, where it failed; `HistoryRun::reason` says why a session began.
-- **What was recorded, as a panel:** `TelemetryHistoryPanel { history: past; paths: ["room/Temperature"] }` is the plot of a recording with its runs to
-  choose from and *+ Value*, as the Telemetry Client's Trend has them.
+- **What was recorded, as a panel:** `TelemetryHistoryPanel { history: past; paths: ["room/Temperature"] }` is a window for a recording: its runs to
+  choose from, any value of them, one of an earlier run laid over this one, a day of a week by a press on its name, every reading as CSV with its rows
+  said beforehand, and in words whether the program records, what stopped it and what to do. From 280 px on.
+  [The page](doc/YourDeviceIn15Minutes.md#what-was-recorded) has it.
 - **The list of runs says more:** where each break was and why (`breaks` of an entry of `runs`), that a run was cut short and until when its readings
   are there, and that another program is recording it. Such a run grows on the plot as one's own does; it was called "ended unexpectedly".
 - **A step of the plot's cursor by the keys is one that can be seen:** a reading, or as many as take four pixels. In a week it was a reading, some nine presses for a
   pixel. And *Measure* takes no span of 0 s any more: the end put on the reference says what to do instead.
 - `TelemetryHistory.size` says how large the file is, `TelemetryHistoryTraces.missing` that there is none. `RecordedTraces` says what of a recording can be
   saved, with its rows (`savings`, `countSavings()`), and saves it (`saveReadings()`).
+- What cannot be read is said by what it is: "This file is not a recording.", "A newer program recorded this file, …", in `problem` of a
+  `TelemetryHistoryPlot` too, where SQLite's or the library's words stood. `RecordedTraces` as the client uses it keeps its own.
 - For a `TracePlot` of a program's own there is, each off by itself: bands that are seen however short they are and say why nothing was recorded (`gapLineColor`
   and `gapWrongColor` of its `view`, `WatchTraces::Pause::why`), days under the graph that are links (`length`, `view.dated`), saving that the host
   offers (`savings`, `savingRequested`), a way out beside a message (`messageLink`), and a line of the host's own under the first (`below`).

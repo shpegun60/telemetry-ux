@@ -3,10 +3,13 @@
 # import it links neither this nor SQL. MIT.
 # The target's name is short: it stands twice in its deepest object's path, which
 # Windows limits.
-set(_telemetry_ux_recorder_internal HistoryRows.qml HistoryRunPicker.qml HistoryAddValue.qml)
+set(_telemetry_ux_recorder_internal HistoryRows.qml HistoryRunPicker.qml HistoryAddValue.qml HistoryNow.qml
+    HistoryState.qml HistoryLine.qml HistorySave.qml HistorySaving.qml HistoryEmpty.qml HistoryPopup.qml
+    HistoryWords.js)
 set(_telemetry_ux_recorder_qml TelemetryHistoryPlot.qml TelemetryHistoryPanel.qml ${_telemetry_ux_recorder_internal})
 # Not to be named by a program: the panel's own parts.
 set_source_files_properties(${_telemetry_ux_recorder_internal} PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
+set_source_files_properties(HistoryWords.js PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE)
 qt_add_qml_module(telemetry_ux_recorder STATIC NO_PLUGIN NO_CACHEGEN
     URI Telemetry.Recording VERSION 1.0
     IMPORTS Telemetry

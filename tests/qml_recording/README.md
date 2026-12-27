@@ -100,6 +100,17 @@ what is drawn where it is drawn, also of a value of another run laid over the on
 day, and of every run. What can be saved is offered with its values, its times and its rows, and has as many when it is saved; what
 is all in view is offered once.
 
+The panel, `Panel.cpp`, each scenario in a window of its own. It says every state in words and nothing that is not so: no device, not told to
+record, a device with none of the values or without one of them, recording; a file that is absent, and comes; one that is no recording, of an
+older and of a newer version; no history at all. From 1,200 px to 280 and back each control is there once, over no other, the state in
+sight at every width, the keys on what they were on and an open list open; in larger letters too. What the disk offers has its times
+and its rows, and the file has as many; it is said how far it is, how it ended and how to go on, and given up nothing is left. A full
+disk is a line in red with what is safe, what is lost and what to do, no word of it cut; then the same run goes on, the line of the graph ends
+where the band begins, and what is missing stays said until it is put away. A day pressed is shown from midnight to midnight, the one of 23
+hours too, where the clocks change; the first label has its day and none stands on another for a run of a day, a week, forty days and four
+hundred. The history taken away, given back and its recorder gone while a list is open leave no word in the output. The name folds the panel
+where that gives somebody room. In a window of Qt's own styles, *Basic* and *Fusion*, every word of the three lists has 4.5:1 on its ground.
+
 In the panel's lists the row one stands on stays while a run comes above it, and Enter takes that run; a list scrolled with the
 wheel stays where it is while runs and values come; and one that is opened again shows the row that is marked.
 

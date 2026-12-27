@@ -2,28 +2,20 @@
 // by the SDK's DeviceListener: what is kept and how often, the device gone and
 // back, other values, another file, a file that is none, two writers, the run
 // followed as it is written, and the recording read back by itself. MIT.
+#include "Bench.hpp"
 #include <Telemetry/Recording/RecordedTraces.hpp>
 #include <Telemetry/Recording/RecordedValues.hpp>
 #include <Telemetry/Recording/RecordingHistory.hpp>
-#include <Telemetry/Recording/RecordingStore.hpp>
 #include <Telemetry/Recording/TelemetryHistory.hpp>
 #include <Telemetry/TelemetryField.hpp>
 #include <Telemetry/UX/TraceView.hpp>
-#include <integration/qt/DeviceListener.hpp>
-#include <integration/tcp/DeviceServer.hpp>
-#include <integration/telemetry/v3/IdentityFile.hpp>
-#include <telemetry/Telemetry.hpp>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFileInfo>
-#include <QtCore/QLibraryInfo>
 #include <QtCore/QMap>
-#include <QtCore/QMetaEnum>
-#include <QtCore/QPluginLoader>
 #include <QtCore/QProcess>
 #include <QtCore/QStandardPaths>
-#include <QtCore/QUuid>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
@@ -36,8 +28,6 @@
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
 #include <QtSql/QSqlDatabase>
-#include <QtSql/QSqlDriver>
-#include <QtSql/QSqlDriverPlugin>
 #include <QtSql/QSqlError>
 #include <QtSql/QSqlQuery>
 #include <QtTest/QTest>
@@ -53,117 +43,12 @@
 #include <limits>
 #include <memory>
 #include <optional>
-#include <source_location>
 #include <thread>
 
 namespace ux = telemetry::ux;
-namespace qt = telemetry::integration::qt;
-namespace tcp = telemetry::integration::tcp;
-namespace rec = telemetry::recording;
+using namespace bench;
 
 namespace {
-unsigned checks = 0, warnings = 0;
-
-// What the recorder and the history say when a check fails.
-std::function<void()> state;
-
-void check(bool ok, int line, const char* what)
-{
-	++checks;
-	if (!ok) {
-		if (state)
-			state();
-		std::fprintf(stderr, "Qml recording check %u failed at line %d: %s\n", checks, line, what);
-		// Not exit(): a recording's thread may be at work, and what it works with would be
-		// taken away under it. The program crashed there, and hung.
-		std::fflush(nullptr);
-		std::_Exit(1);
-	}
-}
-#define CHECK(...) check(bool(__VA_ARGS__), __LINE__, #__VA_ARGS__)
-
-void messages(QtMsgType type, const QMessageLogContext&, const QString& text)
-{
-	if (type != QtDebugMsg && type != QtInfoMsg)
-		++warnings;
-	std::fprintf(stderr, "Qt: %s\n", qPrintable(text));
-}
-
-// A wait longer than this one tells of itself: a log then says where the time of a slow machine went.
-constexpr qint64 longWait = 3000;
-
-bool await(const std::function<bool()>& done, int milliseconds = 10000, std::source_location at = std::source_location::current())
-{
-	QElapsedTimer clock;
-	clock.start();
-	while (!done() && clock.elapsed() < milliseconds)
-		QTest::qWait(5);
-	const auto waited = clock.elapsed();
-	const bool good = done();
-	if (!good || waited > longWait)
-		std::printf("line %u: %s after %lld ms\n", unsigned(at.line()), good ? "there" : "given up", waited);
-	return good;
-}
-
-// A recording is waited for as long as it works, and says every ten seconds what it is at: how
-// long it takes is the machine's affair, and run.py ends a scenario that hangs. One that has
-// ended without getting there is waited for no longer, and says why.
-bool waits(const rec::RecordingStore& store, const std::function<bool(const rec::RecordingStore::Progress&)>& there,
-           const std::source_location& at)
-{
-	using State = rec::RecordingStore::State;
-	QElapsedTimer clock;
-	clock.start();
-	for (qint64 next = 10000;;) {
-		const auto now = store.progress();
-		const bool good = there(now), over = now.state == State::Idle || now.state == State::Finished || now.state == State::Failed;
-		const auto waited = clock.elapsed();
-		if ((good && waited > longWait) || (!good && (over || waited >= next))) {
-			std::printf("line %u: the recording is %s after %lld ms, accepted %lld, committed %lld, waiting %lld, locked for %lld ms, error '%s' %s\n",
-			            unsigned(at.line()), QMetaEnum::fromType<State>().valueToKey(int(now.state)), waited, now.accepted, now.committed,
-			            qint64(now.queuedItems), now.lockedMs, qPrintable(now.error), qPrintable(now.sqlErrorCode));
-			next = waited + 10000;
-		}
-		if (good || over)
-			return good;
-		QTest::qWait(5);
-	}
-}
-bool reaches(const rec::RecordingStore& store, rec::RecordingStore::State state,
-             std::source_location at = std::source_location::current())
-{
-	return waits(store, [state](const auto& now) { return now.state == state; }, at);
-}
-// All that was given to it is in the file.
-bool written(const rec::RecordingStore& store, std::source_location at = std::source_location::current())
-{
-	return waits(store, [](const auto& now) { return now.committed == now.accepted; }, at);
-}
-
-enum class Mode : std::uint8_t { Idle, Run };
-float voltage = 230;
-std::uint64_t counter = 9007199254740993ULL;
-Mode mode = Mode::Idle;
-
-constexpr telemetry::Model model{
-    telemetry::group("measure", telemetry::field("Voltage", voltage).unit("V").range(0, 300), telemetry::field("Counter", counter)),
-    telemetry::group("device", telemetry::field("Mode", mode))};
-
-struct Device {
-	resource::telemetry::v3::IdentityFile identity;
-	tcp::DeviceServer<model, {.rxBytes = 4096, .txBytes = 8192, .files = 1, .pushFields = 8}> server{
-	    resource::file(telemetry::protocol::identity::path, identity)};
-	qt::DeviceListener listener{server};
-
-	explicit Device(const char* serial = "REC-0001", quint16 port = 0)
-	{
-		CHECK(identity.set(serial, "Bench", "Test device", "1.0"));
-		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen(port));
-	}
-};
-
-constexpr auto voltagePath = "measure/Voltage", counterPath = "measure/Counter", modePath = "device/Mode";
-
 // Every series of a recording, as any program reads it.
 QVector<rec::HistorySeries> seriesOf(const QString& path)
 {
@@ -1123,58 +1008,6 @@ void replacedBetween(const ManyValues& of)
 	CHECK(traces.drawn(of.one) == 60 && named());
 	CHECK(store.stop() && reaches(store, rec::RecordingStore::State::Finished));
 }
-// SQLite for every connection of this program, slow for the reader of the history alone: each of its reads
-// waits before it begins, as from a slow disk or over a network.
-class SlowDriver final : public QSqlDriver {
-public:
-	static inline std::atomic<unsigned> waitMs = 0;
-	static inline std::atomic<int> asked = 0; // reads of the history since the start
-	SlowDriver() : real_(plugin()->create(QStringLiteral("QSQLITE"))) {}
-	static QSqlDriverPlugin* plugin()
-	{
-		static QPluginLoader file(QLibraryInfo::path(QLibraryInfo::PluginsPath) + QStringLiteral("/sqldrivers/qsqlite"));
-		return qobject_cast<QSqlDriverPlugin*>(file.instance());
-	}
-	bool hasFeature(DriverFeature feature) const override { return real_->hasFeature(feature); }
-	bool open(const QString& database, const QString& user, const QString& password, const QString& host, int port, const QString& options) override
-	{
-		const bool good = real_->open(database, user, password, host, port, options);
-		setOpen(good);
-		setOpenError(!good);
-		setLastError(real_->lastError());
-		return good;
-	}
-	void close() override
-	{
-		real_->close();
-		setOpen(false);
-	}
-	QSqlResult* createResult() const override { return real_->createResult(); }
-	bool beginTransaction() override
-	{
-		if (QThread::currentThread()->objectName() == QStringLiteral("history-reader")) {
-			++asked;
-			QThread::msleep(waitMs);
-		}
-		return real_->beginTransaction();
-	}
-	// Whoever writes finds the disk so: SQLite's code of the failure, 0 for none.
-	static inline std::atomic<int> failCode = 0;
-	bool commitTransaction() override
-	{
-		const auto name = QThread::currentThread()->objectName();
-		if (!failCode || name == QStringLiteral("history-reader") || QThread::currentThread() == qApp->thread())
-			return real_->commitTransaction();
-		(void)real_->rollbackTransaction();
-		setLastError(QSqlError(QStringLiteral("SQLite says"), QStringLiteral("what it is"), QSqlError::TransactionError, QString::number(failCode)));
-		return false;
-	}
-	bool rollbackTransaction() override { return real_->rollbackTransaction(); }
-	QVariant handle() const override { return real_->handle(); }
-
-private:
-	std::unique_ptr<QSqlDriver> real_;
-};
 // The list of runs of a recording that is being written, in a file whose reading takes longer than the three
 // seconds after which it is read again (MS-1): a session begun meanwhile is in it. Each answer was thrown away
 // for the next question's. This scenario alone: the driver it puts in stays.
@@ -2142,67 +1975,6 @@ void readLate(const ManyValues& of)
 	}
 	CHECK(good);
 }
-// A run written step by step, as a program beside this one writes it: numbers, load/V0000 and on,
-// and a state with a name of its own for its code 1.
-struct Writer {
-	rec::RecordingStore store;
-	rec::RecordingContext context;
-	rec::RecordedSession session;
-	qint64 sequence = 0;
-	static inline const QString number = QStringLiteral("load/V0001"), state = QStringLiteral("load/Mode");
-
-	Writer(const QString& folder, const QString& file, int hour, int numbers, const QString& name)
-	{
-		session.key = 1;
-		session.nativeSession = session.admission = QStringLiteral("1");
-		session.fingerprint = QByteArray(8, 's');
-		session.monotonicNs = 1000;
-		for (int i = 0; i < numbers; ++i)
-			session.fields.push_back({quint64(i), QStringLiteral("load/V%1").arg(i, 4, 10, QChar(u'0')), rec::RecordedScalar::F32, false});
-		session.fields.push_back({quint64(numbers), state, rec::RecordedScalar::U8, true,
-		                          {{QByteArray(1, 0), QStringLiteral("Idle")}, {QByteArray(1, 1), name}}, true});
-		for (auto& field : session.fields)
-			field.endpoint = quint32(field.id);
-		context.folder = folder;
-		context.file = file;
-		context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
-		context.sourceId = QStringLiteral("local_1");
-		context.sourceConfidence = QStringLiteral("connection-local");
-		context.startedUtcMs = session.utcMs = 1'763'200'000'000 + hour * 3'600'000LL;
-		context.monotonicOriginNs = 1000;
-		context.initialSession = session;
-	}
-	bool starts() { return store.start(context) && reaches(store, rec::RecordingStore::State::Recording); }
-	bool ends() { return store.stop() && reaches(store, rec::RecordingStore::State::Finished); }
-	bool begins()
-	{
-		++session.key;
-		return store.beginSession(session);
-	}
-	qint64 lastNs() const { return 1000 + sequence * 100'000'000; }
-	// The state is 1 in every second ten of readings, 0 in the others.
-	double lastState() const { return double((sequence - 1) / 10 % 2); }
-	// So many readings of both values, of the newest session or an older one, all in the file.
-	bool reads(int times, qint64 key = 0)
-	{
-		bool good = true;
-		for (int i = 0; i < times && good; ++i) {
-			rec::RecordedFrame frame;
-			frame.sequence = ++sequence;
-			frame.session = key ? key : session.key;
-			frame.startedNs = frame.completedNs = lastNs();
-			frame.utcMs = context.startedUtcMs + sequence * 100;
-			frame.count = 2;
-			frame.rows[0].field = 1;
-			frame.rows[0].width = 4;
-			frame.rows[1].field = session.fields.back().id;
-			frame.rows[1].width = 1;
-			frame.rows[1].raw = {quint8(lastState())};
-			good = store.submit(frame) == rec::RecordingStore::Submission::Queued;
-		}
-		return good && written(store);
-	}
-};
 // The panel's lists while the recording goes on: the row one stands on stays and is the one that is taken, whatever
 // comes above it; a list scrolled with the wheel stands where it is while runs and values come, and opened again it
 // shows the row that is marked.
@@ -2415,7 +2187,7 @@ void savedAsDrawn(const QString& root)
 	};
 	view.choosePreset(0);
 	const QString inView = QStringLiteral("view"), run = QStringLiteral("run"), every = QStringLiteral("all");
-	offers("all of a run in view, another's beside it", {run, every});
+	offers("all of a run in view, another's beside it", {inView, run, every});
 	view.setShowAll(false);
 	view.setSpanSeconds(1.5);
 	QTest::qWait(100);
@@ -3689,7 +3461,7 @@ TelemetryWindow {
 		return right;
 	};
 	bool good = one("a file that is no recording", true);
-	good = plot->property("problem").toString() == QStringLiteral("The recording could not be read: this file is not a recording.") && good;
+	good = plot->property("problem").toString() == QStringLiteral("This file is not a recording.") && good;
 	// Nobody records into this one, so that nothing is recorded yet is not what a person wants to know.
 	const auto nowhere = QDir(of.folder).filePath(QStringLiteral("nowhere.sqlite"));
 	window->setProperty("path", nowhere);
@@ -3724,7 +3496,9 @@ int main(int argc, char** argv)
 	QGuiApplication application(argc, argv);
 	// Numbers are compared as text: "20,000", also where the computer has no language of its own.
 	QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
-	QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
+	// Two scenarios are of a window in another style, each in a process of its own.
+	const auto asked = application.arguments().value(1);
+	QQuickStyle::setStyle(asked == QStringLiteral("panel-basic") ? QStringLiteral("Basic") : asked == QStringLiteral("panel-fusion") ? QStringLiteral("Fusion") : QStringLiteral("TelemetryDark"));
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
 	const auto own = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 	// Each has a folder of its own, and a process too where run.py runs them.
@@ -3781,6 +3555,16 @@ int main(int argc, char** argv)
 	    {"lists", inFolder(listsStandStill)},
 	    {"drawn", inFolder(savedAsDrawn)},
 	    {"drawn-whole", wholly(inFolder(savedAsDrawn))},
+	    {"panel-says", inFolder(panelSays)},
+	    {"panel-narrow", inFolder(panelNarrow)},
+	    {"panel-saves", inFolder(panelSaves)},
+	    {"panel-stops", inFolder(panelStops)},
+	    {"panel-days", inFolder(panelDays)},
+	    {"panel-laid", inFolder(panelLaid)},
+	    {"panel-changes", inFolder(panelChanges)},
+	    {"panel-folds", inFolder(panelFolds)},
+	    {"panel-basic", inFolder(panelStyles)},
+	    {"panel-fusion", inFolder(panelStyles)},
 	    {"slowfile", inFolder(slowFile)},
 	    {"followed", inFolder(followedLong)},
 	    {"days", inFolder(days)},

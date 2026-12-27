@@ -373,7 +373,22 @@ QString RecordedTraces::unreadable(QString why) const
     // Its own full stop is the sentence's.
     while (why.endsWith(u'.') || why.endsWith(u' '))
         why.chop(1);
+    // A program's own window: what it is and what to do, for the reasons that are known.
+    if (wholeRuns_) {
+        if (why == QStringLiteral("this file is not a recording") || why == QStringLiteral("Unsupported history database application/version"))
+            return tr("This file is not a recording.");
+        if (recordingNewerWords().startsWith(why))
+            return tr("A newer program recorded this file, and it cannot be read here. This program needs an update.");
+        if (recordingOldPathsWords().startsWith(why))
+            return tr("This file is of an older format and is not read any more.");
+    }
     return words().unreadable.arg(why);
+}
+
+QString RecordedTraces::full(const QString& path) const
+{
+    return wholeRuns_ ? tr("%1 values are drawn, the most there can be. Take one off to draw %2.").arg(limit).arg(path)
+                      : tr("The Trend holds %1 curves. Remove one to add %2.").arg(limit).arg(path);
 }
 
 QString RecordedTraces::nameOf(const QString& database) const
@@ -453,7 +468,7 @@ void RecordedTraces::readCatalog()
 void RecordedTraces::catalogArrived(HistoryResult result)
 {
     // A recording of the older form is not read: its own words say why.
-    if (result.oldPaths) {
+    if (result.oldPaths && !wholeRuns_) {
         setProblem(result.error);
         return;
     }
@@ -826,7 +841,7 @@ QStringList RecordedTraces::takeOldest(const QString& shown)
 void RecordedTraces::valuesArrived(const QString& key, qint64 through, HistoryResult result)
 {
     if (!result.error.isEmpty()) {
-        setProblem(result.oldPaths ? result.error : unreadable(result.error));
+        setProblem(result.oldPaths && !wholeRuns_ ? result.error : unreadable(result.error));
         failed_ = key;
         return;
     }
@@ -1625,14 +1640,19 @@ void RecordedTraces::setRunGaps()
         qint64 first, second;
         const RunRow* row;
     };
+    struct Drawn {
+        qint64 first = 0, second = 0, step = 0;
+    };
     std::vector<Span> spans;
-    QHash<QString, std::pair<qint64, qint64>> drawn;
+    QHash<QString, Drawn> drawn;
     for (const auto& [key, curve] : curves_)
         if (curve.series.firstSampleNs > 0) {
             const auto& of = curve.series;
             auto& span = drawn[wholeRuns_ ? sessionKey(of.runId, of.session) : of.runId];
             span.first = span.first ? std::min(span.first, of.firstSampleNs) : of.firstSampleNs;
-            span.second = std::max(span.second, of.lastSampleNs);
+            span.second = std::max({span.second, of.lastSampleNs, curve.lastNs});
+            if (curve.rows > 1)
+                span.step = std::max(span.step, (curve.overviewThroughNs - of.firstSampleNs) / curve.rows);
         }
     QSet<QString> seen;
     for (const auto& row : runs_) {
@@ -1644,8 +1664,11 @@ void RecordedTraces::setRunGaps()
         seen.insert(part);
         qint64 first = wholeRuns_ ? row.sessionFirstNs : row.firstNs, last = wholeRuns_ ? row.sessionLastNs : row.lastNs;
         if (exact != drawn.cend()) {
-            first = first ? std::min(first, exact->first) : exact->first;
-            last = std::max(last, exact->second);
+            // Another value that was read half a second later is not seen: the band begins where the
+            // line ends, and ends where it goes on. Not when what is drawn had long gone before.
+            const auto near = [&](qint64 ns) { return wholeRuns_ && std::abs(ns) <= std::max<qint64>(2'000'000'000, 2 * exact->step); };
+            first = !first || near(exact->first - first) ? exact->first : std::min(first, exact->first);
+            last = near(last - exact->second) ? exact->second : std::max(last, exact->second);
         }
         const qint64 shift = runShift(row);
         spans.push_back({first + shift, last + shift, &row});
@@ -2544,7 +2567,7 @@ void RecordedTraces::updateEmptyView()
 QString RecordedTraces::add(const QString& path)
 {
     if (restoring())
-        return tr("The saved Trend is being read. Try again in a moment.");
+        return wholeRuns_ ? tr("The recording is being read. Try again in a moment.") : tr("The saved Trend is being read. Try again in a moment.");
     if (waiting())
         return tr("The values of this run are being read. Try again in a moment.");
     if (!seriesOf(path))
@@ -2552,7 +2575,7 @@ QString RecordedTraces::add(const QString& path)
     if (traces_.isPlotted(path))
         return {};
     if (traces_.plotted().size() >= limit)
-        return tr("The Trend holds %1 curves. Remove one to add %2.").arg(limit).arg(path);
+        return full(path);
     return traces_.plot(path);
 }
 
@@ -2571,9 +2594,11 @@ QString RecordedTraces::suffixOf(const RunRow& row) const
 {
     const auto start = QDateTime::fromMSecsSinceEpoch(row.runUtcMs);
     auto text = start.toString(QStringLiteral("HH:mm"));
-    // Two runs of the same minute are told apart by the second; a whole run says its day.
+    // Two runs of the same minute are told apart by the second; a whole run says its day, and is
+    // taken for no other day's.
+    const auto minute = wholeRuns_ ? QStringLiteral("yyyyMMddHHmm") : QStringLiteral("HHmm");
     for (const auto& other : runs_)
-        if (other.runId != row.runId && QDateTime::fromMSecsSinceEpoch(other.runUtcMs).toString(QStringLiteral("HH:mm")) == text) {
+        if (other.runId != row.runId && QDateTime::fromMSecsSinceEpoch(other.runUtcMs).toString(minute) == start.toString(minute)) {
             text = start.toString(QStringLiteral("HH:mm:ss"));
             break;
         }
@@ -2646,7 +2671,7 @@ QString RecordedTraces::addFromRun(int runIndex, const QString& path)
     if (traces_.isPlotted(key))
         return {};
     if (traces_.plotted().size() >= limit)
-        return tr("The Trend holds %1 curves. Remove one to add %2.").arg(limit).arg(key);
+        return full(key);
     overlays_[key] = Overlay{row.runId, path, wholeRuns_ ? 0 : row.session};
     const auto why = traces_.plot(key);
     if (!why.isEmpty()) {
@@ -2711,6 +2736,7 @@ void RecordedTraces::countSavings()
 {
     const auto ticket = ++savingsTicket_;
     savings_.clear();
+    viewTable_.reset();
     const auto* row = chosen();
     if (!row || !hasDatabase()) {
         Q_EMIT savingsChanged();
@@ -2738,9 +2764,16 @@ void RecordedTraces::countSavings()
     const int drawn = int(traces_.plotted().size());
     if (const auto* graph = qobject_cast<const TraceView*>(view_.data()); graph && drawn) {
         const auto range = graph->measureRange();
-        // The whole of it in view is said once.
-        if (range.value(QStringLiteral("toUtcMs")).toDouble() > 0 && !emptyView_ && (range.value(QStringLiteral("pinned")).toBool() || !graph->showAll()))
+        // The whole of it in view is said once; with another run's value laid over it, it is not the
+        // same.
+        if (range.value(QStringLiteral("toUtcMs")).toDouble() > 0 && !emptyView_ &&
+            (range.value(QStringLiteral("pinned")).toBool() || !graph->showAll() || own < drawn))
             put(QStringLiteral("view"), drawn, range.value(QStringLiteral("fromUtcMs")).toDouble(), range.value(QStringLiteral("toUtcMs")).toDouble());
+        if (!savings_.isEmpty()) {
+            auto entry = savings_[0].toMap();
+            entry.insert(QStringLiteral("pinned"), range.value(QStringLiteral("pinned")));
+            savings_[0] = entry;
+        }
     }
     if (own)
         put(QStringLiteral("run"), own, from, to);
@@ -2748,7 +2781,10 @@ void RecordedTraces::countSavings()
     if (read > own)
         put(QStringLiteral("all"), int(valuesCache_.size()), from, to);
     for (qsizetype i = 0; i < savings_.size(); ++i) {
-        auto table = tableOf(savings_[i].toMap().value(QStringLiteral("what")).toString());
+        const auto what = savings_[i].toMap().value(QStringLiteral("what")).toString();
+        auto table = tableOf(what);
+        if (what == QStringLiteral("view"))
+            viewTable_ = table;
         (void)reader_->count(this, std::move(table), [this, ticket, i](HistoryResult result) {
             if (ticket != savingsTicket_ || result.cancelled || i >= savings_.size())
                 return;
@@ -2764,9 +2800,10 @@ void RecordedTraces::countSavings()
 
 QString RecordedTraces::saveReadings(const QString& what, const QUrl& file)
 {
-    auto table = tableOf(what);
-    table.target = file.isLocalFile() ? file.toLocalFile() : file.toString();
-    return saver_.begin(std::move(table));
+    if (what != QStringLiteral("again"))
+        savedTable_ = what == QStringLiteral("view") && viewTable_ ? *viewTable_ : tableOf(what);
+    savedTable_.target = file.isLocalFile() ? file.toLocalFile() : file.toString();
+    return saver_.begin(savedTable_);
 }
 
 double RecordedTraces::fileBytes() const

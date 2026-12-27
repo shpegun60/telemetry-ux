@@ -120,7 +120,7 @@ class RecordedTraces : public QObject {
     // What of it can be saved as a table, every reading of it: {what: "view" (the values drawn, in
     // the time that is in view or from the reference to the end, as they lie), "run" (those drawn of
     // the run shown, or of every run, whole) and "all" (all its values), values, fromUtcMs, toUtcMs,
-    // rows, about}; rows is -1 until countSavings() has counted them in the file, 0 for none. May
+    // rows, about; of the first also pinned}; rows is -1 until countSavings() has counted them in the file, 0 for none. May
     // still change.
     Q_PROPERTY(QVariantList savings READ savings NOTIFY savingsChanged)
     // The TraceView that draws the traces: its view decides what is read in full.
@@ -168,8 +168,9 @@ public:
 
     QVariantList savings() const { return savings_; }
     Q_INVOKABLE void countSavings();
-    // One of them into a file, by the traces' saver: empty when it has begun, else why not. May
-    // still change.
+    // One of them into a file, by the traces' saver: empty when it has begun, else why not. What is
+    // in view is that of the moment it was counted, and what follows a run that is written goes
+    // to this one; "again" is what was wanted last. May still change.
     Q_INVOKABLE QString saveReadings(const QString& what, const QUrl& file);
     // How large the file is now, in bytes, what waits beside it for its place included. May still
     // change.
@@ -463,6 +464,7 @@ private:
     // What is drawn between two times of the axis, as a table of the file's own readings.
     HistoryTable tableOf(qint64 fromNs, qint64 throughNs) const;
     HistoryTable tableOf(const QString& what) const;
+    QString full(const QString& path) const; // no room for another
     // The sentence of a read that failed.
     QString unreadable(QString why) const;
     // The name inside the folder of an existing recording; empty: none of it.
@@ -501,6 +503,8 @@ private:
     QVariantList runsCache_, valuesCache_;
     QVariantMap allRunsCache_;
     QVariantList savings_;
+    std::optional<HistoryTable> viewTable_; // what was in view when they were counted
+    HistoryTable savedTable_;               // the one wanted last
     quint64 savingsTicket_ = 0;
     int runIndex_ = -1;
     int shownRunIndex_ = -1; // the runIndex_ runsChanged last announced

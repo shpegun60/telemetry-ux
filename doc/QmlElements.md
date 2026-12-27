@@ -628,6 +628,14 @@ TelemetryRecorder {
     active: true
 }
 TelemetryHistory { id: past; recorder: recorder }
+TelemetryHistoryPanel { history: past; paths: ["measure/Voltage"] }
+```
+
+The panel is a window for all of it: the runs to choose from, any value they have, a day of a week, every reading as CSV, and in words whether
+the program records and what stopped it. [The 15-minute page](YourDeviceIn15Minutes.md#what-was-recorded) says how a person works with it. The
+graph alone, in a window of your own:
+
+```qml
 TelemetryHistoryPlot { history: past; paths: ["measure/Voltage"] }
 TelemetryHistoryPlot { id: today; history: past; paths: ["measure/Current"] }
 ComboBox { model: today.runs; textRole: "title"; onActivated: index => today.selectRun(index) }
@@ -664,17 +672,18 @@ own: two of one history have their runs, values and zoom apart.
 | `selectRun(index)`, `selectAllRuns()` | another, or every run on one axis; it stays until another is chosen |
 | `values` | what the run has |
 | `problem` | why it cannot be read |
-| `missing` | there is no such file, and nobody here records into it. It is looked for every five seconds. May still change |
 
 | Of `TelemetryHistoryPanel` | |
 | --- | --- |
 | `history`, `paths` | as the plot's; `paths` is what is drawn at first, and the person may take it off and draw others. May still change |
-| `title`, `content` | its name; controls of the program's own at the end of its line, written inside it. May still change |
-| `traces` | a `RecordedTraces` of the program's own in the place of the panel's, made in C++. May still change |
+| `title`, `folded` | its name, "History", which folds it to one line where something else in the column takes the room. "" takes both away. May still change |
+| `content` | controls of the program's own at the end of its line, written inside it. May still change |
+| `traces` | a `RecordedTraces` of the program's own in the place of the panel's, made in C++: its runs and its words, and nothing is said of a recorder. May still change |
 | `plot` | the plot it stands on. May still change |
 | `recordingDetail`, `showInFolderRequested(localPath)` | a line for the tip of the run that is written, and what *Show in folder* asks for. May still change |
 
-`TelemetryHistoryTraces` is the same without the picture, for a plot of one's own.
+`TelemetryHistoryTraces` is the same without the picture, for a plot of one's own. Its `missing` says that there is no such file and
+nobody here records into it: it is looked for every five seconds. May still change.
 
 The exact values are kept, with their units, ranges and enum names, in the file format
 of the [Telemetry Client](https://github.com/shpegun60/telemetry-qt-client): it opens

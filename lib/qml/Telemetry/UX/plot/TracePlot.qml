@@ -50,7 +50,8 @@ FocusScope {
     palette.mid: Theme.outline
     palette.midlight: Theme.buttonFill
     palette.light: Theme.buttonFillPressed
-    palette.dark: Theme.surfaceBar
+    // In a plain window what is chosen is filled with it: not the ground it stands on.
+    palette.dark: headerColor.a > 0 ? Theme.stateSelected : Theme.surfaceBar
     palette.shadow: Theme.shadow
     palette.toolTipBase: Theme.surface
     palette.toolTipText: Theme.textPrimary
@@ -85,6 +86,9 @@ FocusScope {
         readonly property PlotFeed feed: first ? plot.plot : plot.plot.forPlot(plot.traces)
         // Hours and days are looked at.
         readonly property bool byDays: plot.recording && plot.length > 0
+        // Which of the long spans are offered: from the first, the second or the third on; -1 for the
+        // short ones. By steps, for the length of a run that is written changes all the while.
+        readonly property int spanScale: !byDays || plot.length <= 3600 ? -1 : plot.length > 14 * 86400 ? 2 : plot.length > 86400 ? 1 : 0
         // The seconds in view, All too.
         readonly property real inView: {
             if (!view.showAll)
@@ -176,10 +180,12 @@ FocusScope {
         // What is over at once is not shown to go on.
         property bool savingShown: false
         property bool cancelled: false
+        // It was begun here, and what is said of it is said here: a host that saves says its own.
+        property bool mine: false
         function nameOf(file) { return String(file).replace(/^.*[\\/]/, "") }
         onSavingChanged: {
             savingShown = false
-            if (saving) {
+            if (saving && mine) {
                 cancelled = false
                 savingLate.restart()
             } else {
@@ -436,9 +442,13 @@ FocusScope {
     // and what is said comes when they are there. Of the live Plot those it keeps.
     function saveValuesTo(url) {
         if (here.saver) {
+            const before = here.mine
+            here.mine = true
             const refused = view.saveRecorded(url)
-            if (refused.length > 0)
+            if (refused.length > 0) {
+                here.mine = before
                 tell(refused, "refusal")
+            }
             return refused.length === 0
         }
         const readings = view.readingsInRange(), why = view.saveValues(url)
@@ -457,6 +467,9 @@ FocusScope {
         target: here.saver
         ignoreUnknownSignals: true
         function onFinished(file, problem) {
+            if (!here.mine)
+                return
+            here.mine = false
             if (problem.length === 0)
                 plot.tell(qsTr("Saved %L1 readings of %L2 values to %3.").arg(here.saver.rows).arg(plot.plotted.length).arg(here.nameOf(file)), "done")
             else if (here.cancelled)
@@ -649,7 +662,7 @@ FocusScope {
         return "UTC" + sign + String(Math.floor(whole / 60)).padStart(2, "0") + ":" + String(whole % 60).padStart(2, "0")
     }
     // The spans the header offers; keys 1 to 4 choose them on the graph.
-    readonly property var spans: here.byDays && length > 3600 ? here.longSpans.slice(length > 14 * 86400 ? 2 : length > 86400 ? 1 : 0).slice(0, 3).concat(here.longSpans.slice(5)) : [
+    readonly property var spans: here.spanScale >= 0 ? here.longSpans.slice(here.spanScale, here.spanScale + 3).concat(here.longSpans.slice(5)) : [
         { seconds: 10, text: qsTr("10 s"), name: qsTr("Last 10 seconds") },
         { seconds: 60, text: qsTr("1 min"), name: qsTr("Last minute") },
         { seconds: 600, text: qsTr("10 min"), name: qsTr("Last 10 minutes") },
@@ -756,7 +769,7 @@ FocusScope {
     readonly property real axisSaving: {
         void axisMetrics.font
         const width = words => Math.max(...words.map(word => axisMetrics.advanceWidth(word + " ▾")))
-        const full = [qsTr("Time of day"), recording ? qsTr("From run start (s)") : qsTr("From start")]
+        const full = [qsTr("Time of day"), here.byDays ? qsTr("From the start of the run") : recording ? qsTr("From run start (s)") : qsTr("From start")]
         return Math.max(0, width(full) - width([qsTr("Clock"), qsTr("Start")]))
     }
     // The graph's least height: the legend and the table scroll before it
@@ -1751,7 +1764,8 @@ FocusScope {
                                 flat: true
                                 focusPolicy: Qt.TabFocus
                                 text: qsTr("×")
-                                Accessible.name: plot.recording ? qsTr("Remove %1 from the Trend").arg(measureRow.path)
+                                Accessible.name: here.byDays ? qsTr("Take %1 off the graph").arg(measureRow.path)
+                                               : plot.recording ? qsTr("Remove %1 from the Trend").arg(measureRow.path)
                                                                 : qsTr("Remove %1 from the Plot").arg(measureRow.path)
                                 onClicked: plot.traces.unplot(measureRow.path)
                             }
@@ -2058,11 +2072,13 @@ FocusScope {
                                     padding: 0
                                     focusPolicy: Qt.TabFocus
                                     text: qsTr("×")
-                                    Accessible.name: plot.recording ? qsTr("Remove %1 from the Trend").arg(chip.path)
+                                    Accessible.name: here.byDays ? qsTr("Take %1 off the graph").arg(chip.path)
+                                                   : plot.recording ? qsTr("Remove %1 from the Trend").arg(chip.path)
                                                                     : qsTr("Remove %1 from the Plot").arg(chip.path)
                                     Accessible.description: plot.recording ? qsTr("The recording is unchanged.") : qsTr("Its readings are kept.")
                                     ToolTip.visible: hovered || visualFocus
-                                    ToolTip.text: plot.recording ? qsTr("Remove from the Trend; the recording is unchanged")
+                                    ToolTip.text: here.byDays ? qsTr("Take it off the graph. What is recorded stays.")
+                                                : plot.recording ? qsTr("Remove from the Trend; the recording is unchanged")
                                                                  : qsTr("Remove from the Plot; its readings are kept")
                                     onClicked: plot.traces.unplot(chip.path)
                                 }
@@ -2189,10 +2205,11 @@ FocusScope {
                         const plain = event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier
                         if (here.byDays && plain) {
                             const at = event.key - Qt.Key_1
+                            event.accepted = true
                             if (at >= 0 && at < plot.spans.length)
                                 here.chooseSpan(plot.spans[at].seconds)
                             else if (event.key === Qt.Key_D)
-                                here.showDay(view.cursorShown ? view.cursorUtcMs : here.lookedAt())
+                                here.showDay(plot.cursorInView ? view.cursorUtcMs : here.lookedAt())
                             else if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)
                                 here.turn(event.key === Qt.Key_PageUp ? -1 : 1)
                             else
@@ -2229,6 +2246,9 @@ FocusScope {
                     }
                     Accessible.role: Accessible.Graphic
                     Accessible.name: {
+                        if (here.byDays)
+                            return (plot.plotted.length === 1 ? qsTr("History of 1 value") : qsTr("History of %1 values").arg(plot.plotted.length))
+                                   + (plot.runName.length > 0 ? qsTr(", run of %1").arg(plot.runName) : "")
                         if (plot.recording) {
                             if (plot.runName.length === 0)
                                 return plot.plotted.length === 1 ? qsTr("Trend of 1 value") : qsTr("Trend of %1 values").arg(plot.plotted.length)
@@ -2241,35 +2261,38 @@ FocusScope {
                                                          : qsTr("Plot of %1 values, %2").arg(plot.plotted.length).arg(state)
                     }
                     Accessible.description: qsTr("Drag moves the picture; the wheel zooms the time, Control and the wheel the values; Shift and the wheel move the time; a right-drag or Control and a drag zoom to a box; a double-click or F fits everything. Arrows pan, plus and minus zoom, Shift+arrows step the cursor, Enter pins a reference, Home goes to the oldest reading, End follows, 1 to 4 choose the span; Up and Down move the values, Control with them zooms the values, A fits them again, Shift+A with their limits; L stacks the numbers in lanes of their own.")
+                                            + (here.byDays ? " " + qsTr("D shows the whole day, Page Up and Page Down the one before and the one after.") : "")
                 }
                 // A day under the graph shows the whole of it: from a week one press leads to the 19th.
                 Repeater {
-                    model: here.byDays && view.visible && !view.fromStart ? view.dayLabels : []
+                    // By their number: the picture moves on many times a second, and a press takes longer.
+                    model: here.byDays && view.visible && !view.fromStart ? view.dayLabels.length : 0
                     Item {
                         id: dayLink
-                        required property var modelData
+                        required property int index
+                        readonly property var day: view.dayLabels[index] || ({ rect: Qt.rect(0, 0, 0, 0), text: "", utcMs: 0, untilUtcMs: 0 })
                         objectName: "plotDay"
-                        x: modelData.rect.x
-                        y: modelData.rect.y
-                        width: modelData.rect.width
-                        height: modelData.rect.height
+                        x: day.rect.x
+                        y: day.rect.y
+                        width: day.rect.width
+                        height: day.rect.height
                         Rectangle {
                             anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
                             width: dayWords.advanceWidth
                             height: 1
                             color: dayHover.hovered ? Theme.textPrimary : Theme.outline
                         }
-                        TextMetrics { id: dayWords; font: view.font; text: dayLink.modelData.text }
+                        TextMetrics { id: dayWords; font: view.font; text: dayLink.day.text }
                         HoverHandler { id: dayHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: view.showBetween(dayLink.modelData.utcMs, dayLink.modelData.untilUtcMs) }
+                        TapHandler { onTapped: view.showBetween(dayLink.day.utcMs, dayLink.day.untilUtcMs) }
                         PlainToolTip {
                             visible: dayHover.hovered
                             delay: 500
-                            text: qsTr("Show the whole of %1").arg(dayLink.modelData.text)
+                            text: qsTr("Show the whole of %1").arg(dayLink.day.text)
                         }
                         Accessible.role: Accessible.Link
-                        Accessible.name: qsTr("Show the whole of %1").arg(modelData.text)
-                        Accessible.onPressAction: view.showBetween(modelData.utcMs, modelData.untilUtcMs)
+                        Accessible.name: qsTr("Show the whole of %1").arg(day.text)
+                        Accessible.onPressAction: view.showBetween(day.utcMs, day.untilUtcMs)
                     }
                 }
                 // The keys are on the graph: the lists' focus frame round it.
@@ -2585,7 +2608,7 @@ FocusScope {
                     // The last to give way: "Clock ▾" and "Start ▾" when the
                     // Plot is at its narrowest; its accessible name stays.
                     readonly property bool brief: plot.narrowStep >= 4
-                    text: (view.fromStart ? (brief ? qsTr("Start") : plot.recording ? qsTr("From run start (s)") : qsTr("From start"))
+                    text: (view.fromStart ? (brief ? qsTr("Start") : here.byDays ? qsTr("From the start of the run") : plot.recording ? qsTr("From run start (s)") : qsTr("From start"))
                                           : (brief ? qsTr("Clock") : qsTr("Time of day"))) + " ▾"
                     FontMetrics { id: axisMetrics; font: timeAxis.font }
                     contentItem: Text {
@@ -3162,7 +3185,7 @@ FocusScope {
             objectName: "plotChipRemoveItem"
             visible: !plot.curvesFixed
             height: visible ? implicitHeight : 0
-            text: plot.recording ? qsTr("Remove from the Trend") : qsTr("Remove from the Plot")
+            text: here.byDays ? qsTr("Take off the graph") : plot.recording ? qsTr("Remove from the Trend") : qsTr("Remove from the Plot")
             onTriggered: plot.traces.unplot(chipMenu.path)
         }
     }

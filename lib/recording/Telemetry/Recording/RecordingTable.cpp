@@ -11,6 +11,7 @@
 #include <cstring>
 #include <limits>
 #include <map>
+#include <tuple>
 
 namespace telemetry::recording::detail {
 namespace {
@@ -173,10 +174,15 @@ void TableWork::prepare(QSqlDatabase& db)
         for (const auto& path : std::as_const(sorted)) asked_.columns.push_back({path});
     }
     columns_ = int(asked_.columns.size());
-    // The shown runs' columns together, a session's rows being read once; another run's by itself.
+    // The columns that come of one run and stand as far aside together, a session's rows being
+    // read once.
     QVector<int> own;
-    for (int i = 0; i < columns_; ++i)
-        if (asked_.columns[i].runId.isEmpty()) own.push_back(i);
+    std::map<std::tuple<QString, qint64, qint64>, QVector<int>> others;
+    for (int i = 0; i < columns_; ++i) {
+        const auto& column = asked_.columns[i];
+        if (column.runId.isEmpty()) own.push_back(i);
+        else others[{uuid(column.runId), column.session, column.shiftNs}].push_back(i);
+    }
     for (const auto& run : chosen) {
         const auto before = total_;
         find(db, run.id, asked_.session, own, run.utcOf());
@@ -185,11 +191,8 @@ void TableWork::prepare(QSqlDatabase& db)
     // Without a row of the runs themselves, only of others beside them, it is their start all the same.
     if (begun == std::numeric_limits<qint64>::max()) begun = chosen.empty() ? 0 : chosen.front().utcMs * 1'000'000;
     startUtcNs_ = asked_.startUtcNs ? asked_.startUtcNs : begun;
-    for (int i = 0; i < columns_; ++i) {
-        const auto& column = asked_.columns[i];
-        if (column.runId.isEmpty()) continue;
-        for (const auto& run : runs(named, {uuid(column.runId)})) find(db, run.id, column.session, {i}, run.utcOf() + column.shiftNs);
-    }
+    for (const auto& [of, columns] : others)
+        for (const auto& run : runs(named, {std::get<0>(of)})) find(db, run.id, std::get<1>(of), columns, run.utcOf() + std::get<2>(of));
     std::sort(sessions_.begin(), sessions_.end(), [](const Session& a, const Session& b) { return a.fromNs + a.movedNs < b.fromNs + b.movedNs; });
 
     QByteArray head = "\xEF\xBB\xBF" + quoted((asked_.timeTitle.isEmpty() ? QStringLiteral("Time of day") : asked_.timeTitle).toUtf8()) + ',' +

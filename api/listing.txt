@@ -1472,6 +1472,7 @@ qml Telemetry TelemetryRefusal.qml property TelemetrySession session
 qml Telemetry.Recording TelemetryHistoryPanel.qml default property alias content
 qml Telemetry.Recording TelemetryHistoryPanel.qml property alias history
 qml Telemetry.Recording TelemetryHistoryPanel.qml property alias paths
+qml Telemetry.Recording TelemetryHistoryPanel.qml property bool folded
 qml Telemetry.Recording TelemetryHistoryPanel.qml property string recordingDetail
 qml Telemetry.Recording TelemetryHistoryPanel.qml property string title
 qml Telemetry.Recording TelemetryHistoryPanel.qml property var traces
@@ -2975,8 +2976,15 @@ qmldir Telemetry internal ProblemRow ProblemRow.qml
 qmldir Telemetry.Recording TelemetryHistoryPanel 1.0 TelemetryHistoryPanel.qml
 qmldir Telemetry.Recording TelemetryHistoryPlot 1.0 TelemetryHistoryPlot.qml
 qmldir Telemetry.Recording internal HistoryAddValue HistoryAddValue.qml
+qmldir Telemetry.Recording internal HistoryEmpty HistoryEmpty.qml
+qmldir Telemetry.Recording internal HistoryLine HistoryLine.qml
+qmldir Telemetry.Recording internal HistoryNow HistoryNow.qml
+qmldir Telemetry.Recording internal HistoryPopup HistoryPopup.qml
 qmldir Telemetry.Recording internal HistoryRows HistoryRows.qml
 qmldir Telemetry.Recording internal HistoryRunPicker HistoryRunPicker.qml
+qmldir Telemetry.Recording internal HistorySave HistorySave.qml
+qmldir Telemetry.Recording internal HistorySaving HistorySaving.qml
+qmldir Telemetry.Recording internal HistoryState HistoryState.qml
 qmldir Telemetry.UX BatchPanel 1.0 BatchPanel.qml
 qmldir Telemetry.UX CapabilityView 1.0 CapabilityView.qml
 qmldir Telemetry.UX Chevron 1.0 Chevron.qml
