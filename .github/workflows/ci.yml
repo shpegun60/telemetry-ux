@@ -585,21 +585,20 @@ jobs:
       - name: Install.bat as a person starts it
         run: python -B tests/archive/run.py --sdk .ci/telemetry-sdk --cobs .ci/cobs --sdk-revision HEAD
 
-  # Two halves side by side, g++ and Clang with the address and undefined-behaviour sanitizers, each with an SDK and
-  # a UX of its own. One after the other they took 65-75 minutes on 25 December 2026, some 25 and 42 of them each, and
-  # a run with every suite passed was cut off at 75. A half that nears two thirds of its limit is to be split again.
+  # Four parts side by side: g++ and Clang with the address and undefined-behaviour sanitizers, and of each the suites of
+  # sessions and programs apart from those of recordings, files and packages. Each has an SDK and a UX of its own, some
+  # seven minutes of it. As two halves they took 38 of their 45 and 73 of their 75 minutes on a slow runner on
+  # 27 December 2026. A part that nears two thirds of its limit is to be split again.
   qml-configurator-half:
     name: Installed Dynamic QML Configurator, ${{ matrix.half }} (Linux)
     strategy:
       fail-fast: false
       matrix:
         include:
-          - half: g++
-            profile: gcc
-            minutes: 45
-          - half: sanitizers
-            profile: clang-asan
-            minutes: 75
+          - {half: "g++, sessions", profile: gcc, part: sessions, minutes: 40}
+          - {half: "g++, recordings", profile: gcc, part: recordings, minutes: 40}
+          - {half: "sanitizers, sessions", profile: clang-asan, part: sessions, minutes: 60}
+          - {half: "sanitizers, recordings", profile: clang-asan, part: recordings, minutes: 60}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.minutes }}
     env:
@@ -608,6 +607,7 @@ jobs:
       PYTHONNOUSERSITE: "1"
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
       PROFILE: ${{ matrix.profile }}
+      PART: ${{ matrix.part }}
     steps:
       - name: Checkout UX
         uses: actions/checkout@v4
@@ -684,79 +684,83 @@ jobs:
             cmake "$RUNNER_TEMP/qml-ux-build-$profile" > "$RUNNER_TEMP/qml-ux-again-$profile.log"
             test ! -e "$lines/MovedAway.hpp"
             test -s "$lines/UndoHistory.hpp"
-            python -B tests/dynamic_qml_configurator/run.py --build-dir "$RUNNER_TEMP/ux-dynamic-qml-$profile" \
-              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
-              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            python -B tests/qt_connection/run.py --build-dir "$RUNNER_TEMP/ux-qt-connection-$profile" \
-              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
-              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            python -B tests/qml_session/run.py --build-dir "$RUNNER_TEMP/ux-qml-session-$profile" \
-              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
-              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            python -B tests/qml_program/run.py --build-dir "$RUNNER_TEMP/ux-qml-program-$profile" \
-              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
-              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            python -B tests/qml_log/run.py --build-dir "$RUNNER_TEMP/ux-qml-log-$profile" \
-              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
-              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            python -B tests/qml_files/run.py --build-dir "$RUNNER_TEMP/ux-qml-files-$profile" \
-              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
-              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            python -B tests/qml_types/run.py --build-dir "$RUNNER_TEMP/ux-qml-types-$profile" \
-              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
-              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            python -B tests/qt_device/run.py --build-dir "$RUNNER_TEMP/ux-qt-device-$profile" \
-              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
-              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            # The programs that the creator makes are built as a person builds them: once, without the sanitizers.
-            if [[ "$profile" == gcc ]]; then
-              python -B tests/qt_device/made.py --build-dir "$RUNNER_TEMP/ux-made-$profile" \
+            if [[ "$PART" == sessions ]]; then
+              python -B tests/dynamic_qml_configurator/run.py --build-dir "$RUNNER_TEMP/ux-dynamic-qml-$profile" \
                 --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
                 --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+              python -B tests/qt_connection/run.py --build-dir "$RUNNER_TEMP/ux-qt-connection-$profile" \
+                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+                --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+              python -B tests/qml_session/run.py --build-dir "$RUNNER_TEMP/ux-qml-session-$profile" \
+                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+                --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+              python -B tests/qml_program/run.py --build-dir "$RUNNER_TEMP/ux-qml-program-$profile" \
+                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+                --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+              python -B tests/qml_log/run.py --build-dir "$RUNNER_TEMP/ux-qml-log-$profile" \
+                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+                --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+              python -B tests/qml_files/run.py --build-dir "$RUNNER_TEMP/ux-qml-files-$profile" \
+                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+                --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+              python -B tests/qml_types/run.py --build-dir "$RUNNER_TEMP/ux-qml-types-$profile" \
+                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+                --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+              python -B tests/qt_device/run.py --build-dir "$RUNNER_TEMP/ux-qt-device-$profile" \
+                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+                --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+              # The programs that the creator makes are built as a person builds them: once, without the sanitizers.
+              if [[ "$profile" == gcc ]]; then
+                python -B tests/qt_device/made.py --build-dir "$RUNNER_TEMP/ux-made-$profile" \
+                  --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+                  --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+                  --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja
+              fi
             fi
-            LSAN_OPTIONS=fast_unwind_on_malloc=0:report_objects=1 python -B tests/recording/run.py --build-dir "$RUNNER_TEMP/ux-recording-$profile" \
-              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            LSAN_OPTIONS=fast_unwind_on_malloc=0:report_objects=1 python -B tests/qml_recording/run.py --build-dir "$RUNNER_TEMP/ux-qml-recording-$profile" \
-              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
-              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            python -B tests/qml_life/run.py --build-dir "$RUNNER_TEMP/ux-qml-life-$profile" \
-              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
-              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            # The layers, and every configuration of the package, in the tree built above.
-            if [[ "$profile" == gcc ]]; then
-              python -B tests/packages/run.py --build-dir "$RUNNER_TEMP/ux-packages" --ux-build "$RUNNER_TEMP/qml-ux-build-gcc" \
-                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-gcc" --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler"
+            if [[ "$PART" == recordings ]]; then
+              LSAN_OPTIONS=fast_unwind_on_malloc=0:report_objects=1 python -B tests/recording/run.py --build-dir "$RUNNER_TEMP/ux-recording-$profile" \
+                --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+              LSAN_OPTIONS=fast_unwind_on_malloc=0:report_objects=1 python -B tests/qml_recording/run.py --build-dir "$RUNNER_TEMP/ux-qml-recording-$profile" \
+                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+                --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+              python -B tests/qml_life/run.py --build-dir "$RUNNER_TEMP/ux-qml-life-$profile" \
+                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+                --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+              # The layers, and every configuration of the package, in the tree built above.
+              if [[ "$profile" == gcc ]]; then
+                python -B tests/packages/run.py --build-dir "$RUNNER_TEMP/ux-packages" --ux-build "$RUNNER_TEMP/qml-ux-build-gcc" \
+                  --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-gcc" --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler"
+              fi
+              python -B tests/device_files/run.py --build-dir "$RUNNER_TEMP/ux-device-files-$profile" \
+                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+                --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+              python -B tests/presentation_metadata/run.py --build-dir "$RUNNER_TEMP/ux-presentation-$profile" \
+                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
+              python -B tests/project_starter/run.py --qt-connection --output "$RUNNER_TEMP/ux-created-qml-$profile" \
+                --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
+                --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
+                --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
             fi
-            python -B tests/device_files/run.py --build-dir "$RUNNER_TEMP/ux-device-files-$profile" \
-              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
-              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            python -B tests/presentation_metadata/run.py --build-dir "$RUNNER_TEMP/ux-presentation-$profile" \
-              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
-            python -B tests/project_starter/run.py --qt-connection --output "$RUNNER_TEMP/ux-created-qml-$profile" \
-              --sdk-prefix "$RUNNER_TEMP/qml-sdk-prefix-$profile" \
-              --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-$profile" \
-              --qt-prefix "$QT_ROOT_DIR" --cxx "$compiler" --cmake cmake --ninja ninja "${checks[@]}"
           done
       # The frozen surface (api/listing.txt): regenerated from the installed gcc prefix
       # above; stale fails; on a pull request a removed or changed line needs a higher
       # major VERSION and a MIGRATION.md change in the same pull request, unless the
       # base's api/unfrozen.txt says it may still change.
       - name: Frozen API listing
-        if: matrix.profile == 'gcc'
+        if: matrix.profile == 'gcc' && matrix.part == 'recordings'
         run: |
           python3 -B tests/api_listing/run.py
           python3 -B tools/api_listing/check.py --ux-prefix "$RUNNER_TEMP/qml-ux-prefix-gcc"
@@ -764,7 +768,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: installed-dynamic-qml-configurator-${{ matrix.profile }}
+          name: installed-dynamic-qml-configurator-${{ matrix.profile }}-${{ matrix.part }}
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/qml-*.log
@@ -793,7 +797,7 @@ jobs:
             ${{ runner.temp }}/ux-dynamic-qml-clang-asan/*.log
             ${{ runner.temp }}/ux-dynamic-qml-clang-asan/*.png
 
-  # The check the branch protection asks for by this name: both halves, finished and passed. It always runs, since a
+  # The check the branch protection asks for by this name: all four parts, finished and passed. It always runs, since a
   # skipped check would count as passed.
   qml-configurator:
     name: Installed Dynamic QML Configurator (Linux)
@@ -802,7 +806,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require both halves
+      - name: Require every part
         env:
           HALVES: ${{ needs.qml-configurator-half.result }}
         run: |
