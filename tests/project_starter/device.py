@@ -455,13 +455,13 @@ def controls(check, producer, output, codegen):
     text = program.window(look('motor/Speed', writing=False), (producer / 'examples/qt_device/Main.qml').read_text(encoding='utf8').replace('\r\n', '\n'),
                           name='Evil\n*/ "name"', serial=False, network=True)
     check('of Evil\\u000a*/ "name"; every' in text.splitlines()[0], 'A name of any letters stays in its line: ' + text.splitlines()[0])
-    # What the template has under its plot, the made window has too.
+    # What the template has under its pages, the made window has too.
     template = (producer / 'examples/qt_device/Main.qml').read_text(encoding='utf8').replace('\r\n', '\n')
     under = '        Label { text: "one more" }\n'
-    plot = re.search(r'^        TelemetryPlot \{.*\}\n', template, re.M)[0]
-    text = program.window(look('motor/Speed', writing=False), template.replace(plot, plot + under), name='', serial=False, network=True)
-    check(text.endswith('fillHeight: true; Layout.preferredHeight: Type.bodyPixels * 14 }\n' + under + template.split(plot)[1]), 'The lines under the plot of the template')
-    check('TelemetryLogPanel { log: Device.log;' in template.split(plot)[1], 'The log is one of them')
+    pages = re.search(r'^        StackLayout \{\n.*?^        \}\n', template, re.M | re.S)[0]
+    text = program.window(look('motor/Speed', writing=False), template.replace(pages, pages + under), name='', serial=False, network=True)
+    check(text.endswith('fillHeight: true; Layout.preferredHeight: Type.bodyPixels * 14 }\n' + under + template.split(pages)[1]), 'The lines under the pages of the template')
+    check('TelemetryLogPanel { log: Device.log;' in template.split(pages)[1], 'The log is one of them')
 
     # --- The options, and the table of the document.
     for wrong, word in ((('--connection', 'network', '--serial-port', 'COM6'), '--serial-port'), (('--connection', 'serial', '--address', 'a'), '--address'),
