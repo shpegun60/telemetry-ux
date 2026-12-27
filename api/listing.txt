@@ -1518,6 +1518,16 @@ qml Telemetry.UX CapabilityView.qml required property var decoded
 qml Telemetry.UX Chevron.qml property bool mirrored
 qml Telemetry.UX Chevron.qml property bool open
 qml Telemetry.UX Chevron.qml property color color
+qml Telemetry.UX ChoiceField.qml function indexOfText()
+qml Telemetry.UX ChoiceField.qml function openList()
+qml Telemetry.UX ChoiceField.qml function pick(value)
+qml Telemetry.UX ChoiceField.qml property real listWidth
+qml Telemetry.UX ChoiceField.qml property string listName
+qml Telemetry.UX ChoiceField.qml property string noChoices
+qml Telemetry.UX ChoiceField.qml property var choices
+qml Telemetry.UX ChoiceField.qml readonly property alias listOpen
+qml Telemetry.UX ChoiceField.qml signal listOpening()
+qml Telemetry.UX ChoiceField.qml signal picked(string value)
 qml Telemetry.UX Configurator.qml property Component footerComponent
 qml Telemetry.UX Configurator.qml property Component headerComponent
 qml Telemetry.UX Configurator.qml property DeviceTree tree
@@ -2919,6 +2929,7 @@ qmldir Telemetry.Recording TelemetryHistoryPlot 1.0 TelemetryHistoryPlot.qml
 qmldir Telemetry.UX BatchPanel 1.0 BatchPanel.qml
 qmldir Telemetry.UX CapabilityView 1.0 CapabilityView.qml
 qmldir Telemetry.UX Chevron 1.0 Chevron.qml
+qmldir Telemetry.UX ChoiceField 1.0 ChoiceField.qml
 qmldir Telemetry.UX CommandPanel 1.0 CommandPanel.qml
 qmldir Telemetry.UX Configurator 1.0 Configurator.qml
 qmldir Telemetry.UX DescriptorView 1.0 DescriptorView.qml
@@ -3022,10 +3033,13 @@ qmldir TelemetryDark TextField 2.0 TextField.qml
 qmldir TelemetryDark ToolButton 2.0 ToolButton.qml
 qmldir TelemetryDark ToolSeparator 2.0 ToolSeparator.qml
 qmldir TelemetryDark ToolTip 2.0 ToolTip.qml
+source Telemetry.Serial SerialLink Q_INVOKABLE void lookForPorts();
 source Telemetry.Serial SerialLink Q_INVOKABLE void refreshPorts();
+source Telemetry.Serial SerialLink Q_PROPERTY(QString likelyPort READ likelyPort NOTIFY portsChanged)
 source Telemetry.Serial SerialLink Q_PROPERTY(QString portName READ portName WRITE setPortName NOTIFY changed)
 source Telemetry.Serial SerialLink Q_PROPERTY(QStringList portDescriptions READ portDescriptions NOTIFY portsChanged)
 source Telemetry.Serial SerialLink Q_PROPERTY(QStringList ports READ ports NOTIFY portsChanged)
+source Telemetry.Serial SerialLink Q_PROPERTY(bool portsKnown READ portsKnown NOTIFY portsChanged)
 source Telemetry.Serial SerialLink Q_PROPERTY(int baudRate READ baudRate WRITE setBaudRate NOTIFY changed)
 source Telemetry.Serial SerialLink void portsChanged();
 type Telemetry Telemetry/LogFilterModel 1.0 reference prototype=QSortFilterProxyModel

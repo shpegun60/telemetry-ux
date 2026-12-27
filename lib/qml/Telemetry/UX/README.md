@@ -29,7 +29,7 @@ and they may change without notice. Nothing was removed.
 - **Panels:** `Configurator`, `FieldEditor`, `CommandPanel`, `ServicePanel`, `EndpointPanel`, `EndpointTreePanel`, `WatchlistPanel`, `BatchPanel`, `TracePlot`, `DeviceFilesPanel`, `DeviceTransfersPanel`, `FileViewer`.
 - **The Viewer's views, each usable on its own:** `HexPane`, `TextPane`, `TablePane`, `JsonView`, `DescriptorView`, `ValuesView`, `CapabilityView`, `ModbusMapView`.
 - **Dialogs, toolbars and lines:** `ModbusExportDialog`, `UnsavedChangesDialog`, `FileEditTools`, `UndoButtons`, `UndoNotice`, `LogLine`, `IconToolButton`, `LinkButton`, `FoldTitle`, `ProgressLine`.
-- **Pieces any panel of a program can use:** `ThemedPane`, `PathLabel`, `TypeLabel`, `ErrorGlyph`, `Chevron`, `TreeChevron`, `ValueCell`, `ValuesRow`, `FoldMemory`, `DragBadge`, `DropGhost`.
+- **Pieces any panel of a program can use:** `ThemedPane`, `PathLabel`, `TypeLabel`, `ErrorGlyph`, `Chevron`, `TreeChevron`, `ValueCell`, `ValuesRow`, `ChoiceField`, `FoldMemory`, `DragBadge`, `DropGhost`.
 - **Styling:** the singletons `Theme` and `Type`.
 - **Internal:** `ActionButton`, `BatchAddRow`, `BranchGuide`, `ColumnHeader`, `DecodedTreeView`, `DefaultsBar`, `DescriptorRow`, `DescriptorStrip`, `DeviceFileAccessLetter`, `DeviceFileMenu`, `DeviceFileProperties`, `DeviceFileRow`, `EndpointFacts`, `EndpointInfoLines`, `EndpointNotice`, `EndpointStatus`, `EndpointTitleRow`, `EndpointTreeRow`, `FindBar`, `FormColumns`, `GridCells`, `HouseTree`, `InspectorTable`, `KindIcon`, `KindsMenuItem`, `PathAddRow`, `PathAddRowCandidate`, `PlainToolTip`, `PlotAddChip`, `RowCheckBox`, `RowMenu`, `RowMenuItem`, `RowMenuSeparator`, `TreeGuides`, `TreeRowFill`, `ValueProperties`, `WatchAddRow`.
 

@@ -64,6 +64,12 @@ member Telemetry Telemetry/TelemetrySession 1.0 property savable: *
 member Telemetry Telemetry/TelemetrySession 1.0 property saved: *
 member Telemetry Telemetry/TelemetrySession 1.0 method saveDescription(*
 source Telemetry.Serial SerialLink Q_PROPERTY(QStringList portDescriptions *
+# The only port on USB, and a list that holds nobody up: the bar alone uses them yet.
+source Telemetry.Serial SerialLink Q_PROPERTY(QString likelyPort *
+source Telemetry.Serial SerialLink Q_PROPERTY(bool portsKnown *
+source Telemetry.Serial SerialLink Q_INVOKABLE void lookForPorts();
+# A field to type in with a list beside it: the bar and the client's form alone use it yet.
+qml* Telemetry.UX ChoiceField*
 # A program of one's own from the device's descriptor.bin asks the host (1.8.0): until the client's window has been used.
 qml Telemetry.UX DeviceFilesPanel.qml signal programRequested(*
 qml Telemetry.UX FileViewer.qml signal programRequested(*

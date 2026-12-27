@@ -452,7 +452,7 @@ private:
 		CHECK(bool(item("connectionSerialPort")) == (facts_["first"].toString() == QStringLiteral("serial")));
 		CHECK(bool(item("connectionAddress")) == (facts_["first"].toString() == QStringLiteral("network")));
 		if (facts_.contains("serialPort") && facts_["first"].toString() == QStringLiteral("serial"))
-			CHECK(item("connectionSerialPort")->property("editText") == facts_["serialPort"].toString());
+			CHECK(item("connectionSerialPort")->property("text") == facts_["serialPort"].toString());
 		if (facts_.contains("address"))
 			CHECK(session_->host() == facts_["address"].toString() && session_->port() == facts_["port"].toInt());
 	}

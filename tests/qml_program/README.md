@@ -23,6 +23,9 @@ serial port, no window on the desktop, and nothing of this computer's settings.
 | `steady` | the bar while nobody answers: the same words, the same button, the same height at every attempt |
 | `named` | what is missing, in words: one, two, four, six names |
 | `serial` | the ports by what they are, one chosen by the keyboard, one typed, one unplugged, none there; another baud rate |
+| `typed` | COM1 typed where there is a COM10 stays COM1, and 10000 baud is not 1000000 |
+| `offered` | the only port on USB in the empty field: plugged in while the window stands or before, once, never over what was typed, cleared or named by the program, and not at the next start after it was cleared; nothing connects by it |
+| `looking` | while the ports are on screen they are looked for without waiting; until they are known none is said to be missing |
 | `back` | from the port to the network and back, both ways round, by a person and by the program, whichever way the program names the link; a list of links that goes, comes and loses one |
 | `memory` | the last choice at the next start, for each device by itself; where `autoConnect` goes |
 | `shared` | two devices under one name of the settings, and a program without a name: a warning each |

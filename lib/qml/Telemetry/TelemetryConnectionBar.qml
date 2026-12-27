@@ -4,7 +4,8 @@
 //   TelemetryConnectionBar { session: dev; Layout.fillWidth: true; links: [SerialLink {}] }
 //
 // - The network alone, or the links beside it: a SerialLink of Telemetry.Serial gives
-//   the computer's ports by what they are, and one typed.
+//   the computer's ports by what they are, and one typed. The only port on USB is put
+//   into the empty field, once: it is likely the device. Connecting stays the person's.
 // - The reason stays said while reconnectInterval tries again, and what the program
 //   names and this device does not have (TelemetrySession.missing) stands under
 //   "Connected".
@@ -72,6 +73,10 @@ ThemedPane {
         // A link with a port and a baud rate, as SerialLink has; another is only named.
         readonly property bool serial: !!link && link.portName !== undefined && link.baudRate !== undefined
         readonly property var ports: serial ? link.ports ?? [] : []
+        // A driver may be slow to say which ports there are. A link that does not say so knows them.
+        readonly property bool portsKnown: !serial || link.portsKnown !== false
+        // The links whose port somebody has chosen or cleared, now or at an earlier start: none is offered there.
+        property var settled: []
         readonly property bool connected: !!bar.session && bar.session.connected
         // Files and no values: a connection too, and it is ended the same way.
         readonly property bool held: connected || (!!bar.session && (bar.session.trying || bar.session.connection.filesOnly))
@@ -97,7 +102,7 @@ ThemedPane {
         readonly property real stateLeast: Math.round(Math.max(Type.bodyPixels * 12,
             Math.min(Type.bodyPixels * 24, metrics.advanceWidth(standing.text) + 2)))
         readonly property real extra: extras.implicitWidth > 0 ? Math.ceil(extras.implicitWidth) + gap : 0
-        readonly property real beside: serial ? Math.ceil(baud.implicitWidth) + gap : link || given ? 0 : port.width + gap
+        readonly property real beside: serial ? baud.width + gap : link || given ? 0 : port.width + gap
         readonly property real wayWidth: wayBox.visible ? Math.ceil(wayBox.implicitWidth) + gap : 0
         readonly property real fields: wayWidth + least + beside
         readonly property real tail: button.width + gap + stateLeast + extra
@@ -173,6 +178,8 @@ ThemedPane {
                 keeper.close()
                 Qt.callLater(connect)
             }
+            // Not before the program has its say about the port, and so that nothing connects by it.
+            Qt.callLater(offerPort)
         }
         function target() {
             const link = keeper.link
@@ -191,6 +198,8 @@ ThemedPane {
                 const link = ways[at]
                 if (link.portName === undefined || link.baudRate === undefined)
                     continue
+                if ((stored("serialPort" + (at + 1), null) ?? null) !== null)
+                    settle(link)
                 link.portName = String(stored("serialPort" + (at + 1), link.portName))
                 link.baudRate = Number(stored("baudRate" + (at + 1), link.baudRate))
             }
@@ -211,30 +220,45 @@ ThemedPane {
                 port.text = keeper.port
             if (!serial || !link)
                 return
-            list()
-            if (Number(baud.editText) !== link.baudRate)
-                baud.editText = link.baudRate
+            if (serialPort.text !== link.portName)
+                serialPort.text = link.portName
+            if (Number(baud.text) !== link.baudRate)
+                baud.text = link.baudRate
         }
-        // The computer's ports as they are now, and the one chosen, be it there or not.
-        // A new list would put its first port into the field.
-        function list() {
-            // Another way was chosen, or the link has just gone: the rest hears of it later.
-            if (!link)
-                return
-            const rows = Array.from(link.ports ?? [], (name, at) => ({ name: name, words: (link.portDescriptions ?? [])[at] ?? "" }))
-            serialPort.listing = true
-            if (JSON.stringify(rows) !== JSON.stringify(serialPort.model))
-                serialPort.model = rows
-            serialPort.currentIndex = rows.findIndex(row => row.name === link.portName)
-            serialPort.editText = link.portName
-            serialPort.listing = false
+        // Whether two texts name one port: /dev/ttyACM0 is ttyACM0, and Windows takes com6 for COM6.
+        function same(one, other) {
+            const plain = name => {
+                const short = name.replace(/^\/dev\//, "")
+                return Qt.platform.os === "windows" ? short.toUpperCase() : short
+            }
+            return plain(one) === plain(other)
         }
         // Whether the computer has that port, as far as its list can say: a path like
-        // /dev/serial/by-id/... is another name of one, and Windows takes com6 for COM6.
+        // /dev/serial/by-id/... is another name of one.
         function listed(name) {
-            const plain = name.replace(/^\/dev\//, "")
-            const same = Qt.platform.os === "windows" ? port => port.toUpperCase() === plain.toUpperCase() : port => port === plain
-            return plain.indexOf("/") >= 0 || ports.some(same)
+            return name.replace(/^\/dev\//, "").indexOf("/") >= 0 || ports.some(port => same(port, name))
+        }
+        function look() {
+            if (link.lookForPorts !== undefined)
+                link.lookForPorts()
+            else
+                link.refreshPorts()
+        }
+        function settle(link) {
+            if (!settled.includes(link))
+                settled = settled.concat([link])
+        }
+        // A person's choice, typed or taken from the list; "" is one too.
+        function choosePort(name) {
+            settle(link)
+            type("portName", name)
+        }
+        function offerPort() {
+            const likely = serial ? link.likelyPort ?? "" : ""
+            if (!begun || held || likely.length === 0 || link.portName.length > 0 || settled.includes(link))
+                return
+            settle(link)
+            link.portName = likely
         }
         function type(property, value) {
             typing = true
@@ -250,7 +274,9 @@ ThemedPane {
             settings.setValue("port", keeper.port)
             if (!serial)
                 return
-            settings.setValue("serialPort" + way, link.portName)
+            // One that nobody has chosen yet is not kept as one that was cleared.
+            if (settled.includes(link) || link.portName.length > 0)
+                settings.setValue("serialPort" + way, link.portName)
             settings.setValue("baudRate" + way, link.baudRate)
         }
         function connect() {
@@ -280,13 +306,14 @@ ThemedPane {
             if (own.begun && own.ways.length > 0 && (at >= 0 || !bar.session.link)) {
                 own.way = Math.max(own.nearest, at + 1)
                 own.show()
+                Qt.callLater(own.offerPort)
             }
         }
     }
     Connections {
         target: own.serial ? own.link : null
         function onChanged() { if (!own.typing) own.show() }
-        function onPortsChanged() { own.list() }
+        function onPortsChanged() { Qt.callLater(own.offerPort) }
     }
     // A device plugged in, or out, while its port is being chosen.
     Timer {
@@ -294,7 +321,7 @@ ThemedPane {
         repeat: true
         triggeredOnStart: true
         running: own.serial && !own.held && bar.visible
-        onTriggered: own.link.refreshPorts()
+        onTriggered: own.look()
     }
     FontMetrics { id: metrics; font: bar.font }
 
@@ -317,6 +344,7 @@ ThemedPane {
                 own.choose()
                 own.show()
                 own.keep()
+                Qt.callLater(own.offerPort)
             }
             Accessible.name: qsTr("Way to the device")
         }
@@ -347,77 +375,52 @@ ThemedPane {
             onAccepted: own.connect()
             Accessible.name: qsTr("Port of the device")
         }
-        ComboBox {
+        ChoiceField {
             id: serialPort
             objectName: "connectionSerialPort"
-            // While the list changes under it its text is not a person's.
-            property bool listing: false
-            readonly property string words: currentIndex >= 0 && currentIndex < count && editText === currentText
-                                            ? model[currentIndex].words : ""
+            readonly property string words: choices.find(choice => own.same(choice.value, text))?.detail ?? ""
             visible: own.serial
             enabled: !own.held
             width: own.where
-            editable: true
-            textRole: "name"
-            model: []
             // Room for what each port is, whatever the field's own width.
-            popup.width: Math.max(width, Math.min(bar.width, Math.round(Type.bodyPixels * 28)))
-            onEditTextChanged: if (!listing && own.serial) own.type("portName", editText)
-            onActivated: own.keep()
+            listWidth: Math.max(width, Math.min(bar.width, Math.round(Type.bodyPixels * 28)))
+            placeholderText: qsTr("Choose a port")
+            listName: qsTr("Ports on this computer")
+            noChoices: own.portsKnown ? qsTr("No serial port on this computer") : qsTr("Looking for ports…")
+            choices: Array.from(own.ports, (name, at) => ({ value: name, detail: (own.link?.portDescriptions ?? [])[at] ?? "" }))
+            inputMethodHints: Qt.ImhNoPredictiveText
+            onListOpening: own.look()
+            onTextEdited: own.choosePort(text)
+            onPicked: value => {
+                own.choosePort(value)
+                own.keep()
+            }
+            onEditingFinished: own.keep()
             onAccepted: own.connect()
-            onActiveFocusChanged: if (!activeFocus && own.serial) own.keep()
             Accessible.name: qsTr("Serial port")
             Accessible.description: words
-            ToolTip.visible: hovered && words.length > 0 && !popup.visible
+            HoverHandler { id: overPort }
+            ToolTip.visible: overPort.hovered && words.length > 0 && !listOpen
             ToolTip.text: words
-            delegate: ItemDelegate {
-                id: row
-                required property var modelData
-                required property int index
-                width: ListView.view.width
-                implicitHeight: Type.rowHeight
-                verticalPadding: Type.tight
-                horizontalPadding: Type.padding
-                highlighted: serialPort.highlightedIndex === index
-                text: modelData.name
-                Accessible.name: modelData.words.length > 0 ? modelData.name + ", " + modelData.words : modelData.name
-                contentItem: RowLayout {
-                    spacing: Type.groupSpacing
-                    Label { text: row.modelData.name; font.weight: serialPort.currentIndex === row.index ? Font.DemiBold : Font.Normal }
-                    Label {
-                        text: row.modelData.words
-                        textFormat: Text.PlainText
-                        color: Theme.textSecondary
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
-                    }
-                }
-            }
-            Label {
-                anchors { fill: parent; leftMargin: serialPort.leftPadding; rightMargin: serialPort.rightPadding }
-                visible: serialPort.editText.length === 0
-                text: qsTr("Choose a port")
-                color: Theme.textMuted
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-                Accessible.ignored: true
-            }
         }
-        ComboBox {
+        ChoiceField {
             id: baud
             objectName: "connectionBaudRate"
             visible: own.serial
             enabled: !own.held
-            editable: true
-            implicitContentWidthPolicy: ComboBox.WidestText
-            width: Math.ceil(implicitWidth)
-            model: ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600", "1000000", "2000000"]
+            width: Math.ceil(metrics.advanceWidth("00000000")) + leftPadding + rightPadding + 4
+            listName: qsTr("Usual baud rates")
+            choices: ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600", "1000000", "2000000"]
+                     .map(rate => ({ value: rate, detail: "" }))
             validator: IntValidator { bottom: 1; top: 99999999 }
             inputMethodHints: Qt.ImhDigitsOnly
-            onEditTextChanged: if (own.serial && own.begun && editText.length > 0) own.type("baudRate", Number(editText))
-            onActivated: own.keep()
+            onTextEdited: if (text.length > 0) own.type("baudRate", Number(text))
+            onPicked: value => {
+                own.type("baudRate", Number(value))
+                own.keep()
+            }
+            onEditingFinished: own.keep()
             onAccepted: own.connect()
-            onActiveFocusChanged: if (!activeFocus && own.serial) own.keep()
             Accessible.name: qsTr("Baud rate")
         }
         Label {
@@ -504,8 +507,9 @@ ThemedPane {
             width: own.room
             text: !own.serial || own.held || own.problem.length > 0 ? ""
                 : own.link.portName.length === 0
-                  ? (own.ports.length === 0 ? qsTr("No serial port on this computer. Plug the device in, or type the port's name.") : "")
-                : own.listed(own.link.portName) ? ""
+                  ? (!own.portsKnown ? qsTr("Looking for ports…")
+                     : own.ports.length === 0 ? qsTr("No serial port on this computer. Plug the device in, or type the port's name.") : "")
+                : !own.portsKnown || own.listed(own.link.portName) ? ""
                 : qsTr("The computer does not list this port now. Plug the device in, or choose another.")
             color: Theme.textSecondary
             wrapMode: Text.Wrap
