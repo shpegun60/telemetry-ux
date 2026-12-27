@@ -57,6 +57,16 @@ QString said(client::Status status, client::Operation operation, std::uint8_t di
 {
 	return !client::isReadOnly(operation) && dispatch >= 6 && dispatch <= 8;
 }
+// Whether a request turned away with this status only came too early: the
+// session is in the middle of its work, or its queue has no place, or no room
+// for so many bytes, just then. Asked again in a moment it is taken; nothing is
+// wrong with it. Every other refusal is of the request itself, or the
+// connection is at its end.
+[[nodiscard]] inline bool passes(client::Status status)
+{
+	return status == client::Status::Busy || status == client::Status::QueueFull || status == client::Status::PayloadFull;
+}
+
 // Whether a request that ended with this status certainly never left this
 // computer. A request that changes the device ends as OutcomeUnknown once it
 // was handed off, whatever the cause, so any other status of it was never

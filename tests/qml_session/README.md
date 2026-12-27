@@ -63,6 +63,9 @@ moment of no value when that Watchlist starts, slows down, stops or is emptied.
 Beside a program that writes and reads again from every answer, so that the line is
 never idle, the Watchlist and the field it serves have a reading at least once in three
 intervals and no more of them than one an interval, and the program keeps its pace (`--turns` runs this alone).
+Beside one that fills all the room for requests with every write the Watchlist stays on; one that keeps all
+eight places of the queue has every request taken; and behind 33 seconds of slow requests the Watchlist has
+its reading and the connection stays (`--crowded`, a run of its own).
 After a write the control never goes back, whoever reads beside it. And readings given
 by hand, with the time and the connection they say they are of: one begun before the
 one shown, one of another connection, device or descriptor changes nothing; a write is

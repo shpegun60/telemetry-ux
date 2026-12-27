@@ -542,6 +542,8 @@ struct Peer {
 	bool current = true, busy = false, supported = true, inCallback = false;
 	// Others keep the session busy without a pause; and whether the source tells when reads are held (FQ-1).
 	bool others = false, tellsHeld = false, held = false;
+	// What the next reads are answered with in place of being taken, one each.
+	std::vector<cl::Status> refusals;
 	ux::WatchlistSource::Limits limits{32, 130, 514};
 	std::vector<std::vector<std::uint32_t>> calls;
 	ux::WatchlistSource::Completion completion;
@@ -707,6 +709,11 @@ struct Peer {
 	cl::Submission submit(std::span<const std::uint32_t> ids, ux::WatchlistSource::Completion done)
 	{
 		CHECK(current && !busy && !completion && !ids.empty() && ids.size() <= 32);
+		if (!refusals.empty()) {
+			const auto refusal = refusals.front();
+			refusals.erase(refusals.begin());
+			return {refusal, {}};
+		}
 		pending.assign(ids.begin(), ids.end());
 		calls.push_back(pending);
 		completion = std::move(done);
@@ -1075,6 +1082,37 @@ void turnBesideOthers()
 	watch.dataChanged();
 	CHECK(at(10500) == before && at(10501) == before + 1);
 	cycle();
+	// Behind others there may be no room just then - no place in the queue, or none for its bytes beside a large
+	// write: it asks again and goes on. So does the second reading of a written value.
+	qint64 when = 20000;
+	for (const auto full : {cl::Status::Busy, cl::Status::QueueFull, cl::Status::PayloadFull}) {
+		const auto taken = peer.calls.size();
+		now = 1 + when * 1000000;
+		watch.tick();
+		peer.refusals = {full, full};
+		CHECK(at(when + 500) == taken && at(when + 510) == taken && peer.refusals.empty() && watch.active());
+		CHECK(at(when + 520) == taken + 1);
+		// Read before the write: read once more, for all that it is refused first.
+		watch.wake(1);
+		peer.finish();
+		peer.refusals = {full};
+		CHECK(at(when + 530) == taken + 1 && watch.active());
+		CHECK(at(when + 540) == taken + 2 && peer.pending == std::vector<std::uint32_t>{1});
+		peer.finish();
+		CHECK(at(when + 550) == taken + 3 && peer.pending.front() == 33);
+		peer.finish();
+		CHECK(at(when + 560) == taken + 4);
+		peer.finish();
+		(void)asked();
+		CHECK(!peer.busy && watch.active());
+		when += 10000;
+	}
+	// What no time mends stops it, and says so.
+	watch.tick();
+	now += qint64(5000) * 1000000;
+	peer.refusals = {cl::Status::Unsupported};
+	(void)asked();
+	CHECK(peer.refusals.empty() && !watch.active() && watch.status().startsWith(QStringLiteral("Watch submission refused")));
 	watch.stop();
 
 	Peer silent;

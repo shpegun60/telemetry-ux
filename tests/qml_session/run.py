@@ -21,6 +21,8 @@ with Installed(__doc__) as check:
     if re.search(r'#include\s*<(?:Telemetry|integration)/', program):
         raise RuntimeError("The example's main.cpp includes the library: the connection is QML's")
     check.run_check('check', 'telemetry_qml_session_check', 'Qml session', 600)
+    # The Watchlist behind others who fill the session's queue; it waits half a minute for its turn.
+    check.run_check('check', 'telemetry_qml_session_check', 'Qml session crowded', 15, '--crowded')
     # What Details and the Batch keep and say when the link ends (DE-5).
     check.run_check('check', 'telemetry_qml_kept_details', 'Kept details', 490)
     # The arrays' pictures, and what sends an array to them.

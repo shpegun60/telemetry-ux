@@ -1,5 +1,6 @@
 // One pending read, bounded wire chunks, Qt-owned scalar rows. MIT.
 #include "DynamicWatchlist.hpp"
+#include "StatusWords.hpp"
 #include <Telemetry/UX/PathGrammar.hpp>
 #include "ReadPortions.hpp"
 #include "SchemaText.hpp"
@@ -1130,8 +1131,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 			auto complete = WatchlistSource::Completion{pending, &pending->completion};
 			const auto submitted = submit(*pending, std::move(complete));
 			if (!submitted) {
-				if (submitted.status == client::Status::Busy ||
-				    submitted.status == client::Status::QueueFull) {
+				if (status_words::passes(submitted.status)) {
 					retry.start(); // tried again shortly
 					return true;
 				}
@@ -1245,8 +1245,8 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		auto complete = WatchlistSource::Completion{pending, &pending->completion};
 		const auto submitted = submit(*pending, std::move(complete));
 		if (!submitted) {
-			if (submitted.status == client::Status::Busy ||
-			    submitted.status == client::Status::QueueFull) {
+			// Behind others there may be no room just then; polling never ends for that.
+			if (status_words::passes(submitted.status)) {
 				status = QStringLiteral("Waiting for the shared session");
 				retry.start();
 				changed();

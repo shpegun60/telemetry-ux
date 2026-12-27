@@ -19,6 +19,20 @@ namespace {
 constexpr const char* readsHeldProperty = "telemetryUxReadsHeld";
 constexpr const char* readPlaceProperty = "telemetryUxReadPlace";
 
+// How long a read of a list may wait and take. Its time counts from its place in the queue, behind others whose
+// requests may take half a minute each, and one that ran out there would end the list, or end the connection when it was
+// just sent. So it has as long as it takes: from the moment it is sent the session gives every exchange 30 s, whatever
+// the request was given, and a connection that ends completes them all.
+constexpr auto readMs = client::maxTimeoutMs;
+
+// The places of the session's queue. The last free one is left to others, whose requests are turned away without it.
+template<std::size_t N, std::size_t Payload, std::size_t Snapshot, std::size_t Callback>
+constexpr std::size_t placesOf(const integration::workbench::WorkbenchModel<N, Payload, Snapshot, Callback>*)
+{
+	return N;
+}
+constexpr auto queuePlaces = placesOf(static_cast<const integration::qt::HostWorkbench*>(nullptr));
+
 // The one read of all the lists on a session that may be on its way: its answer's slot, empty until it comes and
 // gone when nobody waits for it. One at a time, so that lists which take their place in the queue do not fill it.
 using ReadPlace = std::shared_ptr<std::weak_ptr<std::optional<WatchlistCompletion>>>;
@@ -223,9 +237,9 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 		return !session || session->busy() || readsHeld(session);
 	};
 	const auto place = value ? readPlace(value) : std::make_shared<ReadPlace::element_type>();
-	source.held = [session, place] {
+	source.held = [session, storage, place] {
 		const auto waiting = place->lock();
-		return !session || readsHeld(session) || (waiting && !*waiting);
+		return !session || readsHeld(session) || (waiting && !*waiting) || !storage || storage->inspector.pending() + 2 > queuePlaces;
 	};
 	source.capability = [session, current]() -> std::optional<WatchlistSource::Limits> {
 		const auto capability = current() ? session->readManyCapability() : std::nullopt;
@@ -321,7 +335,8 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 				    }
 			    }
 			    *done = std::move(out);
-		    });
+		    },
+		    readMs);
 	};
 	// Pushes (SUB-1): the session's watch() over subscribe.bin. Each push's
 	// items are read as ReadMany's are, with each Field's type found once.
@@ -473,7 +488,8 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 				    }
 			    }
 			    *done = std::move(out);
-		    });
+		    },
+		    readMs);
 	};
 	// Several struct or array Fields in one Batch of FieldReads where the
 	// device has Batch: one exchange, each Field answered as its own member
@@ -562,7 +578,8 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 				    }
 			    }
 			    *done = std::move(out);
-		    });
+		    },
+		    readMs);
 	};
 	source.readField = [session, storage, current](quint32 id,
 	                                      WatchlistSource::Completion done) -> client::Submission {
@@ -593,7 +610,8 @@ WatchlistSource watchSource(integration::qt::ConnectionSession* value)
 				    out.rows[0].sample = WatchlistModel::sampleOf(result.value);
 			    }
 			    *done = std::move(out);
-		    });
+		    },
+		    readMs);
 	};
 	source.readMany = placed(std::move(source.readMany), place);
 	source.readField = placed(std::move(source.readField), place);

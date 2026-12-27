@@ -1005,26 +1005,29 @@ void transfersInOrder()
 	batch.poll();
 	CHECK(!batch.pending() && peer.finishes == 3 && batch.status().contains(QStringLiteral(" in 1 transfer over ")) &&
 	      batch.status().contains(QStringLiteral(" · 70 of 70 done")) && batch.resumeFrom() == -1);
-	// A busy session (its own turn, a full queue) is tried again, and the
-	// transfer goes once it takes it.
-	CHECK(batch.execute());
-	peer.refusal = cl::Status::Busy;
-	peer.finish();
-	batch.poll();
-	const auto triedBefore = peer.calls;
-	f::events();
-	QTest::qWait(60);
-	CHECK(batch.pending() && peer.calls > triedBefore && peer.finishes == 3 &&
-	      batch.status() == QStringLiteral("Sending transfer 2 of 3…"));
-	peer.refusal = cl::Status::Ok;
-	CHECK(QTest::qWaitFor([&] { return peer.busy; }, 1000) && batch.transfers()[1].state == T::State::Sending);
-	peer.finish();
-	batch.poll();
-	f::events();
-	peer.finish();
-	batch.poll();
-	f::events();
-	CHECK(!batch.pending() && peer.finishes == 4 && batch.status().contains(QStringLiteral(" in 3 transfers over ")));
+	// A busy session (its own turn, a queue with no place or no room for so
+	// many bytes) is tried again, and the transfer goes once it takes it.
+	for (const auto full : {cl::Status::PayloadFull, cl::Status::QueueFull, cl::Status::Busy}) {
+		const auto finishesBefore = peer.finishes;
+		CHECK(batch.execute());
+		peer.refusal = full;
+		peer.finish();
+		batch.poll();
+		const auto triedBefore = peer.calls;
+		f::events();
+		QTest::qWait(60);
+		CHECK(batch.pending() && peer.calls > triedBefore && peer.finishes == finishesBefore &&
+		      batch.status() == QStringLiteral("Sending transfer 2 of 3…"));
+		peer.refusal = cl::Status::Ok;
+		CHECK(QTest::qWaitFor([&] { return peer.busy; }, 1000) && batch.transfers()[1].state == T::State::Sending);
+		peer.finish();
+		batch.poll();
+		f::events();
+		peer.finish();
+		batch.poll();
+		f::events();
+		CHECK(!batch.pending() && peer.finishes == finishesBefore + 1 && batch.status().contains(QStringLiteral(" in 3 transfers over ")));
+	}
 	// A transfer the session refuses outright stops the run before it.
 	CHECK(batch.execute());
 	peer.refusal = cl::Status::InvalidArgument;
@@ -1033,7 +1036,7 @@ void transfersInOrder()
 	f::events();
 	peer.refusal = cl::Status::Ok;
 	CHECK(batch.repeatWords(32).isEmpty());
-	CHECK(!batch.pending() && peer.finishes == 5 && batch.resumeFrom() == 32 &&
+	CHECK(!batch.pending() && peer.finishes == 7 && batch.resumeFrom() == 32 &&
 	      batch.status().startsWith(QStringLiteral("Stopped before transfer 2 of 3: ")) &&
 	      batch.status().endsWith(QStringLiteral(" · items 33-70 not sent")) &&
 	      batch.transfers()[1].state == T::State::NotSent);

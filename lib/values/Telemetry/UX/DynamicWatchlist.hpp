@@ -55,13 +55,6 @@ struct WatchlistSource {
 	// busy: somebody's request is on its way. The Watchlist waits for a gap, so
 	// that it does not stand before what a person does.
 	std::function<bool()> current, busy;
-	// Optional: true while nobody may begin to read, or another list's read
-	// waits its turn already. Where the source tells it, the wait for a gap ends:
-	// a program that asks again from every answer never leaves one, so half an
-	// interval after a read was due, and half a second at most, it takes its
-	// place behind what is on its way (FQ-1). Without it the wait lasts as long
-	// as busy does.
-	std::function<bool()> held;
 	std::function<std::optional<Limits>()> capability;
 	std::function<std::optional<unsigned>(quint32)> fieldBytes;
 	// Optional: every Field of the current device fieldBytes accepts, found in
@@ -126,6 +119,16 @@ struct WatchlistSource {
 	// held. Several listeners may each hold one; an empty token: nothing will
 	// come.
 	std::function<std::shared_ptr<void>(std::function<void(WatchlistCompletion)>)> unsolicited;
+	// Optional: true while nobody may begin to read, or there is no place for a
+	// read behind what is on its way - another list's waits there already, or
+	// the queue is all but full. Where the source tells it, the wait for a gap
+	// ends: a program that asks again from every answer never leaves one, so half
+	// an interval after a read was due, and half a second at most, it takes its
+	// place behind the others (FQ-1). Without it the wait lasts as long as busy
+	// does. busy is then not asked any more: a host that adds a condition of its
+	// own to the busy of a source it was given (watchSource()) adds it to held as
+	// well, or takes held away, else a read is begun in spite of it.
+	std::function<bool()> held;
 };
 
 // How the Watchlist keeps pace with its interval (WL-6): from the cycles it
