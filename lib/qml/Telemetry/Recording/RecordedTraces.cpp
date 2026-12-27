@@ -1811,9 +1811,11 @@ void RecordedTraces::readWhole(const QString& path)
              [this, path, first, last, share, readEvery](Curve* curve, Read& got) {
             if (!curve)
                 return;
+            // The reading after the range comes with a state's changes, and is not counted.
+            const auto given = got.rows.size();
             curve->overview = clipped(std::move(got.rows), first, last);
             curve->capped = got.capped;
-            curve->rows = got.scanned;
+            curve->rows = got.scanned - qint64(given - curve->overview.size());
             curve->overviewThroughNs = last;
             curve->lastNs = std::max(curve->lastNs, last);
             curve->tail.erase(std::remove_if(curve->tail.begin(), curve->tail.end(), [last](const TraceReading& r) { return r.ns <= last; }),
@@ -1911,6 +1913,8 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
     if (it == curves_.end())
         return;
     ++inFlight_;
+    if (kind == Overview)
+        it->second.wholeOut = true;
     const auto token = reader_->submit(
         this, state->request,
         [this, path, kind, state, finish](HistoryResult result) {
@@ -1920,6 +1924,9 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
                                    found->second.tickets[kind] == state->ticket
                                ? &found->second
                                : nullptr;
+            // What it brings may ask for the next part, and sets it again.
+            if (curve && kind == Overview)
+                curve->wholeOut = false;
             if (curve && kind == Overview && (result.cancelled || !result.error.isEmpty()))
                 curve->unread = true;
             if (!curve || result.cancelled) {
@@ -1964,6 +1971,7 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
         --inFlight_;
         setProblem(unreadable(reader_->problem()));
         it->second.unread = it->second.unread || kind == Overview;
+        it->second.wholeOut = it->second.wholeOut && kind != Overview;
         finish(nullptr, *state);
     }
 }
@@ -2066,7 +2074,12 @@ std::vector<WatchTraces::Thinned> RecordedTraces::thinnedOf(const Curve& curve)
 {
     // The readings after overviewThroughNs are Follow's, every one of them.
     const qint64 first = curve.series.firstSampleNs, last = curve.overviewThroughNs;
-    if (!curve.loaded || curve.exact || last <= first || curve.rows <= qint64(curve.overview.size()))
+    if (!curve.loaded || curve.exact || last <= first)
+        return {};
+    // More changes than are kept: how many readings there are nobody has counted.
+    if (curve.capped && !curve.detail)
+        return {{first, last, curve.rows, true, 0}};
+    if (curve.rows <= qint64(curve.overview.size()))
         return {};
     if (!curve.detail)
         return {{first, last, curve.rows, false, curve.pieceNs}};
@@ -2162,9 +2175,12 @@ void RecordedTraces::follow(bool force)
                     } else {
                         queueJoin(curve->owner);
                     }
-                    // Grown past what is kept whole: read as buckets again.
-                    if ((curve->exact && qint64(curve->overview.size() + curve->tail.size()) > 2 * wholeReadings) ||
-                        (!curve->exact && qint64(curve->tail.size()) > wholeReadings)) {
+                    // Grown past what is kept whole: read as buckets again. A long run is read again
+                    // for more than a short one, for it takes longer; and not while it is being
+                    // read, for a new read would take that one's place and none would end.
+                    const auto kept = curve->exact ? 2 * wholeReadings - qint64(curve->overview.size())
+                                                   : std::clamp(curve->rows / 8, wholeReadings, changesKept);
+                    if (!curve->wholeOut && qint64(curve->tail.size()) > kept) {
                         if (!only_.isEmpty() && !curve->owner.isEmpty()) {
                             // The session takes more of the run's time than when it began.
                             qint64 all = 0;
@@ -2230,18 +2246,33 @@ void RecordedTraces::planRanges()
         if (!curve.owner.isEmpty() && curve.loaded &&
             std::min(right - curve.shift, curve.overviewThroughNs) > std::max(left - curve.shift, curve.series.firstSampleNs))
             ++inView[curve.owner];
+    // The view is in the shared time; the curve's readings in its run's. Past the buckets the
+    // readings are Follow's, every one of them.
+    const auto viewed = [&](const QString& path, const Curve& curve) {
+        const qint64 shift = shiftOf(path, curve);
+        return std::pair(std::max(left - shift, curve.series.firstSampleNs), std::min(right - shift, curve.overviewThroughNs));
+    };
+    const auto readingsOf = [](const Curve& curve, qint64 from, qint64 through) {
+        const double span = double(std::max<qint64>(1, curve.overviewThroughNs - curve.series.firstSampleNs));
+        return through > from ? double(curve.rows) * double(through - from) / span : 0;
+    };
+    // One run's sessions are its readings one after another: how many of them all are in view counts,
+    // however often the connection went.
+    std::map<QString, double> ofRun;
+    if (!only_.isEmpty())
+        for (const auto& [path, curve] : curves_)
+            if (!curve.owner.isEmpty() && curve.loaded) {
+                const auto [from, through] = viewed(path, curve);
+                ofRun[curve.owner] += readingsOf(curve, from, through);
+            }
     for (auto& [path, curve] : curves_) {
         curve.detailWanted = false;
         if (!curve.loaded || curve.exact || curve.wholePending)
             continue;
-        const double bound = double(wholeReadings) / double(curve.owner.isEmpty() ? 1 : std::max(1, inView[curve.owner]));
-        // The view is in the shared time; the curve's readings in its run's.
-        const qint64 shift = shiftOf(path, curve);
-        // Past the buckets the readings are Follow's, every one of them.
-        const qint64 from = std::max(left - shift, curve.series.firstSampleNs);
-        const qint64 through = std::min(right - shift, curve.overviewThroughNs);
-        const double span = double(std::max<qint64>(1, curve.overviewThroughNs - curve.series.firstSampleNs));
-        const double estimate = through > from ? double(curve.rows) * double(through - from) / span : 0;
+        const bool part = !curve.owner.isEmpty(), whole = part && !only_.isEmpty();
+        const double bound = double(wholeReadings) / double(part && !whole ? std::max(1, inView[curve.owner]) : 1);
+        const auto [from, through] = viewed(path, curve);
+        const double estimate = whole ? ofRun[curve.owner] : readingsOf(curve, from, through);
         if (through <= from || estimate > bound) {
             // Too many to read whole, or nothing of the buckets in view: the
             // buckets, as Measure's range shows.
@@ -2292,6 +2323,7 @@ void RecordedTraces::requestRanges()
                 return;
             curve->detail = Detail{from, through, clipped(std::move(got.rows), from, through)};
             publish(key);
+            planRanges(); // the view may have gone on to one these are too many for
         });
     }
 }

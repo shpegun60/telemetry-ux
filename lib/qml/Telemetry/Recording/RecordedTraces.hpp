@@ -256,6 +256,7 @@ private:
         qint64 overviewThroughNs = 0;
         qint64 pieceNs = 0; // the time of one bucket of the overview; 0 for a state's changes
         qint64 rows = 0;          // readings through overviewThroughNs
+        bool wholeOut = false;    // a read of the whole is on its way: another would take its place
         // Every reading since overviewThroughNs, as Follow adds them.
         std::vector<TraceReading> tail;
         qint64 lastNs = 0;        // the newest reading read
