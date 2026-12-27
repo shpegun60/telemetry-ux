@@ -144,6 +144,9 @@ public:
 
 	// Queues one file: the device's path and index, its size from Stat, and
 	// the file to write. Returns the row, or -1 when it cannot be queued.
+	// It replaces what stands at localFile now. A file that comes there or is
+	// changed before the last byte is read stays, and the row ends Failed and
+	// says so; retry() then replaces that one.
 	Q_INVOKABLE int download(const QString& path, int fileIndex, qulonglong size,
 	                         const QString& localFile);
 	// The same, read to be shown: viewer gets a tab for it at once

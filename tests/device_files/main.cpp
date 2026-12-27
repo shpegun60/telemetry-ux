@@ -933,6 +933,81 @@ void downloads(qt::ConnectionSession& session, DeviceFilesModel& files, const QS
 	CHECK(transfers.rowCount() == 0);
 }
 
+// Between the asking for a download and its last byte somebody may write to the very place: a file
+// that waits its turn, a slow line. What was not there or was another then is kept.
+void whatCameMeanwhile(qt::ConnectionSession& session, DeviceFilesModel& files, const QString& folder)
+{
+	using State = DeviceFileTransfers::State;
+	const auto indexOf = [&](const char* path) {
+		return files.data(files.indexOfPath(QString::fromLatin1(path)), DeviceFilesModel::FileIndexRole).toInt();
+	};
+	const auto put = [](const QString& path, const QByteArray& bytes) {
+		QDir().mkpath(QFileInfo(path).absolutePath());
+		QFile file(path);
+		CHECK(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size());
+	};
+	const auto bytesOf = [](const QString& path) {
+		QFile file(path);
+		return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+	};
+	DeviceFileTransfers transfers(&session);
+	const auto place = folder + QStringLiteral("/meanwhile");
+	const auto large = [&](const QString& to) {
+		return transfers.download(QStringLiteral("/logs/large.bin"), indexOf("/logs/large.bin"), largeBytes.size(), to);
+	};
+	const auto events = [&](const QString& to) {
+		return transfers.download(QStringLiteral("/logs/events.csv"), indexOf("/logs/events.csv"), eventsBytes.size(), to);
+	};
+	const auto said = [&](int row) { return transfers.data(transfers.index(row), DeviceFileTransfers::ResultRole).toString(); };
+	const auto came = place + QStringLiteral("/came.csv"), changed = place + QStringLiteral("/changed.csv"),
+	           same = place + QStringLiteral("/same.csv"), gone = place + QStringLiteral("/gone.csv"),
+	           running = place + QStringLiteral("/running.bin");
+	put(changed, "before");
+	put(same, "before");
+	put(gone, "before");
+	const int first = large(running), second = events(came), third = events(changed), fourth = events(same), fifth = events(gone);
+	CHECK(first == 0 && fifth == 4 && transfers.activeCount() == 5);
+	put(running, "written while it was read");
+	put(came, "a person's");
+	put(changed, "a person's, longer");
+	CHECK(QFile::remove(gone));
+	CHECK(ended(transfers, first) == State::Failed && bytesOf(running) == "written while it was read");
+	CHECK(ended(transfers, second) == State::Failed && bytesOf(came) == "a person's");
+	CHECK(ended(transfers, third) == State::Failed && bytesOf(changed) == "a person's, longer");
+	CHECK(said(second) == QStringLiteral("Not saved: a file came there meanwhile and was kept. Retry replaces it."));
+	CHECK(said(third) == QStringLiteral("Not saved: the file there was changed meanwhile and was kept. Retry replaces it."));
+	// What was seen when it was asked for is replaced, and what is gone is no reason.
+	CHECK(ended(transfers, fourth) == State::Saved && sameBytes(same, eventsBytes));
+	CHECK(ended(transfers, fifth) == State::Saved && sameBytes(gone, eventsBytes));
+	// The row says what Retry does, so it does it - with what is there now, and with nothing later.
+	CHECK(transfers.retry(third) && ended(transfers, third) == State::Saved && sameBytes(changed, eventsBytes));
+	CHECK(transfers.retry(first) && transfers.retry(second));
+	put(came, "a person's again");
+	CHECK(ended(transfers, second) == State::Failed && bytesOf(came) == "a person's again");
+	CHECK(ended(transfers, first) == State::Saved && sameBytes(running, largeBytes));
+	// Retry of one that failed for another reason keeps to what was there when it was asked for.
+	const auto cancelled = place + QStringLiteral("/cancelled.csv");
+	const int sixth = large(running), seventh = events(cancelled);
+	transfers.cancel(seventh);
+	put(cancelled, "a person's");
+	CHECK(transfers.retry(seventh));
+	CHECK(ended(transfers, seventh) == State::Failed && bytesOf(cancelled) == "a person's");
+	// Two of the same place: the first is no stranger to the second.
+	CHECK(ended(transfers, sixth) == State::Saved);
+	const int eighth = large(running), ninth = large(running);
+	CHECK(ended(transfers, eighth) == State::Saved && ended(transfers, ninth) == State::Saved);
+	// Read to be shown: the copy that was saved meanwhile stays, and the tab says why.
+	telemetry::ux::OpenFiles open;
+	const auto copy = place + QStringLiteral("/copy.csv");
+	put(copy, "before");
+	CHECK(large(running) >= 0);
+	CHECK(transfers.openIn(&open, QStringLiteral("/logs/events.csv"), indexOf("/logs/events.csv"), eventsBytes.size(), copy) >= 0);
+	put(copy, "edited and saved");
+	auto* shown = open.contentFor(copy);
+	CHECK(shown && await([&] { return !shown->loading() && transfers.activeCount() == 0; }));
+	CHECK(bytesOf(copy) == "edited and saved" && shown->problem().contains(QStringLiteral("changed meanwhile and was kept")));
+}
+
 // Host paths and operation identity stay unambiguous; publication callbacks
 // may clear rows or destroy the transfer model without retaining a Job&.
 void transferSafety(qt::ConnectionSession& session, DeviceFilesModel& files, const QString& folder)
@@ -5110,6 +5185,7 @@ int main(int argc, char** argv)
 	tree(session, files);
 	fileIndexLifetime();
 	downloads(session, files, folder.path());
+	whatCameMeanwhile(session, files, folder.path());
 	transferSafety(session, files, folder.path());
 	openInViewer(session, files, folder.path());
 	destroyedMidway(session, files, folder.path());
