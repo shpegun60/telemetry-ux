@@ -195,6 +195,9 @@ public:
 	Q_INVOKABLE int upload(const QString& path, int fileIndex, const QString& localFile,
 	                       const QString& deviceFolder = {}, bool overwrite = false,
 	                       QObject* viewer = nullptr);
+	// SHA-256 of what the device sent for that row, once it was read whole and has its place; empty before. What stands
+	// there may be somebody's by then. May still change.
+	QByteArray sumOf(const QString& id) const;
 	// Whether an upload of localFile is running or waiting; summaryChanged
 	// says when it may have changed.
 	Q_INVOKABLE bool uploading(const QString& localFile) const;

@@ -29,6 +29,9 @@ Compatible: an application changes nothing. All that is new *may still change*.
   - **A copy that was changed is never read over by itself.** The device's file opens beside it, and an earlier version of that which
     was another one is kept under the time it was read. `replaceCopy()`, and a download into a folder that has some of the files, wait for an
     answer (`question`, `asked()`, `answer()`); where nothing in the program asks, they are not done, and `problem` says why.
+- **A change that was written to the device is not lost with the device's memory.** A device without a save has its old file again after a restart, and reading that took the place of the
+  only copy left. The copy is kept as a version now, by `TelemetryFiles`; a host of `DeviceFileTransfers` alone does it in `setBeforeReplace`.
+- **What another program writes into a file the moment it comes is that program's.** It was recorded as what the device had, no `≠` was shown, and the next reading replaced it.
 - **In Transfers a file that is opened goes before the downloads that wait**, never before the one that runs. `DeviceFileTransfers`
   says what a row waits for (`waitingFor`) and how often it was begun (`tries`), and gives its host the chance to keep what a file that
   was read to be shown is about to replace (`setBeforeReplace`), and to say that it is not wanted any more (`setMayOpen`). A host that asked about what stands there gives

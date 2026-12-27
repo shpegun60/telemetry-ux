@@ -16,7 +16,8 @@
  *
  * A file that is opened is read into a copy on this computer, in a folder of its device's own inside `folder`, and shown
  * from there (`opened`). A copy that was changed here is never read over by itself: the device's file opens beside it, as
- * "device versions/latest", and an earlier version that was another one is kept under the time it was read.
+ * "device versions/latest", and an earlier version that was another one is kept under the time it was read. So is a copy that
+ * was changed and written to the device, once the device has another one: it may have forgotten that at its restart.
  *
  * What would be lost is asked about first: replaceCopy(), files that are there already where downloadInto() is to put
  * them, and where a program wants it (`askFirst`) open() too. One question at a time is the `question`, what is asked for
@@ -181,7 +182,8 @@ Q_SIGNALS:
 	// DeviceFileTransfers::keepOtherDescriptor() has the facts, { copy, connected, version, kept, problem }.
 	void otherFirmware(const QVariantMap& facts);
 	// The device's file `path` was read again beside its copy, and what was read before was another one, or somebody has
-	// changed it since: it is kept as `file`.
+	// changed it since: it is kept as `file`. Or it took the place of a copy that had been written to the device, which has
+	// another one by now: that copy is `file`.
 	void versionKept(const QString& path, const QString& file);
 
 protected:

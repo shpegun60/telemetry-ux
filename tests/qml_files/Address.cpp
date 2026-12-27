@@ -70,6 +70,27 @@ struct Named : resource::telemetry::v3::IdentityFile {
 	resource::SaveResult save(resource::Cursor cursor) noexcept { return {resource::Status::Ok, cursor, true}; }
 };
 
+// The settings of a pump: written, and kept until it restarts.
+struct Settings {
+	std::array<std::byte, 40>& bytes;
+	resource::FileSize size() const noexcept { return resource::FileSize(bytes.size()); }
+	resource::ReadResult read(resource::Cursor cursor, resource::Output out) const noexcept
+	{
+		if (cursor > bytes.size())
+			return {resource::Status::InvalidCursor, cursor};
+		const auto n = std::min<std::size_t>(out.size(), bytes.size() - std::size_t(cursor));
+		std::memcpy(out.data(), bytes.data() + cursor, n);
+		return {resource::Status::Ok, cursor + n, std::uint32_t(n), cursor + n == bytes.size()};
+	}
+	resource::WriteResult write(resource::Cursor cursor, resource::Input in, bool final) noexcept
+	{
+		if (cursor + in.size() > bytes.size())
+			return {resource::Status::InvalidCursor, cursor};
+		std::memcpy(bytes.data() + cursor, in.data(), in.size());
+		return {resource::Status::Ok, cursor + in.size(), std::uint32_t(in.size()), final};
+	}
+};
+
 struct Served {
 	explicit Served(Who who) : content(contentOf(who))
 	{}
@@ -94,7 +115,8 @@ struct ServedOf final : Served {
 		port = quint16(listener.port());
 	}
 	bool good = true;
-	resource::BytesFile settings, events, capture;
+	Settings settings;
+	resource::BytesFile events, capture;
 	Named identity;
 	tcp::DeviceServer<Model, {.rxBytes = 4096, .txBytes = 8192, .files = 4, .partOfModel = true}> server{
 	    resource::file(telemetry::protocol::identity::path, identity), resource::file("/cfg/settings.csv", settings),

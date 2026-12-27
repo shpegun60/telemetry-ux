@@ -103,6 +103,8 @@ ThemedPane {
         readonly property bool mayAsk: true
         onActiveChanged: if (active) Panels.touch(window)
         onThereChanged: Panels.look()
+        readonly property bool minimal: panel.Window.visibility === Window.Minimized
+        onMinimalChanged: Panels.look()
         readonly property Item pane: panel
         readonly property Item area: loaded.item
         // The parent is looked at, and no attached property: a panel that asks for SplitView.view outside of one is

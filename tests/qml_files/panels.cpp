@@ -1345,6 +1345,24 @@ void windows()
 			QTest::keyClick(window, Qt::Key_Escape);
 			CHECK(await([&] { return !asks(window) && shown.files->question().isEmpty(); }, 1500));
 		}
+		// While it is asked in the one, the other opens what needs no answer.
+		active(first);
+		pressed(first, "fileNoteReplace");
+		CHECK(await([&] { return asks(first); }, 1500));
+		active(second);
+		CHECK(shown.files->opened()->rowOf(shown.copyOf(files::json)) < 0 && shown.files->open(files::json) && shown.idle() && shown.files->opened()->rowOf(shown.copyOf(files::json)) >= 0 && asks(first));
+		// Minimised under it, nobody would see it there: the open one asks. And so where code calls.
+		first->showMinimized();
+		CHECK(await([&] { return asks(second); }, 1500) && !asks(first));
+		CHECK(shown.files->answer(shown.files->question().value(QStringLiteral("number")).toInt(), ux::TelemetryFiles::Cancel) && await([&] { return !asks(second); }, 1500));
+		first->showNormal();
+		active(first);
+		first->showMinimized();
+		QTest::qWait(50);
+		CHECK(shown.files->replaceCopy(files::notes) && await([&] { return asks(second); }, 1500) && !asks(first));
+		CHECK(shown.files->answer(shown.files->question().value(QStringLiteral("number")).toInt(), ux::TelemetryFiles::Cancel) && await([&] { return !asks(second); }, 1500));
+		first->showNormal();
+		CHECK(shown.files->open(files::notes) && shown.idle() && await([&] { return visual(second->contentItem(), "fileNoteReplace"); }));
 		// Its window is closed under it: the other one asks.
 		active(second);
 		pressed(second, "fileNoteReplace");
@@ -1352,7 +1370,8 @@ void windows()
 		second->hide();
 		CHECK(await([&] { return asks(first); }, 1500));
 		// And that one too: nobody can answer, and what waited behind it is not left there.
-		CHECK(shown.files->open(files::json));
+		shown.change(files::week);
+		CHECK(shown.files->replaceCopy(files::week));
 		first->hide();
 		CHECK(await([&] { return shown.files->question().isEmpty(); }, 1500) && shown.files->problem().contains(QStringLiteral("nobody is there any more to answer")));
 		CHECK(!shown.files->replaceCopy(files::notes) && shown.files->question().isEmpty() && !shown.files->problem().isEmpty());

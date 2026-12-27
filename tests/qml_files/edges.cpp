@@ -4,6 +4,7 @@
 // folder of the device's that is a link to another place. MIT.
 #include "Program.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
+#include <QtCore/QDirIterator>
 #include <QtCore/QProcess>
 #include <QtCore/QThread>
 #include <QtQml/QQmlComponent>
@@ -442,6 +443,76 @@ void justThen()
 	CHECK(asDevices == 0 && lost == 0);
 }
 
+// A change that a person wrote to the device, and that the device has forgotten at its restart: here is the only one left, and
+// it is kept before the device's file takes its place.
+void deviceForgets()
+{
+	Program p(Who::Pump, true);
+	p.session.setAllowChanges(true);
+	QStringList kept;
+	QObject::connect(&p.files, &Files::versionKept, &p.files, [&](const QString& path, const QString& file) { kept << path << file; });
+	CHECK(p.connects() && await([&] { return p.files.list()->fileCount() > 0 && !p.files.list()->loading(); }));
+	const auto mine = p.change(settings);
+	const auto copy = p.copyOf(settings);
+	const auto writes = [&] {
+		const auto file = p.files.list()->fileAt(p.files.list()->indexOfPath(settings));
+		const int row = p.files.transfers()->upload(settings, file.value(QStringLiteral("fileIndex")).toInt(), copy, p.files.deviceFolder(), false, p.files.opened());
+		CHECK(row >= 0 && p.idle());
+		return Transfers::copyState(copy, settings).value(QStringLiteral("written")).toBool();
+	};
+	CHECK(writes() && files::read(copy) == mine);
+	const auto versions = [&] {
+		QStringList out;
+		for (QDirIterator each(QFileInfo(QFileInfo(copy).path()).path() + QStringLiteral("/device versions"), QDir::Files, QDirIterator::Subdirectories); each.hasNext();)
+			out << each.next();
+		return out;
+	};
+	// The device has it still: nothing is another, and nothing is kept.
+	CHECK(p.files.open(settings) && p.idle() && files::read(copy) == mine && versions().isEmpty() && kept.isEmpty());
+	// Written once more, and then forgotten.
+	auto again = mine;
+	again[7] = 'Z';
+	CHECK(files::write(copy, again) && writes() && files::read(copy) == again);
+	p.address.change(Who::Pump, settings, '!');
+	CHECK(p.files.open(settings) && p.idle() && files::read(copy).startsWith('!'));
+	CHECK(versions().size() == 1 && files::read(versions().value(0)) == again && kept == QStringList({settings, versions().value(0)}));
+	std::printf("  %s\n", qPrintable(lines(p.session.log()).value(0)));
+	CHECK(says(p.session.log(), QStringLiteral("Files  settings.csv: the device has another one than was written to it. That one is kept as ") + QDir::toNativeSeparators(versions().value(0))));
+	CHECK(p.asked.isEmpty() && p.session.log()->problems()->count() == 0);
+	// What was read is the device's: it goes as ever, and the kept one stays the only one.
+	CHECK(p.files.open(settings) && p.idle() && versions().size() == 1);
+}
+
+// Where nobody can keep what the device had, a file opened twice is no failure either; what a person writes in between is his.
+void nothingRecorded()
+{
+	for (const bool person : {false, true}) {
+		Program p(Who::Pump, true);
+		CHECK(p.connects());
+		const auto copy = p.copyOf(capture), device = QFileInfo(QFileInfo(copy).path()).path();
+		CHECK(files::write(device + QStringLiteral("/.device-bytes"), "a file where the folder would be"));
+		p.address.slow(3);
+		const auto once = QObject::connect(&p.files, &Files::finished, &p.files, [&] { if (person && p.ended.size() == 1) CHECK(files::write(copy, "mine")); });
+		CHECK(p.files.open(capture) && p.files.open(capture) && p.idle());
+		QObject::disconnect(once);
+		std::printf("  %s\n", qPrintable(p.ended.join(QStringLiteral(", "))));
+		CHECK(p.session.log()->problems()->count() == int(person) && files::read(copy) == (person ? QByteArray("mine") : bytesOf(Who::Pump, capture)));
+	}
+}
+
+#ifdef Q_OS_WIN
+// A shortcut of Windows among the copies is a file, and no way to anywhere.
+void shortcut()
+{
+	Program p(Who::Pump, true);
+	CHECK(p.connects() && p.files.open(settings) && p.idle());
+	const auto bench = p.dir.filePath(QStringLiteral("bench"));
+	CHECK(QDir().mkpath(bench) && QFile::link(bench, QFileInfo(p.copyOf(settings)).path() + QStringLiteral("/my bench.lnk")));
+	CHECK(!p.files.amongCopies(bench + QStringLiteral("/today.csv")) && p.files.download(events, bench + QStringLiteral("/today.csv")) && p.idle());
+	CHECK(files::read(bench + QStringLiteral("/today.csv")) == bytesOf(Who::Pump, events));
+}
+#endif
+
 // Whoever asked is gone, by C++ and by QML: it is said, and what waited behind the question is not left there.
 void leftAlone()
 {
@@ -492,6 +563,10 @@ const std::vector<std::pair<const char*, void (*)()>>& files::edgeScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
 	    {"answer-holds", answerHolds}, {"next-question", nextQuestion}, {"folder-moves", folderMoves}, {"same-time", sameTime}, {"edits-stay", editsStay},
-	    {"new-name", newName}, {"ends-there", endsThere}, {"junction", junction}, {"linked-out", linkedOut}, {"twice", twice}, {"just-then", justThen}, {"left-alone", leftAlone}, {"version-said", versionSaid}};
+	    {"new-name", newName}, {"ends-there", endsThere}, {"junction", junction}, {"linked-out", linkedOut}, {"twice", twice}, {"just-then", justThen}, {"device-forgets", deviceForgets}, {"nothing-recorded", nothingRecorded},
+#ifdef Q_OS_WIN
+	    {"shortcut", shortcut},
+#endif
+	    {"left-alone", leftAlone}, {"version-said", versionSaid}};
 	return all;
 }

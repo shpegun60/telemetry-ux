@@ -250,20 +250,21 @@ void askFirst()
 	const auto settings = program.change(files::settings), capture = program.change(files::capture);
 	program.opened.clear();
 	CHECK(files.open(files::settings) && files.open(files::events, QStringLiteral("table")) && files.open(files::capture));
-	CHECK(program.asks(1) && files.question().value(QStringLiteral("beside")).toBool() && program.opened.isEmpty());
-	CHECK(program.answer(Files::Cancel) && program.asks(2));
+	CHECK(program.asks(1) && files.question().value(QStringLiteral("beside")).toBool());
+	// The one that needs no answer waits for none.
 	CHECK(program.opened == QStringList{files::events + QStringLiteral(" devices/Pump [L-0001]/logs/events.csv table")});
+	CHECK(program.answer(Files::Cancel) && program.asks(2));
 	CHECK(program.answer(Files::Beside) && program.idle() && program.opened.last().endsWith(QStringLiteral("device versions/latest/data/capture.bin  beside")));
 	CHECK(files::read(program.copyOf(files::settings)) == settings && files::read(program.copyOf(files::capture)) == capture);
 	// The device goes while one is asked about and another waits: neither is for the next device.
 	program.ended.clear();
-	CHECK(files.open(files::settings) && files.open(files::events));
+	CHECK(files.open(files::settings) && files.open(files::capture));
 	const auto stale = files.question().value(QStringLiteral("number")).toInt();
 	program.address.turn(Who::Other);
 	CHECK(program.closes() && files.question().isEmpty());
 	CHECK(program.ended == QStringList({files::settings + QStringLiteral(": settings.csv was not opened: the connection ended."),
-	                                    files::events + QStringLiteral(": events.csv was not opened: the connection ended.")}));
-	CHECK(files.problem() == QStringLiteral("events.csv was not opened: the connection ended."));
+	                                    files::capture + QStringLiteral(": capture.bin was not opened: the connection ended.")}));
+	CHECK(files.problem() == QStringLiteral("capture.bin was not opened: the connection ended."));
 	CHECK(says(program.session.log(), QStringLiteral("Files  settings.csv was not opened: the connection ended.")));
 	CHECK(program.connects() && files.problem().isEmpty() && !files.answer(stale, Files::Replace) && program.idle());
 	CHECK(files::read(program.copyOf(files::settings)) == settings && !QFileInfo::exists(program.dir.filePath(QStringLiteral("devices/")) + files::folderOf(Who::Other)));

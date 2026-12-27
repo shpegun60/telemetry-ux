@@ -551,11 +551,12 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `used` | the list, or a file, was asked for already, so the device is asked at every connection |
 | `askFirst` | `true`: `open()` asks as well before the device's file opens beside a changed copy |
 | `deviceFolder()`, `amongCopies(file)`, `deviceLabel` | the connected device's folder; whether a file is one of the copies; the folder's name for a device that does not say who it is |
-| `versionKept(path, file)` | what was read of the device before was another one, or somebody changed it since: it is kept as `file` |
+| `versionKept(path, file)` | what was read of the device before was another one, or somebody changed it since, or a copy had been written to the device, which has another one now: it is kept as `file` |
 | `otherFirmware(facts)` | the copied descriptor is of another firmware; it was kept |
 
 **A copy that somebody changed is never read over by itself.** `open()` shows the device's file beside it, from `device versions/latest` in the device's folder,
-and an earlier version that was another one is kept there under the time it was read. `replaceCopy()`, and a `downloadInto()` over files that are there, wait for
+and an earlier version that was another one is kept there under the time it was read. A copy that was changed and written to the device goes there too once the device has
+another one, for some devices forget it at their restart. `replaceCopy()`, and a `downloadInto()` over files that are there, wait for
 an answer. The two panels ask for it. In a program without them nobody does until it handles `asked`: the call is `false`, and `problem` says so.
 
 ```qml

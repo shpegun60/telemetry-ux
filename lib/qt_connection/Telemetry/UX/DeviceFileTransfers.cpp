@@ -745,6 +745,12 @@ void DeviceFileTransfers::stopUploads()
 	}
 }
 
+QByteArray DeviceFileTransfers::sumOf(const QString& id) const
+{
+	const int row = rowOfId(id);
+	return row < 0 || jobs_[std::size_t(row)]->upload || jobs_[std::size_t(row)]->state != State::Saved ? QByteArray{} : jobs_[std::size_t(row)]->sum.result();
+}
+
 bool DeviceFileTransfers::uploading(const QString& localFile) const
 {
 	return std::any_of(jobs_.begin(), jobs_.end(), [&](const auto& job) {

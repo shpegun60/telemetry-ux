@@ -50,7 +50,7 @@ QString realPath(const QString& path, int links = 40)
 	if (above == info.absoluteFilePath())
 		return above;
 	if (links > 0)
-		if (const auto to = info.isJunction() ? info.junctionTarget() : info.isSymLink() ? info.symLinkTarget() : QString{}; !to.isEmpty())
+		if (const auto to = info.isJunction() ? info.junctionTarget() : info.isSymbolicLink() ? info.symLinkTarget() : QString{}; !to.isEmpty())
 			return realPath(to, links - 1);
 	const auto real = QDir(realPath(above, links)).filePath(info.fileName());
 	const auto named = QFileInfo(real).canonicalFilePath();
@@ -92,7 +92,7 @@ QStringList linkedPlaces(const QString& folder)
 {
 	QStringList out;
 	for (const auto& each : QDir(folder).entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot)) {
-		if (each.isJunction() || each.isSymLink())
+		if (each.isJunction() || each.isSymbolicLink())
 			out.append(realPath(each.filePath()));
 		else if (each.isDir())
 			out.append(linkedPlaces(each.filePath()));
@@ -477,8 +477,8 @@ bool TelemetryFiles::want(Wanted wanted)
 	wanted.number = ++numbers_;
 	const int outer = std::exchange(calling_, wanted.number);
 	const bool outerRefused = std::exchange(refused_, false);
-	if (wanted.how == How::Beside && due(wanted)) {
-		// It needs no answer, so it waits behind none.
+	if ((wanted.how == How::Beside || wanted.how == How::Open) && due(wanted)) {
+		// As long as it needs no answer it waits behind none: it may be asked for in another window than the question is in.
 		const Deciding hold(*this);
 		decide(std::move(wanted));
 	} else {
@@ -669,6 +669,10 @@ void TelemetryFiles::decide(Wanted wanted)
 		return beside();
 	if (!asksHere())
 		return giveUp(wanted, tr("its copy on this computer was changed, and nothing in this program asks what becomes of it"));
+	if (!question_.isEmpty()) {
+		waiting_.append(std::move(wanted));
+		return;
+	}
 	auto facts = stand.state;
 	const auto* content = stand.edited ? opened()->contentFor(file) : nullptr;
 	facts.insert(QVariantMap{{QStringLiteral("what"), QStringLiteral("copy")},
@@ -908,7 +912,8 @@ QString TelemetryFiles::mayOpen(const QString& file) const
 
 // By its size and time the copy is what it was when it was agreed to go, or the transfers keep it: here its bytes are looked
 // at. The device's bytes as they were read are nobody's change and go too: it was opened once more before it was there, or put
-// back as it was. Of the device's own file beside a copy the earlier version is wanted.
+// back as it was. But one that was written to the device is somebody's: a device that keeps nothing over its restart has the old
+// one again, and here is the only one left. That one, and the device's own file beside a copy, are kept as a version.
 QString TelemetryFiles::keepEarlier(const QString& id, const QString& file)
 {
 	const auto at = reading_.find(id);
@@ -916,7 +921,11 @@ QString TelemetryFiles::keepEarlier(const QString& id, const QString& file)
 		return {};
 	if (!at->beside) {
 		DeviceBytes::changed();
-		return sumOf(file) == at->sum || !diskStand(file, at->path).asks() ? QString{} : tr("The copy here was changed meanwhile and was kept.");
+		const auto now = diskStand(file, at->path);
+		if (now.asks())
+			return now.sum == at->sum ? QString{} : tr("The copy here was changed meanwhile and was kept.");
+		if (!now.state.value(QStringLiteral("written")).toBool())
+			return {};
 	}
 	const auto older = versionFile(at->folder, at->path, QFileInfo(file).lastModified());
 	if (!QDir().mkpath(QFileInfo(older).absolutePath()) || !QFile::rename(file, older))
@@ -1106,6 +1115,13 @@ void TelemetryFiles::ended(int row, State state, const QString& result)
 	const int tries = role(DeviceFileTransfers::TriesRole).toInt();
 	const QPointer<TelemetryFiles> alive(this);
 	const auto older = settle(id, file, state == State::Saved);
+	// Asked for once more while it was read: the next one finds what the device sent, and nobody's change. Its record says so as
+	// well, where there is one.
+	if (const auto came = opening ? transfers_->sumOf(id) : QByteArray{}; !came.isEmpty())
+		for (auto next = reading_.begin(); next != reading_.end(); ++next)
+			if (next.key() != id && !next->beside && transfers_->localFileAt(transfers_->rowOfId(next.key())) == file)
+				next->sum = came;
+	const bool mine = !older.isEmpty() && !reading_.value(id).beside;
 	// The edits that were given up for it: it is there now, and nobody has typed on meanwhile.
 	if (const auto reading = reading_.constFind(id); state == State::Saved && reading != reading_.cend() && reading->edits)
 		if (auto* content = opened()->contentFor(file); content && (!content->modified() || content->bytes() == *reading->edits))
@@ -1155,7 +1171,8 @@ void TelemetryFiles::ended(int row, State state, const QString& result)
 		raised_.remove(key);
 	if (!older.isEmpty()) {
 		if (says_)
-			log_.add(tr("%1: what was read of the device before is kept as %2").arg(name, nativeOf(older)), tr("Files"));
+			log_.add((mine ? tr("%1: the device has another one than was written to it. That one is kept as %2")
+			               : tr("%1: what was read of the device before is kept as %2")).arg(name, nativeOf(older)), tr("Files"));
 		if (alive)
 			Q_EMIT versionKept(path, older);
 		if (!alive)

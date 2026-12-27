@@ -128,6 +128,8 @@ ThemedPane {
         onMayAskChanged: Panels.look()
         onActiveChanged: if (active) Panels.touch(window)
         onThereChanged: Panels.look()
+        readonly property bool minimal: panel.Window.visibility === Window.Minimized
+        onMinimalChanged: Panels.look()
         readonly property Item slot: listSlot
         // The list of the panel beside, while it has no room there.
         property var lender: null
