@@ -34,7 +34,7 @@ takes the minutes.
 
 ```sh
 git clone https://github.com/shpegun60/telemetry-sdk
-git -C telemetry-sdk checkout 2854d010b5ad2627af6e21a7ab34efa39311d0a9
+git -C telemetry-sdk checkout 5d8f5593530323aaf35e3c6e20b88c760828b846
 git clone https://github.com/shpegun60/telemetry-ux
 git clone https://github.com/shpegun60/cobs
 python telemetry-ux/tools/install_packages.py --qt /path/to/Qt/6.12.0/kit --output C:/Telemetry --recording-and-serial --cobs-root cobs

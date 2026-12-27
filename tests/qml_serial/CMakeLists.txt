@@ -12,6 +12,11 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_compile_options(telemetry_qml_serial_check PRIVATE -Wno-maybe-uninitialized)
 endif()
 target_link_libraries(telemetry_qml_serial_check PRIVATE TelemetryUX::qml_serial Qt6::Test)
+# The ports of a computer that is not there, from a header the SDK keeps to itself.
+if(TELEMETRY_SDK_SOURCE)
+    target_compile_definitions(telemetry_qml_serial_check PRIVATE TELEMETRY_SERIAL_BENCH=1)
+    target_include_directories(telemetry_qml_serial_check PRIVATE "${TELEMETRY_SDK_SOURCE}/lib")
+endif()
 # Where there are PTYs, the device on the other end: the SDK's board protocol over
 # its COBS profile, from the SDK's sources, as the SDK's own serial check has it.
 if(UNIX AND TELEMETRY_SDK_SOURCE AND COBS_ROOT)

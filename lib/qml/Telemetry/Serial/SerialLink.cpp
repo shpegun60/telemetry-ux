@@ -6,15 +6,28 @@
  */
 #include "SerialLink.hpp"
 #include <integration/qt/SerialTransport.hpp>
-#include <QtSerialPort/QSerialPortInfo>
 #include <algorithm>
-#include <utility>
 
 namespace telemetry::ux {
 using integration::qt::SerialTransport;
 
+namespace {
+// What refreshPorts() waits for the drivers, at most.
+constexpr int patienceMs = 100;
+
+// As the system's own tools name it: "COM6", and "ttyACM0" for /dev/ttyACM0.
+QString shortName(const QString& port)
+{
+	return port.startsWith(QLatin1StringView("/dev/")) ? port.sliced(5) : port;
+}
+} // namespace
+
 SerialLink::SerialLink(QObject* parent) : TelemetryLink(parent)
 {
+	connect(&computer_, &integration::qt::SerialPorts::changed, this, [this] {
+		known_ = true;
+		Q_EMIT portsChanged();
+	});
 	refreshPorts();
 }
 
@@ -46,28 +59,41 @@ void SerialLink::setBaudRate(int rate)
 
 QStringList SerialLink::ports() const
 {
-	return ports_;
+	QStringList names;
+	for (const auto found = computer_.ports(); const auto& port : found)
+		names.append(shortName(port.name));
+	return names;
 }
 
 QStringList SerialLink::portDescriptions() const
 {
-	return descriptions_;
+	QStringList words;
+	for (const auto found = computer_.ports(); const auto& port : found)
+		words.append(port.description);
+	return words;
+}
+
+QString SerialLink::likelyPort() const
+{
+	// Those on USB come first.
+	const auto found = computer_.ports();
+	const auto usb = std::ranges::count_if(found, [](const auto& port) { return port.usb; });
+	return usb == 1 ? shortName(found.first().name) : QString{};
+}
+
+bool SerialLink::portsKnown() const
+{
+	return known_;
 }
 
 void SerialLink::refreshPorts()
 {
-	auto all = QSerialPortInfo::availablePorts();
-	std::ranges::sort(all, {}, &QSerialPortInfo::portName);
-	QStringList found, described;
-	for (const auto& port : std::as_const(all)) {
-		found.append(port.portName());
-		described.append(port.description());
-	}
-	if (found == ports_ && described == descriptions_)
-		return;
-	ports_ = found;
-	descriptions_ = described;
-	Q_EMIT portsChanged();
+	computer_.look(patienceMs);
+}
+
+void SerialLink::lookForPorts()
+{
+	computer_.look();
 }
 
 QString SerialLink::label() const
