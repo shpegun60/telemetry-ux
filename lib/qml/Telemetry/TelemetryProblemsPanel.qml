@@ -1,4 +1,5 @@
-// What is wrong now, errors first. Each problem leaves when its cause does, so there is no Dismiss.
+// What is wrong now, errors first. Each problem leaves when its cause does, so there is no Dismiss; what only a
+// person can settle, a change that got no answer, has "Put away" as its link.
 //
 //   TelemetryProblemsPanel { log: dev.log; Layout.fillWidth: true }
 //

@@ -31,7 +31,9 @@ serial port, no window on the desktop, and nothing of this computer's settings.
 | `back` | from the port to the network and back, both ways round, by a person and by the program, whichever way the program names the link; a list of links that goes, comes and loses one |
 | `memory` | the last choice at the next start, for each device by itself; where `autoConnect` goes |
 | `shared` | two devices under one name of the settings, and a program without a name: a warning each |
-| `widths` | from 280 to 1,600 px, in six states: no word cut, nothing over anything else, nothing past the edge |
+| `last-ones` | the last devices under the address: their names, where and when, eight, one row for each; a row fills the fields and connects nothing; "host:port" typed and pasted |
+| `slow` | how much of a slow device's description has come |
+| `widths` | from 280 to 1,600 px, in seven states: no word cut, nothing over anything else, nothing past the edge |
 | `elsewhere` | a link the program has by itself |
 | `serial-only` | `network: false`: a device with a serial port alone, whatever was chosen before; two ports are two ways |
 | `plain` | each panel in a plain `ApplicationWindow` in a light desktop's colours, as Qt Creator's wizard makes one: every text 4.5:1 or better against what it stands on |

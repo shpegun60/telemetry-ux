@@ -109,9 +109,9 @@ WatchlistPanel { provider: dev.provider; collapsible: false; Layout.fillWidth: t
 | --- | --- |
 | `host`, `port` | where the device answers, `127.0.0.1` and `5577`; a change is for the next `open()` |
 | `link` | another way to the device, a `TelemetryLink`: [`SerialLink`](#over-a-serial-port). While one is set, `host` and `port` are not used |
-| `open()`, `close()` | connect and disconnect |
+| `open()`, `close()` | connect and disconnect. `open()` takes whatever device is there now, also after a connection that broke in the middle of a request |
 | `autoConnect` | `open()` once at start |
-| `reconnectInterval` | how long after a connection ended, or could not be made, it is made again; 0, the default: never. From `open()` until `close()`. A program nobody watches wants it |
+| `reconnectInterval` | how long after a connection ended, or could not be made, it is made again; 0, the default: never. From `open()` until `close()`. A program nobody watches wants it. After a break in the middle of a request it looks for the device that went, and `problem` says when another is at the address it was given since |
 | `connected`, `connecting`, `problem` | the state, and why there is no device. While `reconnectInterval` tries again the last reason stays, until there is a device or another reason |
 | `trying` | there is no device and it is being looked for: an attempt runs, or `reconnectInterval` will make the next. It does not come and go with each attempt, as `connecting` does. May still change |
 | `missing` | the paths that elements of this session name and this device does not have, or has as something else: a value, an array, a Command, a Service, a plot's curve, a recorded value. Empty while no device is connected. May still change |
@@ -263,6 +263,10 @@ Where the device is, the button, how the connection stands and why there is no d
   `setApplicationName()` in `main()` say whose.
 - **A second device has a bar of its own, with a `category` of its own.** Two bars of two sessions under one name are a
   warning in the program's output, for each would open the other's device next time.
+- **The last eight devices are a list under the address**, each by its own name, with where it was and when: one row for a device
+  that has an ID, wherever it was, and one for an address. A row fills the fields and connects nothing. They are kept under `category`.
+- **"192.168.1.10:5577" fills both fields**, pasted at once, typed when the field is left or with Enter. An IPv6 address has brackets then: "[fe80::1]:5577".
+- **A slow device says how far it is**: "Connecting… 40 %", once its description has taken a second.
 - **The reason stands still** while `reconnectInterval` tries again, and the button is *Cancel* all that time.
 - **What the program names and this device does not have** stands under the word that it is connected: "This device has no
   room/Limit" ([`missing`](#telemetrysession)).
@@ -469,7 +473,8 @@ A button with the count, beside the state of the connection. A press shows the l
 TelemetryConnectionBar { session: dev; Layout.fillWidth: true; TelemetryProblemsButton { log: dev.log } }
 ```
 
-The connection that is lost, paths that the device does not have and watched values out of their range are there by themselves. One of your own is
+The connection that is lost, paths that the device does not have, watched values out of their range and [changes without an answer](#a-change-without-an-answer) are there by
+themselves. One of your own is
 there while `when` is true, says since when, and leaves two seconds after:
 
 ```qml
@@ -503,6 +508,22 @@ With room for the list itself: `TelemetryProblemsPanel { log: dev.log; Layout.fi
 | `focusList()` | of the panel: the keys go into it |
 | `opensList` | of the button: `false` where the program has a panel for it, with `onClicked: pages.currentIndex = 1` |
 | `quiet` | of the button: both counts always and no fill, for a status bar |
+
+#### A change without an answer
+
+A cable is pulled while a write is on its way. Whether the device has it, nobody can say, and it is not sent again. So it stands there:
+
+> Pump 3 (COM6), 14:32: room/Limit = 24, the reply was lost; it may have been written
+
+- **A write** leaves by itself when that device is back and its value was read again, which the session does once. The Log then says what it is, and not whose write that
+  was: "Pump 3 (COM6): room/Limit is 24 now; 24 was sent at 14:32 and had no reply". That device is the one with the same [ID](#which-device-it-is); one that says none
+  may be another, and there the line stands until a person puts it away.
+- **A Command, a Service and the items of a Batch** no reading can tell of. They stand until *Put away* is pressed, or the same is sent to that device again. *Details* and the
+  Batch ask before they do that: "system/Restart was sent to Pump 3 (COM6) at 14:32 and had no reply: it may have run already. Send it again?" On another device they do not ask.
+- **What a program sends itself**, `restart.execute()`, is sent: it is the program's to ask. `restart.outcome` is `Telemetry.Unknown` until the next call.
+- A read that was lost is not there, and neither is a call that was given up because its element went.
+
+They are in memory, as the log is, and end with the program.
 
 In C++ the same is `session->log()->problems()->raise("pump.dry", telemetry::ux::Severity::Error, "Pump", "The pump runs dry")`, and
 `resolve("pump.dry")` when it is over. A program that has its connection and provider in C++ makes a `TelemetryLog` and gives them to `follow()`.

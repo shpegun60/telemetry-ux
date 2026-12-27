@@ -27,6 +27,21 @@ Compatible: an application changes nothing, but one that takes the first of `Ser
   "Connected" until then. One that has none is "Connected, no name", which fits a bar of 280 pixels.
 - **`SerialLink.ports` has those on USB first, then COM9 before COM10**; it was COM10 before COM9. A program that takes the first one has another one perhaps.
   `portDescriptions` has the maker's name in front where the description itself does not say it.
+- **After a break any device can be connected.** A connection that ended with a request on its way, as a pulled cable mostly does, held the window to that
+  device until the program was started again. `open()`, and with it the bar's *Connect*, now takes whatever device is there. What tries again by itself,
+  `reconnectInterval`, still looks for the one that went, and says so when another is there.
+- **A change without an answer is not lost in the Log.** A write, a Command, a Service or items of a Batch whose answer was lost stand in *Problems* with the
+  device's name and address, the time and the value: "Pump 3 (COM6), 14:32: room/Limit = 24, the reply was lost; it may have been written". *Put away* takes it out. A
+  write leaves by itself once that very device, known by its ID, is back and its value was read again; the Log then has what it is. Nothing is sent again by itself, and
+  before the panels send a Command, a Service or a Batch again that may have run on this device, they ask. A program that connects in C++ has it with a
+  `TelemetrySession` over its connection. (`problems.count` counts them: a program that shows the count shows more.)
+- **The bar has the last eight devices** in a list under the address, by their own names, with where and when; a row fills the fields and connects nothing. The
+  list is kept with the bar's `category`. "192.168.1.10:5577", typed or pasted, fills both fields. While a slow device's description comes, the bar says how much
+  of it is there: "Connecting… 40 %".
+- **A lost connection is a gap in the panels' Plot.** The band "Disconnected 14:32:07" was missing there, and a break of less than two seconds was drawn over as if it had been
+  read. The band also says "then another device", or "then perhaps another device" where that does not say which one it is: the same path is another quantity there.
+- **For a program that tells a panel's backend apart from this library's:** `ProblemsModel.raiseSaid()`, a problem the Log has a line of already; `CallActions.repeatWords()`, what to
+  ask before a call is sent again; `changes` and `why` in `operationOutcome()` and `batchOutcome()`; `setUnanswered()` and `callRepeatWords()` of the provider. *They may still change.*
 - **`ChoiceField`** of `Telemetry.UX` is a field to type in with a list beside it that completes nothing. `SerialLink` has `lookForPorts()`, which waits for
   nothing, `portsKnown`, and `likelyPort`, the only one on USB. *They may still change.*
 

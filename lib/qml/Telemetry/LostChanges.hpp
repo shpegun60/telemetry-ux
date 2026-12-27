@@ -69,6 +69,8 @@ private:
 		QList<Change> changes;
 		// Read again so far: what each value is now.
 		QMap<QString, QString> found;
+		// Another device with the same name has been here since: named with its ID, too.
+		bool byId = false;
 		bool settles() const;
 	};
 	struct Answer;

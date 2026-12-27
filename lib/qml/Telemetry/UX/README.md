@@ -724,7 +724,7 @@ nothing the contract does not say.
 | --- | --- | --- |
 | `details` | `EndpointDetails` | `selection`, `values`, `responses`, `commandSelected`, `serviceSelected`, `selectionInfo`, `definitions`, `definitionRootIndex`, `serviceResponseEndpoint`, `editing`, `canEdit`, `retained` (kept from a connection that ended), `status` (the status line), `valueNote`, `switchable`; `setScalarText(index, text)`, `closeValue()`, `setOperation(op)`, `defaultsUnder(row)`, `resetDefaultsUnder(row)`, `takeBackDefaults()`, `path(row)`, `replyProperties(row)`; the signals `readFinished(published)` and `closing()` (the selection is about to be kept: an open editor gives its text now); and the base `connected`, `busy`, `allowMutations` |
 | `details.fieldActions` (`fieldActions`) | `FieldActions` | `canRefresh`, `refresh()`, `canApply`, `apply()`, `reading` (the Field's own read is on its way), `beginEdit()`, `cancelEdit()`, `selectionRequiresDiscard`, `outcomeText`, `outcomeNeedsAttention`, the signal `applyFinished(confirmed)`; null: no Read, Cancel or Apply |
-| `details.calls` (`calls`) | `CallActions` | `canExecute`, `executeCommand()`, `canCallService`, `callService()`, `commandOutcomeText`, `serviceOutcomeText`, `...OutcomeNeedsAttention`, the signals `commandFinished`, `serviceFinished`; null: no Execute and no Call |
+| `details.calls` (`calls`) | `CallActions` | `canExecute`, `executeCommand()`, `canCallService`, `callService()`, `commandOutcomeText`, `serviceOutcomeText`, `...OutcomeNeedsAttention`, `repeatWords()` (what the panel asks before it sends again what may have run; `""`: it sends at once), the signals `commandFinished`, `serviceFinished`; null: no Execute and no Call |
 
 `tree`, `modbusMap` and `declarations` are the 4a and 4b facets (the breadcrumb's reveal, the Modbus
 line, a value's Properties). `EndpointPanel { provider: device }` takes all of them from `device`; a
@@ -1285,6 +1285,10 @@ all of it, "sending 6 items…" at its start and `Batch · 5 of 6 done ·
 1 refused` when it has ended, an error, a warning or neither by its worst
 item, with every item and what became of it as its list. A run that only
 reads is not told. A `TelemetryLog` hears both with `follow(provider)`.
+
+Both have `changes`, which may still change: what was sent, a list of `{category, path, values, lost}`, and
+`why` where an answer was lost. A `TelemetrySession` keeps account of those in its log's Problems and gives
+the provider the question to ask before the same is sent again (`setUnanswered()`).
 
 `SessionProblems` in the optional `reading` component adapts a session's
 connection failures, files-only limitation and identity problem. Applications

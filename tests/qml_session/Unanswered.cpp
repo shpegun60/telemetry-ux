@@ -98,13 +98,15 @@ Question execute(Bench& bench)
 // Setpoint = 2000 from Details, its link cut before the answer: the device has it.
 void writeCut(Bench& bench)
 {
+	bench.provider->setAllowMutations(true);
 	bench.pick("control/Setpoint");
 	bench.type("", "2000");
 	onWrite = bench.cutter();
+	const auto before = writes;
 	CHECK(bench.provider->apply());
 	bench.gone();
 	onWrite = {};
-	CHECK(writes == 1);
+	CHECK(writes == before + 1);
 }
 // Start(2000, 0), the same.
 void commandCut(Bench& bench)
@@ -328,6 +330,11 @@ void anotherOne()
 	bench.go(bench.address);
 	CHECK(await([&] { return standing(bench).isEmpty(); }, 3000));
 	CHECK(logged(bench, QStringLiteral("control/Setpoint is 1234 now; 2000 was sent")).size() == 1 && writes == 1);
+	// Of another one with the same name it is told apart by its ID.
+	writeCut(bench);
+	Device<model> twin("KEPT-0003", "Bench");
+	bench.open(twin.listener.port());
+	CHECK(is(standing(bench), {QStringLiteral("Bench (KEPT-0001, %1), HH:MM: control/Setpoint = 2000, the reply was lost; it may have been written").arg(at(bench.address))}));
 }
 
 // What tries again by itself looks for the one that went, and says so when another is there.

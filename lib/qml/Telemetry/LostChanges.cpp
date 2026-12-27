@@ -126,6 +126,8 @@ SameDevice LostChanges::same(const Lost& lost) const
 QString LostChanges::whose(const Lost& lost)
 {
 	const auto name = lost.device.words();
+	if (lost.byId)
+		return TelemetryLog::tr("%1 (%2, %3)").arg(name, lost.device.id, lost.address);
 	return name.isEmpty() ? lost.address : lost.address.isEmpty() ? name : TelemetryLog::tr("%1 (%2)").arg(name, lost.address);
 }
 
@@ -251,7 +253,17 @@ void LostChanges::look()
 		reading_.clear();
 		again_.stop();
 	}
-	read();
+	// Two boards of one kind have one name as a rule.
+	const QPointer<LostChanges> alive(this);
+	for (qsizetype at = 0; alive && at < lost_.size(); ++at) {
+		auto& lost = lost_[at];
+		if (lost.byId || here_.reading || lost.device.id.isEmpty() || lost.device.id == here_.id || lost.device.name != here_.name)
+			continue;
+		lost.byId = true;
+		put(Lost(lost));
+	}
+	if (alive)
+		read();
 }
 
 // The values of what was written to this very device and not answered, one after another.
