@@ -199,6 +199,9 @@ protected:
     // A run is one entry of runs() and is shown whole, however many sessions it has. Before
     // anything is opened. May still change.
     void setWholeRuns() { wholeRuns_ = true; }
+    // The run this program goes on with when its device is back: open in the file, and not one that
+    // ended unexpectedly. May still change.
+    void setOpenRun(const QString& runId) { openRun_ = runId; }
     // Reads through another's reader from now on, kept for as long as this does.
     void share(std::shared_ptr<HistoryReader> reader);
     void setProblem(const QString& text);
@@ -424,7 +427,7 @@ private:
     std::shared_ptr<HistoryReader> owned_;
     HistoryReader* reader_ = nullptr;
     WatchTraces traces_;
-    QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, preferredRun_;
+    QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, openRun_, preferredRun_;
     qint64 preferredSession_ = 0;
     // The run shown, or every run, was chosen (selectRun, selectAllRuns, open, a saved choice), and
     // not come to by following the recorder.

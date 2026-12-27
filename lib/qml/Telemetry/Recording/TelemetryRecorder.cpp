@@ -510,6 +510,12 @@ qint64 TelemetryRecorder::sessionOfRun() const
 	return client_->session();
 }
 
+QString TelemetryRecorder::openRun() const
+{
+	const auto state = store_.progress().state;
+	return state == RecordingStore::State::Starting || state == RecordingStore::State::Recording ? runId_ : QString{};
+}
+
 double TelemetryRecorder::saved() const
 {
 	return state_.saved;

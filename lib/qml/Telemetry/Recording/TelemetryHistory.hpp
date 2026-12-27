@@ -44,7 +44,8 @@ Q_SIGNALS:
 
 private:
 	friend class TelemetryHistoryTraces;
-	// The run being written, "" while none is.
+	// The run that is open, its device here or away; the one being written, "" while none is.
+	[[nodiscard]] QString open() const;
 	[[nodiscard]] QString writing() const;
 	// And which of its sessions, 0 while none is.
 	[[nodiscard]] qint64 session() const;

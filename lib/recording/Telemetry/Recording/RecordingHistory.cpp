@@ -46,7 +46,13 @@ struct ReadFailure : std::runtime_error {
     QString code;
 };
 [[noreturn]] void fail(const QString& text) { throw ReadFailure(text); }
-[[noreturn]] void fail(const QSqlError& error) { throw ReadFailure(error.text(), error.nativeErrorCode()); }
+// SQLite's own words, without what Qt's driver adds of the statement that could not go on ("Unable to fetch row").
+[[noreturn]] void fail(const QSqlError& error)
+{
+    const auto code = error.nativeErrorCode(), words = error.databaseText();
+    throw ReadFailure(code == QStringLiteral("26") ? QStringLiteral("this file is not a recording") // SQLITE_NOTADB
+                                                   : words.isEmpty() ? error.text() : words, code);
+}
 QSqlQuery sql(QSqlDatabase& db, const QString& text, const QVariantList& values = {})
 {
     QSqlQuery query(db);

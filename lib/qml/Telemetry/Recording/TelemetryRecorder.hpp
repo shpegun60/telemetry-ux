@@ -100,7 +100,7 @@ Q_SIGNALS:
 	void statusChanged();
 
 private:
-	friend class TelemetryHistory; // session()
+	friend class TelemetryHistory; // writing(), session()
 	class Client;
 	struct State {
 		bool recording = false;
@@ -116,6 +116,8 @@ private:
 	void end(const QString& reason);
 	// Which of the run's sessions is being written, from 1. In the file it is a moment later.
 	[[nodiscard]] qint64 sessionOfRun() const;
+	// The run that is being written or goes on when the device is back, "" without one.
+	[[nodiscard]] QString openRun() const;
 
 	std::unique_ptr<Client> client_;
 	QPointer<ValueReader> reader_;

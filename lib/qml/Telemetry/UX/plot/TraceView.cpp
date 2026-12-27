@@ -86,10 +86,11 @@ constexpr qint64 pauseNs = 2'000'000'000;
 constexpr double valueLimit = 1e300;
 
 // Time-of-day tick steps, ms: the smallest whose labels stand far enough
-// apart is used.
-constexpr std::array<qint64, 26> timeSteps{
+// apart is used. The last are days: 1, 2, 3, one to sixteen weeks and a year.
+constexpr std::array<qint64, 35> timeSteps{
     1,      2,      5,       10,      20,      50,      100,     200,      500,      1000,     2000,     5000,    10000,
-    15000,  30000,  60000,   120000,  300000,  600000,  900000,  1800000,  3600000,  7200000,  10800000, 21600000, 43200000};
+    15000,  30000,  60000,   120000,  300000,  600000,  900000,  1800000,  3600000,  7200000,  10800000, 21600000, 43200000,
+    dayMs,  2 * dayMs, 3 * dayMs, 7 * dayMs, 14 * dayMs, 28 * dayMs, 56 * dayMs, 112 * dayMs, 364 * dayMs};
 
 QString clockText(qint64 localMs, qint64 step)
 {
@@ -1179,7 +1180,8 @@ QString TraceView::saveValues(const QUrl& url) const
 	QSaveFile file(path);
 	if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
 		return tr("%1 could not be written: %2").arg(path, file.errorString());
-	file.write(valuesText(true).toUtf8());
+	// Marked as UTF-8, as the Modbus map's table is: Excel takes the degree sign of a unit for two letters without it.
+	file.write("\xEF\xBB\xBF" + valuesText(true).toUtf8());
 	if (!file.commit())
 		return tr("%1 could not be written: %2").arg(path, file.errorString());
 	return {};
@@ -2676,12 +2678,14 @@ void TraceView::compose()
 			const qreal x = std::round(area.left() + (double(local) - leftLocal) * pxPerMs) + 0.5;
 			painter->setPen(grid);
 			painter->drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()));
-			auto text = clockText(local, timeStep);
-			// Past midnight, the day under the time.
 			const qint64 day = local >= 0 ? local / dayMs : (local - dayMs + 1) / dayMs;
-			if (previousDay != std::numeric_limits<qint64>::min() && day != previousDay)
-				text += QLatin1Char('\n') +
-				        QLocale().toString(QDateTime::fromMSecsSinceEpoch(local - offsetMs).date(), QStringLiteral("d MMM"));
+			const auto dayText = [&](const QString& form) { return QLocale().toString(QDate(1970, 1, 1).addDays(day), form); };
+			// Steps of days: the day alone, with its year where they are weeks.
+			auto text = timeStep < dayMs ? clockText(local, timeStep)
+			                             : dayText(timeStep < 28 * dayMs ? QStringLiteral("d MMM") : QStringLiteral("d MMM yyyy"));
+			// Past midnight, the day under the time.
+			if (timeStep < dayMs && previousDay != std::numeric_limits<qint64>::min() && day != previousDay)
+				text += QLatin1Char('\n') + dayText(QStringLiteral("d MMM"));
 			previousDay = day;
 			timeLabel(x, text, text.section(QLatin1Char('\n'), 0, 0));
 			if (++ticks > 400)
@@ -2717,6 +2721,11 @@ void TraceView::compose()
 			const auto span = [&] {
 				const auto from = QDateTime::fromMSecsSinceEpoch(qint64(utcOf(pause.fromNs)));
 				const auto till = QDateTime::fromMSecsSinceEpoch(qint64(utcOf(to)));
+				// A day and more: the time of day alone would say a part of it.
+				if (from.msecsTo(till) >= dayMs) {
+					const auto dated = [](const QDateTime& at) { return QLocale().toString(at, QStringLiteral("d MMM HH:mm")); };
+					return tr("No recording %1 to %2").arg(dated(from), dated(till));
+				}
 				const auto form = from.toString(QStringLiteral("HH:mm")) == till.toString(QStringLiteral("HH:mm"))
 				                      ? QStringLiteral("HH:mm:ss") : QStringLiteral("HH:mm");
 				return tr("No recording %1\u2013%2").arg(from.toString(form), till.toString(form));

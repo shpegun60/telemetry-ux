@@ -166,6 +166,14 @@ QString durationWords(qint64 ms)
         return RecordedTraces::tr("%1 min").arg(minutes);
     return RecordedTraces::tr("%1 h %2 min").arg(minutes / 60).arg(minutes % 60, 2, 10, QLatin1Char('0'));
 }
+// The same for a run of days: "7 days", "3 days 4 h"; under two days as above.
+QString longDurationWords(qint64 ms)
+{
+    const qint64 hours = (ms + 1'800'000) / 3'600'000, days = hours / 24, rest = hours % 24;
+    if (days < 2)
+        return durationWords(ms);
+    return rest ? RecordedTraces::tr("%1 days %2 h").arg(days).arg(rest) : RecordedTraces::tr("%1 days").arg(days);
+}
 // "14 min 51 s", "42 s", "2 h 5 min 3 s".
 QString exactDuration(qint64 ms)
 {
@@ -1001,11 +1009,15 @@ QVariantList RecordedTraces::listRuns() const
         const auto end = QDateTime::fromMSecsSinceEpoch(endUtc);
         const bool recording = !liveRun_.isEmpty() && row.runId == liveRun_;
         // Open but not this program's run: its writer did not stop cleanly.
-        const bool unclean = !recording && row.state != QStringLiteral("closed");
+        const bool unclean = !recording && row.runId != openRun_ && row.state != QStringLiteral("closed");
         const auto day = dayWords(start.date(), false), hm = start.toString(QStringLiteral("HH:mm"));
         const auto shortRun = row.runId.left(8);
         const auto label = row.sessions > 1 && !several ? tr("%1 %2 · session %3").arg(day, hm).arg(row.session) : tr("%1 %2").arg(day, hm);
+        // The day it ended, where that is another.
+        const auto ended = end.date() == start.date() ? QString() : dayWords(end.date(), true) + u' ';
         QString title = recording ? tr("%1 %2 – now · Recording").arg(day, hm)
+                        : !ended.isEmpty() ? tr("%1 %2 to %3 · %4").arg(day, hm, ended + end.toString(QStringLiteral("HH:mm")),
+                                                                             longDurationWords(endUtc - row.runUtcMs))
                                   : tr("%1 %2–%3 · %4").arg(day, hm, end.toString(QStringLiteral("HH:mm")),
                                                             durationWords(endUtc - row.runUtcMs));
         if (unclean)
@@ -1014,7 +1026,7 @@ QVariantList RecordedTraces::listRuns() const
         const auto of = several ? tr("%1 sessions").arg(row.sessions) : tr("session %1 of %2").arg(row.session).arg(row.sessions);
         auto tooltip = recording ? tr("Run %1, %2, recording now, %3").arg(shortRun, from, of)
                                  : tr("Run %1, %2 to %3 (%4), %5")
-                                       .arg(shortRun, from, end.toString(QStringLiteral("HH:mm:ss")), exactDuration(endUtc - row.runUtcMs), of);
+                                       .arg(shortRun, from, ended + end.toString(QStringLiteral("HH:mm:ss")), exactDuration(endUtc - row.runUtcMs), of);
         if (unclean)
             tooltip += tr("; it ended unexpectedly");
         tooltip += tr("\nFile: %1").arg(database_);

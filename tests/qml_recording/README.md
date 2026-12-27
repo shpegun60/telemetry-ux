@@ -52,7 +52,7 @@ are none: while runs are chosen, and when a run ends as its values are listed or
 whose last reading is on the curve after it. A file gone, damaged or held by another program
 ends the reading with the reason, whatever of it was being read, for one run and for every
 one; the plot of a page says it where the graph would be, and once the file can be read
-what failed comes. Of a file with more than 4,096 sessions the older ones are not listed, and
+what failed comes. A file that is not there, and one that is no recording, are each said as what they are. Of a file with more than 4,096 sessions the older ones are not listed, and
 none of their readings is among those of every run, which stay shown when the oldest falls
 out. Of the sessions looked at one after the other as a recording gains them, the values of a
 few are kept; the first reading of a session that came after it was looked at is in its list and
@@ -78,7 +78,13 @@ with the true mean and not a word more. A part of the view says no number, for i
 state, two values of which one is there whole, and every run on one axis have their own words. In a
 recording that grows what came since is counted once, and is there reading by reading, of a state too.
 Five hours out of forty, a reading a second, are a line in every column of pixels, but for twenty
-minutes in which nothing was read.
+minutes in which nothing was read, whether the connection was steady or went every hour; four and a
+half of them are every reading either way. A run of a week, of weeks and of a year says its days and its
+length, no label of its axis stands on another at 1,000 and at 340 pixels, and the cursor and Measure say
+whose day a time is. Followed from a disk where reading the whole of a value takes longer than the time
+between two looks, a recording that has grown is read whole again and that read ends; it is not begun at
+every look. A state's readings are counted right though one comes as they are read, and of one that
+changes at every reading it is said that not all is there. The saved table begins with the mark of UTF-8.
 
 The list of runs of a recording that is being written is read again every three seconds; in a
 file whose reading takes longer than that (a driver that waits, put in for this) it is brought up

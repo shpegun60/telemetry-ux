@@ -67,6 +67,11 @@ QString TelemetryHistory::filePath() const
 	return TelemetryRecorder::place(file(), folder, name, problem) ? QDir(folder).filePath(name) : QString{};
 }
 
+QString TelemetryHistory::open() const
+{
+	return recorder_ ? recorder_->openRun() : QString{};
+}
+
 QString TelemetryHistory::writing() const
 {
 	return recorder_ && recorder_->recording() ? recorder_->runId() : QString{};
@@ -251,6 +256,7 @@ void TelemetryHistoryTraces::look()
 	// start of the program too - or it is the one written before: the new one is
 	// shown. A person who chose another stays there.
 	const bool follows = !picked_ || showsLiveRun();
+	setOpenRun(history_ ? history_->open() : QString{});
 	setLiveRunId(run);
 	QString folder, name, problem;
 	const auto file = history_ ? history_->file() : QString{};

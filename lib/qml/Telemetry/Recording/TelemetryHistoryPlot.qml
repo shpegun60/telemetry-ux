@@ -64,6 +64,8 @@ FocusScope {
         id: plot
         objectName: "telemetryHistoryPlot"
         readonly property bool opened: look.hasDatabase && look.runs.length > 0
+        // Nobody here records into it: a name that is wrong, or a file still to come.
+        readonly property bool missing: !look.hasDatabase && look.history && !look.history.recorder && look.history.filePath.length > 0
         anchors.fill: parent
         focus: true
         traces: look.traces
@@ -73,7 +75,8 @@ FocusScope {
         runName: opened && look.run.name !== undefined ? look.run.name : ""
         // Why it cannot be read stands over the graph (message), or here where there is none.
         emptyText: look.problem.length > 0 ? look.problem
-                 : opened ? qsTr("This plot names no values of this run.") : qsTr("Nothing is recorded yet.")
+                 : opened ? qsTr("This plot names no values of this run.")
+                 : missing ? qsTr("There is no file %1.").arg(look.history.filePath) : qsTr("Nothing is recorded yet.")
         emptyHint: ""
         waitingText: look.problem.length > 0 ? look.problem
                    : look.loading ? qsTr("Reading the recording…") : qsTr("No readings of these values in this run.")

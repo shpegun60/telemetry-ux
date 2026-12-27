@@ -83,6 +83,9 @@ FocusScope {
         id: here
         readonly property bool first: !plot.plot || !plot.traces || plot.plot.traces === plot.traces
         readonly property PlotFeed feed: first ? plot.plot : plot.plot.forPlot(plot.traces)
+        // A recording seen past the day it began on: a time says its day.
+        readonly property bool dated: plot.recording && view.originUtcMs > 0 && view.rightUtcMs > 0
+                                      && new Date(view.originUtcMs).toDateString() !== new Date(view.rightUtcMs).toDateString()
         readonly property TreeDrops drops: {
             const own = plot.drops && plot.traces ? plot.drops.forPlot(plot.traces) : null
             return own ? own : first ? plot.drops : null
@@ -646,9 +649,11 @@ FocusScope {
             parts.push((b < 0 ? "−" : "+") + String(Math.abs(b)))
         return parts.join(" ")
     }
-    // "12:04:31.250": a time on this PC's clock, always to the millisecond.
+    // "12:04:31.250": a time on this PC's clock, always to the millisecond; "23 Dec 12:04:31.250"
+    // in a recording of several days.
     function clockText(ms) {
-        return Qt.formatTime(new Date(ms), "HH:mm:ss.zzz")
+        const at = new Date(ms), time = Qt.formatTime(at, "HH:mm:ss.zzz")
+        return here.dated ? at.toLocaleDateString(Qt.locale(), "d MMM") + " " + time : time
     }
     // "17.911 s", "1:12.250", "1:02:03.500": the time since reading started.
     function sinceText(ms) {
@@ -661,15 +666,8 @@ FocusScope {
         const s = (whole % 60).toFixed(3).padStart(6, "0")
         return h > 0 ? sign + h + ":" + String(m).padStart(2, "0") + ":" + s : sign + m + ":" + s
     }
-    // "1.250 s", "1:12.250": the time between the reference and the cursor.
-    function spanText(ms) {
-        const sign = ms < 0 ? "−" : ""
-        const whole = Math.abs(ms) / 1000
-        if (whole < 60)
-            return qsTr("%1 s").arg(sign + whole.toFixed(3))
-        const m = Math.floor(whole / 60)
-        return sign + "%1:%2".arg(m).arg((whole - 60 * m).toFixed(3).padStart(6, "0"))
-    }
+    // "1.250 s", "1:12.250", "1:02:03.500": the time between the reference and the cursor.
+    function spanText(ms) { return sinceText(ms) }
     // "12.4 s", "1:12": how long before the newest reading the cursor is.
     function agoText(seconds) {
         return seconds < 60 ? qsTr("%1 s").arg(seconds.toFixed(1)) : behindText(seconds)

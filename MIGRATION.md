@@ -22,6 +22,22 @@ Compatible: an application changes nothing.
 - **A day out of a week-long recording is a line, not a row of dots.** Past 16,384 readings in view the curve has a few of each piece of time, and
   the Plot took the time between two of those for a pause. It now knows how long a piece is; where nothing was read for longer the line still
   breaks. A program that gives its own long runs says it in `WatchTraces::Thinned::pieceNs`. *May still change.*
+- **A long recording that is followed is read whole now and then, not at every look.** Once 16,384 readings had come after a value was read, each look,
+  twice a second, asked for all of it anew and put an end to the read before. Where that takes longer than half a second it was never done, and the
+  reader worked without a pause: 46 s of processor in a minute for an hour at 1 kHz. Now one read ends before the next is asked for, and a longer
+  run waits for more, up to 65,536 readings.
+- **What is not there of a state is said too.** One that changes at every reading is kept up to 65,536 changes and what came after was missing without
+  a word: `measureRange()` has `held` for it, and so have the saved and the copied text. The number of a state's readings was one too high when one came
+  while it was read.
+- **The table a Plot saves is marked as UTF-8**, as the Modbus map's is: without it a spreadsheet may take "°C" for something else. A program that reads such a file takes the
+  three bytes before the first heading away, in Python with `encoding="utf-8-sig"`.
+- **A recording of several days says its days.** In `runs` it is "16 Dec 08:00 to 23 Dec 08:00 · 7 days", no longer "16 Dec 08:00–08:00 · 168 h 00 min"; the
+  axis goes on from 12 hours to steps of days, weeks and a year, where the labels of a week stood on each other; the cursor and Measure say the day,
+  and a time over an hour with its hours; so does the caption of a pause of a day and more.
+- **What is wrong with a file is said plainly.** A `TelemetryHistoryPlot` whose `file` is not there says so, where it was "Nothing is recorded yet."; and
+  one that is no recording is "this file is not a recording". A run whose device is away is no longer called "ended unexpectedly" while the
+  program goes on with it.
+- **A tab with a table closed right after it opened** left "attempted to evaluate a function in an invalid context" in the program's output.
 
 ## 1.9.0, with SDK 1.4.0 (December 2026)
 
