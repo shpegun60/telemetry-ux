@@ -21,6 +21,7 @@
 #include <QtCore/QMap>
 #include <QtCore/QMetaEnum>
 #include <QtCore/QPluginLoader>
+#include <QtCore/QProcess>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QUuid>
 #include <QtCore/QTemporaryDir>
@@ -53,6 +54,7 @@
 #include <memory>
 #include <optional>
 #include <source_location>
+#include <thread>
 
 namespace ux = telemetry::ux;
 namespace qt = telemetry::integration::qt;
@@ -2383,6 +2385,42 @@ void savedAsDrawn(const QString& root)
 		std::printf("%s: %d readings drawn, %d in the table, %d not where they are drawn; %s\n", what, drawn, cells, wrong, qPrintable(lines.first().mid(1)));
 		CHECK(wrong == 0 && cells == drawn && drawn > 60 && lines.first().count(QLatin1Char(',')) == plotted.size() + 1);
 	};
+	// What can be saved, in this order and no other, each with the values and the rows it will have, and saved so.
+	const auto offers = [&](const char* what, const QStringList& wanted) {
+		traces.countSavings();
+		const auto counted = [&] {
+			const auto all = traces.savings();
+			return std::all_of(all.begin(), all.end(), [](const QVariant& each) { return each.toMap().value(QStringLiteral("rows")).toDouble() >= 0; });
+		};
+		CHECK(await(counted));
+		QStringList names;
+		const auto all = traces.savings();
+		for (const auto& each : all) {
+			const auto entry = each.toMap();
+			const auto name = entry.value(QStringLiteral("what")).toString();
+			names << name;
+			CHECK(traces.saveReadings(name, QUrl::fromLocalFile(target)).isEmpty() && await([&] { return traces.watchTraces().saver()->saving() < 0; }));
+			QFile table(target);
+			CHECK(table.open(QIODevice::ReadOnly | QIODevice::Text));
+			const auto lines = QString::fromUtf8(table.readAll()).trimmed().split(QLatin1Char('\n'));
+			const auto rows = entry.value(QStringLiteral("rows")).toInt(), columns = entry.value(QStringLiteral("values")).toInt();
+			const bool about = entry.value(QStringLiteral("about")).toBool();
+			const auto time = [](const QString& line) { return QDateTime::fromString(line.section(QLatin1Char(','), 0, 0), QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz")).toMSecsSinceEpoch(); };
+			const auto from = entry.value(QStringLiteral("fromUtcMs")).toDouble(), to = entry.value(QStringLiteral("toUtcMs")).toDouble();
+			std::printf("%s, %s: %d values, %s%d rows, and %d are written\n", what, qPrintable(name), columns, about ? "about " : "", rows, int(lines.size()) - 1);
+			CHECK((about ? rows <= lines.size() - 1 && rows > 0 : rows == lines.size() - 1) && lines.first().count(QLatin1Char(',')) == columns + 1);
+			CHECK(double(time(lines.value(1))) >= from - 1 && double(time(lines.last())) <= to + 1);
+		}
+		CHECK(names == wanted);
+	};
+	view.choosePreset(0);
+	const QString inView = QStringLiteral("view"), run = QStringLiteral("run"), every = QStringLiteral("all");
+	offers("all of a run in view, another's beside it", {run, every});
+	view.setShowAll(false);
+	view.setSpanSeconds(1.5);
+	QTest::qWait(100);
+	CHECK(traces.settled());
+	offers("a part of it", {inView, run, every});
 	view.setFromStart(true);
 	same("another run's beside this one's, from the start of each");
 	view.setFromStart(false);
@@ -2390,6 +2428,8 @@ void savedAsDrawn(const QString& root)
 	CHECK(traces.selectAllRuns() && traces.settled() && traces.add(Writer::state).isEmpty());
 	view.setFromStart(false);
 	same("every run");
+	offers("every run, each of its values that was read drawn", {run});
+	CHECK(traces.fileBytes() > 4096);
 }
 // What goes into a file goes there in the background: of a long run the plot says how far it is and has a way out,
 // which leaves nothing; a history writes it for a program that asks, whole, of some values or between two times,
@@ -2636,6 +2676,48 @@ TelemetryWindow {
 	const bool one = lined(1, "the connection steady") && view->property("rawCurves").toInt() == 1;
 	const bool columns = lined(0, "the connection lost each hour") && view->property("rawCurves").toInt() == 0;
 	CHECK(one && columns);
+	{
+		// A step of the keys' cursor is one that is seen, four pixels, where there is a reading in each; at the end it is the last
+		// reading there is. The end on the reference is no span, and what to do is said.
+		auto& graph = *qobject_cast<ux::TraceView*>(view);
+		CHECK(look.selectRun(1) && await([&] { return !look.busy() && !look.loading(); }) && !shows(5));
+		QString failed;
+		const auto heard = QObject::connect(&graph, &ux::TraceView::findFailed, &graph, [&](const QString& words) { failed = words; });
+		graph.setCursorAt(graph.plotArea().center().x());
+		QTest::qWait(100);
+		graph.pinReference();
+		graph.pinEnd();
+		CHECK(!graph.endShown() && failed.startsWith(QStringLiteral("The end stands on the reference.")));
+		const auto from = graph.cursorX();
+		int steps = 0;
+		for (; steps < 10; ++steps)
+			graph.stepCursor(1);
+		QTest::qWait(100);
+		const auto far = graph.cursorX() - from;
+		graph.pinEnd();
+		std::printf("ten steps of the cursor are %.1f pixels, and the end is %s\n", far, graph.endShown() ? "put" : "NOT PUT");
+		CHECK(far >= 38 && far <= 90 && graph.endShown());
+		for (; steps < 2000 && graph.cursorUtcMs() < graph.rightUtcMs() - 1; ++steps)
+			graph.stepCursor(1);
+		CHECK(std::abs(graph.cursorUtcMs() - graph.rightUtcMs()) < 1.5);
+		graph.clearEnd();
+		graph.clearReference();
+		graph.hideCursor();
+		QObject::disconnect(heard);
+		// The hole of twenty minutes says so at any width when it is pointed at, and its words give way in the band.
+		CHECK(look.selectRun(0) && await([&] { return !look.busy() && !look.loading(); }) && !shows(5));
+		graph.setGapLineColor(QColor(0x64, 0x7f, 0x9e));
+		QTest::qWait(150);
+		QStringList words;
+		for (double x = graph.plotArea().left(); x < graph.plotArea().right(); x += 1)
+			if (const auto said = graph.gapWordsAt(x); !said.isEmpty() && !words.contains(said))
+				words << said;
+		std::printf("the holes when pointed at: %s\n", qPrintable(words.join(QStringLiteral(" | "))));
+		CHECK(words.size() >= 4 && std::all_of(words.begin(), words.end(), [](const auto& each) { return each.startsWith(QStringLiteral("Not recorded ")); }));
+		if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+			window->grabWindow().save(shots + QStringLiteral("/qml-holes.png"));
+		graph.setGapLineColor(Qt::transparent);
+	}
 	const bool every = shows(4.5);
 	std::printf("four and a half hours of it, in %d sessions: %s\n", int(look.run().value(QStringLiteral("sessions")).toInt()), every ? "every reading" : "NOT EVERY READING");
 	CHECK(every);
@@ -2680,7 +2762,7 @@ TelemetryWindow {
 		good = right && good;
 	};
 	const auto title = apart(7);
-	says("a run of a week", title == QStringLiteral("%1 %2 to %3 %4 \u00b7 7 days").arg(day(0) + start.toString(QStringLiteral(" yyyy")), start.toString(QStringLiteral("HH:mm")),
+	says("a run of a week", title == QStringLiteral("%1 %2 to %3 %4, 7 days").arg(day(0) + start.toString(QStringLiteral(" yyyy")), start.toString(QStringLiteral("HH:mm")),
 	                                    day(7) + start.toString(QStringLiteral(" yyyy")), start.toString(QStringLiteral("HH:mm"))), title);
 	for (const bool fromStart : {true, false})
 		for (const int width : {1000, 340}) {
@@ -2711,6 +2793,30 @@ TelemetryWindow {
 	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
 		window->grabWindow().save(shots + QStringLiteral("/qml-week.png"));
 	plot->setProperty("measuring", false);
+	{
+		auto& graph = *qobject_cast<ux::TraceView*>(view);
+		const auto frame = [&] {
+			graph.update();
+			QTest::qWait(120);
+		};
+		// Three hours of the fourth day: the first label says whose they are, and the day goes from midnight to midnight.
+		const auto midnight = [&](int after) { return double(start.date().addDays(after).startOfDay().toMSecsSinceEpoch()); };
+		graph.setDated(true);
+		graph.showBetween(midnight(4) + 9 * 3'600'000.0, midnight(4) + 12 * 3'600'000.0);
+		frame();
+		auto days = graph.dayLabels();
+		const auto first = graph.timeLabels().value(0);
+		says("  three hours of a day", days.size() == 1 && first.endsWith(QLatin1Char('\n') + day(4)) && days[0].toMap().value(QStringLiteral("utcMs")).toDouble() == midnight(4) &&
+		                                     days[0].toMap().value(QStringLiteral("untilUtcMs")).toDouble() == midnight(5) &&
+		                                     graph.timeLabelRects().value(0).toRectF().contains(days[0].toMap().value(QStringLiteral("rect")).toRectF()),
+		     QString(first).replace(QLatin1Char('\n'), QLatin1Char(' ')));
+		graph.showBetween(midnight(4), midnight(5));
+		frame();
+		says("  the whole of it", std::abs(graph.rightUtcMs() - midnight(5)) < 2 && std::abs(graph.spanSeconds() * 1000 - (midnight(5) - midnight(4))) < 2,
+		     QDateTime::fromMSecsSinceEpoch(qint64(graph.rightUtcMs())).toString(QStringLiteral("d MMM HH:mm")));
+		graph.choosePreset(0);
+		graph.setDated(false);
+	}
 	for (const int days : {20, 60, 400}) {
 		const auto said = apart(days);
 		const bool clear = apartLabels();
@@ -3214,6 +3320,24 @@ TelemetryWindow {
 	            int(past.watchTraces().pauses().size()), qPrintable(entry(0).value(QStringLiteral("title")).toString()),
 	            qPrintable(entry(0).value(QStringLiteral("detail")).toString()));
 	CHECK(again && entry(0).value(QStringLiteral("sessions")).toInt() == broken + 1 && past.runIndex() == 0);
+	// Each break with its times and why: the connection, but for the last one, which was another choice of values.
+	{
+		const auto holes = entry(0).value(QStringLiteral("breaks")).toList();
+		const auto& pauses = past.watchTraces().pauses();
+		const auto anchor = past.watchTraces().anchor();
+		bool same = holes.size() == broken && int(pauses.size()) == broken && entry(0).value(QStringLiteral("wrongs")).toInt() == 0;
+		for (int i = 0; same && i < broken; ++i) {
+			const auto hole = holes[i].toMap();
+			const auto why = i < broken - 1 ? QStringLiteral("no connection") : QString();
+			const auto from = double(anchor.utcMs) + double(pauses[std::size_t(i)].fromNs - anchor.monotonicNs) / 1e6;
+			same = hole.value(QStringLiteral("why")).toString() == why && !hole.value(QStringLiteral("wrong")).toBool() &&
+			       hole.value(QStringLiteral("toUtcMs")).toDouble() > hole.value(QStringLiteral("fromUtcMs")).toDouble() &&
+			       std::abs(hole.value(QStringLiteral("fromUtcMs")).toDouble() - from) < 5 && pauses[std::size_t(i)].why == why && !pauses[std::size_t(i)].wrong;
+		}
+		CHECK(same && entry(0).value(QStringLiteral("detail")).toString().startsWith(QStringLiteral("5 breaks, ")) &&
+		      entry(0).value(QStringLiteral("detail")).toString().endsWith(QStringLiteral(" in all: no connection")) &&
+		      entry(0).value(QStringLiteral("tooltip")).toString().contains(QStringLiteral("\nNot recorded:\n")));
+	}
 	// Another run begins: it is followed, and the one before is an entry to go back to, whole.
 	CHECK(session.open() && await([&] { return runs(past) == 2 && past.runIndex() == 0 && shown(past) != run && drawn(past, volts).readings > 3; }));
 	CHECK(past.watchTraces().pauses().empty());
@@ -3303,6 +3427,8 @@ TelemetryWindow {
 	const auto since = recorder.stoppedUtcMs();
 	const auto saved = recorder.saved();
 	CHECK(await([&] { return !look.busy() && std::abs(drawn().last - since) < 2; }));
+	std::printf("stopped: %d of %.0f readings drawn, %d run, \"%s\", \"%s\"\n", drawn().readings, saved, int(look.runs().size()),
+	            qPrintable(run().value(QStringLiteral("title")).toString()), qPrintable(run().value(QStringLiteral("detail")).toString()));
 	CHECK(look.runs().size() == 1 && !run().value(QStringLiteral("unclean")).toBool() && saved > 0 && drawn().readings == int(saved));
 	// Tried again, and now it may not be written: the same stop, since the same time.
 	SlowDriver::failCode = 8;
@@ -3323,6 +3449,14 @@ TelemetryWindow {
 	SlowDriver::failCode = 0;
 	CHECK(session.open() && await([&] { return recorder.recording(); }, 15000) && recorder.runId() == id && problems->rowCount() == 0);
 	CHECK(await([&] { return look.watchTraces().pauses().size() == 2; }) && drawn().first == began && look.runs().size() == 1);
+	{
+		const auto holes = run().value(QStringLiteral("breaks")).toList();
+		std::printf("the list: %s; %s\n", qPrintable(run().value(QStringLiteral("title")).toString()), qPrintable(run().value(QStringLiteral("detail")).toString()));
+		CHECK(holes.size() == 2 && run().value(QStringLiteral("wrongs")).toInt() == 2 && holes[0].toMap().value(QStringLiteral("wrong")).toBool() &&
+		      holes[0].toMap().value(QStringLiteral("why")).toString() == QStringLiteral("the file could not be written, it was read-only") &&
+		      holes[1].toMap().value(QStringLiteral("why")).toString() == QStringLiteral("another program held the file"));
+		CHECK(look.watchTraces().pauses()[0].wrong && look.watchTraces().pauses()[1].why == QStringLiteral("another program held the file"));
+	}
 	// Told to stop, it is over, whatever was in its way; and what comes then is another run.
 	SlowDriver::failCode = 13;
 	CHECK(away(QStringLiteral("the disk is full"), "full once more"));
@@ -3353,6 +3487,58 @@ TelemetryWindow {
 	}
 	std::printf("why its sessions began: %s\n", qPrintable(reasons.join(QStringLiteral(", "))));
 	CHECK(reasons == QStringList({QStringLiteral("admission"), QStringLiteral("stopped:readonly"), QStringLiteral("stopped:locked")}));
+}
+// Another program records into the file: its run is the newest and is still going on, is followed as one's own, and is
+// said to be another's. Ended by it, it has an end; its program gone without one, it was cut short.
+void recordedElsewhere(const QString& root)
+{
+	const auto folder = QFileInfo(root).canonicalFilePath(), file = QStringLiteral("elsewhere.sqlite");
+	Writer before(folder, file, 0, 2, QStringLiteral("Run"));
+	CHECK(before.starts() && before.reads(20) && before.ends());
+	for (const bool ends : {true, false}) {
+		QProcess other;
+		other.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--writer"), folder, file});
+		CHECK(other.waitForStarted() && await([&] { return other.canReadLine(); }, 30000));
+		ux::TelemetryHistory past;
+		ux::TelemetryHistoryTraces look;
+		look.setHistory(&past);
+		look.setPaths({Writer::number});
+		past.setFile(QDir(folder).filePath(file));
+		const auto run = [&] { return look.runs().value(0).toMap(); };
+		CHECK(await([&] { return run().value(QStringLiteral("elsewhere")).toBool() && look.writing() && look.watchTraces().count(Writer::number) > 0; }, 30000));
+		const auto drawn = look.watchTraces().count(Writer::number);
+		const bool grows = await([&] { return look.watchTraces().count(Writer::number) > drawn + 5; }, 10000);
+		std::printf("another program is at it: \"%s\", \"%s\", %s\n", qPrintable(run().value(QStringLiteral("title")).toString()),
+		            qPrintable(run().value(QStringLiteral("detail")).toString()), grows ? "it grows" : "IT STANDS STILL");
+		CHECK(grows && run().value(QStringLiteral("title")).toString().endsWith(QStringLiteral(" to now")) &&
+		      run().value(QStringLiteral("detail")).toString() == QStringLiteral("Another program is recording it") && !run().value(QStringLiteral("unclean")).toBool());
+		if (ends)
+			other.closeWriteChannel();
+		else
+			other.kill();
+		CHECK(other.waitForFinished(30000));
+		CHECK(await([&] { return !look.writing() && !run().value(QStringLiteral("elsewhere")).toBool(); }, 15000));
+		std::printf("  and then: \"%s\", \"%s\"\n", qPrintable(run().value(QStringLiteral("title")).toString()), qPrintable(run().value(QStringLiteral("detail")).toString()));
+		CHECK(run().value(QStringLiteral("unclean")).toBool() == !ends &&
+		      run().value(QStringLiteral("detail")).toString().startsWith(QStringLiteral("Cut short: program or computer stopped. All until ")) == !ends);
+	}
+}
+// The other program: a reading every 50 ms until nobody speaks to it any more.
+int writesElsewhere(const QString& folder, const QString& file)
+{
+	Writer run(folder, file, 24 + int(QDateTime::currentMSecsSinceEpoch() % 1000), 2, QStringLiteral("Run"));
+	if (!run.starts() || !run.reads(5))
+		return 1;
+	std::printf("writing\n");
+	std::atomic<bool> over = false;
+	std::thread hears([&over] {
+		while (std::getchar() != EOF) {}
+		over = true;
+	});
+	while (!over && run.reads(1))
+		QTest::qWait(50);
+	hears.join();
+	return run.ends() ? 0 : 1;
 }
 // What a plot of one's own (TelemetryHistoryTraces) declares is drawn of every run that has it, a run
 // that comes while every run is shown included. What a person takes off stays off, in whatever run is
@@ -3572,6 +3758,7 @@ int main(int argc, char** argv)
 	    {"again", inFolder(startedAgain)},
 	    {"breaks", inFolder(breaks)},
 	    {"stopped", inFolder(stoppedByItself)},
+	    {"elsewhere", inFolder(recordedElsewhere)},
 	    {"back", ofMany(backAndForth)},
 	    {"one", ofMany([](const ManyValues& of) { goneWhileRead(of, false); })},
 	    {"all", ofMany([](const ManyValues& of) { goneWhileRead(of, true); })},
@@ -3606,6 +3793,8 @@ int main(int argc, char** argv)
 	    {"gained-whole", wholly(inFolder(gainedBetween))},
 	    {"fails-whole", wholly(ofMany([](const ManyValues& of) { fewReadings(of); readFails(of); }))},
 	};
+	if (const auto given = application.arguments(); given.value(1) == QStringLiteral("--writer"))
+		return writesElsewhere(given.value(2), given.value(3));
 	// One by its name; all of them, one after the other, without one; --list says the names.
 	const auto only = application.arguments().value(1);
 	int ran = 0;

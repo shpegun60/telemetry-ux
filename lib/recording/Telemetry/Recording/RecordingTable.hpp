@@ -22,7 +22,8 @@ namespace telemetry::recording::detail {
 // merged as they come.
 class TableWork final {
 public:
-    explicit TableWork(HistoryTable table) : asked_(std::move(table)) {}
+    // counts: only how many rows there would be.
+    TableWork(HistoryTable table, bool counts) : asked_(std::move(table)), counts_(counts) {}
     // Some 20 ms of it, inside a read transaction: there is more; it is written, or there was
     // nothing to write (result has the rows); or it was cancelled on its way. It throws what the
     // reader's statements throw. The file is let go unfinished with this.
@@ -82,7 +83,8 @@ private:
     qint64 second_ = -1;
     QByteArray secondText_;
     QElapsedTimer told_;
-    bool prepared_ = false;
+    void countRows(QSqlDatabase& db, const Session& session, qint64 batches);
+    bool prepared_ = false, counts_ = false, about_ = false;
 };
 } // namespace telemetry::recording::detail
 #endif

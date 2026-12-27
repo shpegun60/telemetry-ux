@@ -30,6 +30,15 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - In C++: `RecordingStore::start()` with the `runId` of a run that is in the file adds a session to it, where it failed; `HistoryRun::reason` says why a session began.
 - **What was recorded, as a panel:** `TelemetryHistoryPanel { history: past; paths: ["room/Temperature"] }` is the plot of a recording with its runs to
   choose from and *+ Value*, as the Telemetry Client's Trend has them.
+- **The list of runs says more:** where each break was and why (`breaks` of an entry of `runs`), that a run was cut short and until when its readings
+  are there, and that another program is recording it. Such a run grows on the plot as one's own does; it was called "ended unexpectedly".
+- **A step of the plot's cursor by the keys is one that can be seen:** a reading, or as many as take four pixels. In a week it was a reading, some nine presses for a
+  pixel. And *Measure* takes no span of 0 s any more: the end put on the reference says what to do instead.
+- `TelemetryHistory.size` says how large the file is, `TelemetryHistoryTraces.missing` that there is none. `RecordedTraces` says what of a recording can be
+  saved, with its rows (`savings`, `countSavings()`), and saves it (`saveReadings()`).
+- For a `TracePlot` of a program's own there is, each off by itself: bands that are seen however short they are and say why nothing was recorded (`gapLineColor`
+  and `gapWrongColor` of its `view`, `WatchTraces::Pause::why`), days under the graph that are links (`length`, `view.dated`), saving that the host
+  offers (`savings`, `savingRequested`), a way out beside a message (`messageLink`), and a line of the host's own under the first (`below`).
 - For a `TracePlot` of a program's own that shows a recording: `WatchTraces.saver` says who writes it (`RecordedTraces` does by itself), and
   `saveValuesTo()` then returns when it has begun; what is said comes when it is there. A few readings are waited for, a quarter of a second at most.
 

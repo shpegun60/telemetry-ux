@@ -511,7 +511,8 @@ void historyLife(End end, const char* what, const QString& folder)
 		return std::count_if(all.cbegin(), all.cend(), [](const auto& look) { return !look->actor->acted(); });
 	};
 	View view;
-	const std::array<std::function<void(Look&, int)>, 9> steps{
+	const auto table = QDir(folder).filePath(QStringLiteral("readings.csv"));
+	const std::array<std::function<void(Look&, int)>, 10> steps{
 	    [&](Look& look, int) {
 		    if (look.history)
 			    look.history->setRecorder(recorder.get());
@@ -527,6 +528,10 @@ void historyLife(End end, const char* what, const QString& folder)
 	    [&](Look& look, int round) {
 		    if (look.traces)
 			    look.traces->setView(round % 2 ? &view : nullptr);
+	    },
+	    [&](Look& look, int) {
+		    if (look.history)
+			    (void)look.history->saveValues(table);
 	    },
 	    [](Look& look, int) {
 		    if (look.traces)

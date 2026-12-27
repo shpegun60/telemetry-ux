@@ -119,6 +119,9 @@ struct HistoryColumns {
     void clear() { monotonicNs.clear(); values.clear(); flags.clear(); }
     static HistoryPoint::Gap gap(quint8 flags) { return HistoryPoint::Gap((flags >> 2) & 7); }
 };
+// Who has the recording open for writing: nobody, this program, or another one, on another
+// computer too. May still change.
+enum class HistoryWriter { None, ThisProgram, Another };
 struct HistoryResult {
     quint64 token = 0, generation = 0;
     quint32 lane = 0; // the consumer's lane it was asked on
@@ -143,6 +146,8 @@ struct HistoryResult {
     QVector<HistoryRun> runs{};
     int sessionsListed = 0;
     bool sessionsTruncated = false;
+    // Of the Catalog without paths, where a run of it is open: who writes it now.
+    HistoryWriter writer = HistoryWriter::None;
     // Of a table (HistoryReader::write): its rows, without the head, and the size of its file.
     qint64 rows = 0, bytes = 0;
 };
@@ -213,6 +218,10 @@ public:
     // with nothing to write (error empty, rows 0) no file is left, and one that was there stays as it
     // was. The token, or 0 when it was refused. May still change.
     quint64 write(QObject* consumer, HistoryTable table, Progress progress, Delivery done, quint32 lane = 0);
+    // How many rows that table would have, target unused: rows of the result, and truncated where
+    // it is about so many, for values that were read apart make more rows than one of them has.
+    // May still change.
+    quint64 count(QObject* consumer, HistoryTable table, Delivery done, quint32 lane = 0);
     // Waits for a query or a table to be finished, so long at most, and says whether it is; its result
     // still comes through the consumer's queue. For what is short and has to be there when the call
     // returns. May still change.
@@ -247,6 +256,7 @@ private:
         std::function<void()> done;
     };
     static void run(const std::shared_ptr<Shared>& shared, HistoryReader* owner);
+    quint64 begin(QObject* consumer, HistoryTable table, bool counts, Progress progress, Delivery done, quint32 lane);
     quint64 enqueue(QObject* consumer, std::shared_ptr<Job> job, Delivery done, Progress progress, quint32 lane);
     void deliver(quint64 token, HistoryResult result);
     void told(quint64 token, double done, qint64 rows);

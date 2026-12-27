@@ -2,6 +2,7 @@
 #include "RecordedTraces.hpp"
 #include <Telemetry/Recording/LocalPath.hpp>
 #include <Telemetry/Telling.hpp>
+#include <Telemetry/UX/TraceView.hpp>
 #include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
@@ -23,6 +24,7 @@ constexpr quint32 catalogLane = 0;
 // Past every curve's: the values of the session chosen, those of another one, the parts of
 // what is plotted across every run.
 constexpr quint32 chosenLane = 0xfffffff0, otherLane = 0xfffffff1, partsLane = 0xfffffff2;
+constexpr quint32 countLane = 0xfffffff4; // three of them: what can be saved
 constexpr int pagePoints = 4096;
 // Between a value's path and the run in a part's key: a unit separator never appears in a path.
 constexpr QChar partMark{0x1f};
@@ -174,6 +176,16 @@ QString longDurationWords(qint64 ms)
         return durationWords(ms);
     return rest ? RecordedTraces::tr("%1 days %2 h").arg(days).arg(rest) : RecordedTraces::tr("%1 days").arg(days);
 }
+// "Yesterday 07:05 to 22:40", "16 Dec 08:00 to 23 Dec 08:00": the day of both where they are not
+// one, the seconds where a minute would say nothing.
+QString spanWords(qint64 fromUtcMs, qint64 toUtcMs)
+{
+    const auto from = QDateTime::fromMSecsSinceEpoch(fromUtcMs), to = QDateTime::fromMSecsSinceEpoch(toUtcMs);
+    const bool oneDay = from.date() == to.date();
+    const auto form = oneDay && toUtcMs - fromUtcMs < 120'000 ? QStringLiteral("HH:mm:ss") : QStringLiteral("HH:mm");
+    return RecordedTraces::tr("%1 %2 to %3").arg(dayWords(from.date(), false), from.toString(form),
+                                                 (oneDay ? QString() : dayWords(to.date(), true) + u' ') + to.toString(form));
+}
 // "14 min 51 s", "42 s", "2 h 5 min 3 s".
 QString exactDuration(qint64 ms)
 {
@@ -311,6 +323,7 @@ void RecordedTraces::clear()
     rowOf_.clear();
     firstRows_.clear();
     only_.clear();
+    elsewhere_.clear();
     runIndex_ = -1;
     relative_.clear();
     database_.clear();
@@ -449,6 +462,9 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         return;
     }
     problem_.clear();
+    // Of the newest run that is open: an older one was left so.
+    const auto newestOpen = std::find_if(result.runs.cbegin(), result.runs.cend(), [](const HistoryRun& run) { return run.state == QStringLiteral("open"); });
+    elsewhere_ = result.writer == HistoryWriter::Another && newestOpen != result.runs.cend() && newestOpen->runId != openRun_ ? newestOpen->runId : QString();
     const auto* before = chosen();
     const QString previousRun = before ? before->runId : QString();
     const qint64 previousSession = before ? before->session : 0;
@@ -645,6 +661,7 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
         row.runId = run.runId;
         row.session = run.session;
         row.state = run.state;
+        row.reason = run.reason;
         row.runUtcMs = run.utcMs;
         row.originNs = run.monotonicOriginNs;
         row.sessionUtcMs = run.sessionUtcMs;
@@ -665,7 +682,8 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
 bool RecordedTraces::laid(const HistorySeries& series) const
 {
     return std::any_of(overlays_.begin(), overlays_.end(), [&](const auto& overlay) {
-        return overlay.second.session == series.session && overlay.second.path == pathOf(series) && overlay.second.runId == series.runId;
+        return (!overlay.second.session || overlay.second.session == series.session) && overlay.second.path == pathOf(series) &&
+               overlay.second.runId == series.runId;
     });
 }
 
@@ -701,11 +719,27 @@ int RecordedTraces::runIndex() const
     return -1;
 }
 
-bool RecordedTraces::covered() const
+bool RecordedTraces::covered(const QString& run) const
 {
-    return whole_ || (!only_.isEmpty() && std::all_of(runs_.begin(), runs_.end(), [this](const RunRow& row) {
-                          return row.runId != only_ || known(row);
-                      }));
+    return whole_ || (!run.isEmpty() && std::all_of(runs_.begin(), runs_.end(), [&](const RunRow& row) { return row.runId != run || known(row); }));
+}
+
+bool RecordedTraces::inParts(const QString& path) const
+{
+    const auto laid = overlays_.find(path);
+    return byParts_ && (laid == overlays_.end() || !laid->second.session);
+}
+
+QString RecordedTraces::recordedPath(const QString& path) const
+{
+    const auto laid = overlays_.find(path);
+    return laid == overlays_.end() ? path : laid->second.path;
+}
+
+bool RecordedTraces::partsKnown(const QString& path) const
+{
+    const auto laid = overlays_.find(path);
+    return parts_.contains(recordedPath(path)) || covered(laid == overlays_.end() ? only_ : laid->second.runId);
 }
 
 bool RecordedTraces::written(const HistorySeries& series) const
@@ -771,7 +805,7 @@ void RecordedTraces::readLaid()
     if (!asked_.isEmpty())
         return;
     for (const auto& [key, overlay] : overlays_)
-        if (const auto* row = runOf(overlay.runId, overlay.session); row && gained(row->key)) {
+        if (const auto* row = overlay.session ? runOf(overlay.runId, overlay.session) : newestOf(overlay.runId); row && gained(row->key)) {
             readValues(*row, false);
             return;
         }
@@ -867,7 +901,7 @@ void RecordedTraces::readParts(QStringList paths)
             // The file may have more sessions than are listed: a run's clock and its time of day are
             // the list's, and without them its readings have no place on the axis (catalogLimited).
             for (const auto& series : std::as_const(result.seriesList))
-                if (const auto key = sessionKey(series.runId, series.session); rowOf_.contains(key) && !known_.contains(key) && !laid(series))
+                if (const auto key = sessionKey(series.runId, series.session); rowOf_.contains(key) && !known_.contains(key))
                     catalog_.push_back(series);
             for (const auto& [key, last] : in.asKeyValueRange())
                 if (!known_.contains(key))
@@ -905,7 +939,8 @@ void RecordedTraces::dropParts(const QStringList& paths)
             session = series.session;
             key = sessionKey(run, session);
         }
-        if (known_.contains(key) || (!paths.isEmpty() && !paths.contains(pathOf(series))) || laid(series))
+        // A laid value's stay but where they are read anew.
+        if (known_.contains(key) || (paths.isEmpty() ? laid(series) : !paths.contains(pathOf(series))))
             kept.push_back(std::move(series));
     }
     catalog_ = std::move(kept);
@@ -919,6 +954,13 @@ const RecordedTraces::RunRow* RecordedTraces::chosen() const
 const HistorySeries* RecordedTraces::seriesOf(const QString& path) const
 {
     if (const auto found = overlays_.find(path); found != overlays_.end()) {
+        if (!found->second.session) {
+            const HistorySeries* newest = nullptr;
+            for (const auto* series : partsOf(path))
+                if (!newest || series->session > newest->session)
+                    newest = series;
+            return newest;
+        }
         for (const auto& series : catalog_)
             if (series.runId == found->second.runId && series.session == found->second.session &&
                 pathOf(series) == found->second.path)
@@ -946,8 +988,10 @@ const HistorySeries* RecordedTraces::seriesOf(const QString& path) const
 std::vector<const HistorySeries*> RecordedTraces::partsOf(const QString& path) const
 {
     std::vector<const HistorySeries*> parts;
+    const auto laid = overlays_.find(path);
+    const auto recorded = recordedPath(path);
     for (const auto& series : catalog_)
-        if (among(series.runId) && pathOf(series) == path)
+        if ((laid == overlays_.end() ? among(series.runId) : series.runId == laid->second.runId) && pathOf(series) == recorded)
             parts.push_back(&series);
     return parts;
 }
@@ -1002,13 +1046,118 @@ QVariantMap RecordedTraces::listAllRuns() const
             {QStringLiteral("recording"), recording}};
 }
 
-QVariantList RecordedTraces::listRuns() const
+QString RecordedTraces::whyOf(const QString& reason, bool* wrong)
+{
+    const bool stopped = reason.startsWith(QStringLiteral("stopped:"));
+    if (wrong)
+        *wrong = stopped;
+    if (reason == QStringLiteral("connection"))
+        return tr("no connection");
+    if (!stopped)
+        return {};
+    const auto what = QStringView(reason).mid(8);
+    return what == u"full"       ? tr("the disk was full")
+           : what == u"readonly" ? tr("the file could not be written, it was read-only")
+           : what == u"locked"   ? tr("another program held the file")
+           : what == u"slow"     ? tr("the disk did not keep up")
+                                 : tr("the file could not be written");
+}
+
+QVariantList RecordedTraces::listWhole() const
 {
     QVariantList out;
     for (int index = 0, at = rowAt(0); at >= 0; at = rowAt(++index)) {
+        // The sessions of a run lie together, the newest first.
         const auto& row = runs_[std::size_t(at)];
-        // A run whole says how many sessions it has and not which of them it is.
-        const bool several = wholeRuns_ && row.sessions > 1;
+        const auto utc = [&row](qint64 ns) { return row.runUtcMs + (ns - row.originNs) / 1'000'000; };
+        QVariantList breaks;
+        QStringList told, causes;
+        qint64 between = 0;
+        int wrongs = 0;
+        const RunRow* later = nullptr;
+        for (std::size_t i = std::size_t(at); i < runs_.size() && runs_[i].runId == row.runId; ++i) {
+            const auto& session = runs_[i];
+            if (session.sessionLastNs <= 0)
+                continue;
+            const auto from = utc(session.sessionLastNs), to = later ? utc(later->sessionFirstNs) : 0;
+            if (later && to > from) {
+                bool wrong = false;
+                const auto why = whyOf(later->reason, &wrong);
+                wrongs += wrong;
+                if (!why.isEmpty() && !causes.contains(why))
+                    causes.prepend(why);
+                between += to - from;
+                breaks.prepend(QVariantMap{{QStringLiteral("fromUtcMs"), double(from)}, {QStringLiteral("toUtcMs"), double(to)},
+                                           {QStringLiteral("why"), why}, {QStringLiteral("wrong"), wrong}});
+            }
+            later = &session;
+        }
+        // The oldest of them first, as they were.
+        constexpr int most = 6;
+        for (const auto& each : std::as_const(breaks)) {
+            const auto one = each.toMap();
+            const auto times = spanWords(one.value(QStringLiteral("fromUtcMs")).toLongLong(), one.value(QStringLiteral("toUtcMs")).toLongLong());
+            const auto why = one.value(QStringLiteral("why")).toString();
+            if (told.size() < most)
+                told << (why.isEmpty() ? times : tr("%1: %2").arg(times, why));
+        }
+        const qint64 endUtc = row.any ? utc(row.lastNs) : row.runUtcMs;
+        const bool elsewhere = !elsewhere_.isEmpty() && row.runId == elsewhere_;
+        const bool recording = !elsewhere && !liveRun_.isEmpty() && row.runId == liveRun_;
+        const bool ended = row.state == QStringLiteral("closed") || row.state == QStringLiteral("backpressure");
+        // This program's own while it waits for the device or for the disk: nothing has ended.
+        const bool waits = !recording && !elsewhere && !openRun_.isEmpty() && row.runId == openRun_;
+        const bool cut = !recording && !elsewhere && !waits && !ended;
+        const auto start = QDateTime::fromMSecsSinceEpoch(row.runUtcMs), end = QDateTime::fromMSecsSinceEpoch(endUtc);
+        const auto day = dayWords(start.date(), false), hm = start.toString(QStringLiteral("HH:mm"));
+        const auto title = recording || elsewhere ? tr("%1 %2 to now").arg(day, hm)
+                                                  : tr("%1, %2").arg(spanWords(row.runUtcMs, endUtc), longDurationWords(endUtc - row.runUtcMs));
+        QStringList detail;
+        if (recording)
+            detail << tr("Recording");
+        if (elsewhere)
+            detail << tr("Another program is recording it");
+        if (waits)
+            detail << (openStop_.isEmpty() ? tr("Goes on when the device is back") : tr("Not recording: %1").arg(openStop_));
+        if (cut)
+            detail << tr("Cut short: program or computer stopped. All until %1 is there").arg(end.toString(QStringLiteral("HH:mm")));
+        if (!breaks.isEmpty())
+            detail << (breaks.size() == 1 ? tr("1 break of %1").arg(longDurationWords(between))
+                                          : tr("%1 breaks, %2 in all").arg(breaks.size()).arg(longDurationWords(between))) +
+                          (causes.isEmpty() ? QString() : QStringLiteral(": ") + causes.join(QStringLiteral(", ")));
+        auto tooltip = title;
+        if (!told.isEmpty())
+            tooltip += u'\n' + tr("Not recorded:") + u'\n' + told.join(u'\n');
+        if (breaks.size() > told.size())
+            tooltip += u'\n' + tr("and %1 more").arg(breaks.size() - told.size());
+        out.push_back(QVariantMap{{QStringLiteral("key"), row.runId},
+                                  {QStringLiteral("runId"), row.runId},
+                                  {QStringLiteral("session"), row.session},
+                                  {QStringLiteral("sessions"), row.sessions},
+                                  {QStringLiteral("label"), tr("%1 %2").arg(day, hm)},
+                                  {QStringLiteral("name"), tr("%1 %2").arg(dayWords(start.date(), true), hm)},
+                                  {QStringLiteral("title"), title},
+                                  {QStringLiteral("detail"), detail.join(QStringLiteral(". "))},
+                                  {QStringLiteral("tooltip"), tooltip},
+                                  {QStringLiteral("recording"), recording},
+                                  {QStringLiteral("elsewhere"), elsewhere},
+                                  {QStringLiteral("waits"), waits},
+                                  {QStringLiteral("breaks"), breaks},
+                                  {QStringLiteral("wrongs"), wrongs},
+                                  {QStringLiteral("any"), row.any},
+                                  {QStringLiteral("unclean"), cut},
+                                  {QStringLiteral("startUtcMs"), double(row.runUtcMs)},
+                                  {QStringLiteral("endUtcMs"), double(endUtc)}});
+    }
+    return out;
+}
+
+QVariantList RecordedTraces::listRuns() const
+{
+    if (wholeRuns_)
+        return listWhole();
+    QVariantList out;
+    for (const auto& row : runs_) {
         const auto start = QDateTime::fromMSecsSinceEpoch(row.runUtcMs);
         const qint64 endUtc = row.any ? row.runUtcMs + (row.lastNs - row.originNs) / 1'000'000 : row.runUtcMs;
         const auto end = QDateTime::fromMSecsSinceEpoch(endUtc);
@@ -1017,7 +1166,7 @@ QVariantList RecordedTraces::listRuns() const
         const bool unclean = !recording && row.runId != openRun_ && row.state != QStringLiteral("closed");
         const auto day = dayWords(start.date(), false), hm = start.toString(QStringLiteral("HH:mm"));
         const auto shortRun = row.runId.left(8);
-        const auto label = row.sessions > 1 && !several ? tr("%1 %2 · session %3").arg(day, hm).arg(row.session) : tr("%1 %2").arg(day, hm);
+        const auto label = row.sessions > 1 ? tr("%1 %2 · session %3").arg(day, hm).arg(row.session) : tr("%1 %2").arg(day, hm);
         // The day it ended, where that is another.
         const auto ended = end.date() == start.date() ? QString() : dayWords(end.date(), true) + u' ';
         QString title = recording ? tr("%1 %2 – now · Recording").arg(day, hm)
@@ -1028,22 +1177,21 @@ QVariantList RecordedTraces::listRuns() const
         if (unclean)
             title += tr(" · ended unexpectedly");
         const auto from = tr("%1 %2").arg(dayWords(start.date(), true), start.toString(QStringLiteral("HH:mm:ss")));
-        const auto of = several ? tr("%1 sessions").arg(row.sessions) : tr("session %1 of %2").arg(row.session).arg(row.sessions);
+        const auto of = tr("session %1 of %2").arg(row.session).arg(row.sessions);
         auto tooltip = recording ? tr("Run %1, %2, recording now, %3").arg(shortRun, from, of)
                                  : tr("Run %1, %2 to %3 (%4), %5")
                                        .arg(shortRun, from, ended + end.toString(QStringLiteral("HH:mm:ss")), exactDuration(endUtc - row.runUtcMs), of);
         if (unclean)
             tooltip += tr("; it ended unexpectedly");
         tooltip += tr("\nFile: %1").arg(database_);
-        out.push_back(QVariantMap{{QStringLiteral("key"), wholeRuns_ ? row.runId : row.key},
+        out.push_back(QVariantMap{{QStringLiteral("key"), row.key},
                                   {QStringLiteral("runId"), row.runId},
                                   {QStringLiteral("session"), row.session},
                                   {QStringLiteral("sessions"), row.sessions},
                                   {QStringLiteral("label"), label},
                                   {QStringLiteral("name"), tr("%1 %2").arg(dayWords(start.date(), true), hm)},
                                   {QStringLiteral("title"), title},
-                                  {QStringLiteral("detail"), (several ? tr("%1 sessions · %2").arg(row.sessions)
-                                                                      : tr("session %1 · %2").arg(row.session)).arg(shortRun)},
+                                  {QStringLiteral("detail"), tr("session %1 · %2").arg(row.session).arg(shortRun)},
                                   {QStringLiteral("tooltip"), tooltip},
                                   {QStringLiteral("recording"), recording},
                                   {QStringLiteral("any"), row.any},
@@ -1130,9 +1278,9 @@ bool RecordedTraces::loading() const
         return false;
     if (waiting() || restoring())
         return true;
-    if (byParts_ && !covered())
+    if (byParts_ && !whole_)
         for (const auto paths = traces_.plotted(); const auto& path : paths)
-            if (!parts_.contains(path) && !overlays_.count(path))
+            if (inParts(path) && !partsKnown(path))
                 return true;
     for (const auto& [path, curve] : curves_)
         if (!curve.loaded)
@@ -1473,7 +1621,11 @@ void RecordedTraces::setRunGaps()
     // Each run's readings, all its sessions together, on the axis's clock; with whole runs
     // each session's. The catalogue's times are near enough for a list; a drawn value's own
     // are exact (loadWhole), and no band lies over a reading that is drawn.
-    std::vector<std::pair<qint64, qint64>> spans;
+    struct Span {
+        qint64 first, second;
+        const RunRow* row;
+    };
+    std::vector<Span> spans;
     QHash<QString, std::pair<qint64, qint64>> drawn;
     for (const auto& [key, curve] : curves_)
         if (curve.series.firstSampleNs > 0) {
@@ -1496,13 +1648,18 @@ void RecordedTraces::setRunGaps()
             last = std::max(last, exact->second);
         }
         const qint64 shift = runShift(row);
-        spans.emplace_back(first + shift, last + shift);
+        spans.push_back({first + shift, last + shift, &row});
     }
-    std::sort(spans.begin(), spans.end());
+    std::sort(spans.begin(), spans.end(), [](const Span& a, const Span& b) { return std::pair(a.first, a.second) < std::pair(b.first, b.second); });
     std::deque<WatchTraces::Pause> gaps;
     for (std::size_t i = 0; i < spans.size(); ++i) {
-        if (i > 0 && spans[i].first > spans[i - 1].second)
-            gaps.push_back({spans[i - 1].second, spans[i].first, WatchTraces::PauseReason::NotRecorded});
+        if (i > 0 && spans[i].first > spans[i - 1].second) {
+            WatchTraces::Pause gap{spans[i - 1].second, spans[i].first, WatchTraces::PauseReason::NotRecorded, {}, false};
+            // Between two sessions of a run the file says why; between two runs nobody recorded.
+            if (wholeRuns_ && spans[i].row->runId == spans[i - 1].row->runId)
+                gap.why = whyOf(spans[i].row->reason, &gap.wrong);
+            gaps.push_back(std::move(gap));
+        }
         // Runs that overlap are one stretch.
         if (i > 0)
             spans[i].second = std::max(spans[i].second, spans[i - 1].second);
@@ -1583,15 +1740,15 @@ void RecordedTraces::reconcile()
     }
     QStringList missing, unread;
     for (const auto& path : plotted) {
-        const bool own = !overlays_.count(path);
         // Whether the run has it is not known yet.
-        if (waiting() && own && !byParts_)
+        if (waiting() && !byParts_ && !overlays_.count(path))
             continue;
-        if (byParts_ && own && !partsKnown(path)) {
+        const bool apart = inParts(path);
+        if (apart && !partsKnown(path)) {
             unread << path;
             continue;
         }
-        if (byParts_ && own) {
+        if (apart) {
             // A part for each run and session that recorded the value.
             const auto parts = partsOf(path);
             if (parts.empty())
@@ -1602,9 +1759,10 @@ void RecordedTraces::reconcile()
             for (const auto* series : parts)
                 all += series->lastSampleNs - series->firstSampleNs;
             const int count = int(parts.size());
+            const bool oneRun = !only_.isEmpty() || overlays_.count(path);
             for (const auto* series : parts)
                 if (!curves_.count(partKey(path, *series)))
-                    startPart(path, *series, only_.isEmpty() ? count : shareOf(series->lastSampleNs - series->firstSampleNs, all, count),
+                    startPart(path, *series, !oneRun ? count : shareOf(series->lastSampleNs - series->firstSampleNs, all, count),
                               std::exchange(first, false));
             continue;
         }
@@ -1613,8 +1771,12 @@ void RecordedTraces::reconcile()
         else if (!curves_.count(path))
             startCurve(path);
     }
-    if (!unread.isEmpty())
-        readParts(unread);
+    if (!unread.isEmpty()) {
+        QStringList asked;
+        for (const auto& path : std::as_const(unread))
+            asked << recordedPath(path);
+        readParts(asked);
+    }
     for (const auto& path : plotted)
         if (!missing.contains(path) && !unread.contains(path))
             declare(path);
@@ -1634,7 +1796,7 @@ void RecordedTraces::declare(const QString& path)
     // Only what the recording kept: the device connected now may have another
     // firmware, and its unit is not borrowed for an older run.
     std::vector<const HistorySeries*> series;
-    if (byParts_ && !overlays_.count(path))
+    if (inParts(path))
         series = partsOf(path);
     else if (const auto* one = seriesOf(path))
         series = {one};
@@ -1699,8 +1861,14 @@ void RecordedTraces::startPart(const QString& path, const HistorySeries& series,
     curve.share = std::max(1, share);
     curve.slot = slots_++;
     const auto* row = runOf(series.runId, series.session);
-    curve.shift = row ? runShift(*row) : 0;
+    const bool laid = overlays_.count(path) > 0;
+    // A laid run's own anchor moves it, as the axis has it: the traces do that.
+    curve.shift = row && !laid ? runShift(*row) : 0;
     curve.startUtcMs = row ? row->runUtcMs : series.runUtcMs;
+    if (laid && first && row)
+        traces_.setRecordedAnchor(path, {row->originNs, row->runUtcMs});
+    if (laid && states(series) && !(series.enumeration && series.labels.isEmpty()))
+        traces_.setStates(path, namesOf(series));
     const auto key = partKey(path, series);
     curves_[key] = std::move(curve);
     // Empty until read: a state is a lane from the start.
@@ -1739,6 +1907,10 @@ void RecordedTraces::lookAgain()
         for (const auto& series : std::as_const(catalog_))
             if (among(series.runId))
                 byKey.insert(partKey(pathOf(series), series), &series);
+        for (const auto& [key, overlay] : overlays_)
+            if (!overlay.session)
+                for (const auto* series : partsOf(key))
+                    byKey.insert(partKey(key, *series), series);
         for (const auto& [key, curve] : curves_)
             if (const auto* series = curve.owner.isEmpty() ? seriesOf(key) : byKey.value(key))
                 lookAgain(key, *series);
@@ -2399,12 +2571,14 @@ QString RecordedTraces::suffixOf(const RunRow& row) const
 {
     const auto start = QDateTime::fromMSecsSinceEpoch(row.runUtcMs);
     auto text = start.toString(QStringLiteral("HH:mm"));
-    // Two runs of the same minute are told apart by the second.
+    // Two runs of the same minute are told apart by the second; a whole run says its day.
     for (const auto& other : runs_)
         if (other.runId != row.runId && QDateTime::fromMSecsSinceEpoch(other.runUtcMs).toString(QStringLiteral("HH:mm")) == text) {
             text = start.toString(QStringLiteral("HH:mm:ss"));
             break;
         }
+    if (wholeRuns_)
+        return QLocale().toString(start.date(), QStringLiteral("d MMM ")) + text;
     if (row.sessions > 1)
         text += tr(" · session %1").arg(row.session);
     return text;
@@ -2473,7 +2647,7 @@ QString RecordedTraces::addFromRun(int runIndex, const QString& path)
         return {};
     if (traces_.plotted().size() >= limit)
         return tr("The Trend holds %1 curves. Remove one to add %2.").arg(limit).arg(key);
-    overlays_[key] = Overlay{row.runId, path, row.session};
+    overlays_[key] = Overlay{row.runId, path, wholeRuns_ ? 0 : row.session};
     const auto why = traces_.plot(key);
     if (!why.isEmpty()) {
         overlays_.erase(key);
@@ -2505,14 +2679,99 @@ HistoryTable RecordedTraces::tableOf(qint64 fromNs, qint64 throughNs) const
             continue;
         }
         // Another run's: where it is drawn, by the name it has there.
-        const auto* of = runOf(laid->second.runId, laid->second.session);
+        const auto* of = laid->second.session ? runOf(laid->second.runId, laid->second.session) : newestOf(laid->second.runId);
         if (!of)
             continue;
         const auto unit = traces_.unit(path);
-        table.columns.push_back({laid->second.path, unit.isEmpty() ? path : QStringLiteral("%1 (%2)").arg(path, unit), of->runId, of->session,
+        table.columns.push_back({laid->second.path, unit.isEmpty() ? path : QStringLiteral("%1 (%2)").arg(path, unit), of->runId, laid->second.session,
                                  utcOf(of->originNs + traces_.shiftNs(path)) - of->runUtcMs * 1'000'000});
     }
     return table;
+}
+
+HistoryTable RecordedTraces::tableOf(const QString& what) const
+{
+    if (what == QStringLiteral("view")) {
+        const auto* graph = qobject_cast<const TraceView*>(view_.data());
+        if (!graph)
+            return {};
+        const auto [from, through] = graph->measuredNs();
+        return tableOf(from, through);
+    }
+    // The runs themselves, from their first reading to their last.
+    auto table = tableOf(0, 0);
+    table.fromUtcNs = table.throughUtcNs = 0;
+    table.columns.removeIf([](const HistoryTable::Column& column) { return !column.runId.isEmpty(); });
+    if (what == QStringLiteral("all"))
+        table.columns.clear();
+    return table;
+}
+
+void RecordedTraces::countSavings()
+{
+    const auto ticket = ++savingsTicket_;
+    savings_.clear();
+    const auto* row = chosen();
+    if (!row || !hasDatabase()) {
+        Q_EMIT savingsChanged();
+        return;
+    }
+    int own = 0, read = 0;
+    for (const auto plotted = traces_.plotted(); const auto& path : plotted)
+        own += !overlays_.count(path);
+    for (const auto& value : std::as_const(valuesCache_))
+        read += value.toMap().value(QStringLiteral("hasSamples")).toBool();
+    // The runs' own times, for those that are whole.
+    double from = 0, to = 0;
+    for (const auto& each : std::as_const(runsCache_)) {
+        const auto run = each.toMap();
+        if (!allRuns() && run.value(QStringLiteral("runId")).toString() != row->runId)
+            continue;
+        const auto first = run.value(QStringLiteral("startUtcMs")).toDouble(), last = run.value(QStringLiteral("endUtcMs")).toDouble();
+        from = from > 0 ? std::min(from, first) : first;
+        to = std::max(to, last);
+    }
+    const auto put = [&](const QString& what, int values, double fromUtcMs, double toUtcMs) {
+        savings_.push_back(QVariantMap{{QStringLiteral("what"), what}, {QStringLiteral("values"), values}, {QStringLiteral("fromUtcMs"), fromUtcMs},
+                                       {QStringLiteral("toUtcMs"), toUtcMs}, {QStringLiteral("rows"), -1}, {QStringLiteral("about"), false}});
+    };
+    const int drawn = int(traces_.plotted().size());
+    if (const auto* graph = qobject_cast<const TraceView*>(view_.data()); graph && drawn) {
+        const auto range = graph->measureRange();
+        // The whole of it in view is said once.
+        if (range.value(QStringLiteral("toUtcMs")).toDouble() > 0 && !emptyView_ && (range.value(QStringLiteral("pinned")).toBool() || !graph->showAll()))
+            put(QStringLiteral("view"), drawn, range.value(QStringLiteral("fromUtcMs")).toDouble(), range.value(QStringLiteral("toUtcMs")).toDouble());
+    }
+    if (own)
+        put(QStringLiteral("run"), own, from, to);
+    // Not when what is drawn is all that was read of it.
+    if (read > own)
+        put(QStringLiteral("all"), int(valuesCache_.size()), from, to);
+    for (qsizetype i = 0; i < savings_.size(); ++i) {
+        auto table = tableOf(savings_[i].toMap().value(QStringLiteral("what")).toString());
+        (void)reader_->count(this, std::move(table), [this, ticket, i](HistoryResult result) {
+            if (ticket != savingsTicket_ || result.cancelled || i >= savings_.size())
+                return;
+            auto entry = savings_[i].toMap();
+            entry.insert(QStringLiteral("rows"), result.error.isEmpty() ? double(result.rows) : 0);
+            entry.insert(QStringLiteral("about"), result.truncated);
+            savings_[i] = entry;
+            Q_EMIT savingsChanged();
+        }, countLane + quint32(i));
+    }
+    Q_EMIT savingsChanged();
+}
+
+QString RecordedTraces::saveReadings(const QString& what, const QUrl& file)
+{
+    auto table = tableOf(what);
+    table.target = file.isLocalFile() ? file.toLocalFile() : file.toString();
+    return saver_.begin(std::move(table));
+}
+
+double RecordedTraces::fileBytes() const
+{
+    return hasDatabase() ? double(QFileInfo(database_).size() + QFileInfo(database_ + QStringLiteral("-wal")).size()) : 0;
 }
 
 QVariantMap RecordedTraces::capture() const

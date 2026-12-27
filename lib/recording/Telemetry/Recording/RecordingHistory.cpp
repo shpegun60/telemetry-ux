@@ -3,14 +3,17 @@
 #include "LocalPath.hpp"
 #include "RecordingSql.hpp"
 #include "RecordingTable.hpp"
+#include <QtCore/QCoreApplication>
 #include <QtCore/QDeadlineTimer>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QLockFile>
 #include <QtCore/QMutex>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
+#include <QtCore/QSysInfo>
 #include <QtCore/QThread>
 #include <QtCore/QUuid>
 #include <QtCore/QWaitCondition>
@@ -29,7 +32,15 @@
 #include <tuple>
 #include <vector>
 #ifdef Q_OS_UNIX
+#include <cerrno>
+#include <csignal>
 #include <sys/stat.h>
+#endif
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 
 namespace telemetry::recording {
@@ -62,6 +73,27 @@ QString checkedPath(const HistoryRequest& request)
     for (const auto* suffix : {"-wal", "-shm", "-journal"})
         if (linkedComponent(path + QLatin1String(suffix))) fail(QStringLiteral("A SQLite history sidecar is linked."));
     return path;
+}
+// Whose lock lies beside the file, if it is held: a program that was ended leaves its own
+// behind, and is no writer. It is looked at and never taken: that would be in a writer's way.
+HistoryWriter writerOf(const QString& path)
+{
+    qint64 process = 0;
+    QString host, name;
+    if (const QLockFile lock(extendedLengthPath(path) + QStringLiteral(".lock")); !lock.getLockInfo(&process, &host, &name) || process <= 0)
+        return HistoryWriter::None;
+    // In a folder of the network: whether a program of another computer still runs nobody here knows.
+    if (!host.isEmpty() && host.compare(QSysInfo::machineHostName(), Qt::CaseInsensitive) != 0) return HistoryWriter::Another;
+    if (process == QCoreApplication::applicationPid()) return HistoryWriter::ThisProgram;
+#ifdef Q_OS_WIN
+    const auto other = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(process));
+    DWORD code = 0;
+    const bool runs = other ? GetExitCodeProcess(other, &code) && code == STILL_ACTIVE : GetLastError() == ERROR_ACCESS_DENIED;
+    if (other) CloseHandle(other);
+#else
+    const bool runs = ::kill(pid_t(process), 0) == 0 || errno == EPERM;
+#endif
+    return runs ? HistoryWriter::Another : HistoryWriter::None;
 }
 // The code a recording of the older form fails with (HistoryResult::oldPaths).
 constexpr QLatin1StringView oldPathsCode{"old-paths"};
@@ -893,6 +925,10 @@ quint64 HistoryReader::submit(QObject* consumer, HistoryRequest request, Deliver
 }
 quint64 HistoryReader::write(QObject* consumer, HistoryTable table, Progress progress, Delivery done, quint32 lane)
 {
+    return begin(consumer, std::move(table), false, std::move(progress), std::move(done), lane);
+}
+quint64 HistoryReader::begin(QObject* consumer, HistoryTable table, bool counts, Progress progress, Delivery done, quint32 lane)
+{
     Q_ASSERT(QThread::currentThread() == thread());
     Q_ASSERT(!consumer || consumer->thread() == thread());
     if (!consumer || !done || table.target.isEmpty() || nextToken_ == std::numeric_limits<quint64>::max() ||
@@ -906,8 +942,14 @@ quint64 HistoryReader::write(QObject* consumer, HistoryTable table, Progress pro
     job->request.folder = table.folder;
     job->request.file = table.file;
     job->request.generation = table.generation;
-    job->table = std::make_unique<detail::TableWork>(std::move(table));
+    job->table = std::make_unique<detail::TableWork>(std::move(table), counts);
     return enqueue(consumer, std::move(job), std::move(done), std::move(progress), lane);
+}
+quint64 HistoryReader::count(QObject* consumer, HistoryTable table, Delivery done, quint32 lane)
+{
+    // The same work without a file: it ends when the rows are counted.
+    table.target = QStringLiteral("-");
+    return begin(consumer, std::move(table), true, {}, std::move(done), lane);
 }
 bool HistoryReader::waitFor(quint64 token, int milliseconds)
 {
@@ -1174,6 +1216,8 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
                 job->written.store(part == detail::TableWork::Part::Written, std::memory_order_relaxed);
             }
             else readHistory(open.db, std::move(request), job->cancelled, result);
+            if (std::any_of(result.runs.cbegin(), result.runs.cend(), [](const HistoryRun& run) { return run.state == u"open"; }))
+                result.writer = writerOf(open.path);
             if (!open.db.rollback()) fail(open.db.lastError()); // end read snapshot, never commit writes
             open.used.start();
         } catch (const ReadFailure& error) {

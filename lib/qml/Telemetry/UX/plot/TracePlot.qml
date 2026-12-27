@@ -83,6 +83,86 @@ FocusScope {
         id: here
         readonly property bool first: !plot.plot || !plot.traces || plot.plot.traces === plot.traces
         readonly property PlotFeed feed: first ? plot.plot : plot.plot.forPlot(plot.traces)
+        // Hours and days are looked at.
+        readonly property bool byDays: plot.recording && plot.length > 0
+        // The seconds in view, All too.
+        readonly property real inView: {
+            if (!view.showAll)
+                return view.spanSeconds
+            view.rightUtcMs
+            return plot.length
+        }
+        // "19 Dec", with the year where it is another.
+        function dayText(ms) {
+            const at = new Date(ms)
+            return at.toLocaleDateString(Qt.locale(), at.getFullYear() === new Date().getFullYear() ? "d MMM" : "d MMM yyyy")
+        }
+        // Where one looks: at the reference, else the middle of what is in view; with all of it, its end.
+        function lookedAt() {
+            return view.referenceShown ? view.referenceUtcMs : view.showAll ? view.rightUtcMs - 1 : view.rightUtcMs - view.spanSeconds * 500
+        }
+        // The day of a time, from midnight to midnight.
+        function showDay(ms, turned) {
+            const at = new Date(ms), day = at.getDate() + (turned || 0)
+            view.showBetween(new Date(at.getFullYear(), at.getMonth(), day).getTime(), new Date(at.getFullYear(), at.getMonth(), day + 1).getTime())
+        }
+        readonly property bool wholeDay: {
+            if (!byDays || view.showAll)
+                return false
+            const till = new Date(view.rightUtcMs + 500), from = new Date(view.rightUtcMs - view.spanSeconds * 1000 + 500)
+            return till.getHours() + till.getMinutes() + from.getHours() + from.getMinutes() === 0 && Math.abs(view.spanSeconds - 86400) < 3700
+        }
+        readonly property var longSpans: [
+            { seconds: 60, text: qsTr("1 min"), name: qsTr("One minute") },
+            { seconds: 600, text: qsTr("10 min"), name: qsTr("Ten minutes") },
+            { seconds: 3600, text: qsTr("1 h"), name: qsTr("One hour") },
+            { seconds: 86400, text: qsTr("1 day"), name: qsTr("One day, from midnight to midnight") },
+            { seconds: 604800, text: qsTr("1 week"), name: qsTr("Seven days") },
+            { seconds: 0, text: qsTr("All"), name: qsTr("The whole run") }
+        ]
+        // One of the spans. A run still written keeps its newest in view; of one that is over
+        // it is the part one looks at, and a day is a day.
+        function chooseSpan(seconds) {
+            if (!byDays || seconds === 0 || (plot.writing && view.following)) {
+                view.choosePreset(seconds)
+                return
+            }
+            const middle = lookedAt()
+            if (seconds === 86400) {
+                showDay(middle)
+                return
+            }
+            const right = view.showAll && !view.referenceShown ? middle + 1 : middle + seconds * 500
+            view.showBetween(right - seconds * 1000, right)
+        }
+        function chosen(seconds) {
+            if (seconds === 86400 && byDays && !(plot.writing && view.following))
+                return wholeDay
+            return seconds === 0 ? view.showAll : !view.showAll && Math.abs(view.spanSeconds - seconds) < 0.5
+        }
+        // The part before or after: a day where a day is shown.
+        function turn(direction) {
+            if (wholeDay) {
+                showDay(view.rightUtcMs - view.spanSeconds * 500, direction)
+                return
+            }
+            const span = inView * 1000, right = view.rightUtcMs + direction * span
+            view.showBetween(right - span, right)
+        }
+        // The place of an item of the graph's menu.
+        function placeOf(item) {
+            for (let i = 0; i < graphMenu.count; ++i)
+                if (graphMenu.itemAt(i) === item)
+                    return i
+            return graphMenu.count
+        }
+        function sayReference() {
+            if (view.referenceShown)
+                plot.tell(qsTr("Reference at %1. Shift+Left and Shift+Right move the cursor; Shift+Enter puts the end there.").arg(plot.clockText(view.referenceUtcMs)), "find")
+        }
+        // "Temperature" of "room/Temperature", where no two curves would be called the same.
+        function leafOf(path) { return path.replace(/^.*[/]/, "") }
+        readonly property bool leavesDiffer: new Set(plot.plotted.map(path => leafOf(path))).size === plot.plotted.length
         // A recording seen past the day it began on: a time says its day.
         readonly property bool dated: plot.recording && view.originUtcMs > 0 && view.rightUtcMs > 0
                                       && new Date(view.originUtcMs).toDateString() !== new Date(view.rightUtcMs).toDateString()
@@ -199,6 +279,31 @@ FocusScope {
     // way after Follow's icon, before the axis' words (narrowStep).
     property alias leading: leadingSlot.data
     property alias trailing: trailingSlot.data
+    // For a host whose controls stand on two lines where it is narrow, and that has lines
+    // of its own under the first: false, and the row begins with the Plot's own controls; the
+    // lines, and whether there are any; the ground of the first row with a hairline under it,
+    // transparent for none; and what the end of the row needs while it is out of sight, -1 for
+    // what stands there. All may still change.
+    property bool leadingShown: true
+    property alias below: belowSlot.data
+    property bool belowShown: false
+    property color headerColor: "transparent"
+    property real trailingWidth: -1
+    // The seconds of all that is recorded where hours and days are looked at: the spans follow
+    // them, of a run that is over they are the part one looks at, every time says its day, a day
+    // under the graph shows the whole of it (D, Page Up, Page Down), and a value stands on a chip
+    // only while it is of a time that is said. 0: a minute's plot, as the live one. May still change.
+    property real length: 0
+    // A narrow place: a chip has its value's short name where they differ, and no ×. May still
+    // change.
+    property bool briefChips: false
+    // What the graph's menu saves of a recording, in the place of "Save values as CSV…": {what,
+    // text} each; and that one was chosen. May still change.
+    property var savings: []
+    signal savingRequested(string what)
+    // A way out beside the message: "Show the whole run". May still change.
+    property string messageLink: ""
+    signal messageLinkClicked()
     // What the graph says with nothing plotted, while the plotted values have
     // no readings yet, and over the graph when the host has something to say
     // ("No readings here").
@@ -273,6 +378,11 @@ FocusScope {
     Connections {
         target: view
         function onFindFailed(words) { plot.tell(words, "find") }
+        // What was said of the reference has been done.
+        function onCursorChanged() {
+            if (here.byDays && view.endShown && plot.noticeKind === "find")
+                plot.notice = ""
+        }
         function onChangeFound() {
             if (plot.noticeKind === "find")
                 plot.notice = ""
@@ -539,7 +649,7 @@ FocusScope {
         return "UTC" + sign + String(Math.floor(whole / 60)).padStart(2, "0") + ":" + String(whole % 60).padStart(2, "0")
     }
     // The spans the header offers; keys 1 to 4 choose them on the graph.
-    readonly property var spans: [
+    readonly property var spans: here.byDays && length > 3600 ? here.longSpans.slice(length > 14 * 86400 ? 2 : length > 86400 ? 1 : 0).slice(0, 3).concat(here.longSpans.slice(5)) : [
         { seconds: 10, text: qsTr("10 s"), name: qsTr("Last 10 seconds") },
         { seconds: 60, text: qsTr("1 min"), name: qsTr("Last minute") },
         { seconds: 600, text: qsTr("10 min"), name: qsTr("Last 10 minutes") },
@@ -547,10 +657,12 @@ FocusScope {
     ]
     // "10 s", or a span zoomed to by hand: "0.5 s", "48 s", "12 min", "1.5 h".
     function spanWords() {
-        const chosen = spans.find(span => span.seconds === view.preset)
+        const chosen = spans.concat(here.byDays ? here.longSpans : []).find(span => here.chosen(span.seconds))
         if (chosen)
             return chosen.text
         const seconds = view.spanSeconds
+        if (here.byDays && seconds >= 172800)
+            return qsTr("%1 days").arg(Number((seconds / 86400).toPrecision(2)))
         if (seconds < 10)
             return qsTr("%1 s").arg(Number(seconds.toPrecision(2)))
         if (seconds < 120)
@@ -572,7 +684,15 @@ FocusScope {
     // The host's slots: the leading at its own width, the trailing while it
     // holds something to show.
     readonly property real leadingNeeds: leadingSlot.visible ? leadingSlot.implicitWidth + Type.groupSpacing : 0
-    readonly property real trailingNeeds: trailingSlot.implicitWidth > 0 ? Type.groupSpacing + trailingSlot.implicitWidth : 0
+    readonly property real trailingNeeds: {
+        // Out of sight a slot keeps the width it had: the host says what it needs now.
+        const width = trailingWidth >= 0 ? trailingWidth : trailingSlot.implicitWidth
+        return width > 0 ? Type.groupSpacing + width : 0
+    }
+    // Where the host's state stands at the end of the row, it is not to be what has gone for
+    // good: what has room is asked anew when it, or Follow, has come or gone.
+    onTrailingNeedsChanged: if (here.byDays) Qt.callLater(retakeNarrowStep)
+    onFollowableChanged: if (here.byDays) Qt.callLater(retakeNarrowStep)
     function headerNeeds(followWidth, spanWidth, zoom, trailing) {
         const gap = Type.groupSpacing
         return leadingNeeds + (followable ? followWidth + gap : 0) + spanWidth + gap
@@ -687,7 +807,11 @@ FocusScope {
     // "12:04:31.250": a time on this PC's clock, always to the millisecond; "23 Dec 12:04:31.250"
     // in a recording of several days.
     function clockText(ms) {
-        const at = new Date(ms), time = Qt.formatTime(at, "HH:mm:ss.zzz")
+        const at = new Date(ms)
+        // By days the thousandths only where they are seen.
+        if (here.byDays)
+            return here.dayText(ms) + " " + Qt.formatTime(at, here.inView < 120 ? "HH:mm:ss.zzz" : "HH:mm:ss")
+        const time = Qt.formatTime(at, "HH:mm:ss.zzz")
         return here.dated ? at.toLocaleDateString(Qt.locale(), "d MMM") + " " + time : time
     }
     // "17.911 s", "1:12.250", "1:02:03.500": the time since reading started.
@@ -765,12 +889,26 @@ FocusScope {
         objectName: "plotGround"
         anchors.fill: parent
         color: Theme.surfaceWindow
+        Rectangle {
+            visible: plot.headerColor.a > 0
+            width: parent.width
+            height: headerRow.y + headerRow.height + Type.tight + 1
+            color: plot.headerColor
+            Rectangle {
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: 1
+                color: Theme.outlineVariant
+            }
+        }
     }
     ColumnLayout {
         anchors.fill: parent
         spacing: Type.spacing
 
         RowLayout {
+            id: headerRow
+            Layout.bottomMargin: plot.headerColor.a > 0 ? Type.tight + 1 : 0
             Layout.fillWidth: true
             Layout.leftMargin: Type.padding
             Layout.rightMargin: Type.padding
@@ -779,7 +917,7 @@ FocusScope {
             RowLayout {
                 id: leadingSlot
                 objectName: "plotLeading"
-                visible: children.length > 0
+                visible: children.length > 0 && plot.leadingShown
                 Layout.fillWidth: plot.recording
                 Layout.minimumWidth: 0
                 spacing: Type.spacing
@@ -837,22 +975,25 @@ FocusScope {
                         font.pointSize: Type.caption
                         text: modelData.text
                         checkable: true
-                        checked: view.preset === modelData.seconds
+                        checked: here.chosen(modelData.seconds)
                         flat: !checked
                         ButtonGroup.group: presetGroup
                         focusPolicy: checked || activeFocus ? Qt.StrongFocus : Qt.ClickFocus
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: modelData.name
                         Accessible.description: qsTr("Key %1").arg(index + 1)
-                        onClicked: view.choosePreset(modelData.seconds)
+                        onClicked: {
+                            here.chooseSpan(modelData.seconds)
+                            checked = Qt.binding(() => here.chosen(modelData.seconds))
+                        }
                         Keys.onLeftPressed: {
                             const at = Math.max(0, index - 1)
-                            view.choosePreset(presetButtons.model[at].seconds)
+                            here.chooseSpan(presetButtons.model[at].seconds)
                             presetButtons.itemAt(at).forceActiveFocus(Qt.TabFocusReason)
                         }
                         Keys.onRightPressed: {
                             const at = Math.min(presetButtons.count - 1, index + 1)
-                            view.choosePreset(presetButtons.model[at].seconds)
+                            here.chooseSpan(presetButtons.model[at].seconds)
                             presetButtons.itemAt(at).forceActiveFocus(Qt.TabFocusReason)
                         }
                         ToolTip.visible: hovered || visualFocus
@@ -899,10 +1040,10 @@ FocusScope {
                             objectName: "plotSpanItem_" + modelData.seconds
                             text: modelData.text + "\t" + (index + 1)
                             checkable: true
-                            checked: view.preset === modelData.seconds
+                            checked: here.chosen(modelData.seconds)
                             ButtonGroup.group: spanItems
                             Accessible.name: modelData.name
-                            onTriggered: view.choosePreset(modelData.seconds)
+                            onTriggered: here.chooseSpan(modelData.seconds)
                         }
                     }
                 }
@@ -966,6 +1107,15 @@ FocusScope {
             }
         }
 
+        // The host's own lines.
+        ColumnLayout {
+            id: belowSlot
+            objectName: "plotBelow"
+            visible: plot.belowShown
+            Layout.fillWidth: true
+            Layout.topMargin: plot.headerColor.a > 0 ? -Type.spacing : 0
+            spacing: 0
+        }
         // What the last drop did, said once, until the next one or ×.
         RowLayout {
             objectName: "plotNotice"
@@ -1674,6 +1824,9 @@ FocusScope {
                                 chipSettle.start()
                             OpacityAnimator { id: chipSettle; target: chip; from: 0; to: 1; duration: Motion.settle; easing.type: Easing.OutCubic }
                             readonly property string path: modelData
+                            // By days a number is of the cursor's time, or of now: the last one of a run
+                            // that is over would be taken for now's.
+                            readonly property bool speaks: !here.byDays || plot.cursorInView || (plot.writing && view.following)
                             readonly property color curve: {
                                 plot.traces ? plot.traces.appearanceRevision : 0
                                 return view.curveColor(path)
@@ -1688,7 +1841,7 @@ FocusScope {
                                 plot.shownTick
                                 view.cursorUtcMs
                                 view.rightUtcMs
-                                if (!plot.traces)
+                                if (!plot.traces || !speaks)
                                     return undefined
                                 return plot.cursorInView ? view.valueAt(path)
                                      : plot.recording ? view.valueAtRight(path) : plot.traces.latest(path)
@@ -1801,7 +1954,7 @@ FocusScope {
                                     Layout.maximumWidth: Type.bodyPixels * 18
                                     Layout.fillHeight: true
                                     font.pointSize: Type.body
-                                    path: chip.path
+                                    path: plot.briefChips && here.leavesDiffer ? here.leafOf(chip.path) : chip.path
                                     prefixObjectName: "plotChipNamePrefix"
                                     leafObjectName: "plotChipNameLeaf"
                                     // The chip's own tooltip says the whole path and the click.
@@ -1847,7 +2000,8 @@ FocusScope {
                                 }
                                 Text {
                                     objectName: "plotChipValue"
-                                    Layout.minimumWidth: valueWidth.advanceWidth
+                                    visible: chip.speaks
+                                    Layout.minimumWidth: plot.briefChips ? 0 : valueWidth.advanceWidth
                                     horizontalAlignment: Text.AlignRight
                                     textFormat: Text.PlainText
                                     color: chip.goneText.length > 0 ? Theme.textMuted
@@ -1897,7 +2051,7 @@ FocusScope {
                                 }
                                 ToolButton {
                                     objectName: "plotChipRemove"
-                                    visible: !plot.curvesFixed
+                                    visible: !plot.curvesFixed && !plot.briefChips
                                     Layout.preferredWidth: Type.chipHeight
                                     Layout.preferredHeight: Type.chipHeight
                                     flat: true
@@ -2009,7 +2163,10 @@ FocusScope {
                     laneHeight: Type.rowHeight
                     laneFillColor: Theme.neutralContainer
                     laneTextColor: Theme.textPrimary
-                    gapColor: Theme.surfaceAlternate
+                    gapColor: here.byDays ? Theme.surfaceBar : Theme.surfaceAlternate
+                    gapLineColor: here.byDays ? Theme.outline : "transparent"
+                    gapWrongColor: here.byDays ? Theme.warning : "transparent"
+                    dated: here.byDays
                     referenceColor: Theme.info
                     dotRingColor: Theme.surfaceWindow
                     // The box's size on a chip, as the cursor's time is.
@@ -2029,6 +2186,23 @@ FocusScope {
                     }
                     // The graph's menu from the keyboard.
                     Keys.onPressed: (event) => {
+                        const plain = event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier
+                        if (here.byDays && plain) {
+                            const at = event.key - Qt.Key_1
+                            if (at >= 0 && at < plot.spans.length)
+                                here.chooseSpan(plot.spans[at].seconds)
+                            else if (event.key === Qt.Key_D)
+                                here.showDay(view.cursorShown ? view.cursorUtcMs : here.lookedAt())
+                            else if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown)
+                                here.turn(event.key === Qt.Key_PageUp ? -1 : 1)
+                            else
+                                event.accepted = false
+                            if (event.accepted)
+                                return
+                            // What comes next is said: by the keys nothing else shows it.
+                            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                                Qt.callLater(here.sayReference)
+                        }
                         if (event.key === Qt.Key_M && event.modifiers === Qt.NoModifier) {
                             plot.measuring = !plot.measuring
                             event.accepted = true
@@ -2067,6 +2241,36 @@ FocusScope {
                                                          : qsTr("Plot of %1 values, %2").arg(plot.plotted.length).arg(state)
                     }
                     Accessible.description: qsTr("Drag moves the picture; the wheel zooms the time, Control and the wheel the values; Shift and the wheel move the time; a right-drag or Control and a drag zoom to a box; a double-click or F fits everything. Arrows pan, plus and minus zoom, Shift+arrows step the cursor, Enter pins a reference, Home goes to the oldest reading, End follows, 1 to 4 choose the span; Up and Down move the values, Control with them zooms the values, A fits them again, Shift+A with their limits; L stacks the numbers in lanes of their own.")
+                }
+                // A day under the graph shows the whole of it: from a week one press leads to the 19th.
+                Repeater {
+                    model: here.byDays && view.visible && !view.fromStart ? view.dayLabels : []
+                    Item {
+                        id: dayLink
+                        required property var modelData
+                        objectName: "plotDay"
+                        x: modelData.rect.x
+                        y: modelData.rect.y
+                        width: modelData.rect.width
+                        height: modelData.rect.height
+                        Rectangle {
+                            anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
+                            width: dayWords.advanceWidth
+                            height: 1
+                            color: dayHover.hovered ? Theme.textPrimary : Theme.outline
+                        }
+                        TextMetrics { id: dayWords; font: view.font; text: dayLink.modelData.text }
+                        HoverHandler { id: dayHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: view.showBetween(dayLink.modelData.utcMs, dayLink.modelData.untilUtcMs) }
+                        PlainToolTip {
+                            visible: dayHover.hovered
+                            delay: 500
+                            text: qsTr("Show the whole of %1").arg(dayLink.modelData.text)
+                        }
+                        Accessible.role: Accessible.Link
+                        Accessible.name: qsTr("Show the whole of %1").arg(modelData.text)
+                        Accessible.onPressAction: view.showBetween(modelData.utcMs, modelData.untilUtcMs)
+                    }
                 }
                 // The keys are on the graph: the lists' focus frame round it.
                 Rectangle {
@@ -2298,7 +2502,7 @@ FocusScope {
                             // of day; a recorded run on the time of day says both too.
                             const since = plot.sinceText(view.cursorUtcMs - view.originUtcMs)
                             const at = view.fromStart ? qsTr("%1 · %2").arg(since).arg(plot.clockText(view.cursorUtcMs))
-                                     : plot.recording ? qsTr("%1 · +%2").arg(plot.clockText(view.cursorUtcMs)).arg(since)
+                                     : plot.recording && !here.byDays ? qsTr("%1 · +%2").arg(plot.clockText(view.cursorUtcMs)).arg(since)
                                                       : plot.clockText(view.cursorUtcMs)
                             if (view.referenceShown)
                                 return qsTr("Δ %1 · %2").arg(plot.spanText(view.cursorUtcMs - view.referenceUtcMs)).arg(at)
@@ -2438,7 +2642,16 @@ FocusScope {
                     text: plot.waitingText
                 }
                 // The host's word over the graph: "No readings here. Press All…"
+                LinkButton {
+                    objectName: "plotMessageLink"
+                    z: 1
+                    visible: view.visible && plot.message.length > 0 && plot.messageLink.length > 0
+                    anchors { top: messageLabel.bottom; horizontalCenter: parent.horizontalCenter }
+                    text: plot.messageLink
+                    onClicked: plot.messageLinkClicked()
+                }
                 Label {
+                    id: messageLabel
                     objectName: "plotMessage"
                     visible: view.visible && plot.message.length > 0
                     anchors.centerIn: parent
@@ -2551,6 +2764,14 @@ FocusScope {
             text: view.numberLanes.length > 0 ? qsTr("Range of every lane\u2026") : qsTr("Value range\u2026")
             enabled: view.numberLanes.length > 0 || view.valueHigh > view.valueLow
             onTriggered: valueRange.openFor("")
+        }
+        RowMenuItem {
+            objectName: "plotMenuDay"
+            offered: here.byDays
+            text: qsTr("Show this day") + "\t" + qsTr("D")
+            able: plot.plotted.length > 0
+            onTriggered: here.showDay(graphMenu.at >= view.plotArea.left
+                                      ? view.rightUtcMs - (view.plotArea.right - graphMenu.at) / Math.max(1, view.plotArea.width) * here.inView * 1000 : here.lookedAt())
         }
         MenuItem {
             objectName: "plotMenuBack"
@@ -2667,10 +2888,24 @@ FocusScope {
             enabled: plot.plotted.length > 0
             onTriggered: plot.copyValues()
         }
-        MenuItem {
+        // What a host saves of it, each by its name; the item below stands where they go.
+        Instantiator {
+            model: plot.savings
+            onObjectAdded: (at, item) => graphMenu.insertItem(here.placeOf(saveValues) + at, item)
+            onObjectRemoved: (at, item) => graphMenu.removeItem(item)
+            delegate: MenuItem {
+                required property var modelData
+                objectName: "plotMenuSaving_" + modelData.what
+                text: modelData.text
+                onTriggered: plot.savingRequested(modelData.what)
+            }
+        }
+        RowMenuItem {
+            id: saveValues
             objectName: "plotMenuSaveValues"
+            offered: plot.savings.length === 0
             text: qsTr("Save values as CSV…")
-            enabled: plot.plotted.length > 0
+            able: plot.plotted.length > 0
             onTriggered: {
                 saveDialog.selectedFile = saveDialog.currentFolder + "/" + plot.csvName()
                 saveDialog.open()
@@ -2679,6 +2914,9 @@ FocusScope {
         MenuSeparator {}
         MenuItem {
             objectName: "plotMenuClearReadings"
+            // For ever grey on a recording that has a window of its own.
+            visible: !here.byDays
+            height: visible ? implicitHeight : 0
             text: qsTr("Clear readings")
             // Of the curves shown only; they stay plotted and start again from
             // the next reading. Not on a recorded run, which is not the Plot's.

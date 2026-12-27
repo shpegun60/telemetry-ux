@@ -91,6 +91,11 @@ TableWork::Part TableWork::slice(QSqlDatabase& db, const std::atomic_bool& cance
     if (!prepared_) {
         prepare(db);
         prepared_ = true;
+        if (counts_) {
+            result.rows = rows_;
+            result.truncated = about_;
+            return Part::Written;
+        }
     }
     for (int written = 0; !cancelled.load(std::memory_order_relaxed); ++written) {
         // The sessions that begin before the next row: their rows go among the others'.
@@ -132,8 +137,10 @@ TableWork::Part TableWork::slice(QSqlDatabase& db, const std::atomic_bool& cance
 
 void TableWork::prepare(QSqlDatabase& db)
 {
-    out_ = std::make_unique<QSaveFile>(asked_.target);
-    if (!out_->open(QIODevice::WriteOnly)) unwritten(*out_, true);
+    if (!counts_) {
+        out_ = std::make_unique<QSaveFile>(asked_.target);
+        if (!out_->open(QIODevice::WriteOnly)) unwritten(*out_, true);
+    }
     const auto uuid = [](const QString& text) { return QUuid::fromString(text).toString(QUuid::WithoutBraces); };
     struct Run {
         qint64 id = 0, utcMs = 0, originNs = 0;
@@ -171,9 +178,9 @@ void TableWork::prepare(QSqlDatabase& db)
     for (int i = 0; i < columns_; ++i)
         if (asked_.columns[i].runId.isEmpty()) own.push_back(i);
     for (const auto& run : chosen) {
-        const auto before = sessions_.size();
+        const auto before = total_;
         find(db, run.id, asked_.session, own, run.utcOf());
-        if (sessions_.size() > before) begun = std::min(begun, run.utcMs * 1'000'000);
+        if (total_ > before) begun = std::min(begun, run.utcMs * 1'000'000);
     }
     // Without a row of the runs themselves, only of others beside them, it is their start all the same.
     if (begun == std::numeric_limits<qint64>::max()) begun = chosen.empty() ? 0 : chosen.front().utcMs * 1'000'000;
@@ -248,9 +255,38 @@ void TableWork::find(QSqlDatabase& db, qint64 run, qint64 session, const QVector
         found.fromNs = count.value(1).toLongLong();
         found.throughNs = count.value(2).toLongLong();
         found.values = std::move(own);
-        sessions_.push_back(std::move(found));
+        if (counts_) countRows(db, found, there);
+        else sessions_.push_back(std::move(found));
         total_ += there;
     }
+}
+
+// The rows a session gives: where all of its values are wanted its requests, those that ended in
+// one moment as one, else the readings of the value that has most of them, for to ask each request
+// for its values would take too long.
+void TableWork::countRows(QSqlDatabase& db, const Session& session, qint64 batches)
+{
+    const auto fields = scalar(db, QStringLiteral("SELECT count(*) FROM fields WHERE run=? AND session=?"), {session.run, session.key}).toLongLong();
+    if (qint64(session.values.size()) >= fields) {
+        rows_ += scalar(db, QStringLiteral("SELECT count(DISTINCT end_ns) FROM batches INDEXED BY batch_end WHERE run=? AND session=? AND end_ns>=? AND end_ns<=?"),
+                        {session.run, session.key, session.fromNs, session.throughNs}).toLongLong();
+        return;
+    }
+    const auto end = [&](bool last) {
+        return scalar(db, QStringLiteral("SELECT sequence FROM batches INDEXED BY batch_end WHERE run=? AND session=? AND end_ns>=? AND end_ns<=? "
+                                         "ORDER BY end_ns %1,sequence %1 LIMIT 1").arg(last ? QStringLiteral("DESC") : QStringLiteral("ASC")),
+                      {session.run, session.key, session.fromNs, session.throughNs}).toLongLong();
+    };
+    const auto first = end(false), last = end(true);
+    qint64 most = 0, all = 0;
+    for (const auto& value : session.values) {
+        const auto readings = scalar(db, QStringLiteral("SELECT count(*) FROM samples WHERE run=? AND session=? AND field=? AND sequence>=? AND sequence<=?"),
+                                     {session.run, session.key, value.field, std::min(first, last), std::max(first, last)}).toLongLong();
+        most = std::max(most, readings);
+        all += readings;
+    }
+    rows_ += most;
+    about_ = about_ || std::min(all, batches) != most;
 }
 
 void TableWork::names(QSqlDatabase& db, Session& session)

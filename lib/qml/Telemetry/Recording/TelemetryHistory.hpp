@@ -30,6 +30,9 @@ class TelemetryHistory : public QObject {
 	Q_PROPERTY(telemetry::ux::TelemetryRecorder* recorder READ recorder WRITE setRecorder NOTIFY recorderChanged)
 	// Where that is; "" while file names no recording.
 	Q_PROPERTY(QString filePath READ filePath NOTIFY fileChanged)
+	// How large the file is, in bytes; looked at every five seconds while it is recorded. May still
+	// change.
+	Q_PROPERTY(double size READ size NOTIFY sizeChanged)
 	// How much of the table saveValues() writes is written, 0 to 1; -1 while none is. May still
 	// change.
 	Q_PROPERTY(double saving READ saving NOTIFY savingChanged)
@@ -40,6 +43,7 @@ public:
 	TelemetryRecorder* recorder() const;
 	void setRecorder(TelemetryRecorder* recorder);
 	QString filePath() const;
+	double size() const;
 	double saving() const;
 	// Every reading into a table a spreadsheet opens (CSV), in the background: of the newest run,
 	// whole; or, with times, of every run between the two, a Date or milliseconds of UTC each, one
@@ -53,6 +57,7 @@ Q_SIGNALS:
 	void fileChanged();
 	void recorderChanged();
 	void savingChanged();
+	void sizeChanged();
 	// problem is "" when the table is there.
 	void finished(const QString& file, const QString& problem);
 
@@ -67,7 +72,10 @@ private:
 	QPointer<TelemetryRecorder> recorder_;
 	std::shared_ptr<HistoryReader> reader_;
 	TableSaver saver_; // after the reader it goes through
+	void lookAtSize();
 	QString file_;
+	QTimer sizeTimer_;
+	double size_ = 0;
 };
 
 // One plot's look into a history: its run, its values, what of them is read for its
@@ -84,6 +92,9 @@ class TelemetryHistoryTraces : public RecordedTraces, public QQmlParserStatus {
 	// Telemetry.Idle while there is no file yet, Waiting while its runs are read, Ok,
 	// or Failed, with problem saying why.
 	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY changed)
+	// The history names a file that is not there, and nobody here records into it. It is looked for
+	// every five seconds and shown as soon as it is there. May still change.
+	Q_PROPERTY(bool missing READ missing NOTIFY missingChanged)
 public:
 	explicit TelemetryHistoryTraces(QObject* parent = nullptr);
 	TelemetryHistory* history() const;
@@ -91,12 +102,14 @@ public:
 	QStringList paths() const;
 	void setPaths(const QStringList& paths);
 	Status status() const;
+	bool missing() const { return missing_; }
 	void classBegin() override;
 	void componentComplete() override;
 
 Q_SIGNALS:
 	void historyChanged();
 	void pathsChanged();
+	void missingChanged();
 
 private:
 	void later();
@@ -115,7 +128,8 @@ private:
 	QStringList drawn_;
 	QSet<QString> taken_;
 	QTimer again_;
-	bool complete_ = true, queued_ = false;
+	void setMissing(bool missing);
+	bool complete_ = true, queued_ = false, missing_ = false;
 };
 
 } // namespace telemetry::ux

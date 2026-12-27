@@ -353,6 +353,10 @@ public:
 	struct Pause {
 		qint64 fromNs = 0, toNs = 0;
 		PauseReason reason = PauseReason::Stopped;
+		// Of a recording: why nothing was recorded, in words for inside a sentence ("the disk
+		// was full"), and whether something went wrong. May still change.
+		QString why{};
+		bool wrong = false;
 	};
 	void breakAll(PauseReason reason = PauseReason::Stopped);
 	// A recording's own pauses in place of the live ones (TR-4): the gaps

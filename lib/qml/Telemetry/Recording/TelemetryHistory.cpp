@@ -8,6 +8,7 @@
 #include <Telemetry/Telling.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <QtCore/QMetaMethod>
 #include <algorithm>
 #include <utility>
 
@@ -18,6 +19,10 @@ TelemetryHistory::TelemetryHistory(QObject* parent) : QObject(parent), reader_(s
 	saver_.setReader(reader_.get());
 	connect(&saver_, &ValuesSaver::changed, this, &TelemetryHistory::savingChanged);
 	connect(&saver_, &ValuesSaver::finished, this, &TelemetryHistory::finished);
+	sizeTimer_.setInterval(5000);
+	connect(&sizeTimer_, &QTimer::timeout, this, &TelemetryHistory::lookAtSize);
+	connect(this, &TelemetryHistory::fileChanged, this, &TelemetryHistory::lookAtSize);
+	sizeTimer_.start();
 }
 
 QString TelemetryHistory::file() const
@@ -69,6 +74,22 @@ QString TelemetryHistory::filePath() const
 {
 	QString folder, name, problem;
 	return TelemetryRecorder::place(file(), folder, name, problem) ? QDir(folder).filePath(name) : QString{};
+}
+
+double TelemetryHistory::size() const
+{
+	const auto path = filePath();
+	return path.isEmpty() ? 0 : double(QFileInfo(path).size() + QFileInfo(path + QStringLiteral("-wal")).size());
+}
+
+// Only for whoever listens: it is asked of the file each time.
+void TelemetryHistory::lookAtSize()
+{
+	static const auto heard = QMetaMethod::fromSignal(&TelemetryHistory::sizeChanged);
+	if (!isSignalConnected(heard))
+		return;
+	if (const auto now = size(); std::exchange(size_, now) != now)
+		Q_EMIT sizeChanged();
 }
 
 double TelemetryHistory::saving() const
@@ -142,6 +163,11 @@ TelemetryHistoryTraces::TelemetryHistoryTraces(QObject* parent) : RecordedTraces
 	again_.setInterval(500);
 	connect(&again_, &QTimer::timeout, this, &TelemetryHistoryTraces::later);
 	connect(this, &RecordedTraces::runsChanged, this, &TelemetryHistoryTraces::drawDeclared);
+	// Another program's run is followed as one's own, from when it is seen until it has ended.
+	connect(this, &RecordedTraces::runsChanged, this, [this] {
+		if (history_ && !history_->recorder())
+			setLiveRunId(runElsewhere());
+	});
 	connect(&watchTraces(), &WatchTraces::plottedChanged, this, &TelemetryHistoryTraces::noteTaken);
 }
 
@@ -221,6 +247,7 @@ void TelemetryHistoryTraces::setHistory(TelemetryHistory* history)
 			if (auto* now = history_ ? history_->recorder() : nullptr) {
 				connect(now, &TelemetryRecorder::recordingChanged, this, &TelemetryHistoryTraces::later, Qt::UniqueConnection);
 				connect(now, &TelemetryRecorder::runIdChanged, this, &TelemetryHistoryTraces::later, Qt::UniqueConnection);
+				connect(now, &TelemetryRecorder::problemChanged, this, &TelemetryHistoryTraces::later, Qt::UniqueConnection);
 			}
 			later();
 		};
@@ -299,6 +326,12 @@ void TelemetryHistoryTraces::later()
 	    Qt::QueuedConnection);
 }
 
+void TelemetryHistoryTraces::setMissing(bool missing)
+{
+	if (std::exchange(missing_, missing) != missing)
+		Q_EMIT missingChanged();
+}
+
 void TelemetryHistoryTraces::look()
 {
 	if (!complete_)
@@ -309,11 +342,12 @@ void TelemetryHistoryTraces::look()
 	// start of the program too - or it is the one written before: the new one is
 	// shown. A person who chose another stays there.
 	const bool follows = !picked_ || showsLiveRun();
-	setOpenRun(history_ ? history_->open() : QString{});
-	setLiveRunId(run);
+	setOpenRun(history_ ? history_->open() : QString{}, history_ && history_->recorder() ? history_->recorder()->stopReason() : QString{});
+	setLiveRunId(writing || (history_ && history_->recorder()) ? run : runElsewhere());
 	QString folder, name, problem;
 	const auto file = history_ ? history_->file() : QString{};
 	if (!TelemetryRecorder::place(file, folder, name, problem)) {
+		setMissing(false);
 		closeDatabase();
 		opened_.clear();
 		// No file yet is nothing to complain of.
@@ -328,9 +362,15 @@ void TelemetryHistoryTraces::look()
 		taken_.clear();
 		preferRest();
 	}
-	// Nothing is recorded yet: the recorder says when there is.
-	if (!QFileInfo(path).isFile())
+	// Nothing is recorded yet: the recorder says when there is. Without one it is a name that is
+	// wrong or a file to come, looked for again.
+	const bool there = QFileInfo(path).isFile();
+	setMissing(!there && !history_->recorder());
+	if (!there) {
+		if (missing_)
+			QTimer::singleShot(5000, this, &TelemetryHistoryTraces::later);
 		return;
+	}
 	const bool waits = writing && awaited_ == run, listed = has(run, history_ ? history_->session() : 0);
 	if (opened_.isEmpty() || (writing && follows && (!waits || (!listed && !catalogOut_)))) {
 		opened_ = path;

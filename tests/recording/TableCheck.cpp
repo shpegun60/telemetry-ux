@@ -89,15 +89,28 @@ struct Written {
     bool begun = false;
     int told = 0;
     double lastTold = 0;
+    qint64 counted = -1;
+    bool about = false;
 };
 Written write(HistoryReader& reader, QObject& consumer, HistoryTable table, int milliseconds = 60000)
 {
     Written out;
+    // How many rows it will be is said beforehand: so many, or about so many and not fewer than one value has.
+    if (!table.target.isEmpty()) {
+        std::optional<HistoryResult> counted;
+        CHECK(reader.count(&consumer, table, [&](HistoryResult value) { counted = std::move(value); }, 1) != 0 && waitFor([&] { return counted.has_value(); }, milliseconds));
+        out.counted = counted ? counted->rows : -1;
+        out.about = counted && counted->truncated;
+    }
     std::optional<HistoryResult> result;
     out.begun = reader.write(&consumer, std::move(table), [&](double done, qint64) { ++out.told; out.lastTold = done; },
                              [&](HistoryResult value) { result = std::move(value); }) != 0;
     if (out.begun) CHECK(waitFor([&] { return result.has_value(); }, milliseconds));
     if (result) out.result = std::move(*result);
+    if (out.begun && out.result.error.isEmpty() && !out.result.cancelled) {
+        std::printf("  %s%lld rows beforehand, %lld in the table\n", out.about ? "about " : "", out.counted, out.result.rows);
+        CHECK(out.about ? out.counted <= out.result.rows && out.counted > 0 : out.counted == out.result.rows);
+    }
     if (!out.result.error.isEmpty()) std::printf("  the table was not written: %s\n", qPrintable(out.result.error));
     return out;
 }

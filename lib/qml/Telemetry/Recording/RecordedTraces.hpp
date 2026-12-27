@@ -76,7 +76,10 @@ class RecordedTraces : public QObject {
     Q_PROPERTY(QString databasePath READ databasePath NOTIFY changed)
     // The runs and sessions of the file (with whole runs its runs), newest first, for the run picker:
     // {key, runId, session, sessions, label, name, title, detail, tooltip,
-    // recording, unclean, startUtcMs, endUtcMs}.
+    // recording, unclean, startUtcMs, endUtcMs}. With whole runs also breaks, each {fromUtcMs,
+    // toUtcMs, why, wrong}, wrongs, how many of them were no matter of the connection, elsewhere:
+    // another program is writing it, and waits: this one goes on with it when the device is back.
+    // These five may still change.
     Q_PROPERTY(QVariantList runs READ runs NOTIFY runsChanged)
     Q_PROPERTY(int runIndex READ runIndex NOTIFY runsChanged)
     Q_PROPERTY(QVariantMap run READ run NOTIFY runsChanged)
@@ -114,6 +117,12 @@ class RecordedTraces : public QObject {
     // The time axis counts from the run's start (the default) or is the time
     // of day; kept by capture().
     Q_PROPERTY(bool fromStart READ fromStart WRITE setFromStart NOTIFY changed)
+    // What of it can be saved as a table, every reading of it: {what: "view" (the values drawn, in
+    // the time that is in view or from the reference to the end, as they lie), "run" (those drawn of
+    // the run shown, or of every run, whole) and "all" (all its values), values, fromUtcMs, toUtcMs,
+    // rows, about}; rows is -1 until countSavings() has counted them in the file, 0 for none. May
+    // still change.
+    Q_PROPERTY(QVariantList savings READ savings NOTIFY savingsChanged)
     // The TraceView that draws the traces: its view decides what is read in full.
     Q_PROPERTY(QObject* view READ view WRITE setView NOTIFY viewChanged)
     // Values to plot when a run opens with none (the live Plot's), if recorded.
@@ -156,6 +165,15 @@ public:
     void setView(QObject* view);
     QStringList preferredPaths() const { return preferred_; }
     void setPreferredPaths(const QStringList& paths);
+
+    QVariantList savings() const { return savings_; }
+    Q_INVOKABLE void countSavings();
+    // One of them into a file, by the traces' saver: empty when it has begun, else why not. May
+    // still change.
+    Q_INVOKABLE QString saveReadings(const QString& what, const QUrl& file);
+    // How large the file is now, in bytes, what waits beside it for its place included. May still
+    // change.
+    Q_INVOKABLE double fileBytes() const;
 
     // The folder the recordings are in, by its canonical path: a file is opened
     // and kept (capture) by its name inside it. Another folder, or none, lets
@@ -202,7 +220,14 @@ protected:
     void setWholeRuns() { wholeRuns_ = true; }
     // The run this program goes on with when its device is back: open in the file, and not one that
     // ended unexpectedly. May still change.
-    void setOpenRun(const QString& runId) { openRun_ = runId; }
+    // stopped: why it is not written though the device is there, "the disk is full".
+    void setOpenRun(const QString& runId, const QString& stopped = {})
+    {
+        openRun_ = runId;
+        openStop_ = stopped;
+    }
+    // The run another program is writing now, "" without one. May still change.
+    QString runElsewhere() const { return elsewhere_; }
     // Reads through another's reader from now on, kept for as long as this does.
     void share(std::shared_ptr<HistoryReader> reader);
     void setProblem(const QString& text);
@@ -223,6 +248,7 @@ Q_SIGNALS:
     // open on them keeps its place while the reads come in.
     void runsChanged();
     void viewChanged();
+    void savingsChanged();
     // Another run is shown: pins and the cursor on the old one mean nothing.
     void runChanged();
     // A Follow tick, or a look at a file another program writes that found it
@@ -241,6 +267,7 @@ private:
         qint64 session = 0, runUtcMs = 0, originNs = 0, sessionUtcMs = 0;
         qint64 firstNs = 0, lastNs = 0; // the whole run's readings
         qint64 sessionFirstNs = 0, sessionLastNs = 0; // the session's own, 0 without one
+        QString reason; // why the session began, as the file has it
         bool any = false;
         int sessions = 1;
     };
@@ -290,11 +317,16 @@ private:
     };
     using Finish = std::function<void(Curve*, Read&)>;  // null: the read was dropped
 
-    // A value of another run on the Trend, by its key.
+    // A value of another run on the Trend, by its key; with whole runs of all its sessions
+    // (session 0), a part each as the shown run's are.
     struct Overlay {
         QString runId, path;
         qint64 session = 0;
     };
+    // Whether a path is drawn part by part, and the parts of a laid one.
+    bool inParts(const QString& path) const;
+    // Which of them are looked up by the path the file has.
+    QString recordedPath(const QString& path) const;
     const RunRow* runOf(const QString& runId, qint64 session) const;
     // "18:02", with the second when another run starts in the same minute and
     // " · session N" for a run of several.
@@ -305,7 +337,10 @@ private:
     // of the traces (the view's).
     qint64 shiftOf(const QString& path) const { return traces_.shiftNs(path); }
     // The same for a curve, a run's part of a value included.
-    qint64 shiftOf(const QString& key, const Curve& curve) const { return curve.owner.isEmpty() ? shiftOf(key) : curve.shift; }
+    qint64 shiftOf(const QString& key, const Curve& curve) const
+    {
+        return curve.owner.isEmpty() ? shiftOf(key) : overlays_.count(curve.owner) ? shiftOf(curve.owner) : curve.shift;
+    }
     // By parts: the series of a path, one a run and session; a part's key.
     std::vector<const HistorySeries*> partsOf(const QString& path) const;
     static QString partKey(const QString& path, const HistorySeries& series);
@@ -367,9 +402,9 @@ private:
     // The second half of choose(), once the session's values are known.
     void settle(bool keepPlotted);
     // Every run shown: whether each run's part of the value is known; the read of those not.
-    bool partsKnown(const QString& path) const { return parts_.contains(path) || covered(); }
-    // Every value of every session shown is in catalog_.
-    bool covered() const;
+    bool partsKnown(const QString& path) const;
+    // Every value of every session of a run is in catalog_; of every run, "".
+    bool covered(const QString& run) const;
     // The single series of sessions whose values are not known: parts, of these paths or (none) of any.
     void dropParts(const QStringList& paths = {});
     void readParts(QStringList paths);
@@ -380,6 +415,11 @@ private:
     // The runs' and values' lists afresh; runsChanged() when they differ.
     void refreshLists();
     QVariantList listRuns() const;
+    // Whole runs: an entry each, with its breaks and why.
+    QVariantList listWhole() const;
+    // Why nothing was recorded before a session that began so, for inside a sentence; wrong: it was
+    // not the connection, nor somebody's wish.
+    static QString whyOf(const QString& reason, bool* wrong = nullptr);
     QVariantList listValues() const;
     bool choose(int index, bool keepPlotted);
     const RunRow* chosen() const;
@@ -422,6 +462,7 @@ private:
 
     // What is drawn between two times of the axis, as a table of the file's own readings.
     HistoryTable tableOf(qint64 fromNs, qint64 throughNs) const;
+    HistoryTable tableOf(const QString& what) const;
     // The sentence of a read that failed.
     QString unreadable(QString why) const;
     // The name inside the folder of an existing recording; empty: none of it.
@@ -431,7 +472,7 @@ private:
     HistoryReader* reader_ = nullptr;
     WatchTraces traces_;
     TableSaver saver_; // what is saved of them is every reading, though traces_ has not all
-    QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, openRun_, preferredRun_;
+    QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, openRun_, openStop_, elsewhere_, preferredRun_;
     qint64 preferredSession_ = 0;
     // The run shown, or every run, was chosen (selectRun, selectAllRuns, open, a saved choice), and
     // not come to by following the recorder.
@@ -459,6 +500,8 @@ private:
     int slots_ = 0;
     QVariantList runsCache_, valuesCache_;
     QVariantMap allRunsCache_;
+    QVariantList savings_;
+    quint64 savingsTicket_ = 0;
     int runIndex_ = -1;
     int shownRunIndex_ = -1; // the runIndex_ runsChanged last announced
     bool catalogLimited_ = false, emptyView_ = false, fromStart_ = true;

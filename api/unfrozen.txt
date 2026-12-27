@@ -114,3 +114,27 @@ qml* Telemetry.Recording TelemetryHistoryPanel*
 qmldir Telemetry.Recording internal History*
 # Why a recorder stopped by itself, and since when.
 member Telemetry.Recording Telemetry.Recording/TelemetryRecorder * stop*
+
+# What the panel needs of the plot and of the traces of a recording, until its first owner has worked with it.
+member Telemetry.UX Telemetry.UX/TraceView * method showBetween(*
+member Telemetry.UX Telemetry.UX/TraceView * property dated: *
+member Telemetry.UX Telemetry.UX/TraceView * property dayLabels: *
+member Telemetry.UX Telemetry.UX/TraceView * property gapLineColor: *
+member Telemetry.UX Telemetry.UX/TraceView * property gapWrongColor: *
+qml Telemetry.UX TracePlot.qml property alias below
+qml Telemetry.UX TracePlot.qml property bool belowShown
+qml Telemetry.UX TracePlot.qml property bool briefChips
+qml Telemetry.UX TracePlot.qml property bool leadingShown
+qml Telemetry.UX TracePlot.qml property color headerColor
+qml Telemetry.UX TracePlot.qml property real length
+qml Telemetry.UX TracePlot.qml property real trailingWidth
+qml Telemetry.UX TracePlot.qml property string messageLink
+qml Telemetry.UX TracePlot.qml property var savings
+qml Telemetry.UX TracePlot.qml signal messageLinkClicked()
+qml Telemetry.UX TracePlot.qml signal savingRequested(string what)
+member Telemetry.Recording Telemetry.Recording/TelemetryHistory * size*
+member Telemetry.Recording Telemetry.Recording/TelemetryHistoryTraces * missing*
+member Telemetry.Recording telemetry::ux::RecordedTraces * savings*
+member Telemetry.Recording telemetry::ux::RecordedTraces method countSavings()
+member Telemetry.Recording telemetry::ux::RecordedTraces method saveReadings(*
+member Telemetry.Recording telemetry::ux::RecordedTraces method fileBytes()*

@@ -3647,6 +3647,12 @@ int main(int argc, char** argv)
 					traces.unplot(path);
 			if (!traces.isPlotted(voltagePath))
 				CHECK(traces.plot(voltagePath).isEmpty());
+			// Some more of it: the end cannot stand on the reference.
+			traces.setPaths(7, {{1, voltagePath}});
+			for (int i = 0; i < 8; ++i) {
+				traces.append(frame(ux::WatchTraces::nowNs(), {{1, 0, bits(S::F32, 4, floatBits(3.0f))}}));
+				QTest::qWait(150);
+			}
 			CHECK(view->setProperty("following", true));
 			settle(300);
 			CHECK(view->setProperty("following", false));

@@ -70,10 +70,10 @@ gained since the last look, each reading once: of a number and of a state, of th
 laid over another and of every run, and of the run written here laid over an older one; 40,000 readings at once too, and what came while the value was
 still being read.
 
-Of a view of more readings than are drawn one by one, 20,000 of a number, what is saved, copied
-and measured are the lowest and highest of each piece of time: the message, the end of the copied
-text, the name offered for the file, the count over the measurements and the mean and deviation say
-so with the number of readings, the file is a table alone, and ten minutes of it are every reading
+Of a view of more readings than are drawn one by one, 20,000 of a number, what is copied
+and measured are the lowest and highest of each piece of time: the end of the copied
+text, the count over the measurements and the mean and deviation say
+so with the number of readings, and ten minutes of it are every reading
 with the true mean and not a word more. A part of the view says no number, for it would be a guess; a
 state, two values of which one is there whole, and every run on one axis have their own words. In a
 recording that grows what came since is counted once, and is there reading by reading, of a state too.
@@ -81,21 +81,24 @@ Five hours out of twelve, a reading a second, are a line in every column of pixe
 minutes in which nothing was read, whether the connection was steady or went every hour; four and a
 half of them are every reading either way. A run of a week, of weeks and of a year says its days and its
 length, no label of its axis stands on another at 1,000 and at 340 pixels, and the cursor and Measure say
-whose day a time is. Followed from a disk where reading the whole of a value takes longer than the time
+whose day a time is. Told to, the axis says the day under its first label too, a day is shown from midnight to midnight, a hole says all
+of it wherever it is pointed at, a step of the keys' cursor is one that is seen, and the end cannot stand on the reference. Followed from a disk where reading the whole of a value takes longer than the time
 between two looks, a recording that has grown is read whole again and that read ends; it is not begun at
 every look. A state's readings are counted right though one comes as they are read, and of one that
 changes at every reading it is said that not all is there. The saved table begins with the mark of UTF-8.
 
 The disk full, the file not to be written, another program at it (a driver that says so, put in for this): the recorder says since
 when, by the last reading that is in the file, why, and what to do; the log has it as a problem; tried again in vain it is the same
-stop. When it can write again the same run goes on, whole on the plot with the hole between, `saved` counting on and the reason in the
+stop. A file that another process records into (the same program, run beside this one) says so, grows on the plot as one's own does,
+and is over when that process is gone, though it was not ended. When it can write again the same run goes on, whole on the plot with the hole between, `saved` counting on and the reason in the
 file; so it does when the device went meanwhile. Told to stop it is over, and what comes then is another run.
 
 What is saved of a recording is every reading, whatever is drawn: of a long run from a slow disk the plot says how far it is and
 has *Cancel*, which leaves nothing; a history writes it for a program that asks, whole, of some values, or between two times, a
 `Date` and a number; one at a time, each refusal in words; and what goes away while two are written leaves no file. The table is
 what is drawn where it is drawn, also of a value of another run laid over the one shown, from the start of each and on the time of
-day, and of every run.
+day, and of every run. What can be saved is offered with its values, its times and its rows, and has as many when it is saved; what
+is all in view is offered once.
 
 In the panel's lists the row one stands on stays while a run comes above it, and Enter takes that run; a list scrolled with the
 wheel stays where it is while runs and values come; and one that is opened again shows the row that is marked.
