@@ -697,6 +697,16 @@ const Left left[]{
 	     CHECK(bench.provider->holdWatchText(0, QStringLiteral("2000"), QStringLiteral("no number")));
 	     bench.cut();
      }, "= 2000"},
+    // Its line in the Log says already what became of it; in the row it is the first one's.
+    {"a row's write unanswered", [](Bench& bench) {
+	     bench.provider->setAllowMutations(true);
+	     onWrite = bench.cutter();
+	     CHECK(bench.provider->writeWatch(0, QStringLiteral("2000")));
+	     CHECK(await([&] { return writes == 1; }));
+	     bench.gone();
+	     onWrite = {};
+	     setpoint = 1000;
+     }, ""},
     {"a Command's arguments", [](Bench& bench) { bench.pick("control/Start"); bench.type("rate", "2000"); bench.cut(); }, "2000"},
 };
 
@@ -705,9 +715,12 @@ void onTheList(Bench& bench)
 	CHECK(bench.provider->addWatchPaths({Setpoint}).value(QStringLiteral("status")) == QStringLiteral("ok"));
 	bench.settle();
 }
+// What its row has of the device before: a text, or a write that is not known.
 QString heldIn(Bench& bench)
 {
-	return bench.provider->watchlist()->index(0, 0).data(ux::WatchlistModel::HeldTextRole).toString();
+	const auto row = bench.provider->watchlist()->index(0, 0);
+	const auto held = row.data(ux::WatchlistModel::HeldTextRole).toString();
+	return held.isEmpty() && row.data(ux::WatchlistModel::WriteOutcomeRole).toInt() != 0 ? QStringLiteral("a write") : held;
 }
 // The one press there is at what Details shows, Apply or Execute, and whether the device
 // has what was typed for the first one by it. (A Command runs with its own start values.)
@@ -751,7 +764,7 @@ void twoOfOneKind()
 			if (!bench.session->open()) {
 				// The SDK waits for the first one after a request without an answer.
 				std::printf("  not connected: %s\n", qPrintable(bench.session->problem()));
-				wrong += qstrcmp(what, "a write unanswered") != 0;
+				wrong += !QLatin1String(what).contains(QLatin1String("write unanswered"));
 				continue;
 			}
 			bench.connected();
@@ -802,6 +815,10 @@ void doesNotSay()
 		const bool polls = bench.provider->watchActive(), sent = press(bench);
 		std::printf("%s\n  \"%s\", polling %d, one press writes %d\n", what, qPrintable(status), polls, sent);
 		wrong += polls || sent || !logged(bench).filter(QStringLiteral("not sent")).isEmpty();
+		if (qstrcmp(what, "a row's write unanswered") == 0) {
+			wrong += !heldIn(bench).isEmpty();
+			continue;
+		}
 		if (qstrcmp(what, "polling") == 0) {
 			wrong += !bench.provider->watchStatus().contains(QStringLiteral("Start polls it"));
 			bench.provider->startWatch();
