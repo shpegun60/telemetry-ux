@@ -2829,7 +2829,11 @@ TelemetryWindow {
 		// One more session of the run: all of it is there, up to what was recorded since.
 		const auto goesOn = [&](const char* what, int breaks) {
 			const auto before = drawn(past, volts);
-			const bool grows = await([&] { return drawn(past, volts).lastNs > before.lastNs + 300'000'000 && drawn(zoomed, volts).lastNs > before.lastNs; }, 60000);
+			// The break itself as well: on a slow computer what was read before it may still be on its way into the plot.
+			const bool grows = await([&] {
+				return drawn(past, volts).lastNs > before.lastNs + 300'000'000 && drawn(zoomed, volts).lastNs > before.lastNs &&
+				       past.watchTraces().pauses().size() == std::size_t(breaks);
+			}, 60000);
 			const auto now = drawn(past, volts), beside = drawn(zoomed, volts);
 			const auto bands = past.watchTraces().pauses().size();
 			const bool right = grows && now.ordered && now.firstNs == began && beside.firstNs == began && now.readings > before.readings &&
