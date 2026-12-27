@@ -86,6 +86,11 @@ between two looks, a recording that has grown is read whole again and that read 
 every look. A state's readings are counted right though one comes as they are read, and of one that
 changes at every reading it is said that not all is there. The saved table begins with the mark of UTF-8.
 
+The disk full, the file not to be written, another program at it (a driver that says so, put in for this): the recorder says since
+when, by the last reading that is in the file, why, and what to do; the log has it as a problem; tried again in vain it is the same
+stop. When it can write again the same run goes on, whole on the plot with the hole between, `saved` counting on and the reason in the
+file; so it does when the device went meanwhile. Told to stop it is over, and what comes then is another run.
+
 What is saved of a recording is every reading, whatever is drawn: of a long run from a slow disk the plot says how far it is and
 has *Cancel*, which leaves nothing; a history writes it for a program that asks, whole, of some values, or between two times, a
 `Date` and a number; one at a time, each refusal in words; and what goes away while two are written leaves no file. The table is

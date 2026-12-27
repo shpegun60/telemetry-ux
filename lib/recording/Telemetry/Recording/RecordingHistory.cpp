@@ -209,6 +209,10 @@ QVector<qint64> runsOf(QSqlDatabase& db, const HistoryRequest& request, const st
         "(SELECT min(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key),"
         "(SELECT max(b.end_ns) FROM batches b WHERE b.run=s.run AND b.session=s.key) "
         "FROM sessions s JOIN runs r ON r.id=s.run ORDER BY r.utc DESC,s.run,s.key DESC LIMIT ?"), {request.maximumSessions + 1});
+    // One look at all of them: a file from before the index has it looked for among its events once.
+    QHash<QPair<qint64, qint64>, QString> reasons;
+    for (auto why = sql(db, QStringLiteral("SELECT run,session,reason FROM events WHERE kind='session'")); why.next();)
+        reasons.insert({why.value(0).toLongLong(), why.value(1).toLongLong()}, why.value(2).toString().left(64));
     QVector<qint64> keys;
     while (rows.next() && !cancelled.load(std::memory_order_relaxed)) {
         if (result.runs.size() == request.maximumSessions) { result.sessionsTruncated = true; break; }
@@ -223,6 +227,7 @@ QVector<qint64> runsOf(QSqlDatabase& db, const HistoryRequest& request, const st
         if (QUuid::fromString(run.runId).isNull() || run.session <= 0 || run.state.isEmpty() || run.utcMs < 0 ||
             run.monotonicOriginNs < 0 || run.sessionUtcMs < 0 || run.sessionMonotonicNs < 0 || run.firstSampleNs < 0)
             fail(QStringLiteral("Invalid recording run or session."));
+        run.reason = reasons.value({rows.value(7).toLongLong(), run.session});
         result.runs.push_back(std::move(run));
         keys.push_back(rows.value(7).toLongLong());
     }

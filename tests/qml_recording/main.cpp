@@ -1156,7 +1156,17 @@ public:
 		}
 		return real_->beginTransaction();
 	}
-	bool commitTransaction() override { return real_->commitTransaction(); }
+	// Whoever writes finds the disk so: SQLite's code of the failure, 0 for none.
+	static inline std::atomic<int> failCode = 0;
+	bool commitTransaction() override
+	{
+		const auto name = QThread::currentThread()->objectName();
+		if (!failCode || name == QStringLiteral("history-reader") || QThread::currentThread() == qApp->thread())
+			return real_->commitTransaction();
+		(void)real_->rollbackTransaction();
+		setLastError(QSqlError(QStringLiteral("SQLite says"), QStringLiteral("what it is"), QSqlError::TransactionError, QString::number(failCode)));
+		return false;
+	}
 	bool rollbackTransaction() override { return real_->rollbackTransaction(); }
 	QVariant handle() const override { return real_->handle(); }
 
@@ -3219,6 +3229,131 @@ TelemetryWindow {
 	CHECK(await([&] { return drawn(past, volts).readings > 3 && past.watchTraces().pauses().size() == 1; }) && drawn(past, volts).firstNs > ended);
 	counter = exact;
 }
+// The disk is full, the file may not be written, another program holds it: the recorder says so, since the last reading
+// that is in the file, and what to do; the program's log has it as a problem for as long as it lasts. Tried again in vain
+// it is the same stop. When it can write again it is the same run that goes on, whole on the plot with the hole between,
+// and the file has the reason; so it is when the device went away meanwhile.
+void stoppedByItself(const QString& folder)
+{
+	CHECK(SlowDriver::plugin() != nullptr);
+	QSqlDatabase::registerSqlDriver(QStringLiteral("QSQLITE"), new QSqlDriverCreator<SlowDriver>);
+	Device device;
+	QQmlApplicationEngine engine;
+	engine.setInitialProperties({{QStringLiteral("port"), int(device.listener.port())}, {QStringLiteral("folder"), folder}});
+	engine.loadData(R"(
+import QtQuick
+import Telemetry
+import Telemetry.Recording
+TelemetryWindow {
+    id: window
+    width: 900; height: 420; visible: true
+    property alias port: dev.port
+    property string folder
+    property bool keep: true
+    property TelemetrySession dev: TelemetrySession { id: dev }
+    property TelemetryRecorder recorder: TelemetryRecorder {
+        id: recorder
+        session: dev
+        file: window.folder + "/stops.sqlite"
+        paths: ["measure/Voltage"]
+        interval: 50
+        active: window.keep
+    }
+    property TelemetryHistory past: TelemetryHistory { id: past; recorder: recorder }
+    TelemetryHistoryPlot { objectName: "plot"; anchors.fill: parent; history: past; paths: ["measure/Voltage"] }
+}
+)", QUrl(QStringLiteral("qrc:/stops.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = engine.rootObjects().first();
+	auto& session = *window->property("dev").value<ux::TelemetrySession*>();
+	auto& recorder = *window->property("recorder").value<ux::TelemetryRecorder*>();
+	auto& look = *window->findChild<QObject*>(QStringLiteral("plot"))->findChild<ux::TelemetryHistoryTraces*>();
+	auto* problems = session.log()->problems();
+	const auto volts = QLatin1String(voltagePath);
+	// The readings drawn, and the times of the first and the last, in ms of UTC.
+	struct Drawn { int readings = 0; double first = 0, last = 0; };
+	const auto drawn = [&] {
+		Drawn out;
+		const auto anchor = look.watchTraces().anchor();
+		if (const auto* kept = look.watchTraces().readings(volts))
+			for (const auto& each : *kept) {
+				if (std::isnan(each.value))
+					continue;
+				const auto utc = double(anchor.utcMs) + double(each.ns - anchor.monotonicNs) / 1e6;
+				out.first = out.readings++ ? out.first : utc;
+				out.last = utc;
+			}
+		return out;
+	};
+	const auto run = [&] { return look.runs().value(0).toMap(); };
+	CHECK(session.open() && await([&] { return recorder.recording() && drawn().readings > 10; }));
+	const auto id = recorder.runId();
+	const auto began = drawn().first;
+	const auto away = [&](const QString& why, const char* what) {
+		const bool said = await([&] { return recorder.stopReason() == why; }, 15000);
+		std::printf("%s: \"%s\" %s, since %.1f s ago; the log: %d problem, \"%s\"\n", what, qPrintable(recorder.problem()), qPrintable(recorder.stopAdvice()),
+		            (double(QDateTime::currentMSecsSinceEpoch()) - recorder.stoppedUtcMs()) / 1000, problems->rowCount(),
+		            qPrintable(problems->data(problems->index(0, 0), problems->roleNames().key("text")).toString()));
+		return said && !recorder.recording() && recorder.status() == ux::Status::Failed && problems->rowCount() == 1 && recorder.runId() == id;
+	};
+	// The disk is full: since the last reading that got there.
+	SlowDriver::failCode = 13;
+	CHECK(away(QStringLiteral("the disk is full"), "a full disk"));
+	CHECK(recorder.problem() == QStringLiteral("The disk is full.") && recorder.stopAdvice().startsWith(QStringLiteral("Make room on ")));
+	const auto since = recorder.stoppedUtcMs();
+	const auto saved = recorder.saved();
+	CHECK(await([&] { return !look.busy() && std::abs(drawn().last - since) < 2; }));
+	CHECK(look.runs().size() == 1 && !run().value(QStringLiteral("unclean")).toBool() && saved > 0 && drawn().readings == int(saved));
+	// Tried again, and now it may not be written: the same stop, since the same time.
+	SlowDriver::failCode = 8;
+	CHECK(away(QStringLiteral("the file may not be written"), "tried again in vain") && recorder.stoppedUtcMs() == since);
+	// It can be written again: the same run goes on, and nothing of it is gone from sight.
+	SlowDriver::failCode = 0;
+	CHECK(await([&] { return recorder.recording(); }, 15000) && recorder.runId() == id && recorder.stoppedUtcMs() == 0 && recorder.problem().isEmpty());
+	CHECK(problems->rowCount() == 0 && recorder.stopReason().isEmpty());
+	CHECK(await([&] { return drawn().last > since + 500 && look.watchTraces().pauses().size() == 1; }));
+	std::printf("it goes on: %d readings from the first one on, %d session, saved %.0f after %.0f\n", drawn().readings, run().value(QStringLiteral("sessions")).toInt(),
+	            recorder.saved(), saved);
+	CHECK(look.runs().size() == 1 && drawn().first == began && recorder.saved() > saved && run().value(QStringLiteral("sessions")).toInt() == 2);
+	// Another program holds the file, and the device goes while it does.
+	SlowDriver::failCode = 5;
+	CHECK(away(QStringLiteral("another program holds the file"), "a file that is held"));
+	device.listener.disconnectClient();
+	CHECK(await([&] { return !session.connected() && !session.connecting(); }));
+	SlowDriver::failCode = 0;
+	CHECK(session.open() && await([&] { return recorder.recording(); }, 15000) && recorder.runId() == id && problems->rowCount() == 0);
+	CHECK(await([&] { return look.watchTraces().pauses().size() == 2; }) && drawn().first == began && look.runs().size() == 1);
+	// Told to stop, it is over, whatever was in its way; and what comes then is another run.
+	SlowDriver::failCode = 13;
+	CHECK(away(QStringLiteral("the disk is full"), "full once more"));
+	window->setProperty("keep", false);
+	CHECK(await([&] { return recorder.problem().isEmpty() && recorder.stoppedUtcMs() == 0 && problems->rowCount() == 0; }));
+	SlowDriver::failCode = 0;
+	window->setProperty("keep", true);
+	CHECK(await([&] { return recorder.recording() && recorder.runId() != id; }));
+	window->setProperty("keep", false);
+	CHECK(await([&] { return !recorder.recording(); }));
+	// The file says why each connection of the run began, to whoever reads it.
+	QStringList reasons;
+	{
+		rec::HistoryReader reader;
+		QObject consumer;
+		rec::HistoryRequest request;
+		request.folder = QFileInfo(folder).canonicalFilePath();
+		request.file = QStringLiteral("stops.sqlite");
+		request.mode = rec::HistoryRequest::Mode::Catalog;
+		bool done = false;
+		CHECK(reader.submit(&consumer, request, [&](rec::HistoryResult result) {
+			for (const auto& each : std::as_const(result.runs))
+				if (each.runId == id)
+					reasons.prepend(each.reason);
+			done = true;
+		}));
+		CHECK(await([&] { return done; }));
+	}
+	std::printf("why its sessions began: %s\n", qPrintable(reasons.join(QStringLiteral(", "))));
+	CHECK(reasons == QStringList({QStringLiteral("admission"), QStringLiteral("stopped:readonly"), QStringLiteral("stopped:locked")}));
+}
 // What a plot of one's own (TelemetryHistoryTraces) declares is drawn of every run that has it, a run
 // that comes while every run is shown included. What a person takes off stays off, in whatever run is
 // shown then, until it is put on again or other values are declared; and a saved choice brings what
@@ -3436,6 +3571,7 @@ int main(int argc, char** argv)
 	    {"slow", inFolder(slowReadLast)},
 	    {"again", inFolder(startedAgain)},
 	    {"breaks", inFolder(breaks)},
+	    {"stopped", inFolder(stoppedByItself)},
 	    {"back", ofMany(backAndForth)},
 	    {"one", ofMany([](const ManyValues& of) { goneWhileRead(of, false); })},
 	    {"all", ofMany([](const ManyValues& of) { goneWhileRead(of, true); })},

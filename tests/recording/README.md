@@ -19,7 +19,8 @@ transactions, told by the bytes that reach the `-wal` file and not by a clock; t
 longest description of a list waiting beside 5,000 requests; nine sessions of one run,
 of which the last four take frames; the names of enums weighed with their allocations; a file held for longer than it is waited for, which ends the recording in SQLite's
 words; a writer that is blocked, stopped at its start, destroyed while
-it works or while it waits; another writer on the same file, names that leave the folder, a folder
+it works or while it waits; a run that is in the file going on by another store, one session more with
+its reason, and none of the same name with another start or of another device; another writer on the same file, names that leave the folder, a folder
 that is a link, a file that is no recording left as it was; values inside a struct.
 
 `HistoryCheck.cpp`: ranges as points and as columns, a number's envelope per

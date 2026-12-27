@@ -83,7 +83,9 @@ struct RecordedSession {
     qint64 key = 0;
     QString nativeSession, admission;
     // Why it begins: "admission" (a device admitted), "watchlist" (the
-    // Watchlist changed while recording); saved as the session's event.
+    // Watchlist changed while recording); saved as the session's event. A recorder
+    // says "connection", "values" (others are recorded from now on), and after it had
+    // to stop "stopped:" and what stopped it: full, readonly, locked, slow, disk.
     QString reason = QStringLiteral("admission");
     QByteArray fingerprint;
     qint64 utcMs = 0, monotonicNs = 0;
@@ -114,6 +116,8 @@ struct RecordedFrame {
 struct RecordingContext {
     QString folder; // an existing folder by its canonical path, with no link in it
     QString file; // inside it, "2026/pump.sqlite" (databaseName, LocalPath.hpp); folders are made
+    // A run that is in the file goes on, with initialSession as one session more of it: of
+    // the same source, the same start. Its sequence goes on where it was. May still change.
     QString runId, sourceId, sourceConfidence;
     qint64 startedUtcMs = 0, monotonicOriginNs = 0;
     RecordedSession initialSession;

@@ -875,6 +875,56 @@ void acceptedFramesDoNotFail(const QString& root)
 // A run that is over has only its thread's exit left: the next run waits for the
 // exit and is not refused. The hook holds the worker there, after its end is
 // published and told, so the window is not left to the scheduler.
+// A run that is in the file goes on, by another store after the first had to stop: one session more of it with its reason,
+// its state open again and closed at its end, its numbers going on over the hole of those that were lost. Another run of
+// the same name is refused, and another writer's run that was left open is not touched by it.
+void runGoesOn(const QString& root)
+{
+    auto parameters = context(root, QStringLiteral("goes-on.sqlite"));
+    QString path;
+    {
+        RecordingStore store;
+        CHECK(start(store, parameters) && store.submit(frame(1)) == RecordingStore::Submission::Queued &&
+              store.submit(frame(2)) == RecordingStore::Submission::Queued && store.stop(QStringLiteral("the disk does not keep up")) && terminal(store));
+        path = store.progress().databasePath;
+    }
+    auto again = parameters;
+    again.initialSession = session(2);
+    again.initialSession.reason = QStringLiteral("stopped:slow");
+    RecordingStore store;
+    CHECK(start(store, again));
+    {
+        Database db(path);
+        CHECK(db.scalar(QStringLiteral("SELECT count(*) FROM runs")).toInt() == 1 && db.scalar(QStringLiteral("SELECT state FROM runs")).toString() == QStringLiteral("open"));
+    }
+    CHECK(store.submit(frame(7, 2)) == RecordingStore::Submission::Queued && store.stop() && terminal(store) && store.progress().committed == 1);
+    {
+        Database db(path);
+        CHECK(db.scalar(QStringLiteral("SELECT state FROM runs")).toString() == QStringLiteral("closed"));
+        CHECK(db.scalar(QStringLiteral("SELECT group_concat(sequence) FROM (SELECT sequence FROM batches ORDER BY sequence)")).toString() == QStringLiteral("1,2,7"));
+        CHECK(db.scalar(QStringLiteral("SELECT group_concat(key) FROM (SELECT key FROM sessions ORDER BY key)")).toString() == QStringLiteral("1,2"));
+        CHECK(db.scalar(QStringLiteral("SELECT reason FROM events WHERE kind='session' AND session=2")).toString() == QStringLiteral("stopped:slow"));
+    }
+    // The same session of it again, and a run of that name with another start or of another device.
+    CHECK(!start(store, again));
+    again.initialSession = session(3);
+    auto other = again;
+    other.startedUtcMs += 1;
+    CHECK(!start(store, other) && store.progress().error.contains(QStringLiteral("is another one")));
+    other = again;
+    other.sourceId = QStringLiteral("local_2");
+    CHECK(!start(store, other));
+    // Another run left open by its writer is marked as before; the one that goes on is not.
+    {
+        Database db(path);
+        db.query(QStringLiteral("INSERT INTO runs(uuid,source,confidence,utc,origin_ns,state,reason) VALUES('left','local_1','connection-local',5,5,'open',NULL)"));
+        db.query(QStringLiteral("UPDATE runs SET state='open' WHERE id=1"));
+    }
+    CHECK(start(store, again) && store.stop() && terminal(store));
+    Database db(path);
+    CHECK(db.scalar(QStringLiteral("SELECT state FROM runs WHERE uuid='left'")).toString() == QStringLiteral("unclean"));
+    CHECK(db.scalar(QStringLiteral("SELECT state FROM runs WHERE id=1")).toString() == QStringLiteral("closed"));
+}
 void exitingWorker(const QString& root)
 {
     std::atomic<bool> released{false};
@@ -958,6 +1008,7 @@ int main(int argc, char** argv)
     refusals(project.path());
     memberSeries(project.path());
     acceptedFramesDoNotFail(project.path());
+    runGoesOn(project.path());
     exitingWorker(project.path());
     oldFiles(project.path());
     QCoreApplication::processEvents(QEventLoop::AllEvents, 1);

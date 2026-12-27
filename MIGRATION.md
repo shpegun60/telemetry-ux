@@ -22,6 +22,12 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **A program writes one too:** `past.saveValues("D:/bench/room.csv")` of a [`TelemetryHistory`](doc/QmlElements.md#recording), whole, of some values or between
   two times, with `saving`, `cancelSaving()` and `finished(file, problem)`. In C++, without QML, it is
   [`HistoryReader::write()`](lib/recording/README.md).
+- **A run goes on after the recorder had to stop.** The disk full, the file held by another program or not to be written: when it can write again
+  it began another run, and the night so far was the second row of the list, "ended unexpectedly". It is the same run now, whole on the plot with the
+  hole in it, and the file has the reason. `TelemetryRecorder` says since when (`stoppedUtcMs`: the last reading that is in the file), why (`stopReason`) and what
+  to do (`stopAdvice`); `problem` is that sentence, "The disk is full.", where it had SQLite's own words and the path. The session's log has it as a
+  problem for as long as it lasts, with no plot on show too. `saved` goes on counting.
+- In C++: `RecordingStore::start()` with the `runId` of a run that is in the file adds a session to it, where it failed; `HistoryRun::reason` says why a session began.
 - **What was recorded, as a panel:** `TelemetryHistoryPanel { history: past; paths: ["room/Temperature"] }` is the plot of a recording with its runs to
   choose from and *+ Value*, as the Telemetry Client's Trend has them.
 - For a `TracePlot` of a program's own that shows a recording: `WatchTraces.saver` says who writes it (`RecordedTraces` does by itself), and

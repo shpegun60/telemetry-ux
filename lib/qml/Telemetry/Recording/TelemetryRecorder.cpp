@@ -7,15 +7,20 @@
 #include "TelemetryRecorder.hpp"
 #include "RecordedValues.hpp"
 #include <Telemetry/Recording/LocalPath.hpp>
+#include <Telemetry/TelemetryLog.hpp>
 #include <Telemetry/Telling.hpp>
 #include <Telemetry/UX/ValueReader.hpp>
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <QtCore/QLocale>
 #include <QtCore/QStandardPaths>
+#include <QtCore/QStorageInfo>
 #include <QtCore/QUrl>
 #include <QtCore/QUuid>
 #include <QtCore/QtEndian>
 #include <algorithm>
+#include <deque>
 #include <utility>
 
 namespace telemetry::ux {
@@ -123,12 +128,36 @@ public:
 		for (auto& out : held) {
 			out.session = session_;
 			out.sequence = ++sequence_;
+			waits_.emplace_back(sequence_, startedUtcMs_ + (out.completedNs - origin_) / 1'000'000);
 			const auto taken = owner_.store_.submit(out);
 			if (taken == RecordingStore::Submission::Refused)
-				return owner_.end(tr("A read could not be recorded."));
+				return owner_.end(QStringLiteral("stopped:disk"), tr("a read could not be recorded"), {});
 			if (taken == RecordingStore::Submission::RetainedAtCapacity || !owner_.store_.hasCapacity())
-				return owner_.end(tr("The disk does not keep up with the recording."));
+				return owner_.end(QStringLiteral("stopped:slow"), tr("the disk does not keep up with the recording"),
+				                  tr("Record fewer values, or less often, or on a faster disk."));
 		}
+	}
+
+	// The time of the last reading that is in the file, 0 without one.
+	double savedThrough(qint64 committed)
+	{
+		for (; !waits_.empty() && waits_.front().first <= committed; waits_.pop_front())
+			savedThrough_ = waits_.front().second;
+		return double(savedThrough_);
+	}
+	// The run is in the file, so that it can go on after a stop.
+	void written()
+	{
+		written_ = true;
+	}
+	[[nodiscard]] bool isWritten() const
+	{
+		return written_;
+	}
+	// Other values are named: the next session is for them.
+	void listed()
+	{
+		listed_ = begun_;
 	}
 
 	// Into the file: a new run, or a session more of the one being written. It
@@ -145,22 +174,37 @@ public:
 		session.fields = fields_;
 		if (owner_.store_.progress().state == RecordingStore::State::Recording) {
 			session.key = session_ + 1;
-			session.reason = QStringLiteral("connection");
+			session.reason = std::exchange(listed_, false) ? QStringLiteral("values") : QStringLiteral("connection");
 			if (!owner_.store_.beginSession(std::move(session)))
 				return false;
 			++session_;
 			return begun_ = true;
 		}
-		session.key = session_ = 1;
-		sequence_ = 0;
+		listed_ = false;
+		// After a stop the same run goes on: what came before stays with it, and the hole
+		// between has its reason in the file.
+		const bool goesOn = !owner_.stop_.kind.isEmpty() && written_ && same(folder, name);
+		owner_.savedBefore_ = goesOn ? owner_.savedBefore_ + double(owner_.store_.progress().committed) : 0;
+		if (goesOn) {
+			session.key = ++session_;
+			session.reason = owner_.stop_.kind;
+		} else {
+			session.key = session_ = 1;
+			sequence_ = savedThrough_ = 0;
+			written_ = false;
+			startedUtcMs_ = since_.utcMs;
+			origin_ = since_.monotonicNs;
+			owner_.runId_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+		}
+		waits_.clear();
 		RecordingContext context;
 		context.folder = folder;
 		context.file = name;
-		context.runId = owner_.runId_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+		context.runId = owner_.runId_;
 		context.sourceId = device_.isEmpty() ? QStringLiteral("connection-%1").arg(context.runId) : device_;
 		context.sourceConfidence = device_.isEmpty() ? QStringLiteral("connection-local") : QStringLiteral("device");
-		context.startedUtcMs = since_.utcMs;
-		context.monotonicOriginNs = origin_ = since_.monotonicNs;
+		context.startedUtcMs = startedUtcMs_;
+		context.monotonicOriginNs = origin_;
 		context.initialSession = std::move(session);
 		recorded_ = {device_, fingerprint_, folder, name};
 		return begun_ = owner_.store_.start(std::move(context));
@@ -243,8 +287,11 @@ private:
 	quint64 fingerprint_ = 0, admission_ = 0;
 	quint32 native_ = 0;
 	Run recorded_;
-	qint64 session_ = 0, sequence_ = 0;
-	bool begun_ = false, holds_ = false;
+	qint64 session_ = 0, sequence_ = 0, startedUtcMs_ = 0;
+	// What was given to the store and is not in the file yet, by its number: when it was read.
+	std::deque<std::pair<qint64, qint64>> waits_;
+	qint64 savedThrough_ = 0;
+	bool begun_ = false, holds_ = false, written_ = false, listed_ = false;
 };
 
 TelemetryRecorder::TelemetryRecorder(QObject* parent) : SessionElement(parent), client_(std::make_unique<Client>(*this))
@@ -260,6 +307,7 @@ TelemetryRecorder::~TelemetryRecorder()
 {
 	if (reader_)
 		reader_->remove(*client_);
+	goesWell();
 	// The store saves what it has taken as it goes.
 	disconnect(&store_, nullptr, this, nullptr);
 }
@@ -327,10 +375,29 @@ void TelemetryRecorder::look()
 	const bool writes = progress.state == Is::Starting || progress.state == Is::Recording;
 	if (progress.state == Is::Failed && client_->begun()) {
 		// Tried again after a while, its words kept until it records.
-		said_ = progress.error.isEmpty() ? tr("The recording failed.") : progress.error;
 		client_->over();
 		retry_.start();
+		// SQLite's own code says what it was; without one it is not the disk but another
+		// writer, or a file that is none of ours, and its own words say so.
+		const int code = progress.sqlErrorCode.toInt() & 0xff;
+		const auto disk = QDir::toNativeSeparators(QStorageInfo(QFileInfo(filePath()).absolutePath()).rootPath());
+		const auto place = disk.size() > 1 && disk.endsWith(QDir::separator()) ? disk.chopped(1) : disk;
+		const auto look = tr("Look whether %1 is there and may be written, and close what else has the file open.").arg(place);
+		Stop stop;
+		if (code == 13)
+			stop = {QStringLiteral("stopped:full"), tr("the disk is full"), tr("Make room on %1.").arg(place)};
+		else if (code == 8)
+			stop = {QStringLiteral("stopped:readonly"), tr("the file may not be written"), look};
+		else if (code == 5 || code == 6)
+			stop = {QStringLiteral("stopped:locked"), tr("another program holds the file"), tr("Close the other program: a backup or a database viewer, say.")};
+		else if (code || client_->isWritten())
+			stop = {QStringLiteral("stopped:disk"), tr("the file could not be written"), look};
+		if (stop.kind.isEmpty())
+			said_ = progress.error.isEmpty() ? tr("The recording failed.") : progress.error;
+		else
+			stopped(std::move(stop), progress.error);
 	}
+	(void)client_->savedThrough(progress.lastCommitted);
 	const auto stop = [this, writes](const QString& reason) {
 		if (!writes)
 			return;
@@ -339,7 +406,7 @@ void TelemetryRecorder::look()
 	};
 	client_->hold(wished && placed && !retry_.isActive());
 	if (!wished) {
-		said_.clear();
+		goesWell();
 		retry_.stop();
 		stop(QStringLiteral("stopped"));
 	} else if (!placed) {
@@ -359,8 +426,10 @@ void TelemetryRecorder::look()
 		}
 	}
 	client_->write();
-	if (progress.state == Is::Recording && client_->begun())
-		said_.clear();
+	if (progress.state == Is::Recording && client_->begun()) {
+		client_->written();
+		goesWell();
+	}
 	deviceProblem_ = problem;
 	QStringList refused;
 	deviceStatus_ = !wished ? Status::Idle : placed ? Status::Waiting : Status::Failed;
@@ -382,13 +451,47 @@ void TelemetryRecorder::look()
 }
 
 // It cannot go on with what it took: what was taken is saved.
-void TelemetryRecorder::end(const QString& reason)
+void TelemetryRecorder::end(const QString& kind, const QString& reason, const QString& advice)
 {
-	said_ = reason;
 	client_->over();
 	(void)store_.stop(reason);
+	stopped({kind, reason, advice}, {});
 	retry_.start();
 	later();
+}
+
+void TelemetryRecorder::stopped(Stop stop, const QString& own)
+{
+	// Tried again in vain it is the same stop still, though another thing may be in the way by now.
+	const auto through = client_->savedThrough(store_.progress().lastCommitted);
+	stop.sinceUtcMs = stop_.kind.isEmpty() ? (through > 0 ? through : double(QDateTime::currentMSecsSinceEpoch())) : stop_.sinceUtcMs;
+	stop_ = std::move(stop);
+	said_ = stop_.words.left(1).toUpper() + stop_.words.mid(1) + QLatin1Char('.');
+	raisedIn_ = session() ? session()->log() : nullptr;
+	if (!raisedIn_)
+		return;
+	// A problem of the program for as long as it lasts, whether anything on the screen shows the recording or not.
+	const auto since = QDateTime::fromMSecsSinceEpoch(qint64(stop_.sinceUtcMs));
+	const auto when = since.date() == QDate::currentDate() ? since.toString(QStringLiteral("HH:mm")) : QLocale().toString(since, QStringLiteral("d MMM HH:mm"));
+	raisedIn_->problems()->raise(problemKey(), int(Severity::Error), tr("Recording"), tr("Not recording since %1: %2").arg(when, stop_.words), {},
+	                                    own.isEmpty() ? QStringList{} : QStringList{own});
+}
+
+// It records, or nobody asks it to: nothing is in its way.
+void TelemetryRecorder::goesWell()
+{
+	said_.clear();
+	if (stop_.kind.isEmpty())
+		return;
+	stop_ = {};
+	if (raisedIn_)
+		raisedIn_->problems()->resolve(problemKey());
+	raisedIn_.clear();
+}
+
+QString TelemetryRecorder::problemKey() const
+{
+	return QStringLiteral("recording.%1").arg(quintptr(this), 0, 16);
 }
 
 void TelemetryRecorder::tell()
@@ -396,7 +499,8 @@ void TelemetryRecorder::tell()
 	const auto progress = store_.progress();
 	State now;
 	now.recording = progress.state == RecordingStore::State::Recording && client_->begun();
-	now.saved = double(progress.committed);
+	now.saved = savedBefore_ + double(progress.committed);
+	now.stoppedUtcMs = stop_.sinceUtcMs;
 	now.runId = runId_;
 	now.problem = !active_ ? QString{} : !said_.isEmpty() ? said_ : deviceProblem_;
 	now.status = !active_                                             ? Status::Idle
@@ -408,7 +512,7 @@ void TelemetryRecorder::tell()
 	say(&TelemetryRecorder::runIdChanged, was.runId != now.runId);
 	say(&TelemetryRecorder::recordingChanged, was.recording != now.recording);
 	say(&TelemetryRecorder::savedChanged, was.saved != now.saved);
-	say(&TelemetryRecorder::problemChanged, was.problem != now.problem);
+	say(&TelemetryRecorder::problemChanged, was.problem != now.problem || was.stoppedUtcMs != now.stoppedUtcMs);
 	say(&TelemetryRecorder::statusChanged, was.status != now.status);
 }
 
@@ -442,7 +546,7 @@ void TelemetryRecorder::setFile(const QString& file)
 		return;
 	file_ = file;
 	// What stopped the other file is nothing of this one.
-	said_.clear();
+	goesWell();
 	retry_.stop();
 	later();
 	Q_EMIT fileChanged();
@@ -464,6 +568,7 @@ void TelemetryRecorder::setPaths(const QStringList& paths)
 	if (paths_ == paths)
 		return;
 	paths_ = paths;
+	client_->listed();
 	if (reader_)
 		reader_->later();
 	later();
@@ -513,7 +618,10 @@ qint64 TelemetryRecorder::sessionOfRun() const
 QString TelemetryRecorder::openRun() const
 {
 	const auto state = store_.progress().state;
-	return state == RecordingStore::State::Starting || state == RecordingStore::State::Recording ? runId_ : QString{};
+	// Stopped by itself it is tried again, and the same run goes on.
+	return state == RecordingStore::State::Starting || state == RecordingStore::State::Recording || (!stop_.kind.isEmpty() && client_->isWritten())
+	           ? runId_
+	           : QString{};
 }
 
 double TelemetryRecorder::saved() const
@@ -529,6 +637,21 @@ QString TelemetryRecorder::runId() const
 QString TelemetryRecorder::problem() const
 {
 	return state_.problem;
+}
+
+double TelemetryRecorder::stoppedUtcMs() const
+{
+	return state_.stoppedUtcMs;
+}
+
+QString TelemetryRecorder::stopReason() const
+{
+	return stop_.words;
+}
+
+QString TelemetryRecorder::stopAdvice() const
+{
+	return stop_.advice;
 }
 
 Status TelemetryRecorder::status() const

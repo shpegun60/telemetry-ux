@@ -112,3 +112,5 @@ member Telemetry.Recording Telemetry.Recording/TelemetryHistory * method cancelS
 # The panel of what was recorded: until its first owner has worked with it. The internal files are its own.
 qml* Telemetry.Recording TelemetryHistoryPanel*
 qmldir Telemetry.Recording internal History*
+# Why a recorder stopped by itself, and since when.
+member Telemetry.Recording Telemetry.Recording/TelemetryRecorder * stop*

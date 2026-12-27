@@ -60,6 +60,14 @@ class TelemetryRecorder : public SessionElement, public QQmlParserStatus {
 	// has not, a file that cannot be written, a disk that does not keep up. What
 	// was taken before that is in the file. It is tried again by itself.
 	Q_PROPERTY(QString problem READ problem NOTIFY problemChanged)
+	// Since when it does not record though it is asked to and the device is there: the time of
+	// the last reading in the file, for what waited for the disk is lost with the rest; UTC in
+	// ms, 0 otherwise. Why, "the disk is full", and what a person can do about it, "Make room on
+	// D:.". It is tried again every ten seconds and then goes on in the same run. May still
+	// change.
+	Q_PROPERTY(double stoppedUtcMs READ stoppedUtcMs NOTIFY problemChanged)
+	Q_PROPERTY(QString stopReason READ stopReason NOTIFY problemChanged)
+	Q_PROPERTY(QString stopAdvice READ stopAdvice NOTIFY problemChanged)
 	// The same for a program: Telemetry.Ok while it records, Idle while it is not
 	// asked to, Waiting, NoDevice, Failed. NoSuchPath: the others are recorded.
 	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY statusChanged)
@@ -81,6 +89,9 @@ public:
 	QString runId() const;
 	QString problem() const;
 	Status status() const;
+	double stoppedUtcMs() const;
+	QString stopReason() const;
+	QString stopAdvice() const;
 
 	void classBegin() override;
 	void componentComplete() override;
@@ -105,15 +116,25 @@ private:
 	struct State {
 		bool recording = false;
 		Status status = Status::Idle;
-		double saved = 0;
+		double saved = 0, stoppedUtcMs = 0;
 		QString runId, problem;
 	};
+	// What stopped it by itself: the word kept in the file with the next session, and those
+	// for a person, now and when it is over.
+	struct Stop {
+		QString kind, words, advice;
+		double sinceUtcMs = 0;
+	};
+	// own: SQLite's words, for whoever opens the line of the log.
+	void stopped(Stop stop, const QString& own);
+	void goesWell();
+	[[nodiscard]] QString problemKey() const;
 	void moved() override;
 	void lost() override;
 	void later();
 	void look();
 	void tell();
-	void end(const QString& reason);
+	void end(const QString& kind, const QString& reason, const QString& advice);
 	// Which of the run's sessions is being written, from 1. In the file it is a moment later.
 	[[nodiscard]] qint64 sessionOfRun() const;
 	// The run that is being written or goes on when the device is back, "" without one.
@@ -124,6 +145,9 @@ private:
 	telemetry::recording::RecordingStore store_;
 	QTimer retry_;
 	QString file_, runId_, said_, deviceProblem_;
+	Stop stop_; // while said_ is of one
+	QPointer<TelemetryLog> raisedIn_;
+	double savedBefore_ = 0; // of this run, by the stores before a stop
 	Status deviceStatus_ = Status::Idle;
 	QStringList paths_;
 	State state_;

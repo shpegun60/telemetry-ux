@@ -773,6 +773,8 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
             sql.begin();
             sql.query(QStringLiteral("CREATE INDEX IF NOT EXISTS events_gap ON events(run,sequence) WHERE kind='gap'"));
             sql.query(QStringLiteral("CREATE INDEX IF NOT EXISTS batch_end ON batches(run,session,end_ns)"));
+            // Why each session began, for the list of the runs (HistoryRun::reason).
+            sql.query(QStringLiteral("CREATE INDEX IF NOT EXISTS events_session ON events(run,session) WHERE kind='session'"));
             // And what the device declared for each value (CL-3): a table of
             // its own, apart from the series, so a file made before the table
             // was added to version 7 only lacks it and its rows.
@@ -782,10 +784,21 @@ void RecordingStore::worker(const std::shared_ptr<Shared>& state, RecordingConte
                 "PRIMARY KEY(run,session,field),FOREIGN KEY(run,session,field) REFERENCES fields(run,session,id))"));
             sql.commit();
             sql.begin();
-            sql.query(QStringLiteral("UPDATE runs SET state='unclean',reason='previous writer did not stop cleanly' WHERE state='open'"));
-            const auto runKey = sql.query(QStringLiteral("INSERT INTO runs(uuid,source,confidence,utc,origin_ns,state,reason) VALUES(?,?,?,?,?,'open',NULL)"),
-                {context.runId, context.sourceId, context.sourceConfidence, context.startedUtcMs, context.monotonicOriginNs})
-                .lastInsertId().toLongLong();
+            // A run that is in the file goes on: its writer had to stop, and begins again.
+            qint64 runKey = 0;
+            if (auto known = sql.query(QStringLiteral("SELECT id,source,utc,origin_ns FROM runs WHERE uuid=?"), {context.runId}); known.next()) {
+                if (known.value(1).toString() != context.sourceId || known.value(2).toLongLong() != context.startedUtcMs ||
+                    known.value(3).toLongLong() != context.monotonicOriginNs)
+                    Sql::fail(QStringLiteral("The run is in the file already, and is another one."));
+                runKey = known.value(0).toLongLong();
+            }
+            sql.query(QStringLiteral("UPDATE runs SET state='unclean',reason='previous writer did not stop cleanly' WHERE state='open' AND id<>?"), {runKey});
+            if (runKey)
+                sql.query(QStringLiteral("UPDATE runs SET state='open',reason=NULL WHERE id=?"), {runKey});
+            else
+                runKey = sql.query(QStringLiteral("INSERT INTO runs(uuid,source,confidence,utc,origin_ns,state,reason) VALUES(?,?,?,?,?,'open',NULL)"),
+                    {context.runId, context.sourceId, context.sourceConfidence, context.startedUtcMs, context.monotonicOriginNs})
+                    .lastInsertId().toLongLong();
             FieldWidths widths;
             insertSession(sql, runKey, context.initialSession, widths);
             sql.commit();

@@ -84,6 +84,9 @@ struct HistoryRun {
     // The first and last time anything was read in the session.
     bool hasSamples = false;
     qint64 firstSampleNs = 0, lastSampleNs = 0;
+    // Why the session began (RecordedSession::reason), "" where the file does not say. May
+    // still change.
+    QString reason{};
     bool operator==(const HistoryRun&) const = default;
 };
 struct HistoryPoint {

@@ -709,6 +709,9 @@ member Telemetry.Recording Telemetry.Recording/TelemetryRecorder 1.0 property re
 member Telemetry.Recording Telemetry.Recording/TelemetryRecorder 1.0 property runId: QString readonly
 member Telemetry.Recording Telemetry.Recording/TelemetryRecorder 1.0 property saved: double readonly
 member Telemetry.Recording Telemetry.Recording/TelemetryRecorder 1.0 property status: telemetry::ux::states::Status readonly
+member Telemetry.Recording Telemetry.Recording/TelemetryRecorder 1.0 property stopAdvice: QString readonly
+member Telemetry.Recording Telemetry.Recording/TelemetryRecorder 1.0 property stopReason: QString readonly
+member Telemetry.Recording Telemetry.Recording/TelemetryRecorder 1.0 property stoppedUtcMs: double readonly
 member Telemetry.Recording Telemetry.Recording/TelemetryRecorder 1.0 signal activeChanged()
 member Telemetry.Recording Telemetry.Recording/TelemetryRecorder 1.0 signal fileChanged()
 member Telemetry.Recording Telemetry.Recording/TelemetryRecorder 1.0 signal intervalChanged()
