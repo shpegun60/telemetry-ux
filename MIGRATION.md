@@ -10,6 +10,21 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## 1.11.0 (not released yet)
+
+Compatible: an application changes nothing. All that is new *may still change*.
+
+- **A recording's table has every reading.** *Save values as CSV…* of a long recording wrote what the plot draws, the lowest and highest of each piece of
+  time, and said so since 1.9.0. It now writes what the file has, however long it is: in the background, with how far it is and *Cancel*. The
+  table is there whole or not at all. Ten million rows took 25 s here, and 5 MiB of memory. Copied values are what is drawn, as before.
+  What a table has of a recording is exact now: a 32-bit number is "20.22394" and no longer "20.2239398956299", an integer of 64 bits is whole
+  where it was an empty cell, and what is not a number is "nan" or "inf". A break leaves no row.
+- **A program writes one too:** `past.saveValues("D:/bench/room.csv")` of a [`TelemetryHistory`](doc/QmlElements.md#recording), whole, of some values or between
+  two times, with `saving`, `cancelSaving()` and `finished(file, problem)`. In C++, without QML, it is
+  [`HistoryReader::write()`](lib/recording/README.md).
+- For a `TracePlot` of a program's own that shows a recording: `WatchTraces.saver` says who writes it (`RecordedTraces` does by itself), and
+  `saveValuesTo()` then returns when it has begun; what is said comes when it is there. A few readings are waited for, a quarter of a second at most.
+
 ## 1.9.0, with SDK 1.4.0 (December 2026)
 
 Compatible: an application changes nothing.

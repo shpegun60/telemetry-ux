@@ -82,6 +82,8 @@ constexpr qint64 dayMs = 86'400'000;
 // disconnect break it for certain (WatchTraces::breakAll); this catches what
 // they do not say.
 constexpr qint64 pauseNs = 2'000'000'000;
+// So many of a recording's readings are written in the moment a person presses for them.
+constexpr int briefReadings = 20'000;
 // The value axis only spans this much, so far-apart doubles never overflow.
 constexpr double valueLimit = 1e300;
 
@@ -1185,6 +1187,17 @@ QString TraceView::saveValues(const QUrl& url) const
 	if (!file.commit())
 		return tr("%1 could not be written: %2").arg(path, file.errorString());
 	return {};
+}
+
+QString TraceView::saveRecorded(const QUrl& url) const
+{
+	auto* saver = traces_ ? traces_->saver() : nullptr;
+	if (!saver)
+		return tr("There is no recording here.");
+	// As the menu says where; a path alone is taken too.
+	const auto path = url.isLocalFile() ? url.toLocalFile() : url.toString();
+	const auto [left, right] = measuredNs();
+	return saver->save(path, left, right, !heldBetween(left, right).any() && readingsInRange() <= briefReadings);
 }
 
 void TraceView::zoomToBox(QPointF from, QPointF to)

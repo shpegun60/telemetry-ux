@@ -1,6 +1,8 @@
 // The bounded read path; no transport/provider references. MIT.
 #include "RecordingHistory.hpp"
 #include "LocalPath.hpp"
+#include "RecordingSql.hpp"
+#include "RecordingTable.hpp"
 #include <QtCore/QDeadlineTimer>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
@@ -24,7 +26,6 @@
 #include <iterator>
 #include <limits>
 #include <map>
-#include <stdexcept>
 #include <tuple>
 #include <vector>
 #ifdef Q_OS_UNIX
@@ -32,6 +33,10 @@
 #endif
 
 namespace telemetry::recording {
+using detail::fail;
+using detail::ReadFailure;
+using detail::scalar;
+using detail::sql;
 namespace {
 constexpr int applicationId = 0x544c5231;
 // A range is read in pages, keyed on (t, sequence, ordinal). A page with gap
@@ -40,34 +45,6 @@ constexpr int applicationId = 0x544c5231;
 // curves of 6,000 rows took 3.2 s at 256 rows a page, 0.5 s at 4,096. The
 // cancel flag is still read at every row; results do not depend on it.
 constexpr int pageRows = 4096;
-struct ReadFailure : std::runtime_error {
-    explicit ReadFailure(const QString& text, QString native = {})
-        : std::runtime_error(text.toUtf8().constData()), code(std::move(native)) {}
-    QString code;
-};
-[[noreturn]] void fail(const QString& text) { throw ReadFailure(text); }
-// SQLite's own words, without what Qt's driver adds of the statement that could not go on ("Unable to fetch row").
-[[noreturn]] void fail(const QSqlError& error)
-{
-    const auto code = error.nativeErrorCode(), words = error.databaseText();
-    throw ReadFailure(code == QStringLiteral("26") ? QStringLiteral("this file is not a recording") // SQLITE_NOTADB
-                                                   : words.isEmpty() ? error.text() : words, code);
-}
-QSqlQuery sql(QSqlDatabase& db, const QString& text, const QVariantList& values = {})
-{
-    QSqlQuery query(db);
-    query.setForwardOnly(true);
-    if (!query.prepare(text)) fail(query.lastError());
-    for (const auto& value : values) query.addBindValue(value);
-    if (!query.exec()) fail(query.lastError());
-    return query;
-}
-QVariant scalar(QSqlDatabase& db, const QString& text, const QVariantList& values = {})
-{
-    auto query = sql(db, text, values);
-    if (!query.next()) fail(QStringLiteral("A required history row is missing."));
-    return query.value(0);
-}
 #ifdef Q_OS_WIN
 constexpr auto pathCase = Qt::CaseInsensitive;
 #else
@@ -777,6 +754,7 @@ void withhold(HistoryResult& result)
 {
     result.points.clear(); result.columns.clear(); result.seriesList.clear(); result.runs.clear();
     result.sessionsListed = 0;
+    result.rows = result.bytes = 0;
 }
 bool admissible(const HistoryRequest& request)
 {
@@ -816,6 +794,11 @@ struct HistoryReader::Job {
     quint32 lane = 0;
     HistoryRequest request;
     std::atomic_bool cancelled{false};
+    // A table instead of an answer (write()): a slice of it at a time, the queries that came
+    // meanwhile in between. The worker's alone while the job is not in the queue.
+    std::unique_ptr<detail::TableWork> table;
+    bool over = false; // under the mutex: the worker is done with it (waitFor)
+    std::atomic_bool written{false}; // the table is there: cancelled after that it still is
 };
 struct HistoryReader::Shared {
     struct Release {
@@ -823,7 +806,7 @@ struct HistoryReader::Shared {
         quint64 ticket = 0;
     };
     QMutex mutex;
-    QWaitCondition wake;
+    QWaitCondition wake, over;
     std::deque<std::shared_ptr<Job>> queue;
     std::shared_ptr<Job> running;
     std::deque<Release> releases;
@@ -900,11 +883,45 @@ quint64 HistoryReader::submit(QObject* consumer, HistoryRequest request, Deliver
     request.file = QString(request.file.constData(), request.file.size());
     for (auto& path : request.paths) path = QString(path.constData(), path.size());
     auto job = std::make_shared<Job>();
+    job->request = std::move(request);
+    return enqueue(consumer, std::move(job), std::move(done), {}, lane);
+}
+quint64 HistoryReader::write(QObject* consumer, HistoryTable table, Progress progress, Delivery done, quint32 lane)
+{
+    Q_ASSERT(QThread::currentThread() == thread());
+    Q_ASSERT(!consumer || consumer->thread() == thread());
+    if (!consumer || !done || table.target.isEmpty() || nextToken_ == std::numeric_limits<quint64>::max() ||
+        table.fromUtcNs < 0 || (table.throughUtcNs && table.throughUtcNs < table.fromUtcNs)) {
+        problem_ = QStringLiteral("Invalid or excessive history request.");
+        return 0;
+    }
+    problem_.clear();
+    purge();
+    auto job = std::make_shared<Job>();
+    job->request.folder = table.folder;
+    job->request.file = table.file;
+    job->request.generation = table.generation;
+    job->table = std::make_unique<detail::TableWork>(std::move(table));
+    return enqueue(consumer, std::move(job), std::move(done), std::move(progress), lane);
+}
+bool HistoryReader::waitFor(quint64 token, int milliseconds)
+{
+    Q_ASSERT(QThread::currentThread() == thread());
+    const auto at = pending_.constFind(token);
+    if (at == pending_.cend()) return true;
+    const auto job = at->job;
+    const QDeadlineTimer until(milliseconds);
+    QMutexLocker lock(&shared_->mutex);
+    while (!job->over)
+        if (!shared_->over.wait(&shared_->mutex, until)) break;
+    return job->over;
+}
+quint64 HistoryReader::enqueue(QObject* consumer, std::shared_ptr<Job> job, Delivery done, Progress progress, quint32 lane)
+{
     job->token = ++nextToken_;
     job->consumer = consumer;
     job->lane = lane;
-    job->request = std::move(request);
-    pending_.insert(job->token, Pending{consumer, consumer, lane, job, std::move(done)});
+    pending_.insert(job->token, Pending{consumer, consumer, lane, job, std::move(done), std::move(progress)});
     std::shared_ptr<Job> replaced;
     {
         QMutexLocker lock(&shared_->mutex);
@@ -982,6 +999,19 @@ void HistoryReader::released(quint64 ticket)
     QMutexLocker lock(&shared_->mutex);
     shared_->blocked.removeOne(release.root);
 }
+void HistoryReader::told(quint64 token, double done, qint64 rows)
+{
+    const auto at = pending_.constFind(token);
+    if (at == pending_.cend() || !at->consumer || !at->progress || at->job->cancelled.load(std::memory_order_relaxed)) return;
+    QMetaObject::invokeMethod(at->consumer.data(), [self = QPointer<HistoryReader>(this), token, done, rows] {
+        if (!self) return;
+        // Not after its end, nor after it was cancelled.
+        const auto pending = self->pending_.constFind(token);
+        if (pending == self->pending_.cend() || pending->job->cancelled.load(std::memory_order_relaxed)) return;
+        const auto progress = pending->progress;
+        progress(done, rows);
+    }, Qt::QueuedConnection);
+}
 void HistoryReader::deliver(quint64 token, HistoryResult result)
 {
     // Entries of consumers that are gone go now, not at the next submit.
@@ -996,7 +1026,7 @@ void HistoryReader::deliver(quint64 token, HistoryResult result)
         if (!self) return; // the reader went first: nothing of it is left to deliver
         auto pending = self->pending_.take(token);
         if (!pending.done) return;
-        if (pending.job->cancelled.load(std::memory_order_relaxed)) {
+        if (pending.job->cancelled.load(std::memory_order_relaxed) && !pending.job->written.load(std::memory_order_relaxed)) {
             result.cancelled = true;
             withhold(result);
         }
@@ -1083,6 +1113,7 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
         auto request = job->request;
         HistoryResult result;
         result.token = job->token; result.generation = request.generation; result.lane = job->lane;
+        bool more = false; // of a table
         auto connection = connections.end();
         try {
             if (blocked) fail(QStringLiteral("These recordings are being cleared."));
@@ -1132,7 +1163,12 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
                 open.cookie = cookie; open.userVersion = userVersion; open.applicationId = applicationId;
                 count([](Statistics& s) { ++s.schemaChecks; });
             }
-            readHistory(open.db, std::move(request), job->cancelled, result);
+            if (job->table) {
+                const auto part = job->table->slice(open.db, job->cancelled, result);
+                more = part == detail::TableWork::Part::More;
+                job->written.store(part == detail::TableWork::Part::Written, std::memory_order_relaxed);
+            }
+            else readHistory(open.db, std::move(request), job->cancelled, result);
             if (!open.db.rollback()) fail(open.db.lastError()); // end read snapshot, never commit writes
             open.used.start();
         } catch (const ReadFailure& error) {
@@ -1148,7 +1184,22 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
             if (connection->second.db.isOpen()) connection->second.db.rollback();
             close(connection);
         }
-        result.cancelled = job->cancelled.load(std::memory_order_relaxed);
+        result.cancelled = job->cancelled.load(std::memory_order_relaxed) && !job->written.load(std::memory_order_relaxed);
+        if (more && !result.cancelled && result.error.isEmpty()) {
+            // Behind what was asked meanwhile, and in front of what comes.
+            const auto progress = job->table->progress();
+            const auto rows = job->table->rows();
+            if (job->table->tells())
+                QMetaObject::invokeMethod(owner, [owner, token = job->token, progress, rows] { owner->told(token, progress, rows); },
+                                          Qt::QueuedConnection);
+            QMutexLocker lock(&shared->mutex);
+            shared->running.reset();
+            // Cancelled in this moment it is in no queue, and is heard of all the same.
+            shared->queue.push_back(std::move(job));
+            continue;
+        }
+        // What was written of a table that did not come to its end goes now, on this thread.
+        job->table.reset();
         if (result.cancelled) withhold(result);
         else if (result.error.isEmpty() && job->request.shape == HistoryRequest::Shape::Columns &&
                  job->request.mode != HistoryRequest::Mode::Nearest && job->request.mode != HistoryRequest::Mode::AtOrBefore &&
@@ -1158,6 +1209,8 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
             QMutexLocker lock(&shared->mutex);
             shared->running.reset();
             ++shared->statistics.queries;
+            job->over = true;
+            shared->over.wakeAll();
         }
         QMetaObject::invokeMethod(owner, [owner, token = job->token, result = std::move(result)]() mutable {
             owner->deliver(token, std::move(result));

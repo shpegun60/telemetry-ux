@@ -30,6 +30,9 @@ class TelemetryHistory : public QObject {
 	Q_PROPERTY(telemetry::ux::TelemetryRecorder* recorder READ recorder WRITE setRecorder NOTIFY recorderChanged)
 	// Where that is; "" while file names no recording.
 	Q_PROPERTY(QString filePath READ filePath NOTIFY fileChanged)
+	// How much of the table saveValues() writes is written, 0 to 1; -1 while none is. May still
+	// change.
+	Q_PROPERTY(double saving READ saving NOTIFY savingChanged)
 public:
 	explicit TelemetryHistory(QObject* parent = nullptr);
 	QString file() const;
@@ -37,10 +40,21 @@ public:
 	TelemetryRecorder* recorder() const;
 	void setRecorder(TelemetryRecorder* recorder);
 	QString filePath() const;
+	double saving() const;
+	// Every reading into a table a spreadsheet opens (CSV), in the background: of the newest run,
+	// whole; or, with times, of every run between the two, a Date or milliseconds of UTC each, one
+	// of them alone too. Of these values; none named, of all of them. file is a whole path. True
+	// when it has begun, one at a time; finished() says how it ended, the refusal too. The table is
+	// there whole or not at all, and one that was there stays until then. May still change.
+	Q_INVOKABLE bool saveValues(const QString& file, const QStringList& paths = {}, const QVariant& from = {}, const QVariant& to = {});
+	Q_INVOKABLE void cancelSaving();
 
 Q_SIGNALS:
 	void fileChanged();
 	void recorderChanged();
+	void savingChanged();
+	// problem is "" when the table is there.
+	void finished(const QString& file, const QString& problem);
 
 private:
 	friend class TelemetryHistoryTraces;
@@ -52,6 +66,7 @@ private:
 
 	QPointer<TelemetryRecorder> recorder_;
 	std::shared_ptr<HistoryReader> reader_;
+	TableSaver saver_; // after the reader it goes through
 	QString file_;
 };
 

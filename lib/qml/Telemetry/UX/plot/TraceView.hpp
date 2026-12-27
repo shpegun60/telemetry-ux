@@ -379,6 +379,9 @@ public:
 	// of such a time, "the lowest and highest". Every one is here where held is
 	// missing. These three may still change.
 	Q_INVOKABLE QVariantMap measureRange() const;
+	// Every reading of that range of a recording into a file, by the traces' saver: empty when
+	// it has begun (WatchTraces::saver says how it goes on), else why not. May still change.
+	Q_INVOKABLE QString saveRecorded(const QUrl& url) const;
 	// The words of a gap band too narrow to carry its caption, at x (the
 	// view's own pixels); empty elsewhere.
 	Q_INVOKABLE QString gapCaptionAt(qreal x) const;

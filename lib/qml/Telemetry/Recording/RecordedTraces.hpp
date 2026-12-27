@@ -3,6 +3,7 @@
 #define TELEMETRY_UX_RECORDED_TRACES_HPP
 #pragma once
 #include <Telemetry/Recording/RecordingHistory.hpp>
+#include <Telemetry/Recording/TableSaver.hpp>
 #include <Telemetry/UX/WatchTraces.hpp>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
@@ -419,6 +420,8 @@ private:
     void tell(unsigned what);
     void notify() { tell(Changed); }
 
+    // What is drawn between two times of the axis, as a table of the file's own readings.
+    HistoryTable tableOf(qint64 fromNs, qint64 throughNs) const;
     // The sentence of a read that failed.
     QString unreadable(QString why) const;
     // The name inside the folder of an existing recording; empty: none of it.
@@ -427,6 +430,7 @@ private:
     std::shared_ptr<HistoryReader> owned_;
     HistoryReader* reader_ = nullptr;
     WatchTraces traces_;
+    TableSaver saver_; // what is saved of them is every reading, though traces_ has not all
     QString folder_, relative_, database_, problem_, liveRun_, lastLiveRun_, openRun_, preferredRun_;
     qint64 preferredSession_ = 0;
     // The run shown, or every run, was chosen (selectRun, selectAllRuns, open, a saved choice), and

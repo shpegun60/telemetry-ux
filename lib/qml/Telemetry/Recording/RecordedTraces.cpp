@@ -192,6 +192,9 @@ RecordedTraces::RecordedTraces(HistoryReader* reader, QObject* parent)
       reader_(reader ? reader : owned_.get())
 {
     setObjectName(QStringLiteral("recordedTraces"));
+    saver_.setReader(reader_);
+    saver_.setSource([this](qint64 fromNs, qint64 throughNs) { return tableOf(fromNs, throughNs); });
+    traces_.setSaver(&saver_);
     followTimer_.setInterval(followMs);
     QObject::connect(&followTimer_, &QTimer::timeout, this, [this] { follow(); });
     // A view moved: what it needs read in full is asked for at most every
@@ -215,6 +218,7 @@ RecordedTraces::RecordedTraces(HistoryReader* reader, QObject* parent)
 
 RecordedTraces::~RecordedTraces()
 {
+    saver_.setReader(nullptr);
     // Others may read through it too.
     if (reader_)
         reader_->cancel(this);
@@ -232,6 +236,7 @@ void RecordedTraces::share(std::shared_ptr<HistoryReader> reader)
     if (!reader || reader.get() == reader_)
         return;
     closeDatabase();
+    saver_.setReader(reader.get());
     owned_ = std::move(reader);
     reader_ = owned_.get();
 }
@@ -2475,6 +2480,39 @@ QString RecordedTraces::addFromRun(int runIndex, const QString& path)
         traces_.setRecordedAnchor(key, {});
     }
     return why;
+}
+
+HistoryTable RecordedTraces::tableOf(qint64 fromNs, qint64 throughNs) const
+{
+    HistoryTable table;
+    const auto* row = chosen();
+    if (!row)
+        return table;
+    table.folder = folder_;
+    table.file = relative_;
+    table.everyRun = allRuns();
+    table.runId = row->runId;
+    table.session = byParts_ ? 0 : row->session;
+    const auto anchor = traces_.anchor();
+    const auto utcOf = [&](qint64 ns) { return anchor.utcMs * 1'000'000 + ns - anchor.monotonicNs; };
+    table.startUtcNs = anchor.utcMs * 1'000'000;
+    table.fromUtcNs = utcOf(fromNs);
+    table.throughUtcNs = utcOf(throughNs);
+    for (const auto plotted = traces_.plotted(); const auto& path : plotted) {
+        const auto laid = overlays_.find(path);
+        if (laid == overlays_.end()) {
+            table.columns.push_back({path});
+            continue;
+        }
+        // Another run's: where it is drawn, by the name it has there.
+        const auto* of = runOf(laid->second.runId, laid->second.session);
+        if (!of)
+            continue;
+        const auto unit = traces_.unit(path);
+        table.columns.push_back({laid->second.path, unit.isEmpty() ? path : QStringLiteral("%1 (%2)").arg(path, unit), of->runId, of->session,
+                                 utcOf(of->originNs + traces_.shiftNs(path)) - of->runUtcMs * 1'000'000});
+    }
+    return table;
 }
 
 QVariantMap RecordedTraces::capture() const

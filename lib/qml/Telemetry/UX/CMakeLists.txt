@@ -40,7 +40,7 @@ set(_headers
     details/CallActions.hpp
     watchlist/WatchCoverage.hpp watchlist/WatchRows.hpp watchlist/WatchValues.hpp
     watchlist/WatchFormats.hpp watchlist/WatchLimits.hpp watchlist/WatchSets.hpp
-    plot/WatchTraces.hpp plot/TraceView.hpp plot/TraceFrame.hpp plot/PlotFeed.hpp
+    plot/WatchTraces.hpp plot/ValuesSaver.hpp plot/TraceView.hpp plot/TraceFrame.hpp plot/PlotFeed.hpp
     files/FileContent.hpp files/FileTextModels.hpp files/HexView.hpp files/JsonContent.hpp
     files/DeviceBytes.hpp
     undo/UndoStep.hpp undo/UndoHistory.hpp undo/UndoScope.hpp undo/UndoRouter.hpp)

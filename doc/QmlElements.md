@@ -648,6 +648,9 @@ does not import this links no SQL.
 | --- | --- |
 | `recorder`, or `file` | what is being recorded, followed as it is written; or what was |
 | `filePath` | where that is |
+| `saveValues(file, paths, from, to)` | every reading as a table a spreadsheet opens (CSV), into a file named with its whole path: of the newest run, or with times of every run between the two, a `Date` or milliseconds each. Without `paths` all values, without times the whole run. It goes on in the background, one at a time, and the plots with it. True when it has begun. May still change |
+| `saving`, `cancelSaving()` | how much of it is written, 0 to 1, or -1; and the way out, which leaves nothing. May still change |
+| `finished(file, problem)` | it is there, `problem` being "", or why it is not. May still change |
 
 A history is the file, read once for every plot of it. What is looked at is each plot's
 own: two of one history have their runs, values and zoom apart.

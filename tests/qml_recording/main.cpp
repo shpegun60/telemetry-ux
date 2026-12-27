@@ -29,6 +29,8 @@
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
+#include <QtQml/QQmlContext>
+#include <QtQml/QQmlExpression>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
@@ -1301,13 +1303,17 @@ TelemetryWindow {
 	};
 	const auto notice = [&] { return plot->property("notice").toString(); };
 	// Saves the values and copies them: what is said of each, the rows of the file, and that it is nothing but a table.
+	// The file has every reading, whatever is drawn; it is written meanwhile, and said when it is there.
 	QString saved, copied, note;
-	int rows = 0;
+	int rows = 0, drawn = 0;
 	const auto takes = [&] {
 		const auto file = QDir(folder).filePath(QStringLiteral("out.csv"));
 		QVariant done;
+		plot->setProperty("notice", QString());
 		CHECK(QMetaObject::invokeMethod(plot, "saveValuesTo", Q_RETURN_ARG(QVariant, done), Q_ARG(QVariant, QUrl::fromLocalFile(file))) && done.toBool());
+		CHECK(await([&] { return !notice().isEmpty(); }, 60000));
 		saved = notice();
+		CHECK(QMetaObject::invokeMethod(view, "readingsInRange", Q_RETURN_ARG(int, drawn)));
 		QFile out(file);
 		CHECK(out.open(QIODevice::ReadOnly | QIODevice::Text));
 		const auto bytes = out.readAll();
@@ -1362,16 +1368,15 @@ TelemetryWindow {
 	CHECK(await([&] { return history->property("runs").toList().size() == 2; }) && shows({level}));
 	const auto of = QStringLiteral("the lowest and highest of 20,000 readings");
 	takes();
-	CHECK(rows > 4000 && rows < 10000);
-	CHECK(saved == QStringLiteral("Saved ") + of + QStringLiteral(" to out.csv. Zoom in for every reading."));
+	CHECK(rows == 20000 && drawn > 4000 && drawn < 10000);
+	CHECK(saved == QStringLiteral("Saved 20,000 readings of 1 values to out.csv."));
 	CHECK(copied == QStringLiteral("Copied ") + of + QStringLiteral(". Zoom in for every reading."));
 	CHECK(note == QStringLiteral("These are ") + of + QStringLiteral(". Zoom in for every reading."));
-	CHECK(csvName().endsWith(QStringLiteral(" (not every reading).csv")));
 	plot->setProperty("measuring", true);
 	QTest::qWait(200);
 	std::printf("  %s\n  %s\n  mean %s, deviation %s\n", qPrintable(words("plotMeasureRange")), qPrintable(words("plotMeasureHeld")),
 	            qPrintable(words("plotMeasure_mean")), qPrintable(words("plotMeasure_std")));
-	CHECK(words("plotMeasureRange").endsWith(QStringLiteral("%1 rows of 20,000 readings").arg(QLocale().toString(rows))));
+	CHECK(words("plotMeasureRange").endsWith(QStringLiteral("%1 rows of 20,000 readings").arg(QLocale().toString(drawn))));
 	CHECK(words("plotMeasureHeld") == QStringLiteral("Mean and Std dev marked \u2248 come from ") + of + QStringLiteral(", not from every reading. Zoom in for the exact ones."));
 	CHECK(words("plotMeasure_mean").startsWith(QChar(0x2248)) && words("plotMeasure_std").startsWith(QChar(0x2248)));
 	CHECK(!words("plotMeasure_min").contains(QChar(0x2248)) && words("plotMeasure_max") == QStringLiteral("10"));
@@ -1401,20 +1406,22 @@ TelemetryWindow {
 	span(1800);
 	CHECK(says(QStringLiteral("the lowest and highest")));
 	takes();
-	CHECK(saved == QStringLiteral("Saved the lowest and highest to out.csv. Zoom in for every reading."));
+	CHECK(rows >= 18000 && rows <= 18001 && saved == QStringLiteral("Saved %1 readings of 1 values to out.csv.").arg(QLocale().toString(rows)));
+	CHECK(copied == QStringLiteral("Copied the lowest and highest. Zoom in for every reading."));
 
 	// A state is there with its changes, and its times are right; beside a number, and beside a value that is all there.
 	span(0);
 	CHECK(shows({mode}));
 	takes();
-	CHECK(rows < 100 && saved == QStringLiteral("Saved the changes among 20,000 readings to out.csv. Zoom in for every reading."));
+	CHECK(rows == 20000 && drawn < 100 && copied == QStringLiteral("Copied the changes among 20,000 readings. Zoom in for every reading."));
 	CHECK(words("plotMeasureHeld").isEmpty());
 	CHECK(shows({level, mode}));
 	takes();
-	CHECK(saved == QStringLiteral("Saved the lowest and highest of a number and the changes of a state, out of 40,000 readings to out.csv. Zoom in for every reading."));
+	CHECK(rows == 20000 && saved == QStringLiteral("Saved 20,000 readings of 2 values to out.csv."));
+	CHECK(copied == QStringLiteral("Copied the lowest and highest of a number and the changes of a state, out of 40,000 readings. Zoom in for every reading."));
 	CHECK(shows({level, slow}));
 	takes();
-	CHECK(saved == QStringLiteral("Saved the lowest and highest of 20,000 readings, and every reading of the rest to out.csv. Zoom in for every reading."));
+	CHECK(rows == 20000 && copied == QStringLiteral("Copied the lowest and highest of 20,000 readings, and every reading of the rest. Zoom in for every reading."));
 	CHECK(shows({slow}));
 	takes();
 	CHECK(rows == 200 && saved.startsWith(QStringLiteral("Saved 200 readings of 1 values")));
@@ -1426,7 +1433,7 @@ TelemetryWindow {
 	CHECK(await([&] { return !look.busy() && !look.loading() && look.watchTraces().count(level) > 0; }));
 	span(0);
 	takes();
-	CHECK(saved == QStringLiteral("Saved the lowest and highest of 40,000 readings to out.csv. Zoom in for every reading."));
+	CHECK(rows == 40000 && saved == QStringLiteral("Saved 40,000 readings of 1 values to out.csv."));
 }
 // The same of a run that is still being written: what came after it was read is there reading by reading, a state's too,
 // and is counted once. And no number is said where it would be a guess: the last hours of this run have few readings.
@@ -2184,6 +2191,189 @@ struct Writer {
 		return good && written(store);
 	}
 };
+// The table of a plot is what is drawn, where it is drawn: a value of another run laid over the one shown stands at
+// its own times or at those of this run, as the axis has it, and every run on the time of day.
+void savedAsDrawn(const QString& root)
+{
+	const auto folder = QFileInfo(root).canonicalFilePath(), file = QStringLiteral("drawn.sqlite");
+	Writer older(folder, file, 0, 2, QStringLiteral("Run")), newer(folder, file, 2, 2, QStringLiteral("Run"));
+	CHECK(older.starts() && older.reads(40) && older.begins() && older.reads(25) && older.ends());
+	CHECK(newer.starts() && newer.reads(30) && newer.ends());
+	QQuickWindow window;
+	window.resize(800, 400);
+	ux::TraceView view;
+	view.setParentItem(window.contentItem());
+	view.setSize({800, 400});
+	window.show();
+	CHECK(QTest::qWaitForWindowExposed(&window));
+	ManyTraces traces(folder);
+	view.setTraces(&traces.watchTraces());
+	traces.setView(&view);
+	CHECK(traces.open(file) && traces.settled() && traces.add(Writer::number).isEmpty() && traces.settled());
+	const int other = int(traces.runs().size()) - 1; // the older run, or its first session
+	CHECK(await([&] { return !traces.valuesOf(other).isEmpty(); }) && traces.addFromRun(other, Writer::number).isEmpty() &&
+	      traces.addFromRun(other, Writer::state).isEmpty() && traces.settled());
+	const auto target = QDir(folder).filePath(QStringLiteral("drawn.csv"));
+	const auto same = [&](const char* what) {
+		view.choosePreset(0);
+		QTest::qWait(100);
+		CHECK(traces.settled());
+		CHECK(view.saveRecorded(QUrl::fromLocalFile(target)).isEmpty() && await([&] { return traces.watchTraces().saver()->saving() < 0; }));
+		QFile table(target);
+		CHECK(table.open(QIODevice::ReadOnly | QIODevice::Text));
+		const auto lines = QString::fromUtf8(table.readAll()).trimmed().split(QLatin1Char('\n'));
+		const auto plotted = traces.watchTraces().plotted();
+		// Every reading drawn is in its column at its time, and there is no other.
+		int wrong = 0, cells = 0, drawn = 0;
+		const auto origin = traces.watchTraces().anchor().monotonicNs;
+		for (int column = 0; column < plotted.size(); ++column) {
+			QMap<QString, double> at;
+			for (const auto& each : *traces.watchTraces().readings(plotted[column]))
+				if (!std::isnan(each.value))
+					at.insert(QString::number(double(each.ns - origin) / 1e9, 'f', 3), each.value);
+			drawn += int(at.size());
+			for (qsizetype i = 1; i < lines.size(); ++i) {
+				const auto row = lines[i].split(QLatin1Char(','));
+				const auto cell = row.value(column + 2);
+				if (cell.isEmpty())
+					continue;
+				++cells;
+				const auto found = at.constFind(row.value(1));
+				const auto name = traces.watchTraces().stateText(plotted[column], found == at.cend() ? -1.0 : *found);
+				wrong += found == at.cend() || (name.isEmpty() ? cell.toDouble() != *found : cell != name);
+			}
+		}
+		std::printf("%s: %d readings drawn, %d in the table, %d not where they are drawn; %s\n", what, drawn, cells, wrong, qPrintable(lines.first().mid(1)));
+		CHECK(wrong == 0 && cells == drawn && drawn > 60 && lines.first().count(QLatin1Char(',')) == plotted.size() + 1);
+	};
+	view.setFromStart(true);
+	same("another run's beside this one's, from the start of each");
+	view.setFromStart(false);
+	same("the same on the time of day");
+	CHECK(traces.selectAllRuns() && traces.settled() && traces.add(Writer::state).isEmpty());
+	view.setFromStart(false);
+	same("every run");
+}
+// What goes into a file goes there in the background: of a long run the plot says how far it is and has a way out,
+// which leaves nothing; a history writes it for a program that asks, whole, of some values or between two times,
+// one at a time, and says how it ended. What goes away meanwhile leaves nothing either.
+void savedMeanwhile(const QString& root)
+{
+	CHECK(SlowDriver::plugin() != nullptr);
+	QSqlDatabase::registerSqlDriver(QStringLiteral("QSQLITE"), new QSqlDriverCreator<SlowDriver>);
+	const auto folder = QFileInfo(root).canonicalFilePath(), file = QStringLiteral("saved.sqlite");
+	Writer older(folder, file, 0, 3, QStringLiteral("Run")), run(folder, file, 24, 3, QStringLiteral("Run"));
+	CHECK(older.starts() && older.reads(300) && older.ends() && run.starts());
+	for (int i = 0; i < 60; ++i)
+		CHECK(run.reads(500));
+	CHECK(run.ends());
+	QQmlApplicationEngine engine;
+	engine.setInitialProperties({{QStringLiteral("path"), QDir(folder).filePath(file)}});
+	engine.loadData(R"(
+import QtQuick
+import Telemetry
+import Telemetry.Recording
+TelemetryWindow {
+    id: window
+    width: 900; height: 420; visible: true
+    property string path
+    property string ended: ""
+    property TelemetryHistory past: TelemetryHistory {
+        id: past
+        file: window.path
+        onFinished: (file, problem) => window.ended = file.split("/").pop() + ": " + problem
+    }
+    TelemetryHistoryPlot { objectName: "history"; anchors.fill: parent; history: past; paths: ["load/V0001", "load/Mode"] }
+}
+)", QUrl(QStringLiteral("qrc:/saved.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	auto* plot = window->findChild<QQuickItem*>(QStringLiteral("telemetryHistoryPlot"));
+	auto& look = *window->findChild<QObject*>(QStringLiteral("history"))->findChild<ux::TelemetryHistoryTraces*>();
+	CHECK(QTest::qWaitForWindowExposed(window) && await([&] { return !look.busy() && !look.loading() && look.watchTraces().count(Writer::number) > 0; }));
+	const auto evaluated = [&](const QString& text) {
+		QQmlExpression expression(qmlContext(window), window, text);
+		const auto value = expression.evaluate();
+		if (expression.hasError())
+			std::printf("  %s\n", qPrintable(expression.error().toString()));
+		CHECK(!expression.hasError());
+		return value;
+	};
+	const auto notice = [&] { return plot->property("notice").toString(); };
+	const auto at = [&](const char* name) { return QDir(folder).filePath(QLatin1String(name)); };
+	const auto rowsOf = [&](const char* name) {
+		QFile table(at(name));
+		return table.open(QIODevice::ReadOnly) ? int(table.readAll().count('\n')) - 1 : -1;
+	};
+	const auto files = [&] { return QDir(folder).entryList({QStringLiteral("*.csv*")}, QDir::Files); };
+	const auto part = [&](const char* name) { return plot->findChild<QQuickItem*>(QLatin1String(name)); };
+	const auto plotSaves = [&](const char* name) {
+		QVariant begun;
+		return QMetaObject::invokeMethod(plot, "saveValuesTo", Q_RETURN_ARG(QVariant, begun), Q_ARG(QVariant, QUrl::fromLocalFile(at(name)))) && begun.toBool();
+	};
+
+	// From a slow disk: said how far it is, and given up. The window goes on.
+	SlowDriver::waitMs = 400;
+	CHECK(plotSaves("given-up.csv") && notice().isEmpty());
+	const bool shown = await([&] {
+		return part("plotSaving")->isVisible() && part("plotSavingText")->property("text").toString().startsWith(QStringLiteral("Saving given-up.csv\u2026 "));
+	});
+	const bool went = await([&] { return look.watchTraces().saver()->saving() > 0; });
+	const auto said = part("plotSavingText")->property("text").toString();
+	auto* cancel = part("plotSavingCancel");
+	QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, cancel->mapToScene(QPointF(cancel->width() / 2, cancel->height() / 2)).toPoint());
+	CHECK(await([&] { return !part("plotSaving")->isVisible() && !notice().isEmpty(); }));
+	SlowDriver::waitMs = 0;
+	std::printf("a long table from a slow disk: \"%s\", then \"%s\", %d files\n", qPrintable(said), qPrintable(notice()), int(files().size()));
+	CHECK(shown && went && notice() == QStringLiteral("Cancelled, nothing saved.") && files().isEmpty());
+
+	// Asked for by the program: the newest run whole, every value.
+	const auto save = [&](const QString& arguments) {
+		window->setProperty("ended", QString());
+		const bool good = evaluated(QStringLiteral("past.saveValues(") + arguments + QLatin1Char(')')).toBool();
+		CHECK(await([&] { return !window->property("ended").toString().isEmpty(); }, 60000));
+		const auto ended = window->property("ended").toString();
+		std::printf("  saveValues(\"%s): %s, \"%s\"\n", qPrintable(arguments.section(QLatin1Char('/'), -1)), good ? "begun" : "refused", qPrintable(ended));
+		return std::pair(good, ended);
+	};
+	const auto named = [&](const char* name) { return QLatin1Char('"') + at(name) + QLatin1Char('"'); };
+	CHECK(save(named("whole.csv")) == std::pair(true, QStringLiteral("whole.csv: ")) && rowsOf("whole.csv") == 30000);
+	CHECK(evaluated(QStringLiteral("past.saving")).toDouble() == -1);
+	{
+		QFile table(at("whole.csv"));
+		CHECK(table.open(QIODevice::ReadOnly) &&
+		      QString::fromUtf8(table.readLine()).trimmed() == QStringLiteral("Time of day,Seconds from start,load/Mode,load/V0000,load/V0001,load/V0002"));
+	}
+	// Of one value between two times, a Date and a number: whichever run it is of.
+	const auto from = older.context.startedUtcMs + 10'000, to = older.context.startedUtcMs + 20'000;
+	CHECK(save(named("part.csv") + QStringLiteral(", [\"load/V0001\"], new Date(%1), %2").arg(from).arg(to)).first);
+	const int between = rowsOf("part.csv");
+	CHECK(save(named("since.csv") + QStringLiteral(", [], new Date(%1)").arg(from)).first);
+	const int since = rowsOf("since.csv");
+	std::printf("  %d rows between two times, %d since the first of them\n", between, since);
+	CHECK(between == 101 && since == 201 + 30000); // a reading at each of the times, and both are in it
+	// What cannot be is refused in words, and there is an end to hear all the same.
+	CHECK(!save(QStringLiteral("\"part.csv\"")).first && !save(named("x.csv") + QStringLiteral(", [], %1, %2").arg(to).arg(from)).first);
+	CHECK(save(named("nothing.csv") + QStringLiteral(", [\"load/None\"]")).second == QStringLiteral("nothing.csv: there are no readings in it"));
+	CHECK(files().size() == 3);
+	// Two at a time: the first one goes on, and gives way when told to.
+	SlowDriver::waitMs = 400;
+	CHECK(evaluated(QStringLiteral("past.saveValues(%1)").arg(named("first.csv"))).toBool());
+	CHECK(save(named("second.csv")) == std::pair(false, QStringLiteral("second.csv: first.csv is still being saved.")));
+	CHECK(evaluated(QStringLiteral("past.saving")).toDouble() >= 0);
+	window->setProperty("ended", QString());
+	evaluated(QStringLiteral("past.cancelSaving()"));
+	CHECK(await([&] { return window->property("ended").toString() == QStringLiteral("first.csv: Cancelled, nothing saved"); }));
+	// Another file named, and all of it gone, while two are written.
+	CHECK(evaluated(QStringLiteral("past.saveValues(%1)").arg(named("going.csv"))).toBool() && plotSaves("going-too.csv"));
+	window->setProperty("path", QString());
+	QTest::qWait(150);
+	delete window;
+	SlowDriver::waitMs = 0;
+	QTest::qWait(300);
+	std::printf("gone while two were written: %s\n", qPrintable(files().join(QStringLiteral(", "))));
+	CHECK(files().size() == 3);
+}
 // With every run shown a state is called by its name, as one run's is: by the newest run's when two
 // runs name it differently, one that came while they are shown included.
 void namesOfEvery(const QString& root)
@@ -3137,6 +3327,9 @@ int main(int argc, char** argv)
 	    {"why", ofMany([](const ManyValues& of) { fewReadings(of); saysWhy(of); })},
 	    {"long", inFolder(longView)},
 	    {"grown", inFolder(grownView)},
+	    {"saved", inFolder(savedMeanwhile)},
+	    {"drawn", inFolder(savedAsDrawn)},
+	    {"drawn-whole", wholly(inFolder(savedAsDrawn))},
 	    {"slowfile", inFolder(slowFile)},
 	    {"followed", inFolder(followedLong)},
 	    {"days", inFolder(days)},

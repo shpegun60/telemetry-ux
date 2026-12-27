@@ -307,6 +307,7 @@ header Telemetry/Recording/RecordedTraces.hpp
 header Telemetry/Recording/RecordedValues.hpp
 header Telemetry/Recording/RecordingHistory.hpp
 header Telemetry/Recording/RecordingStore.hpp
+header Telemetry/Recording/TableSaver.hpp
 header Telemetry/Recording/TelemetryHistory.hpp
 header Telemetry/Recording/TelemetryRecorder.hpp
 header Telemetry/Serial/SerialLink.hpp
@@ -389,6 +390,7 @@ header Telemetry/UX/ValueReader.hpp
 header Telemetry/UX/ValueState.hpp
 header Telemetry/UX/ValueWords.hpp
 header Telemetry/UX/ValuesContent.hpp
+header Telemetry/UX/ValuesSaver.hpp
 header Telemetry/UX/WatchCoverage.hpp
 header Telemetry/UX/WatchFormat.hpp
 header Telemetry/UX/WatchFormats.hpp
@@ -679,11 +681,19 @@ member Telemetry Telemetry/TelemetryTraces 1.0 signal problemChanged()
 member Telemetry Telemetry/TelemetryTraces 1.0 signal statusChanged()
 member Telemetry telemetry::ux::SessionElement property session: telemetry::ux::TelemetrySession pointer
 member Telemetry telemetry::ux::SessionElement signal sessionChanged()
+member Telemetry.Recording Telemetry.Recording/TelemetryHistory 1.0 method cancelSaving()
+member Telemetry.Recording Telemetry.Recording/TelemetryHistory 1.0 method saveValues(file: QString) -> bool
+member Telemetry.Recording Telemetry.Recording/TelemetryHistory 1.0 method saveValues(file: QString, paths: QStringList) -> bool
+member Telemetry.Recording Telemetry.Recording/TelemetryHistory 1.0 method saveValues(file: QString, paths: QStringList, from: QVariant) -> bool
+member Telemetry.Recording Telemetry.Recording/TelemetryHistory 1.0 method saveValues(file: QString, paths: QStringList, from: QVariant, to: QVariant) -> bool
 member Telemetry.Recording Telemetry.Recording/TelemetryHistory 1.0 property file: QString
 member Telemetry.Recording Telemetry.Recording/TelemetryHistory 1.0 property filePath: QString readonly
 member Telemetry.Recording Telemetry.Recording/TelemetryHistory 1.0 property recorder: telemetry::ux::TelemetryRecorder pointer
+member Telemetry.Recording Telemetry.Recording/TelemetryHistory 1.0 property saving: double readonly
 member Telemetry.Recording Telemetry.Recording/TelemetryHistory 1.0 signal fileChanged()
+member Telemetry.Recording Telemetry.Recording/TelemetryHistory 1.0 signal finished(file: QString, problem: QString)
 member Telemetry.Recording Telemetry.Recording/TelemetryHistory 1.0 signal recorderChanged()
+member Telemetry.Recording Telemetry.Recording/TelemetryHistory 1.0 signal savingChanged()
 member Telemetry.Recording Telemetry.Recording/TelemetryHistoryTraces 1.0 property history: telemetry::ux::TelemetryHistory pointer
 member Telemetry.Recording Telemetry.Recording/TelemetryHistoryTraces 1.0 property paths: QStringList
 member Telemetry.Recording Telemetry.Recording/TelemetryHistoryTraces 1.0 property status: telemetry::ux::states::Status readonly
@@ -1046,6 +1056,7 @@ member Telemetry.UX Telemetry.UX/TraceView 1.0 method pinReference()
 member Telemetry.UX Telemetry.UX/TraceView 1.0 method putCursorAt(utcMs: double)
 member Telemetry.UX Telemetry.UX/TraceView 1.0 method readingsInRange() -> int
 member Telemetry.UX Telemetry.UX/TraceView 1.0 method referenceValue(path: QString) -> QVariant
+member Telemetry.UX Telemetry.UX/TraceView 1.0 method saveRecorded(url: QUrl) -> QString
 member Telemetry.UX Telemetry.UX/TraceView 1.0 method saveValues(url: QUrl) -> QString
 member Telemetry.UX Telemetry.UX/TraceView 1.0 method setCursorAt(x: double)
 member Telemetry.UX Telemetry.UX/TraceView 1.0 method setValueRange(low: double, high: double) -> QString
@@ -1210,6 +1221,14 @@ member Telemetry.UX Telemetry.UX/UndoScope 1.0 property inert: bool
 member Telemetry.UX Telemetry.UX/UndoScope 1.0 property refusal: QString
 member Telemetry.UX Telemetry.UX/UndoScope 1.0 signal changed()
 member Telemetry.UX Telemetry.UX/ValueDeclarations 1.0 method properties(path: QString) -> QVariantMap
+member Telemetry.UX Telemetry.UX/ValuesSaver 1.0 method cancel()
+member Telemetry.UX Telemetry.UX/ValuesSaver 1.0 property bytes: double readonly
+member Telemetry.UX Telemetry.UX/ValuesSaver 1.0 property file: QString readonly
+member Telemetry.UX Telemetry.UX/ValuesSaver 1.0 property rows: double readonly
+member Telemetry.UX Telemetry.UX/ValuesSaver 1.0 property saving: double readonly
+member Telemetry.UX Telemetry.UX/ValuesSaver 1.0 property secondsLeft: double readonly
+member Telemetry.UX Telemetry.UX/ValuesSaver 1.0 signal changed()
+member Telemetry.UX Telemetry.UX/ValuesSaver 1.0 signal finished(file: QString, problem: QString)
 member Telemetry.UX Telemetry.UX/WatchFormats 1.0 method choose(format: QString) -> bool
 member Telemetry.UX Telemetry.UX/WatchFormats 1.0 method differ() -> bool
 member Telemetry.UX Telemetry.UX/WatchFormats 1.0 method reset() -> QVariantMap
@@ -1306,6 +1325,7 @@ member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property history: telemetry::ux
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property plotLimit: int readonly
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property plotted: QStringList readonly
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property revision: qulonglong readonly
+member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property saver: telemetry::ux::ValuesSaver readonly pointer
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property showLimits: bool
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property showPoints: bool
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 property stacked: bool
@@ -1313,6 +1333,7 @@ member Telemetry.UX Telemetry.UX/WatchTraces 1.0 signal appearanceChanged()
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 signal appended()
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 signal historyChanged()
 member Telemetry.UX Telemetry.UX/WatchTraces 1.0 signal plottedChanged()
+member Telemetry.UX Telemetry.UX/WatchTraces 1.0 signal saverChanged()
 member Telemetry.UX Telemetry.UX/WatchValues 1.0 method addPaths(lines: QStringList) -> QVariantMap
 member Telemetry.UX Telemetry.UX/WatchValues 1.0 method addSelection() -> bool
 member Telemetry.UX Telemetry.UX/WatchValues 1.0 method addTreeRows(indexes: QVariantList) -> QVariantMap
@@ -3078,6 +3099,7 @@ type Telemetry.UX Telemetry.UX/UndoHistory 1.0 reference prototype=QObject
 type Telemetry.UX Telemetry.UX/UndoRouter 1.0 reference prototype=QQuickItem defaultProperty=data
 type Telemetry.UX Telemetry.UX/UndoScope 1.0 reference prototype=QObject uncreatable attachedType=telemetry::ux::UndoScope
 type Telemetry.UX Telemetry.UX/ValueDeclarations 1.0 reference prototype=telemetry::ux::PanelFacet uncreatable
+type Telemetry.UX Telemetry.UX/ValuesSaver 1.0 reference prototype=QObject uncreatable
 type Telemetry.UX Telemetry.UX/WatchFormats 1.0 reference prototype=telemetry::ux::PanelFacet uncreatable
 type Telemetry.UX Telemetry.UX/WatchLimits 1.0 reference prototype=telemetry::ux::PanelFacet uncreatable
 type Telemetry.UX Telemetry.UX/WatchRows 1.0 reference prototype=QAbstractListModel

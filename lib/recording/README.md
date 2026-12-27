@@ -15,7 +15,7 @@ SQL.
 | Header | |
 | --- | --- |
 | [`RecordingStore.hpp`](Telemetry/Recording/RecordingStore.hpp) | writes one run: the sessions with their values' paths, types, names, units and ranges, then frames of exact bytes. One worker thread, a bounded queue: a pause of the disk is waited out, a disk that does not keep up stops it with the reason, nothing is dropped |
-| [`RecordingHistory.hpp`](Telemetry/Recording/RecordingHistory.hpp) | `HistoryReader` reads ranges, envelopes, changes of a state, a reading at a time and the catalogue of series, from a file that may still be written |
+| [`RecordingHistory.hpp`](Telemetry/Recording/RecordingHistory.hpp) | `HistoryReader` reads ranges, envelopes, changes of a state, a reading at a time and the catalogue of series, from a file that may still be written; `write()` makes a table of every reading (CSV), a slice at a time, others being answered in between |
 | [`LocalPath.hpp`](Telemetry/Recording/LocalPath.hpp) | which names are taken: a name ending in `.sqlite` inside an existing folder, with no link on the way |
 
 `folder` and `file` say where: `{"C:/data", "2026/pump 3.sqlite"}`. Folders inside it
@@ -61,6 +61,10 @@ fewer the longer the file. With transactions of 64 requests and a checkpoint eve
 
 A disk that is slower than the reads fills the queue in the end: the recording takes no more, writes what
 it holds and ends as `RetainedAtCapacity`. A store being destroyed waits for a locked file no longer than a second.
+
+**A table of every reading** (`HistoryReader::write`): ten million rows of two values, 455 MiB, took 24.5 s on that computer
+(27 December 2026), and the process 5 MiB more than before. The thread that asked stood 8 ms at most; other questions to the same
+reader were answered within 20 ms as a rule and once within a second, while the rows were counted.
 
 **What is waited out** is a disk that is slow or pauses, and SQLite's own lock, as another program holds it that
 writes the database or copies it with SQLite. A program that locks bytes of the file or of its `-wal` for itself, which

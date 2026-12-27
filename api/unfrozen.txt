@@ -95,3 +95,16 @@ qmldir Telemetry internal MoreButton *
 qmldir Telemetry internal PanelHeader *
 qmldir Telemetry internal PanelNotice *
 qmldir Telemetry internal ProblemRow *
+
+# Every reading of a recording into a file, by a plot and by a history: until programs save with it, and the
+# history's own window stands on it.
+header Telemetry/UX/ValuesSaver.hpp
+member Telemetry.UX Telemetry.UX/ValuesSaver *
+type Telemetry.UX Telemetry.UX/ValuesSaver *
+member Telemetry.UX Telemetry.UX/WatchTraces * saver*
+member Telemetry.UX Telemetry.UX/TraceView * method saveRecorded(*
+header Telemetry/Recording/TableSaver.hpp
+member Telemetry.Recording Telemetry.Recording/TelemetryHistory * saving*
+member Telemetry.Recording Telemetry.Recording/TelemetryHistory * signal finished(*
+member Telemetry.Recording Telemetry.Recording/TelemetryHistory * method saveValues(*
+member Telemetry.Recording Telemetry.Recording/TelemetryHistory * method cancelSaving(*

@@ -140,6 +140,36 @@ struct HistoryResult {
     QVector<HistoryRun> runs{};
     int sessionsListed = 0;
     bool sessionsTruncated = false;
+    // Of a table (HistoryReader::write): its rows, without the head, and the size of its file.
+    qint64 rows = 0, bytes = 0;
+};
+// Every reading of a recording's values as a table in a file (CSV: UTF-8 with its mark, commas, a
+// decimal point): two columns of time, then one for each value. What was read together stands in one
+// row; a read that failed leaves its cell empty; a break is a jump in the time and nothing else. A
+// number is written so that it reads back as the bits that were recorded, a 64-bit integer whole, a
+// state by its name. May still change.
+struct HistoryTable {
+    QString folder, file;    // the recording, as HistoryRequest has them
+    QString target;          // the table's own path: it is there whole, or as it was before
+    QString runId;           // empty: the newest
+    bool everyRun = false;   // every run one after another on the time of day, runId unused
+    qint64 session = 0;      // of the run; 0: all of them
+    // The rows between two times, both of them included: UTC in ns, a run's start on this PC's
+    // clock and the steady clock since. 0: from the first one, to the last.
+    qint64 fromUtcNs = 0, throughUtcNs = 0;
+    // What the second column counts from; 0: the start of the first run there is a row of.
+    qint64 startUtcNs = 0;
+    struct Column {
+        QString path;
+        QString title{};     // empty: the path, and its unit where it has one
+        // A value of another run beside them: whose it is (session 0: all of its sessions), and
+        // how far its times are moved.
+        QString runId{};
+        qint64 session = 0, shiftNs = 0;
+    };
+    QVector<Column> columns{}; // none: every value of the runs, by their paths
+    QString timeTitle{}, secondsTitle{}; // "Time of day", "Seconds from start"
+    quint64 generation = 0;  // as HistoryRequest::generation
 };
 
 // The one reader of a program's recordings: one worker thread, started at the
@@ -158,6 +188,8 @@ class HistoryReader final : public QObject {
     Q_OBJECT
 public:
     using Delivery = std::function<void(HistoryResult)>;
+    // How much of a table is written, 0 to 1, and its rows so far.
+    using Progress = std::function<void(double done, qint64 rows)>;
     struct Statistics {
         quint64 threads = 0;      // worker threads started (one per reader)
         quint64 connections = 0;  // SQLite connections opened
@@ -172,6 +204,16 @@ public:
     ~HistoryReader() override;
     // The token of the queued query, or 0 when it was refused (problem()).
     quint64 submit(QObject* consumer, HistoryRequest request, Delivery done, quint32 lane = 0);
+    // Writes a table, on the worker too, in slices of some 20 ms: the queries of others are answered
+    // between two of them, and the recording that is written is never waited for. progress is told ten
+    // times a second at most; the result has rows and bytes, or error in words. Cancelled, failed or
+    // with nothing to write (error empty, rows 0) no file is left, and one that was there stays as it
+    // was. The token, or 0 when it was refused. May still change.
+    quint64 write(QObject* consumer, HistoryTable table, Progress progress, Delivery done, quint32 lane = 0);
+    // Waits for a query or a table to be finished, so long at most, and says whether it is; its result
+    // still comes through the consumer's queue. For what is short and has to be there when the call
+    // returns. May still change.
+    bool waitFor(quint64 token, int milliseconds);
     // A consumer's queued queries finish cancelled at once, its running one at
     // its next row. A lane of -1 means all of the consumer's lanes.
     void cancel(QObject* consumer, qint64 lane = -1);
@@ -194,6 +236,7 @@ private:
         quint32 lane = 0;
         std::shared_ptr<Job> job;
         Delivery done;
+        Progress progress{};
         bool delivered = false; // its result is posted to the consumer and not yet run
     };
     struct Release {
@@ -201,7 +244,9 @@ private:
         std::function<void()> done;
     };
     static void run(const std::shared_ptr<Shared>& shared, HistoryReader* owner);
+    quint64 enqueue(QObject* consumer, std::shared_ptr<Job> job, Delivery done, Progress progress, quint32 lane);
     void deliver(quint64 token, HistoryResult result);
+    void told(quint64 token, double done, qint64 rows);
     void dropped(const std::shared_ptr<Job>& job, bool superseded);
     void released(quint64 ticket);
     void purge();

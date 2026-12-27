@@ -90,6 +90,22 @@ FocusScope {
             const own = plot.drops && plot.traces ? plot.drops.forPlot(plot.traces) : null
             return own ? own : first ? plot.drops : null
         }
+        // Who writes a recording's readings into a file, for a long one has more than are drawn.
+        readonly property ValuesSaver saver: plot.traces ? plot.traces.saver : null
+        readonly property bool saving: saver !== null && saver.saving >= 0
+        // What is over at once is not shown to go on.
+        property bool savingShown: false
+        property bool cancelled: false
+        function nameOf(file) { return String(file).replace(/^.*[\\/]/, "") }
+        onSavingChanged: {
+            savingShown = false
+            if (saving) {
+                cancelled = false
+                savingLate.restart()
+            } else {
+                savingLate.stop()
+            }
+        }
         // Who lists what is typed in "+ Value" and says what Enter does: the provider,
         // for its first Plot; for another of its Plots that Plot's feed, however the
         // host gave it. A feed of the program's own leaves it to the provider.
@@ -302,23 +318,42 @@ FocusScope {
         else
             tell(qsTr("Copied %L1 readings of %L2 values.").arg(readings).arg(plotted.length), "done")
     }
-    // "plot 2026-11-15 12-04-31.csv"; what is not every reading says it in its name,
-    // for the file is a table alone.
+    // "plot 2026-11-15 12-04-31.csv"
     function csvName() {
-        return "plot " + Qt.formatDateTime(new Date(), "yyyy-MM-dd HH-mm-ss")
-               + (view.measureRange().held ? " " + qsTr("(not every reading)") : "") + ".csv"
+        return "plot " + Qt.formatDateTime(new Date(), "yyyy-MM-dd HH-mm-ss") + ".csv"
     }
+    // Of a recording every reading, as its file has them: in the background when they are many,
+    // and what is said comes when they are there. Of the live Plot those it keeps.
     function saveValuesTo(url) {
-        const readings = view.readingsInRange(), held = view.measureRange().held || ""
-        const why = view.saveValues(url)
-        const name = String(url).replace(/^.*[\\/]/, "")
+        if (here.saver) {
+            const refused = view.saveRecorded(url)
+            if (refused.length > 0)
+                tell(refused, "refusal")
+            return refused.length === 0
+        }
+        const readings = view.readingsInRange(), why = view.saveValues(url)
         if (why.length > 0)
             tell(why, "refusal")
-        else if (held.length > 0)
-            tell(qsTr("Saved %1 to %2. Zoom in for every reading.").arg(held).arg(name), "done")
         else
-            tell(qsTr("Saved %L1 readings of %L2 values to %3.").arg(readings).arg(plotted.length).arg(name), "done")
+            tell(qsTr("Saved %L1 readings of %L2 values to %3.").arg(readings).arg(plotted.length).arg(here.nameOf(url)), "done")
         return why.length === 0
+    }
+    Timer {
+        id: savingLate
+        interval: 300
+        onTriggered: here.savingShown = true
+    }
+    Connections {
+        target: here.saver
+        ignoreUnknownSignals: true
+        function onFinished(file, problem) {
+            if (problem.length === 0)
+                plot.tell(qsTr("Saved %L1 readings of %L2 values to %3.").arg(here.saver.rows).arg(plot.plotted.length).arg(here.nameOf(file)), "done")
+            else if (here.cancelled)
+                plot.tell(problem + ".", "done")
+            else
+                plot.tell(qsTr("%1 was not saved: %2.").arg(here.nameOf(file)).arg(problem), "refusal")
+        }
     }
     FileDialog {
         id: saveDialog
@@ -960,6 +995,36 @@ FocusScope {
                 text: qsTr("×")
                 Accessible.name: qsTr("Dismiss")
                 onClicked: plot.notice = ""
+            }
+        }
+        // A recording's readings on their way into a file, and the way out.
+        RowLayout {
+            objectName: "plotSaving"
+            visible: here.savingShown
+            Layout.fillWidth: true
+            Layout.leftMargin: Type.padding
+            Layout.rightMargin: Type.padding
+            spacing: Type.spacing
+            Label {
+                objectName: "plotSavingText"
+                Layout.fillWidth: true
+                text: !here.savingShown || !here.saver ? ""
+                    : qsTr("Saving %1… %2 %").arg(here.nameOf(here.saver.file)).arg(Math.floor(100 * Math.max(0, here.saver.saving)))
+                      + (here.saver.secondsLeft >= 0 ? qsTr(", about %L1 s left").arg(Math.ceil(here.saver.secondsLeft)) : "")
+                textFormat: Text.PlainText
+                elide: Text.ElideMiddle
+                color: Theme.textSecondary
+                font.pointSize: Type.caption
+            }
+            ToolButton {
+                objectName: "plotSavingCancel"
+                text: qsTr("Cancel")
+                flat: true
+                focusPolicy: Qt.TabFocus
+                onClicked: {
+                    here.cancelled = true
+                    here.saver.cancel()
+                }
             }
         }
         // What Copy picture takes: the table or the chips, and the graph.

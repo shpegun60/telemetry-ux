@@ -14,7 +14,11 @@
 namespace telemetry::ux {
 
 TelemetryHistory::TelemetryHistory(QObject* parent) : QObject(parent), reader_(std::make_shared<HistoryReader>())
-{}
+{
+	saver_.setReader(reader_.get());
+	connect(&saver_, &ValuesSaver::changed, this, &TelemetryHistory::savingChanged);
+	connect(&saver_, &ValuesSaver::finished, this, &TelemetryHistory::finished);
+}
 
 QString TelemetryHistory::file() const
 {
@@ -65,6 +69,55 @@ QString TelemetryHistory::filePath() const
 {
 	QString folder, name, problem;
 	return TelemetryRecorder::place(file(), folder, name, problem) ? QDir(folder).filePath(name) : QString{};
+}
+
+double TelemetryHistory::saving() const
+{
+	return saver_.saving();
+}
+
+bool TelemetryHistory::saveValues(const QString& file, const QStringList& paths, const QVariant& from, const QVariant& to)
+{
+	// A menu gives a URL; said by hand it is a path.
+	const QUrl url(file);
+	const auto target = url.isLocalFile() ? url.toLocalFile() : file;
+	// Heard after this call, as every end is.
+	const auto refuse = [&](const QString& why) {
+		QMetaObject::invokeMethod(this, [this, target, why] { Q_EMIT finished(target, why); }, Qt::QueuedConnection);
+		return false;
+	};
+	telemetry::recording::HistoryTable table;
+	QString problem;
+	if (!TelemetryRecorder::place(this->file(), table.folder, table.file, problem))
+		return refuse(problem.isEmpty() ? tr("There is no recording here.") : problem);
+	if (!QFileInfo(QDir(table.folder).filePath(table.file)).isFile())
+		return refuse(tr("There is no file %1.").arg(filePath()));
+	table.target = target;
+	for (const auto& path : paths)
+		table.columns.push_back({path});
+	bool good = true;
+	const auto utcNs = [&good](const QVariant& time) -> qint64 {
+		if (!time.isValid() || time.isNull())
+			return 0;
+		if (const auto date = time.toDateTime(); time.typeId() == QMetaType::QDateTime && date.isValid())
+			return date.toMSecsSinceEpoch() * 1'000'000;
+		const auto ms = time.toDouble(&good);
+		good = good && ms >= 0 && ms < 9e12;
+		return good ? qint64(ms * 1000) * 1000 : 0;
+	};
+	table.fromUtcNs = utcNs(from);
+	table.throughUtcNs = good ? utcNs(to) : 0;
+	if (!good || (table.throughUtcNs && table.throughUtcNs < table.fromUtcNs))
+		return refuse(tr("The times are a Date or milliseconds since 1970, the earlier one first."));
+	table.everyRun = table.fromUtcNs || table.throughUtcNs;
+	if (const auto why = saver_.begin(std::move(table)); !why.isEmpty())
+		return refuse(why);
+	return true;
+}
+
+void TelemetryHistory::cancelSaving()
+{
+	saver_.cancel();
 }
 
 QString TelemetryHistory::open() const
