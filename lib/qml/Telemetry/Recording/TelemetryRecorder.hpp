@@ -100,6 +100,7 @@ Q_SIGNALS:
 	void statusChanged();
 
 private:
+	friend class TelemetryHistory; // session()
 	class Client;
 	struct State {
 		bool recording = false;
@@ -113,6 +114,8 @@ private:
 	void look();
 	void tell();
 	void end(const QString& reason);
+	// Which of the run's sessions is being written, from 1. In the file it is a moment later.
+	[[nodiscard]] qint64 sessionOfRun() const;
 
 	std::unique_ptr<Client> client_;
 	QPointer<ValueReader> reader_;

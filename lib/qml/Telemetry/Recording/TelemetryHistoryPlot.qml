@@ -1,6 +1,7 @@
 // A recording's values as lines over time, with the Plot's own cursor, zoom, lanes,
 // limits and Measure: the newest run, the one being written followed, or the one
-// chosen here.
+// chosen here. The connection lost and back is the same run going on, with a pause
+// where it was away.
 //
 //   TelemetryHistoryPlot { history: past; paths: ["measure/Voltage"] }
 //

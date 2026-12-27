@@ -17,7 +17,11 @@ a device, it says so and begins when one comes; each value kept at the recorder'
 pace while a field has it read ten times as often; the history following the run as
 it is written, a number with its unit and range, a state by its name. The device gone
 and back, and other values named, are the same run going on; another file, or
-another device at the same address, a run of its own. The file read back by the
+another device at the same address, a run of its own. The connection lost and back again and again,
+for a moment and for seconds, while a page of three lines looks on: the run is one entry of the list
+and is drawn from its first reading to its newest, a pause at each break, the zoom and Follow of a plot
+left as they were; so it is after the next start of the program, chosen beside a newer run, and among
+every run. The file read back by the
 engine alone: who it came from, exact types, units. Stopped, the file is closed. A
 file that is no recording is left byte for byte and said, so are a name that is none
 and a folder that is not there; a second writer is told so and the first goes on. A
@@ -52,7 +56,10 @@ what failed comes. Of a file with more than 4,096 sessions the older ones are no
 none of their readings is among those of every run, which stay shown when the oldest falls
 out. Of the sessions looked at one after the other as a recording gains them, the values of a
 few are kept; the first reading of a session that came after it was looked at is in its list and
-on the curve, whether that session is shown, a newer one or every run. With the values of three
+on the curve, whether that session is shown, a newer one or every run. What a session of its own means
+to the list and the curves is held for both who use it: the client's Trend, which lists each session,
+and a plot, which lists runs (the scenarios with `-whole`). A run of one long session and sixty short
+ones is drawn as finely as the long one alone. With the values of three
 other sessions laid over the one shown, and a late first reading in each, one look at the file's runs
 brings all three, and the list of one more session that is asked for in that moment as well.
 

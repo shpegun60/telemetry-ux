@@ -72,8 +72,14 @@ QString TelemetryHistory::writing() const
 	return recorder_ && recorder_->recording() ? recorder_->runId() : QString{};
 }
 
+qint64 TelemetryHistory::session() const
+{
+	return recorder_ && recorder_->recording() ? recorder_->sessionOfRun() : 0;
+}
+
 TelemetryHistoryTraces::TelemetryHistoryTraces(QObject* parent) : RecordedTraces(nullptr, parent)
 {
+	setWholeRuns();
 	again_.setSingleShot(true);
 	again_.setInterval(500);
 	connect(&again_, &QTimer::timeout, this, &TelemetryHistoryTraces::later);
@@ -127,10 +133,13 @@ void TelemetryHistoryTraces::preferRest()
 	setPreferredPaths(rest);
 }
 
-bool TelemetryHistoryTraces::has(const QString& run) const
+bool TelemetryHistoryTraces::has(const QString& run, qint64 session) const
 {
 	const auto all = runs();
-	return std::any_of(all.cbegin(), all.cend(), [&run](const QVariant& each) { return each.toMap().value(QStringLiteral("runId")) == run; });
+	return std::any_of(all.cbegin(), all.cend(), [&](const QVariant& each) {
+		const auto entry = each.toMap();
+		return entry.value(QStringLiteral("runId")) == run && entry.value(QStringLiteral("session")).toLongLong() >= session;
+	});
 }
 
 TelemetryHistory* TelemetryHistoryTraces::history() const
@@ -263,14 +272,14 @@ void TelemetryHistoryTraces::look()
 	// Nothing is recorded yet: the recorder says when there is.
 	if (!QFileInfo(path).isFile())
 		return;
-	const bool waits = writing && awaited_ == run;
-	if (opened_.isEmpty() || (writing && follows && (!waits || (!has(run) && !busy())))) {
+	const bool waits = writing && awaited_ == run, listed = has(run, history_ ? history_->session() : 0);
+	if (opened_.isEmpty() || (writing && follows && (!waits || (!listed && !catalogOut_)))) {
 		opened_ = path;
 		awaited_ = run;
 		(void)open(name, run);
 		picked_ = false; // followed, not chosen
 	}
-	if (awaited_ != run || has(run) || !follows)
+	if (awaited_ != run || listed || !follows)
 		awaited_.clear();
 	if (!awaited_.isEmpty())
 		again_.start();

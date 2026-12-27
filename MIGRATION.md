@@ -10,6 +10,16 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## 1.9.1 (not released yet)
+
+Compatible: an application changes nothing.
+
+- **A run stays whole when the connection was lost and came back.** `TelemetryHistoryPlot` showed what was recorded since the break and nothing from
+  before it, with the zoom back at *All*; or it stood still with *Follow* on. The file had everything all the while. It now draws the run from its first
+  reading to its newest, and each break is a pause. `runs` has one entry for a run, where each connection was an entry of its own, so `runIndex`
+  and `selectRun()` count runs; `sessions` of an entry says how many connections there were. Another choice of `paths` in the recorder is
+  the same run going on too. `TelemetryHistoryTraces` does the same; `RecordedTraces`, which the Telemetry Client draws with, is as it was.
+
 ## 1.9.0, with SDK 1.4.0 (December 2026)
 
 Compatible: an application changes nothing.
