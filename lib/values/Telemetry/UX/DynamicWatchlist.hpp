@@ -339,9 +339,14 @@ public:
 	// Polling begun and stopped by nothing but the link going (WL-8): not by
 	// stop(), clear(), or a failure while the device is still there. The
 	// provider begins it again on the same device; forgetResume drops it, on
-	// another device.
+	// another device, and says why where there is something to say.
 	bool resumes() const;
-	void forgetResume();
+	void forgetResume(const QString& why = {});
+	// Whether the device says which one it is: of one that does not nothing promises
+	// that polling resumes when it is back.
+	void setNamed(bool named);
+	// A device to read from is there.
+	bool attached() const;
 	// After a write, Command, Service or Batch while polling. With the Field
 	// written, it is read again before the cycle goes on when this cycle has
 	// already read it (or its read was in flight); without one, the next cycle

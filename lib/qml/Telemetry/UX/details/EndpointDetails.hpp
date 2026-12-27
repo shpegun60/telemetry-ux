@@ -150,7 +150,8 @@ class EndpointDetails : public PanelFacet {
 	// came, so Cancel says that it clears the value and undoes nothing; working
 	// (bool), `busy` is this endpoint's own Read, Apply, Execute or Call, which
 	// its button then says ("Reading..."): false while something else, a Batch,
-	// runs. Without it every `busy` is taken for its own.
+	// runs. Without it every `busy` is taken for its own; typedBefore (bool), the line
+	// speaks of what was typed before a break, and useTyped() puts it in.
 	Q_PROPERTY(QVariantMap status READ status NOTIFY changed)
 	// Words under a write's table ("Starts from the last value read."); empty
 	// on other kinds.
@@ -229,6 +230,10 @@ public:
 	// Puts back what the last resetDefaultsUnder() replaced, typed text too, and
 	// leaves every other edit; how many values. Default 0. May still change.
 	Q_INVOKABLE virtual int takeBackDefaults() { return 0; }
+	// What was typed before the connection broke, on a device that does not say whether it
+	// is the same one, put into the values as if typed now: nothing is sent. Default false.
+	// May still change.
+	Q_INVOKABLE virtual bool useTyped() { return false; }
 	// The path of a `values` row in the one grammar, from the model's own
 	// pathOf(): the key ValueDeclarations::properties() takes. Default: the
 	// row's, unchanged.

@@ -97,7 +97,18 @@ a Field named by its path's end, in Details and in the Batch's item pane, read o
 When the link ends (`telemetry_qml_kept_details`, DE-5): a window with Details and a
 Batch over a device on TCP whose link is cut in the middle of an edit, of an open
 editor, of a write, a Command, a Service and a Batch. The endpoint and its values stay,
-an edit waits, nothing is sent again, and another device starts empty.
+an edit waits, nothing is sent again, and another device starts empty. Two devices of
+one kind with one firmware differ by their IDs alone (`two-of-one-kind`): an edit, a write
+without an answer, polling, a text in a row of the Watchlist and a Command's arguments left
+at the first, the second at another address and at the same; nothing of it comes to the
+second, one press writes nothing, and the Log says what was typed, and for whom. The same
+one has it all back (`the-same-one`). One that does not say which it is shows its own values
+and what was typed beside them, and takes a step more (`does-not-say`). With a loose plug
+nothing typed is lost: it is offered again, the newer text of a value first, or it is in the
+Log (`breaks-again`), with its value also from inside a struct or an array (`left-in-the-log`). A program that picks its Field on connecting has it back as well
+(`picked-on-connect`); two boards with one name are told apart in the Log by their IDs
+(`same-name`); a host with bindings of its own tells the identity and the binding in any
+order (`host-swaps`). A Batch is of its connection alone (`batch-stays`). `TELEMETRY_SHOTS=<folder>` keeps a picture of that line.
 
 Where Details' parts stand (`telemetry_qml_details_places`, DE-3): the buttons, the
 facts and the first row at the same place in every state, at 700 and 1,100 px and in
