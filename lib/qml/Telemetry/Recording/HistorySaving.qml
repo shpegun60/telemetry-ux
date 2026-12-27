@@ -120,7 +120,7 @@ Item {
                 saving.said(qsTr("Every reading saved in %1: %2, %3.").arg(name).arg(own.rows()).arg(Words.size(saving.saver.bytes)),
                             qsTr("Show in folder"), "folder", false)
                 if (saving.log)
-                    saving.log.add(qsTr("%1 saved to %2").arg(own.rows()).arg(Words.native(file)), saving.source)
+                    saving.log.add(qsTr("%1 saved to %2").arg(own.rows()).arg(Words.desktopPath(file)), saving.source)
             } else if (own.cancelled) {
                 saving.said(qsTr("Cancelled, nothing saved."), "", "", false)
             } else if (/no readings/.test(problem)) {

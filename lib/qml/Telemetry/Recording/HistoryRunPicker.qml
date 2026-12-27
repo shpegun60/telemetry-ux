@@ -246,7 +246,7 @@ Button {
                 objectName: "trendRunPath"
                 Layout.fillWidth: true
                 leftPadding: Type.tight
-                text: picker.sessions ? picker.history.databasePath : Words.native(picker.history.databasePath)
+                text: picker.sessions ? picker.history.databasePath : Words.desktopPath(picker.history.databasePath)
                 textFormat: Text.PlainText
                 elide: Text.ElideMiddle
                 font.pointSize: Type.caption

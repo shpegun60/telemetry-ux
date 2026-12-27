@@ -273,6 +273,10 @@ void panelSays(const QString& root)
 	CHECK(wrote(folder, QStringLiteral("later.sqlite"), 1'763'200'000'000, 600));
 	CHECK(await([&] { return shown.look().runs().size() == 1 && shown.seen("trendRunPicker"); }, 12000) && shown.settled());
 	SOON(!shown.seen("historyState") && !shown.seen("historyEmptyText"));
+	// Another run comes into it, by a program that nobody here knows of.
+	CHECK(wrote(folder, QStringLiteral("later.sqlite"), 1'763'300'000'000, 300));
+	CHECK(await([&] { return shown.look().runs().size() == 2 && shown.look().runIndex() == 0; }, 12000));
+	std::printf("another run came: %d runs, \"%s\" is shown\n", int(shown.look().runs().size()), qPrintable(shown.text("trendRunPicker")));
 	// It has none of the values the program draws: what it has is in + Value.
 	CHECK(await([&] { return shown.saysIn("plotEmpty", QStringLiteral("measure/Voltage was not recorded in this run. + Value has the 3 that were.")); }));
 	{

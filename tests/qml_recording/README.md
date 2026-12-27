@@ -101,8 +101,8 @@ day, and of every run. What can be saved is offered with its values, its times a
 is all in view is offered once.
 
 The panel, `Panel.cpp`, each scenario in a window of its own. It says every state in words and nothing that is not so: no device, not told to
-record, a device with none of the values or without one of them, recording; a file that is absent, and comes; one that is no recording, of an
-older and of a newer version; no history at all. From 1,200 px to 280 and back each control is there once, over no other, the state in
+record, a device with none of the values or without one of them, recording; a file that is absent, and comes, and another run in it that nobody
+here tells of; one that is no recording, of an older and of a newer version; no history at all. From 1,200 px to 280 and back each control is there once, over no other, the state in
 sight at every width, the keys on what they were on and an open list open; in larger letters too. What the disk offers has its times
 and its rows, and the file has as many; it is said how far it is, how it ended and how to go on, and given up nothing is left. A full
 disk is a line in red with what is safe, what is lost and what to do, no word of it cut; then the same run goes on, the line of the graph ends

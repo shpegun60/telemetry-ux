@@ -179,13 +179,13 @@ ThemedPane {
         }
         readonly property string emptyWords: !told ? qsTr("This panel was not told what to show. The lines in the program:")
             : panel.traces.problem.length > 0 ? panel.traces.problem
-            : look.missing ? qsTr("There is no file %1.").arg(Words.native(look.history.filePath))
+            : look.missing ? qsTr("There is no file %1.").arg(Words.desktopPath(look.history.filePath))
             : panel.traces.hasDatabase && panel.traces.busy ? qsTr("Reading the recording…")
             : now.kind === "none" ? qsTr("Nothing is recorded: the device is connected, and it has none of the values this program records.")
             : qsTr("Nothing is recorded yet.")
         readonly property string emptyMore: !told ? ""
             // Which file it was: the words before it do not name it.
-            : panel.traces.problem.length > 0 ? Words.native(panel.traces.databasePath)
+            : panel.traces.problem.length > 0 ? Words.desktopPath(panel.traces.databasePath)
             : look.missing ? qsTr("It is shown as soon as it is there.")
             : now.kind === "away" ? qsTr("Recording begins when the device is connected.")
             : now.kind === "none" ? qsTr("Recording begins when the device has one of them. Their names are in the program, in paths of its TelemetryRecorder.")

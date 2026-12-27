@@ -162,11 +162,22 @@ TelemetryHistoryTraces::TelemetryHistoryTraces(QObject* parent) : RecordedTraces
 	again_.setSingleShot(true);
 	again_.setInterval(500);
 	connect(&again_, &QTimer::timeout, this, &TelemetryHistoryTraces::later);
+	others_.setInterval(5000);
+	connect(&others_, &QTimer::timeout, this, &TelemetryHistoryTraces::lookAtFile);
+	others_.start();
 	connect(this, &RecordedTraces::runsChanged, this, &TelemetryHistoryTraces::drawDeclared);
-	// Another program's run is followed as one's own, from when it is seen until it has ended.
+	// Another program's run is followed as one's own, from when it is seen until it has ended; one that
+	// begins is shown where the newest was shown, unless somebody chose that.
 	connect(this, &RecordedTraces::runsChanged, this, [this] {
-		if (history_ && !history_->recorder())
-			setLiveRunId(runElsewhere());
+		if (!history_ || history_->recorder())
+			return;
+		setLiveRunId(runElsewhere());
+		const auto key = runs().value(0).toMap().value(QStringLiteral("key")).toString();
+		const auto before = std::exchange(newest_, key);
+		if (key == before || before.isEmpty() || picked_ || allRuns() || run().value(QStringLiteral("key")).toString() != before)
+			return;
+		(void)selectRun(0);
+		picked_ = false; // followed, not chosen
 	});
 	connect(&watchTraces(), &WatchTraces::plottedChanged, this, &TelemetryHistoryTraces::noteTaken);
 }
@@ -326,6 +337,27 @@ void TelemetryHistoryTraces::later()
 	    Qt::QueuedConnection);
 }
 
+// A file that comes, a run that another program begins in it, one that was caught half made. While
+// a run of another program is followed it is read twice a second as it is.
+void TelemetryHistoryTraces::lookAtFile()
+{
+	if (!complete_ || !history_ || history_->recorder())
+		return;
+	if (missing_) {
+		later();
+		return;
+	}
+	if (!hasDatabase() || busy() || writing())
+		return;
+	QString now;
+	for (const auto* end : {"", "-wal"}) {
+		const QFileInfo part(databasePath() + QLatin1String(end));
+		now += QStringLiteral("%1 %2 ").arg(part.size()).arg(part.lastModified().toMSecsSinceEpoch());
+	}
+	if (std::exchange(fileSeen_, now) != now)
+		refresh();
+}
+
 void TelemetryHistoryTraces::setMissing(bool missing)
 {
 	// Told from a turn of its own, as all of this class are: who hears it may take this away.
@@ -367,11 +399,8 @@ void TelemetryHistoryTraces::look()
 	// wrong or a file to come, looked for again.
 	const bool there = QFileInfo(path).isFile();
 	setMissing(!there && !history_->recorder());
-	if (!there) {
-		if (missing_)
-			QTimer::singleShot(5000, this, &TelemetryHistoryTraces::later);
+	if (!there)
 		return;
-	}
 	const bool waits = writing && awaited_ == run, listed = has(run, history_ ? history_->session() : 0);
 	if (opened_.isEmpty() || (writing && follows && (!waits || (!listed && !catalogOut_)))) {
 		opened_ = path;

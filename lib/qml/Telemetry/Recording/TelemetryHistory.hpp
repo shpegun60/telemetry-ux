@@ -93,7 +93,8 @@ class TelemetryHistoryTraces : public RecordedTraces, public QQmlParserStatus {
 	// or Failed, with problem saying why.
 	Q_PROPERTY(telemetry::ux::states::Status status READ status NOTIFY changed)
 	// The history names a file that is not there, and nobody here records into it. It is looked for
-	// every five seconds and shown as soon as it is there. May still change.
+	// every five seconds and shown as soon as it is there; what another program does to one that is
+	// there is seen as soon. May still change.
 	Q_PROPERTY(bool missing READ missing NOTIFY missingChanged)
 public:
 	explicit TelemetryHistoryTraces(QObject* parent = nullptr);
@@ -129,6 +130,10 @@ private:
 	QSet<QString> taken_;
 	QTimer again_;
 	void setMissing(bool missing);
+	void lookAtFile();
+	QTimer others_;    // without a recorder nobody tells of what comes into the file
+	QString fileSeen_; // what it was like when it was read last
+	QString newest_;   // the newest of its runs, by its key
 	bool complete_ = true, queued_ = false, missing_ = false;
 };
 

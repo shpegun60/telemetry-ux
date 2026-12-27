@@ -34,6 +34,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   [The page](doc/YourDeviceIn15Minutes.md#what-was-recorded) has it.
 - **The list of runs says more:** where each break was and why (`breaks` of an entry of `runs`), that a run was cut short and until when its readings
   are there, and that another program is recording it. Such a run grows on the plot as one's own does; it was called "ended unexpectedly".
+  Of a file that nobody records here (`TelemetryHistory { file: … }`) what comes into it is seen within five seconds, a run that another program begins
+  too; it was looked at once.
 - **A step of the plot's cursor by the keys is one that can be seen:** a reading, or as many as take four pixels. In a week it was a reading, some nine presses for a
   pixel. And *Measure* takes no span of 0 s any more: the end put on the reference says what to do instead.
 - `TelemetryHistory.size` says how large the file is, `TelemetryHistoryTraces.missing` that there is none. `RecordedTraces` says what of a recording can be
