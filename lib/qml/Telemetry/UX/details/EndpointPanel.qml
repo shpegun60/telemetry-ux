@@ -2273,6 +2273,8 @@ ThemedPane {
                     failed: !past && panel.statusInfo.failed === true
                     warning: !past && panel.statusInfo.warning === true
                     tip: typeof panel.statusInfo.tip === "string" ? panel.statusInfo.tip : ""
+                    typedBefore: !past && panel.statusInfo.typedBefore === true && typeof panel.details.useTyped === "function"
+                    onTypedTaken: panel.details.useTyped()
                 }
                 // What it is, under what happened (the news first), where the
                 // table leaves no room beside it.

@@ -1,7 +1,8 @@
 // Details' status line (DE-3): what happened last, or what is happening, once,
 // on a line of its own under the title at every width. It keeps the height of
 // one line, a longer text takes a second, and past two the tooltip has the
-// whole. A failure has its glyph and the reason in the primary text colour. MIT.
+// whole. A failure has its glyph and the reason in the primary text colour. What was
+// typed before a break has a link beside it that takes it over. MIT.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -13,6 +14,8 @@ RowLayout {
     property bool failed: false
     property bool warning: false
     property string tip: ""
+    property bool typedBefore: false
+    signal typedTaken()
     // An action that ended says its time once more in the accent.
     readonly property bool canFlash: statusTime.text.length > 0 && statusTime.fits
     readonly property bool flashing: statusFlash.running
@@ -100,6 +103,20 @@ RowLayout {
             to: 0
             duration: Motion.flash
             easing.type: Easing.InQuad
+        }
+    }
+    LinkButton {
+        objectName: "useTypedButton"
+        visible: status.typedBefore
+        text: qsTr("Put it in")
+        font.pointSize: Type.caption
+        Layout.alignment: Qt.AlignTop
+        Accessible.description: qsTr("As if typed now. Nothing is sent.")
+        onClicked: status.typedTaken()
+        PlainToolTip {
+            delay: 700
+            visible: parent.hovered
+            text: qsTr("As if typed now. Nothing is sent.")
         }
     }
 }

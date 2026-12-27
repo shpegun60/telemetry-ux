@@ -619,8 +619,19 @@ void returns(const QString& folder)
 			// Once it is opened again at once.
 			CHECK((time == 1 || of.gone()) && of.begins());
 		}
-		told(serial ? "gone and back three times, the same run goes on" : "the same of a device that does not say who it is",
-		     of.recorder.runId() == run && oneRun(of.written(), 4, serial));
+		if (serial) {
+			told("gone and back three times, the same run goes on", of.recorder.runId() == run && oneRun(of.written(), 4, serial));
+			continue;
+		}
+		// It may be another one each time.
+		const auto all = of.written();
+		QSet<QString> runs;
+		for (const auto& each : all)
+			runs.insert(each.runId);
+		told("a device that does not say who it is has a run for each of its connections",
+		     runs.size() == 4 && all.size() == 4 && std::all_of(all.cbegin(), all.cend(), [&](const auto& each) {
+			     return whole(each) && each.sourceConfidence == QStringLiteral("connection-local");
+		     }));
 	}
 	// Gone once more while it is saying who it is.
 	{

@@ -10,6 +10,31 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## 1.9.1, with SDK 1.4.0 (December 2026)
+
+**Update if you have two devices of one kind.** With the same firmware, and one connected after the other in the same window, 1.9.0 and before
+took the second for the first:
+
+- A value typed for the first and not applied stood in *Details* of the second as an edit of its own. One press on *Apply* wrote it into the second device. So it
+  was with a write that had got no answer, with the arguments of a Command or a Service, and with a text that waited in a row of the Watchlist.
+- Polling that the lost connection had stopped began on the second device by itself.
+- A `TelemetryRecorder` went on in the same run with another device, where the devices do not say who they are.
+
+The library knew a device by its description, which two of one kind have in common. Now it asks the device's ID, from its identity file
+([Which device it is](doc/QmlElements.md#which-device-it-is)):
+
+- **The same ID**: as before. What was typed is back in its place, and polling goes on.
+- **Another ID**: nothing of the first one comes along. What was typed for it is in the Log once, with its name: "control/Setpoint = 2000, typed for Pump 3 and not
+  sent; this is Pump 4".
+- **No ID**, as with many a board on a bench: it may be the same device and may not. *Details* shows what this one holds, and beside it "Typed before the break:
+  2000 · this device does not say which one it is", with *Put it in*. Nothing is written before that and *Apply*. Polling waits for *Start*, and each connection
+  is a run of its own in a recording. Give your devices an ID, and all of it goes on by itself.
+
+And polling comes back at last when a Field stood in *Details* as the connection was lost: it said that it would and did not.
+
+For a host in C++ with a `DynamicConfiguratorBinding` of its own: `DynamicConfiguratorProvider::setDeviceIdentity()` says which device it is; without it the device is one
+without an ID. `QtConnectionBinding` and `TelemetrySession` do it by themselves. *May still change.*
+
 ## 1.9.0, with SDK 1.4.0 (December 2026)
 
 Compatible: an application changes nothing.

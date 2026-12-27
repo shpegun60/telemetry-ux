@@ -1,0 +1,58 @@
+/*
+ * @file SameDevice.hpp
+ * @brief The one answer to "is this the same device?".
+ * @author Ruslan Kovtun (shpegun60)
+ * SPDX-License-Identifier: MIT
+ *
+ * Three things that never stand for one another:
+ * - the description's fingerprint says whether data and firmware fit: the layout, the
+ *   types. Two devices of one kind with one firmware have the same;
+ * - the device's ID, from its identity file, says which physical device it is;
+ * - the port or the address says where it is connected. Boards change places on one COM6.
+ *
+ * Whoever keeps something of a device over a break - what was typed for it, polling, a
+ * recording - asks sameDevice() when a device is there again, and decides nothing by a
+ * fingerprint or an address (doc/QmlElements.md, "Which device it is"). May still change.
+ */
+#ifndef TELEMETRY_UX_SAME_DEVICE_HPP
+#define TELEMETRY_UX_SAME_DEVICE_HPP
+#pragma once
+#include <QtCore/QString>
+
+namespace telemetry::ux {
+// What a device says of itself.
+struct DeviceSaid {
+	QString id{};   // "" for one that does not say which one it is
+	QString name{}; // for people; it proves nothing
+	QString description{}; // its description's fingerprint
+	// It has not said yet: ask again once it has.
+	bool reading = false;
+	QString words() const { return name.isEmpty() ? id : name; } // "" for one that says neither
+};
+
+enum class SameDevice {
+	Yes,
+	NotSaid, // neither has an ID: it may be the same one, and may not
+	No
+};
+
+// sameConnection: the connection has not ended between the two.
+inline SameDevice sameDevice(const DeviceSaid& before, const DeviceSaid& now, bool sameConnection = false)
+{
+	if (sameConnection)
+		return SameDevice::Yes;
+	if (now.reading)
+		return SameDevice::NotSaid;
+	if (before.id != now.id)
+		return SameDevice::No;
+	return now.id.isEmpty() ? SameDevice::NotSaid : SameDevice::Yes;
+}
+
+// Whether what is kept of the one has its place in the other: the same types at the same
+// paths. It says nothing of which device it is.
+inline bool sameDescription(const DeviceSaid& before, const DeviceSaid& now)
+{
+	return !before.description.isEmpty() && before.description == now.description;
+}
+} // namespace telemetry::ux
+#endif

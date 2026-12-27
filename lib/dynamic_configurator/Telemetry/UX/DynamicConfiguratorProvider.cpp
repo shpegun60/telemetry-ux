@@ -15,6 +15,7 @@
 #include "OwnSchema.hpp"
 #include "ProviderFacets.hpp"
 #include <Telemetry/UX/PathGrammar.hpp>
+#include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/ScalarEditor.hpp>
 #include <Telemetry/UX/ScalarEditorMetadata.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
@@ -812,11 +813,19 @@ struct DynamicConfiguratorProvider::Impl {
 		QString away;
 	};
 	std::array<Outcome, 3> outcomes;
+	// What the device attached last says of itself. What is kept of one has its place only in
+	// the same device with the same description.
+	DeviceSaid who;
+	static SameDevice same(const DeviceSaid& before, const DeviceSaid& now)
+	{
+		return sameDescription(before, now) ? sameDevice(before, now) : SameDevice::No;
+	}
 	// DE-5: what Details keeps of the picked endpoint when the link ends. The
 	// session takes its schema, its tree and its views with it, so all of this
 	// is this program's own.
 	struct Kept {
 		QString device, at; // the descriptor's fingerprint; when the link ended
+		DeviceSaid who;
 		QString path;
 		int category = 0;
 		quint32 id = 0, session = 0;
@@ -834,12 +843,23 @@ struct DynamicConfiguratorProvider::Impl {
 		// last response.
 		QHash<QString, QString> typed, shown, response;
 		QString responseAt;
+		// The same as the Log writes them, "(2, 3)"; "" for one that nobody changed.
+		QString typedLine;
 		// What was on its way as the link ended, and what became of it when it
 		// did not go well; else the status line says that the link dropped.
 		DynamicViewState::Action onItsWay = DynamicViewState::Action::None;
 		Outcome said;
 	};
 	std::optional<Kept> kept;
+	// The same while a new device has not said yet which one it is.
+	std::optional<Kept> awaiting;
+	// What was typed before the break, on a device that does not say which one it is:
+	// beside what this one holds, until a person takes it over (useTyped).
+	struct TypedBefore {
+		QHash<QString, QString> texts;
+		QString sentAt, line; // when it was sent and not answered; as the Log writes it
+	};
+	std::optional<TypedBefore> typedBefore;
 	bool mapKept = false; // what modbusMapChanged() last said of the kept lines
 	// The fingerprint of the device attached last, and its descriptor parsed
 	// into this program's own memory when the first of its endpoints is picked.
@@ -872,10 +892,16 @@ struct DynamicConfiguratorProvider::Impl {
 	void keep()
 	{
 		kept.reset();
+		// Gone again before it said which one it is: what waited for that waits on.
+		if (awaiting) {
+			kept = std::exchange(awaiting, std::nullopt);
+			return;
+		}
 		if (!state || state->retired || category == 0 || selection.isEmpty() || !ownSchema)
 			return;
 		Kept now;
 		now.device = device;
+		now.who = who;
 		now.at = clockText();
 		now.path = selection;
 		now.category = category;
@@ -902,9 +928,18 @@ struct DynamicConfiguratorProvider::Impl {
 				waiting.sentAt.clear();
 			} else if (!busy()) {
 				holdTexts();
+				if (typedBefore)
+					waiting = {typedBefore->texts, typedBefore->texts, typedBefore->sentAt};
 			}
 		} else {
 			now.typed = busy() ? sent.texts : values.texts();
+			if (typedBefore)
+				now.typed.insert(typedBefore->texts);
+			// One that went out has its line in the Log already.
+			if (typedBefore)
+				now.typedLine = typedBefore->line;
+			else if (!busy() && requestChanged() && !(sentHere() && sent.texts == now.typed))
+				now.typedLine = values.callLine(now.typed);
 			now.shown = everyText(values);
 			now.response = everyText(responses);
 			now.responseAt = responseAt;
@@ -940,6 +975,7 @@ struct DynamicConfiguratorProvider::Impl {
 		valuesKept = changedSince = draftFrozen = responseOld = false;
 		heldValues.clear();
 		waiting = {};
+		typedBefore.reset();
 		rereadRefused = applyRefused = false;
 	}
 	// The kept endpoint, with no device under it: as last read, muted, and
@@ -978,17 +1014,86 @@ struct DynamicConfiguratorProvider::Impl {
 		responseOld = !from.response.isEmpty();
 		staleResponse();
 	}
-	// The same device again, by its descriptor's fingerprint as the Watchlist
-	// tells it: the endpoint is picked again, what was typed is put back, and a
-	// Field is read once. Another device, or one that does not say, forgets it.
+	// What was typed for a device and never sent, and has no place now: each value once in
+	// the Log, with whose it was.
+	void tellLeft(const QString& whose, int of, const QString& kind, const QString& path, const QString& values)
+	{
+		const auto here = who.words();
+		const auto text = whose.isEmpty()                    ? said("typed before the break and not sent")
+		                  : here.isEmpty() || here == whose ? said("typed for %1 and not sent").arg(whose)
+		                                                    : said("typed for %1 and not sent; this is %2").arg(whose, here);
+		auto line = outcomeOf(startLogged(of, kind, path, values), OperationOutcome::None, text);
+		line.remove(QStringLiteral("result"));
+		line.insert(QStringLiteral("severity"), int(Severity::Warning));
+		logged.push_back(std::move(line));
+	}
+	void tellLeft(const Kept& from)
+	{
+		if (from.category != 1) {
+			if (!from.typedLine.isEmpty())
+				tellLeft(from.who.words(), from.category, from.category == 2 ? QStringLiteral("command") : QStringLiteral("service"),
+				         from.path, from.typedLine);
+			return;
+		}
+		// One that was sent has its line already, with the value.
+		if (!from.waiting.sentAt.isEmpty())
+			return;
+		constexpr int most = 8;
+		auto paths = from.waiting.typed.keys();
+		paths.sort();
+		for (const auto& one : std::as_const(paths).first(std::min<qsizetype>(most, paths.size())))
+			tellLeft(from.who.words(), 1, QStringLiteral("value"), from.path + memberSuffix(one),
+			         QStringLiteral("= ") + from.waiting.typed.value(one));
+		if (paths.size() > most)
+			tellLeft(from.who.words(), 1, QStringLiteral("value"), from.path, said("and %L1 more").arg(paths.size() - most));
+	}
+	// What was kept of a device, once the one that is here has said which one it is, or
+	// that it does not say.
+	void recognize()
+	{
+		if (!q || updating || !current() || who.reading)
+			return;
+		// A text held in a row lives across a reconnect to the same device only (WL-9 C4).
+		if (auto* model = watchModel()) {
+			const auto left = model->dropHeldExcept(who);
+			for (const auto& one : left)
+				tellLeft(one.whose, 1, QStringLiteral("value"), one.path, QStringLiteral("= ") + one.text);
+			if (who.id.isEmpty())
+				model->doubtHeld(said("Typed before the break; this device does not say which one it is"));
+		}
+		resumeWatch();
+		if (const auto before = std::exchange(awaiting, std::nullopt))
+			resumeDetails(*before);
+	}
+	// The same device again: the endpoint is picked again, what was typed is put back, and
+	// a Field is read once. One that does not say which it is shows what it holds, with what
+	// was typed beside it. For another device, or with something else picked meanwhile,
+	// the Log says what was typed.
 	void resumeDetails(const Kept& from)
 	{
-		if (!q || !current() || from.device.isEmpty() || from.device != binding->fingerprint())
+		if (!q || !current())
 			return;
+		const auto known = same(from.who, who);
 		const auto index = endpoints.endpointIndex(from.category, from.id);
-		if (!index.isValid() || endpoints.endpoint(index).value(QStringLiteral("path")).toString() != from.path ||
-		    !q->selectEndpoint(index) || !q || !current())
+		if (known == SameDevice::No || category != 0 || !index.isValid() ||
+		    endpoints.endpoint(index).value(QStringLiteral("path")).toString() != from.path || !q->selectEndpoint(index)) {
+			tellLeft(from);
 			return;
+		}
+		if (!q || !current())
+			return;
+		if (known == SameDevice::NotSaid) {
+			auto texts = from.category == 1 ? from.waiting.typed : from.typedLine.isEmpty() ? QHash<QString, QString>{} : from.typed;
+			if (from.category != 1) {
+				const auto starts = values.texts();
+				texts.removeIf([&](const auto& text) { return starts.value(text.key()) == text.value(); });
+			}
+			if (!texts.isEmpty())
+				typedBefore = TypedBefore{std::move(texts), from.category == 1 ? from.waiting.sentAt : QString{}, from.typedLine};
+			if (from.category != 1 || !info().value(QStringLiteral("readable"), true).toBool() || !q->refresh())
+				notify();
+			return;
+		}
 		// What the last action said still stands; it is of the same endpoint.
 		auto& last = outcomes[std::size_t(from.category - 1)];
 		if (last.id == from.id && last.session == from.session)
@@ -1901,8 +2006,8 @@ struct DynamicConfiguratorProvider::Impl {
 		return binding && binding->current() && state && !state->retired && state->view.isCurrent();
 	}
 
-	// The device polling was started on, by its descriptor fingerprint.
-	QString pollDevice;
+	// The device polling was started on.
+	DeviceSaid pollDevice;
 	// The device's name in the "+" rows' words; empty says "this device".
 	QString deviceName;
 	// The Modbus map as the session holds it, and its rows joined to the
@@ -1949,22 +2054,26 @@ struct DynamicConfiguratorProvider::Impl {
 		}
 		return modbusMap;
 	}
-	// Polling that only a lost link stopped begins again on the same device,
-	// the same descriptor fingerprint (WL-8); another device forgets it.
+	// Polling that only a lost link stopped begins again on the same device (WL-8);
+	// another one forgets it, and one that does not say which it is leaves it to a person.
 	void resumeWatch()
 	{
-		// A text held in a row lives across a reconnect to the same device
-		// only (WL-9 C4): another descriptor drops it.
-		if (auto* model = watchModel(); model && current())
-			model->dropHeldExcept(binding->fingerprint());
-		syncPlotRows();
-		if (!watch.resumes() || watch.active() || !current())
+		// Again once it has said (recognize).
+		if (current() && who.reading)
 			return;
-		const auto device = binding->fingerprint();
-		if (device.isEmpty() || device != pollDevice) {
-			watch.forgetResume();
+		syncPlotRows();
+		if (!watch.resumes() || watch.active() || !watch.attached() || !current())
+			return;
+		const auto known = same(pollDevice, who);
+		if (known != SameDevice::Yes) {
+			watch.forgetResume(known == SameDevice::NotSaid
+			                       ? said("Polling stopped with the connection. This device does not say which one it is: Start polls it")
+			                       : QString{});
 			return;
 		}
+		// Not beside a read of Details that began first: with the next turn (pollWatch).
+		if (busy() || batch.pending())
+			return;
 		watch.begin(true);
 		if (plotWatch.count() > 0)
 			plotWatch.begin(true);
@@ -2270,7 +2379,7 @@ struct DynamicConfiguratorProvider::Impl {
 				watchWriteHolds = true;
 				held = model && row >= 0 &&
 				       model->setHeld(row, writeTyped, said("Refused: %1").arg(why), QStringLiteral("refused"),
-				                      binding ? binding->fingerprint() : QString{});
+				                      binding ? who : DeviceSaid{});
 				logResult = end.outcome;
 				logText = end.words;
 			}
@@ -3096,11 +3205,10 @@ void DynamicConfiguratorProvider::setBinding(DynamicConfiguratorBinding* binding
 	p->desired = target;
 	p->allowed = false;
 	// Kept until the same device is back; another one starts empty.
-	std::optional<Impl::Kept> before;
-	if (target && target->current())
-		before = std::exchange(p->kept, std::nullopt);
+	if (target && target->current() && p->kept)
+		p->awaiting = std::exchange(p->kept, std::nullopt);
 	if (target) {
-		p->device = target->fingerprint();
+		p->device = p->who.description = target->fingerprint();
 		p->state = target->acquire();
 		if (p->state) {
 			p->state->losing = [weak = std::weak_ptr(p)] {
@@ -3148,10 +3256,27 @@ void DynamicConfiguratorProvider::setBinding(DynamicConfiguratorBinding* binding
 	if (!p->current())
 		p->showKept();
 	p->updating = false;
-	p->resumeWatch();
-	if (alive && before)
-		p->resumeDetails(*before);
-	p->notify();
+	p->recognize();
+	if (p->publishLogged())
+		p->notify();
+}
+
+void DynamicConfiguratorProvider::setDeviceIdentity(const QString& id, const QString& name, bool reading)
+{
+	auto p = d;
+	auto& who = p->who;
+	if (who.id == id && who.name == name && who.reading == reading)
+		return;
+	const bool said = std::exchange(who.reading, reading) && !reading;
+	who.id = id;
+	who.name = name;
+	if (!said)
+		return;
+	// Started before it had said which one it is.
+	if (p->pollDevice.reading && p->watch.active())
+		p->pollDevice = who;
+	p->recognize();
+	(void)p->publishLogged();
 }
 
 bool DynamicConfiguratorProvider::setPresentation(const QByteArray& json)
@@ -3449,6 +3574,7 @@ QVariantMap DynamicConfiguratorProvider::Impl::info(const runtime::RuntimeSchema
 
 void DynamicConfiguratorProvider::Impl::close()
 {
+	watch.setNamed(!who.id.isEmpty());
 	// A cell's open editor is closed by its panel first: what is no value of
 	// the type goes back to what stood there.
 	const auto guard = q;
@@ -4576,12 +4702,15 @@ void DynamicConfiguratorProvider::setWatchSource(WatchlistSource source)
 			model->setPathFormats(std::exchange(p->rowFormats, {}));
 	}
 	p->resumeWatch();
-	p->notify();
+	if (p->publishLogged())
+		p->notify();
 }
 
 void DynamicConfiguratorProvider::pollWatch()
 {
 	auto p = d;
+	if (p->watch.resumes() && !p->watch.active())
+		p->resumeWatch();
 	p->watch.poll();
 	p->plotWatch.poll();
 }
@@ -6779,7 +6908,7 @@ void DynamicConfiguratorProvider::startWatch()
 	const bool watched = p->watch.begin(true);
 	const bool plotted = p->plotWatch.count() > 0 && p->plotWatch.begin(true);
 	if ((watched || plotted) && p->current())
-		p->pollDevice = p->binding->fingerprint();
+		p->pollDevice = p->who;
 }
 
 bool DynamicConfiguratorProvider::canWriteWatch() const
@@ -6830,8 +6959,7 @@ bool DynamicConfiguratorProvider::holdWatchText(int row, const QString& text, co
 	auto* model = d->watchModel();
 	if (!model || row < 0 || row >= model->rowCount() || text.isEmpty())
 		return false;
-	return model->setHeld(row, text, reason, QStringLiteral("invalid"),
-	                      d->current() ? d->binding->fingerprint() : QString{});
+	return model->setHeld(row, text, reason, QStringLiteral("invalid"), d->current() ? d->who : DeviceSaid{});
 }
 
 bool DynamicConfiguratorProvider::dropWatchHeld(int row)
@@ -7024,7 +7152,7 @@ bool DynamicConfiguratorProvider::selectionRequiresDiscard() const
 {
 	if (!d->current())
 		return false;
-	if (!d->invalid.isEmpty())
+	if (!d->invalid.isEmpty() || d->typedBefore)
 		return true;
 	return d->category == 2 || d->category == 3 ? d->requestChanged()
 	                                            : d->state->view.dirty() || (editing() && !d->state->view.editing());
@@ -7146,6 +7274,18 @@ QVariantMap DynamicConfiguratorProvider::detailsStatus() const
 		default:
 			break;
 	}
+	if (p.typedBefore) {
+		const auto& typed = *p.typedBefore;
+		const auto what = p.category != 1 ? typed.line
+		                  : typed.texts.size() == 1 ? typed.texts.cbegin().value()
+		                                            : said("%L1 values").arg(typed.texts.size());
+		auto out = line((typed.sentAt.isEmpty() ? said("Typed before the break: %1 · this device does not say which one it is").arg(what)
+		                                        : said("Sent %1 before the break, no answer: %2 · this device does not say which one it is")
+		                                              .arg(typed.sentAt, what)),
+		                false, {}, true);
+		out.insert(QStringLiteral("typedBefore"), p.selectable() && (p.category != 1 || p.state->view.snapshotInfo().ready));
+		return out;
+	}
 	// A refused Apply's draft, kept as it was: the refusal, said once (WL-9
 	// C4); and what was typed, until a read says what the device holds.
 	if (p.category == 1 && editing() && (p.applyRefused || !p.waiting.isEmpty())) {
@@ -7216,6 +7356,7 @@ bool DynamicConfiguratorProvider::selectEndpoint(const QModelIndex& index)
 	}
 	p->updating = true;
 	p->waiting = {};
+	p->typedBefore.reset();
 	p->rereadRefused = p->applyRefused = false;
 	// What outlives the link is read from this program's own descriptor.
 	if (const auto live = p->schema();
@@ -7335,6 +7476,20 @@ void DynamicConfiguratorProvider::cancelEdit()
 		p->showValues();
 	p->updating = false;
 	p->notify();
+}
+
+bool DynamicConfiguratorProvider::useTyped()
+{
+	auto p = d;
+	if (!detailsStatus().value(QStringLiteral("typedBefore")).toBool())
+		return false;
+	const auto typed = std::exchange(p->typedBefore, std::nullopt);
+	QVector<QPair<QString, QString>> texts;
+	for (auto at = typed->texts.cbegin(); at != typed->texts.cend(); ++at)
+		texts.append({at.key(), at.value()});
+	(void)p->putTogether(texts);
+	p->notify();
+	return true;
 }
 
 bool DynamicConfiguratorProvider::apply()

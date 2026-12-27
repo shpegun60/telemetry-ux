@@ -132,6 +132,24 @@ connection refuses is `refused` here too; a program that connects again by itsel
 keeps a `TelemetryLog` of its own, `TelemetrySession session{connection, binding, *provider, log};` writes the elements' writes and
 calls into that one; `log.follow(&connection)` and `log.follow(provider)` bring the rest. **This way may still change.**
 
+### Which device it is
+
+Three things say something of a device, and none of them stands for another:
+
+| | It says | It does not say |
+| --- | --- | --- |
+| the description's fingerprint | whether data and firmware fit: the paths, the types | which device it is: two of one kind with one firmware have the same |
+| the ID, in the device's identity file | which physical device it is | where it is connected, or what it can do |
+| the port, the address | where it is connected | which device it is: boards change places on one COM6, and a router gives addresses anew |
+
+Whatever is kept over a break belongs to one device: a value typed and not sent, polling, a run of a recording. It comes back to the device with the same ID.
+For another ID nothing comes along, and the Log says once what was typed, and for whom. A device without an ID may be the same one or not: what was typed stands
+beside its own values until a person puts it in, polling waits for *Start*, and each connection is a run of its own. So give each device an ID: the microcontroller's
+own number does, `identity.set(telemetry::protocol::identity::hexId(uid, text), name, model, firmware)`.
+
+In the library's own code there is one function for the question, `sameDevice()` in [`SameDevice.hpp`](../lib/core/Telemetry/UX/SameDevice.hpp). Whoever keeps something of a
+device asks it, and compares neither fingerprints nor addresses for that.
+
 ### Only one firmware
 
 A project that has the device's description, `device/descriptor.bin`, makes a program that works with only the firmware it describes and
@@ -640,7 +658,7 @@ does not import this links no SQL.
 | --- | --- |
 | `file`, `filePath` | a name ending in `.sqlite` in the program's own data folder, or a whole path; and where that is. A recording that is there goes on as another run |
 | `paths`, `interval` | what is kept, and how often each is: 1000. However often others have it read |
-| `active` | a wish: it records while there is a device, and goes on in the same run when it is back, the time between a gap. Another device at that address, or another description of it, is another run |
+| `active` | a wish: it records while there is a device, and goes on in the same run when it is back, the time between a gap. Another device at that address, or another description of it, is another run; so is each connection of a device [without an ID](#which-device-it-is) |
 | `recording`, `saved`, `runId` | whether it writes now, how many reads of this run are in the file, the run's name there |
 | `problem` | why it does not record though it is active. It is tried again by itself |
 
