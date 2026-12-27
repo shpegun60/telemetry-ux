@@ -17,6 +17,7 @@
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QLocale>
+#include <QtCore/QCryptographicHash>
 #include <QtCore/QSaveFile>
 #include <QtCore/QTimer>
 #include <optional>
@@ -43,7 +44,9 @@ struct DeviceFileTransfers::Job {
 				job->device.append(reinterpret_cast<const char*>(piece.data()), bytes);
 				return true;
 			}
-			return job->file.write(reinterpret_cast<const char*>(piece.data()), bytes) == bytes;
+			const QByteArrayView data(reinterpret_cast<const char*>(piece.data()), bytes);
+			job->sum.addData(data);
+			return job->file.write(data.data(), bytes) == bytes;
 		}
 	};
 
@@ -69,6 +72,8 @@ struct DeviceFileTransfers::Job {
 	// so the row leaves once it has ended.
 	bool leaves = false;
 	QSaveFile file;
+	// Of the bytes as they came: what is on the disk may be somebody's by the time it is looked at.
+	QCryptographicHash sum{QCryptographicHash::Sha256};
 	// What stood at localFile when the download was asked for, or its person was: that is what may be replaced.
 	Place place;
 	// It ended because something else stood there: Retry says that it replaces that.
@@ -875,6 +880,7 @@ void DeviceFileTransfers::startNext()
 		}
 		QDir().mkpath(QFileInfo(job.localFile).absolutePath());
 		job.file.setFileName(job.localFile);
+		job.sum.reset();
 		if (!job.file.open(QIODevice::WriteOnly)) {
 			end(job, State::Failed,
 			    tr("Could not write %1: %2").arg(QDir::toNativeSeparators(job.localFile),
@@ -1314,25 +1320,46 @@ void DeviceFileTransfers::poll()
 			} else if (state == files::ReadState::Complete) {
 				const bool written = job.file.commit();
 				DeviceBytes::changed();
-				// Another download to the same place was asked for with this one.
+				// Others to the same place, asked for with this one. By the names first: for two paths Qt asks the disk or the
+				// network, and hundreds may wait.
+				std::vector<Job*> others;
 				if (written) {
-					// By the names first: for two paths Qt asks the disk or the network, and hundreds may wait.
 					const QFileInfo placed(job.localFile);
 					for (const auto& other : jobs_)
 						if (!other->upload && other->active()) {
 							const QFileInfo place(other->localFile);
 							if (place.fileName().compare(placed.fileName(), Qt::CaseInsensitive) == 0 && place == placed)
-								other->place = Place::of(job.localFile);
+								others.push_back(other.get());
 						}
 				}
 				// A file read for the viewer: the device's bytes as read, kept in
 				// the device's folder the host named. Any other write of a copy
 				// with a record removes it, since it would no longer be true.
+				// Somebody may have written into it since it came, a moment ago: then it is his, and nobody takes it for the device's.
+				const bool keeps = written && keepDeviceBytes_ && job.opening && !job.deviceFolder.isEmpty();
 				QString notKept;
 				if (written) {
-					if (keepDeviceBytes_ && job.opening && !job.deviceFolder.isEmpty())
-						notKept = DeviceBytes::keep(job.deviceFolder, job.localFile, job.path,
-						                            QDateTime::currentDateTime());
+					const auto now = Place::of(job.localFile);
+					QByteArray bytes;
+					bool ours = false;
+					QFile there(job.localFile);
+					if ((keeps || !others.empty()) && there.open(QIODevice::ReadOnly)) {
+						QCryptographicHash sum(QCryptographicHash::Sha256);
+						if (keeps) {
+							bytes = there.readAll();
+							sum.addData(bytes);
+						} else {
+							sum.addData(&there);
+						}
+						ours = sum.result() == job.sum.result();
+					}
+					for (auto* other : others)
+						if (ours)
+							other->place = now;
+					if (keeps)
+						notKept = ours ? DeviceBytes::keepBytes(job.deviceFolder, job.localFile, job.path, bytes, QDateTime::currentDateTime())
+						          : there.isOpen() ? tr("it was changed on this computer as it came")
+						                           : there.errorString();
 					else
 						DeviceBytes::forget(job.localFile);
 					if (!notKept.isEmpty())

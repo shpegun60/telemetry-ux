@@ -5,9 +5,11 @@
 #include "Program.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <QtCore/QProcess>
+#include <QtCore/QThread>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickWindow>
+#include <atomic>
 
 namespace ux = telemetry::ux;
 using namespace files;
@@ -410,6 +412,36 @@ void twice()
 	CHECK(problems->count() == 0 && files::read(p.copyOf(settings)) == bytesOf(Who::Pump, settings) && rowOf(p.copyOf(settings)) < 0);
 }
 
+// Somebody writes into the file the moment it is there, before it is known here that it is: that is his change and not the
+// device's bytes, for the marks in the list and for the reading that waits behind this one.
+void justThen()
+{
+	int asDevices = 0, lost = 0;
+	for (int round = 0; round < 60; ++round) {
+		Program p(Who::Pump, true);
+		CHECK(p.connects());
+		const auto copy = p.copyOf(settings);
+		std::atomic<bool> wrote = false;
+		std::unique_ptr<QThread> person(QThread::create([&] {
+			while (!QFileInfo::exists(copy))
+				;
+			for (int again = 0; again < 1000 && !wrote; ++again)
+				if (QFile file(copy); file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write("mine") == 4)
+					wrote = true;
+		}));
+		person->start(QThread::HighestPriority);
+		CHECK(p.files.open(settings) && (round % 2 == 0 || p.files.open(settings)) && p.idle() && person->wait() && wrote);
+		// It may have come after the second one as well: then it is there, and known as changed.
+		ux::DeviceBytes::changed();
+		const auto state = Transfers::copyState(copy, settings);
+		asDevices += state.value(QStringLiteral("known")).toBool() && state.value(QStringLiteral("differs")).toLongLong() == 0;
+		CHECK(p.files.open(settings) && p.idle());
+		lost += files::read(copy) != "mine";
+	}
+	std::printf("  60 rounds: taken for the device's own %d, lost %d\n", asDevices, lost);
+	CHECK(asDevices == 0 && lost == 0);
+}
+
 // Whoever asked is gone, by C++ and by QML: it is said, and what waited behind the question is not left there.
 void leftAlone()
 {
@@ -460,6 +492,6 @@ const std::vector<std::pair<const char*, void (*)()>>& files::edgeScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
 	    {"answer-holds", answerHolds}, {"next-question", nextQuestion}, {"folder-moves", folderMoves}, {"same-time", sameTime}, {"edits-stay", editsStay},
-	    {"new-name", newName}, {"ends-there", endsThere}, {"junction", junction}, {"linked-out", linkedOut}, {"twice", twice}, {"left-alone", leftAlone}, {"version-said", versionSaid}};
+	    {"new-name", newName}, {"ends-there", endsThere}, {"junction", junction}, {"linked-out", linkedOut}, {"twice", twice}, {"just-then", justThen}, {"left-alone", leftAlone}, {"version-said", versionSaid}};
 	return all;
 }
