@@ -594,6 +594,11 @@ bool WatchlistModel::setHeld(int row, const QString& text, const QString& reason
 	return true;
 }
 
+bool WatchlistModel::setHeld(int row, const QString& text, const QString& reason, const QString& kind, const QString& device)
+{
+	return setHeld(row, text, reason, kind, DeviceSaid{.description = device});
+}
+
 bool WatchlistModel::dropHeld(int row)
 {
 	if (changing_ || row < 0 || row >= count_ || rows_[row].heldText.isEmpty())
@@ -609,11 +614,25 @@ QVector<WatchlistModel::Left> WatchlistModel::dropHeldExcept(const DeviceSaid& n
 		if (r.heldText.isEmpty() ||
 		    (sameDescription(r.heldFor, now) && sameDevice(r.heldFor, now) != SameDevice::No))
 			continue;
-		Left one{data(index(row, 0), NameRole).toString(), r.heldText, r.heldFor.words()};
+		Left one{data(index(row, 0), NameRole).toString(), r.heldText, r.heldFor};
 		if (dropHeld(row))
 			left.append(std::move(one));
 	}
 	return left;
+}
+
+void WatchlistModel::dropHeldExcept(const QString& device)
+{
+	for (int row = 0; row < count_; ++row)
+		if (!rows_[row].heldText.isEmpty() && rows_[row].heldFor.description != device)
+			dropHeld(row);
+}
+
+void WatchlistModel::nameHeld(const DeviceSaid& whose)
+{
+	for (int row = 0; row < count_; ++row)
+		if (auto& r = rows_[row]; !r.heldText.isEmpty() && r.heldFor.reading)
+			r.heldFor = whose;
 }
 
 void WatchlistModel::doubtHeld(const QString& reason)

@@ -17,6 +17,7 @@
 #include <telemetry/Telemetry.hpp>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
 #include <QtGui/QAccessible>
@@ -1181,7 +1182,10 @@ void lastOnes()
 // A slow connection says how much of the description has come, once it has taken a second.
 void slow()
 {
-	Device device;
+	// It gives its description in small pieces.
+	tcp::DeviceServer<model, {.rxBytes = 512, .txBytes = 512, .partOfModel = true}> server;
+	qt::DeviceListener listener{server};
+	CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen(0));
 	QTcpServer between;
 	QTcpSocket behind;
 	QPointer<QTcpSocket> before;
@@ -1190,7 +1194,7 @@ void slow()
 	CHECK(between.listen(QHostAddress::LocalHost));
 	QObject::connect(&between, &QTcpServer::newConnection, &between, [&] {
 		before = between.nextPendingConnection();
-		behind.connectToHost(QHostAddress(QHostAddress::LocalHost), quint16(device.listener.port()));
+		behind.connectToHost(QHostAddress(QHostAddress::LocalHost), quint16(listener.port()));
 		QObject::connect(before, &QTcpSocket::readyRead, &behind, [&] { behind.write(before->readAll()); });
 	});
 	QObject::connect(&behind, &QTcpSocket::readyRead, &between, [&] { waiting += behind.readAll(); });
@@ -1215,7 +1219,7 @@ void slow()
 			last = part.captured(1).toInt();
 			++some;
 		}
-	CHECK(some > 2);
+	CHECK(some > 2 && state.words.back() == QStringLiteral("Connected, no name"));
 	drops.setInterval(0);
 	shown.close();
 }
@@ -1326,6 +1330,14 @@ void widths()
 		look(shown, "network");
 	}
 	{
+		// The longest address, beside the arrow of the last devices.
+		QSettings().setValue(QStringLiteral("Widths/devices"), QStringLiteral(R"([{"host":"192.168.100.100","port":55770,"id":"","name":"Thermostat","at":0}])"));
+		Shown shown(QStringLiteral("TelemetryConnectionBar { objectName: \"bar\"; session: dev; category: \"Widths\"; Layout.fillWidth: true }"),
+		            QStringLiteral("host: \"192.168.100.100\"; port: 55770"));
+		CHECK(shown.item("connectionAddressChoices"));
+		look(shown, "last");
+	}
+	{
 		Shown shown(extras);
 		look(shown, "ways");
 		auto* way = shown.item("connectionWay");
@@ -1350,7 +1362,7 @@ void widths()
 		look(shown, "problem");
 	}
 	std::printf("  %u pictures of the bar\n", looked);
-	CHECK(looked == 78);
+	CHECK(looked == 91);
 }
 
 // The colours of a window that is not TelemetryWindow, and a link the program has by itself.

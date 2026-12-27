@@ -54,6 +54,10 @@ Item {
     // buttons stay meanwhile, and it is Apply that says what is going on.
     readonly property bool applying: panel.providerBusy && panel.selectedCategory === 1
         && draftOf.length > 0 && draftOf === panel.selection
+    // A Command or a Service with its start values is not sent beside what was typed before
+    // a break: that is put in first, or a value typed.
+    readonly property bool typedWaits: panel.statusInfo.typedBefore === true
+    readonly property string typedFirst: qsTr("Put in what was typed before the break, or type a value. As it stands it has its start values.")
     readonly property bool drafting: ownActions && fieldShown && (panel.editing || applying || inputRefused)
     // The endpoint edited when the provider was last free.
     property string draftOf: ""
@@ -199,7 +203,7 @@ Item {
             working: row.working && row.panel.selectedCategory === 2
             visible: row.ownActions && !!row.panel.calls && row.panel.commandSelected
             enabled: !row.panel.providerBusy && !!row.panel.calls && row.panel.calls.canExecute && !row.inputRefused
-            tip: qsTr("Send the Command once (Ctrl+Enter). Undo does not take it back.")
+            tip: row.typedWaits && !enabled ? row.typedFirst : qsTr("Send the Command once (Ctrl+Enter). Undo does not take it back.")
             onClicked: row.panel.primaryAction()
         }
         AccentAction {
@@ -209,7 +213,7 @@ Item {
             working: row.working && row.panel.selectedCategory === 3
             visible: row.ownActions && !!row.panel.calls && row.panel.serviceSelected
             enabled: !row.panel.providerBusy && !!row.panel.calls && row.panel.calls.canCallService && !row.inputRefused
-            tip: qsTr("Send one request (Ctrl+Enter). Undo does not take it back.")
+            tip: row.typedWaits && !enabled ? row.typedFirst : qsTr("Send one request (Ctrl+Enter). Undo does not take it back.")
             onClicked: row.panel.primaryAction()
         }
     }

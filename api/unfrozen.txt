@@ -7,7 +7,7 @@
 #
 # Taking a pattern out freezes its lines, for good: what is frozen cannot be put here.
 
-# Which device it is (1.9.1), and what was typed before a break on one that does not say: until somebody with
+# Which device it is (1.10.0), and what was typed before a break on one that does not say: until somebody with
 # two devices of one kind has worked with it.
 header Telemetry/UX/SameDevice.hpp
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method useTyped() -> bool
