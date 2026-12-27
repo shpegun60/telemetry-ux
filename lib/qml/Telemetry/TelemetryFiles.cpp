@@ -279,9 +279,10 @@ QString TelemetryFiles::unsureOf(const QString& copy, const QString& path) const
 	const QLocale locale;
 	const auto when = record->readAt.date() == QDate::currentDate() ? locale.toString(record->readAt.time(), QLocale::ShortFormat)
 	                                                               : locale.toString(record->readAt, QLocale::ShortFormat);
-	return (record->written ? tr("This device does not say which one it is: your copy was written at %1 to what was on %2 then.")
-	                        : tr("This device does not say which one it is: your copy was read at %1 from what was on %2 then."))
-	    .arg(when, deviceLabel());
+	const auto where = label_.isEmpty() ? session_.place() : label_;
+	return (record->written ? tr("This device does not say which one it is: your copy was written at %1 to %2.")
+	                        : tr("This device does not say which one it is: your copy was read at %1 from %2."))
+	    .arg(when, where.isEmpty() ? tr("what was connected then") : tr("what was on %1 then").arg(where));
 }
 
 bool TelemetryFiles::available() const
