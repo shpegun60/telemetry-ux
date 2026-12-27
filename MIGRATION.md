@@ -46,7 +46,8 @@ Compatible: an application changes nothing.
 - **A run stays whole when the connection was lost and came back.** `TelemetryHistoryPlot` showed what was recorded since the break and nothing from
   before it, with the zoom back at *All*; or it stood still with *Follow* on. The file had everything all the while. It now draws the run from its first
   reading to its newest, and each break is a pause. `runs` has one entry for a run, where each connection was an entry of its own, so `runIndex`
-  and `selectRun()` count runs; `sessions` of an entry says how many connections there were. Another choice of `paths` in the recorder is
+  and `selectRun()` count runs; `sessions` of an entry says how many connections there were. One connection of a run can no longer be chosen by itself, the
+  `key` of an entry is the run's, and of an earlier run laid over (`addFromRun`) it is the last connection that is drawn. Another choice of `paths` in the recorder is
   the same run going on too. `TelemetryHistoryTraces` does the same; `RecordedTraces`, which the Telemetry Client draws with, is as it was.
 - **A day out of a week-long recording is a line, not a row of dots.** Past 16,384 readings in view the curve has a few of each piece of time, and
   the Plot took the time between two of those for a pause. It now knows how long a piece is; where nothing was read for longer the line still

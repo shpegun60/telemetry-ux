@@ -2896,7 +2896,8 @@ void TraceView::compose()
 		// Whether nothing was read between two readings that follow each other here,
 		// `usual` being the step before them. Of a long run not every reading is here:
 		// over such a time two that are a piece of it apart had others between them, and
-		// how often it was read is known from their number.
+		// how often it was read is known from their number. Where they stand further apart
+		// than a piece none was left out, and the step before them is the true one.
 		const auto thinned = traces_->thinned(path);
 		const auto timeOf = [&](qint64 ns) -> const WatchTraces::Thinned* {
 			const auto at = std::lower_bound(thinned.begin(), thinned.end(), ns, [](const auto& time, qint64 when) { return time.throughNs < when; });
@@ -2906,7 +2907,7 @@ void TraceView::compose()
 			if (ns - previous <= pauseNs)
 				return false;
 			const auto *before = timeOf(previous), *now = timeOf(ns);
-			if (before)
+			if (before && usual <= before->pieceNs)
 				usual = (before->throughNs - before->fromNs) / std::max<qint64>(1, before->readings);
 			return ns - previous > std::max({10 * usual, before ? before->pieceNs : 0, now ? now->pieceNs : 0});
 		};

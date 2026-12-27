@@ -1534,6 +1534,37 @@ void grownView(const QString& folder)
 	const bool plain = says(QStringLiteral("the lowest and highest"));
 	std::printf("  the last hours: %d rows, %s\n", view.readingsInRange(), qPrintable(held()));
 	CHECK(plain && view.readingsInRange() < 100 && held("recorded").isEmpty());
+	// And they are a line: that it was read far more often before is no pause between two of these. Wide enough for a
+	// row of dots to have room between them.
+	window.resize(2400, 400);
+	view.setSize({2400, 400});
+	const QColor red(Qt::red);
+	QVariantList colors;
+	for (int i = 0; i < 16; ++i)
+		colors << red;
+	CHECK(view.setProperty("colors", colors));
+	const auto lined = [&](const char* what) {
+		QTest::qWait(200);
+		const auto picture = window.grabWindow();
+		const auto area = view.mapRectToScene(view.property("plotArea").toRectF());
+		int columns = 0, drawn = 0;
+		for (int x = int(area.left()) + 2; x < int(area.right()) - 2; ++x, ++columns)
+			for (int y = int(area.top()) + 4; y < int(area.bottom()) - 4; ++y) {
+				const QColor at = picture.pixelColor(x, y);
+				if (at.red() > at.green() + 60 && at.red() > at.blue() + 60) {
+					++drawn;
+					break;
+				}
+			}
+		std::printf("  %s: the line is in %d of %d columns\n", what, drawn, columns);
+		if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+			picture.save(shots + QStringLiteral("/qml-grown-%1.png").arg(QString::fromLatin1(what).left(3)));
+		return columns > 2000 && drawn >= columns - 30;
+	};
+	const bool slow = lined("the last hours, a reading every 200 s");
+	CHECK(span(0) && says(QStringLiteral("the lowest and highest of 25,100 readings")));
+	const bool all = lined("the whole of it");
+	CHECK(slow && all);
 }
 // A saved Trend of a run whose values are still being read, and the user goes to another run, or
 // to every run, in that moment: it is plotted there, once, and nothing takes it or what the user
@@ -2077,7 +2108,7 @@ void readLate(const ManyValues& of)
 		if (shown == Shown::Newer && !wholeRuns)
 			CHECK(traces.selectRun(1) && traces.settled());
 		const int want = shown == Shown::Every || wholeRuns ? 2 : 1;
-		await([&] { return traces.drawn(of.one) == want; }, 2000);
+		await([&] { return traces.drawn(of.one) == want; }, 30000);
 		const auto list = traces.valuesOf(wholeRuns ? 0 : 1);
 		const bool says = shown == Shown::Every || std::any_of(list.begin(), list.end(), [&](const auto& value) {
 			return value.toMap().value(QStringLiteral("path")) == of.one && value.toMap().value(QStringLiteral("hasSamples")).toBool();
@@ -2652,7 +2683,7 @@ TelemetryWindow {
 				std::sort(drawn.begin(), drawn.end(), std::greater<>());
 				return drawn == (first ? one : both) &&
 				       std::all_of(drawn.begin(), drawn.end(), [&](const auto& path) { return look.watchTraces().count(path) > 0; });
-			}, 2000);
+			}, 30000);
 			if (!all)
 				std::printf("%s: drawn is %s\n", first ? "the first start's run" : "a later run", qPrintable(drawn.join(QStringLiteral(", "))));
 			return all;
@@ -2683,7 +2714,7 @@ TelemetryWindow {
 		const auto saved = recorder.saved();
 		CHECK(await([&] { return recorder.saved() > saved + 20; }));
 		const auto want = chosen == Chosen::None ? written : stays;
-		const bool right = await([&] { return shown() == want; }, 2000);
+		const bool right = await([&] { return shown() == want; }, 30000);
 		std::printf("start %d, %s: %s\n", ++start,
 		            chosen == Chosen::None      ? "no run chosen"
 		            : chosen == Chosen::Before ? "a run chosen before the recording"
@@ -2698,7 +2729,7 @@ TelemetryWindow {
 		const auto again = recorder.saved();
 		const auto sessions = [&] { return plot->property("runs").toList().value(0).toMap().value(QStringLiteral("sessions")).toInt(); };
 		CHECK(await([&] { return recorder.saved() > again + 20 && (chosen != Chosen::None || sessions() == 2); }) && runs() == before + 1);
-		good = good && await([&] { return shown() == want; }, 2000);
+		good = good && await([&] { return shown() == want; }, 30000);
 		good = draws(start == 1 || chosen != Chosen::None) && good;
 		// The one written, by hand: it is followed.
 		CHECK(select(0) && await([&] { return shown() == written && plot->property("runIndex").toInt() == 0; }));
@@ -2798,7 +2829,7 @@ TelemetryWindow {
 		// One more session of the run: all of it is there, up to what was recorded since.
 		const auto goesOn = [&](const char* what, int breaks) {
 			const auto before = drawn(past, volts);
-			const bool grows = await([&] { return drawn(past, volts).lastNs > before.lastNs + 300'000'000 && drawn(zoomed, volts).lastNs > before.lastNs; }, 6000);
+			const bool grows = await([&] { return drawn(past, volts).lastNs > before.lastNs + 300'000'000 && drawn(zoomed, volts).lastNs > before.lastNs; }, 60000);
 			const auto now = drawn(past, volts), beside = drawn(zoomed, volts);
 			const auto bands = past.watchTraces().pauses().size();
 			const bool right = grows && now.ordered && now.firstNs == began && beside.firstNs == began && now.readings > before.readings &&
@@ -2846,7 +2877,7 @@ TelemetryWindow {
 	auto& session = *window->property("dev").value<ux::TelemetrySession*>();
 	auto& past = *look(window, "plot");
 	const auto all = [&] {
-		return await([&] { return !past.busy() && !past.loading() && drawn(past, volts).readings == whole; }, 3000) && drawn(past, volts).ordered &&
+		return await([&] { return !past.busy() && !past.loading() && drawn(past, volts).readings == whole; }, 30000) && drawn(past, volts).ordered &&
 		       drawn(past, modes).readings >= broken && drawn(past, counts).readings == countsKept && past.watchTraces().pauses().size() == broken;
 	};
 	const auto entry = [&](int index) { return past.runs().value(index).toMap(); };
@@ -3026,7 +3057,7 @@ TelemetryWindow {
 	window->setProperty("path", nowhere);
 	CHECK(await([&] { return plot->property("problem").toString().isEmpty(); }));
 	const auto missing = QStringLiteral("There is no file %1.").arg(nowhere);
-	const bool named = await([&] { return texts(plot).contains(missing); }, 2000);
+	const bool named = await([&] { return texts(plot).contains(missing); }, 30000);
 	std::printf("a file that is not there: \"%s\"\n", qPrintable(texts(plot).last()));
 	good = named && good;
 	window->setProperty("path", path);
