@@ -25,6 +25,8 @@
 #include <functional>
 
 namespace ux = telemetry::ux;
+// What a press or a key brings is there a frame later, or on a slow computer some.
+#define SOON(...) CHECK(await([&] { return bool(__VA_ARGS__); }))
 
 namespace bench {
 namespace {
@@ -239,25 +241,25 @@ void panelSays(const QString& root)
 	CHECK(says("none of the values", QStringLiteral("Not recording"),
 	           QStringLiteral("Nothing is recorded: the device is connected, and it has none of the values this program records."),
 	           QStringLiteral("Recording begins when the device has one of them. Their names are in the program, in paths of its TelemetryRecorder.")));
-	CHECK(await([&] { return shown.text("historyMissed") == QStringLiteral("measure/None") && shown.all("historyMissed").size() == 2; }, 1000));
+	CHECK(await([&] { return shown.text("historyMissed") == QStringLiteral("measure/None") && shown.all("historyMissed").size() == 2; }));
 
 	// Some of them: it records, and says which it does not, until that is put away.
 	shown.window->setProperty("paths", QStringList{QStringLiteral("measure/Voltage"), QStringLiteral("measure/None")});
 	CHECK(await([&] { return shown.text("historyLineText", "historyMissedLine") == QStringLiteral("measure/None is not recorded: this device has no such value. The others are."); }));
-	CHECK(shown.text("historyStateWord") == QStringLiteral("Recording") && shown.find("historyState")->property("kind").toString() == QStringLiteral("part"));
+	SOON(shown.text("historyStateWord") == QStringLiteral("Recording") && shown.find("historyState")->property("kind").toString() == QStringLiteral("part"));
 	shown.press(shown.seen("historyLineClose", shown.seen("historyMissedLine")));
 	CHECK(await([&] { return !shown.seen("historyMissedLine"); }));
 	shown.window->setProperty("paths", QStringList{QStringLiteral("measure/Voltage")});
 	CHECK(await([&] { return shown.find("historyState")->property("kind").toString() == QStringLiteral("on") && shown.seen("plotFollow"); }));
-	CHECK(shown.find("historyState")->property("tip").toString() == QStringLiteral("Recording into own.sqlite.") && shown.look().runs().size() == 1);
+	SOON(shown.find("historyState")->property("tip").toString() == QStringLiteral("Recording into own.sqlite.") && shown.look().runs().size() == 1);
 	std::printf("recording: the run is \"%s\", spoken \"%s\"\n", qPrintable(shown.text("trendRunPicker")), qPrintable(shown.spoken("trendRunPicker")));
-	CHECK(shown.spoken("trendRunPicker").startsWith(QStringLiteral("Run, Today ")) && shown.spoken("historyState") == QStringLiteral("Recording"));
+	SOON(shown.spoken("trendRunPicker").startsWith(QStringLiteral("Run, Today ")) && shown.spoken("historyState") == QStringLiteral("Recording"));
 	shown.picture("recording");
 	// None again, with a run in the file: the night would be as empty, so it is a red line.
 	shown.window->setProperty("paths", QStringList{QStringLiteral("measure/None")});
 	const auto none = QStringLiteral("Not recording: the device is connected, and has none of the values this program records: measure/None. What is shown was recorded before.");
 	CHECK(await([&] { return shown.text("historyLineText", "historyStopped") == none; }) && shown.text("historyStateWord") == QStringLiteral("Not recording"));
-	CHECK(!shown.seen("historyLineClose", shown.seen("historyStopped")) && shown.seen("plotView"));
+	SOON(!shown.seen("historyLineClose", shown.seen("historyStopped")) && shown.seen("plotView"));
 
 	// A file alone. Of one that is absent it says so, and has it once it is there.
 	const auto at = [&](const char* name) { return QDir(folder).filePath(QLatin1String(name)); };
@@ -270,7 +272,7 @@ void panelSays(const QString& root)
 	CHECK(says("no such file", {}, QStringLiteral("There is no file %1.").arg(native(at("later.sqlite"))), QStringLiteral("It is shown as soon as it is there.")));
 	CHECK(wrote(folder, QStringLiteral("later.sqlite"), 1'763'200'000'000, 600));
 	CHECK(await([&] { return shown.look().runs().size() == 1 && shown.seen("trendRunPicker"); }, 12000) && shown.settled());
-	CHECK(!shown.seen("historyState") && !shown.seen("historyEmptyText"));
+	SOON(!shown.seen("historyState") && !shown.seen("historyEmptyText"));
 	// It has none of the values the program draws: what it has is in + Value.
 	CHECK(await([&] { return shown.saysIn("plotEmpty", QStringLiteral("measure/Voltage was not recorded in this run. + Value has the 3 that were.")); }));
 	{
@@ -300,7 +302,7 @@ void panelSays(const QString& root)
 	// Without a history: the lines, and in the output where in the program.
 	shown.does(QStringLiteral("panel.history = null"));
 	CHECK(await([&] { return shown.text("historyEmptyText") == QStringLiteral("This panel was not told what to show. The lines in the program:"); }));
-	CHECK(shown.text("historyCode").contains(QStringLiteral("TelemetryHistoryPanel { history: past }")));
+	SOON(shown.text("historyCode").contains(QStringLiteral("TelemetryHistoryPanel { history: past }")));
 }
 
 // From a wide window to the narrowest and back: each control is there once, the state is in sight at every width and whole
@@ -341,9 +343,9 @@ void panelNarrow(const QString& root)
 	QStringList words;
 	for (const int width : widths) {
 		shown.size(width, 420);
-		good = await([&] { return stands("recording", width); }, 1000) && good;
+		good = await([&] { return stands("recording", width); }) && good;
 		// A turn after the control has its new place.
-		kept += await([&] { return shown.window->activeFocusItem() && shown.window->activeFocusItem() == shown.seen("trendRunPicker"); }, 1000);
+		kept += await([&] { return shown.window->activeFocusItem() && shown.window->activeFocusItem() == shown.seen("trendRunPicker"); });
 		words << QStringLiteral("%1 %2").arg(width).arg(shown.seen("historyStateWord") ? QStringLiteral("word") : QStringLiteral("sign"));
 	}
 	std::printf("the keys stayed on the run at %d of %d widths; the state: %s\n", kept, int(widths.size()), qPrintable(words.join(QStringLiteral(", "))));
@@ -352,7 +354,7 @@ void panelNarrow(const QString& root)
 	CHECK(std::count_if(words.begin(), words.end(), [](const auto& each) { return each.endsWith(QStringLiteral("sign")); }) <= 3);
 	// An open list stays while the window is drawn narrow and wide.
 	shown.press("trendRunPicker");
-	CHECK(shown.open("trendRunPopup"));
+	SOON(shown.open("trendRunPopup"));
 	int stayed = 0;
 	for (const int width : widths) {
 		shown.size(width, 420);
@@ -361,22 +363,22 @@ void panelNarrow(const QString& root)
 	std::printf("the list of runs stayed open at %d of %d widths\n", stayed, int(widths.size()));
 	CHECK(stayed == widths.size());
 	shown.key(Qt::Key_Escape);
-	CHECK(await([&] { return !shown.open("trendRunPopup") && shown.window->activeFocusItem() == shown.seen("trendRunPicker"); }, 1500));
+	CHECK(await([&] { return !shown.open("trendRunPopup") && shown.window->activeFocusItem() == shown.seen("trendRunPicker"); }));
 	// The first line and the graph, by F6, and the lists by Enter.
 	shown.key(Qt::Key_F6);
-	CHECK(shown.window->activeFocusItem() == &shown.graph());
+	SOON(shown.window->activeFocusItem() == &shown.graph());
 	shown.key(Qt::Key_F6);
-	CHECK(shown.window->activeFocusItem() == shown.seen("trendRunPicker"));
+	SOON(shown.window->activeFocusItem() == shown.seen("trendRunPicker"));
 	for (const auto& [button, list] : {std::pair{"trendRunPicker", "trendRunPopup"}, {"trendAddValue", "trendValuePopup"}, {"historySave", "historySaveList"}}) {
 		shown.seen(button)->forceActiveFocus(Qt::TabFocusReason);
 		shown.key(Qt::Key_Return);
-		CHECK(await([&] { return shown.open(list); }, 2000));
+		CHECK(await([&] { return shown.open(list); }));
 		shown.key(Qt::Key_Escape);
-		CHECK(await([&] { return !shown.open(list); }, 2000));
+		CHECK(await([&] { return !shown.open(list); }));
 	}
 	// What can be saved stands still while its list is open, though the recording goes on.
 	shown.press("historySave");
-	CHECK(await([&] { return shown.open("historySaveList") && shown.text("historySaveDetail").endsWith(QStringLiteral(" rows")); }, 3000));
+	CHECK(await([&] { return shown.open("historySaveList") && shown.text("historySaveDetail").endsWith(QStringLiteral(" rows")); }));
 	const auto offered = shown.text("historySaveDetail");
 	const auto count = shown.look().watchTraces().count(QStringLiteral("measure/Voltage"));
 	CHECK(await([&] { return shown.look().watchTraces().count(QStringLiteral("measure/Voltage")) > count + 10; }) && shown.text("historySaveDetail") == offered);
@@ -392,7 +394,7 @@ void panelNarrow(const QString& root)
 		const auto wide = points / body.toDouble();
 		for (const int width : {1200, 700, 460, 320, 280, 1200}) {
 			shown.size(int(width * wide), int(420 * wide));
-			good = await([&] { return stands("no device", int(width * wide)); }, 1000) && good;
+			good = await([&] { return stands("no device", int(width * wide)); }) && good;
 		}
 	}
 	CHECK(good);
@@ -425,7 +427,7 @@ TelemetryWindow {
 	const auto target = [&](const char* name) { return QDir(folder).filePath(QLatin1String(name)); };
 	// The desktop's window is answered with a file of the check's own folder.
 	const auto answer = [&](const char* name) {
-		CHECK(await([&] { return dialog->property("visible").toBool(); }, 3000));
+		CHECK(await([&] { return dialog->property("visible").toBool(); }));
 		const auto offered = QUrl(dialog->property("selectedFile").toString()).fileName();
 		QMetaObject::invokeMethod(dialog, "close");
 		CHECK(await([&] { return !dialog->property("visible").toBool(); }));
@@ -459,23 +461,23 @@ TelemetryWindow {
 	const auto note = [&] { return shown.text("historyLineText", "historyNote"); };
 	// The whole of it in view: what is in view is not said twice. One value of three was read: no row of all of them either.
 	lists();
-	CHECK(!shown.seen("historySave_view") && shown.seen("historySave_run") && !shown.seen("historySave_all"));
+	SOON(!shown.seen("historySave_view") && shown.seen("historySave_run") && !shown.seen("historySave_all"));
 	std::printf("%s %s\n", qPrintable(entry("historySave_run")[QStringLiteral("text")].toString()), qPrintable(entry("historySave_run")[QStringLiteral("detail")].toString()));
-	CHECK(entry("historySave_run")[QStringLiteral("text")] == QStringLiteral("The whole run") + dots);
-	CHECK(entry("historySave_run")[QStringLiteral("detail")].toString().endsWith(QStringLiteral(" 08:00 to 19:06, 39,401 rows")));
+	SOON(entry("historySave_run")[QStringLiteral("text")] == QStringLiteral("The whole run") + dots);
+	SOON(entry("historySave_run")[QStringLiteral("detail")].toString().endsWith(QStringLiteral(" 08:00 to 19:06, 39,401 rows")));
 	shown.key(Qt::Key_Return);
 	CHECK(answer("whole.csv") == QStringLiteral("room 2026-03-03 0800.csv"));
 	CHECK(await([&] { return note().startsWith(QStringLiteral("Every reading saved in whole.csv: 39,401 rows, ")); }, 30000) && rowsOf(target("whole.csv")) == 39401);
-	CHECK(shown.text("historyLineLink", "historyNote") == QStringLiteral("Show in folder"));
+	SOON(shown.text("historyLineLink", "historyNote") == QStringLiteral("Show in folder"));
 	shown.press(shown.seen("historyLineClose", shown.seen("historyNote")));
-	CHECK(!shown.seen("historyNote"));
+	SOON(!shown.seen("historyNote"));
 	// An hour of it, from the graph's own menu by the same name, though the view moves on while it is asked where.
 	const auto utc = [&](double hours) { return double(start) + hours * 3'600'000; };
 	shown.graph().showBetween(utc(2), utc(3));
 	CHECK(shown.settled());
 	QTest::qWait(100);
 	lists();
-	CHECK(entry("historySave_view")[QStringLiteral("detail")].toString().endsWith(QStringLiteral(" 10:00 to 11:00, 3,601 rows")));
+	SOON(entry("historySave_view")[QStringLiteral("detail")].toString().endsWith(QStringLiteral(" 10:00 to 11:00, 3,601 rows")));
 	shown.key(Qt::Key_Escape);
 	CHECK(QMetaObject::invokeMethod(shown.find("historyPlot"), "savingRequested", Q_ARG(QString, QStringLiteral("view"))));
 	shown.graph().choosePreset(0);
@@ -483,15 +485,15 @@ TelemetryWindow {
 	CHECK(answer("hour.csv") == QStringLiteral("room 2026-03-03 1000.csv"));
 	CHECK(await([&] { return note().startsWith(QStringLiteral("Every reading saved in hour.csv: 3,601 rows, ")); }) && rowsOf(target("hour.csv")) == 3601);
 	const auto names = shown.find("historyPlot")->property("savings").toList();
-	CHECK(names.size() == 1 && names[0].toMap()[QStringLiteral("text")] == QStringLiteral("Save the whole run as CSV") + dots);
+	SOON(names.size() == 1 && names[0].toMap()[QStringLiteral("text")] == QStringLiteral("Save the whole run as CSV") + dots);
 	// From a slow disk: how far it is, the picture of the disk grey meanwhile, and given up nothing is left.
 	SlowDriver::waitMs = 300;
 	lists();
 	shown.key(Qt::Key_Return);
 	(void)answer("given-up.csv");
 	CHECK(await([&] { return shown.text("historyLineText", "historySaving").startsWith(QStringLiteral("Saving given-up.csv") + dots); }));
-	CHECK(!shown.seen("historySave")->isEnabled() && shown.seen("historySave")->property("disabledReason").toString() == QStringLiteral("given-up.csv is being saved"));
-	CHECK(!shown.seen("plotSaving")); // the panel says it, not the plot too
+	SOON(!shown.seen("historySave")->isEnabled() && shown.seen("historySave")->property("disabledReason").toString() == QStringLiteral("given-up.csv is being saved"));
+	SOON(!shown.seen("plotSaving")); // the panel says it, not the plot too
 	shown.picture("saving");
 	shown.press(shown.seen("historyLineLink", shown.seen("historySaving")));
 	CHECK(await([&] { return note() == QStringLiteral("Cancelled, nothing saved."); }) && !QFile::exists(target("given-up.csv")) && shown.seen("historySave")->isEnabled());
@@ -528,7 +530,7 @@ void panelStops(const QString& root)
 	CHECK(await([&] { return kind() == QStringLiteral("failed"); }, 15000));
 	const auto words = [&] { return shown.text("historyLineText", "historyStopped"); };
 	const auto minute = QDateTime::fromMSecsSinceEpoch(qint64(recorder.stoppedUtcMs())).toString(QStringLiteral("HH:mm"));
-	CHECK(await([&] { return !words().isEmpty(); }, 1000));
+	CHECK(await([&] { return !words().isEmpty(); }));
 	std::printf("%s\n", qPrintable(words()));
 	CHECK(words().startsWith(QStringLiteral("Not recording since %1: the disk is full. All before is in the file; what is read meanwhile is lost. Tried again every 10 s. Make room on ").arg(minute)));
 	CHECK(shown.text("historyStateWord") == QStringLiteral("Not recording") && !shown.seen("historyLineClose", shown.seen("historyStopped")));
@@ -539,7 +541,7 @@ void panelStops(const QString& root)
 			shown.size(int(width * points / 10), 500);
 			auto* line = shown.seen("historyLineText", shown.seen("historyStopped"));
 			CHECK(await([&] { return line->isVisible() && !line->property("truncated").toBool() && line->height() >= line->implicitHeight() - 0.5 &&
-			                         shown.box(line).right() <= shown.window->width() && shown.seen("historyState"); }, 1500));
+			                         shown.box(line).right() <= shown.window->width() && shown.seen("historyState"); }));
 		}
 	}
 	shown.does(QStringLiteral("Type.body = 10"));
@@ -578,7 +580,7 @@ void panelStops(const QString& root)
 	CHECK(touches);
 	shown.press(shown.seen("historyLineLink", shown.seen("historyAfterStop")));
 	const auto hole = shown.look().runs()[0].toMap()[QStringLiteral("breaks")].toList()[0].toMap();
-	CHECK(!shown.graph().showAll() && shown.graph().rightUtcMs() - shown.graph().spanSeconds() * 1000 < hole[QStringLiteral("fromUtcMs")].toDouble() &&
+	SOON(!shown.graph().showAll() && shown.graph().rightUtcMs() - shown.graph().spanSeconds() * 1000 < hole[QStringLiteral("fromUtcMs")].toDouble() &&
 	      shown.graph().rightUtcMs() > hole[QStringLiteral("toUtcMs")].toDouble());
 	shown.picture("after");
 	shown.press(shown.seen("historyLineClose", shown.seen("historyAfterStop")));
@@ -625,27 +627,29 @@ TelemetryWindow {
 	CHECK(run() == QStringLiteral("%1 08:00").arg(name(first)) && await([&] { return dayLink(first.addDays(3)); }));
 	shown.press(dayLink(first.addDays(3)));
 	std::printf("a day pressed: \"%s\"\n", qPrintable(run()));
-	CHECK(shows(first.addDays(3)) && run() == QStringLiteral("%1 08:00, at %2").arg(name(first), name(first.addDays(3))));
+	SOON(shows(first.addDays(3)) && run() == QStringLiteral("%1 08:00, at %2").arg(name(first), name(first.addDays(3))));
 	graph.forceActiveFocus(Qt::TabFocusReason);
 	shown.key(Qt::Key_PageDown);
-	CHECK(shows(first.addDays(4)));
+	SOON(shows(first.addDays(4)));
 	shown.key(Qt::Key_PageUp);
 	shown.key(Qt::Key_PageUp);
-	CHECK(shows(first.addDays(2)));
+	SOON(shows(first.addDays(2)));
 	// Part of a day, then D: the whole of it. The day the run began is not said beside it.
 	graph.showBetween(double(start) + 3'600'000, double(start) + 7'200'000);
+	// The pointer's place is of another day now: the picture knows it once it is drawn.
+	SOON(std::abs(graph.rightUtcMs() - double(start) - 7'200'000) < 2 && !shown.find("historyPlot")->property("cursorInView").toBool());
 	QTest::qWait(60);
 	shown.key(Qt::Key_D);
-	CHECK(shows(first) && run() == QStringLiteral("%1 08:00").arg(name(first)));
+	SOON(shows(first) && run() == QStringLiteral("%1 08:00").arg(name(first)));
 	shown.key(Qt::Key_4);
-	CHECK(graph.showAll());
+	SOON(graph.showAll());
 	// The spans are the week's: "1 day" is one from midnight to midnight.
 	shown.key(Qt::Key_3);
-	CHECK(shows(first.addDays(7)));
+	SOON(shows(first.addDays(7)));
 	shown.key(Qt::Key_4);
 
 	// A reading in seconds, the last to be there, and none before: no number without its time.
-	CHECK(!shown.seen("plotChipValue"));
+	SOON(!shown.seen("plotChipValue"));
 
 	// The day the clocks change, where they do.
 	const auto zone = QTimeZone::systemTimeZone();
@@ -657,13 +661,13 @@ TelemetryWindow {
 		CHECK(await([&] { return shown.look().databasePath().endsWith(QStringLiteral("clocks.sqlite")) && shown.look().runs().size() == 1; }) && shown.settled());
 		CHECK(await([&] { return dayLink(day.addDays(-1)); }));
 		shown.press(dayLink(day.addDays(-1)));
-		CHECK(shows(day.addDays(-1)));
+		SOON(shows(day.addDays(-1)));
 		graph.forceActiveFocus(Qt::TabFocusReason);
 		shown.key(Qt::Key_PageDown);
 		std::printf("the clocks change on %s: %.0f h are shown\n", qPrintable(name(day)), graph.spanSeconds() / 3600);
-		CHECK(shows(day) && std::abs(graph.spanSeconds() - 86400) > 1000);
+		SOON(shows(day) && std::abs(graph.spanSeconds() - 86400) > 1000);
 		shown.key(Qt::Key_PageDown);
-		CHECK(shows(day.addDays(1)));
+		SOON(shows(day.addDays(1)));
 	} else {
 		std::printf("the clocks do not change here\n");
 	}
@@ -714,7 +718,7 @@ TelemetryWindow {
 	const auto laid = QStringLiteral("load/V0000 \u00b7 %1 08:00").arg(day);
 	const auto lay = [&] {
 		shown.press("trendAddValue");
-		CHECK(await([&] { return shown.open("trendValuePopup"); }, 2000));
+		CHECK(await([&] { return shown.open("trendValuePopup"); }));
 		// One other run: straight to its values.
 		shown.press("trendFromAnotherRun");
 		const auto row = [&]() -> QQuickItem* {
@@ -746,10 +750,10 @@ TelemetryWindow {
 	shown.graph().setFromStart(true);
 	CHECK(await([&] { return look.fromStart(); }));
 	lay();
-	CHECK(note().isEmpty());
+	SOON(note().isEmpty());
 	look.remove(laid);
 	QTest::qWait(100);
-	CHECK(look.fromStart());
+	SOON(look.fromStart());
 }
 
 // The history changed, taken away and given back, the recorder gone, another file named while a table is saved: the panel
@@ -779,7 +783,9 @@ TelemetryWindow {
 )", {{QStringLiteral("port"), int(device.listener.port())}, {QStringLiteral("folder"), folder}});
 	auto& session = *shown.window->property("dev").value<ux::TelemetrySession*>();
 	const auto is = [&](const char* file) {
-		return await([&] { return shown.look().databasePath().endsWith(QLatin1String(file)) && !shown.look().runs().isEmpty() && !shown.look().busy(); }, 15000) && shown.seen("plotView");
+		return await([&] {
+			return shown.look().databasePath().endsWith(QLatin1String(file)) && !shown.look().runs().isEmpty() && !shown.look().busy() && shown.seen("plotView");
+		}, 20000);
 	};
 	const auto save = [&](const char* name) {
 		QVariant begun;
@@ -801,9 +807,9 @@ TelemetryWindow {
 		// With a list open, which goes with its button.
 		const std::pair<const char*, const char*> lists[] = {{"trendRunPicker", "trendRunPopup"}, {"trendAddValue", "trendValuePopup"}, {"historySave", "historySaveList"}};
 		shown.press(lists[round].first);
-		CHECK(await([&] { return shown.open(lists[round].second); }, 3000));
+		CHECK(await([&] { return shown.open(lists[round].second); }));
 		shown.window->setProperty("shows", 2);
-		CHECK(await([&] { return !shown.open(lists[round].second); }, 2000));
+		CHECK(await([&] { return !shown.open(lists[round].second); }));
 		CHECK(await([&] { return shown.text("historyEmptyText").startsWith(QStringLiteral("This panel was not told what to show.")); }));
 		shown.window->setProperty("shows", 0);
 		CHECK(is("b.sqlite"));
@@ -852,7 +858,7 @@ TelemetryWindow {
 	CHECK(await([&] { return shown.look().runs().size() == 1; }) && shown.settled());
 	const auto tall = [&](const char* name) { return shown.find(name)->height(); };
 	// It fills the window alone: a name, no arrow.
-	CHECK(!shown.seen("panelFold") && shown.text("historyName") == QStringLiteral("History") && tall("panel") > 500);
+	SOON(!shown.seen("panelFold") && shown.text("historyName") == QStringLiteral("History") && tall("panel") > 500);
 	shown.window->setProperty("two", true);
 	CHECK(await([&] { return shown.all("panelFold").size() == 2; }));
 	QTest::qWait(100);
@@ -860,10 +866,10 @@ TelemetryWindow {
 	shown.press(shown.seen("panelFold", shown.panel));
 	CHECK(await([&] { return tall("panel") < 40 && tall("second") > 500; }));
 	std::printf("folded: \"%s\"\n", qPrintable(shown.text("historyLastLine")));
-	CHECK(shown.text("historyLastLine").contains(QStringLiteral(" to ")) && !shown.seen("plotView", shown.panel));
+	SOON(shown.text("historyLastLine").contains(QStringLiteral(" to ")) && !shown.seen("plotView", shown.panel));
 	// The one that is left fills the window: folded it would give room to nobody, and has no arrow. The program may fold it
 	// all the same, and then each has its own to come back by, with the keys too.
-	CHECK(!shown.seen("panelFold", second) && shown.text("historyName", "second") == QStringLiteral("Another"));
+	SOON(!shown.seen("panelFold", second) && shown.text("historyName", "second") == QStringLiteral("Another"));
 	second->setProperty("folded", true);
 	CHECK(await([&] { return tall("second") < 40 && tall("panel") < 40 && shown.seen("panelFold", second) && shown.seen("panelFold", shown.panel); }));
 	shown.picture("folded");
@@ -905,7 +911,7 @@ Window {
 	bool good = true;
 	const auto read = [&](const char* button, const char* list) {
 		shown.press(button);
-		CHECK(await([&] { return shown.open(list); }, 2000));
+		CHECK(await([&] { return shown.open(list); }));
 		QTest::qWait(200);
 		auto* content = shown.object(list)->property("contentItem").value<QQuickItem*>();
 		int words = 0;

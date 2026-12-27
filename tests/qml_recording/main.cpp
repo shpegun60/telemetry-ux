@@ -3042,7 +3042,11 @@ TelemetryWindow {
 		// One more session of the run: all of it is there, up to what was recorded since.
 		const auto goesOn = [&](const char* what, int breaks) {
 			const auto before = drawn(past, volts);
-			const bool grows = await([&] { return drawn(past, volts).lastNs > before.lastNs + 300'000'000 && drawn(zoomed, volts).lastNs > before.lastNs; }, 60000);
+			// The last readings from before the break may come only now: they are not what follows it.
+			const bool grows = await([&] {
+				return drawn(past, volts).lastNs > before.lastNs + 300'000'000 && drawn(zoomed, volts).lastNs > before.lastNs &&
+				       past.watchTraces().pauses().size() == std::size_t(breaks);
+			}, 60000);
 			const auto now = drawn(past, volts), beside = drawn(zoomed, volts);
 			const auto bands = past.watchTraces().pauses().size();
 			const bool right = grows && now.ordered && now.firstNs == began && beside.firstNs == began && now.readings > before.readings &&
@@ -3230,6 +3234,8 @@ TelemetryWindow {
 	CHECK(session.open() && await([&] { return recorder.recording(); }, 15000) && recorder.runId() == id && problems->rowCount() == 0);
 	CHECK(await([&] { return look.watchTraces().pauses().size() == 2; }) && drawn().first == began && look.runs().size() == 1);
 	{
+		// The list is read again every three seconds, and is behind the plot until then.
+		CHECK(await([&] { return run().value(QStringLiteral("breaks")).toList().size() == 2; }));
 		const auto holes = run().value(QStringLiteral("breaks")).toList();
 		std::printf("the list: %s; %s\n", qPrintable(run().value(QStringLiteral("title")).toString()), qPrintable(run().value(QStringLiteral("detail")).toString()));
 		CHECK(holes.size() == 2 && run().value(QStringLiteral("wrongs")).toInt() == 2 && holes[0].toMap().value(QStringLiteral("wrong")).toBool() &&
