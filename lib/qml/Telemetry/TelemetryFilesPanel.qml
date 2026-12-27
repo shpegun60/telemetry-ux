@@ -2,7 +2,7 @@
 //
 //   TelemetryFilesPanel { files: Device.files }
 //
-// - A double click opens a file where a TelemetryFileTabs of the same files is in the program, and else asks where to
+// - A double click opens a file where a TelemetryFilesTabs of the same files is in the program, and else asks where to
 //   save it. Several can be chosen.
 // - In one row with those tabs it gives way where the row is too narrow for both: the list is the first of the tabs then,
 //   with all that was chosen and folded in it, and comes back by itself.

@@ -32,10 +32,10 @@ using Files = ux::TelemetryFiles;
 namespace {
 const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS");
 const QString descriptor = QStringLiteral("/telemetry/descriptor.bin");
-const QString row = QStringLiteral("    RowLayout { id: pair; anchors.fill: parent; spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFileTabs { files: dev.files } }");
-const QString tabsAlone = QStringLiteral("    TelemetryFileTabs { files: dev.files; anchors.fill: parent }");
+const QString row = QStringLiteral("    RowLayout { id: pair; anchors.fill: parent; spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFilesTabs { files: dev.files } }");
+const QString tabsAlone = QStringLiteral("    TelemetryFilesTabs { files: dev.files; anchors.fill: parent }");
 const QString listAlone = QStringLiteral("    TelemetryFilesPanel { files: dev.files; anchors.fill: parent }");
-const QString stacked = QStringLiteral("    ColumnLayout { anchors.fill: parent; spacing: 0; TelemetryFilesPanel { id: list; files: dev.files; Layout.preferredHeight: 230 } TelemetryFileTabs { files: dev.files } }");
+const QString stacked = QStringLiteral("    ColumnLayout { anchors.fill: parent; spacing: 0; TelemetryFilesPanel { id: list; files: dev.files; Layout.preferredHeight: 230 } TelemetryFilesTabs { files: dev.files } }");
 
 // What the desktop would be asked to open.
 struct Desktop : QObject {
@@ -488,7 +488,7 @@ void oneFile()
 void bareLines()
 {
 	const auto within = [](const char* open, const char* close = "}") {
-		return QStringLiteral("    %1 TelemetryFilesPanel { files: dev.files } TelemetryFileTabs { files: dev.files } %2").arg(QLatin1String(open), QLatin1String(close));
+		return QStringLiteral("    %1 TelemetryFilesPanel { files: dev.files } TelemetryFilesTabs { files: dev.files } %2").arg(QLatin1String(open), QLatin1String(close));
 	};
 	struct Place {
 		const char* name;
@@ -542,7 +542,7 @@ void bareLines()
 	}
 	std::printf("  %d sizes\n", looked);
 	// On a page that is not to be seen they hold no window open, and the list has its width where there is room.
-	Shown paged(QStringLiteral("    StackLayout { id: pages; anchors.fill: parent; Label { text: 'first' } RowLayout { id: page; spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFileTabs { files: dev.files } } }"));
+	Shown paged(QStringLiteral("    StackLayout { id: pages; anchors.fill: parent; Label { text: 'first' } RowLayout { id: page; spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFilesTabs { files: dev.files } } }"));
 	paged.run(QStringLiteral("pages.currentIndex = 1"));
 	CHECK(await([&] { return paged.item("filesList"); }) && std::abs(paged.item("filesPanel")->width() - 25 * paged.run(QStringLiteral("Type.bodyPixels")).toReal()) < 1);
 	paged.run(QStringLiteral("pages.currentIndex = 0"));
@@ -551,14 +551,14 @@ void bareLines()
 	paged.run(QStringLiteral("pages.currentIndex = 1"));
 	CHECK(await([&] { return paged.item("tabFiles") && paged.items("filesList").size() == 1; }) && paged.run(QStringLiteral("page.width")).toReal() <= 400.5 && paged.quiet());
 	// In a row of the program's own that holds no tabs the list stays; made and taken away while the window is there.
-	Shown shown(QStringLiteral("    RowLayout { anchors.fill: parent; Label { text: 'own' } TelemetryFilesPanel { files: dev.files } Loader { id: later; active: false; sourceComponent: TelemetryFileTabs { files: dev.files } } }"), {.width = 320});
+	Shown shown(QStringLiteral("    RowLayout { anchors.fill: parent; Label { text: 'own' } TelemetryFilesPanel { files: dev.files } Loader { id: later; active: false; sourceComponent: TelemetryFilesTabs { files: dev.files } } }"), {.width = 320});
 	CHECK(shown.items("filesList").size() == 1 && !shown.item("tabFiles") && shown.item("filesList")->width() > 200);
 	shown.run(QStringLiteral("later.active = true"));
 	CHECK(shown.items("filesList").size() == 1);
 	shown.run(QStringLiteral("later.active = false"));
 	CHECK(shown.items("filesList").size() == 1 && shown.quiet());
 	// The list's panel goes while the tabs have its list: they have one of their own then, with what was chosen; and it comes back.
-	Shown other(QStringLiteral("    RowLayout { anchors.fill: parent; Repeater { id: later; model: 1; TelemetryFilesPanel { files: dev.files } } TelemetryFileTabs { files: dev.files } }"), {.width = 420});
+	Shown other(QStringLiteral("    RowLayout { anchors.fill: parent; Repeater { id: later; model: 1; TelemetryFilesPanel { files: dev.files } } TelemetryFilesTabs { files: dev.files } }"), {.width = 420});
 	CHECK(await([&] { return other.items("filesList").size() == 1; }));
 	other.press(other.listed(files::notes));
 	other.run(QStringLiteral("later.model = 0"));
@@ -1104,7 +1104,7 @@ void keys()
 	// Ctrl+Tab comes out of each to a window that takes it as a key: a table, two trees, a text.
 	{
 		Shown out(QStringLiteral("    Item { anchors.fill: parent; Keys.onPressed: event => { if (event.key !== Qt.Key_Control && event.key !== Qt.Key_Shift) root.told = root.told.concat([event.key]) }\n"
-		                         "        TelemetryFileTabs { files: dev.files; takesTabKeys: false; anchors.fill: parent } }"));
+		                         "        TelemetryFilesTabs { files: dev.files; takesTabKeys: false; anchors.fill: parent } }"));
 		for (const auto& path : {files::week, files::json, descriptor, files::notes}) {
 			CHECK(out.files->open(path) && out.idle() && await([&] { return out.keysIn(out.viewer()); }));
 			out.root->setProperty("told", QVariantList{});
@@ -1120,7 +1120,7 @@ void keys()
 	QString shortcuts;
 	for (const auto& each : theirs)
 		shortcuts += QStringLiteral("    Shortcut { sequence: '%1'; onActivated: root.told = root.told.concat(['%1']) }\n").arg(each);
-	Shown own(shortcuts + QStringLiteral("    ColumnLayout { anchors.fill: parent; TextField { objectName: 'own' } RowLayout { spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFileTabs { files: dev.files } } }"));
+	Shown own(shortcuts + QStringLiteral("    ColumnLayout { anchors.fill: parent; TextField { objectName: 'own' } RowLayout { spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFilesTabs { files: dev.files } } }"));
 	own.open(files::week);
 	own.open(files::notes);
 	const auto told = [&own] { return own.root->property("told").toStringList(); };
@@ -1193,14 +1193,14 @@ void folded()
 // ---- 7. a line without `files`; and a panel that nobody sees ----
 void unset()
 {
-	Shown shown(QStringLiteral("    RowLayout { anchors.fill: parent; TelemetryFilesPanel { } TelemetryFileTabs { } }"));
+	Shown shown(QStringLiteral("    RowLayout { anchors.fill: parent; TelemetryFilesPanel { } TelemetryFilesTabs { } }"));
 	shown.expected = true;
 	CHECK(shown.items("filesUnset").size() == 2 && shown.text("filesUnset") == QStringLiteral("This panel was not told whose files to show. The line in the program:"));
 	QStringList code;
 	for (auto* each : shown.items("codeLineText"))
 		code << each->property("text").toString();
 	code.sort();
-	CHECK(code == QStringList({QStringLiteral("TelemetryFileTabs { files: Device.files }"), QStringLiteral("TelemetryFilesPanel { files: Device.files }")}));
+	CHECK(code == QStringList({QStringLiteral("TelemetryFilesTabs { files: Device.files }"), QStringLiteral("TelemetryFilesPanel { files: Device.files }")}));
 	std::printf("  %s\n", qPrintable(shown.warned.join(QStringLiteral("\n  "))));
 	CHECK(shown.warned.size() == 2 && shown.warned[0].contains(QStringLiteral("Own.qml:")) && shown.warned[0].contains(QStringLiteral("this panel was not told whose files to show. Write files: Device.files")));
 	shown.picture(QStringLiteral("unset"));
@@ -1222,7 +1222,7 @@ void unset()
 		return before;
 	};
 	const auto none = bytesWith(QStringLiteral("    Label { text: 'own' }"));
-	const auto hidden = QStringLiteral("    StackLayout { id: pages; anchors.fill: parent; Label { text: 'first' } RowLayout { TelemetryFilesPanel { files: dev.files } TelemetryFileTabs { files: dev.files } } }");
+	const auto hidden = QStringLiteral("    StackLayout { id: pages; anchors.fill: parent; Label { text: 'first' } RowLayout { TelemetryFilesPanel { files: dev.files } TelemetryFilesTabs { files: dev.files } } }");
 	const auto unseen = bytesWith(hidden), seen = bytesWith(hidden, [](Shown& program) { program.run(QStringLiteral("pages.currentIndex = 1")); });
 	std::printf("  %lld bytes without, %lld with a page nobody opened, %lld opened\n", none, unseen, seen);
 	CHECK(unseen == none && seen > none);
@@ -1277,7 +1277,7 @@ void few()
 	}
 	{
 		// The window of a program with a toolbar of its own, as the client: no tools, no tab "Files", its own Ctrl+Tab.
-		Shown shown(QStringLiteral("    TelemetryFileTabs { files: dev.files; listShown: false; toolsShown: false; takesTabKeys: false; anchors.fill: parent; onWriteRequested: root.told = root.told.concat(['write']) }"));
+		Shown shown(QStringLiteral("    TelemetryFilesTabs { files: dev.files; listShown: false; toolsShown: false; takesTabKeys: false; anchors.fill: parent; onWriteRequested: root.told = root.told.concat(['write']) }"));
 		CHECK(!shown.item("tabFiles") && shown.items("filesList").isEmpty() && shown.files->open(files::week) && shown.files->open(files::notes) && shown.idle());
 		CHECK(!shown.item("tabFiles") && !shown.item("fileViewerDownload") && !shown.item("fileViewerMore") && shown.one(files::notes));
 		shown.key(Qt::Key_Tab, Qt::ControlModifier);
@@ -1298,7 +1298,7 @@ void windows()
 	const QString body = row + QStringLiteral(R"(
     property alias second: second
     TelemetryWindow { id: second; objectName: "second"; width: 1000; height: 480; visible: true
-        RowLayout { anchors.fill: parent; spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFileTabs { files: dev.files } } })");
+        RowLayout { anchors.fill: parent; spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFilesTabs { files: dev.files } } })");
 	const auto keysIn = [](const QQuickWindow* window, const char* name) {
 		for (auto* at = window->activeFocusItem(); at; at = at->parentItem())
 			if (at->objectName() == QLatin1String(name))
@@ -1464,7 +1464,7 @@ void goesAway()
 {
 	const auto body = QStringLiteral("    property alias holds: both\n    Loader { id: both; anchors.fill: parent; sourceComponent: RowLayout { spacing: 0; property alias a: one; property alias b: two\n"
 	                                 "        Loader { id: one; Layout.fillHeight: true; Layout.preferredWidth: 340; sourceComponent: TelemetryFilesPanel { files: dev.files } }\n"
-	                                 "        Loader { id: two; Layout.fillWidth: true; Layout.fillHeight: true; sourceComponent: TelemetryFileTabs { files: dev.files } } } }");
+	                                 "        Loader { id: two; Layout.fillWidth: true; Layout.fillHeight: true; sourceComponent: TelemetryFilesTabs { files: dev.files } } } }");
 	const QStringList ways{QStringLiteral("holds.item.a.active = false"), QStringLiteral("holds.item.b.active = false"), QStringLiteral("holds.active = false")};
 	for (const auto& way : ways)
 		for (int what = 0; what < 5; ++what) {
@@ -1676,7 +1676,7 @@ void inQtsStyle()
 {
 	Shown shown(QStringLiteral(R"(    palette { window: "#f0f0f0"; windowText: "#000000"; base: "#ffffff"; text: "#000000"; button: "#f0f0f0"; buttonText: "#000000"
               highlight: "#0078d7"; highlightedText: "#ffffff"; mid: "#a0a0a0"; dark: "#a0a0a0"; light: "#ffffff"; midlight: "#e3e3e3" }
-    RowLayout { objectName: "all"; anchors.fill: parent; spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFileTabs { files: dev.files } })"),
+    RowLayout { objectName: "all"; anchors.fill: parent; spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFilesTabs { files: dev.files } })"),
 	            {.width = 1000, .type = "ApplicationWindow"});
 	const auto style = QGuiApplication::arguments().value(1).mid(6);
 	unsigned looked = 0;

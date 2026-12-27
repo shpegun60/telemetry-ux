@@ -632,7 +632,7 @@ void page()
 	QQmlComponent pages(&engine);
 	pages.setData((QStringLiteral("import QtQuick\nimport QtQuick.Layouts\nimport Telemetry\nTelemetryWindow {\nwidth: 600; height: 400; visible: true\n"
 	                              "property alias device: dev\nproperty alias shown: pages.currentIndex\nTelemetrySession { id: dev }\n"
-	                              "StackLayout { id: pages; anchors.fill: parent; TelemetryFilesPanel { files: dev.files } TelemetryFileTabs { files: dev.files } }\n")
+	                              "StackLayout { id: pages; anchors.fill: parent; TelemetryFilesPanel { files: dev.files } TelemetryFilesTabs { files: dev.files } }\n")
 	               + all.mid(brings, all.indexOf(QLatin1Char('`'), brings) - brings) + QStringLiteral("\n}\n")).toUtf8(),
 	              QUrl(QStringLiteral("Pages.qml")));
 	std::unique_ptr<QObject> window(pages.create());

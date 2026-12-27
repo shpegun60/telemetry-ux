@@ -44,7 +44,7 @@ TelemetryWindow {
 | [`TelemetryCommand`, `TelemetryService`](#telemetrycommand-and-telemetryservice) | one call |
 | [`TelemetryLogPanel`](#the-log-and-what-is-wrong-now) | what happened: the connection, every write and call, lines of the program's own |
 | [`TelemetryProblem`, `TelemetryProblemsPanel`, `TelemetryProblemsButton`](#what-is-wrong-now) | what is wrong now, since when, and what mends it |
-| [`TelemetryFilesPanel`, `TelemetryFileTabs`](#the-devices-files) | the device's files: seen, opened, saved |
+| [`TelemetryFilesPanel`, `TelemetryFilesTabs`](#the-devices-files) | the device's files: seen, opened, saved |
 | [`TelemetryPlot`](#telemetryplot) | values over time, from memory |
 | [`TelemetryArray`, `TelemetryArrayPlot`](#telemetryarray-and-telemetryarrayplot) | samples of a signal, lines of a spectrum |
 | [`TelemetryArrayPanel`](#telemetryarraypanel) | any array of the device as a picture, chosen by the person |
@@ -477,7 +477,7 @@ One without a window at all has `LogModel` and `ProblemsModel` with `TelemetryUX
 RowLayout {
     spacing: 0
     TelemetryFilesPanel { files: dev.files }
-    TelemetryFileTabs { files: dev.files }
+    TelemetryFilesTabs { files: dev.files }
 }
 ```
 
@@ -486,7 +486,7 @@ needs a width or a height. **All of it may still change**, new in 1.10.0.
 
 - **In a row too narrow for both** the list is the first of the tabs, with all that was chosen and folded in it, and comes back by itself when there is
   room: from the list's width and 24 times the height of the letters on, 654 px as a rule. `Layout.preferredWidth` of the list is its share. So in a small window
-  `TelemetryFileTabs { files: dev.files }` alone has everything, and `TelemetryFilesPanel` alone only saves files.
+  `TelemetryFilesTabs { files: dev.files }` alone has everything, and `TelemetryFilesPanel` alone only saves files.
 - **Nothing here changes the device**, and nothing is asked of it before one of the panels is to be seen.
 - **The device's file never takes the place of a copy that was changed.** It opens beside it: `settings.json` *your copy*, `settings.json` *device, 14:20*. A line over
   the device's file has the ways on, *Open your copy* and *Replace your copy…*.
@@ -503,7 +503,7 @@ needs a width or a height. **All of it may still change**, new in 1.10.0.
 | `title` | "Files". One above the other with something else, the name folds the list to one line: what is downloaded, or went wrong last |
 | `folded` | begins as that line |
 
-| Of `TelemetryFileTabs` | |
+| Of `TelemetryFilesTabs` | |
 | --- | --- |
 | `files` | a session's `files` |
 | `current` | the [`FileViewer`](../lib/qml/Telemetry/UX/README.md#device-files) in front; `null` while there is none |

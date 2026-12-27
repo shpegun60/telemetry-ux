@@ -1,7 +1,7 @@
 // The files that are opened from a device's list, a tab for each; and the list itself as the first tab where no
 // TelemetryFilesPanel of the same files is to be seen, so in a small window this one line has all:
 //
-//   TelemetryFileTabs { files: Device.files }
+//   TelemetryFilesTabs { files: Device.files }
 //
 // - The tab with the mark, the file that is shown, the file a key acts on and the one chosen in the list are always one.
 // - The device's file never takes the place of a copy that was changed on this computer: it opens beside it, and a line
@@ -614,7 +614,7 @@ ThemedPane {
                     visible: !panel.files
                     anchors.centerIn: parent
                     width: Math.min(parent.width - 2 * Type.sectionSpacing, 30 * Type.bodyPixels)
-                    type: "TelemetryFileTabs"
+                    type: "TelemetryFilesTabs"
                 }
                 // Nothing opened yet.
                 ColumnLayout {

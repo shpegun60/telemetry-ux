@@ -7,7 +7,7 @@
  *   TelemetrySession { files.folder: "D:/bench/devices" }     // not said: the program's own data folder
  *   Button { text: "Save the events"; onClicked: Device.files.download("/logs/events.csv", "D:/bench/today.csv") }
  *   TelemetryFilesPanel { files: Device.files }               // the list, and what is downloaded
- *   TelemetryFileTabs { files: Device.files }                 // what is opened from it
+ *   TelemetryFilesTabs { files: Device.files }                 // what is opened from it
  *
  *   session->files()->download("/logs/events.csv", file);     // C++
  *

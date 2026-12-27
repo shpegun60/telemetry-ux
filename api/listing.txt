@@ -1452,16 +1452,16 @@ qml Telemetry TelemetryConnectionBar.qml property TelemetrySession session
 qml Telemetry TelemetryConnectionBar.qml property bool network
 qml Telemetry TelemetryConnectionBar.qml property list<TelemetryLink> links
 qml Telemetry TelemetryConnectionBar.qml property string category
-qml Telemetry TelemetryFileTabs.qml property TelemetryFiles files
-qml Telemetry TelemetryFileTabs.qml property bool listShown
-qml Telemetry TelemetryFileTabs.qml property bool takesTabKeys
-qml Telemetry TelemetryFileTabs.qml property bool toolsShown
-qml Telemetry TelemetryFileTabs.qml readonly property FileViewer current
-qml Telemetry TelemetryFileTabs.qml signal endpointRequested(string path, string place)
-qml Telemetry TelemetryFileTabs.qml signal writeRequested()
 qml Telemetry TelemetryFilesPanel.qml property TelemetryFiles files
 qml Telemetry TelemetryFilesPanel.qml property bool folded
 qml Telemetry TelemetryFilesPanel.qml property string title
+qml Telemetry TelemetryFilesTabs.qml property TelemetryFiles files
+qml Telemetry TelemetryFilesTabs.qml property bool listShown
+qml Telemetry TelemetryFilesTabs.qml property bool takesTabKeys
+qml Telemetry TelemetryFilesTabs.qml property bool toolsShown
+qml Telemetry TelemetryFilesTabs.qml readonly property FileViewer current
+qml Telemetry TelemetryFilesTabs.qml signal endpointRequested(string path, string place)
+qml Telemetry TelemetryFilesTabs.qml signal writeRequested()
 qml Telemetry TelemetryLogPanel.qml function focusFilter()
 qml Telemetry TelemetryLogPanel.qml function focusList()
 qml Telemetry TelemetryLogPanel.qml function reveal(number)
@@ -2990,8 +2990,8 @@ qmldir Telemetry TelemetryArrayPanel 1.0 TelemetryArrayPanel.qml
 qmldir Telemetry TelemetryArrayPlot 1.0 TelemetryArrayPlot.qml
 qmldir Telemetry TelemetryChangesTable 1.0 TelemetryChangesTable.qml
 qmldir Telemetry TelemetryConnectionBar 1.0 TelemetryConnectionBar.qml
-qmldir Telemetry TelemetryFileTabs 1.0 TelemetryFileTabs.qml
 qmldir Telemetry TelemetryFilesPanel 1.0 TelemetryFilesPanel.qml
+qmldir Telemetry TelemetryFilesTabs 1.0 TelemetryFilesTabs.qml
 qmldir Telemetry TelemetryLogPanel 1.0 TelemetryLogPanel.qml
 qmldir Telemetry TelemetryPlot 1.0 TelemetryPlot.qml
 qmldir Telemetry TelemetryProblemsButton 1.0 TelemetryProblemsButton.qml

@@ -57,7 +57,7 @@ TelemetryWindow {
             RowLayout {
                 spacing: 0
                 TelemetryFilesPanel { files: Device.files }
-                TelemetryFileTabs { files: Device.files }
+                TelemetryFilesTabs { files: Device.files }
             }
         }
         TelemetryLogPanel { log: Device.log; Layout.fillWidth: true; Layout.preferredHeight: 185 }

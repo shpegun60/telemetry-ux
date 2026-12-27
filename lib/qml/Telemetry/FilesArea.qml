@@ -1,5 +1,5 @@
 // The device's list with what it says of itself and what is downloaded under it: in TelemetryFilesPanel, and in the first
-// tab of TelemetryFileTabs where no list is on show. MIT.
+// tab of TelemetryFilesTabs where no list is on show. MIT.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts

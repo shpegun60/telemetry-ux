@@ -63,7 +63,7 @@ looked for.
 | `same-time`, `edits-stay` | a copy changed by a tool that keeps its time; edits given up for a file that did not come are still in the tab |
 | `ends-there`, `version-said` | the session ends in a handler of its list; the log says where a version is kept |
 
-[`panels.cpp`](panels.cpp) has `TelemetryFilesPanel` and `TelemetryFileTabs` in windows. `TELEMETRY_SHOTS=<folder>` keeps their pictures.
+[`panels.cpp`](panels.cpp) has `TelemetryFilesPanel` and `TelemetryFilesTabs` in windows. `TELEMETRY_SHOTS=<folder>` keeps their pictures.
 
 | Scenario | It holds |
 | --- | --- |

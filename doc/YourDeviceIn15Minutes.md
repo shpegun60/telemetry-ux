@@ -262,7 +262,7 @@ A device that offers its logs or settings as files has them in `Device.files`. T
             RowLayout {
                 spacing: 0
                 TelemetryFilesPanel { files: Device.files }
-                TelemetryFileTabs { files: Device.files }
+                TelemetryFilesTabs { files: Device.files }
             }
 ```
 
@@ -295,7 +295,7 @@ A text is given as its bytes: `resource::BytesFile events{std::as_bytes(std::spa
 | I want | Write |
 | --- | --- |
 | the copies somewhere else | in `Device.qml`: `files.folder: "D:/bench/devices"` |
-| no copies: files are only downloaded, not opened | in `Device.qml`: `files.folder: ""`, and leave out the line `TelemetryFileTabs` |
+| no copies: files are only downloaded, not opened | in `Device.qml`: `files.folder: ""`, and leave out the line `TelemetryFilesTabs` |
 | a button that fetches one file | `Button { text: "Save the events"; onClicked: Device.files.download("/logs/events.csv", "D:/bench/today.csv") }`. It replaces what is there |
 | to say why there is no list | `Label { text: Device.files.problem }` |
 
@@ -347,7 +347,7 @@ Each goes into `Main.qml` with a line.
 | all about the one chosen there, and its editor | `EndpointPanel { provider: Device.provider }` |
 | a table of values, read by themselves | `WatchlistPanel { provider: Device.provider; collapsible: false }` |
 | several changes, sent together | `BatchPanel { provider: Device.provider }` |
-| the device's files, each opened in a tab | `TelemetryFilesPanel { files: Device.files }`, and beside it `TelemetryFileTabs { files: Device.files }` |
+| the device's files, each opened in a tab | `TelemetryFilesPanel { files: Device.files }`, and beside it `TelemetryFilesTabs { files: Device.files }` |
 
 **A plot remembers ten minutes, a recording weeks.** `TelemetryPlot` keeps the last ten minutes in memory, however long
 its `timeSpan`: an hour's axis shows ten minutes of it. For more, record: the file is there after a restart too.
