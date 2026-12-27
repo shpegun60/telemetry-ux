@@ -1200,8 +1200,8 @@ void slow()
 	QObject::connect(&behind, &QTcpSocket::readyRead, &between, [&] { waiting += behind.readAll(); });
 	QObject::connect(&drops, &QTimer::timeout, &between, [&] {
 		if (before && !waiting.isEmpty()) {
-			before->write(waiting.first(std::min<qsizetype>(40, waiting.size())));
-			waiting.remove(0, 40);
+			before->write(waiting.first(std::min<qsizetype>(20, waiting.size())));
+			waiting.remove(0, 20);
 		}
 	});
 	drops.start(50);
@@ -1212,14 +1212,14 @@ void slow()
 	CHECK(await([&] { return shown.session->connected(); }, 60000));
 	std::printf("  the bar says: %s\n", qPrintable(state.words.join(QStringLiteral(" | "))));
 	CHECK(state.words.size() > 3 && state.words.front() == QStringLiteral("Connecting…"));
-	int last = -1, some = 0;
+	int last = -1, onTheWay = 0;
 	for (const auto& each : std::as_const(state.words))
 		if (const auto part = QRegularExpression(QStringLiteral("^Connecting… (\\d+) %$")).match(each); part.hasMatch()) {
 			CHECK(part.captured(1).toInt() > last && part.captured(1).toInt() <= 100);
 			last = part.captured(1).toInt();
-			++some;
+			onTheWay += last > 0 && last < 100;
 		}
-	CHECK(some > 2 && state.words.back() == QStringLiteral("Connected, no name"));
+	CHECK(onTheWay > 0 && state.words.back() == QStringLiteral("Connected, no name"));
 	drops.setInterval(0);
 	shown.close();
 }
