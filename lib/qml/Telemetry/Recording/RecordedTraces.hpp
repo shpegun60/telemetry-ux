@@ -269,6 +269,7 @@ private:
         qint64 firstNs = 0, lastNs = 0; // the whole run's readings
         qint64 sessionFirstNs = 0, sessionLastNs = 0; // the session's own, 0 without one
         QString reason; // why the session began, as the file has it
+        bool maybeAnother = false; // as HistoryRun has it
         bool any = false;
         int sessions = 1;
     };
@@ -421,6 +422,8 @@ private:
     // Why nothing was recorded before a session that began so, for inside a sentence; wrong: it was
     // not the connection, nor somebody's wish.
     static QString whyOf(const QString& reason, bool* wrong = nullptr);
+    // The same, and that the device may be another one since.
+    static QString doubted(const QString& why);
     QVariantList listValues() const;
     bool choose(int index, bool keepPlotted);
     const RunRow* chosen() const;

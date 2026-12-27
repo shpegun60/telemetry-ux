@@ -3274,6 +3274,74 @@ TelemetryWindow {
 	std::printf("why its sessions began: %s\n", qPrintable(reasons.join(QStringLiteral(", "))));
 	CHECK(reasons == QStringList({QStringLiteral("admission"), QStringLiteral("stopped:readonly"), QStringLiteral("stopped:locked")}));
 }
+// A device that says no ID is taken for the one from before the break at the same address and with the same description,
+// for else all before it would be gone from the plot; that it may be another is said wherever the break is, and each
+// connection is a session of its own in the file. At another address, or once an ID is said, it is another run.
+void nameless(const QString& root)
+{
+	const auto folder = QFileInfo(root).canonicalFilePath();
+	auto device = std::make_unique<Device>(nullptr);
+	const auto port = device->listener.port();
+	ux::TelemetrySession session;
+	session.setPort(int(port));
+	ux::TelemetryRecorder recorder;
+	recorder.setSession(&session);
+	recorder.setFile(QDir(folder).filePath(QStringLiteral("nameless.sqlite")));
+	recorder.setPaths({QLatin1String(voltagePath)});
+	recorder.setInterval(30);
+	recorder.setActive(true);
+	ux::TelemetryHistory past;
+	past.setRecorder(&recorder);
+	ux::TelemetryHistoryTraces look;
+	look.setHistory(&past);
+	look.setPaths({QLatin1String(voltagePath)});
+	const auto connects = [&] { return session.open() && await([&] { return recorder.recording() && recorder.saved() > 3; }, 20000); };
+	const auto goes = [&] {
+		session.close();
+		return await([&] { return !session.connected() && !session.connecting() && !recorder.recording(); });
+	};
+	const auto run = [&] { return look.runs().value(0).toMap(); };
+	const auto why = [&] {
+		const auto breaks = run().value(QStringLiteral("breaks")).toList();
+		return breaks.isEmpty() ? QString() : breaks.last().toMap().value(QStringLiteral("why")).toString();
+	};
+	const auto unsure = QStringLiteral("no connection; the device says no ID, so it may be another one since");
+	CHECK(connects());
+	const auto first = recorder.runId();
+	CHECK(goes() && connects() && recorder.runId() == first);
+	CHECK(await([&] { return why() == unsure && look.watchTraces().pauses().size() == 1; }));
+	std::printf("the same place: \"%s\"\n%s\n", qPrintable(run().value(QStringLiteral("detail")).toString()), qPrintable(run().value(QStringLiteral("tooltip")).toString()));
+	CHECK(look.watchTraces().pauses()[0].why == unsure && !look.watchTraces().pauses()[0].wrong);
+	CHECK(run().value(QStringLiteral("detail")).toString().endsWith(QStringLiteral(": ") + unsure));
+	// Another choice of values on the same connection says nothing of the device.
+	recorder.setPaths({QLatin1String(voltagePath), QLatin1String(modePath)});
+	CHECK(await([&] { return run().value(QStringLiteral("sessions")).toInt() == 3; }, 15000) && recorder.runId() == first && !why().contains(QStringLiteral("no ID")));
+	// The same firmware somewhere else.
+	Device other(nullptr);
+	CHECK(goes());
+	session.setPort(int(other.listener.port()));
+	CHECK(connects());
+	std::printf("another place: %s run\n", recorder.runId() == first ? "THE SAME" : "another");
+	CHECK(recorder.runId() != first);
+	// Where it was, and now it says who it is.
+	CHECK(goes());
+	session.setPort(int(port));
+	CHECK(connects());
+	const auto third = recorder.runId();
+	device.reset();
+	CHECK(await([&] { return !session.connected() && !recorder.recording(); }));
+	device = std::make_unique<Device>("REC-0007", port);
+	CHECK(connects() && recorder.runId() != third);
+	// And one that says it is the same wherever it is: nothing is in doubt.
+	const auto fourth = recorder.runId();
+	CHECK(goes());
+	device = std::make_unique<Device>("REC-0007", quint16(0));
+	session.setPort(int(device->listener.port()));
+	CHECK(connects() && recorder.runId() == fourth);
+	CHECK(await([&] { return why() == QStringLiteral("no connection"); }));
+	recorder.setActive(false);
+	CHECK(await([&] { return !recorder.recording(); }));
+}
 // Another program records into the file: its run is the newest and is still going on, is followed as one's own, and is
 // said to be another's. Ended by it, it has an end; its program gone without one, it was cut short.
 void recordedElsewhere(const QString& root)
@@ -3550,6 +3618,7 @@ int main(int argc, char** argv)
 	    {"again", inFolder(startedAgain)},
 	    {"breaks", inFolder(breaks)},
 	    {"stopped", inFolder(stoppedByItself)},
+	    {"nameless", inFolder(nameless)},
 	    {"elsewhere", inFolder(recordedElsewhere)},
 	    {"back", ofMany(backAndForth)},
 	    {"one", ofMany([](const ManyValues& of) { goneWhileRead(of, false); })},

@@ -206,7 +206,7 @@ public:
 		context.startedUtcMs = startedUtcMs_;
 		context.monotonicOriginNs = origin_;
 		context.initialSession = std::move(session);
-		recorded_ = {device_, fingerprint_, folder, name};
+		recorded_ = now(folder, name);
 		return begun_ = owner_.store_.start(std::move(context));
 	}
 
@@ -227,6 +227,7 @@ public:
 		if (state == Identity::Reading)
 			return false;
 		device_ = state == Identity::Known ? connection.deviceId() : QString{};
+		address_ = owner_.session()->openedAt_;
 		return true;
 	}
 	[[nodiscard]] bool begun() const
@@ -255,7 +256,7 @@ public:
 	// What is being written is of this device and to this file.
 	[[nodiscard]] bool same(const QString& folder, const QString& name) const
 	{
-		return recorded_ == Run{device_, fingerprint_, folder, name};
+		return recorded_ == now(folder, name);
 	}
 	[[nodiscard]] bool sameFile(const QString& folder, const QString& name) const
 	{
@@ -267,12 +268,19 @@ private:
 	{
 		return begun_ && owner_.store_.progress().state == RecordingStore::State::Recording;
 	}
+	// A device is known by its ID, wherever it is. One that says none is taken for the same at the same
+	// address, for else all before a break would be gone from the plot; whoever shows the run says that
+	// it may be another (HistoryRun::maybeAnother).
 	struct Run {
-		QString device;
+		QString device, address;
 		quint64 fingerprint = 0;
 		QString folder, name;
 		bool operator==(const Run& other) const = default;
 	};
+	[[nodiscard]] Run now(const QString& folder, const QString& name) const
+	{
+		return {device_, device_.isEmpty() ? address_ : QString{}, fingerprint_, folder, name};
+	}
 	TelemetryRecorder& owner_;
 	QVector<RecordedField> fields_;
 	QHash<quint64, WatchValueType> types_;
@@ -283,7 +291,7 @@ private:
 	WatchTimestamp since_;
 	// When the run began.
 	qint64 origin_ = 0;
-	QString device_;
+	QString device_, address_;
 	quint64 fingerprint_ = 0, admission_ = 0;
 	quint32 native_ = 0;
 	Run recorded_;

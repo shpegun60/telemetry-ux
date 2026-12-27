@@ -27,6 +27,9 @@ Compatible: an application changes nothing. All that is new *may still change*.
   hole in it, and the file has the reason. `TelemetryRecorder` says since when (`stoppedUtcMs`: the last reading that is in the file), why (`stopReason`) and what
   to do (`stopAdvice`); `problem` is that sentence, "The disk is full.", where it had SQLite's own words and the path. The session's log has it as a
   problem for as long as it lasts, with no plot on show too. `saved` goes on counting.
+- **A device that says no ID** is taken for the one from before a break at the same address and with the same description, as before, and it is said
+  now where the break is, in the list and on the plot: "no connection; the device says no ID, so it may be another one since". At another address it is
+  another run; the description alone decided that. `HistoryRun::maybeAnother` has it from the file, of older recordings too.
 - In C++: `RecordingStore::start()` with the `runId` of a run that is in the file adds a session to it, where it failed; `HistoryRun::reason` says why a session began.
 - **What was recorded, as a panel:** `TelemetryHistoryPanel { history: past; paths: ["room/Temperature"] }` is a window for a recording: its runs to
   choose from, any value of them, one of an earlier run laid over this one, a day of a week by a press on its name, every reading as CSV with its rows

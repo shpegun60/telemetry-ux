@@ -3500,8 +3500,11 @@ void TraceView::drawHole(TraceFrame& painter, const QFontMetricsF& metrics, cons
 	                    : fits(hole.name) ? QStringList{hole.name, lasted}
 	                    : fits(lasted) ? QStringList{lasted}
 	                                   : QStringList{};
-	if (const auto why = hole.why.left(1).toUpper() + hole.why.mid(1); !why.isEmpty() && !lines.isEmpty() && fits(why))
-		lines << why;
+	// Each part of the reason that fits: one of two sentences is worth more than none.
+	if (const auto parts = hole.why.split(QStringLiteral("; "), Qt::SkipEmptyParts); !lines.isEmpty())
+		for (const auto& part : parts)
+			if (const auto words = part.left(1).toUpper() + part.mid(1); fits(words))
+				lines << words;
 	painter.setFont(font_);
 	for (int i = 0; i < lines.size(); ++i) {
 		const QPointF at(band.left() + pad, area.top() + pad + 3 + metrics.ascent() + i * metrics.height());

@@ -677,6 +677,7 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
         row.session = run.session;
         row.state = run.state;
         row.reason = run.reason;
+        row.maybeAnother = run.maybeAnother;
         row.runUtcMs = run.utcMs;
         row.originNs = run.monotonicOriginNs;
         row.sessionUtcMs = run.sessionUtcMs;
@@ -1078,6 +1079,12 @@ QString RecordedTraces::whyOf(const QString& reason, bool* wrong)
                                  : tr("the file could not be written");
 }
 
+QString RecordedTraces::doubted(const QString& why)
+{
+    const auto says = tr("the device says no ID, so it may be another one since");
+    return why.isEmpty() ? says : tr("%1; %2").arg(why, says);
+}
+
 QVariantList RecordedTraces::listWhole() const
 {
     QVariantList out;
@@ -1089,6 +1096,7 @@ QVariantList RecordedTraces::listWhole() const
         QStringList told, causes;
         qint64 between = 0;
         int wrongs = 0;
+        bool doubts = false;
         const RunRow* later = nullptr;
         for (std::size_t i = std::size_t(at); i < runs_.size() && runs_[i].runId == row.runId; ++i) {
             const auto& session = runs_[i];
@@ -1102,8 +1110,9 @@ QVariantList RecordedTraces::listWhole() const
                 if (!why.isEmpty() && !causes.contains(why))
                     causes.prepend(why);
                 between += to - from;
+                doubts = doubts || later->maybeAnother;
                 breaks.prepend(QVariantMap{{QStringLiteral("fromUtcMs"), double(from)}, {QStringLiteral("toUtcMs"), double(to)},
-                                           {QStringLiteral("why"), why}, {QStringLiteral("wrong"), wrong}});
+                                           {QStringLiteral("why"), later->maybeAnother ? doubted(why) : why}, {QStringLiteral("wrong"), wrong}});
             }
             later = &session;
         }
@@ -1139,7 +1148,8 @@ QVariantList RecordedTraces::listWhole() const
         if (!breaks.isEmpty())
             detail << (breaks.size() == 1 ? tr("1 break of %1").arg(longDurationWords(between))
                                           : tr("%1 breaks, %2 in all").arg(breaks.size()).arg(longDurationWords(between))) +
-                          (causes.isEmpty() ? QString() : QStringLiteral(": ") + causes.join(QStringLiteral(", ")));
+                          (causes.isEmpty() && !doubts ? QString() : QStringLiteral(": ")) +
+                          (doubts ? doubted(causes.join(QStringLiteral(", "))) : causes.join(QStringLiteral(", ")));
         auto tooltip = title;
         if (!told.isEmpty())
             tooltip += u'\n' + tr("Not recorded:") + u'\n' + told.join(u'\n');
@@ -1679,8 +1689,11 @@ void RecordedTraces::setRunGaps()
         if (i > 0 && spans[i].first > spans[i - 1].second) {
             WatchTraces::Pause gap{spans[i - 1].second, spans[i].first, WatchTraces::PauseReason::NotRecorded, {}, false};
             // Between two sessions of a run the file says why; between two runs nobody recorded.
-            if (wholeRuns_ && spans[i].row->runId == spans[i - 1].row->runId)
+            if (wholeRuns_ && spans[i].row->runId == spans[i - 1].row->runId) {
                 gap.why = whyOf(spans[i].row->reason, &gap.wrong);
+                if (spans[i].row->maybeAnother)
+                    gap.why = doubted(gap.why);
+            }
             gaps.push_back(std::move(gap));
         }
         // Runs that overlap are one stretch.

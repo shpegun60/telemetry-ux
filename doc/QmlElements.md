@@ -648,7 +648,7 @@ does not import this links no SQL.
 | --- | --- |
 | `file`, `filePath` | a name ending in `.sqlite` in the program's own data folder, or a whole path; and where that is. A recording that is there goes on as another run |
 | `paths`, `interval` | what is kept, and how often each is: 1000. However often others have it read |
-| `active` | a wish: it records while there is a device, and goes on in the same run when it is back, the time between a gap. Another device at that address, or another description of it, is another run |
+| `active` | a wish: it records while there is a device, and goes on in the same run when it is back, the time between a gap. Another device, or another description of it, is another run. A device is known by its ID, wherever it is; one that says none is taken for the same at the same address, and the run then says that it may be another one since. Each connection is a session of its own in the file |
 | `recording`, `saved`, `runId` | whether it writes now, how many reads of this run are in the file, the run's name there |
 | `problem` | why it does not record though it is active. It is tried again by itself |
 | `stoppedUtcMs`, `stopReason`, `stopAdvice` | it had to stop though the device is there: since when, by the last reading that is in the file; why, "the disk is full"; and what a person can do. The program's log has it as a problem. When it can write again the same run goes on. 0 and "" otherwise. May still change |

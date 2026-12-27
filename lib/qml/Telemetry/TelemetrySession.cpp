@@ -628,9 +628,10 @@ bool TelemetrySession::begin()
 		if (!alive)
 			return false;
 		wanted_ = true;
+		openedAt_ = link_->label();
 		ask();
 		if (openedAnew_)
-			sessionLog_->opening(link_->label());
+			sessionLog_->opening(openedAt_);
 		const bool begun = session_.connectTransport(std::move(transport));
 		if (alive)
 			asked(begun);
@@ -650,9 +651,10 @@ bool TelemetrySession::begin()
 	if (!alive)
 		return false;
 	wanted_ = true;
+	openedAt_ = QStringLiteral("%1:%2").arg(host).arg(port_);
 	ask();
 	if (openedAnew_)
-		sessionLog_->opening(QStringLiteral("%1:%2").arg(host).arg(port_));
+		sessionLog_->opening(openedAt_);
 	const bool begun = session_.connectTcpReference(host, static_cast<quint16>(port_));
 	if (alive)
 		asked(begun);

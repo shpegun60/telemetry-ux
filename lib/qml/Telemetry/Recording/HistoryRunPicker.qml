@@ -226,7 +226,7 @@ Button {
                             text: row.detail
                             visible: text.length > 0
                             wrapMode: Text.Wrap
-                            maximumLineCount: 2
+                            maximumLineCount: picker.sessions ? 1 : 4
                             elide: Text.ElideRight
                             font.pointSize: Type.caption
                             color: row.highlighted ? Theme.textPrimary : row.amber && !picker.sessions ? Theme.warning : Theme.textMuted

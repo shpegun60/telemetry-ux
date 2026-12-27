@@ -123,9 +123,10 @@ struct Device {
 	    resource::file(telemetry::protocol::identity::path, identity)};
 	qt::DeviceListener listener{server};
 
+	// Without a serial it is a device that says nothing of who it is.
 	explicit Device(const char* serial = "REC-0001", quint16 port = 0)
 	{
-		CHECK(identity.set(serial, "Bench", "Test device", "1.0"));
+		CHECK(!serial || identity.set(serial, "Bench", "Test device", "1.0"));
 		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen(port));
 	}
 };

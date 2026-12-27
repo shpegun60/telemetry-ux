@@ -268,6 +268,9 @@ private:
 	QHash<const QObject*, QStringList> lacking_;
 	QStringList missing_;
 	bool missingQueued_ = false;
+	// Where the connection was asked for last, "127.0.0.1:5577" or a link's label; "" where the
+	// program opens it itself.
+	QString openedAt_;
 	std::unique_ptr<Refusal> refused_;
 	// Of the device refused before, the next connection is asked for already.
 	bool refusalPast_ = false;

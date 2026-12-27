@@ -93,6 +93,9 @@ stop. A file that another process records into (the same program, run beside thi
 and is over when that process is gone, though it was not ended. When it can write again the same run goes on, whole on the plot with the hole between, `saved` counting on and the reason in the
 file; so it does when the device went meanwhile. Told to stop it is over, and what comes then is another run.
 
+A device that says no ID goes on in its run at the same address, and the break says in the list and on the plot that it may be another one
+since; at another address, or once it says an ID, it is another run, and one with an ID is the same wherever it is.
+
 What is saved of a recording is every reading, whatever is drawn: of a long run from a slow disk the plot says how far it is and
 has *Cancel*, which leaves nothing; a history writes it for a program that asks, whole, of some values, or between two times, a
 `Date` and a number; one at a time, each refusal in words; and what goes away while two are written leaves no file. The table is

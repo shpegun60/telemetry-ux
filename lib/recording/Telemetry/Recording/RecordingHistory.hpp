@@ -87,6 +87,9 @@ struct HistoryRun {
     // Why the session began (RecordedSession::reason), "" where the file does not say. May
     // still change.
     QString reason{};
+    // It is of another connection than the session before it, and the device says no ID: nobody can
+    // tell whether it is the same one. May still change.
+    bool maybeAnother = false;
     bool operator==(const HistoryRun&) const = default;
 };
 struct HistoryPoint {

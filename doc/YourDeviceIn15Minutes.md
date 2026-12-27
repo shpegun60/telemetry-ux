@@ -336,7 +336,8 @@ device has none of them, the panel says so in its middle, and nothing is recorde
 **A run** is from the start of recording to its end, mostly from one start of the program to its end. The newest is shown, and it grows while you
 look. The button with its time, *Today 14:02 ▾*, lists the others. If the cable comes off, or the disk is full for a while, the same run goes on
 afterwards. The time between is a band with its reason, *Not recorded 14:20–14:24, 4 min: no connection*; where it is narrow, point at it. What came
-before is safe, what was missed is lost. A run that is *cut short* was not ended: the program or the computer stopped. All until then is there.
+before is safe, what was missed is lost. A device is known by its ID; one that says none is taken for the same one at the same port or address,
+and the band says that it may be another. A run that is *cut short* was not ended: the program or the computer stopped. All until then is there.
 
 **A day of a week** is a press on its name under the graph. Page Up and Page Down go to the day before and after.
 
