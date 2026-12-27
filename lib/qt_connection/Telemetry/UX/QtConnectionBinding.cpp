@@ -102,6 +102,13 @@ BatchSource batchSource(integration::qt::ConnectionSession* value)
 	};
 	return source;
 }
+
+// Which device it is, for what a provider keeps over a break.
+void tellDevice(const integration::qt::ConnectionSession& session, DynamicConfiguratorProvider& provider)
+{
+	provider.setDeviceIdentity(session.deviceId(), session.deviceName(),
+	                           session.identityState() == integration::qt::ConnectionSession::IdentityState::Reading);
+}
 } // namespace
 
 class ConnectionViews final : public QObject {
@@ -423,6 +430,8 @@ public:
 			if (provider) {
 				provider->setEndpointPreviews(&previews);
 				if (!alive) return;
+				if (provider) tellDevice(*session, *provider);
+				if (!alive) return;
 				if (provider) provider->setBinding(current.get());
 				if (provider)
 					provider->setWatchSource(watchSource(session));
@@ -503,6 +512,11 @@ DynamicConfiguratorProvider* QtConnectionBinding::createProvider(QObject* parent
 		};
 		publish();
 		QObject::connect(session_, &integration::qt::ConnectionSession::modbusMapChanged, provider, publish);
+		tellDevice(*session_, *provider);
+		QObject::connect(session_, &integration::qt::ConnectionSession::identityChanged, provider, [session, provider] {
+			if (session)
+				tellDevice(*session, *provider);
+		});
 	}
 	providers_.removeIf([](const auto& value) {
 		return value.isNull();

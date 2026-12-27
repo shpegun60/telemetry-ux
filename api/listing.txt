@@ -366,6 +366,7 @@ header Telemetry/UX/QtConnectionBinding.hpp
 header Telemetry/UX/QuietClose.hpp
 header Telemetry/UX/ReadPortions.hpp
 header Telemetry/UX/RequestArguments.hpp
+header Telemetry/UX/SameDevice.hpp
 header Telemetry/UX/ScalarEditor.hpp
 header Telemetry/UX/ScalarEditorMetadata.hpp
 header Telemetry/UX/SchemaText.hpp
@@ -907,6 +908,7 @@ member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method resetDefaultsUnder(r
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method setOperation(operation: QString) -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method setScalarText(index: QModelIndex, text: QString) -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method takeBackDefaults() -> int
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method useTyped() -> bool
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property calls: telemetry::ux::CallActions readonly pointer
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property canEdit: bool readonly
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 property commandSelected: bool readonly

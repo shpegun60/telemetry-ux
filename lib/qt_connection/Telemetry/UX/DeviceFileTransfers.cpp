@@ -6,6 +6,7 @@
  */
 #include "DeviceFileTransfers.hpp"
 #include "FileStatusWords.hpp"
+#include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include "DeviceFilesModel.hpp"
@@ -1098,10 +1099,11 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 				return otherSize(static_cast<quint64>(job.device.size()));
 			if (!job.overwrite && !DeviceBytes::matches(job.localFile, job.path, job.device)) {
 				const auto record = DeviceBytes::find(job.localFile);
-				// Which one it is not every device says: then it may be another, at the same address.
+				// The copy lies in the folder of this device's ID; or of none, and then it may be another's.
+				const DeviceSaid it{.id = session_->deviceId()};
 				if (record && record->devicePath == job.path)
 					return ending(State::Failed, Outcome::Changed,
-					              (session_->identityState() == integration::qt::ConnectionSession::IdentityState::Known
+					              (sameDevice(it, it) == SameDevice::Yes
 					                   ? tr("Not written: the device's file changed after it was read at %1")
 					                   : tr("Not written: the device's file is not the one that was read at %1: changed there, or another device"))
 					                  .arg(whenText(record->readAt)));

@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "DeviceFileLive.hpp"
+#include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
 #include "DeviceFilesModel.hpp"
 #include <Telemetry/UX/FileContent.hpp>
@@ -194,7 +195,7 @@ void DeviceFileLive::begin()
 	// Only the device this file came from. Without an identity to compare,
 	// a device that went and came back may be another one: Live stops.
 	const auto id = session_->identityState() == IdentityState::Known ? session_->deviceId() : QString{};
-	if (id != ownerId_ || (lostConnection_ && ownerId_.isEmpty())) {
+	if (sameDevice({.id = ownerId_}, {.id = id}, !lostConnection_) != SameDevice::Yes) {
 		stopBecause(ownerId_.isEmpty() ? tr("the connection was lost, and this device has no identity to tell it is "
 		                                    "the same one")
 		                               : id.isEmpty() ? tr("the connected device is not %1, which this file came from")

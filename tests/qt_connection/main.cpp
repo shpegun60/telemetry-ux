@@ -1128,8 +1128,9 @@ void watchKeptAcrossReconnect()
 	connection.disconnect();
 }
 
-// Polling that only a lost link stopped resumes by itself when the same
-// device - the same descriptor fingerprint - is back (WL-8); not after a
+// Polling that only a lost link stopped resumes by itself when the same device is back
+// (WL-8, tests/qml_session: the-same-one). These say nothing of which one they are, so
+// it may be another with the same descriptor: a person begins it, and is told so. Not after a
 // Stop, and not on another device, which forgets it.
 void watchResumesOnSameDevice()
 {
@@ -1167,9 +1168,13 @@ void watchResumesOnSameDevice()
 	provider->startWatch();
 	CHECK(provider->watchActive());
 	away();
-	CHECK(provider->watchStatus().contains(QStringLiteral("polling resumes when this device is back")));
+	CHECK(!provider->watchStatus().contains(QStringLiteral("polling resumes")));
 	connect(connection, peer);
-	CHECK(await([&] { return provider->watchActive(); }));
+	CHECK(await([&] { return provider->watchStatus().contains(QStringLiteral("does not say which one it is: Start polls it")); }));
+	QTest::qWait(50);
+	CHECK(!provider->watchActive());
+	provider->startWatch();
+	CHECK(provider->watchActive());
 	// Stopped by hand, it stays stopped.
 	provider->stopWatch();
 	CHECK(await([&] { return !provider->watchActive(); }));

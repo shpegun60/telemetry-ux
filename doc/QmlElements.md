@@ -134,6 +134,26 @@ connection refuses is `refused` here too; a program that connects again by itsel
 keeps a `TelemetryLog` of its own, `TelemetrySession session{connection, binding, *provider, log};` writes the elements' writes and
 calls into that one; `log.follow(&connection)` and `log.follow(provider)` bring the rest. **This way may still change.**
 
+### Which device it is
+
+Three things say something of a device, and none of them stands for another:
+
+| | It says | It does not say |
+| --- | --- | --- |
+| the description's fingerprint | whether data and firmware fit: the paths, the types | which device it is: two of one kind with one firmware have the same |
+| the ID, in the device's identity file | which physical device it is | where it is connected, or what it can do |
+| the port, the address | where it is connected | which device it is: boards change places on one COM6, and a router gives addresses anew |
+
+Whatever is kept over a break belongs to one device: a value typed and not sent, polling, a run of a recording. It comes back to the device with the same ID.
+For another ID nothing comes along, and the Log says once what was typed, and for whom. A device without an ID may be the same one or not: what was typed stands
+beside its own values until a person puts it in, and polling waits for *Start*. A recording goes on in its run, for it does nothing to a device: each connection is
+a session of its own in it. So give each device an ID of its own: the microcontroller's
+own number does, `identity.set(telemetry::protocol::identity::hexId(uid, text), name, model, firmware)`. The same ID in every board, written into the firmware by hand, is
+worse than none: they are one device to the program then, and what was typed for one stands in the next, one *Apply* from being written.
+
+In the library's own code there is one function for the question, `sameDevice()` in [`SameDevice.hpp`](../lib/core/Telemetry/UX/SameDevice.hpp). Whoever keeps something of a
+device that can act on one asks it, and compares neither fingerprints nor addresses for that.
+
 ### Only one firmware
 
 A project that has the device's description, `device/descriptor.bin`, makes a program that works with only the firmware it describes and
@@ -482,7 +502,7 @@ RowLayout {
 ```
 
 The first is the list, with *Download…* and what is downloaded under it. The second has a tab for each file that is opened by a double click. Neither
-needs a width or a height. **All of it may still change**, new in 1.10.0.
+needs a width or a height. **All of it may still change**, new in 1.11.0.
 
 - **In a row too narrow for both** the list is the first of the tabs, with all that was chosen and folded in it, and comes back by itself when there is
   room: from the list's width and 24 times the height of the letters on, 654 px as a rule. `Layout.preferredWidth` of the list is its share. So in a small window
@@ -551,7 +571,7 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, `latest` where it is no earlier version, and `changed`, how many bytes of that were changed), or shown from before what is on the disk now (`outside`), for it has edits, or some that were taken back; `downloaded`, where the device's file was saved over it |
 | `used` | the list, or a file, was asked for already, so the device is asked at every connection |
 | `difference(file)` | what is another in the copy than in the device's file beside it, by its values: `what`, `device`, `yours`, and how many `more`. Of JSON and tables up to 1 MiB |
-| `deviceFolder()`, `amongCopies(file)`, `deviceLabel` | the connected device's folder; whether a file is one of the copies; the folder's name for a device that does not say which one it is: where it is connected, "COM6". **That is an address and no device:** two boards that change places there have one folder, so the line beside a changed copy says that the copy may be another's, and when it was read. `factsOf(file).unsure` is that sentence for a window of your own. A firmware that has an [identity](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/DeviceFileConventions.md) has a folder of its own wherever it is connected |
+| `deviceFolder()`, `amongCopies(file)`, `deviceLabel` | the connected device's folder; whether a file is one of the copies; the folder's name for a device without an ID: where it is connected, "COM6". That is [no device](#which-device-it-is), so the line beside a changed copy says that it may be another's, and when it was read; `factsOf(file).unsure` is that sentence for a window of your own |
 | `versionKept(path, file)` | what was read of the device before was another one, or somebody changed it since, or a copy had been written to the device, which has another one now: it is kept as `file` |
 | `otherFirmware(facts)` | the copied descriptor is of another firmware; it was kept |
 

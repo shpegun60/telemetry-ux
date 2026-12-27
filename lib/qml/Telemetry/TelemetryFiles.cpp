@@ -10,6 +10,7 @@
 #include "TelemetrySession.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <Telemetry/UX/EventLog.hpp>
+#include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/TelemetryCodecs.hpp>
 #include <integration/qt/ConnectionSession.hpp>
 #include <QtCore/QCryptographicHash>
@@ -267,7 +268,9 @@ bool TelemetryFiles::known() const
 
 bool TelemetryFiles::unsaid() const
 {
-	return known() && connection_.identityState() != ConnectionSession::IdentityState::Known;
+	// The folder is found by the device's ID, so what lies in it was read from one with the same; or from one without, as this.
+	const DeviceSaid it{.id = connection_.deviceId()};
+	return known() && sameDevice(it, it) == SameDevice::NotSaid;
 }
 
 // Two boards that change places at one address have one folder here, and nothing in it tells them apart.

@@ -10,14 +10,14 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
-## 1.10.0 (not released yet)
+## 1.11.0 (not released yet)
 
 Compatible: an application changes nothing. All that is new *may still change*.
 
 - **The device's files in a program of your own, with two lines:** `TelemetryFilesPanel { files: Device.files }` is the list, with *Download…*, and
   `TelemetryFilesTabs { files: Device.files }` beside it has a tab for each file that is opened: [the device's files](doc/QmlElements.md#the-devices-files). They need no width
   and no height, and in a narrow window the list becomes the first of the tabs by itself. Nothing there changes the device. A new project has them on its page
-  *Files*, and asks for 1.10 or newer therefore; a project that is there already goes on asking for what it asked for.
+  *Files*, and asks for 1.11 or newer therefore; a project that is there already goes on asking for what it asked for.
   - **In a window with a toolbar, menus, keys and questions of its own** the tabs leave them to it and are led from there: `toolsShown`, `takesTabKeys` and `questionsShown`, `show(file)`,
     `close(files)`, `step(by)`, `viewers()`. The Telemetry client's Viewer is one. `FileViewer.programShown: false` takes *Your own Qt program…* away.
 - **A session has them**, `TelemetrySession.files`, in QML and in C++, with the models `list`, `transfers` and `opened` for `DeviceFilesPanel`,
@@ -31,9 +31,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
     answer (`question`, `asked()`, `answer()`); where nothing in the program asks, they are not done, and `problem` says why.
 - **A change that was written to the device is not lost with the device's memory.** A device without a save has its old file again after a restart, and reading that took the place of the
   only copy left. The copy is kept as a version now, by `TelemetryFiles`; a host of `DeviceFileTransfers` alone does it in `setBeforeReplace`.
-- **The description, the device and the address are three things, and none stands for another.** A device that does not say which one it is has its copies under its address, and another board may have been there: the
-  line beside a changed copy says so, with the time it was read, and `factsOf(file).unsure` has the sentence for a window of one's own. A write that is stopped there says "changed there, or another
-  device", and the log no longer calls another description "another firmware" alone.
+- **The copies of a device without an ID** are under its address, which is no device ([which device it is](doc/QmlElements.md#which-device-it-is)). So the line beside a changed copy says that it may be another's, with the time
+  it was read; `factsOf(file).unsure` has the sentence for a window of one's own. A write that is stopped there says "changed there, or another device", and the log no longer calls another description "another firmware" alone.
 - **What another program writes into a file the moment it comes is that program's.** It was recorded as what the device had, no `≠` was shown, and the next reading replaced it.
 - **In Transfers a file that is opened goes before the downloads that wait**, never before the one that runs. `DeviceFileTransfers`
   says what a row waits for (`waitingFor`) and how often it was begun (`tries`), and gives its host the chance to keep what a file that
@@ -57,6 +56,35 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **Ctrl+Tab in a tree, a table or the bytes** goes on to the window or the tabs around; it walked out of them as Tab does.
 - `FileViewer` can have *Download* and the words for a file that waits, and is told where *Save a copy as…* begins: `downloadOffered`, `waitingFor`, `ofDevice`, `changesOffered`,
   `saveFolder`, `low`.
+
+## 1.10.0, with SDK 1.4.0 (December 2026)
+
+**Update if you have two devices of one kind.** With the same firmware, and one connected after the other in the same window, 1.9.0 and before
+took the second for the first:
+
+- A value typed for the first and not applied stood in *Details* of the second as an edit of its own. One press on *Apply* wrote it into the second device. So it
+  was with a write that had got no answer, with the arguments of a Command or a Service, and with a text that waited in a row of the Watchlist.
+- Polling that the lost connection had stopped began on the second device by itself.
+
+The library knew a device by its description, which two of one kind have in common. Now it asks the device's ID, from its identity file
+([Which device it is](doc/QmlElements.md#which-device-it-is)):
+
+- **The same ID**: as before. What was typed is back in its place, and polling goes on.
+- **Another ID**: nothing of the first one comes along. What was typed for it is in the Log once, with its name: "control/Setpoint = 2000, typed for Pump 3 and not
+  sent; this is Pump 4".
+- **No ID**, as with many a board on a bench: it may be the same device and may not. *Details* shows what this one holds, and beside it "Typed before the break:
+  2000 · this device does not say which one it is", with *Put it in*. Nothing is written before that and *Apply*. Polling waits for *Start*.
+  Give each of your devices an ID of its own, the microcontroller's own number, and all of it goes on by itself. **One ID in every board is worse than none:** they
+  are one device to the program then, and it is as it was in 1.9.0.
+- Whatever you do then, what was typed is not lost: it is offered again after another break, with the newer text of a value you typed anew. Send something else from there,
+  cancel an edit or go to another endpoint, and it is in the Log. *Execute* and *Call* wait until you have put it in or typed a value: a Command does not go with its start values in place
+  of yours.
+
+And polling comes back at last when a Field stood in *Details* as the connection was lost: it said that it would and did not.
+
+For a host in C++ with a `DynamicConfiguratorBinding` of its own: `DynamicConfiguratorProvider::setDeviceIdentity()` says which device it is, before each `setBinding()`;
+without it the device is one without an ID. `QtConnectionBinding` and `TelemetrySession` do it by themselves. *May still change.* Nothing is to be changed in what compiles
+with 1.9.0. It is 1.10 and not 1.9.1 because *Put it in* and `setDeviceIdentity()` are new.
 
 ## 1.9.0, with SDK 1.4.0 (December 2026)
 

@@ -7,6 +7,11 @@
 #
 # Taking a pattern out freezes its lines, for good: what is frozen cannot be put here.
 
+# Which device it is (1.10.0), and what was typed before a break on one that does not say: until somebody with
+# two devices of one kind has worked with it.
+header Telemetry/UX/SameDevice.hpp
+member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method useTyped() -> bool
+
 # The defaults under a table (1.4.0): no backend but the library's own answers them yet.
 member Telemetry.UX Telemetry.UX/EndpointDetails 1.0 method takeBackDefaults() -> int
 member Telemetry.UX Telemetry.UX/WatchLimits 1.0 method defaultsRefusal(rows: QVariantList) -> QString
@@ -97,7 +102,7 @@ qmldir Telemetry internal PanelHeader *
 qmldir Telemetry internal PanelNotice *
 qmldir Telemetry internal ProblemRow *
 
-# The device's files of a session, and their two panels (1.10.0): until the client stands on them, and somebody has them in
+# The device's files of a session, and their two panels (1.11.0): until the client stands on them, and somebody has them in
 # a program of their own. The internal files are the panels' own.
 qml* Telemetry TelemetryFilesPanel*
 qml* Telemetry TelemetryFilesTabs*
