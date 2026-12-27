@@ -16,6 +16,7 @@
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QLocale>
 #include <QtCore/QMetaMethod>
 #include <QtCore/QPointer>
 #include <QtCore/QStandardPaths>
@@ -262,6 +263,25 @@ bool TelemetryFiles::there() const
 bool TelemetryFiles::known() const
 {
 	return there() && connection_.identityState() != ConnectionSession::IdentityState::Reading;
+}
+
+bool TelemetryFiles::unsaid() const
+{
+	return known() && connection_.identityState() != ConnectionSession::IdentityState::Known;
+}
+
+// Two boards that change places at one address have one folder here, and nothing in it tells them apart.
+QString TelemetryFiles::unsureOf(const QString& copy, const QString& path) const
+{
+	const auto record = DeviceBytes::find(copy);
+	if (!record || record->devicePath != path)
+		return tr("This device does not say which one it is, and what your copy was read from is not known.");
+	const QLocale locale;
+	const auto when = record->readAt.date() == QDate::currentDate() ? locale.toString(record->readAt.time(), QLocale::ShortFormat)
+	                                                               : locale.toString(record->readAt, QLocale::ShortFormat);
+	return (record->written ? tr("This device does not say which one it is: your copy was written at %1 to what was on %2 then.")
+	                        : tr("This device does not say which one it is: your copy was read at %1 from what was on %2 then."))
+	    .arg(when, deviceLabel());
 }
 
 bool TelemetryFiles::available() const
@@ -579,14 +599,18 @@ QVariantMap TelemetryFiles::factsOf(const QString& file)
 			if (over_.value(content->localFile()) == now.lastModified())
 				facts.insert(QStringLiteral("downloaded"), true);
 		}
-	if (known() && !list()->copyFolder().isEmpty() && isInside(list()->copyFolder(), file))
+	const bool here = known() && !list()->copyFolder().isEmpty() && isInside(list()->copyFolder(), file), unsure = here && unsaid();
+	if (here)
 		facts.insert(QStringLiteral("here"), true);
 	if (root.isEmpty())
 		return facts;
 	// "<device>/device versions/<which>/cfg/settings.csv"
 	const auto parts = QDir(root).relativeFilePath(file).split(QLatin1Char('/'));
-	if (parts.size() < 4 || QLatin1Char('/') + parts[1] + QLatin1Char('/') != versions)
+	if (parts.size() < 4 || QLatin1Char('/') + parts[1] + QLatin1Char('/') != versions) {
+		if (unsure && content && !content->devicePath().isEmpty())
+			facts.insert(QStringLiteral("unsure"), unsureOf(file, content->devicePath()));
 		return facts;
+	}
 	const auto below = parts.mid(3).join(QLatin1Char('/'));
 	const auto path = content && !content->devicePath().isEmpty() ? content->devicePath() : QLatin1Char('/') + below;
 	const auto copy = root + QLatin1Char('/') + parts[0] + QLatin1Char('/') + below;
@@ -602,6 +626,8 @@ QVariantMap TelemetryFiles::factsOf(const QString& file)
 	                                                     : mine && mine->hasReference() ? mine->referenceDiffers()
 	                                                     : !known                           ? -1
 	                                                                                        : stand.state.value(QStringLiteral("differs")).toLongLong()}});
+	if (unsure && exists)
+		facts.insert(QStringLiteral("unsure"), unsureOf(copy, path));
 	return facts;
 }
 
@@ -1096,12 +1122,13 @@ void TelemetryFiles::checkDescriptor(const QString& folder)
 	if (says_) {
 		const auto was = facts.value(QStringLiteral("copy")).toString().mid(2, 4).toLower();
 		const auto is = facts.value(QStringLiteral("connected")).toString().mid(2, 4).toLower();
+		// The fingerprint is the firmware's. Which device it is only the device can say.
+		const auto what = (unsaid() ? tr("This is another firmware than the files on this computer are of, or another device: it does not say which one it is (%1… against %2…)")
+		                            : tr("The device has another firmware than its files on this computer (%1… against %2…)")).arg(was, is);
 		if (const auto why = facts.value(QStringLiteral("problem")).toString(); !why.isEmpty())
-			log_.error(tr("The device has another firmware than its files on this computer (%1… against %2…), and the old descriptor "
-			              "could not be kept: %3").arg(was, is, why), tr("Files"));
+			log_.error(tr("%1, and the old descriptor could not be kept: %2").arg(what, why), tr("Files"));
 		else
-			log_.add(tr("The device has another firmware than its files on this computer (%1… against %2…). The old descriptor is "
-			            "kept as %3").arg(was, is, nativeOf(facts.value(QStringLiteral("version")).toString())), tr("Files"));
+			log_.add(tr("%1. The old descriptor is kept as %2").arg(what, nativeOf(facts.value(QStringLiteral("version")).toString())), tr("Files"));
 	}
 	if (alive)
 		Q_EMIT otherFirmware(facts);

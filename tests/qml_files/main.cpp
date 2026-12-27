@@ -494,6 +494,15 @@ void firmware()
 	CHECK(files.open(descriptor) && program.idle() && files::read(program.copyOf(descriptor)) != old);
 	to(Who::Newer);
 	CHECK(told.size() == 2);
+	// Of one that does not say which one it is nobody can tell whether it is the same with another firmware, or another device.
+	to(Who::Nameless);
+	CHECK(files.open(descriptor) && program.idle() && told.size() == 2);
+	to(Who::NewerNameless);
+	const auto either = lines(program.session.log()).filter(QStringLiteral("or another device"));
+	std::printf("  %s\n", qPrintable(either.value(0)));
+	CHECK(told.size() == 3 && either.size() == 1);
+	CHECK(either.first().startsWith(QStringLiteral("Files  This is another firmware than the files on this computer are of, or another device: it does not say which one it is (")));
+	CHECK(either.first().contains(QStringLiteral("). The old descriptor is kept as ")));
 }
 
 // Over a connection, a provider and a log of a program's own: of its log only the problems are ours.

@@ -220,11 +220,15 @@ ThemedPane {
             }
             facts = all
         }
-        // Of the device's file beside a copy: what is another in the copy, by its values where that can be seen at once.
+        // Of the device's file beside a copy: what is another in the copy, by its values where that can be seen at once. And that
+        // the copy may be another device's, where this one does not say which one it is.
         function noteOf(facts, place) {
             const it = files.difference(place)
             if (it.same)
                 return qsTr("This is the device's file, and your copy on this computer is the same.")
+            return differenceOf(facts, it) + (facts.unsure ? " " + facts.unsure : "")
+        }
+        function differenceOf(facts, it) {
             if (it.what !== undefined) {
                 const first = it.device === undefined ? qsTr("%1: only in your copy").arg(it.what) : it.yours === undefined ? qsTr("%1: only on the device").arg(it.what)
                                                       : qsTr("%1: %2 on the device, %3 in your copy").arg(it.what).arg(it.device).arg(it.yours)

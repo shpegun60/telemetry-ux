@@ -13,9 +13,9 @@
 
 namespace files {
 // Who answers at the address: a pump; another pump of the same make, with the same files; the first with another
-// firmware; two that do not say who they are; a thermostat with a day's work of files, and it as it leaves the works, with
-// the connection's own files alone.
-enum class Who { Pump, Other, Newer, Nameless, OtherNameless, Kitchen, Bare };
+// firmware; two that do not say who they are, and one of these with another firmware; a thermostat with a day's work of files, and
+// it as it leaves the works, with the connection's own files alone.
+enum class Who { Pump, Other, Newer, Nameless, OtherNameless, NewerNameless, Kitchen, Bare };
 
 inline const QString settings = QStringLiteral("/cfg/settings.csv"); // 40 bytes
 inline const QString events = QStringLiteral("/logs/events.csv");    // 300 bytes

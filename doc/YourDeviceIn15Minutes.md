@@ -273,6 +273,10 @@ room there is; no size has to be written. In a narrow window the list becomes th
 file you open stays on this computer, in the program's own folder; *Show in folder* in the `⋯` menu leads there. Change it with another program if
 you like: the device's file then opens beside your copy, never over it.
 
+Each device has a folder of its own there, by the name and the id that its firmware gives: `identity.set("T-0001", "Thermostat", "Training device", "1.0")`,
+the first of them another on every board. **Give it one.** Without it the copies are under the port or the address, two boards that change places there share
+them, and all the program can say is that a copy may be another board's.
+
 | Key | |
 | --- | --- |
 | Enter, Ctrl+S | open, or download, what is chosen in the list; Shift and the arrows choose several |

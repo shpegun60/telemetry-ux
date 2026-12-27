@@ -253,7 +253,7 @@ struct files::Address::Impl {
 	{
 		auto& device = served[who];
 		if (!device)
-			device = who == Who::Newer     ? std::unique_ptr<Served>(std::make_unique<ServedOf<newer>>(who))
+			device = who == Who::Newer || who == Who::NewerNameless ? std::unique_ptr<Served>(std::make_unique<ServedOf<newer>>(who))
 			         : who == Who::Kitchen ? std::make_unique<Kitchen>()
 			         : who == Who::Bare    ? std::unique_ptr<Served>(std::make_unique<Bare>())
 			                               : std::make_unique<ServedOf<model>>(who);
@@ -279,12 +279,17 @@ struct files::Address::Impl {
 				pass();
 			});
 			QObject::connect(host, &QTcpSocket::readyRead, device, pass);
-			QObject::connect(device, &QTcpSocket::readyRead, host, [device, host, this] {
+			// A line that was cut has an answer on its way still, for as long as it takes to be gone.
+			const auto back = [host](const QByteArray& bytes) {
+				if (host->state() == QAbstractSocket::ConnectedState)
+					host->write(bytes);
+			};
+			QObject::connect(device, &QTcpSocket::readyRead, host, [device, host, back, this] {
 				const auto bytes = device->readAll();
 				if (const int late = delay)
-					QTimer::singleShot(late, Qt::PreciseTimer, host, [host, bytes] { host->write(bytes); });
+					QTimer::singleShot(late, Qt::PreciseTimer, host, [back, bytes] { back(bytes); });
 				else
-					host->write(bytes);
+					back(bytes);
 			});
 			QObject::connect(host, &QTcpSocket::disconnected, host, [host, device] {
 				device->disconnectFromHost();

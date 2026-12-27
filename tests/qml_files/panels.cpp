@@ -1318,6 +1318,26 @@ void whose()
 		return items;
 	};
 	const auto note = [&] { return shown.item("fileNote") ? shown.text("fileNote", "words") : QString{}; };
+	// A device that does not say which one it is: the copy beside its file may be another's, and the line says that too.
+	shown.address.turn(Who::Nameless);
+	shown.session->close();
+	CHECK(await([&] { return !shown.session->connected(); }));
+	shown.connects();
+	CHECK(reads(files::settings));
+	const auto unnamed = shown.fileShown()->localFile();
+	auto bytes = files::read(unnamed);
+	bytes[5] = '9';
+	CHECK(files::write(unnamed, bytes) && reads(files::settings) && shown.tabs().size() == 2 && await([&] { return !note().isEmpty(); }));
+	std::printf("  %s\n", qPrintable(note()));
+	CHECK(note().startsWith(QStringLiteral("This is the device's file. ")) && note().contains(QStringLiteral(" stays as it is. This device does not say which one it is: your copy was read at ")));
+	CHECK(note().endsWith(QStringLiteral(" from what was on 127.0.0.1:%1 then.").arg(shown.address.port())));
+	shown.picture(QStringLiteral("unsaid"));
+	shown.files->opened()->close(1);
+	shown.files->opened()->close(0);
+	shown.address.turn(Who::Kitchen);
+	shown.session->close();
+	CHECK(await([&] { return !shown.session->connected(); }));
+	shown.connects();
 	// To another program goes what a person has changed, not what the device sent beside it; and that is what is in front.
 	CHECK(reads(files::notes));
 	shown.change(files::notes);

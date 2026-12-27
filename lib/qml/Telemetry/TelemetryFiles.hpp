@@ -145,7 +145,8 @@ public:
 	// that copy's place `copy` and `changed`, how many bytes of it were changed here, edits not saved counted in, -1 where
 	// what the device had is not known, 0 where it is as it was read or is no more; `outside`, that the file on the disk is another by
 	// now, and what is shown is from before, for it has edits not saved, or some that were taken back and can be done again; `downloaded`, that
-	// this is the device's, saved over it, and not another program's. copiesChanged() says when to ask again.
+	// this is the device's, saved over it, and not another program's; `unsure`, where the connected device does not say which one it is: a sentence that
+	// says so of the copy, when it was read, and where. copiesChanged() says when to ask again.
 	Q_INVOKABLE QVariantMap factsOf(const QString& file);
 	// What is another in the copy than in the device's own file `file` beside it, by its values where it is JSON or a table:
 	// { what, device, yours, more }, "limit", "21.5", "23", and how many others; without `device` or `yours` where only the other
@@ -174,7 +175,7 @@ Q_SIGNALS:
 	void opening(const QString& path, const QString& file, const QString& view, bool beside);
 	// A file that a call here took has come to its end; problem is "" when it went well.
 	void finished(const QString& path, const QString& problem);
-	// The device has another firmware than the one its copied descriptor is from. That copy is kept as a device version:
+	// The device has another firmware than the one its copied descriptor is from; or it is another device, where it does not say which one it is. That copy is kept as a device version:
 	// DeviceFileTransfers::keepOtherDescriptor() has the facts, { copy, connected, version, kept, problem }.
 	void otherFirmware(const QVariantMap& facts);
 	// The device's file `path` was read again beside its copy, and what was read before was another one, or somebody has
@@ -253,6 +254,9 @@ private:
 	void follow(FileContent* content);
 	// It has said who it is, or that it says nothing.
 	bool known() const;
+	// It says nothing: its files are kept under where it is connected, and that is no name of a device.
+	bool unsaid() const;
+	QString unsureOf(const QString& copy, const QString& path) const;
 	bool want(Wanted wanted);
 	// Those that wait, in their order, up to one that needs an answer.
 	void next();

@@ -516,6 +516,46 @@ void notWritten()
 	CHECK(p.closes() && p.connects() && listed() && writes(true) >= 0 && p.idle() && Transfers::copyState(p.copyOf(settings), settings).value(QStringLiteral("written")).toBool());
 }
 
+// Two boards that do not say which one they are, one after the other at the same address: one folder, and no word that takes the
+// one for the other. What was read there is not said to be this one's, and a write that is stopped says both that it may be.
+void unsaid()
+{
+	Program p(Who::Nameless, true);
+	p.session.setAllowChanges(true);
+	const auto listed = [&] { return await([&] { return p.files.list()->fileCount() > 0 && !p.files.list()->loading(); }); };
+	CHECK(p.connects() && listed() && p.files.open(settings) && p.idle());
+	const auto place = QStringLiteral("127.0.0.1:%1").arg(p.address.port());
+	const auto copy = p.files.deviceFolder() + settings, latest = p.files.deviceFolder() + QStringLiteral("/device versions/latest") + settings;
+	const auto unsure = [&](const QString& file) { return p.files.factsOf(file).value(QStringLiteral("unsure")).toString(); };
+	std::printf("  %s\n", qPrintable(unsure(copy)));
+	CHECK(unsure(copy).startsWith(QStringLiteral("This device does not say which one it is: your copy was read at ")) && unsure(copy).endsWith(QStringLiteral(" from what was on %1 then.").arg(place)));
+	auto mine = files::read(copy);
+	mine[5] = '9';
+	CHECK(files::write(copy, mine));
+	const auto writes = [&](bool overwrite) {
+		const auto file = p.files.list()->fileAt(p.files.list()->indexOfPath(settings));
+		const int row = p.files.transfers()->upload(settings, file.value(QStringLiteral("fileIndex")).toInt(), copy, p.files.deviceFolder(), overwrite, p.files.opened());
+		CHECK(row >= 0 && p.idle());
+		return p.files.transfers()->data(p.files.transfers()->index(row), Transfers::ResultRole).toString();
+	};
+	p.address.turn(Who::OtherNameless);
+	CHECK(p.closes() && p.connects() && listed() && p.files.open(settings) && p.idle());
+	CHECK(files::read(copy) == mine && files::read(latest) == bytesOf(Who::OtherNameless, settings) && unsure(latest) == unsure(copy) && !unsure(copy).isEmpty());
+	const auto why = writes(false);
+	std::printf("  %s\n", qPrintable(why));
+	CHECK(why.startsWith(QStringLiteral("Not written: the device's file is not the one that was read at ")) && why.endsWith(QStringLiteral(": changed there, or another device")));
+	CHECK(p.files.open(settings) && p.idle() && files::read(latest) == bytesOf(Who::OtherNameless, settings));
+	// Written after all, by who was told: it is the copy that was written there. And with nothing recorded nobody knows.
+	CHECK(writes(true).startsWith(QStringLiteral("Written")) && unsure(copy).contains(QStringLiteral(": your copy was written at ")) && unsure(copy).endsWith(QStringLiteral(" to what was on %1 then.").arg(place)));
+	ux::DeviceBytes::forget(copy);
+	CHECK(unsure(copy) == QStringLiteral("This device does not say which one it is, and what your copy was read from is not known."));
+	// Nobody is connected: nothing is said of a device. And one that says which one it is has a folder of its own, and no doubt.
+	CHECK(p.closes() && unsure(copy).isEmpty());
+	p.address.turn(Who::Pump);
+	CHECK(p.connects() && listed() && p.files.open(settings) && p.idle() && unsure(copy).isEmpty() && unsure(p.copyOf(settings)).isEmpty());
+	CHECK(p.files.factsOf(p.copyOf(settings)).value(QStringLiteral("here")).toBool());
+}
+
 // Where nobody can keep what the device had, a file opened twice is no failure either; what a person writes in between is his.
 void nothingRecorded()
 {
@@ -597,7 +637,7 @@ const std::vector<std::pair<const char*, void (*)()>>& files::edgeScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
 	    {"answer-holds", answerHolds}, {"next-question", nextQuestion}, {"folder-moves", folderMoves}, {"same-time", sameTime}, {"edits-stay", editsStay},
-	    {"new-name", newName}, {"ends-there", endsThere}, {"junction", junction}, {"linked-out", linkedOut}, {"twice", twice}, {"just-then", justThen}, {"device-forgets", deviceForgets}, {"not-written", notWritten}, {"nothing-recorded", nothingRecorded},
+	    {"new-name", newName}, {"ends-there", endsThere}, {"junction", junction}, {"linked-out", linkedOut}, {"twice", twice}, {"just-then", justThen}, {"device-forgets", deviceForgets}, {"not-written", notWritten}, {"unsaid", unsaid}, {"nothing-recorded", nothingRecorded},
 #ifdef Q_OS_WIN
 	    {"shortcut", shortcut},
 #endif

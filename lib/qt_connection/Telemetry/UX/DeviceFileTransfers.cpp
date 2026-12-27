@@ -1098,9 +1098,12 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 				return otherSize(static_cast<quint64>(job.device.size()));
 			if (!job.overwrite && !DeviceBytes::matches(job.localFile, job.path, job.device)) {
 				const auto record = DeviceBytes::find(job.localFile);
+				// Which one it is not every device says: then it may be another, at the same address.
 				if (record && record->devicePath == job.path)
 					return ending(State::Failed, Outcome::Changed,
-					              tr("Not written: the device's file changed after it was read at %1")
+					              (session_->identityState() == integration::qt::ConnectionSession::IdentityState::Known
+					                   ? tr("Not written: the device's file changed after it was read at %1")
+					                   : tr("Not written: the device's file is not the one that was read at %1: changed there, or another device"))
 					                  .arg(whenText(record->readAt)));
 				return ending(State::Failed, Outcome::NotKnown,
 				              tr("Not written: what the device had is not known, so it cannot be compared"));

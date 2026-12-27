@@ -31,6 +31,9 @@ Compatible: an application changes nothing. All that is new *may still change*.
     answer (`question`, `asked()`, `answer()`); where nothing in the program asks, they are not done, and `problem` says why.
 - **A change that was written to the device is not lost with the device's memory.** A device without a save has its old file again after a restart, and reading that took the place of the
   only copy left. The copy is kept as a version now, by `TelemetryFiles`; a host of `DeviceFileTransfers` alone does it in `setBeforeReplace`.
+- **The description, the device and the address are three things, and none stands for another.** A device that does not say which one it is has its copies under its address, and another board may have been there: the
+  line beside a changed copy says so, with the time it was read, and `factsOf(file).unsure` has the sentence for a window of one's own. A write that is stopped there says "changed there, or another
+  device", and the log no longer calls another description "another firmware" alone.
 - **What another program writes into a file the moment it comes is that program's.** It was recorded as what the device had, no `≠` was shown, and the next reading replaced it.
 - **In Transfers a file that is opened goes before the downloads that wait**, never before the one that runs. `DeviceFileTransfers`
   says what a row waits for (`waitingFor`) and how often it was begun (`tries`), and gives its host the chance to keep what a file that
