@@ -667,7 +667,7 @@ does not import this links no SQL.
 | --- | --- |
 | `file`, `filePath` | a name ending in `.sqlite` in the program's own data folder, or a whole path; and where that is. A recording that is there goes on as another run |
 | `paths`, `interval` | what is kept, and how often each is: 1000. However often others have it read |
-| `active` | a wish: it records while there is a device, and goes on in the same run when it is back, the time between a gap. Another device, or another description of it, is another run. A device is known by its ID, wherever it is; one that says none is taken for the same at the same address, and the run then says that it may be another one since. Each connection is a session of its own in the file |
+| `active` | a wish: it records while there is a device, and goes on in the same run when it is back, the time between a gap. Another device, or another description of it, is another run. A device is known by its ID, wherever it is; one that says none is taken for the same at the same address, and the run then says that it may be another one since. The address is known where the session opened the connection; one that a program in C++ opened itself is a run of its own. Each connection is a session of its own in the file |
 | `recording`, `saved`, `runId` | whether it writes now, how many reads of this run are in the file, the run's name there |
 | `problem` | why it does not record though it is active. It is tried again by itself |
 | `stoppedUtcMs`, `stopReason`, `stopAdvice` | it had to stop though the device is there: since when, by the last reading that is in the file; why, "the disk is full"; and what a person can do. The program's log has it as a problem. When it can write again the same run goes on. 0 and "" otherwise. May still change |
@@ -676,7 +676,7 @@ does not import this links no SQL.
 | --- | --- |
 | `recorder`, or `file` | what is being recorded, followed as it is written; or what was |
 | `filePath` | where that is |
-| `saveValues(file, paths, from, to)` | every reading as a table a spreadsheet opens (CSV), into a file named with its whole path: of the newest run, or with times of every run between the two, a `Date` or milliseconds each. Without `paths` all values, without times the whole run. It goes on in the background, one at a time, and the plots with it. True when it has begun. May still change |
+| `saveValues(file, paths, from, to)` | every reading as a table a spreadsheet opens (CSV), into a file named with its whole path: of the newest run, or with times of every run between the two, a `Date` or milliseconds each. Without `paths` all values, without times the whole run. A path that is not in it is a problem said by its name, and nothing is saved; nor is anything over a recording, by whatever name, or another database. It goes on in the background, one at a time, and the plots with it. True when it has begun. May still change |
 | `saving`, `cancelSaving()` | how much of it is written, 0 to 1, or -1; and the way out, which leaves nothing. May still change |
 | `finished(file, problem)` | it is there, `problem` being "", or why it is not. May still change |
 | `size` | of the file, in bytes. May still change |

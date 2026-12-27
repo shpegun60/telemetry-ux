@@ -7,6 +7,7 @@
 #include <Telemetry/UX/PathGrammar.hpp>
 #include "WatchTraces.hpp"
 #include <QtCore/QDateTime>
+#include <QtCore/QFileInfo>
 #include <QtCore/QHash>
 #include <QtCore/QSaveFile>
 #include <QtCore/QUrl>
@@ -30,6 +31,9 @@
 #include <limits>
 #include <optional>
 #include <utility>
+#ifdef Q_OS_UNIX
+#include <sys/stat.h>
+#endif
 
 namespace telemetry::ux {
 namespace {
@@ -1206,9 +1210,37 @@ QString TraceView::valuesText(bool csv) const
 	return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
 
+namespace {
+// Whether a recording is there, or another SQLite database, or what lies beside one: a table takes the place of none.
+// While somebody has it open its -wal lies beside it, or its writer's lock, and then it is not opened here: closing any
+// descriptor of a file drops every POSIX lock this program holds on it.
+bool holdsDatabase(const QString& path)
+{
+	const auto beside = {QStringLiteral("-wal"), QStringLiteral("-shm"), QStringLiteral("-journal"), QStringLiteral(".lock")};
+	for (const auto& suffix : beside)
+		if (path.endsWith(suffix, Qt::CaseInsensitive))
+			return holdsDatabase(path.chopped(suffix.size()));
+	const QFileInfo file(path);
+	if (!file.isFile())
+		return false;
+	const auto name = file.canonicalFilePath();
+	if (std::any_of(beside.begin(), beside.end(), [&](const QString& suffix) { return QFileInfo::exists(name + suffix); }))
+		return true;
+#ifdef Q_OS_UNIX
+	// A second name of a file: what is written takes that name alone.
+	if (struct stat of {}; ::stat(QFile::encodeName(name).constData(), &of) != 0 || of.st_nlink > 1)
+		return false;
+#endif
+	QFile head(name);
+	return head.open(QIODevice::ReadOnly) && head.read(16) == QByteArray("SQLite format 3\0", 16);
+}
+} // namespace
+
 QString TraceView::saveValues(const QUrl& url) const
 {
 	const auto path = url.isLocalFile() ? url.toLocalFile() : url.toString();
+	if (holdsDatabase(path))
+		return tr("%1 could not be written: it is a recording or another database, and a table does not take its place; give the table another name").arg(path);
 	QSaveFile file(path);
 	if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
 		return tr("%1 could not be written: %2").arg(path, file.errorString());

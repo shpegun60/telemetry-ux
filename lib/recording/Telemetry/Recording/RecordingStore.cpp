@@ -101,6 +101,24 @@ FileVerdict recordingFileVerdict(const QString& path)
     return version >= 1 && version < quint32(recordingVersion) ? FileVerdict::Older
          : version > quint32(recordingVersion) ? FileVerdict::Newer : FileVerdict::Fine;
 }
+
+bool holdsDatabase(const QString& path)
+{
+    auto database = path;
+    for (const QLatin1StringView suffix : {QLatin1StringView("-wal"), QLatin1StringView("-shm"), QLatin1StringView("-journal"), QLatin1StringView(".lock")})
+        if (path.endsWith(suffix, Qt::CaseInsensitive)) database = path.chopped(suffix.size());
+    const QFileInfo file(database);
+    if (!file.isFile()) return false;
+    // One that is begun this moment has nothing in it yet but its writer's lock beside it.
+    if (!file.size()) return QFileInfo::exists(file.canonicalFilePath() + QStringLiteral(".lock"));
+#ifndef Q_OS_WIN
+    // By SQLite first, for what recordingFileVerdict() says of the writer's locks: what it does not
+    // take for a database nobody here has a lock on.
+    if (quint32 application = 0, version = 0; readIdentity(database, true, application, version)) return true;
+#endif
+    QFile head(extendedLengthPath(database));
+    return head.open(QIODevice::ReadOnly) && head.read(16) == QByteArray("SQLite format 3\0", 16);
+}
 } // namespace detail
 
 namespace {

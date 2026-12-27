@@ -16,7 +16,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
 
 - **A recording's table has every reading.** *Save values as CSV…* of a long recording wrote what the plot draws, the lowest and highest of each piece of
   time, and said so since 1.9.0. It now writes what the file has, however long it is: in the background, with how far it is and *Cancel*. The
-  table is there whole or not at all. Ten million rows took 25 s here, and 5 MiB of memory. Copied values are what is drawn, as before.
+  table is there whole or not at all. It never takes the place of a recording, the one it is made of or another, nor of another SQLite database: such a
+  name is refused with the reason, for the live Plot's table too, which took it. Ten million rows took 25 s here, and 5 MiB of memory. Copied values are what is drawn, as before.
   What a table has of a recording is exact now: a 32-bit number is "20.22394" and no longer "20.2239398956299", an integer of 64 bits is whole
   where it was an empty cell, and what is not a number is "nan" or "inf". A break leaves no row.
 - **A program writes one too:** `past.saveValues("D:/bench/room.csv")` of a [`TelemetryHistory`](doc/QmlElements.md#recording), whole, of some values or between
@@ -29,7 +30,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   problem for as long as it lasts, with no plot on show too. `saved` goes on counting.
 - **A device that says no ID** is taken for the one from before a break at the same address and with the same description, as before, and it is said
   now where the break is, in the list and on the plot: "no connection; the device says no ID, so it may be another one since". At another address it is
-  another run; the description alone decided that. `HistoryRun::maybeAnother` has it from the file, of older recordings too.
+  another run; the description alone decided that. So is each connection that a program in C++ opened itself, for nobody has said where to.
+  `HistoryRun::maybeAnother` has it from the file, of older recordings too.
 - **Other values to record are no break of a run.** `paths` changed while it records made a break "without a reason" of the time to the next reading, and broke
   the lines of the values that were kept. They go on now. Where nothing was recorded for longer than about two readings it is a break, and says "other values were chosen".
   *+ Value* has every value the run ever recorded, those that are not recorded any more too.
@@ -39,8 +41,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   choose from, any value of them, one of an earlier run laid over this one, a day of a week by a press on its name, every reading as CSV with its rows
   said beforehand, and in words whether the program records, what stopped it and what to do. From 280 px on.
   [The page](doc/YourDeviceIn15Minutes.md#what-was-recorded) has it.
-- **The list of runs says more:** where each break was and why (`breaks` of an entry of `runs`), that a run was cut short and until when its readings
-  are there, and that another program is recording it. Such a run grows on the plot as one's own does; it was called "ended unexpectedly".
+- **The list of runs says more:** where each break was and why (`breaks` of an entry of `runs`), that a run was cut short and until when it was written,
+  and that another program is recording it. Such a run grows on the plot as one's own does; it was called "ended unexpectedly".
   Of a file that nobody records here (`TelemetryHistory { file: … }`) what comes into it is seen within five seconds, a run that another program begins
   too; it was looked at once.
 - **A step of the plot's cursor by the keys is one that can be seen:** a reading, or as many as take four pixels. In a week it was a reading, some nine presses for a

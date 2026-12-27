@@ -7,6 +7,7 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QHash>
 #include <QtCore/QSaveFile>
+#include <QtCore/QSet>
 #include <atomic>
 #include <memory>
 #include <vector>
@@ -62,6 +63,10 @@ private:
         bool named = false, over = false;
     };
     void prepare(QSqlDatabase& db);
+    // A table takes the place of no recording: looked at before anything is written, and once more at the end.
+    void lookAtTarget() const;
+    // The columns asked for by their paths that none of the runs has are said.
+    void lookForColumns(const QVector<int>& own) const;
     void find(QSqlDatabase& db, qint64 run, qint64 session, const QVector<int>& columns, qint64 movedNs);
     void load(QSqlDatabase& db, Session& session);
     void names(QSqlDatabase& db, Session& session);
@@ -75,6 +80,7 @@ private:
     std::vector<Session> sessions_; // by their first time
     std::vector<std::size_t> open_; // those the rows come from now
     std::size_t next_ = 0;
+    QSet<int> found_; // the columns whose values the runs have
     qint64 startUtcNs_ = 0;
     qint64 total_ = 0, read_ = 0, rows_ = 0, bytes_ = 0;
     int size_ = 256; // rows asked for at once: what takes some milliseconds

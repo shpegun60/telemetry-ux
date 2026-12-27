@@ -1882,6 +1882,27 @@ int main(int argc, char** argv)
 			QFile::remove(file);
 			CHECK(plotRoot->property("notice").toString().startsWith(QStringLiteral("Saved ")));
 			CHECK(plotRoot->property("noticeKind").toString() == QStringLiteral("done"));
+			// A recording, or another database, is no place for a table: it stays as it is.
+			const auto held = QByteArray("SQLite format 3\0", 16) + "readings of a night";
+			const auto beside = file + QStringLiteral("-wal");
+			for (const auto& [target, bytes] : {std::pair(file, held), std::pair(file, QByteArray("not written out yet")), std::pair(beside, QByteArray("not written out yet"))}) {
+				for (const auto& [name, content] : {std::pair(file, target == beside ? held : bytes), std::pair(beside, QByteArray("not written out yet"))}) {
+					QFile out(name);
+					if (name == beside && bytes == held)
+						continue; // nobody has it open
+					CHECK(out.open(QIODevice::WriteOnly) && out.write(content) == content.size());
+				}
+				CHECK(QMetaObject::invokeMethod(plotRoot, "saveValuesTo", Q_RETURN_ARG(QVariant, savedOk), Q_ARG(QVariant, QVariant(QUrl::fromLocalFile(target)))) && !savedOk.toBool());
+				QFile kept(target);
+				CHECK(kept.open(QIODevice::ReadOnly) && kept.readAll() == bytes);
+				CHECK(plotRoot->property("notice").toString() == target + QStringLiteral(" could not be written: it is a recording or another database, and a table does not take its place; give the table another name") &&
+				      plotRoot->property("noticeKind").toString() == QStringLiteral("refusal"));
+			}
+			CHECK(QFile::remove(file) && QFile::remove(beside));
+			// And where neither is any more it is written.
+			CHECK(QMetaObject::invokeMethod(plotRoot, "saveValuesTo", Q_RETURN_ARG(QVariant, savedOk), Q_ARG(QVariant, QVariant(QUrl::fromLocalFile(file)))) && savedOk.toBool() &&
+			      QFile::remove(file));
+			settle(300);
 			// The picture: the graph with its chips, without the toolbar, the
 			// notice line or the pointer's cursor.
 			const auto middle = view->mapToScene(view->property("plotArea").toRectF().center()).toPoint();

@@ -184,8 +184,8 @@ public:
 		}
 		listed_ = false;
 		// After a stop the same run goes on: what came before stays with it, and the hole
-		// between has its reason in the file.
-		const bool goesOn = !owner_.stop_.kind.isEmpty() && written_ && same(folder, name);
+		// between has its reason in the file. Not where that was moved away to make room.
+		const bool goesOn = !owner_.stop_.kind.isEmpty() && written_ && same(folder, name) && QFileInfo::exists(QDir(folder).filePath(name));
 		owner_.savedBefore_ = goesOn ? owner_.savedBefore_ + double(owner_.store_.progress().committed) : 0;
 		if (goesOn) {
 			session.key = ++session_;
@@ -229,7 +229,10 @@ public:
 		if (state == Identity::Reading)
 			return false;
 		device_ = state == Identity::Known ? connection.deviceId() : QString{};
+		// A connection the program opened itself: nobody has said where to, so it is the same place as itself and no other.
 		address_ = owner_.session()->openedAt_;
+		if (address_.isEmpty())
+			address_ = QStringLiteral("connection %1").arg(native_);
 		return true;
 	}
 	[[nodiscard]] bool begun() const

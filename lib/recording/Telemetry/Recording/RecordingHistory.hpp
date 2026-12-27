@@ -126,7 +126,8 @@ struct HistoryColumns {
     static HistoryPoint::Gap gap(quint8 flags) { return HistoryPoint::Gap((flags >> 2) & 7); }
 };
 // Who has the recording open for writing: nobody, this program, or another one, on another
-// computer too. May still change.
+// computer too: of that one nothing more can be known here, and it is taken for a writer while the
+// newest reading is recent. May still change.
 enum class HistoryWriter { None, ThisProgram, Another };
 struct HistoryResult {
     quint64 token = 0, generation = 0;

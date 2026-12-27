@@ -99,6 +99,8 @@ ThemedPane {
                 saving.showInFolder()
             else if (leads === "again" && saving.again())
                 said = ""
+            else if (leads === "elsewhere")
+                saving.ask(saving.asked, false)
             else if (leads === "clock")
                 panel.traces.fromStart = false
         }

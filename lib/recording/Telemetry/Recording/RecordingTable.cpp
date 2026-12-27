@@ -123,6 +123,7 @@ TableWork::Part TableWork::slice(QSqlDatabase& db, const std::atomic_bool& cance
         if (open_.empty()) {
             if (rows_ > 0) {
                 flush();
+                lookAtTarget();
                 if (!out_->commit()) unwritten(*out_, true);
             }
             out_.reset();
@@ -136,9 +137,30 @@ TableWork::Part TableWork::slice(QSqlDatabase& db, const std::atomic_bool& cance
     return Part::Cancelled;
 }
 
+void TableWork::lookAtTarget() const
+{
+    if (holdsDatabase(asked_.target))
+        fail(RecordingStore::tr("it is a recording or another database, and a table does not take its place; give the table another name"));
+}
+
+void TableWork::lookForColumns(const QVector<int>& own) const
+{
+    constexpr qsizetype most = 3;
+    QStringList missing;
+    for (const int column : own)
+        if (!found_.contains(column) && !missing.contains(asked_.columns[column].path)) missing << asked_.columns[column].path;
+    if (missing.isEmpty()) return;
+    if (missing.size() == 1)
+        fail((asked_.everyRun ? RecordingStore::tr("%1 is not in this recording") : RecordingStore::tr("%1 is not in this run")).arg(missing[0]));
+    const auto last = missing.size() > most ? RecordingStore::tr("%1 more").arg(missing.size() - most) : missing.last();
+    const auto named = QStringList(missing.mid(0, std::min(most, missing.size() - 1))).join(QStringLiteral(", "));
+    fail((asked_.everyRun ? RecordingStore::tr("%1 and %2 are not in this recording") : RecordingStore::tr("%1 and %2 are not in this run")).arg(named, last));
+}
+
 void TableWork::prepare(QSqlDatabase& db)
 {
     if (!counts_) {
+        lookAtTarget();
         out_ = std::make_unique<QSaveFile>(asked_.target);
         if (!out_->open(QIODevice::WriteOnly)) unwritten(*out_, true);
     }
@@ -162,7 +184,8 @@ void TableWork::prepare(QSqlDatabase& db)
     qint64 begun = std::numeric_limits<qint64>::max();
 
     // The columns: those asked for, or every value of the runs by its path.
-    if (asked_.columns.isEmpty()) {
+    const bool byName = !asked_.columns.isEmpty();
+    if (!byName) {
         QSet<QString> paths;
         for (const auto& run : chosen) {
             auto rows = asked_.session ? sql(db, QStringLiteral("SELECT DISTINCT path FROM fields WHERE run=? AND session=?"), {run.id, asked_.session})
@@ -188,6 +211,7 @@ void TableWork::prepare(QSqlDatabase& db)
         find(db, run.id, asked_.session, own, run.utcOf());
         if (total_ > before) begun = std::min(begun, run.utcMs * 1'000'000);
     }
+    if (byName && !chosen.empty()) lookForColumns(own);
     // Without a row of the runs themselves, only of others beside them, it is their start all the same.
     if (begun == std::numeric_limits<qint64>::max()) begun = chosen.empty() ? 0 : chosen.front().utcMs * 1'000'000;
     startUtcNs_ = asked_.startUtcNs ? asked_.startUtcNs : begun;
@@ -228,6 +252,7 @@ void TableWork::find(QSqlDatabase& db, qint64 run, qint64 session, const QVector
         for (auto at = columnOf.constFind(path); at != columnOf.cend() && at.key() == path; ++at) {
             const int code = rows.value(4).toInt();
             if (code < int(RecordedScalar::Boolean) || code > int(RecordedScalar::F64)) fail(QStringLiteral("Unknown recording scalar code."));
+            found_.insert(at.value());
             values[rows.value(0).toLongLong()].push_back({rows.value(1).toLongLong(), at.value(), RecordedScalar(code), rows.value(3).toInt() == 1});
             // A unit the sessions agree on stands in the head, as on the plot.
             if (const auto unit = rows.value(5).toString(); !unit.isEmpty()) {
@@ -280,11 +305,29 @@ void TableWork::countRows(QSqlDatabase& db, const Session& session, qint64 batch
                                          "ORDER BY end_ns %1,sequence %1 LIMIT 1").arg(last ? QStringLiteral("DESC") : QStringLiteral("ASC")),
                       {session.run, session.key, session.fromNs, session.throughNs}).toLongLong();
     };
-    const auto first = end(false), last = end(true);
+    // Requests end out of their order, by at most so many places (seriesSql() says why): within that of
+    // either end each one's own time says whether it is a row. Of a long list that would take too long.
+    constexpr qint64 apart = 256;
+    constexpr std::size_t few = 64;
+    const auto [first, last] = std::minmax({end(false), end(true)});
+    const bool looks = session.values.size() <= few;
+    const auto readingsOf = [&](qint64 field, qint64 from, qint64 through) {
+        return through < from ? 0 : scalar(db, QStringLiteral("SELECT count(*) FROM samples WHERE run=? AND session=? AND field=? AND sequence>=? AND sequence<=?"),
+                                           {session.run, session.key, field, from, through}).toLongLong();
+    };
+    const auto rowsOf = [&](qint64 field, qint64 from, qint64 through) {
+        return scalar(db, QStringLiteral("SELECT count(*) FROM samples v CROSS JOIN batches b ON b.run=v.run AND b.sequence=v.sequence "
+                                         "WHERE v.run=? AND v.session=? AND v.field=? AND v.sequence>=? AND v.sequence<=? AND b.end_ns>=? AND b.end_ns<=?"),
+                      {session.run, session.key, field, from, through, session.fromNs, session.throughNs}).toLongLong();
+    };
+    about_ = about_ || !looks;
     qint64 most = 0, all = 0;
     for (const auto& value : session.values) {
-        const auto readings = scalar(db, QStringLiteral("SELECT count(*) FROM samples WHERE run=? AND session=? AND field=? AND sequence>=? AND sequence<=?"),
-                                     {session.run, session.key, value.field, std::min(first, last), std::max(first, last)}).toLongLong();
+        const auto readings = !looks                    ? readingsOf(value.field, first, last)
+                              : last - first <= 2 * apart ? rowsOf(value.field, first - apart, last + apart)
+                                                          : rowsOf(value.field, first - apart, first + apart) +
+                                                                readingsOf(value.field, first + apart + 1, last - apart - 1) +
+                                                                rowsOf(value.field, last - apart, last + apart);
         most = std::max(most, readings);
         all += readings;
     }

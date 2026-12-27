@@ -2317,7 +2317,18 @@ TelemetryWindow {
 	CHECK(between == 101 && since == 201 + 30000); // a reading at each of the times, and both are in it
 	// What cannot be is refused in words, and there is an end to hear all the same.
 	CHECK(!save(QStringLiteral("\"part.csv\"")).first && !save(named("x.csv") + QStringLiteral(", [], %1, %2").arg(to).arg(from)).first);
-	CHECK(save(named("nothing.csv") + QStringLiteral(", [\"load/None\"]")).second == QStringLiteral("nothing.csv: there are no readings in it"));
+	CHECK(save(named("nothing.csv") + QStringLiteral(", [\"load/None\"]")).second == QStringLiteral("nothing.csv: load/None is not in this run"));
+	CHECK(save(named("nothing.csv") + QStringLiteral(", [\"load/V0001\", \"load/V001\"]")).second == QStringLiteral("nothing.csv: load/V001 is not in this run"));
+	CHECK(save(named("nothing.csv") + QStringLiteral(", [], 1000, 2000")).second == QStringLiteral("nothing.csv: there are no readings in it"));
+	// The recording is no place for its own table, by a program or by the plot's menu.
+	{
+		const auto refused = QStringLiteral(": it is a recording or another database, and a table does not take its place; give the table another name");
+		CHECK(save(named("saved.sqlite")).second == file + refused);
+		plot->setProperty("notice", QString());
+		CHECK(plotSaves("saved.sqlite") && await([&] { return notice() == file + QStringLiteral(" was not saved") + refused + QLatin1Char('.'); }));
+		std::printf("  the plot says: \"%s\"\n", qPrintable(notice()));
+	}
+	CHECK(save(named("whole.csv")) == std::pair(true, QStringLiteral("whole.csv: ")) && rowsOf("whole.csv") == 30000);
 	CHECK(files().size() == 3);
 	// Two at a time: the first one goes on, and gives way when told to.
 	SlowDriver::waitMs = 400;
@@ -3343,6 +3354,11 @@ TelemetryWindow {
 	CHECK(away(QStringLiteral("the disk is full"), "full once more"));
 	window->setProperty("keep", false);
 	CHECK(await([&] { return recorder.problem().isEmpty() && recorder.stoppedUtcMs() == 0 && problems->rowCount() == 0; }));
+	// Neither the program nor the computer stopped, and the file cannot say what did: what it knows is until when it goes.
+	CHECK(await([&] { return run().value(QStringLiteral("unclean")).toBool(); }, 2000));
+	std::printf("told to stop then: \"%s\"\n", qPrintable(run().value(QStringLiteral("detail")).toString()));
+	CHECK(run().value(QStringLiteral("detail")).toString().startsWith(QStringLiteral("Cut short: nothing was written after %1. ")
+	                                                                      .arg(QDateTime::fromMSecsSinceEpoch(qint64(drawn().last)).toString(QStringLiteral("HH:mm")))));
 	SlowDriver::failCode = 0;
 	window->setProperty("keep", true);
 	CHECK(await([&] { return recorder.recording() && recorder.runId() != id; }));
@@ -3368,6 +3384,126 @@ TelemetryWindow {
 	}
 	std::printf("why its sessions began: %s\n", qPrintable(reasons.join(QStringLiteral(", "))));
 	CHECK(reasons == QStringList({QStringLiteral("admission"), QStringLiteral("stopped:readonly"), QStringLiteral("stopped:locked")}));
+}
+// The disk is full, and a person makes room by moving the recording away: what comes then is in a file of its own, and is a
+// run of its own from its first reading on. It had begun with the old one's start.
+void movedAway(const QString& root)
+{
+	CHECK(SlowDriver::plugin() != nullptr);
+	QSqlDatabase::registerSqlDriver(QStringLiteral("QSQLITE"), new QSqlDriverCreator<SlowDriver>);
+	const auto folder = QFileInfo(root).canonicalFilePath(), path = QDir(folder).filePath(QStringLiteral("room.sqlite"));
+	Device device;
+	ux::TelemetrySession session;
+	session.setPort(int(device.listener.port()));
+	ux::TelemetryRecorder recorder;
+	recorder.setSession(&session);
+	recorder.setFile(path);
+	recorder.setPaths({QLatin1String(voltagePath)});
+	recorder.setInterval(30);
+	recorder.setActive(true);
+	CHECK(session.open() && await([&] { return recorder.recording() && recorder.saved() > 3; }));
+	const auto first = recorder.runId();
+	SlowDriver::failCode = 13;
+	CHECK(await([&] { return recorder.stoppedUtcMs() > 0; }, 15000));
+	QTest::qWait(1000);
+	const auto moved = QDateTime::currentMSecsSinceEpoch();
+	bool gone = false;
+	CHECK(await([&] { return gone = gone || QFile::rename(path, path + QStringLiteral(".old")); }));
+	SlowDriver::failCode = 0;
+	CHECK(await([&] { return recorder.recording() && recorder.saved() > 3; }, 15000));
+	recorder.setActive(false);
+	CHECK(await([&] { return !recorder.recording(); }));
+	struct Listed { QString run, reason; qint64 utcMs = 0, session = 0; };
+	const auto listed = [&](const QString& file) {
+		std::vector<Listed> out;
+		{
+			auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("moved"));
+			db.setDatabaseName(file);
+			CHECK(db.open());
+			QSqlQuery rows(db);
+			CHECK(rows.exec(QStringLiteral("SELECT r.uuid,e.reason,r.utc,s.key FROM sessions s JOIN runs r ON r.id=s.run JOIN events e ON e.run=s.run AND e.session=s.key AND e.kind='session'")));
+			while (rows.next())
+				out.push_back({rows.value(0).toString(), rows.value(1).toString(), rows.value(2).toLongLong(), rows.value(3).toLongLong()});
+		}
+		QSqlDatabase::removeDatabase(QStringLiteral("moved"));
+		return out;
+	};
+	const auto before = listed(path + QStringLiteral(".old")), after = listed(path);
+	CHECK(before.size() == 1 && before[0].run == first && after.size() == 1);
+	std::printf("moved away: the new file has %s, session %lld, \"%s\", begun %lld ms after\n", after[0].run == first ? "THE OLD RUN" : "another run", after[0].session,
+	            qPrintable(after[0].reason), after[0].utcMs - moved);
+	CHECK(after[0].run != first && recorder.runId() == after[0].run && after[0].session == 1 && after[0].reason == QStringLiteral("admission") && after[0].utcMs >= moved);
+}
+// A break has the reason it began with, though a session that brought nothing lies in it: the disk was full, and the
+// connection went before the first reading after that. A stop comes before a lost connection; and that it may be another
+// device since is said where any of them says so.
+void reasonsOfABreak(const QString& root)
+{
+	const auto folder = QFileInfo(root).canonicalFilePath(), file = QStringLiteral("reasons.sqlite");
+	Writer run(folder, file, 0, 2, QStringLiteral("Run"));
+	CHECK(run.starts() && run.reads(10));
+	const auto begins = [&run](const char* why, const char* connection, int readings) {
+		run.session.reason = QLatin1String(why);
+		run.session.nativeSession = QLatin1String(connection);
+		run.sequence += 20;
+		return run.begins() && (!readings || run.reads(readings));
+	};
+	CHECK(begins("stopped:full", "1", 0) && begins("connection", "1", 10));
+	CHECK(begins("connection", "1", 0) && begins("stopped:locked", "1", 0) && begins("connection", "1", 10));
+	CHECK(begins("connection", "2", 0) && begins("values", "2", 10) && run.ends());
+	ManyTraces traces(folder);
+	CHECK(traces.open(file) && traces.settled() && traces.runs().size() == 1 && traces.add(Writer::number).isEmpty() && traces.settled());
+	const auto entry = traces.runs()[0].toMap();
+	const auto breaks = entry.value(QStringLiteral("breaks")).toList();
+	const auto& pauses = traces.watchTraces().pauses();
+	const std::pair<const char*, bool> wanted[] = {{"the disk was full", true}, {"another program held the file", true},
+	                                               {"no connection; the device says no ID, so it may be another one since", false}};
+	CHECK(breaks.size() == 3 && pauses.size() == 3);
+	bool good = true;
+	for (int i = 0; i < 3; ++i) {
+		const auto one = breaks[i].toMap();
+		const auto& band = pauses[std::size_t(i)];
+		std::printf("a break: \"%s\"%s; its band: \"%s\"%s\n", qPrintable(one.value(QStringLiteral("why")).toString()), one.value(QStringLiteral("wrong")).toBool() ? ", wrong" : "",
+		            qPrintable(band.why), band.wrong ? ", wrong" : "");
+		good = good && one.value(QStringLiteral("why")).toString() == QLatin1String(wanted[i].first) && one.value(QStringLiteral("wrong")).toBool() == wanted[i].second &&
+		       band.why == QLatin1String(wanted[i].first) && band.wrong == wanted[i].second;
+	}
+	CHECK(good && entry.value(QStringLiteral("wrongs")).toInt() == 2);
+}
+// Two devices without an ID, the connection opened by the program itself and not by the session: at which address nobody
+// has said, so what is connected next is another run, though it may be the same place. On one connection it is one run.
+void namelessByHand(const QString& root)
+{
+	Device one(nullptr), other(nullptr);
+	ux::TelemetrySession session;
+	ux::TelemetryRecorder recorder;
+	recorder.setSession(&session);
+	recorder.setFile(QDir(QFileInfo(root).canonicalFilePath()).filePath(QStringLiteral("by-hand.sqlite")));
+	recorder.setPaths({QLatin1String(voltagePath)});
+	recorder.setInterval(100);
+	recorder.setActive(true);
+	QStringList runs;
+	for (auto* device : {&one, &other, &one}) {
+		CHECK(session.connection()->connectTcpReference(QStringLiteral("127.0.0.1"), device->listener.port()));
+		CHECK(await([&] { return recorder.recording() && recorder.saved() > 3; }, 20000));
+		runs << recorder.runId();
+		recorder.setPaths({QLatin1String(voltagePath), QLatin1String(modePath)});
+		const auto saved = recorder.saved();
+		CHECK(await([&] { return recorder.recording() && recorder.saved() > saved + 3; }, 20000) && recorder.runId() == runs.last());
+		recorder.setPaths({QLatin1String(voltagePath)});
+		// Between two requests: one that is under way would have to be settled at the same address.
+		bool gone = false;
+		CHECK(await([&] {
+			if (!gone && !session.connection()->busy()) {
+				gone = true;
+				session.connection()->disconnect();
+			}
+			return gone && !session.connected() && !recorder.recording();
+		}));
+	}
+	std::printf("three connections made by hand: %d runs\n", int(QSet<QString>(runs.cbegin(), runs.cend()).size()));
+	CHECK(runs.removeDuplicates() == 0);
+	recorder.setActive(false);
 }
 // A device that says no ID is taken for the one from before the break at the same address and with the same description,
 // for else all before it would be gone from the plot; that it may be another is said wherever the break is, and each
@@ -3470,7 +3606,7 @@ void recordedElsewhere(const QString& root)
 		CHECK(await([&] { return !look.writing() && !run().value(QStringLiteral("elsewhere")).toBool(); }, 15000));
 		std::printf("  and then: \"%s\", \"%s\"\n", qPrintable(run().value(QStringLiteral("title")).toString()), qPrintable(run().value(QStringLiteral("detail")).toString()));
 		CHECK(run().value(QStringLiteral("unclean")).toBool() == !ends &&
-		      run().value(QStringLiteral("detail")).toString().startsWith(QStringLiteral("Cut short: program or computer stopped. All until ")) == !ends);
+		      run().value(QStringLiteral("detail")).toString().startsWith(QStringLiteral("Cut short: nothing was written after ")) == !ends);
 	}
 }
 // The other program: a reading every 50 ms until nobody speaks to it any more.
@@ -3714,6 +3850,9 @@ int main(int argc, char** argv)
 	    {"breaks", inFolder(breaks)},
 	    {"stopped", inFolder(stoppedByItself)},
 	    {"nameless", inFolder(nameless)},
+	    {"by-hand", inFolder(namelessByHand)},
+	    {"moved", inFolder(movedAway)},
+	    {"reasons", wholly(inFolder(reasonsOfABreak))},
 	    {"elsewhere", inFolder(recordedElsewhere)},
 	    {"back", ofMany(backAndForth)},
 	    {"one", ofMany([](const ManyValues& of) { goneWhileRead(of, false); })},
@@ -3745,6 +3884,7 @@ int main(int argc, char** argv)
 	    {"panel-laid", inFolder(panelLaid)},
 	    {"panel-changes", inFolder(panelChanges)},
 	    {"panel-folds", inFolder(panelFolds)},
+	    {"panel-sessions", inFolder(panelSessions)},
 	    {"panel-basic", inFolder(panelStyles)},
 	    {"panel-fusion", inFolder(panelStyles)},
 	    {"slowfile", inFolder(slowFile)},

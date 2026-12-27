@@ -230,11 +230,7 @@ protected:
     // The run this program goes on with when its device is back: open in the file, and not one that
     // ended unexpectedly. May still change.
     // stopped: why it is not written though the device is there, "the disk is full".
-    void setOpenRun(const QString& runId, const QString& stopped = {})
-    {
-        openRun_ = runId;
-        openStop_ = stopped;
-    }
+    void setOpenRun(const QString& runId, const QString& stopped = {});
     // The run another program is writing now, "" without one. May still change.
     QString runElsewhere() const { return elsewhere_; }
     // Reads through another's reader from now on, kept for as long as this does.

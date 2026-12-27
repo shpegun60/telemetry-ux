@@ -2,12 +2,15 @@
 #include <Telemetry/Recording/RecordingStore.hpp>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QCryptographicHash>
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QEvent>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QPointer>
+#include <QtCore/QProcess>
+#include <QtCore/QSysInfo>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
@@ -785,6 +788,69 @@ void otherValues(const QString& root)
             CHECK(run.goesOnFrom==part.goesOnFrom);
         }
 }
+// Who writes a recording is said by the lock beside it. A writer that was killed leaves its own there, and it is no
+// writer: not when its number is another program's by now, and not when the folder was copied to another computer. What a
+// program of another computer still does nobody here can know, so it is believed while the readings are recent.
+void whoWrites(const QString& root)
+{
+    auto c=context(root,QStringLiteral("devices/source_1/recordings/who-writes.sqlite"));
+    c.initialSession.monotonicNs=0;
+    {
+        RecordingStore store;
+        CHECK(store.start(c)&&waitFor([&]{return store.progress().state==RecordingStore::State::Recording;}));
+        for(int i=1;i<=3;++i){auto one=frame(i,1);one.completedNs=i*1'000'000'000LL;one.startedNs=one.completedNs-1;CHECK(store.submit(one)==RecordingStore::Submission::Queued);}
+        CHECK(store.stop()&&waitFor([&]{return store.progress().state==RecordingStore::State::Finished;}));
+    }
+    const auto path=QDir(c.folder).filePath(c.file);
+    // Left open, its newest reading so many seconds ago and the one before it so many before that.
+    const auto last=[&](int ago,int before=1) {
+        Db db(path);
+        const auto utc=QDateTime::currentMSecsSinceEpoch()-ago*1000LL;
+        db.exec(QStringLiteral("UPDATE runs SET state='open',utc=%1").arg(utc-100'000'000));
+        db.exec(QStringLiteral("UPDATE batches SET end_ns=%1 WHERE sequence=3").arg(100'000'000LL*1'000'000));
+        db.exec(QStringLiteral("UPDATE batches SET end_ns=%1 WHERE sequence=2").arg((100'000'000LL-before*1000LL)*1'000'000));
+    };
+    const auto locks=[&](qint64 process,const QString& name,const QString& host) {
+        QFile lock(path+QStringLiteral(".lock"));
+        const auto text=QStringLiteral("%1\n%2\n%3\na-machine\na-start\n").arg(process).arg(name,host).toUtf8();
+        CHECK(lock.open(QIODevice::WriteOnly)&&lock.write(text)==text.size());
+    };
+    const auto here=QSysInfo::machineHostName(),own=QFileInfo(QCoreApplication::applicationFilePath()).completeBaseName();
+    RecordingHistory reader;
+    const auto is=[&](const char* what,HistoryWriter wanted) {
+        auto q=request(c);q.mode=HistoryRequest::Mode::Catalog;
+        const auto result=read(reader,q);
+        constexpr const char* words[]={"nobody","this program","another program"};
+        if(result.writer!=wanted)std::printf("%s: %s, and it is %s\n",what,words[int(result.writer)],words[int(wanted)]);
+        CHECK(result.error.isEmpty()&&result.runs.size()==1&&result.writer==wanted);
+    };
+    last(5);
+    is("no lock",HistoryWriter::None);
+    locks(4711,QStringLiteral("logger"),QStringLiteral("another-computer"));
+    is("on another computer, a reading five seconds ago",HistoryWriter::Another);
+    last(3600);
+    is("a folder from another computer, an hour old",HistoryWriter::None);
+    last(3600,1800);
+    is("on another computer, a reading every half an hour",HistoryWriter::Another);
+    last(6*3600,1800);
+    is("and that had ended six hours ago",HistoryWriter::None);
+    QProcess other;
+    other.start(QCoreApplication::applicationFilePath(),{QStringLiteral("--waits")});
+    CHECK(other.waitForStarted()&&other.processId()>0);
+    locks(other.processId(),own,here);
+    is("a program that waits for its device since six hours",HistoryWriter::Another);
+    last(5);
+    is("the same with readings",HistoryWriter::Another);
+    locks(other.processId(),QStringLiteral("killed-long-ago"),here);
+    is("another program under the number of a killed one",HistoryWriter::None);
+    locks(QCoreApplication::applicationPid(),own,here);
+    is("this one",HistoryWriter::ThisProgram);
+    locks(other.processId(),own,here);
+    other.closeWriteChannel();
+    CHECK(other.waitForFinished());
+    is("a program that has ended",HistoryWriter::None);
+    CHECK(QFile::remove(path+QStringLiteral(".lock")));
+}
 // A folder deep in the file system records and reads back like any other.
 // Its root alone passes MAX_PATH (260), so the database, its lock and every
 // sidecar SQLite derives from its name (-wal, -shm, -journal) lie past it on
@@ -1171,13 +1237,15 @@ void releasing(const RecordingContext& parameters)
 int main(int argc,char** argv)
 {
     QCoreApplication app(argc,argv);qInstallMessageHandler(messages);
+    // Another program, for whoWrites(): it is there until it is let go.
+    if(app.arguments().value(1)==QStringLiteral("--waits")){QFile in;return in.open(stdin,QIODevice::ReadOnly)&&in.readAll().isEmpty()?0:1;}
     CHECK(QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE")));
     QTemporaryDir root(QDir::currentPath()+QStringLiteral("/history-project-XXXXXX"));CHECK(root.isValid());
     if(!root.isValid())return 1;
     const auto parameters=context(root.path());fixture(parameters);
     const auto databasePath=QDir(parameters.folder).filePath(parameters.file);const auto before=digest(databasePath);
     ranges(parameters);catalogue(parameters);cursor(parameters);refusals(parameters);CHECK(digest(databasePath)==before);live(root.path());declared(root.path());categorical(root.path());categoricalBoundaries(root.path());
-    memberCatalogue(root.path());legacyFile(root.path());fullList(root.path());runsApart(root.path());otherValues(root.path());deepFolder(root.path());
+    memberCatalogue(root.path());legacyFile(root.path());fullList(root.path());runsApart(root.path());whoWrites(root.path());otherValues(root.path());deepFolder(root.path());
     reuse(parameters);superseding(root.path());purgedAtDelivery(parameters);destroyedWithResultPosted(parameters);columns(parameters,root.path());releasing(parameters);CHECK(digest(databasePath)==before);
     QCoreApplication::processEvents();CHECK(warnings==0);
     std::printf("history-reader: %d checks, %d failures, %d Qt warnings\n",checks,failures,warnings);return failures?1:0;

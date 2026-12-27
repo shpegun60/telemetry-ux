@@ -256,4 +256,5 @@ void panelLaid(const QString& folder);
 void panelChanges(const QString& folder);
 void panelFolds(const QString& folder);
 void panelStyles(const QString& folder);
+void panelSessions(const QString& folder);
 } // namespace bench

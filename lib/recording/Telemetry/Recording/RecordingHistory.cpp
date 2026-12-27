@@ -4,6 +4,7 @@
 #include "RecordingSql.hpp"
 #include "RecordingTable.hpp"
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDateTime>
 #include <QtCore/QDeadlineTimer>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
@@ -26,6 +27,7 @@
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -74,26 +76,45 @@ QString checkedPath(const HistoryRequest& request)
         if (linkedComponent(path + QLatin1String(suffix))) fail(QStringLiteral("A SQLite history sidecar is linked."));
     return path;
 }
+// The program that has this number now, called as QLockFile writes it into its file; "" where that cannot be
+// known, nothing where there is none.
+std::optional<QString> programOf(qint64 process)
+{
+#ifdef Q_OS_WIN
+    const auto other = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(process));
+    if (!other) return GetLastError() == ERROR_ACCESS_DENIED ? std::optional(QString()) : std::nullopt;
+    DWORD code = 0, length = 32768;
+    std::vector<wchar_t> image(length);
+    const bool runs = GetExitCodeProcess(other, &code) && code == STILL_ACTIVE;
+    const bool named = runs && QueryFullProcessImageNameW(other, 0, image.data(), &length);
+    CloseHandle(other);
+    if (!runs) return std::nullopt;
+    return named ? QFileInfo(QString::fromWCharArray(image.data(), int(length))).completeBaseName() : QString();
+#else
+    if (::kill(pid_t(process), 0) != 0 && errno != EPERM) return std::nullopt;
+    auto image = QFile::symLinkTarget(QStringLiteral("/proc/%1/exe").arg(process));
+    if (const auto gone = QStringLiteral(" (deleted)"); image.endsWith(gone)) image.chop(gone.size());
+    return image.section(u'/', -1);
+#endif
+}
 // Whose lock lies beside the file, if it is held: a program that was ended leaves its own
 // behind, and is no writer. It is looked at and never taken: that would be in a writer's way.
-HistoryWriter writerOf(const QString& path)
+// lately: whether something was written a short time ago, for a writer of whom nobody here can know more.
+HistoryWriter writerOf(const QString& path, const std::function<bool()>& lately)
 {
     qint64 process = 0;
     QString host, name;
     if (const QLockFile lock(extendedLengthPath(path) + QStringLiteral(".lock")); !lock.getLockInfo(&process, &host, &name) || process <= 0)
         return HistoryWriter::None;
-    // In a folder of the network: whether a program of another computer still runs nobody here knows.
-    if (!host.isEmpty() && host.compare(QSysInfo::machineHostName(), Qt::CaseInsensitive) != 0) return HistoryWriter::Another;
+    const auto perhaps = [&] { return lately() ? HistoryWriter::Another : HistoryWriter::None; };
+    // In a folder of the network, or one that was copied: whether a program of another computer still runs nobody here knows.
+    if (!host.isEmpty() && host.compare(QSysInfo::machineHostName(), Qt::CaseInsensitive) != 0) return perhaps();
     if (process == QCoreApplication::applicationPid()) return HistoryWriter::ThisProgram;
-#ifdef Q_OS_WIN
-    const auto other = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(process));
-    DWORD code = 0;
-    const bool runs = other ? GetExitCodeProcess(other, &code) && code == STILL_ACTIVE : GetLastError() == ERROR_ACCESS_DENIED;
-    if (other) CloseHandle(other);
-#else
-    const bool runs = ::kill(pid_t(process), 0) == 0 || errno == EPERM;
-#endif
-    return runs ? HistoryWriter::Another : HistoryWriter::None;
+    const auto program = programOf(process);
+    if (!program) return HistoryWriter::None;
+    if (program->isEmpty() || name.isEmpty()) return perhaps();
+    // Another one has got the number since.
+    return program->compare(name, pathCase) == 0 ? HistoryWriter::Another : HistoryWriter::None;
 }
 // The code a recording of the older form fails with (HistoryResult::oldPaths).
 constexpr QLatin1StringView oldPathsCode{"old-paths"};
@@ -264,6 +285,18 @@ void goingOn(QSqlDatabase& db, const QVector<qint64>& keys, const QVector<QStrin
             2 * away <= 5 * std::max(stepOf(db, keys[i], runs[before].session, true), stepOf(db, keys[i], runs[i].session, false)))
             runs[i].goesOnFrom = runs[before].session;
     }
+}
+// Whether the newest reading of a run is of a short time ago, by how often it is read.
+bool writtenLately(QSqlDatabase& db, const HistoryRun& run)
+{
+    constexpr qint64 shortMs = 10 * 60 * 1000;
+    auto last = run.sessionUtcMs;
+    qint64 step = 0;
+    if (run.hasSamples) {
+        last = run.utcMs + (run.lastSampleNs - run.monotonicOriginNs) / 1'000'000;
+        step = stepOf(db, scalar(db, QStringLiteral("SELECT id FROM runs WHERE uuid=?"), {run.runId}).toLongLong(), run.session, true) / 1'000'000;
+    }
+    return QDateTime::currentMSecsSinceEpoch() - last <= std::max(shortMs, 3 * step);
 }
 // Every run and session, newest first, as the Catalog's series are ordered. Their times come
 // from the ends of batch_end: every completed request left at least one sample. The runs'
@@ -1256,8 +1289,8 @@ void HistoryReader::run(const std::shared_ptr<Shared>& shared, HistoryReader* ow
                 job->written.store(part == detail::TableWork::Part::Written, std::memory_order_relaxed);
             }
             else readHistory(open.db, std::move(request), job->cancelled, result);
-            if (std::any_of(result.runs.cbegin(), result.runs.cend(), [](const HistoryRun& run) { return run.state == u"open"; }))
-                result.writer = writerOf(open.path);
+            if (const auto begun = std::find_if(result.runs.cbegin(), result.runs.cend(), [](const HistoryRun& run) { return run.state == u"open"; }); begun != result.runs.cend())
+                result.writer = writerOf(open.path, [&] { return writtenLately(open.db, *begun); });
             if (!open.db.rollback()) fail(open.db.lastError()); // end read snapshot, never commit writes
             open.used.start();
         } catch (const ReadFailure& error) {

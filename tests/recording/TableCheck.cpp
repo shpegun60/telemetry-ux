@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <limits>
 #include <map>
@@ -397,6 +398,15 @@ void kinds()
     CHECK(done.result.error.isEmpty() && rows.size() > 1000 && rows[0][2] == QStringLiteral("room/Mode") && rows[0][3] == QStringLiteral("T, inside"));
     against(made, rows, made.runs[0], {QStringLiteral("room/Mode"), QStringLiteral("room/Temperature")}, table.fromUtcNs, table.throughUtcNs, "a part of it");
 
+    // A request that was sent before the last one of them, and ended after the time is over: it is no row, and none is said.
+    table = made.table(QStringLiteral("edge.csv"));
+    table.runId = made.runs[0];
+    table.columns = {{QStringLiteral("room/Temperature")}};
+    table.throughUtcNs = start + 300'017'000'000;
+    done = write(reader, consumer, table);
+    CHECK(done.result.error.isEmpty() && !done.about && done.result.rows == done.counted);
+    against(made, read(table.target), made.runs[0], {QStringLiteral("room/Temperature")}, 0, table.throughUtcNs, "up to a moment between two");
+
     // The newest without its name, which is still written: up to this moment.
     table = made.table(QStringLiteral("newest.csv"));
     table.columns = {{QStringLiteral("room/Temperature")}};
@@ -448,7 +458,14 @@ void kinds()
     table.runId = made.runs[0];
     table.columns = {{QStringLiteral("room/Nothing")}};
     done = write(reader, consumer, table);
-    CHECK(done.result.error.isEmpty() && done.result.rows == 0 && done.result.bytes == 0 && mine());
+    CHECK(done.result.error == QStringLiteral("room/Nothing is not in this run") && mine());
+    // One name of several is wrong: that is said and no table is made of the others.
+    table.columns = {{QStringLiteral("room/Temperature")}, {QStringLiteral("room/Presure")}, {QStringLiteral("room/Heatin")}};
+    CHECK(write(reader, consumer, table).result.error == QStringLiteral("room/Presure and room/Heatin are not in this run") && mine());
+    table.everyRun = true;
+    table.columns = {{QStringLiteral("room/Late")}, {QStringLiteral("a")}, {QStringLiteral("b")}, {QStringLiteral("c")}, {QStringLiteral("d")}, {QStringLiteral("e")}};
+    CHECK(write(reader, consumer, table).result.error == QStringLiteral("a, b, c and 2 more are not in this recording") && mine());
+    table.everyRun = false;
     table.columns.clear();
     table.fromUtcNs = start + 350'000'000'000;
     table.throughUtcNs = start + 360'000'000'000;
@@ -460,7 +477,70 @@ void kinds()
     table.target.clear();
     CHECK(!write(reader, consumer, table).begun);
     CHECK(made.store.stop() && reaches(made.store, RecordingStore::State::Finished));
-    CHECK(QDir(made.folder).entryList({QStringLiteral("*.csv*")}, QDir::Files).size() == 6);
+    CHECK(QDir(made.folder).entryList({QStringLiteral("*.csv*")}, QDir::Files).size() == 7);
+}
+
+// A table takes the place of a table, and of no recording: not of the one it is made of, by whatever name, not of another,
+// nor of what lies beside one; nor of any other database. Each stays as it was, and it is said why.
+void neverOverARecording()
+{
+    const QTemporaryDir folder;
+    CHECK(folder.isValid());
+    Made made(QFileInfo(folder.path()).canonicalFilePath());
+    const auto at = [&](const QString& name) { return QDir(made.folder).filePath(name); };
+    const auto bytesOf = [](const QString& path) { QFile file(path); return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray(); };
+    CHECK(made.starts(0, 3));
+    for (int i = 0; i < 200; ++i) CHECK(made.request(1, 10 + i * 100, {0, 1, 2}));
+    CHECK(made.store.stop() && reaches(made.store, RecordingStore::State::Finished));
+    const auto recording = bytesOf(made.path());
+    CHECK(QFile::copy(made.path(), at(QStringLiteral("another.sqlite"))) && QFile::copy(made.path(), at(QStringLiteral("named.csv"))));
+    std::filesystem::create_hard_link(made.path().toStdWString(), at(QStringLiteral("same.csv")).toStdWString());
+    { QFile file(at(QStringLiteral("begins.csv"))); CHECK(file.open(QIODevice::WriteOnly) && file.write(QByteArray("SQLite format 3\0 and what not", 29)) == 29); }
+    { QFile file(at(QStringLiteral("another.sqlite-wal"))); CHECK(file.open(QIODevice::WriteOnly) && file.write("of the other one") == 16); }
+    QStringList targets{made.path(), at(QStringLiteral("another.sqlite")), at(QStringLiteral("named.csv")), at(QStringLiteral("same.csv")),
+                        at(QStringLiteral("begins.csv")), at(QStringLiteral("another.sqlite-wal")), at(QStringLiteral("./sub/../kinds.sqlite"))};
+#ifdef Q_OS_WIN
+    targets << made.path().toUpper();
+#else
+    CHECK(QFile::link(made.path(), at(QStringLiteral("link.csv"))));
+    targets << at(QStringLiteral("link.csv"));
+#endif
+    CHECK(QDir(made.folder).mkdir(QStringLiteral("sub")));
+    HistoryReader reader;
+    QObject consumer;
+    const auto refused = QStringLiteral("it is a recording or another database, and a table does not take its place; give the table another name");
+    const auto tried = [&](const char* when) {
+        for (const auto& target : std::as_const(targets)) {
+            const auto before = bytesOf(target);
+            auto table = made.table(QStringLiteral("x"));
+            table.target = target;
+            const auto done = write(reader, consumer, table);
+            const bool whole = bytesOf(target) == before && bytesOf(made.path()) == recording;
+            if (done.result.error != refused || !whole)
+                std::printf("%s, over %s: \"%s\", %s\n", when, qPrintable(QFileInfo(target).fileName()), qPrintable(done.result.error), whole ? "it is whole" : "IT IS GONE");
+            CHECK(done.result.error == refused && whole);
+        }
+    };
+    tried("nobody has it open");
+    // And nothing half made is left of any of them.
+    CHECK(QDir(made.folder).entryList({QStringLiteral("*.csv*")}, QDir::Files | QDir::Hidden).size() == (targets.contains(at(QStringLiteral("link.csv"))) ? 4 : 3));
+    // It goes on being recorded, by this program: the looking takes nothing from its writer.
+    CHECK(made.starts(1, 3) && made.request(1, 10, {0, 1, 2}) && written(made.store));
+    targets = {made.path(), at(QStringLiteral("same.csv")), made.path() + QStringLiteral("-wal"), made.path() + QStringLiteral(".lock")};
+    for (const auto& target : std::as_const(targets)) {
+        auto table = made.table(QStringLiteral("x"));
+        table.target = target;
+        CHECK(write(reader, consumer, table).result.error == refused);
+        CHECK(made.request(1, 1000 + double(made.sequence) * 100, {0, 1, 2}) && written(made.store));
+    }
+    CHECK(made.store.stop() && reaches(made.store, RecordingStore::State::Finished));
+    {
+        Db db(made.path());
+        auto whole = db.exec(QStringLiteral("PRAGMA integrity_check"));
+        CHECK(whole.next() && whole.value(0).toString() == QStringLiteral("ok"));
+        auto rows = db.exec(QStringLiteral("SELECT count(*) FROM batches"));
+        CHECK(rows.next() && rows.value(0).toInt() == 205);
+    }
 }
 
 // A long recording: one value, and four beside it now and then. Made by statements, for the store writes what it is
@@ -565,6 +645,16 @@ void longOne(qint64 readings)
     CHECK(waitFor([&] { return ended.has_value(); }, 600'000) && ended->cancelled && ended->rows == 0);
     CHECK(waitFor([&] { return QDir(made.folder).entryList({QStringLiteral("cancelled*")}, QDir::Files).isEmpty(); }, 1000));
     CHECK(QFileInfo(QDir(made.folder).filePath(QStringLiteral("long.csv"))).size() == size);
+    // A recording is begun at that place while the table is on its way: it stays, and the table is not made.
+    table.target = QDir(made.folder).filePath(QStringLiteral("begun.csv"));
+    const auto begun = QByteArray("SQLite format 3\0", 16) + QByteArray(84, ' ');
+    ended.reset();
+    CHECK(reader.write(&consumer, table, [&](double, qint64) {
+                           QFile file(table.target);
+                           if (!file.exists()) CHECK(file.open(QIODevice::WriteOnly) && file.write(begun) == begun.size());
+                       }, [&](HistoryResult value) { ended = std::move(value); }));
+    CHECK(waitFor([&] { return ended.has_value(); }, 600'000) && ended->error.startsWith(QStringLiteral("it is a recording or another database, ")));
+    { QFile file(table.target); CHECK(file.open(QIODevice::ReadOnly) && file.readAll() == begun); }
     // Cancelled when it is written, and before that is heard: it is there, and said to be.
     table.target = QDir(made.folder).filePath(QStringLiteral("late.csv"));
     table.throughUtcNs = made.startedUtcMs * 1'000'000 + 100'000'000'000;
@@ -593,6 +683,7 @@ int main(int argc, char** argv)
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     QCoreApplication application(argc, argv);
     kinds();
+    neverOverARecording();
     longOne(std::max<qint64>(20'000, qEnvironmentVariable("TELEMETRY_TABLE_ROWS", QStringLiteral("150000")).toLongLong()));
     std::printf("Recording tables: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

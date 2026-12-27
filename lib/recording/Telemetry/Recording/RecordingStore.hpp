@@ -207,6 +207,10 @@ namespace detail {
 // no recording or does not exist included, is Fine here and judged by the open.
 enum class FileVerdict { Fine, Older, Newer };
 FileVerdict recordingFileVerdict(const QString& path);
+// NOT API, and may change or go: whether a SQLite database is there, a recording or any other, or
+// what lies beside one (-wal, -shm, -journal, .lock). A file by its content, so by whatever name or
+// link: nothing else that is written takes its place.
+bool holdsDatabase(const QString& path);
 // NOT API, and may change or go: for this library's own checks, which can reach
 // installed headers only. Run by the worker after it has published its end and told
 // the owner, and before its thread returns - the window in which a run is over and
