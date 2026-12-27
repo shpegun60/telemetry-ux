@@ -8,7 +8,6 @@
 #include "RecordedValues.hpp"
 #include <Telemetry/Recording/LocalPath.hpp>
 #include <Telemetry/Telling.hpp>
-#include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/ValueReader.hpp>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
@@ -163,7 +162,7 @@ public:
 		context.startedUtcMs = since_.utcMs;
 		context.monotonicOriginNs = origin_ = since_.monotonicNs;
 		context.initialSession = std::move(session);
-		recorded_ = {device_, native_, fingerprint_, folder, name};
+		recorded_ = {device_, fingerprint_, folder, name};
 		return begun_ = owner_.store_.start(std::move(context));
 	}
 
@@ -209,12 +208,10 @@ public:
 		if (std::exchange(begun_, false) && held_.isEmpty())
 			since_ = WatchTimestamp::now();
 	}
-	// What is being written is of this device and to this file. One that does not say which it
-	// is may be another after a break: each of its connections is a run of its own.
+	// What is being written is of this device and to this file.
 	[[nodiscard]] bool same(const QString& folder, const QString& name) const
 	{
-		return sameFile(folder, name) && recorded_.fingerprint == fingerprint_ &&
-		       sameDevice({.id = recorded_.device}, {.id = device_}, recorded_.native == native_) == SameDevice::Yes;
+		return recorded_ == Run{device_, fingerprint_, folder, name};
 	}
 	[[nodiscard]] bool sameFile(const QString& folder, const QString& name) const
 	{
@@ -228,9 +225,9 @@ private:
 	}
 	struct Run {
 		QString device;
-		quint32 native = 0; // the connection's session
 		quint64 fingerprint = 0;
 		QString folder, name;
+		bool operator==(const Run& other) const = default;
 	};
 	TelemetryRecorder& owner_;
 	QVector<RecordedField> fields_;

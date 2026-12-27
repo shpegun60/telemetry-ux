@@ -18,7 +18,6 @@ took the second for the first:
 - A value typed for the first and not applied stood in *Details* of the second as an edit of its own. One press on *Apply* wrote it into the second device. So it
   was with a write that had got no answer, with the arguments of a Command or a Service, and with a text that waited in a row of the Watchlist.
 - Polling that the lost connection had stopped began on the second device by itself.
-- A `TelemetryRecorder` went on in the same run with another device, where the devices do not say who they are.
 
 The library knew a device by its description, which two of one kind have in common. Now it asks the device's ID, from its identity file
 ([Which device it is](doc/QmlElements.md#which-device-it-is)):
@@ -27,8 +26,8 @@ The library knew a device by its description, which two of one kind have in comm
 - **Another ID**: nothing of the first one comes along. What was typed for it is in the Log once, with its name: "control/Setpoint = 2000, typed for Pump 3 and not
   sent; this is Pump 4".
 - **No ID**, as with many a board on a bench: it may be the same device and may not. *Details* shows what this one holds, and beside it "Typed before the break:
-  2000 · this device does not say which one it is", with *Put it in*. Nothing is written before that and *Apply*. Polling waits for *Start*, and each connection
-  is a run of its own in a recording. Give your devices an ID, and all of it goes on by itself.
+  2000 · this device does not say which one it is", with *Put it in*. Nothing is written before that and *Apply*. Polling waits for *Start*.
+  Give your devices an ID, and all of it goes on by itself.
 
 And polling comes back at last when a Field stood in *Details* as the connection was lost: it said that it would and did not.
 

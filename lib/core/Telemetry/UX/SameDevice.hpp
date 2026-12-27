@@ -10,8 +10,8 @@
  * - the device's ID, from its identity file, says which physical device it is;
  * - the port or the address says where it is connected. Boards change places on one COM6.
  *
- * Whoever keeps something of a device over a break - what was typed for it, polling, a
- * recording - asks sameDevice() when a device is there again, and decides nothing by a
+ * Whoever keeps something of a device over a break that can act on one - what was typed for
+ * it, polling - asks sameDevice() when a device is there again, and decides nothing by a
  * fingerprint or an address (doc/QmlElements.md, "Which device it is"). May still change.
  */
 #ifndef TELEMETRY_UX_SAME_DEVICE_HPP
