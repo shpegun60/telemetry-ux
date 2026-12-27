@@ -520,6 +520,7 @@ void leftAlone()
 		Program p;
 		CHECK(p.connects());
 		(void)p.change(settings);
+		(void)p.change(capture);
 		QQmlEngine engine;
 		QQmlComponent own(&engine);
 		own.setData("import QtQml\nimport Telemetry\nQtObject { property QtObject dev; property Connections heard: Connections { target: dev.files; function onAsked() {} } }", {});
@@ -528,7 +529,7 @@ void leftAlone()
 		if (!qml)
 			QObject::connect(&p.files, &Files::asked, asker.get(), [] {});
 		p.ended.clear();
-		CHECK(p.files.replaceCopy(settings) && p.files.open(events) && !p.files.question().isEmpty());
+		CHECK(p.files.replaceCopy(settings) && p.files.replaceCopy(capture) && !p.files.question().isEmpty());
 		asker.reset();
 		CHECK(await([&] { return p.files.question().isEmpty(); }, 2000));
 		std::printf("  %s\n", qPrintable(p.files.problem()));

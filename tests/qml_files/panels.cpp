@@ -956,7 +956,7 @@ void downloaded()
 	shown.size(1200, 480);
 	shown.open(files::week);
 	shown.press(shown.tabs()[0], Qt::RightButton);
-	CHECK(shown.menuItems("fileTabMenu") == QStringList({QStringLiteral("Close"), QStringLiteral("Close others"), QStringLiteral("Close tabs to the right"), QStringLiteral("Close all"),
+	CHECK(shown.menuItems("fileTabMenu") == QStringList({QStringLiteral("Close"), QStringLiteral("Close others (only one tab)"), QStringLiteral("Close tabs to the right (none to the right)"), QStringLiteral("Close all"),
 	                                                     QStringLiteral("Read again from the device"), QStringLiteral("Download…"), QStringLiteral("Copy path"), QStringLiteral("Copy local path"),
 	                                                     QStringLiteral("Show in folder"), QStringLiteral("Open in another program")}));
 	shown.picture(QStringLiteral("menu-tab"));
