@@ -86,6 +86,15 @@ between two looks, a recording that has grown is read whole again and that read 
 every look. A state's readings are counted right though one comes as they are read, and of one that
 changes at every reading it is said that not all is there. The saved table begins with the mark of UTF-8.
 
+What is saved of a recording is every reading, whatever is drawn: of a long run from a slow disk the plot says how far it is and
+has *Cancel*, which leaves nothing; a history writes it for a program that asks, whole, of some values, or between two times, a
+`Date` and a number; one at a time, each refusal in words; and what goes away while two are written leaves no file. The table is
+what is drawn where it is drawn, also of a value of another run laid over the one shown, from the start of each and on the time of
+day, and of every run.
+
+In the panel's lists the row one stands on stays while a run comes above it, and Enter takes that run; a list scrolled with the
+wheel stays where it is while runs and values come; and one that is opened again shows the row that is marked.
+
 The list of runs of a recording that is being written is read again every three seconds; in a
 file whose reading takes longer than that (a driver that waits, put in for this) it is brought up
 to date all the same.

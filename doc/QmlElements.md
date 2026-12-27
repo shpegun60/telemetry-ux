@@ -663,6 +663,14 @@ own: two of one history have their runs, values and zoom apart.
 | `values` | what the run has |
 | `problem` | why it cannot be read |
 
+| Of `TelemetryHistoryPanel` | |
+| --- | --- |
+| `history`, `paths` | as the plot's; `paths` is what is drawn at first, and the person may take it off and draw others. May still change |
+| `title`, `content` | its name; controls of the program's own at the end of its line, written inside it. May still change |
+| `traces` | a `RecordedTraces` of the program's own in the place of the panel's, made in C++. May still change |
+| `plot` | the plot it stands on. May still change |
+| `recordingDetail`, `showInFolderRequested(localPath)` | a line for the tip of the run that is written, and what *Show in folder* asks for. May still change |
+
 `TelemetryHistoryTraces` is the same without the picture, for a plot of one's own.
 
 The exact values are kept, with their units, ranges and enum names, in the file format

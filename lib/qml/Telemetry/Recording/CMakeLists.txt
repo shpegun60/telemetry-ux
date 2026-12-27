@@ -3,11 +3,15 @@
 # import it links neither this nor SQL. MIT.
 # The target's name is short: it stands twice in its deepest object's path, which
 # Windows limits.
+set(_telemetry_ux_recorder_internal HistoryRows.qml HistoryRunPicker.qml HistoryAddValue.qml)
+set(_telemetry_ux_recorder_qml TelemetryHistoryPlot.qml TelemetryHistoryPanel.qml ${_telemetry_ux_recorder_internal})
+# Not to be named by a program: the panel's own parts.
+set_source_files_properties(${_telemetry_ux_recorder_internal} PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
 qt_add_qml_module(telemetry_ux_recorder STATIC NO_PLUGIN NO_CACHEGEN
     URI Telemetry.Recording VERSION 1.0
     IMPORTS Telemetry
     DEPENDENCIES QtQuick
-    QML_FILES TelemetryHistoryPlot.qml
+    QML_FILES ${_telemetry_ux_recorder_qml}
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
     SOURCES RecordedValues.cpp RecordedValues.hpp RecordedTraces.cpp RecordedTraces.hpp
             TelemetryRecorder.cpp TelemetryRecorder.hpp TelemetryHistory.cpp TelemetryHistory.hpp
@@ -36,6 +40,6 @@ install(EXPORT TelemetryUXQmlRecordingTargets NAMESPACE TelemetryUX::
     DESTINATION "${_telemetry_ux_package_dir}")
 install(FILES RecordedValues.hpp RecordedTraces.hpp TableSaver.hpp TelemetryRecorder.hpp TelemetryHistory.hpp
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Telemetry/Recording")
-install(FILES TelemetryHistoryPlot.qml "${CMAKE_CURRENT_BINARY_DIR}/qmldir"
+install(FILES ${_telemetry_ux_recorder_qml} "${CMAKE_CURRENT_BINARY_DIR}/qmldir"
     "${CMAKE_CURRENT_BINARY_DIR}/telemetry_ux_recorder.qmltypes"
     DESTINATION "${TELEMETRY_UX_QML_INSTALL_DIR}/Telemetry/Recording")

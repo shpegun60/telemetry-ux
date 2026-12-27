@@ -22,6 +22,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
 - **A program writes one too:** `past.saveValues("D:/bench/room.csv")` of a [`TelemetryHistory`](doc/QmlElements.md#recording), whole, of some values or between
   two times, with `saving`, `cancelSaving()` and `finished(file, problem)`. In C++, without QML, it is
   [`HistoryReader::write()`](lib/recording/README.md).
+- **What was recorded, as a panel:** `TelemetryHistoryPanel { history: past; paths: ["room/Temperature"] }` is the plot of a recording with its runs to
+  choose from and *+ Value*, as the Telemetry Client's Trend has them.
 - For a `TracePlot` of a program's own that shows a recording: `WatchTraces.saver` says who writes it (`RecordedTraces` does by itself), and
   `saveValuesTo()` then returns when it has begun; what is said comes when it is there. A few readings are waited for, a quarter of a second at most.
 

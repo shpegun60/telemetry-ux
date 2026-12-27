@@ -1452,6 +1452,14 @@ qml Telemetry TelemetryProblemsPanel.qml property var fixFor
 qml Telemetry TelemetryProblemsPanel.qml signal fix(string key)
 qml Telemetry TelemetryProblemsPanel.qml signal goTo(string key)
 qml Telemetry TelemetryRefusal.qml property TelemetrySession session
+qml Telemetry.Recording TelemetryHistoryPanel.qml default property alias content
+qml Telemetry.Recording TelemetryHistoryPanel.qml property alias history
+qml Telemetry.Recording TelemetryHistoryPanel.qml property alias paths
+qml Telemetry.Recording TelemetryHistoryPanel.qml property string recordingDetail
+qml Telemetry.Recording TelemetryHistoryPanel.qml property string title
+qml Telemetry.Recording TelemetryHistoryPanel.qml property var traces
+qml Telemetry.Recording TelemetryHistoryPanel.qml readonly property alias plot
+qml Telemetry.Recording TelemetryHistoryPanel.qml signal showInFolderRequested(string localPath)
 qml Telemetry.Recording TelemetryHistoryPlot.qml function selectAllRuns(): bool
 qml Telemetry.Recording TelemetryHistoryPlot.qml function selectRun(index: int): bool
 qml Telemetry.Recording TelemetryHistoryPlot.qml function showWhole()
@@ -2936,7 +2944,11 @@ qmldir Telemetry internal MoreButton MoreButton.qml
 qmldir Telemetry internal PanelHeader PanelHeader.qml
 qmldir Telemetry internal PanelNotice PanelNotice.qml
 qmldir Telemetry internal ProblemRow ProblemRow.qml
+qmldir Telemetry.Recording TelemetryHistoryPanel 1.0 TelemetryHistoryPanel.qml
 qmldir Telemetry.Recording TelemetryHistoryPlot 1.0 TelemetryHistoryPlot.qml
+qmldir Telemetry.Recording internal HistoryAddValue HistoryAddValue.qml
+qmldir Telemetry.Recording internal HistoryRows HistoryRows.qml
+qmldir Telemetry.Recording internal HistoryRunPicker HistoryRunPicker.qml
 qmldir Telemetry.UX BatchPanel 1.0 BatchPanel.qml
 qmldir Telemetry.UX CapabilityView 1.0 CapabilityView.qml
 qmldir Telemetry.UX Chevron 1.0 Chevron.qml

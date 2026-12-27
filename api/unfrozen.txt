@@ -108,3 +108,7 @@ member Telemetry.Recording Telemetry.Recording/TelemetryHistory * saving*
 member Telemetry.Recording Telemetry.Recording/TelemetryHistory * signal finished(*
 member Telemetry.Recording Telemetry.Recording/TelemetryHistory * method saveValues(*
 member Telemetry.Recording Telemetry.Recording/TelemetryHistory * method cancelSaving(*
+
+# The panel of what was recorded: until its first owner has worked with it. The internal files are its own.
+qml* Telemetry.Recording TelemetryHistoryPanel*
+qmldir Telemetry.Recording internal History*

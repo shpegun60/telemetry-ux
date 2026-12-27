@@ -2191,6 +2191,133 @@ struct Writer {
 		return good && written(store);
 	}
 };
+// The panel's lists while the recording goes on: the row one stands on stays and is the one that is taken, whatever
+// comes above it; a list scrolled with the wheel stands where it is while runs and values come, and opened again it
+// shows the row that is marked.
+void listsStandStill(const QString& root)
+{
+	const auto folder = QFileInfo(root).canonicalFilePath(), file = QStringLiteral("lists.sqlite");
+	const auto recorded = [&](int hour, int numbers) {
+		Writer run(folder, file, hour, numbers, QStringLiteral("Run"));
+		return run.starts() && run.reads(5) && run.ends();
+	};
+	for (int hour = 0; hour < 14; ++hour)
+		CHECK(recorded(hour, 30));
+	QQmlApplicationEngine engine;
+	engine.setInitialProperties({{QStringLiteral("path"), QDir(folder).filePath(file)}});
+	engine.loadData(R"(
+import QtQuick
+import Telemetry
+import Telemetry.Recording
+TelemetryWindow {
+    id: window
+    width: 900; height: 620; visible: true
+    property string path
+    property TelemetryHistory past: TelemetryHistory { id: past; file: window.path }
+    TelemetryHistoryPanel { objectName: "panel"; anchors.fill: parent; history: past; paths: ["load/V0001"] }
+}
+)", QUrl(QStringLiteral("qrc:/lists.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	auto* panel = window->findChild<QQuickItem*>(QStringLiteral("panel"));
+	auto& look = *panel->findChild<ux::TelemetryHistoryTraces*>();
+	const auto settled = [&] { return await([&] { return !look.busy() && !look.loading(); }); };
+	CHECK(QTest::qWaitForWindowExposed(window) && await([&] { return look.runs().size() == 14; }) && settled());
+	const auto part = [&](const char* name) { return window->findChild<QQuickItem*>(QLatin1String(name)); };
+	const auto click = [&](QQuickItem* item) {
+		CHECK(item);
+		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+		QTest::qWait(150);
+	};
+	const auto key = [&](int which) {
+		QTest::keyClick(window, Qt::Key(which));
+		QTest::qWait(60);
+	};
+	const auto wheel = [&](QQuickItem* list, int notches) {
+		for (int i = 0; i < notches; ++i) {
+			QTest::wheelEvent(window, list->mapToScene(QPointF(list->width() / 2, list->height() / 2)).toPoint(), {0, -120});
+			QTest::qWait(30);
+		}
+		QTest::qWait(300);
+	};
+	// The row at the top of a list, and whether the marked one is in sight.
+	const auto top = [](QQuickItem* list) {
+		QQuickItem* item = nullptr;
+		QMetaObject::invokeMethod(list, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(double, 5), Q_ARG(double, list->property("contentY").toDouble() + 2));
+		return item ? item->property("key").toString() : QString();
+	};
+	const auto inSight = [](QQuickItem* list) {
+		auto* item = list->property("currentItem").value<QQuickItem*>();
+		const double y = item ? item->y() - list->property("contentY").toDouble() : -1;
+		return item && y > -1 && y + item->height() < list->height() + 1;
+	};
+	const auto marked = [](QQuickItem* list) {
+		auto* item = list->property("currentItem").value<QQuickItem*>();
+		return item ? item->property("key").toString() : QString();
+	};
+	bool good = true;
+	const auto right = [&](const char* what, bool so) {
+		std::printf("%s: %s\n", what, so ? "yes" : "NO");
+		good = so && good;
+	};
+
+	// The runs, by the keys: three down, and a run comes.
+	click(part("trendRunPicker"));
+	auto* runs = part("trendRuns");
+	CHECK(await([&] { return runs->isVisible() && runs->property("count").toInt() == 14; }));
+	for (int i = 0; i < 3; ++i)
+		key(Qt::Key_Down);
+	const auto stood = marked(runs);
+	CHECK(!stood.isEmpty() && recorded(20, 30));
+	look.refresh();
+	CHECK(await([&] { return runs->property("count").toInt() == 15; }));
+	right("a run came above, the mark stays on its run", marked(runs) == stood);
+	key(Qt::Key_Return);
+	right("Enter takes the run that is marked", await([&] { return look.run().value(QStringLiteral("key")).toString() == stood; }) && settled());
+	// By the wheel: the place stays as a run comes; closed and opened again, the marked one is in sight.
+	click(part("trendRunPicker"));
+	right("the run shown is marked and in sight", marked(runs) == stood && inSight(runs));
+	wheel(runs, 12);
+	const auto place = top(runs);
+	CHECK(!inSight(runs) && recorded(21, 30));
+	look.refresh();
+	CHECK(await([&] { return runs->property("count").toInt() == 16; }));
+	QTest::qWait(100);
+	right("scrolled, the list stays where it is", top(runs) == place);
+	key(Qt::Key_Escape);
+	click(part("trendRunPicker"));
+	right("opened again, the marked run is in sight", marked(runs) == stood && inSight(runs));
+	key(Qt::Key_Escape);
+
+	// The other runs, their list left with Back and come to again.
+	click(part("trendAddValue"));
+	click(part("trendFromAnotherRun"));
+	auto* others = part("trendOtherRuns");
+	CHECK(await([&] { return others->isVisible() && others->property("count").toInt() == 15; }));
+	wheel(others, 12);
+	click(part("trendOtherBack"));
+	click(part("trendFromAnotherRun"));
+	right("the other runs again, the marked one in sight", others->property("currentIndex").toInt() == 0 && inSight(others));
+	key(Qt::Key_Escape);
+
+	// With every run shown a value comes that none had: the values stay where the wheel left them.
+	CHECK(look.selectAllRuns() && settled());
+	click(part("trendAddValue"));
+	auto* values = part("trendValues");
+	CHECK(await([&] { return values->isVisible() && values->property("count").toInt() == 31; }));
+	wheel(values, 8);
+	const auto value = top(values);
+	CHECK(!value.isEmpty() && value != QStringLiteral("load/V0000") && recorded(22, 32));
+	look.refresh();
+	CHECK(await([&] { return values->property("count").toInt() == 33; }));
+	QTest::qWait(100);
+	right("scrolled values stay where they are when one comes", top(values) == value);
+	auto* filter = part("trendValueFilter");
+	filter->setProperty("text", QStringLiteral("V003"));
+	right("another filter begins at its first", await([&] { return values->property("count").toInt() == 2; }) && top(values) == QStringLiteral("load/V0030"));
+	key(Qt::Key_Escape);
+	CHECK(good);
+}
 // The table of a plot is what is drawn, where it is drawn: a value of another run laid over the one shown stands at
 // its own times or at those of this run, as the axis has it, and every run on the time of day.
 void savedAsDrawn(const QString& root)
@@ -3328,6 +3455,7 @@ int main(int argc, char** argv)
 	    {"long", inFolder(longView)},
 	    {"grown", inFolder(grownView)},
 	    {"saved", inFolder(savedMeanwhile)},
+	    {"lists", inFolder(listsStandStill)},
 	    {"drawn", inFolder(savedAsDrawn)},
 	    {"drawn-whole", wholly(inFolder(savedAsDrawn))},
 	    {"slowfile", inFolder(slowFile)},
