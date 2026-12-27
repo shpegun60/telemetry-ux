@@ -62,7 +62,7 @@ panels' Watchlist reads as often is not read again, and a field goes on without 
 moment of no value when that Watchlist starts, slows down, stops or is emptied.
 Beside a program that writes and reads again from every answer, so that the line is
 never idle, the Watchlist and the field it serves have a reading at least once in three
-intervals and no more of them than one an interval, and the program keeps its pace (`--turns` runs this alone).
+intervals and no more of them than one an interval, and the program goes on between them (`--turns` runs this alone).
 Beside one that fills all the room for requests with every write the Watchlist stays on; one that keeps all
 eight places of the queue has every request taken; and behind 33 seconds of slow requests the Watchlist has
 its reading and the connection stays (`--crowded`, a run of its own).

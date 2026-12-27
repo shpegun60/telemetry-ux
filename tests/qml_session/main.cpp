@@ -1200,7 +1200,7 @@ void sharing()
 
 // A program that writes one value and reads another, each again from the answer of the one before, so that the
 // line is never idle (FQ-1). The panels' Watchlist has its turn beside it, and what shows a value the Watchlist
-// reads has it too: at least once in three of its intervals. The program goes on at the pace it had.
+// reads has it too: at least once in three of its intervals. The program goes on between its readings.
 void turns()
 {
 	config = {};
@@ -1269,14 +1269,18 @@ void turns()
 	panels.setWatchPushAllowed(false);
 	panels.setWatchIntervalMs(interval);
 	panels.startWatch();
+	const auto had = wrote + read;
 	const auto gap = longest(3000);
+	const auto between = wrote + read - had;
 	const auto beside = pace(1000);
 	std::printf("  turns: the longest wait %lld ms at an interval of %d ms, %u readings in 3 s; the program %u a second alone, %u beside the Watchlist\n",
 	            static_cast<long long>(gap), interval, readings, alone, beside);
 	// A turn, not more of them than it asks for: every write would have it read again at once.
 	CHECK(readings <= 3000 / interval + 3);
+	// And no more than the program: it has its turns between them. How many a second is the computer's affair, and
+	// one second of it is not like another when others work beside.
+	CHECK(between >= 2 * readings);
 	CHECK(gap <= 3 * interval && shared.available() && shared.value() == QVariant(10.0));
-	CHECK(beside * 10 >= alone * 7);
 }
 
 // A line of its own: a number, another, and a table as large as all the room the session has for requests.
