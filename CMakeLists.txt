@@ -2,6 +2,8 @@
 cmake_minimum_required(VERSION 3.21)
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" TELEMETRY_UX_VERSION LIMIT_COUNT 1)
 project(TelemetryUX VERSION ${TELEMETRY_UX_VERSION} LANGUAGES CXX)
+# A new version in the same build folder is a new configuration: the packages ask for it by its number.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
 # Each builds what it stands on (lib/CMakeLists.txt); any of them alone is a package.
 option(TELEMETRY_UX_BUILD_INSPECTOR "Build the optional Universal Inspector example" OFF)
 option(TELEMETRY_UX_BUILD_CONFIGURATOR "Build and install the reusable Qt/QML view" ON)
