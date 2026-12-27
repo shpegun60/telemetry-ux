@@ -196,9 +196,12 @@ ThemedPane {
         readonly property Item list: lender ? lender.area : ownList.item
 
         // ---- the keys ----
-        // They go with the tab in front, into the list or into the file; once it is laid out, and a menu that was
-        // open has given them back.
-        function toFront() { going.restart() }
+        // They go with the tab in front, into the list or into the file: at once, for the next key is for where this one has
+        // led, and again once it is laid out and a menu that was open has given them back.
+        function toFront() {
+            go()
+            going.restart()
+        }
         function go() {
             // Not away from where somebody types: a program may open a file by itself.
             const now = panel.Window.activeFocusItem
@@ -215,6 +218,7 @@ ThemedPane {
                 toList()
         }
         function toList() {
+            going.stop()
             const other = Panels.listsOf(files).find(each => each.seen)
             if (other)
                 other.enter()
@@ -236,6 +240,7 @@ ThemedPane {
         // An arrow on the tabs: the next one is in front at once, and the keys stay on the tabs.
         function walk(to) {
             at = Math.max(least, Math.min(count - 1, to))
+            going.stop()
             const tab = tabAt(at)
             if (tab)
                 tab.forceActiveFocus(Qt.TabFocusReason)
@@ -263,6 +268,8 @@ ThemedPane {
             const file = at >= 0
             if (event.key === Qt.Key_F6 && !control && !alt)
                 return () => at >= 0 && panel.listShown ? (at = -1, toFront()) : at < 0 ? enter() : toList()
+            if (panel.takesTabKeys && control && !alt && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab))
+                return () => step(shift || event.key === Qt.Key_Backtab ? -1 : 1)
             if (control && !alt && event.key === Qt.Key_W)
                 return () => shift ? close(rows(() => true)) : file ? close([at]) : undefined
             if (!file)
@@ -398,10 +405,8 @@ ThemedPane {
         interval: 20
         onTriggered: own.go()
     }
-    // As shortcuts: a tree takes Ctrl+Tab for itself before it comes here as a key.
-    Shortcut { sequence: "Ctrl+Tab"; enabled: panel.takesTabKeys && panel.activeFocus; onActivated: own.step(1) }
-    Shortcut { sequence: "Ctrl+Shift+Tab"; enabled: panel.takesTabKeys && panel.activeFocus; onActivated: own.step(-1) }
-    // Taken before a window's own keys can, and only while the keys are in here.
+    // Taken before a window's own keys can, and only while the keys are in here. A Shortcut would not do: with another for
+    // the same keys in the window neither is told.
     Keys.onShortcutOverride: event => event.accepted = own.takes(event) !== null
     Keys.onPressed: event => {
         const run = own.takes(event)

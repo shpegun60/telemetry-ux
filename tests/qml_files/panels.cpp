@@ -1101,15 +1101,50 @@ void keys()
 	for (auto* each : shown.tabs())
 		stops += each->activeFocusOnTab();
 	CHECK(stops == 1);
+	// Ctrl+Tab comes out of each to a window that takes it as a key: a table, two trees, a text.
+	{
+		Shown out(QStringLiteral("    Item { anchors.fill: parent; Keys.onPressed: event => { if (event.key !== Qt.Key_Control && event.key !== Qt.Key_Shift) root.told = root.told.concat([event.key]) }\n"
+		                         "        TelemetryFileTabs { files: dev.files; takesTabKeys: false; anchors.fill: parent } }"));
+		for (const auto& path : {files::week, files::json, descriptor, files::notes}) {
+			CHECK(out.files->open(path) && out.idle() && await([&] { return out.keysIn(out.viewer()); }));
+			out.root->setProperty("told", QVariantList{});
+			out.key(Qt::Key_Tab, Qt::ControlModifier);
+			out.key(Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
+			CHECK(out.root->property("told").toList().size() == 2 && out.one(path));
+		}
+		CHECK(out.quiet());
+	}
 	// A window's own keys are its own while the keys are elsewhere.
 	CHECK(shown.quiet());
-	Shown own(QStringLiteral("    Shortcut { sequences: ['Ctrl+W', 'Ctrl+S', 'Ctrl+R', 'F6', 'Ctrl+Tab']; onActivated: root.told = root.told.concat([1]) }\n"
-	                         "    ColumnLayout { anchors.fill: parent; TextField { objectName: 'own' } RowLayout { spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFileTabs { files: dev.files } } }"));
+	const QStringList theirs{QStringLiteral("F6"), QStringLiteral("Ctrl+Tab"), QStringLiteral("Ctrl+W"), QStringLiteral("Ctrl+S"), QStringLiteral("Ctrl+R")};
+	QString shortcuts;
+	for (const auto& each : theirs)
+		shortcuts += QStringLiteral("    Shortcut { sequence: '%1'; onActivated: root.told = root.told.concat(['%1']) }\n").arg(each);
+	Shown own(shortcuts + QStringLiteral("    ColumnLayout { anchors.fill: parent; TextField { objectName: 'own' } RowLayout { spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFileTabs { files: dev.files } } }"));
 	own.open(files::week);
 	own.open(files::notes);
-	for (const auto& [key, with] : std::initializer_list<std::pair<Qt::Key, Qt::KeyboardModifier>>{{Qt::Key_F6, Qt::NoModifier}, {Qt::Key_F6, Qt::NoModifier}, {Qt::Key_Tab, Qt::ControlModifier}, {Qt::Key_W, Qt::ControlModifier}})
-		own.key(key, with);
-	CHECK(own.root->property("told").toList().isEmpty() && own.tabs().size() == 1);
+	const auto told = [&own] { return own.root->property("told").toStringList(); };
+	const auto front = [&own] { return own.fileShown() ? own.fileShown()->devicePath() : QString{}; };
+	own.key(Qt::Key_Tab, Qt::ControlModifier);
+	CHECK(front() == files::week && told().isEmpty());
+	own.key(Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
+	CHECK(front() == files::notes && told().isEmpty());
+	own.key(Qt::Key_F6);
+	CHECK(own.keysIn("filesList"));
+	// One right after the other, before the window has drawn anything: each is for where the one before has led.
+	const auto quick = [&own](std::initializer_list<std::pair<Qt::Key, Qt::KeyboardModifiers>> keys) {
+		own.awake();
+		for (const auto& [key, with] : keys)
+			QTest::keyClick(own.window, key, with);
+		calm(own.window);
+	};
+	quick({{Qt::Key_F6, Qt::NoModifier}, {Qt::Key_Tab, Qt::ControlModifier}});
+	CHECK(front() == files::week && told().isEmpty() && own.one(files::week));
+	quick({{Qt::Key_F6, Qt::NoModifier}, {Qt::Key_F6, Qt::NoModifier}, {Qt::Key_F6, Qt::NoModifier}});
+	QTest::qWait(60);
+	CHECK(own.keysIn("filesList") && told().isEmpty());
+	quick({{Qt::Key_F6, Qt::NoModifier}, {Qt::Key_W, Qt::ControlModifier}});
+	CHECK(told().isEmpty() && own.tabs().size() == 1);
 	own.click("own");
 	CHECK(own.keysIn("own"));
 	for (const auto& [key, with] : std::initializer_list<std::pair<Qt::Key, Qt::KeyboardModifier>>{{Qt::Key_W, Qt::ControlModifier}, {Qt::Key_S, Qt::ControlModifier}, {Qt::Key_R, Qt::ControlModifier}, {Qt::Key_F6, Qt::NoModifier}, {Qt::Key_Tab, Qt::ControlModifier}})
