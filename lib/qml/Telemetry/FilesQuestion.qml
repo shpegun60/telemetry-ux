@@ -64,9 +64,8 @@ Dialog {
                 dialog.open()
             }
         }
+        function press(how) { if (!settling.running) answer(how) }
         function answer(how) {
-            if (settling.running)
-                return
             const number = it.number
             dialog.close()
             dialog.files.answer(number, how)
@@ -174,7 +173,7 @@ Dialog {
                     objectName: modelData.how === TelemetryFiles.Replace ? "filesQuestionReplace" : "filesQuestionSafe"
                     text: modelData.text
                     highlighted: modelData.safe
-                    onClicked: own.answer(modelData.how)
+                    onClicked: own.press(modelData.how)
                 }
             }
             Button {

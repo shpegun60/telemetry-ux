@@ -316,10 +316,11 @@ OpenFiles* TelemetryFiles::opened()
 		connect(opened_.get(), &OpenFiles::rowsInserted, this, [this](const QModelIndex&, int first, int last) {
 			for (int row = first; row <= last; ++row)
 				if (auto* content = qobject_cast<FileContent*>(opened_->data(opened_->index(row), OpenFiles::ContentRole).value<QObject*>()))
-					// Its edits are gone: what another program wrote meanwhile can be seen. Those that were undone can be done
-					// again, over the file as it was.
-					connect(content, &FileContent::editChanged, this, [this, content] {
-						if (!content->modified() && content->history()->count() == 0)
+					// Its edits are gone: what another program wrote meanwhile can be seen. Or they are there again.
+					connect(content, &FileContent::editChanged, this, [this, content, was = content->modified()]() mutable {
+						if (std::exchange(was, content->modified()) != content->modified())
+							QMetaObject::invokeMethod(this, &TelemetryFiles::copiesChanged, Qt::QueuedConnection);
+						if (!content->modified())
 							QMetaObject::invokeMethod(this, [this, it = QPointer<FileContent>(content)] { follow(it); }, Qt::QueuedConnection);
 					});
 		});
@@ -578,7 +579,8 @@ void TelemetryFiles::follow()
 
 void TelemetryFiles::follow(FileContent* content)
 {
-	if (!content || content->retiring() || !content->loaded() || content->loading() || content->modified() || content->writing())
+	// Edits that were undone can be done again, over the file as it was.
+	if (!content || content->retiring() || !content->loaded() || content->loading() || content->modified() || content->writing() || content->history()->canRedo())
 		return;
 	const QFileInfo now(content->localFile());
 	if (!now.exists() || (now.lastModified() == content->savedAt() && now.size() == qint64(content->size())))

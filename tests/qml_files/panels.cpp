@@ -699,6 +699,15 @@ void followed()
 	shown.picture(QStringLiteral("changed-outside"));
 	content->discard();
 	CHECK(await([&] { return content->bytes() == bytes && !shown.item("fileChangedOutside"); }) && shown.quiet());
+	// Undone, they can be done again over the file as it was, whatever has come to its place.
+	content->setEditing(true);
+	CHECK(content->overwrite(1, "z") && content->history()->undo() && !content->modified());
+	away();
+	CHECK(files::write(shown.copyOf(files::notes), "from another program\n"));
+	back();
+	CHECK(content->history()->redo() && content->modified() && await([&] { return shown.item("fileChangedOutside"); }));
+	content->discard();
+	CHECK(await([&] { return content->bytes() == "from another program\n"; }));
 	// Edits not saved are asked about when their tab is closed.
 	content->setEditing(true);
 	CHECK(content->overwrite(1, "y"));
@@ -912,6 +921,18 @@ void downloaded()
 		if (!other)
 			shown.connects();
 	}
+	// The second question opens where the first one stood: the second press of a double click does not answer it, Esc does.
+	const auto again = shown.dir.filePath(QStringLiteral("again"));
+	CHECK(files::write(again + files::notes, "mine") && files::write(bench + files::notes, "mine"));
+	CHECK(shown.files->downloadInto({files::notes}, bench) && shown.files->downloadInto({files::notes}, again) && await([&] { return shown.item("filesQuestionReplace"); }));
+	CHECK(shown.text("filesQuestionPlace") == QDir::toNativeSeparators(bench) && shown.text("filesQuestionWords") == QStringLiteral("It is in this folder already. What is there would be lost."));
+	shown.click("filesQuestionReplace");
+	CHECK(await([&] { return shown.text("filesQuestionPlace") == QDir::toNativeSeparators(again); }));
+	shown.click("filesQuestionReplace");
+	CHECK(shown.idle() && shown.text("filesQuestionPlace") == QDir::toNativeSeparators(again) && files::read(again + files::notes) == "mine");
+	shown.key(Qt::Key_Escape);
+	CHECK(await([&] { return !shown.item("filesQuestionPlace"); }) && shown.files->question().isEmpty() && files::read(again + files::notes) == "mine");
+	CHECK(files::read(bench + files::notes) == files::bytesOf(Who::Kitchen, files::notes));
 	// Save what is shown as…, only where that is another thing: the copy was changed.
 	shown.size(1200, 480);
 	shown.open(files::week);
@@ -1403,6 +1424,9 @@ void inQtsStyle()
 	const auto style = QGuiApplication::arguments().value(1).mid(6);
 	unsigned looked = 0;
 	const auto look = [&](const char* state) {
+		// The pointer on nothing that has a tip: one would lie over the words.
+		QTest::mouseMove(shown.window, QPoint(shown.window->width() - 3, shown.window->height() / 2));
+		QTest::qWait(400);
 		calm(shown.window);
 		auto found = plain_contrast::look(shown.window, shown.item("all"));
 		// The row of a file that cannot be read is dimmed, as what is off.

@@ -64,6 +64,11 @@ void answerHolds()
 		CHECK(p.files.downloadInto({events, settings}, into) && p.asks(1) && p.answer(Files::Replace) && p.idle() && written);
 		CHECK(files::read(into + settings) == "since the answer" && files::read(into + events) == bytesOf(Who::Pump, events));
 	});
+	// A folder in the place of a file is nothing that could be lost: it is not asked about, and it stays.
+	fresh([](Program& p, const QString& into) {
+		CHECK(QDir().mkpath(into + settings) && p.files.downloadInto({settings, events}, into) && p.idle() && p.asked.isEmpty());
+		CHECK(QFileInfo(into + settings).isDir() && files::read(into + events) == bytesOf(Who::Pump, events) && p.session.log()->problems()->errorCount() == 1);
+	});
 	// One that failed, and by the next try a person has put a file there.
 	fresh([](Program& p, const QString& into) {
 		CHECK(files::write(into, "not a folder") && p.files.downloadInto({events}, into) && p.idle());

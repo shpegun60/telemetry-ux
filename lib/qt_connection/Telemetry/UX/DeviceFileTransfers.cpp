@@ -638,7 +638,8 @@ int DeviceFileTransfers::download(const QString& path, int fileIndex, qulonglong
 DeviceFileTransfers::Place DeviceFileTransfers::Place::of(const QString& path)
 {
 	const QFileInfo info(path);
-	return info.exists() ? Place{true, info.size(), info.lastModified()} : Place{};
+	// A folder is no file that could be lost: it stays anyway.
+	return info.exists() && !info.isDir() ? Place{true, info.size(), info.lastModified()} : Place{};
 }
 
 int DeviceFileTransfers::openIn(QObject* viewer, const QString& path, int fileIndex, qulonglong size,
