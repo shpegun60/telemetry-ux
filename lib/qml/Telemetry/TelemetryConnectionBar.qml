@@ -476,7 +476,7 @@ ThemedPane {
             height: Type.controlHeight
             text: !bar.session ? ""
                 : own.connected ? (bar.session.deviceName.length > 0 ? qsTr("Connected to %1").arg(bar.session.deviceName)
-                                   : own.naming ? qsTr("Connected") : qsTr("Connected, without a name"))
+                                   : own.naming ? qsTr("Connected") : qsTr("Connected, no name"))
                 : bar.session.trying ? (own.problem.length > 0 ? qsTr("Trying again…") : qsTr("Connecting…"))
                 : own.held ? qsTr("Connected, without values")
                 : own.refused ? qsTr("Refused by this program") : qsTr("Not connected")

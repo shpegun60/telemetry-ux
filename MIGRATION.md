@@ -24,7 +24,7 @@ Compatible: an application changes nothing, but one that takes the first of `Ser
   typed it, picked it or connected with it the bar does not keep it: with `autoConnect` too the next start does not connect there.
 - **A baud rate that was deleted stands in the bar again** once the field is left or *Connect* is pressed: it connected with it while the field was empty.
 - **The bar no longer says "Connected to a device without a name" for a moment at every connection**, before the device has said its name: it says
-  "Connected" until then. One that has none is "Connected, without a name", which fits a bar of 280 pixels.
+  "Connected" until then. One that has none is "Connected, no name", which fits a bar of 280 pixels.
 - **`SerialLink.ports` has those on USB first, then COM9 before COM10**; it was COM10 before COM9. A program that takes the first one has another one perhaps.
   `portDescriptions` has the maker's name in front where the description itself does not say it.
 - **`ChoiceField`** of `Telemetry.UX` is a field to type in with a list beside it that completes nothing. `SerialLink` has `lookForPorts()`, which waits for

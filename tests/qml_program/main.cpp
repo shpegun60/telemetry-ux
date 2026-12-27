@@ -1157,7 +1157,7 @@ void widths()
 		shown.close();
 		shown.session->setPort(int(nameless.listener.port()));
 		shown.click("connectionButton");
-		CHECK(await([&] { return shown.session->connected() && shown.item("connectionMissing") && shown.text("connectionState").contains(QStringLiteral("without a name")); }));
+		CHECK(await([&] { return shown.session->connected() && shown.item("connectionMissing") && shown.text("connectionState").contains(QStringLiteral("no name")); }));
 		look(shown, "nameless");
 		shown.close();
 		shown.session->setPort(nobody());
