@@ -1151,6 +1151,19 @@ void keys()
 	CHECK(own.files->open(files::json) && own.idle() && await([&] { return own.tabs().size() == 2; }));
 	QTest::qWait(60);
 	CHECK(own.keysIn("own") && own.fileShown()->devicePath() == files::json && own.quiet());
+	// Nor from a dialog of the program's, which came while the file did, wherever the keys were before.
+	Shown asking(row + QStringLiteral("\n    property alias dialog: dialog\n    Dialog { id: dialog; modal: true; anchors.centerIn: parent; Button { id: no; objectName: 'no'; text: 'No' } onOpened: no.forceActiveFocus() }"));
+	asking.open(files::week);
+	for (const auto& path : {files::json, files::notes}) {
+		CHECK(asking.files->open(path));
+		QMetaObject::invokeMethod(asking.root->property("dialog").value<QObject*>(), "open");
+		CHECK(asking.idle());
+		QTest::qWait(60);
+		CHECK(asking.keysIn("no"));
+		QMetaObject::invokeMethod(asking.root->property("dialog").value<QObject*>(), "close");
+		CHECK(await([&] { return asking.keysIn(asking.viewer()); }, 1500) && asking.fileShown()->devicePath() == path);
+	}
+	CHECK(asking.quiet());
 }
 
 // ---- one above the other ----

@@ -425,11 +425,11 @@ void lock()
 	auto& files = program.files;
 	auto* problems = program.session.log()->problems();
 	CHECK(program.connects());
-	(void)program.change(files::settings);
+	(void)program.change(files::events);
 	CHECK(await([&] { return files.list()->fileCount() > 0 && !files.list()->loading(); }) && !files.transfers()->allowChanges());
 	const auto writes = [&] {
-		const auto listed = files.list()->fileAt(files.list()->indexOfPath(files::settings)).value(QStringLiteral("fileIndex")).toInt();
-		const int row = files.transfers()->upload(files::settings, listed, program.copyOf(files::settings), files.deviceFolder());
+		const auto listed = files.list()->fileAt(files.list()->indexOfPath(files::events)).value(QStringLiteral("fileIndex")).toInt();
+		const int row = files.transfers()->upload(files::events, listed, program.copyOf(files::events), files.deviceFolder());
 		CHECK(row >= 0 && program.idle());
 		return files.transfers()->data(files.transfers()->index(row), Transfers::ResultRole).toString();
 	};

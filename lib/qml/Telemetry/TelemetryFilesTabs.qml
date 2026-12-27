@@ -266,11 +266,12 @@ ThemedPane {
             going.restart()
         }
         function go() {
-            // Not away from where somebody types: a program may open a file by itself.
+            // Not away from where somebody types, nor out of a dialog: a program may open a file by itself. A dialog or a menu that
+            // has closed may have them still.
             const now = panel.Window.activeFocusItem
             let ours = Panels.keysFree(panel, now)
             for (let each = now; each && !ours; each = each.parent)
-                ours = each === panel || each === panel.Overlay.overlay || Panels.listsOf(files).some(other => other.pane === each)
+                ours = each === panel || each === panel.Overlay.overlay && !now.visible || Panels.listsOf(files).some(other => other.pane === each)
             if (!ours)
                 return
             if (at >= 0)
