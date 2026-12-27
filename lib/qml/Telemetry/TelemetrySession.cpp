@@ -11,6 +11,7 @@
 #include "TelemetryLink.hpp"
 #include "Telling.hpp"
 #include <Telemetry/UX/NumberArrays.hpp>
+#include <Telemetry/UX/SessionProblems.hpp>
 #include <Telemetry/UX/ValueReader.hpp>
 #include <Telemetry/UX/WatchSource.hpp>
 #include <integration/qt/DescriptionChanges.hpp>
@@ -318,7 +319,7 @@ QString TelemetrySession::problem() const
 	if (!refusal_.isEmpty())
 		return refusal_;
 	// Of a refusal that is past the session goes on saying, until it is asked for a connection.
-	if (const auto now = session_.lastError(); !refusalPast_ && (!now.isEmpty() || session_.ready()))
+	if (const auto now = SessionProblems::reason(session_); !refusalPast_ && (!now.isEmpty() || session_.ready()))
 		return now;
 	// A device that gives its files and no values is no error of the session's.
 	return session_.filesOnly() ? session_.limitationText() : lastProblem_;
@@ -344,7 +345,7 @@ void TelemetrySession::remember()
 		return;
 	if (session_.ready() || session_.filesOnly())
 		lastProblem_.clear();
-	else if (const auto now = session_.lastError(); !now.isEmpty())
+	else if (const auto now = SessionProblems::reason(session_); !now.isEmpty())
 		lastProblem_ = now;
 }
 
@@ -595,6 +596,11 @@ bool TelemetrySession::open()
 	if (reader_)
 		reader_->setAbsence(absence());
 	openedAnew_ = true;
+	// A person connects, or the program for him: to whatever device is there now. What tries again by
+	// itself does not come this way, and looks for the one that went.
+	session_.giveUpRecovery();
+	if (!alive)
+		return false;
 	const bool begun = begin();
 	if (!alive)
 		return begun;
@@ -732,6 +738,7 @@ DynamicConfiguratorProvider* TelemetrySession::newProvider()
 	auto* provider = binding_.createProvider();
 	provider->setDeviceName(deviceName());
 	log()->follow(provider);
+	sessionLog_->follow(provider);
 	connect(this, &TelemetrySession::deviceChanged, provider,
 	        [this, provider] { provider->setDeviceName(deviceName()); });
 	return provider;

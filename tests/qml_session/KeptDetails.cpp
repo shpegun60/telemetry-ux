@@ -4,309 +4,11 @@
 // a Service and a Batch; then the same device comes back, or another one does.
 // Every scenario runs by itself and says its name, so one run tells all that
 // fail; a name as the argument runs that one alone. MIT.
-#include <Telemetry/TelemetrySession.hpp>
-#include <Telemetry/UX/DynamicModels.hpp>
-#include <integration/qt/DeviceListener.hpp>
-#include <integration/tcp/DeviceServer.hpp>
-#include <integration/telemetry/v3/IdentityFile.hpp>
-#include <telemetry/Telemetry.hpp>
-#include "PanelChecks.hpp"
-#include <QtCore/QRegularExpression>
-#include <QtGui/QGuiApplication>
-#include <QtQml/QQmlApplicationEngine>
-#include <QtQuick/QQuickItem>
-#include <QtQuick/QQuickWindow>
-#include <QtQuickControls2/QQuickStyle>
-#include <QtTest/QTest>
-#include <cstdint>
-#include <cstdio>
-#include <functional>
-#include <memory>
-#include <vector>
-
-namespace ux = telemetry::ux;
-namespace qt = telemetry::integration::qt;
-namespace tcp = telemetry::integration::tcp;
-
-using namespace checks;
+#include "KeptBench.hpp"
+#include <Telemetry/TelemetryTraces.hpp>
+#include <Telemetry/UX/WatchTraces.hpp>
 
 namespace {
-// ---- The device ----
-enum class Mode : std::uint8_t { Idle, Run };
-struct Config {
-	float gain = 1.5F;
-	bool enabled = true;
-	Mode mode = Mode::Idle;
-};
-struct Start {
-	float rate = 0;
-	std::uint8_t times = 0;
-};
-struct Sum {
-	float value = 0, factor = 0;
-};
-struct Answer {
-	float result = 0;
-};
-std::uint32_t setpoint = 1000;
-Config config{};
-unsigned reads = 0, writes = 0, starts = 0, calls = 0;
-float startedAt = 0;
-// Told in the middle of the device's work, before its answer: one that ends
-// the connection leaves an operation done and never answered.
-std::function<void()> onRead, onWrite, onCall;
-
-void told(const std::function<void()>& what)
-{
-	if (const auto one = what)
-		one();
-}
-std::uint32_t getSetpoint() noexcept
-{
-	++reads;
-	told(onRead);
-	return setpoint;
-}
-telemetry::WriteResult setSetpoint(const std::uint32_t& value) noexcept
-{
-	++writes;
-	const bool taken = value != 7777; // for a reason it does not declare
-	if (taken)
-		setpoint = value;
-	told(onWrite);
-	return taken ? telemetry::WriteResult::Applied : telemetry::WriteResult::InvalidValue;
-}
-Config getConfig() noexcept
-{
-	++reads;
-	told(onRead);
-	return config;
-}
-telemetry::WriteResult setConfig(const Config& value) noexcept
-{
-	++writes;
-	config = value;
-	told(onWrite);
-	return telemetry::WriteResult::Applied;
-}
-telemetry::CommandResult start(const Start& how) noexcept
-{
-	++starts;
-	startedAt = how.rate;
-	told(onCall);
-	return telemetry::CommandResult::Executed;
-}
-Answer scale(const Sum& request) noexcept
-{
-	++calls;
-	told(onCall);
-	return {request.value * request.factor};
-}
-
-constexpr telemetry::Model model{
-    telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 50000),
-                     telemetry::command<&start>("Start"), telemetry::service<&scale>("Scale")),
-    telemetry::group("device", telemetry::field<&getConfig, &setConfig>("Config"))};
-// Another device with a Field of the same path and place.
-constexpr telemetry::Model strange{
-    telemetry::group("control", telemetry::field<&getSetpoint, &setSetpoint>("Setpoint").unit("Hz").range(1, 60000))};
-
-template<const auto& of>
-struct Device {
-	resource::telemetry::v3::IdentityFile identity;
-	tcp::DeviceServer<of, {.rxBytes = 4096, .txBytes = 32768, .files = 1, .pushFields = 32}> server{
-	    resource::file(telemetry::protocol::identity::path, identity)};
-	qt::DeviceListener listener{server};
-	// Without an ID it does not say which one it is.
-	explicit Device(const char* id = "KEPT-0001", const char* name = "Bench", quint16 port = 0)
-	{
-		CHECK(!id || identity.set(id, name, "Test device", "1.0"));
-		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen(port));
-	}
-};
-
-// "Connection dropped 21:07:12" fits "Connection dropped #"; * is any words.
-bool says(const QString& text, const char* pattern)
-{
-	auto expression = QRegularExpression::escape(QString::fromUtf8(pattern));
-	expression.replace(QStringLiteral("\\#"), QStringLiteral("\\d\\d:\\d\\d:\\d\\d"));
-	expression.replace(QStringLiteral("\\*"), QStringLiteral(".*"));
-	const bool fits = QRegularExpression(QStringLiteral("\\A") + expression + QStringLiteral("\\z")).match(text).hasMatch();
-	if (!fits)
-		std::printf("  said \"%s\"\n  want \"%s\"\n", qPrintable(text), pattern);
-	return fits;
-}
-
-// The window, its session and the device it is connected to.
-struct Bench {
-	Device<model> device;
-	const quint16 address = device.listener.port();
-	QQmlApplicationEngine engine;
-	QQuickWindow* window = nullptr;
-	ux::TelemetrySession* session = nullptr;
-	ux::DynamicConfiguratorProvider* provider = nullptr;
-	QQuickItem* details = nullptr;
-	QQuickItem* batch = nullptr;
-
-	explicit Bench(const char* id = "KEPT-0001") : device(id)
-	{
-		setpoint = 1000;
-		config = {};
-		reads = writes = starts = calls = 0;
-		onRead = onWrite = onCall = {};
-		engine.loadFromModule("KeptDetails", "Kept");
-		CHECK(!engine.rootObjects().isEmpty());
-		window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
-		session = window->property("session").value<ux::TelemetrySession*>();
-		CHECK(window && session && QTest::qWaitForWindowExposed(window));
-		session->setReconnectInterval(0);
-		provider = session->provider();
-		details = window->findChild<QQuickItem*>(QStringLiteral("details"));
-		batch = window->findChild<QQuickItem*>(QStringLiteral("batch"));
-		CHECK(details && batch);
-		auto* folded = visual(batch, "batchToggle");
-		CHECK(folded && folded->setProperty("checked", true));
-		open(device.listener.port());
-		provider->setAllowMutations(true);
-	}
-	~Bench() { onRead = onWrite = onCall = {}; }
-
-	void open(quint16 port)
-	{
-		session->setPort(int(port));
-		CHECK(session->open());
-		connected();
-	}
-	// ... and it has said which one it is.
-	void connected()
-	{
-		using Identity = qt::ConnectionSession::IdentityState;
-		CHECK(await([&] { return session->connected() && session->connection()->identityState() != Identity::Reading; }));
-		CHECK(await([&] { return provider->connected() && endpoint(provider->endpoints(), QStringLiteral("control/Setpoint")).isValid(); }));
-		settle();
-	}
-	void settle()
-	{
-		CHECK(await([&] { return !provider->busy() && !provider->batchPending(); }));
-		calm(window); // what the panels make of it, in frames and not in milliseconds
-		CHECK(await([&] { return !provider->busy() && !provider->batchPending(); }));
-	}
-	// The link goes from under the program, as a cable does.
-	void cut()
-	{
-		device.listener.disconnectClient();
-		gone();
-	}
-	void gone()
-	{
-		CHECK(await([&] { return !session->connected() && !provider->connected() && !provider->busy(); }));
-		calm(window);
-	}
-	std::function<void()> cutter()
-	{
-		return [this] { device.listener.disconnectClient(); };
-	}
-	// Picked as a click in the Device tree picks it: a Field is read by the panel.
-	void pick(const char* path)
-	{
-		CHECK(provider->selectEndpoint(endpoint(provider->endpoints(), QLatin1String(path))));
-		settle();
-	}
-	// The value row of a path under the picked endpoint; "" the root row.
-	QModelIndex row(const char* path)
-	{
-		auto* values = qobject_cast<ux::ValueModel*>(provider->values());
-		CHECK(values);
-		QModelIndex index;
-		QMetaObject::invokeMethod(values, "indexOfPath", Q_RETURN_ARG(QModelIndex, index), Q_ARG(QString, QLatin1String(path)));
-		return index;
-	}
-	QVariant at(const char* path, int role) { return row(path).data(role); }
-	QString text(const char* path, int role = ux::ValueModel::ValueRole) { return at(path, role).toString(); }
-	void type(const char* path, const char* value) { CHECK(provider->setScalarText(row(path), QLatin1String(value))); }
-
-	QString status(QQuickItem* panel = nullptr)
-	{
-		auto* line = visual(panel ? panel : details, "endpointStatusLine");
-		return line ? line->property("text").toString() : QStringLiteral("(no status line)");
-	}
-	bool pressable(const char* name)
-	{
-		auto* button = visual(details, name);
-		return button && button->isEnabled();
-	}
-	// What a button says under the pointer.
-	QString tip(const char* name)
-	{
-		auto* button = visual(details, name);
-		return button ? button->property("tip").toString() : QStringLiteral("(no such button)");
-	}
-	QStringList words(QQuickItem* panel)
-	{
-		QStringList out;
-		collect(panel, out);
-		return out;
-	}
-	bool shows(const QString& text, QQuickItem* panel = nullptr)
-	{
-		const auto all = words(panel ? panel : details);
-		const bool found = std::any_of(all.begin(), all.end(), [&](const QString& one) { return one.contains(text); });
-		return found;
-	}
-	// Not a word of the protocol, nor the old ones.
-	bool plain()
-	{
-		for (auto* panel : {details, batch})
-			for (const auto& one : words(panel))
-				for (const char* never : {"OutcomeUnknown", "previous session", "never sent again", "automatic retry"})
-					if (one.contains(QLatin1String(never))) {
-						std::printf("  shown: \"%s\"\n", qPrintable(one));
-						return false;
-					}
-		return true;
-	}
-	// The cell of a path under the pointer: a click opens its editor.
-	QQuickItem* openCell(const char* path)
-	{
-		QQuickItem* cell = nullptr;
-		const std::function<void(QQuickItem*)> look = [&](QQuickItem* item) {
-			if (!item->isVisible())
-				return;
-			if (item->objectName() == QStringLiteral("valueRow") && item->property("rowPath").toString() == QLatin1String(path))
-				cell = item->property("valueItem").value<QQuickItem*>();
-			for (auto* child : item->childItems())
-				look(child);
-		};
-		// Its row is in the table once the value is read; the cell is made with the frame after that.
-		CHECK(await([&] { look(details); return cell != nullptr; }));
-		const auto where = cell->mapToScene(QPointF(cell->width() / 2, 8)).toPoint();
-		QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, where);
-		CHECK(await([&] { return cell->property("open").toBool(); }, 1000));
-		return cell;
-	}
-	void keys(const char* text)
-	{
-		for (const char* one = text; *one; ++one)
-			QTest::keyClick(window, *one);
-		QTest::qWait(10);
-	}
-	QVariantMap itemStatus(int row)
-	{
-		CHECK(provider->selectBatch(row));
-		QTest::qWait(30);
-		return provider->batchItem()->property("status").toMap();
-	}
-	QString itemText(int row, const char* path)
-	{
-		CHECK(provider->selectBatch(row));
-		QTest::qWait(30);
-		auto* values = provider->batchItem()->property("values").value<QAbstractItemModel*>();
-		QModelIndex index;
-		QMetaObject::invokeMethod(values, "indexOfPath", Q_RETURN_ARG(QModelIndex, index), Q_ARG(QString, QLatin1String(path)));
-		return index.data(ux::ValueModel::ValueRole).toString();
-	}
-};
-
 const auto Note = int(ux::ValueModel::NoteRole);
 const auto Unsent = int(ux::ValueModel::UnsentRole);
 const auto Stale = int(ux::ValueModel::StaleRole);
@@ -362,7 +64,8 @@ void writeUnanswered()
 	const auto before = reads;
 	bench.open(bench.device.listener.port());
 	QTest::qWait(200);
-	CHECK(writes == 1 && reads == before + 1 && !provider.allowMutations());
+	// One of Details', and one for its line in Problems (Unanswered.cpp).
+	CHECK(writes == 1 && reads == before + 2 && !provider.allowMutations());
 	CHECK(bench.text("") == QStringLiteral("2000") && !bench.at("", Unsent).toBool());
 	CHECK(says(bench.status(), "No answer to the write sent #. Read again #: the device holds it"));
 }
@@ -761,10 +464,10 @@ void twoOfOneKind()
 			Device<model> second("KEPT-0002", "Second", sameAddress ? bench.address : quint16(0));
 			bench.session->setPort(int(second.listener.port()));
 			std::printf("%s, the second at %s\n", what, sameAddress ? "the same address" : "another address");
+			// After a request without an answer, too.
 			if (!bench.session->open()) {
-				// The SDK waits for the first one after a request without an answer.
 				std::printf("  not connected: %s\n", qPrintable(bench.session->problem()));
-				wrong += !QLatin1String(what).contains(QLatin1String("write unanswered"));
+				++wrong;
 				continue;
 			}
 			bench.connected();
@@ -846,6 +549,46 @@ void doesNotSay()
 	CHECK(wrong == 0);
 }
 
+// A curve goes on over the break, and the band in it says when it is another device's from there,
+// or may be; one element's as the panels'.
+void theCurve()
+{
+	struct {
+		const char* what;
+		const char *before, *after;
+		ux::SameDevice next;
+	} const all[]{{"the same one", "KEPT-0001", "KEPT-0001", ux::SameDevice::Yes},
+	              {"another one", "KEPT-0001", "KEPT-0002", ux::SameDevice::No},
+	              {"none says which it is", nullptr, nullptr, ux::SameDevice::NotSaid}};
+	unsigned wrong = 0;
+	for (const auto& [what, before, after, next] : all) {
+		Bench bench(before);
+		onTheList(bench);
+		ux::TelemetryTraces element;
+		element.setSession(bench.session);
+		element.setPaths({Setpoint});
+		const auto& panels = *qobject_cast<ux::WatchTraces*>(bench.provider->watchTraces());
+		const auto& elements = *element.traces();
+		const auto readings = [&](const ux::WatchTraces& of) { return of.count(Setpoint); };
+		bench.provider->startWatch();
+		CHECK(await([&] { return readings(panels) > 2 && readings(elements) > 2; }));
+		bench.device.listener.close();
+		bench.gone();
+		Device<model> second(after, "Second", bench.address);
+		CHECK(bench.session->open());
+		bench.connected();
+		CHECK(await([&] { return bench.provider->batchSupported(); }));
+		if (!bench.provider->watchActive())
+			bench.provider->startWatch();
+		for (const auto* of : {&panels, &elements}) {
+			CHECK(await([&] { return of->pauses().size() == 1 && of->pauses().back().toNs; }));
+			std::printf("%s, %s: %d\n", what, of == &panels ? "the panels' curve" : "an element's", int(of->pauses().back().next));
+			wrong += of->pauses().back().next != next || of->pauses().back().reason != ux::WatchTraces::PauseReason::Disconnected;
+		}
+	}
+	CHECK(wrong == 0);
+}
+
 // A Batch needs no more: nothing in it is sent on another connection than the one it was
 // put together on, of whichever device.
 void batchStays()
@@ -882,5 +625,6 @@ int main(int argc, char** argv)
 	    {"answer-stays", answerStays},       {"another-device", anotherDevice},
 	    {"two-of-one-kind", twoOfOneKind},   {"the-same-one", theSameOne},
 	    {"does-not-say", doesNotSay},        {"batch-stays", batchStays},
+	    {"the-curve", theCurve},
 	    {"closed-by-hand", closedByHand},    {"a-unanswered-cleared", unansweredCleared}});
 }

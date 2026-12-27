@@ -962,6 +962,18 @@ QString ProblemsModel::text(const QVariantList& rows) const
 void ProblemsModel::raise(const QString& key, int severity, const QString& source, const QString& text,
                           const QString& scope, const QStringList& items)
 {
+	put(key, severity, source, text, scope, items, true);
+}
+
+void ProblemsModel::raiseSaid(const QString& key, int severity, const QString& source, const QString& text,
+                              const QString& scope, const QStringList& items)
+{
+	put(key, severity, source, text, scope, items, false);
+}
+
+void ProblemsModel::put(const QString& key, int severity, const QString& source, const QString& text,
+                        const QString& scope, const QStringList& items, bool told)
+{
 	const QPointer<ProblemsModel> alive(this);
 	// A problem is a warning or an error; an Info is an event, not a problem.
 	const int level = std::max(clampedSeverity(severity), static_cast<int>(Severity::Warning));
@@ -1011,7 +1023,7 @@ void ProblemsModel::raise(const QString& key, int severity, const QString& sourc
 	// Record the new fact before notifying its count: a direct receiver may
 	// resolve it at once, whose Log line must follow the original one. One
 	// line, its list held in it.
-	if (log_) {
+	if (told && log_) {
 		const auto line = log_->record({{QStringLiteral("severity"), level},
 		                                {QStringLiteral("source"), source},
 		                                {QStringLiteral("text"), text},

@@ -4,6 +4,7 @@
 #include <Telemetry/UX/ScalarEditor.hpp>
 #include <Telemetry/UX/ValueLimitsWords.hpp>
 #include <Telemetry/UX/SchemaText.hpp>
+#include <Telemetry/UX/SentChange.hpp>
 #include <Telemetry/UX/StatusWords.hpp>
 #include <Telemetry/UX/Wording.hpp>
 #include <QtCore/QCoreApplication>
@@ -32,6 +33,12 @@ QString operationName(client::Operation op)
 		default:
 			return {};
 	}
+}
+
+// As the outcomes count them: 1 a Field, 2 a Command, 3 a Service.
+int kindOf(client::Operation op)
+{
+	return op == client::Operation::Command ? 2 : op == client::Operation::Service ? 3 : 1;
 }
 
 // A request in the "+" row's form, "value=2 factor=3", or the value alone.
@@ -1734,6 +1741,16 @@ QString DynamicBatch::repeatWords(int from) const
 	                       : batchSaid("%1, and items %2 already ran. Send them again?").arg(first, numberNames(ran));
 }
 
+std::vector<std::pair<int, QString>> DynamicBatch::changesFrom(int from) const
+{
+	std::vector<std::pair<int, QString>> out;
+	const auto& rows = d->model.rows();
+	for (int at = std::max(from, 0); at < int(rows.size()); ++at)
+		if (const auto& row = rows[std::size_t(at)]; row.operation != client::Operation::FieldRead)
+			out.emplace_back(kindOf(row.operation), row.name);
+	return out;
+}
+
 bool DynamicBatch::add(std::vector<BatchRow> rows)
 {
 	auto p = d;
@@ -2379,11 +2396,13 @@ DynamicBatch::Told DynamicBatch::told() const
 		if (const auto sent = plain(row, row.requestType, row.request); !sent.isEmpty())
 			line += (row.operation == client::Operation::FieldWrite && !sent.contains(QLatin1Char('=')) ? QStringLiteral(" = ") : QStringLiteral(" ")) + sent;
 		QString words;
+		bool sent = false, inDoubt = false;
 		const auto code = [&row](const char* of) { return std::uint8_t(row.result.value(QLatin1StringView(of)).toUInt()); };
 		if (itemDone(row.result) && row.result.value(QStringLiteral("valueStatus")) == QStringLiteral("InvalidPayload")) {
 			// Done, as the status line counts it, and what came of it is not known.
 			++done;
 			++unread;
+			sent = true;
 			words = row.operation == client::Operation::FieldRead ? batchSaid("read · the reply could not be read")
 			                                                      : batchSaid("called · the reply could not be read");
 		} else if (failed(row)) {
@@ -2391,9 +2410,11 @@ DynamicBatch::Told DynamicBatch::told() const
 			++(end.outcome == Outcome::Unknown                                                         ? lost
 			   : status_words::ranAndFailed(row.operation, code("dispatch"), code("endpointStatus")) ? failedThere
 			                                                                                          : refused);
+			sent = inDoubt = end.outcome == Outcome::Unknown;
 			words = end.words;
 		} else if (row.status == QStringLiteral("Unknown")) {
 			++lost;
+			sent = inDoubt = true;
 			words = batchSaid("not confirmed · %1").arg(why(row).words);
 		} else if (!itemDone(row.result)) {
 			++unsent;
@@ -2401,6 +2422,7 @@ DynamicBatch::Told DynamicBatch::told() const
 			words = reason.isEmpty() ? batchSaid("not sent") : batchSaid("not sent · %1").arg(reason);
 		} else {
 			++done;
+			sent = true;
 			if (row.result.value(QStringLiteral("accepted")).toBool()) {
 				++accepted;
 				words = batchSaid("accepted · not confirmed finished");
@@ -2414,6 +2436,8 @@ DynamicBatch::Told DynamicBatch::told() const
 				words = row.operation == client::Operation::Command ? batchSaid("executed") : batchSaid("written");
 			}
 		}
+		if (sent && row.operation != client::Operation::FieldRead)
+			out.sent << sent_change::map(kindOf(row.operation), row.name, line.mid(row.name.size()).trimmed(), inDoubt);
 		out.items << line + QStringLiteral("  ") + words;
 	}
 	const auto count = int(rows.size() - from);

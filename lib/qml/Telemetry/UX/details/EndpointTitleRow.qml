@@ -200,7 +200,7 @@ Item {
             visible: row.ownActions && !!row.panel.calls && row.panel.commandSelected
             enabled: !row.panel.providerBusy && !!row.panel.calls && row.panel.calls.canExecute && !row.inputRefused
             tip: qsTr("Send the Command once (Ctrl+Enter). Undo does not take it back.")
-            onClicked: row.panel.calls.executeCommand()
+            onClicked: row.panel.primaryAction()
         }
         AccentAction {
             id: callButton
@@ -210,7 +210,7 @@ Item {
             visible: row.ownActions && !!row.panel.calls && row.panel.serviceSelected
             enabled: !row.panel.providerBusy && !!row.panel.calls && row.panel.calls.canCallService && !row.inputRefused
             tip: qsTr("Send one request (Ctrl+Enter). Undo does not take it back.")
-            onClicked: row.panel.calls.callService()
+            onClicked: row.panel.primaryAction()
         }
     }
 }

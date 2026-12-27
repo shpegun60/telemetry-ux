@@ -1,0 +1,425 @@
+// Changes that were sent and never answered, the link cut in the middle of the device's work: they stand in Problems
+// with whose they are, until that very device is back and the value was read again, or a person puts them away;
+// what only a person can judge is asked about before it goes to that device again; and any other device can be
+// connected meanwhile, by a person and not by the session itself. Nothing is ever sent again by itself. MIT.
+#include "KeptBench.hpp"
+#include <Telemetry/TelemetryCall.hpp>
+#include <Telemetry/TelemetryField.hpp>
+
+namespace {
+const auto Setpoint = QStringLiteral("control/Setpoint");
+const auto connectionKey = QStringLiteral("session.connection");
+
+ux::ProblemsModel& problems(Bench& bench)
+{
+	return *bench.session->log()->problems();
+}
+// The words of what stands there about a change that was not answered, with its list.
+QStringList standing(Bench& bench)
+{
+	QStringList out;
+	auto& all = problems(bench);
+	for (const auto& key : all.keys(QStringLiteral("lost:")))
+		for (int row = 0; row < all.count(); ++row)
+			if (all.index(row).data(ux::ProblemsModel::KeyRole).toString() == key)
+				out << (QStringList{all.index(row).data(ux::ProblemsModel::TextRole).toString()} +
+				        all.index(row).data(ux::ProblemsModel::DetailRole).toString().split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+				           .join(QStringLiteral(" / "));
+	return out;
+}
+QStringList logged(Bench& bench, const QString& part = {})
+{
+	QStringList out;
+	auto* lines = bench.session->log()->lines();
+	for (int row = 0; row < lines->rowCount(); ++row)
+		if (const auto line = lines->index(row, 0).data(ux::LogModel::LineRole).toString(); line.contains(part))
+			out << line;
+	return out;
+}
+// "14:32" in what is said, whatever it is.
+QString plain(QString text)
+{
+	return text.replace(QRegularExpression(QStringLiteral("\\b\\d\\d:\\d\\d\\b(?!\\d)")), QStringLiteral("HH:MM"));
+}
+bool is(const QStringList& said, const QStringList& wanted)
+{
+	QStringList now;
+	for (const auto& each : said)
+		now << plain(each);
+	if (now != wanted)
+		std::printf("  said \"%s\"\n  want \"%s\"\n", qPrintable(now.join(QStringLiteral("\" \""))), qPrintable(wanted.join(QStringLiteral("\" \""))));
+	return now == wanted;
+}
+QString at(quint16 port)
+{
+	return QStringLiteral("127.0.0.1:%1").arg(port);
+}
+void click(Bench& bench, QQuickItem* item)
+{
+	CHECK(item && item->isVisible() && item->isEnabled());
+	QTest::mouseClick(bench.window, Qt::LeftButton, Qt::NoModifier, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+	calm(bench.window);
+}
+// Execute, Call or Execute Batch is pressed, and what is asked then; "" for nothing.
+struct Question {
+	Bench& bench;
+	QObject* dialog = nullptr;
+	Question(Bench& where, QQuickItem* panel, const char* button, const char* name) : bench(where)
+	{
+		click(bench, visual(panel, button));
+		dialog = panel->findChild<QObject*>(QLatin1String(name));
+		CHECK(dialog);
+	}
+	bool open() const { return dialog->property("visible").toBool(); }
+	QString words() const { return open() ? plain(dialog->property("words").toString()) : QString{}; }
+	void answer(const char* text)
+	{
+		QQuickItem* pressed = nullptr;
+		auto* box = dialog->property("footer").value<QQuickItem*>();
+		const std::function<void(QQuickItem*)> look = [&](QQuickItem* item) {
+			if (item->property("text").toString() == QLatin1String(text) && item->inherits("QQuickButton"))
+				pressed = item;
+			for (auto* child : item->childItems())
+				look(child);
+		};
+		CHECK(box);
+		look(box);
+		click(bench, pressed);
+		CHECK(await([&] { return !open(); }));
+		bench.settle();
+	}
+};
+Question execute(Bench& bench)
+{
+	bench.provider->setAllowMutations(true);
+	calm(bench.window);
+	return {bench, bench.details, "executeButton", "detailsRepeatDialog"};
+}
+// Setpoint = 2000 from Details, its link cut before the answer: the device has it.
+void writeCut(Bench& bench)
+{
+	bench.pick("control/Setpoint");
+	bench.type("", "2000");
+	onWrite = bench.cutter();
+	CHECK(bench.provider->apply());
+	bench.gone();
+	onWrite = {};
+	CHECK(writes == 1);
+}
+// Start(2000, 0), the same.
+void commandCut(Bench& bench)
+{
+	bench.provider->setAllowMutations(true);
+	bench.pick("control/Start");
+	bench.type("rate", "2000");
+	onCall = bench.cutter();
+	CHECK(bench.provider->executeCommand());
+	bench.gone();
+	onCall = {};
+	CHECK(starts == 1);
+}
+
+// A write that ran, one that did not, a struct's values, a row's and an element's: each in Problems as
+// it is lost, and gone once this very device is back and has said what it holds.
+void aWrite()
+{
+	struct {
+		const char* what;
+		std::function<void(Bench&)> lose;
+		QStringList stands, log;
+	} const all[]{
+	    {"from Details", writeCut, {QStringLiteral("control/Setpoint = 2000, the reply was lost; it may have been written")},
+	     {QStringLiteral("control/Setpoint is 2000 now; 2000 was sent at HH:MM and had no reply")}},
+	    {"it did not run", [](Bench& bench) { writeCut(bench); setpoint = 1000; },
+	     {QStringLiteral("control/Setpoint = 2000, the reply was lost; it may have been written")},
+	     {QStringLiteral("control/Setpoint is 1000 now; 2000 was sent at HH:MM and had no reply")}},
+	    {"two values of a struct", [](Bench& bench) {
+		     bench.pick("device/Config");
+		     bench.type("gain", "2.5");
+		     bench.type("enabled", "false");
+		     onWrite = bench.cutter();
+		     CHECK(bench.provider->apply());
+		     bench.gone();
+		     onWrite = {};
+	     }, {QStringLiteral("device/Config, the reply was lost; it may have been written / device/Config.enabled = false / device/Config.gain = 2.5")},
+	     {QStringLiteral("2 values that had no reply at HH:MM were read again")}},
+	    {"from a row", [](Bench& bench) {
+		     CHECK(bench.provider->addWatchPaths({Setpoint}).value(QStringLiteral("status")) == QStringLiteral("ok"));
+		     bench.settle();
+		     bench.provider->setAllowMutations(true);
+		     onWrite = bench.cutter();
+		     CHECK(bench.provider->writeWatch(0, QStringLiteral("2000")));
+		     CHECK(await([&] { return writes == 1; }));
+		     bench.gone();
+		     onWrite = {};
+	     }, {QStringLiteral("control/Setpoint = 2000, the reply was lost; it may have been written")},
+	     {QStringLiteral("control/Setpoint is 2000 now; 2000 was sent at HH:MM and had no reply")}},
+	};
+	unsigned wrong = 0;
+	for (const auto& [what, lose, stands, log] : all) {
+		std::printf("%s\n", what);
+		Bench bench;
+		const auto head = QStringLiteral("Bench (%1)").arg(at(bench.address));
+		lose(bench);
+		QStringList here;
+		for (const auto& each : stands)
+			here << QStringLiteral("%1, HH:MM: %2").arg(head, each);
+		CHECK(await([&] { return problems(bench).keys(QStringLiteral("lost:")).size() == 1; }, 2000));
+		wrong += !is(standing(bench), here);
+		// Said in the Log as it was lost, by its own line and not by a second.
+		wrong += logged(bench, QStringLiteral("not confirmed")).size() != 1 || !logged(bench, head).isEmpty();
+		const auto before = writes;
+		bench.open(bench.address);
+		CHECK(await([&] { return standing(bench).isEmpty(); }, 3000));
+		QStringList told;
+		for (const auto& each : log)
+			told << QStringLiteral("%1: %2").arg(head, each);
+		wrong += !is(logged(bench, head), told) || writes != before;
+	}
+	CHECK(wrong == 0);
+}
+
+// The elements of a program's own window lose theirs the same way.
+void ofElements()
+{
+	Bench bench;
+	const auto head = QStringLiteral("Bench (%1), HH:MM: ").arg(at(bench.address));
+	ux::TelemetryField field;
+	field.setSession(bench.session);
+	field.setPath(Setpoint);
+	ux::TelemetryCommand start;
+	start.setSession(bench.session);
+	start.setPath(QStringLiteral("control/Start"));
+	CHECK(await([&] { return field.available() && start.available(); }));
+	onWrite = bench.cutter();
+	CHECK(field.write(2000));
+	bench.gone();
+	onWrite = {};
+	CHECK(await([&] { return standing(bench).size() == 1; }, 2000));
+	CHECK(is(standing(bench), {head + QStringLiteral("control/Setpoint = 2000, the connection ended; it may have been written")}));
+	bench.open(bench.address);
+	CHECK(await([&] { return standing(bench).isEmpty(); }, 3000) && writes == 1);
+	CHECK(await([&] { return start.available(); }));
+	onCall = bench.cutter();
+	CHECK(start.execute(QVariantMap{{QStringLiteral("rate"), 3.0}, {QStringLiteral("times"), 1}}));
+	bench.gone();
+	onCall = {};
+	CHECK(await([&] { return standing(bench).size() == 1; }, 2000));
+	CHECK(is(standing(bench), {head + QStringLiteral("control/Start (3, 1), the reply was lost, and it may have run")}));
+	bench.open(bench.address);
+	// The panels ask for it as for one of theirs.
+	bench.pick("control/Start");
+	auto asked = execute(bench);
+	CHECK(asked.words() == QStringLiteral("control/Start (3, 1) was sent to Bench (%1) at HH:MM and had no reply: it may have run already. Send it again?").arg(at(bench.address)));
+	asked.answer("Cancel");
+	CHECK(starts == 1 && standing(bench).size() == 1);
+	// A program that sends it itself has decided.
+	CHECK(await([&] { return start.available(); }));
+	CHECK(start.execute(QVariantMap{{QStringLiteral("rate"), 3.0}, {QStringLiteral("times"), 1}}));
+	CHECK(await([&] { return starts == 2 && standing(bench).isEmpty(); }, 3000));
+}
+
+// Reading again says nothing of a Command or a Service: they stand, and are asked about before the same goes
+// to this device again, and to no other.
+void aCall()
+{
+	for (const bool service : {false, true}) {
+		Bench bench;
+		const char *path = service ? "control/Scale" : "control/Start", *button = service ? "callServiceButton" : "executeButton";
+		const auto& count = service ? calls : starts;
+		const auto line = service ? QStringLiteral("control/Scale (2, 3)") : QStringLiteral("control/Start (2000, 0)");
+		const auto where = QStringLiteral("Bench (%1)").arg(at(bench.address));
+		if (service) {
+			bench.pick(path);
+			bench.type("value", "2");
+			bench.type("factor", "3");
+			onCall = bench.cutter();
+			CHECK(bench.provider->callService());
+			bench.gone();
+			onCall = {};
+		} else {
+			commandCut(bench);
+		}
+		const QStringList stands{QStringLiteral("%1, HH:MM: %2, the reply was lost, and it may have run").arg(where, line)};
+		CHECK(is(standing(bench), stands));
+		Device<model> second("KEPT-0002", "Second");
+		bench.open(second.listener.port());
+		CHECK(is(standing(bench), stands));
+		bench.provider->setAllowMutations(true);
+		bench.pick(path);
+		CHECK((Question{bench, bench.details, button, "detailsRepeatDialog"}.words().isEmpty()));
+		bench.settle();
+		CHECK(count == 2 && is(standing(bench), stands));
+		bench.go(bench.address);
+		bench.settle();
+		CHECK(is(standing(bench), stands) && count == 2);
+		bench.pick(path);
+		bench.provider->setAllowMutations(true);
+		calm(bench.window);
+		{
+			Question asked{bench, bench.details, button, "detailsRepeatDialog"};
+			CHECK(asked.words() == QStringLiteral("%1 was sent to %2 at HH:MM and had no reply: it may have run already. Send it again?").arg(line, where));
+			if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+				CHECK(bench.window->grabWindow().save(shots + QStringLiteral("/send-again-%1.png").arg(int(service))));
+			asked.answer("Cancel");
+			CHECK(count == 2 && is(standing(bench), stands));
+		}
+		Question asked{bench, bench.details, button, "detailsRepeatDialog"};
+		CHECK(asked.open());
+		asked.answer("Send again");
+		CHECK(count == 3 && standing(bench).isEmpty());
+		// Answered this time: nothing is asked any more.
+		CHECK((Question{bench, bench.details, button, "detailsRepeatDialog"}.words().isEmpty()));
+		bench.settle();
+		CHECK(count == 4);
+	}
+}
+
+// A Batch half done: what of it may have run, in one problem; and a Batch with the same in it asks.
+void aBatch()
+{
+	Bench bench;
+	const auto where = QStringLiteral("Bench (%1)").arg(at(bench.address));
+	const QStringList lines{QStringLiteral("control/Setpoint = 2000"), QStringLiteral("control/Start rate=5 times=1")};
+	CHECK(await([&] { return bench.provider->batchSupported(); }));
+	CHECK(bench.provider->addBatchPaths(lines).value(QStringLiteral("refused")).toList().isEmpty());
+	bench.provider->setAllowMutations(true);
+	onCall = bench.cutter();
+	CHECK(bench.provider->executeBatch());
+	bench.gone();
+	onCall = {};
+	CHECK(writes == 1 && starts == 1);
+	CHECK(await([&] { return standing(bench).size() == 1; }, 2000));
+	const auto stands = standing(bench);
+	std::printf("  %s\n", qPrintable(stands.front()));
+	CHECK(plain(stands.front()).startsWith(QStringLiteral("%1, HH:MM: 2 items of a Batch had no reply, they may have run / control/Setpoint = 2000 / control/Start ").arg(where)));
+	bench.open(bench.address);
+	bench.settle();
+	CHECK(standing(bench) == stands && writes == 1 && starts == 1);
+	bench.provider->setAllowMutations(true);
+	CHECK(bench.provider->clearBatch());
+	CHECK(await([&] { return bench.provider->batchSupported(); }));
+	CHECK(bench.provider->addBatchPaths({lines[1]}).value(QStringLiteral("refused")).toList().isEmpty());
+	calm(bench.window);
+	{
+		Question asked{bench, bench.batch, "executeBatchButton", "batchRepeatDialog"};
+		std::printf("  %s\n", qPrintable(asked.words()));
+		CHECK(asked.words().startsWith(QStringLiteral("control/Start ")) && asked.words().endsWith(QStringLiteral("had no reply: it may have run already. Send it again?")));
+		asked.answer("Send again");
+	}
+	CHECK(starts == 2 && writes == 1);
+	// The write of it is left.
+	CHECK(is(standing(bench), {QStringLiteral("%1, HH:MM: control/Setpoint = 2000, the reply was lost, it may have been written").arg(where)}));
+}
+
+// A person goes on with any other device, at once; the first one's write stays the first one's.
+void anotherOne()
+{
+	Bench bench;
+	writeCut(bench);
+	const auto stands = standing(bench);
+	CHECK(stands.size() == 1);
+	Device<model> second("KEPT-0002", "Second");
+	setpoint = 1234;
+	bench.open(second.listener.port());
+	QTest::qWait(200);
+	CHECK(standing(bench) == stands && !problems(bench).has(connectionKey) && writes == 1);
+	CHECK(bench.provider->selection().isEmpty() && !bench.shows(QStringLiteral("2000")));
+	bench.go(bench.address);
+	CHECK(await([&] { return standing(bench).isEmpty(); }, 3000));
+	CHECK(logged(bench, QStringLiteral("control/Setpoint is 1234 now; 2000 was sent")).size() == 1 && writes == 1);
+}
+
+// What tries again by itself looks for the one that went, and says so when another is there.
+void byItself()
+{
+	Bench bench;
+	Device<model> second("KEPT-0002", "Second");
+	bench.session->setReconnectInterval(50);
+	onWrite = bench.cutter();
+	bench.pick("control/Setpoint");
+	bench.type("", "2000");
+	CHECK(bench.provider->apply());
+	CHECK(await([&] { return writes == 1; }));
+	onWrite = {};
+	bench.device.listener.close();
+	bench.session->setPort(int(second.listener.port()));
+	const auto words = QStringLiteral("Another device is there now, not the one that was connected. To use it, connect again.");
+	CHECK(await([&] { return bench.session->problem() == words; }, 5000));
+	QTest::qWait(300);
+	CHECK(!bench.session->connected() && bench.session->trying() && bench.session->connection()->recoveryRequired());
+	CHECK(is(QStringList{problems(bench).first().value(QStringLiteral("text")).toString()}, {words + QStringLiteral(" Trying again every 0.05 s.")}));
+	// And the press that takes it.
+	CHECK(problems(bench).first().value(QStringLiteral("fix")) == QStringLiteral("Connect again"));
+	problems(bench).fix(connectionKey);
+	bench.connected();
+	CHECK(bench.session->deviceName() == QStringLiteral("Second") && writes == 1 && standing(bench).size() == 1);
+}
+
+// Put away: no line in the Log, no question any more.
+void putAway()
+{
+	Bench bench;
+	commandCut(bench);
+	const auto keys = problems(bench).keys(QStringLiteral("lost:"));
+	CHECK(keys.size() == 1);
+	const auto lines = logged(bench).size();
+	for (int row = 0; row < problems(bench).count(); ++row)
+		if (problems(bench).index(row).data(ux::ProblemsModel::KeyRole).toString() == keys.front())
+			CHECK(problems(bench).index(row).data(ux::ProblemsModel::FixRole).toString() == QStringLiteral("Put away"));
+	problems(bench).fix(keys.front());
+	CHECK(standing(bench).isEmpty() && logged(bench).size() == lines);
+	bench.open(bench.address);
+	bench.pick("control/Start");
+	CHECK(execute(bench).words().isEmpty());
+	bench.settle();
+	CHECK(starts == 2);
+}
+
+// A device that does not say which one it is may be the same and may not: nothing is taken for settled,
+// and the question is asked.
+void doesNotSay()
+{
+	Bench bench(nullptr);
+	const auto where = at(bench.address);
+	writeCut(bench);
+	const QStringList stands{QStringLiteral("%1, HH:MM: control/Setpoint = 2000, the reply was lost; it may have been written").arg(where)};
+	CHECK(is(standing(bench), stands));
+	bench.open(bench.address);
+	QTest::qWait(700);
+	CHECK(is(standing(bench), stands));
+	commandCut(bench);
+	CHECK(standing(bench).size() == 2);
+	bench.open(bench.address);
+	bench.pick("control/Start");
+	auto asked = execute(bench);
+	CHECK(asked.words() == QStringLiteral("control/Start (2000, 0) was sent to %1 at HH:MM and had no reply: it may have run already. Send it again?").arg(where));
+	asked.answer("Cancel");
+	CHECK(starts == 1);
+}
+
+// A read that was lost is nobody's worry.
+void aRead()
+{
+	Bench bench;
+	onRead = bench.cutter();
+	bench.provider->selectEndpoint(endpoint(bench.provider->endpoints(), Setpoint));
+	bench.gone();
+	onRead = {};
+	QTest::qWait(100);
+	CHECK(standing(bench).isEmpty() && reads > 0);
+	CHECK(problems(bench).has(connectionKey));
+}
+} // namespace
+
+int main(int argc, char** argv)
+{
+	qInstallMessageHandler(messages);
+	QGuiApplication application(argc, argv);
+	QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
+	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
+	return run("Unanswered", application.arguments().value(1), {
+	    {"a-write", aWrite},           {"of-elements", ofElements}, {"a-call", aCall},
+	    {"a-batch", aBatch},           {"another-one", anotherOne}, {"by-itself", byItself},
+	    {"put-away", putAway},         {"does-not-say", doesNotSay}, {"a-read", aRead}});
+}

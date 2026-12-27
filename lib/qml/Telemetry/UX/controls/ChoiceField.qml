@@ -16,10 +16,10 @@ import QtQuick.Controls.Basic as Basic
 
 TextField {
     id: field
-    // [{ value, detail }]: the text that a row puts in the field, and its second line
-    // ("" for none).
+    // [{ value, detail, title }]: the text that a row puts in the field, its second line
+    // ("" for none), and what its first line says where that is not the text itself.
     property var choices: []
-    // Said in the list when it is empty.
+    // Said in the list when it is empty. "": an empty list is not offered.
     property string noChoices: ""
     // What the list is, for a screen reader: "Ports on this computer".
     property string listName: ""
@@ -27,12 +27,15 @@ TextField {
     // Whether two texts are one value: the list opens at the row of what was typed.
     property var same: (one, other) => one.toUpperCase() === other.toUpperCase()
     readonly property alias listOpen: list.opened
+    readonly property bool listOffered: choices.length > 0 || noChoices.length > 0
     // The list is about to be shown: the moment to look for what belongs in it.
     signal listOpening()
     // A row was chosen, and its value is in the field.
     signal picked(string value)
 
     function openList() {
+        if (!field.listOffered)
+            return
         field.forceActiveFocus()
         field.listOpening()
         list.open()
@@ -44,7 +47,7 @@ TextField {
     }
 
     selectByMouse: true
-    rightPadding: chevron.width + Type.tight
+    rightPadding: listOffered ? chevron.width + Type.tight : leftPadding
     Keys.onDownPressed: field.openList()
     // No Accessible.role: as a ComboBox the field would not say its text.
     onEnabledChanged: if (!enabled) list.close()
@@ -53,6 +56,7 @@ TextField {
         id: chevron
         objectName: field.objectName + "Choices" // untranslated: a name for the checks
         anchors.right: parent.right
+        visible: field.listOffered
         height: parent.height
         width: Type.controlHeight
         // The field has the keyboard, and Down there opens the same list.
@@ -114,6 +118,7 @@ TextField {
                 id: row
                 required property var modelData
                 required property int index
+                readonly property string title: row.modelData.title ?? row.modelData.value
                 objectName: field.objectName + "Row_" + index // untranslated: a name for the checks
                 width: ListView.view.width
                 implicitHeight: row.modelData.detail.length > 0 ? Type.rowHeight * 2 - Type.padding : Type.rowHeight
@@ -121,8 +126,7 @@ TextField {
                 horizontalPadding: Type.padding
                 highlighted: ListView.isCurrentItem
                 focusPolicy: Qt.NoFocus
-                text: row.modelData.detail.length > 0 ? qsTr("%1, %2").arg(row.modelData.value).arg(row.modelData.detail)
-                                                      : row.modelData.value
+                text: row.modelData.detail.length > 0 ? qsTr("%1, %2").arg(row.title).arg(row.modelData.detail) : row.title
                 onClicked: field.pick(row.modelData.value)
                 background: Rectangle {
                     radius: Type.radius
@@ -134,7 +138,7 @@ TextField {
                     Label {
                         id: words
                         width: parent.width
-                        text: row.modelData.value
+                        text: row.title
                         color: row.highlighted ? Theme.selectedForeground : Theme.textPrimary
                         textFormat: Text.PlainText
                         elide: Text.ElideRight

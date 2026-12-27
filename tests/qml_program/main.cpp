@@ -15,9 +15,12 @@
 #include <integration/tcp/DeviceServer.hpp>
 #include <integration/telemetry/v3/IdentityFile.hpp>
 #include <telemetry/Telemetry.hpp>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QSettings>
 #include <QtCore/QTemporaryDir>
 #include <QtGui/QAccessible>
+#include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
@@ -69,9 +72,9 @@ struct Device {
 	    resource::file(telemetry::protocol::identity::path, identity)};
 	qt::DeviceListener listener{server};
 
-	explicit Device(const char* name = "Bench", quint16 port = 0)
+	explicit Device(const char* name = "Bench", quint16 port = 0, const char* id = "P-0001")
 	{
-		CHECK(identity.set("P-0001", name, "Test device", "1.0"));
+		CHECK(!id || identity.set(id, name, "Test device", "1.0"));
 		CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen(port));
 	}
 };
@@ -939,7 +942,7 @@ void back()
 void memory()
 {
 	QSettings().clear();
-	Device device("Kitchen"), hall("Hall");
+	Device device("Kitchen", 0, "M-1"), hall("Hall", 0, "M-2");
 	Uart::there = {QStringLiteral("COM6")};
 	Uart::said = {QString{}};
 	Uart::behind = hall.listener.port();
@@ -1034,6 +1037,187 @@ void memory()
 		Shown shown(bar("category: \"\";"));
 		CHECK(shown.session->port() == 5577 && !shown.session->link());
 	}
+}
+
+// The last devices there were, by their own names: eight, one row for each, with where and when. A row fills
+// the fields and connects nothing; and "host:port" fills both.
+void lastOnes()
+{
+	QSettings().clear();
+	Device kitchen("Kitchen", 0, "L-1"), hall("Hall", 0, "L-2"), silent("", 0, nullptr);
+	const auto bar = QStringLiteral("TelemetryConnectionBar { objectName: \"bar\"; session: dev; category: \"Last\"; Layout.fillWidth: true }");
+	const auto place = [](const Device& device) { return QStringLiteral("127.0.0.1:%1").arg(device.listener.port()); };
+	// "Kitchen, 127.0.0.1:5577, HH:MM"
+	const auto rows = [](const Shown& shown) {
+		QStringList out;
+		const auto all = shown.item("connectionAddress")->property("choices").value<QJSValue>().toVariant().toList();
+		for (const auto& each : all) {
+			const auto row = each.toMap();
+			auto detail = row.value(QStringLiteral("detail")).toString();
+			detail.replace(QRegularExpression(QStringLiteral("\\b\\d\\d:\\d\\d$")), QStringLiteral("HH:MM"));
+			out << row.value(QStringLiteral("title")).toString() + QStringLiteral(", ") + detail;
+		}
+		return out;
+	};
+	const auto visit = [&](Shown& shown, const Device& device) {
+		shown.type("connectionPort", QString::number(device.listener.port()));
+		shown.click("connectionButton");
+		CHECK(await([&] { return shown.session->connected() && shown.session->connection()->identityState() != qt::ConnectionSession::IdentityState::Reading; }));
+		shown.close();
+		checks::calm(shown.window);
+	};
+	const auto is = [&](const Shown& shown, const QStringList& wanted) {
+		const auto now = rows(shown);
+		if (now != wanted)
+			std::printf("  the list: %s\n", qPrintable(now.join(QStringLiteral(" | "))));
+		return now == wanted;
+	};
+	{
+		Shown shown(bar);
+		// Nothing to choose from yet, and no arrow for it.
+		CHECK(!shown.item("connectionAddressChoices") && !shown.item("connectionAddress")->property("listOffered").toBool());
+		visit(shown, kitchen);
+		visit(shown, silent);
+		visit(shown, hall);
+		visit(shown, kitchen);
+		CHECK(is(shown, {QStringLiteral("Kitchen, %1, HH:MM").arg(place(kitchen)), QStringLiteral("Hall, %1, HH:MM").arg(place(hall)),
+		                 QStringLiteral("%1, HH:MM").arg(place(silent))}));
+	}
+	{
+		// At the next start, too. A row fills the fields, from the keyboard as with the mouse, and Enter connects.
+		Shown shown(bar);
+		auto* address = shown.item("connectionAddress");
+		CHECK(rows(shown).size() == 3 && shown.item("connectionAddressChoices"));
+		address->forceActiveFocus(Qt::TabFocusReason);
+		QTest::keyClick(shown.window, Qt::Key_Down);
+		CHECK(await([&] { return address->property("listOpen").toBool(); }));
+		// It opens at the one that stands in the fields.
+		auto* list = shown.item("connectionAddressRows");
+		CHECK(list && list->property("currentIndex").toInt() == 0);
+		if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+			CHECK(shown.window->grabWindow().save(shots + QStringLiteral("/last-devices.png")));
+		QTest::keyClick(shown.window, Qt::Key_Down);
+		QTest::keyClick(shown.window, Qt::Key_Return);
+		checks::calm(shown.window);
+		CHECK(shown.text("connectionAddress") == QStringLiteral("127.0.0.1") && shown.text("connectionPort") == QString::number(hall.listener.port()));
+		CHECK(shown.session->port() == int(hall.listener.port()));
+		QTest::qWait(100);
+		CHECK(!shown.session->connecting() && !shown.session->connected() && !address->property("listOpen").toBool());
+		QTest::keyClick(shown.window, Qt::Key_Return);
+		CHECK(await([&] { return shown.session->connected() && shown.session->deviceName() == QStringLiteral("Hall"); }));
+		shown.close();
+	}
+	{
+		// The kitchen's has moved, and another one stands where the hall's was: a row for each that is.
+		const auto at = quint16(hall.listener.port());
+		hall.listener.close();
+		Device moved("Kitchen", 0, "L-1"), other("Cellar", at, "L-3");
+		Shown shown(bar);
+		visit(shown, moved);
+		visit(shown, other);
+		CHECK(is(shown, {QStringLiteral("Cellar, %1, HH:MM").arg(place(other)), QStringLiteral("Kitchen, %1, HH:MM").arg(place(moved)),
+		                 QStringLiteral("%1, HH:MM").arg(place(silent))}));
+	}
+	{
+		// Eight; the oldest leaves.
+		QJsonArray many;
+		for (int at = 0; at < 8; ++at)
+			many.append(QJsonObject{{QStringLiteral("host"), QStringLiteral("10.0.0.%1").arg(at)}, {QStringLiteral("port"), 5577}, {QStringLiteral("id"), QString{}},
+			                        {QStringLiteral("name"), QStringLiteral("Pump %1").arg(at)}, {QStringLiteral("at"), double(QDateTime::currentMSecsSinceEpoch() - 86400000LL * (at + 1))}});
+		QSettings().setValue(QStringLiteral("Last/devices"), QString::fromUtf8(QJsonDocument(many).toJson(QJsonDocument::Compact)));
+		Shown shown(bar);
+		CHECK(rows(shown).size() == 8 && rows(shown).front() == QStringLiteral("Pump 0, 10.0.0.0:5577, yesterday"));
+		visit(shown, kitchen);
+		CHECK(rows(shown).size() == 8 && rows(shown).back().startsWith(QStringLiteral("Pump 6, ")) && !rows(shown).back().contains(QStringLiteral("yesterday")));
+	}
+	{
+		// What is no list is none.
+		QSettings().setValue(QStringLiteral("Last/devices"), QStringLiteral("[{\"host\": 5}, null, \"x\""));
+		Shown shown(bar);
+		CHECK(rows(shown).isEmpty());
+		visit(shown, kitchen);
+		CHECK(rows(shown).size() == 1);
+	}
+	{
+		// `category: ""` keeps none.
+		Shown shown(plain);
+		visit(shown, kitchen);
+		CHECK(rows(shown).isEmpty() && !shown.item("connectionAddressChoices"));
+	}
+	Shown shown(plain);
+	const auto fields = [&] { return shown.text("connectionAddress") + QStringLiteral(" ") + shown.text("connectionPort"); };
+	// Typed, it is whole once the field is left; Enter connects to it.
+	shown.type("connectionAddress", place(kitchen));
+	CHECK(shown.text("connectionAddress") == place(kitchen));
+	QTest::keyClick(shown.window, Qt::Key_Return);
+	CHECK(await([&] { return shown.session->connected(); }));
+	CHECK(fields() == QStringLiteral("127.0.0.1 %1").arg(kitchen.listener.port()));
+	shown.close();
+	struct {
+		const char *text, *fields;
+		int port;
+	} const texts[]{{"10.1.2.3:88", "10.1.2.3 88", 88},  {"[fe80::1]:88", "fe80::1 88", 88},   {"fe80::88", "fe80::88 77", 77},
+	                {"pump:99999", "pump:99999 77", 77}, {"pump:", "pump: 77", 77},            {"pump", "pump 77", 77}};
+	for (const auto& [text, wanted, port] : texts)
+		for (const bool pasted : {true, false}) {
+			shown.session->setHost(QString{});
+			shown.session->setPort(77);
+			shown.click("connectionAddress");
+			if (pasted) {
+				QGuiApplication::clipboard()->setText(QLatin1String(text));
+				QTest::keySequence(shown.window, QKeySequence::Paste);
+			} else {
+				shown.type("connectionAddress", QLatin1String(text));
+				QTest::keyClick(shown.window, Qt::Key_Tab);
+			}
+			checks::calm(shown.window);
+			if (fields() != QLatin1String(wanted) || shown.session->port() != port) {
+				std::printf("  %s, %s: \"%s\"\n", text, pasted ? "pasted" : "typed", qPrintable(fields()));
+				CHECK(!"both fields");
+			}
+		}
+}
+
+// A slow connection says how much of the description has come, once it has taken a second.
+void slow()
+{
+	Device device;
+	QTcpServer between;
+	QTcpSocket behind;
+	QPointer<QTcpSocket> before;
+	QByteArray waiting;
+	QTimer drops;
+	CHECK(between.listen(QHostAddress::LocalHost));
+	QObject::connect(&between, &QTcpServer::newConnection, &between, [&] {
+		before = between.nextPendingConnection();
+		behind.connectToHost(QHostAddress(QHostAddress::LocalHost), quint16(device.listener.port()));
+		QObject::connect(before, &QTcpSocket::readyRead, &behind, [&] { behind.write(before->readAll()); });
+	});
+	QObject::connect(&behind, &QTcpSocket::readyRead, &between, [&] { waiting += behind.readAll(); });
+	QObject::connect(&drops, &QTimer::timeout, &between, [&] {
+		if (before && !waiting.isEmpty()) {
+			before->write(waiting.first(std::min<qsizetype>(40, waiting.size())));
+			waiting.remove(0, 40);
+		}
+	});
+	drops.start(50);
+	Shown shown(plain);
+	shown.type("connectionPort", QString::number(between.serverPort()));
+	Heard state(shown.item("connectionState"));
+	shown.click("connectionButton");
+	CHECK(await([&] { return shown.session->connected(); }, 60000));
+	std::printf("  the bar says: %s\n", qPrintable(state.words.join(QStringLiteral(" | "))));
+	CHECK(state.words.size() > 3 && state.words.front() == QStringLiteral("Connecting…"));
+	int last = -1, some = 0;
+	for (const auto& each : std::as_const(state.words))
+		if (const auto part = QRegularExpression(QStringLiteral("^Connecting… (\\d+) %$")).match(each); part.hasMatch()) {
+			CHECK(part.captured(1).toInt() > last && part.captured(1).toInt() <= 100);
+			last = part.captured(1).toInt();
+			++some;
+		}
+	CHECK(some > 2);
+	drops.setInterval(0);
+	shown.close();
 }
 
 // Two devices under one name of the settings: the log says it, and why.
@@ -1384,6 +1568,6 @@ int main(int argc, char** argv)
 	ux::useTelemetryStyle();
 	return checks::run("Qml program", application.arguments().value(1),
 	                   {{"missing", missing}, {"reason", reason}, {"program", program}, {"network", network}, {"steady", steady}, {"named", named},
-	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
+	                    {"serial", serial}, {"typed", typed}, {"offered", offered}, {"kept", kept}, {"field", field}, {"looking", looking}, {"back", back}, {"memory", memory}, {"last-ones", lastOnes}, {"slow", slow}, {"shared", shared}, {"widths", widths}, {"elsewhere", elsewhere}, {"serial-only", serialOnly},
 	                    {"plain", plainWindow}, {"first", first}});
 }

@@ -26,11 +26,20 @@ QString timed(const QString& words, qint64 ms)
 	           ? words
 	           : TelemetryLog::tr("%1 · %2 s").arg(words, QLocale().toString(double(ms) / 1000.0, 'f', 1));
 }
+
+// "not confirmed · the reply was lost, and it may have run": what comes after the verb.
+QString whyOf(const QString& words)
+{
+	const auto dot = words.indexOf(QStringLiteral(" · "));
+	return dot < 0 ? words : words.mid(dot + 3);
+}
 } // namespace
 
 SessionLog::SessionLog(TelemetrySession& session, bool again, TelemetryLog* programs)
-    : session_(session), again_(again && !programs), own_(programs ? nullptr : std::make_unique<TelemetryLog>()), log_(programs ? *programs : *own_)
+    : session_(session), again_(again && !programs), own_(programs ? nullptr : std::make_unique<TelemetryLog>()), log_(programs ? *programs : *own_),
+      lost_(session, *log_.problems())
 {
+	lost_.follow(session.provider());
 	if (programs)
 		return;
 	auto* connection = session.connection();
@@ -159,6 +168,10 @@ void SessionLog::wrote(const WriteNews& news)
 	event.key = QStringLiteral("write:%1.%2").arg(serial_).arg(news.number);
 	event.join = true;
 	log_.lines()->post(std::move(event));
+	if (news.outcome == Outcome::Unknown)
+		lost_.lost(TelemetryLog::tr("Field"), whyOf(news.words), {{1, news.path, QStringLiteral("= ") + news.value, {{news.path, news.value}}}});
+	else if (news.outcome != Outcome::None && news.outcome != Outcome::Refused)
+		lost_.sent(1, news.path);
 }
 
 void SessionLog::began(LoggedCall& call)
@@ -168,8 +181,16 @@ void SessionLog::began(LoggedCall& call)
 	post(call, Outcome::None, call.command ? TelemetryLog::tr("executing…") : TelemetryLog::tr("calling…"), {});
 }
 
-void SessionLog::ended(const LoggedCall& call, Outcome outcome, const QString& words, const QString& answer)
+void SessionLog::ended(const LoggedCall& call, Outcome outcome, const QString& words, const QString& answer, bool heard)
 {
+	const int category = call.command ? 2 : 3;
+	const QPointer<SessionLog> alive(this);
+	if (outcome == Outcome::Unknown && heard)
+		lost_.lost(call.command ? TelemetryLog::tr("Command") : TelemetryLog::tr("Service"), whyOf(words), {{category, call.path, call.request, {}}});
+	else if (outcome == Outcome::Done || outcome == Outcome::Accepted)
+		lost_.sent(category, call.path);
+	if (!alive)
+		return;
 	const auto ms = call.begun.isValid() ? call.begun.elapsed() : 0;
 	if (outcome == Outcome::Done && !call.command)
 		post(call, outcome,

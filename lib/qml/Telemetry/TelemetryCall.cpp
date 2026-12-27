@@ -93,7 +93,7 @@ TelemetryCall::~TelemetryCall()
 void TelemetryCall::giveUp()
 {
 	if (asked_ && asked_->log && asked_->logged.number)
-		asked_->log->ended(asked_->logged, Outcome::Unknown, said("not known · nobody waited for the answer"));
+		asked_->log->ended(asked_->logged, Outcome::Unknown, said("not known · nobody waited for the answer"), {}, false);
 }
 
 void TelemetryCall::moved()

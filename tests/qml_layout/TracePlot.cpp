@@ -1315,6 +1315,20 @@ int main(int argc, char** argv)
 					std::fprintf(stderr, "gap words: %s\n", qPrintable(words));
 				CHECK(said.match(words).hasMatch());
 				shot(window, argc, argv, QStringLiteral("trace-plot-run-gap-760"));
+				// Another device after the break, or one that does not say which it is: the band says it.
+				const std::pair<ux::SameDevice, const char*> others[]{{ux::SameDevice::Yes, "^Disconnected \\d\\d:\\d\\d:\\d\\d$"},
+				                                                     {ux::SameDevice::No, "^Disconnected \\d\\d:\\d\\d:\\d\\d, then another device$"},
+				                                                     {ux::SameDevice::NotSaid, "^Disconnected \\d\\d:\\d\\d:\\d\\d, then perhaps another device$"}};
+				for (const auto& [next, form] : others) {
+					traces.setRecordedPauses({{now - 5'000'000'000, now - 1'000'000'000, ux::WatchTraces::PauseReason::Disconnected, next}});
+					settle(300);
+					QString there;
+					for (double x = area.left(); x < area.right() && there.isEmpty(); x += 1)
+						CHECK(QMetaObject::invokeMethod(view, "gapWordsAt", Q_RETURN_ARG(QString, there), Q_ARG(qreal, x)));
+					if (!QRegularExpression(QLatin1String(form)).match(there).hasMatch())
+						std::fprintf(stderr, "gap words: %s\n", qPrintable(there));
+					CHECK(QRegularExpression(QLatin1String(form)).match(there).hasMatch());
+				}
 				traces.setRecordedPauses(live);
 				settle(200);
 				CHECK(traces.pauses().size() == live.size());

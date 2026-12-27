@@ -728,14 +728,43 @@ ThemedPane {
         color: Theme.textMuted
     }
 
+    // Execute and Call, by the button or by the keys: what may have run on this device
+    // already, its answer lost with the connection, is asked about first.
+    QtObject {
+        id: sending
+        function press() {
+            const words = panel.calls.repeatWords()
+            if (words.length === 0)
+                send()
+            else
+                sendAgainDialog.ask(words)
+        }
+        function send() {
+            if (panel.commandSelected)
+                panel.calls.executeCommand()
+            else if (panel.serviceSelected)
+                panel.calls.callService()
+        }
+    }
+    SendAgainDialog {
+        id: sendAgainDialog
+        objectName: "detailsRepeatDialog"
+        wordsName: "detailsRepeatWords"
+        title: panel.serviceSelected ? qsTr("Call it again?") : qsTr("Execute it again?")
+        onAccepted: sending.send()
+    }
+    // Another endpoint, or no device: the question is of the one before.
+    onSelectionChanged: sendAgainDialog.close()
+    onDisconnectedChanged: if (disconnected) sendAgainDialog.close()
+
     // Ctrl+Enter: Apply a draft, Execute a Command, Call a Service.
     function primaryAction() {
         if (!showSelection || !hasSelection || actionsComponent !== null || editor.refuses)
             return false
         if (commandSelected)
-            return calls && calls.canExecute ? (calls.executeCommand(), true) : false
+            return calls && calls.canExecute ? (sending.press(), true) : false
         if (serviceSelected)
-            return calls && calls.canCallService ? (calls.callService(), true) : false
+            return calls && calls.canCallService ? (sending.press(), true) : false
         return editing && fieldActions && fieldActions.canApply ? (fieldActions.apply(), true) : false
     }
     Keys.onPressed: function(event) {

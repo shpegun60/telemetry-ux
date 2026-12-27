@@ -661,6 +661,12 @@ void WatchTraces::breakAll(PauseReason reason)
 		store_->pauses.push_back({std::max(now, store_->newestNs), 0, reason});
 		if (store_->pauses.size() > 1024)
 			store_->pauses.pop_front();
+		store_->before = store_->device;
+	}
+	if (reason == PauseReason::Disconnected) {
+		store_->ended = true;
+		if (!store_->pauses.empty())
+			store_->asked = store_->pauses.back().fromNs;
 	}
 	bool broke = false;
 	for (auto it = store_->traces.begin(); it != store_->traces.end(); ++it)
@@ -672,6 +678,24 @@ void WatchTraces::breakAll(PauseReason reason)
 		++store_->revision;
 		announce();
 	}
+}
+
+void WatchTraces::setDevice(const DeviceSaid& device)
+{
+	// Another ID within one connection is of the one to come, which is told of again.
+	if (device.reading || (!std::exchange(store_->ended, false) && device.id != store_->device.id))
+		return;
+	store_->device = device;
+	const auto from = std::exchange(store_->asked, std::nullopt);
+	if (!from)
+		return;
+	const auto pause = std::find_if(store_->pauses.rbegin(), store_->pauses.rend(), [&from](const Pause& each) { return each.fromNs == *from; });
+	const auto next = sameDevice(store_->before, device);
+	if (pause == store_->pauses.rend() || pause->next == next)
+		return;
+	pause->next = next;
+	++store_->revision;
+	announce();
 }
 
 void WatchTraces::setRecordedPauses(std::deque<Pause> pauses)

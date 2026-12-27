@@ -260,7 +260,7 @@ ThemedPane {
             if (words.length === 0)
                 panel.batch.execute()
             else
-                repeatDialog.ask(-1, words)
+                repeatDialog.askFrom(-1, words)
         }
     }
 
@@ -1563,7 +1563,7 @@ ThemedPane {
         const words = batch && typeof batch.repeatWords === "function" ? batch.repeatWords(row) : ""
         if (words.length === 0)
             return executeFrom(row)
-        repeatDialog.ask(row, words)
+        repeatDialog.askFrom(row, words)
         return false
     }
     // Paths dropped on the list, added as the "+" row adds them; said on its
@@ -1811,31 +1811,16 @@ ThemedPane {
     // The stop last brought into view (its "Execute from" item).
     property int resumeShown: 0
     // "Items 33-64 may already have run on the device. Send them again?"
-    Dialog {
+    SendAgainDialog {
         id: repeatDialog
         objectName: "batchRepeatDialog"
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.max(280, Math.min(480, (parent ? parent.width : 480) - 32))
-        modal: true
+        wordsName: "batchRepeatWords"
         title: qsTr("Send items again?")
-        standardButtons: Dialog.Ok | Dialog.Cancel
         property int row: -1
-        property string words: ""
-        function ask(at, said) {
+        function askFrom(at, said) {
             row = at
-            words = said
-            open()
+            ask(said)
         }
-        Label {
-            objectName: "batchRepeatWords"
-            width: parent.width
-            wrapMode: Text.Wrap
-            text: repeatDialog.words
-        }
-        Component.onCompleted: standardButton(Dialog.Ok).text = qsTr("Send again")
-        // Cancel is the default: sending again is never the easy press.
-        onOpened: standardButton(Dialog.Cancel).forceActiveFocus()
         onAccepted: {
             if (repeatDialog.row >= 0)
                 panel.executeFrom(repeatDialog.row)

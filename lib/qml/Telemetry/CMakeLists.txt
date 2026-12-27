@@ -21,7 +21,7 @@ qt_add_qml_module(telemetry_ux_qml STATIC NO_PLUGIN NO_CACHEGEN
     SOURCES TelemetrySession.cpp TelemetrySession.hpp SessionElement.cpp SessionElement.hpp Telling.hpp TelemetryStates.hpp TelemetryLink.hpp
             TelemetryField.cpp TelemetryField.hpp
             TelemetryCall.cpp TelemetryCall.hpp TelemetryTraces.cpp TelemetryTraces.hpp
-            TelemetryLog.cpp TelemetryLog.hpp SessionLog.cpp SessionLog.hpp TelemetryProblem.cpp TelemetryProblem.hpp
+            TelemetryLog.cpp TelemetryLog.hpp SessionLog.cpp SessionLog.hpp LostChanges.cpp LostChanges.hpp TelemetryProblem.cpp TelemetryProblem.hpp
             LogTypes.hpp
             Program.cpp Program.hpp DescriptionRows.cpp DescriptionRows.hpp
             TelemetryArray.cpp TelemetryArray.hpp ArrayReader.cpp ArrayReader.hpp TelemetryArrayView.cpp TelemetryArrayView.hpp

@@ -2,6 +2,7 @@
 #ifndef TELEMETRY_UX_WATCH_TRACES_HPP
 #define TELEMETRY_UX_WATCH_TRACES_HPP
 #pragma once
+#include <Telemetry/UX/SameDevice.hpp>
 #include <Telemetry/UX/UndoHistory.hpp>
 #include <Telemetry/UX/WatchFrame.hpp>
 #include <QtCore/QHash>
@@ -346,8 +347,14 @@ public:
 	struct Pause {
 		qint64 fromNs = 0, toNs = 0;
 		PauseReason reason = PauseReason::Stopped;
+		// Whether the readings after it are of the device those before it are of. May still change.
+		SameDevice next = SameDevice::Yes;
 	};
 	void breakAll(PauseReason reason = PauseReason::Stopped);
+	// Which device is connected now, once it has said it: told for each connection anew, for a
+	// connection has one device. A pause it follows, another one's readings before it, says
+	// so: the same path is another quantity there. May still change.
+	void setDevice(const DeviceSaid& device);
 	// A recording's own pauses in place of the live ones (TR-4): the gaps
 	// between the runs it shows, in time order, each ended (toNs set).
 	void setRecordedPauses(std::deque<Pause> pauses);
@@ -410,6 +417,12 @@ private:
 		// Watchlist's membership says.
 		QSet<QString> fed;
 		std::deque<Pause> pauses;
+		// The device connected now or last; the one read before the last pause; and that pause, by where
+		// it begins, while the device has not said which one it is since the connection ended.
+		DeviceSaid device, before;
+		std::optional<qint64> asked;
+		// The connection of `device` has ended, or there was none.
+		bool ended = true;
 		QHash<QString, bool> categorical;
 		QHash<QString, QHash<qint64, QString>> states;
 		QHash<QString, QString> units;
