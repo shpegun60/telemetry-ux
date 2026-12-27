@@ -10,6 +10,37 @@ The API is frozen, but for what is so new that nobody has worked with it. Its co
 for one, may rename it, change it or take it away; this file then says what to write instead. Everything else keeps
 its promise. Once the comment no longer says so, the thing is frozen like the rest and stays so.
 
+## 1.9.0 (not released yet)
+
+Compatible: an application changes nothing.
+
+- **A menu whose row goes while it is open leaves the window its shortcuts.** The Watchlist cleared, the device gone, a curve or a file taken
+  away while the menu stood there: after that no shortcut of the window worked, until a menu was opened on the same list again. It was so in the
+  Watchlist, Details, the Batch, the Plot's chips and measurements and a table, with the style `TelemetryDark`. And in the Plot no right click opened a chip's menu
+  any more, once the chip on which it was last opened from the keyboard had gone.
+- **The Watchlist has its turn beside a program that never pauses.** One that writes or reads again from every answer left no gap, and the Watchlist
+  waited for one for as long as that went on; a `TelemetryField` that it reads for waited with it. Half an interval after a reading was due, and half a second
+  at most, it takes its place behind what is on its way: one reading an interval, and no more. In a gap it goes at once, as before.
+  The last free of the queue's eight places it leaves alone: beside a program that keeps all eight it waits for a gap still. In C++, a host that adds a
+  condition of its own to the `busy` of a `WatchlistSource` from `watchSource()` adds it to `held` too, or takes `held` away.
+- **A Batch of several transfers waits for room.** One that found the connection's room for requests taken by a large write stopped there; it goes on now.
+- **The Plot's *+ Value*** offers another Plot also for what this one has no free curve for, where the program has several
+  (`TracePlot.newPlotAvailable`) and another one holds it all. It did so past 8 curves only, and a full Plot just refused. An element of an
+  array that is on the Plot already is said to be so; the answer was how to write a path, and with the dots of old. The open row stays in
+  view when what it plots makes the chips more than their three rows.
+- **The empty Plot** says that its values come from the Device tree or the Watchlist; it named the Watchlist alone.
+- ***Move smoothly*** is in the Plot's menu only where the graphics card draws. Where the processor does it changed nothing.
+  `TraceView.canGlide` says which it is. *May still change.*
+- **What a long recording gives is said.** Past 16,384 readings of a value in view the curve has the first, lowest, highest and last of each piece of
+  time, and just that was saved and copied: "Saved 5,888 readings" of 20,000. Now it says "Saved the lowest and highest of 20,000 readings to …. Zoom in for
+  every one.", and so do the end of the copied text and the name offered for the file; the file itself is a table as before. Measure took mean
+  and deviation from the same few, 3.4 where the mean was 1: they are marked `≈`, with the reason over the table. Zoomed in they are exact.
+  `TraceView.measureRange()` has `held`, `heldNumbers` and `recorded` for it, `statistics()` has `thinned`, and a program that gives its own
+  long runs says so in `WatchTraces::setRecorded()`. *These may still change.*
+- **A cancelled download has *Retry*** in its row, as one that failed.
+- **The runs of a recording that is being written** go on in the list (`RecordedTraces`, `TelemetryHistory`) also where the file takes more than three
+  seconds to read, on a slow disk or over a network. The list was asked for again every three seconds, and each answer thrown away for the next.
+
 ## 1.8.0, with SDK 1.4.0 (December 2026)
 
 Compatible: an application changes nothing. All that is new *may still change*.

@@ -63,6 +63,17 @@ gained since the last look, each reading once: of a number and of a state, of th
 laid over another and of every run, and of the run written here laid over an older one; 40,000 readings at once too, and what came while the value was
 still being read.
 
+Of a view of more readings than are drawn one by one, 20,000 of a number, what is saved, copied
+and measured are the lowest and highest of each piece of time: the message, the end of the copied
+text, the name offered for the file, the count over the measurements and the mean and deviation say
+so with the number of readings, the file is a table alone, and ten minutes of it are every reading
+with the true mean and not a word more. A part of the view says about how many; a state, two values
+of which one is there whole, and every run on one axis have their own words.
+
+The list of runs of a recording that is being written is read again every three seconds; in a
+file whose reading takes longer than that (a driver that waits, put in for this) it is brought up
+to date all the same.
+
 A recording is waited for as long as it works, not for a time: with the sanitizers one of 8,192
 values begins in 3 s on a quick machine by itself, and in 9 s when three share a core. A wait of
 more than 3 s is in the log with its line, and one of more than 10 s says every ten seconds what

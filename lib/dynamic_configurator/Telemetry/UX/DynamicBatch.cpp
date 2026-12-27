@@ -924,7 +924,7 @@ struct DynamicBatch::Impl : std::enable_shared_from_this<DynamicBatch::Impl> {
 			stop(at - 1, batchSaid("Stopped after transfer %L1 of %L2: the connection ended").arg(at).arg(total), -1);
 		} else if (const auto sent = send(at); sent) {
 			ended = false;
-		} else if ((sent.status == client::Status::Busy || sent.status == client::Status::QueueFull) &&
+		} else if (status_words::passes(sent.status) &&
 		           QDateTime::currentMSecsSinceEpoch() < deadline) {
 			request = placeholder;
 			finishPublication();

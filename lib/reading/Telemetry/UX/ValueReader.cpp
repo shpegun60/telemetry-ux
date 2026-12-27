@@ -45,11 +45,6 @@ QString failureOf(const WatchFrame& frame, const WatchFrameRow& row)
 	                                 : said("The device gave no value.");
 }
 
-// The client's queue is full, or a panel's own operation holds it: it passes.
-bool passes(client::Status status)
-{
-	return status == client::Status::QueueFull || status == client::Status::PayloadFull || status == client::Status::Busy;
-}
 constexpr int soonMs = 10;
 } // namespace
 
@@ -661,7 +656,7 @@ void ValueReader::send(const Write& write, const QByteArray& field)
 			sent_ = true;
 		return;
 	}
-	if (passes(submitted.status)) {
+	if (status_words::passes(submitted.status)) {
 		writing_.clear();
 		onWay_.reset();
 		// Unless a newer one of that path waits already: that goes in its place.

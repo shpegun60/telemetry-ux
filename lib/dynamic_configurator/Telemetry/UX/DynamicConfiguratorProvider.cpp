@@ -7589,25 +7589,28 @@ QVariantMap DynamicConfiguratorProvider::checkPlotPath(const QString& text, cons
 		return say(QStringLiteral("refused"), words("Connect to a device to plot its values."));
 	const int plotted = int(traces.plotted().size());
 	const int free = WatchTraces::limit - plotted;
-	if (free <= 0)
-		return say(QStringLiteral("refused"), words("This Plot is full: take a curve off with ×."));
 	QString refusal;
 	const auto items = plotItems(*p, typed, refusal);
-	if (items.isEmpty())
-		return say(QStringLiteral("refused"), refusal);
-	const auto plan = dropPlan(items, QStringLiteral("plot"), &traces);
-	if (plan.value(QStringLiteral("status")).toString() != QLatin1String("ok"))
-		return say(QStringLiteral("refused"), plan.value(QStringLiteral("refusal")).toString());
+	const auto plan = items.isEmpty() ? QVariantMap{} : dropPlan(items, QStringLiteral("plot"), &traces);
 	const auto values = plan.value(QStringLiteral("values")).toStringList();
 	const int count = int(values.size());
+	// It names values of this device, whatever becomes of them.
+	out[QStringLiteral("known")] = !items.isEmpty();
+	// Past 8 curves a ninth hue is no longer told apart (dataviz), and past 16 there is no place: a new Plot
+	// takes them (Ctrl+Enter, with several Plots), where one holds all that is named.
+	const int all = plan.value(QStringLiteral("joins")).toInt() + plan.value(QStringLiteral("already")).toInt();
+	out[QStringLiteral("newPlot")] = count > 0 && all <= WatchTraces::limit && plotted + count > 8;
+	if (free <= 0)
+		return say(QStringLiteral("refused"), words("This Plot is full: take a curve off with ×."));
+	if (items.isEmpty())
+		return say(QStringLiteral("refused"), refusal);
+	if (plan.value(QStringLiteral("status")).toString() != QLatin1String("ok"))
+		return say(QStringLiteral("refused"), plan.value(QStringLiteral("refusal")).toString());
 	const auto from = plan.value(QStringLiteral("from")).toString();
 	const bool group = items.first().toMap().value(QStringLiteral("kind")).toString() == QLatin1String("group");
 	out[QStringLiteral("count")] = count;
 	out[QStringLiteral("values")] = values;
 	out[QStringLiteral("colorIndex")] = traces.nextColorIndex();
-	// Past 8 curves a ninth hue is no longer told apart (dataviz): a new
-	// Plot takes them (Ctrl+Enter, with several Plots).
-	out[QStringLiteral("newPlot")] = plotted + count > 8;
 	auto message = count == 1 ? words("Enter plots %1").arg(values.first())
 	               : group ? words("Enter plots %L1 values from %2").arg(count).arg(from)
 	                       : words("Enter plots %L1 values of %2").arg(count).arg(typed);

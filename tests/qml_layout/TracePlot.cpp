@@ -387,6 +387,9 @@ int main(int argc, char** argv)
 		auto* content = window->contentItem();
 		// Nothing plotted: how to plot, and no empty grid.
 		CHECK(shown(content, "plotEmpty") && !named(content, "plotView") && !named(content, "plotLegend"));
+		// Readings alone, with nothing that reads for the Plot: the Device tree has nowhere to put a value.
+		CHECK(window->findChild<QObject*>(QStringLiteral("tracePlot"))->property("emptyText").toString() ==
+		      QStringLiteral("Add a value from the Watchlist to plot it."));
 		shot(window, argc, argv, QStringLiteral("trace-plot-empty-760"));
 		// Rows have no grip: the empty Plot says that they can be dragged, and
 		// a drag from the Device tree says it joins the Watchlist first.
@@ -639,7 +642,9 @@ int main(int argc, char** argv)
 			// Moving smoothly is the Plot's own switch too, kept the same way and
 			// no step of Undo; with animations off it is off, whatever is chosen.
 			auto* glideSwitch = window->findChild<QObject*>(QStringLiteral("plotMenuGlide"));
-			CHECK(glideSwitch && glideSwitch->property("checked").toBool() && glideSwitch->property("enabled").toBool());
+			CHECK(glideSwitch && glideSwitch->property("checked").toBool() && glideSwitch->property("able").toBool());
+			// Here the processor draws, and what it draws moves on in steps: the menu has no such item (MS-1).
+			CHECK(!glideSwitch->property("offered").toBool() && glideSwitch->property("height").toReal() == 0);
 			CHECK(view->property("glide").toBool() && traces.glide());
 			QMetaObject::invokeMethod(glideSwitch, "triggered");
 			CHECK(!traces.glide() && !view->property("glide").toBool() && !glideSwitch->property("checked").toBool());
@@ -653,9 +658,9 @@ int main(int argc, char** argv)
 			CHECK(plotItem);
 			const auto motion = plotItem->property("reducedMotion");
 			plotItem->setProperty("reducedMotion", true);
-			CHECK(!view->property("glide").toBool() && traces.glide() && !glideSwitch->property("enabled").toBool());
+			CHECK(!view->property("glide").toBool() && traces.glide() && !glideSwitch->property("able").toBool());
 			plotItem->setProperty("reducedMotion", motion);
-			CHECK(view->property("glide").toBool() && glideSwitch->property("enabled").toBool());
+			CHECK(view->property("glide").toBool() && glideSwitch->property("able").toBool());
 			// A state has none, whatever it was given.
 			traces.setLimits({{QStringLiteral("device.Ready"), {0, 1}}});
 			CHECK(traces.bounds(QStringLiteral("device.Ready")).isEmpty() && traces.boundsWords(QStringLiteral("device.Ready")).isEmpty());

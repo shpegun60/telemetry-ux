@@ -453,6 +453,10 @@ struct Relay {
 	QTcpSocket* toClient = nullptr;
 	QTcpSocket toDevice;
 	bool mute = false;
+	// Bytes of answers that were not passed back.
+	qsizetype swallowed = 0;
+	// So many of the next answers come this late.
+	int slow = 0, slowMs = 0;
 
 	explicit Relay(quint16 device)
 	{
@@ -463,7 +467,11 @@ struct Relay {
 			QObject::connect(toClient, &QTcpSocket::readyRead, toClient, [this] { toDevice.write(toClient->readAll()); });
 			QObject::connect(&toDevice, &QTcpSocket::readyRead, toClient, [this] {
 				const auto bytes = toDevice.readAll();
-				if (!mute)
+				if (mute)
+					swallowed += bytes.size();
+				else if (slow > 0 && slow--)
+					QTimer::singleShot(slowMs, toClient, [this, bytes] { toClient->write(bytes); });
+				else
 					toClient->write(bytes);
 			});
 		});
@@ -526,7 +534,8 @@ void closeOnSilence()
 	provider.startWatch();
 	CHECK(await([&] { return watched(provider, QStringLiteral("measure/Voltage")) == QStringLiteral("230.5"); }));
 	relay.mute = true;
-	CHECK(await([&] { return session.connection()->busy(); }));
+	// Busy alone may be a request whose answer had passed before: it comes home, and the close has nothing to wait for.
+	CHECK(await([&] { return relay.swallowed > 0; }) && session.connection()->busy());
 	QElapsedTimer waited;
 	waited.start();
 	session.close();
@@ -1184,6 +1193,210 @@ void sharing()
 	// Nobody left to show it: nobody asks.
 	slow.reset();
 	CHECK(rate() == 0);
+	// Sixty-four values are more than any Plot draws: another one is not offered for them (MS-1).
+	const auto many = panels.checkPlotPath(QStringLiteral("scope/Spectrum"));
+	CHECK(many.value(QStringLiteral("status")) == QStringLiteral("refused") && !many.value(QStringLiteral("newPlot")).toBool());
+}
+
+// A program that writes one value and reads another, each again from the answer of the one before, so that the
+// line is never idle (FQ-1). The panels' Watchlist has its turn beside it, and what shows a value the Watchlist
+// reads has it too: at least once in three of its intervals. The program goes on between its readings.
+void turns()
+{
+	config = {};
+	voltage = 10;
+	Device device;
+	ux::TelemetrySession session;
+	session.setPort(int(device.listener.port()));
+	session.setAllowChanges(true);
+	auto& panels = *session.provider();
+	CHECK(session.open() && await([&] { return session.connected() && panels.connected(); }));
+	QObject program;
+	unsigned wrote = 0, read = 0;
+	const std::function<void()> writeOn = [&] {
+		session.connection()->endpoint(QStringLiteral("measure/Choice")).write(&program, QStringLiteral("Odd"), [&](const auto& answer) {
+			wrote += bool(answer);
+			writeOn();
+		});
+	};
+	const std::function<void()> readOn = [&] {
+		session.connection()->endpoint(QStringLiteral("measure/Serial")).template read<std::uint64_t>(&program, [&](const auto& answer) {
+			read += bool(answer);
+			readOn();
+		});
+	};
+	writeOn();
+	readOn();
+	// As a program runs: qWait() looks at the line every ten milliseconds only.
+	const auto run = [](int milliseconds) {
+		QEventLoop loop;
+		QTimer::singleShot(milliseconds, Qt::PreciseTimer, &loop, &QEventLoop::quit);
+		loop.exec();
+	};
+	run(200);
+	const auto pace = [&](int milliseconds) {
+		const auto before = wrote + read;
+		run(milliseconds);
+		return (wrote + read - before) * 1000 / unsigned(milliseconds);
+	};
+	const auto alone = pace(1000);
+	CHECK(alone > 20 && wrote > 5 && read > 5);
+
+	// The longest time between two of its readings and until the first, and how many there were.
+	constexpr int interval = 100;
+	unsigned readings = 0;
+	const auto longest = [&](int milliseconds) {
+		QElapsedTimer all, since;
+		all.start();
+		since.start();
+		qint64 most = 0;
+		auto reads = voltageReads;
+		while (all.elapsed() < milliseconds) {
+			run(1);
+			if (reads != voltageReads) {
+				reads = voltageReads;
+				++readings;
+				most = std::max(most, since.restart());
+			}
+		}
+		return std::max(most, since.elapsed());
+	};
+	ux::TelemetryField shared;
+	shared.setInterval(interval);
+	shared.setSession(&session);
+	shared.setPath(QStringLiteral("measure/Voltage"));
+	CHECK(panels.addWatchPaths({QStringLiteral("measure/Voltage")}).value(QStringLiteral("status")) == QStringLiteral("ok"));
+	panels.setWatchPushAllowed(false);
+	panels.setWatchIntervalMs(interval);
+	panels.startWatch();
+	const auto had = wrote + read;
+	const auto gap = longest(3000);
+	const auto between = wrote + read - had;
+	const auto beside = pace(1000);
+	std::printf("  turns: the longest wait %lld ms at an interval of %d ms, %u readings in 3 s; the program %u a second alone, %u beside the Watchlist\n",
+	            static_cast<long long>(gap), interval, readings, alone, beside);
+	// A turn, not more of them than it asks for: every write would have it read again at once.
+	CHECK(readings <= 3000 / interval + 3);
+	// And no more than the program: it has its turns between them. How many a second is the computer's affair, and
+	// one second of it is not like another when others work beside.
+	CHECK(between >= 2 * readings);
+	CHECK(gap <= 3 * interval && shared.available() && shared.value() == QVariant(10.0));
+}
+
+// A line of its own: a number, another, and a table as large as all the room the session has for requests.
+using Table = std::array<float, 1024>;
+Table table{};
+float level = 5, other = 7;
+unsigned levelReads = 0;
+float readLevel() noexcept
+{
+	++levelReads;
+	return level;
+}
+Table readTable() noexcept { return table; }
+telemetry::WriteResult writeTable(const Table& value) noexcept
+{
+	table = value;
+	return telemetry::WriteResult::Applied;
+}
+constexpr telemetry::Model line{telemetry::group("line", telemetry::field<&readLevel>("Level"), telemetry::field("Other", other),
+                                                 telemetry::field<&readTable, &writeTable>("Table"))};
+
+// A place behind others is not always to be had, and may take long to come to its turn (FQ-1). A Watchlist beside a
+// program that fills the session's room with every write is there when the program ends. One that keeps all eight places
+// of the queue has every request taken. And behind half a minute of others' requests the Watchlist has its reading and
+// the connection stays.
+void crowded()
+{
+	resource::telemetry::v3::IdentityFile identity;
+	CHECK(identity.set("QML-0002", "Bench", "Line", "1.0"));
+	tcp::DeviceServer<line, {.rxBytes = 8192, .txBytes = 8192, .files = 1, .pushFields = 32}> server{
+	    resource::file(telemetry::protocol::identity::path, identity)};
+	qt::DeviceListener listener{server};
+	CHECK(server.fault() == tcp::DeviceServerFault::None && listener.listen());
+	Relay relay(listener.port());
+	ux::TelemetrySession session;
+	session.setPort(int(relay.port()));
+	session.setAllowChanges(true);
+	auto& panels = *session.provider();
+	CHECK(session.open() && await([&] { return session.connected() && panels.connected(); }));
+	CHECK(panels.addWatchPaths({QStringLiteral("line/Level")}).value(QStringLiteral("status")) == QStringLiteral("ok"));
+	panels.setWatchPushAllowed(false);
+	const auto run = [](int milliseconds) {
+		QEventLoop loop;
+		QTimer::singleShot(milliseconds, Qt::PreciseTimer, &loop, &QEventLoop::quit);
+		loop.exec();
+	};
+	const auto endpoint = [&](const char* path) { return session.connection()->endpoint(QLatin1String(path)); };
+	const auto reads = [&](int more) {
+		const auto before = levelReads;
+		return await([&] { return levelReads >= before + unsigned(more); });
+	};
+	QObject program;
+
+	unsigned wrote = 0;
+	bool going = true;
+	const QVariantList values(1024, 1.5);
+	const std::function<void()> writeOn = [&] {
+		endpoint("line/Table").write(&program, values, [&](const auto& answer) {
+			wrote += bool(answer);
+			if (going)
+				writeOn();
+		});
+	};
+	panels.setWatchIntervalMs(100);
+	panels.startWatch();
+	CHECK(reads(2));
+	writeOn();
+	run(1500);
+	const bool on = panels.watchActive();
+	going = false;
+	std::printf("  crowded: %u large writes, the Watchlist is %s: %s\n", wrote, on ? "on" : "OFF", qPrintable(panels.watchStatus()));
+	CHECK(wrote > 20 && on && reads(3));
+
+	// All eight places of the queue, each asked for again from its answer.
+	unsigned answered = 0, refused = 0;
+	going = true;
+	const std::function<void()> readOn = [&] {
+		endpoint("line/Other").template read<float>(&program, [&](const auto& answer) {
+			++(answer.busy() ? refused : answered);
+			// In the next turn: its own place is free once this one is over.
+			if (going)
+				QTimer::singleShot(0, &program, readOn);
+		});
+	};
+	const auto places = [&](int count) {
+		going = true;
+		answered = refused = 0;
+		for (int i = 0; i < count; ++i)
+			readOn();
+		const auto before = levelReads;
+		run(3000);
+		going = false;
+		std::printf("  crowded: %d places: %u answers, %u refused, %u readings of the Watchlist\n", count, answered, refused, levelReads - before);
+		CHECK(answered > 100 && refused == 0 && panels.watchActive());
+		const auto had = levelReads - before;
+		CHECK(reads(3));
+		return had;
+	};
+	(void)places(8);
+	CHECK(places(4) >= 10);
+
+	// Two calls of 16.5 s each before it: longer than the half minute a request may take by default.
+	panels.stopWatch();
+	CHECK(await([&] { return !panels.watchActive() && !session.connection()->busy(); }));
+	relay.slowMs = 16500;
+	relay.slow = 2;
+	unsigned done = 0;
+	for (int i = 0; i < 2; ++i)
+		endpoint("line/Other").template read<float>(&program, [&](const auto& answer) { done += bool(answer); }, 60000);
+	panels.setWatchIntervalMs(1000);
+	panels.startWatch();
+	const auto before = levelReads;
+	run(34000);
+	std::printf("  crowded: %u slow answers, connected %d, the Watchlist is %s: %s\n", done, session.connected(), panels.watchActive() ? "on" : "OFF",
+	            qPrintable(panels.watchStatus()));
+	CHECK(done == 2 && session.connected() && panels.watchActive() && levelReads > before && reads(2));
 }
 
 // A value never goes back to a reading older than the one it was shown with,
@@ -2616,6 +2829,16 @@ int main(int argc, char** argv)
 		std::printf("Qml session units checks=%u warnings=%u\n", checks, warnings);
 		return warnings == 0 ? 0 : 1;
 	}
+	if (application.arguments().contains(QStringLiteral("--crowded"))) {
+		crowded();
+		std::printf("Qml session crowded checks=%u warnings=%u\n", checks, warnings);
+		return warnings == 0 ? 0 : 1;
+	}
+	if (application.arguments().contains(QStringLiteral("--turns"))) {
+		turns();
+		std::printf("Qml session turns checks=%u warnings=%u\n", checks, warnings);
+		return warnings == 0 ? 0 : 1;
+	}
 	if (application.arguments().contains(QStringLiteral("--style"))) {
 		controlsOfTheStyle();
 		statesOfTheStyle();
@@ -2629,6 +2852,7 @@ int main(int argc, char** argv)
 	controls();
 	calls();
 	sharing();
+	turns();
 	neverBack();
 	givenReadings();
 	statuses();

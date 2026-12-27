@@ -2334,6 +2334,23 @@ int main(int argc, char** argv)
 		       static_cast<int>(DeviceFileTransfers::State::Saved);
 	}));
 	CHECK(QFile(blocker + QStringLiteral("/events.csv")).size() == static_cast<qint64>(eventsBytes.size()));
+	// One that a person cancelled has Retry too, and it saves the file in the same row (FI-1).
+	{
+		const auto local = folder.filePath(QStringLiteral("cancelled.bin"));
+		const auto stopped = transfers.download(QStringLiteral("/logs/large.bin"), files.data(large, DeviceFilesModel::FileIndexRole).toInt(), largeBytes.size(), local);
+		CHECK(stopped >= 0);
+		transfers.cancel(stopped);
+		CHECK(await([&] { return transfers.stateAt(stopped) == static_cast<int>(DeviceFileTransfers::State::Cancelled); }) && !QFile::exists(local));
+		QQuickItem* again = nullptr;
+		CHECK(await([&] {
+			auto* row = delegateWhere(root, "deviceFileTransfer", "index", stopped);
+			again = row ? visualChild(row, QStringLiteral("deviceFileTransferRetry")) : nullptr;
+			return again && again->isVisible();
+		}, 3000));
+		CHECK(QMetaObject::invokeMethod(again, "clicked"));
+		CHECK(await([&] { return transfers.stateAt(stopped) == static_cast<int>(DeviceFileTransfers::State::Saved); }));
+		CHECK(QFile(local).size() == qint64(largeBytes.size()) && !again->isVisible());
+	}
 	// A write that was refused can be made anyway, from its row, at one press; not while the program's changes are locked.
 	{
 		QTemporaryDir copies;

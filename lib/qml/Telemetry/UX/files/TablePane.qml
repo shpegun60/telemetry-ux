@@ -638,19 +638,20 @@ FocusScope {
         MenuItem {
             objectName: "tableSortAscending"
             readonly property int column: pane.current().valid ? pane.current().column : -1
-            text: column < 0 ? qsTr("Sort &ascending") : qsTr("Sort &ascending by %1").arg(pane.rows.heading(column))
+            // No rows once the file is closed, which it can be while the menu is open.
+            text: column < 0 || !pane.rows ? qsTr("Sort &ascending") : qsTr("Sort &ascending by %1").arg(pane.rows.heading(column))
             enabled: column >= 0
             checkable: true
-            checked: column >= 0 && pane.rows.sortedColumn === column && !pane.rows.descending
+            checked: column >= 0 && !!pane.rows && pane.rows.sortedColumn === column && !pane.rows.descending
             onTriggered: pane.rows.sortColumn(column, false)
         }
         MenuItem {
             objectName: "tableSortDescending"
             readonly property int column: pane.current().valid ? pane.current().column : -1
-            text: column < 0 ? qsTr("Sort &descending") : qsTr("Sort &descending by %1").arg(pane.rows.heading(column))
+            text: column < 0 || !pane.rows ? qsTr("Sort &descending") : qsTr("Sort &descending by %1").arg(pane.rows.heading(column))
             enabled: column >= 0
             checkable: true
-            checked: column >= 0 && pane.rows.sortedColumn === column && pane.rows.descending
+            checked: column >= 0 && !!pane.rows && pane.rows.sortedColumn === column && pane.rows.descending
             onTriggered: pane.rows.sortColumn(column, true)
         }
         MenuItem {

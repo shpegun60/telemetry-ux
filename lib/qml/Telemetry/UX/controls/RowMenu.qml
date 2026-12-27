@@ -27,12 +27,22 @@ Menu {
     property bool letters: false
     signal propertiesRequested()
 
-    // item is the row; x and y where in it, its start from the keyboard.
+    // item is the row; x and y where in it, its start from the keyboard. The menu
+    // stands there and is not the row's: a row can go while its menu is open -
+    // the list is cleared, the device is gone - and a menu whose item is no more
+    // is out of sight and yet not closed, which takes every shortcut from the
+    // window until this same menu is opened again.
     function openAt(item, x, y, inTree, row) {
         tree = inTree || null
         treeRow = row === undefined ? -1 : row
         tidy()
-        popup(item, x === undefined ? Type.padding : x, y === undefined ? item.height : y)
+        const at = item.mapToItem(own.home, x === undefined ? Type.padding : x, y === undefined ? item.height : y)
+        popup(own.home, at.x, at.y)
+    }
+    // What the menu was made in: the panel or the view that has the rows.
+    QtObject {
+        id: own
+        property Item home: null
     }
     // The array of numbers that a row's path names or is in, where the panel's
     // host listens to arrayPictureRequested; else "", and no item for it.
@@ -102,6 +112,7 @@ Menu {
     }
     // After the panel's own items, which are declared by then.
     Component.onCompleted: {
+        own.home = parent
         for (const item of [foldSeparator, expandUnderItem, collapseUnderItem, collapseAllItem, propertiesSeparator, propertiesItem])
             addItem(item)
     }

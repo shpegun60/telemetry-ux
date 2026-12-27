@@ -383,8 +383,10 @@ PathCompletion::Listing PathCompletion::list(const QString& text) const
 			if (!out.browsing && out.exact.isEmpty()) {
 				// A value named whole that the list does not show (an element by its index).
 				const auto check = source->completionCheck(target, typed.prefix + path);
+				// "known": there, though it cannot be added - it is on the Plot already, or the Plot is full.
 				if (check.value(QStringLiteral("status")).toString() == QLatin1String("adds") ||
-				    check.value(QStringLiteral("status")).toString() == QLatin1String("watched")) {
+				    check.value(QStringLiteral("status")).toString() == QLatin1String("watched") ||
+				    check.value(QStringLiteral("known")).toBool()) {
 					out.exact = path;
 					out.exactKind = QStringLiteral("member");
 				}

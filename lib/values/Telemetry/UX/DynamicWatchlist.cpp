@@ -1,5 +1,6 @@
 // One pending read, bounded wire chunks, Qt-owned scalar rows. MIT.
 #include "DynamicWatchlist.hpp"
+#include "StatusWords.hpp"
 #include <Telemetry/UX/PathGrammar.hpp>
 #include "ReadPortions.hpp"
 #include "SchemaText.hpp"
@@ -133,6 +134,24 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 	// a time and only while nothing else is in flight. The timer then only
 	// backs it up.
 	int intervalMs = 1000;
+	// When this cycle is due: from here it waits half an interval for a gap. One that a write woke is due when
+	// the timer would have begun it: it takes a gap before that, and no place in the queue.
+	static constexpr qint64 longAgo = (std::numeric_limits<qint64>::min)() / 2;
+	qint64 cycleDue = longAgo;
+	void setDue()
+	{
+		const auto now = nowNs();
+		const auto interval = qint64(running ? intervalMs : 0) * 1000000;
+		cycleDue = std::clamp(cycleDue + interval, now, now + interval);
+	}
+	// It has waited long enough for one (WatchlistSource::held).
+	bool overdue() const
+	{
+		if (!source.held || source.held())
+			return false;
+		const qint64 patienceMs = intervalMs > 0 ? (std::min)(intervalMs / 2, 500) : 50;
+		return nowNs() - cycleDue >= patienceMs * 1000000;
+	}
 	// The pace (WatchPace): the current cycle's first request and exchanges,
 	// the last five cycles and periods, and what was last worked out.
 	std::function<qint64()> clock;
@@ -629,6 +648,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		cycle = true;
 		cursor = 0;
 		done = 0;
+		setDue();
 		if (running) {
 			const auto start = nowNs();
 			if (pace.lastStart)
@@ -1111,8 +1131,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 			auto complete = WatchlistSource::Completion{pending, &pending->completion};
 			const auto submitted = submit(*pending, std::move(complete));
 			if (!submitted) {
-				if (submitted.status == client::Status::Busy ||
-				    submitted.status == client::Status::QueueFull) {
+				if (status_words::passes(submitted.status)) {
 					retry.start(); // tried again shortly
 					return true;
 				}
@@ -1156,7 +1175,7 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 			changed();
 			return;
 		}
-		if (source.busy && source.busy()) {
+		if (source.busy && source.busy() && !overdue()) {
 			retry.start(); // No accumulation behind foreground/other panels.
 			return;
 		}
@@ -1226,8 +1245,8 @@ struct DynamicWatchlist::Impl : std::enable_shared_from_this<Impl> {
 		auto complete = WatchlistSource::Completion{pending, &pending->completion};
 		const auto submitted = submit(*pending, std::move(complete));
 		if (!submitted) {
-			if (submitted.status == client::Status::Busy ||
-			    submitted.status == client::Status::QueueFull) {
+			// Behind others there may be no room just then; polling never ends for that.
+			if (status_words::passes(submitted.status)) {
 				status = QStringLiteral("Waiting for the shared session");
 				retry.start();
 				changed();
@@ -2557,6 +2576,7 @@ bool DynamicWatchlist::begin(bool polling)
 	p->rerun = false;
 	p->running = polling;
 	p->quiet = false;
+	p->cycleDue = Impl::longAgo; // the first is due now
 	p->resetPace(polling);
 	// The first reading after Start has nothing to compare with (WL-9 E5).
 	if (polling)

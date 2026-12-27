@@ -29,6 +29,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <utility>
 
 namespace telemetry::ux {
 namespace {
@@ -613,6 +614,46 @@ std::pair<qint64, qint64> TraceView::measuredNs() const
 	return {right - spanNs(), right};
 }
 
+QString TraceView::Held::count() const
+{
+	if (!about)
+		return QStringLiteral("%L1").arg(readings);
+	// An estimate, to two figures.
+	qint64 step = 1;
+	while (readings / step >= 100)
+		step *= 10;
+	return tr("about %L1").arg((readings + step / 2) / step * step);
+}
+
+QString TraceView::Held::words() const
+{
+	if (!any())
+		return {};
+	const auto thinned = states == 0   ? tr("the lowest and highest of %1 readings").arg(count())
+	                     : numbers == 0 ? tr("the changes among %1 readings").arg(count())
+	                                    : tr("the lowest and highest of a number and the changes of a state, out of %1 readings").arg(count());
+	return whole == 0 ? thinned : tr("%1, and every reading of the rest").arg(thinned);
+}
+
+TraceView::Held TraceView::heldBetween(qint64 from, qint64 to, bool numbersOnly) const
+{
+	Held out;
+	const auto plotted = traces_ ? traces_->plotted() : QStringList{};
+	for (const auto& path : plotted) {
+		const bool state = traces_->categorical(path);
+		if (state && numbersOnly)
+			continue;
+		if (const auto recorded = traces_->recordedBetween(path, from, to)) {
+			out.readings += recorded->readings;
+			out.about = out.about || recorded->about;
+			++(state ? out.states : out.numbers);
+		} else if (!numbersOnly && traces_->count(path) > 0) {
+			++out.whole;
+		}
+	}
+	return out;
+}
+
 QVariantMap TraceView::measureRange() const
 {
 	const auto [from, to] = measuredNs();
@@ -640,6 +681,11 @@ QVariantMap TraceView::measureRange() const
 		const auto oldest = kept().first;
 		if (oldest && from < oldest)
 			range.insert(QStringLiteral("keptFromUtcMs"), utc(oldest));
+	}
+	if (const auto held = heldBetween(from, to); held.any()) {
+		range.insert(QStringLiteral("held"), held.words());
+		range.insert(QStringLiteral("heldNumbers"), heldBetween(from, to, true).words());
+		range.insert(QStringLiteral("recorded"), held.count());
 	}
 	return range;
 }
@@ -711,11 +757,14 @@ QVariantMap TraceView::statistics(const QString& path) const
 	}
 	if (!count)
 		return {{QStringLiteral("count"), 0}, {QStringLiteral("failed"), failed}};
-	return {{QStringLiteral("count"), count}, {QStringLiteral("failed"), failed},
-	        {QStringLiteral("min"), low}, {QStringLiteral("max"), high},
-	        {QStringLiteral("minUtcMs"), utc(lowAt)}, {QStringLiteral("maxUtcMs"), utc(highAt)},
-	        {QStringLiteral("mean"), mean}, {QStringLiteral("peakToPeak"), high - low},
-	        {QStringLiteral("deviation"), std::sqrt(squares / count)}};
+	QVariantMap out{{QStringLiteral("count"), count}, {QStringLiteral("failed"), failed},
+	                {QStringLiteral("min"), low}, {QStringLiteral("max"), high},
+	                {QStringLiteral("minUtcMs"), utc(lowAt)}, {QStringLiteral("maxUtcMs"), utc(highAt)},
+	                {QStringLiteral("mean"), mean}, {QStringLiteral("peakToPeak"), high - low},
+	                {QStringLiteral("deviation"), std::sqrt(squares / count)}};
+	if (traces_->recordedBetween(path, from, to))
+		out.insert(QStringLiteral("thinned"), true);
+	return out;
 }
 
 void TraceView::putCursorAt(qreal utcMs)
@@ -1121,6 +1170,8 @@ QString TraceView::valuesText(bool csv) const
 		lines << tr("Only the first %L1 of %L2 rows were copied; Save values writes them all.")
 		             .arg(rows.times.size())
 		             .arg(rows.total);
+	if (const auto held = heldBetween(left, right); !csv && held.any())
+		lines << tr("These are %1. Zoom in for every one.").arg(held.words());
 	return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
 
@@ -2322,11 +2373,13 @@ void TraceView::chooseLayers()
 		curvesLayer_->setSize(size());
 		overLayer_->setSize(size());
 	}
-	gpuLayers_ = gpu;
+	const bool other = gpu != std::exchange(gpuLayers_, gpu);
 	if (curvesLayer_) {
 		curvesLayer_->setVisible(gpu);
 		overLayer_->setVisible(gpu);
 	}
+	if (other)
+		Q_EMIT viewChanged();
 #endif
 }
 

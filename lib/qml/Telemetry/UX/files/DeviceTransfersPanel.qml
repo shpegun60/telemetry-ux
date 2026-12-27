@@ -128,7 +128,7 @@ ThemedPane {
                 readonly property bool warned: state === transfersPane.stateWritten
                                                && outcome !== 1 && outcome !== 0
                 // After a conflict or a part write the copy can be written anyway;
-                // after a plain failure it can be tried again.
+                // after a plain failure it can be tried again, and a download that was cancelled.
                 readonly property bool writeAnyway: upload && !active
                     && (outcome === transfersPane.outcomeChanged || outcome === transfersPane.outcomeNotKnown
                         || outcome === transfersPane.outcomePartial)
@@ -136,7 +136,7 @@ ThemedPane {
                 readonly property bool permitted: !upload || transfersPane.transfers.allowChanges
                 readonly property bool tryAgain: upload ? !active && (outcome === transfersPane.outcomeFailed
                                                                       || outcome === transfersPane.outcomeNotChecked)
-                                                        : failed
+                                                        : failed || state === transfersPane.stateCancelled
 
                 width: transferList.width
                 // A row high, as every list's: the progress runs along its foot.

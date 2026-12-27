@@ -16,25 +16,34 @@
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFileInfo>
+#include <QtCore/QLibraryInfo>
 #include <QtCore/QMap>
 #include <QtCore/QMetaEnum>
+#include <QtCore/QPluginLoader>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QUuid>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QThread>
 #include <QtCore/QTimer>
+#include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 #include <QtQml/QQmlApplicationEngine>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
 #include <QtQuickControls2/QQuickStyle>
 #include <QtSql/QSqlDatabase>
+#include <QtSql/QSqlDriver>
+#include <QtSql/QSqlDriverPlugin>
+#include <QtSql/QSqlError>
 #include <QtSql/QSqlQuery>
 #include <QtTest/QTest>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <array>
 #include <functional>
 #include <limits>
@@ -1091,6 +1100,296 @@ void replacedBetween(const ManyValues& of)
 	            qPrintable(traces.watchTraces().stateText(of.two, 1.0)));
 	CHECK(traces.drawn(of.one) == 60 && named());
 	CHECK(store.stop() && reaches(store, rec::RecordingStore::State::Finished));
+}
+// SQLite for every connection of this program, slow for the reader of the history alone: each of its reads
+// waits before it begins, as from a slow disk or over a network.
+class SlowDriver final : public QSqlDriver {
+public:
+	static inline std::atomic<unsigned> waitMs = 0;
+	SlowDriver() : real_(plugin()->create(QStringLiteral("QSQLITE"))) {}
+	static QSqlDriverPlugin* plugin()
+	{
+		static QPluginLoader file(QLibraryInfo::path(QLibraryInfo::PluginsPath) + QStringLiteral("/sqldrivers/qsqlite"));
+		return qobject_cast<QSqlDriverPlugin*>(file.instance());
+	}
+	bool hasFeature(DriverFeature feature) const override { return real_->hasFeature(feature); }
+	bool open(const QString& database, const QString& user, const QString& password, const QString& host, int port, const QString& options) override
+	{
+		const bool good = real_->open(database, user, password, host, port, options);
+		setOpen(good);
+		setOpenError(!good);
+		setLastError(real_->lastError());
+		return good;
+	}
+	void close() override
+	{
+		real_->close();
+		setOpen(false);
+	}
+	QSqlResult* createResult() const override { return real_->createResult(); }
+	bool beginTransaction() override
+	{
+		if (QThread::currentThread()->objectName() == QStringLiteral("history-reader"))
+			QThread::msleep(waitMs);
+		return real_->beginTransaction();
+	}
+	bool commitTransaction() override { return real_->commitTransaction(); }
+	bool rollbackTransaction() override { return real_->rollbackTransaction(); }
+	QVariant handle() const override { return real_->handle(); }
+
+private:
+	std::unique_ptr<QSqlDriver> real_;
+};
+// The list of runs of a recording that is being written, in a file whose reading takes longer than the three
+// seconds after which it is read again (MS-1): a session begun meanwhile is in it. Each answer was thrown away
+// for the next question's. This scenario alone: the driver it puts in stays.
+void slowFile(const QString& folder)
+{
+	CHECK(SlowDriver::plugin() != nullptr);
+	QSqlDatabase::registerSqlDriver(QStringLiteral("QSQLITE"), new QSqlDriverCreator<SlowDriver>);
+	for (const unsigned wait : {0U, 3500U}) {
+		rec::RecordedSession session;
+		session.key = 1;
+		session.nativeSession = session.admission = QStringLiteral("1");
+		session.fingerprint = QByteArray(8, 's');
+		session.utcMs = 1'763'200'000'000;
+		session.monotonicNs = 1000;
+		session.fields.push_back({1, QStringLiteral("room/Temperature"), rec::RecordedScalar::F32, false});
+		rec::RecordingContext context;
+		context.folder = folder;
+		context.file = QStringLiteral("slow%1.sqlite").arg(wait);
+		context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+		context.sourceId = QStringLiteral("local_1");
+		context.sourceConfidence = QStringLiteral("connection-local");
+		context.startedUtcMs = session.utcMs;
+		context.monotonicOriginNs = 1000;
+		context.initialSession = session;
+		rec::RecordingStore store;
+		CHECK(store.start(context) && reaches(store, rec::RecordingStore::State::Recording));
+		rec::RecordedFrame frame;
+		frame.sequence = 1;
+		frame.session = 1;
+		frame.startedNs = frame.completedNs = 100'001'000;
+		frame.utcMs = context.startedUtcMs + 100;
+		frame.count = 1;
+		frame.rows[0].field = 1;
+		frame.rows[0].width = 4;
+		CHECK(store.submit(frame) == rec::RecordingStore::Submission::Queued && written(store));
+
+		ManyTraces traces(folder);
+		CHECK(traces.open(context.file) && traces.settled() && traces.runs().size() == 1);
+		traces.setLiveRunId(context.runId);
+		CHECK(traces.settled() && traces.writing());
+		SlowDriver::waitMs = wait;
+		auto next = session;
+		next.key = 2;
+		next.reason = QStringLiteral("watchlist");
+		CHECK(store.beginSession(next));
+		QElapsedTimer clock;
+		clock.start();
+		const bool listed = await([&] { return traces.runs().size() == 2; }, 20000);
+		std::printf("a reading of the file takes %u ms: the session begun is %s after %lld ms\n", wait, listed ? "listed" : "NOT listed", clock.elapsed());
+		SlowDriver::waitMs = 0;
+		CHECK(listed);
+		CHECK(store.stop() && reaches(store, rec::RecordingStore::State::Finished));
+	}
+}
+// A view of more readings than are drawn one by one (16,384 of a value): what is saved, copied and measured of it
+// are the lowest and highest of each piece of time, and every place says so, with how many readings they stand for.
+// Zoomed in it is every reading, and nothing is said.
+void longView(const QString& folder)
+{
+	constexpr int readings = 20000;
+	const auto level = QStringLiteral("load/Level"), mode = QStringLiteral("load/Mode"), slow = QStringLiteral("load/Slow");
+	for (int run = 0; run < 2; ++run) {
+		rec::RecordedSession session;
+		session.key = 1;
+		session.nativeSession = session.admission = QStringLiteral("1");
+		session.fingerprint = QByteArray(8, 'l');
+		session.monotonicNs = 1000;
+		session.fields.push_back({1, level, rec::RecordedScalar::F32, false});
+		session.fields.push_back({2, mode, rec::RecordedScalar::U8, true});
+		session.fields.back().labels = {{QByteArray(1, 0), QStringLiteral("Idle")}, {QByteArray(1, 1), QStringLiteral("Run")}};
+		session.fields.push_back({3, slow, rec::RecordedScalar::F32, false});
+		for (int i = 0; i < 3; ++i)
+			session.fields[i].endpoint = quint32(i + 1);
+		rec::RecordingContext context;
+		context.folder = folder;
+		context.file = QStringLiteral("long.sqlite");
+		context.runId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+		context.sourceId = QStringLiteral("local_1");
+		context.sourceConfidence = QStringLiteral("connection-local");
+		context.startedUtcMs = session.utcMs = 1'763'200'000'000 + run * 7'200'000LL;
+		context.monotonicOriginNs = 1000;
+		context.initialSession = session;
+		rec::RecordingStore store;
+		CHECK(store.start(context) && reaches(store, rec::RecordingStore::State::Recording));
+		for (qint64 sequence = 1; sequence <= readings; ++sequence) {
+			rec::RecordedFrame frame;
+			frame.sequence = sequence;
+			frame.session = 1;
+			frame.startedNs = frame.completedNs = 1000 + sequence * 100'000'000;
+			frame.utcMs = context.startedUtcMs + sequence * 100;
+			frame.count = sequence % 100 ? 2 : 3;
+			// 10 once in ten readings and 0 else: the mean is 1, that of the lowest and highest far from it.
+			const float value = sequence % 10 ? 0.0F : 10.0F;
+			frame.rows[0].field = 1;
+			frame.rows[0].width = 4;
+			std::memcpy(frame.rows[0].raw.data(), &value, 4);
+			frame.rows[1].field = 2;
+			frame.rows[1].width = 1;
+			frame.rows[1].raw = {quint8(sequence / 1000 % 2)};
+			frame.rows[2].field = 3;
+			frame.rows[2].width = 4;
+			const auto queued = [&] { return store.submit(frame) == rec::RecordingStore::Submission::Queued; };
+			CHECK(queued() || (written(store) && queued()));
+		}
+		CHECK(store.stop() && reaches(store, rec::RecordingStore::State::Finished));
+	}
+	QQmlApplicationEngine engine;
+	engine.setInitialProperties({{QStringLiteral("path"), QDir(folder).filePath(QStringLiteral("long.sqlite"))}, {QStringLiteral("shown"), QStringList{level}}});
+	engine.loadData(R"(
+import QtQuick
+import Telemetry
+import Telemetry.Recording
+TelemetryWindow {
+    id: window
+    width: 1000; height: 480; visible: true
+    property string path
+    property list<string> shown
+    property TelemetryHistory past: TelemetryHistory { id: past; file: window.path }
+    TelemetryHistoryPlot { objectName: "history"; anchors.fill: parent; history: past; paths: window.shown }
+}
+)", QUrl(QStringLiteral("qrc:/long.qml")));
+	CHECK(engine.rootObjects().size() == 1);
+	auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+	auto* history = window->findChild<QObject*>(QStringLiteral("history"));
+	auto* plot = window->findChild<QObject*>(QStringLiteral("telemetryHistoryPlot"));
+	auto& look = *history->findChild<ux::TelemetryHistoryTraces*>();
+	auto* view = plot->property("view").value<QObject*>();
+	CHECK(view && QTest::qWaitForWindowExposed(window));
+	const auto shows = [&](const QStringList& paths) {
+		window->setProperty("shown", paths);
+		const bool drawn = await([&] {
+			const auto plotted = look.watchTraces().plotted();
+			return plotted.size() == paths.size() && !look.busy() && !look.loading() &&
+			       std::all_of(paths.begin(), paths.end(), [&](const auto& path) { return look.watchTraces().count(path) > 0; });
+		});
+		QTest::qWait(200);
+		return drawn && await([&] { return !look.busy(); });
+	};
+	const auto notice = [&] { return plot->property("notice").toString(); };
+	// Saves the values and copies them: what is said of each, the rows of the file, and that it is nothing but a table.
+	QString saved, copied, note;
+	int rows = 0;
+	const auto takes = [&] {
+		const auto file = QDir(folder).filePath(QStringLiteral("out.csv"));
+		QVariant done;
+		CHECK(QMetaObject::invokeMethod(plot, "saveValuesTo", Q_RETURN_ARG(QVariant, done), Q_ARG(QVariant, QUrl::fromLocalFile(file))) && done.toBool());
+		saved = notice();
+		QFile out(file);
+		CHECK(out.open(QIODevice::ReadOnly | QIODevice::Text));
+		const auto lines = QString::fromUtf8(out.readAll()).trimmed().split(QLatin1Char('\n'));
+		rows = int(lines.size()) - 1;
+		for (const auto& line : lines)
+			CHECK(line.count(QLatin1Char(',')) == lines.first().count(QLatin1Char(',')));
+		CHECK(QMetaObject::invokeMethod(plot, "copyValues"));
+		copied = notice();
+		note = QGuiApplication::clipboard()->text().trimmed().split(QLatin1Char('\n')).last();
+		std::printf("  %s\n  %s\n  the copied text ends: %s\n", qPrintable(saved), qPrintable(copied), qPrintable(note.left(120)));
+	};
+	const auto csvName = [&] {
+		QVariant name;
+		CHECK(QMetaObject::invokeMethod(plot, "csvName", Q_RETURN_ARG(QVariant, name)));
+		return name.toString();
+	};
+	const auto words = [&](const char* name) {
+		const std::function<QQuickItem*(QQuickItem*)> find = [&](QQuickItem* at) -> QQuickItem* {
+			if (!at->isVisible())
+				return nullptr;
+			if (at->objectName() == QLatin1String(name))
+				return at;
+			for (auto* child : at->childItems())
+				if (auto* found = find(child))
+					return found;
+			return nullptr;
+		};
+		auto* item = find(window->contentItem());
+		return item ? item->property("text").toString() : QString();
+	};
+	const auto span = [&](int seconds) {
+		CHECK(QMetaObject::invokeMethod(view, "choosePreset", Q_ARG(int, seconds ? 600 : 0)));
+		if (seconds > 600)
+			view->setProperty("spanSeconds", double(seconds));
+		QTest::qWait(400);
+		CHECK(await([&] { return !look.busy() && !look.loading(); }));
+		QTest::qWait(100);
+	};
+
+	// The whole run of one number.
+	CHECK(await([&] { return history->property("runs").toList().size() == 2; }) && shows({level}));
+	const auto of = QStringLiteral("the lowest and highest of 20,000 readings");
+	takes();
+	CHECK(rows > 4000 && rows < 10000);
+	CHECK(saved == QStringLiteral("Saved ") + of + QStringLiteral(" to out.csv. Zoom in for every one."));
+	CHECK(copied == QStringLiteral("Copied ") + of + QStringLiteral(". Zoom in for every one."));
+	CHECK(note == QStringLiteral("These are ") + of + QStringLiteral(". Zoom in for every one."));
+	CHECK(csvName().endsWith(QStringLiteral(" (not every reading).csv")));
+	plot->setProperty("measuring", true);
+	QTest::qWait(200);
+	std::printf("  %s\n  %s\n  mean %s, deviation %s\n", qPrintable(words("plotMeasureRange")), qPrintable(words("plotMeasureHeld")),
+	            qPrintable(words("plotMeasure_mean")), qPrintable(words("plotMeasure_std")));
+	CHECK(words("plotMeasureRange").endsWith(QStringLiteral("%1 of 20,000 readings").arg(QLocale().toString(rows))));
+	CHECK(words("plotMeasureHeld") == QStringLiteral("Mean and Std dev marked \u2248 come from ") + of + QStringLiteral(", not from every one. Zoom in for the exact ones."));
+	CHECK(words("plotMeasure_mean").startsWith(QChar(0x2248)) && words("plotMeasure_std").startsWith(QChar(0x2248)));
+	CHECK(!words("plotMeasure_min").contains(QChar(0x2248)) && words("plotMeasure_max") == QStringLiteral("10"));
+	if (const auto shots = qEnvironmentVariable("TELEMETRY_SHOTS"); !shots.isEmpty())
+		for (const int width : {1000, 420}) {
+			window->resize(width, 480);
+			QTest::qWait(400);
+			CHECK(window->grabWindow().save(QDir(shots).filePath(QStringLiteral("long-view-%1.png").arg(width))));
+		}
+	window->resize(1000, 480);
+	QTest::qWait(200);
+
+	// Ten minutes of it: every reading, the true mean, and nothing said.
+	span(600);
+	std::printf("  %s, mean %s\n", qPrintable(words("plotMeasureRange")), qPrintable(words("plotMeasure_mean")));
+	CHECK(words("plotMeasureHeld").isEmpty() && words("plotMeasure_mean").toDouble() > 0.98 && words("plotMeasure_mean").toDouble() < 1.02);
+	takes();
+	CHECK(rows >= 6000 && rows <= 6001 && saved == QStringLiteral("Saved %1 readings of 1 values to out.csv.").arg(QLocale().toString(rows)));
+	CHECK(copied == QStringLiteral("Copied %1 readings of 1 values.").arg(QLocale().toString(rows)) && !csvName().contains(QLatin1Char('(')));
+	CHECK(note.contains(QLatin1Char('\t')));
+
+	// Half an hour of its thirty-three minutes: about so many.
+	span(1800);
+	takes();
+	CHECK(saved == QStringLiteral("Saved the lowest and highest of about 18,000 readings to out.csv. Zoom in for every one."));
+
+	// A state is there with its changes, and its times are right; beside a number, and beside a value that is all there.
+	span(0);
+	CHECK(shows({mode}));
+	takes();
+	CHECK(rows < 100 && saved == QStringLiteral("Saved the changes among 20,000 readings to out.csv. Zoom in for every one."));
+	CHECK(words("plotMeasureHeld").isEmpty());
+	CHECK(shows({level, mode}));
+	takes();
+	CHECK(saved == QStringLiteral("Saved the lowest and highest of a number and the changes of a state, out of 40,000 readings to out.csv. Zoom in for every one."));
+	CHECK(shows({level, slow}));
+	takes();
+	CHECK(saved == QStringLiteral("Saved the lowest and highest of 20,000 readings, and every reading of the rest to out.csv. Zoom in for every one."));
+	CHECK(shows({slow}));
+	takes();
+	CHECK(rows == 200 && saved.startsWith(QStringLiteral("Saved 200 readings of 1 values")));
+
+	// Every run on one axis: the readings of both.
+	CHECK(shows({level}));
+	bool done = false;
+	CHECK(QMetaObject::invokeMethod(history, "selectAllRuns", Q_RETURN_ARG(bool, done)) && done);
+	CHECK(await([&] { return !look.busy() && !look.loading() && look.watchTraces().count(level) > 0; }));
+	span(0);
+	takes();
+	CHECK(saved == QStringLiteral("Saved the lowest and highest of 40,000 readings to out.csv. Zoom in for every one."));
 }
 // A saved Trend of a run whose values are still being read, and the user goes to another run, or
 // to every run, in that moment: it is plotted there, once, and nothing takes it or what the user
@@ -2163,6 +2462,8 @@ int main(int argc, char** argv)
 	    {"words", ofMany(saysNothingUntrue)},
 	    {"fails", ofMany([](const ManyValues& of) { fewReadings(of); readFails(of); })},
 	    {"why", ofMany([](const ManyValues& of) { fewReadings(of); saysWhy(of); })},
+	    {"long", inFolder(longView)},
+	    {"slowfile", inFolder(slowFile)},
 	};
 	// One by its name; all of them, one after the other, without one; --list says the names.
 	const auto only = application.arguments().value(1);
