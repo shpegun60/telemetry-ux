@@ -55,6 +55,7 @@ Button {
             filter.forceActiveFocus(Qt.PopupFocusReason)
         }
     }
+    function closeList() { values.close() }
     function chooseRun(index) {
         if (index < 0 || index >= otherRuns.model.count)
             return

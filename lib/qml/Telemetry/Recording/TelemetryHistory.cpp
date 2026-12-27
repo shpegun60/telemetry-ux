@@ -328,8 +328,9 @@ void TelemetryHistoryTraces::later()
 
 void TelemetryHistoryTraces::setMissing(bool missing)
 {
+	// Told from a turn of its own, as all of this class are: who hears it may take this away.
 	if (std::exchange(missing_, missing) != missing)
-		Q_EMIT missingChanged();
+		QMetaObject::invokeMethod(this, &TelemetryHistoryTraces::missingChanged, Qt::QueuedConnection);
 }
 
 void TelemetryHistoryTraces::look()

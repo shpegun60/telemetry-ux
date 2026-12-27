@@ -33,6 +33,14 @@
 #include <windows.h>
 #include <psapi.h>
 #endif
+// What the sanitizer keeps of what was given back is no memory of the table's.
+#if defined(__SANITIZE_ADDRESS__)
+#define TELEMETRY_SANITIZED 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define TELEMETRY_SANITIZED 1
+#endif
+#endif
 
 using namespace telemetry::recording;
 namespace {

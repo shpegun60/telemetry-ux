@@ -2732,6 +2732,11 @@ HistoryTable RecordedTraces::tableOf(const QString& what) const
     return table;
 }
 
+void RecordedTraces::tellSavings()
+{
+    QMetaObject::invokeMethod(this, &RecordedTraces::savingsChanged, Qt::QueuedConnection);
+}
+
 void RecordedTraces::countSavings()
 {
     const auto ticket = ++savingsTicket_;
@@ -2739,7 +2744,7 @@ void RecordedTraces::countSavings()
     viewTable_.reset();
     const auto* row = chosen();
     if (!row || !hasDatabase()) {
-        Q_EMIT savingsChanged();
+        tellSavings();
         return;
     }
     int own = 0, read = 0;
@@ -2792,10 +2797,10 @@ void RecordedTraces::countSavings()
             entry.insert(QStringLiteral("rows"), result.error.isEmpty() ? double(result.rows) : 0);
             entry.insert(QStringLiteral("about"), result.truncated);
             savings_[i] = entry;
-            Q_EMIT savingsChanged();
+            tellSavings();
         }, countLane + quint32(i));
     }
-    Q_EMIT savingsChanged();
+    tellSavings();
 }
 
 QString RecordedTraces::saveReadings(const QString& what, const QUrl& file)

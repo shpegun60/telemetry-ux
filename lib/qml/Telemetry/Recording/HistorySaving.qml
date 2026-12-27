@@ -49,7 +49,7 @@ Item {
         const times = Words.raised(Words.span(entry.fromUtcMs, entry.toUtcMs, on))
         const rows = entry.rows === 1 ? qsTr("1 row") : entry.about ? qsTr("about %1 rows").arg(Words.count(entry.rows))
                                                                     : qsTr("%1 rows").arg(Words.count(entry.rows))
-        return { what: entry.what, none: entry.rows === 0,
+        return { what: entry.what, none: entry.rows === 0, pending: entry.rows < 0,
                  text: entry.what === "all" ? qsTr("%1 with all its %2 values…").arg(every).arg(entry.values)
                      : entry.what === "run" ? every + "…"
                      : entry.pinned ? qsTr("From the reference to the end…") : qsTr("What is in view…"),
@@ -57,7 +57,6 @@ Item {
                  note: entry.rows < 1048576 ? ""
                      : qsTr("More than a spreadsheet opens (%1). Save it a day at a time: press a day under the graph first.").arg(Words.count(1048576)) }
     })
-    readonly property bool counted: traces.savings.length > 0 && traces.savings.every(entry => entry.rows >= 0)
 
     function leftWords(seconds) {
         return seconds < 60 ? qsTr("about %1 s left").arg(Math.max(1, Math.round(seconds))) : qsTr("about %1 min left").arg(Math.round(seconds / 60))
@@ -90,12 +89,12 @@ Item {
         own.cancelled = false
         return true
     }
-    function again() { return begin("again", own.urlOf(saver.file)) }
+    function again() { return begin("again", Words.fileUrl(saver.file)) }
     function cancel() {
         own.cancelled = true
         saver.cancel()
     }
-    function showInFolder() { Qt.openUrlExternally(own.urlOf(saver.file.replace(/[\\/][^\\/]*$/, ""))) }
+    function showInFolder() { Qt.openUrlExternally(Words.folderUrl(saver.file)) }
 
     QtObject {
         id: own
@@ -103,10 +102,6 @@ Item {
         // Begun here: a file the program saves through its history is the program's to speak of.
         property bool mine: false
         property bool cancelled: false
-        function urlOf(file) {
-            const parts = file.replace(/\\/g, "/").split("/").map((part, at) => at === 0 && /^[A-Za-z]:$/.test(part) ? part : encodeURIComponent(part))
-            return (parts[0].length > 0 ? "file:///" : "file://") + parts.join("/")
-        }
         function rows() { return saving.saver.rows === 1 ? qsTr("1 row") : qsTr("%1 rows").arg(Words.count(saving.saver.rows)) }
     }
     Connections {

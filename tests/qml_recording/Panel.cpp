@@ -443,7 +443,10 @@ TelemetryWindow {
 	const auto lists = [&] {
 		shown.press("historySave");
 		CHECK(await([&] { return shown.open("historySaveList") && !shown.text("historySaveDetail").isEmpty(); }));
-		CHECK(await([&] { return saves->property("counted").toBool(); }));
+		CHECK(await([&] {
+			const auto all = shown.seen("historySave")->property("shown").toList();
+			return !all.isEmpty() && std::none_of(all.begin(), all.end(), [](const auto& each) { return each.toMap()[QStringLiteral("pending")].toBool(); });
+		}));
 		QTest::qWait(60);
 		QStringList out;
 		for (const auto* what : {"historySave_view", "historySave_run", "historySave_all"})
@@ -551,9 +554,11 @@ void panelStops(const QString& root)
 	CHECK(await([&] { return after().endsWith(QStringLiteral(": the disk was full. Recording goes on.")); }) && !shown.seen("historyStopped") && shown.look().runs().size() == 1);
 	std::printf("%s\n", qPrintable(after()));
 	// The line ends where the band begins and goes on where it ends.
-	CHECK(await([&] { return shown.look().watchTraces().pauses().size() == 1; }));
-	{
+	double short_ = 0, late = 0;
+	const auto edges = [&] {
 		const auto& traces = shown.look().watchTraces();
+		if (traces.pauses().size() != 1)
+			return false;
 		const auto pause = traces.pauses().front();
 		qint64 before = 0, next = 0;
 		for (const auto& each : *traces.readings(volts))
@@ -563,9 +568,13 @@ void panelStops(const QString& root)
 				else if (!next)
 					next = each.ns;
 			}
-		std::printf("the line ends %.3f s before the band and goes on %.3f s after it\n", double(pause.fromNs - before) / 1e9, double(next - pause.toNs) / 1e9);
-		CHECK(before == pause.fromNs && next == pause.toNs && pause.wrong);
-	}
+		short_ = double(pause.fromNs - before) / 1e9;
+		late = double(next - pause.toNs) / 1e9;
+		return before == pause.fromNs && next == pause.toNs && pause.wrong;
+	};
+	const bool touches = await(edges);
+	std::printf("the line ends %.3f s before the band and goes on %.3f s after it\n", short_, late);
+	CHECK(touches);
 	shown.press(shown.seen("historyLineLink", shown.seen("historyAfterStop")));
 	const auto hole = shown.look().runs()[0].toMap()[QStringLiteral("breaks")].toList()[0].toMap();
 	CHECK(!shown.graph().showAll() && shown.graph().rightUtcMs() - shown.graph().spanSeconds() * 1000 < hole[QStringLiteral("fromUtcMs")].toDouble() &&
@@ -788,7 +797,12 @@ TelemetryWindow {
 	// The recording's own: the table begun from the file before is whole or not at all.
 	CHECK(files() == 0 || rowsOf(QDir(folder).filePath(QStringLiteral("one.csv"))) == 30000);
 	for (int round = 0; round < 3; ++round) {
+		// With a list open, which goes with its button.
+		const std::pair<const char*, const char*> lists[] = {{"trendRunPicker", "trendRunPopup"}, {"trendAddValue", "trendValuePopup"}, {"historySave", "historySaveList"}};
+		shown.press(lists[round].first);
+		CHECK(await([&] { return shown.open(lists[round].second); }, 3000));
 		shown.window->setProperty("shows", 2);
+		CHECK(await([&] { return !shown.open(lists[round].second); }, 2000));
 		CHECK(await([&] { return shown.text("historyEmptyText").startsWith(QStringLiteral("This panel was not told what to show.")); }));
 		shown.window->setProperty("shows", 0);
 		CHECK(is("b.sqlite"));

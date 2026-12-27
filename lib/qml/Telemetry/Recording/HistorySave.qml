@@ -9,10 +9,9 @@ import Telemetry.UX
 IconToolButton {
     id: button
     objectName: "historySave"
-    // {what, text, detail, note, none}: the panel says them.
+    // {what, text, detail, note, none, pending}: the panel says them; pending: its rows are not
+    // counted yet, and the list waits for them, but not for long.
     property var savings: []
-    // They are counted: until then the list waits, but not for long.
-    property bool counted: false
     property bool offered: true
     // The file that is being saved now.
     property string busyWith: ""
@@ -31,18 +30,23 @@ IconToolButton {
     Keys.onEnterPressed: click()
     onClicked: {
         if (list.opened || late.running) {
-            late.stop()
-            list.close()
+            closeList()
             return
         }
+        late.restart()
         aboutToShow()
-        if (counted)
-            open()
-        else
-            late.restart()
     }
-    onCountedChanged: if (counted && late.running) open()
-    onSavingsChanged: if (list.visible && savings.length === shown.length) shown = savings
+    // They are told of twice at the least: asked for, then counted.
+    onSavingsChanged: {
+        if (late.running && savings.length > 0 && savings.every(entry => !entry.pending))
+            open()
+        else if (list.visible && savings.length === shown.length)
+            shown = savings
+    }
+    function closeList() {
+        late.stop()
+        list.close()
+    }
     function open() {
         late.stop()
         shown = savings

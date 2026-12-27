@@ -40,8 +40,8 @@ ThemedPane {
     readonly property alias plot: plot
     // The counts of a recording that is written, for the tip of the run.
     property string recordingDetail: ""
-    // The recording's file in the system's file manager: with traces of the program's own it is
-    // the program's to do.
+    // The recording's file is to be shown in the system's file manager. The panel opens its folder
+    // itself; with traces of the program's own that is the program's to do.
     signal showInFolderRequested(string localPath)
 
     padding: 0
@@ -112,6 +112,14 @@ ThemedPane {
         readonly property bool told: !whole || panel.history !== null
         readonly property bool shut: titled && panel.folded
         readonly property bool shown: now.hasRun && !shut
+        // A list hangs on its button: with the last run gone it would stand there alone. (One that
+        // changes its line is out of sight too, for a moment, and keeps its list.)
+        onShownChanged: {
+            if (shown)
+                return
+            for (const each of [runs, add, save])
+                each.closeList()
+        }
         // The name folds the panel only where that gives somebody room: something else in the
         // same column that fills it.
         readonly property bool folds: {
@@ -216,11 +224,6 @@ ThemedPane {
         }
         // Of the run that was just chosen, what is to be seen of it; null: the whole.
         property var part: null
-        function open(folder) {
-            panel.showInFolderRequested(folder)
-            if (whole)
-                Qt.openUrlExternally(encodeURI("file:///" + folder.replace(/\\/g, "/").replace(/\/[^/]*$/, "").replace(/^\//, "")))
-        }
     }
 
     // F6: from the first line into the graph, and back.
@@ -278,7 +281,11 @@ ThemedPane {
         sessions: !own.whole
         brief: own.narrow
         dayInView: own.dayInView
-        onShowInFolderRequested: localPath => own.open(localPath)
+        onShowInFolderRequested: localPath => {
+            panel.showInFolderRequested(localPath)
+            if (own.whole)
+                Qt.openUrlExternally(Words.folderUrl(localPath))
+        }
     }
     HistoryAddValue {
         id: add
@@ -290,7 +297,6 @@ ThemedPane {
         visible: false
         offered: saving.kinds.length > 0
         savings: saving.savings
-        counted: saving.counted
         busyWith: saving.running ? saving.file : ""
         onAboutToShow: panel.traces.countSavings()
         onChosen: what => saving.ask(what, false)

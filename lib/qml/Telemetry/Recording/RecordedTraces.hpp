@@ -465,6 +465,7 @@ private:
     HistoryTable tableOf(qint64 fromNs, qint64 throughNs) const;
     HistoryTable tableOf(const QString& what) const;
     QString full(const QString& path) const; // no room for another
+    void tellSavings();
     // The sentence of a read that failed.
     QString unreadable(QString why) const;
     // The name inside the folder of an existing recording; empty: none of it.

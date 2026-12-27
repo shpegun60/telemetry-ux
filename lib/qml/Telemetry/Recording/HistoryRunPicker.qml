@@ -80,6 +80,7 @@ Button {
         view: list
         active: runs.visible
     }
+    function closeList() { runs.close() }
     // The run's index in history.runs now; -1 when it is there no more.
     function indexOf(key) { return history.runs.findIndex(function(run) { return run.key === key }) }
 
