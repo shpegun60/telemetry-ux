@@ -166,6 +166,14 @@ QString durationWords(qint64 ms)
         return RecordedTraces::tr("%1 min").arg(minutes);
     return RecordedTraces::tr("%1 h %2 min").arg(minutes / 60).arg(minutes % 60, 2, 10, QLatin1Char('0'));
 }
+// The same for a run of days: "7 days", "3 days 4 h"; under two days as above.
+QString longDurationWords(qint64 ms)
+{
+    const qint64 hours = (ms + 1'800'000) / 3'600'000, days = hours / 24, rest = hours % 24;
+    if (days < 2)
+        return durationWords(ms);
+    return rest ? RecordedTraces::tr("%1 days %2 h").arg(days).arg(rest) : RecordedTraces::tr("%1 days").arg(days);
+}
 // "14 min 51 s", "42 s", "2 h 5 min 3 s".
 QString exactDuration(qint64 ms)
 {
@@ -195,7 +203,7 @@ RecordedTraces::RecordedTraces(HistoryReader* reader, QObject* parent)
     // way: only the newest asked for counts, and where each takes longer than this none would ever be taken.
     catalogTimer_.setInterval(3000);
     QObject::connect(&catalogTimer_, &QTimer::timeout, this, [this] {
-        if (!catalogOut_ && (writing() || (allRuns_ && !liveRun_.isEmpty())))
+        if (!catalogOut_ && (writing() || (allRuns() && !liveRun_.isEmpty())))
             readCatalog();
     });
     QObject::connect(&traces_, &WatchTraces::plottedChanged, this, [this] {
@@ -283,7 +291,7 @@ void RecordedTraces::clear()
     switching_ = false;
     curves_.clear();
     joins_.clear();
-    allRuns_ = false;
+    byParts_ = false;
     catalog_.clear();
     known_.clear();
     asked_.clear();
@@ -296,6 +304,8 @@ void RecordedTraces::clear()
     ++partsTicket_;
     runs_.clear();
     rowOf_.clear();
+    firstRows_.clear();
+    only_.clear();
     runIndex_ = -1;
     relative_.clear();
     database_.clear();
@@ -457,7 +467,7 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         catalog_.removeLast();
     // What was read by itself, or was listed until now and is shown, stays: a few sessions. One
     // that gained readings since is read again: the one shown at once, another when it is wanted.
-    const auto shown = before && !allRuns_ ? sessionKey(previousRun, previousSession) : QString();
+    const auto shown = before && !allRuns() ? sessionKey(previousRun, previousSession) : QString();
     if (!shown.isEmpty()) {
         recent_.removeAll(shown);
         recent_ << shown;
@@ -476,14 +486,16 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         if (known_.contains(key))
             continue;
         // A session listed no more has no place on the axis of every run.
-        if (kept.contains(key) || laid(series) || (allRuns_ && rowOf_.contains(key) && parts_.contains(pathOf(series))))
+        if (kept.contains(key) || laid(series) || (byParts_ && rowOf_.contains(key) && parts_.contains(pathOf(series))))
             catalog_.push_back(series);
     }
     known_ += kept;
     // A session that began since the parts were looked up, or gained readings, and whose values the
     // file's newest no longer brought: they are looked up again.
     partsIn_.removeIf([&](const QString& key) { return gained(key); });
-    if (allRuns_ && std::any_of(runs_.begin(), runs_.end(), [&](const RunRow& row) { return !known(row) && !partsIn_.contains(row.key); }))
+    if (byParts_ && std::any_of(runs_.begin(), runs_.end(), [&](const RunRow& row) {
+            return among(row.runId) && !known(row) && !partsIn_.contains(row.key);
+        }))
         parts_.clear();
     const auto find = [&](const QString& run, qint64 session) {
         for (int i = 0; i < int(runs_.size()); ++i)
@@ -492,7 +504,7 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         return -1;
     };
     // Every run shown: the runs and values new since join the axis.
-    if (allRuns_ && !pending_) {
+    if (allRuns() && !pending_) {
         if (const auto* anchor = runOf(previousRun, previousSession)) {
             runIndex_ = int(anchor - runs_.data());
             lookAgain();
@@ -505,18 +517,22 @@ void RecordedTraces::catalogArrived(HistoryResult result)
         }
         // The run whose clock is the axis's is listed no more: the oldest that is takes its place.
         if (!runs_.empty()) {
-            enterAllRuns(true);
+            enterParts({}, true);
             updateFollowTimers();
             notify();
             return;
         }
     }
     if (pending_ && pending_->allRuns && !runs_.empty()) {
-        enterAllRuns(false);
+        enterParts({}, false);
         applyPending();
         refreshLists();
         updateFollowTimers();
         notify();
+        return;
+    }
+    if (wholeRuns_) {
+        showWholeRun(previousRun);
         return;
     }
     int index = -1;
@@ -560,11 +576,55 @@ void RecordedTraces::catalogArrived(HistoryResult result)
     notify();
 }
 
+void RecordedTraces::showWholeRun(const QString& previousRun)
+{
+    QString meant;
+    const auto take = [&](const QString& run) {
+        if (meant.isEmpty() && !run.isEmpty() && newestOf(run))
+            meant = run;
+    };
+    if (pending_) {
+        take(pending_->runId);
+    } else {
+        take(preferredRun_);
+        preferredRun_.clear();
+        preferredSession_ = 0;
+    }
+    take(previousRun);
+    if (!runs_.empty())
+        take(runs_.front().runId);
+    if (meant.isEmpty()) {
+        byParts_ = false;
+        only_.clear();
+        runIndex_ = -1;
+        reconcile();
+    } else if (!byParts_ || only_ != meant) {
+        enterParts(meant, !pending_);
+    } else {
+        // The same run: a session that began since joins it, and the time without one is a pause.
+        const auto* row = newestOf(meant);
+        runIndex_ = int(row - runs_.data());
+        if (!known(*row) || gained(row->key))
+            readValues(*row, true);
+        if (known(*row) && settleWanted_)
+            settle(keepWanted_);
+        lookAgain();
+        setRunGaps();
+        reconcile();
+    }
+    readLaid();
+    applyPending();
+    refreshLists();
+    updateFollowTimers();
+    notify();
+}
+
 void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
 {
     runs_.clear();
     runs_.reserve(std::size_t(runs.size()));
     rowOf_.clear();
+    firstRows_.clear();
     QHash<QString, int> sessions;
     QHash<QString, std::pair<qint64, qint64>> extents;
     for (const auto& run : runs) {
@@ -573,7 +633,8 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
             extent.first = extent.first ? std::min(extent.first, run.firstSampleNs) : run.firstSampleNs;
             extent.second = std::max(extent.second, run.lastSampleNs);
         }
-        ++sessions[run.runId];
+        if (++sessions[run.runId] == 1 && wholeRuns_)
+            firstRows_.push_back(int(runs_.size()));
         RunRow row;
         row.key = sessionKey(run.runId, run.session);
         row.runId = run.runId;
@@ -582,6 +643,7 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
         row.runUtcMs = run.utcMs;
         row.originNs = run.monotonicOriginNs;
         row.sessionUtcMs = run.sessionUtcMs;
+        row.sessionFirstNs = run.hasSamples ? run.firstSampleNs : 0;
         row.sessionLastNs = run.hasSamples ? run.lastSampleNs : 0;
         rowOf_.insert(row.key, int(runs_.size()));
         runs_.push_back(std::move(row));
@@ -608,9 +670,56 @@ bool RecordedTraces::gained(const QString& key) const
     return at != rowOf_.cend() && runs_[std::size_t(*at)].sessionLastNs > through_.value(key);
 }
 
+int RecordedTraces::rowAt(int index) const
+{
+    if (index < 0 || index >= int(wholeRuns_ ? firstRows_.size() : runs_.size()))
+        return -1;
+    return wholeRuns_ ? firstRows_[std::size_t(index)] : index;
+}
+
+const RecordedTraces::RunRow* RecordedTraces::newestOf(const QString& runId) const
+{
+    for (const int row : firstRows_)
+        if (runs_[std::size_t(row)].runId == runId)
+            return &runs_[std::size_t(row)];
+    return nullptr;
+}
+
+int RecordedTraces::runIndex() const
+{
+    const auto* row = chosen();
+    if (!wholeRuns_ || !row)
+        return runIndex_;
+    for (std::size_t i = 0; i < firstRows_.size(); ++i)
+        if (runs_[std::size_t(firstRows_[i])].runId == row->runId)
+            return int(i);
+    return -1;
+}
+
+bool RecordedTraces::covered() const
+{
+    return whole_ || (!only_.isEmpty() && std::all_of(runs_.begin(), runs_.end(), [this](const RunRow& row) {
+                          return row.runId != only_ || known(row);
+                      }));
+}
+
+bool RecordedTraces::written(const HistorySeries& series) const
+{
+    if (liveRun_.isEmpty() || series.runId != liveRun_)
+        return false;
+    // Of a run shown whole the newest session: those before it have ended.
+    const auto* newest = wholeRuns_ ? newestOf(liveRun_) : nullptr;
+    return !newest || newest->session == series.session;
+}
+
+int RecordedTraces::shareOf(qint64 own, qint64 all, int parts)
+{
+    return own <= 0 ? std::max(1, parts) : int(std::clamp<qint64>((all + own / 2) / own, 1, std::max(1, parts)));
+}
+
 bool RecordedTraces::waiting() const
 {
-    const auto* row = allRuns_ ? nullptr : chosen();
+    const auto* row = allRuns() ? nullptr : chosen();
     return row && !known(*row);
 }
 
@@ -700,7 +809,7 @@ void RecordedTraces::valuesArrived(const QString& key, qint64 through, HistoryRe
         known_.insert(key);
         recent_ << key;
         // A few sessions are kept, the chosen one always.
-        const auto* row = allRuns_ ? nullptr : chosen();
+        const auto* row = allRuns() ? nullptr : chosen();
         const auto oldest = takeOldest(row ? row->key : QString());
         for (const auto& gone : oldest) {
             known_.remove(gone);
@@ -710,7 +819,7 @@ void RecordedTraces::valuesArrived(const QString& key, qint64 through, HistoryRe
             const auto& left = runs_[std::size_t(*of)];
             catalog_.removeIf([&](const HistorySeries& series) {
                 return series.session == left.session && series.runId == left.runId && !laid(series) &&
-                       !(allRuns_ && parts_.contains(pathOf(series)));
+                       !(byParts_ && parts_.contains(pathOf(series)));
             });
         }
     }
@@ -725,7 +834,7 @@ void RecordedTraces::valuesArrived(const QString& key, qint64 through, HistoryRe
     tell(Runs); // valuesOf() has them now
     // The list was read again meanwhile, and told of newer readings yet.
     if (gained(key))
-        readValues(runs_[std::size_t(rowOf_.value(key))], !allRuns_ && chosen() && chosen()->key == key);
+        readValues(runs_[std::size_t(rowOf_.value(key))], !allRuns() && chosen() && chosen()->key == key);
 }
 
 void RecordedTraces::readParts(QStringList paths)
@@ -743,7 +852,7 @@ void RecordedTraces::readParts(QStringList paths)
     ++inFlight_;
     const auto token = reader_->submit(this, request, [this, ticket, paths, in, generation = generation_](HistoryResult result) {
         --inFlight_;
-        if (generation == generation_ && ticket == partsTicket_ && !result.cancelled && allRuns_) {
+        if (generation == generation_ && ticket == partsTicket_ && !result.cancelled && byParts_) {
             if (!result.error.isEmpty()) {
                 setProblem(unreadable(result.error));
                 return;
@@ -753,7 +862,7 @@ void RecordedTraces::readParts(QStringList paths)
             // The file may have more sessions than are listed: a run's clock and its time of day are
             // the list's, and without them its readings have no place on the axis (catalogLimited).
             for (const auto& series : std::as_const(result.seriesList))
-                if (const auto key = sessionKey(series.runId, series.session); rowOf_.contains(key) && !known_.contains(key))
+                if (const auto key = sessionKey(series.runId, series.session); rowOf_.contains(key) && !known_.contains(key) && !laid(series))
                     catalog_.push_back(series);
             for (const auto& [key, last] : in.asKeyValueRange())
                 if (!known_.contains(key))
@@ -791,7 +900,7 @@ void RecordedTraces::dropParts(const QStringList& paths)
             session = series.session;
             key = sessionKey(run, session);
         }
-        if (known_.contains(key) || (!paths.isEmpty() && !paths.contains(pathOf(series))))
+        if (known_.contains(key) || (!paths.isEmpty() && !paths.contains(pathOf(series))) || laid(series))
             kept.push_back(std::move(series));
     }
     catalog_ = std::move(kept);
@@ -811,11 +920,11 @@ const HistorySeries* RecordedTraces::seriesOf(const QString& path) const
                 return &series;
         return nullptr;
     }
-    if (allRuns_) {
-        // Every run shown: the newest run's.
+    if (byParts_) {
+        // The newest run's, and its newest session's.
         const HistorySeries* newest = nullptr;
         for (const auto& series : catalog_)
-            if (pathOf(series) == path &&
+            if (among(series.runId) && pathOf(series) == path &&
                 (!newest || series.runUtcMs > newest->runUtcMs || (series.runUtcMs == newest->runUtcMs && series.session > newest->session)))
                 newest = &series;
         return newest;
@@ -833,7 +942,7 @@ std::vector<const HistorySeries*> RecordedTraces::partsOf(const QString& path) c
 {
     std::vector<const HistorySeries*> parts;
     for (const auto& series : catalog_)
-        if (pathOf(series) == path)
+        if (among(series.runId) && pathOf(series) == path)
             parts.push_back(&series);
     return parts;
 }
@@ -891,38 +1000,45 @@ QVariantMap RecordedTraces::listAllRuns() const
 QVariantList RecordedTraces::listRuns() const
 {
     QVariantList out;
-    for (const auto& row : runs_) {
+    for (int index = 0, at = rowAt(0); at >= 0; at = rowAt(++index)) {
+        const auto& row = runs_[std::size_t(at)];
+        // A run whole says how many sessions it has and not which of them it is.
+        const bool several = wholeRuns_ && row.sessions > 1;
         const auto start = QDateTime::fromMSecsSinceEpoch(row.runUtcMs);
         const qint64 endUtc = row.any ? row.runUtcMs + (row.lastNs - row.originNs) / 1'000'000 : row.runUtcMs;
         const auto end = QDateTime::fromMSecsSinceEpoch(endUtc);
         const bool recording = !liveRun_.isEmpty() && row.runId == liveRun_;
         // Open but not this program's run: its writer did not stop cleanly.
-        const bool unclean = !recording && row.state != QStringLiteral("closed");
+        const bool unclean = !recording && row.runId != openRun_ && row.state != QStringLiteral("closed");
         const auto day = dayWords(start.date(), false), hm = start.toString(QStringLiteral("HH:mm"));
         const auto shortRun = row.runId.left(8);
-        const auto label = row.sessions > 1 ? tr("%1 %2 · session %3").arg(day, hm).arg(row.session) : tr("%1 %2").arg(day, hm);
+        const auto label = row.sessions > 1 && !several ? tr("%1 %2 · session %3").arg(day, hm).arg(row.session) : tr("%1 %2").arg(day, hm);
+        // The day it ended, where that is another.
+        const auto ended = end.date() == start.date() ? QString() : dayWords(end.date(), true) + u' ';
         QString title = recording ? tr("%1 %2 – now · Recording").arg(day, hm)
+                        : !ended.isEmpty() ? tr("%1 %2 to %3 · %4").arg(day, hm, ended + end.toString(QStringLiteral("HH:mm")),
+                                                                             longDurationWords(endUtc - row.runUtcMs))
                                   : tr("%1 %2–%3 · %4").arg(day, hm, end.toString(QStringLiteral("HH:mm")),
                                                             durationWords(endUtc - row.runUtcMs));
         if (unclean)
             title += tr(" · ended unexpectedly");
         const auto from = tr("%1 %2").arg(dayWords(start.date(), true), start.toString(QStringLiteral("HH:mm:ss")));
-        auto tooltip = recording ? tr("Run %1, %2, recording now, session %3 of %4").arg(shortRun, from).arg(row.session).arg(row.sessions)
-                                 : tr("Run %1, %2 to %3 (%4), session %5 of %6")
-                                       .arg(shortRun, from, end.toString(QStringLiteral("HH:mm:ss")), exactDuration(endUtc - row.runUtcMs))
-                                       .arg(row.session)
-                                       .arg(row.sessions);
+        const auto of = several ? tr("%1 sessions").arg(row.sessions) : tr("session %1 of %2").arg(row.session).arg(row.sessions);
+        auto tooltip = recording ? tr("Run %1, %2, recording now, %3").arg(shortRun, from, of)
+                                 : tr("Run %1, %2 to %3 (%4), %5")
+                                       .arg(shortRun, from, ended + end.toString(QStringLiteral("HH:mm:ss")), exactDuration(endUtc - row.runUtcMs), of);
         if (unclean)
             tooltip += tr("; it ended unexpectedly");
         tooltip += tr("\nFile: %1").arg(database_);
-        out.push_back(QVariantMap{{QStringLiteral("key"), row.runId + u'/' + QString::number(row.session)},
+        out.push_back(QVariantMap{{QStringLiteral("key"), wholeRuns_ ? row.runId : row.key},
                                   {QStringLiteral("runId"), row.runId},
                                   {QStringLiteral("session"), row.session},
                                   {QStringLiteral("sessions"), row.sessions},
                                   {QStringLiteral("label"), label},
                                   {QStringLiteral("name"), tr("%1 %2").arg(dayWords(start.date(), true), hm)},
                                   {QStringLiteral("title"), title},
-                                  {QStringLiteral("detail"), tr("session %1 · %2").arg(row.session).arg(shortRun)},
+                                  {QStringLiteral("detail"), (several ? tr("%1 sessions · %2").arg(row.sessions)
+                                                                      : tr("session %1 · %2").arg(row.session)).arg(shortRun)},
                                   {QStringLiteral("tooltip"), tooltip},
                                   {QStringLiteral("recording"), recording},
                                   {QStringLiteral("any"), row.any},
@@ -935,9 +1051,7 @@ QVariantList RecordedTraces::listRuns() const
 
 QVariantMap RecordedTraces::run() const
 {
-    if (allRuns_)
-        return allRunsCache_;
-    return runIndex_ >= 0 && runIndex_ < runsCache_.size() ? runsCache_[runIndex_].toMap() : QVariantMap{};
+    return allRuns() ? allRunsCache_ : runsCache_.value(runIndex()).toMap();
 }
 
 void RecordedTraces::refreshLists()
@@ -945,14 +1059,14 @@ void RecordedTraces::refreshLists()
     auto runs = listRuns();
     auto values = listValues();
     auto all = listAllRuns();
-    const bool limited = cut_ || (allRuns_ && (!whole_ || partsCut_));
+    const bool limited = cut_ || (allRuns() && !whole_) || (byParts_ && partsCut_);
     // run and runIndex hang on runsChanged too: the chosen index is part of what it says.
     if (runs == runsCache_ && values == valuesCache_ && all == allRunsCache_ && runIndex_ == shownRunIndex_ &&
-        allRuns_ == shownAllRuns_ && limited == catalogLimited_)
+        allRuns() == shownAllRuns_ && limited == catalogLimited_)
         return;
     catalogLimited_ = limited;
     shownRunIndex_ = runIndex_;
-    shownAllRuns_ = allRuns_;
+    shownAllRuns_ = allRuns();
     allRunsCache_ = std::move(all);
     runsCache_ = std::move(runs);
     valuesCache_ = std::move(values);
@@ -962,10 +1076,12 @@ void RecordedTraces::refreshLists()
 QVariantList RecordedTraces::listValues() const
 {
     QVariantList out;
-    if (allRuns_) {
-        // Every run shown: each value once, with readings when any run has them.
+    if (byParts_) {
+        // By parts: each value once, with readings when any of its parts has them.
         QHash<QString, qsizetype> at;
-        for (const auto& series : catalog_) {
+        const auto* newest = only_.isEmpty() ? nullptr : chosen();
+        const bool waits = newest && !known(*newest);
+        const auto put = [&](const HistorySeries& series) {
             const auto path = pathOf(series);
             if (const auto found = at.constFind(path); found != at.cend()) {
                 if (series.hasSamples && !out[*found].toMap().value(QStringLiteral("hasSamples")).toBool()) {
@@ -973,13 +1089,20 @@ QVariantList RecordedTraces::listValues() const
                     entry.insert(QStringLiteral("hasSamples"), true);
                     out[*found] = entry;
                 }
-                continue;
+                return;
             }
             at.insert(path, out.size());
             out.push_back(QVariantMap{{QStringLiteral("path"), path},
                                       {QStringLiteral("states"), states(series)},
                                       {QStringLiteral("hasSamples"), series.hasSamples}});
-        }
+        };
+        // One run's: its newest session's first, and while those are read what is known of the
+        // others, not the few of what is plotted.
+        const auto of = [&](const HistorySeries& series) { return newest && series.session == newest->session; };
+        for (const bool first : {true, false})
+            for (const auto& series : catalog_)
+                if (among(series.runId) && of(series) == first && (!waits || known_.contains(sessionKey(series.runId, series.session))))
+                    put(series);
         return out;
     }
     const auto* row = chosen();
@@ -1002,9 +1125,9 @@ bool RecordedTraces::loading() const
         return false;
     if (waiting() || restoring())
         return true;
-    if (allRuns_ && !whole_)
+    if (byParts_ && !covered())
         for (const auto paths = traces_.plotted(); const auto& path : paths)
-            if (!partsKnown(path))
+            if (!parts_.contains(path) && !overlays_.count(path))
                 return true;
     for (const auto& [path, curve] : curves_)
         if (!curve.loaded)
@@ -1032,7 +1155,7 @@ bool RecordedTraces::writing() const
     if (liveRun_.isEmpty())
         return false;
     // Every run shown: the run written is one of them.
-    if (allRuns_)
+    if (allRuns())
         return hasRun(liveRun_);
     const auto* row = chosen();
     return row && row->runId == liveRun_;
@@ -1063,7 +1186,7 @@ bool RecordedTraces::showsLiveRun() const
 {
     // Every run shown: a new run joins them (its catalogue read again); it
     // does not take their place.
-    if (allRuns_)
+    if (allRuns())
         return false;
     const auto* row = chosen();
     return row && (row->runId == liveRun_ || row->runId == lastLiveRun_);
@@ -1080,7 +1203,7 @@ void RecordedTraces::updateFollowTimers()
         followTimer_.stop();
         // Every run shown and a run being written that is not among them
         // yet: the catalogue is read until it is.
-        if (allRuns_ && !liveRun_.isEmpty()) {
+        if (allRuns() && !liveRun_.isEmpty()) {
             if (!catalogTimer_.isActive())
                 catalogTimer_.start();
         } else {
@@ -1122,16 +1245,20 @@ void RecordedTraces::setPreferredPaths(const QStringList& paths)
 
 bool RecordedTraces::selectRun(int index)
 {
-    if (index < 0 || index >= int(runs_.size()))
+    index = rowAt(index);
+    if (index < 0)
         return false;
     picked_ = true;
-    if (index == runIndex_ && !allRuns_) {
+    if (index == runIndex_ && !allRuns()) {
         if (!problem_.isEmpty())
             refresh();
         return true;
     }
     redirectPending(&runs_[std::size_t(index)]);
-    choose(index, true);
+    if (wholeRuns_)
+        enterParts(QString(runs_[std::size_t(index)].runId), true);
+    else
+        choose(index, true);
     applyPending();
     updateFollowTimers();
     notify();
@@ -1148,7 +1275,7 @@ bool RecordedTraces::choose(int index, bool keepPlotted)
     curves_.clear();
     joins_.clear();
     // One run again: its own clock, no gaps between runs, and no fault of what was shown before.
-    allRuns_ = false;
+    byParts_ = false;
     problem_.clear();
     traces_.clear();
     tailsOut_ = 0;
@@ -1174,6 +1301,16 @@ bool RecordedTraces::choose(int index, bool keepPlotted)
 void RecordedTraces::settle(bool keepPlotted)
 {
     settleWanted_ = false;
+    if (byParts_) {
+        // What is plotted stays: whether the run has it is known when its parts are.
+        switching_ = true;
+        nameStates();
+        plotPreferred();
+        switching_ = false;
+        reconcile();
+        refreshLists();
+        return;
+    }
     const auto& row = runs_[std::size_t(runIndex_)];
     const auto plotted = traces_.plotted();
     switching_ = true;
@@ -1186,13 +1323,18 @@ void RecordedTraces::settle(bool keepPlotted)
         if (series.runId == row.runId && series.session == row.session && states(series))
             traces_.setStates(pathOf(series), namesOf(series));
     // Nothing kept: the values the live Plot shows, when this run has them.
+    plotPreferred();
+    switching_ = false;
+    reconcile();
+    refreshLists();
+}
+
+void RecordedTraces::plotPreferred()
+{
     if (traces_.plotted().isEmpty() && !pending_)
         for (const auto& path : std::as_const(preferred_))
             if (seriesOf(path) && traces_.plotted().size() < limit)
                 traces_.plot(path);
-    switching_ = false;
-    reconcile();
-    refreshLists();
 }
 
 bool RecordedTraces::selectAllRuns()
@@ -1200,13 +1342,13 @@ bool RecordedTraces::selectAllRuns()
     if (runs_.empty())
         return false;
     picked_ = true;
-    if (allRuns_) {
+    if (allRuns()) {
         if (!problem_.isEmpty())
             refresh();
         return true;
     }
     redirectPending(nullptr);
-    enterAllRuns(true);
+    enterParts({}, true);
     applyPending();
     updateFollowTimers();
     notify();
@@ -1229,18 +1371,20 @@ void RecordedTraces::redirectPending(const RunRow* row)
     }
 }
 
-void RecordedTraces::enterAllRuns(bool keepPlotted)
+void RecordedTraces::enterParts(const QString& only, bool keepPlotted)
 {
     for (const auto& [key, curve] : curves_)
         for (int kind = 0; kind < 3; ++kind)
             reader_->cancel(this, laneOf(curve.slot, kind));
     switching_ = true;
     // Values of another run laid over this one: every run is on the axis now.
-    for (const auto& [key, overlay] : overlays_) {
-        traces_.unplot(key);
-        traces_.setRecordedAnchor(key, {});
+    if (only.isEmpty()) {
+        for (const auto& [key, overlay] : overlays_) {
+            traces_.unplot(key);
+            traces_.setRecordedAnchor(key, {});
+        }
+        overlays_.clear();
     }
-    overlays_.clear();
     const auto plotted = traces_.plotted();
     curves_.clear();
     joins_.clear();
@@ -1248,7 +1392,8 @@ void RecordedTraces::enterAllRuns(bool keepPlotted)
     tailsOut_ = 0;
     followAgain_ = false;
     ++followEpoch_;
-    allRuns_ = true;
+    byParts_ = true;
+    only_ = only;
     problem_.clear();
     settleWanted_ = partsCut_ = false;
     // The parts are read anew, and those an earlier time left behind are not counted beside them.
@@ -1256,22 +1401,27 @@ void RecordedTraces::enterAllRuns(bool keepPlotted)
     dropParts();
     // The oldest run's clock is the axis's: every other run is moved onto it
     // by its time of day, so no reading lands before the clock's origin.
-    std::size_t oldest = 0;
-    for (std::size_t i = 1; i < runs_.size(); ++i)
-        if (runs_[i].runUtcMs < runs_[oldest].runUtcMs)
-            oldest = i;
-    runIndex_ = int(oldest);
-    traces_.setAnchor({runs_[oldest].originNs, runs_[oldest].runUtcMs});
+    std::size_t axis = 0;
+    for (std::size_t i = 1; i < runs_.size() && only.isEmpty(); ++i)
+        if (runs_[i].runUtcMs < runs_[axis].runUtcMs)
+            axis = i;
+    // One run's is its own, the same in all its sessions.
+    if (const auto* newest = only.isEmpty() ? nullptr : newestOf(only))
+        axis = std::size_t(newest - runs_.data());
+    runIndex_ = int(axis);
+    traces_.setAnchor({runs_[axis].originNs, runs_[axis].runUtcMs});
     // Which runs have a value is known when its parts are (readParts).
     for (const auto& path : plotted)
-        if (!keepPlotted || (whole_ && !seriesOf(path)))
+        if (!keepPlotted || (partsKnown(path) && !seriesOf(path)))
             traces_.unplot(path);
     nameStates();
-    if (traces_.plotted().isEmpty() && !pending_)
-        for (const auto& path : std::as_const(preferred_))
-            if (seriesOf(path) && traces_.plotted().size() < limit)
-                traces_.plot(path);
+    plotPreferred();
     switching_ = false;
+    // The values of the run's newest session first: with them an empty plot is filled.
+    if (waiting()) {
+        settleWanted_ = keepWanted_ = true;
+        readValues(runs_[axis], true);
+    }
     setRunGaps();
     reconcile();
     refreshLists();
@@ -1283,7 +1433,7 @@ void RecordedTraces::nameStates()
     // A state's words, the newest run's.
     QHash<QString, const HistorySeries*> newest;
     for (const auto& series : std::as_const(catalog_)) {
-        if (!states(series))
+        if (!among(series.runId) || !states(series))
             continue;
         auto& kept = newest[pathOf(series)];
         if (!kept || series.runUtcMs > kept->runUtcMs || (series.runUtcMs == kept->runUtcMs && series.session > kept->session))
@@ -1313,23 +1463,33 @@ void RecordedTraces::nameState(const QString& path)
 
 void RecordedTraces::setRunGaps()
 {
-    if (!allRuns_ || !chosen())
+    if (!byParts_ || !chosen())
         return;
-    // Each run's readings, all its sessions together, on the axis's clock. The catalogue's
-    // times are near enough for a list; a drawn value's own are exact (loadWhole), and no
-    // band lies over a reading that is drawn.
+    // Each run's readings, all its sessions together, on the axis's clock; with whole runs
+    // each session's. The catalogue's times are near enough for a list; a drawn value's own
+    // are exact (loadWhole), and no band lies over a reading that is drawn.
     std::vector<std::pair<qint64, qint64>> spans;
+    QHash<QString, std::pair<qint64, qint64>> drawn;
+    for (const auto& [key, curve] : curves_)
+        if (curve.series.firstSampleNs > 0) {
+            const auto& of = curve.series;
+            auto& span = drawn[wholeRuns_ ? sessionKey(of.runId, of.session) : of.runId];
+            span.first = span.first ? std::min(span.first, of.firstSampleNs) : of.firstSampleNs;
+            span.second = std::max(span.second, of.lastSampleNs);
+        }
     QSet<QString> seen;
     for (const auto& row : runs_) {
-        if (!row.any || seen.contains(row.runId))
+        const auto& part = wholeRuns_ ? row.key : row.runId;
+        const auto exact = drawn.constFind(part);
+        const bool begun = wholeRuns_ ? row.sessionLastNs > 0 || exact != drawn.cend() : row.any;
+        if (!begun || !among(row.runId) || seen.contains(part))
             continue;
-        seen.insert(row.runId);
-        qint64 first = row.firstNs, last = row.lastNs;
-        for (const auto& [key, curve] : curves_)
-            if (curve.series.runId == row.runId && curve.series.firstSampleNs > 0) {
-                first = std::min(first, curve.series.firstSampleNs);
-                last = std::max(last, curve.series.lastSampleNs);
-            }
+        seen.insert(part);
+        qint64 first = wholeRuns_ ? row.sessionFirstNs : row.firstNs, last = wholeRuns_ ? row.sessionLastNs : row.lastNs;
+        if (exact != drawn.cend()) {
+            first = first ? std::min(first, exact->first) : exact->first;
+            last = std::max(last, exact->second);
+        }
         const qint64 shift = runShift(row);
         spans.emplace_back(first + shift, last + shift);
     }
@@ -1349,7 +1509,7 @@ void RecordedTraces::applyPending()
 {
     if (!pending_ || !chosen() || waiting())
         return;
-    if (allRuns_ && !std::all_of(pending_->paths.begin(), pending_->paths.end(), [this](const QString& path) { return partsKnown(path); })) {
+    if (byParts_ && !std::all_of(pending_->paths.begin(), pending_->paths.end(), [this](const QString& path) { return partsKnown(path); })) {
         readParts(pending_->paths);
         return;
     }
@@ -1418,22 +1578,29 @@ void RecordedTraces::reconcile()
     }
     QStringList missing, unread;
     for (const auto& path : plotted) {
+        const bool own = !overlays_.count(path);
         // Whether the run has it is not known yet.
-        if (waiting() && !overlays_.count(path))
+        if (waiting() && own && !byParts_)
             continue;
-        if (allRuns_ && !partsKnown(path)) {
+        if (byParts_ && own && !partsKnown(path)) {
             unread << path;
             continue;
         }
-        if (allRuns_ && !overlays_.count(path)) {
-            // Every run shown: a part for each run that recorded the value.
+        if (byParts_ && own) {
+            // A part for each run and session that recorded the value.
             const auto parts = partsOf(path);
             if (parts.empty())
                 missing << path;
             bool first = std::none_of(curves_.begin(), curves_.end(), [&](const auto& curve) { return curve.second.owner == path; });
+            // The runs share the budget alike, the sessions of one run by the time each takes of it.
+            qint64 all = 0;
+            for (const auto* series : parts)
+                all += series->lastSampleNs - series->firstSampleNs;
+            const int count = int(parts.size());
             for (const auto* series : parts)
                 if (!curves_.count(partKey(path, *series)))
-                    startPart(path, *series, int(parts.size()), std::exchange(first, false));
+                    startPart(path, *series, only_.isEmpty() ? count : shareOf(series->lastSampleNs - series->firstSampleNs, all, count),
+                              std::exchange(first, false));
             continue;
         }
         if (!curves_.count(path) && !seriesOf(path))
@@ -1462,7 +1629,7 @@ void RecordedTraces::declare(const QString& path)
     // Only what the recording kept: the device connected now may have another
     // firmware, and its unit is not borrowed for an older run.
     std::vector<const HistorySeries*> series;
-    if (allRuns_ && !overlays_.count(path))
+    if (byParts_ && !overlays_.count(path))
         series = partsOf(path);
     else if (const auto* one = seriesOf(path))
         series = {one};
@@ -1557,17 +1724,18 @@ void RecordedTraces::lookAgain(const QString& path, const HistorySeries& now)
 
 bool RecordedTraces::behind(const Curve& curve) const
 {
-    return curve.loaded && curve.listedNs > curve.lastNs && (curve.series.runId != liveRun_ || !writing());
+    return curve.loaded && curve.listedNs > curve.lastNs && (!written(curve.series) || !writing());
 }
 
 void RecordedTraces::lookAgain()
 {
-    if (allRuns_) {
+    if (byParts_) {
         QHash<QString, const HistorySeries*> byKey;
         for (const auto& series : std::as_const(catalog_))
-            byKey.insert(partKey(pathOf(series), series), &series);
+            if (among(series.runId))
+                byKey.insert(partKey(pathOf(series), series), &series);
         for (const auto& [key, curve] : curves_)
-            if (const auto* series = byKey.value(key))
+            if (const auto* series = curve.owner.isEmpty() ? seriesOf(key) : byKey.value(key))
                 lookAgain(key, *series);
     } else {
         for (const auto& [path, curve] : curves_)
@@ -1655,9 +1823,11 @@ void RecordedTraces::readWhole(const QString& path)
              [this, path, first, last, share, readEvery](Curve* curve, Read& got) {
             if (!curve)
                 return;
+            // The reading after the range comes with a state's changes, and is not counted.
+            const auto given = got.rows.size();
             curve->overview = clipped(std::move(got.rows), first, last);
             curve->capped = got.capped;
-            curve->rows = got.scanned;
+            curve->rows = got.scanned - qint64(given - curve->overview.size());
             curve->overviewThroughNs = last;
             curve->lastNs = std::max(curve->lastNs, last);
             curve->tail.erase(std::remove_if(curve->tail.begin(), curve->tail.end(), [last](const TraceReading& r) { return r.ns <= last; }),
@@ -1695,6 +1865,7 @@ void RecordedTraces::readWhole(const QString& path)
         left.buckets = right.buckets = std::max(16, overviewBuckets / 2 / share);
         left.throughNs = middle;
         right.fromNs = std::min(last, middle + 1);
+        curve->pieceNs = (last - first) / 2 / left.buckets + 1;
         const int pages = 64;
         read(path, Overview, left, pages, [this, path, right, first, last, middle, share, readEvery](Curve* curve, Read& got) {
             if (!curve)
@@ -1754,6 +1925,8 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
     if (it == curves_.end())
         return;
     ++inFlight_;
+    if (kind == Overview)
+        it->second.wholeOut = true;
     const auto token = reader_->submit(
         this, state->request,
         [this, path, kind, state, finish](HistoryResult result) {
@@ -1763,6 +1936,9 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
                                    found->second.tickets[kind] == state->ticket
                                ? &found->second
                                : nullptr;
+            // What it brings may ask for the next part, and sets it again.
+            if (curve && kind == Overview)
+                curve->wholeOut = false;
             if (curve && kind == Overview && (result.cancelled || !result.error.isEmpty()))
                 curve->unread = true;
             if (!curve || result.cancelled) {
@@ -1807,6 +1983,7 @@ void RecordedTraces::submitPage(const QString& path, Kind kind, std::shared_ptr<
         --inFlight_;
         setProblem(unreadable(reader_->problem()));
         it->second.unread = it->second.unread || kind == Overview;
+        it->second.wholeOut = it->second.wholeOut && kind != Overview;
         finish(nullptr, *state);
     }
 }
@@ -1848,7 +2025,7 @@ void RecordedTraces::queueJoin(const QString& path)
 
 void RecordedTraces::publishJoined(const QString& path)
 {
-    if (!allRuns_ || !traces_.isPlotted(path))
+    if (!byParts_ || !traces_.isPlotted(path))
         return;
     std::vector<const Curve*> parts;
     for (const auto& [key, curve] : curves_)
@@ -1869,11 +2046,12 @@ void RecordedTraces::publishJoined(const QString& path)
         for (auto& reading : rows)
             reading.ns += part->shift;
         for (const auto& time : thinnedOf(*part))
-            thinned.push_back({time.fromNs + part->shift, time.throughNs + part->shift, time.readings, time.about});
+            thinned.push_back({time.fromNs + part->shift, time.throughNs + part->shift, time.readings, time.about, time.pieceNs});
         ordered = ordered && (joined.empty() || rows.front().ns > joined.back().ns);
         joined.insert(joined.end(), rows.begin(), rows.end());
-        // The line ends with its run; the run still written goes on.
-        if (part->series.runId != liveRun_)
+        // The line ends with its run, a whole run's with each session but its last; the one
+        // still written goes on.
+        if (only_.isEmpty() ? !written(part->series) : part != parts.back())
             joined.push_back({joined.back().ns + 1, std::numeric_limits<double>::quiet_NaN()});
     }
     if (!ordered)
@@ -1908,10 +2086,15 @@ std::vector<WatchTraces::Thinned> RecordedTraces::thinnedOf(const Curve& curve)
 {
     // The readings after overviewThroughNs are Follow's, every one of them.
     const qint64 first = curve.series.firstSampleNs, last = curve.overviewThroughNs;
-    if (!curve.loaded || curve.exact || last <= first || curve.rows <= qint64(curve.overview.size()))
+    if (!curve.loaded || curve.exact || last <= first)
+        return {};
+    // More changes than are kept: how many readings there are nobody has counted.
+    if (curve.capped && !curve.detail)
+        return {{first, last, curve.rows, true, 0}};
+    if (curve.rows <= qint64(curve.overview.size()))
         return {};
     if (!curve.detail)
-        return {{first, last, curve.rows, false}};
+        return {{first, last, curve.rows, false, curve.pieceNs}};
     // Before and after the part read whole the rest of them, by the time each has.
     const auto& detail = *curve.detail;
     const qint64 before = std::max<qint64>(0, detail.fromNs - first), after = std::max<qint64>(0, last - detail.throughNs);
@@ -1921,9 +2104,9 @@ std::vector<WatchTraces::Thinned> RecordedTraces::thinnedOf(const Curve& curve)
     const auto share = [&](qint64 time) { return qint64(double(rest) * double(time) / double(before + after)); };
     std::vector<WatchTraces::Thinned> out;
     if (before > 0)
-        out.push_back({first, detail.fromNs - 1, share(before), true});
+        out.push_back({first, detail.fromNs - 1, share(before), true, curve.pieceNs});
     if (after > 0)
-        out.push_back({detail.throughNs + 1, last, share(after), true});
+        out.push_back({detail.throughNs + 1, last, share(after), true, curve.pieceNs});
     return out;
 }
 
@@ -1936,13 +2119,14 @@ void RecordedTraces::follow(bool force)
     if (!force && !writing())
         return;
     std::vector<QString> paths;
+    const auto* newest = wholeRuns_ ? newestOf(lastLiveRun_) : nullptr;
     for (const auto& [path, curve] : curves_) {
         // A value of another run, or a run's part of a value across every
         // run, follows only when that run is being written; a part once more
         // when it has just stopped (force), for its last readings.
         const bool own = curve.owner.isEmpty() && !overlays_.count(path);
-        const bool live = curve.series.runId == liveRun_ ||
-                          (force && !curve.owner.isEmpty() && curve.series.runId == lastLiveRun_);
+        const bool live = written(curve.series) || (force && !curve.owner.isEmpty() && curve.series.runId == lastLiveRun_ &&
+                                                    (!newest || newest->session == curve.series.session));
         if (curve.loaded && (own || live || behind(curve)))
             paths.push_back(path);
     }
@@ -1981,9 +2165,13 @@ void RecordedTraces::follow(bool force)
                 if (!rows.empty()) {
                     curve->lastNs = rows.back().ns;
                     curve->series.hasSamples = true;
-                    if (!curve->series.firstSampleNs)
+                    const bool begins = !curve->series.firstSampleNs;
+                    if (begins)
                         curve->series.firstSampleNs = rows.front().ns;
                     curve->series.lastSampleNs = curve->lastNs;
+                    // The time without a session ends with its first reading.
+                    if (begins && wholeRuns_)
+                        setRunGaps();
                     curve->tail.insert(curve->tail.end(), rows.begin(), rows.end());
                     // Only the new readings are added to what is drawn: to
                     // the value's one curve for a part of it, moved onto its
@@ -1991,7 +2179,7 @@ void RecordedTraces::follow(bool force)
                     // line ended.
                     if (curve->owner.isEmpty()) {
                         traces_.appendRecorded(path, rows);
-                    } else if (curve->series.runId == liveRun_) {
+                    } else if (written(curve->series)) {
                         auto moved = rows;
                         for (auto& reading : moved)
                             reading.ns += curve->shift;
@@ -1999,10 +2187,25 @@ void RecordedTraces::follow(bool force)
                     } else {
                         queueJoin(curve->owner);
                     }
-                    // Grown past what is kept whole: read as buckets again.
-                    if ((curve->exact && qint64(curve->overview.size() + curve->tail.size()) > 2 * wholeReadings) ||
-                        (!curve->exact && qint64(curve->tail.size()) > wholeReadings))
+                    // Grown past what is kept whole: read as buckets again. A long run is read again
+                    // for more than a short one, for it takes longer; and not while it is being
+                    // read, for a new read would take that one's place and none would end.
+                    const auto kept = curve->exact ? 2 * wholeReadings - qint64(curve->overview.size())
+                                                   : std::clamp(curve->rows / 8, wholeReadings, changesKept);
+                    if (!curve->wholeOut && qint64(curve->tail.size()) > kept) {
+                        if (!only_.isEmpty() && !curve->owner.isEmpty()) {
+                            // The session takes more of the run's time than when it began.
+                            qint64 all = 0;
+                            int count = 0;
+                            for (const auto& [key, part] : curves_)
+                                if (part.owner == curve->owner) {
+                                    all += part.series.lastSampleNs - part.series.firstSampleNs;
+                                    ++count;
+                                }
+                            curve->share = shareOf(curve->series.lastSampleNs - curve->series.firstSampleNs, all, count);
+                        }
                         loadWhole(path);
+                    }
                 }
             }
             if (epoch == followEpoch_ && tailsOut_ > 0 && --tailsOut_ == 0) {
@@ -2055,18 +2258,33 @@ void RecordedTraces::planRanges()
         if (!curve.owner.isEmpty() && curve.loaded &&
             std::min(right - curve.shift, curve.overviewThroughNs) > std::max(left - curve.shift, curve.series.firstSampleNs))
             ++inView[curve.owner];
+    // The view is in the shared time; the curve's readings in its run's. Past the buckets the
+    // readings are Follow's, every one of them.
+    const auto viewed = [&](const QString& path, const Curve& curve) {
+        const qint64 shift = shiftOf(path, curve);
+        return std::pair(std::max(left - shift, curve.series.firstSampleNs), std::min(right - shift, curve.overviewThroughNs));
+    };
+    const auto readingsOf = [](const Curve& curve, qint64 from, qint64 through) {
+        const double span = double(std::max<qint64>(1, curve.overviewThroughNs - curve.series.firstSampleNs));
+        return through > from ? double(curve.rows) * double(through - from) / span : 0;
+    };
+    // One run's sessions are its readings one after another: how many of them all are in view counts,
+    // however often the connection went.
+    std::map<QString, double> ofRun;
+    if (!only_.isEmpty())
+        for (const auto& [path, curve] : curves_)
+            if (!curve.owner.isEmpty() && curve.loaded) {
+                const auto [from, through] = viewed(path, curve);
+                ofRun[curve.owner] += readingsOf(curve, from, through);
+            }
     for (auto& [path, curve] : curves_) {
         curve.detailWanted = false;
         if (!curve.loaded || curve.exact || curve.wholePending)
             continue;
-        const double bound = double(wholeReadings) / double(curve.owner.isEmpty() ? 1 : std::max(1, inView[curve.owner]));
-        // The view is in the shared time; the curve's readings in its run's.
-        const qint64 shift = shiftOf(path, curve);
-        // Past the buckets the readings are Follow's, every one of them.
-        const qint64 from = std::max(left - shift, curve.series.firstSampleNs);
-        const qint64 through = std::min(right - shift, curve.overviewThroughNs);
-        const double span = double(std::max<qint64>(1, curve.overviewThroughNs - curve.series.firstSampleNs));
-        const double estimate = through > from ? double(curve.rows) * double(through - from) / span : 0;
+        const bool part = !curve.owner.isEmpty(), whole = part && !only_.isEmpty();
+        const double bound = double(wholeReadings) / double(part && !whole ? std::max(1, inView[curve.owner]) : 1);
+        const auto [from, through] = viewed(path, curve);
+        const double estimate = whole ? ofRun[curve.owner] : readingsOf(curve, from, through);
         if (through <= from || estimate > bound) {
             // Too many to read whole, or nothing of the buckets in view: the
             // buckets, as Measure's range shows.
@@ -2117,6 +2335,7 @@ void RecordedTraces::requestRanges()
                 return;
             curve->detail = Detail{from, through, clipped(std::move(got.rows), from, through)};
             publish(key);
+            planRanges(); // the view may have gone on to one these are too many for
         });
     }
 }
@@ -2189,7 +2408,8 @@ QString RecordedTraces::suffixOf(const RunRow& row) const
 QVariantList RecordedTraces::valuesOf(int runIndex) const
 {
     QVariantList out;
-    if (runIndex < 0 || runIndex >= int(runs_.size()))
+    runIndex = rowAt(runIndex);
+    if (runIndex < 0)
         return out;
     const auto& row = runs_[std::size_t(runIndex)];
     // Read when asked for: that is no change of what this says of itself.
@@ -2198,6 +2418,18 @@ QVariantList RecordedTraces::valuesOf(int runIndex) const
         return out;
     }
     const bool shown = runIndex == runIndex_;
+    if (shown && !only_.isEmpty()) {
+        // The run shown: the values of all its sessions.
+        out = listValues();
+        for (auto& each : out) {
+            auto entry = each.toMap();
+            const auto path = entry.value(QStringLiteral("path")).toString();
+            entry.insert(QStringLiteral("key"), path);
+            entry.insert(QStringLiteral("plotted"), traces_.isPlotted(path));
+            each = entry;
+        }
+        return out;
+    }
     const auto suffix = shown ? QString() : suffixOf(row);
     for (const auto& series : catalog_)
         if (series.runId == row.runId && series.session == row.session) {
@@ -2214,9 +2446,10 @@ QVariantList RecordedTraces::valuesOf(int runIndex) const
 
 QString RecordedTraces::addFromRun(int runIndex, const QString& path)
 {
-    if (runIndex < 0 || runIndex >= int(runs_.size()))
+    runIndex = rowAt(runIndex);
+    if (runIndex < 0)
         return tr("That run is not in this recording.");
-    if (allRuns_)
+    if (allRuns())
         return tr("Every run is shown already: + Value plots %1 across them.").arg(path);
     if (runIndex == runIndex_ || restoring()) // add() says what is waited for
         return add(path);
@@ -2279,7 +2512,7 @@ QVariantMap RecordedTraces::capture() const
     value.insert(QStringLiteral("plotted"), kept);
     value.insert(QStringLiteral("curves"), curves);
     value.insert(QStringLiteral("showPoints"), looks.value(QStringLiteral("showPoints")));
-    if (allRuns_)
+    if (allRuns())
         value.insert(QStringLiteral("allRuns"), true);
     return value;
 }

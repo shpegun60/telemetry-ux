@@ -189,6 +189,10 @@ public:
 	{
 		return begun_;
 	}
+	[[nodiscard]] qint64 session() const
+	{
+		return session_;
+	}
 	// Until the reader says what the device has.
 	void forget()
 	{
@@ -499,6 +503,17 @@ void TelemetryRecorder::setActive(bool active)
 bool TelemetryRecorder::recording() const
 {
 	return state_.recording;
+}
+
+qint64 TelemetryRecorder::sessionOfRun() const
+{
+	return client_->session();
+}
+
+QString TelemetryRecorder::openRun() const
+{
+	const auto state = store_.progress().state;
+	return state == RecordingStore::State::Starting || state == RecordingStore::State::Recording ? runId_ : QString{};
 }
 
 double TelemetryRecorder::saved() const

@@ -86,10 +86,11 @@ constexpr qint64 pauseNs = 2'000'000'000;
 constexpr double valueLimit = 1e300;
 
 // Time-of-day tick steps, ms: the smallest whose labels stand far enough
-// apart is used.
-constexpr std::array<qint64, 26> timeSteps{
+// apart is used. The last are days: 1, 2, 3, one to sixteen weeks and a year.
+constexpr std::array<qint64, 35> timeSteps{
     1,      2,      5,       10,      20,      50,      100,     200,      500,      1000,     2000,     5000,    10000,
-    15000,  30000,  60000,   120000,  300000,  600000,  900000,  1800000,  3600000,  7200000,  10800000, 21600000, 43200000};
+    15000,  30000,  60000,   120000,  300000,  600000,  900000,  1800000,  3600000,  7200000,  10800000, 21600000, 43200000,
+    dayMs,  2 * dayMs, 3 * dayMs, 7 * dayMs, 14 * dayMs, 28 * dayMs, 56 * dayMs, 112 * dayMs, 364 * dayMs};
 
 QString clockText(qint64 localMs, qint64 step)
 {
@@ -1179,7 +1180,8 @@ QString TraceView::saveValues(const QUrl& url) const
 	QSaveFile file(path);
 	if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
 		return tr("%1 could not be written: %2").arg(path, file.errorString());
-	file.write(valuesText(true).toUtf8());
+	// Marked as UTF-8, as the Modbus map's table is: Excel takes the degree sign of a unit for two letters without it.
+	file.write("\xEF\xBB\xBF" + valuesText(true).toUtf8());
 	if (!file.commit())
 		return tr("%1 could not be written: %2").arg(path, file.errorString());
 	return {};
@@ -2676,12 +2678,14 @@ void TraceView::compose()
 			const qreal x = std::round(area.left() + (double(local) - leftLocal) * pxPerMs) + 0.5;
 			painter->setPen(grid);
 			painter->drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()));
-			auto text = clockText(local, timeStep);
-			// Past midnight, the day under the time.
 			const qint64 day = local >= 0 ? local / dayMs : (local - dayMs + 1) / dayMs;
-			if (previousDay != std::numeric_limits<qint64>::min() && day != previousDay)
-				text += QLatin1Char('\n') +
-				        QLocale().toString(QDateTime::fromMSecsSinceEpoch(local - offsetMs).date(), QStringLiteral("d MMM"));
+			const auto dayText = [&](const QString& form) { return QLocale().toString(QDate(1970, 1, 1).addDays(day), form); };
+			// Steps of days: the day alone, with its year where they are weeks.
+			auto text = timeStep < dayMs ? clockText(local, timeStep)
+			                             : dayText(timeStep < 28 * dayMs ? QStringLiteral("d MMM") : QStringLiteral("d MMM yyyy"));
+			// Past midnight, the day under the time.
+			if (timeStep < dayMs && previousDay != std::numeric_limits<qint64>::min() && day != previousDay)
+				text += QLatin1Char('\n') + dayText(QStringLiteral("d MMM"));
 			previousDay = day;
 			timeLabel(x, text, text.section(QLatin1Char('\n'), 0, 0));
 			if (++ticks > 400)
@@ -2717,6 +2721,11 @@ void TraceView::compose()
 			const auto span = [&] {
 				const auto from = QDateTime::fromMSecsSinceEpoch(qint64(utcOf(pause.fromNs)));
 				const auto till = QDateTime::fromMSecsSinceEpoch(qint64(utcOf(to)));
+				// A day and more: the time of day alone would say a part of it.
+				if (from.msecsTo(till) >= dayMs) {
+					const auto dated = [](const QDateTime& at) { return QLocale().toString(at, QStringLiteral("d MMM HH:mm")); };
+					return tr("No recording %1 to %2").arg(dated(from), dated(till));
+				}
 				const auto form = from.toString(QStringLiteral("HH:mm")) == till.toString(QStringLiteral("HH:mm"))
 				                      ? QStringLiteral("HH:mm:ss") : QStringLiteral("HH:mm");
 				return tr("No recording %1\u2013%2").arg(from.toString(form), till.toString(form));
@@ -2884,6 +2893,24 @@ void TraceView::compose()
 			points += int(line.size());
 			line.clear();
 		};
+		// Whether nothing was read between two readings that follow each other here,
+		// `usual` being the step before them. Of a long run not every reading is here:
+		// over such a time two that are a piece of it apart had others between them, and
+		// how often it was read is known from their number. Where they stand further apart
+		// than a piece none was left out, and the step before them is the true one.
+		const auto thinned = traces_->thinned(path);
+		const auto timeOf = [&](qint64 ns) -> const WatchTraces::Thinned* {
+			const auto at = std::lower_bound(thinned.begin(), thinned.end(), ns, [](const auto& time, qint64 when) { return time.throughNs < when; });
+			return at != thinned.end() && at->fromNs <= ns && at->pieceNs > 0 ? &*at : nullptr;
+		};
+		const auto paused = [&](qint64 previous, qint64 usual, qint64 ns) {
+			if (ns - previous <= pauseNs)
+				return false;
+			const auto *before = timeOf(previous), *now = timeOf(ns);
+			if (before && usual <= before->pieceNs)
+				usual = (before->throughNs - before->fromNs) / std::max<qint64>(1, before->readings);
+			return ns - previous > std::max({10 * usual, before ? before->pieceNs : 0, now ? now->pieceNs : 0});
+		};
 		// Per pixel above twice the width, raw again below one and a half
 		// times it, so a following line does not flicker at the boundary.
 		bool& perPixel = aggregated_[path];
@@ -2897,7 +2924,7 @@ void TraceView::compose()
 					previous = 0;
 					continue;
 				}
-				if (previous && it->ns - previous > std::max(pauseNs, 10 * gapAt))
+				if (previous && paused(previous, gapAt, it->ns))
 					flush();
 				const QPointF at(xOf(it->ns), yOf(drawn(it->value)));
 				if (step && !line.isEmpty())
@@ -2932,6 +2959,7 @@ void TraceView::compose()
 			const int columns = std::max(1, int(std::ceil(area.width() * ratio)));
 			const qreal thick = curve.width;
 			int column = -1;
+			qint64 previous = 0, gapAt = 0;
 			double low = 0, high = 0, last = 0;
 			std::optional<qreal> joined; // the column before's last, none after a break
 			QVector<QRectF> bars;
@@ -2955,10 +2983,22 @@ void TraceView::compose()
 				bars.clear();
 				joined.reset();
 			};
+			// Columns without a reading between two with one: a curve denser than the pixels as a
+			// whole may be sparse in a part of it. The line goes through them, but for a pause.
+			const auto bridge = [&](int from, int to, qreal y) {
+				const qreal begin = *joined;
+				for (int at = from + 1; at < to; ++at) {
+					const qreal next = step ? begin : begin + (y - begin) * (at - from) / (to - from);
+					bars.push_back(QRectF(area.left() + (at + 0.5) / ratio - thick / 2, std::min(*joined, next) - thick / 2, thick,
+					                      std::abs(next - *joined) + thick));
+					joined = next;
+				}
+			};
 			for (auto it = from; it != to; ++it) {
 				if (std::isnan(it->value)) {
 					emitColumn();
 					column = -1;
+					previous = 0;
 					flushBars();
 					continue;
 				}
@@ -2968,6 +3008,12 @@ void TraceView::compose()
 				const int at = std::clamp(int((xOf(it->ns) - area.left()) * ratio), 0, columns - 1);
 				if (at != column) {
 					emitColumn();
+					if (column >= 0 && at > column + 1) {
+						if (paused(previous, gapAt, it->ns))
+							flushBars();
+						else
+							bridge(column, at, yOf(drawn(it->value)));
+					}
 					column = at;
 					low = high = last = it->value;
 				} else {
@@ -2975,6 +3021,8 @@ void TraceView::compose()
 					high = std::max(high, it->value);
 					last = it->value;
 				}
+				gapAt = previous ? it->ns - previous : 0;
+				previous = it->ns;
 			}
 			emitColumn();
 			flushBars();

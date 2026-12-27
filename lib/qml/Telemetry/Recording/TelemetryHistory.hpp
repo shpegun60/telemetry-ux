@@ -44,8 +44,11 @@ Q_SIGNALS:
 
 private:
 	friend class TelemetryHistoryTraces;
-	// The run being written, "" while none is.
+	// The run that is open, its device here or away; the one being written, "" while none is.
+	[[nodiscard]] QString open() const;
 	[[nodiscard]] QString writing() const;
+	// And which of its sessions, 0 while none is.
+	[[nodiscard]] qint64 session() const;
 
 	QPointer<TelemetryRecorder> recorder_;
 	std::shared_ptr<HistoryReader> reader_;
@@ -54,7 +57,8 @@ private:
 
 // One plot's look into a history: its run, its values, what of them is read for its
 // zoom. The newest run opens by itself, and the one being written is followed;
-// selectRun() and selectAllRuns() choose another, and that stays.
+// selectRun() and selectAllRuns() choose another, and that stays. A run is one of
+// runs however often its connection went: it is drawn whole, a pause at each break.
 class TelemetryHistoryTraces : public RecordedTraces, public QQmlParserStatus {
 	Q_OBJECT
 	Q_INTERFACES(QQmlParserStatus)
@@ -85,12 +89,12 @@ private:
 	void drawDeclared();
 	void noteTaken();
 	void preferRest();
-	[[nodiscard]] bool has(const QString& run) const;
+	[[nodiscard]] bool has(const QString& run, qint64 session) const;
 
 	QPointer<TelemetryHistory> history_;
 	QStringList paths_;
-	// The run the recorder has begun and the file has not shown yet: a read that
-	// met the writer at its start is made again.
+	// The run the recorder has begun, or begun a session of, and the file has not shown
+	// yet: a read that met the writer at its start is made again.
 	QString opened_, awaited_;
 	// What is drawn, and what of paths_ was taken off and is not drawn again by itself.
 	QStringList drawn_;

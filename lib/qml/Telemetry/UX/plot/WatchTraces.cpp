@@ -892,6 +892,12 @@ void WatchTraces::setRecorded(const QString& path, std::vector<TraceReading> rea
 	announce();
 }
 
+std::span<const WatchTraces::Thinned> WatchTraces::thinned(const QString& path) const
+{
+	const auto it = store_->traces.constFind(path);
+	return it == store_->traces.cend() ? std::span<const Thinned>() : std::span<const Thinned>(it->thinned);
+}
+
 std::optional<WatchTraces::Recorded> WatchTraces::recordedBetween(const QString& path, qint64 fromNs, qint64 throughNs) const
 {
 	const auto it = store_->traces.constFind(path);

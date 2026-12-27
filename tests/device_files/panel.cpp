@@ -2061,6 +2061,64 @@ void tableWidths(const QString& folder)
 	// The sizes had something to say.
 	CHECK(both && onlyDown && onlyAcross && none);
 }
+// A tab with a table closed while the table is still being laid out: so many events after it opened, or
+// after its file came. A delegate that goes has no context any more some time before it is gone itself,
+// and nothing of its own may be run in between.
+void tablesThatGo(const QString& folder)
+{
+	const auto path = folder + QStringLiteral("/goes.csv");
+	QFile file(path);
+	CHECK(file.open(QIODevice::WriteOnly) && file.write("time,level,state\n1,20.5,Idle\n2,21.5,Run\n3,22.5,Idle\n") > 0);
+	file.close();
+	QQmlEngine engine;
+	QQmlComponent component(&engine);
+	component.setData("import QtQuick\nimport QtQuick.Controls\nimport Telemetry.UX\n"
+	                  "ApplicationWindow { id: w; width: 720; height: 400; visible: true\n"
+	                  "  property QtObject file\n"
+	                  "  function show(content) { file = content; tabs.append({}) }\n"
+	                  "  function leave() { tabs.clear() }\n"
+	                  "  ListModel { id: tabs }\n"
+	                  "  Repeater { model: tabs; TablePane { width: w.width; height: w.height; content: w.file } } }",
+	                  QUrl());
+	std::unique_ptr<QObject> made(component.create());
+	if (!made)
+		std::fprintf(stderr, "%s\n", qPrintable(component.errorString()));
+	auto* window = qobject_cast<QQuickWindow*>(made.get());
+	CHECK(window && QTest::qWaitForWindowExposed(window));
+	const auto before = warnings.size();
+	int bad = 0, laid = 0, gone = 0;
+	const std::function<void(int)> after = [&](int events) {
+		if (events > 0) {
+			QMetaObject::invokeMethod(window, [&after, events] { after(events - 1); }, Qt::QueuedConnection);
+			return;
+		}
+		const auto* table = visualChild(window->contentItem(), QStringLiteral("fileViewerTable"));
+		laid += table && table->property("rows").toInt() == 3;
+		gone += QMetaObject::invokeMethod(window, "leave");
+	};
+	for (const bool opened : {false, true})
+		for (int events = 0; events < 20; ++events) {
+			telemetry::ux::FileContent content;
+			content.setDevicePath(QStringLiteral("/logs/goes.csv"));
+			if (!opened)
+				content.setLocalFile(path);
+			const auto had = warnings.size();
+			CHECK(QMetaObject::invokeMethod(window, "show", Q_ARG(QVariant, QVariant::fromValue<QObject*>(&content))));
+			if (opened) {
+				QTest::qWait(30);
+				content.setLocalFile(path);
+			}
+			const int were = gone;
+			after(events);
+			CHECK(await([&] { return gone > were; }));
+			QTest::qWait(20);
+			if (warnings.size() > had)
+				std::printf("  closed %d events after %s: %d messages\n", events, opened ? "its file came" : "it opened", int(warnings.size() - had));
+			bad += warnings.size() > had;
+		}
+	std::printf("a table that goes while it is laid out, 40 times: %d said something, %d had their rows\n", bad, laid);
+	CHECK(warnings.size() == before && laid > 0);
+}
 } // namespace
 
 int main(int argc, char** argv)
@@ -2090,6 +2148,7 @@ int main(int argc, char** argv)
 	textSelection(folder.path());
 	tableSelection(folder.path());
 	tableWidths(folder.path());
+	tablesThatGo(folder.path());
 
 	Peer peer;
 	qt::ConnectionSession session;

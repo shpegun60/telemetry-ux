@@ -17,7 +17,11 @@ a device, it says so and begins when one comes; each value kept at the recorder'
 pace while a field has it read ten times as often; the history following the run as
 it is written, a number with its unit and range, a state by its name. The device gone
 and back, and other values named, are the same run going on; another file, or
-another device at the same address, a run of its own. The file read back by the
+another device at the same address, a run of its own. The connection lost and back again and again,
+for a moment and for seconds, while a page of three lines looks on: the run is one entry of the list
+and is drawn from its first reading to its newest, a pause at each break, the zoom and Follow of a plot
+left as they were; so it is after the next start of the program, chosen beside a newer run, and among
+every run. The file read back by the
 engine alone: who it came from, exact types, units. Stopped, the file is closed. A
 file that is no recording is left byte for byte and said, so are a name that is none
 and a folder that is not there; a second writer is told so and the first goes on. A
@@ -48,11 +52,14 @@ are none: while runs are chosen, and when a run ends as its values are listed or
 whose last reading is on the curve after it. A file gone, damaged or held by another program
 ends the reading with the reason, whatever of it was being read, for one run and for every
 one; the plot of a page says it where the graph would be, and once the file can be read
-what failed comes. Of a file with more than 4,096 sessions the older ones are not listed, and
+what failed comes. A file that is not there, and one that is no recording, are each said as what they are. Of a file with more than 4,096 sessions the older ones are not listed, and
 none of their readings is among those of every run, which stay shown when the oldest falls
 out. Of the sessions looked at one after the other as a recording gains them, the values of a
 few are kept; the first reading of a session that came after it was looked at is in its list and
-on the curve, whether that session is shown, a newer one or every run. With the values of three
+on the curve, whether that session is shown, a newer one or every run. What a session of its own means
+to the list and the curves is held for both who use it: the client's Trend, which lists each session,
+and a plot, which lists runs (the scenarios with `-whole`). A run of one long session and sixty short
+ones is drawn as finely as the long one alone. With the values of three
 other sessions laid over the one shown, and a late first reading in each, one look at the file's runs
 brings all three, and the list of one more session that is asked for in that moment as well.
 
@@ -70,6 +77,14 @@ so with the number of readings, the file is a table alone, and ten minutes of it
 with the true mean and not a word more. A part of the view says no number, for it would be a guess; a
 state, two values of which one is there whole, and every run on one axis have their own words. In a
 recording that grows what came since is counted once, and is there reading by reading, of a state too.
+Five hours out of twelve, a reading a second, are a line in every column of pixels, but for twenty
+minutes in which nothing was read, whether the connection was steady or went every hour; four and a
+half of them are every reading either way. A run of a week, of weeks and of a year says its days and its
+length, no label of its axis stands on another at 1,000 and at 340 pixels, and the cursor and Measure say
+whose day a time is. Followed from a disk where reading the whole of a value takes longer than the time
+between two looks, a recording that has grown is read whole again and that read ends; it is not begun at
+every look. A state's readings are counted right though one comes as they are read, and of one that
+changes at every reading it is said that not all is there. The saved table begins with the mark of UTF-8.
 
 The list of runs of a recording that is being written is read again every three seconds; in a
 file whose reading takes longer than that (a driver that waits, put in for this) it is brought up
