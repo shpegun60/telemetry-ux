@@ -1291,6 +1291,204 @@ void few()
 	}
 }
 
+// ---- two windows over the files of one session ----
+// Each leads to itself. What is asked is asked where it was pressed; that window gone, in another; and with none it is said.
+void windows()
+{
+	const QString body = row + QStringLiteral(R"(
+    property alias second: second
+    TelemetryWindow { id: second; objectName: "second"; width: 1000; height: 480; visible: true
+        RowLayout { anchors.fill: parent; spacing: 0; TelemetryFilesPanel { files: dev.files } TelemetryFileTabs { files: dev.files } } })");
+	const auto keysIn = [](const QQuickWindow* window, const char* name) {
+		for (auto* at = window->activeFocusItem(); at; at = at->parentItem())
+			if (at->objectName() == QLatin1String(name))
+				return true;
+		return false;
+	};
+	const auto asks = [](QQuickWindow* window) { return visual(window->contentItem(), "filesQuestionCancel") != nullptr; };
+	const auto active = [](QQuickWindow* window) {
+		window->requestActivate();
+		CHECK(await([&] { return QGuiApplication::focusWindow() == window; }));
+		calm(window);
+	};
+	const auto pressed = [](QQuickWindow* window, const char* name) {
+		auto* on = visual(window->contentItem(), name);
+		CHECK(on);
+		QTest::mouseClick(window, Qt::LeftButton, {}, on->mapToScene(QPointF(on->width() / 2, on->height() / 2)).toPoint());
+		QTest::qWait(60);
+	};
+	{
+		Shown shown(body);
+		auto* first = shown.window;
+		auto* second = shown.root->property("second").value<QQuickWindow*>();
+		CHECK(second);
+		shown.open(files::week);
+		shown.open(files::notes);
+		for (auto* window : {second, first, second}) {
+			active(window);
+			visual(window->contentItem(), "deviceFilesTree")->forceActiveFocus(Qt::TabFocusReason);
+			QTest::keyClick(window, Qt::Key_F6);
+			CHECK(await([&] { return keysIn(window, "fileTabs"); }, 1000) && QGuiApplication::focusWindow() == window);
+			QTest::keyClick(window, Qt::Key_F6);
+			CHECK(await([&] { return keysIn(window, "filesList"); }, 1000) && QGuiApplication::focusWindow() == window);
+		}
+		shown.change(files::notes);
+		CHECK(shown.files->open(files::notes) && shown.idle());
+		for (auto* window : {first, second, first}) {
+			auto* other = window == first ? second : first;
+			active(window);
+			CHECK(await([&] { return visual(window->contentItem(), "fileNoteReplace"); }));
+			pressed(window, "fileNoteReplace");
+			CHECK(await([&] { return asks(window); }, 1500) && !asks(other));
+			// It does not follow the person into the other one.
+			active(other);
+			QTest::qWait(50);
+			CHECK(asks(window) && !asks(other));
+			active(window);
+			QTest::keyClick(window, Qt::Key_Escape);
+			CHECK(await([&] { return !asks(window) && shown.files->question().isEmpty(); }, 1500));
+		}
+		// Its window is closed under it: the other one asks.
+		active(second);
+		pressed(second, "fileNoteReplace");
+		CHECK(await([&] { return asks(second); }, 1500));
+		second->hide();
+		CHECK(await([&] { return asks(first); }, 1500));
+		// And that one too: nobody can answer, and what waited behind it is not left there.
+		CHECK(shown.files->open(files::json));
+		first->hide();
+		CHECK(await([&] { return shown.files->question().isEmpty(); }, 1500) && shown.files->problem().contains(QStringLiteral("nobody is there any more to answer")));
+		CHECK(!shown.files->replaceCopy(files::notes) && shown.files->question().isEmpty() && !shown.files->problem().isEmpty());
+		std::printf("  %s\n", qPrintable(shown.files->problem()));
+		first->show();
+		CHECK(QTest::qWaitForWindowExposed(first));
+		CHECK(shown.files->replaceCopy(files::notes) && await([&] { return asks(first); }, 1500) && shown.quiet());
+		CHECK(shown.files->answer(shown.files->question().value(QStringLiteral("number")).toInt(), ux::TelemetryFiles::Cancel));
+	}
+	// The list has a window of its own, which the person closes: the tabs have the list, and ask.
+	{
+		Shown shown(tabsAlone + QStringLiteral(R"(
+    property alias second: second
+    TelemetryWindow { id: second; objectName: "second"; width: 500; height: 480; visible: true
+        TelemetryFilesPanel { files: dev.files; anchors.fill: parent } })"));
+		auto* second = shown.root->property("second").value<QQuickWindow*>();
+		CHECK(shown.files->open(files::json) && shown.idle() && !shown.item("tabFiles"));
+		// The two are in two windows: F6 brings the other one to the front.
+		active(shown.window);
+		CHECK(shown.one(files::json));
+		QTest::keyClick(shown.window, Qt::Key_F6);
+		CHECK(await([&] { return QGuiApplication::focusWindow() == second && keysIn(second, "filesList"); }, 1500));
+		QTest::keyClick(second, Qt::Key_F6);
+		CHECK(await([&] { return QGuiApplication::focusWindow() == shown.window && keysIn(shown.window, "fileTabs"); }, 1500));
+		second->hide();
+		CHECK(await([&] { return shown.item("tabFiles") != nullptr; }, 1500));
+		active(shown.window);
+		CHECK(shown.one(files::json));
+		shown.change(files::json);
+		CHECK(shown.files->open(files::json) && shown.idle() && await([&] { return shown.item("fileNoteReplace"); }));
+		shown.click("fileNoteReplace");
+		CHECK(await([&] { return asks(shown.window); }, 1500));
+		shown.click("filesQuestionCancel");
+		CHECK(shown.files->open(files::notes) && shown.idle() && await([&] { return shown.fileShown() && shown.fileShown()->devicePath() == files::notes; }));
+		second->show();
+		CHECK(QTest::qWaitForWindowExposed(second) && await([&] { return !shown.item("tabFiles"); }, 1500) && shown.quiet());
+	}
+}
+
+// What can be seen of an item, in the window.
+QRectF seen(const QQuickItem* item, QRectF of);
+
+// The tab with the mark is in sight whatever is said on it, also when that is said a moment later.
+void inSight()
+{
+	for (const int width : {320, 420, 520, 900}) {
+		Shown shown(width == 900 ? row : tabsAlone, {.width = width});
+		const auto whole = [&](const char* after) {
+			QTest::qWait(60);
+			calm(shown.window);
+			for (auto* each : shown.tabs())
+				if (visual(each, "fileTabMark")) {
+					const auto part = seen(each, QRectF(0, 0, each->width(), each->height())).width();
+					if (part < std::min(each->width(), shown.item("fileTabsStrip")->width()) - 1) {
+						std::printf("  %d px, %s: %.0f of %.0f px\n", width, after, part, each->width());
+						return false;
+					}
+				}
+			return true;
+		};
+		for (const auto& path : {files::week, files::json, files::notes, files::day})
+			CHECK(shown.files->open(path) && shown.idle() && whole("opened"));
+		shown.change(files::json);
+		CHECK(shown.files->open(files::json) && shown.idle() && whole("beside"));
+		for (int turn = 0; turn < 7; ++turn) {
+			shown.key(Qt::Key_Tab, Qt::ControlModifier);
+			CHECK(whole("Ctrl+Tab"));
+		}
+		shown.key(Qt::Key_W, Qt::ControlModifier);
+		CHECK(whole("Ctrl+W") && shown.quiet());
+	}
+}
+
+// One Ctrl+W more than there are files is not the window's, wherever the list is by then; without tabs beside it, it is.
+void onceMore()
+{
+	const auto own = QStringLiteral("    Shortcut { sequence: 'Ctrl+W'; onActivated: root.told = root.told.concat(['closed']) }\n    Shortcut { sequence: 'Ctrl+Shift+W'; onActivated: root.told = root.told.concat(['all']) }\n");
+	for (const int width : {1200, 500}) {
+		Shown shown(own + row, {.width = width});
+		const auto told = [&] { return shown.root->property("told").toList().size(); };
+		CHECK(shown.files->open(files::week) && shown.files->open(files::notes) && shown.idle());
+		CHECK(await([&] { return shown.keysIn(shown.viewer()); }));
+		for (int turn = 0; turn < 4; ++turn)
+			shown.key(Qt::Key_W, Qt::ControlModifier);
+		CHECK(shown.tabs().isEmpty() && told() == 0 && shown.keysIn("filesList"));
+		// In the list beside open files it closes none and does not close the window; all are closed by the other.
+		CHECK(shown.files->open(files::week) && shown.files->open(files::notes) && shown.idle() && await([&] { return shown.tabs().size() == 2; }));
+		shown.key(Qt::Key_F6);
+		if (!shown.keysIn("filesList"))
+			shown.key(Qt::Key_F6);
+		CHECK(shown.keysIn("filesList"));
+		shown.key(Qt::Key_W, Qt::ControlModifier);
+		CHECK(shown.tabs().size() == 2 && told() == 0);
+		shown.key(Qt::Key_W, Qt::ControlModifier | Qt::ShiftModifier);
+		CHECK(shown.tabs().isEmpty() && told() == 0 && shown.quiet());
+	}
+	Shown alone(own + QStringLiteral("    TelemetryFilesPanel { files: dev.files; anchors.fill: parent }"));
+	alone.press(alone.listed(files::week));
+	alone.key(Qt::Key_W, Qt::ControlModifier);
+	CHECK(alone.root->property("told").toList().size() == 1);
+}
+
+// The panels are taken away in the turn after a file came, was closed, was changed, or something was asked: not a word in the
+// program's output.
+void goesAway()
+{
+	const auto body = QStringLiteral("    property alias holds: both\n    Loader { id: both; anchors.fill: parent; sourceComponent: RowLayout { spacing: 0; property alias a: one; property alias b: two\n"
+	                                 "        Loader { id: one; Layout.fillHeight: true; Layout.preferredWidth: 340; sourceComponent: TelemetryFilesPanel { files: dev.files } }\n"
+	                                 "        Loader { id: two; Layout.fillWidth: true; Layout.fillHeight: true; sourceComponent: TelemetryFileTabs { files: dev.files } } } }");
+	const QStringList ways{QStringLiteral("holds.item.a.active = false"), QStringLiteral("holds.item.b.active = false"), QStringLiteral("holds.active = false")};
+	for (const auto& way : ways)
+		for (int what = 0; what < 5; ++what) {
+			Shown shown(body);
+			shown.open(files::json);
+			shown.change(files::json);
+			switch (what) {
+			case 0: CHECK(shown.files->openBeside(files::big)); break;
+			case 1: shown.files->opened()->close(0); break;
+			case 2: CHECK(shown.files->replaceCopy(files::json)); break;
+			case 3: CHECK(shown.files->replaceCopy(files::json) && await([&] { return shown.item("filesQuestionCancel"); })); break;
+			default:
+				CHECK(shown.files->open(files::json) && shown.idle() && shown.files->open(files::notes));
+				shown.window->resize(700, 480);
+			}
+			shown.run(way);
+			QTest::qWait(60);
+			if (!shown.quiet())
+				std::printf("  %s, %d\n", qPrintable(way), what);
+			CHECK(shown.quiet());
+			(void)shown.files->answer(shown.files->question().value(QStringLiteral("number")).toInt(), ux::TelemetryFiles::Cancel);
+		}
+}
+
 // ---- 4. every state, narrow, in large letters, in longer words ----
 // Every word 40 % longer, as another language has it.
 struct Longer : QTranslator {
@@ -1523,7 +1721,7 @@ void inQtsStyle()
 const std::vector<std::pair<const char*, void (*)()>>& files::panelScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
-	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue},
+	    {"panel-one-file", oneFile}, {"panel-lines", bareLines}, {"panel-copies", copiesHere}, {"panel-days", days}, {"panel-followed", followed}, {"panel-queue", queue}, {"panel-windows", windows}, {"panel-marked", inSight}, {"panel-once-more", onceMore}, {"panel-goes-away", goesAway},
 	    {"panel-awaited", awaited}, {"panel-downloads", downloaded}, {"panel-failed", failed}, {"panel-menus", menus}, {"panel-keys", keys}, {"panel-folded", folded},
 	    {"panel-unset", unset}, {"panel-few", few}, {"panel-narrow", narrow}, {"panel-large", large}, {"panel-longer", longer}, {"panel-wide", wide},
 	    {"panel-in-basic", inQtsStyle}, {"panel-in-fusion", inQtsStyle}};

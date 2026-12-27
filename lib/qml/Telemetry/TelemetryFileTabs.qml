@@ -54,15 +54,30 @@ ThemedPane {
 
     Component.onCompleted: {
         Panels.enterTabs(own)
-        // Once the window is made: the list beside may stand below in the program, and so may whoever hears a signal.
-        Qt.callLater(() => {
-            own.whole = true
-            own.wake()
-        })
         if (!files)
             Listeners.warn(panel, "this panel was not told whose files to show. Write files: Device.files")
     }
     Component.onDestruction: Panels.leave(own)
+    // Timers of the panel's own, not Qt.callLater: they go with it. The first once the window is made: the list beside may
+    // stand below in the program, and so may whoever hears a signal.
+    Timer {
+        interval: 0
+        running: true
+        onTriggered: {
+            own.whole = true
+            own.wake()
+        }
+    }
+    Timer { id: agreeing; interval: 0; onTriggered: own.agree() }
+    Timer { id: looking; interval: 0; onTriggered: own.look() }
+    Timer { id: showing; interval: 0; onTriggered: if (own.at >= 0) strip.show(tabs.itemAt(own.at)) }
+    Timer {
+        id: reopening
+        property string place: ""
+        property string path: ""
+        interval: 0
+        onTriggered: own.opened.open(place, path)
+    }
     QtObject {
         id: own
         // Said by FilesPanels.js: a list of these files is to be seen; this panel asks the questions.
@@ -72,7 +87,15 @@ ThemedPane {
 
         readonly property TelemetryFiles files: panel.files
         readonly property var row: panel.parent
-        readonly property bool seen: panel.visible
+        // Its window is open; and it is in front there. `visible` alone stays true in a window that is closed.
+        readonly property var window: panel.Window.window
+        readonly property bool there: !!window && panel.Window.visibility !== Window.Hidden
+        readonly property bool seen: there && panel.visible
+        // This very window has the keys. Not `active`: that is true as well for the window it belongs to.
+        readonly property bool active: !!panel.Window.activeFocusItem
+        property int touched: 0
+        onActiveChanged: if (active) Panels.touch(window)
+        onThereChanged: Panels.look()
         readonly property Item slot: listSlot
         // The list of the panel beside, while it has no room there.
         property var lender: null
@@ -169,7 +192,7 @@ ThemedPane {
                 ++at
             else if (at < 0 && !panel.listShown)
                 at = 0
-            Qt.callLater(agree)
+            agreeing.start()
         }
         function went(row) {
             ++turn
@@ -179,7 +202,7 @@ ThemedPane {
             if (at < 0 && least === 0 && opened.count > 0)
                 at = 0
             last = Math.max(0, Math.min(last, opened.count - 1))
-            Qt.callLater(agree)
+            agreeing.start()
         }
 
         // ---- the list as the first tab ----
@@ -219,9 +242,9 @@ ThemedPane {
         }
         function toList() {
             going.stop()
-            const other = Panels.listsOf(files).find(each => each.seen)
+            const other = Panels.near(Panels.listsOf(files), own)
             if (other)
-                other.enter()
+                Panels.go(other, own)
         }
         // F6, from the list.
         function enter() {
@@ -266,8 +289,10 @@ ThemedPane {
         function takes(event) {
             const control = !!(event.modifiers & Qt.ControlModifier), shift = !!(event.modifiers & Qt.ShiftModifier), alt = !!(event.modifiers & Qt.AltModifier)
             const file = at >= 0
+            // Where it leads nowhere it is the window's.
             if (event.key === Qt.Key_F6 && !control && !alt)
-                return () => at >= 0 && panel.listShown ? (at = -1, toFront()) : at < 0 ? enter() : toList()
+                return at < 0 ? (count > 0 ? enter : null) : panel.listShown ? () => { at = -1; toFront() }
+                     : Panels.near(Panels.listsOf(files), own) ? toList : null
             if (panel.takesTabKeys && control && !alt && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab))
                 return () => step(shift || event.key === Qt.Key_Backtab ? -1 : 1)
             if (control && !alt && event.key === Qt.Key_W)
@@ -326,6 +351,7 @@ ThemedPane {
                 toFront()
             })
         }
+        function closeAll() { close(rows(() => true)) }
         function say(done) {
             if (!done)
                 notice.say(files.problem, "", null, { failed: true })
@@ -391,7 +417,7 @@ ThemedPane {
     Connections {
         target: panel.files
         function onOpening(path, file, view, beside) { own.shown(file, view, beside) }
-        function onCopiesChanged() { Qt.callLater(own.look) }
+        function onCopiesChanged() { looking.start() }
         function onFolderChanged() { own.wake() }
         // Not replaced after all.
         function onFinished(path, problem) { if (problem.length > 0) own.replaced = "" }
@@ -461,7 +487,9 @@ ThemedPane {
                     const most = Math.max(0, contentWidth - width)
                     contentX = Math.max(0, Math.min(most, tab.x < contentX ? tab.x : tab.x + tab.width > contentX + width ? tab.x + tab.width - width : contentX))
                 }
-                onWidthChanged: Qt.callLater(() => { if (own.at >= 0) show(tabs.itemAt(own.at)) })
+                onWidthChanged: showing.start()
+                // A tab may have another word on it by now.
+                onContentWidthChanged: showing.start()
                 WheelHandler {
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                     onWheel: event => {
@@ -721,7 +749,9 @@ ThemedPane {
                                 return
                             }
                             panel.files.transfers.cancelFor(place)
-                            Qt.callLater(() => own.opened.open(place, path))
+                            reopening.place = place
+                            reopening.path = path
+                            reopening.start()
                         }
                         onCloseRequested: own.close([page.index])
                     }
@@ -752,7 +782,7 @@ ThemedPane {
             enabled: own.at < own.count - 1
             onTriggered: own.close(own.rows(row => row > own.at))
         }
-        MenuItem { objectName: "fileTabMenuCloseAll"; text: qsTr("Close &all\tCtrl+Shift+W"); onTriggered: own.close(own.rows(() => true)) }
+        MenuItem { objectName: "fileTabMenuCloseAll"; text: qsTr("Close &all\tCtrl+Shift+W"); onTriggered: own.closeAll() }
         MenuSeparator {}
         MenuItem {
             objectName: "fileTabMenuReadAgain"

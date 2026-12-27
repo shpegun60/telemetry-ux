@@ -1,6 +1,7 @@
 // What the review of these files found, each as it was found: an answer that is a while ago, a question behind a question, a
 // folder that is another in the middle of a read, a copy changed by a tool that keeps its time, edits that were given up for a
-// file which never came, a device that got another name, a junction, and nobody left to ask. MIT.
+// file which never came, a device that got another name, a junction, and nobody left to ask; a file asked for twice, and a
+// folder of the device's that is a link to another place. MIT.
 #include "Program.hpp"
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <QtCore/QProcess>
@@ -308,6 +309,17 @@ void endsThere()
 	QTest::qWait(50);
 }
 
+bool linked(const QString& from, const QString& to)
+{
+#ifdef Q_OS_WIN
+	QProcess make;
+	make.start(QStringLiteral("cmd"), {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"), QDir::toNativeSeparators(from), QDir::toNativeSeparators(to)});
+	return make.waitForFinished() && make.exitCode() == 0;
+#else
+	return QFile::link(to, from);
+#endif
+}
+
 // By way of a junction, or of a link, a place among the copies is among the copies.
 void junction()
 {
@@ -316,13 +328,7 @@ void junction()
 	(void)p.change(settings);
 	const auto mine = files::read(p.copyOf(settings));
 	const auto way = p.dir.filePath(QStringLiteral("way")), to = p.dir.filePath(QStringLiteral("devices"));
-#ifdef Q_OS_WIN
-	QProcess make;
-	make.start(QStringLiteral("cmd"), {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"), QDir::toNativeSeparators(way), QDir::toNativeSeparators(to)});
-	CHECK(make.waitForFinished() && make.exitCode() == 0);
-#else
-	CHECK(QFile::link(to, way));
-#endif
+	CHECK(linked(way, to));
 	// What the device had is not known: the record would say it too.
 	ux::DeviceBytes::forget(p.copyOf(settings));
 	const auto through = way + QLatin1Char('/') + folderOf(Who::Pump) + settings;
@@ -331,6 +337,77 @@ void junction()
 	// And the other way round: the copies' own folder is a junction, and all is as ever.
 	p.files.setFolder(way);
 	CHECK(p.files.open(events) && p.idle() && files::read(p.copyOf(events)) == bytesOf(Who::Pump, events));
+}
+
+// One folder of the device's is a link to another place, where there is more room: its files open there as any, and what a person
+// changed there stays, by whichever way it is reached.
+void linkedOut()
+{
+	Program p(Who::Pump, true);
+	const auto copy = p.copyOf(events), room = p.dir.filePath(QStringLiteral("room")), archive = room + QStringLiteral("/logs");
+	CHECK(QDir().mkpath(QFileInfo(QFileInfo(copy).path()).path()) && QDir().mkpath(archive) && linked(QFileInfo(copy).path(), archive));
+	CHECK(p.connects() && p.files.open(events) && p.idle());
+	std::printf("  %s\n", qPrintable(p.ended.join(QStringLiteral(", "))));
+	CHECK(files::read(archive + QStringLiteral("/events.csv")) == bytesOf(Who::Pump, events) && p.files.problem().isEmpty() && p.files.factsOf(copy).value(QStringLiteral("here")).toBool());
+	CHECK(p.files.open(events) && p.idle() && p.session.log()->problems()->count() == 0);
+	CHECK(files::write(copy, "mine"));
+	for (const bool known : {true, false}) {
+		if (!known)
+			ux::DeviceBytes::forget(copy);
+		for (const auto& way : {copy, archive + QStringLiteral("/events.csv")})
+			CHECK(p.files.amongCopies(way) && !p.files.download(events, way) && p.idle() && files::read(copy) == "mine");
+		CHECK(!p.files.downloadInto({events}, room) && p.idle() && files::read(copy) == "mine" && p.asked.isEmpty());
+	}
+	CHECK(!p.files.amongCopies(room + QStringLiteral("/other.csv")) && p.files.download(events, room + QStringLiteral("/other.csv")) && p.idle());
+	// Opened, it is a changed copy as any: the device's file comes beside it.
+	CHECK(p.files.open(events) && p.idle() && files::read(copy) == "mine" && files::read(p.latestOf(events)) == bytesOf(Who::Pump, events));
+}
+
+// Opened once more before it is there: that is no change of the copy, and nothing went wrong. What a person changes between the
+// two is one.
+void twice()
+{
+	for (const int gap : {-1, 0, 30}) {
+		Program p(Who::Pump, true);
+		CHECK(p.connects());
+		p.address.slow(gap < 0 ? 0 : 3);
+		CHECK(p.files.open(capture));
+		QTest::qWait(std::max(0, gap));
+		CHECK(p.files.open(capture) && p.files.open(capture) && p.idle());
+		CHECK(p.ended == QStringList(3, capture + QStringLiteral(": ")) && p.session.log()->problems()->count() == 0 && files::read(p.copyOf(capture)) == bytesOf(Who::Pump, capture));
+	}
+	Program p(Who::Pump, true);
+	CHECK(p.connects());
+	p.address.slow(3);
+	const auto copy = p.copyOf(capture);
+	auto* problems = p.session.log()->problems();
+	const auto again = [&] {
+		problems->fix(problems->first().value(QStringLiteral("key")).toString());
+		return p.idle();
+	};
+	// The first one is there, and before the second is a person writes into it.
+	const auto once = QObject::connect(&p.files, &Files::finished, &p.files, [&] { if (p.ended.size() == 1) CHECK(files::write(copy, "mine")); });
+	CHECK(p.files.open(capture) && p.files.open(capture) && p.idle());
+	QObject::disconnect(once);
+	CHECK(files::read(copy) == "mine" && problems->count() == 1);
+	// Tried again: beside it.
+	p.address.slow(0);
+	CHECK(again() && problems->count() == 0 && files::read(copy) == "mine" && files::read(p.latestOf(capture)) == bytesOf(Who::Pump, capture));
+	// By the row in Transfers as well: that one was asked for when nothing was there.
+	const auto rowOf = [&](const QString& file) {
+		for (int row = p.files.transfers()->rowCount() - 1; row >= 0; --row)
+			if (p.files.transfers()->localFileAt(row) == file && p.files.transfers()->stateAt(row) == int(Transfers::State::Failed))
+				return row;
+		return -1;
+	};
+	CHECK(rowOf(copy) >= 0 && p.files.transfers()->retry(rowOf(copy)) && p.idle() && files::read(copy) == "mine");
+	p.files.transfers()->clearFinished();
+	// Changed meanwhile, and put back as the device had it: nothing is in the way of the next try, by the row or by the problem.
+	CHECK(p.files.open(settings) && p.idle());
+	p.address.slow(3);
+	CHECK(p.files.open(events) && p.files.open(settings) && files::write(p.copyOf(settings), "mine for a moment") && p.idle() && problems->count() == 1);
+	CHECK(files::write(p.copyOf(settings), bytesOf(Who::Pump, settings)) && p.files.transfers()->retry(rowOf(p.copyOf(settings))) && p.idle());
+	CHECK(problems->count() == 0 && files::read(p.copyOf(settings)) == bytesOf(Who::Pump, settings) && rowOf(p.copyOf(settings)) < 0);
 }
 
 // Whoever asked is gone, by C++ and by QML: it is said, and what waited behind the question is not left there.
@@ -383,6 +460,6 @@ const std::vector<std::pair<const char*, void (*)()>>& files::edgeScenarios()
 {
 	static const std::vector<std::pair<const char*, void (*)()>> all{
 	    {"answer-holds", answerHolds}, {"next-question", nextQuestion}, {"folder-moves", folderMoves}, {"same-time", sameTime}, {"edits-stay", editsStay},
-	    {"new-name", newName}, {"ends-there", endsThere}, {"junction", junction}, {"left-alone", leftAlone}, {"version-said", versionSaid}};
+	    {"new-name", newName}, {"ends-there", endsThere}, {"junction", junction}, {"linked-out", linkedOut}, {"twice", twice}, {"left-alone", leftAlone}, {"version-said", versionSaid}};
 	return all;
 }

@@ -283,19 +283,20 @@ you like: the device's file then opens beside your copy, never over it.
 **Your board's file is not in the list?** Having it is not enough: the firmware has to offer it, under the name that people see.
 
 ```cpp
-resource::BytesFile events{eventBytes};                  // bytes in memory; for a flash or a card a class of yours with size() and read()
+static std::array<std::byte, 4096> eventBytes;           // where your firmware keeps its log
+static resource::BytesFile events{eventBytes};           // bytes in memory; for a flash or a card a class of yours with size() and read()
 static tcp::DeviceServer<model, {.files = 2}> server{    // how many files the firmware offers
     resource::file(telemetry::protocol::identity::path, identity),
     resource::file("/logs/events.csv", events)};
 ```
 
-More of that is in one place: [how a firmware offers a file](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Resources.md).
+A text is given as its bytes: `resource::BytesFile events{std::as_bytes(std::span(text))};`. More of that is in one place: [how a firmware offers a file](https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Resources.md).
 
 | I want | Write |
 | --- | --- |
 | the copies somewhere else | in `Device.qml`: `files.folder: "D:/bench/devices"` |
-| no copies: files are only downloaded, not opened | in `Device.qml`: `files.folder: ""` |
-| a button that fetches one file | `Button { text: "Save the events"; onClicked: Device.files.download("/logs/events.csv", "D:/bench/today.csv") }` |
+| no copies: files are only downloaded, not opened | in `Device.qml`: `files.folder: ""`, and leave out the line `TelemetryFileTabs` |
+| a button that fetches one file | `Button { text: "Save the events"; onClicked: Device.files.download("/logs/events.csv", "D:/bench/today.csv") }`. It replaces what is there |
 | to say why there is no list | `Label { text: Device.files.problem }` |
 
 What was saved, and where, is a line of the panel *Log* at the bottom of the window. A download that failed is there too, and among the problems,

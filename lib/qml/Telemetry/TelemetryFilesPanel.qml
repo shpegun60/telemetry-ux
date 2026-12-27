@@ -56,12 +56,6 @@ ThemedPane {
 
     Component.onCompleted: {
         Panels.enterList(own)
-        // Once the window is made: a page that is not to be seen is hidden by then, and whoever hears a signal may stand
-        // below in the program.
-        Qt.callLater(() => {
-            own.whole = true
-            own.wake()
-        })
         if (!files)
             Listeners.warn(panel, "this panel was not told whose files to show. Write files: Device.files")
     }
@@ -69,13 +63,24 @@ ThemedPane {
         own.whole = false
         Panels.leave(own)
     }
-    Keys.onPressed: event => {
-        const tabs = Panels.tabsOf(panel.files)
-        event.accepted = event.key === Qt.Key_F6 && tabs.length > 0
-        if (event.accepted)
-            tabs[0].enter()
+    // Once the window is made: a page that is not to be seen is hidden by then, and whoever hears a signal may stand below in
+    // the program. Timers of the panel's own, not Qt.callLater: they go with it.
+    Timer {
+        interval: 0
+        running: true
+        onTriggered: {
+            own.whole = true
+            own.wake()
+        }
     }
-    Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_F6 && own.opened
+    Timer { id: entering; interval: 0; onTriggered: own.enter() }
+    Keys.onPressed: event => {
+        const run = own.takes(event)
+        event.accepted = run !== null
+        if (run)
+            run()
+    }
+    Keys.onShortcutOverride: event => event.accepted = own.takes(event) !== null
 
     QtObject {
         id: own
@@ -88,7 +93,15 @@ ThemedPane {
 
         readonly property TelemetryFiles files: panel.files
         readonly property var row: panel.parent
-        readonly property bool seen: panel.visible
+        // Its window is open; and it is in front there. `visible` alone stays true in a window that is closed.
+        readonly property var window: panel.Window.window
+        readonly property bool there: !!window && panel.Window.visibility !== Window.Hidden
+        readonly property bool seen: there && panel.visible
+        // This very window has the keys. Not `active`: that is true as well for the window it belongs to.
+        readonly property bool active: !!panel.Window.activeFocusItem
+        property int touched: 0
+        onActiveChanged: if (active) Panels.touch(window)
+        onThereChanged: Panels.look()
         readonly property Item pane: panel
         readonly property Item area: loaded.item
         // The parent is looked at, and no attached property: a panel that asks for SplitView.view outside of one is
@@ -136,7 +149,20 @@ ThemedPane {
                 before.listWent(keys)
             wake()
             if (keys && whole)
-                Qt.callLater(own.enter)
+                entering.start()
+        }
+        // F6 to the tabs. And beside tabs the keys that close them are not the window's here either: one Ctrl+W more than there
+        // are files would close the program.
+        function takes(event) {
+            const tabs = Panels.near(Panels.tabsOf(files), own)
+            const control = !!(event.modifiers & Qt.ControlModifier), alt = !!(event.modifiers & Qt.AltModifier)
+            if (!tabs || alt)
+                return null
+            if (event.key === Qt.Key_F6 && !control)
+                return () => Panels.go(tabs, own)
+            if (event.key === Qt.Key_W && control && tabs.window === window)
+                return () => { if (event.modifiers & Qt.ShiftModifier) tabs.closeAll() }
+            return null
         }
         function enter() {
             if (area)

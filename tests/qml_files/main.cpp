@@ -30,6 +30,8 @@ using files::native;
 using files::says;
 using IdentityState = telemetry::integration::qt::ConnectionSession::IdentityState;
 
+void offers(); // firmware.cpp.in
+
 namespace {
 const QString descriptor = QStringLiteral("/telemetry/descriptor.bin");
 
@@ -624,6 +626,27 @@ void page()
 		return files.question().isEmpty() && files::read(at) == then;
 	};
 	CHECK(files::connects(*session) && asks("reject", "mine") && asks("accept", files::bytesOf(Who::Pump, files::events)));
+	// The tabs on another page, brought to the front by the page's line.
+	const auto brings = all.indexOf(QStringLiteral("Connections { target: dev.files; function onOpening()"));
+	CHECK(brings > 0);
+	QQmlComponent pages(&engine);
+	pages.setData((QStringLiteral("import QtQuick\nimport QtQuick.Layouts\nimport Telemetry\nTelemetryWindow {\nwidth: 600; height: 400; visible: true\n"
+	                              "property alias device: dev\nproperty alias shown: pages.currentIndex\nTelemetrySession { id: dev }\n"
+	                              "StackLayout { id: pages; anchors.fill: parent; TelemetryFilesPanel { files: dev.files } TelemetryFileTabs { files: dev.files } }\n")
+	               + all.mid(brings, all.indexOf(QLatin1Char('`'), brings) - brings) + QStringLiteral("\n}\n")).toUtf8(),
+	              QUrl(QStringLiteral("Pages.qml")));
+	std::unique_ptr<QObject> window(pages.create());
+	if (!window)
+		std::printf("  %s\n", qPrintable(pages.errorString()));
+	CHECK(window);
+	auto* other = window->property("device").value<ux::TelemetrySession*>();
+	other->setPort(address.port());
+	session->close();
+	CHECK(await([&] { return !session->connected(); }));
+	other->files()->setFolder(dir.filePath(QStringLiteral("devices")));
+	CHECK(files::connects(*other) && window->property("shown").toInt() == 0 && other->files()->open(files::events) && files::idle(*other->files()) && window->property("shown").toInt() == 1);
+	// And what the page says that a firmware writes for a file of its own.
+	offers();
 }
 
 // Whoever hears of anything may end the program there, whatever it was about.

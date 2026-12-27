@@ -22,7 +22,8 @@
  * them, and where a program wants it (`askFirst`) open() too. One question at a time is the `question`, what is asked for
  * after it waits behind it, and whoever handles asked() shows it and answers. Where nobody does, the call is false and
  * `problem` says why. An answer holds for what it was asked about, as it was then: what is another file by the time its
- * bytes are there stays, minutes later and when it is tried again too.
+ * bytes are there stays, minutes later and when it is tried again too. A copy is known again by its bytes, a file in a
+ * folder that downloadInto() was given by its size and its time.
  *
  * May still change.
  */

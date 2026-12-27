@@ -72,9 +72,11 @@ Dialog {
             following = dialog.files.question.number !== undefined
         }
     }
-    onAsksChanged: Qt.callLater(own.look)
+    onAsksChanged: asking.start()
+    Timer { id: asking; interval: 0; onTriggered: own.look() }
+    // Only the one that asks listens, so `files` knows when nobody is there to ask.
     Connections {
-        target: dialog.files
+        target: dialog.asks ? dialog.files : null
         function onQuestionChanged() { if (!dialog.files.question.number) own.look() }
         function onAsked() { own.look() }
     }

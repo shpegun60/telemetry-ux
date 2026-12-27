@@ -64,17 +64,49 @@ QByteArray sumOf(const QString& path)
 	return file.open(QIODevice::ReadOnly) && sum.addData(&file) ? sum.result() : QByteArray{};
 }
 
-bool isInside(const QString& folder, const QString& file)
+bool isBelow(QString folder, const QString& file)
 {
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
 	constexpr auto letters = Qt::CaseInsensitive;
 #else
 	constexpr auto letters = Qt::CaseSensitive;
 #endif
-	auto within = realPath(folder);
-	if (!within.endsWith(QLatin1Char('/')))
-		within += QLatin1Char('/');
-	return realPath(file).startsWith(within, letters);
+	if (!folder.endsWith(QLatin1Char('/')))
+		folder += QLatin1Char('/');
+	return file.startsWith(folder, letters);
+}
+
+QString wholePath(const QString& path)
+{
+	return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+}
+
+// By its name, or by where that really is: a folder in there may be a link to another place, and a way to it one from elsewhere.
+bool isInside(const QString& folder, const QString& file)
+{
+	return isBelow(wholePath(folder), wholePath(file)) || isBelow(realPath(folder), realPath(file));
+}
+
+// Where the links among the copies lead to: what is there is a copy too.
+QStringList linkedPlaces(const QString& folder)
+{
+	QStringList out;
+	for (const auto& each : QDir(folder).entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot)) {
+		if (each.isJunction() || each.isSymLink())
+			out.append(realPath(each.filePath()));
+		else if (each.isDir())
+			out.append(linkedPlaces(each.filePath()));
+	}
+	return out;
+}
+
+bool isAmong(const QString& root, const QStringList& places, const QString& file)
+{
+	if (!root.isEmpty() && isInside(root, file))
+		return true;
+	const auto real = places.isEmpty() ? QString{} : realPath(file);
+	return std::any_of(places.begin(), places.end(), [&real](const QString& place) { return real == place || isBelow(place, real); }) ||
+	       !DeviceBytes::devicePathOf(file).isEmpty();
 }
 
 QString keyOf(const QString& id)
@@ -645,8 +677,10 @@ void TelemetryFiles::decideInto(Wanted wanted)
 {
 	Stand stand;
 	stand.file = wanted.folder;
+	const auto root = folder();
+	const auto places = root.isEmpty() ? QStringList{} : linkedPlaces(root);
 	for (const auto& path : std::as_const(wanted.paths))
-		if (amongCopies(DeviceFileTransfers::localPathFor(wanted.folder, path)))
+		if (isAmong(root, places, DeviceFileTransfers::localPathFor(wanted.folder, path)))
 			return giveUp(wanted, tr("%1 holds the copies of opened files, and they would take the place of those").arg(nativeOf(wanted.folder)));
 	for (const auto& path : std::as_const(wanted.paths)) {
 		const auto file = DeviceFileTransfers::localPathFor(wanted.folder, path);
@@ -864,14 +898,17 @@ QString TelemetryFiles::mayOpen(const QString& file) const
 }
 
 // By its size and time the copy is what it was when it was agreed to go, or the transfers keep it: here its bytes are looked
-// at. Of the device's own file beside a copy the earlier version is wanted.
+// at. The device's bytes as they were read are nobody's change and go too: it was opened once more before it was there, or put
+// back as it was. Of the device's own file beside a copy the earlier version is wanted.
 QString TelemetryFiles::keepEarlier(const QString& id, const QString& file)
 {
 	const auto at = reading_.find(id);
 	if (at == reading_.end())
 		return {};
-	if (!at->beside)
-		return sumOf(file) == at->sum ? QString{} : tr("The copy here was changed meanwhile and was kept.");
+	if (!at->beside) {
+		DeviceBytes::changed();
+		return sumOf(file) == at->sum || !diskStand(file, at->path).asks() ? QString{} : tr("The copy here was changed meanwhile and was kept.");
+	}
 	const auto older = versionFile(at->folder, at->path, QFileInfo(file).lastModified());
 	if (!QDir().mkpath(QFileInfo(older).absolutePath()) || !QFile::rename(file, older))
 		return tr("the version that was read before could not be kept as %1").arg(nativeOf(older));
@@ -911,7 +948,7 @@ QString TelemetryFiles::deviceFolder()
 bool TelemetryFiles::amongCopies(const QString& file) const
 {
 	const auto root = folder();
-	return !file.isEmpty() && ((!root.isEmpty() && isInside(root, file)) || !DeviceBytes::devicePathOf(file).isEmpty());
+	return !file.isEmpty() && isAmong(root, root.isEmpty() ? QStringList{} : linkedPlaces(root), file);
 }
 
 bool TelemetryFiles::download(const QString& path, const QString& file)

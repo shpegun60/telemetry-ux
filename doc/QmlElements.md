@@ -491,6 +491,9 @@ needs a width or a height. **All of it may still change**, new in 1.10.0.
 - **The device's file never takes the place of a copy that was changed.** It opens beside it: `settings.json` *your copy*, `settings.json` *device, 14:20*. A line over
   the device's file has the ways on, *Open your copy* and *Replace your copy…*.
 - **What would be lost is asked first**, by one of the panels: replacing that copy, and files that are there already where several are saved. *Cancel* has the keys.
+  Of two windows with these panels the one asks in which it was pressed.
+- **The tabs on another page, or in another window:** a double click opens the file there, and nobody sees it. Bring them to the front yourself:
+  `Connections { target: dev.files; function onOpening() { pages.currentIndex = 1 } }`.
 - A copy that another program changes while its tab is open is read again when the window has the keys. With edits not saved it is left, and a line says so.
 - What was saved, and what could not be read, is in the [log](#the-log-and-what-is-wrong-now), and a failure is a problem with *Try again*.
 
@@ -512,7 +515,7 @@ needs a width or a height. **All of it may still change**, new in 1.10.0.
 | --- | --- |
 | Enter, Ctrl+S | open, or download, what is chosen in the list; Shift and the arrows choose several |
 | F6 | from the list to the open file, and back |
-| Ctrl+Tab, Ctrl+W, Ctrl+Shift+W | the next file; close this one; close all |
+| Ctrl+Tab, Ctrl+W, Ctrl+Shift+W | the next file; close this one; close all. In the list beside the tabs Ctrl+W does nothing: one more than there are files would close your window |
 | Ctrl+R, Ctrl+S | read the open file again, download it |
 | Ctrl+Shift+S | save what is shown, where that is another thing: the copy was changed, or the device is away |
 
@@ -566,7 +569,8 @@ Dialog {
 ```
 
 The answer holds for what it was asked about: where that was changed meanwhile it is asked anew, and when the connection ends the question goes with it. It holds
-minutes later too: a file that is another by the time the device's has been read stays, and the row says so.
+minutes later too: a file that is another by the time the device's has been read stays, and the row says so. A copy is known again by its bytes, a file in a folder
+of yours by its size and its time.
 
 ## TelemetryPlot
 
