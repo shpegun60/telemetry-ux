@@ -1240,9 +1240,12 @@ void DeviceFileTransfers::poll()
 				// Somebody wrote there while it waited or was read.
 				discard(job.file);
 				job.foundOther = true;
-				end(job, State::Failed, job.place.there
-				        ? tr("Not saved: the file there was changed meanwhile and was kept. Retry replaces it.")
-				        : tr("Not saved: a file came there meanwhile and was kept. Retry replaces it."));
+				// A tab has no Retry: its button is Read again.
+				end(job, State::Failed,
+				    job.opening ? job.place.there ? tr("The copy here was changed meanwhile and was kept. Read again replaces it.")
+				                                  : tr("A file came to its place meanwhile and was kept. Read again replaces it.")
+				    : job.place.there ? tr("Not saved: the file there was changed meanwhile and was kept. Retry replaces it.")
+				                      : tr("Not saved: a file came there meanwhile and was kept. Retry replaces it."));
 			} else if (state == files::ReadState::Complete) {
 				const bool written = job.file.commit();
 				DeviceBytes::changed();
