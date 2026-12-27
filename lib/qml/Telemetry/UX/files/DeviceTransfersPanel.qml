@@ -151,7 +151,10 @@ ThemedPane {
             Label {
                 objectName: "deviceFilesTransfersHeading"
                 visible: !transfersPane.fill
+                // The links beside it keep their words.
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                elide: Text.ElideRight
                 Layout.leftMargin: Type.padding
                 font.pointSize: Type.caption
                 font.weight: Type.headingWeight

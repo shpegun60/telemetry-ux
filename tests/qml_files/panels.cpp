@@ -285,6 +285,8 @@ import Telemetry.UX
 				return why = QStringLiteral("shown is ") + (fileShown() ? fileShown()->devicePath() : QStringLiteral("nothing")), false;
 			if (!(keysOnTabs ? keysIn(front) : keysIn(path.isEmpty() ? item("filesList") : viewer())))
 				return why = QStringLiteral("the keys are in ") + (window->activeFocusItem() ? window->activeFocusItem()->objectName() + QLatin1String(window->activeFocusItem()->metaObject()->className()) : QStringLiteral("nothing")), false;
+			if (!window->activeFocusItem()->isVisible())
+				return why = QStringLiteral("the keys are in what nobody sees: ") + window->activeFocusItem()->objectName(), false;
 			if (!path.isEmpty() && files->list()->available() && files->list()->selectedPaths() != QStringList{path})
 				return why = QStringLiteral("the list has ") + files->list()->selectedPaths().join(QLatin1Char(' ')), false;
 			return true;
@@ -1299,10 +1301,12 @@ void looks(Shown& shown, const QString& state, int& texts)
 			const double x = side == Qt::AlignRight ? room - width : side == Qt::AlignHCenter ? (room - width) / 2 : 0;
 			const double y = up == Qt::AlignVCenter ? (at->height() - height) / 2 : up == Qt::AlignBottom ? at->height() - height : 0;
 			const auto place = seen(at, QRectF(x, y, width, height));
-			// A name or a path may give way; what is said of it, and what can be pressed, may not.
+			// A name or a path may give way, what stands in an empty field, a heading whose links stand beside it, and the line at the foot, which its tip has
+			// whole. A reason and what can be pressed may not.
+			const QStringList yields{QStringLiteral("deviceFilesTransfersHeading"), QStringLiteral("fileViewerState")};
 			const bool name = text.contains(QStringLiteral(".csv")) || text.contains(QStringLiteral(".bin")) || text.contains(QStringLiteral(".json")) || text.contains(QStringLiteral(".txt")) ||
 			                  text.contains(QStringLiteral(".key")) || text.contains(QStringLiteral("int16 ")) || text.startsWith(QLatin1Char('{')) || text.contains(QLatin1Char('/')) || text.contains(QLatin1Char('\\'));
-			if (at->property("truncated").toBool() && !name && place.width() > 0)
+			if (at->property("truncated").toBool() && !name && !yields.contains(at->objectName()) && !QByteArray(at->metaObject()->className()).contains("Placeholder") && place.width() > 0)
 				wrong << QStringLiteral("cut: ") + text;
 			if (place.width() > 1 && place.height() > 1)
 				words.push_back({place.adjusted(1, 1.5, -1, -1.5), text});
