@@ -979,8 +979,14 @@ FocusScope {
                     selectionModel: ItemSelectionModel { model: table.model }
                     // Tab leaves the view and the arrows move within it, as in any
                     // grid; TableView itself would step through every cell first (S4-E).
-                    Keys.onTabPressed: table.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
-                    Keys.onBacktabPressed: table.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
+                    // Ctrl+Tab goes on to who has it.
+                    Keys.onTabPressed: event => leave(event, true)
+                    Keys.onBacktabPressed: event => leave(event, false)
+                    function leave(event, forward) {
+                        event.accepted = !(event.modifiers & Qt.ControlModifier)
+                        if (event.accepted)
+                            table.nextItemInFocusChain(forward).forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+                    }
                     Keys.onShortcutOverride: function(event) { event.accepted = own.takes(event) }
                     Keys.onPressed: function(event) { own.press(event) }
                     // Only while the table is shown: a hidden tab keeps no cells.

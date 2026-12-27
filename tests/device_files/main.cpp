@@ -974,8 +974,8 @@ void whatCameMeanwhile(qt::ConnectionSession& session, DeviceFilesModel& files, 
 	CHECK(ended(transfers, first) == State::Failed && bytesOf(running) == "written while it was read");
 	CHECK(ended(transfers, second) == State::Failed && bytesOf(came) == "a person's");
 	CHECK(ended(transfers, third) == State::Failed && bytesOf(changed) == "a person's, longer");
-	CHECK(said(second) == QStringLiteral("Not saved: a file came there meanwhile and was kept. Retry replaces it."));
-	CHECK(said(third) == QStringLiteral("Not saved: the file there was changed meanwhile and was kept. Retry replaces it."));
+	CHECK(said(second) == QStringLiteral("Not saved: a file came there meanwhile and was kept. Try again replaces it."));
+	CHECK(said(third) == QStringLiteral("Not saved: the file there was changed meanwhile and was kept. Try again replaces it."));
 	// What was seen when it was asked for is replaced, and what is gone is no reason.
 	CHECK(ended(transfers, fourth) == State::Saved && sameBytes(same, eventsBytes));
 	CHECK(ended(transfers, fifth) == State::Saved && sameBytes(gone, eventsBytes));
@@ -1006,7 +1006,7 @@ void whatCameMeanwhile(qt::ConnectionSession& session, DeviceFilesModel& files, 
 	auto* shown = open.contentFor(copy);
 	CHECK(shown && await([&] { return !shown->loading() && transfers.activeCount() == 0; }));
 	CHECK(bytesOf(copy) == "edited and saved" &&
-	      shown->problem() == QStringLiteral("Could not read events.csv: The copy here was changed meanwhile and was kept. Read again replaces it."));
+	      shown->problem() == QStringLiteral("events.csv was not read: The copy here was changed meanwhile and was kept. Read again replaces it."));
 }
 
 // Host paths and operation identity stay unambiguous; publication callbacks
@@ -1180,7 +1180,7 @@ void transferSafety(qt::ConnectionSession& session, DeviceFilesModel& files, con
 	CHECK(changing.connectTcpReference(QStringLiteral("127.0.0.1"), next.listener.serverPort()));
 	CHECK(await([&] { return changing.ready(); }));
 	CHECK(changing.discoveredPaths()[1] != path && !previous.retry(0));
-	CHECK(previous.data(previous.index(0), DeviceFileTransfers::ResultRole).toString().contains(QStringLiteral("connection changed")) &&
+	CHECK(previous.data(previous.index(0), DeviceFileTransfers::ResultRole).toString().contains(QStringLiteral("the connection is another one now")) &&
 	      !QFile::exists(cancelledLocal));
 	// A fresh request must also use the current index for its advertised path.
 	DeviceFileTransfers wrongIndex(&changing);
@@ -1287,7 +1287,7 @@ void uploads(const QString& folder)
 	CHECK(put(stray, QByteArray(16, 'e')));
 	row = transfers.upload(QStringLiteral("/cfg/kept.bin"), indexOf("/cfg/kept.bin"), stray, device);
 	CHECK(ended(transfers, row) == State::Failed && outcome(row) == Outcome::NotKnown &&
-	      result(row).contains(QStringLiteral("nothing in the project records")) && keptStore.bytes[0] == std::byte{'d'});
+	      result(row).contains(QStringLiteral("what the device had is not known")) && keptStore.bytes[0] == std::byte{'d'});
 	CHECK(put(stray, QByteArray(16, 'd')) &&
 	      DeviceBytes::keep(device, stray, QStringLiteral("/cfg/unkept.bin"), QDateTime::currentDateTime()).isEmpty());
 	row = transfers.upload(QStringLiteral("/cfg/kept.bin"), indexOf("/cfg/kept.bin"), stray, device);
@@ -1713,7 +1713,7 @@ void openInViewer(qt::ConnectionSession& session, DeviceFilesModel& files, const
 	CHECK(wrong->loaded() && !wrong->hasReference() && !telemetry::ux::DeviceBytes::find(kept) &&
 	      transfers.data(transfers.index(wrongRow), DeviceFileTransfers::ResultRole)
 	          .toString()
-	          .startsWith(QStringLiteral("Opened in the Viewer · the device's bytes were not kept")));
+	          .startsWith(QStringLiteral("Opened · the device's bytes were not kept")));
 	open.close(open.rowOf(kept));
 
 	// A copy that cannot be written: the tab says why, and no reading is left.
@@ -1731,7 +1731,7 @@ void openInViewer(qt::ConnectionSession& session, DeviceFilesModel& files, const
 	CHECK(failed && await([&] {
 		return !failed->loading();
 	}));
-	CHECK(!failed->loaded() && failed->problem().startsWith(QStringLiteral("Could not read events.csv: Could not write")));
+	CHECK(!failed->loaded() && failed->problem().startsWith(QStringLiteral("events.csv was not read: Could not write")));
 
 	// Cancel while reading: the read stops; the host closes the tab.
 	const auto cancelLocal = folder + QStringLiteral("/open/again.bin");

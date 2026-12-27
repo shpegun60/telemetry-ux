@@ -872,7 +872,7 @@ void DeviceFileTransfers::startNext()
 		}
 		if (!session_) {
 			discard(job.file);
-			end(job, State::Failed, tr("Stopped: not connected"));
+			end(job, State::Failed, tr("not connected"));
 			if (!complete(row))
 				return;
 			continue;
@@ -961,7 +961,7 @@ QString readFailure(files::ReadState state, client::Status clientStatus)
 		case files::ReadState::SinkStopped:
 			return DeviceFileTransfers::tr("the device's file is longer than this copy");
 		case files::ReadState::Refused:
-			return DeviceFileTransfers::tr("the device refused to read it");
+			return DeviceFileTransfers::tr("the device could not read it");
 		case files::ReadState::NotReadable:
 			return DeviceFileTransfers::tr("the device does not allow reading it");
 		case files::ReadState::Malformed:
@@ -1078,7 +1078,7 @@ bool DeviceFileTransfers::advanceUpload(Job& job)
 					              tr("Not written: the device's file changed after it was read at %1")
 					                  .arg(whenText(record->readAt)));
 				return ending(State::Failed, Outcome::NotKnown,
-				              tr("Not written: nothing in the project records the device's file to compare with"));
+				              tr("Not written: what the device had is not known, so it cannot be compared"));
 			}
 			job.step = Step::Write;
 			job.writer = std::make_unique<Job::Writer>(*session_);
@@ -1246,7 +1246,7 @@ void DeviceFileTransfers::poll()
 			// The session gone first: no request is left to complete and none
 			// may be submitted. The download ends here.
 			discard(job.file);
-			end(job, State::Failed, tr("Stopped: not connected"));
+			end(job, State::Failed, tr("not connected"));
 			job.reader.reset();
 			if (!complete(static_cast<int>(row)))
 				return;
@@ -1289,8 +1289,8 @@ void DeviceFileTransfers::poll()
 				                                        : tr("A file came to its place meanwhile and was kept.")
 				    : job.opening     ? job.place.there ? tr("The copy here was changed meanwhile and was kept. Read again replaces it.")
 				                                        : tr("A file came to its place meanwhile and was kept. Read again replaces it.")
-				    : job.place.there ? tr("Not saved: the file there was changed meanwhile and was kept. Retry replaces it.")
-				                      : tr("Not saved: a file came there meanwhile and was kept. Retry replaces it."));
+				    : job.place.there ? tr("Not saved: the file there was changed meanwhile and was kept. Try again replaces it.")
+				                      : tr("Not saved: a file came there meanwhile and was kept. Try again replaces it."));
 			} else if (whole && present.there && job.opening && beforeReplace_ &&
 			           !(kept = beforeReplace_(QString::number(job.id), job.localFile)).isEmpty()) {
 				discard(job.file);
@@ -1332,8 +1332,8 @@ void DeviceFileTransfers::poll()
 					const auto otherDescriptor = descriptorNote(job.path, job.localFile);
 					job.leaves = job.opening && notKept.isEmpty() && otherDescriptor.isEmpty();
 					auto line = !notKept.isEmpty()
-					                ? tr("Opened in the Viewer · the device's bytes were not kept: %1").arg(notKept)
-					            : job.opening ? tr("Opened in the Viewer")
+					                ? tr("Opened · the device's bytes were not kept: %1").arg(notKept)
+					            : job.opening ? tr("Opened")
 					                          : tr("Saved");
 					if (!otherDescriptor.isEmpty())
 						line = tr("%1 · %2").arg(line, otherDescriptor);
@@ -1344,7 +1344,7 @@ void DeviceFileTransfers::poll()
 				discard(job.file);
 				switch (state) {
 					case files::ReadState::Cancelled:
-						end(job, State::Cancelled, tr("Cancelled · partial file removed"));
+						end(job, State::Cancelled, tr("Cancelled, nothing saved"));
 						break;
 					case files::ReadState::SinkStopped:
 						end(job, State::Failed,
@@ -1352,22 +1352,22 @@ void DeviceFileTransfers::poll()
 						        .arg(QDir::toNativeSeparators(job.localFile), writeError));
 						break;
 					case files::ReadState::Refused:
-						end(job, State::Failed, tr("Stopped: the device refused to read it"));
+						end(job, State::Failed, tr("the device could not read it"));
 						break;
 					case files::ReadState::NotReadable:
-						end(job, State::Failed, tr("Stopped: the device does not allow reading it"));
+						end(job, State::Failed, tr("the device does not allow reading it"));
 						break;
 					case files::ReadState::Malformed:
-						end(job, State::Failed, tr("Stopped: the device's answers were not valid"));
+						end(job, State::Failed, tr("the device's answers were not valid"));
 						break;
 					case files::ReadState::Stalled:
-						end(job, State::Failed, tr("Stopped: the device stopped sending the file"));
+						end(job, State::Failed, tr("the device stopped sending the file"));
 						break;
 					default:
 						end(job, State::Failed,
 						    job.reader->clientStatus() == client::Status::Timeout
-						        ? tr("Stopped: the device did not answer in time")
-						        : tr("Stopped: the connection dropped"));
+						        ? tr("the device did not answer in time")
+						        : tr("the connection dropped"));
 						break;
 				}
 			}
@@ -1510,7 +1510,7 @@ void DeviceFileTransfers::cancel(int row)
 		return;
 	auto& job = *jobs_[static_cast<std::size_t>(row)];
 	if (job.state == State::Waiting) {
-		end(job, State::Cancelled, tr("Cancelled"));
+		end(job, State::Cancelled, job.upload ? tr("Cancelled") : tr("Cancelled, nothing saved"));
 		(void)complete(row);
 	} else if (job.state == State::Reading && job.reader) {
 		job.reader->cancel();
@@ -1529,7 +1529,7 @@ bool DeviceFileTransfers::retry(int row, bool overwrite)
 	if (notificationDepth_ != 0)
 		return false;
 	if (job.generation != sessionGeneration_) {
-		job.result = tr("Not retried: the connection changed; select the file again on the current device");
+		job.result = tr("Not tried again: the connection is another one now. Choose the file again.");
 		(void)publish(row);
 		return false;
 	}
@@ -1625,6 +1625,31 @@ QString DeviceFileTransfers::figures(quint64 received, quint64 size, double rate
 	return text;
 }
 
+bool DeviceFileTransfers::stalled(const Job& job) const
+{
+	return job.pieces > 0 && clock_.elapsed() - job.dataMs >= 3000;
+}
+
+bool DeviceFileTransfers::rateTrusted(const Job& job) const
+{
+	return clock_.elapsed() - job.startedMs >= 2000 && job.pieces >= 3 && job.rate > 0;
+}
+
+// Of a read that takes longer than ten seconds; -1 otherwise.
+double DeviceFileTransfers::secondsLeft(Job& job) const
+{
+	const auto received = job.received();
+	if (!rateTrusted(job) || job.size <= received)
+		return -1;
+	const double estimate = static_cast<double>(job.size - received) / job.rate;
+	if (static_cast<double>(clock_.elapsed() - job.startedMs) / 1000.0 + estimate <= 10)
+		return -1;
+	// Moves only by a tenth or more, so it never jitters upwards.
+	if (job.shownLeft < 0 || std::abs(estimate - job.shownLeft) >= 0.1 * job.shownLeft)
+		job.shownLeft = estimate;
+	return job.shownLeft;
+}
+
 int DeviceFileTransfers::rowCount(const QModelIndex& parent) const
 {
 	return parent.isValid() ? 0 : static_cast<int>(jobs_.size());
@@ -1679,22 +1704,19 @@ QVariant DeviceFileTransfers::data(const QModelIndex& index, int role) const
 			}
 			if (job.state != State::Reading)
 				return job.state == State::Waiting ? tr("waiting") : QString{};
-			const auto now = clock_.elapsed();
-			if (now - job.dataMs >= 3000 && job.pieces > 0)
+			if (stalled(job))
 				return joined(figures(received, job.size, 0, -1, false), tr("waiting for the device…"));
-			const bool trusted = now - job.startedMs >= 2000 && job.pieces >= 3 && job.rate > 0;
-			double left = -1;
-			if (trusted && job.size > received) {
-				const double estimate = static_cast<double>(job.size - received) / job.rate;
-				const double total = static_cast<double>(now - job.startedMs) / 1000.0 + estimate;
-				if (total > 10) {
-					// Moves only by a tenth or more, so it never jitters upwards.
-					if (job.shownLeft < 0 || std::abs(estimate - job.shownLeft) >= 0.1 * job.shownLeft)
-						job.shownLeft = estimate;
-					left = job.shownLeft;
-				}
-			}
-			return figures(received, job.size, job.rate, left, trusted);
+			return figures(received, job.size, job.rate, secondsLeft(job), rateTrusted(job));
+		}
+		case AmountRole:
+			return job.state == State::Reading ? figures(received, job.size, 0, -1, false) : QString{};
+		case TimeLeftRole: {
+			if (job.state != State::Reading)
+				return QString{};
+			if (stalled(job))
+				return tr("waiting for the device…");
+			const auto left = secondsLeft(job);
+			return left > 0 ? leftText(left) : QString{};
 		}
 		case ResultRole:
 			return job.result;
@@ -1724,6 +1746,7 @@ QHash<int, QByteArray> DeviceFileTransfers::roleNames() const
 	        {ProgressRole, "progress"}, {FiguresRole, "figures"},   {ResultRole, "result"},
 	        {ActiveRole, "active"},     {OpeningRole, "opening"},   {UploadRole, "upload"},
 	        {OutcomeRole, "outcome"},   {StepRole, "step"},       {IdRole, "id"},
-	        {TriesRole, "tries"},       {WaitingForRole, "waitingFor"}};
+	        {TriesRole, "tries"},       {WaitingForRole, "waitingFor"},
+	        {AmountRole, "amount"},     {TimeLeftRole, "timeLeft"}};
 }
 } // namespace telemetry::ux

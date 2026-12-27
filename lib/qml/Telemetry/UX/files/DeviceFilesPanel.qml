@@ -37,6 +37,13 @@ ThemedPane {
     // Transfers under the list; a host that gives them a dock of their own
     // (DeviceTransfersPanel) sets this false.
     property bool transfersShown: true
+    // For a program of one's own: the folder of the connection's own files begins folded and is left out of
+    // Select all and Download all, how many are selected in a folder is said where it is folded, and the letters
+    // of access are away until the user shows them. May still change.
+    property bool quiet: false
+    // Whether the host opens files. Without it a double click and Enter download, and the menu has no Open.
+    // May still change.
+    property bool openable: true
 
     signal downloadRequested(var selection)
     signal openRequested(var file)
@@ -101,7 +108,7 @@ ThemedPane {
     // every width - unless the user showed or hid the column.
     readonly property bool kindByRoom: fileTree.width >= 360
     readonly property bool kindShown: { void columnLayout.revision; return columnLayout.shownWhen("kind", kindByRoom) }
-    readonly property bool accessShown: { void columnLayout.revision; return columnLayout.shownWhen("access", true) }
+    readonly property bool accessShown: { void columnLayout.revision; return columnLayout.shownWhen("access", !panel.quiet) }
     readonly property real markWidth: Math.max(columnLeast.mark, userWidths.access || 0)
     QtObject {
         id: columnLeast
@@ -181,8 +188,12 @@ ThemedPane {
     function openIndex(index) {
         if (modelResetting || !index || !index.valid) return
         const file = files.fileAt(index)
-        if (file.path !== undefined && (!file.sizeKnown || file.readable))
+        if (file.path === undefined || (file.sizeKnown && !file.readable))
+            return
+        if (openable)
             panel.openRequested(file)
+        else
+            panel.downloadRequested([file])
     }
     function openCurrent() {
         openIndex(currentIndex)
@@ -196,13 +207,28 @@ ThemedPane {
         if (modelResetting || !currentIndex || !currentIndex.valid) return
         if (currentIsFile) {
             const selected = files.isSelected(currentIndex) ? files.selectedFiles(currentIndex) : []
-            if (selected.length > 1 && selected.length <= openAtOnce)
+            if (!openable)
+                download()
+            else if (selected.length > 1 && selected.length <= openAtOnce)
                 selected.forEach(function(file) { panel.openRequested(file) })
             else
                 openCurrent()
         } else if (fileTree.currentRow >= 0) {
             fileTree.toggleExpanded(fileTree.currentRow)
         }
+    }
+    // The file a host shows is the one that is chosen here, unless several are. The keys stay where they are.
+    // May still change.
+    function choose(path) {
+        const index = modelResetting ? null : files.indexOfPath(path)
+        if (!index || !index.valid || files.selectedCount > 1)
+            return
+        fileTree.selectionModel.setCurrentIndex(index, ItemSelectionModel.NoUpdate)
+        files.selectOnly(index)
+        setAnchor(index)
+        const row = rowOf(index)
+        if (row >= 0)
+            fileTree.positionViewAtRow(row, TableView.Contain)
     }
     function rowOf(index) {
         return modelResetting || !index || !index.valid ? -1 : fileTree.rowAtIndex(index)
@@ -289,8 +315,30 @@ ThemedPane {
         if (row >= 0)
             fileTree.toggleExpanded(row)
     }
+    // In a quiet list "all" is without the connection's own files, where there are others.
+    readonly property bool ownApart: quiet && !files.systemOnly
     function allReadable() {
-        return files.filesUnder()
+        return ownApart ? files.filesUnder().filter(file => !file.path.startsWith("/telemetry/")) : files.filesUnder()
+    }
+    function selectEverything() {
+        if (ownApart)
+            files.selectIndexes(allReadable().map(file => files.indexOfPath(file.path)), false)
+        else
+            files.selectAll()
+    }
+    // All folders open, but for that one.
+    function unfold() {
+        if (!fileTree || !files)
+            return
+        if (!ownApart) {
+            fileTree.expandRecursively()
+            return
+        }
+        for (let top = files.rowCount() - 1; top >= 0; --top) {
+            const index = files.index(top, 0)
+            if (files.pathAt(index) !== "/telemetry" && rowOf(index) >= 0)
+                fileTree.expandRecursively(rowOf(index))
+        }
     }
     // Copy path on a file or folder; on a selection, every selected path, one a line.
     function copyPaths(kind, file) {
@@ -404,7 +452,7 @@ ThemedPane {
         function onModelReset() {
             panel.clearModelTargets()
             panel.modelResetting = false
-            Qt.callLater(function() { if (fileTree) fileTree.expandRecursively() })
+            Qt.callLater(panel.unfold)
         }
         function onStateChanged() {
             if (!panel.files.available) {
@@ -448,7 +496,7 @@ ThemedPane {
                 color: Theme.textSecondary
                 text: !panel.files.available ? ""
                     : panel.files.loading ? (panel.files.fileCount > 0 ? qsTr("Refreshing…")
-                                                                       : qsTr("Reading the file list…"))
+                                                                       : qsTr("Reading the list of files…"))
                     : panel.files.selectedCount === 1
                     ? qsTr("1 file selected · %1").arg(panel.files.formatSize(panel.files.selectedBytes))
                     : panel.files.selectedCount > 1
@@ -479,7 +527,7 @@ ThemedPane {
                 objectName: "deviceFilesRefresh"
                 iconName: "refresh"
                 visible: panel.files.available
-                text: qsTr("Refresh the file list")
+                text: qsTr("Read the list again")
                 shortcutText: qsTr("Ctrl+R")
                 enabled: !panel.files.loading
                 onClicked: panel.files.refresh()
@@ -492,7 +540,7 @@ ThemedPane {
             progress: -1
             running: panel.files.loading
             reducedMotion: panel.reducedMotion
-            description: qsTr("Reading the file list")
+            description: qsTr("Reading the list of files")
         }
 
         Label {
@@ -503,7 +551,19 @@ ThemedPane {
             wrapMode: Text.Wrap
             horizontalAlignment: Text.AlignHCenter
             color: Theme.textSecondary
-            text: qsTr("Connect to see the device's files.")
+            text: panel.quiet ? qsTr("Not connected. The files of the device are listed here.")
+                              : qsTr("Connect to see the device's files.")
+        }
+        // Without the panel's own header nothing else says it.
+        Label {
+            objectName: "deviceFilesReading"
+            visible: !panel.headerShown && panel.files.available && panel.files.loading && panel.files.fileCount === 0
+            Layout.fillWidth: true
+            Layout.margins: Type.groupSpacing
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignHCenter
+            color: Theme.textSecondary
+            text: qsTr("Reading the list of files…")
         }
 
         RowLayout {
@@ -517,10 +577,11 @@ ThemedPane {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Theme.error
-                text: qsTr("Could not read the file list: %1.").arg(panel.files.problem)
+                text: qsTr("Could not read the list of files: %1.").arg(panel.files.problem)
             }
             Button {
-                text: qsTr("Retry")
+                objectName: "deviceFilesTryAgain"
+                text: qsTr("Try again")
                 onClicked: panel.files.refresh()
             }
         }
@@ -628,7 +689,7 @@ ThemedPane {
                     return last ? Math.max(0, fileTree.width - Type.padding - last.x - last.width) : 0
                 }
                 guideHeight: fileTree.height
-                automatic: ({kind: panel.kindByRoom, access: true})
+                automatic: ({kind: panel.kindByRoom, access: !panel.quiet})
                 onLeave: fileTree.forceActiveFocus()
             }
             Rectangle {
@@ -653,6 +714,11 @@ ThemedPane {
             // Scrolled at once, as an IDE's list is: a row brought into view
             // is where it will stay, so Properties can stand beside it.
             animate: false
+            // The keys come into the list: the ring on its first row says so, and nothing is selected by it.
+            onActiveFocusChanged: {
+                if (activeFocus && rows > 0 && !panel.modelResetting && !selectionModel.currentIndex.valid)
+                    selectionModel.setCurrentIndex(index(0, 0), ItemSelectionModel.NoUpdate)
+            }
 
             // Space and Ctrl+Space: the current row in or out of the selection.
             Keys.onSpacePressed: function(event) {
@@ -700,7 +766,7 @@ ThemedPane {
                 } else if (control && shift && event.key === Qt.Key_A) {
                     panel.files.clearSelection()
                 } else if (control && event.key === Qt.Key_A) {
-                    panel.files.selectAll()
+                    panel.selectEverything()
                 } else if (event.key === Qt.Key_Home) {
                     panel.moveTo(0, event.modifiers)
                 } else if (event.key === Qt.Key_End) {
@@ -737,6 +803,7 @@ ThemedPane {
                 kindShown: panel.kindShown
                 accessShown: panel.accessShown
                 markWidth: panel.markWidth
+                quiet: panel.quiet
                 columnX: panel.columnX
                 nameRight: panel.nameRight
                 onRowClicked: function(index, row, modifiers) { panel.rowClicked(index, row, modifiers) }
@@ -751,10 +818,7 @@ ThemedPane {
                         panel.openMenu(null, fileTree, point.position.x, point.position.y)
                 }
             }
-            Component.onCompleted: Qt.callLater(function() {
-                if (fileTree)
-                    fileTree.expandRecursively()
-            })
+            Component.onCompleted: Qt.callLater(panel.unfold)
         }
 
         Label {
@@ -766,7 +830,27 @@ ThemedPane {
             wrapMode: Text.Wrap
             font.pointSize: Type.caption
             color: Theme.textMuted
-            text: qsTr("Only system files so far. Logs and settings appear here when the firmware registers them.")
+            text: panel.quiet ? qsTr("Only the connection's own files. The firmware has to offer a log or a settings file by its name:")
+                              : qsTr("Only system files so far. Logs and settings appear here when the firmware registers them.")
+        }
+        // The line of the firmware, and where more of it stands.
+        CodeLine {
+            objectName: "deviceFilesHowCode"
+            visible: panel.quiet && panel.files.available && !panel.files.loading && panel.files.systemOnly
+            Layout.fillWidth: true
+            Layout.leftMargin: Type.padding
+            Layout.rightMargin: Type.padding
+            Layout.topMargin: Type.tight
+            code: 'resource::file("/logs/events.csv", events)'
+        }
+        LinkButton {
+            objectName: "deviceFilesHow"
+            visible: panel.quiet && panel.files.available && !panel.files.loading && panel.files.systemOnly
+            Layout.leftMargin: Type.padding - Type.tight
+            Layout.bottomMargin: Type.tight
+            font.pointSize: Type.caption
+            text: qsTr("How a firmware offers a file")
+            onClicked: Qt.openUrlExternally("https://github.com/shpegun60/telemetry-sdk/blob/main/doc/user/Resources.md")
         }
 
         // Made only while shown here: a host that docks Transfers apart

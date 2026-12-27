@@ -2305,8 +2305,8 @@ int main(int argc, char** argv)
 		       QDir::toNativeSeparators(folder.filePath(QStringLiteral("large.bin")));
 	}));
 
-	// A download that cannot be written fails in the error colour with Retry;
-	// once the obstacle is gone, Retry saves it in the same row.
+	// A download that cannot be written fails in the error colour with Try again;
+	// once the obstacle is gone, that saves it in the same row.
 	const auto blocker = folder.filePath(QStringLiteral("blocked"));
 	{
 		QFile file(blocker);
@@ -2323,10 +2323,11 @@ int main(int argc, char** argv)
 		auto* retry = failedRow ? visualChild(failedRow, QStringLiteral("deviceFileTransferRetry")) : nullptr;
 		return retry && retry->isVisible();
 	}));
-	auto* failedText = visualChild(failedRow, QStringLiteral("deviceFileTransferFigures"));
-	CHECK(failedText->property("text").toString().startsWith(QStringLiteral("Could not write")));
-	auto* alarm = visualChild(failedRow, QStringLiteral("deviceFileTransferAlarm"));
-	CHECK(alarm && alarm->isVisible());
+	// Too long to stand beside the name: a line of its own, and whole.
+	auto* failedText = visualChild(failedRow, QStringLiteral("deviceFileTransferReason"));
+	CHECK(failedText && failedText->isVisible() && !visualChild(failedRow, QStringLiteral("deviceFileTransferFigures"))->isVisible());
+	CHECK(failedText->property("text").toString().startsWith(QStringLiteral("Could not write")) && !failedText->property("truncated").toBool());
+	CHECK(failedRow->height() >= failedText->y() + failedText->height() && failedText->y() >= 20);
 	CHECK(QFile::remove(blocker));
 	CHECK(QMetaObject::invokeMethod(visualChild(failedRow, QStringLiteral("deviceFileTransferRetry")), "clicked"));
 	CHECK(await([&] {
@@ -2334,7 +2335,7 @@ int main(int argc, char** argv)
 		       static_cast<int>(DeviceFileTransfers::State::Saved);
 	}));
 	CHECK(QFile(blocker + QStringLiteral("/events.csv")).size() == static_cast<qint64>(eventsBytes.size()));
-	// One that a person cancelled has Retry too, and it saves the file in the same row (FI-1).
+	// One that a person cancelled has Try again too, and it saves the file in the same row (FI-1).
 	{
 		const auto local = folder.filePath(QStringLiteral("cancelled.bin"));
 		const auto stopped = transfers.download(QStringLiteral("/logs/large.bin"), files.data(large, DeviceFilesModel::FileIndexRole).toInt(), largeBytes.size(), local);
@@ -3023,10 +3024,10 @@ int main(int argc, char** argv)
 	CHECK(stateLine && stateLine->property("visible").toBool());
 	{
 		const auto details = footer->property("details").toString();
-		CHECK(details.contains(QStringLiteral("In the project: %1").arg(csvPath)) &&
+		CHECK(details.contains(QStringLiteral("On this computer: %1").arg(csvPath)) &&
 		      details.contains(QStringLiteral("On the device: /config/viewer.csv")) &&
 		      details.contains(QStringLiteral("Read from the device: %1").arg(shortTime(readAt))) &&
-		      details.contains(QStringLiteral("Saved in the project: ")));
+		      details.contains(QStringLiteral("Saved on this computer: ")));
 		QQmlExpression name(qmlContext(footer), footer, QStringLiteral("Accessible.name"));
 		CHECK(name.evaluate().toString() == footer->property("text").toString());
 	}
@@ -3043,7 +3044,7 @@ int main(int argc, char** argv)
 	CHECK(viewerContent.save().isEmpty());
 	viewerContent.setEditing(false);
 	CHECK(stateKind() == QStringLiteral("saved") &&
-	      stateText() == QStringLiteral("Saved in the project · 1 byte differs from the device's"));
+	      stateText() == QStringLiteral("Changed on this computer · 1 byte differs from the device's"));
 	CHECK(stateLine->property("color").value<QColor>() ==
 	      QQmlExpression(qmlContext(stateLine), stateLine, QStringLiteral("Theme.info")).evaluate().value<QColor>());
 	CHECK(await([&] { return announced.contains(stateText()); }));
@@ -3227,11 +3228,10 @@ int main(int argc, char** argv)
 	auto* mark = visualChild(eventsMarked, QStringLiteral("deviceFileCopyDiffers"));
 	CHECK(mark && mark->isVisible() && mark->property("text").toString() == QStringLiteral("≠"));
 	CHECK(eventsMarked->property("copyTip").toString() ==
-	      QStringLiteral("The project's copy differs from this file as read at %1: 1 byte. Open it to write or restore.")
-	          .arg(shortTime(eventsRead)));
+	      QStringLiteral("Your copy on this computer has 1 changed byte. Opening the file leaves it as it is."));
 	{
 		QQmlExpression name(qmlContext(eventsMarked), eventsMarked, QStringLiteral("Accessible.name"));
-		CHECK(name.evaluate().toString().endsWith(QStringLiteral(", the project's copy differs")));
+		CHECK(name.evaluate().toString().endsWith(QStringLiteral(", your copy on this computer is changed")));
 	}
 	auto* descriptorRow = delegateWhere(root, "deviceFileRow", "name", QStringLiteral("descriptor.bin"));
 	CHECK(descriptorRow && !visualChild(descriptorRow, QStringLiteral("deviceFileCopyDiffers"))->isVisible());

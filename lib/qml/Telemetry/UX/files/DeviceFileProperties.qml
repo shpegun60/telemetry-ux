@@ -81,6 +81,15 @@ Popup {
                    : qsTr("%1 bytes").arg(Number(properties.file.size || 0).toLocaleString(Qt.locale(), "f", 0))) +
                   ((properties.file.size || 0) >= 1024 ? qsTr(" (%1)").arg(properties.files.formatSize(properties.file.size)) : "")
         }
+        Label { visible: copyLine.visible; text: qsTr("Your copy"); color: Theme.textSecondary; font.pointSize: Type.caption }
+        Label {
+            id: copyLine
+            objectName: "deviceFilePropertiesCopyDiffers"
+            visible: (properties.file.copyDiffers || 0) > 0
+            color: Theme.textPrimary
+            text: properties.file.copyDiffers === 1 ? qsTr("1 changed byte on this computer")
+                                                    : qsTr("%L1 changed bytes on this computer").arg(properties.file.copyDiffers || 0)
+        }
         Label { text: qsTr("Access"); color: Theme.textSecondary; font.pointSize: Type.caption }
         // The row's three letters and what they mean - whether what is
         // written outlives a restart is the one thing a write needs to know.

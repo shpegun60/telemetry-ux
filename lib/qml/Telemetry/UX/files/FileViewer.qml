@@ -27,10 +27,10 @@
 // UndoButtons and Edit menu follow.
 //
 // The footer says first how the copy stands with the device's file (FL-1e):
-// the same, saved differently in the project, written and read back, changed
+// the same, changed on this computer, written and read back, changed
 // on the device since it was read, not known, read-only - "· not connected"
 // while its device is not (deviceConnected) - then its size, format and
-// path; the project's path and the times on hover. A change of it is
+// path; the copy's path and the times on hover. A change of it is
 // announced to a screen reader. A descriptor whose fingerprint is not the
 // connected device's says so over its view (FL-1f).
 import QtQuick
@@ -76,6 +76,29 @@ ThemedPane {
     property bool editToolsShown: true
     // The `⋯` button on the top row; false when the host has one of its own.
     property bool menuButtonShown: true
+    // The device's file, saved where the person says: a pictogram on the top row and an item of the `⋯` menu, and
+    // downloadRequested() from both. For a host without a list and a toolbar that have it. This and what
+    // stands below down to `low` may still change.
+    property bool downloadOffered: false
+    // This is the device's file, beside a copy that was changed: the footer says so.
+    property bool ofDevice: false
+    // What this file waits for before it is read, "capture.bin, 30 %" (DeviceFileTransfers::waitingFor): then
+    // nothing is said to be read. waitingWords: a sentence of the host's in its place.
+    property string waitingFor: ""
+    property string waitingWords: ""
+    // Whether a copy can be changed here. Without it nothing says Restore, and Save a copy as… is there only where it is
+    // another thing than Download: what is shown is not what the device has, or the device is away.
+    property bool changesOffered: true
+    // Read again asks about edits not saved, for they would go. False where the host opens the device's file beside them.
+    property bool reloadAsks: true
+    // Where Save a copy as… begins; empty: at the copy itself. copySaved() says where one went.
+    property alias saveFolder: hexPane.saveFolder
+    // A low window: no line at the foot. The host says its words, footerText, elsewhere.
+    property bool low: false
+    readonly property alias footerText: footer.text
+    readonly property bool ownBytes: ready && (content.modified || content.savedDiffers > 0 || content.devicePath.length === 0 || !deviceConnected)
+    signal downloadRequested()
+    signal copySaved(string localFile)
     // The host shows the device's endpoints and answers endpointRequested; a
     // decoded view then offers them from its rows.
     property bool endpointsShown: false
@@ -113,6 +136,8 @@ ThemedPane {
     QtObject {
         id: heard
         property bool program: false
+        // The keys are on Cancel, while the file is read.
+        property bool keysOnCancel: false
         // Somebody makes programs, and this is what one is made from.
         readonly property bool here: program && viewer.ready && !!viewer.content.decoded && viewer.content.codecName === "Descriptor"
         Component.onCompleted: program = Listeners.any(viewer, "programRequested")
@@ -140,7 +165,7 @@ ThemedPane {
     function askDiscard() { hexPane.askDiscard() }
     // Restore the device's version: asked with how many bytes go back, edits
     // not saved included; one step, so Undo takes it back.
-    readonly property bool restorable: !!content && content.hasReference && content.referenceDiffers > 0
+    readonly property bool restorable: changesOffered && !!content && content.hasReference && content.referenceDiffers > 0
     // Bytes edited and not saved, or other than the device's as read: Next
     // and Previous difference (F8, Shift+F8) have somewhere to go.
     readonly property bool differences: !!content && (content.editedBytes > 0 || (content.hasReference && content.referenceDiffers > 0))
@@ -220,11 +245,13 @@ ThemedPane {
             && content.connectedFingerprint.length > 0
             && content.referenceFingerprint !== content.connectedFingerprint))
     // How the copy stands with the device's file: "same", "saved",
-    // "written", "writtenDiffers", "changed", "unknown", "readOnly"; empty
-    // for a file from disk.
+    // "written", "writtenDiffers", "changed", "unknown", "readOnly", and
+    // "device" for the device's own beside a copy; empty for a file from disk.
     readonly property string stateKind: {
         if (!ready || content.devicePath.length === 0)
             return ""
+        if (ofDevice)
+            return "device"
         if (!content.hasReference)
             return "unknown"
         if (deviceFileChanged)
@@ -246,6 +273,7 @@ ThemedPane {
         const count = content.savedDiffers
         let line = ""
         switch (stateKind) {
+        case "device": line = qsTr("The device's file · read %1").arg(timeText(content.savedAt)); break
         case "unknown": line = qsTr("The device's bytes are not known"); break
         case "changed": line = qsTr("! The device's file changed after %1").arg(when); break
         case "written": line = qsTr("Written %1 · read back the same").arg(when); break
@@ -254,8 +282,8 @@ ThemedPane {
                                : qsTr("Written %1 · %L2 bytes read back different").arg(when).arg(count)
             break
         case "saved":
-            line = count === 1 ? qsTr("Saved in the project · 1 byte differs from the device's")
-                               : qsTr("Saved in the project · %L1 bytes differ from the device's").arg(count)
+            line = count === 1 ? qsTr("Changed on this computer · 1 byte differs from the device's")
+                               : qsTr("Changed on this computer · %L1 bytes differ from the device's").arg(count)
             break
         case "readOnly":
             line = viewer.readOnlyNote.length > 0 ? qsTr("Read-only · %1").arg(viewer.readOnlyNote) : qsTr("Read-only")
@@ -281,7 +309,7 @@ ThemedPane {
     }
     // Read again from the device loses edits not saved: asked first, then read again.
     function askReload() {
-        if (!content || !content.modified) {
+        if (!content || !content.modified || !viewer.reloadAsks) {
             viewer.reloadRequested()
             return
         }
@@ -346,7 +374,7 @@ ThemedPane {
     }
 
     // The keyboard into the file: the table, the hex rows or the text, or
-    // Cancel while it is being read.
+    // Cancel while it is being read, Read again where it could not be.
     function focusContent() {
         if (reading)
             cancelLink.forceActiveFocus()
@@ -358,6 +386,24 @@ ThemedPane {
             textPane.focusContent()
         else if (shownMode === "decoded" && decodedView.item)
             decodedView.item.forceActiveFocus()
+        else if (problem.length > 0 && reloadable)
+            readAgain.forceActiveFocus()
+    }
+
+    // The file is there, or cannot be: the keys do not stay on a Cancel that nobody sees.
+    onReadingChanged: {
+        if (reading) {
+            heard.keysOnCancel = false
+            return
+        }
+        if (!heard.keysOnCancel && !cancelLink.activeFocus)
+            return
+        heard.keysOnCancel = false
+        Qt.callLater(() => {
+            if (!viewer || viewer.retiring || !viewer.visible)
+                return
+            viewer.focusContent()
+        })
     }
 
     function offers(name) {
@@ -429,17 +475,39 @@ ThemedPane {
                 viewer: viewer
                 writeOffered: false
             }
+            IconToolButton {
+                objectName: "fileViewerDownload"
+                visible: viewer.downloadOffered
+                iconName: "download"
+                text: qsTr("Download %1…").arg(viewer.fileName)
+                shortcutText: qsTr("Ctrl+S")
+                disabledReason: qsTr("not connected")
+                enabled: viewer.reloadable
+                onClicked: viewer.downloadRequested()
+            }
             // The file's actions, as the tab's menu has them.
             ToolButton {
                 id: moreButton
                 objectName: "fileViewerMore"
                 visible: viewer.menuButtonShown
                 flat: true
-                implicitWidth: Math.max(32, implicitContentWidth + 16)
+                implicitWidth: Type.controlHeight
+                implicitHeight: Type.controlHeight
+                leftPadding: 0
+                rightPadding: 0
+                topPadding: 0
+                bottomPadding: 0
                 font.pointSize: Type.body * 1.25
                 text: qsTr("⋯")
                 Accessible.name: qsTr("More actions")
                 Accessible.description: viewer.fileName
+                // As the pictograms beside it, in every style.
+                background: Rectangle {
+                    radius: Type.radius
+                    color: moreButton.down ? Theme.statePressed : moreButton.hovered ? Theme.stateHover : "transparent"
+                    border.width: moreButton.visualFocus ? 2 : 0
+                    border.color: Theme.focusRing
+                }
                 ToolTip.visible: hovered || visualFocus
                 ToolTip.text: qsTr("More actions")
                 onClicked: viewer.openMenu()
@@ -449,6 +517,14 @@ ThemedPane {
         Menu {
             id: moreMenu
             objectName: "fileViewerMenu"
+            MenuItem {
+                objectName: "fileViewerDownloadItem"
+                visible: viewer.downloadOffered
+                height: visible ? implicitHeight : 0
+                text: qsTr("&Download…%1\tCtrl+S").arg(viewer.reloadable ? "" : qsTr(" (not connected)"))
+                enabled: viewer.reloadable
+                onTriggered: viewer.downloadRequested()
+            }
             MenuItem {
                 objectName: "fileViewerReload"
                 // A device's file only; a file from disk has nothing to read again.
@@ -482,7 +558,9 @@ ThemedPane {
             MenuItem {
                 objectName: "fileViewerSaveAs"
                 // What the tab shows, edits not saved included.
-                text: qsTr("Save a cop&y as…\tCtrl+Shift+S")
+                visible: viewer.changesOffered || viewer.ownBytes
+                height: visible ? implicitHeight : 0
+                text: viewer.changesOffered ? qsTr("Save a cop&y as…\tCtrl+Shift+S") : qsTr("Sa&ve what is shown as…\tCtrl+Shift+S")
                 enabled: viewer.ready
                 onTriggered: viewer.saveCopy()
             }
@@ -541,14 +619,18 @@ ThemedPane {
                 spacing: Type.padding
 
                 Label {
+                    objectName: "fileViewerReadingName"
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideMiddle
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
                     color: Theme.textSecondary
-                    // The device's name goes in last, under the highest number.
-                    text: viewer.reading ? qsTr("Reading %2… %1").arg(viewer.content.figures).arg(viewer.fileName) : ""
+                    text: !viewer.reading ? "" : viewer.waitingWords.length > 0 ? viewer.waitingWords
+                        : viewer.waitingFor.length > 0 ? qsTr("Waiting for %1").arg(viewer.waitingFor) : qsTr("Reading %1…").arg(viewer.fileName)
                 }
                 ProgressLine {
+                    // Nothing moves while it waits.
+                    visible: viewer.waitingFor.length === 0 && viewer.waitingWords.length === 0
                     Layout.fillWidth: true
                     thickness: 6
                     progress: viewer.reading ? viewer.content.progress : -1
@@ -556,8 +638,27 @@ ThemedPane {
                     description: qsTr("Reading %1").arg(viewer.fileName)
                     valueText: viewer.reading ? viewer.content.figures : ""
                 }
+                // How far, how fast and how long still; of one that waits, what comes then.
+                Label {
+                    objectName: "fileViewerFigures"
+                    visible: text.length > 0
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    font.pointSize: Type.caption
+                    color: Theme.textSecondary
+                    text: !viewer.reading ? ""
+                        : viewer.waitingFor.length > 0 || viewer.waitingWords.length > 0 ? qsTr("Then %1 is read.").arg(viewer.fileName) : viewer.content.figures
+                }
                 LinkButton {
                     id: cancelLink
+                    onActiveFocusChanged: {
+                        if (activeFocus)
+                            heard.keysOnCancel = true
+                        else if (visible)
+                            heard.keysOnCancel = false
+                    }
                     objectName: "fileViewerCancel"
                     Layout.alignment: Qt.AlignHCenter
                     tint: Theme.textSecondary
@@ -579,9 +680,10 @@ ThemedPane {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Theme.error
-                text: qsTr("! %1").arg(viewer.problem)
+                text: qsTr("! %1").arg(viewer.problem.charAt(0).toUpperCase() + viewer.problem.substring(1))
             }
             LinkButton {
+                id: readAgain
                 objectName: "fileViewerReadAgain"
                 visible: viewer.reloadable
                 tint: Theme.errorLink
@@ -690,6 +792,8 @@ ThemedPane {
             HexPane {
                 id: hexPane
                 content: viewer.content
+                restoreOffered: viewer.changesOffered
+                onCopySaved: localFile => viewer.copySaved(localFile)
                 // A copy that could not be saved says why in Hex.
                 onCopyProblem: viewer.mode = "hex"
                 inspectorActive: !viewer.retiring
@@ -777,12 +881,15 @@ ThemedPane {
             }
         }
 
+        // What could not be read is said at the top, not somewhere on the page.
+        Item { visible: !viewer.ready && !viewer.reading; Layout.fillHeight: true }
+
         // How the copy stands with the device's file (the state line), then
         // how big, what it is, and where it came from.
         RowLayout {
             id: footer
             objectName: "fileViewerFooter"
-            visible: viewer.ready
+            visible: viewer.ready && !viewer.low
             Layout.fillWidth: true
             Layout.margins: Type.padding
             spacing: 0
@@ -793,20 +900,22 @@ ThemedPane {
             // The whole line, as a screen reader and a check read it.
             readonly property string text: viewer.stateText.length > 0
                 ? qsTr("%1 · %2").arg(viewer.stateText).arg(facts) : facts
-            // On hover: where the copy is in the project, and the times.
+            // On hover: where the copy is, and the times.
             readonly property string details: {
                 if (!viewer.ready)
                     return ""
-                const lines = [qsTr("In the project: %1").arg(viewer.content.localFile)]
+                const lines = [qsTr("On this computer: %1").arg(viewer.content.localFile)]
                 if (viewer.content.devicePath.length > 0)
                     lines.push(qsTr("On the device: %1").arg(viewer.content.devicePath))
-                const read = viewer.timeText(viewer.content.referenceAt)
-                if (viewer.content.hasReference && read.length > 0)
+                const read = viewer.timeText(viewer.ofDevice ? viewer.content.savedAt : viewer.content.referenceAt)
+                if (viewer.ofDevice)
+                    lines.push(qsTr("Read from the device: %1").arg(read))
+                else if (viewer.content.hasReference && read.length > 0)
                     lines.push(viewer.content.referenceWritten ? qsTr("Written to the device and read back: %1").arg(read)
                                                                : qsTr("Read from the device: %1").arg(read))
                 const saved = viewer.timeText(viewer.content.savedAt)
-                if (saved.length > 0)
-                    lines.push(qsTr("Saved in the project: %1").arg(saved))
+                if (saved.length > 0 && !viewer.ofDevice)
+                    lines.push(qsTr("Saved on this computer: %1").arg(saved))
                 return lines.join("\n")
             }
             Label {

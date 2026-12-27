@@ -132,9 +132,13 @@ public:
 		StepRole,     // Step, while an upload runs
 		IdRole,       // stable decimal string, never reused (safe in QML)
 		// How often the row was begun: 1, and one more for each retry(). While it waits, the file
-		// that runs and how far that is, "capture.bin, 30 %"; "" otherwise. Both may still change.
+		// that runs and how far that is, "capture.bin, 30 %"; "" otherwise. Two parts of FiguresRole of a
+		// file that is read, for a row without room for all of it: "96 / 128 KiB", and "about 1 s left",
+		// "" while that is not known. The four may still change.
 		TriesRole,
-		WaitingForRole
+		WaitingForRole,
+		AmountRole,
+		TimeLeftRole
 	};
 	Q_ENUM(Role)
 
@@ -323,6 +327,10 @@ private:
 	// the downloads that wait. Never before a write: that may be of the same copy.
 	int nextWaiting() const;
 	QString runningText() const;
+	// What a read says of itself while it runs.
+	bool stalled(const Job& job) const;
+	bool rateTrusted(const Job& job) const;
+	double secondsLeft(Job& job) const;
 	// Ends every upload that has not begun to write.
 	void stopUploads();
 	bool beginUpload(Job& job);

@@ -771,7 +771,7 @@ void FileContent::finishReading(bool read, const QString& reason)
 		return;
 	}
 	const auto name = QFileInfo(devicePath_.isEmpty() ? localFile_ : devicePath_).fileName();
-	problem_ = tr("Could not read %1: %2").arg(name, reason);
+	problem_ = tr("%1 was not read: %2").arg(name, reason);
 	Q_EMIT changed();
 }
 
