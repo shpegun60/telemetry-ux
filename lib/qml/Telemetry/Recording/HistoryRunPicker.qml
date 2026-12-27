@@ -103,6 +103,7 @@ Button {
             spacing: Type.tight
             Label {
                 objectName: "historyRunsTitle"
+                visible: !picker.sessions
                 Layout.fillWidth: true
                 leftPadding: Type.padding
                 topPadding: Type.tight

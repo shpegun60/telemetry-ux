@@ -693,6 +693,17 @@ void RecordedTraces::rebuildRuns(const QVector<HistoryRun>& runs)
         row.firstNs = extent.first;
         row.lastNs = extent.second;
     }
+    // A break is all the time between two readings, whatever sessions without one lie in it: its reason is the first
+    // stop among theirs, else that the connection was lost, and any of them may say that it is another device since.
+    const auto rank = [](const QString& reason) { return reason.startsWith(QStringLiteral("stopped:")) ? 2 : reason == QStringLiteral("connection") ? 1 : 0; };
+    for (std::size_t i = 0; i < runs_.size() && wholeRuns_; ++i) {
+        auto& row = runs_[i];
+        for (auto before = i + 1; row.sessionLastNs > 0 && before < runs_.size() && runs_[before].runId == row.runId && runs_[before].sessionLastNs <= 0; ++before) {
+            if (rank(runs_[before].reason) > 0 && rank(runs_[before].reason) >= rank(row.reason))
+                row.reason = runs_[before].reason;
+            row.maybeAnother = row.maybeAnother || runs_[before].maybeAnother;
+        }
+    }
 }
 
 bool RecordedTraces::laid(const HistorySeries& series) const
@@ -1144,7 +1155,7 @@ QVariantList RecordedTraces::listWhole() const
         if (waits)
             detail << (openStop_.isEmpty() ? tr("Goes on when the device is back") : tr("Not recording: %1").arg(openStop_));
         if (cut)
-            detail << tr("Cut short: program or computer stopped. All until %1 is there").arg(end.toString(QStringLiteral("HH:mm")));
+            detail << tr("Cut short: nothing was written after %1").arg(end.toString(QStringLiteral("HH:mm")));
         if (!breaks.isEmpty())
             detail << (breaks.size() == 1 ? tr("1 break of %1").arg(longDurationWords(between))
                                           : tr("%1 breaks, %2 in all").arg(breaks.size()).arg(longDurationWords(between))) +
@@ -1358,6 +1369,16 @@ void RecordedTraces::setLiveRunId(const QString& runId)
     refreshLists();
     updateFollowTimers();
     notify();
+}
+
+void RecordedTraces::setOpenRun(const QString& runId, const QString& stopped)
+{
+    if (runId == openRun_ && stopped == openStop_)
+        return;
+    openRun_ = runId;
+    openStop_ = stopped;
+    // The file says nothing new of it, so nobody reads it again: what is said of the run is another thing now.
+    refreshLists();
 }
 
 bool RecordedTraces::showsLiveRun() const

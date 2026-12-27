@@ -359,6 +359,7 @@ void panelNarrow(const QString& root)
 	// An open list stays while the window is drawn narrow and wide.
 	shown.press("trendRunPicker");
 	SOON(shown.open("trendRunPopup"));
+	SOON(shown.text("historyRunsTitle") == QStringLiteral("Runs, each from a start of recording to its end"));
 	int stayed = 0;
 	for (const int width : widths) {
 		shown.size(width, 420);
@@ -898,6 +899,26 @@ TelemetryWindow {
 	// Without a name there is neither.
 	shown.panel->setProperty("title", QString());
 	CHECK(await([&] { return !shown.seen("panelFold") && !shown.seen("historyName") && shown.seen("trendRunPicker"); }));
+}
+
+// Traces of a program's own, made in C++, list a run by its sessions: the list does not say that each row is a run.
+void panelSessions(const QString& root)
+{
+	const auto folder = QFileInfo(root).canonicalFilePath();
+	CHECK(wrote(folder, QStringLiteral("room.sqlite"), QDateTime(QDate(2026, 3, 3), QTime(8, 0)).toMSecsSinceEpoch(), 600, 1, {{200, 260}}));
+	ux::RecordedTraces own;
+	own.setFolder(folder);
+	CHECK(own.open(QStringLiteral("room.sqlite")) && await([&] { return !own.busy() && own.runs().size() == 2; }));
+	Shown shown(R"(
+TelemetryWindow {
+    id: window
+    width: 880; height: 420; visible: true
+    property var own
+    TelemetryHistoryPanel { objectName: "panel"; anchors.fill: parent; traces: window.own }
+}
+)", {{QStringLiteral("own"), QVariant::fromValue(&own)}});
+	shown.press("trendRunPicker");
+	SOON(shown.open("trendRunPopup") && shown.seen("trendRun_1") && !shown.seen("historyRunsTitle"));
 }
 
 // In a window of another style, as Qt's wizard makes it, every word of the panel and of its lists is read: its colour and
