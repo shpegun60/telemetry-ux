@@ -16,8 +16,9 @@ Dialog {
 
     QtObject {
         id: own
-        // What is asked, kept while the window goes.
+        // What is asked, kept while the window goes; and whether it waited behind another.
         property var it: ({})
+        property bool following: false
         readonly property bool several: it.what === "files"
         readonly property var rows: several ? it.files : []
         readonly property int others: several ? it.total - rows.length : 0
@@ -26,6 +27,9 @@ Dialog {
         readonly property string title: several ? (one ? qsTr("Replace 1 file?") : qsTr("Replace %L1 files?").arg(rows.length))
                                                 : qsTr("Replace your copy of %1?").arg(it.name || "")
         readonly property string words: {
+            if (several && it.since)
+                return (one ? qsTr("It came there, or was changed, after you chose.") : qsTr("They came there, or were changed, after you chose."))
+                       + " " + qsTr("What is there would be lost.")
             if (several)
                 return (others === 0 ? (one ? qsTr("It is in this folder already.") : qsTr("They are in this folder already."))
                         : one ? qsTr("1 of the %L1 is in this folder already.").arg(it.total)
@@ -61,9 +65,12 @@ Dialog {
             }
         }
         function answer(how) {
+            if (settling.running)
+                return
             const number = it.number
             dialog.close()
             dialog.files.answer(number, how)
+            following = dialog.files.question.number !== undefined
         }
     }
     onAsksChanged: Qt.callLater(own.look)
@@ -78,6 +85,14 @@ Dialog {
     width: Math.max(264, Math.min(33 * Type.bodyPixels, (parent ? parent.width : 440) - 2 * Type.groupSpacing))
     modal: true
     title: own.title
+    // The next question opens where the last one stood, with its buttons under the pointer: the second press of a double
+    // click is not its answer.
+    Timer { id: settling; interval: Application.styleHints.mouseDoubleClickInterval }
+    onAboutToShow: {
+        if (own.following)
+            settling.restart()
+        own.following = false
+    }
     onOpened: {
         cancel.forceActiveFocus(Qt.TabFocusReason)
         // The second time it has them already, as far as it knows: its ring is to be seen all the same.
@@ -166,7 +181,7 @@ Dialog {
                 id: cancel
                 objectName: "filesQuestionCancel"
                 text: qsTr("Cancel")
-                onClicked: dialog.reject()
+                onClicked: if (!settling.running) dialog.reject()
             }
         }
     }

@@ -72,6 +72,14 @@ QStringList listed(const QString& folder);
 
 // A changed copy through every order of two events (copies.cpp).
 const std::vector<std::pair<const char*, void (*)()>>& copyScenarios();
+// From now on what is freed is written over, so whoever reads it afterwards is seen; on Windows, for elsewhere the sanitizers
+// do it (Poison.cpp).
+void poison(bool on);
+// What the review of them found (edges.cpp).
+const std::vector<std::pair<const char*, void (*)()>>& edgeScenarios();
+// Random orders of events, and a program ended by force (orders.cpp); reads() is that program, "child <port> <folder>".
+const std::vector<std::pair<const char*, void (*)()>>& orderScenarios();
+int reads(const QStringList& arguments);
 // The two panels in windows (panels.cpp).
 const std::vector<std::pair<const char*, void (*)()>>& panelScenarios();
 } // namespace files

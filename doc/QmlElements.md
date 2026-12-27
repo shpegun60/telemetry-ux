@@ -535,6 +535,7 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `folder` | where the copies are kept, each device's in a folder with its name and its id: `devices` in the program's own data folder until another is said. `""` keeps none, and then no file is opened |
 | `folderWanted()` | a file is to be opened while `folder` is `""`: name one, and it is opened then, or call `cancelAwaiting()`. Heard by nobody, `open()` is `false` |
 | `awaiting`, `cancelAwaiting()` | the files that are opened once the device has said who it is; not after all |
+| `connectionNumber` | which connection this is; 0 while there are no files to be had. A program that asks for a place compares it, for the next device may have a file of the same path |
 | `saveFolder` | where the panels' windows for a place to save begin: the documents, then where the last file went |
 | `list`, `transfers`, `opened` | the models, for `DeviceFilesPanel`, `DeviceTransfersPanel` and a `FileViewer` for each open file |
 | `opening(path, file, view, beside)` | a file is in `opened` and is being read: bring it to the front |
@@ -542,6 +543,7 @@ As long as nothing of it is used, nothing is asked of the device and no folder i
 | `factsOf(file)`, `copiesChanged()` | what an open file is beside the others: whether it is the connected device's (`here`), the device's own beside a copy (`beside`, with `path`, `name`, `copy`, and `changed`, how many bytes of that were changed), or changed by another program under edits not saved (`outside`) |
 | `askFirst` | `true`: `open()` asks as well before the device's file opens beside a changed copy |
 | `deviceFolder()`, `amongCopies(file)`, `deviceLabel` | the connected device's folder; whether a file is one of the copies; the folder's name for a device that does not say who it is |
+| `versionKept(path, file)` | what was read of the device before was another one, or somebody changed it since: it is kept as `file` |
 | `otherFirmware(facts)` | the copied descriptor is of another firmware; it was kept |
 
 **A copy that somebody changed is never read over by itself.** `open()` shows the device's file beside it, from `device versions/latest` in the device's folder,
@@ -563,7 +565,8 @@ Dialog {
 }
 ```
 
-The answer holds for what it was asked about: where that was changed meanwhile it is asked anew, and when the connection ends the question goes with it.
+The answer holds for what it was asked about: where that was changed meanwhile it is asked anew, and when the connection ends the question goes with it. It holds
+minutes later too: a file that is another by the time the device's has been read stays, and the row says so.
 
 ## TelemetryPlot
 

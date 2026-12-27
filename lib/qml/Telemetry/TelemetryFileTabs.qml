@@ -801,7 +801,7 @@ ThemedPane {
     FilesDownload {
         id: ask
         files: panel.files
-        onRefused: (words, link, again) => notice.say(words, link, again, { failed: true })
+        onRefused: (words, link, again) => notice.say(words, link, again, { failed: !again })
     }
     FilesQuestion {
         files: panel.files

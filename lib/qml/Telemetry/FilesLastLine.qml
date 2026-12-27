@@ -61,14 +61,18 @@ RowLayout {
                 color: now.runs || now.failed ? Theme.textPrimary : Theme.textSecondary
                 text: button.text
             }
-            ProgressLine {
-                visible: now.runs
+            // Gone at once when it has ended: the line itself stays for a moment, and the reason stands in its place.
+            Loader {
+                active: now.runs
+                visible: active
                 Layout.fillWidth: true
                 Layout.minimumWidth: Type.sectionSpacing * 2
                 Layout.maximumWidth: 15 * Type.bodyPixels
-                thickness: 4
-                progress: now.percent < 0 ? -1 : now.percent / 100
-                running: now.runs
+                sourceComponent: ProgressLine {
+                    thickness: 4
+                    progress: now.percent < 0 ? -1 : now.percent / 100
+                    running: now.runs
+                }
             }
             Label {
                 visible: now.percent >= 0

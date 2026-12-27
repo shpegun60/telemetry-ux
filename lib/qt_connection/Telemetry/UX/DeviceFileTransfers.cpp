@@ -69,18 +69,7 @@ struct DeviceFileTransfers::Job {
 	// so the row leaves once it has ended.
 	bool leaves = false;
 	QSaveFile file;
-	// What stood at localFile when the download was asked for: that is what may be replaced.
-	struct Place {
-		bool there = false;
-		qint64 size = 0;
-		QDateTime changed;
-		static Place of(const QString& path)
-		{
-			const QFileInfo info(path);
-			return info.exists() ? Place{true, info.size(), info.lastModified()} : Place{};
-		}
-		friend bool operator==(const Place&, const Place&) = default;
-	};
+	// What stood at localFile when the download was asked for, or its person was: that is what may be replaced.
 	Place place;
 	// It ended because something else stood there: Retry says that it replaces that.
 	bool foundOther = false;
@@ -486,7 +475,10 @@ QString DeviceFileTransfers::deviceFolder(const QString& root, const QString& fa
 	if (target.isEmpty())
 		return {};
 	// The same device under an earlier name keeps its folder, renamed when
-	// nothing in it is in use; otherwise it is used as it is.
+	// nothing in it is in use; otherwise it is used as it is. One of its name now is
+	// the one, whatever else there is: as deviceFolderFound() finds it.
+	if (QFileInfo(target).isDir())
+		return target;
 	const QDir folder(root);
 	const auto wanted = QFileInfo(target).fileName();
 	const auto entries = folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
@@ -635,16 +627,33 @@ int DeviceFileTransfers::stateAt(int row) const
 int DeviceFileTransfers::download(const QString& path, int fileIndex, qulonglong size,
                                   const QString& localFile)
 {
-	return queue(path, fileIndex, size, localFile, nullptr);
+	return queue(path, fileIndex, size, localFile, Place::of(localFile), nullptr);
+}
+
+int DeviceFileTransfers::download(const QString& path, int fileIndex, qulonglong size, const QString& localFile, const Place& was)
+{
+	return queue(path, fileIndex, size, localFile, was, nullptr);
+}
+
+DeviceFileTransfers::Place DeviceFileTransfers::Place::of(const QString& path)
+{
+	const QFileInfo info(path);
+	return info.exists() ? Place{true, info.size(), info.lastModified()} : Place{};
 }
 
 int DeviceFileTransfers::openIn(QObject* viewer, const QString& path, int fileIndex, qulonglong size,
                                 const QString& localFile, const QString& deviceFolder)
 {
+	return openIn(viewer, path, fileIndex, size, localFile, deviceFolder, Place::of(localFile));
+}
+
+int DeviceFileTransfers::openIn(QObject* viewer, const QString& path, int fileIndex, qulonglong size, const QString& localFile,
+                                const QString& deviceFolder, const Place& was)
+{
 	auto* files = qobject_cast<OpenFiles*>(viewer);
 	if (!files)
 		return -1;
-	return queue(path, fileIndex, size, localFile, files, deviceFolder);
+	return queue(path, fileIndex, size, localFile, was, files, deviceFolder);
 }
 
 int DeviceFileTransfers::upload(const QString& path, int fileIndex, const QString& localFile,
@@ -770,7 +779,7 @@ void DeviceFileTransfers::cancelFor(const QString& localFile)
 	}
 }
 
-int DeviceFileTransfers::queue(const QString& path, int fileIndex, qulonglong size, const QString& localFile,
+int DeviceFileTransfers::queue(const QString& path, int fileIndex, qulonglong size, const QString& localFile, const Place& was,
                                OpenFiles* viewer, const QString& deviceFolder)
 {
 	if (!session_ || !session_->filesSupported() || fileIndex < 0 || localFile.isEmpty())
@@ -783,7 +792,7 @@ int DeviceFileTransfers::queue(const QString& path, int fileIndex, qulonglong si
 	job->fileIndex = fileIndex;
 	job->size = size;
 	job->localFile = localFile;
-	job->place = Job::Place::of(localFile);
+	job->place = was;
 	job->deviceFolder = deviceFolder;
 	if (viewer) {
 		// The tab is there before the first byte, reading.
@@ -854,7 +863,10 @@ void DeviceFileTransfers::startNext()
 			poll();
 			return;
 		}
-		if (const auto why = readProblem(job); !why.isEmpty()) {
+		auto why = readProblem(job);
+		if (why.isEmpty() && job.opening && mayOpen_)
+			why = mayOpen_(QString::number(job.id), job.localFile);
+		if (!why.isEmpty()) {
 			end(job, State::Failed, why);
 			if (!complete(row))
 				return;
@@ -1275,9 +1287,12 @@ void DeviceFileTransfers::poll()
 		if (job.reader->finished()) {
 			const auto state = job.reader->state();
 			const bool whole = state == files::ReadState::Complete;
-			const auto present = Job::Place::of(job.localFile);
+			const auto present = Place::of(job.localFile);
 			QString kept;
-			if (whole && present.there && present != job.place) {
+			if (whole && job.opening && mayOpen_ && !(kept = mayOpen_(QString::number(job.id), job.localFile)).isEmpty()) {
+				discard(job.file);
+				end(job, State::Failed, kept);
+			} else if (whole && present.there && present != job.place) {
 				// Somebody wrote there while it waited or was read.
 				discard(job.file);
 				job.foundOther = true;
@@ -1306,7 +1321,7 @@ void DeviceFileTransfers::poll()
 						if (!other->upload && other->active()) {
 							const QFileInfo place(other->localFile);
 							if (place.fileName().compare(placed.fileName(), Qt::CaseInsensitive) == 0 && place == placed)
-								other->place = Job::Place::of(job.localFile);
+								other->place = Place::of(job.localFile);
 						}
 				}
 				// A file read for the viewer: the device's bytes as read, kept in
@@ -1350,7 +1365,11 @@ void DeviceFileTransfers::poll()
 				discard(job.file);
 				switch (state) {
 					case files::ReadState::Cancelled:
-						end(job, State::Cancelled, tr("Cancelled, nothing saved"));
+						// The session cancels too what is on its way when it ends: that is nobody's wish.
+						if (job.cancelRequested)
+							end(job, State::Cancelled, tr("Cancelled, nothing saved"));
+						else
+							end(job, State::Failed, tr("the connection dropped"));
 						break;
 					case files::ReadState::SinkStopped:
 						end(job, State::Failed,
@@ -1519,6 +1538,7 @@ void DeviceFileTransfers::cancel(int row)
 		end(job, State::Cancelled, job.upload ? tr("Cancelled") : tr("Cancelled, nothing saved"));
 		(void)complete(row);
 	} else if (job.state == State::Reading && job.reader) {
+		job.cancelRequested = true;
 		job.reader->cancel();
 		schedulePoll();
 	} else if (job.state == State::Writing) {
@@ -1545,9 +1565,10 @@ bool DeviceFileTransfers::retry(int row, bool overwrite)
 		return false;
 	// The same row starts again from the first byte, under the same name.
 	job.state = State::Waiting;
+	job.cancelRequested = false;
 	++job.tries;
 	if (std::exchange(job.foundOther, false))
-		job.place = Job::Place::of(job.localFile);
+		job.place = Place::of(job.localFile);
 	job.result.clear();
 	job.lastReceived = 0;
 	job.pieces = 0;

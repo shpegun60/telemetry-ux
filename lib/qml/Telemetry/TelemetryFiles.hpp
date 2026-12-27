@@ -21,7 +21,8 @@
  * What would be lost is asked about first: replaceCopy(), files that are there already where downloadInto() is to put
  * them, and where a program wants it (`askFirst`) open() too. One question at a time is the `question`, what is asked for
  * after it waits behind it, and whoever handles asked() shows it and answers. Where nobody does, the call is false and
- * `problem` says why. An answer holds for what it was asked about, as it was then.
+ * `problem` says why. An answer holds for what it was asked about, as it was then: what is another file by the time its
+ * bytes are there stays, minutes later and when it is tried again too.
  *
  * May still change.
  */
@@ -73,11 +74,15 @@ class TelemetryFiles final : public QObject {
 	//   readAt, written } as DeviceFileTransfers::copyState() has them; `edited`, it is open with edits not saved; `changed`, the bytes that
 	//   were changed, those counted in; `beside`, that Beside is an answer to it;
 	// - "files": some of the `total` files asked for are in `folder` already, `files`, a list of { path, file, size, savedAt }.
+	//   `since`, that an answer was given before: these came there, or were changed, after it, and only they are asked about.
 	Q_PROPERTY(QVariantMap question READ question NOTIFY questionChanged)
 	// open() asks before the device's file opens beside a copy that was changed. Off by default: nothing is lost by it.
 	Q_PROPERTY(bool askFirst READ askFirst WRITE setAskFirst NOTIFY askFirstChanged)
 	// The device's files that are to be opened once it has said who it is, by their paths; empty as soon as it has.
 	Q_PROPERTY(QStringList awaiting READ awaiting NOTIFY awaitingChanged)
+	// Which connection this is, 1 and up; 0 while there are no files to be had. What was chosen from the list of one is not for
+	// another, which may be another device: a program that asks for a place meanwhile compares it.
+	Q_PROPERTY(int connectionNumber READ connectionNumber NOTIFY stateChanged)
 	// Where the window that asks for a place to save begins: the documents, then where the last file went, until the
 	// program ends. The panels keep it.
 	Q_PROPERTY(QUrl saveFolder READ saveFolder WRITE setSaveFolder NOTIFY saveFolderChanged)
@@ -111,6 +116,7 @@ public:
 	bool askFirst() const { return askFirst_; }
 	void setAskFirst(bool ask);
 	QStringList awaiting() const;
+	int connectionNumber() const { return there_ ? number_ : 0; }
 	QUrl saveFolder() const;
 	void setSaveFolder(const QUrl& folder);
 
@@ -156,7 +162,8 @@ Q_SIGNALS:
 	// A file is to be opened and `folder` is "": whoever handles this names one, and the file is opened then, or says
 	// cancelAwaiting(). Without a handler open() is false.
 	void folderWanted();
-	// The question is to be shown. Whoever handles this is the one who asks: without a handler there is nobody.
+	// The question is to be shown. Whoever handles this is the one who asks: without a handler there is nobody. It comes in a
+	// turn of its own, so also the next question after an answer finds a dialog that has closed.
 	void asked(const QVariantMap& question);
 	// A file that was asked for is in `opened` now, as `file`, and is being read: bring it to the front. beside: it is the
 	// device's, next to a copy that stays.
@@ -166,6 +173,12 @@ Q_SIGNALS:
 	// The device has another firmware than the one its copied descriptor is from. That copy is kept as a device version:
 	// DeviceFileTransfers::keepOtherDescriptor() has the facts, { copy, connected, version, kept, problem }.
 	void otherFirmware(const QVariantMap& facts);
+	// The device's file `path` was read again beside its copy, and what was read before was another one, or somebody has
+	// changed it since: it is kept as `file`.
+	void versionKept(const QString& path, const QString& file);
+
+protected:
+	void disconnectNotify(const QMetaMethod& signal) override;
 
 private:
 	friend class TelemetrySession;
@@ -178,11 +191,14 @@ private:
 	struct Stand {
 		QString file;
 		QVariantMap state;
-		qint64 size = -1;
+		DeviceFileTransfers::Place place;
+		// Of its bytes: a tool may keep the time of what it changes.
+		QByteArray sum;
 		// Of its tab, with edits not saved.
 		bool edited = false;
 		QByteArray bytes;
 		QVariantList files;
+		QHash<QString, DeviceFileTransfers::Place> places;
 
 		bool asks() const;
 		bool operator==(const Stand& other) const = default;
@@ -193,8 +209,10 @@ private:
 		QStringList paths;
 		// Into which; or how it is to be shown.
 		QString folder, view;
-		// Told to replace it as it stood then.
+		// Told to replace it as it stood then; of files, each of those that may go, as it was.
 		std::optional<Stand> answered;
+		QHash<QString, DeviceFileTransfers::Place> agreed;
+		bool asked = false;
 
 		QString path() const { return paths.value(0); }
 		// "events.csv", "7 device files": of whom something is said.
@@ -207,6 +225,9 @@ private:
 		QString path, folder;
 		// Where the version went that had its place.
 		QString older;
+		// Of the copy that gives way; and the edits of its tab that were given up with it.
+		QByteArray sum;
+		std::optional<QByteArray> edits;
 	};
 	// Files that were asked for together, said in one line when the last has ended.
 	struct Together {
@@ -232,9 +253,11 @@ private:
 	void next();
 	void decide(Wanted wanted);
 	void decideInto(Wanted wanted);
-	void read(const Wanted& wanted, const QString& folder, const QString& file, bool beside);
+	void read(const Wanted& wanted, const QString& folder, const Stand& stand, bool beside);
 	void save(const Wanted& wanted);
 	void ask(Wanted wanted, const Stand& stand, QVariantMap facts);
+	// Whoever asks is gone, and those behind the question would wait for ever.
+	void leftAlone();
 	// On the disk; and with the edits of its tab.
 	static Stand diskStand(const QString& file, const QString& path);
 	Stand standOf(const QString& file, const QString& path);
@@ -261,10 +284,12 @@ private:
 	// The device's file beside its copy: the latest, and an earlier one by the time it was read.
 	QString latestFile(const QString& folder, const QString& path);
 	static QString versionFile(const QString& folder, const QString& path, const QDateTime& readAt);
-	// Before a file that was read takes its place: what was there out of the way, or why it cannot be.
+	// Why a file is not to be read into that copy: the folder is another by now, or none.
+	QString mayOpen(const QString& file) const;
+	// Before a file that was read takes its place: what was there out of the way, or why it stays.
 	QString keepEarlier(const QString& id, const QString& file);
-	// It has its place, or has it not: one version of the two is enough where they are the same.
-	void settle(const QString& id, const QString& file, bool saved);
+	// It has its place, or has it not: one version of the two is enough where they are the same. The one before, where it is kept.
+	QString settle(const QString& id, const QString& file, bool saved);
 	bool asksHere() const;
 
 	void ended(int row, DeviceFileTransfers::State state, const QString& result);
@@ -296,7 +321,7 @@ private:
 	Wanted asked_;
 	Stand standing_;
 	QVariantMap question_;
-	int numbers_ = 0;
+	int numbers_ = 0, number_ = 0;
 	// The request whose caller still waits for true or false, and whether it was given up meanwhile.
 	int calling_ = 0;
 	bool refused_ = false, deciding_ = false;

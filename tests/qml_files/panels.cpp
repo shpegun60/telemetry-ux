@@ -896,6 +896,22 @@ void downloaded()
 	shown.picture(QStringLiteral("question-narrow"));
 	shown.click("filesQuestionReplace");
 	CHECK(shown.idle() && files::read(bench + files::notes) == files::bytesOf(Who::Kitchen, files::notes) && files::read(bench + files::week) == files::bytesOf(Who::Kitchen, files::week));
+	// The desktop's window is answered when another device is there, or none.
+	shown.size(1200, 480);
+	for (const bool other : {true, false}) {
+		shown.press(shown.listed(files::day));
+		shown.click("filesDownload");
+		shown.session->close();
+		CHECK(await([&] { return !shown.session->connected(); }));
+		if (other)
+			shown.connects();
+		shown.chooses("filesSaveOne", "selectedFile", bench + QStringLiteral("/late.csv"));
+		CHECK(shown.idle() && !QFileInfo::exists(bench + QStringLiteral("/late.csv")));
+		CHECK(shown.text("noticeText") == (other ? QStringLiteral("2026-12-25.csv not downloaded: the connection is another one now. Choose again.")
+		                                         : QStringLiteral("2026-12-25.csv not downloaded: the connection has ended. Connect and choose again.")));
+		if (!other)
+			shown.connects();
+	}
 	// Save what is shown as…, only where that is another thing: the copy was changed.
 	shown.size(1200, 480);
 	shown.open(files::week);
@@ -1077,6 +1093,7 @@ void folded()
 	shown.picture(QStringLiteral("folded-runs"));
 	shown.address.breaks(files::day);
 	CHECK(shown.idle() && await([&] { return shown.text("filesLast") == QStringLiteral("2026-12-25.csv: the device could not read it"); }) && shown.item("filesLastAgain"));
+	calm(shown.window);
 	shown.picture(QStringLiteral("folded-failed"));
 	shown.address.breaks({});
 	shown.address.slow(0);

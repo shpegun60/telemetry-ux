@@ -18,7 +18,8 @@ FocusScope {
         area.forceActiveFocus(Qt.TabFocusReason)
         view.returnFocus()
     }
-    function say(words, link, action) { notice.say(words, link, action, { failed: true }) }
+    // Red is for a failure; a place that is not to be used is a word and another try.
+    function say(words, link, action) { notice.say(words, link, action, { failed: !action }) }
 
     ColumnLayout {
         anchors.fill: parent

@@ -40,6 +40,7 @@
 #include <integration/qt/ConnectionSession.hpp>
 #include <QtCore/QVariantMap>
 #include <QtCore/QAbstractListModel>
+#include <QtCore/QDateTime>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
@@ -159,6 +160,18 @@ public:
 	// says so; retry() then replaces that one.
 	Q_INVOKABLE int download(const QString& path, int fileIndex, qulonglong size,
 	                         const QString& localFile);
+	// What stands at a place on this computer: nothing, or a file of that size and time. What a person was asked about,
+	// and with that what a download may replace: anything else that stands there by the end stays.
+	struct Place {
+		bool there = false;
+		qint64 size = 0;
+		QDateTime changed;
+		static Place of(const QString& path);
+		friend bool operator==(const Place&, const Place&) = default;
+	};
+	// The same for a place that somebody was asked about, or that was looked at before: `was` is what stood there then,
+	// however long ago, and nothing that came since is replaced. openIn() has it too. May still change.
+	int download(const QString& path, int fileIndex, qulonglong size, const QString& localFile, const Place& was);
 	// The same, read to be shown: viewer gets a tab for it at once
 	// (OpenFiles::reading), which follows the read's progress and then shows the
 	// file, or says why it could not be read. The row reads "Opening", and
@@ -168,6 +181,8 @@ public:
 	// bytes as read are kept (setKeepDeviceBytes); without it none are.
 	Q_INVOKABLE int openIn(QObject* viewer, const QString& path, int fileIndex, qulonglong size,
 	                       const QString& localFile, const QString& deviceFolder = {});
+	int openIn(QObject* viewer, const QString& path, int fileIndex, qulonglong size, const QString& localFile,
+	           const QString& deviceFolder, const Place& was);
 	// Writes localFile, a saved copy inside deviceFolder (the connected
 	// device's folder), to the device's file path at fileIndex, whole: the
 	// device's file is read first and, unless overwrite, must still be what
@@ -289,6 +304,11 @@ public:
 	// since is kept without asking. It destroys nothing of this model. May still change.
 	using BeforeReplace = std::function<QString(const QString& id, const QString& localFile)>;
 	void setBeforeReplace(BeforeReplace before) { beforeReplace_ = std::move(before); }
+	// Whether a file may still be read to be shown at localFile, by the row's id: asked as its read begins, and again before
+	// it takes its place, which may be minutes later, or a retry() of an old row. A reason in words ends the row Failed with
+	// that, and nothing is written there. It destroys nothing of this model. May still change.
+	using MayOpen = std::function<QString(const QString& id, const QString& localFile)>;
+	void setMayOpen(MayOpen may) { mayOpen_ = std::move(may); }
 
 	int rowCount(const QModelIndex& parent = {}) const override;
 	QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
@@ -311,12 +331,13 @@ Q_SIGNALS:
 private:
 	bool keepDeviceBytes_ = false, allowChanges_ = true;
 	BeforeReplace beforeReplace_;
+	MayOpen mayOpen_;
 	// Of every model of the program: two sessions may say of their files in one log.
 	static inline quint64 lastJobId_ = 0;
 	struct Job;
 	class Notification;
 	bool inUse(const QString& folder, QObject* viewer) const;
-	int queue(const QString& path, int fileIndex, qulonglong size, const QString& localFile,
+	int queue(const QString& path, int fileIndex, qulonglong size, const QString& localFile, const Place& was,
 	          OpenFiles* viewer, const QString& deviceFolder = {});
 	void schedulePoll();
 	void poll();

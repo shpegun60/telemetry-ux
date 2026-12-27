@@ -44,6 +44,25 @@ environment tries every pair with all of them.
 | `programs` | over a program's own connection and log, of its log only the problems are ours |
 | `written`, `page`, `goodbye` | as a program in QML writes it; the question as [the page](../../doc/QmlElements.md#the-devices-files) has it; and a program that ends in any of its handlers |
 
+[`orders.cpp`](orders.cpp) does the same by chance, with what the pairs leave out: two windows over one folder, a rename, two folders and
+none, the folder taken away and put back, downloads over files of a person's. Every byte somebody wrote has a mark of its own, and after each event it is
+looked for.
+
+| Scenario | It holds |
+| --- | --- |
+| `orders` | 60 runs of 60 events. `TELEMETRY_SEEDS=2000` tries more, `TELEMETRY_SEED=77` with `TELEMETRY_SEEDS=1` one again; a loss prints what led to it |
+| `killed` | a program that reads is ended by force 40 times (`TELEMETRY_KILLS`): each changed version is still there |
+
+[`edges.cpp`](edges.cpp) has what the review of these files found, each as it was found:
+
+| Scenario | It holds |
+| --- | --- |
+| `answer-holds` | an answer is for the files as they were when it was asked: what is changed or comes after it stays, when a download is tried again too |
+| `next-question`, `left-alone` | the dialog of [the page](../../doc/QmlElements.md#the-files-without-a-panel) shows the second question; whoever asked is gone, and it is said |
+| `folder-moves`, `new-name`, `junction` | nothing comes into a folder that is no longer the copies'; one folder for a device whatever its name; a place among the copies by any way there |
+| `same-time`, `edits-stay` | a copy changed by a tool that keeps its time; edits given up for a file that did not come are still in the tab |
+| `ends-there`, `version-said` | the session ends in a handler of its list; the log says where a version is kept |
+
 [`panels.cpp`](panels.cpp) has `TelemetryFilesPanel` and `TelemetryFileTabs` in windows. `TELEMETRY_SHOTS=<folder>` keeps their pictures.
 
 | Scenario | It holds |

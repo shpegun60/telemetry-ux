@@ -29,7 +29,9 @@ Compatible: an application changes nothing. All that is new *may still change*.
     answer (`question`, `asked()`, `answer()`); where nothing in the program asks, they are not done, and `problem` says why.
 - **In Transfers a file that is opened goes before the downloads that wait**, never before the one that runs. `DeviceFileTransfers`
   says what a row waits for (`waitingFor`) and how often it was begun (`tries`), and gives its host the chance to keep what a file that
-  was read to be shown is about to replace (`setBeforeReplace`). The ids of its rows are of the whole program now. What stands in `figures` is there
+  was read to be shown is about to replace (`setBeforeReplace`), and to say that it is not wanted any more (`setMayOpen`). A host that asked about what stands there gives
+  `download()` and `openIn()` what it asked about, a `DeviceFileTransfers::Place`, and nothing that came since is replaced. A read that ends with its connection before the
+  first byte is a failure; it said "Cancelled". The ids of its rows are of the whole program now. What stands in `figures` is there
   in parts, for a row without room for all of it: `amount` and `timeLeft`.
 - **The words of the files' panels, in every program that has them.** They say "on this computer" where they said "in the project", which only the client has. *Retry*
   is *Try again*. A download that fails says why without "Stopped:" ("the device could not read it"), one that is cancelled "Cancelled, nothing saved", a file that is opened

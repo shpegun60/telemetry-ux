@@ -57,6 +57,19 @@ const Content& contentOf(Who who)
 	return who == Who::Other || who == Who::OtherNameless ? other : pump;
 }
 
+// One that lets itself be named.
+struct Named : resource::telemetry::v3::IdentityFile {
+	resource::WriteResult write(resource::Cursor cursor, resource::Input bytes, bool final) noexcept
+	{
+		std::string_view name;
+		if (cursor != 0 || !final || check(bytes, name) != resource::Status::Ok || !rename(name))
+			return {resource::Status::InvalidData, cursor};
+		const auto taken = static_cast<std::uint32_t>(bytes.size());
+		return {resource::Status::Ok, taken, taken, true};
+	}
+	resource::SaveResult save(resource::Cursor cursor) noexcept { return {resource::Status::Ok, cursor, true}; }
+};
+
 struct Served {
 	explicit Served(Who who) : content(contentOf(who))
 	{}
@@ -82,7 +95,7 @@ struct ServedOf final : Served {
 	}
 	bool good = true;
 	resource::BytesFile settings, events, capture;
-	resource::telemetry::v3::IdentityFile identity;
+	Named identity;
 	tcp::DeviceServer<Model, {.rxBytes = 4096, .txBytes = 8192, .files = 4, .partOfModel = true}> server{
 	    resource::file(telemetry::protocol::identity::path, identity), resource::file("/cfg/settings.csv", settings),
 	    resource::file("/logs/events.csv", events), resource::file("/data/capture.bin", capture)};

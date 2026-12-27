@@ -8,6 +8,7 @@
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
+#include <QtCore/QSet>
 #include <QtCore/QDirIterator>
 #include <QtCore/QMap>
 #include <QtCore/QTemporaryDir>
@@ -172,19 +173,24 @@ private:
 		files().setAskFirst(askFirst_);
 		QObject::connect(session_.get(), &ux::TelemetrySession::stateChanged, &files(), [this] { ended_ = ended_ || !session_->connected(); });
 		QObject::connect(&files(), &Files::opening, &files(), [this](const QString&, const QString&, const QString&, bool apart) { beside += apart; });
-		if (how_ != How::Nobody)
-			QObject::connect(&files(), &Files::asked, &files(), [this](const QVariantMap& question) {
-				++questions;
-				askedAbout_ = files::read(question.value(QStringLiteral("file")).toString());
-				if (how_ == How::Cancel || how_ == How::Beside || how_ == How::Replace)
-					reply(question, how_ == How::Cancel ? Files::Cancel : how_ == How::Beside ? Files::Beside : Files::Replace);
-			});
+		if (how_ == How::Nobody)
+			return;
+		// As it was when it was asked about, which is told a turn later.
+		QObject::connect(&files(), &Files::questionChanged, &files(), [this] {
+			if (const auto file = files().question().value(QStringLiteral("file")).toString(); !file.isEmpty())
+				askedAbout_ = files::read(file);
+		});
+		QObject::connect(&files(), &Files::asked, &files(), [this](const QVariantMap& question) {
+			++questions;
+			if (how_ == How::Cancel || how_ == How::Beside || how_ == How::Replace)
+				reply(question, how_ == How::Cancel ? Files::Cancel : how_ == How::Beside ? Files::Beside : Files::Replace);
+		});
 	}
 
 	void reply(const QVariantMap& question, Files::Answer answer)
 	{
 		if (answer == Files::Replace)
-			allowed_.insert(question.value(QStringLiteral("file")).toString(), askedAbout_);
+			allowed_[question.value(QStringLiteral("file")).toString()].insert(askedAbout_);
 		(void)files().answer(question.value(QStringLiteral("number")).toInt(), answer);
 	}
 
@@ -279,7 +285,7 @@ private:
 			if (now == each.value())
 				continue;
 			// What had been replaced is not there to be changed again, and what was changed since nobody answered for.
-			if (!allowed_.contains(each.key()) || allowed_.value(each.key()) != each.value())
+			if (!allowed_.value(each.key()).contains(each.value()))
 				lost(each.key(), at, "gone without an answer");
 			// Replaced, it is the bytes of the device whose folder it is in.
 			const auto& version = versions_[each.key()];
@@ -331,7 +337,7 @@ private:
 	QMap<QString, QByteArray> mine_;
 	QMap<QString, Version> versions_;
 	// With the bytes that the question was about.
-	QMap<QString, QByteArray> allowed_;
+	QMap<QString, QSet<QByteArray>> allowed_;
 	QByteArray askedAbout_;
 	int changes_ = 0;
 };

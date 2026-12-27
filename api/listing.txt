@@ -607,6 +607,7 @@ member Telemetry Telemetry/TelemetryFiles 1.0 method replaceCopy(path: QString) 
 member Telemetry Telemetry/TelemetryFiles 1.0 property askFirst: bool
 member Telemetry Telemetry/TelemetryFiles 1.0 property available: bool readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 property awaiting: QStringList readonly
+member Telemetry Telemetry/TelemetryFiles 1.0 property connectionNumber: int readonly
 member Telemetry Telemetry/TelemetryFiles 1.0 property deviceLabel: QString
 member Telemetry Telemetry/TelemetryFiles 1.0 property folder: QString
 member Telemetry Telemetry/TelemetryFiles 1.0 property list: telemetry::ux::DeviceFilesModel readonly pointer
@@ -628,6 +629,7 @@ member Telemetry Telemetry/TelemetryFiles 1.0 signal otherFirmware(facts: QVaria
 member Telemetry Telemetry/TelemetryFiles 1.0 signal questionChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal saveFolderChanged()
 member Telemetry Telemetry/TelemetryFiles 1.0 signal stateChanged()
+member Telemetry Telemetry/TelemetryFiles 1.0 signal versionKept(path: QString, file: QString)
 member Telemetry Telemetry/TelemetryLink 1.0 property label: QString readonly
 member Telemetry Telemetry/TelemetryLink 1.0 property problem: QString readonly
 member Telemetry Telemetry/TelemetryLink 1.0 signal changed()

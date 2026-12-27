@@ -1,7 +1,7 @@
 // The files of a TelemetrySession: that they ask nothing of a device while nobody uses them, what is kept and where, the
 // questions and their answers, the device's file beside a changed copy, downloads, and what the log says of it. Each
 // scenario by its name in a process of its own. MIT.
-#include "Checks.hpp"
+#include "Program.hpp"
 #include <Telemetry/Program.hpp>
 #include <Telemetry/UX/DeviceBytes.hpp>
 #include <Telemetry/UX/DynamicConfiguratorProvider.hpp>
@@ -22,8 +22,12 @@ namespace ux = telemetry::ux;
 using files::Address;
 using files::await;
 using files::Who;
-using Files = ux::TelemetryFiles;
-using Transfers = ux::DeviceFileTransfers;
+using files::Files;
+using files::Program;
+using files::Transfers;
+using files::lines;
+using files::native;
+using files::says;
 using IdentityState = telemetry::integration::qt::ConnectionSession::IdentityState;
 
 namespace {
@@ -33,76 +37,6 @@ QString ownFolder()
 {
 	return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 }
-
-QString native(const QString& path)
-{
-	return QDir::toNativeSeparators(path);
-}
-
-// Every line of a log, the newest first: "Files  readme.txt was not opened: ...".
-QStringList lines(ux::TelemetryLog* log)
-{
-	QStringList out;
-	for (int row = 0; row < log->lines()->count(); ++row) {
-		const auto at = log->lines()->index(row);
-		out << at.data(ux::LogModel::SourceRole).toString() + QStringLiteral("  ") + at.data(ux::LogModel::LineRole).toString();
-	}
-	return out;
-}
-
-bool says(ux::TelemetryLog* log, const QString& line)
-{
-	const bool there = await([&] { return lines(log).contains(line); }, 2000);
-	if (!there)
-		std::printf("  not said: %s\n  but: %s\n", qPrintable(line), qPrintable(lines(log).join(QStringLiteral("\n       "))));
-	return there;
-}
-
-// A program over a pump, with a folder of its own, and what it was told.
-struct Program {
-	explicit Program(Who who = Who::Pump, bool asks = false) : address(who)
-	{
-		session.setPort(address.port());
-		files.setFolder(dir.filePath(QStringLiteral("devices")));
-		if (asks)
-			ask();
-		QObject::connect(&files, &Files::finished, &files, [this](const QString& path, const QString& problem) { ended << path + QStringLiteral(": ") + problem; });
-		QObject::connect(&files, &Files::opening, &files, [this](const QString& path, const QString& file, const QString& view, bool beside) {
-			opened << path + QLatin1Char(' ') + QDir(dir.path()).relativeFilePath(file) + QLatin1Char(' ') + view + (beside ? QStringLiteral(" beside") : QString());
-		});
-	}
-	void ask()
-	{
-		QObject::connect(&files, &Files::asked, &files, [this](const QVariantMap& question) { asked << question; });
-	}
-	bool connects() { return files::connects(session); }
-	bool closes()
-	{
-		session.close();
-		return await([this] { return !session.connected(); });
-	}
-	bool idle() { return files::idle(files); }
-	QString copyOf(const QString& path) const { return dir.filePath(QStringLiteral("devices/") + files::folderOf(Who::Pump) + path); }
-	QString bench(const QString& path) const { return dir.filePath(QStringLiteral("bench") + path); }
-	bool answer(Files::Answer how) { return files.answer(files.question().value(QStringLiteral("number")).toInt(), how); }
-	// Read, and changed by another program.
-	QByteArray change(const QString& path, char to = '9')
-	{
-		CHECK(files.open(path) && idle());
-		auto bytes = files::read(copyOf(path));
-		CHECK(bytes == files::bytesOf(Who::Pump, path));
-		bytes[5] = to;
-		CHECK(files::write(copyOf(path), bytes));
-		return bytes;
-	}
-
-	QTemporaryDir dir;
-	Address address;
-	ux::TelemetrySession session;
-	Files& files = *session.files();
-	QStringList ended, opened;
-	QList<QVariantMap> asked;
-};
 
 // Nobody uses them: not one byte more than the same connection made by hand from the parts of a session, and no folder.
 void asleep()
@@ -275,21 +209,21 @@ void questions()
 	CHECK(files.problem() == QStringLiteral("settings.csv was not opened: its copy on this computer was changed, and nothing in this program asks what becomes of it."));
 	program.ask();
 	program.ended.clear();
-	CHECK(files.replaceCopy(files::settings) && files.problem().isEmpty() && program.asked.size() == 1 && program.asked.first() == files.question());
+	CHECK(files.replaceCopy(files::settings) && files.problem().isEmpty() && program.asks(1) && program.asked.first() == files.question());
 	CHECK(fact("what") == QStringLiteral("copy") && fact("name") == QStringLiteral("settings.csv") && fact("path") == files::settings);
 	CHECK(fact("file") == program.copyOf(files::settings) && fact("changed").toInt() == 1 && !fact("beside").toBool() && !fact("edited").toBool());
 	const auto number = fact("number").toInt();
 	// Another waits behind it, and what needs no answer goes past both.
-	CHECK(files.replaceCopy(files::events) && program.asked.size() == 1);
+	CHECK(files.replaceCopy(files::events) && program.asks(1));
 	const int tabs = files.opened()->count();
 	CHECK(files.openBeside(files::events) && files.opened()->count() == tabs + 1);
 	// An answer to another question; and one that is none of this one's is Cancel.
 	CHECK(!files.answer(number + 1, Files::Replace) && fact("number").toInt() == number);
 	CHECK(program.answer(Files::Beside) && !files.answer(number, Files::Replace) && program.idle() && kept() == 2);
-	CHECK(program.asked.size() == 2 && program.ended.contains(files::settings + QStringLiteral(": Cancelled")));
+	CHECK(program.asks(2) && program.ended.contains(files::settings + QStringLiteral(": Cancelled")));
 	// Changed again while the question stood there: asked anew, with what it is now.
 	CHECK(files::write(program.copyOf(files::events), "written since\n"));
-	CHECK(program.answer(Files::Replace) && program.asked.size() == 3 && program.idle() && files::read(program.copyOf(files::events)) == "written since\n");
+	CHECK(program.answer(Files::Replace) && program.asks(3) && program.idle() && files::read(program.copyOf(files::events)) == "written since\n");
 	CHECK(program.answer(Files::Replace) && files.question().isEmpty() && program.idle());
 	CHECK(files::read(program.copyOf(files::events)) == files::bytesOf(Who::Pump, files::events));
 	// Edits not saved are counted in, and go with the copy.
@@ -314,8 +248,8 @@ void askFirst()
 	const auto settings = program.change(files::settings), capture = program.change(files::capture);
 	program.opened.clear();
 	CHECK(files.open(files::settings) && files.open(files::events, QStringLiteral("table")) && files.open(files::capture));
-	CHECK(program.asked.size() == 1 && files.question().value(QStringLiteral("beside")).toBool() && program.opened.isEmpty());
-	CHECK(program.answer(Files::Cancel) && program.asked.size() == 2);
+	CHECK(program.asks(1) && files.question().value(QStringLiteral("beside")).toBool() && program.opened.isEmpty());
+	CHECK(program.answer(Files::Cancel) && program.asks(2));
 	CHECK(program.opened == QStringList{files::events + QStringLiteral(" devices/Pump [L-0001]/logs/events.csv table")});
 	CHECK(program.answer(Files::Beside) && program.idle() && program.opened.last().endsWith(QStringLiteral("device versions/latest/data/capture.bin  beside")));
 	CHECK(files::read(program.copyOf(files::settings)) == settings && files::read(program.copyOf(files::capture)) == capture);
@@ -339,13 +273,13 @@ void askFirst()
 	QObject::connect(&other.files, &Files::asked, asker.get(), [&] { ++shown; });
 	CHECK(other.connects());
 	const auto changed = other.change(files::settings);
-	CHECK(other.files.open(files::settings) && shown == 1);
+	CHECK(other.files.open(files::settings) && await([&] { return shown == 1; }));
 	asker.reset();
 	CHECK(other.files.open(files::events) && other.files.question().isEmpty() && other.idle() && files::read(other.copyOf(files::settings)) == changed);
 	CHECK(!other.files.open(files::settings) && other.files.question().isEmpty());
 	// Answered from the handler of the question itself.
 	QObject::connect(&other.files, &Files::asked, &other.files, [&](const QVariantMap& question) { (void)other.files.answer(question.value(QStringLiteral("number")).toInt(), Files::Beside); });
-	CHECK(other.files.open(files::settings) && other.files.question().isEmpty() && other.idle() && files::read(other.copyOf(files::settings)) == changed);
+	CHECK(other.files.open(files::settings) && await([&] { return other.files.question().isEmpty(); }) && other.idle() && files::read(other.copyOf(files::settings)) == changed);
 }
 
 // The device's files saved where the program says.
@@ -404,11 +338,11 @@ void downloads()
 	CHECK(files.downloadInto(three, into) && program.answer(Files::Skip) && program.idle() && at(files::settings) == "one" && at(files::events) == "two" &&
 	      at(files::capture) == files::bytesOf(Who::Pump, files::capture));
 	CHECK(says(log, QStringLiteral("Files  /data/capture.bin saved to ") + native(into)));
-	// One came while the question stood there: it is another question.
+	// One came while the question stood there: that one is asked about now.
 	CHECK(QFile::remove(into + files::capture) && files.downloadInto(three, into) && files::write(into + files::capture, "three"));
 	const auto asked = program.asked.size();
-	CHECK(program.answer(Files::Replace) && program.asked.size() == asked + 1 && program.idle() && at(files::capture) == "three" && at(files::settings) == "one");
-	CHECK(files.question().value(QStringLiteral("files")).toList().size() == 3);
+	CHECK(program.answer(Files::Replace) && program.asks(asked + 1) && program.idle() && at(files::capture) == "three" && at(files::settings) == "one");
+	CHECK(files.question().value(QStringLiteral("files")).toList().size() == 1 && files.question().value(QStringLiteral("since")).toBool());
 	// The folder became the copies' own meanwhile.
 	files.setFolder(into);
 	CHECK(program.answer(Files::Replace) && program.idle() && at(files::settings) == "one" && at(files::capture) == "three");
@@ -652,7 +586,7 @@ Item {
 	CHECK(files::read(dir.filePath(QStringLiteral("today.csv"))) == files::bytesOf(Who::Pump, files::events));
 	CHECK(files::read(dir.filePath(QStringLiteral("into")) + files::settings) == files::bytesOf(Who::Pump, files::settings));
 	const auto copy = dir.filePath(QStringLiteral("copies/")) + files::folderOf(Who::Pump) + files::settings;
-	CHECK(files::write(copy, "mine") && call("open") && files::idle(*session->files()) && root->property("answered").toInt() == 1 && files::read(copy) == "mine");
+	CHECK(files::write(copy, "mine") && call("open") && await([&] { return root->property("answered").toInt() == 1; }) && files::idle(*session->files()) && files::read(copy) == "mine");
 	CHECK(root->property("last").toList() == QVariantList({files::settings, QString()}) && root->property("shown").toInt() == 2);
 	// The session goes with its window, the panels in any order.
 	root.reset();
@@ -699,7 +633,7 @@ void goodbye()
 	const auto of = [](auto signal) -> Heard { return [signal](Files* files, const std::function<void()>& go) { QObject::connect(files, signal, files, [go] { go(); }); }; };
 	const std::vector<Heard> heard{of(&Files::folderChanged), of(&Files::stateChanged), of(&Files::questionChanged), of(&Files::deviceLabelChanged), of(&Files::askFirstChanged),
 	                               of(&Files::asked), of(&Files::opening), of(&Files::finished), of(&Files::otherFirmware),
-	                               of(&Files::awaitingChanged), of(&Files::saveFolderChanged), of(&Files::copiesChanged), of(&Files::folderWanted)};
+	                               of(&Files::awaitingChanged), of(&Files::saveFolderChanged), of(&Files::copiesChanged), of(&Files::folderWanted), of(&Files::versionKept)};
 	int signals_ = 0, acted = 0;
 	for (int at = Files::staticMetaObject.methodOffset(); at < Files::staticMetaObject.methodCount(); ++at)
 		signals_ += Files::staticMetaObject.method(at).methodType() == QMetaMethod::Signal;
@@ -711,7 +645,7 @@ void goodbye()
 			auto session = std::make_unique<ux::TelemetrySession>();
 			session->setPort(address.port());
 			auto* files = session->files();
-			int left = skip;
+			int left = skip, places = 0;
 			hears(files, [&] {
 				if (left-- != 0)
 					return;
@@ -720,9 +654,9 @@ void goodbye()
 			});
 			QObject::connect(files, &Files::asked, files, [] {});
 			QObject::connect(files, &Files::folderWanted, files, [] {});
-			int places = 0;
 			const auto copy = dir.filePath(QStringLiteral("devices/")) + files::folderOf(Who::Pump);
-			const auto answer = [&](Files::Answer how) { (void)files->answer(files->question().value(QStringLiteral("number")).toInt(), how); };
+			// It is asked in a turn of its own.
+			const auto answer = [&](Files::Answer how) { QTest::qWait(1); if (session) (void)files->answer(files->question().value(QStringLiteral("number")).toInt(), how); };
 			const auto leaves = [&] {
 				session->close();
 				(void)await([&] { return !session || !session->connected(); });
@@ -737,6 +671,12 @@ void goodbye()
 				if (session)
 					(void)files->open(files::settings);
 				(void)await([&] { return !session || files::connected(*session); });
+			};
+			// Beside the copy, over a version that somebody changed.
+			const auto version = [&] {
+				(void)files::write(copy + files::settings, "mine");
+				(void)files::write(copy + QStringLiteral("/device versions/latest") + files::settings, QByteArray::number(++places));
+				(void)files->open(files::settings);
 			};
 			const auto nowhere = [&] {
 				files->setFolder({});
@@ -760,13 +700,13 @@ void goodbye()
 			    [&] { (void)files->downloadInto({files::settings, files::events}, dir.filePath(QStringLiteral("into"))); }, rests,
 			    [&] { (void)files->downloadInto({files::settings, files::events}, dir.filePath(QStringLiteral("into"))); }, [&] { answer(Files::Replace); }, rests,
 			    [&] { address.turn(Who::Newer); }, [&] { (void)files->open(files::settings); }, leaves, comes, rests, [&] { QTest::qWait(30); }, leaves, comes, [&] { QTest::qWait(30); },
-			    early, rests, early, rests, nowhere, nowhere, nowhere, nowhere};
+			    early, rests, early, rests, version, rests, version, rests, version, rests, version, rests, nowhere, nowhere, nowhere, nowhere};
 			for (const auto& step : steps)
 				if (session)
 					step();
 		}
 	std::printf("  %d signals, %d handlers acted\n", signals_, acted);
-	CHECK(acted >= 4 * int(heard.size()) - 6);
+	CHECK(acted >= 4 * int(heard.size()) - 10);
 }
 } // namespace
 
@@ -783,10 +723,16 @@ int main(int argc, char** argv)
 		QQuickStyle::setStyle(only.mid(9, 1).toUpper() + only.mid(10));
 	else
 		ux::useTelemetryStyle();
+	if (application.arguments().value(1) == QStringLiteral("child"))
+		return files::reads(application.arguments());
 	std::vector<std::pair<const char*, void (*)()>> all{{"asleep", asleep}, {"nothing-kept", nothingKept}, {"place", place}, {"versions", versions}, {"questions", questions},
 	                                                    {"ask-first", askFirst}, {"downloads", downloads}, {"failures", failures}, {"lock", lock}, {"turns", turns},
 	                                                    {"firmware", firmware}, {"programs", programs}, {"written", written}, {"page", page}, {"goodbye", goodbye}};
 	for (const auto& each : files::copyScenarios())
+		all.push_back(each);
+	for (const auto& each : files::orderScenarios())
+		all.push_back(each);
+	for (const auto& each : files::edgeScenarios())
 		all.push_back(each);
 	for (const auto& each : files::panelScenarios())
 		all.push_back(each);

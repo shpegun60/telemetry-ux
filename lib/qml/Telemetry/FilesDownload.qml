@@ -19,6 +19,7 @@ Item {
         if (some.length === 0 || !files)
             return
         own.paths = some
+        own.number = files.connectionNumber
         if (some.length === 1) {
             // The device's own name, but for what this computer does not take in one.
             const name = Panels.nameOf(files.transfers.localPathFor("/a", some[0]))
@@ -33,8 +34,17 @@ Item {
     QtObject {
         id: own
         property var paths: []
+        // The connection whose files they are: the desktop's window may be answered on another, or on none.
+        property int number: 0
         function again() { download.ask(paths.map(path => ({ path: path, sizeKnown: false }))) }
         function save(place, folder, begin) {
+            if (number !== download.files.connectionNumber) {
+                const what = paths.length === 1 ? Panels.nameOf(paths[0]) : qsTr("%L1 device files").arg(paths.length)
+                download.refused(download.files.connectionNumber === 0
+                                 ? qsTr("%1 not downloaded: the connection has ended. Connect and choose again.").arg(what)
+                                 : qsTr("%1 not downloaded: the connection is another one now. Choose again.").arg(what), "", null)
+                return
+            }
             // Saved there it would take the place of somebody's changed copy.
             if (download.files.amongCopies(download.files.transfers.localFileOf(folder) + "/file"))
                 download.refused(qsTr("Not saved: that folder holds this program's own copies."), qsTr("Choose another…"), again)
