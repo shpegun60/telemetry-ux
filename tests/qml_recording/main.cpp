@@ -2527,6 +2527,8 @@ int main(int argc, char** argv)
 	QCoreApplication::setOrganizationName(QStringLiteral("Telemetry checks"));
 	QCoreApplication::setApplicationName(QStringLiteral("qml-recording-%1").arg(QCoreApplication::applicationPid()));
 	QGuiApplication application(argc, argv);
+	// Numbers are compared as text: "20,000", also where the computer has no language of its own.
+	QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
 	QQuickStyle::setStyle(QStringLiteral("TelemetryDark"));
 	QQuickStyle::setFallbackStyle(QStringLiteral("Basic"));
 	const auto own = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
