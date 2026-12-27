@@ -650,7 +650,8 @@ is otherwise, before anything can be pressed:
 | room/Limit | Range | 5 to 30 | 279 to 303 | Check your numbers; the build shows where |
 
 In a longer table what breaks your code stands first: values that are gone, or have another type or access. Then comes what builds as before and means
-something else, a unit or a range, as here. Both are in the warning colour. The rest asks little: another default, step or order, a new value.
+something else: a unit or a range, as here, or members of a struct that changed places, for numbers in braces land in others then. Both are in the warning colour. The rest asks little:
+another default or step, a new value.
 
 Then one of the three; each replaces `device/descriptor.bin` and no other file:
 

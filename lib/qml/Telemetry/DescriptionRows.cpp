@@ -46,16 +46,48 @@ Kind kindOf(What what)
 
 enum Weight { Breaks, Misleads, Minor };
 
-Weight weightOf(What what)
+Weight weightOf(const DescriptionChange& change)
 {
-	switch (what) {
+	switch (change.what) {
 		case What::Gone:
 		case What::Type:
 		case What::Access: return Breaks;
 		case What::Unit:
 		case What::Range: return Misleads;
+		// Of a struct's members: {2, 0.5F, 0} in C++ still compiles and puts its numbers into others. The device's own values, one
+		// after another, are found by their names.
+		case What::Order: return change.path.isEmpty() ? Minor : Misleads;
 		default: return Minor;
 	}
+}
+
+QString ordinal(qsizetype number)
+{
+	const auto last = number % 10, tens = number % 100 / 10;
+	return tens == 1 || last == 0 || last > 3 ? said("%1th").arg(number) : (last == 1 ? said("%1st") : last == 2 ? said("%1nd") : said("%1rd")).arg(number);
+}
+
+// The members that have another place, each with its own: "Ki 2nd, Kd 3rd" was, "Ki 3rd, Kd 2nd" is. Of a struct with so many that
+// only some are named nobody can tell the places: the names as they are.
+void place(const DescriptionChange& change, QString& was, QString& is)
+{
+	const auto before = change.was.split(QStringLiteral(", ")), now = change.is.split(QStringLiteral(", "));
+	if (change.path.isEmpty() || before.size() != now.size() || before.contains(QStringLiteral("...")) || now.contains(QStringLiteral("...")) || before.last().endsWith(QLatin1Char(')')))
+		return;
+	QStringList from, to;
+	for (qsizetype at = 0; at < before.size(); ++at) {
+		const auto there = now.indexOf(before[at]);
+		if (there < 0)
+			return;
+		if (there == at)
+			continue;
+		from << said("%1 %2").arg(before[at], ordinal(at + 1));
+		to << said("%1 %2").arg(before[at], ordinal(there + 1));
+	}
+	if (from.isEmpty())
+		return;
+	was = from.join(QStringLiteral(", "));
+	is = to.join(QStringLiteral(", "));
 }
 
 QString nameOf(Weight weight)
@@ -93,19 +125,23 @@ QVariantList descriptionRows(const integration::qt::DescriptionChanges& changes)
 	for (const auto& each : changes.rows)
 		order.push_back(&each);
 	std::stable_sort(order.begin(), order.end(), [](const DescriptionChange* a, const DescriptionChange* b) {
-		return std::tuple(weightOf(a->what), a->path, kindOf(a->what).place) < std::tuple(weightOf(b->what), b->path, kindOf(b->what).place);
+		return std::tuple(weightOf(*a), a->path, kindOf(a->what).place) < std::tuple(weightOf(*b), b->path, kindOf(b->what).place);
 	});
 	QVariantList rows;
 	rows.reserve(changes.rows.size());
-	for (const auto* each : order)
+	for (const auto* each : order) {
+		auto was = each->was, is = each->is;
+		if (each->what == What::Order)
+			place(*each, was, is);
 		rows.append(QVariantMap{{QStringLiteral("what"), kindOf(each->what).name},
 		                        {QStringLiteral("path"), each->path},
-		                        {QStringLiteral("was"), each->was},
-		                        {QStringLiteral("is"), each->is},
+		                        {QStringLiteral("was"), was},
+		                        {QStringLiteral("is"), is},
 		                        {QStringLiteral("answer"), each->answer},
 		                        {QStringLiteral("text"), each->text()},
-		                        {QStringLiteral("weight"), nameOf(weightOf(each->what))},
+		                        {QStringLiteral("weight"), nameOf(weightOf(*each))},
 		                        {QStringLiteral("advice"), adviceOf(*each)}});
+	}
 	return rows;
 }
 } // namespace telemetry::ux

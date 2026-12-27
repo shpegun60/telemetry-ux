@@ -49,6 +49,8 @@ Compatible: an application changes nothing. All that is new *may still change*.
   they come. A folder's menu names Ctrl+S only while no file is chosen, for with files chosen the key takes those. `quiet` and `openable` are for a program of one's own.
 - **A file that was read has the keys**, where they stayed on a *Cancel* that nobody saw any more.
 - **A file that is shown from before what is on the disk says so**, on its tab and in a line over it, for as long as edits, or some that were taken back, keep it: *Show it as it is now*.
+- **Members of a struct that changed places stand in the warning colour** in the table of a refused firmware, with the member and its place before and now: `Order`, "Ki 2nd, Kd 3rd", "Ki 3rd,
+  Kd 2nd". C++ that writes such a struct in braces still compiles, and its numbers land in other members. Its `weight` is `"misleads"`; it was `"minor"`.
 - **Ctrl+Tab in a tree, a table or the bytes** goes on to the window or the tabs around; it walked out of them as Tab does.
 - `FileViewer` can have *Download* and the words for a file that waits, and is told where *Save a copy as…* begins: `downloadOffered`, `waitingFor`, `ofDevice`, `changesOffered`,
   `saveFolder`, `low`.
